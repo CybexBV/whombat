@@ -1,6 +1,6 @@
 repository: github.com/CybexBV/whombat
-app: 3.185.0
-b2ef38908b1a532b513118d9e47d8dd04fd4c111 packages/avatars
+app: 3.186.0
+d9bf66a73a3d69272341ede17efc47ca72b4db3b packages/avatars
 95934d4fd97071ee6cc53c1987898df40712d9ba packages/brand
 6ecd9f0124f2a9fc4e512a16e3ed35bd0c7dfe28 packages/screen
 394ec9d2140cb373caf367f712b05e509b4070fe packages/tokens/tokens.css
