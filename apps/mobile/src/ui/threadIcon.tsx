@@ -10,7 +10,7 @@
  * The corner marks sit over the icon, so they live here rather than in the row, which reads top to bottom.
  */
 import { HUMAN_INITIALS_COLOR } from '@whombat/avatars';
-import { agentFaceOf, type RowStatusKind, type ThreadIconFields, thingMark } from '@whombat/client';
+import { type RowStatusKind, type ThreadIconFields, thingMark } from '@whombat/client';
 import { useHomeOverview } from '@whombat/client/react';
 import { thingId } from '@whombat/core';
 import { useEffect, useState } from 'react';
@@ -30,7 +30,6 @@ import { useBurrowBase } from '../data/BurrowProvider';
 import { repoTone } from '../data/chatInbox';
 import { DEMO_IMAGES } from '../data/demoImages';
 import { phoneThingGlyph } from '../data/thingLook';
-import { useTheAgentHere } from '../data/useAgent';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { ThingIcon } from './assistant';
@@ -209,7 +208,6 @@ function SubjectTile({
 /** The assistant's face, round on `sf2`, as its chats show it. */
 function AgentFace({ size }: { size: number }) {
   const theme = useTheme();
-  const agent = useTheAgentHere();
   return (
     <View
       style={{
@@ -220,7 +218,7 @@ function AgentFace({ size }: { size: number }) {
         backgroundColor: theme.colors.sf2,
       }}
     >
-      <WhombatAvatar face={agent ? agentFaceOf(agent) : undefined} size={size} crop="head" picture />
+      <WhombatAvatar size={size} crop="head" />
     </View>
   );
 }

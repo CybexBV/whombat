@@ -40,9 +40,6 @@ const FILES: Record<string, number> = {
   'src/managed/OwnAddressCard.tsx': 0,
   // The final places' row (Settings, Vault, Files): 64dp and more.
   'src/ui/place.tsx': 1,
-  // A face to poke (a new chat's, 44dp): play, not a control, padded to 44dp when smaller.
-  'src/avatars/LiveFace.tsx': 1,
-  'src/settings/FaceMotionRow.tsx': 0,
   // The segmented control, moved out of the settings sheet (settings-tab-android.md AP-2621).
   'src/ui/Segmented.tsx': 1,
   // Tabs with an underline (underline-tabs-android.md AP-2636): a tab, 44dp tall.
@@ -103,12 +100,12 @@ const FILES: Record<string, number> = {
   // Do not disturb's “Turn off” (32dp, padded) and the quiet hours' day chips (36dp, padded).
   'src/settings/NotificationsSection.tsx': 2,
   // The assistant's page (one-agent.md AP-4965): its tabs are UnderlineTabs, its parts Button, ListRow, the segmented
-  // control and the key rows' switch; Name and face's five face tiles (48dp min, AP-4966); What it may do's thing rows,
-  // each its name and line as one 44dp-min button to its page. Advanced is ListRows and the same parts.
+  // control and the key rows' switch; Name and way of talking's radio rows (RadioCards, 52dp min); What it may do's
+  // thing rows, each its name and line as one 44dp-min button to its page. Advanced is ListRows and the same parts.
   'src/screens/AgentSettingsScreen.tsx': 0,
   'src/screens/agent/KeysPart.tsx': 0,
   'src/screens/agent/NotesSection.tsx': 0,
-  'src/screens/agent/NameAndFacePart.tsx': 1,
+  'src/screens/agent/NameAndFacePart.tsx': 0,
   'src/screens/agent/MayPart.tsx': 1,
   'src/settings/AssistantPages.tsx': 0,
   'src/screens/PullRequestScreen.tsx': 0,
@@ -376,8 +373,6 @@ const SWITCH_FILES: Record<string, number> = {
   'src/screens/thing/Controls.tsx': 1,
   // A check's switch in What Whombat watches (quiet-notices-mobile.md AP-4865).
   'src/screens/thing/WhatWhombatWatches.tsx': 1,
-  // Settings → Often used: Moving faces.
-  'src/settings/FaceMotionRow.tsx': 1,
 };
 
 /** Finds every `<Touchable ...>` / `<Pressable ...>` (or `tags`) opening tag and its prop text (brace-depth aware). */

@@ -20,8 +20,6 @@ export const STORAGE_KEYS = {
   chatFullWidth: 'whombat.chatFullWidth',
   /** With two pages, the other tabs whose list is hidden while something is open beside it (`NeedsYou,Automations`). */
   fullWidthTabs: 'whombat.fullWidthTabs',
-  /** `off` while this phone's “Moving faces” is off; absent: on. */
-  faceMotion: 'whombat.faceMotion',
   /** The server the Servers place opened last (its thing id), with `.<burrow>` after it: it opens on it again. */
   placeServers: 'whombat.place.servers',
   /** The connection the Connections place opened last (its thing id). */

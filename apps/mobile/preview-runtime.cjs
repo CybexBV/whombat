@@ -1,5 +1,5 @@
 // Browser runtimes kept as bytes: they execute only inside the confined preview (Mermaid's diagrams, the page set
-// viewer's script), never in React Native. Metro (metro-svg-transformer.cjs) and the unit tests (vitest.config.ts) both
+// viewer's script), never in React Native. Metro (metro-transformer.cjs) and the unit tests (vitest.config.ts) both
 // turn these files into a module whose default export is a `data:` URL of the file.
 
 /** The files that become data-URL modules, by where they end. */

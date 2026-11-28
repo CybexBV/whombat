@@ -221,16 +221,10 @@ describe('TalkBack/VoiceOver reading order', () => {
     expect(add).not.toMatch(/zIndex|row-reverse/);
   });
 
-  it('reads Name and character top to bottom; its only overlay is the chosen face’s decorative check (AP-1540, AP-4966)', () => {
-    // The mock's check badge sits on the chosen tile's corner (`position: 'absolute'`), drawn after the face and never
-    // focusable: the tile is the radio, named “Neo’s face”, selected.
+  it('reads Name and way of talking top to bottom, with nothing laid over it', () => {
     const source = readFileSync(new URL('screens/agent/NameAndFacePart.tsx', SRC), 'utf8');
-    expect(source.match(/position:\s*'absolute'/g)).toHaveLength(1);
-    expect(source).not.toMatch(/zIndex|row-reverse/);
-    const face = source.indexOf('<WhombatAvatar face={c.key}');
-    const badge = source.indexOf("position: 'absolute'");
-    expect(face).toBeGreaterThan(0);
-    expect(badge).toBeGreaterThan(face);
+    expect(source).not.toMatch(/position:\s*'absolute'|zIndex|row-reverse/);
+    expect(source.indexOf('<WhombatAvatar')).toBeLessThan(source.indexOf('<RadioCards'));
   });
 
   it('reads New chat after the list it floats over (AP-9380)', () => {

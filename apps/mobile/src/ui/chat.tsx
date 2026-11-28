@@ -5,9 +5,7 @@
  * and a "{name} is thinking" row.
  */
 
-import { LIVE_BUST_MIN_SIZE } from '@whombat/avatars/motion';
 import {
-  agentFaceOf,
   agentNowFor,
   autocorrectComposerMention,
   cardFrameWords,
@@ -43,8 +41,7 @@ import {
 } from 'react-native';
 import Reanimated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { PrincipalAvatar } from '../avatars/Avatars';
-import { LiveFace } from '../avatars/LiveFace';
+import { PrincipalAvatar, WhombatAvatar } from '../avatars/Avatars';
 import { canSend } from '../data/attachments';
 import { useBurrowBase, useNowLabel } from '../data/BurrowProvider';
 import { composerMaxHeight, plusLabel } from '../data/chatInbox';
@@ -381,7 +378,7 @@ export function ThinkingBubble({
   name: string;
   label?: string;
   spoken?: string;
-  /** Before the dots: the agent's live face, where its next message will start (docs/decisions/face-motion.md). */
+  /** Before the dots: the agent's picture, where its next message will start, showing what it does. */
   face?: ReactNode;
   /** Stop the agent's turn (contracts 0.55, MX-09); no Stop without it. */
   onStop?: () => void;
@@ -452,8 +449,8 @@ export function ThinkingBubble({
 /**
  * The thinking row with what the agent does (docs/decisions/card-settle.md AP-734): `Banjo · Editing Layout.astro ·
  * 1m 12s` from its latest action in this conversation and thread (`useAgentNow`), ticking each second while shown;
- * `Banjo is thinking` without a recent action. An agent's row starts with its live face, 40 dp, the smallest that blinks
- * and eases between looks: thinking, then at work once its turn acts, looking at the person while an action waits.
+ * `Banjo is thinking` without a recent action. An agent's row starts with its picture, 40 dp: thinking, then at work
+ * once its turn acts, looking at the person while an action waits.
  */
 export function WorkingBubble({
   principalId,
@@ -487,7 +484,7 @@ export function WorkingBubble({
   const state = workingFaceState(agentNowFor(agentNow, principalId, threadRootId, nowMs));
   const face =
     agent?.kind === 'agent' && !isAutomationPrincipal(agent) ? (
-      <LiveFace face={agentFaceOf(agent)} size={LIVE_BUST_MIN_SIZE} state={state} />
+      <WhombatAvatar size={40} state={state} />
     ) : undefined;
   return (
     <ThinkingBubble

@@ -2,7 +2,7 @@
  * The pages of You and Skills and prompts on the phone (docs/decisions/settings-pages.md), each a page you scroll under
  * “‹ Settings” and its title: **Profile** — your photo and how Chat settles finished threads; **Notifications** — Do
  * not disturb, quiet hours, previews and push on this phone (on a Whombat); **Look and language** — the theme (System ·
- * Light · Dark, saved to the account), Moving faces (this phone's own) and the language; **Skills and prompts** — a row
+ * Light · Dark, saved to the account) and the language; **Skills and prompts** — a row
  * to the skills and one to your prompts. Advanced's old address opens the Settings list. `SettingsPage` is every
  * page's frame.
  */
@@ -26,7 +26,6 @@ import { KeyboardAvoidingView } from '../ui/keyboard';
 import { PlaceCard } from '../ui/place';
 import { useBottomRoom } from '../ui/screenBottom';
 import { ChatSettleSection } from './ChatSettleSection';
-import { FaceMotionRow } from './FaceMotionRow';
 import { LanguageSection } from './LanguageSection';
 import { NotificationsSection } from './NotificationsSection';
 import { ProfileRow } from './ProfileRow';
@@ -157,13 +156,12 @@ export function SettingsNotificationsScreen() {
   );
 }
 
-/** Look and language: the theme and Moving faces on this phone, then the language the Whombat speaks. */
+/** Look and language: the theme on this phone, then the language the Whombat speaks. */
 export function SettingsLookScreen() {
   return (
     <SettingsPage title={usePageWords().look.title}>
       <PlaceCard>
         <ThemeRow first />
-        <FaceMotionRow />
       </PlaceCard>
       <LanguageSection />
     </SettingsPage>

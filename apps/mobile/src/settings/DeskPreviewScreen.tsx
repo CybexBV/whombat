@@ -18,7 +18,6 @@ import {
   fillDeskWords,
   formatPowerLeft,
 } from '@whombat/client/desk';
-import type { AgentFace } from '@whombat/core';
 import { deskWords } from '@whombat/core/domain';
 import { formatClock, monthName, weekdayName, zonedParts } from '@whombat/core/text';
 import { nativeThemes } from '@whombat/tokens';
@@ -79,14 +78,11 @@ function Mark({ mark, name, size }: { mark?: string | undefined; name: string; s
 export function DeskPreviewScreen({
   preview,
   assistant,
-  face,
   timeZone,
   now,
 }: {
   preview: DeskPreview;
   assistant: string;
-  /** The assistant's face, by what it says about a look it looked into. */
-  face?: AgentFace;
   timeZone: string;
   now: number;
 }) {
@@ -126,7 +122,6 @@ export function DeskPreviewScreen({
               calm={preview.calm}
               name={preview.name}
               assistant={assistant}
-              face={face}
               timeZone={timeZone}
               now={now}
             />
@@ -152,14 +147,12 @@ function Glance({
   calm,
   name,
   assistant,
-  face,
   timeZone,
   now,
 }: {
   calm: DeskCalm;
   name: string;
   assistant: string;
-  face: AgentFace | undefined;
   timeZone: string;
   now: number;
 }) {
@@ -237,7 +230,7 @@ function Glance({
         </>
       )}
       {calm.hero ? (
-        <Hero calm={calm} assistant={assistant} face={face} timeZone={timeZone} now={now} />
+        <Hero calm={calm} assistant={assistant} timeZone={timeZone} now={now} />
       ) : (
         <Moments calm={calm} assistant={assistant} />
       )}
@@ -288,13 +281,11 @@ function TopBar({ calm, name }: { calm: DeskCalm; name: string }) {
 function Hero({
   calm,
   assistant,
-  face,
   timeZone,
   now,
 }: {
   calm: DeskCalm;
   assistant: string;
-  face: AgentFace | undefined;
   timeZone: string;
   now: number;
 }) {
@@ -341,7 +332,7 @@ function Hero({
         </T>
         {hero.detail && research ? (
           <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 14, marginTop: 10 }}>
-            <WhombatAvatar face={face} size={40} crop="head" />
+            <WhombatAvatar size={40} crop="head" />
             {busy ? (
               <View
                 style={{

@@ -4,7 +4,7 @@
  * summary, “I’m on it.”). Home's Needs you rows, their sheet and a thing's page share it. TalkBack reads it as one line,
  * the assistant's name first.
  */
-import { agentFaceOf, type LookResearchView } from '@whombat/client';
+import type { LookResearchView } from '@whombat/client';
 import { ActivityIndicator, View } from 'react-native';
 import { WhombatAvatar } from '../avatars/Avatars';
 import { useTheAgentHere } from '../data/useAgent';
@@ -36,7 +36,7 @@ export function LookSays({
       accessibilityLabel={name ? `${name}: ${view.text}` : view.text}
       style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}
     >
-      <WhombatAvatar face={agentFaceOf(agent)} size={size} crop="head" />
+      <WhombatAvatar size={size} crop="head" state={view.busy ? 'thinking' : 'idle'} />
       {view.busy ? (
         <View style={{ height: size, justifyContent: 'center' }}>
           <ActivityIndicator size="small" color={theme.colors.brand} />
