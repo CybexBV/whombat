@@ -491,7 +491,7 @@ describe('what each event leaves behind (RH-08)', () => {
       unlessSaidWithinMs: REMOTE_HELP_VISIT_QUIET_MS,
     });
     expect(visit?.text).toMatch(/^Claude is looking at this Whombat now/);
-    expect(visit?.text).toContain('Settings → This Whombat → About');
+    expect(visit?.text).toContain('Settings → Help and about');
     expect(noticeOf(event({ kind: 'locked_out' }))?.push).toBeTruthy();
     expect(noticeOf(event({ kind: 'expired' }))).toBeNull();
   });
