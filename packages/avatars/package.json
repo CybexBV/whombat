@@ -8,6 +8,8 @@
     ".": "./src/index.ts",
     "./react": "./src/react.tsx",
     "./urls": "./src/urls.ts",
+    "./cards": "./src/cards.ts",
+    "./card-urls": "./src/cardUrls.ts",
     "./art/*": "./art/*"
   },
   "scripts": {
