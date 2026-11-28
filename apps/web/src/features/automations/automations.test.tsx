@@ -117,6 +117,9 @@ describe('an automation asking for a yes (AP-997, AP-998)', () => {
       within(dialog).getByRole('img', { name: 'Automation “Assess and fix new issues on whombat/web”' }),
     ).toBeTruthy();
     expect(within(dialog).queryByText(/SOMEONE IS ASKING/)).toBeNull();
+    // The everyday ask's sheet, with the automation's own mark and not Dusty's card.
+    expect(dialog.querySelector('[data-ask]')).toBeTruthy();
+    expect(dialog.querySelector('[data-dusty-card]')).toBeNull();
   });
 });
 

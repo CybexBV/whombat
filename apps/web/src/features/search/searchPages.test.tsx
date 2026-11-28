@@ -98,6 +98,7 @@ describe('short and empty search pages', () => {
     await waitFor(() => expect(w.calls).toEqual([null, 'c1', 'c2']));
     expect(loading()).not.toBeNull();
     expect(noResults()).toBeNull();
+    expect(document.querySelector('[data-dusty-figure]')).toBeNull();
     release();
     expect(await screen.findByText('Burrow ledger line 1')).toBeTruthy();
     expect(screen.getByText('Burrow ledger line 2')).toBeTruthy();
@@ -110,6 +111,9 @@ describe('short and empty search pages', () => {
     renderApp(`/search?q=${Q}`, w.services);
     expect(await screen.findByText(SEARCH_WORDS.noResultsTitle(Q))).toBeTruthy();
     expect(w.calls).toEqual([null, 'c1']);
+    // Dusty looks under a shading paw, in the card that says so.
+    const card = screen.getByRole('region', { name: SEARCH_WORDS.noResultsTitle(Q) });
+    expect(card.querySelector('[data-dusty-figure="searching"]')).toBeTruthy();
   });
 
   it('offers “Load more” under a short page instead of loading on by itself', async () => {

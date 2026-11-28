@@ -239,6 +239,7 @@ export function SignInScreen({
             : COPY.signIn.waitlistSub
       }
       tip={COPY.signIn.tip}
+      figure="welcome"
     >
       <form className={styles.form} onSubmit={submit}>
         <Field label={COPY.signIn.email}>

@@ -6,7 +6,9 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { fixtureServices, renderApp } from '../../../test/renderApp';
+import { jsonAnswer, recordingWorld } from '../../../test/recordingWorld';
+import { fixtureServices, mockedServices, renderApp } from '../../../test/renderApp';
+import { isFirstServer } from '../AddServer';
 
 const withServers = () => fixtureServices({ hosts: true });
 // The page's screens are loaded before the first test's waits start: imported cold on a busy machine, their modules can
@@ -117,4 +119,46 @@ describe('add a server by signing in once (server-signin-web.md)', () => {
     await user.click(within(dialog).getByRole('radio', { name: 'Watch only' }));
     expect(await within(dialog).findByText(/--control watch$/)).toBeTruthy();
   }, 15_000);
+});
+
+describe('a first server (painted-dusty.md)', () => {
+  /** Signs in to 10.100.0.14 (pve-03 in the fixture world) and waits for the job to say it is added. */
+  async function addPve03(services: ReturnType<typeof fixtureServices>) {
+    const user = userEvent.setup();
+    renderApp('/servers?add=1&address=10.100.0.14&user=admin', services);
+    const dialog = await screen.findByRole('dialog', { name: 'Add a server' });
+    await user.type(
+      await within(dialog).findByLabelText('Password', { exact: true }, { timeout: 8_000 }),
+      'hunter22',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Add server' }));
+    const done = await screen.findByRole('button', { name: 'Open pve-03' }, { timeout: 10_000 });
+    return done.closest('[role="dialog"]') as HTMLElement;
+  }
+
+  it('cheers when the server just added is the only one', async () => {
+    // The fleet as if the person had none before: the world's own servers are left out of every read.
+    let before: Set<string> | null = null;
+    const world = recordingWorld({ hosts: true }, async (call, res) => {
+      if (call.method !== 'GET' || !call.path.endsWith('/hosts/fleet')) return res;
+      const fleet = (await res.json()) as { servers: { id: string }[] };
+      if (!before) before = new Set(fleet.servers.map((x) => x.id));
+      const theirs = before;
+      return jsonAnswer({ ...fleet, servers: fleet.servers.filter((x) => !theirs.has(x.id)) });
+    });
+    const dialog = await addPve03(mockedServices(world.fetch));
+    expect(dialog.querySelector('[data-dusty-figure="cheering"]')).toBeTruthy();
+  }, 25_000);
+
+  it('stays as it is when there were servers before', async () => {
+    const dialog = await addPve03(withServers());
+    expect(dialog.querySelector('[data-dusty-figure]')).toBeNull();
+  }, 25_000);
+
+  it('counts as first only when the servers read holds no other one', () => {
+    expect(isFirstServer([], 'pve-03')).toBe(true);
+    expect(isFirstServer([{ id: 'pve-03' }], 'pve-03')).toBe(true);
+    expect(isFirstServer([{ id: 'pve-01' }, { id: 'pve-03' }], 'pve-03')).toBe(false);
+    expect(isFirstServer(undefined, 'pve-03')).toBe(false);
+  });
 });

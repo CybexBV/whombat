@@ -6,7 +6,8 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
-import { fixtureServices, renderApp } from '../../../test/renderApp';
+import { jsonAnswer, recordingWorld } from '../../../test/recordingWorld';
+import { fixtureServices, mockedServices, renderApp } from '../../../test/renderApp';
 import { INBOX_SPLIT_MEDIA } from '../../chats/inboxNav';
 
 const world = () => fixtureServices({ hosts: true, connectors: 'connected' });
@@ -79,5 +80,39 @@ describe('a place on a narrow window', () => {
     expect(back.closest('main')).toBeTruthy();
     expect(back.getAttribute('href')).toBe('/servers');
     expect(screen.queryByRole('navigation', { name: 'Servers' })).toBeNull();
+  });
+});
+
+describe('a place with nothing in it', () => {
+  /** The fixture world with nothing at Home: no servers, nothing connected. */
+  const bare = () =>
+    mockedServices(
+      recordingWorld({}, async (call, res) => {
+        if (call.method !== 'GET' || !/^\/burrows\/[^/]+\/home$/.test(call.path)) return res;
+        const overview = await res.json();
+        return jsonAnswer({ ...overview, things: [] });
+      }).fetch,
+    );
+
+  it('shows Dusty with his toolbox above the line, once the list is known to be empty', async () => {
+    renderApp('/connected', bare());
+    const rows = await list('Connections');
+    expect(await within(rows).findByText('Nothing connected yet.')).toBeTruthy();
+    expect(rows.querySelector('[data-dusty-figure="toolbox"]')).toBeTruthy();
+  });
+
+  it('stands him above Open to the internet when there are no servers yet', async () => {
+    renderApp('/servers', bare());
+    const rows = await list('Servers');
+    expect(await within(rows).findByText('No servers yet.')).toBeTruthy();
+    expect(rows.querySelector('[data-row="internet"]')).toBeTruthy();
+    expect(rows.querySelector('[data-dusty-figure="toolbox"]')).toBeTruthy();
+  });
+
+  it('shows no Dusty over a list with rows', async () => {
+    renderApp('/servers', world());
+    const rows = await list('Servers');
+    await within(rows).findByRole('link', { name: /^pve-02/ });
+    expect(rows.querySelector('[data-dusty-figure]')).toBeNull();
   });
 });

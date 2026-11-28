@@ -5,11 +5,11 @@
  */
 
 import { FIGURE_URLS, figureSrcSet } from '@whombat/avatars/figure-urls';
-import type { FigurePose } from '@whombat/avatars/figures';
+import type { FigureName } from '@whombat/avatars/figures';
 import { cx } from '../cx';
 import styles from './DustyFigure.module.css';
 
-export function DustyFigure({ pose, className }: { pose: FigurePose; className?: string }) {
+export function DustyFigure({ pose, className }: { pose: FigureName; className?: string }) {
   return (
     <span className={cx(styles.figure, className)} data-dusty-figure={pose} aria-hidden="true">
       <img

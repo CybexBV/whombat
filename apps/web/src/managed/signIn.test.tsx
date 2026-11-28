@@ -16,6 +16,9 @@ describe('sign in by signup mode (BL-33)', () => {
   it('open: the usual copy', async () => {
     const { user } = await send('open');
     expect(screen.getByText('We’ll email you a sign-in link. There’s no password to remember.')).toBeTruthy();
+    // Dusty welcomes, standing under the tip, in place of his head.
+    expect(document.querySelector('[data-dusty-figure="welcome"]')).toBeTruthy();
+    expect(document.querySelector('[data-avatar]')).toBeNull();
     await user.type(screen.getByLabelText('Email'), 'a@b.example');
     await user.click(screen.getByRole('button', { name: 'Email me a link' }));
     expect(

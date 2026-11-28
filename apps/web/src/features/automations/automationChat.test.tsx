@@ -153,6 +153,7 @@ describe('the agent’s schedules that didn’t load', () => {
     renderApp('/automations', mockedServices(failingWorld(failing, true).fetch));
     expect(await screen.findByText(LOAD_FAILED)).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'No automations yet' })).toBeNull();
+    expect(document.querySelector('[data-dusty-figure]')).toBeNull();
     failing.on = false;
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(scheduleRows().length).toBeGreaterThan(0));
@@ -164,8 +165,10 @@ describe('the agent’s schedules that didn’t load', () => {
       call.method === 'GET' && call.path === `${B}/automations` ? jsonAnswer({ automations: [] }) : res,
     );
     renderApp('/automations', mockedServices(world.fetch));
-    expect(await screen.findByRole('heading', { name: 'No automations yet' })).toBeTruthy();
+    const title = await screen.findByRole('heading', { name: 'No automations yet' });
     expect(screen.queryByText(LOAD_FAILED)).toBeNull();
+    // Dusty plans in his notebook above the words.
+    expect(title.closest('section')?.querySelector('[data-dusty-figure="planning"]')).toBeTruthy();
   });
 });
 

@@ -12,14 +12,13 @@ import { useFindMyHome } from '@whombat/client/hosts/react';
 import { useAgentSchedules, useHomeOverview, useScheduleAction, useTheAgent } from '@whombat/client/react';
 import { type AgentScheduleView, formatClock, formatDate, scheduleCopy } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { Zap } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { writeProblem } from '../../app/problem';
 import { useNavigateHref } from '../../app/routing/navigation';
 import { LoadErrorNote } from '../../app/runtime';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
-import { Icon } from '../../components/Icon';
+import { DustyMoment } from '../../components/DustyFigure';
 import { SkeletonRows } from '../../components/ListState';
 import { Modal, ModalDescription, ModalTitle } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
@@ -293,9 +292,7 @@ function OverviewList({
   if (overview.body === 'empty')
     return (
       <section className={styles.emptyState} aria-labelledby="automations-empty">
-        <span className={styles.emptyIcon} aria-hidden="true">
-          <Icon icon={Zap} size={22} />
-        </span>
+        <DustyMoment pose="planning" />
         <h2 className={styles.emptyTitle} id="automations-empty">
           {page.emptyTitle}
         </h2>

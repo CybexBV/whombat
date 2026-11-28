@@ -496,9 +496,9 @@ describe('Settings → Connections, the overview (AP-673; connections-redesign.m
     });
     renderApp(ACCOUNTS, mockedServices(server.fetch));
     const add = await screen.findByRole('region', { name: 'ADD A CONNECTION' });
-    expect(
-      within(screen.getByRole('region', { name: 'CONNECTED' })).getByText('Nothing connected yet.'),
-    ).toBeTruthy();
+    const connected = screen.getByRole('region', { name: 'CONNECTED' });
+    expect(within(connected).getByText('Nothing connected yet.')).toBeTruthy();
+    expect(connected.querySelector('[data-dusty-figure="toolbox"]')).toBeTruthy();
     expect(within(add).getByRole('searchbox', { name: 'Search connections' })).not.toBe(
       document.activeElement,
     );

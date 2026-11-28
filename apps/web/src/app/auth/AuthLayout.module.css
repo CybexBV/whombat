@@ -43,6 +43,26 @@
   line-height: 1.45;
 }
 
+/*
+ * Dusty standing under the tip, on a page that is a moment of its own (the first screen, a problem): the bubble above
+ * him, its sharp corner over his head. A little smaller on a short window.
+ */
+.tipStanding {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.tipStanding > .bubble {
+  margin-left: 52px;
+}
+
+.tipStanding > .tipFigure {
+  height: clamp(150px, 26vh, 200px);
+}
+
 .main {
   display: flex;
   flex-direction: column;

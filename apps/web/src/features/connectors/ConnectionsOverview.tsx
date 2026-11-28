@@ -36,6 +36,8 @@ import { type ReactNode, useId, useState } from 'react';
 import type { ConnectionPage } from '../../app/routing/search';
 import { ButtonLink } from '../../components/Button';
 import { Chip } from '../../components/Chip';
+import { cx } from '../../components/cx';
+import { DustyMoment } from '../../components/DustyFigure';
 import { Icon } from '../../components/Icon';
 import { Input } from '../../components/Input';
 import { SectionLabel } from '../../components/SectionLabel';
@@ -380,7 +382,8 @@ export function ConnectionsOverview({
           <SectionLabel as="h2" id="connections-connected">
             CONNECTED
           </SectionLabel>
-          <div className={settings.card}>
+          <div className={cx(settings.card, c.nothingYet)}>
+            <DustyMoment pose="toolbox" size={120} />
             <p className={settings.empty}>Nothing connected yet.</p>
           </div>
         </section>

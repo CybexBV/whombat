@@ -102,6 +102,17 @@
   text-align: left;
 }
 
+/* Nothing in the space at all: the rule first, then Dusty with his crate, then the line. */
+.nothingYet {
+  padding: 20px 0 0;
+  border-top: 1px solid var(--line);
+}
+
+.nothingYet > .empty[class] {
+  padding-top: 0;
+  border-top: 0;
+}
+
 .list {
   display: flex;
   flex-direction: column;

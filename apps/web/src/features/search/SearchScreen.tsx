@@ -43,6 +43,7 @@ import { useNavigateHref } from '../../app/routing/navigation';
 import { Button, IconButton } from '../../components/Button';
 import { Chip } from '../../components/Chip';
 import { cx } from '../../components/cx';
+import { DustyMoment } from '../../components/DustyFigure';
 import { Icon } from '../../components/Icon';
 import { EmptyNote, ErrorNote, SkeletonRows } from '../../components/ListState';
 import { useToast } from '../../components/Toast';
@@ -447,7 +448,7 @@ export function SearchScreen({ burrow, q, type, filters: asked = {}, onChange }:
             </section>
           ) : state === 'none' ? (
             <section className={styles.state} aria-labelledby={`${ids}-state`}>
-              <Icon icon={SearchIcon} size={30} className={styles.stateIcon} />
+              <DustyMoment pose="searching" />
               <h2 id={`${ids}-state`} className={styles.stateTitle}>
                 {SEARCH_WORDS.noResultsTitle(typed)}
               </h2>

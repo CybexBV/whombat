@@ -1,19 +1,23 @@
 /*
- * Settings → Agent → Name and way of talking: Dusty's bust on his colour at 14%, the name with Save, and the five ways of
- * talking as choice rows.
+ * Settings → Agent → Name and way of talking: Dusty standing beside the name with Save, his feet at the hint's line, and
+ * the five ways of talking as choice rows.
  */
 .nameRow {
-  align-items: flex-start;
+  align-items: flex-end;
   gap: 20px;
   padding: 18px 18px 16px;
 }
 
-.bust {
-  display: flex;
-  flex: none;
-  width: 96px;
-  height: 96px;
-  border-radius: var(--radius-card-large);
+/* Tall enough to span the name, Save and the hint (two classes: over the figure's own height). */
+.nameRow .figure {
+  height: 176px;
+}
+
+/* A phone's width: Save goes under the field and the hint wraps, so he stays a size that leaves the field its room. */
+@media (max-width: 720px) {
+  .nameRow .figure {
+    height: 140px;
+  }
 }
 
 .nameField {

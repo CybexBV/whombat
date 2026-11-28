@@ -112,6 +112,13 @@
   font: 400 14px / 1.4 var(--font-sans);
 }
 
+/* Nothing at all listed: Dusty with his toolbox, centred in the column, the line centred under him. */
+.nothing {
+  --moment-gap: 0px;
+  padding-top: 28px;
+  text-align: center;
+}
+
 /* A row: the logo over two lines, the name with the figure at its end, how it is under them. */
 .row,
 .row:hover {

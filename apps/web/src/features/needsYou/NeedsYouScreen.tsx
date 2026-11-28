@@ -46,7 +46,6 @@ import {
   ChevronRight,
   ChevronUp,
   Ellipsis,
-  Inbox,
   type LucideIcon,
   Mail,
   MessageCircleQuestion,
@@ -60,6 +59,7 @@ import { type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigateHref, useSearchUpdate } from '../../app/routing/navigation';
 import { LoadErrorNote } from '../../app/runtime';
 import { cx } from '../../components/cx';
+import { DustyMoment } from '../../components/DustyFigure';
 import { Icon } from '../../components/Icon';
 import { SkeletonRows } from '../../components/ListState';
 import { useToast } from '../../components/Toast';
@@ -170,9 +170,7 @@ export function NeedsYouScreen({ burrow }: NeedsYouScreenProps) {
               ) : null}
               {view.empty ? (
                 <section className={cx(home.card, styles.readState)} data-needs-you="empty">
-                  <span className={styles.emptyIcon} aria-hidden="true">
-                    <Icon icon={Inbox} size={24} />
-                  </span>
+                  <DustyMoment pose="resting" />
                   <h2 className={styles.readTitle}>{NEEDS_YOU_WORDS.empty}</h2>
                   <p className={styles.readBody}>{NEEDS_YOU_WORDS.emptyBody}</p>
                   <div className={styles.recovery}>
