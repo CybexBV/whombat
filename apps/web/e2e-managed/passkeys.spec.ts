@@ -63,7 +63,10 @@ async function newDevice(page: Page) {
   await expect(page.getByRole('heading', { name: 'Sign in to Whombat' })).toBeVisible();
 }
 
-const devices = '/settings?tab=appliance#devices';
+/** Sign-in and security: your phones and computers, and PASSKEYS. */
+const devices = '/settings?tab=security';
+/** How it’s doing: NEEDS YOU. */
+const status = '/settings?tab=status';
 
 /** A credential saved before shared passkeys: the actual browser credential and both services' legacy records. */
 async function legacyPasskey(page: Page, device: string) {
@@ -160,9 +163,14 @@ test('add a passkey in Devices, then a new device opens the Whombat with one tou
     timeout: 20_000,
   });
   await expect(section.getByRole('button', { name: 'Finish setup', exact: true })).toBeVisible();
-  // The Overview says it's set, and the touch is the one thing that needs you.
-  await page.goto('/settings?tab=appliance');
-  await expect(page.getByText('Finish setting up your passkey', { exact: true })).toBeVisible({
+  // How it’s doing says it's set, and the touch is the one thing that needs you.
+  await page.goto(status);
+  // On the page itself: the Settings list beside it names what needs you too.
+  await expect(
+    page
+      .locator('[data-settings-pane="status"]')
+      .getByText('Finish setting up your passkey', { exact: true }),
+  ).toBeVisible({
     timeout: 20_000,
   });
   await expect(
@@ -178,7 +186,7 @@ test('add a passkey in Devices, then a new device opens the Whombat with one tou
       await page.waitForTimeout(400);
       await section.scrollIntoViewIfNeeded();
       await page.screenshot({ path: `${SHOTS}/passkeys-${theme}-devices-touch.png` });
-      await page.goto('/settings?tab=appliance');
+      await page.goto(status);
     }
   await page.emulateMedia({ colorScheme: 'light' });
 
@@ -218,7 +226,7 @@ test('no passkey and backups waiting show one setup action; it sets up all three
   await page.goto(devices);
   await expect(page.getByRole('region', { name: 'PASSKEYS' })).toBeVisible();
   await fake(page, 'backup', c.device, 'protected');
-  await page.goto('/settings?tab=appliance');
+  await page.goto(status);
   const needs = page.locator('[data-needs-you]');
   await expect(needs.getByRole('button', { name: 'Set up my passkey', exact: true })).toHaveCount(1);
   await expect(needs).not.toContainText('Touch');
@@ -432,7 +440,15 @@ test('the autofill failing on load says nothing; the button says why (AP-804)', 
   await expect(page.getByRole('heading', { name: 'Sign in to Whombat' })).toBeVisible();
 });
 
-for (const entry of ['Overview', 'Backups', 'Devices', 'Inbox'] as const) {
+/** Where the only setup action shows: How it’s doing's NEEDS YOU, Backups, Sign-in and security, and the Inbox. */
+const ENTRIES = {
+  Status: status,
+  Backups: '/settings?tab=backups',
+  Security: devices,
+  Inbox: '/inbox',
+} as const;
+
+for (const entry of ['Status', 'Backups', 'Security', 'Inbox'] as const) {
   test(`the only setup action reuses the same flow and preserves cancellation in ${entry}`, async ({
     page,
   }) => {
@@ -443,13 +459,7 @@ for (const entry of ['Overview', 'Backups', 'Devices', 'Inbox'] as const) {
     await page.goto(devices);
     await expect(page.getByRole('region', { name: 'PASSKEYS' })).toBeVisible();
     await fake(page, 'backup', c.device, 'protected');
-    await page.goto(
-      entry === 'Devices'
-        ? devices
-        : entry === 'Inbox'
-          ? '/inbox'
-          : `/settings?tab=appliance&section=${entry.toLowerCase()}`,
-    );
+    await page.goto(ENTRIES[entry]);
     if (entry === 'Inbox') {
       await expect(page.locator('[data-needs-you-item]').first()).toBeVisible();
       // The fake box serves the fixture Inbox, so give its query the real passkey ask.
@@ -480,7 +490,7 @@ for (const entry of ['Overview', 'Backups', 'Devices', 'Inbox'] as const) {
       expect(patched).toBeGreaterThan(0);
     }
     const line =
-      entry === 'Devices'
+      entry === 'Security'
         ? page.getByRole('region', { name: 'PASSKEYS' })
         : page.locator(
             entry === 'Inbox'
@@ -514,8 +524,9 @@ for (const entry of ['Overview', 'Backups', 'Devices', 'Inbox'] as const) {
           animations: 'disabled',
         });
       }
-    if (entry === 'Overview') {
-      await page.getByRole('radio', { name: /^Backups/ }).press('Space');
+    if (entry === 'Status') {
+      // Backups from the Settings list, without a reload: its passkey line offers the same setup.
+      await page.locator('[data-settings-row="backups"]').click();
       await expect(
         page.locator('[data-backup-passkey]').getByRole('button', { name: 'Finish setup', exact: true }),
       ).toBeVisible();

@@ -1,7 +1,8 @@
 /**
  * Review screenshots of the box's page for Whombat Link (whombat-link.md LNK-40, LNK-42, LNK-06; not baselines): the one
  * setup (claim, who you are, Reach with Tailscale and the Link offer, the code, Connect your AI; the passkey at the own
- * address), This Whombat → About's REACH in each Link state and “Updates from”, and the strip while Link ends and after.
+ * address), Network and access's REACH in each Link state, Updates' “Updates from”, and the strip while Link ends and
+ * after.
  * Light and dark, 1440×900; REACH with its folds open also at a phone's 390×844. `LINK_SHOTS=<dir>` writes them.
  */
 import { expect, test } from '@playwright/test';
@@ -19,7 +20,7 @@ for (const theme of ['light', 'dark'] as const)
       await page.screenshot({ path: `${DIR}/web-${theme}-${name}.png` });
     };
     const about = async (state: string) => {
-      await page.goto('/settings?tab=appliance&section=about');
+      await page.goto('/settings?tab=network');
       const reach = page.locator('[data-reach]');
       await expect(reach.locator(`[data-link-state="${state}"]`)).toBeVisible({ timeout: 20_000 });
       await reach.scrollIntoViewIfNeeded();
@@ -57,7 +58,7 @@ for (const theme of ['light', 'dark'] as const)
     await page.getByRole('button', { name: 'Skip for now' }).click();
     await inTheApp(page);
 
-    // This Whombat → About → REACH, each state, and Updates from.
+    // Network and access → REACH, each state, and Updates → Updates from.
     await fake(page, 'linkState', 'off');
     await about('off');
     await page.locator('[data-reach] [data-row="link"] summary').click();
@@ -80,11 +81,13 @@ for (const theme of ['light', 'dark'] as const)
     });
     await about('on');
     await shot('settings-reach-on');
+    await page.goto('/settings?tab=updates');
     const channel = page.locator('[data-row="channel"]');
     await channel.scrollIntoViewIfNeeded();
     await channel.getByText('Beta').click();
     await expect(channel).toContainText('fully tested');
     await shot('settings-updates-beta');
+    await about('on');
     await page.locator('[data-row="link"]').getByRole('button', { name: 'Turn off' }).click();
     await shot('settings-link-off-confirm');
     await page.keyboard.press('Escape');

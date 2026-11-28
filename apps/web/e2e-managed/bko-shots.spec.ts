@@ -157,7 +157,7 @@ for (const theme of ['light', 'dark'] as const)
     const { shot, settle } = await begin(page, theme);
     const c = await claimFresh(page);
     // Started fresh, no place yet: Backups offers bringing back a Whombat you had.
-    await page.goto('/settings?tab=appliance&section=backups');
+    await page.goto('/settings?tab=backups');
     await expect(page.locator('#bring-back')).toBeVisible({ timeout: 20_000 });
     await page.locator('#bring-back').scrollIntoViewIfNeeded();
     await settle();
@@ -170,12 +170,12 @@ for (const theme of ['light', 'dark'] as const)
     await shot('i-replace');
     // Backed up, and no passkey holds the key yet: the one calm line in the top card.
     await fake(page, 'backup', c.device, 'protected');
-    await page.goto('/settings?tab=appliance&section=backups');
+    await page.goto('/settings?tab=backups');
     await expect(page.locator('[data-backup-passkey]')).toBeVisible({ timeout: 20_000 });
     await settle();
     await shot('j-passkey-line');
     await fake(page, 'backup', c.device, 'failing');
-    await page.goto('/settings?tab=appliance&section=backups');
+    await page.goto('/settings?tab=backups');
     await expect(page.locator('[data-backup-hero][data-state="failing"]')).toBeVisible({ timeout: 20_000 });
     await settle();
     await shot('j-failing');

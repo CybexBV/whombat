@@ -135,7 +135,7 @@ export async function claimFresh(page: Page): Promise<Card> {
 }
 
 /**
- * Makes the recovery kit as you do from Settings · This Whombat (“Make a kit”, BX-01): downloaded and
+ * Makes the recovery kit as you do from Settings → Backups (“Make a kit”, BX-01): downloaded and
  * confirmed; back in the burrow app.
  */
 export async function makeKit(page: Page, device: string): Promise<{ recoveryKey: string; kitText: string }> {

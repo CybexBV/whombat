@@ -150,7 +150,7 @@ for (const theme of ['light', 'dark'] as const)
     await page.getByRole('button', { name: 'Skip for now' }).click();
     await expect(inTheApp(page)).toBeVisible({ timeout: 20_000 });
     const device = (await fake<Record<string, { device: string }>>(page, 'cards')).fresh?.device as string;
-    await page.goto('/settings?tab=appliance&section=backups');
+    await page.goto('/settings?tab=backups');
     await expect(page.getByRole('region', { name: 'RECOVERY KIT' })).toBeVisible();
     await page.getByRole('region', { name: 'RECOVERY KIT' }).scrollIntoViewIfNeeded();
     await shot('settings-no-kit');

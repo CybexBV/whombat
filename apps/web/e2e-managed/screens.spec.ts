@@ -54,10 +54,10 @@ for (const theme of ['light', 'dark'] as const)
         explanation: null,
       },
     ]);
-    await page.goto('/burrow-hq/settings?tab=appliance');
+    await page.goto('/burrow-hq/settings?tab=backups');
     await page.getByText('Unprotected', { exact: true }).waitFor();
     await page.screenshot({ path: `${SHOTS}/managed-${theme}-appliance-tab.png`, fullPage: true });
-    await page.goto('/burrow-hq/settings?tab=appliance#devices');
+    await page.goto('/burrow-hq/settings?tab=security');
     await page.getByText('This browser', { exact: false }).waitFor();
     await page.screenshot({ path: `${SHOTS}/managed-${theme}-devices-tab.png` });
     await fake(page, 'applianceOffline', cc.device, true);
@@ -68,7 +68,7 @@ for (const theme of ['light', 'dark'] as const)
     await page.getByRole('button', { name: 'Open Burrow HQ' }).waitFor();
     await page.screenshot({ path: `${SHOTS}/managed-${theme}-appliances.png` });
     // The identity pin (AP-64, AP-66): the add-a-device link, the hard stop, set up this device.
-    await page.goto('/burrow-hq/settings?tab=appliance#devices');
+    await page.goto('/burrow-hq/settings?tab=security');
     await page.getByRole('button', { name: 'Add a computer' }).click();
     await page.getByText('It lets nothing in by itself.', { exact: false }).first().waitFor();
     await page.screenshot({ path: `${SHOTS}/managed-${theme}-devices-add-link.png` });

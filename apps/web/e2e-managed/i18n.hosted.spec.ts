@@ -68,14 +68,14 @@ test('Dutch with ?lang=nl, then English ↔ Dutch in Settings without springing 
   await claimed(page);
   const w = await watch(page);
 
-  await page.goto('/settings?tab=profile&lang=nl');
+  await page.goto('/settings?tab=look&lang=nl');
   await expect(page.locator('html')).toHaveAttribute('lang', 'nl-NL');
   await expect(page.getByRole('radiogroup', { name: 'Taal' })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Koppelingen' }).first()).toBeVisible();
   expect(await w.problems()).toEqual([]);
 
   // `?lang=` empty drops the tab's test language: the page follows the owner's own choice (English) again.
-  await page.goto('/settings?tab=profile&lang=');
+  await page.goto('/settings?tab=look&lang=');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en-GB');
   const english = page.getByRole('radiogroup', { name: 'Language' });
   await expect(english).toBeVisible();
@@ -107,7 +107,7 @@ test('the pseudo-locale with ?lang=pseudo', async ({ page }) => {
   await claimed(page);
   const w = await watch(page);
 
-  await page.goto('/settings?tab=profile&lang=pseudo');
+  await page.goto('/settings?tab=look&lang=pseudo');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en-XA');
   // Pseudo words: accented letters inside brackets, longer than the English.
   const group = page.getByRole('radiogroup', { name: /^\[Ļ.*\]$/ });

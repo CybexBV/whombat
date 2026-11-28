@@ -25,8 +25,13 @@ test('no PLAN section and no licence strip, whatever the licence says', async ({
   const c = await setup(page);
   for (const kind of ['not_renewed', 'payment', 'cancelled'] as const) {
     await fake(page, 'licence', c.device, kind);
-    await page.goto(`${B}/settings?tab=appliance&section=about`);
+    // Help and about holds the version, Updates the updates: neither has a PLAN.
+    await page.goto(`${B}/settings?tab=help`);
     await expect(page.getByRole('region', { name: 'VERSION' })).toBeVisible({ timeout: 15_000 });
+    await expect(subscription(page)).toHaveCount(0);
+    await expect(strip(page)).toHaveCount(0);
+    await page.goto(`${B}/settings?tab=updates`);
+    await expect(page.locator('[data-settings-pane="updates"]')).toBeVisible({ timeout: 15_000 });
     await expect(subscription(page)).toHaveCount(0);
     await expect(strip(page)).toHaveCount(0);
   }

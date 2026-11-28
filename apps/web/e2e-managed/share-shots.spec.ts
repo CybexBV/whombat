@@ -43,7 +43,7 @@ for (const theme of ['light', 'dark'] as const)
     await expect(sheet.getByText('Your link is ready')).toBeVisible();
     await shot(page, `${theme}-03-ready`);
     await sheet.getByRole('button', { name: 'Done' }).click();
-    await page.goto('/settings?tab=you&part=links');
+    await page.goto('/settings?tab=links');
     await expect(page.getByTestId('shared-links')).toBeVisible();
     await shot(page, `${theme}-04-settings`);
   });
