@@ -1,7 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { AVATAR_FACES, avatarVariant, HUMAN_TONES } from '@whombat/avatars';
+import { avatarVariant, FACE_STATES, HUMAN_TONES } from '@whombat/avatars';
 import { HumanAvatar, WhombatAvatar } from '@whombat/avatars/react';
-import { agentCharacter } from '@whombat/core';
 import type { CSSProperties, ReactNode } from 'react';
 
 const meta = {
@@ -12,7 +11,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** The reference's ladder (Whombat five-agents.md FA-16): busts at 160, 64 and 40, the head at 32, the small head below. */
+/** The ladder: busts at 160, 64 and 40, the head at 32, the small head at 24 and 16. */
 const AGENT_SIZES = [160, 64, 40, 32, 24, 16] as const;
 const HUMAN_SIZES = [22, 24, 26, 28, 30, 32, 36, 40, 44] as const;
 
@@ -35,14 +34,14 @@ function Grid({ columns, children }: { columns: number; children: ReactNode }) {
   );
 }
 
-/** The reference's layout: the five faces as columns, each size a row (its file in the left column). */
+/** Dusty's states as columns, each size a row (its file in the left column). */
 function AgentGrid({ silhouette = false }: { silhouette?: boolean }) {
   return (
-    <Grid columns={AVATAR_FACES.length}>
+    <Grid columns={FACE_STATES.length}>
       <span />
-      {AVATAR_FACES.map((face) => (
-        <span key={face} style={caption}>
-          {agentCharacter(face).name}
+      {FACE_STATES.map((state) => (
+        <span key={state} style={caption}>
+          {state}
         </span>
       ))}
       {AGENT_SIZES.map((size) => (
@@ -58,23 +57,17 @@ function SizeRow({ size, silhouette }: { size: number; silhouette: boolean }) {
       <span style={{ ...caption, alignSelf: 'center' }}>
         {avatarVariant(size)} {size}
       </span>
-      {AVATAR_FACES.map((face) => (
-        <div key={face} style={cell}>
-          <WhombatAvatar
-            face={face}
-            size={size}
-            eager
-            silhouette={silhouette}
-            label={agentCharacter(face).name}
-          />
+      {FACE_STATES.map((state) => (
+        <div key={state} style={cell}>
+          <WhombatAvatar size={size} state={state} eager silhouette={silhouette} label="Dusty" />
         </div>
       ))}
     </>
   );
 }
 
-export const FiveFaces: Story = {
-  name: 'Five faces',
+export const States: Story = {
+  name: 'Dusty’s states',
   render: () => <AgentGrid />,
 };
 

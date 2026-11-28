@@ -19,7 +19,6 @@ import {
   fillDeskWords,
   formatPowerLeft,
 } from '@whombat/client/desk';
-import type { AgentFace } from '@whombat/core';
 import { formatClock, formatWeekday, zonedParts } from '@whombat/core/text';
 import { BatteryMedium, Globe, Lock, type LucideIcon, RefreshCw, Server, Wifi } from 'lucide-react';
 import { type CSSProperties, useLayoutEffect, useRef, useState } from 'react';
@@ -38,21 +37,12 @@ export interface DeskPreviewScreenProps {
   preview: DeskPreview;
   assistant: string;
   timeZone: string;
-  /** The assistant's face, by what it says about a look it looked into. */
-  face?: AgentFace;
   /** The box has a battery: the top bar keeps a chip for it. */
   hasBattery: boolean;
   now: number;
 }
 
-export function DeskPreviewScreen({
-  preview,
-  assistant,
-  face,
-  timeZone,
-  hasBattery,
-  now,
-}: DeskPreviewScreenProps) {
+export function DeskPreviewScreen({ preview, assistant, timeZone, hasBattery, now }: DeskPreviewScreenProps) {
   const frame = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0.36);
   useLayoutEffect(() => {
@@ -88,7 +78,7 @@ export function DeskPreviewScreen({
           <Clock calm={calm} now={now} timeZone={timeZone} />
           <Headline calm={calm} />
           {calm.hero ? (
-            <Hero calm={calm} words={words} face={face} now={now} timeZone={timeZone} />
+            <Hero calm={calm} words={words} now={now} timeZone={timeZone} />
           ) : calm.moments.length > 0 || calm.doneCount ? (
             <Moments calm={calm} words={words} />
           ) : null}
@@ -184,13 +174,11 @@ function Headline({ calm }: { calm: DeskCalm }) {
 function Hero({
   calm,
   words,
-  face,
   now,
   timeZone,
 }: {
   calm: DeskCalm;
   words: { assistant: string };
-  face: AgentFace | undefined;
   now: number;
   timeZone: string;
 }) {
@@ -211,9 +199,9 @@ function Hero({
       <div className={p.hero} data-tone={research === 'fixed' ? 'ok' : hero.tone} data-research={research}>
         {since ? <span className={p.heroSince}>{since}</span> : null}
         <span className={p.heroTitle}>{hero.title}</span>
-        {hero.detail && research && face ? (
+        {hero.detail && research ? (
           <span className={p.heroSays}>
-            <WhombatAvatar face={face} crop="head" size={40} decorative className={p.heroFace} />
+            <WhombatAvatar crop="head" size={40} decorative className={p.heroFace} />
             <span className={p.heroDetail}>
               {busy ? <span className={p.spin} /> : null}
               {hero.detail}

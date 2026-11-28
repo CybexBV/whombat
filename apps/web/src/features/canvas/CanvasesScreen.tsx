@@ -1,8 +1,7 @@
 import { Link, useNavigate } from '@tanstack/react-router';
 import { WhombatAvatar } from '@whombat/avatars/react';
-import { agentFaceBackground } from '@whombat/client';
+import { AGENT_FACE_BACKGROUND } from '@whombat/client';
 import { useBurrow, useCanvases } from '@whombat/client/react';
-import { DEFAULT_AGENT_FACE } from '@whombat/core';
 import { formatUpdated } from '@whombat/core/text';
 import { useState } from 'react';
 import { Button } from '../../components/Button';
@@ -103,15 +102,11 @@ export function CanvasesScreen({ burrow }: CanvasesScreenProps) {
                           ? `${styles.authorAvatar} ${styles.authorAgent}`
                           : styles.authorAvatar
                       }
-                      style={
-                        p.kind === 'agent'
-                          ? { background: agentFaceBackground(p.face ?? DEFAULT_AGENT_FACE) }
-                          : undefined
-                      }
+                      style={p.kind === 'agent' ? { background: AGENT_FACE_BACKGROUND } : undefined}
                     >
                       {p.kind === 'agent' ? (
-                        // The small head on a 14% tint of the face's colour, not clipped (FA-06).
-                        <WhombatAvatar face={p.face ?? DEFAULT_AGENT_FACE} size={18} />
+                        // The small head on a 14% tint of Dusty's colour, not clipped.
+                        <WhombatAvatar size={18} />
                       ) : (
                         <PersonAvatar avatarUrl={p.avatarUrl} initials={p.initials} tone={p.tone} size={22} />
                       )}

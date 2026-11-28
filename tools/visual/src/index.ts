@@ -3,8 +3,6 @@ export { assetCacheDir, cacheExternalAssets, EXTERNAL_ASSET_HOSTS } from './netw
 export { propNames, readPropsMeta, rewriteDataProps } from './props';
 export {
   CHROMIUM_ARGS,
-  CREW_REFERENCE,
-  CREW_REFERENCE_DIR,
   FROZEN_NOW,
   REFERENCE_DIR,
   REFERENCE_FILES,
@@ -16,7 +14,6 @@ export {
   type Screen,
   serveDirectory,
   setReferenceState,
-  shootCrewReferenceElements,
   shootReference,
   shootReferenceElements,
   WEB_FONTS_LOADED,

@@ -1,5 +1,4 @@
 import { WhombatAvatar } from '@whombat/avatars/react';
-import { agentFaceOf } from '@whombat/client';
 import type { AgentFace } from '@whombat/core';
 import { Button } from '../../components/Button';
 import { Modal, ModalClose, ModalDescription, ModalTitle } from '../../components/Modal';
@@ -22,7 +21,7 @@ export function TakeOverDialog({ open, onOpenChange, agent, branch, onConfirm }:
   return (
     <Modal open={open} onOpenChange={onOpenChange} width="md">
       <div className={styles.head}>
-        <WhombatAvatar face={agentFaceOf(agent)} size={64} />
+        <WhombatAvatar size={64} />
         <div className={styles.heading}>
           <SectionLabel tone="mut">TAKE OVER</SectionLabel>
           <ModalTitle className={styles.title}>Take over {agent.name}’s run?</ModalTitle>

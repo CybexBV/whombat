@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { BrandMark } from '@whombat/brand/react';
-import { agentFaceOf, appPath, hasLooksAhead } from '@whombat/client';
+import { appPath, hasLooksAhead } from '@whombat/client';
 import { licenceRefusalText } from '@whombat/client/managed';
 import {
   placeNewsShown,
@@ -391,7 +391,6 @@ export function SearchScreen({ burrow, q, type, filters: asked = {}, onChange }:
             <AnswerCard
               answer={answer}
               agentName={answerAgent.name}
-              agentFace={answerAgent.kind === 'agent' ? agentFaceOf(answerAgent) : agentFaceOf(researcher)}
               onAction={handleAction}
               citationHref={(n) => {
                 // A receipt opens the exact decision, step or result it cites (WS-25).
@@ -554,11 +553,7 @@ export function SearchScreen({ burrow, q, type, filters: asked = {}, onChange }:
                 );
               })}
               {!answer && researcher && data && !searching && typed && (
-                <AskCard
-                  agentName={researcher.name}
-                  agentFace={agentFaceOf(researcher)}
-                  onAsk={() => askFor(q)}
-                />
+                <AskCard agentName={researcher.name} onAsk={() => askFor(q)} />
               )}
             </>
           )}

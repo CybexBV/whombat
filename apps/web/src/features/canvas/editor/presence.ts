@@ -15,9 +15,9 @@ import type { Node as PMNode } from '@tiptap/pm/model';
 import { type EditorState, Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { relativePositionToAbsolutePosition, yCursorPlugin, ySyncPluginKey } from '@tiptap/y-tiptap';
-import { avatarUrl } from '@whombat/avatars/urls';
+import { SMALL_AVATAR_URL } from '@whombat/avatars/urls';
 import { NODES } from '@whombat/canvas-schema';
-import type { AgentFace, CollabUser } from '@whombat/core';
+import type { CollabUser } from '@whombat/core';
 import type { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { type Collaborator, collabColor, collaborators } from '../collab/users';
@@ -53,20 +53,18 @@ function caretElement(user: Record<string, unknown>): HTMLElement {
   return caret;
 }
 
-/** How a collaborator looks beyond their awareness identity: a person's tone, the agent's face. */
+/** How a collaborator looks beyond their awareness identity: a person's tone. */
 export interface CollabLook {
   tone?: string | undefined;
-  face?: AgentFace | undefined;
 }
 
-/** The avatar inside an "is writing" tag (the 18px small head, FA-07, or initials). */
+/** The avatar inside an "is writing" tag: the agent's 18px small head, or a person's initials. */
 function tagAvatar(user: CollabUser, look: CollabLook | undefined): HTMLElement {
   const box = document.createElement('span');
   box.className = 'canvas-writer-avatar';
-  if (user.kind === 'agent' && look?.face) {
-    // The static file as an image, never inlined: the files share gradient ids (FA-06).
+  if (user.kind === 'agent') {
     const img = document.createElement('img');
-    img.src = avatarUrl(look.face, 18);
+    img.src = SMALL_AVATAR_URL;
     img.alt = '';
     img.width = 18;
     img.height = 18;

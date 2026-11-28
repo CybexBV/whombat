@@ -385,13 +385,13 @@ export function ThreadView({
     if (from < 0) return null;
     return messages.slice(from).find((m) => !folded.hidden.has(m.id))?.id ?? null;
   }, [newFrom, messages, folded]);
-  // While an agent thinks here, the face beside its newest message thinks too (a 32px live face changes pose only),
-  // unless its thinking line shows the agent's own face.
+  // While an agent thinks here, the picture beside its newest message thinks too, unless its thinking line shows the
+  // agent's own picture.
   const thinkingFace = useMemo(() => {
     const thinkers = new Set(
       typing
         .map(typingLine)
-        .filter((line) => !line.face)
+        .filter((line) => !line.withFace)
         .map((line) => line.principalId)
         .filter(Boolean),
     );
@@ -753,10 +753,10 @@ export function ThreadView({
               label={line.label}
               spoken={line.spoken}
               at={line.at}
-              face={line.face}
+              withFace={line.withFace}
               state={line.state}
               look="thread"
-              className={line.face ? undefined : styles.typing}
+              className={line.withFace ? undefined : styles.typing}
             >
               {typingAction?.(line)}
             </TypingIndicator>

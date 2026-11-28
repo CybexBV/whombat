@@ -10,7 +10,6 @@
  */
 import { WhombatAvatar } from '@whombat/avatars/react';
 import {
-  agentFaceOf,
   FILES_COPY,
   type FilesConversationRow,
   type FilesPlace,
@@ -112,8 +111,7 @@ export function ConversationMark({
   row: FilesConversationRow;
   agent: { name: string; face?: AgentFace | null } | null | undefined;
 }) {
-  if (row.kind === 'dm' && agent)
-    return <WhombatAvatar face={agentFaceOf(agent)} crop="head" size={28} label={agent.name} />;
+  if (row.kind === 'dm' && agent) return <WhombatAvatar crop="head" size={28} label={agent.name} />;
   return (
     <span className={styles.icon} aria-hidden="true">
       <Icon name={row.kind === 'branch' ? 'branch' : 'folder'} size={15} />

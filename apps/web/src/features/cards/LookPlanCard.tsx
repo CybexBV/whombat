@@ -1,5 +1,4 @@
 import {
-  agentFaceOf,
   LOOK_PLAN_WORDS,
   type LookPlanCardView,
   lookFixOutcomeText,
@@ -44,7 +43,7 @@ export function LookPlanBody({
   /** Change something: opens the thread to reply (`from`, the button pressed). */
   onChange: (from: HTMLElement) => void;
 }) {
-  const { agent, words } = useTheAgent(burrow);
+  const { words } = useTheAgent(burrow);
   const toast = useToast();
   const navigateHref = useNavigateHref();
   // On a page Go ahead opens the thread, where the steps are taken (backup-places.md BPL-15); in the thread it stays.
@@ -69,7 +68,6 @@ export function LookPlanBody({
       {words_ && view.text ? (
         <LookSays
           view={{ state: view.state, busy: view.busy, text: view.text }}
-          face={agentFaceOf(agent)}
           name={words.name}
           size={22}
           className={styles.says}

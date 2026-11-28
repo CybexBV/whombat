@@ -1,7 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouterState } from '@tanstack/react-router';
 import {
-  agentFaceOf,
   askText,
   NeedsNewerAppError,
   type NeedsYouApprovalCard,
@@ -37,7 +36,7 @@ import {
   useTheAgent,
   useUpdateLooksAhead,
 } from '@whombat/client/react';
-import { type AgentFace, type AheadNamedSource, LOOKS_AHEAD_WORDS } from '@whombat/core';
+import { type AheadNamedSource, LOOKS_AHEAD_WORDS } from '@whombat/core';
 import { isBackupPasskeyHref } from '@whombat/protocol/session';
 import {
   ArrowUp,
@@ -110,7 +109,7 @@ export function NeedsYouScreen({ burrow }: NeedsYouScreenProps) {
   const now = useNow(60_000);
   const { data, error, refetch, isRefetchError } = useHomeOverview({ params: { burrow } });
   const navigateHref = useNavigateHref();
-  const { agent, words } = useTheAgent(burrow);
+  const { words } = useTheAgent(burrow);
   const view = useMemo(
     () => (data ? needsYouListView(data, { now, timeZone, assistant: words.name, locale: uiLocale }) : null),
     [data, now, timeZone, words.name, uiLocale],
@@ -122,7 +121,6 @@ export function NeedsYouScreen({ burrow }: NeedsYouScreenProps) {
     },
   });
   const act = useListActions(burrow, timeZone, words);
-  const face = agentFaceOf(agent);
   const youEmpty = view ? !view.groups.some((g) => g.key === 'you') : false;
   // Settled is pinned to the bottom of the screen (inbox.md IBX-09); the rest scrolls above it.
   const settled = view?.groups.find((g) => g.key === 'settled') ?? null;
@@ -195,7 +193,6 @@ export function NeedsYouScreen({ burrow }: NeedsYouScreenProps) {
                   group={group}
                   burrow={burrow}
                   timeZone={timeZone}
-                  face={face}
                   name={words.name}
                   focus={focus}
                   busy={act.busy}
@@ -212,7 +209,6 @@ export function NeedsYouScreen({ burrow }: NeedsYouScreenProps) {
           group={settled}
           burrow={burrow}
           timeZone={timeZone}
-          face={face}
           name={words.name}
           focus={focus}
           busy={act.busy}
@@ -232,7 +228,6 @@ function SettledBar({
   group,
   burrow,
   timeZone,
-  face,
   name,
   focus,
   busy,
@@ -241,7 +236,6 @@ function SettledBar({
   group: NeedsYouListGroupView;
   burrow: string;
   timeZone: string;
-  face: AgentFace;
   name: string;
   focus: string | null;
   busy: string | null;
@@ -274,7 +268,6 @@ function SettledBar({
                   row={row}
                   burrow={burrow}
                   timeZone={timeZone}
-                  face={face}
                   name={name}
                   focused={row.id === focus}
                   busy={busy === row.id}
@@ -319,7 +312,6 @@ function Group({
   group,
   burrow,
   timeZone,
-  face,
   name,
   focus,
   busy,
@@ -329,7 +321,6 @@ function Group({
   group: NeedsYouListGroupView;
   burrow: string;
   timeZone: string;
-  face: AgentFace;
   name: string;
   focus: string | null;
   busy: string | null;
@@ -371,7 +362,6 @@ function Group({
               row={row}
               burrow={burrow}
               timeZone={timeZone}
-              face={face}
               name={name}
               focused={row.id === focus}
               busy={busy === row.id}
@@ -389,7 +379,6 @@ function Row({
   row,
   burrow,
   timeZone,
-  face,
   name,
   focused,
   busy,
@@ -399,7 +388,6 @@ function Row({
   row: NeedsYouListRow;
   burrow: string;
   timeZone: string;
-  face: AgentFace;
   name: string;
   focused: boolean;
   busy: boolean;
@@ -474,7 +462,7 @@ function Row({
             {passkey.note}
           </p>
         ) : null}
-        {row.says ? <LookSays view={row.says} face={face} name={name} className={styles.says} /> : null}
+        {row.says ? <LookSays view={row.says} name={name} className={styles.says} /> : null}
       </div>
       {row.buttons.length ? (
         <div className={styles.actions} data-row-actions="">

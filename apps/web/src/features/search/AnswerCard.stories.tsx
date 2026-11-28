@@ -10,7 +10,6 @@ const meta = {
   args: {
     answer: searchAnswer,
     agentName: dusty.name,
-    agentFace: dusty.face,
     onAction: () => {},
   },
 } satisfies Meta<typeof AnswerCard>;

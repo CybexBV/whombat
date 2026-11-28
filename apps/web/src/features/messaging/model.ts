@@ -3,7 +3,7 @@
  * (mentions and commands). Everything that formats copy comes from
  * `@whombat/core`; this only arranges it for the components and is unit-tested.
  */
-import type { FaceState } from '@whombat/avatars/motion';
+import type { FaceState } from '@whombat/avatars';
 import { ANSWERING_T3_CODE, foldIntoRuns, type ThreadWork, type WorkLine } from '@whombat/client';
 import {
   type Bootstrap,
@@ -204,7 +204,7 @@ export function isFailedTurn(message: Pick<Message, 'card'>): boolean {
 }
 
 /**
- * Where the assistant's live face goes in a chat: the row that shows the face of its newest message (a message that
+ * Where the assistant's picture shows what it does in a chat: the row that shows the face of its newest message (a message that
  * continues the one before shows none; the first of them does), and that message. Null until it has written.
  */
 export function newestAgentFace(

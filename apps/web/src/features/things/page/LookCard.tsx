@@ -1,5 +1,4 @@
 import {
-  agentFaceOf,
   lookFixOutcomeText,
   lookResearchView,
   lookThreadHref,
@@ -69,7 +68,7 @@ export function LookCard({
       aria-label={view.title ?? view.text}
     >
       {view.title ? <h2 className={styles.title}>{view.title}</h2> : null}
-      <LookSays view={view} face={agentFaceOf(agent)} name={words.name} size={22} className={styles.says} />
+      <LookSays view={view} name={words.name} size={22} className={styles.says} />
       {buttons ? (
         <div className={styles.buttons}>
           {view.fix ? (

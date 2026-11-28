@@ -1,8 +1,7 @@
-import type { FaceState } from '@whombat/avatars/motion';
+import type { FaceState } from '@whombat/avatars';
 import { WhombatAvatar } from '@whombat/avatars/react';
 import {
-  agentFaceBackground,
-  agentFaceOf,
+  AGENT_FACE_BACKGROUND,
   attachmentsBesideCard,
   isAutomationPrincipal,
   lastReplyLabel,
@@ -32,7 +31,6 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { currentLocale } from '../../i18n/provider';
 import { CHAT_WORDS, SETTLE_WORDS } from '../../i18n/shared';
-import { LiveAgentFace } from '../agent/LiveAgentFace';
 import { RanOnNotes, ranOnTitle } from '../chats/runtime/RanOn';
 import { HandoffMinutes, T3Mark } from './Handoff';
 import { MessageAttachments } from './MessageAttachments';
@@ -131,32 +129,20 @@ export interface MessageRowProps {
   /** The viewer's own message: their face and the time, no name (docs/decisions/chat-threads-cards.md). */
   self?: boolean;
   /**
-   * A chat's newest message of the assistant: its face is the live one and shows what it does about the reply now
-   * (thinking, working, sorry). Null: the still face, as on every older message.
+   * A chat's newest message of the assistant: its picture shows what it does about the reply now (thinking, working,
+   * sorry). Null: `idle`, as on every older message.
    */
   faceState?: FaceState | null;
 }
 
 /**
- * The assistant's face in a task chat (mock 3, `.msg .face`; Whombat assistant-name.md AN-04): its drawing's head, 30px,
- * on a 34px disc of its face's colour at 14%, not clipped (FA-06). The name is printed beside it. Beside its newest
- * message the face is live (`state`): at 30px it changes pose only, in the same head framing.
+ * The assistant's face in a task chat (mock 3, `.msg .face`): its head, 30px, on a 34px disc of Dusty's colour at 14%,
+ * not clipped. The name is printed beside it. Beside its newest message it shows what the agent does (`state`).
  */
-function ChatAgentFace({
-  agent,
-  state,
-}: {
-  agent: Extract<Principal, { kind: 'agent' }>;
-  state: FaceState | null;
-}) {
-  const face = agentFaceOf(agent);
+function ChatAgentFace({ state }: { state: FaceState | null }) {
   return (
-    <span className={styles.chatFace} style={{ background: agentFaceBackground(face) }} aria-hidden="true">
-      {state ? (
-        <LiveAgentFace face={face} size={30} state={state} decorative />
-      ) : (
-        <WhombatAvatar face={face} size={30} crop="head" />
-      )}
+    <span className={styles.chatFace} style={{ background: AGENT_FACE_BACKGROUND }} aria-hidden="true">
+      <WhombatAvatar size={30} crop="head" state={state ?? 'idle'} decorative />
     </span>
   );
 }
@@ -168,9 +154,9 @@ function ThreadHead({ principal: p }: { principal: Principal | undefined }) {
   if (p?.kind !== 'agent') return <PrincipalAvatar principal={undefined} size={24} />;
   if (isAutomationPrincipal(p)) return <PrincipalAvatar principal={p} size={24} />;
   return (
-    // The small head on a 14% tint of the role colour, not clipped (FA-06, FA-07).
-    <span className={styles.threadHead} style={{ background: agentFaceBackground(agentFaceOf(p)) }}>
-      <WhombatAvatar face={agentFaceOf(p)} size={20} />
+    // The small head on a 14% tint of Dusty's colour, not clipped.
+    <span className={styles.threadHead} style={{ background: AGENT_FACE_BACKGROUND }}>
+      <WhombatAvatar size={20} />
     </span>
   );
 }
@@ -417,7 +403,7 @@ export function MessageRow({
         {chat && continued ? null : deleted ? (
           <DeletedAvatar size={chat ? 32 : 40} />
         ) : chat && author?.kind === 'agent' && !isAutomationPrincipal(author) ? (
-          <ChatAgentFace agent={author} state={faceState} />
+          <ChatAgentFace state={faceState} />
         ) : chat && author?.kind === 'person' ? (
           <PersonAvatar
             avatarUrl={author.avatarUrl}

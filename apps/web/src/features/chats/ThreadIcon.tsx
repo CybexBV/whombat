@@ -10,13 +10,7 @@
 import { HUMAN_INITIALS_COLOR, toneFor } from '@whombat/avatars';
 import { WhombatAvatar } from '@whombat/avatars/react';
 import { BrandMark } from '@whombat/brand/react';
-import {
-  agentFaceOf,
-  type RowStatusKind,
-  type ThreadIconFields,
-  thingGlyph,
-  thingMark,
-} from '@whombat/client';
+import { type RowStatusKind, type ThreadIconFields, thingGlyph, thingMark } from '@whombat/client';
 import { useHomeOverview, useTheAgent } from '@whombat/client/react';
 import { thingId } from '@whombat/core';
 import { useState } from 'react';
@@ -198,9 +192,5 @@ function SubjectTile({
 /** The assistant's face, round on a quiet disc, as its chats show it. */
 function AgentFace({ burrow, size }: { burrow: string; size: number }) {
   const { agent } = useTheAgent(burrow);
-  return (
-    <span className={styles.face}>
-      {agent ? <WhombatAvatar face={agentFaceOf(agent)} size={size} crop="head" /> : null}
-    </span>
-  );
+  return <span className={styles.face}>{agent ? <WhombatAvatar size={size} crop="head" /> : null}</span>;
 }

@@ -216,7 +216,7 @@ export function CanvasScreen({ burrow, slug }: CanvasScreenProps) {
                   key={id}
                   className={styles.presenceAvatar}
                   data-kind={p?.kind}
-                  style={p?.kind === 'agent' && p.face ? { borderColor: `var(--face-${p.face})` } : undefined}
+                  style={p?.kind === 'agent' ? { borderColor: 'var(--face-dusty)' } : undefined}
                 >
                   <PrincipalAvatar principal={p} size={24} label={p?.name} />
                 </span>
