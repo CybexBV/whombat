@@ -54,6 +54,8 @@ export interface AgentWords {
   chatPlaceholder: string;
   /** Chat with nothing in it yet: “Ask Dusty anything. Each question gets its own thread.” */
   chatEmpty: string;
+  /** The same, said by Dusty himself in the bubble beside him in an empty new chat: “Ask me anything. …” */
+  chatEmptySays: string;
   /** Under a thread's first message while the agent works on it: “Dusty is looking into it”. */
   lookingIntoIt: string;
   /** The Feedback room's line beside its title: “Reports from your websites · Dusty looks into each one”. */
@@ -79,6 +81,7 @@ export function agentWords(name: string | null | undefined, locale?: string | nu
     chatSub: tr.t('agent.chatSub', { name: n }),
     chatPlaceholder: tr.t('agent.chatPlaceholder', { name: n }),
     chatEmpty: tr.t('agent.chatEmpty', { name: n }),
+    chatEmptySays: tr.t('agent.chatEmptySays'),
     lookingIntoIt: tr.t('agent.lookingIntoIt', { Name: N }),
     feedbackSub: tr.t('agent.feedbackSub', { Name: N }),
   };

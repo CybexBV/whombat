@@ -10,6 +10,8 @@
 #   dusty-<state>-head.webp the head crop for 25–39 px: the square from x 99, y 0, 1056 wide
 # and the small head (one drawing, simplified for tiny sizes) gives dusty-small.webp for 24 px and below.
 # Card masters are 828 × 391 (36:17) and give <name>@2x.webp (720 × 340) and <name>@3x.webp (1080 × 510).
+# Figure masters (Dusty standing) are 1024 × 1536 with a transparent background and give figures/<pose>@2x.webp
+# (400 × 600) and figures/<pose>@3x.webp (600 × 900).
 set -euo pipefail
 
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
@@ -22,7 +24,7 @@ webp() { # <input> <filter> <quality> <output>
 }
 
 rm -rf "$out"
-mkdir -p "$out/cards"
+mkdir -p "$out/cards" "$out/figures"
 
 for master in "$src"/avatar/*.webp; do
   state=$(basename "$master" .webp)
@@ -37,6 +39,14 @@ for master in "$src"/cards/*.webp; do
   name=$(basename "$master" .webp)
   webp "$master" 'scale=720:340:flags=lanczos' 84 "$out/cards/$name@2x.webp"
   webp "$master" 'scale=1080:510:flags=lanczos' 84 "$out/cards/$name@3x.webp"
+done
+
+# A figure stands on the page itself, so its empty parts must stay fully clear: scaled in its own colour format they
+# come out at alpha 1, a faint box around him. Scaling in RGBA keeps them at 0.
+for master in "$src"/figures/*.webp; do
+  pose=$(basename "$master" .webp)
+  webp "$master" 'format=rgba,scale=400:600:flags=lanczos' 86 "$out/figures/$pose@2x.webp"
+  webp "$master" 'format=rgba,scale=600:900:flags=lanczos' 86 "$out/figures/$pose@3x.webp"
 done
 
 echo "wrote $(find "$out" -name '*.webp' | wc -l) files to ${out#"$root"/}"

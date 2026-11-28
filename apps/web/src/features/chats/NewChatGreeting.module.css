@@ -1,0 +1,60 @@
+/* The greeting measures its own width: the bubble beside Dusty needs about 520 px, below that he stands above a line. */
+.greeting {
+  display: grid;
+  justify-self: stretch;
+  justify-items: center;
+  gap: 14px;
+  container-type: inline-size;
+}
+
+.stage {
+  --figure-height: clamp(160px, 36vh, 300px);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 8px;
+  /* Dusty and his bubble together are centred, not Dusty alone. */
+  transform: translateX(-24px);
+}
+
+.figure {
+  height: var(--figure-height);
+}
+
+/* What he says, beside his head; the corner nearest him is the bubble's point. */
+.says {
+  max-width: 250px;
+  margin: calc(var(--figure-height) * 0.15) 0 0;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  border-top-left-radius: 4px;
+  background: var(--sf);
+  color: var(--ink);
+  font: 400 15px / 1.5 var(--font-sans);
+  text-align: left;
+}
+
+.line {
+  display: none;
+  max-width: 320px;
+  margin: 0;
+  color: var(--ink2);
+  font: 400 15px / 1.5 var(--font-sans);
+  text-align: center;
+}
+
+@container (max-width: 520px) {
+  .stage {
+    --figure-height: clamp(140px, 30vh, 230px);
+    transform: none;
+  }
+
+  .says {
+    display: none;
+  }
+
+  .line {
+    display: block;
+  }
+}

@@ -10,6 +10,8 @@
     "./urls": "./src/urls.ts",
     "./cards": "./src/cards.ts",
     "./card-urls": "./src/cardUrls.ts",
+    "./figures": "./src/figures.ts",
+    "./figure-urls": "./src/figureUrls.ts",
     "./art/*": "./art/*"
   },
   "scripts": {

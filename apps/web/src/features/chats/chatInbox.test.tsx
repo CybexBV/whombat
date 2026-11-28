@@ -224,6 +224,9 @@ describe('beside the open thread, on a wide screen', () => {
     // No thread open: the new chat shows beside the list, and the list keeps the keys.
     const fresh = chat.querySelector('[data-new-chat]') as HTMLElement;
     expect(within(fresh).getByRole('heading', { name: 'New chat' })).toBeTruthy();
+    // Dusty stands in it, saying what it is for.
+    expect(fresh.querySelector('[data-dusty-figure]')).toBeTruthy();
+    expect(within(fresh).getByText(/^Ask me anything\./)).toBeTruthy();
     expect(document.activeElement).not.toBe(within(fresh).getByRole('textbox', { name: 'Ask Neo anything' }));
     expect(within(chat).getByRole('button', { name: 'New chat' }).getAttribute('aria-pressed')).toBe('true');
     const order = shownRows();

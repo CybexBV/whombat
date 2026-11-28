@@ -57,6 +57,12 @@ draw the service's mark from `@whombat/brand` in `CARD_SCREEN` (`cardScreenBox(w
 size). Which card a server or a connection gets is the client's choice (`serverCard`, `connectionCard`); the web loads
 the files through `@whombat/avatars/card-urls`, the phones `require()` the `@3x` file and Metro bundles both.
 
+An empty new chat shows Dusty standing, the whole of him (`src/figures.ts`): one pose per time of day
+(`figurePoseAt(hour)`: `morning` from 5, `day` from 11, `evening` from 17, `night` from 22), 2:3 in
+`art/figures/<pose>@2x.webp` (400 × 600) and `@3x.webp` (600 × 900), made by the same script from
+`docs/design-handoff/dusty/approved/figures/`. The pictures are cut-outs without a ground; the apps draw a soft shadow
+under his feet. The web loads them through `@whombat/avatars/figure-urls`, the phones `require()` the `@3x` file.
+
 The council's elders are drawn in code instead (`elderSvg`, `ELDER_POSES` in `src/elders.ts`): each member of a council
 is an old wombat at the council's table, its seat choosing the robe and what it wears and its pose (`ElderPose`) how it
 sits. `elderSvg` returns one SVG document as a string whose ids all start with `idPrefix`, so many elders share a page.
