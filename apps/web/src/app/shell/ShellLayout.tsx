@@ -2,6 +2,7 @@ import { useRealtimeStatus } from '@whombat/client/react';
 import { X } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { IconButton } from '../../components/Button';
+import { DustyMoment } from '../../components/DustyFigure';
 import { Icon } from '../../components/Icon';
 import { ErrorNote, Skeleton, SkeletonRows } from '../../components/ListState';
 import { PLACES_WORDS } from '../../i18n/shared';
@@ -245,6 +246,7 @@ export function ShellError({ onRetry }: ShellErrorProps) {
     <div className={styles.frame}>
       <div className={styles.pendingSidebar} />
       <main className={styles.errorMain}>
+        <DustyMoment pose="unplugged" align="center" />
         <ErrorNote message="Your Whombat didn’t load. Try again in a moment." onRetry={onRetry} />
       </main>
     </div>

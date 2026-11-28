@@ -52,8 +52,9 @@ describe('shell quiet states (TODO 16.4)', () => {
   it('shows a one-line error with Retry when the burrow bootstrap fails to (re)load', async () => {
     const user = userEvent.setup();
     const onRetry = vi.fn();
-    render(<ShellError onRetry={onRetry} />);
+    const { container } = render(<ShellError onRetry={onRetry} />);
     expect(screen.getByText('Your Whombat didn’t load. Try again in a moment.')).toBeTruthy();
+    expect(container.querySelector('[data-dusty-figure="unplugged"]')).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     expect(onRetry).toHaveBeenCalledTimes(1);

@@ -6,6 +6,7 @@
  * the plain full-page states a session can end in. Not mocked: they follow the sign-in screen.
  */
 
+import type { FigureName } from '@whombat/avatars/figures';
 import {
   type ApplianceSummary,
   agoText,
@@ -47,6 +48,7 @@ import { type ApplianceSession, OperationError, sessionOps } from '@whombat/clie
 import { normalizeClaimSecret } from '@whombat/protocol/session';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Alert, Linking, Pressable, View } from 'react-native';
+import { DustyMoment } from '../avatars/DustyMoment';
 import { mobileTranslator, useI18n, useMobileT } from '../i18n';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
@@ -264,6 +266,8 @@ export function SignInScreen({
       title={managedCopyHere.signIn.scanTitle}
       sub={managedCopyHere.signIn.scanSub}
       tip={managedCopyHere.signIn.scanTip}
+      // The first screen: Dusty welcomes beside the tip, under the hero that shows how.
+      tipFigure="welcome"
       hero={<PhoneHero />}
     >
       <ScanButton
@@ -1658,9 +1662,25 @@ export function PasskeyStopScreen({
 
 /* Terminal states ----------------------------------------------------------------------------------------- */
 
-export function GateScreen({ title, text, actions }: { title: string; text: string; actions?: ReactNode }) {
+/** `figure`: Dusty standing above the words, on a gate that is a quiet moment (Whombat's servers out of reach). */
+export function GateScreen({
+  title,
+  text,
+  actions,
+  figure,
+}: {
+  title: string;
+  text: string;
+  actions?: ReactNode;
+  figure?: FigureName;
+}) {
   return (
-    <Frame kicker="WHOMBAT" title={title} sub={text}>
+    <Frame
+      kicker="WHOMBAT"
+      title={title}
+      sub={text}
+      hero={figure ? <DustyMoment pose={figure} /> : undefined}
+    >
       {actions}
     </Frame>
   );

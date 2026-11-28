@@ -4,10 +4,12 @@
  * frame with its title and one line, a row's inside (icon tile, name, line, chevron) for the cards, and a read's
  * loading, empty and failed card that leaves the rest of the page usable.
  */
+import type { FigureName } from '@whombat/avatars/figures';
 import { ArrowLeft, ChevronDown, ChevronRight, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
+import { DustyMoment } from '../../components/DustyFigure';
 import { Icon } from '../../components/Icon';
 import { Skeleton } from '../../components/ListState';
 import { MoreDetail } from '../../components/MoreDetail';
@@ -123,6 +125,7 @@ export type PlaceStateKind = 'loading' | 'empty' | 'failed';
 export function PlaceState({
   kind,
   icon,
+  figure,
   title,
   line,
   onRetry,
@@ -132,6 +135,8 @@ export function PlaceState({
 }: {
   kind: PlaceStateKind;
   icon: LucideIcon;
+  /** Dusty standing in place of the icon's tile, in a quiet state that has one (nothing here yet). */
+  figure?: FigureName;
   title: string;
   line?: string;
   onRetry?: () => void;
@@ -147,9 +152,13 @@ export function PlaceState({
       role={kind === 'failed' ? 'alert' : 'status'}
       aria-busy={kind === 'loading' || undefined}
     >
-      <span className={styles.tile} aria-hidden="true">
-        <Icon icon={icon} size={18} />
-      </span>
+      {figure ? (
+        <DustyMoment pose={figure} size={140} />
+      ) : (
+        <span className={styles.tile} aria-hidden="true">
+          <Icon icon={icon} size={18} />
+        </span>
+      )}
       <p className={cx(styles.stateTitle, kind === 'failed' && styles.stateFailed)}>{title}</p>
       {line ? <p className={styles.stateLine}>{line}</p> : null}
       {kind === 'loading' ? (

@@ -52,9 +52,10 @@ describe('/files (AP-773)', () => {
     expect(await screen.findByRole('list', { name: 'Your files' })).toBeTruthy();
   });
 
-  it('says so when there are none', async () => {
+  it('says so when there are none, with Dusty and his empty crate', async () => {
     renderApp('/files');
     expect(await screen.findByText(/No files (here )?yet/)).toBeTruthy();
+    expect(document.querySelector('[data-dusty-figure="crate"]')).toBeTruthy();
   });
 });
 
@@ -162,6 +163,8 @@ describe('a conversation’s Files (AP-774…AP-777)', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Create' }));
     await waitFor(() => expect(app.location()).toBe('/files/pr/482?folder=Contracts'));
     expect(await screen.findByText(/Nothing in this folder yet\./)).toBeTruthy();
+    // A folder that is merely empty keeps the plain line.
+    expect(document.querySelector('[data-dusty-figure]')).toBeNull();
   });
 
   it('uploads into the open folder with progress, then the list reads again', async () => {

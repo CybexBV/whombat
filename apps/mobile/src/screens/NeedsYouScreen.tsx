@@ -183,7 +183,9 @@ export function NeedsYouScreen() {
               detail={{ label: needsYouWordsHere.moreDetail, text: readErrorText(home.error) }}
             />
           ) : view.empty ? (
+            // Nothing at all: Dusty resting on his stool, the one quiet moment the Inbox has.
             <ReadState
+              figure="resting"
               title={needsYouWordsHere.empty}
               body={needsYouWordsHere.emptyBody}
               action={{

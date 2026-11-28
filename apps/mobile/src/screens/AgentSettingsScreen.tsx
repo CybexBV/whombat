@@ -1,22 +1,24 @@
 /**
- * Settings → the assistant by its name (docs/decisions/settings-pages.md): one page you
- * scroll, no tabs. Under “‹ Settings”, its picture and name, then Name and way of talking, then a row each for Memory (what it
- * remembers about you and the notes it reads in every chat), Looks ahead (what it checks on your calendar and mail, on a
- * Whombat that has it) and Council (who sits on the councils it asks), each opening its own page under “‹ {Name}”.
- * `whombat://settings/agent` opens it, `?part=council` one of those pages; an older part opens where it is now (the AI
- * sign-in and the model on AI and model, What it may do on its own page, the keys under it, what runs on How it's
- * doing; `assistantTarget`). You change all of it. Leaving a page with unsaved changes
- * asks first. A failed load says what happened.
+ * Settings → the assistant by its name (docs/decisions/settings-pages.md): one page you scroll, no tabs. Under
+ * “‹ Settings”, Dusty standing in the pose of the hour beside its name, then Name and way of talking, then a row each
+ * for Memory (what it remembers about you and the notes it reads in every chat), Looks ahead (what it checks on your
+ * calendar and mail, on a Whombat that has it) and Council (who sits on the councils it asks), each opening its own
+ * page under “‹ {Name}”. `whombat://settings/agent` opens it, `?part=council` one of those pages; an older part opens
+ * where it is now (the AI sign-in and the model on AI and model, What it may do on its own page, the keys under it,
+ * what runs on How it's doing; `assistantTarget`). You change all of it. Leaving a page with unsaved changes asks
+ * first. A failed load says what happened.
  */
 
 import { StackActions } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { figurePoseAt } from '@whombat/avatars/figures';
 import { hasLooksAhead, settingsDetailWords, settingsListWords } from '@whombat/client';
 import { useAgent, useSessionProtocol } from '@whombat/client/react';
 import { agentStatusCopy } from '@whombat/core';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { WhombatAvatar } from '../avatars/Avatars';
+import { DustyFigure } from '../avatars/DustyFigure';
+import { useMomentHeight } from '../avatars/DustyMoment';
 import { agentLoadProblem, contractMismatchLine } from '../data/agentLoad';
 import { agentKeyParam, agentPageText } from '../data/agentPage';
 import { useBurrow } from '../data/BurrowProvider';
@@ -76,6 +78,16 @@ function AssistantDetailPage({ part }: { part: AssistantDetail }) {
   );
 }
 
+/** Dusty's height beside the name, where the screen has room. */
+const HEAD_FIGURE = 140;
+const HEAD_ROW = {
+  flexDirection: 'row',
+  alignItems: 'center',
+  gap: 16,
+  paddingHorizontal: 22,
+  paddingBottom: 14,
+} as const;
+
 function AssistantPage({ looksAhead }: { looksAhead: boolean }) {
   const { rawLocale } = useI18n();
   const agentStatusCopyHere = agentStatusCopy(rawLocale);
@@ -88,6 +100,9 @@ function AssistantPage({ looksAhead }: { looksAhead: boolean }) {
   const profile = query.data;
   const name = profile?.agent.name ?? words.name;
   const guard = useUnsavedGuard(name, settingsDetailWords(name, rawLocale).memory.title);
+  // Read when the page opens: the pose doesn't change while someone looks at it.
+  const [pose] = useState(() => figurePoseAt(new Date().getHours()));
+  const figure = useMomentHeight(HEAD_FIGURE);
 
   // What didn't match, in the log (`adb logcat`), paths and messages only.
   useEffect(() => {
@@ -110,9 +125,11 @@ function AssistantPage({ looksAhead }: { looksAhead: boolean }) {
         ) : problem ? (
           <ErrorState text={problem.text} onRetry={() => void query.refetch()} />
         ) : (
-          <View style={{ paddingTop: 10 }} accessibilityLabel={agentPageTextHere.loading(words.name)}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 22 }}>
-              <Skeleton width={56} height={56} radius={28} />
+          // The scroll's own top, so he stands where the page will show him.
+          <View style={{ paddingTop: 14 }} accessibilityLabel={agentPageTextHere.loading(words.name)}>
+            {/* He stands here already, so the head doesn't move when the page has read its name. */}
+            <View style={HEAD_ROW}>
+              {figure !== null ? <DustyFigure pose={pose} height={figure} /> : null}
               <Skeleton width={140} height={20} />
             </View>
             <SkeletonRows count={4} lines={1} />
@@ -133,29 +150,31 @@ function AssistantPage({ looksAhead }: { looksAhead: boolean }) {
   return (
     <Screen>
       <BackBar label={back} onPress={goBack} />
-      <View
-        style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 22, paddingTop: 2 }}
-      >
-        <WhombatAvatar size={56} crop="bust" label={agent.name} />
-        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-          <Text
-            size={25}
-            weight={700}
-            lh={1.15}
-            tracking={-0.02}
-            accessibilityRole="header"
-            numberOfLines={1}
-          >
-            {agent.name}
-          </Text>
-          <Text size={11} weight={500} mono tracking={0.05} color={theme.status[agent.status]}>
-            {agentStatusCopyHere[agent.status].label.toUpperCase()}
-          </Text>
-        </View>
-      </View>
       <View style={{ flex: 1 }}>
         <NameAndFacePart
           {...props}
+          // One Dusty on the page, decorative: the name beside him is what a screen reader says. He scrolls with the
+          // page, so the rows under him get the room.
+          before={
+            <View style={HEAD_ROW}>
+              {figure !== null ? <DustyFigure pose={pose} height={figure} /> : null}
+              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                <Text
+                  size={25}
+                  weight={700}
+                  lh={1.15}
+                  tracking={-0.02}
+                  accessibilityRole="header"
+                  numberOfLines={1}
+                >
+                  {agent.name}
+                </Text>
+                <Text size={11} weight={500} mono tracking={0.05} color={theme.status[agent.status]}>
+                  {agentStatusCopyHere[agent.status].label.toUpperCase()}
+                </Text>
+              </View>
+            </View>
+          }
           after={
             <View style={{ paddingHorizontal: 16 }}>
               <Card>

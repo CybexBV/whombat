@@ -1,6 +1,5 @@
-import { WhombatAvatar } from '@whombat/avatars/react';
+import { figurePoseAt } from '@whombat/avatars/figures';
 import {
-  AGENT_FACE_BACKGROUND,
   type AgentWords,
   ApiError,
   agentFaceOf,
@@ -20,6 +19,7 @@ import {
 } from '@whombat/core/domain';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '../../../components/Button';
+import { DustyFigure } from '../../../components/DustyFigure';
 import { Input } from '../../../components/Input';
 import { useToast } from '../../../components/Toast';
 import { Toggle } from '../../../components/Toggle';
@@ -61,6 +61,8 @@ export function ProfileTab({ burrow, profile }: SettingsTabProps) {
   /** The way of talking just picked, shown at once and saved after `FACE_SAVE_MS`. */
   const [picked, setPicked] = useState<AgentFace | null>(null);
   const faceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The device's own clock, read when the page opens: he doesn't change pose while someone looks at it.
+  const [pose] = useState(() => figurePoseAt(new Date().getHours()));
 
   // Start from (and follow) the saved name until the person edits it.
   const savedName = agent.name;
@@ -142,10 +144,8 @@ export function ProfileTab({ burrow, profile }: SettingsTabProps) {
   return (
     <div className={styles.card} data-agent-profile="">
       <form className={`${styles.row} ${own.nameRow}`} onSubmit={saveName} noValidate>
-        <span className={own.bust} style={{ background: AGENT_FACE_BACKGROUND }}>
-          {/* Its name is in the field beside it. */}
-          <WhombatAvatar size={96} eager decorative />
-        </span>
+        {/* Dusty standing beside the name, his feet at the hint's line; the field says whose name it is. */}
+        <DustyFigure pose={pose} className={own.figure} />
         <div className={own.nameField}>
           <label className={styles.fieldLabel} htmlFor={`${ids}-name`}>
             NAME

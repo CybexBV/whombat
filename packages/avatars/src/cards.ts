@@ -3,8 +3,11 @@
  * that thing's page. Pure and self-contained, so the web, the phones and the client's choice of card all read it.
  */
 
-/** The cards, one per kind of thing; `screen` is the tablet whose blank screen shows a service's mark. */
-export const DUSTY_CARDS = ['nas', 'rack', 'minipc', 'tower', 'mac', 'screen'] as const;
+/**
+ * The cards: one per kind of thing (`screen` is the tablet whose blank screen shows a service's mark), and `asking`, Dusty
+ * showing his notebook above a request for the person's OK.
+ */
+export const DUSTY_CARDS = ['nas', 'rack', 'minipc', 'tower', 'mac', 'screen', 'asking'] as const;
 export type DustyCardId = (typeof DUSTY_CARDS)[number];
 
 export function isDustyCard(value: string): value is DustyCardId {

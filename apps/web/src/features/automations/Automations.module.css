@@ -889,22 +889,14 @@
 }
 
 .emptyState {
+  /* Its gap already spaces Dusty from the title. */
+  --moment-gap: 0px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 12px;
   max-width: 640px;
   padding-top: 12px;
-}
-
-.emptyIcon {
-  display: grid;
-  place-items: center;
-  width: 56px;
-  height: 56px;
-  border-radius: var(--radius-card);
-  background: var(--sf2);
-  color: var(--ink2);
 }
 
 .emptyTitle {

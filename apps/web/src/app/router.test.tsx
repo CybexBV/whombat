@@ -205,3 +205,12 @@ describe('burrow-less URLs (AP-360…AP-363)', () => {
     expect(await screenId()).toBe(screenName);
   });
 });
+
+describe('the page for a Whombat that didn’t answer', () => {
+  it('shows Dusty unplugged in the aside, in place of his head', async () => {
+    renderApp('/chat', fixtureServices({ failing: ['conversations.bootstrap'] }));
+    expect(await screen.findByRole('heading', { name: 'Can’t reach your Whombat' })).toBeTruthy();
+    expect(document.querySelector('[data-dusty-figure="unplugged"]')).toBeTruthy();
+    expect(document.querySelector('[data-avatar]')).toBeNull();
+  });
+});

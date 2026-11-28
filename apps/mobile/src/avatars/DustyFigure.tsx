@@ -3,7 +3,7 @@
  * stands on the page in both themes. Decorative, so screen readers skip it: the words under him say what the place is
  * for. `height` sets his size; the width follows at 2:3.
  */
-import { FIGURE_RATIO, type FigurePose } from '@whombat/avatars/figures';
+import { FIGURE_RATIO, type FigureName } from '@whombat/avatars/figures';
 import { Image as PictureView } from 'expo-image';
 import { memo } from 'react';
 import { View } from 'react-native';
@@ -15,7 +15,7 @@ import { FIGURE_FILES } from './figureFiles';
 const FEET = 0.03;
 const GROUND_HEIGHT = 18;
 
-export const DustyFigure = memo(function DustyFigure({ pose, height }: { pose: FigurePose; height: number }) {
+export const DustyFigure = memo(function DustyFigure({ pose, height }: { pose: FigureName; height: number }) {
   const theme = useTheme();
   const width = Math.round(height * FIGURE_RATIO);
   return (

@@ -5,6 +5,7 @@
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { FIGURE_POSES } from '@whombat/avatars/figures';
 import { agentFaceStyle, agentWords } from '@whombat/client';
 import type { Preferences } from '@whombat/core';
 import { AGENT_NAME_FORM_TEXT, AGENT_NAME_RESERVED_TEXT } from '@whombat/core/domain';
@@ -22,9 +23,12 @@ describe('Settings → the assistant → Name and way of talking', () => {
     const c = await card();
     expect((within(c).getByLabelText('NAME') as HTMLInputElement).value).toBe('Neo');
     expect(c.closest('[data-agent-part]')?.getAttribute('aria-label')).toBe('Name and way of talking');
-    // Whatever face is stored, the picture is Dusty's idle one; no faces to pick.
-    expect(c.querySelector('[data-avatar="idle"]')).toBeTruthy();
-    expect(c.querySelectorAll('[data-avatar]')).toHaveLength(1);
+    // Whatever face is stored, the picture is Dusty standing in the pose of the time of day, in place of his head; no
+    // faces to pick.
+    const figure = c.querySelector('[data-dusty-figure]') as HTMLElement;
+    expect(FIGURE_POSES).toContain(figure.dataset.dustyFigure);
+    expect(c.querySelectorAll('[data-dusty-figure]')).toHaveLength(1);
+    expect(c.querySelector('[data-avatar]')).toBeNull();
     const ways = within(c).getByRole('radiogroup', { name: 'Way of talking' });
     expect(within(ways).getAllByRole('radio')).toHaveLength(5);
     expect(

@@ -49,6 +49,7 @@ import { LoadErrorNote } from '../../app/runtime';
 import { type ContextMenuItem, useRowMenu } from '../../app/shell/ContextMenu';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
+import { DustyMoment } from '../../components/DustyFigure';
 import { Icon } from '../../components/Icon';
 import { EmptyNote, SkeletonRows } from '../../components/ListState';
 import { SectionLabel } from '../../components/SectionLabel';
@@ -366,9 +367,15 @@ function Space(props: FilesSpaceScreenProps & { conversationId: string; row: Fil
           <SkeletonRows count={5} avatarSize={28} lines={2} />
         )
       ) : view.folders.length === 0 && view.files.length === 0 && others.length === 0 ? (
-        <EmptyNote className={styles.empty}>
-          {folder ? FILES_COPY.folderEmpty : FILES_COPY.spaceEmpty}
-        </EmptyNote>
+        folder ? (
+          <EmptyNote className={styles.empty}>{FILES_COPY.folderEmpty}</EmptyNote>
+        ) : (
+          // Nothing here at all: Dusty with an empty crate. A folder that is merely empty keeps the plain line.
+          <div className={styles.nothingYet}>
+            <DustyMoment pose="crate" size={140} />
+            <EmptyNote className={styles.empty}>{FILES_COPY.spaceEmpty}</EmptyNote>
+          </div>
+        )
       ) : (
         <div>
           <SectionLabel as="h2" className={styles.groupLabel}>

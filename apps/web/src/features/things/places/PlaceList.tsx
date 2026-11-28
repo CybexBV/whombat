@@ -25,6 +25,7 @@ import { Fragment, type KeyboardEvent, type MouseEvent } from 'react';
 import { useNavigateHref } from '../../../app/routing/navigation';
 import { useRowMenu } from '../../../app/shell/ContextMenu';
 import { cx } from '../../../components/cx';
+import { DustyMoment } from '../../../components/DustyFigure';
 import { Icon } from '../../../components/Icon';
 import { InlineRename } from '../../../components/InlineRename';
 import { ErrorNote } from '../../../components/ListState';
@@ -82,6 +83,10 @@ export function PlaceList({
   const protectedSupported = useProtectedSupported();
   const internet = place === 'servers' && protocolAtLeast(protocol, EXPOSURE_MINOR);
   const protectedShown = protectedSupported && place === 'servers' && rows.length > 0;
+  const waiting = pending > 0 && !!addHref;
+  // Dusty with his toolbox only when there is nothing yet, once it is known: not over a failed read, and not while a
+  // server waits to be let in. Open to the internet is a fixed row of Servers, not a server, so he stands above it.
+  const nothing = !rows.length && !loading && !failure && !waiting;
   return (
     <div className={styles.list} data-place={place}>
       <div className={styles.head}>
@@ -136,12 +141,17 @@ export function PlaceList({
           ))
         ) : loading ? null : failure ? (
           <ErrorNote message={failure.message} onRetry={failure.onRetry} />
+        ) : nothing ? (
+          <div className={styles.nothing}>
+            <DustyMoment pose="toolbox" size={140} align="center" />
+            <p className={styles.empty}>{words.empty}</p>
+          </div>
         ) : (
           <p className={styles.empty}>{words.empty}</p>
         )}
         {internet ? <InternetRow selected={selected === EXPOSURE_PATH} /> : null}
         {protectedShown ? <ProtectedRow first={!internet} /> : null}
-        {pending && addHref ? (
+        {waiting ? (
           <div className={styles.waiting} data-server-waiting={pending}>
             <div className={styles.waitingText}>
               <span className={styles.waitingName}>{i18n.tp('servers.waiting', pending)}</span>

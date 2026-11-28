@@ -1,20 +1,21 @@
 /**
- * Approval detail, the one approval card on the phone (approval-card.md): “‹ Inbox”, then the one who asks (a 64dp face)
- * beside the state (“Neo needs your OK”, NEEDS A PERSON) and who, where and when; the question (24/700); for an everyday
- * ask its facts before any answer — what happens, the permission it uses (or “Not supplied in this request”), what it
- * still waits for and the exact moment Yes, tonight means — and Details folding its tool, target and lasting yes; the
- * conditions of code, a command's why and exact command, an email's whole body (IN-16). All of it scrolls in one region
- * above a separate answer bar that never covers it, holding only the one-time answers in the card's order and all of
- * equal weight: Yes, now · Yes, tonight · No (Yes, do it · No without a later time), code's Decline / Approve, a
- * command's scopes stacked (agent-computer.md AC-42), Undo once decided; the assistant's draft report adds Edit, which
- * opens the form with it (team-reports.md). The lasting yes asks first in the platform's own alert, naming where it
- * changes back. An answer whose outcome is unknown says it may have gone through and offers only to ask the assistant
- * to check (command-safety.md). Above a font scale of 1.3 the answers stack and wrap. An automation asking
- * (automation-recipes.md AP-999) shows its mark instead of a wombat.
+ * Approval detail, the one approval card on the phone (approval-card.md): “‹ Inbox”, then the one who asks (the agent
+ * as Dusty's asking card, the page's width, above the state; an automation as its 64dp mark beside it) with the state
+ * (“Neo needs your OK”, NEEDS A PERSON) and who, where and when; the question (24/700); for an everyday ask its facts
+ * before any answer — what happens, the permission it uses (or “Not supplied in this request”), what it still waits for
+ * and the exact moment Yes, tonight means — and Details folding its tool, target and lasting yes; the conditions of
+ * code, a command's why and exact command, an email's whole body (IN-16). All of it scrolls in one region above a
+ * separate answer bar that never covers it, holding only the one-time answers in the card's order and all of equal
+ * weight: Yes, now · Yes, tonight · No (Yes, do it · No without a later time), code's Decline / Approve, a command's
+ * scopes stacked (agent-computer.md AC-42), Undo once decided; the assistant's draft report adds Edit, which opens the
+ * form with it (team-reports.md). The lasting yes asks first in the platform's own alert, naming where it changes back.
+ * An answer whose outcome is unknown says it may have gone through and offers only to ask the assistant to check
+ * (command-safety.md). Above a font scale of 1.3 the answers stack and wrap. An automation asking
+ * (automation-recipes.md AP-999) shows its mark instead of Dusty.
  */
 
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { needsYouWords, nextAt, teamReportWords } from '@whombat/client';
+import { ASKING_CARD, needsYouWords, nextAt, teamReportWords } from '@whombat/client';
 import {
   useApproval,
   useChangeWindow,
@@ -28,7 +29,8 @@ import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { Alert, RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AutomationAvatar, WhombatAvatar } from '../avatars/Avatars';
+import { AutomationAvatar } from '../avatars/Avatars';
+import { DustyCard } from '../avatars/DustyCard';
 import { answerMayHaveGoneThrough, approvalScreen, scopedApproveToast } from '../data/approval';
 import { useBurrow, useViewContext } from '../data/BurrowProvider';
 import { startedChatRoute } from '../data/chatRoom';
@@ -241,12 +243,10 @@ export function ApprovalScreen({ route, navigation }: Props) {
           </ReadNotice>
         ) : null}
         <View style={{ gap: 12 }}>
+          {/* The agent asking: Dusty's card, the page's width, in its face's place; the line under it names it. */}
+          {!model.automation && model.requesterFace ? <DustyCard card={ASKING_CARD} /> : null}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            {model.automation ? (
-              <AutomationAvatar size={64} label={model.automation.label} />
-            ) : model.requesterFace ? (
-              <WhombatAvatar size={64} label={model.requesterName} />
-            ) : null}
+            {model.automation ? <AutomationAvatar size={64} label={model.automation.label} /> : null}
             <View style={{ flex: 1, gap: 4 }}>
               <Text
                 size={12}

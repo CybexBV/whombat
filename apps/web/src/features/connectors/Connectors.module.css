@@ -420,6 +420,16 @@
   line-height: 1.5;
 }
 
+/* Nothing connected yet: Dusty with his toolbox above the line, both at the card's 18 px inset. */
+.nothingYet {
+  --moment-gap: 0px;
+  padding: 18px 18px 0;
+}
+
+.nothingYet > p {
+  padding: 12px 0 18px;
+}
+
 .logo {
   flex: none;
   display: inline-flex;

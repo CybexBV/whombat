@@ -62,6 +62,9 @@ An empty new chat shows Dusty standing, the whole of him (`src/figures.ts`): one
 `art/figures/<pose>@2x.webp` (400 × 600) and `@3x.webp` (600 × 900), made by the same script from
 `docs/design-handoff/dusty/approved/figures/`. The pictures are cut-outs without a ground; the apps draw a soft shadow
 under his feet. The web loads them through `@whombat/avatars/figure-urls`, the phones `require()` the `@3x` file.
+The same files hold Dusty in the app's quiet moments (`FIGURE_MOMENTS`: an empty Inbox, a search that found nothing, no
+automations, servers, connections or files yet, a problem, the first server, the first screen); `FIGURES` lists them
+all. The `asking` card goes above a request for the person's OK, whatever it is about (`ASKING_CARD` in the client).
 
 The council's elders are drawn in code instead (`elderSvg`, `ELDER_POSES` in `src/elders.ts`): each member of a council
 is an old wombat at the council's table, its seat choosing the robe and what it wears and its pose (`ElderPose`) how it

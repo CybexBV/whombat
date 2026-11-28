@@ -197,6 +197,8 @@
 
 /* A read's state, as a card of its own: its icon, a title, a line, then bars, a button or More detail. */
 .state {
+  /* Its gap and the title's margin already space Dusty from the title. */
+  --moment-gap: 0px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;

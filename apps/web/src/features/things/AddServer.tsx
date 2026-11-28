@@ -61,6 +61,7 @@ import { useNavigateHref } from '../../app/routing/navigation';
 import { Button } from '../../components/Button';
 import { CopyButton } from '../../components/CopyButton';
 import { cx } from '../../components/cx';
+import { DustyMoment } from '../../components/DustyFigure';
 import { Icon } from '../../components/Icon';
 import { Modal, ModalDescription, ModalTitle } from '../../components/Modal';
 import { SegmentedControl } from '../../components/SegmentedControl';
@@ -430,6 +431,14 @@ function BackToPassword({ onClick }: { onClick: () => void }) {
 
 /* The job, step by step (SI-02, SI-04, SI-07, SI-08, SI-11) ------------------------------------------------------- */
 
+/**
+ * The server just added is the person's first: the servers list read has no other one. It may have been read before
+ * the server joined (none) or after (only this one); without a read nobody can say, so it isn't.
+ */
+export function isFirstServer(servers: readonly { id: string }[] | undefined, serverId: string): boolean {
+  return !!servers && servers.every((x) => x.id === serverId);
+}
+
 function Progress({
   burrow,
   view,
@@ -459,6 +468,7 @@ function Progress({
   const outcome = installOutcome(view, names);
   const failed = lost ? { text: lost, detail: null } : outcome?.kind === 'failed' ? outcome : null;
   const added = outcome && outcome.kind !== 'failed' ? outcome : null;
+  const first = added?.kind === 'added' && isFirstServer(fleet.data?.servers, added.serverId);
   // One plain card with the one step that helps (connect-in-chat.md); a lost job only says so.
   const card = !lost && outcome?.kind === 'failed' ? installFailureCard(view, outcome) : null;
 
@@ -491,6 +501,7 @@ function Progress({
             {note.after}
           </p>
         ) : null}
+        {first ? <DustyMoment pose="cheering" /> : null}
         {added ? <p className={s.outcomeText}>{added.text}</p> : null}
         {card ? (
           <div className={s.failCard} role="alert" data-step={card.step}>

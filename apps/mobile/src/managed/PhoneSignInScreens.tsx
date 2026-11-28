@@ -15,6 +15,7 @@ import ScanQrCode from 'lucide-react-native/icons/scan-qr-code';
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Animated, Easing, View } from 'react-native';
 import Svg, { G, Path, Rect } from 'react-native-svg';
+import { DustyMoment } from '../avatars/DustyMoment';
 import { useI18n } from '../i18n';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
@@ -461,8 +462,15 @@ export function PhoneProgressScreen({
       setScanning(true);
     } else onAction(a);
   };
+  // The phone couldn't reach the Whombat: Dusty holds up the unplugged cable above the words.
+  const unreachable = view.kind === 'failed' && view.error === 'whombatUnreachable';
   return (
-    <Frame kicker={T.kicker} title={title} sub={sub}>
+    <Frame
+      kicker={T.kicker}
+      title={title}
+      sub={sub}
+      hero={unreachable ? <DustyMoment pose="unplugged" /> : undefined}
+    >
       <Steps view={view} />
       {view.kind === 'confirm' ? (
         <>

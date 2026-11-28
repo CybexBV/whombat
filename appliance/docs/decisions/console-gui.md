@@ -715,7 +715,7 @@ DK-200, DK-201 (session minor 16): the `weather` and `news` widgets.
 
 ## One painted Dusty, in still pictures (2026-11-28)
 
-Whombat `docs/decisions/painted-dusty.md` PD-01…PD-25: the agent is always the painted Dusty, one still picture per
+Whombat `docs/decisions/painted-dusty.md` PD-01…PD-32: the agent is always the painted Dusty, one still picture per
 state, and nothing moves. The contracts don't change: the desk socket still sends `DeskAssistant.face`. Supersedes
 CG-35, CG-269, CG-270 and CG-337, and CG-338 in part.
 

@@ -9,10 +9,12 @@
 
 import { StackActions } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import type { FigureName } from '@whombat/avatars/figures';
 import { threadRows } from '@whombat/client';
 import { useChatRooms, useChatThreads, useHomeOverview, useHostInfo } from '@whombat/client/react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, TextInput, View } from 'react-native';
+import { DustyMoment } from '../avatars/DustyMoment';
 import { useBurrowBase, useNow } from '../data/BurrowProvider';
 import { placeRoute, placeWords } from '../data/places';
 import {
@@ -262,7 +264,7 @@ export function SearchScreen({ navigation, route }: Props) {
           />
         ) : view.kind === 'none' ? (
           <StateCard
-            icon
+            figure="searching"
             title={searchCopyHere.noneTitle(view.query)}
             body={searchCopyHere.noneBody}
             actions={[<SmallButton key="clear" label={searchCopyHere.clear} onPress={() => setQuery('')} />]}
@@ -346,16 +348,21 @@ function ResultRow({ entry, first, onPress }: { entry: SearchEntry; first: boole
   );
 }
 
-/** The card of a state with no results: the magnifier, a title, a line and its buttons. */
+/**
+ * The card of a state with no results: the magnifier (or Dusty searching under his paw, when nothing was found), a
+ * title, a line and its buttons.
+ */
 function StateCard({
   title,
   body,
   icon = false,
+  figure,
   actions,
 }: {
   title: string;
   body?: string;
   icon?: boolean;
+  figure?: FigureName;
   actions?: ReactNode[];
 }) {
   const theme = useTheme();
@@ -371,7 +378,11 @@ function StateCard({
         backgroundColor: theme.colors.sf,
       }}
     >
-      {icon ? <Search size={28} color={theme.colors.ink2} strokeWidth={1.5} /> : null}
+      {figure ? (
+        <DustyMoment pose={figure} align="start" />
+      ) : icon ? (
+        <Search size={28} color={theme.colors.ink2} strokeWidth={1.5} />
+      ) : null}
       <Text size={20} weight={700} lh={1.25} accessibilityRole="header">
         {title}
       </Text>

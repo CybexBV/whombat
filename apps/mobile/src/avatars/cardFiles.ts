@@ -13,4 +13,5 @@ export const CARD_FILES: Record<DustyCardId, ImageSourcePropType> = {
   tower: require('@whombat/avatars/art/cards/tower@3x.webp') as ImageSourcePropType,
   mac: require('@whombat/avatars/art/cards/mac@3x.webp') as ImageSourcePropType,
   screen: require('@whombat/avatars/art/cards/screen@3x.webp') as ImageSourcePropType,
+  asking: require('@whombat/avatars/art/cards/asking@3x.webp') as ImageSourcePropType,
 };

@@ -79,6 +79,7 @@ function ConversationList({ burrow }: { burrow: string }) {
           <PlaceState
             kind="empty"
             icon={Folder}
+            figure="crate"
             title={FILES_COPY.emptyTitle}
             line={FILES_COPY.emptyLine(words.Name)}
           >

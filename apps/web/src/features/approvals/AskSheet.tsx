@@ -1,4 +1,5 @@
 import {
+  ASKING_CARD,
   AUTOMATION_ASKING,
   type AutomationAsker,
   nextAt,
@@ -21,6 +22,7 @@ import { X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useNavigateHref } from '../../app/routing/navigation';
 import { Button } from '../../components/Button';
+import { DustyCard } from '../../components/DustyCard';
 import { Icon } from '../../components/Icon';
 import { Skeleton } from '../../components/ListState';
 import { ModalClose, ModalTitle } from '../../components/Modal';
@@ -98,6 +100,8 @@ export function AskSheet({
     <div className={styles.sheet} data-screen="approval" data-phase={view.phase}>
       <SheetHead />
       <div className={styles.body}>
+        {/* The agent asking for an OK: Dusty with his notebook (an automation has its own mark in the card). */}
+        {!asker && pending ? <DustyCard card={ASKING_CARD} className={styles.asking} /> : null}
         {refreshFailed ? (
           <ReadProblem
             title={APPROVAL_CARD_WORDS.failedRefresh}

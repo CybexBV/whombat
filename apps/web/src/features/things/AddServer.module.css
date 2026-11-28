@@ -116,6 +116,8 @@
 /* The job, step by step (mock pane 2) */
 
 .progress {
+  /* Its gap spaces Dusty, cheering a first server, from the line under him. */
+  --moment-gap: 0px;
   display: flex;
   flex-direction: column;
   gap: 18px;

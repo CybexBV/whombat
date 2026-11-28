@@ -10,7 +10,8 @@ import { NEEDS_YOU_WORDS } from '@whombat/client';
 import { LOOKS_AHEAD_WORDS, type NeedsYouItem } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { HA_LOOK_THREAD, PVE_LOOK_THREAD, UNIFI_LOOK_THREAD } from '../../app/lookFixtures';
-import { fixtureServices, renderApp } from '../../test/renderApp';
+import { jsonAnswer, recordingWorld } from '../../test/recordingWorld';
+import { fixtureServices, mockedServices, renderApp } from '../../test/renderApp';
 
 const world = () => fixtureServices({});
 const looks = () => fixtureServices({ looks: true });
@@ -303,5 +304,35 @@ describe('Looks ahead findings in Inbox (looks-ahead.md)', () => {
       expect(within(you).queryByRole('article', { name: 'The Script starts at 20:45' })).toBeNull(),
     );
     expect(app.location()).toBe('/inbox');
+  });
+});
+
+describe('an empty Inbox', () => {
+  /** The fixture world with nothing at all in the Inbox. */
+  const nothing = () =>
+    mockedServices(
+      recordingWorld({}, async (call, res) => {
+        if (call.method !== 'GET' || !/^\/burrows\/[^/]+\/home$/.test(call.path)) return res;
+        const overview = await res.json();
+        return jsonAnswer({ ...overview, needsYou: [], needsYouList: [] });
+      }).fetch,
+    );
+
+  it('shows Dusty resting on the card that says nothing needs you', async () => {
+    renderApp('/inbox', nothing());
+    const card = await waitFor(() => {
+      const found = document.querySelector('[data-needs-you="empty"]');
+      if (!found) throw new Error('no empty card yet');
+      return found as HTMLElement;
+    });
+    expect(card.querySelector('[data-dusty-figure="resting"]')).toBeTruthy();
+    expect(within(card).getByRole('heading', { name: NEEDS_YOU_WORDS.empty })).toBeTruthy();
+    expect(document.querySelectorAll('[data-dusty-figure]')).toHaveLength(1);
+  });
+
+  it('has no Dusty while anything is listed', async () => {
+    renderApp('/inbox', world());
+    await group('Needs you');
+    expect(document.querySelector('[data-dusty-figure]')).toBeNull();
   });
 });

@@ -63,6 +63,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, View } from 'react-native';
 import Reanimated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { DustyMoment } from '../avatars/DustyMoment';
 import {
   addServerCopy,
   carriesOnText,
@@ -106,6 +107,7 @@ export function AddServerScreen({ route, navigation }: Props) {
   useHostsLive(currentBootstrap().burrow.id);
   const status = useHostsStatus({ params: { burrow: slug } }, { retry: false });
   const here = status.data?.present !== false;
+  const firstServer = useFirstServer(status.data?.servers, status.isFetching);
   const pending = useHostEnrollments(
     here ? { params: { burrow: slug }, query: { state: 'pending' } } : null,
     {
@@ -155,6 +157,7 @@ export function AddServerScreen({ route, navigation }: Props) {
         <JobView
           slug={slug}
           initial={job}
+          firstServer={firstServer}
           bottomInset={insets.bottom}
           onHide={goBack}
           onRetry={() => {
@@ -207,6 +210,7 @@ export function AddServerScreen({ route, navigation }: Props) {
             windows={way === 'windows'}
             commands={commands}
             onMade={(level, e) => setCommands((m) => ({ ...m, [level]: e }))}
+            firstServer={firstServer}
             bottomInset={insets.bottom}
             onOpen={openServer}
             onDone={goBack}
@@ -236,6 +240,24 @@ export function AddServerScreen({ route, navigation }: Props) {
       </>
     );
   }
+}
+
+/**
+ * Whether the server added here is the Whombat's first, from the status read the page already has: none when the page
+ * opened (read once the status has settled, so not an older copy being read again), and still no more than one. Older
+ * Whombats don't count their servers there, so they never cheer.
+ */
+function useFirstServer(servers: number | undefined, fetching: boolean): boolean {
+  const [noneBefore, setNoneBefore] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (noneBefore === null && servers !== undefined && !fetching) setNoneBefore(servers === 0);
+  }, [noneBefore, servers, fetching]);
+  return noneBefore === true && (servers ?? 0) <= 1;
+}
+
+/** A Whombat's first server: Dusty cheering above the words that say it is added, a rare first win. */
+function FirstWin() {
+  return <DustyMoment pose="cheering" height={150} align="start" />;
 }
 
 /** A way's page: the shared top and the way's own parts scroll, its buttons stay at the bottom. */
@@ -842,6 +864,7 @@ function RunCommand({
   windows,
   commands,
   onMade,
+  firstServer,
   bottomInset,
   onOpen,
   onDone,
@@ -853,6 +876,8 @@ function RunCommand({
   windows: boolean;
   commands: Partial<Record<HostControlLevel, HostEnrollment>>;
   onMade: (level: HostControlLevel, e: HostEnrollment) => void;
+  /** The Whombat had no server before this one (`useFirstServer`). */
+  firstServer: boolean;
   bottomInset: number;
   onOpen: (serverId: string, name: string) => void;
   onDone: () => void;
@@ -889,6 +914,7 @@ function RunCommand({
           {windows ? `${windowsCopy(rawLocale).lead} ${windowsCopy(rawLocale).how}` : commandCopyHere.lead}
         </Text>
         <CommandBlock enrollment={enrollment} error={error} windows={windows} />
+        {done && firstServer ? <FirstWin /> : null}
         {done ? (
           <Text size={15} lh={1.5} weight={500} accessibilityLiveRegion="polite">
             {done.text}
@@ -1029,6 +1055,7 @@ function PendingRow({ slug, row }: { slug: string; row: PendingRowView }) {
 function JobView({
   slug,
   initial,
+  firstServer,
   bottomInset,
   onHide,
   onRetry,
@@ -1037,6 +1064,8 @@ function JobView({
 }: {
   slug: string;
   initial: HostInstall;
+  /** The Whombat had no server before this one (`useFirstServer`). */
+  firstServer: boolean;
   bottomInset: number;
   onHide: () => void;
   onRetry: () => void;
@@ -1124,6 +1153,8 @@ function JobView({
             </Text>
           </View>
         ) : null}
+        {/* Added just now, not one that was already there or one that hasn't been heard from yet. */}
+        {added?.kind === 'added' && firstServer ? <FirstWin /> : null}
         {added ? (
           <Text size={15} lh={1.5} weight={500} accessibilityLiveRegion="polite">
             {added.text}

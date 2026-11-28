@@ -128,6 +128,8 @@ describe('the assistant’s draft report on its card', () => {
     ));
     const { group, answers } = await answersOf();
     expect(answers).toEqual(['Yes, do it', 'No']);
+    // The agent asks: Dusty with his notebook above the request.
+    expect(document.querySelector('[data-screen="approval"] [data-dusty-card="asking"]')).toBeTruthy();
     // Nothing says when Yes, tonight would run.
     expect(screen.queryByText('Yes, tonight')).toBeNull();
     await user.click(within(group).getByRole('link', { name: 'Edit' }));

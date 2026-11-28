@@ -551,17 +551,6 @@
   margin: 0 0 18px;
 }
 
-.emptyIcon {
-  display: grid;
-  place-items: center;
-  width: 56px;
-  height: 56px;
-  margin-bottom: 24px;
-  border-radius: var(--radius-card);
-  background: var(--sf2);
-  color: var(--mut);
-}
-
 .recovery {
   display: flex;
   flex-wrap: wrap;

@@ -45,6 +45,11 @@
   flex: 0 1 auto;
 }
 
+/* Dusty's card above the agent's request, at the start as the card's words are: its own size, never squeezed. */
+.asking {
+  flex: none;
+}
+
 .answered {
   margin: 0;
   color: var(--ink2);
@@ -108,5 +113,12 @@
 @media (max-height: 650px) {
   .sheet {
     height: auto;
+  }
+}
+
+/* A very short window: the request needs all of it. */
+@media (max-height: 520px) {
+  .asking {
+    display: none;
   }
 }

@@ -1281,6 +1281,7 @@ function ErrorPage({ reset }: ErrorComponentProps) {
       title="Can’t reach your Whombat"
       sub="Whombat didn’t answer. Check your connection and try again."
       tip="If it keeps happening, the server may be restarting. Give it a minute."
+      figure="unplugged"
     >
       <div className={loginStyles.actions}>
         <button

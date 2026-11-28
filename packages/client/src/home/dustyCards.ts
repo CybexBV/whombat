@@ -7,7 +7,7 @@ import { isBrandMark, type MarkLike } from '@whombat/brand';
 import type { HostServer } from '@whombat/core';
 
 /** The card ids of `@whombat/avatars/cards` (the apps check they match where they draw one). */
-export type ThingCardId = 'nas' | 'rack' | 'minipc' | 'tower' | 'mac' | 'screen';
+export type ThingCardId = 'nas' | 'rack' | 'minipc' | 'tower' | 'mac' | 'screen' | 'asking';
 
 /** A card to show: the picture, and for `screen` the mark drawn on it. */
 export type ThingCard =
@@ -66,3 +66,6 @@ export function thingPageCard(thing: {
 }): ThingCard | null {
   return thing.kind === 'connection' ? connectionCard(thing) : null;
 }
+
+/** The card above a request for the person's OK: Dusty showing his notebook, whatever the request is about. */
+export const ASKING_CARD: ThingCard = { card: 'asking', mark: null };

@@ -14,6 +14,7 @@ import { useAgentSchedules, useAutomations } from '@whombat/client/react';
 import { formatClock, formatDate } from '@whombat/core';
 import { type ReactNode, useMemo, useState } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
+import { DustyMoment } from '../avatars/DustyMoment';
 import { automationListText, onlyTellsYouRows } from '../data/automations';
 import { useBurrowBase, useViewContext } from '../data/BurrowProvider';
 import { useAgentWords } from '../data/useAgent';
@@ -26,7 +27,7 @@ import { useTheme } from '../theme/theme';
 import { sendLook } from '../ui/chat';
 import { CardLine } from '../ui/facts';
 import { Screen } from '../ui/headers';
-import { ArrowUp, ChevronDown, ChevronRight, Mic, Paperclip, Zap } from '../ui/icons';
+import { ArrowUp, ChevronDown, ChevronRight, Mic, Paperclip } from '../ui/icons';
 import { Button, ErrorState, SkeletonRows } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
 import { Touchable } from '../ui/Touchable';
@@ -222,7 +223,7 @@ function Group({ title, count, children }: { title: string; count?: number; chil
   );
 }
 
-/** Nothing yet: what will show here, and Tell Dusty…, which opens the field's sheet. */
+/** Nothing yet: Dusty planning in his notebook, what will show here, and Tell Dusty…, which opens the field's sheet. */
 function EmptyList({ agent, onTell }: { agent: string; onTell: () => void }) {
   const { rawLocale } = useI18n();
   const automationListTextHere = automationListText(rawLocale);
@@ -231,18 +232,7 @@ function EmptyList({ agent, onTell }: { agent: string; onTell: () => void }) {
   const T = automationListTextHere;
   return (
     <View style={{ paddingHorizontal: 16, paddingTop: 12, gap: 12, alignItems: 'flex-start' }}>
-      <View
-        style={{
-          width: 56,
-          height: 56,
-          borderRadius: 16,
-          backgroundColor: theme.colors.sf2,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <Zap size={22} color={theme.colors.ink2} strokeWidth={1.75} />
-      </View>
+      <DustyMoment pose="planning" align="start" />
       <Text size={19} weight={700} accessibilityRole="header">
         {T.emptyTitle}
       </Text>

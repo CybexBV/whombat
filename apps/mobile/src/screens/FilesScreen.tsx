@@ -114,6 +114,7 @@ export function FilesScreen({ navigation, route }: Props) {
           <PlaceState
             kind="empty"
             icon={Folder}
+            figure="crate"
             title={filesCopyHere.emptyTitle}
             line={filesCopyHere.emptyLine(words.Name)}
             action={{
