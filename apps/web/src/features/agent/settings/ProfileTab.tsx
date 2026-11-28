@@ -1,11 +1,10 @@
 import { WhombatAvatar } from '@whombat/avatars/react';
 import {
+  AGENT_FACE_BACKGROUND,
   type AgentWords,
   ApiError,
-  agentFaceBackground,
-  agentFaceLabel,
   agentFaceOf,
-  agentFaceStyle,
+  agentFaceStyleIn,
   agentWords,
   InvalidRequestError,
 } from '@whombat/client';
@@ -17,25 +16,21 @@ import {
   AGENT_NAME_PATTERN,
   AGENT_NAME_RESERVED_TEXT,
   type AgentFace,
-  agentCharacter,
   isReservedAgentName,
 } from '@whombat/core/domain';
-import { Check } from 'lucide-react';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '../../../components/Button';
-import { Icon } from '../../../components/Icon';
 import { Input } from '../../../components/Input';
 import { useToast } from '../../../components/Toast';
 import { Toggle } from '../../../components/Toggle';
 import { useWebI18n } from '../../../i18n/provider';
 import { useAssistantPreferences, useSaveAssistantPreferences } from '../../settings/assistantPreferences';
 import styles from '../../settings/SettingsScreen.module.css';
-import { LiveAgentFace } from '../LiveAgentFace';
 import type { SettingsTabProps } from './AgentTab';
 import { outcomeNotice } from './model';
 import own from './ProfileTab.module.css';
 
-/** A face choice settles this long after the last pick before it is saved: arrow keys walk the faces (AP-1511). */
+/** A way of talking settles this long after the last pick before it is saved: arrow keys walk the choices. */
 const FACE_SAVE_MS = 600;
 
 /**
@@ -49,11 +44,9 @@ export function agentNameProblem(name: string): string | null {
 }
 
 /**
- * Settings → Agent → Name and character (Whombat one-agent.md OA-08, OA-09; app one-agent.md AP-4924; was Settings →
- * Profile → Your assistant, assistant-name-web.md AP-1508…AP-1512): its face, its name with Save, the five characters
- * (a pick saves; the face is how it looks and talks, agent-voices.md AP-5500, and never renames it, AP-5503) with a
- * line on how the picked one talks (AP-5501), and your own Suggestions from it (what it remembers is Settings →
- * Profile's and Notes', AP-5220). You change the name and the character.
+ * Settings → Agent → Name and way of talking: Dusty's picture, the agent's name with Save, its way of talking (the
+ * stored face, which only chooses the voice: docs/decisions/painted-dusty.md; a pick saves and never renames it), and
+ * your own Suggestions from it (what it remembers is Settings → Profile's and Notes').
  */
 export function ProfileTab({ burrow, profile }: SettingsTabProps) {
   const { tag: uiLocale } = useWebI18n();
@@ -65,7 +58,7 @@ export function ProfileTab({ burrow, profile }: SettingsTabProps) {
   const [name, setName] = useState(agent.name);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  /** The face just picked, shown at once and saved after `FACE_SAVE_MS`. */
+  /** The way of talking just picked, shown at once and saved after `FACE_SAVE_MS`. */
   const [picked, setPicked] = useState<AgentFace | null>(null);
   const faceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -137,11 +130,10 @@ export function ProfileTab({ burrow, profile }: SettingsTabProps) {
         if (notice) toast.show(notice);
         return;
       }
-      if (agentFaceOf(result.data.agent) !== next)
-        toast.show('Couldn’t save that face. Try again in a moment.');
+      if (agentFaceOf(result.data.agent) !== next) toast.show('Couldn’t save that. Try again in a moment.');
       else toast.show(words.newFace);
     } catch (err) {
-      toast.show(refusal(err, 'face') ?? 'Couldn’t save that face. Try again in a moment.');
+      toast.show(refusal(err, 'face') ?? 'Couldn’t save that. Try again in a moment.');
     } finally {
       setPicked(null);
     }
@@ -150,17 +142,9 @@ export function ProfileTab({ burrow, profile }: SettingsTabProps) {
   return (
     <div className={styles.card} data-agent-profile="">
       <form className={`${styles.row} ${own.nameRow}`} onSubmit={saveName} noValidate>
-        <span className={own.bust} style={{ background: agentFaceBackground(face) }}>
-          {/* A tap pokes it; a face just picked plays its own move. */}
-          <LiveAgentFace
-            face={face}
-            size={96}
-            eager
-            label={agentFaceLabel(face)}
-            state="idle"
-            pokeable
-            gestureKey={face}
-          />
+        <span className={own.bust} style={{ background: AGENT_FACE_BACKGROUND }}>
+          {/* Its name is in the field beside it. */}
+          <WhombatAvatar size={96} eager decorative />
         </span>
         <div className={own.nameField}>
           <label className={styles.fieldLabel} htmlFor={`${ids}-name`}>
@@ -196,53 +180,33 @@ export function ProfileTab({ burrow, profile }: SettingsTabProps) {
           </span>
         </div>
       </form>
-      <div className={`${styles.row} ${own.faceRow}`}>
+      <div
+        className={`${styles.row} ${own.talkRow}`}
+        role="radiogroup"
+        aria-labelledby={`${ids}-talk`}
+        aria-describedby={`${ids}-talk-hint`}
+      >
         <span className={styles.rowMain}>
-          <span className={styles.rowTitle} id={`${ids}-face`}>
-            Character
+          <span className={styles.rowTitle} id={`${ids}-talk`}>
+            {words.talkTitle}
           </span>
-          <span className={styles.rowMeta} id={`${ids}-face-hint`}>
-            How {words.name} looks and talks.
+          <span className={styles.rowMeta} id={`${ids}-talk-hint`}>
+            {words.talkLine}
           </span>
         </span>
-        <div
-          className={own.faces}
-          role="radiogroup"
-          aria-labelledby={`${ids}-face`}
-          aria-describedby={`${ids}-face-hint ${ids}-face-style`}
-        >
-          {AGENT_FACES.map((key) => (
-            <label
-              key={key}
-              className={own.face}
-              data-on={key === face || undefined}
-              style={key === face ? { background: agentFaceBackground(key) } : undefined}
-              title={agentFaceLabel(key)}
-            >
-              <input
-                type="radio"
-                className={own.faceInput}
-                name={`${ids}-faces`}
-                value={key}
-                checked={key === face}
-                onChange={() => pickFace(key)}
-                aria-label={agentFaceLabel(key)}
-              />
-              <WhombatAvatar face={key} size={64} crop="bust" eager decorative />
-              {key === face ? (
-                <span className={own.check} aria-hidden="true">
-                  <Icon icon={Check} size={12} />
-                </span>
-              ) : null}
-            </label>
-          ))}
-        </div>
-        {/* How the picked character talks (AP-5501), live while picking. */}
-        <p id={`${ids}-face-style`} className={own.style} aria-live="polite">
-          <strong className={own.styleName}>{agentCharacter(face).name}</strong>
-          {' · '}
-          {agentFaceStyle(face)}
-        </p>
+        {AGENT_FACES.map((key) => (
+          <label key={key} className={own.talk} data-selected={key === face}>
+            <input
+              type="radio"
+              className={own.talkRadio}
+              name={`${ids}-talk`}
+              value={key}
+              checked={key === face}
+              onChange={() => pickFace(key)}
+            />
+            {agentFaceStyleIn(key, uiLocale)}
+          </label>
+        ))}
       </div>
       <SuggestionsRow burrow={burrow} words={words} />
     </div>

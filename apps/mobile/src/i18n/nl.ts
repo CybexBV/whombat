@@ -11,8 +11,6 @@ export const NL = {
   'language.saveFailed': 'De taal is niet opgeslagen. Probeer het opnieuw.',
   'language.needsUpdate':
     'Je Whombat heeft een update nodig voordat je hier een taal kunt kiezen. Whombats werken zichzelf bij.',
-  'settings.movingFaces.title': 'Bewegende gezichten',
-  'settings.movingFaces.line': 'Gezichten knipperen en laten zien wat je assistenten doen.',
   'settings.you.notifications': 'meldingen',
   'settings.theme.auto': 'Automatisch',
   'settings.screens.count': '{count} schermen',

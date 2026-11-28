@@ -1,14 +1,13 @@
 /**
- * @whombat/avatars — the agent's five faces (Whombat one-agent.md OA-08; five-agents.md FA-06…FA-09 for the files) and
- * people's initials.
+ * @whombat/avatars: the agent's pictures, people's initials and the council's elders.
  *
- * The agent wears one of five faces, each three finished SVG files in `svg/` (`<stem>-bust.svg`, `<stem>-head.svg`,
- * `<stem>-head-small.svg`), copied unchanged from the design handoff (`docs/design-handoff/whombat-crew/svg`): no
- * renderer, no animation. This module is pure
- * (no asset imports) so web, Android and tests share the file choice. React DOM: `@whombat/avatars/react`; the web's
- * hashed file URLs: `@whombat/avatars/urls`; Android imports the files themselves (`@whombat/avatars/svg/*`).
+ * The agent is always the painted Dusty (Whombat docs/decisions/painted-dusty.md), shown as still pictures: one per
+ * state, exported into `art/` by `scripts/export-art.sh` from the approved masters in
+ * `docs/design-handoff/dusty/approved/`. Nothing moves. This module is pure (no asset imports) so the web, the phones,
+ * the box's console and tests share the file choice. React DOM: `@whombat/avatars/react`; the web's hashed file URLs:
+ * `@whombat/avatars/urls`; the phones `require()` the files themselves.
  *
- * Self-contained (no `@whombat/core`), so the appliance console can vendor `src/` and `svg/` as they are: the faces
+ * Self-contained (no `@whombat/core`), so the appliance console can vendor `src/` and `art/` as they are: the faces
  * below are the contracts' (`AGENT_FACES`), pinned by `index.test.ts`.
  */
 
@@ -23,54 +22,75 @@ export {
 } from './human';
 
 /**
- * The five faces the agent may wear (Whombat one-agent.md OA-08; contracts `AGENT_FACES`), in the contracts' order. A
- * Whombat has one agent; its face is one of these drawings, chosen in setup and in Settings → Agent.
+ * The five faces an agent may have stored (contracts `AGENT_FACES`), in the contracts' order. Every one is drawn as
+ * Dusty; the stored value now only chooses the way the agent talks.
  */
 export const AVATAR_FACES = ['dusty', 'banjo', 'neo', 'skipper', 'hazel'] as const;
 export type AvatarFace = (typeof AVATAR_FACES)[number];
 
-/** The face a Whombat's agent wears until someone picks another (contracts `DEFAULT_AGENT_FACE`). */
+/** The face a new agent gets (contracts `DEFAULT_AGENT_FACE`). */
 export const DEFAULT_AVATAR_FACE: AvatarFace = 'dusty';
 
-/**
- * The drawing's file stem per face: the handoff's files keep the names they were drawn under (`associate-bust.svg` is
- * Dusty), so the console and the phone, which vendor or import `svg/`, need no change.
- */
-export const AVATAR_FILE_STEMS = {
-  dusty: 'associate',
-  banjo: 'developer',
-  neo: 'operator',
-  skipper: 'lead',
-  hazel: 'assistant',
-} as const satisfies Record<AvatarFace, string>;
+export function isAvatarFace(value: unknown): value is AvatarFace {
+  return typeof value === 'string' && (AVATAR_FACES as readonly string[]).includes(value);
+}
 
-/** `auto` picks the file from the size (FA-07). */
+/** What the agent is doing, as its picture shows it. Each state is its own picture. */
+export const FACE_STATES = [
+  'idle',
+  'listening',
+  'thinking',
+  'working',
+  'speaking',
+  'needs',
+  'done',
+  'sorry',
+  'asleep',
+  'welcome',
+  'celebrate',
+] as const;
+export type FaceState = (typeof FACE_STATES)[number];
+
+export function isFaceState(value: unknown): value is FaceState {
+  return typeof value === 'string' && (FACE_STATES as readonly string[]).includes(value);
+}
+
+/** `auto` picks the framing from the size. */
 export type AvatarCrop = 'auto' | 'bust' | 'head';
-/** The three files per face. */
-export const AVATAR_VARIANTS = ['bust', 'head', 'head-small'] as const;
+/**
+ * The files: the bust in two sizes, the state's head crop, and the small head (one picture for every state, simplified
+ * so it still reads at 16 px).
+ */
+export const AVATAR_VARIANTS = ['bust-160', 'bust-480', 'head', 'small'] as const;
 export type AvatarVariant = (typeof AVATAR_VARIANTS)[number];
 
 /** The smallest size that shows the bust (`auto`). */
 export const BUST_MIN_SIZE = 40;
-/** The largest size that shows the small head, whatever the crop: thicker strokes, no chest details. */
+/** From here the bust comes from the 480 px file; below it the 160 px file is sharp enough on a 3× screen. */
+export const BUST_LARGE_MIN_SIZE = 54;
+/** The largest size that shows the small head, whatever the crop. */
 export const HEAD_SMALL_MAX_SIZE = 24;
 /** The default rendered size, px. */
 export const DEFAULT_AVATAR_SIZE = 40;
 
-/** FA-07: ≥ 40 → bust; 25–39 → head; ≤ 24 → head-small. A forced crop still takes the small head at 24px and below. */
+/** ≥ 40 → the bust; 25–39 → the head; ≤ 24 → the small head. A forced crop still takes the small head at 24 px and below. */
 export function avatarVariant(size: number, crop: AvatarCrop = 'auto'): AvatarVariant {
-  if (size <= HEAD_SMALL_MAX_SIZE) return 'head-small';
-  if (crop === 'auto') return size >= BUST_MIN_SIZE ? 'bust' : 'head';
-  return crop;
+  if (size <= HEAD_SMALL_MAX_SIZE) return 'small';
+  const framing = crop === 'auto' ? (size >= BUST_MIN_SIZE ? 'bust' : 'head') : crop;
+  if (framing === 'head') return 'head';
+  return size >= BUST_LARGE_MIN_SIZE ? 'bust-480' : 'bust-160';
 }
 
-/** The file a face shows at `size`, e.g. `lead-head-small.svg` for Skipper at 16px. */
-export function avatarFile(face: AvatarFace, size: number, crop: AvatarCrop = 'auto'): string {
-  return `${AVATAR_FILE_STEMS[face]}-${avatarVariant(size, crop)}.svg`;
+/** A state's file for one variant, e.g. `dusty-thinking-head.webp`; the small head is `dusty-small.webp`. */
+export function avatarFileOf(state: FaceState, variant: AvatarVariant): string {
+  if (variant === 'small') return 'dusty-small.webp';
+  const suffix = variant === 'head' ? 'head' : variant.slice('bust-'.length);
+  return `dusty-${state}-${suffix}.webp`;
 }
 
-export function isAvatarFace(value: unknown): value is AvatarFace {
-  return typeof value === 'string' && (AVATAR_FACES as readonly string[]).includes(value);
+/** The file the agent shows in `state` at `size`, e.g. `dusty-working-480.webp` at 96 px. */
+export function avatarFile(state: FaceState, size: number, crop: AvatarCrop = 'auto'): string {
+  return avatarFileOf(state, avatarVariant(size, crop));
 }
 
 export { ELDER_POSES, ELDER_VIEWBOX, type ElderOptions, type ElderPose, elderSvg } from './elders';

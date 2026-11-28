@@ -77,8 +77,8 @@ declare namespace NodeJS {
   }
 }
 
-/** The avatars' SVG files: their markup, verbatim (metro-svg-transformer.cjs, FA-09). */
-declare module '@whombat/avatars/svg/*' {
-  const xml: string;
-  export default xml;
+/** Dusty's pictures: image assets Metro bundles (`src/avatars/files.ts`). */
+declare module '@whombat/avatars/art/*' {
+  const source: number;
+  export default source;
 }

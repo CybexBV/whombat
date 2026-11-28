@@ -5,7 +5,7 @@
  * browser's), never the language of the person who shared it.
  */
 import { HumanAvatar, WhombatAvatar } from '@whombat/avatars/react';
-import { AgentFace, initialsOf } from '@whombat/core';
+import { initialsOf } from '@whombat/core';
 import { openSnapshot, parseShareLocation, type SharedSnapshot, sharePublicPath } from '@whombat/core/share';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button } from '../components/Button';
@@ -77,7 +77,6 @@ export function SharedConversation({ snapshot }: { snapshot: SharedSnapshot }) {
     () => new Map(snapshot.pictures.map((p) => [p.id, `data:${p.mime};base64,${toBase64(p.data)}`])),
     [snapshot],
   );
-  const face = AgentFace.safeParse(snapshot.assistant.face);
   const personInitials = initialsOf(snapshot.person.name);
   const { t, locale } = useWebI18n();
   const dayFormat = useMemo(
@@ -107,7 +106,7 @@ export function SharedConversation({ snapshot }: { snapshot: SharedSnapshot }) {
               {m.from === 'person' ? (
                 <HumanAvatar initials={personInitials} size={40} />
               ) : (
-                <WhombatAvatar face={face.success ? face.data : 'dusty'} size={40} />
+                <WhombatAvatar size={40} />
               )}
               <div className={styles.content}>
                 <p className={styles.line}>

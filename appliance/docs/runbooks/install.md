@@ -243,7 +243,7 @@ driver in the image.
 
 ## 6. Install
 
-The installer is graphical (CG-11…CG-14): Hazel, the Assistant, walks you through it. Everything works with the keyboard
+The installer is graphical (CG-11…CG-14): Dusty, the guide, walks you through it. Everything works with the keyboard
 (Tab, Shift+Tab, Enter, Space, arrows), which suits a VM console.
 
 1. Start the machine from the USB stick, or start the VM and open its console (§5). The installer shows

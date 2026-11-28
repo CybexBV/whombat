@@ -422,7 +422,7 @@ release's commit carries the release's id as a tag.
 | `packages/control-contracts`, `packages/release` | | Control's API schemas; release tuples, manifests and update states. |
 | `packages/canvas-schema`, `packages/fixtures` | | The canvas document schema; the mock world shared by tests, the seed and the apps. |
 | `packages/client` | `@whombat/client` | The apps' session client and the reducers that apply realtime frames to the query cache. |
-| `packages/tokens`, `packages/avatars`, `packages/brand` | | Design tokens (CSS variables on web), the agent faces (the still files, and the live face that shows what the agent does: `@whombat/avatars/live`, its poses and motion rules; the phone has its own engine in `apps/mobile/src/avatars/`), logos and marks. |
+| `packages/tokens`, `packages/avatars`, `packages/brand` | | Design tokens (CSS variables on web), the agent's pictures (the painted Dusty: one still per state, as a small head, a head and a bust, WebP files in `packages/avatars/art/` that the web serves, the phones bundle and the box's console vendors; `avatarVariant` picks the file by size; [painted-dusty.md](docs/decisions/painted-dusty.md)), logos and marks. |
 | `packages/agent-runtime` | `@whombat/agent-runtime` | The provider-neutral turn contract; `HermesProvider` over ACP and the scripted stand-in (`hermes/`); Claude Code's checks, model lists and sign-ins; the turn's words (`persona/`); the managed sandbox (`access/managed/`); the workspace manager; host paths. |
 | `packages/commands` | `@whombat/commands` | What runs inside a command's wrapper: `whombat-command` (Hermes's terminal prefix), the holder and its network, the `gh`, `git` and `whombat` helpers. |
 | `packages/hermes-whombat` | (Python) | Whombat's Hermes plugin: the pinned DirectSDK provider, the commands terminal backend, the tool-policy hook, the logins vault, the skills steps, the `whombat:settings` skill. |
@@ -610,7 +610,7 @@ The agent is made with the burrow at the claim (`domain/the-agent.ts`): Dusty by
 keys and the first ready provider. Its first message in the person's Chat is the welcome (`guides/welcome.ts`), one thread: what
 the network scan found, a button each, with mail as its reply (and the scan's finds as a later reply when it finished
 after the welcome); the claim's own last step signs the person in to ChatGPT or Claude
-([first-day.md](docs/decisions/first-day.md)). The person changes its name and face, its AI sign-in and memory in
+([first-day.md](docs/decisions/first-day.md)). The person changes its name and way of talking (the stored face; the picture is always Dusty), its AI sign-in and memory in
 Settings under its name (its keys in What it may do), its model and effort in Settings → AI and model, and its schedules in
 Automations. Code finds it by kind
 (`loadAgentRow`). See [one agent](docs/decisions/one-agent.md) and
@@ -702,8 +702,8 @@ Automations. Code finds it by kind
   passes pins it on `main` (the runtime's pin and the appliance's in one commit) and brings it to Beta (Production gets it only inside a promoted release), and This Whombat shows the version ([hermes-updates.md](docs/decisions/hermes-updates.md)). The person's Hermes
   home is `$WHOMBAT_HERMES_ROOT` itself, Hermes's default profile (`config.yaml`, `memories/`, `sessions/`,
   `skills/`, the ChatGPT login); `profiles/_feedback` beside it holds every outsiders' turn. Before a session starts
-  the runner writes the profile's `config.yaml`, `SOUL.md` (who the agent is, how its face talks, and that a reply is
-  short whatever the face) and `whombat.md`; the per-turn preface opens the prompt and a line on how long the reply may
+  the runner writes the profile's `config.yaml`, `SOUL.md` (who the agent is, its way of talking from the stored face,
+  and that a reply is short whatever the way) and `whombat.md`; the per-turn preface opens the prompt and a line on how long the reply may
   be ends it ([concise-replies.md](docs/decisions/concise-replies.md)). Whombat's MCP tools reach Hermes as a stdio bridge to `<server>/mcp`. Web search is
   Hermes's `web_search` on the person's Brave Search key: the plugin's `whombat-brave` backend, named in `config.yaml`
   only while the runner wrote the key to `whombat-web-search.key` in the profile; Hermes's keyless search stays off

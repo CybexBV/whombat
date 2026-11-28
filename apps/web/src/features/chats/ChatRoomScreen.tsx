@@ -1,6 +1,6 @@
 import { useRouterState } from '@tanstack/react-router';
+import { WhombatAvatar } from '@whombat/avatars/react';
 import {
-  agentFaceOf,
   type InboxFilter,
   inboxCounts,
   inboxFiltered,
@@ -29,7 +29,6 @@ import { ErrorNote, SkeletonRows } from '../../components/ListState';
 import { useWebI18n } from '../../i18n/provider';
 import { CHAT_WORDS, INBOX_WORDS, SETTLE_WORDS } from '../../i18n/shared';
 import { NotificationsOffer } from '../../push/NotificationsOffer';
-import { LiveAgentFace } from '../agent/LiveAgentFace';
 import { AppLink } from '../files/AppLink';
 import { RoomStatus } from '../messaging/ConversationRoom';
 import roomStyles from '../messaging/ConversationRoom.module.css';
@@ -595,16 +594,7 @@ export function ChatRoomScreen({ burrow, room }: ChatRoomScreenProps) {
           </div>
           <div className={styles.freshBody}>
             <span className={styles.freshFace} aria-hidden="true">
-              {assistant ? (
-                <LiveAgentFace
-                  face={agentFaceOf(assistant)}
-                  size={72}
-                  crop="head"
-                  state="idle"
-                  pokeable
-                  decorative
-                />
-              ) : null}
+              {assistant ? <WhombatAvatar size={72} crop="head" state="idle" decorative /> : null}
             </span>
             <p>{words.chatEmpty}</p>
           </div>

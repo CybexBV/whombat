@@ -1,4 +1,5 @@
-import { AUTOMATION_ASKING, type AutomationAsker, agentFaceOf, stopAskingServer } from '@whombat/client';
+import { WhombatAvatar } from '@whombat/avatars/react';
+import { AUTOMATION_ASKING, type AutomationAsker, stopAskingServer } from '@whombat/client';
 import {
   type AgentFace,
   type Approval,
@@ -9,7 +10,6 @@ import {
 import { Button } from '../../components/Button';
 import { ModalClose, ModalTitle } from '../../components/Modal';
 import { SectionLabel } from '../../components/SectionLabel';
-import { LiveAgentFace } from '../agent/LiveAgentFace';
 import { CodeBlock } from '../messaging/CodeBlock';
 import { AutomationAvatar } from '../messaging/PrincipalAvatar';
 import styles from './ApprovalDetails.module.css';
@@ -73,12 +73,7 @@ export function ApprovalDetails({
           <AutomationAvatar size={64} label={asker.label} />
         ) : (
           // It waits for the person while the question is open, then rests.
-          <LiveAgentFace
-            face={agentFaceOf(requester)}
-            size={64}
-            label={requester.name}
-            state={pending ? 'needs' : 'idle'}
-          />
+          <WhombatAvatar size={64} label={requester.name} state={pending ? 'needs' : 'idle'} />
         )}
         <div className={styles.heading}>
           <SectionLabel tone={pending ? 'warn' : view.tone === 'neutral' ? 'mut' : view.tone}>

@@ -5,7 +5,6 @@
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { FACE_MOTION_KEY } from '@whombat/avatars/live';
 import { settingsDetailWords, settingsListWords, settingsPageWords } from '@whombat/client';
 import type { AgentSetupStatus } from '@whombat/core/domain';
 import { burrow } from '@whombat/fixtures';
@@ -57,18 +56,6 @@ const DETAIL = settingsDetailWords(ASSISTANT_NAME);
 const labels = () => [...document.querySelectorAll('[data-settings-pane] h2')].map((h) => h.textContent);
 
 describe('Settings → Look', () => {
-  it('switches this device’s moving faces', async () => {
-    const user = userEvent.setup();
-    renderApp('/settings?tab=look', world());
-    const faces = await screen.findByRole('switch', { name: 'Moving faces' });
-    expect(faces.getAttribute('aria-checked')).toBe('true');
-    await user.click(faces);
-    expect(faces.getAttribute('aria-checked')).toBe('false');
-    expect(localStorage.getItem(FACE_MOTION_KEY)).toBe('off');
-    await user.click(faces);
-    expect(localStorage.getItem(FACE_MOTION_KEY)).toBeNull();
-  });
-
   it('keeps the list working when your saved settings can’t be read', async () => {
     const base = createWebFixtureFetch();
     const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {

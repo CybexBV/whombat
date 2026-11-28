@@ -1,5 +1,4 @@
 import {
-  agentFaceOf,
   lookFixOutcomeText,
   lookResearchView,
   lookThreadHref,
@@ -32,7 +31,7 @@ export function LookCard({
   page: Pick<ThingPage, 'research' | 'status' | 'name'>;
   onAsk: () => void;
 }) {
-  const { agent, words } = useTheAgent(burrow);
+  const { words } = useTheAgent(burrow);
   const navigateHref = useNavigateHref();
   const toast = useToast();
   // The go-ahead opens the look's thread, where the step is taken (backup-places.md BPL-15).
@@ -69,7 +68,7 @@ export function LookCard({
       aria-label={view.title ?? view.text}
     >
       {view.title ? <h2 className={styles.title}>{view.title}</h2> : null}
-      <LookSays view={view} face={agentFaceOf(agent)} name={words.name} size={22} className={styles.says} />
+      <LookSays view={view} name={words.name} size={22} className={styles.says} />
       {buttons ? (
         <div className={styles.buttons}>
           {view.fix ? (

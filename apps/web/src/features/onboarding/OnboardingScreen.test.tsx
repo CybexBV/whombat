@@ -1,6 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { agentFaceStyle } from '@whombat/client';
 import { burrow, dusty, mara, onboarding } from '@whombat/fixtures';
 import { describe, expect, it, vi } from 'vitest';
 import { createWebFixtureFetch } from '../../app/fixtureFetch';
@@ -243,25 +242,22 @@ describe('OnboardingScreen (mocked server)', () => {
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     await screen.findByRole('heading', { name: 'Meet your agent' });
     expect(screen.getByText('STEP 3 OF 3')).toBeTruthy();
-    // Dusty in Dusty's drawing until changed (OA-08); a name and one of the five characters (AP-5500).
+    // Dusty greets the person, and only the name is asked: no face to pick.
     const name = screen.getByLabelText('NAME') as HTMLInputElement;
     expect(name.value).toBe('Dusty');
-    const characters = screen.getByRole('radiogroup', { name: 'CHARACTER' });
-    expect(within(characters).getAllByRole('radio')).toHaveLength(5);
-    expect((screen.getByRole('radio', { name: 'Dusty’s face' }) as HTMLInputElement).checked).toBe(true);
-    // A typed name stays when another character is picked (AP-5502).
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    expect(document.querySelector('[data-avatar="welcome"]')).toBeTruthy();
     await user.clear(name);
     await user.type(name, 'Rex');
-    await user.click(screen.getByRole('radio', { name: 'Neo’s face' }));
-    expect(screen.getAllByRole('img', { name: 'Neo’s face' }).length).toBeGreaterThan(0);
-    expect(name.value).toBe('Rex');
+    // The tip is the agent's, by its new name.
+    expect(screen.getAllByRole('img', { name: 'Rex' }).length).toBeGreaterThan(0);
 
-    // The last step: “Open” saves the name and face (onboarding.update), then gives them to the agent.
+    // The last step: “Open” saves the name (onboarding.update), then gives it to the agent.
     await user.click(screen.getByRole('button', { name: 'Open Acme Corp' }));
     await waitFor(() => expect(app.location()).not.toMatch(/^\/onboarding/));
     expect(
       calls.filter((c) => c.method === 'PATCH' && c.path.endsWith('/onboarding')).map((c) => c.body),
-    ).toContainEqual({ agentName: 'Rex', agentFace: 'neo' });
+    ).toContainEqual({ agentName: 'Rex' });
     const complete = calls.find((c) => c.path.endsWith('/onboarding/complete'))?.body;
     expect(complete).toMatchObject({ provider: 'claude' });
     expect(complete).not.toHaveProperty('roles');
@@ -299,34 +295,6 @@ describe('OnboardingScreen (mocked server)', () => {
     );
     const body = calls.find((c) => c.path.endsWith('/onboarding/complete'))?.body as Record<string, unknown>;
     expect(body).not.toHaveProperty('packs');
-  });
-
-  it('describes the picked character, and its name follows the face until someone types their own (AP-5501, AP-5502)', async () => {
-    const user = userEvent.setup();
-    const calls: { method: string; path: string; body: unknown }[] = [];
-    renderApp('/onboarding', mockedServices(mockServer({ calls })));
-    await toAiStep(user);
-    await user.click(screen.getByRole('button', { name: AI_STEP_TEXT.skip }));
-    await screen.findByRole('heading', { name: 'Meet your agent' });
-    const name = screen.getByLabelText('NAME') as HTMLInputElement;
-    const characters = screen.getByRole('radiogroup', { name: 'CHARACTER' });
-    const line = () => document.getElementById(characters.getAttribute('aria-describedby') ?? '');
-    expect(line()?.getAttribute('aria-live')).toBe('polite');
-    expect(line()?.textContent).toBe(`Dusty · ${agentFaceStyle('dusty')}`);
-
-    await user.click(within(characters).getByRole('radio', { name: 'Neo’s face' }));
-    expect(name.value).toBe('Neo');
-    expect(line()?.textContent).toBe(`Neo · ${agentFaceStyle('neo')}`);
-    await user.click(within(characters).getByRole('radio', { name: 'Hazel’s face' }));
-    expect(name.value).toBe('Hazel');
-    // The tip is the agent's, by its new name.
-    expect(screen.getByRole('img', { name: 'Hazel' })).toBeTruthy();
-
-    await user.click(screen.getByRole('button', { name: 'Open Acme Corp' }));
-    await waitFor(() => expect(calls.some((c) => c.path.endsWith('/onboarding/complete'))).toBe(true));
-    expect(
-      calls.filter((c) => c.method === 'PATCH' && c.path.endsWith('/onboarding')).map((c) => c.body),
-    ).toContainEqual({ agentName: 'Hazel', agentFace: 'hazel' });
   });
 
   it('shows ChatGPT’s device code in steps, with nothing to install: the page to open, the code with a copy button, the countdown and the ChatGPT setting', async () => {

@@ -1,6 +1,6 @@
 /**
  * Settings → the assistant on the phone (Whombat one-agent.md OA-09; the web's `?tab=agent`): its page, by its name, in
- * the shared parts as tabs along the top — Name and face, AI sign-in, Memory (what it remembers about you and the notes
+ * the shared parts as tabs along the top — Name and way of talking, AI sign-in, Memory (what it remembers about you and the notes
  * it reads in every chat), What it may do, Looks ahead and Council. The model, keys, what it runs, its schedules, skills and spend are
  * Advanced's (`settings/groups.ts`); an old link to one of them opens there. You change it all (Whombat one-person.md
  * OP-01). Pure.

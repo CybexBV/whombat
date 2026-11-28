@@ -84,10 +84,10 @@ Your own keys and approvals are theirs: `settings_open` `agent.may` and say what
 - `you.notifications` Settings → Notifications: what Whombat tells you about, by push and by email, and your quiet hours
 - `you.devices` Settings → Sign-in and security: the phones and computers signed in, your passkeys, and signing in a phone
 - `you.prompts` Settings → Skills and prompts: the prompts you keep to use again, offered after / in Chat
-- `you.look` Settings → Look and language: the theme, moving faces and the language Whombat speaks
+- `you.look` Settings → Look and language: the theme and the language Whombat speaks
 
 ### You, the assistant — `references/assistant.md` (26 settings)
-- `agent.profile` Settings → (your name): (your name)’s name, face and voice
+- `agent.profile` Settings → (your name): (your name)’s name and way of talking
 - `agent.ai` Settings → AI and model: your Claude and ChatGPT sign-ins, the model and effort, web search, and a link to Usage
 - `agent.memory` Settings → (your name) → Memory: what (your name) remembers about you, and the notes it reads in every chat
 - `agent.may` Settings → What (your name) may do: every permission: servers, connections, the Vault, the local network and the risky keys

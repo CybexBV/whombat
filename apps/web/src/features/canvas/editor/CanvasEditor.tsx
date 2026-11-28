@@ -28,17 +28,10 @@ export interface CanvasEditorProps {
 }
 
 /**
- * Highlight tint of an author: the agent's face's accent at the editor's `--tint-share` (16 % light, 24 % dark) — Dusty
- * keeps the mock's mark — people the brand (OA-08).
+ * Highlight tint of an author: the agent's is the mock's mark with Dusty's accent as its line, people's the brand.
  */
 export function highlightTint(p: PrincipalLite): { bg: string; line: string } {
-  if (p.kind === 'agent' && p.face) {
-    const bg =
-      p.face === 'dusty'
-        ? 'var(--mark)'
-        : `color-mix(in srgb, var(--face-${p.face}) var(--tint-share), transparent)`;
-    return { bg, line: `var(--face-${p.face})` };
-  }
+  if (p.kind === 'agent') return { bg: 'var(--mark)', line: 'var(--face-dusty)' };
   return { bg: 'var(--tint-person)', line: 'var(--brand)' };
 }
 

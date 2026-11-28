@@ -19,12 +19,12 @@ describe('WORD', () => {
   });
 });
 
-// The guide is Hazel, as in the app's sign-in and claim pages (CG-35, CG-338).
+// The guide is Dusty, the apps' own character.
 describe('the guide', () => {
-  it('is Hazel', () => {
-    expect(GUIDE).toBe('Hazel');
-    expect(GUIDE_LABEL).toBe('Hazel, your guide');
-    expect(INSTALLER.welcomeSay).toBe('Hi, I’m Hazel. I’ll show you the way. It’s mostly digging.');
+  it('is Dusty', () => {
+    expect(GUIDE).toBe('Dusty');
+    expect(GUIDE_LABEL).toBe('Dusty, your guide');
+    expect(INSTALLER.welcomeSay).toBe('Hi, I’m Dusty. I’ll show you the way. It’s mostly digging.');
   });
 });
 

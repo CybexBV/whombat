@@ -1,9 +1,9 @@
 /**
- * What the desk's faces show (`@whombat/avatars`' live face): Talk's newest face follows the conversation, the glance's
+ * What the desk's faces show (`@whombat/avatars`' still pictures): Talk's newest face follows the conversation, the glance's
  * faces doze while nobody's there and in quiet hours and say hello when someone is back, and a look's face says where
  * the assistant is with it. Pure: the page's state comes in as values.
  */
-import type { FaceState } from '@whombat/avatars/motion';
+import type { FaceState } from '@whombat/avatars';
 import type { ConvoRow } from './conversation';
 import type { DeskTalk } from './desk';
 import type { DeskScene } from './deskScene';

@@ -1,5 +1,5 @@
 import { WhombatAvatar } from '@whombat/avatars/react';
-import { ApiError, agentFaceOf, InvalidRequestError } from '@whombat/client';
+import { ApiError, InvalidRequestError } from '@whombat/client';
 import { useApiMutation, useRepos, useTheAgent } from '@whombat/client/react';
 import { api } from '@whombat/core/contracts';
 import type { FeedbackIntegration } from '@whombat/core/domain';
@@ -468,13 +468,14 @@ function ChatTarget({ f }: { f: IntegrationFormState }) {
 function AgentLine({
   label,
   name,
-  face,
+  hasAgent,
   hint,
   problem,
 }: {
   label: string;
   name: string;
-  face: ReturnType<typeof agentFaceOf> | null;
+  /** The agent is known: its small head goes before the name. */
+  hasAgent: boolean;
   hint: string;
   problem?: string | null | undefined;
 }) {
@@ -487,7 +488,7 @@ function AgentLine({
     >
       <legend className={cx(styles.fieldLabel, styles.legend)}>{label}</legend>
       <div className={styles.chatTarget}>
-        {face ? <WhombatAvatar face={face} size={20} decorative /> : null}
+        {hasAgent ? <WhombatAvatar size={20} decorative /> : null}
         <span className={styles.chatName}>{name}</span>
       </div>
       <span id={`${id}-hint`} className={problem ? styles.fieldError : styles.fieldHint}>
@@ -503,7 +504,6 @@ export function ReportsFields({ f }: { f: IntegrationFormState }) {
   // The agent by its name (AP-1804, AP-4935), and Feedback where reports go (AP-1827).
   const { words: named } = useTheAgent(f.burrow);
   const words = feedbackWords(named.name);
-  const face = f.agent ? agentFaceOf(f.agent) : null;
   const whyNot = f.assessorWhyNot
     ? `${named.Name} can’t assess these reports: ${f.assessorWhyNot}.`
     : (f.err('agentId')?.[0] ?? null);
@@ -530,7 +530,7 @@ export function ReportsFields({ f }: { f: IntegrationFormState }) {
           <AgentLine
             label={words.assessor}
             name={named.Name}
-            face={face}
+            hasAgent={Boolean(f.agent)}
             hint={words.assessorHint}
             problem={whyNot}
           />
@@ -555,7 +555,7 @@ export function ReportsFields({ f }: { f: IntegrationFormState }) {
         <AgentLine
           label={words.developer}
           name={named.Name}
-          face={face}
+          hasAgent={Boolean(f.agent)}
           hint={words.developerHint}
           problem={f.err('handoffAgentId')?.[0]}
         />

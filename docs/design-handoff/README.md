@@ -4,7 +4,8 @@
 
 A Whombat is one person’s box with one workplace (“burrow”) and one agent. The person talks to the agent in Chat,
 uses connected services and servers, and follows its plans, runs, approvals and automations. The person chooses
-the agent’s name and one of five faces. The faces describe its voice and appearance; they do not add agents or roles.
+the agent’s name and one of five ways of talking. The agent always looks like Dusty, the painted character in
+`dusty/`; the ways of talking change its voice only and do not add agents or roles.
 Only the person’s devices sign in. Incoming website feedback, customer reports and mail stay separate from their work.
 
 `ARCHITECTURE.md` describes the running system. `DECISIONS.md` and its indexed decision files define behavior.
@@ -20,17 +21,16 @@ Where two rows cover the same screen, the row higher in the table wins.
 | --- | --- | --- |
 | Final design (the 2026-11 UI council) | `council-ui-2026-11/16-final/`: `SHELL.md` and `STORY.md`, then one folder per place (`chat-list/`, `thread/`, `approval/`, `inbox/`, `overview/`, `server/`, `connection/`, `automations/`, `settings/`, `vault/`, `files/`, `usage/`, `search/`), each with `mockup.html`, its pictures and `NOTES.md` | The web sidebar, the phone-width bar and Places, the phone app’s tabs and Places, Search, Chat’s thread list and threads, cards, approvals, the Inbox, Overview, a server’s and a connection’s page, Automations, Settings, Vault, Files and Usage, on the web (desktop and phone width), iOS and Android. It ranks above every row below for these screens. The numbered folders `01-…` to `15-…` and `scoring.html` are the council’s working rounds, not references. |
 | Settling threads | `chat-settle/index.html` | Settle and Undo on a thread, the Settled list and its count, and what settles by itself; its layout, order and words rank above `chat-channel/` (the final design wins where it draws the same screen). |
-| The agent’s faces | `whombat-crew/agents.json`, `whombat-crew/svg/`, `whombat-crew/reference/crew-reference.html` | The five faces’ art in each size (bust, head, small head), their names and accents; it ranks above `five-agents/`. `whombat-crew/expressions/` and `png/` are not used by the apps. |
+| The agent’s pictures | `dusty/` (`START-HERE.md`, `README.md`, `approved/`, `manifest.json`) | Dusty in every state and size (bust, head, small head) and the cards on things’ pages; the apps’ files are made from `dusty/approved/` into `packages/avatars/art/`. Its README is the instruction for new art. `whombat-crew/` and `five-agents/` are the retired five faces, kept as history; the apps don’t use them. |
 | Personal shell and dashboard | `one-whombat/index.html`, `home-redesign/proposed.html` | Navigation, the person’s Home, connections, needs-you cards and assistant settings. |
 | Chat and threads | `chat-channel/index.html` | The person’s threaded Chat, full-width thread, thread list and Ask panes. |
 | Model choice | `chat-runtime/index.html` | Provider/model choice for Chat and its threads. |
 | Service and server pages | `dashboards/index.html`, `connections/index.html`, `connections/tabs.html`, `connections/server-cards.html` | Service dashboards, connection forms, server lists and details. |
 | Phone settings | `settings-mobile/index.html` | Mobile Settings navigation and groups where the final design’s `settings/` does not draw them. |
 | Skills | `all-skills/settings-skills.html` | Hermes skills in Settings. |
-| The agent’s five faces, earlier art | `five-agents/agents.json`, `five-agents/svg/` | One selected face per Whombat; `whombat-crew/` wins wherever they differ. |
 | Shared components and code-work screens | `design/Whombat Desktop.dc.html` | Message rows, cards, approvals, runs, pull requests, audit, search and canvases where a newer reference does not cover them. |
 | Shared phone components | `design/Whombat Mobile.dc.html` | Touch sizing, approval detail and message styling where a newer reference does not cover them. |
-| Avatar construction | `design/WhombatAvatar.dc.html`, `design/Whombat Avatar System.dc.html` | Shape and palette reference alongside the production art. |
+| Avatar slots | `design/WhombatAvatar.dc.html`, `design/Whombat Avatar System.dc.html` | Where an avatar sits and how large; the picture itself is Dusty’s from `dusty/`. |
 
 The original desktop’s roster, hiring, team invitations, role permissions, room membership and multi-person
 onboarding are outside the product. Their controls and example copy are not requirements. Keep the HTML files and
@@ -45,7 +45,7 @@ props select screen and theme. Compare at 1440×900 in both themes unless the sc
 
 Match the applicable reference’s type, spacing, sizes, radii and words. Preserve curly quotes, `·`, `−` and euro
 formatting. Colors, fonts, radii and shadows come through `@whombat/tokens`; the fixed color exceptions below remain.
-Use the shared components, production SVG avatars, bundled fonts and Lucide icons already in the repository.
+Use the shared components, Dusty’s pictures from `@whombat/avatars`, bundled fonts and Lucide icons already in the repository.
 
 ---
 
@@ -121,7 +121,7 @@ The mocks use geometric glyph placeholders (circle, rounded square, square outli
 
 ## Components
 
-**WhombatAvatar** — use `@whombat/avatars` and the five faces’ SVGs. The original CSS drawing explains construction and palette. Use head variants at small sizes and bust variants for larger portraits; keep them recognizable at 22px.
+**WhombatAvatar** — use `@whombat/avatars`: Dusty’s still picture for the state the place knows (else `idle`). The size picks the file: 24px and below the small head, 25–39px the head, 40px and up the bust. Nothing moves.
 
 **Human avatar** — circle, tone bg, 2-letter initials, 600 weight, font size ≈ 0.35× diameter.
 
@@ -160,7 +160,7 @@ The mocks use geometric glyph placeholders (circle, rounded square, square outli
 ## Screens and behavior
 
 - **Shell and Home:** one person, one agent, connected services and servers, needs-you cards and ongoing work.
-  Navigation follows the personal shell reference. Settings → Agent changes the name, face, model and keys.
+  Navigation follows the personal shell reference. Settings → Agent changes the name, the way of talking, the model and the keys.
 - **Chat:** Enter sends. Each top-level message starts a thread; the agent replies under it. Replies carry on that
   thread. “More detail” asks once for a separate expansion of an agent reply. A message answering a waiting run
   resumes that run in the same place. Status and typing describe the agent’s actual work.

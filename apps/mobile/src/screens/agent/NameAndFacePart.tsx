@@ -1,25 +1,22 @@
 /**
- * Settings → Agent → Name and character (Whombat one-agent.md OA-08; one-agent.md AP-4924, AP-4966; was Settings →
- * Profile → Your assistant, assistant-name-mobile.md AP-1536…AP-1541): the face's bust on its colour beside NAME with
- * Save and the hint, then Character and its five tiles (a pick saves, never renames; agent-voices.md AP-5500, AP-5503)
- * with a line on how the picked one talks (AP-5501). Both go through `agent.update`; the server checks the name again
- * and its refusal shows under the field. Targets are 44dp or more.
+ * Settings → Agent → Name and way of talking: Dusty's bust on his colour beside NAME with Save and the hint, then Way of
+ * talking, the five voices as radio rows (the stored face, which only chooses how the agent talks; a pick saves and
+ * never renames it). Both go through `agent.update`; the server checks the name again and its refusal shows under the
+ * field. Targets are 44dp or more.
  */
 
-import { ApiError, agentFaceLabel, agentFaceOf } from '@whombat/client';
+import { AGENT_ACCENT, ApiError, agentFaceOf } from '@whombat/client';
 import { useSetAgentModel } from '@whombat/client/react';
 import { AGENT_NAME_MAX, type AgentFace } from '@whombat/core';
 import { type ReactNode, useEffect, useState } from 'react';
 import { AccessibilityInfo, TextInput, View } from 'react-native';
 import { WhombatAvatar } from '../../avatars/Avatars';
-import { LiveFace } from '../../avatars/LiveFace';
 import {
   agentNameProblem,
   canSaveName,
-  characterLine,
   cleanAgentName,
-  faceChoices,
   nameAndFaceText,
+  talkChoices,
   updateRefusalText,
 } from '../../data/agentName';
 import { useBurrowBase } from '../../data/BurrowProvider';
@@ -29,13 +26,12 @@ import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { textMetrics } from '../../theme/type';
 import { tint } from '../../ui/glanceColors';
-import { Check } from '../../ui/icons';
 import { Button, Section } from '../../ui/primitives';
-import { Touchable } from '../../ui/Touchable';
+import { RadioCards } from '../../ui/radioCards';
 import { errorText, outcomeText } from '../feedback';
 import { type PartProps, PartScroll } from './parts';
 
-/** A face's colour at 14 % behind its drawing: the bust, and the chosen tile (the mock's `color-mix(… 14%)`). */
+/** Dusty's colour at 14 % behind his bust (the mock's `color-mix(… 14%)`). */
 const FACE_WASH = 0.14;
 
 /** `after`: what the page shows under the name and face, in the same scroll (the rows to Memory and the Council). */
@@ -52,10 +48,8 @@ export function NameAndFacePart({ profile, refetch, after }: PartProps & { after
   const [problem, setProblem] = useState<string | null>(null);
   const [note, setNote] = useState<{ text: string; bad: boolean } | null>(null);
   const [busy, setBusy] = useState<'name' | 'face' | null>(null);
-  // The face just picked, shown at once until the agent has it (or it was refused).
+  // The way of talking just picked, shown at once until the agent has it (or it was refused).
   const [picked, setPicked] = useState<AgentFace | null>(null);
-  // Counts picks: the big face greets each one with its own gesture.
-  const [picks, setPicks] = useState(0);
 
   // A new name (saved here, or elsewhere) is the field's again.
   useEffect(() => setDraft(agent.name), [agent.name]);
@@ -109,7 +103,6 @@ export function NameAndFacePart({ profile, refetch, after }: PartProps & { after
   const pickFace = (next: AgentFace) => {
     if (busy || next === (picked ?? face)) return;
     setPicked(next);
-    setPicks((n) => n + 1);
     setNote(null);
     setBusy('face');
     update
@@ -143,9 +136,7 @@ export function NameAndFacePart({ profile, refetch, after }: PartProps & { after
       .finally(() => setBusy(null));
   };
 
-  const wears = picked ?? face;
-  const choices = faceChoices(face, picked, rawLocale);
-  const character = characterLine(wears, rawLocale);
+  const talks = picked ?? face;
   const input = textMetrics({ size: 16 });
   const rowStyle = { paddingHorizontal: 16, paddingVertical: 16, gap: 12 } as const;
   const hairline = { borderTopWidth: 1, borderTopColor: theme.colors.line } as const;
@@ -160,10 +151,11 @@ export function NameAndFacePart({ profile, refetch, after }: PartProps & { after
                 height: 76,
                 borderRadius: 16,
                 overflow: 'hidden',
-                backgroundColor: tint(theme.faces[wears].accent, FACE_WASH),
+                backgroundColor: tint(AGENT_ACCENT, FACE_WASH),
               }}
             >
-              <LiveFace face={wears} size={76} label={agentFaceLabel(wears)} gestureKey={picks} />
+              {/* Its name is in the field beside it. */}
+              <WhombatAvatar size={76} />
             </View>
             <View style={{ flex: 1, gap: 6 }}>
               <Text size={12} weight={500} mono color={theme.colors.mut}>
@@ -230,68 +222,19 @@ export function NameAndFacePart({ profile, refetch, after }: PartProps & { after
         <View style={[rowStyle, hairline]}>
           <View style={{ gap: 3 }}>
             <Text size={15} weight={600}>
-              {copy.face}
+              {words.talkTitle}
             </Text>
             <Text size={13.5} lh={1.45} color={theme.colors.mut}>
-              {copy.faceLine(words)}
+              {words.talkLine}
             </Text>
           </View>
-          <View
-            accessibilityRole="radiogroup"
-            accessibilityLabel={copy.face}
-            style={{ flexDirection: 'row', gap: 8, paddingTop: 6 }}
-          >
-            {choices.map((c) => (
-              <Touchable
-                key={c.key}
-                accessibilityRole="radio"
-                accessibilityLabel={c.label}
-                accessibilityState={{ selected: c.selected, disabled: busy !== null }}
-                disabled={busy !== null}
-                onPress={() => pickFace(c.key)}
-                feedback={c.selected ? 'none' : 'wash'}
-                ringRadius={14}
-                style={{
-                  flex: 1,
-                  aspectRatio: 1,
-                  minHeight: 48,
-                  borderRadius: 14,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  borderWidth: c.selected ? 2 : 1,
-                  borderColor: c.selected ? theme.colors.ink : theme.colors.line2,
-                  backgroundColor: c.selected ? tint(theme.faces[c.key].accent, FACE_WASH) : 'transparent',
-                }}
-              >
-                <WhombatAvatar face={c.key} size={44} crop="bust" />
-                {c.selected ? (
-                  // The mock's check badge on the chosen tile.
-                  <View
-                    style={{
-                      position: 'absolute',
-                      top: -7,
-                      right: -7,
-                      width: 20,
-                      height: 20,
-                      borderRadius: 10,
-                      backgroundColor: theme.colors.ink,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    <Check size={12} color={theme.colors.bg} strokeWidth={3} />
-                  </View>
-                ) : null}
-              </Touchable>
-            ))}
-          </View>
-          {/* How the picked character talks (AP-5501), read out again when the pick changes. */}
-          <Text size={13.5} lh={1.45} color={theme.colors.mut} accessibilityLiveRegion="polite">
-            <Text size={13.5} lh={1.45} weight={600}>
-              {character.name}
-            </Text>
-            {` · ${character.style}`}
-          </Text>
+          <RadioCards
+            label={words.talkTitle}
+            options={talkChoices(rawLocale)}
+            value={talks}
+            onChange={pickFace}
+            disabled={busy !== null}
+          />
         </View>
       </Section>
       {after}

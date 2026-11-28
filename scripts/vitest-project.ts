@@ -31,7 +31,7 @@ const UNDER_FAST_TEST = process.env.FAST_TEST === '1';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 /** Files a config reads itself, outside Vite's module graph. */
-const LOADED_BY_CONFIGS = ['apps/mobile/svg-markup.cjs'];
+const LOADED_BY_CONFIGS = ['apps/mobile/preview-runtime.cjs'];
 
 /** The package.json fields that decide which file an import of the package resolves to (not its version). */
 const RESOLVE_FIELDS = ['exports', 'imports', 'main', 'module', 'browser', 'type'] as const;

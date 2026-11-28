@@ -1,5 +1,4 @@
 import { WhombatAvatar } from '@whombat/avatars/react';
-import { agentFaceOf } from '@whombat/client';
 import type { Principal, SearchResult } from '@whombat/core';
 import { receiptMarker, SEARCH_TYPE_LABELS } from '@whombat/core';
 import { Tag } from '../../components/Tag';
@@ -23,7 +22,7 @@ export function SearchResultRow({ result, author, onOpen }: SearchResultRowProps
   return (
     <button type="button" className={styles.row} onClick={onOpen}>
       {author?.kind === 'agent' ? (
-        <WhombatAvatar face={agentFaceOf(author)} crop="head" size={28} label={author.name} />
+        <WhombatAvatar crop="head" size={28} label={author.name} />
       ) : author?.kind === 'person' ? (
         <PersonAvatar
           avatarUrl={author.avatarUrl}

@@ -6,7 +6,6 @@
  * another (`useDeskNameSync`).
  */
 
-import { agentFaceOf } from '@whombat/client';
 import {
   DESK_WORDS,
   type DeskApi,
@@ -93,7 +92,7 @@ function Screen({
   onPartChange: ((part: ScreenPart) => void) | undefined;
   widgets: boolean;
 }) {
-  const { agent, words } = useTheAgent(burrow);
+  const { words } = useTheAgent(burrow);
   const assistant = words.name;
   const [dialog, setDialog] = useState<Dialog>(null);
   // Without a place in the address (a test, a story) the parts switch here.
@@ -136,13 +135,7 @@ function Screen({
             {open === 'bar' ? (
               <TopBarPart api={api} screen={screen} assistant={assistant} />
             ) : open === 'shows' ? (
-              <ShowsPart
-                api={api}
-                screen={screen}
-                assistant={assistant}
-                face={agentFaceOf(agent)}
-                timeZone={timeZone}
-              />
+              <ShowsPart api={api} screen={screen} assistant={assistant} timeZone={timeZone} />
             ) : open === 'lock' ? (
               <div className={cx(styles.card, s.card)}>
                 <PinRow pin={v.mine.pin} onChangePin={() => setDialog('pin')} />

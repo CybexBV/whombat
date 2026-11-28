@@ -50,8 +50,6 @@ export const EN = {
   'teamReports.withdrawTitle': 'Withdraw this report?',
   // Language
   'language.label': 'Language',
-  'settings.movingFaces.title': 'Moving faces',
-  'settings.movingFaces.line': 'Faces blink and show what your agents are doing.',
   'settings.look.device': 'ON THIS DEVICE',
   'settings.look.themeLine': 'Light, dark, or Auto to follow this device',
   'settings.language.section': 'LANGUAGE',

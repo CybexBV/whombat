@@ -51,7 +51,7 @@ import {
   runLocalClaim,
 } from '@whombat/client/managed';
 import { type ApplianceSession, createSecureSession } from '@whombat/client/session';
-import { DEFAULT_AGENT_FACE, DEFAULT_AGENT_NAME } from '@whombat/core/domain';
+import { DEFAULT_AGENT_NAME } from '@whombat/core/domain';
 import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Button, ButtonLink } from '../components/Button';
 import { Input } from '../components/Input';
@@ -245,7 +245,7 @@ export function BoxSetup({
         {tip ? (
           <div className={ob.tipRow}>
             <span className={ob.tipAvatar}>
-              <WhombatAvatar face={DEFAULT_AGENT_FACE} size={64} eager label={DEFAULT_AGENT_NAME} />
+              <WhombatAvatar size={64} eager label={DEFAULT_AGENT_NAME} />
             </span>
             <div className={ob.tipBubble}>{tip}</div>
           </div>

@@ -17,14 +17,13 @@
 
 import { StackActions } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
-import { agentFaceOf, chatWords } from '@whombat/client';
+import { chatWords } from '@whombat/client';
 import { queryKeys } from '@whombat/client/query';
 import { useChatRooms, useHandoffs } from '@whombat/client/react';
 import type { ChatRoom } from '@whombat/core';
 import { type ReactNode, useContext, useEffect, useMemo, useState } from 'react';
 import { Platform, useWindowDimensions, View } from 'react-native';
 import { WhombatAvatar } from '../avatars/Avatars';
-import { LiveFace } from '../avatars/LiveFace';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { chatCopy } from '../data/chatRoom';
 import { fitHeaderButtons, HEADER_GAP, type HeaderButtonSpec } from '../data/headerFit';
@@ -210,13 +209,7 @@ function RoomBody({
   }
   const welcome = (
     <RoomEmpty
-      avatar={
-        agent ? (
-          <LiveFace face={agentFaceOf(agent)} size={44} label={agent.name} pokeable />
-        ) : (
-          <WhombatAvatar size={44} silhouette />
-        )
-      }
+      avatar={agent ? <WhombatAvatar size={44} label={agent.name} /> : <WhombatAvatar size={44} silhouette />}
       text={room === 'chat' ? words.chatEmpty : chatWordsHere.feedbackEmpty}
     />
   );
@@ -347,7 +340,7 @@ export function NewChatPage({ room = 'chat', pushed = false }: { room?: ChatRoom
             <RoomEmpty
               avatar={
                 agent ? (
-                  <LiveFace face={agentFaceOf(agent)} size={44} label={agent.name} pokeable />
+                  <WhombatAvatar size={44} label={agent.name} />
                 ) : (
                   <WhombatAvatar size={44} silhouette />
                 )

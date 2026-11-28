@@ -4,20 +4,19 @@ import { defineProject, type Plugin } from 'vitest/config';
 import { withModuleCache } from '../../scripts/vitest-project.js';
 
 const require = createRequire(import.meta.url);
-const { slimSvg } = require('./svg-markup.cjs') as { slimSvg: (src: string) => string };
 const { isRuntimeFile, runtimeDataUrl } = require('./preview-runtime.cjs') as {
   isRuntimeFile: (file: string) => boolean;
   runtimeDataUrl: (src: string) => string;
 };
 
-/** `.svg` imports are their markup, as Metro's `metro-svg-transformer.cjs` makes them (FA-09, AP-903). */
-const svgMarkup: Plugin = {
-  name: 'whombat-svg-markup',
+/** Pictures are image assets, as Metro bundles them: a test sees the file's path. */
+const pictures: Plugin = {
+  name: 'whombat-pictures',
   enforce: 'pre',
   load(id) {
     const file = id.split('?')[0] ?? id;
-    if (!file.endsWith('.svg')) return null;
-    return `export default ${JSON.stringify(slimSvg(readFileSync(file, 'utf8')))};`;
+    if (!/\.(webp|png)$/.test(file)) return null;
+    return `export default ${JSON.stringify(file)};`;
   },
 };
 
@@ -32,10 +31,10 @@ const runtimeUrls: Plugin = {
   },
 };
 
-// Logic only (view models, the avatar files, session helpers): nothing here imports React Native.
+// Logic only (view models, the avatar pictures, session helpers): nothing here imports React Native.
 export default defineProject(
   withModuleCache({
-    plugins: [svgMarkup, runtimeUrls],
+    plugins: [pictures, runtimeUrls],
     test: {
       globalSetup: ['../../scripts/vitest-temp-root.ts'],
       name: '@whombat/mobile',

@@ -4,9 +4,9 @@ Whombat for phones: Expo SDK 57 / React Native 0.86 (new architecture, Hermes), 
 buildable (DECISIONS D-08). A Whombat is one person's, with one agent (Whombat one-person.md OP-01, one-agent.md
 OA-01): the tabs are **Chat** (your Chat and Feedback room with the agent, software work included), **Inbox**,
 **Overview**, **Automations** and **Settings**,
-which opens, as on the web, on **Often used** (Notifications on a Whombat, the theme, and Moving faces for this phone)
+which opens, as on the web, on **Often used** (Notifications on a Whombat and the theme for this phone)
 and then six groups —
-**You**, **the assistant by its name** (its name and face, AI sign-in, Memory, what it may do and the council it asks),
+**You**, **the assistant by its name** (its name and way of talking, AI sign-in, Memory, what it may do and the council it asks),
 **Connections**, **This Whombat**, **Screens** (where the Whombat has a screen) and **Advanced** (model and effort, AI on
 this Whombat, usage, what it runs, skills, the audit log and diagnostics) — beside the approval, run, branch room and
 thread screens. Push notifications and live activities (a run in
@@ -45,7 +45,7 @@ src/
   fixtures/              the in-app fixture world (createFixtureFetch + inbox + mobile moment + fake realtime)
   data/                  pure view models (inbox, approval, chat, lists), BurrowProvider (bootstrap, clock, zone)
   theme/                 @whombat/tokens nativeThemes, light/dark preference, Bricolage Grotesque + DM Mono
-  avatars/               react-native-svg renderer for @whombat/avatars' node tree, HumanAvatar
+  avatars/               Dusty's still pictures from @whombat/avatars (bundled WebP, expo-image), HumanAvatar
   ui/                    primitives (buttons, chips, grouped lists), chat pieces, headers, icons (Lucide)
   navigation/            native stack + bottom tabs, deep links (whombat://approvals/12, …), tapped pushes, the
                          saved place restored after a killed process (persist.ts); the stack as one page or two
@@ -274,8 +274,8 @@ xcrun simctl install <simulator udid> build/dd/Build/Products/Release-iphonesimu
 ## Tests
 
 `pnpm --filter @whombat/mobile test` (Vitest, Node — no React Native imports in tested modules) and
-`pnpm --filter @whombat/mobile typecheck`; both run in the root `pnpm check`. Covered: the avatar tree →
-react-native-svg mapping and filter fallback, inbox grouping and approval rows, the approval screen state
+`pnpm --filter @whombat/mobile typecheck`; both run in the root `pnpm check`. Covered: which of Dusty's pictures shows
+for a state and size, inbox grouping and approval rows, the approval screen state
 machine (pending / approved / declined / undo), chat items and receipts, the managed app's sign-in, claim and
 pairing, the fixture world over the session fake (inbox, approval moment, the agent's live replies), routes, config,
 the run screen model, notification URLs, and live-activity content

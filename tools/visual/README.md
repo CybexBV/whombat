@@ -23,7 +23,7 @@ First time: `pnpm --filter @whombat/web exec playwright install chromium`.
 
 1. **Against the mock.** Each spec renders the reference with `shootReference` and the web app in
    fixture mode (`VITE_FIXTURES=1`, no server) at the same viewport and theme, then diffs them with
-   `pixelmatch`. Budgets are tight (0.05 % of the compared region; per size for avatars) and the
+   `pixelmatch`. Budgets are tight (0.05 % of the compared region; per size where it says so) and the
    only masks are documented deliberate deviations (below). The mock's sidebar is the crew's and the app's
    the one agent's shell (Whombat one-agent.md OA-03), so a screen with the sidebar is compared on its main
    column (`mainRegion`; app docs/decisions/hermes-engine-app.md AP-5100).
@@ -41,7 +41,6 @@ Coverage, light and dark, 1440×900 unless noted:
 | `run` | run page at live ticks 0, 3, 5 and 8 (RUN · DONE), main column |
 | `approval` | the approval dialog, "Approve in advance" and "Approve and deploy" (over the branch room; the mock's channel went with one agent) |
 | `toasts` | "Approved in advance", "Declined", each toast alone |
-| `avatars` | each face at 160, 64, 40 (bust), 32 (head), 24 and 16 (small head), light and dark, against the crew's reference (`docs/design-handoff/whombat-crew/reference/crew-reference.html`, `shootCrewReferenceElements`) |
 | `messaging` | baselines: branch room Conversation + Files changed, branch overlay pane at 1200 |
 | `search` | baselines: the mock's question with the answer, and each type filter |
 | `canvas` | baselines: plan canvas at 1440 and 1100 |
@@ -93,8 +92,8 @@ is masked) and prints its mismatch; failures also attach the three images to the
 
 - **Lucide icons** in the mock's placeholder-glyph slots (TP-14):
   every `svg.lucide` box.
-- **Agent avatars** (SVG port of the CSS avatars, AV-01/AV-02): every `svg[data-avatar]` box; the
-  avatars themselves are compared in `avatars.spec.ts`.
+- **Agent avatars** (Dusty's still pictures in the slots where the mock draws its CSS avatars): every
+  `[data-avatar]` box. The pictures themselves are pinned by their SHA-256 in `@whombat/avatars`' tests.
 - **The Whombat logo** in the mock's ellipse-and-text slots (sidebar, onboarding aside; BR-01): every
   `svg[data-logo]` box.
 - At RUN · DONE the run header's buttons (RAP-03).

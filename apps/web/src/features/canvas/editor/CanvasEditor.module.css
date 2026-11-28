@@ -3,14 +3,11 @@
 
 .editor {
   min-width: 0;
-  /* Highlight tints: every other role's accent at this share (`highlightTint`; researcher / reviewer use the mock's
-     --mark / --mark2), so a role added later is tinted too (AP-215). */
-  --tint-share: 16%;
+  /* Highlight tints (`highlightTint`): the agent's is the mock's --mark, people's the brand at this share. */
   --tint-person: color-mix(in srgb, var(--brand) 14%, transparent);
 }
 
 :global([data-theme="dark"]) .editor {
-  --tint-share: 24%;
   --tint-person: color-mix(in srgb, var(--brand) 22%, transparent);
 }
 

@@ -51,8 +51,6 @@ export const NL = {
   'teamReports.withdrawTitle': 'Deze melding intrekken?',
   // Language
   'language.label': 'Taal',
-  'settings.movingFaces.title': 'Bewegende gezichten',
-  'settings.movingFaces.line': 'Gezichten knipperen en laten zien waar je assistenten mee bezig zijn.',
   'settings.look.device': 'OP DIT APPARAAT',
   'settings.look.themeLine': 'Licht, donker, of Systeem om dit apparaat te volgen',
   'settings.language.section': 'TAAL',

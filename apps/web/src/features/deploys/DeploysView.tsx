@@ -1,5 +1,4 @@
 import { WhombatAvatar } from '@whombat/avatars/react';
-import { agentFaceOf } from '@whombat/client';
 import { useDeployEnvironments, useDeployments, useWhombat } from '@whombat/client/react';
 import { DEPLOYMENT_STATUS_PILLS, type Deployment, formatAgo, type Principal } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
@@ -142,7 +141,7 @@ function By({ id, principal, shortName }: { id: string } & Omit<PeopleProps, 'wh
   return (
     <span className={styles.by}>
       {p?.kind === 'agent' ? (
-        <WhombatAvatar face={agentFaceOf(p)} crop="head" size={18} label={p.name} />
+        <WhombatAvatar crop="head" size={18} label={p.name} />
       ) : p?.kind === 'person' ? (
         <PersonAvatar avatarUrl={p.avatarUrl} initials={p.initials} tone={p.tone} size={18} label={p.name} />
       ) : null}

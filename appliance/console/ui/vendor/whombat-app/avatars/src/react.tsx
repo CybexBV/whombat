@@ -1,18 +1,18 @@
 /**
- * React DOM renderers: `<WhombatAvatar>` (an agent, one static `<img>`) and `<HumanAvatar>` (a person's photo, or their
+ * React DOM renderers: `<WhombatAvatar>` (the agent, one still `<img>`) and `<HumanAvatar>` (a person's photo, or their
  * initials).
  */
 import { type CSSProperties, type ReactElement, useState } from 'react';
 import { HUMAN_INITIALS_COLOR, initialsFontSize, normalizeInitials, toneFor } from './human';
-import { type AvatarCrop, type AvatarFace, avatarVariant, DEFAULT_AVATAR_SIZE } from './index';
-import { AVATAR_URLS } from './urls';
+import { type AvatarCrop, avatarVariant, DEFAULT_AVATAR_SIZE, type FaceState } from './index';
+import { avatarUrl } from './urls';
 
 export interface WhombatAvatarProps {
-  /** The agent's face (OA-08): one of the five drawings. */
-  face: AvatarFace;
+  /** What the agent is doing: each state is its own picture. Default `idle`. */
+  state?: FaceState;
   /** Rendered width and height, px. Default 40. */
   size?: number;
-  /** `auto` (default): bust from 40px, head from 25px, the small head at 24px and below (FA-07). */
+  /** `auto` (default): the bust from 40px, the head from 25px, the small head at 24px and below. */
   crop?: AvatarCrop;
   /** Alt text: the agent's name (“Dusty”). Without it the avatar is decorative (`alt=""`). */
   label?: string;
@@ -27,12 +27,11 @@ export interface WhombatAvatarProps {
 }
 
 /**
- * The agent's avatar (FA-06, OA-08): its face's static SVG as an `<img>` — never inlined (the files share gradient ids),
- * no background, border or circular crop (a parent that wants a chip tints itself with the face's colour at 14%), explicit
- * `width`/`height` so nothing shifts when it loads.
+ * The agent's picture: one still `<img>` on a transparent background, no border or circular crop (a parent that wants
+ * a chip tints itself), explicit `width`/`height` so nothing shifts when it loads.
  */
 export function WhombatAvatar({
-  face,
+  state = 'idle',
   size = DEFAULT_AVATAR_SIZE,
   crop = 'auto',
   label,
@@ -45,13 +44,12 @@ export function WhombatAvatar({
   const box: CSSProperties = { display: 'block', flex: 'none', width: size, height: size, ...style };
   if (silhouette) {
     return (
-      <span aria-hidden="true" className={className} style={box} data-avatar={face} data-silhouette="" />
+      <span aria-hidden="true" className={className} style={box} data-avatar={state} data-silhouette="" />
     );
   }
-  const variant = avatarVariant(size, crop);
   return (
     <img
-      src={AVATAR_URLS[face][variant]}
+      src={avatarUrl(state, size, crop)}
       alt={decorative || !label ? '' : label}
       width={size}
       height={size}
@@ -60,9 +58,9 @@ export function WhombatAvatar({
       draggable={false}
       className={className}
       style={box}
-      // Lets tests and the visual suite find agent avatars and the file they show.
-      data-avatar={face}
-      data-variant={variant}
+      // Lets tests and the visual suite find the agent's pictures, the state and the file they show.
+      data-avatar={state}
+      data-variant={avatarVariant(size, crop)}
     />
   );
 }

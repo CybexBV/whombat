@@ -176,18 +176,10 @@
   content: "";
 }
 
-.signLeft,
-.signRight {
+.signLeft {
   position: relative;
   z-index: 2;
-}
-
-.signLeft {
   margin-right: -18px;
-}
-
-.signRight {
-  margin-left: -18px;
 }
 
 .signSay {
@@ -433,7 +425,7 @@
   overflow-wrap: anywhere;
 }
 
-/* The Link code's nine letters make a lower sign than the claim's four: room above it for Hazel's bubble. */
+/* The Link code's nine letters make a lower sign than the claim's four: room above it for the guide's bubble. */
 .linkSign {
   margin-top: 46px;
 }

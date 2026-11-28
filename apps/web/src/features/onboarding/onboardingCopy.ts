@@ -37,10 +37,10 @@ export const ONBOARDING_STEPS: readonly OnboardingStepCopy[] = [
   },
   {
     t: 'Meet your agent',
-    d: 'A name and a character',
+    d: 'Give it a name',
     title: 'Meet your agent',
-    sub: 'It answers you in your chat and looks after your servers and connections. You can change its name and character later in Settings.',
-    tip: () => 'Pick the one you like. I won’t be offended.',
+    sub: 'It answers you in your chat and looks after your servers and connections. You can change its name later in Settings.',
+    tip: () => 'Call me what you like. I won’t be offended.',
   },
 ];
 

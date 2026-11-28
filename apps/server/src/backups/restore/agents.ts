@@ -143,7 +143,7 @@ async function renameAgent(
   const dms = renamed ? await renameAgentDms(run.tx, row.id, naming.name) : [];
   const texts = [
     ...(renamed ? [`Renamed ${row.name} to ${naming.name}`] : []),
-    ...(naming.face ? [`Changed ${naming.name}’s face`] : []),
+    ...(naming.face ? [`Changed how ${naming.name} talks`] : []),
   ];
   const event = await ctx.emit({
     type: 'agent.updated',
