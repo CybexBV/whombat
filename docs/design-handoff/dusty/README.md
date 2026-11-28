@@ -13,6 +13,9 @@ picture of him in the apps is made from this folder. Decisions: `docs/decisions/
   and `small.webp`, the simplified head for 24 px and below.
 - `approved/cards/`: the card masters, 828 × 391 (36:17), lossless: `nas`, `rack`, `minipc`, `tower`, `mac` and
   `screen` (a tablet with a blank screen; the apps draw the service's logo on it, see `manifest.json`).
+- `approved/figures/`: Dusty standing, the whole of him, 1024 × 1536 (2:3) on a transparent background, one per time of
+  day (`morning`, `day`, `evening`, `night`); an empty new chat shows them. His feet rest on one line 3% above the
+  bottom in every pose, and no ground is painted: the apps draw it.
 - `prompts/`: the briefs that made the approved pictures.
 - `manifest.json`: every approved picture, what it was made from and what it is for.
 
@@ -29,6 +32,9 @@ exports together. Never edit an export by hand.
   same pixels.
 - **A new avatar state** is an edit of `approved/avatar/idle.webp`: same framing, same head position (the head file is
   the square from x 99, y 0, 1056 wide), only the expression and a paw change.
+- **A new figure** (Dusty standing somewhere new, such as an empty page) is an edit of `approved/figures/day.webp`: the
+  same canvas, scale and line of his feet, a clean cut-out with no ground or shadow; only the pose, the face, a prop
+  and the lamp change. Judge it at 230 px tall on a light and a dark page.
 
 ## How to make a picture
 

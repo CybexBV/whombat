@@ -204,6 +204,54 @@
         "bottom": 303,
         "note": "the blank screen in the master, pixels, right and bottom exclusive"
       }
+    },
+    {
+      "file": "approved/figures/morning.webp",
+      "use": "figure, empty new chat, morning",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/figures/day.webp",
+      "feet": "one line 3% above the bottom edge, as in every figure",
+      "prompt": "prompts/figures.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/figures/day.webp",
+      "use": "figure, empty new chat, day",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "references/01-dusty-character.png",
+      "feet": "one line 3% above the bottom edge, as in every figure",
+      "prompt": "prompts/figures.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/figures/evening.webp",
+      "use": "figure, empty new chat, evening",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/figures/day.webp",
+      "feet": "one line 3% above the bottom edge, as in every figure",
+      "prompt": "prompts/figures.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/figures/night.webp",
+      "use": "figure, empty new chat, night",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/figures/day.webp",
+      "feet": "one line 3% above the bottom edge, as in every figure",
+      "prompt": "prompts/figures.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
     }
   ]
 }
