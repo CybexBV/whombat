@@ -357,6 +357,7 @@ whombat-app's and whombat-contracts' own decision files, from before they moved 
   app page by state and on a phone, Settings at a phone's width, the home's rows saying how things are, plainer words,
   Connections on the home, Phone app inside the app, Advanced cleaned up (keys and home networks in What it may do, GitHub
   and Website feedback as connections, schedules in Automations).
+- `settings-pages.md` — Settings as one list of pages under four headings, one home per setting, search, older addresses.
 - `settings-groups.md` — Settings in groups (You · the assistant · Connections · This Whombat · News and weather · Advanced),
   what the assistant may do in three words, old addresses, connections added on Connections, developer things gated, the Vault in plain words.
 - `mobile-app.md`, `mobile-live.md`, `phone-connect.md`, `bp-fix-mobile.md` — the Android app (*mobile-app in part*).

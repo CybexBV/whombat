@@ -67,6 +67,7 @@ export {
   wentThrough,
 } from './session';
 export * from './settingsGroups';
+export * from './settingsPages';
 export * from './shares';
 export { isStrictEndpoint, isStrictSessionOp } from './strict';
 export * from './svg';
