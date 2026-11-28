@@ -1,71 +1,14 @@
 /*
- * Settings → This Whombat in five parts (docs/decisions/this-whombat-sections.md AP-1221…AP-1232): the parts' control,
- * the Overview's NEEDS YOU and AT A GLANCE cards, and the dialogs that hold the backup file and diagnostics. Rows and
- * cards are Settings' own (`SettingsScreen.module.css`); NEEDS YOU is Connections' warm card (connections-redesign.md
- * AP-1159).
+ * Settings' This Whombat pages: How it's doing's NEEDS YOU and AT A GLANCE cards, and the dialogs that hold the backup
+ * file and diagnostics. Rows and cards are Settings' own (`SettingsScreen.module.css`); NEEDS YOU is Connections' warm
+ * card (connections-redesign.md AP-1159).
  */
-
-/* The parts sit under the Settings tabs, closer to them than to the part's first section. */
-.parts {
-  align-self: flex-start;
-  max-width: 100%;
-  margin-top: -6px;
-  /* A phone's width doesn't hold every part: the control scrolls sideways, as the tabs above it do. */
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.parts > * {
-  flex: none;
-  white-space: nowrap;
-}
-
-/*
- * A phone's width: every part shows (the row wraps rather than hiding the last ones off the edge), and each part is a
- * 44px target.
- */
-@media (max-width: 720px) {
-  .parts {
-    flex-wrap: wrap;
-    overflow-x: visible;
-  }
-
-  .parts > label {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-  }
-}
 
 /* A part's sections, spaced like the Settings panel. */
 .partBody {
   display: flex;
   flex-direction: column;
   gap: 26px;
-}
-
-.partLabel {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-}
-
-/*
- * How many NEEDS YOU rows the part has (AP-1226): a warm pill with the text in ink, legible in both themes (`warn` as
- * text or under light text fails 4.5:1; tokens contrast.test.ts).
- */
-.badge {
-  min-width: 17px;
-  padding: 0 5px;
-  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--warn) 22%, var(--sf));
-  color: var(--ink);
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 15px;
-  text-align: center;
 }
 
 .needsCard {

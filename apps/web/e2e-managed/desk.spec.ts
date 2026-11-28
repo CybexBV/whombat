@@ -1,6 +1,6 @@
 /**
- * The desk display over the session (desk-display-web.md AP-3003…AP-3012, AP-5830…): from This Whombat's row to
- * Settings → Screen, you pair the box's own screen with the letters it shows and a PIN, choose what a locked screen
+ * The desk display over the session (desk-display-web.md AP-3003…AP-3012, AP-5830…): from the Settings list's row to
+ * Settings → Screens, you pair the box's own screen with the letters it shows and a PIN, choose what a locked screen
  * shows and what the screen shows, and answer the screen's unlock request from the notice — `desk.*` and
  * `desk.changed` through the fake world's screen.
  */
@@ -20,11 +20,9 @@ async function setup(page: Page) {
 
 test('pair the screen, choose what it shows, and unlock it from the web', async ({ page }) => {
   const c = await setup(page);
-  await page.goto('/settings?tab=appliance');
-  await page
-    .getByRole('group', { name: 'Parts of This Whombat' })
-    .getByText('Screen', { exact: true })
-    .click();
+  await page.goto('/settings');
+  await page.locator('[data-settings-list] [data-settings-row="screens"]').click();
+  await expect(page).toHaveURL(/[?&]tab=screens(&|#|$)/);
   const screen = page.locator('[data-screen-tab]');
   await expect(screen.getByText('The screen isn’t paired')).toBeVisible();
   await screen.getByRole('button', { name: 'Pair the screen' }).click();

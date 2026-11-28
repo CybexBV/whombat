@@ -78,12 +78,7 @@ function PasskeyNewDevice({ session, device }: { session: ApplianceSession; devi
     <div className={styles.notice} role="status" data-testid="passkey-new-device">
       <StatusDot tone="warn" size={7} label={null} />
       <span className={styles.noticeText}>{PASSKEY_COPY.newDevice(fresh.label)}</span>
-      <Link
-        to="/settings"
-        search={{ tab: 'appliance', section: 'devices' }}
-        className={styles.noticeLink}
-        onClick={seen}
-      >
+      <Link to="/settings" search={{ tab: 'security' }} className={styles.noticeLink} onClick={seen}>
         {PASSKEY_COPY.review}
       </Link>
       <button type="button" className={cx(styles.noticeButton, styles.noticeQuiet)} onClick={seen}>

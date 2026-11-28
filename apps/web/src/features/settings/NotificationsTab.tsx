@@ -619,7 +619,12 @@ function BrowserSection({ words }: { words: NotificationsWords }) {
           </span>
           {boxPage ? null : push.status === 'unsupported' ? (
             // A dead end otherwise: the phone app is how this person hears from Whombat.
-            <RouterButtonLink variant="secondary" size="sm" to="/settings" search={{ tab: 'phone' } as never}>
+            <RouterButtonLink
+              variant="secondary"
+              size="sm"
+              to="/settings"
+              search={{ tab: 'security', part: 'phone' } as never}
+            >
               {words.getApp}
             </RouterButtonLink>
           ) : (

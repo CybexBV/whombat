@@ -1,5 +1,5 @@
 /**
- * Settings → Advanced → Skills (Whombat hermes-skills.md HSK-04…HSK-13, hermes-engine.md HE-41, settings-groups.md
+ * Settings → Skills and prompts (Whombat hermes-skills.md HSK-04…HSK-13, hermes-engine.md HE-41, settings-pages.md
  * app AP-5530…AP-5549, was AP-5230…AP-5234; one-person.md AP-5710): its own page, the one list with Hermes's categories and the
  * folds, the open skill's dialog with Edit, Compare, Restore Hermes’s, Update and Remove, and Add skills on Hermes's hub — against
  * the client's skill library world. Facts (ids, routes, which buttons show), not long literal text.
@@ -11,7 +11,7 @@ import { fixtureServices, renderApp } from '../../test/renderApp';
 
 const assistant = () => fixtureServices({});
 
-async function openTab(url = '/settings?tab=advanced&part=skills') {
+async function openTab(url = '/settings?tab=skills') {
   const app = renderApp(url, assistant());
   const list = await screen.findByRole('region', { name: /^Skills · \d+$/ });
   return { app, list };
@@ -30,21 +30,24 @@ const openSkill = async (list: HTMLElement, key: string, name: string) => {
   return { user, panel: await screen.findByRole('dialog', { name }) };
 };
 
-describe('Skills is a page of Settings → Advanced (HSK-12; AP-5530)', () => {
-  it('sends /skills there, anchor kept, with Advanced selected', async () => {
+describe('Skills is a page of Settings: Skills and prompts (HSK-12; AP-5530)', () => {
+  it('sends /skills there, anchor kept, with its row current', async () => {
     const app = renderApp('/skills#skills-hub', assistant());
     expect(await screen.findByRole('region', { name: /^Skills · \d+$/ })).toBeTruthy();
-    await waitFor(() => expect(app.location()).toBe('/settings?tab=advanced&part=skills'));
+    await waitFor(() => expect(app.location()).toBe('/settings?tab=skills'));
     expect(app.history.location.hash).toBe('#skills-hub');
-    expect(screen.getByRole('heading', { level: 1, name: 'Advanced' })).toBeTruthy();
-    expect(document.querySelector('[data-advanced-part]')?.getAttribute('data-advanced-part')).toBe('skills');
+    expect(screen.getByRole('heading', { level: 1, name: 'Skills and prompts' })).toBeTruthy();
+    expect(document.querySelector('[data-settings-row="skills"]')?.getAttribute('aria-current')).toBe('page');
   });
 
-  it('has no Skills part in Settings → the assistant', async () => {
-    renderApp('/settings?tab=agent', assistant());
-    const parts = await screen.findByRole('group', { name: /^Parts of / });
-    expect(within(parts).getByRole('radio', { name: 'Memory' })).toBeTruthy();
-    expect(within(parts).queryByRole('radio', { name: 'Skills' })).toBeNull();
+  it('has no Skills detail on the assistant’s page', async () => {
+    renderApp('/settings?tab=assistant', assistant());
+    await waitFor(() => expect(document.querySelector('[data-settings-detail="memory"]')).toBeTruthy(), {
+      timeout: 5000,
+    });
+    expect(document.querySelector('[data-settings-detail="skills"]')).toBeNull();
+    const pane = document.querySelector('[data-settings-pane="assistant"]') as HTMLElement;
+    expect(within(pane).queryByRole('region', { name: /^Skills · \d+$/ })).toBeNull();
   });
 });
 

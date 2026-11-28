@@ -1,6 +1,6 @@
 /**
  * The desk display on the web (desk-display-web.md AP-3003…AP-3021, AP-3100…, AP-3300…, AP-5830…; one-person.md
- * AP-5695): Settings → This Whombat → Screen, the person's (settings-groups.md); pairing the screen and its choices
+ * AP-5695): Settings → Screens, the person's (settings-pages.md); pairing the screen and its choices
  * in Lock and PIN, Night and Talk; PINs of 4 to 6 digits and the easy ones; the voice under Talk with Listen; Lock again
  * and Use the camera to see when you’re here; What it shows with its preview, its choices and the strip's order; the
  * Whombat's name for the top bar; the unlock request as a notice and a NEEDS YOU row; the power line in “How it’s doing”.
@@ -41,10 +41,10 @@ function world(
 
 const W = DESK_WORDS.settings;
 
-/** This Whombat → Screen (`?tab=appliance&section=screen`), once it's on the page (the first render loads the chunks). */
-const SCREEN = '/settings?tab=appliance&section=screen';
+/** Settings → Screens (`?tab=screens`), once it's on the page (the first render loads the chunks). */
+const SCREEN = '/settings?tab=screens';
 
-/** Settings → This Whombat → Screen, once it's on the page (the first render of a file loads the app's chunks). */
+/** Settings → Screens, once it's on the page (the first render of a file loads the app's chunks). */
 async function tab(): Promise<HTMLElement> {
   return waitFor(
     () => {
@@ -62,45 +62,49 @@ async function part(user: ReturnType<typeof userEvent.setup>, name: string) {
   await user.click(within(parts).getByRole('radio', { name }));
 }
 
-/** This Whombat's parts (Overview, Backups, Screen, About). */
-const whombatParts = () => screen.findByRole('group', { name: 'Parts of This Whombat' });
+/** A page's row in Settings' list. */
+const rowOf = (page: string) => document.querySelector(`[data-settings-row="${page}"]`) as HTMLElement | null;
+/** The pages in the list, in order. */
+const rows = () =>
+  [...document.querySelectorAll('[data-settings-row]')].map((r) => r.getAttribute('data-settings-row'));
 
-describe('Settings → This Whombat → Screen (AP-5830…)', () => {
-  it('is a part of This Whombat, before About, on a box with a screen', async () => {
+describe('Settings → Screens (AP-5830…)', () => {
+  it('is a page of This Whombat, after Updates, on a box with a screen', async () => {
     renderApp(SCREEN, world('pinned').services);
     await tab();
     expect(screen.getByRole('heading', { level: 1, name: 'Screens' })).toBeTruthy();
-    const labels = within(await whombatParts())
-      .getAllByRole('radio')
-      .map((r) => r.closest('label')?.textContent);
-    expect(labels.indexOf(W.tab)).toBe(labels.indexOf('About') - 1);
-    expect(within(await whombatParts()).getByRole('radio', { name: W.tab })).toHaveProperty('checked', true);
+    const order = rows();
+    expect(order.indexOf('screens')).toBe(order.indexOf('updates') + 1);
+    expect(rowOf('screens')?.getAttribute('aria-current')).toBe('page');
   });
 
-  it('isn’t there without a screen, and its old address shows This Whombat', async () => {
-    renderApp('/settings?tab=screen', fixtureServices({ host: true }));
-    await screen.findByRole('heading', { level: 2, name: 'AT A GLANCE' }, { timeout: 5000 });
-    expect(screen.queryByRole('radio', { name: W.tab })).toBeNull();
-    expect(screen.getByRole('heading', { level: 1, name: 'This Whombat' })).toBeTruthy();
+  it('isn’t there without a screen, and its old address opens the list', async () => {
+    const app = renderApp('/settings?tab=screen', fixtureServices({ host: true }));
+    await waitFor(() => expect(app.location()).toBe(SCREEN), { timeout: 5000 });
+    await screen.findByRole('heading', { level: 1, name: 'Profile' }, { timeout: 5000 });
+    await waitFor(() => expect(rowOf('status')).toBeTruthy());
+    expect(rowOf('screens')).toBeNull();
+    expect(document.querySelector('[data-screen-tab]')).toBeNull();
   });
 
   it('isn’t there on a box with no screen connected and none paired', async () => {
     const none = { connected: false, real: false, builtIn: false, name: null };
     const { services } = world('unpaired', { display: none });
     const get = vi.spyOn(services.desk as NonNullable<AppServices['desk']>, 'get');
-    renderApp('/settings?tab=appliance', services);
+    renderApp('/settings?tab=status', services);
     await screen.findByRole('heading', { level: 2, name: 'AT A GLANCE' }, { timeout: 5000 });
     // Once the screen answered, there is nothing to show for it.
     await waitFor(() => expect(get).toHaveBeenCalled());
     await act(() => get.mock.results[0]?.value);
-    expect(screen.queryByRole('radio', { name: W.tab })).toBeNull();
+    expect(rowOf('status')).toBeTruthy();
+    expect(rowOf('screens')).toBeNull();
   });
 
-  it('opens from This Whombat’s parts', async () => {
+  it('opens from Settings’ list', async () => {
     const user = userEvent.setup();
-    const app = renderApp('/settings?tab=appliance', world('pinned').services);
-    const parts = await whombatParts();
-    await user.click(await within(parts).findByRole('radio', { name: W.tab }, { timeout: 5000 }));
+    const app = renderApp('/settings?tab=status', world('pinned').services);
+    await waitFor(() => expect(rowOf('screens')).toBeTruthy(), { timeout: 5000 });
+    await user.click(rowOf('screens') as HTMLElement);
     await tab();
     expect(app.location()).toBe(SCREEN);
   });
@@ -113,7 +117,7 @@ describe('Settings → This Whombat → Screen (AP-5830…)', () => {
     const app = renderApp('/settings?tab=screen&part=lock', world('pinned').services);
     await tab();
     const search = new URLSearchParams(app.history.location.search);
-    expect(Object.fromEntries(search)).toEqual({ tab: 'appliance', section: 'screen', part: 'lock' });
+    expect(Object.fromEntries(search)).toEqual({ tab: 'screens', part: 'lock' });
   });
 
   it('pairs the screen: its letters and a PIN typed twice', async () => {
@@ -576,7 +580,7 @@ describe('the Whombat’s name on the screen (AP-5840…)', () => {
 });
 
 describe('the unlock request (AP-3008, AP-3009)', () => {
-  it('asks above every screen, and as NEEDS YOU on This Whombat', async () => {
+  it('asks above every screen, and as NEEDS YOU on How it’s doing', async () => {
     const user = userEvent.setup();
     const { services, desk } = world('paired');
     desk.requestUnlock();
@@ -584,8 +588,8 @@ describe('the unlock request (AP-3008, AP-3009)', () => {
     const notice = await screen.findByTestId('desk-unlock-notice');
     expect(notice.textContent).toContain('Your desk screen wants to unlock');
 
-    // On This Whombat's Overview the row stands in for the notice, and the part counts it.
-    await app.history.push('/settings?tab=appliance');
+    // On How it’s doing the row stands in for the notice.
+    await app.history.push('/settings?tab=status');
     const needs = await screen.findByRole('heading', { level: 2, name: 'NEEDS YOU' });
     const row = (needs.closest('section') as HTMLElement).querySelector('[data-desk-unlock]') as HTMLElement;
     expect(row).toBeTruthy();
@@ -618,7 +622,7 @@ describe('the power line (AP-3020)', () => {
         return hostMetricsFixture(input, now, hostPowerFixture('battery', now));
       },
     };
-    renderApp('/settings?tab=appliance', services);
+    renderApp('/settings?tab=status', services);
     const heading = await screen.findByRole('heading', { level: 2, name: 'How it’s doing' });
     const s = heading.closest('section') as HTMLElement;
     const power = await waitFor(() => {
@@ -632,7 +636,7 @@ describe('the power line (AP-3020)', () => {
   });
 
   it('has no line without a battery', async () => {
-    renderApp('/settings?tab=appliance', fixtureServices({ host: true }));
+    renderApp('/settings?tab=status', fixtureServices({ host: true }));
     await screen.findByText('Live · checked every 10 seconds');
     expect(document.querySelector('[data-power]')).toBeNull();
   });

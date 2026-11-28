@@ -31,7 +31,7 @@ test('security floor: a build below it gets a plain “Update the app” page; l
   await fake(page, 'clientFloor', c.device, { web: 1, android: 140 });
   await page.reload();
   await expect(page.getByRole('link', { name: 'Chat' }).first()).toBeVisible({ timeout: 15_000 });
-  await page.goto(`${B}/settings?tab=appliance&section=about`);
+  await page.goto(`${B}/settings?tab=updates`);
   await expect(page.getByText('Oldest app builds let in')).toBeVisible();
   await expect(page.getByText('Web 1 · Android 140')).toBeVisible();
 });
@@ -40,7 +40,7 @@ test('diagnostics: choose, make, read exactly what is in it, download the same b
   page,
 }) => {
   const c = await setup(page);
-  await page.goto('/settings?tab=advanced&part=diagnostics');
+  await page.goto('/settings?tab=help');
   const section = page.getByRole('region', { name: 'DIAGNOSTICS' });
   await expect(section.getByText('Nothing is sent anywhere by itself', { exact: false })).toBeVisible();
   // What to include is a dialog, in plain words (this-whombat-sections.md AP-1232).

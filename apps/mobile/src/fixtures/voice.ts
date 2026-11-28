@@ -1,9 +1,9 @@
 /**
  * Voice typing in the demo world (docs/decisions/dictation.md DT-12): the web's fake speech service
  * (`createFakeVoice`, `@whombat/client/voice/fake`) on the demo box, so the composers' mic records on the phone and the
- * box “hears” its fixed sentence, and This Whombat shows VOICE TYPING with downloads that take a few seconds. It starts
- * with Fast downloaded; Settings → This Whombat takes `?voice=<world>` (`whombat://settings/whombat?voice=downloading`)
- * to start over as another world (`FAKE_VOICE_WORLDS`). Pure TypeScript.
+ * box “hears” its fixed sentence, and Voice and devices shows VOICE TYPING with downloads that take a few seconds. It
+ * starts with Fast downloaded; Settings → Voice and devices takes `?voice=<world>`
+ * (`whombat://settings/hardware?voice=downloading`) to start over as another world (`FAKE_VOICE_WORLDS`). Pure TypeScript.
  */
 import {
   createFakeVoice,

@@ -1,5 +1,5 @@
 /**
- * WEB SEARCH in Settings → Advanced → AI on this Whombat (web-search.md) against the fixture world's Brave
+ * WEB SEARCH in Settings → AI and model → AI on this Whombat (web-search.md) against the fixture world's Brave
  * (webSearchFixtures.ts: it takes keys that start with `BSA`): the person gets a key at Brave, pastes it and saves;
  * a key Brave turns away says so under the field; on, it checks again, takes another key and is removed.
  */
@@ -12,12 +12,12 @@ import { fixtureServices, renderApp } from '../../test/renderApp';
 
 pinMockDate();
 
-/** Advanced → AI on this Whombat (settings-groups.md). */
-const AI = '/settings?tab=advanced&part=ai';
+/** AI and model → AI on this Whombat (settings-groups.md). */
+const AI = '/settings?tab=ai&part=machine';
 const SECTION = 'WEB SEARCH';
 const FIELD = 'Brave Search API key';
 
-describe('web search in Settings → Advanced → AI on this Whombat', () => {
+describe('web search in Settings → AI and model → AI on this Whombat', () => {
   it('off: links to Brave’s keys page and sign-up, and has the key field', async () => {
     renderApp(AI, fixtureServices());
     const section = await screen.findByRole('region', { name: SECTION });

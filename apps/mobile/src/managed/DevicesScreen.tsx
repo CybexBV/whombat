@@ -1,15 +1,19 @@
 /**
- * Devices (managed only; AP-22, AP-27; this-whombat-sections-android.md AP-1247), the phone's version of the web's
- * Settings · This Whombat → Devices (Whombat this-whombat-sections.md AP-1229; opened from the settings sheet's This
- * Whombat group and from the Overview): this phone and your other devices (`endpoints.list`), removing one
+ * Settings → Sign-in and security on a Whombat (managed only; docs/decisions/settings-pages.md; the old Devices address
+ * opens it too): this phone and your other devices (`endpoints.list`), removing one
  * (`endpoints.revoke`: pending until the device is told, then applied — worded differently), PASSKEYS, letting a new
  * device in by the code it shows (look it up with `enroll.pair.lookup`, show its name, kind and fingerprint to compare
  * with the new device's screen, then approve with that fingerprint, `enroll.pair.approve`, CT-46), then REMOVED DEVICES
- * not yet told. The Overview's passkey setup opens it at PASSKEYS (`at`).
+ * not yet told, and under More options the audit log. How it's doing's passkey setup opens it at PASSKEYS (`at`).
  */
 
-import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { NeedsNewerAppError } from '@whombat/client';
+import { type RouteProp, useRoute } from '@react-navigation/native';
+import {
+  NeedsNewerAppError,
+  settingsDetailWords,
+  settingsListWords,
+  settingsPageWords,
+} from '@whombat/client';
 import {
   addDeviceLink,
   ago,
@@ -25,7 +29,6 @@ import {
   passkeyRemove,
   passkeySetupText,
   platformName,
-  thisWhombatText,
 } from '@whombat/client/managed';
 import {
   type EndpointSummary,
@@ -36,8 +39,10 @@ import {
 import type { BackupBringBack } from '@whombat/protocol/session';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, type LayoutChangeEvent, ScrollView, Share, Switch, View } from 'react-native';
-import { mobileTranslator, useI18n, useMobileT } from '../i18n';
+import { mobileTranslator, useI18n } from '../i18n';
+import { useAppNavigation } from '../navigation/hooks';
 import type { RootStackParamList } from '../navigation/routes';
+import { MoreOptions } from '../settings/MoreOptions';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { BackBar, LargeTitle, Screen } from '../ui/headers';
@@ -53,10 +58,8 @@ import { managedCopy, managedText } from './copy';
 import { NeedsNewerApp } from './NeedsNewerApp';
 import { PASSKEYS } from './passkeyEnv';
 import type { DevicesAt } from './thisWhombat';
-import { Card, Field, Note, Row } from './ui';
+import { Card, Field, LinkRow, Note, Row } from './ui';
 import { useApplianceStatus } from './useApplianceStatus';
-
-type Props = NativeStackScreenProps<RootStackParamList, 'Devices'>;
 
 /**
  * Opening at a section (`at`, AP-1247): the screen scrolls to it and follows it while what is above it loads
@@ -91,17 +94,19 @@ function useScrollToSection(at: DevicesAt | undefined) {
   };
 }
 
-export function DevicesScreen({ route, navigation }: Props) {
+export function DevicesScreen() {
   const { rawLocale } = useI18n();
+  const navigation = useAppNavigation();
+  // Both addresses, Sign-in and security's and the older Devices', open this page with the same `at`.
+  const route = useRoute<RouteProp<RootStackParamList, 'Devices' | 'SettingsSecurity'>>();
   const passkeyCopyHere = passkeyCopy(rawLocale);
   const managedTextHere = managedText(rawLocale);
 
-  const { t: tMobile } = useMobileT();
   const bottomRoom = useBottomRoom();
   const { session, community } = useManagedOrThrow();
   const place = useScrollToSection(route.params?.at);
   useEffect(() => {
-    if (route.params?.at) navigation.setParams({ at: undefined });
+    if (route.params?.at) (navigation.setParams as (params: object) => void)({ at: undefined });
   }, [route.params?.at, navigation]);
   // REMOVED DEVICES (AP-1247): how many removals the Whombat still has to tell, from its status; left out unread.
   const { status, reload: reloadStatus } = useApplianceStatus({ follow: false });
@@ -179,7 +184,15 @@ export function DevicesScreen({ route, navigation }: Props) {
       },
     ]);
 
-  const back = <BackBar label={tMobile('managed.back')} onPress={() => navigation.goBack()} />;
+  const back = (
+    <BackBar
+      label={settingsListWords(rawLocale).back}
+      onPress={() =>
+        navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Tabs', { screen: 'Settings' })
+      }
+    />
+  );
+  const audit = settingsDetailWords('', rawLocale).audit;
   // Devices are a security view (AP-266): a device this app can't read would vanish from the list, so the list isn't
   // shown at all; the way out is a newer app, from the store.
   if (error instanceof NeedsNewerAppError)
@@ -216,7 +229,7 @@ export function DevicesScreen({ route, navigation }: Props) {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ paddingBottom: 40 + bottomRoom }}
       >
-        <LargeTitle title={thisWhombatText(rawLocale).parts.devices} />
+        <LargeTitle title={settingsPageWords('', rawLocale).security.title} />
         <View style={{ paddingHorizontal: 16, gap: 14, paddingTop: 8 }} onLayout={place.onContainer}>
           {mine ? (
             <Card label={managedTextHere.devices}>
@@ -334,6 +347,18 @@ export function DevicesScreen({ route, navigation }: Props) {
               ) : null}
             </Card>
           ) : null}
+          {/* Who did what on this Whombat, and the keys it signs with. */}
+          <MoreOptions>
+            <Card>
+              <LinkRow
+                first
+                title={audit.title}
+                body={audit.line}
+                label={`${audit.title}. ${audit.line}`}
+                onPress={() => navigation.navigate('AuditLog')}
+              />
+            </Card>
+          </MoreOptions>
         </View>
       </ScrollView>
     </Screen>

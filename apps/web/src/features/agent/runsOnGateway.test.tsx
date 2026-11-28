@@ -1,6 +1,6 @@
 /**
  * RUNS ON while the burrow sends the agent's tool through Fusebox (Whombat ai-gateway.md AIG-17; AP-1121): the agent on
- * Claude (Settings → Advanced → Model and effort, one-agent.md AP-4927), in the fixture world with the gateway (gatewayFixtures.ts: Claude Code switched on, Codex off).
+ * Claude (Settings → AI and model, one-agent.md AP-4927), in the fixture world with the gateway (gatewayFixtures.ts: Claude Code switched on, Codex off).
  * “Runs on Fusebox” and why, the person's own sign-in for when the switch is off; the same on a self-hosted server that
  * doesn't serve sign-ins.
  */
@@ -12,7 +12,7 @@ import { createFakeAi } from '../../managed/fake/ai';
 import { mockedServices, renderApp } from '../../test/renderApp';
 
 const NOTE = /^Every Claude Code turn on this Whombat goes through Fusebox\./;
-const MODEL = '/settings?tab=advanced&part=model';
+const MODEL = '/settings?tab=ai';
 
 /** The agent on `provider`; `signIns: false` is a self-hosted server without `signins.*`. */
 function server({ provider = 'claude', signIns = true }: { provider?: string; signIns?: boolean } = {}) {

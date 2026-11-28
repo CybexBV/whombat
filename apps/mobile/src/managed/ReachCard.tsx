@@ -1,5 +1,5 @@
 /**
- * This Whombat → About → REACH and “Updates from” on the phone (Whombat docs/decisions/whombat-link.md LNK-42, LNK-44,
+ * Settings → Network and access → REACH, and Updates' “Updates from”, on the phone (Whombat docs/decisions/whombat-link.md LNK-42, LNK-44,
  * LNK-06a; one-environment.md), as on the web, in the installer's words: Easy · Whombat Link in plain words with what it
  * gives, its address, Expert · Tailscale or Headscale with what to know and **Turn on Tailscale** while it isn't on; the
  * update channel, Production or Beta. On Android, Link is turned on here (the box shows a code to type at the account
@@ -70,6 +70,7 @@ export function ReachCard({
   session,
   reach,
   connection,
+  tailscaleRow = true,
   onLayout,
 }: {
   session: ApplianceSession;
@@ -79,7 +80,9 @@ export function ReachCard({
    * question, how the phone reaches the Whombat, so it isn't a card of its own. Shown even before REACH is read.
    */
   connection?: { ok: boolean; title: string; meta: string };
-  /** Lets About scroll to REACH (a connection that needs a secure address opens it there). */
+  /** False where the page shows TAILSCALE as a card of its own, so it shows once. */
+  tailscaleRow?: boolean;
+  /** Lets a page scroll to REACH. */
   onLayout?: (e: LayoutChangeEvent) => void;
 }) {
   const { rawLocale } = useI18n();
@@ -107,7 +110,7 @@ export function ReachCard({
     ) : null;
   const link = r.link ? linkRowView(r.link, { offerLink: OFFER_LINK, now, locale: rawLocale }) : null;
   const address = r.ownAddress ? null : addressRowView(r, { offerLink: OFFER_LINK, locale: rawLocale });
-  const tailscale = tailscaleRowView(tailscaleOn.state ?? r.tailscale, rawLocale);
+  const tailscale = tailscaleRow ? tailscaleRowView(tailscaleOn.state ?? r.tailscale, rawLocale) : null;
   const confirmOff = () =>
     Alert.alert(T.link.offConfirm, T.link.offConfirmMeta, [
       { text: T.link.cancel, style: 'cancel' },

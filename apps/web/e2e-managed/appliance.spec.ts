@@ -17,9 +17,7 @@ async function setup(page: Page) {
   return claimAndSaveKit(page);
 }
 
-test('This Whombat: backups say Unprotected without a destination; provider states are on the AI tab', async ({
-  page,
-}) => {
+test('Backups: Unprotected without a destination; provider states are on AI and model', async ({ page }) => {
   const c = await setup(page);
   await fake(page, 'providers', c.device, [
     {
@@ -53,13 +51,13 @@ test('This Whombat: backups say Unprotected without a destination; provider stat
       explanation: 'Anthropic reports an incident.',
     },
   ]);
-  await page.goto(`${B}/settings?tab=appliance&section=backups`);
-  const panel = page.getByRole('region', { name: 'This Whombat' });
+  await page.goto(`${B}/settings?tab=backups`);
+  const panel = page.locator('[data-settings-pane="backups"]');
   await expect(panel.getByText('Unprotected', { exact: true })).toBeVisible();
   await expect(panel.getByText('No place for backups is set up.', { exact: false })).toBeVisible();
   // The passkey holds the backups' key on this Whombat, so the recovery kit has no row here.
   await expect(page.getByRole('region', { name: 'RECOVERY KIT' })).toHaveCount(0);
-  // The AI providers' sign-ins are in Settings → AI, once (settings-simplify.md SS-03): not here.
+  // The AI providers' sign-ins are in Settings → AI and model, once (settings-simplify.md SS-03): not here.
   await expect(panel.getByText('Claude · Ready')).toHaveCount(0);
   await expect(panel.getByText('AI PROVIDERS')).toHaveCount(0);
 
@@ -67,12 +65,12 @@ test('This Whombat: backups say Unprotected without a destination; provider stat
   // “Backed up 3 days ago”.
   await fake(page, 'backup', c.device, 'failing');
   await page.reload();
-  const backups = page.getByRole('region', { name: 'This Whombat' });
+  const backups = page.locator('[data-settings-pane="backups"]');
   await expect(backups.getByRole('heading', { name: 'The last backup didn’t work' })).toBeVisible();
   await expect(backups.getByText(/The backup destination didn.t answer/)).toBeVisible();
 });
 
-test('Devices: look up a new device by its code, compare its fingerprint, let it in, remove it', async ({
+test('Sign-in and security: look up a new device by its code, compare its fingerprint, let it in, remove it', async ({
   page,
 }) => {
   const c = await setup(page);
@@ -81,7 +79,7 @@ test('Devices: look up a new device by its code, compare its fingerprint, let it
     appliances: Record<string, { pairing: { code: string; endpoint: string }[] }>;
   }>(page, 'state');
   const phone = state.appliances[c.device]?.pairing.find((p) => p.code === code)?.endpoint as string;
-  await page.goto(`${B}/settings?tab=appliance#devices`);
+  await page.goto(`${B}/settings?tab=security`);
   await expect(page.getByText('This browser', { exact: false })).toBeVisible();
   await page.getByRole('button', { name: 'Have a code already?' }).click();
   await page.getByLabel('Code shown on the new device').fill(code);
@@ -101,7 +99,7 @@ test('Devices: look up a new device by its code, compare its fingerprint, let it
 
 test('a wrong pairing code is refused', async ({ page }) => {
   await setup(page);
-  await page.goto(`${B}/settings?tab=appliance#devices`);
+  await page.goto(`${B}/settings?tab=security`);
   await page.getByRole('button', { name: 'Have a code already?' }).click();
   await page.getByLabel('Code shown on the new device').fill('1111-2222');
   await page.getByRole('button', { name: 'Continue' }).click();
@@ -111,7 +109,7 @@ test('a wrong pairing code is refused', async ({ page }) => {
 test('a code that another device took over after the look-up lets nothing in', async ({ page }) => {
   const c = await setup(page);
   const code = await fake<string>(page, 'requestPairing', c.device, 'Hugo’s phone');
-  await page.goto(`${B}/settings?tab=appliance#devices`);
+  await page.goto(`${B}/settings?tab=security`);
   await page.getByRole('button', { name: 'Have a code already?' }).click();
   await page.getByLabel('Code shown on the new device').fill(code);
   await page.getByRole('button', { name: 'Continue' }).click();
@@ -353,13 +351,13 @@ test('you set up backups; the next recovery kit carries the backup section; own 
   const c = await setup(page);
   // A Whombat from before the passkey: its recovery kit holds the backups' key.
   await fake(page, 'beforePasskey', c.device);
-  await page.goto(`${B}/settings?tab=appliance`);
-  const panel = page.getByRole('region', { name: 'This Whombat' });
-  // The Overview says it needs you; its button opens Backups with the form (this-whombat-sections.md AP-1224).
-  const needs = panel.locator('[data-needs-you]');
+  await page.goto(`${B}/settings?tab=status`);
+  // How it’s doing says it needs you; its button opens Backups with the form (this-whombat-sections.md AP-1224).
+  const needs = page.locator('[data-settings-pane="status"] [data-needs-you]');
   await expect(needs.getByText('Backups aren’t set up')).toBeVisible();
   await needs.getByRole('button', { name: 'Set up backups' }).click();
-  await expect(page).toHaveURL(/section=backups#set-up$/);
+  await expect(page).toHaveURL(/[?&]tab=backups#set-up$/);
+  const panel = page.locator('[data-settings-pane="backups"]');
   await expect(panel.getByText('Unprotected', { exact: true })).toBeVisible();
   await panel.getByRole('radio', { name: /A restic REST server/ }).check();
   await panel.getByLabel('Server address').fill('rest:https://backup.example.com/whombat/');
@@ -368,11 +366,11 @@ test('you set up backups; the next recovery kit carries the backup section; own 
   await expect(panel.getByText('A new place needs a new recovery kit', { exact: false })).toBeVisible();
   // Backed up now: the top card of the backups (backup-options.md AP-6800), on the destination just set up.
   await page.reload();
-  const backups = page.getByRole('region', { name: 'This Whombat' });
+  const backups = page.locator('[data-settings-pane="backups"]');
   await expect(backups.getByRole('heading', { name: /^Backed up / })).toBeVisible();
   await expect(backups.getByText(/^On backup\.example\.com/)).toBeVisible();
 
-  // Own sign-in (Settings → AI): the key goes through the session once and is never shown again.
+  // Own sign-in (Settings → AI and model): the key goes through the session once and is never shown again.
   await page.goto(`${B}/settings?tab=ai`);
   const signIns = page.getByRole('region', { name: 'YOUR AI SIGN-INS' });
   await signIns.getByRole('button', { name: 'Use your own API key (Claude Code)' }).click();
@@ -406,7 +404,7 @@ test('Claude subscription: the guided sign-in in front of Claude Code’s own co
   const notice = page.getByRole('status').filter({ hasText: 'can’t work for you' });
   await expect(notice).toBeVisible();
   await notice.getByRole('link', { name: 'Sign in' }).click();
-  await expect(page).toHaveURL(new RegExp(`${B}/settings\\?tab=agent&part=ai$`));
+  await expect(page).toHaveURL(new RegExp(`${B}/settings\\?tab=ai$`));
 
   const signIns = page.getByRole('region', { name: 'YOUR AI SIGN-INS' });
   await signIns.getByRole('button', { name: 'Sign in with your subscription (Claude Code)' }).click();

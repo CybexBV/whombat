@@ -7,19 +7,18 @@ import type { MarkLike } from '@whombat/brand';
 import {
   APP_PLACES,
   type AppPlace,
-  advancedRowsHere,
-  agentGroupParts,
-  agentKeysText,
   placeWords,
-  type SettingsHere,
-  settingsGroupText,
-  settingsHomeText,
+  type SettingsPageId,
+  settingsDetailsHere,
+  settingsDetailWords,
+  settingsListWords,
+  settingsPagesHere,
+  settingsPageWords,
   type ThingGlyph,
   type ThingPlace,
   thingRows,
   thingStatusLabels,
   USAGE_HREF,
-  youParts,
 } from '@whombat/client';
 import {
   NEWS_KIND_WORDS,
@@ -30,7 +29,6 @@ import {
 } from '@whombat/core';
 import { PLACE_HREFS as THING_PLACE_HREFS } from '../../app/shell/assistantSidebarModel';
 import { INBOX_PATH } from '../../app/shell/location';
-import { DESK_SCREENS_TEXT, THIS_WHOMBAT_TEXT } from '../../i18n/clientWords';
 import { currentLocale, webTranslator } from '../../i18n/provider';
 import { appPlaceWords, SEARCH_WORDS } from '../../i18n/shared';
 
@@ -43,7 +41,7 @@ export type CatalogIcon =
   | { kind: 'mark'; mark: MarkLike }
   | { kind: 'glyph'; glyph: ThingGlyph }
   | { kind: 'place'; place: SearchPlace }
-  | { kind: 'setting'; group: 'you' | 'agent' | 'connections' | 'appliance' | 'news' | 'advanced' };
+  | { kind: 'setting'; page: SettingsPageId };
 
 export interface CatalogEntry {
   /** Unique within the catalogue: where Back puts the focus again. */
@@ -53,7 +51,7 @@ export interface CatalogEntry {
   line: string;
   href: string;
   icon: CatalogIcon;
-  /** More words it is found by (its group's name). */
+  /** More words it is found by (Settings, a page's own search terms). */
   terms: string;
 }
 
@@ -62,7 +60,11 @@ export interface CatalogInput {
   things: readonly ThingSummary[] | undefined;
   /** The assistant's name. */
   agent: string;
-  here: SettingsHere;
+  /**
+   * What this Whombat has: Shared links on a box, Looks ahead where it answers it, Running where the host runs
+   * services, Screens unless it is known to have none.
+   */
+  here: { managed: boolean; looksAhead?: boolean; services?: boolean; screens?: boolean };
   /** The Whombat answers where it is and the news it reads (`placeNewsShown`): News and weather is found too. */
   news?: boolean;
 }
@@ -93,8 +95,6 @@ export function placeHref(place: AppPlace): string {
 
 export function searchCatalog({ things, agent, here, news = false }: CatalogInput): CatalogEntry[] {
   const THING_STATUS_LABELS = thingStatusLabels(currentLocale());
-  const SETTINGS_GROUP_TEXT = settingsGroupText(currentLocale());
-  const SETTINGS_HOME_TEXT = settingsHomeText(currentLocale());
   const entries: CatalogEntry[] = [];
   const kinds = SEARCH_WORDS.kinds;
   for (const row of thingRows(things ?? [], undefined, currentLocale())) {
@@ -110,87 +110,35 @@ export function searchCatalog({ things, agent, here, news = false }: CatalogInpu
       terms: SEARCH_WORDS.groups.things,
     });
   }
-  const groups = SETTINGS_GROUP_TEXT.groups(agent);
-  const setting = (
-    key: string,
-    group: Extract<CatalogIcon, { kind: 'setting' }>['group'],
-    title: string,
-    href: string,
-    line = `${SETTINGS_GROUP_TEXT.title} · ${groups[group]}`,
-  ) =>
+  // Settings' pages and their detail pages, as the list has them here, each found by its own search terms too.
+  const locale = currentLocale();
+  const settings = settingsListWords(locale).title;
+  const pageWords = settingsPageWords(agent, locale);
+  const detailWords = settingsDetailWords(agent, locale);
+  const pages = settingsPagesHere({ managed: here.managed, news, screens: here.screens !== false });
+  for (const page of pages) {
+    const w = pageWords[page];
     entries.push({
-      key: `setting:${key}`,
+      key: `setting:${page}`,
       group: 'settings',
-      title,
-      line,
-      href,
-      icon: { kind: 'setting', group },
-      terms: `${SETTINGS_GROUP_TEXT.title} ${groups[group]}`,
+      title: w.title,
+      line: `${settings} · ${w.line}`,
+      href: `/settings?tab=${page}`,
+      icon: { kind: 'setting', page },
+      // News and weather is found by what is on it too (the place, the weather, the sources and their kinds).
+      terms: `${settings} ${w.terms}${page === 'news' ? ` ${NEWS_SEARCH_TERMS}` : ''}`,
     });
-  for (const part of youParts(here))
-    setting(
-      `you:${part}`,
-      'you',
-      SETTINGS_GROUP_TEXT.you[part],
-      part === 'profile' ? '/settings' : `/settings?part=${part}`,
-    );
-  // Settings → Phone app, by the name Often used gives it, found by phone, app, QR…
-  entries.push({
-    key: 'setting:phone-app',
-    group: 'settings',
-    title: SETTINGS_HOME_TEXT.phoneApp.title,
-    line: `${SETTINGS_GROUP_TEXT.title} · ${SETTINGS_HOME_TEXT.phoneApp.line(here.managed)}`,
-    href: '/settings?tab=phone',
-    icon: { kind: 'setting', group: 'you' },
-    terms: `${SETTINGS_GROUP_TEXT.title} ${SETTINGS_HOME_TEXT.phoneApp.terms}`,
-  });
-  const parts = SETTINGS_GROUP_TEXT.agent(agent);
-  for (const part of agentGroupParts(here))
-    setting(
-      `agent:${part}`,
-      'agent',
-      parts[part],
-      part === 'profile' ? '/settings?tab=agent' : `/settings?tab=agent&part=${part}`,
-    );
-  // The keys and the commands always allowed, by the name they had: on What it may do.
-  const keysPage = agentKeysText(agent, currentLocale());
-  setting('agent:keys', 'agent', keysPage.title, '/settings?tab=agent&part=may', keysPage.line);
-  setting('connections', 'connections', groups.connections, '/settings?tab=connections');
-  setting('appliance:overview', 'appliance', groups.appliance, '/settings?tab=appliance');
-  setting(
-    'appliance:backups',
-    'appliance',
-    THIS_WHOMBAT_TEXT.parts.backups,
-    '/settings?tab=appliance&section=backups',
-  );
-  setting('appliance:screen', 'appliance', DESK_SCREENS_TEXT.tab, '/settings?tab=appliance&section=screen');
-  setting(
-    'appliance:about',
-    'appliance',
-    THIS_WHOMBAT_TEXT.parts.about,
-    '/settings?tab=appliance&section=about',
-  );
-  // News and weather, found by what is on it too (the place, the weather, the sources and their kinds).
-  if (news)
-    entries.push({
-      key: 'setting:news',
-      group: 'settings',
-      title: groups.news,
-      line: `${SETTINGS_GROUP_TEXT.title} · ${NEWS_WORDS.homeLine}`,
-      href: '/settings?tab=news',
-      icon: { kind: 'setting', group: 'news' },
-      terms: `${SETTINGS_GROUP_TEXT.title} ${NEWS_SEARCH_TERMS}`,
-    });
-  // Advanced's pages with their own line; Usage isn't offered (its row is hidden too).
-  for (const row of advancedRowsHere(agent, here, currentLocale()))
-    if (row.key !== 'spend')
-      setting(
-        `advanced:${row.key}`,
-        'advanced',
-        row.title,
-        `/settings?tab=advanced&part=${row.key}`,
-        row.line,
-      );
+    for (const detail of settingsDetailsHere(page, here))
+      entries.push({
+        key: `setting:${page}:${detail}`,
+        group: 'settings',
+        title: detailWords[detail].title,
+        line: `${settings} · ${w.title}`,
+        href: `/settings?tab=${page}&part=${detail}`,
+        icon: { kind: 'setting', page },
+        terms: `${settings} ${w.title} ${detailWords[detail].line}`,
+      });
+  }
   const words = appPlaceWords(agent);
   // Search is where you are; Usage isn't offered anywhere on the web.
   for (const place of APP_PLACES)
@@ -250,7 +198,7 @@ export function matchCatalog(entries: readonly CatalogEntry[], query: string): C
 
 /** Suggestions under an empty query, from what is here: the first thing's name, a setting, a place. */
 export function searchSuggestions(entries: readonly CatalogEntry[], agent: string): string[] {
-  const SETTINGS_GROUP_TEXT = settingsGroupText(currentLocale());
   const thing = entries.find((e) => e.group === 'things')?.title;
-  return [...(thing ? [thing] : []), SETTINGS_GROUP_TEXT.you.notifications, appPlaceWords(agent).files.label];
+  const notifications = settingsPageWords(agent, currentLocale()).notifications.title;
+  return [...(thing ? [thing] : []), notifications, appPlaceWords(agent).files.label];
 }

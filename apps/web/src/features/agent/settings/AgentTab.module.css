@@ -1,39 +1,7 @@
 /*
- * Settings → Agent (one-agent.md AP-4923; was the agent settings page, ui-improvements U5, AP-380…; not in the mocks):
- * the parts under the Settings tabs as This Whombat's control, then the part's rows (SectionLabel groups of ToggleRows).
+ * The assistant's parts of Settings' pages (its name and face, AI and model, What it may do, Memory, Council; not in the
+ * mocks): the part's rows (SectionLabel groups of ToggleRows) and the save bar.
  */
-
-/* The parts' control, as This Whombat's (`ThisWhombat.module.css` .parts). */
-.parts {
-  align-self: flex-start;
-  max-width: 100%;
-  margin-top: -6px;
-  /* A phone's width doesn't hold every part: the control scrolls sideways, as the tabs above it do. */
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.parts > * {
-  flex: none;
-  white-space: nowrap;
-}
-
-/*
- * A phone's width: every part shows (the row wraps rather than hiding the last ones off the edge), and each part is a
- * 44px target.
- */
-@media (max-width: 720px) {
-  .parts {
-    flex-wrap: wrap;
-    overflow-x: visible;
-  }
-
-  .parts > label {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-  }
-}
 
 /* A part's sections, spaced like the Settings panel and as wide as every other Settings page's. */
 .partBody {

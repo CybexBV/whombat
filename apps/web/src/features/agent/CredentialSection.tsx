@@ -90,7 +90,7 @@ export function CredentialSection({
       {signedOut ? (
         <span className={styles.keyNote} role="status">
           {REFUSAL_TEXT['provider.not_signed_in']?.text(providerName)}{' '}
-          <Link to="/settings" search={{ tab: 'agent', part: 'ai' }} className={styles.inlineLink}>
+          <Link to="/settings" search={{ tab: 'ai' }} className={styles.inlineLink}>
             {SOURCE_TEXT.signIn}
           </Link>
         </span>

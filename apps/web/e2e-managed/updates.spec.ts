@@ -1,6 +1,6 @@
 /**
  * Updates on the clients (updates.md UP-E4, UP-F1; AP-257…AP-260): what you're told about updates in Settings →
- * This Whombat, and where backups go, set in Settings after the claim. Versions are one check (HE-52;
+ * Updates, and where backups go, set in Settings → Backups after the claim. Versions are one check (HE-52;
  * `appliance.spec.ts`).
  */
 import { expect, type Page, test } from '@playwright/test';
@@ -40,8 +40,8 @@ test('updates: waiting for work, since when; then it moves and the page follows'
     candidate: '2026.9.3',
     waiting: { reason: 'boundary', since, blockers: [{ kind: 'run', count: 2 }] },
   });
-  await page.goto(`${B}/settings?tab=appliance&section=about`);
-  const updates = page.getByRole('region', { name: 'UPDATES' });
+  await page.goto(`${B}/settings?tab=updates`);
+  const updates = page.getByRole('region', { name: 'UPDATES', exact: true });
   await expect(updates.getByText('Update ready · waiting for work to finish')).toBeVisible();
   await expect(updates.getByText('It waits for work in progress to finish.')).toBeVisible();
   // 40 minutes ago is yesterday before 00:40 in the browser's time zone: the line then says the day (“5 November”).
@@ -93,8 +93,8 @@ test('updates: a failed one says why and that nothing changed; forward repair is
       at: 1_790_000_000,
     },
   });
-  await page.goto(`${B}/settings?tab=appliance&section=about`);
-  const updates = page.getByRole('region', { name: 'UPDATES' });
+  await page.goto(`${B}/settings?tab=updates`);
+  const updates = page.getByRole('region', { name: 'UPDATES', exact: true });
   await expect(
     updates.getByText('The last update didn’t work · still on the previous version'),
   ).toBeVisible();
@@ -108,7 +108,7 @@ test('updates: a failed one says why and that nothing changed; forward repair is
   await page.reload();
   await expect(
     page
-      .getByRole('region', { name: 'UPDATES' })
+      .getByRole('region', { name: 'UPDATES', exact: true })
       .getByText('Updated · can’t go back to the previous version'),
   ).toBeVisible();
 });
@@ -126,9 +126,8 @@ test('updates: one that needs a backup says so, and you set up a destination fro
       blockers: [{ kind: 'no_destination', count: 1 }],
     },
   });
-  await page.goto(`${B}/settings?tab=appliance&section=about`);
-  const panel = page.getByRole('region', { name: 'This Whombat' });
-  const updates = page.getByRole('region', { name: 'UPDATES' });
+  await page.goto(`${B}/settings?tab=updates`);
+  const updates = page.getByRole('region', { name: 'UPDATES', exact: true });
   await expect(
     updates.getByText(
       'It needs a backup destination first: it changes the database in a way that can’t be undone.',
@@ -139,13 +138,14 @@ test('updates: one that needs a backup says so, and you set up a destination fro
   ).toBeVisible();
   await updates.getByRole('button', { name: 'Set up backups' }).click();
   // It opens Backups with the form (this-whombat-sections.md AP-1231), which says what a missing destination blocks.
-  await expect(page).toHaveURL(/section=backups#set-up$/);
+  await expect(page).toHaveURL(/[?&]tab=backups#set-up$/);
+  const panel = page.locator('[data-settings-pane="backups"]');
   await expect(
     panel.getByText('Updates that change the database in a breaking way wait until a backup exists.', {
       exact: false,
     }),
   ).toBeVisible();
-  const backups = page.getByRole('region', { name: 'BACKUPS' });
+  const backups = page.getByRole('region', { name: 'BACKUPS', exact: true });
   await backups.getByRole('radio', { name: /A disk on this Whombat/ }).check();
   await backups.getByRole('button', { name: 'Save and check' }).click();
   await expect(backups.getByRole('status').filter({ hasText: /^Connected/ })).toBeVisible();
@@ -175,8 +175,8 @@ test('backups to an SFTP server with this Whombat’s key, set in Settings after
   await skipConnectAi(page);
   await expect(page.locator('[data-screen]').first()).toBeVisible({ timeout: 20_000 });
 
-  await page.goto(`${B}/settings?tab=appliance&section=backups`);
-  const backups = page.getByRole('region', { name: 'BACKUPS' });
+  await page.goto(`${B}/settings?tab=backups`);
+  const backups = page.getByRole('region', { name: 'BACKUPS', exact: true });
   await backups.getByRole('button', { name: 'Set up backups' }).click();
   await backups.getByRole('radio', { name: /A NAS or server \(SFTP\)/ }).check();
   await expect(backups.getByTestId('backup-ssh-key')).toContainText(`whombat-backup@${c.device}`);
@@ -195,8 +195,8 @@ test('backups to an SFTP server with this Whombat’s key, set in Settings after
 
 test('no backups yet: Settings says what that blocks', async ({ page }) => {
   await setup(page);
-  await page.goto(`${B}/settings?tab=appliance&section=backups`);
-  const backups = page.getByRole('region', { name: 'BACKUPS' });
+  await page.goto(`${B}/settings?tab=backups`);
+  const backups = page.getByRole('region', { name: 'BACKUPS', exact: true });
   await expect(backups.getByText('Unprotected', { exact: true })).toBeVisible();
   await expect(
     backups.getByText('Updates that change the database in a breaking way wait until a backup exists.', {
@@ -210,9 +210,9 @@ test('security views read strictly: a device only a newer app knows isn’t left
 }) => {
   const c = await setup(page);
   await fake(page, 'newerDevice', c.device, 'visionos');
-  await page.goto(`${B}/settings?tab=appliance#devices`);
-  // Devices is You's part: the group is a page of its own, named You.
-  const panel = page.getByRole('region', { name: 'You' });
+  await page.goto(`${B}/settings?tab=security`);
+  // Your phones and computers are on Sign-in and security.
+  const panel = page.locator('[data-settings-pane="security"]');
   await expect(
     panel.getByText('This needs a newer version of the app. Reload to get the newest version.'),
   ).toBeVisible();
@@ -229,8 +229,8 @@ test('the recovery kit leaves out a backup section it can’t carry whole, and s
   const c = await setup(page);
   // A Whombat from before the passkey: its recovery kit carries the backups' key.
   await fake(page, 'beforePasskey', c.device);
-  await page.goto(`${B}/settings?tab=appliance&section=backups`);
-  const backups = page.getByRole('region', { name: 'BACKUPS' });
+  await page.goto(`${B}/settings?tab=backups`);
+  const backups = page.getByRole('region', { name: 'BACKUPS', exact: true });
   await backups.getByRole('button', { name: 'Set up backups' }).click();
   await backups.getByRole('radio', { name: /A storage bucket/ }).check();
   await backups.getByLabel('Endpoint', { exact: true }).fill('https://s3.eu-central-1.amazonaws.com');
@@ -277,8 +277,8 @@ test('ask before updating: the owner turns it on, an update waits for their yes,
   test.setTimeout(60_000);
   const c = await setup(page);
   await fake(page, 'update', c.device, { state: 'Healthy', askFirst: false });
-  await page.goto(`${B}/settings?tab=appliance&section=about`);
-  const updates = page.getByRole('region', { name: 'UPDATES' });
+  await page.goto(`${B}/settings?tab=updates`);
+  const updates = page.getByRole('region', { name: 'UPDATES', exact: true });
   const ask = updates.getByRole('switch', { name: 'Ask before updating' });
   await expect(ask).not.toBeChecked();
   await ask.click();

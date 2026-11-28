@@ -147,7 +147,7 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
       reach: {
         title: 'Reach it from anywhere',
         sub: 'Use this Whombat away from home with Tailscale, or with Whombat Link.',
-        tip: 'You can change this later in Settings → This Whombat.',
+        tip: 'You can change this later in Settings → Network and access.',
         onTailscale: 'This Whombat is {name} on your tailnet.',
       },
       named: 'Your Whombat is called {whombat} and your agent is {agent}. You can change both in Settings.',
@@ -305,7 +305,7 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
       reach: {
         title: 'Overal bereikbaar',
         sub: 'Gebruik deze Whombat buiten de deur met Tailscale, of met Whombat Link.',
-        tip: 'Je kunt dit later wijzigen in Instellingen → Deze Whombat.',
+        tip: 'Je kunt dit later wijzigen in Instellingen → Netwerk en toegang.',
         onTailscale: 'Deze Whombat heet {name} in je tailnet.',
       },
       named:

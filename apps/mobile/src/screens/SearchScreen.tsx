@@ -10,7 +10,7 @@
 import { StackActions } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { threadRows } from '@whombat/client';
-import { useChatRooms, useChatThreads, useHomeOverview } from '@whombat/client/react';
+import { useChatRooms, useChatThreads, useHomeOverview, useHostInfo } from '@whombat/client/react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, TextInput, View } from 'react-native';
 import { useBurrowBase, useNow } from '../data/BurrowProvider';
@@ -28,28 +28,14 @@ import { useAgentWords } from '../data/useAgent';
 import { useI18n } from '../i18n';
 import { openHref } from '../navigation/hooks';
 import type { RootStackParamList } from '../navigation/routes';
-import { advancedRowsOnPhone, youLine, youPartsHere } from '../settings/groups';
-import { useSettingsRows } from '../settings/useSettingsFacts';
+import { PAGE_ICONS } from '../settings/pageIcons';
+import { useSettingsPagesHere } from '../settings/useSettingsFacts';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { textMetrics } from '../theme/type';
 import { ThingIcon } from '../ui/assistant';
 import { BackBar, Screen } from '../ui/headers';
-import {
-  Bell,
-  ChevronRight,
-  CircleUser,
-  type LucideIcon,
-  Monitor,
-  Newspaper,
-  Plug,
-  Search,
-  Server,
-  SlidersHorizontal,
-  Smile,
-  SunMoon,
-  X,
-} from '../ui/icons';
+import { ChevronRight, type LucideIcon, Search, SlidersHorizontal, X } from '../ui/icons';
 import { PLACE_ICONS, PlacesButton, SHELL_TARGET, useServerFacts } from '../ui/places';
 import { Skeleton } from '../ui/primitives';
 import { useBottomRoom } from '../ui/screenBottom';
@@ -57,18 +43,8 @@ import { Touchable } from '../ui/Touchable';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Search'>;
 
-const SETTING_ICONS: Record<SearchSetting['icon'], LucideIcon> = {
-  you: CircleUser,
-  bell: Bell,
-  theme: SunMoon,
-  assistant: Smile,
-  connections: Plug,
-  box: Server,
-  news: Newspaper,
-  screen: Monitor,
-  advanced: SlidersHorizontal,
-  part: SlidersHorizontal,
-};
+/** A page's icon is the Settings list's; a page under one has the settings mark. */
+const SETTING_ICONS: Record<SearchSetting['icon'], LucideIcon> = { ...PAGE_ICONS, part: SlidersHorizontal };
 
 /** What this page is called in the “‹ …” of what it opens. */
 
@@ -78,7 +54,7 @@ export function SearchScreen({ navigation, route }: Props) {
 
   const theme = useTheme();
   const bottomRoom = useBottomRoom();
-  const { slug, timeZone, mode } = useBurrowBase();
+  const { slug, timeZone } = useBurrowBase();
   const now = useNow();
   const words = useAgentWords();
   const [query, setQuery] = useState(route.params?.q ?? '');
@@ -98,23 +74,13 @@ export function SearchScreen({ navigation, route }: Props) {
   });
   const overview = useHomeOverview({ params: { burrow: slug } });
   const servers = useServerFacts();
-  const settingsRows = useSettingsRows();
-  const screenRow = settingsRows.find((r) => r.key === 'screen')?.title ?? null;
-  const newsRow = settingsRows.some((r) => r.key === 'news');
-  const managed = mode === 'managed';
+  const pages = useSettingsPagesHere();
+  // Running is a page where the Whombat runs the assistant's services.
+  const services = !!useHostInfo({ params: { burrow: slug } }, { retry: false }).data;
 
   const settings = useMemo(
-    () =>
-      searchSettings({
-        assistant: words.Name,
-        locale: rawLocale,
-        managed,
-        you: youLine(youPartsHere({ mode }), rawLocale),
-        screen: screenRow,
-        news: newsRow,
-        advanced: advancedRowsOnPhone(words.name, { mode }, rawLocale),
-      }),
-    [words.Name, words.name, managed, mode, screenRow, newsRow, rawLocale],
+    () => searchSettings({ assistant: words.name, pages, services, locale: rawLocale }),
+    [words.name, pages, services, rawLocale],
   );
   const threads = useMemo(
     () => threadRows([...chat.threads, ...feedback.threads], now, timeZone),

@@ -7,8 +7,6 @@ import {
   MOVED_ADVANCED_PARTS,
   SETTINGS_GROUP_TEXT,
   SETTINGS_GROUPS,
-  settingsPlaceTitle,
-  whombatSectionPlace,
   youParts,
 } from './settingsGroups';
 
@@ -70,13 +68,5 @@ describe('Settings in six groups', () => {
     expect(agentPartPlace('services')).toEqual({ group: 'advanced', part: 'running' });
     expect(agentPartPlace('spend')).toEqual({ group: 'advanced', part: 'spend' });
     expect(agentPartPlace(undefined)).toEqual({ group: 'agent' });
-    expect(whombatSectionPlace('devices')).toEqual({ group: 'you', part: 'devices' });
-    expect(whombatSectionPlace('access')).toEqual({ group: 'agent', part: 'may' });
-    expect(whombatSectionPlace('backups')).toBeNull();
-  });
-
-  it('titles a place for a back link', () => {
-    expect(settingsPlaceTitle({ group: 'advanced', part: 'spend' }, 'Dusty')).toBe('Advanced · Usage');
-    expect(settingsPlaceTitle({ group: 'agent' }, 'dusty')).toBe('Dusty');
   });
 });

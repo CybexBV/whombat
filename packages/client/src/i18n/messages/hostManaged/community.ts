@@ -55,7 +55,7 @@ export const COMMUNITY_WORDS = treeCatalogs(
     tailscale: {
       title: 'Reach it from anywhere',
       sub: 'Turn on Tailscale to use this Whombat away from home, from any device on your tailnet.',
-      tip: 'You can do this later in Settings → This Whombat.',
+      tip: 'You can do this later in Settings → Network and access.',
       turnOn: 'Turn on Tailscale',
       turningOn: 'Turning on…',
       own: 'Use your own login server',
@@ -84,7 +84,7 @@ export const COMMUNITY_WORDS = treeCatalogs(
       kicker: 'THIS WHOMBAT',
       title: 'Add this device',
       sub: 'This Whombat lets your devices in with a link or QR code from a device you already use it on.',
-      tip: 'Make a QR code on that device under Settings → This Whombat → Devices.',
+      tip: 'Make a QR code on that device under Settings → Sign-in and security.',
       pair: 'Pair with another device',
     },
     link: {
@@ -169,7 +169,7 @@ export const COMMUNITY_WORDS = treeCatalogs(
     tailscale: {
       title: 'Overal bereikbaar',
       sub: 'Zet Tailscale aan om deze Whombat buiten de deur te gebruiken, vanaf elk apparaat in je tailnet.',
-      tip: 'Je kunt dit later doen in Instellingen → Deze Whombat.',
+      tip: 'Je kunt dit later doen in Instellingen → Netwerk en toegang.',
       turnOn: 'Tailscale aanzetten',
       turningOn: 'Aanzetten…',
       own: 'Je eigen inlogserver gebruiken',
@@ -199,7 +199,7 @@ export const COMMUNITY_WORDS = treeCatalogs(
       kicker: 'DEZE WHOMBAT',
       title: 'Dit apparaat toevoegen',
       sub: 'Deze Whombat laat je apparaten binnen met een link of QR-code van een apparaat waarop je hem al gebruikt.',
-      tip: 'Maak op dat apparaat een QR-code onder Instellingen → Deze Whombat → Apparaten.',
+      tip: 'Maak op dat apparaat een QR-code onder Instellingen → Inloggen en beveiliging.',
       pair: 'Koppelen met een ander apparaat',
     },
     link: {

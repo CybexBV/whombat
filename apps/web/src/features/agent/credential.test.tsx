@@ -5,8 +5,8 @@ import { createWebFixtureFetch } from '../../app/fixtureFetch';
 import { createFakeAi, type FakeAi } from '../../managed/fake/ai';
 import { mockedServices, renderApp } from '../../test/renderApp';
 
-/** Settings → Advanced → Model and effort (one-agent.md AP-4927). */
-const MODEL = '/settings?tab=advanced&part=model';
+/** Settings → AI and model, where RUNS ON is (one-agent.md AP-4927). */
+const MODEL = '/settings?tab=ai';
 
 /** RUNS ON (CT-69, OP-09) on a server where the person signs in here (it serves `signins.*`): the agent on Claude. */
 function server(ai: FakeAi) {
@@ -33,7 +33,7 @@ describe('RUNS ON: the person’s own sign-in (CT-1503, OP-09; AP-5692)', () => 
     const notice = await within(runsOn).findByRole('status');
     expect(notice.textContent).toContain('Claude');
     expect(within(notice).getByRole('link', { name: 'Sign in' }).getAttribute('href')).toBe(
-      `/settings?tab=agent&part=ai`,
+      `/settings?tab=ai`,
     );
     // Nothing to choose: no Change, no organization keys, no sign-in to share.
     expect(within(runsOn).queryByRole('button')).toBeNull();

@@ -1,5 +1,5 @@
 /**
- * The agent's model and effort on Settings → Advanced → Model and effort (Whombat model-effort.md ME-01…ME-07; AP-1128…AP-1130;
+ * The agent's model and effort on Settings → AI and model (Whombat model-effort.md ME-01…ME-07; AP-1128…AP-1130;
  * one-agent.md AP-4927), in the fixture world with the models (modelFixtures.ts, AP-1134): the agent on Claude Code with
  * Fable at High effort, whose last turn ran on the default model.
  */
@@ -15,7 +15,7 @@ import { mockedServices, renderApp } from '../../../test/renderApp';
 const FIXED = 'Every reply and task uses this. Higher thinks longer: slower replies and more usage.';
 const AUTOMATIC = 'Medium for conversations, high for code work.';
 const NOTE = `Fable wasn’t available on Priya’s sign-in, so ${ASSISTANT_NAME} used the default model for that reply.`;
-const MODEL = '/settings?tab=advanced&part=model';
+const MODEL = '/settings?tab=ai';
 
 type Write = { method: string; path: string; body: unknown };
 
@@ -66,7 +66,7 @@ const checked = (group: HTMLElement) =>
 
 const saveBar = () => screen.getByRole('region', { name: 'Unsaved changes' });
 
-describe('Settings → Advanced → Model and effort: MODEL and EFFORT (AP-1128)', () => {
+describe('Settings → AI and model: MODEL and EFFORT (AP-1128)', () => {
   it('lists the tool’s models after “Default (Opus)”, the levels the model takes, and the note on the last turn', async () => {
     renderApp(MODEL, mockedServices(server().fetch));
     const models = await modelGroup();
@@ -216,14 +216,14 @@ describe('Saving the model runtime (AP-1129)', () => {
   });
 });
 
-describe('Settings → Advanced → Model and effort on Custom', () => {
+describe('Settings → AI and model on Custom', () => {
   it('offers Custom only when a custom AI model is set up', async () => {
     renderApp(MODEL, mockedServices(server().fetch));
     await modelGroup();
     expect(screen.queryByRole('radio', { name: 'Custom' })).toBeNull();
   });
 
-  it('lists the burrow’s models and takes another by name; no effort, fast replies or sign-in', async () => {
+  it('lists the burrow’s models and takes another by name; no effort or fast replies', async () => {
     const { fetch, writes } = server({ localModel: true });
     const user = userEvent.setup();
     renderApp(MODEL, mockedServices(fetch));
@@ -237,7 +237,6 @@ describe('Settings → Advanced → Model and effort on Custom', () => {
     ).toEqual(['Default (Llama on the NAS)', 'Llama on the NAS', 'qwen3:32b', 'mistral-small']);
     expect(screen.queryByRole('radiogroup', { name: 'Effort' })).toBeNull();
     expect(screen.queryByRole('switch', { name: 'Fast replies' })).toBeNull();
-    expect(screen.queryByText('RUNS ON')).toBeNull();
 
     await user.type(screen.getByLabelText('Another model'), 'gemma3:27b');
     await user.click(screen.getByRole('button', { name: 'Use' }));
@@ -275,7 +274,7 @@ describe('Settings → Advanced → Model and effort on Custom', () => {
   });
 });
 
-describe('Settings → Advanced → Model and effort background model', () => {
+describe('Settings → AI and model background model', () => {
   it('defaults to “Same as the main model”, lists only the chosen provider’s models, saves and clears on provider switch', async () => {
     const { fetch, writes } = server();
     const user = userEvent.setup();

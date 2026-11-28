@@ -53,6 +53,8 @@ export const NL = {
   'language.label': 'Taal',
   'settings.movingFaces.title': 'Bewegende gezichten',
   'settings.movingFaces.line': 'Gezichten knipperen en laten zien waar je assistenten mee bezig zijn.',
+  'settings.look.device': 'OP DIT APPARAAT',
+  'settings.look.themeLine': 'Licht, donker, of Systeem om dit apparaat te volgen',
   'settings.language.section': 'TAAL',
   'settings.language.title': 'Taal',
   'settings.language.hint': 'De app, je assistent, meldingen en e-mails gebruiken deze taal.',
@@ -60,8 +62,8 @@ export const NL = {
     'Je Whombat heeft een update nodig voordat je hier een taal kunt kiezen. Whombats werken zichzelf bij.',
   'settings.language.notSaved': 'De taal kon niet worden gewijzigd. Probeer het opnieuw.',
   'settings.language.voiceNote':
-    'Whombat kan ook Nederlands spreken. Wil je dat, dan kun je de Nederlandse stem aanzetten in Instellingen → Deze Whombat.',
-  'settings.language.voiceLink': 'Deze Whombat openen',
+    'Whombat kan ook Nederlands spreken. Wil je dat, dan kun je de Nederlandse stem aanzetten in Instellingen → Spraak en apparaten.',
+  'settings.language.voiceLink': 'Spraak en apparaten openen',
   // Legal pages
   'legal.englishGoverns': 'Deze voorwaarden zijn in het Engels — de Engelse tekst is leidend.',
   'legal.englishOnly': 'Deze pagina is in het Engels.',
@@ -135,7 +137,14 @@ export const NL = {
   'profile.thisWhombat': 'deze Whombat',
   'profile.fingerprint': 'Vingerafdruk van de sleutel',
   // Settings → This Whombat → Quiet hours for changes
-  'quietHours.label': 'WIJZIGINGEN',
+  'quietHours.label': 'WANNEER HIJ MAG HERSTARTEN',
+  'settings.audit.logLabel': 'LOGBOEK',
+  'settings.audit.log': 'Logboek',
+  'settings.audit.everything': 'Alles wat in {name} is ondertekend',
+  'settings.audit.open': 'Openen',
+  'settings.audit.openLabel': 'Open het logboek',
+  'settings.audit.keysLabel': 'ONDERTEKENINGSSLEUTELS',
+  'settings.audit.yourWhombat': 'Je Whombat',
   'quietHours.zoneTime': 'Tijdzone {zone}.',
   // Needs you
   'needsYou.moreFor': '{more} voor {title}',
@@ -566,7 +575,8 @@ export const NL = {
   'copy.pair.title': 'Laat dit apparaat binnen',
   'copy.pair.sub':
     'Deze browser wordt nog niet vertrouwd door deze Whombat. Keur hem goed vanaf een apparaat dat al wordt vertrouwd.',
-  'copy.pair.tip': 'Open op een ingelogd apparaat Instellingen → Apparaten en typ de code die hier staat.',
+  'copy.pair.tip':
+    'Open op een ingelogd apparaat Instellingen → Inloggen en beveiliging en typ de code die hier staat.',
   'copy.pair.start': 'Code tonen',
   'copy.pair.code': 'CODE',
   'copy.pair.fingerprint': 'VINGERAFDRUK',
@@ -625,7 +635,7 @@ export const NL = {
   'copy.recover.damaged':
     'Dat pakketbestand is beschadigd of veranderd. Open een andere kopie, of maak een nieuw pakket vanaf een apparaat dat nog is ingesteld.',
   'copy.recover.oldKit':
-    'Dit pakket komt uit een oudere versie en zegt niet voor welke Whombat het is, dus dit apparaat kan niet controleren of het met de jouwe praat. Maak een nieuw pakket vanaf een apparaat dat nog is ingesteld (Instellingen → Deze Whombat → Back-ups) en gebruik dat hier.',
+    'Dit pakket komt uit een oudere versie en zegt niet voor welke Whombat het is, dus dit apparaat kan niet controleren of het met de jouwe praat. Maak een nieuw pakket vanaf een apparaat dat nog is ingesteld (Instellingen → Back-ups) en gebruik dat hier.',
   'copy.recover.typedUnknown':
     'Dit apparaat kent je Whombat nog niet. Open het bewaarde pakketbestand in plaats van de sleutel te typen.',
   'copy.recover.notInOrg':

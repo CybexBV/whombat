@@ -14,11 +14,11 @@ pinMockDate();
 
 afterEach(() => {});
 
-/** Advanced → AI on this Whombat (settings-groups.md). */
-const AI = '/settings?tab=advanced&part=ai';
+/** AI and model → AI on this Whombat (settings-groups.md). */
+const AI = '/settings?tab=ai&part=machine';
 const SECTION = 'CUSTOM AI MODEL';
 
-describe('custom AI model in Settings → Advanced → AI on this Whombat', () => {
+describe('custom AI model in Settings → AI and model → AI on this Whombat', () => {
   it('lets the person try one, save it and see it answer', async () => {
     const user = userEvent.setup();
     renderApp(AI, fixtureServices());

@@ -377,7 +377,7 @@ export const MANAGED_COPY_WORDS = treeCatalogs(
       damaged:
         'That kit file is damaged or was changed. Open another copy, or make a new kit from a device that’s still set up.',
       oldKit:
-        'This kit is from an older version and doesn’t say which Whombat it’s for, so this device can’t check that it’s talking to yours. Make a new kit from a device that’s still set up (Settings → This Whombat → Backups), then use that one here.',
+        'This kit is from an older version and doesn’t say which Whombat it’s for, so this device can’t check that it’s talking to yours. Make a new kit from a device that’s still set up (Settings → Backups), then use that one here.',
       typedUnknown:
         'This device doesn’t know your Whombat yet. Open the saved kit file instead of typing the key.',
       notInOrg: 'This Whombat isn’t in your organization. Sign in with the email you use there.',
@@ -943,7 +943,7 @@ export const MANAGED_COPY_WORDS = treeCatalogs(
       damaged:
         'Dat pakketbestand is beschadigd of gewijzigd. Open een andere kopie, of maak een nieuw pakket vanaf een apparaat dat nog is ingesteld.',
       oldKit:
-        'Dit pakket komt uit een oudere versie en zegt niet voor welke Whombat het is, dus dit apparaat kan niet controleren of het met de jouwe praat. Maak een nieuw pakket vanaf een apparaat dat nog is ingesteld (Instellingen → Deze Whombat → Back-ups) en gebruik dat hier.',
+        'Dit pakket komt uit een oudere versie en zegt niet voor welke Whombat het is, dus dit apparaat kan niet controleren of het met de jouwe praat. Maak een nieuw pakket vanaf een apparaat dat nog is ingesteld (Instellingen → Back-ups) en gebruik dat hier.',
       typedUnknown:
         'Dit apparaat kent je Whombat nog niet. Open het bewaarde pakketbestand in plaats van de sleutel te typen.',
       notInOrg: 'Deze Whombat staat niet in je organisatie. Log in met het e-mailadres dat je daar gebruikt.',

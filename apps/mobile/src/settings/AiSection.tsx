@@ -3,9 +3,9 @@
  * card per provider — its name and state dot, “Signed in · Max plan”, the 5-hour and 7-day meters, “Sign in on the web”
  * where it isn't signed in — with how it is signed in, the client's version and when the usage was read under Details.
  * Sign-ins and usage are read when it opens (sign-ins every 30 s while open); nothing shows while they load or where
- * the Whombat has neither. What else runs AI here — “A model on your network” (`LocalModelCard`, hermes-engine-app.md
- * AP-5124), web search (`WebSearchCard`) and a managed Whombat's own AI — is Advanced's “AI on this Whombat”; Spend
- * is Advanced's too, in one place.
+ * the Whombat has neither. It is the first part of Settings → AI and model; what else runs AI here — “A model on your
+ * network” (`LocalModelCard`, hermes-engine-app.md AP-5124) and a managed Whombat's own AI programs and gateway — is
+ * “AI on this Whombat”, a page under its More options.
  */
 
 import { applianceLink } from '@whombat/client/managed';
@@ -28,7 +28,6 @@ import { FoldText, MoreFold } from '../ui/fold';
 import { Button, StatusDot } from '../ui/primitives';
 import { type AiProviderCardView, type AiTone, aiProviderCards, aiText, meterLabel } from './ai';
 import { LocalModelCard } from './LocalModelCard';
-import { WebSearchCard } from './WebSearchCard';
 
 const useUsageList = queryHook(api.usage.list);
 
@@ -128,13 +127,12 @@ export function AiSignIns() {
   );
 }
 
-/** Advanced → AI on this Whombat: a model on your network, web search and, on a Whombat, the AI it has itself. */
+/** AI and model → AI on this Whombat: a model on your network and, on a Whombat, the AI it has itself. */
 export function AiOnThisWhombat() {
   const managed = useManaged();
   return (
     <>
       <LocalModelCard />
-      <WebSearchCard />
       {managed ? <AiProviders /> : null}
     </>
   );

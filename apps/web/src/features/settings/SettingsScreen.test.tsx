@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { settingsListWords } from '@whombat/client';
 import { burrow, REPOS } from '@whombat/fixtures';
 import { describe, expect, it, vi } from 'vitest';
 import { createWebFixtureFetch } from '../../app/fixtureFetch';
@@ -93,21 +94,22 @@ describe('SettingsScreen', () => {
     const user = userEvent.setup();
     const app = renderApp(`/settings`, mockedServices(mockServer({ githubConnected: true })));
 
-    await screen.findByRole('heading', { level: 1, name: 'Settings' });
-    // The agent by its name (one-agent.md AP-4923): the web fixture world's is Neo.
-    expect(screen.getByRole('link', { name: /^Neo/ })).toBeTruthy();
-    await user.click(screen.getByRole('link', { name: /^You/ }));
-    await screen.findByRole('heading', { level: 1, name: 'You' });
+    // `/settings` opens Profile beside the list on a wide screen.
+    await screen.findByRole('heading', { level: 1, name: 'Profile' });
+    // The assistant's heading in the list, by its name (one-agent.md AP-4923): the web fixture world's is Neo.
+    expect(
+      within(screen.getByRole('navigation', { name: settingsListWords().pagesLabel })).getByRole('heading', {
+        name: 'Neo',
+      }),
+    ).toBeTruthy();
     expect(screen.getByText('PROFILE')).toBeTruthy();
     expect(screen.queryByText('REPOSITORIES')).toBeNull();
     // A Whombat is one person's (one-person.md AP-5670).
     expect(screen.queryByText('Members')).toBeNull();
 
-    // GitHub is a connection (SS-05): its row in Connections, a group on the home, opens its own page, whose
-    // Connection tab is GitHub's settings.
-    await user.click(screen.getByRole('link', { name: 'Back to Settings' }));
-    // Settings' own Connections row (the sidebar has a Connections place too).
-    await user.click(await within(screen.getByRole('main')).findByRole('link', { name: /^Connections/ }));
+    // GitHub is a connection (SS-05): its row in Connections opens its own page, whose Connection tab is GitHub's
+    // settings.
+    await user.click(document.querySelector('[data-settings-row="connections"]') as HTMLElement);
     await waitFor(() => expect(app.location()).toBe(`/settings?tab=connections`));
     await user.click(await screen.findByRole('link', { name: /^GitHub\s*@acme/ }));
     await waitFor(() => expect(app.location()).toBe(GITHUB_PAGE));
@@ -183,8 +185,8 @@ describe('SettingsScreen profile', () => {
   it('refuses an empty name without calling the server', async () => {
     const user = userEvent.setup();
     profileCalls.length = 0;
-    renderApp(`/settings?part=profile`, mockedServices(mockServer({ githubConnected: true })));
-    await screen.findByRole('heading', { level: 1, name: 'You' });
+    renderApp(`/settings?tab=profile`, mockedServices(mockServer({ githubConnected: true })));
+    await screen.findByRole('heading', { level: 1, name: 'Profile' });
     const profile = screen.getByText('PROFILE').closest('section') as HTMLElement;
     const name = within(profile).getByLabelText('NAME') as HTMLInputElement;
     await waitFor(() => expect(name.value).not.toBe(''));
@@ -221,8 +223,8 @@ describe('SettingsScreen profile photo (PA-05)', () => {
   it('draws the photo, and Remove photo goes back to the initials', async () => {
     const user = userEvent.setup();
     const { fetch, calls } = await withPhoto();
-    renderApp('/settings?part=profile', mockedServices(fetch));
-    await screen.findByRole('heading', { level: 1, name: 'You' });
+    renderApp('/settings?tab=profile', mockedServices(fetch));
+    await screen.findByRole('heading', { level: 1, name: 'Profile' });
     const profile = screen.getByText('PROFILE').closest('section') as HTMLElement;
     // The avatar is a button to a new photo, and it shows the photo.
     const avatar = await within(profile).findByRole('button', {
@@ -242,8 +244,8 @@ describe('SettingsScreen profile photo (PA-05)', () => {
   it('says why a picture can’t be used', async () => {
     const user = userEvent.setup();
     const { fetch, calls } = await withPhoto();
-    renderApp('/settings?part=profile', mockedServices(fetch));
-    await screen.findByRole('heading', { level: 1, name: 'You' });
+    renderApp('/settings?tab=profile', mockedServices(fetch));
+    await screen.findByRole('heading', { level: 1, name: 'Profile' });
     const input = document.querySelector('[data-photo-input]') as HTMLInputElement;
     // jsdom can't decode images: the picked file can't be read.
     await user.upload(input, new File(['not an image'], 'notes.png', { type: 'image/png' }));

@@ -1,7 +1,7 @@
 /**
- * Tailscale on This Whombat (HE-51; hermes-engine-app.md AP-5305, AP-5326): you turn it on, sign in on
- * Tailscale's own page (the fake world stands for finishing it), see it on with the box's name and turn it off again.
- * `TS_SHOTS=<dir>` also writes review screenshots of the three states, light and dark, 1440×900.
+ * Tailscale on Settings → Network and access (HE-51; hermes-engine-app.md AP-5305, AP-5326): you turn it on, sign in
+ * on Tailscale's own page (the fake world stands for finishing it), see it on with the box's name and turn it off
+ * again. `TS_SHOTS=<dir>` also writes review screenshots of the three states, light and dark, 1440×900.
  */
 import { expect, type Page, test } from '@playwright/test';
 import { claimAndSaveKit, fake, fresh, signIn } from './support';
@@ -20,7 +20,7 @@ const section = (page: Page) => page.getByRole('region', { name: 'TAILSCALE' });
 
 test('you turn Tailscale on, signs in on Tailscale’s page, and turns it off again', async ({ page }) => {
   const c = await world(page);
-  await page.goto('/settings?tab=appliance');
+  await page.goto('/settings?tab=network');
   const ts = section(page);
   await expect(ts.getByText(/a private network for your own devices/)).toBeVisible({ timeout: 20_000 });
   await ts.getByRole('button', { name: 'Turn on' }).click();
@@ -43,7 +43,7 @@ for (const theme of ['light', 'dark'] as const)
     test.setTimeout(120_000);
     await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
     const c = await world(page);
-    await page.goto('/settings?tab=appliance');
+    await page.goto('/settings?tab=network');
     const ts = section(page);
     await expect(ts.getByRole('button', { name: 'Turn on' })).toBeVisible({ timeout: 20_000 });
     const shot = async (name: string) => {

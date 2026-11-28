@@ -409,7 +409,7 @@ describe('Settings → Connections, the overview (AP-673; connections-redesign.m
   /** Add a connection, opened from the overview's button. */
   async function openAdd(user: ReturnType<typeof userEvent.setup>) {
     await user.click(
-      within(document.getElementById('settings-panel') as HTMLElement).getByRole('link', {
+      within(document.querySelector('[data-settings-pane]') as HTMLElement).getByRole('link', {
         name: 'Add a connection',
       }),
     );
@@ -505,7 +505,7 @@ describe('Settings → Connections, the overview (AP-673; connections-redesign.m
     expect(within(add).getByRole('link', { name: 'Connect Google' })).toBeTruthy();
     expect(within(add).getByRole('link', { name: 'Connect GitHub' }).textContent).not.toContain('Connected');
     // No button to a page that would show the same (the sidebar's own + stays).
-    const panel = document.getElementById('settings-panel') as HTMLElement;
+    const panel = document.querySelector('[data-settings-pane]') as HTMLElement;
     expect(within(panel).queryByRole('link', { name: 'Add a connection' })).toBeNull();
   });
 
@@ -555,7 +555,7 @@ describe('Settings → Connections, the overview (AP-673; connections-redesign.m
     first.app.unmount();
 
     const { app, user } = await openOverview(baseStatus(), OLDER_BOX);
-    const panel = within(document.getElementById('settings-panel') as HTMLElement);
+    const panel = within(document.querySelector('[data-settings-pane]') as HTMLElement);
     const feedback = await panel.findByRole('link', { name: /^Website feedback/ });
     await user.click(feedback);
     await waitFor(() => expect(app.location()).toBe('/connections?connection=feedback'));
@@ -616,7 +616,7 @@ describe('Accounts with a page of their own (a box at session minor 7)', () => {
     expect(accounts.getByRole('link', { name: /^GitHub/ }).getAttribute('href')).toBe(
       `/things/${encodeURIComponent('connection:github')}`,
     );
-    const panel = within(document.getElementById('settings-panel') as HTMLElement);
+    const panel = within(document.querySelector('[data-settings-pane]') as HTMLElement);
     expect((await panel.findByRole('link', { name: /^Website feedback/ })).getAttribute('href')).toBe(
       `/things/${encodeURIComponent('connection:feedback')}`,
     );

@@ -1,8 +1,8 @@
 /**
  * Review screenshots of a Whombat's own address once it can change (Whombat own-address.md; not baselines): Settings →
- * ADDRESS with Change, the change dialog with a free name, a refusal, the old address while it still works with
- * Cloudflare's line, the banner at the old address, and the passkeys section's prompt at the new one. Light and dark,
- * 1440×900 and a phone's 390×844. `OWN_NAME_SHOTS=<dir>` writes them.
+ * Network and access → ADDRESS with Change, the change dialog with a free name, a refusal, the old address while it
+ * still works with Cloudflare's line, the banner at the old address, and Sign-in and security's passkeys section's
+ * prompt at the new one. Light and dark, 1440×900 and a phone's 390×844. `OWN_NAME_SHOTS=<dir>` writes them.
  */
 import { expect, type Page, test } from '@playwright/test';
 import { anotherBrowser, fake, fresh, inTheApp } from './support';
@@ -45,7 +45,7 @@ for (const size of ['desktop', 'phone'] as const)
         await page.screenshot({ path: `${DIR}/box-${size}-${theme}-${name}.png`, fullPage: full });
       };
       const address = async () => {
-        await page.goto('/settings?tab=appliance&section=about');
+        await page.goto('/settings?tab=network');
         const section = page.locator('[data-own-address]');
         await expect(section).toBeVisible({ timeout: 20_000 });
         await section.scrollIntoViewIfNeeded();
@@ -81,7 +81,7 @@ for (const size of ['desktop', 'phone'] as const)
 
       // At the new address: the passkeys section asks for one there.
       await fake(page, 'ownRenamed', { label: 'home', page: 'new' });
-      await page.goto('/settings?tab=appliance&section=devices');
+      await page.goto('/settings?tab=security');
       const passkeys = page.locator('[data-box-passkeys]');
       await expect(passkeys.getByText('Add a passkey for your new address')).toBeVisible({ timeout: 20_000 });
       await passkeys.scrollIntoViewIfNeeded();

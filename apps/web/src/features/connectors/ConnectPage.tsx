@@ -115,7 +115,7 @@ export function ConnectPage({
                     variant="secondary"
                     size="sm"
                     to="/settings"
-                    search={{ tab: 'appliance', section: 'about' } as never}
+                    search={{ tab: 'network' } as never}
                     hash="reach"
                     data-testid="connect-address-action"
                   >

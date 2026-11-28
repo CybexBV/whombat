@@ -58,7 +58,7 @@ export function AgentsBlockedNotice({ burrow, onSettings }: { burrow: string; on
         <span className={styles.noticeText}>{agentsBlockedNotice(status, words.name, uiLocale)}</span>
         <Link
           to="/settings"
-          search={{ tab: 'advanced', part: 'ai' }}
+          search={{ tab: 'ai', part: 'machine' }}
           hash="clients"
           className={styles.noticeLink}
         >
@@ -76,7 +76,7 @@ export function AgentsBlockedNotice({ burrow, onSettings }: { burrow: string; on
       <span className={styles.noticeText}>
         {REFUSAL_TEXT['provider.requester_not_signed_in']?.text(names)}
       </span>
-      <Link to="/settings" search={{ tab: 'agent', part: 'ai' }} className={styles.noticeLink}>
+      <Link to="/settings" search={{ tab: 'ai' }} className={styles.noticeLink}>
         {SOURCE_TEXT.signIn}
       </Link>
     </div>

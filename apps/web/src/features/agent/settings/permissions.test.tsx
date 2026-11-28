@@ -15,7 +15,7 @@ import { ASSISTANT_NAME } from '../../../app/oneFixtures';
 import { mockedServices, renderApp } from '../../../test/renderApp';
 
 const B = `/burrows/${burrow.slug}`;
-const MAY = '/settings?tab=agent&part=may';
+const MAY = '/settings?tab=may';
 const T = permissionsText(ASSISTANT_NAME);
 const K = keptSitesText(ASSISTANT_NAME);
 
@@ -148,13 +148,14 @@ describe('Settings → the assistant → What it may do', () => {
     await waitFor(() => expect(app.location()).toBe('/done'));
   });
 
-  it('is a part of the assistant’s group, by its name', async () => {
+  it('is a page of Settings, by the assistant’s name', async () => {
     renderApp(MAY, mockedServices(world().fetch));
-    const parts = await screen.findByRole('group', { name: `Parts of ${ASSISTANT_NAME}` });
-    expect(within(parts).getByRole('radio', { name: `What ${ASSISTANT_NAME} may do` })).toHaveProperty(
-      'checked',
-      true,
-    );
+    expect(
+      await screen.findByRole('heading', { name: `What ${ASSISTANT_NAME} may do`, level: 1 }),
+    ).toBeTruthy();
+    const row = document.querySelector('[data-settings-row="may"]') as HTMLElement;
+    expect(row.getAttribute('aria-current')).toBe('page');
+    expect(row.textContent).toContain(`What ${ASSISTANT_NAME} may do`);
     await waitFor(() => expect(document.querySelector('[data-agent-part="may"]')).toBeTruthy());
   });
 

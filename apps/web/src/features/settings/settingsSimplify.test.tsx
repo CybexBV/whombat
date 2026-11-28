@@ -1,11 +1,12 @@
 /**
- * Settings simplified (docs/decisions/settings-simplify.md; Whombat settings-groups.md): four groups, the old addresses
- * redirected in place (SS-02), This Whombat with its VERSION on every Whombat (SS-06) and the account menu's
+ * Settings as one list of pages (docs/decisions/settings-pages.md): Look's device choices, every older address landing
+ * on its page in place of the old entry, Help and about with its VERSION on every Whombat, and the account menu's
  * version line.
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { FACE_MOTION_KEY } from '@whombat/avatars/live';
+import { settingsDetailWords, settingsListWords, settingsPageWords } from '@whombat/client';
 import type { AgentSetupStatus } from '@whombat/core/domain';
 import { burrow } from '@whombat/fixtures';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -50,48 +51,16 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-describe('Settings’ home (final-settings-vault-files-usage.md)', () => {
-  it('shows Often used, then You, the assistant by its name, Connections, This Whombat, News and weather and Advanced, in that order', async () => {
-    const user = userEvent.setup();
-    const app = renderApp('/settings', world());
-    await screen.findByRole('heading', { name: 'Settings', level: 1 });
-    const often = screen.getByRole('region', { name: 'Often used' });
-    expect(
-      within(often)
-        .getByRole('link', { name: /^Notifications/ })
-        .getAttribute('href'),
-    ).toBe('/settings?part=notifications');
-    expect(within(often).queryByText(/brief/i)).toBeNull();
-    const groups = [...document.querySelectorAll('[data-settings-group]')].map(
-      (g) => g.querySelector('[class*="name"]')?.textContent,
-    );
-    // Screens shows where this Whombat has screens; the fixture world has none.
-    expect(groups).toEqual([
-      'You',
-      ASSISTANT_NAME,
-      'Connections',
-      'This Whombat',
-      'News and weather',
-      'Advanced',
-    ]);
-    // Theme opens its choice in place.
-    await user.click(within(often).getByRole('button', { name: /^Theme/, expanded: false }));
-    expect(within(often).getByRole('group', { name: 'Theme' })).toBeTruthy();
-    // A group's page says its name and the way back.
-    await user.click(screen.getByRole('link', { name: /^You/ }));
-    await waitFor(() => expect(app.location()).toBe('/settings?part=profile'));
-    expect(await screen.findByRole('heading', { name: 'You', level: 1 })).toBeTruthy();
-    // The AI provider isn't on the profile any more (SS-03).
-    expect(screen.queryByText('AI PROVIDER')).toBeNull();
-    await user.click(screen.getByRole('link', { name: 'Back to Settings' }));
-    await waitFor(() => expect(app.location()).toBe('/settings'));
-  });
+const PAGE = settingsPageWords(ASSISTANT_NAME);
+const DETAIL = settingsDetailWords(ASSISTANT_NAME);
+/** The open page's section labels, in order. */
+const labels = () => [...document.querySelectorAll('[data-settings-pane] h2')].map((h) => h.textContent);
 
-  it('switches this device’s moving faces from Often used', async () => {
+describe('Settings → Look', () => {
+  it('switches this device’s moving faces', async () => {
     const user = userEvent.setup();
-    renderApp('/settings', world());
-    const often = await screen.findByRole('region', { name: 'Often used' });
-    const faces = within(often).getByRole('switch', { name: 'Moving faces' });
+    renderApp('/settings?tab=look', world());
+    const faces = await screen.findByRole('switch', { name: 'Moving faces' });
     expect(faces.getAttribute('aria-checked')).toBe('true');
     await user.click(faces);
     expect(faces.getAttribute('aria-checked')).toBe('false');
@@ -100,7 +69,7 @@ describe('Settings’ home (final-settings-vault-files-usage.md)', () => {
     expect(localStorage.getItem(FACE_MOTION_KEY)).toBeNull();
   });
 
-  it('keeps every row working when your saved settings can’t be read, with Try again', async () => {
+  it('keeps the list working when your saved settings can’t be read', async () => {
     const base = createWebFixtureFetch();
     const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input instanceof Request ? input.url : input), 'http://whombat.test');
@@ -108,27 +77,41 @@ describe('Settings’ home (final-settings-vault-files-usage.md)', () => {
         return Response.json({ error: { code: 'internal', message: 'down' } }, { status: 500 });
       return base(new Request(url, input instanceof Request ? input : init));
     }) as typeof globalThis.fetch;
-    renderApp('/settings', mockedServices(fetch));
-    const failed = await screen.findByRole('alert');
-    expect(within(failed).getByText('Couldn’t read your settings')).toBeTruthy();
-    expect(within(failed).getByRole('button', { name: 'Try again' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: /^Advanced/ })).toBeTruthy();
+    renderApp('/settings?tab=look', mockedServices(fetch));
+    expect(await screen.findByRole('heading', { level: 1, name: PAGE.look.title })).toBeTruthy();
+    const list = screen.getByRole('navigation', { name: settingsListWords().pagesLabel });
+    expect(list.querySelector('[data-settings-row="network"]')?.getAttribute('href')).toBe(
+      '/settings?tab=network',
+    );
   });
 });
 
-describe('old Settings addresses (SS-02)', () => {
+describe('older Settings addresses', () => {
   it.each([
-    ['/settings?tab=usage', '/settings?tab=agent&part=ai', '', ASSISTANT_NAME],
-    ['/settings?tab=ai#clients', '/settings?tab=advanced&part=ai', '#clients', 'Advanced'],
-    ['/settings?tab=general', '/settings?part=profile', '', 'You'],
-    ['/settings?tab=about', '/settings?tab=agent&part=memory', '', ASSISTANT_NAME],
-    ['/settings?tab=devices', '/settings?part=devices', '', 'You'],
-    ['/settings?tab=appliance#devices', '/settings?part=devices', '', 'You'],
-    ['/settings?tab=appliance&section=access', '/settings?tab=agent&part=may', '', ASSISTANT_NAME],
-    ['/settings#ai-provider', '/settings?tab=agent&part=ai', '', ASSISTANT_NAME],
-    // Where this Whombat is and its news left About for a page of their own.
-    ['/settings?tab=appliance&section=about#place', '/settings?tab=news', '#place', 'News and weather'],
-    ['/settings?tab=appliance&section=about#news', '/settings?tab=news', '#news', 'News and weather'],
+    ['/settings?tab=usage', '/settings?tab=ai', '', PAGE.ai.title],
+    ['/settings?tab=ai#clients', '/settings?tab=ai&part=machine', '#clients', DETAIL.machine.title],
+    ['/settings?tab=general', '/settings?tab=profile', '', PAGE.profile.title],
+    ['/settings?part=profile', '/settings?tab=profile', '', PAGE.profile.title],
+    ['/settings?part=notifications', '/settings?tab=notifications', '', PAGE.notifications.title],
+    ['/settings?tab=phone', '/settings?tab=security&part=phone', '', DETAIL.phone.title],
+    ['/settings?tab=about', '/settings?tab=assistant&part=memory', '', DETAIL.memory.title],
+    ['/settings?tab=devices', '/settings?tab=security', '', PAGE.security.title],
+    ['/settings?tab=appliance#devices', '/settings?tab=security', '', PAGE.security.title],
+    ['/settings?tab=appliance&section=access', '/settings?tab=may', '', PAGE.may.title],
+    ['/settings?tab=appliance&section=about', '/settings?tab=updates', '', PAGE.updates.title],
+    ['/settings?tab=appliance', '/settings?tab=status', '', PAGE.status.title],
+    ['/settings#ai-provider', '/settings?tab=ai', '', PAGE.ai.title],
+    ['/settings?tab=agent', '/settings?tab=assistant', '', PAGE.assistant.title],
+    ['/settings?tab=agent&part=may', '/settings?tab=may', '', PAGE.may.title],
+    ['/settings?tab=advanced', '/settings', '', PAGE.profile.title],
+    ['/settings?tab=advanced&part=audit', '/settings?tab=security&part=audit', '', DETAIL.audit.title],
+    ['/settings?tab=advanced&part=running', '/settings?tab=status&part=running', '', DETAIL.running.title],
+    ['/settings?tab=advanced&part=keys&key=deploy', '/settings?tab=may&key=deploy', '', PAGE.may.title],
+    ['/settings?tab=advanced&part=network', '/settings?tab=may', '#local-network', PAGE.may.title],
+    ['/settings?tab=packs', '/settings?tab=skills', '', PAGE.skills.title],
+    ['/settings?tab=agent&part=skills', '/settings?tab=skills', '', PAGE.skills.title],
+    ['/settings?tab=appliance&section=about#place', '/settings?tab=news', '#place', PAGE.news.title],
+    ['/settings?tab=appliance&section=about#news', '/settings?tab=news', '#news', PAGE.news.title],
   ])('opens %s as %s%s, in place of the old entry', async (from, to, hash, title) => {
     const app = renderApp(from, world());
     expect(await screen.findByRole('heading', { name: title, level: 1 })).toBeTruthy();
@@ -153,58 +136,51 @@ describe('old Settings addresses (SS-02)', () => {
     expect(app.history.length).toBe(1);
   });
 
-  it('opens /settings?tab=spend as Usage, its own page at Advanced’s old address', async () => {
+  it.each([
+    ['/settings?tab=advanced&part=schedules', '/automations'],
+    ['/settings?tab=advanced&part=accounts', '/settings?tab=connections'],
+  ])('sends %s to %s', async (from, to) => {
+    const app = renderApp(from, world());
+    await waitFor(() => expect(app.location()).toBe(to));
+  });
+
+  it('keeps Usage at its address, a place of its own', async () => {
     const app = renderApp('/settings?tab=spend', world());
     expect(await screen.findByRole('heading', { level: 1, name: 'Usage' })).toBeTruthy();
     await waitFor(() => expect(app.location()).toBe('/settings?tab=advanced&part=spend'));
-    expect(screen.queryByRole('tab', { name: 'Advanced' })).toBeNull();
+    expect(screen.queryByRole('navigation', { name: settingsListWords().pagesLabel })).toBeNull();
     expect(app.history.length).toBe(1);
   });
 
-  it.each(['/settings?tab=packs', '/settings?tab=skills', '/settings?tab=agent&part=skills'])(
-    'opens %s as Settings → Advanced → Skills (AP-883, AP-5530)',
-    async (from) => {
-      const app = renderApp(from, world());
-      expect(await screen.findByRole('heading', { name: 'Advanced', level: 1 })).toBeTruthy();
-      await waitFor(() => expect(app.location()).toBe('/settings?tab=advanced&part=skills'));
-      expect(document.querySelector('[data-advanced-part]')?.getAttribute('data-advanced-part')).toBe(
-        'skills',
-      );
-      expect(app.history.length).toBe(1);
-    },
-  );
+  it('opens the list with Profile for a page this Whombat doesn’t have, and a page for a detail it doesn’t have', async () => {
+    const first = renderApp('/settings?tab=nope', world());
+    expect(await screen.findByRole('heading', { level: 1, name: PAGE.profile.title })).toBeTruthy();
+    first.unmount();
+    renderApp('/settings?tab=security&part=nope', world());
+    expect(await screen.findByRole('heading', { level: 1, name: PAGE.security.title })).toBeTruthy();
+  });
 });
 
-describe('Settings → This Whombat in parts (this-whombat-sections.md AP-1221…AP-1225, SS-06, SS-07)', () => {
-  it('opens on the Overview: how it’s doing, then the rest at a glance, each row a way to its part', async () => {
+describe('Settings → How it’s doing and Help and about, on every Whombat', () => {
+  it('How it’s doing: how it’s doing first, then the rest at a glance, the version a way to Help and about', async () => {
     vi.stubEnv('VITE_WHOMBAT_VERSION', '0.36.0');
     const user = userEvent.setup();
-    const app = renderApp('/settings?tab=appliance', world({ version: '0.41.1' }));
-    const parts = await screen.findByRole('group', { name: 'Parts of This Whombat' });
-    // The assistant's access is its What it may do now.
-    expect(
-      within(parts)
-        .getAllByRole('radio')
-        .map((r) => r.closest('label')?.textContent),
-    ).toEqual(['Overview', 'Backups', 'About']);
-    expect(within(parts).getByRole('radio', { name: 'Overview' })).toHaveProperty('checked', true);
+    const app = renderApp('/settings?tab=status', world({ version: '0.41.1' }));
     const glance = await screen.findByRole('region', { name: 'AT A GLANCE' });
-    const labels = [...document.querySelectorAll('#settings-panel h2')].map((h) => h.textContent);
-    expect(labels[0]).toBe('How it’s doing');
-    expect(labels).toContain('AT A GLANCE');
-    const version = await within(glance).findByRole('button', { name: /^About/ });
-    expect(version.textContent).toBe('AboutApp 0.36.0 · Whombat 0.41.1');
+    expect(labels()[0]).toBe('How it’s doing');
+    const version = await within(glance).findByRole('link', { name: /^About/ });
+    expect(version.textContent).toContain('App 0.36.0 · Whombat 0.41.1');
     await user.click(version);
-    await waitFor(() => expect(app.location()).toBe('/settings?tab=appliance&section=about'));
+    await waitFor(() => expect(app.location()).toBe('/settings?tab=help'));
     expect(await screen.findByRole('region', { name: 'VERSION' })).toBeTruthy();
   });
 
-  it('About: VERSION first — the Whombat, every version under Technical details — then the rest', async () => {
+  it('Help and about: VERSION with every version under Technical details', async () => {
     vi.stubEnv('VITE_WHOMBAT_VERSION', '0.36.0');
     vi.stubEnv('VITE_WHOMBAT_BUILD', '0.36.0+1a2b3c4');
     vi.stubEnv('VITE_WHOMBAT_CONTRACTS', '0.45.2');
     const user = userEvent.setup();
-    renderApp('/settings?tab=appliance&section=about', world({ version: '0.41.1' }));
+    renderApp('/settings?tab=help', world({ version: '0.41.1' }));
     const version = await screen.findByRole('region', { name: 'VERSION' });
     expect(await within(version).findByText('Whombat 0.41.1')).toBeTruthy();
     // The versions wait behind Technical details.
@@ -217,33 +193,15 @@ describe('Settings → This Whombat in parts (this-whombat-sections.md AP-1221�
     expect(within(version).getByText('0.45.2')).toBeTruthy();
     await user.click(within(version).getByRole('button', { name: 'Hide technical details' }));
     expect(within(version).queryByText('App')).toBeNull();
-    const labels = [...document.querySelectorAll('#settings-panel h2')].map((h) => h.textContent);
-    expect(labels[0]).toBe('VERSION');
-    expect(labels).toContain('HARDWARE');
-    // The audit log is Advanced's now.
-    expect(labels).not.toContain('AUDIT LOG');
-  });
-
-  it('the audit log and the signing keys are in Advanced', async () => {
-    renderApp('/settings?tab=advanced&part=audit', world());
-    expect(await screen.findByRole('region', { name: 'AUDIT LOG' })).toBeTruthy();
-    expect(screen.getByRole('region', { name: 'SIGNING KEYS' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Open the audit log' }).getAttribute('href')).toBe('/log');
-  });
-
-  it('What the assistant may do has no working directory and no web browser of the Whombat’s own (HE-42, HE-48, AP-5250)', async () => {
-    renderApp('/settings?tab=agent&part=may', world());
-    await screen.findByRole('region', { name: 'SERVERS' });
-    const labels = [...document.querySelectorAll('#settings-panel h2')].map((h) => h.textContent);
-    expect(labels).not.toContain('WEB BROWSER');
-    expect(labels).not.toContain('WORKING DIRECTORY');
-    expect(labels).not.toContain('VERSION');
+    // The audit log and the hardware have pages of their own.
+    expect(labels()).not.toContain('AUDIT LOG');
+    expect(labels()).not.toContain('HARDWARE');
   });
 
   it('shows the app’s version alone when the server doesn’t say its own', async () => {
     vi.stubEnv('VITE_WHOMBAT_VERSION', '0.36.0');
     const user = userEvent.setup();
-    renderApp('/settings?tab=appliance&section=about', world());
+    renderApp('/settings?tab=help', world());
     const version = await screen.findByRole('region', { name: 'VERSION' });
     expect(within(version).getByText('Whombat 0.36.0')).toBeTruthy();
     await user.click(within(version).getByRole('button', { name: 'Technical details' }));
@@ -251,12 +209,19 @@ describe('Settings → This Whombat in parts (this-whombat-sections.md AP-1221�
     expect(within(version).queryByText('Whombat')).toBeNull();
   });
 
-  it('a part this Whombat doesn’t have shows the Overview', async () => {
-    renderApp('/settings?tab=appliance&section=screen', world());
-    const parts = await screen.findByRole('group', { name: 'Parts of This Whombat' });
-    await waitFor(() =>
-      expect(within(parts).getByRole('radio', { name: 'Overview' })).toHaveProperty('checked', true),
-    );
+  it('the audit log and the signing keys are Sign-in and security’s detail page', async () => {
+    renderApp('/settings?tab=security&part=audit', world());
+    expect(await screen.findByRole('region', { name: 'AUDIT LOG' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'SIGNING KEYS' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open the audit log' }).getAttribute('href')).toBe('/log');
+  });
+
+  it('What the assistant may do has no working directory and no web browser of the Whombat’s own', async () => {
+    renderApp('/settings?tab=may', world());
+    await screen.findByRole('region', { name: 'SERVERS' });
+    expect(labels()).not.toContain('WEB BROWSER');
+    expect(labels()).not.toContain('WORKING DIRECTORY');
+    expect(labels()).not.toContain('VERSION');
   });
 });
 

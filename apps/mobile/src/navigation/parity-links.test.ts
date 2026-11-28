@@ -101,7 +101,7 @@ describe('Settings → Agent (MQ-01, MQ-02; one-agent.md AP-4961)', () => {
 
   it('opens the settings tabs on the Settings tab, an old Members link the tab itself (AP-2625, AP-5730)', () => {
     expect(appScreenUrlForPath('/settings?tab=members')).toBe('whombat://settings');
-    expect(appScreenUrlForPath('/settings?tab=ai')).toBe('whombat://settings/agent?part=ai');
+    expect(appScreenUrlForPath('/settings?tab=ai')).toBe('whombat://settings/ai');
     expect(appScreenUrlForPath('/settings')).toBe('whombat://settings');
   });
 

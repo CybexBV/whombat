@@ -41,7 +41,7 @@ describe('dynamic type', () => {
       'screens/agent/KeysPart.tsx',
       'screens/agent/MayPart.tsx',
       'screens/agent/LooksAheadPart.tsx',
-      'settings/AdvancedScreens.tsx',
+      'settings/AssistantPages.tsx',
       'screens/SpendScreen.tsx',
       'screens/AuditLogScreen.tsx',
       'ui/facts.tsx',

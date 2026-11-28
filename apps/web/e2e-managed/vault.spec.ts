@@ -31,7 +31,7 @@ for (const theme of ['light', 'dark'] as const)
     // The home network ranges are under the local network switch on What the assistant may do; the page links there.
     await expect(page.locator('[data-note="home-network"]').getByRole('link')).toHaveAttribute(
       'href',
-      /tab=agent&part=may#local-network/,
+      /[?&]tab=may#local-network$/,
     );
     await shot(page, `tab-${theme}`);
 

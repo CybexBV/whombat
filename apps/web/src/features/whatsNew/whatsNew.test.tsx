@@ -1,5 +1,5 @@
 /**
- * What's new: the page built from the plain-language changelog, its row in This Whombat → About's UPDATES, and the
+ * What's new: the page built from the plain-language changelog, its row in Help and about's VERSION, and the
  * one-time “Whombat updated · See what’s new” notice after an update.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -70,7 +70,14 @@ vi.mock('../settings/AgentUpdatesSwitch', () => ({
 const { whatsNewMarkdown, WHATS_NEW_MARKDOWN } = await import('./changelog');
 const { WhatsNewScreen } = await import('./WhatsNewScreen');
 const { WhatsNewNotice, claimRelease, forgetWhatsNewNotices } = await import('../../managed/WhatsNewNotice');
-const { ManagedAbout } = await import('../settings/ManagedTabs');
+const { WhatsNewRow } = await import('../settings/ManagedTabs');
+
+/** Help and about's VERSION, with its What’s new row. */
+const version = (
+  <section aria-label="VERSION">
+    <WhatsNewRow />
+  </section>
+);
 const { APPLIANCE_STATUS_KEY } = await import('../settings/version');
 
 /** A managed Whombat's status whose last update installed `release` (none: no update yet). */
@@ -171,13 +178,11 @@ describe('What’s new page', () => {
   });
 });
 
-describe('This Whombat → About', () => {
-  it('UPDATES has What’s new, which opens the page', async () => {
+describe('Help and about', () => {
+  it('VERSION has What’s new, which opens the page', async () => {
     const user = userEvent.setup();
-    renderAt(
-      <ManagedAbout burrow="hq" status={status('whombat-20261127.2') as never} onSetUpBackups={() => {}} />,
-    );
-    const updates = await screen.findByRole('region', { name: 'UPDATES' });
+    renderAt(version);
+    const updates = await screen.findByRole('region', { name: 'VERSION' });
     expect(within(updates).getByText(WHATS_NEW_TEXT.link)).toBeTruthy();
     await user.click(within(updates).getByRole('link', { name: WHATS_NEW_TEXT.open }));
     expect(await screen.findByRole('heading', { level: 1, name: 'What’s new in Whombat' })).toBeTruthy();
@@ -187,10 +192,8 @@ describe('This Whombat → About', () => {
     vi.stubEnv('VITE_WHOMBAT_TARGET', 'box');
     try {
       const user = userEvent.setup();
-      const view = renderAt(
-        <ManagedAbout burrow="hq" status={status('whombat-20261127.2') as never} onSetUpBackups={() => {}} />,
-      );
-      const updates = await screen.findByRole('region', { name: 'UPDATES' });
+      const view = renderAt(version);
+      const updates = await screen.findByRole('region', { name: 'VERSION' });
       const read = within(updates).getByRole('link', { name: WHATS_NEW_TEXT.open });
       expect(read.getAttribute('href')).toBe(WHATS_NEW_PATH);
       await user.click(read);

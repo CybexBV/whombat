@@ -6,8 +6,8 @@
  * cable again on), and six servers find its new address one by one. Its Bluetooth is the web's fake too
  * (`createFakeBluetooth`, bluetooth-android.md AP-3759): “Keychron K3” and “WH-1000XM5” paired, five devices to find.
  *
- * Settings → This Whombat takes `?machine=<state>` in the demo world (`whombat://settings/whombat?machine=vm`) to start
- * over as another machine, for checks on the emulator: `MACHINE_DEMO_STATES`. Pure TypeScript.
+ * Settings → Voice and devices (and Network and access) takes `?machine=<state>` in the demo world
+ * (`whombat://settings/hardware?machine=vm`) to start over as another machine, for checks on the emulator: `MACHINE_DEMO_STATES`. Pure TypeScript.
  */
 import type { BluetoothApi, HardwareLoader, NetworkApi } from '@whombat/client';
 import {

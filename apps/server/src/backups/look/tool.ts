@@ -113,7 +113,7 @@ export async function backupBringBackTool(ctx: ToolContext, input: Input): Promi
       return {
         status: 'blocked',
         message:
-          'The person set changing settings to Just watch: they bring it back themselves in Settings → This Whombat → Backups.',
+          'The person set changing settings to Just watch: they bring it back themselves in Settings → Backups.',
       };
     const done = await looks.bring(who, { lookId: open.lookId, items });
     return { status: 'done', say: done.say };

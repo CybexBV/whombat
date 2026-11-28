@@ -1,13 +1,13 @@
 /**
- * A community box's settings (AP-5426…AP-5429): Tailscale's login server and EMAIL in This Whombat, no
- * remote help or plan, and Notifications from the box itself where the page is secure.
+ * A community box's settings (AP-5426…AP-5429): Tailscale's login server and EMAIL on Network and access, no
+ * remote help or plan on Help and about, and Notifications from the box itself where the page is secure.
  */
 import { expect, test } from '@playwright/test';
 import { fake, setUp } from './support';
 
-test('This Whombat: the login server and your own mail server', async ({ page }) => {
+test('Network and access: the login server and your own mail server', async ({ page }) => {
   await setUp(page);
-  await page.goto('/settings?tab=appliance');
+  await page.goto('/settings?tab=network');
   // Tailscale is on in the fake box once turned on; the login server row is there either way.
   const tailscale = page.locator('[data-tailscale]');
   await tailscale.getByRole('button', { name: 'Turn on' }).click();
@@ -43,10 +43,14 @@ test('This Whombat: the login server and your own mail server', async ({ page })
     .click();
   await expect(mail).toContainText('This Whombat sends no email.');
 
-  // No remote help or plan on a community box.
-  await page.goto('/settings?tab=appliance&section=about');
+  // No remote help or plan on a community box: not on Help and about, where the version is, nor on Updates.
+  await page.goto('/settings?tab=help');
   await expect(page.getByRole('heading', { name: 'VERSION' })).toBeVisible();
-  await expect(page.getByText('REMOTE HELP')).toHaveCount(0);
+  // On the page itself: the Settings list beside it says “Remote help” in Help and about's line.
+  await expect(page.locator('[data-settings-pane="help"]').getByText('REMOTE HELP')).toHaveCount(0);
+  await expect(page.getByText('PLAN', { exact: true })).toHaveCount(0);
+  await page.goto('/settings?tab=updates');
+  await expect(page.locator('[data-settings-pane="updates"]')).toBeVisible();
   await expect(page.getByText('PLAN', { exact: true })).toHaveCount(0);
 });
 
@@ -70,11 +74,11 @@ test('Notifications: from the box on a secure page, said plainly on the local-ne
   await fake(page, 'insecurePage', false);
 });
 
-test('This Whombat → About: REACH turns Link on and off, Updates from chooses the channel', async ({
+test('Network and access: REACH turns Link on and off; Updates: Updates from chooses the channel', async ({
   page,
 }) => {
   await setUp(page);
-  await page.goto('/settings?tab=appliance&section=about');
+  await page.goto('/settings?tab=network');
   const reach = page.locator('[data-reach]');
   const link = reach.locator('[data-row="link"]');
   await expect(link).toContainText('Whombat Link is off', { timeout: 20_000 });
@@ -88,6 +92,7 @@ test('This Whombat → About: REACH turns Link on and off, Updates from chooses 
   await page.getByRole('dialog').getByRole('button', { name: 'Turn off' }).click();
   await expect(link).toContainText('Whombat Link is off');
 
+  await page.goto('/settings?tab=updates');
   const channel = page.locator('[data-row="channel"]');
   await channel.getByText('Beta').click();
   await expect(channel).toContainText('before they’re fully tested');

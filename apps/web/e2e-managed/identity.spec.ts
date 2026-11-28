@@ -50,7 +50,7 @@ async function pinOf(page: Page, device: string): Promise<{ peerId: string; pinS
 }
 
 async function addDeviceLink(page: Page): Promise<string> {
-  await page.goto(`${B}/settings?tab=appliance#devices`);
+  await page.goto(`${B}/settings?tab=security`);
   // Add a computer opens the link's steps under the DEVICES list (this-whombat-sections.md AP-1229); the link itself is
   // folded under Copy the link.
   await page.getByTestId('add-device').getByRole('button', { name: 'Add a computer' }).click();
@@ -214,7 +214,7 @@ test('recovery kit version 1: refused on a browser that never knew the Whombat; 
   });
   await page.getByRole('button', { name: 'Let this device in' }).click();
   await expect(
-    page.getByText('Make a new kit from a device that’s still set up (Settings → This Whombat → Backups)', {
+    page.getByText('Make a new kit from a device that’s still set up (Settings → Backups)', {
       exact: false,
     }),
   ).toBeVisible();

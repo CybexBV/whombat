@@ -277,7 +277,7 @@ function Me({ model, onSignOut }: { model: AssistantSidebarModel; onSignOut: () 
         <div id={menuId} className={styles.menu} data-account-menu="">
           <Link
             to="/settings"
-            search={{ part: 'profile' } as never}
+            search={{ tab: 'profile' } as never}
             className={styles.who}
             onClick={close}
             data-account-profile=""
@@ -305,7 +305,12 @@ function Me({ model, onSignOut }: { model: AssistantSidebarModel; onSignOut: () 
             </Kbd>
           </Link>
           <hr className={styles.menuDivider} />
-          <Link to="/settings" search={{ tab: 'phone' } as never} className={styles.menuItem} onClick={close}>
+          <Link
+            to="/settings"
+            search={{ tab: 'security', part: 'phone' } as never}
+            className={styles.menuItem}
+            onClick={close}
+          >
             <Icon icon={Smartphone} size={16} className={styles.menuIcon} />
             {t('account.phoneApp')}
           </Link>

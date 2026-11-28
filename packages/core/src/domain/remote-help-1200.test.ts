@@ -99,7 +99,7 @@ describe('the words (§4)', () => {
     expect(REMOTE_HELP_WORDS.levels.look.hint).toContain('can’t change anything');
     expect(REMOTE_HELP_WORDS.passkeyHint).toBe('You’ll confirm with your passkey.');
     expect(REMOTE_HELP_WORDS.notAvailable).toContain('isn’t available');
-    expect(REMOTE_HELP_WORDS.messages.visit).toContain('Settings → This Whombat → About');
+    expect(REMOTE_HELP_WORDS.messages.visit).toContain('Settings → Help and about');
     const strings = (v: unknown): string[] =>
       typeof v === 'string'
         ? [v]

@@ -1,11 +1,11 @@
 /**
- * This Whombat → About → Hardware (managed only): the machine and every part with its driver, and Share report. About
- * shows only one row for it, so the list of parts doesn't fill that page; NETWORK's and BLUETOOTH's See hardware open
- * this screen directly.
+ * Settings → Voice and devices → Hardware (managed only): the machine and every part with its driver, and Share report.
+ * Voice and devices shows only one row for it, so the list of parts doesn't fill that page; NETWORK's and BLUETOOTH's
+ * See hardware open this screen directly.
  */
 
 import { type RouteProp, useRoute } from '@react-navigation/native';
-import { thisWhombatText } from '@whombat/client/managed';
+import { settingsPageWords } from '@whombat/client';
 import { ScrollView, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { useAppNavigation } from '../navigation/hooks';
@@ -22,15 +22,17 @@ export function WhombatHardwareScreen() {
   const bottomRoom = useBottomRoom();
   const navigation = useAppNavigation();
   const machine = useMachineHere();
-  // The way back is named after where it came from: About, or This Whombat (See hardware).
+  // The way back is named after where it came from: Voice and devices, or Network and access (See hardware).
   const back = useRoute<RouteProp<RootStackParamList, 'WhombatHardware'>>().params?.back;
   // The Whombat's version for the report's header, when its status was read.
   const { status } = useApplianceStatus();
   return (
     <Screen>
       <BackBar
-        label={back ?? thisWhombatText(rawLocale).parts.about}
-        onPress={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('WhombatAbout'))}
+        label={back ?? settingsPageWords('', rawLocale).hardware.title}
+        onPress={() =>
+          navigation.canGoBack() ? navigation.goBack() : navigation.navigate('SettingsHardware')
+        }
       />
       <ScrollView contentContainerStyle={{ paddingBottom: 40 + bottomRoom }}>
         <LargeTitle title={machineText(rawLocale).hardware} />

@@ -117,8 +117,8 @@ export const ASKS_AREA_WORDS = treeCatalogs(
       notOpened: 'Not opened yet',
       openedOnce: 'Opened once',
       openedTimes: 'Opened {n} times',
-      ready: 'It works until {date}. You can stop it in Settings → You → Shared links.',
-      readyNoEnd: 'It works until you stop it in Settings → You → Shared links.',
+      ready: 'It works until {date}. You can stop it in Settings → Shared links.',
+      readyNoEnd: 'It works until you stop it in Settings → Shared links.',
     },
     pullRequests: {
       mergeNoteWithKeys:
@@ -253,8 +253,8 @@ export const ASKS_AREA_WORDS = treeCatalogs(
       notOpened: 'Nog niet geopend',
       openedOnce: 'Eén keer geopend',
       openedTimes: '{n} keer geopend',
-      ready: 'Hij werkt tot {date}. Je kunt hem stoppen in Instellingen → Jij → Gedeelde links.',
-      readyNoEnd: 'Hij werkt tot je hem stopt in Instellingen → Jij → Gedeelde links.',
+      ready: 'Hij werkt tot {date}. Je kunt hem stoppen in Instellingen → Gedeelde links.',
+      readyNoEnd: 'Hij werkt tot je hem stopt in Instellingen → Gedeelde links.',
     },
     pullRequests: {
       mergeNoteWithKeys:

@@ -1,7 +1,8 @@
 /**
- * Signing a phone in by QR code (CT-190, AP-521…AP-528): Settings → Phone app, the QR code, the fake phone
- * scanning it and asking to be let in (`phoneScan` / `phoneReport`), the fingerprint check and “Let it in”; forged
- * reports never let anything in; `/auth/phone` in a browser. `PHONE_SHOTS=<dir>` also writes review screenshots.
+ * Signing a phone in by QR code (CT-190, AP-521…AP-528): Settings → Sign-in and security → Phone app, the QR code,
+ * the fake phone scanning it and asking to be let in (`phoneScan` / `phoneReport`), the fingerprint check and “Let it
+ * in”; forged reports never let anything in; `/auth/phone` in a browser. `PHONE_SHOTS=<dir>` also writes review
+ * screenshots.
  */
 import { expect, type Page, test } from '@playwright/test';
 import { claimAndSaveKit, fake, fresh, signIn } from './support';
@@ -14,7 +15,7 @@ async function toMobile(page: Page) {
   await page.reload();
   await signIn(page);
   await claimAndSaveKit(page);
-  // An old /mobile link: with a Whombat open it is Settings → Phone app, inside the app (SPL-23).
+  // An old /mobile link: with a Whombat open it is Sign-in and security → Phone app, inside the app (SPL-23).
   await page.goto('/mobile');
   await expect(page.getByRole('heading', { name: 'Phone app', level: 1 })).toBeVisible();
   await expect(qr(page)).toBeVisible();
@@ -25,8 +26,9 @@ const qr = (page: Page) => page.getByRole('img', { name: 'QR code that signs you
 
 test('scan, compare the fingerprint, let the phone in', async ({ page }) => {
   await toMobile(page);
-  expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe('/settings?tab=phone');
-  await expect(page.getByRole('link', { name: 'Back to Settings' })).toBeVisible();
+  expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe('/settings?tab=security&part=phone');
+  // A detail page of Sign-in and security: its way back goes to that page.
+  await expect(page.getByRole('link', { name: 'Back to Sign-in and security' })).toBeVisible();
   await expect(page.getByTestId('phone-qr-countdown')).toHaveText(/^New code in [45]:\d\d$/);
   await expect(page.getByTestId('android-download')).toContainText('41 MB · Updates itself');
   await expect(page.getByRole('link', { name: 'Download for Android' })).toHaveAttribute(

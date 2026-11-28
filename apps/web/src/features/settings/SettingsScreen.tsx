@@ -1,71 +1,77 @@
 import { Link, useLocation } from '@tanstack/react-router';
-import type { AdvancedPart, AgentGroupPart, YouPart } from '@whombat/client';
-import { placeNewsShown, useSessionProtocol, useTheAgent } from '@whombat/client/react';
-import { newsWords } from '@whombat/core';
-import { useEffect } from 'react';
-import type { SettingsTab, WhombatTabPart } from '../../app/routing/search';
-import { useLocaleWords, useSettingsGroupText, useSettingsHomeText } from '../../i18n/words';
-import { AgentTab } from '../agent/settings/AgentTab';
+import {
+  hasLooksAhead,
+  type SettingsDetail,
+  type SettingsPageId,
+  settingsDetailsHere,
+  settingsDetailWords,
+  settingsListWords,
+  settingsPagesHere,
+  settingsPageWords,
+} from '@whombat/client';
+import { placeNewsShown, useHostInfo, useSessionProtocol, useTheAgent } from '@whombat/client/react';
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useAppServices } from '../../app/providers';
+import { cx } from '../../components/cx';
+import { useWebI18n } from '../../i18n/provider';
+import { useLocaleWords } from '../../i18n/words';
 import type { ScreenPart } from '../desk/screenTab';
-import { PhoneAppPanel, PhoneAppSub, usePhoneAppSources } from '../mobile';
+import { PhoneAppSub, usePhoneAppSources } from '../mobile';
 import { UsageScreen } from '../spend';
-import { AdvancedTab } from './AdvancedTab';
-import { ConnectionsTab } from './ConnectionsTab';
-import { NewsWeatherTab } from './NewsWeatherTab';
-import { BackLabel, PlacePage, placeStyles as place } from './Place';
-import { SettingsHome } from './SettingsHome';
-import styles from './SettingsScreen.module.css';
-import { ThisWhombatTab, useScreenPart } from './ThisWhombatTab';
-import { YouTab } from './YouTab';
+import { BackLabel } from './Place';
+import l from './SettingsLayout.module.css';
+import { SettingsList } from './SettingsList';
+import { SettingsPageBody } from './SettingsPages';
+import { useScreenPart } from './WhombatPages';
 
 export interface SettingsScreenProps {
   burrow: string;
-  /** The home (`/settings` with nothing after it): Often used and the groups. */
-  home?: boolean;
-  /**
-   * `you` (no `?tab=`, a part named), `agent`, `connections`, `appliance`, `news` or `advanced` (settings-groups.md).
-   */
-  tab: SettingsTab;
-  /** You's part (`&part=`): Profile without. */
-  youPart?: YouPart;
-  /** The assistant's part (`&part=`): Name and face without. */
-  agentPart?: AgentGroupPart;
-  /** Opens another part of You or the assistant (replaces `&part=`). */
-  onPartChange?: (part: string) => void;
-  /** Advanced's page (`&part=`): its list without. */
-  advancedPart?: AdvancedPart;
-  /** What it may do → KEYS: the key row to show (`&key=`). */
-  agentKey?: string;
-  /** This Whombat: the part that is open (`&section=`); the Overview by default. */
-  section?: WhombatTabPart;
-  /** Opens another part of This Whombat (replaces `&section=`), at a place in it when `hash` is given. */
-  onSectionChange?: (section: WhombatTabPart, hash?: string) => void;
-  /** This Whombat → Screen: the part that is open (`&part=`); What it shows by default. */
-  screenPart?: ScreenPart;
-  /** Opens another part of Screen (replaces `&part=`). */
-  onScreenPartChange?: (part: ScreenPart) => void;
+  /** `?tab=`: the open page; null for `/settings` alone (Profile beside the list on a wide screen, the list on a phone). */
+  page: SettingsPageId | null;
+  /** `&part=`: a detail page of the open page, or a Screens part. */
+  part?: string | undefined;
+  /** What {Name} may do: the key row to show (`&key=`, a skill's “Turn on …” link). */
+  agentKey?: string | undefined;
   /** Screens: a screen's own page (`&screen=`); the list without. */
-  screen?: string;
+  screen?: string | undefined;
+  /** Usage's address (`?tab=advanced&part=spend`): a place of its own, without the list. */
+  usage?: boolean;
+  /** Opens another part of Screens (replaces `&part=`). */
+  onScreenPartChange?: (part: ScreenPart) => void;
   /** Opens a screen's page, or the list (`undefined`). */
   onScreenChange?: (screen: string | undefined) => void;
   /** *Edit layout*: opens the editor's page. */
   onEditLayout?: (screen: string) => void;
 }
 
-const PANEL_ID = 'settings-panel';
+/** A phone's width: the app's own breakpoint, where the list and the page take turns. */
+const PHONE = '(max-width: 720px)';
 
-const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const phoneQuery = () =>
+  typeof window !== 'undefined' && window.matchMedia ? window.matchMedia(PHONE) : null;
+
+function usePhoneWidth(): boolean {
+  const [phone, setPhone] = useState(() => phoneQuery()?.matches ?? false);
+  useEffect(() => {
+    const query = phoneQuery();
+    if (!query) return;
+    const change = () => setPhone(query.matches);
+    query.addEventListener('change', change);
+    return () => query.removeEventListener('change', change);
+  }, []);
+  return phone;
+}
 
 /** How long a link's `#anchor` is looked for while its section loads (`#passkeys`, `#set-up`). */
 const ANCHOR_WAIT_MS = 4_000;
 
 /**
- * Scrolls to the address's `#anchor` once its section is on the page — sections load after the tab, so it is looked
- * for a little while (a MutationObserver, then given up) — and again whenever the hash changes.
+ * Scrolls to the address's `#anchor` once its section is on the page — sections load after the page, so it is looked
+ * for a little while (a MutationObserver, then given up) — and again whenever the hash or the page changes.
  */
-function useAnchorScroll(tab: SettingsTab) {
-  const hash = useLocation({ select: (l) => l.hash });
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a redirect lands on a new tab with its hash: scroll then too
+function useAnchorScroll(place: string) {
+  const hash = useLocation({ select: (loc) => loc.hash });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a redirect lands on a new page with its hash: scroll then too
   useEffect(() => {
     const id = hash.replace(/^#/, '');
     if (!id) return;
@@ -85,106 +91,135 @@ function useAnchorScroll(tab: SettingsTab) {
       observer.disconnect();
       clearTimeout(timer);
     };
-  }, [hash, tab]);
+  }, [hash, place]);
+}
+
+/** Which pages and details this Whombat has: Shared links on a box, News and weather and Screens where they apply. */
+export function useSettingsHere(burrow: string, asked: SettingsPageId | null) {
+  const { managed } = useAppServices();
+  const protocol = useSessionProtocol();
+  const screens = useScreenPart(burrow, asked === 'screens');
+  const host = useHostInfo({ params: { burrow } });
+  const news = placeNewsShown(protocol);
+  const looksAhead = hasLooksAhead(protocol);
+  const services = host.data ? !!host.data.services : undefined;
+  return useMemo(
+    () => ({
+      pages: settingsPagesHere({ managed: managed !== null, news, screens: screens.shown }),
+      details: (page: SettingsPageId) => settingsDetailsHere(page, { looksAhead, services }),
+      screens: screens.screens,
+    }),
+    [managed, news, screens.shown, screens.screens, looksAhead, services],
+  );
 }
 
 /**
- * Settings (settings-groups.md; the final design, docs/decisions/final-settings-vault-files-usage.md): `/settings` alone
- * is the home (`SettingsHome`: Often used, then the groups); every group is a page of its own with “Back to
- * Settings” and its name as the title:
- * - **You** (no `?tab=`, a part named): your profile, notifications, and on a box your devices and passkeys (`&part=`).
- * - **the assistant by its name** (`?tab=agent`): its name and face, the AI sign-in, what it remembers and what it may
- *   do (`&part=`).
- * - **Connections** (`?tab=connections`): what this Whombat is signed in to, and how; what needs you first.
- * - **This Whombat** (`?tab=appliance`): the Overview, backups, the screen and About (`&section=`).
- * - **News and weather** (`?tab=news`), where the Whombat answers them: where it is, and the sources of its headlines.
- * - **Advanced** (`?tab=advanced`): folded — a list of the expert pages, each at `&part=`.
- * - **Phone app** (`?tab=phone`), Often used's: signing a phone in by its code and getting the app.
- * The tabs and parts from before redirect (`settingsRedirect`). Reached from the account menu in the sidebar. Every
- * action here is a signed event through the commit-pipeline API, never a direct write.
+ * Settings (docs/decisions/settings-pages.md): one list of pages under four headings — You, the assistant by its name,
+ * Connected and This Whombat — each setting on one of them. On a wide content area the list sits beside the open page
+ * (`/settings` alone opens Profile, marked current); at a phone's width `/settings` is the list and a page has “Back to
+ * Settings”. A detail page (`&part=`, opened from a row with a chevron) has “Back to” its page. A page this Whombat
+ * doesn't have (News and weather where it isn't answered) opens the list, as `/settings` does. Usage keeps its address
+ * here and is a place of its own. Every action is a signed event through the commit-pipeline API, never a direct write.
  */
 export function SettingsScreen({
   burrow,
-  home = false,
-  tab,
-  youPart,
-  agentPart,
-  onPartChange,
-  advancedPart,
+  page,
+  part,
   agentKey,
-  section = 'overview',
-  onSectionChange,
-  screenPart,
+  screen,
+  usage = false,
   onScreenPartChange,
-  screen: screenId,
   onScreenChange,
   onEditLayout,
 }: SettingsScreenProps) {
-  const NEWS_WORDS = useLocaleWords(newsWords);
-  const SETTINGS_HOME_TEXT = useSettingsHomeText();
-  const SETTINGS_GROUP_TEXT = useSettingsGroupText();
-  // The agent, by its name (Whombat one-agent.md OA-08).
-  const { words } = useTheAgent(burrow);
-  const names = SETTINGS_GROUP_TEXT.groups(words.name);
-  useAnchorScroll(tab);
-
-  // This Whombat's Screen part goes by the home's row name, where this Whombat has one.
-  const screensPart = useScreenPart(burrow, tab === 'appliance' && section === 'screen');
-  // News and weather is only a Whombat's that answers it; elsewhere its address opens the home, as a missing part would.
-  const news = placeNewsShown(useSessionProtocol());
-  if (home || (tab === 'news' && !news)) return <SettingsHome burrow={burrow} />;
-  // Usage is a place of its own (final-shell-web.md): the Spend report at its old address, without Settings' groups.
-  if (tab === 'advanced' && advancedPart === 'spend') return <UsageScreen burrow={burrow} />;
-  const title =
-    tab === 'phone'
-      ? SETTINGS_HOME_TEXT.phoneApp.title
-      : tab === 'appliance' && section === 'screen' && screensPart.shown
-        ? SETTINGS_HOME_TEXT.screensTitle
-        : capital(names[tab]);
+  const phone = usePhoneWidth();
+  const here = useSettingsHere(burrow, page);
+  const open = page && here.pages.includes(page) ? page : null;
+  const shown: SettingsPageId | null = open ?? (phone ? null : 'profile');
+  const detail =
+    shown && shown !== 'screens' && part && (here.details(shown) as readonly string[]).includes(part)
+      ? (part as SettingsDetail)
+      : undefined;
+  useAnchorScroll(`${shown}:${detail ?? ''}`);
+  if (usage) return <UsageScreen burrow={burrow} />;
   return (
-    <PlacePage
-      screen="settings-group"
-      title={title}
-      wide={tab === 'appliance' && section === 'screen'}
-      intro={tab === 'phone' ? <PhoneAppIntro /> : tab === 'news' ? NEWS_WORDS.pageLine : undefined}
-      back={
-        <Link to="/settings" className={place.back} data-settings-back="">
-          <BackLabel>{SETTINGS_HOME_TEXT.back}</BackLabel>
-        </Link>
-      }
-    >
-      <section id={PANEL_ID} aria-label={title} className={styles.panel} data-settings-group={tab}>
-        {tab === 'phone' ? (
-          <PhoneAppPanel />
-        ) : tab === 'agent' ? (
-          <AgentTab
+    <div className={l.split} data-screen="settings" data-settings-page={shown ?? 'list'}>
+      {phone && shown ? null : <SettingsList burrow={burrow} pages={here.pages} current={shown} />}
+      {shown ? (
+        <PagePane burrow={burrow} page={shown} detail={detail} phone={phone}>
+          <SettingsPageBody
             burrow={burrow}
-            part={agentPart}
+            page={shown}
+            detail={detail}
+            details={here.details(shown)}
+            screens={here.screens}
             agentKey={agentKey}
-            onPartChange={(next) => onPartChange?.(next)}
-          />
-        ) : tab === 'connections' ? (
-          <ConnectionsTab burrow={burrow} />
-        ) : tab === 'appliance' ? (
-          <ThisWhombatTab
-            burrow={burrow}
-            section={section}
-            onSectionChange={onSectionChange}
-            screenPart={screenPart}
+            screenPart={shown === 'screens' ? part : undefined}
+            screen={screen}
             onScreenPartChange={onScreenPartChange}
-            screen={screenId}
             onScreenChange={onScreenChange}
             onEditLayout={onEditLayout}
           />
-        ) : tab === 'news' ? (
-          <NewsWeatherTab burrow={burrow} />
-        ) : tab === 'advanced' ? (
-          <AdvancedTab burrow={burrow} part={advancedPart} />
-        ) : (
-          <YouTab burrow={burrow} part={youPart} onPartChange={(next) => onPartChange?.(next)} />
-        )}
-      </section>
-    </PlacePage>
+        </PagePane>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * The open page: its way back (to Settings at a phone's width, to its page from a detail page), its title and line,
+ * then its sections. Opening another page moves the focus to its title, so a keyboard or a screen reader starts there.
+ */
+function PagePane({
+  burrow,
+  page,
+  detail,
+  phone,
+  children,
+}: {
+  burrow: string;
+  page: SettingsPageId;
+  detail: SettingsDetail | undefined;
+  phone: boolean;
+  children: ReactNode;
+}) {
+  const { tag } = useWebI18n();
+  const { words } = useTheAgent(burrow);
+  const pages = useMemo(() => settingsPageWords(words.name, tag), [words.name, tag]);
+  const details = useMemo(() => settingsDetailWords(words.name, tag), [words.name, tag]);
+  const list = useLocaleWords(settingsListWords);
+  const titleId = useId();
+  const title = detail ? details[detail].title : pages[page].title;
+  const line: ReactNode =
+    detail === 'phone' ? <PhoneAppIntro /> : detail ? details[detail].line : pages[page].line;
+  const heading = useRef<HTMLHeadingElement>(null);
+  const opened = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another page or detail moves the focus, not the first one
+  useEffect(() => {
+    if (opened.current) heading.current?.focus({ preventScroll: true });
+    opened.current = true;
+  }, [page, detail]);
+  return (
+    <section className={l.pane} aria-labelledby={titleId} data-settings-pane={page}>
+      <div className={cx(l.page, page === 'screens' && l.pageWide)}>
+        <div className={l.head}>
+          {detail ? (
+            <Link to="/settings" search={{ tab: page } as never} className={l.back} data-settings-back="page">
+              <BackLabel>{list.backTo(pages[page].title)}</BackLabel>
+            </Link>
+          ) : phone ? (
+            <Link to="/settings" className={l.back} data-settings-back="list">
+              <BackLabel>{list.backTo(list.title)}</BackLabel>
+            </Link>
+          ) : null}
+          <h1 id={titleId} ref={heading} tabIndex={-1} className={l.title}>
+            {title}
+          </h1>
+          {line ? <p className={l.line}>{line}</p> : null}
+        </div>
+        {children}
+      </div>
+    </section>
   );
 }
 

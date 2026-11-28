@@ -1,7 +1,6 @@
 /**
  * “Keep server agents up to date” on the phone (Whombat agent-updates.md AU-05, AU-06; agent-updates-app.md AP-2992):
- * the web's switch, in This Whombat → About's UPDATES card on a managed Whombat, or a card of its own on This Whombat
- * of a self-hosted server and the demo world. Stopped after a version didn't come back on a server, its words say so
+ * the web's switch, on Settings → Updates (under More options on a Whombat, a card of its own in the demo world). Stopped after a version didn't come back on a server, its words say so
  * beside an amber dot.
  * Only on a Whombat with `hosts.agent_updates`. Saved at once, with a note.
  */
@@ -27,6 +26,11 @@ function useAgentSettings() {
     retry: false,
   });
   return { slug, settings: settings.data ?? null };
+}
+
+/** Whether the switch shows here, so a fold around it shows only when it has something in it. */
+export function useAgentUpdatesShown(): boolean {
+  return useAgentSettings().settings !== null;
 }
 
 /** The switch's row, inside a card; null where it doesn't show. */
@@ -89,7 +93,7 @@ export function AgentUpdatesSwitchRow({ first = false }: { first?: boolean }) {
   );
 }
 
-/** UPDATES with the switch alone (This Whombat of a self-hosted server or the demo world). */
+/** UPDATES with the switch alone (the demo world's Updates). */
 export function AgentUpdatesSwitchCard() {
   const { rawLocale } = useI18n();
   const { settings } = useAgentSettings();

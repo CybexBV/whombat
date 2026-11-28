@@ -1,8 +1,8 @@
 # Advanced
 
-## Settings → Advanced → AI on this Whombat (`advanced.ai`)
+## Settings → AI and model → AI on this Whombat (`advanced.ai`)
 
-The AI programs, the AI gateway, a custom AI model (an OpenAI-compatible service over https like OpenRouter or Google Gemini, or a model server on your network) and web search (a Brave Search key).
+The AI programs, the AI gateway and a custom AI model (an OpenAI-compatible service over https like OpenRouter or Google Gemini, or a model server on your network).
 
 - Remove the custom AI model — `burrows.clearLocalModel` · change, always asks
 - Turn off web search — `burrows.clearWebSearch` · change, always asks
@@ -15,22 +15,22 @@ The AI programs, the AI gateway, a custom AI model (an OpenAI-compatible service
 - Read which AI programs are installed — `clients.list` · read
 - Remove an AI program from this Whombat — `clients.remove` · change, always asks
 
-## Settings → Advanced → Spend (`advanced.spend`)
+## Usage (`advanced.spend`)
 
-What the AI costs, by day and week.
+What the AI costs, by day and week (opened from Settings → AI and model).
 
 - Read what the AI used each day — `spend.daily` · read
 - Read what the AI used and cost — `spend.overview` · read
 - Read what the assistant did this week — `spend.week` · read
 
-## Settings → (your name) → What (your name) may do → Keys (`advanced.keys`)
+## Settings → What (your name) may do → Keys (`advanced.keys`)
 
 Every key (your name) holds and, folded under them, the commands it may always run.
 
 - Read the commands that are always allowed — `agent.commandAllowances` · read
 - Make an always-allowed command ask again — `agent.removeCommandAllowance` · theirs: send them there
 
-## Settings → (your name) → What (your name) may do → Local network (`advanced.network`)
+## Settings → What (your name) may do → Local network (`advanced.network`)
 
 Whether (your name) reaches your local network and, while it doesn’t, which home networks it may.
 
@@ -49,7 +49,7 @@ What (your name) does on a schedule, under Only tells you.
 - End a schedule for good — `schedules.remove` · change, always asks
 - Resume a paused schedule — `schedules.resume` · change
 
-## Settings → Advanced → Skills (`advanced.skills`)
+## Settings → Skills and prompts (`advanced.skills`)
 
 (your name)’s skills: on and off, and more from the hub.
 
@@ -89,16 +89,16 @@ Websites that send feedback to this Whombat.
 - Turn feedback intake on or off — `feedback.setIntake` · change
 - Change a website’s feedback setup — `feedback.updateIntegration` · change
 
-## Settings → Advanced → Audit log and signing keys (`advanced.audit`)
+## Settings → Sign-in and security → Audit log and signing keys (`advanced.audit`)
 
-The signed log of everything done here.
+The signed log of everything done here, and your signing key.
 
 - Export the signed audit log — `audit.export` · theirs: send them there
 - Read one entry of the audit log — `audit.get` · read
 - Read the audit log — `audit.list` · read
 - Check that the audit log is intact — `audit.verify` · read
 
-## Settings → Advanced → Diagnostics (`advanced.diagnostics`)
+## Settings → Help and about → Diagnostics (`advanced.diagnostics`)
 
 Diagnostic bundles for support.
 

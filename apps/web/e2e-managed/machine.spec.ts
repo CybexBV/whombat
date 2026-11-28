@@ -2,7 +2,7 @@
  * The machine over the session (hardware-support-web.md AP-3223…AP-3231; bluetooth-web.md AP-3711…AP-3717): on a
  * Z13-like laptop you join a Wi-Fi network (a wrong password first), forget one, and see a join to a network
  * without internet go back once the cable is out; pair a mouse and a keyboard that wants a code, connect headphones
- * and remove a keyboard; About's HARDWARE downloads the report — `host.network`, `host.wifi.*`, `host.bluetooth*` and
+ * and remove a keyboard; Voice and devices' HARDWARE downloads the report — `host.network`, `host.wifi.*`, `host.bluetooth*` and
  * `host.hardware` through the fake world's machine. A box without a machine shows none of the sections.
  */
 import { expect, type Page, test } from '@playwright/test';
@@ -24,7 +24,7 @@ async function setup(page: Page, machine: 'z13' | 'nodriver' | null) {
 test('join a Wi-Fi network, forget one, and a join that goes back', async ({ page }) => {
   test.setTimeout(90_000);
   const c = await setup(page, 'z13');
-  await page.goto('/settings?tab=appliance');
+  await page.goto('/settings?tab=network');
   const network = page.locator('section[data-network]');
   await expect(network.getByText('Wi-Fi · Home · Strong signal')).toBeVisible({ timeout: 20_000 });
   await expect(network.getByText('Cable · Connected')).toBeVisible();
@@ -66,7 +66,7 @@ test('join a Wi-Fi network, forget one, and a join that goes back', async ({ pag
 test('pair a mouse and a keyboard with a code, connect headphones, remove a keyboard', async ({ page }) => {
   test.setTimeout(90_000);
   const c = await setup(page, 'z13');
-  await page.goto('/settings?tab=appliance');
+  await page.goto('/settings?tab=hardware');
   const bluetooth = page.locator('section[data-bluetooth]');
   await expect(bluetooth.getByText('Connected · Battery 80 %')).toBeVisible({ timeout: 20_000 });
 
@@ -113,13 +113,16 @@ test('pair a mouse and a keyboard with a code, connect headphones, remove a keyb
 
 test('a Wi-Fi card without a driver, Bluetooth switched off, and the hardware report', async ({ page }) => {
   await setup(page, 'nodriver');
-  await page.goto('/settings?tab=appliance');
+  await page.goto('/settings?tab=hardware');
   await expect(page.locator('section[data-bluetooth]').getByText('Bluetooth is switched off.')).toBeVisible({
     timeout: 20_000,
   });
+  await page.goto('/settings?tab=network');
   const network = page.locator('section[data-network]');
   await expect(network.getByText('This Wi-Fi card has no driver yet.')).toBeVisible({ timeout: 20_000 });
+  // See hardware opens Voice and devices at the machine's parts.
   await network.getByRole('button', { name: 'See hardware' }).click();
+  await expect(page).toHaveURL(/[?&]tab=hardware(&|#|$)/);
   const hardware = page.locator('section[data-hardware]');
   await expect(hardware.getByText('Minisforum MS-A1')).toBeVisible();
   const [download] = await Promise.all([
@@ -131,11 +134,17 @@ test('a Wi-Fi card without a driver, Bluetooth switched off, and the hardware re
 
 test('a box without a machine shows none of the sections', async ({ page }) => {
   await setup(page, null);
-  await page.goto('/settings?tab=appliance');
+  await page.goto('/settings?tab=status');
   await expect(page.getByRole('heading', { name: 'AT A GLANCE' })).toBeVisible({ timeout: 20_000 });
+  // Network and access: the box's own sections, no cable or Wi-Fi.
+  await page.goto('/settings?tab=network');
+  await expect(page.getByRole('region', { name: 'TAILSCALE' })).toBeVisible({ timeout: 20_000 });
   await expect(page.locator('section[data-network]')).toHaveCount(0);
+  // Voice and devices: no Bluetooth and no hardware.
+  await page.goto('/settings?tab=hardware');
+  await expect(page.locator('[data-settings-pane="hardware"]')).toBeVisible({ timeout: 20_000 });
   await expect(page.locator('section[data-bluetooth]')).toHaveCount(0);
-  await page.goto('/settings?tab=appliance&section=about');
-  await expect(page.getByRole('heading', { name: 'VERSION' })).toBeVisible();
   await expect(page.locator('section[data-hardware]')).toHaveCount(0);
+  await page.goto('/settings?tab=help');
+  await expect(page.getByRole('heading', { name: 'VERSION' })).toBeVisible();
 });

@@ -262,8 +262,8 @@ export const BACKUP_FILES = splitPairs({
     'Die plek staat niet meer op je netwerk.',
   ],
   'backupPlace.refused.move': [
-    'Backups go to {from} now. Moving them is yours to decide, in Settings → This Whombat → Backups.',
-    'Back-ups gaan nu naar {from}. Of ze verhuizen, beslis jij in Instellingen → Deze Whombat → Back-ups.',
+    'Backups go to {from} now. Moving them is yours to decide, in Settings → Backups.',
+    'Back-ups gaan nu naar {from}. Of ze verhuizen, beslis jij in Instellingen → Back-ups.',
   ],
   'backupPlace.refused.inUse': [
     '{place} keeps your backups now, so Whombat leaves it as it is.',

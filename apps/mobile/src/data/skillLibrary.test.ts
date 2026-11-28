@@ -34,12 +34,13 @@ describe('where the phone shows the library (AP-2360, AP-4150, AP-4967)', () => 
 
 describe('links and restored places (AP-2361, AP-4150, AP-4967)', () => {
   it('opens the agent’s skills from the web’s addresses, the old Agent part too (AP-5571)', () => {
-    expect(appScreenUrlForPath('/settings?tab=skills')).toBe('whombat://skills');
-    expect(appScreenUrlForPath('/settings?tab=agent&part=skills')).toBe('whombat://skills');
-    expect(appScreenUrlForPath('/settings/agent?part=skills')).toBe('whombat://skills');
+    // Every Settings address for skills opens the Skills and prompts page; `/skills` is the library itself.
+    expect(appScreenUrlForPath('/settings?tab=skills')).toBe('whombat://settings/skills');
+    expect(appScreenUrlForPath('/settings?tab=agent&part=skills')).toBe('whombat://settings/skills');
+    expect(appScreenUrlForPath('/settings/agent?part=skills')).toBe('whombat://settings/skills');
     expect(appScreenUrlForPath('/settings?tab=agent&part=keys')).toBe('whombat://settings/advanced/keys');
-    expect(appScreenUrlForPath('/settings?tab=advanced&part=skills')).toBe('whombat://skills');
-    expect(appScreenUrlForPath('/burrow-hq/settings?tab=skills')).toBe('whombat://skills');
+    expect(appScreenUrlForPath('/settings?tab=advanced&part=skills')).toBe('whombat://settings/skills');
+    expect(appScreenUrlForPath('/burrow-hq/settings?tab=skills')).toBe('whombat://settings/skills');
     expect(appScreenUrlForPath('/skills')).toBe('whombat://skills');
     expect(LINKING_SCREENS).toMatchObject({ Skills: 'skills', Skill: 'skills/:name' });
   });

@@ -52,7 +52,7 @@ export const TAILNET_MCP_TOOLS = {
     name: 'tailnet_devices',
     title: 'Devices on the person’s tailnet',
     description:
-      'The other devices on the person’s Tailscale network (tailnet) this Whombat is on: each one’s name, addresses, system, whether it is online, and the networks it routes for the tailnet. You reach them as you reach the local network: by short name (nas), full name (nas.<tailnet>.ts.net) or address, on any port, from your commands, server_command and connections; a network a device routes is reachable through it while it is online. status off: this Whombat isn’t on a tailnet (the person turns Tailscale on in Settings → This Whombat).',
+      'The other devices on the person’s Tailscale network (tailnet) this Whombat is on: each one’s name, addresses, system, whether it is online, and the networks it routes for the tailnet. You reach them as you reach the local network: by short name (nas), full name (nas.<tailnet>.ts.net) or address, on any port, from your commands, server_command and connections; a network a device routes is reachable through it while it is online. status off: this Whombat isn’t on a tailnet (the person turns Tailscale on in Settings → Network and access).',
     input: TailnetDevicesInput,
     output: TailnetDevicesOutput,
     requiredKey: null,

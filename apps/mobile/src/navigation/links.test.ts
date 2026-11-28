@@ -30,7 +30,7 @@ describe('web paths on the phone (AP-366)', () => {
     // Notes is in Memory; the keys are a page under What it may do (at their key).
     ['/burrow-hq/settings/agent?part=notes', 'whombat://settings/agent?part=memory'],
     ['/settings?tab=agent&part=keys&key=merge.main', 'whombat://settings/advanced/keys?key=merge.main'],
-    ['/settings?tab=agent&part=may', 'whombat://settings/agent?part=may'],
+    ['/settings?tab=agent&part=may', 'whombat://settings/may'],
     // Settings → the assistant → Council, where the live council card's link goes (council.md CNL-54).
     ['/settings?tab=agent&part=council', 'whombat://settings/agent?part=council'],
     ['/settings?tab=agent&part=ahead', 'whombat://settings/agent?part=ahead'],
@@ -41,9 +41,9 @@ describe('web paths on the phone (AP-366)', () => {
     ['/settings?tab=advanced&part=network', 'whombat://vault'],
     ['/settings?tab=advanced&part=schedules', 'whombat://automations'],
     ['/settings?tab=advanced&part=github', 'whombat://settings/connections/account/github'],
-    ['/settings?tab=advanced', 'whombat://settings/advanced'],
+    ['/settings?tab=advanced', 'whombat://settings'],
     ['/settings?tab=agent&part=Keys%20%3Cb%3E', 'whombat://settings/agent'],
-    ['/settings?tab=skills', 'whombat://skills'],
+    ['/settings?tab=skills', 'whombat://settings/skills'],
     ['/skills', 'whombat://skills'],
     // Channels, people's DMs and agents' pages are gone (OA-04, OA-09): no screen, the inbox.
     ['/c/general', 'whombat://inbox'],
@@ -59,8 +59,8 @@ describe('web paths on the phone (AP-366)', () => {
     ['/search', 'whombat://search'],
     // Settings and its tabs open the Settings tab's pages (settings-tab-android.md AP-2625); old tabs where the web sends them.
     ['/settings', 'whombat://settings'],
-    ['/settings?tab=usage', 'whombat://settings/agent?part=ai'],
-    ['/burrow-hq/settings?tab=appliance', 'whombat://settings/whombat'],
+    ['/settings?tab=usage', 'whombat://settings/ai'],
+    ['/burrow-hq/settings?tab=appliance', 'whombat://settings/status'],
     ['/settings?tab=notifications', 'whombat://settings/notifications'],
     // News and weather, a page of its own.
     ['/settings?tab=news', 'whombat://settings/news'],
@@ -69,9 +69,28 @@ describe('web paths on the phone (AP-366)', () => {
     ['/settings?part=notifications', 'whombat://settings/notifications'],
     ['/settings?part=prompts', 'whombat://settings/prompts'],
     ['/settings?tab=you&part=prompts', 'whombat://settings/prompts'],
-    ['/settings?tab=you&part=devices', 'whombat://settings/profile'],
-    ['/settings?tab=appliance&section=access', 'whombat://settings/agent?part=may'],
-    ['/settings?tab=appliance&section=devices', 'whombat://settings/profile'],
+    ['/settings?tab=you&part=devices', 'whombat://settings/security'],
+    ['/settings?tab=appliance&section=access', 'whombat://settings/may'],
+    ['/settings?tab=appliance&section=devices', 'whombat://settings/security'],
+    // The pages' own addresses (settings-pages.md), and a detail page on one.
+    ['/settings?tab=look', 'whombat://settings/look'],
+    ['/settings?tab=security', 'whombat://settings/security'],
+    ['/settings?tab=security&part=audit', 'whombat://log'],
+    ['/settings?tab=ai', 'whombat://settings/ai'],
+    ['/settings?tab=ai&part=machine', 'whombat://settings/advanced/ai'],
+    ['/settings?tab=may', 'whombat://settings/may'],
+    ['/settings?tab=assistant&part=council', 'whombat://settings/agent?part=council'],
+    ['/settings?tab=links', 'whombat://settings/links'],
+    ['/settings?tab=status', 'whombat://settings/status'],
+    ['/settings?tab=status&part=running', 'whombat://settings/advanced/running'],
+    ['/settings?tab=network', 'whombat://settings/network'],
+    ['/settings?tab=backups', 'whombat://settings/whombat/backups'],
+    ['/settings?tab=updates', 'whombat://settings/updates'],
+    ['/settings?tab=screens', 'whombat://settings/screen'],
+    ['/settings?tab=hardware', 'whombat://settings/hardware'],
+    ['/settings?tab=help', 'whombat://settings/help'],
+    ['/settings?tab=advanced&part=running', 'whombat://settings/advanced/running'],
+    ['/settings?tab=advanced&part=audit', 'whombat://log'],
     // Backups, and the Inbox's Finish and Try again of a bring back (backup-options.md BKO-28, BKO-34).
     ['/settings?tab=appliance&section=backups', 'whombat://settings/whombat/backups'],
     [

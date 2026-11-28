@@ -192,12 +192,12 @@ describe('a push about the Whombat itself (desk-display-android.md AP-3055)', ()
     expect(pushTapFallback('message')).toBe('inbox');
   });
 
-  it('a link to Settings → This Whombat opens it', () => {
+  it('a link to Settings → This Whombat opens How it’s doing', () => {
     expect(
       urlTarget('https://dev.whombat.com/settings?tab=appliance', ['https://dev.whombat.com']),
     ).toMatchObject({
       kind: 'app',
-      url: 'whombat://settings/whombat',
+      url: 'whombat://settings/status',
     });
   });
 });

@@ -1,6 +1,6 @@
 # You
 
-## Settings → You → Profile (`you.profile`)
+## Settings → Profile (`you.profile`)
 
 Your name, title and photo, and how Chat settles finished threads.
 
@@ -10,16 +10,16 @@ Your name, title and photo, and how Chat settles finished threads.
 - Change your theme, language or time zone — `me.updatePreferences` · change
 - Change your name and title — `me.updateProfile` · change
 
-## Settings → You → Notifications (`you.notifications`)
+## Settings → Notifications (`you.notifications`)
 
-What Whombat tells you about, by push and by email.
+What Whombat tells you about, by push and by email, and your quiet hours.
 
 - Choose how a conversation notifies you — `conversations.setNotify` · change
 - Choose which emails Whombat Link sends you — `link.mail.set` · change, always asks
 
-## Settings → You → Devices (`you.devices`)
+## Settings → Sign-in and security (`you.devices`)
 
-The phones and computers signed in, and your passkeys.
+The phones and computers signed in, your passkeys, and signing in a phone.
 
 - Add a passkey for this Whombat’s own address — `boxPasskey.register` · theirs: send them there
 - Stop sending pushes to a device — `devices.remove` · theirs: send them there
@@ -35,7 +35,7 @@ The phones and computers signed in, and your passkeys.
 - Save a recovery kit — `recovery.kit.register` · theirs: send them there
 - Make a new recovery kit — `recovery.kit.rotate` · theirs: send them there
 
-## Settings → You → Prompts (`you.prompts`)
+## Settings → Skills and prompts (`you.prompts`)
 
 The prompts you keep to use again, offered after / in Chat.
 

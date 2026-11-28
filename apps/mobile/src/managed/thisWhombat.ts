@@ -1,52 +1,52 @@
 /**
- * This Whombat on the phone in parts (this-whombat-sections-android.md AP-1240…AP-1255): what the Overview's lists are
- * made from (`overviewInput`, from what the screens read), where each NEEDS YOU step and each AT A GLANCE row goes on
- * the phone (Backups, Devices, About; the phone has no Agents’ access part), and a way into every part even
- * when nothing at a glance links to it. The lists and every word are the shared model's (`whombatOverview`,
- * `THIS_WHOMBAT_TEXT`, Whombat this-whombat-sections.md AP-1223…AP-1225). Pure.
+ * How it's doing on the phone (docs/decisions/settings-pages.md; this-whombat-sections-android.md AP-1241…AP-1245): what
+ * the shared Overview's lists are made from (`overviewInput`, from what the screens read), and where each NEEDS YOU step
+ * and each AT A GLANCE row goes now that This Whombat's parts are pages of Settings — Backups, Sign-in and security
+ * (your devices and passkeys), Updates and Help and about (the version and the licence, which Help and about shows). The
+ * lists and every word are the shared model's (`whombatOverview`, `THIS_WHOMBAT_TEXT`). Pure.
  */
 
-import { agentFallbackName } from '@whombat/client';
+import { agentFallbackName, settingsPageWords } from '@whombat/client';
 import {
   type PasskeySetupView,
   thisWhombatText,
   type WhombatAction,
+  type WhombatItem,
   type WhombatOverview,
   type WhombatOverviewInput,
-  type WhombatPart,
 } from '@whombat/client/managed';
 import type { ApplianceStatus, EndpointSummary } from '@whombat/client/session';
 
 type Dot = 'ok' | 'warn' | 'bad' | 'mut';
 
-/** Where on Devices a step lands (AP-1247). */
+/** Where on Sign-in and security a step lands (AP-1247). */
 export type DevicesAt = 'passkeys';
 
 /**
  * Where a NEEDS YOU button or an AT A GLANCE row goes: the recovery kit's flow, the passkey's touch for the backups
- * (run where it is tapped), or a part's screen.
+ * (run where it is tapped), or a page of Settings.
  */
 export type WhombatStep =
   | { to: 'kit'; params?: undefined }
   | { to: 'passkey'; params?: undefined }
   | { to: 'WhombatBackups'; params?: { setUp: true } }
-  | { to: 'Devices'; params?: { at: DevicesAt } }
-  | { to: 'WhombatAbout'; params?: undefined };
+  | { to: 'SettingsSecurity'; params?: { at: DevicesAt } }
+  | { to: 'SettingsUpdates'; params?: undefined }
+  | { to: 'SettingsHelp'; params?: undefined };
 
-/** The parts the phone has, after the Overview (AP-1240): the agent's access is the web's only. */
-export const PHONE_PARTS = ['backups', 'devices', 'about'] as const;
-export type PhonePart = (typeof PHONE_PARTS)[number];
-
-const isPhonePart = (part: WhombatPart): part is PhonePart =>
-  (PHONE_PARTS as readonly string[]).includes(part);
-
-/** A part's screen (AP-1240). */
-export function partStep(part: PhonePart): WhombatStep {
-  return part === 'backups'
-    ? { to: 'WhombatBackups' }
-    : part === 'devices'
-      ? { to: 'Devices' }
-      : { to: 'WhombatAbout' };
+/** The page an AT A GLANCE row opens: its part's, the update's Updates and the version's Help and about. */
+export function glanceStep(item: Pick<WhombatItem, 'key' | 'part'>): WhombatStep | null {
+  if (item.key === 'update') return { to: 'SettingsUpdates' };
+  if (item.key === 'version') return { to: 'SettingsHelp' };
+  switch (item.part) {
+    case 'backups':
+      return { to: 'WhombatBackups' };
+    case 'devices':
+      return { to: 'SettingsSecurity' };
+    default:
+      // The licence is Help and about's to show; the agent's access is the web's.
+      return null;
+  }
 }
 
 /**
@@ -62,7 +62,7 @@ export function actionStep(action: WhombatAction): WhombatStep {
     case 'saveKit':
       return { to: 'kit' };
     case 'openDevices':
-      return { to: 'Devices' };
+      return { to: 'SettingsSecurity' };
     case 'setUpPasskey':
       return { to: 'passkey' };
   }
@@ -125,10 +125,9 @@ export function needsRows(overview: WhombatOverview, locale?: string | null): Ne
   );
 }
 
-/** An AT A GLANCE row on the phone: a link to its part, read as its title and line. */
+/** An AT A GLANCE row on the phone: a link to the page it is about, read as its title and line. */
 export interface GlanceRow {
   key: string;
-  part: PhonePart;
   dot: Dot | null;
   title: string;
   meta: string | null;
@@ -137,39 +136,23 @@ export interface GlanceRow {
 }
 
 /**
- * The AT A GLANCE rows (AP-1244): the shared ones whose part the phone has, then — so every part stays one tap away —
- * a row named after each part nothing above links to (Backups while both its rows need you, Devices while the
- * devices can't be read).
+ * The AT A GLANCE rows (AP-1244): the shared ones the phone has a page for, each opening it. The update's row is named
+ * after Updates and the version's after Help and about, where they are now (the shared row says “About”).
  */
 export function glanceRows(overview: WhombatOverview, locale?: string | null): GlanceRow[] {
-  const { parts } = thisWhombatText(locale);
-  const rows: GlanceRow[] = [];
-  for (const item of overview.glance) {
-    if (!isPhonePart(item.part)) continue;
-    rows.push({
-      key: item.key,
-      part: item.part,
-      dot: item.dot,
-      title: item.title,
-      meta: item.meta ?? null,
-      label: glanceLabel(item.title, item.meta),
-      step: partStep(item.part),
-    });
-  }
-  for (const part of PHONE_PARTS)
-    if (!rows.some((r) => r.part === part)) {
-      const title = parts[part];
-      rows.push({
-        key: `part:${part}`,
-        part,
-        dot: null,
-        title,
-        meta: null,
-        label: title,
-        step: partStep(part),
-      });
-    }
-  return rows;
+  const pages = settingsPageWords('', locale);
+  return overview.glance.flatMap((item) => {
+    const step = glanceStep(item);
+    if (!step) return [];
+    const title =
+      step.to === 'SettingsUpdates'
+        ? pages.updates.title
+        : step.to === 'SettingsHelp'
+          ? pages.help.title
+          : item.title;
+    const meta = item.meta ?? null;
+    return [{ key: item.key, dot: item.dot, title, meta, label: glanceLabel(title, meta), step }];
+  });
 }
 
 /** A glance row's TalkBack name: its title and line (“Backed up, Last backup 3 hours ago”). */

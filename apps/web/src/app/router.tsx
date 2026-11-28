@@ -20,7 +20,7 @@
  *   /things/:thing                  a server, connection or device (`server:pve-02`; the things screens, AP-1258);
  *                                   /things/servers?view=guests every guest of every server, /things/servers otherwise
  *                                   → /servers with its query
- *   /skills                         → /settings?tab=skills (AP-2305, hermes-skills.md AP-5530)
+ *   /skills                         → /settings?tab=skills
  *   /done                           Everything Whombat did, with Undo (AP-1263)
  *   /protected                      What's protected: where each thing's data is copied, and restore tests
  *   /pr/:number                     ?repo=owner/name (several repos can have a PR #1; AP-496)  ?tab=files
@@ -43,15 +43,14 @@
  *   /reports/new                    a new report, ?draft=<id> the assistant's draft (its card's Edit)
  *   /reports/:reportId              one report (`tr_…`), ?sent=1 right after Send; the box's Inbox item and push open it
  *   /settings/whats-new             What's new: the plain-language changelog (docs/changelog.md)
- *   /settings/agent                 → /settings?tab=agent, `?part=` and `?key=` kept (the agent's link, AgentLink;
- *                                   AP-4922); its old Skills part → /settings?tab=skills (AP-5530)
- *   /settings                       the home (Often used, the five groups) · ?part=profile|notifications|… (You) ·
- *                                   ?tab=notifications · ?tab=agent [&part=] (AP-4923) ·
- *                                   ?tab=skills (AP-5530) · ?tab=ai
- *                                   · ?tab=connections [&connection=github|google|feedback] · ?tab=screen
- *                                   [&part=lock|night|talk] (the box's own screen) · ?tab=appliance (This
- *                                   Whombat; SS-01) [&section=backups|devices|access|about] (its parts, AP-1221); the
- *                                   tabs from before redirect (SS-02, `settingsRedirect`)
+ *   /settings/agent                 → the assistant's page, an older `?part=` and `?key=` landing where they are now
+ *                                   (the agent's link, AgentLink)
+ *   /settings                       the list of Settings' pages (docs/decisions/settings-pages.md) · ?tab=<page> one
+ *                                   page (Profile beside the list on a wide screen) · &part=<detail> a detail page
+ *                                   (Memory, Council, Running…) · ?tab=screens [&part=lock|night|talk] [&screen=] ·
+ *                                   ?tab=may [&key=] · ?tab=backups [&finish=restore|&restore=again] ·
+ *                                   ?tab=advanced&part=spend Usage; every older address redirects
+ *                                   (`settingsRedirect`)
  *   /settings/screens/:id/layout    a screen's layout editor (Whombat desk-display.md DK-143, AP-5950)
  *   /settings/feedback/new          ?step=reports|widget (New integration, AP-400)
  *   /settings/feedback/:id          ?step=install (right after Create) — an integration's page
@@ -83,18 +82,8 @@ import {
   useNavigate,
   useRouter,
 } from '@tanstack/react-router';
-import {
-  chatRedirectPath,
-  chatRoomsOf,
-  isAdvancedPart,
-  isAgentGroupPart,
-  isYouPart,
-  splitBurrowPath,
-  workPath,
-} from '@whombat/client';
+import { chatRedirectPath, chatRoomsOf, splitBurrowPath, workPath } from '@whombat/client';
 import type { ReactNode } from 'react';
-import { validateAgentKey, validateAgentPart } from '../features/agent/parts';
-import { validateScreenPart } from '../features/desk/screenTab';
 import { validateFeedbackIntegrationSearch, validateFeedbackNewSearch } from '../features/feedback/search';
 import {
   isTeamReportId,
@@ -108,10 +97,9 @@ import { chooseBurrow } from './routing/currentBurrow';
 import { useSearchUpdate } from './routing/navigation';
 import { useOpenBurrow } from './routing/openBurrow';
 import {
-  currentSettingsTab,
-  currentWhombatPart,
+  currentSettingsPage,
+  isUsageAddress,
   overviewGoneHref,
-  settingsHome,
   settingsRedirect,
   validateAutomationsSearch,
   validateBranchSearch,
@@ -346,7 +334,7 @@ const connectAiRoute = createRoute({
 });
 
 /**
- * `/mobile`: with a Whombat open it is Settings → Phone app, inside the app (settings-phone-link.md SPL-23); its own page
+ * `/mobile`: with a Whombat open it is Settings → Sign-in and security → Phone app, inside the app; its own page
  * in the sign-in frame stays for where there is none (fixture mode signed out, the self-hosted server; ManagedRoot has
  * its own for a box's account without a Whombat open).
  */
@@ -355,7 +343,7 @@ const mobileRoute = createRoute({
   path: '/mobile',
   beforeLoad: ({ context }) => {
     if (context.services.managed)
-      throw redirect({ to: '/settings', search: { tab: 'phone' }, replace: true } as never);
+      throw redirect({ to: '/settings', search: { tab: 'security', part: 'phone' }, replace: true } as never);
   },
   component: withScreens([MobileInfoPage], function MobileRoute() {
     return <MobileInfoPage />;
@@ -718,9 +706,8 @@ const thingRoute = createRoute({
 });
 
 /**
- * Skills was a page of its own (AP-1261), then a Settings tab (Whombat all-skills.md SK-16, AP-2305), the agent's in
- * Settings → Agent (one-agent.md AP-4922), and is Settings' own tab again (hermes-skills.md HSK-12, AP-5530): old links,
- * bookmarks and the phone's text open it there, anchor kept.
+ * Skills was a page of its own before it was Settings': old links, bookmarks and the phone's text open Settings →
+ * Skills and prompts, anchor kept.
  */
 const skillsRoute = createRoute({
   getParentRoute: () => burrowRoute,
@@ -728,7 +715,7 @@ const skillsRoute = createRoute({
   beforeLoad: ({ location }) => {
     throw redirect({
       to: '/settings',
-      search: { tab: 'advanced', part: 'skills' },
+      search: { tab: 'skills' },
       hash: location.hash,
       replace: true,
     } as never);
@@ -812,7 +799,7 @@ const deploysRoute = createRoute({
   }),
 });
 
-/** What's new (`/settings/whats-new`): the plain-language changelog, from This Whombat → About and the notice after an update. */
+/** What's new (`/settings/whats-new`): the plain-language changelog, from Help and about and the notice after an update. */
 const whatsNewRoute = createRoute({
   getParentRoute: () => burrowRoute,
   path: 'settings/whats-new',
@@ -822,28 +809,19 @@ const whatsNewRoute = createRoute({
 });
 
 /**
- * The agent's own address (`AgentLink`, `/settings/agent`): Settings → Agent, a part (`?part=`) and a key row (`?key=`,
- * a skill's “Turn on …”) kept (one-agent.md AP-4922).
+ * The agent's own address (`AgentLink`, `/settings/agent`): Settings → the assistant's page; an older part (`?part=`)
+ * lands where it is now, a key row (`?key=`, a skill's “Turn on …”) kept on What it may do.
  */
 const settingsAgentRoute = createRoute({
   getParentRoute: () => burrowRoute,
   path: 'settings/agent',
   beforeLoad: ({ location }) => {
     const search = location.search as Record<string, unknown>;
-    // Skills was one of its parts: it is Settings' own tab again (AP-5530).
-    if (search.part === 'skills')
-      throw redirect({
-        to: '/settings',
-        search: { tab: 'advanced', part: 'skills' },
-        replace: true,
-      } as never);
-    const part = validateAgentPart(search.part);
-    const key = validateAgentKey(search.key);
-    throw redirect({
-      to: '/settings',
-      search: { tab: 'agent', ...(part ? { part } : {}), ...(key ? { key } : {}) },
-      replace: true,
-    } as never);
+    // Its parts land where they are now, as the older Settings → Agent addresses do.
+    const next = settingsRedirect(
+      validateSettingsSearch({ tab: 'agent', part: search.part, key: search.key }),
+    ) ?? { to: '/settings', search: { tab: 'assistant' } };
+    throw redirect({ to: next.to, search: next.search, hash: next.hash, replace: true } as never);
   },
 });
 
@@ -900,8 +878,8 @@ const settingsRoute = createRoute({
   getParentRoute: () => burrowRoute,
   path: 'settings',
   validateSearch: validateSettingsSearch,
-  // The tabs from before SS-01 open where their content is now, in place of the old entry (SS-02); the Vault was a
-  // Settings tab too: its links (agents' messages, older clients) open its page (AP-671).
+  // Older Settings addresses (the server's links, older apps, bookmarks) open the page their setting is on now, in
+  // place of the old entry; what left Settings (the Vault, Connections' pages) opens its own place.
   beforeLoad: ({ search, location }) => {
     const next = settingsRedirect(search, location.hash);
     if (next) throw redirect({ to: next.to, search: next.search, hash: next.hash, replace: true } as never);
@@ -909,48 +887,23 @@ const settingsRoute = createRoute({
   component: withScreens([SettingsScreen], function SettingsRoute() {
     const burrow = useOpenBurrow();
     const search = settingsRoute.useSearch();
-    const { tab, section, part, key, screen } = search;
-    const hash = useLocation({ select: (l) => l.hash });
     const navigate = useNavigate();
     const updateSearch = useSearchUpdate();
-    const current = currentSettingsTab(tab);
-    const whombatPart = currentWhombatPart(section);
     return (
       <SettingsScreen
         burrow={burrow}
-        home={settingsHome(search, hash)}
-        tab={current}
-        youPart={current === 'you' && isYouPart(part) ? part : undefined}
-        agentPart={current === 'agent' && isAgentGroupPart(part) ? part : undefined}
-        advancedPart={current === 'advanced' && isAdvancedPart(part) ? part : undefined}
-        // A part's address is replaced, like the tabs'.
-        // You's first part stays named: `/settings` alone is the home.
-        onPartChange={(next) =>
-          void updateSearch((s) => ({ tab: s.tab, part: next === 'profile' && s.tab ? undefined : next }), {
-            replace: true,
-          })
-        }
-        agentKey={key}
-        section={whombatPart}
-        // This Whombat's parts (this-whombat-sections.md AP-1221, AP-1233): the address is replaced, the hash only kept
-        // when a step asks for a place in the part (“Set up backups” → `#set-up`).
-        onSectionChange={(next, hash) =>
-          void updateSearch((s) => ({ tab: s.tab, section: next === 'overview' ? undefined : next }), {
-            replace: true,
-            hash,
-          })
-        }
-        screenPart={
-          current === 'appliance' && whombatPart === 'screen' ? validateScreenPart(part) : undefined
-        }
-        // Screen's parts: the address is replaced, as This Whombat's.
+        page={currentSettingsPage(search.tab)}
+        usage={isUsageAddress(search)}
+        part={search.part}
+        agentKey={search.key}
+        screen={search.screen}
+        // Screens' parts: the address is replaced.
         onScreenPartChange={(next) =>
           void updateSearch((s) => ({ ...s, part: next === 'shows' || next === 'bar' ? undefined : next }), {
             replace: true,
           })
         }
-        // Screens (3.6): a screen's page is a step the browser's Back undoes; the editor a page of its own.
-        {...(screen ? { screen } : {})}
+        // A screen's page is a step the browser's Back undoes; the editor a page of its own.
         onScreenChange={(next) => void updateSearch((s) => ({ ...s, screen: next, part: undefined }))}
         onEditLayout={(next) =>
           void navigate({ to: '/settings/screens/$id/layout', params: { id: next } } as never)
@@ -983,7 +936,7 @@ const screenLayoutRoute = createRoute({
         key={id}
         burrow={burrow}
         id={id}
-        onBack={() => void navigate({ to: '/settings', search: { tab: 'screen' } } as never)}
+        onBack={() => void navigate({ to: '/settings', search: { tab: 'screens' } } as never)}
       />
     );
   }),

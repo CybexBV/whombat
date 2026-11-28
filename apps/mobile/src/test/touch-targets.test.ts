@@ -30,9 +30,14 @@ const FILES: Record<string, number> = {
   'src/screens/ExposureScreen.tsx': 2,
   'src/screens/PlanScreen.tsx': 2,
   'src/screens/RunActivity.tsx': 2,
-  // The Settings tab (settings-tab-android.md AP-2622): built from the places' rows (ui/place.tsx) since the final
-  // design (final-settings-vault-files-usage.md).
-  'src/settings/SettingsScreen.tsx': 0,
+  // The Settings tab (settings-pages.md): the places' rows (ui/place.tsx), and the search field's Clear at the shell's
+  // target (`SHELL_TARGET`).
+  'src/settings/SettingsScreen.tsx': 1,
+  // The Settings pages: Row, LinkRow, Button and the parts they hold.
+  'src/settings/SettingsPages.tsx': 0,
+  'src/settings/WhombatPages.tsx': 0,
+  'src/managed/WhombatPageParts.tsx': 0,
+  'src/managed/OwnAddressCard.tsx': 0,
   // The final places' row (Settings, Vault, Files): 64dp and more.
   'src/ui/place.tsx': 1,
   // A face to poke (a new chat's, 44dp): play, not a control, padded to 44dp when smaller.
@@ -105,7 +110,7 @@ const FILES: Record<string, number> = {
   'src/screens/agent/NotesSection.tsx': 0,
   'src/screens/agent/NameAndFacePart.tsx': 1,
   'src/screens/agent/MayPart.tsx': 1,
-  'src/settings/AdvancedScreens.tsx': 0,
+  'src/settings/AssistantPages.tsx': 0,
   'src/screens/PullRequestScreen.tsx': 0,
   'src/screens/PullRequestFileScreen.tsx': 0,
   'src/ui/keyRows.tsx': 0,
@@ -160,7 +165,6 @@ const FILES: Record<string, number> = {
   // a diagnostics part's checkbox row (44dp min) on About, the invitation's “as owner” checkbox (44dp min) on Devices &
   // owners; NEEDS YOU's buttons, Backups and the rest are Button and Row.
   'src/managed/ui.tsx': 1,
-  'src/managed/WhombatScreen.tsx': 0,
   // The desk screen (desk-display-android.md AP-3057): SCREEN, its sheets and the unlock request are Button (44dp), the
   // segmented control, 44dp switches and the clock fields (44dp), as Settings → Notifications' quiet hours. + a voice
   // under Talk (AP-3425): its 56dp radio row beside its 44dp Listen button.
@@ -200,7 +204,8 @@ const FILES: Record<string, number> = {
   'src/managed/BluetoothSection.tsx': 2,
   'src/managed/BluetoothSheet.tsx': 1,
   'src/managed/WhombatBackupsScreen.tsx': 0,
-  'src/managed/WhombatAboutScreen.tsx': 1,
+  // DIAGNOSTICS on Help and about: a part's checkbox row (44dp min).
+  'src/managed/DiagnosticsCard.tsx': 1,
   // REMOTE HELP on About (app remote-help.md AP-4479): a step's 44dp Show; the rest is Button, the radio cards, the
   // segmented control and the sheet.
   'src/managed/RemoteHelpSection.tsx': 1,

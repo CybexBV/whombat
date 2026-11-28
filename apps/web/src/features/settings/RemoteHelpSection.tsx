@@ -33,7 +33,7 @@ const W = REMOTE_HELP_WORDS;
 const T = REMOTE_HELP_TEXT;
 
 /**
- * Settings → This Whombat → About → REMOTE HELP (Whombat remote-help.md RH-01…RH-12; app remote-help.md AP-4448…),
+ * Settings → Help and about → REMOTE HELP (Whombat remote-help.md RH-01…RH-12; app remote-help.md AP-4448…),
  * above DIAGNOSTICS. Off: how much (Look, Look and fix as radio cards), for how long (a segmented control,
  * Forever only on a test Whombat), “Turn on remote help” and the passkey hint; the confirmation is the passkey, or a
  * dialog for someone without one. On: the state line with Stop, the help code a customer box needs, who is connected.

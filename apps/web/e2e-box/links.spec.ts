@@ -7,7 +7,7 @@ import { anotherBrowser, fake, inTheApp, setUp } from './support';
 
 test('a QR code adds your own second device', async ({ page }) => {
   await setUp(page);
-  await page.goto('/settings?tab=appliance&section=devices');
+  await page.goto('/settings?tab=security');
   await page.getByRole('button', { name: 'Show QR code' }).click();
   const panel = page.getByTestId('device-link');
   await expect(panel.getByRole('img', { name: 'QR code that adds a device to your account' })).toBeVisible();

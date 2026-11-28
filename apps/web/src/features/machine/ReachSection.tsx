@@ -1,5 +1,5 @@
 /**
- * Settings → This Whombat → About → REACH (Whombat docs/decisions/whombat-link.md LNK-42, LNK-06; one-environment.md):
+ * Settings → Network and access → REACH (Whombat docs/decisions/whombat-link.md LNK-42, LNK-06; one-environment.md):
  * how this Whombat is reached, one row each, in the installer's words — Easy · Whombat Link in plain words (off with
  * the offer sentence, what it gives and Turn on; starting with the code and “Open app.whombat.com/link and enter
  * ABCD-EFGH”, asked again until it is on; on with Turn off, asked once; ending or ended with what still works), its
@@ -30,7 +30,7 @@ import { type Reach, useNow, useReach } from './useReach';
 const T = REACH_TEXT;
 const C = REACH_CHOICE_TEXT;
 
-/** REACH, on a box's session; nothing on a box before Link. `onTailscale` opens the Overview's TAILSCALE. */
+/** REACH, on a box's session; nothing on a box before Link. `onTailscale` goes to TAILSCALE, further down the page. */
 export function ReachSection({ onTailscale }: { onTailscale?: () => void }) {
   const { session } = useAppServices();
   const reach = useReach(session);

@@ -3,7 +3,7 @@ import { MOBILE_TEXT, MobilePage, SeeDevicesLink, usePhoneAppSources } from '../
 
 /**
  * `/mobile` where it keeps its own page: signed out of a Whombat (fixture mode, the self-hosted server), sign a phone in
- * by QR code and get the app (AP-521). With a Whombat open the route sends the person to Settings → Phone app, inside
+ * by QR code and get the app (AP-521). With a Whombat open the route sends the person to Settings → Sign-in and security → Phone app, inside
  * the app (settings-phone-link.md SPL-23). Back returns to the page the person came from, or to the start when they
  * opened this address directly.
  */

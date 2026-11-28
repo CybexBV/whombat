@@ -1,0 +1,109 @@
+import { describe, expect, it } from 'vitest';
+import {
+  matchSettingsPages,
+  olderSettingsPlace,
+  SETTINGS_PAGE_IDS,
+  SETTINGS_PAGE_LIST,
+  settingsDetailsHere,
+  settingsDetailWords,
+  settingsHeadingWords,
+  settingsPagesHere,
+  settingsPageWords,
+} from './settingsPages';
+
+describe('Settings as one list of pages', () => {
+  it('puts every page under one heading, in order', () => {
+    expect(SETTINGS_PAGE_LIST.map((p) => p.heading)).toEqual([
+      ...Array(4).fill('you'),
+      ...Array(4).fill('assistant'),
+      ...Array(2).fill('connected'),
+      ...Array(8).fill('whombat'),
+    ]);
+    expect(new Set(SETTINGS_PAGE_IDS).size).toBe(SETTINGS_PAGE_IDS.length);
+    expect(settingsHeadingWords('neo').assistant).toBe('Neo');
+  });
+
+  it('names every page in English and Dutch, the assistant by its name', () => {
+    for (const locale of ['en', 'nl']) {
+      const words = settingsPageWords('neo', locale);
+      for (const id of SETTINGS_PAGE_IDS) {
+        expect(words[id].title).not.toMatch(/settings\.page|\{/);
+        expect(words[id].line).not.toBe('');
+        expect(words[id].terms).not.toBe('');
+      }
+      expect(words.assistant.title).toBe('Neo');
+      expect(words.may.title).toContain('Neo');
+      for (const d of Object.values(settingsDetailWords('neo', locale))) expect(d.title).not.toMatch(/\{/);
+    }
+  });
+
+  it('leaves out what a Whombat doesn’t have', () => {
+    const all = settingsPagesHere({ managed: true, news: true, screens: true });
+    expect(all).toEqual([...SETTINGS_PAGE_IDS]);
+    const fewer = settingsPagesHere({ managed: false, news: false, screens: false });
+    expect(fewer).not.toContain('links');
+    expect(fewer).not.toContain('news');
+    expect(fewer).not.toContain('screens');
+    expect(settingsDetailsHere('assistant', { looksAhead: false })).toEqual(['memory', 'council']);
+    expect(settingsDetailsHere('status', { services: false })).toEqual([]);
+  });
+
+  it('finds pages by their old names too', () => {
+    const words = settingsPageWords('Dusty');
+    const find = (q: string) => matchSettingsPages(SETTINGS_PAGE_IDS, words, q);
+    expect(find('tailscale')).toEqual(['network']);
+    expect(find('wifi')).toEqual(['network']);
+    expect(find('passkeys')).toEqual(['security']);
+    expect(find('dark')).toEqual(['look']);
+    expect(find('advanced')).toEqual(expect.arrayContaining(['ai', 'skills']));
+    expect(find('')).toHaveLength(SETTINGS_PAGE_IDS.length);
+    expect(find('nothing-like-this')).toEqual([]);
+    expect(matchSettingsPages(SETTINGS_PAGE_IDS, settingsPageWords('Dusty', 'nl'), 'stille uren')).toEqual([
+      'notifications',
+    ]);
+  });
+
+  it('sends every older address to its page', () => {
+    expect(olderSettingsPlace({ part: 'devices', hash: 'passkeys' })).toEqual({
+      page: 'security',
+      hash: 'passkeys',
+    });
+    expect(olderSettingsPlace({ part: 'prompts' })).toEqual({ page: 'skills', hash: 'prompts' });
+    expect(olderSettingsPlace({ tab: 'agent', part: 'notes' })).toEqual({
+      page: 'assistant',
+      part: 'memory',
+    });
+    expect(olderSettingsPlace({ tab: 'agent', part: 'model' })).toEqual({ page: 'ai', hash: 'model' });
+    expect(olderSettingsPlace({ tab: 'appliance' })).toEqual({ page: 'status' });
+    expect(olderSettingsPlace({ tab: 'appliance', hash: 'tailscale' })).toEqual({
+      page: 'network',
+      hash: 'tailscale',
+    });
+    expect(olderSettingsPlace({ tab: 'appliance', section: 'about' })).toEqual({ page: 'updates' });
+    expect(olderSettingsPlace({ tab: 'appliance', section: 'about', hash: 'hardware' })).toEqual({
+      page: 'hardware',
+      hash: 'hardware',
+    });
+    expect(olderSettingsPlace({ tab: 'appliance', section: 'backups', hash: 'set-up' })).toEqual({
+      page: 'backups',
+      hash: 'set-up',
+    });
+    expect(olderSettingsPlace({ tab: 'appliance', section: 'screen' })).toEqual({ page: 'screens' });
+    expect(olderSettingsPlace({ tab: 'advanced' })).toBe('home');
+    expect(olderSettingsPlace({ tab: 'advanced', part: 'audit' })).toEqual({
+      page: 'security',
+      part: 'audit',
+    });
+    expect(olderSettingsPlace({ tab: 'advanced', part: 'ai' })).toEqual({ page: 'ai', part: 'machine' });
+    expect(olderSettingsPlace({ tab: 'advanced', part: 'network' })).toEqual({
+      page: 'may',
+      hash: 'local-network',
+    });
+    // Usage, GitHub and the schedules are places of their own: the caller keeps or sends them.
+    expect(olderSettingsPlace({ tab: 'advanced', part: 'spend' })).toBeNull();
+    expect(olderSettingsPlace({ tab: 'advanced', part: 'github' })).toBeNull();
+    expect(olderSettingsPlace({ tab: 'phone' })).toEqual({ page: 'security', part: 'phone' });
+    // A current page isn't an older address.
+    expect(olderSettingsPlace({ tab: 'network' })).toBeNull();
+  });
+});

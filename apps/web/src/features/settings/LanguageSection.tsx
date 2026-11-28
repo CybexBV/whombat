@@ -8,7 +8,7 @@
  * choice it would drop, and a save the box answered without the language counts as not saved.
  *
  * Switching to Dutch never turns on the Dutch voice: it has a licence of its own the person agrees to in Settings →
- * This Whombat. Where the box offers it and it is off, a quiet note says where to find it.
+ * Voice and devices. Where the box offers it and it is off, a quiet note says where to find it.
  */
 import { Link } from '@tanstack/react-router';
 import { queryKeys } from '@whombat/client/query';
@@ -107,7 +107,12 @@ export function LanguageSection({ burrow }: { burrow: string }) {
   };
 
   return (
-    <section className={styles.section} aria-labelledby={`${ids}-label`} data-section="language">
+    <section
+      className={styles.section}
+      aria-labelledby={`${ids}-label`}
+      id="language"
+      data-section="language"
+    >
       <SectionLabel as="h2" id={`${ids}-label`}>
         {t('settings.language.section')}
       </SectionLabel>
@@ -153,7 +158,7 @@ export function LanguageSection({ burrow }: { burrow: string }) {
 
 /**
  * The gentle note after choosing Dutch: the box can speak Dutch too, turned on (and its licence agreed to) in Settings
- * → This Whombat. Shown only where the box offers the Dutch voice and it is off; it never turns anything on.
+ * → Voice and devices. Shown only where the box offers the Dutch voice and it is off; it never turns anything on.
  */
 function DutchVoiceNote() {
   const { t } = useWebI18n();
@@ -164,7 +169,7 @@ function DutchVoiceNote() {
   return (
     <p className={styles.sectionNote} role="status" data-dutch-voice-note="">
       {t('settings.language.voiceNote')}{' '}
-      <Link to="/settings" search={{ tab: 'appliance' } as never}>
+      <Link to="/settings" search={{ tab: 'hardware' } as never}>
         {t('settings.language.voiceLink')}
       </Link>
     </p>

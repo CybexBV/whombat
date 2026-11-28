@@ -2,7 +2,7 @@
  * The AI pages in the assistant shell (docs/decisions/less-is-more.md AP-1780…AP-1788; Whombat settings-groups.md)
  * against the fixture world: Mara with her assistant Neo, signed in to Claude Code with her Max
  * subscription (62 % of its 5-hour window) and to ChatGPT with an API key. Neo's AI sign-in: a row per provider with its
- * sign-in and its usage. Advanced → AI on this Whombat: one line for what is on this Whombat (folded unless something
+ * sign-in and its usage. AI and model → AI on this Whombat: one line for what is on this Whombat (folded unless something
  * needs her; Claude Code the one client, ChatGPT needs none, chatgpt-no-client.md AP-5614). Advanced → Spend: the spend
  * without the crew, and nobody else's usage (one-person.md AP-5693).
  */
@@ -77,9 +77,9 @@ function world({ ai, setup = READY, clients, usage, refresh = [] }: WorldOptions
 
 const signIns = () => screen.findByRole('region', { name: 'YOUR AI SIGN-INS' });
 
-/** The assistant's AI sign-in, and Advanced → AI on this Whombat. */
-const SIGN_INS = '/settings?tab=agent&part=ai';
-const ON_THIS_WHOMBAT = '/settings?tab=advanced&part=ai';
+/** The assistant's AI sign-in, and AI and model → AI on this Whombat. */
+const SIGN_INS = '/settings?tab=ai';
+const ON_THIS_WHOMBAT = '/settings?tab=ai&part=machine';
 
 /** A provider's row in the sign-ins: the row around its name, once the sign-ins are read. */
 async function rowOf(region: HTMLElement, name: string): Promise<HTMLElement> {
@@ -120,7 +120,7 @@ describe('Settings → the AI sign-in and AI on this Whombat in the assistant sh
     expect(screen.queryByRole('navigation', { name: 'Sections' })).toBeNull();
     expect(screen.queryByRole('heading', { level: 2, name: 'Accounts' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Settings → Connections → GitHub' })).toBeNull();
-    // The old anchors still land here; what is on this Whombat and Spend are Advanced's.
+    // The old anchors still land here; what is on this Whombat is a detail page, and Spend is Usage.
     expect(document.getElementById('accounts')).toBeTruthy();
     expect(document.getElementById('usage')).toBeTruthy();
     expect(document.getElementById('clients')).toBeNull();
@@ -180,7 +180,7 @@ describe('Settings → the AI sign-in and AI on this Whombat in the assistant sh
     expect(within(fold).getAllByRole('button', { name: 'Install' })).toHaveLength(1);
     first.unmount();
 
-    // The old #clients link lands on Advanced → AI on this Whombat, opened.
+    // The old #clients link lands on AI and model → AI on this Whombat, opened.
     const app = renderApp('/settings?tab=ai#clients', world().services);
     const linked = await screen.findByRole('region', { name: 'On this Whombat' });
     expect(app.location()).toBe(ON_THIS_WHOMBAT);

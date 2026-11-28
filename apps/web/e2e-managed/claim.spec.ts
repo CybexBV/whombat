@@ -80,7 +80,7 @@ test('no kit is a quiet row in Settings; “Make a kit” makes one for a box wi
   await expect(page.getByText('Recovery kit not saved')).toHaveCount(0);
   // The kit's row is for a Whombat from before the passkey; on a newer one the passkey holds the backups' key.
   await fake(page, 'beforePasskey', c.device);
-  await page.goto('/settings?tab=appliance&section=backups');
+  await page.goto('/settings?tab=backups');
   const kit = page.getByRole('region', { name: 'RECOVERY KIT' });
   await expect(kit.getByText('No recovery kit')).toBeVisible();
   await expect(kit.getByText('your Whombat’s screen lets a device in', { exact: false })).toBeVisible();

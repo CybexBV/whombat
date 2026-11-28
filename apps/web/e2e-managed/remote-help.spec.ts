@@ -12,7 +12,8 @@ import { type CDPSession, expect, type Page, test } from '@playwright/test';
 import { claimAndSaveKit, fake, fresh, signIn } from './support';
 
 const SHOTS = process.env.RH_SHOTS ?? '';
-const about = '/settings?tab=appliance&section=about';
+/** Settings → Help and about, where remote help is. */
+const help = '/settings?tab=help';
 
 interface Snapshot {
   grant: { level: string; until: string | null; helpCode: string | null } | null;
@@ -71,7 +72,7 @@ test('a test Whombat: look and fix until stopped, what Support did, the command 
 }) => {
   test.setTimeout(120_000);
   const c = await setup(page);
-  await page.goto(about);
+  await page.goto(help);
   const card = page.getByRole('region', { name: 'Remote help' });
   await expect(card.getByText('Nobody can get in while this is off.', { exact: false })).toBeVisible({
     timeout: 20_000,
@@ -141,13 +142,13 @@ test('a customer box: a passkey confirms it, the help code, and Look stops at wh
   test.setTimeout(120_000);
   const c = await setup(page);
   await authenticator(page);
-  await page.goto('/settings?tab=appliance&section=devices');
+  await page.goto('/settings?tab=security');
   const passkeys = page.getByRole('region', { name: 'PASSKEYS' });
   await passkeys.getByRole('button', { name: 'Set up my passkey', exact: true }).click();
   await expect(passkeys).toContainText('Your passkey is ready');
   await fake(page, 'remoteHelpBox', c.device, { environment: 'prod' });
 
-  await page.goto(about);
+  await page.goto(help);
   const card = page.getByRole('region', { name: 'Remote help' });
   await expect(card.getByText('You’ll confirm with your passkey.')).toBeVisible({ timeout: 20_000 });
   // No Forever on a customer box (RH-03).
@@ -177,7 +178,7 @@ test('a customer box: a passkey confirms it, the help code, and Look stops at wh
 test('a box without a support key says remote help isn’t available yet', async ({ page }) => {
   const c = await setup(page);
   await fake(page, 'remoteHelpBox', c.device, { available: false });
-  await page.goto(about);
+  await page.goto(help);
   const card = page.getByRole('region', { name: 'Remote help' });
   await expect(card.getByText('Remote help isn’t available on this Whombat yet.')).toBeVisible({
     timeout: 20_000,
