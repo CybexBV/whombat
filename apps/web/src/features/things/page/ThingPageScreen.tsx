@@ -21,7 +21,6 @@
 import { keepPreviousData, useQueryClient } from '@tanstack/react-query';
 import {
   ApiError,
-  connectionCard,
   headFacts,
   holdSaysBadge,
   holdView,
@@ -38,6 +37,7 @@ import {
   thingButtonView,
   thingGlyph,
   thingMark,
+  thingPageCard,
   thingPageIsLive,
   thingRefreshMs,
   thingSubject,
@@ -255,7 +255,7 @@ export function ThingPageScreen({ burrow, thing }: ThingPageScreenProps) {
     ) : early ? (
       <>
         <EarlyHead head={early} />
-        <DustyCard card={pageCard(early)} />
+        <DustyCard card={thingPageCard(early)} />
         <div role="status" aria-busy="true" aria-label="Loading" style={{ display: 'grid', gap: 18 }}>
           <Skeleton height={20} />
           <Skeleton height={108} />
@@ -292,7 +292,7 @@ export function ThingPageScreen({ burrow, thing }: ThingPageScreenProps) {
           stateInHold={!!hold && holdSaysBadge(page)}
         />
         {hold ? <HoldLine view={hold} onEnd={() => void keepQuiet.end()} busy={keepQuiet.busy} /> : null}
-        <DustyCard card={pageCard(page)} />
+        <DustyCard card={thingPageCard(page)} />
         {query.error && !query.isPlaceholderData ? (
           // A refresh failed: the saved page stays, its status and problems with it; its controls may have changed.
           <ReadNote
@@ -415,11 +415,6 @@ export function ThingPageScreen({ burrow, thing }: ThingPageScreenProps) {
       <ThingButtonQuestion buttons={buttons} />
     </div>
   );
-}
-
-/** Dusty's card under the head: a connection's only (a device has no picture of its own). */
-function pageCard(thing: Pick<ThingPage, 'kind' | 'catalogId'> & { logo?: ThingPage['logo'] }) {
-  return thing.kind === 'connection' ? connectionCard(thing) : null;
 }
 
 /**

@@ -57,3 +57,12 @@ export function connectionCard(connection: {
   if (logo) return { card: 'screen', mark: logo };
   return catalogId && isBrandMark(catalogId) ? { card: 'screen', mark: catalogId } : null;
 }
+
+/** The card under a thing page's head: a connection's (a device has no picture of its own; a server has its page). */
+export function thingPageCard(thing: {
+  kind: string;
+  catalogId?: string | null | undefined;
+  logo?: MarkLike | null | undefined;
+}): ThingCard | null {
+  return thing.kind === 'connection' ? connectionCard(thing) : null;
+}

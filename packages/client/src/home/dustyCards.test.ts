@@ -1,6 +1,6 @@
 import { CATALOG_IDS, HostServerPlatform } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { connectionCard, serverCard } from './dustyCards';
+import { connectionCard, serverCard, thingPageCard } from './dustyCards';
 
 describe('a server’s card', () => {
   it('follows its platform', () => {
@@ -63,5 +63,15 @@ describe('a connection’s card', () => {
     expect(connectionCard({ catalogId: 'whombat_servers' })).toBeNull();
     expect(connectionCard({ catalogId: 'not_in_this_catalog' })).toBeNull();
     expect(connectionCard({ catalogId: null })).toBeNull();
+  });
+});
+
+describe('a thing page’s card', () => {
+  it('is a connection’s, never a device’s', () => {
+    expect(thingPageCard({ kind: 'connection', catalogId: 'plex' })).toEqual({
+      card: 'screen',
+      mark: 'plex',
+    });
+    expect(thingPageCard({ kind: 'device', catalogId: 'homeassistant' })).toBeNull();
   });
 });
