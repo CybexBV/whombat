@@ -10,7 +10,7 @@
 
 import { useIsFocused } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
-import { agentFaceOf, matchSettingsPages, settingsListWords, settingsPageWords } from '@whombat/client';
+import { matchSettingsPages, settingsListWords, settingsPageWords } from '@whombat/client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshControl, ScrollView, TextInput, View } from 'react-native';
 import { PersonAvatar, WhombatAvatar } from '../avatars/Avatars';
@@ -234,7 +234,7 @@ export function SettingsScreen() {
                   icon={row.page === 'assistant' || row.page === 'profile' ? undefined : PAGE_ICONS[row.page]}
                   mark={
                     row.page === 'assistant' ? (
-                      <WhombatAvatar face={agentFaceOf(agent)} size={28} />
+                      <WhombatAvatar size={28} />
                     ) : row.page === 'profile' ? (
                       <PersonAvatar person={bootstrap.me} size={28} />
                     ) : undefined

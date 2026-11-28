@@ -1,6 +1,6 @@
 /**
  * Settings → the assistant by its name (docs/decisions/settings-pages.md): one page you
- * scroll, no tabs. Under “‹ Settings”, its face and name, then Name and face, then a row each for Memory (what it
+ * scroll, no tabs. Under “‹ Settings”, its picture and name, then Name and way of talking, then a row each for Memory (what it
  * remembers about you and the notes it reads in every chat), Looks ahead (what it checks on your calendar and mail, on a
  * Whombat that has it) and Council (who sits on the councils it asks), each opening its own page under “‹ {Name}”.
  * `whombat://settings/agent` opens it, `?part=council` one of those pages; an older part opens where it is now (the AI
@@ -11,7 +11,7 @@
 
 import { StackActions } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { agentFaceOf, hasLooksAhead, settingsDetailWords, settingsListWords } from '@whombat/client';
+import { hasLooksAhead, settingsDetailWords, settingsListWords } from '@whombat/client';
 import { useAgent, useSessionProtocol } from '@whombat/client/react';
 import { agentStatusCopy } from '@whombat/core';
 import { useEffect, useRef } from 'react';
@@ -136,7 +136,7 @@ function AssistantPage({ looksAhead }: { looksAhead: boolean }) {
       <View
         style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 22, paddingTop: 2 }}
       >
-        <WhombatAvatar face={agentFaceOf(agent)} size={56} crop="bust" label={agent.name} />
+        <WhombatAvatar size={56} crop="bust" label={agent.name} />
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
           <Text
             size={25}

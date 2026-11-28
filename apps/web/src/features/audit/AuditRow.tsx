@@ -1,5 +1,5 @@
 import { WhombatAvatar } from '@whombat/avatars/react';
-import { agentFaceOf, appPath } from '@whombat/client';
+import { appPath } from '@whombat/client';
 import type { AuditDisplayContext, AuditEvent, AuditTone, Principal } from '@whombat/core';
 import { auditFields, auditLinkLabel, auditMeta, auditPill, auditTag, formatClock } from '@whombat/core';
 import { vaultAuditDetailText } from '@whombat/core/vault';
@@ -39,7 +39,7 @@ export function AuditRow({ event, actor, ctx, open, onToggle, onNavigate }: Audi
       <button type="button" className={styles.row} onClick={onToggle} aria-expanded={open}>
         <span className={styles.time}>{formatClock(event.createdAt, ctx.timeZone)}</span>
         {actor?.kind === 'agent' ? (
-          <WhombatAvatar face={agentFaceOf(actor)} crop="head" size={28} label={actor.name} />
+          <WhombatAvatar crop="head" size={28} label={actor.name} />
         ) : actor?.kind === 'person' ? (
           <PersonAvatar
             avatarUrl={actor.avatarUrl}

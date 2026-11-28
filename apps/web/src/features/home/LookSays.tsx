@@ -1,7 +1,6 @@
+import { WhombatAvatar } from '@whombat/avatars/react';
 import type { LookResearchView } from '@whombat/client';
-import type { AgentFace } from '@whombat/core';
 import { cx } from '../../components/cx';
-import { LiveAgentFace } from '../agent/LiveAgentFace';
 import styles from './LookSays.module.css';
 
 /**
@@ -11,14 +10,12 @@ import styles from './LookSays.module.css';
  */
 export function LookSays({
   view,
-  face,
   name,
   size = 20,
   className,
 }: {
   /** What it says, and whether it is working on it (a plan's view says the same). */
   view: Pick<LookResearchView, 'busy' | 'text'> & { state: string };
-  face: AgentFace;
   name: string;
   size?: number;
   className?: string;
@@ -26,8 +23,7 @@ export function LookSays({
   return (
     <p className={cx(styles.says, className)} data-look-says={view.state}>
       {/* Thinking while it works on it; under 25px, the size cards use, it is the still small head. */}
-      <LiveAgentFace
-        face={face}
+      <WhombatAvatar
         size={size}
         label={name}
         state={view.busy ? 'thinking' : 'idle'}

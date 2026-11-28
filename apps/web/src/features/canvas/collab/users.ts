@@ -2,29 +2,27 @@
  * Who is on a canvas, read from awareness. Every state carries `user` (`CollabUser`, stamped by the server
  * from the authenticated connection), `writing` and the y-prosemirror `cursor`.
  */
-import { type AgentFace, type CollabAwarenessState, CollabUser } from '@whombat/core';
+import { type CollabAwarenessState, CollabUser } from '@whombat/core';
 import type { Awareness } from 'y-protocols/awareness';
 
 /**
- * The identity a principal carries in awareness (same rule as the server's `collabUser`): the agent's colour is its
- * face's (OA-08), a person's their tone.
+ * The identity a principal carries in awareness: the agent's colour is Dusty's, a person's their tone.
  */
 export function collabUserOf(p: {
   id: string;
   name: string;
   kind: 'person' | 'agent';
-  face?: AgentFace | undefined;
   tone?: string | undefined;
 }): CollabUser {
   return {
     principalId: p.id,
     name: p.name,
     kind: p.kind,
-    color: p.kind === 'agent' && p.face ? `var(--face-${p.face})` : (p.tone ?? 'var(--brand)'),
+    color: p.kind === 'agent' ? 'var(--face-dusty)' : (p.tone ?? 'var(--brand)'),
   };
 }
 
-/** The CSS color of a collaborator (caret, "is writing" tag): the face's accent for the agent, the tone for people. */
+/** The CSS color of a collaborator (caret, "is writing" tag): Dusty's accent for the agent, the tone for people. */
 export function collabColor(user: Pick<CollabUser, 'color'> | null | undefined): string {
   return user?.color || 'var(--brand)';
 }

@@ -12,7 +12,7 @@ import { Segmented } from '../ui/Segmented';
 import { useSetTheme } from './accountTheme';
 import { settingsText } from './list';
 
-/** The rows' leading slot, as Moving faces has it. */
+/** The row's leading slot, as the Settings rows have it. */
 const LEADING = { width: 24, alignItems: 'center', justifyContent: 'center' } as const;
 
 /** Each theme's icon, as the web's menu has them: the sun, the moon, and the phone that Auto follows. */

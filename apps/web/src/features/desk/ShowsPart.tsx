@@ -28,7 +28,6 @@ import {
   fillDeskWords,
 } from '@whombat/client/desk';
 import { useDeskActions, useDeskClock, useDeskPreview } from '@whombat/client/desk/react';
-import type { AgentFace } from '@whombat/core';
 import {
   BatteryMedium,
   CalendarClock,
@@ -89,12 +88,10 @@ export interface ShowsPartProps {
   api: DeskApi;
   screen: DeskScreen;
   assistant: string;
-  /** The assistant's face, for the preview of a look it looked into. */
-  face?: AgentFace;
   timeZone: string;
 }
 
-export function ShowsPart({ api, screen, assistant, face, timeZone }: ShowsPartProps) {
+export function ShowsPart({ api, screen, assistant, timeZone }: ShowsPartProps) {
   const actions = useDeskActions(api);
   const toast = useToast();
   const show = screen.settings.show;
@@ -116,13 +113,7 @@ export function ShowsPart({ api, screen, assistant, face, timeZone }: ShowsPartP
   );
   return (
     <div className={s.cols}>
-      <PreviewCard
-        api={api}
-        screen={screen}
-        assistant={assistant}
-        {...(face ? { face } : {})}
-        timeZone={timeZone}
-      />
+      <PreviewCard api={api} screen={screen} assistant={assistant} timeZone={timeZone} />
       <div className={s.choices}>
         <ChoiceCard title={W.bar} hint={W.barHint} data="bar">
           {DESK_BAR_ITEMS.map((item) => (
@@ -292,7 +283,7 @@ export function TopBarPart({ api, screen, assistant }: Pick<ShowsPartProps, 'api
  * The box's own calm glance for the page's choices (`desk.preview`), for *Now*, *Something’s wrong* or *{assistant} at
  * work*; *Try “…” on the screen* shows it on the screen itself for a minute (`desk.tryOnScreen`).
  */
-function PreviewCard({ api, screen, assistant, face, timeZone }: ShowsPartProps) {
+function PreviewCard({ api, screen, assistant, timeZone }: ShowsPartProps) {
   const id = useId();
   const toast = useToast();
   const [scenario, setScenario] = useState<DeskPreviewScenario>('now');
@@ -332,7 +323,6 @@ function PreviewCard({ api, screen, assistant, face, timeZone }: ShowsPartProps)
         <DeskPreviewScreen
           preview={preview.data}
           assistant={assistant}
-          {...(face ? { face } : {})}
           timeZone={timeZone}
           hasBattery={screen.hasBattery}
           now={now}

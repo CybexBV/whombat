@@ -427,7 +427,7 @@ export const updateAgent = defineCommand({
     const shownName = renamed ?? agent.name;
     if (changedFace !== undefined) {
       set.agentFace = changedFace;
-      texts.push(`Changed ${shownName}’s face`);
+      texts.push(`Changed how ${shownName} talks`);
     }
     const current = agentRuntimeOf(agent.runtime);
     // The whole model runtime every time: provider, model, effort and fast replies. Omitting `backgroundModel`

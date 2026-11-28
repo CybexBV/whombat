@@ -46,14 +46,6 @@ export function referencePath(file: ReferenceFile): string {
   return join(REFERENCE_DIR, REFERENCE_FILES[file]);
 }
 
-/**
- * The crew's handoff (app docs/decisions/crew.md): `reference/crew-reference.html` draws every agent at 160, 64, 40,
- * 32, 24 and 16 px on light (`#sizes-light`) and dark (`#sizes-dark`) from the `svg/` beside it. A plain page, not a
- * DC component: no props, no React, no web fonts.
- */
-export const CREW_REFERENCE_DIR = join(REPO_ROOT, 'docs/design-handoff/whombat-crew');
-export const CREW_REFERENCE = 'reference/crew-reference.html';
-
 export interface ReferenceShotOptions {
   file: ReferenceFile;
   /** Prop defaults to rewrite in `data-props` (e.g. `{start: 'run', theme: 'dark'}`). */
@@ -192,31 +184,6 @@ export async function shootReferenceElements(
   selector: string,
 ): Promise<Buffer[]> {
   return withRetries(() => shootReferenceOnce(opts, (page) => shootElements(page, selector)));
-}
-
-/**
- * Every `selector` element of the crew's reference (`CREW_REFERENCE`, e.g. `#sizes-dark img`), each its own PNG at
- * its painted pixel origin as in `shootReferenceElements`, once every image on the page has loaded.
- */
-export async function shootCrewReferenceElements(
-  selector: string,
-  viewport = { width: 1440, height: 900 },
-): Promise<Buffer[]> {
-  const server = await serveDirectory(CREW_REFERENCE_DIR);
-  const browser = await chromium.launch({ args: CHROMIUM_ARGS });
-  try {
-    const context = await browser.newContext({ viewport, deviceScaleFactor: 1, locale: 'en-GB' });
-    const page = await context.newPage();
-    await page.goto(`${server.url}/${CREW_REFERENCE}`, { waitUntil: 'load' });
-    await page.waitForFunction(() =>
-      [...document.images].every((img) => img.complete && img.naturalWidth > 0),
-    );
-    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-    return await shootElements(page, selector);
-  } finally {
-    await browser.close();
-    await server.close();
-  }
 }
 
 /** Each matching element's box on the full page, its origin rounded to the pixel Chromium paints a replaced element at. */

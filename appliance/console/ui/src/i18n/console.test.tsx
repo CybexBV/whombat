@@ -173,7 +173,7 @@ describe('Dutch console screens', () => {
         calm: null,
         name: 'Home',
         assistant: 'Neo',
-        face: null,
+        paired: false,
         now,
         timeZone: 'Europe/Amsterdam',
         unlocked: false,

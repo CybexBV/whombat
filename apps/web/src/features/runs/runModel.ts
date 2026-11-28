@@ -4,7 +4,7 @@
  * the page and its stories. Copy is verbatim from the mock where the mock shows it; the paused,
  * taken-over and failed notices are ours (docs/decisions/runs-approvals.md).
  */
-import type { FaceState } from '@whombat/avatars/motion';
+import type { FaceState } from '@whombat/avatars';
 import { runAttention } from '@whombat/client';
 import {
   formatClock,

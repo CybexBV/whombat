@@ -1,10 +1,3 @@
-/**
- * The frame of the phone's managed journeys (AP-22, AP-27; not mocked, B-05): the sign-in screen's language —
- * logo, a mono kicker, a large title, a 15px sub, fields in the 14-radius input style, full-width buttons — with
- * Hazel's tip in a quiet bubble at the bottom (the web's `AuthLayout` aside, on a phone), and settings' grouped
- * cards for lists. Colors only from the theme; every target at least 44dp.
- */
-import { type AvatarFace, DEFAULT_AVATAR_FACE } from '@whombat/avatars';
 import type { ReactNode } from 'react';
 import { ScrollView, TextInput, View } from 'react-native';
 import { WhombatAvatar } from '../avatars/Avatars';
@@ -81,16 +74,16 @@ export function Frame({
 }
 
 /**
- * The agent's tip, as on the web's sign-in aside (app one-agent.md AP-4954, AP-4996): Dusty's drawing until a Whombat
+ * The agent's tip, as on the web's sign-in aside (app one-agent.md AP-4954, AP-4996): Dusty, before a Whombat
  * and its agent exist — these screens come before both. Decorative: the bubble's words say it.
  */
-export function Tip({ text, face = DEFAULT_AVATAR_FACE }: { text: string; face?: AvatarFace }) {
+export function Tip({ text }: { text: string }) {
   const theme = useTheme();
   return (
     <View
       style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 10, paddingHorizontal: 22, paddingTop: 28 }}
     >
-      <WhombatAvatar face={face} size={40} />
+      <WhombatAvatar size={40} />
       <View
         style={{
           flex: 1,

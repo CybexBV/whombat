@@ -1,4 +1,5 @@
-import { agentFaceOf, RUN_ATTENTION_LABEL } from '@whombat/client';
+import { WhombatAvatar } from '@whombat/avatars/react';
+import { RUN_ATTENTION_LABEL } from '@whombat/client';
 import {
   type AgentFace,
   formatAdditions,
@@ -15,7 +16,6 @@ import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { SectionLabel } from '../../components/SectionLabel';
 import { currentLocale } from '../../i18n/provider';
-import { LiveAgentFace } from '../agent/LiveAgentFace';
 import styles from './RunView.module.css';
 import {
   type RunNotice,
@@ -105,13 +105,7 @@ export function RunView({
         </AppLink>
 
         <header className={styles.header}>
-          <LiveAgentFace
-            face={agentFaceOf(agent)}
-            size={96}
-            eager
-            label={agent.name}
-            state={runFaceState(run)}
-          />
+          <WhombatAvatar size={96} eager label={agent.name} state={runFaceState(run)} />
           <div className={styles.heading}>
             <span className={styles.kicker} data-testid="run-kicker">
               <span

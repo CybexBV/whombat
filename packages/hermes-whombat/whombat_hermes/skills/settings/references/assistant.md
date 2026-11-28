@@ -2,7 +2,7 @@
 
 ## Settings → (your name) (`agent.profile`)
 
-(your name)’s name, face and voice.
+(your name)’s name and way of talking.
 
 - Read the assistant’s name, face, model and keys — `agent.get` · read
 - Change the assistant’s name, face or model — `agent.update` · change, always asks

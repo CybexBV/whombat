@@ -7,7 +7,6 @@
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import {
   ApiError,
-  agentFaceOf,
   agentNowFor,
   composerMentionTargets,
   composerText,
@@ -151,13 +150,13 @@ export function useTypingLines(
           state: workingFaceState(entry),
         };
       };
-      // An agent's line shows its face; an automation has none.
-      const face = p?.kind === 'agent' && !isAutomationPrincipal(p) ? agentFaceOf(p) : undefined;
+      // An agent's line shows its picture; an automation has none.
+      const withFace = p?.kind === 'agent' && !isAutomationPrincipal(p);
       out.push({
         key,
         ...at(Date.now()),
         at,
-        ...(face ? { face } : {}),
+        ...(withFace ? { withFace } : {}),
         principalId: t.principalId,
         ...(t.dispatchId ? { dispatchId: t.dispatchId } : {}),
       });

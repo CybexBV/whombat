@@ -30,7 +30,7 @@ const PRINCIPALS = new Map<string, PrincipalLite>([
 ]);
 
 const MARA = collabUserOf({ id: mara.id, kind: 'person', name: mara.name, tone: mara.tone });
-const DUSTY = collabUserOf({ id: dusty.id, kind: 'agent', name: 'Dusty', face: 'dusty' });
+const DUSTY = collabUserOf({ id: dusty.id, kind: 'agent', name: 'Dusty' });
 
 let hub: LocalCollabHub | null = null;
 afterEach(() => {

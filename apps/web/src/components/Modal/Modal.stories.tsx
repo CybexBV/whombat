@@ -15,9 +15,9 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** The agent's static avatar (Whombat five-agents.md FA-06). */
+/** The agent's still picture. */
 function AvatarSlot({ size }: { size: number }) {
-  return <WhombatAvatar face="neo" size={size} eager />;
+  return <WhombatAvatar size={size} eager />;
 }
 
 const DEPLOY_STEPS = [

@@ -2,126 +2,65 @@
 
 import {
   type AvatarCrop,
-  type AvatarFace,
-  avatarVariant,
-  DEFAULT_AVATAR_FACE,
   DEFAULT_AVATAR_SIZE,
+  type FaceState,
   HUMAN_INITIALS_COLOR,
   initialsFontSize,
   normalizeInitials,
   toneFor,
 } from '@whombat/avatars';
-import { agentFaceOf, automationLabel, isAutomationPrincipal } from '@whombat/client';
+import { automationLabel, isAutomationPrincipal } from '@whombat/client';
 import type { Principal } from '@whombat/core';
 import { Image as PictureView } from 'expo-image';
 import { memo, useState } from 'react';
 import { Image, type ImageSourcePropType, type ImageStyle, View, type ViewStyle } from 'react-native';
-import { type JsxAST, parse, SvgAst } from 'react-native-svg';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { GitBranch, type LucideIcon, MessageSquare, Workflow } from '../ui/icons';
-import { AVATAR_XML, svgDataUri } from './files';
+import { avatarSource } from './files';
 import { usePhotoSource } from './photo';
 
-/** The markup an avatar draws: the face's file for the size (FA-07). */
-export function avatarXml(face: AvatarFace, size: number, crop: AvatarCrop = 'auto'): string {
-  return (AVATAR_XML[face] ?? AVATAR_XML[DEFAULT_AVATAR_FACE])[avatarVariant(size, crop)];
-}
-
-/**
- * Each file parsed once for the app's life and drawn from there (AP-903): `SvgXml` parsed the markup (~13 kB, ~86
- * elements) again for every avatar on screen. Unreadable markup draws nothing, as `SvgXml` did, and says why once.
- */
-const parsed = new Map<string, JsxAST | null>();
-function avatarAst(face: AvatarFace, size: number, crop: AvatarCrop): JsxAST | null {
-  const key = `${face}:${avatarVariant(size, crop)}`;
-  let ast = parsed.get(key);
-  if (ast === undefined) {
-    try {
-      ast = parse(avatarXml(face, size, crop));
-    } catch (error) {
-      console.error(error);
-      ast = null;
-    }
-    parsed.set(key, ast);
-  }
-  return ast;
-}
-
-/**
- * Up to this size a face is one image view drawing the file (`expo-image`: CoreSVG on iOS, AndroidSVG on Android, the
- * decoded picture kept in memory and shared by every avatar of that file) instead of react-native-svg's ~120 native
- * views per avatar. Larger faces, few on a screen, stay with react-native-svg.
- */
-export const AVATAR_IMAGE_MAX = 32;
-
-const imageSources = new Map<string, { uri: string }>();
-function avatarImageSource(face: AvatarFace, size: number, crop: AvatarCrop): { uri: string } {
-  const key = `${face}:${avatarVariant(size, crop)}`;
-  let source = imageSources.get(key);
-  if (!source) {
-    source = { uri: svgDataUri(avatarXml(face, size, crop)) };
-    imageSources.set(key, source);
-  }
-  return source;
-}
-
 export interface WhombatAvatarProps {
-  /** The face it wears (one-agent.md OA-08): one of the five drawings, Dusty's when absent. */
-  face?: AvatarFace;
+  /** What the agent is doing: each state is its own picture. Default `idle`. */
+  state?: FaceState;
   /** Width and height in dp. Default 40. */
   size?: number;
-  /** `auto` (default): bust from 40dp, head from 25dp, the small head at 24dp and below (FA-07). */
+  /** `auto` (default): bust from 40dp, head from 25dp, the small head at 24dp and below. */
   crop?: AvatarCrop;
   /** Loading / unknown: an empty box of the same size. */
   silhouette?: boolean;
   /** Accessible name: the agent's name (“Dusty”); omit when the name is shown next to it. */
   label?: string;
   style?: ViewStyle;
-  /** Drawn as one picture at any size: for a face repeated down a list, where many drawn faces would cost too much. */
-  picture?: boolean;
 }
 
 /**
- * An agent's avatar (FA-09): the same static SVG file as the web, from the bundle. Small ones are one image view
- * (`AVATAR_IMAGE_MAX`); larger ones are drawn by react-native-svg (parsed once, AP-903), each its own `<Svg>` root, so
- * the files' gradient ids never collide. No background, border or clip.
+ * The agent's picture: Dusty's still WebP for the state and size, from the bundle (the web's files), one image view
+ * (`expo-image`, the decoded picture kept in memory and shared by every avatar of that file). No background, border or
+ * clip.
  */
 export const WhombatAvatar = memo(function WhombatAvatar({
-  face = DEFAULT_AVATAR_FACE,
+  state = 'idle',
   size = DEFAULT_AVATAR_SIZE,
   crop = 'auto',
   silhouette = false,
   label,
   style,
-  picture = false,
 }: WhombatAvatarProps) {
-  if ((size <= AVATAR_IMAGE_MAX || picture) && !silhouette)
-    return (
-      <PictureView
-        source={avatarImageSource(face, size, crop)}
-        // A row's margins, never `overflow: scroll`, which images don't take.
-        style={[{ width: size, height: size }, style as ImageStyle | undefined]}
-        contentFit="contain"
-        cachePolicy="memory"
-        accessible={!!label}
-        accessibilityRole={label ? 'image' : undefined}
-        accessibilityLabel={label}
-        importantForAccessibility={label ? 'yes' : 'no-hide-descendants'}
-      />
-    );
+  if (silhouette)
+    return <View style={[{ width: size, height: size }, style]} importantForAccessibility="no" />;
   return (
-    <View
-      style={[{ width: size, height: size }, style]}
+    <PictureView
+      source={avatarSource(state, size, crop)}
+      // A row's margins, never `overflow: scroll`, which images don't take.
+      style={[{ width: size, height: size }, style as ImageStyle | undefined]}
+      contentFit="contain"
+      cachePolicy="memory"
       accessible={!!label}
       accessibilityRole={label ? 'image' : undefined}
       accessibilityLabel={label}
       importantForAccessibility={label ? 'yes' : 'no-hide-descendants'}
-    >
-      {silhouette ? null : (
-        <SvgAst ast={avatarAst(face, size, crop)} override={{ width: size, height: size }} />
-      )}
-    </View>
+    />
   );
 });
 
@@ -242,19 +181,22 @@ const SYSTEM_MARKS: Record<'automation' | 'github' | 'feedback', LucideIcon> = {
 };
 
 /**
- * Avatar for any principal: a person's photo or initials, the agent's face, a mark for Whombat's own signers (an
+ * Avatar for any principal: a person's photo or initials, the agent's picture, a mark for Whombat's own signers (an
  * automation's, GitHub's, Feedback's); unknown principals get the silhouette.
  */
 export function PrincipalAvatar({
   principal,
   size,
   labelled = false,
+  state = 'idle',
   style,
 }: {
   principal: Principal | null | undefined;
   size: number;
   /** Give it an accessible name (when the name is not shown next to it). */
   labelled?: boolean;
+  /** What an agent is doing now: its picture's state. */
+  state?: FaceState;
   style?: ViewStyle;
 }) {
   if (!principal) return <WhombatAvatar size={size} silhouette style={style} />;
@@ -277,12 +219,7 @@ export function PrincipalAvatar({
     );
   if (principal.kind === 'agent') {
     return (
-      <WhombatAvatar
-        face={agentFaceOf(principal)}
-        size={size}
-        label={labelled ? principal.name : undefined}
-        style={style}
-      />
+      <WhombatAvatar size={size} state={state} label={labelled ? principal.name : undefined} style={style} />
     );
   }
   return (

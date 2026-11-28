@@ -40,7 +40,7 @@ export const SETTINGS_PAGES = {
   'agent.profile': {
     where: 'Settings → {assistant}',
     path: 'settings?tab=agent',
-    about: '{assistant}’s name, face and voice',
+    about: '{assistant}’s name and way of talking',
   },
   'agent.ai': {
     where: 'Settings → AI and model',
@@ -104,7 +104,7 @@ export const SETTINGS_PAGES = {
   'you.look': {
     where: 'Settings → Look and language',
     path: 'settings?part=profile#language',
-    about: 'the theme, moving faces and the language Whombat speaks',
+    about: 'the theme and the language Whombat speaks',
   },
   'appliance.backups': {
     where: 'Settings → Backups',
@@ -229,7 +229,7 @@ export const SETTINGS_PAGES_NL: Record<SettingsPageId, Pick<SettingsPage, 'where
   },
   'agent.profile': {
     where: 'Instellingen → {assistant}',
-    about: 'de naam, het uiterlijk en de stem van {assistant}',
+    about: 'de naam van {assistant} en hoe {assistant} praat',
   },
   'agent.ai': {
     where: 'Instellingen → AI en model',
@@ -294,7 +294,7 @@ export const SETTINGS_PAGES_NL: Record<SettingsPageId, Pick<SettingsPage, 'where
   },
   'you.look': {
     where: 'Instellingen → Uiterlijk en taal',
-    about: 'het thema, bewegende gezichten en de taal die Whombat spreekt',
+    about: 'het thema en de taal die Whombat spreekt',
   },
   news: {
     where: 'Instellingen → Nieuws en weer',

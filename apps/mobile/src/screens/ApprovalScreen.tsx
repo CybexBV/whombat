@@ -245,7 +245,7 @@ export function ApprovalScreen({ route, navigation }: Props) {
             {model.automation ? (
               <AutomationAvatar size={64} label={model.automation.label} />
             ) : model.requesterFace ? (
-              <WhombatAvatar face={model.requesterFace} size={64} label={model.requesterName} />
+              <WhombatAvatar size={64} label={model.requesterName} />
             ) : null}
             <View style={{ flex: 1, gap: 4 }}>
               <Text

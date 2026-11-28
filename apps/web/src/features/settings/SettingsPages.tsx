@@ -13,7 +13,6 @@
  * Detail pages (`&part=`) are opened from a row with a chevron and have “Back to” their page.
  */
 import { createLink, useLocation } from '@tanstack/react-router';
-import { useFaceMotionSetting } from '@whombat/avatars/live';
 import {
   type SettingsDetail,
   type SettingsPageId,
@@ -30,7 +29,6 @@ import { useTheme } from '../../app/theme';
 import { ButtonLink } from '../../components/Button';
 import { SectionLabel } from '../../components/SectionLabel';
 import { SegmentedControl } from '../../components/SegmentedControl';
-import { Toggle } from '../../components/Toggle';
 import { MANAGED_TEXT } from '../../i18n/clientWords';
 import { useWebI18n } from '../../i18n/provider';
 import { useThemeWords } from '../../i18n/words';
@@ -247,13 +245,12 @@ function Devices() {
 
 /**
  * Look and language: ON THIS DEVICE — the theme (Light, Dark or Auto, kept on this device and in your account like the
- * account menu's) and moving faces (this device's switch for the agents' live faces) — then the language.
+ * account menu's) — then the language.
  */
 function LookPage({ burrow }: { burrow: string }) {
   const { t } = useWebI18n();
   const THEME_WORDS = useThemeWords();
   const { choice, setChoice } = useTheme();
-  const [moving, setMoving] = useFaceMotionSetting();
   const ids = useId();
   return (
     <PartBody>
@@ -279,22 +276,6 @@ function LookPage({ burrow }: { burrow: string }) {
               value={choice}
               onChange={setChoice}
               options={THEME_CHOICES.map((value) => ({ value, label: THEME_WORDS.choices[value] }))}
-            />
-          </div>
-          <div className={styles.row} data-settings-row="moving-faces">
-            <span className={styles.rowMain}>
-              <label className={styles.rowTitle} htmlFor={`${ids}-faces`}>
-                {t('settings.movingFaces.title')}
-              </label>
-              <span className={styles.rowMeta} id={`${ids}-faces-hint`}>
-                {t('settings.movingFaces.line')}
-              </span>
-            </span>
-            <Toggle
-              id={`${ids}-faces`}
-              checked={moving}
-              onCheckedChange={setMoving}
-              aria-describedby={`${ids}-faces-hint`}
             />
           </div>
         </div>

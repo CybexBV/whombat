@@ -404,7 +404,7 @@ function Hero(props: CalmProps & { hero: CalmHero }) {
         <span className={styles.heroTitle}>{title}</span>
         {says ? (
           <span className={styles.heroSays}>
-            <Face face={paired.assistant.face} size={36} state={researchFace(stage)} />
+            <Face size={36} state={researchFace(stage)} />
             <span className={styles.heroSaysText}>
               {(stage === 'looking' || stage === 'fixing') && (
                 <span className={styles.spinner} aria-hidden="true" />
@@ -529,11 +529,7 @@ function Moment({ m, paired }: { m: CalmMoment; paired: DeskPaired }) {
   return (
     <div className={styles.moment} data-pinned={m.pinned || undefined} data-kind={m.kind}>
       <span className={styles.momentName}>
-        {m.kind === 'work' ? (
-          <Face face={paired.assistant.face} size={22} />
-        ) : (
-          <Mark mark={m.mark} fallback="generic" size={20} />
-        )}
+        {m.kind === 'work' ? <Face size={22} /> : <Mark mark={m.mark} fallback="generic" size={20} />}
         {m.kind === 'work' ? paired.assistant.name : m.name}
         {m.pinned && <span className={styles.pinned}>· {W.pinned}</span>}
       </span>

@@ -1,15 +1,8 @@
-/** The agent's name and face on the phone (one-agent.md AP-4966). */
+/** The agent's name and way of talking on the phone. */
 import { agentFaceStyle, agentWords } from '@whombat/client';
 import { AGENT_NAME_FORM_TEXT, AGENT_NAME_RESERVED_TEXT } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import {
-  agentNameProblem,
-  canSaveName,
-  characterLine,
-  faceChoices,
-  NAME_AND_FACE_TEXT,
-  updateRefusalText,
-} from './agentName';
+import { agentNameProblem, canSaveName, talkChoices, updateRefusalText } from './agentName';
 import { agentParts } from './agentPage';
 import { CHATS_COPY } from './chats';
 
@@ -22,31 +15,17 @@ describe('what the agent is called (AP-4966)', () => {
       'Ask Neo',
     ]);
     expect(agentWords(null).name).toBe('your agent');
-    expect(NAME_AND_FACE_TEXT.faceLine(named)).toContain('Neo');
+    expect(named.talkLine).toContain('Neo');
   });
 });
 
-describe('the character (agent-voices.md AP-5500, AP-5501)', () => {
-  it('calls the face a character, and says how the picked one talks', () => {
-    expect(NAME_AND_FACE_TEXT.face).toBe('Character');
-    expect(agentParts('Rex').find((p) => p.key === 'profile')?.label).toBe('Name and face');
-    expect(NAME_AND_FACE_TEXT.faceLine(agentWords('Rex'))).toMatch(/^How Rex looks and talks\./);
-    expect(characterLine('skipper')).toEqual({ name: 'Skipper', style: agentFaceStyle('skipper') });
-    expect(characterLine('neo').style).toContain('The Matrix');
-  });
-});
-
-describe('Name and character (AP-4966)', () => {
-  it('offers the five faces in the contracts’ order, the one it wears selected', () => {
-    expect(faceChoices('neo').map((f) => [f.key, f.label, f.selected])).toEqual([
-      ['dusty', 'Dusty’s face', false],
-      ['banjo', 'Banjo’s face', false],
-      ['neo', 'Neo’s face', true],
-      ['skipper', 'Skipper’s face', false],
-      ['hazel', 'Hazel’s face', false],
-    ]);
-    // A face just picked shows at once.
-    expect(faceChoices('neo', 'skipper').find((f) => f.selected)?.key).toBe('skipper');
+describe('Name and way of talking', () => {
+  it('is the part’s name, and offers the five ways of talking in the contracts’ order, by how each talks', () => {
+    expect(agentParts('Rex').find((p) => p.key === 'profile')?.label).toBe('Name and way of talking');
+    expect(talkChoices().map((c) => c.value)).toEqual(['dusty', 'banjo', 'neo', 'skipper', 'hazel']);
+    expect(talkChoices().find((c) => c.value === 'neo')?.title).toBe(agentFaceStyle('neo'));
+    // No character names: only how each talks.
+    expect(talkChoices().some((c) => /Banjo|Skipper|Hazel/.test(c.title))).toBe(false);
   });
 
   it('saves only a different name, and checks it as the server does: the box’s name and the form, nothing taken', () => {

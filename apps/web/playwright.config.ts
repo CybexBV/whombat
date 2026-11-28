@@ -111,7 +111,7 @@ export default defineConfig({
         locale: 'en-GB',
         // Grayscale text on every machine (CHROMIUM_ARGS in tools/visual, the reference harness).
         launchOptions: { args: ['--disable-lcd-text'] },
-        // Stills: animated avatars (the agent's face in Settings and onboarding) hold their static pose.
+        // Stills: whatever eases or pulses (the thinking line's dots) holds still.
         reducedMotion: 'reduce',
       },
     },

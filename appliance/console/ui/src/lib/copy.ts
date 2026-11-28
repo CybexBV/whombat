@@ -3,8 +3,8 @@
  * (console/internal/screen/render.go, CC-08) so the runbook, the text fallback and this page say the same thing;
  * the rest is new, in Whombat's voice (short, warm, plain; ’ “ ” … ·). The installer speaks of “this machine”: the
  * same ISO installs a dedicated computer and a virtual machine (CG-30).
- * The guide is Hazel, the wombat who gives the tips in the app's sign-in and claim pages (CG-35): an illustration,
- * not the Whombat's agent, which is made at the claim and named in setup (CG-338).
+ * The guide is Dusty, the same painted wombat as in the apps: before the claim the Whombat has no agent of its own
+ * yet, so the guide goes by the character's own name.
  */
 
 import { english, localized, type Translate } from '../i18n/translate';
@@ -79,8 +79,8 @@ export const wordCopy = localized(
 );
 export const WORD = wordCopy();
 
-export const GUIDE = 'Hazel';
-/** The guide's alt text: who she is on this screen. */
+export const GUIDE = 'Dusty';
+/** The guide's alt text: who it is on this screen. */
 export const guideLabelCopy = localized((t) => t('guide.label'));
 export const GUIDE_LABEL = guideLabelCopy();
 

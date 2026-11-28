@@ -255,7 +255,7 @@ describe('Settings → the assistant → Looks ahead', () => {
 
   it('isn’t there on an older Whombat', async () => {
     open({}, 9);
-    await screen.findByRole('region', { name: 'Name and face' });
+    await screen.findByRole('region', { name: 'Name and way of talking' });
     // No Looks ahead row on the assistant's page either.
     expect(document.querySelector('[data-settings-detail="ahead"]')).toBeNull();
     expect(screen.queryByRole('switch', { name: T.title })).toBeNull();

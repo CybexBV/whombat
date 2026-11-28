@@ -1,24 +1,13 @@
 import { WhombatAvatar } from '@whombat/avatars/react';
 import { WhombatLogo } from '@whombat/brand/react';
-import {
-  ApiError,
-  agentFaceBackground,
-  agentFaceLabel,
-  agentFaceStyle,
-  agentNameForFace,
-  InvalidRequestError,
-} from '@whombat/client';
+import { AGENT_FACE_BACKGROUND, ApiError, InvalidRequestError } from '@whombat/client';
 import { BOX_SETUP_TEXT, boxClaimSteps, defaultWhombatName } from '@whombat/client/managed';
 import { useApiMutation, useOnboarding, useSlugCheck } from '@whombat/client/react';
 import { clientUsable } from '@whombat/client/signins';
 import { api } from '@whombat/core/contracts';
 import {
-  AGENT_FACES,
   AGENT_NAME_MAX,
-  type AgentFace,
   type AgentProvider,
-  agentCharacter,
-  DEFAULT_AGENT_FACE,
   DEFAULT_AGENT_NAME,
   LIVE_PROVIDERS,
   type LiveProvider,
@@ -34,17 +23,13 @@ import {
   slugify,
   welcomeToast,
 } from '@whombat/core/text';
-import { Check } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useAppServices } from '../../app/providers';
 import { Button } from '../../components/Button';
-import { Icon } from '../../components/Icon';
 import { Input } from '../../components/Input';
 import { useToast } from '../../components/Toast';
 import { currentLocale } from '../../i18n/provider';
-import { LiveAgentFace } from '../agent/LiveAgentFace';
 import { agentNameProblem } from '../agent/settings/ProfileTab';
-import faceStyles from '../agent/settings/ProfileTab.module.css';
 import { AiSetup, useClientsStatus, useSignInsStatus } from '../ai';
 import styles from './OnboardingScreen.module.css';
 import { AI_STEP_TEXT, ONBOARDING_STEPS } from './onboardingCopy';
@@ -111,14 +96,10 @@ export function OnboardingScreen({
   const [provider, setProvider] = useState<AgentProvider | null>(null);
   /** Opening the burrow failed: the server's reason. */
   const [finishProblem, setFinishProblem] = useState<string | null>(null);
-  /** Meet your agent: the name and face as onboarding saved them (Dusty, in Dusty's drawing, until changed; OA-08). */
-  const [saved, setSaved] = useState<{ name: string; face: AgentFace }>({
-    name: DEFAULT_AGENT_NAME,
-    face: DEFAULT_AGENT_FACE,
-  });
-  /** The name typed (or following the face, AP-5502) and the face picked; null until changed. */
+  /** Meet your agent: the name as onboarding saved it (Dusty until changed). */
+  const [savedName, setSavedName] = useState(DEFAULT_AGENT_NAME);
+  /** The name typed; null until changed. */
   const [agentName, setAgentName] = useState<string | null>(null);
-  const [agentFace, setAgentFace] = useState<AgentFace | null>(null);
   const [agentProblem, setAgentProblem] = useState<string | null>(null);
   /** The box's page made the Whombat by itself and that failed: the reason, with Try again. */
   const [createProblem, setCreateProblem] = useState<string | null>(null);
@@ -151,7 +132,7 @@ export function OnboardingScreen({
     setBurrowName(o.burrowName);
     setClients([...o.clients]);
     setProvider(o.provider);
-    setSaved({ name: o.agentName, face: o.agentFace });
+    setSavedName(o.agentName);
     setStep(short ? ONBOARDING_PROVIDER_STEP : Math.min(Math.max(resumeStep ?? o.step, 0), LAST_STEP));
   }, [resuming, resumeBurrow, resumeStep, resumeQuery.data, short]);
 
@@ -175,10 +156,7 @@ export function OnboardingScreen({
   const kicker = boxPage
     ? BOX_SETUP_TEXT.stepLabel(claimSteps.length, claimSteps.length + 1)
     : onboardingStepLabel(step, ONBOARDING_STEP_COUNT, currentLocale());
-  const savedName = saved.name;
-  const savedFace = saved.face;
   const shownName = (agentName ?? savedName).trim() || savedName;
-  const shownFace = agentFace ?? savedFace;
 
   const nameTrimmed = burrowName.trim();
   // Burrows are path-based on the one public origin (docs/decisions/production.md): the page's own origin,
@@ -201,7 +179,7 @@ export function OnboardingScreen({
       const { burrow, onboarding } = result.data;
       setBurrowSlug(burrow.slug);
       setBurrowHostname(onboarding.host);
-      setSaved({ name: onboarding.agentName, face: onboarding.agentFace });
+      setSavedName(onboarding.agentName);
       setStep(1);
     } else setCreateProblem(result.status === 'blocked' ? result.message : CREATE_FAILED);
   }
@@ -290,23 +268,19 @@ export function OnboardingScreen({
   }
 
   /**
-   * Leaving Meet your agent saves what changed (`onboarding.update`): the name (checked first, as Settings → Agent does)
-   * and the face; “Open {burrow}” gives them to the agent. False keeps the step open with the reason under the name.
+   * Leaving Meet your agent saves a changed name (`onboarding.update`), checked first as Settings → Agent does;
+   * “Open {burrow}” gives it to the agent. False keeps the step open with the reason under the name.
    */
   async function saveAgent(): Promise<boolean> {
     if (!burrowSlug) return true;
     const name = (agentName ?? savedName).trim();
-    const body: { agentName?: string; agentFace?: AgentFace } = {};
-    if (name && name !== savedName) {
-      const problem = agentNameProblem(name);
-      if (problem) {
-        setAgentProblem(problem);
-        return false;
-      }
-      body.agentName = name;
+    if (!name || name === savedName) return true;
+    const problem = agentNameProblem(name);
+    if (problem) {
+      setAgentProblem(problem);
+      return false;
     }
-    if (agentFace && agentFace !== savedFace) body.agentFace = agentFace;
-    if (!body.agentName && !body.agentFace) return true;
+    const body = { agentName: name };
     setAgentProblem(null);
     try {
       const result = await updateOnboarding.mutateAsync({ params: { burrow: burrowSlug }, body });
@@ -316,31 +290,16 @@ export function OnboardingScreen({
         );
         return false;
       }
-      setSaved({ name: result.data.agentName, face: result.data.agentFace });
+      setSavedName(result.data.agentName);
       setAgentName(null);
-      setAgentFace(null);
       return true;
     } catch (err) {
       setAgentProblem(
         err instanceof ApiError || err instanceof InvalidRequestError
-          ? (err.fields.agentName?.[0] ?? err.fields.agentFace?.[0] ?? err.message)
+          ? (err.fields.agentName?.[0] ?? err.message)
           : 'Couldn’t save that. Try again in a moment.',
       );
       return false;
-    }
-  }
-
-  /**
-   * Picks a character. While the name is still a character's (Dusty untouched, or another of the five) it follows the
-   * face, so Neo is called Neo; a name of someone's own stays (AP-5502).
-   */
-  function pickFace(face: AgentFace) {
-    setAgentFace(face);
-    const name = agentName ?? savedName;
-    const follows = agentNameForFace(name, face);
-    if (follows !== name) {
-      setAgentName(follows);
-      setAgentProblem(null);
     }
   }
 
@@ -402,9 +361,9 @@ export function OnboardingScreen({
         </div>
 
         <div className={styles.tipRow}>
-          {/* The agent itself gives the tips, with the name and face picked so far (OA-08). */}
+          {/* The agent itself gives the tips, with the name typed so far. */}
           <span className={styles.tipAvatar}>
-            <WhombatAvatar face={shownFace} size={64} eager label={shownName} />
+            <WhombatAvatar size={64} eager label={shownName} />
           </span>
           <div className={styles.tipBubble}>{copy.tip(shownName)}</div>
         </div>
@@ -494,8 +453,8 @@ export function OnboardingScreen({
 
           {step === AGENT_STEP && (
             <div className={styles.meetAgent}>
-              <span className={styles.meetBust} style={{ background: agentFaceBackground(shownFace) }}>
-                <MeetFace face={shownFace} />
+              <span className={styles.meetBust} style={{ background: AGENT_FACE_BACKGROUND }}>
+                <WhombatAvatar size={128} eager state="welcome" label={shownName} />
               </span>
               <div className={styles.meetFields}>
                 <label htmlFor="onboarding-agent-name" className={styles.label}>
@@ -520,47 +479,6 @@ export function OnboardingScreen({
                     {agentProblem}
                   </span>
                 )}
-                <span className={styles.label} id="onboarding-agent-face">
-                  CHARACTER
-                </span>
-                <div
-                  className={faceStyles.faces}
-                  role="radiogroup"
-                  aria-labelledby="onboarding-agent-face"
-                  aria-describedby="onboarding-agent-style"
-                >
-                  {AGENT_FACES.map((key) => (
-                    <label
-                      key={key}
-                      className={faceStyles.face}
-                      data-on={key === shownFace || undefined}
-                      style={key === shownFace ? { background: agentFaceBackground(key) } : undefined}
-                      title={agentFaceLabel(key)}
-                    >
-                      <input
-                        type="radio"
-                        className={faceStyles.faceInput}
-                        name="onboarding-agent-faces"
-                        value={key}
-                        checked={key === shownFace}
-                        onChange={() => pickFace(key)}
-                        aria-label={agentFaceLabel(key)}
-                      />
-                      <WhombatAvatar face={key} size={64} crop="bust" eager decorative />
-                      {key === shownFace ? (
-                        <span className={faceStyles.check} aria-hidden="true">
-                          <Icon icon={Check} size={12} />
-                        </span>
-                      ) : null}
-                    </label>
-                  ))}
-                </div>
-                {/* How the picked character talks (AP-5501), read out again as the pick changes. */}
-                <p id="onboarding-agent-style" className={styles.characterStyle} aria-live="polite">
-                  <strong className={styles.characterName}>{agentCharacter(shownFace).name}</strong>
-                  {' · '}
-                  {agentFaceStyle(shownFace)}
-                </p>
               </div>
             </div>
           )}
@@ -607,24 +525,5 @@ export function OnboardingScreen({
         </div>
       </main>
     </div>
-  );
-}
-
-/**
- * The agent met for the first time, big: it wakes and greets the person when the step shows, a tap pokes it, and a face
- * just picked plays its own move.
- */
-function MeetFace({ face }: { face: AgentFace }) {
-  return (
-    <LiveAgentFace
-      face={face}
-      size={128}
-      eager
-      label={agentFaceLabel(face)}
-      state="welcome"
-      greet
-      pokeable
-      gestureKey={face}
-    />
   );
 }

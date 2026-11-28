@@ -34,7 +34,7 @@ Your data lives on the box, and it works with the Claude or ChatGPT you already 
 
 - **Yours, on your own hardware.** A small PC or a virtual machine you own. Your data stays on the box, and it only
   makes outgoing connections, so there is nothing to open on your router.
-- **An assistant, not a chatbox.** One assistant, Dusty by default, with a name and face you pick. It answers in
+- **An assistant, not a chatbox.** One assistant, Dusty by default, with a name and a way of talking you pick. It answers in
   short, plain English, with more detail when you ask. Chat works like your mail: new replies are marked, and you
   settle a thread when it's done.
 - **It asks first.** For anything important you get *Yes, now*, *Yes, tonight* or *No*. For each server and service

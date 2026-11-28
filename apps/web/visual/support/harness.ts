@@ -71,25 +71,12 @@ export async function openApp(page: Page, { path, theme, width = 1440, height = 
   await page.goto(path);
 }
 
-/** Network idle, web fonts loaded, the live faces drawn, two animation frames and a short settle. */
+/** Network idle, web fonts loaded, two animation frames and a short settle. */
 export async function settle(page: Page, ms = 250): Promise<void> {
   await page.waitForLoadState('networkidle');
   await waitForWebFonts(page);
-  await waitForFaces(page);
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   await page.waitForTimeout(ms);
-}
-
-/**
- * Every live agent face drawn: the still file it shows first is gone and its drawing is in. A browser driven by tests
- * gets faces that change pose without moving (the app's `LiveAgentFace`), so once drawn a face stays as it is.
- */
-export async function waitForFaces(page: Page): Promise<void> {
-  await page.waitForFunction(() =>
-    [...document.querySelectorAll('[data-live-face]')].every(
-      (face) => !face.querySelector(':scope > img') && face.querySelector('[data-face-svg]'),
-    ),
-  );
 }
 
 /**
@@ -288,7 +275,7 @@ async function toMasks(page: Page, boxes: ElementBox[], region: Rect, pad: numbe
 
 /**
  * The documented deviation masks within `region` (page coordinates), relative to the region: the boxes
- * of `svg.lucide` icons, `[data-avatar]` agent avatars (the five agents' static images, FA-06; the desktop mock
+ * of `svg.lucide` icons, `[data-avatar]` agent avatars (Dusty's still pictures; the desktop mock
  * draws the retired family) and `svg[data-logo]` Whombat logos rendered by the app. The same rectangles are painted
  * on the reference, whose placeholder glyphs / CSS avatars / ellipse logo sit in the same slots.
  */

@@ -1,12 +1,11 @@
-import type { FaceState } from '@whombat/avatars/motion';
+import type { FaceState } from '@whombat/avatars';
 import { HumanAvatar, WhombatAvatar } from '@whombat/avatars/react';
-import { agentFaceOf, automationLabel, isAutomationPrincipal } from '@whombat/client';
+import { automationLabel, isAutomationPrincipal } from '@whombat/client';
 import type { Principal } from '@whombat/core';
 import { Workflow } from 'lucide-react';
 import type { CSSProperties } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
-import { LiveAgentFace } from '../agent/LiveAgentFace';
 import { PersonAvatar } from './PersonAvatar';
 import styles from './PrincipalAvatar.module.css';
 
@@ -51,7 +50,7 @@ export interface PrincipalAvatarProps {
   initialsSize?: number;
   /** Announce the avatar ("Banjo, developer"); leave off when the name is shown next to it. */
   labelled?: boolean;
-  /** An agent's live face, showing what it does now (thinking); without it, the still face. */
+  /** What an agent is doing now (thinking), its picture's state; without it, `idle`. */
   state?: FaceState | null;
   className?: string;
   style?: CSSProperties;
@@ -80,31 +79,17 @@ export function PrincipalAvatar({
         style={style}
       />
     );
-  if (principal.kind === 'agent') {
-    if (state)
-      return (
-        <LiveAgentFace
-          face={agentFaceOf(principal)}
-          size={size}
-          crop={crop}
-          state={state}
-          label={labelled ? principal.name : undefined}
-          decorative={!labelled}
-          className={className}
-          style={style}
-        />
-      );
+  if (principal.kind === 'agent')
     return (
       <WhombatAvatar
-        face={agentFaceOf(principal)}
         size={size}
         crop={crop}
+        state={state ?? 'idle'}
         label={labelled ? principal.name : undefined}
         className={className}
         style={style}
       />
     );
-  }
   if (principal.kind === 'system')
     return (
       <HumanAvatar

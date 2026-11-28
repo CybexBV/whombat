@@ -61,7 +61,7 @@ export function AuthLayout({ kicker, title, sub, tip, steps, children }: AuthLay
         ) : null}
         <div className={styles.tip}>
           <span className={styles.tipAvatar}>
-            <WhombatAvatar face="hazel" size={64} eager />
+            <WhombatAvatar size={64} eager />
           </span>
           <p className={styles.bubble}>{tip}</p>
         </div>

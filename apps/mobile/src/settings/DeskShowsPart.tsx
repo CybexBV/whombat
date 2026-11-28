@@ -10,7 +10,6 @@
  */
 
 import { isBrandMark } from '@whombat/brand';
-import { agentFaceOf } from '@whombat/client';
 import {
   DESK_BAR_ITEMS,
   DESK_TRY_S,
@@ -30,7 +29,7 @@ import { deskWords } from '@whombat/core/domain';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { PanResponder, Switch, View } from 'react-native';
 import { useBurrowBase } from '../data/BurrowProvider';
-import { useAgentWords, useTheAgentHere } from '../data/useAgent';
+import { useAgentWords } from '../data/useAgent';
 import { useI18n } from '../i18n';
 import { useDeskFailure } from '../managed/DeskSection';
 import { Card } from '../managed/ui';
@@ -326,7 +325,6 @@ function PreviewCard({ api, screen, assistant }: { api: DeskApi; screen: DeskScr
   const failed = useDeskFailure();
   const theme = useTheme();
   const { timeZone } = useBurrowBase();
-  const face = agentFaceOf(useTheAgentHere());
   const [scenario, setScenario] = useState<DeskPreviewScenario>('now');
   const show = screen.settings.show;
   const input = useMemo(() => ({ scenario, show }), [scenario, show]);
@@ -359,7 +357,6 @@ function PreviewCard({ api, screen, assistant }: { api: DeskApi; screen: DeskScr
           <DeskPreviewScreen
             preview={preview.data}
             assistant={assistant}
-            face={face}
             timeZone={timeZone}
             now={Date.now()}
           />

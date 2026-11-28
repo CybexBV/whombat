@@ -1,11 +1,12 @@
 /** The desk's shared pieces: the top bar, the agent's face, a server card, a home tile, the power line. */
-import { type FaceState, LiveFace } from '@whombat/avatars/live';
+import type { FaceState } from '@whombat/avatars';
+import { WhombatAvatar } from '@whombat/avatars/react';
 import { isBrandMark } from '@whombat/brand';
 import { BrandMark, WhombatLogo } from '@whombat/brand/react';
 import { createContext, type ReactNode, type Ref, useContext } from 'react';
 import { useT } from '../i18n/react';
 import type { Translate } from '../i18n/translate';
-import type { AgentFace, DeskMeter, DeskPower, DeskServer, DeskTile } from '../lib/desk';
+import type { DeskMeter, DeskPower, DeskServer, DeskTile } from '../lib/desk';
 import { deskWordsCopy, fill, percent, powerBanner, powerChip, unlockedText } from '../lib/deskCopy';
 import styles from './desk.module.css';
 import { Icon, TILE_ICON } from './icons';
@@ -36,42 +37,29 @@ export function ClockText({ text }: { text: string }) {
 export const FaceMood = createContext<FaceState>('idle');
 
 /**
- * The agent's round face on its drawing's colour (the mockups' avatar), alive: it shows what the agent is doing.
- * Always `calm`: the box's screen draws without a graphics chip, where blinks, pose changes and gestures cost about 1 %
- * of a core but anything that moves without end costs 5–9 %; the page can't tell whether a chip draws it.
+ * The agent's round face on Dusty's colour (the mockups' avatar): the still head of what the agent is doing. Nothing
+ * moves, so the box's screen spends nothing on it.
  */
 export function Face({
-  face,
   size,
   label,
   state,
-  level,
-  pokeable = false,
 }: {
-  face: AgentFace;
   size: number;
   label?: string;
   /** What the agent is doing; the desk's mood (`FaceMood`) without it. */
   state?: FaceState;
-  /** The voice's loudness now, 0–1, while listening or speaking: the same function from render to render. */
-  level?: (() => number) | null;
-  /** A tap pokes it: only where a tap does nothing else. */
-  pokeable?: boolean;
 }) {
   const mood = useContext(FaceMood);
   return (
-    <LiveFace
-      face={face}
+    <WhombatAvatar
       size={size}
       state={state ?? mood}
-      level={level}
-      pokeable={pokeable}
-      motion="calm"
       eager
       label={label}
       crop="head"
       className={styles.face}
-      style={{ background: `var(--face-${face})` }}
+      style={{ background: 'var(--face-dusty)' }}
     />
   );
 }

@@ -8,16 +8,11 @@
     ".": "./src/index.ts",
     "./react": "./src/react.tsx",
     "./urls": "./src/urls.ts",
-    "./face": "./src/face.ts",
-    "./motion": "./src/faceMotion.ts",
-    "./live": "./src/live.tsx",
-    "./puppet": "./src/puppet.ts",
-    "./svg/*": "./svg/*"
+    "./art/*": "./art/*"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
-    "face-data": "tsx scripts/face-data.ts"
+    "test": "vitest run"
   },
   "peerDependencies": {
     "react": "^19.0.0"

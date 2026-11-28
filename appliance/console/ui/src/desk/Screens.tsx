@@ -14,7 +14,7 @@ import { useT } from '../i18n/react';
 import type { DeskCalm } from '../lib/calm';
 import { DEFAULT_BAR } from '../lib/calm';
 import type { Client } from '../lib/client';
-import type { AgentFace, DeskFound } from '../lib/desk';
+import type { DeskFound } from '../lib/desk';
 import { clockText, dateText, deskCopy, deskWordsCopy } from '../lib/deskCopy';
 import type { DeskAttentionItem, DeskGrid, DeskImage, DeskOutputGrid } from '../lib/grid';
 import { type PlacedOutput, SIZE_AGAIN_MS, sizeReport } from '../lib/outputs';
@@ -208,8 +208,7 @@ export function GridGlance(props: GridGlanceProps) {
   const [sheet, setSheet] = useState<'status' | 'done' | null>(null);
   const bar = props.calmGlance ?? { bar: DEFAULT_BAR, update: null };
   const calm = useMemo(() => screenCalm(props.calmGlance), [props.calmGlance]);
-  const face = props.paired.assistant.face;
-  const renderFace = useCallback((size: number) => <Face face={face} size={size} />, [face]);
+  const renderFace = useCallback((size: number) => <Face size={size} />, []);
   return (
     <div className={styles.glance}>
       <Screen
@@ -303,7 +302,7 @@ export function MonitorScreens({
   calm,
   name,
   assistant,
-  face,
+  paired,
   now,
   timeZone,
   unlocked,
@@ -316,7 +315,8 @@ export function MonitorScreens({
   calm: DeskCalm | null;
   name: string;
   assistant: string;
-  face: AgentFace | null;
+  /** Paired with Whombat: the assistant's face shows; else a lettered circle. */
+  paired: boolean;
   now: number;
   timeZone: string;
   unlocked: boolean;
@@ -326,7 +326,7 @@ export function MonitorScreens({
 }) {
   const { locale } = useT();
   const screenCalmOf = useMemo(() => screenCalm(calm), [calm]);
-  const renderFace = useCallback((size: number) => (face ? <Face face={face} size={size} /> : null), [face]);
+  const renderFace = useCallback((size: number) => (paired ? <Face size={size} /> : null), [paired]);
   return (
     <>
       {monitors.map((o) => {

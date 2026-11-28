@@ -225,7 +225,7 @@ export type RootStackParamList = {
   /** The audit log (MQ-03): filters as the web's `?actor=&kind=&who=&open=`, strings checked by the screen. */
   AuditLog: { actor?: string; kind?: string; who?: string; open?: string } | undefined;
   /**
-   * Settings → the assistant by its name (Whombat one-agent.md OA-09; the web's `?tab=agent`): its page (Name and face,
+   * Settings → the assistant by its name (Whombat one-agent.md OA-09; the web's `?tab=agent`): its page (Name and way of talking,
    * then a row each for Memory, Looks ahead and Council), or one of those three as a page of its own (`part`). An older
    * part opens where it went (`notes` Memory; `ai` AI and model; `may` What it may do; `keys` with `key` the keys'
    * page; `model` AI and model; `services` Running; `spend` Usage; `skills` Skills and prompts; `schedules`

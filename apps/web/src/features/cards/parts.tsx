@@ -1,5 +1,4 @@
 import { HumanAvatar, WhombatAvatar } from '@whombat/avatars/react';
-import { agentFaceOf } from '@whombat/client';
 import type { NameInfo, Principal, Tone } from '@whombat/core';
 import { shortNameOf } from '@whombat/core';
 import type { AnchorHTMLAttributes, MouseEvent, ReactNode } from 'react';
@@ -85,7 +84,7 @@ export function CardAction({ variant = 'secondary', size = 'md', className, ...r
 
 /** Avatar for a person or agent (head crop below 40px). Decorative: the name sits next to it. */
 export function PrincipalAvatar({ principal, size }: { principal: Principal | undefined; size: number }) {
-  if (principal?.kind === 'agent') return <WhombatAvatar face={agentFaceOf(principal)} size={size} />;
+  if (principal?.kind === 'agent') return <WhombatAvatar size={size} />;
   if (principal?.kind === 'person')
     return (
       <PersonAvatar

@@ -9,7 +9,7 @@
  */
 
 import { WhombatAvatar } from '@whombat/avatars/react';
-import { agentFaceOf, vaultProblemOf } from '@whombat/client';
+import { vaultProblemOf } from '@whombat/client';
 import { useTheAgent, useVaultWrite } from '@whombat/client/react';
 import { api } from '@whombat/core/contracts';
 import {
@@ -121,7 +121,7 @@ export function AgentAccess({ burrow, entry }: { burrow: string; entry: VaultEnt
     <div className={styles.block} data-block="agent-access">
       <div className={styles.access}>
         <span className={styles.agent}>
-          <WhombatAvatar face={agentFaceOf(agent)} crop="head" size={26} />
+          <WhombatAvatar crop="head" size={26} />
           <span className={styles.rowMain} aria-hidden="true">
             <span className={styles.agentName}>{copy.title}</span>
             <span id={ids.hint} className={styles.rowMeta}>

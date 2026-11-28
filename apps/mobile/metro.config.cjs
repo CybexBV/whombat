@@ -10,10 +10,9 @@ const workspaceRoot = path.resolve(projectRoot, '../..');
 const config = getDefaultConfig(projectRoot);
 
 config.watchFolders = [workspaceRoot];
-// The avatars' SVG files are source, imported as markup (metro-svg-transformer.cjs, FA-09), not image assets.
-config.transformer.babelTransformerPath = require.resolve('./metro-svg-transformer.cjs');
-config.resolver.assetExts = config.resolver.assetExts.filter((ext) => ext !== 'svg');
-config.resolver.sourceExts = [...config.resolver.sourceExts, 'svg'];
+// The preview's browser runtimes become data-URL modules (metro-transformer.cjs). The avatars' WebP pictures are plain
+// image assets, `require()`d from the workspace's `@whombat/avatars`.
+config.transformer.babelTransformerPath = require.resolve('./metro-transformer.cjs');
 config.resolver.nodeModulesPaths = [
   path.resolve(projectRoot, 'node_modules'),
   path.resolve(workspaceRoot, 'node_modules'),

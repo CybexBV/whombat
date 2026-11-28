@@ -43,8 +43,11 @@ export interface AgentWords {
   nameHint: string;
   /** The toast after a rename: “Dusty is now called Rex.” (with the new name). */
   renamed: (to: string) => string;
-  /** The toast after another face (another character): “Rex has a new face and way of talking.” */
+  /** The toast after another way of talking: “Rex has a new way of talking.” */
   newFace: string;
+  /** Settings → Agent's choice of voice: “Way of talking”, and under it “How Rex talks to you.” */
+  talkTitle: string;
+  talkLine: string;
   /** Chat's line beside its title: “You and Dusty · every question gets its own thread”. */
   chatSub: string;
   /** Chat's composer and the thing pages' new-thread box: “Ask Dusty anything”. */
@@ -71,6 +74,8 @@ export function agentWords(name: string | null | undefined, locale?: string | nu
     nameHint: tr.t('agent.nameHint', { Name: N }),
     renamed: (to) => tr.t('agent.renamed', { Name: N, to }),
     newFace: tr.t('agent.newFace', { Name: N }),
+    talkTitle: tr.t('agent.talk.title'),
+    talkLine: tr.t('agent.talk.line', { name: n }),
     chatSub: tr.t('agent.chatSub', { name: n }),
     chatPlaceholder: tr.t('agent.chatPlaceholder', { name: n }),
     chatEmpty: tr.t('agent.chatEmpty', { name: n }),

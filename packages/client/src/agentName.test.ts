@@ -1,6 +1,4 @@
-import { AGENT_FACES } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { agentFaceLabel } from './agentFace';
 import { agentWords, theAgentOf } from './agentName';
 
 describe('the agent (one-agent.md AP-4900)', () => {
@@ -23,8 +21,7 @@ describe('the agent (one-agent.md AP-4900)', () => {
     expect(JSON.stringify({ ...unknown, renamed: null })).not.toContain('Whombat');
   });
 
-  it('labels each face after its character', () => {
-    expect(AGENT_FACES.map(agentFaceLabel)).toHaveLength(5);
-    expect(agentFaceLabel('neo')).toBe('Neo’s face');
+  it('names the way of talking with the agent’s name', () => {
+    expect(agentWords('Rex').talkLine).toContain('Rex');
   });
 });
