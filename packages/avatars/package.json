@@ -12,7 +12,10 @@
     "./motion": "./src/faceMotion.ts",
     "./live": "./src/live.tsx",
     "./puppet": "./src/puppet.ts",
-    "./svg/*": "./svg/*"
+    "./svg/*": "./svg/*",
+    "./cards": "./src/cards.ts",
+    "./card-urls": "./src/cardUrls.ts",
+    "./art/cards/*": "./art/cards/*"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
