@@ -134,6 +134,13 @@ export const EN = {
   'profile.fingerprint': 'Key fingerprint',
   // Settings → This Whombat → Quiet hours for changes
   'quietHours.label': 'WHEN IT MAY RESTART',
+  'settings.audit.logLabel': 'AUDIT LOG',
+  'settings.audit.log': 'Audit log',
+  'settings.audit.everything': 'Everything signed in {name}',
+  'settings.audit.open': 'Open',
+  'settings.audit.openLabel': 'Open the audit log',
+  'settings.audit.keysLabel': 'SIGNING KEYS',
+  'settings.audit.yourWhombat': 'Your Whombat',
   'quietHours.zoneTime': '{zone} time.',
   // Needs you
   'needsYou.moreFor': '{more} for {title}',

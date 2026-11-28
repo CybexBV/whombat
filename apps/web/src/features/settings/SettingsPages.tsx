@@ -358,36 +358,46 @@ function SkillsPage({ burrow }: { burrow: string }) {
  */
 function AuditPage({ burrow }: { burrow: string }) {
   const ids = useId();
+  const { t } = useWebI18n();
   const { managed } = useAppServices();
   const { data: bootstrap } = useBootstrap({ params: { burrow } });
   return (
     <>
       <section className={styles.section} aria-labelledby={`${ids}-log`}>
         <SectionLabel as="h2" id={`${ids}-log`}>
-          AUDIT LOG
+          {t('settings.audit.logLabel')}
         </SectionLabel>
         <div className={styles.card}>
           <div className={styles.row}>
             <span className={styles.rowMain}>
-              <span className={styles.rowTitle}>Audit log</span>
-              <span className={styles.rowMeta}>Everything signed in {bootstrap?.burrow.name ?? burrow}</span>
+              <span className={styles.rowTitle}>{t('settings.audit.log')}</span>
+              <span className={styles.rowMeta}>
+                {t('settings.audit.everything', { name: bootstrap?.burrow.name ?? burrow })}
+              </span>
             </span>
-            <RouterButtonLink variant="secondary" size="lg" to="/log" aria-label="Open the audit log">
-              Open
+            <RouterButtonLink
+              variant="secondary"
+              size="lg"
+              to="/log"
+              aria-label={t('settings.audit.openLabel')}
+            >
+              {t('settings.audit.open')}
             </RouterButtonLink>
           </div>
         </div>
       </section>
       <section className={styles.section} aria-labelledby={`${ids}-keys`}>
         <SectionLabel as="h2" id={`${ids}-keys`}>
-          SIGNING KEYS
+          {t('settings.audit.keysLabel')}
         </SectionLabel>
         <div className={styles.card}>
           <SigningKeyRow burrow={burrow} />
           {managed ? (
             <div className={styles.row} data-row="whombat-fingerprint">
               <span className={styles.rowMain}>
-                <span className={styles.rowTitle}>{managed.applianceName ?? 'Your Whombat'}</span>
+                <span className={styles.rowTitle}>
+                  {managed.applianceName ?? t('settings.audit.yourWhombat')}
+                </span>
                 <span className={styles.rowMeta}>
                   {MANAGED_TEXT.connected} · {MANAGED_TEXT.fingerprint(managed.applianceFingerprint)}
                 </span>

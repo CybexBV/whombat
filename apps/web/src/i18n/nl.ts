@@ -138,6 +138,13 @@ export const NL = {
   'profile.fingerprint': 'Vingerafdruk van de sleutel',
   // Settings → This Whombat → Quiet hours for changes
   'quietHours.label': 'WANNEER HIJ MAG HERSTARTEN',
+  'settings.audit.logLabel': 'LOGBOEK',
+  'settings.audit.log': 'Logboek',
+  'settings.audit.everything': 'Alles wat in {name} is ondertekend',
+  'settings.audit.open': 'Openen',
+  'settings.audit.openLabel': 'Open het logboek',
+  'settings.audit.keysLabel': 'ONDERTEKENINGSSLEUTELS',
+  'settings.audit.yourWhombat': 'Je Whombat',
   'quietHours.zoneTime': 'Tijdzone {zone}.',
   // Needs you
   'needsYou.moreFor': '{more} voor {title}',
