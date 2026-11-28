@@ -1,5 +1,7 @@
 # The agent's face shows what it is doing (FM-01…FM-15)
 
+*Archived 2026-11-28: the live face is gone; Dusty is drawn in still pictures (`../painted-dusty.md`).*
+
 John, 2026-11-27: “How can we improve the current Whombat Characters, including animations and gestures”, then, after
 the research and a mockup, “make sure that this animation and new character doesn't influence the CPU a lot”, then
 “Implement this fully”. The research (two models, independently) and the CPU measurements agreed on one rule: **the face

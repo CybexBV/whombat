@@ -1,0 +1,209 @@
+{
+  "approved": "2026-11-28, John",
+  "pictures": [
+    {
+      "file": "approved/avatar/idle.webp",
+      "use": "avatar, state idle",
+      "size": [
+        1254,
+        1254
+      ],
+      "madeFrom": "references/01-dusty-character.png",
+      "prompt": "prompts/avatar-bust-and-small.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/avatar/listening.webp",
+      "use": "avatar, state listening",
+      "size": [
+        1254,
+        1254
+      ],
+      "madeFrom": "approved/avatar/idle.webp",
+      "prompt": "prompts/avatar-states-1.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/avatar/thinking.webp",
+      "use": "avatar, state thinking",
+      "size": [
+        1254,
+        1254
+      ],
+      "madeFrom": "approved/avatar/idle.webp",
+      "prompt": "prompts/avatar-states-1.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/avatar/working.webp",
+      "use": "avatar, state working",
+      "size": [
+        1254,
+        1254
+      ],
+      "madeFrom": "approved/avatar/idle.webp",
+      "prompt": "prompts/avatar-states-1.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/avatar/speaking.webp",
+      "use": "avatar, state speaking",
+      "size": [
+        1254,
+        1254
+      ],
+      "madeFrom": "approved/avatar/idle.webp",
+      "prompt": "prompts/avatar-states-2.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/avatar/needs.webp",
+      "use": "avatar, state needs",
+      "size": [
+        1254,
+        1254
+      ],
+      "madeFrom": "approved/avatar/idle.webp",
+      "prompt": "prompts/avatar-states-2.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/avatar/done.webp",
+      "use": "avatar, state done",
+      "size": [
+        1254,
+        1254
+      ],
+      "madeFrom": "approved/avatar/idle.webp",
+      "prompt": "prompts/avatar-states-3.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/avatar/sorry.webp",
+      "use": "avatar, state sorry",
+      "size": [
+        1254,
+        1254
+      ],
+      "madeFrom": "approved/avatar/idle.webp",
+      "prompt": "prompts/avatar-states-3.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/avatar/asleep.webp",
+      "use": "avatar, state asleep",
+      "size": [
+        1254,
+        1254
+      ],
+      "madeFrom": "approved/avatar/idle.webp",
+      "prompt": "prompts/avatar-states-4.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/avatar/welcome.webp",
+      "use": "avatar, state welcome",
+      "size": [
+        1254,
+        1254
+      ],
+      "madeFrom": "approved/avatar/idle.webp",
+      "prompt": "prompts/avatar-states-2.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/avatar/celebrate.webp",
+      "use": "avatar, state celebrate",
+      "size": [
+        1254,
+        1254
+      ],
+      "madeFrom": "approved/avatar/idle.webp",
+      "prompt": "prompts/avatar-states-4.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/avatar/small.webp",
+      "use": "avatar at 24 px and below",
+      "size": [
+        1254,
+        1254
+      ],
+      "madeFrom": "approved/avatar/idle.webp",
+      "prompt": "prompts/avatar-bust-and-small.md",
+      "made": "Codex image_gen, GPT-6.2 Sol"
+    },
+    {
+      "file": "approved/cards/nas.webp",
+      "use": "NAS boxes: Unraid, TrueNAS, Synology, QNAP",
+      "size": [
+        828,
+        391
+      ],
+      "madeFrom": "references/02-inspecting.png itself",
+      "made": "the kit (GPT-6.2 Astra)"
+    },
+    {
+      "file": "approved/cards/mac.webp",
+      "use": "Macs",
+      "size": [
+        828,
+        391
+      ],
+      "madeFrom": "references/02-inspecting.png",
+      "made": "the kit (GPT-6.2 Astra)",
+      "prompt": "the kit (examples/mac-studio-inspect.png)"
+    },
+    {
+      "file": "approved/cards/rack.webp",
+      "use": "rack servers: Proxmox, Incus, libvirt, cloud servers",
+      "size": [
+        828,
+        391
+      ],
+      "madeFrom": "references/02-inspecting.png",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "prompt": "prompts/card-rack.md"
+    },
+    {
+      "file": "approved/cards/minipc.webp",
+      "use": "a standard Linux server (mini PC)",
+      "size": [
+        828,
+        391
+      ],
+      "madeFrom": "references/02-inspecting.png",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "prompt": "prompts/card-minipc.md"
+    },
+    {
+      "file": "approved/cards/tower.webp",
+      "use": "Windows PCs",
+      "size": [
+        828,
+        391
+      ],
+      "madeFrom": "references/02-inspecting.png",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "prompt": "prompts/card-tower.md"
+    },
+    {
+      "file": "approved/cards/screen.webp",
+      "use": "every software connector and service: the apps draw its mark on the screen",
+      "size": [
+        828,
+        391
+      ],
+      "madeFrom": "references/02-inspecting.png",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "prompt": "prompts/card-screen.md",
+      "screen": {
+        "left": 593,
+        "top": 184,
+        "right": 779,
+        "bottom": 303,
+        "note": "the blank screen in the master, pixels, right and bottom exclusive"
+      }
+    }
+  ]
+}

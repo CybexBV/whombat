@@ -71,7 +71,7 @@ How the split was made: `docs.md`.
 
 - `agent-setup.md` — checking Hermes and the CLIs, claiming only what can run, the quiet reply (*in part*).
 - `agent-status.md` — the runtime keeps the agent's status honest around its turns.
-- `agent-voices.md` — the agent's face decides how it talks (`SOUL.md`).
+- `agent-voices.md` — the stored face is the agent's voice (`SOUL.md`); the picture is always Dusty (`painted-dusty.md`).
 - `agent-search.md` — what the agent's search may read.
 - `web-search.md` — the agent's web search on the person's Brave Search key: the setting, the check, how Hermes gets the key.
 - `concise-replies.md` — short replies, “More detail” on request; one plain line when Whombat wakes the agent (CW).
@@ -340,8 +340,8 @@ whombat-app's and whombat-contracts' own decision files, from before they moved 
 - `fixtures.md` — the mock world as typed fixtures.
 - `client.md` — `@whombat/client`.
 - `tokens-primitives.md`, `brand.md`, `crew.md` — tokens, the logo, the five faces' art (*crew in part*).
-- `face-motion.md` — the live face: states, poses from the drawn expressions, gestures, sizes, motion modes, the box's
-  calm screen, Moving faces.
+- `painted-dusty.md` — one painted Dusty in still pictures, one per state; the cards on things' pages; the reference
+  set in `docs/design-handoff/dusty/` and how new pictures are made.
 - `web-shell.md`, `messaging.md`, `cards.md`, `runs-approvals.md`, `audit-search.md`, `canvas-editor.md`,
   `canvas-onboarding.md`, `states.md`, `accessibility.md`, `visual-regression.md` — the web app's workstreams
   (*messaging, canvas-onboarding in part*).
