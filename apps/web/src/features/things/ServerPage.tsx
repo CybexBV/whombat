@@ -18,6 +18,7 @@ import {
   partsOf,
   placeWords,
   readingsMoment,
+  serverCard,
 } from '@whombat/client';
 import {
   arrayGroups,
@@ -65,6 +66,7 @@ import type { HostServerDetail } from '@whombat/core/domain';
 import { Server } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { PLACE_HREFS } from '../../app/shell/assistantSidebarModel';
+import { DustyCard } from '../../components/DustyCard';
 import { InlineRename } from '../../components/InlineRename';
 import { Tabs } from '../../components/Tabs';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
@@ -289,6 +291,7 @@ export function ServerPage({ burrow, serverId }: ServerPageProps) {
           onKeepQuiet={keeps && sq.mayQuiet ? () => setKeeping(true) : null}
         />
         {hold ? <HoldLine view={hold} onEnd={() => void keepQuiet.end()} busy={keepQuiet.busy} /> : null}
+        <DustyCard card={serverCard(d.server)} />
         {detail.error ? (
           // A refresh failed: the page keeps its readings, from its own report's time.
           <ReadNote
