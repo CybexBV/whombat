@@ -1,5 +1,4 @@
 import { useRouterState } from '@tanstack/react-router';
-import { WhombatAvatar } from '@whombat/avatars/react';
 import {
   type InboxFilter,
   inboxCounts,
@@ -40,6 +39,7 @@ import { useThreadWork } from '../messaging/useThreadWork';
 import styles from './ChatRoomScreen.module.css';
 import { InboxRow } from './InboxRow';
 import { setInboxOrder, useInboxSplit } from './inboxNav';
+import { NewChatGreeting } from './NewChatGreeting';
 import { useTopRuntime } from './runtime/useChatRuntimeTool';
 import { useInboxComposer } from './useInboxComposer';
 import { useSettle } from './useSettle';
@@ -593,10 +593,11 @@ export function ChatRoomScreen({ burrow, room }: ChatRoomScreenProps) {
             <h2>{newTitle}</h2>
           </div>
           <div className={styles.freshBody}>
-            <span className={styles.freshFace} aria-hidden="true">
-              {assistant ? <WhombatAvatar size={72} crop="head" state="idle" decorative /> : null}
-            </span>
-            <p>{words.chatEmpty}</p>
+            {assistant ? (
+              <NewChatGreeting says={words.chatEmptySays} line={words.chatEmpty} />
+            ) : (
+              <p>{words.chatEmpty}</p>
+            )}
           </div>
           <div className={styles.ask}>{composer.element}</div>
         </div>

@@ -1,4 +1,4 @@
-# One painted Dusty, in still pictures (PD-01…PD-20)
+# One painted Dusty, in still pictures (PD-01…PD-25)
 
 John, 2026-11-28, after testing a painted illustration kit of Dusty (made with GPT-6.2 Astra) and image generation
 through Codex: “I want to remove the different vector faces and replace it with this new character”, “I want to get
@@ -35,3 +35,16 @@ with Astra on the same brief.
 | PD-18 | **Where the card sits.** A connection's page is its own page in Connections (`/things/connection:…`; on the phone the thing page), not its settings or the catalog's page for connecting it. The card goes under the head and the line that says it is kept quiet, above any note and the tabs, on every tab, so the page doesn't jump when the tab changes. The head drawn before the page answers already has it. A device's page has none. | The head is the same on every tab; a card that came and went per tab would move the tabs. |
 | PD-19 | **Which mark, how it is drawn.** A connection's own logo (one the assistant gave a Custom connection) goes on the screen before its catalog id's mark, as its head draws it; a hardware connection keeps its hardware card. A server is a Mac or a Windows PC by its system too, as its page tells them apart. The mark is centred on the screen at 52% of its height; on the web it is multiplied into the lit screen; a mark drawn in the text colour is drawn dark (`--avatar-ink`), as the screen is lit in both themes. | Matches the prototype that was approved; a light-theme ink on the dark theme vanished on the lit screen. |
 | PD-20 | **The card on a big screen.** On the phone the card fills the page's width up to 520 px, so a tablet or an unfolded phone doesn't get a card taller than the screen's first view. The phone bundles both files of each card and shows the one for its screen. | Full width is right on a phone; past 520 px it only pushes the page down. |
+
+## Dusty standing in an empty new chat (2026-11-28)
+
+John, after a mockup in the real app: “I would like to see the full character when I press new chat”, then “I agree
+fully with your thoughts”: a speech bubble on the web, Dusty above the line on phones, a pose for each time of day.
+
+| # | Decision | Why |
+|---|---|---|
+| PD-21 | **Dusty stands in an empty new chat.** The new chat shows the whole of Dusty, standing, in place of the head; on the phone so does Chat before its first thread. He goes with the rest of the new chat once the first question is sent. Other quiet places (empty pages, problems, approvals) can follow with the same kind of picture. | The empty screen had room to spare; the full character makes the start of a chat feel personal. |
+| PD-22 | **One pose per time of day**, from the device's own clock, read when the new chat opens: morning (5–11) a mug of tea, day (11–17) paws in his pockets, evening (17–22) a wave by lamplight, night (22–5) a yawn. Never a random pick. | Alive without anything moving; a page doesn't change while someone looks at it, and the screenshot tests (clock at 11:22) always see the day pose. |
+| PD-23 | **On a wide screen he says it, on a narrow one he stands above it.** Where the new chat is at least 520 px wide, Dusty says “Ask me anything. Each question gets its own thread.” in a bubble beside his head; narrower, and in the phone apps, he stands above the usual line “Ask {name} anything. …”. The bubble speaks in the first person, so it needs no name. | John's choice after the mockup; at phone width the bubble pushed Dusty off-centre. |
+| PD-24 | **Size and ground.** 300 px tall on the web and 230 on the phone, smaller when the window or the keyboard leaves less room (the web scales with the window's height; the phone measures its room and leaves him out below 120 px). The pictures have no ground: the apps draw a soft shadow under his feet in `--avatar-ink`, dark in both themes. | He stands on the page instead of floating, and the box and the line always keep their place. |
+| PD-25 | **The figures' files.** Masters in `docs/design-handoff/dusty/approved/figures/` (1024 × 1536, 2:3, transparent, his feet on one line 3% above the bottom in every pose); `export-art.sh` makes `art/figures/<pose>@2x.webp` (400 × 600) and `@3x.webp` (600 × 900). A new pose is an edit of `day` that keeps its scale and the line of his feet. | Poses replace each other without the figure jumping. |

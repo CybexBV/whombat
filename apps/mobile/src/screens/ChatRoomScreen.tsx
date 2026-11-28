@@ -17,6 +17,7 @@
 
 import { StackActions } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
+import { figurePoseAt } from '@whombat/avatars/figures';
 import { chatWords } from '@whombat/client';
 import { queryKeys } from '@whombat/client/query';
 import { useChatRooms, useHandoffs } from '@whombat/client/react';
@@ -24,6 +25,7 @@ import type { ChatRoom } from '@whombat/core';
 import { type ReactNode, useContext, useEffect, useMemo, useState } from 'react';
 import { Platform, useWindowDimensions, View } from 'react-native';
 import { WhombatAvatar } from '../avatars/Avatars';
+import { DustyFigure } from '../avatars/DustyFigure';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { chatCopy } from '../data/chatRoom';
 import { fitHeaderButtons, HEADER_GAP, type HeaderButtonSpec } from '../data/headerFit';
@@ -207,12 +209,17 @@ function RoomBody({
     if (!known)
       return <SkeletonRows count={6} avatarSize={24} lines={1} label={tMobile('screens.loading-messages')} />;
   }
-  const welcome = (
-    <RoomEmpty
-      avatar={agent ? <WhombatAvatar size={44} label={agent.name} /> : <WhombatAvatar size={44} silhouette />}
-      text={room === 'chat' ? words.chatEmpty : chatWordsHere.feedbackEmpty}
-    />
-  );
+  const welcome =
+    agent && room === 'chat' ? (
+      <DustyGreeting text={words.chatEmpty} />
+    ) : (
+      <RoomEmpty
+        avatar={
+          agent ? <WhombatAvatar size={44} label={agent.name} /> : <WhombatAvatar size={44} silhouette />
+        }
+        text={room === 'chat' ? words.chatEmpty : chatWordsHere.feedbackEmpty}
+      />
+    );
   return (
     <ChatView
       conversationId={conversationId}
@@ -336,21 +343,45 @@ export function NewChatPage({ room = 'chat', pushed = false }: { room?: ChatRoom
           chatRoom={room}
           fresh
           focusKey={focusKey}
-          renderEmpty={() => (
-            <RoomEmpty
-              avatar={
-                agent ? (
-                  <WhombatAvatar size={44} label={agent.name} />
-                ) : (
-                  <WhombatAvatar size={44} silhouette />
-                )
-              }
-              text={words.chatEmpty}
-            />
-          )}
+          renderEmpty={() =>
+            agent ? (
+              <DustyGreeting text={words.chatEmpty} />
+            ) : (
+              <RoomEmpty avatar={<WhombatAvatar size={44} silhouette />} text={words.chatEmpty} />
+            )
+          }
         />
       )}
     </Screen>
+  );
+}
+
+/** Dusty's height in an empty chat where there is room, the least he is drawn at, and what the line under him needs. */
+const GREETING_FIGURE = 230;
+const GREETING_FIGURE_MIN = 120;
+const GREETING_LINE_ROOM = 110;
+
+/**
+ * An empty chat (painted-dusty.md): Dusty standing, in the pose of the device's hour, above the line that says what
+ * the box is for. He gets smaller when the keyboard or a small screen leaves less room and steps aside when there is
+ * too little, so the line and the box always show.
+ */
+function DustyGreeting({ text }: { text: string }) {
+  const theme = useTheme();
+  // Read when the chat opens: the pose doesn't change while someone looks at it.
+  const [pose] = useState(() => figurePoseAt(new Date().getHours()));
+  const [room, setRoom] = useState(0);
+  const height = Math.min(GREETING_FIGURE, Math.floor(room - GREETING_LINE_ROOM));
+  return (
+    <View
+      onLayout={(e) => setRoom(e.nativeEvent.layout.height)}
+      style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16, paddingHorizontal: 28 }}
+    >
+      {height >= GREETING_FIGURE_MIN ? <DustyFigure pose={pose} height={height} /> : null}
+      <Text size={15} lh={1.5} color={theme.colors.ink2} style={{ maxWidth: 320, textAlign: 'center' }}>
+        {text}
+      </Text>
+    </View>
   );
 }
 

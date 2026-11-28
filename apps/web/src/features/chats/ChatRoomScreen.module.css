@@ -550,7 +550,7 @@
   outline-offset: 2px;
 }
 
-/* The assistant's face and what the box is for, in the middle of the room above the box. */
+/* Dusty and what the box is for, in the middle of the room above the box. */
 .freshBody {
   display: grid;
   flex: 1;
@@ -565,19 +565,9 @@
   text-align: center;
 }
 
-.freshBody p {
+.freshBody > p {
   max-width: 320px;
   margin: 0;
-}
-
-.freshFace {
-  display: grid;
-  place-items: center;
-  width: 72px;
-  height: 72px;
-  overflow: hidden;
-  border-radius: 50%;
-  background: var(--sf2);
 }
 
 .ask {
