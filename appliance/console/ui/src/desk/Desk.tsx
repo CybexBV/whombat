@@ -1591,7 +1591,7 @@ export function Desk({
               calm={glance?.calm ?? null}
               name={desk.name ?? burrow ?? ''}
               assistant={paired?.assistant.name ?? ''}
-              face={paired?.assistant.face ?? null}
+              paired={paired !== null && paired !== undefined}
               now={serverNow}
               timeZone={paired?.timeZone ?? 'UTC'}
               unlocked={unlocked}

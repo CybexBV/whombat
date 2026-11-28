@@ -1,4 +1,4 @@
-import { FACE_STATES } from '@whombat/avatars/motion';
+import { FACE_STATES } from '@whombat/avatars';
 import { describe, expect, it } from 'vitest';
 import type { ConvoRow } from './conversation';
 import type { DeskTalk } from './desk';

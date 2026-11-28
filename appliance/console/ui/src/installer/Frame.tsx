@@ -1,4 +1,4 @@
-import type { AvatarFace } from '@whombat/avatars';
+import type { FaceState } from '@whombat/avatars';
 import { WhombatLogo } from '@whombat/brand/react';
 import type { ReactNode } from 'react';
 import { useT } from '../i18n/react';
@@ -12,8 +12,8 @@ export interface GuideScene {
   say: ReactNode;
   digging?: boolean;
   pile?: number;
-  /** A friend peeks out of a second burrow (the Done screen). */
-  friend?: AvatarFace;
+  /** Dusty's still: `welcome` by default, `working` while digging. */
+  state?: FaceState;
 }
 
 export interface FrameProps {
@@ -30,7 +30,7 @@ export interface FrameProps {
 
 /**
  * The installer's frame: the app's onboarding layout (an aside with the logo and the guide's tip, a column with
- * a mono kicker, a large title and a sub), with Hazel in a burrow instead of a small tip avatar (CG-35).
+ * a mono kicker, a large title and a sub), with Dusty in a burrow instead of a small tip avatar.
  */
 export function Frame({ kicker, title, sub, guide, meta, children, actions }: FrameProps) {
   const t = useT();
@@ -45,8 +45,13 @@ export function Frame({ kicker, title, sub, guide, meta, children, actions }: Fr
             {guide.say}
           </Bubble>
           <div className={styles.burrows}>
-            <Burrow face="hazel" size={176} digging={guide.digging} pile={guide.pile} label={GUIDE_LABEL} />
-            {guide.friend && <Burrow face={guide.friend} size={112} className={styles.friend} />}
+            <Burrow
+              state={guide.state ?? (guide.digging ? 'working' : 'welcome')}
+              size={176}
+              digging={guide.digging}
+              pile={guide.pile}
+              label={GUIDE_LABEL}
+            />
           </div>
         </div>
         {meta && <p className={styles.meta}>{meta}</p>}

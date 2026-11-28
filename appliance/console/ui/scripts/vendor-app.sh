@@ -22,19 +22,17 @@ out="$here/vendor/whombat-app"
 show() { git -C "$repo" show "$commit:$1"; }
 
 rm -rf "$out"
-mkdir -p "$out/avatars/src" "$out/avatars/svg" "$out/brand/src" "$out/tokens" "$out/fonts"
+mkdir -p "$out/avatars/src" "$out/avatars/art" "$out/brand/src" "$out/tokens" "$out/fonts"
 
-# @whombat/avatars (FA-06, FA-DA01): the pure module, the file URLs, the React DOM renderer and the fifteen static
-# SVG files, unchanged, without tests. `svg/` sits next to `src/`: urls.ts asks for `new URL('../svg/…', import.meta.url)`.
-# The live face comes along (`<LiveFace>`, its engine, its poses and its motion rules): the desk's faces show what the
-# agent is doing.
-for f in index.ts human.ts elders.ts urls.ts react.tsx \
-  svgParts.ts faceBuild.ts faceData.ts face.ts faceMotion.ts puppet.ts live.tsx; do
+# @whombat/avatars: the pure module, the pictures' URLs and the React DOM renderer, without tests, and Dusty's still
+# pictures (the WebP files at the top of `art/`, byte for byte; not the cards). `art/` sits next to `src/`: urls.ts asks
+# for `new URL('../art/…', import.meta.url)`.
+for f in index.ts human.ts elders.ts urls.ts react.tsx; do
   show "packages/avatars/src/$f" >"$out/avatars/src/$f"
 done
 while IFS= read -r f; do
-  show "packages/avatars/svg/$f" >"$out/avatars/svg/$f"
-done < <(git -C "$repo" ls-tree --name-only "$commit" packages/avatars/svg/ | xargs -n1 basename)
+  git -C "$repo" cat-file blob "$commit:packages/avatars/art/$f" >"$out/avatars/art/$f"
+done < <(git -C "$repo" ls-tree --name-only "$commit" packages/avatars/art/ | xargs -n1 basename | grep '\.webp$')
 show packages/avatars/README.md >"$out/avatars/README.md"
 
 # @whombat/brand: the logo geometry, <WhombatLogo> and <BrandMark>. index.ts re-exports the marks: the guide cards'

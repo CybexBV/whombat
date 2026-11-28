@@ -606,7 +606,7 @@ function Done({ state, meta, client }: Common) {
       kicker={T.kicker}
       title={T.doneTitle}
       sub={T.doneSub}
-      guide={{ say: T.doneSay, friend: 'banjo' }}
+      guide={{ say: T.doneSay, state: 'celebrate' }}
       meta={meta}
       actions={
         <Button autoFocus onClick={restart} disabled={restarting}>
@@ -636,7 +636,7 @@ function Failed({ state, meta, client, refresh, onRetry }: Common & { onRetry: (
       kicker={T.kicker}
       title={T.failedTitle}
       sub={T.failedSub(step)}
-      guide={{ say: T.failedSay }}
+      guide={{ say: T.failedSay, state: 'sorry' }}
       meta={meta}
       actions={
         <Button autoFocus onClick={retry}>

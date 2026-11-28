@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import styles from './ui.module.css';
 
-/** A speech bubble; the tail points to the speaker (below-left by default, like Hazel's tip in the app). */
+/** A speech bubble; the tail points to the speaker (below-left by default, like the guide's tip in the app). */
 export function Bubble({
   children,
   tail = 'bottom-left',

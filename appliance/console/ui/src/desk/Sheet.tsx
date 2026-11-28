@@ -280,7 +280,7 @@ export function AskCard(p: AskCardProps) {
       <div className={styles.who}>
         {/* A person asks (TF-15, CG-282): their initial, not the agent's face. */}
         {from === assistant.name ? (
-          <Face face={assistant.face} size={44} />
+          <Face size={44} />
         ) : (
           <span className={styles.fromFace} aria-hidden="true">
             {([...from][0] ?? '?').toUpperCase()}
@@ -481,7 +481,7 @@ export function LookCard({
       aria-label={researchTitle(look, t)}
     >
       <div className={styles.who}>
-        <Face face={assistant.face} size={44} />
+        <Face size={44} />
         <div>
           <b className={styles.whoName}>{fill(DESK_WORDS.looks.noticed, { assistant: assistant.name })}</b>
           <br />

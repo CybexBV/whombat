@@ -1,4 +1,3 @@
-import { AVATAR_FACES, type AvatarFace } from '@whombat/avatars';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { FACTS } from '../facts';
 import { useT } from '../i18n/react';
@@ -30,7 +29,7 @@ import { Burrow } from '../ui/Wombat';
 import { WaitingHint } from '../wifi/WifiLayer';
 import styles from './console.module.css';
 
-/** Starting and waiting: Hazel waking up in her burrow; while starting, why the first start can't finish (CG-409). */
+/** Starting and waiting: Dusty waking up in the burrow; while starting, why the first start can't finish (CG-409). */
 export function Waking({ scene, start }: { scene: 'starting' | 'waiting'; start?: StartProblem }) {
   const t = useT();
   const SAY = sayCopy(t);
@@ -68,7 +67,7 @@ export function Waking({ scene, start }: { scene: 'starting' | 'waiting'; start?
   );
 }
 
-/** Hazel in her burrow with what she says, the screen's title and a hint under it (the title's dots: still at it). */
+/** Dusty in the burrow with what it says, the screen's title and a hint under it (the title's dots: still at it). */
 function WakingScene({
   say,
   title,
@@ -86,7 +85,7 @@ function WakingScene({
   return (
     <div className={styles.waking}>
       <div className={styles.wakingScene}>
-        <Burrow face="hazel" size={210} label={GUIDE_LABEL} />
+        <Burrow state="welcome" size={210} label={GUIDE_LABEL} />
         <Bubble tail="left" className={styles.wakingSay}>
           {say}
         </Bubble>
@@ -215,7 +214,7 @@ function ScanQr({ rows, size, url }: { rows: string[]; size: number; url: string
   );
 }
 
-/** The sign Hazel and Banjo hold up, readable across a room. */
+/** The sign Dusty holds up, readable across a room. */
 function Sign({
   text,
   size,
@@ -236,7 +235,7 @@ function Sign({
 
   return (
     <div className={`${styles.signScene} ${className}`}>
-      <Burrow face="hazel" size={150} label={GUIDE_LABEL} className={styles.signLeft}>
+      <Burrow state="welcome" size={150} label={GUIDE_LABEL} className={styles.signLeft}>
         <Bubble tail="bottom-left" className={styles.signSay}>
           {say}
         </Bubble>
@@ -255,7 +254,6 @@ function Sign({
         <span className={styles.post} />
         <span className={styles.post} />
       </div>
-      <Burrow face="banjo" size={150} className={styles.signRight} />
     </div>
   );
 }
@@ -300,7 +298,7 @@ export function ReachNotes({ notes }: { notes: ReachNote[] }) {
 }
 
 /**
- * The claim code on a sign Hazel and Banjo hold up (CG-07, CG-35), readable across a room, under the claim link with
+ * The claim code on a sign Dusty holds up, readable across a room, under the claim link with
  * its QR code (never the letters). In backoff the sign shows the wait instead.
  */
 export function Claimable({
@@ -336,7 +334,7 @@ export function Claimable({
         </h1>
         <p className={styles.claimOpen}>{WORD[line]}</p>
         {claim.ipv6Only && <p className={styles.claimOpen}>{WORD.claimIpv4}</p>}
-        <Burrow face="hazel" size={150} label={GUIDE_LABEL} />
+        <Burrow state="welcome" size={150} label={GUIDE_LABEL} />
       </div>
     );
   }
@@ -490,17 +488,8 @@ function useFact(): { index: number; visible: boolean } {
   return { index, visible };
 }
 
-/** The five wombat drawings in the handoff's order (CG-35, CG-338), sizes varied so the row doesn't look stamped. */
-const FAMILY_SIZE: Record<AvatarFace, number> = {
-  dusty: 108,
-  banjo: 128,
-  neo: 116,
-  skipper: 132,
-  hazel: 110,
-};
-
 /**
- * Claimed: the burrow's name, the app's address, a wombat fact; the five sit still (CG-08). With a note above it
+ * Claimed: the burrow's name, the app's address, a wombat fact, and Dusty cheering. With a note above it
  * (Link's grace or end, Tailscale, CG-404) the fact makes room for the note.
  */
 export function Claimed({ claim, noted = false }: { claim: ClaimState; noted?: boolean }) {
@@ -537,15 +526,13 @@ export function Claimed({ claim, noted = false }: { claim: ClaimState; noted?: b
         </figure>
       )}
       <div className={styles.family} aria-hidden="true">
-        {AVATAR_FACES.map((face) => (
-          <Burrow key={face} face={face} size={FAMILY_SIZE[face]} />
-        ))}
+        <Burrow state="celebrate" size={132} />
       </div>
     </div>
   );
 }
 
-/** The moment of the claim: confetti and Hazel, a few seconds (CG-07). */
+/** The moment of the claim: confetti and Dusty cheering, a few seconds. */
 export function Celebration({ claim }: { claim: ClaimState }) {
   const t = useT();
   const SAY = sayCopy(t);
@@ -559,7 +546,7 @@ export function Celebration({ claim }: { claim: ClaimState }) {
         <Bubble tail="bottom-left" className={styles.celebrationSay}>
           {SAY.celebrate}
         </Bubble>
-        <Burrow face="hazel" size={250} label={GUIDE_LABEL} />
+        <Burrow state="celebrate" size={250} label={GUIDE_LABEL} />
       </div>
       <h1 className={styles.celebrationTitle}>{CONSOLE.claimed}</h1>
       {claim.burrows && <p className={styles.celebrationName}>{claim.burrows.first}</p>}

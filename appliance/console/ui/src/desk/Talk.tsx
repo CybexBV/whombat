@@ -6,7 +6,7 @@
  * words wait in the box until *Send*. *Back* keeps the conversation open, *Close conversation* ends it. A server task's
  * card is a live row (TF-17); after a lock the conversation opens where it was read to (TF-18).
  */
-import type { FaceState } from '@whombat/avatars/motion';
+import type { FaceState } from '@whombat/avatars';
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useT } from '../i18n/react';
 import { askStateWordsCopy, type Convo, type ConvoRow } from '../lib/conversation';
@@ -115,17 +115,8 @@ export function Talk(p: TalkProps) {
   const label = dictationLabel(p.dictation, p.pageNow, t);
   const notice = dictationNotice(p.dictation, p.pageNow, t);
   const dw = DESK_WORDS.dictation;
-  // The newest face shows what the assistant does; the earlier ones rest. While it listens it gets the mic's loudness
-  // through one function that stays the same (a new one would start its listening again).
+  // The newest face shows what the assistant does; the earlier ones rest.
   const live = liveFaceRow(convo.rows);
-  const heard = useRef(0);
-  heard.current = p.levels.at(-1) ?? 0;
-  const micLevel = useCallback(() => heard.current, []);
-  // The answer plays without a loudness reading, so the mouth follows a talking rhythm of its own while it is said.
-  const talkLevel = useCallback(() => {
-    const t = performance.now() / 1000;
-    return Math.abs(Math.sin(t * 7.1) * Math.sin(t * 2.3 + 1));
-  }, []);
 
   // Follow the newest message while read to the bottom; else say a new one came (DK-63).
   const scroller = useRef<HTMLDivElement>(null);
@@ -232,16 +223,6 @@ export function Talk(p: TalkProps) {
               row={r}
               face={convo.rows[i - 1]?.from !== 'assistant'}
               faceState={i === live ? p.faceState : 'idle'}
-              level={
-                i !== live
-                  ? null
-                  : p.faceState === 'listening'
-                    ? micLevel
-                    : p.faceState === 'speaking'
-                      ? talkLevel
-                      : null
-              }
-              pokeable={i === live}
               paired={paired}
               now={p.now}
               canOpenAsk={p.canOpenAsk}
@@ -364,8 +345,6 @@ function Row({
   row,
   face,
   faceState,
-  level,
-  pokeable,
   paired,
   now,
   canOpenAsk,
@@ -375,8 +354,6 @@ function Row({
   row: ConvoRow;
   face: boolean;
   faceState: FaceState;
-  level: (() => number) | null;
-  pokeable: boolean;
   paired: DeskPaired;
   now: number;
   canOpenAsk: (number: number) => boolean;
@@ -410,14 +387,7 @@ function Row({
   return (
     <div className={styles.msg} data-from="assistant" data-tone={row.tone} data-key={row.key}>
       {face ? (
-        <Face
-          face={paired.assistant.face}
-          size={44}
-          label={paired.assistant.name}
-          state={faceState}
-          level={level}
-          pokeable={pokeable}
-        />
+        <Face size={44} label={paired.assistant.name} state={faceState} />
       ) : (
         <span className={styles.msgIndent} aria-hidden="true" />
       )}
