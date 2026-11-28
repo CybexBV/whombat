@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { FIGURE_POSES, FIGURE_RATIO, figurePoseAt } from './figures';
+import { FIGURE_MOMENTS, FIGURE_POSES, FIGURE_RATIO, FIGURES, figurePoseAt } from './figures';
 import { FIGURE_URLS, figureSrcSet } from './figureUrls';
 
 /** A WebP file's picture size, from its VP8X (extended: a picture with transparency) header. */
@@ -37,11 +37,12 @@ describe('Dusty standing', () => {
     expect(figurePoseAt(-1)).toBe('night');
   });
 
-  it('has both files of every pose, 2:3 with transparency', () => {
-    expect(Object.keys(FIGURE_URLS)).toEqual([...FIGURE_POSES]);
-    for (const pose of FIGURE_POSES) {
-      expect(webpSize(fileURLToPath(FIGURE_URLS[pose].x2))).toEqual([400, 600]);
-      expect(webpSize(fileURLToPath(FIGURE_URLS[pose].x3))).toEqual([600, 900]);
+  it('has both files of every figure, 2:3 with transparency', () => {
+    expect(FIGURES).toEqual([...FIGURE_POSES, ...FIGURE_MOMENTS]);
+    expect(Object.keys(FIGURE_URLS)).toEqual([...FIGURES]);
+    for (const figure of FIGURES) {
+      expect(webpSize(fileURLToPath(FIGURE_URLS[figure].x2))).toEqual([400, 600]);
+      expect(webpSize(fileURLToPath(FIGURE_URLS[figure].x3))).toEqual([600, 900]);
     }
     expect(400 / 600).toBeCloseTo(FIGURE_RATIO, 6);
   });

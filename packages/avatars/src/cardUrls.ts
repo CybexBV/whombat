@@ -36,6 +36,10 @@ export const CARD_URLS: Record<DustyCardId, CardFiles> = {
     x2: new URL('../art/cards/screen@2x.webp', import.meta.url).href,
     x3: new URL('../art/cards/screen@3x.webp', import.meta.url).href,
   },
+  asking: {
+    x2: new URL('../art/cards/asking@2x.webp', import.meta.url).href,
+    x3: new URL('../art/cards/asking@3x.webp', import.meta.url).href,
+  },
 };
 
 /** A card's `srcSet`: the 720 px file for 2× and the 1080 px one for 3×. */
