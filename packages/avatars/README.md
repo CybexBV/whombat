@@ -42,7 +42,7 @@ File choice (`avatarVariant`): `crop="auto"` shows the bust from 40px, the head 
 and below; a forced `bust` or `head` still shows the small head at 24px and below. The `<img>` has explicit
 `width`/`height`, `loading="lazy"` (`eager` above the fold), `decoding="async"`, `draggable={false}` and
 `data-avatar="<state>"` (the visual suite masks it), and no background, border or circular crop: a parent that wants a
-chip tints itself with Dusty's colour at 14% (`agentFaceBackground` in `@whombat/client`).
+chip tints itself with Dusty's colour at 14% (`AGENT_FACE_BACKGROUND` in `@whombat/client`).
 
 - Web: `@whombat/avatars/urls` turns each file into a Vite asset (`new URL('../art/…', import.meta.url)`), so the
   built app serves `/assets/dusty-<state>-<size>-<hash>.webp`, immutable; each picture is one cached request.

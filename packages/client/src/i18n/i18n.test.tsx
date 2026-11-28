@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react';
 import type { NeedsYouItem } from '@whombat/core';
 import { LOCALE_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it, vi } from 'vitest';
-import { agentFaceLabelIn, agentFaceStyleIn } from '../agentFace';
+import { agentFaceStyleIn } from '../agentFace';
 import { agentWords } from '../agentName';
 import { permissionsText, serverPermission } from '../agentPermissions';
 import { connectionWords } from '../connections/words';
@@ -121,7 +121,6 @@ describe('@whombat/client i18n', () => {
     expect(agentWords('Dusty', 'nl-NL').ask).toBe('Vraag Dusty');
     expect(agentWords(null, 'nl').name).toBe('je assistent');
 
-    expect(agentFaceLabelIn('neo', 'nl-NL')).toBe('Gezicht van Neo');
     expect(agentFaceStyleIn('dusty', 'nl-NL')).toContain('geen jargon');
 
     expect(settingsGroupText('nl-NL').groups('Dusty')).toMatchObject({
@@ -135,7 +134,7 @@ describe('@whombat/client i18n', () => {
     expect(themeWords('nl-NL').choices).toEqual({ light: 'Licht', dark: 'Donker', system: 'Systeem' });
     const rows = settingsHomeRows('Dusty', ['profile', 'notifications'], ['profile', 'may'], 'nl-NL');
     expect(rows[0]?.title).toBe('Jij');
-    expect(rows[1]?.line).toBe('Naam en gezicht · Wat Dusty mag doen');
+    expect(rows[1]?.line).toBe('Naam en manier van praten · Wat Dusty mag doen');
 
     const perm = serverPermission({ id: 'srv_1', name: 'pve-01', asksFirst: 'risky' }, 'Dusty', 'nl-NL');
     expect(perm.line).toContain('vraagt het je');
