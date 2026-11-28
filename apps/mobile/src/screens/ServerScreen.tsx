@@ -28,6 +28,7 @@ import {
   overviewWords,
   readingsMoment,
   readingTime,
+  serverCard,
   serverStatusLevel,
   thingGlyph,
   thingMark,
@@ -86,6 +87,7 @@ import {
 import { KEEP_QUIET_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, RefreshControl, ScrollView, View } from 'react-native';
+import { DustyCard } from '../avatars/DustyCard';
 import { useAppUpdatesOn } from '../data/appUpdates';
 import { useBurrowBase, useNow, useNowLabel } from '../data/BurrowProvider';
 import { rangeOptions } from '../data/dashboard';
@@ -233,6 +235,8 @@ export function ServerScreen({
   const [showTemporary, setShowTemporary] = useState(false);
 
   const row = fleet.data?.servers.find((s) => s.id === serverId) ?? null;
+  // Dusty's card under the head, from the page's reads or the fleet's row while they come.
+  const card = d ? serverCard(d.server) : row ? serverCard(row) : null;
   // The name a person gave it (the page's, else the fleet's), the one just saved while those catch up.
   const rename = useThingRename(slug);
   const shown = rename.shown(thing, d?.server.name ?? row?.name ?? name);
@@ -444,6 +448,7 @@ export function ServerScreen({
             onEnd={() => void keep.end()}
           />
         ) : null}
+        {absent ? null : <DustyCard card={card} />}
         {absent ? (
           <QuietText>{serverCopyHere.absent}</QuietText>
         ) : failed ? (
