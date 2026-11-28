@@ -12,6 +12,7 @@
 
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RefreshControl, ScrollView, View } from 'react-native';
+import { DustyMoment } from '../avatars/DustyMoment';
 import {
   type ConnectedRow,
   connectionsOverview,
@@ -130,6 +131,10 @@ export function ConnectionsScreen({ navigation }: Props) {
             ) : null}
             {empty ? (
               <Section title={connectionsTextHere.connected}>
+                {/* Nothing connected yet: Dusty with his toolbox, above the note and in line with it. */}
+                <View style={{ paddingTop: 16, paddingHorizontal: 16 }}>
+                  <DustyMoment pose="toolbox" height={120} align="start" />
+                </View>
                 <CardNote>{connectionsTextHere.nothingConnected}</CardNote>
               </Section>
             ) : null}

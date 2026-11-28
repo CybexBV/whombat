@@ -681,6 +681,7 @@ export function ManagedApp() {
   if (cloud === 'unreachable')
     return (
       <GateScreen
+        figure="unplugged"
         title={managedCopyHere.signIn.title}
         text={managedCopyHere.signIn.unreachable}
         actions={

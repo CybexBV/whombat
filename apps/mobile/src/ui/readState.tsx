@@ -3,8 +3,10 @@
  * that failed (Try again), and a refresh that failed while the saved copy stays in view. Problems read in warn-text,
  * never red: nothing is broken, the read is. Copy comes from the shared words.
  */
+import type { FigureName } from '@whombat/avatars/figures';
 import { type ReactNode, useState } from 'react';
 import { Platform, View } from 'react-native';
+import { DustyMoment } from '../avatars/DustyMoment';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { Button } from './primitives';
@@ -47,7 +49,8 @@ export function readErrorText(error: unknown): string {
 
 /**
  * The screen's read states: nothing to show (with where to go) and a first read that failed (Try again, a second way
- * such as Ask {assistant}, and the error folded under More detail).
+ * such as Ask {assistant}, and the error folded under More detail). `figure`: Dusty standing above the title, where the
+ * place is quiet (the empty Inbox).
  */
 export function ReadState({
   title,
@@ -56,6 +59,7 @@ export function ReadState({
   second,
   detail,
   problem = false,
+  figure,
 }: {
   title: string;
   body: string;
@@ -63,6 +67,7 @@ export function ReadState({
   second?: { label: string; onPress: () => void; busy?: boolean };
   detail?: { label: string; text: string };
   problem?: boolean;
+  figure?: FigureName;
 }) {
   const theme = useTheme();
   const [open, setOpen] = useState(false);
@@ -79,6 +84,7 @@ export function ReadState({
         padding: 22,
       }}
     >
+      {figure ? <DustyMoment pose={figure} height={150} align="start" /> : null}
       <Text
         size={23}
         weight={700}

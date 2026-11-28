@@ -27,6 +27,7 @@ import { DIRECT_PATH, DirectIdentity } from '@whombat/protocol/direct';
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { BackHandler } from 'react-native';
 import { WhombatLive } from '../../modules/whombat-live';
+import { DustyMoment } from '../avatars/DustyMoment';
 import { useI18n } from '../i18n';
 import { clearDepartingStatusWidget, switchActiveAppliance } from '../live/statusWidget';
 import { UpdateRow } from '../settings/UpdateCard';
@@ -380,6 +381,7 @@ function LinkJoinFlow({
         title={P.unreachableTitle}
         sub={P.unreachable}
         back={{ label: P.join.back, onPress: onBack }}
+        hero={<DustyMoment pose="unplugged" />}
       >
         <Button label={P.tryAgain} size="lg" onPress={retry} />
       </Frame>
@@ -626,7 +628,13 @@ function AddressJoinFlow({
     );
   if (found === 'failed')
     return (
-      <Frame kicker={t.kicker} title={P.unreachableTitle} sub={t.unreachable} back={back}>
+      <Frame
+        kicker={t.kicker}
+        title={P.unreachableTitle}
+        sub={t.unreachable}
+        back={back}
+        hero={<DustyMoment pose="unplugged" />}
+      >
         <Button label={P.tryAgain} size="lg" onPress={() => setAttempt((n) => n + 1)} />
       </Frame>
     );

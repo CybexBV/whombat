@@ -1,10 +1,12 @@
 /**
  * A page that fails to draw says it didn't load, with Try again (and Go back on a page over another), instead of taking
  * the whole app down: a Whombat newer than this app can send something it doesn't expect yet, and one page shouldn't
- * cost the person the rest. Each tab and page has its own (the navigators' `screenLayout`).
+ * cost the person the rest. Each tab and page has its own (the navigators' `screenLayout`). Dusty stands above the
+ * words, puzzled.
  */
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { View } from 'react-native';
+import { DustyMoment } from '../avatars/DustyMoment';
 import { notePageError } from '../errors/nativeErrorNotes';
 import { mobileTranslator, useMobileT } from '../i18n';
 import { Screen } from '../ui/headers';
@@ -50,6 +52,7 @@ function PageFailed({ onRetry, onBack }: { onRetry: () => void; onBack?: () => v
   return (
     <Screen>
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28, gap: 16 }}>
+        <DustyMoment pose="puzzled" />
         <QuietText style={{ paddingVertical: 0 }}>{t('thingPage.thingPageCopy.failed')}</QuietText>
         <Button label={t('search.searchCopy.retry')} variant="secondary" onPress={onRetry} />
         {onBack ? <Button label={t('navigation.goBack')} variant="quiet" onPress={onBack} /> : null}

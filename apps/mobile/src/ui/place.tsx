@@ -5,8 +5,10 @@
  * loading, empty and failed card that leaves the rest of the screen working. Rows are at least 60 tall, so the 44pt
  * and 48dp targets hold, and grow with large text.
  */
+import type { FigureName } from '@whombat/avatars/figures';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
+import { DustyMoment } from '../avatars/DustyMoment';
 import { useMobileT } from '../i18n';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
@@ -158,11 +160,13 @@ export type PlaceStateKind = 'loading' | 'empty' | 'failed';
 
 /**
  * A read's state as one card: loading (its title and two bars), empty (a successful read with nothing in it) or
- * failed (in the warning colour, never red: a read failing isn't the thing failing) with Try again.
+ * failed (in the warning colour, never red: a read failing isn't the thing failing) with Try again. `figure`: Dusty
+ * standing in the icon's place, where the place is quiet (no files yet).
  */
 export function PlaceState({
   kind,
   icon: Icon,
+  figure,
   title,
   line,
   onRetry,
@@ -171,6 +175,7 @@ export function PlaceState({
 }: {
   kind: PlaceStateKind;
   icon: LucideIcon;
+  figure?: FigureName;
   title: string;
   line?: string | null;
   onRetry?: () => void;
@@ -196,18 +201,22 @@ export function PlaceState({
         alignItems: 'flex-start',
       }}
     >
-      <View
-        style={{
-          width: 40,
-          height: 40,
-          borderRadius: 12,
-          alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: theme.colors.sf2,
-        }}
-      >
-        <Icon size={18} color={theme.colors.ink2} />
-      </View>
+      {figure ? (
+        <DustyMoment pose={figure} align="start" />
+      ) : (
+        <View
+          style={{
+            width: 40,
+            height: 40,
+            borderRadius: 12,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: theme.colors.sf2,
+          }}
+        >
+          <Icon size={18} color={theme.colors.ink2} />
+        </View>
+      )}
       <Text size={16} weight={700} color={kind === 'failed' ? theme.colors.warnText : theme.colors.ink}>
         {title}
       </Text>

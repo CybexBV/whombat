@@ -30,6 +30,7 @@ import { EXPOSURE_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import type { NativeTheme as Theme } from '@whombat/tokens';
 import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
+import { DustyMoment } from '../avatars/DustyMoment';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { listPlaceOfScreen, type PhonePlaceRow } from '../data/places';
 import { parseThingRowPick, renameCopy, thingRowMenu } from '../data/rename';
@@ -145,6 +146,10 @@ export function PlaceScreen({ navigation, route }: Props) {
   const renameWords = renameCopy(rawLocale);
   const summary = placeSummaryParts(place, rows, rawLocale);
   const empty = !rows.length && !loading;
+  const downHere = place === 'servers' && lists.hostsDown;
+  // Truly nothing yet: not a read that failed, the servers' service being down, or servers waiting to be let in.
+  const nothingYet =
+    empty && !downHere && !lists.failed && !(place === 'servers' && lists.hosts && lists.pendingServers);
   return (
     <Screen>
       <BackBar
@@ -230,13 +235,21 @@ export function PlaceScreen({ navigation, route }: Props) {
           ) : loading ? (
             <SkeletonRows count={4} avatarSize={40} label={words.title} />
           ) : empty ? (
-            <Text size={14} color={theme.colors.mut} style={{ paddingHorizontal: 10, paddingVertical: 16 }}>
-              {place === 'servers' && lists.hostsDown
-                ? serversDown(rawLocale)
-                : lists.failed
-                  ? words.failed
-                  : words.empty}
-            </Text>
+            // With nothing at all yet, Dusty with his toolbox stands above the line, centred with it.
+            <View style={nothingYet ? { alignItems: 'center', paddingTop: 24 } : undefined}>
+              {nothingYet ? <DustyMoment pose="toolbox" /> : null}
+              <Text
+                size={14}
+                color={theme.colors.mut}
+                style={{
+                  paddingHorizontal: 10,
+                  paddingVertical: 16,
+                  textAlign: nothingYet ? 'center' : 'auto',
+                }}
+              >
+                {downHere ? serversDown(rawLocale) : lists.failed ? words.failed : words.empty}
+              </Text>
+            </View>
           ) : null}
           {internet ? (
             <InternetRow

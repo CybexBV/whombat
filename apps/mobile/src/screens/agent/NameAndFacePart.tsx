@@ -1,16 +1,15 @@
 /**
- * Settings → Agent → Name and way of talking: Dusty's bust on his colour beside NAME with Save and the hint, then Way of
- * talking, the five voices as radio rows (the stored face, which only chooses how the agent talks; a pick saves and
- * never renames it). Both go through `agent.update`; the server checks the name again and its refusal shows under the
- * field. Targets are 44dp or more.
+ * Settings → Agent → Name and way of talking: NAME the full width with Save and the hint (Dusty stands in the page's
+ * head above it, `before`), then Way of talking, the five voices as radio rows (the stored face, which only chooses how
+ * the agent talks; a pick saves and never renames it). Both go through `agent.update`; the server checks the name again
+ * and its refusal shows under the field. Targets are 44dp or more.
  */
 
-import { AGENT_ACCENT, ApiError, agentFaceOf } from '@whombat/client';
+import { ApiError, agentFaceOf } from '@whombat/client';
 import { useSetAgentModel } from '@whombat/client/react';
 import { AGENT_NAME_MAX, type AgentFace } from '@whombat/core';
 import { type ReactNode, useEffect, useState } from 'react';
 import { AccessibilityInfo, TextInput, View } from 'react-native';
-import { WhombatAvatar } from '../../avatars/Avatars';
 import {
   agentNameProblem,
   canSaveName,
@@ -25,17 +24,21 @@ import { useI18n, useMobileT } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { textMetrics } from '../../theme/type';
-import { tint } from '../../ui/glanceColors';
 import { Button, Section } from '../../ui/primitives';
 import { RadioCards } from '../../ui/radioCards';
 import { errorText, outcomeText } from '../feedback';
 import { type PartProps, PartScroll } from './parts';
 
-/** Dusty's colour at 14 % behind his bust (the mock's `color-mix(… 14%)`). */
-const FACE_WASH = 0.14;
-
-/** `after`: what the page shows under the name and face, in the same scroll (the rows to Memory and the Council). */
-export function NameAndFacePart({ profile, refetch, after }: PartProps & { after?: ReactNode }) {
+/**
+ * `before`: what the page shows above the name, in the same scroll (its head, with Dusty); `after`: what it shows under
+ * the way of talking (the rows to Memory and the Council).
+ */
+export function NameAndFacePart({
+  profile,
+  refetch,
+  before,
+  after,
+}: PartProps & { before?: ReactNode; after?: ReactNode }) {
   const { rawLocale } = useI18n();
   const { t: tMobile } = useMobileT();
   const copy = nameAndFaceText(rawLocale);
@@ -142,61 +145,48 @@ export function NameAndFacePart({ profile, refetch, after }: PartProps & { after
   const hairline = { borderTopWidth: 1, borderTopColor: theme.colors.line } as const;
   return (
     <PartScroll refreshing={false} onRefresh={refetch}>
+      {before}
       <Section>
         <View style={rowStyle}>
-          <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 14 }}>
-            <View
-              style={{
-                width: 76,
-                height: 76,
-                borderRadius: 16,
-                overflow: 'hidden',
-                backgroundColor: tint(AGENT_ACCENT, FACE_WASH),
+          <View style={{ gap: 6 }}>
+            <Text size={12} weight={500} mono color={theme.colors.mut}>
+              {copy.name}
+            </Text>
+            <TextInput
+              value={draft}
+              onChangeText={(v) => {
+                setDraft(v);
+                setProblem(null);
               }}
-            >
-              {/* Its name is in the field beside it. */}
-              <WhombatAvatar size={76} />
-            </View>
-            <View style={{ flex: 1, gap: 6 }}>
-              <Text size={12} weight={500} mono color={theme.colors.mut}>
-                {copy.name}
-              </Text>
-              <TextInput
-                value={draft}
-                onChangeText={(v) => {
-                  setDraft(v);
-                  setProblem(null);
-                }}
-                accessibilityLabel={tMobile('screens.name')}
-                accessibilityHint={problem ?? words.nameHint}
-                maxLength={AGENT_NAME_MAX}
-                autoCapitalize="words"
-                autoCorrect={false}
-                autoComplete="off"
-                importantForAutofill="no"
-                spellCheck={false}
-                returnKeyType="done"
-                submitBehavior="blurAndSubmit"
-                onSubmitEditing={saveName}
-                editable={busy !== 'name'}
-                placeholderTextColor={theme.colors.placeholder}
-                selectionColor={theme.colors.brand}
-                cursorColor={theme.colors.ink}
-                style={{
-                  height: 48,
-                  paddingHorizontal: 16,
-                  paddingVertical: 0,
-                  borderRadius: 10,
-                  borderWidth: 1,
-                  borderColor: problem ? theme.colors.bad : theme.colors.line2,
-                  backgroundColor: theme.colors.bg,
-                  color: theme.colors.ink,
-                  fontFamily: input.fontFamily,
-                  fontSize: input.fontSize,
-                  includeFontPadding: false,
-                }}
-              />
-            </View>
+              accessibilityLabel={tMobile('screens.name')}
+              accessibilityHint={problem ?? words.nameHint}
+              maxLength={AGENT_NAME_MAX}
+              autoCapitalize="words"
+              autoCorrect={false}
+              autoComplete="off"
+              importantForAutofill="no"
+              spellCheck={false}
+              returnKeyType="done"
+              submitBehavior="blurAndSubmit"
+              onSubmitEditing={saveName}
+              editable={busy !== 'name'}
+              placeholderTextColor={theme.colors.placeholder}
+              selectionColor={theme.colors.brand}
+              cursorColor={theme.colors.ink}
+              style={{
+                height: 48,
+                paddingHorizontal: 16,
+                paddingVertical: 0,
+                borderRadius: 10,
+                borderWidth: 1,
+                borderColor: problem ? theme.colors.bad : theme.colors.line2,
+                backgroundColor: theme.colors.bg,
+                color: theme.colors.ink,
+                fontFamily: input.fontFamily,
+                fontSize: input.fontSize,
+                includeFontPadding: false,
+              }}
+            />
           </View>
           <Button
             label={copy.save}

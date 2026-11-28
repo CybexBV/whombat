@@ -224,7 +224,12 @@ describe('TalkBack/VoiceOver reading order', () => {
   it('reads Name and way of talking top to bottom, with nothing laid over it', () => {
     const source = readFileSync(new URL('screens/agent/NameAndFacePart.tsx', SRC), 'utf8');
     expect(source).not.toMatch(/position:\s*'absolute'|zIndex|row-reverse/);
-    expect(source.indexOf('<WhombatAvatar')).toBeLessThan(source.indexOf('<RadioCards'));
+    // The page's head (its name, with Dusty) first, then the name's field, then the way of talking.
+    const head = source.indexOf('{before}');
+    const name = source.indexOf('<TextInput');
+    expect(head).toBeGreaterThan(0);
+    expect(name).toBeGreaterThan(head);
+    expect(name).toBeLessThan(source.indexOf('<RadioCards'));
   });
 
   it('reads New chat after the list it floats over (AP-9380)', () => {

@@ -1,6 +1,8 @@
+import type { FigureName } from '@whombat/avatars/figures';
 import type { ReactNode } from 'react';
-import { ScrollView, TextInput, View } from 'react-native';
+import { ScrollView, TextInput, useWindowDimensions, View } from 'react-native';
 import { WhombatAvatar } from '../avatars/Avatars';
+import { DustyFigure } from '../avatars/DustyFigure';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { textMetrics } from '../theme/type';
@@ -19,6 +21,7 @@ export function Frame({
   title,
   sub,
   tip,
+  tipFigure,
   back,
   hero,
   children,
@@ -28,6 +31,8 @@ export function Frame({
   title: string;
   sub?: string | null;
   tip?: string;
+  /** Dusty standing beside the tip in place of his head (the sign-in screen's welcome). */
+  tipFigure?: FigureName;
   back?: { label: string; onPress: () => void };
   /** A picture between the logo and the kicker (the sign-in screen's, AP-530). */
   hero?: ReactNode;
@@ -66,31 +71,46 @@ export function Frame({
             ) : null}
           </View>
           <View style={{ paddingHorizontal: 22, paddingTop: 18, gap: 16 }}>{children}</View>
-          {tip ? <Tip text={tip} /> : null}
+          {tip ? <Tip text={tip} figure={tipFigure} /> : null}
         </ScrollView>
       </KeyboardAvoidingView>
     </Screen>
   );
 }
 
+/** Dusty standing beside a tip, and the screen height below which only his head is drawn (the buttons keep room). */
+const TIP_FIGURE = 110;
+const TIP_FIGURE_MIN_SCREEN = 640;
+
 /**
  * The agent's tip, as on the web's sign-in aside (app one-agent.md AP-4954, AP-4996): Dusty, before a Whombat
- * and its agent exist — these screens come before both. Decorative: the bubble's words say it.
+ * and its agent exist — these screens come before both. Decorative: the bubble's words say it. With `figure` he stands
+ * beside it, the bubble at his head, where the screen is tall enough.
  */
-export function Tip({ text }: { text: string }) {
+export function Tip({ text, figure }: { text: string; figure?: FigureName }) {
   const theme = useTheme();
+  const { height } = useWindowDimensions();
+  const standing = figure && height >= TIP_FIGURE_MIN_SCREEN ? figure : null;
   return (
     <View
-      style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 10, paddingHorizontal: 22, paddingTop: 28 }}
+      style={{
+        flexDirection: 'row',
+        alignItems: standing ? 'flex-start' : 'flex-end',
+        gap: 10,
+        paddingHorizontal: 22,
+        paddingTop: 28,
+      }}
     >
-      <WhombatAvatar size={40} />
+      {standing ? <DustyFigure pose={standing} height={TIP_FIGURE} /> : <WhombatAvatar size={40} />}
       <View
         style={{
           flex: 1,
+          // Beside his head, the bubble's small corner towards him.
+          marginTop: standing ? 6 : 0,
           paddingVertical: 10,
           paddingHorizontal: 14,
           borderRadius: 16,
-          borderBottomLeftRadius: 6,
+          ...(standing ? { borderTopLeftRadius: 6 } : { borderBottomLeftRadius: 6 }),
           backgroundColor: theme.colors.sf2,
         }}
       >
