@@ -23,6 +23,13 @@ describe('Dusty in the quiet places', () => {
     expect(moment).not.toMatch(/position:\s*'absolute'|zIndex|row-reverse/);
   });
 
+  it('steps aside while the keyboard is up, so the words and buttons stay above it', () => {
+    const moment = source('avatars/DustyMoment.tsx');
+    expect(moment).toContain('keyboardWillShow');
+    expect(moment).toContain('keyboardDidHide');
+    expect(moment).toMatch(/if \(size === null \|\| keyboardUp\) return null;/);
+  });
+
   it('stands beside the name on the agent’s page, in the pose of the hour, as its only picture of him', () => {
     const page = source('screens/AgentSettingsScreen.tsx');
     expect(page).toContain('figurePoseAt(new Date().getHours())');
