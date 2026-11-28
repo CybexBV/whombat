@@ -50,6 +50,13 @@ chip tints itself with Dusty's colour at 14% (`AGENT_FACE_BACKGROUND` in `@whomb
   expo-image.
 - The box's console vendors `src/` and the avatars in `art/` (`appliance/console/ui/scripts/vendor-app.sh`).
 
+Things' pages show a card of Dusty looking after that kind of thing (`src/cards.ts`): `nas`, `rack`, `minipc`,
+`tower`, `mac` and `screen`, each 36:17 in `art/cards/<name>@2x.webp` (720 × 340) and `@3x.webp` (1080 × 510), made by
+the same script from `docs/design-handoff/dusty/approved/cards/`. `screen` is a tablet with a blank screen: the apps
+draw the service's mark from `@whombat/brand` in `CARD_SCREEN` (`cardScreenBox(width)` gives its pixels and the mark's
+size). Which card a server or a connection gets is the client's choice (`serverCard`, `connectionCard`); the web loads
+the files through `@whombat/avatars/card-urls`, the phones `require()` the `@3x` file and Metro bundles both.
+
 The council's elders are drawn in code instead (`elderSvg`, `ELDER_POSES` in `src/elders.ts`): each member of a council
 is an old wombat at the council's table, its seat choosing the robe and what it wears and its pose (`ElderPose`) how it
 sits. `elderSvg` returns one SVG document as a string whose ids all start with `idPrefix`, so many elders share a page.
