@@ -3,7 +3,7 @@
  * (`/assets/dusty-idle-480-1a2b3c4d.webp`) served immutable, so a new picture gets a new URL. The paths must stay
  * literal for Vite to see them.
  */
-import { type AvatarCrop, type FaceState, avatarVariant } from './index';
+import { type AvatarCrop, avatarVariant, type FaceState } from './index';
 
 /** Each state's three files. The small head is one file for every state (`SMALL_AVATAR_URL`). */
 export interface StateUrls {

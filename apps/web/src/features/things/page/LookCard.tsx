@@ -31,7 +31,7 @@ export function LookCard({
   page: Pick<ThingPage, 'research' | 'status' | 'name'>;
   onAsk: () => void;
 }) {
-  const { agent, words } = useTheAgent(burrow);
+  const { words } = useTheAgent(burrow);
   const navigateHref = useNavigateHref();
   const toast = useToast();
   // The go-ahead opens the look's thread, where the step is taken (backup-places.md BPL-15).
