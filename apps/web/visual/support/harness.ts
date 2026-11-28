@@ -275,7 +275,7 @@ async function toMasks(page: Page, boxes: ElementBox[], region: Rect, pad: numbe
 
 /**
  * The documented deviation masks within `region` (page coordinates), relative to the region: the boxes
- * of `svg.lucide` icons, `[data-avatar]` agent avatars (the five agents' static images, FA-06; the desktop mock
+ * of `svg.lucide` icons, `[data-avatar]` agent avatars (Dusty's still pictures; the desktop mock
  * draws the retired family) and `svg[data-logo]` Whombat logos rendered by the app. The same rectangles are painted
  * on the reference, whose placeholder glyphs / CSS avatars / ellipse logo sit in the same slots.
  */
