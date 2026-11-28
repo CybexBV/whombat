@@ -67,8 +67,8 @@ describe('the assistant’s settings tools', () => {
     const out = await settingsFindTool(ctx(), { query: 'wifi only' });
     expect(out.status).toBe('ok');
     const hit = out.status === 'ok' ? out.settings.find((s) => s.op === 'host.cable.set') : null;
-    expect(hit).toMatchObject({ access: 'ask', page: 'appliance.overview' });
-    expect(hit?.where).toContain('This Whombat');
+    expect(hit).toMatchObject({ access: 'ask', page: 'appliance.network' });
+    expect(hit?.where).toContain('Network and access');
     expect(hit?.input).toBeTruthy();
   });
 

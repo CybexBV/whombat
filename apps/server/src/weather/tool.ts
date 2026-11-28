@@ -27,7 +27,7 @@ type Input = z.output<typeof WeatherForecastInput>;
 /** What the agent hears when there is no forecast to give (to the agent, never the chat). */
 export const WEATHER_TOOL_TEXT = {
   noPlace:
-    'This Whombat doesn’t know where it is yet: the person sets it in Settings → This Whombat → Place (or tells you the town, and you set it with settings_change place.set).',
+    'This Whombat doesn’t know where it is yet: the person sets it in Settings → News and weather (or tells you the town, and you set it with settings_change place.set).',
   notFound: 'OpenStreetMap doesn’t know a place by that name: try the town’s name, or a bigger town nearby.',
   unavailable: 'MET Norway’s forecast can’t be read just now. Try again in a while.',
 } as const;

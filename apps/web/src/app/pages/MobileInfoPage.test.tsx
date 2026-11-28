@@ -38,10 +38,10 @@ describe('/mobile (AP-521) and Settings → Phone app (settings-phone-link.md SP
     await userEvent.click(await within(side).findByRole('button', { name: /^Account,/ }));
     await userEvent.click(within(side).getByRole('link', { name: 'Get the phone app' }));
     expect(await screen.findByRole('heading', { name: 'Phone app', level: 1 })).toBeTruthy();
-    expect(app.location()).toBe('/settings?tab=phone');
-    // The sidebar stays, and the way back is Settings'.
+    expect(app.location()).toBe('/settings?tab=security&part=phone');
+    // The sidebar stays, and the way back is to its page, Sign-in and security.
     expect(screen.getByRole('complementary', { name: 'Sidebar' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Back to Settings' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Back to Sign-in and security' })).toBeTruthy();
     expect(await screen.findByText('41 MB · Updates itself')).toBeTruthy();
   });
 
@@ -50,7 +50,7 @@ describe('/mobile (AP-521) and Settings → Phone app (settings-phone-link.md SP
     services.managed = managedServices();
     const app = renderApp('/mobile', services);
     expect(await screen.findByRole('heading', { name: 'Phone app', level: 1 })).toBeTruthy();
-    expect(app.location()).toBe('/settings?tab=phone');
+    expect(app.location()).toBe('/settings?tab=security&part=phone');
   });
 
   it('without a Whombat open, /mobile keeps its own page', async () => {
@@ -81,7 +81,7 @@ describe('/mobile (AP-521) and Settings → Phone app (settings-phone-link.md SP
       androidDownload: vi.fn(async () => null),
     } as unknown as ControlApi;
     services.managed = managedServices(control);
-    renderApp('/settings?tab=phone', services);
+    renderApp('/settings?tab=security&part=phone', services);
     expect(
       await screen.findByRole('img', { name: 'QR code that signs your phone in to Whombat' }),
     ).toBeTruthy();

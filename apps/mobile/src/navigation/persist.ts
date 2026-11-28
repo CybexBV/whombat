@@ -136,16 +136,24 @@ const LISTS = new Set([
   'AddConnection',
   'Files',
   'AuditLog',
-  // The Settings tab's pages, the assistant's, Advanced.
-  'SettingsAgent',
+  // The Settings list's pages (docs/decisions/settings-pages.md) and Prompts under Skills and prompts.
   'SettingsProfile',
-  'SettingsPrompts',
   'SettingsNotifications',
+  'SettingsLook',
+  'SettingsSecurity',
+  'SettingsAgent',
   'SettingsAi',
+  'SettingsMay',
+  'SettingsSkills',
+  'SettingsPrompts',
+  'SettingsStatus',
   'SettingsWhombat',
+  'SettingsNetwork',
+  'SettingsUpdates',
   'SettingsDesk',
+  'SettingsHardware',
   'SettingsNews',
-  'SettingsAdvanced',
+  'SettingsHelp',
   // Search, with what was typed (phone-shell-final.md).
   'Search',
 ]);
@@ -191,7 +199,7 @@ export function restorableRoute(route: SavedRoute, world: RestoreWorld): boolean
     case 'SettingsScreen':
     case 'SettingsScreenLayout':
       return str(p.screen);
-    // One of Advanced's own pages: an unknown one opens the list.
+    // A detail page of Settings (AI on this Whombat, Running, the keys): an unknown one opens the list.
     case 'SettingsAdvancedPart':
       return str(p.part);
     case 'Thing':

@@ -32,12 +32,12 @@ describe('Connect Dropbox without a secure address', () => {
     expect(screen.getByTestId('connect-address-reason').textContent).toBe(
       CATALOG_REASON_TEXT.needsSecureAddress,
     );
-    // One way forward: This Whombat → About → REACH, where Tailscale and Whombat Link are turned on.
+    // One way forward: Network and access → REACH, where Tailscale and Whombat Link are turned on.
     const action = screen.getByTestId('connect-address-action');
     expect(action.textContent).toBe(CATALOG_REASON_TEXT.needsSecureAddressAction);
     const href = new URL(action.getAttribute('href') ?? '', 'http://whombat.test');
     expect(href.pathname).toBe('/settings');
-    expect(Object.fromEntries(href.searchParams)).toMatchObject({ tab: 'appliance', section: 'about' });
+    expect(Object.fromEntries(href.searchParams)).toEqual({ tab: 'network' });
     expect(href.hash).toBe('#reach');
   });
 });

@@ -146,6 +146,16 @@ export function settingsDetailWords(
   };
 }
 
+/** Usage's row on AI and model: Usage is a place of its own (`?tab=advanced&part=spend`), opened from there. */
+export function settingsUsageWords(agent: string, locale?: string | null): { title: string; line: string } {
+  const tr = clientTranslator(locale);
+  const Name = agentWords(agent, locale).Name;
+  return {
+    title: tr.t('settings.advanced.spend.title'),
+    line: tr.t('settings.advanced.spend.line', { Name }),
+  };
+}
+
 /** The list's own words: its search field, the empty search, More options and Back. */
 export function settingsListWords(locale?: string | null) {
   const tr = clientTranslator(locale);

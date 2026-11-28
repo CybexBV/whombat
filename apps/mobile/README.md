@@ -56,10 +56,9 @@ src/
   live/                  in-app live activities from run.updated / approval.updated, reconciled on pushes; home-screen status widget sync (`StatusWidgetBridge`)
   screens/               Chat, Thread, Approval, Run, a branch room (Conversation), the assistant's page and the
                          parts it and Advanced share (agent/), Connections and things
-  settings/              the Settings tab in the web's groups (list.ts, groups.ts): You (profile, notifications,
-                         Chat, devices), the assistant, Connections, This Whombat, Screens (the box's screen and the
-                         preview of its glance, or the screens of widgets), Advanced (its list and own pages), the
-                         theme, the version, sign out
+  settings/              the Settings tab: one list of pages under four headings, as on the web (pages.ts):
+                         You, the assistant by its name, Connected and This Whombat, with search, what needs you
+                         and sign out; each page's screen (SettingsPages, AssistantPages, WhombatPages)
 ```
 
 ## Develop
@@ -158,7 +157,7 @@ Deep links jump straight to a screen: `adb shell am start -a android.intent.acti
 whombat://approvals/12 com.whombat.mobile` (also `whombat://runs/1907`, `whombat://chat`, `whombat://feedback`,
 `whombat://threads/msg_chat-heat`, `whombat://pr/482`, `whombat://settings/agent?part=keys`,
 `whombat://settings/screens/box/layout` (a screen's layout editor); in the demo world
-`whombat://settings/whombat?voice=downloading` starts voice typing over as another world, and
+`whombat://settings/hardware?voice=downloading` starts voice typing over as another world, and
 `whombat://settings/screen?desk=older` makes the box a runtime before screens of widgets).
 
 ## Push and live activities

@@ -123,10 +123,10 @@ export function firstDayBackupItem(at: string): NeedsYouItem {
         label: 'See other places',
         style: 'secondary',
         kind: 'open',
-        href: '/settings?tab=appliance&section=backups',
+        href: '/settings?tab=backups',
       },
     ],
-    href: '/settings?tab=appliance&section=backups',
+    href: '/settings?tab=backups',
     group: 'you',
   };
 }

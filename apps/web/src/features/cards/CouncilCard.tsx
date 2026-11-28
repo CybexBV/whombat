@@ -46,7 +46,7 @@ export interface CouncilCardProps {
 }
 
 /** Settings → the assistant → Council: who sits on the next council. */
-export const COUNCIL_SETTINGS_HREF = '/settings?tab=agent&part=council';
+export const COUNCIL_SETTINGS_HREF = '/settings?tab=assistant&part=council';
 
 /**
  * A council the agent leads (Whombat council.md CNL-40…CNL-44, CNL-60…CNL-64), in the cards' one layout

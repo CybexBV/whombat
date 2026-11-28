@@ -1,100 +1,77 @@
 /**
- * The pages the Settings list opens (settings-tab-android.md AP-2625, AP-2626), each on a page with “‹ Settings” and its
- * title, over the bar as every pushed screen: **You** — your photo (the agent's name and face are the assistant's),
- * your notifications (Do not disturb, quiet hours, previews and push on this phone), how threads settle by themselves
- * (CHAT, chat-settle.md AP-6156), on a Whombat the way to Devices and Shared links, and Prompts where the Whombat keeps
- * them (prompts-phone.md); **This Whombat** in the demo world — the burrow,
- * the version, a box with a screen and its machine (a Whombat's is its Overview, `Whombat`). The assistant's page is
- * `AgentSettingsScreen`, Advanced's `AdvancedScreens`. The AI sign-in's old page opens the assistant's.
+ * The pages of You and Skills and prompts on the phone (docs/decisions/settings-pages.md), each a page you scroll under
+ * “‹ Settings” and its title: **Profile** — your photo and how Chat settles finished threads; **Notifications** — Do
+ * not disturb, quiet hours, previews and push on this phone (on a Whombat); **Look and language** — the theme (System ·
+ * Light · Dark, saved to the account), Moving faces (this phone's own) and the language; **Skills and prompts** — a row
+ * to the skills and one to your prompts. Advanced's old address opens the Settings list. `SettingsPage` is every
+ * page's frame.
  */
 
-import { type RouteProp, StackActions, useRoute } from '@react-navigation/native';
-import {
-  type HostMetricsLoader,
-  type HostSpend,
-  promptWords,
-  settingsGroupText,
-  teamReportWords,
-} from '@whombat/client';
-import { thisWhombatText } from '@whombat/client/managed';
-import { useTeamReportsEntry } from '@whombat/client/react';
-import type { HostMetrics } from '@whombat/protocol/session';
-import { type ReactNode, useCallback, useEffect } from 'react';
-import { ScrollView, View } from 'react-native';
-import { useBurrow, useBurrowBase } from '../data/BurrowProvider';
+import { promptWords, settingsListWords, settingsPageWords } from '@whombat/client';
+import { type ReactNode, useEffect } from 'react';
+import { RefreshControl, ScrollView, View } from 'react-native';
+import { useBurrow } from '../data/BurrowProvider';
+import { useAgentWords } from '../data/useAgent';
 import { usePrompts } from '../data/usePrompts';
-import { demoDesk, isDeskDemoState } from '../fixtures/desk';
-import { hostMetricsFixture } from '../fixtures/host';
-import { demoMachine, isMachineDemoState } from '../fixtures/machine';
-import { demoRemoteHelp, isRemoteHelpDemoState } from '../fixtures/remoteHelp';
-import { demoVoice, isVoiceDemoWorld } from '../fixtures/voice';
-import { useI18n, useMobileT } from '../i18n';
-import { BluetoothSection } from '../managed/BluetoothSection';
+import { useI18n } from '../i18n';
 import { useManaged } from '../managed/context';
 import { managedCopy } from '../managed/copy';
-import { DeskSettingsRow } from '../managed/DeskSection';
-import { DeskUnlockCard } from '../managed/DeskUnlockCard';
-import { HardwareSection } from '../managed/HardwareSection';
-import { HostStatusView } from '../managed/HostStatus';
-import { NetworkSection } from '../managed/NetworkSection';
 import { NotificationsRow } from '../managed/NotificationsRow';
-import { RemoteHelpSection } from '../managed/RemoteHelpSection';
-import { TailscaleSection } from '../managed/TailscaleSection';
-import { LinkRow, Card as ManagedCard } from '../managed/ui';
-import { useDeskApi } from '../managed/useDesk';
-import { useHostPoller } from '../managed/useHostStatus';
-import { useMachineHere } from '../managed/useMachine';
-import { useRemoteHelpHere } from '../managed/useRemoteHelpHere';
-import { useTailscaleHere } from '../managed/useTailscale';
-import { VoiceSection } from '../managed/VoiceSection';
+import { Card, LinkRow } from '../managed/ui';
 import { useAppNavigation } from '../navigation/hooks';
-import type { RootStackParamList } from '../navigation/routes';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { BackBar, Screen } from '../ui/headers';
 import { KeyboardAvoidingView } from '../ui/keyboard';
-import { ListRow } from '../ui/ListRow';
-import { SectionLabel } from '../ui/primitives';
+import { PlaceCard } from '../ui/place';
 import { useBottomRoom } from '../ui/screenBottom';
-import { useVoiceApi } from '../voice/useVoiceApi';
-import { AgentUpdatesSwitchCard } from './AgentUpdatesSwitch';
 import { ChatSettleSection } from './ChatSettleSection';
-import { youPartsHere } from './groups';
+import { FaceMotionRow } from './FaceMotionRow';
 import { LanguageSection } from './LanguageSection';
-import { settingsText } from './list';
 import { NotificationsSection } from './NotificationsSection';
 import { ProfileRow } from './ProfileRow';
-import { VersionCard } from './VersionCard';
+import { ThemeRow } from './ThemeRow';
 
 /**
  * A settings page: “‹ Settings” (or the page it goes back to, `back`), its title (25/700), its parts under it; back to
- * the Settings tab without a stack. `scrollEnabled` false holds it still while something on it is dragged.
+ * the Settings tab without a stack. `scrollEnabled` false holds it still while something on it is dragged; `onRefresh`
+ * lets a pull read the page again.
  */
 export function SettingsPage({
   title,
   children,
   scrollEnabled = true,
   back,
+  onBack,
+  refreshing = false,
+  onRefresh,
 }: {
   title: string;
   children: ReactNode;
   scrollEnabled?: boolean;
   back?: string;
+  /** Where Back goes when there is no page under this one (a link opened it); the Settings list otherwise. */
+  onBack?: () => void;
+  refreshing?: boolean;
+  onRefresh?: () => void;
 }) {
   const { rawLocale } = useI18n();
-  const settingsTextHere = settingsText(rawLocale);
-
+  const theme = useTheme();
   const bottomRoom = useBottomRoom();
   const navigation = useAppNavigation();
   return (
     <Screen>
       <BackBar
-        label={back ?? settingsTextHere.title}
+        label={back ?? settingsListWords(rawLocale).back}
         onPress={() =>
-          navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Tabs', { screen: 'Settings' })
+          navigation.canGoBack()
+            ? navigation.goBack()
+            : onBack
+              ? onBack()
+              : navigation.navigate('Tabs', { screen: 'Settings' })
         }
       />
-      {/* A field stays above the keyboard (AP-1536). */}
+      {/* A field stays above the keyboard. */}
       <KeyboardAvoidingView style={{ flex: 1 }}>
         <ScrollView
           contentContainerStyle={{
@@ -105,6 +82,16 @@ export function SettingsPage({
           }}
           keyboardShouldPersistTaps="handled"
           scrollEnabled={scrollEnabled}
+          refreshControl={
+            onRefresh ? (
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={onRefresh}
+                colors={[theme.colors.ink]}
+                progressBackgroundColor={theme.colors.sf}
+              />
+            ) : undefined
+          }
         >
           <Text
             size={25}
@@ -124,242 +111,105 @@ export function SettingsPage({
 }
 
 /**
- * You: who you are and your photo (PA-06), your notifications — Do not disturb and quiet hours where the Whombat keeps
- * them (AP-513), push on this phone — then CHAT: when threads settle by themselves (chat-settle.md AP-6156),
- * and on a Whombat a row to Devices. What the assistant remembers is its own page's (Memory).
+ * The parts drawn for a page without the page's side room of their own (the grouped lists of the assistant's parts):
+ * they keep their own, so this takes the page's back.
  */
-export function SettingsProfileScreen() {
+export function Bleed({ children }: { children: ReactNode }) {
+  return <View style={{ marginHorizontal: -16, marginBottom: -14 }}>{children}</View>;
+}
+
+/** The words of a page, the assistant by its name. */
+export function usePageWords() {
   const { rawLocale } = useI18n();
-  const promptWordsHere = promptWords(rawLocale);
-  const teamReportWordsHere = teamReportWords(rawLocale);
-  const managedCopyHere = managedCopy(rawLocale);
+  const words = useAgentWords();
+  return settingsPageWords(words.name, rawLocale);
+}
 
-  const settingsGroupTextHere = settingsGroupText(rawLocale);
-  const { t: tMobile } = useMobileT();
-  const DEVICES_LINE = tMobile('settings2.pages.devicesLine');
-  const LINKS_LINE = tMobile('settings2.pages.linksLine');
-
-  const { bootstrap, mode, slug } = useBurrow();
-  const managed = useManaged();
-  const navigation = useAppNavigation();
-  const theme = useTheme();
-  const prompts = usePrompts();
-  const parts = youPartsHere({ mode, prompts: prompts.shown });
-  const devices = settingsGroupTextHere.you.devices;
-  // Reports to the Whombat Team (team-reports.md): only where one can be sent or the person has some.
-  const reports = useTeamReportsEntry(slug);
+/** Profile: who you are and your photo, then CHAT: when finished threads settle by themselves. */
+export function SettingsProfileScreen() {
+  const { bootstrap, mode } = useBurrow();
   return (
-    <SettingsPage title={settingsGroupTextHere.groups('').you}>
+    <SettingsPage title={usePageWords().profile.title}>
       <ProfileRow me={bootstrap.me} demo={mode === 'fixtures'} />
-      <LanguageSection />
-      {parts.includes('notifications') ? <NotificationsSection /> : null}
-      {managed && parts.includes('notifications') ? (
+      <ChatSettleSection />
+    </SettingsPage>
+  );
+}
+
+/**
+ * Notifications: Do not disturb and quiet hours where the Whombat keeps them, previews, and push on this phone.
+ * Its quiet hours mean alerts only; when the Whombat may restart is Updates'.
+ */
+export function SettingsNotificationsScreen() {
+  const { rawLocale } = useI18n();
+  const managed = useManaged();
+  return (
+    <SettingsPage title={usePageWords().notifications.title}>
+      {managed ? <NotificationsSection /> : null}
+      {managed ? (
         <NotificationsRow
           push={managed.push}
-          label={managedCopyHere.notifications.onThisPhone}
+          label={managedCopy(rawLocale).notifications.onThisPhone}
           community={managed.community}
         />
       ) : null}
-      <ChatSettleSection />
-      {parts.includes('devices') ? (
-        <View
-          style={{
-            borderRadius: 20,
-            borderWidth: 1,
-            borderColor: theme.colors.line,
-            backgroundColor: theme.colors.sf,
-            overflow: 'hidden',
-          }}
-        >
-          <ListRow
-            title={devices}
-            body={DEVICES_LINE}
-            trailing="›"
-            onPress={() => navigation.navigate('Devices')}
-            accessibilityLabel={`${devices}. ${DEVICES_LINE}`}
-          />
-        </View>
-      ) : null}
-      {parts.includes('links') ? (
-        <View
-          style={{
-            borderRadius: 20,
-            borderWidth: 1,
-            borderColor: theme.colors.line,
-            backgroundColor: theme.colors.sf,
-            overflow: 'hidden',
-          }}
-        >
-          <ListRow
-            title={settingsGroupTextHere.you.links}
-            body={LINKS_LINE}
-            trailing="›"
-            onPress={() => navigation.navigate('SharedLinks')}
-            accessibilityLabel={`${settingsGroupTextHere.you.links}. ${LINKS_LINE}`}
-          />
-        </View>
-      ) : null}
-      {parts.includes('prompts') ? (
-        <View
-          style={{
-            borderRadius: 20,
-            borderWidth: 1,
-            borderColor: theme.colors.line,
-            backgroundColor: theme.colors.sf,
-            overflow: 'hidden',
-          }}
-        >
-          <ListRow
-            title={settingsGroupTextHere.you.prompts}
-            body={promptWordsHere.intro}
-            trailing="›"
-            onPress={() => navigation.navigate('SettingsPrompts')}
-            accessibilityLabel={`${settingsGroupTextHere.you.prompts}. ${promptWordsHere.intro}`}
-          />
-        </View>
-      ) : null}
-      {reports ? (
-        <View
-          style={{
-            borderRadius: 20,
-            borderWidth: 1,
-            borderColor: theme.colors.line,
-            backgroundColor: theme.colors.sf,
-            overflow: 'hidden',
-          }}
-        >
-          <ListRow
-            title={teamReportWordsHere.entry}
-            body={teamReportWordsHere.intro}
-            trailing="›"
-            onPress={() => navigation.navigate('TeamReports', { back: settingsGroupTextHere.groups('').you })}
-            accessibilityLabel={`${teamReportWordsHere.entry}. ${teamReportWordsHere.intro}`}
-          />
-        </View>
-      ) : null}
     </SettingsPage>
   );
 }
 
-/** Notifications' old address: You, where they are now. */
-export const SettingsNotificationsScreen = SettingsProfileScreen;
+/** Look and language: the theme and Moving faces on this phone, then the language the Whombat speaks. */
+export function SettingsLookScreen() {
+  return (
+    <SettingsPage title={usePageWords().look.title}>
+      <PlaceCard>
+        <ThemeRow first />
+        <FaceMotionRow />
+      </PlaceCard>
+      <LanguageSection />
+    </SettingsPage>
+  );
+}
 
-/** The AI sign-in's old address: the assistant's AI sign-in, in its place. */
-export function SettingsAiScreen() {
+/** Skills and prompts: what the assistant knows how to do, and your prompts where the Whombat keeps them. */
+export function SettingsSkillsScreen() {
+  const { rawLocale, tClient } = useI18n();
+  const navigation = useAppNavigation();
+  const words = useAgentWords();
+  const prompts = usePrompts();
+  const prompt = promptWords(rawLocale);
+  const skills = {
+    title: tClient('settings.advanced.skills.title'),
+    line: tClient('settings.advanced.skills.line', { Name: words.Name }),
+  };
+  return (
+    <SettingsPage title={usePageWords().skills.title}>
+      <Card>
+        <LinkRow
+          first
+          title={skills.title}
+          body={skills.line}
+          label={`${skills.title}. ${skills.line}`}
+          onPress={() => navigation.navigate('Skills')}
+        />
+        {prompts.shown === false ? null : (
+          <LinkRow
+            title={prompt.title}
+            body={prompt.intro}
+            label={`${prompt.title}. ${prompt.intro}`}
+            onPress={() => navigation.navigate('SettingsPrompts')}
+          />
+        )}
+      </Card>
+    </SettingsPage>
+  );
+}
+
+/** Advanced's old address: Advanced is gone, its pages are on their topics' pages; the Settings list opens instead. */
+export function SettingsAdvancedScreen() {
   const navigation = useAppNavigation();
   useEffect(() => {
-    navigation.dispatch(StackActions.replace('SettingsAgent', { part: 'ai' }));
+    // The tabs are under every page: going to them closes this one.
+    navigation.navigate('Tabs', { screen: 'Settings' });
   }, [navigation]);
   return <Screen>{null}</Screen>;
-}
-
-/**
- * This Whombat in the demo world (SS-06, SS-21): the burrow, where it runs and the version (the audit log is
- * Advanced's). A managed Whombat's is its Overview: a link here opens that instead. The demo world also has a box
- * with a screen (desk-display-android.md AP-3061): its unlock request on top, HOW IT’S DOING from the box-status
- * fixture with the power line, and SCREEN, the row that opens Settings → Screen (AP-5861); `?desk=<state>` starts its
- * screen over in another state. VOICE TYPING after
- * SCREEN, its speech service the demo's (`fixtures/voice.ts`); `?voice=<world>` starts it over as another. And a machine
- * (hardware-support-android.md AP-3262): NETWORK after SCREEN, HARDWARE after VERSION (About's place for it is a
- * managed Whombat's) and BLUETOOTH after NETWORK (bluetooth-android.md AP-3759); `?machine=<state>` starts it over as
- * another machine. REMOTE HELP after HARDWARE, as About has it (app remote-help.md AP-4478); `?help=<state>` starts it
- * over in another state.
- */
-export function SettingsWhombatScreen() {
-  const { rawLocale } = useI18n();
-  const settingsTextHere = settingsText(rawLocale);
-
-  const { t: tMobile } = useMobileT();
-  const theme = useTheme();
-  const navigation = useAppNavigation();
-  const route = useRoute<RouteProp<RootStackParamList, 'SettingsWhombat'>>();
-  const { bootstrap, mode } = useBurrow();
-  const managed = useManaged();
-  const demo = mode === 'fixtures';
-  const desk = useDeskApi();
-  const voice = useVoiceApi();
-  const machine = useMachineHere();
-  const tailscale = useTailscaleHere();
-  const remoteHelp = useRemoteHelpHere();
-  useEffect(() => {
-    if (managed) navigation.dispatch(StackActions.replace('Whombat'));
-  }, [managed, navigation]);
-  const state = route.params?.desk;
-  useEffect(() => {
-    if (demo && isDeskDemoState(state)) demoDesk({ me: bootstrap.me }).reset(state);
-  }, [demo, state, bootstrap.me]);
-  const voiceWorld = route.params?.voice;
-  useEffect(() => {
-    if (demo && isVoiceDemoWorld(voiceWorld)) demoVoice().reset(voiceWorld);
-  }, [demo, voiceWorld]);
-  const machineState = route.params?.machine;
-  useEffect(() => {
-    if (demo && isMachineDemoState(machineState)) demoMachine().reset(machineState);
-  }, [demo, machineState]);
-  const helpState = route.params?.help;
-  useEffect(() => {
-    if (demo && isRemoteHelpDemoState(helpState)) demoRemoteHelp({ me: bootstrap.me }).reset(helpState);
-  }, [demo, helpState, bootstrap.me]);
-  return (
-    <SettingsPage title={settingsTextHere.rows.appliance}>
-      <DeskUnlockCard api={desk} />
-      <View style={{ gap: 2 }}>
-        <SectionLabel>{tMobile('settings2.pages.burrow')}</SectionLabel>
-        <Text size={15} color={theme.colors.ink2} style={{ paddingHorizontal: 6 }}>
-          {`${bootstrap.burrow.name} · ${bootstrap.burrow.slug}`}
-        </Text>
-      </View>
-      <View style={{ gap: 2 }}>
-        <SectionLabel>{tMobile('settings.server')}</SectionLabel>
-        <Text size={15} color={theme.colors.ink2} style={{ paddingHorizontal: 6 }}>
-          {tMobile('settings.demo-world-on-this-phone-nothing-leaves-the')}
-        </Text>
-      </View>
-      {demo ? <DemoHostStatus /> : null}
-      {/* Backups over the demo's box (backup-options-android.md AP-6864). */}
-      {demo ? (
-        <ManagedCard>
-          <LinkRow
-            first
-            title={thisWhombatText(rawLocale).parts.backups}
-            label={thisWhombatText(rawLocale).parts.backups}
-            onPress={() => navigation.navigate('WhombatBackups')}
-          />
-        </ManagedCard>
-      ) : null}
-      <DeskSettingsRow api={desk} onOpen={() => navigation.navigate('SettingsDesk')} />
-      <VoiceSection api={voice} />
-      <NetworkSection machine={machine} onRepoint={() => navigation.navigate('RepointServers')} />
-      <TailscaleSection here={tailscale} />
-      <BluetoothSection machine={machine} />
-      <VersionCard />
-      <HardwareSection machine={machine} />
-      <RemoteHelpSection here={remoteHelp} />
-      {/* “Keep server agents up to date” where servers are (agent-updates-app.md AP-2992). */}
-      <AgentUpdatesSwitchCard />
-    </SettingsPage>
-  );
-}
-
-/**
- * HOW IT’S DOING in the demo world (desk-display-android.md AP-3061): the box-status fixture (21:40 on 11 October,
- * `fixtures/host.ts`) with the demo box's power, polled as a real box is.
- */
-function DemoHostStatus() {
-  const { me } = useBurrowBase();
-  const loadMetrics = useCallback<HostMetricsLoader>(
-    async (input) => {
-      const metrics = hostMetricsFixture(input.range);
-      const power = demoDesk({ me }).power();
-      return {
-        metrics: power ? ({ ...metrics, now: { ...metrics.now, power } } as HostMetrics) : metrics,
-        reason: null,
-      };
-    },
-    [me],
-  );
-  // Spend is Advanced's, in one place: How it’s doing shows the machine.
-  const loadSpend = useCallback(async (): Promise<HostSpend> => ({ daily: null, overview: null }), []);
-  const { state, setRange } = useHostPoller(loadMetrics, loadSpend);
-  return <HostStatusView state={state} onRange={setRange} />;
 }

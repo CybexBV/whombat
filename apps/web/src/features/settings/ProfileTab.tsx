@@ -28,22 +28,19 @@ import { Toggle } from '../../components/Toggle';
 import { useWebI18n } from '../../i18n/provider';
 import { INBOX_WORDS, SETTLE_WORDS } from '../../i18n/shared';
 import { PersonAvatar } from '../messaging/PersonAvatar';
-import { LanguageSection } from './LanguageSection';
 import { photoFromFile } from './photo';
 import styles from './SettingsScreen.module.css';
 import { useDeveloperTools } from './useDeveloperTools';
 
 /**
- * Settings → You → Profile (the default; settings-groups.md; was General and About you, SS-01): PROFILE —
- * your name, title and photo — then LANGUAGE (`LanguageSection`), then CHAT (when threads settle by themselves,
- * chat-settle.md AP-6156). What the
- * assistant remembers is its own group's Memory; your signing key is in Advanced.
+ * Settings → Profile (docs/decisions/settings-pages.md): PROFILE — your name, title and photo — then CHAT (when threads
+ * settle by themselves). The language is Look and language's, what the assistant remembers its Memory's, your signing
+ * key Sign-in and security's.
  */
 export function ProfileTab({ burrow }: { burrow: string }) {
   return (
     <>
       <ProfileSection burrow={burrow} />
-      <LanguageSection burrow={burrow} />
       <ChatSection burrow={burrow} />
     </>
   );
@@ -313,7 +310,7 @@ function ProfileSection({ burrow }: { burrow: string }) {
 }
 
 /**
- * Your signing key (Settings → Advanced → Audit log and signing keys): everything you do on this Whombat is
+ * Your signing key (Settings → Sign-in and security → Audit log and signing keys): everything you do on this Whombat is
  * signed with it; its fingerprint, for comparing with the audit log's.
  */
 export function SigningKeyRow({ burrow }: { burrow: string }) {

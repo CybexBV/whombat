@@ -676,11 +676,13 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
             (require('../screens/ShareScreen') as typeof import('../screens/ShareScreen')).ShareScreen
           }
         />
+        {/* The Overview's old address: How it's doing. */}
         {managed ? (
           <Stack.Screen
             name="Whombat"
             getComponent={() =>
-              (require('../managed/WhombatScreen') as typeof import('../managed/WhombatScreen')).WhombatScreen
+              (require('../settings/WhombatPages') as typeof import('../settings/WhombatPages'))
+                .SettingsStatusScreen
             }
           />
         ) : null}
@@ -766,8 +768,8 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
           <Stack.Screen
             name="WhombatAbout"
             getComponent={() =>
-              (require('../managed/WhombatAboutScreen') as typeof import('../managed/WhombatAboutScreen'))
-                .WhombatAboutScreen
+              (require('../settings/WhombatPages') as typeof import('../settings/WhombatPages'))
+                .WhombatAboutAlias
             }
           />
         ) : null}
@@ -873,31 +875,95 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
           }
         />
         <Stack.Screen
-          name="SettingsAi"
+          name="SettingsLook"
           getComponent={() =>
             (require('../settings/SettingsPages') as typeof import('../settings/SettingsPages'))
+              .SettingsLookScreen
+          }
+        />
+        <Stack.Screen
+          name="SettingsSecurity"
+          getComponent={() =>
+            (require('../settings/WhombatPages') as typeof import('../settings/WhombatPages'))
+              .SettingsSecurityScreen
+          }
+        />
+        <Stack.Screen
+          name="SettingsAi"
+          getComponent={() =>
+            (require('../settings/AssistantPages') as typeof import('../settings/AssistantPages'))
               .SettingsAiScreen
+          }
+        />
+        <Stack.Screen
+          name="SettingsMay"
+          getComponent={() =>
+            (require('../settings/AssistantPages') as typeof import('../settings/AssistantPages'))
+              .SettingsMayScreen
+          }
+        />
+        <Stack.Screen
+          name="SettingsSkills"
+          getComponent={() =>
+            (require('../settings/SettingsPages') as typeof import('../settings/SettingsPages'))
+              .SettingsSkillsScreen
+          }
+        />
+        {/* This Whombat's pages; its older address opens How it's doing. */}
+        <Stack.Screen
+          name="SettingsStatus"
+          getComponent={() =>
+            (require('../settings/WhombatPages') as typeof import('../settings/WhombatPages'))
+              .SettingsStatusScreen
           }
         />
         <Stack.Screen
           name="SettingsWhombat"
           getComponent={() =>
-            (require('../settings/SettingsPages') as typeof import('../settings/SettingsPages'))
-              .SettingsWhombatScreen
+            (require('../settings/WhombatPages') as typeof import('../settings/WhombatPages'))
+              .SettingsStatusScreen
           }
         />
-        {/* Settings → Advanced: its list and the pages it draws itself. */}
+        <Stack.Screen
+          name="SettingsNetwork"
+          getComponent={() =>
+            (require('../settings/WhombatPages') as typeof import('../settings/WhombatPages'))
+              .SettingsNetworkScreen
+          }
+        />
+        <Stack.Screen
+          name="SettingsUpdates"
+          getComponent={() =>
+            (require('../settings/WhombatPages') as typeof import('../settings/WhombatPages'))
+              .SettingsUpdatesScreen
+          }
+        />
+        <Stack.Screen
+          name="SettingsHardware"
+          getComponent={() =>
+            (require('../settings/WhombatPages') as typeof import('../settings/WhombatPages'))
+              .SettingsHardwareScreen
+          }
+        />
+        <Stack.Screen
+          name="SettingsHelp"
+          getComponent={() =>
+            (require('../settings/WhombatPages') as typeof import('../settings/WhombatPages'))
+              .SettingsHelpScreen
+          }
+        />
+        {/* Advanced's old address opens the Settings list; its detail pages keep their addresses. */}
         <Stack.Screen
           name="SettingsAdvanced"
           getComponent={() =>
-            (require('../settings/AdvancedScreens') as typeof import('../settings/AdvancedScreens'))
+            (require('../settings/SettingsPages') as typeof import('../settings/SettingsPages'))
               .SettingsAdvancedScreen
           }
         />
         <Stack.Screen
           name="SettingsAdvancedPart"
           getComponent={() =>
-            (require('../settings/AdvancedScreens') as typeof import('../settings/AdvancedScreens'))
+            (require('../settings/AssistantPages') as typeof import('../settings/AssistantPages'))
               .SettingsAdvancedPartScreen
           }
         />

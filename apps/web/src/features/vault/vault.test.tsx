@@ -68,7 +68,7 @@ describe('The Vault', () => {
     expect(screen.queryByRole('heading', { name: 'HOME NETWORK' })).toBeNull();
     expect(screen.queryByLabelText('Network')).toBeNull();
     const link = screen.getByRole('link', { name: 'See home network ranges' });
-    expect(link.getAttribute('href')).toBe('/settings?tab=agent&part=may#local-network');
+    expect(link.getAttribute('href')).toBe('/settings?tab=may#local-network');
   });
 
   it('is a page of its own in the sidebar, and the old Settings tab’s address opens it (AP-671)', async () => {
@@ -246,7 +246,7 @@ describe('The Vault', () => {
   it('adds a home network under the local network switch while it is off, refusing what can’t be listed first', async () => {
     const w = world();
     const user = userEvent.setup();
-    renderApp('/settings?tab=agent&part=may', mockedServices(w.fetch));
+    renderApp('/settings?tab=may', mockedServices(w.fetch));
     const calls = w.calls;
     const lan = await screen.findByRole('switch', { name: 'Neo may reach your local network' });
     // While the whole local network is open the list changes nothing, so it isn't shown.

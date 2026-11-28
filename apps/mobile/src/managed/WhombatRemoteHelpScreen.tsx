@@ -1,9 +1,11 @@
 /**
- * This Whombat → About → Remote help (managed only): turning it on (how much, for how long) or what it is doing now,
- * and what support did, visit by visit. About shows only a short card for it, so a long history doesn't fill that page.
+ * Settings → Help and about → Remote help (managed only): turning it on (how much, for how long) or what it is doing
+ * now, and what support did, visit by visit. Help and about shows only a short card for it, so a long history doesn't
+ * fill that page.
  */
 
-import { remoteHelpWords, thisWhombatText } from '@whombat/client/managed';
+import { settingsPageWords } from '@whombat/client';
+import { remoteHelpWords } from '@whombat/client/managed';
 import { ScrollView, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { useAppNavigation } from '../navigation/hooks';
@@ -20,8 +22,8 @@ export function WhombatRemoteHelpScreen() {
   return (
     <Screen>
       <BackBar
-        label={thisWhombatText(rawLocale).parts.about}
-        onPress={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('WhombatAbout'))}
+        label={settingsPageWords('', rawLocale).help.title}
+        onPress={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('SettingsHelp'))}
       />
       <ScrollView contentContainerStyle={{ paddingBottom: 40 + bottomRoom }}>
         <LargeTitle title={remoteHelpWords(rawLocale).title} />

@@ -31,7 +31,6 @@ import { ToggleRow } from '../../../components/Toggle';
 import { useLocaleWords } from '../../../i18n/words';
 import { useAgentSetupStatus } from '../AiProviderPanel';
 import { AnotherModel } from '../AnotherModel';
-import { CredentialSection } from '../CredentialSection';
 import { ProviderPicker } from '../ProviderPicker';
 import type { SettingsTabProps } from './AgentTab';
 import styles from './AgentTab.module.css';
@@ -57,8 +56,8 @@ function runtimeRefusalOf(err: unknown): string | null {
  * ChatGPT, or Local, the burrow's model on its network (hermes-engine-app.md AP-5041) — then its MODEL (the tool's own list, “Default (Opus)” first; on Local the burrow's own model first,
  * the others its server listed and “Another model” for any other, AP-5001) and EFFORT (Automatic, then the levels that
  * model takes; none on Local) with the quiet note when its last turn ran on the default model (model-effort.md
- * AP-1128…AP-1130), and RUNS ON — the person's own sign-in it runs on (`CredentialSection`, one-person.md OP-09; not on
- * Local, which needs no sign-in). Save sends the whole model runtime in one `agent.update`.
+ * AP-1128…AP-1130). The sign-in it runs on is above it on AI and model (`AiSignInPart`), so it shows once. Save sends the
+ * whole model runtime in one `agent.update`.
  */
 export function ModelTab({ burrow, profile, onDirtyChange }: SettingsTabProps) {
   const MODEL_EFFORT_COPY = useLocaleWords(modelEffortCopy);
@@ -120,7 +119,8 @@ export function ModelTab({ burrow, profile, onDirtyChange }: SettingsTabProps) {
 
   return (
     <>
-      <div className={styles.group}>
+      {/* `#model`: older addresses of Model and effort land here, on AI and model. */}
+      <div className={styles.group} id="model">
         <SectionLabel>AI PROVIDER</SectionLabel>
         {setup ? (
           <ProviderPicker
@@ -245,10 +245,6 @@ export function ModelTab({ burrow, profile, onDirtyChange }: SettingsTabProps) {
             onCheckedChange={(on) => form.edit((d) => draftWithFast(d, on, models))}
           />
         </div>
-      ) : null}
-      {/* A model on the network needs no one's sign-in (AP-5041): none while the agent is on it or about to be. */}
-      {agent.runtime.provider !== 'local' && !local ? (
-        <CredentialSection burrow={burrow} provider={agent.runtime.provider} />
       ) : null}
       <SaveBar
         dirty={form.dirty}

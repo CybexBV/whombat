@@ -165,20 +165,20 @@ describe('Settings → News and weather', () => {
   it('isn’t offered by a Whombat from before the place and the news', async () => {
     const { fetch } = recordingWorld();
     renderApp('/settings', mockedServices(fetch, { protocolMinor: 15 }));
-    await screen.findByRole('heading', { name: 'Settings', level: 1 });
-    expect(document.querySelector('[data-settings-group="appliance"]')).toBeTruthy();
-    expect(document.querySelector('[data-settings-group="news"]')).toBeNull();
+    await screen.findByRole('heading', { name: 'Profile', level: 1 });
+    expect(document.querySelector('[data-settings-row="status"]')).toBeTruthy();
+    expect(document.querySelector('[data-settings-row="news"]')).toBeNull();
   });
 
-  it('opens on a Whombat from before the place and the news as Settings’ home', async () => {
+  it('opens on a Whombat from before the place and the news as Settings’ list, with Profile', async () => {
     const { fetch } = recordingWorld();
     renderApp(PAGE, mockedServices(fetch, { protocolMinor: 15 }));
-    expect(await screen.findByRole('heading', { name: 'Settings', level: 1 })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Profile', level: 1 })).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'PLACE' })).toBeNull();
   });
 
-  it('is no longer part of This Whombat → About', async () => {
-    renderApp('/settings?tab=appliance&section=about', fixtureServices());
+  it('isn’t part of Help and about', async () => {
+    renderApp('/settings?tab=help', fixtureServices());
     await screen.findByRole('region', { name: 'VERSION' });
     expect(screen.queryByRole('region', { name: 'PLACE' })).toBeNull();
     expect(screen.queryByRole('region', { name: 'YOUR SOURCES' })).toBeNull();

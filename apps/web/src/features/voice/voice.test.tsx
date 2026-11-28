@@ -1,7 +1,7 @@
 /**
  * Voice typing on the web (docs/decisions/dictation.md DT-01, DT-06, DT-12), against the fixture world's fake speech
  * service: the mic in Chat's composer and a thread's reply box, the recording bar, the words in the draft after Done
- * (never sent), Cancel, a model still downloading; none without voice typing; and This Whombat's VOICE TYPING.
+ * (never sent), Cancel, a model still downloading; none without voice typing; and Voice and devices' VOICE TYPING.
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -114,7 +114,7 @@ describe('the mic in the composers (DT-01)', () => {
   });
 });
 
-describe('Settings → This Whombat → VOICE TYPING (DT-06)', () => {
+describe('Settings → Voice and devices → VOICE TYPING (DT-06)', () => {
   const section = async () => {
     const heading = await screen.findByRole(
       'heading',
@@ -126,11 +126,13 @@ describe('Settings → This Whombat → VOICE TYPING (DT-06)', () => {
 
   it('changes the switch, the model and the language, and downloads Most accurate', async () => {
     const user = userEvent.setup();
-    renderApp('/settings?tab=appliance', fixtureServices({ voice: 'ready', host: true }));
+    renderApp('/settings?tab=hardware', fixtureServices({ voice: 'ready', host: true }));
     const s = await section();
-    // Before AT A GLANCE, after How it’s doing.
-    const labels = [...document.querySelectorAll('#settings-panel h2')].map((h) => h.textContent);
-    expect(labels.indexOf(VOICE_TEXT.sectionLabel)).toBe(labels.indexOf('AT A GLANCE') - 1);
+    // First on Voice and devices.
+    const labels = [...document.querySelectorAll('[data-settings-pane="hardware"] h2')].map(
+      (h) => h.textContent,
+    );
+    expect(labels[0]).toBe(VOICE_TEXT.sectionLabel);
     expect(within(s).getByText(VOICE_TEXT.model.uses.parakeet)).toBeTruthy();
     expect(within(s).getByText(VOICE_TEXT.gpu.none)).toBeTruthy();
 
@@ -160,7 +162,7 @@ describe('Settings → This Whombat → VOICE TYPING (DT-06)', () => {
   });
 
   it('offers Try again for a download that failed, with why', async () => {
-    renderApp('/settings?tab=appliance', fixtureServices({ voice: 'failed' }));
+    renderApp('/settings?tab=hardware', fixtureServices({ voice: 'failed' }));
     const s = await section();
     const accurate = s.querySelector('[data-model="whisper"]') as HTMLElement;
     expect(within(accurate).getByText(VOICE_TEXT.problems.no_room, { exact: false })).toBeTruthy();
@@ -168,14 +170,14 @@ describe('Settings → This Whombat → VOICE TYPING (DT-06)', () => {
   });
 
   it('is not there where the Whombat has no speech service', async () => {
-    renderApp('/settings?tab=appliance', fixtureServices({ host: true }));
-    await screen.findByRole('heading', { level: 2, name: 'AT A GLANCE' }, { timeout: 5000 });
+    renderApp('/settings?tab=hardware', fixtureServices({ host: true }));
+    await screen.findByRole('heading', { level: 1, name: 'Voice and devices' }, { timeout: 5000 });
     expect(screen.queryByRole('heading', { level: 2, name: VOICE_TEXT.sectionLabel })).toBeNull();
   });
 
   it('asks for Open RAIL-M agreement before downloading the Dutch voice, and removes it when switched off', async () => {
     const user = userEvent.setup();
-    renderApp('/settings?tab=appliance', fixtureServices({ voice: 'ready', host: true }));
+    renderApp('/settings?tab=hardware', fixtureServices({ voice: 'ready', host: true }));
     const s = await section();
     const dutchRow = s.querySelector('[data-row="voice-dutch"]') as HTMLElement;
     const dutchSwitch = within(dutchRow).getByRole('switch', { name: VOICE_TEXT.dutchVoice.label });
@@ -235,7 +237,7 @@ describe('Settings → This Whombat → VOICE TYPING (DT-06)', () => {
       },
     });
     const older = renderApp(
-      '/settings?tab=appliance',
+      '/settings?tab=hardware',
       createAppServices({ session: olderSession, realtime: null, queryClient: testQueryClient() }),
     );
     const olderSection = await section();
@@ -253,7 +255,7 @@ describe('Settings → This Whombat → VOICE TYPING (DT-06)', () => {
     });
     const user = userEvent.setup();
     renderApp(
-      '/settings?tab=appliance',
+      '/settings?tab=hardware',
       createAppServices({ session: ignoredSession, realtime: null, queryClient: testQueryClient() }),
     );
     const s = await section();
@@ -285,7 +287,7 @@ describe('Settings → This Whombat → VOICE TYPING (DT-06)', () => {
       account: { id: 'acc_mara', name: 'Mara Okafor' },
     });
     renderApp(
-      '/settings?tab=appliance',
+      '/settings?tab=hardware',
       createAppServices({ session, realtime: null, queryClient: testQueryClient() }),
     );
     const s = await section();

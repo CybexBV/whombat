@@ -52,6 +52,8 @@ export const EN = {
   'language.label': 'Language',
   'settings.movingFaces.title': 'Moving faces',
   'settings.movingFaces.line': 'Faces blink and show what your agents are doing.',
+  'settings.look.device': 'ON THIS DEVICE',
+  'settings.look.themeLine': 'Light, dark, or Auto to follow this device',
   'settings.language.section': 'LANGUAGE',
   'settings.language.title': 'Language',
   'settings.language.hint': 'The app, your assistant, notifications and emails use it.',
@@ -59,8 +61,8 @@ export const EN = {
     'Your Whombat needs an update before you can choose a language here. Whombats update themselves.',
   'settings.language.notSaved': 'Couldn’t change the language. Try again.',
   'settings.language.voiceNote':
-    'Whombat can speak Dutch too. If you’d like that, you can turn on Dutch voice in Settings → This Whombat.',
-  'settings.language.voiceLink': 'Open This Whombat',
+    'Whombat can speak Dutch too. If you’d like that, you can turn on Dutch voice in Settings → Voice and devices.',
+  'settings.language.voiceLink': 'Open Voice and devices',
   // Legal pages
   'legal.englishGoverns': 'These terms are in English, and the English text governs.',
   'legal.englishOnly': 'This page is in English.',
@@ -131,7 +133,7 @@ export const EN = {
   'profile.thisWhombat': 'this Whombat',
   'profile.fingerprint': 'Key fingerprint',
   // Settings → This Whombat → Quiet hours for changes
-  'quietHours.label': 'CHANGES',
+  'quietHours.label': 'WHEN IT MAY RESTART',
   'quietHours.zoneTime': '{zone} time.',
   // Needs you
   'needsYou.moreFor': '{more} for {title}',
@@ -549,7 +551,8 @@ export const EN = {
   'copy.pair.title': 'Let this device in',
   'copy.pair.sub':
     'This browser isn’t trusted by this Whombat yet. Approve it from a device that already is.',
-  'copy.pair.tip': 'On a signed-in device, open Settings → Devices and type the code shown here.',
+  'copy.pair.tip':
+    'On a signed-in device, open Settings → Sign-in and security and type the code shown here.',
   'copy.pair.start': 'Show a code',
   'copy.pair.code': 'CODE',
   'copy.pair.fingerprint': 'FINGERPRINT',
@@ -605,7 +608,7 @@ export const EN = {
   'copy.recover.damaged':
     'That kit file is damaged or was changed. Open another copy, or make a new kit from a device that’s still set up.',
   'copy.recover.oldKit':
-    'This kit is from an older version and doesn’t say which Whombat it’s for, so this device can’t check that it’s talking to yours. Make a new kit from a device that’s still set up (Settings → This Whombat → Backups), then use that one here.',
+    'This kit is from an older version and doesn’t say which Whombat it’s for, so this device can’t check that it’s talking to yours. Make a new kit from a device that’s still set up (Settings → Backups), then use that one here.',
   'copy.recover.typedUnknown':
     'This device doesn’t know your Whombat yet. Open the saved kit file instead of typing the key.',
   'copy.recover.notInOrg': 'This Whombat isn’t in your organization. Sign in with the email you use there.',

@@ -1,6 +1,6 @@
 /**
- * Bluetooth on the web (bluetooth-web.md AP-3711…AP-3716): This Whombat's BLUETOOTH — the paired devices
- * after NETWORK, Add a device (looking, a mouse paired without a code, a keyboard's code with the digits typed, the
+ * Bluetooth on the web (bluetooth-web.md AP-3711…AP-3716): Voice and devices' BLUETOOTH — the paired devices
+ * after VOICE TYPING, Add a device (looking, a mouse paired without a code, a keyboard's code with the digits typed, the
  * question answered No and Yes, a refusal and Try again, closing cancels), Connect, Disconnect and Remove from a row's
  * menu, Bluetooth switched off with See hardware — and nothing on a machine without an adapter.
  */
@@ -55,9 +55,9 @@ async function addDevice(s: HTMLElement) {
 const polled = { timeout: 3000 };
 
 describe('BLUETOOTH (AP-3711…AP-3716)', () => {
-  it('lists the paired devices, connected first, right after NETWORK', async () => {
+  it('lists the paired devices, connected first, on Voice and devices', async () => {
     const { services } = world('z13');
-    renderApp('/settings?tab=appliance', {
+    renderApp('/settings?tab=hardware', {
       ...services,
       network: fixtureServices({ machine: 'z13' }).network,
     });
@@ -67,13 +67,17 @@ describe('BLUETOOTH (AP-3711…AP-3716)', () => {
     expect(within(s).getByText('Connected · Battery 80 %')).toBeTruthy();
     expect(within(s).getByText('Not connected')).toBeTruthy();
     expect(within(s).getByRole('button', { name: 'Actions for Keychron K3' })).toBeTruthy();
-    const labels = [...document.querySelectorAll('#settings-panel h2')].map((h) => h.textContent);
-    expect(labels.indexOf('BLUETOOTH')).toBe(labels.indexOf('NETWORK') + 1);
+    // On Voice and devices, right after VOICE TYPING (where the box has it).
+    expect(s.closest('[data-settings-pane]')?.getAttribute('data-settings-pane')).toBe('hardware');
+    const labels = [...document.querySelectorAll('[data-settings-pane="hardware"] h2')].map(
+      (h) => h.textContent,
+    );
+    expect(labels.indexOf('BLUETOOTH')).toBe(labels.indexOf('VOICE TYPING') + 1);
   });
 
   it('pairs a mouse without a code: the list without the phone, Pairing…, ready, its row', async () => {
     const { services, clock } = world('z13');
-    renderApp('/settings?tab=appliance', services);
+    renderApp('/settings?tab=hardware', services);
     const s = await section();
     const { user, dialog } = await addDevice(s);
     expect(within(dialog).getByText(/pairing mode/)).toBeTruthy();
@@ -101,7 +105,7 @@ describe('BLUETOOTH (AP-3711…AP-3716)', () => {
 
   it('shows a keyboard’s code with the digits typed, and closing cancels the pairing', async () => {
     const { services, fake, clock } = world('z13');
-    renderApp('/settings?tab=appliance', services);
+    renderApp('/settings?tab=hardware', services);
     const s = await section();
     const { user, dialog } = await addDevice(s);
     await user.click(await within(dialog).findByRole('button', { name: /^Magic Keyboard/ }));
@@ -129,7 +133,7 @@ describe('BLUETOOTH (AP-3711…AP-3716)', () => {
 
   it('asks about the number: No goes back to the list, Yes pairs', async () => {
     const { services, clock } = world('z13');
-    renderApp('/settings?tab=appliance', services);
+    renderApp('/settings?tab=hardware', services);
     const s = await section();
     const { user, dialog } = await addDevice(s);
     await user.click(await within(dialog).findByRole('button', { name: /^Pebble Keys 2/ }));
@@ -148,7 +152,7 @@ describe('BLUETOOTH (AP-3711…AP-3716)', () => {
 
   it('says why a pairing didn’t work, and Try again looks again', async () => {
     const { services, clock } = world('z13');
-    renderApp('/settings?tab=appliance', services);
+    renderApp('/settings?tab=hardware', services);
     const s = await section();
     const { user, dialog } = await addDevice(s);
     await user.click(await within(dialog).findByRole('button', { name: /^Xbox Wireless Controller/ }));
@@ -163,7 +167,7 @@ describe('BLUETOOTH (AP-3711…AP-3716)', () => {
   it('connects, disconnects and removes from a device’s menu', async () => {
     const user = userEvent.setup();
     const { services, fake } = world('z13');
-    renderApp('/settings?tab=appliance', services);
+    renderApp('/settings?tab=hardware', services);
     const s = await section();
     await user.click(await within(s).findByRole('button', { name: 'Actions for WH-1000XM5' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Connect' }));
@@ -186,7 +190,7 @@ describe('BLUETOOTH (AP-3711…AP-3716)', () => {
 
   it('offers Add a device on its own row when nothing is paired yet', async () => {
     const { services } = world('z13', { devices: [] });
-    renderApp('/settings?tab=appliance', services);
+    renderApp('/settings?tab=hardware', services);
     const s = await section();
     expect(await within(s).findByText('No devices yet')).toBeTruthy();
     expect(within(s).getByRole('button', { name: 'Add a device' }).className).toMatch(/primary/);
@@ -195,13 +199,15 @@ describe('BLUETOOTH (AP-3711…AP-3716)', () => {
   it('says Bluetooth is switched off, with See hardware and no Add a device', async () => {
     const user = userEvent.setup();
     const { services } = world('nodriver');
-    const { location } = renderApp('/settings?tab=appliance', services);
+    const { history } = renderApp('/settings?tab=hardware', services);
     const s = await section();
     expect(await within(s).findByText('Bluetooth is switched off.')).toBeTruthy();
     expect(within(s).queryByRole('button', { name: 'Add a device' })).toBeNull();
     expect(within(s).queryByRole('button', { name: /^Actions for/ })).toBeNull();
     await user.click(within(s).getByRole('button', { name: 'See hardware' }));
-    await waitFor(() => expect(location()).toContain('section=about'));
+    // To HARDWARE, on the same page.
+    await waitFor(() => expect(history.location.hash.replace(/^#/, '')).toBe('hardware'));
+    expect(history.location.search).toBe('?tab=hardware');
   });
 
   it('shows nothing on a machine without an adapter', async () => {
@@ -209,8 +215,8 @@ describe('BLUETOOTH (AP-3711…AP-3716)', () => {
     const api = services.bluetooth as NonNullable<AppServices['bluetooth']>;
     const asked = vi.fn();
     const counted = { ...api, state: () => api.state().finally(asked) };
-    renderApp('/settings?tab=appliance', { ...services, bluetooth: counted });
-    await screen.findByRole('heading', { level: 2, name: 'AT A GLANCE' }, { timeout: 5000 });
+    renderApp('/settings?tab=hardware', { ...services, bluetooth: counted });
+    await screen.findByRole('heading', { level: 1, name: 'Voice and devices' }, { timeout: 5000 });
     await waitFor(() => expect(asked).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 0));
     expect(screen.queryByRole('heading', { level: 2, name: 'BLUETOOTH' })).toBeNull();

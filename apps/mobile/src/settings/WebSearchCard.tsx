@@ -1,5 +1,5 @@
 /**
- * “Web search” in Settings → Advanced → AI on this Whombat (Whombat web-search.md), under “A model on your network” and
+ * “Web search” in Settings → AI and model (Whombat web-search.md), under the model and effort, and
  * drawn as it is: the 20dp card on `sf`, the name in the head, 13dp muted lines, 44dp buttons. The person's whole job
  * is to open Brave's API keys page, copy a key, paste it and Save. Off: the hint and the steps, “Get a Brave Search
  * key” (Brave's page in the browser), “No account yet? Sign up”, the key field and Save; a key Brave turns away says so

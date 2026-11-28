@@ -1,5 +1,5 @@
 /**
- * Settings → Phone app (`/settings?tab=phone`; docs/decisions/settings-phone-link.md SPL-23): signing a phone in by its
+ * Settings → Sign-in and security → Phone app (`/settings?tab=security&part=phone`): signing a phone in by its
  * code and getting the app, inside the app like every Settings page — the sidebar beside it, Back to Settings above its
  * title. The same body as `/mobile`, which keeps the sign-in frame only where no Whombat is open.
  */
@@ -46,10 +46,10 @@ export function usePhoneAppSources(): {
   return { signIn, whombatName: managed?.applianceName ?? null, loadDownload };
 }
 
-/** Once a phone is in: Settings → Devices, where it is removed. */
+/** Once a phone is in: Settings → Sign-in and security, where it is removed. */
 export function SeeDevicesLink() {
   return (
-    <RouterButtonLink variant="secondary" size="lg" to="/settings" search={{ part: 'devices' } as never}>
+    <RouterButtonLink variant="secondary" size="lg" to="/settings" search={{ tab: 'security' } as never}>
       {MOBILE_TEXT.signIn.seeDevices}
     </RouterButtonLink>
   );

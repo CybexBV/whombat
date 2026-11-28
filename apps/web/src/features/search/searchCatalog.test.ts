@@ -49,13 +49,22 @@ describe('the Search catalogue', () => {
     expect(keys('   ')).toEqual([]);
   });
 
-  it('finds the settings’ pages, Advanced’s with their own line, and never Usage', () => {
-    expect(keys('notifications')).toContain('setting:you:notifications');
-    expect(keys('model')).toContain('setting:advanced:model');
-    expect(catalog().some((e) => e.key === 'setting:advanced:spend')).toBe(false);
-    // A box's own parts show only on a box.
-    expect(keys('devices')).not.toContain('setting:you:devices');
-    expect(keys('devices', true)).toContain('setting:you:devices');
+  it('finds Settings’ pages and their detail pages, by their older names too', () => {
+    expect(keys('notifications')).toContain('setting:notifications');
+    expect(keys('model')).toContain('setting:ai');
+    expect(keys('tailscale')).toContain('setting:network');
+    expect(keys('advanced')).toContain('setting:skills');
+    expect(keys('council')).toContain('setting:assistant:council');
+    expect(catalog().find((e) => e.key === 'setting:assistant:council')?.href).toBe(
+      '/settings?tab=assistant&part=council',
+    );
+    expect(catalog().find((e) => e.key === 'setting:network')).toMatchObject({
+      title: 'Network and access',
+      href: '/settings?tab=network',
+    });
+    // Shared links only on a box.
+    expect(keys('shared links')).not.toContain('setting:links');
+    expect(keys('shared links', true)).toContain('setting:links');
   });
 
   it('finds News and weather by its parts, only where the Whombat answers them', () => {

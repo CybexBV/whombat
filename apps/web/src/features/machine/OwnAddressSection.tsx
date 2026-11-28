@@ -1,5 +1,5 @@
 /**
- * Settings → This Whombat → About → ADDRESS (Whombat own-address.md): the box's own
+ * Settings → Network and access → ADDRESS (Whombat own-address.md): the box's own
  * address with Copy and Change (a name of the person's own, the old address working 30 days more), the old address while
  * it still works, Cloudflare's certificates for `*.whombat.app` while they last, the owner's switch “Reach my Whombat's page from anywhere”, when its certificate ends, when
  * certificates were last checked and every stretch the watch couldn't check. A box without an own address (or before

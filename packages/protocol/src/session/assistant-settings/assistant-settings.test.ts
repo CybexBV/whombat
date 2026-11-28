@@ -162,7 +162,7 @@ describe('the assistant settings map', () => {
   });
 
   it('knows how to move the box to Wi-Fi only, asking first', () => {
-    expect(table['host.cable.set']).toMatchObject({ access: 'ask', page: 'appliance.overview' });
-    expect(table['host.network']).toMatchObject({ access: 'read', page: 'appliance.overview' });
+    expect(table['host.cable.set']).toMatchObject({ access: 'ask', page: 'appliance.network' });
+    expect(table['host.network']).toMatchObject({ access: 'read', page: 'appliance.network' });
   });
 });

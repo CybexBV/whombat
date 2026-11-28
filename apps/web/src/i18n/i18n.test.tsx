@@ -258,12 +258,12 @@ describe('the legal pages', () => {
   });
 });
 
-describe('Settings → You → Language', () => {
+describe('Settings → Look and language → Language', () => {
   it('switches the app to Dutch, saves it, and only points at the Dutch voice', async () => {
     const user = userEvent.setup();
     const services = fixtureServices({ voice: 'ready' });
     const save = vi.spyOn(services.client.me, 'updatePreferences');
-    renderApp('/settings?part=profile', services);
+    renderApp('/settings?tab=look', services);
     const group = await screen.findByRole('radiogroup', { name: EN['settings.language.title'] });
     await user.click(within(group).getByRole('radio', { name: 'Nederlands' }));
     await waitFor(() => expect(document.documentElement.lang).toBe('nl-NL'));
@@ -273,14 +273,14 @@ describe('Settings → You → Language', () => {
       expect(found).not.toBeNull();
       return found as HTMLElement;
     });
-    expect(within(note).getByRole('link').getAttribute('href')).toContain('tab=appliance');
+    expect(within(note).getByRole('link').getAttribute('href')).toBe('/settings?tab=hardware');
     // Choosing Dutch asks the box nothing about the voice: it stays off until the person agrees to its licence.
     const voice = await services.voice.get();
     expect(voice.dutchVoice?.on).toBe(false);
   });
 });
 
-describe('Settings → You → Language while the box saves', () => {
+describe('Settings → Look and language → Language while the box saves', () => {
   it('changes the page only once the box has saved, and never springs back to the old language', async () => {
     const user = userEvent.setup();
     const services = fixtureServices();
@@ -304,7 +304,7 @@ describe('Settings → You → Language while the box saves', () => {
       return invalidate(...args);
     });
 
-    renderApp('/settings?part=profile', services);
+    renderApp('/settings?tab=look', services);
     const group = await screen.findByRole('radiogroup', { name: EN['settings.language.title'] });
     const langs: string[] = [document.documentElement.lang];
     const observer = new MutationObserver(() => {
@@ -335,7 +335,7 @@ describe('Settings → You → Language while the box saves', () => {
   });
 });
 
-describe('Settings → You → Language on an older box', () => {
+describe('Settings → Look and language → Language on an older box', () => {
   it('offers no language choice on a Whombat from before languages, and says the update brings it', async () => {
     const services = fixtureServices();
     const real = services.session.state.bind(services.session);
@@ -350,7 +350,7 @@ describe('Settings → You → Language on an older box', () => {
       older.set(state, made);
       return made;
     });
-    renderApp('/settings?part=profile', services);
+    renderApp('/settings?tab=look', services);
     expect(await screen.findByText(EN['settings.language.needsUpdate'])).toBeTruthy();
     expect(screen.queryByRole('radiogroup', { name: EN['settings.language.title'] })).toBeNull();
     expect(screen.queryByRole('radio', { name: 'Nederlands' })).toBeNull();
@@ -366,7 +366,7 @@ describe('Settings → You → Language on an older box', () => {
       // What a box from before languages answers: everything it keeps, without the language.
       return result.status === 'ok' ? { ...result, data: { ...result.data, locale: null } } : result;
     });
-    renderApp('/settings?part=profile', services);
+    renderApp('/settings?tab=look', services);
     const group = await screen.findByRole('radiogroup', { name: EN['settings.language.title'] });
     await user.click(within(group).getByRole('radio', { name: 'Nederlands' }));
     expect(await screen.findByText(EN['settings.language.notSaved'])).toBeTruthy();
@@ -390,7 +390,7 @@ describe('Settings → You → Language on an older box', () => {
       steps.push('put');
       return setData(...args);
     }) as typeof setData);
-    renderApp('/settings?part=profile', services);
+    renderApp('/settings?tab=look', services);
     const group = await screen.findByRole('radiogroup', { name: EN['settings.language.title'] });
     steps.length = 0;
     await user.click(within(group).getByRole('radio', { name: 'Nederlands' }));

@@ -9,7 +9,7 @@ import styles from './AccountMenuVersion.module.css';
 
 /**
  * The account menu's last line, in muted mono: “Whombat 0.2.0” (the version without its build; “app 0.36.0” while the
- * Whombat's is unknown) and, on a box that says, “● Up to date” or “Update ready”, which opens This Whombat → About
+ * Whombat's is unknown) and, on a box that says, “● Up to date” or “Update ready”, which opens Settings → Updates
  * where Update now is. The whole line (“Whombat 0.2.0-20261126… · app 3.171.0”) is its tooltip and its name, and a
  * click copies it for a report.
  */
@@ -42,7 +42,7 @@ export function AccountMenuVersion({
       {versions.update === 'ready' ? (
         <Link
           to="/settings"
-          search={{ tab: 'appliance', section: 'about' }}
+          search={{ tab: 'updates' }}
           className={cx(styles.state, styles.ready)}
           onClick={onNavigate}
           data-account-update="ready"

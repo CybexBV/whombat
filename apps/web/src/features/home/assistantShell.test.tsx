@@ -274,7 +274,7 @@ describe('the sidebar (sidebar.md AP-2600…AP-2609)', () => {
       within(menu)
         .getByRole('link', { name: /Your profile/ })
         .getAttribute('href'),
-    ).toBe('/settings?part=profile');
+    ).toBe('/settings?tab=profile');
     const theme = within(menu).getByRole('group', { name: 'Theme' });
     expect(
       within(theme)
@@ -285,7 +285,7 @@ describe('the sidebar (sidebar.md AP-2600…AP-2609)', () => {
     expect(settings.getAttribute('href')).toBe('/settings');
     expect(settings.getAttribute('aria-keyshortcuts')).toBe('Control+, Meta+,');
     expect(within(menu).getByRole('link', { name: 'Get the phone app' }).getAttribute('href')).toBe(
-      '/settings?tab=phone',
+      '/settings?tab=security&part=phone',
     );
     expect(within(menu).getByRole('button', { name: 'Sign out' })).toBeTruthy();
     // The person's other settings and the old one-way switches are in Settings now.

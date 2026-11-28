@@ -22,7 +22,7 @@ export const SCREEN_PARTS = ['shows', 'lock', 'night', 'talk'] as const;
  */
 export type ScreenPart = (typeof SCREEN_PARTS)[number] | 'bar';
 
-/** `&part=` of `?tab=screen`: a part other than *What it shows*; anything else is dropped. */
+/** `&part=` of `?tab=screens`: a part other than *What it shows*; anything else is dropped. */
 export function validateScreenPart(raw: unknown): Exclude<ScreenPart, 'shows'> | undefined {
   return raw === 'lock' || raw === 'night' || raw === 'talk' ? raw : undefined;
 }

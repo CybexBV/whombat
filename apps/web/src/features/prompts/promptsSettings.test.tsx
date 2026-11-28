@@ -1,11 +1,12 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { PROMPT_WORDS, SETTINGS_GROUP_TEXT } from '@whombat/client';
+import { PROMPT_WORDS } from '@whombat/client';
 import { describe, expect, it } from 'vitest';
 import { recordingWorld } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
 
-const PART = '/settings?part=prompts';
+/** Skills and prompts, at the prompts. */
+const PART = '/settings?tab=skills#prompts';
 
 async function rows() {
   const part = await screen.findByTestId('prompts');
@@ -13,7 +14,7 @@ async function rows() {
   return part;
 }
 
-describe('Settings → You → Prompts', () => {
+describe('Settings → Skills and prompts → Prompts', () => {
   it('lists the prompts with where they last ran and keeps a new one', async () => {
     const user = userEvent.setup();
     const { fetch, calls } = recordingWorld();
@@ -73,11 +74,9 @@ describe('Settings → You → Prompts', () => {
   it('shows no Prompts on a Whombat that doesn’t have them, and none after `/` in Chat', async () => {
     const user = userEvent.setup();
     const { fetch } = recordingWorld({ prompts: { available: false } });
-    renderApp('/settings?part=profile', mockedServices(fetch));
-    await screen.findByRole('radio', { name: SETTINGS_GROUP_TEXT.you.profile });
-    await waitFor(() =>
-      expect(screen.queryByRole('radio', { name: SETTINGS_GROUP_TEXT.you.prompts })).toBeNull(),
-    );
+    renderApp('/settings?tab=skills', mockedServices(fetch));
+    await screen.findByRole('heading', { level: 1, name: 'Skills and prompts' });
+    await waitFor(() => expect(screen.queryByTestId('prompts')).toBeNull());
     expect(screen.queryByRole('alert')).toBeNull();
 
     renderApp('/chat?new=1', mockedServices(fetch));

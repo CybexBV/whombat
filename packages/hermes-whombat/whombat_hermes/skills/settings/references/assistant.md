@@ -1,15 +1,15 @@
 # You, the assistant
 
-## Settings → (your name) → Name and face (`agent.profile`)
+## Settings → (your name) (`agent.profile`)
 
 (your name)’s name, face and voice.
 
 - Read the assistant’s name, face, model and keys — `agent.get` · read
 - Change the assistant’s name, face or model — `agent.update` · change, always asks
 
-## Settings → (your name) → AI sign-in (`agent.ai`)
+## Settings → AI and model (`agent.ai`)
 
-What (your name) runs on, and your Claude and ChatGPT sign-ins.
+Your Claude and ChatGPT sign-ins, the model and effort, web search, and a link to Usage.
 
 - Read which AI answers in Chat and which models are ready — `chats.runtime` · read
 - Choose which AI answers in a chat thread — `chats.setThreadRuntime` · change, always asks
@@ -28,7 +28,7 @@ What (your name) remembers about you, and the notes it reads in every chat.
 - Replace the notes the assistant reads in every chat — `memory.setNotes` · change, always asks
 - Replace what the assistant remembers about you — `memory.write` · change, always asks
 
-## Settings → (your name) → What (your name) may do (`agent.may`)
+## Settings → What (your name) may do (`agent.may`)
 
 Every permission: servers, connections, the Vault, the local network and the risky keys.
 

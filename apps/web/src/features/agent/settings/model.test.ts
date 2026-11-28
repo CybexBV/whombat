@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agentPartOfTab, agentParts, resolvePart, validateAgentPart } from '../parts';
+import { validateAgentKey, validateAgentPart } from '../parts';
 import { modelSavedText, sameDraft } from './model';
 
 describe('Model & provider’s save toast (AP-1129)', () => {
@@ -32,29 +32,12 @@ describe('drafts (AP-385)', () => {
   });
 });
 
-describe('Settings → Agent’s parts (one-agent.md AP-4923)', () => {
-  const all = { spend: true, services: true };
-  it('has every part, in order; Spend and Running where they show', () => {
-    expect(agentParts(all)).toEqual(['profile', 'model', 'keys', 'notes', 'services', 'schedules', 'spend']);
-    expect(agentParts({ spend: false, services: false })).toEqual([
-      'profile',
-      'model',
-      'keys',
-      'notes',
-      'schedules',
-    ]);
-  });
-
-  it('shows Name and character for a part that doesn’t show, and reads the old tabs', () => {
-    expect(resolvePart('spend', agentParts({ ...all, spend: false }))).toBe('profile');
-    expect(resolvePart(undefined, agentParts(all))).toBe('profile');
+describe('older agent settings addresses', () => {
+  it('reads the parts they named, and a key row’s id', () => {
     expect(validateAgentPart('keys')).toBe('keys');
     expect(validateAgentPart('profile')).toBeUndefined();
     expect(validateAgentPart('danger')).toBeUndefined();
-    expect([agentPartOfTab('access'), agentPartOfTab('danger'), agentPartOfTab('workspace')]).toEqual([
-      'keys',
-      undefined,
-      undefined,
-    ]);
+    expect(validateAgentKey('deploy')).toBe('deploy');
+    expect(validateAgentKey('Not a key')).toBeUndefined();
   });
 });

@@ -1,13 +1,14 @@
 /**
- * The places a person finds Whombat's settings, on the web and the phone alike (`@whombat/client` `settingsGroups`,
- * docs/decisions/settings-groups.md, sidebar-tabs.md). `path` is the web address after the Whombat's own `/<slug>/`;
- * the phone maps the same addresses. `where` names the place as people read it, `{assistant}` standing for the
- * assistant's name.
+ * The places a person finds Whombat's settings, on the web and the phone alike: Settings is one list of pages
+ * (`@whombat/client` `settingsPages`, docs/decisions/settings-pages.md). `path` is the web address after the Whombat's
+ * own `/<slug>/`, and stays the older one: apps from before map these addresses and the web sends each to the page that
+ * holds it now. `where` names the place as people read it today, `{assistant}` standing for the assistant's name.
+ * The ids stay too, so a few of them name the place they had before (`advanced.*`, `appliance.overview`).
  */
 import { resolveLanguage } from '@whombat/core/i18n';
 
 export interface SettingsPage {
-  /** “Settings → This Whombat → Backups”. */
+  /** “Settings → Backups”. */
   readonly where: string;
   /** `settings?tab=appliance&section=backups`: after `/<slug>/`. */
   readonly path: string;
@@ -17,34 +18,34 @@ export interface SettingsPage {
 
 export const SETTINGS_PAGES = {
   'you.profile': {
-    where: 'Settings → You → Profile',
+    where: 'Settings → Profile',
     path: 'settings',
     about: 'your name, title and photo, and how Chat settles finished threads',
   },
   'you.notifications': {
-    where: 'Settings → You → Notifications',
+    where: 'Settings → Notifications',
     path: 'settings?part=notifications',
-    about: 'what Whombat tells you about, by push and by email',
+    about: 'what Whombat tells you about, by push and by email, and your quiet hours',
   },
   'you.devices': {
-    where: 'Settings → You → Devices',
+    where: 'Settings → Sign-in and security',
     path: 'settings?part=devices',
-    about: 'the phones and computers signed in, and your passkeys',
+    about: 'the phones and computers signed in, your passkeys, and signing in a phone',
   },
   'you.prompts': {
-    where: 'Settings → You → Prompts',
+    where: 'Settings → Skills and prompts',
     path: 'settings?part=prompts',
     about: 'the prompts you keep to use again, offered after / in Chat',
   },
   'agent.profile': {
-    where: 'Settings → {assistant} → Name and face',
+    where: 'Settings → {assistant}',
     path: 'settings?tab=agent',
     about: '{assistant}’s name, face and voice',
   },
   'agent.ai': {
-    where: 'Settings → {assistant} → AI sign-in',
+    where: 'Settings → AI and model',
     path: 'settings?tab=agent&part=ai',
-    about: 'what {assistant} runs on, and your Claude and ChatGPT sign-ins',
+    about: 'your Claude and ChatGPT sign-ins, the model and effort, web search, and a link to Usage',
   },
   'agent.memory': {
     where: 'Settings → {assistant} → Memory',
@@ -52,7 +53,7 @@ export const SETTINGS_PAGES = {
     about: 'what {assistant} remembers about you, and the notes it reads in every chat',
   },
   'agent.may': {
-    where: 'Settings → {assistant} → What {assistant} may do',
+    where: 'Settings → What {assistant} may do',
     path: 'settings?tab=agent&part=may',
     about: 'every permission: servers, connections, the Vault, the local network and the risky keys',
   },
@@ -79,24 +80,46 @@ export const SETTINGS_PAGES = {
     about: 'every server and service with its own page: how it is doing, what Whombat watches, its settings',
   },
   'appliance.overview': {
-    where: 'Settings → This Whombat → Overview',
+    where: 'Settings → How it’s doing',
     path: 'settings?tab=appliance',
-    about: 'how the box is doing, its network and Wi-Fi, Tailscale, Bluetooth, voice typing and mail',
+    about: 'how the box is doing, what needs you there, and what the assistant keeps running',
+  },
+  // The old Overview's and About's parts have pages of their own now. Their paths are older addresses that the web
+  // and the phone open on the new page, so apps from before still find them.
+  'appliance.network': {
+    where: 'Settings → Network and access',
+    path: 'settings?tab=appliance#network',
+    about: 'the cable and Wi-Fi, Whombat Link, this Whombat’s own address, Tailscale and the mail server',
+  },
+  'appliance.hardware': {
+    where: 'Settings → Voice and devices',
+    path: 'settings?tab=appliance&section=about#hardware',
+    about: 'voice typing and its models, Bluetooth devices, and the machine’s parts',
+  },
+  'appliance.help': {
+    where: 'Settings → Help and about',
+    path: 'settings?tab=appliance&section=about#remote-help',
+    about: 'remote help, reporting a problem to the Whombat Team, diagnostics, the version and the licence',
+  },
+  'you.look': {
+    where: 'Settings → Look and language',
+    path: 'settings?part=profile#language',
+    about: 'the theme, moving faces and the language Whombat speaks',
   },
   'appliance.backups': {
-    where: 'Settings → This Whombat → Backups',
+    where: 'Settings → Backups',
     path: 'settings?tab=appliance&section=backups',
     about: 'where the box backs up, when, and backup files',
   },
   'appliance.screen': {
-    where: 'Settings → This Whombat → Screen',
+    where: 'Settings → Screens',
     path: 'settings?tab=appliance&section=screen',
     about: 'the box’s screen and other screens: what they show, the lock, night and Talk',
   },
   'appliance.about': {
-    where: 'Settings → This Whombat → About',
+    where: 'Settings → Updates',
     path: 'settings?tab=appliance&section=about',
-    about: 'versions and updates, when updates may happen, remote help and the licence',
+    about: 'the version and updates, When it may restart, Ask before updating and the agents’ updates',
   },
   news: {
     where: 'Settings → News and weather',
@@ -105,34 +128,34 @@ export const SETTINGS_PAGES = {
       'where this Whombat is (for the weather and local news), and the news sources it reads: on and off, their order, suggestions by country and topic, adding your own, importing a list',
   },
   'advanced.model': {
-    where: 'Settings → Advanced → Model and effort',
+    where: 'Settings → AI and model',
     path: 'settings?tab=advanced&part=model',
     about: 'the main and background models {assistant} uses and how hard it thinks',
   },
   'advanced.ai': {
-    where: 'Settings → Advanced → AI on this Whombat',
+    where: 'Settings → AI and model → AI on this Whombat',
     path: 'settings?tab=advanced&part=ai',
     about:
-      'the AI programs, the AI gateway, a custom AI model (an OpenAI-compatible service over https like OpenRouter or Google Gemini, or a model server on your network) and web search (a Brave Search key)',
+      'the AI programs, the AI gateway and a custom AI model (an OpenAI-compatible service over https like OpenRouter or Google Gemini, or a model server on your network)',
   },
   'advanced.spend': {
-    where: 'Settings → Advanced → Spend',
+    where: 'Usage',
     path: 'settings?tab=advanced&part=spend',
-    about: 'what the AI costs, by day and week',
+    about: 'what the AI costs, by day and week (opened from Settings → AI and model)',
   },
   // The keys and the home network ranges are part of What {assistant} may do; their ids stay.
   'advanced.keys': {
-    where: 'Settings → {assistant} → What {assistant} may do → Keys',
+    where: 'Settings → What {assistant} may do → Keys',
     path: 'settings?tab=agent&part=may',
     about: 'every key {assistant} holds and, folded under them, the commands it may always run',
   },
   'advanced.network': {
-    where: 'Settings → {assistant} → What {assistant} may do → Local network',
+    where: 'Settings → What {assistant} may do → Local network',
     path: 'settings?tab=agent&part=may#local-network',
     about: 'whether {assistant} reaches your local network and, while it doesn’t, which home networks it may',
   },
   'advanced.running': {
-    where: 'Settings → Advanced → Running',
+    where: 'Settings → How it’s doing → Running',
     path: 'settings?tab=advanced&part=running',
     about: 'what {assistant} keeps running on the box',
   },
@@ -142,7 +165,7 @@ export const SETTINGS_PAGES = {
     about: 'what {assistant} does on a schedule, under Only tells you',
   },
   'advanced.skills': {
-    where: 'Settings → Advanced → Skills',
+    where: 'Settings → Skills and prompts',
     path: 'settings?tab=advanced&part=skills',
     about: '{assistant}’s skills: on and off, and more from the hub',
   },
@@ -158,12 +181,12 @@ export const SETTINGS_PAGES = {
     about: 'websites that send feedback to this Whombat',
   },
   'advanced.audit': {
-    where: 'Settings → Advanced → Audit log and signing keys',
+    where: 'Settings → Sign-in and security → Audit log and signing keys',
     path: 'settings?tab=advanced&part=audit',
-    about: 'the signed log of everything done here',
+    about: 'the signed log of everything done here, and your signing key',
   },
   'advanced.diagnostics': {
-    where: 'Settings → Advanced → Diagnostics',
+    where: 'Settings → Help and about → Diagnostics',
     path: 'settings?tab=advanced&part=diagnostics',
     about: 'diagnostic bundles for support',
   },
@@ -189,35 +212,36 @@ export const SETTINGS_PAGE_IDS = Object.keys(SETTINGS_PAGES) as SettingsPageId[]
 
 export const SETTINGS_PAGES_NL: Record<SettingsPageId, Pick<SettingsPage, 'where' | 'about'>> = {
   'you.profile': {
-    where: 'Instellingen → Jij → Profiel',
-    about: 'je naam, functie, foto, taal en hoe Chat afgeronde gesprekken afhandelt',
+    where: 'Instellingen → Profiel',
+    about: 'je naam, functie, foto en hoe Chat afgeronde gesprekken afhandelt',
   },
   'you.notifications': {
-    where: 'Instellingen → Jij → Meldingen',
-    about: 'waar Whombat je over tipt, via pushmelding en e-mail',
+    where: 'Instellingen → Meldingen',
+    about: 'waar Whombat je over tipt, via pushmelding en e-mail, en je stille uren',
   },
   'you.devices': {
-    where: 'Instellingen → Jij → Apparaten',
-    about: 'de ingelogde telefoons en computers, en je passkeys',
+    where: 'Instellingen → Inloggen en beveiliging',
+    about: 'de ingelogde telefoons en computers, je passkeys en een telefoon inloggen',
   },
   'you.prompts': {
-    where: 'Instellingen → Jij → Prompts',
+    where: 'Instellingen → Skills en prompts',
     about: 'je opgeslagen prompts om opnieuw te gebruiken via / in Chat',
   },
   'agent.profile': {
-    where: 'Instellingen → {assistant} → Naam en uiterlijk',
+    where: 'Instellingen → {assistant}',
     about: 'de naam, het uiterlijk en de stem van {assistant}',
   },
   'agent.ai': {
-    where: 'Instellingen → {assistant} → AI-login',
-    about: 'waar {assistant} op draait, en je Claude- en ChatGPT-logins',
+    where: 'Instellingen → AI en model',
+    about:
+      'je Claude- en ChatGPT-logins, het model en de inspanning, zoeken op internet en een link naar Verbruik',
   },
   'agent.memory': {
     where: 'Instellingen → {assistant} → Geheugen',
     about: 'wat {assistant} over je onthoudt, en de notities die bij elke chat worden gelezen',
   },
   'agent.may': {
-    where: 'Instellingen → {assistant} → Wat {assistant} mag doen',
+    where: 'Instellingen → Wat {assistant} mag doen',
     about: 'alle rechten: servers, koppelingen, de Kluis, het lokale netwerk en risicovolle sleutels',
   },
   'agent.ahead': {
@@ -239,20 +263,38 @@ export const SETTINGS_PAGES_NL: Record<SettingsPageId, Pick<SettingsPage, 'where
       'elke server en dienst met een eigen pagina: hoe het gaat, wat Whombat in de gaten houdt en instellingen',
   },
   'appliance.overview': {
-    where: 'Instellingen → Deze Whombat → Overzicht',
-    about: 'hoe het met de box gaat, netwerk en Wi-Fi, Tailscale, Bluetooth, spraaktypen en e-mail',
+    where: 'Instellingen → Hoe het gaat',
+    about:
+      'hoe het met de box gaat en wat actie nodig heeft; netwerk en Wi-Fi, Tailscale en de mailserver staan bij Instellingen → Netwerk en toegang, spraaktypen, Bluetooth en de hardware bij Instellingen → Spraak en apparaten',
   },
   'appliance.backups': {
-    where: 'Instellingen → Deze Whombat → Back-ups',
+    where: 'Instellingen → Back-ups',
     about: 'waar de box back-ups maakt, wanneer, en back-upbestanden',
   },
   'appliance.screen': {
-    where: 'Instellingen → Deze Whombat → Scherm',
+    where: 'Instellingen → Schermen',
     about: 'het scherm van de box en andere schermen: wat ze tonen, vergrendeling, nachtstand en Praten',
   },
   'appliance.about': {
-    where: 'Instellingen → Deze Whombat → Over',
-    about: 'versies en updates, wanneer updates mogen draaien, hulp op afstand en licentie',
+    where: 'Instellingen → Updates',
+    about:
+      'de versie en updates, wanneer hij mag herstarten, Eerst vragen bij updates en de updates van de agents',
+  },
+  'appliance.network': {
+    where: 'Instellingen → Netwerk en toegang',
+    about: 'de kabel en Wi-Fi, Whombat Link, het eigen adres van deze Whombat, Tailscale en de mailserver',
+  },
+  'appliance.hardware': {
+    where: 'Instellingen → Spraak en apparaten',
+    about: 'spraaktypen en de modellen, Bluetooth-apparaten en de onderdelen van de machine',
+  },
+  'appliance.help': {
+    where: 'Instellingen → Hulp en info',
+    about: 'hulp op afstand, een probleem melden bij het Whombat-team, diagnose, de versie en de licentie',
+  },
+  'you.look': {
+    where: 'Instellingen → Uiterlijk en taal',
+    about: 'het thema, bewegende gezichten en de taal die Whombat spreekt',
   },
   news: {
     where: 'Instellingen → Nieuws en weer',
@@ -260,28 +302,28 @@ export const SETTINGS_PAGES_NL: Record<SettingsPageId, Pick<SettingsPage, 'where
       'waar deze Whombat staat (voor weer en lokaal nieuws), en de nieuwsbronnen die hij leest: aan en uit, volgorde, suggesties en eigen bronnen',
   },
   'advanced.model': {
-    where: 'Instellingen → Geavanceerd → Model en inspanning',
+    where: 'Instellingen → AI en model',
     about: 'het hoofd- en achtergrondmodel dat {assistant} gebruikt en hoe grondig er wordt nagedacht',
   },
   'advanced.ai': {
-    where: 'Instellingen → Geavanceerd → AI op deze Whombat',
+    where: 'Instellingen → AI en model → AI op deze Whombat',
     about:
-      'de AI-programma’s, de AI-gateway, een eigen AI-model (OpenAI-compatibel over https of lokaal op je netwerk) en zoeken op internet (Brave Search)',
+      'de AI-programma’s, de AI-gateway en een eigen AI-model (OpenAI-compatibel over https of lokaal op je netwerk)',
   },
   'advanced.spend': {
-    where: 'Instellingen → Geavanceerd → Kosten',
-    about: 'wat de AI kost, per dag en per week',
+    where: 'Verbruik',
+    about: 'wat de AI kost, per dag en per week (te openen vanuit Instellingen → AI en model)',
   },
   'advanced.keys': {
-    where: 'Instellingen → {assistant} → Wat {assistant} mag doen → Sleutels',
+    where: 'Instellingen → Wat {assistant} mag doen → Sleutels',
     about: 'elke sleutel die {assistant} heeft en welke commando’s altijd mogen draaien',
   },
   'advanced.network': {
-    where: 'Instellingen → {assistant} → Wat {assistant} mag doen → Lokaal netwerk',
+    where: 'Instellingen → Wat {assistant} mag doen → Lokaal netwerk',
     about: 'of {assistant} bij je lokale netwerk mag en welke thuisnetwerken toegestaan zijn',
   },
   'advanced.running': {
-    where: 'Instellingen → Geavanceerd → Actief',
+    where: 'Instellingen → Hoe het gaat → Actief',
     about: 'wat {assistant} op de box laat draaien',
   },
   'advanced.schedules': {
@@ -289,7 +331,7 @@ export const SETTINGS_PAGES_NL: Record<SettingsPageId, Pick<SettingsPage, 'where
     about: 'wat {assistant} volgens schema doet, onder Alleen melden',
   },
   'advanced.skills': {
-    where: 'Instellingen → Geavanceerd → Skills',
+    where: 'Instellingen → Skills en prompts',
     about: 'de skills van {assistant}: aan en uit, en meer uit de hub',
   },
   'advanced.github': {
@@ -301,11 +343,11 @@ export const SETTINGS_PAGES_NL: Record<SettingsPageId, Pick<SettingsPage, 'where
     about: 'websites die feedback naar deze Whombat sturen',
   },
   'advanced.audit': {
-    where: 'Instellingen → Geavanceerd → Logboek en sleutels',
-    about: 'het ondertekende logboek van alles wat hier is gebeurd',
+    where: 'Instellingen → Inloggen en beveiliging → Logboek en ondertekeningssleutels',
+    about: 'het ondertekende logboek van alles wat hier is gebeurd, en je ondertekeningssleutel',
   },
   'advanced.diagnostics': {
-    where: 'Instellingen → Geavanceerd → Diagnose',
+    where: 'Instellingen → Hulp en info → Diagnose',
     about: 'diagnosebundels voor ondersteuning',
   },
   vault: {

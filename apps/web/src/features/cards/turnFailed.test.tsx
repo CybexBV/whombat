@@ -62,7 +62,7 @@ describe('the turn_failed card (essentials item 4, AP-480)', () => {
 
   it('links a sign-in failure to Settings → AI, and says why a retry didn’t happen', () => {
     expect(turnFailureFix('signin')).toEqual({
-      href: '/settings?tab=agent&part=ai',
+      href: '/settings?tab=ai',
       label: 'See the AI sign-in',
     });
     expect(turnFailureFix('timeout')).toBeNull();
@@ -80,7 +80,7 @@ describe('the turn_failed card (essentials item 4, AP-480)', () => {
     const region = await screen.findByRole('region', { name: `${ASSISTANT_NAME} couldn’t finish` });
     expect(within(region).getByText('NOT SIGNED IN')).toBeTruthy();
     expect(within(region).getByRole('link', { name: 'See the AI sign-in' }).getAttribute('href')).toBe(
-      '/settings?tab=agent&part=ai',
+      '/settings?tab=ai',
     );
     await user.click(within(region).getByRole('button', { name: `Try again: ${ASSISTANT_NAME}` }));
     expect(await screen.findByText(`Asked ${ASSISTANT_NAME} to try again.`)).toBeTruthy();

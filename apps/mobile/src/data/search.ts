@@ -6,12 +6,18 @@
  */
 
 import type { MarkLike } from '@whombat/brand';
-import { agentKeysText, settingsGroupText, type ThreadRow, thingStatusLabels } from '@whombat/client';
-import { clientTranslator } from '@whombat/client/i18n';
+import {
+  agentKeysText,
+  type SettingsPageId,
+  settingsDetailWords,
+  settingsPageWords,
+  settingsUsageWords,
+  type ThreadRow,
+  thingStatusLabels,
+} from '@whombat/client';
 import type { ThingSummary } from '@whombat/core';
 import { mobileTranslator } from '../i18n/translate';
-import type { AdvancedRowView } from '../settings/groups';
-import { settingsText } from '../settings/list';
+import { PAGE_ROUTES } from '../settings/pages';
 import { PLACES, type PlaceId, placeLine, placesThings, placeWords, type ServerFacts } from './places';
 import type { PhoneGlyph } from './thingLook';
 
@@ -56,7 +62,7 @@ export function searchCopy(locale?: string) {
 }
 export const SEARCH_COPY = searchCopy();
 
-/** Where a setting goes. `tab`: the Settings tab itself (the theme is a switch on it). */
+/** Where a setting goes: a page, or the Settings tab itself. */
 export type SettingTarget =
   | { kind: 'tab' }
   | { kind: 'page'; name: string; params?: Record<string, string> | undefined };
@@ -68,17 +74,8 @@ export interface SearchSetting {
   line: string;
   /** More words it is found by that it doesn't show (“appearance” for Theme). */
   terms?: string;
-  icon:
-    | 'you'
-    | 'bell'
-    | 'theme'
-    | 'assistant'
-    | 'connections'
-    | 'box'
-    | 'news'
-    | 'screen'
-    | 'advanced'
-    | 'part';
+  /** A page's own icon, or `part` for a page under one. */
+  icon: SettingsPageId | 'part';
   target: SettingTarget;
 }
 
@@ -260,144 +257,58 @@ export function searchSuggestions(entries: readonly SearchEntry[], locale?: stri
 }
 
 /**
- * The settings Search finds, as the Settings tab lists them: You (and its notifications), the theme, the assistant by
- * its name, Connections, This Whombat, the box's screen where it has one, Advanced and each of Advanced's pages (Usage
- * among them).
+ * The settings Search finds, as the Settings tab lists them: each page this Whombat shows, by its name, its line and its
+ * terms (older names among them), then the pages under them people look for by name: Usage, the keys, AI on this
+ * Whombat, Running (where the Whombat runs services) and the audit log.
  */
 export function searchSettings(input: {
   assistant: string;
-  managed: boolean;
-  you: string;
-  /** The box's screen row's name, where it has one (“Screen”, “Screens”). */
-  screen: string | null;
-  /** The Whombat answers the place and the news: News and weather is a page. */
-  news?: boolean;
-  advanced: readonly AdvancedRowView[];
+  pages: readonly SettingsPageId[];
+  /** The host said it runs the assistant's services: Running is a page. */
+  services?: boolean;
   locale?: string;
 }): SearchSetting[] {
-  const groups = settingsGroupText(input.locale).groups(input.assistant);
-  const { t } = clientTranslator(input.locale);
-  const copy = searchCopy(input.locale);
-  const settings = settingsText(input.locale);
-  const own = mobileTranslator(input.locale);
-  const rows: SearchSetting[] = [
-    {
-      key: 'you',
-      title: groups.you,
-      line: input.you,
-      terms: own.t('data.search.terms.you'),
-      icon: 'you',
-      target: { kind: 'page', name: 'SettingsProfile' },
-    },
-    ...(input.managed
+  const words = settingsPageWords(input.assistant, input.locale);
+  const details = settingsDetailWords(input.assistant, input.locale);
+  const usage = settingsUsageWords(input.assistant, input.locale);
+  const keys = agentKeysText(input.assistant, input.locale);
+  const rows: SearchSetting[] = input.pages.map((page) => ({
+    key: page,
+    title: words[page].title,
+    line: words[page].line,
+    terms: words[page].terms,
+    icon: page,
+    target: { kind: 'page', name: PAGE_ROUTES[page] },
+  }));
+  const under = (
+    key: string,
+    page: SettingsPageId,
+    title: string,
+    line: string,
+    target: SettingTarget,
+  ): SearchSetting => ({ key, title, line, terms: words[page].title, icon: 'part', target });
+  rows.push(
+    under('usage', 'ai', usage.title, usage.line, { kind: 'page', name: 'Spend' }),
+    under('keys', 'may', keys.title, keys.line, {
+      kind: 'page',
+      name: 'SettingsAdvancedPart',
+      params: { part: 'keys' },
+    }),
+    under('machine', 'ai', details.machine.title, details.machine.line, {
+      kind: 'page',
+      name: 'SettingsAdvancedPart',
+      params: { part: 'ai' },
+    }),
+    ...(input.services
       ? [
-          {
-            key: 'notifications',
-            title: copy.notifications,
-            line: copy.notificationsLine,
-            terms: own.t('data.search.terms.notifications'),
-            icon: 'bell',
-            target: { kind: 'page', name: 'SettingsNotifications' },
-          } satisfies SearchSetting,
+          under('running', 'status', details.running.title, details.running.line, {
+            kind: 'page',
+            name: 'SettingsAdvancedPart',
+            params: { part: 'running' },
+          }),
         ]
       : []),
-    {
-      key: 'theme',
-      title: copy.theme,
-      line: copy.themeLine,
-      terms: own.t('data.search.terms.theme'),
-      icon: 'theme',
-      target: { kind: 'tab' },
-    },
-    ...(input.managed
-      ? [
-          {
-            key: 'language',
-            title: t('settings.language.title'),
-            line: t('settings.language.line'),
-            terms: 'English Nederlands',
-            icon: 'you',
-            target: { kind: 'page', name: 'SettingsProfile' },
-          } satisfies SearchSetting,
-        ]
-      : []),
-    {
-      key: 'assistant',
-      title: groups.agent,
-      line: own.t('data.search.assistantLine'),
-      terms: own.t('data.search.terms.assistant'),
-      icon: 'assistant',
-      target: { kind: 'page', name: 'SettingsAgent' },
-    },
-    {
-      // The keys and the commands always allowed: a page under What it may do.
-      key: 'keys',
-      title: agentKeysText(input.assistant, input.locale).title,
-      line: agentKeysText(input.assistant, input.locale).line,
-      terms: groups.agent,
-      icon: 'part',
-      target: { kind: 'page', name: 'SettingsAdvancedPart', params: { part: 'keys' } },
-    },
-    {
-      key: 'connections',
-      title: settings.rows.connections,
-      line: own.t('data.search.connectionsLine'),
-      icon: 'connections',
-      target: { kind: 'page', name: 'Connections' },
-    },
-    {
-      key: 'appliance',
-      title: settings.rows.appliance,
-      line: own.t('data.search.applianceLine'),
-      terms: own.t('data.search.terms.appliance'),
-      icon: 'box',
-      target: { kind: 'page', name: input.managed ? 'Whombat' : 'SettingsWhombat' },
-    },
-    ...(input.news
-      ? [
-          {
-            key: 'news',
-            title: settings.rows.news,
-            line: settings.newsLine,
-            terms: own.t('data.search.terms.news'),
-            icon: 'news',
-            target: { kind: 'page', name: 'SettingsNews' },
-          } satisfies SearchSetting,
-        ]
-      : []),
-    ...(input.screen
-      ? [
-          {
-            key: 'screen',
-            title: input.screen,
-            line: own.t('data.search.screenLine'),
-            terms: own.t('data.search.terms.screen'),
-            icon: 'screen',
-            target: { kind: 'page', name: 'SettingsDesk' },
-          } satisfies SearchSetting,
-        ]
-      : []),
-    {
-      key: 'advanced',
-      title: settings.rows.advanced,
-      line: settings.advancedLine,
-      icon: 'advanced',
-      target: { kind: 'page', name: 'SettingsAdvanced' },
-    },
-  ];
-  for (const row of input.advanced) {
-    rows.push({
-      key: `advanced:${row.key}`,
-      title: row.title,
-      line: row.line,
-      terms: settings.rows.advanced,
-      icon: 'part',
-      target: {
-        kind: 'page',
-        name: row.route.name,
-        params: row.route.params as Record<string, string> | undefined,
-      },
-    });
-  }
+    under('audit', 'security', details.audit.title, details.audit.line, { kind: 'page', name: 'AuditLog' }),
+  );
   return rows;
 }

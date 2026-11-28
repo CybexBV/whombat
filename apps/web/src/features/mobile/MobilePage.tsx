@@ -30,13 +30,13 @@ export interface MobilePageProps {
   loadDownload: DownloadLoader;
   /** The way back: into the burrow, or to the list of Whombats. */
   back: ReactNode;
-  /** Once a phone is in: the way to Settings → Devices, where a phone is removed (only with a Whombat open). */
+  /** Once a phone is in: the way to Settings → Sign-in and security, where a phone is removed (only with a Whombat open). */
   devices?: ReactNode;
 }
 
 /**
  * `/mobile` where no Whombat is open (signed out, or signed in without one; AP-521): sign a phone in by scanning a QR
- * code and get the app, in the sign-in frame. With a Whombat open the same body is Settings → Phone app, inside the app
+ * code and get the app, in the sign-in frame. With a Whombat open the same body is Settings → Sign-in and security → Phone app, inside the app
  * (`PhoneAppPanel`; settings-phone-link.md SPL-23). The page asks for the Android download once, so the steps can say
  * when there is none.
  */

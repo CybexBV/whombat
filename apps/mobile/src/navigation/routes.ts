@@ -1,9 +1,10 @@
 /** Navigation params and where a `LinkRef` opens on mobile. Pure. */
 
 import {
-  agentPartPlace,
   appPath,
   BURROW_SECTIONS,
+  isSettingsPageId,
+  olderSettingsPlace,
   parseChatShellLink,
   splitBurrowPath,
   withBurrow,
@@ -22,6 +23,7 @@ import {
 import type { ConversationFilesTarget } from '../data/files';
 import { INBOX_TAB } from '../data/shell';
 import { mobileTranslator } from '../i18n/translate';
+import { movedPartPath, pageAppPath } from '../settings/pages';
 import { type AccountPage, connectionsScreenUrl, legacyConnectionsTabUrl } from './connectionLinks';
 
 /**
@@ -50,6 +52,18 @@ export type ConversationParams = ({ conversationId: string } | { prNumber: numbe
  */
 export interface Anchored {
   anchor?: string;
+}
+
+/**
+ * The demo world's states its parts start over in (`whombat://settings/whombat?desk=battery`): the desk screen's
+ * (`fixtures/desk.ts`), the machine's (`fixtures/machine.ts`), remote help's (`fixtures/remoteHelp.ts`) and voice
+ * typing's (`fixtures/voice.ts`). Strings as a link gives them: the page checks them.
+ */
+export interface DemoStates {
+  desk?: string;
+  machine?: string;
+  help?: string;
+  voice?: string;
 }
 
 export type RootStackParamList = {
@@ -137,11 +151,11 @@ export type RootStackParamList = {
   Files: { back?: string } | undefined;
   ConversationFiles: ConversationFilesTarget & { folder?: string };
   /**
-   * Managed only (AP-27): This Whombat in parts (this-whombat-sections-android.md AP-1240, AP-1250) — the Overview
-   * (`Whombat`, where pushes about the Whombat itself land), Backups (`setUp` opens the destination form at once),
-   * Devices (`at` opens it at a section) and About — and the backup file (on a Whombat with `backup.file`: download a
-   * file of what you choose, restore from one; backup-file-android.md AP-1211). The one-time
-   * params are dropped once the screen read them.
+   * Managed only (AP-27): This Whombat's older names — the Overview (`Whombat`, where pushes about the Whombat itself
+   * land; How it's doing now), Devices (Sign-in and security, `at` opening it at a section) — beside Backups (`setUp`
+   * opens the destination form at once) and the backup file (on a Whombat with `backup.file`: download a file of what
+   * you choose, restore from one; backup-file-android.md AP-1211). The one-time params are dropped once the screen read
+   * them.
    */
   Whombat: undefined;
   /** `bringBack`: a bring back waits (the Inbox's Finish, `finish`, or Try again, `again`): its flow opens where it stands. */
@@ -149,10 +163,10 @@ export type RootStackParamList = {
   Devices: { at?: 'passkeys' } | undefined;
   /** Sharing a thread of Chat by link (share-links.md): the whole thread, or from one of its messages on. */
   ShareLink: { rootId: string; fromMessageId?: string };
-  /** Settings → You → Shared links. */
+  /** Settings → Shared links (on a Whombat). */
   SharedLinks: undefined;
   /**
-   * Reports to the Whombat Team (Whombat team-reports.md), from Settings → You and About: the person's reports
+   * Reports to the Whombat Team (Whombat team-reports.md), from Settings → Help and about: the person's reports
    * (`whombat://reports`), a new one (`reports/new`; `draftId` the assistant's draft its card's Edit opens, the web's
    * `/reports/new?draft=`) and one report (`reports/<reportId>`, where its Inbox item and push lead; `sent` says once
    * that it went). `back` names the page under it. Strings as a link gives them: the screens check them.
@@ -160,18 +174,21 @@ export type RootStackParamList = {
   TeamReports: { back?: string } | undefined;
   TeamReportNew: { draftId?: string; back?: string } | undefined;
   TeamReport: { reportId: string; sent?: boolean; back?: string };
-  /** Settings → You → Prompts (prompts-phone.md): the person's prompts. */
+  /** Settings → Skills and prompts → Prompts (prompts-phone.md): the person's prompts. */
   SettingsPrompts: undefined;
   /**
    * A prompt being kept or changed: `promptId` one of the list, else a new one, with `fromText` a message's words (Save
    * as prompt, which goes back to the chat once saved).
    */
   PromptEdit: { promptId?: string; fromText?: string } | undefined;
-  /** `at`: opened at HARDWARE (a link from before the Hardware screen) or at REACH (a connection that needs it). */
+  /**
+   * This Whombat → About's old address: Updates, or with `at` Voice and devices (`hardware`) or Network and access
+   * (`reach`), where those parts are now.
+   */
   WhombatAbout: { at?: 'hardware' | 'reach' } | undefined;
-  /** The machine and every part (About's HARDWARE row, NETWORK's and BLUETOOTH's See hardware); `back` names the way back. */
+  /** The machine and every part (Voice and devices' HARDWARE row, NETWORK's and BLUETOOTH's See hardware); `back` names the way back. */
   WhombatHardware: { back?: string } | undefined;
-  /** Remote help in full: turning it on, and what support did visit by visit (About's REMOTE HELP card). */
+  /** Remote help in full: turning it on, and what support did visit by visit (Help and about's REMOTE HELP card). */
   WhombatRemoteHelp: undefined;
   BackupFile: undefined;
   /**
@@ -188,7 +205,7 @@ export type RootStackParamList = {
   /** One of its files, view only (AP-712); `whombat://pr/482/file?path=…` opens it from a link (MX-06). */
   PullRequestFile: { number: number; repo?: string; path: string };
   /* Parity screens (mobile-parity.md MQ-02, MQ-03) -------------------------------------------------------------- */
-  /** Spend (MQ-02): the agent's spend, Settings → AI's (AP-4948, AP-4968). */
+  /** Usage (MQ-02, called Spend in its address): the agent's spend, a row on Settings → AI and model. */
   Spend: { back?: string } | undefined;
   /**
    * Search (phone-shell-final.md): chats, things, settings and places; `q` what is typed (a link's `/search?q=`, and
@@ -208,11 +225,11 @@ export type RootStackParamList = {
   /** The audit log (MQ-03): filters as the web's `?actor=&kind=&who=&open=`, strings checked by the screen. */
   AuditLog: { actor?: string; kind?: string; who?: string; open?: string } | undefined;
   /**
-   * Settings → the assistant by its name (Whombat one-agent.md OA-09; the web's `?tab=agent`): its page, in parts as the
-   * web's (`part`: Name and face by default, `ai` AI sign-in, `memory`, `may` What it may do). An old part opens where it
-   * went (`notes` Memory; `keys` with `key` the keys' page; `model`, `services`, `spend` and `skills` Advanced's;
-   * `schedules` Automations).
-   * `whombat://settings/agent?part=may`. Strings as a link gives them: the screen checks them.
+   * Settings → the assistant by its name (Whombat one-agent.md OA-09; the web's `?tab=agent`): its page (Name and face,
+   * then a row each for Memory, Looks ahead and Council), or one of those three as a page of its own (`part`). An older
+   * part opens where it went (`notes` Memory; `ai` AI and model; `may` What it may do; `keys` with `key` the keys'
+   * page; `model` AI and model; `services` Running; `spend` Usage; `skills` Skills and prompts; `schedules`
+   * Automations). `whombat://settings/agent?part=council`. Strings as a link gives them: the screen checks them.
    */
   SettingsAgent: { part?: string; key?: string } | undefined;
   /**
@@ -221,26 +238,36 @@ export type RootStackParamList = {
    */
   SettingsCouncil: undefined;
   /**
-   * The Settings tab's pages (settings-tab-android.md AP-2625): You (`SettingsProfile`; `SettingsNotifications` is the
-   * same page, its old address), the AI sign-in's old address (`SettingsAi`, the assistant's AI sign-in) and — on a
-   * self-hosted server or in the demo world — This Whombat (a managed Whombat's is `Whombat`, its Overview).
+   * The Settings list's pages (docs/decisions/settings-pages.md, `settings/pages.ts`): Profile, Notifications, Look and
+   * language, Sign-in and security (on a Whombat the same page as `Devices`, `at` opening it at its passkeys), AI and
+   * model (`SettingsAi`), What the assistant may do, Skills and prompts, How it's doing, Network and access, Updates,
+   * Voice and devices and Help and about. Connections, Shared links, Backups, Screens and News and weather are their
+   * own screens.
    */
   SettingsProfile: undefined;
   SettingsNotifications: undefined;
+  SettingsLook: undefined;
+  SettingsSecurity: { at?: 'passkeys' } | undefined;
   SettingsAi: undefined;
-  /**
-   * Settings → Advanced: the expert pages the phone has a screen for (`advancedRowsOnPhone`); `SettingsAdvancedPart` one
-   * of the pages it draws itself (`part`: model, ai, running, and keys — a page under What it may do; `key` a key row
-   * Keys scrolls to).
-   */
+  SettingsMay: undefined;
+  SettingsSkills: undefined;
+  /** In the demo world, the states its parts start over in (`DemoStates`); How it's doing takes them all. */
+  SettingsStatus: DemoStates | undefined;
+  SettingsNetwork: DemoStates | undefined;
+  SettingsUpdates: undefined;
+  SettingsHardware: DemoStates | undefined;
+  SettingsHelp: DemoStates | undefined;
+  /** The Advanced list's old address: it opens the Settings list. */
   SettingsAdvanced: undefined;
-  SettingsAdvancedPart: { part: string; key?: string };
   /**
-   * In the demo world, a state its desk screen starts over in (`desk`, `fixtures/desk.ts`, desk-display-android.md
-   * AP-3061), the machine it starts over as (`machine`, `fixtures/machine.ts`, hardware-support-android.md AP-3262) or
-   * its remote help's (`help`, `fixtures/remoteHelp.ts`, app remote-help.md AP-4478).
+   * A detail page Settings opens from a row with a chevron, at the address its links always had
+   * (`settings/advanced/:part`): `ai` AI on this Whombat (AI and model's), `running` Running (How it's doing's) and
+   * `keys` the keys and the commands always allowed (What it may do's; `key` a key row Keys scrolls to). `model` opens
+   * AI and model, anything else the Settings list.
    */
-  SettingsWhombat: { desk?: string; machine?: string; help?: string; voice?: string } | undefined;
+  SettingsAdvancedPart: { part: string; key?: string };
+  /** This Whombat's old address: How it's doing, with the demo world's states (`DemoStates`). */
+  SettingsWhombat: DemoStates | undefined;
   /**
    * Settings → Screen (desk-display-android.md AP-5860): the box's screen, `part` one of its parts (`shows`, `lock`,
    * `night`, `talk`; checked by the page); in the demo world `desk` a state its screen starts over in.
@@ -544,29 +571,38 @@ export const LINKING_SCREENS = {
   ConnectionsPlace: { path: 'connected', alias: ['connections', 'dashboard', 'home', 'things'] },
   Internet: 'internet',
   AuditLog: 'log',
-  // Settings → the assistant (AP-4961): `?part=may`.
+  // Settings' pages (docs/decisions/settings-pages.md): each page's own address, beside the older ones it always had.
+  // The assistant's page, at a part (`?part=council`), and the council being changed.
   SettingsAgent: 'settings/agent',
-  // The council being changed, from Settings → the assistant → Council.
   SettingsCouncil: 'settings/agent/council',
-  // The Settings tab's pages and Settings → Connections (settings-tab-android.md AP-2625): the web's `?tab=` names them.
   SettingsProfile: { path: 'settings/profile', alias: ['settings/you'] },
-  // Settings → You → Prompts (prompts-phone.md): the web's `/settings?part=prompts`.
-  SettingsPrompts: 'settings/prompts',
-  // What the agent remembers about you (AP-5271): the assistant's Memory part.
-  Memory: 'settings/memory',
   SettingsNotifications: 'settings/notifications',
+  SettingsLook: 'settings/look',
+  SettingsSecurity: 'settings/security',
   SettingsAi: 'settings/ai',
-  // Settings → Advanced and its own pages (`settings/advanced/keys?key=…`).
+  SettingsMay: 'settings/may',
+  SettingsSkills: 'settings/skills',
+  // Skills and prompts → Prompts (prompts-phone.md): the web's `/settings?part=prompts`.
+  SettingsPrompts: 'settings/prompts',
+  // What the agent remembers about you (AP-5271): the assistant's Memory.
+  Memory: 'settings/memory',
+  SharedLinks: 'settings/links',
+  SettingsStatus: 'settings/status',
+  SettingsNetwork: 'settings/network',
+  SettingsUpdates: 'settings/updates',
+  SettingsHardware: 'settings/hardware',
+  SettingsHelp: 'settings/help',
+  // Advanced's old list opens the Settings list; its old pages are the detail pages (`settings/advanced/keys?key=…`).
   SettingsAdvanced: 'settings/advanced',
   SettingsAdvancedPart: 'settings/advanced/:part',
+  // This Whombat's old address: How it's doing, with the demo world's states (`?desk=battery`).
   SettingsWhombat: 'settings/whombat',
-  // This Whombat → Backups (`?bringBack=finish|again`: the Inbox's Finish and Try again, backup-options.md BKO-28, BKO-34).
+  // Backups (`?bringBack=finish|again`: the Inbox's Finish and Try again, backup-options.md BKO-28, BKO-34).
   WhombatBackups: 'settings/whombat/backups',
-  // Settings → Screen (AP-5860), Settings → Screens where the Whombat has them (AP-6000): the web's `?tab=screen`.
+  // Screens (AP-5860, AP-6000): the web's `?tab=screen`.
   SettingsDesk: { path: 'settings/screen', alias: ['settings/screens'] },
-  // Settings → News and weather: the web's `?tab=news`.
   SettingsNews: 'settings/news',
-  // Settings → Screens → a screen and its layout (AP-6004, AP-6010): the web's `/settings/screens/:id(/layout)`.
+  // Screens → a screen and its layout (AP-6004, AP-6010): the web's `/settings/screens/:id(/layout)`.
   SettingsScreen: 'settings/screens/:screen',
   SettingsScreenLayout: 'settings/screens/:screen/layout',
   Connections: 'settings/connections',
@@ -771,7 +807,8 @@ export function appScreenUrlForPath(path: string): string | null {
     return connectionsScreenUrl(search);
   const place = placeScreenUrl(pathname, query);
   if (place) return place;
-  const settingsTab = settingsTabScreenUrl(pathname, search);
+  const hash = path.split('#')[1];
+  const settingsTab = settingsTabScreenUrl(pathname, search, hash);
   if (settingsTab) return settingsTab;
   const chat = chatShellScreenUrl(pathname, query);
   if (chat) return chat;
@@ -835,7 +872,7 @@ export function appScreenUrlForPath(path: string): string | null {
       // The audit log at an event or “Only Banjo” (MQ-03).
       return logScreenUrl(query);
     case 'settings':
-      return settingsScreenUrl(query.get('tab'), search);
+      return settingsScreenUrl(query.get('tab'), search, hash);
     case 'skills':
       // The agent's skills (Settings → Skills, AP-4947, AP-4967, AP-5571).
       return `${base}skills`;
@@ -875,123 +912,38 @@ function reportsScreenUrl(id: string | undefined, query: Map<string, string>): s
 }
 
 /**
- * The web's Settings and its tabs (`/settings?tab=…`) on the phone (settings-tab-android.md AP-2625): the four groups —
- * You (no tab, or `you`, with `&part=notifications` or `devices`), the assistant (`agent`, with `&part=` and `&key=`),
- * This Whombat (`appliance`, its `&section=`) and Advanced (`advanced`, with `&part=`) — open their pages; the tabs from
- * before where the web sends them (SS-02: `usage` and `ai` to the AI sign-in, `about` to Memory, `spend` to Spend,
- * `repos` and `dev` to GitHub's screen, `feedback` to Website feedback's, `devices` and `notifications` to You,
- * `screen` to the box's screen; AP-2902), and Settings without one (or an unknown one) the Settings tab. Connections'
- * pages are `connectionLinks.ts`'s.
+ * The web's Settings (`/settings?tab=<page>&part=<detail>`, docs/decisions/settings-pages.md) on the phone: a page opens
+ * its screen, a detail its page. Every older address opens where its setting is now (the shared `olderSettingsPlace`:
+ * the groups, their tabs and sections, This Whombat's old `#hash`, Advanced and the tabs before them); what moved out
+ * of Settings opens its own screen (Usage, the schedules in Automations, the home network's ranges in the Vault, GitHub
+ * and Website feedback as connections, the keys at a row; `movedPartPath`). Settings without a tab, or with one it
+ * doesn't know, is the Settings list. Connections' pages are `connectionLinks.ts`'s.
  */
-function settingsScreenUrl(tab: string | undefined, search = ''): string {
+function settingsScreenUrl(tab: string | undefined, search = '', hash?: string): string {
   const base = `${APP_SCHEME}://`;
   const query = queryOf(search);
   // Connections' pages open the phone's own screens (phone-connect.md PC-02, AP-2902).
   if (tab === 'connections') return connectionsScreenUrl(search);
   const legacy = tab ? legacyConnectionsTabUrl(tab) : null;
   if (legacy) return legacy;
-  switch (tab) {
-    case undefined:
-      return query.get('part') ? youScreenUrl(query.get('part')) : `${base}settings`;
-    case 'you':
-      return youScreenUrl(query.get('part'));
-    case 'agent':
-      return agentSettingsUrl(query);
-    case 'advanced':
-      return advancedScreenUrl(query.get('part'), query.get('key'));
-    case 'appliance':
-      return whombatSectionUrl(query.get('section'), query);
-    case 'skills':
-      return `${base}skills`;
-    case 'spend':
-      return `${base}spend`;
-    case 'general':
-    case 'profile':
-    case 'devices':
-      return `${base}settings/profile`;
-    case 'about':
-      return `${base}settings/agent?part=memory`;
-    case 'usage':
-    case 'ai':
-      return `${base}settings/agent?part=ai`;
-    case 'notifications':
-      return `${base}settings/notifications`;
-    case 'screen':
-      return `${base}settings/screen`;
-    case 'news':
-      return `${base}settings/news`;
-    default:
-      return `${base}settings`;
+  const part = query.get('part');
+  const moved = movedPartPath(tab, part, query.get('key'));
+  if (moved) return `${base}${moved}`;
+  if (isSettingsPageId(tab)) {
+    if (tab === 'backups') return backupsScreenUrl(query);
+    return `${base}${pageAppPath(tab, part, hash)}`;
   }
+  const place = olderSettingsPlace({ tab, part, section: query.get('section'), hash });
+  if (place === null || place === 'home') return `${base}settings`;
+  if (place.page === 'backups') return backupsScreenUrl(query);
+  return `${base}${pageAppPath(place.page, place.part, place.hash)}`;
 }
 
-/** You's part (`&part=`): Notifications its old page, which is You; Prompts its own page; Devices is a row on You. */
-function youScreenUrl(part: string | undefined): string {
-  if (part === 'prompts') return `${APP_SCHEME}://settings/prompts`;
-  return `${APP_SCHEME}://settings/${part === 'notifications' ? 'notifications' : 'profile'}`;
-}
-
-/**
- * This Whombat's part (`&section=`): Devices is You's, the assistant's access its What it may do, the box's screen
- * Settings → Screen; anything else This Whombat (a managed Whombat's Overview).
- */
-function whombatSectionUrl(section: string | undefined, query: Map<string, string> = new Map()): string {
-  const base = `${APP_SCHEME}://`;
-  switch (section) {
-    case 'backups': {
-      // A bring back that waits for the person (finish it, try again) opens its flow from Backups.
-      const bringBack =
-        query.get('finish') === 'restore' ? 'finish' : query.get('restore') === 'again' ? 'again' : null;
-      return `${base}settings/whombat/backups${bringBack ? `?bringBack=${bringBack}` : ''}`;
-    }
-    case 'devices':
-      return `${base}settings/profile`;
-    case 'access':
-      return `${base}settings/agent?part=may`;
-    case 'screen':
-      return `${base}settings/screen`;
-    default:
-      return `${base}settings/whombat`;
-  }
-}
-
-/** A key row's name in a link (`&key=deploy`), when it looks like one; the screen checks it again. */
-const KEY_PARAM = /^[a-z][a-z0-9._-]{0,63}$/;
-
-/**
- * Advanced's page (`&part=`) on the phone: its own pages (the model, the AI on this Whombat, what runs), the screens it
- * had for the others; where a page that moved out of Advanced is now (the keys at `&key=` a page under What it may do,
- * the schedules the Automations tab, the home network ranges the Vault's list, GitHub and Website feedback their
- * connection pages); the list for one without a phone screen (diagnostics) or none.
- */
-function advancedScreenUrl(part: string | undefined, key: string | undefined): string {
-  const base = `${APP_SCHEME}://`;
-  switch (part) {
-    case 'model':
-    case 'ai':
-    case 'running':
-      return `${base}settings/advanced/${part}`;
-    case 'schedules':
-      return `${base}automations`;
-    case 'network':
-      return `${base}vault`;
-    case 'keys':
-      return `${base}settings/advanced/keys${key && KEY_PARAM.test(key) ? `?key=${key}` : ''}`;
-    case 'spend':
-      return `${base}spend`;
-    case 'skills':
-      return `${base}skills`;
-    case 'accounts':
-      // Advanced's old list of every connection is Settings → Connections (sidebar-tabs.md).
-      return `${base}settings/connections`;
-    case 'github':
-    case 'feedback':
-      return `${base}settings/connections/account/${part}`;
-    case 'audit':
-      return `${base}log`;
-    default:
-      return `${base}settings/advanced`;
-  }
+/** Backups, with a bring back that waits for the person (finish it, try again) opened from it. */
+function backupsScreenUrl(query: Map<string, string>): string {
+  const bringBack =
+    query.get('finish') === 'restore' ? 'finish' : query.get('restore') === 'again' ? 'again' : null;
+  return `${APP_SCHEME}://settings/whombat/backups${bringBack ? `?bringBack=${bringBack}` : ''}`;
 }
 
 /**
@@ -1000,25 +952,11 @@ function advancedScreenUrl(part: string | undefined, key: string | undefined): s
  * the tab's page, as `?tab=<tab>` would open; burrow-less or after the burrow. A first segment that is a screen's isn't a
  * burrow, and a deeper path (a feedback report) isn't a tab.
  */
-function settingsTabScreenUrl(pathname: string, search = ''): string | null {
+function settingsTabScreenUrl(pathname: string, search = '', hash?: string): string | null {
   const m = /^(?:\/([^/]+))?\/settings\/([a-z]+)\/?$/.exec(pathname);
   if (!m?.[2] || (m[1] !== undefined && BURROW_SECTIONS.includes(m[1]))) return null;
-  return settingsScreenUrl(m[2], ['agent', 'advanced', 'you', 'appliance'].includes(m[2]) ? search : '');
-}
-
-/**
- * The assistant's page's app link (AP-4961): its part (Name and face without one); an old part where it went (the
- * shared `agentPartPlace`: Notes is Memory, the model, what runs, spend and skills Advanced's, schedules Automations);
- * the keys, and What it may do with a key row named, open the phone's keys page at that row.
- */
-function agentSettingsUrl(query: Map<string, string>): string {
-  const asked = query.get('part');
-  const key = query.get('key');
-  if (asked === 'keys' || (asked === 'may' && key)) return advancedScreenUrl('keys', key);
-  const place = agentPartPlace(asked);
-  if (place.group === 'advanced') return advancedScreenUrl(place.part, query.get('key'));
-  const part = place.part && place.part !== 'profile' ? `?part=${place.part}` : '';
-  return `${APP_SCHEME}://settings/agent${part}`;
+  // `/settings/connections` is Connections' list, whatever else its address carries.
+  return settingsScreenUrl(m[2], m[2] === 'connections' ? '' : search, hash);
 }
 
 /**

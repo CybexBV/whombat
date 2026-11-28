@@ -45,7 +45,7 @@ export const TAILSCALE_REFRESH_MS = 30_000;
  * tailnet (docs/decisions/tailnet-reach.md TN-05).
  */
 export const TAILSCALE_SIGNED_OUT_TEXT =
-  'Tailscale signed this Whombat out, so your agents can’t reach the devices on your tailnet right now. Sign in again under Settings → This Whombat → Tailscale.';
+  'Tailscale signed this Whombat out, so your agents can’t reach the devices on your tailnet right now. Sign in again under Settings → Network and access.';
 /** A certificate is asked for again this long before it runs out, and at least daily (CT-1255). */
 const CERT_RENEW_BEFORE_MS = 14 * 24 * 3600_000;
 const CERT_RECHECK_MS = 24 * 3600_000;

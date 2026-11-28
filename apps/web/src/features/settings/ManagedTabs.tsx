@@ -1,18 +1,18 @@
 /**
  * Settings of a managed Whombat (AP-22), shown only when the app runs over an appliance session, as sections of
- * Settings → This Whombat's parts (docs/decisions/this-whombat-sections.md AP-1228…AP-1232; was one page, SS-06):
+ * Settings' pages (docs/decisions/settings-pages.md):
  *
  * - **Backups** (`ManagedBackups`) — the top card, what needs you, the list of backups and their options
  *   (`BackupOverview`, backup-options.md AP-6800); a box from before or without a destination: backups (last success,
  *   coverage, age, failure; “Unprotected”; the destination and Back up now). Then the places and the recovery kit.
- * - **Devices** (`ManagedDevices`) — this browser and the person's other devices (`endpoints.list`) in one
- *   list, letting a new device in by the link or the code it shows: look it up (`enroll.pair.lookup`), show its name,
- *   kind and fingerprint to compare with the new device's screen, then approve with that fingerprint
+ * - **Sign-in and security** (`ManagedDevices`) — this browser and the person's other devices (`endpoints.list`) in
+ *   one list, letting a new device in by the link or the code it shows: look it up (`enroll.pair.lookup`), show its
+ *   name, kind and fingerprint to compare with the new device's screen, then approve with that fingerprint
  *   (`enroll.pair.approve`, CT-46); removing a device (`endpoints.revoke`: pending until the device is told, then
  *   applied); passkeys and removed devices not yet told (one-person.md AP-5671: no owners, no getting back in).
- * - **Turned off here** (`ManagedPolicy`, at the end of About) — what a managed Whombat turns off, with the reason.
- * - **About** (`ManagedAbout`, `DiagnosticsSection`) — updates, the plan, the connection and its fingerprint, and the
- *   diagnostic files. The AI providers' sign-ins are in Settings → AI, once (SS-03).
+ * - **Updates** (`ManagedAbout`) — updates, Ask before updating, where updates come from, the agents' updates.
+ * - **Help and about** (`DiagnosticsSection`, `WhatsNewRow`, `ManagedPolicy`) — the diagnostic files, What's new, and
+ *   what a managed Whombat turns off, with the reason.
  *
  * Not in the mock: settings' own page shell, section labels and bordered-row cards.
  */
@@ -411,7 +411,7 @@ function BringBackLater({ onBringBack }: { onBringBack: () => void }) {
 }
 
 /**
- * This Whombat → About (AP-1231), a managed Whombat's: UPDATES (waiting for what and since when, failed and why, the
+ * Settings → Updates, a managed Whombat's: UPDATES (waiting for what and since when, failed and why, the
  * last update and what it brought, AP-258; the oldest app builds let in), with “Updates from” (Production or Development), and CONNECTION. An
  * update that waits for a backup destination offers “Set up backups”, which opens Backups with the form open. UPDATES
  * ends with “Keep server agents up to date” where the hosts service keeps it (agent-updates-app.md AP-2986). Its first
@@ -433,7 +433,6 @@ export function ManagedAbout({
   /** CONNECTION with the box's fingerprint; false where it is Advanced's (the signing keys). */
   connection?: boolean;
 }) {
-  const newsWords = useLocaleWords(whatsNewText);
   const updateWords = useLocaleWords(updateText);
   const { managed, session } = useAppServices();
   const toast = useToast();
@@ -506,21 +505,6 @@ export function ManagedAbout({
               }
             />
           ))}
-          {/* What changed, in plain words (the plain-language changelog, `/settings/whats-new`). */}
-          <Row
-            title={newsWords.link}
-            meta={newsWords.linkMeta}
-            action={
-              <RouterButtonLink
-                variant="secondary"
-                size="sm"
-                to={WHATS_NEW_PATH as never}
-                reloadDocument={whatsNewOpensFresh()}
-              >
-                {newsWords.open}
-              </RouterButtonLink>
-            }
-          />
           <AskFirstRow status={status} {...(onChanged ? { onChanged } : {})} />
           <ChannelRow />
           {floors(status).length > 0 && (
@@ -547,6 +531,30 @@ export function ManagedAbout({
         </Section>
       ) : null}
     </>
+  );
+}
+
+/**
+ * What's new: the plain-language changelog (`/settings/whats-new`), on Help and about. On the page a box serves it loads
+ * afresh, so it has the notes of the version now running.
+ */
+export function WhatsNewRow() {
+  const newsWords = useLocaleWords(whatsNewText);
+  return (
+    <Row
+      title={newsWords.link}
+      meta={newsWords.linkMeta}
+      action={
+        <RouterButtonLink
+          variant="secondary"
+          size="sm"
+          to={WHATS_NEW_PATH as never}
+          reloadDocument={whatsNewOpensFresh()}
+        >
+          {newsWords.open}
+        </RouterButtonLink>
+      }
+    />
   );
 }
 
@@ -673,7 +681,7 @@ function ChannelRow() {
   );
 }
 
-/** This Whombat → About → TURNED OFF HERE (AP-1230): what a managed Whombat turns off, with the reason. */
+/** Help and about → TURNED OFF HERE: what a managed Whombat turns off, with the reason. */
 export function ManagedPolicy({ status }: { status: ApplianceStatus }) {
   const policy = Object.entries(status.policy).filter(([, p]) => !p.available);
   if (policy.length === 0) return null;
@@ -686,7 +694,7 @@ export function ManagedPolicy({ status }: { status: ApplianceStatus }) {
   );
 }
 
-/** This Whombat → Devices (AP-1229): DEVICES (one list, Add a device), PASSKEYS and REMOVED DEVICES. */
+/** Sign-in and security: DEVICES (one list, Add a device), PASSKEYS and REMOVED DEVICES. */
 export function ManagedDevices({
   status,
   onChanged,
@@ -772,7 +780,7 @@ export function DiagnosticsSection() {
     });
   const d = THIS_WHOMBAT_TEXT.diagnostics;
   return (
-    <section className={styles.section} aria-label={t.label}>
+    <section className={styles.section} aria-label={t.label} id="diagnostics">
       <SectionLabel as="h2">{t.label}</SectionLabel>
       <div className={styles.card}>
         {/* What to include is a dialog (this-whombat-sections.md AP-1232): the card says what it is and lists the files. */}
@@ -1119,7 +1127,12 @@ export function DevicesTab({
             </Button>
           ) : (
             <>
-              <RouterButtonLink variant="primary" size="sm" to="/settings" search={{ tab: 'phone' } as never}>
+              <RouterButtonLink
+                variant="primary"
+                size="sm"
+                to="/settings"
+                search={{ tab: 'security', part: 'phone' } as never}
+              >
                 {T.addPhone}
               </RouterButtonLink>
               <Button

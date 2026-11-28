@@ -1592,7 +1592,7 @@ export function RecoveryKitScreen({
 
 /** What a box that takes no code pairing says instead (own-address.md): a device link from one of the person's devices. */
 const PAIRING_OFF_TEXT =
-  'This Whombat doesn’t take a code from here. Open a link from one of your devices: there, Settings → Devices → Show QR code.';
+  'This Whombat doesn’t take a code from here. Open a link from one of your devices: there, Settings → Sign-in and security → Show QR code.';
 
 export function PairScreen({
   session,

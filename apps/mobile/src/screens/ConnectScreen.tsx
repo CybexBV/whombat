@@ -217,11 +217,11 @@ export function ConnectScreen({ route, navigation }: Props) {
             {returned ? <FormMessage text={returned} /> : null}
             <Note>{gate}</Note>
             {addressReasonOf(status) === 'needs_secure_address' ? (
-              // One way forward: This Whombat → About → REACH, where Tailscale (and Link) are turned on.
+              // One way forward: Settings → Network and access, where Tailscale (and Link) are turned on.
               <Button
                 label={catalogReasonTextHere.needsSecureAddressAction}
                 variant="secondary"
-                onPress={() => navigation.navigate('WhombatAbout', { at: 'reach' })}
+                onPress={() => navigation.navigate('SettingsNetwork')}
               />
             ) : addressReasonOf(status) === 'needs_mac' ? (
               // Find My reads through a Mac: Add a server, where the Mac is added (findmy-connection.md §1.2).

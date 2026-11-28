@@ -1,5 +1,5 @@
 /**
- * WEB SEARCH in Settings → Advanced → AI on this Whombat (`#web-search`, Whombat web-search.md). Not in the mocks: it
+ * WEB SEARCH in Settings → AI and model → AI on this Whombat (`#web-search`, Whombat web-search.md). Not in the mocks: it
  * follows its neighbour, the model on your network — the small label, one sentence, a card.
  *
  * - Off: what to do in one line, a link to Brave's API keys page (and its sign-up), the key field and Save. A key Brave

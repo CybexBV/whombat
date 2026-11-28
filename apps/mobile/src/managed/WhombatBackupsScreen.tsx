@@ -1,5 +1,5 @@
 /**
- * This Whombat → Backups. On a Whombat that lists its backups (Whombat backup-options.md; backup-options-android.md
+ * Settings → Backups. On a Whombat that lists its backups (Whombat backup-options.md; backup-options-android.md
  * AP-6850; app backup-v2.md AP-6880…): the top card, NEEDS YOU, BACKUPS · N, the line about asking the assistant and
  * Details (`BackupsOverview`), then ON YOUR NETWORK, A COPY SOMEWHERE ELSE (`BackupOffsite`), “Bring back a Whombat you
  * had” while it started fresh and MOVE TO ANOTHER WHOMBAT (the backup file); one backup opens its page and Options the
@@ -12,14 +12,14 @@
  * destination; the NAS or server that keeps them), what they cover and what they don't, choosing where they go (every
  * kind the Whombat takes, AP-260) or backing up now — then ON YOUR NETWORK (the places that can keep them,
  * backup-places.md AP-6717), on a Whombat from before the passkey RECOVERY KIT (made from here; none is a quiet row,
- * BX-01, AP-3527), then the backup file (its own screen, backup-file-android.md AP-1211). Opened from the Overview;
+ * BX-01, AP-3527), then the backup file (its own screen, backup-file-android.md AP-1211). Opened from Settings;
  * its “Set up backups” opens it with the destination form open (`setUp`, dropped once read); a link that says a bring
  * back waits (`bringBack`, the Inbox's Finish and Try again) opens the bring back flow where it stands.
  */
 
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { backupFileText } from '@whombat/client';
+import { backupFileText, settingsListWords } from '@whombat/client';
 import {
   accountsText,
   ago,
@@ -252,14 +252,18 @@ function BackupsParts({
  */
 function DemoBackups({ navigation }: Props) {
   const { rawLocale } = useI18n();
-  const managedCopyHere = managedCopy(rawLocale);
   const managedTextHere = managedText(rawLocale);
 
   const bottomRoom = useBottomRoom();
   const session = useBackupSession();
   return (
     <Screen>
-      <BackBar label={managedCopyHere.whombat.title} onPress={() => navigation.goBack()} />
+      <BackBar
+        label={settingsListWords(rawLocale).back}
+        onPress={() =>
+          navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Tabs', { screen: 'Settings' })
+        }
+      />
       <ScrollView contentContainerStyle={{ paddingBottom: 40 + bottomRoom }}>
         <LargeTitle title={thisWhombatText(rawLocale).parts.backups} />
         <View style={{ paddingHorizontal: 16, gap: 14, paddingTop: 8 }}>
@@ -278,7 +282,6 @@ function DemoBackups({ navigation }: Props) {
 
 function ManagedBackups({ route, navigation }: Props) {
   const { rawLocale } = useI18n();
-  const managedCopyHere = managedCopy(rawLocale);
   const managedTextHere = managedText(rawLocale);
 
   const scopeLabelsHere = scopeLabels(rawLocale);
@@ -310,8 +313,10 @@ function ManagedBackups({ route, navigation }: Props) {
   }, [bringBack, navigation, onBringBack]);
   const back = (
     <BackBar
-      label={managedCopyHere.whombat.title}
-      onPress={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Whombat'))}
+      label={settingsListWords(rawLocale).back}
+      onPress={() =>
+        navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Tabs', { screen: 'Settings' })
+      }
     />
   );
   if (error)

@@ -69,7 +69,10 @@ describe('Settings as one list of pages', () => {
       hash: 'passkeys',
     });
     expect(olderSettingsPlace({ part: 'prompts' })).toEqual({ page: 'skills', hash: 'prompts' });
-    expect(olderSettingsPlace({ tab: 'agent', part: 'notes' })).toEqual({ page: 'assistant', part: 'memory' });
+    expect(olderSettingsPlace({ tab: 'agent', part: 'notes' })).toEqual({
+      page: 'assistant',
+      part: 'memory',
+    });
     expect(olderSettingsPlace({ tab: 'agent', part: 'model' })).toEqual({ page: 'ai', hash: 'model' });
     expect(olderSettingsPlace({ tab: 'appliance' })).toEqual({ page: 'status' });
     expect(olderSettingsPlace({ tab: 'appliance', hash: 'tailscale' })).toEqual({
@@ -87,7 +90,10 @@ describe('Settings as one list of pages', () => {
     });
     expect(olderSettingsPlace({ tab: 'appliance', section: 'screen' })).toEqual({ page: 'screens' });
     expect(olderSettingsPlace({ tab: 'advanced' })).toBe('home');
-    expect(olderSettingsPlace({ tab: 'advanced', part: 'audit' })).toEqual({ page: 'security', part: 'audit' });
+    expect(olderSettingsPlace({ tab: 'advanced', part: 'audit' })).toEqual({
+      page: 'security',
+      part: 'audit',
+    });
     expect(olderSettingsPlace({ tab: 'advanced', part: 'ai' })).toEqual({ page: 'ai', part: 'machine' });
     expect(olderSettingsPlace({ tab: 'advanced', part: 'network' })).toEqual({
       page: 'may',

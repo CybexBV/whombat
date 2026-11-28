@@ -44,7 +44,7 @@ const PARITY_FILES = [
   'screens/agent/KeysPart.tsx',
   'screens/agent/MayPart.tsx',
   'screens/agent/LooksAheadPart.tsx',
-  'settings/AdvancedScreens.tsx',
+  'settings/AssistantPages.tsx',
   'screens/SpendScreen.tsx',
   'screens/AuditLogScreen.tsx',
   'ui/facts.tsx',
@@ -59,11 +59,12 @@ const PARITY_FILES = [
   'screens/PlaceScreen.tsx',
   // Backup file (backup-file-android.md AP-1220): both panels read top to bottom as shown.
   'managed/BackupFileScreen.tsx',
-  // This Whombat in parts (this-whombat-sections-android.md AP-1251): the Overview, Backups, Devices, About.
-  'managed/WhombatScreen.tsx',
+  // This Whombat's pages, Backups and Sign-in and security, and the list that opens them.
+  'settings/SettingsScreen.tsx',
+  'settings/WhombatPages.tsx',
+  'managed/WhombatPageParts.tsx',
   'managed/WhombatBackupsScreen.tsx',
   'managed/DevicesScreen.tsx',
-  'managed/WhombatAboutScreen.tsx',
   'managed/HostStatus.tsx',
   // The desk screen (desk-display-android.md AP-3057): SCREEN and the unlock request read top to bottom as shown.
   'managed/DeskSection.tsx',

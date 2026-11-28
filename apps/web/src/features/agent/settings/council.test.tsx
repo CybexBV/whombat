@@ -18,7 +18,7 @@ import { COUNCIL_SETTINGS_HREF } from '../../cards/CouncilCard';
 
 const B = `/burrows/${burrow.slug}`;
 const SETUP = `${B}/councils/setup`;
-const COUNCIL = '/settings?tab=agent&part=council';
+const COUNCIL = '/settings?tab=assistant&part=council';
 
 /** T3 Code's council in the fixture world, as Save sends it. */
 const T3_SEATS = [
@@ -40,7 +40,13 @@ function open(
 
 /** The council as it reads: the person's rounds and score (`yours`) or the usual ones (`usual`). */
 const council = async (which: 'yours' | 'usual' = 'yours') => {
-  await screen.findByRole('region', { name: W.title });
+  // Inside the page, which is itself a region named by its title, Council.
+  const pane = await waitFor(() => {
+    const el = document.querySelector('[data-settings-pane="assistant"]');
+    expect(el).toBeTruthy();
+    return el as HTMLElement;
+  });
+  await within(pane).findByRole('region', { name: W.title });
   await waitFor(() => expect(document.querySelector(`[data-council="${which}"]`)).toBeTruthy());
   return document.querySelector(`[data-council="${which}"]`) as HTMLElement;
 };
@@ -147,7 +153,8 @@ describe('Settings → the assistant → Council', () => {
     const { app } = open();
     const form = await change(user);
     await user.click(within(form).getByRole('radio', { name: '5' }));
-    await user.click(screen.getByRole('radio', { name: 'Memory' }));
+    // Back to the assistant's page leaves the council.
+    await user.click(document.querySelector('[data-settings-back="page"]') as HTMLElement);
     expect(await screen.findByRole('dialog', { name: 'Leave without saving?' })).toBeTruthy();
     expect(app.location()).toBe(COUNCIL);
   });

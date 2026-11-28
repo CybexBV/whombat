@@ -47,13 +47,13 @@ describe('phone languages', () => {
     expect(await readBoxLocale(store, 'managed:other/box-1')).toBeNull();
   });
 
-  it('puts the language picker in You and saves only the language preference', () => {
+  it('puts the language picker on Look and language and saves only the language preference', () => {
     expect(MOBILE_LANGUAGES).toEqual([
       { title: 'English', value: 'en-GB' },
       { title: 'Nederlands', value: 'nl-NL' },
     ]);
     expect(clientTranslator('nl-NL').t('settings.language.title')).toBe('Taal');
-    expect(read('../settings/SettingsPages.tsx').split('function SettingsProfileScreen')[1]).toContain(
+    expect(read('../settings/SettingsPages.tsx').split('function SettingsLookScreen')[1]).toContain(
       '<LanguageSection',
     );
     const picker = read('../settings/LanguageSection.tsx');

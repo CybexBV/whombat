@@ -55,8 +55,8 @@ describe('About’s “What’s new” row', () => {
     expect(WHATS_NEW_ROW.label).toContain(WHATS_NEW_TEXT.link);
   });
 
-  it('is in About, in the updates part', () => {
-    const source = readFileSync(new URL('./WhombatAboutScreen.tsx', import.meta.url), 'utf8');
+  it('is on Help and about, with the versions', () => {
+    const source = readFileSync(new URL('./WhombatPageParts.tsx', import.meta.url), 'utf8');
     const card = source.slice(source.indexOf('<VersionCard'), source.indexOf('</VersionCard>'));
     expect(card).toContain('title={whatsNewRow(rawLocale).title}');
     expect(card).toContain('openSignInPage(WHATS_NEW_URL)');

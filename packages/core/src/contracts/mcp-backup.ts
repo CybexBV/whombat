@@ -6,7 +6,7 @@
  * - Without `set`: whether this Whombat is backed up and where to, and the public key it signs in to an SFTP server
  *   with (to add to that server's `authorized_keys` first).
  * - With `set`: where the backups go, only while nothing does or while they go only to this Whombat's own disk —
- *   moving them elsewhere stays the person's (Settings → This Whombat). `place`: a NAS or server Whombat sets up to keep
+ *   moving them elsewhere stays the person's (Settings → Backups). `place`: a NAS or server Whombat sets up to keep
  *   them (backup-places.md); `sftp`: a folder on a server this Whombat reaches over SSH; `disk`: the disk labelled
  *   WHOMBAT-BACKUP plugged into it.
  */
@@ -121,8 +121,8 @@ export const WhombatBackupOutput = z.discriminatedUnion('status', [
      * The copy somewhere else (Whombat offsite-copy.md): the second place where the backups are copied after each one,
      * a bucket the person owns; null when there is none. `state`: `first` the first copy hasn't finished, `copying` now,
      * `ok` the newest backup is in it, `behind` newer ones wait for the next copy, `failing` the last tries failed
-     * (`problem` says why, in plain words). Setting it up or changing it is the person's, in Settings → This Whombat →
-     * Backups (it needs the bucket's key).
+     * (`problem` says why, in plain words). Setting it up or changing it is the person's, in Settings → Backups
+     * (it needs the bucket's key).
      */
     offsite: z
       .object({
@@ -289,7 +289,7 @@ export const BACKUP_MCP_TOOLS = {
     name: 'whombat_backup',
     title: 'This Whombat’s own backups',
     description:
-      'This Whombat’s own backups (its chats, settings and connections), every 6 hours unless the person chose otherwise, the first one as soon as a place is set. Without set: whether it is backed up, where to, the copy somewhere else (offsite: a bucket the person owns, copied after each backup; only the person sets it up, in Settings → This Whombat → Backups), the places on the network that could keep them, and its SSH public key. With set (only while nothing backs it up or it backs up only to its own disk; any other move is the person’s, in Settings → This Whombat): place — a ready place from places: Whombat installs a small backup app there and points the backups at it, nothing else to do; a place that needs connecting or Manage first: tell the person that one thing. sftp — on a server you look after, make a user and folder for it and add the key to that user’s ~/.ssh/authorized_keys first (server_command), then call with host, user and path; on a NAS, ask the person to turn on SFTP and do the same there. disk — the disk labelled WHOMBAT-BACKUP plugged into this Whombat. Then tell the person `say` from the answer, in your words but no longer, without addresses, ports or paths.',
+      'This Whombat’s own backups (its chats, settings and connections), every 6 hours unless the person chose otherwise, the first one as soon as a place is set. Without set: whether it is backed up, where to, the copy somewhere else (offsite: a bucket the person owns, copied after each backup; only the person sets it up, in Settings → Backups), the places on the network that could keep them, and its SSH public key. With set (only while nothing backs it up or it backs up only to its own disk; any other move is the person’s, in Settings → Backups): place — a ready place from places: Whombat installs a small backup app there and points the backups at it, nothing else to do; a place that needs connecting or Manage first: tell the person that one thing. sftp — on a server you look after, make a user and folder for it and add the key to that user’s ~/.ssh/authorized_keys first (server_command), then call with host, user and path; on a NAS, ask the person to turn on SFTP and do the same there. disk — the disk labelled WHOMBAT-BACKUP plugged into this Whombat. Then tell the person `say` from the answer, in your words but no longer, without addresses, ports or paths.',
     input: WhombatBackupInput,
     output: WhombatBackupOutput,
     requiredKey: null,

@@ -1,7 +1,7 @@
 import type { ThreadRow } from '@whombat/client';
 import { type ThingSummary, thingHref } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { advancedRowsOnPhone } from '../settings/groups';
+import { phonePagesHere } from '../settings/pages';
 import {
   chatLine,
   type SearchEntry,
@@ -52,10 +52,8 @@ const things: ThingSummary[] = [
 
 const settings = searchSettings({
   assistant: 'Neo',
-  managed: true,
-  you: 'Your photo, notifications and devices',
-  screen: null,
-  advanced: advancedRowsOnPhone('Neo', { mode: 'managed' }),
+  pages: phonePagesHere({ managed: true, news: false, screens: false }),
+  services: true,
 });
 
 const entries = searchEntries({
@@ -97,57 +95,69 @@ describe('Search (phone-shell-final.md)', () => {
     ]);
   });
 
-  it('finds settings and places, in that order, with Usage an Advanced row and no place of its own', () => {
+  it('finds settings and places, in that order: a page each, Usage a page under AI and model', () => {
     const groups = searchMatches(entries, 'notifications');
     expect(groups.map((g) => g.group)).toEqual(['settings']);
-    // You holds notifications too; Notifications itself opens its page.
-    expect(keys(groups[0]?.rows ?? [])).toEqual(['setting:you', 'setting:notifications']);
-    expect(groups[0]?.rows[1]?.open).toEqual({
+    expect(keys(groups[0]?.rows ?? [])).toContain('setting:notifications');
+    expect(groups[0]?.rows.find((r) => r.key === 'setting:notifications')?.open).toEqual({
       kind: 'setting',
       target: { kind: 'page', name: 'SettingsNotifications' },
     });
-    const usage = searchMatches(entries, 'usage').flatMap((g) => keys(g.rows));
-    expect(usage).toContain('setting:advanced:spend');
-    expect(usage.filter((k) => k.startsWith('place:'))).toEqual([]);
+    const usage = searchMatches(entries, 'usage').flatMap((g) => g.rows);
+    expect(usage.find((r) => r.key === 'setting:usage')?.open).toEqual({
+      kind: 'setting',
+      target: { kind: 'page', name: 'Spend' },
+    });
+    expect(usage.filter((r) => r.key.startsWith('place:'))).toEqual([]);
     // Search itself and the Overview are no places to find.
     const placeKeys = entries.filter((e) => e.group === 'places').map((e) => e.key);
     expect(placeKeys).not.toContain('place:search');
     expect(placeKeys).not.toContain('place:overview');
     expect(placeKeys).toContain('place:connections');
+    // The theme is on Look and language now.
     expect(searchMatches(entries, 'theme')[0]?.rows[0]?.open).toEqual({
       kind: 'setting',
-      target: { kind: 'tab' },
+      target: { kind: 'page', name: 'SettingsLook' },
     });
     expect(searchMatches(entries, 'files').map((g) => g.group)).toContain('places');
   });
 
-  it('names the assistant by its name and leaves Notifications out where the phone has none', () => {
+  it('finds a page by an older name, and the pages under one by theirs', () => {
+    const found = (q: string) =>
+      searchMatches(entries, q)
+        .filter((g) => g.group === 'settings')
+        .flatMap((g) => g.rows.map((r) => r.key));
+    // Tailscale is Network and access's; the keys a page under What it may do.
+    expect(found('tailscale')).toContain('setting:network');
+    expect(found('keys')).toEqual(expect.arrayContaining(['setting:may', 'setting:keys']));
+    expect(found('audit')).toContain('setting:audit');
+    const keysRow = settings.find((s) => s.key === 'keys');
+    expect(keysRow?.target).toEqual({ kind: 'page', name: 'SettingsAdvancedPart', params: { part: 'keys' } });
+    expect(keysRow?.icon).toBe('part');
+    expect(settings.find((s) => s.key === 'running')?.target).toMatchObject({ params: { part: 'running' } });
+  });
+
+  it('names the assistant by its name, and has the pages this Whombat shows', () => {
     expect(searchMatches(entries, 'Neo').some((g) => g.group === 'settings')).toBe(true);
     const demo = searchSettings({
       assistant: 'Neo',
-      managed: false,
-      you: 'Your photo',
-      screen: 'Screen',
-      advanced: [],
+      pages: phonePagesHere({ managed: false, news: false, screens: true }),
     });
     expect(demo.map((s) => s.key)).not.toContain('notifications');
-    expect(demo.map((s) => s.key)).toContain('screen');
+    expect(demo.map((s) => s.key)).not.toContain('links');
+    expect(demo.map((s) => s.key)).toContain('screens');
     expect(demo.map((s) => s.key)).not.toContain('news');
+    // Running only where the Whombat runs services.
+    expect(demo.map((s) => s.key)).not.toContain('running');
     const withNews = searchSettings({
       assistant: 'Neo',
-      managed: true,
-      you: 'You',
-      screen: null,
-      advanced: [],
-      news: true,
+      pages: phonePagesHere({ managed: true, news: true, screens: false }),
     });
     expect(withNews.find((s) => s.key === 'news')?.target).toEqual({ kind: 'page', name: 'SettingsNews' });
     const found = searchEntries({ threads: [], things: [], settings: withNews, assistant: 'Neo' });
     expect(searchMatches(found, 'weather').some((g) => g.group === 'settings')).toBe(true);
-    expect(demo.find((s) => s.key === 'appliance')?.target).toEqual({
-      kind: 'page',
-      name: 'SettingsWhombat',
-    });
+    expect(demo.find((s) => s.key === 'status')?.target).toEqual({ kind: 'page', name: 'SettingsStatus' });
+    expect(demo.find((s) => s.key === 'status')?.icon).toBe('status');
   });
 
   it('has an empty, a loading, a failed, a no-results and a results state', () => {
@@ -163,7 +173,8 @@ describe('Search (phone-shell-final.md)', () => {
   it('suggests real names: a thing first, then a setting and a place', () => {
     expect(searchSuggestions(entries)).toEqual(['pve-02', 'Notifications', 'Theme']);
     // Only what finds something: without things or a Notifications setting, the theme and Files.
-    const bare = searchEntries({ threads: [], things: [], settings: settings.slice(2, 3), assistant: 'Neo' });
+    const look = settings.filter((s) => s.key === 'look');
+    const bare = searchEntries({ threads: [], things: [], settings: look, assistant: 'Neo' });
     expect(searchSuggestions(bare)).toEqual(['Theme', 'Files']);
   });
 

@@ -383,7 +383,7 @@ async function resolveByKind(services: AppServices, tap: { kind: string; ref: st
         .catch(() => {});
       return withBurrow(appPath(target.item.link as LinkRef), burrow);
     }
-    return withBurrow(target.to === 'appliance' ? '/settings?tab=appliance' : '/', burrow);
+    return withBurrow(target.to === 'appliance' ? '/settings?tab=status' : '/', burrow);
   } catch {
     return '/';
   }

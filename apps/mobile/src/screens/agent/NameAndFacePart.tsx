@@ -9,7 +9,7 @@
 import { ApiError, agentFaceLabel, agentFaceOf } from '@whombat/client';
 import { useSetAgentModel } from '@whombat/client/react';
 import { AGENT_NAME_MAX, type AgentFace } from '@whombat/core';
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { AccessibilityInfo, TextInput, View } from 'react-native';
 import { WhombatAvatar } from '../../avatars/Avatars';
 import { LiveFace } from '../../avatars/LiveFace';
@@ -38,7 +38,8 @@ import { type PartProps, PartScroll } from './parts';
 /** A face's colour at 14 % behind its drawing: the bust, and the chosen tile (the mock's `color-mix(… 14%)`). */
 const FACE_WASH = 0.14;
 
-export function NameAndFacePart({ profile, refetch }: PartProps) {
+/** `after`: what the page shows under the name and face, in the same scroll (the rows to Memory and the Council). */
+export function NameAndFacePart({ profile, refetch, after }: PartProps & { after?: ReactNode }) {
   const { rawLocale } = useI18n();
   const { t: tMobile } = useMobileT();
   const copy = nameAndFaceText(rawLocale);
@@ -293,6 +294,7 @@ export function NameAndFacePart({ profile, refetch }: PartProps) {
           </Text>
         </View>
       </Section>
+      {after}
     </PartScroll>
   );
 }

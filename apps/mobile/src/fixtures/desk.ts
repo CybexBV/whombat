@@ -20,8 +20,8 @@
  * six letters (`waitingLetters`: KTRMWP first; another waits once it's added). `older` is a runtime before 3.6 (the
  * older *Screen* page).
  *
- * Settings → This Whombat and Settings → Screen take `?desk=<state>` in the demo world
- * (`whombat://settings/whombat?desk=battery`, `whombat://settings/screen?desk=pinned&part=shows`) to start over in
+ * Settings → How it's doing and Settings → Screen take `?desk=<state>` in the demo world
+ * (`whombat://settings/status?desk=battery`, `whombat://settings/screen?desk=pinned&part=shows`) to start over in
  * another state, for checks on the emulator: `DESK_DEMO_STATES`. Pure TypeScript.
  */
 import {

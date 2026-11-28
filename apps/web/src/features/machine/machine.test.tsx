@@ -1,7 +1,8 @@
 /**
- * The machine on the web (hardware-support-web.md AP-3223…AP-3230): This Whombat's NETWORK — the cable and
+ * The machine on the web (hardware-support-web.md AP-3223…AP-3230): Network and access' NETWORK — the cable and
  * the Wi-Fi, joining with a wrong and then the right password, a network that hides its name, forgetting one, why there
- * is no Wi-Fi with See hardware — and About's HARDWARE with its problems and Download report; nothing without a machine.
+ * is no Wi-Fi with See hardware — and Voice and devices' HARDWARE with its problems and Download report; nothing
+ * without a machine.
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -36,21 +37,23 @@ async function section(name: 'NETWORK' | 'HARDWARE') {
 afterEach(() => vi.useRealTimers());
 
 describe('NETWORK (AP-3223…AP-3227)', () => {
-  it('shows the cable and the Wi-Fi, after SCREEN’s place and before AT A GLANCE', async () => {
+  it('shows the cable and the Wi-Fi, first on Network and access', async () => {
     const { services } = world('z13');
-    renderApp('/settings?tab=appliance', services);
+    renderApp('/settings?tab=network', services);
     const s = await section('NETWORK');
     expect(await within(s).findByText('Cable · Connected')).toBeTruthy();
     expect(within(s).getByText('Wi-Fi · Home · Strong signal')).toBeTruthy();
     expect(within(s).getAllByRole('button', { name: /^Forget / }).length).toBe(2);
-    const labels = [...document.querySelectorAll('#settings-panel h2')].map((h) => h.textContent);
-    expect(labels.indexOf('NETWORK')).toBe(labels.indexOf('AT A GLANCE') - 1);
+    const labels = [...document.querySelectorAll('[data-settings-pane="network"] h2')].map(
+      (h) => h.textContent,
+    );
+    expect(labels[0]).toBe('NETWORK');
   });
 
   it('joins: a wrong password says so and keeps nothing, the right one joins', async () => {
     const user = userEvent.setup();
     const { services, fake } = world('z13');
-    renderApp('/settings?tab=appliance', services);
+    renderApp('/settings?tab=network', services);
     const s = await section('NETWORK');
     await user.click(await within(s).findByRole('button', { name: 'Join a Wi-Fi network' }));
     const dialog = await screen.findByRole('dialog', { name: 'Join a Wi-Fi network' });
@@ -88,7 +91,7 @@ describe('NETWORK (AP-3223…AP-3227)', () => {
   it('joins a network that hides its name', async () => {
     const user = userEvent.setup();
     const { services, fake } = world('z13');
-    renderApp('/settings?tab=appliance', services);
+    renderApp('/settings?tab=network', services);
     const s = await section('NETWORK');
     await user.click(await within(s).findByRole('button', { name: 'Join a Wi-Fi network' }));
     const dialog = await screen.findByRole('dialog');
@@ -107,7 +110,7 @@ describe('NETWORK (AP-3223…AP-3227)', () => {
   it('forgets a saved network once asked', async () => {
     const user = userEvent.setup();
     const { services, fake } = world('z13');
-    renderApp('/settings?tab=appliance', services);
+    renderApp('/settings?tab=network', services);
     const s = await section('NETWORK');
     await user.click(await within(s).findByRole('button', { name: 'Forget Office' }));
     const dialog = await screen.findByRole('dialog', { name: 'Forget “Office”?' });
@@ -118,22 +121,23 @@ describe('NETWORK (AP-3223…AP-3227)', () => {
     await waitFor(() => expect(within(s).queryByRole('button', { name: 'Forget Office' })).toBeNull());
   });
 
-  it('says why there is no Wi-Fi, and See hardware opens About at HARDWARE', async () => {
+  it('says why there is no Wi-Fi, and See hardware opens Voice and devices at HARDWARE', async () => {
     const user = userEvent.setup();
     const { services } = world('nodriver');
-    const { location } = renderApp('/settings?tab=appliance', services);
+    const { location, history } = renderApp('/settings?tab=network', services);
     const s = await section('NETWORK');
     expect(await within(s).findByText('This Wi-Fi card has no driver yet.')).toBeTruthy();
     expect(within(s).queryByRole('button', { name: 'Join a Wi-Fi network' })).toBeNull();
     await user.click(within(s).getByRole('button', { name: 'See hardware' }));
-    expect(location()).toContain('section=about');
+    await waitFor(() => expect(location()).toBe('/settings?tab=hardware'));
+    expect(history.location.hash.replace(/^#/, '')).toBe('hardware');
     const h = await section('HARDWARE');
     expect(await within(h).findAllByText('This Wi-Fi card has no driver yet.')).toBeTruthy();
   });
 
   it('is not there for a VM’s missing card as a problem, and not without a manager', async () => {
     const { services } = world('vm');
-    renderApp('/settings?tab=appliance', services);
+    renderApp('/settings?tab=network', services);
     const s = await section('NETWORK');
     expect(await within(s).findByText('No Wi-Fi card')).toBeTruthy();
     expect(within(s).queryByRole('button', { name: 'See hardware' })).toBeNull();
@@ -150,7 +154,7 @@ describe('Wi-Fi only (network-move-app.md)', () => {
       if (op === 'host.cable.set') ops.push(input);
       return call(op, input);
     };
-    renderApp('/settings?tab=appliance', services);
+    renderApp('/settings?tab=network', services);
     const s = await section('NETWORK');
     await user.click(await within(s).findByRole('button', { name: 'Use Wi-Fi only' }));
     const dialog = await screen.findByRole('dialog', { name: 'Use Wi-Fi only?' });
@@ -177,7 +181,7 @@ describe('Wi-Fi only (network-move-app.md)', () => {
   it('shows a refusal in the dialog', async () => {
     const user = userEvent.setup();
     const { services, fake } = world('z13');
-    renderApp('/settings?tab=appliance', services);
+    renderApp('/settings?tab=network', services);
     const s = await section('NETWORK');
     await user.click(await within(s).findByRole('button', { name: 'Use Wi-Fi only' }));
     const dialog = await screen.findByRole('dialog', { name: 'Use Wi-Fi only?' });
@@ -205,7 +209,7 @@ describe('HARDWARE (AP-3228…AP-3230)', () => {
     ) {
       clicks.push(this.download);
     });
-    renderApp('/settings?tab=appliance&section=about', services);
+    renderApp('/settings?tab=hardware', services);
     const h = await section('HARDWARE');
     expect(await within(h).findByText(/ROG Flow Z13/)).toBeTruthy();
     // Every part and its driver is folded.
@@ -229,7 +233,7 @@ describe('HARDWARE (AP-3228…AP-3230)', () => {
     let fail = true;
     const hardware = async () =>
       fail ? { hardware: null, reason: 'unavailable' as const } : { hardware: fakeHardware('vm') };
-    renderApp('/settings?tab=appliance&section=about', { ...services, hardware });
+    renderApp('/settings?tab=hardware', { ...services, hardware });
     const h = await section('HARDWARE');
     expect(await within(h).findByText('The hardware couldn’t be read right now.')).toBeTruthy();
     fail = false;
@@ -240,8 +244,8 @@ describe('HARDWARE (AP-3228…AP-3230)', () => {
 
 describe('without a machine', () => {
   it('shows neither section where there is no machine', async () => {
-    renderApp('/settings?tab=appliance', fixtureServices({ machine: false }));
-    await screen.findByRole('heading', { level: 2, name: 'AT A GLANCE' }, { timeout: 5000 });
+    renderApp('/settings?tab=network', fixtureServices({ machine: false }));
+    await screen.findByRole('heading', { level: 1, name: 'Network and access' }, { timeout: 5000 });
     expect(screen.queryByRole('heading', { level: 2, name: 'NETWORK' })).toBeNull();
   });
 });

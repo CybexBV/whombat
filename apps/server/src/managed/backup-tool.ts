@@ -29,7 +29,7 @@ export const WHOMBAT_BACKUP_TEXT = {
   notHere: 'Only in a turn for the person: their Whombat’s backups are theirs.',
   unavailable: 'This Whombat has no backup service (a development box): nothing to set up.',
   already: (where: string) =>
-    `It backs up to ${where} already. Moving its backups is the person’s, in Settings → This Whombat → Backups.`,
+    `It backs up to ${where} already. Moving its backups is the person’s, in Settings → Backups.`,
   unknown:
     'The backup service doesn’t say where backups go right now, so nothing was changed. Tell the person it isn’t answering and try again in a few minutes.',
 } as const;

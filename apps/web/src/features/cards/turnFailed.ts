@@ -21,5 +21,5 @@ export function retryFailureText(
  * sentence names. Every other code is fixed by waiting or trying again, so there is no link.
  */
 export function turnFailureFix(code: TurnFailureCode): { href: string; label: string } | null {
-  return code === 'signin' ? { href: '/settings?tab=agent&part=ai', label: 'See the AI sign-in' } : null;
+  return code === 'signin' ? { href: '/settings?tab=ai', label: 'See the AI sign-in' } : null;
 }

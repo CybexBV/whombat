@@ -55,11 +55,11 @@ describe('routing', () => {
   });
 
   it.each([
-    ['/settings/agent', '/settings?tab=agent'],
-    ['/settings/agent?part=keys&key=deploy', '/settings?tab=agent&part=may&key=deploy'],
-    ['/settings?tab=agent&part=skills', '/settings?tab=advanced&part=skills'],
-    ['/settings/agent?part=skills', '/settings?tab=advanced&part=skills'],
-    ['/skills', '/settings?tab=advanced&part=skills'],
+    ['/settings/agent', '/settings?tab=assistant'],
+    ['/settings/agent?part=keys&key=deploy', '/settings?tab=may&key=deploy'],
+    ['/settings?tab=agent&part=skills', '/settings?tab=skills'],
+    ['/settings/agent?part=skills', '/settings?tab=skills'],
+    ['/skills', '/settings?tab=skills'],
   ])('opens the agent’s address %s at %s (AP-4922, AP-4923, AP-5530)', async (url, to) => {
     const app = renderApp(url);
     await waitFor(() => expect(app.location()).toBe(to));
@@ -122,9 +122,9 @@ describe('burrow-less URLs (AP-360…AP-363)', () => {
 
   it.each([
     ['/burrow-hq', /^\/chat$/],
-    ['/burrow-hq/settings/agent?part=keys', /^\/settings\?tab=agent&part=may$/],
-    ['/burrow-hq/settings?tab=agent&part=may', /^\/settings\?tab=agent&part=may$/],
-    ['/burrow-hq/settings?tab=profile', /^\/settings\?part=profile$/],
+    ['/burrow-hq/settings/agent?part=keys', /^\/settings\?tab=may$/],
+    ['/burrow-hq/settings?tab=agent&part=may', /^\/settings\?tab=may$/],
+    ['/burrow-hq/settings?tab=profile', /^\/settings\?tab=profile$/],
   ])('opens %s burrow-less', async (url, expected) => {
     const app = renderApp(url);
     await waitFor(() => expect(app.location()).toMatch(expected));
@@ -141,8 +141,8 @@ describe('burrow-less URLs (AP-360…AP-363)', () => {
 
   it('switches with ?burrow= and takes it out of the address', async () => {
     const services = fixtureServices({ memberships: [HQ, SIDE] });
-    const app = renderApp('/settings?tab=agent&burrow=side-quest', services);
-    await waitFor(() => expect(app.location()).toBe('/settings?tab=agent'));
+    const app = renderApp('/settings?tab=assistant&burrow=side-quest', services);
+    await waitFor(() => expect(app.location()).toBe('/settings?tab=assistant'));
     expect(services.burrowMemory.get()).toBe('side-quest');
     await waitFor(() => expect(loaded(services, 'side-quest')).toBe(true));
   });

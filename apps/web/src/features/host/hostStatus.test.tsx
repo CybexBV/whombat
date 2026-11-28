@@ -1,5 +1,5 @@
 /**
- * Settings → This Whombat → “How it’s doing” (box-status.md AP-1137…AP-1146; Whombat BS-01, BS-08, BS-10): the first
+ * Settings → “How it’s doing” (box-status.md AP-1137…AP-1146; Whombat BS-01, BS-08, BS-10): the first
  * section with the range, the tiles, the charts (and their tables) and the disk; nothing on a
  * self-hosted server; the sentence when the manager doesn't answer. The agent's part of the disk and memory is its
  * containers (CT-1535, AP-5694).
@@ -47,10 +47,12 @@ describe('How it’s doing (BS-01, BS-10)', () => {
   it('shows the range, the live line, the tiles, the charts and the disk, and no tokens', async () => {
     const user = userEvent.setup();
     const manager = box();
-    renderApp('/settings?tab=appliance', world({ box: true, metrics: manager.load }));
+    renderApp('/settings?tab=status', world({ box: true, metrics: manager.load }));
     const s = await section();
-    // On This Whombat's Overview, before AT A GLANCE (this-whombat-sections.md AP-1223).
-    const labels = [...document.querySelectorAll('#settings-panel h2')].map((h) => h.textContent);
+    // On How it’s doing, before AT A GLANCE (this-whombat-sections.md AP-1223).
+    const labels = [...document.querySelectorAll('[data-settings-pane="status"] h2')].map(
+      (h) => h.textContent,
+    );
     expect(labels[0]).toBe('How it’s doing');
     expect(labels).toContain('AT A GLANCE');
     const range = within(s).getByRole('group', { name: 'Time range' });
@@ -76,7 +78,7 @@ describe('How it’s doing (BS-01, BS-10)', () => {
     expect(within(s).getByText('How busy the Whombat was, in percent of all 4 cores')).toBeTruthy();
     for (const name of ['Network speed', 'Data per day', 'Disk'])
       expect(within(s).getByRole('heading', { level: 3, name })).toBeTruthy();
-    // What the AI used is Spend's, in Settings → Advanced: not here too.
+    // What the AI used is Usage's: not here too.
     expect(within(s).queryByRole('heading', { level: 3, name: 'Tokens' })).toBeNull();
     // The disk's parts, largest first, then Free; the system disk under them.
     expect(text(s.querySelector('dl'))).toBe(
@@ -91,7 +93,7 @@ describe('How it’s doing (BS-01, BS-10)', () => {
 
   it('shows a chart as a table and back', async () => {
     const user = userEvent.setup();
-    renderApp('/settings?tab=appliance', world({ box: true, metrics: box().load }));
+    renderApp('/settings?tab=status', world({ box: true, metrics: box().load }));
     const s = await section();
     await user.click(await within(s).findByRole('button', { name: 'Show charts' }));
     await within(s).findByRole('heading', { level: 3, name: 'Processor' });
@@ -116,7 +118,7 @@ describe('How it’s doing (BS-01, BS-10)', () => {
       if (out.metrics) out.metrics.measuringSince = new Date(Date.now() - 3_600_000).toISOString();
       return out;
     };
-    renderApp('/settings?tab=appliance', world({ box: true, metrics: load }));
+    renderApp('/settings?tab=status', world({ box: true, metrics: load }));
     const s = await section();
     expect(
       await within(s).findByText(/^Measuring since \d\d:\d\d\. The charts fill in as time goes on\.$/),
@@ -124,7 +126,7 @@ describe('How it’s doing (BS-01, BS-10)', () => {
   });
 
   it('leaves the section out on a Whombat without a manager to ask', async () => {
-    renderApp('/settings?tab=appliance', world());
+    renderApp('/settings?tab=status', world());
     // The Overview is there, without How it’s doing.
     await screen.findByRole('heading', { level: 2, name: 'AT A GLANCE' });
     expect(screen.queryByRole('heading', { level: 2, name: 'How it’s doing' })).toBeNull();
@@ -132,7 +134,7 @@ describe('How it’s doing (BS-01, BS-10)', () => {
 
   it('says the measurements can’t be read when the manager doesn’t answer', async () => {
     const load: HostMetricsLoader = async () => ({ metrics: null, reason: 'unavailable' });
-    renderApp('/settings?tab=appliance', world({ metrics: load }));
+    renderApp('/settings?tab=status', world({ metrics: load }));
     const s = await section();
     expect(await within(s).findByText('The Whombat can’t read its measurements right now.')).toBeTruthy();
     expect(within(s).queryByRole('heading', { name: 'Disk' })).toBeNull();

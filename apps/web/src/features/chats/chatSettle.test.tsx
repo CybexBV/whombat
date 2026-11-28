@@ -311,7 +311,7 @@ describe('Settings → You → Profile → CHAT (AP-6156; chat-inbox-web.md)', (
   });
 });
 
-describe('This Whombat → About → VERSION (AP-6159)', () => {
+describe('Help and about → VERSION (AP-6159)', () => {
   const status = (hermes: { version: string } | null) =>
     ({
       claimed: true,
@@ -347,7 +347,7 @@ describe('This Whombat → About → VERSION (AP-6159)', () => {
 
   it('shows the Hermes Agent after Whombat with its version', async () => {
     vi.spyOn(sessionOps, 'applianceStatus').mockResolvedValue(status({ version: '0.24.1' }));
-    renderApp('/settings?tab=appliance&section=about', managed());
+    renderApp('/settings?tab=help', managed());
     const version = await screen.findByRole('region', { name: 'VERSION' });
     // The versions are under Technical details.
     await userEvent.click(within(version).getByRole('button', { name: 'Technical details' }));
@@ -360,7 +360,7 @@ describe('This Whombat → About → VERSION (AP-6159)', () => {
 
   it('says Not known yet until a runner has said', async () => {
     vi.spyOn(sessionOps, 'applianceStatus').mockResolvedValue(status(null));
-    renderApp('/settings?tab=appliance&section=about', managed());
+    renderApp('/settings?tab=help', managed());
     const version = await screen.findByRole('region', { name: 'VERSION' });
     // The versions are under Technical details.
     await userEvent.click(within(version).getByRole('button', { name: 'Technical details' }));

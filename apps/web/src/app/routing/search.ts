@@ -4,19 +4,13 @@
  */
 
 import {
-  type AdvancedPart,
-  type AgentGroupPart,
-  agentPartPlace,
   isAdvancedPart,
   isAgentGroupPart,
   isMovedAdvancedPart,
-  isYouPart,
-  type MovedAdvancedPart,
-  SETTINGS_GROUPS,
-  type SettingsGroup,
-  type SettingsPlace,
-  whombatSectionPlace,
-  type YouPart,
+  isSettingsDetail,
+  isSettingsPageId,
+  olderSettingsPlace,
+  type SettingsPageId,
 } from '@whombat/client';
 import {
   AuditActorFilter,
@@ -31,8 +25,8 @@ import {
   normalizeFilesFolder,
   SearchFilter,
 } from '@whombat/core';
-import { type AgentPart, validateAgentKey, validateAgentPart } from '../../features/agent/parts';
-import { type ScreenPart, validateScreenPart } from '../../features/desk/screenTab';
+import { validateAgentKey, validateAgentPart } from '../../features/agent/parts';
+import { validateScreenPart } from '../../features/desk/screenTab';
 import { parseSearchFilters, type SearchFilterValues } from '../../features/search/searchFilters';
 
 type Raw = Record<string, unknown>;
@@ -161,24 +155,25 @@ export function validateBranchSearch(raw: Raw): BranchSearch {
 }
 
 /**
- * Settings' pages, the tabs (settings-groups.md, sidebar-tabs.md; `@whombat/client`'s `SETTINGS_GROUPS`): You (no
- * `?tab=`), the assistant (`agent`), Connections (`connections`), This Whombat (`appliance`), News and weather
- * (`news`) and Advanced (`advanced`), and Often used's Phone app (`phone`; settings-phone-link.md SPL-23).
+ * Settings' pages (docs/decisions/settings-pages.md; `@whombat/client`'s `settingsPages`): a page is
+ * `/settings?tab=<page>`, a detail page on it `&part=<detail>`, and `/settings` alone the list. Screens keeps its own
+ * parts and screens (`&part=`, `&screen=`), What {Name} may do its key row (`&key=`), Backups the bring back's steps
+ * (`&finish=`, `&restore=`). `?tab=advanced&part=spend` stays Usage's address.
  */
-export type SettingsTab = SettingsGroup | 'phone';
-
-export const SETTINGS_TABS: readonly SettingsTab[] = [...SETTINGS_GROUPS, 'phone'];
+export type { SettingsPageId };
 
 /**
- * Tabs Settings had before, still taken from old links and redirected (SS-02): `profile`, `general`, `about`,
- * `notifications`, `usage`, `spend`, `repos` (and `dev`), `feedback`, `devices`, `packs`, `skills`, `ai` and `screen`;
- * `vault` goes to `/vault` (AP-671). `connections` is a tab again, but its pages (`&connection=`) still move.
+ * Tabs Settings had before, still taken from old links and redirected: the groups (`you`, `agent`, `appliance`,
+ * `advanced`), Often used's `phone`, and the tabs before them. `vault` goes to `/vault`.
  */
 export type LegacySettingsTab =
-  | 'profile'
+  | 'you'
+  | 'agent'
+  | 'appliance'
+  | 'advanced'
+  | 'phone'
   | 'general'
   | 'about'
-  | 'notifications'
   | 'usage'
   | 'spend'
   | 'repos'
@@ -186,16 +181,17 @@ export type LegacySettingsTab =
   | 'feedback'
   | 'devices'
   | 'packs'
-  | 'skills'
-  | 'ai'
   | 'screen'
   | 'vault';
 
 const LEGACY_SETTINGS_TABS: readonly LegacySettingsTab[] = [
-  'profile',
+  'you',
+  'agent',
+  'appliance',
+  'advanced',
+  'phone',
   'general',
   'about',
-  'notifications',
   'usage',
   'spend',
   'repos',
@@ -203,8 +199,6 @@ const LEGACY_SETTINGS_TABS: readonly LegacySettingsTab[] = [
   'feedback',
   'devices',
   'packs',
-  'skills',
-  'ai',
   'screen',
   'vault',
 ];
@@ -218,8 +212,7 @@ export type ConnectionPage = ConnectorProvider | 'github' | 'feedback';
 /**
  * Any page of the connections (`&connection=`): a builtin's, a catalog entry's connect page (`homeassistant`,
  * connections-catalog.md CX-71, AP-758) — with `&id=con_…` one of its connections (CX-72) — or Add a connection
- * (`add`, connections-redesign.md AP-1157). They open on the Connections page (`/connections?connection=…`);
- * GitHub's and Website feedback's are Settings → Advanced's.
+ * (`add`, connections-redesign.md AP-1157). They open on the Connections page (`/connections?connection=…`).
  */
 export type ConnectionsPage = ConnectionPage | 'add' | (string & {});
 
@@ -237,30 +230,47 @@ function catalogId(value: unknown): string | undefined {
   return typeof value === 'string' && catalogEntry(value) ? value : undefined;
 }
 
-/** `&part=` of every tab, and of the old ones until they are redirected. */
-export type SettingsPart =
-  | YouPart
-  | Exclude<AgentGroupPart, 'profile'>
-  | AdvancedPart
-  | MovedAdvancedPart
-  | Exclude<AgentPart, 'profile'>
-  | 'skills'
-  | Exclude<ScreenPart, 'shows'>;
+/** The parts of the groups before (You's, the assistant's, Advanced's), taken only until they are redirected. */
+const OLD_YOU_PARTS: readonly string[] = ['profile', 'notifications', 'devices', 'links', 'prompts'];
+
+/** `&part=` as the tab reads it: a page's detail, a Screens part, or an old group's part until it is redirected. */
+function settingsPart(tab: SettingsSearch['tab'], section: unknown, raw: unknown): string | undefined {
+  if (isSettingsPageId(tab)) {
+    if (tab === 'screens') return validateScreenPart(raw);
+    return isSettingsDetail(tab, raw) ? raw : undefined;
+  }
+  switch (tab) {
+    case undefined:
+      return typeof raw === 'string' && OLD_YOU_PARTS.includes(raw) ? raw : undefined;
+    case 'agent':
+      if (raw === 'skills') return 'skills';
+      return isAgentGroupPart(raw) && raw !== 'profile' ? raw : validateAgentPart(raw);
+    case 'advanced':
+      // A page that moved out of Advanced, until it is redirected to where it is now.
+      if (isMovedAdvancedPart(raw)) return raw;
+      return isAdvancedPart(raw) ? raw : undefined;
+    case 'screen':
+      return validateScreenPart(raw);
+    case 'appliance':
+      return section === 'screen' ? validateScreenPart(raw) : undefined;
+    default:
+      return undefined;
+  }
+}
 
 /**
- * Settings: `?tab=` one of the four (You without one), an old tab until it is redirected (SS-02).
- * A sign-in elsewhere comes back with `?connected=google` or `?connect_error=<code>` (docs/decisions/connectors.md
- * CN-04), redirected to the Connections page with it.
+ * Settings' search. A sign-in elsewhere comes back with `?connected=google` or `?connect_error=<code>`
+ * (docs/decisions/connectors.md CN-04), redirected to the Connections page with it.
  */
 export interface SettingsSearch {
-  tab?: Exclude<SettingsTab, 'you'> | LegacySettingsTab;
+  tab?: SettingsPageId | LegacySettingsTab;
   /** Google's or Microsoft's `connected=google`; a catalog entry's after its sign-in (`connected=homeassistant`, CX-15). */
   connected?: string;
   /** Google's codes, and a catalog sign-in's (`ConnectionConnectError`, CT-269). */
   connect_error?: ConnectErrorCode | ConnectionConnectError;
   /** Only to carry an open entry to `/vault` (`?tab=vault&entry=vlt_…`, AP-111, AP-671). */
   entry?: string;
-  /** The old Connections tab's page (`?tab=connections&connection=github`, AP-673, SS-05), redirected. */
+  /** A Connections page (`?tab=connections&connection=github`, AP-673, SS-05), redirected to `/connections`. */
   connection?: ConnectionsPage;
   /** One catalog connection (`&connection=homeassistant&id=con_…`, CX-72, AP-758). */
   id?: string;
@@ -278,17 +288,16 @@ export interface SettingsSearch {
    * first scan; Whombat desk-found.md DF-05, AP-3801). Taken alone or with `connection=add`; another page wins.
    */
   found?: true;
-  /** This Whombat: the part that is open (`?tab=appliance&section=backups`, AP-1221); the Overview without. */
-  section?: Exclude<WhombatTabPart, 'overview'> | 'devices' | 'access';
+  /** The old This Whombat's part (`?tab=appliance&section=backups`), until it is redirected. */
+  section?: 'backups' | 'screen' | 'about' | 'devices' | 'access';
   /**
-   * The part of the tab that is open (`?part=notifications`, `?tab=agent&part=may`, `?tab=advanced&part=model`); the
-   * first without (Advanced: its list). An old Agent or Advanced part (`?tab=agent&part=keys`) until it is redirected. This
-   * Whombat → Screen's part (`?tab=appliance&section=screen&part=lock`); What it shows without.
+   * A page's detail page (`?tab=assistant&part=memory`), a Screens part (`?tab=screens&part=lock`), or an old group's
+   * part (`?part=notifications`, `?tab=agent&part=may`) until it is redirected.
    */
-  part?: SettingsPart;
-  /** What it may do → KEYS: a key row to show (`&key=deploy`, a skill's “Turn on …” link, AP-250). */
+  part?: string;
+  /** What {Name} may do: a key row to show (`&key=deploy`, a skill's “Turn on …” link, AP-250). */
   key?: string;
-  /** Screens: a screen's own page (`?tab=appliance&section=screen&screen=scr_…`, AP-5941); the list without. */
+  /** Screens: a screen's own page (`?tab=screens&screen=scr_…`, AP-5941); the list without. */
   screen?: string;
   /**
    * Backups: bringing a Whombat back, where it stands (the Inbox's Finish, `&finish=restore`, and Try again,
@@ -298,47 +307,17 @@ export interface SettingsSearch {
   restore?: 'again';
 }
 
-/** This Whombat's parts on the web: the Overview, Backups, the box's screen and About. */
-export type WhombatTabPart = 'overview' | 'backups' | 'screen' | 'about';
-const WHOMBAT_TAB_PARTS: readonly WhombatTabPart[] = ['overview', 'backups', 'screen', 'about'];
+const OLD_WHOMBAT_SECTIONS: readonly string[] = ['backups', 'screen', 'about', 'devices', 'access'];
 
 /** A screen's id as Settings → Screens names it (the contract's `DESK_SCREEN_ID_RE`). */
 const SCREEN_ID = /^(box|out_[a-z0-9-]{1,40}|scr_[A-Za-z0-9_-]{8,40})$/;
 
-/** `&part=` as the tab reads it. */
-function settingsPart(tab: SettingsSearch['tab'], section: unknown, raw: unknown): SettingsPart | undefined {
-  switch (tab) {
-    case undefined:
-      // Profile stays named: without a part `/settings` is the home.
-      return isYouPart(raw) ? raw : undefined;
-    case 'notifications':
-    case 'devices':
-      return isYouPart(raw) && raw !== 'profile' ? raw : undefined;
-    case 'agent':
-      if (raw === 'skills') return 'skills';
-      return isAgentGroupPart(raw) && raw !== 'profile' ? raw : validateAgentPart(raw);
-    case 'advanced':
-      // A page that moved out of Advanced, until it is redirected to where it is now.
-      if (isMovedAdvancedPart(raw)) return raw;
-      return isAdvancedPart(raw) ? raw : undefined;
-    case 'screen':
-      return validateScreenPart(raw);
-    case 'appliance':
-      return section === 'screen' ? validateScreenPart(raw) : undefined;
-    default:
-      return undefined;
-  }
-}
-
 export function validateSettingsSearch(raw: Raw): SettingsSearch {
   const asked = raw.tab;
   const tab =
-    asked === 'you'
-      ? undefined
-      : (SETTINGS_TABS as readonly unknown[]).includes(asked) ||
-          (LEGACY_SETTINGS_TABS as readonly unknown[]).includes(asked)
-        ? (asked as Exclude<SettingsTab, 'you'> | LegacySettingsTab)
-        : undefined;
+    isSettingsPageId(asked) || (LEGACY_SETTINGS_TABS as readonly unknown[]).includes(asked)
+      ? (asked as SettingsPageId | LegacySettingsTab)
+      : undefined;
   const error = ConnectErrorCode.or(ConnectionConnectError).safeParse(raw.connect_error);
   // A catalog sign-in comes back with `connected=<catalogId>&connection=<con_…>` (CT-269): the connection's id may stand
   // where the page is, or next to it when the return path kept the page (AP-758).
@@ -355,63 +334,51 @@ export function validateSettingsSearch(raw: Raw): SettingsSearch {
     tab === 'connections' && flag(raw.found) && (returnedTo ?? 'add') === 'add' ? true : undefined;
   const open = found ? 'add' : returnedTo;
   const section =
-    tab === 'appliance'
-      ? raw.section === 'devices' || raw.section === 'access'
-        ? raw.section
-        : (WHOMBAT_TAB_PARTS as readonly unknown[]).includes(raw.section) && raw.section !== 'overview'
-          ? (raw.section as Exclude<WhombatTabPart, 'overview'>)
-          : undefined
+    tab === 'appliance' && OLD_WHOMBAT_SECTIONS.includes(raw.section as string)
+      ? (raw.section as SettingsSearch['section'])
       : undefined;
   const part = settingsPart(tab, section, raw.part);
-  const screens = tab === 'screen' || (tab === 'appliance' && section === 'screen');
+  const screens = tab === 'screens' || tab === 'screen' || (tab === 'appliance' && section === 'screen');
+  const backups = tab === 'backups' || section === 'backups';
+  const keyed =
+    tab === 'may' ||
+    (tab === 'agent' && (part === 'keys' || part === 'may')) ||
+    (tab === 'advanced' && part === 'keys');
+  const catalogPage = tab === 'connections' && open && open !== 'add' && !isBuiltinPage(open);
   return clean({
     tab,
     connected,
     connect_error: error.success ? error.data : undefined,
     entry: tab === 'vault' ? id(raw.entry, 'vlt_') : undefined,
     connection: tab === 'connections' ? open : undefined,
-    id: tab === 'connections' && open && open !== 'add' && !isBuiltinPage(open) ? connectionId : undefined,
-    url:
-      tab === 'connections' && open && open !== 'add' && !isBuiltinPage(open) && !connectionId
-        ? address(raw.url)
-        : undefined,
-    access:
-      tab === 'connections' && open && open !== 'add' && !isBuiltinPage(open) && !connectionId
-        ? (connectAccessOf(raw.access) ?? undefined)
-        : undefined,
-    returnTo:
-      tab === 'connections' && open && open !== 'add' && !isBuiltinPage(open)
-        ? (connectReturnPathOf(raw.returnTo) ?? undefined)
-        : undefined,
+    id: catalogPage ? connectionId : undefined,
+    url: catalogPage && !connectionId ? address(raw.url) : undefined,
+    access: catalogPage && !connectionId ? (connectAccessOf(raw.access) ?? undefined) : undefined,
+    returnTo: catalogPage ? (connectReturnPathOf(raw.returnTo) ?? undefined) : undefined,
     found,
     section,
     part,
-    key:
-      (tab === 'agent' && (part === 'keys' || part === 'may')) || (tab === 'advanced' && part === 'keys')
-        ? validateAgentKey(raw.key)
-        : undefined,
+    key: keyed ? validateAgentKey(raw.key) : undefined,
     screen: screens && typeof raw.screen === 'string' && SCREEN_ID.test(raw.screen) ? raw.screen : undefined,
-    finish: section === 'backups' && raw.finish === 'restore' ? 'restore' : undefined,
-    restore: section === 'backups' && raw.restore === 'again' ? 'again' : undefined,
+    finish: backups && raw.finish === 'restore' ? 'restore' : undefined,
+    restore: backups && raw.restore === 'again' ? 'again' : undefined,
   });
 }
 
-/** The tab Settings shows for `?tab=`: one of the five; You without one (an old tab is redirected first, SS-02). */
-export function currentSettingsTab(tab: SettingsSearch['tab']): SettingsTab {
-  return tab && (SETTINGS_TABS as readonly string[]).includes(tab) ? (tab as SettingsTab) : 'you';
+/** The page Settings shows for `?tab=`, or null for the list alone (an old tab is redirected first). */
+export function currentSettingsPage(tab: SettingsSearch['tab']): SettingsPageId | null {
+  return isSettingsPageId(tab) ? tab : null;
 }
 
-/** This Whombat's part for `&section=`: the Overview without one. */
-export function currentWhombatPart(section: SettingsSearch['section']): WhombatTabPart {
-  return section && (WHOMBAT_TAB_PARTS as readonly string[]).includes(section)
-    ? (section as WhombatTabPart)
-    : 'overview';
+/** Usage's address, a place of its own that kept Advanced's old Spend address (the shell links to it). */
+export function isUsageAddress(search: SettingsSearch): boolean {
+  return search.tab === 'advanced' && search.part === 'spend';
 }
 
 /** The local network switch's place on What the assistant may do: the Vault's line and old addresses land there. */
 export const LOCAL_NETWORK_ANCHOR = 'local-network';
 
-/** Where an old Settings address goes (SS-02): a path, its search and hash. */
+/** Where an old Settings address goes: a path, its search and hash. */
 export interface SettingsRedirect {
   to: '/settings' | '/vault' | '/connections' | '/automations';
   /** A flag is the number 1, so the address reads `found=1` (a string “1” would be written `found="1"`). */
@@ -420,68 +387,60 @@ export interface SettingsRedirect {
 }
 
 /**
- * The new address of an old Settings link (SS-02), or null when it is current. The tabs before the four groups:
- * Profile is You, Notifications and Devices You's parts, About you and Notes the assistant's Memory, AI its AI sign-in
- * (`#clients` and `#spend` Advanced's), Skills and Spend Advanced's pages, GitHub and Website feedback connections,
- * Screen a part of This Whombat; This Whombat's Devices is You's and the assistant's access its What it may do, and its
- * About's place and news (`#place`, `#news`) are News and weather's; the old
- * Agent parts (model, what runs, spend) Advanced's, its keys What it may do. The Connections tab's pages open on the
- * Connections page's address (Add a connection, a catalog entry's page, GitHub, Google, Microsoft, Email, Website
- * feedback). Advanced's pages that moved go where they are now. The route redirects with
- * `replace`.
+ * The new address of an older Settings link, or null when it is current. Settings' own older addresses (the groups,
+ * their parts and sections, Advanced, Often used's Phone app, the tabs before them) land on their page through
+ * `olderSettingsPlace`, their place in it (`#tailscale`), a key row, a Screens part and the bring back's steps kept.
+ * What isn't Settings' own goes where it is now: the Connections tab's pages and a sign-in coming back to the
+ * Connections page, GitHub and Website feedback to their connection, the Vault to its page, the assistant's schedules
+ * to Automations, and Spend to Usage. The route redirects with `replace`.
  */
-export function settingsRedirect(search: SettingsSearch, hash = ''): SettingsRedirect | null {
+export function settingsRedirect(search: SettingsSearch, hashIn = ''): SettingsRedirect | null {
+  const hash = hashIn.replace(/^#/, '');
   const keep = (rest: Record<string, string | number | undefined>) =>
     Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined)) as Record<
       string,
       string | number
     >;
   const outcome = keep({ connected: search.connected, connect_error: search.connect_error });
-  // You's first part is named, since `/settings` alone is the home (final-settings-vault-files-usage.md).
-  const at = (place: SettingsPlace, extra: Record<string, string | undefined> = {}): SettingsRedirect => ({
+  const sent = Object.keys(outcome).length > 0;
+  const usage: SettingsRedirect = { to: '/settings', search: { tab: 'advanced', part: 'spend' } };
+  const at = (page: SettingsPageId, part?: string, at?: string): SettingsRedirect => ({
     to: '/settings',
     search: keep({
-      tab: place.group === 'you' ? undefined : place.group,
-      part: place.part ?? (place.group === 'you' ? 'profile' : undefined),
-      ...extra,
+      tab: page,
+      part,
+      // What it may do keeps the key row to show; Screens its part and screen; Backups the bring back's steps.
+      key: page === 'may' ? search.key : undefined,
+      ...(page === 'screens' && !part ? { part: search.part, screen: search.screen } : {}),
+      finish: page === 'backups' ? search.finish : undefined,
+      restore: page === 'backups' ? search.restore : undefined,
     }),
-    ...(place.hash ? { hash: place.hash } : {}),
+    ...(at ? { hash: at } : {}),
   });
-  const withHash = (hashOf: string) => (hashOf ? { hash: hashOf } : {});
-  const sent = Object.keys(outcome).length > 0;
+  // What isn't Settings' own, and the special cases older Settings addresses had.
   switch (search.tab) {
     case 'profile':
     case 'general':
       if (sent) return { to: '/connections', search: { connection: 'google', ...outcome } };
-      return hash === 'about-you' ? at({ group: 'agent', part: 'memory' }) : at({ group: 'you' });
-    case 'about':
-      return at({ group: 'agent', part: 'memory' });
-    case 'notifications':
-      return at({ group: 'you', part: 'notifications' });
-    case 'devices':
-      return { ...at({ group: 'you', part: 'devices' }), ...withHash(hash) };
-    case 'usage':
-      return at({ group: 'agent', part: 'ai' });
+      if (hash === 'about-you') return at('assistant', 'memory');
+      break;
+    case 'ai':
+      // The older AI tab's `#clients` still opens what is on this Whombat (the shell's “Set up AI provider”), its
+      // `#spend` Usage; on AI and model's own detail page the place stays.
+      if (search.part) break;
+      if (hash === 'clients') return at('ai', 'machine', 'clients');
+      if (hash === 'spend') return usage;
+      break;
     case 'spend':
-      return at({ group: 'advanced', part: 'spend' });
+      return usage;
     case 'repos':
     case 'dev':
       return { to: '/connections', search: { connection: 'github' } };
     case 'feedback':
       return { to: '/connections', search: { connection: 'feedback' } };
-    case 'packs':
-    case 'skills':
-      return { ...at({ group: 'advanced', part: 'skills' }), ...withHash(hash) };
-    case 'ai':
-      // `#clients` still opens what is on this Whombat (the shell's “Set up AI provider”).
-      if (hash === 'clients') return at({ group: 'advanced', part: 'ai', hash: 'clients' });
-      if (hash === 'spend') return at({ group: 'advanced', part: 'spend' });
-      return at({ group: 'agent', part: 'ai' });
-    case 'screen':
-      return at({ group: 'appliance' }, { section: 'screen', part: search.part, screen: search.screen });
     case 'connections': {
       const page = search.connection;
-      // The tab itself is current: the restore's “Open Connections” lands on NEEDS YOU (`#connections-needs`).
+      // The page itself is current: the restore's “Open Connections” lands on NEEDS YOU (`#connections-needs`).
       if (!page && !sent) return null;
       return {
         to: '/connections',
@@ -496,62 +455,38 @@ export function settingsRedirect(search: SettingsSearch, hash = ''): SettingsRed
         }),
       };
     }
-    case 'appliance': {
-      if (hash === 'screen') return at({ group: 'appliance' }, { section: 'screen' });
-      // Where this Whombat is and the news it reads left About for a page of their own.
-      if (hash === 'place' || hash === 'news') return at({ group: 'news', hash });
-      const moved = whombatSectionPlace(search.section ?? (hash === 'devices' ? 'devices' : undefined));
-      return moved ? { ...at(moved), ...withHash(hash === 'devices' ? '' : hash) } : null;
-    }
+    case 'appliance':
+      // Where this Whombat is and the news it reads, and its devices, had moved before.
+      if (hash === 'place' || hash === 'news') return at('news', undefined, hash);
+      if (hash === 'devices') return at('security');
+      break;
     case 'advanced':
       switch (search.part) {
-        // Advanced's old list of every connection is the Connections group.
-        case 'accounts':
-          return { ...at({ group: 'connections' }), ...withHash(hash) };
-        // The keys and the commands always allowed, and the home network ranges under the local network switch.
-        case 'keys':
-          return at({ group: 'agent', part: 'may' }, { key: search.key });
-        case 'network':
-          return { ...at({ group: 'agent', part: 'may' }), hash: LOCAL_NETWORK_ANCHOR };
+        case 'spend':
+          return null;
         // The assistant's own schedules are listed with the automations.
         case 'schedules':
           return { to: '/automations', search: {} };
         case 'github':
         case 'feedback':
           return { to: '/connections', search: { connection: search.part } };
-        default:
-          return null;
       }
-    case 'agent': {
-      const place = agentPartPlace(search.part);
-      // A part of its own stays; Notes is in Memory now.
-      if (place.group === 'agent' && place.part === search.part) return null;
-      return { ...at(place, { key: search.key }), ...withHash(hash) };
-    }
+      break;
+    case 'agent':
+      if (search.part === 'schedules') return { to: '/automations', search: {} };
+      if (search.part === 'spend') return usage;
+      break;
     case 'vault':
       return { to: '/vault', search: keep({ entry: search.entry }) };
     case undefined:
-      if (hash === 'ai-provider') return at({ group: 'agent', part: 'ai' });
-      if (hash === 'about-you') return at({ group: 'agent', part: 'memory' });
-      return null;
-    default:
-      return null;
+      if (hash === 'ai-provider') return at('ai');
+      if (hash === 'about-you') return at('assistant', 'memory');
+      break;
   }
-}
-
-/**
- * Whether `/settings` opens its home (Often used and the five groups): nothing after it — no group, part, section,
- * place in the page or a sign-in coming back. Every older “You” address names its part.
- */
-export function settingsHome(search: SettingsSearch, hash = ''): boolean {
-  return (
-    !search.tab &&
-    !search.part &&
-    !search.section &&
-    !search.connected &&
-    !search.connect_error &&
-    hash.replace(/^#/, '') === ''
-  );
+  const place = olderSettingsPlace({ tab: search.tab, part: search.part, section: search.section, hash });
+  if (place === null) return null;
+  if (place === 'home') return { to: '/settings', search: {} };
+  return at(place.page, place.part, place.hash);
 }
 
 /**

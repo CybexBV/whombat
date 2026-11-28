@@ -46,7 +46,7 @@ references are mapped by that handoff to the screens they cover.
   carried, so a runner that stopped or a lost removal can't keep one open (`docs/decisions/net-openings.md`).
 - **The container engine** is the appliance's rootless Podman with Docker's API, as its own user; the agent's
   commands get it as `DOCKER_HOST`. What the agent keeps running is a container labelled `whombat.service=1` with a
-  port in 20000–20099 (at most five, private networks only), which the person can stop in Settings → Advanced →
+  port in 20000–20099 (at most five, private networks only), which the person can stop in Settings → How it’s doing →
   Running (`apps/server/src/agent-services/`).
 - **`whombat` CLI** (`apps/cli`) is the runtime bundle's `bin/whombat`, run by the appliance's update helper:
   `schema-check`, `migrate` and `version`.
@@ -176,7 +176,7 @@ a full set. The certificate watch judges every served host; Cloudflare's two cer
   tokens or magic links. Signing out of the box's web page closes its session and deletes the browser's personal
   endpoint key from IndexedDB; other box tabs close their sessions too. Its separately enrolled screen key stays.
   A tablet or computer the person makes a screen (`managed/display.ts`: it shows six letters,
-  the person types them in Settings → This Whombat → Screens) is enrolled as a `display`: its sessions act for no account, resolve
+  the person types them in Settings → Screens) is enrolled as a `display`: its sessions act for no account, resolve
   only the `screen` channel (its own state, lock and pictures), follow no topics and open no streams but its pictures;
   it is none of the person's devices, and removing it revokes its key and deletes its screen in one commit.
 - **Requests** go through an allowlisted dispatcher (`managed/dispatcher.ts`) into the handlers in-process (the
@@ -349,7 +349,7 @@ a full set. The certificate watch judges every served host; Cloudflare's two cer
   (`apps/server/src/desk/`) is the box's own display: a glance, the person's asks, talking to the agent. The glance is
   the calm glance: the runtime gathers what's true (Home's asks and looks, the work, the fleet, the connections'
   activity, what's coming up: `desk/calm-sources.ts`) and core's planner (`deskCalmFor`, `domain/desk-calm.ts`) decides
-  what shows from the person's choices (`DeskSettings.show`, set in Settings → This Whombat → Screen, which previews it with
+  what shows from the person's choices (`DeskSettings.show`, set in Settings → Screens, which previews it with
   `desk.preview`); the console draws `DeskGlance.calm`. The glance reads each widget's newest point only, and it and
   Home's overview read what their parts share once per request (`homeReads`, the registry sources' `SourceCtx.reads`). The box learns its own name from the app (`desk.setName`).
   Every screen is a grid of widgets the person arranges ([desk-display.md](docs/decisions/desk-display.md)):
@@ -611,7 +611,7 @@ keys and the first ready provider. Its first message in the person's Chat is the
 the network scan found, a button each, with mail as its reply (and the scan's finds as a later reply when it finished
 after the welcome); the claim's own last step signs the person in to ChatGPT or Claude
 ([first-day.md](docs/decisions/first-day.md)). The person changes its name and face, its AI sign-in and memory in
-Settings under its name (its keys in What it may do), its model and effort in Settings → Advanced, and its schedules in
+Settings under its name (its keys in What it may do), its model and effort in Settings → AI and model, and its schedules in
 Automations. Code finds it by kind
 (`loadAgentRow`). See [one agent](docs/decisions/one-agent.md) and
 [one person](docs/decisions/one-person.md).
@@ -847,7 +847,7 @@ Automations. Code finds it by kind
   scan and install policy decide) and what the agent learns, all in the profile's one `skills/` folder. Whombat ships
   one of its own, outside that folder: the plugin registers `whombat:settings` (`whombat_hermes/skills/settings`,
   read-only), written from the settings map by `pnpm assistant-settings:gen`. Whombat's own bookkeeping (what is switched off, who changed what) is `skills/.whombat/skills.json`; a turn's
-  `config.yaml` lists the switched-off names. Settings → Advanced → Skills reads and changes them through the runner's steps
+  `config.yaml` lists the switched-off names. Settings → Skills and prompts reads and changes them through the runner's steps
   (`apps/server/src/skills/`). [hermes-skills.md](docs/decisions/hermes-skills.md)
 
 ## Automations (`apps/server/src/automations/`)
@@ -1120,7 +1120,7 @@ own, reads the copy from control's public `GET /v1/shares/<id>` and opens it in 
 link (its key sealed with the custody key) and goes through the pipeline: `share_create`, then the call to control,
 then `share_published` (or `share_discard`); stopping is `share_stop` and, once control deleted the copy,
 `share_stop_done`. A five-minute round deletes again what control didn't take yet, stops links of deleted threads and
-drops rows whose copy never reached control. Links work 7 days unless the person picks otherwise; Settings → You →
+drops rows whose copy never reached control. Links work 7 days unless the person picks otherwise; Settings →
 Shared links lists them with how often control served each. The assistant's `share_link` always asks first. Reasons:
 [share-links.md](docs/decisions/share-links.md).
 
@@ -1170,7 +1170,7 @@ otherwise does as control does. Reasons:
 
 ## The person's prompts (`apps/server/src/prompts/`)
 
-The person keeps words they use again and again under a title; Chat offers them after `/` and Settings → You → Prompts
+The person keeps words they use again and again under a title; Chat offers them after `/` and Settings → Skills and prompts
 lists them (`api.prompts.*`). Whombat's shipped prompts are `STARTER_PROMPTS` in `@whombat/core`; the `prompts`
 table holds one row per prompt of the person's own and one per shipped prompt they changed, removed (`hidden`) or ran,
 whose null title or words follow the shipped ones (`prompts/view.ts` reads them together). Keeping, changing, removing
@@ -2255,22 +2255,22 @@ Ask {assistant}; [plain-words.md](docs/decisions/plain-words.md)). An error reac
 sentence, its raw words under More detail where there is room. Schedules are said in words (`cronWords` in
 `@whombat/core`), never as cron or in the Whombat's own time zone, and dates are day first.
 
-Settings opens on a home, the same on the web and the phone: Often used (Notifications, Theme, and on the web Phone app,
-the QR sign-in at `/settings?tab=phone` that You → Devices' Add a phone also opens; `/mobile` keeps a page of its own
-in the sign-in frame only where no Whombat is open), then seven groups —
-You (profile, notifications, devices), the assistant by its name (name and face, the AI sign-in, memory with its notes,
-and what it may do — every permission by thing in the words Just watch · Ask me first · Go ahead), Connections (what
-this Whombat is signed in to: what needs you, accounts, apps and services; `@whombat/client/connections`
-`settingsList.ts`), This Whombat (overview, backups, About), News and weather (where it is and the
-news sources it reads, in order, with suggestions by country and topic and an OPML import; where the Whombat answers
-them), Screens (where it has a screen) and Advanced, a folded list of the expert pages (the model, the AI programs, what runs, skills, the audit log and signing
-keys, diagnostics); each group is a page of its own. What the assistant may do holds its keys, the commands always
-allowed (folded) and, while the local network is closed to it, the home networks it may reach. On both, a home row says how things are
-where it can (This Whombat's what needs you there, the web's Phone app which phone is in). The groups, their parts, the home's
-rows and Advanced's rows are `@whombat/client`'s (`settingsGroups.ts`, `agentPermissions.ts`); on the web `/settings`
-alone is the home, each group is `?tab=` with its `&part=` (You has no tab and names its part, This Whombat's
-`&section=`), and every older Settings address is redirected to where its content went (`routing/search.ts`
-`settingsRedirect`). The Spend report is Usage, a page of its own without Settings' frame that nothing on the web links to (the words `@whombat/client` `usageView`).
+Settings is one list of pages, the same on the web and the phone (`@whombat/client` `settingsPages.ts`): a search
+field that matches each page's name, line and terms (older names among them), what needs you (each row opening the
+page that fixes it), then four headings — You (Profile, Notifications, Look and language, Sign-in and security), the
+assistant by its name ({Name}, AI and model, What {Name} may do, Skills and prompts), Connected (Connections, Shared
+links on a box) and This Whombat (How it’s doing, Network and access, Backups, Updates, Screens where it has one, Voice
+and devices, News and weather where it answers them, Help and about). Each setting is on one page; a page is sections you
+scroll, with expert options folded under More options and a large editor opened from a chevron row as a detail page
+(Phone app, the audit log, Memory, Looks ahead, Council, AI on this Whombat, Running). What the assistant may do holds
+every permission by thing in the words Just watch · Ask me first · Go ahead, its keys, the commands always allowed
+(folded) and, while the local network is closed to it, the home networks it may reach. On the web a page is
+`/settings?tab=<page>` with `&part=<detail>`; on a wide screen the list sits beside the page (`/settings` alone shows
+Profile), at a phone's width `/settings` is the list (`features/settings/SettingsList.tsx`, `SettingsPages.tsx`,
+`WhombatPages.tsx`); every older Settings address is redirected to its page (`routing/search.ts` `settingsRedirect`,
+`olderSettingsPlace`), while the server's links and the assistant's settings map keep their older form so older apps
+open them. The phone's Settings tab is the list and each row opens its screen (`apps/mobile/src/settings/pages.ts`).
+The Spend report is Usage, a page of its own without Settings' frame, linked from AI and model (the words `@whombat/client` `usageView`).
 Vault, Files and Usage share the home's look (`features/settings/Place.tsx`, the phone's `ui/place.tsx`). Adding a connection
 and a connection's own pages live at `/connections?connection=…`. Search's developer kinds and
 settling on a merge show only where GitHub or website feedback is connected

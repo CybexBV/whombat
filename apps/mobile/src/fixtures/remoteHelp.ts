@@ -6,7 +6,7 @@
  * as it would. With a passkey you confirm with the demo's own authenticator, which signs the challenge it is
  * given as the fake reads it (nothing is asked of Android's passkeys: the demo Whombat isn't a real relying party).
  *
- * Settings → This Whombat takes `?help=<state>` in the demo world (`whombat://settings/whombat?help=customer`) to start
+ * Settings → Help and about takes `?help=<state>` in the demo world (`whombat://settings/help?help=customer`) to start
  * over in another state, for checks on the emulator: `REMOTE_HELP_DEMO_STATES`. Pure TypeScript.
  */
 import type {

@@ -1,13 +1,49 @@
 # This Whombat (the box), and its news and weather
 
-## Settings → This Whombat → Overview (`appliance.overview`)
+## Settings → How it’s doing (`appliance.overview`)
 
-How the box is doing, its network and Wi-Fi, Tailscale, Bluetooth, voice typing and mail.
+How the box is doing, what needs you there, and what the assistant keeps running.
 
 - Read how this Whombat is doing — `appliance.status` · read
 - Read this Whombat’s name and time zone — `burrows.get` · read
 - Rename this Whombat, set its time zone or link previews — `burrows.update` · change
 - Read whether the assistant can reply — `host.agents` · read
+- Read whether services can run on the box — `host.info` · read
+- Read how busy the box is — `host.metrics` · read
+- Check again whether the assistant can reply — `host.recheckAgents` · change
+
+## Settings → Network and access (`appliance.network`)
+
+The cable and Wi-Fi, Whombat Link, this Whombat’s own address, Tailscale and the mail server.
+
+- Link this Whombat to your account — `account.link` · theirs: send them there
+- Look up whose account a link code is — `account.link.lookup` · theirs: send them there
+- Use Wi-Fi only or the cable again — `host.cable.set` · change, always asks
+- Read the mail server Whombat sends through — `host.mail` · read
+- Stop using your mail server — `host.mail.remove` · theirs: send them there
+- Set your mail server (it needs a password) — `host.mail.set` · theirs: send them there
+- Test your mail server (it needs a password) — `host.mail.test` · theirs: send them there
+- Read how the box connects to the network — `host.network` · read
+- Read whether Tailscale is on — `host.tailscale` · read
+- Turn Tailscale off — `host.tailscale.off` · change, always asks
+- Turn Tailscale on — `host.tailscale.on` · change, always asks
+- Sign the box in to Tailscale — `host.tailscale.signIn` · change, always asks
+- Forget a Wi-Fi network — `host.wifi.forget` · change, always asks
+- Join a Wi-Fi network (it needs a password) — `host.wifi.join` · theirs: send them there
+- Look for Wi-Fi networks nearby — `host.wifi.scan` · read
+- Turn Whombat Link off — `link.off` · theirs: send them there
+- Turn Whombat Link on — `link.on` · theirs: send them there
+- Read which other Whombats share this Whombat Link account — `link.whombats` · read
+- Check whether a name is free for this Whombat’s address — `ownAddress.check` · read
+- Turn reaching this Whombat’s page from anywhere on or off — `ownAddress.reach.set` · theirs: send them there
+- Change this Whombat’s address — `ownAddress.rename` · change, always asks
+- Read this Whombat’s own address and its certificate — `ownAddress.status` · read
+- Read how this Whombat is reached: Whombat Link, its address and Tailscale — `reach.get` · read
+
+## Settings → Voice and devices (`appliance.hardware`)
+
+Voice typing and its models, Bluetooth devices, and the machine’s parts.
+
 - Read the box’s Bluetooth and its devices — `host.bluetooth` · read
 - Cancel pairing a Bluetooth device — `host.bluetooth.cancel` · change
 - Confirm the code when pairing Bluetooth — `host.bluetooth.confirm` · theirs: send them there
@@ -16,30 +52,27 @@ How the box is doing, its network and Wi-Fi, Tailscale, Bluetooth, voice typing 
 - Forget a Bluetooth device — `host.bluetooth.forget` · change, always asks
 - Start pairing a Bluetooth device — `host.bluetooth.pair` · change
 - Look for Bluetooth devices nearby — `host.bluetooth.scan` · read
-- Use Wi-Fi only or the cable again — `host.cable.set` · change, always asks
 - Read the box’s hardware — `host.hardware` · read
-- Read whether services can run on the box — `host.info` · read
-- Read the mail server Whombat sends through — `host.mail` · read
-- Stop using your mail server — `host.mail.remove` · theirs: send them there
-- Set your mail server (it needs a password) — `host.mail.set` · theirs: send them there
-- Test your mail server (it needs a password) — `host.mail.test` · theirs: send them there
-- Read how busy the box is — `host.metrics` · read
-- Read how the box connects to the network — `host.network` · read
-- Check again whether the assistant can reply — `host.recheckAgents` · change
-- Read whether Tailscale is on — `host.tailscale` · read
-- Turn Tailscale off — `host.tailscale.off` · change, always asks
-- Turn Tailscale on — `host.tailscale.on` · change, always asks
-- Sign the box in to Tailscale — `host.tailscale.signIn` · change, always asks
-- Forget a Wi-Fi network — `host.wifi.forget` · change, always asks
-- Join a Wi-Fi network (it needs a password) — `host.wifi.join` · theirs: send them there
-- Look for Wi-Fi networks nearby — `host.wifi.scan` · read
 - Download the voice typing model — `voice.fetchModel` · change
 - Read the voice typing settings — `voice.get` · read
 - Delete the voice typing model — `voice.removeModel` · change, always asks
 - Turn the Dutch voice on or off (you must agree to its licence yourself) — `voice.setDutchVoice` · theirs: send them there
 - Change the voice typing settings — `voice.update` · change
 
-## Settings → This Whombat → Backups (`appliance.backups`)
+## Settings → Help and about (`appliance.help`)
+
+Remote help, reporting a problem to the Whombat Team, diagnostics, the version and the licence.
+
+- Check the licence again — `licence.refresh` · theirs: send them there
+- Read the licence — `licence.status` · theirs: send them there
+- Confirm that support may connect — `remoteHelp.confirmBegin` · theirs: send them there
+- Read whether remote help is on — `remoteHelp.get` · theirs: send them there
+- Turn remote help on — `remoteHelp.start` · theirs: send them there
+- Turn remote help off — `remoteHelp.stop` · theirs: send them there
+- Download what support did — `remoteHelp.transcript` · theirs: send them there
+- Read the support visits — `remoteHelp.visits` · theirs: send them there
+
+## Settings → Backups (`appliance.backups`)
 
 Where the box backs up, when, and backup files.
 
@@ -93,7 +126,7 @@ Where the box backs up, when, and backup files.
 - Test a machine’s backup now — `restoreTests.run` · change, always asks
 - Turn weekly restore tests of a server’s machines on or off — `restoreTests.set` · change, always asks
 
-## Settings → This Whombat → Screen (`appliance.screen`)
+## Settings → Screens (`appliance.screen`)
 
 The box’s screen and other screens: what they show, the lock, night and Talk.
 
@@ -117,33 +150,15 @@ The box’s screen and other screens: what they show, the lock, night and Talk.
 - Change what the box’s screen shows and when it rests — `desk.update` · change
 - Read the widgets a screen can show — `desk.widgets` · read
 
-## Settings → This Whombat → About (`appliance.about`)
+## Settings → Updates (`appliance.about`)
 
-Versions and updates, when updates may happen, remote help and the licence.
+The version and updates, When it may restart, Ask before updating and the agents’ updates.
 
-- Link this Whombat to your account — `account.link` · theirs: send them there
-- Look up whose account a link code is — `account.link.lookup` · theirs: send them there
 - Turn “Ask before updating” on or off — `appliance.update.ask` · theirs: send them there
 - Check for updates now — `appliance.update.check` · change
 - Install an update that waits for the owner — `appliance.update.install` · theirs: send them there
 - Read the quiet hours for updates and restarts — `changeWindow.get` · read
 - Change the quiet hours for updates and restarts — `changeWindow.set` · change, always asks
-- Check the licence again — `licence.refresh` · theirs: send them there
-- Read the licence — `licence.status` · theirs: send them there
-- Turn Whombat Link off — `link.off` · theirs: send them there
-- Turn Whombat Link on — `link.on` · theirs: send them there
-- Read which other Whombats share this Whombat Link account — `link.whombats` · read
-- Check whether a name is free for this Whombat’s address — `ownAddress.check` · read
-- Turn reaching this Whombat’s page from anywhere on or off — `ownAddress.reach.set` · theirs: send them there
-- Change this Whombat’s address — `ownAddress.rename` · change, always asks
-- Read this Whombat’s own address and its certificate — `ownAddress.status` · read
-- Read how this Whombat is reached: Whombat Link, its address and Tailscale — `reach.get` · read
-- Confirm that support may connect — `remoteHelp.confirmBegin` · theirs: send them there
-- Read whether remote help is on — `remoteHelp.get` · theirs: send them there
-- Turn remote help on — `remoteHelp.start` · theirs: send them there
-- Turn remote help off — `remoteHelp.stop` · theirs: send them there
-- Download what support did — `remoteHelp.transcript` · theirs: send them there
-- Read the support visits — `remoteHelp.visits` · theirs: send them there
 - Read which updates this Whombat takes — `updates.channel.get` · read
 - Choose Production or Development updates — `updates.channel.set` · theirs: send them there
 

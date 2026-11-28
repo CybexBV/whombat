@@ -1,7 +1,7 @@
 import { Outlet, useRouterState } from '@tanstack/react-router';
 import { chatRoomsOf, needsYouBadge, needsYouStatusLevel, needsYouWorst } from '@whombat/client';
 import { useHostsStatus } from '@whombat/client/hosts/status';
-import { WHATS_NEW_PATH, whombatPart } from '@whombat/client/managed';
+import { WHATS_NEW_PATH } from '@whombat/client/managed';
 import { useBootstrap, useChats, useHomeOverview, useTheAgent } from '@whombat/client/react';
 import { topics } from '@whombat/core/contracts';
 import { lazy, Suspense, useCallback, useMemo } from 'react';
@@ -62,11 +62,11 @@ export function BurrowShell() {
     [pathname, search],
   );
   const pane = paneFor(location, search as Record<string, unknown>);
-  // This Whombat's Overview shows the desk's unlock request as a NEEDS YOU row; the notice steps aside there (AP-3008).
+  // How it's doing shows the desk's unlock request as a NEEDS YOU row; the notice steps aside there.
   const onWhombatOverview =
     location.kind === 'settings' &&
-    (search as Record<string, unknown>).tab === 'appliance' &&
-    whombatPart((search as Record<string, unknown>).section) === 'overview';
+    (search as Record<string, unknown>).tab === 'status' &&
+    !(search as Record<string, unknown>).part;
   const modal = modalFor(search as Record<string, unknown>);
   // The sidebar's reads (AP-1256): your things and the one Needs you count from Home, the chats.
   const { data: home } = useHomeOverview({ params: { burrow } }, { retry: false });

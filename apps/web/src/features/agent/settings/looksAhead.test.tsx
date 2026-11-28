@@ -17,7 +17,7 @@ import { mockedServices, renderApp } from '../../../test/renderApp';
 
 const PATH = `/burrows/${burrow.slug}/looks-ahead`;
 const CHECK_PATH = `${PATH}/check`;
-const AHEAD = '/settings?tab=agent&part=ahead';
+const AHEAD = '/settings?tab=assistant&part=ahead';
 
 function open(options: WebFixtureOptions = {}, protocolMinor?: number) {
   const { fetch, calls } = recordingWorld(options);
@@ -56,7 +56,8 @@ describe('Settings → the assistant → Looks ahead', () => {
     open();
     const main = await screen.findByRole('switch', { name: T.title });
     expect(main.getAttribute('aria-checked')).toBe('true');
-    expect(screen.getByRole('radio', { name: T.title })).toBeTruthy();
+    // Its own page under the assistant's, titled Looks ahead.
+    expect(screen.getByRole('heading', { name: T.title, level: 1 })).toBeTruthy();
     expect(screen.getByRole('button', { name: T.checkNow })).toBeTruthy();
     expect(screen.getByText(T.week(4, 1))).toBeTruthy();
     expect(screen.getByText(T.explainFor(ASSISTANT_NAME))).toBeTruthy();
@@ -255,7 +256,8 @@ describe('Settings → the assistant → Looks ahead', () => {
   it('isn’t there on an older Whombat', async () => {
     open({}, 9);
     await screen.findByRole('region', { name: 'Name and face' });
-    expect(screen.queryByRole('radio', { name: T.title })).toBeNull();
+    // No Looks ahead row on the assistant's page either.
+    expect(document.querySelector('[data-settings-detail="ahead"]')).toBeNull();
     expect(screen.queryByRole('switch', { name: T.title })).toBeNull();
   });
 });

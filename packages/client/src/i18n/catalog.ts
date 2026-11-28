@@ -99,7 +99,8 @@ const CLIENT_EN = {
   'settings.page.profile.terms': 'you name photo picture title chat settle finished threads account',
   'settings.page.notifications.title': 'Notifications',
   'settings.page.notifications.line': 'This device, quiet hours, email',
-  'settings.page.notifications.terms': 'alerts push do not disturb quiet hours email previews threads often used',
+  'settings.page.notifications.terms':
+    'alerts push do not disturb quiet hours email previews threads often used',
   'settings.page.look.title': 'Look and language',
   'settings.page.look.line': 'Theme, moving faces, language',
   'settings.page.look.terms': 'theme dark light auto moving faces language english dutch often used',
@@ -109,7 +110,8 @@ const CLIENT_EN = {
     'devices phone app qr code passkeys computers sign in signing key fingerprint audit log often used',
   'settings.page.assistant.title': '{Name}',
   'settings.page.assistant.line': 'Name and face, memory, council',
-  'settings.page.assistant.terms': 'assistant agent name face character voice memory notes looks ahead council',
+  'settings.page.assistant.terms':
+    'assistant agent name face character voice memory notes looks ahead council',
   'settings.page.ai.title': 'AI and model',
   'settings.page.ai.line': 'Sign-in, model and effort, web search',
   'settings.page.ai.terms':
@@ -123,7 +125,8 @@ const CLIENT_EN = {
   'settings.page.skills.terms': 'skills hub library prompts slash advanced',
   'settings.page.connections.title': 'Connections',
   'settings.page.connections.line': 'Accounts and services {Name} uses',
-  'settings.page.connections.terms': 'accounts services apps google microsoft email github website feedback sign in',
+  'settings.page.connections.terms':
+    'accounts services apps google microsoft email github website feedback sign in',
   'settings.page.links.title': 'Shared links',
   'settings.page.links.line': 'Pages and files you shared',
   'settings.page.links.terms': 'share public link',
@@ -139,7 +142,8 @@ const CLIENT_EN = {
   'settings.page.backups.terms': 'backup restore bring back off-site paper copy file protected link',
   'settings.page.updates.title': 'Updates',
   'settings.page.updates.line': 'Version, when it may restart',
-  'settings.page.updates.terms': 'update version check changes maintenance window restart agents servers about',
+  'settings.page.updates.terms':
+    'update version check changes maintenance window restart agents servers about',
   'settings.page.screens.title': 'Screens',
   'settings.page.screens.line': 'Displays linked to this Whombat',
   'settings.page.screens.terms': 'screen display desk tablet widgets layout lock night talk',
@@ -1467,21 +1471,24 @@ const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
   'settings.heading.whombat': 'Deze Whombat',
   'settings.page.profile.title': 'Profiel',
   'settings.page.profile.line': 'Naam, foto, afgeronde gesprekken',
-  'settings.page.profile.terms': 'jij naam foto afbeelding functie chat afronden afgeronde gesprekken account',
+  'settings.page.profile.terms':
+    'jij naam foto afbeelding functie chat afronden afgeronde gesprekken account',
   'settings.page.notifications.title': 'Meldingen',
   'settings.page.notifications.line': 'Dit apparaat, stille uren, e-mail',
   'settings.page.notifications.terms':
     'pushmeldingen niet storen stille uren e-mail voorbeelden gesprekken vaak gebruikt',
   'settings.page.look.title': 'Uiterlijk en taal',
   'settings.page.look.line': 'Thema, bewegende gezichten, taal',
-  'settings.page.look.terms': 'thema donker licht automatisch bewegende gezichten taal engels nederlands vaak gebruikt',
+  'settings.page.look.terms':
+    'thema donker licht automatisch bewegende gezichten taal engels nederlands vaak gebruikt',
   'settings.page.security.title': 'Inloggen en beveiliging',
   'settings.page.security.line': 'Je telefoons, passkeys, telefoon toevoegen',
   'settings.page.security.terms':
     'apparaten telefoonapp qr-code passkeys computers inloggen ondertekeningssleutel vingerafdruk logboek vaak gebruikt',
   'settings.page.assistant.title': '{Name}',
   'settings.page.assistant.line': 'Naam en gezicht, geheugen, raad',
-  'settings.page.assistant.terms': 'assistent agent naam gezicht karakter stem geheugen notities vooruitkijken raad',
+  'settings.page.assistant.terms':
+    'assistent agent naam gezicht karakter stem geheugen notities vooruitkijken raad',
   'settings.page.ai.title': 'AI en model',
   'settings.page.ai.line': 'Inloggen, model en inspanning, zoeken op internet',
   'settings.page.ai.terms':
@@ -1495,7 +1502,8 @@ const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
   'settings.page.skills.terms': 'skills hub bibliotheek prompts geavanceerd',
   'settings.page.connections.title': 'Koppelingen',
   'settings.page.connections.line': 'Accounts en diensten die {Name} gebruikt',
-  'settings.page.connections.terms': 'accounts diensten apps google microsoft e-mail github website-feedback inloggen',
+  'settings.page.connections.terms':
+    'accounts diensten apps google microsoft e-mail github website-feedback inloggen',
   'settings.page.links.title': 'Gedeelde links',
   'settings.page.links.line': 'Pagina’s en bestanden die je deelde',
   'settings.page.links.terms': 'delen openbaar link',
@@ -1508,10 +1516,12 @@ const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
     'netwerk wifi kabel ethernet tailscale whombat link adres eigen naam bereikbaar op afstand mailserver overzicht over',
   'settings.page.backups.title': 'Back-ups',
   'settings.page.backups.line': 'De laatste, waar kopieën heen gaan',
-  'settings.page.backups.terms': 'back-up terugzetten terughalen extern papieren kopie bestand beveiligde link',
+  'settings.page.backups.terms':
+    'back-up terugzetten terughalen extern papieren kopie bestand beveiligde link',
   'settings.page.updates.title': 'Updates',
   'settings.page.updates.line': 'Versie, wanneer hij mag herstarten',
-  'settings.page.updates.terms': 'update versie controleren wijzigingen onderhoudsvenster herstarten agents servers over',
+  'settings.page.updates.terms':
+    'update versie controleren wijzigingen onderhoudsvenster herstarten agents servers over',
   'settings.page.screens.title': 'Schermen',
   'settings.page.screens.line': 'Schermen gekoppeld aan deze Whombat',
   'settings.page.screens.terms': 'scherm display bureau tablet widgets indeling vergrendeling nacht praten',

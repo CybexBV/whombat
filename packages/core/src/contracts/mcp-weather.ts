@@ -95,7 +95,7 @@ export const WeatherForecastOutput = z.discriminatedUnion('status', [
     /** “Data from MET Norway”: say it when you show the forecast. */
     credit: z.string(),
   }),
-  /** This Whombat has no place (the person sets it in Settings → This Whombat), or the place named wasn't found. */
+  /** This Whombat has no place (the person sets it in Settings → News and weather), or the place named wasn't found. */
   z.object({ status: z.literal('no_place'), message: z.string() }),
   /** The forecast couldn't be read just now. */
   z.object({ status: z.literal('unavailable'), message: z.string() }),
@@ -107,7 +107,7 @@ export const WEATHER_MCP_TOOLS = {
     name: 'weather_forecast',
     title: 'Weather forecast',
     description:
-      'The weather forecast from MET Norway: now, the next 12 hours, and today and the days ahead with sunrise and sunset. Without place: where this Whombat is (guessed from its time zone until the person sets it in Settings → This Whombat). With place: that town or address, looked up first. Credit “Data from MET Norway” when you pass it on.',
+      'The weather forecast from MET Norway: now, the next 12 hours, and today and the days ahead with sunrise and sunset. Without place: where this Whombat is (guessed from its time zone until the person sets it in Settings → News and weather). With place: that town or address, looked up first. Credit “Data from MET Norway” when you pass it on.',
     input: WeatherForecastInput,
     output: WeatherForecastOutput,
     requiredKey: null,

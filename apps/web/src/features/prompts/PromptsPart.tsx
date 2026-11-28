@@ -27,7 +27,7 @@ export function PromptsPart({ burrow, now }: { burrow: string; now?: Date }) {
   const [editing, setEditing] = useState<Editing>(null);
   const prompts = list.prompts;
   return (
-    <section className={styles.section} aria-label={PROMPT_WORDS.title} data-testid="prompts">
+    <section className={styles.section} aria-label={PROMPT_WORDS.title} id="prompts" data-testid="prompts">
       <div className={own.head}>
         <SectionLabel as="h2">{PROMPT_WORDS.title}</SectionLabel>
         {list.available && (

@@ -23,8 +23,6 @@ import {
   searchFilterLabels,
 } from '@whombat/core';
 import {
-  Bot,
-  Box,
   ChartNoAxesColumn,
   ChevronRight,
   Folder,
@@ -32,13 +30,10 @@ import {
   Lock,
   type LucideIcon,
   MessageCircle,
-  Newspaper,
   Plug,
   Search as SearchIcon,
   Server,
   Settings,
-  SlidersHorizontal,
-  UserRound,
   X,
   Zap,
 } from 'lucide-react';
@@ -55,6 +50,7 @@ import { useWebI18n } from '../../i18n/provider';
 import { SEARCH_WORDS } from '../../i18n/shared';
 import { useLocaleWords } from '../../i18n/words';
 import { viewerTimeZone } from '../messaging/model';
+import { SETTINGS_PAGE_ICONS } from '../settings/settingsIcons';
 import { useDeveloperTools } from '../settings/useDeveloperTools';
 import { THING_ICONS } from '../things/thingIcons';
 import { AnswerCard, AskCard } from './AnswerCard';
@@ -63,7 +59,6 @@ import styles from './SearchScreen.module.css';
 import {
   type CatalogEntry,
   type CatalogGroup,
-  type CatalogIcon,
   matchCatalog,
   type SearchPlace,
   searchCatalog,
@@ -573,15 +568,6 @@ export function SearchScreen({ burrow, q, type, filters: asked = {}, onChange }:
   );
 }
 
-const SETTING_ICONS: Record<Extract<CatalogIcon, { kind: 'setting' }>['group'], LucideIcon> = {
-  you: UserRound,
-  agent: Bot,
-  connections: Plug,
-  appliance: Box,
-  news: Newspaper,
-  advanced: SlidersHorizontal,
-};
-
 const PLACE_ICONS: Record<SearchPlace, LucideIcon> = {
   search: SearchIcon,
   chat: MessageCircle,
@@ -617,7 +603,7 @@ function CatalogRow({ entry, onOpen }: { entry: CatalogEntry; onOpen: () => void
         ) : icon.kind === 'place' ? (
           <Icon icon={PLACE_ICONS[icon.place]} size={20} />
         ) : (
-          <Icon icon={SETTING_ICONS[icon.group]} size={20} />
+          <Icon icon={SETTINGS_PAGE_ICONS[icon.page]} size={20} />
         )}
       </span>
       <span className={styles.rowText}>

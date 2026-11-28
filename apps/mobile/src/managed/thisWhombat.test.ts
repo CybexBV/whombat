@@ -1,4 +1,4 @@
-/** This Whombat on the phone in parts (this-whombat-sections-android.md AP-1241…AP-1244, AP-1249, AP-1254). */
+/** How it's doing's lists on the phone, each row opening the Settings page that holds its part now. */
 import { PASSKEY_SETUP_TEXT, passkeySetupView, whombatOverview } from '@whombat/client/managed';
 import type { ApplianceStatus } from '@whombat/client/session';
 import { describe, expect, it } from 'vitest';
@@ -7,10 +7,10 @@ import {
   diagnosticScopeLine,
   glanceLabel,
   glanceRows,
+  glanceStep,
   needsRows,
   type OverviewFacts,
   overviewInput,
-  partStep,
 } from './thisWhombat';
 
 const status = (over: Partial<ApplianceStatus> = {}): ApplianceStatus =>
@@ -69,12 +69,12 @@ describe('NEEDS YOU on the phone (AP-1242, AP-1243)', () => {
     expect(actionStep('saveKit')).toEqual({ to: 'kit' });
     expect(actionStep('setUpPasskey')).toEqual({ to: 'passkey' });
     expect(actionStep('openBackups')).toEqual({ to: 'WhombatBackups' });
-    expect(actionStep('openDevices')).toEqual({ to: 'Devices' });
+    expect(actionStep('openDevices')).toEqual({ to: 'SettingsSecurity' });
   });
 });
 
 describe('AT A GLANCE on the phone (AP-1244)', () => {
-  it('rows link to their part, read as their title and line', () => {
+  it('rows link to their page, read as their title and line', () => {
     const rows = glanceRows(
       whombatOverview(
         overviewInput(
@@ -91,14 +91,14 @@ describe('AT A GLANCE on the phone (AP-1244)', () => {
       ),
     );
     expect(rows.map((r) => [r.key, r.step.to, r.label])).toEqual([
-      ['update', 'WhombatAbout', 'About, Up to date · Software 2026.9.2'],
+      ['update', 'SettingsUpdates', 'Updates, Up to date · Software 2026.9.2'],
       ['backups', 'WhombatBackups', 'Backed up, Last backup just now'],
       ['kit', 'WhombatBackups', 'Recovery kit saved, Keep it somewhere safe and offline.'],
-      ['devices', 'Devices', '2 devices'],
+      ['devices', 'SettingsSecurity', '2 devices'],
     ]);
   });
 
-  it('every part stays one tap away: a row named after a part nothing links to', () => {
+  it('the pages have rows of their own in the list, so nothing is added for a part without one', () => {
     const rows = glanceRows(
       whombatOverview(
         overviewInput(
@@ -109,29 +109,32 @@ describe('AT A GLANCE on the phone (AP-1244)', () => {
         ),
       ),
     );
-    // No kit is a quiet glance row since BX-01, so it links Backups itself; Devices has nothing.
-    expect(rows.filter((r) => r.key.startsWith('part:')).map((r) => [r.title, r.dot, r.step])).toEqual([
-      ['Devices', null, { to: 'Devices' }],
-    ]);
+    expect(rows.some((r) => r.key.startsWith('part:'))).toBe(false);
+    // No kit is a quiet glance row, so it links Backups itself.
     expect(rows.find((r) => r.key === 'kit')?.step).toEqual({ to: 'WhombatBackups' });
   });
 
-  it('without an update row the version links to About; Agents’ access never shows on the phone', () => {
+  it('without an update row the version links to Help and about; Agents’ access never shows on the phone', () => {
     const o = whombatOverview({
       ...overviewInput(facts({ status: status({ update: null }) })),
       access: { lan: 'open' },
     });
     const rows = glanceRows(o);
     expect(rows.find((r) => r.key === 'version')).toMatchObject({
-      title: 'About',
+      title: 'Help and about',
       meta: 'App 0.74.0 · Whombat 2026.9.2',
-      step: { to: 'WhombatAbout' },
+      step: { to: 'SettingsHelp' },
     });
     expect(rows.some((r) => r.key === 'access')).toBe(false);
   });
 
-  it('a part’s screen, and a row’s label without a line', () => {
-    expect(partStep('about')).toEqual({ to: 'WhombatAbout' });
+  it('where a row goes, and a row’s label without a line', () => {
+    expect(glanceStep({ key: 'update', part: 'about' })).toEqual({ to: 'SettingsUpdates' });
+    expect(glanceStep({ key: 'version', part: 'about' })).toEqual({ to: 'SettingsHelp' });
+    expect(glanceStep({ key: 'devices', part: 'devices' })).toEqual({ to: 'SettingsSecurity' });
+    // The licence is shown on Help and about, the agent's access is the web's: no row.
+    expect(glanceStep({ key: 'plan', part: 'about' })).toBeNull();
+    expect(glanceStep({ key: 'access', part: 'access' })).toBeNull();
     expect(glanceLabel('Backups', null)).toBe('Backups');
   });
 });

@@ -1,5 +1,5 @@
 /**
- * Settings → This Whombat → About → HARDWARE (Whombat hardware-support.md HD-01, HD-03, HD-11; hardware-support-web.md
+ * Settings → Voice and devices → HARDWARE (Whombat hardware-support.md HD-01, HD-03, HD-11; hardware-support-web.md
  * AP-3228…AP-3230): where the Whombat offers `host.hardware`, before DIAGNOSTICS — the machine in one row
  * with **Download report** (the client's `hardwareReportText` as `whombat-hardware-YYYY-MM-DD.txt`), the parts that
  * don't work in one line each (“This Wi-Fi card has no driver yet.”), then every part by group (Network · Sound ·

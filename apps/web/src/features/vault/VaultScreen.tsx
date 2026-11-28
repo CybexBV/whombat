@@ -65,7 +65,7 @@ export function VaultScreen({ burrow, entry, onEntryChange, adding, onAddingChan
         {words.savedIntro ? <p className={place.note}>{words.savedIntro}</p> : null}
         <p className={place.note} data-note="home-network">
           {words.homeNetworkElsewhere}{' '}
-          <Link to="/settings" search={{ tab: 'agent', part: 'may' }} hash={LOCAL_NETWORK_ANCHOR}>
+          <Link to="/settings" search={{ tab: 'may' }} hash={LOCAL_NETWORK_ANCHOR}>
             {VAULT_TEXT.homeNetworkLink}
           </Link>
         </p>

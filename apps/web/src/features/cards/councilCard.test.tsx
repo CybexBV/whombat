@@ -472,7 +472,7 @@ describe('a live council', () => {
     expect(within(card).queryByRole('link', { name: COUNCIL_WORDS.changeCouncil })).toBeNull();
     await openDetails(user, card);
     const link = within(card).getByRole('link', { name: COUNCIL_WORDS.changeCouncil });
-    expect(link.getAttribute('href')).toBe('/settings?tab=agent&part=council');
+    expect(link.getAttribute('href')).toBe('/settings?tab=assistant&part=council');
     await user.click(link);
     await waitFor(() =>
       expect(`${history.location.pathname}${history.location.search}`).toBe(link.getAttribute('href')),

@@ -89,9 +89,9 @@ function stepOf(el: Element): string | null {
 }
 
 /** The assistant's AI sign-in (settings-groups.md): your sign-ins. */
-const AI_TAB = `/settings?tab=agent&part=ai`;
-/** Advanced → AI on this Whombat: the AI programs installed here. */
-const AI_MACHINE = `/settings?tab=advanced&part=ai`;
+const AI_TAB = `/settings?tab=ai`;
+/** AI and model → AI on this Whombat: the AI programs installed here. */
+const AI_MACHINE = `/settings?tab=ai&part=machine`;
 
 function signIns() {
   return screen.getByRole('region', { name: 'YOUR AI SIGN-INS' });
@@ -103,7 +103,7 @@ async function openFold(user: ReturnType<typeof userEvent.setup>) {
   if (toggle.getAttribute('aria-expanded') !== 'true') await user.click(toggle);
 }
 
-describe('Settings → the assistant → AI sign-in, and Advanced → AI on this Whombat', () => {
+describe('Settings → AI and model → AI sign-in, and AI and model → AI on this Whombat', () => {
   it('back on the tab, focuses the field and offers the clipboard’s code only when reading it is already allowed', async () => {
     const user = userEvent.setup();
     const ai = createFakeAi({ installed: { claude: '2.1.278' } });

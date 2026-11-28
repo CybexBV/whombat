@@ -967,9 +967,9 @@ function SignedIn({
         known={known}
         email={cloud.account.email}
         later={bringBackMatch[2] ? 'replace' : 'resume'}
-        onFresh={() => navigate('/settings?tab=appliance&section=backups')}
+        onFresh={() => navigate('/settings?tab=backups')}
         onOpenChat={() => navigate('/chat')}
-        onList={() => navigate('/settings?tab=appliance&section=backups')}
+        onList={() => navigate('/settings?tab=backups')}
       />
     );
   }

@@ -13,16 +13,12 @@ export const NL = {
     'Je Whombat heeft een update nodig voordat je hier een taal kunt kiezen. Whombats werken zichzelf bij.',
   'settings.movingFaces.title': 'Bewegende gezichten',
   'settings.movingFaces.line': 'Gezichten knipperen en laten zien wat je assistenten doen.',
-  'settings.you.photo': 'Je foto',
   'settings.you.notifications': 'meldingen',
-  'settings.you.devices': 'apparaten',
-  'settings.you.links': 'gedeelde links',
-  'settings.you.prompts': 'prompts',
   'settings.theme.auto': 'Automatisch',
   'settings.screens.count': '{count} schermen',
   'screens.run.cancel': 'Annuleren',
   'language.dutchVoiceHint':
-    'Wil je antwoorden in het Nederlands horen? Zet de Nederlandse stem aan bij Deze Whombat → Spraaktypen.',
+    'Wil je antwoorden in het Nederlands horen? Zet de Nederlandse stem aan bij Instellingen → Spraak en apparaten.',
   'live.step.live': 'Nu: {step}',
   'live.step.paused': 'Gepauzeerd: {step}',
   'live.run.live': 'Bezig',
@@ -837,16 +833,13 @@ export const NL = {
   'copy.managedText.addHelp':
     'Kies op het nieuwe apparaat ‘Dit apparaat toegang geven’ en typ de code die je daar ziet.',
   'list.settingsText.theme': 'Thema',
-  'list.settingsText.rows.appliance': 'Deze Whombat',
-  'list.settingsText.advancedLine': 'Model, sleutels, vaardigheden, verbruik en meer',
   'list.settingsText.needsYou': 'er is actie nodig',
   'list.settingsText.updateReady': 'er staat een nieuwe appversie klaar',
   'list.settingsText.demo': 'Demoomgeving op deze telefoon',
-  'list.settingsText.screens': 'Schermen',
   'community.phoneCommunityText.start.title': 'Verbinden met een Whombat',
   'community.phoneCommunityText.start.sub': 'Scan de QR-code op de pagina van je Whombat of typ het adres.',
   'community.phoneCommunityText.start.tip':
-    'Je vindt de QR-code op de pagina van je Whombat bij Instellingen → Deze Whombat → Apparaten.',
+    'Je vindt de QR-code op de pagina van je Whombat bij Instellingen → Inloggen en beveiliging.',
   'community.phoneCommunityText.start.scan': 'Scan de QR-code',
   'community.phoneCommunityText.start.address': 'Adres',
   'community.phoneCommunityText.start.addressHint':
@@ -878,7 +871,7 @@ export const NL = {
   'community.phoneCommunityText.join.sub':
     'Scan de QR-code op je andere apparaat of plak de link die je daar ziet.',
   'community.phoneCommunityText.join.tip':
-    'Maak een link of code op een apparaat waarmee je deze Whombat al gebruikt. Ga naar Instellingen → Deze Whombat → Apparaten.',
+    'Maak een link of code op een apparaat waarmee je deze Whombat al gebruikt. Ga naar Instellingen → Inloggen en beveiliging.',
   'community.phoneCommunityText.join.scan': 'Scan een QR-code',
   'community.phoneCommunityText.join.scanTitle': 'Scan de QR-code van je Whombat',
   'community.phoneCommunityText.join.scanClose': 'Sluiten',

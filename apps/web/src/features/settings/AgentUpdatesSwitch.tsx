@@ -1,6 +1,6 @@
 /**
  * “Keep server agents up to date” (Whombat agent-updates.md AU-05, AU-06; agent-updates-app.md AP-2986…AP-2988): one
- * switch in This Whombat → About → UPDATES, kept by the hosts service (`hosts.agentSettings`), on by default. Off,
+ * switch in Settings → Updates, kept by the hosts service (`hosts.agentSettings`), on by default. Off,
  * nothing updates by itself; Update now still works on each server's System tab. Stopped after a version didn't come
  * back on a server, its words say so in amber. Only on a Whombat with `hosts.agent_updates`. Saved at once.
  */

@@ -1,7 +1,7 @@
 /**
  * What the agent remembers (Whombat hermes-engine.md HE-39; contracts 0.125 CT-1200…CT-1205; AP-5220…AP-5225): the
  * person's own memory and the agent's notes, which the person writes, in one place: Settings → the assistant → Memory
- * (settings-groups.md) — both files with their usage, an entry edited, removed and added, a write the
+ * (settings-pages.md) — both files with their usage, an entry edited, removed and added, a write the
  * agent got to first, Forget everything under Danger. Against the fixture world (Mara's memory and the notes).
  */
 import { screen, waitFor, within } from '@testing-library/react';
@@ -14,7 +14,7 @@ import { mockedServices, renderApp } from '../../test/renderApp';
 
 const B = `/burrows/${burrow.slug}`;
 /** Settings → the assistant → Memory: what it remembers about you, then its notes. */
-const MEMORY = '/settings?tab=agent&part=memory';
+const MEMORY = '/settings?tab=assistant&part=memory';
 
 /** The text of the last write's body. */
 const lastText = (calls: readonly { body: unknown }[]) =>

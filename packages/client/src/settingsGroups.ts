@@ -1,5 +1,6 @@
 /**
- * Settings in five groups (settings-groups.md, sidebar-tabs.md), the same on the web and the phone: **You** (your
+ * The older Settings groups (settings-groups.md): kept for the phone's screens and the words older addresses still
+ * carry; Settings is one list of pages now (`settingsPages`, docs/decisions/settings-pages.md). The groups: **You** (your
  * profile, notifications, devices and passkeys), **the assistant by its name** (its name and face, the AI sign-in,
  * what it remembers, and what it may do), **Connections** (what this Whombat is signed in to, and how), **This
  * Whombat** (backups, updates, the screen, network, Bluetooth, voice, About), **News and weather** (where the Whombat
@@ -86,8 +87,6 @@ export const MOVED_ADVANCED_PARTS: readonly MovedAdvancedPart[] = [
 export function isMovedAdvancedPart(value: unknown): value is MovedAdvancedPart {
   return typeof value === 'string' && (MOVED_ADVANCED_PARTS as readonly string[]).includes(value);
 }
-
-const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export function settingsGroupText(locale?: string | null) {
   const tr = clientTranslator(locale);
@@ -351,23 +350,6 @@ export function agentKeysText(agent: string, locale?: string | null): { title: s
     title: tr.t('settings.agentKeys.title'),
     line: tr.t('settings.agentKeys.line', { Name: N }),
   };
-}
-
-/** Where an old This Whombat part went: Devices is You's, the assistant's access its What it may do. */
-export function whombatSectionPlace(section: string | undefined): SettingsPlace | null {
-  if (section === 'devices') return { group: 'you', part: 'devices' };
-  if (section === 'access') return { group: 'agent', part: 'may' };
-  return null;
-}
-
-/** The title of a group's part for a heading or a back link: “Dusty”, “Advanced · Spend”. */
-export function settingsPlaceTitle(place: SettingsPlace, agent: string, locale?: string | null): string {
-  const groups = settingsGroupText(locale).groups(agent);
-  if (place.group === 'advanced' && isAdvancedPart(place.part)) {
-    const row = advancedRows(agent, locale).find((r) => r.key === place.part);
-    return row ? `${groups.advanced} · ${row.title}` : groups.advanced;
-  }
-  return capital(groups[place.group]);
 }
 
 /**

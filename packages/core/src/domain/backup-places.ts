@@ -196,7 +196,7 @@ export const BACKUP_PLACE_TEXT = {
   refused: {
     gone: 'That place isn’t on your network any more.',
     move: (from: string) =>
-      `Backups go to ${from} now. Moving them is yours to decide, in Settings → This Whombat → Backups.`,
+      `Backups go to ${from} now. Moving them is yours to decide, in Settings → Backups.`,
     inUse: (place: string) => `${place} keeps your backups now, so Whombat leaves it as it is.`,
     byHandOnly: 'Whombat can only set this place up by hand.',
     checkExpired: 'That setup is more than a day old. Set it up by hand again to get a new one.',

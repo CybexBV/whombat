@@ -108,8 +108,8 @@ export const DOMAIN_MESSAGES = splitPairs({
     'Hulp op afstand is nog niet beschikbaar op deze Whombat.',
   ],
   'remoteHelp.messages.visit': [
-    '{who} is looking at this Whombat now through remote help. You can stop it in Settings → This Whombat → About.',
-    '{who} kijkt nu via hulp op afstand naar deze Whombat. Je kunt het stoppen in Instellingen → Deze Whombat → Over.',
+    '{who} is looking at this Whombat now through remote help. You can stop it in Settings → Help and about.',
+    '{who} kijkt nu via hulp op afstand naar deze Whombat. Je kunt het stoppen in Instellingen → Hulp en info.',
   ],
   'remoteHelp.messages.turnedOn': [
     'You turned on remote help: {level}, {duration}.',
