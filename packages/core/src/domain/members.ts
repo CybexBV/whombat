@@ -100,6 +100,11 @@ export const ChannelPerson = z.object({
   avatarUrl: z.string().min(1).max(300).nullable(),
   role: PersonRole.nullable(),
   access: MemberAccess.nullable(),
+  /**
+   * A member the owner removed: kept so their old messages still carry their name, but never shown among the people in
+   * a channel or offered as a mention. Absent: still on the Whombat.
+   */
+  removed: z.boolean().optional(),
 });
 export type ChannelPerson = z.infer<typeof ChannelPerson>;
 
