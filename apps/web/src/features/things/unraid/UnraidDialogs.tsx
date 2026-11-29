@@ -7,6 +7,7 @@
 import { arrayStopWords, detailGuests, formatPct, pluginUpdates, unraidDetail } from '@whombat/client/hosts';
 import type { HostServerDetail } from '@whombat/core/domain';
 import { useState } from 'react';
+import { useWebI18n } from '../../../i18n/provider';
 import { Check, FormDialog } from '../manage/fields';
 import { ConfirmDialog } from '../parts';
 import styles from '../Things.module.css';
@@ -109,14 +110,17 @@ function ParityCheckDialog({ burrow, detail, onClose }: Props) {
 }
 
 function CancelParityDialog({ burrow, detail, onClose }: Props) {
+  const { t } = useWebI18n();
   const p = unraidDetail(detail)?.array.parity;
   const { go, busy, error } = useAsked(burrow, detail, onClose);
   return (
     <ConfirmDialog
       open
-      title="Stop the parity check?"
-      body={`It stops${p?.pct != null ? ` at ${formatPct(p.pct)}` : ''} and starts from the beginning next time. Pause it instead to go on later.`}
-      confirm="Stop the check"
+      title={t('unraid.stopParityTitle')}
+      body={
+        p?.pct != null ? t('unraid.stopParityBodyAt', { pct: formatPct(p.pct) }) : t('unraid.stopParityBody')
+      }
+      confirm={t('unraid.stopTheCheck')}
       serious
       busy={busy}
       error={error}

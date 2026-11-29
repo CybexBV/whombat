@@ -25,7 +25,7 @@ import { Button } from '../../../components/Button';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { SegmentedControl } from '../../../components/SegmentedControl';
-import { currentLocale } from '../../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { GuestKindIcon } from '../GuestName';
 import { Check, FormDialog, SelectField, TextField } from '../manage/fields';
 import { useManage } from '../manage/useManage';
@@ -46,6 +46,7 @@ export function IncusImagesTab({
   detail: HostServerDetail;
   timeZone?: string;
 }) {
+  const { t } = useWebI18n();
   const inc = incusDetail(detail);
   const canChange = useIncusCanChange(burrow, detail);
   const { send, busy } = useManage(burrow, serverId);
@@ -85,13 +86,13 @@ export function IncusImagesTab({
               iconStart={<Icon icon={Download} size={14} />}
               onClick={() => setOpen({ kind: 'download' })}
             >
-              Download an image
+              {t('incus.downloadImage')}
             </Button>
           ) : undefined
         }
       >
         {!inc ? (
-          <Empty>No word from Incus about its images yet.</Empty>
+          <Empty>{t('incus.noImagesWord')}</Empty>
         ) : images.length ? (
           <table className={styles.table}>
             <thead>
@@ -103,10 +104,10 @@ export function IncusImagesTab({
                   Size
                 </th>
                 <th scope="col" className={styles.dropL}>
-                  Added
+                  {t('incus.added')}
                 </th>
                 <th scope="col" className={styles.dropM}>
-                  Last used
+                  {t('incus.lastUsed')}
                 </th>
                 <th scope="col">
                   <span className={styles.srOnly}>Actions</span>
@@ -188,9 +189,7 @@ export function IncusImagesTab({
         ) : (
           <Empty>No images yet: download one, or make one from an instance’s More menu.</Empty>
         )}
-        {images.some((i) => i.cached) ? (
-          <p className={styles.cardNote}>Incus removes the copies it kept by itself once they go unused.</p>
-        ) : null}
+        {images.some((i) => i.cached) ? <p className={styles.cardNote}>{t('incus.cachedNote')}</p> : null}
       </Card>
       {open?.kind === 'download' ? (
         <DownloadDialog
@@ -218,6 +217,7 @@ function DownloadDialog({
   projects: string[];
   onClose: () => void;
 }) {
+  const { t } = useWebI18n();
   const choices = useIncusChoices(burrow, serverId);
   const [alias, setAlias] = useState('debian/13');
   const [type, setType] = useState<'container' | 'virtual-machine'>('container');
@@ -237,9 +237,9 @@ function DownloadDialog({
   const clean = alias.trim().replace(/^images:/, '');
   return (
     <FormDialog
-      title="Download an image"
-      description="From images.linuxcontainers.org. New instances start from it at once instead of downloading it first."
-      action={busy ? 'Starting…' : 'Download'}
+      title={t('incus.downloadImage')}
+      description={t('incus.downloadDescription')}
+      action={busy ? t('incus.starting') : t('incus.download')}
       busy={busy}
       disabled={!!bad}
       error={error}
@@ -281,8 +281,8 @@ function DownloadDialog({
         <span>Kind</span>
         <SegmentedControl
           options={[
-            { value: 'container', label: 'Container' },
-            { value: 'virtual-machine', label: 'Virtual machine' },
+            { value: 'container', label: t('incus.container') },
+            { value: 'virtual-machine', label: t('incus.virtualMachine') },
           ]}
           value={type}
           onChange={setType}

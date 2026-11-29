@@ -18,6 +18,7 @@ import { ChevronRight } from 'lucide-react';
 import { Fragment, useState } from 'react';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
+import { useWebI18n } from '../../../i18n/provider';
 import { Card, Empty, ErrorLine } from '../parts';
 import { useThingSearch } from '../search';
 import styles from '../Things.module.css';
@@ -31,6 +32,7 @@ const LEASE_WORDS: Record<string, string> = {
 };
 
 export function IncusNetworkTab({ burrow, detail }: { burrow: string; detail: HostServerDetail }) {
+  const { t } = useWebI18n();
   const inc = incusDetail(detail);
   const leasesOn = detail.server.remoteControl.manage === true;
   const [open, setOpen] = useState<string | null>(null);
@@ -40,11 +42,11 @@ export function IncusNetworkTab({ burrow, detail }: { burrow: string; detail: Ho
   return (
     <>
       <Card
-        title="Incus networks"
-        meta={nets.length ? `${nets.filter((n) => n.managed).length} of its own` : undefined}
+        title={t('incus.networks')}
+        meta={nets.length ? t('incus.ofItsOwn', { n: nets.filter((n) => n.managed).length }) : undefined}
       >
         {!inc ? (
-          <Empty>No word from Incus about its networks yet.</Empty>
+          <Empty>{t('incus.noNetworksWord')}</Empty>
         ) : nets.length ? (
           <table className={styles.table}>
             <thead>
@@ -55,9 +57,9 @@ export function IncusNetworkTab({ burrow, detail }: { burrow: string; detail: Ho
                 <th scope="col" className={styles.dropM}>
                   Kind
                 </th>
-                <th scope="col">Addresses</th>
+                <th scope="col">{t('incus.addresses')}</th>
                 <th scope="col" className={styles.dropS}>
-                  Used by
+                  {t('incus.usedBy')}
                 </th>
               </tr>
             </thead>
@@ -100,11 +102,11 @@ export function IncusNetworkTab({ burrow, detail }: { burrow: string; detail: Ho
             </tbody>
           </table>
         ) : (
-          <Empty>Incus has no networks on this server.</Empty>
+          <Empty>{t('incus.noNetworks')}</Empty>
         )}
-        <p className={styles.cardNote}>Networks are changed with the incus command.</p>
+        <p className={styles.cardNote}>{t('incus.networksByCommand')}</p>
       </Card>
-      <ServerNetwork detail={detail} title="Server network" />
+      <ServerNetwork detail={detail} title={t('incus.serverNetwork')} />
     </>
   );
 }
@@ -115,6 +117,7 @@ function kindWords(n: HostIncusNetwork): string {
 }
 
 function Leases({ burrow, serverId, network }: { burrow: string; serverId: string; network: string }) {
+  const { t } = useWebI18n();
   const [, set] = useThingSearch();
   const q = useHostManageRead({
     params: { burrow, serverId },
@@ -132,9 +135,9 @@ function Leases({ burrow, serverId, network }: { burrow: string; serverId: strin
               <th scope="col" className={styles.cellMain}>
                 Name
               </th>
-              <th scope="col">Address</th>
+              <th scope="col">{t('incus.address')}</th>
               <th scope="col" className={styles.dropM}>
-                MAC address
+                {t('incus.macAddress')}
               </th>
               <th scope="col" className={styles.dropS}>
                 How

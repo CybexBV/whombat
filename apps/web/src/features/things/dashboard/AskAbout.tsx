@@ -12,6 +12,7 @@ import { type CSSProperties, useCallback, useEffect, useId, useLayoutEffect, use
 import { createPortal } from 'react-dom';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
+import { useWebI18n } from '../../../i18n/provider';
 import { PrincipalAvatar } from '../../messaging/PrincipalAvatar';
 import type { DashboardContext } from './Panels';
 import styles from './Settings.module.css';
@@ -29,6 +30,7 @@ export function AskAbout({
   ask: ThingPanelAsk;
   ctx: Pick<DashboardContext, 'burrow' | 'onAsk'>;
 }) {
+  const { t } = useWebI18n();
   const { agent, words } = useTheAgent(ctx.burrow);
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState<CSSProperties | null>(null);
@@ -132,7 +134,7 @@ export function AskAbout({
                 ))}
               </ul>
               <button type="button" className={styles.popElse} onClick={() => pick()}>
-                Or ask something else…
+                {t('things.askSomethingElse')}
                 <Icon icon={ArrowUp} size={16} />
               </button>
             </div>,

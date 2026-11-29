@@ -133,7 +133,7 @@ export interface ThingPageScreenProps {
 
 export function ThingPageScreen({ burrow, thing }: ThingPageScreenProps) {
   const OVERVIEW_WORDS = useOverviewWords();
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   const { timeZone } = useBurrowContext(burrow);
   const now = useNow(60_000);
   const [search, set] = useThingSearch();
@@ -157,7 +157,9 @@ export function ThingPageScreen({ burrow, thing }: ThingPageScreenProps) {
     if (outcome === 'failed') toast.show(message, { duration: FAILED_TOAST_MS });
     // A change that can be put back (a service's setting, SST-03): “Put it back” in the toast.
     else if (undo)
-      toast.show(message, { action: { label: 'Put it back', onAction: () => putBack.run(undo.changeId) } });
+      toast.show(message, {
+        action: { label: t('things.putItBack'), onAction: () => putBack.run(undo.changeId) },
+      });
     else toast.show(message);
   });
   // Ignore, Remind me tomorrow, Stop watching and Undo on its lines (quiet-notices.md AP-4822).

@@ -13,7 +13,6 @@ import {
   incusDoneText,
   incusOperationText,
   incusWarnings,
-  plural,
   TASK_STATUS_WORDS,
   taskCancellable,
   taskSeconds,
@@ -22,7 +21,7 @@ import {
 import { useHostManageRead } from '@whombat/client/hosts/react';
 import type { HostServerDetail, HostTask } from '@whombat/core/domain';
 import { cx } from '../../../components/cx';
-import { currentLocale } from '../../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { useManage } from '../manage/useManage';
 import { Card, ErrorLine, StateCell } from '../parts';
 import styles from '../Things.module.css';
@@ -43,6 +42,7 @@ export function IncusSystem({
   detail: HostServerDetail;
   timeZone?: string;
 }) {
+  const { t, tp } = useWebI18n();
   const inc = incusDetail(detail);
   const opsOn = detail.server.remoteControl.manage === true;
   if (!inc) return null;
@@ -52,7 +52,10 @@ export function IncusSystem({
   return (
     <>
       {warnings.length ? (
-        <Card title="Incus warnings" meta={plural(warnings.length, 'warning')}>
+        <Card
+          title={t('incus.warnings')}
+          meta={tp('incus.warningCount', warnings.length, { n: warnings.length })}
+        >
           <div className={styles.rows}>
             {warnings.map((w) => (
               <div key={`${w.type}:${w.message}:${w.project ?? ''}`} className={styles.row}>
@@ -108,7 +111,7 @@ export function IncusSystem({
             ))}
           </tbody>
         </table>
-        <p className={styles.cardNote}>Projects are changed with the incus command.</p>
+        <p className={styles.cardNote}>{t('incus.projectsByCommand')}</p>
       </Card>
       {opsOn ? <Operations burrow={burrow} serverId={serverId} detail={detail} timeZone={timeZone} /> : null}
     </>

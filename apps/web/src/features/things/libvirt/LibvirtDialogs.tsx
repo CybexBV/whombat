@@ -15,7 +15,7 @@ import {
 } from '@whombat/client/hosts';
 import type { HostBackupVolume, HostGuest } from '@whombat/core/domain';
 import { useState } from 'react';
-import { currentLocale } from '../../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { Check, FormDialog, SelectField, TextField } from '../manage/fields';
 import { useLibvirtChoices, useLibvirtManage } from './useLibvirt';
 
@@ -99,6 +99,7 @@ export function LvRestoreDialog({
   timeZone?: string;
   onClose: () => void;
 }) {
+  const { t } = useWebI18n();
   const choices = useLibvirtChoices(burrow, serverId);
   const source = (backup.guest ?? '').replace(/^libvirt:/, '');
   const [name, setName] = useState(() => restoredName(source || 'vm', taken));
@@ -151,9 +152,9 @@ export function LvRestoreDialog({
         onChange={(e) => setName(e.target.value)}
       />
       <SelectField
-        label="Its disks on"
+        label={t('lv.disksOn')}
         options={[
-          { value: '', label: 'As in the backup' },
+          { value: '', label: t('incus.asInBackup') },
           ...(choices?.storages ?? []).map((s) => ({
             value: s.id,
             label: `${storageWord(s.id)}${s.availBytes != null ? ` · ${formatBytesBinary(s.availBytes)} free` : ''}`,
@@ -229,6 +230,7 @@ export function LvCloneDialog({
   taken,
   onClose,
 }: Base & { taken: readonly string[] }) {
+  const { t } = useWebI18n();
   const choices = useLibvirtChoices(burrow, serverId);
   const [name, setName] = useState(`${guest.name}-copy`);
   const [storage, setStorage] = useState('');
@@ -279,9 +281,9 @@ export function LvCloneDialog({
         onChange={(e) => setName(e.target.value)}
       />
       <SelectField
-        label="Its disks on"
+        label={t('lv.disksOn')}
         options={[
-          { value: '', label: 'Same as the original' },
+          { value: '', label: t('incus.sameAsOriginal') },
           ...(choices?.storages ?? []).map((s) => ({
             value: s.id,
             label: `${storageWord(s.id)}${s.availBytes != null ? ` · ${formatBytesBinary(s.availBytes)} free` : ''}`,

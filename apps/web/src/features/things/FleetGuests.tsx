@@ -28,6 +28,7 @@ import { useNavigateHref, useSearchUpdate } from '../../app/routing/navigation';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { SegmentedControl } from '../../components/SegmentedControl';
+import { useWebI18n } from '../../i18n/provider';
 import { GuestName } from './GuestName';
 import wc from './HostFleet.module.css';
 import { BulkBar } from './manage/BulkBar';
@@ -75,6 +76,7 @@ function useFleetFilters(): [Filters, (patch: Filters) => void] {
 }
 
 export function FleetGuests({ burrow, servers }: { burrow: string; servers: readonly HostServer[] }) {
+  const { t } = useWebI18n();
   const [f, set] = useFleetFilters();
   const navigate = useNavigateHref();
   // The search box follows typing; the address (and the request) a moment later.
@@ -150,12 +152,12 @@ export function FleetGuests({ burrow, servers }: { burrow: string; servers: read
 
   return (
     <Card>
-      <search className={wc.wcFilters} aria-label="Find machines and apps">
+      <search className={wc.wcFilters} aria-label={t('things.findMachines')}>
         <input
           className={styles.search}
           type="search"
-          placeholder="Find by name or tag…"
-          aria-label="Find by name or tag"
+          placeholder={t('things.findByNameOrTag')}
+          aria-label={t('things.findByNameOrTagLabel')}
           value={text}
           onChange={(e) => setText(e.target.value)}
         />
@@ -216,7 +218,7 @@ export function FleetGuests({ burrow, servers }: { burrow: string; servers: read
                   <th scope="col" className={cx(wc.wcSel, styles.dropXs)}>
                     <input
                       type="checkbox"
-                      aria-label="Select everything on this page"
+                      aria-label={t('things.selectPage')}
                       checked={allChosen}
                       ref={(el) => {
                         if (el) el.indeterminate = chosen.length > 0 && !allChosen;

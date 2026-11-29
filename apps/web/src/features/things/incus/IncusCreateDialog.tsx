@@ -22,6 +22,7 @@ import {
 import { useState } from 'react';
 import { Modal, ModalTitle } from '../../../components/Modal';
 import { SegmentedControl } from '../../../components/SegmentedControl';
+import { useWebI18n } from '../../../i18n/provider';
 import wc from '../HostFleet.module.css';
 import { Check, FormDialog, Section, SelectField, TextAreaField, TextField } from '../manage/fields';
 import { useManage } from '../manage/useManage';
@@ -41,11 +42,12 @@ export function IncusCreateDialog({
   serverId: string;
   onClose: () => void;
 }) {
+  const { t } = useWebI18n();
   const first = useIncusChoices(burrow, serverId);
   if (!first)
     return (
       <Modal open onOpenChange={(o) => !o && onClose()} width="lg">
-        <ModalTitle className={styles.dialogTitle}>New instance</ModalTitle>
+        <ModalTitle className={styles.dialogTitle}>{t('incus.newInstance')}</ModalTitle>
         <Skeleton height={320} />
       </Modal>
     );
@@ -63,6 +65,7 @@ function CreateForm({
   initial: NonNullable<ReturnType<typeof useIncusChoices>>;
   onClose: () => void;
 }) {
+  const { t } = useWebI18n();
   const [f, setF] = useState<IncusNewForm>(() => incusNewDefaults(initial));
   const [errors, setErrors] = useState<IncusNewErrors>({});
   const [typed, setTyped] = useState(false);
@@ -101,9 +104,9 @@ function CreateForm({
   const projects = incusProjects(choices);
   return (
     <FormDialog
-      title="New instance"
-      description={`Made on ${serverId}. What you leave empty comes from its profiles.`}
-      action={busy ? 'Creating…' : 'Create instance'}
+      title={t('incus.newInstance')}
+      description={t('incus.madeOn', { server: serverId })}
+      action={busy ? t('incus.creating') : t('incus.createInstance')}
       busy={busy}
       error={error}
       onSubmit={() => void submit()}
@@ -133,8 +136,8 @@ function CreateForm({
           <span>Type</span>
           <SegmentedControl
             options={[
-              { value: 'container', label: 'Container' },
-              { value: 'vm', label: 'Virtual machine' },
+              { value: 'container', label: t('incus.container') },
+              { value: 'vm', label: t('incus.virtualMachine') },
             ]}
             value={f.type}
             onChange={(v) => {
@@ -162,7 +165,7 @@ function CreateForm({
           label="Start from"
           options={[
             ...images.map((o) => ({ value: o.value, label: o.label, group: o.group })),
-            { value: TYPED, label: 'Another image…', group: 'From images.linuxcontainers.org' },
+            { value: TYPED, label: t('incus.anotherImage'), group: 'From images.linuxcontainers.org' },
           ]}
           value={typed ? TYPED : f.image}
           error={typed ? undefined : errors.image}
@@ -210,14 +213,14 @@ function CreateForm({
             label="CPUs"
             inputMode="numeric"
             value={f.cpu}
-            placeholder="From the profiles"
+            placeholder={t('incus.fromProfiles')}
             error={errors.cpu}
             onChange={(e) => set('cpu', e.target.value)}
           />
           <TextField
             label="Memory"
             value={f.memory}
-            placeholder="From the profiles"
+            placeholder={t('incus.fromProfiles')}
             error={errors.memory}
             hint={f.memory.trim() && !errors.memory ? memoryWords(f.memory) : 'Like 2GiB or 512MiB.'}
             onChange={(e) => set('memory', e.target.value)}
@@ -244,7 +247,7 @@ function CreateForm({
             value={f.network}
             error={errors.network}
             options={[
-              { value: '', label: 'From the profiles' },
+              { value: '', label: t('incus.fromProfiles') },
               ...choices.bridges.map((b) => ({ value: b, label: b })),
             ]}
             onChange={(e) => set('network', e.target.value)}

@@ -41,7 +41,7 @@ const RANGES: HostSeriesRange[] = ['6h', '24h', '7d'];
 
 export function SensorsTab({ burrow, serverId, detail, timeZone }: TabProps) {
   const HOST_RANGE_WORDS = useLocaleWords(hostRangeWords);
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   const [range, setRange] = useState<HostSeriesRange>('24h');
   const sensors = detail.sensors.slice(0, 4);
   const keys = sensors.map((s) => `temp_${s.id}_c`);
@@ -95,7 +95,7 @@ export function SensorsTab({ burrow, serverId, detail, timeZone }: TabProps) {
         }
       >
         {sensors.length === 0 ? (
-          <Empty>This server doesn’t report temperatures.</Empty>
+          <Empty>{t('things.noTemperatures')}</Empty>
         ) : (
           <div className={styles.chart}>
             {data ? (
@@ -207,7 +207,7 @@ export function SensorsTab({ burrow, serverId, detail, timeZone }: TabProps) {
         </Card>
       ) : null}
       {ups.length ? (
-        <Card title="Power supply">
+        <Card title={t('things.powerSupply')}>
           <table className={styles.table}>
             <tbody>
               {ups.map((u) => (

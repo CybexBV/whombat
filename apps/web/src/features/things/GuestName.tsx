@@ -12,6 +12,7 @@ import { AlertTriangle, House, Monitor } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { useWebI18n } from '../../i18n/provider';
 import wi from './incus/Incus.module.css';
 import { AppLink } from './parts';
 import styles from './Things.module.css';
@@ -54,6 +55,7 @@ export function GuestName({
   /** More after the name (the fleet's tags). */
   after?: ReactNode;
 }) {
+  const { t } = useWebI18n();
   const kind = guestKind(g);
   const nameClass = cx(styles.name, styles.gName, styles.ellipsis);
   return (
@@ -75,7 +77,7 @@ export function GuestName({
         </span>
       ) : null}
       {isSelfGuest(g) ? (
-        <span className={cx(wi.wiSelf, styles.gSelf)} title="The guest this Whombat runs in">
+        <span className={cx(wi.wiSelf, styles.gSelf)} title={t('things.selfGuest')}>
           <Icon icon={House} size={12} />
           <span className={styles.gSelfWords}>{SELF_GUEST_CHIP}</span>
         </span>

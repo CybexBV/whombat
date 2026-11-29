@@ -15,7 +15,7 @@ import styles from '../Things.module.css';
 import type { TabProps } from './tabProps';
 
 export function BackupsTab({ burrow, serverId, detail, timeZone }: TabProps) {
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   const backups = detail.proxmox?.backups ?? null;
   const pve = detail.server.platform === 'proxmox';
   const manage = detail.server.remoteControl.manage === true;
@@ -76,7 +76,7 @@ export function BackupsTab({ burrow, serverId, detail, timeZone }: TabProps) {
             <Fact label="Saved on" value={backups?.target ?? DASH} />
           </div>
         ) : (
-          <Empty>No backup plan has run on this server.</Empty>
+          <Empty>{t('things.noBackupPlan')}</Empty>
         )}
       </Card>
       <Card title="Backups" meta={items.length ? `${items.length} on its storages` : undefined}>

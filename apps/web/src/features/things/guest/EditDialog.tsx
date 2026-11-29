@@ -23,6 +23,7 @@ import { Button } from '../../../components/Button';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { Modal, ModalDescription, ModalTitle } from '../../../components/Modal';
+import { useWebI18n } from '../../../i18n/provider';
 import { useManage } from '../manage/useManage';
 import styles from '../Things.module.css';
 
@@ -185,11 +186,12 @@ export function ReviewList({
   /** libvirt keeps a running VM as it is until it's started again (AP-1652). */
   startNote?: boolean;
 }) {
+  const { t } = useWebI18n();
   if (!rows.length) return <p className={styles.dialogBody}>Nothing to change: it already is like this.</p>;
   return (
     <div>
       <h3 className={styles.lbl} style={{ margin: '0 0 6px' }}>
-        Review the change
+        {t('guest.reviewChange')}
       </h3>
       <ul className={styles.review} aria-label="Changes">
         {rows.map((r) => (
@@ -223,6 +225,7 @@ export function ReviewList({
 
 /** Changes that wait for a restart: each now → then, Revert, and Restart now. */
 export function PendingBanner({ ctx, onRestart }: { ctx: EditCtx; onRestart: () => void }) {
+  const { t, tp } = useWebI18n();
   const { send, busy } = useManage(ctx.burrow, ctx.serverId);
   const keys = pendingKeys(ctx.config);
   if (!keys.length) return null;
@@ -243,12 +246,8 @@ export function PendingBanner({ ctx, onRestart }: { ctx: EditCtx; onRestart: () 
         <Icon icon={Clock} size={16} />
       </span>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <b id="pending-title">
-          {keys.length === 1
-            ? 'A change applies at the next restart'
-            : `${keys.length} changes apply at the next restart`}
-        </b>
-        <ul className={styles.review} aria-label="Waiting for a restart" style={{ marginTop: 6 }}>
+        <b id="pending-title">{tp('guest.pendingChanges', keys.length, { n: keys.length })}</b>
+        <ul className={styles.review} aria-label={t('guest.waitingForRestart')} style={{ marginTop: 6 }}>
           {keys.map((k) => {
             const removed = !(k in (ctx.config.pending ?? {}));
             return (
@@ -267,11 +266,11 @@ export function PendingBanner({ ctx, onRestart }: { ctx: EditCtx; onRestart: () 
         </ul>
         <div className={styles.noticeActs}>
           <Button size="sm" variant="primary" onClick={onRestart} disabled={busy}>
-            Restart now
+            {t('guest.restartNow')}
           </Button>
           {keys.length > 1 ? (
             <Button size="sm" onClick={() => revert(keys)} disabled={busy}>
-              Revert all
+              {t('guest.revertAll')}
             </Button>
           ) : null}
         </div>

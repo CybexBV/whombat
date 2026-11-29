@@ -39,6 +39,7 @@ import { Plus } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { type ContextMenuItem, useRowMenu } from '../../../app/shell/ContextMenu';
 import { Icon } from '../../../components/Icon';
+import { useWebI18n } from '../../../i18n/provider';
 import type { EditCtx } from '../guest/EditDialog';
 import { EditBtn, LockNote, MoreBtn, Row, useChoices } from '../guest/editParts';
 import wa from '../guest/GuestEdit.module.css';
@@ -69,6 +70,7 @@ export interface LibvirtTabProps {
 }
 
 export function LibvirtHardwareTab({ ctx, lockPlace, readOnly }: LibvirtTabProps) {
+  const { t } = useWebI18n();
   const choices = useChoices(ctx);
   const [open, setOpen] = useState<Open | null>(null);
   const cfg = ctx.config;
@@ -159,9 +161,9 @@ export function LibvirtHardwareTab({ ctx, lockPlace, readOnly }: LibvirtTabProps
     }
 
   const add: ContextMenuItem[] = [
-    { label: 'Hard disk', onSelect: () => setOpen({ kind: 'addDisk' }) },
-    { label: 'CD/DVD drive', onSelect: () => setOpen({ kind: 'addCd' }) },
-    { label: 'Network device', onSelect: () => setOpen({ kind: 'addNic' }) },
+    { label: t('hardware.hardDisk'), onSelect: () => setOpen({ kind: 'addDisk' }) },
+    { label: t('hardware.cdDrive'), onSelect: () => setOpen({ kind: 'addCd' }) },
+    { label: t('hardware.networkDevice'), onSelect: () => setOpen({ kind: 'addNic' }) },
   ];
   const others = libvirtOtherKeys(cfg);
 
@@ -194,7 +196,7 @@ export function LibvirtHardwareTab({ ctx, lockPlace, readOnly }: LibvirtTabProps
           <Row title="Display" value={displayWords(v)} locked={lockPlace} />
         </div>
       </Card>
-      <Card title="Disks and drives">
+      <Card title={t('hardware.disksAndDrives')}>
         <div className={styles.rows}>
           {disks.map((k, i) => {
             const now = v[k];
@@ -218,11 +220,14 @@ export function LibvirtHardwareTab({ ctx, lockPlace, readOnly }: LibvirtTabProps
                         <MoreBtn
                           label={k}
                           items={[
-                            { label: 'Grow…', onSelect: () => setOpen({ kind: 'resize', key: k }) },
                             {
-                              label: 'Detach…',
+                              label: t('hardware.grow'),
+                              onSelect: () => setOpen({ kind: 'resize', key: k }),
+                            },
+                            {
+                              label: t('lv.detach'),
                               danger: true,
-                              description: 'Its file stays',
+                              description: t('lv.fileStays'),
                               onSelect: () => setOpen({ kind: 'detach', key: k }),
                             },
                           ]}
@@ -262,7 +267,7 @@ export function LibvirtHardwareTab({ ctx, lockPlace, readOnly }: LibvirtTabProps
                               ...(src
                                 ? [
                                     {
-                                      label: 'Take the disc out',
+                                      label: t('lv.takeDiscOut'),
                                       onSelect: () => setOpen({ kind: 'eject', key: k }),
                                     },
                                   ]
@@ -280,7 +285,7 @@ export function LibvirtHardwareTab({ ctx, lockPlace, readOnly }: LibvirtTabProps
               />
             );
           })}
-          {!disks.length && !cds.length ? <Row title="No disks" value="" /> : null}
+          {!disks.length && !cds.length ? <Row title={t('hardware.noDisks')} value="" /> : null}
         </div>
       </Card>
       <Card title="Network">
@@ -324,13 +329,13 @@ export function LibvirtHardwareTab({ ctx, lockPlace, readOnly }: LibvirtTabProps
               />
             );
           })}
-          {!nics.length ? <Row title="No network device" value="" /> : null}
+          {!nics.length ? <Row title={t('hardware.noNetworkDevice')} value="" /> : null}
         </div>
       </Card>
-      <Card title="Boot order">
+      <Card title={t('hardware.bootOrder')}>
         <div className={styles.rows}>
           <Row
-            title="Starts from"
+            title={t('hardware.startsFrom')}
             value={lvBootWords(v.boot)}
             next={next('boot', lvBootWords)}
             later={LIBVIRT_LATER}
@@ -349,7 +354,7 @@ export function LibvirtHardwareTab({ ctx, lockPlace, readOnly }: LibvirtTabProps
         </Card>
       ) : null}
       {others.length ? (
-        <Card title="Other settings" meta="Shown as they are">
+        <Card title={t('hardware.otherSettings')} meta={t('hardware.shownAsTheyAre')}>
           <div className={styles.rows}>
             {others.map((k) => (
               <div key={k} className={styles.row}>

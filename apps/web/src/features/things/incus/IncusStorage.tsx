@@ -27,6 +27,7 @@ import { useState } from 'react';
 import { Button } from '../../../components/Button';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
+import { useWebI18n } from '../../../i18n/provider';
 import { FormDialog, SelectField, TextField } from '../manage/fields';
 import { useManage } from '../manage/useManage';
 import { Badge, Card, Empty, StateCell } from '../parts';
@@ -52,6 +53,7 @@ export function useIncusCanChange(_burrow: string, detail: HostServerDetail): bo
 }
 
 export function IncusStorage({ burrow, detail }: { burrow: string; detail: HostServerDetail }) {
+  const { t } = useWebI18n();
   const [, set] = useThingSearch();
   const inc = incusDetail(detail);
   const canChange = useIncusCanChange(burrow, detail);
@@ -63,7 +65,7 @@ export function IncusStorage({ burrow, detail }: { burrow: string; detail: HostS
   const serverId = detail.server.id;
   return (
     <>
-      <Card title="Incus pools">
+      <Card title={t('incus.pools')}>
         <table className={styles.table}>
           <thead>
             <tr>
@@ -114,8 +116,8 @@ export function IncusStorage({ burrow, detail }: { burrow: string; detail: HostS
         </table>
       </Card>
       <Card
-        title="Custom volumes"
-        meta={inc.volumes.length ? `${inc.volumes.length} on its pools` : undefined}
+        title={t('incus.customVolumes')}
+        meta={inc.volumes.length ? t('incus.onItsPools', { n: inc.volumes.length }) : undefined}
         link={
           canChange ? (
             <Button
@@ -124,7 +126,7 @@ export function IncusStorage({ burrow, detail }: { burrow: string; detail: HostS
               iconStart={<Icon icon={Plus} size={14} />}
               onClick={() => setOpen({ kind: 'new' })}
             >
-              New volume
+              {t('incus.newVolume')}
             </Button>
           ) : undefined
         }
@@ -143,10 +145,10 @@ export function IncusStorage({ burrow, detail }: { burrow: string; detail: HostS
                   Kind
                 </th>
                 <th scope="col" className={styles.dropS}>
-                  Size
+                  {t('incus.size')}
                 </th>
                 <th scope="col" className={styles.dropS}>
-                  Used by
+                  {t('incus.usedBy')}
                 </th>
                 <th scope="col">
                   <span className={styles.srOnly}>Actions</span>
@@ -188,7 +190,7 @@ export function IncusStorage({ burrow, detail }: { burrow: string; detail: HostS
                         </span>
                       ))
                     ) : (
-                      <span className={styles.muted}>Not attached</span>
+                      <span className={styles.muted}>{t('incus.notAttached')}</span>
                     )}
                   </td>
                   <td>
@@ -222,9 +224,7 @@ export function IncusStorage({ burrow, detail }: { burrow: string; detail: HostS
         ) : (
           <Empty>No custom volumes yet: a volume keeps data apart from an instance’s own disk.</Empty>
         )}
-        {inc.volumes.length ? (
-          <p className={styles.cardNote}>Attach a volume from an instance’s Devices tab.</p>
-        ) : null}
+        {inc.volumes.length ? <p className={styles.cardNote}>{t('incus.attachFromDevices')}</p> : null}
       </Card>
       {open?.kind === 'new' ? (
         <NewVolumeDialog burrow={burrow} serverId={serverId} detail={detail} onClose={close} />
@@ -246,6 +246,7 @@ interface Base {
 }
 
 function NewVolumeDialog({ burrow, serverId, detail, onClose }: Base & { detail: HostServerDetail }) {
+  const { t } = useWebI18n();
   const inc = incusDetail(detail);
   const pools = inc?.pools ?? [];
   const projects = inc?.projects.map((p) => p.name) ?? ['default'];
@@ -262,9 +263,9 @@ function NewVolumeDialog({ burrow, serverId, detail, onClose }: Base & { detail:
   const sizeErr = gibError(size);
   return (
     <FormDialog
-      title="New volume"
-      description="Space on a pool for data that should outlive an instance; attach it from an instance’s Devices tab."
-      action={busy ? 'Making…' : 'Make the volume'}
+      title={t('incus.newVolume')}
+      description={t('incus.newVolumeDescription')}
+      action={busy ? t('incus.making') : t('incus.makeVolume')}
       busy={busy}
       disabled={!name.trim() || !!nameErr || !!sizeErr}
       error={error}
@@ -324,10 +325,10 @@ function NewVolumeDialog({ burrow, serverId, detail, onClose }: Base & { detail:
           onChange={(e) => setPool(e.target.value)}
         />
         <SelectField
-          label="Kind"
+          label={t('incus.kind')}
           options={[
-            { value: 'filesystem', label: 'A folder (containers and VMs)' },
-            { value: 'block', label: 'A raw disk (VMs only)' },
+            { value: 'filesystem', label: t('incus.aFolder') },
+            { value: 'block', label: t('incus.aRawDisk') },
           ]}
           value={kind}
           onChange={(e) => setKind(e.target.value as 'filesystem' | 'block')}

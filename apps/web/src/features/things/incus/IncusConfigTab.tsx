@@ -34,6 +34,7 @@ import { Lock, Plus } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { Button } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
+import { useWebI18n } from '../../../i18n/provider';
 import { type EditCtx, EditDialog, ReviewList } from '../guest/EditDialog';
 import { EditBtn, KeyErrors, Row } from '../guest/editParts';
 import { Check, Field, FormDialog, SelectField, TextField } from '../manage/fields';
@@ -480,11 +481,12 @@ function ProfilesDialog({ ctx, onClose }: DialogProps) {
 /* user.* ------------------------------------------------------------------------------------------- */
 
 function UserKeys({ ctx, self }: { ctx: EditCtx; self: boolean }) {
+  const { t } = useWebI18n();
   const [edit, setEdit] = useState<string | null>(null);
   const keys = userKeys(ctx.config.values);
   return (
     <Card
-      title="Your own keys"
+      title={t('incus.ownKeys')}
       meta="user.*"
       link={
         self ? undefined : (
@@ -494,7 +496,7 @@ function UserKeys({ ctx, self }: { ctx: EditCtx; self: boolean }) {
             iconStart={<Icon icon={Plus} size={14} />}
             onClick={() => setEdit('')}
           >
-            Add a key
+            {t('incus.addKey')}
           </Button>
         )
       }
@@ -507,7 +509,9 @@ function UserKeys({ ctx, self }: { ctx: EditCtx; self: boolean }) {
                 {k}
               </span>
               <span className={wi.wiRaw}>{ctx.config.values[k]}</span>
-              {isInherited(ctx.config, k) ? <span className={wi.wiFrom}>From a profile</span> : null}
+              {isInherited(ctx.config, k) ? (
+                <span className={wi.wiFrom}>{t('incus.fromProfile')}</span>
+              ) : null}
               {self ? null : (
                 <span className={wi.wiActs}>
                   <EditBtn label={k} onClick={() => setEdit(k)} />
@@ -590,10 +594,11 @@ function UserKeyDialog({ ctx, k, onClose }: DialogProps & { k: string }) {
 /* The rest -------------------------------------------------------------------------------------------- */
 
 function OtherKeys({ ctx }: { ctx: EditCtx }) {
+  const { t } = useWebI18n();
   const keys = incusOtherKeys(ctx.config.values);
   if (!keys.length) return null;
   return (
-    <Card title="Other settings" meta="Shown as they are">
+    <Card title={t('hardware.otherSettings')} meta={t('hardware.shownAsTheyAre')}>
       <div className={styles.rows}>
         {keys.map((k) => (
           <OtherRow key={k} k={k} value={ctx.config.values[k] ?? ''} locked={isRestricted(ctx.config, k)} />

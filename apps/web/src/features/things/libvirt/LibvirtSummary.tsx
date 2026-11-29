@@ -26,7 +26,7 @@ import { Info } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
-import { currentLocale } from '../../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import type { EditCtx } from '../guest/EditDialog';
 import { Figures, HintLine, History } from '../guest/GuestSummary';
 import { TextKeyDialog } from '../guest/OptionsTab';
@@ -66,6 +66,7 @@ export function LibvirtSummary({
   onBackup: (() => void) | null;
   onPending: () => void;
 }) {
+  const { t } = useWebI18n();
   const [, set] = useThingSearch();
   const [notes, setNotes] = useState(false);
   const on = g.state === 'running' || g.state === 'unhealthy';
@@ -158,7 +159,7 @@ export function LibvirtSummary({
               className={styles.cardLink}
               onClick={() => set({ guest: undefined, gtab: undefined, tab: 'system' })}
             >
-              Agent settings
+              {t('guest.agentSettings')}
             </button>
           </span>
         </p>

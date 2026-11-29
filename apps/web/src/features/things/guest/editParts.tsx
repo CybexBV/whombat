@@ -20,6 +20,7 @@ import { type ReactNode, useState } from 'react';
 import { type ContextMenuItem, useRowMenu } from '../../../app/shell/ContextMenu';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
+import { useWebI18n } from '../../../i18n/provider';
 import { SelectField } from '../manage/fields';
 import { Card } from '../parts';
 import styles from '../Things.module.css';
@@ -173,12 +174,13 @@ export function StorageSelect({
   error?: string | null;
   exclude?: string;
 }) {
+  const { t } = useWebI18n();
   const list = storagesFor(choices, content).filter((s) => s.id !== exclude);
   const options = !choices
     ? [{ value: '', label: 'Loading…' }]
     : list.length
       ? list.map((s) => ({ value: s.id, label: `${s.id} (${s.type})${free(s)}` }))
-      : [{ value: '', label: 'No storage here holds this' }];
+      : [{ value: '', label: t('hardware.noStorage') }];
   return (
     <SelectField
       label={label}
@@ -236,6 +238,7 @@ export function IsoPicker({
   value: string;
   onChange: (v: string) => void;
 }) {
+  const { t } = useWebI18n();
   const stores = storagesFor(choices, 'iso');
   const [store, setStore] = useState(() => volumeStorage(value) || '');
   const st = store || stores[0]?.id || '';
@@ -266,7 +269,7 @@ export function IsoPicker({
       : [];
   const known = value === 'none' || !value || items.some((x) => x.volume === value);
   const options = [
-    { value: 'none', label: 'No disc' },
+    { value: 'none', label: t('hardware.noDisc') },
     ...(!known && volumeStorage(value) === st ? [{ value, label: discName(value) }] : []),
     ...items.map((x) => ({ value: x.volume, label: x.name })),
   ];
@@ -300,6 +303,7 @@ export function IsoPicker({
  * read-only; the ones only the platform changes carry its lock.
  */
 export function OtherSettings({ ctx, cloudInit }: { ctx: EditCtx; cloudInit?: boolean }) {
+  const { t } = useWebI18n();
   const cfg = ctx.config;
   const keys = otherKeys(cfg, { cloudInit });
   // The assistant changes them, by its name (Whombat assistant-name.md AN-01).
@@ -307,7 +311,7 @@ export function OtherSettings({ ctx, cloudInit }: { ctx: EditCtx; cloudInit?: bo
   if (!keys.length) return null;
   const platform = platformName(cfg);
   return (
-    <Card title="Other settings" meta="Shown as they are">
+    <Card title={t('hardware.otherSettings')} meta={t('hardware.shownAsTheyAre')}>
       <div className={styles.rows}>
         {keys.map((k) => (
           <div key={k} className={styles.row}>

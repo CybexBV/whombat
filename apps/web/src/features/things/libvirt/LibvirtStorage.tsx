@@ -30,6 +30,7 @@ import { Button } from '../../../components/Button';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { SegmentedControl } from '../../../components/SegmentedControl';
+import { useWebI18n } from '../../../i18n/provider';
 import { FormDialog, SelectField, TextField } from '../manage/fields';
 import { Card, Empty, ErrorLine, StateCell } from '../parts';
 import { useThingSearch } from '../search';
@@ -52,12 +53,16 @@ export function UseBar({ pct }: { pct: number | null }) {
 }
 
 export function LibvirtStorage({ burrow, detail }: { burrow: string; detail: HostServerDetail }) {
+  const { t, tp } = useWebI18n();
   const access = useLibvirtAccess(burrow, detail);
   const manage = detail.server.remoteControl.manage === true;
   const rows = poolRows(detail.libvirt);
   return (
     <>
-      <Card title="Storage pools" meta={rows.length ? plural(rows.length, 'pool') : undefined}>
+      <Card
+        title={t('lv.storagePools')}
+        meta={rows.length ? tp('lv.poolCount', rows.length, { n: rows.length }) : undefined}
+      >
         {rows.length ? (
           <table className={styles.table}>
             <thead>
@@ -94,7 +99,7 @@ export function LibvirtStorage({ burrow, detail }: { burrow: string; detail: Hos
         ) : (
           <Empty>libvirt has no storage pools on this server.</Empty>
         )}
-        <div className={styles.cardNote}>Make or remove pools with virsh or virt-manager.</div>
+        <div className={styles.cardNote}>{t('lv.poolsByVirsh')}</div>
       </Card>
       {rows.length && manage ? <VolumesCard burrow={burrow} detail={detail} canChange={access.can} /> : null}
       {manage ? <LvImagesCard burrow={burrow} detail={detail} canChange={access.can} /> : null}
@@ -117,6 +122,7 @@ function VolumesCard({
   detail: HostServerDetail;
   canChange: boolean;
 }) {
+  const { t } = useWebI18n();
   const [, set] = useThingSearch();
   const pools = (detail.libvirt?.pools ?? []).filter((p) => p.active);
   const [picked, setPicked] = useState('');
@@ -144,7 +150,7 @@ function VolumesCard({
             iconStart={<Icon icon={Plus} size={14} />}
             onClick={() => setDialog({ kind: 'new' })}
           >
-            New volume
+            {t('incus.newVolume')}
           </Button>
         ) : undefined
       }
@@ -166,12 +172,12 @@ function VolumesCard({
         <table className={styles.table}>
           <thead>
             <tr>
-              <th scope="col">Volume</th>
-              <th scope="col">Size</th>
-              <th scope="col">On disk</th>
-              <th scope="col">Used by</th>
+              <th scope="col">{t('lv.volume')}</th>
+              <th scope="col">{t('incus.size')}</th>
+              <th scope="col">{t('lv.onDisk')}</th>
+              <th scope="col">{t('incus.usedBy')}</th>
               <th scope="col">
-                <span className={styles.srOnly}>Actions</span>
+                <span className={styles.srOnly}>{t('replication.actions')}</span>
               </th>
             </tr>
           </thead>
@@ -466,6 +472,7 @@ export function LvImagesCard({
   detail: HostServerDetail;
   canChange: boolean;
 }) {
+  const { t } = useWebI18n();
   const [, set] = useThingSearch();
   const lv = detail.libvirt;
   const places = isoTargets(lv);
@@ -474,8 +481,8 @@ export function LvImagesCard({
   const guests = libvirtGuests(detail);
   return (
     <Card
-      title="ISO images"
-      meta="For installing VMs from a CD/DVD"
+      title={t('lv.isoImages')}
+      meta={t('lv.isoImagesMeta')}
       link={
         canChange && places.length ? (
           <Button
@@ -484,7 +491,7 @@ export function LvImagesCard({
             iconStart={<Icon icon={Download} size={14} />}
             onClick={() => setDownload(true)}
           >
-            Download from a link
+            {t('lv.downloadFromLink')}
           </Button>
         ) : undefined
       }
@@ -536,6 +543,7 @@ function ImagesTable({
   onOpen: (guestId: string) => void;
   onDelete: (v: LibvirtVolume) => void;
 }) {
+  const { t } = useWebI18n();
   if (!places.length) return <Empty>libvirt has nowhere to keep ISO images on this server.</Empty>;
   return (
     <table className={styles.table}>
@@ -551,7 +559,7 @@ function ImagesTable({
             Size
           </th>
           <th scope="col" className={styles.dropXs}>
-            In the drive of
+            {t('lv.inDriveOf')}
           </th>
           <th scope="col">
             <span className={styles.srOnly}>Actions</span>
@@ -591,6 +599,7 @@ function ImageRows({
   onOpen: (guestId: string) => void;
   onDelete: (v: LibvirtVolume) => void;
 }) {
+  const { t } = useWebI18n();
   const list = useHostManageRead({
     params: { burrow, serverId },
     query: { op: 'content.list', platform: 'libvirt', storage: place, content: 'iso' },
@@ -644,7 +653,7 @@ function ImageRows({
                   );
                 })
               ) : (
-                <span className={styles.muted}>No VM</span>
+                <span className={styles.muted}>{t('lv.noVm')}</span>
               )}
             </td>
             <td>
@@ -680,6 +689,7 @@ export function IsoDownloadDialog({
   detail: Pick<HostServerDetail, 'libvirt'>;
   onClose: () => void;
 }) {
+  const { t } = useWebI18n();
   const places = isoTargets(detail.libvirt);
   const [url, setUrl] = useState('');
   const [name, setName] = useState('');
@@ -694,9 +704,9 @@ export function IsoDownloadDialog({
   const nameBad = filename ? isoNameError(filename) : url ? 'Give the file a name.' : undefined;
   return (
     <FormDialog
-      title="Download an ISO image"
-      description={`${serverId} fetches the file itself; you can leave this page while it does.`}
-      action={busy ? 'Starting…' : 'Download'}
+      title={t('lv.downloadIso')}
+      description={t('lv.fetchesItself', { server: serverId })}
+      action={busy ? t('incus.starting') : t('incus.download')}
       busy={busy}
       disabled={!url.trim() || !!urlBad || !!nameBad || !target}
       error={error}
@@ -739,8 +749,8 @@ export function IsoDownloadDialog({
           }}
         />
         <SelectField
-          label="On"
-          options={places.length ? places : [{ value: '', label: 'Nowhere to save it' }]}
+          label={t('lv.on')}
+          options={places.length ? places : [{ value: '', label: t('lv.nowhereToSave') }]}
           value={target}
           error={fields.storage}
           onChange={(e) => setStorage(e.target.value)}

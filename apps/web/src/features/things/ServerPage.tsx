@@ -626,6 +626,7 @@ function ServerMore({
   /** Keep quiet…: before Restart, as it goes with planned work. */
   onKeepQuiet: (() => void) | null;
 }) {
+  const { t } = useWebI18n();
   const [ask, setAsk] = useState<ServerPowerAction | null>(null);
   const powerOff = allowed ? null : (reason ?? 'Restarting this server from Whombat is switched off.');
   return (
@@ -638,7 +639,7 @@ function ServerMore({
             ? [
                 {
                   key: 'screen',
-                  label: 'Open the screen',
+                  label: t('things.openScreen'),
                   onSelect: () => ('onScreen' in screen ? screen.onScreen() : undefined),
                   disabled: 'reason' in screen,
                   reason: 'reason' in screen ? screen.reason : null,
@@ -647,7 +648,7 @@ function ServerMore({
             : []),
           {
             key: 'shell',
-            label: 'Open a shell',
+            label: t('things.openShell'),
             onSelect: () => ('onShell' in shell ? shell.onShell() : undefined),
             disabled: 'reason' in shell,
             reason: 'reason' in shell ? shell.reason : null,

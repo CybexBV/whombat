@@ -33,7 +33,7 @@ import { Button } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
 import { Modal, ModalTitle } from '../../../components/Modal';
 import { useToast } from '../../../components/Toast';
-import { currentLocale } from '../../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { useNow } from '../../messaging/useRoom';
 import mac from '../macos/Mac.module.css';
 import { Badge, Card, Empty, ErrorLine, Skeleton, StateCell } from '../parts';
@@ -44,6 +44,7 @@ const toneOf = (p: Pick<FindMyPersonRow, 'tone'>) => HUMAN_TONES[p.tone] ?? HUMA
 
 /** The tab of the Find My connection whose Mac is `serverId`: the Mac's page first, for its screen's switches. */
 export function FindMyTab({ burrow, serverId }: { burrow: string; serverId: string }) {
+  const { t } = useWebI18n();
   const detail = useHostServer({ params: { burrow, serverId }, query: { range: '24h' } }, { retry: false });
   if (detail.data) return <FindMyRead burrow={burrow} serverId={serverId} detail={detail.data} />;
   return detail.error ? (
@@ -51,7 +52,12 @@ export function FindMyTab({ burrow, serverId }: { burrow: string; serverId: stri
       <ErrorLine error={detail.error} onRetry={() => void detail.refetch()} />
     </Card>
   ) : (
-    <div role="status" aria-busy="true" aria-label="Loading Find My" style={{ display: 'grid', gap: 18 }}>
+    <div
+      role="status"
+      aria-busy="true"
+      aria-label={t('things.loadingFindMy')}
+      style={{ display: 'grid', gap: 18 }}
+    >
       <Skeleton height={64} />
       <Skeleton height={360} />
     </div>

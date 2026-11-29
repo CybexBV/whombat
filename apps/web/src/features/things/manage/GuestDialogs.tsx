@@ -11,7 +11,8 @@ import { useHostManageRead } from '@whombat/client/hosts/react';
 import type { HostBackupVolume, HostChoices, HostGuest } from '@whombat/core/domain';
 import { useState } from 'react';
 import { SegmentedControl } from '../../../components/SegmentedControl';
-import { currentLocale } from '../../../i18n/provider';
+import { liveText } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import styles from '../Things.module.css';
 import { Check, FormDialog, SelectField, TextField } from './fields';
 import { useManage } from './useManage';
@@ -61,13 +62,9 @@ export function backupWhen(b: HostBackupVolume, timeZone?: string): string {
 /* Back up now --------------------------------------------------------------------------------------- */
 
 const MODES = [
-  {
-    value: 'snapshot',
-    label: 'While it runs',
-    hint: 'It keeps running; the backup reads one moment in time.',
-  },
-  { value: 'suspend', label: 'Paused', hint: 'It pauses while the backup starts, then carries on.' },
-  { value: 'stop', label: 'Stopped', hint: 'It shuts down for the backup and starts again after.' },
+  liveText({ label: 'jobs.modeSnapshot', hint: 'guestDialogs.snapshotHint' }, { value: 'snapshot' as const }),
+  liveText({ label: 'jobs.modeSuspend', hint: 'guestDialogs.suspendHint' }, { value: 'suspend' as const }),
+  liveText({ label: 'jobs.modeStop', hint: 'guestDialogs.stopHint' }, { value: 'stop' as const }),
 ] as const;
 type Mode = (typeof MODES)[number]['value'];
 
@@ -174,6 +171,7 @@ export function RestoreDialog({
   newOnly?: boolean;
   timeZone?: string;
 }) {
+  const { t } = useWebI18n();
   const choices = useChoices(burrow, serverId);
   const disks = storagesFor(choices, guest.kind === 'vm' ? 'images' : 'rootdir');
   const [mode, setMode] = useState<'new' | 'over'>('new');
@@ -232,8 +230,8 @@ export function RestoreDialog({
       {newOnly ? null : (
         <SegmentedControl
           options={[
-            { value: 'new', label: 'As a new guest' },
-            { value: 'over', label: `Over ${guest.name}` },
+            { value: 'new', label: t('guestDialogs.asNewGuest') },
+            { value: 'over', label: t('guestDialogs.over', { name: guest.name }) },
           ]}
           value={mode}
           onChange={setMode}
@@ -253,9 +251,9 @@ export function RestoreDialog({
         />
       )}
       <SelectField
-        label="To storage"
+        label={t('guestDialogs.toStorage')}
         options={[
-          { value: '', label: 'As in the backup' },
+          { value: '', label: t('incus.asInBackup') },
           ...disks.map((s) => ({ value: s.id, label: storageLabel(s) })),
         ]}
         value={storage}
@@ -381,6 +379,7 @@ export function CloneDialog({
   onClose,
   onStarted,
 }: Base & { template?: boolean; onStarted?: Started }) {
+  const { t } = useWebI18n();
   const choices = useChoices(burrow, serverId);
   const disks = storagesFor(choices, guest.kind === 'vm' ? 'images' : 'rootdir');
   const [name, setName] = useState(`${guest.name}-${template ? 'new' : 'copy'}`);
@@ -455,8 +454,8 @@ export function CloneDialog({
       {template ? (
         <SegmentedControl
           options={[
-            { value: 'linked', label: 'Linked clone' },
-            { value: 'full', label: 'Full clone' },
+            { value: 'linked', label: t('guestDialogs.linkedClone') },
+            { value: 'full', label: t('guestDialogs.fullClone') },
           ]}
           value={full ? 'full' : 'linked'}
           onChange={(v) => setFull(v === 'full')}
@@ -466,9 +465,9 @@ export function CloneDialog({
       ) : null}
       {full ? (
         <SelectField
-          label="To storage"
+          label={t('guestDialogs.toStorage')}
           options={[
-            { value: '', label: 'Same as the original' },
+            { value: '', label: t('incus.sameAsOriginal') },
             ...disks.map((s) => ({ value: s.id, label: storageLabel(s) })),
           ]}
           value={storage}

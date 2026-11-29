@@ -97,6 +97,7 @@ import { WatchNotices } from './WatchNotices';
 type Look = 'processes' | 'ports' | 'services' | 'updates';
 
 export function SystemTab({ burrow, serverId, detail, timeZone }: TabProps) {
+  const { t } = useWebI18n();
   const sys = detail.health?.system ?? null;
   const now = Date.parse(detail.asOf);
   // Incus's own warnings are listed in their card below: the hint that says so isn't repeated above (AP-1752).
@@ -133,7 +134,7 @@ export function SystemTab({ burrow, serverId, detail, timeZone }: TabProps) {
             <UpdatesRow u={updates} />
             <RestartRow u={updates} />
             <Line
-              title="Background services"
+              title={t('things.backgroundServices')}
               text={
                 sys.failedCount
                   ? `${plural(sys.failedCount, 'background service')} stopped: ${sys.failedUnits
@@ -145,7 +146,7 @@ export function SystemTab({ burrow, serverId, detail, timeZone }: TabProps) {
             />
           </div>
         ) : (
-          <Empty>No word from this server about this yet.</Empty>
+          <Empty>{t('things.noWordYet')}</Empty>
         )}
       </Card>
       {/* What Whombat watches on it (quiet-notices.md QN-15; AP-4827): a server's settings are here. */}
@@ -156,7 +157,7 @@ export function SystemTab({ burrow, serverId, detail, timeZone }: TabProps) {
         extra={
           <>
             {sys ? (
-              <Card title="Clock and load">
+              <Card title={t('things.clockAndLoad')}>
                 <div className={styles.rows}>
                   <Line
                     title="Clock"
@@ -252,14 +253,15 @@ function LookInside({
   reason?: string | null;
   updates: ServerUpdates;
 }) {
+  const { t } = useWebI18n();
   const [look, setLook] = useState<Look | null>(null);
   const q = useHostInspect(look && allowed ? { params: { burrow, serverId, kind: look } } : null, {
     staleTime: 15_000,
   });
   return (
     <Card
-      title="Look inside"
-      meta={allowed ? undefined : (reason ?? 'Read-only checks are switched off for this server.')}
+      title={t('things.lookInside')}
+      meta={allowed ? undefined : (reason ?? t('things.readOnlyOff'))}
       link={
         allowed ? (
           <span style={{ marginLeft: 'auto', maxWidth: '100%' }}>
@@ -297,6 +299,7 @@ function LookInside({
 }
 
 function InspectTable({ result }: { result: HostInspectResult }) {
+  const { t } = useWebI18n();
   // Each column with the class it drops by (the first is the main one, AP-1754).
   const head = (cols: [string, string?][]) => (
     <thead>
@@ -309,7 +312,7 @@ function InspectTable({ result }: { result: HostInspectResult }) {
       </tr>
     </thead>
   );
-  const note = result.truncated ? <p className={styles.cardNote}>Only the first part is shown.</p> : null;
+  const note = result.truncated ? <p className={styles.cardNote}>{t('things.onlyFirstPart')}</p> : null;
   switch (result.kind) {
     case 'processes':
       return (
@@ -392,12 +395,13 @@ function InspectTable({ result }: { result: HostInspectResult }) {
           </tbody>
         </table>
       ) : (
-        <Empty>Nothing to update.</Empty>
+        <Empty>{t('things.nothingToUpdate')}</Empty>
       );
   }
 }
 
 function Capacity({ detail }: { detail: HostServerDetail }) {
+  const { t } = useWebI18n();
   const v = detail.virtualization;
   if (!v) return null;
   const a = v.allocation;
@@ -406,7 +410,7 @@ function Capacity({ detail }: { detail: HostServerDetail }) {
   const c = v.capabilities;
   return (
     <Card
-      title="Given to machines"
+      title={t('things.givenToMachines')}
       meta={
         c
           ? [
@@ -969,11 +973,12 @@ function UpdateFirst({
   need: 'yes' | 'maybe';
   version: string | null;
 }) {
+  const { t } = useWebI18n();
   const { command, busy, get } = useUpdateCommand(burrow, install);
   return (
     <div className={styles.row}>
       <div className={styles.rowMain}>
-        <b>Update Whombat’s helper first</b>
+        <b>{t('things.updateHelperFirst')}</b>
         <small>
           {need === 'yes'
             ? `Whombat’s helper on ${host}${version ? ` (${version})` : ''} is older than the switches below: run its install command there again first.`

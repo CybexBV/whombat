@@ -13,6 +13,7 @@ import { Button } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
 import { Modal, ModalTitle } from '../../../components/Modal';
 import { useToast } from '../../../components/Toast';
+import { useWebI18n } from '../../../i18n/provider';
 import { TextField } from '../manage/fields';
 import { Card, ConfirmDialog, StateCell } from '../parts';
 import { useThingSearch } from '../search';
@@ -21,6 +22,7 @@ import type { TabProps } from '../tabs/tabProps';
 import mac from './Mac.module.css';
 
 export function MacScreenTab({ burrow, serverId, detail }: TabProps) {
+  const { t } = useWebI18n();
   const [, set] = useThingSearch();
   const toast = useToast();
   const name = detail.server.name ?? serverId;
@@ -82,7 +84,7 @@ export function MacScreenTab({ burrow, serverId, detail }: TabProps) {
       <div className={mac.split}>
         <Card id="mac-password" title={MAC_WORDS.passwordTitle}>
           <div className={styles.rows}>
-            <Line line={{ ...view.account, title: 'Screen sign-in' }}>
+            <Line line={{ ...view.account, title: t('things.screenSignIn') }}>
               {view.password.can ? (
                 <>
                   {view.hasAccount ? (

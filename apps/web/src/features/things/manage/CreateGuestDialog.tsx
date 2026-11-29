@@ -35,6 +35,8 @@ import type { HostChoices } from '@whombat/core/domain';
 import { type ReactNode, useState } from 'react';
 import { Modal, ModalTitle } from '../../../components/Modal';
 import { SegmentedControl } from '../../../components/SegmentedControl';
+import { liveT } from '../../../i18n/live';
+import { useWebI18n } from '../../../i18n/provider';
 import wc from '../HostFleet.module.css';
 import { ErrorLine, Skeleton } from '../parts';
 import styles from '../Things.module.css';
@@ -131,7 +133,9 @@ const storageOptions = (list: HostChoices['storages'], none: string): SelectOpti
     : [{ value: '', label: none }];
 
 const bridgeOptions = (c: HostChoices): SelectOption[] =>
-  c.bridges.length ? c.bridges.map((b) => ({ value: b, label: b })) : [{ value: '', label: 'None found' }];
+  c.bridges.length
+    ? c.bridges.map((b) => ({ value: b, label: b }))
+    : [{ value: '', label: liveT('lv.noneFound') }];
 
 /** Fields side by side; `cols` keeps a lone field from taking the whole width. */
 function Row({ children, cols }: { children: ReactNode; cols?: number }) {
@@ -152,6 +156,7 @@ function Checks({ children }: { children: ReactNode }) {
 /* Proxmox VM ------------------------------------------------------------------------------------------- */
 
 function VmCreate({ burrow, serverId, choices, onClose }: FormProps) {
+  const { t } = useWebI18n();
   const { f, setF, errors, setErrors, set } = useForm<VmCreateForm>(() => vmDefaults(choices));
   const { create, busy, error } = useCreate<VmCreateForm>(burrow, serverId, VM_ERROR_FIELDS, onClose);
   const disks = storagesFor(choices, 'images');
@@ -189,7 +194,7 @@ function VmCreate({ burrow, serverId, choices, onClose }: FormProps) {
             mono
             inputMode="numeric"
             value={f.vmid}
-            placeholder="Next free"
+            placeholder={t('create.nextFree')}
             error={errors.vmid}
             onChange={(e) => set('vmid', e.target.value)}
           />
@@ -212,7 +217,7 @@ function VmCreate({ burrow, serverId, choices, onClose }: FormProps) {
             value={f.iso}
             error={errors.iso}
             options={[
-              { value: '', label: 'No ISO (an empty drive)' },
+              { value: '', label: t('lv.noIso') },
               ...isos.map((i) => ({ value: i.volume, label: i.name, group: i.storage })),
             ]}
             hint={isos.length ? undefined : 'No ISO images on this server yet.'}
@@ -371,6 +376,7 @@ function Choice<T extends string>({
 }
 
 function CtCreate({ burrow, serverId, choices, onClose }: FormProps) {
+  const { t } = useWebI18n();
   const { f, errors, setErrors, set } = useForm<CtCreateForm>(() => ctDefaults(choices));
   const { create, busy, error } = useCreate<CtCreateForm>(burrow, serverId, CT_ERROR_FIELDS, onClose);
   const [getTemplates, setGetTemplates] = useState(false);
@@ -414,7 +420,7 @@ function CtCreate({ burrow, serverId, choices, onClose }: FormProps) {
               mono
               inputMode="numeric"
               value={f.vmid}
-              placeholder="Next free"
+              placeholder={t('create.nextFree')}
               error={errors.vmid}
               onChange={(e) => set('vmid', e.target.value)}
             />
@@ -428,12 +434,12 @@ function CtCreate({ burrow, serverId, choices, onClose }: FormProps) {
             options={
               templates.length
                 ? templates.map((t) => ({ value: t.volume, label: t.name, group: t.storage }))
-                : [{ value: '', label: 'No templates on this server yet' }]
+                : [{ value: '', label: t('create.noTemplates') }]
             }
             hint={
               tplStorage ? (
                 <button type="button" className={wc.wcInlineLink} onClick={() => setGetTemplates(true)}>
-                  Get templates…
+                  {t('create.getTemplates')}
                 </button>
               ) : undefined
             }
@@ -458,7 +464,7 @@ function CtCreate({ burrow, serverId, choices, onClose }: FormProps) {
             />
           </Row>
         </Section>
-        <Section title="CPU and memory">
+        <Section title={t('lv.cpuAndMemory')}>
           <Row>
             <TextField
               label="Cores"
@@ -575,7 +581,7 @@ function CtCreate({ burrow, serverId, choices, onClose }: FormProps) {
               label="DNS servers"
               mono
               value={f.nameserver}
-              placeholder="From the server"
+              placeholder={t('create.fromServer')}
               error={errors.nameserver}
               onChange={(e) => set('nameserver', e.target.value)}
             />
@@ -583,7 +589,7 @@ function CtCreate({ burrow, serverId, choices, onClose }: FormProps) {
               label="Search domain"
               mono
               value={f.searchdomain}
-              placeholder="From the server"
+              placeholder={t('create.fromServer')}
               error={errors.searchdomain}
               onChange={(e) => set('searchdomain', e.target.value)}
             />

@@ -37,7 +37,7 @@ import { useEffect, useRef, useState } from 'react';
 import { type ContextMenuItem, useRowMenu } from '../../../app/shell/ContextMenu';
 import { Icon } from '../../../components/Icon';
 import { Tabs } from '../../../components/Tabs';
-import { currentLocale } from '../../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { AskButton } from '../AskPane';
 import { TechnicalDetails, VerdictLine } from '../dashboard/Verdict';
 import { IncusConfigTab } from '../incus/IncusConfigTab';
@@ -377,6 +377,7 @@ function GuestHead({
   tags: readonly string[];
   onDialog: (d: Dialog) => void;
 }) {
+  const { t } = useWebI18n();
   const [, set] = useThingSearch();
   const menu = useRowMenu();
   const rc = g.remoteControl;
@@ -385,40 +386,45 @@ function GuestHead({
   const incus = g.platform === 'incus';
   const self = isSelfGuest(g);
   const stopped = g.state === 'stopped';
-  const stopFirst = stopped ? {} : { description: 'Stop it first' };
+  const stopFirst = stopped ? {} : { description: t('guest.stopFirst') };
   // An Incus instance's More (AP-1569): back up, copy, rename, move, make an image, delete; the guest this Whombat runs
   // in keeps only what doesn't change it (IU-02).
   const incusItems: ContextMenuItem[] = [
-    { label: 'Back up now…', onSelect: () => onDialog('backup') },
-    { label: 'Copy…', onSelect: () => onDialog('clone') },
+    { label: t('guest.backUpNowMenu'), onSelect: () => onDialog('backup') },
+    { label: t('guest.copy'), onSelect: () => onDialog('clone') },
     ...(selfAllowsOp(g, 'guest.rename')
       ? [
-          { label: 'Rename…', ...stopFirst, onSelect: () => onDialog('rename') },
-          { label: 'Move…', ...stopFirst, onSelect: () => onDialog('move') },
-          { label: 'Make an image…', onSelect: () => onDialog('publish') },
+          { label: t('guest.rename'), ...stopFirst, onSelect: () => onDialog('rename') },
+          { label: t('guest.move'), ...stopFirst, onSelect: () => onDialog('move') },
+          { label: t('guest.makeImage'), onSelect: () => onDialog('publish') },
         ]
       : []),
     ...(selfAllowsOp(g, 'guest.delete')
-      ? [{ label: 'Delete…', danger: true, separated: true, onSelect: () => onDialog('delete') }]
+      ? [{ label: t('guest.delete'), danger: true, separated: true, onSelect: () => onDialog('delete') }]
       : []),
   ];
-  const pveItems: ContextMenuItem[] = [
-    { label: 'Back up now…', onSelect: () => onDialog('backup') },
-    { label: 'Clone…', onSelect: () => onDialog('clone') },
-    ...(template
-      ? []
-      : [
-          {
-            label: 'Convert to template…',
-            ...(stopped ? {} : { description: 'Shut it down first' }),
-            onSelect: () => onDialog('template'),
-          },
-        ]),
-    ...(cluster && !template
-      ? [{ label: 'Move to another server…', onSelect: () => onDialog('migrate') }]
-      : []),
-    { label: 'Delete…', danger: true, separated: true, onSelect: () => onDialog('delete') },
-  ].filter((i) => !self || i.label === 'Back up now…' || i.label === 'Clone…');
+  const pveBackUp: ContextMenuItem = { label: t('guest.backUpNowMenu'), onSelect: () => onDialog('backup') };
+  const pveClone: ContextMenuItem = { label: t('guest.clone'), onSelect: () => onDialog('clone') };
+  // The guest this Whombat runs in keeps only backing up and cloning, which don't change it.
+  const pveItems: ContextMenuItem[] = self
+    ? [pveBackUp, pveClone]
+    : [
+        pveBackUp,
+        pveClone,
+        ...(template
+          ? []
+          : [
+              {
+                label: t('guest.convertTemplate'),
+                ...(stopped ? {} : { description: t('guest.shutDownFirst') }),
+                onSelect: () => onDialog('template'),
+              },
+            ]),
+        ...(cluster && !template
+          ? [{ label: t('guest.moveToServer'), onSelect: () => onDialog('migrate') }]
+          : []),
+        { label: t('guest.delete'), danger: true, separated: true, onSelect: () => onDialog('delete') },
+      ];
   // Ask, Power, then ⋯: the console (a shell for a container) is the menu's first line, as a server's shell is.
   const consoleItem: ContextMenuItem[] = con
     ? [

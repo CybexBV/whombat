@@ -11,6 +11,7 @@ import { api } from '@whombat/core/contracts';
 import { useCallback, useEffect, useRef } from 'react';
 import { useNavigateHref } from '../../../app/routing/navigation';
 import { useToast } from '../../../components/Toast';
+import { liveT } from '../../../i18n/live';
 import { TaskDialog } from './TaskDialog';
 import {
   settleTask,
@@ -62,7 +63,7 @@ export function HostTasks() {
           ? undefined
           : {
               duration: 10_000,
-              action: { label: 'Show log', onAction: () => showTask(trackedTask(taskId) ?? t) },
+              action: { label: liveT('things.showLog'), onAction: () => showTask(trackedTask(taskId) ?? t) },
             },
       );
     },

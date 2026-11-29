@@ -10,7 +10,7 @@ import { useState } from 'react';
 import { useRowMenu } from '../../../app/shell/ContextMenu';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
-import { currentLocale } from '../../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { GuestKindIcon } from '../GuestName';
 import { Badge, StateCell } from '../parts';
 import styles from '../Things.module.css';
@@ -43,6 +43,7 @@ export function BackupTable({
   showGuest?: boolean;
   timeZone?: string;
 }) {
+  const { t } = useWebI18n();
   const [dialog, setDialog] = useState<Dialog>(null);
   const menu = useRowMenu();
   const { send, busy } = useManage(burrow, serverId);
@@ -173,13 +174,19 @@ export function BackupTable({
                           `backup:${b.volume}`,
                           `The backup of ${when}`,
                           [
-                            { label: b.protected ? 'Unprotect' : 'Protect', onSelect: () => protect(b) },
-                            { label: 'Edit notes…', onSelect: () => setDialog({ kind: 'notes', backup: b }) },
                             {
-                              label: 'Delete…',
+                              label: b.protected ? t('backups.unprotect') : t('backups.protect'),
+                              onSelect: () => protect(b),
+                            },
+                            {
+                              label: t('backups.editNotes'),
+                              onSelect: () => setDialog({ kind: 'notes', backup: b }),
+                            },
+                            {
+                              label: t('guest.delete'),
                               danger: true,
                               separated: true,
-                              ...(b.protected ? { description: 'It’s protected' } : {}),
+                              ...(b.protected ? { description: t('backups.protected') } : {}),
                               onSelect: () => setDialog({ kind: 'delete', backup: b }),
                             },
                           ],

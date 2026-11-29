@@ -22,7 +22,7 @@ import { ExternalLink } from 'lucide-react';
 import { useState } from 'react';
 import { Button, ButtonLink } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
-import { currentLocale } from '../../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { Card, Dot, Empty, StateCell } from '../parts';
 import { useThingSearch } from '../search';
 import styles from '../Things.module.css';
@@ -58,6 +58,7 @@ function UpdatesCard({
   access: UnraidAccess;
   onDialog: (d: UnraidDialog) => void;
 }) {
+  const { t } = useWebI18n();
   const [, set] = useThingSearch();
   const { run, busy } = useUnraidChange(burrow, detail.server.id);
   const version = unraidVersionView(u);
@@ -84,7 +85,7 @@ function UpdatesCard({
                 rel="noreferrer"
                 iconEnd={<Icon icon={ExternalLink} size={13} />}
               >
-                Update in Unraid
+                {t('unraid.updateInUnraid')}
               </ButtonLink>
             </span>
           ) : null}
@@ -106,7 +107,7 @@ function UpdatesCard({
           <span className={wu.wuEnd}>
             {plugins.length && access.can ? (
               <Button size="sm" disabled={busy} onClick={() => onDialog({ kind: 'plugins', file: 'all' })}>
-                Update all
+                {t('unraid.updateAll')}
               </Button>
             ) : (
               <button
@@ -114,7 +115,7 @@ function UpdatesCard({
                 className={styles.cardLink}
                 onClick={() => set({ tab: 'plugins' }, { replace: true })}
               >
-                Open Plugins
+                {t('unraid.openPlugins')}
               </button>
             )}
           </span>
@@ -160,7 +161,7 @@ function UpdatesCard({
                 className={styles.cardLink}
                 onClick={() => set({ tab: 'guests' }, { replace: true })}
               >
-                Open Guests
+                {t('unraid.openGuests')}
               </button>
             ) : null}
           </span>
@@ -181,6 +182,7 @@ function NotificationsCard({
   u: HostUnraidDetail;
   access: UnraidAccess;
 }) {
+  const { t } = useWebI18n();
   const { run, busy } = useUnraidChange(burrow, detail.server.id);
   const now = Date.parse(detail.asOf);
   const list = u.notifications;
@@ -189,12 +191,12 @@ function NotificationsCard({
   return (
     <Card
       id="wu-notifications"
-      title="From Unraid"
-      meta={list.length ? `${list.length} unread` : 'Nothing unread'}
+      title={t('unraid.fromUnraid')}
+      meta={list.length ? t('unraid.unread', { n: list.length }) : t('unraid.nothingUnread')}
       link={
         list.length && access.can ? (
           <button type="button" className={styles.cardLink} disabled={busy} onClick={() => archive()}>
-            Archive all
+            {t('unraid.archiveAll')}
           </button>
         ) : undefined
       }
@@ -227,7 +229,7 @@ function NotificationsCard({
           ))}
         </div>
       ) : (
-        <Empty>Unraid has nothing new to say.</Empty>
+        <Empty>{t('unraid.nothingNew')}</Empty>
       )}
     </Card>
   );

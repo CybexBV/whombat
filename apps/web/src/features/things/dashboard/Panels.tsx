@@ -352,6 +352,7 @@ function KpisPanel({
   ctx: DashboardContext;
   charts: Readonly<Record<string, ChartPanel[]>>;
 }) {
+  const { t } = useWebI18n();
   const OVERVIEW_WORDS = useOverviewWords();
   const over = rangeWords(ctx.range);
   const [search, set] = useThingSearch();
@@ -373,7 +374,7 @@ function KpisPanel({
     if (key) document.getElementById(figureId(key))?.focus();
   };
   return (
-    <section className={things.card} aria-label="At a glance">
+    <section className={things.card} aria-label={t('things.atAGlance')}>
       <div
         className={cx(styles.figs, panel.items.length === 4 && styles.figsFour)}
         style={{ '--figs': panel.items.length } as CSSProperties}
@@ -1204,6 +1205,7 @@ function TextPanel({ panel, ctx }: { panel: PanelOf<'text'>; ctx: DashboardConte
 /* What Whombat may do */
 
 function AccessPanel({ panel, ctx }: { panel: PanelOf<'access'>; ctx: DashboardContext }) {
+  const { t } = useWebI18n();
   const THING_ACCESS_TIER_WORDS = useLocaleWords(thingAccessTierWords);
   const { words } = useTheAgent(ctx.burrow);
   if (!panel.items.length && !panel.lookOnly) return null;
@@ -1214,7 +1216,7 @@ function AccessPanel({ panel, ctx }: { panel: PanelOf<'access'>; ctx: DashboardC
       link={
         change ? (
           <button type="button" className={things.cardLink} onClick={() => ctx.onTab('settings')}>
-            Change in Connection
+            {t('things.changeInConnection')}
           </button>
         ) : undefined
       }
@@ -1271,7 +1273,7 @@ function ChangesPanel({ panel, ctx }: { panel: PanelOf<'changes'>; ctx: Dashboar
 /* Show more here */
 
 function WidgetsPanel({ panel, ctx }: { panel: PanelOf<'widgets'>; ctx: DashboardContext }) {
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   const { words } = useTheAgent(ctx.burrow);
   const { data } = useWidgets({ params: { burrow: ctx.burrow }, query: { thing: ctx.thing.id } });
   const widgets = data?.widgets ?? [];
@@ -1294,7 +1296,7 @@ function WidgetsPanel({ panel, ctx }: { panel: PanelOf<'widgets'>; ctx: Dashboar
           </button>
         ))}
         <button type="button" className={styles.chip} onClick={() => ctx.onAsk()}>
-          Something else…
+          {t('things.somethingElse')}
         </button>
       </div>
     </Card>

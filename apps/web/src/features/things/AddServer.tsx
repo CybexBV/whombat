@@ -75,7 +75,7 @@ import { useChangeRunner } from './parts';
 import styles from './Things.module.css';
 
 export function AddServerDialog({ burrow, onClose }: { burrow: string; onClose: () => void }) {
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   const status = useHostsStatus({ params: { burrow } });
   const absent = status.data && !status.data.present;
   const refusal = absent
@@ -88,7 +88,7 @@ export function AddServerDialog({ burrow, onClose }: { burrow: string; onClose: 
   if (refusal || !status.data)
     return (
       <Modal open onOpenChange={(o) => !o && onClose()} width="md">
-        <ModalTitle className={styles.dialogTitle}>Add a server</ModalTitle>
+        <ModalTitle className={styles.dialogTitle}>{t('things.addServer')}</ModalTitle>
         {refusal ? (
           <ModalDescription className={styles.dialogBody}>{refusal}</ModalDescription>
         ) : (
@@ -110,7 +110,7 @@ type Way = 'signin' | 'command' | 'windows';
 
 function AddServer({ burrow, onClose }: { burrow: string; onClose: () => void }) {
   const HOST_CONTROL_LEVEL_WORDS = useLocaleWords(hostControlLevelWords);
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   const raw = useRouterState({ select: (st) => st.location.search }) as Record<string, unknown>;
   // What the dialog opened with (the assistant's card, SI-10); later changes to the address don't refill the form.
   const [prefill] = useState(() => addServerPrefill(raw));
@@ -164,7 +164,7 @@ function AddServer({ burrow, onClose }: { burrow: string; onClose: () => void })
   const line = HOST_CONTROL_LEVEL_WORDS[control].line;
   return (
     <Modal open onOpenChange={(o) => !o && onClose()} width="md">
-      <ModalTitle className={styles.dialogTitle}>Add a server</ModalTitle>
+      <ModalTitle className={styles.dialogTitle}>{t('things.addServer')}</ModalTitle>
       <div className={s.level}>
         <span className={s.levelLabel} aria-hidden="true">
           {HOST_CONTROL_QUESTION}
@@ -458,6 +458,7 @@ function Progress({
   /** Run a command instead (a server that can't reach the Whombat this way, connect-in-chat.md). */
   onCommand: () => void;
 }) {
+  const { t } = useWebI18n();
   const navigate = useNavigateHref();
   const fleet = useHostsFleet({ params: { burrow }, query: {} });
   const trust = useVaultWrite(api.vault.trustSshHostKey, burrow);
@@ -539,9 +540,9 @@ function Progress({
           </>
         ) : failed ? (
           <>
-            <Button onClick={onClose}>Close</Button>
+            <Button onClick={onClose}>{t('common.close')}</Button>
             <Button variant="primary" onClick={onRetry}>
-              Try again
+              {t('common.tryAgain')}
             </Button>
           </>
         ) : (
@@ -594,11 +595,12 @@ function StepRow({ step }: { step: InstallStep }) {
 }
 
 function MoreDetail({ detail }: { detail: string }) {
+  const { t } = useWebI18n();
   return (
     <details className={s.detail}>
       <summary>
         <Icon icon={ChevronRight} size={14} />
-        More detail
+        {t('common.moreDetail')}
       </summary>
       <pre className={styles.code}>{detail}</pre>
     </details>
@@ -747,7 +749,7 @@ function WaitingForYou({ burrow, items }: { burrow: string; items: readonly Host
 }
 
 function PendingRow({ burrow, enrollment: e }: { burrow: string; enrollment: HostPendingEnrollment }) {
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   const approve = useHostsChange(api.hosts.approveEnrollment);
   const reject = useHostsChange(api.hosts.rejectEnrollment);
   const { run, busy } = useChangeRunner();
@@ -785,7 +787,7 @@ function PendingRow({ burrow, enrollment: e }: { burrow: string; enrollment: Hos
             )
           }
         >
-          Not this one
+          {t('things.notThisOne')}
         </Button>
         <Button
           size="sm"
@@ -799,7 +801,7 @@ function PendingRow({ burrow, enrollment: e }: { burrow: string; enrollment: Hos
             )
           }
         >
-          Add it
+          {t('things.addIt')}
         </Button>
       </span>
     </li>
