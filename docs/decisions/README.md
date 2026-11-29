@@ -1,8 +1,8 @@
 # Decision files
 
-One file per workstream: the decisions taken while building it, each with its reason. `DECISIONS.md` lists what is
-in force across the project; `ARCHITECTURE.md` describes the system as it is. Read a file here when you need the
-reasoning behind a part of the code, or when a code comment points to it.
+One file per workstream: the decisions taken while building it, each with its reason. `DECISIONS.md` lists what is in
+force across the project; `ARCHITECTURE.md` and its pages in `docs/architecture/` describe the system as it is. Read a
+file here when you need the reasoning behind a part of the code, or when a code comment points to it.
 
 A row marked **Superseded** no longer holds (the marker says what replaced it and, when part of it holds, what).
 Files marked *in part* below were written for a Whombat that has since changed (several agents or people, the
@@ -390,7 +390,8 @@ whombat-app's and whombat-contracts' own decision files, from before they moved 
   the appliance and the hosts service as the folders `appliance/` and `hosts/`: copies, the sync, the checks.
 - `build-deployment-speed.md` — one runtime build, shared source preparation, parallel page builds and comparable timings (*in part*: DEV is gone).
 - `licence-notices.md` — `THIRD_PARTY_NOTICES.md`: what the generator must describe, what isn't open source, the check.
-- `docs.md` — how ARCHITECTURE.md, DECISIONS.md and this folder are kept.
+- `docs.md` — how ARCHITECTURE.md and its pages, DECISIONS.md (one short row each), this folder, the archives and
+  `docs/START-HERE.md` are kept.
 - `public-readme.md` — the README as the public front door, its pictures from the demo world (`pnpm readme:shots`), the developer guide in `docs/development.md`.
 - `decision-ids.md` — one file defines each decision id, ids cited in code are in the docs, a shrinking list of exceptions.
 - `tidy-split.md` — the four giant files split by their sections (trust, the secure session, the update engine, the

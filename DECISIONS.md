@@ -341,7 +341,7 @@ decision gets a row in the section it belongs to.
 | PUB-01…PUB-27 | Working in public: one root commit, everything that helps work on the code is public. (`public-copy.md`) |
 | LGL-01…LGL-05 | The legal texts name the seller and every third party a Whombat talks to. (`legal-texts.md`) |
 | AP-10060…AP-10065 | What's new in the apps is `docs/changelog.md`, and the apps say when Whombat updated. (`docs/app/decisions/whats-new.md`) |
-| DOC-01…DOC-07 | The docs describe the present: architecture pages changed in place, this file one short row each. (`docs.md`) |
+| DOC-01…DOC-12 | The docs describe the present: one architecture page per area, one short row each here, history archived. (`docs.md`) |
 | RDM-01…RDM-06 | The README is the public front door; developers get `docs/development.md`. (`public-readme.md`) |
 | DID-01…DID-04 | Decision ids stay findable: one file defines each id, and ids cited in code are in the docs. (`decision-ids.md`) |
 | TSF-01…TSF-07 | Big code files may only shrink: no code file passes 1,500 lines unless listed. (`tidy-split.md`) |

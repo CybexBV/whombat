@@ -187,7 +187,7 @@ commands run in bubblewrap under a systemd user session), and its assistant is a
 the real engine (`pnpm hermes:install`, see the guide). The example settings use fixed development passwords, so keep
 it on your own machine. What you need first (Node.js 24, Docker, bubblewrap), every command, the layout and the tests:
 [docs/development.md](docs/development.md). How it is built: [ARCHITECTURE.md](ARCHITECTURE.md). The decisions in
-force: [DECISIONS.md](DECISIONS.md).
+force: [DECISIONS.md](DECISIONS.md). What to read for the part you change: [docs/START-HERE.md](docs/START-HERE.md).
 
 ## Questions
 
