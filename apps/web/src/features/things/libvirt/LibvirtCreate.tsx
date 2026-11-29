@@ -153,10 +153,10 @@ function CreateForm({
         onClose={onClose}
         width="lg"
       >
-        <Section title="General">
+        <Section title={t('create.general')}>
           <Row cols={2}>
             <TextField
-              label="Name"
+              label={t('create.name')}
               mono
               value={f.name}
               autoFocus
@@ -169,7 +169,7 @@ function CreateForm({
         <Section title="OS">
           <Row>
             <SelectField
-              label="OS type"
+              label={t('options.osType')}
               value={f.osVariant}
               options={variants.map((v) => ({ value: v.id, label: v.label }))}
               error={note?.blocked ? note.text : errors.osVariant}
@@ -180,7 +180,7 @@ function CreateForm({
               }}
             />
             <SelectField
-              label="Install from"
+              label={t('create.installFrom')}
               value={f.iso}
               error={errors.iso}
               options={[
@@ -217,7 +217,7 @@ function CreateForm({
               onChange={(e) => set('vcpus', e.target.value)}
             />
             <TextField
-              label="Memory (MiB)"
+              label={t('create.memoryMib')}
               inputMode="numeric"
               value={f.memoryMb}
               error={errors.memoryMb}
@@ -226,10 +226,10 @@ function CreateForm({
             />
           </Row>
         </Section>
-        <Section title="Disk">
+        <Section title={t('create.disk')}>
           <Row>
             <SelectField
-              label="On"
+              label={t('lv.on')}
               value={f.storage}
               error={errors.storage}
               options={
@@ -243,7 +243,7 @@ function CreateForm({
               onChange={(e) => set('storage', e.target.value)}
             />
             <TextField
-              label="Size (GiB)"
+              label={t('create.sizeGib')}
               inputMode="numeric"
               value={f.diskGb}
               error={errors.diskGb}
@@ -256,10 +256,10 @@ function CreateForm({
             />
           </Row>
         </Section>
-        <Section title="Network">
+        <Section title={t('create.network')}>
           <Row cols={2}>
             <SelectField
-              label="Connects to"
+              label={t('lv.connectsTo')}
               value={f.link}
               error={errors.link}
               options={links.length ? links : [{ value: '', label: t('lv.noneFound') }]}
@@ -273,9 +273,9 @@ function CreateForm({
           </Row>
         </Section>
         <div className={wc.wcChecks}>
-          <Check label="Start it once it’s made" checked={f.start} onChange={(v) => set('start', v)} />
+          <Check label={t('create.startOnceMade')} checked={f.start} onChange={(v) => set('start', v)} />
           <Check
-            label="Start when the server starts"
+            label={t('create.startWithServer')}
             checked={f.autostart}
             onChange={(v) => set('autostart', v)}
           />

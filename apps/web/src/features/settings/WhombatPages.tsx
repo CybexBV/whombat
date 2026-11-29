@@ -545,7 +545,11 @@ function AboutHead({ status }: { status: ApplianceStatus | null }) {
               />
             ) : null}
             {v.contracts ? (
-              <VersionRow title={t('settings.versionContracts')} meta={t('settings.versionContractsMeta')} value={v.contracts} />
+              <VersionRow
+                title={t('settings.versionContracts')}
+                meta={t('settings.versionContractsMeta')}
+                value={v.contracts}
+              />
             ) : null}
           </div>
         ) : null}

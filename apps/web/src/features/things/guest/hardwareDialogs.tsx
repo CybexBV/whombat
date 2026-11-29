@@ -426,12 +426,20 @@ function DiskOptFields({ o, set, bus }: { o: DiskOpts; set: (o: DiskOpts) => voi
           onChange={(discard) => set({ ...o, discard })}
         />
         {offers.iothread ? (
-          <Check label={t('hardware.ioThread')} checked={o.iothread} onChange={(iothread) => set({ ...o, iothread })} />
+          <Check
+            label={t('hardware.ioThread')}
+            checked={o.iothread}
+            onChange={(iothread) => set({ ...o, iothread })}
+          />
         ) : null}
         {offers.ssd ? (
           <Check label={t('hardware.showAsSsd')} checked={o.ssd} onChange={(ssd) => set({ ...o, ssd })} />
         ) : null}
-        <Check label={t('hardware.inBackups')} checked={o.backup} onChange={(backup) => set({ ...o, backup })} />
+        <Check
+          label={t('hardware.inBackups')}
+          checked={o.backup}
+          onChange={(backup) => set({ ...o, backup })}
+        />
         <Check
           label={t('hardware.inReplication')}
           checked={o.replicate}

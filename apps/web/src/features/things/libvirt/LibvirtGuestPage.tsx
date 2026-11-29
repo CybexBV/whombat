@@ -470,6 +470,7 @@ function ShutdownConfirm({
   guest: HostGuestDetail;
   onClose: () => void;
 }) {
+  const { t } = useWebI18n();
   const change = useHostsChange(api.hosts.guestAction);
   const { run, busy } = useChangeRunner();
   const [error, setError] = useState<string | null>(null);
@@ -478,7 +479,7 @@ function ShutdownConfirm({
       open
       title={`Shut ${guest.name} down?`}
       body="It closes its programs first. Start it again afterwards and it runs with the new settings."
-      confirm="Shut down"
+      confirm={t('lv.shutDownConfirm')}
       busy={busy}
       error={error}
       onClose={onClose}

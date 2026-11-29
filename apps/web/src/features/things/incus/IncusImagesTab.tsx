@@ -299,8 +299,8 @@ function DownloadDialog({
         />
       ) : null}
       <Check
-        label="Keep it up to date"
-        hint="Incus fetches new builds of it on its own."
+        label={t('incus.keepUpToDate')}
+        hint={t('incus.keepUpToDateHint')}
         checked={auto}
         onChange={setAuto}
       />

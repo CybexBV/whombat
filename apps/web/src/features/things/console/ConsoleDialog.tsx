@@ -666,7 +666,9 @@ function ConsoleView({
             {GUEST_STATE_WORDS[guest.state]}
           </Badge>
         ) : null}
-        <span className={styles.kind}>{guest ? guestKindText(guest) : mac ? MAC_KIND_WORD : t('console.list.server')}</span>
+        <span className={styles.kind}>
+          {guest ? guestKindText(guest) : mac ? MAC_KIND_WORD : t('console.list.server')}
+        </span>
         <div className={styles.headEnd}>
           {protocols.length > 1 && enabled ? (
             <SegmentedControl

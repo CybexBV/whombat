@@ -164,7 +164,11 @@ export function FileView({
             </span>
           )}
           <span className={styles.files}>
-            <FileStep href={previous ? fileHref(previous) : null} label={t('branch.previousFile')} onFollow={follow}>
+            <FileStep
+              href={previous ? fileHref(previous) : null}
+              label={t('branch.previousFile')}
+              onFollow={follow}
+            >
               <Icon icon={ChevronLeft} size={16} />
             </FileStep>
             <FileStep href={next ? fileHref(next) : null} label={t('branch.nextFile')} onFollow={follow}>

@@ -25,12 +25,12 @@ import { Icon } from '../../../components/Icon';
 import { Input } from '../../../components/Input';
 import { Modal, ModalTitle } from '../../../components/Modal';
 import { useToast } from '../../../components/Toast';
+import { useWebI18n } from '../../../i18n/provider';
 import { Field, OptionCards } from '../../connectors/CatalogParts';
 import { useBurrowContext, useNow } from '../../messaging/useRoom';
 import { AppLink } from '../parts';
 import things from '../Things.module.css';
 import styles from './Hold.module.css';
-import { useWebI18n } from '../../../i18n/provider';
 
 /** A refusal's words stay up long enough to read. */
 const FAILED_TOAST_MS = 6000;

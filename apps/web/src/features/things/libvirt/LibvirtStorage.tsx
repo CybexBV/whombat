@@ -289,6 +289,7 @@ function NewVolumeDialog({
   pool: string;
   onClose: () => void;
 }) {
+  const { t } = useWebI18n();
   const [name, setName] = useState('');
   const [size, setSize] = useState('20');
   const [format, setFormat] = useState('qcow2');
@@ -304,7 +305,7 @@ function NewVolumeDialog({
   return (
     <FormDialog
       title={`New volume on ${pool}`}
-      description="An empty disk image you can attach to a VM on its Hardware tab."
+      description={t('lv.newVolumeBody')}
       action={busy ? 'Making…' : 'Make it'}
       busy={busy}
       disabled={!name.trim() || !!bad || !!sizeBad}
@@ -739,7 +740,7 @@ export function IsoDownloadDialog({
       />
       <div className={styles.formRow}>
         <TextField
-          label="Save as"
+          label={t('lv.saveAs')}
           mono
           value={filename}
           error={(filename || url ? nameBad : undefined) ?? fields.filename}

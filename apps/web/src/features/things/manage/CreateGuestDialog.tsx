@@ -129,7 +129,10 @@ const storageOptions = (list: HostChoices['storages'], none: string): SelectOpti
   list.length
     ? list.map((s) => ({
         value: s.id,
-        label: s.availBytes != null ? liveT('create.storageFree', { id: s.id, size: formatBytesBinary(s.availBytes) }) : s.id,
+        label:
+          s.availBytes != null
+            ? liveT('create.storageFree', { id: s.id, size: formatBytesBinary(s.availBytes) })
+            : s.id,
       }))
     : [{ value: '', label: none }];
 
@@ -306,11 +309,7 @@ function VmCreate({ burrow, serverId, choices, onClose }: FormProps) {
             onChange={(e) => set('model', e.target.value)}
           />
         </Row>
-        <Check
-          label={t('create.nicFirewall')}
-          checked={f.firewall}
-          onChange={(v) => set('firewall', v)}
-        />
+        <Check label={t('create.nicFirewall')} checked={f.firewall} onChange={(v) => set('firewall', v)} />
       </Section>
       <Advanced>
         <Row>
@@ -335,12 +334,7 @@ function VmCreate({ burrow, serverId, choices, onClose }: FormProps) {
           />
         </Row>
         <Checks>
-          <Check
-            label="TPM 2.0"
-            hint={t('create.tpmHint')}
-            checked={f.tpm}
-            onChange={(v) => set('tpm', v)}
-          />
+          <Check label="TPM 2.0" hint={t('create.tpmHint')} checked={f.tpm} onChange={(v) => set('tpm', v)} />
           <Check
             label={t('create.qemuAgent')}
             hint={t('create.qemuAgentHint')}
@@ -570,11 +564,7 @@ function CtCreate({ burrow, serverId, choices, onClose }: FormProps) {
               />
             </Row>
           ) : null}
-          <Check
-            label={t('create.nicFirewall')}
-            checked={f.firewall}
-            onChange={(v) => set('firewall', v)}
-          />
+          <Check label={t('create.nicFirewall')} checked={f.firewall} onChange={(v) => set('firewall', v)} />
         </Section>
         <Section title="DNS">
           <Row>

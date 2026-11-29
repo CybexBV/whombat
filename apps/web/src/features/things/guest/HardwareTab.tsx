@@ -444,7 +444,9 @@ function VmCards({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
             value={optionLabel(SCSI_CONTROLLERS, v.scsihw ?? 'lsi')}
             next={next('scsihw', (x) => optionLabel(SCSI_CONTROLLERS, x || 'lsi'))}
             locked={lock('scsihw')}
-            action={<EditBtn label={t('hardware.scsiController')} onClick={() => setOpen({ kind: 'scsihw' })} />}
+            action={
+              <EditBtn label={t('hardware.scsiController')} onClick={() => setOpen({ kind: 'scsihw' })} />
+            }
           />
         </div>
       </Card>

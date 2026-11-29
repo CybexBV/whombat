@@ -63,6 +63,7 @@ export function incusBackupWhen(b: HostBackupVolume, timeZone?: string): string 
 /* Back up now ------------------------------------------------------------------------------------------- */
 
 export function IncusBackupDialog({ burrow, serverId, guest, onClose }: Base) {
+  const { t } = useWebI18n();
   const [name, setName] = useState(() => incusBackupName(Date.now()));
   const [days, setDays] = useState('7');
   const [snapshots, setSnapshots] = useState(true);
@@ -116,7 +117,7 @@ export function IncusBackupDialog({ burrow, serverId, guest, onClose }: Base) {
           onChange={(e) => setName(e.target.value)}
         />
         <SelectField
-          label="Keep it for"
+          label={t('incus.keepFor')}
           options={BACKUP_KEEP_DAYS}
           value={days}
           error={fields.expiresAt ?? fields.expires_at}
@@ -129,9 +130,9 @@ export function IncusBackupDialog({ burrow, serverId, guest, onClose }: Base) {
         value={compression}
         onChange={(e) => setCompression(e.target.value)}
       />
-      <Check label="Include its snapshots" checked={snapshots} onChange={setSnapshots} />
+      <Check label={t('incus.includeSnapshots')} checked={snapshots} onChange={setSnapshots} />
       <Check
-        label="Optimized for this storage pool"
+        label={t('incus.optimized')}
         hint="Faster, but it only restores to a pool of the same kind."
         checked={optimized}
         onChange={setOptimized}
@@ -199,7 +200,7 @@ export function IncusRestoreDialog({
       }
     >
       <TextField
-        label="New instance’s name"
+        label={t('incus.newInstanceName')}
         mono
         value={name}
         autoFocus
@@ -216,7 +217,7 @@ export function IncusRestoreDialog({
         error={fields.storage}
         onChange={(e) => setPool(e.target.value)}
       />
-      <Check label="Start it once it’s restored" checked={start} onChange={setStart} />
+      <Check label={t('incus.startOnceRestored')} checked={start} onChange={setStart} />
     </FormDialog>
   );
 }
@@ -347,7 +348,7 @@ export function IncusCopyDialog({
           onChange={(e) => setPool(e.target.value)}
         />
       </div>
-      <Check label="Copy its snapshots too" checked={snapshots} onChange={setSnapshots} />
+      <Check label={t('incus.copySnapshots')} checked={snapshots} onChange={setSnapshots} />
     </FormDialog>
   );
 }
@@ -364,6 +365,7 @@ export function IncusRenameDialog({
   onClose,
   onStarted,
 }: Base & { onStarted?: IncusStarted }) {
+  const { t } = useWebI18n();
   const [name, setName] = useState(guest.name);
   const [error, setError] = useState<string | null>(null);
   const [fields, setFields] = useState<Record<string, string>>({});
@@ -403,7 +405,7 @@ export function IncusRenameDialog({
       }
     >
       <TextField
-        label="New name"
+        label={t('lv.newName')}
         mono
         value={name}
         autoFocus
@@ -423,6 +425,7 @@ export function IncusMoveDialog({
   onClose,
   onStarted,
 }: Base & { pool?: string; onStarted?: IncusStarted }) {
+  const { t } = useWebI18n();
   const from = incusRef(guest.id).project;
   const [project, setProject] = useState(from);
   const choices = useIncusChoices(burrow, serverId, project);
@@ -465,7 +468,7 @@ export function IncusMoveDialog({
     >
       <div className={styles.formRow}>
         <SelectField
-          label="Storage pool"
+          label={t('incus.storagePool')}
           options={(choices?.storages ?? []).map((s) => ({
             value: s.id,
             label: s.id === currentPool ? `${s.id} (where it is now)` : poolLabel(s),
@@ -554,7 +557,7 @@ export function IncusPublishDialog({ burrow, serverId, guest, onClose }: Base) {
         mono
         value={alias}
         error={bad ?? fields.alias}
-        hint="Leave it empty to find it by its fingerprint only."
+        hint={t('incus.aliasHint')}
         onChange={(e) => setAlias(e.target.value)}
       />
       <TextField label="Description" value={description} onChange={(e) => setDescription(e.target.value)} />

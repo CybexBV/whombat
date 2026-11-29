@@ -243,6 +243,7 @@ function NicDialog({ ctx, device, onClose }: DialogProps & { device?: IncusDevic
 
 /** A custom volume of a pool: a folder inside a container, a disk inside a VM. */
 function AttachDialog({ ctx, detail, onClose }: DialogProps & { detail: HostServerDetail }) {
+  const { t } = useWebI18n();
   const project = incusRef(ctx.guest.id).project;
   const vm = ctx.config.kind === 'vm';
   const free = (detail.incus?.volumes ?? []).filter(
@@ -298,7 +299,7 @@ function AttachDialog({ ctx, detail, onClose }: DialogProps & { detail: HostServ
             />
             {needsPath ? (
               <TextField
-                label="Folder inside"
+                label={t('incus.folderInside')}
                 mono
                 value={path}
                 error={pathErr ?? errors[`device.${name}`]}

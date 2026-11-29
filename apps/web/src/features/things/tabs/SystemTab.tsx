@@ -918,7 +918,11 @@ function AllowCommand({ host, command }: { host: string; command: string }) {
     <div className={wc.wcCmd}>
       <div className={wc.wcCmdLine}>
         <code className={styles.code}>{command}</code>
-        <CopyButton text={command} copied={t('things.commandCopied')} className={`${styles.cardLink} ${wc.wcCopy}`}>
+        <CopyButton
+          text={command}
+          copied={t('things.commandCopied')}
+          className={`${styles.cardLink} ${wc.wcCopy}`}
+        >
           Copy
         </CopyButton>
       </div>
@@ -949,7 +953,11 @@ function UpdateCommandBlock({ command, note }: { command: string; note: string }
     <div className={wc.wcCmd}>
       <div className={wc.wcCmdLine}>
         <code className={styles.code}>{command}</code>
-        <CopyButton text={command} copied={t('things.commandCopied')} className={`${styles.cardLink} ${wc.wcCopy}`}>
+        <CopyButton
+          text={command}
+          copied={t('things.commandCopied')}
+          className={`${styles.cardLink} ${wc.wcCopy}`}
+        >
           Copy
         </CopyButton>
       </div>
@@ -986,12 +994,7 @@ function UpdateFirst({
             ? `Whombat’s helper on ${host}${version ? ` (${version})` : ''} is older than the switches below: run its install command there again first.`
             : `If ${host} says it doesn’t know “allow”, update Whombat’s helper first: run its install command there again.`}
         </small>
-        {command ? (
-          <UpdateCommandBlock
-            command={command}
-            note={t('things.updatesInPlace')}
-          />
-        ) : null}
+        {command ? <UpdateCommandBlock command={command} note={t('things.updatesInPlace')} /> : null}
       </div>
       {command ? null : (
         <Button size="sm" disabled={busy} onClick={get}>

@@ -55,7 +55,7 @@ export function IncusProfilesCard({ burrow, detail }: { burrow: string; detail: 
   return (
     <Card
       title="Profiles"
-      meta="Settings and devices instances share"
+      meta={t('incus.profilesMeta')}
       link={
         canChange ? (
           <Button
@@ -202,9 +202,13 @@ function NewProfileDialog({
         error={bad ?? taken ?? fields.name}
         onChange={(e) => setName(e.target.value)}
       />
-      <TextField label="What it’s for" value={description} onChange={(e) => setDescription(e.target.value)} />
+      <TextField
+        label={t('incus.whatFor')}
+        value={description}
+        onChange={(e) => setDescription(e.target.value)}
+      />
       <SelectField
-        label="Start from"
+        label={t('incus.startFrom')}
         options={[
           { value: '', label: 'Nothing (empty)' },
           ...profiles.map((p) => ({ value: p.name, label: `A copy of ${p.name}` })),
@@ -373,7 +377,7 @@ function ProfileForm({ burrow, serverId, prof, onClose }: Base & { prof: HostInc
           id="wi-profile-form"
         >
           <TextField
-            label="What it’s for"
+            label={t('incus.whatFor')}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
           />
@@ -443,7 +447,7 @@ function ProfileForm({ burrow, serverId, prof, onClose }: Base & { prof: HostInc
               style={{ gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.4fr) auto', alignItems: 'end' }}
             >
               <TextField
-                label="New key"
+                label={t('incus.newKey')}
                 mono
                 value={newKey}
                 error={userErr}

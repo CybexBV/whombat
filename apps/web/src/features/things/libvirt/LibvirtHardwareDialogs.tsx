@@ -114,6 +114,7 @@ export function LvMemoryDialog({ ctx, onClose }: LvDialogProps) {
 }
 
 export function LvCpuDialog({ ctx, onClose }: LvDialogProps) {
+  const { t } = useWebI18n();
   const cfg = ctx.config;
   const n0 = currentValue(cfg, 'vcpus') ?? '1';
   const mode0 = currentValue(cfg, 'cpu_mode') ?? 'host-passthrough';
@@ -154,7 +155,7 @@ export function LvCpuDialog({ ctx, onClose }: LvDialogProps) {
               onChange={(e) => setN(e.target.value)}
             />
             <TextField
-              label="At most"
+              label={t('lv.atMost')}
               inputMode="numeric"
               value={max}
               placeholder={n}
@@ -177,7 +178,7 @@ export function LvCpuDialog({ ctx, onClose }: LvDialogProps) {
           />
           {mode === 'custom' ? (
             <TextField
-              label="CPU model"
+              label={t('lv.cpuModel')}
               mono
               value={model}
               placeholder="Skylake-Client-v4"
@@ -441,6 +442,7 @@ export function LvEjectDialog({ ctx, k, onClose }: LvDialogProps & { k: string }
 /* Network cards -------------------------------------------------------------------------------------- */
 
 export function LvNicDialog({ ctx, choices, k, onClose }: LvDialogProps & { k?: string }) {
+  const { t } = useWebI18n();
   const cfg = ctx.config;
   const key = k ?? lvFreeKey(cfg, 'net');
   const cur = k ? currentValue(cfg, k) : undefined;
@@ -467,7 +469,7 @@ export function LvNicDialog({ ctx, choices, k, onClose }: LvDialogProps & { k?: 
         <>
           <div className={styles.formRow}>
             <SelectField
-              label="Connects to"
+              label={t('lv.connectsTo')}
               options={lvLinkOptions(choices, k ? was.link : '')}
               value={link}
               autoFocus
@@ -489,7 +491,7 @@ export function LvNicDialog({ ctx, choices, k, onClose }: LvDialogProps & { k?: 
             />
           </div>
           <TextField
-            label="MAC address"
+            label={t('incus.macAddress')}
             mono
             value={n.mac}
             placeholder={k ? '' : 'A new one'}
@@ -548,7 +550,7 @@ export function LvBootDialog({ ctx, onClose }: LvDialogProps) {
     <EditDialog
       ctx={ctx}
       title={`Boot order of ${nameOf(ctx)}`}
-      description="It tries the ticked devices from the top."
+      description={t('hardware.bootOrderBody')}
       draft={
         !order.length ? null : order.join(',') === on0.join(',') ? {} : draftOf({ boot: order.join(',') })
       }

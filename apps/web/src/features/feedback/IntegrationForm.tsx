@@ -553,7 +553,12 @@ export function ReportsFields({ f }: { f: IntegrationFormState }) {
             hint={words.assessorHint}
             problem={whyNot}
           />
-          <Field wide label={t('feedback.projectContextLabel')} hint={words.contextHint} errors={f.err('projectContext')}>
+          <Field
+            wide
+            label={t('feedback.projectContextLabel')}
+            hint={words.contextHint}
+            errors={f.err('projectContext')}
+          >
             {({ id, describedBy, invalid }) => (
               <textarea
                 id={id}

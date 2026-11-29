@@ -132,7 +132,9 @@ export function CloudInitTab({ ctx }: { ctx: EditCtx }) {
                 muted={!v[k]}
                 next={next(k, ipConfigWords)}
                 locked={lock(k)}
-                action={<EditBtn label={t('guest.addressesOfLower', { device: n })} onClick={() => setOpen(k)} />}
+                action={
+                  <EditBtn label={t('guest.addressesOfLower', { device: n })} onClick={() => setOpen(k)} />
+                }
               />
             );
           })}

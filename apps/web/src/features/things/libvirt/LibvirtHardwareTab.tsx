@@ -345,7 +345,7 @@ export function LibvirtHardwareTab({ ctx, lockPlace, readOnly }: LibvirtTabProps
         </div>
       </Card>
       {hostdevs.length ? (
-        <Card title="Passed-through devices" meta="The VM has the host’s device to itself">
+        <Card title={t('lv.passedThrough')} meta={t('lv.passedThroughMeta')}>
           <div className={styles.rows}>
             {hostdevs.map((k) => (
               <Row key={k} title={k} value={hostdevWords(v[k])} locked={lockPlace} />
