@@ -82,10 +82,7 @@ export function PinsPane({ burrow, onClose }: { burrow: string; onClose: () => v
       </div>
       <div className={styles.body}>
         {error && !data ? (
-          <ErrorNote
-            message={t('messages.pinsFailed')}
-            onRetry={() => void refetch()}
-          />
+          <ErrorNote message={t('messages.pinsFailed')} onRetry={() => void refetch()} />
         ) : !data ? (
           <SkeletonRows count={3} avatarSize={28} lines={2} />
         ) : pins.length === 0 ? (
