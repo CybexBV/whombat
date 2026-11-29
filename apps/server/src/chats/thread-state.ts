@@ -208,6 +208,30 @@ export async function pinnedThreads(
 }
 
 /**
+ * How long after its event ended (or the day a mail finding is about) a Looks ahead finding's thread is still its
+ * finding's: it settles by Looks ahead's own tidy, never earlier by quiet days.
+ */
+export const FINDING_SETTLE_AFTER_MS = 2 * 3600_000;
+
+/**
+ * The threads holding a Looks ahead finding whose time hasn't passed yet (its check's `end_at`, plus the grace): a
+ * finding about next month's bill is read today, but it is still what the person needs to see until then.
+ */
+export async function dueFindingThreads(
+  db: Db,
+  room: Pick<ThreadRoom, 'burrowId' | 'conversationId'>,
+  now: Date,
+): Promise<Set<string>> {
+  const since = new Date(now.getTime() - FINDING_SETTLE_AFTER_MS);
+  const rows = await db.execute<{ root_id: string }>(sql`
+    select distinct coalesce(m.thread_root_id, m.id) as root_id
+      from ahead_checks c join messages m on m.id = c.thread_root_id
+     where c.burrow_id = ${room.burrowId} and c.state = 'told' and c.settled_at is null
+       and c.end_at >= ${since.toISOString()}::timestamptz and m.conversation_id = ${room.conversationId}`);
+  return new Set(rows.map((r) => r.root_id));
+}
+
+/**
  * When the work of each thread ended, after the person's last message in the thread (a later question from the person
  * means it isn't over): the latest time a pull request of its runs (a run whose card is in the thread, or that a turn in
  * the thread started) merged or closed, as the GitHub mirror saw it; or, for a customer's report, when the last of its

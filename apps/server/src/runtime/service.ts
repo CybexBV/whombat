@@ -206,7 +206,7 @@ interface RunnerInfo {
 }
 
 const LIVE = ['claimed', 'running'] as const;
-/** How far back the sweep looks for a schedule's card its ended turn never posted. */
+/** How far back the sweep looks for the card of a schedule that already ended, which its ended turn never posted. */
 const ORPHAN_CARDS_WITHIN_MS = 24 * 3_600_000;
 const CLAIM_LOCK = 0x57484e52; // "WHNR": serializes claims so the in-flight invariant cannot race.
 
@@ -1371,8 +1371,9 @@ export class RunnerRuntime {
   /**
    * The turns that ended with a schedule's card still waiting for them (stopped by the person, failed for good, or the
    * server stopped before `finalize` posted it): their cards go out now, so no schedule runs without one in the room.
-   * Only a turn no runner still holds, so a reply on its way may still carry the card; only schedules of the last day,
-   * so nothing older turns up after an update.
+   * Only a turn no runner still holds, so a reply on its way may still carry the card. A schedule that still runs gets
+   * its card however long the box was down; one that already ended only within a day, when the card still says
+   * something.
    */
   private async postOrphanedCards(now: Date): Promise<void> {
     const waiting = this.services.db
@@ -1381,9 +1382,14 @@ export class RunnerRuntime {
       .where(
         and(
           isNull(agentSchedules.messageId),
-          gt(agentSchedules.createdAt, new Date(now.getTime() - ORPHAN_CARDS_WITHIN_MS)),
-          // One cancelled before anyone saw it needs no card.
-          or(ne(agentSchedules.status, 'ended'), ne(agentSchedules.endedReason, 'cancelled')),
+          or(
+            ne(agentSchedules.status, 'ended'),
+            // One cancelled before anyone saw it needs no card.
+            and(
+              ne(agentSchedules.endedReason, 'cancelled'),
+              gt(agentSchedules.createdAt, new Date(now.getTime() - ORPHAN_CARDS_WITHIN_MS)),
+            ),
+          ),
         ),
       );
     const ended = await this.services.db

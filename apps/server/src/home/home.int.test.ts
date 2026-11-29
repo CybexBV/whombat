@@ -20,6 +20,7 @@ import {
 } from '@whombat/core';
 import { and, eq, inArray } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { archiveChat } from '../chats/commands';
 import { settleThread } from '../chats/settle';
 import { settleAgentStatus } from '../commands/agent-status';
 import { decideApproval, requestApproval } from '../commands/approvals';
@@ -601,6 +602,66 @@ describe('The Inbox lists what only the person can move forward (inbox.md)', () 
     expect(await answersGiven()).toHaveLength(1);
   });
 
+  it('an answer from the Inbox never reopens a settled thread, an archived chat or a question the Inbox let go', async () => {
+    const send = (conversationId: string, question: string, clientId: string, threadRootId?: string) =>
+      t.api.inject({
+        method: 'POST',
+        url: `/api/v1/burrows/burrow-hq/conversations/${conversationId}/messages`,
+        headers: { cookie },
+        payload: { text: 'Yes', clientId, question, ...(threadRootId ? { threadRootId } : {}) },
+      });
+    const answersIn = async (conversationId: string) =>
+      (
+        await t.services.db
+          .select({ id: messages.id })
+          .from(messages)
+          .where(and(eq(messages.conversationId, conversationId), eq(messages.authorId, IDS.mara)))
+      ).length;
+    // A settled thread: its button is stale, and the thread stays settled.
+    const settledRoot = await asked('Shall I empty the trash?', { suggestions: ['Yes'] });
+    expect((await t.commit(IDS.mara, settleThread, { rootId: settledRoot, settled: true })).status).toBe(
+      'ok',
+    );
+    const before = await answersIn(mine.dmId);
+    const onSettled = await send(mine.dmId, settledRoot, 'inbox-settled-1', settledRoot);
+    expect(onSettled.statusCode, onSettled.body).toBe(409);
+    expect(await answersIn(mine.dmId)).toBe(before);
+    const [root] = await t.services.db
+      .select({ settledAt: messages.settledAt })
+      .from(messages)
+      .where(eq(messages.id, settledRoot));
+    expect(root?.settledAt).not.toBeNull();
+
+    // An archived chat: nothing is posted, and it stays archived.
+    const chat = await taskChatWith(t.services, t.burrowId, mine.agentId, IDS.mara, 'Sort the photos');
+    const question = await t.commit(mine.agentId, sendMessage, {
+      conversationId: chat,
+      text: 'Shall I sort them by year?',
+      asks: true,
+      suggestions: ['Yes'],
+    });
+    if (question.status !== 'ok') throw new Error(question.status);
+    expect((await t.commit(IDS.mara, archiveChat, { conversationId: chat })).status).toBe('ok');
+    const inChat = await answersIn(chat);
+    const onArchived = await send(chat, question.result.id, 'inbox-archived-1');
+    expect(onArchived.statusCode, onArchived.body).toBe(409);
+    expect(await answersIn(chat)).toBe(inChat);
+    const [archived] = await t.services.db
+      .select({ at: conversations.chatArchivedAt })
+      .from(conversations)
+      .where(eq(conversations.id, chat));
+    expect(archived?.at).not.toBeNull();
+
+    // Older than a month: the Inbox no longer lists it, so its button is stale too.
+    const old = await asked('Shall I clear the old logs?', { suggestions: ['Yes'] });
+    await t.services.db
+      .update(messages)
+      .set({ createdAt: new Date(t.services.clock().getTime() - 31 * 24 * 3600_000) })
+      .where(eq(messages.id, old));
+    const onOld = await send(mine.dmId, old, 'inbox-old-1', old);
+    expect(onOld.statusCode, onOld.body).toBe(409);
+  });
+
   it('a question unanswered for a month leaves the Inbox; of two asked at once the later one stays', async () => {
     const root = await asked('Shall I archive the old photos?', { suggestions: ['Yes'] });
     const newer = await asked('All of them?', { threadRootId: root, suggestions: ['All'] });
@@ -988,12 +1049,37 @@ describe('The Inbox lists what only the person can move forward (inbox.md)', () 
       const back = await post('/watch/acknowledge', { ref, acknowledged: false, line });
       expect(back.statusCode, back.body).toBe(200);
       expect(await rows()).toEqual([[`connection:${ha}`, 'quiet', 'snoozed']]);
+      // The same button again, drawn before the repair came back: nothing else moves.
+      const stale = await post('/watch/acknowledge', { ref, acknowledged: false, line });
+      expect(stale.statusCode, stale.body).toBe(200);
+      expect(await rows()).toEqual([[`connection:${ha}`, 'quiet', 'snoozed']]);
+      // Nor does it end a quiet window kept on the whole connection.
+      const now = t.services.clock();
+      await t.services.db.insert(quietWindows).values({
+        id: 'qw_inbox_stale_back',
+        ownerId: t.burrowId,
+        thingId: thing,
+        startsAt: new Date(now.getTime() - 60_000),
+        endsAt: new Date(now.getTime() + 3600_000),
+        byId: IDS.mara,
+        createdAt: now,
+      });
+      const underWindow = await post('/watch/acknowledge', { ref, acknowledged: false, line });
+      expect(underWindow.statusCode, underWindow.body).toBe(200);
+      const [held] = await t.services.db
+        .select({ endedAt: quietWindows.endedAt })
+        .from(quietWindows)
+        .where(eq(quietWindows.id, 'qw_inbox_stale_back'));
+      expect(held?.endedAt).toBeNull();
+      await t.services.db.delete(quietWindows).where(eq(quietWindows.thingId, thing));
+      expect(await rows()).toEqual([[`connection:${ha}`, 'quiet', 'snoozed']]);
       // Bring it back on the fault in Later (its own line, never settled) ends the person's snooze.
       const answers = { thing, check: 'conn.answers' };
       const again = await post('/watch/acknowledge', { ref, acknowledged: false, line: answers });
       expect(again.statusCode, again.body).toBe(200);
       expect(await rows()).toEqual([[`connection:${ha}`, 'you', 'open']]);
     } finally {
+      await t.services.db.delete(quietWindows).where(eq(quietWindows.thingId, thing));
       await t.services.db.delete(needsYouSnoozes).where(eq(needsYouSnoozes.refId, ha));
       await t.services.db.delete(noticeQuiets).where(eq(noticeQuiets.thingId, thing));
       await t.services.db

@@ -83,13 +83,23 @@ function sentLine(ref: HomeRef, line: InboxLine | undefined): { thing: string; n
   };
 }
 
+function sameLine(a: { thing: string; notice: NoticeRef }, b: { thing: string; notice: NoticeRef }): boolean {
+  return (
+    a.thing === b.thing &&
+    a.notice.check === b.notice.check &&
+    (a.notice.subject ?? '') === (b.notice.subject ?? '')
+  );
+}
+
 /**
  * Ignore or Undo on that line; Undo of a line nobody quieted is nothing to take back. True when it changed something.
+ * When the app named the line, an Undo there never ends the thing's whole quiet window instead.
  */
 async function quietLine(
   ctx: HomeCtx,
   line: { thing: string; notice: NoticeRef },
   how: 'ignore' | 'undo',
+  named = false,
 ): Promise<boolean> {
   const viewer = await viewerOf(ctx);
   return quietThingNotice(
@@ -98,6 +108,7 @@ async function quietLine(
     line.thing,
     { notice: line.notice, how },
     ctx.access.burrow.timeZone,
+    { endWindow: !named },
   ).then(
     () => true,
     (err) => {
@@ -169,7 +180,7 @@ export const oneWhombatRoutes: RouteDef[] = [
     }
     if (ignored) await quietLine(ctx, line, 'ignore');
     else {
-      await quietLine(ctx, line, 'undo');
+      await quietLine(ctx, line, 'undo', ctx.body.line !== undefined);
       // An Ignore of their own from before stays theirs to take back.
       await commitAs(ctx, ignoreNeedsYou, { ref, ignored: false });
     }
@@ -207,11 +218,17 @@ export const oneWhombatRoutes: RouteDef[] = [
     }
     // Watch's Bring it back also takes back the shared Ignore or snooze of the line behind it. When the app named that
     // line and it was settled, that is all: the person's own Remind me tomorrow on the connection holds another line
-    // of it in Later, which stays there.
+    // of it in Later, which stays there. A named line nobody settled is the person's own snooze only while it is the
+    // line that snoozed row shows; otherwise it is a row drawn before its line came back, and nothing else moves.
     if (!acknowledged) {
-      const line = await sharedLine(ctx, ref, ctx.body.line, 'undo');
-      const undone = line ? await quietLine(ctx, line, 'undo') : false;
-      if (undone && ctx.body.line) return { ref, state: 'open' as const };
+      const named = ctx.body.line;
+      const line = await sharedLine(ctx, ref, named, 'undo');
+      const undone = line ? await quietLine(ctx, line, 'undo', named !== undefined) : false;
+      if (named && line) {
+        if (undone) return { ref, state: 'open' as const };
+        const shown = await sharedLine(ctx, ref, undefined, 'ignore');
+        if (!shown || !sameLine(shown, line)) return { ref, state: 'open' as const };
+      }
     }
     return commitAs(ctx, acknowledgeWatch, { ref, acknowledged });
   }),

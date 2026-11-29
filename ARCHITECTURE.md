@@ -752,7 +752,8 @@ Automations. Code finds it by kind
   buttons to the message already posted. `MORE:` and `REPLIES:` end lines become “More detail” and quick replies on every posting path
   (core's `splitEndLines`), and an agent's question with quick replies asks (`agentPostAsks`) until it is answered or
   a week old. A schedule made in a reply turn puts its card on the reply, or posts it alone when the turn ends without
-  one (never on the note saying it failed); the runtime's sweep posts a card a stopped or failed turn left waiting
+  one (never on the note saying it failed); the runtime's sweep posts a card a stopped or failed turn left waiting,
+  however long ago, while its schedule runs
   ([dusty-replies.md](docs/decisions/dusty-replies.md)).
   The runner logs each answer's shape, never its words (`reply.shape`); `apps/server/scripts/reply-shape.sql` gives
   a box's numbers per day. A direct Chat request ending without an answer after its
@@ -1878,7 +1879,9 @@ Setup and operation: `docs/github.md`.
   thread where the
   assistant looked into a problem by itself settles when that problem went away (`resolved`). Never while a turn of
   the agent is queued or running in it or it waits for the person (a pending approval card, an unanswered question, an
-  open guide card). Any new message in it opens it again in the same commit (`postMessage`); Open again keeps it open
+  open guide card), though the person's own Settle, of one or all, goes through when only the agent's question waits,
+  and tells their Inbox and the assistant's status at once; quiet days leave a Looks ahead finding's thread until its
+  date has passed (`dueFindingThreads`). Any new message in it opens it again in the same commit (`postMessage`); Open again keeps it open
   from the round until then (`kept_open_at`). Settling leaves the thread's Hermes session alone. The apps show only
   open threads in a room and list the settled ones under Settled.
   [chat-settle.md](docs/decisions/chat-settle.md)
@@ -1942,7 +1945,8 @@ Setup and operation: `docs/github.md`.
   the database), titled by its last question (core `questionTitle`), with the assistant's suggested answers on it
   (`replies`), which the apps send as the person's message where it was asked (its thread, or a task chat itself),
   naming the question (`question` on `messages.send`): the Whombat posts it only while that question still waits there
-  (`home/question-answer.ts`, in the same commit). One unanswered for a week waits in Later; after a month it leaves. The sources
+  and the Inbox would list it (thread not settled, chat not archived, under a month old; `home/question-answer.ts`, in
+  the same commit). One unanswered for a week waits in Later; after a month it leaves. The sources
   read what the person marked before their own limits, and the whole list is grouped before it is cut at 300
   (`needsYouListAll`); `summary.needsYou` counts all of the first group, the count every place shows, the group's
   header included; the apps say how many more there are
@@ -1951,7 +1955,8 @@ Setup and operation: `docs/github.md`.
   line behind the item (the exact line the app sends, `line`, from the item's `watch` or, for a sign-in, its `line`),
   until it happens again, or the person's own; each quieted line of a connection that is still there is its own row
   under Settled (a line held by a quiet window or a cause is not). Remind me tomorrow is the person's own; Bring it back
-  takes back the named line's Ignore, or else the person's own mark on the item. *Ask {assistant} to handle it* is `looks.handle` on the
+  takes back the named line's Ignore, or else the person's own mark on the item, and a named line nobody keeps settled
+  any more ends that mark only while it is the line the item shows (never a quiet window). *Ask {assistant} to handle it* is `looks.handle` on the
   item's thing, else a question in the newest thread about it (`chats.start` with `reuseThread`); *Talk to
   {assistant} about it* (`needsYou.discuss`) starts a thread the assistant opens with the item's words, read from the
   person's Inbox, without a turn. `needsYou` and `watch.list` answer as before for an older app.
