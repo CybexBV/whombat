@@ -28,9 +28,22 @@ export const FIGURE_MOMENTS = [
 ] as const;
 export type FigureMoment = (typeof FIGURE_MOMENTS)[number];
 
-/** Every figure: the time-of-day poses and the moments. */
+/** Every figure the apps show: the time-of-day poses and the moments. */
 export const FIGURES = [...FIGURE_POSES, ...FIGURE_MOMENTS] as const;
 export type FigureName = FigurePose | FigureMoment;
+
+/**
+ * Dusty at work on his burrow, the installer's story (the box's own screen, appliance/console/ui): `spade` ready to dig
+ * while a disk is chosen, `digging` beside his heap of earth while the system is copied, `dug` with the spade over his
+ * shoulder when it is done, `presenting` with an open paw toward the claim sign beside him. The apps don't show them
+ * yet; their files are here so they can.
+ */
+export const FIGURE_BURROW = ['spade', 'digging', 'dug', 'presenting'] as const;
+export type FigureBurrow = (typeof FIGURE_BURROW)[number];
+
+/** Every figure there is: the apps' and the burrow's. */
+export const ALL_FIGURES = [...FIGURES, ...FIGURE_BURROW] as const;
+export type AnyFigure = FigureName | FigureBurrow;
 
 /** Every figure is 2:3 (its master is 1024 × 1536, his feet on one line near the bottom in every one). */
 export const FIGURE_RATIO = 2 / 3;
