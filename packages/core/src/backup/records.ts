@@ -105,9 +105,18 @@ import { BackupFileError } from './errors.js';
  * `hermes_home` per home (`home` for `person`), and the skills are the profile's `skills/`; an older reader refuses the file. An older
  * file doesn't restore here (its `people` category is unknown, HE-27). 7 since session minor 24 (Whombat
  * members-channels.md): channels (a `conversation` of kind `channel`, with `assistantListens`) and members (a `person`
- * entry's `member`); an older reader refuses the file rather than drop every channel's messages.
+ * entry's `member`); an older reader refuses the file rather than drop every channel's messages. A file that holds
+ * neither is written as 6 (`backupSchemaVersionFor`): the release before them, and every box still on it, reads it as
+ * it always did, and nothing in it is lost on the way.
  */
 export const BACKUP_SCHEMA_VERSION = 7;
+/** The schema version before members and channels, what a file without either is still written as. */
+export const BACKUP_SCHEMA_BEFORE_MEMBERS = 6;
+
+/** The schema version a new file is written as: 7 only when it holds a channel or a member, else 6. */
+export function backupSchemaVersionFor(holds: { channels: boolean; members: boolean }): number {
+  return holds.channels || holds.members ? BACKUP_SCHEMA_VERSION : BACKUP_SCHEMA_BEFORE_MEMBERS;
+}
 /** Longest line of a `.jsonl` entry, bytes (a message with a big card, an automation definition). */
 export const BACKUP_RECORD_MAX_BYTES = 4 * 1024 * 1024;
 

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { BackupConversationRecord, BackupDirectoryEntry } from './records.js';
+import {
+  BACKUP_SCHEMA_BEFORE_MEMBERS,
+  BACKUP_SCHEMA_VERSION,
+  BackupConversationRecord,
+  BackupDirectoryEntry,
+  backupSchemaVersionFor,
+} from './records.js';
 
 const person = {
   type: 'person',
@@ -32,5 +38,13 @@ describe('backup records with members and channels', () => {
     const c = BackupConversationRecord.parse({ ...conversation, kind: 'channel', assistantListens: 'all' });
     expect([c.kind, c.assistantListens]).toEqual(['channel', 'all']);
     expect(BackupDirectoryEntry.safeParse({ ...person, member: { access: 'admin' } }).success).toBe(false);
+  });
+
+  it('is written as 7 only when it holds a channel or a member, so older releases keep reading the rest', () => {
+    expect(BACKUP_SCHEMA_BEFORE_MEMBERS).toBe(6);
+    expect(backupSchemaVersionFor({ channels: false, members: false })).toBe(6);
+    expect(backupSchemaVersionFor({ channels: true, members: false })).toBe(BACKUP_SCHEMA_VERSION);
+    expect(backupSchemaVersionFor({ channels: false, members: true })).toBe(BACKUP_SCHEMA_VERSION);
+    expect(backupSchemaVersionFor({ channels: true, members: true })).toBe(7);
   });
 });

@@ -9,6 +9,7 @@ import {
   type BackupNote,
   type BackupNoteCode,
   backupRecordCount,
+  backupSchemaVersionFor,
   encodeBackupLine,
   parseBackupRecord,
 } from '@whombat/core';
@@ -87,6 +88,7 @@ export class CategoryOut {
       const parsed = parseBackupRecord(this.id, value);
       if (!parsed.ok) throw new Error(`backup ${this.id}.${value.type}: ${parsed.problem}`);
     }
+    if (value.type === 'conversation' && value.kind === 'channel') this.out.channels = true;
     const line = encodeBackupLine(value);
     await this.spool.write(line);
     this.bytes += line.length;
@@ -132,11 +134,22 @@ export class CollectOut {
   readonly notes = new Map<string, BackupNote>();
   /** The hosts service's own backup (`servers/hub.tar.gz`, BF-13), spooled encrypted: it holds its authority's key. */
   hostsBackup: { spool: Spool; size: number; sha256: string } | null = null;
+  /** Whether a channel went into a category's records. */
+  channels = false;
 
   constructor(
     readonly services: Services,
     readonly tick: () => void,
   ) {}
+
+  /**
+   * The schema version the file is written as: the newest only when it holds a channel or a member, so a file without
+   * them stays readable by the release before them.
+   */
+  schemaVersion(): number {
+    const members = [...this.directory.values()].some((e) => e.type === 'person' && e.member !== null);
+    return backupSchemaVersionFor({ channels: this.channels, members });
+  }
 }
 
 /**

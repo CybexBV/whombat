@@ -10,7 +10,6 @@ import { mkdir, open, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   BACKUP_FORMAT,
-  BACKUP_SCHEMA_VERSION,
   type BackupCategoryId,
   type BackupFileManifest,
   type BackupRestoreSummary,
@@ -200,7 +199,7 @@ export async function bringBack(job: BringJob): Promise<BringOutcome> {
     if (categories.length) {
       const manifest: BackupFileManifest = {
         format: BACKUP_FORMAT,
-        schemaVersion: BACKUP_SCHEMA_VERSION,
+        schemaVersion: all.schemaVersion(),
         createdAt: iso(job.madeAt),
         timeZone: burrow.timeZone || 'UTC',
         whombatVersion: (buildInfo().version || '0.0.0').slice(0, 64),
