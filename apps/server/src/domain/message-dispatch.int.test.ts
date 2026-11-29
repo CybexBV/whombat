@@ -5,10 +5,12 @@ import { describe, expect, it } from 'vitest';
 import { requestMore, sendMessage } from '../commands/messages';
 import { defineCommand } from '../commit/types';
 import { dispatches, events, messages, principals, runs } from '../db/schema/index';
+import { callTool } from '../mcp/server';
 import { loadMessage } from '../read/messages';
 import { runInDispatchScope } from '../runtime/dispatch-scope';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
+import { accountOf, agentTokenFor } from '../test/tokens';
 
 const t = useTestServer({ seed: true });
 const jobs = (messageId: string) =>
@@ -243,6 +245,45 @@ describe('durable message dispatch', () => {
     expect(await jobs(saved?.id ?? '')).toMatchObject([{ mode: 'run', runId, state: 'queued' }]);
     await t.services.pipeline.commit(sendMessage, answer, options);
     expect(await jobs(saved?.id ?? '')).toHaveLength(1);
+  });
+});
+
+describe('an agent’s question with quick replies (dusty-replies.md)', () => {
+  it('waits for the person, and its end lines never show, whichever way the agent posts it', async () => {
+    const root = await t.commit(IDS.mara, sendMessage, {
+      conversationId: IDS.dmDusty,
+      text: 'Can you put the dentist in my calendar?',
+    });
+    if (root.status !== 'ok') throw new Error(root.status);
+    const { dispatchId } = await agentTokenFor(t.services, t.burrowId, IDS.dusty, IDS.dmDusty, {
+      onBehalfOfAccountId: await accountOf(t.services, IDS.mara),
+      threadRootId: root.result.id,
+    });
+    const auth = { dispatchId, agentId: IDS.dusty, burrowId: t.burrowId };
+    const post = async (tool: 'reply_in_thread' | 'post_message', args: Record<string, unknown>) => {
+      const out = (await callTool(t.services, auth, tool, args)).structuredContent as { messageId: string };
+      const [row] = await t.services.db.select().from(messages).where(eq(messages.id, out.messageId));
+      return row;
+    };
+    const asked = await post('reply_in_thread', {
+      messageId: root.result.id,
+      text: 'Shall I add it for Tuesday at 10:00?\nreplies: Yes, add it | Another day\n**MORE:** what the mail said',
+    });
+    expect(asked).toMatchObject({
+      text: 'Shall I add it for Tuesday at 10:00?',
+      suggestions: ['Yes, add it', 'Another day'],
+      more: { hint: 'what the mail said' },
+      asks: true,
+    });
+    // The tool's own buttons win over a line; without any, a plain message asks nothing.
+    const own = await post('post_message', {
+      conversationId: IDS.dmDusty,
+      text: 'Which day suits you?\nREPLIES: Monday | Friday',
+      suggestions: ['Tuesday'],
+    });
+    expect(own).toMatchObject({ text: 'Which day suits you?', suggestions: ['Tuesday'], asks: true });
+    const told = await post('post_message', { conversationId: IDS.dmDusty, text: 'It’s in your calendar.' });
+    expect(told).toMatchObject({ suggestions: [], asks: false });
   });
 });
 

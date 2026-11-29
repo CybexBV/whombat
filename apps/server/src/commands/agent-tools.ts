@@ -88,7 +88,8 @@ export const postCard = defineCommand({
       card: input.card,
       threadRootId: input.threadRootId ?? null,
       suggestions: input.suggestions ?? [],
-      asks: input.asks ?? false,
+      // Quick replies make it a question that waits for the person (dusty-replies.md).
+      asks: input.asks === true || (input.suggestions?.length ?? 0) > 0,
       eventText,
     });
     return { messageId: posted.id };

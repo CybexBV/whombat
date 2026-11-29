@@ -57,7 +57,14 @@ import { clientJustInstalled } from '../clients/service';
 import { failDispatchRuns } from '../commands/agent-runs';
 import { settleAgentStatus } from '../commands/agent-status';
 import type { Tx } from '../db/client';
-import { dispatches, feedbackAssessments, principals, runs, searchAnswers } from '../db/schema/index';
+import {
+  agentSchedules,
+  dispatches,
+  feedbackAssessments,
+  principals,
+  runs,
+  searchAnswers,
+} from '../db/schema/index';
 import { CACHE_MISS_WARN_AFTER, type CacheJudgement, type StoredUsage } from '../domain/cache-result';
 import { followDispatch } from '../domain/plan-follow';
 import { personOfAccountIn } from '../domain/turn-person';
@@ -73,6 +80,7 @@ import { mcpToolList } from '../mcp/server';
 import { loadMessageRow } from '../read/messages';
 import { loadPrincipalRow } from '../read/principals';
 import { toSearchAnswer } from '../read/search';
+import { postWaitingScheduleCards } from '../schedules/commands';
 import type { Services } from '../services';
 import {
   interruptActivity,
@@ -82,6 +90,7 @@ import {
   recordActivity,
 } from './activity';
 import { buildDispatchContext, type DispatchRow, previousSessionForRun } from './context';
+import { dispatchScopeOf, runInDispatchScope } from './dispatch-scope';
 import { failureReportOf, publicRefusal, recordTurnFailure, requeueSuperseded } from './failure';
 import { noteModelFallback } from './model-fallback';
 import { outsidersWrote } from './outsiders-marks';
@@ -931,6 +940,8 @@ export class RunnerRuntime {
     if (!result) throw notFound('Dispatch');
     if (result === 'lease_lost') return result;
     const { row, state, final } = result;
+    // A schedule's card that waited for the turn's reply goes out on its own when the attempt ended without one.
+    await this.postWaitingCards(row);
     if (result.cache) this.noteCache(row, result.cache);
     // What the turn used once ends with the turn, requeued or not (vault-self-serve.md VS-11).
     forgetTurnSecrets(this.services, [id]);
@@ -1144,6 +1155,41 @@ export class RunnerRuntime {
         { ...fields, misses },
         `${misses} resumed turns in a row missed the prompt cache: something changes the prefix (prompt-efficiency.md PE-12)`,
       );
+  }
+
+  /**
+   * The cards of schedules a turn made that no reply of it carried (dusty-replies.md): posted on their own, in the
+   * turn's scope, so they read as its messages. A read first, so a turn without one takes no lock.
+   */
+  private async postWaitingCards(row: DispatchRow) {
+    try {
+      const [waiting] = await this.services.db
+        .select({ id: agentSchedules.id })
+        .from(agentSchedules)
+        .where(
+          and(
+            eq(agentSchedules.agentId, row.agentId),
+            eq(agentSchedules.createdByDispatchId, row.id),
+            isNull(agentSchedules.messageId),
+          ),
+        )
+        .limit(1);
+      if (!waiting) return;
+      const person = await personOfAccountIn(this.services.db, row.burrowId, row.onBehalfOfAccountId);
+      await runInDispatchScope(dispatchScopeOf(row), () =>
+        this.services.pipeline.commit(
+          postWaitingScheduleCards,
+          { dispatchId: row.id },
+          {
+            burrowId: row.burrowId,
+            actorId: row.agentId,
+            ...(person ? { onBehalfOf: { principalId: person.id } } : {}),
+          },
+        ),
+      );
+    } catch (err) {
+      this.services.log.warn({ err: String(err), dispatchId: row.id }, 'could not post a schedule’s card');
+    }
   }
 
   /**

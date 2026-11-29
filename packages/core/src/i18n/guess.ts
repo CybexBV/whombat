@@ -1,0 +1,69 @@
+/**
+ * Which language a person wrote in, English or Dutch, from the small words every sentence has (docs/decisions/
+ * dusty-replies.md). Pure and dependency-free like the rest of `@whombat/core/i18n`. Words both languages use
+ * (“is”, “we”, “in”, “was”, “of”, “die”, “want”, “even”, “me”) count for neither.
+ */
+import type { Language } from './locale.js';
+
+const DUTCH = new Set(
+  (
+    'de het een en niet wordt worden geworden ik je jij jouw mijn bij van voor met op dat dit deze er ook maar als naar ' +
+    'geen wel kan kun kunt zijn heb hebt heeft hebben werkt nog waarom wat waar wanneer hoe welke wie graag ' +
+    'alsjeblieft bedankt dank dankjewel ja nee gaat staat moet moeten zou zal laat nu al weer toch maak doe doen ' +
+    'hier daar omdat dus mag wil wilt willen zie kijk veel alles iets niets niks vandaag morgen gisteren goed klopt ' +
+    'fijn uit aan om te tot zo hem haar ze zij mij ons onze jullie misschien eigenlijk dan hun zich gedaan nieuwe'
+  ).split(' '),
+);
+const ENGLISH = new Set(
+  (
+    'the a an and not it i you your my at for with on that this these those there here also but if to can be have ' +
+    'has does do did don doesn isn didn won what why how when where which who please thanks thank yes no are will ' +
+    'would should could they them their from about just too still then again any some get got make show check see ' +
+    'know think need let us our been were into than same today tomorrow yesterday good right go going one so or ' +
+    'all up out off new'
+  ).split(' '),
+);
+
+/** Addresses, code and mentions say nothing about the language around them. */
+const NOT_WORDS = /```[\s\S]*?```|`[^`\n]*`|\bhttps?:\/\/\S+|\bwww\.\S+|\S+@\S+\.\S+|@\S+/g;
+
+/** How many of a text's words are Dutch and how many English. */
+export function languageScores(text: string): { en: number; nl: number } {
+  let nl = 0;
+  let en = 0;
+  for (const word of text
+    .replace(NOT_WORDS, ' ')
+    .toLowerCase()
+    .split(/[^\p{L}]+/u)) {
+    if (DUTCH.has(word)) nl++;
+    if (ENGLISH.has(word)) en++;
+  }
+  return { en, nl };
+}
+
+/**
+ * The language a message is clearly in, or null when it is too short or too mixed to tell (“ok”, “ja”, an emoji, a
+ * link, “Add to calendar”): at least two of its words, and at least twice as many as of the other language.
+ */
+export function messageLanguage(text: string): Language | null {
+  const { en, nl } = languageScores(text);
+  if (nl >= 2 && nl >= 2 * en) return 'nl';
+  if (en >= 2 && en >= 2 * nl) return 'en';
+  return null;
+}
+
+/**
+ * The language a turn the person started answers in: their message's, else that of their earlier messages in the
+ * thread (newest first) when one is clear, else their setting.
+ */
+export function replyLanguageFor(input: {
+  message: string | null;
+  earlier: readonly string[];
+  setting: Language;
+}): Language {
+  for (const text of [input.message, ...input.earlier]) {
+    const language = text ? messageLanguage(text) : null;
+    if (language) return language;
+  }
+  return input.setting;
+}

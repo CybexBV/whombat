@@ -429,6 +429,10 @@ describe('the person’s turn in a finding’s thread', () => {
     expect(text).toContain('not_useful');
     expect(text).toContain('stop_kind');
     expect(text).toContain('Update event to 20:45');
+    // A tap on it is the go-ahead for what can be undone; what reaches other people still asks.
+    expect(text).toContain('go-ahead');
+    expect(text).toContain('REPLIES: Undo | Change it');
+    expect(text).toContain('an invite');
     expect(text).toContain('addRule');
     expect(turnPrompt(reply)).toContain('ahead_feedback');
   });

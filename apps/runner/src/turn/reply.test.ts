@@ -17,6 +17,7 @@ const worked: Extract<TurnEvent, { type: 'tool_call' }> = {
   input: { command: 'df -h' },
 };
 function setup(workspace: ReturnType<typeof testContext>['workspace'] = null) {
+  const logs: { msg: string; extra: Record<string, unknown> | undefined }[] = [];
   const ctx = testContext();
   const reply = new TurnReply({
     ...ctx,
@@ -32,11 +33,15 @@ function setup(workspace: ReturnType<typeof testContext>['workspace'] = null) {
     },
     async close() {},
   };
-  const deps = { serverUrl: 'http://whombat.test', connectMcp: async () => mcp, log: () => {} };
-  return { reply, calls, deps };
+  const deps = {
+    serverUrl: 'http://whombat.test',
+    connectMcp: async () => mcp,
+    log: (_: string, msg: string, extra?: Record<string, unknown>) => logs.push({ msg, extra }),
+  };
+  return { reply, calls, deps, logs };
 }
-function posted(reply: TurnReply, text?: string) {
-  reply.toolCall(text ? { ...progress, input: { messageId: root, text } } : progress);
+function posted(reply: TurnReply, text?: string, extra: Record<string, unknown> = {}) {
+  reply.toolCall(text ? { ...progress, input: { messageId: root, text, ...extra } } : progress);
   reply.toolResult({ type: 'tool_result', name: progress.name, id: progress.id, ok: true });
 }
 
@@ -67,6 +72,75 @@ describe('delivering the answer after a progress message', () => {
     await reply.postFinal(deps);
     expect(calls).toEqual([]);
     expect(reply.needsCompletion).toBe(false);
+  });
+
+  it('puts the quick replies a final adds on the answer already posted, rather than losing them', async () => {
+    const { reply, calls, deps } = setup();
+    posted(reply, 'Shall I add it like this?');
+    reply.final({ type: 'final', text: 'Shall I add it like this?\nREPLIES: Yes, add it | Another day' });
+    await reply.postFinal(deps);
+    expect(calls).toEqual([
+      {
+        name: 'reply_in_thread',
+        args: {
+          messageId: root,
+          text: 'Shall I add it like this?',
+          suggestions: ['Yes, add it', 'Another day'],
+        },
+      },
+    ]);
+  });
+
+  it('drops a final whose words and buttons were all posted already', async () => {
+    const { reply, calls, deps } = setup();
+    posted(reply, 'Shall I add it like this?', {
+      suggestions: ['Yes, add it', 'Another day'],
+      more: 'the note',
+    });
+    reply.final({
+      type: 'final',
+      text: 'Shall I add it like this?\n**REPLIES:** Yes, add it\nMORE: the note',
+    });
+    await reply.postFinal(deps);
+    expect(calls).toEqual([]);
+  });
+
+  it('reads NO_REPLY under its end lines as no answer', async () => {
+    const { reply, calls, deps } = setup();
+    posted(reply);
+    reply.toolCall(worked);
+    reply.final({ type: 'final', text: 'NO_REPLY\nREPLIES: Yes | No' });
+    expect(reply.needsCompletion).toBe(true);
+    await reply.postFinal(deps);
+    expect(calls).toEqual([]);
+  });
+
+  it('logs the shape of the answer it posted, without its words', async () => {
+    const { reply, deps, logs } = setup();
+    posted(reply);
+    reply.final({
+      type: 'final',
+      text: 'Old build files fill the disk. Shall I remove them?\nREPLIES: Yes | No',
+    });
+    await reply.postFinal(deps);
+    const shapes = logs.filter((l) => l.msg === 'reply.shape');
+    expect(shapes).toHaveLength(1);
+    expect(shapes[0]?.extra).toMatchObject({
+      via: 'final',
+      question: true,
+      replies: 2,
+      asks: true,
+      messages: 2,
+    });
+    expect(JSON.stringify(shapes[0]?.extra)).not.toContain('disk');
+  });
+
+  it('logs the shape of an answer given through a posting tool when nothing else follows', async () => {
+    const { reply, deps, logs } = setup();
+    posted(reply, 'Old builds are using 78 GB.');
+    reply.final({ type: 'final', text: 'NO_REPLY' });
+    await reply.postFinal(deps);
+    expect(logs.filter((l) => l.msg === 'reply.shape').map((l) => l.extra?.via)).toEqual(['tool']);
   });
 
   // What each card tool answers when it went through, as Whombat's MCP server returns it (its contract).

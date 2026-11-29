@@ -16,19 +16,44 @@ import {
   MCP_POSTING_TOOLS,
   type McpToolName,
   quietTurn,
+  splitEndLines,
 } from '@whombat/core';
-import { NO_REPLY, splitFinal } from '../prompt';
+import { NO_REPLY } from '../prompt';
 import type { TurnDeps } from './deps';
+import { type Answer, replyShape } from './reply-shape';
 
 /** Where a turn's final text goes: the turn's thread (the trigger's), else the conversation. */
 export function finalThreadOf(ctx: DispatchContext): string | null {
   return ctx.dispatch.threadRootId ?? null;
 }
 
+/** What a reply says and the buttons under it: its last `MORE:` and `REPLIES:` lines, or the posting tool's own. */
+function answerOf(text: string, input?: { suggestions?: unknown; more?: unknown }): Answer {
+  const said = splitEndLines(text);
+  const suggestions = Array.isArray(input?.suggestions)
+    ? input.suggestions.filter((s): s is string => typeof s === 'string')
+    : [];
+  const more = typeof input?.more === 'string' && input.more.trim() ? input.more.trim() : null;
+  return {
+    text: said.text,
+    replies: suggestions.length ? suggestions : said.replies,
+    more: more ?? said.more,
+  };
+}
+
+/** Whether an answer already posted holds everything a later one would show: the same words and no new button. */
+function covers(posted: Answer, next: Answer): boolean {
+  return (
+    posted.text === next.text &&
+    next.replies.every((r) => posted.replies.includes(r)) &&
+    (!next.more || posted.more !== null)
+  );
+}
+
 /** Posts the turn's final text where the agent was asked (in the thread when the trigger was a reply). */
 async function postFinal(ctx: DispatchContext, finalText: string, mcp: WhombatMcp): Promise<boolean> {
   // Last `MORE:` and `REPLIES:` lines offer “More detail” and quick replies, only alongside an answer.
-  const { text, more, replies } = splitFinal(finalText);
+  const { text, more, replies } = splitEndLines(finalText);
   if (!text) return false;
   const extra = { ...(more ? { more } : {}), ...(replies.length ? { suggestions: replies } : {}) };
   const thread = finalThreadOf(ctx);
@@ -100,7 +125,12 @@ export class TurnReply {
   /** A council's or a checklist's card says what the turn had to say. */
   #answeredByCard = false;
   #posts = new Map<string, unknown>();
-  #postedTexts = new Set<string>();
+  /** What the turn posted so far, as people read it: each answer's words and buttons. */
+  #answers: Answer[] = [];
+  /** How many messages the turn put in front of people, cards included. */
+  #messages = 0;
+  /** Its final text went out as a message of the runner's (so the shape of its answer is logged there). */
+  #deliveredFinal = false;
   #earlierUsage: TurnUsage | undefined;
   readonly #ctx: DispatchContext;
   /**
@@ -150,16 +180,19 @@ export class TurnReply {
     }
     if (!card && !MCP_POSTING_TOOLS.has(ev.name as McpToolName)) return;
     const key = ev.id ?? ev.name;
-    const input = this.#posts.get(key) as { text?: unknown } | undefined;
+    const input = this.#posts.get(key) as
+      | { text?: unknown; suggestions?: unknown; more?: unknown }
+      | undefined;
     this.#posts.delete(key);
     if (!ok) return;
     this.posted = true;
     this.#workedSincePost = false;
+    this.#messages++;
     if (card) {
       this.#answeredByCard = true;
       return;
     }
-    if (typeof input?.text === 'string') this.#postedTexts.add(splitFinal(input.text).text);
+    if (typeof input?.text === 'string') this.#answers.push(answerOf(input.text, input));
   }
 
   /** The provider's answer so far, and the turn's usage so far. */
@@ -184,7 +217,7 @@ export class TurnReply {
       direct &&
       !this.#answeredByCard &&
       ((!this.posted && !this.#handedToRun && !dispatch.postedAt) || this.#workedSincePost) &&
-      (!splitFinal(this.#finalText).text || this.#finalText.trim() === NO_REPLY)
+      noAnswer(this.#finalText)
     );
   }
 
@@ -203,7 +236,7 @@ export class TurnReply {
     const answered = this.#unposted();
     if (answered) await this.#deliver(deps, answered);
     this.#finalText = '';
-    this.#postedTexts.clear();
+    this.#answers = [];
     this.#workedSincePost = false;
     this.#handedToRun = false;
     this.#answeredByCard = false;
@@ -221,30 +254,59 @@ export class TurnReply {
     this.thinking = false;
   }
 
-  /** At the end of the turn: its answer, even when it sent a progress message earlier. */
+  /**
+   * At the end of the turn: its answer, even when it sent a progress message earlier. When it answered only through a
+   * posting tool, the shape of that answer is logged instead.
+   */
   async postFinal(deps: PostingDeps): Promise<void> {
     const text = this.#unposted();
     if (text) await this.#deliver(deps, text);
+    else if (!this.#deliveredFinal && !this.#quiet && this.#ctx.dispatch.mode === 'reply') {
+      const last = this.#answers.at(-1);
+      if (last) this.#logShape(deps, last, 'tool');
+    }
   }
 
   async #deliver(deps: PostingDeps, text: string): Promise<void> {
     this.posted = await postFinalText(this.#ctx, deps, text);
-    this.#postedTexts.add(splitFinal(text).text);
+    const answer = answerOf(text);
+    this.#answers.push(answer);
     this.#workedSincePost = false;
+    if (!this.posted) return;
+    this.#messages++;
+    this.#deliveredFinal = true;
+    this.#logShape(deps, answer, 'final');
+  }
+
+  /** One line per answer, without its words, so the replies' length and buttons can be measured (`reply.shape`). */
+  #logShape(deps: PostingDeps, answer: Answer, via: 'final' | 'tool'): void {
+    deps.log('info', 'reply.shape', {
+      dispatchId: this.#ctx.dispatch.id,
+      via,
+      ...replyShape(this.#ctx, answer, this.#messages),
+    });
   }
 
   /**
    * The final text still to post, or null. `NO_REPLY`: a retry of a turn that already posted had nothing new to say
-   * (`turnPrompt`); a scheduled check that found nothing.
+   * (`turnPrompt`); a scheduled check that found nothing. A final with the words of an answer already posted goes out
+   * only when it adds a button to it: the server then puts the button on that message instead of a second one.
    */
   #unposted(): string | null {
     if (this.#answeredByCard || this.#quiet) return null;
     // Runs and search answers have their own completion tools and keep their delivery rules.
     if (this.#ctx.dispatch.mode !== 'reply' && this.posted) return null;
     const text = this.#finalText.trim();
-    const body = splitFinal(text).text;
-    return body && text !== NO_REPLY && !this.#postedTexts.has(body) ? text : null;
+    if (noAnswer(text)) return null;
+    const answer = answerOf(text);
+    return this.#answers.some((posted) => covers(posted, answer)) ? null : text;
   }
+}
+
+/** A final text that says nothing: empty, only end lines, or `NO_REPLY` (with or without end lines after it). */
+function noAnswer(finalText: string): boolean {
+  const body = splitEndLines(finalText).text;
+  return !body || body === NO_REPLY;
 }
 
 function combinedUsage(a: TurnUsage | undefined, b: TurnUsage | undefined): TurnUsage | undefined {

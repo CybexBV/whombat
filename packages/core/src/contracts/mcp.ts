@@ -121,12 +121,15 @@ const Suggestions = z
   .describe(
     'Up to 3 quick replies when you end with a question that has obvious answers, in the reader’s words (“Archive the two promos”). They tap one to answer.',
   );
-/** The message asks a person something the agent needs answered (docs/decisions/agent-status.md AS-03). */
+/**
+ * The message asks a person something the agent needs answered (docs/decisions/agent-status.md AS-03); quick replies
+ * make it one by themselves (docs/decisions/dusty-replies.md).
+ */
 const Asks = z
   .boolean()
   .optional()
   .describe(
-    'True when this message asks a person something you need answered before you can go on. You show as waiting until a person answers there. Not for offers or things you parked (“ping me whenever”).',
+    'True when this message asks a person something you need answered before you can go on. You show as waiting until a person answers there. Not for offers or things you parked (“ping me whenever”). A message with suggestions always asks.',
   );
 /** “More detail” under a short reply (docs/decisions/concise-replies.md). */
 const More = MessageMore.shape.hint

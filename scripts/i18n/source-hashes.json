@@ -12694,6 +12694,7 @@
   "server:chat.repair.expired": "9ea5015938c72994",
   "server:chat.repair.revoked": "d4ab70c8e91ed659",
   "server:chat.repair.token_invalid": "f76ceae1a73e43d5",
+  "server:chat.scheduleCard": "7eb5c9686639dd81",
   "server:chat.sshHostKeyChanged": "934a195ae8dc2439",
   "server:desk.aDecision": "35a4c40628adb338",
   "server:desk.approve": "d493598598393d08",

@@ -75,6 +75,7 @@ How the split was made: `docs.md`.
 - `agent-search.md` — what the agent's search may read.
 - `web-search.md` — the agent's web search on the person's Brave Search key: the setting, the check, how Hermes gets the key.
 - `concise-replies.md` — short replies, “More detail” on request; one plain line when Whombat wakes the agent (CW).
+- `dusty-replies.md` — questions with buttons wait, the person's language, one message per turn, lenient end lines, `reply.shape`.
 - `model-effort.md` — the agent's model and effort, checked against the CLI's own list (*in part*).
 - `chat-runtime.md`, `chat-runtime-server.md`, `chat-runtime-runner.md` — provider, model, effort and fast replies per thread (*in part*).
 - `provider-subscriptions.md` — the person's own Claude and ChatGPT subscriptions, and why that is permitted (*in part*).

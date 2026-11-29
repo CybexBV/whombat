@@ -1,0 +1,54 @@
+import { describe, expect, it } from 'vitest';
+import { messageLanguage, replyLanguageFor } from './guess';
+
+describe('the language a message is in', () => {
+  it.each([
+    'is the docs page updated too?',
+    'Why do the two environments show different version numbers?',
+    'Yes, add it',
+    'Can you check whether the backup ran last night?',
+  ])('reads English: %s', (text) => expect(messageLanguage(text)).toBe('en'));
+
+  it.each([
+    'Zal ik hem zo toevoegen?',
+    'Waarom staat er een andere versie op de beta?',
+    'Kun je kijken of de back-up vannacht gelukt is?',
+    'Ja, voeg hem maar toe',
+  ])('reads Dutch: %s', (text) => expect(messageLanguage(text)).toBe('nl'));
+
+  it.each([
+    'ok',
+    'ja',
+    'Thanks',
+    '👍',
+    'https://example.com/docs/release-notes',
+    'Add to calendar',
+    'Not useful',
+  ])('can’t tell from something this short: %s', (text) => expect(messageLanguage(text)).toBeNull());
+
+  it('can’t tell from a message that mixes both evenly', () => {
+    expect(messageLanguage('ja, the build')).toBeNull();
+    expect(messageLanguage('dank je, thanks for it')).toBeNull();
+  });
+
+  it('leaves code, links and mentions out', () => {
+    expect(messageLanguage('`de het een` https://example.com/the/and/it')).toBeNull();
+    expect(messageLanguage('@Dusty kun je dit even nakijken?')).toBe('nl');
+  });
+});
+
+describe('the language a reply is in', () => {
+  it('follows the person’s message over their setting', () => {
+    expect(replyLanguageFor({ message: 'is the docs page updated too?', earlier: [], setting: 'nl' })).toBe(
+      'en',
+    );
+    expect(replyLanguageFor({ message: 'Werkt de back-up weer?', earlier: [], setting: 'en' })).toBe('nl');
+  });
+
+  it('falls back to their earlier messages, newest first, then the setting', () => {
+    const earlier = ['ok', 'Can you look at the disk on the NAS?', 'Kijk je even naar de schijf?'];
+    expect(replyLanguageFor({ message: 'ja', earlier, setting: 'nl' })).toBe('en');
+    expect(replyLanguageFor({ message: '👍', earlier: ['ok'], setting: 'nl' })).toBe('nl');
+    expect(replyLanguageFor({ message: null, earlier: [], setting: 'en' })).toBe('en');
+  });
+});

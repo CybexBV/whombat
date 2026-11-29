@@ -10,6 +10,7 @@ import {
   MCP_TOOLS,
   type McpToolName,
   type McpToolOutput,
+  splitEndLines,
 } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import type { z } from 'zod';
@@ -301,6 +302,28 @@ async function refuseThreadElsewhere(
   );
 }
 
+/**
+ * A post's words with its last `MORE:` and `REPLIES:` lines read off, the way the runner reads a final text
+ * (dusty-replies.md): they never show as text, whichever way the agent posts. The tool's own `suggestions` and `more`
+ * win. A post that is only such a line, without files, stays as it is.
+ */
+function postedWords(input: {
+  text: string;
+  attachmentIds?: readonly string[] | undefined;
+  suggestions?: string[] | undefined;
+  more?: string | undefined;
+}): { text: string; suggestions?: string[]; more?: string } {
+  const said = splitEndLines(input.text);
+  const bare = !said.text && !input.attachmentIds?.length;
+  const suggestions = input.suggestions ?? (bare ? [] : said.replies);
+  const more = input.more ?? (bare ? null : said.more);
+  return {
+    text: bare ? input.text : said.text,
+    ...(suggestions.length ? { suggestions } : {}),
+    ...(more ? { more } : {}),
+  };
+}
+
 export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
   post_message: async (ctx, input) => {
     keepInTurn(ctx, input.conversationId);
@@ -309,10 +332,8 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
       sendMessage,
       {
         conversationId: input.conversationId,
-        text: input.text,
+        ...postedWords(input),
         ...(input.attachmentIds?.length ? { attachmentIds: input.attachmentIds } : {}),
-        ...(input.suggestions ? { suggestions: input.suggestions } : {}),
-        ...(input.more ? { more: input.more } : {}),
         ...(input.asks ? { asks: true } : {}),
       },
       (r) => ({ messageId: r.id }),
@@ -339,11 +360,9 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
       sendMessage,
       {
         conversationId: root.conversationId,
-        text: input.text,
+        ...postedWords(input),
         threadRootId: root.threadRootId ?? root.id,
         ...(input.attachmentIds?.length ? { attachmentIds: input.attachmentIds } : {}),
-        ...(input.suggestions ? { suggestions: input.suggestions } : {}),
-        ...(input.more ? { more: input.more } : {}),
         ...(input.asks ? { asks: true } : {}),
       },
       (r) => ({ messageId: r.id }),

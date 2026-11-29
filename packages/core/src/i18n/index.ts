@@ -6,5 +6,6 @@
 export * from './catalog.js';
 export * from './engine.js';
 export * from './format.js';
+export * from './guess.js';
 export * from './locale.js';
 export * from './schema.js';
