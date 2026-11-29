@@ -109,6 +109,7 @@ export const sendMessage = defineCommand({
         suggestions,
         more: input.more ?? null,
         asks,
+        asksSaid: input.asks !== undefined,
       });
       if (joined) return { id: joined.id, dispatches: [], asks: joined.asks };
     }

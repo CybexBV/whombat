@@ -66,6 +66,7 @@ export async function joinRepeatedPost(
     asks: boolean;
   },
 ): Promise<{ id: string; asks: boolean } | null> {
+    asksSaid: boolean;
   const root = await rootOf(ctx, post.threadRootId);
   const [last] = await ctx.tx
     .select()
@@ -80,7 +81,7 @@ export async function joinRepeatedPost(
     (post.more?.trim()
       ? { hint: unlinkLocalPaths(post.more.trim()), requestedById: null, requestedAt: null }
       : null);
-  const asks = last.asks || post.asks;
+  const asks = post.asksSaid ? post.asks : last.asks || post.asks;
   const scheduled = last.card
     ? null
     : await waitingScheduleCard(ctx, {
