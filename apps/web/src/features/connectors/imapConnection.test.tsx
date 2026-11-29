@@ -1,6 +1,7 @@
 import { createMemoryHistory } from '@tanstack/react-router';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { imapCopy } from '@whombat/client';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../app/App';
 import { LOCALE_OVERRIDE_KEY } from '../../app/theme/noFlash';
@@ -39,6 +40,11 @@ describe('Email (IMAP) (Whombat CM-20…CM-22, CM-29)', () => {
     const imap = await screen.findByText('imap.fastmail.com');
     expect(screen.getByText('smtp.fastmail.com')).toBeTruthy();
     expect(imap.parentElement?.textContent).toBe('imap.fastmail.com en smtp.fastmail.com');
+    // The form's own words are the page's language too, not the package's English.
+    const nl = imapCopy('nl');
+    expect(screen.getByRole('button', { name: nl.connect })).toBeTruthy();
+    expect(screen.getByText(nl.email)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: imapCopy().connect })).toBeNull();
   });
 
   it('finds the servers, says the provider’s hint, refuses a wrong password, then connects', async () => {

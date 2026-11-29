@@ -13,7 +13,7 @@
  * and in a small frame over a picture's corner that shows on hover or focus, words in the lightbox's bar and on a
  * preview card. Nothing is put into Files unless someone asks.
  */
-import { FILES_COPY, inFilesLabel, saveActionOf, saveToFilesLabel, showsSvgPreview } from '@whombat/client';
+import { filesCopy, inFilesLabel, saveActionOf, saveToFilesLabel, showsSvgPreview } from '@whombat/client';
 import {
   type Attachment,
   type AttachmentPreview,
@@ -30,6 +30,8 @@ import { createContext, type ReactNode, useContext, useEffect, useState } from '
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Modal, ModalClose, ModalTitle } from '../../components/Modal';
+import { currentLocale } from '../../i18n/provider';
+import { useLocaleWords } from '../../i18n/words';
 import {
   mediaType,
   readTextPreview,
@@ -82,6 +84,7 @@ function DownloadLink({
   /** A quiet 28px icon (a chip's end, a picture's corner) with “Download” as its tooltip. */
   icon?: boolean;
 }) {
+  const FILES_COPY = useLocaleWords(filesCopy);
   const source = useAttachmentSource();
   const [busy, setBusy] = useState(false);
   const className = icon ? styles.iconAction : styles.download;
@@ -129,6 +132,7 @@ const MessageConversation = createContext<string | null>(null);
  * words (the lightbox); `card`: a preview card's action, whose words hide when the card is narrow.
  */
 function SaveToFiles({ attachment, look }: { attachment: Attachment; look: 'icon' | 'label' | 'card' }) {
+  const FILES_COPY = useLocaleWords(filesCopy);
   const files = useMessageFiles();
   const conversationId = useContext(MessageConversation);
   if (!files || !conversationId) return null;
@@ -145,8 +149,8 @@ function SaveToFiles({ attachment, look }: { attachment: Attachment; look: 'icon
       aria-label={
         look === 'icon'
           ? saved
-            ? inFilesLabel(attachment.name)
-            : saveToFilesLabel(attachment.name)
+            ? inFilesLabel(attachment.name, currentLocale())
+            : saveToFilesLabel(attachment.name, currentLocale())
           : `${words}: ${attachment.name}`
       }
       title={look === 'icon' ? words : undefined}
@@ -386,6 +390,7 @@ interface Opened {
 }
 
 function Lightbox({ opened, onClose }: { opened: Opened | null; onClose: () => void }) {
+  const FILES_COPY = useLocaleWords(filesCopy);
   const attachment = opened?.attachment;
   return (
     <ImageLightbox
@@ -516,6 +521,7 @@ function PreviewNote({ state }: { state: 'loading' | 'error' }) {
 
 /** A preview card's file actions, in its own style: Save to Files (when offered), then Download. */
 function CardActions({ attachment }: { attachment: Attachment }) {
+  const FILES_COPY = useLocaleWords(filesCopy);
   return (
     <>
       <SaveToFiles attachment={attachment} look="card" />

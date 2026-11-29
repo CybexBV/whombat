@@ -1,8 +1,12 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { createMemoryHistory } from '@tanstack/react-router';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { FilesUploadOptions } from '@whombat/client';
+import { type FilesUploadOptions, filesCopy, filesCountText } from '@whombat/client';
 import type { Attachment, FileEntry } from '@whombat/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { App } from '../../app/App';
+import { LOCALE_OVERRIDE_KEY } from '../../app/theme/noFlash';
+import { WebI18nProvider } from '../../i18n/provider';
 import { fixtureServices, renderApp } from '../../test/renderApp';
 import { resetFilesUploads } from './useFilesUploads';
 
@@ -26,6 +30,7 @@ vi.mock('@whombat/client', async (original) => {
 });
 
 afterEach(() => {
+  sessionStorage.removeItem(LOCALE_OVERRIDE_KEY);
   uploads.calls.length = 0;
   resetFilesUploads();
 });
@@ -44,6 +49,20 @@ describe('/files (AP-773)', () => {
     expect(within(branch.closest('li') as HTMLElement).getByText('4 files')).toBeTruthy();
     await user.click(branch);
     await waitFor(() => expect(app.location()).toBe('/files/pr/482'));
+  });
+
+  it('speaks the page’s language, not the package’s English', async () => {
+    sessionStorage.setItem(LOCALE_OVERRIDE_KEY, 'nl-NL');
+    render(
+      <WebI18nProvider>
+        <App services={seeded()} history={createMemoryHistory({ initialEntries: ['/files'] })} />
+      </WebI18nProvider>,
+    );
+    const nl = filesCopy('nl');
+    expect(nl.title).not.toBe(filesCopy().title);
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(nl.title));
+    const branch = await screen.findByRole('link', { name: 'feat/invoice-pdf' });
+    expect(within(branch.closest('li') as HTMLElement).getByText(filesCountText(4, 'nl'))).toBeTruthy();
   });
 
   it('shows the same page at the Chat’s own Files address', async () => {
