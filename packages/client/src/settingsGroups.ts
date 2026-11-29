@@ -90,8 +90,6 @@ export function isMovedAdvancedPart(value: unknown): value is MovedAdvancedPart 
 export function settingsGroupText(locale?: string | null) {
   const tr = clientTranslator(locale);
   return {
-    title: tr.t('settings.title'),
-    subtitle: (agent: string) => tr.t('settings.subtitle', { Name: agentWords(agent, locale).Name }),
     groups: (agent: string): Record<SettingsGroup, string> => ({
       you: tr.t('settings.group.you'),
       agent: agentWords(agent, locale).Name,
@@ -116,18 +114,6 @@ export function settingsGroupText(locale?: string | null) {
       council: tr.t('settings.agent.council'),
     }),
     partsLabel: (group: string) => tr.t('settings.partsLabel', { group }),
-    advanced: {
-      intro: tr.t('settings.advanced.intro'),
-      sections: (agent: string): Record<AdvancedSection, string> => {
-        const NAME = agentWords(agent, locale).Name.toUpperCase();
-        return {
-          ai: tr.t('settings.advanced.section.ai', { NAME }),
-          work: tr.t('settings.advanced.section.work', { NAME }),
-          whombat: tr.t('settings.advanced.section.whombat'),
-        };
-      },
-      back: tr.t('settings.group.advanced'),
-    },
   };
 }
 
@@ -159,31 +145,6 @@ export function settingsHomeText(locale?: string | null) {
   const tr = clientTranslator(locale);
   return {
     title: tr.t('settings.title'),
-    subtitle: (agent: string) => tr.t('settings.homeSubtitle', { Name: agentWords(agent, locale).Name }),
-    oftenUsed: tr.t('settings.oftenUsed'),
-    allSettings: tr.t('settings.allSettings'),
-    notifications: { title: tr.t('settings.notifications.title'), line: tr.t('settings.notifications.line') },
-    theme: { title: tr.t('settings.theme.title'), line: tr.t('settings.theme.line') },
-    themeNow: (name: string) => tr.t('settings.theme.now', { name }),
-    language: { title: tr.t('settings.language.title'), line: tr.t('settings.language.line') },
-    phoneApp: {
-      title: tr.t('settings.phoneApp.title'),
-      line: (qr: boolean) => tr.t(qr ? 'settings.phoneApp.lineQr' : 'settings.phoneApp.lineDownload'),
-      lineHere: tr.t('settings.phoneApp.lineHere'),
-      signedIn: (phones: readonly string[]) =>
-        phones.length === 1
-          ? tr.t('settings.phoneApp.signedInOne', { phone: phones[0] ?? '' })
-          : tr.tp('settings.phoneApp.signedInMany', phones.length),
-      terms: tr.t('settings.phoneApp.terms'),
-    },
-    needsYou: (first: string, more: number) =>
-      more > 0 ? tr.t('settings.needsYouMore', { first, more }) : first,
-    back: tr.t('settings.back'),
-    screensTitle: tr.t('settings.group.screens'),
-    loading: tr.t('settings.loading'),
-    failedTitle: tr.t('settings.failedTitle'),
-    failedLine: tr.t('settings.failedLine'),
-    retry: tr.t('settings.retry'),
   };
 }
 
