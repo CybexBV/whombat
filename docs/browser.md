@@ -3,7 +3,7 @@
 The agent browses with Hermes's browser tools: it opens pages, reads them, clicks, types, scrolls and takes screenshots
 in a headless Chromium that runs where its commands run. So it reaches what its commands reach — the internet, your
 home networks when the agent may reach your local network — and the pages its own commands serve on that machine. How
-it is built: `ARCHITECTURE.md`, “Commands, the sandbox and the browser”; decisions: `docs/decisions/hermes-engine.md`
+it is built: `docs/architecture/sandbox-and-network.md`; decisions: `docs/decisions/hermes-engine.md`
 (HE-42, HE-S137…HE-S146) and `docs/decisions/browser.md`.
 
 ## Giving the agent the browser

@@ -7,8 +7,7 @@ the rest runs in browsers and React Native alike.
 
 ## How the pieces fit
 
-The person's devices reach the box only through the encrypted session (`ARCHITECTURE.md`, “The box and the encrypted
-session”); nothing here builds a server URL.
+The person's devices reach the box only through the encrypted session (`docs/architecture/box-and-sessions.md`); nothing here builds a server URL.
 
 ```
 SessionConnector ─► createSecureSession ─► ApplianceSession ─┬─► createClient ─► WhombatClient ─► createQueries

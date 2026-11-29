@@ -1,0 +1,182 @@
+# The agent and its turns
+
+Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
+
+## The agent and whose turn it is
+
+The agent is made with the burrow at the claim (`domain/the-agent.ts`): Dusty by default, with a face, the default
+keys and the first ready provider. Its first message in the person's Chat is the welcome (`guides/welcome.ts`), one thread: what
+the network scan found, a button each, with mail as its reply (and the scan's finds as a later reply when it finished
+after the welcome); the claim's own last step signs the person in to ChatGPT or Claude
+([first-day.md](../decisions/first-day.md)). The person changes its name and way of talking (the stored face; the picture is always Dusty), its AI sign-in and memory in
+Settings under its name (its keys in What it may do), its model and effort in Settings → AI and model, and its schedules in
+Automations. Code finds it by kind
+(`loadAgentRow`). See [one agent](../decisions/one-agent.md) and
+[one person](../decisions/one-person.md).
+
+- **What wakes it**: the person's message in their Chat (or one that mentions it in any room), a search
+  question, a yes or no on its approval, a schedule, Whombat's own signers (GitHub's checks, automations,
+  Feedback, the report trackers), a server task or a T3 Code thread it handed work to that finished or asks something, a member of
+  a council it started whose lead thread is done, a task of a delegation that needs a decision, a look
+  Whombat sees on a server, connection or device, and a plan, a mail or a matter of the person's Whombat has it check
+  ahead (below). The agent never wakes itself.
+- **The person's turns** (everything except below) read every room of the burrow, the memory, the notes, every
+  connection and the Vault entries switched on for the agent.
+- **An outsiders' turn** — a Feedback assessment, what a tracker customer's report or reply starts, incoming mail —
+  is queued for nobody (`runtime/person.ts`). Its room is usually the person's Chat or Feedback room, so it works in
+  its own thread there: it gets its request and that thread but never the room's recent messages or Files, and its
+  tools read, reply and read files only in that thread (`mcp/tools.ts` `withinTurn`, `files/access.ts`). An automation
+  run's turn (mail, a tracker report) is shown and reads only the files the server handed over from what started the
+  run (`automations/handed-files.ts`): a file someone adds to its thread isn't listed, named in the thread it sees,
+  readable or fetched by its runner. The context and `read_conversation` use the same field allowlist
+  (`runtime/outsiders-view.ts`). They include the person's words posted directly in that thread, marked outsiders'
+  text and fixed lines for private assistant messages and cards. Only the run's own approval line includes the
+  person's answer. A Feedback assessment also gets its own report and screenshots. A connection-action result or
+  notice reads as a fixed line, including after a retry. Templates read it as state, whether it ran and how many
+  (`automations/steps/scope.ts`). Agent posts carry their dispatch id, so the step collects just its own replies.
+  Outsiders' results carry no attachment ids, and no later step copies files from them. For older rows without a
+  dispatch id, collection uses only marked posts within the claim. A result names its turn; templates drop one that
+  names another turn, and a result the previous release saved (no turn named) is read as it was. The thread's marked
+  posts offer no shortcuts into the person's turns. Every start marks what outsiders'
+  input wrote and the mark missed (a step's own thread, what the previous release wrote after a rollback), and More
+  detail, Try again and the claim read the turn that wrote a message, not only its mark
+  (`runtime/outsiders-marks.ts`). The person can start a new turn by replying directly. That turn starts a fresh
+  session in the thread and sees marked posts as quoted data. The person still sees the full posts in Chat. It is
+  served a short allowlist and nothing else (`mcp/served.ts` `OUTSIDERS_TOOLS`): read its thread, reply there, read its files,
+  check its own work, and its automation step's own tools (the assessment, proposed connection actions for approval, the
+  tracker's report, a pull request from the branch its step checked out); a Feedback assessment has its own five. It
+  gets no mail, calendar, files, Vault, connections, notes or memory, and runs in Hermes's separate `_feedback` profile,
+  so instructions hidden in what strangers send reach none of the person's things. One Hermes holds that profile at a time, so outsiders' turns run
+  one at a time: the claim keeps the next one queued, oldest first, while another holds its place, a person's turn
+  never waits for them, and one that still finds the profile busy on the runner is queued again rather than failed
+  (`runtime/service.ts`, [outsiders-turns.md](../decisions/outsiders-turns.md)). An automation step's turn that waits
+  for its T3 Code thread does so 25 seconds a call at most (a call's own limit is 30), and while another outsiders'
+  turn is queued, or an update waits for it (`lib/maintenance.ts` `updateWaits`), it hands the wait to Whombat and ends (`automations/turn-waits.ts`, `dispatches.waits_on`): nothing
+  more runs in that turn (`mcp/server.ts` refuses its calls, a last line too), and when it fails as it ends nobody hears
+  of it (`runtime/service.ts`). The engine then waits for the thread and gives the step
+  its next turn once the thread finished or asks (`automations/engine/handed-wait.ts`); what the handed turns used
+  counts in the run's tokens.
+  The one exception is T3 Code: a turn on a tracker's report sees the
+  T3 Code connection and nothing else (`connections/context.ts`), and hands looking into the code to a T3 Code thread,
+  which runs with full access on the person's computer. There it may only list projects, start a thread in a new
+  worktree and follow its report’s own hand-overs. The turn’s context lists those hand-overs, and the same ownership
+  checks apply to every call. A thread is the report's own when its turn started it: the watch keeps the report's Chat
+  thread (`t3_watches.report_conversation_id`, `report_thread_root_id`), also after a person's turn hands that thread
+  a follow-up from the report's own Chat thread, which only changes who is woken; a hand-over from anywhere else makes
+  it the person's, and a report's turn never takes a hand-over a person still waits for. The person's threads,
+  schedules, environments and projects are refused before T3 Code is asked (`connections/report-turn.ts`). A message
+  that hands over an automation's fix and asks for a review (its fix step's, or a person's follow-up on a fix that
+  didn't land) also tells the thread to keep the commits a review read (`t3code/follow.ts`
+  `withReviewedCommitRules`): the fix merges only when the commit the last review names is on the pushed branch.
+
+- **Settings for the person** (`apps/server/src/settings/`): in the person's own turns (never an automation's step or an
+  outsiders' turn) the agent finds, reads and changes Whombat's settings with `settings_find`,
+  `settings_read`, `settings_change` and `settings_open`. A setting is one op of the session allowlist; the settings
+  map (`@whombat/protocol` `ASSISTANT_SETTINGS`, one entry per op) says whether the agent may read it, change it, change
+  it only after a card, or only say where it is, and on which page. Ops run as the person through
+  `SessionDispatcher.runForAssistant` (the person's account with no device, `assistantPrincipal`), the same path as
+  their device's request. A change first commits `change_setting` with the `settings.change` key (Ask me first by
+  default): Go ahead runs it, Ask me first puts an approval card in the thread whose yes runs it once as the person and
+  wakes the agent there, Just watch refuses; destructive changes and the map's `ask` entries always ask. An entry may
+  guard parts of its input: a connection's address and access level stay the person's, a check's address and switching
+  it off always ask, checked on the input by the tool, the command and the dispatcher.
+  [assistant-settings.md](../decisions/assistant-settings.md)
+
+## Turns (`apps/runner`, `packages/agent-runtime`)
+
+- **Claim**: the runner long-polls `POST /internal/runner/claim` and receives a `DispatchContext` (the turn's person
+  or `outside`, the window or thread, attachments, workspace, the keys and Vault entries it holds, connections,
+  notes) and a per-dispatch agent token that slides with the turn's progress beats. `runner/turn.ts` coordinates the
+  turn's phases; `runner/turn/` holds each phase's work.
+- **One turn per thread**: the claim never runs two turns in one conversation and thread at once (the top level
+  counts as one place), except a run's turn beside the turn that started it, and never two outsiders' turns at once
+  anywhere on the box (they share one Hermes profile). Messages during a turn coalesce into
+  the next one; a follow-up of the same person joins the running turn
+  ([steering.md](../decisions/steering.md)).
+- **Hermes Agent** runs every turn: a pinned `hermes acp` driven over ACP by `HermesProvider`. Hermes and Whombat's
+  plugin ship in the runtime release, so a new Hermes is a runtime update that the box checks (ACP answers, the plugin
+  and its providers load) and goes back from by itself; the appliance's latest-tested job checks for a new Hermes
+  release daily, has an agent review it against Whombat's use of Hermes, installs and uses it in a test, and when it
+  passes pins it on `main` (the runtime's pin and the appliance's in one commit) and brings it to Beta (Production gets it only inside a promoted release), and This Whombat shows the version ([hermes-updates.md](../decisions/hermes-updates.md)). The person's Hermes
+  home is `$WHOMBAT_HERMES_ROOT` itself, Hermes's default profile (`config.yaml`, `memories/`, `sessions/`,
+  `skills/`, the ChatGPT login); `profiles/_feedback` beside it holds every outsiders' turn. Before a session starts
+  the runner writes the profile's `config.yaml`, `SOUL.md` (who the agent is, its way of talking from the stored face,
+  and that a reply is short whatever the way) and `whombat.md`; the per-turn preface opens the prompt and a line on how long the reply may
+  be ends it ([concise-replies.md](../decisions/concise-replies.md)). Whombat's MCP tools reach Hermes as a stdio bridge to `<server>/mcp`. Web search is
+  Hermes's `web_search` on the person's Brave Search key: the plugin's `whombat-brave` backend, named in `config.yaml`
+  only while the runner wrote the key to `whombat-web-search.key` in the profile; Hermes's keyless search stays off
+  ([web-search.md](../decisions/web-search.md)).
+- **The pod** (`apps/runner/src/pods.ts`): one long-lived sandbox runs Hermes's gateway and hands each turn a
+  pre-started `hermes acp`. It starts with the first turn, stops after 15 idle minutes, is quiesced for steps on the
+  person's home and retired by any sign-in change; up to `WHOMBAT_POD_TURNS` (4) turns run there at once. Everything
+  that is a turn's own (its commands, logins, MCP token, gateway token, tool policy) is routed by the Hermes session
+  its tool calls run in. An outsiders' turn gets a sandbox and a Hermes of its own instead.
+- **Where the model runs**, always on Hermes's own loop: Claude subscriptions through Nous's DirectSDK provider (the
+  unmodified Claude Code as its model client, [claude-directsdk.md](../decisions/claude-directsdk.md)); ChatGPT
+  through Hermes's `openai-codex` on Hermes's own login; an API key, the burrow's AI gateway or a custom OpenAI-compatible AI model (an internet service over HTTPS or a server on the person's network) through Hermes's API clients.
+  When the agent has an optional `backgroundModel` set ([model-effort.md](../decisions/model-effort.md)), automatic
+  Looks, care plans and scheduled automation steps resolve their dispatch runtime to that model of the same provider
+  with automatic effort and without fast replies, while chats and person-started work keep the main model or thread
+  choice.
+- **Sessions**: one Chat thread is one Hermes session, resumed on its own provider and model; a turn sends only what
+  is new since the session's last turn, a new session gets the window (the thread's first message and last 60 replies,
+  in a channel after the room's last 30 top-level messages; a flat room's last 30 messages), and a failed resume is
+  retried on a fresh session. Hermes keeps the tools a session began with, so a turn served a tool its session's last
+  turn wasn't (`dispatches.served_tools`, recorded at the claim) starts a fresh session too. In the person's Chat and Feedback a turn never reads the room's other threads: a new
+  thread starts fresh. Edits, deletes and
+  Clear chats forget the sessions that saw them; sessions no turn names are pruned after a week idle.
+- **The answer**: a short answer is the agent's final message, posted by the runner in the thread. Hermes's memory and
+  skill review carries on in the gateway after the answer. Successful posting results establish delivery; a distinct
+  final answer still goes out after a progress message. A direct Chat request ending without an answer after its
+  work gets one same-session recovery with tools blocked and a 45-second deadline. Missing answers and failed final
+  Chat posts complete as failures, with a Try again card. Runs and search answers use their own completion tools.
+  Stop is `session/cancel`; a crashed turn is retried once,
+  then the failure is classified and the agent says why with a Try again card.
+- **Activity evidence**: the runner's provider reports and the server's MCP reports use core's pure
+  `redactActivitySecrets` policy before their own normalization and length bounds.
+- **Run recovery** (`runtime/run-recovery.ts`, `commands/run-recovery.ts`): completed turns reconcile their live runs,
+  and the runtime's 15-second sweep repeats that check from durable run state, starting on the first housekeeping
+  tick after boot. Only the run's own turns, approvals, schedules, checks and questions keep it waiting. The commit
+  rechecks its latest turn and dependencies, queues one recovery atomically with its stall marker, then sets attention
+  if it remains abandoned. Cancelled work gets attention without restarting; paused, taken-over and finished runs are
+  preserved. A lost callback cannot strand a completed turn's run indefinitely.
+- **Sign-ins** (`agent-runtime/src/providers/`, `apps/server/src/managed/providers/`): every turn runs on the
+  person's own Claude or ChatGPT sign-in or an API key they added, one credential home per provider under
+  `WHOMBAT_CREDENTIALS_ROOT`; never another login or a paid fallback (the AI gateway's fallback below uses only the
+  person's subscriptions). The runner's sign-in executor runs the
+  providers' own sign-in flows for the app. Console reports collect adjacent output fragments and join their bytes
+  once per bounded report item, preserving offsets, gaps and control events.
+- **The AI gateway** (`apps/server/src/gateway/`): a burrow may connect one gateway (Fusebox or another) and switch
+  Claude and ChatGPT turns onto it. Hermes then calls `/ai-gateway/<provider>/…` with the turn's agent token and the
+  server relays the calls, streamed, with the gateway's key. The server reads the gateway every minute; two failed
+  reads, or one relayed call that couldn't reach it, make it unreachable. While it is unreachable or gone, the claim
+  (`gateway/claim.ts`) runs a turn on the person's own Claude or ChatGPT subscription instead (the turn's own tool
+  first, never an API key) in a fresh Hermes session, and refuses it only when there is none; a used-up pool refuses.
+  See [ai-gateway.md](../decisions/ai-gateway.md).
+- **Readiness**: the runner checks Hermes and Claude Code (with each CLI's model list) at start and while one isn't
+  ready, reports them in its heartbeat and claims only what it can run; a turn no runner can run gets a quiet reply
+  saying why. After a claim that failed (the server restarting) it beats before it claims again, so the server knows
+  what it runs before it hands it a turn; a server that just started doesn't give that reply while a runner that beat
+  hasn't claimed yet (its claims, not its heartbeat, say which providers it runs), nor, for a minute, for a client the
+  manager has just installed, which the runners find at their next re-check. A Claude model released after the pinned Claude Code takes the place of the one it follows in that list
+  and in Hermes's Claude catalog (Fable 5.2 for Fable 5.1, [model-effort.md](../decisions/model-effort.md)). Model and effort are the agent's own or automatic, and a Chat thread may choose its own.
+- **Usage and spend**: subscription usage is probed on a schedule and read from the turns (`apps/server/src/usage/`),
+  with alerts in the Chat near a limit; spend is read-only sums of `dispatches.usage` (`read/spend.ts`). Tests and the
+  demo run a scripted ACP agent in place of Hermes through the same path (`hermes/testing`).
+
+## Memory, skills and Hermes's homes
+
+- **Memory** is Hermes's own: `memories/MEMORY.md` and `USER.md` in the person's profile, written in the person's
+  turns. The person reads and edits it (`apps/server/src/memory/`; a version refuses a stale edit). The agent's notes
+  (`burrows.agent_notes`) are the person's to write and reach the person's turns as a prompt section of their own.
+  An outsiders' turn remembers nothing.
+- **The Hermes-home service** (`apps/runner/src/hermes-home/`) is the only thing that touches the two homes
+  (`person`, `outside`): the server queues steps (`apps/server/src/hermes-home/`) that the runner long-polls —
+  memory edits, deleting sessions, listing sessions, exporting and importing a home, skills. A step that changes the
+  person's home quiesces the pod and holds the profile lock.
+- **Skills** are Hermes's: its built-ins (kept by Hermes's own sync), what the person installs from Hermes's hub (its
+  scan and install policy decide) and what the agent learns, all in the profile's one `skills/` folder. Whombat ships
+  one of its own, outside that folder: the plugin registers `whombat:settings` (`whombat_hermes/skills/settings`,
+  read-only), written from the settings map by `pnpm assistant-settings:gen`. Whombat's own bookkeeping (what is switched off, who changed what) is `skills/.whombat/skills.json`; a turn's
+  `config.yaml` lists the switched-off names. Settings → Skills and prompts reads and changes them through the runner's steps
+  (`apps/server/src/skills/`). [hermes-skills.md](../decisions/hermes-skills.md)
