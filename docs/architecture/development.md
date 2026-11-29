@@ -44,7 +44,8 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   the decision-id check (`scripts/decision-ids/`, [decision-ids.md](../decisions/decision-ids.md)). The four run
   side by side, and the first to fail stops the others. Its lint part, like `pnpm lint` and fast-test's lint step, also
   refuses a code file over 1,500 lines that isn't listed, or a listed one that grew (`scripts/file-size/`,
-  [tidy-split.md](../decisions/tidy-split.md)).
+  [tidy-split.md](../decisions/tidy-split.md)), and a `DECISIONS.md` row over 200 characters (`scripts/decision-rows/`,
+  [docs.md](../decisions/docs.md)).
   `pnpm test:server` runs the integration tests (`*.int.test.ts`) against a throwaway database per file; they boot as
   `pnpm dev` does (`useTestServer`) and call operations in-process as the person, through the dispatcher's allowlist,
   guards, parsing and contract checks.
