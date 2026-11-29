@@ -6,6 +6,7 @@
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { dailyFigureAt } from '@whombat/avatars/daily';
 import { NEEDS_YOU_WORDS } from '@whombat/client';
 import { LOOKS_AHEAD_WORDS, type NeedsYouItem } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
@@ -307,27 +308,61 @@ describe('Looks ahead findings in Inbox (looks-ahead.md)', () => {
   });
 });
 
+describe('Dusty’s card on an item about a thing', () => {
+  it('shows, small, on a Needs you row about a server, and on none about nothing in particular', async () => {
+    renderApp('/inbox', fixtureServices({ hosts: true }));
+    const you = await group('Needs you');
+    const row = await within(you).findByRole('article', { name: 'The disk array on blackbox has failed' });
+    await waitFor(() => {
+      if (!row.querySelector('[data-dusty-card]')) throw new Error('no card yet');
+    });
+    const cards = you.querySelectorAll('[data-dusty-card]');
+    expect(cards.length).toBeLessThan(within(you).getAllByRole('article').length);
+    expect(document.querySelectorAll('[data-dusty-card="asking"]')).toHaveLength(0);
+  });
+});
+
 describe('an empty Inbox', () => {
-  /** The fixture world with nothing at all in the Inbox. */
-  const nothing = () =>
+  /** The fixture world with its Inbox changed by `edit`. */
+  const edited = (edit: (overview: { needsYou: unknown[]; needsYouList: { group?: string }[] }) => object) =>
     mockedServices(
       recordingWorld({}, async (call, res) => {
         if (call.method !== 'GET' || !/^\/burrows\/[^/]+\/home$/.test(call.path)) return res;
         const overview = await res.json();
-        return jsonAnswer({ ...overview, needsYou: [], needsYouList: [] });
+        return jsonAnswer({ ...overview, ...edit(overview) });
       }).fetch,
     );
-
-  it('shows Dusty resting on the card that says nothing needs you', async () => {
-    renderApp('/inbox', nothing());
-    const card = await waitFor(() => {
+  const emptyCard = () =>
+    waitFor(() => {
       const found = document.querySelector('[data-needs-you="empty"]');
       if (!found) throw new Error('no empty card yet');
       return found as HTMLElement;
     });
-    expect(card.querySelector('[data-dusty-figure="resting"]')).toBeTruthy();
+
+  it('shows today’s Dusty, and what he does today, on the card that says nothing needs you', async () => {
+    renderApp(
+      '/inbox',
+      edited(() => ({ needsYou: [], needsYouList: [] })),
+    );
+    const card = await emptyCard();
+    const today = dailyFigureAt(new Date());
+    expect(card.dataset.daily).toBe(today);
+    expect(card.querySelector(`[data-dusty-figure="${today}"]`)).toBeTruthy();
     expect(within(card).getByRole('heading', { name: NEEDS_YOU_WORDS.empty })).toBeTruthy();
+    // What he does today, with the agent's own name in it.
+    for (const part of NEEDS_YOU_WORDS.daily(today, { name: '\u0000' }).split('\u0000'))
+      expect(card.textContent).toContain(part);
     expect(document.querySelectorAll('[data-dusty-figure]')).toHaveLength(1);
+  });
+
+  it('shows him too when only heads-ups are left', async () => {
+    renderApp(
+      '/inbox',
+      edited((o) => ({ needsYouList: o.needsYouList.map((item) => ({ ...item, group: 'fyi' })) })),
+    );
+    const card = await emptyCard();
+    expect(within(card).getByRole('heading', { name: NEEDS_YOU_WORDS.nothing })).toBeTruthy();
+    expect(card.querySelector('[data-dusty-figure]')).toBeTruthy();
   });
 
   it('has no Dusty while anything is listed', async () => {

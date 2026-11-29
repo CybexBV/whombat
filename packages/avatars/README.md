@@ -67,6 +67,14 @@ automations, servers, connections or files yet, a problem, the first server, the
 all. Dusty at work on his burrow (`FIGURE_BURROW`: `spade`, `digging`, `dug`, `presenting`) is the installer's, on the
 box's own screen; `ALL_FIGURES` and `FIGURE_URLS` include them, the phones don't bundle them. The `asking` card goes above a request for the person's OK, whatever it is about (`ASKING_CARD` in the client).
 
+When nothing in the Inbox needs the person, it shows Dusty's day off (`src/daily.ts`): a different painting each day,
+the same for everyone that day (`dailyFigureOn(day)`, `dailyFigureAt(now)` on the device's clock). Each month goes
+through its paintings in shuffled rounds, so every one shows before any shows again and none two days running;
+`DAILY_SEASONAL` ones (a snowman in winter, a sandcastle in summer, leaves and a pumpkin in autumn) join only in their
+months. They are figures like the others, in `art/daily/<name>@2x.webp` and `@3x.webp` from
+`docs/design-handoff/dusty/approved/daily/`, apart from `art/figures/` so the box's console page doesn't copy them; the
+web loads them through `@whombat/avatars/daily-urls`.
+
 The council's elders are drawn in code instead (`elderSvg`, `ELDER_POSES` in `src/elders.ts`): each member of a council
 is an old wombat at the council's table, its seat choosing the robe and what it wears and its pose (`ElderPose`) how it
 sits. `elderSvg` returns one SVG document as a string whose ids all start with `idPrefix`, so many elders share a page.

@@ -15,4 +15,11 @@ describe('DustyFigure', () => {
     expect(img.getAttribute('src')).toMatch(/evening@2x\.webp$/);
     expect(img.getAttribute('srcset')).toMatch(/evening@2x\.webp 2x, .*evening@3x\.webp 3x$/);
   });
+
+  it('draws a daily painting from its own files', () => {
+    const { container } = render(<DustyFigure pose="fishing" />);
+    const img = container.querySelector('img') as HTMLImageElement;
+    expect(img.getAttribute('src')).toMatch(/daily\/fishing@2x\.webp$/);
+    expect(img.getAttribute('srcset')).toMatch(/fishing@2x\.webp 2x, .*fishing@3x\.webp 3x$/);
+  });
 });

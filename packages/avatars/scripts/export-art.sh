@@ -11,7 +11,8 @@
 # and the small head (one drawing, simplified for tiny sizes) gives dusty-small.webp for 24 px and below.
 # Card masters are 828 × 391 (36:17) and give <name>@2x.webp (720 × 340) and <name>@3x.webp (1080 × 510).
 # Figure masters (Dusty standing) are 1024 × 1536 with a transparent background and give figures/<pose>@2x.webp
-# (400 × 600) and figures/<pose>@3x.webp (600 × 900).
+# (400 × 600) and figures/<pose>@3x.webp (600 × 900); the daily paintings (the empty Inbox's) are figures too, in
+# daily/<name>@2x.webp and daily/<name>@3x.webp, apart so the box's console page doesn't copy them.
 set -euo pipefail
 
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
@@ -24,7 +25,7 @@ webp() { # <input> <filter> <quality> <output>
 }
 
 rm -rf "$out"
-mkdir -p "$out/cards" "$out/figures"
+mkdir -p "$out/cards" "$out/figures" "$out/daily"
 
 for master in "$src"/avatar/*.webp; do
   state=$(basename "$master" .webp)
@@ -47,6 +48,11 @@ for master in "$src"/figures/*.webp; do
   pose=$(basename "$master" .webp)
   webp "$master" 'format=rgba,scale=400:600:flags=lanczos' 86 "$out/figures/$pose@2x.webp"
   webp "$master" 'format=rgba,scale=600:900:flags=lanczos' 86 "$out/figures/$pose@3x.webp"
+done
+for master in "$src"/daily/*.webp; do
+  name=$(basename "$master" .webp)
+  webp "$master" 'format=rgba,scale=400:600:flags=lanczos' 86 "$out/daily/$name@2x.webp"
+  webp "$master" 'format=rgba,scale=600:900:flags=lanczos' 86 "$out/daily/$name@3x.webp"
 done
 
 echo "wrote $(find "$out" -name '*.webp' | wc -l) files to ${out#"$root"/}"

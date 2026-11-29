@@ -1,6 +1,6 @@
 import { CATALOG_IDS, HostServerPlatform } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { connectionCard, serverCard, thingPageCard } from './dustyCards';
+import { connectionCard, serverCard, thingCardFor } from './dustyCards';
 
 describe('a server’s card', () => {
   it('follows its platform', () => {
@@ -66,12 +66,31 @@ describe('a connection’s card', () => {
   });
 });
 
-describe('a thing page’s card', () => {
-  it('is a connection’s, never a device’s', () => {
-    expect(thingPageCard({ kind: 'connection', catalogId: 'plex' })).toEqual({
-      card: 'screen',
-      mark: 'plex',
-    });
-    expect(thingPageCard({ kind: 'device', catalogId: 'homeassistant' })).toBeNull();
+describe('the card for something about one thing', () => {
+  const known = {
+    things: [
+      { id: 'connection:con_plex', kind: 'connection' as const, catalogId: 'plex' },
+      { id: 'connection:con_nas', kind: 'connection' as const, catalogId: 'synology' },
+      { id: 'device:hall', kind: 'device' as const, catalogId: 'homeassistant' },
+      { id: 'server:blackbox', kind: 'server' as const },
+    ],
+    servers: [{ id: 'blackbox', platform: 'unraid' as const, osFamily: 'linux' as const }],
+  };
+
+  it('is a server’s by its platform, from the fleet', () => {
+    expect(thingCardFor('server:blackbox', known)).toEqual({ card: 'nas', mark: null });
+    expect(thingCardFor('server:blackbox', { things: known.things })).toBeNull();
+  });
+
+  it('is a connection’s by its catalog id', () => {
+    expect(thingCardFor('connection:con_plex', known)).toEqual({ card: 'screen', mark: 'plex' });
+    expect(thingCardFor('connection:con_nas', known)).toEqual({ card: 'nas', mark: null });
+  });
+
+  it('is none for a device, a thing the app doesn’t hold, or no thing', () => {
+    expect(thingCardFor('device:hall', known)).toBeNull();
+    expect(thingCardFor('connection:con_gone', known)).toBeNull();
+    expect(thingCardFor('nonsense', known)).toBeNull();
+    expect(thingCardFor(null, known)).toBeNull();
   });
 });

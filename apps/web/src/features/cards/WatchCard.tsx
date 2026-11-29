@@ -1,4 +1,4 @@
-import { FIND_MY_WATCH_WORDS } from '@whombat/client';
+import { FIND_MY_WATCH_WORDS, type ThingCard } from '@whombat/client';
 import {
   type FindMyWatchView,
   findMyWatchCardLines,
@@ -7,6 +7,7 @@ import {
 } from '@whombat/core';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
+import { DustyCard } from '../../components/DustyCard';
 import { StatusDot } from '../../components/StatusDot';
 import scheduleStyles from '../schedules/Schedules.module.css';
 import cardStyles from './Card.module.css';
@@ -21,12 +22,22 @@ export interface WatchCardProps {
   busy?: boolean;
   /** Why the cancel didn't go through. */
   problem?: string | null;
+  /** The Dusty card of the server or connection it watches. */
+  thing?: ThingCard | null;
 }
 
 /**
  * While a watch runs, show what it waits for, until when, and Cancel.
  */
-export function WatchCard({ watch, timeZone, nowMs, onCancel, busy = false, problem }: WatchCardProps) {
+export function WatchCard({
+  watch,
+  timeZone,
+  nowMs,
+  onCancel,
+  busy = false,
+  problem,
+  thing: card = null,
+}: WatchCardProps) {
   const thing = 'event' in watch;
   const lines = thing
     ? thingWatchCardLines(watch, timeZone, nowMs)
@@ -38,6 +49,7 @@ export function WatchCard({ watch, timeZone, nowMs, onCancel, busy = false, prob
       data-card={thing ? 'thing_watch' : 'findmy_watch'}
       data-watch-status={watch.status}
     >
+      <DustyCard card={card} small />
       <span className={cardStyles.title}>{lines.title}</span>
       {lines.detail && (
         <p className={scheduleStyles.cardWhen}>

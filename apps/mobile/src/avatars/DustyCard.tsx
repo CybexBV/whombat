@@ -1,7 +1,7 @@
 /**
- * Dusty's card on a thing's page (painted-dusty.md): a painted picture of Dusty looking after that kind of thing, the
- * page's full width at 36:17. The `screen` card draws the service's own mark on its blank screen. Decorative, so screen
- * readers skip it: the page's name says what it is.
+ * Dusty's card (painted-dusty.md): a painted picture of Dusty looking after that kind of thing, at 36:17, the full width
+ * up to 520; `small` (up to 280) on a chat card or an Inbox item about that thing. The `screen` card draws the
+ * service's own mark on its blank screen. Decorative, so screen readers skip it: the words beside it say what it is.
  */
 import { CARD_RATIO, cardScreenBox, type DustyCardId } from '@whombat/avatars/cards';
 import type { ThingCard } from '@whombat/client';
@@ -17,8 +17,16 @@ const asCard = (card: ThingCard['card']): DustyCardId => card;
 
 /** On a tablet or an unfolded phone the card stops growing here, so it doesn't push the page down. */
 export const CARD_MAX_WIDTH = 520;
+/** On a chat card or an Inbox item: small enough that the words stay the news. */
+export const CARD_SMALL_WIDTH = 280;
 
-export const DustyCard = memo(function DustyCard({ card }: { card: ThingCard | null }) {
+export const DustyCard = memo(function DustyCard({
+  card,
+  small = false,
+}: {
+  card: ThingCard | null;
+  small?: boolean;
+}) {
   const theme = useTheme();
   const [width, setWidth] = useState(0);
   if (!card) return null;
@@ -32,7 +40,7 @@ export const DustyCard = memo(function DustyCard({ card }: { card: ThingCard | n
       onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
       style={{
         width: '100%',
-        maxWidth: CARD_MAX_WIDTH,
+        maxWidth: small ? CARD_SMALL_WIDTH : CARD_MAX_WIDTH,
         aspectRatio: CARD_RATIO,
         borderRadius: theme.radii.card,
         overflow: 'hidden',

@@ -1,7 +1,7 @@
 /**
- * Dusty's card on a thing's page (docs/decisions/painted-dusty.md): a painted picture of Dusty looking after that kind
- * of thing, 360 × 170 or the column's width if that is narrower. The `screen` card draws the service's own mark on its
- * blank screen. Decorative: the page's name says what it is.
+ * Dusty's card (docs/decisions/painted-dusty.md): a painted picture of Dusty looking after that kind of thing, 360 × 170
+ * or the column's width if that is narrower; `small` (240 wide) on a chat card or an Inbox item about that thing. The
+ * `screen` card draws the service's own mark on its blank screen. Decorative: the words beside it say what it is.
  */
 
 import { CARD_URLS, cardSrcSet } from '@whombat/avatars/card-urls';
@@ -22,11 +22,23 @@ const SCREEN_STYLE = {
   height: `${CARD_SCREEN.height * 100}%`,
 };
 
-export function DustyCard({ card, className }: { card: ThingCard | null; className?: string }) {
+export function DustyCard({
+  card,
+  small = false,
+  className,
+}: {
+  card: ThingCard | null;
+  small?: boolean;
+  className?: string;
+}) {
   if (!card) return null;
   const id = asCard(card.card);
   return (
-    <div className={cx(styles.card, className)} data-dusty-card={id} aria-hidden="true">
+    <div
+      className={cx(styles.card, small && styles.small, className)}
+      data-dusty-card={id}
+      aria-hidden="true"
+    >
       <img
         className={styles.picture}
         src={CARD_URLS[id].x2}

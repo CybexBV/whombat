@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { DAILY_FIGURES } from '@whombat/avatars/daily';
 import { FIGURES } from '@whombat/avatars/figures';
 import { describe, expect, it } from 'vitest';
 
@@ -19,6 +20,19 @@ describe('Dusty standing on the phone', () => {
     for (const [, pose, file] of required) {
       expect(file).toBe(`${pose}@3x.webp`);
       expect(existsSync(join(ART, file as string))).toBe(true);
+    }
+  });
+
+  it('bundles the 3× file of every daily painting', () => {
+    const required = [
+      ...source('dailyFiles.ts').matchAll(
+        /(\w+): require\('@whombat\/avatars\/art\/daily\/([\w@]+\.webp)'\)/g,
+      ),
+    ];
+    expect(required.map(([, name]) => name).sort()).toEqual([...DAILY_FIGURES].sort());
+    for (const [, name, file] of required) {
+      expect(file).toBe(`${name}@3x.webp`);
+      expect(existsSync(join(ART, '../daily', file as string))).toBe(true);
     }
   });
 

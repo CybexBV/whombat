@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouterState } from '@tanstack/react-router';
+import { dailyFigureAt } from '@whombat/avatars/daily';
 import {
   askText,
   NeedsNewerAppError,
@@ -16,6 +17,7 @@ import {
   needsYouMore,
   needsYouSettledText,
   startedChatPath,
+  type ThingCard,
   teamReportDraftOfHref,
   teamReportDraftPath,
   teamReportWords,
@@ -36,7 +38,7 @@ import {
   useTheAgent,
   useUpdateLooksAhead,
 } from '@whombat/client/react';
-import { type AheadNamedSource, LOOKS_AHEAD_WORDS } from '@whombat/core';
+import { type AheadNamedSource, LOOKS_AHEAD_WORDS, thingId } from '@whombat/core';
 import { isBackupPasskeyHref } from '@whombat/protocol/session';
 import {
   ArrowUp,
@@ -55,11 +57,12 @@ import {
   Star,
   TriangleAlert,
 } from 'lucide-react';
-import { type RefObject, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigateHref, useSearchUpdate } from '../../app/routing/navigation';
 import { LoadErrorNote } from '../../app/runtime';
 import { cx } from '../../components/cx';
-import { DustyMoment } from '../../components/DustyFigure';
+import { DustyCard } from '../../components/DustyCard';
+import { DustyFigure } from '../../components/DustyFigure';
 import { Icon } from '../../components/Icon';
 import { SkeletonRows } from '../../components/ListState';
 import { useToast } from '../../components/Toast';
@@ -75,6 +78,7 @@ import { useNeedsYouActions } from '../home/useHomeActions';
 import { useBurrowContext, useNow } from '../messaging/useRoom';
 import { MenuButton } from '../things/manage/MenuButton';
 import { useThingLinkProps } from '../things/prefetch';
+import { useThingCard } from '../things/useKnownThings';
 import styles from './NeedsYouScreen.module.css';
 
 export interface NeedsYouScreenProps {
@@ -110,6 +114,10 @@ export function NeedsYouScreen({ burrow }: NeedsYouScreenProps) {
   const { data, error, refetch, isRefetchError } = useHomeOverview({ params: { burrow } });
   const navigateHref = useNavigateHref();
   const { words } = useTheAgent(burrow);
+  const thingCard = useThingCard(burrow);
+  // An item that needs the person about one server or connection shows that thing's Dusty card.
+  const rowCard = (row: NeedsYouListRow) =>
+    row.item.subject ? thingCard(thingId(row.item.subject.kind, row.item.subject.id)) : null;
   const view = useMemo(
     () => (data ? needsYouListView(data, { now, timeZone, assistant: words.name, locale: uiLocale }) : null),
     [data, now, timeZone, words.name, uiLocale],
@@ -169,21 +177,16 @@ export function NeedsYouScreen({ burrow }: NeedsYouScreenProps) {
                 />
               ) : null}
               {view.empty ? (
-                <section className={cx(home.card, styles.readState)} data-needs-you="empty">
-                  <DustyMoment pose="resting" />
-                  <h2 className={styles.readTitle}>{NEEDS_YOU_WORDS.empty}</h2>
+                <DayOff title={NEEDS_YOU_WORDS.empty} name={words.name}>
                   <p className={styles.readBody}>{NEEDS_YOU_WORDS.emptyBody}</p>
-                  <div className={styles.recovery}>
+                  <div className={cx(styles.recovery, styles.dayOffActions)}>
                     <button type="button" className={styles.btn} onClick={() => navigateHref('/chat')}>
                       {NEEDS_YOU_WORDS.backToChat}
                     </button>
                   </div>
-                </section>
+                </DayOff>
               ) : youEmpty ? (
-                <section className={cx(home.card, styles.empty)} data-needs-you="empty">
-                  <Icon icon={Check} size={18} />
-                  <p>{NEEDS_YOU_WORDS.nothing}</p>
-                </section>
+                <DayOff title={NEEDS_YOU_WORDS.nothing} name={words.name} />
               ) : null}
               {listed.map((group) => (
                 <Group
@@ -196,6 +199,7 @@ export function NeedsYouScreen({ burrow }: NeedsYouScreenProps) {
                   busy={act.busy}
                   onPress={act.press}
                   onReply={act.replyAhead}
+                  cardFor={group.key === 'you' ? rowCard : undefined}
                 />
               ))}
             </>
@@ -306,6 +310,27 @@ function SettledBar({
 }
 
 /** A group's card: its heading and count, its rows; Heads-ups and Settled folded under one row until opened. */
+/**
+ * Nothing needs the person: Dusty's day off, a different painting each day (the same for everyone that day), with what
+ * he does today under the words. It is read once, so the page doesn't change while someone looks at it.
+ */
+function DayOff({ title, name, children }: { title: string; name: string; children?: ReactNode }) {
+  const NEEDS_YOU_WORDS = useNeedsYouWords();
+  const [figure] = useState(() => dailyFigureAt(new Date()));
+  return (
+    <section
+      className={cx(home.card, styles.readState, styles.dayOff)}
+      data-needs-you="empty"
+      data-daily={figure}
+    >
+      <DustyFigure pose={figure} className={styles.dayOffFigure} />
+      <h2 className={styles.readTitle}>{title}</h2>
+      <p className={styles.dayOffLine}>{NEEDS_YOU_WORDS.daily(figure, { name })}</p>
+      {children}
+    </section>
+  );
+}
+
 function Group({
   group,
   burrow,
@@ -315,6 +340,7 @@ function Group({
   busy,
   onPress,
   onReply,
+  cardFor,
 }: {
   group: NeedsYouListGroupView;
   burrow: string;
@@ -324,6 +350,8 @@ function Group({
   busy: string | null;
   onPress: (row: NeedsYouListRow, button: NeedsYouButton) => void;
   onReply?: (row: NeedsYouListRow, text: string) => Promise<boolean>;
+  /** The Dusty card a row about one thing shows (Needs you's rows only). */
+  cardFor?: (row: NeedsYouListRow) => ThingCard | null;
 }) {
   const holdsFocus = group.rows.some((r) => r.id === focus);
   // Unfolded by the person (or a link to one of its rows); until then as the group says, so an empty Settled that gets
@@ -365,6 +393,7 @@ function Group({
               busy={busy === row.id}
               onPress={(b) => onPress(row, b)}
               onReply={onReply ? (text) => onReply(row, text) : undefined}
+              thing={cardFor?.(row) ?? null}
             />
           ))}
         </div>
@@ -382,6 +411,7 @@ function Row({
   busy,
   onPress,
   onReply,
+  thing = null,
 }: {
   row: NeedsYouListRow;
   burrow: string;
@@ -391,6 +421,8 @@ function Row({
   busy: boolean;
   onPress: (button: NeedsYouButton) => void;
   onReply?: (text: string) => Promise<boolean>;
+  /** The Dusty card of the thing it is about. */
+  thing?: ThingCard | null;
 }) {
   const NEEDS_YOU_WORDS = useNeedsYouWords();
   const { t, tag: uiLocale } = useWebI18n();
@@ -433,6 +465,7 @@ function Row({
       data-research={row.says ? row.says.state : undefined}
       data-tone={bad ? 'bad' : fixed ? 'ok' : undefined}
       data-focused={focused || undefined}
+      data-thing-card={thing ? '' : undefined}
     >
       <div className={styles.tile} aria-hidden="true">
         <Icon icon={fixed ? Check : bad ? TriangleAlert : GLYPHS[row.glyph]} size={16} />
@@ -462,6 +495,7 @@ function Row({
         ) : null}
         {row.says ? <LookSays view={row.says} name={name} className={styles.says} /> : null}
       </div>
+      <DustyCard card={thing} small className={styles.thingCard} />
       {row.buttons.length ? (
         <div className={styles.actions} data-row-actions="">
           {shown.map((b) => (

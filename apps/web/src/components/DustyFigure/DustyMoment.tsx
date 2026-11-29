@@ -5,10 +5,9 @@
  * and buttons always keep their room.
  */
 
-import type { FigureName } from '@whombat/avatars/figures';
 import type { CSSProperties } from 'react';
 import { cx } from '../cx';
-import { DustyFigure } from './DustyFigure';
+import { DustyFigure, type ShownFigure } from './DustyFigure';
 import styles from './DustyMoment.module.css';
 
 export function DustyMoment({
@@ -17,7 +16,7 @@ export function DustyMoment({
   align = 'start',
   className,
 }: {
-  pose: FigureName;
+  pose: ShownFigure;
   /** His height on a tall window, in px. */
   size?: number;
   /** As the words under him: left in a left-aligned card, centred in a centred one. */

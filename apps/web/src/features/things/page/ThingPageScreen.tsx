@@ -37,7 +37,6 @@ import {
   thingButtonView,
   thingGlyph,
   thingMark,
-  thingPageCard,
   thingPageIsLive,
   thingRefreshMs,
   thingSubject,
@@ -81,7 +80,6 @@ import { PLACE_HREFS } from '../../../app/shell/assistantSidebarModel';
 import { ButtonLink } from '../../../components/Button';
 import { copyText } from '../../../components/CopyButton';
 import { cx } from '../../../components/cx';
-import { DustyCard } from '../../../components/DustyCard';
 import { Icon } from '../../../components/Icon';
 import { Tabs } from '../../../components/Tabs';
 import { useToast } from '../../../components/Toast';
@@ -255,7 +253,6 @@ export function ThingPageScreen({ burrow, thing }: ThingPageScreenProps) {
     ) : early ? (
       <>
         <EarlyHead head={early} />
-        <DustyCard card={thingPageCard(early)} />
         <div role="status" aria-busy="true" aria-label="Loading" style={{ display: 'grid', gap: 18 }}>
           <Skeleton height={20} />
           <Skeleton height={108} />
@@ -292,7 +289,6 @@ export function ThingPageScreen({ burrow, thing }: ThingPageScreenProps) {
           stateInHold={!!hold && holdSaysBadge(page)}
         />
         {hold ? <HoldLine view={hold} onEnd={() => void keepQuiet.end()} busy={keepQuiet.busy} /> : null}
-        <DustyCard card={thingPageCard(page)} />
         {query.error && !query.isPlaceholderData ? (
           // A refresh failed: the saved page stays, its status and problems with it; its controls may have changed.
           <ReadNote

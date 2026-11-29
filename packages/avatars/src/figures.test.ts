@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { DAILY_FIGURES } from './daily';
+import { DAILY_URLS } from './dailyUrls';
 import {
   ALL_FIGURES,
   FIGURE_BURROW,
@@ -54,6 +56,14 @@ describe('Dusty standing', () => {
       expect(webpSize(fileURLToPath(FIGURE_URLS[figure].x3))).toEqual([600, 900]);
     }
     expect(400 / 600).toBeCloseTo(FIGURE_RATIO, 6);
+  });
+
+  it('has both files of every daily painting, the same size as the figures', () => {
+    expect(Object.keys(DAILY_URLS).sort()).toEqual([...DAILY_FIGURES].sort());
+    for (const figure of DAILY_FIGURES) {
+      expect(webpSize(fileURLToPath(DAILY_URLS[figure].x2))).toEqual([400, 600]);
+      expect(webpSize(fileURLToPath(DAILY_URLS[figure].x3))).toEqual([600, 900]);
+    }
   });
 
   it('offers the 3× file to 3× screens', () => {

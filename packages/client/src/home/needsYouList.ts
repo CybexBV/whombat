@@ -33,7 +33,7 @@ import {
 } from '@whombat/core/approvals';
 import { formatClock } from '@whombat/core/text';
 import { type AgentWords, agentWords } from '../agentName';
-import { clientTranslator } from '../i18n/catalog';
+import { type ClientMessageKey, clientTranslator } from '../i18n/catalog';
 import { type LookResearchView, lookResearchView, lookThreadHref } from './lookResearch';
 import { type NeedsYouGlyph, needsYouGlyph } from './needsYou';
 import { needsYouWhen, tomorrowMorning, untilText } from './time';
@@ -45,6 +45,13 @@ import { needsYouWhen, tomorrowMorning, untilText } from './time';
  * the person settled (`settled`).
  */
 export type InboxGroup = Exclude<NeedsYouGroup, 'quiet'> | 'later' | 'settled';
+
+/**
+ * The daily paintings with a caption: `@whombat/avatars/daily`'s names. An app passes `DailyFigure` here, so a painting
+ * without its words doesn't build.
+ */
+export type DailyCaptionName =
+  Extract<ClientMessageKey, `inbox.daily.${string}`> extends `inbox.daily.${infer N}` ? N : never;
 
 export function needsYouWords(locale?: string | null) {
   const tr = clientTranslator(locale);
@@ -89,6 +96,9 @@ export function needsYouWords(locale?: string | null) {
     gone: tr.t('inbox.gone'),
     loading: tr.t('inbox.loading'),
     emptyBody: tr.t('inbox.emptyBody'),
+    /** What Dusty does today, under his daily painting. */
+    daily: (figure: DailyCaptionName, w: Pick<AgentWords, 'name'>) =>
+      tr.t(`inbox.daily.${figure}`, { name: w.name }),
     backToChat: tr.t('inbox.backToChat'),
     readFailed: tr.t('inbox.readFailed'),
     refreshFailed: tr.t('inbox.refreshFailed'),

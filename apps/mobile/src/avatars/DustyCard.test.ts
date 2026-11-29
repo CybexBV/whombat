@@ -29,11 +29,23 @@ describe('Dusty’s cards on the phone', () => {
     expect(card).toContain('if (!card) return null;');
   });
 
-  it('sit under the server’s and the connection’s head', () => {
-    const server = source('../screens/ServerScreen.tsx');
-    expect(server).toContain('serverCard(');
-    expect(server).toContain('<DustyCard');
-    const thing = source('../screens/ThingPageScreen.tsx');
-    expect(thing).toContain('<DustyCard card={thingPageCard(');
+  it('are not on a server’s or a connection’s page', () => {
+    for (const page of ['../screens/ServerScreen.tsx', '../screens/ThingPageScreen.tsx'])
+      expect(source(page)).not.toContain('<DustyCard');
+  });
+
+  it('show small on an Inbox item and the chat cards about one server or connection', () => {
+    const sheet = source('../screens/NeedsYouSheet.tsx');
+    expect(sheet).toContain('thingCard(thingId(item.subject.kind, item.subject.id))');
+    expect(sheet).toContain('<DustyCard card={picture} small />');
+    expect(source('ThingPicture.tsx')).toContain('<DustyCard card={card} small />');
+    expect(source('../ui/chat.tsx')).toContain('<ThingPicture id={card.thing} />');
+    expect(source('../ui/taskCard.tsx')).toContain("<ThingPicture id={thingId('server', task.serverId)} />");
+    expect(source('../ui/lookPlanCard.tsx')).toContain(
+      "variant === 'thread' && research ? <ThingPicture id={research.key} />",
+    );
+    const messages = source('../data/messages.ts');
+    expect(messages).toContain("thing: thingId('server', card.serverId),");
+    expect(messages).toContain('thing: card.watch.thing,');
   });
 });

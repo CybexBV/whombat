@@ -59,6 +59,7 @@ import {
   type HomeOverview,
   type HomeRef,
   type NeedsYouItem,
+  thingId,
 } from '@whombat/core';
 import { approvalCardWords } from '@whombat/core/approvals';
 import { api } from '@whombat/core/contracts';
@@ -66,6 +67,8 @@ import { formatClock } from '@whombat/core/text';
 import { isBackupPasskeyHref } from '@whombat/protocol/session';
 import { useCallback, useRef, useState } from 'react';
 import { Alert, Linking, TextInput, View } from 'react-native';
+import { DustyCard } from '../avatars/DustyCard';
+import { useThingCard } from '../avatars/useThingCard';
 import { answerMayHaveGoneThrough } from '../data/approval';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { startedChatRoute, threadRoute } from '../data/chatRoom';
@@ -570,9 +573,12 @@ function useNeedsYouCard(
   const promoteAhead = usePromoteAhead(slug);
   const passkey = useBackupPasskeyTap();
   const words = useAgentWords();
+  const thingCard = useThingCard();
   const [busy, setBusy] = useState<string | null>(null);
   const [replyDraft, setReplyDraft] = useState('');
   if (!item) return null;
+  // An item about one server or connection shows that thing's Dusty card.
+  const picture = item.subject ? thingCard(thingId(item.subject.kind, item.subject.id)) : null;
   const row = needsYouListRow(item, {
     now: clock(),
     timeZone,
@@ -619,6 +625,7 @@ function useNeedsYouCard(
     }
   };
   return {
+    picture: picture ? <DustyCard card={picture} small /> : null,
     badge: view.badge,
     tone: view.tone,
     title: passkeyHere ? (passkey?.view?.title ?? view.title) : view.title,

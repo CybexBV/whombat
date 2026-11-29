@@ -87,6 +87,7 @@ import { MessageAttachments } from '../messaging/MessageAttachments';
 import { useNow } from '../messaging/useRoom';
 import { useRunControl } from '../runs/useRunControl';
 import { ScheduleCard } from '../schedules/ScheduleCard';
+import { useThingCard } from '../things/useKnownThings';
 import { ApprovalCard } from './ApprovalCard';
 import { AssessmentCard } from './AssessmentCard';
 import assessmentStyles from './AssessmentCard.module.css';
@@ -831,6 +832,7 @@ function WatchCardContainer({
   const cancelThing = useThingWatchCancel();
   const cancel = card.kind === 'thing_watch' ? cancelThing : cancelFindMy;
   const [problem, setProblem] = useState<string | null>(null);
+  const thingCard = useThingCard(burrow);
   const watch = card.watch;
   if (!watch) return null;
   const onCancel = async () => {
@@ -847,6 +849,7 @@ function WatchCardContainer({
   return (
     <WatchCard
       watch={watch}
+      thing={'thing' in watch ? thingCard(watch.thing) : null}
       timeZone={timeZone}
       nowMs={Date.now()}
       onCancel={still ? undefined : () => void onCancel()}
