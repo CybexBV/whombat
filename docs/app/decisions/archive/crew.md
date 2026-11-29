@@ -1,6 +1,6 @@
 # The crew's new drawings and names on the web and Android (AP-4200…AP-4210)
 
-Whombat `docs/decisions/crew.md` (CR-*, John's handoff “Whombat crew”, copied unchanged to
+Whombat `docs/decisions/archive/crew.md` (CR-*, John's handoff “Whombat crew”, copied unchanged to
 `docs/design-handoff/whombat-crew/`) on whombat-app: the five agents' new drawings and three new names, associate
 **Dusty** (was Pippa), developer Banjo, operator **Neo** (was Dusty), lead **Skipper** (was Ace), assistant Hazel.
 Contracts 0.114.0 (`ROLE_DEFAULT_NAMES`, `AGENT_CHARACTERS`, `ASSISTANT_NAMES` Neo, Dusty, Banjo, Hazel, Skipper; the
@@ -36,7 +36,7 @@ the Your assistant shots came from a throwaway spec. Released like 0.116.0 (merg
 
 John, 2026-10-21 afternoon: a second “Whombat crew” zip (“we have updated the characters, please ensure they are
 updated fully in the project, the Chat avatars too”), and “check if there is still a ‘Hire an agent’ section … please
-remove it. We abandoned multi-agent support a while ago.” Whombat `docs/decisions/crew.md` CRW-12…CRW-14.
+remove it. We abandoned multi-agent support a while ago.” Whombat `docs/decisions/archive/crew.md` CRW-12…CRW-14.
 
 | ID | Decision | Why |
 |---|---|---|

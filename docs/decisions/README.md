@@ -8,9 +8,9 @@ A row marked **Superseded** no longer holds (the marker says what replaced it an
 Files marked *in part* below were written for a Whombat that has since changed (several agents or people, the
 agent's computer, self-hosting, Codex, packs); read their rows against the files that replaced them.
 
-`archive/` holds files whose subject is gone (the ones archived before the repository went public are in the
-maintainers' private archive). They are history: never follow them, and don't add to them.
-How the split was made: `docs.md`.
+`archive/` and the apps' `../app/decisions/archive/` hold files whose subject is gone (the ones archived before the
+repository went public are in the maintainers' private archive). They are history: never follow them, and don't add to
+them. How the split was made: `docs.md`.
 
 ## Foundations
 
@@ -168,7 +168,7 @@ How the split was made: `docs.md`.
 - `approval-card.md` — one approval card in the thread, its dialog, the Inbox and the phone: facts, permission and the
   exact later time before equal answers; an answer that may have gone through; the Inbox's one way forward and read states.
 - `ui-refresh-status.md`, `ui-refresh-inbox.md`, `ui-refresh-chat.md` — the 2026-11-04 UI refresh from the design council: the status scale and its marks, the Settings row, the phone bar and drawer, Overview's pills and connection words (its cards are `overview-one-page.md`'s); Inbox rows, Settle's Undo, the Settled bar and approval cards; Chat's waiting chip, reply rows, thread header, the one composer and a service page's head.
-- `overview-server-connection-final.md` — the final Overview, server page and connection page: the broken thing first, the same words on Overview and a server's page, each reading's own time, read states, heads-ups folded (*in part*).
+- `overview-server-connection-final.md` — the final Overview, server page and connection page: the broken thing first, the same words on Overview and a server's page, each reading's own time, read states, heads-ups folded (*in part*: there is no Overview).
 - `../app/decisions/phone-refresh-asks.md`, `../app/decisions/phone-refresh-status.md` — the 2026-11-05 phone refresh from the phone-app design council: approvals, screen readers, Inbox and Chat; status, Overview, headers, back and service page heads.
 - `handle-it.md` — the assistant looks into every line of a thing, offers one plan with Go ahead, and asks in plain words.
 - `app-updates.md` — Docker Compose app updates with automatic rollback, asked through the approval card, and the care
@@ -344,7 +344,7 @@ whombat-app's and whombat-contracts' own decision files, from before they moved 
 - `core-contracts.md` — `@whombat/core` layout and conventions.
 - `fixtures.md` — the mock world as typed fixtures.
 - `client.md` — `@whombat/client`.
-- `tokens-primitives.md`, `brand.md`, `crew.md` — tokens, the logo, the five faces' art (*crew in part*).
+- `tokens-primitives.md`, `brand.md` — tokens and the logo.
 - `painted-dusty.md` — one painted Dusty in still pictures, one per state; the cards on things' pages; the reference
   set in `docs/design-handoff/dusty/` and how new pictures are made.
 - `web-shell.md`, `messaging.md`, `cards.md`, `runs-approvals.md`, `audit-search.md`, `canvas-editor.md`,
