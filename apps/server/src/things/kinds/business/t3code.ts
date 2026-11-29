@@ -419,7 +419,8 @@ export function requestOf(body: unknown, threadId: string): T3Request | null {
       if (!id || !question) return null;
       return {
         id,
-        question: question.slice(0, 300),
+        // Cut where it shows it was cut: the card would otherwise end mid-word.
+        question: question.length > 300 ? `${question.slice(0, 299).trimEnd()}…` : question,
         options: list(q.options)
           .map(rec)
           .map((o) => ({ label: str(o.label) ?? '', description: str(o.description)?.slice(0, 200) ?? null }))

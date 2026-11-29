@@ -30,6 +30,7 @@ import { callT3, requestIdsOf, requestOf, T3Failure, type T3Request } from '../t
 import { buttonRefusal } from '../things/kinds/buttons';
 import { rec, str } from '../things/words';
 import { conversationHandoffs, publishHandoffs } from './handoffs';
+import { HANDOFF_QUESTION_ID_MAX } from './progress';
 import { sendPending } from './result';
 
 /** Who acts: the person, in their burrow. */
@@ -132,7 +133,9 @@ export const jobMessaged = defineCommand({
 
 /**
  * What answers the request: each question it names is one of the request's, an option's label where the question
- * offers options (several only where it allows many), else the person's own words.
+ * offers options (several only where it allows many), else the person's own words. The apps name a question by the id
+ * the job showed, cut to `HANDOFF_QUESTION_ID_MAX` (T3 Code often uses a long question's whole text as its id), so a
+ * cut id names the one question it starts, and the answer goes to T3 Code under the whole id.
  */
 export function checkedAnswers(
   request: T3Request,
@@ -140,13 +143,18 @@ export function checkedAnswers(
 ): Record<string, string | string[]> | null {
   const out: Record<string, string | string[]> = {};
   for (const [id, value] of Object.entries(answers)) {
-    const q = request.questions.find((x) => x.id === id);
+    const exact = request.questions.find((x) => x.id === id);
+    const started =
+      id.length === HANDOFF_QUESTION_ID_MAX
+        ? request.questions.filter((x) => x.id.length > id.length && x.id.startsWith(id))
+        : [];
+    const q = exact ?? (started.length === 1 ? started[0] : undefined);
     if (!q) return null;
     const labels = q.options.map((o) => o.label);
     const picked = Array.isArray(value) ? value : [value];
     if (picked.length > 1 && !q.multiSelect) return null;
     if (labels.length && picked.some((v) => !labels.includes(v))) return null;
-    out[id] = value;
+    out[q.id] = value;
   }
   return Object.keys(out).length ? out : null;
 }
@@ -197,6 +205,21 @@ export async function messageJob(
   if (!text) throw badRequest('Write something to send.');
   const { watch, connection } = await jobOf(services, viewer, conversationId, body.handoffId);
   try {
+    // T3 Code would hold the message until its question is answered, and the job would look stuck. Asked live only
+    // when the job shows a question: it may have had its answer since.
+    const asks =
+      watch.pending === 'question'
+        ? requestIdsOf(
+            await callT3(services, connection, 't3_pending_request', {
+              action: 'list',
+              threadId: watch.threadId,
+            }).catch((err: unknown) => {
+              if (err instanceof T3Failure) return null;
+              throw err;
+            }),
+          )
+        : [];
+    if (asks.length) throw conflict('T3 Code is waiting for an answer to its question. Answer it first.');
     const sent = await callT3(
       services,
       connection,

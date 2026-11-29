@@ -654,13 +654,16 @@ export function githubDue(p: T3Progress, now: Date): boolean {
 
 /* The question and the receipt ---------------------------------------------------------------------------------------- */
 
+/** The longest question id the job shows (the apps' contract); a longer one is cut, and `checkedAnswers` finds it. */
+export const HANDOFF_QUESTION_ID_MAX = 200;
+
 /** The first question of a request T3 Code waits on, as the job shows it. */
 export function questionOf(request: T3Request | null): HandoffQuestion | null {
   const q = request?.questions[0];
   if (!request || !q) return null;
   return {
     requestId: request.requestId.slice(0, 2000),
-    questionId: q.id.slice(0, 200),
+    questionId: q.id.slice(0, HANDOFF_QUESTION_ID_MAX),
     text: cut(q.question, 300),
     options: q.options.slice(0, 10).map((o) => ({
       label: cut(o.label, 200),

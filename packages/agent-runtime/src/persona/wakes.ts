@@ -186,6 +186,7 @@ function t3ThreadEventLines(t: T3ThreadWake): string[] {
         );
         return `  - ${defuseDelimiters(q.question)} [question id ${q.id}]${choices.length ? ` Choices: ${choices.join(' / ')}${q.multiSelect ? ', more than one may be chosen' : ''}.` : ''}`;
       }),
+      ...(t.card ? ['  Its card in this thread shows the question with its choices.'] : []),
     ];
   if (t.event === 'approval')
     return [
@@ -256,7 +257,9 @@ export function t3ThreadTurnLines(ctx: DispatchContext, noReply: string): string
       : []),
     ...(has('asks')
       ? [
-          'For a thread that asks: when what the person asked you already decides it, answer it yourself (t3_pending_request with action respond, the threadId and requestId, answers keyed by each question’s id with a choice’s label as the value) and tell the person in a line. Otherwise ask the person in plain words, with the choices, and answer T3 Code once they reply.',
+          'For a thread that asks: when what the person asked you already decides it, answer it yourself (t3_pending_request with action respond, the threadId and requestId, answers keyed by each question’s id, whole, with a choice’s label as the value) and tell the person in a line.',
+          'Otherwise tell the person in a line or two what it asks and why it matters. When its card in this thread shows the question, they pick there: don’t list its choices again or offer them as your own suggestions. Otherwise give them the choices in plain words.',
+          'When the person answers you here instead, answer T3 Code’s question with t3_pending_request respond, never with t3_thread_send: T3 Code holds a message until its question is answered.',
         ]
       : []),
     ...(has('approval')

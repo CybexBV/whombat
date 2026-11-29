@@ -543,9 +543,12 @@ export const T3_PERSON_SAID_MAX = 2000;
 export const T3ThreadEvent = z.enum(['finished', 'asks', 'approval']);
 export type T3ThreadEvent = z.infer<typeof T3ThreadEvent>;
 
-/** One question of a T3 Code thread's question request, as T3 Code asks it (its `id` keys the answer). */
+/**
+ * One question of a T3 Code thread's question request, as T3 Code asks it. Its `id` keys the answer whole: T3 Code often
+ * uses the question's own text as its id, so it is as long as the question.
+ */
 export const T3ThreadQuestion = z.object({
-  id: z.string().min(1).max(200),
+  id: z.string().min(1).max(2000),
   question: z.string().min(1).max(300),
   options: z
     .array(z.object({ label: z.string().min(1).max(200), description: z.string().max(200).nullable() }))
@@ -585,6 +588,11 @@ export const T3ThreadUpdate = z.object({
    * thread must not overrule them.
    */
   personSaid: z.array(z.string().min(1).max(T3_PERSON_SAID_MAX)).max(T3_PERSON_SAID_COUNT).default([]),
+  /**
+   * The question shows on the job's card in the chat, with its choices to pick (an `asks` of a thread handed over from
+   * the chat, not a council's or a delegation's): the agent doesn't list them again.
+   */
+  card: z.boolean().default(false),
   at: Timestamp,
 });
 export type T3ThreadUpdate = z.infer<typeof T3ThreadUpdate>;
