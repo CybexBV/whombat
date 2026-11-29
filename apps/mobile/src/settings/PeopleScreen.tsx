@@ -1,10 +1,10 @@
 /**
- * Settings → People on the phone, the owner's (Whombat members-channels.md MC-01…MC-05; app members-channels.md): who
+ * Settings → People on the phone, the owner's (Whombat members-channels.md; app members-channels.md): who
  * is on this Whombat and who is invited. Invite someone asks their name and what they may do with the assistant (Ask
  * first), then shows the link once — its QR code to scan, Share and Copy. An open invitation can be withdrawn; a member
  * opens a sheet with what they may do, their devices and when they were last seen, and Remove with a confirmation.
  */
-import { accessChoices, membersWords } from '@whombat/client';
+import { accessChoices, membersErrorText, membersWords } from '@whombat/client';
 import {
   useInviteMember,
   useMembers,
@@ -19,7 +19,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Share, View } from 'react-native';
 import { PersonAvatar } from '../avatars/Avatars';
 import { useBurrowBase } from '../data/BurrowProvider';
-import { joinErrorText, joinName } from '../data/invite';
+import { joinName } from '../data/invite';
 import { showToast } from '../data/toast';
 import { useTheAgentHere } from '../data/useAgent';
 import { useI18n, useMobileT } from '../i18n';
@@ -70,7 +70,7 @@ export function PeopleScreen() {
       {
         text: t('people.withdraw'),
         style: 'destructive',
-        onPress: () => withdraw.mutate(i.id, { onError: (e) => Alert.alert(joinErrorText(e, rawLocale)) }),
+        onPress: () => withdraw.mutate(i.id, { onError: (e) => Alert.alert(membersErrorText(e, rawLocale)) }),
       },
     ]);
   return (
@@ -156,7 +156,7 @@ function InviteSheet({ visible, onClose }: { visible: boolean; onClose: () => vo
       { name: valid, access },
       {
         onSuccess: (out) => setMade({ name: out.invite.name, link: out.link }),
-        onError: (e) => setError(joinErrorText(e, rawLocale)),
+        onError: (e) => setError(membersErrorText(e, rawLocale)),
       },
     );
   };
@@ -246,7 +246,7 @@ function MemberForm({ member, onClose }: { member: Member; onClose: () => void }
     setError(null);
     setAccess.mutate(
       { principalId: member.principalId, access },
-      { onError: (e) => setError(joinErrorText(e, rawLocale)) },
+      { onError: (e) => setError(membersErrorText(e, rawLocale)) },
     );
   };
   const askRemove = () =>
@@ -261,7 +261,7 @@ function MemberForm({ member, onClose }: { member: Member; onClose: () => void }
               showToast(t('people.removed', { name: member.name }));
               onClose();
             },
-            onError: (e) => setError(joinErrorText(e, rawLocale)),
+            onError: (e) => setError(membersErrorText(e, rawLocale)),
           }),
       },
     ]);

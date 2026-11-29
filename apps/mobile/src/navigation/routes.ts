@@ -32,7 +32,8 @@ import { type AccountPage, connectionsScreenUrl, legacyConnectionsTabUrl } from 
  * `ConnectionsPlace` the Connections place.
  */
 export type TabParamList = {
-  ChatRoom: undefined;
+  /** `room`: the channel to show (a link to it); otherwise the room shown last, else the first. */
+  ChatRoom: { room?: string } | undefined;
   NeedsYou: undefined;
   Automations: undefined;
   Settings: undefined;
@@ -248,7 +249,7 @@ export type RootStackParamList = {
   SettingsNotifications: undefined;
   SettingsLook: undefined;
   SettingsSecurity: { at?: 'passkeys' } | undefined;
-  /** Settings → People, the owner's (members-channels.md MC-02): invitations and members. */
+  /** Settings → People, the owner's (members-channels.md): invitations and members. */
   SettingsPeople: undefined;
   SettingsAi: undefined;
   SettingsMay: undefined;
@@ -297,7 +298,7 @@ export type RootStackParamList = {
   Feedback: undefined;
   /**
    * A room's new chat, from its list's New chat button: Chat's by default, `room: 'feedback'` the Feedback room's,
-   * `channel` a channel's new thread (its conversation, members-channels.md MC-11).
+   * `channel` a channel's new thread (its conversation, members-channels.md).
    */
   NewChat: { room?: 'chat' | 'feedback'; channel?: string } | undefined;
   /** A room's settled threads, the latest first: Chat's by default, `room: 'feedback'` Feedback's, `channel` a channel's. */

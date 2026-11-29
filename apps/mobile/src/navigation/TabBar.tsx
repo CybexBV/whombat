@@ -55,7 +55,7 @@ const TAB_SPECS: readonly TabSpec[] = [
   { name: 'Settings', icon: SettingsIcon },
 ];
 
-/** The tabs the viewer has, with their icons: a member's Chat and Settings (members-channels.md MC-32). */
+/** The tabs the viewer has, with their icons: a member's Chat and Settings (members-channels.md). */
 function useTabSpecs(): readonly TabSpec[] {
   const { role } = useRole();
   return useMemo(() => {
@@ -83,7 +83,7 @@ export function useBadges(): Partial<Record<keyof TabParamList, TabBadge>> {
 
   const { slug } = useBurrowBase();
   const { queries } = useWhombat();
-  // A member's Chat counts the channels only; the Inbox and Settings' dot are the owner's (members-channels.md MC-32).
+  // A member's Chat counts the channels only; the Inbox and Settings' dot are the owner's (members-channels.md).
   const owner = useRole().role === 'owner';
   const params = { params: { burrow: slug } };
   const needs =

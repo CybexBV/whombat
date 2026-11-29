@@ -1,5 +1,5 @@
 /**
- * The names a channel's box offers after `@` (Whombat members-channels.md MC-21; app members-channels.md): one 44dp
+ * The names a channel's box offers after `@` (Whombat members-channels.md; app members-channels.md): one 44dp
  * row each over the box, the face and the name, the assistant's with its own face. A tap puts `@Name ` in the box.
  */
 import type { ChannelPerson } from '@whombat/core';

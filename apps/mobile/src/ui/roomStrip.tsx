@@ -1,5 +1,5 @@
 /**
- * The Chat tab's rooms (Whombat members-channels.md MC-10…MC-12; app members-channels.md): one row under the title,
+ * The Chat tab's rooms (Whombat members-channels.md; app members-channels.md): one row under the title,
  * scrolling sideways when it is too long. Private (with its lock) first for the owner, then each channel as the desktop's
  * channel rows draw it — the `#` in mono, the name, a count pill (`btn` on `btnfg`, mono) when something is new — and
  * the owner's New channel at the end. The room that shows is on `sel`. Each chip is a 44dp target.

@@ -22,6 +22,7 @@ import {
   inboxFiltered,
   inboxRows,
   inboxWords,
+  memberInboxRows,
   type RowStatus,
   rowStatusWords,
   sameRowStatus,
@@ -57,6 +58,7 @@ import { chatCopy } from '../data/chatRoom';
 import { copiedText, messageLinkPath } from '../data/messageActions';
 import { type NativeMenuSpec, plainMenu } from '../data/nativeMenu';
 import { pullSettled, pullTargets } from '../data/pullRefresh';
+import { useIsOwner, useOwnerName } from '../data/role';
 import { threadQuery } from '../data/threadPages';
 import { settleCopy } from '../data/threadSettle';
 import { showToast } from '../data/toast';
@@ -109,7 +111,7 @@ export function ChatInbox({
   room: ChatRoom;
   conversationId: string;
   /**
-   * The conversation is a channel (members-channels.md MC-11): its threads, what is new, reading and settling are the
+   * The conversation is a channel (members-channels.md): its threads, what is new, reading and settling are the
    * channel's (`channels.*`), for everyone on the Whombat; nothing of the owner's Chat is asked for.
    */
   channel?: boolean;
@@ -162,32 +164,48 @@ export function ChatInbox({
   // What the assistant handed to T3 Code from each thread, and its own work as it happens: each row says where it stands.
   const handoffs = useHandoffs(slug, channel ? null : conversationId);
   const liveWork = useThreadWork(slug, conversationId, true, people);
+  // What waits in a channel waits for the owner, who alone answers its cards: a member's rows say so.
+  const owner = useIsOwner();
+  const ownerName = useOwnerName();
 
   // The thread open beside the list (two pages) is being read: it never shows as new.
   const openRootId =
     beside?.name === 'Thread'
       ? ((beside.params as { messageId?: string } | undefined)?.messageId ?? null)
       : null;
-  const rows = useMemo(
-    () =>
-      inboxRows(listed, unread, {
-        me: me.id,
-        agentId: people.agent?.id,
-        agentName: words.Name,
-        nameOf: (id) => people.get(id)?.name,
-        now,
-        timeZone,
-        openRootId,
-        locale: rawLocale,
-        handoffs,
-        // The assistant's own live turn or a run there; T3 Code's work comes from `handoffs`.
-        live: (rootId) => {
-          const work = liveWork(rootId);
-          return !!work && work.by !== 't3code';
-        },
-      }),
-    [listed, unread, me.id, people, words.Name, now, timeZone, openRootId, rawLocale, handoffs, liveWork],
-  );
+  const rows = useMemo(() => {
+    const all = inboxRows(listed, unread, {
+      me: me.id,
+      agentId: people.agent?.id,
+      agentName: words.Name,
+      nameOf: (id) => people.get(id)?.name,
+      now,
+      timeZone,
+      openRootId,
+      locale: rawLocale,
+      handoffs,
+      // The assistant's own live turn or a run there; T3 Code's work comes from `handoffs`.
+      live: (rootId) => {
+        const work = liveWork(rootId);
+        return !!work && work.by !== 't3code';
+      },
+    });
+    return owner ? all : memberInboxRows(all, ownerName ?? '…', rawLocale);
+  }, [
+    listed,
+    unread,
+    me.id,
+    people,
+    words.Name,
+    now,
+    timeZone,
+    openRootId,
+    rawLocale,
+    handoffs,
+    liveWork,
+    owner,
+    ownerName,
+  ]);
   const counts = inboxCounts(rows);
   const shown = inboxFiltered(rows, filter);
 

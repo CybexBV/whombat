@@ -36,6 +36,12 @@ describe('mentionSuggestions', () => {
     expect(mentionSuggestions(PEOPLE, 'zz', null)).toEqual([]);
   });
 
+  it('never offers a member who was removed', () => {
+    const gone = { ...SAM, removed: true };
+    expect(mentionSuggestions([DUSTY, gone], 'sa', null)).toEqual([]);
+    expect(mentionSuggestions([DUSTY, gone], '', null).map((p) => p.id)).toEqual(['prn_dusty']);
+  });
+
   it('shows a few at most', () => {
     const many = Array.from({ length: 9 }, (_, i) => ({ ...SAM, id: `prn_s${i}`, name: `Sam ${i}` }));
     expect(mentionSuggestions(many, 's', null)).toHaveLength(MENTION_SUGGESTIONS_MAX);

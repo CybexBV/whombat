@@ -1,5 +1,5 @@
 /**
- * Naming someone in a channel's box (Whombat members-channels.md MC-21; app members-channels.md): typing `@` and the
+ * Naming someone in a channel's box (Whombat members-channels.md; app members-channels.md): typing `@` and the
  * start of a name lists the people of the channels who match (the assistant among them), and picking one puts `@Name `
  * in place of what was typed. Nobody is addressed unless named: the assistant answers when it is. Pure.
  */
@@ -22,8 +22,8 @@ export function mentionName(p: Pick<ChannelPerson, 'kind' | 'name' | 'shortName'
 }
 
 /**
- * Who matches what is typed after `@`, the viewer left out: names that start with it first (the assistant first among
- * equals), then names with a word that starts with it; at most `MENTION_SUGGESTIONS_MAX`.
+ * Who matches what is typed after `@`, the viewer and removed members left out: names that start with it first (the
+ * assistant first among equals), then names with a word that starts with it; at most `MENTION_SUGGESTIONS_MAX`.
  */
 export function mentionSuggestions(
   people: readonly ChannelPerson[],
@@ -33,7 +33,7 @@ export function mentionSuggestions(
   const q = fold(query);
   const scored: { p: ChannelPerson; score: number }[] = [];
   for (const p of people) {
-    if (p.id === viewerId) continue;
+    if (p.id === viewerId || p.removed) continue;
     const short = fold(mentionName(p));
     const full = fold(p.name);
     const score = short.startsWith(q)

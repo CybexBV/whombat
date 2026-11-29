@@ -1,5 +1,5 @@
 /**
- * The members' app on the phone (Whombat members-channels.md MC-30, MC-32; app members-channels.md): who the viewer is
+ * The members' app on the phone (Whombat members-channels.md; app members-channels.md): who the viewer is
  * on the Whombat, the tabs a member has (Chat with the channels, and Settings), their Settings pages, and the bootstrap
  * a member's session can't ask for (`conversations.bootstrap` is the owner's): made here from `me.get` and
  * `channels.people`, so the shared screens read names, faces, preferences and the viewer as they do for the owner. The
@@ -12,6 +12,7 @@ import {
   type ChannelPerson,
   DEFAULT_AGENT_FACE,
   DEFAULT_AGENT_RUNTIME,
+  HUMAN_TONES,
   initialsOf,
   type Membership,
   type MeResponse,
@@ -148,7 +149,8 @@ export function memberBootstrap(input: MemberBootstrapInput): Bootstrap {
           fingerprint: '0000 0000',
           createdAt: now,
           initials: initialsOf(me.account.name),
-          tone: '#c3cad9',
+          // A person's tone from the shared set: their own isn't known until the channels' people answer.
+          tone: HUMAN_TONES[2],
           avatarUrl: null,
           email: me.account.email,
           accountId: me.account.id,

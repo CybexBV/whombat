@@ -10,10 +10,18 @@ import { sessionOps } from '@whombat/client/session';
 import { useCallback, useEffect, useState } from 'react';
 import { type ManagedContextValue, useManagedOrThrow } from './context';
 
-export function useApplianceStatus({ follow = true }: { follow?: boolean } = {}) {
+export function useApplianceStatus({
+  follow = true,
+  enabled = true,
+}: {
+  follow?: boolean;
+  /** False asks nothing (a member's screen: the box's status is the owner's). */
+  enabled?: boolean;
+} = {}) {
   const managed = useManagedOrThrow();
   const { data, isError, isFetching, refetch } = useQuery({
     ...applianceStatusQuery(managed),
+    enabled,
     refetchOnMount: 'always',
     refetchInterval: (query) => (follow ? (updatePollMs(query.state.data?.update) ?? false) : false),
   });

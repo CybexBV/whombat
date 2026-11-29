@@ -66,7 +66,7 @@ export function SettledScreen({ route, navigation }: Props) {
   const bottomRoom = useBottomRoom();
   const theme = useTheme();
   const room = route.params?.room ?? 'chat';
-  // A channel's settled threads (members-channels.md MC-11): the same shelf, settled for everyone.
+  // A channel's settled threads (members-channels.md): the same shelf, settled for everyone.
   const channelId = route.params?.channel ?? null;
   const { slug, people, timeZone, bootstrap, mode } = useBurrow();
   const now = useNow();

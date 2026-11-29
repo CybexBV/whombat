@@ -128,7 +128,7 @@ const pageLayout = ({
   </ScreenFocusLayout>
 );
 
-/** Every tab's screen, by name; a member's Settings are their own few pages (members-channels.md MC-32). */
+/** Every tab's screen, by name; a member's Settings are their own few pages (members-channels.md). */
 function tabScreens(member: boolean): Record<TabName, ReactElement> {
   return {
     ChatRoom: <Tab.Screen key="ChatRoom" name="ChatRoom" component={ChatRoomScreen} />,
@@ -186,7 +186,7 @@ function AssistantLive() {
 
 function Tabs() {
   const theme = useTheme();
-  // A member has Chat and Settings only (members-channels.md MC-32).
+  // A member has Chat and Settings only (members-channels.md).
   const { role } = useRole();
   const screens = tabScreens(role === 'member');
   const tabs = tabsFor(role);
@@ -295,7 +295,7 @@ function usePushTaps(navRef: typeof navigationRef) {
   const { slug, currentBootstrap } = useBurrowBase();
   const { client } = useWhombat();
   const managed = useManaged();
-  // A member has no Inbox: what a push of theirs can't open, Chat shows (members-channels.md MC-13).
+  // A member has no Inbox: what a push of theirs can't open, Chat shows (members-channels.md).
   const owner = useIsOwner();
   const homeTab: TabName = owner ? INBOX_TAB : 'ChatRoom';
   const byKind = useCallback(
@@ -510,7 +510,7 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
       <AppLinks />
       {/* The one question about notifications, where the phone must ask before Whombat notifies. */}
       <PushAskSheet />
-      {/* The owner's: a member has no connections, shares into Chat, Inbox, servers or Chat of their own (MC-32). */}
+      {/* The owner's: a member has no connections, shares into Chat, Inbox, servers or Chat of their own. */}
       {owner ? (
         <>
           {/* A sign-in started on this phone, back from the provider (phone-connect.md PC-05). */}
@@ -921,7 +921,7 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
               .SettingsLookScreen
           }
         />
-        {/* Settings → People, the owner's: invitations and members (members-channels.md MC-02). */}
+        {/* Settings → People, the owner's: invitations and members (members-channels.md). */}
         <Stack.Screen
           name="SettingsPeople"
           getComponent={() =>

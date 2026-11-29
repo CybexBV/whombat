@@ -1,5 +1,5 @@
 /**
- * A member's Settings tab (Whombat members-channels.md MC-30…MC-32; app members-channels.md): only their own pages —
+ * A member's Settings tab (Whombat members-channels.md; app members-channels.md): only their own pages —
  * Profile, Look and language, Notifications and their devices — under a line saying whose Whombat it is, and Sign out.
  * Nothing of the owner's is listed or read here.
  */

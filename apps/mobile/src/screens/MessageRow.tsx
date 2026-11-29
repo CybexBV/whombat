@@ -276,7 +276,8 @@ export const MessageRow = memo(function MessageRow({
   const theme = useTheme();
   const { timeZone } = useBurrowBase();
   const { rawLocale } = useI18n();
-  // Only the owner answers an approval (members-channels.md MC-24): a member sees who it waits for, and no buttons.
+  // Only the owner answers an approval, tries a run or a turn again or cancels a watch: a member sees what happened and
+  // who it waits for, and no buttons.
   const owner = useIsOwner();
   const ownerName = useOwnerName();
   const findMyWatchWordsHere = findMyWatchWords(rawLocale);
@@ -341,7 +342,7 @@ export const MessageRow = memo(function MessageRow({
   // The run card (AP-705), as the web's: Watch run, Branch room once its pull request has one, Try again on a failed run.
   const runCardProps = (card: CardSummary) => {
     const run = card.run;
-    if (!run) return {};
+    if (!run || !owner) return {};
     return {
       actions: [
         { label: tMobile('screens2.message.watchRun'), onPress: () => on.openRun(run.runNumber) },
@@ -409,7 +410,7 @@ export const MessageRow = memo(function MessageRow({
   // A running watch has a 44dp Cancel button.
   const watchCardProps = (card: CardSummary) => {
     const watch = card.thingWatch ?? card.findMyWatch;
-    if (!watch) return {};
+    if (!watch || !owner) return {};
     return {
       buttons: [
         {
@@ -435,7 +436,7 @@ export const MessageRow = memo(function MessageRow({
           ? owner
             ? () => on.openApproval(card.approvalNumber ?? 0)
             : undefined
-          : card.run
+          : card.run && owner
             ? () => on.openRun(card.run?.runNumber ?? 0)
             : undefined
       }
@@ -487,10 +488,14 @@ export const MessageRow = memo(function MessageRow({
         <RunLineView
           line={card.runLine}
           onPress={() => on.openRun(card.runLine?.runNumber ?? 0)}
-          onRetry={() => {
-            const line = card.runLine;
-            if (line) on.tryRunAgain(line.runNumber, line.agentName);
-          }}
+          onRetry={
+            owner
+              ? () => {
+                  const line = card.runLine;
+                  if (line) on.tryRunAgain(line.runNumber, line.agentName);
+                }
+              : undefined
+          }
           retrying={runRetrying}
         />
       );
@@ -652,7 +657,7 @@ export const MessageRow = memo(function MessageRow({
           busy={retryBusy}
           problem={retryProblem?.text ?? null}
           onRetry={
-            failed.canRetry && !retryProblem?.final
+            owner && failed.canRetry && !retryProblem?.final
               ? () => on.retryTurn(failed.dispatchId, failed.agentName)
               : null
           }

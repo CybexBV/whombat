@@ -1,5 +1,5 @@
 /**
- * Who the viewer is on the open Whombat (Whombat members-channels.md MC-01, MC-32): its owner, or a member the owner
+ * Who the viewer is on the open Whombat (Whombat members-channels.md): its owner, or a member the owner
  * invited, with what they may do with the assistant. The managed root sets it from `me.get` before the app draws; the
  * demo world and a Whombat from before members are their owner's. A member's app shows only Chat with the channels and
  * their own Settings, and asks for nothing of the owner's.

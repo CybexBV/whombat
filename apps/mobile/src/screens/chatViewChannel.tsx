@@ -1,5 +1,5 @@
 /**
- * What a chat view does differently in a channel (Whombat members-channels.md MC-11, MC-21; app members-channels.md):
+ * What a chat view does differently in a channel (Whombat members-channels.md; app members-channels.md):
  * its threads' unread counts and read markers are a channel's (`channels.*`), and the box lists the people of the
  * channels after `@`. Chat and Feedback keep their own.
  */

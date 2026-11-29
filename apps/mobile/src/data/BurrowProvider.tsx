@@ -55,7 +55,7 @@ export interface BurrowProviderProps {
   /** Shown while the bootstrap loads or after it failed. */
   renderState: (state: { error: Error | null; retry: () => void }) => ReactNode;
   /**
-   * A member's (members-channels.md MC-30): their session can't ask for the bootstrap, so it is made from `me.get` and
+   * A member's (members-channels.md): their session can't ask for the bootstrap, so it is made from `me.get` and
    * the channels' people (`memberBootstrap`), cached and given here; undefined while those load.
    */
   member?: { bootstrap: Bootstrap | undefined; error: Error | null; retry: () => void } | null;
@@ -74,7 +74,7 @@ export function BurrowProvider({
   const query = useBootstrap({ params: { burrow: slug } }, member ? { enabled: false } : undefined);
   const bootstrap = member ? (member.bootstrap ? (query.data ?? member.bootstrap) : undefined) : query.data;
   useSubscription(bootstrap?.realtime.topics);
-  // The members of the channels (shared-whombat rooms, MC-10): their messages have their name and face. A Whombat from
+  // The members of the channels (shared-whombat rooms): their messages have their name and face. A Whombat from
   // before members doesn't answer it, and then nobody is added.
   const channelPeople = useChannelPeople(member ? null : slug).data?.people;
 

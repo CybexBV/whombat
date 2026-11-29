@@ -120,7 +120,7 @@ export function useSettingsPagesHere(): SettingsPageId[] {
   const { mode, slug } = useBurrowBase();
   const news = placeNewsShown(useSessionProtocol());
   const screens = useScreensLine() !== null;
-  // People where the Whombat takes members: it answers its channels (members-channels.md MC-02).
+  // People where the Whombat takes members: it answers its channels (members-channels.md).
   const people = useChannels(mode === 'managed' ? slug : null).data !== undefined;
   return useMemo(
     () => phonePagesHere({ managed: mode === 'managed', news, screens, people }),

@@ -1,5 +1,5 @@
 /**
- * The owner's channel sheets on the phone (Whombat members-channels.md MC-10, MC-21): New channel — a name (the first
+ * The owner's channel sheets on the phone (Whombat members-channels.md): New channel — a name (the first
  * one offered as “general”/“algemeen”) and an optional topic — and a channel's settings: its name and topic, whether the
  * assistant answers everything there, and Archive with a confirmation. Refusals say so under the fields.
  */

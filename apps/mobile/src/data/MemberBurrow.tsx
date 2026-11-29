@@ -1,5 +1,5 @@
 /**
- * A member's Whombat on the phone (Whombat members-channels.md MC-30, MC-32): their session can't ask for the bootstrap,
+ * A member's Whombat on the phone (Whombat members-channels.md): their session can't ask for the bootstrap,
  * so it is made from `me.get` and the channels' people (`memberBootstrap`) and kept where the bootstrap is cached, so the
  * shared screens and the live updates read and change it as for the owner. Its query never asks the box: the bootstrap
  * isn't among a member's ops.

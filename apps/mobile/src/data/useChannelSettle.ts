@@ -1,5 +1,5 @@
 /**
- * Settling a channel's thread from the phone (Whombat members-channels.md MC-11): for everyone, changed at once in the
+ * Settling a channel's thread from the phone (Whombat members-channels.md): for everyone, changed at once in the
  * channel's lists (`useSettleChannelThread`) and put back when refused, whose words show as a toast; settling says
  * “Thread settled.” with Undo and the success haptic, as in Chat (`useSettleThread`).
  */

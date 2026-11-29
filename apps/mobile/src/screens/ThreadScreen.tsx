@@ -75,7 +75,7 @@ export function ThreadScreen({ route, navigation }: Props) {
   const owner = role.role === 'owner';
   const rooms = useChatRooms(owner ? slug : null);
   const conversationId = query.data?.conversationId ?? null;
-  // A thread of a channel (members-channels.md MC-11): shared, settled and read as the channel's.
+  // A thread of a channel (members-channels.md): shared, settled and read as the channel's.
   const channel = useChannels(slug).data?.channels.find((c) => c.id === conversationId) ?? null;
   const room = channel ? null : roomOfConversation(rooms, query.data?.conversationId);
   // Whether it can settle now: the room's threads (the list Chat already reads) say whether the agent works on it or it

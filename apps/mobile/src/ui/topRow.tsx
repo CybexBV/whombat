@@ -34,7 +34,7 @@ export function TabTop({
 }) {
   const theme = useTheme();
   const navigation = useAppNavigation();
-  // Places and Search are the owner's: a member has only Chat's channels and their Settings (members-channels.md MC-32).
+  // Places and Search are the owner's: a member has only Chat's channels and their Settings (members-channels.md).
   const owner = useIsOwner();
   const tabRoot = useContext(TabRootContext);
   const tab = owner ? tabRoot : null;

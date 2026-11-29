@@ -1,21 +1,21 @@
 /**
- * Joining a shared Whombat by an invitation on the phone (Whombat members-channels.md MC-02; app members-channels.md):
+ * Joining a shared Whombat by an invitation on the phone (Whombat members-channels.md; app members-channels.md):
  * read where a device link is read (a scanned QR code, a pasted link), over the same enrollment session pinned to the
  * box the link names. First it asks who invites the person to which Whombat (`enroll.invite.check`) and shows it with
  * until when the invitation works; the name field holds the name the owner gave them; Join (`enroll.invite.accept`)
  * lets this phone in as the member, and the member's app opens. A used, withdrawn or expired invitation says so.
  */
-import { type ApplianceSession, sessionOps } from '@whombat/client/session';
+
+import { membersErrorText } from '@whombat/client';
+import { type ApplianceSession, type EnrollInviteCheckOutput, sessionOps } from '@whombat/client/session';
 import { formatDate } from '@whombat/core/text';
 import { useEffect, useState } from 'react';
-import { joinErrorText, joinName } from '../data/invite';
+import { joinName } from '../data/invite';
 import { useI18n, useMobileT } from '../i18n';
 import { deviceTimeZone } from '../lib/time';
 import { Button, Loading } from '../ui/primitives';
 import { PHONE_PLATFORM, phoneLabel } from './env';
 import { ErrorLine, Field, Frame, Note } from './ui';
-
-type InviteCheck = Awaited<ReturnType<typeof sessionOps.inviteCheck>>;
 
 export function InviteJoinScreen({
   session,
@@ -32,7 +32,7 @@ export function InviteJoinScreen({
 }) {
   const { t } = useMobileT();
   const { rawLocale } = useI18n();
-  const [check, setCheck] = useState<InviteCheck | null>(null);
+  const [check, setCheck] = useState<EnrollInviteCheckOutput | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -45,7 +45,7 @@ export function InviteJoinScreen({
         setCheck(out);
         setName(out.name);
       },
-      (e) => live && setRefused(joinErrorText(e, rawLocale)),
+      (e) => live && setRefused(membersErrorText(e, rawLocale)),
     );
     return () => {
       live = false;
@@ -77,7 +77,7 @@ export function InviteJoinScreen({
       });
       onJoined(joined.accountId);
     } catch (e) {
-      setError(joinErrorText(e, rawLocale));
+      setError(membersErrorText(e, rawLocale));
       setBusy(false);
     }
   };

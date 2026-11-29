@@ -1,5 +1,5 @@
 /**
- * The Chat tab's rooms on the phone (Whombat members-channels.md MC-10…MC-12; app members-channels.md): the owner's own
+ * The Chat tab's rooms on the phone (Whombat members-channels.md; app members-channels.md): the owner's own
  * Chat as “Private” first, then the channels by name, then New channel for the owner; a member sees only the channels.
  * Which room shows, the Chat tab's count and what a room's row says to a screen reader. Pure.
  */
@@ -96,7 +96,7 @@ export function roomLabel(room: RoomEntry, locale?: string | null): string {
 }
 
 /**
- * The quiet line under a channel's box (MC-21): when the assistant answers there — when someone mentions it, or every
+ * The quiet line under a channel's box: when the assistant answers there — when someone mentions it, or every
  * message when the channel says so — and, to a member who may only talk, that it doesn't answer them.
  */
 export function channelHint(

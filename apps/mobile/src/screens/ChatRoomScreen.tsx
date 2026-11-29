@@ -15,7 +15,7 @@
  * to need the person, is done or failed (`useJobToasts`).
  */
 
-import { StackActions } from '@react-navigation/native';
+import { type RouteProp, StackActions, useRoute } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
 import { figurePoseAt } from '@whombat/avatars/figures';
 import { channelLabel, chatWords } from '@whombat/client';
@@ -37,6 +37,7 @@ import { useAgentWords, useTheAgentHere } from '../data/useAgent';
 import { useI18n, useMobileT } from '../i18n';
 import { useAppNavigation } from '../navigation/hooks';
 import { ListToggleContext, RestingPageContext, useBeside, usePaneRole } from '../navigation/panes';
+import type { TabParamList } from '../navigation/routes';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import {
@@ -64,7 +65,7 @@ import { ChatView } from './ChatView';
 
 /**
  * The Chat tab; Files is one of Places (phone-shell-final.md), what needs the person the Inbox tab's alone. On a
- * Whombat that takes members (members-channels.md MC-10…MC-12) the rooms run under the title: the owner's own Chat as
+ * Whombat that takes members (members-channels.md) the rooms run under the title: the owner's own Chat as
  * Private first, then the channels, then New channel for the owner; a member has only the channels. A channel opens in
  * the same room body as Chat, with its topic and how many people are on the Whombat under the rooms, and for the owner a
  * button to its settings.
@@ -87,6 +88,14 @@ export function ChatRoomScreen() {
     [role.role, rooms.chat?.unread, channels, rawLocale],
   );
   const [chosen, setChosen] = useState<string | null>(null);
+  // A link to a channel (a push, a notification, a search hit) shows it; the room chosen by hand after it stays.
+  const route = useRoute<RouteProp<TabParamList, 'ChatRoom'>>();
+  const asked = route.params?.room;
+  useEffect(() => {
+    if (!asked) return;
+    setChosen(asked);
+    navigation.setParams({ room: undefined } as never);
+  }, [asked, navigation]);
   const shown = shownRoom(entries, chosen);
   const channel = shown?.kind === 'channel' ? shown.channel : null;
   const [making, setMaking] = useState(false);
@@ -153,7 +162,10 @@ export function ChatRoomScreen() {
       />
       {showsRooms(entries) ? <RoomStrip rooms={entries} shown={shown?.key ?? null} onPick={pick} /> : null}
       {channel ? (
-        <ChannelHead channel={channel} people={people?.filter((p) => p.kind === 'person').length ?? 0} />
+        <ChannelHead
+          channel={channel}
+          people={people?.filter((p) => p.kind === 'person' && !p.removed).length ?? 0}
+        />
       ) : null}
       {channel ? (
         <ChannelBody key={channel.id} channel={channel} />
@@ -428,7 +440,7 @@ export function NewChatScreen({ route }: { route: { params?: { room?: ChatRoom; 
 }
 
 /**
- * A channel's new thread (members-channels.md MC-11, MC-21): the channel's box alone, with the cursor in it, the hint of
+ * A channel's new thread (members-channels.md): the channel's box alone, with the cursor in it, the hint of
  * when the assistant answers under it and `@` listing the people; what is sent opens as its thread in its place.
  */
 function ChannelNewThreadPage({ conversationId }: { conversationId: string }) {

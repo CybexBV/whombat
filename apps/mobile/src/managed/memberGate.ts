@@ -1,5 +1,5 @@
 /**
- * A member's phone asks for nothing of the owner's (Whombat members-channels.md MC-30, MC-32): the session the app uses
+ * A member's phone asks for nothing of the owner's (Whombat members-channels.md): the session the app uses
  * answers an op a member's session doesn't resolve (`MEMBER_SESSION_OPS`) itself, as the box would (`unknown_op`),
  * without sending it. Until `me.get` has said who the viewer is, such an op waits for the answer: the owner's goes out
  * then, a member's is refused. `me.get`, the members' ops and the enrollment channel's go out at once.

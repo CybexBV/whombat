@@ -148,7 +148,7 @@ interface Setup {
   freshness: Freshness;
   /** Messages wait in the outbox: the connection is kept in the background to send them (AP-925). */
   holds: { outbox: boolean };
-  /** A member's phone asks for nothing of the owner's (members-channels.md MC-30): set once `me.get` says who. */
+  /** A member's phone asks for nothing of the owner's (members-channels.md): set once `me.get` says who. */
   gate: RoleGate;
 }
 
@@ -739,7 +739,7 @@ function ManagedBurrow({
         )}
       </Screen>
     );
-  // Who the viewer is there (members-channels.md MC-01): a member's app is Chat with the channels and their Settings.
+  // Who the viewer is there (members-channels.md): a member's app is Chat with the channels and their Settings.
   const role = roleOfMe(me.data, membership?.burrowSlug);
   gate.set(role.role);
   if (!membership) return <FirstBurrow suggestedName={orgName} onCreated={() => void me.refetch()} />;
