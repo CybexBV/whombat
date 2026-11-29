@@ -77,11 +77,8 @@ export function connectionsTabs(
 export function overviewWords(locale?: string | null) {
   const tr = clientTranslator(locale);
   return {
-    lookIntoIt: tr.t('overview.lookIntoIt'),
-    others: (n: number) => tr.tp('home.otherNeedsYouCount', n),
     readingHistory: tr.t('overview.readingHistory'),
     couldntRefresh: (what: string) => tr.t('overview.couldntRefresh', { what }),
-    savedEach: tr.t('overview.savedEach'),
     savedFrom: (when: string) => tr.t('overview.savedFrom', { when }),
     savedUnknown: tr.t('overview.savedUnknown'),
     keepLast: tr.t('overview.keepLast'),
@@ -91,10 +88,7 @@ export function overviewWords(locale?: string | null) {
     tryAgain: tr.t('overview.tryAgain'),
     moreDetail: tr.t('overview.moreDetail'),
     loading: (what: string) => tr.t('overview.loading', { what }),
-    noReadings: tr.t('overview.noReadings'),
-    noReadingsBody: tr.t('overview.noReadingsBody'),
     columns: {
-      server: tr.t('overview.col.server'),
       cpu: tr.t('overview.col.cpu'),
       memory: tr.t('overview.col.memory'),
       storage: tr.t('overview.col.storage'),
@@ -104,11 +98,5 @@ export function overviewWords(locale?: string | null) {
     noSensor: tr.t('overview.noSensor'),
     noSensorValue: '–',
     nothingRunning: tr.t('overview.nothingRunning'),
-    thisWhombat: tr.t('overview.thisWhombat'),
-    addServer: tr.t('overview.addServer'),
-    addConnection: tr.t('overview.addConnection'),
-    everythingRunning: tr.t('overview.everythingRunning'),
-    onThisPage: tr.t('overview.onThisPage'),
-    fromYourChats: tr.t('overview.fromYourChats'),
   };
 }
