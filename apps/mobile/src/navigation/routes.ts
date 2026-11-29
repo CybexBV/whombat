@@ -290,9 +290,10 @@ export type RootStackParamList = {
   /* One Whombat (one-whombat-mobile.md AP-1357, AP-1363) ------------------------------------------------------------ */
   /**
    * A task chat with the viewer's Whombat (ONE-06); `title` shows while it loads. In the Chat shell its address opens the
-   * Chat or Feedback room it now is, and an older task chat as before (chat-channel.md AP-2457).
+   * Chat or Feedback room it now is, and an older task chat as before (chat-channel.md AP-2457). `thread` a reply's
+   * thread, which opens over its room.
    */
-  Chat: { conversationId: string; title?: string; back?: string } & Anchored;
+  Chat: { conversationId: string; title?: string; back?: string; thread?: string } & Anchored;
   /* Chat (Whombat chat-channel.md CHT-22; chat-channel.md AP-2450…) ------------------------------------------------- */
   /** The Feedback room, from Chat's header (CHT-03): `whombat://feedback`. */
   Feedback: undefined;
@@ -476,7 +477,17 @@ export function routeForLink(
       return conversationRoute(link, sidebar);
     case 'message':
       // A reply opens its thread; a top-level message its conversation (in Chat, its own thread). Both open at the
-      // message (MX-03): a mention push, an inbox row, a search result or a copied link lands on it.
+      // message (MX-03): a mention push, an inbox row, a search result or a copied link lands on it. A reply in a
+      // channel or a task chat goes through its chat's address, so its room is the one under the thread.
+      if (link.threadRootId && link.in.type === 'chat')
+        return {
+          name: 'Chat',
+          params: {
+            conversationId: link.in.id,
+            thread: link.threadRootId,
+            ...(link.messageId !== link.threadRootId ? anchorParam(link.messageId) : {}),
+          },
+        };
       return link.threadRootId
         ? {
             name: 'Thread',

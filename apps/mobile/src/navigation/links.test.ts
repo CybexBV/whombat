@@ -259,7 +259,7 @@ describe('a task chat’s links (feedback-chat.md AP-1836)', () => {
     expect(routeForLink(chat, null)).toEqual({ name: 'Chat', params: { conversationId: chat.id } });
   });
 
-  it('open a report in a feedback chat at its message, and its assessment in the report’s thread', () => {
+  it('open a report in a feedback chat at its message, and its assessment in the report’s thread over its room', () => {
     expect(routeForLink({ type: 'message', in: chat, messageId: 'msg_report' }, null)).toEqual({
       name: 'Chat',
       params: { conversationId: chat.id, anchor: 'msg_report' },
@@ -271,9 +271,16 @@ describe('a task chat’s links (feedback-chat.md AP-1836)', () => {
         'Connections',
       ),
     ).toEqual({
-      name: 'Thread',
-      params: { messageId: 'msg_report', back: 'Connections', anchor: 'msg_answer' },
+      name: 'Chat',
+      params: { conversationId: chat.id, thread: 'msg_report', anchor: 'msg_answer' },
     });
+  });
+
+  it('open a reply in a channel through the channel, so it is the room under the thread', () => {
+    const channel = { type: 'chat' as const, id: 'cnv_general' };
+    expect(
+      routeForLink({ type: 'message', in: channel, messageId: 'msg_root', threadRootId: 'msg_root' }, null),
+    ).toEqual({ name: 'Chat', params: { conversationId: channel.id, thread: 'msg_root' } });
   });
 });
 
