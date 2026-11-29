@@ -46,7 +46,7 @@ import { createCanvas } from '../commands/content';
 import { sendMessage } from '../commands/messages';
 import { createPlan, createPlanCanvas, updatePlanByAgent } from '../commands/plans';
 import { mergePr, reviewPr } from '../commands/prs';
-import type { CommandDef, CommitOptions, CommitResult } from '../commit/types';
+import type { CommandDef, CommitOptions, CommitResult, OnBehalfOf } from '../commit/types';
 import { connectionAddTool } from '../connections/ask';
 import { connectionLookTool } from '../connections/look';
 import { CONNECTION_TOOL_HANDLERS } from '../connections/tools';
@@ -95,7 +95,7 @@ import { checkoutBlocker, startRunRefusalText } from '../runtime/checkout-access
 import { completionEvidence } from '../runtime/completion-evidence';
 import { type DispatchRow, dispatchCheckout } from '../runtime/context';
 import { forOutsiders, forPersonTurn } from '../runtime/outsiders-view';
-import { outsidersTurn } from '../runtime/person';
+import { dispatchPerson, outsidersTurn } from '../runtime/person';
 import { scheduleTool } from '../schedules/tool';
 import type { Services } from '../services';
 import { SETTINGS_TOOL_HANDLERS } from '../settings/tools';
@@ -116,8 +116,11 @@ export interface ToolContext {
   agentId: string;
   burrowId: string;
   dispatch: DispatchRow;
-  /** "Mara in #billing-v2": who the dispatch's work is for (ON BEHALF OF in the log). */
-  onBehalfOf: { text?: string; principalId?: string };
+  /**
+   * "Mara in #billing-v2": who asked, and the person whose standing the work has (`principalId`). A member's turn is the
+   * owner's, so `principalId` is the owner's and `askedById` names the member.
+   */
+  onBehalfOf: OnBehalfOf;
 }
 
 type Input<N extends McpToolName> = z.output<(typeof MCP_TOOLS)[N]['input']>;
@@ -798,11 +801,11 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
   },
 };
 
-/** ON BEHALF OF for everything a dispatch does: whoever asked, and where ("Mara in #billing-v2"). */
-export async function onBehalfOf(
-  services: Services,
-  dispatch: DispatchRow,
-): Promise<{ text?: string; principalId?: string }> {
+/**
+ * ON BEHALF OF for everything a dispatch does: whoever asked, and where ("Mara in #billing-v2"). A member's ask is still
+ * the owner's turn: it uses the owner's connections and standing, and only the words and `askedById` name the member.
+ */
+export async function onBehalfOf(services: Services, dispatch: DispatchRow): Promise<OnBehalfOf> {
   const db = services.db;
   let principalId: string | null = null;
   let conversationId = dispatch.conversationId;
@@ -836,7 +839,12 @@ export async function onBehalfOf(
       : conversation.taskKey
         ? (conversation.chatTitle ?? conversationLabel(conversation))
         : 'Chat';
-  return { text: where ? `${shortName(who)} in ${where}` : shortName(who), principalId: who.id };
+  const text = where ? `${shortName(who)} in ${where}` : shortName(who);
+  if (who.memberAccess !== null) {
+    const person = await dispatchPerson(db, dispatch);
+    if (person && person.id !== who.id) return { text, principalId: person.id, askedById: who.id };
+  }
+  return { text, principalId: who.id };
 }
 
 export function isToolName(name: string): name is McpToolName {

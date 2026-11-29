@@ -126,7 +126,7 @@ export interface ApplyContext extends TxSession {
   requirement: KeyRequirement | null;
   /** Set when an approved request is being executed. */
   approvalId: string | null;
-  onBehalfOf: { text?: string; principalId?: string };
+  onBehalfOf: OnBehalfOf;
   /** Signed event by the actor. */
   emit(fields: EmitFields): Promise<SignedEvent>;
 }
@@ -145,11 +145,21 @@ export function defineCommand<S extends z.ZodType, R>(def: CommandDef<S, R>): Co
   return def;
 }
 
+/**
+ * Who a commit is for: the words for the log ("Mara in #billing-v2") and the person whose standing it has. When a member
+ * asked for the owner's turn, `principalId` is the owner and `askedById` the member.
+ */
+export interface OnBehalfOf {
+  text?: string;
+  principalId?: string;
+  askedById?: string;
+}
+
 export interface CommitOptions {
   burrowId: string;
   actorId: string;
   now?: Date;
-  onBehalfOf?: { text?: string; principalId?: string };
+  onBehalfOf?: OnBehalfOf;
   /** Executing an approved request: an `ask` decision counts as allowed (a `deny` still blocks). */
   approvalId?: string;
 }

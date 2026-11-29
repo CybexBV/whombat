@@ -52,6 +52,7 @@ import type {
   CommitResult,
   CompletionHook,
   EmitFields,
+  OnBehalfOf,
   PostCommitHook,
   PublishOptions,
   TxSession,
@@ -269,7 +270,7 @@ export class Pipeline {
         : null;
       let decision: Decision | null = null;
       if (requirement) {
-        // In a capped turn (members-channels.md MC-23) the grants a command hands in ask too, as the stored ones do.
+        // In a capped turn the grants a command hands in ask too, as the stored ones do.
         const given = requirement.grants && cappedNow() ? capGrants(requirement.grants) : requirement.grants;
         const grants = actor.kind === 'agent' ? (given ?? (await loadGrants(tx, actor.id))) : [];
         decision = decide(engineActor(actor), grants, requirement.keyId, requirement.scope);
@@ -422,10 +423,12 @@ export class Pipeline {
 /** How long outbox rows are kept (SV-05). */
 export const OUTBOX_KEEP_MS = 24 * 3600_000;
 
-function behalf(onBehalfOf: { text?: string; principalId?: string }): Partial<EmitFields> {
+/** The log names who asked: the member when a member asked for the owner's turn. */
+function behalf(onBehalfOf: OnBehalfOf): Partial<EmitFields> {
   const out: Partial<EmitFields> = {};
   if (onBehalfOf.text) out.onBehalfOf = onBehalfOf.text;
-  if (onBehalfOf.principalId) out.onBehalfOfId = onBehalfOf.principalId;
+  const id = onBehalfOf.askedById ?? onBehalfOf.principalId;
+  if (id) out.onBehalfOfId = id;
   return out;
 }
 
@@ -441,7 +444,7 @@ export interface ContextParts {
   decision: Decision | null;
   requirement: ApplyContext['requirement'];
   approvalId: string | null;
-  onBehalfOf: { text?: string; principalId?: string };
+  onBehalfOf: OnBehalfOf;
 }
 
 /** Binds a session to an actor: `emit` signs as the actor, at `now`, on behalf of whoever the call is for. */

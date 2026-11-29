@@ -55,8 +55,9 @@ import { publishRun } from './runs';
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+/** The name of who asked: the member, when a member asked for the owner's turn. */
 async function onBehalfName(ctx: ApplyContext): Promise<string | null> {
-  const id = ctx.onBehalfOf.principalId;
+  const id = ctx.onBehalfOf.askedById ?? ctx.onBehalfOf.principalId;
   if (!id) return null;
   const row = await loadPrincipalRow(ctx.tx, id);
   return row ? shortName(row) : null;

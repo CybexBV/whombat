@@ -25,7 +25,7 @@ import {
 } from '@whombat/core';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { applyContext, toJsonObject } from '../commit/pipeline';
-import type { ApplyContext, BurrowRow, KeyRequirement, TxSession } from '../commit/types';
+import type { ApplyContext, BurrowRow, KeyRequirement, OnBehalfOf, TxSession } from '../commit/types';
 import {
   approvals,
   conversations,
@@ -380,7 +380,7 @@ export async function createAskApproval(
     requirement: KeyRequirement;
     command: DeferredCommand;
     at: string;
-    onBehalfOf: { text?: string; principalId?: string };
+    onBehalfOf: OnBehalfOf;
   },
 ): Promise<{ approval: Approval; eventId: string }> {
   const { burrow, actor, decision, requirement } = args;

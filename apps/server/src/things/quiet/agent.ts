@@ -22,23 +22,24 @@ import type { WatchUndo } from './commands';
 import { setThingWatch, thingWatch } from './service';
 import type { WireWatch } from './wire';
 
-/** What the assistant hears when it switches a check without the person having said so in this turn. */
 /**
  * Whether the turn's request is the person's own word, which changes what Whombat watches: their own message, or one
- * of a member who may give the assistant work (their turn isn't capped), as the owner's would.
+ * of a member who may give the assistant work (their turn isn't capped), as the owner's would. Who asked is the point
+ * here, so a member's ask is read as theirs, not as the owner's turn it runs in.
  */
 export async function personsWord(
   ctx: Pick<ToolContext, 'services' | 'burrowId' | 'dispatch' | 'onBehalfOf'>,
   person: Pick<PrincipalRow, 'id'>,
 ): Promise<boolean> {
-  const by = ctx.onBehalfOf.principalId;
+  if (ctx.dispatch.capped) return false;
+  const by = ctx.dispatch.askedById ?? ctx.onBehalfOf.askedById ?? ctx.onBehalfOf.principalId;
   if (!by) return false;
   if (by === person.id) return true;
-  if (ctx.dispatch.capped || ctx.dispatch.askedById !== by) return false;
   const standing = await standingIn(ctx.services.db, ctx.burrowId, by);
   return standing?.role === 'member' && standing.access === 'work';
 }
 
+/** What the assistant hears when it switches a check without the person having said so in this turn. */
 export const ASK_FIRST_TEXT =
   'Only the person switches off what Whombat watches. Ask them first, or offer it as your step; once they say so in this conversation, call watch_checks again.';
 
