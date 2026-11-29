@@ -1934,19 +1934,21 @@ Setup and operation: `docs/github.md`.
   connections that stopped or have a watched problem, devices that don't answer, automations whose latest run failed
   and the servers' heads-ups — each item once, about its server, connection or device with the assistant's research on
   it, in a group decided by who has to act (core's `needsYouGroupOf`: needs you, the assistant's on it, heads-ups,
-  quiet; the apps split quiet into Later and Settled by the item's state). An item leaves when its cause is gone, not
-  by a timer. A question is one item per thread, the newest (picked in the database), titled by its last question (core
-  `questionTitle`), with the assistant's suggested answers on it (`replies`), which the apps send as the person's
-  message where it was asked (its thread, or a task chat itself); one unanswered for a week waits in Later. The sources
+  quiet; the apps split quiet into Later and Settled by the item's state). An item leaves when its cause is gone;
+  nothing leaves by a timer while it still needs the person. A question is one item per thread, the newest (picked in
+  the database), titled by its last question (core `questionTitle`), with the assistant's suggested answers on it
+  (`replies`), which the apps send as the person's message where it was asked (its thread, or a task chat itself),
+  naming the question (`question` on `messages.send`): the Whombat posts it only while that question still waits there
+  (`home/question-answer.ts`, in the same commit). One unanswered for a week waits in Later; after a month it leaves. The sources
   read what the person marked before their own limits, and the whole list is grouped before it is cut at 300
   (`needsYouListAll`); `summary.needsYou` counts all of the first group, the count every place shows, the group's
   header included; the apps say how many more there are
   than the list holds, and that a source couldn't be read (`needsYouUnchecked`). The desk screen's pill leaves out what
   the list doesn't count (heads-ups, what the assistant is on). Settle (`needsYou.ignore`) is the shared Ignore of the
-  line behind the item (the exact line the app sends, `line`), until it happens again, or the person's own; each
-  quieted line of a connection that is still there is its own row under Settled (a line held by a quiet window or a
-  cause is not). Remind me tomorrow and Bring it back are the
-  person's own. *Ask {assistant} to handle it* is `looks.handle` on the
+  line behind the item (the exact line the app sends, `line`, from the item's `watch` or, for a sign-in, its `line`),
+  until it happens again, or the person's own; each quieted line of a connection that is still there is its own row
+  under Settled (a line held by a quiet window or a cause is not). Remind me tomorrow is the person's own; Bring it back
+  takes back the named line's Ignore, or else the person's own mark on the item. *Ask {assistant} to handle it* is `looks.handle` on the
   item's thing, else a question in the newest thread about it (`chats.start` with `reuseThread`); *Talk to
   {assistant} about it* (`needsYou.discuss`) starts a thread the assistant opens with the item's words, read from the
   person's Inbox, without a turn. `needsYou` and `watch.list` answer as before for an older app.
