@@ -7,7 +7,9 @@ import { expect, type Page } from '@playwright/test';
 /** The fake world's community box (its device id there). */
 export const COMMUNITY = 'dev_2CMTY8WB';
 
-export function fake<T>(page: Page, fn: string, ...args: unknown[]): Promise<T> {
+/** Runs `fn` against the fake world in the page, once the page has made it (not yet right after a `goto`). */
+export async function fake<T>(page: Page, fn: string, ...args: unknown[]): Promise<T> {
+  await page.waitForFunction(() => '__WHOMBAT_FAKE__' in window);
   return page.evaluate(
     ([name, rest]) => {
       const faults = (window as unknown as { __WHOMBAT_FAKE__: Record<string, (...a: unknown[]) => unknown> })

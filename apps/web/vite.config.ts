@@ -251,6 +251,10 @@ export default defineConfig(({ mode, command }) => {
       rolldownOptions: {
         output: {
           codeSplitting: CODE_SPLITTING,
+          // Merging small shared groups can leave two chunks importing each other with no loop in the source, and
+          // then a module can run before one it reads from: a blank page (`styles` still undefined). Rolldown then
+          // keeps every module running in source order, for about 4% more gzip (docs/app/decisions/web-efficiency.md).
+          strictExecutionOrder: true,
           // Shared chunks are named after every screen that uses them; `shared-<hash>` is enough.
           chunkFileNames: (chunk) => `assets/${sharedName(chunk.name) ?? '[name]'}-[hash].js`,
           assetFileNames: (asset) => `assets/${sharedName(asset.names[0]) ?? '[name]'}-[hash][extname]`,
