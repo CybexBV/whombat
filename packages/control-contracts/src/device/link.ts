@@ -35,11 +35,11 @@ export type LinkPending = z.infer<typeof LinkPending>;
  * A box's Link state as control answers it. `since`: when it took this state. `pending` only in `starting` (absent
  * once the code expired: the box asks again with `link.begin`); `waitingForAddress` in `starting` when the person
  * confirmed but the day's new labels ran out (“Waiting for an address”); `graceEndsAt` only in `grace`;
- * `trialEndsAt` while the free month runs without a card that carries it on; `label` once control gave the box its address (the manager then registers
- * it with `address.register`); `email` the account's, once linked. Since 4.16: `host`, the box's live host as control
- * has it (the manager serves that one); `zone`, where control gives names now (a box at a host under an old zone moves
- * with `address.rename` of its own label); `leaving`, the earlier address while it still works. Every member but
- * `state` and `since` is optional.
+ * `trialEndsAt` while the free month runs without a card that carries it on; `label` once control gave the box its
+ * address (the manager then registers it with `address.register`); `email` the account's, once linked. Since 4.16:
+ * `host`, the box's live host as control has it (the manager serves that one); `zone`, where control gives names now
+ * (a box at a host under an old zone moves with `address.rename` of its own label); `leaving`, the earlier address
+ * while it still works. Every member but `state` and `since` is optional.
  */
 /**
  * Sent by a manager that takes chosen names and hosts under `whombat.app` (4.16), with `link.begin` and every

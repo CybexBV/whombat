@@ -107,7 +107,7 @@ export async function publishShare(
   const commit = { burrowId, actorId };
   try {
     const port = sharePortOf(services);
-    if (!port) throw new ApiError('unavailable', SHARE_WORDS.noCloud);
+    if (!port) throw new ApiError('unavailable', SHARE_WORDS.noServers);
     const [conv] = await services.db
       .select({ dmPersonId: conversations.dmPersonId })
       .from(conversations)

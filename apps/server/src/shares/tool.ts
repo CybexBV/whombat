@@ -23,7 +23,7 @@ export async function shareLinkTool(ctx: ToolContext, input: ShareLinkInput): Pr
   const turn = await ownTurn(services.db, ctx);
   if (!turn || turn.conversation.dmPersonId !== turn.person.id)
     return fail('not_here', 'Only a thread of the person’s own Chat can be shared, in a turn for them.');
-  if (!sharePortOf(services)) return fail('unavailable', SHARE_WORDS.noCloud);
+  if (!sharePortOf(services)) return fail('unavailable', SHARE_WORDS.noServers);
   let rootId = input.thread ?? ctx.dispatch.threadRootId ?? null;
   if (!rootId && ctx.dispatch.messageId) {
     const [m] = await services.db

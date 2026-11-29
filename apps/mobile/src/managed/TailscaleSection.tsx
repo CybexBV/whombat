@@ -112,7 +112,7 @@ export function TailscaleSection({ here, second = false }: { here: TailscaleHere
           main ? (
             <Button
               label={label(main, rawLocale)}
-              variant={main === 'turn_off' || second ? 'secondary' : 'primary'}
+              variant={main === 'turn_off' || (second && main === 'turn_on') ? 'secondary' : 'primary'}
               disabled={busy}
               onPress={() => act(main)}
               style={{ paddingHorizontal: 14 }}

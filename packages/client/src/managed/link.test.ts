@@ -1,4 +1,9 @@
-import { LINK_PRICE_TEXT, LINK_PRICE_YEAR_TEXT } from '@whombat/protocol';
+import {
+  LINK_PRICE_CENTS,
+  LINK_PRICE_TEXT,
+  LINK_PRICE_YEAR_CENTS,
+  LINK_PRICE_YEAR_TEXT,
+} from '@whombat/protocol';
 import { describe, expect, it } from 'vitest';
 import {
   ControlError,
@@ -171,6 +176,10 @@ describe('the price, the year and free time (one-environment.md)', () => {
     expect(T.price).toContain(LINK_PRICE_TEXT);
     expect(T.price).toContain(LINK_PRICE_YEAR_TEXT);
     expect(T.paidYear).toContain(LINK_PRICE_YEAR_TEXT);
+  });
+  it('“2 months free” on the year is what twelve months cost more', () => {
+    expect((12 * LINK_PRICE_CENTS - LINK_PRICE_YEAR_CENTS) / LINK_PRICE_CENTS).toBe(2);
+    expect(T.yearChoice).toContain('2 months free');
   });
   it('free time and codes in plain words; the plan line carries free time, the discount line only what it doesn’t', () => {
     const until = DEC18;

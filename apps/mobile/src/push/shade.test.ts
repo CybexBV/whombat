@@ -89,6 +89,10 @@ describe('read in the app, gone from the shade (MN-04)', () => {
       'whombat.push:ref_gone',
     ]);
     expect(refsToResolve(shade, targets)).toEqual(['ref_unknown']);
+    // Control's offline alert names no row on any Whombat: never asked about.
+    expect(refsToResolve([...shade, { ...pushed('ref_offline'), kind: 'generic' }], targets)).toEqual([
+      'ref_unknown',
+    ]);
   });
 
   it('a NEEDS YOU push goes once its approval is decided, read or not', () => {
