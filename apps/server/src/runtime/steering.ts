@@ -35,6 +35,7 @@ import type { Db, Tx } from '../db/client';
 import { dispatches, messages, principals } from '../db/schema/index';
 import { ownTurnMessages } from '../domain/agent-brief';
 import { enqueueInSession } from '../domain/dispatch';
+import { standingCaps, standingIn, standingWakes } from '../domain/people-on-whombat';
 import { dispatchAttachments } from '../files/dispatch';
 import { loadMessages } from '../read/messages';
 import type { Services } from '../services';
@@ -87,6 +88,20 @@ function sameAsking(turn: Pick<Turn, 'capped' | 'askedById'>) {
     eq(dispatches.capped, turn.capped),
     turn.askedById ? eq(dispatches.askedById, turn.askedById) : isNull(dispatches.askedById),
   );
+}
+
+/**
+ * Whether the person who asked for a running turn still asks as it does: they may still ask the assistant, and a turn
+ * that isn't capped isn't for one who may now only ask. Otherwise nothing more joins it: their follow-up waits for its
+ * own claim, which runs it capped or cancels it.
+ */
+async function askerStillFits(
+  db: Db | Tx,
+  turn: Pick<DispatchRow, 'burrowId' | 'askedById' | 'capped'>,
+): Promise<boolean> {
+  if (!turn.askedById) return true;
+  const standing = await standingIn(db, turn.burrowId, turn.askedById);
+  return standingWakes(standing) && (turn.capped || !standingCaps(standing));
 }
 
 /** Whether a turn takes follow-ups (SX-07): a person's chat or run turn of a person's kind. */
@@ -183,7 +198,7 @@ export class FollowUps {
           .select()
           .from(dispatches)
           .where(and(eq(dispatches.id, queuedId), followUpsOf(turn)));
-        if (!queued) return null;
+        if (!queued || !(await askerStillFits(tx, turn))) return null;
         const carried = await this.#carried(tx, turn, queued);
         if (!carried) return null;
         const [row] = await tx
@@ -229,7 +244,7 @@ export class FollowUps {
       .from(dispatches)
       .where(followUpsOf(turn))
       .orderBy(asc(dispatches.createdAt), asc(dispatches.id));
-    if (!queued.length || !(await this.#takesThem(turn))) {
+    if (!queued.length || !(await this.#takesThem(turn)) || !(await askerStillFits(db, turn))) {
       this.forget(turn.id);
       return [];
     }

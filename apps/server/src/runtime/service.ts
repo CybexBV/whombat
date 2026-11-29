@@ -634,13 +634,15 @@ export class RunnerRuntime {
         // TE-12).
         // A Whombat Feedback assessment always starts a fresh session (feedback.md FB-21), even on its retry.
         // A Looks ahead check never resumes an earlier attempt's session either (looks-ahead.md).
+        // A turn capped only now never resumes the session it had before: that one began with more than it may do.
+        const keptSession = d.providerSessionId && capped === d.capped ? d.providerSessionId : null;
         const session =
           d.trigger === 'feedback' || quietTurn(d.trigger)
             ? null
-            : d.providerSessionId
-              ? { providerSessionId: d.providerSessionId }
+            : keptSession
+              ? { providerSessionId: keptSession }
               : d.runId
-                ? await previousSessionForRun(this.services, d.runId, d.id)
+                ? await previousSessionForRun(this.services, d.runId, d.id, capped)
                 : null;
         const [claimed] = await tx
           .update(dispatches)
@@ -690,7 +692,8 @@ export class RunnerRuntime {
       () => null,
     );
     return this.services.pipeline.transactAccount(async (tx) => {
-      const session = await chooseSession(tx, queued, served);
+      // Capped as it was claimed: who asked may have been allowed less since it was queued.
+      const session = await chooseSession(tx, { ...queued, capped: claimed.capped }, served);
       if (!session && !served) return claimed;
       const [updated] = await tx
         .update(dispatches)

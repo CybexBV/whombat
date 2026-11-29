@@ -6,19 +6,27 @@
  * entries and claims are read and written in the database, and the rules run where they hold in production.
  */
 import { hermesPolicy } from '@whombat/agent-runtime';
-import { DispatchContext, newId } from '@whombat/core';
+import { DispatchContext, MCP_TOOLS, newId } from '@whombat/core';
 import { and, eq, inArray } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { turnKeysFor } from '../agent-commands/keys';
 import { RUNNER, runnerCall } from '../agent-commands/testing';
+import { listForTurn } from '../browser/kept-sites';
 import { createChannel } from '../channels/commands';
 import { addTestMember } from '../channels/testing';
 import { decideApproval } from '../commands/approvals';
 import { deleteMessage, editMessage } from '../commands/message-edits';
 import { requestMore, sendMessage } from '../commands/messages';
 import { defineCommand } from '../commit/types';
-import { approvals, commandAllowances, dispatches, messages, principals } from '../db/schema/index';
+import {
+  approvals,
+  commandAllowances,
+  commandPasses,
+  dispatches,
+  messages,
+  principals,
+} from '../db/schema/index';
 import { callTool, mcpToolList } from '../mcp/server';
 import { IDS } from '../seed/test-world';
 import { grantKey } from '../test/grants';
@@ -28,6 +36,7 @@ import { createVaultEntry } from '../vault/commands';
 import { ASKER_GONE } from './asker';
 import { buildDispatchContext } from './context';
 import { dispatchScopeOf, runInDispatchScope } from './dispatch-scope';
+import { retryDispatch } from './failure';
 import { FollowUps } from './steering';
 
 const t = useTestServer({ seed: true, app: true });
@@ -72,6 +81,29 @@ async function settleQueued() {
     .where(inArray(dispatches.state, ['queued', 'claimed', 'running']));
 }
 
+/** Holds a queued turn as a runner running it. */
+async function hold(id: string) {
+  const [row] = await t.services.db
+    .update(dispatches)
+    .set({ state: 'running', runnerId: RUNNER, attempts: 1, claimedAt: t.services.clock() })
+    .where(eq(dispatches.id, id))
+    .returning();
+  if (!row) throw new Error('not running');
+  return row;
+}
+
+/** Ends a turn as failed for good (its last attempt), the way its runner reports it. */
+async function fail(id: string, failure: { code: 'provider' } | { code: 'usage_limit'; resetsAt: string }) {
+  await hold(id);
+  await t.services.db.update(dispatches).set({ attempts: 9 }).where(eq(dispatches.id, id));
+  await t.services.runtime.finalize(id, { outcome: 'failed', error: 'it broke', failure });
+}
+
+const retriesOf = (id: string) => t.services.db.select().from(dispatches).where(eq(dispatches.retryOfId, id));
+
+const setAccess = (id: string, set: Partial<typeof principals.$inferInsert>) =>
+  t.services.db.update(principals).set(set).where(eq(principals.id, id));
+
 beforeAll(async () => {
   ask = await addTestMember(t, 'Noor', 'ask', IDS.mara);
   talk = await addTestMember(t, 'Tess', 'talk', IDS.mara);
@@ -107,6 +139,119 @@ describe('who claims a turn a member asked for', () => {
       .from(messages)
       .where(and(eq(messages.conversationId, channelId), eq(messages.threadRootId, second.messageId ?? '')));
     expect(said).toEqual([]);
+  });
+});
+
+describe('what a member’s turn leads to, asked again', () => {
+  it('a retry and a turn queued again after a usage limit stay capped; none for a member gone', async () => {
+    await settleQueued();
+    const limited = await turnFor(await post(ask, '@Dusty how full are the disks?'));
+    await fail(limited.id, {
+      code: 'usage_limit',
+      resetsAt: new Date(t.services.clock().getTime() + 3600_000).toISOString(),
+    });
+    expect(await retriesOf(limited.id)).toEqual([expect.objectContaining({ capped: true, askedById: ask })]);
+
+    const broke = await turnFor(await post(ask, '@Dusty and the backups?'));
+    await fail(broke.id, { code: 'provider' });
+    const retried = await t.commit(IDS.mara, retryDispatch, { dispatchId: broke.id });
+    if (retried.status !== 'ok') throw new Error('not retried');
+    const [again] = await t.services.db
+      .select()
+      .from(dispatches)
+      .where(eq(dispatches.id, retried.result.dispatchId));
+    expect(again).toMatchObject({ capped: true, askedById: ask });
+
+    const rik = await addTestMember(t, 'Rik', 'work', IDS.mara);
+    await settleQueued();
+    const gone = await turnFor(await post(rik, '@Dusty draft the notes'));
+    const goneToo = await turnFor(await post(rik, '@Dusty and the agenda'));
+    await setAccess(rik, { memberRemovedAt: t.services.clock() });
+    await fail(gone.id, {
+      code: 'usage_limit',
+      resetsAt: new Date(t.services.clock().getTime() + 3600_000).toISOString(),
+    });
+    expect(await retriesOf(gone.id)).toEqual([]);
+    await fail(goneToo.id, { code: 'provider' });
+    const refused = await t
+      .commit(IDS.mara, retryDispatch, { dispatchId: goneToo.id })
+      .catch((err: unknown) => err);
+    expect(refused).toMatchObject({ code: 'conflict' });
+    expect(await retriesOf(goneToo.id)).toEqual([]);
+  });
+
+  it('a follow-up joins a running turn only while its asker still asks as that turn does', async () => {
+    const vera = await addTestMember(t, 'Vera', 'work', IDS.mara);
+    await settleQueued();
+    const root = await post(vera, '@Dusty sort the invoices');
+    const running = await hold((await turnFor(root)).id);
+    const next = await post(vera, '@Dusty and the receipts', root);
+    const followUps = new FollowUps(t.services);
+    expect((await followUps.beat(running, [])).map((o) => o.messageId)).toEqual([next]);
+    await setAccess(vera, { memberAccess: 'ask' });
+    const queued = await turnFor(next);
+    expect(await followUps.beat(running, [queued.id])).toEqual([]);
+    expect((await turnFor(next)).state).toBe('queued');
+    // It runs as a capped turn of its own.
+    await t.services.db
+      .update(dispatches)
+      .set({ state: 'done', finishedAt: t.services.clock() })
+      .where(eq(dispatches.id, running.id));
+    expect(await t.services.runtime.claimOne(RUNNER, ['claude'])).toMatchObject({
+      id: queued.id,
+      capped: true,
+    });
+  });
+
+  it('a turn capped only at its claim resumes no session its asker had while they could work', async () => {
+    const wes = await addTestMember(t, 'Wes', 'work', IDS.mara);
+    await settleQueued();
+    const served = Object.keys(MCP_TOOLS);
+    const root = await post(wes, '@Dusty check the invoices');
+    const first = await turnFor(root);
+    await t.services.db
+      .update(dispatches)
+      .set({
+        state: 'done',
+        finishedAt: t.services.clock(),
+        providerSessionId: 'hermes:wes-work',
+        servedTools: served,
+      })
+      .where(eq(dispatches.id, first.id));
+    // While Wes may work, the next turn in the thread resumes the session.
+    await post(wes, '@Dusty and the unpaid ones', root);
+    const resumed = await t.services.runtime.claimOne(RUNNER, ['claude']);
+    expect(resumed).toMatchObject({ capped: false, providerSessionId: 'hermes:wes-work' });
+    await t.services.db
+      .update(dispatches)
+      .set({ state: 'done', finishedAt: t.services.clock(), servedTools: served })
+      .where(eq(dispatches.id, resumed?.id ?? ''));
+    await post(wes, '@Dusty and the paid ones', root);
+    await setAccess(wes, { memberAccess: 'ask' });
+    const capped = await t.services.runtime.claimOne(RUNNER, ['claude']);
+    expect(capped).toMatchObject({ capped: true });
+    expect(capped?.providerSessionId ?? null).not.toBe('hermes:wes-work');
+  });
+
+  it('More detail on a capped turn’s reply stays capped, even when the owner asks', async () => {
+    await settleQueued();
+    const turn = await turnFor(await post(ask, '@Dusty what changed this week?'));
+    const res = await runInDispatchScope(dispatchScopeOf(turn), () =>
+      t.commit(IDS.dusty, sendMessage, {
+        conversationId: channelId,
+        threadRootId: turn.threadRootId ?? undefined,
+        text: 'Two servers were updated.',
+        more: 'Which ones and when',
+      }),
+    );
+    if (res.status !== 'ok') throw new Error('not posted');
+    const short = res.result.id as string;
+    expect((await t.commit(IDS.mara, requestMore, { messageId: short })).status).toBe('ok');
+    const [more] = await t.services.db
+      .select()
+      .from(dispatches)
+      .where(and(eq(dispatches.messageId, short), eq(dispatches.trigger, 'expand')));
+    expect(more).toMatchObject({ capped: true, askedById: ask });
   });
 });
 
@@ -271,6 +416,32 @@ describe('a capped turn’s tools, Vault and policy', () => {
   });
 });
 
+describe('a capped turn’s browser and replies', () => {
+  it('has no browser and keeps no site, even when the assistant may browse', async () => {
+    await grantKey(t, IDS.dusty, 'browser.use', 'can');
+    const capped = await turnFor(await post(ask, '@Dusty look at our status page'));
+    expect(DispatchContext.parse(await buildDispatchContext(t.services, capped)).browser ?? null).toBeNull();
+    expect(await listForTurn(t.services, capped).catch((err: unknown) => err)).toMatchObject({
+      code: 'forbidden',
+    });
+    const own = await turnFor(await post(IDS.mara, '@Dusty look at our status page'));
+    expect(DispatchContext.parse(await buildDispatchContext(t.services, own)).browser).toBeTruthy();
+  });
+
+  it('replies only in its own thread', async () => {
+    const other = await post(IDS.mara, 'Lunch plans');
+    const turn = await turnFor(await post(ask, '@Dusty when is the backup?'));
+    const auth = { agentId: IDS.dusty, burrowId: t.burrowId, dispatchId: turn.id };
+    const elsewhere = await callTool(t.services, auth, 'reply_in_thread', { messageId: other, text: 'Hi' });
+    expect(elsewhere.isError).toBe(true);
+    const own = await callTool(t.services, auth, 'reply_in_thread', {
+      messageId: turn.threadRootId ?? '',
+      text: 'At two.',
+    });
+    expect(own.isError).not.toBe(true);
+  });
+});
+
 describe('a capped turn’s commands', () => {
   it('asks the owner for every command it may run, whatever was allowed before', async () => {
     await grantKey(t, IDS.dusty, 'deploy', 'ask');
@@ -300,12 +471,6 @@ describe('a capped turn’s commands', () => {
           reason: 'Ship the fix',
         },
       );
-    const hold = async (id: string) => {
-      await t.services.db
-        .update(dispatches)
-        .set({ state: 'running', runnerId: RUNNER, attempts: 1, claimedAt: t.services.clock() })
-        .where(eq(dispatches.id, id));
-    };
     await settleQueued();
     const capped = await turnFor(await post(ask, '@Dusty publish it'));
     await hold(capped.id);
@@ -314,6 +479,61 @@ describe('a capped turn’s commands', () => {
     const own = await turnFor(await post(IDS.mara, '@Dusty publish it'));
     await hold(own.id);
     expect((await authorize(own.id)).body).toMatchObject({ outcome: 'run' });
+  });
+
+  it('binds a yes to the turn that asked, and lets it run that command once, whatever scope was picked', async () => {
+    await grantKey(t, IDS.dusty, 'deploy', 'ask');
+    const authorize = (dispatchId: string) =>
+      runnerCall(
+        t,
+        'POST',
+        '/commands/authorize',
+        {},
+        {
+          dispatchId,
+          attempt: 1,
+          runnerId: RUNNER,
+          command: 'npm publish --tag next',
+          category: 'deploy',
+          target: null,
+          reason: 'Ship the fix',
+        },
+      );
+    const wait = (dispatchId: string, approvalId: string) =>
+      runnerCall(t, 'GET', '/commands/authorize/:approvalId', { approvalId }, undefined, {
+        dispatchId,
+        attempt: 1,
+        runnerId: RUNNER,
+        waitMs: 0,
+      });
+    await settleQueued();
+    const first = await turnFor(await post(ask, '@Dusty publish the next tag'));
+    const second = await turnFor(await post(ask, '@Dusty publish the next tag too'));
+    await hold(first.id);
+    await hold(second.id);
+    const asked = (await authorize(first.id)).body as { outcome: string; approvalId: string };
+    expect(asked).toMatchObject({ outcome: 'pending' });
+    // The other turn gets a card of its own, and can't wait on the first one's.
+    const other = (await authorize(second.id)).body as { approvalId: string };
+    expect(other.approvalId).not.toBe(asked.approvalId);
+    expect((await wait(second.id, asked.approvalId)).status).toBe(404);
+
+    const [card] = await t.services.db.select().from(approvals).where(eq(approvals.id, asked.approvalId));
+    const decided = await t.commit(IDS.mara, decideApproval, {
+      number: card?.number,
+      decision: 'approve',
+      scope: 'task',
+    } as never);
+    expect(decided.status).toBe('ok');
+    expect((await wait(first.id, asked.approvalId)).body).toMatchObject({ outcome: 'run', scope: 'once' });
+    const [pass] = await t.services.db
+      .select()
+      .from(commandPasses)
+      .where(eq(commandPasses.approvalId, asked.approvalId));
+    expect(pass?.usedAt).toBeTruthy();
+    // Once only: the same command again asks again.
+    expect((await authorize(first.id)).body).toMatchObject({ outcome: 'pending' });
+    expect((await wait(first.id, asked.approvalId)).body).toMatchObject({ outcome: 'declined' });
   });
 });
 

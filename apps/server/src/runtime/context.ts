@@ -1009,15 +1009,22 @@ async function burrowFacts(
  * The provider session to resume a run on (after a pause): the latest session of earlier dispatches that
  * worked on it — run-control dispatches for the run, or the turn that started it (`runs.dispatch_id`). Never one a turn
  * still runs in: the run's turn may be claimed while the turn
- * that started it is at work (health-run-start.md HRS-03). Null: none.
+ * that started it is at work (health-run-start.md HRS-03), nor one of a turn capped otherwise than this one (`capped`):
+ * a session keeps what it began with. Null: none.
  */
 export async function previousSessionForRun(
   services: Services,
   runId: string,
   exceptId: string,
+  capped: boolean,
 ): Promise<{ providerSessionId: string } | null> {
   const rows = await services.db
-    .select({ id: dispatches.id, state: dispatches.state, session: dispatches.providerSessionId })
+    .select({
+      id: dispatches.id,
+      state: dispatches.state,
+      session: dispatches.providerSessionId,
+      capped: dispatches.capped,
+    })
     .from(dispatches)
     .where(
       or(
@@ -1027,7 +1034,8 @@ export async function previousSessionForRun(
     )
     .orderBy(desc(dispatches.createdAt));
   const found = rows.find(
-    (r) => r.id !== exceptId && r.session && r.state !== 'claimed' && r.state !== 'running',
+    (r) =>
+      r.id !== exceptId && r.session && r.state !== 'claimed' && r.state !== 'running' && r.capped === capped,
   );
   return found?.session ? { providerSessionId: found.session } : null;
 }

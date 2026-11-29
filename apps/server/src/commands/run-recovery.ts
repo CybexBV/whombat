@@ -19,6 +19,7 @@ import { dispatches, runLog, runSteps, runs } from '../db/schema/index';
 import { enqueueDispatches, enqueueInSession } from '../domain/dispatch';
 import { postMessage } from '../domain/messages';
 import { type NotificationDraft, notify } from '../domain/notify';
+import { askedFrom } from '../domain/wake';
 import { ApiError, forbidden } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
 import { loadPrincipalRow } from '../read/principals';
@@ -202,6 +203,9 @@ export const stallRun = defineCommand({
         at,
         runId: row.id,
         onBehalfOfAccountId: turn.onBehalfOfAccountId,
+        // Who asked for the run's last turn (the run's own start is carried on by itself), so their standing is read
+        // again when this one is claimed.
+        ...(await askedFrom(tx, { dispatchId: turn.id })),
       });
       return { action: 'woken' };
     }
