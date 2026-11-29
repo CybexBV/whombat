@@ -8,9 +8,8 @@
 import {
   connectionReason,
   connectionState,
+  connectionStateKind,
   type StateTone,
-  sessionSecret,
-  usedByAutomations,
 } from '@whombat/client/connections';
 import {
   CATALOG_CATEGORIES,
@@ -103,18 +102,6 @@ export function labelName(label: string, address: string | null): string {
     : label;
 }
 
-/**
- * A sign-in that ran out, from the connection's status: a refused token of a connection only automations use, or a
- * refused session password, asks for a new one instead (as `connectionState` words it).
- */
-export function wantsSignInAgain(
-  c: Pick<ConnectionView, 'catalogId' | 'status' | 'signIn' | 'reauthReason'>,
-): boolean {
-  if (c.status !== 'needs_reauth') return false;
-  const refused = c.signIn === 'token' && (c.reauthReason === null || c.reauthReason === 'token_invalid');
-  return !(refused && (usedByAutomations(c.catalogId) || sessionSecret(catalogEntry(c.catalogId)) !== null));
-}
-
 export function catalogRow(c: ConnectionView): CatalogRow {
   const entry = catalogEntry(c.catalogId);
   const address = connectionAddress(c);
@@ -128,7 +115,8 @@ export function catalogRow(c: ConnectionView): CatalogRow {
     lookOnly: c.status === 'active' && c.access === 'read',
     state: state.text,
     tone: state.tone,
-    signInAgain: wantsSignInAgain(c),
+    // A sign-in that ran out; a refused token or password asks for a new one instead.
+    signInAgain: connectionStateKind(c) === 'needs_reauth',
     reason: connectionReason(entry, c, currentLocale()),
   };
 }

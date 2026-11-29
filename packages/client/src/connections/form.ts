@@ -53,23 +53,39 @@ export const CONNECTION_STATE: Record<CatalogConnectionState, { text: string; to
   connectionStates('en');
 
 /**
- * A connection's state as its row and page say it: `CONNECTION_STATE`, except that a connection only automations use
- * whose token was refused “Needs a new token” (TA-03, AP-1035): that is the one thing to do there.
+ * Which state a connection is in, from its status alone: `CatalogConnectionState`, except that a refused token of a
+ * connection only automations use needs a new token (TA-03, AP-1035) and a refused session password needs a new
+ * password (Whombat connections-more.md CM-11): each is the one thing to do there. Screens decide from this, never
+ * from the words `connectionState` gives.
  */
+export type ConnectionStateKind = CatalogConnectionState | 'new_token' | 'new_secret';
+
+export function connectionStateKind(
+  c: Pick<ConnectionView, 'catalogId' | 'status' | 'signIn' | 'reauthReason'>,
+): ConnectionStateKind {
+  const refused =
+    c.status === 'needs_reauth' &&
+    c.signIn === 'token' &&
+    (c.reauthReason === null || c.reauthReason === 'token_invalid');
+  if (refused && usedByAutomations(c.catalogId)) return 'new_token';
+  if (refused && sessionSecret(catalogEntry(c.catalogId))) return 'new_secret';
+  return c.status;
+}
+
+/** A connection's state as its row and page say it (`connectionStateKind` in words). */
 export function connectionState(
   c: Pick<ConnectionView, 'catalogId' | 'status' | 'signIn' | 'reauthReason'>,
   locale?: string | null,
 ): { text: string; tone: StateTone } {
   const w = clientTree(locale, CONN_FORM_WORDS).state;
-  const refused =
-    c.status === 'needs_reauth' &&
-    c.signIn === 'token' &&
-    (c.reauthReason === null || c.reauthReason === 'token_invalid');
-  if (refused && usedByAutomations(c.catalogId)) return { text: w.newToken, tone: 'warn' };
-  // A session sign-in's password was refused (Whombat connections-more.md CM-11): “Needs a new password”.
-  const session = sessionSecret(catalogEntry(c.catalogId));
-  if (refused && session) return { text: interpolate(w.newSecret, { secret: session }), tone: 'warn' };
-  return connectionStates(locale)[c.status];
+  const kind = connectionStateKind(c);
+  if (kind === 'new_token') return { text: w.newToken, tone: 'warn' };
+  if (kind === 'new_secret')
+    return {
+      text: interpolate(w.newSecret, { secret: sessionSecret(catalogEntry(c.catalogId)) ?? '' }),
+      tone: 'warn',
+    };
+  return connectionStates(locale)[kind];
 }
 
 /**
