@@ -1,8 +1,7 @@
 /**
- * The last lines an agent may end a reply with (docs/decisions/concise-replies.md CNR-04, CNR-15;
- * docs/decisions/dusty-replies.md): `MORE: what you left out` offers “More detail”, `REPLIES: Yes, add it | Another day`
- * offers quick replies. They are read off whichever way the reply is posted (the runner's final text, `post_message`,
- * `reply_in_thread`) and never show in the message. Pure.
+ * The last lines an agent may end a reply with (docs/decisions/dusty-replies.md): `MORE: what you left out` offers
+ * “More detail”, `REPLIES: Yes, add it | Another day` offers quick replies. They are read off whichever way the reply
+ * is posted (the runner's final text, `post_message`, `reply_in_thread`) and never show in the message. Pure.
  */
 import { MORE_HINT_MAX, SUGGESTION_MAX, SUGGESTIONS_MAX } from './message.js';
 
