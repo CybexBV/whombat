@@ -129,6 +129,6 @@ export const NL_VAULT = {
   'vaultText.words.homeNetworkElsewhere':
     'Welke delen van je thuisnetwerk {agent} mag bereiken, stel je in bij Instellingen.',
   'vaultText.words.serversByChat':
-    'Wil je een server toevoegen? Vraag het {agent} in je chat, met het adres van de server. {Agent} vraagt het wachtwoord op een kaart, zet deze sleutel erop en bewaart het wachtwoord niet.',
+    'Wil je een server toevoegen? Vraag het {agent} in je chat, met het adres van de server. Die vraagt het wachtwoord op een kaart, zet deze sleutel erop en bewaart het wachtwoord niet.',
   'vaultText.words.off': 'uit voor {agent}',
 } as const satisfies Record<keyof typeof EN_VAULT, MessageEntry>;
