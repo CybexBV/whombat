@@ -2,7 +2,8 @@
  * Settings → Network and access → REACH (Whombat docs/decisions/whombat-link.md LNK-42, LNK-06; one-environment.md):
  * how this Whombat is reached, one row each, in the installer's words — Easy · Whombat Link in plain words (off with
  * the offer sentence, what it gives and Turn on; starting with the code and “Open app.whombat.com/link and enter
- * ABCD-EFGH”, asked again until it is on; on with Turn off, asked once; ending or ended with what still works), its
+ * ABCD-EFGH”, asked again until it is on; on with Turn off, asked once; during the free month and while it ends also
+ * Keep Whombat Link, the account site's page to subscribe; ending or ended with what still works), its
  * address, and Expert · Tailscale or Headscale with what to know (its full controls are the Overview's TAILSCALE). A
  * box before Link shows nothing. Every word is the client's `REACH_TEXT` and `REACH_CHOICE_TEXT`; `linkRowView` decides
  * the Link row.
@@ -17,7 +18,7 @@ import {
 } from '@whombat/client/managed';
 import { useId, useState } from 'react';
 import { useAppServices } from '../../app/providers';
-import { Button } from '../../components/Button';
+import { Button, ButtonLink } from '../../components/Button';
 import { Modal, ModalClose, ModalDescription, ModalTitle } from '../../components/Modal';
 import { SectionLabel } from '../../components/SectionLabel';
 import { StatusDot } from '../../components/StatusDot';
@@ -69,8 +70,9 @@ export function ReachSection({ onTailscale }: { onTailscale?: () => void }) {
               {tailscale.on ? null : <ReachMore label={C.expert.more} points={C.expert.points} />}
             </span>
             {!tailscale.on && onTailscale ? (
+              // Once Link ended Tailscale is the way in from away; while it ends, keeping Link is the main button.
               <Button
-                variant={r.link?.state === 'grace' || r.link?.state === 'ended' ? 'primary' : 'secondary'}
+                variant={r.link?.state === 'ended' ? 'primary' : 'secondary'}
                 size="sm"
                 onClick={onTailscale}
               >
@@ -129,7 +131,16 @@ export function LinkRow({ reach, offerLink = true }: { reach: Reach; offerLink?:
             </span>
           ) : null}
         </span>
-        {action}
+        {v.keep || action ? (
+          <span className={m.reachActions}>
+            {v.keep ? (
+              <ButtonLink variant="primary" size="sm" href={v.keep} target="_blank" rel="noopener noreferrer">
+                {t.keep}
+              </ButtonLink>
+            ) : null}
+            {action}
+          </span>
+        ) : null}
       </div>
       <Modal open={confirmOff} onOpenChange={(next) => setConfirmOff(next)} width="md">
         <div className={tw.dialog}>

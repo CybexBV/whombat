@@ -902,7 +902,7 @@ export const NL = {
   'settings.notifications.linkLabel': 'WHOMBAT LINK',
   'settings.notifications.linkOfflineTitle': 'Laat het me weten als hij offline gaat',
   'settings.notifications.linkOfflineMeta':
-    'Whombat Link mailt {to} als het 2 uur niets van deze Whombat heeft gehoord.',
+    'Whombat Link mailt {to} en laat het je telefoons weten als het 2 uur niets van deze Whombat heeft gehoord.',
   'settings.notifications.linkMailTitle': 'Stuur mijn e-mails via Whombat Link',
   'settings.notifications.linkMailMeta':
     'Je e-mailmeldingen en berichten over deze Whombat. Ze gaan via de servers van Whombat en zeggen hoeveel dingen er wachten, nooit wat het zijn.',

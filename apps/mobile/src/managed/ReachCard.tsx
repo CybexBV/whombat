@@ -150,6 +150,16 @@ export function ReachCard({
             >
               {link.more ? <ReachMore label={C.easy.more} points={C.easy.points} /> : null}
             </Row>
+            {link.keep ? (
+              // During the free month and while Link ends: the account site's page to subscribe (not on the iPhone).
+              <View style={{ paddingHorizontal: 16, paddingBottom: 14 }}>
+                <Button
+                  label={T.link.keep}
+                  variant="primary"
+                  onPress={() => void Linking.openURL(link.keep ?? '')}
+                />
+              </View>
+            ) : null}
             {link.code ? (
               <View style={{ paddingHorizontal: 16, paddingBottom: 14, gap: 6 }}>
                 <Text size={13.5} lh={1.45} color={theme.colors.ink2}>
@@ -189,7 +199,11 @@ export function ReachCard({
               ) : !tailscale.on ? (
                 <Button
                   label={T.tailscale.turnOn}
-                  variant={r.link?.state === 'grace' || r.link?.state === 'ended' ? 'primary' : 'secondary'}
+                  variant={
+                    r.link?.state === 'ended' || (r.link?.state === 'grace' && !link?.keep)
+                      ? 'primary'
+                      : 'secondary'
+                  }
                   busy={tailscaleOn.busy}
                   onPress={tailscaleOn.turnOn}
                 />

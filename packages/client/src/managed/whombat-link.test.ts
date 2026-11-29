@@ -3,6 +3,7 @@ import { TAILSCALE_OFF } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { OperationError } from '../session/managed-ops';
 import type { ApplianceSession } from '../session/types';
+import { ACCOUNT_SITE_URL } from './home';
 import type { KnownAppliance } from './registry';
 import {
   addressRowView,
@@ -18,6 +19,7 @@ import {
   knownBoxRows,
   knownSummaries,
   LINK_JOURNEY_STEPS,
+  LINK_KEEP_URL,
   type LinkSummary,
   linkBannerView,
   linkPageText,
@@ -141,9 +143,23 @@ describe('linkRowView', () => {
         now: NOW,
       },
     );
-    expect(v).toMatchObject({ tone: 'ok', action: 'off' });
+    expect(v).toMatchObject({ tone: 'ok', action: 'off', keep: LINK_KEEP_URL });
     expect(v.meta).toContain('18 Dec');
     expect(v.meta).toContain('mara@example.com');
+  });
+
+  it('offers keeping Link while the free month runs and while it ends, never on the iPhone', () => {
+    const trial = link({ state: 'on', trialEndsAt: '2026-12-18T12:00:00Z' });
+    const grace = link({ state: 'grace', graceEndsAt: '2026-11-25T12:00:00Z' });
+    expect(linkRowView(grace, { offerLink: true, now: NOW }).keep).toBe(LINK_KEEP_URL);
+    expect(linkRowView(trial, { offerLink: false, now: NOW }).keep).toBeNull();
+    expect(linkRowView(grace, { offerLink: false, now: NOW }).keep).toBeNull();
+    // Paid for, or the free month over: nothing to keep.
+    expect(linkRowView(link({ state: 'on' }), { offerLink: true, now: NOW }).keep).toBeNull();
+    const over = link({ state: 'on', trialEndsAt: '2026-11-17T12:00:00Z' });
+    expect(linkRowView(over, { offerLink: true, now: NOW }).keep).toBeNull();
+    expect(linkRowView(link({ state: 'ended' }), { offerLink: true, now: NOW }).keep).toBeNull();
+    expect(LINK_KEEP_URL).toBe(`${ACCOUNT_SITE_URL}/account`);
   });
 
   it('says when Link ends and what still works', () => {
@@ -171,11 +187,12 @@ describe('linkBannerView', () => {
       link: link({ state: 'grace', graceEndsAt: '2026-11-25T12:00:00Z' }),
       tailscale: TAILSCALE_OFF,
     });
-    expect(grace).toMatchObject({ tone: 'warn', tailscale: true });
+    expect(grace).toMatchObject({ tone: 'warn', tailscale: true, keep: LINK_KEEP_URL });
     expect(grace?.text).toContain('25 Nov');
     expect(linkBannerView({ link: link({ state: 'ended' }), tailscale: TAILSCALE_OFF })).toMatchObject({
       tone: 'bad',
       tailscale: true,
+      keep: null,
     });
   });
   it('drops the offer once Tailscale is on, or where there is none', () => {

@@ -39,7 +39,7 @@ export function sharePortOf(services: Services): SharePort | null {
 
 /** The plain words for a failed call to control. */
 export const SHARE_WORDS = {
-  noCloud: 'Sharing needs Whombat’s servers, and this Whombat can’t use them.',
+  noCloud: 'Sharing a chat by link needs Whombat Link. You can turn it on in Settings → Network and access.',
   unreachable: 'Couldn’t reach Whombat’s servers. Try again in a moment.',
   refused: 'Whombat’s servers didn’t take the link. Try again in a moment.',
   limit: 'You have 500 links that still work. Stop some in Settings first.',

@@ -18,11 +18,11 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
         tag: 'Recommended',
         more: 'What you get',
         points: {
-          one: 'Open your Whombat from anywhere, without port forwarding',
+          one: 'Open your Whombat from anywhere, with nothing to set up on your devices',
           two: 'Its own secure web address',
-          three: 'Notifications on your iPhone and Android phone',
-          four: 'The Whombat apps away from home',
-          five: 'Sign-ins like Google work',
+          three: 'Notifications on your iPhone and Android phone, even with the app closed',
+          four: 'A message when your Whombat goes offline',
+          five: 'Share a chat with a link, and get help from the Whombat Team when you ask',
           six: 'Supports Whombat’s open-source work',
         },
       },
@@ -35,7 +35,7 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
         more: 'What to know',
         points: {
           one: 'No notifications on your phone while the app is closed',
-          two: 'Some sign-ins, like Google, aren’t available',
+          two: 'No message when it goes offline, no shared links and no help from the Whombat Team',
         },
       },
     },
@@ -67,7 +67,7 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
         grace: 'Whombat Link ends on {date}',
         graceMeta:
           'After that, this Whombat works at home and on Tailscale. Turn on Tailscale now as a second way in.',
-        graceKeep: 'To keep it, subscribe at app.whombat.com.',
+        keep: 'Keep Whombat Link',
         ended: 'Whombat Link ended',
         endedMeta:
           'This Whombat works at home and on Tailscale. Your data, agents, automations, backups and updates are all still here.',
@@ -175,11 +175,11 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
         tag: 'Aanbevolen',
         more: 'Wat je krijgt',
         points: {
-          one: 'Open je Whombat overal, zonder port forwarding',
+          one: 'Open je Whombat overal, zonder iets in te stellen op je apparaten',
           two: 'Een eigen beveiligd webadres',
-          three: 'Meldingen op je iPhone en Android-telefoon',
-          four: 'De Whombat-apps buiten de deur',
-          five: 'Inloggen met bijvoorbeeld Google werkt',
+          three: 'Meldingen op je iPhone en Android-telefoon, ook als de app dicht is',
+          four: 'Een bericht als je Whombat offline gaat',
+          five: 'Deel een chat met een link, en krijg hulp van het Whombat-team als je erom vraagt',
           six: 'Steunt het opensourcewerk van Whombat',
         },
       },
@@ -192,7 +192,7 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
         more: 'Goed om te weten',
         points: {
           one: 'Geen meldingen op je telefoon zolang de app dicht is',
-          two: 'Sommige manieren van inloggen, zoals Google, zijn niet beschikbaar',
+          two: 'Geen bericht als hij offline gaat, geen gedeelde links en geen hulp van het Whombat-team',
         },
       },
     },
@@ -224,7 +224,7 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
         grace: 'Whombat Link stopt op {date}',
         graceMeta:
           'Daarna werkt deze Whombat thuis en via Tailscale. Zet Tailscale nu aan als tweede manier om binnen te komen.',
-        graceKeep: 'Wil je het houden, neem dan een abonnement op app.whombat.com.',
+        keep: 'Whombat Link houden',
         ended: 'Whombat Link is gestopt',
         endedMeta:
           'Deze Whombat werkt thuis en via Tailscale. Je gegevens, assistenten, automatiseringen, back-ups en updates zijn er allemaal nog.',
