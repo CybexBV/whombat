@@ -27,8 +27,10 @@ import type { PromptProjectsState } from '../prompts/usePrompts';
 import { useComposerVoice } from '../voice/useComposerVoice';
 import { MicButton, VoiceBar, voiceBarShown } from '../voice/VoiceBar';
 import styles from './Composer.module.css';
+import { activeMention, insertMention, mentionMatches } from './mentionList';
 import { messageFits, tooLongNote } from './messageLimit';
 import { activeCommand, insertTrigger, type SkillCommand } from './model';
+import { PrincipalAvatar } from './PrincipalAvatar';
 import { useMentionAutocorrect } from './useMentionAutocorrect';
 
 /** A chip in the composer: an upload in flight, ready to send, or failed (docs/decisions/bp-attachments.md). */
@@ -58,6 +60,11 @@ export interface ComposerProps {
    * always reaches the agent (Whombat one-agent.md OA-07; app one-agent.md AP-4949).
    */
   mentionables: readonly Principal[];
+  /**
+   * Who `@` offers in a list as it is typed: a channel's people and the assistant (members-channels.md). Absent or
+   * empty: no list (Chat, where a message always reaches the assistant).
+   */
+  mentionList?: readonly Principal[] | null;
   viewerId?: string;
   /** `+ file`, paste and drop: null when uploads are unavailable (the chip is disabled with a tooltip). */
   onPickFiles?: ((files: File[]) => void) | null;
@@ -135,7 +142,7 @@ const NO_PROMPTS: readonly Prompt[] = [];
 /**
  * Message composer (README "Composer"): 16px-radius card, 16px input, tool chips `/ command`, `+ file`, the hint and
  * Send. Enter sends, Shift+Enter adds a line. `/` at the start opens a command list; ↑/↓ move, Enter/Tab pick, Esc
- * closes. No `@ agent` and no `@` list (one-agent.md AP-4949). With a `burrow`, the mic of voice typing before Send
+ * closes. No `@ agent` chip; an `@` list only in a channel (`mentionList`, members-channels.md). With a `burrow`, the mic of voice typing before Send
  * (docs/decisions/dictation.md DT-01): while it records the row is the recording bar, and the words go in the draft.
  */
 export function Composer(props: ComposerProps) {
@@ -164,6 +171,7 @@ function ComposerView({
   onValueChange,
   onSubmit,
   mentionables,
+  mentionList = null,
   viewerId,
   onPickFiles = null,
   attachments = [],
@@ -190,7 +198,7 @@ function ComposerView({
   const listening = voiceBarShown(voice);
   const fileRef = useRef<HTMLInputElement>(null);
   const pendingCaret = useRef<number | null>(null);
-  const [, setCaret] = useState(0);
+  const [caret, setCaret] = useState(0);
   const [active, setActive] = useState(0);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const words = useWebI18n();
@@ -215,15 +223,26 @@ function ComposerView({
   }
   const optionCount = popover?.options.length ?? 0;
   const activeIndex = optionCount ? Math.min(active, optionCount - 1) : -1;
+  // `@` in a channel: who it can mean, while the caret is in an `@word` and no `/` list is open.
+  const mention = !popover && !picking && mentionList?.length ? activeMention(value, caret) : null;
+  const mentionKey = mention ? `@${mention.start}:${mention.query}` : null;
+  const mentionOptions =
+    mention && mentionList && mentionKey !== dismissed
+      ? mentionMatches(mentionList, mention.query, viewerId)
+      : [];
+  const mentionOpen = mentionOptions.length > 0;
+  const mentionIndex = mentionOpen ? Math.min(active, mentionOptions.length - 1) : -1;
+  const listOpen = (!!popover && optionCount > 0) || mentionOpen;
+  const activeOption = popover ? activeIndex : mentionIndex;
 
   // Keep the highlighted option at the top whenever the query changes.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset on every new query
-  useEffect(() => setActive(0), [popoverKey]);
+  useEffect(() => setActive(0), [popoverKey, mentionKey]);
   // The highlighted row stays in view as ↑/↓ move through both groups.
   useEffect(() => {
-    if (activeIndex < 0) return;
-    document.getElementById(`${listId}-${activeIndex}`)?.scrollIntoView?.({ block: 'nearest' });
-  }, [activeIndex, listId]);
+    if (activeOption < 0) return;
+    document.getElementById(`${listId}-${activeOption}`)?.scrollIntoView?.({ block: 'nearest' });
+  }, [activeOption, listId]);
   // Another draft closes the picker.
   // biome-ignore lint/correctness/useExhaustiveDependencies: closes on every change of the draft
   useEffect(() => setPicking(null), [value]);
@@ -290,6 +309,12 @@ function ComposerView({
     else update({ text: option.prompt.text, caret: option.prompt.text.length });
   };
 
+  const chooseMention = (index: number) => {
+    const target = mentionOptions[index];
+    if (!mention || !target) return;
+    update(insertMention(value, mention.start, caret, target));
+  };
+
   const closePicker = () => {
     setPicking(null);
     inputRef.current?.focus();
@@ -321,6 +346,25 @@ function ComposerView({
       event.preventDefault();
       if (event.key === 'Escape') setPicking(null);
       return;
+    }
+    if (mentionOpen) {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        const step = event.key === 'ArrowDown' ? 1 : -1;
+        setActive((mentionIndex + step + mentionOptions.length) % mentionOptions.length);
+        return;
+      }
+      if ((event.key === 'Enter' && !event.shiftKey) || event.key === 'Tab') {
+        event.preventDefault();
+        chooseMention(mentionIndex);
+        return;
+      }
+      if (event.key === 'Escape') {
+        // Close the list only; the shell must not close the pane behind it.
+        event.preventDefault();
+        setDismissed(mentionKey);
+        return;
+      }
     }
     if (popover && optionCount > 0) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -436,57 +480,79 @@ function ComposerView({
         }}
       />
     </div>
-  ) : (
-    popover && (
-      <div className={cx(styles.popover, reply && styles.popoverReply, styles.popoverWide)}>
-        {optionCount === 0 ? (
-          <>
-            {promptList.length === 0 && (
-              <span className={styles.popoverLabel}>{t('chat.composer.skillsLabel')}</span>
-            )}
-            <p className={styles.empty}>
-              {promptList.length === 0 ? t('chat.composer.noSkill') : PROMPT_WEB_WORDS.nothing}
-            </p>
-          </>
-        ) : promptOptions.length === 0 ? (
-          <>
+  ) : popover ? (
+    <div className={cx(styles.popover, reply && styles.popoverReply, styles.popoverWide)}>
+      {optionCount === 0 ? (
+        <>
+          {promptList.length === 0 && (
             <span className={styles.popoverLabel}>{t('chat.composer.skillsLabel')}</span>
-            <div className={styles.options} role="listbox" id={listId} aria-label={t('chat.composer.skills')}>
-              {skillOptions.map((o, i) => optionRow(o, i))}
-            </div>
-          </>
-        ) : (
-          <div
-            className={styles.options}
-            role="listbox"
-            id={listId}
-            aria-label={skillOptions.length ? PROMPT_WEB_WORDS.menuLabel : PROMPT_WORDS.title}
-          >
-            {/* biome-ignore lint/a11y/useSemanticElements: a group of options inside the listbox */}
-            <div role="group" aria-labelledby={`${listId}-prompts`} className={styles.options}>
-              <span id={`${listId}-prompts`} className={styles.popoverLabel}>
-                {PROMPT_WORDS.group}
-              </span>
-              {promptOptions.map((o, i) => optionRow(o, i))}
-            </div>
-            {skillOptions.length > 0 && (
-              // biome-ignore lint/a11y/useSemanticElements: a group of options inside the listbox
-              <div
-                role="group"
-                aria-labelledby={`${listId}-skills`}
-                className={cx(styles.options, styles.groupAfter)}
-              >
-                <span id={`${listId}-skills`} className={styles.popoverLabel}>
-                  {t('chat.composer.skillsLabel')}
-                </span>
-                {skillOptions.map((o, i) => optionRow(o, promptOptions.length + i))}
-              </div>
-            )}
+          )}
+          <p className={styles.empty}>
+            {promptList.length === 0 ? t('chat.composer.noSkill') : PROMPT_WEB_WORDS.nothing}
+          </p>
+        </>
+      ) : promptOptions.length === 0 ? (
+        <>
+          <span className={styles.popoverLabel}>{t('chat.composer.skillsLabel')}</span>
+          <div className={styles.options} role="listbox" id={listId} aria-label={t('chat.composer.skills')}>
+            {skillOptions.map((o, i) => optionRow(o, i))}
           </div>
-        )}
+        </>
+      ) : (
+        <div
+          className={styles.options}
+          role="listbox"
+          id={listId}
+          aria-label={skillOptions.length ? PROMPT_WEB_WORDS.menuLabel : PROMPT_WORDS.title}
+        >
+          {/* biome-ignore lint/a11y/useSemanticElements: a group of options inside the listbox */}
+          <div role="group" aria-labelledby={`${listId}-prompts`} className={styles.options}>
+            <span id={`${listId}-prompts`} className={styles.popoverLabel}>
+              {PROMPT_WORDS.group}
+            </span>
+            {promptOptions.map((o, i) => optionRow(o, i))}
+          </div>
+          {skillOptions.length > 0 && (
+            // biome-ignore lint/a11y/useSemanticElements: a group of options inside the listbox
+            <div
+              role="group"
+              aria-labelledby={`${listId}-skills`}
+              className={cx(styles.options, styles.groupAfter)}
+            >
+              <span id={`${listId}-skills`} className={styles.popoverLabel}>
+                {t('chat.composer.skillsLabel')}
+              </span>
+              {skillOptions.map((o, i) => optionRow(o, promptOptions.length + i))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  ) : mentionOpen ? (
+    <div className={cx(styles.popover, reply && styles.popoverReply)} data-mention-list="">
+      <span className={styles.popoverLabel}>{t('mc.mentionLabel')}</span>
+      <div className={styles.options} role="listbox" id={listId} aria-label={t('mc.mentionLabel')}>
+        {mentionOptions.map((p, i) => (
+          <div
+            key={p.id}
+            id={optionId(i)}
+            role="option"
+            tabIndex={-1}
+            aria-selected={i === mentionIndex}
+            className={cx(styles.option, i === mentionIndex && styles.optionActive)}
+            data-mention-option={p.id}
+            onMouseDown={(e) => e.preventDefault()}
+            onMouseEnter={() => setActive(i)}
+            onClick={() => chooseMention(i)}
+            onKeyDown={() => {}}
+          >
+            <PrincipalAvatar principal={p} size={24} />
+            <span className={styles.mentionName}>{p.name}</span>
+          </div>
+        ))}
       </div>
-    )
-  );
+    </div>
+  ) : null;
 
   const attachmentsEl = attachments.length > 0 && (
     <ul
@@ -558,8 +624,8 @@ function ComposerView({
       hidden={(listening && !one) || undefined}
       aria-label={placeholder}
       aria-haspopup="listbox"
-      aria-owns={popover && optionCount > 0 ? listId : undefined}
-      aria-expanded={!!popover && optionCount > 0}
+      aria-owns={listOpen ? listId : undefined}
+      aria-expanded={listOpen}
     >
       <textarea
         ref={inputRef}
@@ -570,8 +636,8 @@ function ComposerView({
         aria-label={placeholder}
         aria-describedby={one ? undefined : hintId}
         aria-autocomplete="list"
-        aria-controls={popover && optionCount > 0 ? listId : undefined}
-        aria-activedescendant={popover && activeIndex >= 0 ? optionId(activeIndex) : undefined}
+        aria-controls={listOpen ? listId : undefined}
+        aria-activedescendant={listOpen && activeOption >= 0 ? optionId(activeOption) : undefined}
         onChange={onChange}
         onPaste={onPaste}
         onKeyDown={onKeyDown}

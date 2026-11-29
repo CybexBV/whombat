@@ -28,6 +28,7 @@ import { Icon } from '../../components/Icon';
 import { isApplePlatform, Kbd } from '../../components/Kbd';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { StatusMark } from '../../components/StatusMark';
+import { NewChannelDialog } from '../../features/channels/ChannelDialogs';
 import { useInboxSplit } from '../../features/chats/inboxNav';
 import { useClearChat } from '../../features/chats/useClearChat';
 import { useSettleFinishedThreads } from '../../features/chats/useSettle';
@@ -168,6 +169,15 @@ export const AssistantSidebar = memo(function AssistantSidebar({ model, onSignOu
           ))}
         </nav>
 
+        {model.channels ? (
+          <ChannelsSection
+            ids={ids}
+            burrow={model.burrowSlug}
+            section={model.channels}
+            onCreated={(id) => navigate(`/channels/${id}`)}
+          />
+        ) : null}
+
         {model.chats.length > 0 && (
           <section aria-labelledby={`${ids}-chats`}>
             <div className={styles.label}>
@@ -213,6 +223,81 @@ export const AssistantSidebar = memo(function AssistantSidebar({ model, onSignOu
 }, sameSidebar);
 
 /**
+ * CHANNELS (members-channels.md): Private with its lock, each `# name` with its unread pill, and for the owner New
+ * channel, which opens its dialog here.
+ */
+function ChannelsSection({
+  ids,
+  burrow,
+  section,
+  onCreated,
+}: {
+  ids: string;
+  burrow: string;
+  section: NonNullable<AssistantSidebarModel['channels']>;
+  onCreated: (id: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const firstChannel = !section.rows.some((r) => r.kind === 'channel');
+  return (
+    <section aria-labelledby={`${ids}-channels`} className={styles.channels} data-channels="">
+      <h2 id={`${ids}-channels`} className={styles.channelsHeading}>
+        {section.heading}
+      </h2>
+      {section.rows.map((r) => (
+        <AppLink
+          key={r.id}
+          href={r.href}
+          className={cx(
+            styles.channelRow,
+            r.selected && styles.channelOn,
+            r.unread !== null && styles.channelNew,
+          )}
+          aria-current={r.selected ? 'page' : undefined}
+          aria-label={r.ariaLabel}
+          data-channel={r.id}
+        >
+          <span className={styles.channelGlyph} aria-hidden="true">
+            {r.kind === 'private' ? <Icon icon={Lock} size={14} /> : '#'}
+          </span>
+          <span className={styles.channelName}>{r.label}</span>
+          {r.unread !== null ? (
+            <span className={styles.unread} aria-hidden="true">
+              {r.unread}
+            </span>
+          ) : null}
+        </AppLink>
+      ))}
+      {section.create ? (
+        <>
+          <button
+            type="button"
+            className={cx(styles.channelRow, styles.channelAdd)}
+            onClick={() => setOpen(true)}
+            data-new-channel-row=""
+          >
+            <span className={styles.channelGlyph} aria-hidden="true">
+              <Icon icon={Plus} size={14} />
+            </span>
+            <span className={styles.channelName}>{section.create}</span>
+          </button>
+          <NewChannelDialog
+            burrow={burrow}
+            open={open}
+            onOpenChange={setOpen}
+            first={firstChannel}
+            onCreated={(c) => {
+              setOpen(false);
+              onCreated(c.id);
+            }}
+          />
+        </>
+      ) : null}
+    </section>
+  );
+}
+
+/**
  * The shell builds a new model whenever the chats or Home change; the sidebar draws again only when the model says
  * something else (an unread count on the chat that is open shows nowhere).
  */
@@ -251,11 +336,13 @@ function Me({ model, onSignOut }: { model: AssistantSidebarModel; onSignOut: () 
   const { me } = model;
   // Asked with the sidebar, not when the menu opens, so the line is there at once (and nothing moves under the
   // pointer).
-  const teamReports = useTeamReportsEntry(model.burrowSlug);
+  // A member's menu has only what is theirs (members-channels.md MC-32): no reports, no versions of the box.
+  const member = model.member === true;
+  const teamReports = useTeamReportsEntry(member ? null : model.burrowSlug);
   // The versions are read once the pointer or the focus comes to the person's row, so opening a Whombat asks one
   // thing less and the footer is usually there when the menu opens.
   const [near, setNear] = useState(false);
-  const versions = useWhombatVersions(near || open);
+  const versions = useWhombatVersions(!member && (near || open));
   const close = () => setOpen(false);
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === 'Escape' && open) {
@@ -325,8 +412,12 @@ function Me({ model, onSignOut }: { model: AssistantSidebarModel; onSignOut: () 
             <Icon icon={LogOut} size={16} className={styles.menuIcon} />
             {t('account.signOut')}
           </button>
-          <hr className={styles.menuDivider} />
-          <AccountMenuVersion versions={versions} onNavigate={close} />
+          {member ? null : (
+            <>
+              <hr className={styles.menuDivider} />
+              <AccountMenuVersion versions={versions} onNavigate={close} />
+            </>
+          )}
         </div>
       )}
       <button

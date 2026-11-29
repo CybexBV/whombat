@@ -23,8 +23,10 @@ import { type FakeVoice, withFakeVoice } from '@whombat/client/voice/fake';
 import { createFixtureSession } from '../features/canvas/collab/fixture';
 import type { CanvasCollabFactory } from '../features/canvas/collab/types';
 import { createFakeBackupOptions } from './backupOptionsFixtures';
+import { channelsSeeded } from './channelsFixtures';
 import { deskFixture } from './deskFixtures';
 import {
+  channelsFixturesFor,
   createWebFixtureFetch,
   FIXTURE_BASE_URL,
   hostSeeded,
@@ -81,12 +83,23 @@ function fixtureSession(options: WebFixtureOptions, voice: FakeVoice | null = nu
     backups.set({ offsite });
   // Getting one thing back from a backup (backup-look.md AP-6940).
   const look = createFakeBackupLook({ available: options.backupOptions !== false });
-  const handle: FakeHandler = (op, input, context) =>
-    places.call(op, input) ?? backups.call(op, input) ?? look.call(op, input) ?? rest(op, input, context);
+  // People and channels (members-channels.md): Settings → People's ops, and a member's session confined to theirs.
+  const channelsKind = channelsSeeded(options.channels);
+  const people = channelsKind ? channelsFixturesFor(options, channelsKind) : null;
+  const handle: FakeHandler = (op, input, context) => {
+    const member = people?.call(op, input);
+    if (member) return Promise.resolve(member);
+    return (
+      places.call(op, input) ?? backups.call(op, input) ?? look.call(op, input) ?? rest(op, input, context)
+    );
+  };
   return createFakeSession({
     ...(voice ? withFakeVoice({ handle }, voice) : { handle }),
     resources: restResources(fetch, FIXTURE_BASE_URL),
-    account: { id: 'acc_mara', name: 'Mara Okafor' },
+    account:
+      channelsKind === 'member'
+        ? { id: 'acc_sam-rivera', name: 'Sam Rivera' }
+        : { id: 'acc_mara', name: 'Mara Okafor' },
   }).session;
 }
 

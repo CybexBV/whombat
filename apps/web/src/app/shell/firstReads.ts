@@ -7,12 +7,12 @@
  * The screens ask the same queries (`BurrowShell`, `ChatRoomScreen`, `useRoomMessages`), so they find these answers in
  * the cache, or join the request still on its way. Once per burrow and app: later navigations read what is cached.
  */
-import { chatRoomsOf } from '@whombat/client';
+import { chatRoomsOf, myRoleIn } from '@whombat/client';
 import type { ApplianceSession } from '@whombat/client/session';
 import { type ChatRoom, topics } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import type { OpenPhase } from '../openTiming';
-import type { AppServices } from '../services';
+import { type AppServices, isRememberedMember } from '../services';
 
 /** How long the warm-up holds the room's live updates: by then the room holds them itself, or isn't open. */
 const HOLD_MS = 30_000;
@@ -42,6 +42,14 @@ export function warmBurrow(services: AppServices, burrow: string, pathname: stri
       .catch(() => undefined);
   const params = { burrow };
   void ensure(queries.conversations.bootstrap({ params }), 'bootstrap');
+  // A member's session has none of the owner's reads (members-channels.md MC-30): only the channels go out with it.
+  const me = queryClient.getQueryData(queries.me.get().queryKey);
+  if (isRememberedMember(burrow) || (me && myRoleIn(me, burrow).role === 'member')) {
+    whenOpen(session, () => {
+      void ensure({ ...queries.endpoint(api.channels.list, { params, query: {} }), retry: false });
+    });
+    return;
+  }
   whenOpen(session, () => {
     // Without retries, as the shell asks these: the shell joins this request, and a retry would hold its error back.
     void ensure({ ...queries.endpoint(api.home.overview, { params }), retry: false });

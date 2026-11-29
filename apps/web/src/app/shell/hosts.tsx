@@ -25,6 +25,14 @@ function lazyNamed<M, K extends keyof M>(load: () => Promise<M>, name: K): M[K] 
 
 const ThreadPane = lazyNamed(() => import('../../features/messaging/ThreadPane'), 'ThreadPane');
 const SettledPane = lazyNamed(() => import('../../features/chats/SettledPane'), 'SettledPane');
+const ChannelSettledPane = lazyNamed(
+  () => import('../../features/channels/ChannelSettledPane'),
+  'ChannelSettledPane',
+);
+const ChannelThreadPane = lazyNamed(
+  () => import('../../features/channels/ChannelThreadPane'),
+  'ChannelThreadPane',
+);
 const SubjectChip = lazyNamed(() => import('../../features/chats/SubjectChip'), 'SubjectChip');
 const PinsPane = lazyNamed(() => import('../../features/messaging/PinsPane'), 'PinsPane');
 const PlanPane = lazyNamed(() => import('../../features/plans/PlanPane'), 'PlanPane');
@@ -55,6 +63,24 @@ export function PaneHost({
   if (pane.kind === 'thread') {
     const room = pane.room;
     const closeToRoom = () => updateSearch((s) => ({ ...s, thread: undefined, focus: undefined }));
+    if (pane.channel)
+      return (
+        <SidePane
+          width="full"
+          aria-label="Thread"
+          data-focus
+          data-beside={beside || undefined}
+          takeFocus={!beside}
+        >
+          <ChannelThreadPane
+            key={pane.threadId}
+            burrow={burrow}
+            threadId={pane.threadId}
+            channel={pane.channel}
+            onClose={() => void closeToRoom()}
+          />
+        </SidePane>
+      );
     // A room's thread has one way out: back to where it was opened from, else its room.
     const back = room
       ? origin
@@ -101,6 +127,18 @@ export function PaneHost({
         <SettledPane
           burrow={burrow}
           room={pane.room}
+          onOpen={(rootId) => updateSearch((s) => ({ ...s, settled: undefined, thread: rootId }))}
+          onClose={() => updateSearch((s) => ({ ...s, settled: undefined }))}
+        />
+      </SidePane>
+    );
+  }
+  if (pane.kind === 'channelSettled') {
+    return (
+      <SidePane width="thread" aria-label={SETTLE_WORDS.settled}>
+        <ChannelSettledPane
+          burrow={burrow}
+          channel={pane.channel}
           onOpen={(rootId) => updateSearch((s) => ({ ...s, settled: undefined, thread: rootId }))}
           onClose={() => updateSearch((s) => ({ ...s, settled: undefined }))}
         />

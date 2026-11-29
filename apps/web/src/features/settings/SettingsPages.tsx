@@ -22,7 +22,7 @@ import {
   settingsUsageWords,
   THEME_CHOICES,
 } from '@whombat/client';
-import { useBootstrap, useTheAgent } from '@whombat/client/react';
+import { useBootstrap, useMyRole, useTheAgent } from '@whombat/client/react';
 import { type ReactNode, useId, useMemo } from 'react';
 import { useAppServices } from '../../app/providers';
 import { useTheme } from '../../app/theme';
@@ -53,6 +53,7 @@ import { ManagedDevices, useApplianceStatus } from './ManagedTabs';
 import { NewsWeatherTab } from './NewsWeatherTab';
 import { NotificationsTab } from './NotificationsTab';
 import { DetailCard, DetailRow, MoreOptions } from './PageParts';
+import { PeoplePage } from './PeoplePage';
 import { ProfileTab, SigningKeyRow } from './ProfileTab';
 import l from './SettingsLayout.module.css';
 import styles from './SettingsScreen.module.css';
@@ -118,13 +119,15 @@ export function SettingsPageBody(props: SettingsPageBodyProps): ReactNode {
     case 'security':
       return (
         <PartBody>
-          <Devices />
+          <Devices burrow={burrow} />
           <DetailCard label={detailWords.phone.title}>{row('phone')}</DetailCard>
           <MoreOptions>
             <DetailCard label={detailWords.audit.title}>{row('audit')}</DetailCard>
           </MoreOptions>
         </PartBody>
       );
+    case 'people':
+      return <PeoplePage burrow={burrow} />;
     case 'assistant':
       return (
         <PartBody>
@@ -236,9 +239,11 @@ function DetailBody({ burrow, detail, label }: { burrow: string; detail: Setting
 }
 
 /** Your phones and computers and your passkeys: a box's, read with its state. */
-function Devices() {
+function Devices({ burrow }: { burrow: string }) {
   const { managed } = useAppServices();
-  const appliance = useApplianceStatus();
+  // A member's devices without the box's status (theirs to see is only their own list).
+  const member = useMyRole(burrow).role === 'member';
+  const appliance = useApplianceStatus(!member);
   if (!managed) return null;
   return <ManagedDevices status={appliance.status} onChanged={appliance.reload} />;
 }

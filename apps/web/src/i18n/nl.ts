@@ -4,6 +4,7 @@
  */
 import type { MessageValue as MessageEntry } from '@whombat/core/i18n';
 import type { EN } from './en';
+import { NL_MEMBERS } from './nl-members';
 import { NL_SERVERS } from './nl-servers';
 
 export const NL = {
@@ -2697,4 +2698,5 @@ export const NL = {
   'common.steps': 'Stappen',
   // @end
   ...NL_SERVERS,
+  ...NL_MEMBERS,
 } as const satisfies Record<keyof typeof EN, MessageEntry>;

@@ -1,0 +1,193 @@
+/* Settings → People (members-channels.md): the invite form, the link shown once, the people's rows. Rows and cards are
+   the settings' own (SettingsScreen.module.css). */
+
+.count {
+  margin-left: 6px;
+  color: var(--mut);
+  font-weight: 400;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.fieldLabel {
+  padding: 0;
+  color: var(--ink2);
+  font: 500 12px var(--font-mono);
+}
+
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.choices > legend {
+  margin-bottom: 7px;
+}
+
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button);
+  cursor: pointer;
+}
+
+.choice:has(:checked) {
+  border-color: var(--ink2);
+  background: var(--sel);
+}
+
+.radio {
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  accent-color: var(--ink);
+}
+
+.radio:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.choiceText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.choiceLabel {
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.choiceHint {
+  color: var(--mut);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.note {
+  margin: 0;
+  color: var(--ink2);
+  font-size: 13.5px;
+}
+
+.error {
+  margin: 0;
+  color: var(--bad);
+  font: var(--type-small);
+}
+
+.linkCard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+}
+
+.linkLine,
+.qrLine {
+  margin: 0;
+  color: var(--ink2);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.link {
+  padding: 10px 12px;
+  border-radius: var(--radius-small);
+  background: var(--sf2);
+  font: 500 12.5px / 1.5 var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.linkActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.select {
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: var(--sf);
+  color: var(--ink);
+  font: 500 13.5px var(--font-sans);
+  cursor: pointer;
+}
+
+.select:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.dialogHead {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dialogTitle {
+  margin: 0;
+  font: var(--type-heading-23);
+  letter-spacing: var(--type-heading-23-tracking);
+}
+
+.dialogLine {
+  margin: 4px 0 0;
+  color: var(--ink2);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.dialogActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+@media (max-width: 720px), (pointer: coarse) {
+  .select {
+    height: 44px;
+  }
+}

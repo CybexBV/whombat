@@ -4,6 +4,7 @@
  * design references use, verbatim.
  */
 import type { MessageCatalog } from '@whombat/core/i18n';
+import { EN_MEMBERS } from './en-members';
 import { EN_SERVERS } from './en-servers';
 
 export const EN = {
@@ -2655,4 +2656,5 @@ export const EN = {
   'common.steps': 'Steps',
   // @end
   ...EN_SERVERS,
+  ...EN_MEMBERS,
 } as const satisfies MessageCatalog;

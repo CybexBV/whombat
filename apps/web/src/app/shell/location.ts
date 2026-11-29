@@ -24,6 +24,8 @@ export type ShellLocation =
   | { kind: 'home' }
   /** Chat or the Feedback room (`/chat`, `/feedback`; chat-channel.md AP-2401). */
   | { kind: 'room'; room: 'chat' | 'feedback' }
+  /** A channel (`/channels/<id>`; members-channels.md), or `/channels` alone (null: none yet). */
+  | { kind: 'channel'; id: string | null }
   /**
    * Servers (`/servers`) or Connections (`/connected`) with no page picked (servers-connections-places.md); also the
    * connections' own pages (`/connections?connection=…`) and the Overview's old addresses, which open Connections.
@@ -59,6 +61,7 @@ export function parseShellLocation(pathname: string, search?: Record<string, unk
   if (section === 'things' && id) return { kind: 'thing', id };
   if (section === 'files') return !id || (extra && !more) ? { kind: 'files' } : { kind: 'other' };
   if (extra) return { kind: 'other' };
+  if (section === 'channels') return { kind: 'channel', id: id || null };
   switch (section) {
     case undefined:
     case '':

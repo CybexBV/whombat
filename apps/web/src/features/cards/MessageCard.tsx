@@ -37,8 +37,10 @@ import {
   useApiMutation,
   useBootstrapSelect,
   useChangeWindow,
+  useChannelPeople,
   useDecideApproval,
   useFindMyWatchCancel,
+  useMyRole,
   useRetryTurn,
   useScheduleAction,
   useThingWatchCancel,
@@ -78,6 +80,7 @@ import { Button } from '../../components/Button';
 import { useToast } from '../../components/Toast';
 import { FIND_MY_WATCH_WORDS, SCHEDULE_COPY } from '../../i18n/clientWords';
 import { liveT } from '../../i18n/live';
+import { useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import { markIfUnknown, useAskToCheck, useUnknownAnswer } from '../approvals/unknownAnswer';
 import { usePrHref } from '../branch/usePrHref';
@@ -1215,7 +1218,38 @@ interface ApprovalCardContainerProps {
 }
 
 /** The approval card with its actions (`useApprovalActions`). */
-function ApprovalCardContainer({ burrow, approval, boot, principals }: ApprovalCardContainerProps) {
+function ApprovalCardContainer(props: ApprovalCardContainerProps) {
+  // Only the owner answers (members-channels.md): a member sees the card and who it waits for, and asks nothing.
+  const role = useMyRole(props.burrow);
+  if (role.role === 'member') return <MemberApprovalCard {...props} />;
+  return <OwnerApprovalCard {...props} />;
+}
+
+function MemberApprovalCard({ burrow, approval, boot, principals }: ApprovalCardContainerProps) {
+  const { t } = useWebI18n();
+  const now = useNow(30_000);
+  const { data } = useChannelPeople(burrow);
+  const owner = data?.people.find((p) => p.kind === 'person' && p.role === 'owner');
+  const names = useMemo(() => nameLookup(principals), [principals]);
+  const timeZone = boot?.preferences.timeZone ?? boot?.burrow.timeZone ?? 'Europe/Amsterdam';
+  const ownerName = owner?.shortName ?? owner?.name ?? '';
+  const asker = principals(approval.requesterId);
+  const askerName = asker ? (asker.kind === 'person' ? (asker.shortName ?? asker.name) : asker.name) : '';
+  return (
+    <ApprovalCard
+      approval={approval}
+      names={names}
+      now={now}
+      timeZone={timeZone}
+      waitingFor={{
+        asked: t('mc.approval.asked', { assistant: askerName, owner: ownerName }),
+        line: t('mc.approval.waitingFor', { owner: ownerName }),
+      }}
+    />
+  );
+}
+
+function OwnerApprovalCard({ burrow, approval, boot, principals }: ApprovalCardContainerProps) {
   const a = useApprovalActions(burrow, approval, boot, principals);
   return (
     <ApprovalCard

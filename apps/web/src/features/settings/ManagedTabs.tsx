@@ -121,8 +121,10 @@ export { MANAGED_TEXT };
  * A managed Whombat's `appliance.status` for This Whombat's parts (one ask for all of them; nothing elsewhere), with
  * `reload` for after a change.
  */
-export function useApplianceStatus() {
-  const { session, managed } = useAppServices();
+export function useApplianceStatus(enabled = true) {
+  const { session, managed: box } = useAppServices();
+  // A member's session has no box status (members-channels.md): nothing is asked for them.
+  const managed = enabled ? box : null;
   const [status, setStatus] = useState<ApplianceStatus | null>(null);
   const [error, setError] = useState(false);
   const load = useCallback(() => {

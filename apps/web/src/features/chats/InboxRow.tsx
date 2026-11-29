@@ -1,6 +1,6 @@
 import { newCountLabel, type InboxRow as Row, rowStatusSpoken, rowStatusWords } from '@whombat/client';
 import { Check, Mail, MailOpen } from 'lucide-react';
-import { type MouseEvent, memo } from 'react';
+import { type MouseEvent, memo, type ReactNode } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { INBOX_WORDS, SETTLE_WORDS } from '../../i18n/shared';
@@ -46,6 +46,8 @@ export interface InboxRowProps {
   onMarkRead: (row: Row) => void;
   /** The clock for a T3 Code job's minutes. */
   nowMs: number;
+  /** What stands at the row's start instead of the thread's icon (a channel's: who started it). */
+  icon?: ReactNode;
 }
 
 /**
@@ -66,6 +68,7 @@ export const InboxRow = memo(function InboxRow({
   onMarkUnread,
   onMarkRead,
   nowMs,
+  icon,
 }: InboxRowProps) {
   const unread = row.unread > 0;
   const lineId = `inbox-line-${row.rootId}`;
@@ -101,7 +104,7 @@ export const InboxRow = memo(function InboxRow({
           onOpen(row, event);
         }}
       >
-        <ThreadIcon burrow={burrow} row={row} fresh={unread} status={status?.kind ?? null} />
+        {icon ?? <ThreadIcon burrow={burrow} row={row} fresh={unread} status={status?.kind ?? null} />}
         <span className={styles.words}>
           <span className={styles.r1}>
             <span className={styles.title}>

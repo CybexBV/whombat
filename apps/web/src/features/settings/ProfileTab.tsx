@@ -5,6 +5,7 @@ import {
   useApiMutation,
   useBootstrap,
   useChatPreferences,
+  useMyRole,
   useSaveChatPreferences,
   useTheAgent,
 } from '@whombat/client/react';
@@ -33,10 +34,12 @@ import { useDeveloperTools } from './useDeveloperTools';
  * key Sign-in and security's.
  */
 export function ProfileTab({ burrow }: { burrow: string }) {
+  // When Chat's threads settle is the owner's (their Chat); a member has their profile only (members-channels.md).
+  const member = useMyRole(burrow).role === 'member';
   return (
     <>
       <ProfileSection burrow={burrow} />
-      <ChatSection burrow={burrow} />
+      {member ? null : <ChatSection burrow={burrow} />}
     </>
   );
 }

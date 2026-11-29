@@ -569,3 +569,89 @@ a.whombatAction {
     min-height: 44px;
   }
 }
+
+/* CHANNELS (members-channels.md; the mock's channel list): the heading in 10.5px mono, then Private with its lock and
+   each `# name` with its unread pill, then New channel for the owner. 14.5px rows, 600 when selected or new. */
+.channels {
+  padding-top: 18px;
+}
+
+.channelsHeading {
+  margin: 0;
+  padding: 0 10px 6px;
+  color: var(--mut);
+  font: 500 10.5px var(--font-mono);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.channelRow,
+.channelRow:hover {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--ink2);
+  font: 400 14.5px / 1.35 var(--font-sans);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.channelRow:hover {
+  background: var(--sel);
+}
+
+.channelRow:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+
+.channelOn,
+.channelOn:hover {
+  background: var(--sel);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.channelNew {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.channelGlyph {
+  display: inline-grid;
+  flex: none;
+  width: 18px;
+  place-items: center;
+  color: var(--mut);
+  font: 500 14px var(--font-mono);
+}
+
+.channelName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.channelRow .unread {
+  margin-left: auto;
+}
+
+.channelAdd {
+  color: var(--mut);
+}
+
+@media (pointer: coarse) {
+  .channelRow,
+  .channelRow:hover {
+    min-height: 44px;
+  }
+}

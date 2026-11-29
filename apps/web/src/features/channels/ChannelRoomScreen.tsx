@@ -1,0 +1,448 @@
+import { useRouterState } from '@tanstack/react-router';
+import {
+  channelLabel,
+  type InboxFilter,
+  inboxCounts,
+  inboxFiltered,
+  inboxRows,
+  nextRootAfter,
+  type InboxRow as Row,
+  sortChannels,
+} from '@whombat/client';
+import {
+  useChannelPeople,
+  useChannels,
+  useChannelThreads,
+  useChannelUnread,
+  useMyRole,
+  useSettleChannelThread,
+  useTheAgent,
+} from '@whombat/client/react';
+import { type Channel, type ChannelPerson, type ChatThread, shortNameOf } from '@whombat/core';
+import { Check, ChevronRight, Hash, Plus, Settings } from 'lucide-react';
+import { type MouseEvent, type UIEvent, useCallback, useMemo, useState } from 'react';
+import { useNavigateHref, useSearchUpdate } from '../../app/routing/navigation';
+import type { RoomSearch } from '../../app/routing/search';
+import { Button } from '../../components/Button';
+import { cx } from '../../components/cx';
+import { Icon } from '../../components/Icon';
+import { ErrorNote, SkeletonRows } from '../../components/ListState';
+import { useWebI18n } from '../../i18n/provider';
+import { INBOX_WORDS, SETTLE_WORDS } from '../../i18n/shared';
+import chatStyles from '../chats/ChatRoomScreen.module.css';
+import { InboxRow } from '../chats/InboxRow';
+import { useInboxSplit } from '../chats/inboxNav';
+import iconStyles from '../chats/ThreadIcon.module.css';
+import { useThreadMarks } from '../chats/useThreadMarks';
+import { RoomStatus } from '../messaging/ConversationRoom';
+import roomStyles from '../messaging/ConversationRoom.module.css';
+import { PrincipalAvatar } from '../messaging/PrincipalAvatar';
+import { useFileDrop } from '../messaging/useFileDrop';
+import { useNow } from '../messaging/useRoom';
+import { useStableCallback } from '../messaging/useStableCallback';
+import { ChannelSettingsDialog, NewChannelDialog } from './ChannelDialogs';
+import styles from './ChannelRoomScreen.module.css';
+import { useChannelComposer } from './useChannelComposer';
+import { useChannelPeopleHere } from './useChannelPeopleHere';
+
+/** A channel's address, and a thread of it. */
+export function channelHref(id: string, rootId?: string): string {
+  return rootId ? `/channels/${id}?thread=${encodeURIComponent(rootId)}` : `/channels/${id}`;
+}
+
+/** How many faces the head shows before “N in room”. */
+const FACES = 6;
+const MORE_WITHIN_PX = 240;
+
+/** Who answers in a channel, for the line under its box: by the viewer's access and the channel's setting. */
+export function channelHint(
+  t: ReturnType<typeof useWebI18n>['t'],
+  assistant: string,
+  listens: Channel['assistantListens'],
+  access: 'talk' | 'ask' | 'work' | null,
+): string {
+  if (access === 'talk') return t('mc.channels.hintTalk', { assistant });
+  return listens === 'all'
+    ? t('mc.channels.hintAll', { assistant })
+    : t('mc.channels.hintMention', { assistant });
+}
+
+/** The owner's name among a channel's people (“Waiting for Mara”, “Mara hasn't made a channel yet”). */
+export function ownerOf(people: readonly ChannelPerson[]): ChannelPerson | undefined {
+  return people.find((p) => p.kind === 'person' && p.role === 'owner');
+}
+
+/**
+ * A channel (docs/app/decisions/members-channels.md; Whombat members-channels.md MC-10, MC-11): its open threads as
+ * Chat's are, with All and Unread and Settled at their end, and the box that starts a thread under them. The head is
+ * the mock's channel head: `# name`, its topic, the faces of the people there and “N in room”, and for the owner
+ * Channel settings. The open thread (`?thread=`) sits beside the list on a wide screen, as in Chat. Without a channel
+ * (`channelId` null) it says there is none yet, and offers the owner New channel.
+ */
+export function ChannelRoomScreen({ burrow, channelId }: { burrow: string; channelId: string | null }) {
+  const { t, tag } = useWebI18n();
+  const role = useMyRole(burrow);
+  const owner = role.known && role.role === 'owner';
+  const list = useChannels(burrow);
+  const channels = useMemo(() => sortChannels(list.data?.channels ?? []), [list.data]);
+  const channel = channelId ? (channels.find((c) => c.id === channelId) ?? null) : null;
+  const { data: peopleData } = useChannelPeople(burrow);
+  const people = peopleData?.people ?? [];
+  const { words } = useTheAgent(burrow);
+  const navigateHref = useNavigateHref();
+  const [newOpen, setNewOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const newDialog = owner ? (
+    <NewChannelDialog
+      burrow={burrow}
+      open={newOpen}
+      onOpenChange={setNewOpen}
+      first={channels.length === 0}
+      onCreated={(c) => {
+        setNewOpen(false);
+        navigateHref(channelHref(c.id));
+      }}
+    />
+  ) : null;
+
+  if (!list.data)
+    return list.error ? (
+      <RoomStatus screen="channel" title={t('mc.channels.none')} message={t('mc.channels.couldntLoad')} />
+    ) : (
+      <RoomStatus screen="channel" />
+    );
+
+  if (!channel) {
+    const ownerName = ownerOf(people)?.shortName ?? '';
+    const none = channels.length === 0;
+    return (
+      <section className={styles.none} data-screen="channel" data-channels-none="">
+        <span className={styles.noneMark} aria-hidden="true">
+          <Icon icon={Hash} size={22} />
+        </span>
+        <h1 className={styles.noneTitle}>{none ? t('mc.channels.none') : t('mc.channels.gone')}</h1>
+        {none ? (
+          <p className={styles.noneLine}>
+            {owner ? t('mc.channels.noneOwner') : t('mc.channels.noneMember', { owner: ownerName })}
+          </p>
+        ) : null}
+        {owner ? (
+          <Button
+            variant="primary"
+            size="lg"
+            iconStart={<Icon icon={Plus} size={16} />}
+            onClick={() => setNewOpen(true)}
+            data-new-channel-button=""
+          >
+            {t('mc.channels.new')}
+          </Button>
+        ) : null}
+        {newDialog}
+      </section>
+    );
+  }
+
+  return (
+    <>
+      <ChannelRoom
+        key={channel.id}
+        burrow={burrow}
+        channel={channel}
+        people={people}
+        owner={owner}
+        access={role.role === 'member' ? role.access : null}
+        assistant={words.name}
+        locale={tag}
+        onSettings={() => setSettingsOpen(true)}
+      />
+      {owner ? (
+        <ChannelSettingsDialog
+          burrow={burrow}
+          channel={settingsOpen ? channel : null}
+          onClose={() => setSettingsOpen(false)}
+          onArchived={() => {
+            setSettingsOpen(false);
+            navigateHref('/channels', { replace: true });
+          }}
+        />
+      ) : null}
+      {newDialog}
+    </>
+  );
+}
+
+function ChannelRoom({
+  burrow,
+  channel,
+  people,
+  owner,
+  access,
+  assistant,
+  locale,
+  onSettings,
+}: {
+  burrow: string;
+  channel: Channel;
+  people: readonly ChannelPerson[];
+  owner: boolean;
+  access: 'talk' | 'ask' | 'work' | null;
+  assistant: string;
+  locale: string | undefined;
+  onSettings: () => void;
+}) {
+  const { t } = useWebI18n();
+  const conversationId = channel.id;
+  const threads = useChannelThreads(burrow, conversationId, { state: 'open' });
+  const unread = useChannelUnread(burrow, conversationId);
+  const { me, lookup, timeZone, principals } = useChannelPeopleHere(burrow);
+  const agentId = principals.find((p) => p.kind === 'agent')?.id ?? null;
+  const search = useRouterState({ select: (s) => s.location.search }) as RoomSearch;
+  const updateSearch = useSearchUpdate();
+  const openId = search.thread ?? null;
+  const now = useNow(60_000);
+  const split = useInboxSplit();
+  const known = !threads.isLoading && !threads.error;
+  const name = channelLabel(channel.name, locale);
+
+  const rows = useMemo(
+    () =>
+      inboxRows(
+        // What waits in a channel waits for the owner: a member's rows don't say “Waiting for you”.
+        threads.threads.map(
+          (th) => ({ ...th, room: 'chat', ...(owner ? {} : { waiting: false }) }) as ChatThread,
+        ),
+        unread,
+        {
+          me: me?.id,
+          agentId,
+          agentName: assistant,
+          nameOf: (id) => {
+            const who = lookup(id);
+            return who ? shortNameOf(who) : null;
+          },
+          now,
+          timeZone,
+          openRootId: openId,
+          locale,
+        },
+      ).map((r) => ({ ...r, href: channelHref(conversationId, r.rootId) })),
+    [
+      threads.threads,
+      owner,
+      unread,
+      me?.id,
+      agentId,
+      assistant,
+      lookup,
+      now,
+      timeZone,
+      openId,
+      locale,
+      conversationId,
+    ],
+  );
+  const authorOf = useMemo(
+    () => new Map(threads.threads.map((th) => [th.rootId, th.authorId])),
+    [threads.threads],
+  );
+  const [filter, setFilter] = useState<InboxFilter>('all');
+  const shown = useMemo(() => inboxFiltered(rows, filter), [rows, filter]);
+  const counts = useMemo(() => inboxCounts(rows), [rows]);
+
+  const openThread = useCallback(
+    (rootId: string | null) =>
+      void updateSearch((s) => ({
+        ...s,
+        thread: rootId ?? undefined,
+        focus: undefined,
+        settled: undefined,
+        new: undefined,
+      })),
+    [updateSearch],
+  );
+  const settle = useSettleChannelThread(burrow);
+  const marks = useThreadMarks(burrow, { channel: true });
+  const rowOpen = useStableCallback((row: Row, _event: MouseEvent<HTMLAnchorElement>) =>
+    openThread(row.rootId),
+  );
+  const rowSettle = useStableCallback((row: Row) => {
+    const next = nextRootAfter(shown, row.rootId);
+    settle.mutate({ conversationId, rootId: row.rootId, settled: true });
+    if (row.rootId === openId) openThread(split ? next : null);
+  });
+  const rowUnread = useStableCallback((row: Row) => {
+    marks.markUnread({ conversationId, rootId: row.rootId });
+    if (row.rootId === openId) openThread(null);
+  });
+  const rowRead = useStableCallback((row: Row) => marks.markRead({ conversationId, rootId: row.rootId }));
+
+  const onScroll = (event: UIEvent<HTMLDivElement>) => {
+    const el = event.currentTarget;
+    if (
+      threads.hasMore &&
+      !threads.loadingMore &&
+      el.scrollHeight - el.scrollTop - el.clientHeight < MORE_WITHIN_PX
+    )
+      threads.loadMore();
+  };
+
+  const composer = useChannelComposer({
+    burrow,
+    conversationId,
+    placeholder: t('mc.channels.message', { name: channel.name }),
+    onStarted: (rootId) => openThread(rootId),
+  });
+  const drop = useFileDrop(composer.pickFiles);
+  const hint = channelHint(t, assistant, channel.assistantListens, access);
+  const faces = people.slice(0, FACES);
+  const filters: { key: InboxFilter; label: string; n: number; tone?: 'new' }[] = [
+    { key: 'all', label: INBOX_WORDS.all, n: 0 },
+    { key: 'unread', label: INBOX_WORDS.unread, n: counts.unread, tone: 'new' },
+  ];
+
+  return (
+    <section
+      className={chatStyles.room}
+      data-screen="channel"
+      data-split={split || undefined}
+      aria-label={name}
+      {...drop.handlers}
+    >
+      {drop.dragging && (
+        <div className={roomStyles.dropZone} aria-hidden="true">
+          <p>{t('common.dropToAttach')}</p>
+        </div>
+      )}
+      <div className={cx(chatStyles.list, styles.list)}>
+        <div className={styles.top}>
+          <header className={styles.head} data-channel-head="">
+            <div className={styles.headMain}>
+              <h1 className={styles.title}>
+                <span className={styles.hash} aria-hidden="true">
+                  #
+                </span>
+                <span className={styles.srOnly}># </span>
+                {channel.name}
+              </h1>
+              {channel.topic ? <span className={styles.topic}>{channel.topic}</span> : null}
+            </div>
+            {/* biome-ignore lint/a11y/useSemanticElements: a labelled group of faces, not a form's fieldset */}
+            <div className={styles.faces} role="group" aria-label={t('mc.channels.people')}>
+              {faces.map((p) => (
+                <span key={p.id} className={styles.face} title={p.name}>
+                  <PrincipalAvatar principal={lookup(p.id)} size={28} labelled />
+                </span>
+              ))}
+              <span className={styles.count}>{t('mc.channels.inRoom', { n: people.length })}</span>
+            </div>
+            {owner ? (
+              <button
+                type="button"
+                className={styles.headButton}
+                onClick={onSettings}
+                aria-label={t('mc.channels.settings')}
+                title={t('mc.channels.settings')}
+                data-channel-settings-button=""
+              >
+                <Icon icon={Settings} size={16} />
+              </button>
+            ) : null}
+          </header>
+          <div className={chatStyles.filterRow}>
+            {/* biome-ignore lint/a11y/useSemanticElements: a group of toggle buttons, as a segmented control */}
+            <div className={chatStyles.filters} role="group" aria-label={INBOX_WORDS.show}>
+              {filters.map((f) => (
+                <button
+                  key={f.key}
+                  type="button"
+                  className={chatStyles.filter}
+                  aria-pressed={filter === f.key}
+                  onClick={() => setFilter(f.key)}
+                  data-filter={f.key}
+                >
+                  {f.label}
+                  {f.n > 0 ? (
+                    <span className={chatStyles.filterCount} data-tone={f.tone}>
+                      {f.n}
+                    </span>
+                  ) : null}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              className={chatStyles.settled}
+              aria-pressed={!!search.settled}
+              onClick={() =>
+                void updateSearch((s) => ({
+                  ...s,
+                  settled: s.settled ? undefined : 1,
+                  thread: undefined,
+                  focus: undefined,
+                }))
+              }
+              data-settled-button=""
+            >
+              {SETTLE_WORDS.settled}
+              <Icon icon={ChevronRight} size={14} />
+            </button>
+          </div>
+        </div>
+        <div className={chatStyles.items} onScroll={onScroll} data-inbox-scroll="">
+          {threads.isLoading ? (
+            <SkeletonRows count={6} lines={2} className={chatStyles.skeleton} />
+          ) : threads.error && !threads.threads.length ? (
+            <ErrorNote message={t('chats.threadsFailed')} onRetry={threads.refetch} />
+          ) : shown.length ? (
+            <ul className={chatStyles.rows} aria-label={t('mc.channels.threads', { name: channel.name })}>
+              {shown.map((row) => {
+                const author = lookup(authorOf.get(row.rootId) ?? '');
+                return (
+                  <InboxRow
+                    key={row.rootId}
+                    burrow={burrow}
+                    row={row}
+                    selected={row.rootId === openId}
+                    canSettle={known && row.settleable}
+                    onOpen={rowOpen}
+                    onSettle={rowSettle}
+                    onMarkUnread={rowUnread}
+                    onMarkRead={rowRead}
+                    nowMs={now.valueOf()}
+                    icon={
+                      <span className={iconStyles.icon} style={{ width: 40, height: 40 }} aria-hidden="true">
+                        <PrincipalAvatar principal={author} size={40} />
+                        {row.unread > 0 ? <span className={iconStyles.fresh} /> : null}
+                      </span>
+                    }
+                  />
+                );
+              })}
+            </ul>
+          ) : (
+            <div className={chatStyles.empty} data-inbox-empty={filter}>
+              {filter === 'unread' ? (
+                <>
+                  <span className={chatStyles.emptyMark} aria-hidden="true">
+                    <Icon icon={Check} size={18} />
+                  </span>
+                  <strong>{INBOX_WORDS.nothingNew}</strong>
+                  <span>{INBOX_WORDS.nothingNewHint}</span>
+                </>
+              ) : (
+                <span>{threads.settledCount ? INBOX_WORDS.allSettled : t('mc.channels.empty')}</span>
+              )}
+            </div>
+          )}
+          {threads.loadingMore ? <p className={chatStyles.more}>Loading…</p> : null}
+        </div>
+        <div className={styles.ask}>
+          {composer.element}
+          <p className={styles.hint} data-channel-hint="">
+            {hint}
+          </p>
+        </div>
+      </div>
+    </section>
+  );
+}

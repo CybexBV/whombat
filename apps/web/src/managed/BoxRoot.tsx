@@ -57,6 +57,7 @@ import { ApplianceApp } from './ApplianceApp';
 import { BoxSetup } from './BoxSetup';
 import type { BoxEnvironment } from './boxEnv';
 import { WEB_CLIENT } from './connect';
+import { InviteJoinScreen } from './InviteJoin';
 import {
   deleteEndpointKey,
   type EndpointKey,
@@ -495,6 +496,11 @@ function BoxEnrol({
             </Button>
           }
         />
+      );
+    // An invitation (members-channels.md): who it is from, the person's name, Join.
+    if (link.kind === 'invite')
+      return (
+        <InviteJoinScreen session={session} secret={link.secret} onEnrolled={onEnrolled} onBack={back} />
       );
     // A box with its own address: only continue if it was started there or in the app (design §7.3).
     const address = link.own ? ownAddressText(link.own) : ownHost;

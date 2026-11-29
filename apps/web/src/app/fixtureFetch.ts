@@ -31,6 +31,12 @@ import { createAvatarFixtures } from './avatarFixtures';
 import { type BackupWorld, backupsSeeded, createBackupWorld } from './backupFixtures';
 import type { FakeBackupPatch } from './backupOptionsFixtures';
 import { createCatalogFixtures } from './catalogFixtures';
+import {
+  type ChannelsFixtureKind,
+  channelsSeeded,
+  createChannelsFixtures,
+  memberMe,
+} from './channelsFixtures';
 import { createChatChannelFixtures } from './chatChannelFixtures';
 import { codeSeeded } from './codeFixtures';
 import { createCommandFixtures } from './commandFixtures';
@@ -354,6 +360,13 @@ export interface WebFixtureOptions {
    * calm (tests off, the machines' pages as drawn).
    */
   protected?: ProtectedFixtureKind;
+  /**
+   * People and channels (`channelsFixtures.ts`, Whombat members-channels.md): `owner` — Mara's Whombat shared with Sam and
+   * Inès, `# general` and `# launch`, Settings → People; `member` — the same seen by Sam, whose session resolves only the
+   * members' ops. Default: `VITE_FIXTURE_CHANNELS` or the visual suite's `whombat:fixture-channels`; off (null), neither
+   * `channels.*` nor `members.*` answers, as on a Whombat from before.
+   */
+  channels?: ChannelsFixtureKind | null;
 }
 
 /** The box's battery in fixture mode (AP-3021): `power`, `VITE_FIXTURE_POWER`, else plugged in with a desk. */
@@ -1077,6 +1090,28 @@ export function createWebFixtureFetch(options: WebFixtureOptions = {}): typeof f
       return fixtures.decorateInbox(req, await inner(req.clone()));
     };
   }
+  const channelsKind = channelsSeeded(options.channels);
+  if (channelsKind) {
+    // People and channels (members-channels.md): the channels' rooms and messages, and in the member world `me.get` as
+    // Sam's, over every other layer.
+    const inner = out;
+    const people = channelsFixturesFor(options, channelsKind);
+    out = async (input, init) => {
+      const req = input instanceof Request ? input : new Request(input, init);
+      const url = new URL(req.url, FIXTURE_BASE_URL);
+      if (signedIn && req.method === 'GET' && url.pathname.replace(/^\/api\/v1/, '') === '/me') {
+        if (channelsKind === 'member') return json(memberMe(preferences));
+        const res = await inner(req);
+        const me = (await res.json()) as { memberships: Membership[] };
+        return json({ ...me, memberships: me.memberships.map((m) => ({ ...m, role: 'owner' })) });
+      }
+      if (signedIn) {
+        const own = await people.handle(req.clone());
+        if (own) return own;
+      }
+      return inner(req);
+    };
+  }
   {
     // People's photos (CT-265, PA-07): outermost, so every answer's people carry them.
     const inner = out;
@@ -1091,6 +1126,19 @@ export function createWebFixtureFetch(options: WebFixtureOptions = {}): typeof f
     };
   }
   return out;
+}
+
+/**
+ * The people and channels world of these options, made once per options object so the REST side (`createWebFixtureFetch`)
+ * and the session's own ops (`fixtureWorld.ts`) share its state.
+ */
+const channelsWorlds = new WeakMap<WebFixtureOptions, ReturnType<typeof createChannelsFixtures>>();
+export function channelsFixturesFor(options: WebFixtureOptions, kind: ChannelsFixtureKind) {
+  const known = channelsWorlds.get(options);
+  if (known?.kind === kind) return known;
+  const made = createChannelsFixtures(kind);
+  channelsWorlds.set(options, made);
+  return made;
 }
 
 /** Whether the settled cards' world is seeded (`settle`, or `VITE_FIXTURE_SETTLE=1`). */

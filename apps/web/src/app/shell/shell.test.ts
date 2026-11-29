@@ -19,6 +19,8 @@ describe('parseShellLocation', () => {
     ['/chat/a', { kind: 'other' }],
     ['/chat', { kind: 'room', room: 'chat' }],
     ['/agents/banjo', { kind: 'other' }],
+    ['/channels', { kind: 'channel', id: null }],
+    ['/channels/cnv_ch-general', { kind: 'channel', id: 'cnv_ch-general' }],
   ])('%s', (path, expected) => {
     expect(parseShellLocation(path)).toEqual(expected);
   });
@@ -45,6 +47,18 @@ describe('panes and modals from the URL', () => {
       focus: false,
     });
     expect(paneFor(parseShellLocation('/settings'), { thread: 'm1' })).toBeNull();
+  });
+
+  it('opens a channel’s thread over the channel, and its Settled beside it', () => {
+    const channel = parseShellLocation('/channels/cnv_ch-general');
+    expect(paneFor(channel, { thread: 'm1' })).toEqual({
+      kind: 'thread',
+      threadId: 'm1',
+      focus: true,
+      channel: 'cnv_ch-general',
+    });
+    expect(paneFor(channel, { settled: 1 })).toEqual({ kind: 'channelSettled', channel: 'cnv_ch-general' });
+    expect(paneFor(parseShellLocation('/channels'), { thread: 'm1' })).toBeNull();
   });
 });
 

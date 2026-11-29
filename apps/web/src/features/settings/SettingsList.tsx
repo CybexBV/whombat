@@ -114,23 +114,35 @@ function useSettingsNeeds(burrow: string, agent: string): NeedsItem[] {
   }, [managed, appliance.status, passkeys, asking, agent]);
 }
 
-export function SettingsList({
-  burrow,
-  pages,
-  current,
-}: {
+interface SettingsListProps {
   burrow: string;
   /** The pages this Whombat has, in order. */
   pages: readonly SettingsPageId[];
   /** The page beside the list, marked current; null at a phone's width with the list alone. */
   current: SettingsPageId | null;
-}) {
+  /** A member's list (members-channels.md): their own pages, and nothing about the box that needs them. */
+  member?: boolean;
+}
+
+const NO_NEEDS: NeedsItem[] = [];
+
+export function SettingsList(props: SettingsListProps) {
+  return props.member ? <SettingsListView {...props} needs={NO_NEEDS} /> : <OwnerSettingsList {...props} />;
+}
+
+/** The owner's list, with what needs them on top (the box's status, the screen's unlock, the passkey). */
+function OwnerSettingsList(props: SettingsListProps) {
+  const { words } = useTheAgent(props.burrow);
+  const needs = useSettingsNeeds(props.burrow, words.name);
+  return <SettingsListView {...props} needs={needs} />;
+}
+
+function SettingsListView({ burrow, pages, current, needs }: SettingsListProps & { needs: NeedsItem[] }) {
   const { tag } = useWebI18n();
   const { words } = useTheAgent(burrow);
   const list = useLocaleWords(settingsListWords);
   const headings = useMemo(() => settingsHeadingWords(words.name, tag), [words.name, tag]);
   const pageWords = useMemo(() => settingsPageWords(words.name, tag), [words.name, tag]);
-  const needs = useSettingsNeeds(burrow, words.name);
   const [query, setQuery] = useState('');
   const ids = useId();
   const matched = matchSettingsPages(pages, pageWords, query);

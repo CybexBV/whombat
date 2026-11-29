@@ -9,6 +9,8 @@
  *   /                               → /chat (chat-channel.md AP-2401)
  *   /chat  /feedback                Chat and the Feedback room (AP-2401) ?thread=<msgId> (beside it) ?settled=1 (the
  *                                   settled threads, AP-6252)
+ *   /channels  /channels/:id        the channels (members-channels.md): the first one, a channel's threads ?thread=
+ *                                   ?settled=1 as Chat's; a member opens only these and /settings
  *   /code                           → /chat, the query kept: the old address of software work, which is Chat's now
  *   /servers  /connected            Servers and Connections, a list beside the page picked (servers-connections-places.md);
  *                                   /servers?add=1 Add a server (and its sign-in fields), ?repoint=1 Point them here
@@ -82,7 +84,15 @@ import {
   useNavigate,
   useRouter,
 } from '@tanstack/react-router';
-import { chatRedirectPath, chatRoomsOf, splitBurrowPath, workPath } from '@whombat/client';
+import {
+  chatRedirectPath,
+  chatRoomsOf,
+  myRoleIn,
+  sortChannels,
+  splitBurrowPath,
+  workPath,
+} from '@whombat/client';
+import { api } from '@whombat/core/contracts';
 import type { ReactNode } from 'react';
 import { validateFeedbackIntegrationSearch, validateFeedbackNewSearch } from '../features/feedback/search';
 import {
@@ -216,6 +226,10 @@ const ProtectedScreen = lazyRouteComponent(
   'ProtectedScreen',
 );
 const ChatRoomScreen = lazyRouteComponent(() => import('../features/chats/ChatRoomScreen'), 'ChatRoomScreen');
+const ChannelRoomScreen = lazyRouteComponent(
+  () => import('../features/channels/ChannelRoomScreen'),
+  'ChannelRoomScreen',
+);
 const ThingScreen = lazyRouteComponent(() => import('../features/things/ThingScreen'), 'ThingScreen');
 const PlaceScreen = lazyRouteComponent(() => import('../features/things/places/ThingPlace'), 'PlaceScreen');
 const ExposureScreen = lazyRouteComponent(
@@ -432,8 +446,13 @@ const burrowRoute = createRoute({
     if (!burrow) throw redirect({ to: '/onboarding' });
     // The one opened is remembered, so the next open can ask its reads at once (AP-4404).
     if (burrow !== burrowMemory.get()) burrowMemory.set(burrow);
+    // A member has the channels and their own settings only (members-channels.md MC-32): any other address opens the
+    // channels, so no screen asks for what their session doesn't have.
+    const member = myRoleIn(session, burrow).role === 'member';
+    if (member && !memberPath(location.pathname))
+      throw redirect({ href: `/channels${location.searchStr}`, replace: true });
     warmBurrow(context.services, burrow, location.pathname);
-    return { burrow };
+    return { burrow, member };
   },
   loader: ({ context }) => loadBootstrap(context, context.burrow),
   pendingComponent: ShellPending,
@@ -462,6 +481,53 @@ const oldFormRoute = createRoute({
     });
   },
   component: () => null,
+});
+
+/** The addresses a member may open (members-channels.md MC-32): the channels, their own settings, the legal pages. */
+function memberPath(pathname: string): boolean {
+  return (
+    pathname === '/channels' ||
+    pathname.startsWith('/channels/') ||
+    pathname === '/settings' ||
+    pathname === '/settings/whats-new'
+  );
+}
+
+/**
+ * `/channels`: the first channel by name (members-channels.md), the member's home; with none, the empty page that says
+ * so. The owner without channels goes to Chat.
+ */
+const channelsRoute = createRoute({
+  getParentRoute: () => burrowRoute,
+  path: 'channels',
+  beforeLoad: async ({ context, location }) => {
+    const { services } = context;
+    const list = await services.queryClient
+      .ensureQueryData({
+        ...services.queries.endpoint(api.channels.list, { params: { burrow: context.burrow }, query: {} }),
+        retry: false,
+      })
+      .catch(() => null);
+    const first = sortChannels(list?.channels ?? []).find((c) => !c.archived);
+    if (first) throw redirect({ href: `/channels/${first.id}${location.searchStr}`, replace: true });
+    if (!context.member) throw redirect({ href: `/chat${location.searchStr}`, replace: true });
+  },
+  component: withScreens([ChannelRoomScreen], function ChannelsRoute() {
+    const burrow = useOpenBurrow();
+    return <ChannelRoomScreen burrow={burrow} channelId={null} />;
+  }),
+});
+
+/** A channel (members-channels.md MC-10, MC-11): its threads as Chat's, every message there shared with everyone. */
+const channelRoute = createRoute({
+  getParentRoute: () => burrowRoute,
+  path: 'channels/$id',
+  validateSearch: validateRoomSearch,
+  component: withScreens([ChannelRoomScreen], function ChannelRoute() {
+    const burrow = useOpenBurrow();
+    const { id } = channelRoute.useParams();
+    return <ChannelRoomScreen key={id} burrow={burrow} channelId={id} />;
+  }),
 });
 
 /** `/`: Chat (Whombat chat-channel.md CHT-21; AP-2401), what opens first. A burrow-wide `?approval=` stays. */
@@ -1183,6 +1249,8 @@ export const routeTree = rootRoute.addChildren([
   useAsScreenRoute,
   burrowRoute.addChildren([
     burrowIndexRoute,
+    channelsRoute,
+    channelRoute,
     connectionsRoute,
     serversRoute,
     internetRoute,
