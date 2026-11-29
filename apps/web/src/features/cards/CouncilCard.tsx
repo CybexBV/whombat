@@ -151,11 +151,12 @@ export function CouncilCard({ burrow, card, attachments, onNavigate }: CouncilCa
  * for a review): the ones done ticked, the current one marked and named for a screen reader.
  */
 function CouncilTrack({ kind, stage }: { kind: CouncilKind; stage: CouncilStage }) {
-  const steps = councilSteps(kind);
+  const { tag } = useWebI18n();
+  const steps = councilSteps(kind, tag);
   const at = councilStepIndex(stage, kind);
   if (!steps.length) return null;
   return (
-    <ol className={c.track} aria-label={`${COUNCIL_WORDS.name} steps`} data-council-track="">
+    <ol className={c.track} aria-label={COUNCIL_WORDS.track} data-council-track="">
       {steps.map((step, i) => {
         const state = i < at ? 'done' : i === at ? 'now' : 'next';
         return (

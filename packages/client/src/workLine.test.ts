@@ -111,6 +111,9 @@ describe('council steps', () => {
     expect(councilStepIndex('done', 'research')).toBe(2);
     // A review is one round: nothing to show.
     expect(councilSteps('review')).toEqual([]);
+    // In the page's language: the same steps, its own words.
+    expect(councilSteps('improve', 'nl-NL')).toHaveLength(5);
+    expect(councilSteps('improve', 'nl-NL')).not.toEqual(councilSteps('improve'));
     expect(councilStepIndex('stopped', 'improve')).toBe(-1);
   });
 });

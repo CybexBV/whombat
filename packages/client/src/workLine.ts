@@ -12,6 +12,8 @@ import type {
   ThreadWorkMember,
 } from '@whombat/core';
 import { currentStep, handoffMinutes, pullRequestLabel, T3_CODE_NAME } from './handoff';
+import { clientTree } from './i18n/catalog';
+import { CARDS_AREA_WORDS } from './i18n/messages/chatWork/cards';
 import { jobDoing } from './job';
 
 /* The work line ----------------------------------------------------------------------------------------------------- */
@@ -187,24 +189,17 @@ export const workClock = (fromMs: number, nowMs: number): string => handoffMinut
  * The steps on a council's card, by what it does: an improve council looks, plans, waits for the go-ahead, builds and
  * checks; a research council researches and agrees on one answer; a review is one round and has no steps to show.
  */
-const COUNCIL_STEPS: Record<CouncilKind, readonly (readonly [string, CouncilStage])[]> = {
-  improve: [
-    ['Look', 'research'],
-    ['Plan', 'agree'],
-    ['Go-ahead', 'approve'],
-    ['Build', 'build'],
-    ['Check', 'check'],
-  ],
-  research: [
-    ['Research', 'research'],
-    ['Agree', 'agree'],
-  ],
+const COUNCIL_STEPS: Record<CouncilKind, readonly CouncilStage[]> = {
+  improve: ['research', 'agree', 'approve', 'build', 'check'],
+  research: ['research', 'agree'],
   review: [],
 };
 
-/** The steps a council of this kind goes through; none for a review. */
-export function councilSteps(kind: CouncilKind): string[] {
-  return COUNCIL_STEPS[kind].map(([word]) => word);
+/** The steps a council of this kind goes through, in a locale (English when none is given); none for a review. */
+export function councilSteps(kind: CouncilKind, locale?: string | null): string[] {
+  if (kind === 'review') return [];
+  const words: Readonly<Record<string, string>> = clientTree(locale, CARDS_AREA_WORDS).council.steps[kind];
+  return COUNCIL_STEPS[kind].map((stage) => words[stage] ?? stage);
 }
 
 /** Which of its steps a council is on (its number of steps: all done; -1: stopped, or a stage it has no step for). */
@@ -212,5 +207,5 @@ export function councilStepIndex(stage: CouncilStage, kind: CouncilKind = 'impro
   const steps = COUNCIL_STEPS[kind];
   if (stage === 'done') return steps.length;
   if (stage === 'stopped') return -1;
-  return steps.findIndex(([, s]) => s === stage);
+  return steps.indexOf(stage);
 }
