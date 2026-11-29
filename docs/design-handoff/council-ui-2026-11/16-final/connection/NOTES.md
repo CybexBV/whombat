@@ -1,6 +1,6 @@
 # Final connection · Home Assistant
 
-[Before/after and states](index.html) · [static page](mockup.html) · [binding story](../STORY.md). [Overview’s common handoff](../overview/NOTES.md) supplies shared shell/source rules, Dusty labels, renderer, contrast method, target/focus requirements and gaps. **All four platforms**, light and dark; mockups only, NO CI or tests.
+[Before/after and states](index.html) · [static page](mockup.html) · [binding story](../STORY.md). [The pages’ shared notes](../pages/NOTES.md) supplies shared shell/source rules, Dusty labels, renderer, contrast method, target/focus requirements and gaps. **All four platforms**, light and dark; mockups only, NO CI or tests.
 
 This is step 15’s **con_ha** Home Assistant, inside the binding shell: readable **Needs a look** pill, its actual four current problems, **five folded heads-ups**, and the selected controls. Desktop uses the same selected native data as phone web/iOS/Android. Step 10’s different web host, six heads-ups and checked time do not enter this story. Current problems are ahead of controls in the reading/DOM order on every platform, so changing width does not hide them or change the story. All remain reachable by scrolling.
 
@@ -8,7 +8,7 @@ This is step 15’s **con_ha** Home Assistant, inside the binding shell: readabl
 
 The page head restores the **real Home Assistant SVG**, the same local artwork as its Overview card. Overview’s Connections tab also restores the actual UniFi, Hetzner and Gmail marks. The existing selected Home Assistant page, all four current problems, five folded heads-ups and controls keep their shared-story values in both themes on all four platforms. Its back link returns to Overview’s **Connections** tab. iOS uses the previous-title chevron; Android keeps the arrow.
 
-Source for the new visible mark: `packages/brand/assets/marks/homeassistant.svg`, unchanged and loaded locally. The brand artwork retains its own colours. No generic service glyph or new checked time is substituted. All other pictured lines keep the sources below. Current measurements and delivery attempts are the round-four [Overview evidence](../overview/NOTES.md#render-evidence-and-picture-delivery).
+Source for the new visible mark: `packages/brand/assets/marks/homeassistant.svg`, unchanged and loaded locally. The brand artwork retains its own colours. No generic service glyph or new checked time is substituted. All other pictured lines keep the sources below. Current measurements and delivery attempts are the round-four [shared render evidence](../pages/NOTES.md#render-evidence-and-picture-delivery).
 
 ## Every pictured line
 
@@ -42,6 +42,6 @@ Future baseline ownership: `dashboards/index.html` / connection Summary referenc
 
 ## Recorded design measurements and delivery
 
-Minimum sampled visible text across this screen’s platform/state/large-text drawings: **4.942:1 light / 5.515:1 dark**. Inbox badge **4.888 / 7.803**; lit Home Assistant state **10.231 / 8.816** where present. Both themes clear 4.5:1. No undersized drawn targets, page overflow or page errors were recorded. The [common render evidence](../overview/renders.json) and [measurement/delivery notes](../overview/NOTES.md#render-evidence-and-picture-delivery) give the full method, limits, RGB pairs and all 416 observations. This is not a passing app-test or native accessibility claim.
+Minimum sampled visible text across this screen’s platform/state/large-text drawings: **4.942:1 light / 5.515:1 dark**. Inbox badge **4.888 / 7.803**; lit Home Assistant state **10.231 / 8.816** where present. Both themes clear 4.5:1. No undersized drawn targets, page overflow or page errors were recorded. The [common render evidence](../pages/renders.json) and [measurement/delivery notes](../pages/NOTES.md#render-evidence-and-picture-delivery) give the full method, limits, RGB pairs and all 416 observations. This is not a passing app-test or native accessibility claim.
 
 The current picture-delivery addresses were tried: the hostname failed DNS; both IP endpoints returned HTTP 500 (“Whombat couldn’t take that picture”). No numbered areas were returned to annotate. No CI, lint, typecheck, notices, tests or PR-check wait were run.

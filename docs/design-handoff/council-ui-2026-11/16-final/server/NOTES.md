@@ -1,6 +1,6 @@
 # Final server · one associated report
 
-[Before/after and states](index.html) · [static page](mockup.html) · [binding story](../STORY.md). Shared scope, all-shell provenance, render inventory, measurement method, focus/touch rules, Dusty decision labels and limitations are in [Overview’s common handoff](../overview/NOTES.md). Applies to **desktop web, phone web, native iOS and Android**, light and dark. Mockups only; no CI/lint/typecheck/notices/tests or PR-check waiting.
+[Before/after and states](index.html) · [static page](mockup.html) · [binding story](../STORY.md). Shared scope, all-shell provenance, render inventory, measurement method, focus/touch rules, Dusty decision labels and limitations are in [The pages’ shared notes](../pages/NOTES.md). Applies to **desktop web, phone web, native iOS and Android**, light and dark. Mockups only; no CI/lint/typecheck/notices/tests or PR-check waiting.
 
 The main server is **pve-02**, the same 14:03 report used by Overview at 14:05. It says **Running warm**, CPU package **71 °C**, processor **Quiet / 18% in use**, memory **Plenty free / 23 GB free including reclaimable cache / 41 of 64 GB in use · 64%**, storage **Plenty free / Full in about 5 months / 31.8% in use**. There is no Temperature: Normal tile. The warm notice’s 75 °C is clearly historical prose, not a competing current reading.
 
@@ -14,11 +14,11 @@ Summary keeps **Machines** and **Backups**, plus the web's **Storage, Sensors an
 
 | New pictured line / mark | Source |
 | --- | --- |
-| Platform/OS logos and segmented meters | Existing local SVGs and current app meter geometry, detailed in [Overview's ledger](../overview/NOTES.md). Readings stay `FINAL_STORY.servers` / `pve02`, not a separate source. |
+| Platform/OS logos and segmented meters | Existing local SVGs and current app meter geometry, detailed in [the pages’ shared ledger](../pages/NOTES.md). Readings stay `FINAL_STORY.servers` / `pve02`, not a separate source. |
 | Summary / Machines / Storage / Sensors / Backups / System; native equivalents | Current web server page and `apps/mobile/src/screens/ServerScreen.tsx`, `data/serverSummary.ts`. These destinations surround the summary instead of disappearing. |
-| Machines tab names | Read-only native `createAssistantFixtures` → `hosts.listGuests?server=pve-02`, exported in `../overview/fixtures.js`. No new guest count, status, restart result or hardware figure is inferred. Temporary machine names remain hidden. Links preview existing machine pages. |
+| Machines tab names | Read-only native `createAssistantFixtures` → `hosts.listGuests?server=pve-02`, exported in `../pages/fixtures.js`. No new guest count, status, restart result or hardware figure is inferred. Temporary machine names remain hidden. Links preview existing machine pages. |
 | Backups: No backup plan covers this server yet | Round 13's **native** dashboard `backups.empty`, exported in the local supplement. Do not borrow the different web snapshot's “14 of 14 backed up”. Other servers retain their existing destination without asserting pve-02's backup state. |
-| CPU / Memory / Temperature reading history | Round 13's native dashboard chart panels, unchanged points/timestamps in `../overview/fixtures.js`. The latest history point is 14:00 (5 min ago), distinct from the 14:03 associated current report above it. No “Now”, point restamping or fabricated history for another server. |
+| CPU / Memory / Temperature reading history | Round 13's native dashboard chart panels, unchanged points/timestamps in `../pages/fixtures.js`. The latest history point is 14:00 (5 min ago), distinct from the 14:03 associated current report above it. No “Now”, point restamping or fabricated history for another server. |
 | See reading history; links on figures; local destination-preview copy | Authored labels for existing chart/storage/tab destinations. These HTML drawings execute no server action. |
 
 ## Every pictured line
@@ -43,12 +43,12 @@ Native server detail is pushed from Overview: no extra tab bar is invented; Back
 
 Technical facts and the heads-up open in place, retain focus on the summary and preserve order. Updates and Chat are existing destinations, not new background actions. Largest text uses 200% web / kept 1.6× native; figures become one column, complete memory facts remain, and nothing is sorted on refresh. All targets are 44px/pt web/iOS or 48dp Android minimum, including the arrow, disclosures and updates action.
 
-`png/story-{theme}.png` supplies all four platform columns for blackbox, unknown time, open facts/heads-up and saved blackbox read failure. Normal and loading/empty/two-error pictures are in the standard files/state atlas. Source/contrast measurements are in `../overview/renders.json`. Genuine step 01/08 before evidence is linked unchanged; no matching before exists for the new read states. Native after/accessibility/gestures remain GAPs, not an implementation claim.
+`png/story-{theme}.png` supplies all four platform columns for blackbox, unknown time, open facts/heads-up and saved blackbox read failure. Normal and loading/empty/two-error pictures are in the standard files/state atlas. Source/contrast measurements are in `../pages/renders.json`. Genuine step 01/08 before evidence is linked unchanged; no matching before exists for the new read states. Native after/accessibility/gestures remain GAPs, not an implementation claim.
 
 Future baseline ownership: server dashboard/`connections/server-cards.html`, shared **Whombat Desktop.dc.html** and **Whombat Mobile.dc.html** components, native server fixture pictures. No reference or baseline is edited here.
 
 ## Recorded design measurements and delivery
 
-Minimum sampled visible text across this screen’s platform/state/large-text drawings: **4.641:1 light / 4.904:1 dark**. Inbox badge **4.888 / 7.803**; lit Home Assistant state **10.231 / 8.816** where present. Both themes clear 4.5:1. No undersized drawn targets, page overflow or page errors were recorded. The [common render evidence](../overview/renders.json) and [measurement/delivery notes](../overview/NOTES.md#render-evidence-and-picture-delivery) give the full method, limits, RGB pairs and all 416 observations. This is not a passing app-test or native accessibility claim.
+Minimum sampled visible text across this screen’s platform/state/large-text drawings: **4.641:1 light / 4.904:1 dark**. Inbox badge **4.888 / 7.803**; lit Home Assistant state **10.231 / 8.816** where present. Both themes clear 4.5:1. No undersized drawn targets, page overflow or page errors were recorded. The [common render evidence](../pages/renders.json) and [measurement/delivery notes](../pages/NOTES.md#render-evidence-and-picture-delivery) give the full method, limits, RGB pairs and all 416 observations. This is not a passing app-test or native accessibility claim.
 
 The current picture-delivery addresses were tried: the hostname failed DNS; both IP endpoints returned HTTP 500 (“Whombat couldn’t take that picture”). No numbered areas were returned to annotate. No CI, lint, typecheck, notices, tests or PR-check wait were run.
