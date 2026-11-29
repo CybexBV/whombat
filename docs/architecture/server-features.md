@@ -47,14 +47,19 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   message in, and archives a channel (`channels.create`, `channels.update`; a member gets `owner_only`); each change is
   a signed event with ids only (`channel.created`, `channel.updated`) and everyone on the Whombat hears
   `channels.changed` on their `me` topic. `channels.list` gives each viewer their own unread threads and mentions
-  (archived channels only with `archived=true`); an app before session minor 24 gets none, and the other lists
-  (`chats.list`, the conversations) never carry a channel. `channels.people` names the owner, every member (one the
-  owner removed too, so old messages keep a name) and the agent. Everyone reads, marks unread and settles threads with
-  their own markers (`chats/read-thread.ts` `readsThreads`); a settle sends `channel.settled` on the channel's topic,
-  and the settle round covers channels by the owner's preferences. A message in a channel notifies the people it
-  mentions and those who wrote in its thread, members included, each with their own badge
-  (`personUnreadCounts`); a member's own bell isn't kept yet, so `conversations.setNotify` is the owner's.
-  A channel's thread links as a Chat link. [members-channels.md](../decisions/members-channels.md)
+  (archived channels only with `archived=true`); an app before session minor 24 gets none, the other lists
+  (`chats.list`, the conversations) never carry a channel, and such an app reads no channel or message in one
+  (`messages.list`, `.get`, `.thread`, `conversations.get`: `not_found`) and finds none in search. `channels.people`
+  names the owner, every member (one the owner removed too, marked `removed`, so old messages keep a name) and the
+  agent; a member's `channels.threads` leaves out a repository's picture. Everyone reads, marks unread and settles
+  threads with their own markers (`chats/read-thread.ts` `readsThreads`; a read sends the badge to the reader alone); a
+  settle sends `channel.settled` on the channel's topic, and the settle round covers channels by the owner's
+  preferences. A message in a channel notifies the people it mentions and those who wrote in its thread, members
+  included, each with their own badge (`personUnreadCounts`); an archived channel notifies and counts for the owner
+  alone. A member's own bell isn't kept, so `conversations.setNotify` isn't on their session. A connection approval's
+  arguments are filled in for the owner and the agent that asked only. A member never gets a Chat of their own or the
+  welcome. A backup file is schema 7 only when it holds a channel or a member, else 6, as before them. A channel's
+  thread links as a Chat link. [members-channels.md](../decisions/members-channels.md)
 - **Search** (`read/search.ts`): Postgres full-text search over `search_documents` (English stems and the words as
   written), kept in sync by the pipeline and paged by a keyset cursor. What the asker may open is part of the query
   and every row is re-checked: the person sees every room, the agent every room but the branch rooms of switched-off
