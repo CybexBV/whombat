@@ -389,7 +389,7 @@ function ReportBody({
           <p className={styles.plain}>
             {liveT('reportDetails.askedDevelopment', {
               n: String(r.handoff.approvalNumber),
-              state: r.handoff.state,
+              state: handoffStateWords(r.handoff.state),
             })}
           </p>
         </Section>
@@ -624,4 +624,11 @@ function AssessmentResult({ result: x }: { result: FeedbackAssessment }) {
       )}
     </>
   );
+}
+
+/** The approval's state in words; a state this page doesn't know yet (a newer Whombat's) as it comes. */
+function handoffStateWords(state: string): string {
+  return state === 'pending' || state === 'approved' || state === 'declined'
+    ? liveT(`reportDetails.handoffState.${state}`)
+    : state;
 }
