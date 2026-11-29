@@ -82,7 +82,7 @@ export interface CatalogRow {
 }
 
 export function toolsText(n: number): string {
-  return n === 1 ? '1 tool' : `${n} tools`;
+  return liveT('connectionPage.toolCount', { n });
 }
 
 /**
@@ -158,19 +158,24 @@ export function pollerNote(
   name: string,
   now: Date,
   timeZone: string,
+  locale?: string,
 ): PollerNote | null {
   if (!poller) return null;
-  const ago = (at: string) => formatAgo(at, now, timeZone);
+  const ago = (at: string) => formatAgo(at, now, timeZone, locale);
   if (poller.problem) {
     const why = poller.problem.trim().replace(/[.!?]+$/, '');
-    const last = poller.succeededAt ? ` Last reached ${ago(poller.succeededAt)}.` : '';
-    return { tone: 'warn', text: `Couldn’t reach ${name}: ${why}.${last}` };
+    return {
+      tone: 'warn',
+      text: poller.succeededAt
+        ? liveT('connectionPage.pollerProblemLast', { name, why, ago: ago(poller.succeededAt) })
+        : liveT('connectionPage.pollerProblem', { name, why }),
+    };
   }
   return {
     tone: 'ok',
     text: poller.checkedAt
-      ? `Checked for new reports ${ago(poller.checkedAt)}.`
-      : 'Hasn’t checked for new reports yet.',
+      ? liveT('connectionPage.pollerChecked', { ago: ago(poller.checkedAt) })
+      : liveT('connectionPage.pollerNotYet'),
   };
 }
 
@@ -186,8 +191,16 @@ export function installationLine(
   if (!poller) return null;
   const version = poller.version?.trim();
   const parts = [
-    ...(poller.environment ? [poller.environment === 'development' ? 'Development' : 'Production'] : []),
-    ...(version ? [`${product?.trim() || 'version'} ${version}`] : []),
+    ...(poller.environment
+      ? [
+          liveT(
+            poller.environment === 'development' ? 'connectionPage.development' : 'connectionPage.production',
+          ),
+        ]
+      : []),
+    ...(version
+      ? [product?.trim() ? `${product.trim()} ${version}` : liveT('connectionPage.version', { version })]
+      : []),
   ];
   return parts.length ? parts.join(' · ') : null;
 }
