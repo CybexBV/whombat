@@ -13,7 +13,9 @@ import { CONNECTIONS_HOSTS_AREAS } from './connectionsHosts';
 import { DESK_WORDS } from './desk';
 import { DESK_SCREENS_WORDS } from './deskScreens';
 import { EXPOSURE_PAGE_WORDS } from './exposure';
+import { GITHUB_SIGNIN_WORDS } from './github';
 import { HOST_MANAGED_AREAS } from './hostManaged';
+import { HOST_OPTION_WORDS } from './hostOptions';
 import { ACCOUNTS_WORDS, MANAGED_STATUS_WORDS } from './managedStatus';
 import { ONE_PASSKEY_WORDS } from './onePasskey';
 import { OWN_NAME_WORDS } from './ownName';
@@ -21,6 +23,7 @@ import { PASSKEY_SETUP_WORDS } from './passkeySetup';
 import { KIT_BACKUP_WORDS } from './recovery';
 import { REMOTE_HELP_CLIENT_WORDS } from './remoteHelp';
 import { HERMES_WORDS_TREE, THIS_WHOMBAT_WORDS } from './thisWhombat';
+import { VAULT_ROW_WORDS } from './vaultRow';
 
 const AREAS = [
   DESK_WORDS,
@@ -40,6 +43,9 @@ const AREAS = [
   ONE_PASSKEY_WORDS,
   OWN_NAME_WORDS,
   EXPOSURE_PAGE_WORDS,
+  GITHUB_SIGNIN_WORDS,
+  HOST_OPTION_WORDS,
+  VAULT_ROW_WORDS,
   ...CHAT_WORK_AREAS,
   ...CONNECTIONS_HOSTS_AREAS,
   ...HOST_MANAGED_AREAS,

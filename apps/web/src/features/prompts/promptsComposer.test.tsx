@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { PROMPT_WORDS } from '@whombat/client';
+import { promptWords } from '@whombat/client';
 import type { Prompt, PromptProject } from '@whombat/core';
 import { mara, PRINCIPALS } from '@whombat/fixtures';
 import { useState } from 'react';
@@ -76,7 +76,7 @@ describe('prompts after `/` in Chat’s composer', () => {
     await user.type(box(), '/');
     const list = screen.getByRole('listbox');
     const groups = within(list).getAllByRole('group');
-    expect(groups[0]).toBe(within(list).getByRole('group', { name: PROMPT_WORDS.group }));
+    expect(groups[0]).toBe(within(list).getByRole('group', { name: promptWords().group }));
     expect(groups[1]).toBe(within(list).getByRole('group', { name: 'SKILLS' }));
     const options = within(list).getAllByRole('option');
     expect(options).toHaveLength(3);
@@ -108,17 +108,19 @@ describe('prompts after `/` in Chat’s composer', () => {
     render(<Harness use={use} onPicker={onPicker} />);
     await user.type(box(), '/find');
     await user.keyboard('{Enter}');
-    const search = await screen.findByRole('combobox', { name: PROMPT_WORDS.pickSearch });
+    const search = await screen.findByRole('combobox', { name: promptWords().pickSearch });
     await waitFor(() => expect(search).toBe(document.activeElement));
     expect(onPicker).toHaveBeenLastCalledWith(true);
-    const rows = within(screen.getByRole('listbox', { name: PROMPT_WORDS.pickTitle })).getAllByRole('option');
+    const rows = within(screen.getByRole('listbox', { name: promptWords().pickTitle })).getAllByRole(
+      'option',
+    );
     expect(rows.map((r) => r.getAttribute('data-project'))).toEqual(['p-tracker', 'p-fusebox']);
     expect(rows[0]?.textContent).toContain('2 days ago');
     await user.keyboard('{ArrowDown}{Enter}');
     await waitFor(() => expect(use).toHaveBeenCalledTimes(1));
     expect(use).toHaveBeenCalledWith(PROMPTS[0], expect.objectContaining({ id: 'p-fusebox' }));
     await waitFor(() => expect(box().value).toBe(''));
-    expect(screen.queryByRole('combobox', { name: PROMPT_WORDS.pickSearch })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: promptWords().pickSearch })).toBeNull();
   });
 
   it('keeps the picker and the draft when using fails, and Escape goes back to the list', async () => {
@@ -127,12 +129,12 @@ describe('prompts after `/` in Chat’s composer', () => {
     render(<Harness use={use} />);
     await user.type(box(), '/find');
     await user.keyboard('{Enter}');
-    await screen.findByRole('combobox', { name: PROMPT_WORDS.pickSearch });
+    await screen.findByRole('combobox', { name: promptWords().pickSearch });
     await user.keyboard('fuse{Enter}');
     await waitFor(() => expect(use).toHaveBeenCalledTimes(1));
     expect(box().value).toBe('/find');
     await user.keyboard('{Escape}');
-    expect(screen.queryByRole('combobox', { name: PROMPT_WORDS.pickSearch })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: promptWords().pickSearch })).toBeNull();
     expect(screen.getByRole('listbox')).toBeTruthy();
     expect(box()).toBe(document.activeElement);
   });
@@ -142,8 +144,8 @@ describe('prompts after `/` in Chat’s composer', () => {
     render(<Harness projects={{ projects: null, t3: 'not_connected', loading: false }} />);
     await user.type(box(), '/find');
     await user.keyboard('{Enter}');
-    expect(await screen.findByText(PROMPT_WORDS.t3.not_connected)).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: PROMPT_WORDS.pickInstead }));
+    expect(await screen.findByText(promptWords().t3.not_connected)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: promptWords().pickInstead }));
     expect(box().value).toBe(PROMPTS[0]?.text);
   });
 });

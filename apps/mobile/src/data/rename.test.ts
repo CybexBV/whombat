@@ -1,7 +1,7 @@
 /** Renaming a server or a connection where it is listed: the row's menu, its picks and the name a row shows. */
 import { thingRenameTarget } from '@whombat/client';
 import { describe, expect, it } from 'vitest';
-import { isOwnId, parseThingRowPick, savedName, serverHeadMenu, shownName, thingRowMenu } from './rename';
+import { isOwnId, parseThingRowPick, savedName, shownName, thingRowMenu } from './rename';
 
 const server = thingRenameTarget({ id: 'server:the-titan', name: 'the-titan' });
 const connection = thingRenameTarget({ id: 'connection:con_ha', name: 'Home Assistant' });
@@ -13,14 +13,6 @@ describe('a held row’s menu', () => {
     expect(spec.sections.flat().map((i) => i.id)).toEqual(['open', 'rename']);
     for (const item of spec.sections.flat()) expect(parseThingRowPick(item.id)).toBe(item.id);
     expect(parseThingRowPick('delete')).toBeNull();
-  });
-
-  it('puts Rename in a server page’s ⋯', () => {
-    expect(
-      serverHeadMenu()
-        .sections.flat()
-        .map((i) => i.id),
-    ).toEqual(['rename']);
   });
 
   it('is only for servers and connections Whombat keeps', () => {

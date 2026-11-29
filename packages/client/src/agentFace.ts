@@ -36,8 +36,6 @@ export function agentFaceStyles(locale?: string | null): Readonly<Record<TalkFac
   >;
 }
 
-export const AGENT_FACE_STYLES: Readonly<Record<TalkFace, string>> = agentFaceStyles();
-
 /** How a face's voice talks: “Calm and a little mysterious, with the odd line from The Matrix.” */
 export function agentFaceStyle(face: AgentFace): string {
   return agentFaceStyleIn(face);

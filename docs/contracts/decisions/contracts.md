@@ -10037,7 +10037,7 @@ one release (CT-822). **`SESSION_API_LEVEL` 44** (CT-818), **`BACKUP_SCHEMA_VERS
 
 ## CT-840 The crew's new names: Dusty the Associate, Neo the Operator, Skipper the Lead (2026-10-21)
 
-John's handoff “Whombat crew” (Whombat `docs/design-handoff/whombat-crew/`, decisions in Whombat `crew.md` CR-*): new
+John's handoff “Whombat crew” (decisions in Whombat `docs/decisions/archive/crew.md` CRW-*): new
 drawings and three new names, same roles. `ROLE_DEFAULT_NAMES` and `AGENT_CHARACTERS` are associate **Dusty** (was
 Pippa), developer Banjo, operator **Neo** (was Dusty), lead **Skipper** (was Ace), assistant Hazel; keys, role labels,
 accents, `renamable` and the roster order are unchanged. **`ASSISTANT_NAMES`** is Neo, Dusty, Banjo, Hazel, Skipper:

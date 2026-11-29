@@ -17,12 +17,6 @@ import { clientTranslator } from './i18n/catalog';
 /** The three words. */
 export type PermissionWord = 'watch' | 'ask' | 'go';
 
-export const PERMISSION_WORDS: Readonly<Record<PermissionWord, string>> = {
-  watch: 'Just watch',
-  ask: 'Ask me first',
-  go: 'Go ahead',
-};
-
 export function permissionWords(locale?: string | null): Record<PermissionWord, string> {
   const tr = clientTranslator(locale);
   return {
@@ -171,7 +165,6 @@ export function permissionsText(agent: string, locale?: string | null) {
         ? tr.t('permissions.signInNone', { Name: N })
         : tr.tp('permissions.signInCount', n, { Name: N }),
     signInButton: tr.t('permissions.signInButton'),
-    network: tr.t('permissions.network'),
     keys: tr.t('permissions.keys'),
     keysLine: (word: PermissionWord) => tr.t('permissions.keysLine', { word: words[word] }),
     keysChange: tr.t('permissions.keysChange'),

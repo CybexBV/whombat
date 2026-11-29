@@ -223,8 +223,6 @@ export function copiedText(locale?: string) {
   };
 }
 
-export const COPIED_TEXT = copiedText();
-
 /**
  * The web path a copied link opens (MX-04, the web's WX-06): the conversation with the message's `#msg_…` fragment, a
  * reply in its thread (`?thread=<root>#<reply>`), for the burrow it is in (`?burrow=`). The phone opens the same link

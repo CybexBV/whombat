@@ -84,8 +84,6 @@ export function signInAgainText(locale?: string | null) {
   };
 }
 
-export const SIGN_IN_AGAIN_TEXT = signInAgainText('en');
-
 /** What a connection's SIGN-IN shows when it signs in again with a new code. */
 export interface CodeSignInAgain {
   /** The sign-in's name (“Pairing code”). */

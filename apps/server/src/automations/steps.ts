@@ -64,12 +64,11 @@ import {
 } from './store';
 
 export { CONTINUE_STEP } from './steps/approval';
-export { branchHead, stepBinding } from './steps/binding';
+export { stepBinding } from './steps/binding';
 export { stepRoomsCheck } from './steps/checks';
 export { dispatchResult } from './steps/dispatch-agent';
 export { commentPlan, NOTHING_TO_COMMENT_ON } from './steps/github-comment';
 export {
-  alreadyOpenOutput,
   githubRetriesOf,
   mayCommentOnPr,
   openedPr,
@@ -78,7 +77,6 @@ export {
 export {
   definitionStep,
   GateFactsInput,
-  retryBackoffMs,
   runScope,
   stepScope,
   stepsStartedToday,
@@ -91,7 +89,6 @@ export {
   clipWords,
   leadingQuestion,
   ownQuestion,
-  requestLine,
   stepInstructions,
   whatHappensOf,
 } from './steps/words';

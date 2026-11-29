@@ -12,7 +12,5 @@ function draw() {
  document.querySelector('#full-size').href=`mockup.html?${params}`;
  document.querySelector('#largest').href=`mockup.html?${params}&text=largest`;
  document.querySelector('#after-caption').textContent=`Final · ${platform.options[platform.selectedIndex].text} · ${theme} · ${state.options[state.selectedIndex].text}`;
- const old=new URLSearchParams({platform:platform.value==='phoneweb'?'phone-web':platform.value,theme,state:state.value==='failed'?'error':state.value==='saved-failed'?'saved-error':state.value});
- document.querySelector('#earlier').href=`../../11-chat/mockup.html?${old}`;
 }
 platform.addEventListener('change',draw);state.addEventListener('change',draw);document.querySelector('#theme-toggle').addEventListener('click',()=>{theme=theme==='light'?'dark':'light';draw();});draw();

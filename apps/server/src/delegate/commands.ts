@@ -41,6 +41,7 @@ import {
   councils,
   type DelegationRow,
   type DelegationTaskRow,
+  delegationColumns,
   delegationShots,
   delegations,
   delegationTasks,
@@ -79,7 +80,6 @@ export {
   allOver,
   busyTasks,
   isFinal,
-  landed,
   leadsWith,
   mergesWaiting,
   readyTasks,
@@ -132,7 +132,7 @@ export async function loadDelegation(
   delegationId: string,
 ): Promise<DelegationRow | null> {
   const [row] = await db
-    .select()
+    .select(delegationColumns)
     .from(delegations)
     .where(and(eq(delegations.id, delegationId), eq(delegations.burrowId, burrowId)));
   return row ?? null;
@@ -447,7 +447,7 @@ export const offerDelegation = defineCommand({
         createdAt: ctx.now,
         updatedAt: ctx.now,
       })
-      .returning();
+      .returning(delegationColumns);
     if (!d) throw new Error('delegation not kept');
     const { rows, chained } = newTaskRows(d, [], input.tasks, () => 'offered', ctx.now);
     for (const row of rows) if (row.afterId && loops(rows, row.id, row.afterId)) row.afterId = null;
@@ -2579,7 +2579,7 @@ export async function delegationOfThread(
   threadRootId: string | null,
 ): Promise<DelegationRow | null> {
   const rows = await db
-    .select()
+    .select(delegationColumns)
     .from(delegations)
     .where(
       and(

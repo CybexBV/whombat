@@ -1,18 +1,17 @@
 # Whombat ↔ hosts service
 
 This is the contract between the Whombat server and its **hosts service**
-(`whombat-hosts`, formerly the Rackoon hub) as built on branch
-`one-headless` (2026-10-17, decisions in `docs/decisions/hosts.md`,
-product decisions ONE-11…ONE-15 in Whombat's
-`docs/decisions/one-whombat.md`). The hosts service runs **headless**
-inside the Whombat appliance: no web UI, no users of its own. The Whombat
+(`whombat-hosts`, formerly the Rackoon hub; decisions in
+`docs/decisions/hosts.md`, product decisions ONE-11…ONE-15 in Whombat's
+`docs/decisions/one-whombat.md`). The hosts service runs inside the
+Whombat appliance and has no web UI and no users of its own. The Whombat
 server owns accounts, permissions, approvals and every screen; it talks to
 the hosts service over a local Unix socket with one service token and says
 whom it acts for in a header.
 
 Where a route is unchanged from Rackoon, its request and response shapes
 are in `docs/REST-API.md` (the section is named); this file lists what
-Whombat calls, what is different headless, and what is new. Agent ↔ hub
+Whombat calls, what differs from Rackoon, and what is new. Agent ↔ hub
 wire details: `docs/AGENT-PROTOCOL.md`. Guest management:
 `docs/MANAGE.md`.
 
@@ -25,7 +24,7 @@ browser ─HTTPS─▶ Whombat server ─HTTP over unix:/run/whombat-hosts/api.s
 ## 1. Running it
 
 ```sh
-whombat-hosts serve --headless \
+whombat-hosts serve \
   --data /persist/hosts \
   --listen unix:/run/whombat-hosts/api.sock \
   --agent-listen :8443 \
@@ -36,10 +35,9 @@ whombat-hosts serve --headless \
 
 | Flag | Environment | Meaning |
 |---|---|---|
-| `--headless` | `WHOMBAT_HOSTS_HEADLESS` | Data routes only (§3). No web UI, sign-in, users, passkeys, single sign-on, kiosk links, API tokens, notification channels or assistant (no routes, no job, no runner process); no setup URL is printed. Needs `--service-token-file`; refuses `--oidc-*`. |
-| `--listen unix:/path` | `WHOMBAT_HOSTS_LISTEN` | The API on a Unix socket (absolute path; the directory must exist). A socket file left by an earlier run is replaced; one another process still serves is refused. `host:port` still works (a warning when headless and not loopback). |
+| `--listen unix:/path` | `WHOMBAT_HOSTS_LISTEN` | The API on a Unix socket (absolute path; the directory must exist). A socket file left by an earlier run is replaced; one another process still serves is refused. `host:port` still works (a warning when it is not loopback; `--tls-cert` and `--tls-key` give it HTTPS). |
 | `--socket-mode 0660` | `WHOMBAT_HOSTS_SOCKET_MODE` | The socket's file mode (octal, default `0660`): the hub's group may connect. |
-| `--service-token-file PATH` | `WHOMBAT_HOSTS_SERVICE_TOKEN_FILE` | The service token (§2). Created on start when missing: `wbh_` + 43 random characters, mode `0640`, owner the hub's user and group. The hub keeps only its SHA-256. Also accepted when not headless. |
+| `--service-token-file PATH` | `WHOMBAT_HOSTS_SERVICE_TOKEN_FILE` | The service token (§2). Created on start when missing: `wbh_` + 43 random characters, mode `0640`, owner the hub's user and group. The hub keeps only its SHA-256. Required: it is the only way in. |
 | `--agent-listen :8443` | `WHOMBAT_HOSTS_AGENT_LISTEN` | The agents' TLS listener (unchanged), now also serving `install.sh`, the agent downloads and heartbeat pings (§6). |
 | `--agent-url auto` | `WHOMBAT_HOSTS_AGENT_URL` | `wss://<IPv4 of the default route's interface>:<agent port>` (`/proc/self/net/route`, else `/proc/net/route`; lowest metric, private addresses first; falls back to the source address of a UDP "connect" to 192.0.2.1). Looked up when used, at most every 30 s, so a new DHCP lease shows within a minute. `wss://host:port` sets it by hand. |
 | `--agent-dist DIR` | `WHOMBAT_HOSTS_AGENT_DIST` | `whombat-agent-linux-amd64` and `whombat-agent-linux-arm64` for `install.sh`; `manifest.json` (from `rackoon-sign`) only for signed builds. Without a manifest, agent self-update is off ("The hub has no signed agent build"). |
@@ -50,10 +48,9 @@ whombat-hosts serve --headless \
 absent. Logs go to stderr (`--log-format json` available). `GET /healthz`
 answers `ok` on the socket and on the agent listener.
 
-Build: `CGO_ENABLED=0 go build ./cmd/whombat-hosts` (no `embedweb` tag:
-headless needs no UI) and `CGO_ENABLED=0 GOOS=linux GOARCH=amd64|arm64 go
+Build: `CGO_ENABLED=0 go build ./cmd/whombat-hosts` and `CGO_ENABLED=0 GOOS=linux GOARCH=amd64|arm64 go
 build -ldflags "-X main.version=<v>" -o whombat-agent-linux-<arch>
-./cmd/whombat-agent` (`make headless`, `make agents-unsigned`). Signed
+./cmd/whombat-agent` (`make hub`, `make agents-unsigned`). Signed
 agents add `-X rackoon/internal/agent.UpdatePublicKey=<base64>`; the Go
 module path is still `rackoon`. Go 1.27.1 or newer.
 
@@ -63,7 +60,7 @@ Every request under `/api/v1` needs:
 
 | Header | |
 |---|---|
-| `Authorization: Bearer <token>` | The contents of the service token file (trimmed). Anything else is 401 `unauthenticated`. Headless, session cookies and `rk_` API tokens are not accepted at all. |
+| `Authorization: Bearer <token>` | The contents of the service token file (trimmed). Anything else is 401 `unauthenticated`. |
 | `X-Whombat-Actor: <id>\|<display name>` | Whom the request is for: a person, or Whombat acting for one. The id is 1 to 128 of `A–Z a–z 0–9 . _ : @ -` (400 `bad_actor` otherwise); the name is optional, printable, at most 128 bytes, whitespace collapsed. Absent: `whombat\|Whombat`. |
 | `X-Whombat-Role: viewer\|operator\|admin` | Optional; lowers the role for this request (default **admin**, never higher). Anything else is 400 `bad_role`. |
 | `X-Whombat-Client-IP: <ip>` | Optional; the person's address, recorded in the audit log and used for per-address limits. |
@@ -75,11 +72,10 @@ Every request under `/api/v1` needs:
   (pe_8f2c)`, `Whombat (ag_31)`). Per-person limits key on the id: 5 open
   consoles, 16 event streams, the refusal throttle, thumbnails.
 - The service principal is an admin without a user row. Role checks below
-  use the header's role; re-authentication (`reauth_required`) never
-  applies to it, so Whombat must ask the person itself (approvals) before
-  it calls an admin route.
-- No CSRF token is needed, and the `Origin` check is skipped (a bearer
-  token is not ambient). Whombat checks its own browsers' origins.
+  use the header's role; the hub asks for no re-authentication, so Whombat
+  must ask the person itself (approvals) before it calls an admin route.
+- No CSRF token is needed and `Origin` is not checked (a bearer token is
+  not ambient). Whombat checks its own browsers' origins.
 - Requests over the Unix socket count as a secure transport, so consoles
   work without `--insecure-consoles`.
 - **Rotation**: write a new token into the file (atomically: write a temp
@@ -109,15 +105,15 @@ goes with the role the change needs, and Whombat's own reads as `viewer`.
 | status | `GET /api/v1/hub` | admin |
 | move the agents | `POST /api/v1/hub/agents/move` `{url}` → `{asked, already}` | admin |
 
-`GET /hub` (headless additions marked +):
+`GET /hub` (additions to Rackoon's marked +):
 
 ```json
 {"version": "dev", "schema": 13, "started_at": "…", "uptime_s": 9, "go": "go1.27.2",
  "database_bytes": 253952, "database_free_bytes": 0, "servers": 8, "agents_connected": 8, "consoles_open": 0,
- "public_url": "", "agent_url": "wss://10.100.1.158:8443",
+ "agent_url": "wss://10.100.1.158:8443",
  "agent_url_previous": "wss://10.100.1.160:8443", "agent_url_changed_at": "2026-10-21T08:02:11Z",
  "restored_at": null, "restore_error": null,
- "headless": true, "ca_sha256": "e57c…", "tls_pin": "sha256//15ug…=", "agents_url": "wss://10.100.1.5:8443",
+ "ca_sha256": "e57c…", "tls_pin": "sha256//15ug…=", "agents_url": "wss://10.100.1.5:8443",
  "reconnecting": null}
 ```
 
@@ -456,8 +452,8 @@ resumed, until its first successful ping. For a name lookup, set
 A hub rolled back to the previous version runs an A lookup for that check.
 
 Hints (conditions near a limit, not alerts yet) are `hints[]` of `GET
-/fleet` and `GET /servers/{id}`. Headless, a heartbeat check's `ping_url`
-is on the agent listener: `https://<agents address>:8443/ping/<token>`
+/fleet` and `GET /servers/{id}`. A heartbeat check's `ping_url` is on the
+agent listener: `https://<agents address>:8443/ping/<token>`
 (curl needs `-k` or `--pinnedpubkey <tls_pin>`).
 
 ### Enrollments: Add a server (admin)
@@ -493,11 +489,10 @@ approval by hand) and the usual `server.settings_changed` /
 `server.updated`, and is audited as `enrollment.approved` with the token's
 creator as the actor (`John Doe (pe_8f2c)`, role admin, the agent's
 address) and details `auto: "true"`, `control`, `group`, `hostname`,
-`enrollment_id`. Browser sessions (not headless) need a recent sign-in for
-`operate` and `full`, at creation and at a manual approval; the service
-token does not (Whombat asks the person itself).
+`enrollment_id`. The hub asks for no recent sign-in for `operate` and
+`full`: Whombat asks the person itself.
 
-Headless answer (201):
+Answer (201):
 
 ```json
 {"id": "en_26d5…", "token": "dkpU…", "expires_at": "…",
@@ -573,7 +568,7 @@ noVNC's encodings with ZRLE.
 
 `GET /servers/{id}/diagnose` →
 `{"server": "pve-02", "checks": [{"name": "smart", "description": "Full SMART data of one disk (a disk in standby is not woken up)", "args": [{"name": "device", "description": "sda, nvme0n1, or a /dev/disk/by-id name", "required": true}]}, …]}`:
-the read-only checks this host can run (`docs/ASSIST.md` §3.1: `system`,
+the read-only checks this host can run (`internal/agent/diagnose/checks.go`: `system`,
 `processes`, `ports`, `services`, `service`, `logs`, `disks`, `smart`,
 `raid`, `unraid`, `zfs`, `network`, `sensors`, `docker`, `docker_logs`,
 `incus`, `libvirt`, `pve`, `ups`, `updates`; missing tools are left out).
@@ -692,7 +687,7 @@ running, or Whombat Helper takes no more requests now: try again),
 `failed` (its message says which: the password was refused, the prompt is
 still there, the password field didn't have the keyboard, the lock state
 couldn't be told). Only `status` is an operator's; every other step needs
-an admin and a recent sign-in (the service token counts) and is audited
+an admin and is audited
 as `screen.<op>`: the steps that act with their target (coordinates, keys,
 names, an action's name, menu path, the account's user, a typed text's
 length, the app of the prompt `password` answered; never the text or the
@@ -793,14 +788,15 @@ gzipped one under either name) gets it applied at the next start. For 14
 days after a restore, agents that renewed their certificate after the
 backup was made are let back in (their machine id must match).
 
-### Not served headless
+### Not served
 
-`/auth/*`, `/tokens`, `/users*`, `/channels*`, `/deliveries`,
-`/notification-settings`, `/assistant*`, `POST /alerts/{id}/ack-link`, the
-UI's static files and `install.sh` / `/download/*` on the socket (they are
-on the agent listener; the socket has `GET /api/v1/agent-install.sh`).
-These answer 404. `GET /metrics` (Prometheus)
-accepts the service token.
+The hub has no sign-in, users, tokens, notification channels, assistant or
+web pages of its own (`/auth/*`, `/tokens`, `/users*`, `/channels*`,
+`/deliveries`, `/notification-settings`, `/assistant*`,
+`POST /alerts/{id}/ack-link`), and `install.sh` / `/download/*` are not on the socket
+(they are on the agent listener; the socket has
+`GET /api/v1/agent-install.sh`). These answer 404. `GET /metrics`
+(Prometheus) accepts the service token.
 
 ## 4. Events (realtime topic `hosts`)
 
@@ -846,7 +842,7 @@ admin-only events arrive). Data shapes: `docs/REST-API.md` "Events".
      `X-Whombat-Actor` (role optional),
    - subprotocols **`rackoon.console.v1`** and **`rackoon.token.<token>`**
      (the hub answers `rackoon.console.v1`),
-   - **no `Origin`** needed (it is ignored for the service token),
+   - **no `Origin`** needed (the hub does not look at it),
    - no compression.
    Refusals before the upgrade are problem+json: 403 `invalid_token`
    (other actor, other token), 403 `token_used`, 403 `token_expired`, 400
@@ -865,8 +861,8 @@ admin-only events arrive). Data shapes: `docs/REST-API.md` "Events".
 5. Ending a console from Whombat: `DELETE /console-sessions/{sid}` with the
    same actor (or an admin role).
 
-The browser clients ported from Rackoon (xterm.js for `shell`, `tty`,
-`serial`, `logs`; noVNC for `vnc`) speak exactly this framing. SPICE is
+Whombat's browser clients (xterm.js for `shell`, `tty`, `serial`, `logs`;
+noVNC for `vnc`) speak exactly this framing. SPICE is
 left out (ONE-13).
 
 ## 6. Install flow (Add a server)

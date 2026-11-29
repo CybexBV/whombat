@@ -8,9 +8,11 @@
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { earlierPlacesLine, BACKUP_OPTIONS_TEXT as T } from '@whombat/client/managed';
+import { backupOptionsText, earlierPlacesLine } from '@whombat/client/managed';
 import { describe, expect, it } from 'vitest';
 import { fixtureServices, renderApp } from '../../test/renderApp';
+
+const T = backupOptionsText('en');
 
 const PATH = '/settings?tab=appliance&section=backups';
 const hero = () => screen.findByRole('region', { name: T.backedUp('2 hours ago') }, { timeout: 5000 });

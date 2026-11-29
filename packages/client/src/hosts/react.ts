@@ -14,7 +14,7 @@ import type {
 } from '@whombat/core/domain';
 import { hostScreenTimeoutMs } from '@whombat/core/domain';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CallInput, CommitResult, ResponseData } from '../http/types';
+import type { CommitResult, ResponseData } from '../http/types';
 import { useI18n } from '../i18n/react';
 import { useWhombat } from '../react/context';
 import { type Sealed, sealOnce, useApiMutation } from '../react/mutations';
@@ -223,8 +223,6 @@ export function useRefreshHosts(): (endpoints?: readonly string[]) => void {
     [qc],
   );
 }
-
-export type HostsChangeInput<E extends AnyEndpoint> = CallInput<E>;
 
 /* A server's Summary (dashboards.md DS-02, DS-16; AP-2005) ------------------------------------------------------- */
 

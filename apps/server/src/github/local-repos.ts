@@ -32,8 +32,6 @@ import { OutcomeReply, type RouteDef, route } from '../routes/define';
 import type { Services } from '../services';
 import { createLocalRepo, nameTaken, shortName } from './local-repo-command';
 
-export { createLocalRepo, localFullName, nameTaken, shortName } from './local-repo-command';
-
 /**
  * Whether the caller may create a repository here, and the name and email its first commit is made with (RP-03):
  * the person (a box has no host people reach).

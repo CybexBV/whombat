@@ -3,7 +3,7 @@ import {readFile,writeFile,copyFile,mkdir,access} from 'node:fs/promises';
 import {createRequire} from 'node:module';import {resolve} from 'node:path';import {pathToFileURL} from 'node:url';
 const require=createRequire(resolve('apps/web/package.json'));const {chromium}=require('@playwright/test');
 const root=resolve('docs/design-handoff/council-ui-2026-11/16-final'),shots=resolve('.whombat/shots');
-const contrast=await readFile(resolve(root,'../01-groundwork/contrast.js'),'utf8');
+const contrast=await readFile(resolve(root,'inputs/contrast.js'),'utf8');
 const browser=await chromium.launch({args:['--disable-lcd-text']});const records=[];
 const platforms=['desktop','phoneweb','ios','android'],screens=['settings','vault','files','usage'];
 await mkdir(shots,{recursive:true});

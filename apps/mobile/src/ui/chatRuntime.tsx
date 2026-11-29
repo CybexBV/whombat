@@ -9,8 +9,8 @@
 
 import type { ChatProvider } from '@whombat/core';
 import { View } from 'react-native';
-import { switchedParts } from '../data/chatRuntime';
-import { useI18n, useMobileT } from '../i18n';
+import type { RanOnView } from '../data/chatRuntime';
+import { useMobileT } from '../i18n';
 import { showNotice } from '../screens/feedback';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
@@ -100,26 +100,34 @@ export function RanOnMark({
  * The quiet divider above a reply that ran on something else than the thread's reply before it (CR-07, AP-2727; the
  * mockup's `.switch`): hairlines either side, the new provider's mark, “Switched to **ChatGPT** · High effort”.
  */
-export function RunSwitchDivider({ provider, text }: { provider: ChatProvider; text: string }) {
+export function RunSwitchDivider({
+  provider,
+  change,
+}: {
+  provider: ChatProvider;
+  change: NonNullable<RanOnView['switched']>;
+}) {
   const theme = useTheme();
-  const { rawLocale } = useI18n();
-  const parts = switchedParts(text, rawLocale);
   return (
     <View
       accessible
-      accessibilityLabel={text}
+      accessibilityLabel={change.text}
       style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: -4, marginBottom: -6 }}
     >
       <View style={{ flex: 1, height: 1, backgroundColor: theme.colors.line }} />
       <ProviderMark provider={provider} size={13} />
       <Text size={12.5} color={theme.colors.mut} numberOfLines={1} style={{ flexShrink: 1 }}>
-        {parts.lead}
-        {parts.bold ? (
-          <Text size={12.5} weight={600} color={theme.colors.ink2}>
-            {parts.bold}
-          </Text>
-        ) : null}
-        {parts.rest}
+        {change.parts.map((part, i) =>
+          part.strong ? (
+            // The pieces of one line keep their order and may repeat.
+            // biome-ignore lint/suspicious/noArrayIndexKey: a piece of the line has no id
+            <Text key={i} size={12.5} weight={600} color={theme.colors.ink2}>
+              {part.text}
+            </Text>
+          ) : (
+            part.text
+          ),
+        )}
       </Text>
       <View style={{ flex: 1, height: 1, backgroundColor: theme.colors.line }} />
     </View>

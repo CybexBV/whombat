@@ -99,8 +99,6 @@ export function phoneGuestTabWords(locale?: string | null): Record<PhoneGuestTab
   };
 }
 
-export const PHONE_GUEST_TAB_WORDS: Record<PhoneGuestTab, string> = phoneGuestTabWords('en');
-
 /**
  * The phone's tabs (PX-06): the web's (`guestTabs`) folded — Hardware and Options are one Settings, Cloud-Init and
  * Firewall stay on the web — and only while Manage is on (`manageable`); without it the Summary says why.
@@ -142,8 +140,6 @@ export interface GuestHeadView {
   /** What TalkBack reads for the header. */
   label: string;
 }
-
-export const GUEST_STATE_SPOKEN: Record<HostGuest['state'], string> = guestStateWords('en');
 
 export function guestHead(
   g: Pick<HostGuest, 'name' | 'state' | 'platform' | 'kind' | 'vmid' | 'node' | 'serverId' | 'tags'>,
@@ -389,25 +385,6 @@ export function guestHints(
       action: null,
     });
   return out;
-}
-
-/** Where a server's Proxmox hint is fixed on the phone (PX-07): its Backups or its Guests; Storage is the web's. */
-export function serverHintWayOut(
-  kind: string,
-  locale?: string | null,
-): { label: string; to: 'backups' | 'guests' } | null {
-  const w = words(locale).hints;
-  switch (kind) {
-    case 'guest.no_backup_job':
-      return { label: w.backups, to: 'backups' };
-    case 'guest.backup_old':
-    case 'guest.pending_changes':
-    case 'guest.snapshot_old':
-    case 'guest.agent_down':
-      return { label: w.guests, to: 'guests' };
-    default:
-      return null;
-  }
 }
 
 /* Settings (read) ---------------------------------------------------------------------------------- */
@@ -938,8 +915,6 @@ export function backupModes(locale?: string | null): readonly { value: BackupMod
     { value: 'stop', label: w.stopped },
   ];
 }
-
-export const BACKUP_MODES = backupModes('en');
 
 /* Tasks -------------------------------------------------------------------------------------------- */
 

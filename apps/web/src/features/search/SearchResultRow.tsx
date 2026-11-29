@@ -1,6 +1,6 @@
 import { WhombatAvatar } from '@whombat/avatars/react';
 import type { Principal, SearchResult } from '@whombat/core';
-import { receiptMarker, SEARCH_TYPE_LABELS } from '@whombat/core';
+import { receiptMarker } from '@whombat/core';
 import { Tag } from '../../components/Tag';
 import { useWebI18n } from '../../i18n/provider';
 import { PersonAvatar } from '../messaging/PersonAvatar';
@@ -18,7 +18,7 @@ export interface SearchResultRowProps {
  * outcomes add their state pill (WS-21).
  */
 export function SearchResultRow({ result, author, onOpen }: SearchResultRowProps) {
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   return (
     <button type="button" className={styles.row} onClick={onOpen}>
       {author?.kind === 'agent' ? (
@@ -36,7 +36,7 @@ export function SearchResultRow({ result, author, onOpen }: SearchResultRowProps
       )}
       <span className={styles.content}>
         <span className={styles.metaRow}>
-          <Tag>{SEARCH_TYPE_LABELS[result.type]}</Tag>
+          <Tag>{t(`search.type.${result.type}`)}</Tag>
           <span className={styles.where}>{result.where}</span>
           {/* The mock's `r.a.name` binding is the principal's full name here, unlike the audit log's
               short names — see docs/decisions/audit-search.md. */}

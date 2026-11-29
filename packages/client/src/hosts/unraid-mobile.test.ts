@@ -11,8 +11,6 @@ import {
   pluginPhoneRows,
   spinnable,
   unraidFacts,
-  unraidPoolRows,
-  unraidUpdates,
 } from './unraid-mobile';
 
 const NOW = Date.parse('2026-10-17T12:02:00Z');
@@ -215,28 +213,9 @@ describe('the disks as Unraid’s Main page groups them', () => {
     });
     expect(spinnable(unraid())).toEqual({ up: true, down: true });
   });
-
-  it('says how full each pool is (warn from 90 %)', () => {
-    expect(plain(unraidPoolRows(unraid())).map((r) => [r.name, r.line, r.usedText, r.tone])).toEqual([
-      ['apps', 'zfs mirror · 2 disks', '412 GB of 1 TB used', null],
-      ['storage', 'zfs · 1 disk', '7.3 TB of 8 TB used', 'warn'],
-    ]);
-  });
 });
 
 describe('updates, plugins and notifications', () => {
-  it('says what can be updated', () => {
-    const guests = [
-      { platform: 'docker', updateAvailable: true },
-      { platform: 'docker', updateAvailable: false },
-    ] as Pick<HostGuest, 'platform' | 'updateAvailable'>[];
-    expect(unraidUpdates(unraid(), guests)).toEqual([
-      { id: 'os', title: 'Unraid', value: '7.3.1 → 7.3.2', tone: 'warn' },
-      { id: 'plugins', title: 'Plugins', value: '1 update ready', tone: 'warn' },
-      { id: 'containers', title: 'Containers', value: '1 update ready', tone: 'warn' },
-    ]);
-  });
-
   it('lists plugins with an update first', () => {
     expect(pluginPhoneRows(unraid()).map((p) => [p.name, p.line])).toEqual([
       ['Unassigned Devices', 'Version 2026.09.01 → 2026.10.15'],

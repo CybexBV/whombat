@@ -164,7 +164,9 @@ describe('the screen sign-in’s steps', () => {
     const d = deps(fakeSession(box));
     const at = await lettersStep(d);
     const wrong = await screenSignInSubmit(d, at, 'PRTVWY');
-    expect(wrong).toEqual({ ...at, error: E.screen_code_invalid });
+    expect(wrong).toEqual({ ...at, error: E.screen_code_invalid, wrongLetters: true });
+    // A later refusal of another kind says so without the mark of the wrong guess.
+    expect(await screenSignInSubmit(d, wrong as Letters, 'KX')).toEqual({ ...at, error: E.letters });
     expect(box.letters).toBe('PRTVWY');
     expect(await screenSignInSubmit(d, wrong as Letters, box.letters)).toMatchObject({ kind: 'enrolled' });
   });
@@ -214,7 +216,11 @@ describe('the screen sign-in’s steps', () => {
     const box = newBox();
     const d = deps(fakeSession(box, { seenClient: MITM }));
     const at = await lettersStep(d);
-    expect(await screenSignInSubmit(d, at, 'KXQMTR')).toEqual({ ...at, error: E.screen_code_invalid });
+    expect(await screenSignInSubmit(d, at, 'KXQMTR')).toEqual({
+      ...at,
+      error: E.screen_code_invalid,
+      wrongLetters: true,
+    });
     expect(box.enrolled).toBe(false);
   });
 
@@ -245,6 +251,7 @@ describe('the screen sign-in’s steps', () => {
     expect(screenSignInFailed(letters, op('screen_code_invalid'), now)).toEqual({
       ...letters,
       error: E.screen_code_invalid,
+      wrongLetters: true,
     });
     expect(screenSignInFailed(letters, op('screen_signin_missing'), now)).toEqual({
       ...letters,
@@ -307,7 +314,10 @@ describe('the screen sign-in’s steps', () => {
     const d = { ...deps(fakeSession(box)), locale: 'nl-NL' };
     const at = await lettersStep(d);
     expect(await screenSignInSubmit(d, at, 'KX')).toEqual({ ...at, error: NL.letters });
-    expect(await screenSignInSubmit(d, at, 'PRTVWY')).toMatchObject({ error: NL.screen_code_invalid });
+    expect(await screenSignInSubmit(d, at, 'PRTVWY')).toMatchObject({
+      error: NL.screen_code_invalid,
+      wrongLetters: true,
+    });
     const now = Date.parse('2026-10-20T12:00:00Z');
     const backoff = new OperationError('enroll.screen', 400, 'screen_backoff', 'screen_backoff', {
       code: 'screen_backoff',

@@ -1,6 +1,7 @@
 /**
- * The tables of the removed repository setup and night runs (docs/decisions/fast-testing.md). Nothing reads or writes
- * them; they stay until a later migration drops them.
+ * The tables of the removed repository setup and night runs (docs/decisions/fast-testing.md). Nothing here reads or
+ * writes them. Production's runtime still renames repositories in them, so they go in the first release after one
+ * without that code reaches Production (docs/decisions/tidy-dead-code.md).
  */
 import { sql } from 'drizzle-orm';
 import { index, jsonb, pgTable, text, uniqueIndex } from 'drizzle-orm/pg-core';

@@ -2111,7 +2111,7 @@
                 [ "$status" = 3 ] || { echo "the manifest check exits $status for other bytes, not 3"; exit 1; }
                 # The hub starts on them and says it has no signed build.
                 mkdir data
-                ${hub}/bin/whombat-hosts serve --headless --data "$PWD/data" --listen "unix:$PWD/api.sock" \
+                ${hub}/bin/whombat-hosts serve --data "$PWD/data" --listen "unix:$PWD/api.sock" \
                   --agent-listen 127.0.0.1:0 --agent-url auto --agent-dist ${dist} \
                   --service-token-file "$PWD/token" >hub.log 2>&1 &
                 hub=$!
@@ -2228,7 +2228,6 @@
               sc.ExecStart == lib.escapeShellArgs [
                 "${h.package}/bin/whombat-hosts"
                 "serve"
-                "--headless"
                 "--data"
                 "/persist/hosts"
                 "--listen"

@@ -12,7 +12,7 @@ import { overviewWords } from '../home/tabs';
 import { readingTime } from '../home/time';
 import { clientTranslator } from '../i18n/catalog';
 import { DASH, formatAgoIso, formatPct, formatTemp, formatUptimeShort } from './format';
-import { ALL_GUESTS_HREF, serverHref, serverRow } from './model';
+import { serverHref, serverRow } from './model';
 import type { HostTone } from './thresholds';
 import {
   figureHref,
@@ -32,9 +32,6 @@ export const STALE_READING_MS = 5 * 60_000;
 
 /** At most this many dots under Running; the rest are “+N”. */
 export const RUNNING_DOTS_MAX = 60;
-
-/** Where “Everything running” in the Servers heading leads: every machine and app of every server. */
-export const EVERYTHING_RUNNING_HREF = ALL_GUESTS_HREF;
 
 /** A cell's tone: amber at most, red is the pill's for what isn't working. */
 export type OverviewCellTone = 'ok' | 'warn';
@@ -514,28 +511,4 @@ export function overviewServersLine(servers: readonly HostServer[], locale?: str
     parts.push(tr.t('hosts.overview.guestsRunning', { running, total, noun }));
   }
   return parts.join(' · ');
-}
-
-/**
- * The processor's 24 hour line as SVG path data in a `width` × `height` box (y down): `line` the readings, `area` the
- * wash under them. The scale's top is the higher of the highest reading and 20 %, with 10 % room above, so a quiet day
- * stays low; 1 px margin top and bottom. Null with fewer than two readings.
- */
-export function sparklinePaths(
-  points: readonly number[],
-  width: number,
-  height: number,
-): { line: string; area: string } | null {
-  const ps = points.filter(Number.isFinite).map((p) => Math.max(0, p));
-  if (ps.length < 2 || !(width > 0) || !(height > 0)) return null;
-  const max = Math.max(...ps, 20) * 1.1;
-  const n = (v: number) => String(Number(v.toFixed(1)));
-  const line = ps
-    .map((p, i) => {
-      const x = (i / (ps.length - 1)) * width;
-      const y = height - (p / max) * (height - 2) - 1;
-      return `${i ? 'L' : 'M'}${n(x)} ${n(y)}`;
-    })
-    .join('');
-  return { line, area: `${line}L${n(width)} ${n(height)}L0 ${n(height)}Z` };
 }

@@ -49,7 +49,6 @@ export function messageA11yWords(locale?: string) {
     open: (what: string) => t('data.messageA11y.open', { what }),
   } as const;
 }
-export const MESSAGE_A11Y_WORDS = messageA11yWords();
 
 function inlineLinks(nodes: readonly Inline[], out: { href: string; text: string }[]): void {
   for (const n of nodes) {

@@ -1,8 +1,3 @@
-/**
- * How the box is doing (box-status.md AP-1135): the tiles, a live poll merged into the range, the charts' points and
- * words, the disk's parts and the Tokens card, from `host.metrics`, `spend.daily` and `spend.overview`.
- */
-import type { SpendDaily, SpendOverview, SpendTotals } from '@whombat/core/domain';
 import { NBSP } from '@whombat/core/text';
 import type { HostMetrics, HostPoint, HostSeries } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
@@ -24,7 +19,6 @@ import {
   hostSpeedTick,
   hostTiles,
   hostTimeTicks,
-  hostTokens,
   mergeHostSeries,
   niceCeiling,
   splitLead,
@@ -273,50 +267,6 @@ describe('the disk', () => {
       ['other', 40.4 * GB],
       ['free', 46 * GB],
     ]);
-  });
-});
-
-const totals = (input: number, cacheRead: number, output: number): SpendTotals => ({
-  turns: input > 0 ? 3 : 0,
-  inputTokens: input,
-  outputTokens: output,
-  cacheReadTokens: cacheRead,
-  cacheWriteTokens: 0,
-  costUsd: null,
-  costTurns: 0,
-  unreportedTurns: 0,
-});
-
-describe('Tokens (BS-07)', () => {
-  const daily: SpendDaily = {
-    generatedAt: '2026-10-11T19:40:00.000Z',
-    timeZone: TZ,
-    days: Array.from({ length: 30 }, (_, i) => ({
-      date: new Date(Date.UTC(2026, 8, 12 + i)).toISOString().slice(0, 10),
-      turns: 4,
-      inputTokens: 10_000_000,
-      outputTokens: 100_000,
-      cacheReadTokens: 9_400_000,
-      cacheWriteTokens: 0,
-    })),
-  };
-  const overview = {
-    totals: { today: totals(1, 0, 0) },
-  } as unknown as SpendOverview;
-
-  it('says today’s total with the cache share and 14 columns', () => {
-    const t = hostTokens(daily, overview);
-    // Billed: 0.6M uncached + 0.94M cache reads at a tenth + 0.1M out.
-    expect(n(t.summary)).toBe('1.6M today · 94 % read from cache');
-    expect(t.days).toHaveLength(14);
-    expect(t.days.at(-1)?.title).toBe('Today so far');
-    expect(t.days.at(-1)?.line).toBe('1.6M tokens');
-  });
-
-  it('takes today from the overview while the days aren’t there', () => {
-    expect(
-      hostTokens(null, { ...overview, totals: { today: totals(2000, 0, 500) } } as SpendOverview).summary,
-    ).toBe('2.5k today');
   });
 });
 

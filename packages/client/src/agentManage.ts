@@ -23,14 +23,6 @@ export function canManageAgent(agent: ManagedAgent | undefined): boolean {
 }
 
 /**
- * Whether an approval card offers “Always allow” the requesting agent a risk row (RA-06, RA-DC08): for the agent, never
- * a system actor.
- */
-export function canAlwaysAllow(action: ApprovalAction, agent: ManagedAgent | undefined): boolean {
-  return alwaysAllowRow(action) !== null && canManageAgent(agent);
-}
-
-/**
  * What a yes says, as far as it went (AC-42, GF-05, RA-06): core's toast for the approval decided with `scope` — “Allowed
  * for this task. …” for a command, “Approved. From now on Banjo may merge into main without asking.” for “Always allow”
  * on a risk-row card (`toasts.always`).

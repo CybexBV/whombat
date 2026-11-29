@@ -7,7 +7,7 @@
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ONEPASSWORD_APP_TEXT } from '@whombat/client';
+import { onePasswordAppText } from '@whombat/client';
 import { thingHref } from '@whombat/core';
 import { api, buildPath } from '@whombat/core/contracts';
 import {
@@ -48,7 +48,7 @@ function recorded(onePassword: OnePasswordFixtureKind) {
 }
 
 const keptInStep = () =>
-  screen.findByRole('region', { name: ONEPASSWORD_APP_TEXT.section }, { timeout: 12_000 });
+  screen.findByRole('region', { name: onePasswordAppText().section }, { timeout: 12_000 });
 
 /** The page's Connection tab: the connection's own details, Replace token and Remove. */
 async function connectionTab(user: ReturnType<typeof userEvent.setup>) {
@@ -80,7 +80,7 @@ describe('the 1Password connection’s page', () => {
     // The Connection tab keeps the connection's own details. The agent never uses it: no level, handle, last use,
     // tools or automations' words, and the sync isn't drawn a second time.
     const card = await connectionTab(user);
-    expect(screen.queryByRole('region', { name: ONEPASSWORD_APP_TEXT.section })).toBeNull();
+    expect(screen.queryByRole('region', { name: onePasswordAppText().section })).toBeNull();
     expect(within(card).queryByText('LAST USED')).toBeNull();
     expect(within(card).queryByText(/CALLS IT$/)).toBeNull();
     expect(within(card).queryByText(/MAY DO$/)).toBeNull();
@@ -97,12 +97,12 @@ describe('the 1Password connection’s page', () => {
     const part = await keptInStep();
     const sync = await within(part).findByRole('button', { name: ONEPASSWORD_WORDS.syncNow });
     await user.click(sync);
-    expect(await within(part).findByText(ONEPASSWORD_APP_TEXT.syncing)).toBeTruthy();
+    expect(await within(part).findByText(onePasswordAppText().syncing)).toBeTruthy();
     expect(
       (within(part).getByRole('button', { name: ONEPASSWORD_WORDS.syncNow }) as HTMLButtonElement).disabled,
     ).toBe(true);
     // The page reads again while the pass runs, until it has ended.
-    await waitFor(() => expect(within(part).queryByText(ONEPASSWORD_APP_TEXT.syncing)).toBeNull(), {
+    await waitFor(() => expect(within(part).queryByText(onePasswordAppText().syncing)).toBeNull(), {
       timeout: 8_000,
     });
   }, 15_000);
@@ -137,7 +137,7 @@ describe('the 1Password connection’s page', () => {
         .map((li) => li.textContent),
     ).toEqual(['Billing portal', 'Status page API', 'Old router', 'Mail admin']);
     await user.click(within(part).getByRole('button', { name: ONEPASSWORD_WORDS.keepHere }));
-    expect(await screen.findByText(ONEPASSWORD_APP_TEXT.kept)).toBeTruthy();
+    expect(await screen.findByText(onePasswordAppText().kept)).toBeTruthy();
     await waitFor(() => expect(within(part).queryByRole('list', { name: /items are gone/ })).toBeNull());
     expect(sent).toContain(
       'POST /api/v1/burrows/burrow-hq/connections/con_fixture_1password/onepassword/removals',
@@ -151,7 +151,7 @@ describe('the 1Password connection’s page', () => {
     await keptInStep();
     await connectionTab(user);
     await user.click(screen.getByRole('button', { name: 'Remove' }));
-    expect(screen.getByText(ONEPASSWORD_APP_TEXT.removeAsk('1Password'))).toBeTruthy();
+    expect(screen.getByText(onePasswordAppText().removeAsk('1Password'))).toBeTruthy();
     const keep = screen.getByRole('radio', { name: ONEPASSWORD_WORDS.disconnectKeep }) as HTMLInputElement;
     expect(keep.checked).toBe(true);
     await user.click(screen.getByRole('radio', { name: ONEPASSWORD_WORDS.disconnectRemove }));
@@ -227,7 +227,7 @@ describe('the Inbox', () => {
     const card = await within(you).findByRole('article', { name: '1Password says 4 items are gone' });
     expect(within(card).getByRole('button', { name: ONEPASSWORD_WORDS.keepHere })).toBeTruthy();
     await user.click(within(card).getByRole('button', { name: ONEPASSWORD_WORDS.removeHere }));
-    expect(await screen.findByText(ONEPASSWORD_APP_TEXT.removed)).toBeTruthy();
+    expect(await screen.findByText(onePasswordAppText().removed)).toBeTruthy();
     await waitFor(() =>
       expect(within(you).queryByRole('article', { name: '1Password says 4 items are gone' })).toBeNull(),
     );

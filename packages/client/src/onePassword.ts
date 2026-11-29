@@ -50,8 +50,6 @@ export function onePasswordAppText(locale?: string | null) {
   };
 }
 
-export const ONEPASSWORD_APP_TEXT = onePasswordAppText();
-
 /** The guard's answer was refused because the set changed since it was shown (`conflict`): nothing was removed. */
 export function onePasswordSetChanged(error: unknown): boolean {
   return error instanceof ApiError && error.code === 'conflict';
@@ -173,8 +171,6 @@ export function onePasswordDisconnectOptions(
     { value: 'remove', label: words.disconnectRemove },
   ];
 }
-
-export const ONEPASSWORD_DISCONNECT_OPTIONS = onePasswordDisconnectOptions();
 
 /**
  * What `connections.disconnect` carries: the person's choice for the Vault's sync, nothing for any other connection (the

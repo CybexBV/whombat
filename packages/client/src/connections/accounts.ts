@@ -28,8 +28,6 @@ export function connectErrorTexts(locale?: string | null): Record<ConnectErrorCo
   return { ...clientTree(locale, CONN_ACCOUNTS_WORDS).connectError };
 }
 
-export const CONNECT_ERROR_TEXT: Record<ConnectErrorCode, string> = connectErrorTexts('en');
-
 /** `connect_error=` for Google or Microsoft: a code of theirs, or the closest one for anything else. */
 export function connectErrorText(code: string, locale?: string | null): string {
   const texts = connectErrorTexts(locale);
@@ -80,5 +78,3 @@ export function accountText(locale?: string | null) {
     couldNotStart: (name: string) => interpolate(w.couldNotStart, { name }),
   };
 }
-
-export const ACCOUNT_TEXT = accountText('en');

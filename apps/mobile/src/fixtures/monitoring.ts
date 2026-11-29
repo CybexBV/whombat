@@ -627,5 +627,3 @@ export function createMonitoringFixtures({ now, timeZone }: MonitoringFixtureOpt
     },
   };
 }
-
-export type MonitoringFixtures = ReturnType<typeof createMonitoringFixtures>;

@@ -179,12 +179,12 @@ export function SkillScreen({ route, navigation }: Props) {
             </Text>
           ) : null}
           <View style={{ gap: 3, paddingTop: 4 }}>
-            {panel.lines.map((line) => (
+            {panel.lines.map((line, i) => (
               <Text
                 key={line}
                 size={13}
                 lh={1.4}
-                color={line === T.updateLine ? theme.colors.warn : theme.colors.mut}
+                color={i === panel.updateLineAt ? theme.colors.warn : theme.colors.mut}
               >
                 {line}
               </Text>

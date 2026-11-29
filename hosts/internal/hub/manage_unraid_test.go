@@ -330,9 +330,7 @@ func TestUnraidManageRoutes(t *testing.T) {
 
 	// Operators run checks; starting the array, plugin and container
 	// updates are for admins.
-	e.addUser("otto", store.RoleOperator, "operator password")
-	o := e.client()
-	o.login("otto", "operator password")
+	o := e.as("otto", store.RoleOperator)
 	o.json(http.MethodPost, base+"/unraid/parity/start", map[string]any{}, 202, nil)
 	for path, body := range map[string]map[string]any{"/unraid/array/start": {}, "/unraid/plugins/all/update": {"confirm": true},
 		"/guests/docker:plex/update": {"confirm": true}} {

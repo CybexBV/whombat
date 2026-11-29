@@ -5,6 +5,7 @@
 
 import type { ModelRuntimeDraft } from '@whombat/client';
 import { modelEffortCopy } from '@whombat/core/text';
+import { liveT } from '../../../i18n/live';
 import { currentLocale } from '../../../i18n/provider';
 
 /** JSON with sorted object keys, so two drafts compare by value whatever order their keys were set in. */
@@ -27,7 +28,7 @@ export function sameDraft(a: unknown, b: unknown): boolean {
 
 /** “Updated Banjo’s access.” — a tab's save toast (AP-385). */
 export function savedText(name: string, what: string): string {
-  return `Updated ${name}’s ${what}.`;
+  return liveT('actionText.agent.saved', { name, what });
 }
 
 /**
@@ -44,9 +45,15 @@ export function modelSavedText(
   const moved = before.provider !== after.provider;
   // A custom AI model has no effort: “model” alone.
   const local = after.provider === 'local';
-  if (!moved) return savedText(name, local ? 'model' : MODEL_EFFORT_COPY.saved);
-  if (!after.model && !after.backgroundModel && !after.effort) return savedText(name, 'AI provider');
-  return savedText(name, local ? 'AI provider and model' : `AI provider, ${MODEL_EFFORT_COPY.saved}`);
+  if (!moved) return savedText(name, local ? liveT('actionText.agent.model') : MODEL_EFFORT_COPY.saved);
+  if (!after.model && !after.backgroundModel && !after.effort)
+    return savedText(name, liveT('actionText.agent.provider'));
+  return savedText(
+    name,
+    local
+      ? liveT('actionText.agent.providerAndModel')
+      : liveT('actionText.agent.providerAnd', { rest: MODEL_EFFORT_COPY.saved }),
+  );
 }
 
 /** A save step's answer when it didn't happen: the notice to show, or null when it went through. */
@@ -58,6 +65,6 @@ export function outcomeNotice(
 ): string | null {
   if (result.status === 'blocked') return result.message;
   if (result.status === 'pending_approval')
-    return `Waiting for a person to approve (approval #${result.approvalNumber}).`;
+    return liveT('actionText.waitingApproval', { number: result.approvalNumber });
   return null;
 }

@@ -43,6 +43,7 @@ import {
   vaultAskKeyIn,
   vaultAuthLabels,
   vaultMcpMoveText,
+  vaultRowText,
   vaultTotpText,
 } from '@whombat/client';
 import {
@@ -61,6 +62,7 @@ import {
   findMyTimelineWords,
   findMyWords,
   guestStateWords,
+  hostOptions,
   macWords,
   notificationWords,
   repointText,
@@ -87,7 +89,6 @@ import {
   kitBackupText,
   linkText,
   managedText,
-  onePasskeyText,
   ownAddressWords,
   ownNameText,
   passkeyCopy,
@@ -99,8 +100,9 @@ import {
   signInNewText,
   switcherCopy,
   thisWhombatText,
+  whombatLinkText,
 } from '@whombat/client/managed';
-import { refusalText, signinStates, signinText, sourceText } from '@whombat/client/signins';
+import { githubSignInText, refusalText, signinStates, signinText, sourceText } from '@whombat/client/signins';
 import { skillHubText, skillLibraryText } from '@whombat/client/skill-library';
 import { voiceText } from '@whombat/client/voice';
 import {
@@ -191,7 +193,6 @@ export const BACKUP_PLACES_TEXT = liveText(backupPlacesText);
 export const THIS_WHOMBAT_TEXT = liveText(thisWhombatText);
 export const HERMES_WORDS = liveText(hermesWords);
 export const PASSKEY_SETUP_TEXT = liveText(passkeySetupText);
-export const ONE_PASSKEY_TEXT = liveText(onePasskeyText);
 export const REMOTE_HELP_TEXT = liveText(remoteHelpText);
 export const REMOTE_HELP_WORDS = liveText(remoteHelpWords);
 export const OWN_NAME_TEXT = liveText(ownNameText);
@@ -252,12 +253,16 @@ export const CHANNEL_TEXT = liveText(channelText);
 export const COMMUNITY_TEXT = liveText(communityText);
 export const HOME_TEXT = liveText(homeText);
 export const LINK_TEXT = liveText(linkText);
+/** Whombat Link's words on the account site (`/link`, Your Whombats). */
+export const WHOMBAT_LINK_TEXT = liveText(whombatLinkText);
 export const REACH_CHOICE_TEXT = liveText(reachChoiceText);
 export const REACH_TEXT = liveText(reachText);
 export const SIGN_IN_NEW_TEXT = liveText(signInNewText);
 export const SWITCHER_COPY = liveText(switcherCopy);
 export const REFUSAL_TEXT = liveText(refusalText);
 export const SIGNIN_TEXT = liveText(signinText);
+export const GITHUB_SIGNIN_TEXT = liveText(githubSignInText);
+export const VAULT_ROW_TEXT = liveText(vaultRowText);
 export const SOURCE_TEXT = liveText(sourceText);
 export const SKILL_HUB_TEXT = liveText(skillHubText);
 export const SKILL_LIBRARY_TEXT = liveText(skillLibraryText);
@@ -312,3 +317,4 @@ export const NEWS_KIND_WORDS = liveText(newsKindWords);
 export const VAULT_SSH_KEY_TYPE_LABELS = liveText(vaultSshKeyTypeLabels);
 export const VAULT_COPY = liveText(vaultCopy);
 export const NOTIFICATION_WORDS = liveText(notificationWords);
+export const HOST_OPTIONS = liveText(hostOptions);

@@ -43,23 +43,10 @@ func (h *Hub) StartJobs(ctx context.Context) {
 		h.expireAcks(ctx)
 		h.evaluateHubAlerts(ctx)
 	})
-	every(time.Minute, h.heartbeat)
 	every(15*time.Minute, h.forecastVolumes)
 	every(h.cfg.TaskPollInterval, h.pollTasks)
 	every(selfRefresh, h.refreshSelfMACs)
 	every(addrInterval, h.refreshAddrs)
-	h.bg.Add(1)
-	go func() {
-		defer h.bg.Done()
-		h.notify.run(ctx)
-	}()
-	if h.assist != nil {
-		h.bg.Add(1)
-		go func() {
-			defer h.bg.Done()
-			h.assist.run(ctx)
-		}()
-	}
 	h.bg.Add(1)
 	go func() {
 		defer h.bg.Done()
@@ -217,14 +204,11 @@ func (h *Hub) rollup(ctx context.Context) {
 	h.seriesCache.invalidate()
 }
 
-// retention prunes metrics, sessions, enrollments, alerts and audit.
+// retention prunes metrics, enrollments, alerts and audit.
 func (h *Hub) retention(ctx context.Context) {
 	now := h.now()
 	if err := h.store.Retention(ctx, now); err != nil {
 		h.log.Error("metrics retention", "err", err)
-	}
-	if err := h.store.DeleteExpiredSessions(ctx, now); err != nil {
-		h.log.Error("session cleanup", "err", err)
 	}
 	if _, err := h.store.ExpireEnrollments(ctx, now); err != nil {
 		h.log.Error("enrollment expiry", "err", err)
@@ -237,16 +221,9 @@ func (h *Hub) retention(ctx context.Context) {
 	} else if err := h.reloadMaintenance(ctx); err != nil {
 		h.log.Error("maintenance reload", "err", err)
 	}
-	if err := h.store.PruneDeliveries(ctx, now); err != nil {
-		h.log.Error("delivery log retention", "err", err)
-	}
-	if err := h.store.DeleteExpiredTokens(ctx, now); err != nil {
-		h.log.Error("token expiry", "err", err)
-	}
 	if err := h.store.DeleteAuditBefore(ctx, now.Add(-store.AuditMinAge-24*time.Hour), now); err != nil {
 		h.log.Error("audit retention", "err", err)
 	}
-	h.ceremonies.prune()
 	h.limits.prune()
 	if err := h.store.Upkeep(ctx); err != nil {
 		h.log.Error("database upkeep", "err", err)

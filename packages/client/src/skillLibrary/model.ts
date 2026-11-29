@@ -156,16 +156,12 @@ export function skillLibraryText(locale?: string | null) {
   };
 }
 
-export const SKILL_LIBRARY_TEXT = skillLibraryText();
-
 /** How a file of a changed built-in differs from Hermes's (Compare's list), in a locale (English when none). */
 export function skillFileChangeText(
   locale?: string | null,
 ): Readonly<Record<SkillFileChange['status'], string>> {
   return { ...words(locale).fileChange };
 }
-
-export const SKILL_FILE_CHANGE_TEXT = skillFileChangeText();
 
 /** “a”, “a and b”, “a, b and c”. */
 function and(items: readonly string[], locale?: string | null): string {
@@ -401,6 +397,8 @@ export interface SkillPanelModel {
   description: string;
   /** What it needs, in words (“Needs NOTION_API_KEY”), then the update line, when. */
   lines: string[];
+  /** Where in `lines` the update line is (drawn as a warning), or null without one. */
+  updateLineAt: number | null;
   /** “Hermes’s version changed since this one was made.”, or null. */
   originalChanged: string | null;
   /** The body without its front matter (what Edit starts from). */
@@ -467,17 +465,16 @@ export function skillPanel(detail: SkillLibrarySkill, ctx: SkillPanelContext): S
   const when = whenLine(item, ctx.now, ctx.timeZone, ctx.locale);
   const update = skillHasUpdate(item, ctx.updates);
   const removed = item.status === 'removed';
-  const lines = [
-    ...skillNeedsText(item.needs),
-    ...(update && !removed ? [T.updateLine] : []),
-    ...(when ? [when] : []),
-  ];
+  const needs = skillNeedsText(item.needs);
+  const showsUpdate = update && !removed;
+  const lines = [...needs, ...(showsUpdate ? [T.updateLine] : []), ...(when ? [when] : [])];
   const removeKind: SkillRemoveKind | null = !item.can.remove ? null : item.origin;
   return {
     name: item.name,
     tag,
     description: item.description,
     lines,
+    updateLineAt: showsUpdate ? needs.length : null,
     originalChanged: item.originalChanged && detail.original && !removed ? T.originalChanged : null,
     body,
     shownBody: withoutNameHeading(body, item.name),
@@ -548,8 +545,6 @@ export function skillHubText(locale?: string | null) {
   };
 }
 
-export const SKILL_HUB_TEXT = skillHubText();
-
 /** Add skills' source filter: every source, or one (`undefined` asks all three). */
 export type SkillHubFilter = 'all' | SkillHubSource;
 
@@ -560,8 +555,6 @@ export function skillHubFilters(locale?: string | null): readonly { value: Skill
     ...SKILL_HUB_SOURCES.map((source) => ({ value: source, label: SKILL_HUB_SOURCE_NAME[source] })),
   ];
 }
-
-export const SKILL_HUB_FILTERS = skillHubFilters();
 
 /** “1,240 installs”, “12.4k installs”; null when the source doesn't count them. */
 export function hubInstallsWords(installs: number | null, locale?: string | null): string | null {

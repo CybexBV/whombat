@@ -22,7 +22,6 @@ import {
   type HostsStatus,
   type NoticeQuiet,
   parseHostInstallAddress,
-  thingHref,
   VAULT_ENTRIES_MAX,
   VAULT_LIMIT_MESSAGES,
   VAULT_SSH_SERVERS_MAX,
@@ -2157,12 +2156,4 @@ export function minutesText(minutes: number): string {
   if (minutes % 1440 === 0) return minutes === 1440 ? '1 day' : `${minutes / 1440} days`;
   if (minutes % 60 === 0) return minutes === 60 ? '1 hour' : `${minutes / 60} hours`;
   return minutes === 1 ? '1 minute' : `${minutes} minutes`;
-}
-
-/** The server's page in the app (for links in texts). */
-export const serverHref = (serverId: string) => thingHref('server', serverId);
-
-/** Tests and the console proxy: the services' hosts service. */
-export function hostsOf(services: Services): HostsService {
-  return hostsFor(services);
 }

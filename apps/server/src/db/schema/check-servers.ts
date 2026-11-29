@@ -1,6 +1,8 @@
 /**
- * The tables of the removed check servers (docs/decisions/fast-testing.md). Nothing reads or writes them; they stay
- * until a later migration drops them.
+ * The tables of the removed check servers (docs/decisions/fast-testing.md). Nothing here reads them; removing a Vault
+ * server deletes the rows that point at it. Production's runtime still renames repositories in `check_server_asks` and
+ * `check_server_actions`, so they go in the first release after one without that code reaches Production
+ * (docs/decisions/tidy-dead-code.md).
  */
 import { sql } from 'drizzle-orm';
 import { boolean, index, integer, jsonb, pgTable, text, uniqueIndex } from 'drizzle-orm/pg-core';
@@ -82,60 +84,6 @@ export const checkServerClients = pgTable(
   (t) => [uniqueIndex('check_server_clients_unique').on(t.checkServerId, t.serverId)],
 );
 export type CheckServerClientRow = typeof checkServerClients.$inferSelect;
-
-/**
- * A computer the person set up by hand to send checks and jobs to a check server: a laptop
- * with Claude Code or Codex, which isn't a Vault server. It waits for the line its command printed; then its key is on
- * the check server behind the gate, tagged with its id like a development server's.
- */
-export const checkServerComputers = pgTable(
-  'check_server_computers',
-  {
-    id: text('id').primaryKey(),
-    burrowId: text('burrow_id')
-      .notNull()
-      .references(() => burrows.id, { onDelete: 'cascade' }),
-    checkServerId: text('check_server_id')
-      .notNull()
-      .references(() => checkServers.id, { onDelete: 'cascade' }),
-    name: text('name').notNull(),
-    /** The folder of the server's settings on that computer, which its pasted line names (`johns-laptop`). */
-    slug: text('slug').notNull(),
-    /** Its public key (`ssh-ed25519 …`) and fingerprint once its line was pasted; null while it waits. */
-    publicKey: text('public_key'),
-    fingerprint: text('fingerprint'),
-    createdById: text('created_by_id').references(() => principals.id, { onDelete: 'set null' }),
-    createdAt: ts('created_at').notNull(),
-    /** When its key went on the server; null while it waits. */
-    addedAt: ts('added_at'),
-  },
-  (t) => [
-    index('check_server_computers_server_idx').on(t.checkServerId),
-    uniqueIndex('check_server_computers_name_idx').on(t.checkServerId, sql`lower(${t.name})`),
-    uniqueIndex('check_server_computers_slug_idx').on(t.checkServerId, t.slug),
-  ],
-);
-
-/**
- * What a read-only look at one of the person's servers found that can host runners (check-server.md CKS-28): kept so a
- * repository's page can say which server hosts its runners without signing in to every server on each read.
- */
-export const serverRunnerFacts = pgTable(
-  'server_runner_facts',
-  {
-    serverId: text('server_id')
-      .primaryKey()
-      .references(() => vaultSshServers.id, { onDelete: 'cascade' }),
-    burrowId: text('burrow_id')
-      .notNull()
-      .references(() => burrows.id, { onDelete: 'cascade' }),
-    facts: jsonb('facts'),
-    /** Why the look didn't work, in plain words. */
-    problem: text('problem'),
-    readAt: ts('read_at').notNull(),
-  },
-  (t) => [index('server_runner_facts_burrow_idx').on(t.burrowId)],
-);
 
 /**
  * A question to the assistant about setting one server up for a repository's full checks, asked from that repository's

@@ -95,8 +95,6 @@ import {
 import { followRepoRename } from './rename';
 import type { GitHubService } from './service';
 
-export { REFRESH_MS } from './poll-cadence';
-
 /** Requests kept for people's own actions (merge, open PR) when the poller runs low. */
 export const RATE_RESERVE = 200;
 /** How far back an open PR's last activity may be for the poller to give it a branch room on first sight. */

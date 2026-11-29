@@ -158,7 +158,7 @@ function ReportBody({
   const timeZone = boot?.preferences.timeZone ?? boot?.burrow.timeZone ?? 'UTC';
   const now = Date.now();
   const name = (id: string | null) =>
-    id ? (boot?.principals.find((p) => p.id === id)?.name ?? 'Someone') : null;
+    id ? (boot?.principals.find((p) => p.id === id)?.name ?? liveT('reportDetails.someone')) : null;
 
   const setStatus = useApiMutation(api.feedback.setReportStatus);
   const retry = useApiMutation(api.feedback.retryAssessment);
@@ -248,9 +248,9 @@ function ReportBody({
             <Plain label={t('feedback.whatExpected')} text={s.expected} />
             <Plain label={t('feedback.steps')} text={s.steps} />
             <div className={styles.block}>
-              <span className={styles.blockLabel}>From</span>
+              <span className={styles.blockLabel}>{liveT('reportDetails.from')}</span>
               <p className={styles.plain}>
-                {reporter || 'No name or email given.'}
+                {reporter || liveT('reportDetails.noReporter')}
                 {s.reporter.verified && s.reporter.email && (
                   <span className={styles.verified} role="img" aria-label={FEEDBACK_TEXT.emailVerifiedLabel}>
                     <Icon name="emailVerified" size={14} />
@@ -261,20 +261,20 @@ function ReportBody({
             </div>
           </Section>
 
-          <Section title="CONTEXT" note={t('feedback.contextNote')} unverified>
+          <Section title={liveT('reportDetails.context')} note={t('feedback.contextNote')} unverified>
             <Facts
               rows={[
                 [
-                  'Page',
+                  liveT('reportDetails.page'),
                   ctx.page ? (
                     <span key="page" className={styles.mono}>
                       {ctx.page.url}
                     </span>
                   ) : null,
                 ],
-                ['Page title', ctx.page?.title ?? null],
-                ['Browser', browser],
-                ['App', app],
+                [liveT('reportDetails.pageTitle'), ctx.page?.title ?? null],
+                [liveT('reportDetails.browser'), browser],
+                [liveT('reportDetails.app'), app],
                 ...Object.entries(ctx.custom).map(
                   ([k, v]) =>
                     [
@@ -285,14 +285,19 @@ function ReportBody({
                     ] as [string, ReactNode],
                 ),
                 [
-                  'References',
+                  liveT('reportDetails.references'),
                   ctx.references.length ? (
                     <span key="references" className={styles.mono}>
                       {ctx.references.join(' · ')}
                     </span>
                   ) : null,
                 ],
-                ['Sent', ctx.sentAt ? `${formatClock(ctx.sentAt, timeZone)} by the visitor’s clock` : null],
+                [
+                  liveT('reportDetails.sent'),
+                  ctx.sentAt
+                    ? liveT('reportDetails.sentClock', { time: formatClock(ctx.sentAt, timeZone) })
+                    : null,
+                ],
               ]}
             />
             {s.trail.length > 0 && (
@@ -341,11 +346,17 @@ function ReportBody({
       )}
 
       <Section
-        title="ASSESSMENT"
+        title={liveT('reportDetails.assessment')}
         note={
           a.state === 'not_configured'
             ? undefined
-            : `by ${agent.name}${a.workspace ? ` · ${a.workspace.repo} @ ${a.workspace.ref}` : ''}`
+            : a.workspace
+              ? liveT('reportDetails.byIn', {
+                  name: agent.name,
+                  repo: a.workspace.repo,
+                  ref: a.workspace.ref,
+                })
+              : liveT('reportDetails.by', { name: agent.name })
         }
       >
         <p className={styles.stateLine} data-state={a.state}>
@@ -356,14 +367,16 @@ function ReportBody({
       </Section>
 
       {r.attempts.length > 0 && (
-        <Section title="ATTEMPTS">
+        <Section title={liveT('reportDetails.attempts')}>
           <ol className={styles.list}>
             {r.attempts.map((t) => (
               <li key={t.id}>
                 #{t.attempt} · {ATTEMPT_STATE_LABELS[t.state]} · {agent.name} ·{' '}
                 {formatRecent(t.startedAt, now, timeZone, currentLocale())}
                 {t.finishedAt ? ` – ${formatClock(t.finishedAt, timeZone)}` : ''}
-                {t.requestedById ? ` · retried by ${name(t.requestedById)}` : ''}
+                {t.requestedById
+                  ? liveT('reportDetails.retriedBy', { name: name(t.requestedById) ?? '' })
+                  : ''}
                 {t.error && <span className={styles.error}> — {t.error}</span>}
               </li>
             ))}
@@ -372,9 +385,12 @@ function ReportBody({
       )}
 
       {r.handoff && (
-        <Section title="DEVELOPMENT">
+        <Section title={liveT('reportDetails.development')}>
           <p className={styles.plain}>
-            Asked for development: approval #{r.handoff.approvalNumber} · {r.handoff.state}
+            {liveT('reportDetails.askedDevelopment', {
+              n: String(r.handoff.approvalNumber),
+              state: handoffStateWords(r.handoff.state),
+            })}
           </p>
         </Section>
       )}
@@ -383,7 +399,7 @@ function ReportBody({
         <div className={styles.actions}>
           {can.setStatus && (
             <label className={styles.statusField} htmlFor={`${ids}-status`}>
-              <span className={styles.blockLabel}>Status</span>
+              <span className={styles.blockLabel}>{liveT('reportDetails.status')}</span>
               <select
                 id={`${ids}-status`}
                 className={styles.select}
@@ -393,8 +409,11 @@ function ReportBody({
                   const status = e.target.value as FeedbackReportStatus;
                   void run(
                     () => setStatus.mutateAsync({ params, body: { status } }),
-                    `${r.reference} is ${FEEDBACK_STATUS_LABELS[status].toLowerCase()} now.`,
-                    { notAvailable: 'Changing a report’s status isn’t available on this Whombat yet.' },
+                    liveT('reportDetails.statusNow', {
+                      reference: r.reference,
+                      status: FEEDBACK_STATUS_LABELS[status].toLowerCase(),
+                    }),
+                    { notAvailable: liveT('reportDetails.statusUnavailable') },
                   );
                 }}
               >
@@ -412,8 +431,8 @@ function ReportBody({
               size="sm"
               disabled={busy}
               onClick={() =>
-                void run(() => retry.mutateAsync({ params, body: {} }), 'Assessment queued again.', {
-                  notAvailable: 'Retrying assessments isn’t available on this Whombat yet.',
+                void run(() => retry.mutateAsync({ params, body: {} }), liveT('reportDetails.queuedAgain'), {
+                  notAvailable: liveT('reportDetails.retryUnavailable'),
                 })
               }
             >
@@ -440,8 +459,8 @@ function ReportBody({
             e.preventDefault();
             void run(
               () => handoff.mutateAsync({ params, body: { note: note.trim() } }),
-              'Development waits for your yes in this thread.',
-              { notAvailable: 'Handing reports to development isn’t available on this Whombat yet.' },
+              liveT('reportDetails.waitsForYes'),
+              { notAvailable: liveT('reportDetails.handoffUnavailable') },
             ).then((ok) => {
               if (ok) {
                 setAsking(false);
@@ -466,7 +485,7 @@ function ReportBody({
           </span>
           <div className={styles.handoffActions}>
             <Button variant="secondary" size="sm" onClick={() => setAsking(false)}>
-              Cancel
+              {liveT('common.cancel')}
             </Button>
             <Button type="submit" variant="primary" size="sm" disabled={busy}>
               {t('feedback.handToDevelopment')}
@@ -476,16 +495,16 @@ function ReportBody({
       )}
 
       <Modal open={confirming} onOpenChange={setConfirming}>
-        <ModalTitle className={styles.confirmTitle}>Remove the content of {r.reference}?</ModalTitle>
+        <ModalTitle className={styles.confirmTitle}>
+          {liveT('reportDetails.removeTitle', { reference: r.reference })}
+        </ModalTitle>
         <ModalDescription className={styles.confirmText}>
-          The description, expected result and steps, the visitor’s name and email, the page and browser
-          context and the screenshots are deleted for good. The reference, its status, the assessment and the
-          signed history stay.
+          {liveT('reportDetails.removeText')}
         </ModalDescription>
         <div className={styles.handoffActions}>
           <ModalClose asChild>
             <Button variant="secondary" size="md">
-              Cancel
+              {liveT('common.cancel')}
             </Button>
           </ModalClose>
           <Button
@@ -493,9 +512,11 @@ function ReportBody({
             size="md"
             disabled={busy}
             onClick={() =>
-              void run(() => redact.mutateAsync({ params, body: {} }), `Content of ${r.reference} removed.`, {
-                notAvailable: 'Removing report content isn’t available on this Whombat yet.',
-              }).then(() => setConfirming(false))
+              void run(
+                () => redact.mutateAsync({ params, body: {} }),
+                liveT('reportDetails.contentRemoved', { reference: r.reference }),
+                { notAvailable: liveT('reportDetails.redactUnavailable') },
+              ).then(() => setConfirming(false))
             }
           >
             {t('feedback.removeContent')}
@@ -513,40 +534,43 @@ function AssessmentResult({ result: x }: { result: FeedbackAssessment }) {
     <>
       <p className={styles.outcome}>
         {FEEDBACK_OUTCOME_LABELS[x.outcome]}{' '}
-        <span className={styles.muted}>· {CONFIDENCE_LABELS[x.confidence].toLowerCase()} confidence</span>
+        <span className={styles.muted}>
+          · {liveT('reportDetails.confidence', { level: CONFIDENCE_LABELS[x.confidence].toLowerCase() })}
+        </span>
       </p>
       <p className={styles.plain}>{x.summary}</p>
       <Facts
         rows={[
-          ['Uncertain', x.uncertainty],
+          [liveT('reportDetails.uncertain'), x.uncertainty],
           [
-            'Reproduction',
+            liveT('reportDetails.reproduction'),
             `${REPRODUCTION_LABELS[x.reproduction.status]}${x.reproduction.notes ? ` — ${x.reproduction.notes}` : ''}`,
           ],
           [
-            'Revision',
+            liveT('reportDetails.revision'),
             rev.inspected || rev.reported ? (
               <>
-                <span className={styles.mono}>{rev.inspected ?? 'no code read'}</span> inspected
+                <span className={styles.mono}>{rev.inspected ?? liveT('reportDetails.noCodeReadLower')}</span>{' '}
+                {liveT('reportDetails.inspected')}
                 {rev.reported ? (
                   <>
                     {' '}
-                    · <span className={styles.mono}>{rev.reported}</span> reported
+                    · <span className={styles.mono}>{rev.reported}</span> {liveT('reportDetails.reported')}
                   </>
                 ) : null}
                 {rev.mismatch ? <span className={styles.warnText}> — {rev.mismatch}</span> : null}
               </>
             ) : (
-              'No code read'
+              liveT('reportDetails.noCodeRead')
             ),
           ],
           [
-            'Severity',
+            liveT('reportDetails.severity'),
             `${SEVERITY_LABELS[x.severity.level]}${x.severity.rationale ? ` — ${x.severity.rationale}` : ''}`,
           ],
-          ['Next action', x.nextAction],
+          [liveT('reportDetails.nextAction'), x.nextAction],
           [
-            'Duplicate of',
+            liveT('reportDetails.duplicateOf'),
             x.duplicateOf ? (
               <span key="duplicate" className={styles.mono}>
                 {x.duplicateOf}
@@ -557,12 +581,12 @@ function AssessmentResult({ result: x }: { result: FeedbackAssessment }) {
       />
       {x.evidence.length > 0 && (
         <div className={styles.block}>
-          <span className={styles.blockLabel}>Evidence</span>
+          <span className={styles.blockLabel}>{liveT('reportDetails.evidence')}</span>
           <ul className={styles.evidence}>
             {x.evidence.map((e) => (
               <li key={`${e.kind}:${e.ref}`}>
                 <Tag variant="outline" tone={e.hypothesis ? 'warn' : 'ok'}>
-                  {e.hypothesis ? 'Hypothesis' : 'Observed'}
+                  {e.hypothesis ? liveT('reportDetails.hypothesis') : liveT('reportDetails.observed')}
                 </Tag>
                 <span>
                   <span className={styles.muted}>{EVIDENCE_KIND_LABELS[e.kind]} · </span>
@@ -589,15 +613,22 @@ function AssessmentResult({ result: x }: { result: FeedbackAssessment }) {
           <span className={styles.blockLabel}>{t('feedback.asFeature')}</span>
           <Facts
             rows={[
-              ['Goal', x.feature.goal],
-              ['Today', x.feature.existingBehavior],
-              ['Workarounds', x.feature.workarounds],
-              ['Scope', x.feature.scope],
-              ['Trade-offs', x.feature.tradeoffs],
+              [liveT('reportDetails.goal'), x.feature.goal],
+              [liveT('reportDetails.today'), x.feature.existingBehavior],
+              [liveT('reportDetails.workarounds'), x.feature.workarounds],
+              [liveT('reportDetails.scope'), x.feature.scope],
+              [liveT('reportDetails.tradeoffs'), x.feature.tradeoffs],
             ]}
           />
         </div>
       )}
     </>
   );
+}
+
+/** The approval's state in words; a state this page doesn't know yet (a newer Whombat's) as it comes. */
+function handoffStateWords(state: string): string {
+  return state === 'pending' || state === 'approved' || state === 'declined'
+    ? liveT(`reportDetails.handoffState.${state}`)
+    : state;
 }

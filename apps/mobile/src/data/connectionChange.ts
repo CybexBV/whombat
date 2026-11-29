@@ -57,8 +57,6 @@ export function connectionChangeText(locale?: string) {
   };
 }
 
-export const CONNECTION_CHANGE_TEXT = connectionChangeText();
-
 /** What the sign-in section says and offers (the web's SIGN-IN): the sign-in's name, its line, its buttons. */
 export interface SignInView {
   title: string;
@@ -163,7 +161,7 @@ export function signInView(
   if (asked.length)
     return {
       title,
-      line: text.allowMoreLine(agent, scopeListWords(asked)),
+      line: text.allowMoreLine(agent, scopeListWords(asked, undefined, locale)),
       action: { kind: 'reconnect', label: text.allowMore(entry.name), primary: true },
       again: null,
     };

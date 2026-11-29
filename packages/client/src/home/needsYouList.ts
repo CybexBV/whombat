@@ -86,7 +86,6 @@ export function needsYouWords(locale?: string | null) {
     backShort: tr.t('inbox.backShort'),
     more: tr.t('inbox.more'),
     moreFor: (title: string) => tr.t('inbox.moreFor', { title }),
-    snoozed: tr.t('inbox.snoozed'),
     settledLine: tr.t('inbox.settledLine'),
     settledOwn: tr.t('inbox.settledOwn'),
     handling: (w: Pick<AgentWords, 'Name'>) => tr.t('inbox.handling', { Name: w.Name }),
@@ -115,8 +114,6 @@ export function needsYouWords(locale?: string | null) {
     notShown: (n: number) => tr.tp('inbox.notShown', n),
   };
 }
-
-export const NEEDS_YOU_WORDS = needsYouWords();
 
 /** A group's heading, with the assistant's name. */
 export function needsYouGroupLabel(

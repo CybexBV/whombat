@@ -8,7 +8,7 @@ import {
   installView,
   type Updater,
 } from './appInstall';
-import { COPY } from './copy';
+import { managedCopy } from './copy';
 
 const apk = (versionCode = 44_000): AndroidDownload => ({
   version: `0.${Math.floor(versionCode / 1000)}.${versionCode % 1000}`,
@@ -172,10 +172,10 @@ describe('what the update buttons say', () => {
     ).toMatchObject({ label: 'Downloading 35%', meta: '0.44.0 · 34 of 96 MB' });
     expect(
       installView({ step: 'allow', versionCode: 44_000, path: 'p', opened: 'setting' }, a, 'Update'),
-    ).toMatchObject({ label: 'Allow installs', note: COPY.update.allowWhere.setting });
+    ).toMatchObject({ label: 'Allow installs', note: managedCopy().update.allowWhere.setting });
     expect(
       installView({ step: 'allow', versionCode: 44_000, path: 'p', opened: 'details' }, a, 'Update').note,
-    ).toBe(COPY.update.allowWhere.details);
+    ).toBe(managedCopy().update.allowWhere.details);
     expect(installView({ step: 'installing', versionCode: 44_000, path: 'p' }, a, 'Update')).toMatchObject({
       label: 'Install',
       busy: true,

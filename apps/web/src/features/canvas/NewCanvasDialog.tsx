@@ -9,6 +9,7 @@ import { Button } from '../../components/Button';
 import { Input } from '../../components/Input';
 import { Modal, ModalClose, ModalDescription, ModalTitle } from '../../components/Modal';
 import { SectionLabel } from '../../components/SectionLabel';
+import { liveT } from '../../i18n/live';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import styles from './NewCanvasDialog.module.css';
 
@@ -115,16 +116,16 @@ function NewCanvasForm({
 }
 
 function outcomeText(result: Exclude<CommitResult<unknown>, { status: 'ok' }>): string {
-  if (result.status === 'pending_approval') return 'That needs a person to approve it first. We’ve asked.';
-  return `Blocked: that needs the “${result.keyNeeded.label}” key.`;
+  if (result.status === 'pending_approval') return liveT('messages.needsApprovalAsked');
+  return liveT('messages.blockedKey', { key: result.keyNeeded.label });
 }
 
 function errorText(err: unknown): string {
   const licence = licenceRefusalText(err, currentLocale());
   if (licence) return licence;
   if (err instanceof ApiError) {
-    if (err.status === 403) return 'You can’t create canvases on this Whombat.';
-    return problemText(err, 'Couldn’t create that canvas. Try again.', currentLocale());
+    if (err.status === 403) return liveT('actionText.canvas.notAllowed');
+    return problemText(err, liveT('actionText.canvas.createFailed'), currentLocale());
   }
-  return 'Couldn’t create that canvas. Try again.';
+  return liveT('actionText.canvas.createFailed');
 }

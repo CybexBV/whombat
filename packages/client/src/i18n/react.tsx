@@ -119,16 +119,6 @@ export function useI18n(): I18nContextValue {
   return useContext(I18nContext);
 }
 
-/** Returns the active locale tag (preserving `pseudo` when QA mode is active). */
-export function useLocale(): string {
-  return useContext(I18nContext).rawLocale;
-}
-
-/** Returns the active supported language (`en` or `nl`). */
-export function useLanguage(): Language {
-  return useContext(I18nContext).language;
-}
-
 export interface SurfaceTranslator<T extends MessageCatalog> extends Translator<T> {
   /** Renders a template with named React node slots `{slot}`. */
   tx<K extends keyof T & string>(key: K, slots: RichSlots, count?: number): ReactNode;

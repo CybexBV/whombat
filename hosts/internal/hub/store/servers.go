@@ -22,8 +22,8 @@ type Server struct {
 	// RCManage: guest configuration and lifecycle (docs/MANAGE.md), off by
 	// default like the others.
 	RCManage bool
-	// RCDiagnose: the assistant's read-only checks (docs/ASSIST.md), on by
-	// default unlike the others.
+	// RCDiagnose: the agent's read-only checks, on by default unlike the
+	// others.
 	RCDiagnose bool
 	// Parent is the host this host runs on (a VM or container of another
 	// enrolled host): "" = detected automatically, "-" = none, else a

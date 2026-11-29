@@ -377,7 +377,7 @@ export function TestReport({
               rel="noopener noreferrer"
               aria-describedby={`${ids}-how`}
             >
-              {`Open ${origin}`}
+              {liveT('feedbackCopy.openName', { name: origin })}
             </ButtonLink>
           )}
           {where.href && (

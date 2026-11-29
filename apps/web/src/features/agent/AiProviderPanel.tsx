@@ -1,7 +1,6 @@
 import { useAgentSetup, useRecheckAgentSetup } from '@whombat/client/react';
 import { type AgentSetupStatus, agentsCanReply, type ProviderSetup } from '@whombat/core/domain';
 import { formatAgo, providerStateLabel } from '@whombat/core/text';
-import type { ReactNode } from 'react';
 import { Button } from '../../components/Button';
 import { type DotTone, StatusDot } from '../../components/StatusDot';
 import { ENGINE_PROBLEM_COPY, PROVIDER_LABELS } from '../../i18n/clientWords';
@@ -128,34 +127,6 @@ export function ReadinessFooter({ burrow, status }: { burrow: string; status: Ag
       >
         {t('common.checkAgain')}
       </Button>
-    </div>
-  );
-}
-
-export interface AiProviderPanelProps {
-  burrow: string;
-  status: AgentSetupStatus;
-  /** More rows at the end of the card. */
-  children?: ReactNode;
-}
-
-/**
- * AI provider (docs/decisions/agent-setup.md; not in the mocks — onboarding's repo card and Settings' rows):
- * the agent runner, Claude Code and ChatGPT as the runner found them, and “Check again” after you fixed
- * something. Onboarding shows it, and Settings → AI
- * for a server without `clients.*`; Settings → AI → AI CLIENTS otherwise puts the same rows under each client (SS-03).
- */
-export function AiProviderPanel({ burrow, status, children }: AiProviderPanelProps) {
-  return (
-    <div className={styles.panel}>
-      <div className={styles.card}>
-        <RunnerRow status={status} />
-        {status.providers.map((setup) => (
-          <ProviderRow key={setup.provider} setup={setup} />
-        ))}
-        {children}
-      </div>
-      <ReadinessFooter burrow={burrow} status={status} />
     </div>
   );
 }

@@ -58,8 +58,6 @@ export function findMyWords(locale?: string | null) {
   };
 }
 
-export const FIND_MY_WORDS = findMyWords('en');
-
 /** Why Find My couldn't be read on `server`, in a sentence a person reads (the screen's codes as a screen step's). */
 export function findMyProblem(
   code: HostFindMyCode,

@@ -1,7 +1,7 @@
 import type { NeedsYouItem, ThingPage, ThingPageNotice, ThingWatch } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { NEEDS_YOU_IGNORE, needsYouActions, needsYouIgnoreDone } from './needsYou';
-import { askFixText, NEEDS_YOU_WORDS, needsYouListRow, needsYouSettledText } from './needsYouList';
+import { askFixText, needsYouListRow, needsYouSettledText, needsYouWords } from './needsYouList';
 import {
   activeCount,
   expectedQuiet,
@@ -14,8 +14,8 @@ import {
   quietLineText,
   quietMenu,
   quietUndo,
-  STOP_WATCHING_WORDS,
   stopName,
+  stopWatchingWords,
   thingWatchView,
   withNoticeQuiet,
   withoutQuietException,
@@ -76,7 +76,7 @@ describe('a line’s ⋯ menu (QN-10; AP-4800)', () => {
       label: 'More for Hallway AP is offline',
       ignore: { label: 'Ignore', words: 'Until it’s back online.' },
       snooze: { label: 'Remind me tomorrow' },
-      stop: { label: 'Stop watching Hallway AP', words: STOP_WATCHING_WORDS, subject: hallway.subject },
+      stop: { label: 'Stop watching Hallway AP', words: stopWatchingWords(), subject: hallway.subject },
     });
     expect(quietMenu(firmware)?.stop.label).toBe('Stop watching this');
   });
@@ -322,7 +322,7 @@ describe('the Inbox hands over only a problem (QN-02, QN-26; inbox.md IBX-04)', 
   });
 
   it('says a problem’s one verb, Ask {assistant} to handle it, and sends what the item says', () => {
-    expect(NEEDS_YOU_WORDS.askFix({ name: 'Dusty' })).toBe(NEEDS_YOU_WORDS.handle({ name: 'Dusty' }));
+    expect(needsYouWords().askFix({ name: 'Dusty' })).toBe(needsYouWords().handle({ name: 'Dusty' }));
     const text = askFixText({
       title: '25 guests in no backup job',
       body: 'wp-rabosch. Add them to a backup job.',
@@ -332,8 +332,8 @@ describe('the Inbox hands over only a problem (QN-02, QN-26; inbox.md IBX-04)', 
   });
 
   it('says a settled line comes back when it happens again, anything else just settles', () => {
-    expect(needsYouSettledText({ kind: 'hint' })).toBe(NEEDS_YOU_WORDS.settledLine);
-    expect(needsYouSettledText({ kind: 'backup' })).toBe(NEEDS_YOU_WORDS.settledOwn);
+    expect(needsYouSettledText({ kind: 'hint' })).toBe(needsYouWords().settledLine);
+    expect(needsYouSettledText({ kind: 'backup' })).toBe(needsYouWords().settledOwn);
   });
 });
 

@@ -20,7 +20,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { type DotTone, StatusDot } from '../../components/StatusDot';
 import { useToast } from '../../components/Toast';
-import { liveT } from '../../i18n/live';
+import { liveT, liveText } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import styles from './Card.module.css';
 import guide from './GuideCard.module.css';
@@ -47,8 +47,11 @@ export interface GuideCardProps {
 
 /** “You chose Google” for a choice, the server's words (“Client ID 1234567890ab… saved”) for anything else. */
 export function guideAnswerText(card: Pick<GuideCardData, 'state' | 'answer'>): string | null {
-  if (card.answer) return card.answer.optionIds ? `You chose ${card.answer.label}` : card.answer.label;
-  if (card.state === 'expired') return 'This expired. Ask me any time.';
+  if (card.answer)
+    return card.answer.optionIds
+      ? liveT('actionText.guide.chose', { choice: card.answer.label })
+      : card.answer.label;
+  if (card.state === 'expired') return liveT('actionText.guide.expired');
   return null;
 }
 
@@ -452,12 +455,12 @@ function LinksBlock({ block }: { block: GuideLinksBlock }) {
 }
 
 const STATUS_TONE: Record<GuideStatusState, DotTone> = { ok: 'ok', warn: 'warn', bad: 'bad', mut: 'mut' };
-const STATUS_WORD: Record<GuideStatusState, string> = {
-  ok: 'Working',
-  warn: 'Needs attention',
-  bad: 'Not working',
-  mut: 'Not checked',
-};
+const STATUS_WORD: Readonly<Record<GuideStatusState, string>> = liveText({
+  ok: 'appText.guideStatus.ok',
+  warn: 'appText.guideStatus.warn',
+  bad: 'appText.guideStatus.bad',
+  mut: 'appText.guideStatus.mut',
+});
 
 function StatusBlock({
   block,

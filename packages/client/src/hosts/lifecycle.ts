@@ -81,8 +81,6 @@ export function taskStatusWords(locale?: string | null): Record<HostTask['status
   return { ...clientTree(locale, HOSTS_DASHBOARD_MORE_WORDS).tasks.status };
 }
 
-export const TASK_STATUS_WORDS: Record<HostTask['status'], string> = taskStatusWords();
-
 export function taskStatusTone(status: HostTask['status']): HostTone {
   return status === 'ok' ? 'ok' : status === 'running' ? 'mut' : status === 'warning' ? 'warn' : 'bad';
 }

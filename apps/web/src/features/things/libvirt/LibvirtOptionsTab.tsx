@@ -3,14 +3,9 @@
  * it starts with the server, what happens when it switches itself off, restarts or crashes, and its notes — each
  * through the Proxmox review, reusing the Proxmox Options dialogs (`TextKeyDialog`, `SelectKeyDialog`).
  */
-import {
-  isRestricted,
-  LIBVIRT_LATER,
-  POWER_EVENT_ACTIONS,
-  powerEventWords,
-  rowValue,
-} from '@whombat/client/hosts';
+import { isRestricted, LIBVIRT_LATER, powerEventWords, rowValue } from '@whombat/client/hosts';
 import { type ReactNode, useState } from 'react';
+import { HOST_OPTIONS } from '../../../i18n/clientWords';
 import { liveT } from '../../../i18n/live';
 import { useWebI18n } from '../../../i18n/provider';
 import { EditBtn, Row } from '../guest/editParts';
@@ -55,7 +50,7 @@ export function LibvirtOptionsTab({
         k={key}
         title={`${title} (${name})`}
         label={liveT('srv.then')}
-        options={POWER_EVENT_ACTIONS}
+        options={HOST_OPTIONS.powerEventActions}
         read={(x) => x ?? fallback}
         write={(x) => x}
         hint={() => hint}

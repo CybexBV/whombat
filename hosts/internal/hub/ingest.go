@@ -81,6 +81,7 @@ func (h *Hub) ingestReport(ctx context.Context, id string, r *proto.Report) {
 		s.reportGapAt = s.reportAt.Add(h.cfg.HeartbeatTimeout)
 	}
 	s.report, s.reportAt, s.dirty = r, now, true
+	s.pruneMadeGuests(r, now)
 	s.memo.Observe(r, now)
 	s.macHelperOff = model.HelperOffSince(s.macHelperOff, r, now)
 	conds := append(rules.HostConditionsWithLimits(r, h.watch.limitsFor(id)), s.memo.Conditions(now)...)
@@ -345,9 +346,6 @@ func (h *Hub) applyAlerts(ctx context.Context, ch rules.Changes) {
 		if id != "" {
 			h.publishServerUpdated(id)
 		}
-	}
-	if h.notify != nil {
-		h.notify.alertsChanged(ch)
 	}
 }
 

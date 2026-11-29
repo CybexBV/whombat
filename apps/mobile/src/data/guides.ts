@@ -28,10 +28,8 @@ export function guideText(locale?: string) {
     chooseFile: t('data.guides.chooseFile'),
     fileTooBig: t('data.guides.fileTooBig'),
     fileUnreadable: t('data.guides.fileUnreadable'),
-    failed: t('data.guides.failed'),
   } as const;
 }
-export const GUIDE_TEXT = guideText();
 
 export interface GuideView {
   /** `SET UP · EMAIL · STEP 2 OF 6`. */
@@ -118,8 +116,6 @@ export function desktopClientError(locale?: string): string {
 export function notAClientFile(locale?: string): string {
   return mobileTranslator(locale).t('data.guides.notAClientFile');
 }
-export const DESKTOP_CLIENT_ERROR = desktopClientError();
-export const NOT_A_CLIENT_FILE = notAClientFile();
 
 /**
  * Google's `client_secret_*.json`, read on the phone (as the web's `parseClientSecretFile`): a Web application

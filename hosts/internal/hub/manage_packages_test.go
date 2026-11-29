@@ -105,9 +105,7 @@ func TestPackagesRoutes(t *testing.T) {
 	admin.json(http.MethodPatch, base, map[string]any{"remote_control": map[string]bool{"manage": true}}, 200, nil)
 
 	// Check: an operator's, a task the hub follows.
-	e.addUser("olive", store.RoleOperator, "operator password 1")
-	op := e.client()
-	op.login("olive", "operator password 1")
+	op := e.as("olive", store.RoleOperator)
 	var res struct {
 		Task    *proto.TaskRef `json:"task"`
 		AuditID string         `json:"audit_id"`

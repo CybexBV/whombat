@@ -8,7 +8,7 @@
  */
 import { useQueryClient } from '@tanstack/react-query';
 import type { BackupCategoryId, BackupOnDifferent, BackupRestorePreview } from '@whombat/core/backup';
-import { backupFileErrorText } from '@whombat/core/backup';
+import { backupFileErrorText, backupPasswordOk } from '@whombat/core/backup';
 import type {
   BackupDefaults,
   BackupFileView,
@@ -104,6 +104,8 @@ export interface BackupMaker {
   setPassword(password: string): void;
   /** Why Download can't run now, in the contracts' words; null when it can. */
   problem: string | null;
+  /** `problem` is the password being too short, for a screen that marks the field without reading the words. */
+  passwordShort: boolean;
   /** “Download · 1.8 MB”. */
   label: string;
   /** Estimated bytes of the ticked categories (null until the estimate is in). */
@@ -114,6 +116,8 @@ export interface BackupMaker {
   starting: boolean;
   /** The last action's failure (make, remove, defaults), in words; null otherwise. */
   error: string | null;
+  /** `error` is the password being too short (Download refused it), so a screen can show it at the field. */
+  passwordError: boolean;
   /** “Make these the default”: shown while the ticks differ from the burrow's defaults. */
   defaults: { differ: boolean; saving: boolean; saved: boolean; save(): Promise<void> };
   /** The file the panel shows: being made, ready, or failed (`failure` then says why); null before any. */
@@ -142,7 +146,11 @@ export interface BackupMaker {
  * `backups.estimate`; Download makes the file, which the panel then follows until it is ready (or failed); Download
  * then saves it, Remove deletes it. `now` is for the ready file's expiry (default `Date.now`).
  */
-export function useBackupMaker(burrow: string | null, options: { now?: () => number } = {}): BackupMaker {
+export function useBackupMaker(
+  burrow: string | null,
+  options: { now?: () => number; locale?: string | null } = {},
+): BackupMaker {
+  const locale = options.locale;
   const { client } = useWhombat();
   const qc = useQueryClient();
   const input = burrow ? { params: { burrow } } : null;
@@ -153,7 +161,11 @@ export function useBackupMaker(burrow: string | null, options: { now?: () => num
   const [password, setPassword] = useState('');
   const [starting, setStarting] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setErrorState] = useState<{ text: string; passwordShort: boolean } | null>(null);
+  const setError = useCallback(
+    (text: string | null, passwordShort = false) => setErrorState(text ? { text, passwordShort } : null),
+    [],
+  );
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [download, setDownload] = useState<BackupDownloadState>(IDLE_DOWNLOAD);
@@ -186,9 +198,9 @@ export function useBackupMaker(burrow: string | null, options: { now?: () => num
 
   const make = useCallback(async () => {
     if (!burrow) return;
-    const why = backupMakeProblem({ estimate: estimate.data, ticked, password });
+    const why = backupMakeProblem({ estimate: estimate.data, ticked, password, locale });
     if (why) {
-      setError(why);
+      setError(why, ticked.length > 0 && !backupPasswordOk(password));
       return;
     }
     setStarting(true);
@@ -201,12 +213,12 @@ export function useBackupMaker(burrow: string | null, options: { now?: () => num
       setDownload(IDLE_DOWNLOAD);
       putFile(made);
     } catch (e) {
-      setError(backupProblem(e).message);
+      setError(backupProblem(e, 'other', locale).message);
     } finally {
       setStarting(false);
       refreshList();
     }
-  }, [burrow, client, estimate.data, ticked, password, putFile, refreshList]);
+  }, [burrow, client, estimate.data, ticked, password, putFile, refreshList, setError, locale]);
 
   const saveDefaults = useCallback(async () => {
     if (!burrow) return;
@@ -222,11 +234,11 @@ export function useBackupMaker(burrow: string | null, options: { now?: () => num
       );
       setSaved(true);
     } catch (e) {
-      setError(backupProblem(e).message);
+      setError(backupProblem(e, 'other', locale).message);
     } finally {
       setSaving(false);
     }
-  }, [burrow, client, qc, ticked]);
+  }, [burrow, client, qc, ticked, setError, locale]);
 
   const remove = useCallback(async () => {
     if (!burrow || !file) return;
@@ -242,12 +254,12 @@ export function useBackupMaker(burrow: string | null, options: { now?: () => num
         );
       setDownload(IDLE_DOWNLOAD);
     } catch (e) {
-      setError(backupProblem(e).message);
+      setError(backupProblem(e, 'other', locale).message);
     } finally {
       setRemoving(false);
       refreshList();
     }
-  }, [burrow, client, file, qc, refreshList]);
+  }, [burrow, client, file, qc, refreshList, setError, locale]);
 
   const startDownload = useCallback(
     async (sink: BackupFileSink) => {
@@ -273,7 +285,7 @@ export function useBackupMaker(burrow: string | null, options: { now?: () => num
         setDownload({ status: 'saved', done: total, total, pct: 100, error: null });
         setDownloadedIds((s) => new Set(s).add(file.id));
       } catch (e) {
-        const p = backupProblem(e, 'download');
+        const p = backupProblem(e, 'download', locale);
         setDownload(p.cancelled ? IDLE_DOWNLOAD : { ...IDLE_DOWNLOAD, status: 'failed', error: p.message });
         // A file that isn't there any more leaves the panel.
         if (p.code === 'expired') refreshList();
@@ -281,14 +293,14 @@ export function useBackupMaker(burrow: string | null, options: { now?: () => num
         if (abort.current === controller) abort.current = null;
       }
     },
-    [burrow, client, file, refreshList],
+    [burrow, client, file, refreshList, locale],
   );
 
   const differ = !sameBackupCategories(ticked, startingTicks);
   return {
     loading: estimate.isPending && !!burrow,
     loadError: estimate.error,
-    rows: backupDownloadRows(estimate.data, ticked),
+    rows: backupDownloadRows(estimate.data, ticked, locale),
     ticked,
     toggle: (id, on) => {
       setSaved(false);
@@ -300,18 +312,20 @@ export function useBackupMaker(burrow: string | null, options: { now?: () => num
       setError(null);
       setPassword(value);
     },
-    problem: backupMakeProblem({ estimate: estimate.data, ticked, password }),
-    label: backupMakeLabel(estimate.data, ticked),
+    problem: backupMakeProblem({ estimate: estimate.data, ticked, password, locale }),
+    passwordShort: ticked.length > 0 && !backupPasswordOk(password),
+    label: backupMakeLabel(estimate.data, ticked, locale),
     bytes: backupChosenBytes(estimate.data, ticked),
     make,
     starting,
-    error,
+    error: error?.text ?? null,
+    passwordError: error?.passwordShort ?? false,
     defaults: { differ: differ && !!defaults.data, saving, saved: saved && !differ, save: saveDefaults },
     file,
     step,
-    progress: file?.status === 'making' ? backupFileProgress(file) : null,
-    readyLine: file?.status === 'ready' ? backupFileReadyLine(file, now) : null,
-    failure: backupFileFailure(file),
+    progress: file?.status === 'making' ? backupFileProgress(file, locale) : null,
+    readyLine: file?.status === 'ready' ? backupFileReadyLine(file, now, locale) : null,
+    failure: backupFileFailure(file, locale),
     remove,
     removing,
     download,
@@ -402,8 +416,9 @@ export interface BackupRestorer {
  */
 export function useBackupRestorer(
   burrow: string | null,
-  options: { dismissed?: DismissedRestores; now?: () => number } = {},
+  options: { dismissed?: DismissedRestores; now?: () => number; locale?: string | null } = {},
 ): BackupRestorer {
+  const locale = options.locale;
   const { client } = useWhombat();
   const qc = useQueryClient();
   const list = useBackupFiles(burrow);
@@ -447,10 +462,13 @@ export function useBackupRestorer(
     [qc, listKey],
   );
   const refreshList = useCallback(() => invalidateBackups(qc), [qc]);
-  const fail = useCallback((e: unknown, during: 'upload' | 'other' = 'other') => {
-    const p = backupProblem(e, during);
-    setError(p.cancelled ? null : { message: p.message, code: p.code });
-  }, []);
+  const fail = useCallback(
+    (e: unknown, during: 'upload' | 'other' = 'other') => {
+      const p = backupProblem(e, during, locale);
+      setError(p.cancelled ? null : { message: p.message, code: p.code });
+    },
+    [locale],
+  );
 
   const choose = useCallback(
     async (source: ChunkSource) => {
@@ -514,7 +532,7 @@ export function useBackupRestorer(
   const restore = useCallback(async () => {
     if (!burrow || !upload || !shown) return;
     if (ticked.length === 0) {
-      setError({ message: backupFileErrorText('nothing_chosen'), code: 'nothing_chosen' });
+      setError({ message: backupFileErrorText('nothing_chosen', locale), code: 'nothing_chosen' });
       return;
     }
     setStarting(true);
@@ -555,6 +573,7 @@ export function useBackupRestorer(
     patchList,
     refreshList,
     fail,
+    locale,
   ]);
 
   const cancel = useCallback(async () => {
@@ -600,8 +619,8 @@ export function useBackupRestorer(
     opening,
     preview: shown,
     madeLine: shown ? backupRestoreMadeLine(shown) : null,
-    rows: shown ? backupRestoreRows(shown, ticked) : [],
-    fileNotes: shown ? backupRestoreFileNotes(shown) : [],
+    rows: shown ? backupRestoreRows(shown, ticked, locale) : [],
+    fileNotes: shown ? backupRestoreFileNotes(shown, locale) : [],
     ticked,
     toggle: (id, on) => {
       // What can't come back here can't be ticked (AP-4413).
@@ -620,8 +639,11 @@ export function useBackupRestorer(
     cancel,
     cancelling,
     restoreView: step === 'restoring' || step === 'done' || step === 'failed' ? restoreView : null,
-    progress: restoreView?.status === 'restoring' ? backupRestoreProgress(restoreView) : null,
-    outcome: (step === 'done' || step === 'failed') && restoreView ? backupRestoreOutcome(restoreView) : null,
+    progress: restoreView?.status === 'restoring' ? backupRestoreProgress(restoreView, locale) : null,
+    outcome:
+      (step === 'done' || step === 'failed') && restoreView
+        ? backupRestoreOutcome(restoreView, locale)
+        : null,
     dismiss,
     error: error?.message ?? null,
     errorCode: error?.code ?? null,

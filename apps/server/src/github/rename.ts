@@ -1,8 +1,8 @@
 /**
  * A repository renamed or moved on GitHub is the same repository (GitHub's id stays, and GitHub sends the old name on to
  * the new one), so it is renamed on the Whombat too (docs/decisions/agent-repos.md AGR-14…AGR-17): the repository, what
- * the Whombat keeps about it by name (its poll cursor, branches, issues, deploys, rules, check-server work, a tracker's
- * fixes), the keys that name it, a connection's settings that list it, and then every automation that names it.
+ * the Whombat keeps about it by name (its poll cursor, branches, issues, deploys, a tracker's fixes), the keys that
+ * name it, a connection's settings that list it, and then every automation that names it.
  * Messages, runs and the log are history and keep the name they were written with.
  */
 import { RepoFullName, renameRepoInJson } from '@whombat/core';
@@ -16,8 +16,6 @@ import {
   automations,
   automationVersions,
   catalogConnections,
-  checkServerActions,
-  checkServerAsks,
   deployments,
   githubBranchHeads,
   githubDeploys,
@@ -26,9 +24,6 @@ import {
   githubPushGrants,
   githubSeen,
   grants,
-  repoNightRuns,
-  repoRules,
-  repoSetups,
   repos,
   trackerFixes,
 } from '../db/schema/index';
@@ -85,12 +80,7 @@ export async function renameRepoRows(
     githubIssues,
     githubPushGrants,
     githubDeploys,
-    repoRules,
-    repoSetups,
-    repoNightRuns,
     deployments,
-    checkServerActions,
-    checkServerAsks,
     trackerFixes,
   ] as const)
     await tx

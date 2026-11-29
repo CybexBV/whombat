@@ -86,11 +86,6 @@ export function backupFileText(locale?: string | null) {
   } as const;
 }
 
-export type BackupFileText = ReturnType<typeof backupFileText>;
-
-/** The backup file's own words in English. */
-export const BACKUP_FILE_TEXT: BackupFileText = backupFileText('en');
-
 /* Download a backup ------------------------------------------------------------------------------------------------ */
 
 /**

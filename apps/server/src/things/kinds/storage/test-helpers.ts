@@ -39,9 +39,6 @@ export function panel<K extends ThingPagePanel['kind']>(
   return p && p.kind === kind ? (p as Extract<ThingPagePanel, { kind: K }>) : undefined;
 }
 
-/** A figure's value by key. */
-export const kpi = (view: KindView, key: string) => view.kpis?.find((k) => k.key === key);
-
 /** Services for a pure read through mocked calls: only the clock and an identity for the read cache. */
 export function fakeServices(now: Date): Services {
   return { clock: () => now } as unknown as Services;

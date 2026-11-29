@@ -2,7 +2,7 @@ import type { ChangeEntry, ChatSummary, NeedsYouItem, ThingSummary, Widget } fro
 import { describe, expect, it } from 'vitest';
 import { cardDisplay, deviceSkillLine } from '../cardDisplay';
 import { canUndo, doneRows } from './changes';
-import { chatBadge, chatRows, chatSubline } from './chats';
+import { chatRows } from './chats';
 import { greetingFor, homeGreeting, homeStatusLine, statusText, workingPhrase } from './greeting';
 import { investigateText, needsYouIntent, needsYouRows, withoutNeedsYou } from './needsYou';
 import { listedThings, partsOf, thingRows, thingTiles } from './things';
@@ -440,21 +440,6 @@ describe('task chats (AP-1270)', () => {
       ['Add our heat pump', false],
       ['Customer mail every morning', false],
     ]);
-  });
-
-  it('says when a chat started and what it is about; a device being learned gets its badge', () => {
-    const conversation = {
-      createdAt: local(26, '13:20'),
-      chat: {
-        title: 'Add our heat pump',
-        subject: { kind: 'device' as const, id: 'con_hp', name: 'Heat pump' },
-      },
-    };
-    expect(chatSubline(conversation, TZ)).toBe('Started 13:20 · about Heat pump');
-    expect(chatBadge(conversation, [{ id: 'device:con_hp', kind: 'device', status: 'learning' }])).toBe(
-      'Learning a new device',
-    );
-    expect(chatBadge(conversation, [{ id: 'device:con_hp', kind: 'device', status: 'ok' }])).toBeNull();
   });
 });
 

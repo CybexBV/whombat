@@ -225,8 +225,3 @@ export function thingTiles(things: readonly ThingSummary[], locale?: string | nu
       };
     });
 }
-
-/** The servers among the things (Home's Servers card and its counts). */
-export function serverThings(things: readonly ThingSummary[]): ThingSummary[] {
-  return things.filter((t) => t.kind === 'server');
-}

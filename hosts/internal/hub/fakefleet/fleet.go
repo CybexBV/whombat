@@ -1,5 +1,5 @@
 // Package fakefleet generates synthetic agent reports for the fixture
-// fleet of docs/handoff/sample-data (basalt, granite, obsidian, quartz,
+// fleet of the model's test fixtures (basalt, granite, obsidian, quartz,
 // shale, flint, onyx, marble). It feeds cmd/rackoon-sim and the hub's tests.
 // All names, addresses and values are fake.
 //

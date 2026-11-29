@@ -57,7 +57,6 @@ import {
 } from './calendars';
 import {
   type AheadEventInput,
-  CHECKING_MAX_MS,
   CHECKS_KEEP_MS,
   MATTERS_CLOSED_KEEP_MS,
   mattersExpiredBy,
@@ -923,6 +922,3 @@ export class AheadWatcher {
       );
   }
 }
-
-/** The longest a check may take before the watcher calls it failed (for tests and the docs). */
-export const AHEAD_CHECK_MAX_MS = CHECKING_MAX_MS;

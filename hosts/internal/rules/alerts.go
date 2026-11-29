@@ -13,7 +13,7 @@ import (
 	"rackoon/internal/proto"
 )
 
-// Alert rule ids (PRODUCT-SPEC section 5, "Default alert rules").
+// Alert rule ids of the default alert rules.
 const (
 	RuleHeartbeatMissing = "agent.heartbeat_missing"
 	RuleTempHigh         = "sensor.temp_high"

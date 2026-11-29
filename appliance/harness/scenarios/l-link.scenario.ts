@@ -3,8 +3,6 @@
  * LNK-33, LNK-34, LNK-S06; whombat-cloud CL-173…CL-183). Real control (the free month, the trial job, the operator's
  * entitlement), the real manager and runtime, the app's session code and probe boxes (IN-11):
  *
- *   - the licence is inert: the manager holds no token, the runtime computes no state, “Check again” is refused, and
- *     the agent answers as on any day;
  *   - the free month takes two Whombats: a third is `link_trial_boxes` until one is taken out of the account's Link;
  *   - the free month runs out without a card: the trial job ends it, the account is mailed, the box hears `grace` with
  *     its end seven days on, and everything still works (tickets, the relay route);
@@ -28,8 +26,8 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { LINK_CODE_RE, LINK_GRACE_S } from '@whombat/protocol';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { setEntitlement } from '../src/dev/entitlement.ts';
 import { envPath } from '../src/dev/env.ts';
-import { heldLicence, setEntitlement } from '../src/dev/licence.ts';
 import { psql } from '../src/dev/postgres.ts';
 import { provisionDevAppliance } from '../src/dev/provision.ts';
 import { restartService } from '../src/dev/restart.ts';
@@ -51,15 +49,14 @@ import { deviceOp, loadDeviceKeys } from '../src/scenario-kit/device.ts';
 import { linkedProbe } from '../src/scenario-kit/probe.ts';
 import { note } from '../src/scenario-kit/report.ts';
 import { ensureSlice, identityOf, ownerSession, type SliceState } from '../src/scenario-kit/slice.ts';
-import { invokeOp, refused } from '../src/scenario-kit/trust.ts';
-import { api, ensureWorkspace, repliesTo, type Workspace } from '../src/scenario-kit/work.ts';
+import { invokeOp } from '../src/scenario-kit/trust.ts';
+import { api } from '../src/scenario-kit/work.ts';
 import { env, type Persona, persona, runtimeHealth } from '../src/scenario-kit/world.ts';
 
 let slice: SliceState;
 let box: Box;
 let owner: ApplianceSession;
 let ownerP: Persona;
-let w: Workspace;
 const run = randomBytes(2).toString('hex');
 const probesToRetire: string[] = [];
 
@@ -183,7 +180,6 @@ beforeAll(async () => {
   box = applianceBox();
   ownerP = await persona(slice.owner.email.split('@')[0] ?? '', slice.owner.name);
   await reopenOwner();
-  w = await ensureWorkspace(owner, `Link ${run}`);
 }, 240_000);
 
 afterAll(async () => {
@@ -204,28 +200,6 @@ afterAll(async () => {
 }, 240_000);
 
 describe('l Whombat Link: the plan, its end and the way back', () => {
-  it('the licence is inert: no token is held, no state is computed, “Check again” is refused, the agent answers', async (ctx) => {
-    const held = heldLicence(env());
-    const status = (await invokeOp(owner, 'licence.status', {}, false)) as { licence: unknown };
-    const again = await refused(invokeOp(owner, 'licence.refresh', {}, true), 'licence.refresh');
-    const marker = `inert-${run}`;
-    const sent = await api<{ message: { id: string } }>(owner, 'messages.send', 'POST', {
-      params: { burrow: w.slug, conversationId: w.conversationId },
-      body: { text: `@${w.agent.name} hello ${marker}`, clientId: marker },
-    });
-    // The scripted agent answers within seconds; a held turn would never be answered.
-    let reply = await repliesTo(owner, w.slug, sent.message.id, w.agent.id);
-    for (let i = 0; i < 90 && reply.length === 0; i++) {
-      await sleep(1000);
-      reply = await repliesTo(owner, w.slug, sent.message.id, w.agent.id);
-    }
-    note(ctx, 'licence', { held: held?.token ? 'a token' : 'none', status, again, replies: reply.length });
-    expect(held?.token ?? null).toBeNull();
-    expect(status.licence).toBeNull();
-    expect(again.appCode ?? again.code).toBe('not_allowed');
-    expect(reply.length).toBeGreaterThan(0);
-  });
-
   it('the free month takes two Whombats: a third is link_trial_boxes until one is taken out', async (ctx) => {
     const before = await linkBoxes(control(), ownerP.session.token);
     expect(before.plan.state).toBe('trialing');

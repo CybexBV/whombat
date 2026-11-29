@@ -17,7 +17,7 @@ import (
 // quitting an app, places for addresses, a map picture, a cropped look and
 // the helper's idle seconds. Every name and place is made up or public.
 func TestScreenFindMySteps(t *testing.T) {
-	e := headlessEnv(t, nil)
+	e := newEnv(t, nil)
 	svc := e.service("ag_1|Whombat")
 	fa := e.enroll(svc, "basalt", "Lab")
 	fa.policy = proto.Policy{Console: true, Diagnose: true, HostShell: true}

@@ -270,7 +270,7 @@ func placeDetails(req proto.ManageRequest) map[string]string {
 // placeHandler serves one place route: the manage switches on both
 // sides, never on the server this Whombat runs on (except removing a
 // place and adding a Proxmox VE storage), deleting the backups only by an
-// admin with a recent sign-in who confirms; every call audited.
+// admin who confirms; every call audited.
 func (h *Hub) placeHandler(rt manageRoute) handlerFunc {
 	return func(w http.ResponseWriter, r *http.Request, p *principal) error {
 		serverID := r.PathValue("id")
@@ -288,9 +288,6 @@ func (h *Hub) placeHandler(rt manageRoute) handlerFunc {
 		if req.Place != nil && req.Place.DeleteData {
 			if p.rank() < store.RoleRank(admin) {
 				return deny(apiErr(http.StatusForbidden, "insufficient_role", model.ReasonAdmin+"."))
-			}
-			if err := h.requireReauth(p); err != nil {
-				return err
 			}
 			if !b.Confirm {
 				return deny(apiErr(http.StatusBadRequest, "confirm_required",

@@ -1,18 +1,15 @@
 # Hosts service HTTP API (whombat-hosts, formerly the Rackoon hub)
 
 This is the HTTP API of the hosts service as the code implements it
-(`internal/hub`). The route table is `UIHandler` in `internal/hub/api.go`.
-**Headless** (`serve --headless`, inside Whombat) only the data routes are
-served, on a Unix socket, authenticated by the service token with
-`X-Whombat-Actor`: `docs/WHOMBAT.md` is that contract and lists what is not
-served headless (Auth, Tokens, Users, Single sign-on, Notifications, the
-Assistant, the UI).
-`docs/CONTRACT.md` is the older contract with the web UI; where the two differ,
-this file follows the code.
+(`internal/hub`). The route table is `APIHandler` in `internal/hub/api.go`.
+Its only client is Whombat's server, over a Unix socket, authenticated by
+the service token with `X-Whombat-Actor`: `docs/WHOMBAT.md` is that
+contract. `docs/CONTRACT.md` describes the JSON shapes of the read
+responses.
 
 ## Basics
 
-- The API is served on the UI listener (`--listen`, default `:8080`) under
+- The API is served on `--listen` (inside Whombat a Unix socket) under
   the base path **`/api/v1`**. Paths below are relative to it unless they
   start with another prefix. Agents use a separate listener
   (`--agent-listen`, see `docs/AGENT-PROTOCOL.md`).
@@ -24,84 +21,34 @@ this file follows the code.
   `X-Next-Before` use fractional seconds).
 - `GET` responses with status 200 carry a weak `ETag` (a matching
   `If-None-Match` answers 304), `Cache-Control: private, no-cache` and
-  `Vary: Cookie`. Every other JSON response carries
-  `Cache-Control: no-store`. `GET /auth/state` is always `no-store` and has
-  no ETag.
+  `Vary: Authorization, X-Whombat-Actor, X-Whombat-Role`. Every other JSON
+  response carries `Cache-Control: no-store`.
 - JSON bodies of 1024 bytes or more are gzipped when the request's
   `Accept-Encoding` allows it (`Content-Encoding: gzip`,
   `Vary: Accept-Encoding`).
-- Any other path or method under `/api/` answers 404 `not_found` (a
-  non-GET request without a valid CSRF token gets 403 `csrf` first).
-- Every response carries security headers: a strict
-  `Content-Security-Policy`, `X-Frame-Options: DENY`,
+- Any other path or method answers 404 `not_found`.
+- Every response carries security headers:
+  `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `X-Frame-Options: DENY`,
   `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`,
   `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy:
-  same-origin`, and `Strict-Transport-Security` when the hub serves TLS or
-  its public URL is https.
+  same-origin`, and `Strict-Transport-Security` when the hub serves TLS.
 
 Routes outside `/api/v1`: `GET /healthz` ([Hub](#hub)), `/ping/{token}`
 ([Checks](#checks)), `GET /install.sh` and `GET /download/{name}`
-([Enrollments and agents](#enrollments-and-agents)). The signed
-acknowledge link `POST /api/v1/alerts/{id}/ack-link` is under
-[Alerts](#alerts). Everything else that is not under `/api/` serves the web
-UI (GET and HEAD only).
+([Enrollments and agents](#enrollments-and-agents)): the pings, `install.sh`
+and the downloads are on the agent listener.
 
 In the route tables, **Role** is the minimum role the router checks
-(`anyone`: no session needed). Some routes check a higher role inside the
-handler; the table says so. **Reauth** means the handler calls the
-re-authentication check (see below).
+(`anyone`: no service token needed). Some routes check a higher role inside
+the handler; the table says so.
 
 ## Authentication
 
-A request is authenticated by an API token (`Authorization: Bearer`) or,
-when it has none, by the browser session cookie. The router then checks,
-in this order: the Origin (403 `bad_origin`), that a session or token is
-present where the route needs one (401 `unauthenticated`), CSRF (403
-`csrf`), the kiosk and temporary-password limits, the role (403
+Every request under `/api/v1` needs `Authorization: Bearer <service
+token>`; anything else is 401 `unauthenticated`. `X-Whombat-Actor` says
+whom the request is for and `X-Whombat-Role` may lower its role (default
+admin): `docs/WHOMBAT.md` §2. The router then checks the role (403
 `forbidden`).
-
-### Browser sessions
-
-- Signing in (`POST /auth/login`, `/auth/passkey/login/finish`,
-  `/auth/setup`, `/auth/kiosk`) sets the cookie **`rackoon_session`**
-  (`HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` when the public URL is
-  https or the hub has `--tls-cert`). It slides: each use renews it for 30
-  days (renewed at most every 5 minutes), up to 90 days after sign-in.
-- **CSRF.** Every request other than GET, HEAD and OPTIONS needs the header
-  **`X-CSRF-Token`**, else 403 `csrf`:
-  - signed in: the session's token, `csrf_token` of `GET /auth/state`;
-  - not signed in (setup, login, passkey login, kiosk): `GET /auth/state`
-    sets the pre-session cookie `rackoon_csrf` (`Path=/api/v1/auth`,
-    `SameSite=Strict`, 1 hour) and returns the same value as `csrf_token`
-    (double submit). After signing in, fetch `/auth/state` again for the
-    session's token.
-- **Origin.** A non-GET request whose `Origin` header is not the public URL,
-  one of `--allowed-origins` or the request's own host gets 403
-  `bad_origin`, before any other check. The console WebSocket requires an
-  `Origin` header.
-- **Kiosk sessions** come from `POST /auth/kiosk` with a token. Their role
-  is capped at viewer, they never count as re-authenticated, and outside
-  `/api/v1/auth/` any request other than GET, HEAD and OPTIONS gets 403
-  `kiosk_read_only`. Deleting the token ends them.
-- **Temporary password.** While a user must replace a temporary password
-  (`password_change_required` in `/auth/state`), every request of a
-  non-kiosk browser session outside `/api/v1/auth/` gets 403
-  `password_change_required`.
-
-### API tokens
-
-- Send **`Authorization: Bearer rk_…`**. Tokens are created with
-  `POST /tokens` (the secret is shown once). No cookie and no CSRF token
-  are needed; the Origin check still applies when the request has an
-  `Origin` header.
-- The effective role is the lower of the token's role and its owner's
-  current role.
-- An unknown or expired token, or a kiosk-kind token, is ignored: the
-  request is anonymous (401 `unauthenticated`) unless it also has a session
-  cookie.
-- Tokens cannot create tokens, change the password, manage passkeys or
-  confirm a session (403 `forbidden`). They count as re-authenticated.
-- The last use is recorded at most every 5 minutes.
 
 ### Roles
 
@@ -109,32 +56,8 @@ present where the route needs one (401 `unauthenticated`), CSRF (403
 the admin areas; operators also acknowledge alerts, manage maintenance
 windows, open consoles, run power actions and change guests' configuration,
 disks, backups and firewall (where the server allows it); admins also
-manage servers, enrollments, agents, notifications, checks, tokens of
-others, the audit log, backups, the host shell and host power actions, and
+manage servers, enrollments, agents, checks, the audit log, backups, the host shell and host power actions, and
 create, clone, delete and restore guests ([Manage](#manage)).
-
-### Re-authentication
-
-Sensitive calls answer 403 **`reauth_required`** unless the session signed
-in or confirmed its credentials within the re-authentication window (10
-minutes). Confirm with `POST /auth/reauth` (password) or
-`POST /auth/passkey/reauth/begin` + `/finish`; the UI shows a dialog and
-retries. API tokens count as re-authenticated; kiosk sessions never do.
-
-Single sign-on accounts have no password: they confirm with a passkey or
-with a fresh sign-in at the provider (`GET /auth/oidc/start?reauth=1`, see
-[Single sign-on](#single-sign-on-oidc)).
-
-Calls that check it: `POST /tokens`, `POST /users`, `PATCH /users/{id}`,
-`DELETE /users/{id}`, `PATCH /servers/{id}` when it turns a
-remote-control switch on, `POST /channels`, `PATCH /channels/{id}` when it
-sets `url`, `headers` or `token`, `GET /hub/backup`, `POST /hub/restore`, `POST /agents/update`,
-`POST /servers/{id}/console-sessions` with protocol `shell` or `vnc`,
-`POST /servers/{id}/screen` for every step but `status`,
-`POST /servers/{id}/actions`, the admin routes of [Manage](#manage), the
-changing routes of [Assistant](#assistant) (settings, installs, sign-in),
-and `POST /auth/password` when replacing a temporary password without
-`current`.
 
 ### Rate limits
 
@@ -142,19 +65,14 @@ Limits answer 429 `rate_limited` with `Retry-After` (seconds) unless noted.
 
 | What | Limit | Retry-After |
 |---|---|---|
-| Credential checks (setup, login, kiosk, reauth, password change, passkey login and reauth finish), per client IP | 10 per 5 min; successful attempts are not counted | 300 |
-| The same, per user name (login, reauth, password change, passkey reauth) | 20 per 15 min | 900 |
-| Credential checks in progress, hub-wide | 4 at a time | 5 |
-| `POST /auth/passkey/login/begin` and `GET /auth/oidc/start`, per client IP | 30 per 5 min (one shared count) | 60; single sign-on redirects with `oidc_error=rate_limited` instead |
-| Pending passkey ceremonies, hub-wide | 1000 | 60 |
 | Thumbnails, per user | 240 per minute | 60 |
 | Console, action, screenshot and manage requests after refusals, per user | 30 refusals (`insufficient_role`, `console_disabled`, `power_disabled`, `manage_disabled`; refused manage reads do not count) in 10 min | 600 |
 | Open consoles | 5 per user, 10 per server, 20 per agent | 429 `session_limit`, no header |
 | Heartbeat pings, per client IP | 120 per minute | plain-text 429, no header |
 
-The client IP is the peer address, or the right-most untrusted
-`X-Forwarded-For` hop when the peer is a trusted proxy
-(`--trusted-proxies`, default loopback).
+The client IP is `X-Whombat-Client-IP` when Whombat sends it, else the
+peer address, or the right-most untrusted `X-Forwarded-For` hop when the
+peer is a trusted proxy (`--trusted-proxies`, default loopback).
 
 ## Errors
 
@@ -166,7 +84,7 @@ API errors are `application/problem+json` with `Cache-Control: no-store`.
 HTTP/1.1 403 Forbidden
 Content-Type: application/problem+json
 
-{"code":"reauth_required","detail":"Confirm it's you to continue.","status":403,"title":"Forbidden","type":"https://rackoon.dev/problems/reauth_required"}
+{"code":"forbidden","detail":"You don't have permission for this.","status":403,"title":"Forbidden","type":"https://rackoon.dev/problems/forbidden"}
 ```
 
 Problems of the [Manage](#manage) routes add `field_errors` (form field
@@ -177,13 +95,8 @@ Common codes (each route lists its specific ones):
 | Status | Code | Meaning |
 |---|---|---|
 | 400 | `bad_request` | Body missing, not valid JSON, or has an unknown field |
-| 401 | `unauthenticated` | No valid session or token |
-| 403 | `forbidden` | Role too low, or the call is not allowed for tokens or kiosk sessions |
-| 403 | `csrf` | `X-CSRF-Token` missing or wrong |
-| 403 | `bad_origin` | Cross-origin request |
-| 403 | `kiosk_read_only` | Kiosk session tried to change something |
-| 403 | `password_change_required` | Replace the temporary password first |
-| 403 | `reauth_required` | Confirm the credentials, then retry |
+| 401 | `unauthenticated` | No valid service token |
+| 403 | `forbidden` | Role too low |
 | 403 | `insufficient_role` | Console, power or manage request below operator (admin for host access and the admin manage routes) |
 | 404 | `not_found` | Unknown path or object |
 | 404 | `server_not_found`, `guest_not_found` | Unknown server or guest |
@@ -196,148 +109,21 @@ Common codes (each route lists its specific ones):
 The plain routes (`/healthz`, `/ping/…`, `/install.sh`, `/download/…`)
 answer errors as plain text.
 
-## Auth
-
-| Route | Role | Reauth | Success |
-|---|---|---|---|
-| `GET /auth/state` | anyone | | 200 |
-| `POST /auth/setup` | anyone | | 204, session cookie |
-| `POST /auth/login` | anyone | | 204, session cookie |
-| `POST /auth/logout` | anyone | | 204 |
-| `POST /auth/password` | viewer | temporary password only | 204 |
-| `POST /auth/reauth` | viewer | | 204 |
-| `POST /auth/passkey/register/begin` | viewer | | 200 |
-| `POST /auth/passkey/register/finish` | viewer | | 201 |
-| `POST /auth/passkey/login/begin` | anyone | | 200 |
-| `POST /auth/passkey/login/finish` | anyone | | 204, session cookie |
-| `GET /auth/passkeys` | viewer | | 200 |
-| `DELETE /auth/passkeys/{id}` | viewer | | 204 |
-| `POST /auth/passkey/reauth/begin` | viewer | | 200 |
-| `POST /auth/passkey/reauth/finish` | viewer | | 204 |
-| `POST /auth/kiosk` | anyone | | 204, kiosk session cookie |
-
-**`GET /auth/state`**. Signed in:
-
-```json
-{"setup_required": false, "authenticated": true, "user": {"name": "john", "role": "admin"},
- "passkeys": 1, "passkeys_available": true, "csrf_token": "…", "kiosk": false,
- "has_password": true, "source": "local", "password_change_required": false}
-```
-
-Not signed in: `{"setup_required", "authenticated": false, "user": null,
-"passkeys": 0, "passkeys_available", "csrf_token"}`, and the `rackoon_csrf`
-cookie is set. `oidc: {"name": "…"}` is added when single sign-on is
-configured. `passkeys_available` is false unless the public URL is https
-with a host name (or `http://localhost`). With an API token, `csrf_token`
-is `""`.
-
-**`POST /auth/setup`** `{"setup_token": string, "username": string,
-"password": string}`. Works only while no account exists; the setup token
-is printed in the hub log (new on every start). Creates the account as
-admin and signs in. Errors: 409 `setup_done`, 403 `invalid_setup_token`,
-400 `invalid_username` (1 to 64 letters, digits, `.`, `_`, `@`, `-`), 400
-`weak_password` (10 to 1024 characters), 429 `rate_limited`.
-
-**`POST /auth/login`** `{"username": string, "password": string}`. Errors:
-401 `invalid_credentials`, 429 `rate_limited`.
-
-**`POST /auth/logout`**, no body. Deletes the session, closes its consoles
-and clears the cookie; 204 also without a session.
-
-**`POST /auth/password`** `{"current": string, "new": string}`. Browser
-sessions only (403 `forbidden` for tokens and kiosk sessions). Signs out
-every other session of the account and closes their consoles. While a
-temporary password is set, `current` may be `""`: the call then needs a
-recent sign-in (reauth) and `new` must differ from the temporary password.
-Errors: 403 `invalid_credentials` (wrong `current`), 400 `weak_password`,
-400 `same_password`, 403 `reauth_required`, 429 `rate_limited`.
-
-**`POST /auth/reauth`** `{"password": string}`. Marks the session as
-re-authenticated now. Errors: 403 `forbidden` (token or kiosk), 403
-`invalid_credentials`, 429 `rate_limited`.
-
-**Passkeys.** Without passkey support the begin and finish routes answer
-409 `passkeys_unavailable`. A begin call sets the cookie `rackoon_webauthn`
-(5 minutes, `Path=/api/v1/auth`) that its finish call needs; begin
-responses are go-webauthn options `{"publicKey": {…}}` with binary fields in
-base64url, and finish bodies are the browser's `credential.toJSON()` (at
-most 64 KiB).
-
-| Route | Body | Response | Errors |
-|---|---|---|---|
-| `register/begin` | optional `{"name": string}` (≤64 chars, default `Passkey <date>`) | 200 creation options | 403 `forbidden` (token, kiosk), 400 `webauthn`, 429 |
-| `register/finish` | credential | 201 `{"id": "<base64url>", "name": "…"}` | 400 `ceremony_expired`, 400 `webauthn` |
-| `login/begin` | none | 200 request options (discoverable credentials) | 400 `webauthn`, 429 |
-| `login/finish` | assertion | 204, session cookie | 400 `ceremony_expired`, 401 `invalid_credentials`, 429 |
-| `reauth/begin` | none | 200 request options for the user's passkeys | 403 `forbidden`, 409 `no_passkeys`, 400 `webauthn`, 429 |
-| `reauth/finish` | assertion | 204 | 403 `forbidden`, 400 `ceremony_expired`, 403 `invalid_credentials`, 429 |
-
-**`GET /auth/passkeys`** →
-`[{"id": "<base64url>", "name": "YubiKey", "created_at": "…", "last_used_at": null}]`.
-
-**`DELETE /auth/passkeys/{id}`** (`id` in base64url). Errors: 403
-`forbidden` (token, kiosk), 404 `not_found`.
-
-**`POST /auth/kiosk`** `{"token": "rk_…"}`. Any unexpired token (API or
-kiosk kind) opens a kiosk session as its owner with role viewer, and
-records the token's `last_used_at`. The UI's kiosk link is
-`<public URL>/kiosk#rk_…` (the fragment never reaches a server log). Errors:
-401 `invalid_token`, 429 `rate_limited`.
-
-Single sign-on adds `GET /auth/oidc/start` and `GET /auth/oidc/callback`
-([Single sign-on](#single-sign-on-oidc)).
-
-## Tokens
-
-| Route | Role | Reauth | Success |
-|---|---|---|---|
-| `GET /tokens` | viewer | | 200 |
-| `POST /tokens` | viewer | yes | 201 |
-| `DELETE /tokens/{id}` | viewer | | 204 |
-
-**`GET /tokens`** lists the caller's tokens; `?all=1` lists everyone's
-(admins; others get 403 `forbidden`). Kiosk sessions get 403 `forbidden`
-(also for `GET /auth/passkeys`).
-
-```json
-[{"id": "tk_3f9a0c1d2e4b5a69", "name": "prometheus", "role": "viewer", "user": "john",
-  "created_at": "…", "last_used_at": "…", "expires_at": null, "kind": "api"}]
-```
-
-**`POST /tokens`**. Browser sessions only (403 `forbidden` for tokens and
-kiosk sessions).
-
-| Field | Type | Notes |
-|---|---|---|
-| `name` | string | required, ≤64 characters |
-| `role` | string | optional: `viewer` (default), `operator`, `admin`; at most the caller's role |
-| `expires_days` | int | optional: 0 = never (default), up to 3650 |
-| `kind` | string | optional: `api` (default, a bearer token) or `kiosk` (opens kiosk sessions only, role viewer) |
-
-Response: the token object plus `"token": "rk_…"`, the secret, shown only
-here. Errors: 400 `invalid_name`, 400 `invalid_kind`, 400 `invalid_role`
-(unknown role, or a kiosk token with another role than viewer), 403
-`invalid_role` (above the caller's role), 400 `invalid_expiry`, 403
-`reauth_required`.
-
-**`DELETE /tokens/{id}`**: own tokens; admins any. Others' tokens answer 404
-`not_found`. Ends the kiosk sessions opened with the token.
-
 ## Fleet and servers
 
-| Route | Role | Reauth | Success |
-|---|---|---|---|
-| `GET /fleet` | viewer | | 200 |
-| `GET /fleet/series` | viewer | | 200 |
-| `GET /servers` | viewer | | 200 |
-| `GET /servers/{id}` | viewer | | 200 |
-| `GET /servers/{id}/metrics` | viewer | | 200 |
-| `GET /servers/{id}/annotations` | viewer | | 200 |
-| `GET /servers/{id}/guests/{guestId}/metrics` | viewer | | 200 |
-| `GET /groups` | viewer | | 200 |
-| `GET /servers/{id}/settings` | admin | | 200 |
-| `PATCH /servers/{id}` | admin | when turning a switch on | 200 |
-| `DELETE /servers/{id}` | admin | | 204 |
+| Route | Role | Success |
+|---|---|---|
+| `GET /fleet` | viewer | 200 |
+| `GET /fleet/series` | viewer | 200 |
+| `GET /servers` | viewer | 200 |
+| `GET /servers/{id}` | viewer | 200 |
+| `GET /servers/{id}/metrics` | viewer | 200 |
+| `GET /servers/{id}/annotations` | viewer | 200 |
+| `GET /servers/{id}/guests/{guestId}/metrics` | viewer | 200 |
+| `GET /groups` | viewer | 200 |
+| `GET /servers/{id}/settings` | admin | 200 |
+| `PATCH /servers/{id}` | admin | 200 |
+| `DELETE /servers/{id}` | admin | 204 |
 
 `range` is `1h`, `6h`, `24h` (default), `7d`, `30d` or `90d`; anything else is 400
 `invalid_range`. `group` is a group name (case-insensitive); empty or `All`
@@ -428,7 +214,7 @@ minute; `ax`: it has Accessibility; `latest`: the hub's helper build,
 /agents`' `helper`, [Agent updates](#agent-updates)).
 `server.remote_control` holds
 the caller's effective permissions (`console`, `power`, `host_shell`,
-`host_power`, `manage`, `diagnose` (the assistant's read-only checks), the
+`host_power`, `manage`, `diagnose` (the agent's read-only checks), the
 agent's flags `agent_*`, and `*_reason` when refused; `manage` is true for
 operators, the admin manage routes check the role themselves).
 `sensors[].max_24h_c` is the maximum over `range`. A host whose agent
@@ -505,10 +291,10 @@ none, else a server id.
 | `parent` | string | `""` detect, `"-"` none, or another server's id |
 | `remote_control` | object | `console`, `power`, `host_shell`, `host_power`, `manage`, `diagnose` (bool, each optional) |
 
-Response: the settings object. Turning a switch on needs reauth; turning
+Response: the settings object. Turning
 `console` off closes the server's guest consoles, `host_shell` off its host
 shells. Errors: 404 `server_not_found`, 400 `invalid_group`, 400
-`invalid_parent`, 403 `reauth_required`.
+`invalid_parent`.
 
 **`DELETE /servers/{id}`**: deletes the server with its reports, metrics and
 alerts (the audit log stays), revokes its agent certificate, disconnects
@@ -516,11 +302,11 @@ the agent and closes its consoles. Errors: 404 `server_not_found`.
 
 ## Guests
 
-| Route | Role | Reauth | Success |
-|---|---|---|---|
-| `GET /servers/{id}/guests` | viewer | | 200 |
-| `GET /servers/{id}/guests/{guestId}` | viewer | | 200 |
-| `GET /guests` | viewer | | 200 |
+| Route | Role | Success |
+|---|---|---|
+| `GET /servers/{id}/guests` | viewer | 200 |
+| `GET /servers/{id}/guests/{guestId}` | viewer | 200 |
+| `GET /guests` | viewer | 200 |
 
 A guest id is `<platform>:<id>`: `docker:pihole`, `incus:nixbuild`,
 `libvirt:win11`, `pve:101`. Platforms: `docker`, `incus`, `libvirt`, `pve`;
@@ -580,12 +366,11 @@ the guests matching `q` and `server`, before the other filters. Errors: 400
 
 ## Alerts
 
-| Route | Role | Reauth | Success |
-|---|---|---|---|
-| `GET /alerts` | viewer | | 200 |
-| `POST /alerts/{id}/ack` | viewer, operator checked inside | | 200 |
-| `DELETE /alerts/{id}/ack` | viewer, operator checked inside | | 200 |
-| `POST /api/v1/alerts/{id}/ack-link` | the signed link | | 200, text |
+| Route | Role | Success |
+|---|---|---|
+| `GET /alerts` | viewer | 200 |
+| `POST /alerts/{id}/ack` | viewer, operator checked inside | 200 |
+| `DELETE /alerts/{id}/ack` | viewer, operator checked inside | 200 |
 
 The alert object (also in `GET /fleet` and the `alert.*` events):
 
@@ -642,20 +427,12 @@ recurrence is a new alert, never acknowledged. Response: the alert. Errors:
 **`DELETE /alerts/{id}/ack`** removes the acknowledgement. Response 200 with
 the alert. Errors: 403 `forbidden`, 404 `alert_not_open`.
 
-**`POST /api/v1/alerts/{id}/ack-link?e=<unix expiry>&t=<signature>`**: the
-Acknowledge button of an ntfy notification about one alert (sent only when
-the hub has a public URL). The link is the credential: no session, no CSRF
-token, no Origin check. It works for 7 days and acknowledges as
-`notification link`. Response: 200 `text/plain` `Acknowledged: <title>`.
-Errors (problem+json): 403 `invalid_link`, 404 `alert_not_open`, 500
-`internal`.
-
 ## Watch settings
 
-| Route | Role | Reauth | Success |
-|---|---|---|---|
-| `GET /servers/{id}/watch` | viewer | | 200 |
-| `PUT /servers/{id}/watch` | operator | | 200 |
+| Route | Role | Success |
+|---|---|---|
+| `GET /servers/{id}/watch` | viewer | 200 |
+| `PUT /servers/{id}/watch` | operator | 200 |
 
 A server's alert rules can be switched off, for the whole server or for
 one entity (a disk, a mount, a guest, a sensor: the alert's `entity`). An
@@ -727,11 +504,11 @@ critical limit. A change that would violate that order also gives
 
 ## Maintenance
 
-| Route | Role | Reauth | Success |
-|---|---|---|---|
-| `GET /maintenance` | viewer | | 200 |
-| `POST /maintenance` | operator | | 201 |
-| `DELETE /maintenance/{id}` | operator | | 204 |
+| Route | Role | Success |
+|---|---|---|
+| `GET /maintenance` | viewer | 200 |
+| `POST /maintenance` | operator | 201 |
+| `DELETE /maintenance/{id}` | operator | 204 |
 
 A window mutes alerts of its hosts (`muted: true`; no notifications). The
 window object:
@@ -766,9 +543,9 @@ starts and last at most a year. Response: the window. Errors: 400
 
 ## Events
 
-| Route | Role | Reauth | Success |
-|---|---|---|---|
-| `GET /events` | viewer | | 200, `text/event-stream` |
+| Route | Role | Success |
+|---|---|---|
+| `GET /events` | viewer | 200, `text/event-stream` |
 
 Server-Sent Events. Each event is `id: <n>`, `event: <name>`,
 `data: <JSON>`. The stream starts with `retry: 5000` and sends a
@@ -778,12 +555,10 @@ Server-Sent Events. Each event is `id: <n>`, `event: <name>`,
   replays the missed events from a buffer of 4096. When the id is older
   than the buffer (or from a previous hub run) it sends `resync` with `{}`
   instead: refetch everything.
-- The stream ends when the session is signed out or expired, or the token
-  deleted (checked every 20 seconds), and when the client falls 512 events
-  behind (reconnect with `Last-Event-ID`). A user has at most 16 streams;
-  a new one closes the oldest. A stream keeps the role it was opened with;
-  changing the user's role, signing the user out or deleting the account
-  ([Users](#users)) ends their streams at once.
+- The stream ends when the service token is replaced (checked every 20
+  seconds), and when the client falls 512 events behind (reconnect with
+  `Last-Event-ID`). An actor has at most 16 streams; a new one closes the
+  oldest. A stream keeps the role it was opened with.
 
 | Event | Sent to | Data |
 |---|---|---|
@@ -804,24 +579,20 @@ Server-Sent Events. Each event is `id: <n>`, `event: <name>`,
 | `enrollment.approved` | admins | `{"id", "server_id", "hostname"}` (pre-approved or by hand) |
 | `agent.update` | admins | `{"server", "state", "message"}`: `updating`, `failed` (+ `version`, `by`), `waiting` (+ `waiting_for`), `updated` (+ `from`, `to`, `by`: the update is done), `halted` (+ `version`), `""` (cleared) ([Agent updates](#agent-updates)) |
 | `agent.helper_update` | admins | A Mac's Whombat Helper: the same states and fields as `agent.update`; `updated`'s `message` is what the agent said; `waiting_for` may be `agent` ([Agent updates](#agent-updates)) |
-| `assistant.state` | admins | the assistant state ([Assistant](#assistant)) |
-| `assistant.investigation` | admins | an investigation, created or changed |
-| `assistant.event` | admins | `{"investigation", "event"}`: a new transcript entry |
-| `assistant.deleted` | admins | `{"id"}` |
 | `resync` | the reconnecting stream | `{}` |
 
 ## Enrollments and agents
 
-| Route | Role | Reauth | Success |
-|---|---|---|---|
-| `POST /enrollments` | admin | `operate`, `full` | 201 |
-| `GET /enrollments` | admin | | 200 |
-| `POST /enrollments/{id}/approve` | admin | stored `operate`, `full` | 200 |
-| `POST /enrollments/{id}/reject` | admin | | 204 |
-| `GET /agents` | admin | | 200 |
-| `GET /agent-install.sh` | admin | | 200, shell script |
-| `GET /install.sh` | anyone | | 200, shell script |
-| `GET /download/{name}` | anyone | | 200, binary |
+| Route | Role | Success |
+|---|---|---|
+| `POST /enrollments` | admin | 201 |
+| `GET /enrollments` | admin | 200 |
+| `POST /enrollments/{id}/approve` | admin | 200 |
+| `POST /enrollments/{id}/reject` | admin | 204 |
+| `GET /agents` | admin | 200 |
+| `GET /agent-install.sh` | admin | 200, shell script |
+| `GET /install.sh` | anyone | 200, shell script |
+| `GET /download/{name}` | anyone | 200, binary |
 
 Flow: create an enrollment, run its `install_command` on the host, the
 agent enrolls on the agent listener (state `pending`, event
@@ -846,23 +617,22 @@ the hub approves it when the agent asks.
   `diagnose`) or `full` (all six switches): the server's switches when it
   is approved, automatically or by hand. `install_command` then ends with
   `--control <level>`, which sets the agent's own `[remote_control]` to the
-  same level. `operate` and `full` need a recent sign-in from a browser
-  session (as switching them on does).
+  same level.
 - `name`: 1–63 printable characters with something left after slugging.
 - `group`: default `Ungrouped`.
 
 ```json
 {"id": "en_4d1f…", "token": "…", "expires_at": "…",
- "install_command": " curl -fsSL https://hosts.example.net/install.sh | sudo sh -s -- --token … --control full",
- "agent_url": "wss://hosts.example.net:8443", "ca_sha256": "…",
+ "install_command": " curl -fsSL --insecure --pinnedpubkey 'sha256//…' https://10.100.1.5:8443/install.sh | sudo sh -s -- --token … --control full",
+ "install_url": "https://10.100.1.5:8443/install.sh", "tls_pin": "sha256//…",
+ "agent_url": "wss://10.100.1.5:8443", "ca_sha256": "…",
  "approve": true, "control": "full", "name": "pve-03"}
 ```
 
 `control` and `name` are `null` when not given. Errors: 400
-`invalid_control`, `invalid_name`, `invalid_group`, `bad_request`; 403
-`reauth_required`.
+`invalid_control`, `invalid_name`, `invalid_group`, `bad_request`.
 
-Headless, the command fetches from the agent listener with its key pinned
+The command fetches from the agent listener with its key pinned
 (` curl -fsSL --insecure --pinnedpubkey 'sha256//…' https://<agents
 address>:8443/install.sh | sudo sh -s -- --token …`) and the answer adds
 `install_url` and `tls_pin`; 503 `no_agent_url` when the hub does not know
@@ -912,9 +682,8 @@ described under [Agent updates](#agent-updates).
 
 **`GET /install.sh`**: the agent installer with the hub's agent URL, CA
 fingerprint and binary checksums filled in (`text/x-shellscript`,
-`no-store`). Served on the UI listener (not headless) and on the agent
-listener; from the agent listener it downloads the binary from there with
-the listener's key pinned (`TLS_PIN`). Usage:
+`no-store`). Served on the agent listener; it downloads the binary from
+there with the listener's key pinned (`TLS_PIN`). Usage:
 `curl -fsSL <hub>/install.sh | sudo sh -s -- --token <token>`. Options:
 `--token TOKEN` (`-` reads the first line of stdin), `--control
 watch|operate|full`, `--force`, `--hub wss://HOST:PORT`, `--download-base
@@ -940,7 +709,7 @@ listener's own port, whatever port the agents' URL names; 400
 `bad_request` for any other address (another VPN in Tailscale's ranges
 included). `X-Whombat-Agent-URL` names the agent URL the script carries.
 
-**`GET /download/{name}`** (UI and agent listener):
+**`GET /download/{name}`** (agent listener):
 `whombat-agent-{linux,darwin}-{amd64,arm64}`, `whombat-helper-macos.zip`
 and `whombat-helper-macos.json` from `--agent-dist`
 (`application/octet-stream`, `application/zip`, `application/json`;
@@ -950,23 +719,23 @@ SHA-256 match its JSON (`{"version", "sha256", "size"}`).
 
 ## Hub
 
-| Route | Role | Reauth | Success |
-|---|---|---|---|
-| `GET /hub` | admin | | 200 |
-| `GET /hub/backup` | admin | yes | 200, `application/gzip` |
-| `POST /hub/restore` | admin | yes | 202 |
-| `POST /hub/agents/move` | admin | | 200 |
-| `GET /healthz` | anyone | | 200, text |
+| Route | Role | Success |
+|---|---|---|
+| `GET /hub` | admin | 200 |
+| `GET /hub/backup` | admin | 200, `application/gzip` |
+| `POST /hub/restore` | admin | 202 |
+| `POST /hub/agents/move` | admin | 200 |
+| `GET /healthz` | anyone | 200, text |
 
 **`GET /hub`**:
 
 ```json
 {"version": "0.1.0", "schema": 14, "started_at": "…", "uptime_s": 86400, "go": "go1.27.2",
  "database_bytes": 52428800, "database_free_bytes": 1048576, "servers": 5, "agents_connected": 5,
- "consoles_open": 0, "public_url": "https://hosts.example.net", "agent_url": "wss://10.100.1.158:8443",
+ "consoles_open": 0, "agent_url": "wss://10.100.1.158:8443",
  "agent_url_previous": "wss://10.100.1.160:8443", "agent_url_changed_at": "2026-10-21T08:02:11Z",
  "restored_at": null, "restore_error": null,
- "headless": false, "ca_sha256": "…", "tls_pin": "sha256//…", "agents_url": "wss://hosts.example.net:8443",
+ "ca_sha256": "…", "tls_pin": "sha256//…", "agents_url": "wss://10.100.1.158:8443",
  "reconnecting": {"since": "2026-11-03T10:00:00Z", "until": "2026-11-03T10:05:00Z", "reason": "move", "waiting": 2}}
 ```
 
@@ -1008,7 +777,7 @@ database, the CA and `manifest.json` `{"format": 1, "hub_version",
 "schema", "created_at", "agent_url", "ca_sha256"}` (`agent_url` "" when the
 hub knew none). Not the agent listener's certificate: a restored hub makes
 its own. It holds secrets (the CA key) and is audited before it is sent.
-Errors: 403 `reauth_required`, 503 `audit_unavailable`.
+Errors: 503 `audit_unavailable`.
 
 **`POST /hub/restore`**: the body is a backup (`GET /hub/backup`'s file
 or a plain tar such as `hub.tar`, told apart by their first bytes; at most
@@ -1032,7 +801,7 @@ with what it had and `GET /hub` answers `restore_error`. Audit:
 over 1 GiB), 400 `newer_schema` (made by a newer hub), 409 `same_hub` (the
 backup's CA is this hub's), 409 `hub_not_empty` (the hub has servers or
 enrollments waiting for approval), 409 `restore_pending` (one is staged
-already), 403 `reauth_required`, 503 `audit_unavailable`, 507 `no_space`.
+already), 503 `audit_unavailable`, 507 `no_space`.
 
 **`POST /hub/agents/move`** `{"url": "wss://10.100.1.97:8443"}`: asks every
 connected agent that isn't already connected through `url` to connect
@@ -1051,109 +820,18 @@ list agents are told, HS-170).
 jobs run, else 503 `unhealthy: <reason>`. Plain text, `no-store`. The agent
 listener serves it too.
 
-## Notifications
-
-| Route | Role | Reauth | Success |
-|---|---|---|---|
-| `GET /channels` | admin | | 200 |
-| `POST /channels` | admin | yes | 201 |
-| `PATCH /channels/{id}` | admin | when `url`, `headers` or `token` is set | 200 |
-| `DELETE /channels/{id}` | admin | | 204 |
-| `POST /channels/{id}/test` | admin | | 200 |
-| `POST /channels/test` | admin | | 200 |
-| `GET /deliveries` | admin | | 200 |
-| `GET /notification-settings` | admin | | 200 |
-| `PUT /notification-settings` | admin | | 200 |
-
-Alerts are notified once they have needed attention for 30 seconds
-(alerts of a burst arrive in one message); failed sends are retried after
-10 seconds and 1 minute. The channel object never contains the URL or
-secrets: `target` keeps the scheme and host (and the ntfy topic), webhook
-headers are listed by name only.
-
-```json
-{"id": "ch_2a7e…", "name": "Phone", "kind": "ntfy", "target": "https://ntfy.sh/rackoon-alerts",
- "min_severity": "warning", "groups": [], "send_resolved": true, "reminder_min": 0, "enabled": true,
- "header_names": [], "has_token": false, "created_by": "john", "created_at": "…",
- "last_delivery": {"id": 42, "channel": "ch_2a7e…", "at": "…", "kind": "opened",
-                   "alert_ids": ["al_5c1e9a2b7f30"], "summary": "basalt: /srv 91% full",
-                   "ok": true, "error": "", "attempt": 1}}
-```
-
-`format` is present for webhooks. `last_delivery` is filled by
-`GET /channels` only (`null` in POST and PATCH responses).
-
-**`POST /channels`** and **`PATCH /channels/{id}`** (every field optional in
-PATCH):
-
-| Field | Type | Notes |
-|---|---|---|
-| `name` | string | required, ≤64 characters |
-| `kind` | string | `ntfy`, `webhook` or `shoutrrr` |
-| `url` | string | ntfy: `http(s)://server/<topic>`; webhook: `http(s)://host/…`; shoutrrr: a Shoutrrr service URL (`discord://…`, `smtp://…`) |
-| `min_severity` | string | `warning` (default) or `critical` |
-| `groups` | []string | server groups to notify about; empty = all |
-| `send_resolved` | bool | default true |
-| `reminder_min` | int | repeat while open: 0 (off, default) to 10080 |
-| `enabled` | bool | default true |
-| `format` | string | webhook: `rackoon` (default) or `alertmanager` |
-| `headers` | object | webhook: extra request headers; replaces all when given |
-| `token` | string | ntfy access token; `""` clears |
-
-Errors: 400 `invalid_name`, `invalid_kind`, `invalid_url`,
-`invalid_severity`, `invalid_reminder`, `invalid_format`; 404 `not_found`
-(PATCH, DELETE); 403 `reauth_required`.
-
-**Tests.** `POST /channels/{id}/test` (no body) sends a test message to a
-saved channel and logs it in the deliveries. `POST /channels/test` takes a
-channel body (as POST, `name` defaults to `Test`) and sends without saving
-or logging. Both wait up to 20 seconds and answer 200
-`{"ok": false, "error": "…"}` whether or not the send worked. Errors: 404
-`not_found`, and the field errors above.
-
-**`GET /deliveries?channel=&limit=`**: send attempts, newest first; `limit`
-is 1 to 500 (other values give 100). `kind` is `opened`, `resolved`, `reminder`,
-`test` or `heartbeat` (the hub heartbeat logs failures and the first
-success after them under channel `heartbeat`).
-
-**`GET /notification-settings`**: the hub heartbeat, a URL the hub GETs
-regularly so an outside monitor notices when the hub stops. The URL is
-write-only, like channel URLs (it usually holds a secret): the answer only
-says whether one is set and its scheme and host.
-
-```json
-{"heartbeat_set": true, "heartbeat_target": "https://hc-ping.com/…", "heartbeat_minutes": 5,
- "heartbeat_last": "…", "heartbeat_failing": false}
-```
-
-**`PUT /notification-settings`** `{"heartbeat_url": string,
-"heartbeat_minutes": int}`: without `heartbeat_url` the saved URL is kept,
-`""` turns the heartbeat off; minutes 1 to 60 (0 = 5). Response as GET.
-Errors: 400 `invalid_url`, 400 `invalid_interval`.
-
-**Outgoing webhook body** (format `rackoon`):
-
-```json
-{"version": 1, "source": "rackoon", "event": "opened", "status": "firing", "title": "basalt: /srv 91% full",
- "hub": "https://rackoon.example.net", "alerts": [{"id": "al_…", "…": "…", "url": "…", "group": "Lab"}]}
-```
-
-`event` is `opened`, `resolved`, `reminder` or `test`; `status` is `firing`
-or `resolved`; `alerts[]` are alert objects plus `url` and `group`. Format
-`alertmanager` sends the Alertmanager webhook document (version 4).
-
 ## Console and actions
 
-| Route | Role | Reauth | Success |
-|---|---|---|---|
-| `POST /servers/{id}/guests/{guestId}/console-sessions` | viewer, operator checked inside | | 201 |
-| `POST /servers/{id}/console-sessions` | viewer, operator inside (shell, vnc: admin) | protocol `shell`, `vnc` | 201 |
-| `GET /console/{sid}` | viewer, operator inside | | 101, WebSocket |
-| `GET /console-sessions` | admin | | 200 |
-| `DELETE /console-sessions/{sid}` | viewer (own sessions; admins any) | | 204 |
-| `POST /servers/{id}/guests/{guestId}/actions` | viewer, operator checked inside | | 202 |
-| `GET /servers/{id}/guests/{guestId}/thumbnail` | viewer, operator checked inside | | 200, `image/jpeg` |
-| `GET /servers/{id}/guests/{guestId}/screenshot` | viewer, operator checked inside | | 200, `image/png` |
+| Route | Role | Success |
+|---|---|---|
+| `POST /servers/{id}/guests/{guestId}/console-sessions` | viewer, operator checked inside | 201 |
+| `POST /servers/{id}/console-sessions` | viewer, operator inside (shell, vnc: admin) | 201 |
+| `GET /console/{sid}` | viewer, operator inside | 101, WebSocket |
+| `GET /console-sessions` | admin | 200 |
+| `DELETE /console-sessions/{sid}` | viewer (own sessions; admins any) | 204 |
+| `POST /servers/{id}/guests/{guestId}/actions` | viewer, operator checked inside | 202 |
+| `GET /servers/{id}/guests/{guestId}/thumbnail` | viewer, operator checked inside | 200, `image/jpeg` |
+| `GET /servers/{id}/guests/{guestId}/screenshot` | viewer, operator checked inside | 200, `image/png` |
 
 **Permission checks**, in this order, for consoles, actions, thumbnails,
 screenshots and inspect views:
@@ -1174,8 +852,8 @@ count).
 
 **HTTPS.** Console sessions, the WebSocket, thumbnails and screenshots are
 refused with 403 `insecure_transport` unless the request came over TLS,
-through a trusted proxy with `X-Forwarded-Proto: https`, the public URL is
-https, the host is localhost, or the hub runs with `--insecure-consoles`.
+over the Unix socket, through a trusted proxy with `X-Forwarded-Proto:
+https`, the host is localhost, or the hub runs with `--insecure-consoles`.
 
 **`POST /servers/{id}/guests/{guestId}/console-sessions`**, optional body
 `{"protocol": string, "switch_from": string}`. `protocol` is one of the
@@ -1189,9 +867,7 @@ toward the limits.
  "expires_at": "…", "idle_timeout_s": 900, "requires_confirmation": false}
 ```
 
-The token works once, for 30 seconds, for the same user and browser
-session. Consoles need a browser session: API tokens and kiosk links get
-403 `browser_only`. Errors: the permission checks, 403 `insecure_transport`, 409
+The token works once, for 30 seconds, for the same actor. Errors: the permission checks, 403 `insecure_transport`, 409
 `console_unavailable` (no protocols), 409 `protocol_unavailable` (`detail`
 gives the reason when known), 409 `guest_not_running` (except `logs`), 429
 `session_limit`, 429 `rate_limited`, 503 `audit_unavailable`.
@@ -1199,18 +875,18 @@ gives the reason when known), 409 `guest_not_running` (except `logs`), 429
 **`POST /servers/{id}/console-sessions`**: a console on the host itself.
 Protocol `logs` streams the systemd journal and needs the console
 permission; `shell` is a root shell and needs admin, the host-shell switch
-in the hub and the agent (`host_shell`) and reauth. A Mac's host also
+in the hub and the agent (`host_shell`). A Mac's host also
 offers `vnc`, its screen through Screen Sharing signed in as the screen
 account, when Screen Sharing answers and the account is set; it needs what
 `shell` needs and is then the default (else `logs`). Body, response and
-errors as above, plus 403 `reauth_required`.
+errors as above.
 
 **`GET /console/{sid}`** (WebSocket):
 
 - Offer the subprotocols `rackoon.console.v1` and `rackoon.token.<token>`
   (`new WebSocket(url, ["rackoon.console.v1", "rackoon.token." + token])`);
-  the hub answers with `rackoon.console.v1`. Send an allowed `Origin` and
-  the cookie of the session that created the console.
+  the hub answers with `rackoon.console.v1`. Send the service token and
+  the actor that created the console (`docs/WHOMBAT.md` §5).
 - Refusals before the upgrade are problem+json: 403 `insecure_transport`,
   403 `bad_origin`, 400 `subprotocol`, 403 `invalid_token` (wrong token,
   other user or session), 403 `token_used`, 403 `token_expired`, and the
@@ -1228,8 +904,8 @@ errors as above, plus 403 `reauth_required`.
 | hub → browser | `{"type":"status","state":"connected","protocol","resolution"}` after opening; `{"type":"error","code","message"}` then close when the agent cannot open it (`agent_error`, `session_limit`, `audit_unavailable` or the agent's code); `{"type":"closed","reason"}` before the hub closes |
 
 Close reasons: `idle_timeout` (15 minutes without `activity`), `max_age` (8
-hours), `revoked` (signed out, password changed, role lowered, server
-deleted, ended with `DELETE /console-sessions/{sid}`), `remote_control_disabled`,
+hours), `revoked` (the service token replaced, the server
+deleted, the hub stopping, ended with `DELETE /console-sessions/{sid}`), `remote_control_disabled`,
 `agent_disconnected`, `guest_stopped`, `switched`, `ended` (the agent ended
 the stream, e.g. the shell exited). The hub re-checks live sessions every 2
 seconds. Bandwidth is capped at 4 MiB/s to the agent and 32 MiB/s to the
@@ -1286,11 +962,11 @@ audited as `console.screenshot`. Errors: as for thumbnails (without
 
 ## Inspect, snapshots and host actions
 
-| Route | Role | Reauth | Success |
-|---|---|---|---|
-| `GET /servers/{id}/inspect/{kind}` | viewer, operator and console permission inside (`updates`: diagnose or console) | | 200 |
-| `GET /servers/{id}/guests/{guestId}/snapshots` | viewer, operator and power or manage permission inside | | 200 |
-| `POST /servers/{id}/actions` | viewer, admin and host power inside | yes | 202 |
+| Route | Role | Success |
+|---|---|---|
+| `GET /servers/{id}/inspect/{kind}` | viewer, operator and console permission inside (`updates`: diagnose or console) | 200 |
+| `GET /servers/{id}/guests/{guestId}/snapshots` | viewer, operator and power or manage permission inside | 200 |
+| `POST /servers/{id}/actions` | viewer, admin and host power inside | 202 |
 
 **`GET /servers/{id}/inspect/{kind}`**: a view of the host asked from the
 agent now (not stored). `kind` is `processes`, `ports`, `services` or
@@ -1342,9 +1018,9 @@ older than this check the console switch themselves (403
 
 **`POST /servers/{id}/actions`**: reboot or shut down the host.
 `{"action": "host_reboot" | "host_shutdown", "confirm": true}`. Needs
-admin, the host-power switch in the hub and the agent (`host_power`), and
-reauth. Response and errors as for guest actions (the `guest` of
-`action.finished` is `host:host`), plus 403 `reauth_required`.
+admin, the host-power switch in the hub and the agent (`host_power`).
+Response and errors as for guest actions (the `guest` of
+`action.finished` is `host:host`).
 
 ## Manage
 
@@ -1354,14 +1030,14 @@ template and delete, backups and scheduled backup jobs, ISO images and
 container templates, the guest firewall, HA, replication and the tasks of
 all of it. It is off by
 default: it needs the server's Manage switch in the hub
-(`remote_control.manage`, `PATCH /servers/{id}`, reauth to turn on) **and**
+(`remote_control.manage`, `PATCH /servers/{id}`) **and**
 `[remote_control] manage = true` in the host's `agent.toml`. Manage does
 not imply power or console, nor the other way round. Docker guests are
 not managed (501 `unsupported`), except a container's update from its
 unRAID template and autostart (Docker on unRAID; see "Unraid" below);
-libvirt VMs are, see "libvirt" below. The web UI calls these routes
-from `web/src/api/manage.ts`; the bodies and answers are the JSON of
-`internal/proto/manage.go` (`web/src/api/manage-types.ts`).
+libvirt VMs are, see "libvirt" below. Whombat's server calls these routes
+(`apps/server/src/hosts/`); the bodies and answers are the JSON of
+`internal/proto/manage.go`.
 
 All paths are under `/servers/{id}`. `{guestId}` is the hub guest id
 (`pve:100`, `incus:web`); a Proxmox template (`pve:9000`) counts as a guest
@@ -1370,62 +1046,62 @@ in the body or the query; default `pve` when the host reports Proxmox VE,
 else `unraid` on an unRAID server without Incus, else `libvirt` on a
 server whose kind is `libvirt`, else `incus`).
 
-| Route | Op | Role | Reauth | Body / query | Success |
-|---|---|---|---|---|---|
-| `GET …/guests/{guestId}/config` | `config.get` | operator | | | 200 config |
-| `PUT …/guests/{guestId}/config` | `config.set` | operator | | `digest`, `set`, `delete`, `revert`, `confirm` | 200 / 202 |
-| `POST …/guests/{guestId}/disks/{disk}/resize` | `disk.resize` | operator | | `size` | 202 |
-| `POST …/guests/{guestId}/disks/{disk}/move` | `disk.move` | operator | | `storage`, `delete_source` | 202 |
-| `GET …/manage/choices` | `choices` | operator | | `?platform=` | 200 choices |
-| `POST …/guests` | `guest.create` | admin | yes | `platform`, `kind`, `new_id`, `name`, `set`, `start`, `image`, `profiles` | 202 |
-| `POST …/guests/{guestId}/clone` | `guest.clone` | admin | yes | `new_id`, `name`, `full`, `storage` | 202 |
-| `POST …/guests/{guestId}/template` | `guest.template` | admin | yes | `confirm` | 202 |
-| `POST …/guests/{guestId}/migrate` | `guest.migrate` | admin | yes | `target`, `storage`, `digest`, `confirm` (required) | 202 |
-| `DELETE …/guests/{guestId}` | `guest.delete` | admin | yes | `?confirm_name=&purge=1` | 202 |
-| `GET …/guests/{guestId}/backups` | `backup.list` | operator | | | 200 `{items}` |
-| `POST …/guests/{guestId}/backups` | `backup.create` | operator | | `storage`, `mode`, `compress`, `notes`, `protected` | 202 |
-| `POST …/backups/restore` | `backup.restore` | admin | yes | `platform`, `volume`, `new_id` or `guest`, `storage`, `start`, `unique`, `isolate` (`{name, marker, tag}`: a new PVE guest cut off from the start, MANAGE.md 2.3; 409 `agent_outdated` from an agent without it), `confirm` | 202 |
-| `GET …/backups/config` | `backup.config` | operator | | `platform` (`pve` only; 501 `unsupported` otherwise), `volume`: the backup's own configuration, read without restoring it (MANAGE.md 2.3; 409 `agent_outdated` from an agent without it) | 200 |
-| `PATCH …/backups` | `backup.update` | operator | | `platform`, `volume`, `notes`, `protected` | 200 |
-| `DELETE …/backups` | `backup.delete` | admin | yes | `?platform=&volume=` | 200 / 202 |
-| `GET …/storage/{storage}/content` | `content.list` | operator | | `?platform=&content=` | 200 `{items}` |
-| `POST …/storage/{storage}/download` | `content.download` | admin | yes | `platform`, `content`, `url`, `filename`, `checksum`, `checksum_algorithm` | 202 |
-| `DELETE …/storage/content` | `content.delete` | admin | yes | `?platform=&volume=` | 200 / 202 |
-| `GET …/appliances` | `appliance.list` | operator | | `?platform=` | 200 `{items}` |
-| `POST …/storage/{storage}/appliances` | `appliance.download` | admin | yes | `platform`, `template` | 202 |
-| `GET …/guests/{guestId}/tasks` | `task.list` | operator | | | 200 `{items}` |
-| `GET …/tasks` | `task.list` | operator | | `?platform=` | 200 `{items}` |
-| `GET …/tasks/{task}` | `task.status` | operator | | `?platform=&log_start=` | 200 task |
-| `DELETE …/tasks/{task}` | `task.stop` | operator | | `?platform=` | 200 |
-| `GET …/guests/{guestId}/firewall` | `firewall.get` | operator | | | 200 firewall |
-| `PUT …/guests/{guestId}/firewall/options` | `firewall.options` | operator | | `digest`, `set`, `delete` | 200 |
-| `POST …/guests/{guestId}/firewall/rules` | `firewall.rule_add` | operator | | `rule` | 200 |
-| `PUT …/guests/{guestId}/firewall/rules/{pos}` | `firewall.rule_update` | operator | | `digest`, `rule`, `move_to` | 200 |
-| `DELETE …/guests/{guestId}/firewall/rules/{pos}` | `firewall.rule_delete` | operator | | `?digest=` | 200 |
-| `PUT …/guests/{guestId}/ha` | `ha.set` | admin | yes | `state`, `max_restart`, `max_relocate`, `comment` | 200 |
-| `DELETE …/guests/{guestId}/ha` | `ha.remove` | admin | yes | | 200 |
-| `POST …/guests/{guestId}/replication` | `replication.add` | operator | | `target`, `schedule`, `rate`, `comment` | 200 |
-| `DELETE …/guests/{guestId}/replication/{job}` | `replication.delete` | operator | | | 200 |
-| `GET …/backup-jobs` | `backupjob.list` | operator | | | 200 `{items}` |
-| `POST …/backup-jobs` | `backupjob.create` | admin | yes | a backup job (below) | 200 `{ok, id, audit_id}` |
-| `PUT …/backup-jobs/{job}` | `backupjob.update` | admin | yes | the fields to change, `digest` | 200 `{ok, changes, audit_id}` |
-| `DELETE …/backup-jobs/{job}` | `backupjob.delete` | admin | yes | `?confirm=1` (required) | 200 |
-| `POST …/backup-jobs/{job}/run` | `backupjob.run` | operator | | | 202 |
-| `GET …/guests/{guestId}/log` | `log.get` | operator | | `?lines=` (Incus) | 200 `{op, file, lines}` |
-| `POST …/guests/{guestId}/rename` | `guest.rename` | admin | yes | `name` (Incus) | 200 / 202, `new_id` |
-| `POST …/guests/{guestId}/move` | `guest.move` | admin | yes | `pool`, `project`, `confirm` (required) (Incus) | 202, `new_id` |
-| `POST …/guests/{guestId}/publish` | `guest.publish` | admin | yes | `alias`, `description`, `snapshot` (Incus) | 202 (fingerprint in `task.finished.new_id`) |
-| `GET …/incus/networks/{network}/leases` | `network.leases` | operator | | `?project=` | 200 `{op, items}` |
-| `GET …/incus/profiles/{profile}` | `profile.get` | operator | | `?project=` | 200 `{op, profile}` |
-| `POST …/incus/profiles` | `profile.create` | admin | yes | `name`, `description`, `copy_from`, `project` | 200 |
-| `PUT …/incus/profiles/{profile}` | `profile.update` | admin | yes | `project`, `digest`, `set`, `delete`, `devices`, `description` | 200 `{changes}` |
-| `DELETE …/incus/profiles/{profile}` | `profile.delete` | admin | yes | `?project=&confirm=1` (required) | 200 |
-| `POST …/incus/pools/{pool}/volumes` | `volume.create` | admin | yes | `name`, `size`, `content_type`, `project`, `description` | 200 |
-| `POST …/incus/pools/{pool}/volumes/{volume}/resize` | `volume.resize` | operator | | `size`, `project` | 200 `{changes}` |
-| `DELETE …/incus/pools/{pool}/volumes/{volume}` | `volume.delete` | admin | yes | `?project=&confirm=1` (required) | 200 |
-| `POST …/incus/images` | `image.download` | admin | yes | `alias`, `type`, `project`, `auto_update` | 202 (fingerprint in `task.finished.new_id`) |
-| `POST …/incus/images/{fingerprint}/refresh` | `image.refresh` | operator | | `project` | 202 |
-| `DELETE …/incus/images/{fingerprint}` | `image.delete` | admin | yes | `?project=` (`confirm=1` accepted) | 200 / 202 |
+| Route | Op | Role | Body / query | Success |
+|---|---|---|---|---|
+| `GET …/guests/{guestId}/config` | `config.get` | operator | | 200 config |
+| `PUT …/guests/{guestId}/config` | `config.set` | operator | `digest`, `set`, `delete`, `revert`, `confirm` | 200 / 202 |
+| `POST …/guests/{guestId}/disks/{disk}/resize` | `disk.resize` | operator | `size` | 202 |
+| `POST …/guests/{guestId}/disks/{disk}/move` | `disk.move` | operator | `storage`, `delete_source` | 202 |
+| `GET …/manage/choices` | `choices` | operator | `?platform=` | 200 choices |
+| `POST …/guests` | `guest.create` | admin | `platform`, `kind`, `new_id`, `name`, `set`, `start`, `image`, `profiles` | 202 |
+| `POST …/guests/{guestId}/clone` | `guest.clone` | admin | `new_id`, `name`, `full`, `storage` | 202 |
+| `POST …/guests/{guestId}/template` | `guest.template` | admin | `confirm` | 202 |
+| `POST …/guests/{guestId}/migrate` | `guest.migrate` | admin | `target`, `storage`, `digest`, `confirm` (required) | 202 |
+| `DELETE …/guests/{guestId}` | `guest.delete` | admin | `?confirm_name=&purge=1` | 202 |
+| `GET …/guests/{guestId}/backups` | `backup.list` | operator | | 200 `{items}` |
+| `POST …/guests/{guestId}/backups` | `backup.create` | operator | `storage`, `mode`, `compress`, `notes`, `protected` | 202 |
+| `POST …/backups/restore` | `backup.restore` | admin | `platform`, `volume`, `new_id` or `guest`, `storage`, `start`, `unique`, `isolate` (`{name, marker, tag}`: a new PVE guest cut off from the start, MANAGE.md 2.3; 409 `agent_outdated` from an agent without it), `confirm` | 202 |
+| `GET …/backups/config` | `backup.config` | operator | `platform` (`pve` only; 501 `unsupported` otherwise), `volume`: the backup's own configuration, read without restoring it (MANAGE.md 2.3; 409 `agent_outdated` from an agent without it) | 200 |
+| `PATCH …/backups` | `backup.update` | operator | `platform`, `volume`, `notes`, `protected` | 200 |
+| `DELETE …/backups` | `backup.delete` | admin | `?platform=&volume=` | 200 / 202 |
+| `GET …/storage/{storage}/content` | `content.list` | operator | `?platform=&content=` | 200 `{items}` |
+| `POST …/storage/{storage}/download` | `content.download` | admin | `platform`, `content`, `url`, `filename`, `checksum`, `checksum_algorithm` | 202 |
+| `DELETE …/storage/content` | `content.delete` | admin | `?platform=&volume=` | 200 / 202 |
+| `GET …/appliances` | `appliance.list` | operator | `?platform=` | 200 `{items}` |
+| `POST …/storage/{storage}/appliances` | `appliance.download` | admin | `platform`, `template` | 202 |
+| `GET …/guests/{guestId}/tasks` | `task.list` | operator | | 200 `{items}` |
+| `GET …/tasks` | `task.list` | operator | `?platform=` | 200 `{items}` |
+| `GET …/tasks/{task}` | `task.status` | operator | `?platform=&log_start=` | 200 task |
+| `DELETE …/tasks/{task}` | `task.stop` | operator | `?platform=` | 200 |
+| `GET …/guests/{guestId}/firewall` | `firewall.get` | operator | | 200 firewall |
+| `PUT …/guests/{guestId}/firewall/options` | `firewall.options` | operator | `digest`, `set`, `delete` | 200 |
+| `POST …/guests/{guestId}/firewall/rules` | `firewall.rule_add` | operator | `rule` | 200 |
+| `PUT …/guests/{guestId}/firewall/rules/{pos}` | `firewall.rule_update` | operator | `digest`, `rule`, `move_to` | 200 |
+| `DELETE …/guests/{guestId}/firewall/rules/{pos}` | `firewall.rule_delete` | operator | `?digest=` | 200 |
+| `PUT …/guests/{guestId}/ha` | `ha.set` | admin | `state`, `max_restart`, `max_relocate`, `comment` | 200 |
+| `DELETE …/guests/{guestId}/ha` | `ha.remove` | admin | | 200 |
+| `POST …/guests/{guestId}/replication` | `replication.add` | operator | `target`, `schedule`, `rate`, `comment` | 200 |
+| `DELETE …/guests/{guestId}/replication/{job}` | `replication.delete` | operator | | 200 |
+| `GET …/backup-jobs` | `backupjob.list` | operator | | 200 `{items}` |
+| `POST …/backup-jobs` | `backupjob.create` | admin | a backup job (below) | 200 `{ok, id, audit_id}` |
+| `PUT …/backup-jobs/{job}` | `backupjob.update` | admin | the fields to change, `digest` | 200 `{ok, changes, audit_id}` |
+| `DELETE …/backup-jobs/{job}` | `backupjob.delete` | admin | `?confirm=1` (required) | 200 |
+| `POST …/backup-jobs/{job}/run` | `backupjob.run` | operator | | 202 |
+| `GET …/guests/{guestId}/log` | `log.get` | operator | `?lines=` (Incus) | 200 `{op, file, lines}` |
+| `POST …/guests/{guestId}/rename` | `guest.rename` | admin | `name` (Incus) | 200 / 202, `new_id` |
+| `POST …/guests/{guestId}/move` | `guest.move` | admin | `pool`, `project`, `confirm` (required) (Incus) | 202, `new_id` |
+| `POST …/guests/{guestId}/publish` | `guest.publish` | admin | `alias`, `description`, `snapshot` (Incus) | 202 (fingerprint in `task.finished.new_id`) |
+| `GET …/incus/networks/{network}/leases` | `network.leases` | operator | `?project=` | 200 `{op, items}` |
+| `GET …/incus/profiles/{profile}` | `profile.get` | operator | `?project=` | 200 `{op, profile}` |
+| `POST …/incus/profiles` | `profile.create` | admin | `name`, `description`, `copy_from`, `project` | 200 |
+| `PUT …/incus/profiles/{profile}` | `profile.update` | admin | `project`, `digest`, `set`, `delete`, `devices`, `description` | 200 `{changes}` |
+| `DELETE …/incus/profiles/{profile}` | `profile.delete` | admin | `?project=&confirm=1` (required) | 200 |
+| `POST …/incus/pools/{pool}/volumes` | `volume.create` | admin | `name`, `size`, `content_type`, `project`, `description` | 200 |
+| `POST …/incus/pools/{pool}/volumes/{volume}/resize` | `volume.resize` | operator | `size`, `project` | 200 `{changes}` |
+| `DELETE …/incus/pools/{pool}/volumes/{volume}` | `volume.delete` | admin | `?project=&confirm=1` (required) | 200 |
+| `POST …/incus/images` | `image.download` | admin | `alias`, `type`, `project`, `auto_update` | 202 (fingerprint in `task.finished.new_id`) |
+| `POST …/incus/images/{fingerprint}/refresh` | `image.refresh` | operator | `project` | 202 |
+| `DELETE …/incus/images/{fingerprint}` | `image.delete` | admin | `?project=` (`confirm=1` accepted) | 200 / 202 |
 
 **Incus** (`docs/MANAGE.md` 2.5): the shared routes take the Incus
 fields — `POST …/guests`: `project`, `pool` (the root disk's), `network`
@@ -1457,8 +1133,8 @@ allow list — the manage changes `backup.create`, `backup.update`,
 `self_guest` "That’s this Whombat itself." (audited as denied); the
 unRAID guest routes (`…/update`, `…/autostart`) refuse it too.
 
-The router only needs a session (viewer); the handler checks the role,
-the switches and reauth itself and audits refusals. `GET` routes read;
+The router only needs the viewer role; the handler checks the role and
+the switches itself and audits refusals. `GET` routes read;
 every other route is a change. Whether a change answers 200 or 202 is the
 platform's call (Proxmox runs most of them as tasks; a configuration
 change is done at once unless Proxmox still works on it).
@@ -1471,7 +1147,6 @@ change is done at once unless Proxmox still works on it).
 | 400 | `invalid_value` | a value cannot be valid (see below); `field_errors` names the fields |
 | 404 | `guest_not_found` | a malformed guest id |
 | 403 | `insufficient_role` | below operator; below admin for the admin routes |
-| 403 | `reauth_required` | admin routes, without a sign-in or confirmation in the last 10 minutes |
 | 429 | `rate_limited` | after 30 refusals in 10 minutes, as for consoles and actions |
 | 404 | `server_not_found` | |
 | 403 | `manage_disabled` | the hub's switch or the agent's flag is off (`detail` says which) |
@@ -1651,22 +1326,22 @@ notifications and autostart answer 200. All bodies may also carry
 values are 400 `invalid_value`. 501 `unsupported` on a server without
 unRAID (`detail_view` is not `unraid`).
 
-| Route | Op | Role | Reauth | Body | Success |
-|---|---|---|---|---|---|
-| `POST …/unraid/array/start` | `array.start` | admin | yes | | 202 |
-| `POST …/unraid/array/stop` | `array.stop` | admin | yes | `confirm` (required) | 202 |
-| `POST …/unraid/parity/start` | `parity.start` | operator | | `correct` (default false) | 202, ends when the check does |
-| `POST …/unraid/parity/pause` · `/resume` · `/cancel` | `parity.pause` · `parity.resume` · `parity.cancel` | operator | | cancel: `confirm` (optional) | 202 |
-| `POST …/unraid/disks/{disk}/spin-up` · `/spin-down` | `disk.spin_up` · `disk.spin_down` | operator | | | 202 |
-| `POST …/unraid/mover` | `mover.start` | operator | | | 202 |
-| `POST …/unraid/plugins/check` | `plugin.check` | operator | | | 202 |
-| `POST …/unraid/plugins/{plugin}/update` | `plugin.update` | admin | yes | `confirm` (required) | 202 |
-| `POST …/unraid/notifications/archive` | `notification.archive` | operator | | `id` (omitted: every unread one) | 200 |
-| `POST …/unraid/containers/check` | `containers.check` | operator | | | 202 |
-| `POST …/guests/{guestId}/update` | `container.update` | admin | yes | `confirm` (required) | 202; Docker guests on unRAID |
-| `PUT …/guests/{guestId}/autostart` | `guest.autostart` | operator | | `on` (required) | 200 `{ok, changes: [{key: "autostart", old, new}]}`; Docker on unRAID, libvirt |
-| `GET …/tasks?platform=unraid` | `task.list` | operator | | | 200 `{items}` (the agent's unRAID tasks of the last day) |
-| `GET …/guests/docker:{name}/tasks` | `task.list` | operator | | | 200 `{items}` (the container's updates) |
+| Route | Op | Role | Body | Success |
+|---|---|---|---|---|
+| `POST …/unraid/array/start` | `array.start` | admin | | 202 |
+| `POST …/unraid/array/stop` | `array.stop` | admin | `confirm` (required) | 202 |
+| `POST …/unraid/parity/start` | `parity.start` | operator | `correct` (default false) | 202, ends when the check does |
+| `POST …/unraid/parity/pause` · `/resume` · `/cancel` | `parity.pause` · `parity.resume` · `parity.cancel` | operator | cancel: `confirm` (optional) | 202 |
+| `POST …/unraid/disks/{disk}/spin-up` · `/spin-down` | `disk.spin_up` · `disk.spin_down` | operator | | 202 |
+| `POST …/unraid/mover` | `mover.start` | operator | | 202 |
+| `POST …/unraid/plugins/check` | `plugin.check` | operator | | 202 |
+| `POST …/unraid/plugins/{plugin}/update` | `plugin.update` | admin | `confirm` (required) | 202 |
+| `POST …/unraid/notifications/archive` | `notification.archive` | operator | `id` (omitted: every unread one) | 200 |
+| `POST …/unraid/containers/check` | `containers.check` | operator | | 202 |
+| `POST …/guests/{guestId}/update` | `container.update` | admin | `confirm` (required) | 202; Docker guests on unRAID |
+| `PUT …/guests/{guestId}/autostart` | `guest.autostart` | operator | `on` (required) | 200 `{ok, changes: [{key: "autostart", old, new}]}`; Docker on unRAID, libvirt |
+| `GET …/tasks?platform=unraid` | `task.list` | operator | | 200 `{items}` (the agent's unRAID tasks of the last day) |
+| `GET …/guests/docker:{name}/tasks` | `task.list` | operator | | 200 `{items}` (the container's updates) |
 
 | Field | Rule (hub; the agent checks the rest against unRAID's state) |
 |---|---|
@@ -1704,13 +1379,13 @@ manage routes; audited as `manage.requested` / `manage.finished` (details
 add `packages` and `package_count` when named; the task's end adds
 `installed`, `kept_back`, `warning`).
 
-| Route | Op | Role | Reauth | Body | Success |
-|---|---|---|---|---|---|
-| `POST …/packages/check` | `packages.check` | operator | | `{}` | 202 `{ok, task: {id}, audit_id}` |
-| `POST …/packages/install` | `packages.install` | admin | yes | `packages` (optional: only these; each `[A-Za-z0-9][A-Za-z0-9+._:@~-]*` up to 128, at most 200; a Mac's labels may also hold spaces, `(`, `)`, `,` and `'`), `confirm` (required) | 202 |
-| `GET …/tasks/pkg:{hex}?platform=host&log_start=N` | `task.status` | operator | | | 200, below |
-| `DELETE …/tasks/pkg:{hex}?platform=host` | `task.stop` | operator | | | 200 for a check; 403 `not_allowed` for an install |
-| `GET …/tasks?platform=host` | `task.list` | operator | | | 200 `{items}` (the package tasks of the last day) |
+| Route | Op | Role | Body | Success |
+|---|---|---|---|---|
+| `POST …/packages/check` | `packages.check` | operator | `{}` | 202 `{ok, task: {id}, audit_id}` |
+| `POST …/packages/install` | `packages.install` | admin | `packages` (optional: only these; each `[A-Za-z0-9][A-Za-z0-9+._:@~-]*` up to 128, at most 200; a Mac's labels may also hold spaces, `(`, `)`, `,` and `'`), `confirm` (required) | 202 |
+| `GET …/tasks/pkg:{hex}?platform=host&log_start=N` | `task.status` | operator | | 200, below |
+| `DELETE …/tasks/pkg:{hex}?platform=host` | `task.stop` | operator | | 200 for a check; 403 `not_allowed` for an install |
+| `GET …/tasks?platform=host` | `task.list` | operator | | 200 `{items}` (the package tasks of the last day) |
 
 Refusals: 400 `confirm_required` (install without `confirm: true`), 400
 `invalid_value` (`field_errors.packages`), 400 `bad_request` (a field the
@@ -1752,10 +1427,10 @@ time per server; the manage switches as for the other routes; audited as
 `manage.requested` / `manage.finished` (details add `apps`, `hold_major`,
 and at the end `apps_result`).
 
-| Route | Op | Role | Reauth | Body | Success |
-|---|---|---|---|---|---|
-| `POST …/apps/update` | `app.update` | admin | yes | `apps` (Docker guest ids `docker:<name>` or container names, at most 10), `hold_major` (optional), `expect` (optional: `[{app, service, image_id, digest?, config_hash?}]`, at most one per app named: what the yes was for), `confirm` (required) | 202 `{ok, task: {id}, audit_id}` |
-| `GET …/tasks/app:{hex}?platform=host&log_start=N` | `task.status` | operator | | | 200, `apps` once ended |
+| Route | Op | Role | Body | Success |
+|---|---|---|---|---|
+| `POST …/apps/update` | `app.update` | admin | `apps` (Docker guest ids `docker:<name>` or container names, at most 10), `hold_major` (optional), `expect` (optional: `[{app, service, image_id, digest?, config_hash?}]`, at most one per app named: what the yes was for), `confirm` (required) | 202 `{ok, task: {id}, audit_id}` |
+| `GET …/tasks/app:{hex}?platform=host&log_start=N` | `task.status` | operator | | 200, `apps` once ended |
 
 Refusals: 400 `confirm_required`, 400 `invalid_value`
 (`field_errors.apps`, `field_errors.expect`), 404 `guest_not_found`, 409 `not_compose` (a
@@ -1778,34 +1453,34 @@ routes take it from the guest (`libvirt:web`); host routes from
 `?platform=libvirt` or the body (default `libvirt` on a server whose kind
 is `libvirt`); routes under `/libvirt/` and tasks `libvirt:<16 hex>` are
 libvirt's anyway. Libvirt requests have their own value checks (below);
-roles, re-authentication, the manage switches, refusals and the audit are
+roles, the manage switches, refusals and the audit are
 those of the other routes. Long work answers 202 with a task `libvirt:<16
 hex>` (types `qmclone`, `vzdump`, `qmrestore`, `download`; `task.finished`
 as for the others).
 
-| Route | Op | Role | Reauth | Body / query | Success |
-|---|---|---|---|---|---|
-| `GET …/guests/libvirt:{vm}/config` · `PUT …/config` | `config.get` · `config.set` | operator | | `digest`, `set`, `delete`, `revert` (keys: MANAGE.md 2.8) | 200; a `name` change answers `new_id` |
-| `POST …/guests/libvirt:{vm}/disks/{disk}/resize` | `disk.resize` | operator | | `size` (`+8G` or the new total); `{disk}` = `disk0` or `vda` | 200 `{changes}` |
-| `GET …/manage/choices?platform=libvirt` | `choices` | operator | | | 200: `storages` (pools; `folder:domains`, `folder:isos` on unRAID), `bridges`, `networks`, `isos` (`volume` = what `cdrom<N>` and `iso` take: `pool/name` or the ISO folder's path), `cpu_types`, `os_variants` (`{id, label, firmware, tpm}`), `firmware` (`{uefi, secure_boot, tpm}`), `download` |
-| `POST …/guests` | `guest.create` | admin | yes | `platform: libvirt`, `kind: vm`, `name`, `os_variant`, `set`, `iso`, `storage`, `disk_gb`, `network` or `bridge`, `start` | 200 `{new_id: "libvirt:<name>"}` |
-| `POST …/guests/libvirt:{vm}/clone` | `guest.clone` | admin | yes | `name`, `storage` (stopped VMs) | 202, `new_id` |
-| `POST …/guests/libvirt:{vm}/rename` | `guest.rename` | admin | yes | `name` (stopped VMs) | 200 `{new_id}` |
-| `DELETE …/guests/libvirt:{vm}` | `guest.delete` | admin | yes | `?confirm_name=` (the VM's name), `purge` (default 1: its disks, NVRAM and TPM state too; `purge=0` keeps them) | 200 |
-| `GET …/guests/libvirt:{vm}/backups` · `GET …/libvirt/backups` | `backup.list` | operator | | | 200 `{items}`: `volume` (`yyyymmdd-hhmmss`), `storage: "libvirt"`, `guest` (`libvirt:<vm>`), `kind`, `size_bytes`, `created`, `format: "qcow2"`, `notes`; the second lists every VM's (deleted ones too) |
-| `POST …/guests/libvirt:{vm}/backups` | `backup.create` | operator | | `notes`, `compress` (accepted, not applied: qcow2 keeps the used space only) | 202 |
-| `POST …/backups/restore` | `backup.restore` | admin | yes | `platform: libvirt`, `guest` (whose backup: `libvirt:<vm>` or the name), `volume`, `name` (default `<vm>-restored`), `storage`, `start` — always a new VM | 202, `new_id` |
-| `DELETE …/backups` | `backup.delete` | admin | yes | `?platform=libvirt&guest=&volume=` | 200 |
-| `POST …/libvirt/pools/{pool}/volumes` | `volume.create` | admin | yes | `name`, `size` (`10G`), `format` (`qcow2` default, `raw`) | 200 |
-| `POST …/libvirt/pools/{pool}/volumes/{volume}/resize` | `volume.resize` | operator | | `size` (grow only) | 200 `{changes}` |
-| `DELETE …/libvirt/pools/{pool}/volumes/{volume}` | `volume.delete` | admin | yes | `?confirm=1` (required) | 200 |
-| `GET …/storage/{storage}/content?platform=libvirt&content=iso\|images` | `content.list` | operator | | `{storage}` a pool, `folder:isos` or `folder:domains` | 200 `{items}`; `images` add `format`, `used_bytes`, `used_by` (guest ids) |
-| `POST …/storage/{storage}/download` | `content.download` | admin | yes | `platform: libvirt`, `url`, `filename` (`….iso`), `checksum`, `checksum_algorithm`; `{storage}` a pool or `folder:isos` | 202 |
-| `DELETE …/storage/content?platform=libvirt&volume=` | `content.delete` | admin | yes | an ISO (`pool/name.iso` or the ISO folder's path) | 200 |
-| `GET …/libvirt/networks/{network}/leases` | `network.leases` | operator | | | 200 `{op, items: [{hostname, address, hwaddr, type, guest_id}]}` (`guest_id` `libvirt:<vm>` or null) |
-| `GET …/guests/libvirt:{vm}/log` | `log.get` | operator | | `?lines=` (1–2000, default 500) | 200 `{op, file, lines}` |
-| `GET …/tasks?platform=libvirt` · `GET …/guests/libvirt:{vm}/tasks` · `GET …/tasks/libvirt:{id}` · `DELETE …/tasks/libvirt:{id}` | `task.list` · `task.status` · `task.stop` | operator | | `log_start` | as for the others; `cancellable` while running |
-| `PUT …/guests/libvirt:{vm}/autostart` | `guest.autostart` | operator | | `on` | see “Unraid” (libvirt everywhere) |
+| Route | Op | Role | Body / query | Success |
+|---|---|---|---|---|
+| `GET …/guests/libvirt:{vm}/config` · `PUT …/config` | `config.get` · `config.set` | operator | `digest`, `set`, `delete`, `revert` (keys: MANAGE.md 2.8) | 200; a `name` change answers `new_id` |
+| `POST …/guests/libvirt:{vm}/disks/{disk}/resize` | `disk.resize` | operator | `size` (`+8G` or the new total); `{disk}` = `disk0` or `vda` | 200 `{changes}` |
+| `GET …/manage/choices?platform=libvirt` | `choices` | operator | | 200: `storages` (pools; `folder:domains`, `folder:isos` on unRAID), `bridges`, `networks`, `isos` (`volume` = what `cdrom<N>` and `iso` take: `pool/name` or the ISO folder's path), `cpu_types`, `os_variants` (`{id, label, firmware, tpm}`), `firmware` (`{uefi, secure_boot, tpm}`), `download` |
+| `POST …/guests` | `guest.create` | admin | `platform: libvirt`, `kind: vm`, `name`, `os_variant`, `set`, `iso`, `storage`, `disk_gb`, `network` or `bridge`, `start` | 200 `{new_id: "libvirt:<name>"}` |
+| `POST …/guests/libvirt:{vm}/clone` | `guest.clone` | admin | `name`, `storage` (stopped VMs) | 202, `new_id` |
+| `POST …/guests/libvirt:{vm}/rename` | `guest.rename` | admin | `name` (stopped VMs) | 200 `{new_id}` |
+| `DELETE …/guests/libvirt:{vm}` | `guest.delete` | admin | `?confirm_name=` (the VM's name), `purge` (default 1: its disks, NVRAM and TPM state too; `purge=0` keeps them) | 200 |
+| `GET …/guests/libvirt:{vm}/backups` · `GET …/libvirt/backups` | `backup.list` | operator | | 200 `{items}`: `volume` (`yyyymmdd-hhmmss`), `storage: "libvirt"`, `guest` (`libvirt:<vm>`), `kind`, `size_bytes`, `created`, `format: "qcow2"`, `notes`; the second lists every VM's (deleted ones too) |
+| `POST …/guests/libvirt:{vm}/backups` | `backup.create` | operator | `notes`, `compress` (accepted, not applied: qcow2 keeps the used space only) | 202 |
+| `POST …/backups/restore` | `backup.restore` | admin | `platform: libvirt`, `guest` (whose backup: `libvirt:<vm>` or the name), `volume`, `name` (default `<vm>-restored`), `storage`, `start` — always a new VM | 202, `new_id` |
+| `DELETE …/backups` | `backup.delete` | admin | `?platform=libvirt&guest=&volume=` | 200 |
+| `POST …/libvirt/pools/{pool}/volumes` | `volume.create` | admin | `name`, `size` (`10G`), `format` (`qcow2` default, `raw`) | 200 |
+| `POST …/libvirt/pools/{pool}/volumes/{volume}/resize` | `volume.resize` | operator | `size` (grow only) | 200 `{changes}` |
+| `DELETE …/libvirt/pools/{pool}/volumes/{volume}` | `volume.delete` | admin | `?confirm=1` (required) | 200 |
+| `GET …/storage/{storage}/content?platform=libvirt&content=iso\|images` | `content.list` | operator | `{storage}` a pool, `folder:isos` or `folder:domains` | 200 `{items}`; `images` add `format`, `used_bytes`, `used_by` (guest ids) |
+| `POST …/storage/{storage}/download` | `content.download` | admin | `platform: libvirt`, `url`, `filename` (`….iso`), `checksum`, `checksum_algorithm`; `{storage}` a pool or `folder:isos` | 202 |
+| `DELETE …/storage/content?platform=libvirt&volume=` | `content.delete` | admin | an ISO (`pool/name.iso` or the ISO folder's path) | 200 |
+| `GET …/libvirt/networks/{network}/leases` | `network.leases` | operator | | 200 `{op, items: [{hostname, address, hwaddr, type, guest_id}]}` (`guest_id` `libvirt:<vm>` or null) |
+| `GET …/guests/libvirt:{vm}/log` | `log.get` | operator | `?lines=` (1–2000, default 500) | 200 `{op, file, lines}` |
+| `GET …/tasks?platform=libvirt` · `GET …/guests/libvirt:{vm}/tasks` · `GET …/tasks/libvirt:{id}` · `DELETE …/tasks/libvirt:{id}` | `task.list` · `task.status` · `task.stop` | operator | `log_start` | as for the others; `cancellable` while running |
+| `PUT …/guests/libvirt:{vm}/autostart` | `guest.autostart` | operator | `on` | see “Unraid” (libvirt everywhere) |
 
 | Field | Rule (hub; the agent checks the rest against libvirt) |
 |---|---|
@@ -1853,7 +1528,7 @@ password. One place change per server at a time (409
 |---|---|---|---|---|
 | `POST …/backup-place/ensure` | `backup_place.ensure` | operator | `{client, rest_password, port, location}` | 200 `{client, port, addresses, path, created, location, moved, kit}` |
 | `PUT …/backup-place/{client}/cleanup` | `backup_place.cleanup` | operator | `{repository_password, keep_within_days, keep_daily_days?, keep_weekly_days?, keep_monthly_months?, limit_bytes?}` | 200 `{set: true}` |
-| `DELETE …/backup-place/{client}` | `backup_place.remove` | operator; admin + reauth + `confirm: true` with `delete_data: true` | `{delete_data, confirm}` (or no body) | 200 `{removed: true}` |
+| `DELETE …/backup-place/{client}` | `backup_place.remove` | operator; admin + `confirm: true` with `delete_data: true` | `{delete_data, confirm}` (or no body) | 200 `{removed: true}` |
 | `POST …/backup-place/nfs` | `backup_place.nfs` | operator | `{name, clients}` | 200 `{export, addresses}` |
 | `POST …/proxmox/storages` | `storage.add` | operator | `{storage, type, server, export, content}` | 200 `{storage}` |
 
@@ -2001,64 +1676,19 @@ characters), `new_id`, `job` (a created backup job), `task`, `result` and
 masks) never reach the audit log or the hub log. Reads are audited as
 `manage.viewed` (`details.view` = the op) once per user, server, guest and
 view every 10 minutes; refused reads as `manage.denied`, once per 10
-minutes per user, server and code (the UI polls tasks).
-
-## Assistant
-
-AI investigations with Claude Code or Codex (`docs/ASSIST.md`: the
-architecture, the tools and the TypeScript shapes of every object).
-
-| Route | Role | Reauth | Success |
-|---|---|---|---|
-| `GET /assistant` | admin | | 200 |
-| `PUT /assistant/settings` | admin | ✓ | 200 |
-| `POST /assistant/providers/{claude\|codex}/install` | admin | ✓ | 202 |
-| `DELETE /assistant/providers/{provider}` | admin | ✓ | 200 |
-| `POST /assistant/providers/{provider}/login` | admin | ✓ | 200 |
-| `DELETE /assistant/providers/{provider}/login` | admin | ✓ | 200 |
-| `GET /assistant/investigations?server=&alert=&limit=` | admin | | 200 |
-| `POST /assistant/investigations` | admin | | 201 |
-| `GET /assistant/investigations/{id}` | admin | | 200 |
-| `POST /assistant/investigations/{id}/messages` | admin | | 202 |
-| `POST /assistant/investigations/{id}/stop` | admin | | 200 |
-| `POST /assistant/investigations/{id}/approvals/{approval}` | admin | | 200 |
-| `DELETE /assistant/investigations/{id}` | admin | | 204 |
-
-- **`GET /assistant`**: `{"settings", "runner": {"connected", "sandboxed",
-  "error"}, "providers": {"claude": {...}, "codex": {...}}, "running"}`.
-  The first call connects to the runner.
-- **`PUT /assistant/settings`**: any of `enabled`, `provider` (`claude` |
-  `codex`), `access` (`read` | `ask` | `full`), `auto_investigate` (`off` |
-  `critical` | `all`), `auto_update`, `claude_model`, `codex_model`,
-  `claude_channel` (`stable` | `latest`). Turning the assistant off stops
-  the running investigations.
-- **Install** answers at once; progress and the outcome arrive as
-  `assistant.state` (`busy`, `progress`, `error`).
-- **Login**: Claude Code takes `{"token"}` (from `claude setup-token`; an
-  `sk-ant-api…` key also works) and answers when a short request proved it;
-  Codex takes `{}` and answers with `login` (`verification_url`,
-  `user_code`) set; it turns `signed_in` when the user finished.
-- **`POST /assistant/investigations`**: `{"server"?, "alert"?, "prompt"?,
-  "provider"?}`; an alert implies its server; neither: the whole fleet.
-  409 `assistant_disabled`, `provider_not_installed`,
-  `provider_signed_out`; 429 `too_many_running` (3); 503
-  `runner_unavailable`.
-- **`GET /assistant/investigations/{id}`**: `{"investigation", "events"}`.
-- **Messages** continue the investigation (resuming the CLI session when it
-  ended). **Approvals** (access `ask`): `{"approve", "reply"?}`; 404 when
-  it was decided or expired (30 minutes).
+minutes per user, server and code (Whombat polls tasks).
 
 ## Diagnose and exec
 
-| Route | Role | Reauth | Success |
-|---|---|---|---|
-| `GET /servers/{id}/diagnose` | viewer, operator and the diagnose switches inside | | 200 |
-| `POST /servers/{id}/diagnose` | viewer, operator and the diagnose switches inside | | 200 |
-| `POST /servers/{id}/exec` | viewer, admin and the host shell switches inside | yes | 200 |
-| `POST /servers/{id}/screen` | viewer; operator (`status`) or admin (every other step) and the host shell switches inside | every step but `status` | 200 |
+| Route | Role | Success |
+|---|---|---|
+| `GET /servers/{id}/diagnose` | viewer, operator and the diagnose switches inside | 200 |
+| `POST /servers/{id}/diagnose` | viewer, operator and the diagnose switches inside | 200 |
+| `POST /servers/{id}/exec` | viewer, admin and the host shell switches inside | 200 |
+| `POST /servers/{id}/screen` | viewer; operator (`status`) or admin (every other step) and the host shell switches inside | 200 |
 
 The agent's read-only checks, one root command and a Mac's screen, for
-Whombat's tools (the assistant used them as its own tools). Bodies, answers,
+Whombat's tools. Bodies, answers,
 the screen's limits and errors: `docs/WHOMBAT.md` "Inspect, diagnose, exec".
 Audited as `diagnose.ran`, `exec.requested` / `exec.finished`, and
 `screen.<op>` for every screen step but `status` (`look`, `ui.apps` and
@@ -2066,14 +1696,14 @@ Audited as `diagnose.ran`, `exec.requested` / `exec.finished`, and
 
 ## Checks
 
-| Route | Role | Reauth | Success |
-|---|---|---|---|
-| `GET /checks` | viewer | | 200 |
-| `GET /checks/{id}` | viewer | | 200 |
-| `POST /checks` | admin | | 201 |
-| `PATCH /checks/{id}` | admin | | 200 |
-| `DELETE /checks/{id}` | admin | | 204 |
-| `GET`, `POST`, `HEAD /ping/{token}` and `/ping/{token}/{what}` (UI and agent listener) | the token | | 200, text |
+| Route | Role | Success |
+|---|---|---|
+| `GET /checks` | viewer | 200 |
+| `GET /checks/{id}` | viewer | 200 |
+| `POST /checks` | admin | 201 |
+| `PATCH /checks/{id}` | admin | 200 |
+| `DELETE /checks/{id}` | admin | 204 |
+| `GET`, `POST`, `HEAD /ping/{token}` and `/ping/{token}/{what}` (API and agent listener) | the token | 200, text |
 
 Probes (`http`, `tcp`, `ping`, `dns`) run from the hub or from an agent;
 `heartbeat` checks wait for pings. A probe that fails twice in a row, or an
@@ -2157,11 +1787,11 @@ Responses (plain text): 200 `ok`, 200 `paused` (check disabled), 404
 
 ## Agent updates
 
-| Route | Role | Reauth | Success |
-|---|---|---|---|
-| `GET /agents/settings` | admin | | 200 |
-| `PATCH /agents/settings` | admin | | 200 |
-| `POST /agents/update` | admin | yes (not the service token) | 202 |
+| Route | Role | Success |
+|---|---|---|
+| `GET /agents/settings` | admin | 200 |
+| `PATCH /agents/settings` | admin | 200 |
+| `POST /agents/update` | admin | 202 |
 
 The hub keeps every server's agent on its signed build (`--agent-dist` with
 `manifest.json`) by itself (HS-140…HS-169, Whombat `agent-updates.md`).
@@ -2276,18 +1906,17 @@ arrives as `agent.update` events (the helper's as `agent.helper_update`).
 Response: 202 `{"servers": ["basalt", "pve-01"], "installing": ["pve-01"],
 "version": "…", "helpers": ["studio"], "helper_version": "1.1.0"}`
 (`helpers`: the Macs whose helper is sent; `helper_version` `null` when
-none). Errors: 403
-`reauth_required` (a browser session), 409 `no_build`, 409 `needs_install`
+none). Errors: 409 `no_build`, 409 `needs_install`
 (a named keyless agent the hub can't install: the install command must be
 run on the server once; `detail` is the reason), 409 `nothing_to_update`,
 409 `update_running`.
 
 ## Audit
 
-| Route | Role | Reauth | Success |
-|---|---|---|---|
-| `GET /audit` | admin | | 200 |
-| `GET /audit/export` | admin | | 200, `text/csv` |
+| Route | Role | Success |
+|---|---|---|
+| `GET /audit` | admin | 200 |
+| `GET /audit/export` | admin | 200, `text/csv` |
 
 **`GET /audit?limit=&cursor=&server=&event=`**: newest first. `limit` is
 1 to 1000 (other values give 100); `cursor` is the previous `next_cursor`;
@@ -2302,22 +1931,13 @@ run on the server once; `detail` is the reason), 409 `nothing_to_update`,
  "next_cursor": "1234"}
 ```
 
-`outcome` is `ok`, `denied` or `error`. Events: `auth.setup`, `auth.login`,
-`auth.logout`, `auth.reauth`, `auth.password_changed`,
-`auth.passkey_added`, `auth.passkey_removed`, `token.created`,
-`token.deleted`, `console.requested`, `console.denied`, `console.opened`,
+`outcome` is `ok`, `denied` or `error`. Events: `console.requested`, `console.denied`, `console.opened`,
 `console.closed`, `console.switched`, `console.screenshot`,
 `action.requested`, `action.finished`, `screens.viewed`, `inspect.viewed`,
 `inspect.denied`, `manage.requested`, `manage.finished`, `manage.viewed`,
 `manage.denied`, `remote_control.enabled`, `remote_control.disabled`
 (`details.capability`: `console`, `power`, `host_shell`, `host_power`,
-`manage`, `diagnose`), `assistant.settings_updated`, `assistant.installed`,
-`assistant.uninstalled`, `assistant.signed_in`, `assistant.sign_in_started`,
-`assistant.signed_out`, `assistant.started`, `assistant.stopped`,
-`assistant.deleted`, `assistant.approved`, `assistant.declined`,
-`assistant.command` and `assistant.action` (what the AI ran, with
-`details.investigation`),
-`server.updated`, `server.deleted`, `enrollment.created`,
+`manage`, `diagnose`), `server.updated`, `server.deleted`, `enrollment.created`,
 `enrollment.requested`, `enrollment.approved`, `enrollment.rejected`,
 `agent.policy_changed`, `agent.update_started`, `agent.updated`,
 `agent.update_halted`, `agent.helper_updated`, `agent.helper_update_halted`,
@@ -2325,9 +1945,9 @@ run on the server once; `detail` is the reason), 409 `nothing_to_update`,
 `agent.certificate_renewed`, `agent.machine_id_mismatch`,
 `alert.acknowledged`, `alert.unacknowledged`, `server.watch_changed`,
 `maintenance.created`, `maintenance.deleted`, `check.created`, `check.updated`, `check.deleted`,
-`notification.channel_created`, `notification.channel_updated`,
-`notification.channel_deleted`, `notification.heartbeat_updated`,
-`hub.backup_downloaded`, `audit.exported`.
+`hub.backup_downloaded`, `audit.exported`. A database the hub has kept for a long
+time may also hold `auth.*`, `token.*`, `notification.*` and `assistant.*`
+records, of routes the hub no longer has.
 
 **`GET /audit/export?server=&event=`**: every matching record as CSV
 (attachment `rackoon-audit-YYYYMMDD-HHMMSS.csv`) with the columns `id`,
@@ -2337,174 +1957,21 @@ run on the server once; `detail` is the reason), 409 `nothing_to_update`,
 midway, the last row is an `export.incomplete` marker. The export is
 audited.
 
-## Users
-
-Admins manage accounts (Settings › Users in the UI). Changes are refused
-for API tokens and kiosk sessions (403 `forbidden`), need a recent sign-in
-(403 `reauth_required`) where marked, and are audited (`user.created`,
-`user.role_changed`, `user.password_reset`, `user.signed_out`,
-`user.deleted`; `user.oidc_linked` at a single sign-on account's first
-sign-in). You change your own account on the Account page, not here
-(409 `self`).
-
-| Route | Role | Reauth | Success |
-|---|---|---|---|
-| `GET /users` | admin | | 200 |
-| `POST /users` | admin | yes | 201 |
-| `PATCH /users/{id}` | admin | yes | 200 |
-| `DELETE /users/{id}` | admin | yes | 204 |
-| `GET /users/{id}/sessions` | admin | | 200 |
-| `DELETE /users/{id}/sessions` | admin | | 204 |
-| `DELETE /users/{id}/sessions/{sid}` | admin | | 204 |
-
-**User object** (`GET /users` returns an array of them, oldest first):
-
-```json
-{"id": 2, "name": "olive", "role": "operator", "source": "local",
- "created_at": "2026-10-13T21:14:44Z", "last_login_at": "2026-10-13T21:20:02Z",
- "passkeys": 1, "sessions": 2, "has_password": true, "must_change_password": false,
- "oidc_linked": false, "role_managed": false, "self": false}
-```
-
-`source` is `local` (password) or `oidc` (single sign-on, no password).
-`last_login_at` is the last sign-in (kiosk sessions do not count), `null`
-before the first. `sessions` counts live browser sessions, kiosk sessions
-included. `must_change_password`: the account has a temporary password.
-`oidc_linked`: a single sign-on account that has signed in (an account an
-admin created is linked to the provider's subject at its first sign-in).
-`role_managed`: the role comes from the provider (`--oidc-role-claim`).
-`self`: the caller's own account.
-
-**`POST /users`** `{"name": string, "role": "viewer"|"operator"|"admin",
-"source"?: "local"|"oidc"}` (`source` defaults to `local`). A password
-account gets a generated **temporary password**, returned once:
-
-```json
-{"user": {"id": 5, "name": "dana", "role": "operator", "source": "local", "must_change_password": true, "…": "…"},
- "temporary_password": "901e23-9f6ee7-b6e4ea-42d362"}
-```
-
-The user signs in with it and must choose a new password before anything
-else (see [Authentication](#browser-sessions)). A single sign-on account
-has no password and no `temporary_password`; its `name` must equal the
-provider's username claim. Errors: 400 `invalid_username`, 400
-`invalid_role`, 400 `invalid_source`, 400 `oidc_disabled` (single sign-on
-is not configured), 409 `user_exists`, 403 `reauth_required`.
-
-**`PATCH /users/{id}`** `{"role"?: string, "reset_password"?: bool}` (at
-least one). Response `{"user": {…}}`, plus `temporary_password` after a
-reset.
-
-- `role`: applies at once to the user's sessions and tokens (a token's
-  role is capped by its owner's). The user's event streams end and
-  reconnect with the new role; consoles the new role may not hold close.
-- `reset_password: true`: a new temporary password, and the user is signed
-  out everywhere (sessions, consoles, event streams). Passkeys and API
-  tokens stay.
-
-Errors: 404 `user_not_found`, 409 `self`, 400 `invalid_role`, 409
-`last_admin` (the only admin cannot be demoted), 409 `role_managed` (the
-provider sets this user's role), 409 `no_password` (reset of a single
-sign-on account), 403 `reauth_required`.
-
-**`DELETE /users/{id}`**: the account with its sessions, passkeys and API
-tokens; its consoles and event streams end at once. The audit log keeps its
-records. Errors: 404 `user_not_found`, 409 `self`, 409 `last_admin`, 403
-`reauth_required`.
-
-**`GET /users/{id}/sessions`**: live sessions, most recently active first.
-
-```json
-[{"id": "3f9a0c1d2e4b5a69", "created_at": "…", "last_seen_at": "…", "expires_at": "…",
-  "ip": "100.64.0.7", "user_agent": "Mozilla/5.0 …", "kiosk": false, "current": false}]
-```
-
-`id` is the first 8 bytes of the session's hash in hex; `current` marks the
-caller's own session. Errors: 404 `user_not_found`.
-
-**`DELETE /users/{id}/sessions`** signs the user out everywhere (your own:
-every session but the current one). **`DELETE /users/{id}/sessions/{sid}`**
-ends one session. Both close the sessions' consoles and the user's event
-streams (other sessions reconnect). Errors: 404 `user_not_found`, 404
-`session_not_found`, 409 `current_session` (use `POST /auth/logout`).
-
-## Single sign-on (OIDC)
-
-Off unless `--oidc-issuer` is set (flags in the README). When on,
-`GET /auth/state` carries `"oidc": {"name": "Authentik"}` and the login page
-shows "Sign in with Authentik". Both routes are browser navigations (not
-`fetch`), role `anyone`; they answer with redirects, also for errors.
-
-| Route | Success |
-|---|---|
-| `GET /auth/oidc/start?next=<path>[&reauth=1]` | 302 to the provider |
-| `GET /auth/oidc/callback?code=&state=` | 302 to `next` (a sign-in) or `next?reauth=ok` |
-
-The flow is the authorization code flow with **PKCE** (S256), a random
-`state` that is also set in the cookie `rackoon_oidc` (`HttpOnly`,
-`SameSite=Lax`, `Path=/api/v1/auth/oidc`, 10 minutes; the callback needs
-both to match, and a state works once) and a `nonce` checked in the ID
-token. The ID token's signature, issuer, audience (the client ID) and
-expiry are verified (go-oidc). The redirect URL is
-`<public URL>/api/v1/auth/oidc/callback`; register it at the provider.
-`next` must be a path on this site (else `/`). Without `--oidc-issuer`
-both routes answer 404 `not_found`.
-
-**Accounts.** The account is found by the provider's subject (`iss` and
-`sub`). At the first sign-in, an account an admin created with
-`source: "oidc"` is linked when its name equals the username claim
-(`--oidc-username-claim`, default `preferred_username`; with `email`,
-`email_verified: false` is refused). Password accounts are never linked.
-Unknown users are refused unless `--oidc-auto-create` is on (then created
-as viewer, or with the mapped role). With `--oidc-role-claim` (e.g.
-`groups`) the role follows `--oidc-role-map` at every sign-in (the highest
-match; `*` matches everyone; no match refuses the sign-in); a change that
-would demote the last admin refuses the sign-in instead.
-
-**Re-authentication** (`reauth=1`, a signed-in single sign-on account):
-the provider is asked for a fresh sign-in (`prompt=login`, `max_age=0`);
-the ID token's `auth_time` must be at most 5 minutes old and its subject
-the session's account. Success marks the session re-authenticated and
-returns to `next?reauth=ok`; the change is then made again.
-
-**Failures** return to `/login?oidc_error=<code>` (a re-authentication:
-`next?reauth=<code>`) and are audited as `auth.login` (or `auth.reauth`)
-with outcome `denied`:
-
-| Code | Meaning |
-|---|---|
-| `denied` | The provider returned an error (the user cancelled, no access) |
-| `expired` | No or a mismatched state cookie, or older than 10 minutes, or used before |
-| `unavailable` | The provider's discovery document could not be fetched (retried after 10 s) |
-| `failed` | The code exchange failed, or no `id_token` |
-| `invalid_token` | The ID token failed verification (signature, issuer, audience, expiry) |
-| `invalid_nonce` | The nonce does not match |
-| `not_registered` | No account and no auto-create |
-| `invalid_username` | Auto-create with a name Rackoon cannot use |
-| `username_taken` | Auto-create, but the name belongs to another account |
-| `unverified_email` | The username claim is `email` and it is not verified |
-| `no_role` | The role claim matches no mapping |
-| `last_admin` | The mapped role would demote the last admin |
-| `rate_limited` | Too many starts from this address |
-| `not_sso` | `reauth=1` without a signed-in single sign-on account |
-| `stale`, `wrong_account` | Re-authentication: `auth_time` too old, or another account |
-
 ## Prometheus metrics
 
 **`GET /metrics`** (outside `/api/v1`): the latest values in the Prometheus
 text format 0.0.4 (`Content-Type: text/plain; version=0.0.4`), gzipped
-when accepted. Authentication is an API token only, any role:
-`Authorization: Bearer rk_…`; a session cookie is not accepted, and without
-a valid token the answer is 401 problem+json with
-`WWW-Authenticate: Bearer realm="rackoon"`. Kiosk links are not tokens here.
+when accepted. Authentication is the service token:
+`Authorization: Bearer <service token>`; without it the answer is 401
+problem+json with `WWW-Authenticate: Bearer realm="rackoon"`.
 
 ```yaml
 # prometheus.yml
 scrape_configs:
   - job_name: rackoon
     scheme: https
-    authorization: {credentials_file: /etc/prometheus/rackoon-token}
-    static_configs: [{targets: ["rackoon.example.ts.net"]}]
+    authorization: {credentials_file: /etc/prometheus/hosts-service-token}
+    static_configs: [{targets: ["hosts.example.com"]}]
 ```
 
 Every metric is a gauge. Values come from each server's latest report and

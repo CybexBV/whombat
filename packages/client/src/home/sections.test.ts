@@ -1,19 +1,15 @@
-import type { ChangeEntry, ChatSummary, HomeChat, NeedsYouItem, ThingSummary, Widget } from '@whombat/core';
+import type { ChangeEntry, HomeChat, NeedsYouItem, ThingSummary, Widget } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { changeBy, doneRows, UNDO_REQUEST_HOLD_MS, undoOutcome } from './changes';
-import { allChatRows } from './chats';
 import { homeStatusLine, statusText } from './greeting';
 import {
   connectedLine,
-  factPhrase,
   type HomeInput,
   type HomeSection,
   homeSection,
   homeSections,
   homeThingRows,
-  homeWebSlots,
   notAnswering,
-  thingsLine,
   usedPhrase,
   usedShort,
 } from './sections';
@@ -108,36 +104,6 @@ describe('the status line (HR-21)', () => {
   });
 });
 
-describe('all chats (AP-2215)', () => {
-  it('lists every chat but the archived ones, newest first, the default one by the assistant’s name', () => {
-    const summary = (id: string, lastAt: string | null, over: Partial<ChatSummary> = {}): ChatSummary => ({
-      id,
-      title: `Chat ${id}`,
-      lastAt,
-      unread: 0,
-      default: false,
-      ...over,
-    });
-    const rows = allChatRows(
-      [
-        summary('a', local(25, '09:00')),
-        summary('dm', local(26, '11:00'), { title: 'Neo', default: true, unread: 2 }),
-        summary('gone', local(26, '12:00'), { archivedAt: local(26, '12:30') }),
-        summary('b', null),
-      ],
-      NOW,
-      TZ,
-      'Neo',
-    );
-    expect(rows.map((r) => [r.id, r.when, r.unread])).toEqual([
-      ['dm', '11:00', 2],
-      ['a', 'Fri', 0],
-      ['b', '', 0],
-    ]);
-    expect(rows[0]?.title).toBe('Your chat with Neo');
-  });
-});
-
 describe('your things (HR-23, AP-2208, AP-2270)', () => {
   it('says when a connection was last used', () => {
     expect(usedPhrase(local(26, '09:00'), NOW, TZ)).toBe('used today');
@@ -229,14 +195,6 @@ describe('your things (HR-23, AP-2208, AP-2270)', () => {
     expect(offline).toMatchObject({ state: 'Offline', line: 'Daikin Altherma · used yesterday' });
   });
 
-  it('heads the list with how many work and what isn’t fine', () => {
-    const of = (...statuses: ThingSummary['status'][]) => statuses.map((status) => ({ status }));
-    expect(thingsLine([])).toBe('');
-    expect(thingsLine(of('ok', 'ok', 'unknown', 'learning'))).toBe('3 working · 1 learning');
-    expect(thingsLine(of('ok', 'warn', 'warn', 'offline'))).toBe('1 working · 2 need a look · 1 offline');
-    expect(thingsLine(of('warn', 'bad'))).toBe('1 needs a look · 1 with a problem');
-  });
-
   it('marks a thing down because of something else as not answering, unless it is kept quiet', () => {
     const cause = { thing: 'server:pve-02', name: 'pve-02', words: 'Not answering while pve-02 is down' };
     const later = new Date(NOW.getTime() + 60 * 60_000).toISOString();
@@ -254,12 +212,6 @@ describe('your things (HR-23, AP-2208, AP-2270)', () => {
       TZ,
     );
     expect(row).toMatchObject({ level: 'connected', notAnswering: true });
-  });
-
-  it('turns a figure into a phrase of a line', () => {
-    expect(factPhrase({ label: 'Room', value: '21.0', unit: '°C' })).toBe('21.0 °C');
-    expect(factPhrase({ label: 'Devices', value: '38' })).toBe('38 devices');
-    expect(factPhrase({ label: 'Alarm', value: 'armed' })).toBe('alarm armed');
   });
 });
 
@@ -319,29 +271,5 @@ describe('changes on a thing’s page (HR-05, HR-08, AP-2209)', () => {
     expect(changeBy({ kind: 'whombat', id: 'prn_neo', name: 'Neo' }, 'prn_john')).toBeNull();
     const rows = doneRows([change('chg_1', { actor: me })], NOW, TZ, { viewerId: 'prn_john' });
     expect(rows[0]?.by).toBe('You');
-  });
-});
-
-describe('the web’s grid (HR-20, AP-2273)', () => {
-  const sections = (over: Partial<HomeInput>, servers = true) =>
-    homeSections(overview(over), { ...web, servers });
-  const places = (slots: ReturnType<typeof homeWebSlots>) => slots.map((s) => `${s.key}:${s.place}`);
-  const item = { id: 'ny_1', ref: { kind: 'alert', id: 'a' }, actions: [], at: local(26, '10:00') } as never;
-  const widget = (id: string) => ({ id }) as Widget;
-
-  it('puts every section across the width and the panels two by two', () => {
-    expect(
-      places(homeWebSlots(sections({ needsYou: [item], widgets: [widget('w1'), widget('w2')] }))),
-    ).toEqual(['needsYou:full', 'servers:full', 'things:full', 'panel:w1:half', 'panel:w2:half']);
-  });
-
-  it('gives a last panel without a partner the whole width', () => {
-    expect(places(homeWebSlots(sections({ widgets: [widget('w1')] }, false)))).toEqual([
-      'things:full',
-      'panel:w1:full',
-    ]);
-    expect(
-      places(homeWebSlots(sections({ widgets: [widget('w1'), widget('w2'), widget('w3')] }, false))).slice(1),
-    ).toEqual(['panel:w1:half', 'panel:w2:half', 'panel:w3:full']);
   });
 });

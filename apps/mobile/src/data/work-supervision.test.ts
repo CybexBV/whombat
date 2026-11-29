@@ -9,7 +9,7 @@ import { bootstrap, SEED_NOW, SEED_TIME_ZONE } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 import { appUrlForPath, LINKING_SCREENS, routeForLink, stripLinkedActionParams } from '../navigation/routes';
 import { worldContext } from '../test/world';
-import { ACTIVITY_TRUNCATED_TEXT, activityRow, activitySection } from './activity';
+import { activityRow, activitySection, activityTruncatedText } from './activity';
 import { cardSummary } from './messages';
 import {
   openWorkRoute,
@@ -269,7 +269,7 @@ describe('run activity', () => {
     });
     const running = model.entries[5];
     expect(running?.type === 'row' ? running.row.dot : null).toBe('live');
-    expect(ACTIVITY_TRUNCATED_TEXT).toBe('Shortened to fit · the rest isn’t kept.');
+    expect(activityTruncatedText()).toBe('Shortened to fit · the rest isn’t kept.');
   });
 
   it('shows nothing for a turn with no steps yet', async () => {

@@ -4,6 +4,7 @@ import { approvalCardWords } from '@whombat/core/approvals';
 import { useCallback, useSyncExternalStore } from 'react';
 import { useNavigateHref } from '../../app/routing/navigation';
 import { useToast } from '../../components/Toast';
+import { liveT } from '../../i18n/live';
 import { useLocaleWords } from '../../i18n/words';
 
 /*
@@ -59,11 +60,11 @@ export function useAskToCheck(burrow: string, title: string, onStarted?: () => v
   const onCheck = useCallback(() => {
     void start.mutateAsync({ text: APPROVAL_CARD_WORDS.checkText(title) }).then(
       (result) => {
-        if (result.status !== 'ok') return toast.show('That didn’t work. Try again in a moment.');
+        if (result.status !== 'ok') return toast.show(liveT('actionText.failed'));
         onStarted?.();
         navigateHref(startedChatPath(result.data));
       },
-      () => toast.show('That didn’t work. Try again in a moment.'),
+      () => toast.show(liveT('actionText.failed')),
     );
   }, [start, title, toast, navigateHref, onStarted, APPROVAL_CARD_WORDS.checkText]);
   return { checkLabel: APPROVAL_CARD_WORDS.check(words.name), onCheck };

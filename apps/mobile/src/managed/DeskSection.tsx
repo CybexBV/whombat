@@ -29,14 +29,11 @@ import {
   deskNeedsNewLetters,
   deskPairProblem,
   deskPinProblem,
-  deskSectionShown,
   deskSectionView,
-  deskSwitchView,
   deskText,
   formatDeskPinInput,
 } from '@whombat/client/desk';
-import { type DeskActions, useDesk, useDeskClock, useDeskListen } from '@whombat/client/desk/react';
-import { deskWords } from '@whombat/core/domain';
+import { type DeskActions, useDeskClock, useDeskListen } from '@whombat/client/desk/react';
 import { type ReactNode, useState } from 'react';
 import { Alert, ScrollView, Switch, View } from 'react-native';
 import { useBurrowBase } from '../data/BurrowProvider';
@@ -53,7 +50,7 @@ import { switchColors } from '../ui/switchColors';
 import { Touchable } from '../ui/Touchable';
 import { useVoicePlayer } from '../ui/VoicePlayer';
 import { LettersField } from './screens';
-import { Card, ErrorLine, Field, LinkRow } from './ui';
+import { Card, ErrorLine, Field } from './ui';
 
 /** Something didn't go through: why, in the shared words. */
 export function useDeskFailure() {
@@ -71,24 +68,6 @@ function useDeskView(screen: DeskScreen) {
     view: deskSectionView(screen, { locale: rawLocale, assistant, timeZone, now: Date.now() }),
     assistant,
   };
-}
-
-/**
- * SCREEN on This Whombat (desk-display-android.md AP-5861): one row that opens Settings → Screen, with the screen line
- * under it; where the box has a screen or one is paired. The unlock request stays on the Overview's top.
- */
-export function DeskSettingsRow({ api, onOpen }: { api: DeskApi | null; onOpen: () => void }) {
-  const { rawLocale } = useI18n();
-  const desk = useDesk(api);
-  const screen = desk.data;
-  if (!api || !screen || !deskSectionShown(screen)) return null;
-  const line = deskSwitchView(screen, rawLocale).line;
-  const title = deskWords(rawLocale).settings.openScreen;
-  return (
-    <Card label={deskText(rawLocale).section}>
-      <LinkRow first title={title} meta={line} label={`${title}, ${line}`} onPress={onOpen} />
-    </Card>
-  );
 }
 
 /**

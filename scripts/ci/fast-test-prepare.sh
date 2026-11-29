@@ -4,7 +4,7 @@
 #   scripts/ci/fast-test-prepare.sh              what every run needs: pnpm and the workspace's packages
 #   scripts/ci/fast-test-prepare.sh go           Go, for a step that runs Go
 #   scripts/ci/fast-test-prepare.sh appliance    Go, jq, dbus-daemon and the packages of the harness and the console page
-#   scripts/ci/fast-test-prepare.sh hosts        Go and the packages of the hosts service's web UI
+#   scripts/ci/fast-test-prepare.sh hosts        Go and make for the hosts service
 #
 # Only the first runs before every command. A step that needs more asks for it itself (scripts/ci/full.sh, the
 # hosts-hub step), so a run that touches neither folder pays nothing for them. Everything here can run twice.
@@ -56,7 +56,6 @@ case ${1:-} in
   hosts)
     go_toolchain
     packages make
-    pnpm --dir hosts/web install --frozen-lockfile --store-dir /cache/pnpm
     ;;
   *) echo "fast-test-prepare: unknown part $1 (go, appliance or hosts)" >&2; exit 2 ;;
 esac

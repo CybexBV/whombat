@@ -8,9 +8,9 @@ import (
 	"rackoon/internal/proto"
 )
 
-// The assistant's streams (docs/ASSIST.md): a few read-only checks with
-// output made up from the fake host, and commands that only echo, so the
-// assistant can be tried against a simulated fleet.
+// The diagnose and exec streams: a few read-only checks with output made
+// up from the fake host, and commands that only echo, so Whombat's tools
+// can be tried against a simulated fleet.
 
 var simChecks = []proto.DiagnoseCheck{
 	{Name: "system", Description: "Kernel, uptime, OS release, memory and file systems"},

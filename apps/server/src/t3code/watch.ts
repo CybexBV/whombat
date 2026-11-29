@@ -53,6 +53,7 @@ import {
   delegations,
   delegationTasks,
   type T3WatchRow,
+  t3WatchColumns,
   t3Watches,
 } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
@@ -291,12 +292,11 @@ export class T3Watcher {
         .where(and(eq(t3Watches.state, 'idle'), lt(t3Watches.armedAt, new Date(now - KEEP_DAYS * DAY)))),
     );
     const rows = await db
-      .select({ watch: t3Watches, connection: catalogConnections })
+      .select({ watch: t3WatchColumns, connection: catalogConnections })
       .from(t3Watches)
       .innerJoin(catalogConnections, eq(catalogConnections.id, t3Watches.connectionId))
       .where(and(eq(t3Watches.state, 'watching'), eq(catalogConnections.status, 'active')))
-      // The ones read longest ago first (new and re-armed ones have not been read), so every thread gets its turn
-      // however many are watched.
+      // Read longest ago first (new and re-armed ones never were): every thread gets its turn, however many there are.
       .orderBy(sql`${t3Watches.checkedAt} asc nulls first`, asc(t3Watches.armedAt))
       .limit(T3_WATCH_PER_PASS);
     let next = 0;
@@ -344,7 +344,7 @@ export class T3Watcher {
     const { db } = this.services;
     if (this.#held.size >= HELD_WAITS) return;
     const rows = await db
-      .select({ watch: t3Watches, connection: catalogConnections })
+      .select({ watch: t3WatchColumns, connection: catalogConnections })
       .from(t3Watches)
       .innerJoin(catalogConnections, eq(catalogConnections.id, t3Watches.connectionId))
       .where(
@@ -381,7 +381,7 @@ export class T3Watcher {
       }).then(waitOf, () => null);
       if (!waited || !this.#holds) return;
       const [now] = await services.db
-        .select({ watch: t3Watches, connection: catalogConnections })
+        .select({ watch: t3WatchColumns, connection: catalogConnections })
         .from(t3Watches)
         .innerJoin(catalogConnections, eq(catalogConnections.id, t3Watches.connectionId))
         .where(and(pk, eq(t3Watches.state, 'watching')));
@@ -407,7 +407,7 @@ export class T3Watcher {
     if (!services.github.adapter) return;
     const now = services.clock();
     const rows = await db
-      .select()
+      .select(t3WatchColumns)
       .from(t3Watches)
       .where(
         and(
@@ -437,7 +437,7 @@ export class T3Watcher {
               sameProgress(watch.progress),
             ),
           )
-          .returning(),
+          .returning(t3WatchColumns),
       );
       if (after && JSON.stringify(handoffOf(after, services.clock())) !== before)
         await publishHandoffs(services, after.burrowId, after.conversationId);
@@ -466,11 +466,11 @@ export class T3Watcher {
     try {
       await this.#check(watched);
     } finally {
-      let [after] = await this.services.db.select().from(t3Watches).where(pk);
+      let [after] = await this.services.db.select(t3WatchColumns).from(t3Watches).where(pk);
       // Read or not, it goes to the back of the line: a thread that can't be read keeps no other waiting.
       if (after && (!after.checkedAt || after.checkedAt < started))
         [after] = await dbWrite(this.services.db, (w) =>
-          w.update(t3Watches).set({ checkedAt: started }).where(pk).returning(),
+          w.update(t3Watches).set({ checkedAt: started }).where(pk).returning(t3WatchColumns),
         );
       const moved = after && JSON.stringify(handoffOf(after, this.services.clock())) !== before;
       if (after && moved) await publishHandoffs(this.services, after.burrowId, after.conversationId);
@@ -1355,7 +1355,7 @@ export class T3Watcher {
     const { services } = this;
     const due = new Date(services.clock().getTime() - this.#lookMs).toISOString();
     const rows = await services.db
-      .select({ watch: t3Watches, connection: catalogConnections })
+      .select({ watch: t3WatchColumns, connection: catalogConnections })
       .from(t3Watches)
       .innerJoin(catalogConnections, eq(catalogConnections.id, t3Watches.connectionId))
       .where(

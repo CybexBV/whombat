@@ -97,12 +97,6 @@ export function inAny(address: string, list: readonly string[]): boolean {
   return n !== null && contains(n, list);
 }
 
-/** True for a public IPv4 address (not in `SPECIAL_V4`). */
-export function isPublicV4(address: string): boolean {
-  const n = ipv4ToNumber(address);
-  return n !== null && !contains(n, SPECIAL_V4);
-}
-
 /** An opening a person approved for a production server (AC-11): an address, one port or every port but 25. */
 export const Opening = z.object({
   address: z.string().max(60),

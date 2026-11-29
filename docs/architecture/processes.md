@@ -72,7 +72,7 @@ release's commit carries the release's id as a tag.
 | `scripts/package` | `@whombat/package` | `pnpm bundle:runtime`: the appliance's reproducible, signed runtime bundle per architecture. |
 | `tools/visual` | | The visual reference harness (`ref:shot`, `visual:diff`). |
 | `appliance/` | (Go, Nix) | The appliance: `flake.nix` and the NixOS image, the manager and the update helper, backup, the console, the release tools, the integration harness (`appliance/harness`, a pnpm project of its own) and the VM tests. Its own guide is `appliance/CLAUDE.md`. |
-| `hosts/` | (Go) | The hosts service: the hub (`whombat-hosts`), the agents on monitored servers, Whombat Helper for macOS, and the hub's own web UI (`hosts/web`, a pnpm project of its own). Its own guide is `hosts/CLAUDE.md`. |
+| `hosts/` | (Go) | The hosts service: the hub (`whombat-hosts`), the agents on monitored servers and Whombat Helper for macOS. The hub has no screens of its own: Whombat's server is its only client. Its own guide is `hosts/CLAUDE.md`. |
 
 - **Releases for other repositories**: `pnpm contracts:release` makes the contracts' tarballs and Go archive (tag
   `contracts-v<version>`) that control and the relay vendor; `pnpm app:release` makes the app's release (tag
@@ -88,7 +88,8 @@ The Drizzle schema (`db/schema/`) is the source. Migrations are drizzle-kit SQL 
 `0000_baseline`; each has an entry in `migrations/compat.json` with its class (`expand`, `backfill`, `contract`,
 `incompatible`) and the oldest build that may still read and write the database after it. A migration's schema
 version is the folder's `schemaBase` (in `compat.json`, 0 when absent) plus its position. A new migration is
-`pnpm --filter @whombat/server db:generate` plus that entry. What only SQL says (the append-only triggers on `events` and `appliance_events`,
+`pnpm --filter @whombat/server db:generate` plus that entry. Dropping a table or column that no runtime still in the
+field reads or writes is `expand`; `contract` is for removing what older code still uses. A column kept only until its drop is left out of every whole-row read, `returning` and insert (`withoutLeftovers` in `db/schema/common.ts`), so a box rolled back to this runtime after the drop still works. What only SQL says (the append-only triggers on `events` and `appliance_events`,
 a few index details) lives in the migrations.
 
 The baseline stands for the 76 migrations of the chain before it, so `schemaBase` is 76 and the baseline is version 77:

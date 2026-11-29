@@ -55,7 +55,7 @@ import { ReplyText } from './ReplyFold';
 import { CARD_BUTTON } from './replyFocus';
 import styles from './ThreadView.module.css';
 import { useFileDrop } from './useFileDrop';
-import { SCROLL_TO_END, useThreadScroll } from './useThreadScroll';
+import { SCROLL_WORDS, useThreadScroll } from './useThreadScroll';
 
 const NO_PRINCIPALS: readonly Principal[] = [];
 
@@ -170,7 +170,7 @@ function NewLine() {
 }
 
 export function threadBackLabel(where: string): string {
-  return `Back to ${where}`;
+  return liveT('actionText.backTo', { where });
 }
 
 export interface ThreadViewProps {
@@ -361,7 +361,7 @@ export function ThreadView({
   newFrom = null,
   rootCard = false,
 }: ThreadViewProps) {
-  const { t } = useWebI18n();
+  const { t, tag } = useWebI18n();
   const focus = layout === 'focus';
   const replies = Math.max(messages[0]?.replyCount ?? 0, messages.length - 1);
   const listRef = useRef<HTMLDivElement>(null);
@@ -405,7 +405,7 @@ export function ThreadView({
     return null;
   }, [typing, messages, folded]);
   // Before a reply that ran on something else than the previous one, a quiet divider (chat-runtime.md CR-07, AP-2696).
-  const switches = useMemo(() => ranOnSwitches(messages.slice(1)), [messages]);
+  const switches = useMemo(() => ranOnSwitches(messages.slice(1), tag), [messages, tag]);
   // A long thread lets off-screen replies skip their layout and paint (WX-02).
   const skipRows = messages.length >= SKIP_ROWS_FROM;
   // Files dropped on the pane attach to the reply (WX-04).
@@ -773,7 +773,7 @@ export function ThreadView({
         </div>
         {scroll.away && !status && (
           <button type="button" className={styles.toEnd} onClick={scroll.toEnd} data-thread-to-end="">
-            {SCROLL_TO_END}
+            {SCROLL_WORDS.toEnd}
             <Icon name="toEnd" size={14} />
           </button>
         )}

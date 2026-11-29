@@ -111,9 +111,6 @@ export function hardwareText(locale?: string | null) {
 
 export type HardwareText = ReturnType<typeof hardwareText>;
 
-/** HARDWARE's words in English. */
-export const HARDWARE_TEXT: HardwareText = hardwareText('en');
-
 /* The section ----------------------------------------------------------------------------------------------------- */
 
 /** One device as a compact row: its name, what it is and does, and its driver (or “No driver”). */

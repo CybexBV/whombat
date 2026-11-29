@@ -31,21 +31,22 @@ import {
   type RanOn,
 } from '@whombat/core/domain';
 import {
-  CHAT_PROVIDER_LABELS,
-  CHAT_RUNTIME_COPY,
   chatModelLabel,
+  chatProviderLabels,
   chatRuntimeChip,
+  chatRuntimeCopy,
   chatUsageLine,
-  EFFORT_LABELS,
   effortLabel,
+  effortLabels,
   fastNoneText,
   fastSkippedText,
-  MODEL_EFFORT_COPY,
+  modelEffortCopy,
   modelSkippedText,
   ranOnText,
-  runSwitchText,
+  runSwitchWords,
 } from '@whombat/core/text';
 import { ApiError } from '../http/errors';
+import { clientTranslator } from '../i18n/catalog';
 
 /**
  * Whether the composer shows the button (CR-01, CR-11): the Chat room (not Feedback or other rooms), and an assistant on
@@ -196,10 +197,14 @@ export function chatStartRuntime(
  * A choice in words (CR-01): “Opus · Automatic”, “GPT-6.1 Sol · High”; a model on the network by its name alone, since
  * it takes no effort (“Llama on the NAS”, AP-5002).
  */
-function choiceLabel(runtime: ChatRuntime, models: readonly ProviderModel[] | null | undefined): string {
+function choiceLabel(
+  runtime: ChatRuntime,
+  models: readonly ProviderModel[] | null | undefined,
+  locale?: string | null,
+): string {
   return runtime.provider === 'local'
-    ? chatModelLabel(models, runtime.model)
-    : chatRuntimeChip(runtime, models).label;
+    ? chatModelLabel(models, runtime.model, locale)
+    : chatRuntimeChip(runtime, models, locale).label;
 }
 
 export interface ChatRuntimeButton {
@@ -228,22 +233,26 @@ export function chatNoAi(view: Pick<ChatRuntimeView, 'providers'>): boolean {
   return view.providers.length > 0 && view.providers.every((p) => !p.ready);
 }
 
-/** The composer's button (CR-01): the provider's mark, the model's label, “· <effort>” and a bolt with fast replies on. */
+/**
+ * The composer's button (CR-01): the provider's mark, the model's label, “· <effort>” and a bolt with fast replies on;
+ * in a locale (English when none is given), as every word of the button and its popover.
+ */
 export function chatRuntimeButton(
   view: Pick<ChatRuntimeView, 'providers' | 'assistantName'>,
   runtime: ChatRuntime,
+  locale?: string | null,
 ): ChatRuntimeButton {
   const models = chatModelsOf(view, runtime.provider);
-  const chip = chatRuntimeChip(runtime, models);
+  const chip = chatRuntimeChip(runtime, models, locale);
   const local = runtime.provider === 'local';
   return {
     provider: runtime.provider,
-    providerLabel: CHAT_PROVIDER_LABELS[runtime.provider],
-    model: chatModelLabel(models, runtime.model),
-    effort: local ? '' : effortLabel(runtime.effort),
-    label: choiceLabel(runtime, models),
+    providerLabel: chatProviderLabels(locale)[runtime.provider],
+    model: chatModelLabel(models, runtime.model, locale),
+    effort: local ? '' : effortLabel(runtime.effort, locale),
+    label: choiceLabel(runtime, models, locale),
     fast: !local && chip.fast,
-    ariaLabel: CHAT_RUNTIME_COPY.buttonLabel(view.assistantName),
+    ariaLabel: chatRuntimeCopy(locale).buttonLabel(view.assistantName),
     noAi: chatNoAi(view),
   };
 }
@@ -252,8 +261,12 @@ export function chatRuntimeButton(
  * What the composer's icon says without opening it (AP-2960, AP-2961): “Opus · Automatic”, “GPT-6.1 Sol · High · Fast
  * replies”, and after it the scope when given (the phone's long press: “Opus · Automatic · For this thread”).
  */
-export function chatRuntimeLine(button: Pick<ChatRuntimeButton, 'label' | 'fast'>, scope?: string): string {
-  return [button.label, button.fast ? CHAT_RUNTIME_COPY.fast : null, scope ?? null]
+export function chatRuntimeLine(
+  button: Pick<ChatRuntimeButton, 'label' | 'fast'>,
+  scope?: string,
+  locale?: string | null,
+): string {
+  return [button.label, button.fast ? chatRuntimeCopy(locale).fast : null, scope ?? null]
     .filter((part): part is string => !!part)
     .join(' · ');
 }
@@ -278,12 +291,14 @@ export function chatProviderSegments(
   view: Pick<ChatRuntimeView, 'providers'>,
   runtime: ChatRuntime,
   inThread = false,
+  locale?: string | null,
 ): ChatProviderSegment[] {
+  const labels = chatProviderLabels(locale);
   if (inThread)
     return [
       {
         provider: runtime.provider,
-        label: CHAT_PROVIDER_LABELS[runtime.provider],
+        label: labels[runtime.provider],
         ready: chatProviderOf(view, runtime.provider)?.ready ?? false,
         picked: true,
       },
@@ -293,7 +308,7 @@ export function chatProviderSegments(
   );
   return shown.map((provider) => ({
     provider,
-    label: CHAT_PROVIDER_LABELS[provider],
+    label: labels[provider],
     ready: chatProviderOf(view, provider)?.ready ?? false,
     picked: runtime.provider === provider,
   }));
@@ -306,18 +321,20 @@ export function chatProviderSegments(
 export function chatProviderHints(
   view: Pick<ChatRuntimeView, 'providers'>,
   only?: ChatProvider,
+  locale?: string | null,
 ): {
   usage: string | null;
   notSetUp: { provider: ChatProvider; text: string }[];
 } {
   const segments = only
-    ? chatProviderSegments(view, { provider: only }, true)
-    : chatProviderSegments(view, { provider: 'claude' });
+    ? chatProviderSegments(view, { provider: only }, true, locale)
+    : chatProviderSegments(view, { provider: 'claude' }, false, locale);
+  const copy = chatRuntimeCopy(locale);
   return {
-    usage: chatUsageLine(only ? view.providers.filter((p) => p.provider === only) : view.providers),
+    usage: chatUsageLine(only ? view.providers.filter((p) => p.provider === only) : view.providers, locale),
     notSetUp: segments
       .filter((s) => !s.ready)
-      .map((s) => ({ provider: s.provider, text: CHAT_RUNTIME_COPY.notSetUp(s.label) })),
+      .map((s) => ({ provider: s.provider, text: copy.notSetUp(s.label) })),
   };
 }
 
@@ -345,6 +362,7 @@ export function chatModelRows(
   models: readonly ProviderModel[] | null | undefined,
   picked: string | null | undefined,
   open = false,
+  locale?: string | null,
 ): { rows: ChatModelRow[]; more: number } {
   const current = modelOf(models, picked);
   const all: ChatModelRow[] = (models ?? []).map((m) => ({
@@ -357,7 +375,7 @@ export function chatModelRows(
   if (!current)
     all.push({
       id: picked ?? null,
-      label: chatModelLabel(models, picked),
+      label: chatModelLabel(models, picked, locale),
       description: null,
       isDefault: !picked,
       picked: true,
@@ -371,15 +389,17 @@ export function chatModelRows(
 export function chatEffortChoices(
   models: readonly ProviderModel[] | null | undefined,
   runtime: ChatRuntime,
+  locale?: string | null,
 ): { value: AgentEffort | null; label: string; picked: boolean }[] {
   const efforts = effortsFor(models?.length ? models : null, runtime.model);
   const current = runtime.effort ?? null;
   if (efforts.length === 0 && !current) return [];
+  const labels = effortLabels(locale);
   return [
-    { value: null, label: MODEL_EFFORT_COPY.automatic, picked: current === null },
+    { value: null, label: modelEffortCopy(locale).automatic, picked: current === null },
     ...AGENT_EFFORTS.filter((e) => efforts.includes(e) || e === current).map((e) => ({
       value: e,
-      label: EFFORT_LABELS[e],
+      label: labels[e],
       picked: e === current,
     })),
   ];
@@ -410,31 +430,33 @@ export function chatFastRow(
   provider: Pick<ChatRuntimeProvider, 'models' | 'fastBlocked'> | null | undefined,
   runtime: ChatRuntime,
   thread?: ChatThreadState | null,
+  locale?: string | null,
 ): ChatFastRow {
   const models = provider?.models ?? [];
   // Local's models have no fast replies (CT-1173).
   if (runtime.provider === 'local' || !models.some((m) => m.fast)) return { kind: 'hidden' };
-  const title = CHAT_RUNTIME_COPY.fast;
-  if (provider?.fastBlocked === 'gateway')
-    return { kind: 'blocked', title, text: CHAT_RUNTIME_COPY.fastGateway };
+  const copy = chatRuntimeCopy(locale);
+  const title = copy.fast;
+  if (provider?.fastBlocked === 'gateway') return { kind: 'blocked', title, text: copy.fastGateway };
   const model = modelOf(models, runtime.model);
-  if (model && !model.fast) return { kind: 'none', title, text: fastNoneText(models, runtime.model) };
+  if (model && !model.fast) return { kind: 'none', title, text: fastNoneText(models, runtime.model, locale) };
   const note =
     runtime.provider === 'claude' && thread && thread.replies > 0 && !thread.lastFast
-      ? CHAT_RUNTIME_COPY.fastMidThread
+      ? copy.fastMidThread
       : null;
   return {
     kind: 'offered',
     title,
-    text: CHAT_RUNTIME_COPY.fastHint[runtime.provider],
+    text: copy.fastHint[runtime.provider],
     on: chatFastOn(runtime, models),
     note,
   };
 }
 
 /** The footer's scope (CR-01): “For this thread” in a thread, “For your next question” in the top-level box. */
-export function chatRuntimeScope(inThread: boolean): string {
-  return inThread ? CHAT_RUNTIME_COPY.scopeThread : CHAT_RUNTIME_COPY.scopeNext;
+export function chatRuntimeScope(inThread: boolean, locale?: string | null): string {
+  const copy = chatRuntimeCopy(locale);
+  return inThread ? copy.scopeThread : copy.scopeNext;
 }
 
 /** “Make this <Name>’s default” (CR-03): shown while the choice isn't already the assistant's own. */
@@ -461,10 +483,11 @@ export function chatDefaultBody(runtime: ChatRuntime): AgentModelRuntime {
 export function chatMadeDefaultText(
   view: Pick<ChatRuntimeView, 'assistantName' | 'providers'>,
   runtime: ChatRuntime,
+  locale?: string | null,
 ): string {
-  return CHAT_RUNTIME_COPY.madeDefault(
+  return chatRuntimeCopy(locale).madeDefault(
     view.assistantName,
-    choiceLabel(runtime, chatModelsOf(view, runtime.provider)),
+    choiceLabel(runtime, chatModelsOf(view, runtime.provider), locale),
   );
 }
 
@@ -487,11 +510,14 @@ export function ranOnMarked(view: Pick<ChatRuntimeView, 'providers'> | null | un
   return (view?.providers ?? []).filter((p) => p.ready).length > 1;
 }
 
-/** What answered an assistant's reply (CR-07): the provider's mark and label after the time; null without `ranOn`. */
-export function ranOnMark(message: Pick<Message, 'ranOn'>): RanOnMark | null {
+/**
+ * What answered an assistant's reply (CR-07): the provider's mark and label after the time, in a locale (English when
+ * none is given); null without `ranOn`.
+ */
+export function ranOnMark(message: Pick<Message, 'ranOn'>, locale?: string | null): RanOnMark | null {
   const r = message.ranOn;
   if (!r) return null;
-  return { provider: r.provider, label: CHAT_PROVIDER_LABELS[r.provider], title: ranOnText(r) };
+  return { provider: r.provider, label: chatProviderLabels(locale)[r.provider], title: ranOnText(r, locale) };
 }
 
 /**
@@ -503,15 +529,19 @@ export function ranOnMark(message: Pick<Message, 'ranOn'>): RanOnMark | null {
 export function ranOnNotes(
   ranOn: RanOn | null | undefined,
   models?: readonly ProviderModel[] | null,
+  locale?: string | null,
 ): { kind: 'model' | 'fast'; text: string }[] {
   if (!ranOn) return [];
   const notes: { kind: 'model' | 'fast'; text: string }[] = [];
   if (ranOn.modelSkipped) {
-    const used = ranOn.modelLabel ?? chatModelLabel(models, ranOn.model);
-    notes.push({ kind: 'model', text: modelSkippedText(chatModelLabel(models, ranOn.modelSkipped), used) });
+    const used = ranOn.modelLabel ?? chatModelLabel(models, ranOn.model, locale);
+    notes.push({
+      kind: 'model',
+      text: modelSkippedText(chatModelLabel(models, ranOn.modelSkipped, locale), used, locale),
+    });
   }
   if (ranOn.fastSkipped && ranOn.fastSkipped !== 'busy' && ranOn.fastSkipped !== 'unavailable')
-    notes.push({ kind: 'fast', text: fastSkippedText(ranOn.fastSkipped, ranOn.provider) });
+    notes.push({ kind: 'fast', text: fastSkippedText(ranOn.fastSkipped, ranOn.provider, locale) });
   return notes;
 }
 
@@ -522,20 +552,25 @@ export interface RanOnSwitch {
   provider: ChatProvider;
   /** “Switched to ChatGPT · High effort”. */
   text: string;
+  /** The same line in pieces, what changed first marked `strong` (the divider shows it bold). */
+  parts: readonly { text: string; strong: boolean }[];
 }
 
 /**
  * The dividers of a thread's messages, oldest first (CR-07): before each assistant reply that ran on something else
- * than the previous reply with `ranOn`, `runSwitchText`. Messages without `ranOn` (a person's, an older reply) are
- * passed over.
+ * than the previous reply with `ranOn`, `runSwitchWords`, in a locale (English when none is given). Messages without
+ * `ranOn` (a person's, an older reply) are passed over.
  */
-export function ranOnSwitches(messages: readonly Pick<Message, 'id' | 'ranOn'>[]): Map<string, RanOnSwitch> {
+export function ranOnSwitches(
+  messages: readonly Pick<Message, 'id' | 'ranOn'>[],
+  locale?: string | null,
+): Map<string, RanOnSwitch> {
   const out = new Map<string, RanOnSwitch>();
   let prev: RanOn | null = null;
   for (const m of messages) {
     if (!m.ranOn) continue;
-    const text = runSwitchText(prev, m.ranOn);
-    if (text) out.set(m.id, { messageId: m.id, provider: m.ranOn.provider, text });
+    const words = runSwitchWords(prev, m.ranOn, locale);
+    if (words) out.set(m.id, { messageId: m.id, provider: m.ranOn.provider, ...words });
     prev = m.ranOn;
   }
   return out;
@@ -548,17 +583,16 @@ export function chatThreadState(replies: readonly Pick<Message, 'ranOn'>[]): Cha
 }
 
 /**
- * Words when a thread's choice wasn't saved (the popover puts it back): the Whombat's own for a refusal (a key it needs,
- * a 4xx), else that it didn't go through. Not in the contracts' words yet (app chat-runtime.md AP-2689).
+ * Words when a thread's choice wasn't saved (the popover puts it back), in a locale (English when none is given): the
+ * Whombat's own for a refusal (a key it needs, a 4xx), else that it didn't go through.
  */
-export const CHAT_RUNTIME_NOT_SAVED = 'Couldn’t change that. Try again in a moment.';
-
-export function chatRuntimeRefusalText(outcome: unknown): string {
+export function chatRuntimeRefusalText(outcome: unknown, locale?: string | null): string {
+  const notSaved = clientTranslator(locale).t('chatRuntime.notSaved');
   if (outcome instanceof ApiError)
-    return outcome.status < 500 && outcome.message ? outcome.message : CHAT_RUNTIME_NOT_SAVED;
+    return outcome.status < 500 && outcome.message ? outcome.message : notSaved;
   if (outcome && typeof outcome === 'object' && 'status' in outcome) {
     const o = outcome as { status: unknown; message?: unknown };
     if (o.status === 'blocked' && typeof o.message === 'string' && o.message) return o.message;
   }
-  return CHAT_RUNTIME_NOT_SAVED;
+  return notSaved;
 }

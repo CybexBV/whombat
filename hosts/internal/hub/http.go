@@ -11,7 +11,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -41,12 +40,9 @@ func apiErr(status int, code, detail string) *apiError {
 }
 
 var (
-	errUnauthenticated = apiErr(http.StatusUnauthorized, "unauthenticated", "Sign in to continue.")
+	errUnauthenticated = apiErr(http.StatusUnauthorized, "unauthenticated", "Send the service token.")
 	errForbidden       = apiErr(http.StatusForbidden, "forbidden", "Your role does not allow this.")
-	errCSRF            = apiErr(http.StatusForbidden, "csrf", "Missing or invalid CSRF token.")
 	errNotFound        = apiErr(http.StatusNotFound, "not_found", "Not found.")
-	errKioskReadOnly   = apiErr(http.StatusForbidden, "kiosk_read_only", "This is a read-only kiosk session.")
-	errPasswordChange  = apiErr(http.StatusForbidden, "password_change_required", "Choose a new password first.")
 )
 
 func writeProblem(w http.ResponseWriter, e *apiError) {
@@ -87,7 +83,7 @@ func writeJSON(w http.ResponseWriter, r *http.Request, status int, v any) {
 		etag := `W/"` + hex.EncodeToString(sum[:12]) + `"`
 		w.Header().Set("ETag", etag)
 		w.Header().Set("Cache-Control", "private, no-cache")
-		w.Header().Set("Vary", "Cookie")
+		w.Header().Set("Vary", "Authorization, "+HeaderActor+", "+HeaderRole)
 		if match := r.Header.Get("If-None-Match"); match != "" {
 			for _, m := range strings.Split(match, ",") {
 				if m = strings.TrimSpace(m); m == etag || m == "*" || strings.TrimPrefix(m, "W/") == strings.TrimPrefix(etag, "W/") {
@@ -221,23 +217,11 @@ type unixConnKey struct{}
 // (this machine; the Whombat server, which serves its browsers over HTTPS).
 func overUnixSocket(r *http.Request) bool { return r.Context().Value(unixConnKey{}) != nil }
 
-// requestOrigin is the scheme://host the request was made to.
-func (h *Hub) requestOrigin(r *http.Request) string {
-	if h.cfg.PublicURL != "" {
-		return h.cfg.PublicURL
-	}
-	scheme := "http"
-	if r.TLS != nil || forwardedHTTPS(r) {
-		scheme = "https"
-	}
-	return scheme + "://" + r.Host
-}
-
-// secureTransport reports whether the browser reaches the hub over HTTPS
-// (directly, through a trusted TLS proxy, or a public URL that is https),
-// or from this machine (localhost development).
+// secureTransport reports whether the request reaches the hub over HTTPS
+// (directly or through a trusted TLS proxy), over its Unix socket, or from
+// this machine.
 func (h *Hub) secureTransport(r *http.Request) bool {
-	if r.TLS != nil || forwardedHTTPS(r) || strings.HasPrefix(h.cfg.PublicURL, "https://") || overUnixSocket(r) {
+	if r.TLS != nil || forwardedHTTPS(r) || overUnixSocket(r) {
 		return true
 	}
 	host := r.Host
@@ -253,76 +237,21 @@ func (h *Hub) secureTransport(r *http.Request) bool {
 	return false
 }
 
-// originAllowed checks a browser Origin: the public URL, an allowed origin,
-// or the same host the request was sent to.
-func (h *Hub) originAllowed(r *http.Request, origin string) bool {
-	if origin == "" {
-		return false
-	}
-	u, err := url.Parse(origin)
-	if err != nil || u.Host == "" {
-		return false
-	}
-	o := strings.ToLower(u.Scheme + "://" + u.Host)
-	if h.cfg.PublicURL != "" && o == strings.ToLower(h.cfg.PublicURL) {
-		return true
-	}
-	for _, a := range h.cfg.AllowedOrigins {
-		if o == strings.ToLower(a) {
-			return true
-		}
-	}
-	return strings.EqualFold(u.Host, r.Host)
-}
-
-// securityHeaders sets the headers every UI/API response carries.
+// securityHeaders sets the headers every API response carries: nothing
+// it answers is a page a browser should render, frame or share.
 func (h *Hub) securityHeaders(next http.Handler) http.Handler {
-	csp := h.csp()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hd := w.Header()
-		hd.Set("Content-Security-Policy", csp)
+		hd.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
 		hd.Set("X-Frame-Options", "DENY")
 		hd.Set("X-Content-Type-Options", "nosniff")
 		hd.Set("Referrer-Policy", "no-referrer")
-		hd.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=(), clipboard-read=(self), clipboard-write=(self), fullscreen=(self), publickey-credentials-get=(self), publickey-credentials-create=(self)")
-		hd.Set("Cross-Origin-Opener-Policy", "same-origin")
 		hd.Set("Cross-Origin-Resource-Policy", "same-origin")
-		if r.TLS != nil || strings.HasPrefix(h.cfg.PublicURL, "https://") {
+		if r.TLS != nil {
 			hd.Set("Strict-Transport-Security", "max-age=31536000")
 		}
 		next.ServeHTTP(w, r)
 	})
-}
-
-// csp is the Content-Security-Policy for the Vite SPA: scripts and styles
-// from the hub only (inline style attributes allowed for the charts),
-// images also from blob: (thumbnails) and data:, WebSockets to the hub.
-func (h *Hub) csp() string {
-	connect := "'self'"
-	if h.cfg.PublicURL != "" {
-		if u, err := url.Parse(h.cfg.PublicURL); err == nil {
-			if u.Scheme == "https" {
-				connect += " wss://" + u.Host
-			} else {
-				connect += " ws://" + u.Host + " wss://" + u.Host
-			}
-		}
-	}
-	return strings.Join([]string{
-		"default-src 'self'",
-		"script-src 'self'",
-		"style-src 'self' 'unsafe-inline'",
-		"img-src 'self' blob: data:",
-		"font-src 'self' data:",
-		"connect-src " + connect,
-		"worker-src 'self' blob:",
-		"media-src 'self' blob:",
-		"object-src 'none'",
-		"base-uri 'none'",
-		"form-action 'self'",
-		"frame-ancestors 'none'",
-		"manifest-src 'self'",
-	}, "; ")
 }
 
 type statusRecorder struct {
@@ -372,21 +301,14 @@ func (h *Hub) logRequests(next http.Handler) http.Handler {
 	})
 }
 
-// principal is the authenticated user of a request: a browser session, an
-// API token (token set, session empty) or the Whombat server's service
-// token (service set: the person it acts for, no user row; tokenHsh is the
-// service token's hash).
+// principal is who a request acts for: the Whombat server's service token
+// and the person or agent it names (service; user carries its audit name,
+// role and per-person id, no user row; tokenHsh is the token's hash).
 type principal struct {
 	user     store.User
-	session  store.Session
 	tokenHsh []byte
-	token    *store.APIToken
 	service  *serviceActor
 }
-
-// bearer reports whether the request authenticated with a bearer token
-// (an API token or the service token): no cookies, so no CSRF.
-func (p *principal) bearer() bool { return p != nil && (p.token != nil || p.service != nil) }
 
 // key is the principal's key for per-person limits: the service actor's
 // id, else the user name.
@@ -406,8 +328,8 @@ func (p *principal) rank() int {
 
 type handlerFunc func(w http.ResponseWriter, r *http.Request, p *principal) error
 
-// route wraps a handler with authentication, CSRF and a minimum role
-// ("" = anonymous allowed).
+// route wraps a handler with the service token's authentication and a
+// minimum role ("" = anonymous allowed).
 func (h *Hub) route(minRole string, f handlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, perr := h.authenticateService(r)
@@ -415,44 +337,12 @@ func (h *Hub) route(minRole string, f handlerFunc) http.Handler {
 			writeProblem(w, perr)
 			return
 		}
-		switch {
-		case p != nil:
+		if p != nil {
 			applyClientIP(r)
-		case !h.cfg.Headless: // headless: the service token is the only credential
-			if p = h.authenticateToken(r); p == nil {
-				p = h.authenticate(w, r)
-			}
-		}
-		unsafe := r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions
-		// The Origin check protects browser cookies; the Whombat server
-		// checks its own browsers' origins before it proxies.
-		if unsafe && (p == nil || p.service == nil) {
-			if o := r.Header.Get("Origin"); o != "" && !h.originAllowed(r, o) {
-				writeProblem(w, apiErr(http.StatusForbidden, "bad_origin", "Cross-origin request refused."))
-				return
-			}
 		}
 		if minRole != "" && p == nil {
 			writeProblem(w, errUnauthenticated)
 			return
-		}
-		// Bearer tokens carry no cookies, so CSRF does not apply to them.
-		if unsafe && !p.bearer() && !h.checkCSRF(r, p) {
-			writeProblem(w, errCSRF)
-			return
-		}
-		// Browser sessions: kiosk sessions change nothing, and a temporary
-		// password must be replaced before anything else. The auth
-		// endpoints check these themselves (sign out, the password change).
-		if p != nil && !p.bearer() && !strings.HasPrefix(r.URL.Path, "/api/v1/auth/") {
-			if p.session.Kiosk && unsafe {
-				writeProblem(w, errKioskReadOnly)
-				return
-			}
-			if !p.session.Kiosk && p.user.MustChangePassword {
-				writeProblem(w, errPasswordChange)
-				return
-			}
 		}
 		if minRole != "" && p.rank() < store.RoleRank(minRole) {
 			writeProblem(w, errForbidden)
@@ -526,15 +416,6 @@ func (w *window) take(key string) bool {
 	return c.n <= w.limit
 }
 
-// refund gives back one counted event for key.
-func (w *window) refund(key string) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if c := w.m[key]; c != nil && c.n > 0 {
-		c.n--
-	}
-}
-
 type keyCount struct {
 	key string
 	n   int
@@ -564,33 +445,27 @@ func (w *window) prune() {
 }
 
 type limiters struct {
-	login        *window // failed logins per IP
-	loginUser    *window // failed logins per user name
-	passkeyBegin *window // anonymous passkey ceremonies per IP
-	pings        *window // heartbeat pings per IP
-	enroll       *window // invalid enrollment tokens per IP
-	denied       *window // denied console/action requests per user
-	thumbs       *window // thumbnail requests per user
-	auditThr     *window // throttles repeated denial audit records
-	screens      *window // screens.viewed once per user/server per 10 min
+	pings    *window // heartbeat pings per IP
+	enroll   *window // invalid enrollment tokens per IP
+	denied   *window // denied console/action requests per user
+	thumbs   *window // thumbnail requests per user
+	auditThr *window // throttles repeated denial audit records
+	screens  *window // screens.viewed once per user/server per 10 min
 }
 
 func newLimiters() *limiters {
 	return &limiters{
-		login:        newWindow(10, 5*time.Minute),
-		loginUser:    newWindow(20, 15*time.Minute),
-		passkeyBegin: newWindow(30, 5*time.Minute),
-		pings:        newWindow(120, time.Minute),
-		enroll:       newWindow(20, 5*time.Minute),
-		denied:       newWindow(30, 10*time.Minute),
-		thumbs:       newWindow(240, time.Minute),
-		auditThr:     newWindow(1, 10*time.Minute),
-		screens:      newWindow(1, 10*time.Minute),
+		pings:    newWindow(120, time.Minute),
+		enroll:   newWindow(20, 5*time.Minute),
+		denied:   newWindow(30, 10*time.Minute),
+		thumbs:   newWindow(240, time.Minute),
+		auditThr: newWindow(1, 10*time.Minute),
+		screens:  newWindow(1, 10*time.Minute),
 	}
 }
 
 func (l *limiters) prune() {
-	for _, w := range []*window{l.login, l.loginUser, l.passkeyBegin, l.pings, l.enroll, l.denied, l.thumbs, l.auditThr, l.screens} {
+	for _, w := range []*window{l.pings, l.enroll, l.denied, l.thumbs, l.auditThr, l.screens} {
 		w.prune()
 	}
 }

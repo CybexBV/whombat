@@ -6,16 +6,12 @@
  * changes only the sub-keys it has a field for (`@whombat/client/hosts` libvirt rules).
  */
 import {
-  BOOT_DEVICES,
-  CPU_MODES,
   checkNumber,
   currentValue,
   draftOf,
   existingLvDiskValue,
   formatBytesBinary,
   isIsoName,
-  LV_DISK_BUSES,
-  LV_NIC_MODELS,
   libvirtIsos,
   libvirtVolumes,
   lvBootOrder,
@@ -40,6 +36,7 @@ import { ArrowDown, ArrowUp } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { Icon } from '../../../components/Icon';
 import { SegmentedControl } from '../../../components/SegmentedControl';
+import { HOST_OPTIONS } from '../../../i18n/clientWords';
 import { liveT } from '../../../i18n/live';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { type EditCtx, EditDialog } from '../guest/EditDialog';
@@ -121,9 +118,9 @@ export function LvCpuDialog({ ctx, onClose }: LvDialogProps) {
   const c = checkNumber(n, { min: 1, max: 512 }, currentLocale());
   const x = checkNumber(max, { min: c.n ?? 1, max: 512, optional: true }, currentLocale());
   const modelBad = mode === 'custom' && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(model.trim());
-  const options = CPU_MODES.some((o) => o.value === mode)
-    ? CPU_MODES
-    : [{ value: mode, label: mode }, ...CPU_MODES];
+  const options = HOST_OPTIONS.cpuModes.some((o) => o.value === mode)
+    ? HOST_OPTIONS.cpuModes
+    : [{ value: mode, label: mode }, ...HOST_OPTIONS.cpuModes];
   return (
     <EditDialog
       ctx={ctx}
@@ -279,7 +276,7 @@ export function LvAddDiskDialog({ ctx, choices, onClose }: LvDialogProps) {
               <div className={styles.formRow}>
                 <SelectField
                   label={liveT('srv.bus')}
-                  options={LV_DISK_BUSES}
+                  options={HOST_OPTIONS.lvDiskBuses}
                   value={bus}
                   onChange={(e) => setBus(e.target.value)}
                 />
@@ -344,7 +341,7 @@ export function LvAddDiskDialog({ ctx, choices, onClose }: LvDialogProps) {
               </div>
               <SelectField
                 label={liveT('srv.bus')}
-                options={LV_DISK_BUSES}
+                options={HOST_OPTIONS.lvDiskBuses}
                 value={bus}
                 onChange={(e) => setBus(e.target.value)}
               />
@@ -493,7 +490,7 @@ export function LvNicDialog({ ctx, choices, k, onClose }: LvDialogProps & { k?: 
             />
             <SelectField
               label={liveT('srv.model')}
-              options={LV_NIC_MODELS}
+              options={HOST_OPTIONS.lvNicModels}
               value={n.model}
               onChange={(e) => setN({ ...n, model: e.target.value })}
             />
@@ -544,7 +541,9 @@ export function LvBootDialog({ ctx, onClose }: LvDialogProps) {
   const on0 = lvBootOrder(cur);
   const [list, setList] = useState(() => [
     ...on0.map((key) => ({ key, on: true })),
-    ...BOOT_DEVICES.filter((d) => !on0.includes(d.value)).map((d) => ({ key: d.value, on: false })),
+    ...HOST_OPTIONS.bootDevices
+      .filter((d) => !on0.includes(d.value))
+      .map((d) => ({ key: d.value, on: false })),
   ]);
   const move = (i: number, by: number) => {
     const next = list.slice();
@@ -553,7 +552,7 @@ export function LvBootDialog({ ctx, onClose }: LvDialogProps) {
     setList(next);
   };
   const order = list.filter((x) => x.on).map((x) => x.key);
-  const label = (k: string) => BOOT_DEVICES.find((d) => d.value === k)?.label ?? k;
+  const label = (k: string) => HOST_OPTIONS.bootDevices.find((d) => d.value === k)?.label ?? k;
   return (
     <EditDialog
       ctx={ctx}

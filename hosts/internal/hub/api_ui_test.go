@@ -40,9 +40,7 @@ func TestServerListPermsAndInspectJSON(t *testing.T) {
 	if rc := list[0].RemoteControl; !rc.Power || !rc.Console || rc.HostPower {
 		t.Fatalf("admin after turning power on: %+v", rc)
 	}
-	e.addUser("vera", store.RoleViewer, "viewer password 1")
-	viewer := e.client()
-	viewer.login("vera", "viewer password 1")
+	viewer := e.as("vera", store.RoleViewer)
 	viewer.json(http.MethodGet, "/api/v1/servers", nil, 200, &list)
 	if rc := list[0].RemoteControl; rc.Power || rc.Console {
 		t.Fatalf("viewer may not act: %+v", rc)

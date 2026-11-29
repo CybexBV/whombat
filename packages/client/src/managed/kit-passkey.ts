@@ -329,8 +329,6 @@ export function backupPasskeyText(locale?: string | null) {
 
 export type BackupPasskeyText = ReturnType<typeof backupPasskeyText>;
 
-export const BACKUP_PASSKEY_TEXT: BackupPasskeyText = backupPasskeyText('en');
-
 /**
  * Compatibility helper for older callers; app setup uses `setUpOnePasskey`. A touch of one of the person's passkeys
  * gives the Whombat its backup key;

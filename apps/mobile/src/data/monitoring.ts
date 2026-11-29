@@ -37,7 +37,6 @@ export function monitoringCopy(locale?: string) {
     tomorrow: t('monitoring.monitoringCopy.tomorrow'),
     /** The cause's link under the state: “Open downloads”, and what it opens. */
     openCauseHint: t('monitoring.monitoringCopy.openCauseHint'),
-    history: t('monitoring.monitoringCopy.history'),
     historyLoading: t('monitoring.monitoringCopy.historyLoading'),
     changeLimit: limitWords(locale).menu,
     changeLimitHint: (name: string) => t('monitoring.monitoringCopy.changeLimitHint', { name }),
@@ -45,7 +44,6 @@ export function monitoringCopy(locale?: string) {
     more: (name: string) => t('monitoring.monitoringCopy.more', { name }),
   } as const;
 }
-export const MONITORING_COPY = monitoringCopy();
 
 /** One of Pick a time's days: its date (`2026-09-23`) and its words (“Today”, “Tomorrow”, “Fri 25”). */
 export interface PickDay {
@@ -132,7 +130,9 @@ export function withoutHoldLines(page: ThingPage): ThingPage {
  * cause only when the state pill doesn't say it already. The pill's words are the cause's, cut to the badge's length,
  * so a long cause still counts as said.
  */
-export function holdLineShown(page: Pick<ThingPage, 'badge' | 'keptQuiet' | 'causedBy'>): boolean {
+export function holdLineShown(
+  page: Pick<ThingPage, 'badge' | 'keptQuiet' | 'causedBy' | 'badgeIsHold'>,
+): boolean {
   const hold = holdView(page);
   return !!hold && (hold.kind === 'window' || !holdSaysBadge(page));
 }

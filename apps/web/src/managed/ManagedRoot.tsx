@@ -73,7 +73,6 @@ import {
   trustDecision,
   verifyOnce,
   WHATS_NEW_PATH,
-  WHOMBAT_LINK_TEXT,
   withConnectError,
 } from '@whombat/client/managed';
 import { useDirectoryEntry, useLeaveWhenGone, useOpenWhenLetIn } from '@whombat/client/managed/react';
@@ -90,7 +89,7 @@ import { ThemeProvider } from '../app/theme';
 import { Button } from '../components/Button';
 import { AccountMobilePage, PhoneLinkPage, PublicMobilePage } from '../features/mobile';
 import { WHATS_NEW_MARKDOWN } from '../features/whatsNew/changelog';
-import { PASSKEY_COPY } from '../i18n/clientWords';
+import { PASSKEY_COPY, WHOMBAT_LINK_TEXT } from '../i18n/clientWords';
 import { claimantLocale } from '../i18n/locale';
 import { COPY, connectingTitle, finishingText } from '../i18n/managed';
 import { useWebI18n, useWebLocaleControl, WebI18nProvider } from '../i18n/provider';
@@ -166,13 +165,6 @@ export function readVerifyFragment(
 ): { token: string; next: string } | null {
   return readFragment(loc);
 }
-
-/**
- * The links this browser holds until their journeys end (`held.ts`, AP-591): an add-a-device link (AP-66), a card's
- * claim secret (AP-47) and a `/signup` invite code (AP-161).
- */
-export { heldSignupCode, holdSignupCode, SIGNUP_CODE_HELD_MS } from './held';
-export { verifyOnce };
 
 /** An enrollment-channel session for claim, pairing and recovery. */
 function enrollSession(env: ManagedEnvironment, target: Omit<ConnectTarget, 'channel'>): ApplianceSession {

@@ -1,7 +1,11 @@
 /**
  * The Vault's web copy that core doesn't hold (docs/decisions/vault.md VT-70…VT-72; AP-111): form labels, toasts,
  * confirmations and quiet empty states. The page and section words are core's `VAULT_COPY`. Short and plain, the
- * product's curly quotes, apostrophes and middle dots.
+ * product's curly quotes, apostrophes and middle dots. The English here is the source; `VAULT_TEXT` reads each word
+ * from the web catalog (`vaultText.…` keys in `i18n/en-vault.ts`, copied verbatim) in the page's language, and
+ * `copy.test.ts` checks every word has its key.
+ *
+ * i18n-ignore-file: the English source of a liveWords table; every word is in the web catalog.
  */
 import {
   type VaultAuth,
@@ -11,9 +15,10 @@ import {
   vaultEntryLabel,
   vaultSavedIntro,
 } from '@whombat/core/vault';
+import { liveT, liveWords } from '../../i18n/live';
 import { currentLocale } from '../../i18n/provider';
 
-export const VAULT_TEXT = {
+export const VAULT_TEXT_EN = {
   loadFailed: 'Couldn’t load your Vault. Try again in a moment.',
   entryFailed: 'Couldn’t load this entry. Try again in a moment.',
   entryGone: 'This entry isn’t in your Vault any more.',
@@ -100,7 +105,6 @@ export const VAULT_TEXT = {
   signsInWithNothing: 'Signs in with nothing: no secret to replace.',
   checkFailed: 'Couldn’t check it. Try again in a moment.',
   failed: 'That didn’t go through. Try again in a moment.',
-  toolOn: (tool: string) => `${tool} on`,
   details: 'DETAILS',
   networkCidr: 'Network',
   networkPorts: 'Ports',
@@ -167,6 +171,43 @@ export const VAULT_TEXT = {
   },
 } as const;
 
+/** The argument names of `VAULT_TEXT`'s template words, in order. */
+export const VAULT_TEXT_PARAMS: Readonly<Record<string, readonly string[]>> = {
+  'vaultText.added': ['name'],
+  'vaultText.addedChecked': ['name', 'summary'],
+  'vaultText.removed': ['name'],
+  'vaultText.networkAdded': ['cidr'],
+  'vaultText.networkRemoved': ['cidr'],
+  'vaultText.removeNetworkConfirm': ['cidr'],
+  'vaultText.networkAddedBy': ['who'],
+  'vaultText.assistantServers': ['names'],
+  'vaultText.sshRemovedRotate': ['agent', 'entry'],
+  'vaultText.ssh.generateTitle': ['name'],
+  'vaultText.ssh.replaceTitle': ['name'],
+  'vaultText.ssh.serverAdded': ['name'],
+  'vaultText.ssh.serverAddedChecked': ['name', 'summary'],
+  'vaultText.ssh.serverRemoved': ['name'],
+  'vaultText.ssh.trusted': ['name', 'summary'],
+  'vaultText.ssh.trustedBefore': ['fingerprint'],
+  'vaultText.ssh.serversLabel': ['agent'],
+};
+
+/** The Vault's web words in the page's language. */
+export const VAULT_TEXT: typeof VAULT_TEXT_EN = Object.defineProperties(
+  liveWords(VAULT_TEXT_EN, 'vaultText', VAULT_TEXT_PARAMS),
+  {
+    addressHint: {
+      enumerable: true,
+      value: (networks: readonly { cidr: string; ports: readonly number[] }[]) =>
+        networks.length
+          ? liveT('vaultText.addressHintNetworks', {
+              networks: networks.map((n) => `${n.cidr} · ${portsText(n.ports)}`).join('; '),
+            })
+          : liveT('vaultText.addressHintNone'),
+    },
+  },
+);
+
 /** The sign-in choices of each template: MCP servers may sign in with nothing, APIs never (VT-03). */
 export const TEMPLATE_AUTHS: Record<VaultTemplate, VaultAuthType[]> = {
   mcp: ['bearer', 'header', 'query', 'none'],
@@ -182,30 +223,32 @@ export const TEMPLATE_AUTHS: Record<VaultTemplate, VaultAuthType[]> = {
 export function signsInText(auth: VaultAuth): string {
   switch (auth.type) {
     case 'bearer':
-      return 'Signs in with a sign-in key';
+      return liveT('vaultText.signsIn.bearer');
     case 'header':
-      return `Signs in with a sign-in key in the ${auth.name} header`;
+      return liveT('vaultText.signsIn.header', { name: auth.name });
     case 'query':
-      return `Signs in with a sign-in key in the ${auth.name} query parameter`;
+      return liveT('vaultText.signsIn.query', { name: auth.name });
     case 'basic':
-      return `Signs in as ${auth.username} with a password`;
+      return liveT('vaultText.signsIn.basic', { username: auth.username });
     case 'form':
-      return `Signs in as ${auth.username} in the browser`;
+      return liveT('vaultText.signsIn.form', { username: auth.username });
     case 'none':
-      return 'Signs in with nothing';
+      return liveT('vaultText.signsIn.none');
     case 'ssh_key':
-      return 'Signs in with a server key';
+      return liveT('vaultText.signsIn.sshKey');
   }
 }
 
 /** The SECRET block's label in a person's words: what the stored value is. */
 export function secretBlockLabel(auth: Pick<VaultAuth, 'type'> | null): string {
-  return auth?.type === 'basic' || auth?.type === 'form' ? 'PASSWORD' : 'SIGN-IN KEY';
+  return auth?.type === 'basic' || auth?.type === 'form'
+    ? liveT('vaultText.blockPassword')
+    : liveT('vaultText.blockKey');
 }
 
 /** “ports 80, 8123”, “port 443”. */
 export function portsText(ports: readonly number[]): string {
-  return `${ports.length === 1 ? 'port' : 'ports'} ${ports.join(', ')}`;
+  return liveT(ports.length === 1 ? 'vaultText.port' : 'vaultText.ports', { ports: ports.join(', ') });
 }
 
 /**
@@ -240,19 +283,20 @@ export interface VaultWords {
 export function vaultWords(agent: string): VaultWords {
   const a = agent;
   const A = a.charAt(0).toUpperCase() + a.slice(1);
+  const t = (key: Parameters<typeof liveT>[0], vars?: Record<string, string>) =>
+    liveT(key, { agent: a, Agent: A, ...vars });
   return {
     // Core's `VAULT_COPY.intro` with the agent by its name: an entry reaches it in its commands (CT-1240, CT-1532).
-    intro: `What ${a} can sign in to when it works for you.`,
+    intro: t('vaultText.words.intro'),
     savedIntro: vaultSavedIntro(a, currentLocale()),
-    descriptionLabel: `What should ${a} know?`,
-    descriptionPlaceholder: `What it’s for, and what ${a} may and may not do with it.`,
-    noDescription: `No note for ${a} yet.`,
-    removeConfirm: (name) =>
-      `Remove “${name}”? ${A} can’t use it any more. The audit log keeps that it was used.`,
-    homeNetworkIntro: `When “${A} may reach your local network” is off, ${a} reaches only these networks and ports.`,
-    homeNetworkElsewhere: `Which parts of your home network ${a} may reach is set in Settings.`,
-    serversByChat: `To add a server, ask ${a} in your chat with the server’s address. It asks for the password on a card, puts this key there and doesn’t keep the password.`,
-    holders: (on) => (on ? null : `off for ${a}`),
+    descriptionLabel: t('vaultText.words.descriptionLabel'),
+    descriptionPlaceholder: t('vaultText.words.descriptionPlaceholder'),
+    noDescription: t('vaultText.words.noDescription'),
+    removeConfirm: (name) => t('vaultText.words.removeConfirm', { name }),
+    homeNetworkIntro: t('vaultText.words.homeNetworkIntro'),
+    homeNetworkElsewhere: t('vaultText.words.homeNetworkElsewhere'),
+    serversByChat: t('vaultText.words.serversByChat'),
+    holders: (on) => (on ? null : t('vaultText.words.off')),
   };
 }
 
@@ -266,7 +310,7 @@ export function vaultEntryLine(
   words: Pick<VaultWords, 'holders'>,
 ): string {
   const label = vaultEntryLabel(entry, currentLocale());
-  if (entry.kind === 'secret') return `${label} · nothing uses it`;
+  if (entry.kind === 'secret') return liveT('vaultText.unusedLine', { label });
   const holders = words.holders(entry.agentOn);
   return holders ? `${label} · ${holders}` : label;
 }

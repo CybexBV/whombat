@@ -67,7 +67,7 @@ import { useMessageActions } from './useMessageActions';
 import { useReadOpenThread } from './useReadOpenThread';
 import { useBurrowContext, useNow, useSend, useTypingLines } from './useRoom';
 import { useSkillCommands } from './useSkillCommands';
-import { LOAD_EARLIER_REPLIES, useThreadPages } from './useThreadPages';
+import { PAGE_WORDS, useThreadPages } from './useThreadPages';
 import { useUploads } from './useUploads';
 
 export interface ThreadPaneProps {
@@ -111,7 +111,7 @@ export function ThreadPane({
   replyPlaceholder,
   back = null,
 }: ThreadPaneProps) {
-  const { t } = useWebI18n();
+  const { t, tag } = useWebI18n();
   // A long thread opens at its newest replies, with “Load earlier replies” above them (WX-11).
   const pages = useThreadPages(burrow, threadId);
   const { data, error, refetch } = pages;
@@ -284,7 +284,7 @@ export function ThreadPane({
         settled,
       })
     : null;
-  const workLine = chatRoom ? threadWorkLine(listed ?? {}, handoffs, now.valueOf()) : null;
+  const workLine = chatRoom ? threadWorkLine(listed ?? {}, handoffs, now.valueOf(), tag) : null;
   // What answers in a Chat thread (chat-runtime.md CR-01, CR-02; AP-2682, AP-2690): its button in the reply box.
   const replies = useMemo(() => messages.slice(1), [messages]);
   const runtimeTool = useThreadRuntimeTool(burrow, threadId, replies, chatRoom === 'chat');
@@ -501,7 +501,7 @@ export function ThreadPane({
                   onClick={pages.loadEarlier}
                   data-thread-earlier=""
                 >
-                  {pages.loadingEarlier ? 'Loading…' : LOAD_EARLIER_REPLIES}
+                  {pages.loadingEarlier ? t('common.loading') : PAGE_WORDS.earlier}
                 </button>
               ) : null
             }

@@ -59,8 +59,6 @@ export function gatewayText(locale?: string | null) {
   };
 }
 
-export const GATEWAY_TEXT = gatewayText();
-
 /** The burrow’s gateway; null without one. */
 export function aiGatewayOf(
   burrow: { aiGateway?: BurrowAiGateway | null } | null | undefined,

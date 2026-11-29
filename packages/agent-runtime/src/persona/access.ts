@@ -23,11 +23,6 @@ export function keyOutcome(ctx: Pick<DispatchContext, 'agent'>, keyId: KeyId): '
   return decide({ id: ctx.agent.id, kind: 'agent' }, personaGrants(ctx), keyId).outcome;
 }
 
-/** The agent holds `keyId` at `can` or `ask` (a tool behind it runs, or asks a person first). */
-export function holdsKey(ctx: Pick<DispatchContext, 'agent'>, keyId: KeyId): boolean {
-  return keyOutcome(ctx, keyId) !== 'deny';
-}
-
 /**
  * A person's commands turn (Whombat one-person.md OP-07, OP-S109): the server gave the
  * turn its commands' context (`DispatchContext.commands`, null in an outsiders' turn) and it isn't a Whombat Feedback

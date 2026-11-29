@@ -12,9 +12,6 @@ export function threadNewLabel(locale?: string | null): string {
   return clientTree(locale, CHAT_AREA_WORDS).unread.newReplies;
 }
 
-/** What a thread with something new says to screen readers, in English. */
-export const THREAD_NEW_LABEL = threadNewLabel();
-
 const NONE: ReadonlyMap<string, number> = new Map();
 
 /** Each listed thread's count of new messages, by its first message's id; empty before the first answer. */

@@ -5,6 +5,7 @@
  */
 import { permissionsText, placeWords } from '@whombat/client';
 import { useEffect, useRef } from 'react';
+import { liveT } from '../../i18n/live';
 import { currentLocale } from '../../i18n/provider';
 import { CHAT_WORDS } from '../../i18n/shared';
 import { parseShellLocation, type ShellLocation } from './location';
@@ -25,23 +26,23 @@ export function originLabel(
     case 'room':
       return CHAT_WORDS[location.room];
     case 'needsYou':
-      return 'Inbox';
+      return liveT('place.inbox.label');
     case 'place':
       return placeWords(currentLocale())[location.place].title;
     case 'automations':
-      return 'Automations';
+      return liveT('place.automations.label');
     case 'vault':
-      return 'Vault';
+      return liveT('place.vault.label');
     case 'files':
       return CHAT_WORDS.files;
     case 'settings':
-      return location.usage ? 'Usage' : 'Settings';
+      return liveT(location.usage ? 'place.usage.label' : 'place.settings.label');
     case 'done':
       return permissionsText(names.assistant, currentLocale()).didTitle;
     case 'thing':
       return names.thing(location.id);
     case 'search':
-      return 'Search';
+      return liveT('search.title');
     default:
       return null;
   }

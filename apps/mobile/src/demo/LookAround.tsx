@@ -23,8 +23,6 @@ export function lookAroundText(locale?: string) {
   };
 }
 
-export const LOOK_AROUND_TEXT = lookAroundText();
-
 /** The strip every demo screen shows: the strip's look (`ApplianceRoot`'s `StripLine`), with the way back. */
 function DemoStrip({ onLeave }: { onLeave: () => void }) {
   const { rawLocale } = useI18n();

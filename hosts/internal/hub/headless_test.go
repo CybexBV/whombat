@@ -41,10 +41,14 @@ func (s *svcTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 // service is a client of the Whombat server: the service token, acting for
-// actor ("<id>|<name>").
-func (e *env) service(actor string) *client {
+// actor ("<id>|<name>") as an admin.
+func (e *env) service(actor string) *client { return e.as(actor, "") }
+
+// as is the Whombat server acting for actor with a role ("" = admin). An
+// actor without a name ("john") is audited as itself.
+func (e *env) as(actor, role string) *client {
 	return &client{t: e.t, e: e, c: &http.Client{Timeout: 30 * time.Second,
-		Transport: &svcTransport{token: e.serviceToken(), actor: actor}}}
+		Transport: &svcTransport{token: e.serviceToken(), actor: actor, role: role}}}
 }
 
 func (e *env) serviceToken() string {
@@ -56,21 +60,8 @@ func (e *env) serviceToken() string {
 	return strings.TrimSpace(string(b))
 }
 
-func headlessEnv(t *testing.T, tweak func(*Config)) *env {
-	return newEnv(t, func(c *Config) {
-		c.Headless = true
-		c.ServiceTokenFile = filepath.Join(c.DataDir, "service-token")
-		if tweak != nil {
-			tweak(c)
-		}
-	})
-}
-
 func TestHeadlessRoutesAndServiceToken(t *testing.T) {
-	e := headlessEnv(t, nil)
-	if e.setupOut != "" {
-		t.Errorf("headless printed a setup URL: %q", e.setupOut)
-	}
+	e := newEnv(t, nil)
 	fi, err := os.Stat(e.h.cfg.ServiceTokenFile)
 	if err != nil || fi.Mode().Perm() != 0o640 {
 		t.Fatalf("token file %v %v", fi, err)
@@ -110,7 +101,7 @@ func TestHeadlessRoutesAndServiceToken(t *testing.T) {
 	}
 	var hub map[string]any
 	svc.json(http.MethodGet, "/api/v1/hub", nil, 200, &hub)
-	if hub["headless"] != true || hub["ca_sha256"] != e.h.ca.Pin || !strings.HasPrefix(hub["tls_pin"].(string), "sha256//") {
+	if hub["ca_sha256"] != e.h.ca.Pin || !strings.HasPrefix(hub["tls_pin"].(string), "sha256//") {
 		t.Fatalf("hub = %v", hub)
 	}
 	// Prometheus takes the service token too.
@@ -215,7 +206,7 @@ func TestHeadlessEnrollmentAndInstaller(t *testing.T) {
 	dist := t.TempDir()
 	os.WriteFile(filepath.Join(dist, agentBinaryName("amd64")), []byte("amd64 build"), 0o644)
 	os.WriteFile(filepath.Join(dist, agentBinaryName("arm64")), []byte("arm64 build"), 0o644)
-	e := headlessEnv(t, func(c *Config) { c.AgentURLAuto, c.AgentListen, c.AgentDist = true, "0.0.0.0:4743", dist })
+	e := newEnv(t, func(c *Config) { c.AgentURLAuto, c.AgentListen, c.AgentDist = true, "0.0.0.0:4743", dist })
 	svc := e.service("pe_1|John")
 	var en map[string]any
 	svc.json(http.MethodPost, "/api/v1/enrollments", nil, 201, &en)
@@ -297,7 +288,7 @@ func dialServiceConsole(e *env, url, token, actor, secret string) (*websocket.Co
 }
 
 func TestHeadlessConsoleAndTokenRotation(t *testing.T) {
-	e := headlessEnv(t, nil)
+	e := newEnv(t, nil)
 	svc := e.service("pe_1|John")
 	fa := setupConsoleHost(t, e, svc)
 	_ = fa
@@ -360,7 +351,7 @@ func TestHeadlessConsoleAndTokenRotation(t *testing.T) {
 }
 
 func TestHeadlessDiagnoseExecAndMigrate(t *testing.T) {
-	e := headlessEnv(t, nil)
+	e := newEnv(t, nil)
 	svc := e.service("ag_1|Whombat")
 	fa := e.enroll(svc, "basalt", "Lab")
 	fa.policy = proto.Policy{Console: true, Power: true, Diagnose: true, Manage: true}
@@ -481,9 +472,9 @@ func TestHeadlessUnixSocket(t *testing.T) {
 	}
 	stale.(*net.UnixListener).SetUnlinkOnClose(false)
 	stale.Close()
-	cfg := Config{DataDir: filepath.Join(dir, "data"), Listen: "unix:" + sock, AgentListen: "127.0.0.1:0", Headless: true,
+	cfg := Config{DataDir: filepath.Join(dir, "data"), Listen: "unix:" + sock, AgentListen: "127.0.0.1:0",
 		ServiceTokenFile: filepath.Join(dir, "token")}
-	h, err := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), io.Discard)
+	h, err := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -565,18 +556,17 @@ down0	00000000	0101010A	0002	0	0	1	00000000	0	0	0
 
 func TestHeadlessConfigChecks(t *testing.T) {
 	for name, c := range map[string]Config{
-		"no token":      {DataDir: "x", Headless: true},
-		"oidc":          {DataDir: "x", Headless: true, ServiceTokenFile: "t", OIDC: OIDCConfig{Issuer: "https://a", ClientID: "c"}},
-		"relative sock": {DataDir: "x", Listen: "unix:api.sock"},
-		"tls on sock":   {DataDir: "x", Listen: "unix:/run/x.sock", TLSCert: "a", TLSKey: "b"},
-		"bad mode":      {DataDir: "x", SocketMode: 0o4777},
+		"no token":      {DataDir: "x"},
+		"relative sock": {DataDir: "x", ServiceTokenFile: "t", Listen: "unix:api.sock"},
+		"tls on sock":   {DataDir: "x", ServiceTokenFile: "t", Listen: "unix:/run/x.sock", TLSCert: "a", TLSKey: "b"},
+		"bad mode":      {DataDir: "x", ServiceTokenFile: "t", SocketMode: 0o4777},
 	} {
 		c.Defaults()
 		if err := c.Validate(); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	c := Config{DataDir: "x", AgentURL: "auto"}
+	c := Config{DataDir: "x", ServiceTokenFile: "t", AgentURL: "auto"}
 	c.Defaults()
 	if err := c.Validate(); err != nil || !c.AgentURLAuto || c.AgentURL != "" {
 		t.Errorf("auto: %v %+v", err, c)
@@ -586,7 +576,7 @@ func TestHeadlessConfigChecks(t *testing.T) {
 // TestRackoonAgentsConnect: an agent offering Rackoon's subprotocol, with a
 // certificate naming Rackoon's URI prefix, is accepted.
 func TestRackoonAgentsConnect(t *testing.T) {
-	e := headlessEnv(t, nil)
+	e := newEnv(t, nil)
 	fa := e.enroll(e.service("pe_1|John"), "granite", "Lab")
 	fa.subprotocol = LegacyAgentSubprotocol
 	if _, err := fa.dial(proto.Hello{}); err != nil {

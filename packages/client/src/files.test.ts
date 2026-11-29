@@ -27,7 +27,6 @@ import {
   SAVE_FAILED,
   saveActionOf,
   saveToFilesLabel,
-  showsFiles,
   tooLargeText,
   uploadedText,
   uploadToFiles,
@@ -139,16 +138,6 @@ describe('conversations with files (FS-07)', () => {
   const bootstrap: Bootstrap = fixtureBootstrap();
   const dm = bootstrap.sidebar.dms[0];
   const branch = bootstrap.sidebar.branchRooms[0];
-
-  it('Files shows only while the viewer can see at least one file', () => {
-    expect(showsFiles(undefined)).toBe(false);
-    expect(showsFiles({ conversations: [] })).toBe(false);
-    expect(
-      showsFiles({
-        conversations: [{ conversationId: 'c', count: 1, bytes: 9, lastAddedAt: '2026-10-05T09:00:00.000Z' }],
-      }),
-    ).toBe(true);
-  });
 
   it('names the person’s rooms and branch rooms as the sidebar does, newest activity first', () => {
     if (!dm || !branch) throw new Error('fixture world changed');

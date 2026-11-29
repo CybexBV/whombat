@@ -78,7 +78,7 @@ type watchResp struct {
 func TestWatchSettings(t *testing.T) {
 	dir := t.TempDir()
 	tweak := func(c *Config) { c.DataDir, c.ServiceTokenFile = dir, filepath.Join(dir, "service-token") }
-	e := headlessEnv(t, tweak)
+	e := newEnv(t, tweak)
 	svc := e.service("pe_1|John Doe")
 	fa := e.enroll(svc, "granite", "Lab")
 	if _, err := fa.dial(proto.Hello{}); err != nil {
@@ -224,7 +224,7 @@ func TestWatchSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.stop()
-	e2 := headlessEnv(t, tweak)
+	e2 := newEnv(t, tweak)
 	svc2 := e2.service("pe_1|John Doe")
 	svc2.json(http.MethodGet, "/api/v1/servers/granite/watch", nil, 200, &w)
 	if len(w.Rules) != 2 || w.Rules[0]["rule"] != "disk.wear_high" || w.Rules[1]["rule"] != "net.link_down" {

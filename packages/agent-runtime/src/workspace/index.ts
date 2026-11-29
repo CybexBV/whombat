@@ -1254,4 +1254,4 @@ export class WorkspaceManager {
   }
 }
 
-export { type HostLock, hostLock, hostLockWaiters, LockBusyError, withHostLock } from './lock';
+export { type HostLock, hostLock, hostLockWaiters, LockBusyError } from './lock';

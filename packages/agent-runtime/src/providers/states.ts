@@ -14,23 +14,6 @@
  */
 import type { CredentialState, RunSignalState } from './types';
 
-/** Claude Code's `assistant.error` code (2.1.283) → the credential state it shows, or null (no change). */
-export const CLAUDE_ERROR_STATES: Readonly<Record<string, RunSignalState | null>> = {
-  authentication_failed: 'auth_revoked',
-  oauth_org_not_allowed: 'auth_revoked',
-  account_on_hold: 'auth_revoked',
-  verification_required: 'auth_revoked',
-  cloud_credential_error: 'auth_revoked',
-  billing_error: 'quota_exhausted',
-  rate_limit: null,
-  overloaded: 'outage',
-  server_error: 'outage',
-  invalid_request: null,
-  model_not_found: null,
-  max_output_tokens: null,
-  unknown: null,
-};
-
 /** An HTTP status from a provider → state (401/403 revoked, 402 quota, 5xx/529 outage; 429 is transient). */
 export function stateFromHttpStatus(status: number | null | undefined): RunSignalState | null {
   if (status === null || status === undefined) return null;
@@ -38,28 +21,6 @@ export function stateFromHttpStatus(status: number | null | undefined): RunSigna
   if (status === 402) return 'quota_exhausted';
   if (status >= 500) return 'outage';
   return null;
-}
-
-/** Sign-in that has lapsed rather than been withdrawn (refresh failures, expired access tokens). */
-const EXPIRED_TEXT =
-  /refresh token (has )?(expired|been (used|revoked))|could not be refreshed|token (has )?expired|sign in again|log ?in again/i;
-
-export interface ClaudeSignal {
-  error?: string | null;
-  httpStatus?: number | null;
-  message?: string | null;
-  /** A subscription's usage limit was reached (`rate_limit_event` rejected). */
-  limitReached?: boolean;
-}
-
-export function stateFromClaudeSignal(signal: ClaudeSignal): RunSignalState | null {
-  if (signal.message && EXPIRED_TEXT.test(signal.message)) return 'auth_expired';
-  // A plain 429 is transient; a subscription whose limit is reached is used up until it resets.
-  if (signal.limitReached && (signal.error === 'rate_limit' || signal.httpStatus === 429 || !signal.error))
-    return 'quota_exhausted';
-  const byCode = signal.error ? CLAUDE_ERROR_STATES[signal.error] : undefined;
-  if (byCode !== undefined && byCode !== null) return byCode;
-  return stateFromHttpStatus(signal.httpStatus);
 }
 
 /** A signal a failed run recorded on the credential, and until when it holds. */

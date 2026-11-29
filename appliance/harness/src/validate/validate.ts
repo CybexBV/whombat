@@ -566,7 +566,7 @@ export async function validate(options: {
   soakMs: number;
   /** Run the scenarios in the running environment instead of a fresh one. */
   reuseEnv: boolean;
-  /** Independent update/licence environments (1 keeps the original sequential suite). */
+  /** Independent environments for the isolated scenarios (1 keeps the original sequential suite). */
   scenarioJobs?: number;
   gateCache?: boolean;
 }): Promise<ValidationReport> {
@@ -762,7 +762,7 @@ export async function validate(options: {
           throw new Error(
             `the scenario environment's ports are in use by something else (${held.join(', ')})`,
           );
-        // The real manager or none: a stand-in in its place only skips the update and licence cases.
+        // The real manager or none: a stand-in in its place only skips the update cases.
         const r = await up({
           live: options.live,
           lockfileDrift: false,

@@ -23,8 +23,8 @@ backup places). Other Docker
 management is unchanged. The guest the Whombat itself runs in is protected (1, "The
 self guest").
 
-Protocol types: `internal/proto/manage.go`. Web types and calls:
-`web/src/api/manage.ts`. REST details: `docs/REST-API.md` ("Manage").
+Protocol types: `internal/proto/manage.go`. Whombat's calls:
+`../apps/server/src/hosts/`. REST details: `docs/REST-API.md` ("Manage").
 
 ## 1. Permissions
 
@@ -32,22 +32,19 @@ Protocol types: `internal/proto/manage.go`. Web types and calls:
   the same two switches as the others: `[remote_control] manage = true` in
   the host's `agent.toml` (`Policy.Manage`; `sudo whombat-agent allow
   manage` sets it and reloads the agent) **and** the hub's per-server
-  switch (`rc_manage`, Settings › Agents › server, re-authentication to turn
-  on). It does not imply power or console, nor the other way round. A
+  switch (`rc_manage`, `PATCH /servers/{id}/remote_control`). It does not imply power or console, nor the other way round. A
   guest's snapshot list needs power or manage.
 - **Roles**: reading configuration, choices, backups, backup jobs,
   content, tasks and firewall, and changing configuration, disks,
   firewall, backups (create, notes, protection), replication, running a
-  backup job and stopping tasks need **operator**. **Admin plus a sign-in
-  less than 10 minutes old** (`requireReauth`) for: create, clone, convert
+  backup job and stopping tasks need **operator**. **Admin** for: create, clone, convert
   to template, delete a guest, migrate a guest, restore, delete a backup,
   create, change or delete a backup job, download to a storage, delete
   storage content, HA. unRAID (2.6): checks, parity, spinning disks, the
   mover, archiving notifications and autostart need operator; starting and
-  stopping the array, updating plugins and updating a container need admin
-  plus a recent sign-in. Operating-system updates (2.9): checking needs
-  operator, installing admin plus a recent sign-in.
-- **Confirmations** (`confirm: true` in the body, the UI asks first):
+  stopping the array, updating plugins and updating a container need admin. Operating-system
+  updates (2.9): checking needs operator, installing admin.
+- **Confirmations** (`confirm: true` in the body, Whombat asks first):
   config changes that delete an `unusedN` disk (destroys the volume),
   convert to template (irreversible), restore over an existing guest,
   migrate (it takes a while and restarts a running container), stopping
@@ -81,8 +78,7 @@ Protocol types: `internal/proto/manage.go`. Web types and calls:
   `ctrl_alt_del`, `snapshot_restore`, `config.set`, disks, firewall, HA,
   rename, move, publish, template, migrate, delete, autostart, a container
   update, a restore over it) is
-  409 `self_guest` “That’s this Whombat itself.”, audited as denied, also
-  from the assistant's tool. Host power on its server is not refused
+  409 `self_guest` “That’s this Whombat itself.”, audited as denied. Host power on its server is not refused
   (Whombat's question says the Whombat goes down too).
 
 ## 2. Agent
@@ -994,17 +990,17 @@ the agent reads the containers and image checks again and reports at once.
 ## 3. Hub
 
 - Switch `rc_manage` everywhere the four existing switches are wired
-  (store column + migration, `Server`/`ServerState`, PATCH remote_control
-  with re-auth to turn on, `GET /servers/{id}/settings` and `/agents`
+  (store column + migration, `Server`/`ServerState`, PATCH remote_control,
+  `GET /servers/{id}/settings` and `/agents`
   (`remote_control.manage`, `agent_policy.manage`), audit
   `remote_control.enabled|disabled`, agent policy change audit,
   `model.Perms` → `manage`, `agent_manage`, `manage_reason` with reasons
   "Managing guests is turned off for this server" / "This host's agent
   does not allow managing guests yet: set manage = true under
   [remote_control] in its agent.toml and reload the agent").
-- `remotePrecheck(..., needManage)`; admin-only ops add `requireReauth`.
+- `remotePrecheck(..., needManage)`.
 - Routes, bodies and answers: `docs/REST-API.md` "Manage" (one
-  table-driven handler: route → op, role, reauth, confirm, audit). The
+  table-driven handler: route → op, role, confirm, audit). The
   body is decoded into `proto.ManageRequest` (unknown fields refused);
   Op, Platform and GuestID come from the route. Agent codes → HTTP:
   `invalid_value`/`invalid_request` 400 (`field_errors` in the problem),
@@ -1016,12 +1012,18 @@ the agent reads the containers and image checks again and reports at once.
   `choices`, `{items: [...]}`); changes 200 `{ok, changes, audit_id}` or
   **202** `{ok, task: {id}, new_id, audit_id}` when a task runs; `new_id`
   is the hub guest id (`pve:123`).
+- A guest a create or a clone made (Proxmox VE, Incus) is in the server's
+  guest lists as soon as the change succeeded (its task ended `ok` or
+  `warning`), with the name and kind it was made with, so an action or a
+  backup right after it finds it. The agent's next report that has it
+  takes over; without one it goes again after 2 minutes. libvirt's agent
+  reports at once after a change.
 ### 3.1 Routes
 
 All under `/api/v1/servers/{id}`; `{guestId}` is the hub guest id
 (`pve:100`, `incus:web`); host ops take `platform` (body or query,
-default `pve` when the host reports PVE, else `incus`; the `/incus/…` routes are Incus). "admin" = admin +
-re-authentication. `web/src/api/manage.ts` calls exactly these.
+default `pve` when the host reports PVE, else `incus`; the `/incus/…` routes are Incus). Whombat's server
+calls these (`apps/server/src/hosts/`).
 
 | Method | Path | Op | Role | Body / query |
 |---|---|---|---|---|
@@ -1163,75 +1165,10 @@ reads them itself (hub guest ids `pve:101` become vmids, `null` / `""` /
   appliances, simulated tasks with log lines, firewall, two backup jobs
   with coverage recomputed after each change); `--allow-manage`.
 
-## 4. UI
+## 4. Screens
 
-"Less is more": no new top-level navigation. New things live on the
-guest page, the host's Guests and Storage tabs and Settings › Agents.
-
-- **Guest page** `/servers/:id/guests/:guestId` (`features/guest`), tabs
-  in `?tab=` (`features/guest/tabs.ts`): Summary for every guest; Proxmox
-  VE: Hardware (VM) / Resources (CT), Options, Cloud-Init (VMs with a
-  cloud-init drive), Snapshots, Backups, Firewall, Replication (cluster),
-  Tasks; Incus: Configuration, Snapshots; libvirt: Snapshots. Tabs that
-  need Manage show only with `rc.manage`; Summary then says why it is
-  missing (`manage_reason`, with a link to the agent settings for admins).
-  Guest names in every guest table and the Guests page link here (the
-  console button stays where it is).
-- **Header**: host link, name, state, platform/kind, VMID and node, tags,
-  Console button, the power menu (same items as the row menu) and the
-  lifecycle menu (Clone…, Back up now…, Convert to template…, Delete…).
-- **Editing**: each section row has Edit (and Add for disks, network
-  devices, CD/DVD, EFI disk, TPM, mount points). Dialogs use typed fields
-  (memory in MiB with a GiB hint, cores, sockets, CPU type from choices,
-  bridge from choices, VLAN, disk storage + size, ISO from choices), then a
-  **review step** listing `key: old → new` before Apply. The digest from
-  the loaded config goes with every change; 409 `digest_mismatch` reloads
-  and says "Changed meanwhile — review again". Running guests: values that
-  wait for a restart show "→ new (after restart)", with a banner "N
-  changes apply at the next restart" + Revert (per key and all). Disk
-  rows: Resize (grow only), Move storage, Detach (→ unused), Delete
-  (unused only, confirm). Restricted keys show read-only with a lock and
-  "Change this in Proxmox". Unknown sub-options are preserved (property
-  string round trip, `features/guest/props.ts`).
-- **Create**: host Guests tab → "Create" menu (admins, Manage on): VM /
-  container (PVE), instance (Incus). One dialog with sections (General,
-  OS/template, Disk, CPU, Memory, Network, Advanced collapsed), defaults
-  as PVE's wizard (virtio-scsi-single, x86-64-v2-AES, q35 with OVMF when
-  chosen + EFI disk, virtio NIC on the first bridge, guest agent on,
-  container: unprivileged, nesting on, IPv4 DHCP). Templates of the host
-  list under the guest table ("Templates (n)", collapsed) with Clone… and
-  Delete….
-- **Backups tab**: Back up now (storage, mode, compression unless PBS,
-  notes, protected) and the list (date, storage, size, verified, protected,
-  notes) with Restore… (over this guest or as a new one), protect, notes,
-  Delete.
-- **Storage tab** (PVE): storages with `iso` / `vztmpl` / `import`
-  content get "Contents…": list with Delete, "Download from URL" (when
-  `choices.download`), "Get templates" (Proxmox's appliance list).
-- **Tasks**: every 202 starts a toast "… started — Show progress"; a task
-  dialog follows `GET …/tasks/{id}?log_start=` every 1.5 s (log appended,
-  Stop for running tasks); `task.finished` events toast the outcome and
-  invalidate guests, the server and `manageKeys.server`. Tasks tab: the
-  guest's task list; a row opens the same dialog.
-- **Firewall tab**: enable + policies + options, rules table (add, edit,
-  delete, move up/down), a note when the datacenter firewall is off.
-- **HA** (cluster, admins): Options row with state and Edit/Remove.
-  **Replication tab** (cluster): jobs with add/delete.
-- **Tags**: chips in guest rows and on the guest page; Guests page filter
-  `?tag=` with the tags facet; editing in Options.
-- **Bulk actions**: Guests page and host Guests tab get row checkboxes
-  (users with power on at least one listed host) and a bar "N selected:
-  Start · Shut down · Reboot · Stop… · Clear"; actions run through
-  `runPowerAction`, 3 at a time, confirming disruptive ones with the
-  names; one summary toast.
-- **Settings › Agents › server**: the Manage switch (done).
-- Every text through `t()` / `tx()` / `tn()` with Dutch in
-  `locales/nl-manage.ts` / `locales/nl-lifecycle.ts`.
-- Fixture server (`web/dev/fixtures`): the endpoints above with in-memory
-  state for `shale` (PVE) and one Incus host; Playwright tests for the
-  flows (edit with review and pending, create, clone, backup + restore,
-  download, task dialog, firewall rule, bulk start) at 1440 and 390 px
-  with axe scans.
+Whombat's apps show and change guests (`../apps/web`, `../packages/client/src/hosts/`); the hub has no screens of its
+own.
 
 ## 5. Not covered
 

@@ -19,6 +19,7 @@ import {
   applianceClaimFailures,
   applianceEndpoints,
   applianceState,
+  applianceStateColumns,
   type EndpointPlatform,
 } from '../db/schema/index';
 import { dbWrite, dbWriteNow } from '../db/writes';
@@ -454,7 +455,7 @@ export abstract class TrustClaim extends TrustBase {
           await this.verdictLimits(tx);
           await this.state(tx);
           const [state] = await tx
-            .select()
+            .select(applianceStateColumns)
             .from(applianceState)
             .where(eq(applianceState.id, STATE_ID))
             .for('update');

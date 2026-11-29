@@ -22,6 +22,8 @@ export interface ThreadWorkView {
   by?: 't3code';
   /** The clock's start (`· 6m`) for work handed over. */
   since?: number | null;
+  /** The agent only thinks (`own`) or answers T3 Code (`answering`): its dots pulse. */
+  thinking?: 'own' | 'answering';
   /** The whole line in place of the name and `text` (Chat's “Looking into it”, AP-2458), and what TalkBack hears. */
   line?: string;
   spoken?: string;
@@ -44,6 +46,7 @@ export function threadWorkView(
     progress: work.progress,
     tone: work.tone,
     ...(work.by ? { by: work.by, since: work.since ?? null } : {}),
+    ...(work.thinking ? { thinking: work.thinking } : {}),
   };
 }
 

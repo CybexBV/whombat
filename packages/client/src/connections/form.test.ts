@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { ApiError, InvalidRequestError } from '../http/errors';
 import {
   connectButtonText,
+  connectionState,
+  connectionStateKind,
   connectProblem,
   httpWarning,
   SESSION_CHECK_FAILED,
@@ -281,5 +283,28 @@ describe('refusals in a sentence with the fix (CX-41, CT-269)', () => {
     expect(
       connectProblem(apiError(409, 'conflict', { code: 'check_failed', status: 500 })).certificate,
     ).toBeNull();
+  });
+});
+
+describe('a connection’s state', () => {
+  const base = { catalogId: 'homeassistant', status: 'active', signIn: 'token', reauthReason: null } as const;
+
+  it('decides from the status, whatever the language', () => {
+    expect(connectionStateKind(base)).toBe('active');
+    expect(connectionStateKind({ ...base, status: 'needs_reauth' })).toBe('needs_reauth');
+    expect(connectionStateKind({ ...base, status: 'error' })).toBe('error');
+    // A refused token of a connection only automations use, or a refused session password, wants a new one.
+    expect(connectionStateKind({ ...base, catalogId: 'tracker', status: 'needs_reauth' })).toBe('new_token');
+    expect(connectionStateKind({ ...base, catalogId: 'pihole', status: 'needs_reauth' })).toBe('new_secret');
+    expect(
+      connectionStateKind({ ...base, catalogId: 'pihole', status: 'needs_reauth', reauthReason: 'expired' }),
+    ).toBe('needs_reauth');
+  });
+
+  it('words each kind in the page’s language', () => {
+    const pihole = { ...base, catalogId: 'pihole', status: 'needs_reauth' } as const;
+    expect(connectionState(pihole).text).toContain('app password');
+    expect(connectionState(pihole, 'nl-NL').text).not.toBe(connectionState(pihole).text);
+    expect(connectionState(pihole, 'nl-NL').tone).toBe('warn');
   });
 });

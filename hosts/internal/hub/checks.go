@@ -632,12 +632,9 @@ func (h *Hub) checkJSONOf(ctx context.Context, c store.Check, admin bool, withSe
 		out.Status = "pending"
 	}
 	if admin && c.Kind == store.CheckHeartbeat && c.Token != "" {
-		u := h.cfg.PublicURL
-		if h.cfg.Headless {
-			// Hosts ping the agent listener (its certificate is from the
-			// hub's CA: curl -k, or --pinnedpubkey with GET /hub's tls_pin).
-			u, _ = h.agentInstallBase()
-		}
+		// Hosts ping the agent listener (its certificate is from the hub's
+		// CA: curl -k, or --pinnedpubkey with GET /hub's tls_pin).
+		u, _ := h.agentInstallBase()
 		if u == "" {
 			u = "<hub>"
 		}

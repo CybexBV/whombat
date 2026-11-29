@@ -51,8 +51,6 @@ export function moreReactions(locale?: string): string {
   return mobileTranslator(locale).t('data.nativeMenu.moreReactions');
 }
 
-export const MORE_REACTIONS = moreReactions();
-
 /** One line of a menu (`whombat-menu`'s `MenuSpec.Item`). */
 export interface NativeMenuItem {
   id: string;

@@ -8,9 +8,8 @@
 import {
   connectionReason,
   connectionState,
+  connectionStateKind,
   type StateTone,
-  sessionSecret,
-  usedByAutomations,
 } from '@whombat/client/connections';
 import {
   CATALOG_CATEGORIES,
@@ -30,9 +29,7 @@ import { liveT, liveText } from '../../i18n/live';
 export {
   CONNECTABLE,
   CONNECTION_CONNECT_ERROR_TEXT,
-  CONNECTION_STATE,
   type ConnectProblem,
-  checkFailedText,
   connectableEntry,
   connectButtonText,
   connectionState,
@@ -44,7 +41,6 @@ export {
   type StateTone,
   sessionSecret,
   signInChoices,
-  signInRefusedText,
   switchText,
   usedByAgents,
   usedByAutomations,
@@ -83,7 +79,7 @@ export interface CatalogRow {
 }
 
 export function toolsText(n: number): string {
-  return n === 1 ? '1 tool' : `${n} tools`;
+  return liveT('connectionPage.toolCount', { n });
 }
 
 /**
@@ -103,18 +99,6 @@ export function labelName(label: string, address: string | null): string {
     : label;
 }
 
-/**
- * A sign-in that ran out, from the connection's status: a refused token of a connection only automations use, or a
- * refused session password, asks for a new one instead (as `connectionState` words it).
- */
-export function wantsSignInAgain(
-  c: Pick<ConnectionView, 'catalogId' | 'status' | 'signIn' | 'reauthReason'>,
-): boolean {
-  if (c.status !== 'needs_reauth') return false;
-  const refused = c.signIn === 'token' && (c.reauthReason === null || c.reauthReason === 'token_invalid');
-  return !(refused && (usedByAutomations(c.catalogId) || sessionSecret(catalogEntry(c.catalogId)) !== null));
-}
-
 export function catalogRow(c: ConnectionView): CatalogRow {
   const entry = catalogEntry(c.catalogId);
   const address = connectionAddress(c);
@@ -128,7 +112,8 @@ export function catalogRow(c: ConnectionView): CatalogRow {
     lookOnly: c.status === 'active' && c.access === 'read',
     state: state.text,
     tone: state.tone,
-    signInAgain: wantsSignInAgain(c),
+    // A sign-in that ran out; a refused token or password asks for a new one instead.
+    signInAgain: connectionStateKind(c) === 'needs_reauth',
     reason: connectionReason(entry, c, currentLocale()),
   };
 }
@@ -170,19 +155,24 @@ export function pollerNote(
   name: string,
   now: Date,
   timeZone: string,
+  locale?: string,
 ): PollerNote | null {
   if (!poller) return null;
-  const ago = (at: string) => formatAgo(at, now, timeZone);
+  const ago = (at: string) => formatAgo(at, now, timeZone, locale);
   if (poller.problem) {
     const why = poller.problem.trim().replace(/[.!?]+$/, '');
-    const last = poller.succeededAt ? ` Last reached ${ago(poller.succeededAt)}.` : '';
-    return { tone: 'warn', text: `Couldn’t reach ${name}: ${why}.${last}` };
+    return {
+      tone: 'warn',
+      text: poller.succeededAt
+        ? liveT('connectionPage.pollerProblemLast', { name, why, ago: ago(poller.succeededAt) })
+        : liveT('connectionPage.pollerProblem', { name, why }),
+    };
   }
   return {
     tone: 'ok',
     text: poller.checkedAt
-      ? `Checked for new reports ${ago(poller.checkedAt)}.`
-      : 'Hasn’t checked for new reports yet.',
+      ? liveT('connectionPage.pollerChecked', { ago: ago(poller.checkedAt) })
+      : liveT('connectionPage.pollerNotYet'),
   };
 }
 
@@ -198,8 +188,16 @@ export function installationLine(
   if (!poller) return null;
   const version = poller.version?.trim();
   const parts = [
-    ...(poller.environment ? [poller.environment === 'development' ? 'Development' : 'Production'] : []),
-    ...(version ? [`${product?.trim() || 'version'} ${version}`] : []),
+    ...(poller.environment
+      ? [
+          liveT(
+            poller.environment === 'development' ? 'connectionPage.development' : 'connectionPage.production',
+          ),
+        ]
+      : []),
+    ...(version
+      ? [product?.trim() ? `${product.trim()} ${version}` : liveT('connectionPage.version', { version })]
+      : []),
   ];
   return parts.length ? parts.join(' · ') : null;
 }

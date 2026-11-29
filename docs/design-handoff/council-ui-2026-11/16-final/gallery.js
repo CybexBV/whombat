@@ -1,5 +1,5 @@
 const platforms=['desktop','phoneweb','ios','android'];
-const screens=[['chat-list','Chat'],['thread','Thread'],['approval','Approval'],['inbox','Inbox'],['overview','Overview'],['connection','Connection'],['server','Server'],['automations','Automations'],['settings','Settings'],['vault','Vault'],['files','Files'],['usage','Usage'],['search','Search']];
+const screens=[['chat-list','Chat'],['thread','Thread'],['approval','Approval'],['inbox','Inbox'],['connection','Connection'],['server','Server'],['automations','Automations'],['settings','Settings'],['vault','Vault'],['files','Files'],['usage','Usage'],['search','Search']];
 let theme=new URLSearchParams(location.search).get('theme')==='dark'?'dark':'light';
 const table=document.querySelector('#screens');
 for(const [id,label] of screens) {

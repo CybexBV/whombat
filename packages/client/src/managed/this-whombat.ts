@@ -39,8 +39,6 @@ export function hermesWords(locale?: string | null) {
   return clientTree(locale, HERMES_WORDS_TREE);
 }
 
-export const HERMES_WORDS = hermesWords('en');
-
 /** Settings → This Whombat's words in a locale (English when none is given). */
 export function thisWhombatText(locale?: string | null) {
   const {
@@ -90,8 +88,6 @@ export function thisWhombatText(locale?: string | null) {
   };
 }
 
-export const THIS_WHOMBAT_TEXT = thisWhombatText('en');
-
 function capital(name: string): string {
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
@@ -107,18 +103,6 @@ export function whombatPart(value: unknown): WhombatPart {
   return typeof value === 'string' && (WHOMBAT_PARTS as readonly string[]).includes(value)
     ? (value as WhombatPart)
     : 'overview';
-}
-
-/** The parts a Whombat shows, in order (AP-1222). */
-export function whombatParts(here: { managed: boolean; backupFile: boolean }): WhombatPart[] {
-  const shown: Record<WhombatPart, boolean> = {
-    overview: true,
-    backups: here.managed || here.backupFile,
-    devices: here.managed,
-    access: true,
-    about: true,
-  };
-  return WHOMBAT_PARTS.filter((p) => shown[p]);
 }
 
 /** One row of NEEDS YOU or AT A GLANCE. */

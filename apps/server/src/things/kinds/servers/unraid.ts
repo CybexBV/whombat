@@ -98,11 +98,6 @@ export async function unraidQuery(
   throw new ReadProblem('Unraid answered with an error.');
 }
 
-/** The hostname in Unraid's answer (`{ data: { info: { os: { hostname } } } }`), or null. */
-export function unraidHostnameOf(answer: unknown): string | null {
-  return hostnameIn(rec(rec(answer).data));
-}
-
 const hostnameIn = (data: Record<string, unknown>): string | null => {
   const name = rec(rec(rec(data.info).os)).hostname;
   return typeof name === 'string' && name.trim() ? name.trim().slice(0, 120) : null;
@@ -307,11 +302,6 @@ function readArray(services: Services, row: CatalogConnectionRow, now: Date): Pr
   return cachedRead(services, `unraid-array:${row.id}`, row, async () =>
     parseArray(await unraidQuery(services, row, ARRAY_QUERY), now),
   );
-}
-
-/** Unraid's hostname as the connection reads it; a refusal or an error is a `ReadProblem`. */
-export async function unraidHostname(services: Services, row: CatalogConnectionRow): Promise<string | null> {
-  return (await readArray(services, row, services.clock())).hostname;
 }
 
 /* Checks and lines --------------------------------------------------------------------------------------------------- */

@@ -6,7 +6,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createFakeSession, restHandler } from '@whombat/client/fake';
-import { encodeWav, VOICE_TEXT, type VoiceRecorder } from '@whombat/client/voice';
+import { encodeWav, type VoiceRecorder, voiceText } from '@whombat/client/voice';
 import {
   createFakeVoice,
   FAKE_TRANSCRIPT,
@@ -61,7 +61,7 @@ describe('the mic in the composers (DT-01)', () => {
     const r = await room();
     const field = within(r).getByRole('textbox', ASK) as HTMLTextAreaElement;
     await user.type(field, 'Hello');
-    await user.click(await within(r).findByRole('button', { name: VOICE_TEXT.composer.dictate }));
+    await user.click(await within(r).findByRole('button', { name: voiceText().composer.dictate }));
     const bar = await waitFor(() => {
       const found = r.querySelector('[data-voice-bar="recording"]');
       if (!found) throw new Error('no bar yet');
@@ -69,7 +69,7 @@ describe('the mic in the composers (DT-01)', () => {
     });
     expect(within(bar).getByText(/^Recording 0:0\d$/)).toBeTruthy();
     expect(within(r).queryByRole('button', { name: 'Send' })).toBeNull();
-    await user.click(within(bar).getByRole('button', { name: VOICE_TEXT.composer.done }));
+    await user.click(within(bar).getByRole('button', { name: voiceText().composer.done }));
     await waitFor(() => expect(r.querySelector('[data-voice-bar="transcribing"]')).not.toBeNull());
     await waitFor(() => expect(field.value).toBe(`Hello ${FAKE_TRANSCRIPT}`), { timeout: 4000 });
     // In the draft, not sent: no new thread opened.
@@ -81,19 +81,19 @@ describe('the mic in the composers (DT-01)', () => {
     const user = userEvent.setup();
     renderApp('/chat?new=1', chat());
     const r = await room();
-    await user.click(await within(r).findByRole('button', { name: VOICE_TEXT.composer.dictate }));
-    const cancel = await within(r).findByRole('button', { name: VOICE_TEXT.composer.cancel });
+    await user.click(await within(r).findByRole('button', { name: voiceText().composer.dictate }));
+    const cancel = await within(r).findByRole('button', { name: voiceText().composer.cancel });
     const before = recorder.cancels;
     await user.click(cancel);
     await waitFor(() => expect(recorder.cancels).toBeGreaterThan(before));
     expect((within(r).getByRole('textbox', ASK) as HTMLTextAreaElement).value).toBe('');
-    expect(within(r).getByRole('button', { name: VOICE_TEXT.composer.dictate })).toBeTruthy();
+    expect(within(r).getByRole('button', { name: voiceText().composer.dictate })).toBeTruthy();
   });
 
   it('has a mic in a thread’s reply box too', async () => {
     renderApp(`/chat?thread=${PVE_THREAD}`, chat());
     const pane = await screen.findByRole('complementary', { name: 'Thread' });
-    expect(await within(pane).findByRole('button', { name: VOICE_TEXT.composer.dictate })).toBeTruthy();
+    expect(await within(pane).findByRole('button', { name: voiceText().composer.dictate })).toBeTruthy();
   });
 
   it('says the model is still coming instead of recording', async () => {
@@ -101,8 +101,8 @@ describe('the mic in the composers (DT-01)', () => {
     renderApp('/chat?new=1', chat('downloading'));
     const r = await room();
     const starts = recorder.starts;
-    await user.click(await within(r).findByRole('button', { name: VOICE_TEXT.composer.dictate }));
-    expect(await within(r).findByText(VOICE_TEXT.errors.not_ready)).toBeTruthy();
+    await user.click(await within(r).findByRole('button', { name: voiceText().composer.dictate }));
+    expect(await within(r).findByText(voiceText().errors.not_ready)).toBeTruthy();
     expect(recorder.starts).toBe(starts);
   });
 
@@ -110,7 +110,7 @@ describe('the mic in the composers (DT-01)', () => {
     renderApp('/chat?new=1', chat(false));
     const r = await room();
     await within(r).findByRole('textbox', ASK);
-    expect(within(r).queryByRole('button', { name: VOICE_TEXT.composer.dictate })).toBeNull();
+    expect(within(r).queryByRole('button', { name: voiceText().composer.dictate })).toBeNull();
   });
 });
 
@@ -118,7 +118,7 @@ describe('Settings → Voice and devices → VOICE TYPING (DT-06)', () => {
   const section = async () => {
     const heading = await screen.findByRole(
       'heading',
-      { level: 2, name: VOICE_TEXT.sectionLabel },
+      { level: 2, name: voiceText().sectionLabel },
       { timeout: 5000 },
     );
     return heading.closest('section') as HTMLElement;
@@ -132,9 +132,9 @@ describe('Settings → Voice and devices → VOICE TYPING (DT-06)', () => {
     const labels = [...document.querySelectorAll('[data-settings-pane="hardware"] h2')].map(
       (h) => h.textContent,
     );
-    expect(labels[0]).toBe(VOICE_TEXT.sectionLabel);
-    expect(within(s).getByText(VOICE_TEXT.model.uses.parakeet)).toBeTruthy();
-    expect(within(s).getByText(VOICE_TEXT.gpu.none)).toBeTruthy();
+    expect(labels[0]).toBe(voiceText().sectionLabel);
+    expect(within(s).getByText(voiceText().model.uses.parakeet)).toBeTruthy();
+    expect(within(s).getByText(voiceText().gpu.none)).toBeTruthy();
 
     const fast = s.querySelector('[data-model="parakeet"]') as HTMLElement;
     expect(fast.textContent).toContain('669 MB');
@@ -146,16 +146,16 @@ describe('Settings → Voice and devices → VOICE TYPING (DT-06)', () => {
     );
 
     const accurate = s.querySelector('[data-model="whisper"]') as HTMLElement;
-    await user.click(within(accurate).getByRole('button', { name: VOICE_TEXT.actions.download }));
+    await user.click(within(accurate).getByRole('button', { name: voiceText().actions.download }));
     await waitFor(() => expect(accurate.getAttribute('data-state')).toBe('downloading'));
     expect(within(accurate).getByRole('progressbar')).toBeTruthy();
 
-    await user.click(within(s).getByRole('radio', { name: VOICE_TEXT.model.choices.whisper }));
-    expect(await within(s).findByText(VOICE_TEXT.model.slow, { exact: false })).toBeTruthy();
+    await user.click(within(s).getByRole('radio', { name: voiceText().model.choices.whisper }));
+    expect(await within(s).findByText(voiceText().model.slow, { exact: false })).toBeTruthy();
 
-    await user.click(within(s).getByRole('switch', { name: VOICE_TEXT.on.label }));
+    await user.click(within(s).getByRole('switch', { name: voiceText().on.label }));
     await waitFor(() =>
-      expect(within(s).getByRole('switch', { name: VOICE_TEXT.on.label }).getAttribute('aria-checked')).toBe(
+      expect(within(s).getByRole('switch', { name: voiceText().on.label }).getAttribute('aria-checked')).toBe(
         'false',
       ),
     );
@@ -165,14 +165,14 @@ describe('Settings → Voice and devices → VOICE TYPING (DT-06)', () => {
     renderApp('/settings?tab=hardware', fixtureServices({ voice: 'failed' }));
     const s = await section();
     const accurate = s.querySelector('[data-model="whisper"]') as HTMLElement;
-    expect(within(accurate).getByText(VOICE_TEXT.problems.no_room, { exact: false })).toBeTruthy();
-    expect(within(accurate).getByRole('button', { name: VOICE_TEXT.actions.retry })).toBeTruthy();
+    expect(within(accurate).getByText(voiceText().problems.no_room, { exact: false })).toBeTruthy();
+    expect(within(accurate).getByRole('button', { name: voiceText().actions.retry })).toBeTruthy();
   });
 
   it('is not there where the Whombat has no speech service', async () => {
     renderApp('/settings?tab=hardware', fixtureServices({ host: true }));
     await screen.findByRole('heading', { level: 1, name: 'Voice and devices' }, { timeout: 5000 });
-    expect(screen.queryByRole('heading', { level: 2, name: VOICE_TEXT.sectionLabel })).toBeNull();
+    expect(screen.queryByRole('heading', { level: 2, name: voiceText().sectionLabel })).toBeNull();
   });
 
   it('asks for Open RAIL-M agreement before downloading the Dutch voice, and removes it when switched off', async () => {
@@ -180,20 +180,20 @@ describe('Settings → Voice and devices → VOICE TYPING (DT-06)', () => {
     renderApp('/settings?tab=hardware', fixtureServices({ voice: 'ready', host: true }));
     const s = await section();
     const dutchRow = s.querySelector('[data-row="voice-dutch"]') as HTMLElement;
-    const dutchSwitch = within(dutchRow).getByRole('switch', { name: VOICE_TEXT.dutchVoice.label });
+    const dutchSwitch = within(dutchRow).getByRole('switch', { name: voiceText().dutchVoice.label });
     expect(dutchSwitch.getAttribute('aria-checked')).toBe('false');
     expect(dutchRow.textContent).toContain('145 MB');
 
     // Turning on opens the licence dialog without downloading yet.
     await user.click(dutchSwitch);
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText(VOICE_TEXT.dutchVoice.dialog.title)).toBeTruthy();
-    const link = within(dialog).getByRole('link', { name: VOICE_TEXT.dutchVoice.dialog.licenceLink });
+    expect(within(dialog).getByText(voiceText().dutchVoice.dialog.title)).toBeTruthy();
+    const link = within(dialog).getByRole('link', { name: voiceText().dutchVoice.dialog.licenceLink });
     expect(link.getAttribute('href')).toBe(DUTCH_VOICE_LICENCE_URL);
     expect(link.getAttribute('target')).toBe('_blank');
 
     // Cancelling leaves it off and starts no download.
-    await user.click(within(dialog).getByRole('button', { name: VOICE_TEXT.dutchVoice.dialog.cancel }));
+    await user.click(within(dialog).getByRole('button', { name: voiceText().dutchVoice.dialog.cancel }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(dutchSwitch.getAttribute('aria-checked')).toBe('false');
     expect(dutchRow.getAttribute('data-state')).toBe('absent');
@@ -201,7 +201,7 @@ describe('Settings → Voice and devices → VOICE TYPING (DT-06)', () => {
     // Agreeing turns it on and begins downloading.
     await user.click(dutchSwitch);
     const dialog2 = await screen.findByRole('dialog');
-    await user.click(within(dialog2).getByRole('button', { name: VOICE_TEXT.dutchVoice.dialog.agree }));
+    await user.click(within(dialog2).getByRole('button', { name: voiceText().dutchVoice.dialog.agree }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(dutchSwitch.getAttribute('aria-checked')).toBe('true'));
     expect(dutchRow.getAttribute('data-state')).toBe('downloading');
@@ -261,11 +261,11 @@ describe('Settings → Voice and devices → VOICE TYPING (DT-06)', () => {
     const s = await section();
     const dutchSwitch = within(s.querySelector('[data-row="voice-dutch"]') as HTMLElement).getByRole(
       'switch',
-      { name: VOICE_TEXT.dutchVoice.label },
+      { name: voiceText().dutchVoice.label },
     );
     await user.click(dutchSwitch);
     const dialog = await screen.findByRole('dialog');
-    await user.click(within(dialog).getByRole('button', { name: VOICE_TEXT.dutchVoice.dialog.agree }));
+    await user.click(within(dialog).getByRole('button', { name: voiceText().dutchVoice.dialog.agree }));
     expect(await within(dialog).findByRole('status')).toBeTruthy();
     expect(screen.getByRole('dialog')).toBeTruthy();
   });
@@ -295,9 +295,9 @@ describe('Settings → Voice and devices → VOICE TYPING (DT-06)', () => {
     expect(dutchRow.getAttribute('data-state')).toBe('removing');
     expect(
       within(dutchRow)
-        .getByRole('switch', { name: VOICE_TEXT.dutchVoice.label })
+        .getByRole('switch', { name: voiceText().dutchVoice.label })
         .getAttribute('aria-checked'),
     ).toBe('false');
-    expect(within(dutchRow).getByText(VOICE_TEXT.dutchVoice.removing)).toBeTruthy();
+    expect(within(dutchRow).getByText(voiceText().dutchVoice.removing)).toBeTruthy();
   });
 });

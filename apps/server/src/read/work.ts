@@ -24,8 +24,6 @@ import {
 } from '../db/schema/index';
 import { iso, isoOrNull } from '../lib/time';
 import { groupRows } from './group';
-
-export type PlanRow = typeof plans.$inferSelect;
 export type RunRow = typeof runs.$inferSelect;
 export type ApprovalRow = typeof approvals.$inferSelect;
 export type PullRequestRow = typeof pullRequests.$inferSelect;

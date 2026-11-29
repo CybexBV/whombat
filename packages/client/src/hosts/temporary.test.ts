@@ -1,6 +1,6 @@
 import type { HostGuest } from '@whombat/core/domain';
 import { describe, expect, it } from 'vitest';
-import { isTemporaryGuest, shownGuests, splitTemporary, TEMPORARY_WORDS } from './temporary';
+import { isTemporaryGuest, shownGuests, splitTemporary, temporaryWords } from './temporary';
 
 type G = Pick<HostGuest, 'id' | 'name' | 'platform'> & Partial<HostGuest>;
 
@@ -69,7 +69,7 @@ describe('splitTemporary and shownGuests', () => {
   });
 
   it('counts the hidden ones in the row', () => {
-    expect(TEMPORARY_WORDS.hidden(1)).toContain('1 temporary machine ');
-    expect(TEMPORARY_WORDS.hidden(6)).toContain('6 temporary machines');
+    expect(temporaryWords('en').hidden(1)).toContain('1 temporary machine ');
+    expect(temporaryWords('en').hidden(6)).toContain('6 temporary machines');
   });
 });

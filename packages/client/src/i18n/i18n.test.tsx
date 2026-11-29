@@ -7,7 +7,7 @@ import { agentFaceStyleIn } from '../agentFace';
 import { agentWords } from '../agentName';
 import { permissionsText, serverPermission } from '../agentPermissions';
 import { connectionWords } from '../connections/words';
-import { arrangeWords, overviewPageWords } from '../home/arrange';
+import { arrangeWords } from '../home/arrange';
 import { homeGreeting, homeStatus, homeWidgetStatus, widgetAsOfLabel } from '../home/greeting';
 import { quietEndWords } from '../home/monitoring';
 import {
@@ -21,7 +21,6 @@ import {
 } from '../home/needsYouList';
 import { usedPhrase } from '../home/sections';
 import { statusSummary } from '../home/statusLevel';
-import { overviewWords } from '../home/tabs';
 import { headFacts, thingTabs } from '../home/thingPage';
 import { needsYouWhen, untilText } from '../home/time';
 import { widgetFooter } from '../home/widgets';
@@ -96,17 +95,9 @@ describe('@whombat/client i18n', () => {
     });
   });
 
-  it('translates Overview, arranging, updates and team reports into Dutch', () => {
+  it('translates the screen editor’s arranging words, updates and team reports into Dutch', () => {
     const locale = 'nl-NL';
-    expect(overviewPageWords(locale).watching('Dusty', 1, 2)).toBe(
-      'Dusty houdt 1 server en 2 koppelingen in de gaten.',
-    );
-    expect(overviewPageWords(locale).todayLine(1, 2)).toBe('1 ding tot nu toe · 2 gepland');
-    expect(arrangeWords(locale)).toMatchObject({
-      arrange: 'Indelen',
-      ownNames: { needsYou: 'Actie nodig' },
-      ranges: { '24h': '24 uur' },
-    });
+    expect(arrangeWords(locale)).toMatchObject({ shows: 'Wat je ziet', sizes: { w: 'Breed' } });
     expect(updateStateWords(locale)).toEqual({ upToDate: 'Bijgewerkt', ready: 'Update klaar' });
     expect(updateText(locale).blocker(2, 'backup')).toBe('2 back-ups bezig');
     expect(whatsNewText(locale).link).toBe('Wat is er nieuw?');
@@ -190,7 +181,6 @@ describe('@whombat/client i18n', () => {
     expect(statusSummary(['notWorking', 'connected', 'needsLook'], 0, 'nl-NL')).toBe(
       '1 werkt niet · 1 verbonden · 1 vraagt aandacht',
     );
-    expect(overviewWords('nl-NL').lookIntoIt).toBe('Bekijk het');
     expect(needsYouWords('nl-NL').settle).toBe('Afhandelen');
     expect(needsYouGroupLabel('you', { Name: 'Dusty' }, 'nl-NL')).toBe('Actie nodig');
     expect(widgetFooter({ fromConversationId: 'c1', refreshSec: 300 }, 'nl-NL')).toContain('elke 5 minuten');

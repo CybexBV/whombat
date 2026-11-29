@@ -208,4 +208,4 @@ Setup and operation: `docs/github.md`.
 - **One Chat** ([one-chat.md](../decisions/one-chat.md)): every thread of the person's Chat is listed in Chat,
   software work too; a thread with work handed to T3 Code shows the job's parts in the thread. For apps
   from before, `chats.threads` and `chats.unread` with `place: code` answer nothing and `chats.place` answers the thread
-  as it is; `thread_places` is left unused.
+  as it is.

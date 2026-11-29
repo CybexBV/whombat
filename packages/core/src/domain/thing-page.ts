@@ -978,6 +978,12 @@ export const ThingPage = z.object({
   /** Down because of something else: the badge says it (“Not answering while pve-02 is down”). */
   causedBy: ThingCause.optional(),
   /**
+   * Whether `badge` is the hold's own words (the cause's line, or a kept-quiet window's first words), so an app that
+   * draws the hold under the head leaves the pill out and says them once. Absent from an older Whombat: the app then
+   * compares the words itself.
+   */
+  badgeIsHold: z.boolean().optional(),
+  /**
    * The service's settings copy (session minor 22, Whombat outside-changes.md): OPNsense, Pi-hole and Nginx Proxy
    * Manager. Absent for every other kind and from an older Whombat.
    */

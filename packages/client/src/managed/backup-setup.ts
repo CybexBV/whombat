@@ -76,8 +76,6 @@ export function backupSetupText(locale?: string | null) {
   };
 }
 
-export const BACKUP_SETUP_TEXT = backupSetupText('en');
-
 type Check =
   | { ok: true; input: BackupDestinationInput }
   | { ok: false; field: keyof BackupForm; error: string };

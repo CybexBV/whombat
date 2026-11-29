@@ -57,8 +57,6 @@ interface Pending {
   taken: boolean;
 }
 
-export const SIGNIN_METHODS = Object.keys(SIGNIN_SCHEMAS) as readonly SignInMethod[];
-
 /** Methods that only read (a sign-in list, a git token): without an answer nothing is unknown, they just failed. */
 const READS: ReadonlySet<SignInMethod> = new Set<SignInMethod>(['list', 'githubToken']);
 

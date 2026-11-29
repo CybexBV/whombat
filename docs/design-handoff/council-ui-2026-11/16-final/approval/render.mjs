@@ -6,7 +6,7 @@ import {pathToFileURL} from 'node:url';
 const here=resolve('docs/design-handoff/council-ui-2026-11/16-final'),shots=resolve('.whombat/shots/16-part2');
 const {chromium}=createRequire(resolve('apps/web/package.json'))('@playwright/test');
 const {PNG}=createRequire(resolve('tools/visual/package.json'))('pngjs');
-const contrast=await readFile(resolve(here,'../01-groundwork/contrast.js'),'utf8');
+const contrast=await readFile(resolve(here,'inputs/contrast.js'),'utf8');
 const pairs=(await readFile(resolve(here,'colour-pairs.js'),'utf8')).replace(".send'", ".send,button,.button,.label,.wait'").replace("if(!el.getClientRects().length)continue;", "if(!el.getClientRects().length)continue;const dialog=document.querySelector('dialog[open]');if(dialog&&!dialog.contains(el))continue;");
 const browser=await chromium.launch({args:['--allow-file-access-from-files','--disable-lcd-text']});
 const evidence=Object.fromEntries(['approval','inbox'].map(s=>[s,{kind:'Static drawings, not native screenshots or tests',renders:[],pageErrors:[]}]));

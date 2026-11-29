@@ -204,7 +204,7 @@ export function useMessageActions({
       toast.show(linkCopied());
     } catch {
       // Clipboard access can be denied (permissions, a non-secure origin): say so, with the link to copy by hand.
-      toast.show(`Couldn’t copy the link: ${link}`);
+      toast.show(liveT('actionText.copyLinkFailed', { link }));
     }
   };
 

@@ -98,9 +98,6 @@ export const DATA_EN = {
   'data.settle.replyOpens': 'A reply opens it again.',
   'data.settle.mark': 'Settled',
   'data.settle.showMore': 'Show more',
-  'data.settle.chat': 'CHAT',
-  'data.settle.merged': 'Settle when its code is merged',
-  'data.settle.mergedHint': 'When the pull request a thread asked for is merged on GitHub',
   'data.settle.note':
     'Never while {agent} is still working on it or waiting for your answer. A new message opens a thread again.',
   'data.settle.settleHint': 'Puts this thread in Settled. A new message brings it back.',
@@ -272,7 +269,6 @@ export const DATA_EN = {
   'data.vaultForm.addressHint': 'Public addresses need https. On your network: {networks}.',
   'data.vaultForm.addressHintNone':
     'Public addresses need https. Nothing on your network is on the home network list yet.',
-  'data.deploys.environments': 'ENVIRONMENTS',
   'data.deploys.history': 'HISTORY',
   'data.deploys.empty':
     'No deploys recorded yet. Agents record every deploy they do here, and post it where they work.',
@@ -468,7 +464,6 @@ export const DATA_EN = {
   'data.quiet.showFewer': 'Show fewer',
   'data.quiet.change': 'Change',
   'data.agentPage.loading': 'Loading {name}’s settings',
-  'data.agentPage.failed': 'Couldn’t load {name}’s settings. Try again in a moment.',
   'data.agentName.name': 'NAME',
   'data.agentName.save': 'Save',
   'data.messageActions.replyThread.label': 'Reply in thread',
@@ -513,7 +508,6 @@ export const DATA_EN = {
   'data.guides.chooseFile': 'Choose the JSON file',
   'data.guides.fileTooBig': 'That file is too big to be Google’s client_secret JSON.',
   'data.guides.fileUnreadable': 'That file couldn’t be read. Try again.',
-  'data.guides.failed': 'That didn’t go through',
   'data.guides.youChose': 'You chose {label}',
   'data.guides.desktopClient': 'This is a Desktop app client. Create one of type Web application.',
   'data.guides.notAClientFile': 'That isn’t the client_secret JSON file Google lets you download.',
@@ -558,10 +552,6 @@ export const DATA_EN = {
   'data.pageSets.openHint': 'Opens the pages',
   'data.pageSets.meta': 'Pages · {size}',
   'data.pageSets.external': 'This link goes to {host}.',
-  'data.syncLog.intro':
-    'This phone’s sync log says what it read from your Whombat and when over the last days: which lists, how long each took and what failed. Nothing from your conversations.',
-  'data.syncLog.share': 'Share this phone’s sync log…',
-  'data.syncLog.dialogTitle': 'This phone’s sync log',
   'data.syncLog.empty': 'Nothing noted yet.',
   'data.outbox.refused': 'Whombat didn’t accept this message.',
   'data.outbox.wentWrong': 'Something went wrong. Try again.',
@@ -716,9 +706,6 @@ export const DATA_NL: Record<keyof typeof DATA_EN, MessageValue> = {
   'data.settle.replyOpens': 'Een antwoord opent het weer.',
   'data.settle.mark': 'Afgehandeld',
   'data.settle.showMore': 'Meer tonen',
-  'data.settle.chat': 'CHAT',
-  'data.settle.merged': 'Afhandelen als de code is samengevoegd',
-  'data.settle.mergedHint': 'Als de pull request waar een gesprek om vroeg op GitHub is samengevoegd',
   'data.settle.note':
     'Nooit terwijl {agent} er nog mee bezig is of op jouw antwoord wacht. Een nieuw bericht opent een gesprek weer.',
   'data.settle.settleHint': 'Zet dit gesprek bij Afgehandeld. Een nieuw bericht haalt het terug.',
@@ -891,7 +878,6 @@ export const DATA_NL: Record<keyof typeof DATA_EN, MessageValue> = {
   'data.vaultForm.addressHint': 'Openbare adressen hebben https nodig. Op je netwerk: {networks}.',
   'data.vaultForm.addressHintNone':
     'Openbare adressen hebben https nodig. Er staat nog niets van je netwerk op de thuisnetwerklijst.',
-  'data.deploys.environments': 'OMGEVINGEN',
   'data.deploys.history': 'GESCHIEDENIS',
   'data.deploys.empty':
     'Nog geen deploys vastgelegd. De assistent legt elke deploy hier vast en meldt hem waar hij werkt.',
@@ -1091,7 +1077,6 @@ export const DATA_NL: Record<keyof typeof DATA_EN, MessageValue> = {
   'data.quiet.showFewer': 'Minder tonen',
   'data.quiet.change': 'Wijzigen',
   'data.agentPage.loading': 'Instellingen van {name} laden',
-  'data.agentPage.failed': 'De instellingen van {name} konden niet laden. Probeer het zo opnieuw.',
   'data.agentName.name': 'NAAM',
   'data.agentName.save': 'Opslaan',
   'data.messageActions.replyThread.label': 'Antwoorden in draad',
@@ -1136,7 +1121,6 @@ export const DATA_NL: Record<keyof typeof DATA_EN, MessageValue> = {
   'data.guides.chooseFile': 'Kies het JSON-bestand',
   'data.guides.fileTooBig': 'Dat bestand is te groot voor de client_secret-JSON van Google.',
   'data.guides.fileUnreadable': 'Dat bestand kon niet gelezen worden. Probeer het opnieuw.',
-  'data.guides.failed': 'Dat is niet gelukt',
   'data.guides.youChose': 'Je koos {label}',
   'data.guides.desktopClient':
     'Dit is een client voor een desktop-app. Maak er een van het type Webapplicatie.',
@@ -1182,10 +1166,6 @@ export const DATA_NL: Record<keyof typeof DATA_EN, MessageValue> = {
   'data.pageSets.openHint': 'Opent de pagina’s',
   'data.pageSets.meta': 'Pagina’s · {size}',
   'data.pageSets.external': 'Deze link gaat naar {host}.',
-  'data.syncLog.intro':
-    'Het synclogboek van deze telefoon zegt wat hij de afgelopen dagen van je Whombat las en wanneer: welke lijsten, hoe lang elk duurde en wat mislukte. Niets uit je gesprekken.',
-  'data.syncLog.share': 'Synclogboek van deze telefoon delen…',
-  'data.syncLog.dialogTitle': 'Synclogboek van deze telefoon',
   'data.syncLog.empty': 'Nog niets genoteerd.',
   'data.outbox.refused': 'Whombat nam dit bericht niet aan.',
   'data.outbox.wentWrong': 'Er ging iets mis. Probeer het opnieuw.',

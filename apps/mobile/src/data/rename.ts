@@ -27,8 +27,6 @@ export function renameCopy(locale?: string) {
   };
 }
 
-export const RENAME_COPY = renameCopy();
-
 export type ThingRowPick = 'open' | 'rename';
 
 /** A server's or connection's row held: Open, then Rename, under its name. */
@@ -43,11 +41,6 @@ export function thingRowMenu(name: string, locale?: string): NativeMenuSpec {
     ],
     name,
   );
-}
-
-/** A server page's ⋯: Rename first. */
-export function serverHeadMenu(locale?: string): NativeMenuSpec {
-  return plainMenu([[{ id: 'rename', title: renameCopy(locale).rename, icon: 'pencil' }]]);
 }
 
 export function parseThingRowPick(id: string): ThingRowPick | null {

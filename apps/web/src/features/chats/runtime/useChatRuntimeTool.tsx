@@ -14,12 +14,14 @@ import { useChatRuntime, useMakeChatDefault, useSetThreadRuntime, useTheAgent } 
 import { type ChatRuntime, type ChatRuntimeView, type Message, modelEffortCopy } from '@whombat/core';
 import { type ReactNode, useCallback, useMemo, useState } from 'react';
 import { useToast } from '../../../components/Toast';
+import { useWebI18n } from '../../../i18n/provider';
 import { useLocaleWords } from '../../../i18n/words';
 import { ChatRuntimeButton } from './ChatRuntimeButton';
 
 /** “Make this Neo’s default” (CR-03): the whole choice as the assistant's runtime, then the toast or the refusal. */
 function useMakeDefault(burrow: string, view: ChatRuntimeView | undefined, after?: () => void) {
   const MODEL_EFFORT_COPY = useLocaleWords(modelEffortCopy);
+  const { tag } = useWebI18n();
   const { agent: assistant } = useTheAgent(burrow);
   const toast = useToast();
   const make = useMakeChatDefault(burrow);
@@ -28,14 +30,14 @@ function useMakeDefault(burrow: string, view: ChatRuntimeView | undefined, after
     const body = chatDefaultBody(runtime);
     make.make(runtime).then(
       (result) => {
-        if (result.status !== 'ok') return void toast.show(chatRuntimeRefusalText(result));
+        if (result.status !== 'ok') return void toast.show(chatRuntimeRefusalText(result, tag));
         const saved = result.data.agent.runtime;
         if (!modelRuntimeSaved(body, saved, chatModelsOf(view, runtime.provider)))
           return void toast.show(MODEL_EFFORT_COPY.notSaved);
-        toast.show(chatMadeDefaultText(view, saved));
+        toast.show(chatMadeDefaultText(view, saved, tag));
         after?.();
       },
-      (error) => toast.show(chatRuntimeRefusalText(error)),
+      (error) => toast.show(chatRuntimeRefusalText(error, tag)),
     );
   };
 }

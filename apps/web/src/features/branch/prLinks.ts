@@ -5,17 +5,12 @@
  * never a silent pick. Pure; the rooms are the bootstrap sidebar's.
  */
 import { appPath } from '@whombat/client';
-import { type BranchRoomSummary, RepoFullName } from '@whombat/core';
+import type { BranchRoomSummary } from '@whombat/core';
 
 /** The room's repository: `BranchRoomSummary.repo`, else its link's (the runtime sets both, CT-170). */
 export function roomRepo(room: Pick<BranchRoomSummary, 'link'> & { repo?: string }): string | null {
   if (room.repo) return room.repo;
   return room.link.type === 'pr' && room.link.repo ? room.link.repo : null;
-}
-
-/** `owner/name` from a URL's `?repo=`, or undefined when it isn't one. */
-export function repoParam(value: unknown): string | undefined {
-  return typeof value === 'string' && RepoFullName.safeParse(value).success ? value : undefined;
 }
 
 /** The app path of a branch room, with its repo when known: `/pr/1?repo=whombat/web`. */

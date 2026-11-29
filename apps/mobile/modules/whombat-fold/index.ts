@@ -9,7 +9,7 @@ import { requireOptionalNativeModule } from 'expo';
 
 import { type FoldInfo, foldInfoOf } from './parse';
 
-export type { FoldInfo, FoldRect, Posture } from './parse';
+export type { FoldInfo } from './parse';
 
 interface NativeWhombatFold {
   current(): unknown;

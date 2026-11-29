@@ -186,18 +186,6 @@ async function decidableApprovals(db: Db, burrowId: string, viewer: PrincipalRow
      limit ${NEEDS_YOU_LIST_MAX}`);
 }
 
-/**
- * An approval's buttons in Needs you, in the words and order of the card in its thread: Yes, now · Yes, tonight · No.
- * Yes, tonight runs it when the quiet hours for changes next start (care-plan.md; 03:00 unless the person moved them).
- * The assistant's draft report goes now or not at all (team-reports.md): Yes, do it · No.
- */
-export const APPROVAL_WORDS = {
-  yes: APPROVAL_ASK_WORDS.now,
-  yesOnly: APPROVAL_ASK_WORDS.yes,
-  tonight: APPROVAL_ASK_WORDS.later,
-  no: APPROVAL_ASK_WORDS.no,
-} as const;
-
 /** The most an Inbox item's body holds (`NeedsYouItem.body`). */
 const BODY_MAX = 600;
 

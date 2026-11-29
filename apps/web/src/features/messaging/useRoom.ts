@@ -38,6 +38,7 @@ import {
   topics,
 } from '@whombat/core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { liveT } from '../../i18n/live';
 import { currentLocale } from '../../i18n/provider';
 import type { TypingLine } from './MessageList';
 import {
@@ -136,7 +137,7 @@ export function useTypingLines(
     const out: TypingLine[] = [];
     for (const t of typing) {
       const p = lookup(t.principalId);
-      const name = p ? shortNameOf(p) : 'Someone';
+      const name = p ? shortNameOf(p) : liveT('chat.message.someone');
       const key = `thinking:${t.principalId}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -311,7 +312,7 @@ export function useSend({
         }
         return true;
       } catch (err) {
-        setNotice(errorNotice(err, 'Couldn’t send that. Check your connection and try again.'));
+        setNotice(errorNotice(err, liveT('actionText.sendFailed')));
         return false;
       }
     },
@@ -336,8 +337,8 @@ export function useSend({
 function outcomeNotice(
   result: { status: 'pending_approval' } | { status: 'blocked'; keyNeeded: { label: string } },
 ): string {
-  if (result.status === 'pending_approval') return 'That needs a person to approve it first. We’ve asked.';
-  return `Blocked: that needs the “${result.keyNeeded.label}” key.`;
+  if (result.status === 'pending_approval') return liveT('messages.needsApprovalAsked');
+  return liveT('messages.blockedKey', { key: result.keyNeeded.label });
 }
 
 function errorNotice(err: unknown, fallback: string): string {
@@ -345,8 +346,8 @@ function errorNotice(err: unknown, fallback: string): string {
   const licence = licenceRefusalText(err, currentLocale());
   if (licence) return licence;
   if (err instanceof ApiError) {
-    if (err.status === 404 || err.status === 501) return 'That isn’t available here yet.';
-    if (err.status === 403) return 'You can’t do that in this conversation.';
+    if (err.status === 404 || err.status === 501) return liveT('messages.notAvailable');
+    if (err.status === 403) return liveT('actionText.notInConversation');
     return err.message || fallback;
   }
   return fallback;

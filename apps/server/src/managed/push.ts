@@ -31,8 +31,6 @@ import { linkEmailOf } from './link/mail';
 import { ManagerCallError, type ManagerPort } from './ports';
 import { appPageTarget, noticeIn, type SecurityNotice, SecurityPushes } from './security-push';
 
-export { pushKind } from '../domain/push-preview';
-
 export const PUSH_MAX_HANDLES = 50;
 export const PUSH_TTL_S = 3_600;
 

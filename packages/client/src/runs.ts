@@ -15,9 +15,6 @@ export function runAttentionLabel(locale?: string | null): string {
   return words(locale).attention;
 }
 
-/** Shown before the server's sentence: “Needs attention · Banjo stopped without finishing this run.” */
-export const RUN_ATTENTION_LABEL = runAttentionLabel();
-
 /**
  * Why a live run needs a person (`Run.attention`): the server's sentence as it is, or null when there is none, it is
  * blank, or the run is no longer live (AP-597).

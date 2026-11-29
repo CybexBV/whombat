@@ -7,13 +7,10 @@
  */
 
 import { LINK_COUNTRIES, linkSoldIn } from '@whombat/control-contracts';
-import {
-  LINK_PRICE_TEXT,
-  LINK_PRICE_YEAR_TEXT,
-  LINK_TRIAL_BOXES_MAX,
-  type LinkState,
-  normalizeLinkCode,
-} from '@whombat/protocol';
+import { coreTranslator, interpolate, type MessageVars } from '@whombat/core/i18n';
+import { LINK_TRIAL_BOXES_MAX, normalizeLinkCode } from '@whombat/protocol';
+import { clientTree } from '../i18n/catalog';
+import { LINK_ACCOUNT_WORDS } from '../i18n/messages/hostManaged/linkAccount';
 import {
   ControlError,
   type ControlOrg,
@@ -24,207 +21,188 @@ import {
 } from './control';
 import { licenceDay } from './licence';
 
-export const WHOMBAT_LINK_TEXT = {
-  kicker: 'WHOMBAT LINK',
-  tip: 'Whombat Link lets you reach your Whombat from anywhere. Everything you keep stays on your Whombat.',
-  /** The price lines, from the contracts' constants: both ways to pay, or the one the subscription has. */
-  price: `${LINK_PRICE_TEXT} or ${LINK_PRICE_YEAR_TEXT} for each Whombat, VAT included.`,
-  priceMonth: `${LINK_PRICE_TEXT} for each Whombat, VAT included.`,
-  paidMonth: `You pay ${LINK_PRICE_TEXT} for each Whombat, VAT included.`,
-  paidYear: `You pay ${LINK_PRICE_YEAR_TEXT} for each Whombat, VAT included.`,
-  trial: 'Your first month is free. No card needed.',
-  /** Free time from Whombat or a promotion code (`LinkPlan.discount`). */
-  freeUntil: (day: string) => `Free until ${day}`,
-  freeForGood: 'Free for good',
-  offUntil: (percent: number, day: string) => `${percent}% off until ${day}`,
-  offForGood: (percent: number) => `${percent}% off for good`,
-  withCode: (line: string, code: string) => `${line}, with the code ${code}`,
-  fromCode: (code: string) => `With the code ${code}`,
-  /** During free time with a card on file: what it costs once the free time is over. */
-  thenFrom: (price: string, day: string) => `Then ${price} for each Whombat from ${day}, VAT included.`,
-  /**
-   * Checkout by the month or the year, chosen here (the year first: it costs the same as ten months); a promotion code
-   * goes in the payment page's own field.
-   */
-  interval: 'How to pay',
-  month: LINK_PRICE_TEXT,
-  year: LINK_PRICE_YEAR_TEXT,
-  yearChoice: `${LINK_PRICE_YEAR_TEXT} · 2 months free`,
-  haveCode: 'Have a code? Enter it on the payment page.',
-  /**
-   * Where the person lives, asked before the payment page opens: Link is sold in EU countries only for now
-   * (`LINK_COUNTRIES`, control's `link_country`). A business adds its VAT number on the payment page.
-   */
-  country: 'Where you live',
-  countryChoose: 'Choose your country',
-  countryOther: 'Another country',
-  countryOutside:
-    'Whombat Link is only sold in EU countries for now. Your Whombat keeps working at home without it.',
-  vatNumber: 'Buying for a business? Add your VAT number on the payment page.',
-  /**
-   * No Whombat linked: nothing to pay for yet (control answers `link_no_boxes`). The free month starts when the first
-   * Whombat is linked, never with Subscribe.
-   */
-  needsBox: 'Add a Whombat to start your free month.',
-  needsBoxAgain: 'Add a Whombat first, then subscribe.',
-  /** A payment page this browser opened is still open: the same interval answers it again. */
-  backToPage: (price: string) => `Back to the payment page (${price})`,
-  /** The Subscription Terms ticked before a Whombat joins (`link.confirm`). */
-  termsAgree: 'I agree to the',
-  termsLink: 'Whombat Subscription Terms',
+/**
+ * The words of the `/link` page and of Your Whombats, in a locale (English when none is given). The price lines are the
+ * contracts' prices in the same language: both ways to pay, or the one the subscription has.
+ */
+export function whombatLinkText(locale?: string | null) {
+  const w = clientTree(locale, LINK_ACCOUNT_WORDS);
+  const core = coreTranslator(locale);
+  const prices = {
+    price: core.t('link.price'),
+    priceYear: core.t('link.priceYear'),
+    max: LINK_TRIAL_BOXES_MAX,
+  };
+  const fill = (template: string, vars?: MessageVars) => interpolate(template, { ...prices, ...vars });
+  return {
+    kicker: w.kicker,
+    tip: w.tip,
+    price: fill(w.price),
+    priceMonth: fill(w.priceMonth),
+    paidMonth: fill(w.paidMonth),
+    paidYear: fill(w.paidYear),
+    trial: w.trial,
+    /** Free time from Whombat or a promotion code (`LinkPlan.discount`). */
+    freeUntil: (day: string) => fill(w.freeUntil, { day }),
+    freeForGood: w.freeForGood,
+    offUntil: (percent: number, day: string) => fill(w.offUntil, { percent, day }),
+    offForGood: (percent: number) => fill(w.offForGood, { percent }),
+    withCode: (line: string, code: string) => fill(w.withCode, { line, code }),
+    fromCode: (code: string) => fill(w.fromCode, { code }),
+    /** During free time with a card on file: what it costs once the free time is over. */
+    thenFrom: (price: string, day: string) => fill(w.thenFrom, { price, day }),
+    /** Both ways to pay, where control takes both. */
+    priceEither: fill(w.priceEither),
+    /**
+     * Checkout by the month or the year, chosen here (the year first: it costs the same as ten months); a promotion code
+     * goes in the payment page's own field.
+     */
+    interval: w.interval,
+    month: fill(w.month),
+    year: fill(w.year),
+    yearChoice: fill(w.yearChoice),
+    haveCode: w.haveCode,
+    /**
+     * Where the person lives, asked before the payment page opens: Link is sold in EU countries only for now
+     * (`LINK_COUNTRIES`, control's `link_country`). A business adds its VAT number on the payment page.
+     */
+    country: w.country,
+    countryChoose: w.countryChoose,
+    countryOther: w.countryOther,
+    countryOutside: w.countryOutside,
+    vatNumber: w.vatNumber,
+    /**
+     * No Whombat linked: nothing to pay for yet (control answers `link_no_boxes`). The free month starts when the first
+     * Whombat is linked, never with Subscribe.
+     */
+    needsBox: w.needsBox,
+    needsBoxAgain: w.needsBoxAgain,
+    /** A payment page this browser opened is still open: the same interval answers it again. */
+    backToPage: (price: string) => fill(w.backToPage, { price }),
+    /** The Subscription Terms ticked before a Whombat joins (`link.confirm`). */
+    termsAgree: w.termsAgree,
+    termsLink: w.termsLink,
 
-  /* `/link` */
-  linkTitle: 'Add your Whombat',
-  linkSub: 'Enter the code your Whombat shows on its screen.',
-  signedOutSub:
-    'Enter the code your Whombat shows on its screen and your email address. We email you a link to sign in, or to make your account.',
-  code: 'Code from its screen',
-  codeHint: 'Like ABCD-EFGH. It changes every 15 minutes.',
-  email: 'Email',
-  send: 'Email me a link',
-  sentTitle: 'Check your email',
-  sent: (email: string) => `We sent a link to ${email}. Open it on this device to carry on.`,
-  again: 'Use another address',
-  find: 'Continue',
-  finding: 'Checking…',
-  alreadyTitle: (name: string) => `${name} is already in your account`,
-  yourWhombat: 'your Whombat',
-  yourWhombatTitle: 'Your Whombat',
-  /**
-   * A box not named yet (an Easy box links at its first start, before its setup asks for a name): the code on its
-   * screen is what tells the person which one this is.
-   */
-  showing: (code: string) => `It’s the Whombat whose screen shows ${code}.`,
-  what: 'You can open it from anywhere, get its notifications on your phone, and it gets its own web address.',
-  joins: 'It joins your subscription.',
-  needsPlan: 'It turns on once you subscribe.',
-  confirm: 'Add it',
-  confirming: 'Adding…',
-  otherCode: 'Use another code',
-  doneTitle: (name: string) => `${name} is added`,
-  doneNext: 'It gets its own address in a moment. Its screen then shows where to open it.',
-  doneNeedsPlan: 'It turns on once you subscribe to Whombat Link.',
-  /**
-   * After linking, the page waits for the Whombat's own address, then opens its page by itself (`pollLinkAddress`):
-   * the person types only the letters its screen shows there. While it waits, what it is doing now, step by step.
-   */
-  addressWaiting: 'Getting your Whombat ready to open from anywhere. This usually takes a minute or two.',
-  addressOpening: 'Opening your Whombat’s page…',
-  addressOpen: 'Its web address is ready.',
-  addressSlow: 'This is taking longer than usual. Its screen shows where to open it once it’s ready.',
-  /** The wait, step by step: linked, its web address, its page answering. */
-  progress: {
-    linked: 'Added to your account',
-    address: 'Getting its web address',
-    page: 'Waiting for its page to answer',
-    open: 'Opening its page',
-  },
-  /** Only when the page didn't open by itself. */
-  openNotYet: 'Didn’t open? Use the button.',
-  claimNow: 'Claim it now',
-  toAccount: 'Your Whombats',
+    /* `/link` */
+    linkTitle: w.linkTitle,
+    linkSub: w.linkSub,
+    signedOutSub: w.signedOutSub,
+    code: w.code,
+    codeHint: w.codeHint,
+    email: w.email,
+    send: w.send,
+    sentTitle: w.sentTitle,
+    sent: (email: string) => fill(w.sent, { email }),
+    again: w.again,
+    find: w.find,
+    finding: w.finding,
+    alreadyTitle: (name: string) => fill(w.alreadyTitle, { name }),
+    yourWhombat: w.yourWhombat,
+    yourWhombatTitle: w.yourWhombatTitle,
+    /**
+     * A box not named yet (an Easy box links at its first start, before its setup asks for a name): the code on its
+     * screen is what tells the person which one this is.
+     */
+    showing: (code: string) => fill(w.showing, { code }),
+    what: w.what,
+    joins: w.joins,
+    needsPlan: w.needsPlan,
+    confirm: w.confirm,
+    confirming: w.confirming,
+    otherCode: w.otherCode,
+    doneTitle: (name: string) => fill(w.doneTitle, { name }),
+    doneNext: w.doneNext,
+    doneNeedsPlan: w.doneNeedsPlan,
+    /**
+     * After linking, the page waits for the Whombat's own address, then opens its page by itself (`pollLinkAddress`):
+     * the person types only the letters its screen shows there. While it waits, what it is doing now, step by step.
+     */
+    addressWaiting: w.addressWaiting,
+    addressOpening: w.addressOpening,
+    addressOpen: w.addressOpen,
+    addressSlow: w.addressSlow,
+    /** The wait, step by step: linked, its web address, its page answering. */
+    progress: { ...w.progress },
+    /** Only when the page didn't open by itself. */
+    openNotYet: w.openNotYet,
+    claimNow: w.claimNow,
+    toAccount: w.toAccount,
 
-  /* Your Whombats */
-  accountTitle: 'Your Whombats',
-  accountSub: 'Your Whombat Link and the Whombats it covers.',
-  plan: 'Whombat Link',
-  planNone: 'Not subscribed',
-  planTrial: (day: string) => `Free month · until ${day}`,
-  planRenews: (day: string) => `Active · renews ${day}`,
-  /**
-   * The subscription ends at its period's end: cancelled in the portal, or ended for Link with no Whombat billed. Who
-   * ended it isn't said; linking a Whombat again doesn't resume it, only the portal does (control CL-238).
-   */
-  endsOn: (day: string) => `Your Whombat Link ends on ${day}. Resume it in Manage subscription.`,
-  endsSoon: 'Your Whombat Link is set to end. Resume it in Manage subscription.',
-  planActive: 'Active',
-  planPastDue: 'Payment problem',
-  planEnded: 'Ended',
-  planIncluded: 'Included',
-  subscribe: 'Subscribe',
-  addCard: 'Add a card',
-  manage: 'Manage subscription',
-  subscribeAgain: 'Subscribe again',
-  opening: 'Opening…',
-  noBoxes: 'No Whombats yet. Your Whombat’s screen shows a code: add it here with that code.',
-  boxOn: 'On',
-  boxIncluded: 'On · Included',
-  boxTrial: (day: string) => `Free month · until ${day}`,
-  boxEnds: (day: string) => `Ends ${day}`,
-  boxEnded: 'Ended',
-  boxStarting: 'Getting its address…',
-  boxOff: 'Off',
-  /** Each Whombat opens at its own address, in this tab. */
-  open: 'Open',
-  openName: (name: string) => `Open ${name}`,
-  remove: 'Remove',
-  removeLabel: (name: string) => `Remove ${name} from Whombat Link`,
-  removeConfirm: (name: string) =>
-    `Remove ${name} from Whombat Link? It keeps working at home, but you can’t open it from elsewhere without Tailscale.`,
-  removeIt: 'Remove it',
-  removing: 'Removing…',
-  cancel: 'Cancel',
-  graceNotice: (day: string) =>
-    `Whombat Link ends on ${day}. Subscribe to keep reaching your Whombat from anywhere, or turn on Tailscale on your Whombat.`,
-  endedNotice:
-    'Whombat Link has ended. Your Whombat keeps working at home. Subscribe again to reach it from anywhere.',
-  pastDueNotice: 'Your last payment didn’t go through. Update your card in Manage subscription.',
-  trialFull: `You can link ${LINK_TRIAL_BOXES_MAX} Whombats during the free month. Add a card to link more.`,
-  subscribed: 'You’re subscribed to Whombat Link.',
-  settingUp: 'Setting up your subscription…',
-  slow: 'This is taking longer than usual. Your subscription shows here as soon as it’s ready.',
-  checkAgain: 'Check again',
-  loadFailed: 'Couldn’t load your Whombats. Check your connection and try again.',
-  retry: 'Try again',
-  linkEntry: 'Add a Whombat',
-  openHere: 'Open a Whombat here',
-  /** The older Whombats list's way to this page. */
-  entry: 'Whombat Link',
-  /** A claim at this site refused because the organization has no plan (its business plans went with Link). */
-  claimNoPlan: 'Your organization has no plan any more. Ask Whombat support.',
-  errors: {
-    badCode: 'Enter the 8 letters from its screen, like ABCD-EFGH.',
-    link_code_invalid: 'That code doesn’t work. Check the code on your Whombat’s screen.',
-    link_other_account: 'This Whombat belongs to another Whombat account.',
-    email_unconfirmed: 'Confirm your email address first: open the link we emailed you.',
-    link_trial_boxes: `You can link ${LINK_TRIAL_BOXES_MAX} Whombats during the free month. Add a card to link more.`,
-    link_subscribe: 'Your Whombat Link has stopped. Subscribe to add this Whombat.',
-    terms_outdated: 'The Whombat Subscription Terms have changed. Reload this page, then try again.',
-    terms_required: 'Agree to the Whombat Subscription Terms first.',
-    promotion_code_invalid: 'That code doesn’t work. Check it, or leave it empty.',
-    checkout_busy: 'Try again in a moment.',
-    link_no_boxes: 'Add a Whombat first, then subscribe.',
-    link_country:
-      'Whombat Link is only sold in EU countries for now. Your Whombat keeps working at home without it.',
-    promotion_code_on_payment_page: 'Enter the code on the payment page: it has a field for it.',
-    billing_provider_refused: 'Our payment provider refused this. Try again later, or ask Whombat support.',
-    manual_billing: 'Your Whombat Link is free: there’s nothing to pay.',
-    no_subscription: 'There’s no subscription to manage yet.',
-    billing_provider_error: 'Our payment provider didn’t answer. Try again later.',
-    not_found: 'That Whombat isn’t in your Whombat Link any more.',
-    rate_limited: 'Too many tries. Wait a few minutes, then try again.',
-    /** The name chosen for its address (4.16): another box took it meanwhile, or it can't be had. */
-    label_taken: 'That name is taken.',
-    label_reserved: 'That name isn’t available.',
-    label_invalid: 'Use 3 to 32 lower-case letters, digits and single hyphens, starting with a letter.',
-    unavailable: 'Couldn’t reach Whombat. Check your connection and try again.',
-    failed: 'That didn’t work. Try again.',
-  },
-} as const;
+    /* Your Whombats */
+    accountTitle: w.accountTitle,
+    accountSub: w.accountSub,
+    plan: w.plan,
+    planNone: w.planNone,
+    planTrial: (day: string) => fill(w.planTrial, { day }),
+    planRenews: (day: string) => fill(w.planRenews, { day }),
+    /**
+     * The subscription ends at its period's end: cancelled in the portal, or ended for Link with no Whombat billed. Who
+     * ended it isn't said; linking a Whombat again doesn't resume it, only the portal does (control CL-238).
+     */
+    endsOn: (day: string) => fill(w.endsOn, { day }),
+    endsSoon: w.endsSoon,
+    planActive: w.planActive,
+    planPastDue: w.planPastDue,
+    planEnded: w.planEnded,
+    planIncluded: w.planIncluded,
+    subscribe: w.subscribe,
+    addCard: w.addCard,
+    manage: w.manage,
+    subscribeAgain: w.subscribeAgain,
+    opening: w.opening,
+    noBoxes: w.noBoxes,
+    boxOn: w.boxOn,
+    boxIncluded: w.boxIncluded,
+    boxTrial: (day: string) => fill(w.boxTrial, { day }),
+    boxEnds: (day: string) => fill(w.boxEnds, { day }),
+    boxEnded: w.boxEnded,
+    boxStarting: w.boxStarting,
+    boxOff: w.boxOff,
+    /** Each Whombat opens at its own address, in this tab. */
+    open: w.open,
+    openName: (name: string) => fill(w.openName, { name }),
+    remove: w.remove,
+    removeLabel: (name: string) => fill(w.removeLabel, { name }),
+    removeConfirm: (name: string) => fill(w.removeConfirm, { name }),
+    removeIt: w.removeIt,
+    removing: w.removing,
+    cancel: w.cancel,
+    graceNotice: (day: string) => fill(w.graceNotice, { day }),
+    endedNotice: w.endedNotice,
+    pastDueNotice: w.pastDueNotice,
+    trialFull: fill(w.trialFull),
+    subscribed: w.subscribed,
+    settingUp: w.settingUp,
+    slow: w.slow,
+    checkAgain: w.checkAgain,
+    loadFailed: w.loadFailed,
+    retry: w.retry,
+    linkEntry: w.linkEntry,
+    openHere: w.openHere,
+    /** The older Whombats list's way to this page. */
+    entry: w.entry,
+    /** A claim at this site refused because the organization has no plan (its business plans went with Link). */
+    claimNoPlan: w.claimNoPlan,
+    errors: { ...w.errors, link_trial_boxes: fill(w.errors.link_trial_boxes) },
+  } as const;
+}
 
-const T = WHOMBAT_LINK_TEXT;
+export type WhombatLinkText = ReturnType<typeof whombatLinkText>;
 
-export type LinkAccountErrorKey = Exclude<keyof typeof T.errors, 'badCode'>;
+/** The `/link` page's and Your Whombats' words in English. */
+export const WHOMBAT_LINK_TEXT: WhombatLinkText = whombatLinkText('en');
+
+export type LinkAccountErrorKey = Exclude<keyof WhombatLinkText['errors'], 'badCode'>;
 
 /** Which words a refusal on the Link pages gets. */
 export function linkAccountErrorKey(error: unknown): LinkAccountErrorKey {
   if (!(error instanceof ControlError)) return 'failed';
   const code = error.code as string;
-  return code in T.errors && code !== 'badCode' ? (code as LinkAccountErrorKey) : 'failed';
+  return code in WHOMBAT_LINK_TEXT.errors && code !== 'badCode' ? (code as LinkAccountErrorKey) : 'failed';
 }
 
-export function linkAccountErrorText(error: unknown): string {
-  return T.errors[linkAccountErrorKey(error)];
+export function linkAccountErrorText(error: unknown, locale?: string | null): string {
+  return whombatLinkText(locale).errors[linkAccountErrorKey(error)];
 }
 
 /** The code a link to `/link` carries (`?code=ABCD-EFGH`, what the box's screen may show), normalised; else null. */
@@ -241,12 +219,15 @@ export function linkPagePath(code: string | null): string {
   return code ? `/add?code=${code}` : '/add';
 }
 
-const day = (s: number, timeZone?: string) => licenceDay(new Date(s * 1000).toISOString(), timeZone);
+const dayIn = (s: number, timeZone?: string, locale?: string | null) =>
+  licenceDay(new Date(s * 1000).toISOString(), timeZone, locale);
 
 type Plan = LinkAccount['plan'];
 
 /** The plan's line: “Free month · until 18 December 2026”, “Active · renews …”, “Included”, “Ended”. */
-export function linkPlanLine(plan: Plan, timeZone?: string): string {
+export function linkPlanLine(plan: Plan, timeZone?: string, locale?: string | null): string {
+  const T = whombatLinkText(locale);
+  const day = (s: number, zone?: string) => dayIn(s, zone, locale);
   const free = linkFreeTime(plan);
   // Set to end at the period's end, whoever ended it: said first, with the way back (the portal).
   if (linkEnding(plan))
@@ -317,61 +298,20 @@ export function linkPlanAction(
   }
 }
 
-export function linkPlanActionText(action: Exclude<LinkPlanAction, null>): string {
+export function linkPlanActionText(action: Exclude<LinkPlanAction, null>, locale?: string | null): string {
+  const T = whombatLinkText(locale);
   return { subscribe: T.subscribe, addCard: T.addCard, manage: T.manage, subscribeAgain: T.subscribeAgain }[
     action
   ];
-}
-
-/** One Whombat's Link in plain words: on, free month until …, ends on …, ended, getting its address. */
-export function linkBoxLine(
-  box: Pick<LinkedBox, 'state' | 'graceEndsAt'>,
-  plan: FreePlan & Pick<Plan, 'cancelAtPeriodEnd'>,
-  timeZone?: string,
-): string {
-  return linkStateLine(box.state, box.graceEndsAt, plan, timeZone);
-}
-
-function linkStateLine(
-  state: LinkState,
-  graceEndsAt: number | null,
-  plan: FreePlan & Pick<Plan, 'cancelAtPeriodEnd'>,
-  timeZone?: string,
-): string {
-  switch (state) {
-    case 'on': {
-      if (plan.state === 'comp') return T.boxIncluded;
-      // A cancelled subscription ends when its period does; the free month says its own end.
-      const ends = plan.cancelAtPeriodEnd && plan.currentPeriodEnd !== null;
-      if (ends && plan.state !== 'trialing') return T.boxEnds(day(plan.currentPeriodEnd as number, timeZone));
-      const free = linkFreeTime(plan);
-      if (free === 'forever') return T.freeForGood;
-      if (free)
-        return free.grant ? T.freeUntil(day(free.until, timeZone)) : T.boxTrial(day(free.until, timeZone));
-      return ends ? T.boxEnds(day(plan.currentPeriodEnd as number, timeZone)) : T.boxOn;
-    }
-    case 'grace':
-      return graceEndsAt === null ? T.boxEnded : T.boxEnds(day(graceEndsAt, timeZone));
-    case 'ended':
-      return T.boxEnded;
-    case 'starting':
-      return T.boxStarting;
-    case 'off':
-      return T.boxOff;
-  }
-}
-
-export function linkBoxTone(box: Pick<LinkedBox, 'state'>): 'ok' | 'warn' | 'bad' | 'mut' {
-  if (box.state === 'on') return 'ok';
-  if (box.state === 'grace' || box.state === 'starting') return 'warn';
-  return box.state === 'ended' ? 'bad' : 'mut';
 }
 
 /**
  * What the page says above everything while Link is ending (LNK-06): in grace, until when and how to keep it; ended,
  * how to get it back; a failed payment, where to fix it. Null otherwise.
  */
-export function linkNotice(account: LinkAccount, timeZone?: string): string | null {
+export function linkNotice(account: LinkAccount, timeZone?: string, locale?: string | null): string | null {
+  const T = whombatLinkText(locale);
+  const day = (s: number, zone?: string) => dayIn(s, zone, locale);
   const grace = account.boxes
     .filter((b) => b.state === 'grace' && b.graceEndsAt !== null)
     .map((b) => b.graceEndsAt as number)
@@ -411,10 +351,10 @@ export function linkFreeTime(plan: FreePlan): { until: number; grant: boolean } 
 }
 
 /** The price of the plan's interval (month or year), or both ways where control takes both. */
-function intervalPrice(plan: Pick<Plan, 'interval' | 'discount'>): string {
-  if (plan.interval === 'year') return LINK_PRICE_YEAR_TEXT;
-  if (plan.interval === 'month') return LINK_PRICE_TEXT;
-  return linkYearly(plan) ? `${LINK_PRICE_TEXT} or ${LINK_PRICE_YEAR_TEXT}` : LINK_PRICE_TEXT;
+function intervalPrice(plan: Pick<Plan, 'interval' | 'discount'>, T: WhombatLinkText): string {
+  if (plan.interval === 'year') return T.year;
+  if (plan.interval === 'month') return T.month;
+  return linkYearly(plan) ? T.priceEither : T.month;
 }
 
 /**
@@ -425,10 +365,12 @@ function intervalPrice(plan: Pick<Plan, 'interval' | 'discount'>): string {
 export function linkPriceLine(
   plan: FreePlan & Pick<Plan, 'interval' | 'cardOnFile'>,
   timeZone?: string,
+  locale?: string | null,
 ): string | null {
+  const T = whombatLinkText(locale);
   const free = linkFreeTime(plan);
   if (free === 'forever') return null;
-  if (free && plan.cardOnFile) return T.thenFrom(intervalPrice(plan), day(free.until, timeZone));
+  if (free && plan.cardOnFile) return T.thenFrom(intervalPrice(plan, T), dayIn(free.until, timeZone, locale));
   if (free || !plan.interval) return linkYearly(plan) ? T.price : T.priceMonth;
   return plan.interval === 'year' ? T.paidYear : T.paidMonth;
 }
@@ -437,7 +379,13 @@ export function linkPriceLine(
  * A discount the plan line doesn't already say: a code's free time (“With the code FRIENDS”), part off (“50% off until
  * …, with the code X”). Free time from Whombat is the plan line itself.
  */
-export function linkDiscountLine(plan: Pick<Plan, 'discount'>, timeZone?: string): string | null {
+export function linkDiscountLine(
+  plan: Pick<Plan, 'discount'>,
+  timeZone?: string,
+  locale?: string | null,
+): string | null {
+  const T = whombatLinkText(locale);
+  const day = (s: number, zone?: string) => dayIn(s, zone, locale);
   const d = plan.discount;
   if (!d) return null;
   if (d.percentOff === 100) return d.code ? T.fromCode(d.code) : null;
@@ -489,9 +437,9 @@ export function linkNeedsBox(plan: Pick<Plan, 'boxes'>, action: LinkPlanAction):
  * What `checkout_busy` says: control's own sentence when it names until when a payment page is open (“… until 14:05
  * UTC. …”), else ours.
  */
-export function linkCheckoutBusyText(error: unknown): string {
+export function linkCheckoutBusyText(error: unknown, locale?: string | null): string {
   const said = error instanceof ControlError ? error.message : '';
-  return /\b\d{2}:\d{2} UTC\b/.test(said) ? said : T.errors.checkout_busy;
+  return /\b\d{2}:\d{2} UTC\b/.test(said) ? said : whombatLinkText(locale).errors.checkout_busy;
 }
 
 /** How long a payment page stays open (control closes it after 31 minutes). */
@@ -502,14 +450,6 @@ export function linkOpenPageInterval(kept: unknown, now: number = Date.now()): L
   const k = kept as { interval?: unknown; at?: unknown } | null;
   if (!k || (k.interval !== 'month' && k.interval !== 'year') || typeof k.at !== 'number') return null;
   return now - k.at < LINK_PAGE_OPEN_MS ? k.interval : null;
-}
-
-/** The interval Checkout asks for: none to a control before 4.6, which refuses the member. */
-export function linkCheckoutInterval(
-  plan: Pick<Plan, 'discount'>,
-  chosen: LinkInterval,
-): LinkInterval | undefined {
-  return linkYearly(plan) ? chosen : undefined;
 }
 
 /** The plan runs (the free month, a subscription, a failed payment still within Stripe's retries, Included). */

@@ -31,11 +31,11 @@ for (const thread of allThreads.threads) threadBodies[thread.rootId] = await get
 const home = await get('home.overview');
 const assistant = agentWords(assistantAgent().name).name;
 const loadSnapshot = async (file,name) => {const context={};runInNewContext(await readFile(new URL(file,import.meta.url),'utf8')+';this.snapshot='+name,context);return context.snapshot;};
-const round13All = await loadSnapshot('../13-overview-server/fixture.js','FIXTURE');
+const round13All = await loadSnapshot('inputs/overview-server-fixture.js','FIXTURE');
 const round13 = round13All.native;
-const round14 = await loadSnapshot('../14-find-files/fixture.js','DATA');
+const round14 = await loadSnapshot('inputs/find-files-fixture.js','DATA');
 const detail = await get('hosts.getServer',{serverId:'pve-02'});
-const webReads = JSON.parse(await readFile(new URL('../13-overview-server/web-fixture.json',import.meta.url),'utf8'));
+const webReads = JSON.parse(await readFile(new URL('inputs/overview-server-web.json',import.meta.url),'utf8'));
 const automations = webReads.automations;
 const source = {
  frozen,timeZone:'Europe/Amsterdam',assistant,person:{id:mara.id,name:mara.name},burrow:'Burrow HQ',
@@ -44,9 +44,9 @@ const source = {
  threads:threads.threads,settled:allThreads.threads.filter(t=>t.settled),threadBodies,
  servers:round13.cards.map(c=>({id:c.id,name:c.name,state:c.pill.word,reportAt:c.sampleAt,figures:c.tiles.map(t=>({key:t.key,value:t.value,unit:t.unit,sub:t.sub}))})),
  pve02:{state:'Running warm',readingAt:'2026-09-23T12:03:00.000Z',server:detail.server,live:detail.live,figures:round13.dashboard.panels.find(p=>p.kind==='kpis').items.map(({key,label,value,sub,meter})=>({key,label,value:key==='hottest'?sub.match(/[\d.]+/)[0]+' °C':value,sub:key==='hottest'?'CPU package':sub,meter})),notices:round13.dashboard.panels.find(p=>p.kind==='notices').items},
- connection:{id:'con_ha',name:'Home Assistant',state:'Needs a look',source:'packages/fixtures/src/servicePages.ts; 15-native-cards',checkedAt:null},
+ connection:{id:'con_ha',name:'Home Assistant',state:'Needs a look',source:'packages/fixtures/src/servicePages.ts',checkedAt:null},
  automations:automations.automations,automationRows:round13All.web.automationRows,automationReadAt:webReads.frozen,schedules:round13.schedules,
- files:{source:'apps/web/src/app/filesFixtures.ts; 14-find-files',spaces:[{name:'feat/invoice-pdf',count:4,size:'136 MB',lastAdded:'11:20'},{name:'Chat',count:3,size:'488 bytes',lastAdded:'11:04'}],names:['Drawings','invoice-pdf-brief.pdf','invoices-q3.csv']},
+ files:{source:'apps/web/src/app/filesFixtures.ts',spaces:[{name:'feat/invoice-pdf',count:4,size:'136 MB',lastAdded:'11:20'},{name:'Chat',count:3,size:'488 bytes',lastAdded:'11:04'}],names:['Drawings','invoice-pdf-brief.pdf','invoices-q3.csv']},
  usage:round14.spend,vault:[...round14.vault.entries.entries,{id:'vlt_shop',name:'Shop admin',kind:'login',secret:{set:true},check:null,source:'apps/mobile/src/fixtures/chatChannel.ts vaultSaved; metadata only'}],
 };
 // Shared shell metadata and the brief schedule use the existing native fixture identities.

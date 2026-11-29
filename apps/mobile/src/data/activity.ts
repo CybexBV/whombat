@@ -28,13 +28,11 @@ export function activityStatusLabels(locale?: string): Record<ActivityStatus, st
     done: t('data.run.step.done'),
   };
 }
-export const ACTIVITY_STATUS_LABELS = activityStatusLabels();
 
 /** Under evidence that was shortened (input over 1 KB, output over 4 KB). */
 export function activityTruncatedText(locale?: string): string {
   return mobileTranslator(locale).t('data.activity.truncated');
 }
-export const ACTIVITY_TRUNCATED_TEXT = activityTruncatedText();
 
 export interface ActivityRowView {
   id: string;

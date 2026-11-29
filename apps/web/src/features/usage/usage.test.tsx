@@ -7,7 +7,7 @@ import type { SubscriptionUsage, UsageWindow } from '@whombat/core/domain';
 import { SEED_NOW, USAGE_SNAPSHOTS, usageList } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 import { pinMockDate } from '../../test/clock';
-import { formatPlan, kindText, meterTone, mineByProvider, windowStatusWord, withUsage } from './model';
+import { formatPlan, meterTone, windowStatusWord, withUsage } from './model';
 import { refreshOutcomeOf } from './useUsage';
 
 pinMockDate();
@@ -25,7 +25,6 @@ function win(
 }
 
 const maraClaude = USAGE_SNAPSHOTS[0] as SubscriptionUsage;
-const maraCodex = USAGE_SNAPSHOTS[1] as SubscriptionUsage;
 
 function mine(...subs: SubscriptionUsage[]): UsageListOutput {
   return { mine: subs };
@@ -44,17 +43,10 @@ describe('usage model', () => {
     expect(meterTone(win('five_hour', null))).toBe('mut');
   });
 
-  it('plans, kinds and the providers without a sign-in', () => {
+  it('reads plan names', () => {
     expect(formatPlan('max')).toBe('Max');
     expect(formatPlan('max_5x')).toBe('Max 5x');
     expect(formatPlan(null)).toBeNull();
-    expect(kindText(maraClaude)).toBe('Max plan');
-    expect(kindText(maraCodex)).toBe('API key');
-    expect(kindText({ kind: 'subscription', plan: null })).toBe('Subscription');
-    expect(mineByProvider([maraCodex]).map((c) => [c.provider, c.usage?.kind ?? null])).toEqual([
-      ['claude', null],
-      ['codex', 'api_key'],
-    ]);
   });
 
   it('puts a fresh snapshot in the person’s list, by provider', () => {

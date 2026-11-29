@@ -1,6 +1,6 @@
 # Final Automations · compact rows · round four
 
-[Before/after and every state](index.html) · [static list](mockup.html) · [binding story](../STORY.md). Shared shell/source rules, Dusty labels, focus/target policy, render inventory, contrast method and gaps are in [Overview’s common handoff](../overview/NOTES.md). Applies to **desktop web, phone web, iOS and Android**, light and dark. Mockups only; NO CI/lint/typecheck/notices/tests or check waiting.
+[Before/after and every state](index.html) · [static list](mockup.html) · [binding story](../STORY.md). Shared shell/source rules, Dusty labels, focus/target policy, render inventory, contrast method and gaps are in [The pages’ shared notes](../pages/NOTES.md). Applies to **desktop web, phone web, iOS and Android**, light and dark. Mockups only; NO CI/lint/typecheck/notices/tests or check waiting.
 
 Round four compacts the existing final design in place. Each row is **one full-width link**: the real source mark and complete name first, then one continuous **On / Off / Not on yet · last result and date · next run** line. It wraps naturally, including at the kept text cap. A waiting plan remains an independent clause in that line; “On” never claims a previous run worked. One chevron occupies the same trailing column on every row. There are no nested run-link targets or separate button heights inside a row.
 

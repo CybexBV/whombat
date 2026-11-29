@@ -18,7 +18,7 @@ import {
   text,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
-import { bytea, ts } from './common';
+import { bytea, ts, withoutLeftovers } from './common';
 import { accounts } from './tenancy';
 
 export type EndpointPlatform = 'web' | 'android' | 'ios' | 'desktop' | 'cli';
@@ -114,8 +114,9 @@ export const applianceState = pgTable('appliance_state', {
    */
   clientFloor: jsonb('client_floor').$type<Record<string, number>>(),
   /**
-   * The old appliance licence's token and clock marks. Nothing reads or writes them: Whombat has no licence. They stay
-   * until one contract migration drops every unused column and table (docs/decisions/tidy-dead-code.md).
+   * The old appliance licence's token and clock marks. Nothing reads or writes them: Whombat has no licence. Production's
+   * runtime still reads them with the whole row, so they go in the first release after one without them reaches
+   * Production (docs/decisions/tidy-dead-code.md).
    */
   licenceToken: text('licence_token'),
   licenceHighWater: ts('licence_high_water'),
@@ -168,6 +169,15 @@ export const applianceState = pgTable('appliance_state', {
   linkMailNotifications: boolean('link_mail_notifications').notNull().default(false),
   updatedAt: ts('updated_at').notNull().defaultNow(),
 });
+
+type ApplianceStateLeftover = 'licenceToken' | 'licenceHighWater' | 'licenceClockMark';
+/** Every column of `appliance_state` but the leftovers: read and return whole rows with these. */
+export const applianceStateColumns = withoutLeftovers(applianceState, [
+  'licenceToken',
+  'licenceHighWater',
+  'licenceClockMark',
+] satisfies ApplianceStateLeftover[]);
+export type ApplianceStateRow = Omit<typeof applianceState.$inferSelect, ApplianceStateLeftover>;
 
 /**
  * The certificates this box served or its manager ordered for its own address (own-address.md): each recorded before

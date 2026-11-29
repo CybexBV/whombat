@@ -90,7 +90,6 @@ export const ANCHOR_FLASH_MS = 2000;
 export function anchorMissingText(locale?: string): string {
   return mobileTranslator(locale).t('data.chatScroll.anchorMissing');
 }
-export const ANCHOR_MISSING_TEXT = anchorMissingText();
 
 export type AnchorStep =
   /** It is the list's `index`-th item (or inside it, a run's folded line): scroll there and highlight `id`. */
@@ -131,7 +130,6 @@ export function newMessagesPill(locale?: string) {
     hint: t('data.chatScroll.pillHint'),
   } as const;
 }
-export const NEW_MESSAGES_PILL = newMessagesPill();
 
 /**
  * Where a pinned message opens (MX-03): a reply in its thread at the reply; a top-level one back in the conversation the

@@ -17,20 +17,17 @@ export function planFilters(locale?: string): readonly { value: PlanListFilter; 
     { value: 'all', label: t('data.planList.all') },
   ];
 }
-export const PLAN_FILTERS = planFilters();
 
 export function plansEmptyText(locale?: string): Record<PlanListFilter, string> {
   const { t } = mobileTranslator(locale);
   return { open: t('data.planList.emptyOpen'), all: t('data.planList.emptyAll') };
 }
-export const PLANS_EMPTY_TEXT = plansEmptyText();
 
 /** One conversation's plans, from its menu (work-removal-android.md AP-859). */
 export function plansHereEmptyText(locale?: string): Record<PlanListFilter, string> {
   const { t } = mobileTranslator(locale);
   return { open: t('data.planList.hereEmptyOpen'), all: t('data.planList.hereEmptyAll') };
 }
-export const PLANS_HERE_EMPTY_TEXT = plansHereEmptyText();
 
 export interface PlanListRow {
   id: string;

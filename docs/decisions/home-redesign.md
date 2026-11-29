@@ -17,7 +17,7 @@ temperature) and for a Home that shows every server, everything connected and a 
 with the plan below (“implement them all”) and noted the blue outlines in the mock only marked what is new.
 
 Contracts 0.91.0 CT-400…CT-404; app side whombat-app `docs/decisions/home-redesign.md` (AP-2206…); migration 0111.
-Mock (illustrative figures): whombat-app `docs/design-handoff/home-redesign/proposed.html`.
+Mock (illustrative figures): whombat-app `docs/design-handoff/home-redesign/proposed.html`, deleted with Home.
 
 ## Done recently shows what really changed
 

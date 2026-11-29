@@ -90,8 +90,6 @@ export function connectAiText(locale?: string | null) {
   };
 }
 
-export const CONNECT_AI_TEXT = connectAiText();
-
 /** What the network scan found so far, and whether it is still looking (then ask again: more may come). */
 export interface ClaimFound {
   found: DiscoveredService[];
@@ -125,6 +123,3 @@ export async function readClaimWorld(
   ]);
   return { burrow, assistant: theAgentOf(boot?.principals)?.name ?? null, ...found };
 }
-
-/** How often, and how many times, the backup step asks again while the scan looks (about the first scan's minute). */
-export const CLAIM_FOUND_POLL = { ms: 3_000, times: 30 } as const;

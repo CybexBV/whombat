@@ -4,14 +4,12 @@ import {
   figureCharts,
   itemWhen,
   keepHereQuestion,
-  panelRows,
   parseThingTab,
   placePanels,
   runsOnChoices,
   runsOnParts,
   type ThingHeadPreview,
   thingBadgeTone,
-  thingChartModel,
   thingHeadFromConnections,
   thingHeadFromThings,
   thingSeriesToken,
@@ -56,90 +54,10 @@ describe('thing pages (CP-05)', () => {
     expect(parseThingTab({ tabs, settings: false }, undefined)).toBe('overview');
   });
 
-  it('puts a wide panel and the narrow one after it in one row', () => {
-    expect(panelRows([kpis, wide, narrow, narrow, kpis]).map((r) => r.map((p) => p.id))).toEqual([
-      ['f'],
-      ['w', 'n'],
-      ['n'],
-      ['f'],
-    ]);
-  });
-
   it('words a chip’s question', () => {
     expect(keepHereQuestion('Cost this month', 'Hetzner Cloud')).toBe(
       'Keep “Cost this month” on the Hetzner Cloud page.',
     );
-  });
-});
-
-const times = (n: number) =>
-  Array.from({ length: n }, (_, i) => new Date(Date.UTC(2026, 9, 17, 14) + i * 900_000).toISOString());
-
-describe('a thing page’s chart (CP-07, CP-09)', () => {
-  it('draws CPU on the left and memory on a right axis whose gridlines meet the left’s', () => {
-    const model = thingChartModel({
-      timestamps: times(4),
-      series: [
-        { key: 'cpu', label: 'CPU', unit: '%', values: [4, 38, null, 5], latest: '5 %' },
-        { key: 'mem', label: 'Memory', unit: 'GB', axis: 'right', values: [3.9, 1.6, 2.4, 3] },
-      ],
-    });
-    expect(model.left.ticks).toEqual([0, 25, 50]);
-    expect(model.left.ticks.map(model.left.label)).toEqual(['0%', '25%', '50%']);
-    expect(model.right?.ticks).toEqual([0, 2.5, 5]);
-    expect(model.right?.ticks.map(model.right.label)).toEqual(['0\u00a0GB', '2.5\u00a0GB', '5\u00a0GB']);
-    const [cpu, mem] = model.lines;
-    expect([cpu?.color, cpu?.area, cpu?.latest]).toEqual(['chart1', false, '5 %']);
-    // The right axis's line: purple, washed, behind the CPU's, its figures in its own unit.
-    expect([mem?.color, mem?.area, mem?.latest]).toEqual(['chart4', true, '3.0\u00a0GB']);
-    expect(mem?.plotted).toEqual([39, 16, 24, 30]);
-    expect(mem?.format(1.6)).toBe('1.6\u00a0GB');
-    expect(mem?.formatPlotted(16)).toBe('1.6\u00a0GB');
-    expect(cpu?.formatPlotted(16)).toBe('16\u00a0%');
-    expect(cpu?.format(38)).toBe('38\u00a0%');
-    expect(model.drawn.map((l) => l.key)).toEqual(['mem', 'cpu']);
-    expect(model.times).toHaveLength(4);
-    expect(model.empty).toBe(false);
-  });
-
-  it('keeps one axis for lines of one unit, a percentage at most 100, and the serious line in range', () => {
-    const traffic = thingChartModel({
-      timestamps: times(3),
-      series: [
-        { key: 'down', label: 'Down', unit: 'Mbit/s', values: [120, 920, 84] },
-        { key: 'up', label: 'Up', unit: 'Mbit/s', values: [10, 30, 12] },
-      ],
-    });
-    expect(traffic.right).toBeNull();
-    expect(traffic.left.ticks).toEqual([0, 500, 1000]);
-    // Mbit/s doesn't fit beside the plot: the meta says it.
-    expect(traffic.left.ticks.map(traffic.left.label)).toEqual(['0', '500', '1000']);
-    expect(traffic.lines.map((l) => [l.color, l.area])).toEqual([
-      ['chart1', true],
-      ['chart2', false],
-    ]);
-    const busy = thingChartModel({
-      timestamps: times(2),
-      series: [{ key: 'cpu', label: 'CPU', unit: '%', values: [95, 99] }],
-      line: { value: 90, label: 'busy' },
-    });
-    expect(busy.left.ticks).toEqual([0, 50, 100]);
-    expect(busy.line).toEqual({ value: 90, label: 'busy' });
-    // A pool's pH and water stay far from 0: their axes are around them.
-    const pool = thingChartModel({
-      timestamps: times(3),
-      series: [
-        { key: 'ph', label: 'pH', values: [7.2, 7.4, 7.6] },
-        { key: 'water', label: 'Water', unit: '°C', axis: 'right', values: [25.2, 26, 26.6] },
-      ],
-      line: { value: 7.4 },
-    });
-    expect(pool.left.ticks).toEqual([7, 7.5, 8]);
-    expect(pool.right?.ticks.map(pool.right.label)).toEqual(['25°C', '26°C', '27°C']);
-    expect(pool.lines[1]?.plotted.map((v) => Math.round((v ?? 0) * 100) / 100)).toEqual([7.1, 7.5, 7.8]);
-    const none = thingChartModel({ timestamps: [], series: [{ key: 'rtt', label: 'Response', values: [] }] });
-    expect(none.empty).toBe(true);
-    expect(none.left.ticks).toHaveLength(3);
   });
 });
 

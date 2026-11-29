@@ -25,8 +25,6 @@ export type {
   PlaceDriver,
   PlaceDriverContext,
   PlaceDriverFactory,
-  PlaceEnsured,
-  PlaceStatus,
   PlaceTarget,
 } from './types';
 export { PlaceError } from './types';

@@ -5,10 +5,12 @@
  */
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { OWN_NAME_TEXT as N } from '@whombat/client/managed';
+import { ownNameText } from '@whombat/client/managed';
 import { OperationError, type OwnAddressSummary } from '@whombat/client/session';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/Toast';
+
+const N = ownNameText('en');
 
 const DAY = 86_400_000;
 const OLD = 'maple-otter-river.box.whombat.app';

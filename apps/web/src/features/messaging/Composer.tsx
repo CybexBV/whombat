@@ -111,9 +111,6 @@ export interface ComposerProps {
   /** Which draft this is (a conversation, a thread): a recording for another draft is dropped. Default `placeholder`. */
   voiceKey?: string;
 }
-
-/** Two notes the composer shows, in the page's language, for the tests that look for them. */
-export const uploadsUnavailable = () => liveT('chat.composer.uploadsUnavailable');
 export const waitForUploads = () => liveT('chat.composer.waitForUploads');
 
 /** What screen readers hear about the chips: counts, not every percent. */

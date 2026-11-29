@@ -98,12 +98,6 @@ func (h *Hub) apiAction(w http.ResponseWriter, r *http.Request, p *principal) er
 			args[proto.ArgWithMemory] = "true"
 		}
 	}
-	if host {
-		// Rebooting the host itself: admins, its own switches, a recent sign-in.
-		if err := h.requireReauth(p); err != nil {
-			return err
-		}
-	}
 	if h.throttled(p) {
 		return rateLimited(10 * time.Minute)
 	}

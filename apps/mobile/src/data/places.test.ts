@@ -3,7 +3,6 @@ import { HostServer } from '@whombat/core/domain';
 import { describe, expect, it } from 'vitest';
 import {
   listPlaceOfScreen,
-  PLACE_WORDS,
   PLACES,
   placeLabel,
   placeLine,
@@ -11,6 +10,7 @@ import {
   placeOfScreen,
   placeRoute,
   placesThings,
+  placeWords,
   sheetPlaces,
 } from './places';
 import { TABS } from './shell';
@@ -28,7 +28,7 @@ const thing = (kind: ThingSummary['kind'], id: string, extra: Partial<ThingSumma
 
 describe('Places (phone-shell-final.md)', () => {
   it('lists the places, Servers and Connections right after the Inbox; no Search, Usage or Overview', () => {
-    expect(PLACES.map((p) => PLACE_WORDS[p])).toEqual([
+    expect(PLACES.map((p) => placeWords()[p])).toEqual([
       'Chat',
       'Inbox',
       'Servers',

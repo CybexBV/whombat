@@ -6,8 +6,6 @@
  * `incusCreateParams`; the create runs as a task on the server.
  */
 import {
-  CREATE_NIC_MODELS,
-  CREATE_OS_TYPES,
   CT_ERROR_FIELDS,
   type CtCreateForm,
   createFieldErrors,
@@ -35,6 +33,7 @@ import type { HostChoices } from '@whombat/core/domain';
 import { type ReactNode, useState } from 'react';
 import { Modal, ModalTitle } from '../../../components/Modal';
 import { SegmentedControl } from '../../../components/SegmentedControl';
+import { HOST_OPTIONS } from '../../../i18n/clientWords';
 import { liveT } from '../../../i18n/live';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import wc from '../HostFleet.module.css';
@@ -209,7 +208,7 @@ function VmCreate({ burrow, serverId, choices, onClose }: FormProps) {
           <SelectField
             label={t('create.guestOs')}
             value={f.ostype}
-            options={CREATE_OS_TYPES.map((o) => ({ value: o.value, label: o.label }))}
+            options={HOST_OPTIONS.createOsTypes.map((o) => ({ value: o.value, label: o.label }))}
             hint={isWindows(f.ostype) ? t('create.windowsHint') : undefined}
             onChange={(e) => {
               const ostype = e.target.value;
@@ -305,7 +304,7 @@ function VmCreate({ burrow, serverId, choices, onClose }: FormProps) {
           <SelectField
             label={liveT('srv.model')}
             value={f.model}
-            options={CREATE_NIC_MODELS}
+            options={HOST_OPTIONS.createNicModels}
             onChange={(e) => set('model', e.target.value)}
           />
         </Row>

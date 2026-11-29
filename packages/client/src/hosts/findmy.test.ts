@@ -8,7 +8,6 @@ import {
 import { describe, expect, it } from 'vitest';
 import {
   FIND_MY_SPAN,
-  FIND_MY_WORDS,
   findMyAgo,
   findMyAtHome,
   findMyBackgroundLine,
@@ -26,6 +25,7 @@ import {
   findMyStale,
   findMyTones,
   findMyView,
+  findMyWords,
   findMyZoom,
 } from './findmy';
 import { FIND_MY_PEOPLE } from './fixtures-findmy';
@@ -76,7 +76,7 @@ describe('the Find My tab in words', () => {
   });
 
   it('says it reads while a read runs, and before the first one starts', () => {
-    expect(view(undefined).status?.text).toBe(FIND_MY_WORDS.reading('studio'));
+    expect(view(undefined).status?.text).toBe(findMyWords('en').reading('studio'));
     expect(view(state({ readAt: null, people: [] })).reading).toBe(true);
     const v = view(state({ reading: true }));
     expect(v.status).toMatchObject({ tone: 'mut', text: 'Reading Find My on studio…' });
@@ -98,7 +98,7 @@ describe('the Find My tab in words', () => {
       'Home · Now',
       'Wilgendam · 5 min ago',
       'Oosterhaven · 18 min ago',
-      FIND_MY_WORDS.noPlace,
+      findMyWords('en').noPlace,
     ]);
     expect(v.people.map((p) => p.firstName)).toEqual(['Noor', 'Ruben', 'Ilse', 'Sem']);
     expect(v.people.map((p) => p.placed)).toEqual([true, true, true, false]);
@@ -232,8 +232,8 @@ describe('the map', () => {
 
 describe('reading in the background', () => {
   it('says how often, and for which automation', () => {
-    expect(findMyBackgroundLine(null)).toBe(FIND_MY_WORDS.readsWhileLooking);
-    expect(findMyBackgroundLine(undefined)).toBe(FIND_MY_WORDS.readsWhileLooking);
+    expect(findMyBackgroundLine(null)).toBe(findMyWords('en').readsWhileLooking);
+    expect(findMyBackgroundLine(undefined)).toBe(findMyWords('en').readsWhileLooking);
     expect(findMyBackgroundLine({ everyMinutes: 15, automation: null })).toBe('Reads every 15 minutes');
     expect(findMyBackgroundLine({ everyMinutes: 15, automation: 'Tell me when Mara gets home' })).toContain(
       'Tell me when Mara gets home',

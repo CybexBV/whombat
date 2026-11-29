@@ -305,11 +305,6 @@ export function managerUnreachable(err: unknown): boolean {
   return err instanceof ManagerCallError && (err.code === 'unreachable' || err.status >= 500);
 }
 
-/* Bytes and channels ------------------------------------------------------------------------------- */
-
-/** A relay data connection after `ready`: `@whombat/secure-channel`'s `ByteStream`. */
-export type { ByteStream } from '@whombat/secure-channel';
-
 /**
  * The authenticated, encrypted connection a session runs over (`session/secure.ts` adapts
  * `@whombat/secure-channel`'s responder to it). `send`/`receive` carry session frame bytes in any split.

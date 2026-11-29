@@ -4,7 +4,6 @@
  * `formatResetsIn`, `formatAsOf`, …) so the web, the phone and the assistant say the same.
  */
 import {
-  LIVE_PROVIDERS,
   type SubscriptionUsage,
   USAGE_CRITICAL_PCT,
   USAGE_WARNING_PCT,
@@ -14,47 +13,64 @@ import {
   windowLevel,
 } from '@whombat/core/domain';
 import { formatUsagePct, USAGE_PROVIDER_LABELS } from '@whombat/core/text';
+import { liveT, liveText } from '../../i18n/live';
 
-export const USAGE_TEXT = {
-  lead: 'How much of your Claude and ChatGPT subscriptions’ 5-hour and 7-day limits is used. What your agent does for you counts against them.',
-  note: `Read from Claude Code and ChatGPT every 15 minutes while you use them, hourly otherwise. Your agent tells you at ${formatUsagePct(USAGE_WARNING_PCT)} and ${formatUsagePct(USAGE_CRITICAL_PCT)}.`,
-  mine: 'YOUR SUBSCRIPTIONS',
-  loadFailed: 'Couldn’t load usage.',
-  refresh: 'Refresh',
-  refreshing: 'Refreshing…',
-  refreshIn: (seconds: number) => `Refresh in ${seconds} s`,
-  refreshFailed: 'Couldn’t read your usage. Try again in a moment.',
-  notSignedIn: (provider: UsageProvider) =>
-    `You’re not signed in to ${USAGE_PROVIDER_LABELS[provider]} anymore.`,
-  notConnected: 'Not connected',
-  signIn: 'Sign in',
-  signInHelp: 'Sign in with your own subscription under Accounts to see its limits here.',
-  apiKey: 'API key',
-  subscription: 'Subscription',
-  notRead: 'Not read yet. Refresh to read it now.',
-  noWindows: 'Its provider didn’t report any limits.',
-} as const;
+/** Settings → AI → Usage's words, read in the page's language each time they're used. */
+export const USAGE_TEXT = liveText(
+  {
+    lead: 'usageText.lead',
+    mine: 'usageText.mine',
+    loadFailed: 'usageText.loadFailed',
+    refresh: 'usageText.refresh',
+    refreshing: 'usageText.refreshing',
+    refreshFailed: 'usageText.refreshFailed',
+    notConnected: 'usageText.notConnected',
+    signIn: 'usageText.signIn',
+    signInHelp: 'usageText.signInHelp',
+    apiKey: 'usageText.apiKey',
+    subscription: 'usageText.subscription',
+    notRead: 'usageText.notRead',
+    noWindows: 'usageText.noWindows',
+  },
+  {
+    get note() {
+      return liveT('usageText.note', {
+        warning: formatUsagePct(USAGE_WARNING_PCT),
+        critical: formatUsagePct(USAGE_CRITICAL_PCT),
+      });
+    },
+    refreshIn: (seconds: number) => liveT('usageText.refreshIn', { seconds }),
+    notSignedIn: (provider: UsageProvider) =>
+      liveT('usageText.notSignedIn', { provider: USAGE_PROVIDER_LABELS[provider] }),
+  },
+);
 
 /**
  * Settings → AI in the assistant shell (less-is-more.md AP-1780, AP-1781): a subscription's plan in its sign-in row, how
  * usage is read (folded, AP-1751) and a stale snapshot's note.
  */
-export const INLINE_USAGE_TEXT = {
-  payAsYouGo: 'Pay as you go',
-  /** The refresh control's name: “Refresh Claude usage”, while it waits “Refresh in 42 s (Claude)” (`refreshIn`). */
-  refresh: (provider: string) => `Refresh ${provider} usage`,
-  /** Under the AI clients, in the folded area (AP-1786). */
-  howRead: (assistant: string) =>
-    `Usage is read from Claude Code and ChatGPT every 15 minutes while you use them, hourly otherwise; ${assistant} tells you at ${formatUsagePct(USAGE_WARNING_PCT)} and ${formatUsagePct(USAGE_CRITICAL_PCT)}.`,
-  /** A stale snapshot, after the row's state: “usage as of 10:32”. */
-  asOf: (asOf: string) => `usage ${asOf}`,
-} as const;
+export const INLINE_USAGE_TEXT = liveText(
+  { payAsYouGo: 'usageText.payAsYouGo' },
+  {
+    /** The refresh control's name: “Refresh Claude usage”, while it waits “Refresh in 42 s (Claude)” (`refreshIn`). */
+    refresh: (provider: string) => liveT('usageText.refreshProvider', { provider }),
+    /** Under the AI clients, in the folded area (AP-1786). */
+    howRead: (assistant: string) =>
+      liveT('usageText.howRead', {
+        assistant,
+        warning: formatUsagePct(USAGE_WARNING_PCT),
+        critical: formatUsagePct(USAGE_CRITICAL_PCT),
+      }),
+    /** A stale snapshot, after the row's state: “usage as of 10:32”. */
+    asOf: (asOf: string) => liveT('usageText.asOf', { asOf }),
+  },
+);
 
 /** The plan a subscription's row names: “Max plan”, or null when the provider didn't say (“Subscription” says nothing new). */
 export function planLabel(sub: Pick<SubscriptionUsage, 'kind' | 'plan'>): string | null {
   if (sub.kind === 'api_key') return INLINE_USAGE_TEXT.payAsYouGo;
   const plan = formatPlan(sub.plan);
-  return plan ? `${plan} plan` : null;
+  return plan ? liveT('usageText.plan', { plan }) : null;
 }
 
 /** The meter's color: `--ok`, `--warn`, `--bad`; `--mut` when the share is unknown. */
@@ -72,10 +88,10 @@ export function meterTone(w: Pick<UsageWindow, 'usedPct' | 'status'>): MeterTone
  * “Near the limit” from 95 %, “Limit reached” when the provider refuses turns.
  */
 export function windowStatusWord(w: Pick<UsageWindow, 'usedPct' | 'status'>): string | null {
-  if (w.status === 'limited') return 'Limit reached';
+  if (w.status === 'limited') return liveT('usageText.limitReached');
   const level = windowLevel(w);
-  if (level === 'critical') return 'Near the limit';
-  if (level === 'warning') return 'High';
+  if (level === 'critical') return liveT('usageText.nearLimit');
+  if (level === 'warning') return liveT('usageText.high');
   return null;
 }
 
@@ -87,7 +103,7 @@ export function meterValue(w: Pick<UsageWindow, 'usedPct' | 'status'>): number {
 
 /** `62 %`, or `limit reached` when limited without a number. */
 export function windowPctText(w: Pick<UsageWindow, 'usedPct' | 'status'>): string {
-  if (w.usedPct === null && w.status === 'limited') return 'limit reached';
+  if (w.usedPct === null && w.status === 'limited') return liveT('usageText.limitReachedPct');
   return formatUsagePct(w.usedPct);
 }
 
@@ -96,23 +112,6 @@ export function formatPlan(plan: string | null): string | null {
   if (!plan) return null;
   const words = plan.replace(/[_-]+/g, ' ').trim();
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : null;
-}
-
-/** What a subscription is: `Max plan`, `Subscription`, `API key`. */
-export function kindText(sub: Pick<SubscriptionUsage, 'kind' | 'plan'>): string {
-  if (sub.kind === 'api_key') return USAGE_TEXT.apiKey;
-  const plan = formatPlan(sub.plan);
-  return plan ? `${plan} plan` : USAGE_TEXT.subscription;
-}
-
-/** A card per provider the person can sign in to: their snapshot, or null when they haven't signed in to it. */
-export function mineByProvider(
-  mine: readonly SubscriptionUsage[],
-): { provider: UsageProvider; usage: SubscriptionUsage | null }[] {
-  return LIVE_PROVIDERS.map((provider) => ({
-    provider,
-    usage: mine.find((s) => s.provider === provider) ?? null,
-  }));
 }
 
 /** Replaces a subscription's snapshot (same provider: the person's own, CT-1513) in a `usage.list` answer. */

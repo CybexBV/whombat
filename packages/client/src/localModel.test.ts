@@ -1,9 +1,9 @@
 import type { LocalModelView } from '@whombat/core/domain';
 import { describe, expect, it } from 'vitest';
 import {
-  LOCAL_MODEL_FIELDS,
   localModelCheckLine,
   localModelDraft,
+  localModelFields,
   localModelKeyChoice,
   localModelOf,
   localModelProblems,
@@ -101,7 +101,7 @@ describe('a model on your network (HE-32, CT-1170…CT-1175)', () => {
       name: 'llama3.3:70b',
       meta: 'http://192.168.1.20:11434/v1',
     });
-    expect(LOCAL_MODEL_FIELDS.map((f) => f.field)).toEqual(['baseUrl', 'model', 'label', 'apiKey']);
+    expect(localModelFields().map((f) => f.field)).toEqual(['baseUrl', 'model', 'label', 'apiKey']);
   });
 
   it('confirms a custom AI model save against what the box returned', () => {

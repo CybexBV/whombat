@@ -51,8 +51,6 @@ import { scrubSecrets } from './paths';
 export const GRANT_MAX_MS = 60 * 60_000;
 /** A re-claim of the same attempt reuses its grant only with at least this much left. */
 export const GRANT_REUSE_MIN_MS = 10 * 60_000;
-/** One `tracker_read`'s idle and total deadline. */
-export const READ_TIMEOUT_MS = 15_000;
 
 /** What an agent hears when it calls a tracker tool outside a tracker run. */
 export const NOT_A_TRACKER_TURN =

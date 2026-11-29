@@ -23,92 +23,34 @@ const (
 	anyone   = ""
 )
 
-// UIHandler serves the REST API, the console WebSocket, install.sh, agent
-// downloads and the single-page UI. Headless (docs/WHOMBAT.md) it serves
-// only the data routes: no UI, sign-in, users, tokens, notification
-// channels or assistant, and install.sh and the downloads only on the
+// APIHandler serves the REST API, its event stream and the console
+// WebSocket to the Whombat server (docs/WHOMBAT.md), which authenticates
+// with the service token; install.sh and the agent downloads are on the
 // agent listener.
-func (h *Hub) UIHandler() http.Handler {
+func (h *Hub) APIHandler() http.Handler {
 	mux := http.NewServeMux()
 	handle := func(pattern, role string, f handlerFunc) { mux.Handle(pattern, h.route(role, f)) }
 
-	if !h.cfg.Headless {
-		h.authRoutes(handle)
-	}
 	h.dataRoutes(handle)
-	if !h.cfg.Headless {
-		handle("GET /api/v1/channels", admin, h.apiChannels)
-		handle("POST /api/v1/channels", admin, h.apiCreateChannel)
-		handle("POST /api/v1/channels/test", admin, h.apiTestChannel)
-		handle("PATCH /api/v1/channels/{id}", admin, h.apiPatchChannel)
-		handle("DELETE /api/v1/channels/{id}", admin, h.apiDeleteChannel)
-		handle("POST /api/v1/channels/{id}/test", admin, h.apiTestChannel)
-		handle("GET /api/v1/deliveries", admin, h.apiDeliveries)
-		handle("GET /api/v1/notification-settings", admin, h.apiNotifySettings)
-		handle("PUT /api/v1/notification-settings", admin, h.apiNotifySettings)
-		h.assistRoutes(handle)
-	}
 
 	mux.Handle("/api/", h.route(anyone, func(w http.ResponseWriter, r *http.Request, p *principal) error {
 		return errNotFound
 	}))
 	mux.HandleFunc("GET /healthz", h.serveHealth)
-	// Prometheus scrape (API tokens, or the service token; no session cookie).
+	// Prometheus scrape (the service token).
 	mux.HandleFunc("GET /metrics", h.serveMetrics)
 	// Heartbeat pings from cron jobs (the token is the credential).
 	mux.HandleFunc("/ping/{token}", h.servePing)
 	mux.HandleFunc("/ping/{token}/{what}", h.servePing)
-	if h.cfg.Headless {
-		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-			writeProblem(w, errNotFound)
-		})
-		return h.securityHeaders(h.logRequests(mux))
-	}
-	// Signed links in notifications (no session, no CSRF: the link is the
-	// credential for one alert).
-	mux.HandleFunc("POST /api/v1/alerts/{id}/ack-link", h.serveAckLink)
-	mux.HandleFunc("GET /install.sh", h.installScript(false))
-	mux.HandleFunc("GET /install.ps1", h.serveInstallPS1)
-	mux.HandleFunc("GET /download/{name}", h.serveDownload)
-	mux.Handle("/", h.staticHandler())
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		writeProblem(w, errNotFound)
+	})
 	return h.securityHeaders(h.logRequests(mux))
-}
-
-// authRoutes are sign-in, passkeys, single sign-on, kiosk links, API
-// tokens and users (not headless).
-func (h *Hub) authRoutes(handle func(pattern, role string, f handlerFunc)) {
-	handle("GET /api/v1/auth/state", anyone, h.apiAuthState)
-	handle("POST /api/v1/auth/setup", anyone, h.apiSetup)
-	handle("POST /api/v1/auth/login", anyone, h.apiLogin)
-	handle("POST /api/v1/auth/logout", anyone, h.apiLogout)
-	handle("POST /api/v1/auth/password", viewer, h.apiChangePassword)
-	handle("POST /api/v1/auth/passkey/register/begin", viewer, h.apiPasskeyRegisterBegin)
-	handle("POST /api/v1/auth/passkey/register/finish", viewer, h.apiPasskeyRegisterFinish)
-	handle("POST /api/v1/auth/passkey/login/begin", anyone, h.apiPasskeyLoginBegin)
-	handle("POST /api/v1/auth/passkey/login/finish", anyone, h.apiPasskeyLoginFinish)
-	handle("GET /api/v1/auth/passkeys", viewer, h.apiPasskeyList)
-	handle("DELETE /api/v1/auth/passkeys/{id}", viewer, h.apiPasskeyDelete)
-	handle("POST /api/v1/auth/reauth", viewer, h.apiReauth)
-	handle("POST /api/v1/auth/passkey/reauth/begin", viewer, h.apiPasskeyReauthBegin)
-	handle("POST /api/v1/auth/passkey/reauth/finish", viewer, h.apiPasskeyReauthFinish)
-	handle("POST /api/v1/auth/kiosk", anyone, h.apiKiosk)
-	handle("GET /api/v1/tokens", viewer, h.apiTokens)
-	handle("POST /api/v1/tokens", viewer, h.apiCreateToken)
-	handle("DELETE /api/v1/tokens/{id}", viewer, h.apiDeleteToken)
-	handle("GET /api/v1/auth/oidc/start", anyone, h.apiOIDCStart)
-	handle("GET /api/v1/auth/oidc/callback", anyone, h.apiOIDCCallback)
-	handle("GET /api/v1/users", admin, h.apiUsers)
-	handle("POST /api/v1/users", admin, h.apiCreateUser)
-	handle("PATCH /api/v1/users/{id}", admin, h.apiPatchUser)
-	handle("DELETE /api/v1/users/{id}", admin, h.apiDeleteUser)
-	handle("GET /api/v1/users/{id}/sessions", admin, h.apiUserSessions)
-	handle("DELETE /api/v1/users/{id}/sessions", admin, h.apiRevokeUserSessions)
-	handle("DELETE /api/v1/users/{id}/sessions/{sid}", admin, h.apiRevokeUserSessions)
 }
 
 // dataRoutes are servers, guests, alerts, maintenance, events,
 // enrollments, consoles, actions, manage, checks, diagnostics and the
-// audit log: what the UI and, headless, the Whombat server use.
+// audit log: what the Whombat server uses.
 func (h *Hub) dataRoutes(handle func(pattern, role string, f handlerFunc)) {
 	// Read.
 	handle("GET /api/v1/fleet", viewer, h.apiFleet)
@@ -526,7 +468,6 @@ func (h *Hub) apiEvents(w http.ResponseWriter, r *http.Request, p *principal) er
 	fl.Flush()
 	keep := time.NewTicker(20 * time.Second)
 	defer keep.Stop()
-	sessHash := p.tokenHsh
 	for {
 		select {
 		case <-r.Context().Done():
@@ -551,17 +492,8 @@ func (h *Hub) apiEvents(w http.ResponseWriter, r *http.Request, p *principal) er
 			}
 			fl.Flush()
 		case <-keep.C:
-			// End the stream when the session was signed out (or the token
-			// deleted).
-			if p.service != nil {
-				if !h.svc.current(p.tokenHsh) {
-					return nil
-				}
-			} else if p.token != nil {
-				if _, err := h.store.GetToken(r.Context(), p.token.ID); err != nil {
-					return nil
-				}
-			} else if se, err := h.store.GetSession(r.Context(), sessHash); err != nil || !se.Live(h.now()) {
+			// End the stream when the service token was replaced.
+			if !h.svc.current(p.tokenHsh) {
 				return nil
 			}
 			if _, err := fmt.Fprint(w, ": keepalive\n\n"); err != nil {

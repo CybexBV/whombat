@@ -12,7 +12,7 @@ import type { CatalogConnectionRow } from '../../../connections/types';
 import type { Services } from '../../../services';
 import { imageRef, thingImage } from '../../images';
 import { siblingThing } from '../../siblings';
-import { bytes, clip, figure, figure1, plural, span } from '../../words';
+import { clip, figure, figure1, span } from '../../words';
 import { KIND_DEADLINE_MS, problemOf, ReadProblem } from '../read';
 import type { KindCtx } from '../types';
 
@@ -171,16 +171,6 @@ export function episodeCode(season: number | null, episode: number | null): stri
   return `S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`;
 }
 
-/** “18.4 GB of 40 GB”. */
-export function sizeOf(left: number, total: number): string {
-  return `${bytes(left)} of ${bytes(total)}`;
-}
-
-/** “2 movies”, “1 series”. */
-export function titles(n: number, movie: boolean): string {
-  return movie ? plural(n, 'movie') : plural(n, 'series', 'series');
-}
-
 /**
  * The head's status when nothing is worth a look (quiet-notices.md QN-S30): what the kind says is happening
  * (“Downloading · 42 MB/s”), else none (the check's). The active lines decide warn and bad (S0's apply step), so a kind
@@ -221,4 +211,4 @@ export function idOf(...parts: (string | number | null | undefined)[]): string {
 }
 
 /* Lines (quiet-notices.md QN-01…QN-04, QN-S30…QN-S39): the infra kinds' helpers, one copy. */
-export { badgeOf, itemLines, linesSeen, okStatus, worstFirst } from '../infra/shared';
+export { badgeOf, itemLines, linesSeen, worstFirst } from '../infra/shared';

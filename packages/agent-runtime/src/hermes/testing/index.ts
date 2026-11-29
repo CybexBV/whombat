@@ -6,13 +6,7 @@ import { chmod, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export {
-  CANNED_REPLY,
-  DECLINED_REPLY,
-  INBOX_TODAY_QUERY,
-  NOT_CONNECTED_REPLY,
-  SEND_ASKED_REPLY,
-} from './scripted-turn';
+export { CANNED_REPLY } from './scripted-turn';
 
 /**
  * A stand-in `hermes` for a person's pod's tests (hermes-native.md HN-W01): `gateway run` stays up, `acp` answers each

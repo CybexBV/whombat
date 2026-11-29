@@ -4,7 +4,7 @@ import type { ChatSummary, ChatThread } from '@whombat/core';
 import { at } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 import {
-  CHAT_COPY,
+  chatCopy,
   chatTabCount,
   phoneThreadRows,
   roomStage,
@@ -84,12 +84,20 @@ describe('the work under a thread (AP-2458)', () => {
       text: 'is thinking',
       progress: null,
       tone: 'live' as const,
+      thinking: 'own' as const,
     };
     expect(roomWork(thinking, false, neo, words)).toMatchObject({
-      line: CHAT_COPY.working,
+      line: chatCopy().working,
       spoken: words.lookingIntoIt,
     });
-    expect(roomWork(null, true, neo, words)).toMatchObject({ name: 'Neo', line: CHAT_COPY.working });
+    // It decides from the flag, not the words: a line in another language reads the same.
+    expect(roomWork({ ...thinking, text: 'denkt na' }, false, neo, words)).toMatchObject({
+      line: chatCopy().working,
+    });
+    // Answering T3 Code keeps its own words.
+    const answering = { ...thinking, text: 'is answering T3 Code', thinking: 'answering' as const };
+    expect(roomWork(answering, false, neo, words)).toBe(answering);
+    expect(roomWork(null, true, neo, words)).toMatchObject({ name: 'Neo', line: chatCopy().working });
     expect(roomWork(null, false, neo, words)).toBeNull();
   });
 
@@ -104,7 +112,7 @@ describe('the work under a thread (AP-2458)', () => {
       since: 0,
     };
     expect(roomWork(handed, false, neo, words)).toBe(handed);
-    expect(roomWork(handed, true, neo, words)).toMatchObject({ name: 'Neo', line: CHAT_COPY.working });
+    expect(roomWork(handed, true, neo, words)).toMatchObject({ name: 'Neo', line: chatCopy().working });
   });
 
   it('keeps a run’s progress and a question in their own words', () => {
@@ -145,7 +153,7 @@ describe('a thread’s row (CHT-07, AP-2454)', () => {
     expect(rows[0]?.line).toMatch(/^4 replies · Last reply/);
     expect(rows[0]?.subject?.name).toBe('pve-02');
     expect(rows[0]?.label).toContain('about pve-02');
-    expect(rows[1]?.line).toBe(CHAT_COPY.working);
+    expect(rows[1]?.line).toBe(chatCopy().working);
     expect(rows[1]?.label).toContain(words.lookingIntoIt);
     expect(rows[2]?.title).toBe('…');
     expect(rows[2]?.line).toMatch(/^Neo · /);

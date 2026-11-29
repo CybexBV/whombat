@@ -126,7 +126,7 @@ export function KeysSection({
       if (refused) return setNotice(refused);
       form.saved((b) => ({ ...b, keys: edit.keys, tiers: edit.tiers }));
     }
-    toast.show(savedText(agent.name, 'keys'));
+    toast.show(savedText(agent.name, liveT('actionText.agent.keys')));
   }
 
   return (

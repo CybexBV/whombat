@@ -251,7 +251,6 @@ func TestResumedHeartbeatGetsFullDeadline(t *testing.T) {
 	clock.Store(&start)
 	e, admin := adminEnv(t, func(c *Config) {
 		c.Now = func() time.Time { return *clock.Load() }
-		c.PublicURL = "https://example.com"
 	})
 	var check checkJSON
 	admin.json(http.MethodPost, "/api/v1/checks", map[string]any{

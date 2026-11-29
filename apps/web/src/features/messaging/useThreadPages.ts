@@ -9,10 +9,11 @@ import { useQueries } from '@tanstack/react-query';
 import { useThread, useWhombat } from '@whombat/client/react';
 import { api, type Message } from '@whombat/core';
 import { useCallback, useMemo, useState } from 'react';
+import { liveText } from '../../i18n/live';
 
 /** Replies per page. */
 export const THREAD_PAGE = 50;
-export const LOAD_EARLIER_REPLIES = 'Load earlier replies';
+export const PAGE_WORDS = liveText({ earlier: 'actionText.thread.earlier' });
 
 type ThreadData = NonNullable<ReturnType<typeof useThread>['data']>;
 

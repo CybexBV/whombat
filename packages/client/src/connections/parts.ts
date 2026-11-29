@@ -61,8 +61,6 @@ export function nextcloudWaitText(locale?: string | null) {
   return { ...clientTree(locale, CONN_PARTS_WORDS).nextcloud };
 }
 
-export const NEXTCLOUD_WAIT_TEXT = nextcloudWaitText('en');
-
 /** When the wait gives up: the flow's own expiry, at most 10 minutes from now. */
 export function nextcloudEnds(login: Pick<StartNextcloudLoginResponse, 'expiresAt'>, now: number): number {
   return Math.min(Date.parse(login.expiresAt), now + NEXTCLOUD_LOGIN_MAX_MS);
@@ -110,8 +108,6 @@ export function serviceLoginWaitText(locale?: string | null) {
     failed: (name: string) => interpolate(w.failed, { name }),
   };
 }
-
-export const SERVICE_LOGIN_WAIT_TEXT = serviceLoginWaitText('en');
 
 /** When the wait gives up: the flow's own expiry, at most `SERVICE_LOGIN_MAX_MS` (10 minutes) from now. */
 export function serviceLoginEnds(login: Pick<StartServiceLoginResponse, 'expiresAt'>, now: number): number {

@@ -11,7 +11,7 @@ import { registerDeviceUndo } from './undo';
 registerDeviceSources();
 registerDeviceUndo();
 
-export { readDevicesNow, startDeviceReader, stopDeviceReader } from './home';
+export { startDeviceReader } from './home';
 
 /** Registered with the pipeline (commands/index.ts). */
 export const DEVICES_COMMANDS = [...DEVICE_COMMANDS, recordDeviceChange];

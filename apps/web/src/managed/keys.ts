@@ -10,7 +10,7 @@
  * can read) that an older box's plain-HTTP page made; it is never used, and the person forgets this browser to start
  * again (`weakKey`).
  */
-import { fingerprintOf, formatFingerprint, sameFingerprint } from '@whombat/client/managed';
+import { fingerprintOf } from '@whombat/client/managed';
 import {
   deserializeIdentity,
   generateWebCryptoIdentity,
@@ -67,7 +67,7 @@ function tx<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequ
   );
 }
 
-export { fingerprintOf, formatFingerprint, sameFingerprint };
+export { fingerprintOf };
 
 /** What IndexedDB holds: a WebCrypto key pair (structured clone), or an older software key's bytes. */
 type Stored = { keyPair: CryptoKeyPair; createdAt: string } | { software: Uint8Array; createdAt: string };

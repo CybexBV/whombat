@@ -68,7 +68,6 @@ export interface RunsOnModel {
 export function localNotSetUp(locale?: string): string {
   return mobileTranslator(locale).t('data.runsOn.localNotSetUp');
 }
-export const LOCAL_NOT_SET_UP = localNotSetUp();
 
 export function runsOnModel(
   runtime: AgentRuntime,

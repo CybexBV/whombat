@@ -1,16 +1,6 @@
-/**
- * How the box is doing (Whombat box-status.md BS-01…BS-12; contracts 0.78.0, CT-334; app docs/decisions/box-status.md
- * AP-1135…): what Settings → This Whombat → “How it’s doing” on the web and Android's This Whombat screen show, from
- * `host.metrics`, `spend.daily` and `spend.overview` — the four tiles, a live poll's points merged into the range, the
- * charts' points, scales, ticks and tooltip lines, the disk's parts, 14 days of traffic and of tokens, and today's
- * agents. Every visible word is the contracts' (`text/host.ts`), the two axis words the mock's. Pure: no clock (times
- * come from the answers), no I/O beyond `hostMetricsLoader`'s session.
- */
-import { type SpendDaily, type SpendOverview, spendTokens } from '@whombat/core/domain';
 import { formatLocaleNumber } from '@whombat/core/i18n';
 import {
   bitsPerSecond,
-  cacheReadPct,
   formatBytes,
   formatClock,
   formatDate,
@@ -55,8 +45,6 @@ export function hostChartWords(locale?: string | null): { readonly now: string; 
   const w = clientTree(locale, HOST_CHART_WORDS_TREE);
   return { now: w.now, today: w.today };
 }
-
-export const HOST_CHART_WORDS = hostChartWords('en');
 
 /** “Other” on the disk is shown from half a gigabyte (smaller rests go unmentioned). */
 const OTHER_MIN_BYTES = 500_000_000;
@@ -440,53 +428,4 @@ export function hostDiskBar(
     value: formatBytes(disk.usedBytes, locale),
   };
   return [used, ...rows].filter((r) => r.bytes > 0);
-}
-
-/* Tokens ----------------------------------------------------------------------------------------------------------- */
-
-/** One column of the Tokens card. */
-export interface HostTokenDay {
-  date: string;
-  title: string;
-  today: boolean;
-  /** As billed (`spendTokens`: cache reads at a tenth), like Settings → AI → Spend. */
-  tokens: number;
-  /** `3.4M tokens` */
-  line: string;
-}
-
-export interface HostTokens {
-  /** `3.4M today · 94 % read from cache`. */
-  summary: string;
-  days: HostTokenDay[];
-}
-
-/**
- * The Tokens card (BS-07, BS-10): today's total and cache share and 14 days of columns from `spend.daily` (today from
- * `spend.overview` while the days aren't there). One agent: no list of agents under it (one-agent.md AP-4951).
- */
-export function hostTokens(
-  daily: SpendDaily | null,
-  overview: SpendOverview | null,
-  locale?: string | null,
-): HostTokens {
-  const copy = hostStatusCopy(locale);
-  const days = (daily?.days ?? []).slice(-HOST_CHART_DAYS);
-  const todayUsage = days.at(-1) ?? overview?.totals.today ?? null;
-  const tokens = todayUsage ? spendTokens(todayUsage) : 0;
-  const cache = todayUsage ? cacheReadPct(todayUsage) : null;
-  return {
-    summary: copy.tokensToday(tokens, cache),
-    days: days.map((d, i) => {
-      const today = i === days.length - 1;
-      const t = spendTokens(d);
-      return {
-        date: d.date,
-        title: dayTitle(d.date, today, locale),
-        today,
-        tokens: t,
-        line: copy.tokensValue(t),
-      };
-    }),
-  };
 }

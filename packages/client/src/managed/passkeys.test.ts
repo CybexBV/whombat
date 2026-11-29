@@ -24,12 +24,12 @@ import {
   createPasskeyNudge,
   createSeenDevices,
   keepOnlyLivePasskeys,
-  PASSKEY_COPY,
   type PasskeyAssertionJSON,
   PasskeyCancelled,
   PasskeyError,
   type PasskeyPlatform,
   type PasskeySignInDeps,
+  passkeyCopy,
   passkeyEnrolledDevices,
   passkeyErrorOf,
   passkeyErrorText,
@@ -614,7 +614,7 @@ describe('errors and the nudge', () => {
     expect(passkeyErrorOf(new ControlError('passkey_invalid', 'x'))).toBe('invalid');
     expect(passkeyErrorOf(new ControlError('unavailable', 'x'))).toBe('unreachable');
     expect(passkeyErrorOf(new ControlError('passkey_invalid', 'x', {}, 'passkey_unknown'))).toBe('gone');
-    expect(passkeyErrorText(new PasskeyError('limit'))).toBe(PASSKEY_COPY.errors.limit);
+    expect(passkeyErrorText(new PasskeyError('limit'))).toBe(passkeyCopy('en').errors.limit);
   });
 
   it('says to check the connection when it went on the way, not when someone ended the session', () => {

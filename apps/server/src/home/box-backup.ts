@@ -169,8 +169,6 @@ export function lateText(locale?: string | null) {
   };
 }
 
-export const LATE_TEXT = lateText(null);
-
 /**
  * The failing-or-late item (pure): `failing` once the service has said so for `FAILING_FOR_MS` (`failingSince`, when it
  * was first seen in this episode), `stale` at once; null otherwise. An episode is everything since the last backup that
@@ -341,8 +339,6 @@ export function changePasswordText(locale?: string | null) {
   };
 }
 
-export const CHANGE_PASSWORD_TEXT = changePasswordText(null);
-
 /** The item (pure): a lost or stolen Whombat's backups are on a place only the person can give a new password. */
 export function changePasswordItem(
   note: {
@@ -394,8 +390,6 @@ export function restoreWaitingText(locale?: string | null) {
     finish: tServer(locale, 'home.action.finish'),
   };
 }
-
-export const RESTORE_WAITING_TEXT = restoreWaitingText(null);
 
 /** The restore's item (pure): while it waits for the person's answer. */
 export function restoreWaitingItem(

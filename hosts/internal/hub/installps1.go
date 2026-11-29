@@ -49,18 +49,15 @@ func (h *Hub) serveInstallPS1(w http.ResponseWriter, r *http.Request) {
 }
 
 // installCommandWindows is the Windows PC's line: download install.ps1
-// from origin, check its SHA-256, run it with the agents' URL, the token
+// from the agent listener, check its SHA-256, run it with the agents' URL, the token
 // and the control level. "" when the hub has no Windows build of the
 // agent (Whombat then says it can't add a Windows PC yet).
-func (h *Hub) installCommandWindows(r *http.Request, token, control string) (string, error) {
-	origin := h.requestOrigin(r)
-	hubURL, err := h.agentURL(r)
-	if h.cfg.Headless {
-		if origin, err = h.agentInstallBase(); err != nil {
-			return "", err
-		}
-		hubURL, err = h.agentURL(nil)
+func (h *Hub) installCommandWindows(token, control string) (string, error) {
+	origin, err := h.agentInstallBase()
+	if err != nil {
+		return "", err
 	}
+	hubURL, err := h.agentURL(nil)
 	if err != nil {
 		return "", err
 	}

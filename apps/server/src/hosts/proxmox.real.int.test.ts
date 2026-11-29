@@ -1,6 +1,6 @@
 /**
- * Full Proxmox support against the real hosts service (proxmox.md PX-02, PX-03, PX-05): `whombat-hosts serve
- * --headless` with `rackoon-sim --allow-manage`, whose Proxmox node shale answers manage ops from memory. Owners'
+ * Full Proxmox support against the real hosts service (proxmox.md PX-02, PX-03, PX-05): `whombat-hosts serve`
+ * with `rackoon-sim --allow-manage`, whose Proxmox node shale answers manage ops from memory. Owners'
  * routes read and change backup jobs in the contract's shape; Whombat's tools read the choices, create a container,
  * follow its task until its card in the chat says it is done and Dusty is woken to tell the person, and back it up.
  * Skipped unless `WHOMBAT_HOSTS_BIN` and `WHOMBAT_HOSTS_SIM` name the built binaries (`go build -o …
@@ -110,7 +110,6 @@ describe.skipIf(!present)('Proxmox through the real hosts service', () => {
         BIN as string,
         [
           'serve',
-          '--headless',
           '--data',
           join(dir, 'data'),
           '--listen',
@@ -164,8 +163,9 @@ describe.skipIf(!present)('Proxmox through the real hosts service', () => {
           ca,
           '--n',
           '5',
+          // Reports far apart, so the backup right after the create can't be waiting for one.
           '--interval',
-          '2s',
+          '30s',
           '--history',
           '30m',
           '--offline-after',
@@ -238,13 +238,9 @@ describe.skipIf(!present)('Proxmox through the real hosts service', () => {
       .from(dispatches)
       .where(eq(dispatches.id, followed?.dispatchId as string));
     expect(woken?.trigger).toBe('task_finished');
-    // The new container is in the server's list from its next report after the task (every 2 s here).
-    await expect
-      .poll(async () => (await call('guests_list', { server: 'shale' })).content ?? '', {
-        timeout: 30_000,
-        interval: 500,
-      })
-      .toContain(`"${out.guest}"`);
+    // The hosts service lists the new container as soon as its task ended, before the agent's next report, so it
+    // can be backed up at once.
+    expect((await call('guests_list', { server: 'shale' })).content).toContain(`"${out.guest}"`);
     const backup = await call('guest_backup', { server: 'shale', guest: out.guest, action: 'create' });
     expect(backup.status, backup.message).toBe('ok');
   }, 120_000);
