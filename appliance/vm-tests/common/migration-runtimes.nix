@@ -54,7 +54,8 @@ let
       compat = lib.importJSON (d + "/compat.json");
       tags = map (e: e.tag) (lib.importJSON (d + "/meta/_journal.json")).entries;
       last = compat.migrations.${lib.last tags};
-      numberOf = tag: (compat.schemaBase or 0) + 1 + lib.lists.findFirstIndex (t: t == tag) (throw "no ${tag}") tags;
+      numberOf =
+        tag: (compat.schemaBase or 0) + 1 + lib.lists.findFirstIndex (t: t == tag) (throw "no ${tag}") tags;
     in
     {
       readers = numberOf last.readers;
