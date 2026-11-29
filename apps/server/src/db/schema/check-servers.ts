@@ -115,7 +115,6 @@ export const checkServerComputers = pgTable(
     uniqueIndex('check_server_computers_slug_idx').on(t.checkServerId, t.slug),
   ],
 );
-export type CheckServerComputerRow = typeof checkServerComputers.$inferSelect;
 
 /**
  * What a read-only look at one of the person's servers found that can host runners (check-server.md CKS-28): kept so a

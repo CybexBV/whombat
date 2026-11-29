@@ -34,7 +34,6 @@ export const repoPlaces = pgTable(
   },
   (t) => [index('repo_places_burrow_idx').on(t.burrowId)],
 );
-export type RepoPlaceRow = typeof repoPlaces.$inferSelect;
 
 /** How agents work in one repository of a place, as the person saved it. */
 export const repoRules = pgTable(

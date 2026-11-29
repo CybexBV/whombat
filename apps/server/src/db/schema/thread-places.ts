@@ -8,10 +8,6 @@ import { ts } from './common';
 import { conversations, messages } from './conversations';
 import { burrows } from './tenancy';
 
-export type ThreadPlaceValue = 'chat' | 'code';
-/** Who put it there: work that started in it, its person, or the assistant asked to. */
-export type ThreadPlacedBy = 'work' | 'person' | 'agent';
-
 export const threadPlaces = pgTable(
   'thread_places',
   {
@@ -25,17 +21,17 @@ export const threadPlaces = pgTable(
     conversationId: text('conversation_id')
       .notNull()
       .references(() => conversations.id, { onDelete: 'cascade' }),
-    place: text('place').$type<ThreadPlaceValue>().notNull(),
+    /** `chat` or `code`. */
+    place: text('place').notNull(),
     /** The job in a few words, as the work that moved it named it. */
     title: text('title').notNull(),
     /** The repository's name in T3 Code, when known. */
     project: text('project'),
-    placedBy: text('placed_by').$type<ThreadPlacedBy>().notNull(),
+    /** Who put it there: `work` that started in it, its `person`, or the `agent` asked to. */
+    placedBy: text('placed_by').notNull(),
     movedAt: ts('moved_at').notNull(),
     /** When its person opened it in Code after it moved (Chat's pointer goes then). */
     seenAt: ts('seen_at'),
   },
   (t) => [index('thread_places_conversation_idx').on(t.conversationId, t.place)],
 );
-
-export type ThreadPlaceRow = typeof threadPlaces.$inferSelect;
