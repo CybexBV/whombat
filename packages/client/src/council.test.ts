@@ -81,6 +81,17 @@ describe('council card words', () => {
       expect(councilElderPose({ state, verdict: null })).toBe('resting');
   });
 
+  it('says a verdict in the page’s language and names its kind for the style', () => {
+    const base = card();
+    const members = base.members.map((m, i) => (i === 1 ? { ...m, verdict: 'agree' as const } : m));
+    const english = councilCardView({ ...base, members }, NOW).members[1];
+    const dutch = councilCardView({ ...base, members }, NOW, 'nl-NL').members[1];
+    expect(english).toMatchObject({ verdict: 'Agrees', verdictKind: 'agree' });
+    expect(dutch?.verdictKind).toBe('agree');
+    expect(dutch?.verdict).not.toBe(english?.verdict);
+    expect(councilCardView(base, NOW).members[0]?.verdictKind).toBeNull();
+  });
+
   it('opens a member’s answer on its row once it answered, and says when T3 Code has the rest', () => {
     const base = card();
     const members = base.members.map((m, i) =>
