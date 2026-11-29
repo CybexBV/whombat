@@ -19,7 +19,7 @@
   const tabIds = ['chat','inbox','overview','automations','settings'];
   let config, opener;
   const href = (place, extra={}) => {
-    const finalPages = {chat:'chat-list',inbox:'inbox',overview:'overview',automations:'automations',settings:'settings',vault:'vault',files:'files',usage:'usage',search:'search',server:'server',connection:'connection',thread:'thread',approval:'approval'};
+    const finalPages = {chat:'chat-list',inbox:'inbox',automations:'automations',settings:'settings',vault:'vault',files:'files',usage:'usage',search:'search',server:'server',connection:'connection',thread:'thread',approval:'approval'};
     const url = new URL(finalPages[place]&&!(place==='connection'&&extra.connection&&extra.connection!=='con_ha')&&!(place==='thread'&&extra.root&&extra.root!=='msg_chat-memory') ? `${finalPages[place]}/mockup.html` : 'shell.html', base);
     const p=new URLSearchParams(location.search);
     const origin=config.active==='search' ? 'search' : ['files','vault','usage'].includes(config.active) ? p.get('from')||'chat' : config.active;

@@ -1,5 +1,6 @@
 /**
- * A page's read parts on the phone (docs/design-handoff/council-ui-2026-11/16-final/overview; the decision file
+ * A page's read parts on the phone (the final design's server and connection pages in
+ * docs/design-handoff/council-ui-2026-11/16-final; the decision file
  * docs/decisions/overview-server-connection-final.md): the note a page shows when its first read fails or a refresh
  * fails (the saved readings stay under it), and page-shaped placeholders while it loads (shared by a server's page, a
  * connection's page and Find My).
