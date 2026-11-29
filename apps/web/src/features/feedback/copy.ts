@@ -18,11 +18,14 @@ import type {
   FeedbackReproduction,
   FeedbackSeverity,
 } from '@whombat/core/domain';
-import { plural } from '@whombat/core/text';
-import { liveT, liveText } from '../../i18n/live';
+import { liveT, liveText, liveWords } from '../../i18n/live';
 import { currentLocale } from '../../i18n/provider';
 
-export const FEEDBACK_TEXT = {
+/**
+ * Settings → Feedback's own words in English: the source of `FEEDBACK_TEXT`, which reads each one from the web catalog
+ * (`feedbackText.*`) in the page's language. `copy.test.ts` checks the catalog says every one the same.
+ */
+export const FEEDBACK_TEXT_EN = {
   intro:
     'A form for your website where visitors report bugs and ideas: each one comes to Feedback, where your agent looks into it.',
   integrations: 'INTEGRATIONS',
@@ -107,12 +110,14 @@ export const FEEDBACK_TEXT = {
   reporterSignInOff: 'Off',
   pagesBefore: 'Pages before reporting',
   emailVerified: 'Email verified',
-  get emailVerifiedLabel() {
-    return liveT('feedbackText.emailVerifiedLabel');
-  },
+  // i18n-ignore: the English source of a liveWords table; copy.test.ts checks the catalog has it.
+  emailVerifiedLabel: 'Email verified: the visitor signed in with this address',
   notFound: 'This integration no longer exists.',
   loadOneFailed: 'Couldn’t load this integration. Try again in a moment.',
 } as const;
+
+/** Settings → Feedback's own words, in the page's language. */
+export const FEEDBACK_TEXT: typeof FEEDBACK_TEXT_EN = liveWords(FEEDBACK_TEXT_EN, 'feedbackText');
 
 /** A trail step's page as the details show it: the path (all steps are on the site), or the URL as sent. */
 export function trailPath(url: string): string {
@@ -133,11 +138,11 @@ export function trailBefore(at: string, sentAt: string | null): string | null {
   const ms = Date.parse(sentAt) - Date.parse(at);
   if (Number.isNaN(ms)) return null;
   const minutes = Math.floor(ms / 60_000);
-  if (minutes < 1) return 'under a minute before';
-  if (minutes < 60) return `${minutes} min before`;
+  if (minutes < 1) return liveT('feedbackCopy.underAMinute');
+  if (minutes < 60) return liveT('feedbackCopy.minBefore', { min: minutes });
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
-  return m ? `${h} h ${m} min before` : `${h} h before`;
+  return m ? liveT('feedbackCopy.hMinBefore', { h, min: m }) : liveT('feedbackCopy.hBefore', { h });
 }
 
 /**
@@ -164,12 +169,13 @@ export function snippetForLauncher(snippet: string, launcher: 'floating' | 'cust
 
 /** `Step 2 of 4`. */
 export function stepCounter(n: number, of: number): string {
-  return `Step ${n} of ${of}`;
+  return liveT('feedbackCopy.stepOf', { n: String(n), of: String(of) });
 }
 
 /** `Last changed 29 Sep by Jamie · revision 4`: the edit page's save bar when nothing is unsaved. */
 export function lastChangedLine(date: string, by: string | null, revision: number): string {
-  return `Last changed ${date}${by ? ` by ${by}` : ''} · revision ${revision}`;
+  const vars = { date, revision: String(revision) };
+  return by ? liveT('feedbackCopy.lastChangedBy', { ...vars, by }) : liveT('feedbackCopy.lastChanged', vars);
 }
 
 /** How to send a test report: the real widget on the website, with its own button or the floating one. */
@@ -178,11 +184,9 @@ export function testReportText(
   /** Where it lands: “Feedback”, or “your chat with Dusty” (AP-1832). */
   where: string,
 ): string {
-  const open =
-    i.launcher === 'floating'
-      ? `choose “${i.launcherLabel}” and send a report`
-      : 'open the form with your own button and send a report';
-  return `Open your website with the snippet in place, ${open}. It becomes a thread in ${where}, and Health counts it.`;
+  return i.launcher === 'floating'
+    ? liveT('feedbackCopy.testFloating', { label: i.launcherLabel, where })
+    : liveT('feedbackCopy.testCustom', { where });
 }
 
 /**
@@ -217,46 +221,50 @@ export function assessmentLabel(
 
 /** `No reports in the last 24 h`, `1 report in the last 24 h`. */
 export function reportsLine(n: number): string {
-  return n === 0 ? 'No reports in the last 24 h' : `${plural(n, 'report')} in the last 24 h`;
+  return n === 0 ? liveT('feedbackCopy.noReports24h') : liveT('feedbackCopy.reports24h', { n });
 }
 
 export function warningsLine(n: number): string {
-  return plural(n, 'warning');
+  return liveT('feedbackCopy.warnings', { n });
 }
 
-export const REPRODUCTION_LABELS: Record<FeedbackReproduction, string> = {
-  not_attempted: 'Not attempted',
-  attempted_not_reproduced: 'Tried, not reproduced',
-  reproduced: 'Reproduced',
-  unknown: 'Unknown',
-};
+export const REPRODUCTION_LABELS: Readonly<Record<FeedbackReproduction, string>> = liveText({
+  not_attempted: 'feedbackCopy.reproduction.not_attempted',
+  attempted_not_reproduced: 'feedbackCopy.reproduction.attempted_not_reproduced',
+  reproduced: 'feedbackCopy.reproduction.reproduced',
+  unknown: 'feedbackCopy.reproduction.unknown',
+});
 
-export const SEVERITY_LABELS: Record<FeedbackSeverity, string> = {
-  critical: 'Critical',
-  high: 'High',
-  medium: 'Medium',
-  low: 'Low',
-  none: 'None',
-  unknown: 'Unknown',
-};
+export const SEVERITY_LABELS: Readonly<Record<FeedbackSeverity, string>> = liveText({
+  critical: 'feedbackCopy.severity.critical',
+  high: 'feedbackCopy.severity.high',
+  medium: 'feedbackCopy.severity.medium',
+  low: 'feedbackCopy.severity.low',
+  none: 'feedbackCopy.severity.none',
+  unknown: 'feedbackCopy.severity.unknown',
+});
 
-export const EVIDENCE_KIND_LABELS: Record<FeedbackEvidence['kind'], string> = {
-  file: 'File',
-  test: 'Test',
-  doc: 'Doc',
-  observation: 'Observation',
-  report: 'Report',
-};
+export const EVIDENCE_KIND_LABELS: Readonly<Record<FeedbackEvidence['kind'], string>> = liveText({
+  file: 'feedbackCopy.evidence.file',
+  test: 'feedbackCopy.evidence.test',
+  doc: 'feedbackCopy.evidence.doc',
+  observation: 'feedbackCopy.evidence.observation',
+  report: 'feedbackCopy.evidence.report',
+});
 
-export const CONFIDENCE_LABELS = { low: 'Low', medium: 'Medium', high: 'High' } as const;
+export const CONFIDENCE_LABELS = liveText({
+  low: 'feedbackCopy.confidence.low',
+  medium: 'feedbackCopy.confidence.medium',
+  high: 'feedbackCopy.confidence.high',
+});
 
-export const ATTEMPT_STATE_LABELS = {
-  running: 'Running',
-  done: 'Done',
-  failed: 'Failed',
-  cancelled: 'Cancelled',
-  blocked: 'Blocked',
-} as const;
+export const ATTEMPT_STATE_LABELS = liveText({
+  running: 'feedbackCopy.attempt.running',
+  done: 'feedbackCopy.attempt.done',
+  failed: 'feedbackCopy.attempt.failed',
+  cancelled: 'feedbackCopy.attempt.cancelled',
+  blocked: 'feedbackCopy.attempt.blocked',
+});
 
 /**
  * What a write that did not simply succeed tells the person: waiting on an approval, blocked (the server's
@@ -265,7 +273,7 @@ export const ATTEMPT_STATE_LABELS = {
 export function outcomeText(result: CommitResult<unknown>): string | null {
   if (result.status === 'ok') return null;
   if (result.status === 'pending_approval')
-    return `Waiting for a person to approve (approval #${result.approvalNumber}).`;
+    return liveT('feedbackCopy.waitingApproval', { n: String(result.approvalNumber) });
   return result.message;
 }
 
@@ -294,7 +302,7 @@ export function settle<T extends object>(result: CommitResult<FeedbackOutcome<T>
     return {
       ok: false,
       pending: true,
-      text: body.message || `Waiting for a person to approve (approval #${body.approvalNumber}).`,
+      text: body.message || liveT('feedbackCopy.waitingApproval', { n: String(body.approvalNumber) }),
     };
   return { ok: false, pending: false, text: body.message };
 }
@@ -310,13 +318,13 @@ export interface ErrorWords {
 export function errorText(err: unknown, words: ErrorWords = {}): string {
   if (err instanceof ApiError) {
     if (err.status === 501 || err.code === 'not_implemented')
-      return words.notAvailable ?? 'This Whombat can’t do that yet.';
+      return words.notAvailable ?? liveT('feedbackCopy.cantYet');
     if (err.status === 404 && words.notFound) return words.notFound;
-    return problemText(err, 'Something went wrong. Nothing changed.', currentLocale());
+    return problemText(err, liveT('feedbackCopy.wentWrong'), currentLocale());
   }
-  if (err instanceof InvalidRequestError) return 'Check the highlighted fields.';
-  if (err instanceof NetworkError) return 'Couldn’t reach Whombat. Nothing changed, try again.';
-  return err instanceof Error && err.message ? err.message : 'Something went wrong. Nothing changed.';
+  if (err instanceof InvalidRequestError) return liveT('feedbackCopy.checkFields');
+  if (err instanceof NetworkError) return liveT('feedbackCopy.unreachable');
+  return err instanceof Error && err.message ? err.message : liveT('feedbackCopy.wentWrong');
 }
 
 /**
@@ -365,22 +373,21 @@ const CHAT_WORDS: FeedbackChatWords = liveText({
 });
 
 export function feedbackWords(agent: string): FeedbackWords {
-  const a = agent;
-  const A = a.charAt(0).toUpperCase() + a.slice(1);
+  const name = { name: agent, Name: agent.charAt(0).toUpperCase() + agent.slice(1) };
   return {
-    intro: `A form for your website where visitors report bugs and ideas: each one comes to Feedback, where ${a} looks into it.`,
-    assessor: 'ASSESSED BY',
-    assessorHint: `${A} reads each report and changes nothing.`,
-    repoHint: `Optional. A repository switched on in Settings → Connections → GitHub; ${a} gets a read-only copy.`,
-    reposFailed: `Couldn’t load the repositories. ${A} can still assess without code.`,
-    contextHint: `What the product is and where to look in the code. ${A} gets it with every report; visitors never see it.`,
-    handoff: 'DEVELOPMENT',
-    developer: 'BUILT BY',
-    developerHint: `When development is asked for on an assessed report and you say yes, ${a} builds the fix in the thread.`,
-    noAgent: 'Not assessed',
-    assessNoAgent: `${A} can’t assess these reports yet. Check its AI in Settings → Agent.`,
-    noteLabel: `Note for ${a} (optional)`,
-    noteHint: `You say yes first. Then ${a} is asked in this thread.`,
+    intro: liveT('feedbackCopy.words.intro', name),
+    assessor: liveT('feedbackCopy.words.assessor'),
+    assessorHint: liveT('feedbackCopy.words.assessorHint', name),
+    repoHint: liveT('feedbackCopy.words.repoHint', name),
+    reposFailed: liveT('feedbackCopy.words.reposFailed', name),
+    contextHint: liveT('feedbackCopy.words.contextHint', name),
+    handoff: liveT('feedbackCopy.words.handoff'),
+    developer: liveT('feedbackCopy.words.developer'),
+    developerHint: liveT('feedbackCopy.words.developerHint', name),
+    noAgent: liveT('feedbackCopy.words.noAgent'),
+    assessNoAgent: liveT('feedbackCopy.words.assessNoAgent', name),
+    noteLabel: liveT('feedbackCopy.words.noteLabel', name),
+    noteHint: liveT('feedbackCopy.words.noteHint', name),
     chat: CHAT_WORDS,
   };
 }

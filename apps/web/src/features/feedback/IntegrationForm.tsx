@@ -309,9 +309,7 @@ export function useIntegrationForm({ burrow, integration, onSaved, onConflict }:
           setBase(fresh);
           setForm(formOf(fresh));
         }
-        setProblem(
-          'Someone changed this integration while you were editing. Their version is loaded now: check it and save again.',
-        );
+        setProblem(liveT('feedbackCopy.changedMeanwhile'));
         return { ok: false, step: null };
       }
       if ((e instanceof ApiError || e instanceof InvalidRequestError) && Object.keys(e.fields).length) {
