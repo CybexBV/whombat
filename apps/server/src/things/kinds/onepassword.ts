@@ -17,7 +17,11 @@ import {
 import { registerOnePasswordSource } from '../../vault/onepassword/inbox';
 import { onePasswordSyncView } from '../../vault/onepassword/store';
 import { onePasswordSyncFor } from '../../vault/onepassword/sync';
-import { onePasswordFailingTitle, onePasswordProblemText } from '../../vault/onepassword/words';
+import {
+  ONEPASSWORD_READ_ONLY_SUBJECT,
+  onePasswordFailingTitle,
+  onePasswordProblemText,
+} from '../../vault/onepassword/words';
 import type { KindCheck, KindNotice } from '../quiet/types';
 import { line } from '../words';
 import type { KindModule } from './registry';
@@ -77,8 +81,8 @@ export function onePasswordNotices(view: OnePasswordSyncView, timeZone: string):
       detail: ONEPASSWORD_WORDS.readOnly,
       nature: 'you',
       check: 'onepassword.paused',
+      subject: { ...ONEPASSWORD_READ_ONLY_SUBJECT },
       ignore: { lifts: 'fixed', words: 'Until it can write.' },
-      episode: 'read-only',
     });
   return out;
 }

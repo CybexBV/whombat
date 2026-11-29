@@ -363,6 +363,17 @@
   background: none;
 }
 
+/* A quick reply is the assistant's words, up to a short sentence: it wraps inside the row instead of running past it. */
+.answer {
+  height: auto;
+  min-height: 36px;
+  max-width: 100%;
+  padding-block: 7px;
+  line-height: 1.3;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .btn:active:not(:disabled) {
     transform: none;
@@ -397,6 +408,11 @@
   .more {
     flex: none;
     width: 44px;
+  }
+
+  .answer {
+    height: auto;
+    min-height: 44px;
   }
 
   .replyForm {

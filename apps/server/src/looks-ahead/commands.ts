@@ -772,13 +772,14 @@ export const reportAhead = defineCommand({
     } else if (change && !change.ref && !row.matterId) {
       matterId = await openMatterFromCheck(ctx, row, change, startedThread);
     }
-    // A told mail finding with a date (the one the report gives, else its matter's) stays until that day is over, then
-    // settles as an event's does; one without a date keeps the 48 hours it began with.
-    const dueEnd = told && fromMail ? findingDueEnd(report, about, timeZone, ctx.now) : null;
+    // A told mail finding stays at least 48 hours from now, and one with a date (the report's own, else its matter's)
+    // until that day is over; then it settles as an event's does.
+    const endAt =
+      told && fromMail ? mailFindingEnd(findingDueEnd(report, about, timeZone, ctx.now), ctx.now) : null;
     await tx
       .update(aheadChecks)
       .set({
-        ...(dueEnd ? { endAt: dueEnd } : {}),
+        ...(endAt ? { endAt } : {}),
         // A mail check that got its turn at night could read nothing: it failed, and is tried once more in the morning.
         state: told ? 'told' : row.source === 'mail' && !daytime && !report.found ? 'failed' : 'quiet',
         kind: report.found ? (report.kind ?? null) : null,
@@ -814,19 +815,32 @@ export const reportAhead = defineCommand({
 });
 
 /**
- * When a mail finding's date is over: the end of the day it is due in the Whombat's zone, from the report's date (today
- * to a year ahead) or the matter it is about. Null without one.
+ * When a mail finding's date is over: the end of the day it is due in the Whombat's zone, from the report's own date,
+ * the date it gives its matter (each today to a year ahead) or the matter it is about. Null without one.
  */
 export function findingDueEnd(
-  report: Pick<AheadReportInput, 'matter'>,
+  report: Pick<AheadReportInput, 'due' | 'matter'>,
   about: Pick<AheadMatterRow, 'dueAt'> | null,
   timeZone: string,
   now: Date,
 ): Date | null {
-  const due = matterDueAt(report.matter?.due, timeZone, now) ?? about?.dueAt ?? null;
+  const due =
+    matterDueAt(report.due, timeZone, now) ??
+    matterDueAt(report.matter?.due, timeZone, now) ??
+    about?.dueAt ??
+    null;
   if (!due) return null;
   // The due time is the day's noon: the next day's start is when the day is over.
   return startOfLocalDay(new Date(due.getTime() + 24 * 3600_000), timeZone);
+}
+
+/**
+ * Until when a told mail finding stays: 48 hours from when it is told, or the end of its day when that is later. A day
+ * already past (an overdue matter's follow-up, a late reply) never makes it leave sooner.
+ */
+export function mailFindingEnd(dueEnd: Date | null, now: Date): Date {
+  const least = now.getTime() + MAIL_SETTLE_AFTER_MS;
+  return new Date(Math.max(least, dueEnd?.getTime() ?? 0));
 }
 
 /** Finds an existing live finding thread root for the same event so multi-stage findings stay in one thread. */

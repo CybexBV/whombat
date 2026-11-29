@@ -1,6 +1,6 @@
 /**
- * The 1Password cards in the Inbox: each its own ref, so settling one never takes another (or the connection's line)
- * with it, and each ref names the line it settles.
+ * The 1Password cards in the Inbox: each its own ref and its own line, so settling one never takes another with it,
+ * and each ref names the line it settles.
  */
 import { describe, expect, it } from 'vitest';
 import { onePasswordItems, onePasswordRefLine } from './inbox';
@@ -26,6 +26,12 @@ describe('onePasswordItems', () => {
     const refs = items.map((i) => `${i.ref.kind}:${i.ref.id}`);
     expect(refs).toEqual(['connection:con_1p', 'onepassword:con_1p:read-only']);
     expect(new Set(refs).size).toBe(refs.length);
+    // The guard's question and the read-only token go by one check, each as a line of its own.
+    const lines = items.map((i) => [i.watch?.check, i.watch?.subject?.id ?? '']);
+    expect(lines).toEqual([
+      ['onepassword.paused', ''],
+      ['onepassword.paused', 'read-only'],
+    ]);
   });
 
   it('reads the connection and the check back from a card’s ref, and nothing from another', () => {
@@ -34,6 +40,11 @@ describe('onePasswordItems', () => {
       notice: { check: 'onepassword.unreachable' },
     });
     expect(onePasswordRefLine('con_1p:limit')?.notice.check).toBe('onepassword.limit');
+    expect(onePasswordRefLine('con_1p:read-only')?.notice).toEqual({
+      check: 'onepassword.paused',
+      subject: 'read-only',
+    });
+    expect(onePasswordRefLine('con_1p:removals')?.notice).toEqual({ check: 'onepassword.paused' });
     expect(onePasswordRefLine('con_1p')).toBeNull();
     expect(onePasswordRefLine('con_1p:elsewhere')).toBeNull();
   });

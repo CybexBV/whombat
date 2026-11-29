@@ -10,7 +10,7 @@ import { type ApplyLine, applyQuiet, natureOf, type StateRow, TONE_RANK } from '
 import { notWatched } from './defaults';
 import type { ThingQuiet } from './store';
 import type { LooseNotice, NoticeIgnore, NoticeNature, NoticeSubject } from './types';
-import type { Hold } from './windows';
+import { type Hold, isHeldRow } from './windows';
 
 /** A line as the glance keeps it (server only). */
 export interface GlanceLine {
@@ -79,8 +79,9 @@ export interface Verdict {
   /** What holds the whole thing quiet now (a window or a cause). */
   held?: Hold;
   /**
-   * The lines that would colour the dot but someone quieted, still there, worst first: what the Inbox lists under
-   * Settled (or Later, for a snooze) until the line goes.
+   * The lines that would colour the dot but someone quieted with an Ignore or a snooze of that line, still there, worst
+   * first: what the Inbox lists under Settled (or Later, for a snooze) until the line goes. A line quiet only because the
+   * whole thing is held (a quiet window, its server offline) isn't one: nobody settled it.
    */
   quieted?: QuietedLine[];
 }
@@ -122,7 +123,7 @@ export function verdict(lines: readonly GlanceLine[], quiet: ThingQuiet, now: Da
   );
   const r = applyQuiet({ lines, quiets: quiet.quiets, ...notWatched(quiet), states, now, pass: false });
   const quieted = r.quiet
-    .filter((q) => colours(q.line))
+    .filter((q) => colours(q.line) && !isHeldRow(q.row))
     .sort((a, b) => TONE_RANK[b.line.tone] - TONE_RANK[a.line.tone])
     .map((q): QuietedLine => ({ line: q.line, state: q.row.state, until: q.row.until ?? null }));
   const kept = quieted.length ? { quieted } : {};

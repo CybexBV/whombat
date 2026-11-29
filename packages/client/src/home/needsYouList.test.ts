@@ -623,6 +623,21 @@ describe('Questions with quick replies (inbox.md)', () => {
     });
   });
 
+  it('answers a task chat’s question in the chat itself, which has no threads', () => {
+    const inTask: NeedsYouItem = {
+      ...asked,
+      actions: [{ id: 'answer', label: 'Answer', style: 'secondary', kind: 'open', href: '/chats/con_task' }],
+      replies: { conversationId: 'con_task', answers: ['Yes, tonight'] },
+    };
+    const yes = view([inTask]).groups[0]?.rows[0]?.buttons.find((b) => b.kind === 'reply');
+    expect(yes && needsYouListIntent(inTask, yes, NOW, TZ)).toEqual({
+      type: 'reply',
+      conversationId: 'con_task',
+      text: 'Yes, tonight',
+      href: '/chats/con_task',
+    });
+  });
+
   it('keeps a week-old question in Later, uncounted, still answerable and never “brought back”', () => {
     const aged: NeedsYouItem = { ...asked, group: 'quiet', state: 'snoozed' };
     const v = view([aged]);
@@ -643,6 +658,11 @@ describe('The true count and what couldn’t be checked', () => {
     expect(v.count).toBe(5);
     expect(v.notShown).toContain('3');
     expect(v.empty).toBe(false);
+    // Needs you's header counts all of it, the other groups their rows.
+    expect(v.groups.map((g) => [g.key, g.rows.length, g.count])).toEqual([
+      ['you', 2, 5],
+      ['settled', 0, 0],
+    ]);
     expect(view([unlooked]).notShown).toBeNull();
   });
 

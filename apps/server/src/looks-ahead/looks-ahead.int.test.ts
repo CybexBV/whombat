@@ -898,6 +898,69 @@ describe('Looks ahead (looks-ahead.md)', () => {
     }
   });
 
+  it('keeps a one-off mail’s date from its finding, with no matter to keep an eye on', async () => {
+    await t.services.db.delete(aheadChecks).where(eq(aheadChecks.burrowId, TEST_BURROW_ID));
+    await t.services.db.update(dispatches).set({ state: 'done' }).where(eq(dispatches.trigger, 'ahead'));
+    const google = (t.services.google.workspace as FakeGoogleWorkspace).stateFor(FAKE_ACCESS_TOKEN);
+    google.events = [];
+    google.messages.unshift({
+      id: 'msg_party_rsvp',
+      threadId: 'thr_party_rsvp',
+      from: 'host@party.example',
+      to: ['mara@example.com'],
+      cc: [],
+      bcc: [],
+      subject: 'New year party',
+      date: new Date(now.getTime() - 3600_000),
+      body: 'Will you come to our party? Please RSVP by 28 December 2026.',
+      labelIds: ['INBOX', 'UNREAD'],
+      attachments: [],
+    });
+    const look = await row((await watchAhead(t.services, TEST_BURROW_ID, { ...ready, fresh: true })) ?? '');
+    const picked = look.event.triage?.mails.findIndex((m) => m.messageId === 'msg_party_rsvp') ?? -1;
+    expect(picked).toBeGreaterThanOrEqual(0);
+    const triage = await inTurn(look.dispatchId ?? '');
+    await triage.client.callTool({
+      name: 'ahead_triage',
+      arguments: { picks: [{ mail: `m${picked + 1}` }] },
+    });
+    await triage.close();
+    await t.services.db.update(dispatches).set({ state: 'done' }).where(eq(dispatches.trigger, 'ahead'));
+    const id = (await watchAhead(t.services, TEST_BURROW_ID, ready)) ?? '';
+    const mailRow = await row(id);
+    expect(mailRow).toMatchObject({ source: 'mail', state: 'checking' });
+    const mcp = await inTurn(mailRow.dispatchId ?? '');
+    await mcp.client.callTool({ name: 'mail_read', arguments: { messageId: 'msg_party_rsvp' } });
+    const reported = await mcp.client.callTool({
+      name: 'ahead_report',
+      arguments: {
+        found: true,
+        kind: 'deadline',
+        title: 'Reply to the party by 28 December',
+        text: 'Your friends ask whether you come to their new year party, by 28 December.',
+        sources: [{ mailId: 'msg_party_rsvp' }],
+        due: '2026-12-28',
+      },
+    });
+    expect(reported.structuredContent, said(reported)).toMatchObject({ status: 'ok', told: true });
+    await mcp.close();
+    await t.services.db.update(dispatches).set({ state: 'done' }).where(eq(dispatches.trigger, 'ahead'));
+    const told = await row(id);
+    expect(told.matterId).toBeNull();
+    expect(told.endAt.toISOString()).toBe('2026-12-29T00:00:00.000Z');
+    const was = now;
+    try {
+      now = new Date('2026-12-27T12:00:00Z');
+      await t.commit(mine.agentId, tidyAhead, {});
+      expect((await row(id)).settledAt).toBeNull();
+      now = new Date('2026-12-29T02:30:00Z');
+      await t.commit(mine.agentId, tidyAhead, {});
+      expect((await row(id)).settledAt).not.toBeNull();
+    } finally {
+      now = was;
+    }
+  });
+
   it('cancels stale checks, drops Hermes sessions and respects night hours', async () => {
     await t.services.db.delete(aheadChecks).where(eq(aheadChecks.burrowId, TEST_BURROW_ID));
     await t.services.db.update(dispatches).set({ state: 'done' }).where(eq(dispatches.trigger, 'ahead'));

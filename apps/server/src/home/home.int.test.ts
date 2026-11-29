@@ -18,7 +18,7 @@ import {
   WatchListResponse,
   WidgetsResponse,
 } from '@whombat/core';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { settleThread } from '../chats/settle';
 import { settleAgentStatus } from '../commands/agent-status';
@@ -40,8 +40,11 @@ import {
   githubConnections,
   messages,
   needsYouSnoozes,
+  noticeQuiets,
   plans,
   principals,
+  quietWindows,
+  thingCauses,
   vaultNetworks,
   watchOns,
   widgetPoints,
@@ -677,6 +680,244 @@ describe('The Inbox lists what only the person can move forward (inbox.md)', () 
     // Once the line is gone, so is the row.
     await t.services.db.update(catalogConnections).set({ glance: null }).where(eq(catalogConnections.id, ha));
     expect(await item()).toBeUndefined();
+  });
+
+  it('a busy thread hides no other thread’s question, and every question counts', async () => {
+    const other = await asked('Shall I rename the NAS?', { suggestions: ['Yes'] });
+    const busy = await asked('Shall I sort the photos?');
+    const inBusy = [busy];
+    // More questions in one thread than the Inbox used to read in all.
+    for (let i = 0; i < 61; i += 1) inBusy.push(await asked(`And the album ${i}?`, { threadRootId: busy }));
+    const home = await homeOverview(t.services, await viewer(IDS.mara));
+    const questions = (home.needsYouList ?? []).filter((i) => i.kind === 'question');
+    // One for the busy thread, its newest; the other thread's older question is there too.
+    expect(questions.filter((i) => inBusy.includes(i.ref.id)).map((i) => i.ref.id)).toEqual([inBusy.at(-1)]);
+    expect(questions.find((i) => i.ref.id === other)).toMatchObject({ group: 'you' });
+    // Put off till tomorrow, it is still read, in Later.
+    const until = new Date(t.services.clock().getTime() + 20 * 3600_000).toISOString();
+    await t.commit(IDS.mara, snoozeNeedsYou, { ref: { kind: 'question', id: other }, until });
+    expect((await list()).find((i) => i.ref.id === other)).toMatchObject({
+      group: 'quiet',
+      state: 'snoozed',
+    });
+    for (const root of [other, busy])
+      await t.commit(IDS.mara, sendMessage, { conversationId: mine.dmId, text: 'Later', threadRootId: root });
+  });
+
+  it('a question in a task chat brings its answers, which go into the chat itself', async () => {
+    const chat = await taskChatWith(t.services, t.burrowId, mine.agentId, IDS.mara, 'Plan the garden');
+    const sent = await t.commit(mine.agentId, sendMessage, {
+      conversationId: chat,
+      text: 'Shall I order the seeds now?',
+      asks: true,
+      suggestions: ['Yes, order them', 'Wait a week'],
+    });
+    if (sent.status !== 'ok') throw new Error(sent.status);
+    const item = (await list()).find((i) => i.ref.id === sent.result.id);
+    expect(item?.replies).toEqual({ conversationId: chat, answers: ['Yes, order them', 'Wait a week'] });
+    await t.commit(IDS.mara, sendMessage, { conversationId: chat, text: 'Yes, order them' });
+    expect((await list()).some((i) => i.ref.id === sent.result.id)).toBe(false);
+  });
+
+  it('a question waiting in Later by its age takes Bring it back from an older app as nothing at all', async () => {
+    const old = await asked('Shall I move the backups?', { suggestions: ['Yes'] });
+    await t.services.db
+      .update(messages)
+      .set({ createdAt: new Date(t.services.clock().getTime() - 8 * 24 * 3600_000) })
+      .where(eq(messages.id, old));
+    const back = await t.api.inject({
+      method: 'POST',
+      url: '/api/v1/burrows/burrow-hq/watch/acknowledge',
+      headers: { cookie },
+      payload: { ref: { kind: 'question', id: old }, acknowledged: false },
+    });
+    expect(back.statusCode, back.body).toBe(200);
+    expect((await list()).find((i) => i.ref.id === old)).toMatchObject({ group: 'quiet', state: 'snoozed' });
+    await t.commit(IDS.mara, sendMessage, { conversationId: mine.dmId, text: 'Yes', threadRootId: old });
+  });
+
+  it('lists every failed automation, more than the Inbox used to, and Needs you counts them all', async () => {
+    const at = new Date(t.services.clock().getTime() - 3600_000);
+    const made: string[] = [];
+    for (let i = 0; i < 23; i += 1) {
+      const automationId = newId('automation');
+      made.push(automationId);
+      await t.services.db.insert(automations).values({
+        id: automationId,
+        burrowId: t.burrowId,
+        name: `Copy ${i}`,
+        status: 'published',
+        currentVersion: 1,
+        principalId: mine.agentId,
+        createdById: IDS.mara,
+        createdAt: at,
+        updatedAt: at,
+      });
+      const runId = newId('automationRun');
+      await t.services.db.insert(automationRuns).values({
+        id: runId,
+        burrowId: t.burrowId,
+        number: 9500 + i,
+        automationId,
+        version: 1,
+        definition: {} as never,
+        publishedById: IDS.mara,
+        status: 'failed',
+        trigger: { kind: 'manual' } as never,
+        triggerKey: `manual:${runId}`,
+        conversationId: mine.dmId,
+        test: false,
+        createdAt: at,
+        finishedAt: at,
+        deadlineAt: at,
+        updatedAt: at,
+        error: 'The share was gone',
+      });
+    }
+    try {
+      const home = await homeOverview(t.services, await viewer(IDS.mara));
+      const failed = (home.needsYouList ?? []).filter((i) => i.ref.kind === 'automation_run');
+      expect(failed.filter((i) => made.some((a) => i.ref.id.startsWith(`${a}:`)))).toHaveLength(23);
+      const you = (home.needsYouList ?? []).filter((i) => i.group === 'you').length;
+      expect(home.summary.needsYou).toBe(you);
+      // One put off till tomorrow is still read, in Later, and no longer counts.
+      const first = failed[0];
+      const until = new Date(t.services.clock().getTime() + 20 * 3600_000).toISOString();
+      if (first) await t.commit(IDS.mara, snoozeNeedsYou, { ref: first.ref, until });
+      const later = await homeOverview(t.services, await viewer(IDS.mara));
+      expect(later.needsYouList?.find((i) => i.ref.id === first?.ref.id)).toMatchObject({ state: 'snoozed' });
+      expect(later.summary.needsYou).toBe(home.summary.needsYou - 1);
+    } finally {
+      await t.services.db.delete(automationRuns).where(inArray(automationRuns.automationId, made));
+      await t.services.db.delete(automations).where(inArray(automations.id, made));
+    }
+  });
+
+  it('keeps each settled line of a connection under Settled, also beside an active one, and nothing only held quiet', async () => {
+    const repair = { id: 'repair:knx/yaml_deprecated', name: 'KNX YAML' };
+    const repairLine: GlanceLine = {
+      check: 'homeassistant.repair',
+      subject: repair,
+      nature: 'problem',
+      tone: 'warn',
+      title: 'The KNX YAML configuration is being removed',
+      seen: 3,
+      ignore: { lifts: 'fixed', words: 'Until it’s repaired.' },
+    };
+    const answersLine: GlanceLine = {
+      check: 'conn.answers',
+      nature: 'problem',
+      tone: 'bad',
+      title: 'Home Assistant isn’t answering',
+      seen: 3,
+    };
+    const thing = thingId('connection', ha);
+    await t.services.db.delete(needsYouSnoozes).where(eq(needsYouSnoozes.refId, ha));
+    await t.services.db.delete(noticeQuiets).where(eq(noticeQuiets.thingId, thing));
+    await t.services.db
+      .update(catalogConnections)
+      .set({
+        glance: {
+          status: 'bad',
+          line: answersLine.title,
+          facts: [],
+          reason: answersLine.title,
+          lines: [answersLine, repairLine],
+        },
+      })
+      .where(eq(catalogConnections.id, ha));
+    const post = (url: string, payload: unknown) =>
+      t.api.inject({ method: 'POST', url: `/api/v1/burrows/burrow-hq${url}`, headers: { cookie }, payload });
+    const rows = async () =>
+      (await list())
+        .filter((i) => i.ref.kind === 'connection' && i.ref.id === ha)
+        .map((i) => [i.id, i.group, i.state ?? 'open']);
+    const ref = { kind: 'connection', id: ha };
+    const line = { thing, check: 'homeassistant.repair', subject: repair.id };
+    const settledId = `connection:${ha}:homeassistant.repair:${repair.id}`;
+    try {
+      const settle = await post('/needs-you/ignore', { ref, ignored: true, line });
+      expect(settle.statusCode, settle.body).toBe(200);
+      // The connection still doesn't answer; the repair the person settled waits under Settled with its own row.
+      expect(await rows()).toEqual([
+        [`connection:${ha}`, 'you', 'open'],
+        [settledId, 'quiet', 'acknowledged'],
+      ]);
+      expect((await list()).find((i) => i.id === settledId)?.watch).toMatchObject({
+        check: 'homeassistant.repair',
+        subject: { id: repair.id },
+      });
+      const undo = await post('/watch/acknowledge', { ref, acknowledged: false, line });
+      expect(undo.statusCode, undo.body).toBe(200);
+      expect(await rows()).toEqual([[`connection:${ha}`, 'you', 'open']]);
+      // Down because its server is: quiet with it, but nobody settled anything.
+      const now = t.services.clock();
+      await t.services.db.insert(thingCauses).values({
+        ownerId: t.burrowId,
+        thingId: thing,
+        causeThing: 'server:pve-02',
+        causeName: 'pve-02',
+        words: 'while pve-02 is down',
+        since: now,
+        checkedAt: now,
+      });
+      expect(await rows()).toEqual([]);
+      await t.services.db.delete(thingCauses).where(eq(thingCauses.thingId, thing));
+      // Kept quiet for an hour: nothing in Later either.
+      await t.services.db.insert(quietWindows).values({
+        id: 'qw_inbox_held',
+        ownerId: t.burrowId,
+        thingId: thing,
+        startsAt: new Date(now.getTime() - 60_000),
+        endsAt: new Date(now.getTime() + 3600_000),
+        byId: IDS.mara,
+        createdAt: now,
+      });
+      expect(await rows()).toEqual([]);
+    } finally {
+      await t.services.db.delete(thingCauses).where(eq(thingCauses.thingId, thing));
+      await t.services.db.delete(quietWindows).where(eq(quietWindows.thingId, thing));
+      await t.services.db.delete(noticeQuiets).where(eq(noticeQuiets.thingId, thing));
+      await t.services.db
+        .update(catalogConnections)
+        .set({ glance: null })
+        .where(eq(catalogConnections.id, ha));
+    }
+  });
+
+  it('keeps a settled sign-in under Settled while it is still signed out', async () => {
+    const thing = thingId('connection', ha);
+    await t.services.db.delete(needsYouSnoozes).where(eq(needsYouSnoozes.refId, ha));
+    await t.services.db.delete(noticeQuiets).where(eq(noticeQuiets.thingId, thing));
+    const [before] = await t.services.db
+      .select({ status: catalogConnections.status })
+      .from(catalogConnections)
+      .where(eq(catalogConnections.id, ha));
+    await t.services.db
+      .update(catalogConnections)
+      .set({ status: 'needs_reauth' })
+      .where(eq(catalogConnections.id, ha));
+    const post = (url: string, payload: unknown) =>
+      t.api.inject({ method: 'POST', url: `/api/v1/burrows/burrow-hq${url}`, headers: { cookie }, payload });
+    const ref = { kind: 'connection', id: ha };
+    try {
+      expect((await list()).find((i) => i.id === `connection:${ha}`)).toMatchObject({ group: 'you' });
+      const settle = await post('/needs-you/ignore', { ref, ignored: true });
+      expect(settle.statusCode, settle.body).toBe(200);
+      const rows = (await list()).filter((i) => i.ref.kind === 'connection' && i.ref.id === ha);
+      expect(rows.map((i) => [i.id, i.group, i.state])).toEqual([
+        [`connection:${ha}:conn.signin`, 'quiet', 'acknowledged'],
+      ]);
+      const back = await post('/watch/acknowledge', { ref, acknowledged: false });
+      expect(back.statusCode, back.body).toBe(200);
+      expect((await list()).find((i) => i.id === `connection:${ha}`)).toMatchObject({ group: 'you' });
+    } finally {
+      await t.services.db.delete(noticeQuiets).where(eq(noticeQuiets.thingId, thing));
+      await t.services.db
+        .update(catalogConnections)
+        .set({ status: before?.status ?? 'active' })
+        .where(eq(catalogConnections.id, ha));
+    }
   });
 });
 

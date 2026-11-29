@@ -37,11 +37,11 @@ import { listWidgets, moveWidget, removeWidget, widgetPlace } from './widgets';
 type HomeCtx = Pick<HandlerContext<AnyEndpoint>, 'services' | 'access' | 'auth'>;
 
 /**
- * The line behind a Needs you or Watch item that Settle quiets for the whole Whombat (quiet-notices.md QN-14, QN-21,
- * QN-23; inbox.md): the line the app says the item showed (`line`, on that item's own connection), else a connection's
- * worst line (for an Undo the one that was quieted), a 1Password card's own check, a server hint's, a device that
- * doesn't answer. Null where there is none now (the hint went) or the item is no line (an approval, a failed run):
- * those stay the person's own.
+ * The line behind a Needs you or Watch item that Settle quiets for the whole Whombat (docs/decisions/inbox.md): the
+ * line the app says the item showed (`line`, on that item's own connection), else a connection's worst line (for an
+ * Undo the one that was quieted), a 1Password card's own line, a server hint's, a device that doesn't answer. Null
+ * where there is none now (the hint went) or the item is no line (an approval, a failed run): those stay the person's
+ * own.
  */
 async function sharedLine(
   ctx: HomeCtx,

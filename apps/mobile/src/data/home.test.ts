@@ -145,8 +145,9 @@ describe('the Inbox tab (inbox.md; needs-you-list.md NYL-01…NYL-09)', () => {
     );
     expect(sheet.approval?.permission).toBe('Not supplied in this request');
     expect(sheet.approval?.tonight?.at).toMatch(/2026 at 03:00 · /);
-    // Settled with nothing in it shows no zero.
-    expect(groupHeading({ label: 'Settled', rows: [] })).toBe('Settled');
+    // Settled with nothing in it shows no zero; Needs you counts all of what needs the person.
+    expect(groupHeading({ label: 'Settled', count: 0 })).toBe('Settled');
+    expect(groupHeading({ label: 'Needs you', count: 312 })).toBe('Needs you · 312');
     // The 1Password guard's two answers both show under its row, equal, like an approval's.
     const gone: NeedsYouItem = {
       id: 'connection:con_1p',

@@ -461,6 +461,11 @@ export interface NeedsYouListGroupView {
   key: InboxGroup;
   label: string;
   rows: NeedsYouListRow[];
+  /**
+   * What its header counts: its rows, and for Needs you all that needs the person, also what the list has no room
+   * for (the view's `count`).
+   */
+  count: number;
   /** Heads-ups and Settled start folded. */
   folded: boolean;
   /** The folded group's row: “Show 3 heads-ups”, and once open “Hide heads-ups”; null on a group that doesn't fold. */
@@ -592,6 +597,9 @@ export function needsYouListView(
   const names = new Map((overview.things ?? []).map((t) => [t.id, t.name]));
   const items = needsYouListItems(overview);
   const rows = items.map((item) => rowOf(item, words, names, options.now, options.timeZone, locale));
+  const listed = needsYouCount(items.map((i) => ({ group: groupOf(i) })));
+  // The Whombat's count is all of it; the list it sends may have had no room for some.
+  const count = Math.max(listed, overview.summary?.needsYou ?? listed);
   const groups = ORDER.flatMap((key): NeedsYouListGroupView[] => {
     const inGroup = rows.filter((r) => r.group === key);
     // Not working comes first in Needs you (a stable sort keeps the server's order otherwise).
@@ -600,12 +608,16 @@ export function needsYouListView(
     if (!inGroup.length && key !== 'settled') return [];
     const fold = inGroup.length ? foldOf(key, inGroup.length, locale) : null;
     return [
-      { key, label: needsYouGroupLabel(key, words, locale), rows: inGroup, folded: fold !== null, fold },
+      {
+        key,
+        label: needsYouGroupLabel(key, words, locale),
+        rows: inGroup,
+        count: key === 'you' ? Math.max(count, inGroup.length) : inGroup.length,
+        folded: fold !== null,
+        fold,
+      },
     ];
   });
-  const listed = needsYouCount(items.map((i) => ({ group: groupOf(i) })));
-  // The Whombat's count is all of it; the list it sends may have had no room for some.
-  const count = Math.max(listed, overview.summary?.needsYou ?? listed);
   return {
     groups,
     count,
@@ -713,8 +725,11 @@ export type NeedsYouListIntent =
   | { type: 'stop'; watch: NeedsYouWatch }
   | { type: 'back'; ref: HomeRef; line?: InboxLine }
   | { type: 'aheadPromote'; checkId: string; text?: string }
-  /** A quick reply: `text` posted as the person in the question's thread (`messages.send`), then its thread. */
-  | { type: 'reply'; conversationId: string; threadRootId: string; text: string; href: string | null }
+  /**
+   * A quick reply: `text` posted as the person where the question was asked (`messages.send`: its thread in a threaded
+   * room, the chat itself in a task chat), then that place.
+   */
+  | { type: 'reply'; conversationId: string; threadRootId?: string; text: string; href: string | null }
   | {
       type: 'aheadFeedback';
       checkId: string;
@@ -822,7 +837,13 @@ export function needsYouListIntent(
       if (!replies || !button.reply) return null;
       const href = item.actions.find((a) => a.kind === 'open')?.href ?? null;
       const { conversationId, threadRootId } = replies;
-      return { type: 'reply', conversationId, threadRootId, text: button.reply, href };
+      return {
+        type: 'reply',
+        conversationId,
+        ...(threadRootId ? { threadRootId } : {}),
+        text: button.reply,
+        href,
+      };
     }
     case 'settle': {
       const line = needsYouLine(item);

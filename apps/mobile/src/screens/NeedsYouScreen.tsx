@@ -141,6 +141,32 @@ export function NeedsYouScreen() {
     else setOpen(row.item);
   };
   const youEmpty = view ? !view.groups.some((g) => g.key === 'you') : false;
+  // A part that couldn't be read: one quiet line with Try again above the list, the rest as read; also above Dusty's
+  // day off, so a failure never looks like an empty Inbox. Never while a failed refresh already says so.
+  const unchecked =
+    view?.unchecked && !(home.error && !home.isRefetching) ? (
+      <View
+        accessibilityLiveRegion="polite"
+        style={{
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: 8,
+          paddingHorizontal: 4,
+        }}
+      >
+        <Text size={14} lh={1.45} color={theme.colors.ink2} style={{ flexShrink: 1 }}>
+          {needsYouWordsHere.unchecked}
+        </Text>
+        <Button
+          label={needsYouWordsHere.retry}
+          variant="secondary"
+          busy={home.isRefetching}
+          onPress={() => void home.refetch()}
+          style={{ minHeight: TARGET }}
+        />
+      </View>
+    ) : null;
   // Settled is pinned to the bottom of the screen, above the tab bar (inbox.md IBX-09); the list ends above it.
   const settled = view?.groups.find((g) => g.key === 'settled') ?? null;
   const listed = view?.groups.filter((g) => g.key !== 'settled') ?? [];
@@ -184,15 +210,17 @@ export function NeedsYouScreen() {
               detail={{ label: needsYouWordsHere.moreDetail, text: readErrorText(home.error) }}
             />
           ) : view.empty ? (
-            // Nothing at all: Dusty's day off, the one picture the Inbox has.
-            <DayOff
-              title={needsYouWordsHere.empty}
-              body={needsYouWordsHere.emptyBody}
-              action={{
-                label: needsYouWordsHere.backToChat,
-                onPress: () => navigation.navigate('Tabs', { screen: 'ChatRoom' }),
-              }}
-            />
+            <>
+              {unchecked}
+              <DayOff
+                title={needsYouWordsHere.empty}
+                body={needsYouWordsHere.emptyBody}
+                action={{
+                  label: needsYouWordsHere.backToChat,
+                  onPress: () => navigation.navigate('Tabs', { screen: 'ChatRoom' }),
+                }}
+              />
+            </>
           ) : (
             <>
               {/* A refresh that failed keeps the saved list, in its order, under the note. */}
@@ -206,30 +234,7 @@ export function NeedsYouScreen() {
                   />
                 </ReadNotice>
               ) : null}
-              {/* A part that couldn't be read: one quiet line with Try again, the rest of the list as read. */}
-              {view.unchecked && !(home.error && !home.isRefetching) ? (
-                <View
-                  accessibilityLiveRegion="polite"
-                  style={{
-                    flexDirection: 'row',
-                    flexWrap: 'wrap',
-                    alignItems: 'center',
-                    gap: 8,
-                    paddingHorizontal: 4,
-                  }}
-                >
-                  <Text size={14} lh={1.45} color={theme.colors.ink2} style={{ flexShrink: 1 }}>
-                    {needsYouWordsHere.unchecked}
-                  </Text>
-                  <Button
-                    label={needsYouWordsHere.retry}
-                    variant="secondary"
-                    busy={home.isRefetching}
-                    onPress={() => void home.refetch()}
-                    style={{ minHeight: TARGET }}
-                  />
-                </View>
-              ) : null}
+              {unchecked}
               {/* Only heads-ups, Later or Settled left: nothing needs the person, so Dusty's day off too. */}
               {youEmpty ? <DayOff title={needsYouWordsHere.nothing} /> : null}
               {listed.map((group) => (
