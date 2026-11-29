@@ -5,8 +5,8 @@
  *
  * Every session's client end is an Ed25519 endpoint key (the Noise static identity, a libp2p PeerId). An
  * endpoint is either unenrolled (only the `enroll` channel ops) or enrolled to exactly one local account.
- * The box is one person's (one-person.md OP-01, OP-S06): the account that claimed it. Every enrolled endpoint is one
- * of the person's devices, so there are no owners, admins or roles to check.
+ * The box's owner is the account that claimed it; the people the owner invites are members, each with an account and
+ * devices of their own (Whombat members-channels.md). A member's session is deny by default (`isMemberSession`).
  *
  * - Claim (MA-22, CC-06/CC-07, MR-49…MR-53): a CPace exchange bound to both Noise static keys (`enroll.claim.begin`),
  *   whose password is the console letters (`code`, `claim.ts`) or the card's `claimSecretHash` from `claim.json`
@@ -24,15 +24,17 @@
  * - Sign in at the box (signin-at-box BX-02…BX-07, `screen-signin.ts`): the box's screen shows six letters for a device,
  *   and the same CPace exchange bound to both Noise keys lets it in to the person's account (`enrolled_via 'screen'`).
  * - Pairing: a new endpoint shows a short code; an enrolled endpoint approves it for its own account.
- * - No invites (one-person.md OP-S04): the box is its claimer's; a new device joins that account only, from one of
- *   its devices (pairing, a device link), at the box's screen, with a passkey or the recovery kit.
+ * - A new device joins an account only from one of its devices (pairing, a device link), at the box's screen, with a
+ *   passkey or the recovery kit. A new person joins only by the owner's invitation (`members/service.ts`): a new
+ *   account, a member of the burrow, enrolled `via: 'invite'`.
  * - Recovery (MA-19a, CT-45): the person's recovery key (public half registered while none exists, or rotated with the
  *   current key's signature; pending until the kit is confirmed by a signature; the person's devices are told) signs a
  *   statement bound to this appliance and the new endpoint's PeerId that enrolls it into the kit owner's account (the
  *   account that registered or last rotated it).
  * - Revocation: marks the endpoint revoked, bumps the account's `authz_generation`, closes its sessions (bus
  *   `endpoint.revoked`, `authz.changed`) and is reported to control as metadata ("pending" until reported).
- * - Last-device protection (MA-19c): revoking an endpoint never leaves the person without a live one.
+ * - Last-device protection (MA-19c): revoking an endpoint never leaves the person without a live one. Removing a member
+ *   revokes all of theirs at once: that protection is for the owner, who can't be removed.
  * - Screens elsewhere (desk-display.md DK-146; `display.ts`): a tablet or computer the person made a screen is enrolled
  *   as a `display`. Its sessions act for no account (`identify`), see only the `screen` channel, never count as one of
  *   the person's devices, never get push and aren't listed with them; revoking one takes its screen with it.
@@ -44,6 +46,7 @@
  */
 
 import { randomInt } from 'node:crypto';
+import type { MemberAccess } from '@whombat/core/domain';
 import { claimSecretHash, type DirectRoute, normalizeClaimSecret } from '@whombat/protocol/session';
 import { eq, sql } from 'drizzle-orm';
 import type { Tx } from '../db/client';
@@ -77,6 +80,24 @@ export interface SessionPrincipal {
    * may change take it (`requirePerson`).
    */
   assistant?: { agentId: string };
+  /**
+   * A member the owner invited (Whombat members-channels.md): their person principal, its burrow and what they may do
+   * with the assistant. Absent or null for the owner. A member's session resolves only the member allowlist, each op
+   * checked again on its input (`member-guard.ts`), and follows only its own and the channels' topics.
+   */
+  member?: MemberSession | null;
+}
+
+/** Who a member's session is: read at the hello and again before each request, so a changed access holds at once. */
+export interface MemberSession {
+  principalId: string;
+  burrowId: string;
+  access: MemberAccess;
+}
+
+/** A session of someone the owner invited. */
+export function isMemberSession(p: Pick<SessionPrincipal, 'member'>): p is { member: MemberSession } {
+  return p.member !== undefined && p.member !== null;
 }
 
 /** The principal the assistant's settings tools run an op as: the person's account, no device of its own. */

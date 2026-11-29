@@ -14,17 +14,20 @@
  * refetches its authorized snapshots, then subscribes again `after` it (nothing is subscribed meanwhile).
  *
  * Authorization per topic is exactly `/ws`'s (`authorizeTopic`): topics of the account's person's burrow only, what a
- * frame's delivery fills in (`realtime/fill.ts`) and viewer-relative fields.
+ * frame's delivery fills in (`realtime/fill.ts`) and viewer-relative fields. A member's subscription is checked again
+ * for every event it delivers, live or replayed (`memberMayReceive`): only what is about live channels and their own
+ * account reaches them.
  */
 import { randomBytes } from 'node:crypto';
 import { parseTopic, type RealtimeEvent } from '@whombat/core';
 import { and, asc, eq, gt, inArray, lte, max } from 'drizzle-orm';
 import { canvases, conversations, principals, runs, sessionEvents } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
+import { isMemberRow } from '../members/session';
 import { loadPrincipalRow, type PrincipalRow } from '../read/principals';
 import type { BusFrame } from '../realtime/bus';
 import { fillFrame } from '../realtime/fill';
-import { authorizeTopic, personalize } from '../realtime/hub';
+import { authorizeTopic, memberMayReceive, personalize } from '../realtime/hub';
 import type { Services } from '../services';
 
 export const EPHEMERAL_EVENTS: ReadonlySet<string> = new Set(['typing', 'presence']);
@@ -257,6 +260,12 @@ export class SessionEventLog {
       sub.lastId = row.id;
     }
     const viewer = t.principal.id;
+    // A member gets only what is about channels, checked again now: a channel archived since the subscribe is dropped.
+    if (
+      isMemberRow(t.principal) &&
+      !(await memberMayReceive(this.services, t.principal, row.topic, row.event))
+    )
+      return;
     const event = await fillFrame(this.services.db, row.event, viewer);
     // Enrichment can wait on a read while the replay overflows or the subscription closes.
     if (sub.closed || !sub.topics.has(row.topic)) return;

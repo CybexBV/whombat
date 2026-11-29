@@ -31,7 +31,10 @@ export interface BurrowAccess {
   principal: PrincipalRow;
 }
 
-/** The caller's principal in a burrow (by slug). 401 without auth, 404 for an unknown one, 403 for anyone but its person. */
+/**
+ * The caller's principal in a burrow (by slug): its owner or a member. 401 without auth, 404 for an unknown one, 403 for
+ * anyone else. A member's session reaches only the member ops, each checked on its input first (`member-guard.ts`).
+ */
 export async function burrowAccess(
   services: Services,
   auth: RequestAuth,
@@ -51,6 +54,7 @@ export async function burrowAccess(
         eq(principals.kind, 'person'),
       ),
     );
-  if (!person) throw forbidden('You’re not on this Whombat.');
+  // A member the owner removed is on it no longer (their devices went with the removal).
+  if (!person || person.memberRemovedAt) throw forbidden('You’re not on this Whombat.');
   return { burrow, principal: person };
 }

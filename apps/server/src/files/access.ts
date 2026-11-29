@@ -16,13 +16,24 @@
  *   server handed over from what started its run (`outsidersFileIds`), never one the person or anyone else added to
  *   its thread. Besides those, the files in its conversation's Files (FS-08; `dispatchFileRows`), not in an
  *   assessment, a search answer or an outsiders' turn: they are the person's files.
+ * - a member the owner invited (Whombat members-channels.md MC-30): only files on messages of channels that aren't
+ *   archived, their own uploads for such a channel not sent yet, and people's photos. Never a file of the owner's rooms,
+ *   their Files or a repository's icon.
  * Everything else is “not found”, so nobody can probe for ids.
  */
 import type { AttachmentRef } from '@whombat/core';
 import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { stepTurnFileIds } from '../automations/handed-files';
 import type { Db } from '../db/client';
-import { attachments, events, feedbackReports, messages, principals, repoIcons } from '../db/schema/index';
+import {
+  attachments,
+  conversations,
+  events,
+  feedbackReports,
+  messages,
+  principals,
+  repoIcons,
+} from '../db/schema/index';
 import { outsidersTurn } from '../runtime/person';
 import { isBurrowAvatar } from './avatars';
 import type { AttachmentRow } from './service';
@@ -50,6 +61,7 @@ export async function readableAttachment(
 ): Promise<AttachmentRow | null> {
   const [row] = await db.select().from(attachments).where(eq(attachments.id, attachmentId));
   if (!row || row.burrowId !== burrowId || row.state !== 'ready') return null;
+  if (await isMember(db, viewerId)) return (await memberReadable(db, burrowId, viewerId, row)) ? row : null;
   if (row.conversationId === null && !row.messageId)
     return (await viewerInBurrow(db, burrowId, viewerId)) &&
       ((await isBurrowAvatar(db, burrowId, row.id)) || (await isRepoIcon(db, burrowId, row.id)))
@@ -65,6 +77,57 @@ export async function readableAttachment(
     .where(eq(messages.id, row.messageId));
   if (!message || message.burrowId !== burrowId) return null;
   return (await viewerInBurrow(db, burrowId, viewerId)) ? row : null;
+}
+
+/** Whether the viewer is a member the owner invited (removed ones included: they read nothing). */
+async function isMember(db: Db, viewerId: string): Promise<boolean> {
+  const [viewer] = await db
+    .select({ access: principals.memberAccess })
+    .from(principals)
+    .where(eq(principals.id, viewerId));
+  return !!viewer?.access;
+}
+
+/** A member's rules: a channel's file, their own unsent upload for a channel, or a person's photo. */
+async function memberReadable(
+  db: Db,
+  burrowId: string,
+  viewerId: string,
+  row: AttachmentRow,
+): Promise<boolean> {
+  const [viewer] = await db
+    .select({ burrowId: principals.burrowId, removedAt: principals.memberRemovedAt })
+    .from(principals)
+    .where(eq(principals.id, viewerId));
+  if (!viewer || viewer.burrowId !== burrowId || viewer.removedAt) return false;
+  if (row.conversationId === null && !row.messageId) return isBurrowAvatar(db, burrowId, row.id);
+  if (!row.messageId)
+    return (
+      !row.filedAt &&
+      row.uploadedById === viewerId &&
+      row.conversationId !== null &&
+      (await liveChannel(db, burrowId, row.conversationId))
+    );
+  const [message] = await db
+    .select({ conversationId: messages.conversationId, burrowId: messages.burrowId })
+    .from(messages)
+    .where(eq(messages.id, row.messageId));
+  return (
+    !!message && message.burrowId === burrowId && (await liveChannel(db, burrowId, message.conversationId))
+  );
+}
+
+/** A channel of the burrow that isn't archived. */
+async function liveChannel(db: Db, burrowId: string, conversationId: string): Promise<boolean> {
+  const [c] = await db
+    .select({
+      burrowId: conversations.burrowId,
+      kind: conversations.kind,
+      archived: conversations.chatArchivedAt,
+    })
+    .from(conversations)
+    .where(eq(conversations.id, conversationId));
+  return !!c && c.burrowId === burrowId && c.kind === 'channel' && c.archived === null;
 }
 
 /** Whether the attachment is the icon kept for one of the burrow's repositories. */

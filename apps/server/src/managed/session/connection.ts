@@ -22,6 +22,7 @@ import {
   type ClientMessage,
   decodeClientMessage,
   encodeSessionMessage,
+  MEMBERS_MINOR,
   negotiateCapabilities,
   negotiateVersion,
   RETRYABLE_ERROR_CODES,
@@ -48,7 +49,7 @@ import {
   type StreamContext,
 } from '../resources';
 import type { ManagedRuntime } from '../runtime';
-import { isScreenSession, type SessionPrincipal } from '../trust';
+import { isMemberSession, isScreenSession, type SessionPrincipal } from '../trust';
 import { CollabBudget } from './collab-decoder';
 import type { SessionWay } from './registry';
 import { SendBudget, SessionStream } from './streams';
@@ -352,6 +353,23 @@ export class SessionConnection {
       await this.close('endpoint_revoked');
       return false;
     }
+    // A member's device on an app from before members (Whombat members-channels.md MC-33): it knows no channel and no
+    // member session, so it is told to update, in the words an older app reads as just that.
+    if (isMemberSession(identity) && version.minor < MEMBERS_MINOR) {
+      await this.send(
+        this.errorMessage(undefined, {
+          code: 'unsupported_version',
+          message: 'Update the Whombat app to use this Whombat.',
+          details: {
+            supported: { min: SESSION_PROTOCOL.major, max: SESSION_PROTOCOL.major },
+            appliance: SESSION_PROTOCOL,
+            code: 'client_below_security_floor',
+          },
+        }),
+      );
+      await this.close('protocol_error');
+      return false;
+    }
     // Capacity per class (MR-28): unenrolled keys never take the enrolled endpoints' places, those that came directly
     // never take the relay's (DC-06), and those at the box's own address never take the local network's.
     if (
@@ -390,7 +408,9 @@ export class SessionConnection {
       );
       this.lifeTimer.unref?.();
     }
-    const summary = identity.account ? await this.runtime.trust.principalSummary(identity.account) : null;
+    const summary = identity.account
+      ? await this.runtime.trust.principalSummary(identity.account, version.minor)
+      : null;
     await this.send({
       t: 'welcome',
       version,
@@ -604,6 +624,8 @@ export class SessionConnection {
       await this.close(check.reason === 'revoked' ? 'endpoint_revoked' : 'authz_changed', check.generation);
       return null;
     }
+    // A member's access as it is now: the owner may have changed it since the last request.
+    if (check.member && this.principal) this.principal = { ...this.principal, member: check.member };
     return this.principal;
   }
 
@@ -921,6 +943,12 @@ export class SessionConnection {
         await refuse('A screen opens no streams.', { code: 'not_allowed' });
         return;
       }
+      // A member opens only a file of a channel (or a face) and an upload into a channel: never an export, a canvas, a
+      // console, a backup file or a voice recording.
+      if (isMemberSession(principal) && !memberStream(msg.spec)) {
+        await refuse('That isn’t available here.', { code: 'not_allowed' });
+        return;
+      }
       const ctx: StreamContext = {
         services: this.runtime.services,
         principal,
@@ -971,4 +999,11 @@ export class SessionConnection {
     const error = stream.receive(frame);
     if (error !== null) void stream.reset(error);
   }
+}
+
+/** The streams a member's session may open: an attachment's download and an upload into a reservation of theirs. */
+export function memberStream(spec: Extract<ClientMessage, { t: 'open' }>['spec']): boolean {
+  if (spec.kind === 'download') return spec.resource.type === 'attachment';
+  if (spec.kind === 'upload') return spec.target.type === 'attachment';
+  return false;
 }
