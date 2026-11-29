@@ -42,9 +42,12 @@ A backup checkpoint holds writes for the moment it takes its database and file s
 `lib/maintenance.ts`): new writes wait at the write barrier, and the backup goes on once no write is in flight. The
 pipeline's transaction waits there, and so does every write outside it, such as a watcher's bookkeeping, the blob
 sweep or a key rotation: those go through `dbWrite` (`db/writes.ts`), which waits at the barrier and counts the write
-as in flight, and runs at once when it is already inside a write in flight. Only read-only transactions call the pool
-directly; `db/writes-outside.test.ts` refuses any other direct `insert`, `update`, `delete` or `transaction`
-([tidy-writes.md](../decisions/tidy-writes.md)).
+as in flight in the same synchronous step it finds the barrier open, and runs at once when it is inside a write that is
+still in flight (work a write started that outlives it waits like any other). The claim's counts of wrong tries and
+begun claims go through `dbWriteNow`: counted, never waiting, because a verdict never waits for the database and those
+rows touch no files. Only transactions declared read-only to Postgres call the pool directly;
+`db/writes-outside.test.ts` refuses any other direct `insert`, `update`, `delete` or `transaction`, and any
+`dbWriteNow` it doesn't list ([tidy-writes.md](../decisions/tidy-writes.md)).
 
 A required external continuation marks the accepted receipt’s result as pending. A process that dies while it is
 pending leaves an uncertain outcome, never a success or a replay of the action. Ordinary completed commits whose
