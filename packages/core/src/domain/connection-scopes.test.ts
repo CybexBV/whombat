@@ -19,6 +19,17 @@ describe('scopeWords', () => {
       'see a, see b, see c, see d and 2 more',
     );
   });
+
+  it('says them in Dutch, the verb last', () => {
+    expect(scopeWords('dns.write', 'nl-NL')).toBe('DNS wijzigen');
+    expect(scopeWords('argotunnel.read', 'nl-NL')).toBe('tunnels bekijken');
+    expect(scopeListWords(['dns.write', 'argotunnel.write'], 4, 'nl-NL')).toBe(
+      'DNS wijzigen en tunnels wijzigen',
+    );
+    expect(scopeListWords(['a.read', 'b.read', 'c.read'], 2, 'nl-NL')).toBe(
+      'a bekijken, b bekijken en nog 1',
+    );
+  });
 });
 
 describe('Cloudflare’s sign-in', () => {

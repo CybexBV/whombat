@@ -163,7 +163,7 @@ export function signInView(
   if (asked.length)
     return {
       title,
-      line: text.allowMoreLine(agent, scopeListWords(asked)),
+      line: text.allowMoreLine(agent, scopeListWords(asked, undefined, locale)),
       action: { kind: 'reconnect', label: text.allowMore(entry.name), primary: true },
       again: null,
     };

@@ -1,6 +1,29 @@
 import { splitPairs } from './pairs.js';
 
 export const CONNECTION_MESSAGES = splitPairs({
+  // An OAuth scope in plain words (`domain/connection-scopes.ts`): what it is about, what it lets Whombat do.
+  'scope.thing.argotunnel': ['tunnels', 'tunnels'],
+  'scope.thing.teams-connector-cloudflared': ['tunnel connectors', 'tunnelconnectors'],
+  'scope.thing.teams-networks': ['private networks', 'privénetwerken'],
+  'scope.thing.teams': ['Zero Trust', 'Zero Trust'],
+  'scope.thing.access': ['Access apps and policies', 'Access-apps en -beleid'],
+  'scope.thing.access-acct': ['Access groups and sign-in methods', 'Access-groepen en inlogmethoden'],
+  'scope.thing.zone': ['domains', 'domeinen'],
+  'scope.thing.zone-settings': ['domain settings', 'domeininstellingen'],
+  'scope.thing.zone-dns-settings': ['DNS settings', 'DNS-instellingen'],
+  'scope.thing.page': ['Pages', 'Pages'],
+  'scope.thing.workers-scripts': ['Workers', 'Workers'],
+  'scope.thing.workers-tail': ['Workers logs', 'Workers-logs'],
+  'scope.thing.workers-r2': ['R2 storage', 'R2-opslag'],
+  'scope.thing.registrar-domains': ['domain registrations', 'domeinregistraties'],
+  'scope.thing.memberships': ['account members', 'accountleden'],
+  'scope.thing.account-api-tokens': ['API tokens', 'API-tokens'],
+  'scope.action.see': ['see', 'bekijken'],
+  'scope.action.change': ['change', 'wijzigen'],
+  'scope.action.manage': ['manage', 'beheren'],
+  /** “change DNS”; Dutch puts the verb last (“DNS wijzigen”). */
+  'scope.phrase': ['{action} {thing}', '{thing} {action}'],
+  'scope.more': ['{list} and {n} more', '{list} en nog {n}'],
   'connection.category.accounts': ['Accounts', 'Accounts'],
   'connection.category.productivity': ['Productivity', 'Productiviteit'],
   'connection.category.files': ['Files', 'Bestanden'],
