@@ -310,7 +310,7 @@ type ThreadRow = Pick<typeof messages.$inferSelect, keyof typeof threadColumns>;
 
 /**
  * A threaded conversation as its thread lists read it: the person's Chat or Feedback room, or a channel (whose person is
- * the Whombat's owner, members-channels.md MC-11). `personId` is whose answers and questions count for waiting.
+ * the Whombat's owner, members-channels.md). `personId` is whose answers and questions count for waiting.
  */
 export interface ThreadPlace {
   id: string;

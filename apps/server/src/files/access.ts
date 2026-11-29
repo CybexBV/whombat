@@ -16,7 +16,7 @@
  *   server handed over from what started its run (`outsidersFileIds`), never one the person or anyone else added to
  *   its thread. Besides those, the files in its conversation's Files (FS-08; `dispatchFileRows`), not in an
  *   assessment, a search answer or an outsiders' turn: they are the person's files.
- * - a member the owner invited (Whombat members-channels.md MC-30): only files on messages of channels that aren't
+ * - a member the owner invited (docs/decisions/members-channels.md): only files on messages of channels that aren't
  *   archived, their own uploads for such a channel not sent yet, and people's photos. Never a file of the owner's rooms,
  *   their Files or a repository's icon.
  * Everything else is “not found”, so nobody can probe for ids.

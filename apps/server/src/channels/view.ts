@@ -1,5 +1,5 @@
 /**
- * Channels as people see them (docs/decisions/members-channels.md MC-10…MC-13): conversations of kind `channel` that
+ * Channels as people see them (docs/decisions/members-channels.md): conversations of kind `channel` that
  * everyone on the Whombat shares, with each viewer's own unread threads and mentions, and the people their messages come
  * from. Reads only; the changes are `./commands.ts`.
  */
@@ -22,7 +22,7 @@ import { iso, isoOrNull } from '../lib/time';
 import { type ConversationRow, loadConversationRow, unreadCounts } from '../read/conversations';
 import { loadAgentRow, type PrincipalRow, shortName } from '../read/principals';
 
-/** The session minor whose apps know channels: older ones are never sent one (MC-33). */
+/** The session minor whose apps know channels: older ones are never sent one. */
 export const CHANNELS_MINOR = 24;
 
 /** Whether the app that asked knows channels: undefined is the assistant, a test or anything outside an app. */
@@ -110,9 +110,16 @@ export async function channelPlace(db: Db, row: ConversationRow): Promise<Thread
   return { id: row.id, agentId: agent.id, burrowId: row.burrowId, personId: owner.id, room: 'channel' };
 }
 
-/** A Chat thread as a channel's: no room of anyone's, and no runtime choice (nobody's own). */
-export function toChannelThread(thread: ChatThread): ChannelThread {
+/**
+ * A Chat thread as a channel's: no room of anyone's, and no runtime choice (nobody's own). For a member its repository
+ * keeps its name but not its picture: that is the owner's GitHub's, which a member's session can't open.
+ */
+export function toChannelThread(thread: ChatThread, viewer: Standing): ChannelThread {
   const { room: _room, place: _place, code: _code, runtime: _runtime, ...rest } = thread;
+  if (viewer.role === 'member' && rest.repo?.iconUrl) {
+    const { iconUrl: _iconUrl, ...repo } = rest.repo;
+    return { ...rest, repo, runtime: null };
+  }
   return { ...rest, runtime: null };
 }
 
@@ -130,12 +137,14 @@ function channelPerson(row: PrincipalRow, ownerId: string | null): ChannelPerson
     avatarUrl: !agent && row.avatarAttachmentId && row.avatarUrl ? row.avatarUrl.slice(0, 300) : null,
     role: agent ? null : row.id === ownerId ? 'owner' : 'member',
     access: agent || row.id === ownerId ? null : (row.memberAccess ?? null),
+    ...(!agent && row.memberRemovedAt ? { removed: true } : {}),
   };
 }
 
 /**
  * Everyone a channel's messages can come from (`channels.people`): the owner, every member — also one the owner removed,
- * so their messages keep their name (MC-04) — and the agent. People from before the box had members are left out.
+ * marked `removed` so their messages keep their name but apps don't list or mention them — and the agent. People from
+ * before the box had members are left out.
  */
 export async function channelPeople(db: Db, burrowId: string): Promise<ChannelPerson[]> {
   const [owner, agent, members] = await Promise.all([

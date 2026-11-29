@@ -59,7 +59,7 @@ export function messageDedupKey(messageId: string): string {
 
 /**
  * Who is in the message's thread: the root's author, every reply's author, and everyone mentioned in it; in a channel
- * only those who wrote in it (members-channels.md MC-13: a mention once doesn't make every reply theirs).
+ * only those who wrote in it (a mention once doesn't make every reply theirs).
  */
 async function threadPeople(
   services: Services,
@@ -138,8 +138,9 @@ export async function notifyForMessage(services: Services, input: NotifyForMessa
     },
   ];
   // In a channel every member on the Whombat hears about a mention of them and a reply in a thread they wrote in, on
-  // their own devices (MC-13); the level there is the owner's, so theirs is the default.
-  if (channel) {
+  // their own devices; the level there is the owner's, so theirs is the default. An archived channel is gone for them:
+  // nobody but the owner hears about it.
+  if (channel && !conversation.chatArchivedAt) {
     const members = await liveMembers(db, conversation.burrowId);
     const replies = await threadRepliesOf(services, members);
     for (const m of members)

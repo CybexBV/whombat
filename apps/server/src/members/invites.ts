@@ -1,4 +1,4 @@
-/** An invitation's state at a moment (Whombat members-channels.md MC-02): pure, so the rules are tested alone. */
+/** An invitation's state at a moment (docs/decisions/members-channels.md): pure, so the rules are tested alone. */
 
 export type InviteState = 'open' | 'used' | 'withdrawn' | 'expired';
 

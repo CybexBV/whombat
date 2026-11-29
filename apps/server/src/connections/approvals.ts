@@ -3,7 +3,8 @@
  *
  * - **Who sees what was asked.** The action names the connection and the tool, never the arguments: they stay sealed in
  *   the deferred command. `Approval.connection` (label, entry and an arguments preview) is filled on reads and realtime
- *   frames for the person and the agent that asked, nobody else.
+ *   frames for the owner, who decides it, and the agent that asked; nobody else, so a member the owner invited sees the
+ *   plain card in a channel.
  * - **What a yes runs.** The deferred `call_connection_tool` command, once (the engine prefers it); the executor
  *   registered for the type only refuses an approval that has none (nothing else may carry this action).
  */
@@ -60,9 +61,18 @@ export async function approvalConnectionDetails(
     .from(catalogConnections)
     .where(inArray(catalogConnections.id, connectionIds));
   const [viewer] = await db
-    .select({ id: principals.id, kind: principals.kind, burrowId: principals.burrowId })
+    .select({
+      id: principals.id,
+      kind: principals.kind,
+      burrowId: principals.burrowId,
+      memberAccess: principals.memberAccess,
+      memberRemovedAt: principals.memberRemovedAt,
+    })
     .from(principals)
     .where(inArray(principals.id, [viewerId]));
+  // Only the owner decides (a member never answers a card), so only a person nobody invited reads the arguments; anyone
+  // the owner invited, removed or not, doesn't.
+  const owner = viewer?.kind === 'person' && viewer.memberAccess === null && viewer.memberRemovedAt === null;
   const custody = custodyByDb.get(db);
   for (const row of rows) {
     if (row.action.type !== 'connection_call') continue;
@@ -70,9 +80,8 @@ export async function approvalConnectionDetails(
       (c) => c.id === (row.action as { params: { connectionId: string } }).params.connectionId,
     );
     if (!connection) continue;
-    // The person decides it, the agent asked it (one-person.md OP-S53): nobody else reads the arguments.
-    const allowed =
-      viewerId === row.requesterId || (viewer?.kind === 'person' && viewer.burrowId === connection.burrowId);
+    // The owner decides it, the agent asked it (one-person.md OP-S53): nobody else reads the arguments.
+    const allowed = viewerId === row.requesterId || (owner && viewer?.burrowId === connection.burrowId);
     if (!allowed) continue;
     let preview: string | null = null;
     const input = row.command?.input as { callId?: unknown; argsEnc?: unknown } | undefined;

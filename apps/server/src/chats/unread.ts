@@ -1,6 +1,6 @@
 /**
  * Which threads of the person's Chat and Feedback rooms, and of the channels, have something new for a viewer
- * (docs/decisions/thread-unread.md, members-channels.md MC-11): every person keeps their own markers.
+ * (docs/decisions/thread-unread.md, members-channels.md): every person keeps their own markers.
  *
  * A message in a thread is new to a viewer when someone else wrote it, it isn't deleted, and it comes after the
  * viewer's marker for that thread (`thread_reads`). A thread's first message is also passed once the viewer read the

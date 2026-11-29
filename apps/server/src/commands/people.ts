@@ -26,7 +26,7 @@ export const setConversationNotify = defineCommand({
     const row = await loadConversationRow(tx, input.conversationId);
     if (!row || row.burrowId !== ctx.burrow.id) throw notFound('Conversation');
     // The level kept on a conversation is the owner's: a member's own bell has no place to be kept yet, and must never
-    // change the owner's (members-channels.md MC-13).
+    // change the owner's.
     if (!(await isThePerson(tx, ctx.burrow.id, ctx.actor.id)))
       throw ownerOnlyError(
         'Your notifications here follow the default: mentions of you and threads you wrote in.',

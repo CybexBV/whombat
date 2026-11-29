@@ -4,14 +4,15 @@
  * (never backwards) and sends the room's fresh badge to the reader's devices, so a thread read on the phone stops
  * showing as new on the web.
  */
-import { MessageId } from '@whombat/core';
+import { MessageId, topics } from '@whombat/core';
 import { z } from 'zod';
 import { type ApplyContext, defineCommand } from '../commit/types';
-import { publishUnread, unreadKey } from '../domain/messages';
+import { unreadKey } from '../domain/messages';
 import { standingIn } from '../domain/people-on-whombat';
 import { notFound } from '../lib/errors';
 import { type ConversationRow, loadConversationRow, unreadCounts } from '../read/conversations';
 import { loadMessageRow } from '../read/messages';
+import type { Services } from '../services';
 import { chatRoomOf, isChannel } from './rooms';
 import { moveThreadReadMark, unreadInThread } from './unread';
 
@@ -26,6 +27,30 @@ export async function readsThreads(
   if (conv.burrowId !== ctx.burrow.id) return false;
   if (isChannel(conv)) return (await standingIn(ctx.tx, ctx.burrow.id, ctx.actor.id)) !== null;
   return conv.dmPersonId === ctx.actor.id && chatRoomOf(conv) !== null;
+}
+
+/**
+ * The reader's fresh badge of a conversation, to their own devices only: reading or marking unread changes nobody
+ * else's count, so nobody else is sent one.
+ */
+export async function publishReaderUnread(
+  services: Services,
+  conversationId: string,
+  readerId: string,
+): Promise<void> {
+  const counts = (await unreadCounts(services.db, readerId, [conversationId])).get(conversationId);
+  services.bus.publish({
+    topic: topics.me(readerId),
+    event: {
+      type: 'conversation.unread',
+      conversationId,
+      unread: counts?.unread ?? 0,
+      mentions: counts?.mentions ?? 0,
+    },
+    eventId: null,
+    at: services.clock().toISOString(),
+    outboxId: null,
+  });
 }
 
 export const readThread = defineCommand({
@@ -46,10 +71,11 @@ export const readThread = defineCommand({
       unreadCounts(tx, ctx.actor.id, [conv.id]),
     ]);
     const services = ctx.services;
+    const readerId = ctx.actor.id;
     // After the room's badges counted before this commit, so a stale count never lands after this one.
     ctx.background(
       'unread badges',
-      () => publishUnread(services, ctx.burrow.id, conv.id, null),
+      () => publishReaderUnread(services, conv.id, readerId),
       unreadKey(conv.id),
     );
     return {

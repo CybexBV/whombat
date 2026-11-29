@@ -1,5 +1,5 @@
 /**
- * Making and changing channels (docs/decisions/members-channels.md MC-10): only the owner makes one, renames it, changes
+ * Making and changing channels (docs/decisions/members-channels.md): only the owner makes one, renames it, changes
  * its topic or whether the assistant answers every message there, and archives it or brings it back. Each change is a
  * signed event with ids only, and everyone on the Whombat hears `channels.changed` on their `me` topic, so their apps
  * read `channels.list` again.

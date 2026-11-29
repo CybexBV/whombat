@@ -1,6 +1,6 @@
 /**
  * Settling threads of a person's Chat or Feedback room, and of a channel (docs/decisions/chat-settle.md,
- * members-channels.md MC-11): a finished thread is put away
+ * members-channels.md): a finished thread is put away
  * on its first message (`messages.settled_at`, `settled_how`), nothing is removed, and it opens again by hand or with
  * any new message (`postMessage` calls `threadOpenedByMessage`). Never while the agent works on it or something in it
  * waits for the person.

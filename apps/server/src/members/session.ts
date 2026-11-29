@@ -1,5 +1,5 @@
 /**
- * Whether an account is a member the owner invited (Whombat members-channels.md MC-01): its person principal has an
+ * Whether an account is a member the owner invited (docs/decisions/members-channels.md): its person principal has an
  * access and wasn't removed. Read when a session opens and again before each of its requests, so what the owner changes
  * holds at once and a removed member's session ends even if one of its devices were somehow still live.
  */

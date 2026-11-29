@@ -71,10 +71,12 @@ export async function createTheAgent(
 
 /**
  * The person's Chat with the agent (OA-04), and the guide's hello once it exists (assistant-guides.md AG-04). Inside
- * the caller's commit; a burrow without its agent yet (a test's bare burrow) gets none.
+ * the caller's commit; a burrow without its agent yet (a test's bare burrow) gets none, and so does a member the owner
+ * invited: they talk with the assistant in the channels, and the welcome is the owner's.
  */
 export async function ensureChatWithAgent(ctx: ApplyContext, person: PrincipalRow): Promise<string | null> {
   if (person.kind !== 'person' || person.burrowId !== ctx.burrow.id) return null;
+  if (person.memberAccess !== null || person.memberRemovedAt !== null) return null;
   const agent = await loadAgentRow(ctx.tx, ctx.burrow.id);
   if (!agent) return null;
   const chatId = await ensurePersonalDm(ctx, agent, person);

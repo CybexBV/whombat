@@ -2,7 +2,7 @@
  * The person's two rooms with the agent (docs/decisions/chat-channel.md CHT-01…CHT-03; one-agent.md OA-04; one-person.md
  * OP-S72): **Chat**, the default DM (`task_key IS NULL`), and **Feedback**, a `dm` row with the task key `feedback`,
  * titled “Feedback” and never retitled; and the **channels** the owner makes for everyone on the Whombat
- * (members-channels.md MC-10, MC-11), conversations of kind `channel`. All three are threaded: a top-level message opens
+ * (members-channels.md), conversations of kind `channel`. All three are threaded: a top-level message opens
  * a thread and the agent answers in it. A task chat (any other key, from before Chat) stays flat. The owner's turns read
  * them; an outsiders' turn never does (OP-17).
  */
@@ -22,7 +22,7 @@ export const FEEDBACK_ROOM_TITLE = 'Feedback';
 
 type RoomRow = Pick<ConversationRow, 'kind' | 'taskKey' | 'dmAgentId' | 'dmPersonId'>;
 
-/** Whether a conversation is a channel everyone on the Whombat shares (members-channels.md MC-10). */
+/** Whether a conversation is a channel everyone on the Whombat shares (members-channels.md). */
 export function isChannel(row: Pick<ConversationRow, 'kind'>): boolean {
   return row.kind === 'channel';
 }
@@ -46,7 +46,7 @@ export function chatRoomOf(row: RoomRow): ChatRoom | null {
 }
 
 /**
- * Whether a top-level message here opens a thread the agent answers in (CHT-02, channel-threads.md CH-01, MC-11): the
+ * Whether a top-level message here opens a thread the agent answers in (CHT-02, channel-threads.md CH-01): the
  * person's Chat or Feedback room, or a channel.
  */
 export function threadedRoom(row: RoomRow): boolean {
@@ -56,7 +56,7 @@ export function threadedRoom(row: RoomRow): boolean {
 /**
  * Whether a turn for `person` may read a conversation (OP-S72): the person's own room with the agent only in the
  * person's turns (`person` null: an outsiders' turn, OP-17); a channel in the owner's turns, never in an outsiders' (what
- * people say to each other there is theirs, MC-05); every other room of the burrow.
+ * people say to each other there is theirs); every other room of the burrow.
  */
 export function readsRoom(
   conversation: Pick<ConversationRow, 'kind' | 'dmPersonId'>,

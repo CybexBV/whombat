@@ -22,7 +22,7 @@ import {
 import { and, asc, eq, gt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { toAccount } from '../auth/service';
-import { defineCommand } from '../commit/types';
+import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Tx } from '../db/client';
 import { type AccountAvatar, accounts, principals, uploadReservations } from '../db/schema/index';
 import { ensureChatWithAgent } from '../domain/the-agent';
@@ -31,9 +31,19 @@ import { UPLOAD_RATE_LOCK_CLASS } from '../files/commands';
 import { lockBlob } from '../files/service';
 import { blobKey, type StagedFile } from '../files/store';
 import { ApiError, conflict, forbidden, notFound } from '../lib/errors';
-import { loadPrincipalRow, toPerson } from '../read/principals';
+import { loadPrincipalRow, type PrincipalRow, toPerson } from '../read/principals';
 import type { Services } from '../services';
 import { burrowWhere } from './burrows';
+
+/**
+ * `person.updated` for everyone who follows the burrow (the owner's devices), and for a member also on their own `me:`
+ * topic: a member's session follows only that one, and their own name and photo are theirs to see change.
+ */
+function publishPerson(ctx: ApplyContext, row: PrincipalRow, eventId: string): void {
+  const event = { type: 'person.updated' as const, person: toPerson(row) };
+  ctx.publish(topics.burrow(ctx.burrow.id), event, { eventId });
+  if (row.memberAccess) ctx.publish(topics.me(row.id), event, { eventId });
+}
 
 /** The actor's own person row in this burrow. No key: the person changes their own name. */
 export const updateMemberProfile = defineCommand({
@@ -58,7 +68,7 @@ export const updateMemberProfile = defineCommand({
     if (texts.length === 0) return { principalId: row.id, changed: false };
     const [updated] = await tx.update(principals).set(set).where(eq(principals.id, row.id)).returning();
     if (!updated) throw notFound('Person');
-    // Someone who just named themselves has their Chat with the agent (IN-26).
+    // The owner who just named themselves has their Chat with the agent (IN-26); a member has none (it never makes one).
     if (set.name) await ensureChatWithAgent(ctx, updated);
     const event = await ctx.emit({
       type: 'member.updated',
@@ -68,13 +78,7 @@ export const updateMemberProfile = defineCommand({
       aboutId: row.id,
       payload: { principalId: row.id, name: set.name ?? null, title: input.title ?? null },
     });
-    ctx.publish(
-      topics.burrow(ctx.burrow.id),
-      { type: 'person.updated', person: toPerson(updated) },
-      {
-        eventId: event.id,
-      },
-    );
+    publishPerson(ctx, updated, event.id);
     return { principalId: row.id, changed: true };
   },
 });
@@ -127,11 +131,7 @@ export const setMemberAvatar = defineCommand({
         previousAttachmentId: changed.previous?.id ?? null,
       },
     });
-    ctx.publish(
-      topics.burrow(ctx.burrow.id),
-      { type: 'person.updated', person: toPerson(updated) },
-      { eventId: event.id },
-    );
+    publishPerson(ctx, updated, event.id);
     return { principalId: row.id, changed: true };
   },
 });

@@ -14,6 +14,7 @@ import { turnPrompt } from '@whombat/runner';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { approvalThread } from '../approvals/wake';
+import { addTestMember } from '../channels/testing';
 import { startChat } from '../chats/commands';
 import { decideApproval } from '../commands/approvals';
 import {
@@ -29,6 +30,7 @@ import {
 import { loadPrincipalRow } from '../read/principals';
 import { approvalForViewer, approvalsForViewer } from '../read/work';
 import { approvalList, inbox } from '../read/work-views';
+import { fillFrame } from '../realtime/fill';
 import { buildDispatchContext } from '../runtime/context';
 import { IDS } from '../seed/test-world';
 import { insertConnection, setConnectionKeys } from '../test/connections';
@@ -314,6 +316,17 @@ describe('calls and their tiers (CX-20, CX-21, CX-23, CX-31)', () => {
       catalogId: 'homeassistant',
       argumentsPreview: '{"name":"kitchen-lamp"}',
     });
+    // A member the owner invited sees the plain card, on a read and live: only the owner decides, so only the owner
+    // reads the arguments.
+    const member = await addTestMember(t, 'Joris', 'work', IDS.mara);
+    expect((await approvalForViewer(t.services.db, member, row)).connection).toBeUndefined();
+    const { connection: _published, ...plain } = seen;
+    expect(
+      JSON.stringify(await fillFrame(t.services.db, { type: 'approval.updated', approval: plain }, member)),
+    ).not.toContain('kitchen-lamp');
+    expect(
+      JSON.stringify(await fillFrame(t.services.db, { type: 'approval.updated', approval: plain }, IDS.mara)),
+    ).toContain('kitchen-lamp');
     const calls = () =>
       home.seen.filter((s) => s.body.includes('"tools/call"') && s.body.includes('HassTurnOn')).length;
     expect(calls()).toBe(0);

@@ -6,11 +6,11 @@
 import { MessageId } from '@whombat/core';
 import { z } from 'zod';
 import { defineCommand } from '../commit/types';
-import { publishUnread, unreadKey } from '../domain/messages';
+import { unreadKey } from '../domain/messages';
 import { notFound } from '../lib/errors';
 import { loadConversationRow, unreadCounts } from '../read/conversations';
 import { loadMessageRow } from '../read/messages';
-import { readsThreads } from './read-thread';
+import { publishReaderUnread, readsThreads } from './read-thread';
 import { moveThreadReadMarkBack, unreadInThread } from './unread';
 
 export const markThreadUnread = defineCommand({
@@ -30,9 +30,10 @@ export const markThreadUnread = defineCommand({
       unreadCounts(tx, ctx.actor.id, [conv.id]),
     ]);
     const services = ctx.services;
+    const readerId = ctx.actor.id;
     ctx.background(
       'unread badges',
-      () => publishUnread(services, ctx.burrow.id, conv.id, null),
+      () => publishReaderUnread(services, conv.id, readerId),
       unreadKey(conv.id),
     );
     return { conversationId: conv.id, rootId: root.id, unread, roomUnread: room.get(conv.id)?.unread ?? 0 };

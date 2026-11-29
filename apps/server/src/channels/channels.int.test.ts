@@ -1,5 +1,5 @@
 /**
- * Channels (docs/decisions/members-channels.md MC-10…MC-13, MC-21, MC-33): only the owner makes and changes one, every
+ * Channels (docs/decisions/members-channels.md): only the owner makes and changes one, every
  * change is a signed event that everyone on the Whombat hears, everyone lists them with their own unread threads, reads
  * and settles their threads, and hears about mentions of them and replies in threads they wrote in. Needs Postgres:
  * the thread lists, unread counts and settling are SQL over the messages, markers and dispatches.
@@ -9,6 +9,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { sendMessage } from '../commands/messages';
 import { dispatches, events, notifications, principals } from '../db/schema/index';
+import { personUnreadCounts } from '../read/conversations';
 import type { HandlerContext } from '../routes/define';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
@@ -228,6 +229,42 @@ describe('who hears about a channel message', () => {
     // Every person's devices get the channel's badge on their own topic.
     const badges = frames.filter((f) => f.event.type === 'conversation.unread').map((f) => f.topic);
     expect(badges).toEqual(expect.arrayContaining([`me:${IDS.mara}`, `me:${ask}`, `me:${work}`]));
+  });
+});
+
+describe('what a member hears besides', () => {
+  it('tells no member about an archived channel, and counts it in no member’s badge', async () => {
+    const id = await newChannel('kept');
+    const root = await post(ask, id, 'Old news');
+    await ok(call(IDS.mara, 'PATCH', `/channels/${id}`, { archived: true }));
+    frames.length = 0;
+    const said = await post(IDS.mara, id, '@Wim @Noor still here?', root);
+    const rows = await t.services.db
+      .select({ principalId: notifications.principalId })
+      .from(notifications)
+      .where(eq(notifications.messageId, said));
+    expect(rows.filter((r) => r.principalId === ask || r.principalId === work)).toEqual([]);
+    const badges = frames.filter((f) => f.event.type === 'conversation.unread').map((f) => f.topic);
+    expect(badges).not.toContain(`me:${ask}`);
+    expect(badges).not.toContain(`me:${work}`);
+    expect([...(await personUnreadCounts(t.services.db, t.burrowId, id, null)).keys()]).toEqual([IDS.mara]);
+  });
+
+  it('sends a read or a mark unread only to the reader’s own devices', async () => {
+    const id = await newChannel('reads');
+    const root = await post(talk, id, 'Hello');
+    const badges = () =>
+      frames
+        .filter((f) => f.event.type === 'conversation.unread' && f.event.conversationId === id)
+        .map((f) => f.topic);
+    frames.length = 0;
+    await ok(call(work, 'POST', `/channels/${id}/threads/${root}/read`, { messageId: root }));
+    await t.services.background.settle();
+    expect(badges()).toEqual([`me:${work}`]);
+    frames.length = 0;
+    await ok(call(work, 'POST', `/channels/${id}/threads/${root}/unread`));
+    await t.services.background.settle();
+    expect(badges()).toEqual([`me:${work}`]);
   });
 });
 

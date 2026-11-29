@@ -1,5 +1,5 @@
 /**
- * The channels' endpoints (`api.channels.*`, session minor 24; docs/decisions/members-channels.md MC-10…MC-13): the
+ * The channels' endpoints (`api.channels.*`, session minor 24; docs/decisions/members-channels.md): the
  * same thread machinery as Chat's rooms (`chats/read.ts`, `chats/unread.ts`, `chats/settle.ts`), over a channel row.
  * Everyone on the Whombat lists and reads them and keeps their own read markers; settling is for everyone; making and
  * changing one is the owner's (`owner_only` for a member). Writes are commands in the commit pipeline.
@@ -29,7 +29,7 @@ import {
 
 export const channelRoutes = [
   route(api.channels.list, async ({ services, access, query, protocolMinor }) => {
-    // An app from before channels is never sent one (MC-33).
+    // An app from before channels is never sent one.
     if (!knowsChannels(protocolMinor)) return { channels: [] };
     await channelReader(services.db, access.burrow.id, access.principal.id);
     return {
@@ -64,7 +64,7 @@ export const channelRoutes = [
   }),
 
   route(api.channels.threads, async ({ services, access, params, query }) => {
-    await channelReader(services.db, access.burrow.id, access.principal.id);
+    const viewer = await channelReader(services.db, access.burrow.id, access.principal.id);
     const row = await channelRow(services.db, access.burrow.id, params.conversationId);
     const page = await listThreadsIn(services.db, await channelPlace(services.db, row), {
       ...(query.state ? { state: query.state } : {}),
@@ -75,7 +75,7 @@ export const channelRoutes = [
       limit: query.limit,
       iconsDue: (repos) => services.github.repoIcons.refresh(access.burrow.id, repos),
     });
-    return { ...page, threads: page.threads.map(toChannelThread) };
+    return { ...page, threads: page.threads.map((t) => toChannelThread(t, viewer)) };
   }),
 
   route(api.channels.unread, async ({ services, access, params }) => {
@@ -95,6 +95,7 @@ export const channelRoutes = [
   }),
 
   route(api.channels.settle, async (ctx) => {
+    const viewer = await channelReader(ctx.services.db, ctx.access.burrow.id, ctx.access.principal.id);
     const row = await channelThread(
       ctx.services.db,
       ctx.access.burrow.id,
@@ -108,7 +109,7 @@ export const channelRoutes = [
     });
     const thread = await loadThreadIn(ctx.services.db, await channelPlace(ctx.services.db, row), done.rootId);
     if (!thread) throw notFound('Thread');
-    return { thread: toChannelThread(thread) };
+    return { thread: toChannelThread(thread, viewer) };
   }),
 ];
 

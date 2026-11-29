@@ -1,5 +1,5 @@
 /**
- * A member's turn in a channel (docs/decisions/members-channels.md MC-22…MC-24): it is the owner's turn, it knows who
+ * A member's turn in a channel (docs/decisions/members-channels.md): it is the owner's turn, it knows who
  * asked, and an `ask` member's is capped — every key the agent holds at Go ahead asks the owner first, except the keys
  * that only look, in the commit pipeline and in the turn's own keys; what it queues stays capped; and only the owner
  * answers the card. The automatic settle round covers channels too. Needs Postgres: grants, dispatches, approvals and

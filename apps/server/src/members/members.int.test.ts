@@ -1,12 +1,13 @@
 /**
- * Members of a shared Whombat (Whombat members-channels.md MC-01…MC-04, MC-30, MC-31, MC-33): the owner's invitations,
- * joining by one, and what a member's session may do, follow and open.
+ * Members of a shared Whombat (docs/decisions/members-channels.md): the owner's invitations, joining by one, and what a
+ * member's session may do, follow and open; what an owner's app from before channels is never sent.
  */
 import { randomBytes } from 'node:crypto';
 import { MEMBERS_MAX, newId, topics } from '@whombat/core';
 import { parseLocalLink } from '@whombat/protocol/session';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { MEMBERS_SCHEMA, NewerAutomationsGate } from '../automations/release-gate';
 import {
   accounts,
   applianceEndpoints,
@@ -21,7 +22,7 @@ import { readableAttachment } from '../files/access';
 import { TEST_WAYS, TestSessionClient, testIdentity } from '../managed/testing';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useManagedRuntime } from '../test/managed';
-import { membersFor } from './service';
+import { MEMBERS_LATER, membersFor } from './service';
 
 const m = useManagedRuntime({ seed: true });
 let mara: Awaited<ReturnType<typeof m.enroll>>;
@@ -461,8 +462,263 @@ describe('a member’s session', () => {
     expect((list.output.members as { principalId: string }[]).map((x) => x.principalId)).not.toContain(
       noor.principalId,
     );
+    // Their name stays for their messages, marked removed so nobody lists or mentions them.
+    const people = (await owner.request('channels.people', {
+      params: { burrow: 'burrow-hq' },
+      query: {},
+    })) as unknown as Ok;
+    const listed = (people.output.people as { id: string; removed?: boolean }[]).filter(
+      (x) => x.id === noor.principalId || x.id === IDS.mara,
+    );
+    expect(listed).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: noor.principalId, removed: true }),
+        expect.not.objectContaining({ removed: true }),
+      ]),
+    );
     // The old key is refused at once: it can't come back, not even to open another invitation.
     const again = new TestSessionClient(m.runtime, noor.identity);
     expect(await again.hello()).toMatchObject({ t: 'error', code: 'revoked' });
+  });
+});
+
+describe('what a member may and may not ask for besides channels', () => {
+  let bo: { c: TestSessionClient; principalId: string };
+
+  beforeAll(async () => {
+    const j = await join(await invite('Bo'), 'Bo');
+    const accountId = (j.answer as Ok).output.accountId as string;
+    const [p] = await m.t.services.db.select().from(principals).where(eq(principals.accountId, accountId));
+    bo = { c: j.c, principalId: p?.id as string };
+  });
+
+  it('makes no codes, pairings or invitation checks: only asking again to join is left of enrolling', async () => {
+    for (const op of [
+      'enroll.invite.check',
+      'enroll.pair.request',
+      'enroll.screen.request',
+      'enroll.link.accept',
+    ])
+      expect(await bo.c.request(op, {}), op).toMatchObject({ t: 'error', code: 'unknown_op' });
+    expect(
+      await bo.c.request('conversations.setNotify', {
+        params: { burrow: 'burrow-hq', conversationId: channelId },
+        body: { notify: 'all' },
+      }),
+    ).toMatchObject({ t: 'error', code: 'unknown_op' });
+  });
+
+  it('keeps every device to the enrollment budget, enrolled or not', async () => {
+    const device = await m.client(await m.enroll(IDS.mara));
+    let last: unknown;
+    for (let i = 0; i < 21; i++) last = await device.request('enroll.pair.status', {});
+    expect(last).toMatchObject({ t: 'error', code: 'rate_limited' });
+  });
+
+  it('changes their own name without a Chat or a welcome of their own, and hears it on their own topic', async () => {
+    bo.c.send({ t: 'subscribe', sub: 'mine', topics: [topics.me(bo.principalId)] });
+    await bo.c.waitFor((x) => x.t === 'subscribed');
+    expect(await bo.c.request('me.updateProfile', { body: { name: 'Bo Visser' } })).toMatchObject({
+      t: 'result',
+    });
+    await bo.c.waitFor(
+      (x) =>
+        x.t === 'event' &&
+        (x as unknown as { event: { type: string; person?: { id: string; name: string } } }).event.person
+          ?.name === 'Bo Visser',
+    );
+    await m.t.services.background.settle();
+    const rooms = await m.t.services.db
+      .select({ id: conversations.id })
+      .from(conversations)
+      .where(eq(conversations.dmPersonId, bo.principalId));
+    expect(rooms).toEqual([]);
+    const said = await m.t.services.db
+      .select({ id: messages.id })
+      .from(messages)
+      .innerJoin(conversations, eq(conversations.id, messages.conversationId))
+      .where(eq(conversations.dmPersonId, bo.principalId));
+    expect(said).toEqual([]);
+    bo.c.send({ t: 'unsubscribe', sub: 'mine' });
+  });
+
+  it('judges an invitation under the members’ lock: one that ran out while it waited is refused', async () => {
+    const secret = await invite('Lou');
+    const db = m.t.services.db;
+    let release = () => {};
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    let locked = () => {};
+    const isLocked = new Promise<void>((r) => {
+      locked = r;
+    });
+    const holder = db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('whombat/members'))`);
+      locked();
+      await held;
+    });
+    await isLocked;
+    const joining = join(secret, 'Lou');
+    // The join waits for the lock (this database's advisory locks only: the server may hold others').
+    await expect
+      .poll(async () => {
+        const rows = await db.execute<{ n: number }>(
+          sql`select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())`,
+        );
+        return rows[0]?.n ?? 0;
+      })
+      .toBeGreaterThan(0);
+    await db
+      .update(memberInvites)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(memberInvites.name, 'Lou'));
+    release();
+    await holder;
+    expect((await joining).answer).toMatchObject({ t: 'error', details: { code: 'invite_expired' } });
+  });
+});
+
+describe('while the release the box would go back to doesn’t know members', () => {
+  /** A gate as on a box updated from a release with `schema`: production, with a release to go back to. */
+  const gateFor = (schema: string) => {
+    const gate = new NewerAutomationsGate(
+      { NODE_ENV: 'production', WHOMBAT_RELEASE_ID: 'rel-now' },
+      async () => true,
+      async () => schema,
+    );
+    gate.follow(() => ({
+      state: 'Healthy',
+      current: 'rel-now',
+      candidate: null,
+      lastCheckedAt: null,
+      deferredReason: null,
+      failure: null,
+      lastUpdate: { release: 'rel-now', from: 'rel-before', at: new Date().toISOString() },
+    }));
+    return gate;
+  };
+
+  it('nobody is invited and nobody joins, so going back never lets a member in as the owner', async () => {
+    const secret = await invite('Cas');
+    const opened = m.t.services.newerAutomations;
+    m.t.services.newerAutomations = gateFor('0049_update_notes');
+    try {
+      const refused = (await owner.request('members.invite', {
+        name: 'Dee',
+        access: 'ask',
+      })) as unknown as Err;
+      expect(refused).toMatchObject({ t: 'error', details: { code: 'members_later' } });
+      expect((refused as unknown as { message: string }).message).toBe(MEMBERS_LATER);
+      const joined = await join(secret, 'Cas');
+      expect(joined.answer).toMatchObject({ t: 'error', details: { code: 'members_later' } });
+      const [row] = await m.t.services.db.select().from(memberInvites).where(eq(memberInvites.name, 'Cas'));
+      expect(row?.usedAt).toBeNull();
+      // The next release, whose way back knows members, lets them in.
+      m.t.services.newerAutomations = gateFor(MEMBERS_SCHEMA);
+      expect((await join(secret, 'Cas')).answer).toMatchObject({ t: 'result' });
+    } finally {
+      m.t.services.newerAutomations = opened;
+    }
+  });
+});
+
+describe('an owner’s app from before channels', () => {
+  let older: TestSessionClient;
+  let root: string;
+
+  beforeAll(async () => {
+    older = await m.client(await m.enroll(IDS.mara), { minor: 23 });
+    root = await post(channelId, IDS.mara, 'For everyone');
+  });
+
+  it('reads no channel, no message in one and no thread of one', async () => {
+    const params = { burrow: 'burrow-hq', conversationId: channelId };
+    expect(await older.request('messages.list', { params, query: {} })).toMatchObject({
+      t: 'error',
+      code: 'not_found',
+    });
+    expect(
+      await older.request('messages.get', { params: { burrow: 'burrow-hq', messageId: root } }),
+    ).toMatchObject({ t: 'error', code: 'not_found' });
+    expect(
+      await older.request('messages.thread', { params: { burrow: 'burrow-hq', messageId: root }, query: {} }),
+    ).toMatchObject({ t: 'error', code: 'not_found' });
+    expect(await older.request('conversations.get', { params })).toMatchObject({
+      t: 'error',
+      code: 'not_found',
+    });
+    // Today's app reads them, and the older one its own rooms as before.
+    expect(
+      await owner.request('messages.thread', { params: { burrow: 'burrow-hq', messageId: root }, query: {} }),
+    ).toMatchObject({ t: 'result' });
+    expect(
+      await older.request('messages.list', {
+        params: { burrow: 'burrow-hq', conversationId: IDS.dmDusty },
+        query: {},
+      }),
+    ).toMatchObject({ t: 'result' });
+  });
+
+  it('is sent nothing about a channel live', async () => {
+    older.send({
+      t: 'subscribe',
+      sub: 'old',
+      topics: [topics.me(IDS.mara), topics.conversation(channelId)],
+    });
+    await older.waitFor((x) => x.t === 'subscribed');
+    const at = new Date().toISOString();
+    const publish = (topic: string, event: unknown) =>
+      m.t.services.bus.publish({ topic, event: event as never, eventId: null, at, outboxId: null });
+    publish(topics.me(IDS.mara), {
+      type: 'conversation.unread',
+      conversationId: channelId,
+      unread: 1,
+      mentions: 0,
+    });
+    publish(topics.me(IDS.mara), { type: 'channels.changed', conversationId: channelId });
+    publish(topics.conversation(channelId), {
+      type: 'message.deleted',
+      conversationId: channelId,
+      messageId: 'msg_gone-3',
+    });
+    publish(topics.me(IDS.mara), {
+      type: 'conversation.unread',
+      conversationId: IDS.dmDusty,
+      unread: 3,
+      mentions: 0,
+    });
+    await m.runtime.events.flushed();
+    await older.waitFor(
+      (x) =>
+        x.t === 'event' &&
+        (x as unknown as { event: { conversationId?: string } }).event.conversationId === IDS.dmDusty,
+    );
+    const got = older.received
+      .filter((x) => x.t === 'event')
+      .map((x) => (x as unknown as { event: { conversationId?: string } }).event.conversationId);
+    expect(got).not.toContain(channelId);
+    older.send({ t: 'unsubscribe', sub: 'old' });
+  });
+
+  it('a device that joins by an invitation on an app from before members is told to update and closed', async () => {
+    const secret = await invite('Fay');
+    const c = await m.client(testIdentity(), { minor: 23 });
+    expect(
+      await c.request('enroll.invite.accept', {
+        secret,
+        name: 'Fay',
+        endpoint: { label: 'Fay’s phone', platform: 'web' },
+      }),
+    ).toMatchObject({ t: 'result' });
+    c.send({ t: 'request', id: c.newId(), op: 'health.get', input: {}, deadlineMs: 30_000 });
+    expect(await c.closed).toBe('protocol_error');
+    expect(c.received).toContainEqual(
+      expect.objectContaining({
+        t: 'error',
+        code: 'unsupported_version',
+        details: expect.objectContaining({ code: 'client_below_security_floor' }),
+      }),
+    );
   });
 });
