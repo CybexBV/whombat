@@ -36,6 +36,7 @@ import type { DotTone } from '../../components/StatusDot';
 import type { TagTone } from '../../components/Tag';
 import { VAULT_COPY, VAULT_SSH_FIELD_TEXT } from '../../i18n/clientWords';
 import { TEMPLATE_AUTHS } from './copy';
+import { liveText } from '../../i18n/live';
 
 /** The status dot of an entry: reached, failing, or not checked yet (VT-70). */
 export const CHECK_TONES: Record<VaultCheckStatus, DotTone> = {
@@ -45,11 +46,14 @@ export const CHECK_TONES: Record<VaultCheckStatus, DotTone> = {
 };
 
 /** What the dot says to a screen reader. */
-export const CHECK_LABELS: Record<VaultCheckStatus, string> = {
-  reached: 'Reached',
-  failing: 'Failing',
-  unchecked: VAULT_COPY.notChecked,
-};
+export const CHECK_LABELS: Readonly<Record<VaultCheckStatus, string>> = liveText(
+  { reached: 'appText.vaultCheck.reached', failing: 'appText.vaultCheck.failing' },
+  {
+    get unchecked() {
+      return VAULT_COPY.notChecked;
+    },
+  },
+);
 
 /** A RECENT USE row's outcome color. */
 export const OUTCOME_TONES: Record<VaultUseOutcome, TagTone> = {

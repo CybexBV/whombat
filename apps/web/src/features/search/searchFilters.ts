@@ -4,6 +4,7 @@
  * offers Any time, Today, Last 7 days, Last 30 days and Custom dates; the URL holds only the four values.
  */
 import { ConversationId, dayKey, Handle, IsoDate, type Principal } from '@whombat/core';
+import { liveText } from '../../i18n/live';
 
 export interface SearchFilterValues {
   from?: string;
@@ -35,13 +36,13 @@ export type DatePreset = 'any' | 'today' | 'week' | 'month' | 'custom';
 
 export const DATE_PRESETS: readonly DatePreset[] = ['any', 'today', 'week', 'month', 'custom'];
 
-export const DATE_PRESET_LABELS: Record<DatePreset, string> = {
-  any: 'Any time',
-  today: 'Today',
-  week: 'Last 7 days',
-  month: 'Last 30 days',
-  custom: 'Custom dates',
-};
+export const DATE_PRESET_LABELS: Readonly<Record<DatePreset, string>> = liveText({
+  any: 'appText.datePreset.any',
+  today: 'appText.datePreset.today',
+  week: 'appText.datePreset.week',
+  month: 'appText.datePreset.month',
+  custom: 'appText.datePreset.custom',
+});
 
 /** `2026-09-23` plus `n` days (negative goes back), by the calendar. */
 export function addDays(day: string, n: number): string {

@@ -4,8 +4,9 @@ import { cx } from '../../components/cx';
 import { useWebI18n } from '../../i18n/provider';
 import styles from './Card.module.css';
 import review from './ReviewCard.module.css';
+import { liveText } from '../../i18n/live';
 
-const LINE_LABEL = { add: 'Added', del: 'Removed', context: '' } as const;
+const LINE_LABEL = liveText({ add: 'appText.diff.added', del: 'appText.diff.removed' }, { context: '' });
 
 export interface ReviewCardProps {
   card: ReviewCardData;

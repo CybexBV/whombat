@@ -5,14 +5,17 @@ import { Button } from '../components/Button';
 import { Icon } from '../components/Icon';
 import styles from './NotificationsOffer.module.css';
 import { useWebPush } from './useWebPush';
+import { liveT, liveText } from '../i18n/live';
 
 /** The Chat's one question about notifications, in words a person reads in a glance. */
-export const NOTIFICATIONS_OFFER_TEXT = {
-  title: (agent: string) => `Get a ping when ${agent} needs you?`,
-  line: 'Only for things that need you, like an approval or a backup that failed. You can change this in Settings.',
-  turnOn: 'Turn on',
-  notNow: 'Not now',
-} as const;
+export const NOTIFICATIONS_OFFER_TEXT = liveText(
+  {
+    line: 'appText.notificationsOffer.line',
+    turnOn: 'appText.notificationsOffer.turnOn',
+    notNow: 'appText.notificationsOffer.notNow',
+  },
+  { title: (agent: string) => liveT('appText.notificationsOffer.title', { agent }) },
+);
 
 /**
  * Asks once, in the Chat, where this browser has never asked about notifications: one reason, Turn on (the browser's

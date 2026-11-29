@@ -13,15 +13,16 @@ import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
 import { currentLocale } from '../../i18n/provider';
 import headerStyles from '../messaging/ConversationHeader.module.css';
+import { liveText } from '../../i18n/live';
 
 export const NOTIFY_LEVELS: readonly NotifyLevel[] = ['all', 'mentions', 'none'];
 
 /** The line under each choice in the bell's menu (AP-469). */
-export const NOTIFY_LEVEL_HINTS: Record<NotifyLevel, string> = {
-  all: 'Every new message',
-  mentions: '@you, @channel, @here and your threads',
-  none: 'Only what needs you',
-};
+export const NOTIFY_LEVEL_HINTS: Readonly<Record<NotifyLevel, string>> = liveText({
+  all: 'appText.notifyHint.all',
+  mentions: 'appText.notifyHint.mentions',
+  none: 'appText.notifyHint.none',
+});
 
 const NOTIFY_ICONS: Record<NotifyLevel, LucideIcon> = { all: BellRing, mentions: Bell, none: BellOff };
 

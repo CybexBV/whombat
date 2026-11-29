@@ -12,6 +12,7 @@ import { useWebI18n } from '../../i18n/provider';
 import { renderToken, useHighlighted } from '../messaging/CodeBlock';
 import styles from './FileView.module.css';
 import { changeStarts, gutterDigits, languageOf, neighbours, splitTokenLines } from './fileView';
+import { liveText } from '../../i18n/live';
 
 export interface FileViewProps {
   burrow: string;
@@ -204,11 +205,10 @@ function FileStep({
 }
 
 const MARKS: Record<PrFileLine['kind'], string> = { context: ' ', add: '+', del: '−' };
-const KIND_LABEL: Record<PrFileLine['kind'], string | undefined> = {
-  context: undefined,
-  add: 'Added',
-  del: 'Removed',
-};
+const KIND_LABEL: Readonly<Record<PrFileLine['kind'], string | undefined>> = liveText(
+  { add: 'appText.diff.added', del: 'appText.diff.removed' },
+  { context: undefined },
+);
 
 type EditorRef = RefObject<HTMLElement | null>;
 

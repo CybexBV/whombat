@@ -19,6 +19,7 @@ import {
   type RunStep,
 } from '@whombat/core';
 import { currentLocale } from '../../i18n/provider';
+import { liveText } from '../../i18n/live';
 
 /** Why a live run needs a person (CT-197, AP-597), and the controls a run offers (AP-711): shared with the phone. */
 export { type RunControls, runAttention, runControls } from '@whombat/client';
@@ -167,14 +168,14 @@ export interface StepView {
   stateLabel: string;
 }
 
-const STEP_LABELS: Record<StepMarker, string> = {
-  done: 'Done',
-  active: 'In progress',
-  paused: 'Paused',
-  stopped: 'Stopped',
-  queued: 'Queued',
-  failed: 'Failed',
-};
+const STEP_LABELS: Readonly<Record<StepMarker, string>> = liveText({
+  done: 'appText.runStep.done',
+  active: 'appText.runStep.active',
+  paused: 'appText.runStep.paused',
+  stopped: 'appText.runStep.stopped',
+  queued: 'appText.runStep.queued',
+  failed: 'appText.runStep.failed',
+});
 
 function marker(step: RunStep, status: RunStatus): StepMarker {
   if (step.state !== 'active') return step.state;

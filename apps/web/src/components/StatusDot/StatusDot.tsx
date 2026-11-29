@@ -1,18 +1,19 @@
 import type { HTMLAttributes, ReactNode } from 'react';
 import { cx } from '../cx';
 import styles from './StatusDot.module.css';
+import { liveText } from '../../i18n/live';
 
 /** Agent statuses plus a person's online presence. */
 export type DotStatus = 'working' | 'waiting' | 'idle' | 'online';
 /** Theme tones for non-agent states (checks, branch state, approvals). */
 export type DotTone = 'ok' | 'warn' | 'bad' | 'mut' | 'brand';
 
-export const STATUS_LABELS: Record<DotStatus, string> = {
-  working: 'Working',
-  waiting: 'Waiting',
-  idle: 'Idle',
-  online: 'Online',
-};
+export const STATUS_LABELS: Readonly<Record<DotStatus, string>> = liveText({
+  working: 'appText.dot.working',
+  waiting: 'appText.dot.waiting',
+  idle: 'appText.dot.idle',
+  online: 'appText.dot.online',
+});
 
 const STATUS_VAR: Record<DotStatus, string> = {
   working: 'var(--status-working)',

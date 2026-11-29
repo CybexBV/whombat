@@ -20,7 +20,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { type DotTone, StatusDot } from '../../components/StatusDot';
 import { useToast } from '../../components/Toast';
-import { liveT } from '../../i18n/live';
+import { liveT, liveText } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import styles from './Card.module.css';
 import guide from './GuideCard.module.css';
@@ -452,12 +452,12 @@ function LinksBlock({ block }: { block: GuideLinksBlock }) {
 }
 
 const STATUS_TONE: Record<GuideStatusState, DotTone> = { ok: 'ok', warn: 'warn', bad: 'bad', mut: 'mut' };
-const STATUS_WORD: Record<GuideStatusState, string> = {
-  ok: 'Working',
-  warn: 'Needs attention',
-  bad: 'Not working',
-  mut: 'Not checked',
-};
+const STATUS_WORD: Readonly<Record<GuideStatusState, string>> = liveText({
+  ok: 'appText.guideStatus.ok',
+  warn: 'appText.guideStatus.warn',
+  bad: 'appText.guideStatus.bad',
+  mut: 'appText.guideStatus.mut',
+});
 
 function StatusBlock({
   block,

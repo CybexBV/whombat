@@ -7,17 +7,22 @@ import { CLIENT_NAMES, CLIENT_PROVIDERS, type ClientsList } from '@whombat/clien
 import type { AgentSetupStatus, ClientStatus, LiveProvider } from '@whombat/core/domain';
 import { engineProblemCopy } from '@whombat/core/text';
 import { currentLocale } from '../../i18n/provider';
+import { liveT, liveText } from '../../i18n/live';
 
-export const YOUR_AI_TEXT = {
-  /** The one sentence over the sign-ins (AP-1780), with the assistant's name. */
-  help: (name: string) => `${name} works on your own sign-in.`,
-  /** The same while the burrow's AI gateway carries a provider's turns (AIG-07): “Claude Code goes through Fusebox”. */
-  helpGateway: (name: string, through: string) => `${name} works on your own sign-in (${through}).`,
-  /** The folded area's name (AP-1786). */
-  fold: 'On this Whombat',
-  details: 'Details',
-  hideDetails: 'Hide details',
-} as const;
+export const YOUR_AI_TEXT = liveText(
+  {
+    /** The folded area's name (AP-1786). */
+    fold: 'appText.yourAi.fold',
+    details: 'appText.yourAi.details',
+    hideDetails: 'appText.yourAi.hideDetails',
+  },
+  {
+    /** The one sentence over the sign-ins (AP-1780), with the assistant's name. */
+    help: (name: string) => liveT('appText.yourAi.help', { name }),
+    /** The same while the burrow's AI gateway carries a provider's turns (AIG-07): “Claude Code goes through Fusebox”. */
+    helpGateway: (name: string, through: string) => liveT('appText.yourAi.helpGateway', { name, through }),
+  },
+);
 
 /** The line that stands for the folded area: what it says, its dot, and whether it opens by itself. */
 export interface FoldSummary {

@@ -24,11 +24,15 @@ import styles from '../settings/SettingsScreen.module.css';
 import { useWhombatVersions, versionLine } from '../settings/version';
 import m from './Machine.module.css';
 import { useMachineHere } from './useMachine';
+import { liveText } from '../../i18n/live';
 
 const T = HARDWARE_TEXT;
 
 /** The fold over every part and its driver. */
-export const HARDWARE_PARTS_TEXT = { show: 'Show every part', hide: 'Hide the parts' } as const;
+export const HARDWARE_PARTS_TEXT = liveText({
+  show: 'appText.hardwareParts.show',
+  hide: 'appText.hardwareParts.hide',
+});
 
 type Read = { hardware: HostHardware } | { failed: true } | null;
 

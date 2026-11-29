@@ -19,11 +19,12 @@ import type { Message } from '@whombat/core';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Button } from '../../components/Button';
 import styles from './MessageList.module.css';
+import { liveText } from '../../i18n/live';
 
-export const DELIVERY_TEXT = {
-  checkAgain: 'Check again',
-  sendAgain: 'Send again',
-} as const;
+export const DELIVERY_TEXT = liveText({
+  checkAgain: 'appText.delivery.checkAgain',
+  sendAgain: 'appText.delivery.sendAgain',
+});
 
 function useCommand(tracker: CommandTracker | null, requestId: string): TrackedCommand | undefined {
   return useSyncExternalStore(
