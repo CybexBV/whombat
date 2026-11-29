@@ -30,7 +30,7 @@ export const ID_PREFIXES = {
   // Web sessions and API tokens of the HTTP sign-in (gone in 1.0, CT-1270): the prefixes stay taken.
   session: 'ses',
   token: 'tok',
-  // Burrow invites (gone in 3.0, CT-1505): the prefix stays taken.
+  // An invitation to join a Whombat as a member (Whombat members-channels.md); burrow invites had it until 3.0.
   invite: 'inv',
   answer: 'ans',
   runner: 'rnr',
@@ -187,6 +187,9 @@ export const PullRequestId = idSchema('pr');
 export const NotificationId = idSchema('ntf');
 export const DeviceId = idSchema('dev');
 export const AnswerId = idSchema('ans');
+/** An invitation to join the Whombat as a member (Whombat members-channels.md). */
+export const InviteId = idSchema('inv');
+export type InviteId = z.infer<typeof InviteId>;
 export const RunnerId = idSchema('rnr');
 /** A website the agent keeps signed in between its turns (Whombat kept-sites.md KS-01). */
 export const KeptSiteId = idSchema('kst');

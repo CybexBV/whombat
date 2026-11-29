@@ -3,6 +3,7 @@ import { LocaleTag } from '../i18n/schema.js';
 import { AccountId, BurrowId, PrincipalId } from '../ids.js';
 import { Email, Timestamp } from './common.js';
 import { AssistantPreferences } from './guides.js';
+import { MemberAccess, PersonRole } from './members.js';
 import { NotificationPreferences } from './notify.js';
 
 /**
@@ -20,12 +21,18 @@ export const Account = z.object({
 });
 export type Account = z.infer<typeof Account>;
 
-/** The Whombat's burrow and the person's principal in it, for the post-login redirect. */
+/**
+ * The Whombat's burrow and the person's principal in it, for the post-login redirect. `role` (session minor 24; Whombat
+ * members-channels.md): the owner or a member the owner invited; absent from an older Whombat, which has only its owner.
+ * `access`: a member's, what they may do with the assistant; absent for the owner.
+ */
 export const Membership = z.object({
   burrowId: BurrowId,
   burrowSlug: z.string(),
   burrowName: z.string(),
   principalId: PrincipalId,
+  role: PersonRole.optional(),
+  access: MemberAccess.optional(),
 });
 export type Membership = z.infer<typeof Membership>;
 

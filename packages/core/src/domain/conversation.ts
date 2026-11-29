@@ -9,9 +9,11 @@ import { ConversationLink, LinkRef } from './links.js';
 
 /**
  * `dm`: a person's own room with the agent — their Chat, their Feedback room or a task chat, private to them (Whombat
- * one-agent.md OA-04); `branch`: a pull request's room. There are no channels and no conversations between people.
+ * one-agent.md OA-04); `branch`: a pull request's room; `channel` (session minor 24): a room the owner made that every
+ * person on the Whombat shares, threaded like Chat (Whombat members-channels.md). An app before minor 24 is never sent
+ * one.
  */
-export const ConversationKind = z.enum(['dm', 'branch']);
+export const ConversationKind = z.enum(['dm', 'branch', 'channel']);
 export type ConversationKind = z.infer<typeof ConversationKind>;
 
 /**
@@ -22,7 +24,10 @@ export type ConversationKind = z.infer<typeof ConversationKind>;
 export const NotifyLevel = z.enum(['all', 'mentions', 'none']);
 export type NotifyLevel = z.infer<typeof NotifyLevel>;
 
-/** The level a conversation has until the person picks one: `dm` → `all`, branch rooms → `mentions`. */
+/**
+ * The level a conversation has until the person picks one: `dm` → `all`, branch rooms and channels → `mentions` (in a
+ * channel that is mentions and replies in threads the person wrote in).
+ */
 export function defaultNotifyLevel(kind: ConversationKind): NotifyLevel {
   return kind === 'dm' ? 'all' : 'mentions';
 }
