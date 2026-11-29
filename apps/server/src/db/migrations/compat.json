@@ -309,6 +309,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Dusty tells you what an update brought (docs/decisions/update-notes.md): one new table, update_notes (one row per update the person is told about), and one nullable jsonb column on runtime_releases (runs, what the box ran with each release). The release before it reads and writes past them; a note it left being written is told in plain words when this release runs again."
+    },
+    "0050_members_channels": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Members and channels (docs/decisions/members-channels.md): a new table member_invites (the owner's one-time invitations, only the secret's hash), three nullable columns on principals (member_access, member_removed_at, invited_by_id), one nullable column on conversations (assistant_listens, a channel's setting) and two on dispatches (asked_by_id, and capped, false by default). The release before it reads and writes past them: it never makes a channel or a member, and its turns are uncapped."
     }
   }
 }

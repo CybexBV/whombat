@@ -351,6 +351,13 @@
       "when": 1795938978298,
       "tag": "0049_update_notes",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1795985992131,
+      "tag": "0050_members_channels",
+      "breakpoints": true
     }
   ]
 }

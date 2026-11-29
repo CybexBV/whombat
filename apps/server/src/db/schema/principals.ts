@@ -8,6 +8,7 @@ import type {
   AgentRuntime,
   AgentStatus,
   KeyScope,
+  MemberAccess,
   PrincipalKind,
   Tier,
 } from '@whombat/core';
@@ -64,6 +65,15 @@ export const principals = pgTable(
       onDelete: 'set null',
     }),
     avatarUrl: text('avatar_url'),
+    /**
+     * A member the owner invited (Whombat members-channels.md): what they may do with the assistant (`talk`, `ask`,
+     * `work`). Null for the owner, and for people on a box from before members, who stay history.
+     */
+    memberAccess: text('member_access').$type<MemberAccess>(),
+    /** When the owner removed the member: their devices were signed out then, and their messages keep their name. */
+    memberRemovedAt: ts('member_removed_at'),
+    /** Who invited the member: the owner. */
+    invitedById: text('invited_by_id'),
 
     // The agent
     /**
@@ -93,6 +103,35 @@ export const principals = pgTable(
     index('principals_account_lookup_idx').on(t.accountId),
     uniqueIndex('principals_agent_idx').on(t.burrowId).where(sql`${t.kind} = 'agent'`),
   ],
+);
+
+/**
+ * The owner's invitations to join the Whombat as a member (Whombat members-channels.md): a one-time link good for a
+ * week. Only the secret's hash is kept; an invitation is used, withdrawn or expired once and stays as history.
+ */
+export const memberInvites = pgTable(
+  'member_invites',
+  {
+    /** `inv_…`. */
+    id: text('id').primaryKey(),
+    burrowId: text('burrow_id')
+      .notNull()
+      .references(() => burrows.id, { onDelete: 'cascade' }),
+    /** The name the owner gave it, offered to the person as theirs. */
+    name: text('name').notNull(),
+    /** What the new member may do with the assistant. */
+    access: text('access').$type<MemberAccess>().notNull(),
+    /** sha256 of the link's secret, hex. */
+    secretHash: text('secret_hash').notNull().unique(),
+    createdById: text('created_by_id').notNull(),
+    createdAt: ts('created_at').notNull(),
+    expiresAt: ts('expires_at').notNull(),
+    usedAt: ts('used_at'),
+    /** The member it let in. */
+    usedByPrincipalId: text('used_by_principal_id'),
+    withdrawnAt: ts('withdrawn_at'),
+  },
+  (t) => [index('member_invites_burrow_idx').on(t.burrowId)],
 );
 
 /** `principals.model_fallback`: the profile's `AgentModelFallback` and the tool's own words. */

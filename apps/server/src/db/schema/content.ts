@@ -157,6 +157,16 @@ export const dispatches = pgTable(
      * null for work for nobody. Set when the dispatch is queued (`enqueueDispatches`).
      */
     onBehalfOfAccountId: text('on_behalf_of_account_id'),
+    /**
+     * The person whose message woke the turn (Whombat members-channels.md): the owner or a member in a channel. The turn
+     * is still the owner's (`on_behalf_of_account_id`); its prompt names who asked. Null: the owner, or no one.
+     */
+    askedById: text('asked_by_id'),
+    /**
+     * Asked by a member who may only ask: every key the assistant holds counts as Ask me first, so any change waits for
+     * the owner's yes. What such a turn queues stays capped.
+     */
+    capped: boolean('capped').notNull().default(false),
     /** The plan step this turn was asked to do (work-supervision WS-04); a run it starts is linked to the step. */
     planId: text('plan_id'),
     planStepId: text('plan_step_id'),
