@@ -381,6 +381,7 @@ whombat-app's and whombat-contracts' own decision files, from before they moved 
 - `ci-selection.md` — PR unit-test dependency selection, exact base validation and conservative full-suite fallbacks.
 - `runtime-ci.md` — the runtime check's CLI and Hermes plugin phases, deleted review-shot specs, pinned-CLI test isolation, node on a development host's commands PATH.
 - `polish-ci.md`, `post-merge-regressions.md` — flaky tests and regressions traced to their cause.
+- `tidy-ci.md` — the tidy-up of 2026-11-29: `pnpm check` on a laptop, which pull requests run which public CI jobs, the server's Postgres tests in public CI, the box journeys in the app job, the update-after-migration VM test's baseline, tests that pass only on their retry.
 - `ci-app-journeys.md` — the `app` job's browser journeys: a bundled build instead of the dev server, own output folders, the real chat smoke test.
 - `public-copy.md` — working in public: the public root commit, what is public and what lives in whombat-ops, the guard list, public CI, pull requests, commit identity.
 - `refactor-runtime-docs.md` — runtime documentation after the repository split (*in part*).

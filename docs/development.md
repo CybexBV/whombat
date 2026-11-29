@@ -44,7 +44,7 @@ pnpm install --frozen-lockfile
 cp .env.example .env
 docker compose up -d              # Postgres :55432, Mailpit SMTP :51025 / UI :58025
 pnpm build:web                    # the page the box serves (apps/web/dist)
-WHOMBAT_EDITION=community pnpm dev
+pnpm dev
 ```
 
 The server logs `Open http://localhost:…/ to use this Whombat in a browser here.` and a claim code: open the link,
@@ -65,6 +65,9 @@ pnpm db:seed                      # the mock world, in your own database only
 pnpm dev:ask "What is Dusty working on?"   # in another shell: ask the agent in the first owner's Chat
 pnpm dev:web                      # the web app with hot reload at :5180, against a running `pnpm dev`
 ```
+
+`pnpm check` fits a machine with 16 GB of memory: it type-checks two packages at a time. On a bigger one,
+`TYPECHECK_JOBS=16 pnpm check` checks more at once.
 
 The apps: [docs/app/README.md](app/README.md) and [apps/mobile/README.md](../apps/mobile/README.md).
 

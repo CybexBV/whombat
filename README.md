@@ -179,7 +179,7 @@ pnpm install --frozen-lockfile
 cp .env.example .env
 docker compose up -d              # Postgres and Mailpit
 pnpm build:web
-WHOMBAT_EDITION=community pnpm dev
+pnpm dev
 ```
 
 The server prints an address and a claim code: open it, claim the box and you're in. It needs Linux (the assistant's

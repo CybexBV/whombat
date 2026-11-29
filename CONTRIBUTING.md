@@ -42,15 +42,15 @@ pnpm install --frozen-lockfile
 cp .env.example .env
 docker compose up -d
 pnpm build:web
-WHOMBAT_EDITION=community pnpm dev
+pnpm dev
 ```
 
 While you work, run `pnpm lint`, `pnpm typecheck` and the test file you are changing (`pnpm exec vitest run <file>`).
-Before a pull request, run `pnpm check`. With its defaults it type-checks every package at once, which needs more than
-20 GB of memory; on a laptop run it the way public CI does:
+Before a pull request, run `pnpm check`. It type-checks two packages at a time, so it fits a laptop with 16 GB of
+memory. On a bigger machine let it check more at once:
 
 ```sh
-CHECK_JOBS=1 TYPECHECK_JOBS=2 pnpm check
+TYPECHECK_JOBS=16 pnpm check
 ```
 
 A change in `appliance/` or `hosts/` also runs that folder's own tests (`appliance/AGENTS.md`, `hosts/AGENTS.md`).
