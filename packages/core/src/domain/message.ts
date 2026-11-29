@@ -132,6 +132,31 @@ export const SUGGESTION_MAX = 80;
 /** One quick reply: the words the reader sends when they tap it (“Archive the two promos”). */
 export const Suggestion = z.string().trim().min(1).max(SUGGESTION_MAX);
 
+/**
+ * What may follow a question mark at the very end of a message: spaces, closing quotes and brackets, Markdown's
+ * emphasis marks and an emoji or two (by their code point ranges: older phone engines lack the emoji property).
+ */
+const AFTER_QUESTION = /[?？](?:[\s"”’'»)\]*_~`\u{2600}-\u{27BF}\u{1F300}-\u{1FAFF}]|\u{FE0F}|\u{200D})*$/u;
+
+/** Whether a message's words end by asking: their last sentence ends with a question mark. */
+export function endsWithQuestion(text: string): boolean {
+  return AFTER_QUESTION.test(text.trim());
+}
+
+/**
+ * Whether an agent's post asks the person something (docs/decisions/dusty-replies.md): its own `asks` when it says,
+ * else quick replies under words that end with a question. Buttons under a statement (“Undo”, “Stop checking”) offer
+ * a next step and wait for nobody.
+ */
+export function agentPostAsks(post: {
+  text: string;
+  suggestions: readonly string[];
+  asks?: boolean | undefined;
+}): boolean {
+  if (post.asks !== undefined) return post.asks;
+  return post.suggestions.length > 0 && endsWithQuestion(post.text);
+}
+
 /** Longest note an agent leaves about what its short reply left out (`MessageMore.hint`). */
 export const MORE_HINT_MAX = 200;
 
@@ -306,6 +331,16 @@ export const Message = z.object({
    * Absent or null on every other message.
    */
   jobResult: JobResult.nullable().optional(),
+  /**
+   * The agent's answer to “More detail” on its short reply (a turn of trigger `expand` posted it): clients show it
+   * whole, never folded under “Show more” (Whombat reply-fold.md). Absent on every other message.
+   */
+  detail: z.boolean().optional(),
+  /**
+   * The agent's message asks the person something and waits for the answer (Whombat dusty-replies.md): clients never
+   * fold it under “Show more”, so the question shows. Absent on every other message.
+   */
+  asks: z.boolean().optional(),
 });
 export type Message = z.infer<typeof Message>;
 
@@ -415,6 +450,23 @@ export function canAskForMore(
 ): boolean {
   if (!message.more || message.more.requestedAt || author?.kind !== 'agent') return false;
   return viewer?.kind === 'person' && viewer.id !== message.authorId;
+}
+
+/**
+ * Whether a message's text may fold under “Show more” for this viewer (Whombat reply-fold.md): an agent's message, not
+ * the viewer's own, not a deleted one, a job's result (laid out as its report), an answer to “More detail” (the
+ * person asked for all of it), one with quick replies (its question, usually last, would fold away from its
+ * buttons) or one that asks the person something (`asks`), wherever its question stands. Whether it is long enough is the text's to say (`foldLead`); words that end with a question never fold
+ * either (`replyFoldLead`).
+ */
+export function mayFoldMessage(
+  message: Pick<Message, 'authorId' | 'detail' | 'deletedAt' | 'jobResult' | 'suggestions' | 'asks'>,
+  author: { kind: 'person' | 'agent' | 'system' } | undefined,
+  viewerId: string | null | undefined,
+): boolean {
+  if (author?.kind !== 'agent' || message.authorId === viewerId) return false;
+  if (message.suggestions.length || message.asks) return false;
+  return !message.detail && !message.deletedAt && !message.jobResult;
 }
 
 /**

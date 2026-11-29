@@ -15,7 +15,7 @@ decision gets a row in the section it belongs to.
 |---|---|
 | OP-01…OP-03 | A Whombat is one person's device: nobody else signs in, and outsiders only send things in. (`one-person.md`) |
 | OA-01…OA-07 | Exactly one agent, made with the Whombat and never hired or removed; it never wakes itself. (`one-agent.md`) |
-| OA-08, AV-01…AV-10 | The person chooses the agent's name and way of talking; the picture is always Dusty. (`one-agent.md`, `agent-voices.md`, `painted-dusty.md`) |
+| OA-08, AV-01…AV-13 | The person chooses the agent's name and way of talking; the picture is always Dusty. (`one-agent.md`, `agent-voices.md`, `painted-dusty.md`) |
 | OP-17 | Outsiders' turns run apart in Hermes's `_feedback` profile and never reach the person's things. (`one-person.md`) |
 | OT-01…OT-27 | Outsiders' turns are deny by default: a short list of tools, their own thread, one at a time. (`outsiders-turns.md`) |
 | OP-18 | No licence or plan on the box; the cloud sells only Whombat Link. (`whombat-link.md`, `one-environment.md`) |
@@ -25,6 +25,7 @@ decision gets a row in the section it belongs to.
 | LNK-59…LNK-77, LNK-79 | A box is claimed on its own pages with its letters as proof, and nothing about the person is logged. (`whombat-link.md`) |
 | LE-* | Email through Whombat Link is the owner's choice: an offline warning and notification emails as a count. (`link-email.md`) |
 | LNK-80…LNK-82, LNK-90…LNK-92 | After linking, the link page opens the new Whombat's claim by itself, in plain words. (`whombat-link.md`) |
+| LNK-93…LNK-96, LE-15 | Easy says only what Link gives, and keeping Link is one press away. (`whombat-link.md`, `link-email.md`) |
 | ENV-01…ENV-06, ENV-23 | One environment, production; people see Production and Beta, and Production moves only by `promote`. (`one-environment.md`) |
 | ENV-07…ENV-10, ENV-13, ENV-20, ENV-21 | Link is sold at €2.50 a month or €25 a year incl. VAT, first month free, in EU countries for now. (`one-environment.md`) |
 | ENV-11, ENV-12, ENV-14…ENV-16, ENV-22 | The installer and Settings → Reach ask Easy (Link) or Expert (Tailscale); app.whombat.com opens each Whombat. (`one-environment.md`) |
@@ -59,6 +60,7 @@ decision gets a row in the section it belongs to.
 | TC-01…TC-07 | Progress never replaces the answer: every turn delivers its final reply or fails visibly. (`turn-completion.md`) |
 | RCN-01…RCN-06 | Unfinished runs recover from durable state. (`run-reconciliation.md`) |
 | CNR-01…CNR-07, CNR-12…CNR-15, CW-01, CW-03…CW-05 | The agent replies short and gives more detail on request. (`concise-replies.md`) |
+| DR-01…DR-15 | A question with quick replies waits for its answer, and a person is answered in the language they wrote. (`dusty-replies.md`) |
 | C-08, HN-T01 | Invariants from the Buzz study: one turn per thread at a time, locked hash-chain appends, safe fetches. (`hermes-native.md`) |
 
 ## Writes, keys and the audit log
@@ -131,6 +133,7 @@ decision gets a row in the section it belongs to.
 | STL-01…STL-10 | One status sentence, true to the worst state. (`status-line.md`) |
 | NYL-01…NYL-04 | One Inbox list, split by who has to act, with one count. (`needs-you-list.md`) |
 | IBX-01…IBX-11 | The Inbox shows what needs the person in five groups, each row with its way forward. (`inbox.md`) |
+| IBX-12…IBX-23 | The Inbox lists only what the person can move forward; an item leaves when its cause is gone. (`inbox.md`) |
 | UIR-01…UIR-22 | One status scale and one look for every connection. (`ui-refresh-status.md`) |
 | UIR-30…UIR-43 | Inbox rows read title, description and “source · time”; only what isn't working is tinted and first. (`ui-refresh-inbox.md`) |
 | ACD-01…ACD-15 | One approval card, the same in the thread, its dialog, the Inbox and the phone. (`approval-card.md`) |
@@ -172,6 +175,7 @@ decision gets a row in the section it belongs to.
 | CA-04…CA-06 | **A command that needs a person’s yes says why**: the agent starts it with `# why: …`, no card is posted without one, and the card shows it under its title. (`chat-asks.md`) |
 | EC-32 | No link cards under messages, and the server fetches no pages for previews. (`essentials-conversations.md`) |
 | RM-01…RM-09 | **Message text is light Markdown**, parsed once in core and rendered alike on web and mobile; quick replies; the digest card. (`rich-messages.md`) |
+| RPF-01…RPF-11 | A long agent reply folds to its lead with “Show more”; nothing is cut from the message. (`reply-fold.md`) |
 | PRS-01…PRS-03 | Preview pages use only embedded assets; signing out of the box's page removes its key. (`preview-security.md`) |
 | VR-01…VR-12 | The agent shows what is easier seen than read as a page or a diagram in a message. (`visual-replies.md`) |
 | PG-19, PG-20 | **No upload limits but the disk's**: no hourly limit on uploads by default, and files are kept while the disk keeps a reserve free (5 %, at least 5 GiB) unless a fixed quota is set. (`page-sets.md`) |

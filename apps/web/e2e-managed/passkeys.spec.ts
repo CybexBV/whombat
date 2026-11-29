@@ -219,6 +219,25 @@ test('add a passkey in Devices, then a new device opens the Whombat with one tou
   ).toBeVisible();
 });
 
+test('a passkey sign-in on the subscription’s page comes back to it, as the email’s link does', async ({
+  page,
+}) => {
+  await setup(page);
+  await authenticator(page);
+  await noAutofill(page);
+  await page.goto(devices);
+  const section = page.getByRole('region', { name: 'PASSKEYS' });
+  await section.getByRole('button', { name: 'Set up my passkey', exact: true }).click();
+  await expect(page.getByText(/Your passkey (is ready|is saved)/).first()).toBeVisible();
+  await newDevice(page);
+  // Keep Whombat Link on a box opens the account site's subscription page, often signed out.
+  await page.goto('/account');
+  await expect(page.getByRole('heading', { name: 'Sign in to Whombat' })).toBeVisible();
+  await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
+  await expect(page.getByRole('heading', { name: 'Account' })).toBeVisible({ timeout: 20_000 });
+  await expect(page).toHaveURL(/\/account$/);
+});
+
 test('no passkey and backups waiting show one setup action; it sets up all three uses', async ({ page }) => {
   const c = await setup(page);
   await authenticator(page);
@@ -242,7 +261,11 @@ test('no passkey and backups waiting show one setup action; it sets up all three
   expect(
     (await fake<{ removed?: boolean }[]>(page, 'passkeys', c.device)).filter((key) => !key.removed),
   ).toHaveLength(1);
-  await page.goto(devices);
+  // Through the Settings list, not a reload: the fake box keeps its backups' passkey key in memory only.
+  await page
+    .getByRole('navigation', { name: 'Settings pages' })
+    .getByRole('link', { name: /^Sign-in and security/ })
+    .click();
   await expect(
     page.getByRole('region', { name: 'PASSKEYS' }).getByText('Passkey ready', { exact: true }),
   ).toBeVisible();

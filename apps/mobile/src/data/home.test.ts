@@ -8,6 +8,7 @@ import { serviceRowOpens } from './home';
 import {
   groupHeading,
   needsYouTabBadge,
+  phoneInboxList,
   phoneRowActions,
   phoneRowInline,
   phoneRowOpens,
@@ -144,8 +145,9 @@ describe('the Inbox tab (inbox.md; needs-you-list.md NYL-01…NYL-09)', () => {
     );
     expect(sheet.approval?.permission).toBe('Not supplied in this request');
     expect(sheet.approval?.tonight?.at).toMatch(/2026 at 03:00 · /);
-    // Settled with nothing in it shows no zero.
-    expect(groupHeading({ label: 'Settled', rows: [] })).toBe('Settled');
+    // Settled with nothing in it shows no zero; Needs you counts all of what needs the person.
+    expect(groupHeading({ label: 'Settled', count: 0 })).toBe('Settled');
+    expect(groupHeading({ label: 'Needs you', count: 312 })).toBe('Needs you · 312');
     // The 1Password guard's two answers both show under its row, equal, like an approval's.
     const gone: NeedsYouItem = {
       id: 'connection:con_1p',
@@ -178,6 +180,50 @@ describe('the Inbox tab (inbox.md; needs-you-list.md NYL-01…NYL-09)', () => {
     expect(guard?.answers.map((b) => b.label)).toEqual(['Remove them here too', 'Keep them here']);
     expect(guard?.lead).toBeNull();
     expect(guard?.more.map((b) => b.kind)).toEqual(['settle', 'talk', 'snooze']);
+  });
+
+  it('shows a question’s suggested answers under its row, Answer and the reminder in More', () => {
+    const asked: NeedsYouItem = {
+      id: 'question:msg_q',
+      ref: { kind: 'question', id: 'msg_q' },
+      kind: 'question',
+      severity: 'info',
+      group: 'you',
+      title: 'Shall I restart it tonight?',
+      body: '',
+      at: at('09:00'),
+      actions: [
+        {
+          id: 'answer',
+          label: 'Answer',
+          style: 'secondary',
+          kind: 'open',
+          href: '/chat/con_main?thread=msg_root',
+        },
+        { id: 'snooze', label: 'Remind me tomorrow', style: 'secondary', kind: 'snooze' },
+      ],
+      replies: { conversationId: 'con_main', threadRootId: 'msg_root', answers: ['Yes, tonight', 'Not now'] },
+    };
+    const inline = phoneRowInline(row(asked));
+    expect(inline?.answers.map((b) => b.label)).toEqual(['Yes, tonight', 'Not now']);
+    expect(inline?.lead).toBeNull();
+    expect(inline?.more.map((b) => b.kind)).toEqual(['action', 'snooze']);
+  });
+
+  it('says in Dutch how many more need the person than the list holds', () => {
+    const view = phoneInboxList(
+      { needsYou: [], needsYouList: [disk], summary: { needsYou: 3, working: 0, problems: 0 } },
+      { now: Date.parse(at('14:05')), timeZone: 'Europe/Amsterdam', assistant: 'Dusty' },
+      'nl',
+    );
+    expect(view.count).toBe(3);
+    expect(view.notShown).toContain('2');
+    expect(view.notShown).not.toBe(
+      needsYouListView(
+        { needsYou: [], needsYouList: [disk], summary: { needsYou: 3, working: 0, problems: 0 } },
+        { now: Date.parse(at('14:05')), timeZone: 'Europe/Amsterdam', assistant: 'Dusty' },
+      ).notShown,
+    );
   });
 
   it('swipes left to Settle (or Bring back) with More beside it; Dusty’s rows only More', () => {

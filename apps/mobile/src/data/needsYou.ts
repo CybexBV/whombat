@@ -225,6 +225,10 @@ export function phoneRowInline(
   // The 1Password guard's two answers are equal ways forward, like an approval's (Whombat onepassword-sync.md).
   if (shown.length > 1 && shown.every((b) => b.action?.kind === 'onepassword_removals'))
     return { answers: shown, lead: null, more };
+  // A question's suggested answers are equal ways forward too; opening its thread to answer otherwise is in More.
+  const replies = shown.filter((b) => b.kind === 'reply');
+  if (replies.length)
+    return { answers: replies, lead: null, more: [...shown.filter((b) => b.kind !== 'reply'), ...more] };
   const [lead = null, ...rest] = shown;
   return { answers: [], lead, more: [...rest, ...more] };
 }
@@ -245,8 +249,8 @@ export function approvalRowDoors(row: Pick<NeedsYouListRow, 'item' | 'buttons'>)
 }
 
 /** A group's heading with its count, the count left out when it is zero (“Settled”, never “Settled · 0”). */
-export function groupHeading(group: Pick<NeedsYouListGroupView, 'label' | 'rows'>): string {
-  return group.rows.length ? `${group.label} · ${group.rows.length}` : group.label;
+export function groupHeading(group: Pick<NeedsYouListGroupView, 'label' | 'count'>): string {
+  return group.count ? `${group.label} · ${group.count}` : group.label;
 }
 
 /**
@@ -342,8 +346,10 @@ export function phoneInboxList(
   if (resolveDisplayLanguage(locale) === 'en') return view;
   const words = agentWords(assistant, locale);
   const copy = needsYouWords(locale);
+  const listed = view.groups.find((g) => g.key === 'you')?.rows.length ?? 0;
   return {
     ...view,
+    notShown: view.count > listed ? copy.notShown(view.count - listed) : null,
     groups: view.groups.map((group) => ({
       ...group,
       label: needsYouGroupLabel(group.key, words, locale),

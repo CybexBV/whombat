@@ -1,7 +1,7 @@
 # Dead code tidied (TDC-01…TDC-05)
 
-A tidy-up round on 2026-11-29 removed code nothing runs any more. The licence went (`whombat-link.md` LNK-93,
-LNK-94); this file holds what the round decided about the rest: tables nothing uses, the hosts service's own web UI and
+A tidy-up round on 2026-11-29 removed code nothing runs any more. The licence went (`whombat-link.md` LNK-97,
+LNK-98); this file holds what the round decided about the rest: tables nothing uses, the hosts service's own web UI and
 the old edition switch.
 
 | ID | Decision | Why |

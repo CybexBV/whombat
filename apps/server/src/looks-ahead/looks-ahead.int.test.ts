@@ -828,6 +828,196 @@ describe('Looks ahead (looks-ahead.md)', () => {
     now = new Date('2026-12-13T15:00:00Z');
   });
 
+  it('reads every finding the person didn’t put off before it cuts the Inbox’s findings', async () => {
+    await t.services.db.delete(aheadChecks).where(eq(aheadChecks.burrowId, TEST_BURROW_ID));
+    const hour = 3600_000;
+    // More findings than the Inbox holds of them, the newest few put off till tomorrow.
+    const ids = Array.from({ length: 305 }, (_, i) => `ahc_many_${String(i).padStart(3, '0')}`);
+    await t.services.db.insert(aheadChecks).values(
+      ids.map((id, i) => ({
+        id,
+        burrowId: TEST_BURROW_ID,
+        agentId: mine.agentId,
+        personId: IDS.mara,
+        source: 'mail' as const,
+        stage: 'mail' as const,
+        eventKey: `mail:many:${id}`,
+        version: `v:${id}`,
+        summary: `Mail ${i}`,
+        location: '',
+        calendar: '',
+        startAt: now,
+        endAt: new Date(now.getTime() + 48 * hour),
+        event: {
+          start: now.toISOString(),
+          end: now.toISOString(),
+          description: '',
+          timeZone: 'UTC',
+          connectionId: 'con_none',
+          calendarId: '',
+          eventId: '',
+        },
+        state: 'told' as const,
+        kind: 'deadline' as const,
+        title: `Reply to mail ${i}`,
+        text: `Mail ${i} waits for an answer.`,
+        conversationId: mine.dmId,
+        threadRootId: `msg_many_${i}`,
+        startedAt: new Date(now.getTime() - (400 - i) * 60_000),
+        reportedAt: new Date(now.getTime() - (400 - i) * 60_000),
+      })),
+    );
+    const putOff = ids.slice(-5);
+    try {
+      for (const id of putOff)
+        await t.commit(IDS.mara, snoozeNeedsYou, {
+          ref: { kind: 'ahead', id },
+          until: new Date(now.getTime() + 20 * hour).toISOString(),
+        });
+      const listed = (
+        await looksAheadNeedsYou({ db: t.services.db, burrowId: TEST_BURROW_ID, personId: IDS.mara, now })
+      ).map((i) => i.ref.id);
+      // The cut takes only from what was put off: every finding still waiting is read.
+      expect(listed).toHaveLength(300);
+      expect(listed.filter((id) => putOff.includes(id))).toEqual([]);
+    } finally {
+      await t.services.db.delete(aheadChecks).where(eq(aheadChecks.burrowId, TEST_BURROW_ID));
+    }
+  });
+
+  it('keeps a dated mail finding in the Inbox until its day is over; one without a date keeps 48 hours', async () => {
+    await t.services.db.delete(aheadChecks).where(eq(aheadChecks.burrowId, TEST_BURROW_ID));
+    await t.services.db.update(dispatches).set({ state: 'done' }).where(eq(dispatches.trigger, 'ahead'));
+    const google = (t.services.google.workspace as FakeGoogleWorkspace).stateFor(FAKE_ACCESS_TOKEN);
+    google.events = [];
+    google.messages.unshift({
+      id: 'msg_school_invoice',
+      threadId: 'thr_school_invoice',
+      from: 'office@school.example',
+      to: ['mara@example.com'],
+      cc: [],
+      bcc: [],
+      subject: 'Invoice for the school trip',
+      date: new Date(now.getTime() - 3600_000),
+      body: 'Please pay €120 for the school trip by 18 December 2026.',
+      labelIds: ['INBOX', 'UNREAD'],
+      attachments: [],
+    });
+    const look = await row((await watchAhead(t.services, TEST_BURROW_ID, { ...ready, fresh: true })) ?? '');
+    const picked = look.event.triage?.mails.findIndex((m) => m.messageId === 'msg_school_invoice') ?? -1;
+    expect(picked).toBeGreaterThanOrEqual(0);
+    const triage = await inTurn(look.dispatchId ?? '');
+    await triage.client.callTool({
+      name: 'ahead_triage',
+      arguments: { picks: [{ mail: `m${picked + 1}` }] },
+    });
+    await triage.close();
+    await t.services.db.update(dispatches).set({ state: 'done' }).where(eq(dispatches.trigger, 'ahead'));
+    const id = (await watchAhead(t.services, TEST_BURROW_ID, ready)) ?? '';
+    const mailRow = await row(id);
+    expect(mailRow).toMatchObject({ source: 'mail', state: 'checking' });
+    // Without a date it would settle 48 hours after it was told.
+    expect(mailRow.endAt.getTime() - now.getTime()).toBe(48 * 3600_000);
+    const mcp = await inTurn(mailRow.dispatchId ?? '');
+    await mcp.client.callTool({ name: 'mail_read', arguments: { messageId: 'msg_school_invoice' } });
+    const reported = await mcp.client.callTool({
+      name: 'ahead_report',
+      arguments: {
+        found: true,
+        kind: 'deadline',
+        title: 'School invoice €120 due 18 December',
+        text: 'The school asks you to pay €120 for the trip by 18 December.',
+        sources: [{ mailId: 'msg_school_invoice' }],
+        matter: { title: 'School trip invoice', who: 'The school', waitingOn: 'you', due: '2026-12-18' },
+      },
+    });
+    expect(reported.structuredContent, said(reported)).toMatchObject({ status: 'ok', told: true });
+    await mcp.close();
+    await t.services.db.update(dispatches).set({ state: 'done' }).where(eq(dispatches.trigger, 'ahead'));
+    // Its day ends at midnight in the Whombat's zone (UTC here); it settles only after that and the grace.
+    expect((await row(id)).endAt.toISOString()).toBe('2026-12-19T00:00:00.000Z');
+    const inInbox = async () =>
+      (
+        await looksAheadNeedsYou({ db: t.services.db, burrowId: TEST_BURROW_ID, personId: IDS.mara, now })
+      ).some((i) => i.ref.id === id);
+    const was = now;
+    try {
+      now = new Date(was.getTime() + 72 * 3600_000);
+      await t.commit(mine.agentId, tidyAhead, {});
+      expect((await row(id)).settledAt).toBeNull();
+      expect(await inInbox()).toBe(true);
+      now = new Date('2026-12-19T02:30:00Z');
+      await t.commit(mine.agentId, tidyAhead, {});
+      expect((await row(id)).settledAt).not.toBeNull();
+      expect(await inInbox()).toBe(false);
+    } finally {
+      now = was;
+    }
+  });
+
+  it('keeps a one-off mail’s date from its finding, with no matter to keep an eye on', async () => {
+    await t.services.db.delete(aheadChecks).where(eq(aheadChecks.burrowId, TEST_BURROW_ID));
+    await t.services.db.update(dispatches).set({ state: 'done' }).where(eq(dispatches.trigger, 'ahead'));
+    const google = (t.services.google.workspace as FakeGoogleWorkspace).stateFor(FAKE_ACCESS_TOKEN);
+    google.events = [];
+    google.messages.unshift({
+      id: 'msg_party_rsvp',
+      threadId: 'thr_party_rsvp',
+      from: 'host@party.example',
+      to: ['mara@example.com'],
+      cc: [],
+      bcc: [],
+      subject: 'New year party',
+      date: new Date(now.getTime() - 3600_000),
+      body: 'Will you come to our party? Please RSVP by 28 December 2026.',
+      labelIds: ['INBOX', 'UNREAD'],
+      attachments: [],
+    });
+    const look = await row((await watchAhead(t.services, TEST_BURROW_ID, { ...ready, fresh: true })) ?? '');
+    const picked = look.event.triage?.mails.findIndex((m) => m.messageId === 'msg_party_rsvp') ?? -1;
+    expect(picked).toBeGreaterThanOrEqual(0);
+    const triage = await inTurn(look.dispatchId ?? '');
+    await triage.client.callTool({
+      name: 'ahead_triage',
+      arguments: { picks: [{ mail: `m${picked + 1}` }] },
+    });
+    await triage.close();
+    await t.services.db.update(dispatches).set({ state: 'done' }).where(eq(dispatches.trigger, 'ahead'));
+    const id = (await watchAhead(t.services, TEST_BURROW_ID, ready)) ?? '';
+    const mailRow = await row(id);
+    expect(mailRow).toMatchObject({ source: 'mail', state: 'checking' });
+    const mcp = await inTurn(mailRow.dispatchId ?? '');
+    await mcp.client.callTool({ name: 'mail_read', arguments: { messageId: 'msg_party_rsvp' } });
+    const reported = await mcp.client.callTool({
+      name: 'ahead_report',
+      arguments: {
+        found: true,
+        kind: 'deadline',
+        title: 'Reply to the party by 28 December',
+        text: 'Your friends ask whether you come to their new year party, by 28 December.',
+        sources: [{ mailId: 'msg_party_rsvp' }],
+        due: '2026-12-28',
+      },
+    });
+    expect(reported.structuredContent, said(reported)).toMatchObject({ status: 'ok', told: true });
+    await mcp.close();
+    await t.services.db.update(dispatches).set({ state: 'done' }).where(eq(dispatches.trigger, 'ahead'));
+    const told = await row(id);
+    expect(told.matterId).toBeNull();
+    expect(told.endAt.toISOString()).toBe('2026-12-29T00:00:00.000Z');
+    const was = now;
+    try {
+      now = new Date('2026-12-27T12:00:00Z');
+      await t.commit(mine.agentId, tidyAhead, {});
+      expect((await row(id)).settledAt).toBeNull();
+      now = new Date('2026-12-29T02:30:00Z');
+      await t.commit(mine.agentId, tidyAhead, {});
+      expect((await row(id)).settledAt).not.toBeNull();
+    } finally {
+      now = was;
+    }
+  });
+
   it('cancels stale checks, drops Hermes sessions and respects night hours', async () => {
     await t.services.db.delete(aheadChecks).where(eq(aheadChecks.burrowId, TEST_BURROW_ID));
     await t.services.db.update(dispatches).set({ state: 'done' }).where(eq(dispatches.trigger, 'ahead'));

@@ -531,10 +531,17 @@ describe('asks with nothing more to say', () => {
       expect(deskStateValid(state)).toBe(true);
       expect(state.glance?.needsYou.items.map((i) => i.number)).toEqual([41, 1_000_000]);
     }
-    // A question's lines after the first are its detail.
+    // What the message said around its question is the detail, never the question again.
     expect(
       deskQuestionAsk(1_000_001, { title: 'Restart Plex?', at }, 'Restart Plex?\n\nIt stopped at 14:31.'),
     ).toMatchObject({ detail: 'It stopped at 14:31.' });
+    expect(
+      deskQuestionAsk(
+        1_000_003,
+        { title: 'Shall I restart it?', at },
+        'Plex stopped at 14:31.\n\nShall I restart it? It takes a minute.',
+      ),
+    ).toMatchObject({ title: 'Shall I restart it?', detail: 'Plex stopped at 14:31. It takes a minute.' });
     expect(deskQuestionAsk(1_000_002, { title: '**', at }, '**')).toBeNull();
   });
 });

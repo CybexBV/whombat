@@ -1,6 +1,7 @@
 /**
- * The line while Whombat Link ends or after it ended (Whombat docs/decisions/whombat-link.md): what still works, and
- * **Turn on Tailscale** (a real button) as the way in from away while Tailscale isn't on. Turning it on happens right here; while
+ * The line while Whombat Link ends or after it ended (Whombat docs/decisions/whombat-link.md): what still works,
+ * **Keep Whombat Link** while it ends (the account site's page to subscribe), and **Turn on Tailscale** (a real button)
+ * as the way in from away while Tailscale isn't on. Turning it on happens right here; while
  * Tailscale waits for a sign-in, the line offers Tailscale's own page. A full-width line in the shell's notice slot, so
  * it never covers the app's own top line. Asked when the app opens and every ten minutes; nothing while Link is on or
  * off, on a box before Link, or outside a managed Whombat.
@@ -12,7 +13,7 @@ import {
   tailscaleErrorText,
   tailscaleView,
 } from '@whombat/client';
-import { linkBannerView, readReach } from '@whombat/client/managed';
+import { linkBannerView, reachText, readReach } from '@whombat/client/managed';
 import type { ApplianceSession } from '@whombat/client/session';
 import type { ReachGetOutput } from '@whombat/protocol/session';
 import { useEffect, useMemo, useState } from 'react';
@@ -20,7 +21,7 @@ import { useAppServices } from '../app/providers';
 import styles from '../app/shell/ShellLayout.module.css';
 import { Button, ButtonLink } from '../components/Button';
 import { StatusDot } from '../components/StatusDot';
-import { REACH_TEXT, TAILSCALE_TEXT } from '../i18n/clientWords';
+import { TAILSCALE_TEXT } from '../i18n/clientWords';
 import { useWebI18n } from '../i18n/provider';
 
 const REACH_POLL_MS = 10 * 60_000;
@@ -64,8 +65,11 @@ function LinkLine({ session }: { session: ApplianceSession }) {
   }, [t.pollMs, tailscale, api]);
 
   const followed = tailscale?.tailscale ?? null;
-  const banner = linkBannerView(reach && (followed ? { ...reach, tailscale: followed } : reach), uiLocale);
+  const banner = linkBannerView(reach && (followed ? { ...reach, tailscale: followed } : reach), uiLocale, {
+    keep: true,
+  });
   if (!banner) return null;
+  const words = reachText(uiLocale);
   const turnOn = async () => {
     setBusy(true);
     setNote(null);
@@ -79,9 +83,14 @@ function LinkLine({ session }: { session: ApplianceSession }) {
   };
   const signIn = followed?.state === 'needs_sign_in' ? t.loginUrl : null;
   return (
-    <div className={styles.notice} role="status" data-testid="link-strip">
+    <div className={`${styles.notice} ${styles.noticeWraps}`} role="status" data-testid="link-strip">
       <StatusDot tone={banner.tone === 'bad' ? 'bad' : 'warn'} size={7} label={null} />
       <span className={styles.noticeText}>{note ?? banner.text}</span>
+      {banner.keep ? (
+        <ButtonLink variant="primary" size="sm" href={banner.keep} target="_blank" rel="noopener noreferrer">
+          {words.link.keep}
+        </ButtonLink>
+      ) : null}
       {/* A real button, not the notice's quiet link: the one way in from away when Link ends must not look disabled. */}
       {signIn ? (
         <ButtonLink variant="secondary" size="sm" href={signIn} target="_blank" rel="noopener noreferrer">
@@ -89,7 +98,7 @@ function LinkLine({ session }: { session: ApplianceSession }) {
         </ButtonLink>
       ) : banner.tailscale && !followed ? (
         <Button variant="secondary" size="sm" disabled={busy} onClick={() => void turnOn()}>
-          {REACH_TEXT.tailscale.turnOn}
+          {words.tailscale.turnOn}
         </Button>
       ) : null}
     </div>

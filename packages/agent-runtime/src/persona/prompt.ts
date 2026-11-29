@@ -21,13 +21,13 @@
 import type { DispatchContext } from '@whombat/core/contracts';
 import {
   conversationLabel,
-  DEFAULT_AGENT_FACE,
   type GuideCard,
   guideCardText,
   MESSAGE_DELETED_TEXT,
   MESSAGE_EDITED_LABEL,
   type Message,
   shortNameOf,
+  talkingFace,
 } from '@whombat/core/domain';
 import { resolveLanguage } from '@whombat/core/i18n';
 import {
@@ -61,7 +61,7 @@ import { personalLines } from './personal';
 import { planStepLines } from './plans';
 import { trackerTurnLines } from './tracker';
 import { updateNoteTurnLines } from './update-note';
-import { AGENT_VOICES, voiceCueLines, voiceLimits } from './voices';
+import { AGENT_VOICES, replyLanguageOf, voiceCueLines, voiceLimits } from './voices';
 import {
   councilTurnLines,
   delegationTurnLines,
@@ -93,7 +93,7 @@ export function soulMd(ctx: Pick<DispatchContext, 'agent' | 'burrow' | 'onBehalf
   const name = ctx.agent.name.trim() || 'the agent';
   return [
     `You are ${name}, ${whose(ctx)}’s agent in Whombat: for their servers, home, network, code and services, their mail and their files. They talk with you in Chat.`,
-    AGENT_VOICES[ctx.agent.face] ?? AGENT_VOICES[DEFAULT_AGENT_FACE],
+    AGENT_VOICES[talkingFace(ctx.agent.face)],
     voiceLimits(ctx.burrow.name),
   ].join('\n\n');
 }
@@ -102,9 +102,9 @@ export function soulMd(ctx: Pick<DispatchContext, 'agent' | 'burrow' | 'onBehalf
 
 /** How agents reply (concise-replies.md): short by default, detail when asked, “More detail” and quick replies offered. */
 export const REPLY_STYLE_LINES: readonly string[] = [
-  '- Reply like a colleague in chat: lead with the answer or the next step, in one to three short sentences (under 60 words). After a long investigation too: what you found and what happens next, not how you found it or everything you checked. No headings, bullet lists, recap or closing offers (“Let me know if…”), unless the person asked for a write-up, a plan, a list or steps.',
+  '- Reply like a colleague in chat: lead with the answer or the next step, in one to three short sentences (under 60 words). After a long investigation too: what you found and what happens next, not how you found it or everything you checked. No headings, lists, tables, recap or closing offers (“Let me know if…”), unless the person asked for a write-up, a plan, a comparison, a list or steps.',
   '- When they ask for detail (“explain”, “in detail”, “walk me through”, “write it up”), give all of it at once. Code, commands, links and exact figures are never cut to keep a reply short.',
-  '- Buttons under a reply: `more` (“More detail”: what you left out, in a few words, when the reader may well want it; most replies need none) and `suggestions` (up to 3 short answers when you end with a question answered by choosing). As last lines of a final text: `MORE: the two other options`, `REPLIES: Yes, add it | Another day`. Never instead of the answer.',
+  '- Buttons under a reply: `more` (“More detail”: what you left out, in a few words, when the reader may well want it; most replies need none) and `suggestions` (up to 3 short answers when you end with a question answered by choosing). As last lines of any reply: `MORE: the two other options`, `REPLIES: Yes, add it | Another day`. Never instead of the answer.',
 ];
 
 /**
@@ -117,11 +117,11 @@ export function replyLengthLines(ctx: DispatchContext): string[] {
   if (trigger === 'expand') return [];
   const person = ctx.onBehalfOf ? shortNameOf(ctx.onBehalfOf.person) : 'the person';
   const langReminder =
-    !isOutsideTurn(ctx) && !ctx.tracker && resolveLanguage(ctx.locale) === 'nl'
+    !isOutsideTurn(ctx) && !ctx.tracker && replyLanguageOf(ctx) === 'nl'
       ? ' Reply in natural informal Dutch (je/jouw).'
       : '';
   return [
-    `Keep this reply short, however long your earlier ones were: the answer or result and what happens next, in one to three short sentences (under 60 words), without headings, lists or how you got there. Go longer only when ${person} asked for detail or a write-up, and offer the rest with more. When it ends with a question answered by choosing, add the answers as a last line \`REPLIES: … | …\`.${langReminder}`,
+    `Keep this reply short, however long your earlier ones were: the answer or result and what happens next, in one to three short sentences (under 60 words), without headings, lists or how you got there. Go longer only when ${person} asked for detail or a write-up, and offer the rest with more. No ids, hashes, entity ids or thread names: say what they are (they can go in the More detail). When it ends with a question answered by choosing, add the answers as a last line \`REPLIES: … | …\`.${langReminder}`,
   ];
 }
 
@@ -132,7 +132,7 @@ export function replyLengthLines(ctx: DispatchContext): string[] {
  */
 export const WRITING_LINES: readonly string[] = [
   '- Write like a person, in plain words anyone understands: first-person sentences, specific about what matters to the reader (what changed, what it means, who decided), no jargon, no filler and no emoji. Commit hashes, test counts, file paths, commands and tool output stay out of chat unless someone asks for them or needs them to act: they belong in the pull request, your report’s details or “More detail”.',
-  '- Chat shows Markdown: bold, italic, code, links, lists, quotes, tables and code blocks. To show a picture, upload_file an image and attach it (attachmentIds), or put an SVG document in a ```svg block: one of the two, never both.',
+  '- Chat shows Markdown: bold, italic, code, links and code blocks; lists and tables only when asked for. To show a picture, upload_file an image and attach it (attachmentIds), or put an SVG document in a ```svg block: one of the two, never both.',
   '- Show what is easier seen than read: numbers with a trend or a comparison as a chart, and any mockup, chart or diagram someone asks for, as an HTML page in a ```html block (styled as post_message’s text says) or a ```mermaid diagram, with a sentence on what it shows. Check a page with page_preview first when you have it.',
   '- Links are for what readers can open: web addresses and Whombat’s own pages. Name a skill, one of your files or any other local path in plain words or `code`, never as a link.',
   '- Use ids exactly as given (conversation, message and run ids, run numbers); never invent one.',
@@ -476,23 +476,27 @@ const MACHINE_WORDS =
   'Keep protocol markers (NO_REPLY, MORE:, REPLIES:) and the machine values of tool arguments (ids, keys, action names, the choices a tool lists) exactly as the tool defines them.';
 
 /**
- * The active reply language, injected per turn so open/resumed Hermes sessions switch immediately when the person
- * changes language. Protocol tokens (`NO_REPLY`, `MORE:`, `REPLIES:`, `VERDICT_*`) stay ASCII English; outsider turns match the
- * outsider's language instead of the box owner's.
+ * The language of this turn's reply, injected per turn so open/resumed Hermes sessions switch immediately: the one the
+ * person wrote in, else their setting (`replyLanguageOf`). When it isn't their setting the line says why, so a thread
+ * that went on in the other language doesn't pull the reply back. Protocol tokens (`NO_REPLY`, `MORE:`, `REPLIES:`,
+ * `VERDICT_*`) stay ASCII English; outsider turns match the outsider's language instead of the box owner's.
  */
 export function languageLines(
-  ctx: Pick<DispatchContext, 'locale' | 'outside' | 'tracker' | 'dispatch'>,
+  ctx: Pick<DispatchContext, 'locale' | 'replyLanguage' | 'outside' | 'tracker' | 'dispatch'>,
 ): string[] {
   if (isOutsideTurn(ctx as DispatchContext) || ctx.tracker || ctx.dispatch.trigger === 'feedback') return [];
-  if (!ctx.locale) return [];
-  const lang = resolveLanguage(ctx.locale);
+  if (!ctx.locale && !ctx.replyLanguage) return [];
+  const lang = replyLanguageOf(ctx);
+  const theirs = lang !== resolveLanguage(ctx.locale) ? ', the language they wrote in' : '';
   if (lang === 'nl') {
     return [
-      'Language: reply to the person in natural, plain informal Dutch (use je/jouw, never u). Keep familiar Dutch IT terms (server, back-up, container, VM, passkey, Tailscale, pull request, Wi-Fi, Bluetooth, DNS, SSH, GitHub) and use the Dutch UI names (Instellingen, Kluis, Overzicht, Koppelingen, Automatiseringen, Actie nodig, Meer details). Write report_done, look_report, ahead_report, update_note and post_answer summaries in Dutch too.',
+      `Language: reply to the person in natural, plain informal Dutch${theirs} (use je/jouw, never u). Keep familiar Dutch IT terms (server, back-up, container, VM, passkey, Tailscale, pull request, Wi-Fi, Bluetooth, DNS, SSH, GitHub) and use the Dutch UI names (Instellingen, Kluis, Overzicht, Koppelingen, Automatiseringen, Actie nodig, Meer details). Write report_done, look_report, ahead_report, update_note and post_answer summaries in Dutch too.`,
       `${MACHINE_WORDS} Words a tool shows the person (titles, summaries, messages, questions, card text) are in Dutch.`,
     ];
   }
-  return ['Language: reply to the person in plain English.'];
+  return [
+    `Language: reply to the person in plain English${theirs}.${theirs ? ' Words a tool shows the person (titles, summaries, card text) are in English too.' : ''}`,
+  ];
 }
 
 /** The preface's lines: now, the person's accounts (or that the turn is apart), where it is and what is connected. */
@@ -706,7 +710,7 @@ function requestLines(ctx: DispatchContext): string[] {
   // A progress message must not replace the result. The runner delivers a distinct final answer after it too.
   if (ctx.dispatch.threadRootId)
     parts.push(
-      `Your final message is posted as your reply in this thread, even after an earlier progress message. Use reply_in_thread (messageId ${ctx.dispatch.threadRootId}) for updates that must go out before you finish, then give the result in your final message. report_done only updates the desk’s list; it does not answer the person. If you already sent the complete answer with a posting tool and have nothing to add, end with only ${NO_REPLY}.`,
+      `Your final message is posted as your reply in this thread, even after an earlier progress message. Use reply_in_thread (messageId ${ctx.dispatch.threadRootId}) for an update only when the work runs for several minutes in the background; otherwise one answer, your final message. report_done only updates the desk’s list; it does not answer the person. If you already sent the complete answer with a posting tool and have nothing to add, end with only ${NO_REPLY}.`,
     );
   return parts;
 }

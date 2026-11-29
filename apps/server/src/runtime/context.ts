@@ -84,6 +84,7 @@ import { contextThreadCandidates, contextWindowCandidates } from './context-sele
 import { notifyContextOf } from './job-notify';
 import { forOutsiders, forPersonTurn, hasOutsidersMessages } from './outsiders-view';
 import { dispatchPerson, outsidersTurn } from './person';
+import { dispatchReplyLanguage } from './reply-language';
 import { sessionSince, turnSession } from './sessions';
 
 export type DispatchRow = typeof dispatches.$inferSelect;
@@ -520,9 +521,17 @@ export async function buildDispatchContext(
         ? await configuredAccountLocale(services, person.accountId)
         : await configuredBoxLocale(services)) ??
       DEFAULT_LOCALE);
+  // What the turn answers in: the language the person wrote in (dusty-replies.md), a search answer the one it was asked
+  // in; their setting when it can't tell or the agent started the turn itself.
+  const replyLanguage = !turnLocale
+    ? null
+    : pinnedLocale
+      ? resolveLanguage(pinnedLocale)
+      : await dispatchReplyLanguage(db, row, resolveLanguage(turnLocale), person?.id ?? null);
   const context: DispatchContextType = {
     dispatch: toDispatch(runnerRow),
     ...(turnLocale ? { locale: turnLocale } : {}),
+    ...(replyLanguage ? { replyLanguage } : {}),
     burrow: { id: burrowRow.id, slug: burrowRow.slug, name: burrowRow.name, timeZone: burrowRow.timeZone },
     agent: {
       id: agent.id,

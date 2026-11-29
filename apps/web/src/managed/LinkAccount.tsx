@@ -826,7 +826,9 @@ export function PlanCard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // A payment page this browser opened may still be open: its interval first, so asking again answers that page.
-  const [payBy, setPayBy] = useState<LinkInterval>(openPage ?? 'month');
+  // Otherwise the year, where control takes one: two months cheaper for the person, and one card payment a year
+  // instead of twelve.
+  const [payBy, setPayBy] = useState<LinkInterval>(openPage ?? (linkYearly(account.plan) ? 'year' : 'month'));
   // `checkout_busy` for another interval while that page is open: the way back to it.
   const [backTo, setBackTo] = useState<LinkInterval | null>(null);
   const hintId = useId();
@@ -918,8 +920,8 @@ export function PlanCard({
               value={payBy}
               onChange={setPayBy}
               options={[
+                { value: 'year', label: T.yearChoice },
                 { value: 'month', label: T.month },
-                { value: 'year', label: T.year },
               ]}
             />
             <span className={styles.hint} id={hintId}>

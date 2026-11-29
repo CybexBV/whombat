@@ -20,6 +20,7 @@ import {
   DONE_RECENTLY_MAX,
   type HomeOverview,
   type HomeRef,
+  type InboxLine,
   isAgentConnection,
   isGatewayConnection,
   type LookResearch,
@@ -27,7 +28,10 @@ import {
   type NeedsYouItem,
   needsYouCount,
   needsYouGroupOf,
+  QUESTION_LATER_AFTER_MS,
   QUIET_TRIGGERS,
+  questionTitle,
+  SUGGESTIONS_MAX,
   type ThingSummary,
   teamReportDraftWords,
   thingHref,
@@ -64,10 +68,13 @@ import { TEAM_REPORT_ACTION, teamReportDraftHref } from '../team-reports/command
 import { feedbackThing } from '../things/accounts/feedback';
 import { displayName, partOfMap } from '../things/part-of';
 import { carryNotice, connectionVerdict, withNotice } from '../things/quiet/connection';
+import type { GlanceLine, QuietedLine } from '../things/quiet/glance';
 import { NO_QUIET, type QuietBook, quietBook, type ThingQuiet } from '../things/quiet/store';
 import { activeWindow, thingCause } from '../things/quiet/windows';
 import { causeHref } from '../things/quiet/wire';
 import { featureRequestItems } from '../trackers/features';
+import { onePasswordRefLine } from '../vault/onepassword/inbox';
+import { ONEPASSWORD_CATALOG_ID } from '../vault/onepassword/store';
 import { arrangedOf } from './arrange';
 import { assistantCalled } from './assistant-name';
 import { doneRecently } from './changes';
@@ -83,8 +90,16 @@ import {
 import { doneToday } from './done';
 import { githubThing } from './github-thing';
 import { mailThings } from './mail-glance';
-import { needsYouList, thingNames, withResearch } from './needs-you-list';
-import { collectNeedsYou, collectThings, collectWatch, type SourceCtx, sourceReads } from './registry';
+import { NEEDS_YOU_LIST_MAX, needsYouListAll, thingNames, withResearch } from './needs-you-list';
+import { QUESTION_LEAVES_AFTER_MS } from './question-answer';
+import {
+  collectNeedsYou,
+  collectThings,
+  collectWatch,
+  type SourceCtx,
+  type SourceFailure,
+  sourceReads,
+} from './registry';
 import { nextLocalTime, startOfLocalDay } from './time';
 import type { ConnectionGlance } from './types';
 import { listWidgets } from './widgets';
@@ -143,11 +158,11 @@ interface Sourced {
 /* Needs you ------------------------------------------------------------------------------------- */
 
 /**
- * The pending approvals the viewer may decide (the rule of `decidablePendingCount`), newest first. A retired agent's
- * requests are left out (assistant-name.md AN-08): retiring withdraws them (EP-08), and one an older binary left
- * pending asks for something nobody will do.
+ * The pending approvals the viewer may decide (the rule of `decidablePendingCount`), newest first, those they put off
+ * last so the cut never takes one that counts. A retired agent's requests are left out: retiring withdraws them, and
+ * one an older binary left pending asks for something nobody will do.
  */
-async function decidableApprovals(db: Db, burrowId: string, viewer: PrincipalRow) {
+async function decidableApprovals(db: Db, burrowId: string, viewer: PrincipalRow, marked: readonly string[]) {
   if (viewer.kind !== 'person') return [];
   // The person decides every approval (one-person.md OP-S62).
   return db.execute<{
@@ -167,8 +182,8 @@ async function decidableApprovals(db: Db, burrowId: string, viewer: PrincipalRow
            case when a.action->>'type' = 'custom' then a.action->'params'->'data' end as action_data
       from approvals a
      where a.burrow_id = ${burrowId} and a.state = 'pending'
-     order by a.created_at desc
-     limit 30`);
+     order by ${sql.join([...markedLast(sql`a.number::text`, marked), sql`a.created_at desc`], sql`, `)}
+     limit ${NEEDS_YOU_LIST_MAX}`);
 }
 
 /**
@@ -186,8 +201,13 @@ export const APPROVAL_WORDS = {
 /** The most an Inbox item's body holds (`NeedsYouItem.body`). */
 const BODY_MAX = 600;
 
-async function approvalItems(ctx: SourceCtx, viewer: PrincipalRow, burrow: BurrowRow): Promise<Sourced[]> {
-  const rows = await decidableApprovals(ctx.db, burrow.id, viewer);
+async function approvalItems(
+  ctx: SourceCtx,
+  viewer: PrincipalRow,
+  burrow: BurrowRow,
+  marks: Marks,
+): Promise<Sourced[]> {
+  const rows = await decidableApprovals(ctx.db, burrow.id, viewer, markedIds(marks, 'approval'));
   const locale = ctx.locale;
   const start = windowStartOf(burrow);
   const later = nextLocalTime(ctx.now, burrow.timeZone, start.hour, start.minute);
@@ -257,19 +277,40 @@ function approvalActions(later: Date | null, locale?: string): NeedsYouItem['act
 }
 
 /**
- * The assistant's questions in the viewer's chats they haven't answered yet: in a task chat a later message of theirs
- * answers; in a threaded room (Chat, Feedback; CHT-08) a later message of theirs in that thread, and Answer opens it.
+ * The most questions read for the Inbox of each kind of chat. One per thread is kept before the cut and what still
+ * counts comes first, so the cut only ever takes from what the person put off or what waited a week.
  */
-async function questionItems(ctx: SourceCtx, viewer: PrincipalRow, chats: ViewerChats): Promise<Sourced[]> {
+const QUESTIONS_MAX = NEEDS_YOU_LIST_MAX;
+
+/**
+ * The assistant's questions in the viewer's chats they haven't answered yet, one per thread (Whombat inbox.md): in a
+ * task chat a later message of theirs answers; in a threaded room (Chat, Feedback) a later message of theirs in that
+ * thread, and a thread the person settled holds none. A newer question in the same thread (or task chat) takes the
+ * older one's place. Its title is the question itself (`questionTitle`), its quick replies answer it from the row where
+ * it was asked, and Answer opens the thread. One left unanswered for a week waits in Later, where it doesn't count, and
+ * after a month it leaves the Inbox.
+ */
+async function questionItems(
+  ctx: SourceCtx,
+  viewer: PrincipalRow,
+  chats: ViewerChats,
+  marks: Marks,
+): Promise<Sourced[]> {
   const { agentId, name, ids, rooms } = chats;
   if (!agentId || !ids.length) return [];
+  const marked = markedIds(marks, 'question');
   const later = sql`r.conversation_id = ${messages.conversationId} and r.author_id = ${viewer.id}
     and r.ord > ${messages.ord} and r.deleted_at is null`;
-  const questionsIn = (chatIds: string[], unanswered: SQL) =>
-    ctx.db
-      .select({
+  const weekAgo = new Date(ctx.now.getTime() - QUESTION_LATER_AFTER_MS).toISOString();
+  const monthAgo = new Date(ctx.now.getTime() - QUESTION_LEAVES_AFTER_MS);
+  // The newest unanswered question of each thread (`place`), picked in the database so a busy thread never hides
+  // another; then what the person marked and what waited a week last.
+  const questionsIn = (chatIds: string[], unanswered: SQL, place: SQL) => {
+    const newest = ctx.db
+      .selectDistinctOn([place], {
         id: messages.id,
         text: messages.text,
+        suggestions: messages.suggestions,
         createdAt: messages.createdAt,
         conversationId: messages.conversationId,
         threadRootId: messages.threadRootId,
@@ -285,43 +326,65 @@ async function questionItems(ctx: SourceCtx, viewer: PrincipalRow, chats: Viewer
           eq(messages.outsidersRun, false),
           isNull(messages.provenance),
           isNull(messages.deletedAt),
+          gte(messages.createdAt, monthAgo),
           unanswered,
         ),
       )
-      .orderBy(desc(messages.createdAt))
-      .limit(10);
+      .orderBy(place, desc(messages.createdAt), desc(messages.ord))
+      .as('q');
+    return ctx.db
+      .select()
+      .from(newest)
+      .orderBy(
+        ...markedLast(sql`${newest.id}`, marked),
+        sql`${newest.createdAt} <= ${weekAgo}::timestamptz`,
+        desc(newest.createdAt),
+      )
+      .limit(QUESTIONS_MAX);
+  };
   // Each kind of chat on its own, so each check uses an index: in a threaded room the thread's few replies by its root,
   // in a task chat only the task chats' messages, instead of every message of the room once per question.
   const threaded = ids.filter((id) => rooms.has(id));
   const others = ids.filter((id) => !rooms.has(id));
-  const inThreads = threaded.length
-    ? questionsIn(
-        threaded,
-        sql`not exists (select 1 from messages r
-          where r.thread_root_id = coalesce(${messages.threadRootId}, ${messages.id}) and ${later})`,
-      )
-    : null;
-  const inTasks = others.length
-    ? questionsIn(
-        others,
-        sql`not exists (select 1 from messages r where ${later} and r.conversation_id in (${sql.join(
-          others.map((id) => sql`${id}`),
-          sql`, `,
-        )}))`,
-      )
-    : null;
-  const rows = await (inThreads && inTasks
-    ? inThreads.unionAll(inTasks).orderBy(desc(messages.createdAt)).limit(10)
-    : (inThreads ?? inTasks ?? []));
+  const [inThreads, inTasks] = await Promise.all([
+    threaded.length
+      ? questionsIn(
+          threaded,
+          sql`not exists (select 1 from messages r
+            where r.thread_root_id = coalesce(${messages.threadRootId}, ${messages.id}) and ${later})
+            and not exists (select 1 from messages t
+            where t.id = coalesce(${messages.threadRootId}, ${messages.id}) and t.settled_at is not null)`,
+          sql`coalesce(${messages.threadRootId}, ${messages.id})`,
+        )
+      : [],
+    others.length
+      ? questionsIn(
+          others,
+          sql`not exists (select 1 from messages r where ${later} and r.conversation_id in (${sql.join(
+            others.map((id) => sql`${id}`),
+            sql`, `,
+          )}))`,
+          sql`${messages.conversationId}`,
+        )
+      : [],
+  ]);
   const locale = ctx.locale;
-  return rows.map((r) => {
-    const first =
-      r.text
-        .split('\n')
-        .find((l) => l.trim())
-        ?.trim() ??
+  const newest = [...inThreads, ...inTasks];
+  return newest.map((r) => {
+    const title =
+      questionTitle(r.text, 200) ??
       tServer(locale, 'home.question.asked', { assistant: assistantCalled(name, true, locale) });
     const room = rooms.get(r.conversationId);
+    const root = r.threadRootId ?? r.id;
+    const answers = r.suggestions
+      .map((a) => a.trim())
+      .filter(Boolean)
+      .slice(0, SUGGESTIONS_MAX);
+    // In a threaded room the answer goes into the question's thread; a task chat has none of its own, so it goes into
+    // the chat (into the question's thread only when it was asked in one).
+    const where = room ? { threadRootId: root } : r.threadRootId ? { threadRootId: r.threadRootId } : {};
+    // Unanswered for a week: still the person's to answer, but not what needs them now.
+    const waited = ctx.now.getTime() - r.createdAt.getTime() >= QUESTION_LATER_AFTER_MS;
     return {
       conversationId: r.conversationId,
       item: {
@@ -329,7 +392,7 @@ async function questionItems(ctx: SourceCtx, viewer: PrincipalRow, chats: Viewer
         ref: { kind: 'question', id: r.id },
         kind: 'question',
         severity: 'info',
-        title: clip(first.replace(/[*_`#>]/g, ''), 200),
+        title,
         body:
           room === 'feedback'
             ? tServer(locale, 'home.question.inFeedback')
@@ -339,14 +402,17 @@ async function questionItems(ctx: SourceCtx, viewer: PrincipalRow, chats: Viewer
                   assistant: assistantCalled(name, false, locale),
                 }),
         at: r.createdAt.toISOString(),
+        ...(answers.length ? { replies: { conversationId: r.conversationId, ...where, answers } } : {}),
+        ...(waited ? { state: 'snoozed' as const } : {}),
         actions: [
           {
             id: 'answer',
             label: tServer(locale, 'home.action.answer'),
-            style: 'primary',
+            // With its quick replies the row answers itself; Answer is the way to say something else.
+            style: answers.length ? 'secondary' : 'primary',
             kind: 'open',
-            // The thread it asks in (CHT-08); a task chat from before Chat opens as itself.
-            href: room ? chatThreadHref(room, r.threadRootId ?? r.id) : chatHref(r.conversationId),
+            // The thread it asks in; a task chat from before Chat opens as itself.
+            href: room ? chatThreadHref(room, root) : chatHref(r.conversationId),
           },
         ],
       } satisfies NeedsYouItem,
@@ -399,6 +465,7 @@ async function connectionItems(reads: HomeReads, now: Date, locale?: string): Pr
       : tServer(locale, 'home.connection.assistantUntil', { assistant }),
     at: (r.checkedAt ?? r.updatedAt).toISOString(),
     subject: { kind: 'connection', id: r.id, name: clip(r.label, 120) },
+    line: signInLine(r.id),
     actions: [
       {
         id: 'reconnect',
@@ -412,25 +479,40 @@ async function connectionItems(reads: HomeReads, now: Date, locale?: string): Pr
 }
 
 /**
- * The line behind a connection's Needs you or Watch item, as `things.quiet` takes it (QN-21, QN-S18): signed out is
- * `conn.signin`; otherwise the worst active line of its glance. Null when it has none (an older glance, or nothing).
+ * A connection's sign-in as the line Settle and Bring it back name, so an app that drew it never settles another line
+ * the connection has by then. Nothing to stop watching: it goes as `line`, never `watch`.
+ */
+function signInLine(connectionId: string): InboxLine {
+  return { thing: thingId('connection', connectionId), check: 'conn.signin' };
+}
+
+/**
+ * The line behind a connection's Needs you or Watch item, as `things.quiet` takes it: signed out is
+ * `conn.signin`, 1Password's is its guard's question; otherwise the worst active line of its glance, or for an Undo (`undo`) the worst line someone quieted
+ * that is still there (else the worst active one). Null when it has none (an older glance, or nothing). An app that
+ * knows the item's line sends it instead (`InboxLine`), so this is only the guess for one that doesn't.
  */
 export async function connectionNoticeRef(
   services: Services,
   viewer: PrincipalRow,
   connectionId: string,
   now: Date,
+  how: 'ignore' | 'undo' = 'ignore',
 ): Promise<{ check: string; subject?: string } | null> {
   const [row] = await services.db
     .select()
     .from(catalogConnections)
     .where(eq(catalogConnections.id, connectionId));
   if (!row) return null;
+  // On 1Password's connection the only card with this ref is the guard's question.
+  if (row.catalogId === ONEPASSWORD_CATALOG_ID)
+    return onePasswordRefLine(`${row.id}:removals`)?.notice ?? null;
   if (row.status === 'needs_reauth') return { check: 'conn.signin' };
   const book = await quietBook(services.db, [viewer.burrowId]);
-  const worst = connectionVerdict(row, book.of(thingId('connection', row.id)), now)?.worst;
-  if (!worst?.check) return null;
-  return { check: worst.check, ...(worst.subject ? { subject: worst.subject.id } : {}) };
+  const v = connectionVerdict(row, book.of(thingId('connection', row.id)), now);
+  const line = (how === 'undo' ? v?.quieted?.[0]?.line : undefined) ?? v?.worst;
+  if (!line?.check) return null;
+  return { check: line.check, ...(line.subject ? { subject: line.subject.id } : {}) };
 }
 
 /* Your things ----------------------------------------------------------------------------------- */
@@ -692,6 +774,28 @@ async function automationsToday(db: Db, viewer: PrincipalRow, burrow: BurrowRow,
 
 /** A person's own mark on an item: snoozed until a time, acknowledged for a week, or ignored for good (no end). */
 type Mark = { state: 'snoozed' | 'acknowledged' | 'ignored'; until: Date | null };
+/** The person's marks in force, by ref (`kind:id`). */
+type Marks = ReadonlyMap<string, Mark>;
+
+/** The ids of one kind of ref the person marked. */
+function markedIds(marks: Marks, kind: string): string[] {
+  const prefix = `${kind}:`;
+  return [...marks.keys()].flatMap((key) => (key.startsWith(prefix) ? [key.slice(prefix.length)] : []));
+}
+
+/**
+ * An order that puts what the person marked last, so a read's cut only ever takes from what they put off or settled:
+ * what still counts is read first.
+ */
+function markedLast(ref: SQL, marked: readonly string[]): SQL[] {
+  if (!marked.length) return [];
+  return [
+    sql`(${ref} in (${sql.join(
+      marked.map((id) => sql`${id}`),
+      sql`, `,
+    )}))`,
+  ];
+}
 
 async function marksOf(db: Db, viewer: PrincipalRow, now: Date): Promise<Map<string, Mark>> {
   const rows = await db
@@ -738,7 +842,8 @@ export function homeReads(
   const agentRow = () =>
     (agent ??= known.agent ? Promise.resolve(known.agent) : loadAgentRow(db, person.burrowId));
   const quietRows = () => (quiet ??= quietBook(db, [person.burrowId]));
-  const shared = sourceReads(person, quietRows);
+  const markRows = () => (marks ??= marksOf(db, person, now));
+  const shared = sourceReads(person, quietRows, markRows);
   const ctx: SourceCtx = {
     db,
     burrowId: viewer.burrow.id,
@@ -753,7 +858,7 @@ export function homeReads(
     /** The reads a part outside Home shares (the desk's fleet). */
     shared,
     connections: () => (connections ??= visibleConnections(db, person)),
-    marks: () => (marks ??= marksOf(db, person, now)),
+    marks: markRows,
     /** The burrow's one agent (one-agent.md OA-01): its chats with the viewer and the name Whombat's words use. */
     agent: agentRow,
     assistantName: () => agentRow().then((row) => row?.name ?? null),
@@ -773,8 +878,9 @@ export type HomeReads = ReturnType<typeof homeReads>;
 
 /**
  * Every Needs you item of the viewer, snoozed ones left out, worst first then newest; the ones they snoozed or ignored,
- * marked so (for the list's foot); and the chats with the assistant those items wait in, with the newest item's time (a
- * chat's `waiting`, HR-41).
+ * marked so, with what a source or a question's age already put in Later or Settled (for the list's foot); the chats with
+ * the assistant those items wait in, with the newest item's time (a chat's `waiting`); and the sources that
+ * couldn't be read. Nothing is cut here: the list caps what it shows once it is grouped.
  */
 async function needsYouOf(
   services: Services,
@@ -786,18 +892,20 @@ async function needsYouOf(
   quiet: NeedsYouItem[];
   waiting: Map<string, Date>;
   research: Map<string, LookResearch>;
+  failures: SourceFailure[];
 }> {
   const locale = await reads.locale();
   const ctx = { ...reads.ctx, locale };
   const chats = reads.chats();
+  const marking = reads.marks();
   const [approvals, asked, features, reconnect, others, marks, mine, name] = await Promise.all([
-    approvalItems(ctx, viewer.principal, viewer.burrow),
-    chats.then((c) => questionItems(ctx, viewer.principal, c)),
+    marking.then((m) => approvalItems(ctx, viewer.principal, viewer.burrow, m)),
+    Promise.all([chats, marking]).then(([c, m]) => questionItems(ctx, viewer.principal, c, m)),
     // Tracker feature requests waiting for the person's answer (report-trackers.md TA-44).
     featureRequestItems(services.db, viewer.burrow.id),
     connectionItems(reads, now, locale),
     collectNeedsYou(ctx),
-    reads.marks(),
+    marking,
     chats,
     reads.assistantName(),
   ]);
@@ -805,7 +913,9 @@ async function needsYouOf(
   const chatIds = new Set(mine.ids);
   const waiting = new Map<string, Date>();
   for (const { item, conversationId } of [...approvals, ...questions]) {
-    if (!conversationId || !chatIds.has(conversationId) || marks.has(refKey(item.ref))) continue;
+    // A question a week old is in Later already: its chat waits no more, as Chat's Waiting and the status say.
+    if (!conversationId || !chatIds.has(conversationId) || marks.has(refKey(item.ref)) || quietAlready(item))
+      continue;
     const at = new Date(item.at);
     const seen = waiting.get(conversationId);
     if (!seen || seen.getTime() < at.getTime()) waiting.set(conversationId, at);
@@ -821,21 +931,23 @@ async function needsYouOf(
     .map((i) => homeWords(withAskWord(i, ask), locale))
     .sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || b.at.localeCompare(a.at));
   const items = all
-    .filter((i) => !marks.has(refKey(i.ref)))
-    .slice(0, 50)
+    .filter((i) => !marks.has(refKey(i.ref)) && !quietAlready(i))
     .map((i) => withResearch(i, research))
     .map((i) => ({ ...i, group: needsYouGroupOf(i) }));
   const quiet = all.flatMap((i): NeedsYouItem[] => {
     const mark = marks.get(refKey(i.ref));
-    if (!mark) return [];
+    if (!mark) return quietAlready(i) ? [i] : [];
     return [
       mark.state === 'snoozed'
         ? { ...i, state: 'snoozed', ...(mark.until ? { snoozedUntil: mark.until.toISOString() } : {}) }
         : { ...i, state: 'acknowledged' },
     ];
   });
-  return { items, quiet, waiting, research };
+  return { items, quiet, waiting, research, failures: others.failures };
 }
+
+/** An item its source already put in Later or Settled: a question waiting a week, a line settled for everyone. */
+const quietAlready = (item: NeedsYouItem) => item.state === 'snoozed' || item.state === 'acknowledged';
 
 /** *Ask {assistant}* (needs-you-list.md NYL-07): the word the apps and an older app's *Look into it* button say. */
 function askWord(name: string | null, locale?: string): string {
@@ -957,58 +1069,78 @@ export async function watchList(
   options: { state?: 'open' | 'all' } = {},
   now = services.clock(),
 ): Promise<WatchItem[]> {
-  const items = await watchListOf(services, viewer, options, now, homeReads(services, viewer, now));
-  return items.filter((i) => i.nature !== 'fyi');
+  const { items } = await watchListOf(services, viewer, options, now, homeReads(services, viewer, now));
+  return items.filter((i) => i.nature !== 'fyi').slice(0, WATCH_LIST_MAX);
 }
 
-/** Watch's items, heads-ups among them (`nature: fyi`). */
+/** The most items `watch.list` sends an older app; the Inbox groups all of them first and cuts its own list. */
+const WATCH_LIST_MAX = 200;
+
+/**
+ * The automations whose latest run that ended (not a test, not cancelled or skipped) failed: one per automation, for as
+ * long as that stays so, whenever it was. A run that passes since, and a paused or deleted automation, take it away.
+ * Those the person settled or put off come last, so the cut never takes one that counts.
+ */
+async function failingAutomations(db: Db, burrowId: string, marked: readonly string[]) {
+  const rows = await db.execute<{
+    automation_id: string;
+    name: string;
+    run_id: string;
+    error: string | null;
+    finished_at: string | Date | null;
+    created_at: string | Date;
+  }>(sql`
+    select a.id as automation_id, a.name, r.id as run_id, r.error, r.finished_at, r.created_at
+      from ${automations} a
+      join lateral (
+        select r.id, r.status, r.error, r.finished_at, r.created_at
+          from ${automationRuns} r
+         where r.automation_id = a.id and r.test = false and r.status in ('succeeded', 'failed')
+         order by r.created_at desc
+         limit 1
+      ) r on true
+     where a.burrow_id = ${burrowId} and a.deleted_at is null and a.status = 'published' and r.status = 'failed'
+     order by ${sql.join([...markedLast(sql`a.id || ':' || r.id`, marked), sql`r.created_at desc`], sql`, `)}
+     limit ${NEEDS_YOU_LIST_MAX}`);
+  return rows.map((r) => ({
+    automationId: r.automation_id,
+    name: r.name,
+    runId: r.run_id,
+    error: r.error,
+    at: new Date(r.finished_at ?? r.created_at),
+  }));
+}
+
+/** Watch's items, heads-ups among them (`nature: fyi`), and the sources that couldn't be read. */
 async function watchListOf(
   services: Services,
   viewer: HomeViewer,
   options: { state?: 'open' | 'all' },
   now: Date,
   reads: HomeReads,
-): Promise<WatchItem[]> {
-  const since = new Date(now.getTime() - 24 * 3600_000);
+): Promise<{ items: WatchItem[]; failures: SourceFailure[] }> {
   const locale = await reads.locale();
+  const marking = reads.marks();
   const [connections, failedRuns, others, marks, assistantName, book] = await Promise.all([
     reads.connections(),
-    services.db
-      .select({
-        runId: automationRuns.id,
-        number: automationRuns.number,
-        automationId: automationRuns.automationId,
-        name: automations.name,
-        error: automationRuns.error,
-        at: automationRuns.finishedAt,
-        createdAt: automationRuns.createdAt,
-      })
-      .from(automationRuns)
-      .innerJoin(automations, eq(automations.id, automationRuns.automationId))
-      .where(
-        and(
-          eq(automationRuns.burrowId, viewer.burrow.id),
-          eq(automationRuns.status, 'failed'),
-          gte(automationRuns.createdAt, since),
-          eq(automationRuns.test, false),
-          isNull(automations.deletedAt),
-        ),
-      )
-      .orderBy(desc(automationRuns.createdAt))
-      .limit(20),
+    marking.then((m) => failingAutomations(services.db, viewer.burrow.id, markedIds(m, 'automation_run'))),
     collectWatch({ ...reads.ctx, locale }),
-    reads.marks(),
+    marking,
     reads.assistantName(),
     reads.quiet(),
   ]);
   const items: WatchItem[] = [];
+  // A line someone settled or put off, while it is still there: under Settled (or Later) with its Undo, one row each,
+  // whatever else its connection shows. Its state is that line's own, never a person's mark on the connection.
+  const settled: WatchItem[] = [];
   for (const r of connections) {
     const glance = r.glance as ConnectionGlance | null;
-    // What is ignored, snoozed or not watched stays out (quiet-notices.md QN-22).
+    // What is ignored, snoozed or not watched stays out of the active item.
     const v = connectionVerdict(r, book.of(thingId('connection', r.id)), now);
+    for (const q of v?.quieted ?? []) settled.push(settledConnectionItem(r, q, assistantName, locale));
     const status = v?.status ?? (r.status === 'needs_reauth' ? 'bad' : glance?.status);
     // A watched problem at warn (a part of it down, “Fitness is offline”) needs the person as it does on the desk
-    // screen; a connection's heads-ups stay on its page (NYL-12).
+    // screen; a connection's heads-ups stay on its page.
     const warn = status === 'warn' && !!v?.worst && v.worst.nature !== 'fyi';
     if (status !== 'bad' && status !== 'offline' && !warn) continue;
     const gateway = isGatewayConnection(r.catalogId);
@@ -1052,29 +1184,26 @@ async function watchListOf(
       at: (r.glanceAt ?? r.checkedAt ?? r.updatedAt).toISOString(),
       state: 'open',
       href: thingHref('connection', r.id),
-      // Stop watching this (on-purpose.md): the line behind it, as `things.setWatch` takes it; signing in again isn't.
-      ...(r.status !== 'needs_reauth' && v?.worst?.check
-        ? {
-            watch: {
-              thing: thingId('connection', r.id),
-              check: v.worst.check,
-              ...(v.worst.subject ? { subject: v.worst.subject } : {}),
-              name: (v.worst.subject?.name ?? `“${v.worst.title}”`).slice(0, 220),
-            },
-          }
-        : {}),
+      // Stop watching this (on-purpose.md), and the exact line Settle quiets: the line behind it, as `things.setWatch`
+      // and `things.quiet` take it; signing in again is no line to stop watching, only one to settle.
+      ...(r.status === 'needs_reauth'
+        ? { line: signInLine(r.id) }
+        : v?.worst?.check
+          ? { watch: lineWatch(r.id, v.worst) }
+          : {}),
     });
   }
   for (const run of failedRuns)
     items.push({
       id: `automation_run:${run.runId}`,
-      ref: { kind: 'automation_run', id: run.runId },
+      // The automation and its failing run: Settle lasts until it fails again, and a run that passes takes it away.
+      ref: { kind: 'automation_run', id: `${run.automationId}:${run.runId}` },
       source: 'automation',
       severity: 'warn',
       nature: 'problem',
       title: clip(tServer(locale, 'home.run.didntFinish', { name: run.name }), 200),
       body: clip(run.error ? (run.error.split('\n')[0] ?? '') : tServer(locale, 'home.run.stopped'), 600),
-      at: (run.at ?? run.createdAt).toISOString(),
+      at: run.at.toISOString(),
       state: 'open',
       href: `/automations/${run.automationId}`,
     });
@@ -1087,10 +1216,66 @@ async function watchListOf(
       ? { ...i, state: 'acknowledged' }
       : { ...i, state: 'snoozed', ...(mark.until ? { snoozedUntil: mark.until.toISOString() } : {}) };
   });
-  return homeWords(marked, locale)
+  // Uncut: the Inbox groups every item before it cuts its list; `watch.list` cuts its own.
+  const listed = homeWords([...marked, ...settled], locale)
     .filter((i) => options.state === 'all' || i.state === 'open')
-    .sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || b.at.localeCompare(a.at))
-    .slice(0, 200);
+    .sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || b.at.localeCompare(a.at));
+  return { items: listed, failures: others.failures };
+}
+
+/** A connection's line as *Stop watching this* and Settle address it (`NeedsYouWatch`). */
+function lineWatch(connectionId: string, line: GlanceLine): NonNullable<WatchItem['watch']> {
+  return {
+    thing: thingId('connection', connectionId),
+    check: line.check ?? '',
+    ...(line.subject ? { subject: line.subject } : {}),
+    name: (line.subject?.name ?? `“${line.title}”`).slice(0, 220),
+  };
+}
+
+/**
+ * A line of a connection someone settled (or put off), while it is still there: its own Settled (or Later) row, named
+ * by its check and item, with the line its Bring it back takes back. Signed out keeps its own words.
+ */
+function settledConnectionItem(
+  r: Pick<
+    typeof catalogConnections.$inferSelect,
+    'id' | 'label' | 'catalogId' | 'glanceAt' | 'checkedAt' | 'updatedAt'
+  >,
+  settled: QuietedLine,
+  assistantName: string | null,
+  locale?: string,
+): WatchItem {
+  const { line } = settled;
+  const signin = line.check === 'conn.signin';
+  const key = [line.check ?? '', line.subject?.id].filter(Boolean).join(':');
+  return {
+    id: clip(`connection:${r.id}:${key}`, 200),
+    ref: { kind: 'connection', id: r.id },
+    source: 'connection',
+    severity: line.tone === 'bad' ? 'bad' : 'warn',
+    nature: line.nature === 'you' || signin ? 'you' : 'problem',
+    title: clip(
+      signin
+        ? tServer(locale, 'home.connection.signInTitle', { name: r.label })
+        : tServer(locale, 'home.connection.said', { name: r.label, said: line.title }),
+      200,
+    ),
+    body: signin
+      ? isGatewayConnection(r.catalogId)
+        ? tServer(locale, 'home.connection.gatewayUntil')
+        : tServer(locale, 'home.connection.assistantUntil', {
+            assistant: assistantCalled(assistantName, true, locale),
+          })
+      : tServer(locale, 'home.connection.pageSaysMore'),
+    at: (r.glanceAt ?? r.checkedAt ?? r.updatedAt).toISOString(),
+    ...(settled.state === 'snoozed' && settled.until
+      ? { state: 'snoozed' as const, snoozedUntil: settled.until.toISOString() }
+      : { state: 'acknowledged' as const }),
+    href: thingHref('connection', r.id),
+    // Signing in again is no line to stop watching; Bring it back still names it.
+    ...(signin ? { line: signInLine(r.id) } : line.check ? { watch: lineWatch(r.id, line) } : {}),
+  };
 }
 
 /** `home.overview`: every section of Home for the viewer (mock 1; home-redesign.md HR-20). */
@@ -1116,26 +1301,32 @@ export async function homeOverview(
       doneToday(services.db, viewer.principal, now, viewer.burrow.timeZone),
     ]);
   // An older app's Watch badge: the open items that aren't heads-ups, worst first.
-  const watch = watchAll.filter((i) => i.state === 'open' && i.nature !== 'fyi');
-  const list = needsYouList({
+  const watch = watchAll.items.filter((i) => i.state === 'open' && i.nature !== 'fyi');
+  const all = needsYouListAll({
     open: needs.items,
     quiet: needs.quiet,
-    watch: watchAll,
+    watch: watchAll.items,
     names: thingNames(thingList),
     research: needs.research,
   });
+  // The parts of the Inbox that didn't answer, each once by name: what the person sees may be missing something.
+  const unchecked = [...new Set([...needs.failures, ...watchAll.failures].map((f) => f.source))]
+    .filter((name) => /^[a-z][a-z0-9-]{0,39}$/.test(name))
+    .slice(0, 40);
   return {
     summary: {
-      // The one count (NYL-04): what the list's first group holds.
-      needsYou: needsYouCount(list),
+      // The one count every place shows: what the list's first group holds, all of it, also what the list has no
+      // room for.
+      needsYou: needsYouCount(all),
       working: working.count,
       // Watch is sorted worst first: its first item's severity colours an older app's badge (sidebar.md SB-02).
       problems: watch.length,
       ...(watch[0] ? { worst: watch[0].severity } : {}),
     },
     // An older app's Needs you: only the kinds it knows (the newer ones are in the list alone, NYL-11).
-    needsYou: needs.items.filter((i) => NEEDS_YOU_FIRST_KINDS.includes(i.kind)),
-    needsYouList: list,
+    needsYou: needs.items.filter((i) => NEEDS_YOU_FIRST_KINDS.includes(i.kind)).slice(0, 50),
+    needsYouList: all.slice(0, NEEDS_YOU_LIST_MAX),
+    ...(unchecked.length ? { needsYouUnchecked: unchecked } : {}),
     chats: homeChats(mine.lines, {
       turns,
       planChat: working.planChat,

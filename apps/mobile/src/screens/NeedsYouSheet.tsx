@@ -21,6 +21,7 @@ import {
   type NeedsYouIntent,
   needsYouButtonGoes,
   needsYouIntent,
+  needsYouLine,
   needsYouListIntent,
   needsYouListItems,
   needsYouListRow,
@@ -38,6 +39,7 @@ import {
   handleLookOutcome,
   lookFixOutcome,
   useAheadFeedback,
+  useAnswerFromInbox,
   useBringBackWatch,
   useDecideApproval,
   useDiscussNeedsYou,
@@ -247,8 +249,10 @@ export function useNeedsYouSettle(): (item: NeedsYouItem) => Promise<boolean> {
   const feedback = useDecisionFeedback();
   const settle = useIgnoreNeedsYou(slug);
   return async (item) => {
+    // The exact line the row is about, so Settle and its Undo touch that line and no other on the same thing.
+    const line = needsYouLine(item);
     try {
-      const result = await settle.mutateAsync({ ref: item.ref, ignored: true });
+      const result = await settle.mutateAsync({ ref: item.ref, ignored: true, line, id: item.id });
       if (result.status !== 'ok') {
         feedback.onResult(result);
         return false;
@@ -257,7 +261,7 @@ export function useNeedsYouSettle(): (item: NeedsYouItem) => Promise<boolean> {
       showToast(needsYouSettledText(item.ref, rawLocale), {
         locale: rawLocale,
         undo: () =>
-          void settle.mutateAsync({ ref: item.ref, ignored: false }).then(
+          void settle.mutateAsync({ ref: item.ref, ignored: false, line }).then(
             (back) => {
               if (back.status !== 'ok') feedback.onResult(back);
             },
@@ -294,6 +298,7 @@ export function useNeedsYouPress(
   const settle = useNeedsYouSettle();
   const snooze = useSnoozeNeedsYou(slug);
   const back = useBringBackWatch(slug);
+  const answer = useAnswerFromInbox(slug);
   const stopWatching = useStopWatchingNeedsYou(slug);
   const start = useStartChat(slug);
   const discuss = useDiscussNeedsYou(slug);
@@ -391,8 +396,33 @@ export function useNeedsYouPress(
           return server(item, needsYouIntent(item, intent.action, now, timeZone));
         case 'settle':
           return settle(item);
+        case 'reply': {
+          // The answer goes where the question was asked as the person's (its thread, or a task chat itself); they stay
+          // here, Open shows that place.
+          haptic('approve');
+          const result = await answer.mutateAsync({
+            ref: item.ref,
+            conversationId: intent.conversationId,
+            ...(intent.threadRootId ? { threadRootId: intent.threadRootId } : {}),
+            text: intent.text,
+            ...(intent.question ? { question: intent.question } : {}),
+          });
+          if (result.status !== 'ok') {
+            feedback.onResult(result);
+            return false;
+          }
+          const { href } = intent;
+          const thread = threadRoute(href, needsYouTabHere.title);
+          // The toast outlives the sheet or page the answer was given from: Open goes there itself.
+          const goTo = thread ? () => navigateTo(navigation, thread) : href ? () => openHref(href) : null;
+          showToast(needsYouWordsHere.answered(words), {
+            locale: rawLocale,
+            action: goTo ? { label: needsYouWordsHere.openThread, onPress: goTo } : null,
+          });
+          return true;
+        }
         case 'snooze': {
-          const result = await snooze.mutateAsync({ ref: intent.ref, until: intent.until });
+          const result = await snooze.mutateAsync({ ref: intent.ref, until: intent.until, id: item.id });
           if (result.status !== 'ok') {
             feedback.onResult(result);
             return false;
@@ -403,7 +433,7 @@ export function useNeedsYouPress(
           return true;
         }
         case 'back': {
-          const result = await back.mutateAsync({ ref: intent.ref });
+          const result = await back.mutateAsync({ ref: intent.ref, line: intent.line });
           if (result.status !== 'ok') {
             feedback.onResult(result);
             return false;
@@ -455,7 +485,12 @@ export function useNeedsYouPress(
         case 'stop': {
           // Set up so on purpose: the check behind it off until they turn it on again, with Undo (on-purpose.md).
           const { watch } = intent;
-          const result = await stopWatching.mutateAsync({ ref: item.ref, watch, watched: false });
+          const result = await stopWatching.mutateAsync({
+            ref: item.ref,
+            watch,
+            watched: false,
+            id: item.id,
+          });
           if (result.status !== 'ok') {
             feedback.onResult(result);
             return false;

@@ -16,6 +16,7 @@ import {
   needsYouListView,
   needsYouMore,
   needsYouSettledText,
+  problemText,
   startedChatPath,
   type ThingCard,
   teamReportDraftOfHref,
@@ -27,6 +28,7 @@ import { commitOutcomeText, hostErrorInfo } from '@whombat/client/hosts';
 import { queryKeys } from '@whombat/client/query';
 import {
   useAheadFeedback,
+  useAnswerFromInbox,
   useBringBackWatch,
   useDiscussNeedsYou,
   useHandleLook,
@@ -176,6 +178,17 @@ export function NeedsYouScreen({ burrow }: NeedsYouScreenProps) {
                   onRetry={() => void refetch()}
                   onAsk={act.askAboutRead}
                 />
+              ) : view.unchecked ? (
+                <p className={styles.unchecked} role="status">
+                  <span>{NEEDS_YOU_WORDS.unchecked}</span>
+                  <button
+                    type="button"
+                    className={cx(styles.btn, styles.quiet)}
+                    onClick={() => void refetch()}
+                  >
+                    {NEEDS_YOU_WORDS.retry}
+                  </button>
+                </p>
               ) : null}
               {view.empty ? (
                 <DayOff title={NEEDS_YOU_WORDS.empty} name={words.name}>
@@ -201,6 +214,7 @@ export function NeedsYouScreen({ burrow }: NeedsYouScreenProps) {
                   onPress={act.press}
                   onReply={act.replyAhead}
                   cardFor={group.key === 'you' ? rowCard : undefined}
+                  footer={group.key === 'you' ? view.notShown : null}
                 />
               ))}
             </>
@@ -342,6 +356,7 @@ function Group({
   onPress,
   onReply,
   cardFor,
+  footer = null,
 }: {
   group: NeedsYouListGroupView;
   burrow: string;
@@ -353,6 +368,8 @@ function Group({
   onReply?: (row: NeedsYouListRow, text: string) => Promise<boolean>;
   /** The Dusty card a row about one thing shows (Needs you's rows only). */
   cardFor?: (row: NeedsYouListRow) => ThingCard | null;
+  /** A line under the rows: how many more need the person than the list holds. */
+  footer?: string | null;
 }) {
   const holdsFocus = group.rows.some((r) => r.id === focus);
   // Unfolded by the person (or a link to one of its rows); until then as the group says, so an empty Settled that gets
@@ -367,7 +384,7 @@ function Group({
     <section className={cx(home.card, styles.group)} aria-labelledby={id} data-needs-you-group={group.key}>
       <header className={styles.head}>
         <h2 id={id}>{group.label}</h2>
-        {group.rows.length ? <span className={styles.count}>{group.rows.length}</span> : null}
+        {group.count ? <span className={styles.count}>{group.count}</span> : null}
       </header>
       {group.fold ? (
         <button
@@ -397,6 +414,7 @@ function Group({
               thing={cardFor?.(row) ?? null}
             />
           ))}
+          {footer ? <p className={styles.notShown}>{footer}</p> : null}
         </div>
       ) : null}
     </section>
@@ -507,6 +525,7 @@ function Row({
                 styles.btn,
                 b.look === 'primary' && styles.primary,
                 b.look === 'quiet' && styles.quiet,
+                b.kind === 'reply' && styles.answer,
               )}
               disabled={
                 busy ||
@@ -784,6 +803,7 @@ function useListActions(burrow: string, timeZone: string, words: { name: string;
   const back = useBringBackWatch(burrow);
   const stopWatching = useStopWatchingNeedsYou(burrow);
   const settling = useIgnoreNeedsYou(burrow);
+  const answer = useAnswerFromInbox(burrow);
   const discuss = useDiscussNeedsYou(burrow);
   const promoteAhead = usePromoteAhead(burrow);
   const aheadFeedback = useAheadFeedback(burrow);
@@ -866,6 +886,36 @@ function useListActions(burrow: string, timeZone: string, words: { name: string;
         if (toThread) setBusy(row.id);
         handle.mutate(intent.key);
         return;
+      case 'reply': {
+        // The answer goes where the question was asked (its thread, or a task chat itself); the person stays here, the
+        // toast opens that place.
+        const { href } = intent;
+        const moveFocus = focusAfter(row.id);
+        const sent = answer.mutateAsync({
+          ref: item.ref,
+          conversationId: intent.conversationId,
+          ...(intent.threadRootId ? { threadRootId: intent.threadRootId } : {}),
+          text: intent.text,
+          ...(intent.question ? { question: intent.question } : {}),
+        });
+        moveFocus();
+        sent.then(
+          (result) =>
+            result.status === 'ok'
+              ? toast.show(NEEDS_YOU_WORDS.answered(words), {
+                  ...(href
+                    ? { action: { label: NEEDS_YOU_WORDS.openThread, onAction: () => navigateHref(href) } }
+                    : {}),
+                })
+              : toast.show(commitOutcomeText(result, uiLocale) ?? NEEDS_YOU_WORDS.failed, {
+                  duration: FAILED_TOAST_MS,
+                }),
+          // The Whombat's own words when it refused (a newer question took this one's place).
+          (error: unknown) =>
+            toast.show(problemText(error, NEEDS_YOU_WORDS.failed, uiLocale), { duration: FAILED_TOAST_MS }),
+        );
+        return;
+      }
       case 'ask':
       case 'talk':
       case 'settle':
@@ -921,9 +971,9 @@ function useListActions(burrow: string, timeZone: string, words: { name: string;
           return;
         }
         case 'settle': {
-          const { ref } = intent;
+          const { ref, line } = intent;
           const moveFocus = focusAfter(row.id);
-          const settled = settling.mutateAsync({ ref, ignored: true });
+          const settled = settling.mutateAsync({ ref, ignored: true, line, id: row.id });
           moveFocus();
           const result = await settled;
           if (result.status !== 'ok') {
@@ -937,7 +987,7 @@ function useListActions(burrow: string, timeZone: string, words: { name: string;
             action: {
               label: NEEDS_YOU_WORDS.undo,
               onAction: () =>
-                void settling.mutateAsync({ ref, ignored: false }).then(
+                void settling.mutateAsync({ ref, ignored: false, line }).then(
                   (r) => r.status !== 'ok' && toast.show(NEEDS_YOU_WORDS.failed),
                   () => toast.show(NEEDS_YOU_WORDS.failed),
                 ),
@@ -947,7 +997,7 @@ function useListActions(burrow: string, timeZone: string, words: { name: string;
         }
         case 'stop': {
           const { watch } = intent;
-          const result = await stopWatching.mutateAsync({ ref: item.ref, watch, watched: false });
+          const result = await stopWatching.mutateAsync({ ref: item.ref, watch, watched: false, id: row.id });
           if (result.status !== 'ok') {
             toast.show(commitOutcomeText(result, uiLocale) ?? NEEDS_YOU_WORDS.failed, {
               duration: FAILED_TOAST_MS,
@@ -980,7 +1030,7 @@ function useListActions(burrow: string, timeZone: string, words: { name: string;
           return;
         }
         case 'back': {
-          const result = await back.mutateAsync({ ref: intent.ref });
+          const result = await back.mutateAsync({ ref: intent.ref, line: intent.line });
           toast.show(result.status === 'ok' ? NEEDS_YOU_WORDS.backDone : NEEDS_YOU_WORDS.failed);
           void qc.invalidateQueries({ queryKey: queryKeys.scope('home.overview') });
           return;

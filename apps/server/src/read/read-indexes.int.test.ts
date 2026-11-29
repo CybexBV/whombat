@@ -125,6 +125,7 @@ describe('0084 read indexes (SV-01, SV-09, SV-12)', () => {
   it('finds an agent’s open question by the place it was asked, as before (SV-12)', async () => {
     const db = t.services.db;
     const base = Date.parse('2026-09-25T08:00:00Z');
+    const now = new Date(base + 100_000);
     const post = async (authorId: string, at: number, extra: Partial<typeof messages.$inferInsert> = {}) => {
       const id = newId('message');
       await db.insert(messages).values({
@@ -144,19 +145,19 @@ describe('0084 read indexes (SV-01, SV-09, SV-12)', () => {
     const q = await post(IDS.dusty, 10, { asks: true });
     await post(IDS.dusty, 20);
     await post(IDS.mara, 30, { threadRootId: other });
-    expect(await hasOpenQuestion(db, IDS.dusty)).toBe(true);
+    expect(await hasOpenQuestion(db, IDS.dusty, now)).toBe(true);
     await post(IDS.mara, 40, { threadRootId: q });
-    expect(await hasOpenQuestion(db, IDS.dusty)).toBe(false);
+    expect(await hasOpenQuestion(db, IDS.dusty, now)).toBe(false);
     // In a thread: open until a person replies in that thread after it; top-level messages don't answer it.
     const q2 = await post(IDS.dusty, 50, { asks: true, threadRootId: other });
     await post(IDS.mara, 60);
-    expect(await hasOpenQuestion(db, IDS.dusty)).toBe(true);
+    expect(await hasOpenQuestion(db, IDS.dusty, now)).toBe(true);
     await post(IDS.mara, 70, { threadRootId: other });
-    expect(await hasOpenQuestion(db, IDS.dusty)).toBe(false);
+    expect(await hasOpenQuestion(db, IDS.dusty, now)).toBe(false);
     // A deleted reply by a person still answers it (as before).
     await post(IDS.dusty, 80, { asks: true });
     await post(IDS.mara, 90, { deletedAt: new Date(base + 95_000) });
-    expect(await hasOpenQuestion(db, IDS.dusty)).toBe(false);
+    expect(await hasOpenQuestion(db, IDS.dusty, now)).toBe(false);
     void q2;
   });
 });

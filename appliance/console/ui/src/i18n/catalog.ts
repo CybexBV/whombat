@@ -257,11 +257,14 @@ export const EN = {
   'installer.reachEasy': 'Easy',
   'installer.reachRecommended': 'Recommended',
   'installer.reachLinkPrice': 'First month free, then €2.50 a month or €25 a year',
-  'installer.reachLinkPoints.openYourWhombat': 'Open your Whombat from anywhere, without port forwarding',
+  'installer.reachLinkPoints.openYourWhombat':
+    'Open your Whombat from anywhere, with nothing to set up on your devices',
   'installer.reachLinkPoints.itsOwnSecureHint': 'Its own secure web address',
-  'installer.reachLinkPoints.notificationsOnYourHint': 'Notifications on your iPhone and Android phone',
-  'installer.reachLinkPoints.theWhombatAppsHint': 'The Whombat apps away from home',
-  'installer.reachLinkPoints.signInsLikeHint': 'Sign-ins like Google work',
+  'installer.reachLinkPoints.notificationsOnYourHint':
+    'Notifications on your iPhone and Android phone, even with the app closed',
+  'installer.reachLinkPoints.offlineMessageHint': 'A message when your Whombat goes offline',
+  'installer.reachLinkPoints.shareAndHelpHint':
+    'Share a chat with a link, and get remote help from the Whombat Team when you ask',
   'installer.reachLinkPoints.supportsWhombatsOpenHint': 'Supports Whombat’s open-source work',
   'installer.reachExpert': 'Expert',
   'installer.reachTailscale': 'Tailscale or Headscale',
@@ -269,7 +272,8 @@ export const EN = {
   'installer.reachTailscaleNote': 'You set up Tailscale on each of your devices.',
   'installer.reachTailscalePoints.noNotificationsOn':
     'No notifications on your phone while the app is closed',
-  'installer.reachTailscalePoints.someSignInsHint': 'Some sign-ins, like Google, aren’t available',
+  'installer.reachTailscalePoints.noLinkExtrasHint':
+    'No message when it goes offline, no shared links and no remote help',
   'installer.reachLoginServer': 'Your own login server (optional)',
   'installer.reachLoginServerHint': 'For Headscale. Leave it empty to use Tailscale’s own.',
   'installer.reachLoginServerBad': 'Enter an https address, like https://headscale.example.com.',
@@ -987,19 +991,22 @@ export const NL = {
   'installer.reachEasy': 'Makkelijk',
   'installer.reachRecommended': 'Aanbevolen',
   'installer.reachLinkPrice': 'De eerste maand gratis, daarna €2,50 per maand of €25 per jaar',
-  'installer.reachLinkPoints.openYourWhombat': 'Open je Whombat overal, zonder port forwarding',
+  'installer.reachLinkPoints.openYourWhombat':
+    'Open je Whombat overal, zonder iets in te stellen op je apparaten',
   'installer.reachLinkPoints.itsOwnSecureHint': 'Een eigen, veilig webadres',
-  'installer.reachLinkPoints.notificationsOnYourHint': 'Meldingen op je iPhone en Android-telefoon',
-  'installer.reachLinkPoints.theWhombatAppsHint': 'Gebruik de Whombat-apps ook buitenshuis',
-  'installer.reachLinkPoints.signInsLikeHint': 'Inloggen met bijvoorbeeld Google werkt',
+  'installer.reachLinkPoints.notificationsOnYourHint':
+    'Meldingen op je iPhone en Android-telefoon, ook als de app gesloten is',
+  'installer.reachLinkPoints.offlineMessageHint': 'Een bericht als je Whombat offline gaat',
+  'installer.reachLinkPoints.shareAndHelpHint':
+    'Deel een chat met een link, en krijg hulp op afstand van het Whombat-team als je erom vraagt',
   'installer.reachLinkPoints.supportsWhombatsOpenHint': 'Je steunt het opensourcewerk van Whombat',
   'installer.reachExpert': 'Expert',
   'installer.reachTailscale': 'Tailscale of Headscale',
   'installer.reachFree': 'Gratis',
   'installer.reachTailscaleNote': 'Je stelt Tailscale in op elk van je apparaten.',
   'installer.reachTailscalePoints.noNotificationsOn': 'Geen meldingen op je telefoon als de app gesloten is',
-  'installer.reachTailscalePoints.someSignInsHint':
-    'Sommige manieren van inloggen, zoals met Google, zijn niet beschikbaar',
+  'installer.reachTailscalePoints.noLinkExtrasHint':
+    'Geen bericht als hij offline gaat, geen gedeelde links en geen hulp op afstand',
   'installer.reachLoginServer': 'Je eigen inlogserver (optioneel)',
   'installer.reachLoginServerHint': 'Voor Headscale. Laat dit leeg als je de server van Tailscale gebruikt.',
   'installer.reachLoginServerBad': 'Vul een HTTPS-adres in, zoals https://headscale.example.com.',

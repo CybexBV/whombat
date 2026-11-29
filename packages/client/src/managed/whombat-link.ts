@@ -1,7 +1,8 @@
 /**
  * Whombat Link in both apps (Whombat docs/decisions/whombat-link.md, LNK-06, LNK-40…LNK-44): how a box is reached
  * (Link, its own address, Tailscale) in Settings → This Whombat → Reach, turning Link on (the code the person types at
- * the account site) or off, the update channel, the Link-ended banner with “Turn on Tailscale”, the one-time Link offer
+ * the account site) or off, “Keep Whombat Link” while the free month runs or Link ends, the update channel, the
+ * Link-ended banner with “Turn on Tailscale”, the one-time Link offer
  * on the setup of a box without Link, and the boxes this device knows for the switcher. Pure: the apps draw it.
  *
  * On the iPhone the app shows no price, no sign-up and no way to buy (`offerLink: false`): Link's state is said, but
@@ -121,6 +122,7 @@ export function reachText(locale?: string | null) {
     /** The banner while Link ends or after (LNK-06): what still works, and the way back. */
     banner: {
       grace: (date: string) => interpolate(w.banner.grace, { date }),
+      graceKeep: (date: string) => interpolate(w.banner.graceKeep, { date }),
       graceTailscale: (date: string) => interpolate(w.banner.graceTailscale, { date }),
       ended: w.banner.ended,
       endedTailscale: w.banner.endedTailscale,
@@ -214,6 +216,12 @@ export function linkPageHref(url: string, code: string): string {
   return u.toString();
 }
 
+/**
+ * Where “Keep Whombat Link” opens: the account site's page with the subscription (`ACCOUNT_SITE_URL` in `home.ts`,
+ * written out here because `home.ts` reaches this file through the switcher).
+ */
+export const LINK_KEEP_URL = 'https://app.whombat.com/account';
+
 export interface LinkRowView {
   state: LinkState;
   tone: 'ok' | 'warn' | 'bad' | 'mut';
@@ -224,6 +232,11 @@ export interface LinkRowView {
   code: { code: string; where: string; url: string; left: string | null } | null;
   /** The row's button: turn Link on, a new code, turn it off (or cancel while it starts), or none. */
   action: 'on' | 'newCode' | 'off' | 'cancel' | null;
+  /**
+   * “Keep Whombat Link”: the account site's page where the person subscribes, while the free month runs or Link ends
+   * (grace), so staying is one press where leaving is. Null on the iPhone (nothing to buy there) and otherwise.
+   */
+  keep: string | null;
   /** “What you get” folds out under the row: while Link is off, what turning it on gives. */
   more: boolean;
 }
@@ -238,7 +251,7 @@ export function linkRowView(
   const t = reachText(options.locale).link;
   const { offerLink, locale } = options;
   const now = options.now ?? Date.now();
-  const base = { state: link.state, code: null, more: false };
+  const base = { state: link.state, code: null, more: false, keep: null };
   switch (link.state) {
     case 'off':
       return {
@@ -269,21 +282,29 @@ export function linkRowView(
       };
     }
     case 'on': {
+      const trial = link.trialEndsAt && Date.parse(link.trialEndsAt) > now ? link.trialEndsAt : null;
       const lines = [
-        link.trialEndsAt && Date.parse(link.trialEndsAt) > now
-          ? t.trial(day(link.trialEndsAt, locale))
-          : t.onMeta,
+        trial ? t.trial(day(trial, locale)) : t.onMeta,
         offerLink && link.email ? t.account(link.email) : null,
       ].filter(Boolean);
-      return { ...base, tone: 'ok', title: t.on, meta: lines.join(' '), action: 'off' };
+      return {
+        ...base,
+        tone: 'ok',
+        title: t.on,
+        meta: lines.join(' '),
+        action: 'off',
+        keep: offerLink && trial ? LINK_KEEP_URL : null,
+      };
     }
     case 'grace':
       return {
         ...base,
         tone: 'warn',
         title: link.graceEndsAt ? t.grace(day(link.graceEndsAt, locale)) : t.ended,
-        meta: offerLink ? `${t.graceMeta} ${t.graceKeep}` : t.graceMeta,
+        // With Keep Whombat Link the main button, the words leave Tailscale to its own row.
+        meta: offerLink ? t.graceKeepMeta : t.graceMeta,
         action: null,
+        keep: offerLink ? LINK_KEEP_URL : null,
       };
     case 'ended':
       return {
@@ -334,12 +355,19 @@ export interface LinkBannerView {
   tone: 'warn' | 'bad';
   /** “Turn on Tailscale” while Tailscale isn't on yet. */
   tailscale: boolean;
+  /**
+   * While Link ends (grace): “Keep Whombat Link”, the account site's page where the person subscribes, and the words
+   * lead with keeping it. Only for a line that draws that button (`keep`): the web's; the phones' line has room for one
+   * action, and the iPhone never offers Link.
+   */
+  keep: string | null;
 }
 
 /** The banner while Link ends (`grace`) or after (`ended`), or null (LNK-06, LNK-06a). */
 export function linkBannerView(
   reach: Pick<ReachGetOutput, 'link' | 'tailscale'> | null,
   locale?: string | null,
+  options: { keep: boolean } = { keep: false },
 ): LinkBannerView | null {
   const link = reach?.link;
   if (!link || (link.state !== 'grace' && link.state !== 'ended')) return null;
@@ -348,16 +376,23 @@ export function linkBannerView(
   // A box without Tailscale (it isn't in this image) can't offer it.
   const canTailscale = reach?.tailscale !== null && reach?.tailscale !== undefined && !tailscaleOn;
   if (link.state === 'grace') {
+    const keep = options.keep ? LINK_KEEP_URL : null;
     const date = link.graceEndsAt ? day(link.graceEndsAt, locale) : null;
     if (!date)
-      return { text: tailscaleOn ? b.endedTailscale : b.ended, tone: 'warn', tailscale: canTailscale };
+      return {
+        text: tailscaleOn ? b.endedTailscale : b.ended,
+        tone: 'warn',
+        tailscale: canTailscale,
+        keep,
+      };
     return {
-      text: tailscaleOn ? b.graceTailscale(date) : b.grace(date),
+      text: tailscaleOn ? b.graceTailscale(date) : keep ? b.graceKeep(date) : b.grace(date),
       tone: 'warn',
       tailscale: canTailscale,
+      keep,
     };
   }
-  return { text: tailscaleOn ? b.endedTailscale : b.ended, tone: 'bad', tailscale: canTailscale };
+  return { text: tailscaleOn ? b.endedTailscale : b.ended, tone: 'bad', tailscale: canTailscale, keep: null };
 }
 
 /** Whether Link is in a state a poll should follow (it changes by itself: the person confirms elsewhere). */

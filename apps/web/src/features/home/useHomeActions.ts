@@ -106,7 +106,7 @@ export function useNeedsYouActions(burrow: string, timeZone: string) {
         }
         switch (intent.type) {
           case 'snooze': {
-            const result = await snooze.mutateAsync({ ref: intent.ref, until: intent.until });
+            const result = await snooze.mutateAsync({ ref: intent.ref, until: intent.until, id: itemId });
             if (result.status !== 'ok') toast.show(SOMETHING_WENT_WRONG);
             else toast.show(`I’ll remind you ${atText(intent.until, Date.now(), timeZone, uiLocale)}.`);
             return;

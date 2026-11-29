@@ -15,4 +15,10 @@ describe('the schedule card’s words (RA-DS35)', () => {
       scheduleMessageText({ kind: 'cron', expr: '30 8 * * 1-5', zone: 'Europe/Amsterdam' }, 'UTC', now),
     ).toBe('I’ll come back to this every weekday at 08:30 (Amsterdam time).');
   });
+
+  it('speaks the turn’s language', () => {
+    const nl = scheduleMessageText({ kind: 'every', minutes: 30 }, 'Europe/Amsterdam', now, 'nl-NL');
+    expect(nl).toContain('30 minuten');
+    expect(nl).not.toContain('come back');
+  });
 });

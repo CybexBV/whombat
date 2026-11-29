@@ -632,7 +632,7 @@ expired role).
 
 ## MG-34 The manager renews the appliance licence (2026-09-26; LC-02, LC-05, LC-06, CT-76, CT-77, contracts 0.10.0)
 
-*Superseded by Whombat whombat-link.md LNK-93: the manager and the image have no licence.*
+*Superseded by Whombat whombat-link.md LNK-97: the manager and the image have no licence.*
 
 `manager/internal/daemon/licence.go` (the loop), `manager/internal/licence` (key set, verification, the stored
 state). Configuration `licence {keysFile, stateFile}`; both optional. Without `keysFile` the manager renews no
@@ -666,7 +666,7 @@ licence (an image before 0.10.0); the NixOS module always sets it (NX-38).
 
 ## MG-35 The runtime gets the licence (2026-09-26; LC-06, LC-07, CT-77)
 
-*Superseded by Whombat whombat-link.md LNK-93: the manager and the image have no licence.*
+*Superseded by Whombat whombat-link.md LNK-97: the manager and the image have no licence.*
 
 `POST /licence {v: 1, token, highWater}` (`runtimeapi.PushLicence`, validated before sending) after every renewal that
 changed the token or the mark, and in `syncRuntime` — so at every runtime (re)start (MG-27, MG-31) and with the
@@ -679,7 +679,7 @@ and change nothing. The runtime's answer (`LocalLicenceStatus`) is logged when i
 
 ## MG-36 Check now: `POST /v1/licence/renew` (2026-09-26; LC-08, CT-77)
 
-*Superseded by Whombat whombat-link.md LNK-93: the manager and the image have no licence.*
+*Superseded by Whombat whombat-link.md LNK-97: the manager and the image have no licence.*
 
 The manager socket serves `MANAGER_PATHS.licenceRenew` for the runtime uid only: `LicenceRenewNowRequest {v}` (strict)
 → one renewal now, serialized with the loop's, answered after the attempt and after the push to the runtime (so the
@@ -690,7 +690,7 @@ runtime's `licence.refresh` reads the new state): `LicenceRenewNowResult {v, ren
 
 ## MG-37 Tests for the licence (2026-09-26)
 
-*Superseded by Whombat whombat-link.md LNK-93: the manager and the image have no licence.*
+*Superseded by Whombat whombat-link.md LNK-97: the manager and the image have no licence.*
 
 `manager/internal/licence`: the mark from control's `now` and never down, clock rolled back 60 days (a fresh token
 still verifies; control's rolled-back token is `stale`), forged (another key under the pinned kid), unknown kid,
@@ -708,7 +708,7 @@ within a minute is 429 `busy`). All under `-race`.
 
 ## MG-38 A manager restart keeps the renewal schedule (2026-09-26; refines MG-34)
 
-*Superseded by Whombat whombat-link.md LNK-93: the manager and the image have no licence.*
+*Superseded by Whombat whombat-link.md LNK-97: the manager and the image have no licence.*
 
 Control allows 12 `licence.renew` calls an hour per device (CL-41), and managers restart (updates, the harness's
 update scenarios restart it several times an hour). The state file therefore also keeps `renewAt` (epoch seconds, the

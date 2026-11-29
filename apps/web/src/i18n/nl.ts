@@ -224,6 +224,8 @@ export const NL = {
   'settle.undo': 'Ongedaan maken',
   'settle.replyOpens': 'Een antwoord opent hem weer.',
   'settle.showMore': 'Meer tonen',
+  'replyFold.showMore': 'Meer tonen',
+  'replyFold.showLess': 'Minder tonen',
   'settle.merged': 'Afgehandeld toen de pull request werd samengevoegd',
   'settle.resolved': 'Afgehandeld toen het probleem verdween',
   'settle.settleFinished': 'Afgeronde threads afhandelen',
@@ -903,7 +905,7 @@ export const NL = {
   'settings.notifications.linkLabel': 'WHOMBAT LINK',
   'settings.notifications.linkOfflineTitle': 'Laat het me weten als hij offline gaat',
   'settings.notifications.linkOfflineMeta':
-    'Whombat Link mailt {to} als het 2 uur niets van deze Whombat heeft gehoord.',
+    'Whombat Link mailt {to} en laat het de telefoons die deze Whombat gebruiken weten als het 2 uur niets van hem heeft gehoord.',
   'settings.notifications.linkMailTitle': 'Stuur mijn e-mails via Whombat Link',
   'settings.notifications.linkMailMeta':
     'Je e-mailmeldingen en berichten over deze Whombat. Ze gaan via de servers van Whombat en zeggen hoeveel dingen er wachten, nooit wat het zijn.',

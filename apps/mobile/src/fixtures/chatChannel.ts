@@ -392,7 +392,18 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
       [
         assistantId,
         at('10:31', -5),
-        'Fixed: the login page sent you back to the home page instead of where you were. The pull request is ready for you.',
+        // A long reply, as agents still write them: the app folds it to its first paragraph (reply-fold.md).
+        [
+          'Fixed: the login page sent you back to the home page instead of where you were. The pull request is ready for you.',
+          '',
+          '## What changed',
+          '- After signing in you land on the page you were on, also when it had a search or a filter in its address.',
+          '- A link from an email that needs signing in opens that page after you sign in, not the dashboard.',
+          '- Signing out and in again on another tab no longer sends both tabs to the home page.',
+          '',
+          '## How I checked it',
+          'I signed in from the shop, the invoices page with a filter, and a link from a password reset email, on a phone and a computer. Each one came back where it started. The pull request has the details.',
+        ].join('\n'),
       ],
     ],
   );

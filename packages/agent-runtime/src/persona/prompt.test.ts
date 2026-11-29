@@ -4,7 +4,7 @@
  * whole, and the preface names the person, the room and what is connected.
  */
 import type { DispatchContext } from '@whombat/core/contracts';
-import { AGENT_FACES, type AgentFace } from '@whombat/core/domain';
+import { AGENT_FACES, type AgentFace, TALK_FACES } from '@whombat/core/domain';
 import { describe, expect, it } from 'vitest';
 import { WHOMBAT_MD_MAX } from '../hermes/config';
 import { mention, personal } from '../testing/contexts';
@@ -41,8 +41,10 @@ describe('SOUL.md', () => {
 
   it('talks the way its face does, and each face differently (agent-voices.md AV-01, AV-02)', () => {
     const soulOf = (face: AgentFace) => soulMd({ ...personal, agent: { ...personal.agent, face } });
-    for (const face of AGENT_FACES) expect(soulOf(face)).toContain(AGENT_VOICES[face]);
-    expect(new Set(AGENT_FACES.map(soulOf)).size).toBe(AGENT_FACES.length);
+    for (const face of TALK_FACES) expect(soulOf(face)).toContain(AGENT_VOICES[face]);
+    expect(new Set(TALK_FACES.map(soulOf)).size).toBe(TALK_FACES.length);
+    // The captain isn't offered any more: an agent that still has its face talks plain.
+    expect(soulOf('skipper')).toBe(soulOf('dusty'));
     expect(soulOf('neo')).toContain('Matrix');
     expect(soulOf('banjo')).toContain('technical');
     expect(soulOf('dusty')).toContain('jargon');
@@ -64,6 +66,13 @@ describe('SOUL.md', () => {
 });
 
 describe('whombat.md', () => {
+  it('allows lists and tables only when the person asked for them', () => {
+    const text = whombatMd(mention);
+    expect(text).toContain('lists and tables only when asked for');
+    expect(text).toContain('a comparison');
+    expect(text).toContain('As last lines of any reply');
+  });
+
   it('carries the talk-like-people rules and the burrow’s facts, under the plugin’s cap', () => {
     const text = whombatMd(mention);
     for (const line of [...REPLY_STYLE_LINES, ...WRITING_LINES]) expect(text).toContain(line);
@@ -125,6 +134,24 @@ describe('the preface', () => {
     expect(nlPrompt).toContain('helder en vriendelijk Nederlands');
     const outsideNl = turnPrompt({ ...personal, locale: 'nl-NL', outside: true, onBehalfOf: null });
     expect(outsideNl).not.toContain('informal Dutch');
+  });
+
+  it('answers in the language the person wrote in, over their setting, in all three places', () => {
+    const english = turnPrompt({ ...personal, locale: 'nl-NL', replyLanguage: 'en' });
+    expect(english).toContain('plain English');
+    expect(english).toContain('the language they wrote in');
+    expect(english).not.toContain('informal Dutch');
+    expect(english).not.toContain('je/jouw');
+    expect(english).not.toContain('helder en vriendelijk Nederlands');
+    expect(english).toContain(AGENT_VOICE_CUES.dusty);
+    const dutch = turnPrompt({ ...personal, locale: 'en-GB', replyLanguage: 'nl' });
+    expect(dutch).toContain('informal Dutch');
+    expect(dutch).toContain('helder en vriendelijk Nederlands');
+    expect(dutch.split('\n').at(-1)).toContain('je/jouw');
+    // Their setting, when the turn's language is it: nothing to explain.
+    expect(turnPrompt({ ...personal, locale: 'nl-NL', replyLanguage: 'nl' })).not.toContain(
+      'the language they wrote in',
+    );
   });
 
   it('keeps machine values as tools define them, but writes what a tool shows the person in Dutch', () => {
@@ -216,6 +243,7 @@ describe('the preface', () => {
     const prompt = turnPrompt(threaded);
     expect(prompt).toContain('final message');
     expect(prompt).toContain('reply_in_thread (messageId msg_root-1)');
+    expect(prompt).toContain('several minutes');
     expect(prompt).toContain('even after an earlier progress message');
     expect(prompt).toContain('report_done');
     expect(turnPrompt({ ...mention, dispatch: { ...mention.dispatch, threadRootId: null } })).not.toContain(
@@ -244,6 +272,9 @@ describe('the preface', () => {
     const lines = turnPrompt(personal).split('\n');
     expect(lines.at(-1)).toContain('under 60 words');
     expect(lines.at(-1)).toContain('Mara');
+    // Internals stay out of the visible reply.
+    expect(lines.at(-1)).toContain('entity ids');
+    expect(lines.at(-1)).toContain('More detail');
     const expand = { ...personal, dispatch: { ...personal.dispatch, trigger: 'expand' as const } };
     expect(turnPrompt(expand)).not.toContain('Keep this reply short');
   });

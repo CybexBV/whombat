@@ -20,7 +20,7 @@
   "apps/web/src/app/looksAheadFixtures.ts": 8,
   "apps/web/src/app/modelFixtures.ts": 1,
   "apps/web/src/app/monitoringFixtures.ts": 1,
-  "apps/web/src/app/oneFixtures.ts": 29,
+  "apps/web/src/app/oneFixtures.ts": 30,
   "apps/web/src/app/onePasswordFixtures.ts": 7,
   "apps/web/src/app/plexSettingsFixtures.ts": 21,
   "apps/web/src/app/promptFixtures.ts": 2,

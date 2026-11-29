@@ -71,7 +71,11 @@ test('Dutch with ?lang=nl, then English ↔ Dutch in Settings without springing 
   await page.goto('/settings?tab=look&lang=nl');
   await expect(page.locator('html')).toHaveAttribute('lang', 'nl-NL');
   await expect(page.getByRole('radiogroup', { name: 'Taal' })).toBeVisible();
-  await expect(page.getByRole('tab', { name: 'Koppelingen' }).first()).toBeVisible();
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Pagina’s van Instellingen' })
+      .getByRole('link', { name: /^Koppelingen/ }),
+  ).toBeVisible();
   expect(await w.problems()).toEqual([]);
 
   // `?lang=` empty drops the tab's test language: the page follows the owner's own choice (English) again.

@@ -3,6 +3,7 @@ import { TAILSCALE_OFF } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { OperationError } from '../session/managed-ops';
 import type { ApplianceSession } from '../session/types';
+import { ACCOUNT_SITE_URL } from './home';
 import type { KnownAppliance } from './registry';
 import {
   addressRowView,
@@ -18,6 +19,7 @@ import {
   knownBoxRows,
   knownSummaries,
   LINK_JOURNEY_STEPS,
+  LINK_KEEP_URL,
   type LinkSummary,
   linkBannerView,
   linkPageText,
@@ -141,9 +143,26 @@ describe('linkRowView', () => {
         now: NOW,
       },
     );
-    expect(v).toMatchObject({ tone: 'ok', action: 'off' });
+    expect(v).toMatchObject({ tone: 'ok', action: 'off', keep: LINK_KEEP_URL });
     expect(v.meta).toContain('18 Dec');
     expect(v.meta).toContain('mara@example.com');
+  });
+
+  it('offers keeping Link while the free month runs and while it ends, never on the iPhone', () => {
+    const trial = link({ state: 'on', trialEndsAt: '2026-12-18T12:00:00Z' });
+    const grace = link({ state: 'grace', graceEndsAt: '2026-11-25T12:00:00Z' });
+    expect(linkRowView(grace, { offerLink: true, now: NOW }).keep).toBe(LINK_KEEP_URL);
+    expect(linkRowView(trial, { offerLink: false, now: NOW }).keep).toBeNull();
+    expect(linkRowView(grace, { offerLink: false, now: NOW }).keep).toBeNull();
+    // With Keep the main button, the row's words leave Tailscale to Tailscale's row; the iPhone still says to turn it on.
+    expect(linkRowView(grace, { offerLink: true, now: NOW }).meta).not.toContain('Turn on Tailscale');
+    expect(linkRowView(grace, { offerLink: false, now: NOW }).meta).toContain('Turn on Tailscale');
+    // Paid for, or the free month over: nothing to keep.
+    expect(linkRowView(link({ state: 'on' }), { offerLink: true, now: NOW }).keep).toBeNull();
+    const over = link({ state: 'on', trialEndsAt: '2026-11-17T12:00:00Z' });
+    expect(linkRowView(over, { offerLink: true, now: NOW }).keep).toBeNull();
+    expect(linkRowView(link({ state: 'ended' }), { offerLink: true, now: NOW }).keep).toBeNull();
+    expect(LINK_KEEP_URL).toBe(`${ACCOUNT_SITE_URL}/account`);
   });
 
   it('says when Link ends and what still works', () => {
@@ -167,15 +186,22 @@ describe('linkBannerView', () => {
     expect(linkBannerView(null)).toBeNull();
   });
   it('offers Tailscale in grace and after', () => {
-    const grace = linkBannerView({
+    const ending = {
       link: link({ state: 'grace', graceEndsAt: '2026-11-25T12:00:00Z' }),
       tailscale: TAILSCALE_OFF,
-    });
-    expect(grace).toMatchObject({ tone: 'warn', tailscale: true });
+    };
+    const grace = linkBannerView(ending, 'en', { keep: true });
+    expect(grace).toMatchObject({ tone: 'warn', tailscale: true, keep: LINK_KEEP_URL });
     expect(grace?.text).toContain('25 Nov');
+    expect(grace?.text).toMatch(/^Whombat Link ends on .+\. Keep it,/);
+    // A line without the button (the phones') neither offers keeping nor says it.
+    const phone = linkBannerView(ending);
+    expect(phone).toMatchObject({ tailscale: true, keep: null });
+    expect(phone?.text).not.toContain('Keep it');
     expect(linkBannerView({ link: link({ state: 'ended' }), tailscale: TAILSCALE_OFF })).toMatchObject({
       tone: 'bad',
       tailscale: true,
+      keep: null,
     });
   });
   it('drops the offer once Tailscale is on, or where there is none', () => {

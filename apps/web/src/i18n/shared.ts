@@ -10,6 +10,7 @@ import {
   CHAT_WORDS as CHAT_WORDS_EN,
   INBOX_WORDS as INBOX_WORDS_EN,
   PLACES_WORDS as PLACES_WORDS_EN,
+  REPLY_FOLD_WORDS as REPLY_FOLD_WORDS_EN,
   SEARCH_WORDS as SEARCH_WORDS_EN,
   SETTLE_WORDS as SETTLE_WORDS_EN,
 } from '@whombat/client';
@@ -57,6 +58,9 @@ export const INBOX_WORDS = liveWords(INBOX_WORDS_EN, 'inbox');
 
 /** Settling threads. */
 export const SETTLE_WORDS = liveWords(SETTLE_WORDS_EN, 'settle');
+
+/** The button under a long reply folded in chat. */
+export const REPLY_FOLD_WORDS = liveWords(REPLY_FOLD_WORDS_EN, 'replyFold');
 
 const PLACES: readonly AppPlace[] = [
   'search',

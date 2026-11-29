@@ -326,7 +326,7 @@ describe('an assessment from intake to result', () => {
       const before = await mentionDispatches();
       const replied = await mcp.call('reply_in_thread', {
         messageId: report.rootMessageId,
-        text: '@Dusty @Mara I am looking at the rounding.',
+        text: '@Dusty @Mara I am looking at the rounding.\nREPLIES: Yes | No\nMORE: the trace',
         more: 'the full trace',
         suggestions: ['Wake Dusty'],
       });
@@ -343,6 +343,8 @@ describe('an assessment from intake to result', () => {
         suggestions: [],
       });
       expect(reply?.text).toContain('@⁠Mara');
+      // Its end lines are read off like any post's and offer nothing.
+      expect(reply?.text).not.toMatch(/REPLIES|MORE/);
       expect(await mentionDispatches()).toBe(before);
       const elsewhere = await mcp.call('reply_in_thread', { messageId: sibling.rootMessageId, text: 'Hi' });
       expect(elsewhere.isError).toBe(true);

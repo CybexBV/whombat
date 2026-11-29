@@ -63,6 +63,8 @@ describe('whether a thread may settle (CS-03)', () => {
     expect(canSettle(thread('msg_a'))).toBe(true);
     expect(canSettle(thread('msg_a', { working: true }))).toBe(false);
     expect(canSettle(thread('msg_a', { waiting: true }))).toBe(false);
+    expect(canSettle(thread('msg_a', { waiting: true, questionOnly: true }))).toBe(true);
+    expect(canSettle(thread('msg_a', { waiting: true, questionOnly: true, working: true }))).toBe(false);
     expect(canSettle(thread('msg_a', { settled: settled(0) }))).toBe(false);
     expect(canSettle(undefined)).toBe(false);
   });

@@ -164,7 +164,8 @@ mail settings (`link.mail.set`, `mail.send`). Public and visitor surfaces (insta
 threads and `apps/widget`) resolve from explicit choice, `data-lang`/`<html lang>` and browser preferences instead of
 the box owner's locale. The server renders `ThingPage` dashboards, Home/Inbox lines, emails, pushes and desk views in
 the owner's locale (keeping `ThingWidgets` caches keyed by locale and locked-screen privacy driven by explicit metadata
-rather than translated text), passes per-turn language cues to Hermes while keeping `SOUL.md`, tool schemas, signed
+rather than translated text), passes per-turn language cues to Hermes in the turn's reply language (a person's turn
+in the language of their message, `DispatchContext.replyLanguage`) while keeping `SOUL.md`, tool schemas, signed
 audit envelopes and stored automation definitions canonical, and filters Dutch search stopwords on Dutch burrows.
 The web app reads the shared packages' words in the page's language, never their English constants (`FILES_COPY`,
 `IMAP_COPY`, …): a component through `useLocaleWords(filesCopy)` (`apps/web/src/i18n/words.ts`), other code through the

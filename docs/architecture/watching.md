@@ -162,8 +162,10 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
     already has a Chat thread continue in that thread (with quick replies backed by `ahead_feedback` acting on the newest
     finding in the thread). What the person asked for (its matched mail, linked picks whose mail matches it, and
     follow-ups) is never held back by the day's findings, and its news is told whatever kinds are stopped, never at
-    night. Unpromoted Inbox findings and untouched finding threads settle 2 hours after the event or 48 hours after a
-    mail finding, by their newest finding; Looks ahead settles only threads its own finding started. What lasts is only
+    night. Unpromoted Inbox findings and untouched finding threads settle 2 hours after their `endAt`, by their newest
+    finding: the event's end, for a mail finding the later of 48 hours after posting and the end of the day it is due
+    (`ahead_report`'s `due` for a one-off mail, else its matter's); Looks ahead settles only threads its own finding
+    started. What lasts is only
     the notes of an event's stages, the matters, the person's rules and their recent verdicts (a mail finding's without
     its title).
   - Settings → {assistant} → Looks ahead (`looksAhead.get`, `looksAhead.update`, `looksAhead.checkNow`) shows the switch

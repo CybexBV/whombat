@@ -42,10 +42,14 @@ export const WHOMBAT_LINK_TEXT = {
   fromCode: (code: string) => `With the code ${code}`,
   /** During free time with a card on file: what it costs once the free time is over. */
   thenFrom: (price: string, day: string) => `Then ${price} for each Whombat from ${day}, VAT included.`,
-  /** Checkout by the month or the year, chosen here; a promotion code goes in the payment page's own field. */
+  /**
+   * Checkout by the month or the year, chosen here (the year first: it costs the same as ten months); a promotion code
+   * goes in the payment page's own field.
+   */
   interval: 'How to pay',
   month: LINK_PRICE_TEXT,
   year: LINK_PRICE_YEAR_TEXT,
+  yearChoice: `${LINK_PRICE_YEAR_TEXT} · 2 months free`,
   haveCode: 'Have a code? Enter it on the payment page.',
   /**
    * Where the person lives, asked before the payment page opens: Link is sold in EU countries only for now

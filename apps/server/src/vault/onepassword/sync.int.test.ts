@@ -501,6 +501,109 @@ describe('the guard', () => {
     expect((await page(connectionId)).removals?.token).toBe(token);
   });
 
+  it('settles and snoozes the guard’s question and a read-only token each on its own', async () => {
+    await t.services.db
+      .update(vaultOnePasswordState)
+      .set({ readOnly: true })
+      .where(eq(vaultOnePasswordState.connectionId, connectionId));
+    const thing = `connection:${connectionId}`;
+    const cards = async () => {
+      const home = await w.call(api.home.overview, {});
+      expect(home.status, home.raw).toBe(200);
+      const list = home.body.needsYouList as { id: string; state?: string; group: string }[];
+      const of = (part: string) => list.find((i) => i.id === `onepassword:${connectionId}:${part}`);
+      return { removals: of('removals'), readOnly: of('read-only') };
+    };
+    const removals = { ref: { kind: 'connection', id: connectionId } };
+    const readOnly = { ref: { kind: 'onepassword', id: `${connectionId}:read-only` } };
+    const guardLine = { thing, check: 'onepassword.paused' };
+    const tokenLine = { thing, check: 'onepassword.paused', subject: 'read-only' };
+    const ignore = async (card: object, line: object | undefined, ignored: boolean) => {
+      const res = await w.call(api.needsYou.ignore, {}, { ...card, ignored, ...(line ? { line } : {}) });
+      expect(res.status, res.raw).toBe(200);
+    };
+    try {
+      expect(await cards()).toMatchObject({ removals: { group: 'you' }, readOnly: { group: 'you' } });
+      // Settling the token's card leaves the question open, and its Undo brings back only the token's.
+      await ignore(readOnly, tokenLine, true);
+      expect(await cards()).toMatchObject({
+        removals: { group: 'you' },
+        readOnly: { group: 'quiet', state: 'acknowledged' },
+      });
+      await ignore(readOnly, tokenLine, false);
+      expect((await cards()).readOnly?.group).toBe('you');
+      // An app that sends no line settles the question by its own line too.
+      await ignore(removals, undefined, true);
+      expect(await cards()).toMatchObject({
+        removals: { group: 'quiet', state: 'acknowledged' },
+        readOnly: { group: 'you' },
+      });
+      await ignore(removals, guardLine, false);
+      expect((await cards()).removals?.group).toBe('you');
+      // Remind me tomorrow on either one puts only that one in Later.
+      const until = new Date(Date.now() + 20 * 3600_000).toISOString();
+      const snoozed = await w.call(api.needsYou.snooze, {}, { ...removals, until });
+      expect(snoozed.status, snoozed.raw).toBe(200);
+      expect(await cards()).toMatchObject({
+        removals: { group: 'quiet', state: 'snoozed' },
+        readOnly: { group: 'you' },
+      });
+      await w.call(api.watch.acknowledge, {}, { ...removals, acknowledged: false, line: guardLine });
+      const later = await w.call(api.needsYou.snooze, {}, { ...readOnly, until });
+      expect(later.status, later.raw).toBe(200);
+      expect(await cards()).toMatchObject({
+        removals: { group: 'you' },
+        readOnly: { group: 'quiet', state: 'snoozed' },
+      });
+      await w.call(api.watch.acknowledge, {}, { ...readOnly, acknowledged: false, line: tokenLine });
+      expect(await cards()).toMatchObject({ removals: { group: 'you' }, readOnly: { group: 'you' } });
+    } finally {
+      await t.services.db
+        .update(vaultOnePasswordState)
+        .set({ readOnly: false })
+        .where(eq(vaultOnePasswordState.connectionId, connectionId));
+    }
+  });
+
+  it('a new set of removals asks again, though the person settled the last set', async () => {
+    const thing = `connection:${connectionId}`;
+    const ref = { kind: 'connection', id: connectionId };
+    const guardLine = { thing, check: 'onepassword.paused' };
+    const card = async () =>
+      (
+        await onePasswordNeedsYou({
+          db: t.services.db,
+          burrowId: BURROW,
+          personId: IDS.mara,
+          now: new Date(),
+          services: t.services,
+        })
+      ).find((i) => i.id === `onepassword:${connectionId}:removals`);
+    const [before] = await t.services.db
+      .select({ removals: vaultOnePasswordState.removals })
+      .from(vaultOnePasswordState)
+      .where(eq(vaultOnePasswordState.connectionId, connectionId));
+    const removals = before?.removals;
+    if (!removals) throw new Error('no removals held');
+    const settled = await w.call(api.needsYou.ignore, {}, { ref, ignored: true, line: guardLine });
+    expect(settled.status, settled.raw).toBe(200);
+    expect((await card())?.state).toBe('acknowledged');
+    try {
+      // Another set held since (a pass gives it its own token), before the connection's lines are checked again.
+      await t.services.db
+        .update(vaultOnePasswordState)
+        .set({ removals: { ...removals, token: `${removals.token}-next` } })
+        .where(eq(vaultOnePasswordState.connectionId, connectionId));
+      expect((await card())?.state).toBeUndefined();
+    } finally {
+      await t.services.db
+        .update(vaultOnePasswordState)
+        .set({ removals })
+        .where(eq(vaultOnePasswordState.connectionId, connectionId));
+      await w.call(api.needsYou.ignore, {}, { ref, ignored: false, line: guardLine });
+    }
+  });
+
   it('refuses an answer to a set the person didn’t see', async () => {
     const res = await w.call(
       api.connections.onePasswordRemovals,
@@ -648,6 +751,26 @@ describe('when things go wrong', () => {
     const failing = items.find((i) => i.id.endsWith(':failing'));
     expect(failing?.nature).toBe('you');
     expect(failing?.actions.map((a) => [a.kind, a.label])).toEqual([['open', 'Open it']]);
+    // Its own ref, so settling it takes no other card with it; while it is still so it waits under Settled.
+    expect(failing?.ref).toEqual({ kind: 'onepassword', id: `${connectionId}:failing` });
+    const settled = await w.call(api.needsYou.ignore, {}, { ref: failing?.ref, ignored: true });
+    expect(settled.status, settled.raw).toBe(200);
+    const quieted = await onePasswordNeedsYou({
+      db: t.services.db,
+      burrowId: BURROW,
+      personId: IDS.mara,
+      now: new Date(),
+    });
+    expect(quieted.find((i) => i.id === failing?.id)).toMatchObject({ state: 'acknowledged' });
+    const undone = await w.call(api.needsYou.ignore, {}, { ref: failing?.ref, ignored: false });
+    expect(undone.status, undone.raw).toBe(200);
+    const back = await onePasswordNeedsYou({
+      db: t.services.db,
+      burrowId: BURROW,
+      personId: IDS.mara,
+      now: new Date(),
+    });
+    expect(back.find((i) => i.id === failing?.id)?.state).toBeUndefined();
     await sync();
     expect((await page(connectionId)).outcome).toBe('ok');
     expect((await page(connectionId)).failing).toBe(false);

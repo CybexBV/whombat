@@ -50,6 +50,7 @@ import rowStyles from './MessageRow.module.css';
 import type { SkillCommand } from './model';
 import { foldMessages } from './model';
 import { PrincipalAvatar } from './PrincipalAvatar';
+import { ReplyText } from './ReplyFold';
 import { CARD_BUTTON } from './replyFocus';
 import styles from './ThreadView.module.css';
 import { useFileDrop } from './useFileDrop';
@@ -678,7 +679,14 @@ export function ThreadView({
                             ) : (
                               m.text &&
                               !(showsCard(m, i, rootCard) && textFoldsIntoCard(m.text, m.card)) && (
-                                <MessageText text={m.text} className={styles.body} />
+                                // A long reply shows its lead and “Show more” (reply-fold.md).
+                                <ReplyText
+                                  message={m}
+                                  text={m.text}
+                                  author={author}
+                                  self={!!viewerId && m.authorId === viewerId}
+                                  className={styles.body}
+                                />
                               )
                             ))}
                           {!editor && <VaultSavedLines message={m} />}

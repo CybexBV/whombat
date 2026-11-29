@@ -255,6 +255,9 @@ export async function workOverview(
               // A retired agent's question waits for nobody (EP-20).
               inArray(messages.conversationId, rooms),
               gt(messages.createdAt, new Date(now.getTime() - QUESTION_MS)),
+              // A thread the person settled waits for nothing, as for the agent's status and the Inbox.
+              sql`not exists (select 1 from messages t
+                where t.id = coalesce(${messages.threadRootId}, ${messages.id}) and t.settled_at is not null)`,
               unansweredByPeople(messages),
             ),
           )

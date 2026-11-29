@@ -8,6 +8,7 @@
 
 import { z } from 'zod';
 import { coreWords, tCore } from '../i18n/catalog.js';
+import { languageScores } from '../i18n/guess.js';
 import { ConnectionId } from '../ids.js';
 import type { AutomationAssessment } from './automation.js';
 import { Timestamp } from './common.js';
@@ -462,25 +463,12 @@ export function trackerEnvironmentOf(reported: unknown, address: string): Tracke
 export const TRACKER_NOTICE_LANGUAGES = ['en', 'nl'] as const;
 export type TrackerNoticeLanguage = (typeof TRACKER_NOTICE_LANGUAGES)[number];
 
-const DUTCH_WORDS = new Set(
-  'de het een en is niet wordt worden ik je jij we wij mijn bij van voor met op dat die dit er ook maar als naar geen wel kan kun zijn heb heeft hebben werkt deze nog dan'.split(
-    ' ',
-  ),
-);
-const ENGLISH_WORDS = new Set(
-  'the a an and is not it i you we my at of for with on that this there also but if to no can be have has works these still then when does'.split(
-    ' ',
-  ),
-);
-
-/** The language a customer most likely wrote in, when the agent didn't say (TA-30): Dutch or English, else ''. */
+/**
+ * The language a customer most likely wrote in, when the agent didn't say: Dutch or English, else ''. One word is
+ * enough here, unlike a reply's language (`messageLanguage`): a report is a sentence or more.
+ */
 export function guessLanguage(text: string): '' | TrackerNoticeLanguage {
-  let nl = 0;
-  let en = 0;
-  for (const word of text.toLowerCase().split(/[^\p{L}]+/u)) {
-    if (DUTCH_WORDS.has(word)) nl++;
-    if (ENGLISH_WORDS.has(word)) en++;
-  }
+  const { en, nl } = languageScores(text);
   if (nl === 0 && en === 0) return '';
   return nl > en ? 'nl' : 'en';
 }

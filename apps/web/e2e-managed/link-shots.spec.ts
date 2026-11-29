@@ -201,7 +201,10 @@ for (const size of ['desktop', 'phone'] as const)
       );
       await fake(page, 'paymentPageOpen', 'month');
       await page.reload();
-      await page.locator('[data-row="interval"]').getByText('€25 a year', { exact: true }).click();
+      await page
+        .locator('[data-row="interval"]')
+        .getByText(/^€25 a year/)
+        .click();
       await liveIn(page);
       // This account's terms were forgotten above: Checkout asks for them first.
       await page.getByRole('button', { name: 'Subscribe' }).click();
@@ -215,7 +218,10 @@ for (const size of ['desktop', 'phone'] as const)
       await fake(page, 'linkPlan', { manual: true });
       await page.reload();
       await expect(page.locator('[data-row="interval"]')).toBeVisible();
-      await page.locator('[data-row="interval"]').getByText('€25 a year', { exact: true }).click();
+      await page
+        .locator('[data-row="interval"]')
+        .getByText(/^€25 a year/)
+        .click();
       await liveIn(page);
       await shot('account-subscribe-choice');
       await page.getByRole('button', { name: 'Subscribe' }).click();

@@ -24,10 +24,12 @@ import {
 } from '@whombat/core';
 import { and, asc, eq, inArray, isNotNull, isNull, notInArray, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { settleAgentStatus } from '../commands/agent-status';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Db, Tx } from '../db/client';
 import { accounts, conversations, messages, principals } from '../db/schema/index';
 import { publishUnread, unreadKey } from '../domain/messages';
+import { publishHomeChanged } from '../home/notify';
 import { conflict, forbidden, notFound } from '../lib/errors';
 import { type ConversationRow, loadConversationRow } from '../read/conversations';
 import { loadMessages } from '../read/messages';
@@ -42,7 +44,14 @@ import {
   settleRefusal,
   threadSettleOf,
 } from './settle-rules';
-import { endedThreads, pinnedThreads, type ThreadRoom, waitingThreads, workingThreads } from './thread-state';
+import {
+  dueFindingThreads,
+  endedThreads,
+  pinnedThreads,
+  type ThreadRoom,
+  waitingThreads,
+  workingThreads,
+} from './thread-state';
 import { readThreadsToEnd, unreadRootIds } from './unread';
 
 /** The signed events (ids and counts only, never words). */
@@ -104,6 +113,25 @@ function publishSettled(
   );
 }
 
+/**
+ * The person settled or opened threads by hand: a question in one of them leaves (or comes back to) the Inbox, and the
+ * assistant waiting on it may not be waiting any more, as when the person answers it.
+ */
+function publishSettledByPerson(ctx: ApplyContext, conv: ConversationRow, settled: boolean): void {
+  publishHomeChanged(ctx, [ctx.actor.id], ['needsYou', 'working']);
+  const agentId = conv.dmAgentId;
+  if (!agentId) return;
+  const services = ctx.services;
+  const burrowId = conv.burrowId;
+  // Only the move this can cause: settling ends a wait, opening again may start one. Any other status is the turn's.
+  const from = settled ? 'waiting' : 'idle';
+  ctx.after(async () => {
+    const agent = await loadPrincipalRow(services.db, agentId);
+    if (agent?.status !== from) return;
+    await services.pipeline.commit(settleAgentStatus, {}, { burrowId, actorId: agentId });
+  });
+}
+
 /** The thread's first message as the room shows it now, to whoever has the room open. */
 async function publishRoot(ctx: ApplyContext, conversationId: string, rootId: string, eventId: string) {
   const rows = await ctx.tx.select().from(messages).where(eq(messages.id, rootId));
@@ -147,7 +175,7 @@ export async function settleResolvedThreads(
   const where = threadRoomOf(conv);
   const [working, waiting, pinned] = await Promise.all([
     workingThreads(ctx.tx, where, ids, { handedOver: true }),
-    waitingThreads(ctx.tx, where, ids),
+    waitingThreads(ctx.tx, where, ids, ctx.now),
     pinnedThreads(ctx.tx, where, ids),
   ]);
   const free = ids.filter((id) => !working.has(id) && !waiting.has(id) && !pinned.has(id));
@@ -205,9 +233,10 @@ export const settleThread = defineCommand({
     let settled: ThreadSettle | null = null;
     if (input.settled) {
       const where = threadRoomOf(conv);
+      // The agent's question doesn't hold the person's own hand: only a yes or no, a key or a guide card does.
       const [working, waiting] = await Promise.all([
         workingThreads(tx, where, [root.id], { handedOver: true }),
-        waitingThreads(tx, where, [root.id]),
+        waitingThreads(tx, where, [root.id], ctx.now, { questions: false }),
       ]);
       const refusal = settleRefusal(
         { working: working.has(root.id), waiting: waiting.has(root.id) },
@@ -248,6 +277,7 @@ export const settleThread = defineCommand({
     }
     publishSettled(ctx, conv, room, root.id, settled, eventId);
     await publishRoot(ctx, conv.id, root.id, eventId);
+    publishSettledByPerson(ctx, conv, input.settled);
     return { ...answer, changed: true };
   },
 });
@@ -280,7 +310,8 @@ function settledText(n: number, room: ChatRoom): string {
 
 /**
  * Settles every open thread of the person's room that may settle (`how: person`), the latest activity first a
- * millisecond apart: pinned ones, ones the agent works on or that wait stay, and with `onlyRead` the ones with something
+ * millisecond apart: pinned ones, ones the agent works on or that wait for the person's yes, key or guide card stay
+ * (the agent's question alone doesn't), and with `onlyRead` the ones with something
  * new (chat-inbox.md CIB-07). Signs one event and sends one frame when anything settled. Answers how many.
  */
 export async function settleRoomThreads(
@@ -291,10 +322,11 @@ export async function settleRoomThreads(
   options: { onlyRead: boolean },
 ): Promise<number> {
   const where = threadRoomOf(conv);
-  // Pinned threads stay open: a pin is the person's way to keep something in view, and this tidies what is done.
+  // Pinned threads stay open: a pin is the person's way to keep something in view, and this tidies what is done. As
+  // with one thread, only what the person must answer keeps a thread open, not the agent's question.
   const [working, waiting, pinned, unread] = await Promise.all([
     workingThreads(tx, where, null, { handedOver: true }),
-    waitingThreads(tx, where, null),
+    waitingThreads(tx, where, null, ctx.now, { questions: false }),
     pinnedThreads(tx, where, null),
     options.onlyRead ? unreadRootIds(tx, ctx.actor.id, conv.id) : new Set<string>(),
   ]);
@@ -332,6 +364,7 @@ export async function settleRoomThreads(
     threadSettleOf({ settledAt: ctx.now, settledHow: 'person' }),
     event.id,
   );
+  publishSettledByPerson(ctx, conv, true);
   return done.length;
 }
 
@@ -395,12 +428,14 @@ export const settleThreadsByThemselves = defineCommand({
       .limit(ROUND_BATCH);
     if (!rows.length) return nothing;
 
-    // A thread with something the person hasn't read stays open (chat-inbox.md CIB-08).
-    const [working, waiting, pinned, unread] = await Promise.all([
+    // A thread with something the person hasn't read stays open (chat-inbox.md CIB-08), and so does a Looks ahead
+    // finding's until its date has passed: Looks ahead settles it then.
+    const [working, waiting, pinned, unread, due] = await Promise.all([
       workingThreads(tx, where, null, { handedOver: true }),
-      waitingThreads(tx, where, null),
+      waitingThreads(tx, where, null, ctx.now),
       pinnedThreads(tx, where, null),
       unreadRootIds(tx, conv.dmPersonId as string, conv.id),
+      dueFindingThreads(tx, where, ctx.now),
     ]);
     const settles = rows.flatMap((r) => {
       const settle = autoSettle(
@@ -416,6 +451,7 @@ export const settleThreadsByThemselves = defineCommand({
         prefs,
         ctx.now,
       );
+      if (settle?.how === 'quiet' && due.has(r.id)) return [];
       return settle ? [{ id: r.id, settle }] : [];
     });
     for (const { id, settle } of apartInTime(settles))

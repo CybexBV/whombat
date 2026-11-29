@@ -2,38 +2,50 @@
  * Settings → Network and access → REACH (Whombat docs/decisions/whombat-link.md LNK-42, LNK-06; one-environment.md):
  * how this Whombat is reached, one row each, in the installer's words — Easy · Whombat Link in plain words (off with
  * the offer sentence, what it gives and Turn on; starting with the code and “Open app.whombat.com/link and enter
- * ABCD-EFGH”, asked again until it is on; on with Turn off, asked once; ending or ended with what still works), its
+ * ABCD-EFGH”, asked again until it is on; on with Turn off, asked once; during the free month and while it ends also
+ * Keep Whombat Link, the account site's page to subscribe; ending or ended with what still works), its
  * address, and Expert · Tailscale or Headscale with what to know (its full controls are the Overview's TAILSCALE). A
- * box before Link shows nothing. Every word is the client's `REACH_TEXT` and `REACH_CHOICE_TEXT`; `linkRowView` decides
- * the Link row.
+ * box before Link shows nothing. Every word is the client's `reachText` and `reachChoiceText` in the person's language;
+ * `linkRowView` decides the Link row.
  */
-import { addressRowView, type LinkRowView, linkRowView, tailscaleRowView } from '@whombat/client/managed';
+import {
+  addressRowView,
+  type LinkRowView,
+  linkRowView,
+  reachChoiceText,
+  reachText,
+  tailscaleRowView,
+} from '@whombat/client/managed';
 import { useId, useState } from 'react';
 import { useAppServices } from '../../app/providers';
-import { Button } from '../../components/Button';
+import { Button, ButtonLink } from '../../components/Button';
 import { Modal, ModalClose, ModalDescription, ModalTitle } from '../../components/Modal';
 import { SectionLabel } from '../../components/SectionLabel';
 import { StatusDot } from '../../components/StatusDot';
-import { REACH_CHOICE_TEXT, REACH_TEXT } from '../../i18n/clientWords';
+import { useWebI18n } from '../../i18n/provider';
 import styles from '../settings/SettingsScreen.module.css';
 import tw from '../settings/ThisWhombat.module.css';
 import m from './Machine.module.css';
 import { ReachMore } from './ReachMore';
 import { type Reach, useNow, useReach } from './useReach';
 
-const T = REACH_TEXT;
-const C = REACH_CHOICE_TEXT;
+/** Reach's words and the Easy and Expert choices', in the language the app speaks. */
+function useReachWords() {
+  const { tag } = useWebI18n();
+  return { locale: tag, T: reachText(tag), C: reachChoiceText(tag) };
+}
 
 /** REACH, on a box's session; nothing on a box before Link. `onTailscale` goes to TAILSCALE, further down the page. */
 export function ReachSection({ onTailscale }: { onTailscale?: () => void }) {
   const { session } = useAppServices();
   const reach = useReach(session);
   const id = useId();
+  const { locale, T, C } = useReachWords();
   const r = reach.reach;
   if (!r) return null;
   // The own address has its own section (ADDRESS) right below: here only that it comes with Link.
-  const address = r.ownAddress ? null : addressRowView(r);
-  const tailscale = tailscaleRowView(r.tailscale);
+  const address = r.ownAddress ? null : addressRowView(r, { locale });
+  const tailscale = tailscaleRowView(r.tailscale, locale);
   return (
     // `#reach`: a connection that needs a secure address links here.
     <section className={styles.section} aria-labelledby={id} id="reach" data-reach="">
@@ -63,8 +75,9 @@ export function ReachSection({ onTailscale }: { onTailscale?: () => void }) {
               {tailscale.on ? null : <ReachMore label={C.expert.more} points={C.expert.points} />}
             </span>
             {!tailscale.on && onTailscale ? (
+              // Once Link ended Tailscale is the way in from away; while it ends, keeping Link is the main button.
               <Button
-                variant={r.link?.state === 'grace' || r.link?.state === 'ended' ? 'primary' : 'secondary'}
+                variant={r.link?.state === 'ended' ? 'primary' : 'secondary'}
                 size="sm"
                 onClick={onTailscale}
               >
@@ -83,8 +96,9 @@ export function LinkRow({ reach, offerLink = true }: { reach: Reach; offerLink?:
   const link = reach.reach?.link;
   const now = useNow(link?.state === 'starting' && !!link.pending);
   const [confirmOff, setConfirmOff] = useState(false);
+  const { locale, T, C } = useReachWords();
   if (!link) return null;
-  const v = linkRowView(link, { offerLink, now });
+  const v = linkRowView(link, { offerLink, now, locale });
   const t = T.link;
   const action =
     v.action === 'on' || v.action === 'newCode' ? (
@@ -123,7 +137,16 @@ export function LinkRow({ reach, offerLink = true }: { reach: Reach; offerLink?:
             </span>
           ) : null}
         </span>
-        {action}
+        {v.keep || action ? (
+          <span className={m.reachActions}>
+            {v.keep ? (
+              <ButtonLink variant="primary" size="sm" href={v.keep} target="_blank" rel="noopener noreferrer">
+                {t.keep}
+              </ButtonLink>
+            ) : null}
+            {action}
+          </span>
+        ) : null}
       </div>
       <Modal open={confirmOff} onOpenChange={(next) => setConfirmOff(next)} width="md">
         <div className={tw.dialog}>
@@ -155,6 +178,7 @@ export function LinkRow({ reach, offerLink = true }: { reach: Reach; offerLink?:
 /** “Open app.whombat.com/link and enter ABCD-EFGH.” with the code big enough to read across a room, and the time left. */
 export function LinkCodeLine({ view }: { view: LinkRowView }) {
   const code = view.code;
+  const { T } = useReachWords();
   if (!code) return null;
   const t = T.link;
   return (

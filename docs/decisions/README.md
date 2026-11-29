@@ -75,6 +75,7 @@ How the split was made: `docs.md`.
 - `agent-search.md` — what the agent's search may read.
 - `web-search.md` — the agent's web search on the person's Brave Search key: the setting, the check, how Hermes gets the key.
 - `concise-replies.md` — short replies, “More detail” on request; one plain line when Whombat wakes the agent (CW).
+- `dusty-replies.md` — questions with buttons wait, the person's language, one message per turn, lenient end lines, `reply.shape`.
 - `model-effort.md` — the agent's model and effort, checked against the CLI's own list (*in part*).
 - `chat-runtime.md`, `chat-runtime-server.md`, `chat-runtime-runner.md` — provider, model, effort and fast replies per thread (*in part*).
 - `provider-subscriptions.md` — the person's own Claude and ChatGPT subscriptions, and why that is permitted (*in part*).
@@ -131,6 +132,7 @@ How the split was made: `docs.md`.
 - `notifications.md` — push through control, the box's own transports, live activities (*in part*).
 - `push-words.md` — what a security push says and opens.
 - `rich-messages.md` — light Markdown, quick replies, the digest card.
+- `reply-fold.md` — a long agent reply folds to its lead with “Show more”; answers to “More detail” are marked and show whole.
 - `visual-replies.md` — pages, charts and diagrams in a message: the app's theme, fit to height, `page_preview`, Mermaid on the phone.
 - `page-sets.md` — a folder of pages shown as one file on a message (`show_pages`), its format, check, upload and viewer.
 - `message-polish.md` — small changes to how messages show.

@@ -6,7 +6,7 @@
  * A thread is its first message (a top-level message of the room) and its replies, so a message belongs to the thread
  * `coalesce(thread_root_id, id)`.
  */
-import type { ChatThreadJob } from '@whombat/core';
+import { type ChatThreadJob, QUESTION_LATER_AFTER_MS } from '@whombat/core';
 import { and, desc, eq, inArray, isNotNull, isNull, type SQL, sql } from 'drizzle-orm';
 import { activeCouncilThreads } from '../council/context';
 import type { Db } from '../db/client';
@@ -149,23 +149,40 @@ export async function endedJobs(
 /**
  * The threads that wait for the person: a pending approval whose card is in it (a yes or no, a key the agent asked for,
  * a Vault entry it wants to use), a question of the agent's in it that the person hasn't answered in the thread since
- * (the same rule as Home's Needs you), or a guide card still open there.
+ * (the same rule as Home's Needs you: a week unanswered, it waits no more, and a settled thread waits for nothing),
+ * or a guide card still open there. With `questions: false` the agent's questions don't count: only what the person
+ * must answer before the thread may settle by their hand.
  */
-export async function waitingThreads(db: Db, room: ThreadRoom, rootIds: Roots): Promise<Set<string>> {
+export async function waitingThreads(
+  db: Db,
+  room: ThreadRoom,
+  rootIds: Roots,
+  now: Date = new Date(),
+  opts: { questions?: boolean } = {},
+): Promise<Set<string>> {
   if (rootIds && !rootIds.length) return new Set();
-  const rows = await db.execute<{ root_id: string }>(sql`
-    select coalesce(m.thread_root_id, m.id) as root_id
-      from approvals a join messages m on m.id = a.message_id
-     where a.burrow_id = ${room.burrowId} and a.state = 'pending' and m.conversation_id = ${room.conversationId}
-       and ${among(sql`coalesce(m.thread_root_id, m.id)`, rootIds)}
+  const asked = new Date(now.getTime() - QUESTION_LATER_AFTER_MS);
+  const questions =
+    opts.questions === false
+      ? sql``
+      : sql`
     union
     select coalesce(q.thread_root_id, q.id)
       from messages q
      where q.conversation_id = ${room.conversationId} and q.author_id = ${room.agentId} and q.asks
        and q.deleted_at is null and ${among(sql`coalesce(q.thread_root_id, q.id)`, rootIds)}
+       and q.created_at > ${asked.toISOString()}::timestamptz
+       and not exists (select 1 from messages t
+             where t.id = coalesce(q.thread_root_id, q.id) and t.settled_at is not null)
        and not exists (select 1 from messages r
              where r.conversation_id = q.conversation_id and r.author_id = ${room.personId} and r.ord > q.ord
-               and r.deleted_at is null and r.thread_root_id = coalesce(q.thread_root_id, q.id))
+               and r.deleted_at is null and r.thread_root_id = coalesce(q.thread_root_id, q.id))`;
+  const rows = await db.execute<{ root_id: string }>(sql`
+    select coalesce(m.thread_root_id, m.id) as root_id
+      from approvals a join messages m on m.id = a.message_id
+     where a.burrow_id = ${room.burrowId} and a.state = 'pending' and m.conversation_id = ${room.conversationId}
+       and ${among(sql`coalesce(m.thread_root_id, m.id)`, rootIds)}
+    ${questions}
     union
     select coalesce(g.thread_root_id, g.id)
       from messages g
@@ -187,6 +204,30 @@ export async function pinnedThreads(
     select distinct coalesce(thread_root_id, id) as root_id from messages
      where conversation_id = ${room.conversationId} and pinned_at is not null
        and ${among(sql`coalesce(thread_root_id, id)`, rootIds)}`);
+  return new Set(rows.map((r) => r.root_id));
+}
+
+/**
+ * How long after its event ended (or the day a mail finding is about) a Looks ahead finding's thread is still its
+ * finding's: it settles by Looks ahead's own tidy, never earlier by quiet days.
+ */
+export const FINDING_SETTLE_AFTER_MS = 2 * 3600_000;
+
+/**
+ * The threads holding a Looks ahead finding whose time hasn't passed yet (its check's `end_at`, plus the grace): a
+ * finding about next month's bill is read today, but it is still what the person needs to see until then.
+ */
+export async function dueFindingThreads(
+  db: Db,
+  room: Pick<ThreadRoom, 'burrowId' | 'conversationId'>,
+  now: Date,
+): Promise<Set<string>> {
+  const since = new Date(now.getTime() - FINDING_SETTLE_AFTER_MS);
+  const rows = await db.execute<{ root_id: string }>(sql`
+    select distinct coalesce(m.thread_root_id, m.id) as root_id
+      from ahead_checks c join messages m on m.id = c.thread_root_id
+     where c.burrow_id = ${room.burrowId} and c.state = 'told' and c.settled_at is null
+       and c.end_at >= ${since.toISOString()}::timestamptz and m.conversation_id = ${room.conversationId}`);
   return new Set(rows.map((r) => r.root_id));
 }
 

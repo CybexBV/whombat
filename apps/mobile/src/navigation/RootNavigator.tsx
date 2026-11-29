@@ -354,7 +354,9 @@ function usePushTaps(navRef: typeof navigationRef) {
         return;
       }
       navRef.navigate('Tabs', { screen: INBOX_TAB });
-      if (open.to === 'inbox' && open.missing) showNote?.(managedCopyHere.push.notFound);
+      // Control's own alerts (Whombat Link's offline warning) are generic and have no item on the Whombat to miss.
+      if (open.to === 'inbox' && open.missing && tap.kind !== 'generic')
+        showNote?.(managedCopyHere.push.notFound);
     },
     [session, showNote, byKind, slug, currentBootstrap, navRef, managedCopyHere.push.notFound, rawLocale],
   );

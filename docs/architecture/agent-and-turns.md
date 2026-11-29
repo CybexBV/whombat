@@ -127,8 +127,16 @@ Automations. Code finds it by kind
   Clear chats forget the sessions that saw them; sessions no turn names are pruned after a week idle.
 - **The answer**: a short answer is the agent's final message, posted by the runner in the thread. Hermes's memory and
   skill review carries on in the gateway after the answer. Successful posting results establish delivery; a distinct
-  final answer still goes out after a progress message. A direct Chat request ending without an answer after its
-  work gets one same-session recovery with tools blocked and a 45-second deadline. Missing answers and failed final
+  final answer still goes out after a progress message, and the same words again in the same place only add their
+  buttons to the message already posted. `MORE:` and `REPLIES:` end lines become “More detail” and quick replies on every posting path
+  (core's `splitEndLines`), and an agent's question with quick replies asks (`agentPostAsks`) until it is answered or
+  a week old. A schedule made in a reply turn puts its card on the reply, or posts it alone when the turn ends without
+  one (never on the note saying it failed); the runtime's sweep posts a card a stopped or failed turn left waiting,
+  however long ago, while its schedule runs
+  ([dusty-replies.md](docs/decisions/dusty-replies.md)).
+  The runner logs each answer's shape, never its words (`reply.shape`); `apps/server/scripts/reply-shape.sql` gives
+  a box's numbers per day. A direct Chat request ending without an answer after its
+  work (a schedule it made counts as one) gets one same-session recovery with tools blocked and a 45-second deadline. Missing answers and failed final
   Chat posts complete as failures, with a Try again card. Runs and search answers use their own completion tools.
   Stop is `session/cancel`; a crashed turn is retried once,
   then the failure is classified and the agent says why with a Try again card.

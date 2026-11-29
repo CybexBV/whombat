@@ -44,6 +44,19 @@ export const DEFAULT_AGENT_NAME = 'Dusty';
 /** The agent's face until someone picks another (OA-08): Dusty's drawing. */
 export const DEFAULT_AGENT_FACE: AgentFace = 'dusty';
 
+/**
+ * The ways of talking offered today, in the picker's order: plain, technical, mysterious, direct. The captain
+ * (`skipper`) isn't offered any more but stays a face an agent may have stored or an older app may send, so the
+ * contracts keep it; it talks plain (`talkingFace`).
+ */
+export const TALK_FACES = ['dusty', 'banjo', 'neo', 'hazel'] as const satisfies readonly AgentFace[];
+export type TalkFace = (typeof TALK_FACES)[number];
+
+/** How an agent with this stored face talks: its own way, or plain for none and for one no longer offered. */
+export function talkingFace(face: AgentFace | null | undefined): TalkFace {
+  return (TALK_FACES as readonly (string | null | undefined)[]).includes(face) ? (face as TalkFace) : 'dusty';
+}
+
 /** The agent's longest name. */
 export const AGENT_NAME_MAX = 24;
 

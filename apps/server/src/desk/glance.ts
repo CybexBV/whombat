@@ -29,6 +29,7 @@ import {
   hostOsMark,
   LookResearch,
   type NeedsYouItem,
+  questionParts,
   type ThingSummary,
   type WorkingTask,
 } from '@whombat/core';
@@ -509,8 +510,9 @@ async function approvalAsk(
 }
 
 /**
- * A question the assistant asked in Chat as the screen shows it: its first line the title (Home's), the lines after it
- * the detail, none for a one-line question. Null when nothing of the title is left to show.
+ * A question the assistant asked in Chat as the screen shows it: the question the Inbox titles it by, and what the
+ * message said around it as the detail (none for a message that is only the question). Null when nothing of the title
+ * is left to show.
  */
 export function deskQuestionAsk(
   number: number,
@@ -519,13 +521,12 @@ export function deskQuestionAsk(
 ): DeskAsk | null {
   const title = screenText(item.title, 120);
   if (!title) return null;
-  const lines = text.split('\n').filter((l) => l.trim());
   return {
     number,
     kind: 'question',
     title,
     at: item.at,
-    ...shown('detail', screenText(lines.slice(1).join(' '), 400)),
+    ...shown('detail', screenText(questionParts(text)?.rest ?? '', 400)),
     onDesk: true,
   };
 }

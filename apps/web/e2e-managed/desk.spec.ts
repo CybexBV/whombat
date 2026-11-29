@@ -60,7 +60,6 @@ test('pair the screen, choose what it shows, and unlock it from the web', async 
 
   // Someone at the screen presses “Confirm on your phone”: the notice comes by `desk.changed`.
   await page.goto('/settings?tab=profile');
-  await page.waitForFunction(() => '__WHOMBAT_FAKE__' in window);
   await fake(page, 'deskRequestUnlock', c.device);
   const notice = page.getByTestId('desk-unlock-notice');
   await expect(notice).toContainText('Your desk screen wants to unlock.');

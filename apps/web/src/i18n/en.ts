@@ -220,6 +220,8 @@ export const EN = {
   'settle.undo': 'Undo',
   'settle.replyOpens': 'A reply opens it again.',
   'settle.showMore': 'Show more',
+  'replyFold.showMore': 'Show more',
+  'replyFold.showLess': 'Show less',
   'settle.merged': 'Settled when its pull request merged',
   'settle.resolved': 'Settled when the problem went away',
   'settle.settleFinished': 'Settle finished threads',
@@ -877,7 +879,7 @@ export const EN = {
   'settings.notifications.linkLabel': 'WHOMBAT LINK',
   'settings.notifications.linkOfflineTitle': 'Tell me when it goes offline',
   'settings.notifications.linkOfflineMeta':
-    'Whombat Link emails {to} when it hasn’t heard from this Whombat for 2 hours.',
+    'Whombat Link emails {to} and tells the phones that use this Whombat when it hasn’t heard from it for 2 hours.',
   'settings.notifications.linkMailTitle': 'Send my emails through Whombat Link',
   'settings.notifications.linkMailMeta':
     'Your notification emails and notices about this Whombat. They pass through Whombat’s servers and say how many things are waiting, never what they are.',

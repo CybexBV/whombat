@@ -4,6 +4,7 @@
  */
 
 export * from './continues';
+export * from './fold';
 export * from './inbox';
 export * from './rooms';
 export * from './runtime';

@@ -120,10 +120,15 @@ export function readInShade(input: {
   return shade.filter(read).map((n) => n.tag);
 }
 
-/** The managed notifications whose refs still need resolving. */
+/**
+ * The managed notifications whose refs still need resolving. Control's own alerts (`generic`, such as “Your Whombat is
+ * offline”) carry a ref that no Whombat knows, so they are never asked about.
+ */
 export function refsToResolve(
   shade: readonly ShadeNotification[],
   targets: ReadonlyMap<string, ShadeTarget>,
 ): string[] {
-  return [...new Set(shade.flatMap((n) => (n.ref && !targets.has(n.ref) ? [n.ref] : [])))];
+  return [
+    ...new Set(shade.flatMap((n) => (n.ref && n.kind !== 'generic' && !targets.has(n.ref) ? [n.ref] : []))),
+  ];
 }

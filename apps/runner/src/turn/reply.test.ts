@@ -16,7 +16,14 @@ const worked: Extract<TurnEvent, { type: 'tool_call' }> = {
   id: 'scan',
   input: { command: 'df -h' },
 };
-function setup(workspace: ReturnType<typeof testContext>['workspace'] = null) {
+/** What Whombat's posting tools answer: the message (an earlier one when the post joined it) and its `asks`. */
+type Answered = (args: Record<string, unknown>) => Record<string, unknown>;
+
+function setup(
+  workspace: ReturnType<typeof testContext>['workspace'] = null,
+  answered: Answered = () => ({ status: 'ok' }),
+) {
+  const logs: { msg: string; extra: Record<string, unknown> | undefined }[] = [];
   const ctx = testContext();
   const reply = new TurnReply({
     ...ctx,
@@ -28,16 +35,31 @@ function setup(workspace: ReturnType<typeof testContext>['workspace'] = null) {
   const mcp: WhombatMcp = {
     async call(name, args) {
       calls.push({ name, args });
-      return { ok: true, isError: false, body: { status: 'ok' } };
+      return { ok: true, isError: false, body: answered(args as Record<string, unknown>) };
     },
     async close() {},
   };
-  const deps = { serverUrl: 'http://whombat.test', connectMcp: async () => mcp, log: () => {} };
-  return { reply, calls, deps };
+  const deps = {
+    serverUrl: 'http://whombat.test',
+    connectMcp: async () => mcp,
+    log: (_: string, msg: string, extra?: Record<string, unknown>) => logs.push({ msg, extra }),
+  };
+  return { reply, calls, deps, logs };
 }
-function posted(reply: TurnReply, text?: string) {
-  reply.toolCall(text ? { ...progress, input: { messageId: root, text } } : progress);
-  reply.toolResult({ type: 'tool_result', name: progress.name, id: progress.id, ok: true });
+function posted(
+  reply: TurnReply,
+  text?: string,
+  extra: Record<string, unknown> = {},
+  structured?: Record<string, unknown>,
+) {
+  reply.toolCall(text ? { ...progress, input: { messageId: root, text, ...extra } } : progress);
+  reply.toolResult({
+    type: 'tool_result',
+    name: progress.name,
+    id: progress.id,
+    ok: true,
+    ...(structured ? { outcome: { structured } } : {}),
+  });
 }
 
 describe('delivering the answer after a progress message', () => {
@@ -67,6 +89,161 @@ describe('delivering the answer after a progress message', () => {
     await reply.postFinal(deps);
     expect(calls).toEqual([]);
     expect(reply.needsCompletion).toBe(false);
+  });
+
+  it('still answers where it was asked when the same words went somewhere else', async () => {
+    const { reply, calls, deps } = setup();
+    // Into another thread, and at the top of the room instead of the turn's thread.
+    posted(reply, 'Old builds are using 78 GB.', { messageId: 'msg_other' });
+    reply.toolCall({
+      type: 'tool_call',
+      name: 'post_message',
+      id: 'top',
+      input: { conversationId: testContext().conversation.id, text: 'Old builds are using 78 GB.' },
+    });
+    reply.toolResult({ type: 'tool_result', name: 'post_message', id: 'top', ok: true });
+    reply.final({ type: 'final', text: 'Old builds are using 78 GB.' });
+    await reply.postFinal(deps);
+    expect(calls).toEqual([
+      { name: 'reply_in_thread', args: { messageId: root, text: 'Old builds are using 78 GB.' } },
+    ]);
+  });
+
+  it('puts the quick replies a final adds on the answer already posted, rather than losing them', async () => {
+    const { reply, calls, deps } = setup();
+    posted(reply, 'Shall I add it like this?');
+    reply.final({ type: 'final', text: 'Shall I add it like this?\nREPLIES: Yes, add it | Another day' });
+    await reply.postFinal(deps);
+    expect(calls).toEqual([
+      {
+        name: 'reply_in_thread',
+        args: {
+          messageId: root,
+          text: 'Shall I add it like this?',
+          suggestions: ['Yes, add it', 'Another day'],
+        },
+      },
+    ]);
+  });
+
+  it('drops a final whose words and buttons were all posted already', async () => {
+    const { reply, calls, deps } = setup();
+    posted(reply, 'Shall I add it like this?', {
+      suggestions: ['Yes, add it', 'Another day'],
+      more: 'the note',
+    });
+    reply.final({
+      type: 'final',
+      text: 'Shall I add it like this?\n**REPLIES:** Yes, add it\nMORE: the note',
+    });
+    await reply.postFinal(deps);
+    expect(calls).toEqual([]);
+  });
+
+  it('reads NO_REPLY under its end lines as no answer', async () => {
+    const { reply, calls, deps } = setup();
+    posted(reply);
+    reply.toolCall(worked);
+    reply.final({ type: 'final', text: 'NO_REPLY\nREPLIES: Yes | No' });
+    expect(reply.needsCompletion).toBe(true);
+    await reply.postFinal(deps);
+    expect(calls).toEqual([]);
+  });
+
+  it('logs the shape of the answer it posted, without its words', async () => {
+    const { reply, deps, logs } = setup(null, () => ({ status: 'ok', messageId: 'msg_answer', asks: true }));
+    posted(reply, undefined, {}, { status: 'ok', messageId: 'msg_progress' });
+    reply.final({
+      type: 'final',
+      text: 'Old build files fill the disk. Shall I remove them?\nREPLIES: Yes | No',
+    });
+    await reply.postFinal(deps);
+    const shapes = logs.filter((l) => l.msg === 'reply.shape');
+    expect(shapes).toHaveLength(1);
+    expect(shapes[0]?.extra).toMatchObject({
+      via: 'final',
+      question: true,
+      replies: 2,
+      asks: true,
+      messages: 2,
+    });
+    expect(JSON.stringify(shapes[0]?.extra)).not.toContain('disk');
+  });
+
+  it('counts a final that joined the answer already posted as that one message, asking as it was stored', async () => {
+    const { reply, deps, logs } = setup(null, () => ({ status: 'ok', messageId: 'msg_q', asks: true }));
+    posted(reply, 'Shall I add it like this?', {}, { status: 'ok', messageId: 'msg_q', asks: false });
+    reply.final({ type: 'final', text: 'Shall I add it like this?\nREPLIES: Yes, add it | Another day' });
+    await reply.postFinal(deps);
+    expect(logs.find((l) => l.msg === 'reply.shape')?.extra).toMatchObject({
+      messages: 1,
+      asks: true,
+      replies: 2,
+    });
+  });
+
+  it('logs the buttons and More detail the joined message holds, not only the final’s', async () => {
+    const stored = { status: 'ok', messageId: 'msg_q', asks: true };
+    const { reply, deps, logs } = setup(null, () => ({
+      ...stored,
+      suggestions: ['Another day', 'Yes'],
+      more: 'the note',
+    }));
+    posted(
+      reply,
+      'Shall I add it like this?',
+      { suggestions: ['Yes'], more: 'the note' },
+      { ...stored, suggestions: ['Yes'], more: 'the note' },
+    );
+    reply.final({ type: 'final', text: 'Shall I add it like this?\nREPLIES: Another day' });
+    await reply.postFinal(deps);
+    expect(logs.find((l) => l.msg === 'reply.shape')?.extra).toMatchObject({
+      messages: 1,
+      replies: 2,
+      more: true,
+    });
+  });
+
+  it('logs an answer given only through a tool before it takes a follow-up', async () => {
+    const { reply, deps, logs } = setup(null, () => ({ status: 'ok', messageId: 'msg_second' }));
+    posted(reply, 'The disk is 91% full.', {}, { status: 'ok', messageId: 'msg_first' });
+    await reply.steered(deps);
+    reply.final({ type: 'final', text: 'Old builds use 78 GB of it.' });
+    await reply.postFinal(deps);
+    const shapes = logs.filter((l) => l.msg === 'reply.shape');
+    expect(shapes.map((l) => [l.extra?.via, l.extra?.messages])).toEqual([
+      ['tool', 1],
+      ['final', 2],
+    ]);
+  });
+
+  it('logs buttons under a statement as not asking when Whombat stored it so', async () => {
+    const { reply, deps, logs } = setup(null, () => ({ status: 'ok', messageId: 'msg_done', asks: false }));
+    reply.final({ type: 'final', text: 'I added the dentist to Tuesday.\nREPLIES: Undo | Change it' });
+    await reply.postFinal(deps);
+    expect(logs.find((l) => l.msg === 'reply.shape')?.extra).toMatchObject({ asks: false, replies: 2 });
+  });
+
+  it('logs the answer to a follow-up it took, even after its first answer went out as a final', async () => {
+    const { reply, deps, logs } = setup(null, () => ({ status: 'ok', messageId: 'msg_first' }));
+    reply.final({ type: 'final', text: 'The disk is 91% full.' });
+    await reply.steered(deps);
+    posted(reply, 'Old builds use 78 GB of it.', {}, { status: 'ok', messageId: 'msg_second' });
+    reply.final({ type: 'final', text: 'NO_REPLY' });
+    await reply.postFinal(deps);
+    const shapes = logs.filter((l) => l.msg === 'reply.shape');
+    expect(shapes.map((l) => [l.extra?.via, l.extra?.messages])).toEqual([
+      ['final', 1],
+      ['tool', 2],
+    ]);
+  });
+
+  it('logs the shape of an answer given through a posting tool when nothing else follows', async () => {
+    const { reply, deps, logs } = setup();
+    posted(reply, 'Old builds are using 78 GB.');
+    reply.final({ type: 'final', text: 'NO_REPLY' });
+    await reply.postFinal(deps);
+    expect(logs.filter((l) => l.msg === 'reply.shape').map((l) => l.extra?.via)).toEqual(['tool']);
   });
 
   // What each card tool answers when it went through, as Whombat's MCP server returns it (its contract).
@@ -134,6 +311,27 @@ describe('delivering the answer after a progress message', () => {
     },
   );
 
+  it('counts a final that couldn’t be posted as not delivered', async () => {
+    const ctx = testContext();
+    const tries: unknown[] = [];
+    const mcp: WhombatMcp = {
+      async call(name, args) {
+        tries.push({ name, args });
+        return { ok: false, isError: true, body: {} };
+      },
+      async close() {},
+    };
+    const deps = { serverUrl: 'http://whombat.test', connectMcp: async () => mcp, log: () => {} };
+    // A run's turn: a failed post is logged, not thrown.
+    const run = new TurnReply({ ...ctx, dispatch: { ...ctx.dispatch, mode: 'run', threadRootId: root } });
+    run.final({ type: 'final', text: 'The build passed.' });
+    await run.answered(deps);
+    expect(run.posted).toBe(false);
+    // Not taken as delivered: the end of the turn tries again.
+    await run.postFinal(deps);
+    expect(tries).toHaveLength(2);
+  });
+
   it.each(['', 'MORE: what can be removed', 'NO_REPLY'])('requires an answer after work, not %j', (text) => {
     const { reply } = setup();
     posted(reply);
@@ -159,6 +357,56 @@ describe('delivering the answer after a progress message', () => {
     expect(reply.needsCompletion).toBe(false);
     await reply.postFinal(deps);
     expect(calls).toEqual([]);
+  });
+
+  it('takes a schedule it made as the answer, and still posts a final reply when there is one', async () => {
+    const made = (reply: TurnReply, status = 'active') => {
+      reply.toolCall({ type: 'tool_call', name: 'schedule', id: 'sch', input: { action: 'create' } });
+      reply.toolResult({
+        type: 'tool_result',
+        name: 'schedule',
+        id: 'sch',
+        ok: true,
+        outcome: {
+          structured: { status: 'ok', schedule: { id: 'sch_1', status }, schedules: [], others: 0 },
+        },
+      });
+    };
+    const quiet = setup();
+    made(quiet.reply);
+    quiet.reply.final({ type: 'final', text: 'NO_REPLY' });
+    expect(quiet.reply.needsCompletion).toBe(false);
+    await quiet.reply.postFinal(quiet.deps);
+    expect(quiet.calls).toEqual([]);
+
+    const said = setup();
+    made(said.reply);
+    said.reply.final({ type: 'final', text: 'I’ll check the deploy every hour.' });
+    expect(said.reply.needsCompletion).toBe(false);
+    await said.reply.postFinal(said.deps);
+    expect(said.calls).toHaveLength(1);
+
+    // Work after it, a refusal or a cancel answers nothing.
+    const after = setup();
+    made(after.reply);
+    after.reply.toolCall(worked);
+    after.reply.final({ type: 'final', text: 'NO_REPLY' });
+    expect(after.reply.needsCompletion).toBe(true);
+    const refused = setup();
+    refused.reply.toolCall({ type: 'tool_call', name: 'schedule', id: 'sch', input: {} });
+    refused.reply.toolResult({
+      type: 'tool_result',
+      name: 'schedule',
+      id: 'sch',
+      ok: true,
+      outcome: { structured: { status: 'invalid', problems: ['Say when.'] } },
+    });
+    refused.reply.final({ type: 'final', text: 'NO_REPLY' });
+    expect(refused.reply.needsCompletion).toBe(true);
+    const cancelled = setup();
+    made(cancelled.reply, 'ended');
+    cancelled.reply.final({ type: 'final', text: 'NO_REPLY' });
+    expect(cancelled.reply.needsCompletion).toBe(true);
   });
 
   it('still wants an answer when the run did not start, or the turn reports on it itself', () => {
