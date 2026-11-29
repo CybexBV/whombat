@@ -52,6 +52,7 @@ import { readDeviceTest } from './own-address/device-test';
 import type { ManagerPort, SecureResponder } from './ports';
 import { providerLogins } from './providers/service';
 import { listenSignInSocket } from './providers/signin-socket';
+import { startRemoteHelpInbox } from './remote-help-inbox';
 import { startRestoreNotice } from './restore-notice';
 import { ManagedRuntime } from './runtime';
 import { SessionEndpoint } from './session/endpoint';
@@ -137,6 +138,8 @@ export async function startManaged(
   if (runtime.dispatcher.backup) registerBackupPasskeySource();
   // An update waiting for the owner's yes, in the Inbox (ask-before-updating.md ABU-05).
   registerUpdateOwnerSource(() => runtime.dispatcher.facts.update);
+  // Who is in this Whombat through remote help, as a heads-up in the Inbox while the visit lasts (remote-help.md).
+  const stopRemoteHelpInbox = runtime.remoteHelp ? startRemoteHelpInbox(services, runtime.remoteHelp) : null;
   // Which release the box would go back to says whether automations the release before them can't run may run here
   // (automations/release-gate.ts); this release says it knows them for the releases after it.
   services.newerAutomations.follow(() => runtime.dispatcher.facts.update);
@@ -354,6 +357,7 @@ export async function startManaged(
       stopPlaces?.();
       stopRestoreNotice?.();
       stopKeys?.();
+      stopRemoteHelpInbox?.();
       pages?.stop();
       tailscale.onChange = null;
       offRelay();

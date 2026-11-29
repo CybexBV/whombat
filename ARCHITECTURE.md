@@ -340,10 +340,11 @@ a full set. The certificate watch judges every served host; Cloudflare's two cer
 - **Push** goes through the manager to control as requests with opaque references and at most a short preview the
   person can turn off (`managed/push.ts`). A `security` push (a new device, the recovery kit) says what happened in
   fixed words and its tap opens the page it is about (`managed/security-push.ts`,
-  [push-words.md](docs/decisions/push-words.md)); a remote help visit is told in the Chat instead. A quarantined box
+  [push-words.md](docs/decisions/push-words.md)); a remote help visit pushes once per visitor per 12 hours. A quarantined box
   sends nothing but one `backup` push that a restore is done and waits for the person.
 - **Remote help** (`managed/remote-help.ts`) is granted and enforced by the support service; the runtime gives the
-  person its switches and records each step ([remote-help.md](docs/decisions/remote-help.md)). Turning it on is
+  person its switches and records each step ([remote-help.md](docs/decisions/remote-help.md)); while someone is
+  connected the Inbox has a heads-up for it (`managed/remote-help-inbox.ts`), never a line in the Chat. Turning it on is
   confirmed with a passkey that works where the person is: a box passkey on the box's own address, the hosted app's
   in the apps, the dialog where none of theirs works (`stepUpPasskeysHere`). **The desk screen**
   (`apps/server/src/desk/`) is the box's own display: a glance, the person's asks, talking to the agent. The glance is

@@ -477,21 +477,21 @@ describe('what each event leaves behind (RH-08)', () => {
     });
   });
 
-  it('tells nobody of their own grant, and the person of a visit (with a push) and of five wrong codes', () => {
+  it('tells nobody of their own grant, the person of five wrong codes, and of a visit only by a push', () => {
     const grant = noticeOf(
       event({ level: 'look', duration: 'hour', by: { accountId: 'acc_mara', name: 'Mara' } }),
     );
-    expect(grant).toMatchObject({ except: 'acc_mara', push: null, unlessSaidWithinMs: null });
+    expect(grant).toMatchObject({ except: 'acc_mara', push: null, pushOnceAs: null });
     expect(grant?.text).toContain('for 1 hour');
     const visit = noticeOf(event({ kind: 'visit_start', visitId: 'v_9', who: 'Claude (opr_1)' }));
-    // A visit soon after one by the same visitor isn't said again in the Chat.
+    // A visit is the Inbox's heads-up, not a line in the Chat; its push goes once per visitor.
     expect(visit).toMatchObject({
       except: null,
-      push: { what: 'remote-help-visit:v_9', notice: { path: expect.stringContaining('section=about') } },
-      unlessSaidWithinMs: REMOTE_HELP_VISIT_QUIET_MS,
+      push: { what: 'remote-help-visit:v_9', notice: { path: expect.stringContaining('#remote-help') } },
+      text: null,
+      pushOnceAs: 'Claude',
     });
-    expect(visit?.text).toMatch(/^Claude is looking at this Whombat now/);
-    expect(visit?.text).toContain('Settings → Help and about');
+    expect(visit?.push?.notice.body).toMatch(/^Claude is looking at this Whombat now/);
     expect(noticeOf(event({ kind: 'locked_out' }))?.push).toBeTruthy();
     expect(noticeOf(event({ kind: 'expired' }))).toBeNull();
   });
@@ -506,15 +506,16 @@ describe('the follower (RH-S05, RH-S06)', () => {
     s.fake.startVisit('Claude (opr_1)');
     expect(await s.service.followOnce(0)).toBe(2);
     expect(s.store.records.map((r) => r.type)).toEqual(['remote_help.on']);
-    // The grant: Mara and Priya are told, not Joris; the visit: everyone, in their Chat (which buzzes), no other push.
-    expect(s.told.filter((t) => t.text.includes('turned on')).map((t) => t.personId)).toEqual([
-      'p_acc_mara',
-      'p_acc_priya',
+    // The grant: Mara and Priya are told, not Joris; the visit: everyone's phone, nothing in the Chat.
+    expect(s.told.map((t) => t.personId)).toEqual(['p_acc_mara', 'p_acc_priya']);
+    expect(s.told.every((t) => t.text.includes('turned on'))).toBe(true);
+    expect(s.pushes).toEqual([
+      {
+        ids: OWNERS,
+        what: expect.stringMatching(/^remote-help-visit:/),
+        title: 'Support is looking at your Whombat',
+      },
     ]);
-    expect(s.told.filter((t) => t.text.startsWith('Claude is looking')).map((t) => t.personId)).toEqual(
-      OWNERS.map((id) => `p_${id}`),
-    );
-    expect(s.pushes).toEqual([]);
     expect(s.service.deskView()).toMatchObject({ level: 'look', connected: 'Claude' });
 
     await s.service.stop(mara);
@@ -541,18 +542,20 @@ describe('the follower (RH-S05, RH-S06)', () => {
     expect(s.store.records[2]?.accountId).toBe('acc_mara');
   });
 
-  it('pushes a visit in words only to someone without a Chat to say it in', async () => {
-    const s = setup({ noChat: ['acc_priya'] });
-    await s.service.start(person('acc_joris'), scope(), { level: 'look', duration: 'hour' });
+  it('pushes a visit by the same one once per 12 hours, and another visitor at once', async () => {
+    const s = setup();
+    await s.service.start(person('acc_joris'), scope(), { level: 'look', duration: 'forever' });
     s.fake.startVisit('Claude (opr_1)');
     await s.service.followOnce(0);
-    expect(s.pushes).toEqual([
-      {
-        ids: ['acc_priya'],
-        what: expect.stringMatching(/^remote-help-visit:/),
-        title: 'Support is looking at your Whombat',
-      },
-    ]);
+    s.fake.startVisit('Claude (opr_1)');
+    s.fake.startVisit('Priya (opr_2)');
+    await s.service.followOnce(0);
+    expect(s.pushes.map((p) => p.what.startsWith('remote-help-visit:'))).toEqual([true, true]);
+    s.advance(REMOTE_HELP_VISIT_QUIET_MS);
+    s.fake.startVisit('Claude (opr_1)');
+    await s.service.followOnce(0);
+    expect(s.pushes).toHaveLength(3);
+    expect(s.told.filter((t) => t.text.includes('looking'))).toEqual([]);
   });
 
   it('records what is old without telling anyone; five wrong codes are told to every owner', async () => {

@@ -127,7 +127,7 @@ How the split was made: `docs.md`.
 - `essentials-conversations.md` — edit and delete, pins, no link cards (*in part*: channels are gone).
 - `essentials-people.md` — notification levels, Do not disturb, quiet hours, email digests (*in part*).
 - `notifications.md` — push through control, the box's own transports, live activities (*in part*).
-- `push-words.md` — what a security push says and opens; a remote help visit is told in the Chat, not pushed.
+- `push-words.md` — what a security push says and opens.
 - `rich-messages.md` — light Markdown, quick replies, the digest card.
 - `visual-replies.md` — pages, charts and diagrams in a message: the app's theme, fit to height, `page_preview`, Mermaid on the phone.
 - `page-sets.md` — a folder of pages shown as one file on a message (`show_pages`), its format, check, upload and viewer.

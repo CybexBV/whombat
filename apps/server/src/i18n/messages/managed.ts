@@ -95,6 +95,14 @@ export const MANAGED = splitPairs({
   ],
   'managed.update.open': ['See the update', 'Bekijk de update'],
 
+  // Someone in this Whombat through remote help (the Inbox's heads-up).
+  'managed.remoteHelp.visitTitle': ['{who} is looking at your Whombat', '{who} kijkt mee op je Whombat'],
+  'managed.remoteHelp.visitBody': [
+    'Through remote help. You can stop it any time in Settings → Help and about.',
+    'Via hulp op afstand. Je kunt het altijd stoppen in Instellingen → Hulp en info.',
+  ],
+  'managed.remoteHelp.visitOpen': ['Open Help and about', 'Open Hulp en info'],
+
   // Whombat Link.
   'managed.link.graceTitle': ['Whombat Link is ending', 'Whombat Link stopt'],
   'managed.link.graceBody': [

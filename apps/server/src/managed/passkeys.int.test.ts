@@ -28,7 +28,6 @@ import {
   applianceState,
   messages,
 } from '../db/schema/index';
-import { tellPerson } from '../desk/tell';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { TEST_APP_URL } from '../test/harness';
 import { useManagedRuntime } from '../test/managed';
@@ -36,7 +35,7 @@ import { addPersonalAgent } from '../test/personal';
 import { SoftwareAuthenticator } from '../test/webauthn';
 import { verifyApplianceChain } from './audit';
 import { FakeSupport } from './fake-support';
-import { REMOTE_HELP_VISIT_QUIET_MS, RemoteHelpService } from './remote-help';
+import { RemoteHelpService } from './remote-help';
 import { type TestIdentity, type TestSessionClient, testIdentity } from './testing';
 
 const LOCAL_ORIGIN = 'http://localhost:5180';
@@ -555,7 +554,7 @@ describe('remote help over a session: the step-up and the signed records (RH-S04
     expect(text).not.toMatch(/[\u001b\r]/);
   });
 
-  it('signs each event once with its cursor, tells the person in their Chat, and repeats nothing after a restart', async () => {
+  it('signs each event once with its cursor, tells the person of a visit by a push, and repeats nothing after a restart', async () => {
     const help = service();
     // What the step-up's test did first (Mara on, then off): recorded now.
     expect(await help.followOnce(0)).toBe(2);
@@ -580,14 +579,11 @@ describe('remote help over a session: the step-up and the signed records (RH-S04
           .where(eq(messages.conversationId, dm))
           .orderBy(asc(messages.createdAt))
       ).map((r) => r.text);
-    const told = (await said()).filter((t) => t.includes('Whombat support') || t.includes('remote help'));
-    // Mara hears that Claude is looking now (not “Claude (opr_dev …)”).
-    expect(told.some((t) => t.startsWith('Claude is looking at this Whombat now'))).toBe(true);
-    // Her phone hears it as the assistant's message, not as a second, wordless security push.
+    // The visit isn't a line in Mara's Chat (the Inbox has it while it lasts); her phone hears it as a security push.
+    expect((await said()).filter((t) => t.includes('is looking at this Whombat'))).toEqual([]);
     await m.t.services.background.settle();
     const kinds = m.manager.pushes.slice(pushesBefore).map((p) => p.kind);
-    expect(kinds).toContain('message');
-    expect(kinds).not.toContain('security');
+    expect(kinds).toContain('security');
 
     // A restarted runtime: the cursor is where the chain is; nothing is told again.
     await fake.stop({ reason: 'desk' });
@@ -604,48 +600,5 @@ describe('remote help over a session: the step-up and the signed records (RH-S04
     const [state] = await m.t.services.db.select().from(applianceState);
     expect(state?.remoteHelpSeq).toBe((await fake.events(0, 0)).next);
     expect(await verifyApplianceChain(m.t.services.db, m.t.services.custody)).toMatchObject({ ok: true });
-  });
-
-  it('says a visit by the same one again only after 12 hours, and the phone stays quiet in between', async () => {
-    const help = service();
-    await help.followOnce(0);
-    const visits = async () =>
-      (
-        await m.t.services.db
-          .select({ text: messages.text })
-          .from(messages)
-          .where(eq(messages.conversationId, dm))
-      )
-        .map((r) => r.text)
-        .filter((t) => t.includes('is looking at this Whombat now'));
-    const before = await visits();
-    expect(before.filter((t) => t.startsWith('Claude '))).toHaveLength(1);
-    const pushes = m.manager.pushes.length;
-    await fake.grant({
-      level: 'look',
-      duration: 'hour',
-      grantedBy: { accountId: owner.accountId, name: 'Mara' },
-    });
-    fake.startVisit('Claude (opr_dev via john)');
-    await help.followOnce(0);
-    await m.t.services.background.settle();
-    // Claude was announced a moment ago: the Chat stays quiet, and so does the phone.
-    expect(await visits()).toEqual(before);
-    expect(m.manager.pushes.slice(pushes).map((p) => p.kind)).not.toContain('security');
-    // Someone else is announced.
-    fake.startVisit('Priya (opr_dev via john)');
-    await help.followOnce(0);
-    expect((await visits()).filter((t) => t.startsWith('Priya '))).toHaveLength(1);
-    // Half a day later the same words are said again.
-    const later = new Date(m.t.services.clock().getTime() + REMOTE_HELP_VISIT_QUIET_MS + 60_000);
-    const text = before.find((t) => t.startsWith('Claude ')) ?? '';
-    const options = { unlessSaidWithinMs: REMOTE_HELP_VISIT_QUIET_MS };
-    expect(await tellPerson(m.t.services, TEST_BURROW_ID, IDS.mara, text, options)).toBe(true);
-    expect((await visits()).filter((t) => t.startsWith('Claude '))).toHaveLength(1);
-    const tomorrow = { ...m.t.services, clock: () => later };
-    expect(await tellPerson(tomorrow, TEST_BURROW_ID, IDS.mara, text, options)).toBe(true);
-    expect((await visits()).filter((t) => t.startsWith('Claude '))).toHaveLength(2);
-    await fake.stop({ reason: 'desk' });
-    await help.followOnce(0);
   });
 });
