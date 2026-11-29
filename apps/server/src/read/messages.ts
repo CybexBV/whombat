@@ -11,7 +11,7 @@ import {
   type StoredCard,
   type ThreadSettle,
 } from '@whombat/core';
-import { asc, eq, gt, inArray, type SQL, type SQLWrapper, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, type SQL, type SQLWrapper, sql } from 'drizzle-orm';
 import { automationPlanCards } from '../automations/plan-store';
 import { threadSettleOf } from '../chats/settle-rules';
 import { messageSubjectOf } from '../chats/view';
@@ -20,6 +20,7 @@ import type { Db } from '../db/client';
 import {
   approvals as approvalsTable,
   attachments,
+  dispatches,
   feedbackIntegrations,
   feedbackReports,
   messages,
@@ -203,6 +204,7 @@ export async function loadMessages(
   const watchIds = cards.flatMap((c) => (c.kind === 'findmy_watch' ? [c.watchId] : []));
   const thingWatchIds = cards.flatMap((c) => (c.kind === 'thing_watch' ? [c.watchId] : []));
   const attachmentIds = rows.flatMap((r) => r.attachmentIds);
+  const dispatchIds = [...new Set(rows.flatMap((r) => (r.dispatchId ? [r.dispatchId] : [])))];
   const [
     plans,
     runs,
@@ -217,6 +219,7 @@ export async function loadMessages(
     thingWatchViews,
     reactionRows,
     attachmentRows,
+    detailRows,
   ] = await Promise.all([
     loadPlans(db, planIds),
     loadRunsByIds(db, runIds),
@@ -251,7 +254,15 @@ export async function loadMessages(
           .leftJoin(principals, eq(principals.id, attachments.uploadedById))
           .where(inArray(attachments.id, attachmentIds))
       : Promise.resolve([] as { attachment: typeof attachments.$inferSelect; uploaderKind: string | null }[]),
+    // The turns that answered “More detail”: what they posted shows whole in the apps, never folded (reply-fold.md).
+    dispatchIds.length
+      ? db
+          .select({ id: dispatches.id })
+          .from(dispatches)
+          .where(and(inArray(dispatches.id, dispatchIds), eq(dispatches.trigger, 'expand')))
+      : Promise.resolve([] as { id: string }[]),
   ]);
+  const detailTurns = new Set(detailRows.map((r) => r.id));
 
   const resolveCard = (card: StoredCard | null): MessageCard | null => {
     // A kind this release doesn't make any more (the morning and evening brief's) leaves the message's own text.
@@ -367,6 +378,8 @@ export async function loadMessages(
     ...(row.earlierCard && !row.deletedAt ? { earlierCard: resolveCard(row.earlierCard) } : {}),
     // The result of a job handed to T3 Code: the apps lay its text out as T3 Code's report; absent otherwise.
     ...(row.jobResult && !row.deletedAt ? { jobResult: row.jobResult } : {}),
+    // An answer to “More detail”; absent otherwise.
+    ...(row.dispatchId && detailTurns.has(row.dispatchId) ? { detail: true } : {}),
   }));
   // A `connection_call` approval card carries its arguments for its deciders only (connections-catalog.md CX-21).
   return withMessageConnectionDetail(db, loaded, viewerId);

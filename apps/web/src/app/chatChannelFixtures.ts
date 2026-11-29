@@ -337,7 +337,20 @@ export function createChatChannelFixtures(
       authorId: bot,
       createdAt: at(-6, '10:06'),
       threadRootId: DISK_THREAD as Message['id'],
-      text: 'web-03 uses 410 GB, most of it old logs. The rest are under 60 GB each.',
+      // A long reply, as agents still write them: the apps fold it to its first paragraph (reply-fold.md).
+      text: [
+        'web-03 uses 410 GB, most of it old logs. The rest are under 60 GB each.',
+        '',
+        '| Guest | Disk | Mostly |',
+        '| --- | --: | --- |',
+        '| web-03 | 410 GB | logs since March |',
+        '| db-01 | 58 GB | the database |',
+        '| mail-01 | 41 GB | mailboxes |',
+        '| git-01 | 33 GB | repositories |',
+        '| dns-01 | 4 GB | the system |',
+        '',
+        'The logs on web-03 come from the website’s access log, which is never rotated. At this rate the disk fills up in about five weeks. If you like, I’ll turn on rotation and keep the last 30 days, which frees about 380 GB.',
+      ].join('\n'),
     }),
     message({
       id: LOGIN_THREAD as Message['id'],

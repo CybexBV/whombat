@@ -132,6 +132,7 @@ How the split was made: `docs.md`.
 - `notifications.md` — push through control, the box's own transports, live activities (*in part*).
 - `push-words.md` — what a security push says and opens.
 - `rich-messages.md` — light Markdown, quick replies, the digest card.
+- `reply-fold.md` — a long agent reply folds to its lead with “Show more”; answers to “More detail” are marked and show whole.
 - `visual-replies.md` — pages, charts and diagrams in a message: the app's theme, fit to height, `page_preview`, Mermaid on the phone.
 - `page-sets.md` — a folder of pages shown as one file on a message (`show_pages`), its format, check, upload and viewer.
 - `message-polish.md` — small changes to how messages show.

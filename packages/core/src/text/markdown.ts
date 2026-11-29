@@ -117,6 +117,16 @@ function itemLine(line: string): ItemLine | null {
   };
 }
 
+/** The indentation of a list item's marker on this line, or null when the line doesn't start a list item. */
+export function listItemIndent(line: string): number | null {
+  return itemLine(line)?.indent ?? null;
+}
+
+/** Whether the line opens or closes a fenced code block. */
+export function isFenceLine(line: string): boolean {
+  return FENCE.test(line);
+}
+
 function blank(line: string): boolean {
   return line.trim() === '';
 }
@@ -145,10 +155,37 @@ export function parseMessage(text: string): Block[] {
   return parseBlocks(String(text).replace(/\r\n?/g, '\n').split('\n'));
 }
 
-function parseBlocks(lines: string[]): Block[] {
+/** A top-level block's kind and the lines it takes: from `from` up to, not including, `to`. */
+export interface BlockSpan {
+  type: Block['type'];
+  from: number;
+  to: number;
+}
+
+/**
+ * The message's lines (line endings as `parseMessage` reads them) and where each top-level block sits in them, so a
+ * client can show part of a message cut exactly at a block's edge (`foldLead`, fold.ts).
+ */
+export function messageBlockSpans(text: string): { lines: string[]; spans: BlockSpan[] } {
+  const lines = String(text).replace(/\r\n?/g, '\n').split('\n');
+  const spans: BlockSpan[] = [];
+  parseBlocks(lines, spans);
+  return { lines, spans };
+}
+
+function parseBlocks(lines: string[], spans?: BlockSpan[]): Block[] {
   const blocks: Block[] = [];
   let i = 0;
+  let from = 0;
+  // Each pass reads at most one block; the next pass (or the end) notes where the last one ended.
+  const note = () => {
+    if (spans && blocks.length > spans.length) {
+      spans.push({ type: (blocks[blocks.length - 1] as Block).type, from, to: i });
+    }
+    from = i;
+  };
   while (i < lines.length) {
+    note();
     const line = lines[i] as string;
     if (blank(line)) {
       i++;
@@ -229,6 +266,7 @@ function parseBlocks(lines: string[]): Block[] {
     }
     blocks.push({ type: 'paragraph', children: parseInline(body.map((l) => l.trim()).join('\n')) });
   }
+  note();
   return blocks;
 }
 

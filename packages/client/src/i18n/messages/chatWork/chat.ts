@@ -2,7 +2,8 @@ import { treeCatalogs } from '../../tree';
 
 /**
  * Chat and Feedback: the inbox's rows and filters (`chat/inbox.ts`), the rooms' names (`chat/rooms.ts`), settling
- * (`chat/settle.ts`), a thread's stage (`chat/stage.ts`) and its unread mark (`chat/unread.ts`).
+ * (`chat/settle.ts`), a thread's stage (`chat/stage.ts`), its unread mark (`chat/unread.ts`) and a long reply's fold
+ * (`chat/fold.ts`).
  */
 export const CHAT_AREA_WORDS = treeCatalogs(
   'cwChat',
@@ -109,6 +110,10 @@ export const CHAT_AREA_WORDS = treeCatalogs(
     unread: {
       newReplies: 'New replies',
     },
+    fold: {
+      showMore: 'Show more',
+      showLess: 'Show less',
+    },
   },
   {
     inbox: {
@@ -212,6 +217,10 @@ export const CHAT_AREA_WORDS = treeCatalogs(
     },
     unread: {
       newReplies: 'Nieuwe antwoorden',
+    },
+    fold: {
+      showMore: 'Meer tonen',
+      showLess: 'Minder tonen',
     },
   },
 );
