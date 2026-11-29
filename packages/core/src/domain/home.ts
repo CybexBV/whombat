@@ -261,21 +261,62 @@ function plainLine(line: string): string {
     .trim();
 }
 
+/** A short form whose dot ends no sentence (“e.g. Tuesday”, “bijv. dinsdag”), in English and Dutch. */
+const ABBREVIATION = /(?:^|[\s(])(?:e\.g|i\.e|etc|vs|ca|incl|excl|nr|bijv|bv|b\.v|o\.a|d\.w\.z|m\.a\.w|resp)\.$/i;
+
+/**
+ * A line's sentences: cut after “.”, “!”, “?” or “…” and a space, but not after a short form, nor before words that
+ * go on in lower case or with a number, which no sentence starts with.
+ */
+function sentencesOf(line: string): string[] {
+  const out: string[] = [];
+  for (const piece of line.split(/(?<=[.!?…])\s+(?=\S)/)) {
+    const before = out.at(-1);
+    if (before !== undefined && (ABBREVIATION.test(before) || /^[\p{Ll}\d]/u.test(piece)))
+      out[out.length - 1] = `${before} ${piece}`;
+    else out.push(piece);
+  }
+  return out;
+}
+
+/** The plain lines of a message, code blocks left out. */
+function plainLines(text: string): string[] {
+  return text
+    .replace(/```[\s\S]*?(?:```|$)/g, '\n')
+    .split('\n')
+    .map(plainLine)
+    .filter(Boolean);
+}
+
+/**
+ * The assistant's question in a message and what it said around it, as plain words: the question is the last sentence
+ * that ends in “?”, else the first line; the rest is everything else in order (for the desk's detail). Null when it has
+ * no words. Code blocks give neither.
+ */
+export function questionParts(text: string, max = 200): { title: string; rest: string } | null {
+  const lines = plainLines(text);
+  const sentences = lines.map(sentencesOf);
+  const flat = sentences.flat();
+  const asked = flat.findLastIndex((s) => ASKS.test(s) && s.replace(ASKS, '').trim().length > 0);
+  if (asked >= 0) {
+    const title = (flat[asked] ?? '').trim();
+    const rest = flat
+      .filter((_, i) => i !== asked)
+      .join(' ')
+      .trim();
+    return title ? { title: clipWords(title, max), rest } : null;
+  }
+  const first = lines[0]?.trim();
+  return first ? { title: clipWords(first, max), rest: lines.slice(1).join(' ').trim() } : null;
+}
+
 /**
  * The title of the assistant's question in the Inbox (Whombat inbox.md): the question itself, the last sentence that
  * ends in “?”, else the message's first line, as plain words cut at a word's end. Null when it has no words. Code
  * blocks never give the title.
  */
 export function questionTitle(text: string, max = 200): string | null {
-  const lines = text
-    .replace(/```[\s\S]*?(?:```|$)/g, '\n')
-    .split('\n')
-    .map(plainLine)
-    .filter(Boolean);
-  const sentences = lines.flatMap((l) => l.split(/(?<=[.!?…])\s+(?=\S)/));
-  const asked = sentences.findLast((s) => ASKS.test(s) && s.replace(ASKS, '').trim().length > 0);
-  const pick = (asked ?? lines[0])?.trim();
-  return pick ? clipWords(pick, max) : null;
+  return questionParts(text, max)?.title ?? null;
 }
 
 /** Kinds that are a line Whombat watches (not an ask): without `nature` (an older source) they count as problems. */

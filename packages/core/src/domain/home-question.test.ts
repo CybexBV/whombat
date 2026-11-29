@@ -3,7 +3,7 @@
  * word's end.
  */
 import { describe, expect, it } from 'vitest';
-import { questionTitle } from './home.js';
+import { questionParts, questionTitle } from './home.js';
 
 describe('questionTitle', () => {
   it('takes the last sentence that asks, not the first line', () => {
@@ -46,5 +46,44 @@ describe('questionTitle', () => {
   it('has nothing to say for empty words', () => {
     expect(questionTitle('  \n ')).toBeNull();
     expect(questionTitle('```\nonly code?\n```')).toBeNull();
+  });
+
+  it('keeps a question whole across short forms and numbers', () => {
+    expect(questionTitle('Move it to e.g. Tuesday?')).toBe('Move it to e.g. Tuesday?');
+    expect(questionTitle('Zal ik het verplaatsen naar bijv. dinsdag?')).toBe(
+      'Zal ik het verplaatsen naar bijv. dinsdag?',
+    );
+    expect(questionTitle('Copy the photos, i.e. the ones from May?')).toBe(
+      'Copy the photos, i.e. the ones from May?',
+    );
+    expect(questionTitle('Wil je ook o.a. de foto’s? Of bv. alleen video’s?')).toBe(
+      'Of bv. alleen video’s?',
+    );
+    expect(questionTitle('Photos, videos etc. Shall I copy them all?')).toBe(
+      'Photos, videos etc. Shall I copy them all?',
+    );
+    expect(questionTitle('Version 3.5 is out. Shall I update to 3.5 or wait for 3.6?')).toBe(
+      'Shall I update to 3.5 or wait for 3.6?',
+    );
+    expect(questionTitle('No. Shall I try again?')).toBe('Shall I try again?');
+  });
+});
+
+describe('questionParts', () => {
+  it('gives the question and, as the rest, what was said around it', () => {
+    expect(
+      questionParts('Dentist, Tue 2 Dec at 14:30.\n\nShall I add it like this? A reminder comes the day before.'),
+    ).toEqual({
+      title: 'Shall I add it like this?',
+      rest: 'Dentist, Tue 2 Dec at 14:30. A reminder comes the day before.',
+    });
+  });
+
+  it('keeps the first line as the title and the lines after it as the rest without a question', () => {
+    expect(questionParts('Backups are late\nThey stopped on Friday.')).toEqual({
+      title: 'Backups are late',
+      rest: 'They stopped on Friday.',
+    });
+    expect(questionParts('Restart Plex?')).toEqual({ title: 'Restart Plex?', rest: '' });
   });
 });
