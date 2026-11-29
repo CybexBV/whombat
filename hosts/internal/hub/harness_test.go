@@ -20,9 +20,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/http/cookiejar"
 	"net/http/httptest"
-	"net/url"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -62,26 +61,26 @@ type env struct {
 	ui       *httptest.Server
 	agent    *httptest.Server
 	logs     *syncBuffer
-	setupOut string
 	cancel   context.CancelFunc
 	stopOnce sync.Once
 }
 
 func newEnv(t *testing.T, tweak func(*Config)) *env {
 	t.Helper()
-	cfg := Config{DataDir: t.TempDir(), Listen: "127.0.0.1:0", AgentListen: "127.0.0.1:0",
+	dir := t.TempDir()
+	cfg := Config{DataDir: dir, Listen: "127.0.0.1:0", AgentListen: "127.0.0.1:0",
+		ServiceTokenFile:  filepath.Join(dir, "service-token"),
 		StartupAlertGrace: time.Millisecond, ReauthorizeInterval: 200 * time.Millisecond}
 	if tweak != nil {
 		tweak(&cfg)
 	}
 	logs := &syncBuffer{}
-	var setup bytes.Buffer
-	h, err := New(cfg, NewLogger(logs, slog.LevelDebug, false), &setup)
+	h, err := New(cfg, NewLogger(logs, slog.LevelDebug, false))
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &env{t: t, h: h, logs: logs, setupOut: setup.String()}
-	e.ui = httptest.NewServer(h.UIHandler())
+	e := &env{t: t, h: h, logs: logs}
+	e.ui = httptest.NewServer(h.APIHandler())
 	e.agent = httptest.NewUnstartedServer(h.AgentHandler())
 	e.agent.TLS = h.AgentTLSConfig()
 	e.agent.StartTLS()
@@ -111,32 +110,17 @@ func (e *env) stop() {
 	})
 }
 
-// addUser creates an account directly in the store.
-func (e *env) addUser(name, role, pw string) {
-	e.t.Helper()
-	hash, err := HashPassword(pw)
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	wid := make([]byte, 32)
-	rand.Read(wid)
-	if _, err := e.h.store.CreateUser(context.Background(), store.User{Username: name, Role: role, PasswordHash: hash,
-		WebAuthnID: wid, CreatedAt: time.Now()}, false); err != nil {
-		e.t.Fatal(err)
-	}
-}
-
-// client is a browser-like API client.
+// client is an API client: the Whombat server's (env.service, env.as) or
+// one without credentials (env.client).
 type client struct {
-	t    *testing.T
-	e    *env
-	c    *http.Client
-	csrf string
+	t *testing.T
+	e *env
+	c *http.Client
 }
 
+// client is a client without the service token.
 func (e *env) client() *client {
-	jar, _ := cookiejar.New(nil)
-	return &client{t: e.t, e: e, c: &http.Client{Jar: jar, Timeout: 30 * time.Second}}
+	return &client{t: e.t, e: e, c: &http.Client{Timeout: 30 * time.Second}}
 }
 
 func (c *client) req(method, path string, body any, hdr map[string]string) (int, []byte, http.Header) {
@@ -149,9 +133,6 @@ func (c *client) req(method, path string, body any, hdr map[string]string) (int,
 	r, _ := http.NewRequest(method, c.e.ui.URL+path, rd)
 	if body != nil {
 		r.Header.Set("Content-Type", "application/json")
-	}
-	if c.csrf != "" && method != http.MethodGet {
-		r.Header.Set("X-CSRF-Token", c.csrf)
 	}
 	for k, v := range hdr {
 		r.Header.Set(k, v)
@@ -176,42 +157,6 @@ func (c *client) json(method, path string, body any, want int, out any) {
 			c.t.Fatalf("%s %s: %v: %s", method, path, err, b)
 		}
 	}
-}
-
-func (c *client) state() map[string]any {
-	var st map[string]any
-	c.json(http.MethodGet, "/api/v1/auth/state", nil, 200, &st)
-	if tok, _ := st["csrf_token"].(string); tok != "" {
-		c.csrf = tok
-	}
-	return st
-}
-
-// staleSignIn ages the client's last sign-in past any re-authentication
-// window, as time passing would, so the test needs neither a sleep nor a
-// window short enough to lapse on a busy machine between two requests.
-func (c *client) staleSignIn() {
-	c.t.Helper()
-	u, err := url.Parse(c.e.ui.URL)
-	if err != nil {
-		c.t.Fatal(err)
-	}
-	for _, ck := range c.c.Jar.Cookies(u) {
-		if ck.Name == SessionCookie {
-			if err := c.e.h.store.SetReauth(context.Background(), sha(ck.Value), c.e.h.now().Add(-24*time.Hour)); err != nil {
-				c.t.Fatal(err)
-			}
-			return
-		}
-	}
-	c.t.Fatal("no session cookie")
-}
-
-func (c *client) login(user, pw string) {
-	c.t.Helper()
-	c.state()
-	c.json(http.MethodPost, "/api/v1/auth/login", map[string]string{"username": user, "password": pw}, 204, nil)
-	c.state()
 }
 
 // ---- fake agent ------------------------------------------------------------------------

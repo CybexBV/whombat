@@ -95,11 +95,7 @@ let
   hostsModuleFiles = [
     "hosts/go.mod"
     "hosts/go.sum"
-  ]
-  # The hub's embedded web UI: only its Go files (the hub is built without it, and the page itself is hosts/web's own).
-  ++ map (f: "hosts/web/${f}") (
-    builtins.filter (n: lib.hasSuffix ".go" n) (lib.attrNames (builtins.readDir (root + "/hosts/web")))
-  );
+  ];
   hostsGoTrees = [
     "hosts/cmd"
     "hosts/internal"

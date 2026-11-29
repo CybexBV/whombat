@@ -347,9 +347,6 @@ func (h *Hub) applyAlerts(ctx context.Context, ch rules.Changes) {
 			h.publishServerUpdated(id)
 		}
 	}
-	if h.notify != nil {
-		h.notify.alertsChanged(ch)
-	}
 }
 
 // publishServerUpdated sends server.updated with the fleet-card fields.

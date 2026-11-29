@@ -52,7 +52,7 @@ ok() { echo "PASS $1"; }
 bad() { echo "FAIL $1"; }
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 mkdir -p /var/lib/hub
-systemd-run --quiet --unit=rt-hub --collect $D/whombat-hosts serve --headless --data /var/lib/hub --listen unix:/run/hub.sock \
+systemd-run --quiet --unit=rt-hub --collect $D/whombat-hosts serve --data /var/lib/hub --listen unix:/run/hub.sock \
   --service-token-file /var/lib/hub/token --agent-listen 127.0.0.1:8443 --agent-url wss://127.0.0.1:8443 --agent-dist $D/dist \
   --agent-update-grace 10s --agent-update-interval 1m --agent-update-after-connect 5s
 for i in $(seq 1 50); do [ -S /run/hub.sock ] && [ -s /var/lib/hub/token ] && break; sleep 0.2; done

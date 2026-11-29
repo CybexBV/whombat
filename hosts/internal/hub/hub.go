@@ -9,7 +9,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"math"
 	"net"
@@ -21,8 +20,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-
-	"github.com/go-webauthn/webauthn/webauthn"
 
 	"rackoon/internal/hub/ca"
 	"rackoon/internal/hub/model"
@@ -58,23 +55,15 @@ type Hub struct {
 	tasks           *taskWatcher // platform tasks of manage requests
 	limits          *limiters
 
-	webauthn   *webauthn.WebAuthn
-	ceremonies *ceremonyStore
-	oidc       *oidcAuth // single sign-on (nil: off)
-
-	setupMu        sync.Mutex
-	setupTokenHash []byte // set while no account exists
-
 	rollupMu   sync.Mutex
 	rollupFrom int64
 
 	maint        maintenanceSet
 	watch        watchSet // the servers' watch settings (watch.go)
-	notify       *notifier
 	seriesCache  *seriesCache
 	agentTLS     *tls.Config
 	listenerCert *listenerCert
-	uiCert       *fileCert // --tls-cert, reloaded when the files change
+	apiCert      *fileCert // --tls-cert, reloaded when the files change
 
 	bg sync.WaitGroup
 
@@ -84,8 +73,7 @@ type Hub struct {
 
 	rollout rollout       // agent self-update rollout
 	checks  checkSet      // availability checks
-	assist  *assistant    // the AI assistant (docs/ASSIST.md); nil when headless
-	svc     *serviceToken // the Whombat server's service token (nil: none)
+	svc     *serviceToken // the Whombat server's service token
 	lan     lanURL        // --agent-url auto
 	addrs   addrState     // the addresses agents are told (addrs.go)
 	hold    reconnectHold // heartbeat alerts wait while the hub reconnects (hold.go)
@@ -99,10 +87,6 @@ type Hub struct {
 	restoreStaged atomic.Bool
 	stopCh        chan struct{}
 	stopOnce      sync.Once
-
-	hbMu      sync.Mutex // hub heartbeat state
-	hbLast    time.Time
-	hbFailing bool
 }
 
 // srvState is the live state of one server.
@@ -129,9 +113,8 @@ type srvState struct {
 	made           map[string]madeGuest               // guest id -> a guest a change made, until a report has it (made_guests.go)
 }
 
-// New opens the data directory and prepares the hub. It prints the
-// one-time setup token to setupOut when no account exists yet.
-func New(cfg Config, log *slog.Logger, setupOut io.Writer) (*Hub, error) {
+// New opens the data directory and prepares the hub.
+func New(cfg Config, log *slog.Logger) (*Hub, error) {
 	cfg.Defaults()
 	if err := cfg.Validate(); err != nil {
 		return nil, err
@@ -171,13 +154,9 @@ func New(cfg Config, log *slog.Logger, setupOut io.Writer) (*Hub, error) {
 		cfg: cfg, log: log, store: st, ca: authority, bus: NewBus(), alerts: rules.NewEngine(), now: nowFn, lock: lock,
 		startedAt: nowFn(), servers: map[string]*srvState{},
 		consoles: newConsoleRegistry(), thumbs: newThumbCache(), actions: newActionTracker(), limits: newLimiters(),
-		tasks: newTaskWatcher(), ceremonies: newCeremonyStore(), seriesCache: newSeriesCache(), stopCh: make(chan struct{}),
+		tasks: newTaskWatcher(), seriesCache: newSeriesCache(), stopCh: make(chan struct{}),
 	}
-	h.notify = newNotifier(h)
 	h.alerts.Off = h.watch.isOff
-	if !cfg.Headless {
-		h.assist = newAssistant(h)
-	}
 	ctx := context.Background()
 	if err := h.recordStaged(ctx, staged); err != nil {
 		st.Close()
@@ -188,21 +167,9 @@ func New(cfg Config, log *slog.Logger, setupOut io.Writer) (*Hub, error) {
 		st.Close()
 		return nil, err
 	}
-	if cfg.ServiceTokenFile != "" {
-		if h.svc, err = loadServiceToken(cfg.ServiceTokenFile, log); err != nil {
-			st.Close()
-			return nil, err
-		}
-	}
-	if !cfg.Headless {
-		if err := h.assist.load(ctx); err != nil {
-			st.Close()
-			return nil, fmt.Errorf("assistant: %w", err)
-		}
-		if err := h.initAuth(ctx, setupOut); err != nil {
-			st.Close()
-			return nil, err
-		}
+	if h.svc, err = loadServiceToken(cfg.ServiceTokenFile, log); err != nil {
+		st.Close()
+		return nil, err
 	}
 	lan := ""
 	if cfg.AgentURLAuto {
@@ -237,9 +204,9 @@ func New(cfg Config, log *slog.Logger, setupOut io.Writer) (*Hub, error) {
 			st.Close()
 			return nil, fmt.Errorf("--tls-cert: %w", err)
 		}
-		h.uiCert = fc
+		h.apiCert = fc
 	}
-	log.Info("hub ready", "data", cfg.DataDir, "ca_sha256", authority.Pin, "servers", len(h.servers), "headless", cfg.Headless)
+	log.Info("hub ready", "data", cfg.DataDir, "ca_sha256", authority.Pin, "servers", len(h.servers))
 	started = true
 	return h, nil
 }
@@ -309,9 +276,6 @@ func (h *Hub) load(ctx context.Context) error {
 	if err := h.reloadMaintenance(ctx); err != nil {
 		return err
 	}
-	if err := h.notify.load(ctx); err != nil {
-		return err
-	}
 	if err := h.loadChecks(ctx); err != nil {
 		return err
 	}
@@ -369,7 +333,7 @@ func (h *Hub) Run(ctx context.Context) error {
 	srvCtx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	ui := &http.Server{
-		Addr: h.cfg.Listen, Handler: h.UIHandler(), ReadHeaderTimeout: 10 * time.Second,
+		Addr: h.cfg.Listen, Handler: h.APIHandler(), ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout: 120 * time.Second, ErrorLog: slog.NewLogLogger(h.log.Handler(), slog.LevelDebug),
 		BaseContext: func(net.Listener) context.Context { return srvCtx },
 	}
@@ -399,8 +363,8 @@ func (h *Hub) Run(ctx context.Context) error {
 	errc := make(chan error, 2)
 	go func() {
 		var err error
-		if h.uiCert != nil {
-			ui.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: h.uiCert.get}
+		if h.apiCert != nil {
+			ui.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: h.apiCert.get}
 			err = ui.ServeTLS(uiLn, "", "")
 		} else {
 			err = ui.Serve(uiLn)
@@ -417,8 +381,7 @@ func (h *Hub) Run(ctx context.Context) error {
 		api = "unix:" + path
 	}
 	agentURL, _ := h.agentURL(nil)
-	h.log.Info("listening", "api", api, "agents", "wss://"+agentLn.Addr().String(),
-		"public_url", h.cfg.PublicURL, "agent_url", agentURL)
+	h.log.Info("listening", "api", api, "agents", "wss://"+agentLn.Addr().String(), "agent_url", agentURL)
 	var runErr error
 	select {
 	case <-ctx.Done():
@@ -460,8 +423,8 @@ func (h *Hub) listenAPI() (net.Listener, error) {
 		if err != nil {
 			return nil, fmt.Errorf("listen %s: %w", h.cfg.Listen, err)
 		}
-		if a, ok := ln.Addr().(*net.TCPAddr); ok && h.cfg.Headless && !a.IP.IsLoopback() {
-			h.log.Warn("headless API on a network address: anyone with the service token can use it; prefer --listen unix:/path",
+		if a, ok := ln.Addr().(*net.TCPAddr); ok && !a.IP.IsLoopback() {
+			h.log.Warn("API on a network address: anyone with the service token can use it; prefer --listen unix:/path",
 				"listen", h.cfg.Listen)
 		}
 		return ln, nil

@@ -93,7 +93,7 @@ func hubInfo(t *testing.T, svc *client) map[string]any {
 func TestRestoreThroughTheAPI(t *testing.T) {
 	ctx := context.Background()
 	// The hub the backup comes from: two servers, its agents at .160.
-	src := headlessEnv(t, func(c *Config) { c.AgentURL = "wss://10.100.1.160:8443" })
+	src := newEnv(t, func(c *Config) { c.AgentURL = "wss://10.100.1.160:8443" })
 	ssvc := src.service("pe_1|John")
 	src.enroll(ssvc, "granite", "Production")
 	src.enroll(ssvc, "basalt", "")
@@ -119,7 +119,7 @@ func TestRestoreThroughTheAPI(t *testing.T) {
 		c.DataDir, c.ServiceTokenFile = dir, filepath.Join(dir, "service-token")
 		c.AgentURL = "wss://10.100.1.158:8443"
 	}
-	dst := headlessEnv(t, tweak)
+	dst := newEnv(t, tweak)
 	svc := dst.service("pe_1|John")
 	token := dst.serviceToken()
 	listenerBefore, _ := os.ReadFile(filepath.Join(dir, "agent-listener.crt"))
@@ -179,7 +179,7 @@ func TestRestoreThroughTheAPI(t *testing.T) {
 	dst.stop()
 
 	// The next start applies it.
-	dst2 := headlessEnv(t, tweak)
+	dst2 := newEnv(t, tweak)
 	if dst2.h.CAPin() != src.h.ca.Pin {
 		t.Fatal("the CA was not restored")
 	}
@@ -227,14 +227,14 @@ func TestRestoreThroughTheAPI(t *testing.T) {
 func TestStagedRestoreThatFails(t *testing.T) {
 	dir := t.TempDir()
 	tweak := func(c *Config) { c.DataDir, c.ServiceTokenFile = dir, filepath.Join(dir, "service-token") }
-	e := headlessEnv(t, tweak)
+	e := newEnv(t, tweak)
 	e.enroll(e.service("pe_1|John"), "granite", "")
 	pin := e.h.CAPin()
 	e.stop()
 	if err := os.WriteFile(filepath.Join(dir, stagedRestoreFile), []byte("not a backup"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	e2 := headlessEnv(t, tweak)
+	e2 := newEnv(t, tweak)
 	if e2.h.CAPin() != pin {
 		t.Fatal("the CA changed")
 	}
@@ -256,7 +256,7 @@ func TestStagedRestoreThatFails(t *testing.T) {
 	}
 	// It stays known across a restart.
 	e2.stop()
-	e3 := headlessEnv(t, tweak)
+	e3 := newEnv(t, tweak)
 	if hubInfo(t, e3.service("pe_1|John"))["restore_error"] == nil {
 		t.Error("restore_error forgotten at the next start")
 	}
@@ -269,7 +269,7 @@ func TestStagedRestoreThatFails(t *testing.T) {
 // else is refused.
 func TestPlainTarBackup(t *testing.T) {
 	ctx := context.Background()
-	src := headlessEnv(t, func(c *Config) { c.AgentURL = "wss://10.100.1.160:8443" })
+	src := newEnv(t, func(c *Config) { c.AgentURL = "wss://10.100.1.160:8443" })
 	ssvc := src.service("pe_1|John")
 	src.enroll(ssvc, "granite", "")
 	var plain bytes.Buffer
@@ -313,7 +313,7 @@ func TestPlainTarBackup(t *testing.T) {
 
 	dir := t.TempDir()
 	tweak := func(c *Config) { c.DataDir, c.ServiceTokenFile = dir, filepath.Join(dir, "service-token") }
-	dst := headlessEnv(t, tweak)
+	dst := newEnv(t, tweak)
 	svc := dst.service("pe_1|John")
 	trailing := append(slices.Clone(plain.Bytes()), "and more"...)
 	if code, b := svc.rawPost("/api/v1/hub/restore", trailing); code != 400 || b["code"] != "bad_backup" {
@@ -337,7 +337,7 @@ func TestPlainTarBackup(t *testing.T) {
 		t.Fatal("the hub did not stop within 2 s")
 	}
 	dst.stop()
-	dst2 := headlessEnv(t, tweak)
+	dst2 := newEnv(t, tweak)
 	if dst2.h.CAPin() != src.h.ca.Pin {
 		t.Fatal("the plain tar wasn't restored")
 	}
@@ -360,7 +360,7 @@ func exists(p string) bool {
 // restore-failed-<time>.tar.
 func TestStagedNames(t *testing.T) {
 	ctx := context.Background()
-	src := headlessEnv(t, nil)
+	src := newEnv(t, nil)
 	src.enroll(src.service("pe_1|John"), "granite", "")
 	var plain bytes.Buffer
 	if err := BackupOffline(ctx, src.h.cfg.DataDir, &plain, false); err != nil {
@@ -368,7 +368,7 @@ func TestStagedNames(t *testing.T) {
 	}
 	dir := t.TempDir()
 	tweak := func(c *Config) { c.DataDir, c.ServiceTokenFile = dir, filepath.Join(dir, "service-token") }
-	e := headlessEnv(t, tweak)
+	e := newEnv(t, tweak)
 	pin := e.h.CAPin()
 	e.stop()
 	// A plain tar under the gzip name (an appliance that stages every
@@ -377,7 +377,7 @@ func TestStagedNames(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, stagedRestoreTar), []byte("not a backup"), 0o600)
 	os.Chtimes(filepath.Join(dir, stagedRestoreTar), old, old)
 	os.WriteFile(filepath.Join(dir, stagedRestoreFile), plain.Bytes(), 0o600)
-	e2 := headlessEnv(t, tweak)
+	e2 := newEnv(t, tweak)
 	if e2.h.CAPin() != src.h.CAPin() || e2.h.CAPin() == pin {
 		t.Fatal("the newer staged backup wasn't applied")
 	}
@@ -391,7 +391,7 @@ func TestStagedNames(t *testing.T) {
 	}
 	e2.stop()
 	os.WriteFile(filepath.Join(dir, stagedRestoreTar), []byte("not a backup"), 0o600)
-	e3 := headlessEnv(t, tweak)
+	e3 := newEnv(t, tweak)
 	if e3.h.CAPin() != src.h.CAPin() {
 		t.Fatal("a broken staged backup changed the hub")
 	}
@@ -541,7 +541,7 @@ func TestAgentURLChangeIsRemembered(t *testing.T) {
 		c.DataDir, c.ServiceTokenFile = dir, filepath.Join(dir, "service-token")
 		c.AgentURL, c.AgentListen = "auto", ":8443"
 	}
-	e := headlessEnv(t, tweak)
+	e := newEnv(t, tweak)
 	hub := hubInfo(t, e.service("pe_1|John"))
 	if hub["agent_url"] != "wss://10.100.1.160:8443" || hub["agent_url_previous"] != nil || hub["agent_url_changed_at"] != nil {
 		t.Fatalf("first start: %v", hub)
@@ -551,14 +551,14 @@ func TestAgentURLChangeIsRemembered(t *testing.T) {
 	mu.Lock()
 	lan = "10.100.1.158"
 	mu.Unlock()
-	e2 := headlessEnv(t, tweak)
+	e2 := newEnv(t, tweak)
 	hub = hubInfo(t, e2.service("pe_1|John"))
 	if hub["agent_url"] != "wss://10.100.1.158:8443" || hub["agent_url_previous"] != "wss://10.100.1.160:8443" || hub["agent_url_changed_at"] == nil {
 		t.Fatalf("after the change: %v", hub)
 	}
 	// It stays until the next change, also across restarts.
 	e2.stop()
-	e3 := headlessEnv(t, tweak)
+	e3 := newEnv(t, tweak)
 	if hub = hubInfo(t, e3.service("pe_1|John")); hub["agent_url_previous"] != "wss://10.100.1.160:8443" {
 		t.Fatalf("after a restart: %v", hub)
 	}
@@ -575,7 +575,7 @@ func TestAgentURLChangeIsRemembered(t *testing.T) {
 
 func TestInstallBackupUndo(t *testing.T) {
 	ctx := context.Background()
-	src := headlessEnv(t, nil)
+	src := newEnv(t, nil)
 	var buf bytes.Buffer
 	if err := src.h.Backup(ctx, &buf); err != nil {
 		t.Fatal(err)

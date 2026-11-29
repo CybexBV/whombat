@@ -16,7 +16,6 @@ describe('the hosts service in the dev environment (NX-155)', () => {
     expect(p.tokenFile.startsWith(p.data)).toBe(true);
     expect(hostsArgs('/bin/agents', 4743)).toEqual([
       'serve',
-      '--headless',
       '--data',
       p.data,
       '--listen',

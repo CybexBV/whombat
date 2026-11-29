@@ -744,7 +744,6 @@ export function hostsArgs(agentDist: string, agentPort: number = ports.hostsAgen
   const host = process.env.WB_MGD_HOSTS_AGENT_HOST?.trim() ?? '';
   return [
     'serve',
-    '--headless',
     '--data',
     p.data,
     '--listen',
@@ -761,7 +760,7 @@ export function hostsArgs(agentDist: string, agentPort: number = ports.hostsAgen
 }
 
 /**
- * The hosts service (`whombat-hosts serve --headless`, NX-155) from the pinned whombat-hosts clone: the hub, and the
+ * The hosts service (`whombat-hosts serve`, NX-155) from the pinned whombat-hosts clone: the hub, and the
  * agents for amd64 and arm64 its install command hands out (unsigned: no agent self-update). Before
  * the runtime, which gets its socket and token file only when it runs.
  */
@@ -786,7 +785,7 @@ export async function startHosts(state: EnvState, src: SourceState, log: Log): P
     pid,
     log: logFile('hosts'),
     status: 'running',
-    command: `whombat-hosts serve --headless (${src.commit.slice(0, 12)})`,
+    command: `whombat-hosts serve (${src.commit.slice(0, 12)})`,
     url: `wss://<this machine's LAN address>:${ports.hostsAgent}`,
   });
   state.hosts = {

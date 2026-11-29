@@ -37,14 +37,6 @@ func (h *Hub) auditReq(r *http.Request, p *principal, rec store.AuditRecord) (st
 	return h.audit(r.Context(), rec)
 }
 
-// auditUser audits with an explicit user name (login, setup).
-func (h *Hub) auditUser(r *http.Request, user, role string, rec store.AuditRecord) {
-	rec.User, rec.Role = user, role
-	rec.ClientIP = clientIP(r)
-	rec.UserAgent = cleanText(r.UserAgent(), 256)
-	_, _ = h.audit(r.Context(), rec)
-}
-
 // auditSystem audits an event without a browser user.
 func (h *Hub) auditSystem(ctx context.Context, rec store.AuditRecord) {
 	_, _ = h.audit(ctx, rec)

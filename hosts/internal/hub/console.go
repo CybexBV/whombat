@@ -48,8 +48,7 @@ type consoleSession struct {
 	userID      int64
 	username    string
 	role        string
-	sessionHash string // browser session that created it (service: the service token's hash)
-	service     bool   // created with the service token for an actor (userID is the actor's)
+	sessionHash string // the hash of the service token that created it (userID is its actor's)
 	server      string
 	platform    string
 	guestID     string // platform-local id
@@ -426,12 +425,6 @@ func (h *Hub) apiCreateConsole(w http.ResponseWriter, r *http.Request, p *princi
 			return err
 		}
 	}
-	// Consoles belong to a browser session, or to an actor of the service
-	// token (they are re-authorized against it every few seconds): API
-	// tokens and kiosk sessions get none.
-	if p.token != nil || p.session.Kiosk {
-		return apiErr(http.StatusForbidden, "browser_only", "Consoles need a signed-in browser session; API tokens and kiosk links cannot open them.")
-	}
 	if h.throttled(p) {
 		return rateLimited(10 * time.Minute)
 	}
@@ -452,9 +445,6 @@ func (h *Hub) apiCreateConsole(w http.ResponseWriter, r *http.Request, p *princi
 		// A root shell on the host, or a Mac's signed-in screen: the host
 		// shell switches, admins only, and a recent sign-in.
 		need = needHostShell
-		if err := h.requireReauth(p); err != nil {
-			return err
-		}
 	}
 	t, e := h.remotePrecheck(p, serverID, gid, need)
 	if e != nil {
@@ -510,7 +500,7 @@ func (h *Hub) apiCreateConsole(w http.ResponseWriter, r *http.Request, p *princi
 	token := randToken(32) // 256 bits
 	cs := &consoleSession{
 		id: newID("cs_"), tokenHash: sha(token), userID: p.user.ID, username: p.user.Username, role: p.user.Role,
-		sessionHash: string(p.tokenHsh), service: p.service != nil, server: serverID, platform: g.Platform, guestID: g.ID, guest: gid,
+		sessionHash: string(p.tokenHsh), server: serverID, platform: g.Platform, guestID: g.ID, guest: gid,
 		protocol: protocol, clientIP: clientIP(r), userAgent: cleanText(r.UserAgent(), 256), created: now,
 		expires: now.Add(h.cfg.ConsoleTokenTTL), closeCh: make(chan struct{}),
 	}
@@ -571,13 +561,6 @@ func (h *Hub) apiConsoleWS(w http.ResponseWriter, r *http.Request, p *principal)
 	sid := r.PathValue("sid")
 	if e := h.consoleTransport(r); e != nil {
 		return e
-	}
-	// Browsers must send an allowed Origin (cross-site WebSocket hijacking);
-	// the Whombat server checks its browsers' origins itself and proxies.
-	if p.service == nil && !h.originAllowed(r, r.Header.Get("Origin")) {
-		h.auditReq(r, p, store.AuditRecord{Event: "console.denied", Outcome: "denied", Code: "bad_origin",
-			Details: map[string]string{"session_id": cleanText(sid, 64)}})
-		return apiErr(http.StatusForbidden, "bad_origin", "Cross-origin WebSocket refused.")
 	}
 	token, ok := subprotocolToken(r)
 	if !ok {
@@ -922,23 +905,10 @@ func (h *Hub) reauthorizeConsoles(ctx context.Context) {
 		if cs.need() == needHostShell {
 			minRole = admin
 		}
-		switch {
-		case reason != "":
-		case cs.service:
-			// The service token must still be the one in the file; the
-			// actor's role came with the request that created the console.
-			if h.svc == nil || !h.svc.current([]byte(cs.sessionHash)) || store.RoleRank(cs.role) < store.RoleRank(minRole) {
-				reason = reasonRevoked
-			}
-		default:
-			se, err := h.store.GetSession(ctx, []byte(cs.sessionHash))
-			if errors.Is(err, store.ErrNotFound) || (err == nil && !now.Before(se.ExpiresAt)) {
-				reason = reasonRevoked
-			} else if err == nil {
-				if u, err := h.store.GetUser(ctx, se.UserID); err != nil || store.RoleRank(u.Role) < store.RoleRank(minRole) {
-					reason = reasonRevoked
-				}
-			}
+		// The service token must still be the one in the file; the actor's
+		// role came with the request that created the console.
+		if reason == "" && (!h.svc.current([]byte(cs.sessionHash)) || store.RoleRank(cs.role) < store.RoleRank(minRole)) {
+			reason = reasonRevoked
 		}
 		if reason != "" {
 			cs.close(reason)

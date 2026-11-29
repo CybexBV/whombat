@@ -2,7 +2,7 @@
 # Rackoon) that every monitored server's `whombat-agent` dials, and that the Whombat server talks to for servers, guests,
 # alerts, checks and consoles. Whombat owns every screen, account and permission (ONE-12); the hub has none of its own.
 #
-# - The unit: `whombat-hosts serve --headless`, its own user (uid/gid 965), its data on /persist/hosts (a subvolume of
+# - The unit: `whombat-hosts serve`, its own user (uid/gid 965), its data on /persist/hosts (a subvolume of
 #   its own; the database and the agents' CA), the API on the Unix socket /run/whombat-hosts/api.sock (0660, group
 #   whombat-hosts), the agents' TLS listener on `agentPort` (8443). Sandboxed tightly; of /persist it sees only
 #   its own directory. Outside the boot assessment and the runtime target: servers going quiet never roll back an update.
@@ -297,7 +297,6 @@ in
         ExecStart = lib.escapeShellArgs [
           "${cfg.package}/bin/whombat-hosts"
           "serve"
-          "--headless"
           "--data"
           dataDir
           "--listen"

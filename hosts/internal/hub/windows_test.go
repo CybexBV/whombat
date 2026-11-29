@@ -63,7 +63,7 @@ func TestHeadlessWindowsInstallLine(t *testing.T) {
 	lanAddress = func() (string, error) { return "127.0.0.1", nil }
 	t.Cleanup(func() { lanAddress = defaultRouteAddr })
 	dist := t.TempDir()
-	e := headlessEnv(t, func(c *Config) { c.AgentURLAuto, c.AgentListen, c.AgentDist = true, "0.0.0.0:4743", dist })
+	e := newEnv(t, func(c *Config) { c.AgentURLAuto, c.AgentListen, c.AgentDist = true, "0.0.0.0:4743", dist })
 	svc := e.service("pe_1|John")
 
 	// No Windows build yet: no Windows line, the rest as before.
@@ -132,7 +132,7 @@ func TestHeadlessWindowsInstallLine(t *testing.T) {
 func TestAgentListenerTLS12(t *testing.T) {
 	lanAddress = func() (string, error) { return "127.0.0.1", nil }
 	t.Cleanup(func() { lanAddress = defaultRouteAddr })
-	e := headlessEnv(t, func(c *Config) { c.AgentURLAuto, c.AgentListen = true, "0.0.0.0:4743" })
+	e := newEnv(t, func(c *Config) { c.AgentURLAuto, c.AgentListen = true, "0.0.0.0:4743" })
 	host := strings.TrimPrefix(e.agent.URL, "https://")
 	c, err := tls.DialWithDialer(&net.Dialer{Timeout: 10 * time.Second}, "tcp", host, &tls.Config{RootCAs: e.h.ca.Pool(), ServerName: "127.0.0.1", MaxVersion: tls.VersionTLS12})
 	if err != nil {

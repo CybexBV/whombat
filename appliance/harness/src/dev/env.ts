@@ -19,7 +19,7 @@ export type ServiceName =
   | 'tuf-refresh'
   | 'helper'
   | 'bridge'
-  /** The hosts service (hosts `serve --headless`, NX-155): servers, guests, alerts and consoles. */
+  /** The hosts service (hosts `serve`, NX-155): servers, guests, alerts and consoles. */
   | 'hosts'
   /** The commands' network daemon (Whombat one-person.md OP-07): the runtime's `apps/agent-net`, when it has one. */
   | 'agent-net'

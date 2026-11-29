@@ -1,6 +1,6 @@
 /**
- * Full Proxmox support against the real hosts service (proxmox.md PX-02, PX-03, PX-05): `whombat-hosts serve
- * --headless` with `rackoon-sim --allow-manage`, whose Proxmox node shale answers manage ops from memory. Owners'
+ * Full Proxmox support against the real hosts service (proxmox.md PX-02, PX-03, PX-05): `whombat-hosts serve`
+ * with `rackoon-sim --allow-manage`, whose Proxmox node shale answers manage ops from memory. Owners'
  * routes read and change backup jobs in the contract's shape; Whombat's tools read the choices, create a container,
  * follow its task until its card in the chat says it is done and Dusty is woken to tell the person, and back it up.
  * Skipped unless `WHOMBAT_HOSTS_BIN` and `WHOMBAT_HOSTS_SIM` name the built binaries (`go build -o …
@@ -110,7 +110,6 @@ describe.skipIf(!present)('Proxmox through the real hosts service', () => {
         BIN as string,
         [
           'serve',
-          '--headless',
           '--data',
           join(dir, 'data'),
           '--listen',

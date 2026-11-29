@@ -178,9 +178,6 @@ func (h *Hub) apiExec(w http.ResponseWriter, r *http.Request, p *principal) erro
 	if p.rank() < store.RoleRank(admin) {
 		return h.deny(r, p, "exec.denied", serverID, model.HostGuestID, "", apiErr(http.StatusForbidden, "insufficient_role", model.ReasonAdmin+"."), details)
 	}
-	if err := h.requireReauth(p); err != nil {
-		return err
-	}
 	t, e := h.remotePrecheck(p, serverID, model.HostGuestID, needHostShell)
 	if e != nil {
 		return h.deny(r, p, "exec.denied", serverID, model.HostGuestID, "", e, details)

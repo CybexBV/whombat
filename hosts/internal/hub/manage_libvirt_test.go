@@ -122,7 +122,6 @@ func TestLibvirtManageRoutes(t *testing.T) {
 	e, admin := adminEnv(t, nil)
 	fa := setupKVMLab(t, e, admin)
 	base := "/api/v1/servers/kvm-lab"
-	admin.json(http.MethodPost, "/api/v1/auth/reauth", map[string]string{"password": adminPW}, 204, nil)
 
 	// A guest's configuration: platform and VM from the route.
 	var cfg map[string]any
@@ -263,9 +262,7 @@ func TestLibvirtManageRoutes(t *testing.T) {
 	}
 
 	// Operators change, but do not create or delete.
-	e.addUser("olive", store.RoleOperator, "operator password 1")
-	op := e.client()
-	op.login("olive", "operator password 1")
+	op := e.as("olive", store.RoleOperator)
 	op.json(http.MethodPut, base+"/guests/libvirt:web/config", map[string]any{"set": map[string]string{"vcpus": "2"}}, 200, nil)
 	if p := op.problem(http.MethodPost, base+"/guests", create, 403); p.Code != "insufficient_role" {
 		t.Errorf("operator create: %+v", p)
@@ -281,7 +278,6 @@ func TestLibvirtSelfGuest(t *testing.T) {
 	e, admin := adminEnv(t, func(c *Config) { c.SelfMACs = []string{"52:54:00:6b:1e:01"} })
 	setupKVMLab(t, e, admin)
 	base := "/api/v1/servers/kvm-lab"
-	admin.json(http.MethodPost, "/api/v1/auth/reauth", map[string]string{"password": adminPW}, 204, nil)
 	if p := admin.problem(http.MethodPut, base+"/guests/libvirt:web/config", map[string]any{"set": map[string]string{"vcpus": "4"}}, 409); p.Code != "self_guest" {
 		t.Errorf("config.set on the self guest: %+v", p)
 	}

@@ -714,7 +714,6 @@ export class FakeHostsService implements ManageHost {
     return {
       version: 'dev',
       schema: 12,
-      headless: true,
       started_at: this.fleet.as_of,
       servers: (this.fleet.servers as Json[]).length,
       agents_connected: (this.fleet.servers as Json[]).filter((s) => s.agent_connected).length,

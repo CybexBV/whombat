@@ -18,7 +18,7 @@ import (
 // and one that never does lets it go after a while.
 func TestMadeGuestListedAtOnce(t *testing.T) {
 	var ahead atomic.Int64 // how far the hub's clock runs ahead
-	e := headlessEnv(t, func(c *Config) {
+	e := newEnv(t, func(c *Config) {
 		c.TaskPollInterval = 50 * time.Millisecond
 		c.Now = func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
 	})

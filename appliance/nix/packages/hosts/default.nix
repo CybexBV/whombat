@@ -2,7 +2,7 @@
 # over a Unix socket, and the agent `whombat-agent` it hands to every monitored server, built from hosts/ of this
 # repository (formerly Rackoon; narrow copies of it: nix/lib/sources.nix):
 #
-#   bin/whombat-hosts                                the hub (`serve --headless …`, nix/modules/hosts.nix)
+#   bin/whombat-hosts                                the hub (`serve …`, nix/modules/hosts.nix)
 #   share/whombat-hosts/agent/whombat-agent-{linux,darwin}-{amd64,arm64}, whombat-agent-windows-{amd64,arm64}.exe
 #                                                    the agents install.sh and install.ps1 download (`--agent-dist`)
 #   share/whombat-hosts/agent/manifest.json          their signatures: the hub offers agent self-update (NX-157).
@@ -12,8 +12,8 @@
 #
 # Static (CGO_ENABLED=0), so the agents run on any Linux server whatever its libc, on any Mac from macOS 13 (Go
 # signs the macOS builds ad hoc itself; Whombat macos-servers.md) and on Windows 10 and 11 (without a
-# Windows code signature, signed for self-update like the others; Whombat windows-servers.md). The hub has no web UI
-# (no `embedweb` tag): Whombat owns every screen. Whombat Helper is a Swift app built, signed and notarized on a Mac
+# Windows code signature, signed for self-update like the others; Whombat windows-servers.md). The hub has no web UI:
+# Whombat owns every screen. Whombat Helper is a Swift app built, signed and notarized on a Mac
 # (hosts/macos/helper/build.sh) and committed as a zip: Nix can't build it, so it is copied after its checksum is
 # checked against the json beside it.
 #

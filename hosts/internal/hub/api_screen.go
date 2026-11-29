@@ -354,9 +354,6 @@ func (h *Hub) apiScreen(w http.ResponseWriter, r *http.Request, p *principal) er
 		if p.rank() < store.RoleRank(admin) {
 			return deny(apiErr(http.StatusForbidden, "insufficient_role", model.ReasonAdmin+"."))
 		}
-		if err := h.requireReauth(p); err != nil {
-			return err
-		}
 	}
 	if st, ok := h.snapshotOne(serverID); ok && st.Report != nil && !isMac(st) {
 		return apiErr(http.StatusNotImplemented, "unsupported", "This server isn't a Mac.")
