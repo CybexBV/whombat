@@ -1,12 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import {
-  ApiError,
-  COUNCIL_USUAL,
-  councilDraft,
-  councilSeatView,
-  councilSetupProblem,
-  COUNCIL_SETUP_WORDS as W,
-} from '@whombat/client';
+import { ApiError, COUNCIL_USUAL, councilDraft, councilSeatView, councilSetupProblem } from '@whombat/client';
 import { queryKeys } from '@whombat/client/query';
 import { queryHook, useApiMutation } from '@whombat/client/react';
 import {
@@ -23,6 +16,7 @@ import { cx } from '../../../components/cx';
 import { SkeletonRows } from '../../../components/ListState';
 import { SegmentedControl } from '../../../components/SegmentedControl';
 import { useToast } from '../../../components/Toast';
+import { COUNCIL_SETUP_WORDS as W } from '../../../i18n/clientWords';
 import { ConfirmDialog } from '../../conversations/ConfirmDialog';
 import { outcomeText, refusalText } from '../../conversations/refusal';
 import settings from '../../settings/SettingsScreen.module.css';

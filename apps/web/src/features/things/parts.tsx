@@ -10,6 +10,7 @@ import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Modal, ModalTitle } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
+import { liveT } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import styles from './Things.module.css';
 
@@ -191,7 +192,7 @@ export function ConfirmDialog({
       ) : null}
       <div className={styles.dialogActions}>
         <Button variant="secondary" onClick={onClose} disabled={busy}>
-          Cancel
+          {liveT('srv.cancel')}
         </Button>
         <Button
           variant="primary"

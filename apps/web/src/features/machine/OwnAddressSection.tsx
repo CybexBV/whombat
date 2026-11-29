@@ -8,7 +8,6 @@
 import {
   accountLinkErrorText,
   normalizeLinkCode,
-  OWN_ADDRESS_TEXT,
   ownAddressCloudflareLine,
   ownAddressLeavingView,
   ownAddressRenameErrorText,
@@ -30,7 +29,7 @@ import { SectionLabel } from '../../components/SectionLabel';
 import { StatusDot } from '../../components/StatusDot';
 import { useToast } from '../../components/Toast';
 import { Toggle } from '../../components/Toggle';
-import { OWN_NAME_TEXT } from '../../i18n/clientWords';
+import { OWN_ADDRESS_TEXT, OWN_NAME_TEXT } from '../../i18n/clientWords';
 import { currentLocale } from '../../i18n/provider';
 import { OwnNameField } from '../../managed/OwnNameField';
 import { announceOwnAddress, useOwnAddressChanges } from '../../managed/ownAddressEvents';

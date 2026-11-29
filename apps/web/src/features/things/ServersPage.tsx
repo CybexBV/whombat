@@ -49,7 +49,7 @@ export function ServersPage({ burrow }: { burrow: string }) {
           <div className={styles.head}>
             <h1 className={styles.titleSans}>{t('servers.page.title')}</h1>
           </div>
-          {servers.length ? <div className={styles.facts}>{fleetLine(servers)}</div> : null}
+          {servers.length ? <div className={styles.facts}>{fleetLine(servers, currentLocale())}</div> : null}
           {body}
         </main>
       </div>

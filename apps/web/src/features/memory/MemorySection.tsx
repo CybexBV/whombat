@@ -1,6 +1,5 @@
 import {
   ApiError,
-  MEMORY_TEXT,
   memoryEntryFits,
   memoryFileEntries,
   memoryUsage,
@@ -20,6 +19,7 @@ import { Input } from '../../components/Input';
 import { SkeletonRows } from '../../components/ListState';
 import { SectionLabel } from '../../components/SectionLabel';
 import { useToast } from '../../components/Toast';
+import { MEMORY_TEXT } from '../../i18n/clientWords';
 import { useWebI18n } from '../../i18n/provider';
 import { ConfirmDialog } from '../conversations/ConfirmDialog';
 import { DangerFold } from '../settings/DangerFold';

@@ -10,30 +10,22 @@
  * once asked for (`?ask=1`), with a notice's question ready to send. Live through `hosts:<burrowId>` (AP-1304,
  * AP-1308).
  */
-import {
-  holdView,
-  KEEP_QUIET_WORDS,
-  limitNow,
-  lineLimit,
-  partsOf,
-  placeWords,
-  readingsMoment,
-} from '@whombat/client';
+import { holdView, limitNow, lineLimit, partsOf, placeWords, readingsMoment } from '@whombat/client';
 import {
   arrayGroups,
   detailGuests,
   guestsWord,
   hostsThisWhombat,
-  INCUS_SERVER_TAB_WORDS,
   INCUS_SERVER_TABS,
+  incusServerTabWords,
   isIncusServer,
   isLibvirtGuest,
   isLibvirtServer,
   isMacServer,
   isUnraidServer,
   isWindowsServer,
-  LIBVIRT_SERVER_TAB_WORDS,
   LIBVIRT_SERVER_TABS,
+  libvirtServerTabWords,
   macScreenView,
   macServerTabs,
   macServerTabWords,
@@ -67,6 +59,8 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { PLACE_HREFS } from '../../app/shell/assistantSidebarModel';
 import { InlineRename } from '../../components/InlineRename';
 import { Tabs } from '../../components/Tabs';
+import { KEEP_QUIET_WORDS } from '../../i18n/clientWords';
+import { liveT } from '../../i18n/live';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { useOverviewWords } from '../../i18n/words';
 import { ReadNote, ReadTime } from '../home/ReadState';
@@ -121,8 +115,9 @@ function kindTabs(
     return UNRAID_TABS.map((key) => ({ key, label: words[key] }));
   }
   if (kind === 'libvirt')
-    return LIBVIRT_SERVER_TABS.map((key) => ({ key, label: LIBVIRT_SERVER_TAB_WORDS[key] }));
-  if (kind === 'incus') return INCUS_SERVER_TABS.map((key) => ({ key, label: INCUS_SERVER_TAB_WORDS[key] }));
+    return LIBVIRT_SERVER_TABS.map((key) => ({ key, label: libvirtServerTabWords(locale)[key] }));
+  if (kind === 'incus')
+    return INCUS_SERVER_TABS.map((key) => ({ key, label: incusServerTabWords(locale)[key] }));
   if (kind === 'mac') {
     const words = macServerTabWords(locale);
     return macServerTabs(findMyHere).map((key) => ({ key, label: words[key] }));
@@ -243,7 +238,7 @@ export function ServerPage({ burrow, serverId }: ServerPageProps) {
       <div
         role="status"
         aria-busy="true"
-        aria-label={`Loading ${serverId}`}
+        aria-label={liveT('srv.loadingName', { name: serverId })}
         style={{ display: 'grid', gap: 18 }}
       >
         <Skeleton height={28} />
@@ -537,7 +532,7 @@ function ServerHead({
               shell={
                 shellOk
                   ? { onShell }
-                  : { reason: rc.hostShellReason ?? 'The shell is switched off for this server.' }
+                  : { reason: rc.hostShellReason ?? liveT('srv.theShellIsSwitchedOffFor') }
               }
               screen={screen ? (screen.can ? { onScreen } : { reason: screen.why }) : null}
               allowed={rc.hostPower !== false}
@@ -573,7 +568,7 @@ function useServerTechnical(
     rows,
     extra: parts.length ? (
       <p className={styles.alsoConnected}>
-        Also connected:{' '}
+        {liveT('srv.alsoConnected')}{' '}
         {parts.map((t, i) => (
           <span key={t.id}>
             {i ? ', ' : null}
@@ -629,13 +624,13 @@ function ServerMore({
 }) {
   const { t } = useWebI18n();
   const [ask, setAsk] = useState<ServerPowerAction | null>(null);
-  const powerOff = allowed ? null : (reason ?? 'Restarting this server from Whombat is switched off.');
+  const powerOff = allowed ? null : (reason ?? liveT('srv.restartFromWhombatOff'));
   return (
     <>
       <HeadMenu
         name={name}
         items={[
-          { key: 'rename', label: 'Rename', onSelect: onRename },
+          { key: 'rename', label: liveT('srv.rename'), onSelect: onRename },
           ...(screen
             ? [
                 {
@@ -659,14 +654,14 @@ function ServerMore({
             : []),
           {
             key: 'restart',
-            label: `Restart ${name}`,
+            label: liveT('srv.restartName2', { name }),
             onSelect: () => setAsk('host_reboot'),
             disabled: !allowed,
             reason: powerOff,
           },
           {
             key: 'shutdown',
-            label: `Shut ${name} down`,
+            label: liveT('srv.shutNameDown2', { name }),
             onSelect: () => setAsk('host_shutdown'),
             disabled: !allowed,
             reason: powerOff,

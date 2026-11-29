@@ -7,7 +7,6 @@
  * has no speech service. A choice is shown at once and put back with a toast when refused; every word is `VOICE_TEXT`'s.
  */
 import {
-  VOICE_TEXT,
   type VoiceApi,
   type VoiceDutchRow,
   type VoiceModelRow,
@@ -28,6 +27,7 @@ import { SegmentedControl } from '../../components/SegmentedControl';
 import { StatusDot } from '../../components/StatusDot';
 import { useToast } from '../../components/Toast';
 import { Toggle } from '../../components/Toggle';
+import { VOICE_TEXT } from '../../i18n/clientWords';
 import d from '../desk/Desk.module.css';
 import styles from '../settings/SettingsScreen.module.css';
 import tw from '../settings/ThisWhombat.module.css';

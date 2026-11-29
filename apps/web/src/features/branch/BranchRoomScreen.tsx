@@ -8,7 +8,6 @@ import {
   composerPlaceholder,
   filesNote,
   mergeToast,
-  PR_STATUS_LABELS,
   shortNameOf,
 } from '@whombat/core';
 import { type MouseEvent, useState } from 'react';
@@ -16,6 +15,7 @@ import { useHereHref, useNavigateHref, useSearchUpdate } from '../../app/routing
 import type { BranchTab } from '../../app/routing/search';
 import { StatusDot } from '../../components/StatusDot';
 import { useToast } from '../../components/Toast';
+import { PR_STATUS_LABELS } from '../../i18n/clientWords';
 import { useWebI18n } from '../../i18n/provider';
 import { NotifyButton } from '../conversations/NotifyButton';
 import { ConversationHeader } from '../messaging/ConversationHeader';

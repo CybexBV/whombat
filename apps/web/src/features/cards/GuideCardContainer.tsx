@@ -1,8 +1,9 @@
-import { GUIDE_NETWORK_TEXT, type GuideActInput, guideRefusalOf } from '@whombat/client';
+import { type GuideActInput, guideNetworkText, guideRefusalOf } from '@whombat/client';
 import { useGuideAct } from '@whombat/client/react';
 import type { GuideCard as GuideCardData } from '@whombat/core/domain';
 import { useRef, useState } from 'react';
 import { useToast } from '../../components/Toast';
+import { currentLocale } from '../../i18n/provider';
 import { GuideCard } from './GuideCard';
 import type { GuideFormProblem } from './GuideForm';
 import type { NavigateHandler } from './parts';
@@ -50,7 +51,7 @@ export function GuideCardContainer({
       return false;
     } catch (err) {
       const refusal = guideRefusalOf(err);
-      if (!refusal) toast.show(GUIDE_NETWORK_TEXT);
+      if (!refusal) toast.show(guideNetworkText(currentLocale()));
       else if (refusal.code === 'invalid_values' && input.values)
         setFormProblem({ message: refusal.message, fields: refusal.fields ?? {} });
       else if (refusal.code !== 'guide_closed') toast.show(refusal.message);

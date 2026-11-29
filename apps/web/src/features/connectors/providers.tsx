@@ -6,8 +6,9 @@
  * the README's fixed colours (status dots, avatar tones). They are drawn, never fetched (the strict CSP, offline boxes).
  */
 import { BrandMark } from '@whombat/brand/react';
-import { CONNECTOR_PROVIDER_LABELS, type ConnectorProvider, catalogEntry } from '@whombat/core/domain';
+import { type ConnectorProvider, catalogEntry } from '@whombat/core/domain';
 import type { ReactElement } from 'react';
+import { CONNECTOR_PROVIDER_LABELS } from '../../i18n/clientWords';
 import { liveT } from '../../i18n/live';
 
 export interface ProviderInfo {
@@ -67,7 +68,9 @@ export const PROVIDERS: Record<ConnectorProvider, ProviderInfo> = {
   },
   google: {
     id: 'google',
-    name: CONNECTOR_PROVIDER_LABELS.google,
+    get name() {
+      return CONNECTOR_PROVIDER_LABELS.google;
+    },
     get description() {
       return liveT('connections.googleDescription');
     },
@@ -76,7 +79,9 @@ export const PROVIDERS: Record<ConnectorProvider, ProviderInfo> = {
   // Email (IMAP) (connections-more-web.md AP-2765): its catalog entry's words.
   imap: {
     id: 'imap',
-    name: CONNECTOR_PROVIDER_LABELS.imap,
+    get name() {
+      return CONNECTOR_PROVIDER_LABELS.imap;
+    },
     description: catalogEntry('imap')?.description ?? '',
     Logo: ImapLogo,
   },

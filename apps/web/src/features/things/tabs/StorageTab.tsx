@@ -36,6 +36,7 @@ import type { HostDisk, HostServerDetail, HostStorage } from '@whombat/core/doma
 import { DISK_USAGE_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { type CSSProperties, useMemo, useState } from 'react';
 import { cx } from '../../../components/cx';
+import { liveT } from '../../../i18n/live';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { useBurrowContext, useNow } from '../../messaging/useRoom';
 import dash from '../dashboard/Dashboard.module.css';
@@ -144,7 +145,7 @@ function SpaceUseCard({
         setNote(commitOutcomeText(r, currentLocale()));
         return;
       }
-      const skip = diskUsageSkipNote(r.data);
+      const skip = diskUsageSkipNote(r.data, currentLocale());
       if (skip) setNote(skip);
     } catch (err) {
       setNote(hostErrorInfo(err, currentLocale()).message);
@@ -155,13 +156,13 @@ function SpaceUseCard({
 
   const metaParts: string[] = [];
   if (use?.measuredAt) {
-    metaParts.push(`Measured ${formatAgoIso(use.measuredAt, now, currentLocale())}`);
+    metaParts.push(liveT('srv.measuredAgo', { ago: formatAgoIso(use.measuredAt, now, currentLocale()) }));
     if (use.measuredMount && volumes.length > 1) metaParts.push(use.measuredMount);
     if (use.partial) metaParts.push('partial');
   } else if (use) {
-    metaParts.push('Machines’ and apps’ own disks');
+    metaParts.push(liveT('srv.machinesOwnDisks'));
   } else {
-    metaParts.push('On request');
+    metaParts.push(liveT('srv.onRequest'));
   }
 
   const action = canMeasure ? (
@@ -171,7 +172,11 @@ function SpaceUseCard({
       disabled={measure.isPending}
       onClick={() => void onMeasure()}
     >
-      {measure.isPending ? 'Checking…' : use?.measuredAt ? 'Check again' : 'Check what fills it'}
+      {measure.isPending
+        ? liveT('srv.checking')
+        : use?.measuredAt
+          ? liveT('srv.checkAgain')
+          : liveT('srv.checkWhatFillsIt')}
     </button>
   ) : undefined;
 
@@ -249,32 +254,34 @@ export function StorageTab({ burrow, detail }: { burrow: string; detail: HostSer
         .map((a) => (
           <div key={a.name} className={cx(styles.notice, styles.noticeBad)} role="alert">
             <div>
-              <b>
-                The {a.name} array is {a.state}
-              </b>
+              <b>{liveT('srv.arrayIsState', { name: a.name, state: a.state })}</b>
               <p>
                 {a.failed.length
-                  ? `${a.failed.join(' and ')} dropped out; ${a.active} of ${a.devices} disks are working.`
-                  : `${a.active} of ${a.devices} disks are working.`}
-                {a.syncPct != null ? ` Rebuilding: ${formatPct(a.syncPct)}.` : ''}
+                  ? liveT('srv.namesDroppedOutActiveOfDevices', {
+                      names: a.failed.join(' and '),
+                      active: a.active,
+                      devices: a.devices,
+                    })
+                  : liveT('srv.activeOfDisksWorking', { active: a.active, devices: a.devices })}
+                {a.syncPct != null ? liveT('srv.rebuildingPercent', { percent: formatPct(a.syncPct) }) : ''}
               </p>
             </div>
           </div>
         ))}
       {stores.length ? (
-        <Card title="Storages" meta={`${stores.length} on this node`}>
+        <Card title={liveT('srv.storages')} meta={liveT('srv.countOnThisNode', { n: stores.length })}>
           <table className={styles.table}>
             <thead>
               <tr>
                 <th scope="col" className={styles.cellMain}>
-                  Storage
+                  {liveT('srv.storage')}
                 </th>
                 <th scope="col" className={styles.dropM}>
-                  Holds
+                  {liveT('srv.holds')}
                 </th>
-                <th scope="col">Used</th>
+                <th scope="col">{liveT('srv.used')}</th>
                 <th scope="col">
-                  <span className={styles.srOnly}>Actions</span>
+                  <span className={styles.srOnly}>{liveT('srv.actions')}</span>
                 </th>
               </tr>
             </thead>
@@ -300,10 +307,10 @@ export function StorageTab({ burrow, detail }: { burrow: string; detail: HostSer
                         <button
                           type="button"
                           className={styles.cardLink}
-                          aria-label={`Contents of ${s.id}`}
+                          aria-label={liveT('srv.contentsOfId', { id: s.id })}
                           onClick={() => setContents(s)}
                         >
-                          Contents…
+                          {liveT('srv.contents')}
                         </button>
                       ) : null}
                     </td>
@@ -315,15 +322,15 @@ export function StorageTab({ burrow, detail }: { burrow: string; detail: HostSer
         </Card>
       ) : null}
       {volumes.length ? (
-        <Card title={stores.length ? 'Pools and filesystems' : 'Filesystems'}>
+        <Card title={stores.length ? liveT('srv.poolsAndFilesystems') : liveT('srv.filesystems')}>
           <table className={styles.table}>
             <thead>
               <tr>
                 <th scope="col" className={styles.cellMain}>
-                  Name
+                  {liveT('srv.name')}
                 </th>
                 <th scope="col">
-                  <span className={styles.narrowSr}>Health</span>
+                  <span className={styles.narrowSr}>{liveT('srv.health')}</span>
                 </th>
                 <th scope="col">{t('things.used')}</th>
                 <th scope="col" className={styles.dropM}>
@@ -346,11 +353,13 @@ export function StorageTab({ burrow, detail }: { burrow: string; detail: HostSer
                         compact
                       />
                     ) : v.readOnly ? (
-                      <Badge tone="warn">read-only</Badge>
+                      <Badge tone="warn">{liveT('srv.readOnly2')}</Badge>
                     ) : (
                       <span className={styles.muted}>{DASH}</span>
                     )}
-                    {v.scrub?.errors ? <Badge tone="bad">{v.scrub.errors} scrub errors</Badge> : null}
+                    {v.scrub?.errors ? (
+                      <Badge tone="bad">{liveT('srv.nScrubErrors', { n: v.scrub.errors })}</Badge>
+                    ) : null}
                   </td>
                   <td className={styles.usedCell}>
                     <span className={styles.num}>
@@ -368,22 +377,25 @@ export function StorageTab({ burrow, detail }: { burrow: string; detail: HostSer
         </Card>
       ) : null}
       <SpaceUseCard burrow={burrow} serverId={detail.server.id} detail={detail} now={now} />
-      <Card title="Disks" meta={detail.disks.length ? `${detail.disks.length} in this server` : undefined}>
+      <Card
+        title={liveT('srv.disks')}
+        meta={detail.disks.length ? liveT('srv.countInThisServer', { n: detail.disks.length }) : undefined}
+      >
         {detail.disks.length ? (
           <table className={styles.table}>
             <thead>
               <tr>
                 <th scope="col" className={styles.cellMain}>
-                  Disk
+                  {liveT('srv.disk')}
                 </th>
                 <th scope="col">
-                  <span className={styles.narrowSr}>Health</span>
+                  <span className={styles.narrowSr}>{liveT('srv.health')}</span>
                 </th>
                 <th scope="col" className={styles.dropS}>
-                  Size
+                  {liveT('srv.size')}
                 </th>
                 <th scope="col" className={styles.dropM}>
-                  Wear
+                  {liveT('srv.wear')}
                 </th>
                 <th scope="col">{t('things.temp')}</th>
                 <th scope="col" className={styles.dropL}>
@@ -393,7 +405,7 @@ export function StorageTab({ burrow, detail }: { burrow: string; detail: HostSer
             </thead>
             <tbody>
               {detail.disks.map((d) => {
-                const h = diskHealth(d);
+                const h = diskHealth(d, currentLocale());
                 return (
                   <tr key={d.device}>
                     <td className={styles.cellMain}>
@@ -451,9 +463,9 @@ function tempColor(c: number | null | undefined): string | undefined {
 
 function contentWords(content: string): string {
   const words: Record<string, string> = {
-    images: 'VM disks',
+    images: liveT('srv.vmDisks'),
     rootdir: 'containers',
-    iso: 'ISO images',
+    iso: liveT('srv.isoImages'),
     vztmpl: 'templates',
     backup: 'backups',
     snippets: 'snippets',

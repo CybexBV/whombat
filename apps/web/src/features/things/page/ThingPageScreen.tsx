@@ -24,8 +24,6 @@ import {
   headFacts,
   holdSaysBadge,
   holdView,
-  KEEP_QUIET_WORDS,
-  LOOK_PLAN_WORDS,
   pageHeadBadge,
   pageHeadVerdict,
   parseThingTab,
@@ -83,6 +81,8 @@ import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { Tabs } from '../../../components/Tabs';
 import { useToast } from '../../../components/Toast';
+import { KEEP_QUIET_WORDS, LOOK_PLAN_WORDS } from '../../../i18n/clientWords';
+import { liveT } from '../../../i18n/live';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { useOverviewWords } from '../../../i18n/words';
 import { ReadNote } from '../../home/ReadState';
@@ -238,13 +238,17 @@ export function ThingPageScreen({ burrow, thing }: ThingPageScreenProps) {
     body = query.error ? (
       <>
         <Crumb href={PLACE_HREFS.connections} label={placeWords(currentLocale()).connections.title} />
-        <h1 className={styles.title}>{gone ? 'Not found' : (early?.name ?? 'This page couldn’t load')}</h1>
+        <h1 className={styles.title}>
+          {gone ? liveT('srv.notFound') : (early?.name ?? liveT('srv.thisPageCouldntLoad'))}
+        </h1>
         {gone ? (
-          <p className={things.dialogBody}>It isn’t here any more, or it isn’t yours to see.</p>
+          <p className={things.dialogBody}>{liveT('srv.itIsntHereAnyMoreOr')}</p>
         ) : (
           // The first read failed: nothing saved, so no facts, controls or status that could look current.
           <ReadNote
-            title={OVERVIEW_WORDS.couldntRead(early?.name ? `${early.name}’s page` : 'this page')}
+            title={OVERVIEW_WORDS.couldntRead(
+              early?.name ? liveT('srv.nameSPage', { name: early.name }) : liveT('srv.thisPage'),
+            )}
             body={OVERVIEW_WORDS.noSaved}
             error={query.error}
             busy={query.isFetching}
@@ -255,14 +259,24 @@ export function ThingPageScreen({ burrow, thing }: ThingPageScreenProps) {
     ) : early ? (
       <>
         <EarlyHead head={early} />
-        <div role="status" aria-busy="true" aria-label="Loading" style={{ display: 'grid', gap: 18 }}>
+        <div
+          role="status"
+          aria-busy="true"
+          aria-label={liveT('srv.loading2')}
+          style={{ display: 'grid', gap: 18 }}
+        >
           <Skeleton height={20} />
           <Skeleton height={108} />
           <Skeleton height={200} />
         </div>
       </>
     ) : (
-      <div role="status" aria-busy="true" aria-label="Loading" style={{ display: 'grid', gap: 18 }}>
+      <div
+        role="status"
+        aria-busy="true"
+        aria-label={liveT('srv.loading2')}
+        style={{ display: 'grid', gap: 18 }}
+      >
         <Skeleton height={28} />
         <Skeleton height={64} />
         <Skeleton height={108} />
@@ -295,7 +309,7 @@ export function ThingPageScreen({ burrow, thing }: ThingPageScreenProps) {
           // A refresh failed: the saved page stays, its status and problems with it; its controls may have changed.
           <ReadNote
             className={things.readNote}
-            title={OVERVIEW_WORDS.couldntRefresh(`${page.name}’s page`)}
+            title={OVERVIEW_WORDS.couldntRefresh(liveT('srv.nameSPage', { name: page.name }))}
             body={OVERVIEW_WORDS.keepPage}
             error={query.error}
             busy={query.isFetching}
@@ -305,7 +319,9 @@ export function ThingPageScreen({ burrow, thing }: ThingPageScreenProps) {
         {page.problem ? (
           <p className={styles.problem} role="status">
             {page.problem}
-            {page.readAt ? ` What you see was read at ${formatClock(page.readAt, timeZone)}.` : ''}
+            {page.readAt
+              ? liveT('srv.whatYouSeeWasReadAt', { time: formatClock(page.readAt, timeZone) })
+              : ''}
           </p>
         ) : null}
         <TabRow
@@ -377,7 +393,7 @@ export function ThingPageScreen({ burrow, thing }: ThingPageScreenProps) {
   return (
     <div className={things.screen} data-screen="thing">
       <div className={things.scroll} ref={scrollRef}>
-        <main className={things.page} aria-label={page?.name ?? early?.name ?? 'Your thing'}>
+        <main className={things.page} aria-label={page?.name ?? early?.name ?? liveT('srv.yourThing')}>
           {body}
         </main>
       </div>
@@ -557,7 +573,7 @@ function Head({
                       label: HEAD_MENU_WORDS.copyAddress(address),
                       onSelect: () =>
                         void copyText(address).then((ok) => {
-                          if (ok) toast.show('Address copied.');
+                          if (ok) toast.show(liveT('srv.addressCopied'));
                         }),
                     },
                   ]
@@ -584,14 +600,14 @@ function Head({
               <span>
                 {runsOn.rest ? (
                   <>
-                    Runs in{' '}
+                    {liveT('srv.runsIn')}{' '}
                     <AppLink href={page.runsOn.href} className={styles.runsOn}>
                       {runsOn.rest}
                     </AppLink>{' '}
-                    on{' '}
+                    {liveT('srv.on2')}{' '}
                   </>
                 ) : (
-                  'Runs on '
+                  liveT('srv.runsOn')
                 )}
                 <AppLink href={thingHref('server', page.runsOn.serverId)} className={styles.runsOn}>
                   <span className={styles.mono}>{runsOn.server}</span>
@@ -609,11 +625,19 @@ function Head({
 
 /** The ⋯ menu's words for what left the head's fact line. */
 const HEAD_MENU_WORDS = {
-  changeRunsOn: 'Change what it runs on',
-  askRunsOn: 'What does it run on?',
-  copyAddress: (address: string) => `Copy address ${address}`,
-  moreDetail: 'More detail',
-  lessDetail: 'Less detail',
+  get changeRunsOn() {
+    return liveT('srv.changeWhatItRunsOn');
+  },
+  get askRunsOn() {
+    return liveT('srv.whatDoesItRunOn');
+  },
+  copyAddress: (address: string) => liveT('srv.copyAddressAddress', { address }),
+  get moreDetail() {
+    return liveT('srv.moreDetail');
+  },
+  get lessDetail() {
+    return liveT('srv.lessDetail');
+  },
 } as const;
 
 function Fact({ line }: { line: ThingPage['facts'][number] }) {
@@ -646,7 +670,7 @@ function usePutBack(burrow: string, thing: string) {
           return;
         }
         const outcome = undoOutcome(result.data, agent?.name);
-        toast.show(outcome.kind === 'undone' ? 'Put back.' : outcome.message);
+        toast.show(outcome.kind === 'undone' ? liveT('srv.putBack') : outcome.message);
       } catch (error) {
         toast.show(hostErrorInfo(error, uiLocale).message, { duration: FAILED_TOAST_MS });
       } finally {

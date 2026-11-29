@@ -22,7 +22,6 @@ import {
   catalogServers,
   DESK_WIDGET_LIMITS,
   DESK_WIDGET_RANGES,
-  DESK_WORDS,
   type DeskApi,
   type DeskCalm,
   type DeskCatalog,
@@ -95,7 +94,7 @@ import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { SegmentedControl } from '../../../components/SegmentedControl';
 import { useToast } from '../../../components/Toast';
-import { DESK_SCREENS_TEXT } from '../../../i18n/clientWords';
+import { DESK_SCREENS_TEXT, DESK_WORDS } from '../../../i18n/clientWords';
 import { currentLocale } from '../../../i18n/provider';
 import { useLocaleWords } from '../../../i18n/words';
 import { GroupLabel, LevelRow, OptionMark, ServerRows } from '../../desk/ShowsPart';

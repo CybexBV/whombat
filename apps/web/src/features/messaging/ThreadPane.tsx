@@ -4,7 +4,6 @@ import {
   jobHandoffs,
   jobInMessage,
   jobPartsAfter,
-  SHARE_TEXT,
   settledLine,
   threadHandoffs,
   threadStage,
@@ -36,6 +35,7 @@ import { useHereHref, useNavigateHref, useSearchUpdate } from '../../app/routing
 import { IconButton } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { ErrorNote, SkeletonRows } from '../../components/ListState';
+import { SHARE_TEXT } from '../../i18n/clientWords';
 import { useWebI18n } from '../../i18n/provider';
 import { CHAT_WORDS, INBOX_WORDS, SETTLE_WORDS } from '../../i18n/shared';
 import { MessageCard } from '../cards';

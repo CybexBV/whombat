@@ -108,6 +108,8 @@ export const HOSTS_LIBVIRT_WORDS = treeCatalogs(
       notActive: 'Not active',
     },
     backItUp: 'Back it up',
+    storage: { vmFolder: 'the VM folder', isoFolder: 'the ISO folder' },
+    disk: { newSize: 'New {size}', on: 'on {place}', readOnly: 'read-only' },
   },
   {
     cpuModes: {
@@ -215,5 +217,7 @@ export const HOSTS_LIBVIRT_WORDS = treeCatalogs(
       notActive: 'Niet actief',
     },
     backItUp: 'Back-up maken',
+    storage: { vmFolder: 'de VM-map', isoFolder: 'de ISO-map' },
+    disk: { newSize: 'Nieuw: {size}', on: 'op {place}', readOnly: 'alleen-lezen' },
   },
 );

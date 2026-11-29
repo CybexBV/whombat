@@ -9,9 +9,7 @@ import {
   ago,
   boxPasskeyOutcome,
   createBoxPasskey,
-  OWN_ADDRESS_TEXT,
   ownAddressPasskeyMoved,
-  PASSKEY_COPY,
   PasskeyCancelled,
   PRIVACY_PAGE_URL,
   passkeyErrorText,
@@ -29,7 +27,7 @@ import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { SectionLabel } from '../../components/SectionLabel';
 import { useToast } from '../../components/Toast';
-import { OWN_NAME_TEXT } from '../../i18n/clientWords';
+import { OWN_ADDRESS_TEXT, OWN_NAME_TEXT, PASSKEY_COPY } from '../../i18n/clientWords';
 import { browserLabel } from '../../managed/keys';
 import { goToNewAddress } from '../../managed/MovedBanner';
 import { PASSKEYS, webAuthnExists } from '../../managed/passkeyEnv';

@@ -3,13 +3,7 @@
  * look at first; then the link with Copy. Opened from a Chat thread's head (the whole thread) or a message's menu
  * (from that message on).
  */
-import {
-  SHARE_EXPIRY_OPTIONS,
-  SHARE_TEXT,
-  shareContents,
-  shareReadyLine,
-  shareWarningText,
-} from '@whombat/client';
+import { shareContents, shareExpiryOptions, shareReadyLine, shareWarningText } from '@whombat/client';
 import { shareErrorText, useCreateShare, useSharePreview } from '@whombat/client/react';
 import type { SharedLink, ShareScope } from '@whombat/core';
 import { SHARE_DEFAULT_EXPIRY, type ShareExpiry } from '@whombat/core/share';
@@ -19,7 +13,8 @@ import { CopyButton } from '../../components/CopyButton';
 import { Modal, ModalClose, ModalDescription, ModalTitle } from '../../components/Modal';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { ToggleRow } from '../../components/Toggle';
-import { useWebI18n } from '../../i18n/provider';
+import { SHARE_TEXT } from '../../i18n/clientWords';
+import { currentLocale, useWebI18n } from '../../i18n/provider';
 import styles from './ShareDialog.module.css';
 
 export interface ShareDialogProps {
@@ -120,7 +115,7 @@ export function ShareDialog({ burrow, scope, onClose }: ShareDialogProps) {
                   describedBy={`${linkId}-expiry`}
                   value={expiry}
                   onChange={setExpiry}
-                  options={SHARE_EXPIRY_OPTIONS}
+                  options={shareExpiryOptions(currentLocale())}
                 />
               </div>
               {p && p.warnings.length > 0 && (

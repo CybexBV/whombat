@@ -7,7 +7,6 @@
  * (**Try again** looks again). Closing the dialog while a pairing runs cancels it; **No** goes back to the list.
  */
 import {
-  BLUETOOTH_TEXT,
   type BluetoothApi,
   type BluetoothFoundRow,
   type BluetoothPairing,
@@ -26,6 +25,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Modal, ModalClose, ModalDescription, ModalTitle } from '../../components/Modal';
 import { StatusDot } from '../../components/StatusDot';
+import { BLUETOOTH_TEXT } from '../../i18n/clientWords';
 import styles from '../settings/SettingsScreen.module.css';
 import tw from '../settings/ThisWhombat.module.css';
 import { BLUETOOTH_ICONS } from './BluetoothSection';

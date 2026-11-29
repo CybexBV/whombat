@@ -4,13 +4,13 @@
  * from Overview (“4 people · read 5 min ago”); nothing when no Find My connection uses the Mac.
  */
 import { BrandMark } from '@whombat/brand/react';
-import { FIND_MY_WORDS } from '@whombat/client/hosts';
 import { useFindMyConnectionOf } from '@whombat/client/hosts/react';
 import { useHomeOverview } from '@whombat/client/react';
 import { thingId } from '@whombat/core';
 import { ChevronRight } from 'lucide-react';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
+import { FIND_MY_WORDS } from '../../../i18n/clientWords';
 import { AppLink, Card } from '../parts';
 import { useThingLinkProps } from '../prefetch';
 import styles from '../Things.module.css';

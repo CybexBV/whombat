@@ -30,7 +30,8 @@ import type { HostServerDetail, HostUnraidDetail, HostUnraidDisk } from '@whomba
 import { type ReactNode, useState } from 'react';
 import { Button } from '../../../components/Button';
 import { cx } from '../../../components/cx';
-import { useWebI18n } from '../../../i18n/provider';
+import { liveT, liveTranslator } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { Card, Dot, Empty, StateCell } from '../parts';
 import { useServerEndQuiet } from '../quiet/KeepQuiet';
 import { useServerQuiet } from '../quiet/useQuiet';
@@ -67,7 +68,7 @@ export function ArrayTab({ burrow, serverId, detail, timeZone }: UnraidTabProps)
       ...(timeZone ? { timeZone } : {}),
     }),
   );
-  if (!u) return <Empty>No word from {serverId} about its disks yet.</Empty>;
+  if (!u) return <Empty>{liveT('srv.noWordAboutDisks', { server: serverId })}</Empty>;
   const { parity, data } = arrayGroups(u.array);
   const parityOk = parity.filter((d) => d.status === 'ok').length;
   const started = u.array.state === 'started';
@@ -92,8 +93,8 @@ export function ArrayTab({ burrow, serverId, detail, timeZone }: UnraidTabProps)
         <DiskCard
           key={p.name}
           id={`wu-pool-${p.name}`}
-          title={`Pool ${p.name}`}
-          meta={poolWords(p)}
+          title={liveT('srv.poolName', { name: p.name })}
+          meta={poolWords(p, currentLocale())}
           use={{ used: p.usedBytes, free: p.freeBytes }}
           disks={p.disks}
           burrow={burrow}
@@ -185,9 +186,9 @@ export function ArrayCard({
   const [, set] = useThingSearch();
   const { run, busy } = useUnraidChange(burrow, detail.server.id);
   const now = Date.parse(detail.asOf);
-  const a = unraidArrayView(u.array);
-  const p = parityView(u.array, now);
-  const can = unraidAbilities(u);
+  const a = unraidArrayView(u.array, currentLocale());
+  const p = parityView(u.array, now, currentLocale());
+  const can = unraidAbilities(u, currentLocale());
   const act = access.can;
   const quick = (op: Parameters<typeof run>[0], params?: Record<string, unknown>) =>
     void run(op, { ...(params ? { params } : {}), inline: false });
@@ -196,8 +197,10 @@ export function ArrayCard({
   return (
     <Card
       id={full ? undefined : 'wu-array-card'}
-      title="Array"
-      meta={u.array.startOnBoot ? 'Starts when the server boots' : 'Started by hand after a restart'}
+      title={liveT('srv.array')}
+      meta={
+        u.array.startOnBoot ? liveT('srv.startsWhenTheServerBoots') : liveT('srv.startedByHandAfterARestart')
+      }
       link={
         act && full && can.spin ? (
           <span className={wu.wuHeadActs}>
@@ -261,12 +264,12 @@ export function ArrayCard({
             <span className={wu.wuEnd}>
               {can.pause ? (
                 <Button size="sm" disabled={busy} onClick={() => quick('parity.pause')}>
-                  Pause
+                  {liveT('srv.pause')}
                 </Button>
               ) : null}
               {can.resume ? (
                 <Button size="sm" disabled={busy} onClick={() => quick('parity.resume')}>
-                  Resume
+                  {liveT('srv.resume')}
                 </Button>
               ) : null}
               {can.cancel ? (
@@ -285,11 +288,11 @@ export function ArrayCard({
         {full ? (
           <div className={styles.row}>
             <div className={styles.rowMain}>
-              <b>Mover</b>
+              <b>{liveT('srv.mover')}</b>
               <small>
                 {u.array.moverRunning
-                  ? 'Moving files between the pools and the array now.'
-                  : (can.moverReason ?? 'Moves files between the pools and the array, as the shares say.')}
+                  ? liveT('srv.movingFilesBetweenThePoolsAnd')
+                  : (can.moverReason ?? liveT('srv.movesFilesBetweenThePoolsAnd'))}
               </small>
             </div>
             {act && can.mover && !can.moverReason ? (
@@ -303,10 +306,10 @@ export function ArrayCard({
         ) : (
           <div className={styles.row}>
             <div className={styles.rowMain}>
-              <b>Disks</b>
+              <b>{liveT('srv.disks')}</b>
               <small>
                 {[
-                  disks === 1 ? '1 data disk' : `${disks} data disks`,
+                  liveTranslator().tp('srv.countDataDisks', disks),
                   a.trouble,
                   u.pools.length
                     ? `${u.pools.length === 1 ? '1 pool' : `${u.pools.length} pools`} with ${poolDisks} disks`
@@ -372,7 +375,7 @@ function DiskCard({
       meta={
         use ? (
           <>
-            {meta} · {unraidSize(use.used)} used · {unraidSize(use.free)} free
+            {meta} · {liveT('srv.usedAndFree', { used: unraidSize(use.used), free: unraidSize(use.free) })}
           </>
         ) : (
           meta
@@ -407,12 +410,12 @@ function DiskCard({
               {t('incus.size')}
             </th>
             <th scope="col" className={wu.wuRight}>
-              Used
+              {liveT('srv.used')}
             </th>
             <th scope="col" className={wu.wuRight}>
-              Free
+              {liveT('srv.free2')}
             </th>
-            <th scope="col">{spinnable || rows.some((r) => r.spin) ? 'Spin' : ''}</th>
+            <th scope="col">{spinnable || rows.some((r) => r.spin) ? liveT('srv.spin') : ''}</th>
           </tr>
         </thead>
         <tbody>
@@ -446,9 +449,9 @@ function DiskCard({
                       className={cx(styles.cardLink, wu.wuInline)}
                       disabled={busy}
                       onClick={() => spin(r)}
-                      aria-label={`${r.spunDown ? 'Spin up' : 'Spin down'} ${r.label}`}
+                      aria-label={`${r.spunDown ? liveT('srv.spinUp') : liveT('srv.spinDown')} ${r.label}`}
                     >
-                      {r.spunDown ? 'Spin up' : 'Spin down'}
+                      {r.spunDown ? liveT('srv.spinUp') : liveT('srv.spinDown')}
                     </button>
                   ) : null}
                 </span>
@@ -475,33 +478,33 @@ function ParityHistory({ u, now, timeZone }: { u: HostUnraidDetail; now: number;
         <table className={styles.table}>
           <thead>
             <tr>
-              <th scope="col">When</th>
+              <th scope="col">{liveT('srv.when')}</th>
               <th scope="col" className={styles.cellMain}>
-                What
+                {liveT('srv.what')}
               </th>
               <th scope="col" className={styles.dropS}>
-                Took
+                {liveT('srv.took')}
               </th>
               <th scope="col" className={styles.dropM}>
-                Speed
+                {liveT('srv.speed')}
               </th>
               <th scope="col">
-                <span className={styles.narrowSr}>Result</span>
+                <span className={styles.narrowSr}>{liveT('srv.result')}</span>
               </th>
             </tr>
           </thead>
           <tbody>
             {p.history.map((r) => {
-              const w = parityRunWords(r);
+              const w = parityRunWords(r, currentLocale());
               return (
                 <tr key={r.at}>
-                  <td className={styles.num}>{parityRunWhen(r.at, now, timeZone)}</td>
+                  <td className={styles.num}>{parityRunWhen(r.at, now, timeZone, currentLocale())}</td>
                   <td className={styles.cellMain}>{w.action}</td>
                   <td className={cx(styles.num, styles.dropS)}>
                     {r.durationS != null ? formatDuration(r.durationS, uiLocale) : DASH}
                   </td>
                   <td className={cx(styles.num, styles.dropM)}>
-                    {r.speedMbs != null ? `${Math.round(r.speedMbs)} MB/s` : DASH}
+                    {r.speedMbs != null ? liveT('srv.roundMBS', { round: Math.round(r.speedMbs) }) : DASH}
                   </td>
                   <td>
                     <StateCell tone={w.tone} text={w.result} compact />

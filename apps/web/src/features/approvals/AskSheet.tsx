@@ -1,7 +1,7 @@
 import {
   ASKING_CARD,
-  AUTOMATION_ASKING,
   type AutomationAsker,
+  automationAskerWords,
   nextAt,
   TEAM_REPORT_WORDS,
   teamReportDraftOf,
@@ -94,7 +94,7 @@ export function AskSheet({
   const tonight = draftId ? null : nextAt(Date.now(), timeZone, quiet.start);
   const pending = approval.state === 'pending';
   const card = approvalCardFacts(approval, view, { timeZone, tonight });
-  const facts = asker && pending ? { ...card, status: AUTOMATION_ASKING } : card;
+  const facts = asker && pending ? { ...card, status: automationAskerWords(currentLocale()).asking } : card;
   const answer = approvalAnswer(approval, { names, now: Date.now(), timeZone });
   const mayHaveGoneThrough = useUnknownAnswer(burrow, approval.number);
   const check = useAskToCheck(burrow, view.title);

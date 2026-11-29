@@ -7,7 +7,6 @@
  * (“That password didn’t work.”), or that it went back to the previous network.
  */
 import {
-  NETWORK_TEXT,
   type NetworkApi,
   type NetworkChange,
   networkChangeRunning,
@@ -28,6 +27,7 @@ import { Input } from '../../components/Input';
 import { Modal, ModalClose, ModalDescription, ModalTitle } from '../../components/Modal';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { StatusDot } from '../../components/StatusDot';
+import { NETWORK_TEXT } from '../../i18n/clientWords';
 import styles from '../settings/SettingsScreen.module.css';
 import tw from '../settings/ThisWhombat.module.css';
 import m from './Machine.module.css';

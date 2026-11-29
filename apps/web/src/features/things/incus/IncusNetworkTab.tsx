@@ -18,7 +18,8 @@ import { ChevronRight } from 'lucide-react';
 import { Fragment, useState } from 'react';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
-import { useWebI18n } from '../../../i18n/provider';
+import { liveT } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { Card, Empty, ErrorLine } from '../parts';
 import { useThingSearch } from '../search';
 import styles from '../Things.module.css';
@@ -26,9 +27,15 @@ import { ServerNetwork } from '../tabs/ServerNetwork';
 import wi from './Incus.module.css';
 
 const LEASE_WORDS: Record<string, string> = {
-  static: 'Fixed',
-  dynamic: 'Handed out',
-  gateway: 'The network itself',
+  get static() {
+    return liveT('srv.fixed');
+  },
+  get dynamic() {
+    return liveT('srv.handedOut');
+  },
+  get gateway() {
+    return liveT('srv.theNetworkItself');
+  },
 };
 
 export function IncusNetworkTab({ burrow, detail }: { burrow: string; detail: HostServerDetail }) {
@@ -52,10 +59,10 @@ export function IncusNetworkTab({ burrow, detail }: { burrow: string; detail: Ho
             <thead>
               <tr>
                 <th scope="col" className={styles.cellMain}>
-                  Network
+                  {liveT('srv.network')}
                 </th>
                 <th scope="col" className={styles.dropM}>
-                  Kind
+                  {liveT('srv.kind')}
                 </th>
                 <th scope="col">{t('incus.addresses')}</th>
                 <th scope="col" className={styles.dropS}>
@@ -88,7 +95,7 @@ export function IncusNetworkTab({ burrow, detail }: { burrow: string; detail: Ho
                     <td>
                       <span className={styles.mono}>{networkWords(n) || DASH}</span>
                     </td>
-                    <td className={cx(styles.num, styles.dropS)}>{usedByText(n.usedBy)}</td>
+                    <td className={cx(styles.num, styles.dropS)}>{usedByText(n.usedBy, currentLocale())}</td>
                   </tr>
                   {open === n.name ? (
                     <tr id={`wi-leases-${n.name}`}>
@@ -112,8 +119,13 @@ export function IncusNetworkTab({ burrow, detail }: { burrow: string; detail: Ho
 }
 
 function kindWords(n: HostIncusNetwork): string {
-  if (n.managed) return n.type === 'bridge' ? 'Incus bridge' : `Incus ${n.type}`;
-  return n.type === 'physical' ? 'Network card' : n.type === 'bridge' ? 'Server bridge' : n.type;
+  if (n.managed)
+    return n.type === 'bridge' ? liveT('srv.incusBridge') : liveT('srv.incusType', { type: n.type });
+  return n.type === 'physical'
+    ? liveT('srv.networkCard')
+    : n.type === 'bridge'
+      ? liveT('srv.serverBridge')
+      : n.type;
 }
 
 function Leases({ burrow, serverId, network }: { burrow: string; serverId: string; network: string }) {
@@ -129,18 +141,18 @@ function Leases({ burrow, serverId, network }: { burrow: string; serverId: strin
       {q.error ? (
         <ErrorLine error={q.error} onRetry={() => void q.refetch()} />
       ) : items.length ? (
-        <table className={styles.table} aria-label={`Addresses on ${network}`}>
+        <table className={styles.table} aria-label={liveT('srv.addressesOnNetwork', { network })}>
           <thead>
             <tr>
               <th scope="col" className={styles.cellMain}>
-                Name
+                {liveT('srv.name')}
               </th>
               <th scope="col">{t('incus.address')}</th>
               <th scope="col" className={styles.dropM}>
                 {t('incus.macAddress')}
               </th>
               <th scope="col" className={styles.dropS}>
-                How
+                {liveT('srv.how')}
               </th>
             </tr>
           </thead>
@@ -174,7 +186,7 @@ function Leases({ burrow, serverId, network }: { burrow: string; serverId: strin
           </tbody>
         </table>
       ) : (
-        <Empty>{q.isLoading ? 'Looking…' : 'No addresses handed out on this network.'}</Empty>
+        <Empty>{q.isLoading ? liveT('srv.looking') : liveT('srv.noAddressesHandedOutOnThis')}</Empty>
       )}
     </div>
   );

@@ -7,7 +7,7 @@
  * them (`?range=`). The previous range stays on screen while a new one loads. It needs nothing of the runtime: older
  * ones get it too.
  */
-import { LOOK_PLAN_WORDS, threadToOpen } from '@whombat/client';
+import { threadToOpen } from '@whombat/client';
 import { SERVER_DASHBOARD_RANGES, type ServerDetailRow } from '@whombat/client/hosts';
 import type { ServerDashboardState } from '@whombat/client/hosts/react';
 import { type QuietActions, useHandleLook, useLookResearch } from '@whombat/client/react';
@@ -15,6 +15,7 @@ import { type HostSeriesRange, type HostServerStatus, thingId } from '@whombat/c
 import { type ReactNode, useRef } from 'react';
 import { useNavigateHref } from '../../../app/routing/navigation';
 import { useToast } from '../../../components/Toast';
+import { LOOK_PLAN_WORDS } from '../../../i18n/clientWords';
 import { useWebI18n } from '../../../i18n/provider';
 import { useNow } from '../../messaging/useRoom';
 import { BackupsKeptHere } from '../KeptHere';

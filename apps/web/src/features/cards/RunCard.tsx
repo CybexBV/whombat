@@ -1,7 +1,8 @@
-import { CARD_FRAME_WORDS, RUN_ATTENTION_LABEL, runAttention, runFrame } from '@whombat/client';
+import { runAttention, runAttentionLabel, runFrame } from '@whombat/client';
 import type { Run } from '@whombat/core/domain';
 import { formatAdditions, formatDeletions, formatTestsPassing, plural } from '@whombat/core/text';
 import { cx } from '../../components/cx';
+import { CARD_FRAME_WORDS } from '../../i18n/clientWords';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { runControls } from '../runs/runModel';
 import { CardFrame, FrameButton, frameStyles as f } from './CardFrame';
@@ -61,7 +62,7 @@ export function RunCard({
           </div>
           {attention && (
             <p className={run.attention} data-testid="run-attention">
-              <span className={run.attentionLabel}>{RUN_ATTENTION_LABEL}</span> · {attention}
+              <span className={run.attentionLabel}>{runAttentionLabel(currentLocale())}</span> · {attention}
             </p>
           )}
         </>

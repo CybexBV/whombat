@@ -1,7 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { createLink } from '@tanstack/react-router';
 import { dndSetText, quietHoursText, toggleDay, weekdayLabels } from '@whombat/client';
-import { COMMUNITY_TEXT } from '@whombat/client/managed';
 import { queryKeys } from '@whombat/client/query';
 import { useBootstrap, useTheAgent } from '@whombat/client/react';
 import {
@@ -22,6 +21,7 @@ import { SegmentedControl } from '../../components/SegmentedControl';
 import { StatusDot } from '../../components/StatusDot';
 import { useToast } from '../../components/Toast';
 import { Toggle } from '../../components/Toggle';
+import { COMMUNITY_TEXT } from '../../i18n/clientWords';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import { BOX_PAGE_TEXT } from '../../managed/pageText';

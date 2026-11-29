@@ -3,7 +3,6 @@ import {
   delegationAiDraft,
   delegationAiMenu,
   delegationAiOf,
-  DELEGATION_AI_WORDS as W,
   withAiModel,
 } from '@whombat/client';
 import { queryHook, useApiMutation } from '@whombat/client/react';
@@ -15,6 +14,7 @@ import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { useToast } from '../../components/Toast';
 import { Toggle } from '../../components/Toggle';
+import { DELEGATION_AI_WORDS as W } from '../../i18n/clientWords';
 import rt from '../chats/runtime/ChatRuntime.module.css';
 import { Bolt } from '../chats/runtime/ChatRuntimeButton';
 import { outcomeText } from '../conversations/refusal';

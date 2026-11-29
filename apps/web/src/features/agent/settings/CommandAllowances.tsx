@@ -7,11 +7,12 @@
  */
 import { ApiError } from '@whombat/client';
 import { useCommandAllowances, useRemoveCommandAllowance } from '@whombat/client/react';
-import { COMMAND_ALLOWANCES_COPY, commandAllowanceLine } from '@whombat/core/commands';
+import { commandAllowanceLine } from '@whombat/core/commands';
 import { useState } from 'react';
 import { Button } from '../../../components/Button';
 import { SkeletonRows } from '../../../components/ListState';
 import { useToast } from '../../../components/Toast';
+import { COMMAND_ALLOWANCES_COPY } from '../../../i18n/clientWords';
 import settings from './AgentTab.module.css';
 import styles from './Services.module.css';
 

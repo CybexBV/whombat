@@ -22,7 +22,6 @@ import { WhombatLogo } from '@whombat/brand/react';
 import {
   type HostTailscaleOutput,
   readLoginServer,
-  TAILSCALE_TEXT,
   tailscaleAnswer,
   tailscaleApi,
   tailscaleErrorText,
@@ -30,24 +29,19 @@ import {
 } from '@whombat/client';
 import {
   type BOX_APP_STEPS,
-  BOX_SETUP_TEXT,
   type BoxSetupStep,
   boxPasskeySetupProblem,
   boxSetupSteps,
-  COMMUNITY_TEXT,
   createBoxPasskey,
   type KnownAppliance,
   linkRowView,
   localClaimAccountProblem,
   localClaimLettersReady,
   localClaimNext,
-  OWN_ADDRESS_TEXT,
   type OwnClaimPrefill,
   ownClaimProbeOf,
   type PasskeySetupStep,
   PRIVACY_PAGE_URL,
-  REACH_CHOICE_TEXT,
-  REACH_TEXT,
   runLocalClaim,
 } from '@whombat/client/managed';
 import { type ApplianceSession, createSecureSession } from '@whombat/client/session';
@@ -58,6 +52,14 @@ import { Input } from '../components/Input';
 import { StatusDot } from '../components/StatusDot';
 import { type Reach, useNow, useReach } from '../features/machine/useReach';
 import ob from '../features/onboarding/OnboardingScreen.module.css';
+import {
+  BOX_SETUP_TEXT,
+  COMMUNITY_TEXT,
+  OWN_ADDRESS_TEXT,
+  REACH_CHOICE_TEXT,
+  REACH_TEXT,
+  TAILSCALE_TEXT,
+} from '../i18n/clientWords';
 import { claimantLocale } from '../i18n/locale';
 import { useWebLocaleControl } from '../i18n/provider';
 import setup from './BoxSetup.module.css';
@@ -426,8 +428,12 @@ function Line({
 
 /** What the passkey step says while the person touches it (one line under the button). */
 const PROMPT: Partial<Record<PasskeySetupStep, string>> = {
-  unlock: OWN_ADDRESS_TEXT.passkey.unlock,
-  verify: OWN_ADDRESS_TEXT.passkey.check,
+  get unlock() {
+    return OWN_ADDRESS_TEXT.passkey.unlock;
+  },
+  get verify() {
+    return OWN_ADDRESS_TEXT.passkey.check;
+  },
 };
 
 /**

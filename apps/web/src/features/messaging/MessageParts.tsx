@@ -8,10 +8,10 @@ import {
   emojiByChar,
   formatClock,
   formatReaction,
-  MESSAGE_DELETED_TEXT,
-  MESSAGE_EDITED_LABEL,
   type MentionTarget,
   type Message,
+  messageDeletedText,
+  messageEditedLabel,
   type Principal,
   type Reaction,
   shortNameOf,
@@ -21,10 +21,10 @@ import { type KeyboardEvent, type MouseEvent, useLayoutEffect, useRef, useState 
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
-import { useWebI18n, type WebTranslator, webTranslator } from '../../i18n/provider';
+import { currentLocale, useWebI18n, type WebTranslator, webTranslator } from '../../i18n/provider';
 import { SETTLE_WORDS } from '../../i18n/shared';
 import styles from './MessageParts.module.css';
-import { messageFits, TOO_LONG_NOTE } from './messageLimit';
+import { messageFits, tooLongNote } from './messageLimit';
 import { useMentionAutocorrect } from './useMentionAutocorrect';
 
 /* Toolbar ------------------------------------------------------------------------------------------ */
@@ -177,7 +177,7 @@ export function EditedLabel({ at, timeZone }: { at: string; timeZone: string }) 
   const { t } = useWebI18n();
   return (
     <span className={styles.edited} title={t('chat.message.editedAt', { time: formatClock(at, timeZone) })}>
-      {MESSAGE_EDITED_LABEL}
+      {messageEditedLabel(currentLocale())}
     </span>
   );
 }
@@ -196,7 +196,7 @@ export function PinnedMarker({ by }: { by: Principal | undefined }) {
 
 /** What a deleted thread root shows (CT-173): “This message was deleted.” */
 export function DeletedText({ className }: { className?: string }) {
-  return <p className={cx(styles.deleted, className)}>{MESSAGE_DELETED_TEXT}</p>;
+  return <p className={cx(styles.deleted, className)}>{messageDeletedText(currentLocale())}</p>;
 }
 
 /** The tombstone's avatar slot: a quiet circle with a bin (no author: the message is gone). */
@@ -325,7 +325,7 @@ export function MessageEditor({
       />
       <div className={styles.editorBar}>
         <span className={cx(styles.editorHint, (error || tooLong) && styles.editorError)} role="status">
-          {error ?? (tooLong ? TOO_LONG_NOTE : t('chat.message.editHint'))}
+          {error ?? (tooLong ? tooLongNote() : t('chat.message.editHint'))}
         </span>
         <Button variant="secondary" size="xs" onClick={onCancel} disabled={pending}>
           {t('common.cancel')}

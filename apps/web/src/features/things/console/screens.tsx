@@ -8,6 +8,7 @@
  */
 import type RFB from '@novnc/novnc';
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
+import { liveT } from '../../../i18n/live';
 import type { TerminalView } from '../../ai/terminal';
 import styles from './Console.module.css';
 import { type ComboKey, comboEvents, type Modifiers, modifierKeys, withShellModifiers } from './keyCombos';
@@ -254,14 +255,11 @@ export const VncScreen = forwardRef<ScreenHandle, ScreenProps>(function VncScree
         cb.current.onReady();
       });
       rfb.addEventListener('credentialsrequired', () => {
-        cb.current.onError(
-          cb.current.credentialsText ??
-            'This machine wants a screen password of its own, which Whombat can’t give it, so its screen was closed. Open its screen from Proxmox instead.',
-        );
+        cb.current.onError(cb.current.credentialsText ?? liveT('srv.screenWantsPassword'));
         rfb?.disconnect();
       });
       rfb.addEventListener('securityfailure', () => {
-        cb.current.onError('The guest’s screen refused the connection.');
+        cb.current.onError(liveT('srv.guestScreenRefused'));
       });
     });
     return () => {

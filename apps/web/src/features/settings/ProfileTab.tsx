@@ -1,11 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import {
-  AVATAR_COPY,
-  avatarErrorText,
-  quietChoiceOf,
-  SETTLE_QUIET_CHOICES,
-  settleNote,
-} from '@whombat/client';
+import { avatarErrorText, quietChoiceOf, settleNote, settleQuietChoices } from '@whombat/client';
 import { queryKeys } from '@whombat/client/query';
 import {
   useApiMutation,
@@ -25,7 +19,8 @@ import { SectionLabel } from '../../components/SectionLabel';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { useToast } from '../../components/Toast';
 import { Toggle } from '../../components/Toggle';
-import { useWebI18n } from '../../i18n/provider';
+import { AVATAR_COPY } from '../../i18n/clientWords';
+import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { INBOX_WORDS, SETTLE_WORDS } from '../../i18n/shared';
 import { PersonAvatar } from '../messaging/PersonAvatar';
 import { photoFromFile } from './photo';
@@ -68,7 +63,10 @@ function ChatSection({ burrow }: { burrow: string }) {
     );
   // A day count set elsewhere (the assistant may set 1–90) shows as the nearest choice until one is picked here.
   const quiet = quietChoiceOf(prefs.settleQuietDays);
-  const choices = SETTLE_QUIET_CHOICES.map((c) => ({ value: String(c.days ?? 'never'), label: c.label }));
+  const choices = settleQuietChoices(currentLocale()).map((c) => ({
+    value: String(c.days ?? 'never'),
+    label: c.label,
+  }));
   return (
     <section className={styles.section} aria-labelledby={`${ids}-chat`} data-section="chat">
       <SectionLabel as="h2" id={`${ids}-chat`}>

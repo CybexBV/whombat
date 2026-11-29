@@ -1,12 +1,8 @@
-import {
-  TURN_FAILURE_LABELS,
-  type TurnFailedCard as TurnFailedCardData,
-  turnRetriedText,
-  turnRetryLabel,
-} from '@whombat/core';
+import { type TurnFailedCard as TurnFailedCardData, turnRetriedText, turnRetryLabel } from '@whombat/core';
 import type { ReactNode } from 'react';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
+import { TURN_FAILURE_LABELS } from '../../i18n/clientWords';
 import { currentLocale } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import styles from './Card.module.css';

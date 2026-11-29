@@ -4,6 +4,8 @@
  * (`whombat-agent allow <switch>`), with the agent updated first when it may be older than the command. Pure.
  */
 import type { HostRemoteToggles, HostServerDetail, HostTask } from '@whombat/core/domain';
+import { clientTree } from '../i18n/catalog';
+import { HOSTS_CHECKS_WORDS } from '../i18n/messages/connectionsHosts/hostChecks';
 
 /* Proxmox activity ----------------------------------------------------------------------------------- */
 
@@ -21,37 +23,40 @@ export function pveActivity(d: Pick<HostServerDetail, 'health'>, now: number): H
     .sort((a, b) => Date.parse(b.ended ?? b.started) - Date.parse(a.ended ?? a.started));
 }
 
-const TASK_WORDS: Record<string, string> = {
-  vzdump: 'Backup',
-  qmstart: 'Start',
-  qmstop: 'Stop',
-  qmshutdown: 'Shutdown',
-  qmreboot: 'Restart',
-  qmigrate: 'Move',
-  qmclone: 'Clone',
-  qmcreate: 'Create',
-  qmdestroy: 'Delete',
-  qmrestore: 'Restore',
-  qmsnapshot: 'Snapshot',
-  qmrollback: 'Back to a snapshot',
-  vzstart: 'Start',
-  vzstop: 'Stop',
-  vzshutdown: 'Shutdown',
-  vzreboot: 'Restart',
-  vzmigrate: 'Move',
-  vzcreate: 'Create',
-  vzdestroy: 'Delete',
-  vzrestore: 'Restore',
-  vzsnapshot: 'Snapshot',
-  vzrollback: 'Back to a snapshot',
-  download: 'Download',
-  aptupdate: 'Update check',
-  imgdel: 'Delete a file',
-};
+const TASK_KEYS: ReadonlySet<string> = new Set([
+  'vzdump',
+  'qmstart',
+  'qmstop',
+  'qmshutdown',
+  'qmreboot',
+  'qmigrate',
+  'qmclone',
+  'qmcreate',
+  'qmdestroy',
+  'qmrestore',
+  'qmsnapshot',
+  'qmrollback',
+  'vzstart',
+  'vzstop',
+  'vzshutdown',
+  'vzreboot',
+  'vzmigrate',
+  'vzcreate',
+  'vzdestroy',
+  'vzrestore',
+  'vzsnapshot',
+  'vzrollback',
+  'download',
+  'aptupdate',
+  'imgdel',
+]);
 
 /** “Backup”, “Move”; a type Whombat doesn't know as it is. */
-export function taskWord(type: string): string {
-  return TASK_WORDS[type] ?? type;
+export function taskWord(type: string, locale?: string | null): string {
+  if (!TASK_KEYS.has(type)) return type;
+  return clientTree(locale, HOSTS_CHECKS_WORDS).systemTasks[
+    type as keyof typeof HOSTS_CHECKS_WORDS.tree.systemTasks
+  ];
 }
 
 /* The agent command (PX-04) --------------------------------------------------------------------------- */

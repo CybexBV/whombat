@@ -24,24 +24,20 @@ import {
   askFirstView,
   backupBlocksText,
   bringBackLaterOffered,
-  CHANNEL_TEXT,
   type CheckedPreview,
-  COMMUNITY_TEXT,
   channelErrorText,
   channelView,
   coverageGaps,
-  DIAGNOSTIC_SCOPE_LIST,
   type DiagnosticScope,
   DiagnosticsIntegrityError,
+  diagnosticScopeList,
   downloadDiagnostics,
   hasUpdateCheck,
   keepOnlyLivePasskeys,
-  LINK_TEXT,
   linkErrorText,
   linkTimeLeft,
   orderPasskeys,
   PAIRING_CODE,
-  PASSKEY_COPY,
   pairingErrorKey,
   passkeyEnrolledDevices,
   passkeyErrorText,
@@ -93,7 +89,11 @@ import { useToast } from '../../components/Toast';
 import { Toggle } from '../../components/Toggle';
 import {
   BACKUP_OPTIONS_TEXT,
+  CHANNEL_TEXT,
+  COMMUNITY_TEXT,
+  LINK_TEXT,
   MANAGED_TEXT,
+  PASSKEY_COPY,
   PASSKEY_SETUP_TEXT,
   THIS_WHOMBAT_TEXT,
 } from '../../i18n/clientWords';
@@ -879,7 +879,7 @@ export function DiagnosticsSection() {
     });
   const make = () =>
     void act(async () => {
-      const order = DIAGNOSTIC_SCOPE_LIST.map((sc) => sc.scope).filter((sc) => chosen.has(sc));
+      const order = diagnosticScopeList(uiLocale).flatMap(({ scope }) => (chosen.has(scope) ? [scope] : []));
       await sessionOps.diagnosticsCreate(session, { scopes: order });
       setChoosing(false);
     });
@@ -917,7 +917,7 @@ export function DiagnosticsSection() {
             </div>
             <fieldset className={tw.checklist}>
               <legend className={tw.checklistLegend}>{t.choose}</legend>
-              {DIAGNOSTIC_SCOPE_LIST.map(({ scope, description }) => (
+              {diagnosticScopeList(uiLocale).map(({ scope, description }) => (
                 <label key={scope} className={tw.checkItem}>
                   <input
                     type="checkbox"

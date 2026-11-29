@@ -4,8 +4,6 @@ import {
   earlierCardLine,
   earlierCardText,
   isJobResult,
-  JOB_RESULT_WORDS,
-  MOVED_CARD_WORDS,
   movedCardLink,
   ranOnSwitches,
   rootTitle,
@@ -26,6 +24,7 @@ import { Fragment, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, 
 import { IconButton } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { JOB_RESULT_WORDS, MOVED_CARD_WORDS } from '../../i18n/clientWords';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { INBOX_WORDS } from '../../i18n/shared';
 import { CardStillContext } from '../cards/cardLook';

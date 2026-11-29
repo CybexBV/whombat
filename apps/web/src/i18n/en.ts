@@ -4,6 +4,7 @@
  * design references use, verbatim.
  */
 import type { MessageCatalog } from '@whombat/core/i18n';
+import { EN_SERVERS } from './en-servers';
 
 export const EN = {
   // Common words
@@ -2360,4 +2361,5 @@ export const EN = {
   'lv.saveAs': 'Save as',
   'lv.shutDownConfirm': 'Shut down',
   // @end
+  ...EN_SERVERS,
 } as const satisfies MessageCatalog;

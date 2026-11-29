@@ -1,5 +1,4 @@
 import {
-  DEVICE_TIER_LABELS,
   type DeviceActionChoice,
   type DeviceSkillCard as DeviceSkillCardData,
   deviceSkillCopy,
@@ -11,6 +10,7 @@ import { type FormEvent, useId, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { TierRow } from '../../components/Toggle/TierRow';
+import { DEVICE_TIER_LABELS } from '../../i18n/clientWords';
 import { useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import styles from './DeviceSkillCard.module.css';

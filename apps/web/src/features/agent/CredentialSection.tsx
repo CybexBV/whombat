@@ -9,13 +9,14 @@
  */
 
 import { Link } from '@tanstack/react-router';
-import { GATEWAY_TEXT, gatewayRunsOn } from '@whombat/client';
+import { gatewayRunsOn } from '@whombat/client';
 import { useBootstrap } from '@whombat/client/react';
-import { REFUSAL_TEXT, SOURCE_TEXT, signInOf } from '@whombat/client/signins';
+import { signInOf } from '@whombat/client/signins';
 import type { LiveProvider } from '@whombat/core/domain';
 import { useId } from 'react';
 import { useAppServices } from '../../app/providers';
 import { SectionLabel } from '../../components/SectionLabel';
+import { GATEWAY_TEXT, REFUSAL_TEXT, SOURCE_TEXT } from '../../i18n/clientWords';
 import { liveText } from '../../i18n/live';
 import { useSignInsStatus } from '../ai/useAi';
 import styles from './CredentialSection.module.css';

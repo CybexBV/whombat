@@ -12,7 +12,6 @@ import {
   decidedLine,
   deploySettledLine,
   deviceSkillLine,
-  FIND_MY_WATCH_WORDS,
   findMyWatchLine,
   namesWithAsker,
   nextAt,
@@ -58,7 +57,6 @@ import {
   type MessageCard as MessageCardData,
   type ReportCard as ReportCardData,
   type Run,
-  SCHEDULE_COPY,
   type ScheduleCard as ScheduleCardData,
   scheduleActions,
   scheduleCardTitle,
@@ -78,6 +76,7 @@ import { writeProblem } from '../../app/problem';
 import { useHereHref, useNavigateHref, useSearchUpdate } from '../../app/routing/navigation';
 import { Button } from '../../components/Button';
 import { useToast } from '../../components/Toast';
+import { FIND_MY_WATCH_WORDS, SCHEDULE_COPY } from '../../i18n/clientWords';
 import { useLocaleWords } from '../../i18n/words';
 import { markIfUnknown, useAskToCheck, useUnknownAnswer } from '../approvals/unknownAnswer';
 import { usePrHref } from '../branch/usePrHref';

@@ -12,7 +12,6 @@
  * Every word is the client's `BLUETOOTH_TEXT`; `bluetoothSectionView` decides the rows.
  */
 import {
-  BLUETOOTH_TEXT,
   type BluetoothApi,
   type BluetoothDeviceRow,
   type BluetoothIcon,
@@ -40,6 +39,7 @@ import { Icon } from '../../components/Icon';
 import { Modal, ModalClose, ModalDescription, ModalTitle } from '../../components/Modal';
 import { SectionLabel } from '../../components/SectionLabel';
 import { StatusDot } from '../../components/StatusDot';
+import { BLUETOOTH_TEXT } from '../../i18n/clientWords';
 import styles from '../settings/SettingsScreen.module.css';
 import tw from '../settings/ThisWhombat.module.css';
 import { MenuButton } from '../things/manage/MenuButton';

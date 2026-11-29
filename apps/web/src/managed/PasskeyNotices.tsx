@@ -9,7 +9,7 @@
  * Hidden on Settings (Devices shows both there). Nothing outside a managed Whombat or on a runtime without passkeys.
  */
 import { Link } from '@tanstack/react-router';
-import { createSeenDevices, PASSKEY_COPY, passkeyEnrolledDevices } from '@whombat/client/managed';
+import { createSeenDevices, passkeyEnrolledDevices } from '@whombat/client/managed';
 import { type ApplianceSession, sessionOps } from '@whombat/client/session';
 import { useEffect, useState } from 'react';
 import { useAppServices } from '../app/providers';
@@ -17,6 +17,7 @@ import type { ManagedContext } from '../app/services';
 import styles from '../app/shell/ShellLayout.module.css';
 import { cx } from '../components/cx';
 import { StatusDot } from '../components/StatusDot';
+import { PASSKEY_COPY } from '../i18n/clientWords';
 import { useBackupPasskeyTap, useDeliverBackupKey } from './backupPasskey';
 import { PASSKEY_NUDGE, PASSKEYS } from './passkeyEnv';
 

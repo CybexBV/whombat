@@ -1,10 +1,4 @@
-import {
-  composerMentionTargets,
-  PROMPT_WORDS,
-  promptPreview,
-  type UploadItem,
-  uploadStatusText,
-} from '@whombat/client';
+import { composerMentionTargets, promptPreview, type UploadItem, uploadStatusText } from '@whombat/client';
 import type { VoiceTypingView } from '@whombat/client/voice/react';
 import type { Principal, Prompt, PromptProject } from '@whombat/core';
 import { ArrowUp, Paperclip } from 'lucide-react';
@@ -24,6 +18,7 @@ import {
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { PROMPT_WORDS } from '../../i18n/clientWords';
 import { useWebI18n, type WebTranslator } from '../../i18n/provider';
 import { PromptPicker } from '../prompts/PromptPicker';
 import { PROMPT_WEB_WORDS, type SlashOption, slashOptions } from '../prompts/promptsModel';
@@ -31,7 +26,7 @@ import type { PromptProjectsState } from '../prompts/usePrompts';
 import { useComposerVoice } from '../voice/useComposerVoice';
 import { MicButton, VoiceBar, voiceBarShown } from '../voice/VoiceBar';
 import styles from './Composer.module.css';
-import { messageFits, TOO_LONG_NOTE } from './messageLimit';
+import { messageFits, tooLongNote } from './messageLimit';
 import { activeCommand, insertTrigger, type SkillCommand } from './model';
 import { useMentionAutocorrect } from './useMentionAutocorrect';
 
@@ -649,7 +644,7 @@ function ComposerView({
     </span>
   );
 
-  const noteText = tooLong ? TOO_LONG_NOTE : (voice?.error ?? notice);
+  const noteText = tooLong ? tooLongNote() : (voice?.error ?? notice);
 
   if (one) {
     // The one composer of Chat, its threads and Automations: the field, “File” with its paperclip, the model's mark and
@@ -686,7 +681,7 @@ function ComposerView({
                     uploading
                       ? t('chat.composer.waitForUploads')
                       : tooLong
-                        ? TOO_LONG_NOTE
+                        ? tooLongNote()
                         : t('chat.composer.send')
                   }
                   data-ready={(ready && !held) || undefined}
@@ -741,7 +736,7 @@ function ComposerView({
             padY={7}
             onClick={submit}
             aria-disabled={uploading || tooLong || undefined}
-            title={uploading ? t('chat.composer.waitForUploads') : tooLong ? TOO_LONG_NOTE : undefined}
+            title={uploading ? t('chat.composer.waitForUploads') : tooLong ? tooLongNote() : undefined}
           >
             {t('chat.composer.send')}
           </Button>
@@ -750,7 +745,7 @@ function ComposerView({
       <div
         className={styles.notice}
         aria-live="polite"
-        title={tooLong ? TOO_LONG_NOTE : typeof notice === 'string' ? notice : undefined}
+        title={tooLong ? tooLongNote() : typeof notice === 'string' ? notice : undefined}
       >
         {noteText}
       </div>

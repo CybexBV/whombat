@@ -2,10 +2,10 @@
  * Small pieces of the catalog pages (AP-756, AP-757): a form field in the Google page's language, a field's choices as
  * radio cards, an outside link, and numbered steps with values to copy.
  */
-import { CONNECT_FORM_TEXT } from '@whombat/client/connections';
 import type { ReactNode } from 'react';
 import { CopyButton } from '../../components/CopyButton';
 import { Icon } from '../../components/Icon';
+import { CONNECT_FORM_TEXT } from '../../i18n/clientWords';
 import k from './Catalog.module.css';
 import c from './Connectors.module.css';
 

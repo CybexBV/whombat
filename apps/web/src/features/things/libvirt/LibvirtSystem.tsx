@@ -3,9 +3,11 @@
  * VMs can have (UEFI, Secure Boot, a TPM), where VM backups go (and Unraid's VM folders), and libvirt's tasks — the
  * running ones with Stop and the last 48 hours, each opening its log (the task dialog, PX-05).
  */
-import { formatAgoIso, libvirtTaskWord, TASK_STATUS_WORDS, taskStatusTone } from '@whombat/client/hosts';
+import { formatAgoIso, libvirtTaskWord, taskStatusTone } from '@whombat/client/hosts';
 import { useHostManageRead } from '@whombat/client/hosts/react';
 import type { HostServerDetail, HostTask } from '@whombat/core/domain';
+import { TASK_STATUS_WORDS } from '../../../i18n/clientWords';
+import { liveT } from '../../../i18n/live';
 import { useWebI18n } from '../../../i18n/provider';
 import { Card, Empty, ErrorLine, StateCell } from '../parts';
 import styles from '../Things.module.css';
@@ -58,9 +60,9 @@ export function LibvirtActivity({ burrow, detail }: { burrow: string; detail: Ho
             value={can.length ? can.join(', ') : t('lv.biosOnly')}
             note={
               !fw.uefi
-                ? 'Install ovmf for UEFI (Windows 11 needs it).'
+                ? liveT('srv.installOvmfForUEFIWindows11')
                 : !fw.tpm
-                  ? 'Install swtpm for a TPM (Windows 11 needs it).'
+                  ? liveT('srv.installSwtpmForATPMWindows')
                   : undefined
             }
           />
@@ -102,7 +104,7 @@ export function LibvirtActivity({ burrow, detail }: { burrow: string; detail: Ho
                         tone={taskStatusTone(t.status)}
                         text={
                           t.status === 'running'
-                            ? `Running since ${formatAgoIso(t.started, now, uiLocale)}`
+                            ? liveT('srv.runningSinceAgo', { ago: formatAgoIso(t.started, now, uiLocale) })
                             : `${TASK_STATUS_WORDS[t.status]} ${t.ended ? formatAgoIso(t.ended, now, uiLocale) : ''}`.trim()
                         }
                       />
@@ -114,7 +116,7 @@ export function LibvirtActivity({ burrow, detail }: { burrow: string; detail: Ho
               ))}
             </div>
           ) : (
-            <Empty>{q.isLoading ? 'Looking…' : 'No VM tasks in the last 48 hours.'}</Empty>
+            <Empty>{q.isLoading ? liveT('srv.looking') : liveT('srv.noVMTasksInTheLast')}</Empty>
           )}
         </Card>
       ) : null}

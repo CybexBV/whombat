@@ -11,16 +11,15 @@ import {
   detailGuests,
   formatDuration,
   formatMemPair,
-  GUEST_STATE_WORDS,
   type GuestHintView,
   type GuestTab,
   guestKindText,
   guestStateTone,
   guestTabs,
   guestTabWord,
-  INCUS_GUEST_TAB_WORDS,
   type IncusGuestTab,
   incusGuestTabs,
+  incusGuestTabWords,
   isSelfGuest,
   isUnraidServer,
   machineVerdict,
@@ -37,6 +36,8 @@ import { useEffect, useRef, useState } from 'react';
 import { type ContextMenuItem, useRowMenu } from '../../../app/shell/ContextMenu';
 import { Icon } from '../../../components/Icon';
 import { Tabs } from '../../../components/Tabs';
+import { GUEST_STATE_WORDS } from '../../../i18n/clientWords';
+import { liveT } from '../../../i18n/live';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { AskButton } from '../AskPane';
 import { TechnicalDetails, VerdictLine } from '../dashboard/Verdict';
@@ -199,7 +200,7 @@ export function GuestPage({ burrow, serverId, serverName, detail, guestId, timeZ
         tags={config ? parseTags(config.values.tags) : (g.tags ?? [])}
         onDialog={setDialog}
       />
-      <VerdictLine verdict={machineVerdict(g, detail.hints, Date.parse(detail.asOf))} />
+      <VerdictLine verdict={machineVerdict(g, detail.hints, Date.parse(detail.asOf), currentLocale())} />
       {self ? <SelfLine /> : null}
       {ctx && g.platform === 'pve' && !self ? (
         <div id="wb-pending" tabIndex={-1} style={{ outline: 'none' }}>
@@ -209,7 +210,9 @@ export function GuestPage({ burrow, serverId, serverName, detail, guestId, timeZ
       <Tabs<AnyGuestTab>
         tabs={tabs.map((key) => ({
           key,
-          label: incus ? INCUS_GUEST_TAB_WORDS[key as IncusGuestTab] : guestTabWord(key as GuestTab, g.kind),
+          label: incus
+            ? incusGuestTabWords(currentLocale())[key as IncusGuestTab]
+            : guestTabWord(key as GuestTab, g.kind, currentLocale()),
         }))}
         value={tab}
         onChange={(next) => set({ gtab: next === 'summary' ? undefined : next }, { replace: true })}
@@ -429,7 +432,7 @@ function GuestHead({
   const consoleItem: ContextMenuItem[] = con
     ? [
         {
-          label: g.kind === 'vm' ? 'Open the console' : 'Open a shell',
+          label: g.kind === 'vm' ? liveT('srv.openTheConsole') : liveT('srv.openAShell'),
           onSelect: () => set({ console: g.id }),
         },
       ]
@@ -444,7 +447,7 @@ function GuestHead({
       <h1 className={styles.title}>{g.name}</h1>
       <SelfChip guest={g} head />
       {template ? (
-        <Badge tone="mut">Template</Badge>
+        <Badge tone="mut">{liveT('srv.template')}</Badge>
       ) : (
         <Badge tone={guestStateTone(g.state)} dot>
           {GUEST_STATE_WORDS[g.state]}
@@ -454,7 +457,11 @@ function GuestHead({
         <span className={wb.wbChip}>node {g.node}</span>
       ) : null}
       {tags.length ? (
-        <ul className={wb.wbChips} aria-label="Tags" style={{ margin: 0, padding: 0, listStyle: 'none' }}>
+        <ul
+          className={wb.wbChips}
+          aria-label={liveT('srv.tags')}
+          style={{ margin: 0, padding: 0, listStyle: 'none' }}
+        >
           {tags.map((t) => (
             <li key={t} className={styles.gtag} style={{ marginRight: 0 }}>
               {t}
@@ -478,9 +485,17 @@ function GuestHead({
             type="button"
             className={styles.iconBtn}
             style={{ width: 38, height: 38, borderRadius: 'var(--radius-button)' }}
-            aria-label={`More for ${g.name}`}
+            aria-label={liveT('srv.moreForName', { name: g.name })}
             aria-haspopup="menu"
-            onClick={(e) => menu.openFrom(e.currentTarget, 'guest-more', `More for ${g.name}`, items, 'end')}
+            onClick={(e) =>
+              menu.openFrom(
+                e.currentTarget,
+                'guest-more',
+                liveT('srv.moreForName', { name: g.name }),
+                items,
+                'end',
+              )
+            }
           >
             <Icon icon={Ellipsis} size={16} />
           </button>
@@ -495,16 +510,19 @@ function GuestHead({
 function guestFacts(g: HostGuestDetail): { label: string; value: string; mono?: boolean }[] {
   const on = g.state === 'running' || g.state === 'unhealthy';
   const rows: { label: string; value: string; mono?: boolean }[] = [
-    { label: 'Kind', value: guestKindText(g) },
+    { label: liveT('srv.kind'), value: guestKindText(g) },
   ];
-  if (g.vcpu) rows.push({ label: 'Processor', value: `${g.vcpu} ${g.vcpu === 1 ? 'core' : 'cores'}` });
+  if (g.vcpu)
+    rows.push({ label: liveT('srv.processor'), value: `${g.vcpu} ${g.vcpu === 1 ? 'core' : 'cores'}` });
   if (g.memoryLimitMb)
     rows.push({
-      label: 'Memory',
+      label: liveT('srv.memory'),
       value: formatMemPair(on ? g.memoryUsedMb : null, g.memoryLimitMb).replace(/^— \/ /, ''),
     });
-  if (on && g.uptimeS != null) rows.push({ label: 'Up', value: formatDuration(g.uptimeS, currentLocale()) });
-  if (g.addresses?.length) rows.push({ label: 'Address', value: g.addresses.join(', ') || DASH, mono: true });
+  if (on && g.uptimeS != null)
+    rows.push({ label: liveT('srv.up'), value: formatDuration(g.uptimeS, currentLocale()) });
+  if (g.addresses?.length)
+    rows.push({ label: liveT('srv.address'), value: g.addresses.join(', ') || DASH, mono: true });
   return rows;
 }
 
@@ -527,8 +545,8 @@ function RestartConfirm({
   return (
     <ConfirmDialog
       open
-      title={`Restart ${guest.name} now?`}
-      body="It’s down for a moment while it restarts, then runs with the new settings."
+      title={liveT('srv.restartNameNow', { name: guest.name })}
+      body={liveT('srv.itsDownForAMomentWhile')}
       confirm={t('guest.restartNow')}
       busy={busy}
       error={error}
@@ -541,7 +559,7 @@ function RestartConfirm({
                 params: { burrow, serverId, guestId: guest.id },
                 body: { action: 'reboot', confirm: true },
               }),
-            `Restarting ${guest.name}.`,
+            liveT('srv.restartingName', { name: guest.name }),
             { inline: true },
           );
           if (out.ok || !out.error) onClose();

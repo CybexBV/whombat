@@ -2,12 +2,13 @@
  * Settings → You → **Shared links** (docs/decisions/share-links.md): every link the person made, newest first, with how
  * long it works and how often it was opened; Copy link and Stop sharing on the ones that work, and Stop all links.
  */
-import { SHARE_TEXT, shareLinkLine } from '@whombat/client';
+import { shareLinkLine } from '@whombat/client';
 import { shareErrorText, useShares, useStopAllShares, useStopShare } from '@whombat/client/react';
 import { Button } from '../../components/Button';
 import { copyText } from '../../components/CopyButton';
 import { SectionLabel } from '../../components/SectionLabel';
 import { useToast } from '../../components/Toast';
+import { SHARE_TEXT } from '../../i18n/clientWords';
 import { useWebI18n } from '../../i18n/provider';
 import styles from './SettingsScreen.module.css';
 import own from './SharedLinks.module.css';

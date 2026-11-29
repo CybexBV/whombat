@@ -7,7 +7,7 @@ import {
   allFolders,
   childFolder,
   existingFolderSpelling,
-  FILES_COPY,
+  filesCopy,
   folderName,
   folderNameProblem,
   folderPathProblem,
@@ -22,7 +22,8 @@ import { Input } from '../../components/Input';
 import { Modal, ModalClose, ModalDescription, ModalTitle } from '../../components/Modal';
 import { MoreDetail } from '../../components/MoreDetail';
 import { SectionLabel } from '../../components/SectionLabel';
-import { useWebI18n } from '../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../i18n/provider';
+import { useLocaleWords } from '../../i18n/words';
 import { ConfirmDialog } from '../conversations/ConfirmDialog';
 import confirm from '../conversations/Conversations.module.css';
 import styles from './Files.module.css';
@@ -163,6 +164,7 @@ export interface MoveDialogProps {
  * typed in (`Drawings/2024`, made on the way; an existing folder's spelling is taken over).
  */
 export function MoveDialog({ file, entries, places, onClose, onMove }: MoveDialogProps) {
+  const FILES_COPY = useLocaleWords(filesCopy);
   const { t, tag: uiLocale } = useWebI18n();
   const id = useId();
   const [picked, setPicked] = useState<string>('');
@@ -190,7 +192,7 @@ export function MoveDialog({ file, entries, places, onClose, onMove }: MoveDialo
         if (!file) return;
         let folder = picked;
         if (typed.trim()) {
-          const problem = folderPathProblem(typed);
+          const problem = folderPathProblem(typed, currentLocale());
           const normalized = normalizeFilesFolder(typed);
           if (problem || normalized === null) return setError(problem ?? t('files.notAFolder'));
           folder = existingFolderSpelling(normalized, folders);
@@ -277,13 +279,13 @@ export function NewFolderDialog({ open, parent, where, onClose, onCreate }: NewF
       open={open}
       onClose={onClose}
       kicker={t('files.newFolderKicker')}
-      title={t('files.newFolderTitle', { where: parent ? folderName(parent) : where })}
+      title={t('files.newFolderTitle', { where: parent ? folderName(parent, currentLocale()) : where })}
       description={t('files.newFolderBody')}
       error={error}
       action={t('files.createAction')}
       busy={false}
       onSubmit={() => {
-        const problem = folderNameProblem(name, parent);
+        const problem = folderNameProblem(name, parent, currentLocale());
         const folder = childFolder(parent, name);
         if (problem || folder === null) return setError(problem ?? t('files.notAFolderName'));
         onCreate(folder);
@@ -322,6 +324,7 @@ export interface RemoveDialogProps {
 
 /** Remove from Files (FS-06): a message's file stays on its message; a saved one is deleted for everyone. */
 export function RemoveDialog({ file, where, onClose, onRemove, text }: RemoveDialogProps) {
+  const FILES_COPY = useLocaleWords(filesCopy);
   const { t, tag: uiLocale } = useWebI18n();
   const [error, setError] = useState<string | Problem | null>(null);
   const [busy, setBusy] = useState(false);

@@ -30,8 +30,7 @@ import {
   modelLabel,
   type NearbyAppliance,
   newRecoveryKit,
-  OWN_ADDRESS_TEXT,
-  PASSKEY_COPY,
+  ownAddressWords,
   PasskeyCancelled,
   PasskeyError,
   type PasskeyPlatform,
@@ -46,7 +45,6 @@ import {
   type ScreenSignInAsking,
   type ScreenSignInDeps,
   type ScreenSignInStep,
-  SIGN_IN_NEW_TEXT,
   type SignupInfo,
   screenSignInRequest,
   screenSignInStart,
@@ -79,7 +77,7 @@ import { Input } from '../components/Input';
 import { SectionLabel } from '../components/SectionLabel';
 import { StatusDot } from '../components/StatusDot';
 import { SCREEN_MODE_TEXT } from '../features/screens/screenMode/model';
-import { BACKUP_OPTIONS_TEXT, KIT_GAP_TEXT } from '../i18n/clientWords';
+import { BACKUP_OPTIONS_TEXT, KIT_GAP_TEXT, PASSKEY_COPY, SIGN_IN_NEW_TEXT } from '../i18n/clientWords';
 import { COPY } from '../i18n/managed';
 import { currentLocale, useWebI18n } from '../i18n/provider';
 import { saveBlob } from '../lib/saveBlob';
@@ -818,7 +816,9 @@ export function AppliancesScreen({
                   <StatusDot tone="mut" size={8} label={null} />
                   <div className={styles.rowMain}>
                     <span className={styles.rowTitle}>{name}</span>
-                    <span className={styles.rowMeta}>{OWN_ADDRESS_TEXT.hosted.addressElsewhere}</span>
+                    <span className={styles.rowMeta}>
+                      {ownAddressWords(currentLocale()).hosted.addressElsewhere}
+                    </span>
                   </div>
                 </li>
               );

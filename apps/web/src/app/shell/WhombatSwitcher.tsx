@@ -3,11 +3,9 @@ import { WhombatLogo } from '@whombat/brand/react';
 import {
   ADD_PAGE_PATH,
   accountSiteUrl,
-  BOX_MENU_TEXT,
   boxHasAccount,
   boxMenuRows,
   readReach,
-  SWITCHER_COPY,
   showsSwitcher,
   switcherRows,
 } from '@whombat/client/managed';
@@ -17,6 +15,7 @@ import { type KeyboardEvent, useId, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { StatusDot } from '../../components/StatusDot';
+import { BOX_MENU_TEXT, SWITCHER_COPY } from '../../i18n/clientWords';
 import { useAppServices, useManaged } from '../providers';
 import styles from './AssistantSidebar.module.css';
 

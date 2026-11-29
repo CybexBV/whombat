@@ -8,6 +8,8 @@
 import { type UnraidOp, unraidChangeWords } from '@whombat/client/hosts';
 import type { HostServerDetail } from '@whombat/core/domain';
 import { useCallback } from 'react';
+import { liveT } from '../../../i18n/live';
+import { currentLocale } from '../../../i18n/provider';
 import { type ManageOutcome, useManage } from '../manage/useManage';
 
 export interface UnraidAccess {
@@ -24,7 +26,7 @@ export function useUnraidAccess(_burrow: string, detail: HostServerDetail): Unra
   const manage = rc.manage === true;
   const reason = manage
     ? null
-    : (rc.manageReason ?? `Changing ${detail.server.id} from Whombat is switched off.`);
+    : (rc.manageReason ?? liveT('srv.changingIdFromWhombatIsSwitched', { id: detail.server.id }));
   return { can: manage, reason, switchOff: !manage };
 }
 
@@ -46,11 +48,16 @@ export function useUnraidChange(burrow: string, serverId: string) {
   const { send, busy } = useManage(burrow, serverId);
   const run = useCallback(
     (op: UnraidOp, c: UnraidChange = {}): Promise<ManageOutcome> => {
-      const w = unraidChangeWords(op, serverId, {
-        ...(c.target !== undefined ? { target: c.target } : {}),
-        ...(c.on !== undefined ? { on: c.on } : {}),
-        ...(c.correct !== undefined ? { correct: c.correct } : {}),
-      });
+      const w = unraidChangeWords(
+        op,
+        serverId,
+        {
+          ...(c.target !== undefined ? { target: c.target } : {}),
+          ...(c.on !== undefined ? { on: c.on } : {}),
+          ...(c.correct !== undefined ? { correct: c.correct } : {}),
+        },
+        currentLocale(),
+      );
       return send(
         {
           op,

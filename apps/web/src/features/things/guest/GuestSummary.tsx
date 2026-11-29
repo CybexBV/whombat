@@ -46,6 +46,7 @@ import { TimeChart, type TimeSeries } from '../../../components/charts';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { SegmentedControl } from '../../../components/SegmentedControl';
+import { liveT } from '../../../i18n/live';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { useLocaleWords } from '../../../i18n/words';
 import { useBackupJobs } from '../manage/BackupJobs';
@@ -60,9 +61,24 @@ const RANGES: { value: HostSeriesRange; label: string }[] = [
   { value: '1h', label: '1 h' },
   { value: '6h', label: '6 h' },
   { value: '24h', label: '24 h' },
-  { value: '7d', label: '7 days' },
-  { value: '30d', label: '30 days' },
-  { value: '90d', label: '90 days' },
+  {
+    value: '7d',
+    get label() {
+      return liveT('srv.7Days');
+    },
+  },
+  {
+    value: '30d',
+    get label() {
+      return liveT('srv.30Days');
+    },
+  },
+  {
+    value: '90d',
+    get label() {
+      return liveT('srv.90Days');
+    },
+  },
 ];
 
 const SERIES = 'cpu_pct,mem_mb,net_rx_mbps,net_tx_mbps,disk_read_mbs,disk_write_mbs';
@@ -96,10 +112,10 @@ export function GuestSummary({
   const cfg = ctx?.config;
 
   // Changes waiting for a restart have their banner (with Restart now) whenever the configuration is read.
-  const hints = guestHints(g, now).filter((h) => !(h.fix === 'restart' && ctx));
+  const hints = guestHints(g, now, currentLocale()).filter((h) => !(h.fix === 'restart' && ctx));
   const reason =
     manageablePlatform(g) && !g.manageable
-      ? (g.remoteControl.manageReason ?? 'Changing guests is switched off for this server.')
+      ? (g.remoteControl.manageReason ?? liveT('srv.changingGuestsIsSwitchedOffFor'))
       : null;
 
   // A way out only where it can be taken: backups and jobs need Manage, Restart and Snapshots need power.
@@ -131,7 +147,7 @@ export function GuestSummary({
         <p className={wb.wbNote}>
           <Icon icon={Info} size={16} />
           <span>
-            Settings, backups and tasks aren’t here: {reason.replace(/\.$/, '')}.{' '}
+            {liveT('srv.notHereReason', { reason: reason.replace(/\.$/, '') })}{' '}
             <button
               type="button"
               className={styles.cardLink}
@@ -169,7 +185,7 @@ export function GuestSummary({
         />
         {cfg && (g.platform === 'pve' || g.platform === 'incus') ? (
           <Card
-            title="Notes"
+            title={liveT('srv.notes')}
             link={
               // The guest this Whombat runs in isn't changed from here (IU-02).
               g.self ? undefined : (
@@ -179,8 +195,8 @@ export function GuestSummary({
                   style={{ marginLeft: 'auto' }}
                   onClick={() => setNotes(true)}
                 >
-                  {cfg.values.description ? 'Edit' : 'Add'}
-                  <span className={styles.srOnly}> notes</span>
+                  {cfg.values.description ? liveT('srv.edit') : liveT('srv.add')}
+                  <span className={styles.srOnly}> {liveT('srv.notes2')}</span>
                 </button>
               )
             }
@@ -190,8 +206,8 @@ export function GuestSummary({
             ) : (
               <Empty>
                 {g.platform === 'incus'
-                  ? 'No notes yet. Incus shows them as its description.'
-                  : 'No notes yet. Proxmox shows them on its summary too.'}
+                  ? liveT('srv.noNotesYetIncusShowsThem')
+                  : liveT('srv.noNotesYetProxmoxShowsThem')}
               </Empty>
             )}
           </Card>
@@ -201,12 +217,12 @@ export function GuestSummary({
         <TextKeyDialog
           ctx={ctx}
           k="description"
-          label="Notes"
+          label={liveT('srv.notes')}
           multiline
           hint={
             g.platform === 'incus'
-              ? 'Plain text; Incus shows it as the instance’s description.'
-              : 'Plain text; Proxmox shows it on the guest’s summary too.'
+              ? liveT('srv.plainTextIncusShowsItAs')
+              : liveT('srv.plainTextProxmoxShowsItOn')
           }
           onClose={() => setNotes(false)}
         />
@@ -262,12 +278,12 @@ export function Figures({ guest: g, on }: { guest: HostGuestDetail; on: boolean 
     <section className={styles.card} aria-label={t('things.atAGlance')}>
       <div className={cx(styles.kpis, styles.kpis4)}>
         <div className={styles.kpi}>
-          <span>CPU</span>
+          <span>{liveT('srv.cpu')}</span>
           <b>{on ? formatPct1(g.cpuPct) : DASH}</b>
           <span>{g.vcpu ? `${g.vcpu} cores` : DASH}</span>
         </div>
         <div className={styles.kpi}>
-          <span>Memory</span>
+          <span>{liveT('srv.memory')}</span>
           <b>{on ? formatMemPair(g.memoryUsedMb, g.memoryLimitMb) : DASH}</b>
           <span>
             {on && g.memoryUsedMb != null && g.memoryLimitMb
@@ -276,14 +292,14 @@ export function Figures({ guest: g, on }: { guest: HostGuestDetail; on: boolean 
           </span>
         </div>
         <div className={styles.kpi}>
-          <span>Network</span>
+          <span>{liveT('srv.network')}</span>
           <b>{on ? formatNetRate((g.netRxMbps ?? 0) + (g.netTxMbps ?? 0)) : DASH}</b>
           <span>{on ? `disks ${formatDiskRate((g.diskReadMbs ?? 0) + (g.diskWriteMbs ?? 0))}` : DASH}</span>
         </div>
         <div className={styles.kpi}>
-          <span>Up</span>
+          <span>{liveT('srv.up')}</span>
           <b>{on && g.uptimeS != null ? formatDuration(g.uptimeS, uiLocale) : DASH}</b>
-          <span>{on ? 'since its last start' : (g.lastExit ?? 'switched off')}</span>
+          <span>{on ? liveT('srv.sinceItsLastStart') : (g.lastExit ?? liveT('srv.switchedOff'))}</span>
         </div>
       </div>
     </section>
@@ -338,7 +354,7 @@ export function History({
           min={0}
           max={max}
           ticks={Number.isInteger(max / 2) || max < 10 ? [0, max / 2, max] : [0, max]}
-          tickLabel={(v) => formatNum(v)}
+          tickLabel={(v) => formatNum(v, currentLocale())}
           timeTicks={timeTicks(d.timestamps, d.range, timeZone)}
           pointLabel={(i) =>
             formatTooltipTime(d.range, Date.parse(d.timestamps[i] ?? ''), timeZone, currentLocale())
@@ -356,7 +372,7 @@ export function History({
   const ioMax = niceRate(peak(s.disk_read_mbs, s.disk_write_mbs));
   return (
     <Card
-      title="History"
+      title={liveT('srv.history')}
       meta={HOST_RANGE_WORDS[range]}
       link={
         <span style={{ marginLeft: 'auto', maxWidth: '100%' }}>
@@ -364,7 +380,7 @@ export function History({
             options={RANGES}
             value={range}
             onChange={setRange}
-            label="Range"
+            label={liveT('srv.range')}
             size="sm"
             variant="soft"
             className={styles.segWrap}
@@ -386,28 +402,33 @@ export function History({
             formatPct1,
           )}
           {chart(
-            'Memory',
+            liveT('srv.memory'),
             'GB',
-            [{ key: 'mem', label: 'Memory', color: 'var(--chart3)', values: memGb, area: true }],
+            [{ key: 'mem', label: liveT('srv.memory'), color: 'var(--chart3)', values: memGb, area: true }],
             memMax,
-            (v) => `${formatNum(v)} GB`,
+            (v) => `${formatNum(v, currentLocale())} GB`,
           )}
           {chart(
-            'Network',
+            liveT('srv.network'),
             'Mbit/s',
             [
-              { key: 'rx', label: 'In', color: 'var(--chart1)', values: s.net_rx_mbps ?? [] },
-              { key: 'tx', label: 'Out', color: 'var(--chart2)', values: s.net_tx_mbps ?? [] },
+              { key: 'rx', label: liveT('srv.in'), color: 'var(--chart1)', values: s.net_rx_mbps ?? [] },
+              { key: 'tx', label: liveT('srv.out'), color: 'var(--chart2)', values: s.net_tx_mbps ?? [] },
             ],
             netMax,
             formatNetRate,
           )}
           {chart(
-            'Disk I/O',
+            liveT('srv.diskIO'),
             'MB/s',
             [
-              { key: 'rd', label: 'Read', color: 'var(--chart3)', values: s.disk_read_mbs ?? [] },
-              { key: 'wr', label: 'Write', color: 'var(--chart2)', values: s.disk_write_mbs ?? [] },
+              { key: 'rd', label: liveT('srv.read'), color: 'var(--chart3)', values: s.disk_read_mbs ?? [] },
+              {
+                key: 'wr',
+                label: liveT('srv.write'),
+                color: 'var(--chart2)',
+                values: s.disk_write_mbs ?? [],
+              },
             ],
             ioMax,
             formatDiskRate,
@@ -421,7 +442,9 @@ export function History({
 /** “The oldest is 45 days old”, “The oldest is from today”. */
 function oldestText(at: number, now: number): string {
   const days = Math.floor((now - at) / 86_400_000);
-  return days < 1 ? 'The oldest is from today' : `The oldest is ${days === 1 ? 'a day' : `${days} days`} old`;
+  return days < 1
+    ? liveT('srv.theOldestIsFromToday')
+    : liveT('srv.theOldestIsValueOld', { value: days === 1 ? liveT('srv.aDay') : `${days} days` });
 }
 
 interface Fact {
@@ -455,39 +478,47 @@ function Details({
   const { t } = useWebI18n();
   const cfg = ctx?.config;
   const facts: Fact[] = [];
-  if (g.image) facts.push({ id: 'image', k: g.platform === 'docker' ? 'Image' : 'System', v: g.image });
-  facts.push({ id: 'addresses', k: 'Addresses', v: g.addresses?.join(', ') || DASH });
+  if (g.image)
+    facts.push({
+      id: 'image',
+      k: g.platform === 'docker' ? liveT('srv.image') : liveT('srv.system'),
+      v: g.image,
+    });
+  facts.push({ id: 'addresses', k: liveT('srv.addresses'), v: g.addresses?.join(', ') || DASH });
   const disks = (cfg?.disks ?? [])
     .filter((x) => x.media !== 'cdrom' && !x.unused)
     .sort((a, b) => keyOrder(a.key, b.key));
   if (disks.length)
     facts.push({
       id: 'disks',
-      k: disks.length === 1 ? 'Disk' : 'Disks',
+      k: disks.length === 1 ? liveT('srv.disk') : liveT('srv.disks'),
       v: disks.map((x) => `${x.key} ${x.sizeBytes ? formatBytesBinary(x.sizeBytes) : ''}`.trim()).join(' · '),
       sub: [...new Set(disks.map((x) => x.storage).filter(Boolean))].join(', ') || undefined,
     });
-  facts.push({ id: 'node', k: 'Runs on', v: g.node ?? g.serverId });
+  facts.push({ id: 'node', k: liveT('srv.runsOn2'), v: g.node ?? g.serverId });
   if (g.lastBackup) {
     const ok = g.lastBackup.result === 'ok';
     const old = Date.parse(g.lastBackup.at) < now - BACKUP_OLD_DAYS * 86_400_000;
     facts.push({
       id: 'backup',
-      k: 'Last backup',
-      v: `${formatRelativeDay(Date.parse(g.lastBackup.at), now, timeZone, currentLocale())} · ${ok ? 'went fine' : g.lastBackup.result}`,
+      k: liveT('srv.lastBackup'),
+      v: `${formatRelativeDay(Date.parse(g.lastBackup.at), now, timeZone, currentLocale())} · ${ok ? liveT('srv.wentFine') : g.lastBackup.result}`,
       tone: ok ? (old ? 'warn' : 'ok') : 'bad',
     });
-  } else if (g.platform === 'pve') facts.push({ id: 'backup', k: 'Last backup', v: 'None yet' });
+  } else if (g.platform === 'pve')
+    facts.push({ id: 'backup', k: liveT('srv.lastBackup'), v: liveT('srv.noneYet') });
   if (g.platform === 'pve' && (g.backupJob != null || jobNames))
     facts.push({
       id: 'job',
-      k: 'Backup job',
+      k: liveT('srv.backupJob'),
       v:
         jobNames?.length || (!jobNames && g.backupJob)
           ? jobNames?.length
-            ? `Covered by ${jobNames.map((n) => `“${n}”`).join(' and ')}`
-            : 'Covered by a backup plan'
-          : 'In no backup plan',
+            ? liveT('srv.coveredByNames', {
+                names: jobNames.map((n) => `“${n}”`).join(` ${liveT('srv.and')} `),
+              })
+            : liveT('srv.coveredByABackupPlan')
+          : liveT('srv.inNoBackupPlan'),
       tone: jobNames?.length || (!jobNames && g.backupJob) ? undefined : 'warn',
       sub:
         !(jobNames?.length || (!jobNames && g.backupJob)) && onAddToJob ? (
@@ -519,7 +550,7 @@ function Details({
   if (g.snapshots != null)
     facts.push({
       id: 'snapshots',
-      k: 'Snapshots',
+      k: liveT('srv.snapshots'),
       v: String(g.snapshots),
       sub: g.oldestSnapshot ? oldestText(Date.parse(g.oldestSnapshot), now) : undefined,
     });
@@ -527,16 +558,16 @@ function Details({
   if (lock)
     facts.push({
       id: 'lock',
-      k: 'Lock',
+      k: liveT('srv.lock'),
       v: lock,
-      sub: 'Proxmox locked it while a task runs.',
+      sub: liveT('srv.proxmoxLockedIt'),
       tone: 'warn',
     });
   const pending = cfg ? pendingKeys(cfg).length : (g.pendingChanges ?? 0);
   if (pending > 0)
     facts.push({
       id: 'pending',
-      k: 'Waiting for a restart',
+      k: liveT('srv.waitingForRestart'),
       v: ctx ? (
         <button type="button" className={styles.cardLink} style={{ marginLeft: 0 }} onClick={onPending}>
           {pending === 1 ? '1 change' : `${pending} changes`}
@@ -546,14 +577,14 @@ function Details({
       ) : (
         `${pending} changes`
       ),
-      sub: 'They apply at the next restart.',
+      sub: liveT('srv.theyApplyNextRestart'),
       tone: 'warn',
     });
   const ha = cfg?.ha?.state ?? g.haState;
   if (ha)
     facts.push({
       id: 'ha',
-      k: 'High availability',
+      k: liveT('srv.highAvailability'),
       v: ha.charAt(0).toUpperCase() + ha.slice(1),
       sub: cfg?.ha?.status ?? undefined,
     });
@@ -561,28 +592,25 @@ function Details({
     const enabled = cfg ? isOn((cfg.values.agent ?? '').split(',')[0]?.replace(/^enabled=/, '')) : null;
     facts.push({
       id: 'agent',
-      k: 'Guest agent',
+      k: liveT('srv.guestAgent'),
       v:
         g.guestAgent === 'running'
-          ? 'Running'
+          ? liveT('srv.running')
           : g.guestAgent === 'not_running'
-            ? 'Not running'
+            ? liveT('srv.notRunning')
             : enabled === false
-              ? 'Off'
+              ? liveT('srv.off')
               : enabled
-                ? 'On, not reporting'
-                : 'Off',
+                ? liveT('srv.onNotReporting')
+                : liveT('srv.off'),
       tone: g.guestAgent === 'running' ? 'ok' : g.guestAgent === 'not_running' ? 'warn' : undefined,
-      sub:
-        g.guestAgent === 'not_running'
-          ? 'Install qemu-guest-agent inside the VM and start it (apt install qemu-guest-agent). Proxmox then sees its addresses and shuts it down cleanly.'
-          : undefined,
+      sub: g.guestAgent === 'not_running' ? liveT('srv.installGuestAgentHint') : undefined,
     });
   }
   if (g.platform === 'docker' && g.restarts != null)
-    facts.push({ id: 'restarts', k: 'Restarts', v: String(g.restarts) });
+    facts.push({ id: 'restarts', k: liveT('srv.restarts'), v: String(g.restarts) });
   return (
-    <Card title="Details">
+    <Card title={liveT('srv.details')}>
       <div className={styles.rows}>
         {facts.map((f) => (
           <div

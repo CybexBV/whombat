@@ -6,11 +6,9 @@
 import {
   connectProblem,
   minutesLeftText,
-  NEXTCLOUD_WAIT_TEXT,
   nextcloudEnds,
   nextcloudPollStep,
   probeNote,
-  SERVICE_LOGIN_WAIT_TEXT,
   serviceLoginCode,
   serviceLoginEnds,
   serviceLoginPollStep,
@@ -28,6 +26,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
 import { CopyButton } from '../../components/CopyButton';
 import { useToast } from '../../components/Toast';
+import { NEXTCLOUD_WAIT_TEXT, SERVICE_LOGIN_WAIT_TEXT } from '../../i18n/clientWords';
 import k from './Catalog.module.css';
 import { ExternalLink } from './CatalogParts';
 import c from './Connectors.module.css';

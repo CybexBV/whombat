@@ -4,7 +4,7 @@
  * the **“Stay connected”** warning a minute before an idle close (AP-1481) and the **side list** of the server's guests
  * (AP-1483). Buttons are real buttons with names; the menu moves with the arrow keys and gives focus back.
  */
-import { GUEST_STATE_WORDS, guestKindText, guestStateTone } from '@whombat/client/hosts';
+import { guestKindText, guestStateTone } from '@whombat/client/hosts';
 import type { HostGuest } from '@whombat/core/domain';
 import { formatBytes } from '@whombat/core/text';
 import { ChevronDown, Clock, Keyboard } from 'lucide-react';
@@ -13,6 +13,7 @@ import { Button } from '../../../components/Button';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { Modal, ModalTitle } from '../../../components/Modal';
+import { GUEST_STATE_WORDS } from '../../../i18n/clientWords';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { Dot } from '../parts';
 import things from '../Things.module.css';

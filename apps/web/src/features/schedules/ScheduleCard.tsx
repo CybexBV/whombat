@@ -2,8 +2,6 @@ import { scheduleStatusText, scheduleText, scheduleTimeText } from '@whombat/cli
 import {
   type AgentScheduleView,
   describeScheduleWhen,
-  SCHEDULE_COPY,
-  SCHEDULE_STATUS_LABELS,
   type ScheduleCard as ScheduleCardData,
   scheduleActions,
   scheduleCardTitle,
@@ -12,6 +10,7 @@ import {
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { StatusDot } from '../../components/StatusDot';
+import { SCHEDULE_COPY, SCHEDULE_STATUS_LABELS } from '../../i18n/clientWords';
 import { currentLocale } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import cardStyles from '../cards/Card.module.css';

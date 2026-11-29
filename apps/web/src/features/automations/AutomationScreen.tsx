@@ -1,6 +1,4 @@
 import {
-  AUTOMATION_PAGE_TEXT,
-  AUTOMATION_WAITING_TEXT,
   type AutomationPageView,
   automationPage,
   automationRunRows,
@@ -43,6 +41,7 @@ import { ErrorNote, SkeletonRows } from '../../components/ListState';
 import { ScreenPlaceholder } from '../../components/Placeholder';
 import { SectionLabel } from '../../components/SectionLabel';
 import { Toggle } from '../../components/Toggle';
+import { AUTOMATION_PAGE_TEXT, AUTOMATION_WAITING_TEXT } from '../../i18n/clientWords';
 import { useWebI18n } from '../../i18n/provider';
 import { PrincipalAvatar } from '../messaging/PrincipalAvatar';
 import { useBurrowViewer } from '../runs/useBurrowViewer';

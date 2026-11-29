@@ -6,18 +6,12 @@
  * among those that are ready and signed in. `clients` stays the contract's record of what was picked, `codex` included.
  */
 
-import {
-  CLIENT_NAMES,
-  clientOf,
-  clientReady,
-  clientUsable,
-  needsClient,
-  SIGNIN_TEXT,
-} from '@whombat/client/signins';
+import { CLIENT_NAMES, clientOf, clientReady, clientUsable, needsClient } from '@whombat/client/signins';
 import { type AgentProvider, LIVE_PROVIDERS, type LiveProvider } from '@whombat/core/domain';
 import { useEffect, useRef } from 'react';
 import { SectionLabel } from '../../components/SectionLabel';
 import { SegmentedControl } from '../../components/SegmentedControl';
+import { SIGNIN_TEXT } from '../../i18n/clientWords';
 import { useWebI18n } from '../../i18n/provider';
 import styles from './ai.module.css';
 import { ClientRow } from './ClientRow';

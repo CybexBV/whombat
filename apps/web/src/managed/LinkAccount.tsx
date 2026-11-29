@@ -8,8 +8,6 @@
  * containers talk to control; the screens only show what they are given.
  */
 import {
-  ADD_TEXT,
-  BOX_SETUP_TEXT,
   billingRedirectUrl,
   type ControlApi,
   ControlError,
@@ -60,7 +58,7 @@ import { Icon } from '../components/Icon';
 import { Input } from '../components/Input';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { StatusDot } from '../components/StatusDot';
-import { OWN_NAME_TEXT } from '../i18n/clientWords';
+import { ADD_TEXT, BOX_SETUP_TEXT, OWN_NAME_TEXT } from '../i18n/clientWords';
 import styles from './managed.module.css';
 import { OwnNameField } from './OwnNameField';
 import nameStyles from './OwnNameField.module.css';

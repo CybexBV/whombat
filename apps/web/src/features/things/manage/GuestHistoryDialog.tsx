@@ -18,6 +18,7 @@ import { Button } from '../../../components/Button';
 import { TimeChart } from '../../../components/charts';
 import { Modal, ModalDescription, ModalTitle } from '../../../components/Modal';
 import { SegmentedControl } from '../../../components/SegmentedControl';
+import { liveT } from '../../../i18n/live';
 import { currentLocale } from '../../../i18n/provider';
 import { useLocaleWords } from '../../../i18n/words';
 import { Empty, ErrorLine } from '../parts';
@@ -53,18 +54,18 @@ export function GuestHistoryDialog({
   const any = cpu.some((v) => v != null) || mem.some((v) => v != null);
   return (
     <Modal open onOpenChange={(o) => !o && onClose()} width="lg">
-      <ModalTitle className={styles.dialogTitle}>{g.name}’s history</ModalTitle>
+      <ModalTitle className={styles.dialogTitle}>{liveT('srv.nameHistory', { name: g.name })}</ModalTitle>
       <ModalDescription className={styles.dialogBody}>
-        CPU and memory, {HOST_RANGE_WORDS[range].toLowerCase()}.
+        {liveT('srv.cpuAndMemoryRange', { range: HOST_RANGE_WORDS[range].toLowerCase() })}
       </ModalDescription>
       <SegmentedControl
         options={[
-          { value: '24h', label: 'Day' },
-          { value: '7d', label: 'Week' },
+          { value: '24h', label: liveT('srv.day') },
+          { value: '7d', label: liveT('srv.week') },
         ]}
         value={range}
         onChange={setRange}
-        label="Range"
+        label={liveT('srv.range')}
         variant="soft"
       />
       {m.error ? (
@@ -72,34 +73,39 @@ export function GuestHistoryDialog({
       ) : !d ? (
         <div style={{ height: 300 }} aria-busy="true" />
       ) : !any ? (
-        <Empty>Nothing recorded {HOST_RANGE_WORDS[range].toLowerCase()}: it was switched off.</Empty>
+        <Empty>{liveT('srv.nothingRecordedRange', { range: HOST_RANGE_WORDS[range].toLowerCase() })}</Empty>
       ) : (
         <>
           <section aria-label="CPU">
             <h3 className={styles.lbl} style={{ margin: '0 0 6px' }}>
-              CPU
+              {liveT('srv.cpu')}
             </h3>
             <TimeChart
-              label={`${g.name} CPU, ${HOST_RANGE_WORDS[range].toLowerCase()}`}
+              label={liveT('srv.nameCPUWhat', { name: g.name, what: HOST_RANGE_WORDS[range].toLowerCase() })}
               height={130}
               series={[{ key: 'cpu', label: 'CPU', color: 'var(--chart1)', values: cpu, area: true }]}
               min={0}
               max={cpuMax}
               ticks={[0, cpuMax / 2, cpuMax]}
-              tickLabel={(v) => `${formatNum(v)}%`}
+              tickLabel={(v) => `${formatNum(v, currentLocale())}%`}
               timeTicks={ticks}
               pointLabel={point}
               formatValue={formatPct1}
             />
           </section>
-          <section aria-label="Memory">
+          <section aria-label={liveT('srv.memory')}>
             <h3 className={styles.lbl} style={{ margin: '0 0 6px' }}>
-              Memory
+              {liveT('srv.memory')}
             </h3>
             <TimeChart
-              label={`${g.name} memory, ${HOST_RANGE_WORDS[range].toLowerCase()}`}
+              label={liveT('srv.nameMemoryRange', {
+                name: g.name,
+                range: HOST_RANGE_WORDS[range].toLowerCase(),
+              })}
               height={130}
-              series={[{ key: 'mem', label: 'Memory', color: 'var(--chart2)', values: mem, area: true }]}
+              series={[
+                { key: 'mem', label: liveT('srv.memory'), color: 'var(--chart2)', values: mem, area: true },
+              ]}
               min={0}
               max={memMax}
               ticks={[0, Math.round(memMax / 2), memMax]}
@@ -113,7 +119,7 @@ export function GuestHistoryDialog({
       )}
       <div className={styles.dialogActions}>
         <Button variant="primary" onClick={onClose}>
-          Close
+          {liveT('srv.close')}
         </Button>
       </div>
     </Modal>

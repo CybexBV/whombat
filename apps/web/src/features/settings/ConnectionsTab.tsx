@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import { ApiError, IMAP_COPY, InvalidRequestError, imapAvailable, mailAccountLine } from '@whombat/client';
+import { ApiError, InvalidRequestError, imapAvailable, imapCopy, mailAccountLine } from '@whombat/client';
 import {
   useCatalogConnections,
   useCheckConnection,
@@ -28,7 +28,7 @@ import {
   GITHUB_THING_ID,
   type GoogleUserType,
   isAccountPageId,
-  NEW_CLIENT_NEEDS_SECRET_TEXT,
+  newClientNeedsSecretText,
   serviceLabel,
 } from '@whombat/core/domain';
 import { formatAgo } from '@whombat/core/text';
@@ -46,7 +46,8 @@ import { SectionLabel } from '../../components/SectionLabel';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { type DotTone, StatusDot } from '../../components/StatusDot';
 import { useToast } from '../../components/Toast';
-import { useWebI18n, type WebMessageKey } from '../../i18n/provider';
+import { currentLocale, useWebI18n, type WebMessageKey } from '../../i18n/provider';
+import { useLocaleWords } from '../../i18n/words';
 import { AccountKeys } from '../connectors/AccountKeys';
 import {
   availableState,
@@ -548,6 +549,7 @@ function useCatalogOverview(burrow: string): CatalogOverview | undefined {
  * Whombat has Feedback).
  */
 function useConnectionEntries(burrow: string, status: ConnectorsStatus | undefined): ConnectionEntry[] {
+  const IMAP_COPY = useLocaleWords(imapCopy);
   const github = useGitHubStatus({ params: { burrow } });
   const repos = useRepos({ params: { burrow } });
   const feedback = useFeedbackIntegrations({ params: { burrow } }, { retry: false });
@@ -592,7 +594,7 @@ function useConnectionEntries(burrow: string, status: ConnectorsStatus | undefin
             detail: conn.email,
             meta:
               p === 'imap'
-                ? mailAccountLine(conn)
+                ? mailAccountLine(conn, currentLocale())
                 : active
                   ? serviceList(conn.services, p)
                   : REAUTH_TEXT[conn.reauthReason ?? 'revoked'],
@@ -1026,7 +1028,7 @@ function AppForm({ status, audience }: { status: ConnectorsStatus; audience: Goo
     }
     // The saved secret is the old client's (the server checks the whole id; the hint catches most).
     if (!key && app.clientIdHint && clientIdHint(id) !== app.clientIdHint) {
-      setError(NEW_CLIENT_NEEDS_SECRET_TEXT);
+      setError(newClientNeedsSecretText(currentLocale()));
       return;
     }
     setError(null);

@@ -10,8 +10,6 @@ import {
   CLIENT_NAMES,
   modeOf,
   needsClient,
-  SIGNIN_STATES,
-  SIGNIN_TEXT,
   type SignInsList,
   SUBSCRIPTION_MODE,
   signInOf,
@@ -21,6 +19,7 @@ import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } fr
 import { Button } from '../../components/Button';
 import { Input } from '../../components/Input';
 import { type DotTone, StatusDot } from '../../components/StatusDot';
+import { SIGNIN_STATES, SIGNIN_TEXT } from '../../i18n/clientWords';
 import styles from './ai.module.css';
 import { ClaudeSignIn, type ClaudeSignInProps } from './ClaudeSignIn';
 import { DeviceCode } from './DeviceCode';

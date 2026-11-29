@@ -17,7 +17,7 @@ import { api } from '@whombat/core/contracts';
 import { useId, useState } from 'react';
 import { Button } from '../../../components/Button';
 import { Modal, ModalTitle } from '../../../components/Modal';
-import { useWebI18n, type WebTranslator } from '../../../i18n/provider';
+import { currentLocale, useWebI18n, type WebTranslator } from '../../../i18n/provider';
 import { SelectField, TextField } from '../manage/fields';
 import { Card, ConfirmDialog, useChangeRunner } from '../parts';
 import styles from '../Things.module.css';
@@ -148,7 +148,7 @@ function HaDialog({ ctx, onClose }: { ctx: EditCtx; onClose: () => void }) {
   const [step, setStep] = useState<'edit' | 'review'>('edit');
   const [error, setError] = useState<string | null>(null);
   const { send, busy } = useHaChange(ctx);
-  const e = haErrors(f);
+  const e = haErrors(f, currentLocale());
   const rows = haReviewRows(ha, f);
   const bad = !!(e.maxRestart || e.maxRelocate);
   return (

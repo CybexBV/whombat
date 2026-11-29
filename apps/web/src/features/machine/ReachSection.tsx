@@ -7,20 +7,14 @@
  * box before Link shows nothing. Every word is the client's `REACH_TEXT` and `REACH_CHOICE_TEXT`; `linkRowView` decides
  * the Link row.
  */
-import {
-  addressRowView,
-  type LinkRowView,
-  linkRowView,
-  REACH_CHOICE_TEXT,
-  REACH_TEXT,
-  tailscaleRowView,
-} from '@whombat/client/managed';
+import { addressRowView, type LinkRowView, linkRowView, tailscaleRowView } from '@whombat/client/managed';
 import { useId, useState } from 'react';
 import { useAppServices } from '../../app/providers';
 import { Button } from '../../components/Button';
 import { Modal, ModalClose, ModalDescription, ModalTitle } from '../../components/Modal';
 import { SectionLabel } from '../../components/SectionLabel';
 import { StatusDot } from '../../components/StatusDot';
+import { REACH_CHOICE_TEXT, REACH_TEXT } from '../../i18n/clientWords';
 import styles from '../settings/SettingsScreen.module.css';
 import tw from '../settings/ThisWhombat.module.css';
 import m from './Machine.module.css';

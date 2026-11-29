@@ -4,7 +4,6 @@
  * Off). A change saves at once, every other key as it is.
  */
 import {
-  ACCOUNT_TIER_LABELS,
   type AccountKeyRow,
   accountKeyGroups,
   accountKeysText,
@@ -17,6 +16,7 @@ import { useId, useState } from 'react';
 import { SectionLabel } from '../../components/SectionLabel';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { useToast } from '../../components/Toast';
+import { ACCOUNT_TIER_LABELS } from '../../i18n/clientWords';
 import styles from '../settings/SettingsScreen.module.css';
 import k from './Catalog.module.css';
 import c from './Connectors.module.css';

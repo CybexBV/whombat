@@ -13,7 +13,6 @@
  */
 
 import {
-  COMMUNITY_TEXT,
   claimSecretOfPath,
   claimSecretOfTyped,
   createRegistry,
@@ -21,10 +20,8 @@ import {
   isCommunity,
   joinWithBoxPasskey,
   type KnownAppliance,
-  LINK_TEXT,
   type LocalLinkParts,
   linkErrorText,
-  OWN_ADDRESS_TEXT,
   type OwnClaimPrefill,
   type OwnClaimProbe,
   ownAddressText,
@@ -52,6 +49,7 @@ import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from
 import { AuthLayout } from '../app/auth/AuthLayout';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
+import { COMMUNITY_TEXT, LINK_TEXT, OWN_ADDRESS_TEXT } from '../i18n/clientWords';
 import { COPY } from '../i18n/managed';
 import { useWebI18n, WebI18nProvider } from '../i18n/provider';
 import { ApplianceApp } from './ApplianceApp';

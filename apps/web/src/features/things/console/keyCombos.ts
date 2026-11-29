@@ -29,7 +29,7 @@ const RIGHT: ComboKey = { keysym: 0xff53, code: 'ArrowRight' };
 
 /** F1…F12: keysyms 0xffbe…0xffc9. */
 export function fkey(n: number): ComboKey {
-  if (!Number.isInteger(n) || n < 1 || n > 12) throw new RangeError(`no F${n} key`);
+  if (!Number.isInteger(n) || n < 1 || n > 12) throw new RangeError(liveT('srv.noFNKey', { n }));
   return { keysym: 0xffbe + n - 1, code: `F${n}` };
 }
 

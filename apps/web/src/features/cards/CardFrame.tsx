@@ -1,14 +1,10 @@
-import {
-  CARD_FRAME_WORDS,
-  type CardFrame as CardFrameData,
-  type CardMark,
-  MOVED_CARD_WORDS,
-} from '@whombat/client';
+import type { CardFrame as CardFrameData, CardMark } from '@whombat/client';
 import { formatClock } from '@whombat/core';
 import { ArrowUpRight, Check, ChevronDown } from 'lucide-react';
 import { type ReactNode, useId, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { CARD_FRAME_WORDS, MOVED_CARD_WORDS } from '../../i18n/clientWords';
 import { RichText } from '../messaging/RichText';
 import styles from './Card.module.css';
 import f from './CardFrame.module.css';

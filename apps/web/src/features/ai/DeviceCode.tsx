@@ -13,7 +13,6 @@ import {
   GITHUB_SIGNIN_TEXT,
   githubSignInUrl,
   linkHost,
-  SIGNIN_TEXT,
   timeLeft,
 } from '@whombat/client/signins';
 import type { ProviderLogin } from '@whombat/core/domain';
@@ -22,6 +21,7 @@ import { Button, ButtonLink } from '../../components/Button';
 import { CopyButton } from '../../components/CopyButton';
 import { Icon } from '../../components/Icon';
 import { StatusDot } from '../../components/StatusDot';
+import { SIGNIN_TEXT } from '../../i18n/clientWords';
 import styles from './ai.module.css';
 import { focusIfFree, Step, Steps } from './Steps';
 import { must } from './useAi';

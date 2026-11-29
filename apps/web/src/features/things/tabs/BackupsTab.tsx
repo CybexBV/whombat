@@ -7,7 +7,8 @@
 import { DASH, detailGuests, formatGb, formatNum, formatRelativeDay } from '@whombat/client/hosts';
 import { useHostManageRead } from '@whombat/client/hosts/react';
 import type { HostBackupVolume } from '@whombat/core/domain';
-import { useWebI18n } from '../../../i18n/provider';
+import { liveT } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { BackupJobsCard } from '../manage/BackupJobs';
 import { BackupTable } from '../manage/BackupTable';
 import { Card, Empty, ErrorLine, StateCell } from '../parts';
@@ -25,8 +26,8 @@ export function BackupsTab({ burrow, serverId, detail, timeZone }: TabProps) {
   const now = Date.parse(detail.asOf);
   if (!pve)
     return (
-      <Card title="Backups">
-        <Empty>Whombat backs up Proxmox guests; this server’s own backups aren’t visible here.</Empty>
+      <Card title={liveT('srv.backups')}>
+        <Empty>{liveT('srv.whombatBacksUpProxmoxGuestsThis')}</Empty>
       </Card>
     );
   const job = backups?.lastJob ?? null;
@@ -41,7 +42,10 @@ export function BackupsTab({ burrow, serverId, detail, timeZone }: TabProps) {
       {manage ? (
         <BackupJobsCard burrow={burrow} serverId={serverId} detail={detail} timeZone={timeZone} />
       ) : null}
-      <Card title={manage ? 'Last job run' : 'Backup job'} meta={job ? job.schedule : undefined}>
+      <Card
+        title={manage ? liveT('srv.lastJobRun') : liveT('srv.backupJob')}
+        meta={job ? job.schedule : undefined}
+      >
         {job ? (
           <div className={styles.facts2}>
             <Fact
@@ -50,21 +54,25 @@ export function BackupsTab({ burrow, serverId, detail, timeZone }: TabProps) {
             >
               <StateCell
                 tone={job.result === 'ok' ? 'ok' : job.result === 'warning' ? 'warn' : 'bad'}
-                text={job.result === 'ok' ? 'went fine' : job.result}
+                text={job.result === 'ok' ? liveT('srv.wentFine') : job.result}
               />
             </Fact>
             <Fact
-              label="Guests"
+              label={liveT('srv.guests')}
               value={`${job.guestsOk} of ${job.guestsTotal}`}
-              note={job.warnings ? `${job.warnings} warnings` : 'backed up'}
+              note={job.warnings ? `${job.warnings} warnings` : liveT('srv.backedUp')}
             />
             <Fact
-              label="Written"
+              label={liveT('srv.written')}
               value={formatGb(job.writtenGb)}
-              note={job.dedupRatio != null ? `${formatNum(job.dedupRatio)}× smaller` : undefined}
+              note={
+                job.dedupRatio != null
+                  ? liveT('srv.nSmaller', { n: formatNum(job.dedupRatio, currentLocale()) })
+                  : undefined
+              }
             />
             <Fact
-              label="Took"
+              label={liveT('srv.took')}
               value={`${job.durationMin} min`}
               note={job.avgDurationMinWeek != null ? `usually ${job.avgDurationMinWeek} min` : undefined}
             />
@@ -82,9 +90,12 @@ export function BackupsTab({ burrow, serverId, detail, timeZone }: TabProps) {
           <Empty>{t('things.noBackupPlan')}</Empty>
         )}
       </Card>
-      <Card title="Backups" meta={items.length ? `${items.length} on its storages` : undefined}>
+      <Card
+        title={liveT('srv.backups')}
+        meta={items.length ? liveT('srv.countOnItsStorages', { n: items.length }) : undefined}
+      >
         {!manage ? (
-          <Empty>Changing guests is switched off for this server, so its backups aren’t listed.</Empty>
+          <Empty>{liveT('srv.changingGuestsIsSwitchedOffFor2')}</Empty>
         ) : list.error ? (
           <ErrorLine error={list.error} onRetry={() => void list.refetch()} />
         ) : items.length ? (
@@ -97,7 +108,7 @@ export function BackupsTab({ burrow, serverId, detail, timeZone }: TabProps) {
             timeZone={timeZone}
           />
         ) : (
-          <Empty>{list.isLoading ? 'Looking…' : 'No backups on this server’s storages.'}</Empty>
+          <Empty>{list.isLoading ? liveT('srv.looking') : liveT('srv.noBackupsOnThisServersStorages')}</Empty>
         )}
       </Card>
     </>

@@ -12,6 +12,7 @@ import { type RefObject, useLayoutEffect, useMemo, useRef, useState } from 'reac
 import { TimeChart } from '../../../components/charts';
 import { AXIS_CHAR_WIDTH } from '../../../components/charts/fitTimeTicks';
 import { cx } from '../../../components/cx';
+import { liveT } from '../../../i18n/live';
 import things from '../Things.module.css';
 import { type ChartModel, type ChartPanel, chartModel } from './chartModel';
 import styles from './Dashboard.module.css';
@@ -115,7 +116,7 @@ export function ChartPlot({
     <div ref={boxRef} className={cx(styles.plotBox, className)}>
       <div className={styles.plotFill}>
         {model.empty ? (
-          <p className={styles.plotEmpty}>Nothing read in {rangeWords} yet.</p>
+          <p className={styles.plotEmpty}>{liveT('srv.nothingReadInRangeYet', { range: rangeWords })}</p>
         ) : (
           <>
             <TimeChart

@@ -4,18 +4,27 @@
  * skipped, three at a time, and the one toast at the end. Pure; the web's bar runs it.
  */
 import type { HostGuest, HostGuestAction } from '@whombat/core/domain';
-import { plural } from './format';
+import { interpolate } from '@whombat/core/i18n';
+import { clientTree } from '../i18n/catalog';
+import { HOSTS_CHECKS_WORDS } from '../i18n/messages/connectionsHosts/hostChecks';
 import { powerActions } from './model';
 
 export type BulkKind = 'start' | 'shutdown' | 'reboot' | 'stop';
 export const BULK_KINDS: readonly BulkKind[] = ['start', 'shutdown', 'reboot', 'stop'];
 
-export const BULK_WORDS: Record<BulkKind, { label: string; none: string }> = {
-  start: { label: 'Start', none: 'None of them is switched off.' },
-  shutdown: { label: 'Shut down', none: 'None of them is running.' },
-  reboot: { label: 'Restart', none: 'None of them is running.' },
-  stop: { label: 'Stop…', none: 'None of them is running.' },
-};
+const bulkWordsOf = (locale?: string | null) => clientTree(locale, HOSTS_CHECKS_WORDS).bulk;
+
+export function bulkWords(locale?: string | null): Record<BulkKind, { label: string; none: string }> {
+  const w = bulkWordsOf(locale);
+  return {
+    start: { label: w.start, none: w.noneOff },
+    shutdown: { label: w.shutdown, none: w.noneRunning },
+    reboot: { label: w.reboot, none: w.noneRunning },
+    stop: { label: w.stop, none: w.noneRunning },
+  };
+}
+
+export const BULK_WORDS: Record<BulkKind, { label: string; none: string }> = bulkWords('en');
 
 type G = Pick<HostGuest, 'platform' | 'kind' | 'state' | 'name'>;
 
@@ -60,36 +69,34 @@ export function bulkPlan(kind: BulkKind, items: readonly BulkGuest[]): BulkPlan 
 /** Everything but Start is asked first, with the guests' names. */
 export const bulkConfirms = (kind: BulkKind): boolean => kind !== 'start';
 
-export function bulkQuestion(kind: BulkKind, n: number): { title: string; body: string; action: string } {
-  const guests = plural(n, 'guest');
+export function bulkQuestion(
+  kind: BulkKind,
+  n: number,
+  locale?: string | null,
+): { title: string; body: string; action: string } {
+  const w = bulkWordsOf(locale);
+  const guests = w.guests(n);
   switch (kind) {
     case 'shutdown':
       return {
-        title: `Shut down ${guests}?`,
-        body: `${n === 1 ? 'It closes' : 'Each one closes'} its programs first. Open consoles close.`,
-        action: `Shut down ${guests}`,
+        title: interpolate(w.shutdownTitle, { guests }),
+        body: w.shutdownBody(n),
+        action: interpolate(w.shutdownAction, { guests }),
       };
     case 'reboot':
       return {
-        title: `Restart ${guests}?`,
-        body: `${n === 1 ? 'It’s' : 'Each one is'} down for a moment while it restarts.`,
-        action: `Restart ${guests}`,
+        title: interpolate(w.rebootTitle, { guests }),
+        body: w.rebootBody(n),
+        action: interpolate(w.rebootAction, { guests }),
       };
     default:
       return {
-        title: `Stop ${guests}?`,
-        body: `${n === 1 ? 'It’s' : 'Each one is'} switched off at once, like pulling the plug: anything unsaved is lost.`,
-        action: `Stop ${guests}`,
+        title: interpolate(w.stopTitle, { guests }),
+        body: w.stopBody(n),
+        action: interpolate(w.stopAction, { guests }),
       };
   }
 }
-
-const STARTED: Record<BulkKind, string> = {
-  start: 'Starting',
-  shutdown: 'Shutting down',
-  reboot: 'Restarting',
-  stop: 'Stopping',
-};
 
 /**
  * The one toast after a bulk command: “Restarting 3 guests.”, or how many went and which didn't, with why
@@ -99,15 +106,17 @@ export function bulkDoneText(
   kind: BulkKind,
   total: number,
   failed: readonly { name: string; message: string }[],
+  locale?: string | null,
 ): string {
-  if (!failed.length) return `${STARTED[kind]} ${plural(total, 'guest')}.`;
+  const w = bulkWordsOf(locale);
+  if (!failed.length) return w.startedAll[kind](total);
   const not = failed
     .slice(0, 3)
     .map((f) => (f.message ? `${f.name}: ${f.message.replace(/\.$/, '')}` : f.name))
     .join('; ');
-  const more = failed.length > 3 ? ` and ${failed.length - 3} more` : '';
-  if (failed.length === total) return `Nothing happened. Not ${not}${more}.`;
-  return `${STARTED[kind]} ${total - failed.length} of ${plural(total, 'guest')}. Not ${not}${more}.`;
+  const more = failed.length > 3 ? interpolate(w.more, { n: failed.length - 3 }) : '';
+  if (failed.length === total) return interpolate(w.nothing, { not, more });
+  return w.startedSome[kind](total, { ok: total - failed.length }) + interpolate(w.not, { not, more });
 }
 
 /** Run `fn` over `items`, at most `limit` at a time, in order. */

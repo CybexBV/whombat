@@ -6,11 +6,10 @@ import {
   hubRefusalWords,
   hubResultMeta,
   hubUnreachableWords,
-  SKILL_HUB_FILTERS,
-  SKILL_HUB_TEXT,
   type SkillHubFilter,
   type SkillHubResult,
   skillErrorCode,
+  skillHubFilters,
 } from '@whombat/client/skill-library';
 import {
   useSkillHubInstall,
@@ -29,6 +28,8 @@ import { SkeletonRows } from '../../components/ListState';
 import { Modal, ModalTitle } from '../../components/Modal';
 import { SectionLabel } from '../../components/SectionLabel';
 import { useToast } from '../../components/Toast';
+import { SKILL_HUB_TEXT } from '../../i18n/clientWords';
+import { currentLocale } from '../../i18n/provider';
 import { RichText } from '../messaging/RichText';
 import styles from './Skills.module.css';
 
@@ -173,7 +174,7 @@ function HubBrowse({
         />
         {/* biome-ignore lint/a11y/useSemanticElements: a row of toggle buttons, not a form's fieldset */}
         <div className={styles.chips} role="group" aria-label={A.sources}>
-          {SKILL_HUB_FILTERS.map((f) => (
+          {skillHubFilters(currentLocale()).map((f) => (
             <Chip
               key={f.value}
               className={styles.chip}
