@@ -8,7 +8,6 @@
 import {
   agentNowFor,
   autocorrectComposerMention,
-  cardFrameWords,
   clientTranslator,
   handoffWords,
   isAutomationPrincipal,
@@ -27,7 +26,7 @@ import {
 } from '@whombat/client';
 import type { AgentNowEntry } from '@whombat/client/query';
 import type { DigestCard, DigestItem, MentionTarget, Principal, Receipt } from '@whombat/core';
-import { formatDigestLabel, formatDuration, turnStopLabel, typingLabel } from '@whombat/core';
+import { formatDigestLabel, turnStopLabel, typingLabel } from '@whombat/core';
 import { type ReactNode, useContext, useEffect, useId, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
@@ -52,11 +51,10 @@ import {
   lastReplyText,
   type RunCardModel,
   type RunLineModel,
-  type RunSettledModel,
 } from '../data/messages';
 import { type ThreadWorkView, thinkingLabels } from '../data/working';
 import { mobileTranslator, useI18n, useMobileT } from '../i18n';
-import { nextElapsedTick, RUN_SECONDS_BELOW_MS } from '../lib/elapsed';
+import { nextElapsedTick } from '../lib/elapsed';
 import { pulseRange } from '../lib/pulse';
 import { useOpenUrl } from '../navigation/hooks';
 import { ComposerLineContext, GlassBarRoomContext } from '../navigation/panes';
@@ -66,7 +64,7 @@ import { textMetrics } from '../theme/type';
 import { useComposerVoice, type VoiceSource } from '../voice/useComposerVoice';
 import { MicButton, VoiceBar } from '../voice/VoiceBar';
 import { type AddChoice, AddSheet, UploadChips } from './attachments';
-import { CardMarkGlyph, SummaryFrame } from './cardFrame';
+import { SummaryFrame } from './cardFrame';
 import { HandoffMinutesText, T3Tile } from './handoff';
 import { haptic } from './haptics';
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronUp, GitBranch, Plus } from './icons';
@@ -1194,7 +1192,7 @@ export function RunChipsView({ chips }: { chips: RunChips }) {
 }
 
 /** What TalkBack reads for the chips: “PR #3, 12 added, 8 removed”. */
-function chipsLabel(chips: RunChips | null | undefined, locale?: string | null): string | null {
+export function chipsLabel(chips: RunChips | null | undefined, locale?: string | null): string | null {
   const tr = mobileTranslator(locale);
   if (!chips) return null;
   const [add, del] = chips.diff?.split(' ') ?? [];
@@ -1452,112 +1450,6 @@ export function useElapsedClock(clock: () => number, startedAt: string, secondsB
     return () => clearTimeout(timer);
   });
   return nowMs;
-}
-
-/**
- * A live run that changed something (docs/decisions/card-settle.md AP-733): the compact live card — its title, the 6dp
- * bar, `Now: …` and how long it has run (ticking), its PR and diff chips, “Watch ›” to the run, and a control that opens
- * the full card in place.
- */
-export function LiveRunCardView({
-  run,
-  clock,
-  onWatch,
-  onOpen,
-}: {
-  run: RunSettledModel;
-  /** The app clock (ms). */
-  clock: () => number;
-  /** Opens the run; without it (a member's card) there is no “Watch ›”. */
-  onWatch?: () => void;
-  onOpen: () => void;
-}) {
-  const { rawLocale } = useI18n();
-  const cardFrameWordsHere = cardFrameWords(rawLocale);
-
-  const { t: tMobile } = useMobileT();
-  const theme = useTheme();
-  const nowMs = useElapsedClock(clock, run.startedAt, RUN_SECONDS_BELOW_MS);
-  const elapsed = formatDuration(Math.max(0, nowMs - new Date(run.startedAt).getTime()), rawLocale);
-  return (
-    <View
-      style={{
-        alignSelf: 'stretch',
-        gap: 6,
-        borderRadius: 16,
-        borderWidth: 1,
-        borderColor: theme.colors.line,
-        backgroundColor: theme.colors.sf,
-        paddingTop: 12,
-        paddingBottom: 2,
-        paddingHorizontal: 14,
-      }}
-    >
-      <View
-        accessible
-        accessibilityLabel={[
-          run.title,
-          run.now,
-          tMobile('screens2.chat.soFar', { elapsed }),
-          chipsLabel(run.chips, rawLocale),
-        ]
-          .filter(Boolean)
-          .join(', ')}
-        style={{ gap: 6 }}
-      >
-        {/* The cards' status line (docs/decisions/chat-threads-cards.md), how long it has run at its end. */}
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <CardMarkGlyph mark="working" />
-          <Text size={12.5} weight={500} color={theme.colors.ink2} style={{ flex: 1 }}>
-            {cardFrameWordsHere.marks.working}
-            <Text size={12.5} color={theme.colors.mut}>{` · ${cardFrameWordsHere.kinds.run}`}</Text>
-          </Text>
-          <Text size={12} weight={500} mono color={theme.colors.mut}>
-            {elapsed}
-          </Text>
-        </View>
-        <Text size={15.5} weight={600} numberOfLines={2}>
-          {run.title}
-        </Text>
-        <RunProgressBar progress={run.progress} height={6} style={{ marginVertical: 2 }} />
-        {run.now ? (
-          <Text size={13.5} lh={1.4} color={theme.colors.ink2} numberOfLines={1}>
-            {run.now}
-          </Text>
-        ) : null}
-      </View>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, marginTop: -4 }}>
-        <View style={{ flex: 1 }}>
-          <RunChipsView chips={run.chips} />
-        </View>
-        {onWatch ? (
-          <Touchable
-            onPress={onWatch}
-            feedback="wash"
-            accessibilityRole="link"
-            accessibilityLabel={tMobile('screens2.chat.watchRun', { title: run.title })}
-            ringRadius={10}
-            style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }}
-          >
-            <Text size={13.5} weight={500} color={theme.colors.brand}>
-              {run.link}
-            </Text>
-          </Touchable>
-        ) : null}
-        <Touchable
-          onPress={onOpen}
-          feedback="wash"
-          accessibilityRole="button"
-          accessibilityLabel={tMobile('ui.show-card')}
-          accessibilityState={{ expanded: false }}
-          ringRadius={12}
-          style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginRight: -12 }}
-        >
-          <ChevronDown size={18} color={theme.colors.mut} strokeWidth={2} />
-        </Touchable>
-      </View>
-    </View>
-  );
 }
 
 // Up and back down in 1.2 s, each half eased as `Animated.timing` eases by default; the middle dot the other way round.

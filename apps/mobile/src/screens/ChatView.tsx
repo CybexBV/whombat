@@ -87,7 +87,6 @@ import {
   canAskForMore,
   conversationLink,
   type Message,
-  memberWakesAssistant,
   replySuggestions,
   suggestionMessage,
   type ThreadView,
@@ -142,7 +141,6 @@ import { preparePhotos } from '../data/photoUpload';
 import { pullRequestTarget } from '../data/pullRequest';
 import { quickReactions } from '../data/reactions';
 import { readHere } from '../data/readHere';
-import { useRole } from '../data/role';
 import { createRowMenus } from '../data/rowMenus';
 import { movedCardLinks, threadMessages, threadQuery } from '../data/threadPages';
 import { settleOffer, withoutSettledItems } from '../data/threadSettle';
@@ -1331,8 +1329,6 @@ export function ChatView({
   const branchRooms = bootstrap.sidebar.branchRooms;
   const earlierRow: MessageRowProps['earlier'] = threadView.more ? (loadingOlder ? 'busy' : 'idle') : 'none';
   const moreBusy = more.isPending;
-  // “More detail” wakes the assistant: a member who may only talk can't ask it.
-  const mayAskMore = memberWakesAssistant(useRole().access);
   const sendBusy = send.isPending;
   // Each row's menu, iOS's menu and swipe, kept per message while what decides them is the same.
   const rowMenus = useMemo(() => createRowMenus(!!NativeMenuView), []);
@@ -1341,7 +1337,7 @@ export function ChatView({
       const message = byId.get(item.id);
       const author = people.get(item.authorId);
       const failed = item.turnFailed;
-      const offersMore = mayAskMore && !!message && canAskForMore(message, author, decider);
+      const offersMore = !!message && canAskForMore(message, author, decider);
       const runNumber = item.card?.runLine?.runNumber ?? item.card?.run?.runNumber ?? null;
       const prNumber = item.card?.run?.prNumber ?? null;
       const quickHere = quick && item.id === quick.messageId ? quick.suggestions : null;
@@ -1437,7 +1433,6 @@ export function ChatView({
       beside,
       openCards,
       quick,
-      mayAskMore,
       moreBusy,
       sendBusy,
       retryingDispatch,

@@ -55,8 +55,11 @@ const FILES: Record<string, number> = {
   // + a report's row (report-rows.md RR-02): its 44dp Details. − the `@` list's rows and the “To Banjo” chip's × (one
   // agent, AP-4982). + Stop on the thinking line and “Load earlier replies” under a thread's root, both 44dp (MX-09).
   // + the 44dp link under a message whose card moved down the thread (card-moves.md CM-07).
-  // + the folded line of a card as it was and its “Newest” link, 44dp each (card-moves.md CM-10).
-  'src/ui/chat.tsx': 25,
+  // + the folded line of a card as it was and its “Newest” link, 44dp each (card-moves.md CM-10). − the live run card,
+  // in ui/liveRunCard.tsx.
+  'src/ui/chat.tsx': 23,
+  // The live run card's “Watch ›” and its open control, 44dp each.
+  'src/ui/liveRunCard.tsx': 2,
   // The 56dp round New chat button over Chat's and Feedback's lists (chat-inbox-phone.md AP-9380).
   'src/ui/newChatButton.tsx': 1,
   'src/ui/guide.tsx': 5,

@@ -20,7 +20,7 @@ import {
   subscribeReplyFold,
   wordsUnderCard,
 } from '@whombat/client';
-import type { Message, Principal, Receipt } from '@whombat/core';
+import { type Message, memberWakesAssistant, type Principal, type Receipt } from '@whombat/core';
 import {
   Children,
   memo,
@@ -48,7 +48,7 @@ import {
   unreadMarkerText,
 } from '../data/messages';
 import type { NativeMenuSpec } from '../data/nativeMenu';
-import { useIsOwner, useOwnerName } from '../data/role';
+import { useIsOwner, useOwnerName, useRole } from '../data/role';
 import { loadEarlierReplies, type MovedCardLink, THREAD_PAGE_SIZE } from '../data/threadPages';
 import { settleCopy } from '../data/threadSettle';
 import type { MessageFileActions } from '../data/useFiles';
@@ -66,7 +66,6 @@ import {
   DigestCardView,
   EarlierCardView,
   HideCardButton,
-  LiveRunCardView,
   LoadEarlierRow,
   MessageBody,
   MovedCardLinkView,
@@ -86,6 +85,7 @@ import { Check, Ellipsis, Undo2 } from '../ui/icons';
 import { CHAT_GUTTER, CHAT_ROW_GAP } from '../ui/insets';
 import { RowIdContext } from '../ui/inView';
 import { JobResultMessage } from '../ui/jobResult';
+import { LiveRunCardView } from '../ui/liveRunCard';
 import { LookPlanCard } from '../ui/lookPlanCard';
 import {
   EditedMark,
@@ -280,6 +280,8 @@ export const MessageRow = memo(function MessageRow({
   // cancels a watch: a member sees what happened and who it waits for, and no buttons.
   const owner = useIsOwner();
   const ownerName = useOwnerName();
+  // “More detail” wakes the assistant: a member who may only talk can't ask it.
+  const mayAskMore = memberWakesAssistant(useRole().access);
   const findMyWatchWordsHere = findMyWatchWords(rawLocale);
   const settleCopyHere = useMemo(() => settleCopy(rawLocale), [rawLocale]);
   // “just now” for its first minute, then its time: the row follows the clock only until then.
@@ -665,7 +667,7 @@ export const MessageRow = memo(function MessageRow({
         />
       ) : null}
       {settledCard()}
-      {offersMore ? (
+      {offersMore && mayAskMore ? (
         <QuickReplies
           suggestions={[tMobile('screens2.message.moreDetail')]}
           onPick={() => on.askMore(id)}
