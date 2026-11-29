@@ -163,7 +163,7 @@ export interface MoveDialogProps {
  * typed in (`Drawings/2024`, made on the way; an existing folder's spelling is taken over).
  */
 export function MoveDialog({ file, entries, places, onClose, onMove }: MoveDialogProps) {
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   const id = useId();
   const [picked, setPicked] = useState<string>('');
   const [typed, setTyped] = useState('');
@@ -230,7 +230,7 @@ export function MoveDialog({ file, entries, places, onClose, onMove }: MoveDialo
       </div>
       <div className={styles.field}>
         <SectionLabel as="label" htmlFor={id}>
-          OR A NEW FOLDER
+          {t('files.orNewFolder')}
         </SectionLabel>
         <Input
           id={id}

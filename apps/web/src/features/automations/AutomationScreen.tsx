@@ -43,6 +43,7 @@ import { ErrorNote, SkeletonRows } from '../../components/ListState';
 import { ScreenPlaceholder } from '../../components/Placeholder';
 import { SectionLabel } from '../../components/SectionLabel';
 import { Toggle } from '../../components/Toggle';
+import { useWebI18n } from '../../i18n/provider';
 import { PrincipalAvatar } from '../messaging/PrincipalAvatar';
 import { useBurrowViewer } from '../runs/useBurrowViewer';
 import { follow, RunBars, StateDot } from './AutomationRow';
@@ -64,6 +65,7 @@ export interface AutomationScreenProps {
  * limits and its recent runs; what the agent is asked, folded; Delete. It changes only by talking to the agent.
  */
 export function AutomationScreen({ burrow, id }: AutomationScreenProps) {
+  const { t } = useWebI18n();
   const { data, error, isPending, refetch } = useAutomation({ params: { burrow, id } });
   const navigate = useNavigateHref();
   if (!data) {
@@ -90,7 +92,7 @@ export function AutomationScreen({ burrow, id }: AutomationScreenProps) {
       >
         {notFound ? (
           <Button variant="secondary" size="sm" onClick={() => navigate(automationPaths.list())}>
-            All automations
+            {t('automations.all')}
           </Button>
         ) : (
           <Button
@@ -108,6 +110,7 @@ export function AutomationScreen({ burrow, id }: AutomationScreenProps) {
 }
 
 function AutomationPage({ burrow, detail }: { burrow: string; detail: AutomationDetail }) {
+  const { t } = useWebI18n();
   const { automation } = detail;
   const navigate = useNavigateHref();
   const viewer = useBurrowViewer(burrow);
@@ -148,10 +151,10 @@ function AutomationPage({ burrow, detail }: { burrow: string; detail: Automation
       <div className={styles.scroll} data-screen="automation">
         <div className={cx(styles.page, styles.pageContainer)}>
           {head}
-          <p className={styles.note}>This automation was deleted.</p>
+          <p className={styles.note}>{t('automations.deleted')}</p>
           <div className={styles.actions}>
             <Button variant="secondary" onClick={() => navigate(automationPaths.list())}>
-              All automations
+              {t('automations.all')}
             </Button>
           </div>
         </div>
@@ -193,7 +196,7 @@ function AutomationPage({ burrow, detail }: { burrow: string; detail: Automation
                 title={page.talkHint}
                 onClick={() => talk.open(automation)}
               >
-                Talk about it
+                {t('common.talkAboutIt')}
               </Button>
             </div>
             <section className={styles.section} aria-labelledby="automation-happens">

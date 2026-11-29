@@ -25,7 +25,7 @@ import styles from './ShellLayout.module.css';
  * AIG-07, AIG-16; AP-1126): its turns need nobody's sign-in.
  */
 export function AgentsBlockedNotice({ burrow, onSettings }: { burrow: string; onSettings: boolean }) {
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   const { managed } = useAppServices();
   // Read at mount and on `agent.updated`; polled only while a notice shows (web-efficiency.md WE-06).
   const { data: status } = useAgentSetupStatus(burrow);
@@ -62,7 +62,7 @@ export function AgentsBlockedNotice({ burrow, onSettings }: { burrow: string; on
           hash="clients"
           className={styles.noticeLink}
         >
-          Set up AI provider
+          {t('shell.setUpAiProvider')}
         </Link>
       </div>
     );

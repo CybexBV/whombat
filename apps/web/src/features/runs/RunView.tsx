@@ -15,7 +15,7 @@ import { type MouseEvent, type ReactNode, useId, useState } from 'react';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { SectionLabel } from '../../components/SectionLabel';
-import { currentLocale } from '../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../i18n/provider';
 import styles from './RunView.module.css';
 import {
   type RunNotice,
@@ -85,6 +85,7 @@ export function RunView({
   pending = null,
   activity = null,
 }: RunViewProps) {
+  const { t, tx } = useWebI18n();
   const titleId = useId();
   const [confirmTakeOver, setConfirmTakeOver] = useState(false);
   const dot = runDot(run.status);
@@ -120,8 +121,11 @@ export function RunView({
               {run.title}
             </h1>
             <span className={styles.sub}>
-              Asked by <span className={styles.asker}>{askedBy}</span> in {where} · working in{' '}
-              <span className={styles.branch}>{run.branch}</span>
+              {tx('runs.askedBy', {
+                asker: <span className={styles.asker}>{askedBy}</span>,
+                where,
+                branch: <span className={styles.branch}>{run.branch}</span>,
+              })}
             </span>
           </div>
           <div className={styles.actions}>
@@ -133,7 +137,7 @@ export function RunView({
                   onNavigate ? onNavigate(branchRoomHref) : window.location.assign(branchRoomHref)
                 }
               >
-                Branch room
+                {t('cards.branchRoom')}
               </Button>
             )}
             {controls.toggle && (
@@ -155,7 +159,7 @@ export function RunView({
                 aria-busy={pending === 'retry' || undefined}
                 onClick={() => onAction?.('retry')}
               >
-                Try again
+                {t('common.tryAgain')}
               </Button>
             )}
             {controls.takeOver && (
@@ -166,7 +170,7 @@ export function RunView({
                 aria-busy={pending === 'take_over' || undefined}
                 onClick={() => setConfirmTakeOver(true)}
               >
-                Take over
+                {t('runs.takeOver')}
               </Button>
             )}
           </div>
@@ -203,14 +207,14 @@ export function RunView({
           </div>
           <div className={cx(styles.column, styles.logColumn)}>
             <div className={styles.logHead}>
-              <SectionLabel as="h2">LIVE LOG</SectionLabel>
+              <SectionLabel as="h2">{t('runs.liveLog')}</SectionLabel>
               {tests && (
                 <span className={styles.tests} data-tone={tests.tone} data-testid="run-tests">
                   {tests.text}
                 </span>
               )}
             </div>
-            <div className={styles.log} role="log" aria-label="Live log" aria-live="polite">
+            <div className={styles.log} role="log" aria-label={t('runs.liveLogLabel')} aria-live="polite">
               {lines.map((l) => (
                 <div key={l.seq} className={styles.logLine}>
                   <span className={styles.logAt}>{l.at}</span>
@@ -247,7 +251,7 @@ export function RunView({
             </ul>
           </Card>
           <Card
-            title="Files touched"
+            title={t('runs.filesTouched')}
             files
             meta={
               <>

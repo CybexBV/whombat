@@ -12,20 +12,21 @@ import {
   deployLine,
   shortSha,
 } from '@whombat/core';
+import { liveText } from '../../i18n/live';
 
-export const DEPLOYS_TEXT = {
-  title: 'Deploys',
-  subtitle: 'What runs where: every deploy your agent and deploy jobs recorded, the live version first.',
-  environments: 'ENVIRONMENTS',
-  history: 'HISTORY',
-  empty: 'No deploys recorded yet. Your agent records every deploy it does, and it shows here.',
-  emptyFilter: 'No deploys of this environment yet.',
-  loadFailed: 'Couldn’t load the deploys. Try again in a moment.',
-  loadMore: 'Load more',
-  all: 'All',
-  open: 'Open',
-  noLive: 'Nothing live yet',
-} as const;
+export const DEPLOYS_TEXT = liveText({
+  title: 'deploys.title',
+  subtitle: 'deploys.subtitle',
+  environments: 'deploys.environments',
+  history: 'deploys.history',
+  empty: 'deploys.empty',
+  emptyFilter: 'deploys.emptyFilter',
+  loadFailed: 'deploys.loadFailed',
+  loadMore: 'deploys.loadMore',
+  all: 'deploys.all',
+  open: 'deploys.open',
+  noLive: 'deploys.noLive',
+});
 
 /** “7be20f · main”, “7be20f”, “main”, or “—” when the deployer said neither. */
 export function versionText(d: Pick<Deployment, 'sha' | 'ref'>): string {

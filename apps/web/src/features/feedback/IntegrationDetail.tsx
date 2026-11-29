@@ -189,7 +189,7 @@ export function IntegrationStatus({ burrow, detail }: IntegrationDetailProps) {
 
 /** HEALTH: reports, assessments, the public address or the drop's delivery, and the server's warnings. */
 export function IntegrationHealth({ burrow, detail }: IntegrationDetailProps) {
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   const timeZone = useTimeZone(burrow);
   const navigate = useNavigateHref();
   const where = useReportsDestination(burrow)(detail.integration);
@@ -221,7 +221,7 @@ export function IntegrationHealth({ burrow, detail }: IntegrationDetailProps) {
         </dd>
         <dt>Reports</dt>
         <dd>{reportsLine(health.reportsLast24h)}</dd>
-        <dt>Last report</dt>
+        <dt>{t('feedback.lastReport')}</dt>
         <dd>
           {health.lastReportAt ? formatRecent(health.lastReportAt, now, timeZone, uiLocale) : 'None yet'}
         </dd>

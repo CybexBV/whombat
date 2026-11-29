@@ -81,6 +81,7 @@ export function engineProblemText(status: Pick<AgentSetupStatus, 'runner' | 'her
  * ready, the contracts' words for that under it (AP-5040).
  */
 export function RunnerRow({ status }: { status: AgentSetupStatus }) {
+  const { t } = useWebI18n();
   const engine = engineProblemText(status);
   return (
     <div
@@ -94,7 +95,7 @@ export function RunnerRow({ status }: { status: AgentSetupStatus }) {
           label={status.runner.connected ? 'Running' : 'Not running'}
         />
         <span className={styles.main}>
-          <span className={styles.name}>Agent runner</span>
+          <span className={styles.name}>{t('agent.runner')}</span>
           <span className={styles.meta}>
             {status.runner.connected ? 'Running on this machine' : 'Not running'}
           </span>
@@ -111,6 +112,7 @@ export function RunnerRow({ status }: { status: AgentSetupStatus }) {
 
 /** Under the card: when the host was last checked, and “Check again” after you fixed something. */
 export function ReadinessFooter({ burrow, status }: { burrow: string; status: AgentSetupStatus }) {
+  const { t } = useWebI18n();
   const recheck = useRecheckAgentSetup(burrow);
   const checking = recheck.isPending || status.recheckPending;
   return (
@@ -128,7 +130,7 @@ export function ReadinessFooter({ burrow, status }: { burrow: string; status: Ag
         onClick={() => recheck.mutate()}
         disabled={checking || !status.runner.connected}
       >
-        Check again
+        {t('common.checkAgain')}
       </Button>
     </div>
   );

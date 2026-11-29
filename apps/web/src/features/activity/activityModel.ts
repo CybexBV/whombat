@@ -3,6 +3,7 @@
  * reader gets, and the feed's entries (core `collapseActivity`: routine reads fold into one group per turn). Pure.
  */
 import { type Activity, type ActivityEntry, type ActivityStatus, collapseActivity } from '@whombat/core';
+import { liveT } from '../../i18n/live';
 
 export type ActivityTone = 'ok' | 'warn' | 'bad' | 'mut' | 'live';
 
@@ -29,7 +30,7 @@ export function activityFeed(activities: readonly Activity[]): {
 } {
   if (activities.length > 0) return { entries: collapseActivity(activities), empty: null };
   // Every turn reports its steps now (hermes-engine-app.md AP-5009): none is simply none yet.
-  return { entries: [], empty: 'No steps reported yet.' };
+  return { entries: [], empty: liveT('activity.noSteps') };
 }
 
 /** “billing/pdf/format.ts” stays whole; a long command line is cut for the row (the evidence has it all). */

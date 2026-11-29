@@ -19,6 +19,7 @@ import { CopyButton } from '../../components/CopyButton';
 import { Modal, ModalClose, ModalDescription, ModalTitle } from '../../components/Modal';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { ToggleRow } from '../../components/Toggle';
+import { useWebI18n } from '../../i18n/provider';
 import styles from './ShareDialog.module.css';
 
 export interface ShareDialogProps {
@@ -29,6 +30,7 @@ export interface ShareDialogProps {
 }
 
 export function ShareDialog({ burrow, scope, onClose }: ShareDialogProps) {
+  const { t } = useWebI18n();
   const preview = useSharePreview(burrow, scope);
   const create = useCreateShare(burrow);
   const [pictures, setPictures] = useState(true);
@@ -75,7 +77,7 @@ export function ShareDialog({ burrow, scope, onClose }: ShareDialogProps) {
             <>
               <div className={styles.linkRow}>
                 <label htmlFor={linkId} className={styles.srOnly}>
-                  The link
+                  {t('shares.theLink')}
                 </label>
                 <input
                   id={linkId}

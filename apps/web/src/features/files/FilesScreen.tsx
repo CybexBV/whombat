@@ -22,6 +22,7 @@ import { useBootstrap, useFilesSummary, useTheAgent } from '@whombat/client/reac
 import type { AgentFace } from '@whombat/core';
 import { Folder, MessageSquare } from 'lucide-react';
 import { Icon } from '../../components/Icon';
+import { useWebI18n } from '../../i18n/provider';
 import { useBurrowViewer } from '../runs/useBurrowViewer';
 import { errorDetail, PlaceRowBody, PlaceState, placeStyles as place } from '../settings/Place';
 import { AppLink } from './AppLink';
@@ -46,6 +47,7 @@ export function FilesScreen({ burrow, folder = '' }: FilesScreenProps) {
 }
 
 function ConversationList({ burrow }: { burrow: string }) {
+  const { t } = useWebI18n();
   const { data, error, refetch } = useFilesSummary({ params: { burrow } }, { retry: false });
   const viewer = useBurrowViewer(burrow);
   const rows = filesConversationRows(data, viewer.bootstrap);
@@ -88,7 +90,7 @@ function ConversationList({ burrow }: { burrow: string }) {
             </AppLink>
           </PlaceState>
         ) : (
-          <ul className={place.card} aria-label="Conversations with files">
+          <ul className={place.card} aria-label={t('files.conversationsWithFiles')}>
             {rows.map((row) => (
               <ConversationRow
                 key={row.conversationId}

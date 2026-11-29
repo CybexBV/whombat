@@ -886,7 +886,9 @@ function GoogleSetupSteps({ status }: { status: ConnectorsStatus }) {
         {audience === 'external' ? (
           <p className={c.stepText}>
             {tx('settings.google.externalText', {
+              // i18n-ignore: Google Cloud's own option and button names, as its console shows them
               external: <strong>External</strong>,
+              // i18n-ignore: Google Cloud's own button name
               publish: <strong>Publish app</strong>,
             })}
           </p>
@@ -931,7 +933,10 @@ function GoogleSetupSteps({ status }: { status: ConnectorsStatus }) {
 
       <Step n={4} title={t('settings.google.step4')} done={configured}>
         <p className={c.stepText}>
-          {tx('settings.google.step4Text', { type: <strong>Web application</strong> })}
+          {tx('settings.google.step4Text', {
+            // i18n-ignore: Google Cloud's own application type, as its console shows it
+            type: <strong>Web application</strong>,
+          })}
         </p>
         <dl className={c.copyList}>
           <CopyRow label={t('settings.google.redirectUri')} value={setup.redirectUri} />
@@ -1378,7 +1383,7 @@ function GoogleAccount({
           )}
         </div>
         {!connectable && !picking && !confirmDisconnect && (
-          <p className={c.hint}>Set up Google above first.</p>
+          <p className={c.hint}>{t('settings.google.setUpFirst')}</p>
         )}
         {confirmDisconnect && (
           <div className={c.formActions}>
@@ -1392,7 +1397,7 @@ function GoogleAccount({
               onClick={() => void onDisconnect()}
               disabled={remove.isPending}
             >
-              Disconnect Google
+              {t('settings.google.disconnect')}
             </Button>
             <Button variant="ghost" size="sm" onClick={() => setConfirmDisconnect(false)}>
               Cancel
@@ -1415,7 +1420,7 @@ function GoogleAccount({
                 disabled={busy || services.length === 0}
                 onClick={() => void connect(services)}
               >
-                Continue to Google
+                {t('settings.google.continue')}
               </Button>
               <Button variant="ghost" size="md" onClick={() => setPicking(false)}>
                 Cancel
@@ -1442,7 +1447,7 @@ function GoogleAccount({
                     <span className={c.checkState} aria-hidden="true">
                       ·
                     </span>
-                    <ExternalLink href={item.enableUrl}>Turn it on</ExternalLink>
+                    <ExternalLink href={item.enableUrl}>{t('settings.google.turnOn')}</ExternalLink>
                   </>
                 )}
               </li>
@@ -1465,7 +1470,7 @@ function GoogleAccount({
             disabled={check.isPending}
             onClick={() => check.mutate({ params: { connectionId: connection.id } })}
           >
-            Check again
+            {t('common.checkAgain')}
           </Button>
         </div>
       )}

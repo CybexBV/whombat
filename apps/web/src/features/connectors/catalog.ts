@@ -19,6 +19,7 @@ import {
   connectionHost,
 } from '@whombat/core/domain';
 import { formatAgo } from '@whombat/core/text';
+import { liveText } from '../../i18n/live';
 
 export {
   CONNECTABLE,
@@ -123,13 +124,12 @@ export function catalogRows(connections: readonly ConnectionView[]): CatalogRow[
  * Whombat TA-22, TA-23) the block adds `organization`: looking inside the reporting organization follows the token's
  * scope, not a switch in Whombat.
  */
-export const USED_BY_AUTOMATIONS = {
-  title: 'Used by automations',
-  /** Automations answer its customers too (AP-1112). */
-  text: 'Automations read its new reports, write their assessments back and reply to the customers. Your agent doesn’t use it in chats: in an automation it reads the report it’s given.',
-  organization:
-    'In an automation your agent also looks inside the organization a report comes from, read-only, when the token has reports:assess.',
-} as const;
+export const USED_BY_AUTOMATIONS = liveText({
+  title: 'connections.usedByAutomations',
+  /** Automations answer its customers too. */
+  text: 'connections.usedByAutomationsText',
+  organization: 'connections.usedByAutomationsOrg',
+});
 
 /** What the poller that reads it for automations says (TA-03, TA-05), in plain words with the time. */
 export interface PollerNote {

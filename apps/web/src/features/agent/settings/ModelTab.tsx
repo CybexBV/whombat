@@ -28,6 +28,7 @@ import { SectionLabel } from '../../../components/SectionLabel';
 import { SegmentedControl } from '../../../components/SegmentedControl';
 import { useToast } from '../../../components/Toast';
 import { ToggleRow } from '../../../components/Toggle';
+import { useWebI18n } from '../../../i18n/provider';
 import { useLocaleWords } from '../../../i18n/words';
 import { useAgentSetupStatus } from '../AiProviderPanel';
 import { AnotherModel } from '../AnotherModel';
@@ -60,6 +61,7 @@ function runtimeRefusalOf(err: unknown): string | null {
  * whole model runtime in one `agent.update`.
  */
 export function ModelTab({ burrow, profile, onDirtyChange }: SettingsTabProps) {
+  const { t } = useWebI18n();
   const MODEL_EFFORT_COPY = useLocaleWords(modelEffortCopy);
   const { agent } = profile;
   const { data: setup } = useAgentSetupStatus(burrow);
@@ -121,7 +123,7 @@ export function ModelTab({ burrow, profile, onDirtyChange }: SettingsTabProps) {
     <>
       {/* `#model`: older addresses of Model and effort land here, on AI and model. */}
       <div className={styles.group} id="model">
-        <SectionLabel>AI PROVIDER</SectionLabel>
+        <SectionLabel>{t('agent.aiProvider')}</SectionLabel>
         {setup ? (
           <ProviderPicker
             status={setup}

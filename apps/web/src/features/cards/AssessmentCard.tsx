@@ -11,6 +11,7 @@ import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { StatusPill } from '../../components/StatusDot';
+import { useWebI18n } from '../../i18n/provider';
 import assessment from './AssessmentCard.module.css';
 import styles from './Card.module.css';
 
@@ -44,6 +45,7 @@ export function AssessmentCard({
   defaultExpanded = false,
   note,
 }: AssessmentCardProps) {
+  const { t } = useWebI18n();
   const [expanded, setExpanded] = useState(defaultExpanded);
   const regionId = useId();
   const hintId = useId();
@@ -111,7 +113,7 @@ export function AssessmentCard({
         onClick={() => setExpanded((v) => !v)}
       >
         <Icon name="chevronDown" size={14} className={cx(assessment.chevron, expanded && assessment.open)} />
-        <span className={assessment.toggleLabel}>Full assessment</span>
+        <span className={assessment.toggleLabel}>{t('cards.fullAssessment')}</span>
         <span className={assessment.headline}>{assessmentHeadline(a)}</span>
       </button>
       {expanded && (

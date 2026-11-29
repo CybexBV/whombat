@@ -1,3 +1,4 @@
+import { liveT, liveText } from '../../i18n/live';
 /**
  * Static step copy for the onboarding flow (`OB` in `Whombat Desktop.dc.html`): Name your Whombat → Set up your AI →
  * Meet your agent (Whombat one-agent.md OA-13, one-person.md OP-11; app one-agent.md AP-4954, one-person.md AP-5673). Step 2 replaces the mock's
@@ -19,38 +20,21 @@ export interface OnboardingStepCopy {
   tip: (agent: string) => string;
 }
 
-export const ONBOARDING_STEPS: readonly OnboardingStepCopy[] = [
-  {
-    t: 'Name your Whombat',
-    d: 'Where you and your agent work',
-    title: 'Name your Whombat',
-    sub: 'This is where you and your agent work. It shows at the top of the sidebar.',
-    tip: (agent) => `Hi, I’m ${agent}. I’ll stick around in case you get stuck.`,
-  },
-  {
-    // Replaces the mock's “Connect your code” (SUB-08, CT-68): choosing the clients and signing in to each.
-    t: 'Set up your AI',
-    d: 'Pick and sign in',
-    title: 'Set up your AI',
-    sub: 'Pick the AI your agent runs on, then sign in with your own subscription or an API key. You can add the other one later.',
-    tip: () => 'You sign in with your own account. When you ask me for something, I work on it.',
-  },
-  {
-    t: 'Meet your agent',
-    d: 'Give it a name',
-    title: 'Meet your agent',
-    sub: 'It answers you in your chat and looks after your servers and connections. You can change its name later in Settings.',
-    tip: () => 'Call me what you like. I won’t be offended.',
-  },
-];
+export const ONBOARDING_STEPS: readonly OnboardingStepCopy[] = ([1, 2, 3] as const).map((n) => {
+  const step = `onboarding.step${n}` as const;
+  return liveText(
+    { t: `${step}.t`, d: `${step}.d`, title: `${step}.t`, sub: `${step}.sub` },
+    { tip: (agent: string) => liveT(`${step}.tip`, { agent }) },
+  );
+});
 
 /**
  * “Set up your AI” without an AI signed in (first-day.md FDY-33): Continue waits for one, and skipping says what it
  * means rather than picking one for the person.
  */
-export const AI_STEP_TEXT = {
-  skip: 'Skip for now',
+export const AI_STEP_TEXT = liveText({
+  skip: 'onboarding.skip',
   /** The box's own page makes the Whombat by itself before its AI step. */
-  preparing: 'Getting your Whombat ready…',
-  later: 'If you skip this, your agent can’t answer until you sign in. You can do it later in Settings → AI.',
-} as const;
+  preparing: 'onboarding.preparing',
+  later: 'onboarding.later',
+});

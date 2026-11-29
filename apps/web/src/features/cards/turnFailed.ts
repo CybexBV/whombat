@@ -4,6 +4,7 @@
  */
 import { ApiError, problemText } from '@whombat/client';
 import type { TurnFailureCode } from '@whombat/core';
+import { liveT } from '../../i18n/live';
 import { currentLocale } from '../../i18n/provider';
 
 /** What a retry that didn't happen says (the server's words when it gave some). */
@@ -21,5 +22,5 @@ export function retryFailureText(
  * sentence names. Every other code is fixed by waiting or trying again, so there is no link.
  */
 export function turnFailureFix(code: TurnFailureCode): { href: string; label: string } | null {
-  return code === 'signin' ? { href: '/settings?tab=ai', label: 'See the AI sign-in' } : null;
+  return code === 'signin' ? { href: '/settings?tab=ai', label: liveT('cards.seeAiSignIn') } : null;
 }

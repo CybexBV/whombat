@@ -8,10 +8,12 @@ import { Button } from '../../components/Button';
 import { copyText } from '../../components/CopyButton';
 import { SectionLabel } from '../../components/SectionLabel';
 import { useToast } from '../../components/Toast';
+import { useWebI18n } from '../../i18n/provider';
 import styles from './SettingsScreen.module.css';
 import own from './SharedLinks.module.css';
 
 export function SharedLinks({ burrow }: { burrow: string }) {
+  const { t } = useWebI18n();
   const list = useShares({ params: { burrow } });
   const stop = useStopShare(burrow);
   const stopAll = useStopAllShares(burrow);
@@ -30,7 +32,7 @@ export function SharedLinks({ burrow }: { burrow: string }) {
               <span className={styles.rowMeta}>{shareErrorText(list.error, SHARE_TEXT.failed)}</span>
             </span>
             <Button variant="secondary" size="sm" onClick={() => void list.refetch()}>
-              Try again
+              {t('common.tryAgain')}
             </Button>
           </div>
         ) : list.isLoading ? (

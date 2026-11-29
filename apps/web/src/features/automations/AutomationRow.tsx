@@ -19,7 +19,7 @@ import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Toggle } from '../../components/Toggle';
-import { currentLocale } from '../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../i18n/provider';
 import styles from './Automations.module.css';
 import { nextRunWords } from './automationModel';
 import { automationPaths } from './hooks';
@@ -151,6 +151,7 @@ export function ScheduleRow({
   /** Its thread, where it was made; absent: none. */
   onTalk?: () => void;
 }) {
+  const { t } = useWebI18n();
   const words = scheduleRowWords(schedule, timeZone, now);
   const on = schedule.status === 'active';
   return (
@@ -188,9 +189,9 @@ export function ScheduleRow({
               size="sm"
               className={styles.target}
               onClick={onTalk}
-              aria-label={`Talk about it: ${words.name}`}
+              aria-label={t('automations.talkAboutLabel', { name: words.name })}
             >
-              Talk about it
+              {t('common.talkAboutIt')}
             </Button>
           )}
           {schedule.status !== 'ended' && (

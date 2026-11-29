@@ -1,5 +1,6 @@
 import type { ApprovalView } from '@whombat/core/approvals';
 import type { Approval } from '@whombat/core/domain';
+import { useWebI18n } from '../../i18n/provider';
 import { CodeBlock } from '../messaging/CodeBlock';
 import styles from './AskDetails.module.css';
 import { connectionCallView } from './connectionCall';
@@ -21,6 +22,7 @@ export function AskDetails({
   /** The lasting yes, confirmed. */
   onLasting?: () => void;
 }) {
+  const { t } = useWebI18n();
   const call = connectionCallView(approval);
   const lasting = view.canApprove ? view.lasting : null;
   return (
@@ -43,7 +45,7 @@ export function AskDetails({
           <CodeBlock lang="bash" text={view.content.text} label="bash" className={styles.code} />
         ) : (
           // biome-ignore lint/a11y/noNoninteractiveTabindex: a long message scrolls; a keyboard reaches it.
-          <section className={styles.message} tabIndex={0} aria-label="The whole message">
+          <section className={styles.message} tabIndex={0} aria-label={t('common.theWholeMessage')}>
             {view.content.text}
           </section>
         )

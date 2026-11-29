@@ -2,7 +2,7 @@ import { planFocus, planFrame } from '@whombat/client';
 import { type LinkRef, type Plan, type PlanStep, stepGoesAhead } from '@whombat/core/domain';
 import { formatDue, plural } from '@whombat/core/text';
 import { cx } from '../../components/cx';
-import { currentLocale } from '../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { cardStepDetail, countedSteps, GO_AHEAD, MARKER_LABEL, stepLinks } from '../plans/planModel';
 import { CardFrame, FrameButton, frameStyles as f } from './CardFrame';
 import { planCanvasHref } from './links';
@@ -54,6 +54,7 @@ export function PlanCard({
   goingAhead,
   assistant = 'Your assistant',
 }: PlanCardProps) {
+  const { t } = useWebI18n();
   const canvasHref = planCanvasHref(p);
   const frame = planFrame(p, assistant);
   const focus = planFocus(p);
@@ -66,12 +67,12 @@ export function PlanCard({
       className={cx(f.button, gate ? f.other : f.main)}
       data-plan-open=""
     >
-      Open plan
+      {t('cards.openPlan')}
     </CardLink>
   ) : null;
   const canvas = canvasHref ? (
     <CardLink href={canvasHref} onNavigate={onNavigate} className={cx(f.button, f.other)}>
-      Open plan canvas
+      {t('cards.openPlanCanvas')}
     </CardLink>
   ) : null;
   const facts = [

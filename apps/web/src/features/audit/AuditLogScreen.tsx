@@ -65,7 +65,7 @@ const DEFAULT_OPEN_EVENT_ID = 'evt_9f18';
 export function AuditLogScreen({ burrow, actor, kind, who, open, onChange }: AuditLogScreenProps) {
   const AUDIT_KIND_FILTER_LABELS = useLocaleWords(auditKindFilterLabels);
   const AUDIT_ACTOR_LABELS = useLocaleWords(auditActorLabels);
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   const { client } = useWhombat();
   const toast = useToast();
   const navigate = useNavigateHref();
@@ -135,11 +135,11 @@ export function AuditLogScreen({ burrow, actor, kind, who, open, onChange }: Aud
       <div className={styles.page}>
         <div className={styles.header}>
           <div className={styles.heading}>
-            <h1 className={styles.title}>Audit log</h1>
+            <h1 className={styles.title}>{t('audit.title')}</h1>
             <p className={styles.subtitle}>{auditSubtitle(bootstrap.burrow.name, words.name, uiLocale)}</p>
           </div>
           <Button variant="secondary" size="xl" onClick={() => void handleExport()} disabled={exporting}>
-            Export CSV
+            {t('audit.exportCsv')}
           </Button>
         </div>
         <div className={styles.filters}>
@@ -221,7 +221,7 @@ export function AuditLogScreen({ burrow, actor, kind, who, open, onChange }: Aud
                 </div>
               </div>
             ))}
-            {events.length === 0 && <p className={styles.empty}>Nothing in the log matches these filters.</p>}
+            {events.length === 0 && <p className={styles.empty}>{t('audit.noMatch')}</p>}
           </>
         )}
         {hasNextPage && (

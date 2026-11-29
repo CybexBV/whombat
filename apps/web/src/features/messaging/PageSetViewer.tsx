@@ -15,6 +15,7 @@ import { ArrowLeft, Download, Layers, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
+import { useWebI18n } from '../../i18n/provider';
 import { saveBlob } from '../../lib/saveBlob';
 import { type AttachmentSource, useAttachmentSource } from './attachmentSource';
 import htmlStyles from './HtmlPreview.module.css';
@@ -231,6 +232,7 @@ function Viewer({
   /** Escape inside the page closes the viewer as it does outside it. */
   close: () => void;
 }) {
+  const { t } = useWebI18n();
   const source = useAttachmentSource();
   const { url, size } = attachment;
   const reader = useMemo(() => pageSetReader(source, { url, size }), [source, url, size]);
@@ -376,7 +378,7 @@ function Viewer({
             <p>{note}</p>
             {stage.state === 'failed' && (
               <Button size="sm" onClick={retry}>
-                Try again
+                {t('common.tryAgain')}
               </Button>
             )}
           </div>
@@ -413,7 +415,7 @@ function Viewer({
               </Button>
             </>
           ) : (
-            <span className={styles.offerText}>That page isn’t in this set.</span>
+            <span className={styles.offerText}>{t('messages.pageNotInSet')}</span>
           )}
         </div>
       )}

@@ -2,6 +2,7 @@ import type { FileChange } from '@whombat/core';
 import type { MouseEvent, ReactNode } from 'react';
 import { cx } from '../../components/cx';
 import { EmptyNote } from '../../components/ListState';
+import { useWebI18n } from '../../i18n/provider';
 import styles from './FilesTable.module.css';
 import { fileRows } from './model';
 
@@ -16,6 +17,7 @@ export interface FilesTableProps {
 
 /** Files changed: [path · +add · −del · mini bar] rows, each opening the file's view, then the signing note. */
 export function FilesTable({ files, note, fileHref, onNavigate }: FilesTableProps) {
+  const { t } = useWebI18n();
   const rows = fileRows(files);
   const row = (path: string, cells: ReactNode) => {
     if (!fileHref) return <div className={styles.row}>{cells}</div>;
@@ -39,10 +41,10 @@ export function FilesTable({ files, note, fileHref, onNavigate }: FilesTableProp
       </a>
     );
   };
-  if (rows.length === 0) return <EmptyNote className={styles.files}>No files changed.</EmptyNote>;
+  if (rows.length === 0) return <EmptyNote className={styles.files}>{t('branch.noFiles')}</EmptyNote>;
   return (
     <div className={styles.files}>
-      <ul className={styles.table} aria-label="Files changed">
+      <ul className={styles.table} aria-label={t('branch.filesChanged')}>
         {rows.map((f) => (
           <li key={f.path} className={styles.item}>
             {row(

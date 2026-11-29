@@ -18,7 +18,7 @@ import type { Message } from '@whombat/core';
 import { type MouseEvent, type ReactNode, useCallback, useMemo, useState } from 'react';
 import { type ContextMenuItem, useRowMenu } from '../../app/shell/ContextMenu';
 import { useToast } from '../../components/Toast';
-import { currentLocale } from '../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { DeleteMessageDialog } from './DeleteMessageDialog';
 import { type EmojiAnchor, EmojiPicker } from './emoji/EmojiPicker';
 import { rememberEmoji } from './emoji/recentEmoji';
@@ -83,6 +83,7 @@ export function useMessageActions({
   onEditDone,
   linkOf,
 }: MessageActionsOptions): MessageActionsApi {
+  const { t } = useWebI18n();
   const { lookup, me, principals } = useBurrowContext(burrow);
   const menu = useRowMenu();
   const toast = useToast();
@@ -145,18 +146,18 @@ export function useMessageActions({
     const opener = event.currentTarget;
     const items: ContextMenuItem[] = actions.length ? [...(leadItems?.(m) ?? [])] : [];
     if (actions.includes('reply') && onReplyInThread)
-      items.push({ label: 'Reply in thread', onSelect: () => onReplyInThread(m.id) });
-    if (actions.includes('react')) items.push({ label: 'Add reaction', onSelect: () => pickerAt(m, opener) });
+      items.push({ label: t('messages.replyInThread'), onSelect: () => onReplyInThread(m.id) });
+    if (actions.includes('react'))
+      items.push({ label: t('messages.addReaction'), onSelect: () => pickerAt(m, opener) });
     const link = actions.length ? linkOf?.(m) : null;
     if (link) items.push({ label: COPY_LINK, onSelect: () => void copyLink(link) });
-    if (actions.includes('edit')) items.push({ label: 'Edit message', onSelect: () => startEdit(m) });
-    if (actions.includes('pin'))
-      items.push({ label: 'Pin to this conversation', onSelect: () => togglePin(m) });
-    if (actions.includes('unpin')) items.push({ label: 'Unpin', onSelect: () => togglePin(m) });
+    if (actions.includes('edit')) items.push({ label: t('messages.edit'), onSelect: () => startEdit(m) });
+    if (actions.includes('pin')) items.push({ label: t('messages.pin'), onSelect: () => togglePin(m) });
+    if (actions.includes('unpin')) items.push({ label: t('messages.unpin'), onSelect: () => togglePin(m) });
     items.push(...(extraItems?.(m) ?? []));
     if (actions.includes('delete'))
       items.push({
-        label: 'Delete message',
+        label: t('messages.deleteMessage'),
         danger: true,
         // Your own message without replies goes at once, with Undo (WX-09); the dialog stays for a thread's replies
         // and for removing the agent's message (WX-13).

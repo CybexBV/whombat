@@ -11,6 +11,7 @@ import { cx } from '../../components/cx';
 import { SectionLabel } from '../../components/SectionLabel';
 import { Tag } from '../../components/Tag';
 import { useToast } from '../../components/Toast';
+import { useWebI18n } from '../../i18n/provider';
 import styles from '../settings/SettingsScreen.module.css';
 import links from '../settings/SharedLinks.module.css';
 import { PromptEditor } from './PromptEditor';
@@ -21,6 +22,7 @@ import { usePrompts, usePromptWrites } from './usePrompts';
 type Editing = { prompt: Prompt | null } | null;
 
 export function PromptsPart({ burrow, now }: { burrow: string; now?: Date }) {
+  const { t } = useWebI18n();
   const list = usePrompts(burrow);
   const writes = usePromptWrites(burrow);
   const toast = useToast();
@@ -44,7 +46,7 @@ export function PromptsPart({ burrow, now }: { burrow: string; now?: Date }) {
               <span className={styles.rowMeta}>{PROMPT_WORDS.failed}</span>
             </span>
             <Button variant="secondary" size="sm" onClick={list.refetch}>
-              Try again
+              {t('common.tryAgain')}
             </Button>
           </div>
         ) : !list.known ? (

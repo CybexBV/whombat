@@ -317,7 +317,7 @@ export function EmojiPicker({ anchor, label, mine = [], onPick, onClose }: Emoji
             <span className={styles.previewName}>{preview.name}</span>
           </>
         ) : (
-          <span className={styles.previewName}>Pick a reaction</span>
+          <span className={styles.previewName}>{t('messages.pickReaction')}</span>
         )}
       </div>
     </div>,

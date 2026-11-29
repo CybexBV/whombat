@@ -14,6 +14,7 @@
  */
 import type { BackupFileSink } from '@whombat/client';
 import { BACKUP_FILE_CONTENT_TYPE, BACKUP_FILE_EXTENSION } from '@whombat/core/backup';
+import { liveT } from '../../i18n/live';
 import { saveBlob } from '../../lib/saveBlob';
 
 export type BackupSaveMethod = 'picker' | 'private' | 'memory';
@@ -72,7 +73,7 @@ export async function openBackupSink(
       suggestedName: name,
       types: [
         {
-          description: 'Whombat backup file',
+          description: liveT('backup.fileDescription'),
           accept: { [BACKUP_FILE_CONTENT_TYPE]: [BACKUP_FILE_EXTENSION] },
         },
       ],

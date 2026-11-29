@@ -36,6 +36,7 @@ import { useHereHref, useNavigateHref, useSearchUpdate } from '../../app/routing
 import { IconButton } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { ErrorNote, SkeletonRows } from '../../components/ListState';
+import { useWebI18n } from '../../i18n/provider';
 import { CHAT_WORDS, INBOX_WORDS, SETTLE_WORDS } from '../../i18n/shared';
 import { MessageCard } from '../cards';
 import { CardLookContext } from '../cards/cardLook';
@@ -110,6 +111,7 @@ export function ThreadPane({
   replyPlaceholder,
   back = null,
 }: ThreadPaneProps) {
+  const { t } = useWebI18n();
   // A long thread opens at its newest replies, with “Load earlier replies” above them (WX-11).
   const pages = useThreadPages(burrow, threadId);
   const { data, error, refetch } = pages;
@@ -182,7 +184,7 @@ export function ThreadPane({
     },
     extraItems: (m) => [
       {
-        label: 'Make a plan',
+        label: t('messages.makePlan'),
         onSelect: () => {
           setPlanFrom({ messageId: m.id, text: m.text });
           setPlanOpen(true);

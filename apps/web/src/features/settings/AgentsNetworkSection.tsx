@@ -7,14 +7,15 @@ import { cx } from '../../components/cx';
 import { SectionLabel } from '../../components/SectionLabel';
 import { useToast } from '../../components/Toast';
 import { Toggle } from '../../components/Toggle';
+import { liveText } from '../../i18n/live';
 import { HomeNetwork } from '../vault/HomeNetwork';
 import styles from './SettingsScreen.module.css';
 
 /** Ours (AP-687): the section's label. */
-export const AGENTS_NETWORK_TEXT = {
-  label: 'LOCAL NETWORK',
-  failed: 'That didn’t save. Try again in a moment.',
-} as const;
+export const AGENTS_NETWORK_TEXT = liveText({
+  label: 'agentsNetwork.label',
+  failed: 'agentsNetwork.failed',
+});
 
 /**
  * The switch's words (less-is-more.md AP-1806): core's, with its hint in one sentence (AP-1751); in the assistant shell

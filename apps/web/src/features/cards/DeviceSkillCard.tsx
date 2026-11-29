@@ -11,6 +11,7 @@ import { type FormEvent, useId, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { TierRow } from '../../components/Toggle/TierRow';
+import { useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import styles from './DeviceSkillCard.module.css';
 
@@ -266,6 +267,7 @@ function LimitsEditor({
   onDone: (limits: ToolArgLimit | null) => void;
   onCancel: () => void;
 }) {
+  const { t } = useWebI18n();
   const [min, setMin] = useState(limits?.min !== undefined ? String(limits.min) : '');
   const [max, setMax] = useState(limits?.max !== undefined ? String(limits.max) : '');
   const [problem, setProblem] = useState<string | null>(null);
@@ -296,8 +298,12 @@ function LimitsEditor({
     );
   };
   return (
-    <form className={styles.limits} onSubmit={submit} aria-label={`Limits for ${action.label}`}>
-      <label htmlFor={`${id}-min`}>Only between</label>
+    <form
+      className={styles.limits}
+      onSubmit={submit}
+      aria-label={t('cards.limitsFor', { action: action.label })}
+    >
+      <label htmlFor={`${id}-min`}>{t('cards.onlyBetween')}</label>
       <input
         id={`${id}-min`}
         className={styles.limitInput}
@@ -306,7 +312,7 @@ function LimitsEditor({
         placeholder={action.min !== undefined ? String(action.min) : ''}
         onChange={(e) => setMin(e.target.value)}
       />
-      <label htmlFor={`${id}-max`}>and</label>
+      <label htmlFor={`${id}-max`}>{t('cards.and')}</label>
       <input
         id={`${id}-max`}
         className={styles.limitInput}
@@ -317,10 +323,10 @@ function LimitsEditor({
       />
       {action.unit ? <span>{action.unit}</span> : null}
       <button type="submit" className={cx(styles.btn, styles.primary)}>
-        Done
+        {t('common.done')}
       </button>
       <button type="button" className={styles.btn} onClick={onCancel}>
-        Cancel
+        {t('common.cancel')}
       </button>
       {problem && (
         <p className={styles.limitProblem} role="alert">

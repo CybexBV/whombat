@@ -76,7 +76,7 @@ import { SegmentedControl } from '../../components/SegmentedControl';
 import { type DotTone, StatusDot } from '../../components/StatusDot';
 import { Tag } from '../../components/Tag';
 import { useToast } from '../../components/Toast';
-import { currentLocale } from '../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import styles from '../settings/SettingsScreen.module.css';
 import k from './Catalog.module.css';
@@ -336,6 +336,7 @@ function ConnectionSection({
   conn: ConnectionView;
   onSignInAgain: () => void;
 }) {
+  const { t } = useWebI18n();
   const recheck = useConnectionWrite(api.connections.recheck, burrow);
   const [problem, setProblem] = useState<string | null>(null);
   // Only automations use it (TA-02), or it is an AI gateway (AIG-01): none of the agent's parts below.
@@ -395,20 +396,21 @@ function ConnectionSection({
                       check.state === 'warning' ? 'no_scope' : check.state === 'error' ? 'error' : undefined
                     }
                   >
-                    {check.message ?? (check.state === 'ok' ? 'Working' : 'Couldn’t check')}
+                    {check.message ??
+                      (check.state === 'ok' ? t('connections.working') : t('connections.couldntCheck'))}
                   </span>
                 </li>
               ))}
             </ul>
           )}
           <dl className={k.facts}>
-            <dt>CONNECTED BY</dt>
+            <dt>{t('connections.connectedBy')}</dt>
             <dd>
               {conn.connectedBy.name} · {formatAgo(conn.createdAt, new Date(), LOCAL_TZ)}
             </dd>
             {(conn.detail || host) && (
               <>
-                <dt>{conn.detail ? 'ACCOUNT' : 'ADDRESS'}</dt>
+                <dt>{conn.detail ? t('connections.account') : t('connections.address')}</dt>
                 <dd className={k.mono}>{conn.detail ?? host}</dd>
               </>
             )}
@@ -421,8 +423,12 @@ function ConnectionSection({
             {/* The Vault's sync isn't used by anyone: KEPT IN STEP says when it last checked. */}
             {!usedByVaultSync(entry) && (
               <>
-                <dt>LAST USED</dt>
-                <dd>{conn.lastUsedAt ? formatAgo(conn.lastUsedAt, new Date(), LOCAL_TZ) : 'Not yet'}</dd>
+                <dt>{t('connections.lastUsed')}</dt>
+                <dd>
+                  {conn.lastUsedAt
+                    ? formatAgo(conn.lastUsedAt, new Date(), LOCAL_TZ)
+                    : t('connections.notYet')}
+                </dd>
               </>
             )}
           </dl>
@@ -449,10 +455,10 @@ function ConnectionSection({
         <div className={c.footer}>
           <span className={c.meta}>
             {recheck.isPending
-              ? `Checking with ${entry.name}…`
+              ? t('connections.checkingWith', { name: entry.name })
               : conn.checkedAt
-                ? `Checked ${formatAgo(conn.checkedAt, new Date(), LOCAL_TZ)}`
-                : 'Not checked yet'}
+                ? t('connections.checked', { ago: formatAgo(conn.checkedAt, new Date(), LOCAL_TZ) })
+                : t('connections.notChecked')}
           </span>
           <Button
             variant="secondary"
@@ -467,7 +473,7 @@ function ConnectionSection({
               }
             }}
           >
-            Check again
+            {t('common.checkAgain')}
           </Button>
         </div>
       </div>
@@ -605,6 +611,7 @@ function AccessBlock({
   conn: ConnectionView;
   onSignInAgain: () => void;
 }) {
+  const { t } = useWebI18n();
   const CONNECTION_ACCESS_LABELS = useLocaleWords(connectionAccessLabels);
   const ids = useId();
   const toast = useToast();
@@ -719,7 +726,7 @@ function AccessBlock({
                 ...(conn.fields.url ? { url: conn.fields.url } : {}),
               }}
             >
-              Sign in again
+              {t('connections.signInAgain')}
             </RouterButtonLink>
           )}
         </div>
@@ -753,6 +760,7 @@ function SignInSection({
   /** Asked again from the level's note (a count): the code's form opens, in sight. */
   againAsked: number;
 }) {
+  const { t } = useWebI18n();
   const ids = useId();
   const toast = useToast();
   const { words: agent } = useTheAgent(burrow);
@@ -1034,7 +1042,7 @@ function SignInSection({
                       disabled={busy}
                       onClick={() => void signInThere()}
                     >
-                      Sign in again
+                      {t('connections.signInAgain')}
                     </Button>
                   )}
                   {again ? (
@@ -1259,6 +1267,7 @@ function ToolsSection({
   tools: readonly ConnectionToolView[];
   truncated: boolean;
 }) {
+  const { t } = useWebI18n();
   const setTool = useConnectionWrite(api.connections.setTool, burrow);
   const said = useConnectionWords(burrow);
   const [problem, setProblem] = useState<string | null>(null);
@@ -1278,7 +1287,7 @@ function ToolsSection({
       {tools.length > TOOLS_FILTER_FROM && (
         <div className={k.toolFilter}>
           <label className={c.srOnly} htmlFor={filterId}>
-            Find a tool
+            {t('connections.findTool')}
           </label>
           <Input
             id={filterId}
@@ -1344,6 +1353,7 @@ function ToolRow({
   pending: boolean;
   onChange: (tier: ConnectionToolTier) => void;
 }) {
+  const { t } = useWebI18n();
   const id = useId();
   const tier = shownTier(tool);
   return (
@@ -1354,7 +1364,7 @@ function ToolRow({
             {tool.name}
           </span>
           {tool.isNew && (
-            <Tag tone="brand" aria-label="New tool">
+            <Tag tone="brand" aria-label={t('common.newTool')}>
               {NEW_TOOL_LABEL}
             </Tag>
           )}

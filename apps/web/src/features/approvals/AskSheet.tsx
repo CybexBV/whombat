@@ -26,7 +26,7 @@ import { DustyCard } from '../../components/DustyCard';
 import { Icon } from '../../components/Icon';
 import { Skeleton } from '../../components/ListState';
 import { ModalClose, ModalTitle } from '../../components/Modal';
-import { currentLocale } from '../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import { AutomationAvatar } from '../messaging/PrincipalAvatar';
 import { AskCard } from './AskCard';
@@ -36,11 +36,17 @@ import { useAskToCheck, useUnknownAnswer } from './unknownAnswer';
 
 /** The approval's dialog head: “Approval details” and Close. */
 function SheetHead() {
+  const { t } = useWebI18n();
   return (
     <header className={styles.head}>
-      <ModalTitle className={styles.title}>Approval details</ModalTitle>
+      <ModalTitle className={styles.title}>{t('approvals.detailsTitle')}</ModalTitle>
       <ModalClose asChild>
-        <Button variant="secondary" size="md" className={styles.close} aria-label="Close approval details">
+        <Button
+          variant="secondary"
+          size="md"
+          className={styles.close}
+          aria-label={t('approvals.closeDetails')}
+        >
           <Icon icon={X} size={16} />
         </Button>
       </ModalClose>

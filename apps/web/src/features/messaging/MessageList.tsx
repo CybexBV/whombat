@@ -23,6 +23,7 @@ import {
 } from '@whombat/core';
 import { type MouseEvent, memo, type ReactNode, useCallback, useMemo } from 'react';
 import { cx } from '../../components/cx';
+import { useWebI18n } from '../../i18n/provider';
 import styles from './MessageList.module.css';
 import { MessageRow } from './MessageRow';
 import {
@@ -133,12 +134,13 @@ export const UNREAD_DIVIDER = 'New';
  * colour chat apps use for it. It stays where it was while the room is open.
  */
 export function UnreadDivider() {
+  const { t } = useWebI18n();
   return (
     // biome-ignore lint/a11y/useSemanticElements: an <hr> cannot carry the label
     <div
       className={cx(styles.divider, styles.unread)}
       role="separator"
-      aria-label="New messages"
+      aria-label={t('messages.newMessages')}
       data-unread-divider=""
     >
       <span className={styles.line} />

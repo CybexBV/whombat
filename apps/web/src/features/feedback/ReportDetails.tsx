@@ -243,10 +243,10 @@ function ReportBody({
         </p>
       ) : (
         <>
-          <Section title="WHAT THEY SENT" note="Unverified — given by the visitor" unverified>
-            <Plain label="What happened" text={s.description} />
-            <Plain label="What they expected" text={s.expected} />
-            <Plain label="Steps" text={s.steps} />
+          <Section title={t('feedback.whatTheySent')} note={t('feedback.unverified')} unverified>
+            <Plain label={t('feedback.whatHappened')} text={s.description} />
+            <Plain label={t('feedback.whatExpected')} text={s.expected} />
+            <Plain label={t('feedback.steps')} text={s.steps} />
             <div className={styles.block}>
               <span className={styles.blockLabel}>From</span>
               <p className={styles.plain}>
@@ -319,7 +319,7 @@ function ReportBody({
               !app &&
               Object.keys(ctx.custom).length === 0 &&
               ctx.references.length === 0 &&
-              s.trail.length === 0 && <p className={styles.muted}>The website sent no context.</p>}
+              s.trail.length === 0 && <p className={styles.muted}>{t('feedback.noContext')}</p>}
           </Section>
 
           {s.attachments.length > 0 && (
@@ -417,17 +417,17 @@ function ReportBody({
                 })
               }
             >
-              Retry assessment
+              {t('feedback.retryAssessment')}
             </Button>
           )}
           {canHandoff && !asking && (
             <Button variant="secondary" size="sm" disabled={busy} onClick={() => setAsking(true)}>
-              Ask for development
+              {t('feedback.askForDevelopment')}
             </Button>
           )}
           {can.redact && !removed && (
             <Button variant="ghost" size="sm" disabled={busy} onClick={() => setConfirming(true)}>
-              Remove content
+              {t('feedback.removeContent')}
             </Button>
           )}
         </div>
@@ -469,7 +469,7 @@ function ReportBody({
               Cancel
             </Button>
             <Button type="submit" variant="primary" size="sm" disabled={busy}>
-              Hand to development
+              {t('feedback.handToDevelopment')}
             </Button>
           </div>
         </form>
@@ -498,7 +498,7 @@ function ReportBody({
               }).then(() => setConfirming(false))
             }
           >
-            Remove content
+            {t('feedback.removeContent')}
           </Button>
         </div>
       </Modal>
@@ -507,6 +507,7 @@ function ReportBody({
 }
 
 function AssessmentResult({ result: x }: { result: FeedbackAssessment }) {
+  const { t } = useWebI18n();
   const rev = x.revision;
   return (
     <>
@@ -575,7 +576,7 @@ function AssessmentResult({ result: x }: { result: FeedbackAssessment }) {
       )}
       {x.missingInformation.length > 0 && (
         <div className={styles.block}>
-          <span className={styles.blockLabel}>Missing information</span>
+          <span className={styles.blockLabel}>{t('feedback.missingInfo')}</span>
           <ul className={styles.list}>
             {x.missingInformation.map((m) => (
               <li key={m}>{m}</li>
@@ -585,7 +586,7 @@ function AssessmentResult({ result: x }: { result: FeedbackAssessment }) {
       )}
       {x.feature && (
         <div className={styles.block}>
-          <span className={styles.blockLabel}>As a feature</span>
+          <span className={styles.blockLabel}>{t('feedback.asFeature')}</span>
           <Facts
             rows={[
               ['Goal', x.feature.goal],

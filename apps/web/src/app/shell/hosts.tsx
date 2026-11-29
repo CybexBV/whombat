@@ -1,5 +1,6 @@
 import { type ComponentType, lazy } from 'react';
 import { SidePane } from '../../components/SidePane';
+import { useWebI18n } from '../../i18n/provider';
 import { CHAT_WORDS, SETTLE_WORDS } from '../../i18n/shared';
 import { useNavigateHref, useSearchUpdate } from '../routing/navigation';
 import type { ModalState, PaneState } from './shellState';
@@ -47,6 +48,7 @@ export function PaneHost({
    */
   beside?: boolean;
 }) {
+  const { t } = useWebI18n();
   const updateSearch = useSearchUpdate();
   const navigateHref = useNavigateHref();
   if (!pane) return null;
@@ -120,7 +122,7 @@ export function PaneHost({
   }
   if (pane.kind === 'pins') {
     return (
-      <SidePane width="thread" aria-label="Pinned messages">
+      <SidePane width="thread" aria-label={t('common.pinnedMessages')}>
         <PinsPane burrow={burrow} onClose={() => updateSearch((s) => ({ ...s, pins: undefined }))} />
       </SidePane>
     );

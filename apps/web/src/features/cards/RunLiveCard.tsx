@@ -1,6 +1,7 @@
 import { runChips, runLiveText } from '@whombat/client';
 import type { Run } from '@whombat/core/domain';
 import { cx } from '../../components/cx';
+import { useWebI18n } from '../../i18n/provider';
 import { useNow } from '../messaging/useRoom';
 import styles from './Card.module.css';
 import { runHref } from './links';
@@ -27,6 +28,7 @@ export interface RunLiveCardProps {
  * opens the full card. It becomes the full card by itself when it needs a person, and a line once it is done.
  */
 export function RunLiveCard({ run: r, onNavigate, prHref, expanded = false, onToggle }: RunLiveCardProps) {
+  const { t } = useWebI18n();
   const now = useNow(1000);
   const text = runLiveText(r, now);
   const chips = runChips(r);
@@ -49,7 +51,7 @@ export function RunLiveCard({ run: r, onNavigate, prHref, expanded = false, onTo
       <div
         className={run.track}
         role="progressbar"
-        aria-label="Run progress"
+        aria-label={t('cards.runProgress')}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Math.round(progress)}
@@ -62,7 +64,7 @@ export function RunLiveCard({ run: r, onNavigate, prHref, expanded = false, onTo
         </span>
         <RunChipList chips={chips} prHref={prHref} onNavigate={onNavigate} />
         <CardLink className={line.link} href={runHref(r)} onNavigate={onNavigate}>
-          Watch run
+          {t('cards.watchRun')}
         </CardLink>
         {onToggle && <ExpandCard expanded={expanded} onToggle={onToggle} />}
       </div>

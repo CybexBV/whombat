@@ -2,7 +2,7 @@ import { CARD_FRAME_WORDS, RUN_ATTENTION_LABEL, runAttention, runFrame } from '@
 import type { Run } from '@whombat/core/domain';
 import { formatAdditions, formatDeletions, formatTestsPassing, plural } from '@whombat/core/text';
 import { cx } from '../../components/cx';
-import { currentLocale } from '../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { runControls } from '../runs/runModel';
 import { CardFrame, FrameButton, frameStyles as f } from './CardFrame';
 import { runBranchHref, runHref } from './links';
@@ -34,6 +34,7 @@ export function RunCard({
   onRetry,
   retrying = false,
 }: RunCardProps) {
+  const { t } = useWebI18n();
   const branchHref = givenBranchHref === undefined ? runBranchHref(r) : givenBranchHref;
   const retry = runControls(r.status).retry && onRetry !== undefined;
   const passing = r.tests !== null && r.tests.total > 0 && r.tests.passed >= r.tests.total;
@@ -51,7 +52,7 @@ export function RunCard({
           <div
             className={run.track}
             role="progressbar"
-            aria-label="Run progress"
+            aria-label={t('cards.runProgress')}
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={Math.round(progress)}
@@ -68,16 +69,16 @@ export function RunCard({
       actions={
         <>
           <CardLink href={runHref(r)} onNavigate={onNavigate} className={cx(f.button, f.main)}>
-            Watch run
+            {t('cards.watchRun')}
           </CardLink>
           {branchHref && (
             <CardLink href={branchHref} onNavigate={onNavigate} className={cx(f.button, f.other)}>
-              Branch room
+              {t('cards.branchRoom')}
             </CardLink>
           )}
           {retry && (
             <FrameButton disabled={retrying} aria-busy={retrying || undefined} onClick={onRetry}>
-              Try again
+              {t('common.tryAgain')}
             </FrameButton>
           )}
         </>
