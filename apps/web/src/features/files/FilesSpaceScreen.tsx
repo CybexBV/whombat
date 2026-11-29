@@ -54,6 +54,7 @@ import { Icon } from '../../components/Icon';
 import { EmptyNote, SkeletonRows } from '../../components/ListState';
 import { SectionLabel } from '../../components/SectionLabel';
 import { useToast } from '../../components/Toast';
+import { liveT } from '../../i18n/live';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import composer from '../messaging/Composer.module.css';
@@ -397,7 +398,13 @@ function Space(props: FilesSpaceScreenProps & { conversationId: string; row: Fil
           </SectionLabel>
           <ul
             className={styles.list}
-            aria-label={folder ? `Files in ${folder}` : home ? 'Your files' : `Files in ${where}`}
+            aria-label={
+              folder
+                ? liveT('files.inFolder', { folder })
+                : home
+                  ? liveT('files.yours')
+                  : liveT('files.inFolder', { folder: where })
+            }
           >
             {others.map((other) => (
               <OtherConversation key={other.conversationId} burrow={burrow} row={other} now={now} />
@@ -487,9 +494,7 @@ function Space(props: FilesSpaceScreenProps & { conversationId: string; row: Fil
               );
             })}
           </ul>
-          {list.data.truncated && (
-            <p className={styles.note}>Showing the newest 10,000 files. Search finds the rest.</p>
-          )}
+          {list.data.truncated && <p className={styles.note}>{liveT('files.truncated')}</p>}
         </div>
       )}
       {menu.element}

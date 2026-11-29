@@ -19,6 +19,7 @@ import { Modal, ModalClose, ModalDescription, ModalTitle } from '../../component
 import { Tag } from '../../components/Tag';
 import { useToast } from '../../components/Toast';
 import { FEEDBACK_OUTCOME_LABELS, FEEDBACK_STATUS_LABELS } from '../../i18n/clientWords';
+import { liveT } from '../../i18n/live';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import {
   ATTEMPT_STATE_LABELS,
@@ -36,7 +37,7 @@ import {
 import styles from './ReportDetails.module.css';
 import { useFeedbackWords } from './useFeedbackWords';
 
-const NOT_VISIBLE = 'You can’t see this report.';
+const notVisible = () => liveT('feedback.notVisible');
 
 export interface ReportDetailsProps {
   burrow: string;
@@ -110,12 +111,9 @@ export function ReportDetails({ burrow, reportId, conversationId }: ReportDetail
     const hidden =
       query.error instanceof ApiError && (query.error.status === 404 || query.error.status === 403);
     return hidden ? (
-      <p className={styles.muted}>{NOT_VISIBLE}</p>
+      <p className={styles.muted}>{notVisible()}</p>
     ) : (
-      <ErrorNote
-        message="Couldn’t load this report. Try again in a moment."
-        onRetry={() => void query.refetch()}
-      />
+      <ErrorNote message={liveT('feedback.reportLoadFailed')} onRetry={() => void query.refetch()} />
     );
   }
   if (!query.data)
@@ -197,7 +195,7 @@ function ReportBody({
         void qc.invalidateQueries({ queryKey: queryKeys.scope(api.feedback.getReport, { id: r.id }) });
       return settled.pending;
     } catch (e) {
-      setNotice(errorText(e, { ...words, notFound: NOT_VISIBLE }));
+      setNotice(errorText(e, { ...words, notFound: notVisible() }));
       return false;
     }
   }

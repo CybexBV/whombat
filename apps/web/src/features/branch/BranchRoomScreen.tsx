@@ -66,7 +66,7 @@ export function BranchRoomScreen(props: BranchRoomScreenProps) {
 }
 
 function BranchRoom({ burrow, number, repo, tab, file, onTabChange }: BranchRoomScreenProps) {
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   const repoQuery = repo ? { repo } : {};
   const pr = usePullRequest({ params: { burrow, number }, query: repoQuery });
   const here = useHereHref();
@@ -90,7 +90,7 @@ function BranchRoom({ burrow, number, repo, tab, file, onTabChange }: BranchRoom
       <RoomStatus
         screen="branch"
         title={repo ? `${repo} · PR #${number}` : `PR #${number}`}
-        message="There’s no branch room for this pull request, or you’re not in it."
+        message={t('branch.noRoom')}
         onRetry={() => {
           void pr.refetch();
           void conv.refetch();
@@ -115,9 +115,7 @@ function BranchRoom({ burrow, number, repo, tab, file, onTabChange }: BranchRoom
         setMergeError('That needs a person to approve it first. We’ve asked.');
       }
     } catch (err) {
-      setMergeError(
-        err instanceof ApiError && err.message ? err.message : 'Couldn’t merge. Try again in a moment.',
-      );
+      setMergeError(err instanceof ApiError && err.message ? err.message : t('branch.mergeFailed'));
       void qc.invalidateQueries({ queryKey: queryKeys.scope('prs.get') });
     }
   };
@@ -218,6 +216,7 @@ function BranchRoom({ burrow, number, repo, tab, file, onTabChange }: BranchRoom
  * older runtime's; AP-496). One row per room, its repo, branch and state, each a real link to `?repo=`.
  */
 function BranchRoomChooser({ number, rooms }: { number: number; rooms: BranchRoomSummary[] }) {
+  const { t } = useWebI18n();
   const navigateHref = useNavigateHref();
   const follow = (href: string) => (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -227,11 +226,12 @@ function BranchRoomChooser({ number, rooms }: { number: number; rooms: BranchRoo
   return (
     <section className={styles.chooser} data-screen="branch" aria-labelledby="pr-chooser-title">
       <h1 id="pr-chooser-title" className={styles.chooserTitle}>
-        Which PR #{number}?
+        {t('branch.chooserTitle', { number })}
       </h1>
       <p className={styles.chooserText}>
-        {rooms.length === 2 ? 'Two repos have' : `${rooms.length} repos have`} a pull request #{number}. Pick
-        the one you meant.
+        {rooms.length === 2
+          ? t('branch.chooserTwo', { number })
+          : t('branch.chooserMany', { number, count: rooms.length })}
       </p>
       <ul className={styles.chooserList}>
         {rooms.map((room) => {

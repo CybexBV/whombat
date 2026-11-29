@@ -154,8 +154,8 @@ export function foldSkipped(run: Pick<AutomationRun, 'status' | 'steps'>): {
     : { shown: all, skipped: [] };
 }
 
-/** The tag beside an assessment's line when the agent recommends a change, in English (the screen reads its own). */
-export const SUGGESTS_A_CHANGE = 'Suggests a change';
+/** The tag beside an assessment's line when the agent recommends a change. */
+export const suggestsAChange = () => liveTranslator().t('automations.run.suggestsChange');
 
 /** “8 more steps skipped” (two or more: one is shown as itself). */
 export const skippedLine = (n: number) => liveTranslator().tp('automations.run.skipped', n);

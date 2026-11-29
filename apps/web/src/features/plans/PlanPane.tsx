@@ -71,11 +71,7 @@ export function PlanPane({ burrow, planId, stepId, onClose }: PlanPaneProps) {
           <PlanBody burrow={burrow} plan={plan} stepId={stepId} />
         ) : error ? (
           <ErrorNote
-            message={
-              'status' in error && error.status === 404
-                ? 'This plan isn’t here any more, or it’s in a room you’re not in.'
-                : 'Couldn’t load this plan. Try again in a moment.'
-            }
+            message={'status' in error && error.status === 404 ? t('plans.notFound') : t('plans.loadFailed')}
             onRetry={'status' in error && error.status === 404 ? undefined : () => void refetch()}
           />
         ) : (
@@ -144,10 +140,10 @@ function PlanBody({ burrow, plan, stepId }: { burrow: string; plan: Plan; stepId
         </div>
       )}
 
-      <section className={styles.section} aria-label="Steps">
-        <SectionLabel as="h3">{`STEPS · ${plan.steps.length}`}</SectionLabel>
+      <section className={styles.section} aria-label={t('plans.steps')}>
+        <SectionLabel as="h3">{t('plans.stepsLabel', { count: plan.steps.length })}</SectionLabel>
         {plan.steps.length === 0 ? (
-          <EmptyNote>No steps yet. Add the first one below.</EmptyNote>
+          <EmptyNote>{t('plans.noSteps')}</EmptyNote>
         ) : (
           <ol className={styles.stepList}>
             {plan.steps.map((step, i) => (
@@ -184,7 +180,7 @@ function PlanBody({ burrow, plan, stepId }: { burrow: string; plan: Plan; stepId
               disabled={actions.pending === `canvas:${plan.id}`}
               onClick={() => void actions.createCanvas(plan)}
             >
-              {actions.pending === `canvas:${plan.id}` ? 'Creating…' : 'Create plan canvas'}
+              {actions.pending === `canvas:${plan.id}` ? t('canvas.creating') : t('plans.createCanvas')}
             </Button>
           )}
         </div>
@@ -479,7 +475,7 @@ function AddStep({ plan, actions }: { plan: Plan; actions: PlanActions }) {
           onChange={(e) => setTitle(e.target.value)}
         />
         <Button type="submit" variant="secondary" size="sm" disabled={!title.trim() || busy}>
-          {busy ? 'Adding…' : 'Add step'}
+          {busy ? t('plans.adding') : t('plans.addStepButton')}
         </Button>
       </div>
     </form>

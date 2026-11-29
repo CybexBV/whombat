@@ -83,13 +83,13 @@ export function PinsPane({ burrow, onClose }: { burrow: string; onClose: () => v
       <div className={styles.body}>
         {error && !data ? (
           <ErrorNote
-            message="Couldn’t load the pinned messages. Try again in a moment."
+            message={t('messages.pinsFailed')}
             onRetry={() => void refetch()}
           />
         ) : !data ? (
           <SkeletonRows count={3} avatarSize={28} lines={2} />
         ) : pins.length === 0 ? (
-          <EmptyNote>Nothing is pinned here yet. Pin a message from its menu to keep it at hand.</EmptyNote>
+          <EmptyNote>{t('messages.noPins')}</EmptyNote>
         ) : (
           <section className={styles.section} aria-label={t('common.pinnedMessages')}>
             <SectionLabel as="h3">{`PINNED · ${pins.length}`}</SectionLabel>
@@ -116,7 +116,7 @@ export function PinsPane({ burrow, onClose }: { burrow: string; onClose: () => v
                             (m.attachments.length
                               ? m.attachments.map((a) => a.name).join(', ')
                               : m.card
-                                ? 'A card'
+                                ? t('messages.aCard')
                                 : '')}
                         </span>
                         {m.pinnedAt && (

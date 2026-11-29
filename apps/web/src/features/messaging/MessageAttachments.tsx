@@ -30,6 +30,7 @@ import { createContext, type ReactNode, useContext, useEffect, useState } from '
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Modal, ModalClose, ModalTitle } from '../../components/Modal';
+import { liveT } from '../../i18n/live';
 import { currentLocale } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import {
@@ -223,7 +224,9 @@ function TextPreview({ attachment }: { attachment: Attachment }) {
         </pre>
       ) : (
         <p className={styles.previewNote}>
-          {preview.state === 'loading' ? 'Loading preview…' : 'Preview isn’t available.'}
+          {preview.state === 'loading'
+            ? liveT('messages.loadingPreview')
+            : liveT('messages.previewUnavailable')}
         </p>
       )}
       <figcaption>
@@ -478,7 +481,7 @@ export function AttachmentViewer({
               ? {
                   attachment,
                   content: <PageViewerContent attachment={attachment} kind={preview} />,
-                  meta: preview === 'html' ? 'HTML page' : 'Diagram',
+                  meta: preview === 'html' ? liveT('messages.htmlPage') : liveT('messages.diagram'),
                 }
               : { attachment }
           : null
@@ -514,7 +517,7 @@ const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 function PreviewNote({ state }: { state: 'loading' | 'error' }) {
   return (
     <p className={styles.previewNote}>
-      {state === 'loading' ? 'Loading preview…' : 'Preview isn’t available.'}
+      {state === 'loading' ? liveT('messages.loadingPreview') : liveT('messages.previewUnavailable')}
     </p>
   );
 }

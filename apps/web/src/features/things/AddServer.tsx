@@ -774,7 +774,7 @@ function PendingRow({ burrow, enrollment: e }: { burrow: string; enrollment: Hos
     >
       <div className={styles.rowMain} style={{ minWidth: 200 }}>
         <TextField
-          label={`${e.hostname ?? 'A server'} · ${[e.os, e.address].filter(Boolean).join(' · ')}`}
+          label={`${e.hostname ?? t('things.aServer')} · ${[e.os, e.address].filter(Boolean).join(' · ')}`}
           mono
           value={name}
           error={bad}

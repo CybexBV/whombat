@@ -17,6 +17,7 @@ import { useOptionalAppServices } from '../../app/providers';
 import { useSearchUpdate } from '../../app/routing/navigation';
 import { Button } from '../../components/Button';
 import { SkeletonRows } from '../../components/ListState';
+import { liveT } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import { SETTLE_WORDS } from '../../i18n/shared';
 import { MessageCard } from '../cards';
@@ -50,7 +51,7 @@ import { useUploads } from './useUploads';
 export { clearDrafts } from './drafts';
 
 /** The pill over the newest messages when they arrive below the reader (WX-07). */
-export const NEW_MESSAGES_PILL = 'New messages ↓';
+export const newMessagesPill = () => liveT('messages.newPill');
 
 export interface ConversationRoomProps {
   burrow: string;
@@ -630,7 +631,7 @@ export function ConversationRoom({
                         disabled={room.loadingOlder}
                         onClick={() => void room.loadOlder()}
                       >
-                        {room.loadingOlder ? 'Loading…' : 'Load earlier messages'}
+                        {room.loadingOlder ? t('common.loading') : t('messages.loadEarlier')}
                       </button>
                     ) : null
                   }
@@ -640,7 +641,7 @@ export function ConversationRoom({
           </div>
           {unseen && !body && (
             <button type="button" className={styles.newPill} onClick={toUnseen} data-new-messages="">
-              {NEW_MESSAGES_PILL}
+              {newMessagesPill()}
             </button>
           )}
         </div>

@@ -92,7 +92,7 @@ import { AccountMobilePage, PhoneLinkPage, PublicMobilePage } from '../features/
 import { WHATS_NEW_MARKDOWN } from '../features/whatsNew/changelog';
 import { PASSKEY_COPY } from '../i18n/clientWords';
 import { claimantLocale } from '../i18n/locale';
-import { COPY } from '../i18n/managed';
+import { COPY, connectingTitle, finishingText } from '../i18n/managed';
 import { useWebI18n, useWebLocaleControl, WebI18nProvider } from '../i18n/provider';
 import { LEGAL_PAGES, LegalPage } from '../legal/LegalPage';
 import { ApplianceApp } from './ApplianceApp';
@@ -1338,14 +1338,8 @@ function GoogleFinish({
   }, [session, back, returnTo, onDone]);
   return (
     <ConnectionGate
-      title={
-        back.provider === 'microsoft'
-          ? 'Connecting Microsoft 365…'
-          : back.provider === 'connection'
-            ? 'Connecting…'
-            : 'Connecting Google…'
-      }
-      text={`Finishing on ${known.name ?? 'your Whombat'}. This takes a moment.`}
+      title={connectingTitle(back.provider)}
+      text={finishingText(known.name ?? null)}
       actions={null}
     />
   );

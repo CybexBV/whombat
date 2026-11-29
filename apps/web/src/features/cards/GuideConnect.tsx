@@ -1,6 +1,7 @@
 import type { ConnectorService, GuideConnectBlock } from '@whombat/core/domain';
 import { useState } from 'react';
 import { Button } from '../../components/Button';
+import { liveT } from '../../i18n/live';
 import { ServicePicker } from '../connectors/ServicePicker';
 import { useConnectGoogle } from '../connectors/useConnectGoogle';
 import guide from './GuideCard.module.css';
@@ -32,7 +33,7 @@ export function GuideConnect({ burrow, block, navigate }: GuideConnectProps) {
           disabled={busy || services.length === 0}
           onClick={() => void connect(services)}
         >
-          {block.reconnect ? 'Reconnect Google' : 'Connect Google'}
+          {block.reconnect ? liveT('cards.reconnectGoogle') : liveT('settings.google.connect')}
         </Button>
       </div>
       {problem ? (

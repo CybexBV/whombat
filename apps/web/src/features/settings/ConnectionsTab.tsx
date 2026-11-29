@@ -46,6 +46,7 @@ import { SectionLabel } from '../../components/SectionLabel';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { type DotTone, StatusDot } from '../../components/StatusDot';
 import { useToast } from '../../components/Toast';
+import { liveT, liveTranslator } from '../../i18n/live';
 import { currentLocale, useWebI18n, type WebMessageKey } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import { AccountKeys } from '../connectors/AccountKeys';
@@ -422,12 +423,7 @@ function ConnectorPages({
       loading
     );
   if (query.error && !status) {
-    return (
-      <ErrorNote
-        message="Couldn’t load your connections. Try again in a moment."
-        onRetry={() => void query.refetch()}
-      />
-    );
+    return <ErrorNote message={liveT('connections.listFailed')} onRetry={() => void query.refetch()} />;
   }
   if (!status) return loading;
   if (open === 'imap')
@@ -563,15 +559,15 @@ function useConnectionEntries(burrow: string, status: ConnectorsStatus | undefin
     connected: ghConnected
       ? {
           detail: gh?.login ? `@${gh.login}` : null,
-          meta: on === 1 ? '1 repository on' : `${on} repositories on`,
+          meta: liveTranslator().tp('connections.reposOn', on),
           ok: !gh?.error,
-          state: gh?.error ? 'Needs attention' : 'Connected',
+          state: gh?.error ? liveT('connections.needsAttention') : liveT('connections.connected'),
           thing: GITHUB_THING_ID,
         }
       : null,
     tile:
       gh?.mode === 'off'
-        ? { action: 'View', note: 'GitHub is turned off on this Whombat.' }
+        ? { action: 'View', note: liveT('connections.githubOff') }
         : gh
           ? { action: 'Connect', note: null }
           : { action: 'View', note: null },
@@ -600,10 +596,11 @@ function useConnectionEntries(burrow: string, status: ConnectorsStatus | undefin
                   : REAUTH_TEXT[conn.reauthReason ?? 'revoked'],
             ok: active,
             state: active
-              ? 'Connected'
+              ? liveT('connections.connected')
               : p === 'imap'
                 ? IMAP_COPY.needsPassword
-                : 'Needs you to sign in again',
+                : liveT('settings.google.signInAgain'),
+            signInAgain: !active && p !== 'imap',
             thing: `connection:${conn.id}`,
           }
         : null,
@@ -617,11 +614,16 @@ function useConnectionEntries(burrow: string, status: ConnectorsStatus | undefin
     connected:
       list.length > 0
         ? {
-            detail: list.length === 1 ? (list[0]?.integration.name ?? null) : `${list.length} integrations`,
+            detail:
+              list.length === 1
+                ? (list[0]?.integration.name ?? null)
+                : liveT('connections.integrations', { count: list.length }),
             plain: true,
             meta: reportsLine(list.reduce((n, { health }) => n + health.reportsLast24h, 0)),
             ok: list.every(({ health }) => health.warnings.length === 0),
-            state: list.some(({ health }) => health.warnings.length > 0) ? 'Needs attention' : 'On',
+            state: list.some(({ health }) => health.warnings.length > 0)
+              ? liveT('connections.needsAttention')
+              : liveT('srv.on'),
             thing: FEEDBACK_THING_ID,
           }
         : null,
@@ -1458,10 +1460,12 @@ function GoogleAccount({
         <div className={c.footer}>
           <span className={c.meta}>
             {check.isPending
-              ? 'Checking each service with Google…'
+              ? liveT('connections.checkingGoogle')
               : connection.checkedAt
-                ? `Checked ${formatAgo(connection.checkedAt, new Date(), LOCAL_TZ)}`
-                : 'Not checked yet'}
+                ? liveT('connections.checked', {
+                    ago: formatAgo(connection.checkedAt, new Date(), LOCAL_TZ, currentLocale()),
+                  })
+                : liveT('connections.notChecked')}
           </span>
           <Button
             variant="secondary"

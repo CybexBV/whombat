@@ -2,9 +2,10 @@ import { useDecideDeviceSkill, useDeclineDeviceSkill } from '@whombat/client/rea
 import type { DeviceActionChoice, DeviceSkillCard as DeviceSkillCardData } from '@whombat/core';
 import { useState } from 'react';
 import { useToast } from '../../components/Toast';
+import { liveT } from '../../i18n/live';
 import { DeviceSkillCard, initialChoices } from './DeviceSkillCard';
 
-const SOMETHING_WENT_WRONG = 'That didn’t work. Try again in a moment.';
+const somethingWentWrong = () => liveT('services.failed');
 
 /**
  * The device skill card in a conversation (one-whombat-shell.md AP-1274): your choices kept here until **Switch on**
@@ -28,19 +29,17 @@ export function DeviceSkillCardContainer({ burrow, card }: { burrow: string; car
           {
             onSuccess: (r) =>
               toast.show(
-                r.status === 'ok'
-                  ? `${card.name} is on. I change only what you allowed.`
-                  : SOMETHING_WENT_WRONG,
+                r.status === 'ok' ? liveT('cards.skillOn', { name: card.name }) : somethingWentWrong(),
               ),
-            onError: () => toast.show(SOMETHING_WENT_WRONG),
+            onError: () => toast.show(somethingWentWrong()),
           },
         )
       }
       onDecline={() =>
         decline.mutate(card.proposalId, {
           onSuccess: (r) =>
-            toast.show(r.status === 'ok' ? 'Not now, then. Nothing was made.' : SOMETHING_WENT_WRONG),
-          onError: () => toast.show(SOMETHING_WENT_WRONG),
+            toast.show(r.status === 'ok' ? liveT('cards.notNowNothingMade') : somethingWentWrong()),
+          onError: () => toast.show(somethingWentWrong()),
         })
       }
     />

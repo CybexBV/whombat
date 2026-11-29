@@ -90,16 +90,11 @@ export function PlansPane({ burrow, onClose }: { burrow: string; onClose: () => 
         {!conversation ? (
           <SkeletonRows count={3} lines={2} />
         ) : error ? (
-          <ErrorNote
-            message="Couldn’t load this conversation’s plans. Try again in a moment."
-            onRetry={() => void refetch()}
-          />
+          <ErrorNote message={t('plans.listFailed')} onRetry={() => void refetch()} />
         ) : !data ? (
           <SkeletonRows count={3} lines={2} />
         ) : sorted.length === 0 ? (
-          <EmptyNote>
-            No plans here yet. Make one to share who does what, or use “Make a plan” on a message.
-          </EmptyNote>
+          <EmptyNote>{t('plans.none')}</EmptyNote>
         ) : (
           <section className={styles.section} aria-label={t('plans.inConversation')}>
             <SectionLabel as="h3">{`PLANS · ${sorted.length}`}</SectionLabel>

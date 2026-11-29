@@ -11,6 +11,7 @@ import {
 import { Image as ImageIcon } from 'lucide-react';
 import { type ReactNode, useMemo, useState } from 'react';
 import { cx } from '../../components/cx';
+import { liveT } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import { CodeBlock } from './CodeBlock';
 import { HtmlPreviewCard, MermaidPreview } from './HtmlPreview';
@@ -97,7 +98,7 @@ function InlineImage({ src, alt, ctx }: Picture & { ctx: Ctx }) {
     <button
       type="button"
       className={styles.imageButton}
-      aria-label={alt ? `Open image: ${alt}` : 'Open image'}
+      aria-label={alt ? liveT('messages.openImageAlt', { alt }) : liveT('messages.openImage')}
       onClick={() => ctx.open({ src, alt })}
     >
       {img}
@@ -170,7 +171,7 @@ function SvgBlock({ text, src, ctx }: { text: string; src: string; ctx: Ctx }) {
           aria-expanded={code}
           onClick={() => setCode((c) => !c)}
         >
-          {code ? 'Hide code' : 'View code'}
+          {code ? t('messages.hideCode') : t('messages.viewCode')}
         </button>
       </figcaption>
       {code && <CodeBlock lang="svg" text={text} className={styles.svgCode} />}

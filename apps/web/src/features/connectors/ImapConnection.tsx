@@ -49,6 +49,7 @@ import { SectionLabel } from '../../components/SectionLabel';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { type DotTone, StatusDot } from '../../components/StatusDot';
 import { useToast } from '../../components/Toast';
+import { liveT } from '../../i18n/live';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import styles from '../settings/SettingsScreen.module.css';
@@ -620,7 +621,9 @@ function MailAccount({ connection }: { connection: Connection }) {
                 <StatusDot tone={CHECK_TONES[item.state] ?? 'warn'} size={7} label={null} />
                 <span className={c.checkName}>{mailCheckName(item, currentLocale())}</span>
                 <span className={c.checkState} data-state={item.state}>
-                  {item.state === 'ok' ? 'Working' : (item.message ?? 'Couldn’t check')}
+                  {item.state === 'ok'
+                    ? liveT('connections.working')
+                    : (item.message ?? liveT('connections.couldntCheck'))}
                 </span>
               </li>
             ))}

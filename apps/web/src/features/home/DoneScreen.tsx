@@ -41,11 +41,7 @@ export function DoneScreen({ burrow }: DoneScreenProps) {
         </div>
         <div className={settings.panel}>
           {error && !data ? (
-            <LoadErrorNote
-              error={error}
-              message="This list couldn’t load. Try again."
-              onRetry={() => void refetch()}
-            />
+            <LoadErrorNote error={error} message={t('home.doneFailed')} onRetry={() => void refetch()} />
           ) : !data ? (
             <SkeletonRows count={6} />
           ) : (

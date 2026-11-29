@@ -212,7 +212,7 @@ function ReportPage({
             });
           }}
         >
-          It is deleted, also from the Whombat Team’s list of reports.
+          {t('teamReports.deleteBody')}
         </ConfirmDialog>
       ) : null}
     </PlacePage>

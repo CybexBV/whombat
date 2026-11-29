@@ -2,6 +2,7 @@ import type { SettledLine as SettledLineText } from '@whombat/client';
 import type { ReactNode } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { liveT } from '../../i18n/live';
 import styles from './RunLine.module.css';
 
 export const LINE_TONE = {
@@ -14,8 +15,8 @@ export const LINE_TONE = {
 } as const;
 
 /** The expand control's names (docs/decisions/card-settle.md AP-730). */
-export const SHOW_CARD = 'Show card';
-export const HIDE_CARD = 'Hide card';
+const showCard = () => liveT('cards.showCard');
+const hideCard = () => liveT('cards.hideCard');
 
 /**
  * The control on the right of a settled line that opens its card in place (AP-730): a real button with the chevron,
@@ -27,8 +28,8 @@ export function ExpandCard({ expanded, onToggle }: { expanded: boolean; onToggle
       type="button"
       className={styles.expand}
       aria-expanded={expanded}
-      aria-label={expanded ? HIDE_CARD : SHOW_CARD}
-      title={expanded ? HIDE_CARD : SHOW_CARD}
+      aria-label={expanded ? hideCard() : showCard()}
+      title={expanded ? hideCard() : showCard()}
       onClick={onToggle}
     >
       <Icon name="chevronDown" size={14} />

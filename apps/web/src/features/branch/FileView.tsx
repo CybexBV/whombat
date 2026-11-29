@@ -101,7 +101,7 @@ export function FileView({
     body = (
       <LoadErrorNote
         error={query.error}
-        message="Couldn’t open this file. Try again in a moment."
+        message={t('branch.fileLoadFailed')}
         onRetry={() => void refetch()}
       />
     );
@@ -125,7 +125,9 @@ export function FileView({
           </span>
         )}
         {view && view.status !== 'modified' && (
-          <span className={styles.chip}>{view.status === 'added' ? 'New file' : 'Deleted'}</span>
+          <span className={styles.chip}>
+            {view.status === 'added' ? t('branch.newFile') : t('branch.deletedFile')}
+          </span>
         )}
         <span className={styles.chip}>{t('branch.viewOnly')}</span>
         <span className={styles.nav}>

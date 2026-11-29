@@ -514,7 +514,7 @@ function AboutHead({ status }: { status: ApplianceStatus | null }) {
             aria-controls={`${ids}-details`}
             onClick={() => setOpen((was) => !was)}
           >
-            {open ? 'Hide technical details' : 'Technical details'}
+            {open ? t('settings.google.hideDetails') : t('common.technicalDetails')}
           </Button>
         </div>
         {open ? (

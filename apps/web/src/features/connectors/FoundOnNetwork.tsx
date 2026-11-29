@@ -39,6 +39,7 @@ import { Button, ButtonLink } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { Input } from '../../components/Input';
 import { SectionLabel } from '../../components/SectionLabel';
+import { liveT } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import settings from '../settings/SettingsScreen.module.css';
 import k from './Catalog.module.css';
@@ -104,7 +105,7 @@ export function useFoundScan(burrow: string | null): FoundScan {
       } catch (err) {
         if (mine !== latest.current) return { ok: false, invalid: null };
         if (body.networks?.length && (err instanceof InvalidRequestError || isValidation(err)))
-          return { ok: false, invalid: validationText(err) ?? 'Write it like 192.168.2.0/24.' };
+          return { ok: false, invalid: validationText(err) ?? liveT('connections.writeLikeRange') };
         // Not a manager, an older server, the feature off: there is nothing to show. A hiccup says so and stops.
         if (err instanceof ApiError && err.status >= 400 && err.status < 500) setRefused(true);
         else setTrouble('Couldn’t look at your network just now. Scan again in a moment.');
@@ -380,9 +381,7 @@ export function FoundOnNetwork({ found, query = '' }: { found: FoundScan; query?
           </p>
         )}
         {empty && <p className={note}>{empty}</p>}
-        {scan?.state === 'idle' && !trouble && (
-          <p className={note}>Whombat hasn’t looked yet. Scan to find what runs on your network.</p>
-        )}
+        {scan?.state === 'idle' && !trouble && <p className={note}>{t('connections.notScanned')}</p>}
         {rows.length > 0 && (
           <ul
             id={`${ids}-found`}

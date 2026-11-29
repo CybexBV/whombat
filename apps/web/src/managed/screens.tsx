@@ -78,7 +78,7 @@ import { SectionLabel } from '../components/SectionLabel';
 import { StatusDot } from '../components/StatusDot';
 import { SCREEN_MODE_TEXT } from '../features/screens/screenMode/model';
 import { BACKUP_OPTIONS_TEXT, KIT_GAP_TEXT, PASSKEY_COPY, SIGN_IN_NEW_TEXT } from '../i18n/clientWords';
-import { COPY } from '../i18n/managed';
+import { COPY, pairingOffText } from '../i18n/managed';
 import { currentLocale, useWebI18n } from '../i18n/provider';
 import { saveBlob } from '../lib/saveBlob';
 import { KeepWayBack, type KitChoices, KitPrintSheet, startingKitChoices } from './KitScreen';
@@ -1593,10 +1593,6 @@ export function RecoveryKitScreen({
 
 /* Pairing ------------------------------------------------------------------------------------------------- */
 
-/** What a box that takes no code pairing says instead (own-address.md): a device link from one of the person's devices. */
-const PAIRING_OFF_TEXT =
-  'This Whombat doesn’t take a code from here. Open a link from one of your devices: there, Settings → Sign-in and security → Show QR code.';
-
 export function PairScreen({
   session,
   label,
@@ -1677,7 +1673,7 @@ export function PairScreen({
       // A box that takes no code pairing (one set up at its own address): the ways that work instead.
       const code =
         e instanceof OperationError ? ((e.details as { code?: unknown } | undefined)?.code ?? e.code) : null;
-      setError(code === 'pairing_off' ? PAIRING_OFF_TEXT : COPY.claim.errors.failed);
+      setError(code === 'pairing_off' ? pairingOffText() : COPY.claim.errors.failed);
     }
   };
 

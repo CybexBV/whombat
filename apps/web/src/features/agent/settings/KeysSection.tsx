@@ -18,6 +18,7 @@ import { Icon } from '../../../components/Icon';
 import { SectionLabel } from '../../../components/SectionLabel';
 import { useToast } from '../../../components/Toast';
 import { TierRow, ToggleRow } from '../../../components/Toggle';
+import { liveT } from '../../../i18n/live';
 import { currentLocale } from '../../../i18n/provider';
 import settings from '../../settings/SettingsScreen.module.css';
 import { KeyTierRows } from '../KeyTierRows';
@@ -47,9 +48,8 @@ interface KeysDraft {
 }
 
 /** All keys' line (ours, AP-679). */
-export const ALL_KEYS_LABEL = 'All keys';
-export const allKeysHint = (agent: string) =>
-  `Everything else ${agent} may do. Switch off what ${agent} shouldn’t have.`;
+export const allKeysLabel = () => liveT('agent.allKeys');
+export const allKeysHint = (agent: string) => liveT('agent.allKeysHint', { agent });
 
 /**
  * What {assistant} may do → **KEYS** (Whombat one-agent.md OA-05, OA-09; settings-groups.md): the six rows by risk —
@@ -153,13 +153,13 @@ export function KeysSection({
         ))}
         <Fold
           id={`${ids}-all`}
-          label={ALL_KEYS_LABEL}
-          meta={`${allOn} of ${allOptions.length} on`}
+          label={allKeysLabel()}
+          meta={liveT('agent.keysOn', { on: allOn, total: allOptions.length })}
           open={allOpen}
           onToggle={() => setAllOpen((v) => !v)}
         >
           {/* biome-ignore lint/a11y/useSemanticElements: a group of switches, not a form part. */}
-          <div role="group" aria-label={ALL_KEYS_LABEL} className={styles.allKeys}>
+          <div role="group" aria-label={allKeysLabel()} className={styles.allKeys}>
             <p className={cx(styles.hint, styles.allKeysHint)}>{allKeysHint(agent.name)}</p>
             {allOptions.map((option) => {
               if (isThreeStateOption(option))

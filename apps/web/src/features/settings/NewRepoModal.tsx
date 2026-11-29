@@ -206,7 +206,7 @@ export function NewRepoModal({ burrow, open, onOpenChange, author, taken, onCrea
             </Button>
           </ModalClose>
           <Button type="submit" variant="primary" size="lg" disabled={!ready}>
-            {createRepo.isPending ? 'Creating…' : 'Create repository'}
+            {createRepo.isPending ? t('canvas.creating') : t('repos.create')}
           </Button>
         </div>
       </form>

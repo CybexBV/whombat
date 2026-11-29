@@ -19,6 +19,7 @@ import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Toggle } from '../../components/Toggle';
+import { liveT } from '../../i18n/live';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import styles from './Automations.module.css';
 import { nextRunWords } from './automationModel';
@@ -120,11 +121,17 @@ export function scheduleRowWords(schedule: AgentScheduleView, timeZone: string, 
     name: schedulePromptLine(schedule.prompt, 120),
     when,
     state:
-      schedule.status === 'active' ? 'On' : schedule.status === 'paused' ? 'Paused' : 'Ended after 90 days',
+      schedule.status === 'active'
+        ? liveT('automations.row.on')
+        : schedule.status === 'paused'
+          ? liveT('automations.row.paused')
+          : liveT('automations.row.ended'),
     next:
       schedule.status === 'active' && schedule.nextAt ? nextRunWords(schedule.nextAt, now, timeZone) : null,
     last: schedule.lastRunAt
-      ? `Last ran ${formatRecent(schedule.lastRunAt, now, timeZone, currentLocale())}`
+      ? liveT('automations.row.lastRan', {
+          when: formatRecent(schedule.lastRunAt, now, timeZone, currentLocale()),
+        })
       : null,
   };
 }

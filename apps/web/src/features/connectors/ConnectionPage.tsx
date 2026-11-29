@@ -69,6 +69,7 @@ import { type DotTone, StatusDot } from '../../components/StatusDot';
 import { Tag } from '../../components/Tag';
 import { useToast } from '../../components/Toast';
 import { CONNECT_FORM_TEXT, ONEPASSWORD_APP_TEXT, SIGN_IN_AGAIN_TEXT } from '../../i18n/clientWords';
+import { liveT } from '../../i18n/live';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import styles from '../settings/SettingsScreen.module.css';
@@ -170,11 +171,7 @@ export function ConnectionPage({
       <>
         {embedded ? null : <CatalogHeader entry={entry} />}
         <ErrorNote
-          message={
-            gone
-              ? 'This connection isn’t here any more, or it isn’t yours to see.'
-              : 'Couldn’t load this connection. Try again in a moment.'
-          }
+          message={gone ? liveT('connections.pageGone') : liveT('connections.pageLoadFailed')}
           onRetry={gone ? undefined : () => void query.refetch()}
         />
       </>
@@ -837,7 +834,11 @@ function SignInSection({
   async function replace(e: FormEvent) {
     e.preventDefault();
     if (!secret)
-      return setProblem(`${method?.kind === 'token' ? method.secretLabel : 'The token'} is needed.`);
+      return setProblem(
+        t('connections.secretNeeded', {
+          secret: method?.kind === 'token' ? method.secretLabel : t('connections.theToken'),
+        }),
+      );
     const trouble = showCode ? codeProblem(code, codeAsked !== null) : null;
     setCodeTrouble(trouble);
     if (trouble) return;
@@ -1020,7 +1021,7 @@ function SignInSection({
                     : token
                       ? `The ${secretWord} is kept sealed on this Whombat and never shown again.`
                       : conn.signIn === 'none'
-                        ? 'This server needs no sign-in.'
+                        ? t('connections.noSignIn')
                         : askedAny
                           ? `${agent.Name} needs your OK to ${scopeListWords(asked)}. What you allowed before stays.`
                           : `Signed in with ${entry.name}. Reconnect to sign in again.`}
@@ -1295,9 +1296,9 @@ function ToolsSection({
       )}
       <div className={styles.card}>
         {tools.length === 0 ? (
-          <p className={styles.empty}>No tools yet. Check again once the service is reachable.</p>
+          <p className={styles.empty}>{t('connections.noTools')}</p>
         ) : shown.length === 0 ? (
-          <p className={styles.empty}>No tool matches “{filter.trim()}”.</p>
+          <p className={styles.empty}>{t('connections.noToolMatch', { filter: filter.trim() })}</p>
         ) : (
           <ul className={k.tools} aria-label="Tools">
             {shown.map((tool) => (
@@ -1322,9 +1323,7 @@ function ToolsSection({
           </ul>
         )}
       </div>
-      {truncated && (
-        <p className={c.hint}>The service lists more tools than Whombat keeps: the rest are left out.</p>
-      )}
+      {truncated && <p className={c.hint}>{t('connections.toolsTruncated')}</p>}
       {problem && (
         <p className={c.error} role="alert">
           {problem}

@@ -5,6 +5,7 @@ import { IconButton } from '../../components/Button';
 import { DustyMoment } from '../../components/DustyFigure';
 import { Icon } from '../../components/Icon';
 import { ErrorNote, Skeleton, SkeletonRows } from '../../components/ListState';
+import { liveT } from '../../i18n/live';
 import { PLACES_WORDS } from '../../i18n/shared';
 import styles from './ShellLayout.module.css';
 
@@ -247,7 +248,7 @@ export function ShellError({ onRetry }: ShellErrorProps) {
       <div className={styles.pendingSidebar} />
       <main className={styles.errorMain}>
         <DustyMoment pose="unplugged" align="center" />
-        <ErrorNote message="Your Whombat didn’t load. Try again in a moment." onRetry={onRetry} />
+        <ErrorNote message={liveT('shell.didntLoad')} onRetry={onRetry} />
       </main>
     </div>
   );

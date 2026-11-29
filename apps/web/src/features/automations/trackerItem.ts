@@ -21,38 +21,39 @@ import {
   trackerStatusLabel,
 } from '@whombat/core';
 import { TRACKER_STATUS_LABELS } from '../../i18n/clientWords';
+import { liveText } from '../../i18n/live';
 import { currentLocale } from '../../i18n/provider';
 
-/** The report's own words; the lines that name the tracker are `trackerItemText`'s. */
-export const TRACKER_TEXT = {
-  section: 'TRACKER REPORT',
-  retry: 'Try again',
-  reporter: 'REPORTER',
-  filed: 'FILED',
-  happened: 'WHAT HAPPENED',
-  expected: 'WHAT THEY EXPECTED',
-  screenshot: 'SCREENSHOT',
-  conversation: 'CONVERSATION',
-  fix: 'FIX',
-  nothingWritten: 'Nothing written.',
-  noReplies: 'No replies yet.',
-  notGiven: 'Not given',
-  enlarge: 'The reporter’s screenshot, opens it larger',
-  screenshotAlt: 'The reporter’s screenshot',
-  reply: 'Reply to the reporter…',
-  setStatus: 'Set status…',
-  replyTitle: 'Reply to the reporter',
-  statusTitle: 'Set the status',
-  replyLabel: 'REPLY',
-  replyPlaceholder: 'What should the reporter hear from you?',
-  alsoStatus: 'ALSO SET THE STATUS',
-  statusLabel: 'STATUS',
-  statusReplyHint: 'Optional. Not planned needs one: tell the reporter why.',
-  cancel: 'Cancel',
-  sendReply: 'Send reply',
-  sendStatus: 'Set status',
-  unreachable: 'Couldn’t reach your Whombat. Try again.',
-} as const;
+/** The report's own words, in the page's language; the lines that name the tracker are `trackerItemText`'s. */
+export const TRACKER_TEXT = liveText({
+  section: 'trackerItem.section',
+  retry: 'trackerItem.retry',
+  reporter: 'trackerItem.reporter',
+  filed: 'trackerItem.filed',
+  happened: 'trackerItem.happened',
+  expected: 'trackerItem.expected',
+  screenshot: 'trackerItem.screenshot',
+  conversation: 'trackerItem.conversation',
+  fix: 'trackerItem.fix',
+  nothingWritten: 'trackerItem.nothingWritten',
+  noReplies: 'trackerItem.noReplies',
+  notGiven: 'trackerItem.notGiven',
+  enlarge: 'trackerItem.enlarge',
+  screenshotAlt: 'trackerItem.screenshotAlt',
+  reply: 'trackerItem.reply',
+  setStatus: 'trackerItem.setStatus',
+  replyTitle: 'trackerItem.replyTitle',
+  statusTitle: 'trackerItem.statusTitle',
+  replyLabel: 'trackerItem.replyLabel',
+  replyPlaceholder: 'trackerItem.replyPlaceholder',
+  alsoStatus: 'trackerItem.alsoStatus',
+  statusLabel: 'trackerItem.statusLabel',
+  statusReplyHint: 'trackerItem.statusReplyHint',
+  cancel: 'trackerItem.cancel',
+  sendReply: 'trackerItem.sendReply',
+  sendStatus: 'trackerItem.sendStatus',
+  unreachable: 'trackerItem.unreachable',
+});
 
 /** “#15 · The rollout never finishes”. */
 export const reportHeading = (r: Pick<TrackerItemView, 'number' | 'title'>): string =>
@@ -110,8 +111,13 @@ export const fromTrackerItem = (run: Pick<AutomationRun, 'trigger'>): boolean =>
 /* Sending to the reporter (TA-15) ----------------------------------------------------------------------------- */
 
 /** The statuses a person sets, in the tracker vocabulary's order and words (never `available`, `new`, `confirmed`, `duplicate`). */
-export const STATUS_CHOICES: readonly { id: TrackerUpdateStatus; label: string }[] =
-  TrackerUpdateStatus.options.map((id) => ({ id, label: TRACKER_STATUS_LABELS[id] ?? id }));
+export const STATUS_CHOICES: readonly { id: TrackerUpdateStatus; readonly label: string }[] =
+  TrackerUpdateStatus.options.map((id) => ({
+    id,
+    get label() {
+      return TRACKER_STATUS_LABELS[id] ?? id;
+    },
+  }));
 
 export type UpdateMode = 'reply' | 'status';
 

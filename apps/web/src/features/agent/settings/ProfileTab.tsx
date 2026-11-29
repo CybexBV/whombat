@@ -28,6 +28,7 @@ import { DustyFigure } from '../../../components/DustyFigure';
 import { Input } from '../../../components/Input';
 import { useToast } from '../../../components/Toast';
 import { Toggle } from '../../../components/Toggle';
+import { liveT } from '../../../i18n/live';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { useAssistantPreferences, useSaveAssistantPreferences } from '../../settings/assistantPreferences';
 import styles from '../../settings/SettingsScreen.module.css';
@@ -54,7 +55,7 @@ export function agentNameProblem(name: string): string | null {
  * your own Suggestions from it (what it remembers is Settings → Profile's and Notes').
  */
 export function ProfileTab({ burrow, profile }: SettingsTabProps) {
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   const ids = useId();
   const toast = useToast();
   const { agent } = profile;
@@ -116,7 +117,7 @@ export function ProfileTab({ burrow, profile }: SettingsTabProps) {
     } catch (err) {
       const message = refusal(err, 'name');
       if (message) setError(message);
-      else toast.show('Couldn’t save that. Try again in a moment.');
+      else toast.show(t('common.couldntSaveMoment'));
     } finally {
       setSaving(false);
     }
@@ -140,10 +141,10 @@ export function ProfileTab({ burrow, profile }: SettingsTabProps) {
         if (notice) toast.show(notice);
         return;
       }
-      if (agentFaceOf(result.data.agent) !== next) toast.show('Couldn’t save that. Try again in a moment.');
+      if (agentFaceOf(result.data.agent) !== next) toast.show(t('common.couldntSaveMoment'));
       else toast.show(words.newFace);
     } catch (err) {
-      toast.show(refusal(err, 'face') ?? 'Couldn’t save that. Try again in a moment.');
+      toast.show(refusal(err, 'face') ?? t('common.couldntSaveMoment'));
     } finally {
       setPicked(null);
     }
@@ -270,7 +271,7 @@ function SuggestionsRow({ burrow, words }: { burrow: string; words: AgentWords }
   const toast = useToast();
   const prefs = useAssistantPreferences(burrow);
   const save = useSaveAssistantPreferences(burrow);
-  const failed = () => toast.show('Couldn’t save that. Try again in a moment.');
+  const failed = () => toast.show(liveT('common.couldntSaveMoment'));
   return (
     <div className={styles.row}>
       <span className={styles.rowMain}>

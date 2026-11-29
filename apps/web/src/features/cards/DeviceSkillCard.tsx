@@ -11,6 +11,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { TierRow } from '../../components/Toggle/TierRow';
 import { DEVICE_TIER_LABELS } from '../../i18n/clientWords';
+import { liveT } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import styles from './DeviceSkillCard.module.css';
@@ -20,7 +21,9 @@ type Action = DeviceSkillCardData['actions'][number];
 
 const TIER_OPTIONS = (['off', 'ask', 'can'] as const).map((value) => ({
   value,
-  label: DEVICE_TIER_LABELS[value],
+  get label() {
+    return DEVICE_TIER_LABELS[value];
+  },
 }));
 
 /** The card's words that the contracts don't carry (mock 3). */
@@ -140,7 +143,7 @@ export function DeviceSkillCard({
                           className={styles.limitLink}
                           onClick={() => setEditing(action.key)}
                         >
-                          {choice.limits ? 'Change limits' : 'Add limits'}
+                          {choice.limits ? liveT('cards.changeLimits') : liveT('cards.addLimits')}
                         </button>
                       </span>
                     ) : null}

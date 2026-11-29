@@ -528,10 +528,7 @@ export function ThreadPane({
             onNavigate={(href) => navigateHref(href)}
             status={
               data ? undefined : error ? (
-                <ErrorNote
-                  message="This thread is gone, or you’re not in its conversation."
-                  onRetry={() => void refetch()}
-                />
+                <ErrorNote message={t('messages.threadGone')} onRetry={() => void refetch()} />
               ) : (
                 <SkeletonRows count={5} avatarSize={32} lines={2} />
               )

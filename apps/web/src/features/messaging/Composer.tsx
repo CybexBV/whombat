@@ -19,6 +19,7 @@ import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { PROMPT_WORDS } from '../../i18n/clientWords';
+import { liveT } from '../../i18n/live';
 import { useWebI18n, type WebTranslator } from '../../i18n/provider';
 import { PromptPicker } from '../prompts/PromptPicker';
 import { PROMPT_WEB_WORDS, type SlashOption, slashOptions } from '../prompts/promptsModel';
@@ -111,9 +112,9 @@ export interface ComposerProps {
   voiceKey?: string;
 }
 
-/** The English of two notes the composer shows in the page's language, for the tests that look for them. */
-export const UPLOADS_UNAVAILABLE = 'File uploads aren’t available yet';
-export const WAIT_FOR_UPLOADS = 'Wait for the upload to finish';
+/** Two notes the composer shows, in the page's language, for the tests that look for them. */
+export const uploadsUnavailable = () => liveT('chat.composer.uploadsUnavailable');
+export const waitForUploads = () => liveT('chat.composer.waitForUploads');
 
 /** What screen readers hear about the chips: counts, not every percent. */
 function uploadsSummary(items: readonly ComposerAttachment[], { t, tp }: WebTranslator): string {

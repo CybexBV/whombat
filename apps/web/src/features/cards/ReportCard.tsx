@@ -88,7 +88,7 @@ export function ReportCard({
             aria-controls={expanded ? regionId : undefined}
             onClick={onToggleDetails}
           >
-            {expanded ? 'Hide details' : 'Details'}
+            {expanded ? t('cards.hideDetails') : t('srv.details')}
           </button>
         )}
       </div>

@@ -182,10 +182,7 @@ export function AuditLogScreen({ burrow, actor, kind, who, open, onChange }: Aud
           </div>
         </div>
         {error && !data ? (
-          <ErrorNote
-            message="Couldn’t load the audit log. Try again in a moment."
-            onRetry={() => void refetch()}
-          />
+          <ErrorNote message={t('audit.loadFailed')} onRetry={() => void refetch()} />
         ) : !data ? (
           <SkeletonRows count={8} lines={2} />
         ) : (
@@ -232,7 +229,7 @@ export function AuditLogScreen({ burrow, actor, kind, who, open, onChange }: Aud
             onClick={() => fetchNextPage()}
             disabled={isFetchingNextPage}
           >
-            {isFetchingNextPage ? 'Loading…' : 'Load more'}
+            {isFetchingNextPage ? t('common.loading') : t('deploys.loadMore')}
           </Button>
         )}
       </div>
