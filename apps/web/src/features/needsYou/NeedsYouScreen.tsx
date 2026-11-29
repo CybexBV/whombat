@@ -16,6 +16,7 @@ import {
   needsYouListView,
   needsYouMore,
   needsYouSettledText,
+  problemText,
   startedChatPath,
   type ThingCard,
   teamReportDraftOfHref,
@@ -894,6 +895,7 @@ function useListActions(burrow: string, timeZone: string, words: { name: string;
           conversationId: intent.conversationId,
           ...(intent.threadRootId ? { threadRootId: intent.threadRootId } : {}),
           text: intent.text,
+          ...(intent.question ? { question: intent.question } : {}),
         });
         moveFocus();
         sent.then(
@@ -907,7 +909,9 @@ function useListActions(burrow: string, timeZone: string, words: { name: string;
               : toast.show(commitOutcomeText(result, uiLocale) ?? NEEDS_YOU_WORDS.failed, {
                   duration: FAILED_TOAST_MS,
                 }),
-          () => toast.show(NEEDS_YOU_WORDS.failed),
+          // The Whombat's own words when it refused (a newer question took this one's place).
+          (error: unknown) =>
+            toast.show(problemText(error, NEEDS_YOU_WORDS.failed, uiLocale), { duration: FAILED_TOAST_MS }),
         );
         return;
       }

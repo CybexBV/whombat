@@ -149,6 +149,12 @@ export const SendMessageBody = z
      * Runtimes with `chat.runtime` only.
      */
     runtime: ChatRuntime.optional(),
+    /**
+     * The assistant's question this message answers (a quick reply from the Inbox; Whombat inbox.md): it is posted only
+     * while that question is still the one waiting where it was asked, else refused (`conflict`) with nothing posted,
+     * so the app reads its Inbox again. An older Whombat ignores it.
+     */
+    question: MessageId.optional(),
   })
   .refine((b) => b.text.length > 0 || (b.attachmentIds?.length ?? 0) > 0, {
     path: ['text'],

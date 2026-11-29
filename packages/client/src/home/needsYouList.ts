@@ -727,9 +727,17 @@ export type NeedsYouListIntent =
   | { type: 'aheadPromote'; checkId: string; text?: string }
   /**
    * A quick reply: `text` posted as the person where the question was asked (`messages.send`: its thread in a threaded
-   * room, the chat itself in a task chat), then that place.
+   * room, the chat itself in a task chat), then that place. `question`: the question it answers, which the Whombat
+   * checks still waits.
    */
-  | { type: 'reply'; conversationId: string; threadRootId?: string; text: string; href: string | null }
+  | {
+      type: 'reply';
+      conversationId: string;
+      threadRootId?: string;
+      text: string;
+      href: string | null;
+      question?: string;
+    }
   | {
       type: 'aheadFeedback';
       checkId: string;
@@ -854,6 +862,7 @@ export function needsYouListIntent(
         ...(threadRootId ? { threadRootId } : {}),
         text: button.reply,
         href,
+        ...(item.ref.kind === 'question' ? { question: item.ref.id } : {}),
       };
     }
     case 'settle': {

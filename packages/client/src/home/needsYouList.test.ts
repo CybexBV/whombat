@@ -617,6 +617,7 @@ describe('Looks ahead findings in Inbox (looks-ahead.md)', () => {
 describe('Questions with quick replies (inbox.md)', () => {
   const asked = base({
     id: 'question:msg_q',
+    ref: { kind: 'question', id: 'msg_q' },
     kind: 'question',
     severity: 'info',
     title: 'Shall I restart it tonight?',
@@ -645,7 +646,7 @@ describe('Questions with quick replies (inbox.md)', () => {
     ]);
   });
 
-  it('posts the tapped answer in the question’s own thread, with that thread to open', () => {
+  it('posts the tapped answer in the question’s own thread, naming the question, with that thread to open', () => {
     const row = view([asked]).groups[0]?.rows[0];
     const yes = row?.buttons.find((b) => b.kind === 'reply');
     expect(yes && needsYouListIntent(asked, yes, NOW, TZ)).toEqual({
@@ -654,6 +655,7 @@ describe('Questions with quick replies (inbox.md)', () => {
       threadRootId: 'msg_root',
       text: 'Yes, tonight',
       href: '/chat/con_main?thread=msg_root',
+      question: 'msg_q',
     });
   });
 
@@ -669,6 +671,7 @@ describe('Questions with quick replies (inbox.md)', () => {
       conversationId: 'con_task',
       text: 'Yes, tonight',
       href: '/chats/con_task',
+      question: 'msg_q',
     });
   });
 

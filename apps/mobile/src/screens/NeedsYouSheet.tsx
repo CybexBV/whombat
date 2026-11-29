@@ -405,6 +405,7 @@ export function useNeedsYouPress(
             conversationId: intent.conversationId,
             ...(intent.threadRootId ? { threadRootId: intent.threadRootId } : {}),
             text: intent.text,
+            ...(intent.question ? { question: intent.question } : {}),
           });
           if (result.status !== 'ok') {
             feedback.onResult(result);

@@ -571,6 +571,39 @@ describe('The Inbox lists what only the person can move forward (inbox.md)', () 
     expect((await list()).some((i) => i.ref.id === old)).toBe(false);
   });
 
+  it('an answer from the Inbox goes in only while its question still waits there', async () => {
+    const root = await asked('Shall I restart the NAS tonight?', { suggestions: ['Yes', 'No'] });
+    const newer = await asked('And the printer too?', { threadRootId: root, suggestions: ['Yes'] });
+    const answer = (question: string, clientId: string) =>
+      t.api.inject({
+        method: 'POST',
+        url: `/api/v1/burrows/burrow-hq/conversations/${mine.dmId}/messages`,
+        headers: { cookie },
+        payload: { text: 'Yes', threadRootId: root, clientId, question },
+      });
+    const answersGiven = async () =>
+      (
+        await t.services.db
+          .select({ id: messages.id })
+          .from(messages)
+          .where(and(eq(messages.threadRootId, root), eq(messages.authorId, IDS.mara)))
+      ).map((m) => m.id);
+    // A button drawn for the first question: a newer one took its place, so nothing is posted.
+    const stale = await answer(root, 'inbox-stale-1');
+    expect(stale.statusCode, stale.body).toBe(409);
+    expect(await answersGiven()).toEqual([]);
+    // The newer one's button answers it, once; sent again, it is that same answer.
+    const ok = await answer(newer, 'inbox-ok-1');
+    expect(ok.statusCode, ok.body).toBe(201);
+    const again = await answer(newer, 'inbox-ok-1');
+    expect(again.statusCode, again.body).toBe(201);
+    expect(await answersGiven()).toHaveLength(1);
+    // Answered now: another tap of it goes nowhere.
+    const twice = await answer(newer, 'inbox-ok-2');
+    expect(twice.statusCode, twice.body).toBe(409);
+    expect(await answersGiven()).toHaveLength(1);
+  });
+
   it('a question unanswered for a month leaves the Inbox; of two asked at once the later one stays', async () => {
     const root = await asked('Shall I archive the old photos?', { suggestions: ['Yes'] });
     const newer = await asked('All of them?', { threadRootId: root, suggestions: ['All'] });
