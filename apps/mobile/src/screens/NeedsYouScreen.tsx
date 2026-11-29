@@ -141,8 +141,8 @@ export function NeedsYouScreen() {
     else setOpen(row.item);
   };
   const youEmpty = view ? !view.groups.some((g) => g.key === 'you') : false;
-  // A part that couldn't be read: one quiet line with Try again above the list (or the empty Inbox), the rest as read;
-  // never while a failed refresh already says so.
+  // A part that couldn't be read: one quiet line with Try again above the list, the rest as read; also above Dusty's
+  // day off, so a failure never looks like an empty Inbox. Never while a failed refresh already says so.
   const unchecked =
     view?.unchecked && !(home.error && !home.isRefetching) ? (
       <View
@@ -210,8 +210,6 @@ export function NeedsYouScreen() {
               detail={{ label: needsYouWordsHere.moreDetail, text: readErrorText(home.error) }}
             />
           ) : view.empty ? (
-            // Nothing at all: Dusty's day off, the one picture the Inbox has, under the line that says when part of it
-            // couldn't be read, so a failure never looks like an empty Inbox.
             <>
               {unchecked}
               <DayOff
