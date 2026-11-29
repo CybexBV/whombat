@@ -29,14 +29,18 @@ import {
 } from '@whombat/client';
 import { queryKeys } from '@whombat/client/query';
 import {
+  useChannelThreads,
+  useChannelUnread,
   useChatThreads,
   useHandoffs,
+  useMarkChannelThreadUnread,
   useMarkThreadUnread,
+  useReadChannelThread,
   useReadThread,
   useThreadUnread,
   useWhombat,
 } from '@whombat/client/react';
-import { api, type ChatRoom, type ConversationLink, type ThreadView } from '@whombat/core';
+import { api, type ChatRoom, type ChatThread, type ConversationLink, type ThreadView } from '@whombat/core';
 import { memo, type ReactNode, useCallback, useMemo, useState } from 'react';
 import { AccessibilityInfo, FlatList, Platform, RefreshControl, ScrollView, View } from 'react-native';
 import { useBurrowBase, useNow } from '../data/BurrowProvider';
@@ -57,6 +61,7 @@ import { threadQuery } from '../data/threadPages';
 import { settleCopy } from '../data/threadSettle';
 import { showToast } from '../data/toast';
 import { useAgentWords } from '../data/useAgent';
+import { useChannelSettle } from '../data/useChannelSettle';
 import { usePrefetchThread } from '../data/useThreadOpening';
 import { useSettleThread } from '../data/useThreadSettle';
 import { useThreadWork } from '../data/useThreadWork';
@@ -96,12 +101,18 @@ const ICON_GAP = 12;
 export function ChatInbox({
   room,
   conversationId,
+  channel = false,
   back,
   welcome,
   newChat,
 }: {
   room: ChatRoom;
   conversationId: string;
+  /**
+   * The conversation is a channel (members-channels.md MC-11): its threads, what is new, reading and settling are the
+   * channel's (`channels.*`), for everyone on the Whombat; nothing of the owner's Chat is asked for.
+   */
+  channel?: boolean;
   /** The back label on a thread opened from here (“Chat”, “Feedback”). */
   back: string;
   /** A room that never had a thread: the agent's face and its first words. */
@@ -124,15 +135,32 @@ export function ChatInbox({
   const now = useNow();
   const words = useAgentWords();
   const beside = useBeside();
-  const threads = useChatThreads(slug, room, { state: 'open', conversationId });
-  const unread = useThreadUnread(slug, room);
-  const settle = useSettleThread();
-  const markUnread = useMarkThreadUnread(slug);
-  const readThread = useReadThread(slug);
+  const chatThreads = useChatThreads(slug, room, { state: 'open', conversationId, enabled: !channel });
+  const channelThreads = useChannelThreads(slug, channel ? conversationId : null, { state: 'open' });
+  const threads = channel ? channelThreads : chatThreads;
+  // A channel's thread is a Chat thread without a room: its rows are made the same way.
+  const listed = useMemo(
+    () =>
+      channel
+        ? channelThreads.threads.map((t) => ({ ...t, room: 'chat' }) as unknown as ChatThread)
+        : chatThreads.threads,
+    [channel, channelThreads.threads, chatThreads.threads],
+  );
+  const chatUnread = useThreadUnread(slug, room, !channel);
+  const channelUnread = useChannelUnread(slug, conversationId, channel);
+  const unread = channel ? channelUnread : chatUnread;
+  const settleChat = useSettleThread();
+  const settleChannel = useChannelSettle(slug, channel ? conversationId : null);
+  const markChatUnread = useMarkThreadUnread(slug);
+  const markChannelUnread = useMarkChannelThreadUnread(slug);
+  const markUnread = channel ? markChannelUnread : markChatUnread;
+  const readChatThread = useReadThread(slug);
+  const readChannelThread = useReadChannelThread(slug);
+  const readThread = channel ? readChannelThread : readChatThread;
   const prefetch = usePrefetchThread(slug);
   const [filter, setFilter] = useState<InboxFilter>('all');
   // What the assistant handed to T3 Code from each thread, and its own work as it happens: each row says where it stands.
-  const handoffs = useHandoffs(slug, conversationId);
+  const handoffs = useHandoffs(slug, channel ? null : conversationId);
   const liveWork = useThreadWork(slug, conversationId, true, people);
 
   // The thread open beside the list (two pages) is being read: it never shows as new.
@@ -142,7 +170,7 @@ export function ChatInbox({
       : null;
   const rows = useMemo(
     () =>
-      inboxRows(threads.threads, unread, {
+      inboxRows(listed, unread, {
         me: me.id,
         agentId: people.agent?.id,
         agentName: words.Name,
@@ -158,27 +186,15 @@ export function ChatInbox({
           return !!work && work.by !== 't3code';
         },
       }),
-    [
-      threads.threads,
-      unread,
-      me.id,
-      people,
-      words.Name,
-      now,
-      timeZone,
-      openRootId,
-      rawLocale,
-      handoffs,
-      liveWork,
-    ],
+    [listed, unread, me.id, people, words.Name, now, timeZone, openRootId, rawLocale, handoffs, liveWork],
   );
   const counts = inboxCounts(rows);
   const shown = inboxFiltered(rows, filter);
 
   // Copy link where the thread has a web address (not in the demo world); Share for Chat on a box.
   const webUrl = useWebUrl();
-  const canLink = mode !== 'fixtures' && webUrl('/') !== null;
-  const canShare = useManaged() !== null && room === 'chat';
+  const canLink = !channel && mode !== 'fixtures' && webUrl('/') !== null;
+  const canShare = useManaged() !== null && room === 'chat' && !channel;
   const where = useMemo<ConversationLink>(
     () => (room === 'feedback' ? { type: 'dm', room: 'feedback' } : { type: 'dm' }),
     [room],
@@ -210,7 +226,8 @@ export function ChatInbox({
     (rootId: string, id: InboxActionId) => {
       switch (id) {
         case 'settle':
-          settle({ rootId, room }, true);
+          if (channel) settleChannel(rootId, true);
+          else settleChat({ rootId, room }, true);
           return;
         case 'mark_unread':
           markUnread({ conversationId, rootId });
@@ -230,7 +247,9 @@ export function ChatInbox({
       }
     },
     [
-      settle,
+      channel,
+      settleChannel,
+      settleChat,
       room,
       markUnread,
       conversationId,
@@ -250,7 +269,7 @@ export function ChatInbox({
   const [pulling, setPulling] = useState(false);
   const refresh = () => {
     setPulling(true);
-    const unreadKey = queryKeys.scope('chats.unread');
+    const unreadKey = queryKeys.scope(channel ? 'channels.unread' : 'chats.unread');
     const watched = pullTargets(qc, { exact: [threads.queryKey], active: [unreadKey] });
     void pullSettled(
       qc,
@@ -284,7 +303,13 @@ export function ChatInbox({
   else if (threads.error)
     empty = (
       <ErrorState
-        text={room === 'chat' ? chatCopyHere.failed : chatCopyHere.feedbackFailed}
+        text={
+          channel
+            ? tMobile('channel.failed')
+            : room === 'chat'
+              ? chatCopyHere.failed
+              : chatCopyHere.feedbackFailed
+        }
         onRetry={threads.refetch}
       />
     );
@@ -298,7 +323,7 @@ export function ChatInbox({
         filter={filter}
         counts={counts}
         onChange={setFilter}
-        onSettled={() => navigation.navigate('Settled', { room })}
+        onSettled={() => navigation.navigate('Settled', channel ? { channel: conversationId } : { room })}
       />
       <View style={{ flex: 1 }}>
         <FlatList

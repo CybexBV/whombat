@@ -22,6 +22,7 @@ export const PAGE_ROUTES = {
   notifications: 'SettingsNotifications',
   look: 'SettingsLook',
   security: 'SettingsSecurity',
+  people: 'SettingsPeople',
   assistant: 'SettingsAgent',
   ai: 'SettingsAi',
   may: 'SettingsMay',
@@ -91,6 +92,8 @@ export interface PhonePagesHere {
   news: boolean;
   /** The Whombat has a screen, or screens of widgets. */
   screens: boolean;
+  /** People: the owner of a Whombat that takes members (it answers its channels). */
+  people?: boolean;
 }
 
 /**

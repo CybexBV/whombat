@@ -1,6 +1,7 @@
 import type { MessageValue } from '@whombat/core/i18n';
 import type { EN } from './en';
 import { DATA_NL } from './messages/data';
+import { MEMBERS_NL } from './messages/members';
 import { SCREENS_NL } from './messages/screens';
 import { SETTINGS_NL } from './messages/settings';
 
@@ -8,6 +9,7 @@ export const NL = {
   ...DATA_NL,
   ...SCREENS_NL,
   ...SETTINGS_NL,
+  ...MEMBERS_NL,
   'language.saveFailed': 'De taal is niet opgeslagen. Probeer het opnieuw.',
   'language.needsUpdate':
     'Je Whombat heeft een update nodig voordat je hier een taal kunt kiezen. Whombats werken zichzelf bij.',

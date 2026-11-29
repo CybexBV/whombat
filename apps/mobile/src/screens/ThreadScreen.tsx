@@ -16,16 +16,28 @@
  */
 
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { chatWords, jobPartsAfter, roomOfConversation, rootTitle } from '@whombat/client';
-import { useChatRooms, useChatThreads, useHandoffs, useThread, useTyping } from '@whombat/client/react';
+import { channelLabel, chatWords, jobPartsAfter, roomOfConversation, rootTitle } from '@whombat/client';
+import {
+  useChannels,
+  useChannelThreads,
+  useChatRooms,
+  useChatThreads,
+  useHandoffs,
+  useThread,
+  useTyping,
+} from '@whombat/client/react';
 import type { ChatSubject } from '@whombat/core';
 import { useCallback, useMemo, useState } from 'react';
 import { Platform, View } from 'react-native';
 import { useBurrowBase, useNow } from '../data/BurrowProvider';
 import { jobParts, threadJob } from '../data/job';
 import { conversationLoadError, threadHeader } from '../data/messages';
+import { useRole } from '../data/role';
+import { channelHint } from '../data/rooms';
 import { threadQuery } from '../data/threadPages';
 import { settleCopy, settledWhen, settleOffer } from '../data/threadSettle';
+import { useTheAgentHere } from '../data/useAgent';
+import { useChannelSettle } from '../data/useChannelSettle';
 import { useThreadPlaceholder } from '../data/useThreadOpening';
 import { useSettleThread } from '../data/useThreadSettle';
 import { useI18n, useMobileT } from '../i18n';
@@ -59,21 +71,31 @@ export function ThreadScreen({ route, navigation }: Props) {
   // Until it is there: the root as the room already has it (`useThreadPlaceholder`), not grey rows.
   const placeholderData = useThreadPlaceholder(slug, messageId);
   const query = useThread({ params: { burrow: slug, messageId }, query: threadQuery() }, { placeholderData });
-  const rooms = useChatRooms(slug);
-  const room = roomOfConversation(rooms, query.data?.conversationId);
+  const role = useRole();
+  const owner = role.role === 'owner';
+  const rooms = useChatRooms(owner ? slug : null);
+  const conversationId = query.data?.conversationId ?? null;
+  // A thread of a channel (members-channels.md MC-11): shared, settled and read as the channel's.
+  const channel = useChannels(slug).data?.channels.find((c) => c.id === conversationId) ?? null;
+  const room = channel ? null : roomOfConversation(rooms, query.data?.conversationId);
   // Whether it can settle now: the room's threads (the list Chat already reads) say whether the agent works on it or it
   // waits for the person; a turn going on in it now says the first.
-  const conversationId = query.data?.conversationId ?? null;
-  const threads = useChatThreads(slug, room ?? 'chat', { conversationId, enabled: !!room });
-  const listed = threads.threads.find((t) => t.rootId === messageId);
-  const { typing } = useTyping(room ? conversationId : null, messageId);
-  const settle = useSettleThread();
+  const chatThreads = useChatThreads(slug, room ?? 'chat', { conversationId, enabled: !!room });
+  const channelThreads = useChannelThreads(slug, channel?.id ?? null, { state: 'open' });
+  const listed = (channel ? channelThreads.threads : chatThreads.threads).find((t) => t.rootId === messageId);
+  const roomLike = !!room || !!channel;
+  const { typing } = useTyping(roomLike ? conversationId : null, messageId);
+  const settleChat = useSettleThread();
+  const settleChannel = useChannelSettle(slug, channel?.id ?? null);
+  const settle = (target: { rootId: string; room: typeof room }, settled: boolean) =>
+    channel ? settleChannel(target.rootId, settled) : settleChat(target, settled);
+  const agent = useTheAgentHere();
   const managed = useManaged();
   const settled = query.data?.root.settled ?? null;
   // Nor while T3 Code still works on what the agent handed it from here (t3code-handoff.md AP-6615).
   const handoffs = useHandoffs(slug, room ? conversationId : null);
   const handedOver = handoffs.some((h) => h.rootId === messageId && h.state !== 'ended');
-  const offer = room
+  const offer = roomLike
     ? settleOffer({
         settled,
         working: !!listed?.working || typing.length > 0,
@@ -85,17 +107,19 @@ export function ThreadScreen({ route, navigation }: Props) {
     : null;
   const back =
     route.params.back ??
-    (room === 'feedback'
-      ? chatWordsHere.feedback
-      : room
-        ? chatWordsHere.chat
-        : tMobile('screens2.common.back'));
+    (channel
+      ? channelLabel(channel.name, rawLocale)
+      : room === 'feedback'
+        ? chatWordsHere.feedback
+        : room
+          ? chatWordsHere.chat
+          : tMobile('screens2.common.back'));
   const goBack = () =>
     navigation.canGoBack()
       ? navigation.goBack()
       : room === 'feedback'
         ? navigation.navigate('Feedback')
-        : navigation.navigate('Tabs', room ? { screen: 'ChatRoom' } : undefined);
+        : navigation.navigate('Tabs', roomLike ? { screen: 'ChatRoom' } : undefined);
   // Where it is and what about come with the thread itself.
   const header = threadHeader(query.isPlaceholderData ? undefined : query.data, rawLocale);
   // Whether the thread's first message is on screen: once it scrolls away its question becomes the header's title.
@@ -141,7 +165,7 @@ export function ThreadScreen({ route, navigation }: Props) {
 
   return (
     <Screen>
-      {room ? (
+      {roomLike ? (
         <RoomThreadHeader
           back={back}
           onBack={goBack}
@@ -158,7 +182,7 @@ export function ThreadScreen({ route, navigation }: Props) {
       ) : (
         <ChatHeader onBack={goBack} backLabel={back} title={header.title} subtitle={header.subtitle} />
       )}
-      {room && settled ? (
+      {roomLike && settled ? (
         <SettledThreadLine
           when={settledWhen(settled, now, timeZone, rawLocale)}
           onOpenAgain={() => settle({ rootId: messageId, room }, false)}
@@ -168,14 +192,24 @@ export function ThreadScreen({ route, navigation }: Props) {
         conversationId={query.data.conversationId}
         threadRootId={messageId}
         authors
-        placeholder={room ? chatWordsHere.reply : tMobile('screens.reply-in-thread')}
+        placeholder={roomLike ? chatWordsHere.reply : tMobile('screens.reply-in-thread')}
         backLabel={tMobile('screens2.thread.thread')}
         ownRoom={!!room}
         chatRoom={room}
+        channel={!!channel}
         anchor={route.params.anchor ?? null}
         onAnchorDone={() => navigation.setParams({ anchor: undefined })}
-        composerNote={room && settled ? settleCopy(rawLocale).replyOpens : null}
-        onRootInView={room ? setRootInView : undefined}
+        composerNote={
+          roomLike && settled
+            ? settleCopy(rawLocale).replyOpens
+            : channel
+              ? channelHint(
+                  { listens: channel.assistantListens, access: role.access, assistant: agent?.name ?? '' },
+                  rawLocale,
+                )
+              : null
+        }
+        onRootInView={roomLike ? setRootInView : undefined}
         footer={jobPanel}
         footerAfter={jobPanelAfter}
       />

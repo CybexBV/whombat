@@ -248,6 +248,8 @@ export type RootStackParamList = {
   SettingsNotifications: undefined;
   SettingsLook: undefined;
   SettingsSecurity: { at?: 'passkeys' } | undefined;
+  /** Settings → People, the owner's (members-channels.md MC-02): invitations and members. */
+  SettingsPeople: undefined;
   SettingsAi: undefined;
   SettingsMay: undefined;
   SettingsSkills: undefined;
@@ -293,10 +295,13 @@ export type RootStackParamList = {
   /* Chat (Whombat chat-channel.md CHT-22; chat-channel.md AP-2450…) ------------------------------------------------- */
   /** The Feedback room, from Chat's header (CHT-03): `whombat://feedback`. */
   Feedback: undefined;
-  /** A room's new chat, from its list's New chat button: Chat's by default, `room: 'feedback'` the Feedback room's. */
-  NewChat: { room?: 'chat' | 'feedback' } | undefined;
-  /** A room's settled threads, the latest first: Chat's by default, `room: 'feedback'` the Feedback room's. */
-  Settled: { room?: 'chat' | 'feedback' } | undefined;
+  /**
+   * A room's new chat, from its list's New chat button: Chat's by default, `room: 'feedback'` the Feedback room's,
+   * `channel` a channel's new thread (its conversation, members-channels.md MC-11).
+   */
+  NewChat: { room?: 'chat' | 'feedback'; channel?: string } | undefined;
+  /** A room's settled threads, the latest first: Chat's by default, `room: 'feedback'` Feedback's, `channel` a channel's. */
+  Settled: { room?: 'chat' | 'feedback'; channel?: string } | undefined;
   /** Everything I did (home-redesign-mobile.md AP-2261): every change the assistant made, `whombat://done`. */
   /** `back`: the page it was opened from, else the page under it (`backWordUnder`). */
   Done: { back?: string } | undefined;
@@ -579,6 +584,7 @@ export const LINKING_SCREENS = {
   SettingsNotifications: 'settings/notifications',
   SettingsLook: 'settings/look',
   SettingsSecurity: 'settings/security',
+  SettingsPeople: 'settings/people',
   SettingsAi: 'settings/ai',
   SettingsMay: 'settings/may',
   SettingsSkills: 'settings/skills',

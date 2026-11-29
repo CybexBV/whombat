@@ -14,6 +14,7 @@
  *
  * - Plans, observed activity and the work overview: `@whombat/client/work-fixtures`, as in the web's fixture mode.
  * - The agent's capabilities (AP-238; `./capabilities`): the shop's login in Mara's Vault.
+ * - The channels Mara shares with Sam (`./channels`): `# general` and `# shop`, made, renamed and archived in memory.
  * - The Automations tab's rows (automations-tab.md AP-6312; `./automations`): three automations, switched in memory.
  * - Settings → Agent's parts (mobile-parity.md MQ-01; `./parity`): Neo's schedules and its always-allowed command, and
  *   the writes that change them; its notes, Mara's memory and what the agent runs on the Whombat (`services.*`) are
@@ -55,6 +56,7 @@ import { AGENT, at, BURROW_ID, deployApproval, mara, NOTIFICATIONS } from '@whom
 import { assistantAgent, createAssistantFixtures } from './assistant';
 import { createAutomationFixtures } from './automations';
 import { createCapabilityFixtures } from './capabilities';
+import { createChannelFixtures } from './channels';
 import { type CouncilSetupFixtureOptions, createCouncilSetupFixtures } from './councilSetups';
 import type { DelegationFixtureStage } from './delegation';
 import { createParityFixtures } from './parity';
@@ -388,6 +390,7 @@ export function createFixtureServer(options: FixtureServerOptions): FixtureServe
 
   const parity = createParityFixtures();
   const automations = createAutomationFixtures();
+  const channels = createChannelFixtures(now);
   const councilSetups = createCouncilSetupFixtures({
     now,
     ...(options.councilSetups ?? councilSetupsFromEnv()),
@@ -631,6 +634,9 @@ export function createFixtureServer(options: FixtureServerOptions): FixtureServe
 
     const parityAnswer = parity.handle(id, params);
     if (parityAnswer) return parityAnswer;
+
+    const channelAnswer = channels.handle(id, params, init, url.toString());
+    if (channelAnswer) return channelAnswer;
 
     const automationAnswer = automations.handle(id, params, init, url.toString());
     if (automationAnswer) return automationAnswer;

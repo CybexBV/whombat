@@ -36,8 +36,10 @@ import {
 } from 'react';
 import { Linking, Platform, View } from 'react-native';
 import { useBurrowBase } from '../data/BurrowProvider';
+import { tabFor, tabsFor } from '../data/memberApp';
+import { useIsOwner, useRole } from '../data/role';
 import { isShareUrl } from '../data/shareInbox';
-import { INBOX_TAB, knownTab, TABS, type Tab as TabName, tabWords } from '../data/shell';
+import { INBOX_TAB, knownTab, type Tab as TabName, tabWords } from '../data/shell';
 import { ChatSettledBridge } from '../data/useThreadSettle';
 import { noteRoute } from '../errors/nativeErrorNotes';
 import { useI18n } from '../i18n';
@@ -126,8 +128,8 @@ const pageLayout = ({
   </ScreenFocusLayout>
 );
 
-/** Every tab's screen, by name. */
-function tabScreens(): Record<TabName, ReactElement> {
+/** Every tab's screen, by name; a member's Settings are their own few pages (members-channels.md MC-32). */
+function tabScreens(member: boolean): Record<TabName, ReactElement> {
   return {
     ChatRoom: <Tab.Screen key="ChatRoom" name="ChatRoom" component={ChatRoomScreen} />,
     NeedsYou: (
@@ -149,7 +151,16 @@ function tabScreens(): Record<TabName, ReactElement> {
         }
       />
     ),
-    Settings: (
+    Settings: member ? (
+      <Tab.Screen
+        key="Settings"
+        name="Settings"
+        getComponent={() =>
+          (require('../settings/MemberSettingsScreen') as typeof import('../settings/MemberSettingsScreen'))
+            .MemberSettingsScreen
+        }
+      />
+    ) : (
       <Tab.Screen
         key="Settings"
         name="Settings"
@@ -175,18 +186,21 @@ function AssistantLive() {
 
 function Tabs() {
   const theme = useTheme();
-  const screens = tabScreens();
+  // A member has Chat and Settings only (members-channels.md MC-32).
+  const { role } = useRole();
+  const screens = tabScreens(role === 'member');
+  const tabs = tabsFor(role);
   const lastTab = useLastTab();
   // Drawn anew when the window goes from one page to two or back, or to the other bar: on the tab it showed.
-  const initialRouteName = knownTab(lastTab);
+  const initialRouteName = tabFor(role, knownTab(lastTab));
   // On an iPhone the tabs are iOS's own tab bar (native-feel.md); down the side and on Android, ours.
   const system = tabBarKind(useScreenShape().tabs, Platform.OS) === 'system';
   return (
     <>
-      <AssistantLive />
+      {role === 'owner' ? <AssistantLive /> : null}
       {system ? (
         <GlassTab.Navigator key="system" initialRouteName={initialRouteName} screenLayout={tabLayout}>
-          {TABS.map((name) => screens[name])}
+          {tabs.map((name) => screens[name])}
         </GlassTab.Navigator>
       ) : (
         <Tab.Navigator
@@ -201,7 +215,7 @@ function Tabs() {
             freezeOnBlur: true,
           }}
         >
-          {TABS.map((name) => screens[name])}
+          {tabs.map((name) => screens[name])}
         </Tab.Navigator>
       )}
     </>
@@ -281,8 +295,15 @@ function usePushTaps(navRef: typeof navigationRef) {
   const { slug, currentBootstrap } = useBurrowBase();
   const { client } = useWhombat();
   const managed = useManaged();
+  // A member has no Inbox: what a push of theirs can't open, Chat shows (members-channels.md MC-13).
+  const owner = useIsOwner();
+  const homeTab: TabName = owner ? INBOX_TAB : 'ChatRoom';
   const byKind = useCallback(
     async (tap: PushTap) => {
+      if (!owner) {
+        navRef.navigate('Tabs', { screen: homeTab });
+        return;
+      }
       const inbox = await client.notifications.inbox({ params: { burrow: slug }, query: { filter: 'all' } });
       const items = inbox.sections.flatMap((section) => section.items);
       const target = pushTarget(pushKindOf(tap.kind), slug, items);
@@ -309,7 +330,7 @@ function usePushTaps(navRef: typeof navigationRef) {
         .markRead({ params: { burrow: slug }, body: { ids: [target.item.id] } })
         .catch(() => {});
     },
-    [client, slug, currentBootstrap, navRef, rawLocale],
+    [client, slug, currentBootstrap, navRef, rawLocale, owner, homeTab],
   );
   const session = managed?.session;
   const showNote = managed?.showNote;
@@ -349,16 +370,27 @@ function usePushTaps(navRef: typeof navigationRef) {
       // No screen of its own: a push about the Whombat itself This Whombat (the desk screen asking to unlock,
       // desk-display-android.md AP-3055), the rest the inbox, Needs you.
       const fallback = pushTapFallback(tap.kind);
-      if (fallback === 'whombat') {
+      if (fallback === 'whombat' && owner) {
         navRef.navigate('Whombat');
         return;
       }
-      navRef.navigate('Tabs', { screen: INBOX_TAB });
+      navRef.navigate('Tabs', { screen: homeTab });
       // Control's own alerts (Whombat Link's offline warning) are generic and have no item on the Whombat to miss.
       if (open.to === 'inbox' && open.missing && tap.kind !== 'generic')
         showNote?.(managedCopyHere.push.notFound);
     },
-    [session, showNote, byKind, slug, currentBootstrap, navRef, managedCopyHere.push.notFound, rawLocale],
+    [
+      session,
+      showNote,
+      byKind,
+      slug,
+      currentBootstrap,
+      navRef,
+      managedCopyHere.push.notFound,
+      rawLocale,
+      owner,
+      homeTab,
+    ],
   );
   // Taps from the managed root: one that opened the app (before this appliance's session was up), then each new one.
   const taps = managed?.taps;
@@ -411,11 +443,12 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
   const { slug } = useBurrowBase();
   const { client } = useWhombat();
   const managed = useManaged();
+  const owner = useIsOwner();
   const markRead = useMarkNotificationsRead(slug);
   const navRef = navigationRef;
   usePushTaps(navRef);
   const linking = useLinking(({ burrow, notificationId }) => {
-    if (!notificationId) return;
+    if (!notificationId || !owner) return;
     if (!burrow || burrow === slug) markRead.mutate({ ids: [notificationId] });
     else
       void client.notifications
@@ -475,15 +508,20 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
       onStateChange={onStateChange}
     >
       <AppLinks />
-      {/* A sign-in started on this phone, back from the provider (phone-connect.md PC-05). */}
-      <ConnectReturnBridge />
-      <ShareIntentBridge />
-      <NotificationShadeBridge />
       {/* The one question about notifications, where the phone must ask before Whombat notifies. */}
       <PushAskSheet />
-      <HostTasksBridge />
-      {/* A thread settled or opened again on another device, by itself or by a new message (chat-settle.md AP-6158). */}
-      <ChatSettledBridge />
+      {/* The owner's: a member has no connections, shares into Chat, Inbox, servers or Chat of their own (MC-32). */}
+      {owner ? (
+        <>
+          {/* A sign-in started on this phone, back from the provider (phone-connect.md PC-05). */}
+          <ConnectReturnBridge />
+          <ShareIntentBridge />
+          <NotificationShadeBridge />
+          <HostTasksBridge />
+          {/* A thread settled or opened again on another device, by itself or by a new message (chat-settle.md AP-6158). */}
+          <ChatSettledBridge />
+        </>
+      ) : null}
       <Stack.Navigator
         screenLayout={pageLayout}
         screenOptions={{
@@ -881,6 +919,13 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
           getComponent={() =>
             (require('../settings/SettingsPages') as typeof import('../settings/SettingsPages'))
               .SettingsLookScreen
+          }
+        />
+        {/* Settings → People, the owner's: invitations and members (members-channels.md MC-02). */}
+        <Stack.Screen
+          name="SettingsPeople"
+          getComponent={() =>
+            (require('../settings/PeopleScreen') as typeof import('../settings/PeopleScreen')).PeopleScreen
           }
         />
         <Stack.Screen

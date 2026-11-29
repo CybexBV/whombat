@@ -1,4 +1,5 @@
 import { DATA_EN } from './messages/data';
+import { MEMBERS_EN } from './messages/members';
 import { SCREENS_EN } from './messages/screens';
 import { SETTINGS_EN } from './messages/settings';
 
@@ -6,6 +7,7 @@ export const EN = {
   ...DATA_EN,
   ...SCREENS_EN,
   ...SETTINGS_EN,
+  ...MEMBERS_EN,
   'language.saveFailed': 'The language didn’t save. Try again.',
   'language.needsUpdate':
     'Your Whombat needs an update before you can choose a language here. Whombats update themselves.',

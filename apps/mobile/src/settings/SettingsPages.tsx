@@ -11,6 +11,7 @@ import { promptWords, settingsListWords, settingsPageWords } from '@whombat/clie
 import { type ReactNode, useEffect } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
 import { useBurrow } from '../data/BurrowProvider';
+import { useIsOwner } from '../data/role';
 import { useAgentWords } from '../data/useAgent';
 import { usePrompts } from '../data/usePrompts';
 import { useI18n } from '../i18n';
@@ -127,10 +128,12 @@ export function usePageWords() {
 /** Profile: who you are and your photo, then CHAT: when finished threads settle by themselves. */
 export function SettingsProfileScreen() {
   const { bootstrap, mode } = useBurrow();
+  // How Chat settles is the owner's own Chat; a member has only the channels.
+  const owner = useIsOwner();
   return (
     <SettingsPage title={usePageWords().profile.title}>
       <ProfileRow me={bootstrap.me} demo={mode === 'fixtures'} />
-      <ChatSettleSection />
+      {owner ? <ChatSettleSection /> : null}
     </SettingsPage>
   );
 }

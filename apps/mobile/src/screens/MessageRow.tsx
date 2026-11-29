@@ -48,6 +48,7 @@ import {
   unreadMarkerText,
 } from '../data/messages';
 import type { NativeMenuSpec } from '../data/nativeMenu';
+import { useIsOwner, useOwnerName } from '../data/role';
 import { loadEarlierReplies, type MovedCardLink, THREAD_PAGE_SIZE } from '../data/threadPages';
 import { settleCopy } from '../data/threadSettle';
 import type { MessageFileActions } from '../data/useFiles';
@@ -275,6 +276,9 @@ export const MessageRow = memo(function MessageRow({
   const theme = useTheme();
   const { timeZone } = useBurrowBase();
   const { rawLocale } = useI18n();
+  // Only the owner answers an approval (members-channels.md MC-24): a member sees who it waits for, and no buttons.
+  const owner = useIsOwner();
+  const ownerName = useOwnerName();
   const findMyWatchWordsHere = findMyWatchWords(rawLocale);
   const settleCopyHere = useMemo(() => settleCopy(rawLocale), [rawLocale]);
   // “just now” for its first minute, then its time: the row follows the clock only until then.
@@ -423,9 +427,14 @@ export const MessageRow = memo(function MessageRow({
   const fullCard = (card: CardSummary, collapse?: () => void) => (
     <CardSummaryView
       card={card}
+      {...(!owner && card.approvalNumber !== null && card.approvalDoor?.waiting
+        ? { note: tMobile('approval.waitingFor', { owner: ownerName ?? '…' }) }
+        : {})}
       onPress={
         card.approvalNumber !== null
-          ? () => on.openApproval(card.approvalNumber ?? 0)
+          ? owner
+            ? () => on.openApproval(card.approvalNumber ?? 0)
+            : undefined
           : card.run
             ? () => on.openRun(card.run?.runNumber ?? 0)
             : undefined
@@ -445,7 +454,7 @@ export const MessageRow = memo(function MessageRow({
       {...watchCardProps(card)}
       {...(collapse ? { collapse } : {})}
       door={
-        card.approvalDoor?.waiting && card.approvalNumber !== null
+        owner && card.approvalDoor?.waiting && card.approvalNumber !== null
           ? {
               label: tMobile('screens2.message.reviewAnswer'),
               onPress: () => on.openApproval(card.approvalNumber ?? 0),

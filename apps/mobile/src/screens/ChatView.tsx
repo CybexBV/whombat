@@ -71,14 +71,12 @@ import {
   usePinMessage,
   useReaction,
   useReadInboxAt,
-  useReadThread,
   useRequestMore,
   useRetryTurn,
   useSendMessage,
   useSubscription,
   useThingWatchCancel,
   useThread,
-  useThreadUnread,
   useTyping,
   useWhombat,
 } from '@whombat/client/react';
@@ -182,6 +180,7 @@ import { closeSwipeRows } from '../ui/swipeRow';
 import { ReadStatePill } from '../ui/updatingPill';
 import { useVoiceSource } from '../voice/useComposerVoice';
 import { ChatRuntimeControl, useChatRuntimeChoice } from './ChatRuntimeSheet';
+import { useComposerAbove, useRoomThreadReads } from './chatViewChannel';
 import { EditMessageSheet, type EditTarget } from './EditMessageSheet';
 import { errorText, showNotice, useDecisionFeedback } from './feedback';
 import {
@@ -291,6 +290,7 @@ export interface ChatViewProps {
    * loaded then. No box under it: a new thread starts in the new chat its button opens.
    */
   inbox?: ReactNode;
+  /** A channel's (`chatViewChannel.tsx`): its threads' reads are a channel's, `@` lists the people. */ channel?: boolean;
 }
 
 export function ChatView({
@@ -313,6 +313,7 @@ export function ChatView({
   focusKey = 0,
   onRootInView,
   inbox = null,
+  channel = false,
 }: ChatViewProps) {
   const { rawLocale } = useI18n();
   const promptWordsHere = promptWords(rawLocale);
@@ -366,10 +367,8 @@ export function ChatView({
   const draft = useDraft(conversationId, threadRootId);
   // With two pages, the thread shown beside this conversation (iphone-duo.md): its first message is marked.
   const beside = useBeside();
-  // Chat's and Feedback's threads with something new (thread-unread.md): read in the thread, a “New” line where it
-  // opened. The demo world answers them too.
-  const threadUnread = useThreadUnread(slug, chatRoom ?? 'chat', !!chatRoom);
-  const readThread = useReadThread(slug);
+  // The room's threads with something new (thread-unread.md): read in the thread, a “New” line where it opened.
+  const { threadUnread, readThread } = useRoomThreadReads(slug, chatRoom, conversationId, channel);
   const shows = useForeground();
   const send = useSendMessage(
     { burrow: slug, conversationId: conversationId ?? '', threadRootId },
@@ -610,6 +609,7 @@ export function ChatView({
       if (!threadRootId) threadStarted.current?.(used.rootId);
     },
   });
+  const above = useComposerAbove(slug, channel, bootstrap.me.id, fillComposer, promptsHere?.above);
   const savePrompt = !!promptsHere?.canSave;
   const menuOptions = useMemo(
     () => ({
@@ -945,7 +945,7 @@ export function ChatView({
   const readThreadRef = useRef(readThread);
   readThreadRef.current = readThread;
   // Something new in the thread on screen: read once the app shows it (Chat and Feedback, thread-unread.md).
-  const newHere = threadRootId && chatRoom && shows ? (threadUnread.get(threadRootId) ?? 0) : 0;
+  const newHere = threadRootId && (chatRoom || channel) && shows ? (threadUnread.get(threadRootId) ?? 0) : 0;
   // Where the thread had been read when something new showed in it: the “New” line goes above the first new message,
   // and stays there while the thread is open. Taken before the read below clears the count.
   const readable = threadReadable({ rootOnly, fetching: !!threadRootId && thread.isFetching });
@@ -1610,7 +1610,7 @@ export function ChatView({
             const choice = attachChoices(rawLocale).find((c) => c.kind === id);
             if (choice) attach(choice.kind);
           }}
-          {...(promptsHere ? { above: promptsHere.above } : {})}
+          {...(above ? { above } : {})}
           voice={voiceSource}
           voiceKey={`${conversationId ?? ''}:${threadRootId ?? ''}`}
           note={composerNote}
