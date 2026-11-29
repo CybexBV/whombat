@@ -16,17 +16,18 @@ import {
   planStepRemovable,
   stepGoesAhead,
 } from '@whombat/core';
+import { liveT, liveText } from '../../i18n/live';
 import { currentLocale } from '../../i18n/provider';
 
 /** Screen-reader words for the markers (the state label next to each row says the rest). */
-export const MARKER_LABEL: Record<PlanStepState, string> = {
-  done: 'Done',
-  active: 'In progress',
-  queued: 'Queued',
-  gate: 'Needs a person',
-  blocked: 'Blocked',
-  cancelled: 'Cancelled',
-};
+export const MARKER_LABEL: Readonly<Record<PlanStepState, string>> = liveText({
+  done: 'planText.marker.done',
+  active: 'planText.marker.active',
+  queued: 'planText.marker.queued',
+  gate: 'planText.marker.gate',
+  blocked: 'planText.marker.blocked',
+  cancelled: 'planText.marker.cancelled',
+});
 
 /** Work a step links to, by number, for “Run #1907” / “Approval #12” / “Automation run #41” links. */
 export interface StepLink {
@@ -39,17 +40,21 @@ export function stepLinks(step: PlanStep): StepLink[] {
   const out: StepLink[] = [];
   const { runNumber, approvalNumber, automationRunNumber } = step.refs;
   if (runNumber)
-    out.push({ kind: 'run', label: `Run #${runNumber}`, link: { type: 'run', number: runNumber } });
+    out.push({
+      kind: 'run',
+      label: liveT('planText.runLink', { n: runNumber }),
+      link: { type: 'run', number: runNumber },
+    });
   if (approvalNumber)
     out.push({
       kind: 'approval',
-      label: `Approval #${approvalNumber}`,
+      label: liveT('planText.approvalLink', { n: approvalNumber }),
       link: { type: 'approval', number: approvalNumber },
     });
   if (automationRunNumber)
     out.push({
       kind: 'automation_run',
-      label: `Automation run #${automationRunNumber}`,
+      label: liveT('planText.automationRunLink', { n: automationRunNumber }),
       link: { type: 'automation_run', number: automationRunNumber },
     });
   return out;
@@ -78,23 +83,24 @@ export function countedSteps(plan: Pick<Plan, 'steps'>): number {
 /** “2 of 4 done”. */
 export function progressText(plan: Pick<Plan, 'steps'>): string {
   const { done, total } = planProgress(plan);
-  return total === 0 ? 'No steps yet' : `${done} of ${total} done`;
+  return total === 0 ? liveT('planText.noSteps') : liveT('planText.progress', { done, total });
 }
 
-export const ACTION_LABEL: Record<PlanStepAction, string> = {
-  start: 'Start',
-  mark_done: 'Mark done',
-  retry: 'Retry',
-  cancel: 'Cancel step',
-  open_work: 'Open work',
-};
+export const ACTION_LABEL: Readonly<Record<PlanStepAction, string>> = liveText({
+  start: 'planText.action.start',
+  mark_done: 'planText.action.markDone',
+  retry: 'planText.action.retry',
+  cancel: 'planText.action.cancel',
+  open_work: 'planText.action.openWork',
+});
 
 /** A step's action as its button says it: Retry reads “Go ahead” on a step that waits only for the person's word. */
 export function stepActionLabel(action: PlanStepAction, step: PlanStep): string {
-  return action === 'retry' && stepGoesAhead(step) ? GO_AHEAD : ACTION_LABEL[action];
+  return action === 'retry' && stepGoesAhead(step) ? goAhead() : ACTION_LABEL[action];
 }
 
-export const GO_AHEAD = 'Go ahead';
+/** “Go ahead”, in the page's language. */
+export const goAhead = (): string => liveT('planText.goAhead');
 
 /**
  * The actions a step offers in the pane, before permissions (core `planStepActions`), plus Remove for a step that
@@ -121,12 +127,12 @@ export function planErrorText(error: unknown): string {
   if (error instanceof ApiError) {
     const details = error.details as { reason?: string } | undefined;
     if (error.code === 'conflict' && details?.reason === 'step_started')
-      return 'This step has started, so it can’t be removed. Cancel it instead.';
-    if (error.status === 404) return 'This plan isn’t here any more, or it’s in a room you’re not in.';
-    if (error.code === 'forbidden') return 'You can’t change this plan.';
-    return problemText(error, 'That didn’t go through. Try again.', currentLocale());
+      return liveT('planText.error.started');
+    if (error.status === 404) return liveT('planText.error.gone');
+    if (error.code === 'forbidden') return liveT('planText.error.forbidden');
+    return problemText(error, liveT('planText.error.failed'), currentLocale());
   }
-  return 'Couldn’t reach your Whombat. Try again.';
+  return liveT('planText.error.unreachable');
 }
 
 /** A plan's title from the message it's made from: its first line, without markup, at most 160 characters. */
