@@ -331,7 +331,7 @@ decision gets a row in the section it belongs to.
 | BR-01…BR-11 | The maintainer's logo package replaces the mocks' placeholder, the only place a mock is overridden. | Maintainer's choice (`brand.md`). |
 | PD-01…PD-43 | One painted Dusty, in still pictures, one per state. (`painted-dusty.md`) | John, 2026-11-28, after testing a painted kit of Dusty; 2026-11-29 for the cards' place and the day off. |
 | B-03…B-05 | ⌘K on macOS, Ctrl K elsewhere; mobile shows the same live state as desktop; screens that are not mocked follow the nearest mocked pattern, quietly. | Agreed at kickoff. |
-| I18N-01…I18N-12 | English and Dutch through one catalog-free engine and one stored language preference. (`i18n.md`) | Multi-language support across every Whombat surface without breaking contracts, Nix caching or privacy. |
+| I18N-01…I18N-14 | English and Dutch through one catalog-free engine and one stored language preference. (`i18n.md`) | Multi-language support across every Whombat surface without breaking contracts, Nix caching or privacy. |
 
 ## Maintainer decisions and how we work
 
