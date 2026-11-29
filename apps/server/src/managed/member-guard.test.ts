@@ -19,10 +19,25 @@ describe('the member guard', () => {
       });
   });
 
-  it('lets the enrollment channel’s ops through: they touch no channel', async () => {
+  it('refuses the enrollment channel’s ops but asking again to join', async () => {
+    for (const op of [
+      'enroll.invite.check',
+      'enroll.pair.request',
+      'enroll.screen.request',
+      'enroll.link.accept',
+    ])
+      await expect(guardMemberOp(services, member, { op, channel: 'enroll' }, {}), op).rejects.toMatchObject({
+        code: 'not_found',
+      });
     await expect(
-      guardMemberOp(services, member, { op: 'enroll.invite.check', channel: 'enroll' }, {}),
+      guardMemberOp(services, member, { op: 'enroll.invite.accept', channel: 'enroll' }, {}),
     ).resolves.toBeUndefined();
+  });
+
+  it('has no channel bell for a member: a channel notifies them by its own rules', async () => {
+    await expect(
+      guardMemberOp(services, member, { op: 'conversations.setNotify', channel: 'app' }, {}),
+    ).rejects.toMatchObject({ code: 'not_found' });
   });
 
   it('shows a member only the live channels', async () => {

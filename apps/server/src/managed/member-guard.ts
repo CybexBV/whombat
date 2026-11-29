@@ -1,5 +1,5 @@
 /**
- * The second check on every op a member's session runs (Whombat members-channels.md MC-30). The allowlist decides first
+ * The second check on every op a member's session runs (docs/decisions/members-channels.md). The allowlist decides first
  * which ops exist for a member at all (`MEMBER_SESSION_OPS`); this looks at each one's input: the conversation, message,
  * thread or file it names must be a channel's that isn't archived (a member never sees an archived channel), a change
  * to a message only to their own, an upload only theirs in a channel. Ops about the member's own account (profile,
@@ -169,7 +169,6 @@ export const MEMBER_GUARD_RULES: Readonly<Record<MemberSessionOp, Rule>> = {
   'me.updatePreferences': ownAccount,
   'me.updateProfile': ownAccount,
   'me.setAvatar': ownAccount,
-  'conversations.setNotify': inChannel,
   'devices.register': ownAccount,
   'devices.update': ownAccount,
   'devices.remove': ownAccount,
@@ -178,6 +177,8 @@ export const MEMBER_GUARD_RULES: Readonly<Record<MemberSessionOp, Rule>> = {
   'endpoints.revoke': ownAccount,
   // A link for one more device of the member's own account (the trust service makes it for the caller's account).
   'enroll.link.create': ownAccount,
+  // Asking again to join after a lost answer: the service answers only the enrollment of the caller's own key.
+  'enroll.invite.accept': ownAccount,
   'push.handles.set': ownAccount,
   'push.handles.clear': ownAccount,
   'push.token.set': ownAccount,
@@ -190,8 +191,8 @@ export const MEMBER_GUARD_RULES: Readonly<Record<MemberSessionOp, Rule>> = {
 };
 
 /**
- * Checks one op a member's session runs, with its parsed input; throws the refusal. The enrollment channel's ops are
- * open to every session and touch no channel; anything else not on the member list, or without a rule, is refused.
+ * Checks one op a member's session runs, with its parsed input; throws the refusal. Anything not on the member list, or
+ * without a rule, is refused, the enrollment channel's ops too.
  */
 export async function guardMemberOp(
   services: Services,
@@ -199,7 +200,6 @@ export async function guardMemberOp(
   spec: { op: string; channel: string },
   input: unknown,
 ): Promise<void> {
-  if (spec.channel === 'enroll') return;
   const rule = memberSessionOp(spec.op) ? MEMBER_GUARD_RULES[spec.op as MemberSessionOp] : undefined;
   if (!rule) throw new ApiError('not_found', `No operation ${spec.op}.`);
   await rule(new Guard(services, member), fields(input) as Input);

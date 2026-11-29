@@ -399,8 +399,8 @@ export const SCREEN_READS_PER_MINUTE: Readonly<Record<string, number>> = {
 function checkChannel(spec: OperationSpec, principal: SessionPrincipal): void {
   if (isScreenSession(principal) !== (spec.channel === 'screen'))
     throw new SessionOpError('unknown_op', `No operation ${spec.op}.`);
-  // A member's session: only the member ops (and the enrollment channel's), and only from an app that knows members.
-  if (isMemberSession(principal) && spec.channel !== 'enroll') {
+  // A member's session: only the member ops, and only from an app that knows members.
+  if (isMemberSession(principal)) {
     if (!memberSessionOp(spec.op)) throw new SessionOpError('unknown_op', `No operation ${spec.op}.`);
     if ((principal.protocolMinor ?? 0) < MEMBERS_MINOR)
       throw new SessionOpError('unavailable', 'Update the Whombat app, then try again.');
@@ -779,9 +779,9 @@ export class SessionDispatcher {
     if (!resolved.ok) return resolved.answer;
     const spec = resolved.spec;
     if (ENROLL_EPHEMERAL.has(spec.op)) {
-      // Ephemeral (no receipt, never resent), but an enrollment request: the unenrolled budget applies, and it
-      // records an attempt (MR-26) or shows a code on the screen, so not while the runtime drains.
-      if (!principal.endpoint && !this.limiter.take(principal.peerId))
+      // Ephemeral (no receipt, never resent), but an enrollment request: the enrollment budget applies, enrolled or
+      // not, and it records an attempt (MR-26) or shows a code on the screen, so not while the runtime drains.
+      if (!this.limiter.take(principal.peerId))
         return errorOf('rate_limited', 'Too many requests. Wait a minute.');
       if (!(await this.services.maintenance.opened()))
         return errorOf('unavailable', 'The appliance is getting ready for an update. Try again in a moment.');
@@ -794,7 +794,12 @@ export class SessionDispatcher {
         return errorOf('rate_limited', 'Too many requests. Wait a minute.');
       return this.run(spec, principal, request.input, control.session);
     }
-    if (!principal.endpoint && !principal.assistant && !this.limiter.take(principal.peerId))
+    // The enrollment budget: every request of a device that isn't enrolled, and every enrollment request of one that
+    // is, so an enrolled device can't make codes, pairings or tries without end either.
+    if (
+      (spec.channel === 'enroll' || (!principal.endpoint && !principal.assistant)) &&
+      !this.limiter.take(principal.peerId)
+    )
       return errorOf('rate_limited', 'Too many requests. Wait a minute.');
     // Both carry `details.code: use_export_stream` (MR-08, MD-14), as an answer too large for a message does: the
     // one code a client falls back on.

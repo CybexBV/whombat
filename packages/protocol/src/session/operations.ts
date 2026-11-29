@@ -976,8 +976,7 @@ export class OperationAllowlist {
   /**
    * Resolves a request's `op` for a session: `unknown_op` when not allowlisted, `enrollment_required` when an
    * unenrolled endpoint asks for an `app` operation. A screen's endpoint (`screen`) resolves only `screen` operations,
-   * and nobody else does. A member's session (`member`, minor 24) resolves only `MEMBER_SESSION_OPS` and the enrollment
-   * channel's ops.
+   * and nobody else does. A member's session (`member`, minor 24) resolves only `MEMBER_SESSION_OPS`.
    */
   resolve(
     op: string,
@@ -991,8 +990,7 @@ export class OperationAllowlist {
     if (spec.channel === 'screen') return { ok: false, code: 'unknown_op' };
     // A member's session is deny by default: what isn't on its list doesn't exist for it, so the owner's rooms,
     // settings and approvals can't be reached by an op someone forgot to guard.
-    if (session.member === true && spec.channel !== 'enroll' && !memberSessionOp(op))
-      return { ok: false, code: 'unknown_op' };
+    if (session.member === true && !memberSessionOp(op)) return { ok: false, code: 'unknown_op' };
     if (!session.enrolled && spec.channel !== 'enroll') return { ok: false, code: 'enrollment_required' };
     return { ok: true, spec };
   }

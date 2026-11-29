@@ -87,16 +87,18 @@ export type MembersRemoveOutput = z.infer<typeof MembersRemoveOutput>;
 
 /**
  * Every op a member's session may ask for; anything else is `unknown_op` to it, as if it didn't exist
- * (`OperationAllowlist.resolve` with `member: true`), and the enrollment channel's ops stay open as on any session. A list
- * that names every op can't widen by accident when an op is added. Each op here is checked again on its input on the
- * box: the conversation, message, thread or file it names must be a channel's.
+ * (`OperationAllowlist.resolve` with `member: true`), the enrollment channel's ops too. A list that names every op can't
+ * widen by accident when an op is added. Each op here is checked again on its input on the box: the conversation,
+ * message, thread or file it names must be a channel's.
  *
  * - The channels and their threads, read markers and settling: `channels.*` but making, renaming and archiving one,
  *   which only the owner does.
  * - Messages, reactions and files in them: `messages.*` but pinning, a job's answers and Stop; `uploads.*`.
- * - Their own profile, photo, language and theme: `me.*`; a channel's bell: `conversations.setNotify`.
+ * - Their own profile, photo, language and theme: `me.*`.
  * - Their own devices and pushes: `devices.*` that register a device, `endpoints.*`, a device link for one more device
- *   of theirs, the push handle and token.
+ *   of theirs (`enroll.link.create`), the push handle and token.
+ * - Of the enrollment channel only `enroll.invite.accept`: a device whose answer to joining was lost asks again and is
+ *   told it is in. Their next device joins by a device link; pairing, claiming and the screen's codes are the owner's.
  * - Plumbing every app asks for that holds nothing of the owner's: `health.get` (alive, the version), `devices.vapidKey`
  *   (the box's public Web Push key) and `devices.reportErrors` (a phone's own crash notes, into the box's log only).
  *
@@ -128,7 +130,6 @@ export const MEMBER_SESSION_OPS = [
   'me.updatePreferences',
   'me.updateProfile',
   'me.setAvatar',
-  'conversations.setNotify',
   'devices.register',
   'devices.update',
   'devices.remove',
@@ -136,6 +137,7 @@ export const MEMBER_SESSION_OPS = [
   'endpoints.rename',
   'endpoints.revoke',
   'enroll.link.create',
+  'enroll.invite.accept',
   'push.handles.set',
   'push.handles.clear',
   'push.token.set',
@@ -149,7 +151,7 @@ export type MemberSessionOp = (typeof MEMBER_SESSION_OPS)[number];
 
 const MEMBER_OPS: ReadonlySet<string> = new Set(MEMBER_SESSION_OPS);
 
-/** Whether a member's session may ask for this op (the enrollment channel's ops aside). */
+/** Whether a member's session may ask for this op. */
 export function memberSessionOp(op: string): boolean {
   return MEMBER_OPS.has(op);
 }

@@ -13,11 +13,20 @@ describe('a member’s session (minor 24)', () => {
       expect(API_OPERATIONS.has(op) || SESSION_OPERATIONS.has(op), op).toBe(true);
   });
 
-  it('resolves its list and the enrollment channel, and nothing else', () => {
+  it('resolves its list, and nothing else', () => {
     const allow = createOperationAllowlist();
     for (const op of MEMBER_SESSION_OPS) expect(allow.resolve(op, member).ok, op).toBe(true);
+    // Of the enrollment channel only asking again to join (a lost answer).
     expect(allow.resolve('enroll.invite.accept', member).ok).toBe(true);
     for (const op of [
+      'enroll.invite.check',
+      'enroll.link.accept',
+      'enroll.pair.request',
+      'enroll.claim.begin',
+      'enroll.screen.request',
+      'enroll.passkey',
+      'recovery.enroll',
+      'conversations.setNotify',
       'conversations.bootstrap',
       'chats.threads',
       'approvals.decide',
