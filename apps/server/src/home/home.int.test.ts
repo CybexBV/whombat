@@ -571,6 +571,22 @@ describe('The Inbox lists what only the person can move forward (inbox.md)', () 
     expect((await list()).some((i) => i.ref.id === old)).toBe(false);
   });
 
+  it('a question unanswered for a month leaves the Inbox; of two asked at once the later one stays', async () => {
+    const root = await asked('Shall I archive the old photos?', { suggestions: ['Yes'] });
+    const newer = await asked('All of them?', { threadRootId: root, suggestions: ['All'] });
+    const daysAgo = async (days: number) =>
+      t.services.db
+        .update(messages)
+        .set({ createdAt: new Date(t.services.clock().getTime() - days * 24 * 3600_000) })
+        .where(inArray(messages.id, [root, newer]));
+    // The same moment for both: the one posted later is the thread's question.
+    await daysAgo(29);
+    expect((await inThread(root)).map((i) => [i.ref.id, i.group])).toEqual([[newer, 'quiet']]);
+    await daysAgo(31);
+    expect(await inThread(root)).toEqual([]);
+    await t.commit(IDS.mara, sendMessage, { conversationId: mine.dmId, text: 'Yes', threadRootId: root });
+  });
+
   it('a failed automation shows once, while its latest run failed, however old; a success, a pause or deleting it ends it', async () => {
     const at = (hours: number) => new Date(t.services.clock().getTime() - hours * 3600_000);
     const automationId = newId('automation');

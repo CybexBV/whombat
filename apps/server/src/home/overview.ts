@@ -280,12 +280,16 @@ function approvalActions(later: Date | null, locale?: string): NeedsYouItem['act
  */
 const QUESTIONS_MAX = NEEDS_YOU_LIST_MAX;
 
+/** How long an unanswered question stays in the Inbox at all: a month, the last three weeks of it in Later. */
+const QUESTION_LEAVES_AFTER_MS = 30 * 24 * 3600_000;
+
 /**
  * The assistant's questions in the viewer's chats they haven't answered yet, one per thread (Whombat inbox.md): in a
  * task chat a later message of theirs answers; in a threaded room (Chat, Feedback) a later message of theirs in that
  * thread, and a thread the person settled holds none. A newer question in the same thread (or task chat) takes the
  * older one's place. Its title is the question itself (`questionTitle`), its quick replies answer it from the row where
- * it was asked, and Answer opens the thread. One left unanswered for a week waits in Later, where it doesn't count.
+ * it was asked, and Answer opens the thread. One left unanswered for a week waits in Later, where it doesn't count, and
+ * after a month it leaves the Inbox.
  */
 async function questionItems(
   ctx: SourceCtx,
@@ -299,6 +303,7 @@ async function questionItems(
   const later = sql`r.conversation_id = ${messages.conversationId} and r.author_id = ${viewer.id}
     and r.ord > ${messages.ord} and r.deleted_at is null`;
   const weekAgo = new Date(ctx.now.getTime() - QUESTION_LATER_AFTER_MS).toISOString();
+  const monthAgo = new Date(ctx.now.getTime() - QUESTION_LEAVES_AFTER_MS);
   // The newest unanswered question of each thread (`place`), picked in the database so a busy thread never hides
   // another; then what the person marked and what waited a week last.
   const questionsIn = (chatIds: string[], unanswered: SQL, place: SQL) => {
@@ -322,10 +327,11 @@ async function questionItems(
           eq(messages.outsidersRun, false),
           isNull(messages.provenance),
           isNull(messages.deletedAt),
+          gte(messages.createdAt, monthAgo),
           unanswered,
         ),
       )
-      .orderBy(place, desc(messages.createdAt))
+      .orderBy(place, desc(messages.createdAt), desc(messages.ord))
       .as('q');
     return ctx.db
       .select()
