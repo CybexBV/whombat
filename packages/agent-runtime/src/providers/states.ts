@@ -40,26 +40,12 @@ export function stateFromHttpStatus(status: number | null | undefined): RunSigna
   return null;
 }
 
-/** Sign-in that has lapsed rather than been withdrawn (refresh failures, expired access tokens). */
-const EXPIRED_TEXT =
-  /refresh token (has )?(expired|been (used|revoked))|could not be refreshed|token (has )?expired|sign in again|log ?in again/i;
-
 export interface ClaudeSignal {
   error?: string | null;
   httpStatus?: number | null;
   message?: string | null;
   /** A subscription's usage limit was reached (`rate_limit_event` rejected). */
   limitReached?: boolean;
-}
-
-export function stateFromClaudeSignal(signal: ClaudeSignal): RunSignalState | null {
-  if (signal.message && EXPIRED_TEXT.test(signal.message)) return 'auth_expired';
-  // A plain 429 is transient; a subscription whose limit is reached is used up until it resets.
-  if (signal.limitReached && (signal.error === 'rate_limit' || signal.httpStatus === 429 || !signal.error))
-    return 'quota_exhausted';
-  const byCode = signal.error ? CLAUDE_ERROR_STATES[signal.error] : undefined;
-  if (byCode !== undefined && byCode !== null) return byCode;
-  return stateFromHttpStatus(signal.httpStatus);
 }
 
 /** A signal a failed run recorded on the credential, and until when it holds. */

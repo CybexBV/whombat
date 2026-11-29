@@ -6,7 +6,6 @@ import {
   ELIGIBILITY_REGISTER,
   providerEligibility,
   signInEligibility,
-  stateFromClaudeSignal,
   stateFromHttpStatus,
   WORKFLOWS,
   workflowOf,
@@ -110,18 +109,6 @@ describe('the workflow of a turn (one-person.md OP-09)', () => {
 });
 
 describe('credential states from provider signals', () => {
-  it('maps Claude SDK errors and statuses', () => {
-    expect(stateFromClaudeSignal({ error: 'authentication_failed' })).toBe('auth_revoked');
-    expect(stateFromClaudeSignal({ error: 'billing_error' })).toBe('quota_exhausted');
-    expect(stateFromClaudeSignal({ error: 'overloaded' })).toBe('outage');
-    expect(stateFromClaudeSignal({ error: 'rate_limit', httpStatus: 429 })).toBeNull();
-    expect(stateFromClaudeSignal({ error: 'unknown', httpStatus: 529 })).toBe('outage');
-    expect(stateFromClaudeSignal({ httpStatus: 402 })).toBe('quota_exhausted');
-    expect(stateFromClaudeSignal({ message: 'OAuth token has expired. Please log in again.' })).toBe(
-      'auth_expired',
-    );
-  });
-
   it('maps HTTP statuses', () => {
     expect(stateFromHttpStatus(503)).toBe('outage');
     expect(stateFromHttpStatus(401)).toBe('auth_revoked');

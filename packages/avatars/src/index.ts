@@ -88,9 +88,4 @@ export function avatarFileOf(state: FaceState, variant: AvatarVariant): string {
   return `dusty-${state}-${suffix}.webp`;
 }
 
-/** The file the agent shows in `state` at `size`, e.g. `dusty-working-480.webp` at 96 px. */
-export function avatarFile(state: FaceState, size: number, crop: AvatarCrop = 'auto'): string {
-  return avatarFileOf(state, avatarVariant(size, crop));
-}
-
 export { ELDER_VIEWBOX, elderSvg } from './elders';
