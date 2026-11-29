@@ -98,16 +98,6 @@ export const useActivity = queryHook(api.activity.list);
 export const useDeployments = queryHook(api.deployments.list);
 /** What is live where: per environment, per service the current, failed and previous deploy (CT-296; WE-17). */
 export const useDeployEnvironments = queryHook(api.deployments.environments);
-
-/**
- * Whether “Deploys” shows (work-removal.md AP-850): the Whombat has `deployments` and has recorded a deploy (the
- * board has an environment). The board's own read, so the page finds it in the cache; live through
- * `deployment.recorded`. Quietly no on a refusal or before the answer.
- */
-export function useShowsDeploys(burrow: string, has: boolean): boolean {
-  const { data } = useDeployEnvironments(has ? { params: { burrow } } : null, { retry: false });
-  return has && (data?.environments.length ?? 0) > 0;
-}
 /** The Whombat's one agent (`agent.get`, Whombat one-agent.md OA-09). */
 export const useAgent = queryHook(api.agent.get);
 export const useSearch = queryHook(api.search.query);

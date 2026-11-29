@@ -217,10 +217,6 @@ export function showOnTile(layout: OverviewLayout, thing: string, show: Overview
   }));
 }
 
-export function rangeOfTile(layout: OverviewLayout, thing: string, range: OverviewRange): OverviewLayout {
-  return withTile(layout, thing, (t) => ({ ...t, range }));
-}
-
 export function sizeTile(layout: OverviewLayout, thing: string, size: OverviewTileSize): OverviewLayout {
   return withTile(layout, thing, (t) => ({ ...t, size }));
 }
@@ -521,11 +517,6 @@ export function ownFace(
   }
 }
 
-/** The name of a figure at the top as its picker lists it. */
-export function topKey(top: OverviewLayoutTop): string {
-  return 'own' in top ? `own:${top.own}` : showId(top);
-}
-
 /* The summary card and Today -------------------------------------------------------------------------------------- */
 
 export const OVERVIEW_PAGE_WORDS = {
@@ -576,90 +567,4 @@ export function overviewPageWords(locale?: string | null) {
     failed: tr.t('overview.page.failed'),
     automation: tr.t('overview.page.automation'),
   };
-}
-
-/** How long ago Home was read, for “read just now”, “read 3 min ago”. */
-export function readAgo(at: string | number | Date, now: number, locale?: string | null): string {
-  const words = overviewPageWords(locale);
-  const ms = now - new Date(at).getTime();
-  const min = Math.floor(ms / 60_000);
-  return min < 1 ? words.justNow : words.minAgo(min);
-}
-
-export type TodayTone = 'done' | 'bad' | 'plan';
-
-export interface TodayMoment {
-  key: string;
-  /** Minutes since the local midnight, where the dot sits on the day's line. */
-  minute: number;
-  /** “21:00”. */
-  time: string;
-  text: string;
-  /** Where it came from: the automation, or the assistant. */
-  from: string;
-  tone: TodayTone;
-  href: string | null;
-}
-
-/**
- * The day's moments in time order: what the assistant finished and the automations that ran or failed so far, and
- * the automations still planned today. `now` as minutes since midnight for the line's Now.
- */
-export function todayMoments(
-  data: Pick<HomeOverview, 'doneToday' | 'automationsToday'>,
-  now: number,
-  timeZone: string,
-  assistant: string | null,
-  locale?: string | null,
-): { moments: TodayMoment[]; now: number; done: number; planned: number } {
-  const minuteOf = (at: string | number) => {
-    const p = new Intl.DateTimeFormat('en-GB', {
-      timeZone,
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23',
-    }).formatToParts(new Date(at));
-    const h = Number(p.find((x) => x.type === 'hour')?.value ?? 0);
-    const m = Number(p.find((x) => x.type === 'minute')?.value ?? 0);
-    return h * 60 + m;
-  };
-  const dayOf = (at: string | number) =>
-    new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(
-      new Date(at),
-    );
-  const today = dayOf(now);
-  const hhmm = (m: number) =>
-    `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-  const who = assistant?.trim() || clientTranslator(locale).t('overview.page.assistant');
-  const words = overviewPageWords(locale);
-  const moments: TodayMoment[] = [];
-  for (const d of data.doneToday ?? []) {
-    if (dayOf(d.at) !== today) continue;
-    const minute = minuteOf(d.at);
-    moments.push({
-      key: `d:${d.id}`,
-      minute,
-      time: hhmm(minute),
-      text: d.text,
-      from: who,
-      tone: 'done',
-      href: d.href ?? null,
-    });
-  }
-  for (const a of data.automationsToday ?? []) {
-    if (dayOf(a.at) !== today) continue;
-    const minute = minuteOf(a.at);
-    moments.push({
-      key: `a:${a.id}:${a.at}`,
-      minute,
-      time: hhmm(minute),
-      text: a.name,
-      from: a.state === 'failed' ? `${words.automation} · ${words.failed}` : words.automation,
-      tone: a.state === 'failed' ? 'bad' : a.state === 'scheduled' ? 'plan' : 'done',
-      href: `/automations/${a.id}`,
-    });
-  }
-  moments.sort((x, y) => x.minute - y.minute || x.key.localeCompare(y.key));
-  const planned = moments.filter((m) => m.tone === 'plan').length;
-  return { moments, now: minuteOf(now), done: moments.length - planned, planned };
 }

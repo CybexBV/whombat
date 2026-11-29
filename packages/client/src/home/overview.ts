@@ -101,11 +101,6 @@ export function overviewSectionForTab(tab: unknown): ConnectionsTab | null {
   return null;
 }
 
-/** The element id of a section's place on the page (the jump link's target). */
-export function overviewSectionAnchor(key: ConnectionsTab): string {
-  return ANCHORS[key];
-}
-
 /* Connection tiles ------------------------------------------------------------------------------------------------- */
 
 /** `bad` and `warn` say why it isn't fine in their colour; `mut` is grey (learning, offline); `plain` is what it says. */

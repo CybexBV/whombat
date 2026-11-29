@@ -165,8 +165,6 @@ export function skillFileChangeText(
   return { ...words(locale).fileChange };
 }
 
-export const SKILL_FILE_CHANGE_TEXT = skillFileChangeText();
-
 /** “a”, “a and b”, “a, b and c”. */
 function and(items: readonly string[], locale?: string | null): string {
   if (items.length <= 1) return items[0] ?? '';
@@ -561,8 +559,6 @@ export function skillHubFilters(locale?: string | null): readonly { value: Skill
     ...SKILL_HUB_SOURCES.map((source) => ({ value: source, label: SKILL_HUB_SOURCE_NAME[source] })),
   ];
 }
-
-export const SKILL_HUB_FILTERS = skillHubFilters();
 
 /** “1,240 installs”, “12.4k installs”; null when the source doesn't count them. */
 export function hubInstallsWords(installs: number | null, locale?: string | null): string | null {

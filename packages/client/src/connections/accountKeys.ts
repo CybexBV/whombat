@@ -58,8 +58,6 @@ export function accountTierLabels(locale?: string | null): Readonly<Record<Tier,
   return { can: labels.can, ask: labels.ask, cannot: labels.off };
 }
 
-export const ACCOUNT_TIER_LABELS: Readonly<Record<Tier, string>> = accountTierLabels('en');
-
 /** The section's words, the assistant by its name. */
 export function accountKeysText(agent: string, locale?: string | null) {
   const { Name: N } = agentWords(agent, locale);

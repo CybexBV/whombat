@@ -143,8 +143,6 @@ export interface GuestHeadView {
   label: string;
 }
 
-export const GUEST_STATE_SPOKEN: Record<HostGuest['state'], string> = guestStateWords('en');
-
 export function guestHead(
   g: Pick<HostGuest, 'name' | 'state' | 'platform' | 'kind' | 'vmid' | 'node' | 'serverId' | 'tags'>,
   locale?: string | null,

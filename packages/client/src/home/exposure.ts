@@ -23,8 +23,6 @@ export function exposureText(locale?: string | null) {
   };
 }
 
-export type ExposureText = ReturnType<typeof exposureText>;
-
 /**
  * The page after This is meant (`meant` true) or Point it out again (false) on one opening: meant takes its New and its
  * Worth a look away, as the box does; pointing it out again brings back only what the next read says, so until then

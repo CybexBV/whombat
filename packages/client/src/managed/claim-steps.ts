@@ -125,6 +125,3 @@ export async function readClaimWorld(
   ]);
   return { burrow, assistant: theAgentOf(boot?.principals)?.name ?? null, ...found };
 }
-
-/** How often, and how many times, the backup step asks again while the scan looks (about the first scan's minute). */
-export const CLAIM_FOUND_POLL = { ms: 3_000, times: 30 } as const;

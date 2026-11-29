@@ -31,8 +31,6 @@ export function hostControlQuestion(locale?: string | null): string {
   return clientTree(locale, HOSTS_INSTALL_WORDS).question;
 }
 
-export const HOST_CONTROL_QUESTION = hostControlQuestion('en');
-
 export function hostControlLevelOf(value: unknown): HostControlLevel | null {
   return typeof value === 'string' && (HOST_CONTROL_LEVELS as readonly string[]).includes(value)
     ? (value as HostControlLevel)
@@ -259,21 +257,15 @@ export function signInCopy(locale?: string | null) {
   return { ...clientTree(locale, HOSTS_INSTALL_WORDS).signIn };
 }
 
-export const SIGN_IN_COPY = signInCopy('en');
-
 /** The Run a command words (the fallback when signing in once can't be used). */
 export function commandCopy(locale?: string | null) {
   return { ...clientTree(locale, HOSTS_INSTALL_WORDS).command };
 }
 
-export const COMMAND_COPY = commandCopy('en');
-
 /** The Windows PC words: its PowerShell line and how to remove the agent again (windows-servers.md). */
 export function windowsCopy(locale?: string | null) {
   return { ...clientTree(locale, HOSTS_INSTALL_WORDS).windows };
 }
-
-export const WINDOWS_COPY = windowsCopy('en');
 
 /* The install job (SI-02, SI-04, SI-07, SI-08, SI-11) ------------------------------------------------------------- */
 
@@ -478,8 +470,6 @@ export interface InstallFailureCard {
 export function installKeyChangedAgain(locale?: string | null): string {
   return clientTree(locale, HOSTS_INSTALL_WORDS).keyChangedAgain;
 }
-
-export const INSTALL_KEY_CHANGED_AGAIN = installKeyChangedAgain('en');
 
 /**
  * A failed install as one card (pure): a plain sentence, what to do, and the one step that helps. `server` the server's

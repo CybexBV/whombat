@@ -72,8 +72,6 @@ export function scopeLabels(locale?: string | null): Record<string, string> {
   };
 }
 
-export const SCOPE_LABELS: Record<string, string> = scopeLabels();
-
 /**
  * What the backup service leaves out by design (the appliance's backup.md BK-02, BK-07): a restored Whombat gets an
  * identity of its own, its recovery secrets live in the recovery kit, the database is in the backup as a consistent

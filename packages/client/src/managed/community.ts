@@ -45,8 +45,8 @@ import {
 } from '../session/types';
 import { ClaimMismatchError, claimBackoffMinutes, claimErrorText } from './claim';
 
-export type { Edition, EditionPart, LocalLinkKind, LocalLinkParts } from '@whombat/protocol/session';
-export { editionHas, parseLocalLink } from '@whombat/protocol/session';
+export type { Edition, EditionPart, LocalLinkParts } from '@whombat/protocol/session';
+export { parseLocalLink } from '@whombat/protocol/session';
 
 /** Whether a box is the community edition (an open session's `welcome.edition`, or the page's `/v1/direct`). */
 export function isCommunity(edition: Edition | null | undefined): boolean {

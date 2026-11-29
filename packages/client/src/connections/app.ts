@@ -46,8 +46,6 @@ export function appSetupText(locale?: string | null) {
   };
 }
 
-export const APP_SETUP_TEXT = appSetupText('en');
-
 /** “Saved · App key abc… · app secret saved · 2 days ago” without the time (each form adds its own). */
 export function appSavedLine(entry: CatalogEntry, app: CatalogAppStatus, locale?: string | null): string {
   const words = appWords(entry, locale);

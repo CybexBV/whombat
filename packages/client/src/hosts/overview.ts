@@ -12,7 +12,7 @@ import { overviewWords } from '../home/tabs';
 import { readingTime } from '../home/time';
 import { clientTranslator } from '../i18n/catalog';
 import { DASH, formatAgoIso, formatPct, formatTemp, formatUptimeShort } from './format';
-import { ALL_GUESTS_HREF, serverHref, serverRow } from './model';
+import { serverHref, serverRow } from './model';
 import type { HostTone } from './thresholds';
 import {
   figureHref,
@@ -32,9 +32,6 @@ export const STALE_READING_MS = 5 * 60_000;
 
 /** At most this many dots under Running; the rest are “+N”. */
 export const RUNNING_DOTS_MAX = 60;
-
-/** Where “Everything running” in the Servers heading leads: every machine and app of every server. */
-export const EVERYTHING_RUNNING_HREF = ALL_GUESTS_HREF;
 
 /** A cell's tone: amber at most, red is the pill's for what isn't working. */
 export type OverviewCellTone = 'ok' | 'warn';

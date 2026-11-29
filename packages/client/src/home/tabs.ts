@@ -20,8 +20,6 @@ export function connectionsTabWords(locale?: string | null): Record<ConnectionsT
   };
 }
 
-export const CONNECTIONS_TAB_WORDS: Record<ConnectionsTab, string> = connectionsTabWords();
-
 export interface ConnectionsTabView {
   key: ConnectionsTab;
   label: string;

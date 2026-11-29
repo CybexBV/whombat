@@ -413,8 +413,6 @@ export function thingAccessTierWords(locale?: string | null): Record<ThingPageAc
   };
 }
 
-export const THING_ACCESS_TIER_WORDS: Record<ThingPageAccessItem['tier'], string> = thingAccessTierWords();
-
 /* Charts ------------------------------------------------------------------------------------------- */
 
 type ChartPanel = Extract<ThingPagePanel, { kind: 'chart' }>;

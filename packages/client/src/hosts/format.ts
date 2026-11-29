@@ -314,5 +314,3 @@ export function hostRangeWords(locale?: string | null): Record<HostSeriesRange, 
     '90d': tr.t('hosts.range.90d'),
   };
 }
-
-export const HOST_RANGE_WORDS: Record<HostSeriesRange, string> = hostRangeWords();

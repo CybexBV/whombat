@@ -208,8 +208,6 @@ export function imapDisconnectedText(locale?: string | null): string {
   return words(locale).disconnected;
 }
 
-export const IMAP_DISCONNECTED_TEXT = imapDisconnectedText();
-
 /** The connected account's line: “Connected · imap.fastmail.com and smtp.fastmail.com”, or why it needs you. */
 export function mailAccountLine(
   connection: Pick<Connection, 'status' | 'mail'>,

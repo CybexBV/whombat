@@ -27,7 +27,7 @@ import {
 import { interpolate } from '@whombat/core/i18n';
 import { clientTree } from '../i18n/catalog';
 import { HOSTS_MODEL_WORDS } from '../i18n/messages/connectionsHosts/servers';
-import { lastValue, secondsAbove } from './chart';
+import { secondsAbove } from './chart';
 import {
   DASH,
   formatDuration,
@@ -46,24 +46,13 @@ import {
   type ServerNoticeOptions,
   type ServerNoticeParts,
 } from './notices';
-import {
-  type HostLevel,
-  type HostTone,
-  hostTone,
-  sensorLevel,
-  serverTone,
-  WARM_SHARE,
-  warmFrom,
-} from './thresholds';
+import { type HostTone, hostTone, sensorLevel, serverTone, WARM_SHARE, warmFrom } from './thresholds';
 
 /**
  * The servers list's address before Connections took it in (Whombat connections-page.md CN-09; app AP-2523): it opens
  * Connections now, with Add a server (`?add=1`) and its sign-in fields; `?view=guests` is every guest of every server.
  */
 export const SERVERS_HREF = '/things/servers';
-
-/** Every guest of every server (`?view=guests` of the servers' address; the Servers group's “All guests”, CN-09). */
-export const ALL_GUESTS_HREF = `${SERVERS_HREF}?view=guests`;
 
 /** A server's page. */
 export function serverHref(serverId: string): string {
@@ -598,8 +587,6 @@ export function serverTabWords(locale?: string | null): Record<ServerTab, string
   return { ...clientTree(locale, HOSTS_MODEL_WORDS).serverTabs };
 }
 
-export const SERVER_TAB_WORDS: Record<ServerTab, string> = serverTabWords('en');
-
 /** A server's tabs (mock 2: Summary · Guests · Storage · Sensors · Backups · System); every server gets all six. */
 export const SERVER_TABS: readonly ServerTab[] = [
   'summary',
@@ -632,8 +619,6 @@ export function guestTabWords(locale?: string | null): Record<GuestTab, string> 
   const { resources: _resources, ...words } = clientTree(locale, HOSTS_MODEL_WORDS).guestTabs;
   return words;
 }
-
-export const GUEST_TAB_WORDS: Record<GuestTab, string> = guestTabWords('en');
 
 /** A tab's word for this guest: a container's Hardware is its Resources (Proxmox's word, Rackoon's `tabs.ts`). */
 export function guestTabWord(tab: GuestTab, kind: HostGuest['kind'], locale?: string | null): string {
@@ -807,14 +792,4 @@ export function serverWatch(
     });
   }
   return [...rows.filter((r) => !r.quiet), ...rows.filter((r) => r.quiet)];
-}
-
-/** The level's tone, exported for screens that colour a figure. */
-export function levelTone(level: HostLevel | null): HostTone {
-  return hostTone(level);
-}
-
-/** A metric's latest value from a history. */
-export function latest(series: HostSeries | undefined, key: string): number | null {
-  return lastValue(series?.series[key]);
 }

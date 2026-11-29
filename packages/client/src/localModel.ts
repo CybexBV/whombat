@@ -26,8 +26,6 @@ export function localModelText(locale?: string | null) {
   return clientTree(locale, SETTINGS_AREA_WORDS).localModel;
 }
 
-export const LOCAL_MODEL_TEXT = localModelText();
-
 /** The burrow's model on its network; null without one. */
 export function localModelOf(
   burrow: { localModel?: LocalModelView | null } | null | undefined,

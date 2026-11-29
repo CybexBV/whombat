@@ -122,10 +122,6 @@ export const OFFSITE_PRESETS: readonly OffsitePreset[] = [
   { provider: 's3', endpoint: 's3.example.com', region: 'us-east-1' },
 ];
 
-export function offsitePreset(provider: BackupOffsiteProvider): OffsitePreset {
-  return OFFSITE_PRESETS.find((p) => p.provider === provider) ?? (OFFSITE_PRESETS.at(-1) as OffsitePreset);
-}
-
 /** The form as the person typed it. */
 export interface OffsiteForm {
   provider: BackupOffsiteProvider;

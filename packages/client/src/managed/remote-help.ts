@@ -48,12 +48,10 @@ import {
 
 // What the screens use of the contract (contracts 0.120: `@whombat/core/domain`, `@whombat/protocol/session`).
 export {
-  formatHelpCode,
   REMOTE_HELP_WORDS,
   type RemoteHelpDuration,
   type RemoteHelpLevel,
   remoteHelpConfirmText,
-  remoteHelpStateLine,
   remoteHelpWords,
 } from '@whombat/core/domain';
 export type { RemoteHelpState, RemoteHelpStep, RemoteHelpVisit } from '@whombat/protocol/session';

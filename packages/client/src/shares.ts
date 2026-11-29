@@ -21,8 +21,6 @@ export function shareExpiryOptions(locale?: string | null): readonly { value: Sh
   ];
 }
 
-export const SHARE_EXPIRY_OPTIONS: readonly { value: ShareExpiry; label: string }[] = shareExpiryOptions();
-
 /** The Share sheet's and Settings' words for shared links, in a locale (English when none). */
 export function shareText(locale?: string | null) {
   const w = words(locale);

@@ -82,14 +82,10 @@ export function placeWords(locale?: string | null): Record<ThingPlace, PlaceWord
   };
 }
 
-export const PLACE_WORDS: Record<ThingPlace, PlaceWords> = placeWords();
-
 /** Servers when the hosts service can't be reached and nothing is listed. */
 export function serversDown(locale?: string | null): string {
   return clientTranslator(locale).t('thingPlace.serversDown');
 }
-
-export const SERVERS_DOWN = serversDown();
 
 /** The thing id a server of the hosts fleet has in Home's things (`server:pve-02`). */
 function serverThingId(serverId: string): string {

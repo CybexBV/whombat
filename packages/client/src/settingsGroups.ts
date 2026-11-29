@@ -190,8 +190,6 @@ export function settingsHomeText(locale?: string | null) {
   };
 }
 
-export const SETTINGS_HOME_TEXT = settingsHomeText();
-
 /** A group's row on the home: its name and what it holds, in one line. */
 export interface SettingsHomeRow {
   key: SettingsHomeGroup;
@@ -297,10 +295,6 @@ export function advancedRowsHere(agent: string, here: SettingsHere, locale?: str
     return true;
   });
 }
-
-export function isYouPart(value: unknown): value is YouPart {
-  return typeof value === 'string' && (YOU_PARTS as readonly string[]).includes(value);
-}
 export function isAgentGroupPart(value: unknown): value is AgentGroupPart {
   return typeof value === 'string' && (AGENT_GROUP_PARTS as readonly string[]).includes(value);
 }
@@ -369,4 +363,3 @@ export function themeWords(locale?: string | null) {
     } satisfies Record<ThemeChoice, string>,
   };
 }
-export const THEME_WORDS = themeWords();

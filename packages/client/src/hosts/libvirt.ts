@@ -97,8 +97,6 @@ export function libvirtGuestTabWords(locale?: string | null): Record<LibvirtGues
   return clientTree(locale, HOSTS_CHECKS_WORDS).tabs.libvirtGuest;
 }
 
-export const LIBVIRT_GUEST_TAB_WORDS: Record<LibvirtGuestTab, string> = libvirtGuestTabWords('en');
-
 /**
  * A libvirt VM's tabs: Hardware, Options, Backups, Tasks and Log need Manage on both sides (and a runtime with
  * `hosts.libvirt`); Snapshots need the power switch, as on Proxmox.

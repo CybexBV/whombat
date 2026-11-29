@@ -93,11 +93,6 @@ export function allChatRows(
     }));
 }
 
-/** The chat's title: its own, else the conversation's (the default chat: Whombat's name). */
-export function chatTitle(conversation: Pick<Conversation, 'chat' | 'title'>): string {
-  return conversation.chat?.title ?? conversation.title;
-}
-
 /**
  * The line under a chat's title: when it started and what it is about. “Started 13:20 · about pve-02”.
  */
