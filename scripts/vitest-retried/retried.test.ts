@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type FinishedTest, keptLines, retriedReport, retriedTests } from './retried.ts';
+import { type FinishedTest, keptLines, retriedReport, retriedTests } from './retried.js';
 
 const test = (over: Partial<FinishedTest>): FinishedTest => ({
   project: 'p',

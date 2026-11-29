@@ -19,7 +19,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Plugin } from 'vitest/config';
-import { RetriedTests } from './vitest-retried/retried.ts';
+import { RetriedTests } from './vitest-retried/retried.js';
 
 /** A developer's machine: CI's machines set `CI=true`. */
 export const LOCAL_RUN = process.env.CI !== 'true';
