@@ -123,9 +123,7 @@ export function stagingView(
 
 /** Merge into main: shared with the phone's pull request screen (`@whombat/client`, AP-712). */
 export {
-  MERGE_BLOCK_HINTS,
   MERGE_NOTE_WITH_KEYS,
-  type MergeButtonView,
   mergeButton,
 } from '@whombat/client';
 

@@ -72,8 +72,6 @@ import {
   VmMemoryDialog,
 } from './hardwareDialogs';
 
-export { EditBtn, Row } from './editParts';
-
 type Open =
   | {
       kind:

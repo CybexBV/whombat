@@ -79,8 +79,6 @@ import {
   ScreenSignInScreen,
 } from './screens';
 
-export { boxIdentity, ownRoute } from './boxEnv';
-
 /** A page on the developer's own machine (`localhost`, a loopback address), where `enroll.dev` may answer (DC-17). */
 export function onThisMachine(hostname: string = window.location.hostname): boolean {
   return hostname === 'localhost' || hostname === '[::1]' || hostname === '::1' || /^127\./.test(hostname);
