@@ -350,7 +350,7 @@ decision gets a row in the section it belongs to.
 | DID-01…DID-04 | Decision ids stay findable: one file defines each id, and ids cited in code are in the docs. (`decision-ids.md`) |
 | TSF-01…TSF-09 | Big code files may only shrink: no code file passes 1,500 lines unless listed. (`tidy-split.md`) |
 | TCI-01…TCI-09 | `pnpm check` fits 16 GB; CI runs the tests a change can break, and a change of words only the text checks. (`tidy-ci.md`) |
-| TDC-01…TDC-05 | Unused tables wait for one planned drop; CI checks the hosts service as shipped; `WHOMBAT_EDITION` stays for development. (`tidy-dead-code.md`) |
+| TDC-01…TDC-06 | Tables nothing in the field uses are dropped in an `expand` migration; CI checks the hosts service as shipped; `WHOMBAT_EDITION` stays. (`tidy-dead-code.md`) |
 | BDT-01…BDT-04 | Each release artifact is built once, and independent preparation overlaps. (`build-deployment-speed.md`) |
 ## Durable work and shared implementation
 
