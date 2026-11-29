@@ -17,7 +17,7 @@ import {
   type McpToolName,
   quietTurn,
 } from '@whombat/core';
-import { NO_REPLY, splitMore } from '../prompt';
+import { NO_REPLY, splitFinal } from '../prompt';
 import type { TurnDeps } from './deps';
 
 /** Where a turn's final text goes: the turn's thread (the trigger's), else the conversation. */
@@ -27,10 +27,10 @@ export function finalThreadOf(ctx: DispatchContext): string | null {
 
 /** Posts the turn's final text where the agent was asked (in the thread when the trigger was a reply). */
 async function postFinal(ctx: DispatchContext, finalText: string, mcp: WhombatMcp): Promise<boolean> {
-  // A last `MORE:` line offers “More detail” only alongside an answer.
-  const { text, more } = splitMore(finalText);
+  // Last `MORE:` and `REPLIES:` lines offer “More detail” and quick replies, only alongside an answer.
+  const { text, more, replies } = splitFinal(finalText);
   if (!text) return false;
-  const extra = more ? { more } : {};
+  const extra = { ...(more ? { more } : {}), ...(replies.length ? { suggestions: replies } : {}) };
   const thread = finalThreadOf(ctx);
   const res = thread
     ? await mcp.call('reply_in_thread', { messageId: thread, text, ...extra })
@@ -159,7 +159,7 @@ export class TurnReply {
       this.#answeredByCard = true;
       return;
     }
-    if (typeof input?.text === 'string') this.#postedTexts.add(splitMore(input.text).text);
+    if (typeof input?.text === 'string') this.#postedTexts.add(splitFinal(input.text).text);
   }
 
   /** The provider's answer so far, and the turn's usage so far. */
@@ -184,7 +184,7 @@ export class TurnReply {
       direct &&
       !this.#answeredByCard &&
       ((!this.posted && !this.#handedToRun && !dispatch.postedAt) || this.#workedSincePost) &&
-      (!splitMore(this.#finalText).text || this.#finalText.trim() === NO_REPLY)
+      (!splitFinal(this.#finalText).text || this.#finalText.trim() === NO_REPLY)
     );
   }
 
@@ -229,7 +229,7 @@ export class TurnReply {
 
   async #deliver(deps: PostingDeps, text: string): Promise<void> {
     this.posted = await postFinalText(this.#ctx, deps, text);
-    this.#postedTexts.add(splitMore(text).text);
+    this.#postedTexts.add(splitFinal(text).text);
     this.#workedSincePost = false;
   }
 
@@ -242,7 +242,7 @@ export class TurnReply {
     // Runs and search answers have their own completion tools and keep their delivery rules.
     if (this.#ctx.dispatch.mode !== 'reply' && this.posted) return null;
     const text = this.#finalText.trim();
-    const body = splitMore(text).text;
+    const body = splitFinal(text).text;
     return body && text !== NO_REPLY && !this.#postedTexts.has(body) ? text : null;
   }
 }

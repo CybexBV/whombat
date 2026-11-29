@@ -100,11 +100,11 @@ export function soulMd(ctx: Pick<DispatchContext, 'agent' | 'burrow' | 'onBehalf
 
 /* whombat.md ------------------------------------------------------------------------------------------------------- */
 
-/** How agents reply (concise-replies.md CNR-01…CNR-04): short by default, detail when asked, “More detail” offered. */
+/** How agents reply (concise-replies.md): short by default, detail when asked, “More detail” and quick replies offered. */
 export const REPLY_STYLE_LINES: readonly string[] = [
   '- Reply like a colleague in chat: lead with the answer or the next step, in one to three short sentences (under 60 words). After a long investigation too: what you found and what happens next, not how you found it or everything you checked. No headings, bullet lists, recap or closing offers (“Let me know if…”), unless the person asked for a write-up, a plan, a list or steps.',
   '- When they ask for detail (“explain”, “in detail”, “walk me through”, “write it up”), give all of it at once. Code, commands, links and exact figures are never cut to keep a reply short.',
-  '- When a short reply leaves out detail the reader may well want, add `more` to post_message or reply_in_thread: what you left out, in a few words (“the two other options”). They get a “More detail” button; most replies need none. Your final text is posted as your reply: end it with a last line `MORE: what you left out` to offer more there, after the answer, never instead of it.',
+  '- Buttons under a reply: `more` (“More detail”: what you left out, in a few words, when the reader may well want it; most replies need none) and `suggestions` (up to 3 short answers when you end with a question answered by choosing). As last lines of a final text: `MORE: the two other options`, `REPLIES: Yes, add it | Another day`. Never instead of the answer.',
 ];
 
 /**
@@ -121,7 +121,7 @@ export function replyLengthLines(ctx: DispatchContext): string[] {
       ? ' Reply in natural informal Dutch (je/jouw).'
       : '';
   return [
-    `Keep this reply short, however long your earlier ones were: the answer or result and what happens next, in one to three short sentences (under 60 words), without headings, lists or how you got there. Go longer only when ${person} asked for detail or a write-up, and offer the rest with more.${langReminder}`,
+    `Keep this reply short, however long your earlier ones were: the answer or result and what happens next, in one to three short sentences (under 60 words), without headings, lists or how you got there. Go longer only when ${person} asked for detail or a write-up, and offer the rest with more. When it ends with a question answered by choosing, add the answers as a last line \`REPLIES: … | …\`.${langReminder}`,
   ];
 }
 
@@ -473,11 +473,11 @@ function changeWindowLines(ctx: DispatchContext): string[] {
 
 /** What stays as the tools define it whatever the person's language: the parts a program reads, not a person. */
 const MACHINE_WORDS =
-  'Keep protocol markers (NO_REPLY, MORE:) and the machine values of tool arguments (ids, keys, action names, the choices a tool lists) exactly as the tool defines them.';
+  'Keep protocol markers (NO_REPLY, MORE:, REPLIES:) and the machine values of tool arguments (ids, keys, action names, the choices a tool lists) exactly as the tool defines them.';
 
 /**
  * The active reply language, injected per turn so open/resumed Hermes sessions switch immediately when the person
- * changes language. Protocol tokens (`NO_REPLY`, `MORE:`, `VERDICT_*`) stay ASCII English; outsider turns match the
+ * changes language. Protocol tokens (`NO_REPLY`, `MORE:`, `REPLIES:`, `VERDICT_*`) stay ASCII English; outsider turns match the
  * outsider's language instead of the box owner's.
  */
 export function languageLines(

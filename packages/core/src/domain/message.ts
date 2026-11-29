@@ -126,8 +126,11 @@ export type Attachment = z.infer<typeof Attachment>;
 /** Most quick replies an agent can offer under a message (docs/decisions/rich-messages.md RM-05). */
 export const SUGGESTIONS_MAX = 3;
 
+/** Longest quick reply, in characters. */
+export const SUGGESTION_MAX = 80;
+
 /** One quick reply: the words the reader sends when they tap it (“Archive the two promos”). */
-export const Suggestion = z.string().trim().min(1).max(80);
+export const Suggestion = z.string().trim().min(1).max(SUGGESTION_MAX);
 
 /** Longest note an agent leaves about what its short reply left out (`MessageMore.hint`). */
 export const MORE_HINT_MAX = 200;

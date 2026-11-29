@@ -63,3 +63,14 @@ with a 12-character commit on its approval card), the mirrored “Checks finishe
 | CW-03 | **An automation described in words is asked in the person's words** (`automations.create`, source `describe`): “Please draft an automation for me: …”, mentioning the agent; the draft's id and `draft_automation` are its brief (CW-01). The `describe`, `template` and `import` sources and `automations.templates` stay in the contract although no app calls them now: removing them is a contract change other repositories would have to follow, for no gain to the person. | The tool name and the id are for the agent. |
 | CW-04 | **The agent's standing words name what there is now**: the MCP server's instructions say the agent shares the person's “Chat, threads, runs and approvals”, and `post_message` posts “in the person’s Chat or another conversation you are in”, without “channels”, “DMs”, “branch room” or “Mention people with @Name”. | One person and one Chat (one-person.md); words for rooms and people that aren't there make the agent talk about them. |
 | CW-05 | **The Feedback development handoff is the person's ask: “Dusty, please work on a fix for FB-….”** (`handoffMessageText`, with the agent's name and the report's reference), still posted as the person who approved it and shown word for word on the approval card; the rest of CW-02 holds (what to do is in the agent's prompt with the report and the assessment; the card names the code without the hash). | Posted under the person's name, “Dusty is working on a fix” read as the person announcing the agent's work; worded as their ask, the way a described automation's line is (CW-03). |
+
+## A question with choices comes with buttons (2026-11-29)
+
+John, on Home: Dusty proposed a calendar entry and asked “Zal ik hem zo toevoegen?” in plain text, so he had to type
+his answer. A turn's reply is nearly always its final text, which the runner posts with only a `MORE:` line read off
+it; quick replies came only when the agent called `post_message` itself. In the week before, 9 of Dusty's Chat
+replies on Home ended with a question and none had buttons.
+
+| # | Decision | Why |
+|---|---|---|
+| CNR-15 | **A final text can offer quick replies**: a last line `REPLIES: Yes, add it \| Another day` becomes the message's `suggestions` (up to 3, split on `\|`, quotes trimmed, duplicates and ones longer than a button holds left out), and the line is not shown. It may come before or after the `MORE:` line (`splitFinal`). The reply rule names both lines in one, and the turn's last line reminds the agent to add `REPLIES:` when its reply ends with a question answered by choosing. | The final text is how agents answer, so the buttons must be reachable there. whombat.md has no room for another rule, and Hermes keeps it per session; the turn's last line reaches open sessions at once. A reply too long for a button is dropped rather than failing the post, which would lose the answer. |
