@@ -230,13 +230,6 @@
       "when": ["hosts/internal/hub/*"],
       "where": "beast",
       "run": "scripts/ci/fast-test-prepare.sh go && cd hosts && go test -count=1 ./internal/hub"
-    },
-    {
-      "name": "hosts-web",
-      "inFull": true,
-      "about": "The hosts service's own web UI: types and all unit tests (about 2 s).",
-      "when": ["hosts/web/src/**", "hosts/web/tsconfig*.json", "hosts/web/vite.config.ts"],
-      "run": "cd hosts/web && pnpm typecheck && pnpm test"
     }
   ],
   "wide": [
@@ -268,9 +261,7 @@
     "hosts/go.mod",
     "hosts/go.sum",
     "hosts/Makefile",
-    "hosts/internal/{proto,wire}/**",
-    "hosts/web/package.json",
-    "hosts/web/pnpm-lock.yaml"
+    "hosts/internal/{proto,wire}/**"
   ],
   "wideUnless": ["packages/*/src/**"],
   "wideIfDeleted": ["apps/**/*.{ts,tsx}", "packages/**", "tools/**", "appliance/**/*.go", "hosts/**/*.go"],

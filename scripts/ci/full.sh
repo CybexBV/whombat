@@ -3,7 +3,7 @@
 #
 #   whombat     pnpm check: everything outside appliance/ and hosts/
 #   appliance   appliance/scripts/ci/fast-test-full.sh: its Go tests, the harness and the console page
-#   hosts       the hosts service's Go lint and tests (with the race detector) and its web UI's types and tests
+#   hosts       the hosts service's Go lint and tests (with the race detector)
 #
 # For a wide change fast-test names the commit the change started from (FAST_TEST_BASE): only the parts whose files
 # changed run. Without one (the nightly run, `fast-test --full`) all three run. FULL_PARTS="appliance hosts" picks
@@ -31,7 +31,7 @@ prepare() { [ "${WHOMBAT_CHECK:-}" != 1 ] || scripts/ci/fast-test-prepare.sh "$1
 whombat() { pnpm check; }
 appliance() { prepare appliance && (cd appliance && scripts/ci/fast-test-full.sh); }
 hosts() {
-  prepare hosts && (cd hosts && make lint-go test-go GO=go && cd web && pnpm typecheck && pnpm test)
+  prepare hosts && (cd hosts && make lint-go test-go GO=go)
 }
 
 failed=()
