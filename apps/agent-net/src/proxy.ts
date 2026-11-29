@@ -13,9 +13,6 @@ import { createServer, request as httpRequest, type IncomingMessage, type Server
 import { isIP, connect as netConnect, type Socket } from 'node:net';
 import { decide as decideAddress, type HostFacts, inAny, type WallPolicy } from './rules';
 
-/** Where the commands' proxy-aware tools reach the proxy inside their network namespace. */
-export const PROXY_PORT = 3128;
-
 export type Verdict = { ok: true; address: string } | { ok: false; reason: string };
 
 export type Resolve4 = (host: string) => Promise<string[]>;

@@ -12,11 +12,6 @@ import { codeGoesToT3 } from './code';
 /** At most this many repositories are named; the rest are counted (AGH-DR10). */
 export const GH_LISTED_MAX = 20;
 
-/** Whether the turn's gh goes through Whombat (AGH-12). */
-export function ghThroughWhombat(context: Pick<DispatchContext, 'gh'>): boolean {
-  return Boolean(context.gh);
-}
-
 /** The repositories by name (at most `GH_LISTED_MAX`), and any other the burrow's sign-in reaches (agent-repos.md AGR-01). */
 function reposPhrase(repos: readonly string[]): string {
   const any = 'any repository this Whombat’s GitHub sign-in works on (-R owner/name)';

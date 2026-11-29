@@ -18,8 +18,6 @@ export const FRAME = Object.freeze({
 
 /** Largest payload of one frame (bigger writes are split). */
 export const MAX_FRAME = 256 * 1024;
-/** Longest header line (the request or the reply). */
-export const MAX_LINE = 1024 * 1024;
 
 /** One frame as bytes; a stream payload larger than MAX_FRAME is split into several. */
 export function encodeFrame(type, payload = Buffer.alloc(0)) {
@@ -81,28 +79,3 @@ export class FrameDecoder {
     return this.#headerBytes + this.#payloadBytes;
   }
 }
-
-/** Parses a frame's JSON payload, or null. */
-export function frameJson(frame) {
-  try {
-    return JSON.parse(frame.payload.toString('utf8'));
-  } catch {
-    return null;
-  }
-}
-
-/** One JSON line. */
-export function headerLine(value) {
-  return Buffer.from(`${JSON.stringify(value)}\n`);
-}
-
-/** Signal names a frame may carry (the wrapper forwards these; anything else is refused). */
-export const SIGNALS = Object.freeze([
-  'SIGINT',
-  'SIGTERM',
-  'SIGHUP',
-  'SIGQUIT',
-  'SIGKILL',
-  'SIGUSR1',
-  'SIGUSR2',
-]);

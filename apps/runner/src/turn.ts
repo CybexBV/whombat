@@ -25,11 +25,8 @@ import { openTurn } from './turn/scope';
 export { completionUsage } from './turn/complete';
 export { hostFromEnv, type TurnDeps } from './turn/deps';
 export type { TurnOutcome } from './turn/finish';
-export { type BuiltTurn, buildTurnInput, confinementFor, reviewChanges } from './turn/input';
+export { buildTurnInput, confinementFor } from './turn/input';
 export { effortsOf } from './turn/model';
-export { finalThreadOf } from './turn/reply';
-export type { StopReason } from './turn/stop';
-export { isAppErrorCode } from './turn/verdict';
 
 export async function runDispatch(
   dispatched: DispatchContext,

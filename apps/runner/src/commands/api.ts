@@ -22,7 +22,6 @@ export type {
   AuthorizeCommandReply,
   AuthorizeWaitReply,
   CommandClassification,
-  CommandOpening,
   RunnerNotifyBody,
   TurnKeys,
 } from '@whombat/core';

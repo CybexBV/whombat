@@ -8,12 +8,9 @@ export {
   AUTOMATION_REPLY_LINE,
   NO_REPLY,
   networkFor,
-  personaGrants,
-  REPLY_STYLE_LINES,
   reviewsChange,
   sandboxFor,
   soulMd,
   turnPrompt,
-  WRITING_LINES,
   whombatMd,
 } from '@whombat/agent-runtime';

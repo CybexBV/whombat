@@ -1,31 +1,9 @@
-/**
- * Claude sign-ins on a managed appliance (PV-03; docs/decisions/provider-subscriptions.md SUB-01…SUB-03, SUB-14).
- *
- * - API key: the person's own Anthropic Console key, stored as a 0600 file in their credential home and read by
- *   Claude Code through its `apiKeyHelper` (`claudeManagedSettings`). No CLI is involved in storing it; a free Models
- *   API request checks it.
- * - Claude subscription (`subscription_cli`, permitted since SUB-01): the person signs in to the unmodified binary
- *   in its own flow — `claude auth login --claudeai` in a PTY with `CLAUDE_CONFIG_DIR` = their home's `config/`
- *   (`claudeConfigDir`), the web UI showing that console (SUB-03). The turn side is built: a subscription home runs
- *   turns with that config dir and nothing else (`credentialEnv`), its state comes from `claude auth status --json`
- *   (`parseClaudeAuthStatus`) and turn errors. The sign-in console itself is another workstream's (it needs contract
- *   ops for the console stream); until it lands, starting this sign-in answers `CLAUDE_SUBSCRIPTION_CONSOLE_PENDING`.
- * - `subscription_sdk` is gone: Claude never runs through the Agent SDK (SUB-02, SUB-10).
- */
-import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type ClaudeAuthStatus, parseClaudeAuthStatus } from '../../claude/auth-status';
 import { CLAUDE_BUNDLE } from '../bundles';
 import { CLAUDE_KEY_FILE, claudeConfigDir, homeLinkProblem, writePrivateFile } from '../credential-home';
 import { loginEnv, runCli } from './cli';
 import type { LoginOutcome } from './device';
-
-/**
- * Why a Claude subscription sign-in can't be started yet: the console that shows Claude Code's own sign-in isn't in
- * this build (the seam the sign-in workstream fills; not a policy refusal — SUB-01 permits it).
- */
-export const CLAUDE_SUBSCRIPTION_CONSOLE_PENDING =
-  'Signing in to Claude Code with your Claude subscription happens in Claude Code’s own sign-in, shown here in a console. That console isn’t available in this version yet. Use your own Anthropic API key for now.';
 
 /** Why `subscription_sdk` isn't a sign-in (shown to people). */
 export const CLAUDE_SDK_SUBSCRIPTION_GONE =
@@ -48,10 +26,6 @@ export async function claudeApiKeyLogin(home: string, key: string): Promise<Logi
     };
   await writePrivateFile(join(home, CLAUDE_KEY_FILE), `${trimmed}\n`);
   return { ok: true };
-}
-
-export async function claudeLogout(home: string): Promise<void> {
-  await rm(join(home, CLAUDE_KEY_FILE), { force: true });
 }
 
 /**
