@@ -303,7 +303,7 @@ them. How the split was made: `docs.md`.
 - `brief-removed.md` — there is no morning or evening brief: what went with it and what stays for old data.
 - `tidy-dead-code.md` — dead code tidied: tables nothing in the field uses are dropped in an `expand` migration, the
   rest once Production's runtime stops using them; public CI skips the hosts service's own web UI, `WHOMBAT_EDITION`
-  stays as the development stand-in.
+  stays as the development stand-in; code, words and dependencies nothing uses go.
 - `first-day.md` — from the claim to a useful assistant: Connect your AI as a claim step (web and phone), the welcome built
   from what the network scan found, backups proposed from what is there, first screens with one step.
 - `less-is-more.md` — the hosts service's OOM alert, narrow charts (*in part*).
