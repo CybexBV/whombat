@@ -154,7 +154,6 @@ export const PROMPTS_ADD = 'prompts';
 export function promptsHint(locale?: string): string {
   return mobileTranslator(locale).t('data.chatInbox.promptsHint');
 }
-export const PROMPTS_HINT = promptsHint();
 
 /**
  * What a screen reader calls the message box's “+”, by what it offers: the paperclip's words when it has only files,

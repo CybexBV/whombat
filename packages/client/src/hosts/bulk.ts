@@ -24,8 +24,6 @@ export function bulkWords(locale?: string | null): Record<BulkKind, { label: str
   };
 }
 
-export const BULK_WORDS: Record<BulkKind, { label: string; none: string }> = bulkWords('en');
-
 type G = Pick<HostGuest, 'platform' | 'kind' | 'state' | 'name'>;
 
 /** The action a guest gets for a bulk command, or null when it doesn't apply (already off, paused for Shut down). */

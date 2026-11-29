@@ -2,7 +2,7 @@
  * studio, the demo world's Mac (macos-servers.md MAC-34…MAC-36): its page, a picture of its screen, its password, and
  * its Find My with made-up people.
  */
-import { FIND_MY_WORDS, findMyView, macScreenView, serverDashboardSeries } from '@whombat/client/hosts';
+import { findMyView, findMyWords, macScreenView, serverDashboardSeries } from '@whombat/client/hosts';
 import { api } from '@whombat/core';
 import { at } from '@whombat/fixtures';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
@@ -93,7 +93,7 @@ describe('studio’s Find My in the demo world', () => {
       now: Date.parse(read.data.readAt ?? ''),
       screen: { can: true, why: null },
     });
-    expect(view.people.some((p) => p.line === FIND_MY_WORDS.noPlace)).toBe(true);
+    expect(view.people.some((p) => p.line === findMyWords('en').noPlace)).toBe(true);
 
     const map = await client.request(api.hosts.findMyMap, {
       params,

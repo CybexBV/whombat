@@ -50,11 +50,8 @@ export {
   type BinarySchema,
   CompatManifestError,
   type DatabaseSchemaState,
-  evaluateSchema,
   SCHEMA_EXIT,
-  type SchemaAccess,
   type SchemaCheck,
-  type SchemaVerdict,
   schemaExitCode,
 } from './compat';
 

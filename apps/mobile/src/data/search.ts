@@ -60,7 +60,6 @@ export function searchCopy(locale?: string) {
     themeLine: t('search.searchCopy.themeLine'),
   } as const;
 }
-export const SEARCH_COPY = searchCopy();
 
 /** Where a setting goes: a page, or the Settings tab itself. */
 export type SettingTarget =

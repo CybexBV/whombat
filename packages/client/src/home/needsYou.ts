@@ -14,7 +14,7 @@ import {
   QUIET_WORDS,
   type WatchItem,
 } from '@whombat/core';
-import { type LookResearchView, lookResearchView, lookThreadHref } from './lookResearch';
+import { type LookResearchView, lookResearchView } from './lookResearch';
 import { needsYouWhen, tomorrowMorning } from './time';
 
 export type NeedsYouIntent =
@@ -201,18 +201,6 @@ export function needsYouResearchActions(
   return own
     .filter((a) => a.kind !== 'snooze')
     .map((a) => (research.fix && a.style === 'primary' ? { ...a, style: 'secondary' as const } : a));
-}
-
-/**
- * What Ask {assistant} on an item does: open the look's thread in Chat, or, when the research has none (an older
- * Whombat's answer), start a chat about it as *Look into it* did.
- */
-export function needsYouAskIntent(
-  item: Pick<NeedsYouItem, 'title' | 'subject' | 'research'>,
-): NeedsYouIntent {
-  const href = item.research ? lookThreadHref(item.research) : null;
-  if (href) return { type: 'open', href };
-  return { type: 'investigate', text: investigateText(item), subject: item.subject ?? null };
 }
 
 /**

@@ -541,7 +541,6 @@ export interface ChatItem {
 export function unreadMarkerText(locale?: string): string {
   return mobileTranslator(locale).t('data.messages.unread');
 }
-export const UNREAD_MARKER_TEXT = unreadMarkerText();
 
 /**
  * The first message the viewer hadn't read when they opened the conversation (MX-05): the first one by someone else

@@ -3,14 +3,7 @@
  * words, what it calls itself, how often it asks for its state, which page shows, what the modal shows and whether it
  * was removed — tested without a page.
  */
-import {
-  DESK_FIRST_PAGE_AFTER_S,
-  DESK_TURN_S,
-  type DeskAttentionItem,
-  type DeskTurn,
-  fillDeskWords,
-  type ScreenState,
-} from '@whombat/client/desk';
+import { DESK_FIRST_PAGE_AFTER_S, type ScreenState } from '@whombat/client/desk';
 import { OperationError } from '@whombat/client/session';
 import { liveText } from '../../../i18n/live';
 
@@ -106,45 +99,6 @@ export const POLL_MS = 10_000;
 export const POLL_TOUCHED_MS = 3_000;
 export function pollDelay(now: number, touchedAt: number | null): number {
   return touchedAt !== null && now - touchedAt < DESK_FIRST_PAGE_AFTER_S * 1000 ? POLL_TOUCHED_MS : POLL_MS;
-}
-
-/**
- * The page a screen shows (DK-133): turning by itself every 30 s or minute (waiting while touched), and a screen that
- * turns when touched back on its first page after two minutes untouched.
- */
-export function pageAt(input: {
-  page: number;
-  pages: number;
-  turn: DeskTurn;
-  /** When the page last changed (a touch, or a turn). */
-  since: number;
-  touchedAt: number | null;
-  now: number;
-}): number {
-  const { page, pages, turn, since, touchedAt, now } = input;
-  if (pages <= 1) return 0;
-  const every = DESK_TURN_S[turn];
-  if (every === null) {
-    const idle = touchedAt === null ? now - since : now - Math.max(touchedAt, since);
-    return idle >= DESK_FIRST_PAGE_AFTER_S * 1000 ? 0 : Math.min(page, pages - 1);
-  }
-  // Someone touched it within the last turn: it waits.
-  if (touchedAt !== null && now - touchedAt < every * 1000) return Math.min(page, pages - 1);
-  return now - since >= every * 1000 ? (page + 1) % pages : Math.min(page, pages - 1);
-}
-
-/** What the modal shows (DK-135): what pops and hasn't been put away, in order; the pill opens all of it. */
-export function modalItems(
-  items: readonly DeskAttentionItem[],
-  away: ReadonlySet<string>,
-  all: boolean,
-): DeskAttentionItem[] {
-  return all ? [...items] : items.filter((i) => i.pops && !away.has(i.key));
-}
-
-/** The pill's words (DK-136): “1 thing needs you”, “3 things need you”. */
-export function pillText(count: number, words: { one: string; many: string }): string {
-  return count === 1 ? words.one : fillDeskWords(words.many, { n: count });
 }
 
 /**

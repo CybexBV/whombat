@@ -327,10 +327,3 @@ export const DELEGATION_TEXT = {
   withCouncil: 'Done: the council’s card says how it went.',
   withCouncilStopped: 'Stopped with the council.',
 } as const;
-
-/** “1, 2 and 4”. */
-export function listOf(items: readonly (string | number)[]): string {
-  const s = items.map(String);
-  if (s.length <= 1) return s[0] ?? '';
-  return `${s.slice(0, -1).join(', ')} and ${s.at(-1)}`;
-}

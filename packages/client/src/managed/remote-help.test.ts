@@ -16,7 +16,6 @@ import {
   remoteHelpPasskeyOptions,
   remoteHelpPollMs,
   remoteHelpVisitGroups,
-  remoteHelpVisitRows,
   turnOnRemoteHelp,
 } from './remote-help';
 import { createFakeRemoteHelp, type FakeRemoteHelpCaller } from './remote-help-fake';
@@ -310,36 +309,6 @@ describe('what support did', () => {
     truncated: false,
     transcriptBytes: 120,
     ...over,
-  });
-
-  it('lists each visit’s steps in order, the newest visit first, with Show on its first command', () => {
-    const rows = remoteHelpVisitRows(
-      [visit({ id: 'vis_2', startedAt: '2026-10-21T09:00:00Z', transcriptBytes: 0 }), visit()],
-      { now: NOW, timeZone: TZ },
-    );
-    expect(rows.map((r) => r.key.split(':')[0])).toEqual([
-      ...Array(5).fill('vis_2'),
-      ...Array(5).fill('vis_1'),
-    ]);
-    const first = rows.slice(5);
-    expect(first.map((r) => r.time)).toEqual(['10:02', '10:03', '10:05', '10:09', '10:15']);
-    expect(first[1]?.text).toBe('Read the logs of voice');
-    expect(first[2]).toMatchObject({
-      text: 'Ran',
-      code: 'systemctl restart whombat-voice',
-      transcript: 'vis_1',
-    });
-    expect(first.filter((r) => r.transcript)).toHaveLength(1);
-    expect(rows.slice(0, 5).some((r) => r.transcript)).toBe(false);
-  });
-
-  it('dates steps of another day, and says when older steps were left out', () => {
-    const rows = remoteHelpVisitRows([visit({ truncated: true })], {
-      now: new Date('2026-10-23T09:00:00Z'),
-      timeZone: TZ,
-    });
-    expect(rows[0]).toMatchObject({ muted: true, text: 'Earlier steps aren’t shown.' });
-    expect(rows[1]?.time).toBe('21 Oct 10:02');
   });
 
   it('groups the steps by visit, each saying who, how much, when and how many steps', () => {

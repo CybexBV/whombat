@@ -41,8 +41,6 @@ export function machineText(locale?: string | null) {
   } as const;
 }
 
-export const MACHINE_TEXT = machineText();
-
 /* The card -------------------------------------------------------------------------------------------------------- */
 
 /**

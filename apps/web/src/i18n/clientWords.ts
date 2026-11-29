@@ -89,7 +89,6 @@ import {
   kitBackupText,
   linkText,
   managedText,
-  onePasskeyText,
   ownAddressWords,
   ownNameText,
   passkeyCopy,
@@ -193,7 +192,6 @@ export const BACKUP_PLACES_TEXT = liveText(backupPlacesText);
 export const THIS_WHOMBAT_TEXT = liveText(thisWhombatText);
 export const HERMES_WORDS = liveText(hermesWords);
 export const PASSKEY_SETUP_TEXT = liveText(passkeySetupText);
-export const ONE_PASSKEY_TEXT = liveText(onePasskeyText);
 export const REMOTE_HELP_TEXT = liveText(remoteHelpText);
 export const REMOTE_HELP_WORDS = liveText(remoteHelpWords);
 export const OWN_NAME_TEXT = liveText(ownNameText);

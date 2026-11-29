@@ -18,12 +18,6 @@ import { defuseDelimiters } from './persona/defuse';
 /** Where a person's turn finds the Files: `~/files` in the agent's home, read-only (`FILES_HOME_LINK`, OP-S109). */
 export const FILES_IN_HOME = `~/${FILES_HOME_LINK}`;
 
-/**
- * The system prompt of a person's turn (FS-10, FS-18): where the conversation's files are and how results go back. Only
- * people put a file into Files (“Save to Files”), so the agent never says it saved one there.
- */
-export const FILES_HOME_LINE = `- The conversation’s files (what was shared, posted or saved here) are at ${FILES_IN_HOME}, read-only, in their folders: write what you make elsewhere (~/work). Share a result with upload_file and attach it to your reply; people keep what they want in Files with “Save to Files”.`;
-
 /** Why a file of the conversation isn't at `~/files` this turn. */
 export type FileLeftOut = 'too_large' | 'over_total' | 'unavailable' | 'not_listed';
 

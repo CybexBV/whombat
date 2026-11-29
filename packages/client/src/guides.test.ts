@@ -4,8 +4,8 @@ import { api } from '@whombat/core/contracts';
 import { describe, expect, it } from 'vitest';
 import {
   answeredGuideCard,
-  GUIDE_NETWORK_TEXT,
   guideFailureText,
+  guideNetworkText,
   guideRefusalOf,
   optimisticGuideLabel,
 } from './guides';
@@ -107,7 +107,9 @@ describe('guide refusals (CT-81)', () => {
   });
 
   it('says Whombat wasn’t reached for transport failures', () => {
-    expect(guideFailureText(new NetworkError('guides.act', new Error('offline')))).toBe(GUIDE_NETWORK_TEXT);
+    expect(guideFailureText(new NetworkError('guides.act', new Error('offline')))).toBe(
+      guideNetworkText('en'),
+    );
   });
 });
 

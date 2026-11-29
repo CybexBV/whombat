@@ -24,7 +24,7 @@ export interface HostedOptions {
   box?: boolean;
 }
 
-export { contentSecurityPolicy, TAILSCALE_SOCKETS } from '../../packages/core/src/text/page';
+export { contentSecurityPolicy } from '../../packages/core/src/text/page';
 
 /**
  * The HTML preview frame's policy (AP-320; the `/sandbox/*` block of `_headers`, and the meta in

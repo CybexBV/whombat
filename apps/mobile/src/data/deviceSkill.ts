@@ -30,8 +30,6 @@ export function deviceCardCopy(locale?: string) {
   };
 }
 
-export const DEVICE_CARD_COPY = deviceCardCopy();
-
 export interface DeviceReadingView {
   key: string;
   label: string;

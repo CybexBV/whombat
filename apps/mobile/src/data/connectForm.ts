@@ -62,7 +62,6 @@ export function connectScreenText(locale?: string) {
     demo: t('connectForm.connectScreenText.demo'),
   } as const;
 }
-export const CONNECT_SCREEN_TEXT = connectScreenText();
 
 /** Why this entry can't be connected here, in the web's words; null when it can (ConnectPage's gates). */
 export function connectGate(input: {

@@ -258,4 +258,3 @@ export function phoneCommunityText(locale?: string) {
     leave: t('community.phoneCommunityText.leave'),
   } as const;
 }
-export const PHONE_COMMUNITY_TEXT = phoneCommunityText();

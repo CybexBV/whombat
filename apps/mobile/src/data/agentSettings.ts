@@ -187,7 +187,6 @@ export function keyTarget(
 export function allKeysLabel(locale?: string): string {
   return mobileTranslator(locale).t('data.agentSettings.allKeys');
 }
-export const ALL_KEYS_LABEL = allKeysLabel();
 export const allKeysHint = (agent: string, locale?: string) =>
   mobileTranslator(locale).t('data.agentSettings.allKeysHint', { agent });
 

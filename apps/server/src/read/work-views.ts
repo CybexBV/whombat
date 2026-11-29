@@ -21,7 +21,7 @@ import {
   RUN_LOG_VISIBLE_LINES,
   type RunDetail,
 } from '@whombat/core';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, lt, sql } from 'drizzle-orm';
 import type { BurrowRow } from '../commit/types';
 import type { Db } from '../db/client';
 import {
@@ -380,12 +380,4 @@ export async function onboardingState(db: Db, burrow: BurrowRow, origin: string)
     clients: o.clients ?? [],
     completedAt: o.completedAt,
   };
-}
-
-export async function unreadNotifications(db: Db, principalId: string): Promise<number> {
-  const [row] = await db
-    .select({ n: sql<number>`count(*)::int` })
-    .from(notifications)
-    .where(and(eq(notifications.principalId, principalId), isNull(notifications.readAt)));
-  return row?.n ?? 0;
 }

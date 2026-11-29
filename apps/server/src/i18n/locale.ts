@@ -1,10 +1,4 @@
-import {
-  DEFAULT_LOCALE,
-  formatLocaleOf,
-  type Language,
-  resolveLanguage,
-  safeLocaleOrNull,
-} from '@whombat/core/i18n';
+import { DEFAULT_LOCALE, formatLocaleOf, safeLocaleOrNull } from '@whombat/core/i18n';
 import { asc, eq } from 'drizzle-orm';
 import { accounts } from '../db/schema/index';
 import type { Services } from '../services';
@@ -139,11 +133,6 @@ export async function boxLocale(services: LocaleReader): Promise<string> {
   return raw ? formatLocaleOf(raw) : DEFAULT_LOCALE;
 }
 
-/** Convenience helper returning the box owner's resolved UI/agent language (`'en' | 'nl'`). */
-export async function boxLanguage(services: LocaleReader): Promise<Language> {
-  return resolveLanguage(await boxLocale(services));
-}
-
 /**
  * After something other than the person changed an account's preferences (a restore): forgets what was kept, reads the
  * locale the database has now and tells every listener, so the desk, the widgets, the console and Link's emails follow.
@@ -177,13 +166,4 @@ export async function burrowLocale(
   } catch {
     return DEFAULT_LOCALE;
   }
-}
-
-/** The locale an explicit tag names, else the burrow's: a caller's own choice wins (a viewer who picked a language). */
-export async function resolveBurrowLocale(
-  services: LocaleReader | null | undefined,
-  explicit?: string | null,
-): Promise<string> {
-  const own = safeLocaleOrNull(explicit);
-  return own ? formatLocaleOf(own) : burrowLocale(services);
 }

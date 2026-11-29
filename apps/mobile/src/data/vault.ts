@@ -202,7 +202,6 @@ export function signsInText(auth: VaultAuth, locale?: string): string {
 export function vaultSecretUnused(locale?: string): string {
   return mobileTranslator(locale).t('data.vault.secretUnused');
 }
-export const VAULT_SECRET_UNUSED = vaultSecretUnused();
 
 /** Remove from Vault on the phone, for an old `secret` entry only (AP-4157): the web's words, no keys to lose. */
 export function vaultRemoveCopy(locale?: string) {
@@ -214,7 +213,6 @@ export function vaultRemoveCopy(locale?: string) {
     removed: (name: string) => t('vault.vaultRemoveCopy.removed', { name }),
   } as const;
 }
-export const VAULT_REMOVE_COPY = vaultRemoveCopy();
 
 export interface VaultToolRow {
   name: string;
@@ -268,7 +266,6 @@ export function vaultEnvText(locale?: string) {
     save: t('vault.vaultEnvText.save'),
   } as const;
 }
-export const VAULT_ENV_TEXT = vaultEnvText();
 
 /** A typed variable name as `vault.setKeyEnvName` takes it (the contract's own check), or why not. */
 export function vaultEnvNameCheck(
@@ -380,7 +377,6 @@ export interface VaultSshModel {
 export function vaultSshOnWeb(locale?: string): string {
   return vaultSshCopy(locale).sshOnWeb;
 }
-export const VAULT_SSH_ON_WEB = vaultSshOnWeb();
 
 export function vaultServerRow(
   server: VaultEntryDetail['servers'][number],

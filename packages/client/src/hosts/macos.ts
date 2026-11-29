@@ -76,17 +76,6 @@ export function macServerTabWords(locale?: string | null): Record<MacServerTab, 
   return { ...clientTree(locale, HOSTS_MAC_WORDS).tabs };
 }
 
-export const MAC_SERVER_TAB_WORDS: Record<MacServerTab, string> = macServerTabWords('en');
-
-/** The Mac's tabs on the phone with their names: its own Find My too only on an older Whombat (`withFindMy`). */
-export function macPhoneTabs(
-  locale?: string | null,
-  withFindMy = false,
-): { id: MacServerTab; label: string }[] {
-  const words = macServerTabWords(locale);
-  return (withFindMy ? MAC_PHONE_TABS_WITH_FIND_MY : MAC_PHONE_TABS).map((id) => ({ id, label: words[id] }));
-}
-
 /** The tab an address asks for, if the Mac's page has it (`tabs`, its own Find My only on an older Whombat). */
 export function parseMacServerTab(v: unknown, tabs: readonly MacServerTab[] = MAC_SERVER_TABS): MacServerTab {
   return typeof v === 'string' && (tabs as readonly string[]).includes(v) ? (v as MacServerTab) : 'summary';
@@ -111,8 +100,6 @@ export function macWords(locale?: string | null) {
     lookAlt: (server: string) => interpolate(w.lookAlt, { server }),
   };
 }
-
-export const MAC_WORDS = macWords('en');
 
 /* This Mac ----------------------------------------------------------------------------------------- */
 

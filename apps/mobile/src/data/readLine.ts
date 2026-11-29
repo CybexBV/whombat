@@ -13,7 +13,6 @@ export function readStateText(locale?: string) {
     retryHint: t('readLine.readStateText.retryHint'),
   } as const;
 }
-export const READ_STATE_TEXT = readStateText();
 
 /** A read under way shows “Updating…” only once it has taken this long: most answers come sooner. */
 export const UPDATING_AFTER_MS = 2_000;

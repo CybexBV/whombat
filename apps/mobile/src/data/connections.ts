@@ -102,7 +102,6 @@ export function connectionsText(locale?: string) {
     on: t('connections.connectionsText.on'),
   } as const;
 }
-export const CONNECTIONS_TEXT = connectionsText();
 
 /* Where things open on the web ------------------------------------------------------------------- */
 
@@ -174,8 +173,6 @@ export function connectionStates(locale?: string): Record<CatalogConnectionState
     error: { tone: 'bad', label: t('data.connections.state.error') },
   };
 }
-
-export const CONNECTION_STATES: Record<CatalogConnectionState, ConnectionState> = connectionStates();
 
 /* CONNECTED -------------------------------------------------------------------------------------- */
 
@@ -489,7 +486,6 @@ export function addConnectionText(locale?: string) {
     loading: t('connections.addConnectionText.loading'),
   } as const;
 }
-export const ADD_CONNECTION_TEXT = addConnectionText();
 
 /** “Search 31 services”: the field's placeholder and label, with how many entries are offered here. */
 export function addSearchPlaceholder(count: number, locale?: string): string {

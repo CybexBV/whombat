@@ -73,5 +73,3 @@ export function githubSignInText(locale?: string | null) {
     token: w.token,
   };
 }
-
-export const GITHUB_SIGNIN_TEXT = githubSignInText('en');

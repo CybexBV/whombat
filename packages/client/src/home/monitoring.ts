@@ -60,8 +60,6 @@ export function keepQuietWords(locale?: string | null) {
   };
 }
 
-export const KEEP_QUIET_WORDS = keepQuietWords();
-
 export type KeepQuietChoice = 'hour' | 'tonight' | 'morning' | 'pick';
 
 /** Tonight ends at 23:00; offered from 05:00 until half an hour before it. */
@@ -322,8 +320,6 @@ export function historyWords(locale?: string | null) {
     failed: tr.raw('history.failed'),
   };
 }
-
-export const HISTORY_WORDS = historyWords();
 
 /** A service's settings copy card's own words (its title and line come from the page), in a locale. */
 export function settingsCopyWords(locale?: string | null) {

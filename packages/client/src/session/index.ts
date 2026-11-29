@@ -7,28 +7,14 @@ export * from './commands';
 export * from './connector';
 export * from './console';
 export * from './direct';
-export { base32, newRequestId } from './ids';
-export type { ListenerErrorHook } from './listeners';
 export * from './managed-ops';
 export * from './realtime';
 export * from './resources';
 export * from './scope';
 export { createSecureSession } from './secure';
-export { resetName } from './secure-conn';
-export {
-  defaultIsDestructive,
-  errorResponse,
-  type RetryPolicy,
-  retryPolicy,
-  type SecureSessionOptions,
-} from './secure-policy';
+export { errorResponse } from './secure-policy';
 export * from './types';
 export {
-  CLIENT_PROTOCOL,
   ConnectError,
-  type ConnectRequest,
-  encodeFrame,
-  frameReader,
   type SessionConnector,
-  type WireConnection,
 } from './wire';

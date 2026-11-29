@@ -13,19 +13,6 @@ import { useToast } from '../../components/Toast';
 import { useWebI18n } from '../../i18n/provider';
 import { planErrorText } from './planModel';
 
-export type PlanChange =
-  | 'start'
-  | 'mark_done'
-  | 'retry'
-  | 'cancel'
-  | 'remove'
-  | 'edit'
-  | 'move'
-  | 'add'
-  | 'rename'
-  | 'due'
-  | 'canvas';
-
 /** Where a refusal goes instead of a toast: shown next to the form that caused it (the server's words). */
 export type RefusalHandler = (text: string) => void;
 

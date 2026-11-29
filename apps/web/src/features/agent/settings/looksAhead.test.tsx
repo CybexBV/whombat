@@ -6,7 +6,7 @@
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { looksAheadCheckMeta, matterLine, LOOKS_AHEAD_TEXT as T } from '@whombat/client';
+import { looksAheadCheckMeta, looksAheadText, matterLine } from '@whombat/client';
 import { AHEAD_KIND_WORDS } from '@whombat/core';
 import { burrow } from '@whombat/fixtures';
 import { describe, expect, it, vi } from 'vitest';
@@ -15,6 +15,7 @@ import { ASSISTANT_NAME } from '../../../app/oneFixtures';
 import { jsonAnswer, type RecordedCall, recordingWorld } from '../../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../../test/renderApp';
 
+const T = looksAheadText();
 const PATH = `/burrows/${burrow.slug}/looks-ahead`;
 const CHECK_PATH = `${PATH}/check`;
 const AHEAD = '/settings?tab=assistant&part=ahead';

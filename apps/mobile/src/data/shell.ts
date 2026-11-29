@@ -30,7 +30,6 @@ export function tabWords(locale?: string): Record<Tab, string> {
     Settings: t('places.settings'),
   };
 }
-export const TAB_WORDS = tabWords();
 
 /** A tab name kept from before (the Overview's `Dashboard`, gone): Chat; a tab of the bar as it is. */
 export function knownTab(name: string | null | undefined): Tab {

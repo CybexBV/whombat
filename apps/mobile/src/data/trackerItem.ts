@@ -53,8 +53,6 @@ export function trackerReportText(locale?: string) {
   };
 }
 
-export const TRACKER_ITEM_TEXT = trackerReportText();
-
 /** “In progress”, in the locale; a status this version doesn't know in the tracker's own words (`on_hold` → “On hold”). */
 export function trackerStatusText(status: string, locale?: string): string {
   return (trackerStatusLabels(locale) as Readonly<Record<string, string>>)[status] ?? words(status);
@@ -250,8 +248,6 @@ export function trackerReplyText(locale?: string) {
   };
 }
 
-export const TRACKER_REPLY_TEXT = trackerReplyText();
-
 export function trackerStatusSheetText(locale?: string) {
   const { t } = mobileTranslator(locale);
   return {
@@ -268,8 +264,6 @@ export function trackerStatusSheetText(locale?: string) {
       replied ? t('data.trackerItem.doneReplied', { label }) : t('data.trackerItem.done', { label }),
   };
 }
-
-export const TRACKER_STATUS_TEXT = trackerStatusSheetText();
 
 export interface TrackerStatusChoice {
   /** null: leave the status as it is (the reply sheet's first choice). */

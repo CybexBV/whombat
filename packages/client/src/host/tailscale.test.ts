@@ -5,8 +5,8 @@ import { OperationError } from '../session/managed-ops';
 import {
   loginServerHost,
   readLoginServer,
-  TAILSCALE_TEXT,
   tailscaleErrorText,
+  tailscaleText,
   tailscaleView,
 } from './tailscale';
 import { createFakeTailscale } from './tailscale-fake';
@@ -80,7 +80,7 @@ describe('Tailscale’s own login server (AP-5404)', () => {
     expect(readLoginServer('http://10.0.0.5:8080')).toMatchObject({ ok: true, plainHttp: true });
     expect(readLoginServer('ftp://hs.example.org')).toEqual({
       ok: false,
-      problem: TAILSCALE_TEXT.problems_server.scheme,
+      problem: tailscaleText('en').problems_server.scheme,
     });
     expect(loginServerHost('https://hs.lumio.example.org:8080/x')).toBe('hs.lumio.example.org');
   });

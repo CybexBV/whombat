@@ -1,8 +1,6 @@
 import type { BranchRoomSummary } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { validateBranchSearch } from '../../app/routing/search';
-import { parseShellLocation } from '../../app/shell/location';
-import { branchRoomTarget, numbersRepeat, prHrefFor, repoParam, roomHref, roomRepo } from './prLinks';
+import { branchRoomTarget, numbersRepeat, prHrefFor, roomHref, roomRepo } from './prLinks';
 
 function room(id: string, number: number, repo?: string, linkRepo = true): BranchRoomSummary {
   return {
@@ -68,23 +66,5 @@ describe('branch rooms by repo and number (essentials item 5, AP-496)', () => {
     expect(prHrefFor(rooms, 5, 'whombat/docs')).toBe('/pr/5?repo=whombat/docs');
     expect(numbersRepeat(rooms)).toBe(true);
     expect(numbersRepeat([billing, web])).toBe(false);
-  });
-
-  it('keeps ?repo= in the address only when it is owner/name, and the shell reads it', () => {
-    expect(repoParam('whombat/web')).toBe('whombat/web');
-    expect(repoParam('whombat')).toBeUndefined();
-    expect(repoParam('a/b/c')).toBeUndefined();
-    expect(validateBranchSearch({ repo: 'whombat/web', tab: 'files' })).toEqual({
-      repo: 'whombat/web',
-      tab: 'files',
-    });
-    expect(validateBranchSearch({ repo: 'not a repo' })).toEqual({});
-    expect(parseShellLocation('/pr/1', { repo: 'whombat/web' })).toEqual({
-      kind: 'pr',
-      number: 1,
-      repo: 'whombat/web',
-    });
-    expect(parseShellLocation('/pr/1')).toEqual({ kind: 'pr', number: 1 });
-    expect(parseShellLocation('/runs/1907', { repo: 'whombat/web' })).toEqual({ kind: 'run', number: 1907 });
   });
 });

@@ -16,11 +16,6 @@ export function formatFingerprint(raw: string): string {
   return clean.match(/.{1,5}/g)?.join(' ') ?? clean;
 }
 
-export function sameFingerprint(a: string, b: string): boolean {
-  const x = formatFingerprint(a);
-  return x.length > 0 && x === formatFingerprint(b);
-}
-
 /** The short fingerprint of a PeerId (what a claim card prints). */
 export function fingerprintOf(peerId: string): string {
   return formatFingerprint(fingerprint(peerId));

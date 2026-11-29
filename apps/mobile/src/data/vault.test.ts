@@ -15,15 +15,15 @@ import { worldContext } from '../test/world';
 import { peopleFrom } from './people';
 import {
   signsInText,
-  VAULT_REMOVE_COPY,
-  VAULT_SSH_ON_WEB,
   vaultAccessChange,
   vaultAgentRows,
   vaultEntryRows,
   vaultEntryScreen,
   vaultEnvNameCheck,
   vaultNetworkRows,
+  vaultRemoveCopy,
   vaultSavedIntroFor,
+  vaultSshOnWeb,
 } from './vault';
 
 /** The fixture world: Mara, and Dusty, the Whombat's one agent (Whombat one-agent.md OA-01). */
@@ -188,7 +188,7 @@ describe('a Vault entry', () => {
     expect(model.tools).toEqual([]);
     expect(model.meta).toBe('Secret · nothing uses it');
     expect(model.unused).toContain('Nothing uses this');
-    expect(VAULT_REMOVE_COPY.confirm(model.name)).toContain(model.name);
+    expect(vaultRemoveCopy().confirm(model.name)).toContain(model.name);
   });
 
   it('notes ignored tools', () => {
@@ -260,7 +260,7 @@ describe('an SSH key on the phone (VT-S13)', () => {
     const some = vaultEntryScreen(withKey(vaultSshDeployKey, 'on', { servers: ['vss_staging'] }), ctx);
     expect(some.access).toMatchObject({ value: 'on', servers: 'Servers · staging' });
     expect(model.recentUse.map((u) => [u.agent, u.outcome])).toEqual([['Dusty', 'done']]);
-    expect(VAULT_SSH_ON_WEB).toBe('SSH keys and servers are set up on the web, in the Vault.');
+    expect(vaultSshOnWeb()).toBe('SSH keys and servers are set up on the web, in the Vault.');
   });
 
   it('says a changed host key, and an SSH key without servers', () => {

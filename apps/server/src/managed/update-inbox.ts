@@ -33,8 +33,6 @@ export function updateReadyWords(locale?: string | null) {
   };
 }
 
-export const UPDATE_READY_WORDS = updateReadyWords(null);
-
 /** The release waiting for the owner's yes, or null. */
 export function ownerWaitOf(update: UpdateFacts | null | undefined): string | null {
   return update?.waiting?.reason === 'owner' && update.candidate ? update.candidate : null;

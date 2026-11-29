@@ -18,7 +18,7 @@ import {
   POSTER_WIDTH,
   pressNote,
   rowsOf,
-  SERVICE_COPY,
+  serviceCopy,
 } from './servicePanels';
 import { listRows, noticeRows, readOnShow, shownPanels, thingPageInterval } from './thingPage';
 
@@ -64,7 +64,7 @@ describe('galleries (AP-4636)', () => {
     ];
     const [a, b, c] = galleryItems({ items }, NOW, TZ);
     expect(a?.link).toEqual({ kind: 'href', href: '/things/connection%3Acon_sabnzbd' });
-    expect(a?.linkHint).toBe(SERVICE_COPY.opensPage);
+    expect(a?.linkHint).toBe(serviceCopy().opensPage);
     expect(a?.pct).toBe(thingProgressPct(0.634));
     expect(a?.actions.map((x) => x.action)).toEqual(['approve', 'decline']);
     expect(a?.spoken).toContain('Dune: Part Two');
@@ -73,7 +73,7 @@ describe('galleries (AP-4636)', () => {
     expect(b?.sub).toMatch(/^\d{2}:\d{2}$/);
     expect(b?.initial).toBe('7');
     expect(b?.link).toEqual({ kind: 'url', url: 'https://example.com/71' });
-    expect(b?.linkHint).toBe(SERVICE_COPY.opensBrowser);
+    expect(b?.linkHint).toBe(serviceCopy().opensBrowser);
     expect([c?.muted, c?.link, c?.image, c?.pct]).toEqual([true, null, null, null]);
   });
 
@@ -127,7 +127,7 @@ describe('buttons (AP-4631)', () => {
 
   it('toast the server’s words, plain ones for a failure without any', () => {
     expect(pressNote('Approved Dune', 'done')).toBe('Approved Dune');
-    expect(pressNote('  ', 'failed')).toBe(SERVICE_COPY.failed);
+    expect(pressNote('  ', 'failed')).toBe(serviceCopy().failed);
     expect(pressNote('', 'done')).toBeNull();
   });
 });

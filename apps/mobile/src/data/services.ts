@@ -41,7 +41,6 @@ export function servicesText(locale?: string) {
     loadFailed: t('data.services.loadFailed'),
   } as const;
 }
-export const SERVICES_TEXT = servicesText();
 
 export function serviceStateLabels(locale?: string): Readonly<Record<AgentServiceState, string>> {
   const { t } = mobileTranslator(locale);
@@ -52,7 +51,6 @@ export function serviceStateLabels(locale?: string): Readonly<Record<AgentServic
     failed: t('data.services.state.failed'),
   };
 }
-export const SERVICE_STATE_LABELS = serviceStateLabels();
 
 /** The state's dot: running ok, starting warn, failed bad, stopped quiet. */
 export const SERVICE_STATE_TONES: Readonly<Record<AgentServiceState, Tone | null>> = {

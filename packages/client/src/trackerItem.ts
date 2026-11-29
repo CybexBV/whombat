@@ -136,9 +136,6 @@ export function decisionWaiting(locale?: string | null): string {
   return own(locale).decisionWaiting;
 }
 
-/** What a `tracker_decision` step adds while it waits: where the person answers. */
-export const DECISION_WAITING = decisionWaiting();
-
 /** “PR #52”: how the fix line starts, and what links to the pull request. */
 export const fixPullRequest = (fix: Pick<TrackerFixView, 'prNumber'>): string => `PR #${fix.prNumber}`;
 

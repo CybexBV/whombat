@@ -54,8 +54,6 @@ const FILES = [
   { path: 'billing/flags.ts', add: 3, del: 0 },
 ];
 
-export const MOCK_LIVE_TICKS = LIVE.length;
-
 /** The mock's `activeIdx`. */
 function activeIndex(tick: number): number {
   if (tick < 1) return 0;

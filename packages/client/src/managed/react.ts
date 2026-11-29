@@ -12,10 +12,7 @@ import { letInAlready } from './pairing';
 import { type GoneReason, goneOf } from './retired';
 
 export {
-  type BackupPasskeyProgress,
   type BackupPasskeyTap,
-  type PasskeySetupFeedback,
-  useBackupPasskeyAction,
   useOnePasskeySetup,
 } from './backup-passkey-react';
 

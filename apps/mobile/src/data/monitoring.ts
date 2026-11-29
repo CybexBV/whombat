@@ -45,7 +45,6 @@ export function monitoringCopy(locale?: string) {
     more: (name: string) => t('monitoring.monitoringCopy.more', { name }),
   } as const;
 }
-export const MONITORING_COPY = monitoringCopy();
 
 /** One of Pick a time's days: its date (`2026-09-23`) and its words (“Today”, “Tomorrow”, “Fri 25”). */
 export interface PickDay {

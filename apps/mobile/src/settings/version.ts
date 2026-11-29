@@ -41,8 +41,6 @@ export function versionText(locale?: string | null) {
   } as const;
 }
 
-export const VERSION_TEXT = versionText();
-
 /** “0.36.0 · build 36000”; the version alone without a build number; null when the app doesn't know its own. */
 export function appVersionText(
   version: string | null | undefined,

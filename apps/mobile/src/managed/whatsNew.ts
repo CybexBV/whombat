@@ -24,8 +24,6 @@ export function whatsNewRow(locale?: string | null) {
   return { title: text.link, body: text.linkMeta, label: `${text.link}. ${text.linkMeta}` } as const;
 }
 
-export const WHATS_NEW_ROW = whatsNewRow();
-
 /** Checks of one store and Whombat waiting for the one before them (see `whatsNewToShow`). */
 const turns = new WeakMap<KeyValueStore, Map<string, Promise<unknown>>>();
 

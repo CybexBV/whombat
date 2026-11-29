@@ -49,9 +49,6 @@ export function connectionStates(
   };
 }
 
-export const CONNECTION_STATE: Record<CatalogConnectionState, { text: string; tone: StateTone }> =
-  connectionStates('en');
-
 /**
  * Which state a connection is in, from its status alone: `CatalogConnectionState`, except that a refused token of a
  * connection only automations use needs a new token (TA-03, AP-1035) and a refused session password needs a new

@@ -8,25 +8,10 @@ import { SESSION_PROTOCOL } from '@whombat/protocol/session';
 import type { DisconnectReason } from './types';
 
 export {
-  CONTROL_STREAM_ID,
-  FRAME_TYPE,
   type Frame,
-  FrameDecoder,
   FrameError,
   STREAM_RESET,
-  type StreamResetName,
 } from '@whombat/protocol/frame';
-export {
-  type ApplianceMessage,
-  CAPABILITIES as PROTOCOL_CAPABILITIES,
-  type ClientMessage,
-  decodeApplianceMessage,
-  decodeClientMessage,
-  encodeSessionMessage,
-  negotiateVersion,
-  requestDigest,
-  SESSION_PROTOCOL,
-} from '@whombat/protocol/session';
 
 /**
  * The protocol major this client speaks: one (HE-52, CT-1260). A box that speaks another refuses with

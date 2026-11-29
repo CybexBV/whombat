@@ -26,7 +26,6 @@ import { OperationError, sessionOps } from '../session/managed-ops';
 import type { ApplianceSession } from '../session/types';
 
 export type { HostMailOutput, MailSecurity, MailSettings, MailTest } from '@whombat/protocol/session';
-export { MAIL_DEFAULT_PORTS } from '@whombat/protocol/session';
 
 export interface MailApi {
   get(): Promise<HostMailOutput>;

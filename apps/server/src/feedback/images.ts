@@ -18,10 +18,7 @@ import type { ScreenshotType } from './image-worker';
 
 export {
   checkInterlacedPng,
-  JPEG_MAX_MEMORY_MB,
-  JPEG_QUALITY,
   pngThroughIend,
-  reencode,
   type ScreenshotType,
 } from './image-worker';
 

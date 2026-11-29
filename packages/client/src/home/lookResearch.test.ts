@@ -9,13 +9,7 @@ import {
   withNeedsYouResearch,
   withThingResearch,
 } from './lookResearch';
-import {
-  needsYouAskIntent,
-  needsYouResearch,
-  needsYouResearchActions,
-  needsYouResearchWords,
-  needsYouRows,
-} from './needsYou';
+import { needsYouResearch, needsYouResearchActions, needsYouResearchWords, needsYouRows } from './needsYou';
 
 const AT = '2026-10-27T09:12:00Z';
 const KEY = 'connection:con_home-assistant';
@@ -173,17 +167,6 @@ describe('Needs you with research', () => {
     );
     expect(row?.research).toBeNull();
     expect(row?.actions.map((a) => a.id)).toEqual(['look', 'later', 'open']);
-  });
-
-  it('Ask opens the thread, or starts a chat about it when there is none', () => {
-    expect(needsYouAskIntent(item({ research: research() }))).toEqual({
-      type: 'open',
-      href: '/chat?thread=msg_look-ha',
-    });
-    expect(needsYouAskIntent(item({ research: research({ threadRootId: undefined }) }))).toMatchObject({
-      type: 'investigate',
-      subject: { id: 'con_home-assistant' },
-    });
   });
 });
 

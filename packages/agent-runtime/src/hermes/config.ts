@@ -27,8 +27,6 @@ export type HermesRuntime = 'claude_directsdk' | 'openai_codex';
 
 /** The plugin reads at most this much of `whombat.md` (`whombat_hermes/prompt.py`). */
 export const WHOMBAT_MD_MAX = 4000;
-
-export { CLAUDE_DIRECTSDK_PROVIDER } from './claude';
 /**
  * Hermes's built-in ChatGPT provider (HN-02): the Responses API at `chatgpt.com/backend-api/codex` on the login in the
  * profile's `auth.json`. A session on it reports its model as `openai-codex:<model>`.

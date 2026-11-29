@@ -2,8 +2,10 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { type PasskeySetupFeedback, useBackupPasskeyAction } from './backup-passkey-react';
-import { ONE_PASSKEY_TEXT } from './one-passkey';
-import { passkeySetupView, PASSKEY_SETUP_TEXT as T } from './passkey-setup';
+import { onePasskeyText } from './one-passkey';
+import { passkeySetupText, passkeySetupView } from './passkey-setup';
+
+const T = passkeySetupText('en');
 
 const empty = passkeySetupView({ hasPasskey: false, linked: false, allLinked: false, bringBack: null });
 const ready = passkeySetupView({ hasPasskey: true, linked: true, allLinked: true, bringBack: null });
@@ -37,11 +39,11 @@ describe('one default passkey action', () => {
     devices.unmount();
     load.mockResolvedValue(incomplete);
     await act(async () => {
-      run.resolve({ note: ONE_PASSKEY_TEXT.cancelled, complete: false });
+      run.resolve({ note: onePasskeyText('en').cancelled, complete: false });
       await pending;
     });
     expect(backups.result.current.busy).toBe(false);
-    expect(backups.result.current.note).toBe(ONE_PASSKEY_TEXT.cancelled);
+    expect(backups.result.current.note).toBe(onePasskeyText('en').cancelled);
     expect(backups.result.current.label).toBe(T.finish);
     expect(invoke).toHaveBeenCalledOnce();
     expect(invoke).toHaveBeenCalledWith(expect.any(Function));
@@ -102,7 +104,7 @@ describe('one default passkey action', () => {
     const load = vi.fn().mockResolvedValue(ready);
     const invoke = vi
       .fn()
-      .mockResolvedValue({ note: ONE_PASSKEY_TEXT.cancelled, complete: false, pending: true });
+      .mockResolvedValue({ note: onePasskeyText('en').cancelled, complete: false, pending: true });
     const devices = renderHook(() => useBackupPasskeyAction(scope, invoke, load));
     await waitFor(() => expect(devices.result.current.view?.phase).toBe('ready'));
     await act(async () => {
@@ -113,7 +115,7 @@ describe('one default passkey action', () => {
     devices.unmount();
     const overview = renderHook(() => useBackupPasskeyAction(scope, invoke, load));
     expect(overview.result.current.label).toBe(T.finish);
-    expect(overview.result.current.note).toBe(ONE_PASSKEY_TEXT.cancelled);
+    expect(overview.result.current.note).toBe(onePasskeyText('en').cancelled);
   });
 
   it('does not start a ceremony when account status cannot be read; retry only reloads', async () => {

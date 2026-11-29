@@ -283,4 +283,3 @@ export const fixedColors = {
 
 /** Human avatar background tones, in README order. Initials use `fixedColors.avatarInk`. */
 export const humanTones = ['#d9c3a9', '#bfd0bf', '#dcc0cc', '#c3cad9', '#cfd2b8'] as const;
-export type HumanTone = (typeof humanTones)[number];

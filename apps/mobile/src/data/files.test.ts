@@ -1,4 +1,4 @@
-import { FILES_COPY, filesConversationRows } from '@whombat/client';
+import { filesConversationRows, filesCopy } from '@whombat/client';
 import type { ConversationSummary, FileEntry } from '@whombat/core';
 import { bootstrap, SEED_NOW } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
@@ -98,7 +98,7 @@ describe('a file and its actions (FS-05, FS-06)', () => {
       origin: 'In a message',
     });
     expect(view.accessibilityLabel).toBe(`plan.pdf, 2.4 MB, Dusty, ${view.time}, In a message`);
-    expect(fileRowView(entry({ messageId: null }), ctx).origin).toBe(FILES_COPY.savedToFiles);
+    expect(fileRowView(entry({ messageId: null }), ctx).origin).toBe(filesCopy().savedToFiles);
   });
 
   it('offers Rename only on a file saved into Files, Move and Remove always, Remove last', () => {

@@ -18,9 +18,6 @@
  *   was kept quiet, nor knew while it was blind.
  */
 import type { IncidentNature } from '@whombat/core';
-
-/** An incident opens after this many passes in a row with its look, and ends after as many without. */
-export const CONFIRM_PASSES = 2;
 /** An incident is pushed when it has been open this long (a research finding may push about it first). */
 export const PUSH_AFTER_MS = 10 * 60_000;
 /** Incidents that started within this long of the one pushed go in the same push. */

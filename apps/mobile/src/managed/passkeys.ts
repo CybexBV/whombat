@@ -129,18 +129,3 @@ export const PASSKEYS: PasskeyPlatform | null = WhombatPasskeys.supported() ? ph
 export function passkeyRpIdFor(own: { host: string } | null | undefined): string | null {
   return own && isOwnAddressHost(own.host) ? own.host : hostOf(UI_ORIGINS[0]);
 }
-
-/**
- * The phone's passkeys for one box: under its own host when it has one (`passkeyRpIdFor`), else `PASSKEYS`. The app
- * makes no box passkey itself yet (that waits for the device tests); it signals and reads PRF under the right RP ID.
- */
-export function passkeysForBox(
-  own: { host: string } | null | undefined,
-  native: typeof WhombatPasskeys = WhombatPasskeys,
-): PasskeyPlatform | null {
-  if (!native.supported()) return null;
-  const rpId = passkeyRpIdFor(own);
-  return rpId === hostOf(UI_ORIGINS[0]) && native === WhombatPasskeys
-    ? PASSKEYS
-    : phonePasskeys(native, rpId);
-}

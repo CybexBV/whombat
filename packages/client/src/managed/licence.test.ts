@@ -6,15 +6,7 @@ import type { LicenceView } from '../session/managed-ops';
 import { OperationError } from '../session/managed-ops';
 import { claimErrorText } from './claim';
 import { ControlError, createHttpControl, devicesAllowedOf } from './control';
-import {
-  isUnknownOp,
-  licenceBanner,
-  licenceDay,
-  licenceRefreshErrorText,
-  licenceRefusalText,
-  licenceSummary,
-  licenceUsage,
-} from './licence';
+import { licenceDay, licenceRefusalText, licenceSummary, licenceUsage } from './licence';
 
 const UTC = 'UTC';
 const view = (over: Partial<LicenceView> = {}): LicenceView => ({
@@ -68,26 +60,6 @@ describe('the Subscription section (LC-13)', () => {
   });
 });
 
-describe('the strips (LC-14)', () => {
-  it('grace and lapsed; nothing while licensed', () => {
-    const grace = view({ state: 'grace', reason: 'not_renewed' });
-    expect(licenceBanner(grace, UTC)).toEqual({
-      tone: 'warn',
-      text: 'Your Whombat couldn’t confirm its subscription. Everything keeps working until 8 November 2026.',
-    });
-    expect(licenceBanner(view({ state: 'grace', reason: 'payment' }), UTC)?.text).toBe(
-      'There’s a problem with your Whombat’s subscription. Everything keeps working until 8 November 2026.',
-    );
-    const lapsed = {
-      tone: 'bad',
-      text: 'Your Whombat’s subscription has ended. You can still read and export everything.',
-    };
-    expect(licenceBanner(view({ state: 'lapsed', reason: 'expired' }))).toEqual(lapsed);
-    expect(licenceBanner(view())).toBeNull();
-    expect(licenceBanner(null)).toBeNull();
-  });
-});
-
 describe('refusals (LC-10, LC-14)', () => {
   it('words `licence.lapsed` and `licence.limit` from the session and from REST', () => {
     const lapsed = new OperationError('messages.send', 403, 'licence.lapsed', 'x', {
@@ -109,16 +81,6 @@ describe('refusals (LC-10, LC-14)', () => {
       }),
     ).toBe('Your plan allows 1 connector. Remove one or change your plan.');
     expect(licenceRefusalText(new OperationError('x', 403, 'forbidden', 'x'))).toBeNull();
-  });
-
-  it('“Check again” that couldn’t renew, or came too soon, says so', () => {
-    expect(
-      licenceRefreshErrorText(new OperationError('licence.refresh', 503, 'licence.renew_failed', 'x')),
-    ).toBe('Couldn’t reach Whombat’s servers, so nothing changed. Try again in a minute.');
-    expect(licenceRefreshErrorText(new OperationError('licence.refresh', 429, 'rate_limited', 'x'))).toBe(
-      'You just checked. Try again in a minute.',
-    );
-    expect(isUnknownOp(new OperationError('licence.status', 404, 'unknown_op', 'x'))).toBe(true);
   });
 });
 

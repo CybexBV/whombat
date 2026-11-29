@@ -446,9 +446,6 @@ export function inboxRows(
 
 export type InboxFilter = 'all' | 'waiting' | 'working' | 'done' | 'unread';
 
-/** The filters in the order they show: All, Waiting, Working, Done, Unread. */
-export const INBOX_FILTERS: readonly InboxFilter[] = ['all', 'waiting', 'working', 'done', 'unread'];
-
 const isWorking = (r: Pick<InboxRow, 'status'>) =>
   r.status?.kind === 'working' || r.status?.kind === 'checks';
 const isEnded = (r: Pick<InboxRow, 'status'>) =>

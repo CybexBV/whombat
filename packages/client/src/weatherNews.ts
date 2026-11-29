@@ -110,11 +110,6 @@ export function newsHasRoom(view: Pick<NewsSourcesView, 'chosen'>): boolean {
   return view.chosen.length < NEWS_SOURCES_MAX;
 }
 
-/** “Up to 12 news sites. Turn one off first.” */
-export function newsFullText(locale?: string | null): string {
-  return clientTranslator(locale).t('news.full', { n: NEWS_SOURCES_MAX });
-}
-
 /** The ids `news.setSources` takes to turn one more on, at the end. */
 export function newsIdsWith(view: Pick<NewsSourcesView, 'chosen'>, id: string): string[] {
   return [...view.chosen.map((s) => s.id).filter((x) => x !== id), id];

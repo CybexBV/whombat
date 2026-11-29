@@ -34,8 +34,6 @@ export function vaultRowText(locale?: string | null) {
   };
 }
 
-export const VAULT_ROW_TEXT = vaultRowText('en');
-
 export interface VaultRowLine {
   text: string;
   /** The entry's check is failing: the only line drawn in the “Not working” colour. */

@@ -1,8 +1,8 @@
-# Dead code tidied (TDC-01…TDC-06)
+# Dead code tidied (TDC-01…TDC-07)
 
 A tidy-up round on 2026-11-29 removed code nothing runs any more. The licence went (`whombat-link.md` LNK-97,
-LNK-98); this file holds what the round decided about the rest: tables nothing uses, the hosts service's own web UI and
-the old edition switch.
+LNK-98); this file holds what the round decided about the rest: tables nothing uses, the hosts service's own web UI,
+the old edition switch, and code, words and dependencies nothing uses.
 
 | ID | Decision | Why |
 |---|---|---|
@@ -12,3 +12,4 @@ the old edition switch.
 | TDC-04 | **Public CI checks the hosts service as the appliance ships it** (`make ci`: gofmt, the forbidden text, the Go tests, the hub, and the unsigned builds of every agent the appliance ships with the artifact scan). The hub's own web UI (`hosts/web`) and its non-headless mode are removed (hosts.md HS-503, HS-504). | Whombat is the hub's only client; a UI that is in no release is only something to keep working. |
 | TDC-05 | **`WHOMBAT_EDITION` stays, as the development and test stand-in for `device.json`.** The runtime's dead edition helpers (`editionOfConfig`, the server's `isCommunity`) went. The edition on the wire (`welcome.edition`, `DirectIdentity.edition`) is live: the runtime says it from the box's origin, and the apps branch on it. The image's `whombat.edition` still builds the community test image (its own update repository and keys). | Without `device.json` the switch is the only way to play a box claimed on its own page (`WHOMBAT_EDITION=community pnpm dev`, the community suites); renaming it would only break contributors' `.env` files. |
 | TDC-06 | **Dropping a table or column that no runtime still in the field reads or writes is an `expand` migration**, not `contract` (managed-db.md MD-03). | MD-03's `contract` is removing what older code uses; a checkpoint on every box protects older code, and none uses these. |
+| TDC-07 | **Code nothing in production uses goes, with the tests that only tested it**: exports, files, words and their catalog keys (EN and NL together) and dependencies, found with knip and checked by hand. Kept: every contract package's schemas and types, what the console page and the harness import or vendor (avatars, brand, screen, tokens), test seams (fakes, `…ForTests`, resets, inspection helpers a wider test uses), the release tools' CLI code, and anything a computed key, a template, a lazy `require` or a plugin could reach. A word constant only tests read (`X_TEXT = xText()`) goes and its tests call `xText()`. | No legacy: what nothing runs is only something to keep working. A tool finds the candidates; reading each one keeps what a tool can't see. |

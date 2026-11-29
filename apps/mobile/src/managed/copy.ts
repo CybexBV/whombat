@@ -359,7 +359,6 @@ export function managedCopy(locale?: string) {
     },
   } as const;
 }
-export const COPY = managedCopy();
 
 export function managedText(locale?: string) {
   const { t } = mobileTranslator(locale);
@@ -369,4 +368,3 @@ export function managedText(locale?: string) {
     addHelp: t('copy.managedText.addHelp'),
   } as const;
 }
-export const MANAGED_TEXT = managedText();

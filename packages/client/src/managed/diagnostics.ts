@@ -35,9 +35,6 @@ export function diagnosticScopeList(
   }));
 }
 
-/** The scopes in English. */
-export const DIAGNOSTIC_SCOPE_LIST = diagnosticScopeList('en');
-
 /** The bundle shown, or downloaded, isn't the one the appliance recorded: nothing is shown or saved. */
 export class DiagnosticsIntegrityError extends Error {
   override name = 'DiagnosticsIntegrityError';

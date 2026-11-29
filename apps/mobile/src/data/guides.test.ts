@@ -8,13 +8,13 @@ import {
   connectNote,
   connectStartProblem,
   connectWebUrl,
-  DESKTOP_CLIENT_ERROR,
+  desktopClientError,
   formValues,
-  GUIDE_TEXT,
   guideAnswerText,
+  guideText,
   guideView,
   missingFields,
-  NOT_A_CLIENT_FILE,
+  notAClientFile,
   parseClientSecretFile,
   toggleOption,
 } from './guides';
@@ -94,7 +94,7 @@ describe('guide card view', () => {
   });
 
   it('shows the expiry note on an expired card without an answer', () => {
-    expect(guideView(card({ state: 'expired' })).answer).toBe(GUIDE_TEXT.expired);
+    expect(guideView(card({ state: 'expired' })).answer).toBe(guideText().expired);
     expect(guideAnswerText({ state: 'expired', answer: null })).toBe('This expired. Ask me any time.');
     expect(guideAnswerText({ state: 'open', answer: null })).toBeNull();
   });
@@ -129,12 +129,12 @@ describe('guide form', () => {
     });
     expect(parseClientSecretFile('{"installed":{"client_id":"x","client_secret":"y"}}')).toEqual({
       ok: false,
-      error: DESKTOP_CLIENT_ERROR,
+      error: desktopClientError(),
     });
-    expect(parseClientSecretFile('not json')).toEqual({ ok: false, error: NOT_A_CLIENT_FILE });
+    expect(parseClientSecretFile('not json')).toEqual({ ok: false, error: notAClientFile() });
     expect(parseClientSecretFile('{"web":{"client_id":"x"}}')).toEqual({
       ok: false,
-      error: NOT_A_CLIENT_FILE,
+      error: notAClientFile(),
     });
   });
 
@@ -152,7 +152,7 @@ describe('guide form', () => {
       error: 'This is a Desktop app client. Create one of type Web application.',
     });
     expect(applyClientFile(FIELDS, 'clientJson', ' '.repeat(GUIDE_VALUE_MAX + 1)).error).toBe(
-      GUIDE_TEXT.fileTooBig,
+      guideText().fileTooBig,
     );
   });
 });

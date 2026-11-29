@@ -15,7 +15,7 @@ import { StreamError } from '../session/types';
 import type { VoiceApi } from './api';
 import { resetVoiceTypingForTests, type VoiceRecorder } from './controller';
 import { createFakeVoice, FAKE_TRANSCRIPT, type FakeVoice } from './fake';
-import { VOICE_TEXT } from './model';
+import { voiceText } from './model';
 import { useVoice, useVoiceActions, useVoiceTyping, VOICE_QUERY_KEY } from './react';
 import { encodeWav } from './wav';
 
@@ -127,7 +127,7 @@ describe('voice hooks', () => {
     const { result } = renderHook(() => useComposer(coming.api), { wrapper: coming.wrapper });
     await waitFor(() => expect(result.current.voice.mic).toBe('not_ready'));
     act(() => result.current.voice.start());
-    await waitFor(() => expect(result.current.voice.error).toBe(VOICE_TEXT.errors.not_ready));
+    await waitFor(() => expect(result.current.voice.error).toBe(voiceText().errors.not_ready));
     coming.voice.dispose();
   });
 
@@ -139,7 +139,7 @@ describe('voice hooks', () => {
     act(() => result.current.voice.start());
     await waitFor(() => expect(result.current.voice.state.phase).toBe('recording'));
     act(() => result.current.voice.stop());
-    await waitFor(() => expect(result.current.voice.error).toBe(VOICE_TEXT.errors.busy));
+    await waitFor(() => expect(result.current.voice.error).toBe(voiceText().errors.busy));
     expect(result.current.text).toBe('Hello');
   });
 });

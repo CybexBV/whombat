@@ -156,16 +156,12 @@ export function skillLibraryText(locale?: string | null) {
   };
 }
 
-export const SKILL_LIBRARY_TEXT = skillLibraryText();
-
 /** How a file of a changed built-in differs from Hermes's (Compare's list), in a locale (English when none). */
 export function skillFileChangeText(
   locale?: string | null,
 ): Readonly<Record<SkillFileChange['status'], string>> {
   return { ...words(locale).fileChange };
 }
-
-export const SKILL_FILE_CHANGE_TEXT = skillFileChangeText();
 
 /** “a”, “a and b”, “a, b and c”. */
 function and(items: readonly string[], locale?: string | null): string {
@@ -549,8 +545,6 @@ export function skillHubText(locale?: string | null) {
   };
 }
 
-export const SKILL_HUB_TEXT = skillHubText();
-
 /** Add skills' source filter: every source, or one (`undefined` asks all three). */
 export type SkillHubFilter = 'all' | SkillHubSource;
 
@@ -561,8 +555,6 @@ export function skillHubFilters(locale?: string | null): readonly { value: Skill
     ...SKILL_HUB_SOURCES.map((source) => ({ value: source, label: SKILL_HUB_SOURCE_NAME[source] })),
   ];
 }
-
-export const SKILL_HUB_FILTERS = skillHubFilters();
 
 /** “1,240 installs”, “12.4k installs”; null when the source doesn't count them. */
 export function hubInstallsWords(installs: number | null, locale?: string | null): string | null {

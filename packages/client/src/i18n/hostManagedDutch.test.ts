@@ -1,16 +1,16 @@
 import { MAIL_TEST_TEXT } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
-import { BACKUP_FILE_TEXT, backupFileText, backupTimeLeft } from '../backup/model';
-import { BLUETOOTH_TEXT, bluetoothKindText, bluetoothText } from '../host/bluetooth';
-import { formatLinkSpeed, HARDWARE_TEXT, hardwareText } from '../host/hardware';
+import { backupFileText, backupTimeLeft } from '../backup/model';
+import { bluetoothKindText, bluetoothText } from '../host/bluetooth';
+import { formatLinkSpeed, hardwareText } from '../host/hardware';
 import { MAIL_TEXT, mailText } from '../host/mail';
-import { HOST_CHART_WORDS, hostChartWords } from '../host/model';
+import { hostChartWords } from '../host/model';
 import { NETWORK_TEXT, networkText, wifiPasswordProblem } from '../host/network';
-import { TAILSCALE_TEXT, tailscaleText } from '../host/tailscale';
+import { tailscaleText } from '../host/tailscale';
 import { modelLabel } from '../managed/claim';
-import { COMMUNITY_TEXT, communityText, LINK_TEXT, linkText } from '../managed/community';
+import { COMMUNITY_TEXT, communityText, linkText } from '../managed/community';
 import { COPY, managedCopyText } from '../managed/copy';
-import { DIAGNOSTIC_SCOPE_LIST, DIAGNOSTIC_SCOPES, diagnosticScopeList } from '../managed/diagnostics';
+import { DIAGNOSTIC_SCOPES, diagnosticScopeList } from '../managed/diagnostics';
 import {
   ACCOUNT_TEXT,
   ADD_TEXT,
@@ -23,21 +23,16 @@ import {
   SIGN_IN_NEW_TEXT,
   signInNewText,
 } from '../managed/home';
-import { BACKUP_PASSKEY_TEXT, backupPasskeyText } from '../managed/kit-passkey';
-import { OWN_ADDRESS_TEXT, ownAddressWords } from '../managed/own-address';
+import { backupPasskeyText } from '../managed/kit-passkey';
+import { ownAddressWords } from '../managed/own-address';
 import { platformName } from '../managed/pairing';
-import { PASSKEY_COPY, PasskeyError, passkeyCopy, passkeyErrorText } from '../managed/passkeys';
-import { SWITCHER_COPY, switcherCopy } from '../managed/switcher';
+import { PasskeyError, passkeyCopy, passkeyErrorText } from '../managed/passkeys';
+import { switcherCopy } from '../managed/switcher';
 import {
-  BOX_SETUP_TEXT,
   boxSetupText,
-  CHANNEL_TEXT,
   channelText,
   defaultWhombatName,
-  KNOWN_BOXES_TEXT,
   knownBoxesText,
-  REACH_CHOICE_TEXT,
-  REACH_TEXT,
   reachChoiceText,
   reachText,
 } from '../managed/whombat-link';
@@ -67,31 +62,31 @@ function said(value: unknown): unknown {
 const holes = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 
 const TABLES: [string, unknown, (locale?: string | null) => unknown][] = [
-  ['BLUETOOTH_TEXT', BLUETOOTH_TEXT, bluetoothText],
-  ['HARDWARE_TEXT', HARDWARE_TEXT, hardwareText],
+  ['BLUETOOTH_TEXT', bluetoothText('en'), bluetoothText],
+  ['HARDWARE_TEXT', hardwareText('en'), hardwareText],
   ['MAIL_TEXT', MAIL_TEXT, mailText],
-  ['HOST_CHART_WORDS', HOST_CHART_WORDS, hostChartWords],
+  ['HOST_CHART_WORDS', hostChartWords('en'), hostChartWords],
   ['NETWORK_TEXT', NETWORK_TEXT, networkText],
-  ['TAILSCALE_TEXT', TAILSCALE_TEXT, tailscaleText],
-  ['BACKUP_FILE_TEXT', BACKUP_FILE_TEXT, backupFileText],
+  ['TAILSCALE_TEXT', tailscaleText('en'), tailscaleText],
+  ['BACKUP_FILE_TEXT', backupFileText('en'), backupFileText],
   ['COPY', COPY, managedCopyText],
   ['COMMUNITY_TEXT', COMMUNITY_TEXT, communityText],
-  ['LINK_TEXT', LINK_TEXT, linkText],
+  ['LINK_TEXT', linkText('en'), linkText],
   ['HOME_TEXT', HOME_TEXT, homeText],
   ['ACCOUNT_TEXT', ACCOUNT_TEXT, accountText],
   ['SIGN_IN_NEW_TEXT', SIGN_IN_NEW_TEXT, signInNewText],
   ['ADD_TEXT', ADD_TEXT, addText],
   ['BOX_MENU_TEXT', BOX_MENU_TEXT, boxMenuText],
-  ['BACKUP_PASSKEY_TEXT', BACKUP_PASSKEY_TEXT, backupPasskeyText],
-  ['OWN_ADDRESS_TEXT', OWN_ADDRESS_TEXT, ownAddressWords],
-  ['PASSKEY_COPY', PASSKEY_COPY, passkeyCopy],
-  ['SWITCHER_COPY', SWITCHER_COPY, switcherCopy],
-  ['REACH_CHOICE_TEXT', REACH_CHOICE_TEXT, reachChoiceText],
-  ['REACH_TEXT', REACH_TEXT, reachText],
-  ['CHANNEL_TEXT', CHANNEL_TEXT, channelText],
-  ['BOX_SETUP_TEXT', BOX_SETUP_TEXT, boxSetupText],
-  ['KNOWN_BOXES_TEXT', KNOWN_BOXES_TEXT, knownBoxesText],
-  ['DIAGNOSTIC_SCOPE_LIST', DIAGNOSTIC_SCOPE_LIST, diagnosticScopeList],
+  ['BACKUP_PASSKEY_TEXT', backupPasskeyText('en'), backupPasskeyText],
+  ['OWN_ADDRESS_TEXT', ownAddressWords('en'), ownAddressWords],
+  ['PASSKEY_COPY', passkeyCopy('en'), passkeyCopy],
+  ['SWITCHER_COPY', switcherCopy('en'), switcherCopy],
+  ['REACH_CHOICE_TEXT', reachChoiceText('en'), reachChoiceText],
+  ['REACH_TEXT', reachText('en'), reachText],
+  ['CHANNEL_TEXT', channelText('en'), channelText],
+  ['BOX_SETUP_TEXT', boxSetupText('en'), boxSetupText],
+  ['KNOWN_BOXES_TEXT', knownBoxesText('en'), knownBoxesText],
+  ['DIAGNOSTIC_SCOPE_LIST', diagnosticScopeList('en'), diagnosticScopeList],
 ];
 
 describe('This Whombat and the managed journeys in Dutch', () => {
@@ -108,7 +103,7 @@ describe('This Whombat and the managed journeys in Dutch', () => {
 
   it('keeps the contracts’ English where the tables repeat them', () => {
     expect(MAIL_TEXT.tests).toEqual(MAIL_TEST_TEXT);
-    for (const s of DIAGNOSTIC_SCOPE_LIST) expect(s.description).toBe(DIAGNOSTIC_SCOPES[s.scope]);
+    for (const s of diagnosticScopeList('en')) expect(s.description).toBe(DIAGNOSTIC_SCOPES[s.scope]);
     for (const s of diagnosticScopeList('nl')) expect(s.description).not.toBe(DIAGNOSTIC_SCOPES[s.scope]);
   });
 
@@ -116,14 +111,14 @@ describe('This Whombat and the managed journeys in Dutch', () => {
     const t = ownAddressWords('nl');
     expect(t.stepLabel(0, 3)).toBe('STAP 1 VAN 3');
     expect(t.link.linked('jij@example.com')).toBe('Gekoppeld aan jij@example.com.');
-    expect(t.settings.busy(null)).not.toBe(OWN_ADDRESS_TEXT.settings.busy(null));
+    expect(t.settings.busy(null)).not.toBe(ownAddressWords('en').settings.busy(null));
     expect(t.settings.retryOn('3 dec', '14:00')).toBe('op 3 dec om 14:00');
     expect(communityText('nl').stepLabel(1)).toBe('STAP 2 VAN 3');
   });
 
   it('turns passkey failures into Dutch', () => {
     expect(passkeyErrorText(new PasskeyError('limit'), 'nl')).toContain('Instellingen → Apparaten');
-    expect(passkeyErrorText(new PasskeyError('limit'))).toBe(PASSKEY_COPY.errors.limit);
+    expect(passkeyErrorText(new PasskeyError('limit'))).toBe(passkeyCopy('en').errors.limit);
     expect(passkeyCopy('nl').opening(null)).toBe('Je Whombat openen…');
     expect(backupPasskeyText('nl').upgradeAction).toBe('Instellen afronden');
   });

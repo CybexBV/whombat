@@ -122,19 +122,9 @@ import {
   windowsSystemLine,
 } from './windows';
 
-export { type PlacedChart, type PlacedPanels, placePanels, thingSeriesToken } from '../home/thingPage';
 export {
   dashboardNumber,
-  diskRateWords,
-  formatDayMonth,
-  peakWhen,
-  rateWords,
-  type SeriesStats,
   seriesStats,
-  sizePair,
-  sizeWords,
-  type VolumeForecast,
-  volumeForecast,
 } from './dashboard-words';
 
 type Panel = ThingPagePanel;
@@ -170,8 +160,6 @@ export const DASHBOARD_RANGE_WORDS: Record<HostSeriesRange, string> = dashboardR
 export function serverDashboardLiveWords(locale?: string | null): string {
   return clientTree(locale, HOSTS_DASHBOARD_RANGE_WORDS).live;
 }
-
-export const SERVER_DASHBOARD_LIVE_WORDS = serverDashboardLiveWords('en');
 
 /** How often a server's Summary reads its history again (DS-16). */
 export const SERVER_DASHBOARD_REFRESH_MS = 60_000;

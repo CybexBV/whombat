@@ -9,15 +9,6 @@ export * from './ListCards';
 export * from './links';
 export * from './MessageCard';
 export * from './PlanCard';
-export {
-  CardAction,
-  CardLink,
-  type NavigateHandler,
-  nameLookup,
-  PrincipalAvatar,
-  type PrincipalLookup,
-  principalLookup,
-} from './parts';
 export * from './ReportCard';
 export * from './ReportLine';
 export * from './ResearchCard';

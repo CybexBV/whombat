@@ -1,9 +1,7 @@
-import { HumanAvatar, WhombatAvatar } from '@whombat/avatars/react';
 import type { NameInfo, Principal, Tone } from '@whombat/core';
 import { shortNameOf } from '@whombat/core';
 import type { AnchorHTMLAttributes, MouseEvent, ReactNode } from 'react';
 import { cx } from '../../components/cx';
-import { PersonAvatar } from '../messaging/PersonAvatar';
 import styles from './Card.module.css';
 
 /** Finds a person or agent by id (the cached bootstrap's `principals`). */
@@ -80,21 +78,6 @@ export function CardAction({ variant = 'secondary', size = 'md', className, ...r
       {...rest}
     />
   );
-}
-
-/** Avatar for a person or agent (head crop below 40px). Decorative: the name sits next to it. */
-export function PrincipalAvatar({ principal, size }: { principal: Principal | undefined; size: number }) {
-  if (principal?.kind === 'agent') return <WhombatAvatar size={size} />;
-  if (principal?.kind === 'person')
-    return (
-      <PersonAvatar
-        avatarUrl={principal.avatarUrl}
-        initials={principal.initials}
-        tone={principal.tone}
-        size={size}
-      />
-    );
-  return <HumanAvatar initials="?" size={size} />;
 }
 
 /** `+214 −12 · 6 files` with the mock's colours (additions ok, deletions bad). */

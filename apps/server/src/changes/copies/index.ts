@@ -5,7 +5,7 @@ import { OPNSENSE_COPY } from './opnsense';
 import { PIHOLE_COPY } from './pihole';
 import type { CopyService } from './types';
 
-export { COPY_CATALOG_IDS, keepsSettingsCopy, SETTINGS_COPY_CHECK } from './check';
+export { SETTINGS_COPY_CHECK } from './check';
 
 export const COPY_SERVICES: Readonly<Record<string, CopyService>> = {
   opnsense: OPNSENSE_COPY,

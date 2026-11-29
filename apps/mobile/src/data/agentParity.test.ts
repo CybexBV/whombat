@@ -10,7 +10,7 @@ import { AGENT, mara, SEED_NOW, SEED_TIME_ZONE } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 import { allowanceRows, notesCount, notesEdit, notesMeta } from './agentParity';
 import { scheduleActionLabel, scheduleDoneText, scheduleRows } from './schedules';
-import { SERVICES_TEXT, serviceRows, showsServices } from './services';
+import { serviceRows, servicesText, showsServices } from './services';
 
 const service: AgentService = {
   id: 'a1b2c3d4e5f6',
@@ -58,7 +58,7 @@ describe('the Services part (OP-19, AP-5760)', () => {
       ['http://192.168.1.20:20001', true, 'warn'],
     ]);
     expect(rows[2]?.line).toBe('Starting');
-    expect(SERVICES_TEXT.empty('Neo')).toContain('Neo');
+    expect(servicesText().empty('Neo')).toContain('Neo');
   });
 });
 

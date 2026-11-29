@@ -1,10 +1,10 @@
 /** Server agents keep themselves up to date: the Updates row and the switch (Whombat agent-updates.md AU-06, AU-08). */
 import { describe, expect, it } from 'vitest';
 import {
-  AGENT_UPDATE_WORDS,
   type AgentUpdatesInput,
   agentSettingsView,
   agentUpdatesView,
+  agentUpdateWords,
 } from './agent-updates';
 
 const NOW = Date.parse('2026-10-20T12:00:00Z');
@@ -34,7 +34,7 @@ describe('the Updates row', () => {
   it('says it is kept up to date, or only up to date when automatic updates are off', () => {
     const kept = agentUpdatesView(input({ available: false, reasonCode: 'up_to_date' }));
     expect([kept?.text, kept?.tone, kept?.action, kept?.command]).toEqual([
-      AGENT_UPDATE_WORDS.kept,
+      agentUpdateWords().kept,
       'ok',
       null,
       false,
@@ -42,10 +42,10 @@ describe('the Updates row', () => {
     const off = agentUpdatesView(
       input({ available: false, reasonCode: 'up_to_date' }, { autoUpdate: false }),
     );
-    expect(off?.text).toBe(AGENT_UPDATE_WORDS.upToDate);
+    expect(off?.text).toBe(agentUpdateWords().upToDate);
     // A newer agent than the build is never downgraded: up to date as well.
     expect(agentUpdatesView(input({ available: false, reasonCode: 'newer_running' }))?.text).toBe(
-      AGENT_UPDATE_WORDS.kept,
+      agentUpdateWords().kept,
     );
   });
 
@@ -57,7 +57,7 @@ describe('the Updates row', () => {
 
   it('is updating while the rollout runs, with no button', () => {
     const v = agentUpdatesView(input({ available: true, state: 'updating' }));
-    expect([v?.text, v?.tone, v?.action]).toEqual([AGENT_UPDATE_WORDS.updating, 'mut', null]);
+    expect([v?.text, v?.tone, v?.action]).toEqual([agentUpdateWords().updating, 'mut', null]);
   });
 
   it('names what it waits for (AU-04)', () => {
@@ -75,7 +75,7 @@ describe('the Updates row', () => {
   it('offers Try again after a failed update (AU-05)', () => {
     const v = agentUpdatesView(input({ available: true, state: 'failed', failedVersion: 'v2' }));
     expect([v?.text, v?.tone, v?.action?.kind, v?.action?.label]).toEqual([
-      AGENT_UPDATE_WORDS.failed,
+      agentUpdateWords().failed,
       'bad',
       'retry',
       'Try again',
@@ -91,7 +91,7 @@ describe('the Updates row', () => {
     for (const reasonCode of ['no_key', 'other_key'] as const) {
       const may = agentUpdatesView(input({ available: false, reasonCode, canInstall: true }));
       expect([may?.text, may?.action?.kind, may?.command]).toEqual([
-        AGENT_UPDATE_WORDS.needsInstall,
+        agentUpdateWords().needsInstall,
         'install',
         false,
       ]);
@@ -120,22 +120,22 @@ describe('the Updates row', () => {
 
   it('offers Update now when automatic updates are off and a new version waits', () => {
     const v = agentUpdatesView(input({ available: true, auto: false }, { autoUpdate: false }));
-    expect([v?.text, v?.action?.kind]).toEqual([AGENT_UPDATE_WORDS.autoOff, 'now']);
+    expect([v?.text, v?.action?.kind]).toEqual([agentUpdateWords().autoOff, 'now']);
     // On, the round takes it in a few minutes.
-    expect(agentUpdatesView(input({ available: true, auto: true }))?.text).toBe(AGENT_UPDATE_WORDS.soon);
+    expect(agentUpdatesView(input({ available: true, auto: true }))?.text).toBe(agentUpdateWords().soon);
   });
 });
 
 describe('the switch', () => {
   it('is on, off or stopped', () => {
     expect(agentSettingsView({ autoUpdate: true, halted: false })).toMatchObject({
-      title: AGENT_UPDATE_WORDS.switchTitle,
+      title: agentUpdateWords().switchTitle,
       on: true,
       tone: 'ok',
     });
-    expect(agentSettingsView({ autoUpdate: false, halted: false }).meta).toBe(AGENT_UPDATE_WORDS.switchOff);
+    expect(agentSettingsView({ autoUpdate: false, halted: false }).meta).toBe(agentUpdateWords().switchOff);
     expect(agentSettingsView({ autoUpdate: true, halted: true })).toMatchObject({
-      meta: AGENT_UPDATE_WORDS.switchHalted,
+      meta: agentUpdateWords().switchHalted,
       tone: 'warn',
     });
   });

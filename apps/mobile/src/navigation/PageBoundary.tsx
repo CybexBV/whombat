@@ -8,19 +8,9 @@ import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { View } from 'react-native';
 import { DustyMoment } from '../avatars/DustyMoment';
 import { notePageError } from '../errors/nativeErrorNotes';
-import { mobileTranslator, useMobileT } from '../i18n';
+import { useMobileT } from '../i18n';
 import { Screen } from '../ui/headers';
 import { Button, QuietText } from '../ui/primitives';
-
-export function pageFailedText(locale?: string) {
-  const { t } = mobileTranslator(locale);
-  return {
-    text: t('thingPage.thingPageCopy.failed'),
-    retry: t('search.searchCopy.retry'),
-    back: t('navigation.goBack'),
-  };
-}
-export const PAGE_FAILED_TEXT = pageFailedText();
 
 interface Props {
   children: ReactNode;

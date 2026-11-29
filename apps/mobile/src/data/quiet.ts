@@ -30,8 +30,6 @@ export function quietCopy(locale?: string) {
   };
 }
 
-export const QUIET_COPY = quietCopy();
-
 /** How many checks a server's Summary shows before “Show N more” (its card sits under everything else). */
 export const WATCH_FIRST = 6;
 

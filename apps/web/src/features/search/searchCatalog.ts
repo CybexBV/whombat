@@ -84,11 +84,6 @@ const PLACE_HREFS: Record<AppPlace, string> = {
   settings: '/settings',
 };
 
-/** Every place's address, in the sidebar's order. */
-export function placeHref(place: AppPlace): string {
-  return PLACE_HREFS[place];
-}
-
 export function searchCatalog({ things, agent, here, news = false }: CatalogInput): CatalogEntry[] {
   const THING_STATUS_LABELS = thingStatusLabels(currentLocale());
   const entries: CatalogEntry[] = [];

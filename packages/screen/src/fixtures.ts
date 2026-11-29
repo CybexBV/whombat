@@ -22,12 +22,6 @@ export const FIXTURE_NOW = Date.parse('2026-10-27T13:34:20Z');
 export const FIXTURE_TIME_ZONE = 'Europe/Amsterdam';
 export const FIXTURE_NAME = 'Home';
 export const FIXTURE_ASSISTANT = 'Dusty';
-/** The screens' sizes in logical pixels: the Z13, a 24″ 1080p monitor, a portrait iPad. */
-export const FIXTURE_SIZES = {
-  box: { width: 1280, height: 800 },
-  monitor: { width: 1920, height: 1080 },
-  tablet: { width: 820, height: 1180 },
-} as const;
 
 /* Pictures ------------------------------------------------------------------------------------------------------- */
 

@@ -53,8 +53,6 @@ export function agentUpdateWords(locale?: string | null) {
   };
 }
 
-export const AGENT_UPDATE_WORDS = agentUpdateWords();
-
 /* The Updates row (AU-08) ---------------------------------------------------------------------------------------- */
 
 /** An update the row shows for this long after it happened (“updated 2 h ago”). */

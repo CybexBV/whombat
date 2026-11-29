@@ -29,9 +29,7 @@ import { liveT, liveText } from '../../i18n/live';
 export {
   CONNECTABLE,
   CONNECTION_CONNECT_ERROR_TEXT,
-  CONNECTION_STATE,
   type ConnectProblem,
-  checkFailedText,
   connectableEntry,
   connectButtonText,
   connectionState,
@@ -43,7 +41,6 @@ export {
   type StateTone,
   sessionSecret,
   signInChoices,
-  signInRefusedText,
   switchText,
   usedByAgents,
   usedByAutomations,

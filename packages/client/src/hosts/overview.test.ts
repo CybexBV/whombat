@@ -8,7 +8,6 @@ import {
   RUNNING_DOTS_MAX,
   runningDots,
   STALE_READING_MS,
-  sparklinePaths,
 } from './overview';
 
 const plain = (s: string | null | undefined) => s?.replace(/ /g, ' ');
@@ -201,15 +200,5 @@ describe('the Servers heading’s line', () => {
     expect(overviewServersLine([server()])).toMatch(/^All running · 19 of 22 machines running$/);
     expect(overviewServersLine([server({ guests: [] })])).toBe('All running');
     expect(overviewServersLine([])).toBe('');
-  });
-});
-
-describe('the processor’s 24 hour line', () => {
-  it('scales to at least 20 % with room above, and closes the wash', () => {
-    const p = sparklinePaths([0, 10], 100, 30);
-    expect(p?.line).toBe('M0 29L100 16.3');
-    expect(p?.area).toBe('M0 29L100 16.3L100 30L0 30Z');
-    expect(sparklinePaths([0, 110], 100, 30)?.line).toBe('M0 29L100 3.5');
-    expect(sparklinePaths([5], 100, 30)).toBeNull();
   });
 });

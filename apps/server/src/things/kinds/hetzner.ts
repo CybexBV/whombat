@@ -1079,16 +1079,6 @@ export function readHetznerActivity(
   ).catch(() => null);
 }
 
-/** One server's traffic out per hour over the last two weeks, kept an hour; null when it can't be read. */
-export function readHetznerTraffic(
-  services: Services,
-  row: CatalogConnectionRow,
-  server: HetznerServer,
-  now: Date,
-): Promise<RawPoint[] | null> {
-  return readHetznerActivity(services, row, server, now).then((a) => a?.netOut ?? null);
-}
-
 /**
  * About how many bytes the servers sent per day of `keys`: each hourly reading (bytes/s) for its hour, summed over
  * the servers; null for a day without a reading. Readings after `until` are left out (the week before stops at the

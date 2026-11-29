@@ -29,7 +29,7 @@ import { keptOf, pickAddress } from './drivers/agent';
 import { placeDriver } from './drivers/index';
 import { type HubBackupPlace, hubBackupPlace, manageOn, serverAddress } from './hub';
 import { type LocationFacts, placeLocations } from './locations';
-import { forgetServers, serversRead } from './servers-cache';
+import { serversRead } from './servers-cache';
 import { type BackupPlaceRow, loadPlaceRows } from './store';
 import { noteHints, placeHints } from './watch';
 import { placeWords } from './words';
@@ -251,8 +251,6 @@ function serversNow(services: Services, fresh: boolean): Promise<ServerFacts[]> 
   serversRead.set(services, { at: now, value });
   return value;
 }
-
-export { forgetServers };
 
 /** Every server the hosts service lists, with its detail (read as admin, so its switches show). */
 export async function serverFacts(services: Services): Promise<ServerFacts[]> {

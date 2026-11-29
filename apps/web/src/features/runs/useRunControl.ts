@@ -10,9 +10,6 @@ import { useToast } from '../../components/Toast';
 import { useWebI18n } from '../../i18n/provider';
 import type { RunAction } from './RunView';
 
-/** Toasts after a run control succeeds: shared with the phone (AP-711). */
-export { runActionToast } from '@whombat/client';
-
 export interface RunControl {
   /** The control in flight: its button is disabled until the server answers. */
   pending: RunAction | null;

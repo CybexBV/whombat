@@ -16,7 +16,7 @@ import {
 import type { Services } from '../services';
 import { HermesHomeBridge, HermesHomeCallError, type HermesHomeExecutor, settle } from './bridge';
 
-export { HermesHomeCallError, type HermesHomeExecutor, type HermesHomeFailure } from './bridge';
+export { HermesHomeCallError, type HermesHomeExecutor } from './bridge';
 
 const executors = new WeakMap<Services, HermesHomeExecutor>();
 

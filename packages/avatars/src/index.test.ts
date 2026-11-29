@@ -6,7 +6,6 @@ import { describe, expect, it } from 'vitest';
 import {
   AVATAR_FACES,
   AVATAR_VARIANTS,
-  avatarFile,
   avatarFileOf,
   avatarVariant,
   DEFAULT_AVATAR_FACE,
@@ -14,7 +13,7 @@ import {
   isAvatarFace,
   isFaceState,
 } from './index';
-import { AVATAR_URLS, avatarUrl, SMALL_AVATAR_URL } from './urls';
+import { AVATAR_URLS, SMALL_AVATAR_URL } from './urls';
 
 const ART_DIR = join(import.meta.dirname, '../art');
 
@@ -121,15 +120,6 @@ describe('avatarVariant', () => {
     expect(avatarVariant(64, 'head')).toBe('head');
     expect(avatarVariant(24, 'bust')).toBe('small');
     expect(avatarVariant(20, 'head')).toBe('small');
-  });
-
-  it('names the file by state and size', () => {
-    expect(avatarFile('thinking', 32)).toBe('dusty-thinking-head.webp');
-    expect(avatarFile('working', 96)).toBe('dusty-working-480.webp');
-    expect(avatarFile('done', 48)).toBe('dusty-done-160.webp');
-    expect(avatarFile('sorry', 16)).toBe('dusty-small.webp');
-    expect(avatarUrl('welcome', 128)).toBe(AVATAR_URLS.welcome['bust-480']);
-    expect(avatarUrl('needs', 18)).toBe(SMALL_AVATAR_URL);
   });
 });
 

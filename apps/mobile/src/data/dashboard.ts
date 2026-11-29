@@ -50,7 +50,6 @@ export function dashboardCopy(locale?: string) {
     range: t('dashboard.dashboardCopy.range'),
   } as const;
 }
-export const DASHBOARD_COPY = dashboardCopy();
 
 /** The range a page without one shows (DS-03). */
 export const DEFAULT_RANGE: HostSeriesRange = '24h';

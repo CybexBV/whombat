@@ -9,7 +9,7 @@ import {
   HostsStatus,
 } from '@whombat/core/domain';
 import { describe, expect, it } from 'vitest';
-import { secondsAbove, tempScale, timeTicks } from './chart';
+import { secondsAbove } from './chart';
 import { createHostsFixtures } from './fixtures';
 import { serverHasNetworkTab } from './libvirt';
 import {
@@ -22,13 +22,10 @@ import {
   guestRow,
   guestTabs,
   powerActions,
-  serverHeader,
-  serverKpis,
   serverRows,
   serverWatch,
   shortOs,
   storageTotals,
-  temperatureChart,
 } from './model';
 import { agentSwitchesLine, andWords } from './system';
 
@@ -88,41 +85,6 @@ describe('a server’s page', () => {
   const history = HostSeries.parse(
     get('/servers/pve-02/metrics', { series: 'temp_cpu_package_c', range: '24h' })?.body,
   );
-
-  it('has the mock’s header', () => {
-    const h = serverHeader(d);
-    expect(h.badge).toBe('Running hot');
-    expect(h.tone).toBe('warn');
-    expect(h.facts.map((f) => f.map((p) => p.text).join(''))).toEqual([
-      'Proxmox VE 9.2.11',
-      'Ryzen AI MAX+ PRO · 32 threads',
-      'Up 23 days',
-    ]);
-  });
-
-  it('has the five figures', () => {
-    const k = serverKpis(d, history);
-    expect(k.map((x) => [x.label, x.value, x.rest ?? '', x.sub])).toEqual([
-      ['CPU', '10 %', '', '32 threads'],
-      ['Memory', '76', '/ 118 GB', '64 % used'],
-      ['Hottest', '75 °C', '', expect.stringMatching(/^warm for \d+ h$/)],
-      ['Storage', '871 GB', '/ 2 TB', '44 % used'],
-      ['Guests', '19', 'running', '6 VMs · 13 CTs'],
-    ]);
-    expect(k[2]?.tone).toBe('warn');
-  });
-
-  it('charts the CPU with the warm line', () => {
-    const c = temperatureChart(d);
-    expect(c).toMatchObject({ title: 'CPU temperature', key: 'temp_cpu_package_c', warm: 72 });
-    expect(c?.meta).toBe('last 24 h · dashed line: warm from 72 °C');
-    const scale = tempScale(history.series.temp_cpu_package_c ?? [], 72);
-    expect(scale.ticks).toEqual([40, 60, 80]);
-    const ticks = timeTicks(history.timestamps, '24h', 'Europe/Amsterdam').map((t) => t.label);
-    expect(ticks).toHaveLength(5);
-    expect(ticks[0]).toMatch(/^Fri \d\d:\d\d$/);
-    expect(ticks[4]).toBe('Now');
-  });
 
   it('lists the busiest guests', () => {
     const rows = busiestGuests(detailGuests(d)).map(guestRow);

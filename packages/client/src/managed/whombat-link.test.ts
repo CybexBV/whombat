@@ -11,11 +11,11 @@ import {
   boxClaimSteps,
   boxSetupAiKicker,
   boxSetupSteps,
-  CHANNEL_TEXT,
   channelErrorText,
+  channelText,
   channelView,
   defaultWhombatName,
-  KNOWN_BOXES_TEXT,
+  knownBoxesText,
   knownBoxRows,
   knownSummaries,
   LINK_JOURNEY_STEPS,
@@ -25,8 +25,8 @@ import {
   linkPageText,
   linkPollMs,
   linkRowView,
-  REACH_CHOICE_TEXT,
-  REACH_TEXT,
+  reachChoiceText,
+  reachText,
   readReach,
   tailscalePageName,
   tailscaleRowView,
@@ -62,7 +62,7 @@ describe('readReach', () => {
 describe('linkRowView', () => {
   it('offers turning Link on when off, but not on the iPhone', () => {
     const off = linkRowView(link({}), { offerLink: true, now: NOW });
-    expect(off).toMatchObject({ tone: 'mut', title: REACH_TEXT.link.off, action: 'on', more: true });
+    expect(off).toMatchObject({ tone: 'mut', title: reachText('en').link.off, action: 'on', more: true });
     expect(off.meta).toBe(LINK_OFFER_TEXT);
     const ios = linkRowView(link({}), { offerLink: false, now: NOW });
     expect(ios.action).toBeNull();
@@ -115,7 +115,7 @@ describe('linkRowView', () => {
       offerLink: true,
       now: NOW,
     });
-    expect(v.title).toBe(REACH_TEXT.link.waitingAddress);
+    expect(v.title).toBe(reachText('en').link.waitingAddress);
     expect(v.action).toBeNull();
   });
 
@@ -173,7 +173,7 @@ describe('linkRowView', () => {
     expect(grace.title).toContain('25 Nov');
     expect(grace.tone).toBe('warn');
     const ended = linkRowView(link({ state: 'ended' }), { offerLink: false, now: NOW });
-    expect(ended).toMatchObject({ tone: 'bad', title: REACH_TEXT.link.ended, action: null });
+    expect(ended).toMatchObject({ tone: 'bad', title: reachText('en').link.ended, action: null });
     expect(ended.meta).toContain('Tailscale');
     expect(ended.meta).not.toContain('app.whombat.com');
   });
@@ -212,7 +212,7 @@ describe('linkBannerView', () => {
 
 describe('words and small parts', () => {
   it('says Easy and Expert as the installer does, the price from the one offer sentence', () => {
-    const { easy, expert } = REACH_CHOICE_TEXT;
+    const { easy, expert } = reachChoiceText('en');
     expect(easy.label).toBe(`${easy.kind} · ${easy.name}`);
     expect(expert.label).toBe(`${expert.kind} · ${expert.name}`);
     expect(easy.price).toBe(LINK_OFFER_TEXT);
@@ -222,13 +222,13 @@ describe('words and small parts', () => {
     expect(expert.points).toHaveLength(2);
     expect([...easy.points, ...expert.points, expert.line].join(' ')).not.toMatch(/€/);
     // The setup's one-time card is Easy's.
-    expect(REACH_TEXT.offer).toMatchObject({ title: easy.label, tag: easy.tag, price: LINK_OFFER_TEXT });
+    expect(reachText('en').offer).toMatchObject({ title: easy.label, tag: easy.tag, price: LINK_OFFER_TEXT });
   });
   it('reads link errors', () => {
     const e = (code: string) => new OperationError('link.on', 409, 'conflict', 'x', { code });
-    expect(whombatLinkErrorText(e('whombat_link_busy'))).toBe(REACH_TEXT.link.errors.busy);
-    expect(whombatLinkErrorText(e('control_unreachable'))).toBe(REACH_TEXT.link.errors.unreachable);
-    expect(whombatLinkErrorText(new Error('x'))).toBe(REACH_TEXT.link.errors.failed);
+    expect(whombatLinkErrorText(e('whombat_link_busy'))).toBe(reachText('en').link.errors.busy);
+    expect(whombatLinkErrorText(e('control_unreachable'))).toBe(reachText('en').link.errors.unreachable);
+    expect(whombatLinkErrorText(new Error('x'))).toBe(reachText('en').link.errors.failed);
     expect(channelErrorText(e('update_channel_unavailable'))).toMatch(/can’t choose/);
   });
   it('polls only while Link starts', () => {
@@ -251,11 +251,11 @@ describe('words and small parts', () => {
     expect(channelView({ channel: 'development' }).channel).toBe('development');
   });
   it('calls the development channel Beta; the wire name stays', () => {
-    expect(CHANNEL_TEXT.development).toBe('Beta');
-    expect(CHANNEL_TEXT.switched('development')).toContain('Beta');
-    expect(CHANNEL_TEXT.switched('production')).toContain('Production');
+    expect(channelText('en').development).toBe('Beta');
+    expect(channelText('en').switched('development')).toContain('Beta');
+    expect(channelText('en').switched('production')).toContain('Production');
     expect(
-      Object.values(CHANNEL_TEXT)
+      Object.values(channelText('en'))
         .filter((w) => typeof w === 'string')
         .join(' '),
     ).not.toContain('Development');
@@ -320,8 +320,8 @@ describe('knownBoxRows', () => {
       'a',
     );
     expect(rows.map((r) => r.device)).toEqual(['a', 'c', 'b']);
-    expect(rows[0]?.meta).toBe(KNOWN_BOXES_TEXT.here);
-    expect(rows[1]?.meta).toBe(KNOWN_BOXES_TEXT.notIn);
+    expect(rows[0]?.meta).toBe(knownBoxesText('en').here);
+    expect(rows[1]?.meta).toBe(knownBoxesText('en').notIn);
     expect(rows[2]).toMatchObject({ web: 'https://zoo1.box.whombat.app/', meta: 'zoo1.box.whombat.app' });
   });
 });
@@ -329,8 +329,12 @@ describe('knownBoxRows', () => {
 describe('addressRowView', () => {
   it('says the address is coming while Link runs, and that it comes with Link otherwise', () => {
     const base = { ownAddress: null, tailscale: null };
-    expect(addressRowView({ ...base, link: link({ state: 'on' }) })?.title).toBe(REACH_TEXT.address.coming);
-    expect(addressRowView({ ...base, link: link({ state: 'off' }) })?.title).toBe(REACH_TEXT.address.none);
+    expect(addressRowView({ ...base, link: link({ state: 'on' }) })?.title).toBe(
+      reachText('en').address.coming,
+    );
+    expect(addressRowView({ ...base, link: link({ state: 'off' }) })?.title).toBe(
+      reachText('en').address.none,
+    );
     expect(addressRowView({ ...base, link: null })).toBeNull();
   });
 
@@ -340,7 +344,7 @@ describe('addressRowView', () => {
     expect(addressRowView({ ...base, link: link({ state: 'off' }) }, plain)).toBeNull();
     expect(addressRowView({ ...base, link: link({ state: 'ended' }) }, plain)).toBeNull();
     expect(addressRowView({ ...base, link: link({ state: 'starting' }) }, plain)?.title).toBe(
-      REACH_TEXT.address.coming,
+      reachText('en').address.coming,
     );
   });
 });

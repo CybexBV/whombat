@@ -316,9 +316,6 @@ export function findMyWatchWords(locale?: string | null) {
   return { cancel: w.watchCancel, failed: w.watchFailed };
 }
 
-/** The watch card's few words of its own: its button, and why a Cancel didn't go through (the rest is core's). */
-export const FIND_MY_WATCH_WORDS = findMyWatchWords();
-
 /**
  * An ended watch's one line, in core's words (`findMyWatchCardLines`) split at its last ` · ` the way a task's line
  * is, so what happened is the lead and when it happened the detail: “Noor Visser left Keizersgracht” · “14:05”.

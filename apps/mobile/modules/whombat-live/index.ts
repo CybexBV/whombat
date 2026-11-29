@@ -25,14 +25,10 @@ import {
 } from './src/statusWidget';
 
 export * from './src/content';
-export {
-  type ClearStatusWidgetFilter,
-  createStatusWidgetQueue,
-  type NativeStatusWidgetStore,
-  type StatusWidgetClearListener,
-  type StatusWidgetPayload,
-  type StatusWidgetSource,
-  shouldClearStatusWidget,
+export type {
+  ClearStatusWidgetFilter,
+  StatusWidgetClearListener,
+  StatusWidgetPayload,
 } from './src/statusWidget';
 
 /** The native module's surface (`WhombatLiveModule` on Android and iOS). */

@@ -12,7 +12,7 @@ import {
 } from '@whombat/fixtures';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { Composer, type ComposerProps, uploadsUnavailable } from './Composer';
+import { Composer, type ComposerProps } from './Composer';
 import { MessageRow } from './MessageRow';
 import { principalLookup } from './model';
 
@@ -114,13 +114,6 @@ describe('Composer', () => {
     await user.keyboard(' x{Backspace}');
     // The space corrected it; deleting the x doesn't undo or redo anything.
     expect(input.value).toBe('@Dusty ');
-  });
-
-  it('+ file is disabled with a tooltip while uploads are unavailable', async () => {
-    render(<ControlledComposer onSubmit={vi.fn()} />);
-    const file = screen.getByRole('button', { name: '+ file' });
-    expect(file.getAttribute('aria-disabled')).toBe('true');
-    expect(file.getAttribute('title')).toBe(uploadsUnavailable());
   });
 });
 

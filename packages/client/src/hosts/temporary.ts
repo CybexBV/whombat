@@ -37,8 +37,6 @@ export function temporaryWords(locale?: string | null) {
   };
 }
 
-export const TEMPORARY_WORDS = temporaryWords('en');
-
 /** The guests a list shows: all of them while the temporary ones are asked for, else the others. */
 export function shownGuests<T extends GuestFacts>(
   guests: readonly T[],

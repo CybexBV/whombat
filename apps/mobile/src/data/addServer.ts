@@ -45,8 +45,6 @@ export function addServerCopy(locale?: string) {
   };
 }
 
-export const ADD_SERVER_COPY = addServerCopy();
-
 /**
  * Leaving a job that still runs (the web's toast on Hide): Whombat carries on, and the server shows up under Servers
  * (the phone's Things).
@@ -69,8 +67,6 @@ export function stepWords(locale?: string): Record<InstallStep['state'], string>
     late: t('data.addServer.step.late'),
   };
 }
-
-export const STEP_WORDS: Record<InstallStep['state'], string> = stepWords();
 
 export function stepSpoken(step: InstallStep, locale?: string): string {
   return `${stepWords(locale)[step.state]}: ${step.label}${step.sub ? `. ${step.sub}` : ''}`;

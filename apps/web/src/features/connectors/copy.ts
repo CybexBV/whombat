@@ -8,7 +8,6 @@
  * phone's account screens (`@whombat/client/connections`, phone-connect.md PC-02, AP-2909); re-exported here.
  */
 export {
-  CONNECT_ERROR_TEXT,
   checkText,
   connectErrorText,
   REAUTH_TEXT,

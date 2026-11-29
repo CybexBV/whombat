@@ -52,17 +52,11 @@ export function decisionActionHints(locale?: string | null): Record<FeedbackDeci
   return { hand_off: h.hand_off, resolve: h.resolve, close: h.close, keep_open: h.keep_open };
 }
 
-/** What happens when a person picks an option (its button's description). */
-export const DECISION_ACTION_HINTS: Record<FeedbackDecisionAction, string> = decisionActionHints();
-
 /** What the pick did, after the label, in a locale: “Mara chose “Won’t fix” · closed · 16:10”. */
 export function decisionDone(locale?: string | null): Record<FeedbackDecisionAction, string> {
   const d = words(locale).done;
   return { hand_off: d.hand_off, resolve: d.resolve, close: d.close, keep_open: d.keep_open };
 }
-
-/** What the pick did, after the label: “Mara chose “Won’t fix” · closed · 16:10”. */
-export const DECISION_DONE: Record<FeedbackDecisionAction, string> = decisionDone();
 
 /** The line a decided card shows instead of its buttons. */
 export function decidedLine(

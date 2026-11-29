@@ -6,17 +6,17 @@
 import { describe, expect, it } from 'vitest';
 import { DESK_TEXT } from '../desk/model';
 import { DESK_SCREENS_TEXT } from '../desk/screens';
-import { BACKUP_LOOK_TEXT } from '../managed/backup-look';
-import { BACKUP_OPTIONS_TEXT } from '../managed/backup-options';
+import { backupLookText } from '../managed/backup-look';
+import { backupOptionsText } from '../managed/backup-options';
 import { BACKUP_PLACES_TEXT } from '../managed/backup-places';
-import { BACKUP_SETUP_TEXT } from '../managed/backup-setup';
-import { ONE_PASSKEY_TEXT } from '../managed/one-passkey';
-import { OWN_NAME_TEXT } from '../managed/own-name';
-import { PASSKEY_SETUP_TEXT } from '../managed/passkey-setup';
+import { backupSetupText } from '../managed/backup-setup';
+import { onePasskeyText } from '../managed/one-passkey';
+import { ownNameText } from '../managed/own-name';
+import { passkeySetupText } from '../managed/passkey-setup';
 import { KIT_BACKUP_TEXT } from '../managed/recovery';
-import { REMOTE_HELP_TEXT } from '../managed/remote-help';
-import { ACCOUNTS_TEXT, MANAGED_TEXT } from '../managed/status-copy';
-import { HERMES_WORDS, THIS_WHOMBAT_TEXT } from '../managed/this-whombat';
+import { remoteHelpText } from '../managed/remote-help';
+import { accountsText, MANAGED_TEXT } from '../managed/status-copy';
+import { hermesWords, thisWhombatText } from '../managed/this-whombat';
 
 /** Argument lists a word function is called with: words, numbers on both sides of one, nothing, and a mix. */
 function argSets(arity: number): unknown[][] {
@@ -68,19 +68,19 @@ export function wordsRecord(
 }
 
 export const ENGLISH_TEXTS = {
-  THIS_WHOMBAT_TEXT,
-  HERMES_WORDS,
-  BACKUP_OPTIONS_TEXT,
+  THIS_WHOMBAT_TEXT: thisWhombatText('en'),
+  HERMES_WORDS: hermesWords('en'),
+  BACKUP_OPTIONS_TEXT: backupOptionsText('en'),
   BACKUP_PLACES_TEXT,
-  BACKUP_SETUP_TEXT,
-  BACKUP_LOOK_TEXT,
-  REMOTE_HELP_TEXT,
+  BACKUP_SETUP_TEXT: backupSetupText('en'),
+  BACKUP_LOOK_TEXT: backupLookText('en'),
+  REMOTE_HELP_TEXT: remoteHelpText('en'),
   KIT_BACKUP_TEXT,
-  ONE_PASSKEY_TEXT,
-  OWN_NAME_TEXT,
-  PASSKEY_SETUP_TEXT,
+  ONE_PASSKEY_TEXT: onePasskeyText('en'),
+  OWN_NAME_TEXT: ownNameText('en'),
+  PASSKEY_SETUP_TEXT: passkeySetupText('en'),
   MANAGED_TEXT,
-  ACCOUNTS_TEXT,
+  ACCOUNTS_TEXT: accountsText('en'),
   DESK_TEXT,
   DESK_SCREENS_TEXT,
 };

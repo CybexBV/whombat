@@ -51,24 +51,15 @@ export {
   DASHBOARD_FIXTURE_IDS,
   type DashboardFixture,
   type DashboardFixtureId,
-  type DashboardFixtures,
   dashboardFixtureAnswer,
   dashboardFixtures,
   withDashboardFixtures,
 } from './dashboard-fixtures';
 export {
-  type AgentUpdatesFixtureWorld,
   createAgentUpdatesFixtureWorld,
-  FIXTURE_AGENT_NEW,
-  FIXTURE_AGENT_OLD,
   withAgentUpdatesFixtures,
 } from './fixtures-au';
-export {
-  FIND_MY_FIXTURE_BACKGROUND,
-  FIND_MY_FIXTURE_READ_MS,
-  FIND_MY_PEOPLE,
-  type FindMyFixture,
-} from './fixtures-findmy';
+export { FIND_MY_FIXTURE_READ_MS } from './fixtures-findmy';
 export {
   FIND_MY_CONNECTION_FIELDS,
   FIND_MY_CONNECTION_ID,
@@ -77,23 +68,14 @@ export {
   findMyConnectionThing,
   findMyConnectionView,
 } from './fixtures-findmy-connection';
-export {
-  createFindMyTimelineFixture,
-  FIND_MY_TIMELINE_FIXTURE_PACE,
-  FIND_MY_TIMELINE_FIXTURE_PEOPLE,
-  type FindMyTimelineFixture,
-} from './fixtures-findmy-timeline';
+export { createFindMyTimelineFixture } from './fixtures-findmy-timeline';
 export {
   createMacFixture,
-  MAC_LOOK_PNG_B64,
   MAC_SERVER,
-  type MacFixture,
-  type MacScenario,
   macFixtureListed,
-  macScenario,
 } from './fixtures-mac';
-export { type HostsQuietFixtures, withQuietFixtures } from './fixtures-qn';
-export { createUpdatesFixtureWorld, type UpdatesFixtureWorld, withUpdatesFixtures } from './fixtures-swu';
+export { withQuietFixtures } from './fixtures-qn';
+export { createUpdatesFixtureWorld, withUpdatesFixtures } from './fixtures-swu';
 export { fixtureConsoleTarget } from './fixtures-wd';
 
 const H = 3600_000;

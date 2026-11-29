@@ -28,8 +28,6 @@ export function backupLookText(locale?: string | null) {
   };
 }
 
-export const BACKUP_LOOK_TEXT = backupLookText('en');
-
 /** What a category is called. */
 export function lookCategoryName(id: BackupLookCategory, locale?: string | null): string {
   return backupLookCategoryNames(locale)[id];

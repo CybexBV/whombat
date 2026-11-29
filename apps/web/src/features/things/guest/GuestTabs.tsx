@@ -4,4 +4,3 @@ export { CloudInitTab } from './CloudInitTab';
 export { FirewallTab } from './FirewallTab';
 export { SnapshotsTab } from './SnapshotsTab';
 export { TasksTab } from './TasksTab';
-export type { GuestTabProps } from './tabProps';

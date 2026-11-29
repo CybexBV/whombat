@@ -36,8 +36,6 @@ export function memoryText(locale?: string | null) {
   };
 }
 
-export const MEMORY_TEXT = memoryText();
-
 /** A file's entries (Hermes's own split). */
 export function memoryFileEntries(view: Pick<MemoryFileView, 'text'>): string[] {
   return memoryEntries(view.text);

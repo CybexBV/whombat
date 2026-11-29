@@ -18,7 +18,6 @@ import {
 import { interpolate } from '@whombat/core/i18n';
 import { type DateInput, formatDate } from '@whombat/core/text';
 import {
-  LOOKS_AHEAD_INBOX_MINOR,
   LOOKS_AHEAD_MATTERS_MINOR,
   LOOKS_AHEAD_MINOR,
   LOOKS_AHEAD_V2_MINOR,
@@ -61,8 +60,6 @@ export function looksAheadText(locale?: string | null) {
   };
 }
 
-export const LOOKS_AHEAD_TEXT = looksAheadText();
-
 /** A thing kept an eye on's remove button, for screen readers: “Remove: Answer from the notary”. */
 export function removeMatterLabel(title: string, locale?: string | null): string {
   return looksAheadText(locale).removeMatterLabel(title);
@@ -81,11 +78,6 @@ export function hasLooksAheadV2(protocol: ProtocolVersion | null | undefined): b
 /** Whether this Whombat shows and removes what Looks ahead keeps an eye on (“Keeping an eye on”). */
 export function hasLooksAheadMatters(protocol: ProtocolVersion | null | undefined): boolean {
   return protocolAtLeast(protocol, LOOKS_AHEAD_MATTERS_MINOR);
-}
-
-/** Whether this Whombat lands unsolicited Looks ahead findings in the Inbox (`looksAhead.promote` / `feedback`). */
-export function hasLooksAheadInbox(protocol: ProtocolVersion | null | undefined): boolean {
-  return protocolAtLeast(protocol, LOOKS_AHEAD_INBOX_MINOR);
 }
 
 /** The view with one change made, while it saves (the Whombat's answer replaces it). */

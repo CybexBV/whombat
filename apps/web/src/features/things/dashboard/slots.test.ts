@@ -7,15 +7,7 @@ import type { ThingPageNotice, ThingPagePanel } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { type ChartPanel, chartModel } from './chartModel';
 import { rangeInTabRow } from './figures';
-import {
-  labelledBarWords,
-  personInitial,
-  personTone,
-  shelfFit,
-  shelfTag,
-  stripLines,
-  stripTone,
-} from './slots';
+import { labelledBarWords, personInitial, personTone, shelfFit, shelfTag, stripLines } from './slots';
 
 const AT = '2026-11-04T10:00:00.000Z';
 
@@ -58,15 +50,6 @@ describe('the Worth a look strip (SLT-08)', () => {
     expect(s.held.map((n) => n.id)).toEqual(['held']);
     expect(s.shown.map((n) => n.id)).toEqual(['problem']);
     expect(s.lines.map((n) => n.id)).toEqual(['problem', 'held']);
-  });
-
-  it('takes the colour of its most serious line that isn’t quiet', () => {
-    expect(stripTone([notice('a', { tone: 'info' }), notice('b', { tone: 'warn' })])).toBe('warn');
-    expect(stripTone([notice('a', { tone: 'bad' }), notice('b', { tone: 'warn' })])).toBe('bad');
-    expect(stripTone([notice('a', { tone: 'info' })])).toBe('info');
-    expect(
-      stripTone([notice('a', { tone: 'bad', quiet: { state: 'snoozed', words: 'Snoozed', at: AT } })]),
-    ).toBe('quiet');
   });
 });
 

@@ -64,7 +64,6 @@ export function placeWords(locale?: string): Record<PlaceId, string> {
     settings: t('places.settings'),
   };
 }
-export const PLACE_WORDS = placeWords();
 
 export function placesCopy(locale?: string) {
   const { t } = mobileTranslator(locale);
@@ -76,7 +75,6 @@ export function placesCopy(locale?: string) {
     connections: t('places.connections'),
   };
 }
-export const PLACES_COPY = placesCopy();
 
 /** One line on what is in each place, under its name in Search's results. */
 export function placeLine(place: PlaceId, assistant: string, locale?: string): string {
@@ -310,4 +308,3 @@ export function placePick(locale?: string): Record<ThingPlace, string> {
     connections: t('places.pick.connections'),
   };
 }
-export const PLACE_PICK: Record<ThingPlace, string> = placePick();

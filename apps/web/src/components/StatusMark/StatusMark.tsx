@@ -1,5 +1,5 @@
 import type { StatusLevel } from '@whombat/client';
-import { cx, variantClass } from '../cx';
+import { cx } from '../cx';
 import styles from './StatusMark.module.css';
 
 /**
@@ -23,27 +23,5 @@ export function StatusMark({
       data-level={level}
       {...(label ? { role: 'img', 'aria-label': label, title: label } : { 'aria-hidden': true })}
     />
-  );
-}
-
-/** A card's status pill: the mark and its word in mono, in the level's colour on `sf2`. */
-export function LevelPill({
-  level,
-  word,
-  className,
-}: {
-  level: StatusLevel;
-  word: string;
-  className?: string | undefined;
-}) {
-  return (
-    <span className={cx(styles.pill, variantClass(styles, 'pill', level), className)} data-level={level}>
-      {level === 'connected' ? (
-        <span className={styles.okDot} aria-hidden="true" />
-      ) : (
-        <StatusMark level={level} />
-      )}
-      {word}
-    </span>
   );
 }

@@ -12,8 +12,6 @@ export function catalogReasonText(locale?: string | null) {
   return { ...clientTree(locale, CONN_REASON_WORDS) };
 }
 
-export const CATALOG_REASON_TEXT = catalogReasonText('en');
-
 /**
  * The reasons that say what to do first; the others (`off`, `no_driver`, `app_not_configured`) have their own UI. The
  * address ones send the person to a secure address or their own app; `needs_mac` to Add a server.

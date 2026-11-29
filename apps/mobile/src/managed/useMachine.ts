@@ -20,8 +20,7 @@ import {
   type NetworkPollState,
   networkApi,
 } from '@whombat/client';
-import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
-import type { LayoutChangeEvent, ScrollView } from 'react-native';
+import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { demoMachine } from '../fixtures/machine';
 import { useManaged } from './context';
@@ -92,37 +91,4 @@ export function useBluetooth(
   useEffect(() => poller.setActive(focused && visible), [poller, focused, visible]);
   useEffect(() => onReset?.(() => poller.refresh()), [onReset, poller]);
   return { state, poller };
-}
-
-/**
- * About opened at a card (`at`: REACH for a connection that needs it, HARDWARE for a link saved before the Hardware
- * screen): the screen scrolls to the card once it
- * and the container above it are laid out, and stops following once a finger scrolls, as Devices does
- * (AP-1247).
- */
-export function useScrollToCard(active: boolean) {
-  const scroller = useRef<ScrollView>(null);
-  const target = useRef(active);
-  const top = useRef(0);
-  const y = useRef<number | null>(null);
-  const scroll = () => {
-    if (target.current && y.current !== null)
-      scroller.current?.scrollTo({ y: Math.max(0, top.current + y.current - 8), animated: true });
-  };
-  return {
-    scroller,
-    /** On the cards' container: where it starts in the scrolled content. */
-    onContainer: (e: LayoutChangeEvent) => {
-      top.current = e.nativeEvent.layout.y;
-      scroll();
-    },
-    /** On the card: where it is in the container. */
-    onCard: (e: LayoutChangeEvent) => {
-      y.current = e.nativeEvent.layout.y;
-      scroll();
-    },
-    stop: () => {
-      target.current = false;
-    },
-  };
 }

@@ -11,8 +11,8 @@ import {
   packageTaskOutcomeText,
   type ServerUpdatesInput,
   serverUpdatesView,
-  UPDATES_WORDS,
   type UpdatesSystem,
+  updatesWords,
 } from './updates';
 
 const NOW = Date.parse('2026-10-19T12:00:00Z');
@@ -54,7 +54,7 @@ describe('the Updates line and its buttons', () => {
 
   it('offers only Check now when the server is up to date', () => {
     const v = serverUpdatesView(input({ system: sys({ updates: 0, securityUpdates: 0 }) }));
-    expect(v.line.text).toBe(UPDATES_WORDS.upToDate);
+    expect(v.line.text).toBe(updatesWords('en').upToDate);
     expect([v.install, v.check]).toEqual([false, true]);
   });
 
@@ -115,7 +115,7 @@ describe('a running package task (also one started elsewhere)', () => {
         }),
       }),
     );
-    expect(v.line.text).toBe(UPDATES_WORDS.running.install);
+    expect(v.line.text).toBe(updatesWords('en').running.install);
     expect(v.running).toEqual({ taskId: 'pkg:00000000000000a1', op: 'install', text: v.line.text });
     expect([v.install, v.check, v.result]).toEqual([false, false, null]);
   });
@@ -126,7 +126,7 @@ describe('a running package task (also one started elsewhere)', () => {
         system: sys({ packageTask: { id: 'pkg:1', op: 'check', startedAt: new Date(NOW).toISOString() } }),
       }),
     );
-    expect(v.line.text).toBe(UPDATES_WORDS.running.check);
+    expect(v.line.text).toBe(updatesWords('en').running.check);
   });
 });
 
@@ -248,13 +248,13 @@ describe('the updates hint’s way out (SWU-13)', () => {
   it('opens the System tab on the web and the Updates screen on the phone', () => {
     expect(isUpdatesHint({ kind: 'system.updates' })).toBe(true);
     expect(look()?.link).toMatchObject({ kind: 'tab', tab: 'system', label: 'See details' });
-    expect(look('web')?.link).toEqual({ kind: 'tab', tab: 'system', label: UPDATES_WORDS.wayOut.web });
+    expect(look('web')?.link).toEqual({ kind: 'tab', tab: 'system', label: updatesWords('en').wayOut.web });
     expect(look('phone')?.link).toEqual({
       kind: 'href',
-      label: UPDATES_WORDS.wayOut.phone,
+      label: updatesWords('en').wayOut.phone,
       href: '/things/server%3Apve-02?tab=updates',
     });
-    expect(UPDATES_WORDS.wayOut.phone.length).toBeLessThanOrEqual(12);
+    expect(updatesWords('en').wayOut.phone.length).toBeLessThanOrEqual(12);
   });
 
   it('opens Updates from the restart hint on the phone only (AP-2887)', () => {

@@ -4,7 +4,7 @@
  */
 
 import { screen } from '@testing-library/react';
-import { CATALOG_REASON_TEXT } from '@whombat/client/connections';
+import { catalogReasonText } from '@whombat/client/connections';
 import { describe, expect, it, vi } from 'vitest';
 import { createWebFixtureFetch } from '../../app/fixtureFetch';
 import { mockedServices, renderApp } from '../../test/renderApp';
@@ -30,11 +30,11 @@ describe('Connect Dropbox without a secure address', () => {
     renderApp('/settings?tab=connections&connection=dropbox', services());
     expect(await screen.findByTestId('connect-address-reason')).toBeTruthy();
     expect(screen.getByTestId('connect-address-reason').textContent).toBe(
-      CATALOG_REASON_TEXT.needsSecureAddress,
+      catalogReasonText('en').needsSecureAddress,
     );
     // One way forward: Network and access → REACH, where Tailscale and Whombat Link are turned on.
     const action = screen.getByTestId('connect-address-action');
-    expect(action.textContent).toBe(CATALOG_REASON_TEXT.needsSecureAddressAction);
+    expect(action.textContent).toBe(catalogReasonText('en').needsSecureAddressAction);
     const href = new URL(action.getAttribute('href') ?? '', 'http://whombat.test');
     expect(href.pathname).toBe('/settings');
     expect(Object.fromEntries(href.searchParams)).toEqual({ tab: 'network' });

@@ -32,9 +32,6 @@ export function mergeBlockHints(locale?: string | null): Record<NonNullable<Merg
   return { agent: b.agent, not_open: b.not_open, checks: b.checks, review: b.review };
 }
 
-/** Why the button is off, for its description (the server's 409 says the same). */
-export const MERGE_BLOCK_HINTS: Record<NonNullable<MergeBlock>, string> = mergeBlockHints();
-
 export interface MergeButtonView {
   /** “Merge into main”, “Merged into main”. */
   label: string;

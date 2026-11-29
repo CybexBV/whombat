@@ -78,8 +78,6 @@ export function automationPageText(locale?: string | null) {
   };
 }
 
-export const AUTOMATION_PAGE_TEXT = automationPageText();
-
 /** A run's status in a word: “Done”, “Needs you”. */
 export function runStatusLabels(locale?: string | null): Record<AutomationRunStatus, string> {
   const s = tree(locale).status;
@@ -95,8 +93,6 @@ export function runStatusLabels(locale?: string | null): Record<AutomationRunSta
     needs_review: s.needs_review,
   };
 }
-
-export const AUTOMATION_RUN_STATUS_LABELS: Record<AutomationRunStatus, string> = runStatusLabels();
 
 /**
  * A run's result in a word, as the list, the page and a run's page say it after “Last run” or “Finished ·”: “worked”,
@@ -116,8 +112,6 @@ export function runResultWords(locale?: string | null): Record<AutomationRunStat
     needs_review: r.needs_review,
   };
 }
-
-export const AUTOMATION_RUN_RESULT_WORDS: Record<AutomationRunStatus, string> = runResultWords();
 
 /** A run that is over and has its finish time: it says “Finished · worked”, never “Finished” alone. */
 const FINISHED: ReadonlySet<AutomationRunStatus> = new Set(['succeeded', 'failed', 'skipped']);
@@ -179,8 +173,6 @@ export function automationSourceLabels(locale?: string | null): Record<Automatio
   };
 }
 
-export const AUTOMATION_SOURCE_LABELS: Record<AutomationSource, string> = automationSourceLabels();
-
 /** The tile at the row's start: what starts the automation (AP-1090). */
 export interface AutomationTileView {
   source: AutomationSource;
@@ -199,8 +191,6 @@ export function automationWaitingText(locale?: string | null) {
     open: w.open,
   };
 }
-
-export const AUTOMATION_WAITING_TEXT = automationWaitingText();
 
 /** The newest run that waits for a person, with “Open” (AP-1094). */
 export interface WaitingLineView {
@@ -238,8 +228,6 @@ export function automationActionText(locale?: string | null) {
     about: (name: string) => interpolate(w.about, { name }),
   };
 }
-
-export const AUTOMATION_ACTION_TEXT = automationActionText();
 
 /** “Tell Dusty…” for Talk about it without a plan's thread: a new one, with this ready to finish. */
 export const talkAboutText = (name: string, locale?: string | null): string =>

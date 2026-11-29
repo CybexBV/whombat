@@ -49,8 +49,6 @@ export function unraidTabWords(locale?: string | null): Record<UnraidTab, string
   return { ...words(locale).tabs };
 }
 
-export const UNRAID_TAB_WORDS: Record<UnraidTab, string> = unraidTabWords('en');
-
 /** An Unraid server's tabs: Summary · Array · Shares · Guests · Plugins · Sensors · System. */
 export const UNRAID_TABS: readonly UnraidTab[] = [
   'summary',
@@ -562,9 +560,6 @@ export function notificationWords(
 ): Record<HostUnraidNotification['importance'], string> {
   return { ...words(locale).notification };
 }
-
-export const NOTIFICATION_WORDS: Record<HostUnraidNotification['importance'], string> =
-  notificationWords('en');
 
 /* Docker the Unraid way and libvirt's autostart (AP-1593) ----------------------------------------------------- */
 

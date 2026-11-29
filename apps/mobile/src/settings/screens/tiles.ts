@@ -52,8 +52,6 @@ export function phoneScreensText(locale?: string | null) {
   } as const;
 }
 
-export const PHONE_SCREENS_TEXT = phoneScreensText();
-
 /**
  * The smallest a cell is drawn (dp) and the gap between cells: with a 4dp slop on each side every tile is 44dp to the
  * finger, and the box's 8 columns fit a 360dp phone without scrolling.

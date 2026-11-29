@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isJsonPointer, limitsProblem, limitsSetProblems, limitText, narrower, pointerLabel } from './limits';
+import { isJsonPointer, limitsProblem, limitsSetProblems, limitText, pointerLabel } from './limits';
 
 describe('connection tool limits', () => {
   const room = { args: { '/value': { min: 16, max: 24 } } };
@@ -95,10 +95,5 @@ describe('connection tool limits', () => {
     expect(isJsonPointer('/a~2')).toBe(false);
     expect(isJsonPointer('a')).toBe(false);
     expect(pointerLabel('/data/targetTemp')).toBe('target temp');
-  });
-
-  it('takes the narrower of two limits', () => {
-    expect(narrower({ min: 10, max: 30 }, { min: 16, max: 24 })).toEqual({ min: 16, max: 24 });
-    expect(narrower(undefined, { max: 1 })).toEqual({ max: 1 });
   });
 });

@@ -33,8 +33,6 @@ export const NOT_AN_UPDATE_NOTE =
 export const UPDATE_NOTE_TOOL_REFUSED =
   'While writing the update note you only write it: end with update_note.';
 
-export type UpdateNoteRow = typeof updateNotes.$inferSelect;
-
 /** The note an update note's turn writes, or null. */
 export async function noteOfTurn(db: Db | Tx, burrowId: string, dispatchId: string) {
   const [row] = await db

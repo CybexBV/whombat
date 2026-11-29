@@ -1,7 +1,7 @@
 import type { ClientStatus, ProviderSignIn, SubscriptionUsage } from '@whombat/core/domain';
 import { NBSP } from '@whombat/core/text';
 import { describe, expect, it } from 'vitest';
-import { AI_TEXT, aiProviderCards, meterLabel, planText, shownWindows } from './ai';
+import { aiProviderCards, aiText, meterLabel, planText, shownWindows } from './ai';
 
 const NOW = Date.parse('2026-09-23T09:22:00.000Z');
 const TZ = 'Europe/Amsterdam';
@@ -173,8 +173,8 @@ describe('Settings → AI: a card per provider (less-is-more.md AP-1814)', () =>
     expect(planText({ kind: 'subscription', plan: 'max_5x' })).toBe('Max 5x plan');
     expect(planText({ kind: 'subscription', plan: null })).toBe('Subscription');
     expect(planText({ kind: 'api_key', plan: 'pro' })).toBe('API key');
-    expect(AI_TEXT.help('Neo')).toContain('Neo');
-    expect(AI_TEXT.help('Neo')).toContain('Claude and ChatGPT sign-ins');
+    expect(aiText().help('Neo')).toContain('Neo');
+    expect(aiText().help('Neo')).toContain('Claude and ChatGPT sign-ins');
     expect(shownWindows([])).toEqual([]);
   });
 });

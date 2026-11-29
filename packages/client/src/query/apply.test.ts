@@ -58,7 +58,7 @@ import {
   t,
   workOverview,
 } from '../test/fixtures';
-import { applyRealtimeEvent, createCacheSyncState, invalidateNeedsYouCount } from './apply';
+import { applyRealtimeEvent, createCacheSyncState } from './apply';
 import { endpointKey, infiniteEndpointKey, QUERY_ROOT, queryKeys } from './keys';
 
 const NOW = Date.parse(t(30));
@@ -1985,20 +1985,6 @@ describe('the AI side’s status on agent.updated (web-efficiency.md WE-06)', ()
 describe('the needs-you count reads alone (web-efficiency.md WE-07)', () => {
   const needsYouKey = queryKeys.work.needsYou({ params: { burrow: 'burrow-hq' } });
   const bootKey = queryKeys.conversations.bootstrap({ params: { burrow: 'burrow-hq' } });
-
-  it('a decision refetches work.needsYou where it is read, the bootstrap only where it isn’t', () => {
-    const qc = new QueryClient();
-    qc.setQueryData(bootKey, bootstrap());
-    qc.setQueryData(needsYouKey, { count: 1 });
-    invalidateNeedsYouCount(qc);
-    expect(qc.getQueryState(needsYouKey)?.isInvalidated).toBe(true);
-    expect(qc.getQueryState(bootKey)?.isInvalidated).toBe(false);
-
-    const older = new QueryClient();
-    older.setQueryData(bootKey, bootstrap());
-    invalidateNeedsYouCount(older);
-    expect(older.getQueryState(bootKey)?.isInvalidated).toBe(true);
-  });
 
   it('an approval changing reads the count again, not the bootstrap', () => {
     const qc = new QueryClient();
