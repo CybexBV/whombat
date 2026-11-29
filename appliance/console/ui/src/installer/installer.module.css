@@ -40,14 +40,6 @@
   }
 }
 
-.burrows {
-  position: relative;
-  display: flex;
-  align-items: flex-end;
-  gap: 0;
-  padding-bottom: 8px;
-}
-
 .meta {
   margin: 0;
   color: var(--mut);

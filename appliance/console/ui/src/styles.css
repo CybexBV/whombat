@@ -3,14 +3,12 @@
 @import "../vendor/whombat-app/fonts/fonts.css";
 
 /*
- * The burrows' earth (CG-35): the old avatar family's fur colours, which app 0.28.0 dropped from the tokens with the
- * drawn avatars (FA-DA07). They colour only the console's scenery (dirt, the lip, the sign's frame and posts), so
- * they live here, once, as the console's own tokens.
+ * The earth (CG-35): a colour of the old avatar family's fur, which app 0.28.0 dropped from the tokens with the drawn
+ * avatars (FA-DA07). It colours only the console's scenery (the patch Dusty stands on, the sign's frame and posts), so
+ * it lives here, once, as the console's own token.
  */
 :root {
   --earth: #7d6353;
-  --earth-light: #b3977a;
-  --earth-deep: #46372d;
   /* The desk at night (DK-09, mockup 4): true black around the dim clock, as close to off as a lit panel gets. */
   --night: #000;
 }

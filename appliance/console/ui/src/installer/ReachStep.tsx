@@ -76,7 +76,7 @@ export function ReachStep({
       kicker={kicker}
       title={T.reachTitle}
       sub={T.reachSub}
-      guide={{ say: T.reachSay }}
+      guide={{ say: T.reachSay, figure: 'planning' }}
       meta={meta}
       actions={
         <>

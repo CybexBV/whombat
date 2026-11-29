@@ -254,7 +254,7 @@ function Checks({
       kicker={kickerFor(state, 'checks', t)}
       title={T.checksTitle}
       sub={T.checksSub}
-      guide={{ say: T.checksSay[verdict] }}
+      guide={{ say: T.checksSay[verdict], figure: verdict === 'fail' ? 'puzzled' : 'toolbox' }}
       meta={meta}
       actions={
         <>
@@ -355,7 +355,7 @@ function DiskStep({
       kicker={kickerFor(state, 'disk', t)}
       title={T.diskTitle}
       sub={T.diskSub}
-      guide={{ say: T.diskSay }}
+      guide={{ say: T.diskSay, figure: 'spade' }}
       meta={meta}
       actions={
         <>
@@ -461,7 +461,7 @@ function Erase({
       kicker={kickerFor(state, 'erase', t)}
       title={T.eraseTitle}
       sub={!disk ? T.diskNone : fill(empty ? T.eraseEmptySub : T.eraseSub, size, model)}
-      guide={{ say: T.eraseSay }}
+      guide={{ say: T.eraseSay, figure: 'spade' }}
       meta={meta}
       actions={
         <>
@@ -565,7 +565,7 @@ function Installing({ state, meta }: Common) {
       kicker={T.kicker}
       title={T.installingTitle}
       sub={T.installingSub}
-      guide={{ say: STEP_SAY[step ?? 'partition'], digging: true, pile: percent / 100 }}
+      guide={{ say: STEP_SAY[step ?? 'partition'], figure: 'digging' }}
       meta={meta}
       actions={
         <Button kind="secondary" autoFocus onClick={() => setDetails((d) => !d)} aria-expanded={details}>
@@ -606,7 +606,7 @@ function Done({ state, meta, client }: Common) {
       kicker={T.kicker}
       title={T.doneTitle}
       sub={T.doneSub}
-      guide={{ say: T.doneSay, state: 'celebrate' }}
+      guide={{ say: T.doneSay, figure: 'dug' }}
       meta={meta}
       actions={
         <Button autoFocus onClick={restart} disabled={restarting}>
@@ -636,7 +636,7 @@ function Failed({ state, meta, client, refresh, onRetry }: Common & { onRetry: (
       kicker={T.kicker}
       title={T.failedTitle}
       sub={T.failedSub(step)}
-      guide={{ say: T.failedSay, state: 'sorry' }}
+      guide={{ say: T.failedSay, figure: 'puzzled' }}
       meta={meta}
       actions={
         <Button autoFocus onClick={retry}>

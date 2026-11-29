@@ -17,7 +17,8 @@ picture of him in the apps is made from this folder. Decisions: `docs/decisions/
 - `approved/figures/`: Dusty standing, the whole of him, 1024 × 1536 (2:3) on a transparent background: one per time of
   day (`morning`, `day`, `evening`, `night`) for an empty new chat and his own settings page, and one per quiet moment
   of the app (`resting`, `searching`, `planning`, `toolbox`, `crate`, `unplugged`, `puzzled`, `cheering`, `welcome`;
-  `manifest.json` says where each goes). His feet rest on one line 3% above the bottom in every picture, and no ground
+  `manifest.json` says where each goes), and four of him at work on his burrow for the installer and the box's claim
+  screen (`spade`, `digging`, `dug`, `presenting`). His feet rest on one line 3% above the bottom in every picture, and no ground
   is painted: the apps draw it.
 - `prompts/`: the briefs that made the approved pictures.
 - `manifest.json`: every approved picture, what it was made from and what it is for.
@@ -37,8 +38,8 @@ exports together. Never edit an export by hand.
   the square from x 99, y 0, 1056 wide), only the expression and a paw change.
 - **A new figure** (Dusty standing somewhere new, such as an empty page) is an edit of `approved/figures/day.webp`: the
   same canvas, scale and line of his feet, a clean cut-out with no ground or shadow; only the pose, the face, a prop
-  and the lamp change. Judge it at the size the app shows it (230 px tall for the new chat, 140–180 px for an empty page)
-  on a light and a dark page.
+  and the lamp change. Judge it at the size the app shows it (230 px tall for the new chat, 140–180 px for an empty page,
+  about 300 px on the installer's dark screen) on a light and a dark page.
 
 ## How to make a picture
 

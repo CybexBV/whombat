@@ -371,6 +371,59 @@
       "madeFrom": "references/03-asking.png",
       "made": "Codex image_gen, GPT-6.2 Sol",
       "prompt": "prompts/moments.md"
+    },
+    {
+      "file": "approved/figures/spade.webp",
+      "use": "figure, the installer: choosing the disk and the last check before it is erased",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/figures/day.webp",
+      "feet": "one line 3% above the bottom edge, as in every figure",
+      "prompt": "prompts/installer.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-11-29, John"
+    },
+    {
+      "file": "approved/figures/digging.webp",
+      "use": "figure, the installer: copying the system; the box waiting for its web address (“digging a new front door”)",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/figures/day.webp",
+      "feet": "one line 3% above the bottom edge, as in every figure",
+      "prompt": "prompts/installer.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "note": "attempt 3, moved down 28 px so his feet and the heap stand on the line",
+      "approved": "2026-11-29, John"
+    },
+    {
+      "file": "approved/figures/dug.webp",
+      "use": "figure, the installer: done, restart",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/figures/day.webp",
+      "feet": "one line 3% above the bottom edge, as in every figure",
+      "prompt": "prompts/installer.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-11-29, John"
+    },
+    {
+      "file": "approved/figures/presenting.webp",
+      "use": "figure, the box’s claim screen: beside the sign with the four letters",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/figures/day.webp",
+      "feet": "one line 3% above the bottom edge, as in every figure",
+      "prompt": "prompts/installer.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-11-29, John"
     }
   ]
 }

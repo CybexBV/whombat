@@ -284,7 +284,7 @@ export function WifiStep({
       kicker={kicker}
       title={W.title}
       sub={W.sub}
-      guide={{ say: connected ? W.joinedSay : W.say }}
+      guide={{ say: connected ? W.joinedSay : W.say, figure: 'searching' }}
       meta={meta}
       actions={actions}
     >

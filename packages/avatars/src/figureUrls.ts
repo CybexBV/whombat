@@ -2,7 +2,7 @@
  * The figures' files for the web. Vite turns each `new URL('../art/figures/…', import.meta.url)` into a hashed asset
  * served immutable, so a new picture gets a new URL. The paths must stay literal for Vite to see them.
  */
-import type { FigureName } from './figures';
+import type { AnyFigure } from './figures';
 
 export interface FigureFiles {
   /** 400 × 600: a figure up to 300 px tall on a 2× screen. */
@@ -11,7 +11,7 @@ export interface FigureFiles {
   x3: string;
 }
 
-export const FIGURE_URLS: Record<FigureName, FigureFiles> = {
+export const FIGURE_URLS: Record<AnyFigure, FigureFiles> = {
   morning: {
     x2: new URL('../art/figures/morning@2x.webp', import.meta.url).href,
     x3: new URL('../art/figures/morning@3x.webp', import.meta.url).href,
@@ -64,10 +64,26 @@ export const FIGURE_URLS: Record<FigureName, FigureFiles> = {
     x2: new URL('../art/figures/welcome@2x.webp', import.meta.url).href,
     x3: new URL('../art/figures/welcome@3x.webp', import.meta.url).href,
   },
+  spade: {
+    x2: new URL('../art/figures/spade@2x.webp', import.meta.url).href,
+    x3: new URL('../art/figures/spade@3x.webp', import.meta.url).href,
+  },
+  digging: {
+    x2: new URL('../art/figures/digging@2x.webp', import.meta.url).href,
+    x3: new URL('../art/figures/digging@3x.webp', import.meta.url).href,
+  },
+  dug: {
+    x2: new URL('../art/figures/dug@2x.webp', import.meta.url).href,
+    x3: new URL('../art/figures/dug@3x.webp', import.meta.url).href,
+  },
+  presenting: {
+    x2: new URL('../art/figures/presenting@2x.webp', import.meta.url).href,
+    x3: new URL('../art/figures/presenting@3x.webp', import.meta.url).href,
+  },
 };
 
 /** A figure's `srcSet`: the 600 px tall file for 2× and the 900 px one for 3×. */
-export function figureSrcSet(figure: FigureName): string {
+export function figureSrcSet(figure: AnyFigure): string {
   const f = FIGURE_URLS[figure];
   return `${f.x2} 2x, ${f.x3} 3x`;
 }
