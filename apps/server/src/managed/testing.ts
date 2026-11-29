@@ -42,10 +42,10 @@ import {
   RuntimeTeamReportsGetRequest,
   RuntimeTeamReportsReplyRequest,
   UpdateApproveRequest,
-  UpdateWindowRequest,
   UpdateAskRequest,
   UpdateChannelSetRequest,
   type UpdateCheckResponse,
+  UpdateWindowRequest,
   WifiChangeResponse,
   WifiForgetRequest,
   WifiJoinRequest,
@@ -567,7 +567,8 @@ export class FakeManager implements ManagerPort {
   };
   async updateWindow(request: z.input<typeof UpdateWindowRequest>) {
     const { anyTime, start, end, timeZone } = UpdateWindowRequest.parse(request);
-    if (!this.window) throw new ManagerCallError(MANAGER_PATHS.updateWindow, 404, 'not_found', 'no such path');
+    if (!this.window)
+      throw new ManagerCallError(MANAGER_PATHS.updateWindow, 404, 'not_found', 'no such path');
     if (start === end)
       throw new ManagerCallError(MANAGER_PATHS.updateWindow, 400, 'bad_request', 'the same hour twice');
     this.window = { anyTime, start, end, timeZone };

@@ -44,7 +44,6 @@ const Bytes = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 /** Tenths of a percent, 0–1000 (integers cross languages exactly): 124 is 12.4 %. */
 const Permille = z.number().int().min(0).max(1_000);
 
-
 /**
  * One point: the averages over its step (`cpuPermille`, `memoryUsedBytes`), the busiest sample in it (`cpuPeakPermille`) and the
  * bytes moved during it. Bits per second = bytes × 8 / step.

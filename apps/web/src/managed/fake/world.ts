@@ -2855,7 +2855,11 @@ export async function createFakeWorld(): Promise<FakeWorld> {
             timeZone: a.updateFacts.window.timeZone,
           };
           const held = a.updateFacts.waiting?.reason === 'window';
-          a.updateFacts = { ...a.updateFacts, window, ...(held && window.anyTime ? { waiting: undefined } : {}) };
+          a.updateFacts = {
+            ...a.updateFacts,
+            window,
+            ...(held && window.anyTime ? { waiting: undefined } : {}),
+          };
           if (held && window.anyTime) a.update = 'Activating';
           save();
           return json(200, { window });

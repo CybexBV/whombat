@@ -43,7 +43,6 @@ import { useTheme } from '../theme/theme';
 import { Button, ErrorState, Loading } from '../ui/primitives';
 import { useVoiceApi } from '../voice/useVoiceApi';
 import { AskFirstRow } from './AskFirstRow';
-import { UpdateWindowRow } from './UpdateWindowRow';
 import { BluetoothSection } from './BluetoothSection';
 import { useBackupPasskeyTap } from './backupPasskey';
 import { useManagedOrThrow } from './context';
@@ -67,6 +66,7 @@ import {
   overviewInput,
   type WhombatStep,
 } from './thisWhombat';
+import { UpdateWindowRow } from './UpdateWindowRow';
 import { Card, dotColor, LinkRow, Row } from './ui';
 import { useApplianceStatus, useReleaseSummary } from './useApplianceStatus';
 import { useDeskApi } from './useDesk';

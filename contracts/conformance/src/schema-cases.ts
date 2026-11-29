@@ -1883,7 +1883,12 @@ export const SCHEMA_CASES: Case[] = [
           ...updateFacts,
           askFirst: false,
           window: { anyTime: false, start: '22:00', end: '02:00', timeZone: 'Europe/Amsterdam' },
-          waiting: { reason: 'window', since: '2026-09-29T08:00:00Z', blockers: [], until: '2026-09-29T20:00:00Z' },
+          waiting: {
+            reason: 'window',
+            since: '2026-09-29T08:00:00Z',
+            blockers: [],
+            until: '2026-09-29T20:00:00Z',
+          },
         },
       },
       true,
@@ -3759,17 +3764,31 @@ export const SCHEMA_CASES: Case[] = [
   ...cases('UpdateApproveResponse', { v: 1, release: 'pve-20260929.4' }, [
     ['without a release', { v: 1 }, false],
   ]),
-  ...cases('UpdateWindowRequest', { v: 1, anyTime: false, start: '03:00', end: '06:00', timeZone: 'Europe/Amsterdam' }, [
-    ['any time, the hours kept', { v: 1, anyTime: true, start: '03:00', end: '06:00', timeZone: 'UTC' }, true],
-    ['across midnight', { v: 1, anyTime: false, start: '23:00', end: '01:00', timeZone: 'UTC' }, true],
-    ['hour 24', { v: 1, anyTime: false, start: '24:00', end: '06:00', timeZone: 'UTC' }, false],
-    ['minutes', { v: 1, anyTime: false, start: '03:15', end: '06:00', timeZone: 'UTC' }, false],
-    ['without a time zone', { v: 1, anyTime: false, start: '03:00', end: '06:00' }, false],
-    ['with a member', { v: 1, anyTime: true, start: '03:00', end: '06:00', timeZone: 'UTC', now: true }, false],
-  ]),
-  ...cases('UpdateWindowResponse', { v: 1, window: { anyTime: true, start: '03:00', end: '06:00', timeZone: 'UTC' } }, [
-    ['without the setting', { v: 1 }, false],
-  ]),
+  ...cases(
+    'UpdateWindowRequest',
+    { v: 1, anyTime: false, start: '03:00', end: '06:00', timeZone: 'Europe/Amsterdam' },
+    [
+      [
+        'any time, the hours kept',
+        { v: 1, anyTime: true, start: '03:00', end: '06:00', timeZone: 'UTC' },
+        true,
+      ],
+      ['across midnight', { v: 1, anyTime: false, start: '23:00', end: '01:00', timeZone: 'UTC' }, true],
+      ['hour 24', { v: 1, anyTime: false, start: '24:00', end: '06:00', timeZone: 'UTC' }, false],
+      ['minutes', { v: 1, anyTime: false, start: '03:15', end: '06:00', timeZone: 'UTC' }, false],
+      ['without a time zone', { v: 1, anyTime: false, start: '03:00', end: '06:00' }, false],
+      [
+        'with a member',
+        { v: 1, anyTime: true, start: '03:00', end: '06:00', timeZone: 'UTC', now: true },
+        false,
+      ],
+    ],
+  ),
+  ...cases(
+    'UpdateWindowResponse',
+    { v: 1, window: { anyTime: true, start: '03:00', end: '06:00', timeZone: 'UTC' } },
+    [['without the setting', { v: 1 }, false]],
+  ),
   ...cases('UpdateCheckRequest', { v: 1 }, [['with a member', { v: 1, now: true }, false]]),
   ...cases('UpdateCheckResponse', { v: 1, result: 'assigned', decision: 'started', nextCheckS: 3600 }, [
     ['nothing new', { v: 1, result: 'none', nextCheckS: 3600 }, true],

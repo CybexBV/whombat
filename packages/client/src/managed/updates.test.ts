@@ -360,12 +360,16 @@ describe('When to update (Whombat update-window.md)', () => {
   });
 
   it('says any time, or the hours, and names the zone only when it isn’t the device’s', () => {
-    const anyTime = updateWindowView(
-      { update: { ...base, window: { ...hours, anyTime: true } } },
-      minor23,
-      { deviceTimeZone: 'Europe/Amsterdam' },
-    );
-    expect(anyTime).toMatchObject({ anyTime: true, start: '22:00', end: '02:00', value: 'Any time', zone: null });
+    const anyTime = updateWindowView({ update: { ...base, window: { ...hours, anyTime: true } } }, minor23, {
+      deviceTimeZone: 'Europe/Amsterdam',
+    });
+    expect(anyTime).toMatchObject({
+      anyTime: true,
+      start: '22:00',
+      end: '02:00',
+      value: 'Any time',
+      zone: null,
+    });
     const set = updateWindowView({ update: { ...base, window: hours } }, minor23, {
       deviceTimeZone: 'Europe/Amsterdam',
     });
@@ -403,7 +407,12 @@ describe('When to update (Whombat update-window.md)', () => {
       state: 'Staged',
       candidate: 'pve-20261129.1',
       window: hours,
-      waiting: { reason: 'window', since: '2026-09-29T11:02:00Z', blockers: [], until: '2026-09-29T20:00:00Z' },
+      waiting: {
+        reason: 'window',
+        since: '2026-09-29T11:02:00Z',
+        blockers: [],
+        until: '2026-09-29T20:00:00Z',
+      },
     });
     expect(v.rows[1]).toMatchObject({ dot: 'warn', action: 'install', release: 'pve-20261129.1' });
     expect(v.rows[1]?.title).toMatch(/tonight.*22:00/);

@@ -210,7 +210,8 @@ export function installsAtText(
   const a = parts(at);
   const n = parts(now);
   const days = a.day - n.day;
-  if ((days === 0 && a.hour >= 18) || (days === 1 && a.hour < 6 && n.hour >= 12)) return words.installsAt.tonight(time);
+  if ((days === 0 && a.hour >= 18) || (days === 1 && a.hour < 6 && n.hour >= 12))
+    return words.installsAt.tonight(time);
   if (days === 0) return words.installsAt.today(time);
   if (days === 1) return words.installsAt.tomorrow(time);
   const day = new Intl.DateTimeFormat(formatLocaleOf(options.locale), {
@@ -282,9 +283,12 @@ function sameZone(a: string, b: string, now: Date = new Date()): boolean {
   if (a === b) return true;
   try {
     const f = (timeZone: string) =>
-      new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', day: '2-digit' }).format(
-        now,
-      );
+      new Intl.DateTimeFormat('en-GB', {
+        timeZone,
+        hour: '2-digit',
+        minute: '2-digit',
+        day: '2-digit',
+      }).format(now);
     return f(a) === f(b);
   } catch {
     return false;
@@ -460,7 +464,11 @@ export function updateView(
         title: waiting.until
           ? installsAtText(waiting.until, {
               now,
-              ...(u.window ? { timeZone: u.window.timeZone } : options.timeZone ? { timeZone: options.timeZone } : {}),
+              ...(u.window
+                ? { timeZone: u.window.timeZone }
+                : options.timeZone
+                  ? { timeZone: options.timeZone }
+                  : {}),
               locale: options.locale,
             })
           : reason,

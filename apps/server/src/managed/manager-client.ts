@@ -139,8 +139,6 @@ import {
   TailscaleStateRequest,
   TailscaleStateResponse,
   UpdateApproveRequest,
-  UpdateWindowRequest,
-  UpdateWindowResponse,
   UpdateApproveResponse,
   UpdateAskRequest,
   UpdateAskResponse,
@@ -149,6 +147,8 @@ import {
   UpdateChannelSetRequest,
   UpdateCheckRequest,
   UpdateCheckResponse,
+  UpdateWindowRequest,
+  UpdateWindowResponse,
   WifiChangeResponse,
   WifiForgetRequest,
   WifiJoinRequest,
@@ -632,7 +632,9 @@ export class ManagerSocketClient implements ManagerPort {
 
   /** The owner's “When to update” (update-window.md): the manager keeps the hours and holds updates for them. */
   async updateWindow(body: z.input<typeof UpdateWindowRequest>) {
-    return UpdateWindowResponse.parse(await this.call(MANAGER_PATHS.updateWindow, UpdateWindowRequest.parse(body)));
+    return UpdateWindowResponse.parse(
+      await this.call(MANAGER_PATHS.updateWindow, UpdateWindowRequest.parse(body)),
+    );
   }
 
   /* Whombat Link (4.4; whombat-link.md): the state, the owner's on and off, the channel, push tokens. */

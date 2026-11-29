@@ -937,10 +937,18 @@ describe('robust updates (CT-137…CT-141)', () => {
       deferredReason: 'window',
       failure: null,
       window,
-      waiting: { reason: 'window', since: '2026-09-29T08:00:00Z', blockers: [], until: '2026-09-29T22:00:00+02:00' },
+      waiting: {
+        reason: 'window',
+        since: '2026-09-29T08:00:00Z',
+        blockers: [],
+        until: '2026-09-29T22:00:00+02:00',
+      },
     });
     const status = summarizeUpdate(facts);
-    expect(status).toMatchObject({ window, waiting: { reason: 'window', until: '2026-09-29T20:00:00.000Z' } });
+    expect(status).toMatchObject({
+      window,
+      waiting: { reason: 'window', until: '2026-09-29T20:00:00.000Z' },
+    });
     expect(UpdateStatus.safeParse(status).success).toBe(true);
   });
 

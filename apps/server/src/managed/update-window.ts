@@ -43,7 +43,10 @@ export const UPDATE_WINDOW_SESSION_HANDLERS = {
         tServer(await localeOf(c, account.id), 'managed.updateWindow.unavailable'),
       );
     if (input.start === input.end)
-      throw new ApiError('bad_request', tServer(await localeOf(c, account.id), 'managed.updateWindow.sameHour'));
+      throw new ApiError(
+        'bad_request',
+        tServer(await localeOf(c, account.id), 'managed.updateWindow.sameHour'),
+      );
     const timeZone = await hostTimeZone(c.services.db, account.id);
     let window: ApplianceUpdateWindowOutput['window'];
     try {

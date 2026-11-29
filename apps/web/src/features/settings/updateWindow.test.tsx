@@ -58,9 +58,17 @@ describe('When to update', () => {
     expect(r.textContent).toContain(W.window);
     expect(within(r).queryByRole('combobox')).toBeNull();
     await user.click(within(r).getByRole('radio', { name: W.windowHours }));
-    expect(save).toHaveBeenLastCalledWith(expect.anything(), { anyTime: false, start: '03:00', end: '06:00' });
+    expect(save).toHaveBeenLastCalledWith(expect.anything(), {
+      anyTime: false,
+      start: '03:00',
+      end: '06:00',
+    });
     await user.selectOptions(await within(r).findByRole('combobox', { name: W.windowEnd }), '05:00');
-    expect(save).toHaveBeenLastCalledWith(expect.anything(), { anyTime: false, start: '03:00', end: '05:00' });
+    expect(save).toHaveBeenLastCalledWith(expect.anything(), {
+      anyTime: false,
+      start: '03:00',
+      end: '05:00',
+    });
     // The same hour twice isn't sent.
     await user.selectOptions(within(r).getByRole('combobox', { name: W.windowStart }), '05:00');
     expect(save).toHaveBeenCalledTimes(2);
