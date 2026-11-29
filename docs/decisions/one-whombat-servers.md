@@ -46,4 +46,5 @@ WHOMBAT_HOSTS_SOCKET=$D/api.sock WHOMBAT_HOSTS_TOKEN_FILE=$D/token pnpm --filter
 ```
 
 The servers show in the oldest burrow; owners switch consoles and power on per server (`PATCH …/hosts/servers/:id`).
-`WHOMBAT_HOSTS_BIN` and `WHOMBAT_HOSTS_SIM` (the two binaries) turn on `hosts/real.int.test.ts`.
+`WHOMBAT_HOSTS_BIN` and `WHOMBAT_HOSTS_SIM` (the two binaries) turn on `hosts/real.int.test.ts` and
+`hosts/proxmox.real.int.test.ts`; public CI's `hosts-real` job builds them and runs both.

@@ -23,7 +23,13 @@ class ChangedParts(unittest.TestCase):
         self.assertEqual(needed('appliance/manifest/components.json'), ['appliance_go', 'appliance_harness'])
         self.assertEqual(needed('appliance/manifest/prod/tuf-root.json'), ['appliance_go'])
         self.assertEqual(needed('appliance/console/ui/src/a.tsx'), ['appliance_console', 'appliance_go'])
-        self.assertEqual(needed('hosts/internal/hub/hub.go', 'hosts/web/src/App.tsx'), ['hosts'])
+        self.assertEqual(needed('hosts/internal/hub/hub.go', 'hosts/web/src/App.tsx'), ['hosts', 'hosts_real'])
+        # The hub's own web UI is no part of the headless hub the real hosts suites run.
+        self.assertEqual(needed('hosts/web/src/App.tsx'), ['hosts'])
+
+    def test_the_servers_hosts_code_runs_the_suites_against_the_real_hub(self):
+        self.assertEqual(needed('apps/server/src/hosts/follow.ts'), ['check', 'hosts_real', 'server_int'])
+        self.assertNotIn('hosts_real', needed('apps/server/src/managed/a.ts'))
 
     def test_whombats_own_files_run_the_check_and_the_contracts_only_for_contracts(self):
         self.assertEqual(needed('apps/server/src/a.ts', 'docs/decisions/x.md'), ['check', 'server_int'])
@@ -44,7 +50,7 @@ class ChangedParts(unittest.TestCase):
     def test_an_input_of_a_fixed_hash_runs_its_check(self):
         self.assertEqual(needed('patches/postgres@3.4.9.patch'), ['check', 'fixed_hashes', 'server_int'])
         self.assertEqual(needed('appliance/go.sum'), ['appliance_go', 'fixed_hashes'])
-        self.assertEqual(needed('hosts/go.mod'), ['fixed_hashes', 'hosts'])
+        self.assertEqual(needed('hosts/go.mod'), ['fixed_hashes', 'hosts', 'hosts_real'])
         self.assertEqual(needed('appliance/flake.lock'), ['appliance_go', 'fixed_hashes'])
         self.assertEqual(needed('appliance/nix/fixed-hashes.json'), ['appliance_go', 'fixed_hashes'])
         self.assertEqual(needed('appliance/console/ui/pnpm-lock.yaml'),
@@ -63,7 +69,7 @@ class ChangedParts(unittest.TestCase):
         self.assertEqual(needed('README.md', 'LICENSE'), ['docs'])
         self.assertEqual(needed('docs/decisions/x.md', 'docs/app/README.md', 'CONTRIBUTING.md'), ['docs'])
         # Beside a folder's own change the words still get their checks.
-        self.assertEqual(needed('hosts/internal/hub/hub.go', 'docs/x.md'), ['docs', 'hosts'])
+        self.assertEqual(needed('hosts/internal/hub/hub.go', 'docs/x.md'), ['docs', 'hosts', 'hosts_real'])
 
     def test_words_that_code_reads_run_the_check(self):
         # The changelog is built into the web app and the runtime.

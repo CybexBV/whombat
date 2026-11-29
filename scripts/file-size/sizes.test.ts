@@ -1,5 +1,19 @@
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { check, exemption, LIMIT, lineCount, lowered, raised, snapshot } from './sizes';
+import {
+  baselineAt,
+  check,
+  exemption,
+  LIMIT,
+  lineCount,
+  lowered,
+  parseBaseline,
+  raised,
+  snapshot,
+} from './sizes';
 
 const sizes = (entries: Record<string, number>) => new Map(Object.entries(entries));
 
@@ -124,5 +138,57 @@ describe('raised', () => {
       { path: 'new.ts', lines: LIMIT + 5, recorded: null },
     ]);
     expect(raised(now, now)).toEqual([]);
+  });
+});
+
+describe('parseBaseline', () => {
+  it('reads an object of whole line counts', () => {
+    expect(parseBaseline('{"a.ts": 1600, "b.ts": 0}', 'list')).toEqual({ 'a.ts': 1600, 'b.ts': 0 });
+    expect(parseBaseline('{}', 'list')).toEqual({});
+  });
+
+  it('refuses a count that would compare false with every size, naming the file', () => {
+    for (const bad of ['"1600"', '1600.5', '-1', 'null', 'true', '[1600]', '1e400'])
+      expect(() => parseBaseline(`{"a.ts": ${bad}}`, 'list'), bad).toThrow(/list gives a\.ts/);
+  });
+
+  it('refuses a list that is not an object of counts', () => {
+    for (const bad of ['[]', 'null', '1600', '"x"'])
+      expect(() => parseBaseline(bad, 'list'), bad).toThrow(/list/);
+    expect(() => parseBaseline('{', 'list')).toThrow(/list is not JSON/);
+  });
+});
+
+describe('baselineAt', () => {
+  const repo = () => {
+    const root = mkdtempSync(join(tmpdir(), 'file-sizes-'));
+    const git = (...args: string[]) =>
+      execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], {
+        cwd: root,
+        stdio: 'pipe',
+      });
+    git('init', '-q', '-b', 'main');
+    writeFileSync(join(root, 'README'), 'x\n');
+    git('add', '.');
+    git('commit', '-q', '-m', 'start');
+    return { root, git };
+  };
+
+  it('is null where the commit has no list yet, or there is no such commit', () => {
+    const { root } = repo();
+    expect(baselineAt('HEAD', root)).toBeNull();
+    expect(baselineAt('no-such-commit', root)).toBeNull();
+  });
+
+  it('reads the list at the merge base, and refuses a malformed one', () => {
+    const { root, git } = repo();
+    mkdirSync(join(root, 'scripts/file-size'), { recursive: true });
+    writeFileSync(join(root, 'scripts/file-size/baseline.json'), '{"a.ts": 1600}\n');
+    git('add', '.');
+    git('commit', '-q', '-m', 'list');
+    expect(baselineAt('HEAD', root)).toEqual({ 'a.ts': 1600 });
+    writeFileSync(join(root, 'scripts/file-size/baseline.json'), '{"a.ts": "1600"}\n');
+    git('commit', '-q', '-am', 'bad list');
+    expect(() => baselineAt('HEAD', root)).toThrow(/baseline\.json at [0-9a-f]{12} gives a\.ts/);
   });
 });

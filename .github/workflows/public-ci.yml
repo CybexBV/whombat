@@ -10,6 +10,8 @@
 #   check-docs         a change of words only: `pnpm lint`, `pnpm notices --check` and the decision ids
 #   server-int         the server's Postgres tests across 3 parallel shards, and the CLI's (`pnpm test:cli`), against
 #                      a throwaway Postgres 17
+#   hosts-real         the server's suites against the real hosts service: the headless hub and the simulator built
+#                      from hosts/, for a change to either side
 #   hermes             our Hermes plugin's tests on the pinned Hermes (`pnpm hermes:test --hermes pin`)
 #   contracts          the contracts' generated files and Go tests
 #   appliance-go       the appliance's Go tests (with `jq` and `dbus-daemon`, which some need); also for a change to
@@ -45,6 +47,7 @@ jobs:
       check: ${{ steps.parts.outputs.check }}
       docs: ${{ steps.parts.outputs.docs }}
       server_int: ${{ steps.parts.outputs.server_int }}
+      hosts_real: ${{ steps.parts.outputs.hosts_real }}
       hermes: ${{ steps.parts.outputs.hermes }}
       contracts: ${{ steps.parts.outputs.contracts }}
       appliance_go: ${{ steps.parts.outputs.appliance_go }}
@@ -184,6 +187,55 @@ jobs:
       # The CLI's `schema-check` and `migrate`, which the appliance runs at every start: once, beside the first shard.
       - if: matrix.shard == 1
         run: pnpm test:cli
+  # The two server suites that need the real hosts service (apps/server/src/hosts/*real.int.test.ts) skip in
+  # `server-int`, which has no hub: here they get the headless hub and the simulator, built from this change's hosts/.
+  hosts-real:
+    needs: changes
+    if: needs.changes.outputs.hosts_real == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: whombat
+          POSTGRES_PASSWORD: whombat
+          POSTGRES_DB: whombat
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U whombat -d whombat"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      CI: 'true'
+      DATABASE_URL: postgres://whombat:whombat@127.0.0.1:5432/whombat
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version-file: hosts/go.mod
+          cache-dependency-path: hosts/go.sum
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - name: The headless hub and the simulator
+        working-directory: hosts
+        run: |
+          mkdir -p "$RUNNER_TEMP/hosts"
+          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/hosts/" ./cmd/whombat-hosts ./cmd/rackoon-sim
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - name: The suites against them
+        run: |
+          export WHOMBAT_HOSTS_BIN="$RUNNER_TEMP/hosts/whombat-hosts" WHOMBAT_HOSTS_SIM="$RUNNER_TEMP/hosts/rackoon-sim"
+          # The suites skip without the binaries; here that would pass without testing anything.
+          test -x "$WHOMBAT_HOSTS_BIN" && test -x "$WHOMBAT_HOSTS_SIM"
+          pnpm --filter @whombat/server exec vitest run --config vitest.int.config.ts \
+            src/hosts/real.int.test.ts src/hosts/proxmox.real.int.test.ts
   # The script installs the pinned Hermes fresh, as the appliance does: uv from PyPI, Python 3.14 from uv's downloads.
   hermes:
     needs: changes
@@ -361,7 +413,7 @@ jobs:
   public-ci:
     name: public-ci
     if: always()
-    needs: [changes, check-lint, check-types, check-tests, check-docs, server-int, hermes, contracts, appliance-go, appliance-harness, appliance-console, hosts, fixed-hashes, secrets, file-sizes]
+    needs: [changes, check-lint, check-types, check-tests, check-docs, server-int, hosts-real, hermes, contracts, appliance-go, appliance-harness, appliance-console, hosts, fixed-hashes, secrets, file-sizes]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

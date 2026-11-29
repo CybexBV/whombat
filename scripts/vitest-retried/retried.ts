@@ -1,22 +1,14 @@
 /**
  * Under `fast-test` a failing test runs once more by itself (`scripts/vitest-project.ts`), so a flaky test passes and
  * nobody sees it. This reporter names every test that passed only on a retry: in a list at the end of the run, which
- * stays in the step's output and so in fast-test's log, and as a line per run in `fast-test/retried-tests.jsonl` of
- * the repository's git folder when that folder is there (local runs; worktrees share it), the last 500 runs.
+ * stays in the step's output and so in fast-test's log, and as one JSON file per run in `fast-test/retried-tests/` of
+ * the repository's git folder when its `fast-test` folder is there (local runs; worktrees share it), the last 500
+ * runs. `cat .git/fast-test/retried-tests/*.json` reads them oldest first.
  */
 
 import { execFileSync } from 'node:child_process';
-import {
-  appendFileSync,
-  closeSync,
-  existsSync,
-  openSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import type { Reporter, TestCase } from 'vitest/node';
 
@@ -59,54 +51,39 @@ export function retriedReport(retried: readonly RetriedTest[]): string {
   return [`\nPassed only on a retry: ${count}, likely flaky.`, ...lines, ''].join('\n');
 }
 
-/** The history file's lines after adding `line`, the oldest dropped beyond `keep`. */
-export function keptLines(existing: string, line: string, keep = 500): string {
-  const lines = existing.split('\n').filter((l) => l.trim() !== '');
-  return `${[...lines, line].slice(-keep).join('\n')}\n`;
+/** The history's file names to delete so that the newest `keep` stay: names sort by when their run ended. */
+export function overCap(names: readonly string[], keep = 500): string[] {
+  const runs = names.filter((name) => name.endsWith('.json')).sort();
+  return runs.slice(0, Math.max(0, runs.length - keep));
 }
 
-/** How long a run waits for another to finish writing, and when a lock is taken to be left behind by a crash. */
-const LOCK_WAIT_MS = 2000;
-const LOCK_STALE_MS = 30_000;
-
-function takeLock(lock: string, waitMs: number): boolean {
-  const until = Date.now() + waitMs;
-  for (;;) {
-    try {
-      closeSync(openSync(lock, 'wx'));
-      return true;
-    } catch {
-      try {
-        if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) rmSync(lock, { force: true });
-      } catch {
-        // gone in between: try again
-      }
-      if (Date.now() > until) return false;
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
-    }
-  }
-}
+/** A run that crashed between writing its file and naming it leaves a `.tmp` behind; one this old is taken as that. */
+const TMP_STALE_MS = 10 * 60_000;
 
 /**
- * Adds `line` to the history `file`, the oldest dropped beyond `keep`. Runs end at the same time (worktrees share the
- * file), so a run rewrites it only under a lock and into a new file it renames over the old one: no run loses another's
- * line, and a reader never sees half a file. A run that can't get the lock in time appends its line, and the next run
- * trims.
+ * Adds the run `line` to the history `folder`, the oldest runs dropped beyond `keep`. Runs end at the same time
+ * (worktrees share the folder), so each writes a file of its own, under a name nobody else uses, and never rewrites
+ * another's: no run can lose another's line, whatever order they finish in. A run's file is written under a temporary
+ * name and then renamed, so a reader never sees half of one. Trimming only deletes files, and deleting one twice is
+ * harmless.
  */
-export function recordRun(file: string, line: string, keep = 500, waitMs = LOCK_WAIT_MS): void {
-  const lock = `${file}.lock`;
-  if (!takeLock(lock, waitMs)) {
-    appendFileSync(file, `${line}\n`);
-    return;
+export function recordRun(folder: string, line: string, keep = 500, now = new Date()): string {
+  mkdirSync(folder, { recursive: true });
+  const name = `${now.toISOString().replace(/[:.]/g, '-')}-${process.pid}-${randomBytes(4).toString('hex')}.json`;
+  const tmp = join(folder, `${name}.tmp`);
+  writeFileSync(tmp, `${line}\n`, { flag: 'wx' });
+  renameSync(tmp, join(folder, name));
+  const names = readdirSync(folder);
+  for (const old of overCap(names, keep)) rmSync(join(folder, old), { force: true });
+  for (const left of names.filter((n) => n.endsWith('.tmp'))) {
+    try {
+      if (now.getTime() - statSync(join(folder, left)).mtimeMs > TMP_STALE_MS)
+        rmSync(join(folder, left), { force: true });
+    } catch {
+      // renamed or removed by its own run in between
+    }
   }
-  try {
-    const existing = existsSync(file) ? readFileSync(file, 'utf8') : '';
-    const next = `${file}.${process.pid}.tmp`;
-    writeFileSync(next, keptLines(existing, line, keep));
-    renameSync(next, file);
-  } finally {
-    rmSync(lock, { force: true });
-  }
+  return join(folder, name);
 }
 
 function gitFolder(root: string): string | undefined {
@@ -151,7 +128,7 @@ export class RetriedTests implements Reporter {
     if (!folder || !existsSync(folder)) return;
     const line = JSON.stringify({ at: new Date().toISOString(), cwd: this.root, retried });
     try {
-      recordRun(join(folder, 'retried-tests.jsonl'), line);
+      recordRun(join(folder, 'retried-tests'), line);
     } catch {
       // The list printed above is what counts; a history file that can't be written loses nothing else.
     }

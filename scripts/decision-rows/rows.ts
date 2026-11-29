@@ -28,12 +28,17 @@ export function longRows(text: string, limit = LIMIT): LongRow[] {
   return long;
 }
 
-/** A table row's cells, trimmed: split on the pipes that aren't escaped (`\|` is a pipe inside a cell). */
+/**
+ * A table row's cells, trimmed: split on the pipes that aren't escaped (`\|` is a pipe inside a cell). Markdown lets a
+ * row leave out its closing pipe, so the text after the last pipe is a cell unless it is empty.
+ */
 function cells(row: string): string[] {
-  return row
+  const parts = row
     .split(/(?<!\\)\|/)
-    .slice(1, -1)
+    .slice(1)
     .map((cell) => cell.trim());
+  if (parts.at(-1) === '') parts.pop();
+  return parts;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

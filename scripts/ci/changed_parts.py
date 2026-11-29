@@ -17,7 +17,7 @@ import sys
 
 # The contracts' own packages (`pnpm contracts:gen:check` reads them); the rest of the job's inputs is contracts/.
 CONTRACT_PACKAGES = ('core', 'protocol', 'fixtures', 'canvas-schema', 'secure-channel', 'control-contracts', 'release')
-JOBS = ('check', 'docs', 'server_int', 'hermes', 'contracts', 'appliance_go', 'appliance_harness',
+JOBS = ('check', 'docs', 'server_int', 'hosts_real', 'hermes', 'contracts', 'appliance_go', 'appliance_harness',
         'appliance_console', 'hosts', 'fixed_hashes')
 # What the fixed hashes of the Nix build's downloads were taken for (appliance/scripts/ci/fixed_hashes.py), the file
 # that holds them and the check itself. The root's own manifest, workspace file and lockfile run every job anyway.
@@ -35,6 +35,8 @@ WORDS = re.compile(r'^(docs/.+\.md|[^/]+\.md|LICENSE)$')
 NOT_WORDS = ('docs/changelog.md',)
 # Folders the server's Postgres tests never import: the apps' clients and the visual tools.
 NOT_THE_SERVER = ('apps/web/', 'apps/mobile/', 'apps/widget/', 'tools/')
+# The server's side of the hosts service, which its suites against the real hub and simulator test.
+SERVER_HOSTS = 'apps/server/src/hosts/'
 # Our Hermes plugin, and the pin of the Hermes it is tested on.
 HERMES = ('packages/hermes-whombat/', 'packages/agent-runtime/src/hermes/pin.ts')
 
@@ -56,6 +58,11 @@ def jobs_for(paths):
         # Words alone: lint, the notices and the decision ids; `check` covers them otherwise.
         'docs': not check and len(code) < len(paths),
         'server_int': any(not p.startswith(('appliance/', 'hosts/') + NOT_THE_SERVER) for p in code),
+        # The hub and the simulator these suites build, or the server code they test; the hub's own web UI (hosts/web)
+        # isn't in the headless hub.
+        'hosts_real': any(
+            p.startswith(('hosts/', SERVER_HOSTS)) and not p.startswith('hosts/web/') for p in code
+        ),
         'hermes': any(p.startswith(HERMES) for p in paths),
         'contracts': any(p.startswith(contracts) for p in paths),
         # The appliance's Go module builds against contracts/go (its go.mod's replace).

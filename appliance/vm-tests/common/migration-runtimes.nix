@@ -45,22 +45,8 @@ let
     in
     ((lib.importJSON (d + "/compat.json")).schemaBase or 0)
     + lib.length (lib.importJSON (d + "/meta/_journal.json")).entries;
-  # The oldest schemas whose binaries still read and write the newest schema of `src` (its last migration's floors),
-  # as schema numbers.
-  floorsOf =
-    src:
-    let
-      d = src + "/apps/server/src/db/migrations";
-      compat = lib.importJSON (d + "/compat.json");
-      tags = map (e: e.tag) (lib.importJSON (d + "/meta/_journal.json")).entries;
-      last = compat.migrations.${lib.last tags};
-      numberOf =
-        tag: (compat.schemaBase or 0) + 1 + lib.lists.findFirstIndex (t: t == tag) (throw "no ${tag}") tags;
-    in
-    {
-      readers = numberOf last.readers;
-      writers = numberOf last.writers;
-    };
+  # The oldest schemas whose binaries still read and write the newest schema of `src`, as schema numbers.
+  floorsOf = import ./migration-floors.nix;
   # The release to update from; only `old` and `oldSchema` ask for it.
   baseline =
     let

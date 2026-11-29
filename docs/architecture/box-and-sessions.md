@@ -139,8 +139,9 @@ a full set. The certificate watch judges every served host; Cloudflare's two cer
   command waits up to 5 s for one to end (`lib/maintenance.ts`), because while an update waits for running work the
   manager drains only for the moment it asks whether the box is quiet (running work: turns, approved actions, automation
   steps mid-call to GitHub, a tracker or a URL, session commands, writes); the server asks the manager's socket for host measurements, the hardware report and Wi-Fi.
-  There is no licence: the admin socket has no `POST /licence` (an older manager's push gets 404 and stops there),
-  `licence.status` answers none and `licence.refresh` is refused, for older apps that still ask. Every box has its own
+  There is no licence: the admin socket has no `POST /licence`. An older manager that still pushes one gets 404, notes
+  it once in its debug log and carries on as if the push went through, and tries again at its next sync with the
+  runtime; `licence.status` answers none and `licence.refresh` is refused, for older apps that still ask. Every box has its own
   Web Push key and the person's own SMTP.
 
 ## The box on its network

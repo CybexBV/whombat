@@ -9,7 +9,8 @@
  *
  * `--against <commit>` also refuses a list that allows more than it did where this change left `commit` (their merge
  * base): a change that grows a file and its count together would pass otherwise. Public CI runs it for every change,
- * with plain Node (it imports only Node's own modules).
+ * with plain Node (it imports only Node's own modules), and `fast-test`'s lint step runs it against the commit the
+ * branch left `main` at, since maintainers merge into `main` without a pull request.
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -109,15 +110,42 @@ export function raised(before: Baseline, now: Baseline): Problem[] {
   return out;
 }
 
-/** The list as it was where HEAD left `commit`, or null when git can't say (no such commit, no list there). */
+/**
+ * `text` read as a list, or an error naming `where`. Every count must be a whole number of lines: a count that isn't
+ * one (a string, a fraction, null) would compare false with every size and so let its file grow without limit.
+ */
+export function parseBaseline(text: string, where: string): Baseline {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch (err) {
+    throw new Error(`${where} is not JSON: ${(err as Error).message}`);
+  }
+  if (typeof value !== 'object' || value === null || Array.isArray(value))
+    throw new Error(`${where} must be an object of paths and line counts`);
+  for (const [path, lines] of Object.entries(value))
+    if (!Number.isSafeInteger(lines) || (lines as number) < 0)
+      throw new Error(
+        `${where} gives ${path} ${JSON.stringify(lines)}; a count must be a whole number of lines`,
+      );
+  return value as Baseline;
+}
+
+/**
+ * The list as it was where HEAD left `commit`, or null when git can't say (no such commit, or no list there yet). A
+ * list that is there but malformed throws: it can't be compared with.
+ */
 export function baselineAt(commit: string, root = ROOT): Baseline | null {
   const git = (args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: 'pipe' });
+  let text: string;
+  let base: string;
   try {
-    const base = git(['merge-base', commit, 'HEAD']).trim();
-    return JSON.parse(git(['show', `${base}:scripts/file-size/baseline.json`])) as Baseline;
+    base = git(['merge-base', commit, 'HEAD']).trim();
+    text = git(['show', `${base}:scripts/file-size/baseline.json`]);
   } catch {
     return null;
   }
+  return parseBaseline(text, `scripts/file-size/baseline.json at ${base.slice(0, 12)}`);
 }
 
 /** A starting list: every checked file over the limit, as it is now. */
@@ -169,12 +197,20 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     writeFileSync(BASELINE, `${JSON.stringify(snapshot(sizes), null, 2)}\n`);
     process.exit(0);
   }
-  const baseline = JSON.parse(readFileSync(BASELINE, 'utf8')) as Baseline;
+  let baseline: Baseline;
+  let before: Baseline | null = null;
+  const against = process.argv[process.argv.indexOf('--against') + 1];
+  const comparing = process.argv.includes('--against') && Boolean(against);
+  try {
+    baseline = parseBaseline(readFileSync(BASELINE, 'utf8'), 'scripts/file-size/baseline.json');
+    if (comparing) before = baselineAt(against as string);
+  } catch (err) {
+    console.error(`file-sizes: ${(err as Error).message}`);
+    process.exit(1);
+  }
   const { problems, shrunk } = check(sizes, baseline);
   for (const p of problems) console.error(`file-sizes: ${describe(p)}`);
-  const against = process.argv[process.argv.indexOf('--against') + 1];
-  if (process.argv.includes('--against') && against) {
-    const before = baselineAt(against);
+  if (comparing) {
     if (before === null)
       console.error(`file-sizes: no list to compare with at ${against}; only the sizes checked`);
     for (const r of before ? raised(before, baseline) : []) {
