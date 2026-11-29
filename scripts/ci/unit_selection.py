@@ -43,7 +43,8 @@ def classify(changes):
             return full('A changed path is not understood.', **facts)
         if status not in ('A', 'M'):
             return full('Deleted, renamed or unusual files need the complete suite.', **facts)
-        if path.startswith('docs/') and path.endswith('.md'):
+        # The changelog is built into the web app and the runtime, and their tests read it.
+        if path.startswith('docs/') and path.endswith('.md') and path != 'docs/changelog.md':
             continue
         if path in ('README.md', 'LICENSE'):
             continue

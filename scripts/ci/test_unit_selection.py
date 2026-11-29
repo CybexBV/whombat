@@ -38,6 +38,7 @@ class Policy(unittest.TestCase):
         self.assertEqual(selection.classify([('M', 'docs/github.md'), ('M', 'README.md')])['mode'],
                          'documentation')
         self.assertEqual(selection.classify([('M', 'docs/design-handoff/design/mock.dc.html')])['mode'], 'full')
+        self.assertEqual(selection.classify([('M', 'docs/changelog.md')])['mode'], 'full')
 
     def test_non_pr_and_explicit_full_never_consult_git(self):
         with patch.object(selection, 'git', side_effect=AssertionError('No comparison needed')):
