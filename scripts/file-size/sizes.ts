@@ -6,6 +6,10 @@
  *
  * `pnpm lint` runs it. `pnpm file-sizes --write` lowers the counts of listed files that shrank and drops the ones now
  * under the limit; it never raises a count or adds a file, so it refuses while a file is too big.
+ *
+ * `--against <commit>` also refuses a list that allows more than it did where this change left `commit` (their merge
+ * base): a change that grows a file and its count together would pass otherwise. Public CI runs it for every change,
+ * with plain Node (it imports only Node's own modules).
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -94,6 +98,28 @@ export function lowered(sizes: ReadonlyMap<string, number>, baseline: Baseline):
   return next;
 }
 
+/** Entries of `now` that allow more than `before` did: a higher count, or a file `before` didn't list. */
+export function raised(before: Baseline, now: Baseline): Problem[] {
+  const out: Problem[] = [];
+  for (const path of Object.keys(now).sort()) {
+    const was = before[path];
+    if (was === undefined || (now[path] as number) > was)
+      out.push({ path, lines: now[path] as number, recorded: was ?? null });
+  }
+  return out;
+}
+
+/** The list as it was where HEAD left `commit`, or null when git can't say (no such commit, no list there). */
+export function baselineAt(commit: string, root = ROOT): Baseline | null {
+  const git = (args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: 'pipe' });
+  try {
+    const base = git(['merge-base', commit, 'HEAD']).trim();
+    return JSON.parse(git(['show', `${base}:scripts/file-size/baseline.json`])) as Baseline;
+  } catch {
+    return null;
+  }
+}
+
 /** A starting list: every checked file over the limit, as it is now. */
 export function snapshot(sizes: ReadonlyMap<string, number>): Baseline {
   const next: Baseline = {};
@@ -146,6 +172,20 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const baseline = JSON.parse(readFileSync(BASELINE, 'utf8')) as Baseline;
   const { problems, shrunk } = check(sizes, baseline);
   for (const p of problems) console.error(`file-sizes: ${describe(p)}`);
+  const against = process.argv[process.argv.indexOf('--against') + 1];
+  if (process.argv.includes('--against') && against) {
+    const before = baselineAt(against);
+    if (before === null)
+      console.error(`file-sizes: no list to compare with at ${against}; only the sizes checked`);
+    for (const r of before ? raised(before, baseline) : []) {
+      console.error(
+        r.recorded === null
+          ? `file-sizes: baseline.json newly allows ${r.path} ${r.lines} lines; split the file instead`
+          : `file-sizes: baseline.json raises ${r.path} from ${r.recorded} to ${r.lines} lines; split the file instead`,
+      );
+      problems.push(r);
+    }
+  }
   if (problems.length) {
     console.error(
       'file-sizes: big code files may only shrink (scripts/file-size/sizes.ts, docs/decisions/tidy-split.md)',

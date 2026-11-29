@@ -344,7 +344,7 @@ decision gets a row in the section it belongs to.
 | DOC-01…DOC-12 | The docs describe the present: one architecture page per area, one short row each here, history archived. (`docs.md`) |
 | RDM-01…RDM-06 | The README is the public front door; developers get `docs/development.md`. (`public-readme.md`) |
 | DID-01…DID-04 | Decision ids stay findable: one file defines each id, and ids cited in code are in the docs. (`decision-ids.md`) |
-| TSF-01…TSF-07 | Big code files may only shrink: no code file passes 1,500 lines unless listed. (`tidy-split.md`) |
+| TSF-01…TSF-08 | Big code files may only shrink: no code file passes 1,500 lines unless listed. (`tidy-split.md`) |
 | TCI-01…TCI-07 | `pnpm check` fits 16 GB; CI runs the tests a change can break, and a change of words only the text checks. (`tidy-ci.md`) |
 | TDC-01…TDC-05 | Unused tables wait for one planned drop; CI checks the hosts service as shipped; `WHOMBAT_EDITION` stays for development. (`tidy-dead-code.md`) |
 | BDT-01…BDT-04 | Each release artifact is built once, and independent preparation overlaps. (`build-deployment-speed.md`) |
