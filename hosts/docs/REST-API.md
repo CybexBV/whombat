@@ -555,12 +555,10 @@ Server-Sent Events. Each event is `id: <n>`, `event: <name>`,
   replays the missed events from a buffer of 4096. When the id is older
   than the buffer (or from a previous hub run) it sends `resync` with `{}`
   instead: refetch everything.
-- The stream ends when the session is signed out or expired, or the token
-  deleted (checked every 20 seconds), and when the client falls 512 events
-  behind (reconnect with `Last-Event-ID`). A user has at most 16 streams;
-  a new one closes the oldest. A stream keeps the role it was opened with;
-  changing the user's role, signing the user out or deleting the account
-  ([Users](#users)) ends their streams at once.
+- The stream ends when the service token is replaced (checked every 20
+  seconds), and when the client falls 512 events behind (reconnect with
+  `Last-Event-ID`). An actor has at most 16 streams; a new one closes the
+  oldest. A stream keeps the role it was opened with.
 
 | Event | Sent to | Data |
 |---|---|---|
@@ -634,7 +632,7 @@ the hub approves it when the agent asks.
 `control` and `name` are `null` when not given. Errors: 400
 `invalid_control`, `invalid_name`, `invalid_group`, `bad_request`.
 
-Headless, the command fetches from the agent listener with its key pinned
+The command fetches from the agent listener with its key pinned
 (` curl -fsSL --insecure --pinnedpubkey 'sha256//…' https://<agents
 address>:8443/install.sh | sudo sh -s -- --token …`) and the answer adds
 `install_url` and `tls_pin`; 503 `no_agent_url` when the hub does not know
@@ -887,8 +885,8 @@ errors as above.
 
 - Offer the subprotocols `rackoon.console.v1` and `rackoon.token.<token>`
   (`new WebSocket(url, ["rackoon.console.v1", "rackoon.token." + token])`);
-  the hub answers with `rackoon.console.v1`. Send an allowed `Origin` and
-  the cookie of the session that created the console.
+  the hub answers with `rackoon.console.v1`. Send the service token and
+  the actor that created the console (`docs/WHOMBAT.md` §5).
 - Refusals before the upgrade are problem+json: 403 `insecure_transport`,
   403 `bad_origin`, 400 `subprotocol`, 403 `invalid_token` (wrong token,
   other user or session), 403 `token_used`, 403 `token_expired`, and the
@@ -906,8 +904,8 @@ errors as above.
 | hub → browser | `{"type":"status","state":"connected","protocol","resolution"}` after opening; `{"type":"error","code","message"}` then close when the agent cannot open it (`agent_error`, `session_limit`, `audit_unavailable` or the agent's code); `{"type":"closed","reason"}` before the hub closes |
 
 Close reasons: `idle_timeout` (15 minutes without `activity`), `max_age` (8
-hours), `revoked` (signed out, password changed, role lowered, server
-deleted, ended with `DELETE /console-sessions/{sid}`), `remote_control_disabled`,
+hours), `revoked` (the service token replaced, the server
+deleted, the hub stopping, ended with `DELETE /console-sessions/{sid}`), `remote_control_disabled`,
 `agent_disconnected`, `guest_stopped`, `switched`, `ended` (the agent ended
 the stream, e.g. the shell exited). The hub re-checks live sessions every 2
 seconds. Bandwidth is capped at 4 MiB/s to the agent and 32 MiB/s to the
@@ -1947,10 +1945,9 @@ run on the server once; `detail` is the reason), 409 `nothing_to_update`,
 `agent.certificate_renewed`, `agent.machine_id_mismatch`,
 `alert.acknowledged`, `alert.unacknowledged`, `server.watch_changed`,
 `maintenance.created`, `maintenance.deleted`, `check.created`, `check.updated`, `check.deleted`,
-`hub.backup_downloaded`, `audit.exported`. A database from the time the hub
-had its own sign-in, tokens, notification channels and assistant also
-holds their `auth.*`, `token.*`, `notification.*` and `assistant.*`
-records.
+`hub.backup_downloaded`, `audit.exported`. A database the hub has kept for a long
+time may also hold `auth.*`, `token.*`, `notification.*` and `assistant.*`
+records, of routes the hub no longer has.
 
 **`GET /audit/export?server=&event=`**: every matching record as CSV
 (attachment `rackoon-audit-YYYYMMDD-HHMMSS.csv`) with the columns `id`,
