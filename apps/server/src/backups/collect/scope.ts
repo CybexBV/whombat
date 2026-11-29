@@ -346,6 +346,10 @@ export function principalEntry(r: PrincipalRow): BackupDirectoryEntry {
       email: (r.email ?? `${r.handle}@example.com`).toLowerCase(),
       name: r.name.slice(0, 200),
       handle: r.handle,
+      // A member keeps what they could do; their devices never travel, so a restore brings them back removed.
+      member: r.memberAccess
+        ? { access: r.memberAccess, removedAt: r.memberRemovedAt ? r.memberRemovedAt.toISOString() : null }
+        : null,
     };
   if (r.system)
     return { type: 'system', id: r.id, system: r.system, name: r.name.slice(0, 200), handle: r.handle };
