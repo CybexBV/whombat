@@ -696,7 +696,10 @@ describe('The Inbox lists what only the person can move forward (inbox.md)', () 
     // Put off till tomorrow, it is still read, in Later.
     const until = new Date(t.services.clock().getTime() + 20 * 3600_000).toISOString();
     await t.commit(IDS.mara, snoozeNeedsYou, { ref: { kind: 'question', id: other }, until });
-    expect((await list()).find((i) => i.ref.id === other)).toMatchObject({ group: 'quiet', state: 'snoozed' });
+    expect((await list()).find((i) => i.ref.id === other)).toMatchObject({
+      group: 'quiet',
+      state: 'snoozed',
+    });
     for (const root of [other, busy])
       await t.commit(IDS.mara, sendMessage, { conversationId: mine.dmId, text: 'Later', threadRootId: root });
   });
@@ -875,7 +878,10 @@ describe('The Inbox lists what only the person can move forward (inbox.md)', () 
       await t.services.db.delete(thingCauses).where(eq(thingCauses.thingId, thing));
       await t.services.db.delete(quietWindows).where(eq(quietWindows.thingId, thing));
       await t.services.db.delete(noticeQuiets).where(eq(noticeQuiets.thingId, thing));
-      await t.services.db.update(catalogConnections).set({ glance: null }).where(eq(catalogConnections.id, ha));
+      await t.services.db
+        .update(catalogConnections)
+        .set({ glance: null })
+        .where(eq(catalogConnections.id, ha));
     }
   });
 

@@ -491,7 +491,8 @@ export async function connectionNoticeRef(
     .where(eq(catalogConnections.id, connectionId));
   if (!row) return null;
   // On 1Password's connection the only card with this ref is the guard's question.
-  if (row.catalogId === ONEPASSWORD_CATALOG_ID) return onePasswordRefLine(`${row.id}:removals`)?.notice ?? null;
+  if (row.catalogId === ONEPASSWORD_CATALOG_ID)
+    return onePasswordRefLine(`${row.id}:removals`)?.notice ?? null;
   if (row.status === 'needs_reauth') return { check: 'conn.signin' };
   const book = await quietBook(services.db, [viewer.burrowId]);
   const v = connectionVerdict(row, book.of(thingId('connection', row.id)), now);

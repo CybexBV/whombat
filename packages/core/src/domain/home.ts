@@ -263,7 +263,8 @@ function plainLine(line: string): string {
 }
 
 /** A short form whose dot ends no sentence (“e.g. Tuesday”, “bijv. dinsdag”), in English and Dutch. */
-const ABBREVIATION = /(?:^|[\s(])(?:e\.g|i\.e|etc|vs|ca|incl|excl|nr|bijv|bv|b\.v|o\.a|d\.w\.z|m\.a\.w|resp)\.$/i;
+const ABBREVIATION =
+  /(?:^|[\s(])(?:e\.g|i\.e|etc|vs|ca|incl|excl|nr|bijv|bv|b\.v|o\.a|d\.w\.z|m\.a\.w|resp)\.$/i;
 
 /**
  * A line's sentences: cut after “.”, “!”, “?” or “…” and a space, but not after a short form, nor before words that

@@ -1224,7 +1224,8 @@ export const AheadReportInput = z
   // A quiet check may still start, update or close a thing kept an eye on.
   .refine(
     (v) =>
-      v.found || (!v.kind && !v.extraKinds?.length && !v.title && !v.text && !v.sources && !v.action && !v.due),
+      v.found ||
+      (!v.kind && !v.extraKinds?.length && !v.title && !v.text && !v.sources && !v.action && !v.due),
     {
       message: 'Nothing found says nothing more (other than an optional note or matter).',
       path: ['found'],

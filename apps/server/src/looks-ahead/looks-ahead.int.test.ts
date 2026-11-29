@@ -920,7 +920,10 @@ describe('Looks ahead (looks-ahead.md)', () => {
     const picked = look.event.triage?.mails.findIndex((m) => m.messageId === 'msg_party_rsvp') ?? -1;
     expect(picked).toBeGreaterThanOrEqual(0);
     const triage = await inTurn(look.dispatchId ?? '');
-    await triage.client.callTool({ name: 'ahead_triage', arguments: { picks: [{ mail: `m${picked + 1}` }] } });
+    await triage.client.callTool({
+      name: 'ahead_triage',
+      arguments: { picks: [{ mail: `m${picked + 1}` }] },
+    });
     await triage.close();
     await t.services.db.update(dispatches).set({ state: 'done' }).where(eq(dispatches.trigger, 'ahead'));
     const id = (await watchAhead(t.services, TEST_BURROW_ID, ready)) ?? '';

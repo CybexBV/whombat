@@ -774,7 +774,8 @@ export const reportAhead = defineCommand({
     }
     // A told mail finding stays at least 48 hours from now, and one with a date (the report's own, else its matter's)
     // until that day is over; then it settles as an event's does.
-    const endAt = told && fromMail ? mailFindingEnd(findingDueEnd(report, about, timeZone, ctx.now), ctx.now) : null;
+    const endAt =
+      told && fromMail ? mailFindingEnd(findingDueEnd(report, about, timeZone, ctx.now), ctx.now) : null;
     await tx
       .update(aheadChecks)
       .set({

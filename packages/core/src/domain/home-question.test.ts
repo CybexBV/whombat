@@ -56,9 +56,7 @@ describe('questionTitle', () => {
     expect(questionTitle('Copy the photos, i.e. the ones from May?')).toBe(
       'Copy the photos, i.e. the ones from May?',
     );
-    expect(questionTitle('Wil je ook o.a. de foto’s? Of bv. alleen video’s?')).toBe(
-      'Of bv. alleen video’s?',
-    );
+    expect(questionTitle('Wil je ook o.a. de foto’s? Of bv. alleen video’s?')).toBe('Of bv. alleen video’s?');
     expect(questionTitle('Photos, videos etc. Shall I copy them all?')).toBe(
       'Photos, videos etc. Shall I copy them all?',
     );
@@ -72,7 +70,9 @@ describe('questionTitle', () => {
 describe('questionParts', () => {
   it('gives the question and, as the rest, what was said around it', () => {
     expect(
-      questionParts('Dentist, Tue 2 Dec at 14:30.\n\nShall I add it like this? A reminder comes the day before.'),
+      questionParts(
+        'Dentist, Tue 2 Dec at 14:30.\n\nShall I add it like this? A reminder comes the day before.',
+      ),
     ).toEqual({
       title: 'Shall I add it like this?',
       rest: 'Dentist, Tue 2 Dec at 14:30. A reminder comes the day before.',
