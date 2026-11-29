@@ -92,6 +92,8 @@ export abstract class TrustBase {
   verdictWaitMs = VERDICT_WAIT_MS;
   /** Wrong tries the database didn't take: they count toward the wait all the same, and are written when it works again. */
   protected uncounted: UncountedTry[] = [];
+  /** The last-seen write still running for each endpoint (`markSeen`). */
+  private readonly seenWrites = new Map<string, Promise<void>>();
   /**
    * New letters were asked for at the box (the runtime closes the sessions of devices nobody let in, so what held
    * their places before the person came holds none).
@@ -149,12 +151,7 @@ export abstract class TrustBase {
     if (endpoint.revokedAt) return { ...none, revoked: true };
     const [account] = await this.db.select().from(accounts).where(eq(accounts.id, endpoint.accountId));
     if (!account) return { ...none, revoked: true };
-    await dbWrite(this.db, (w) =>
-      w
-        .update(applianceEndpoints)
-        .set({ lastSeenAt: this.now(), ...(client ? { appBuild: client.build } : {}) })
-        .where(eq(applianceEndpoints.id, endpoint.id)),
-    );
+    this.markSeen(endpoint.id, this.now(), client?.build);
     return {
       peerId,
       publicKey,
@@ -165,6 +162,37 @@ export abstract class TrustBase {
       authzGeneration: account.authzGeneration,
       revoked: false,
     };
+  }
+
+  /**
+   * Keeps when an endpoint was last seen (and its app build) in the background: a backup's hold of writes can outlast
+   * the app's handshake timeout, and a session must not fail to open over a bookkeeping row. One endpoint's writes run
+   * in turn, so an older hello never overwrites a newer one; a write that fails is logged and dropped.
+   */
+  private markSeen(endpointId: string, at: Date, build: string | undefined): void {
+    const before = this.seenWrites.get(endpointId) ?? Promise.resolve();
+    const write = before
+      .then(() =>
+        dbWrite(this.db, (w) =>
+          w
+            .update(applianceEndpoints)
+            .set({ lastSeenAt: at, ...(build !== undefined ? { appBuild: build } : {}) })
+            .where(eq(applianceEndpoints.id, endpointId)),
+        ),
+      )
+      .then(
+        () => undefined,
+        (err: unknown) => this.services.log.warn({ err, endpointId }, 'could not keep when a device was last seen'),
+      )
+      .finally(() => {
+        if (this.seenWrites.get(endpointId) === write) this.seenWrites.delete(endpointId);
+      });
+    this.seenWrites.set(endpointId, write);
+  }
+
+  /** Resolves once every last-seen write asked for so far ended (tests, shutdown). */
+  async seenWritten(): Promise<void> {
+    while (this.seenWrites.size > 0) await Promise.all(this.seenWrites.values());
   }
 
   /**
