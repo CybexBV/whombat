@@ -25,6 +25,12 @@ import { hitSlopFor } from './touchTarget';
 export const ScreenStripContext = createContext<ReactNode>(null);
 
 /**
+ * True inside two pages side by side: they draw the strip once across both, under the status bar, so a screen there
+ * starts right under it and leaves the strip out (each page drew its own, and “Whombat updated” showed twice).
+ */
+export const StripAboveContext = createContext(false);
+
+/**
  * The tab a screen is the root of, given by the tab's layout, so its top row (`TabTop`, `ui/topRow.tsx`) has Places and
  * Search beside its title. Null on pages pushed over the tabs, which start with their back button.
  */
@@ -35,9 +41,10 @@ export function Screen({ children, style }: { children: ReactNode; style?: Style
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const strip = useContext(ScreenStripContext);
+  const above = useContext(StripAboveContext);
   return (
-    <View style={[{ flex: 1, backgroundColor: theme.colors.bg, paddingTop: insets.top }, style]}>
-      {strip}
+    <View style={[{ flex: 1, backgroundColor: theme.colors.bg, paddingTop: above ? 0 : insets.top }, style]}>
+      {above ? null : strip}
       {children}
     </View>
   );
