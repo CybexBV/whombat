@@ -173,7 +173,39 @@ function codeOnly(text: string): string {
  * A direct write: a receiver ending in `db` (`db`, `services.db`, `this.db`, `this.#db`, …) calling a write method, or
  * running raw SQL that isn't a plain read.
  */
-const DIRECT = /(?<![\w$#.])(?:[\w$#]+\s*\.\s*)*#?db\s*\.\s*(insert|update|delete|transaction|execute)\s*\(/g;
+/** A call's type arguments (`execute<Row>(…)`, `sql<{ n: number }[]>\`…\``), with two levels of `<…>` inside. */
+const TYPE_ARGS = String.raw`(?:\s*<(?:[^<>]|<(?:[^<>]|<[^<>]*>)*>)*>)?`;
+
+/** The write methods, with type arguments allowed before the call's `(`. */
+const WRITE_CALL = String.raw`\s*\.\s*(insert|update|delete|transaction|execute)${TYPE_ARGS}\s*\(`;
+
+const DIRECT = new RegExp(String.raw`(?<![\w$#.])(?:[\w$#]+\s*\.\s*)*#?db${WRITE_CALL}`, 'g');
+
+/**
+ * The raw postgres.js client's calls that may write: a tagged template, `begin`, `unsafe` or `reserve`, after the
+ * client's type arguments if any. `RAW` is the client as a member (`services.sql`, `deps.sql`, `this.services.sql`, …);
+ * a bare `sql` there is drizzle's template, which only builds a statement for a `db` call.
+ */
+const RAW_CALL = String.raw`${TYPE_ARGS}\s*(?:(\`)|\.\s*(begin|unsafe|reserve)\s*\()`;
+const RAW = new RegExp(String.raw`(?<![\w$#.])(?:[\w$#]+\s*\.\s*)+sql${RAW_CALL}`, 'g');
+
+/** A parameter typed as the raw client (`sql: Sql`): its calls write past the barrier as `services.sql`'s would. */
+const RAW_PARAM = /(?<![\w$#.])([\w$]+)\s*\??\s*:\s*Sql\s*(?=[,)=])/g;
+
+/**
+ * Files that may use the raw client in a way that may write, how many times, and why. None of them runs while a
+ * backup holds writes, and none writes rows next to files.
+ */
+const RAW_ALLOWED: Record<string, { count: number; why: string }> = {
+  'automations/engine/lock.ts': {
+    count: 1,
+    why: 'a session of its own that only takes and checks the engine’s advisory lock; it writes no rows',
+  },
+  'db/migrate.ts': {
+    count: 2,
+    why: 'the migrations and backfills, run when the server starts before anything else of it runs, or by a script',
+  },
+};
 
 /** A write that never waits for a hold. */
 const NOW = /(?<![\w$#.])dbWriteNow\s*\(/g;
@@ -221,6 +253,48 @@ function readsOnly(call: string): boolean {
   );
 }
 
+/** Where the tagged template whose opening backtick is at `open` ends (its closing backtick), past any `${…}`. */
+function closingTick(clean: string, open: number): number {
+  for (let i = open + 1; i < clean.length; i++) {
+    if (clean[i] === '`') return i;
+    if (clean[i] === '$' && clean[i + 1] === '{') {
+      let depth = 0;
+      for (i++; i < clean.length; i++) {
+        if (clean[i] === '{') depth++;
+        else if (clean[i] === '}' && --depth === 0) break;
+      }
+    }
+  }
+  return clean.length;
+}
+
+/** SQL text that only reads: it starts with `select` or `with` and names no statement that writes. */
+function plainRead(query: string): boolean {
+  return /^\s*(select|with)\b/i.test(query) && !/\b(insert|update|delete|merge|truncate)\b/i.test(query);
+}
+
+/**
+ * A raw client's call found at `m` that may write: a template that isn't a plain read, a transaction (`begin`) whose
+ * options don't say `read only`, an `unsafe` whose text isn't a plain read, any `reserve` (its session can run
+ * anything). Null for one that only reads.
+ */
+function rawAt(text: string, clean: string, m: RegExpMatchArray, via?: string): Found | null {
+  const at = m.index as number;
+  const line = clean.slice(0, at).split('\n').length;
+  const extra = via ? { via } : {};
+  const end = at + m[0].length;
+  if (m[1] === '`') {
+    const query = text.slice(end, closingTick(clean, end - 1));
+    return plainRead(query) ? null : { line, method: 'template', ...extra };
+  }
+  const method = m[2] as string;
+  const call = text.slice(end - 1, closingParen(clean, end - 1) + 1);
+  if (method === 'begin' && /^\(\s*['"`][^'"`]*\bread only\b/i.test(call)) return null;
+  if (method === 'unsafe' && /^\(\s*['"`]/.test(call) && plainRead(call.replace(/^\(\s*['"`]/, '')))
+    return null;
+  return { line, method, ...extra };
+}
+
 /** A write call found at `m`: its line, and for a transaction or raw SQL what the call itself says. */
 function writeAt(text: string, clean: string, m: RegExpMatchArray, via?: string): Found | null {
   const at = m.index as number;
@@ -255,24 +329,14 @@ function paramScope(clean: string, from: number): [number, number] | null {
     } else if (c === ';' && depth === 0) return null;
   }
   const params = i;
-  i++;
-  // A return type, then the body: `{` or `=>`.
+  i = skipSpace(clean, i + 1);
+  // A return type (an object type's `{` is no body), then the body: `{` or `=>`.
+  if (clean[i] === ':') i = skipSpace(clean, skipType(clean, i + 1));
   let arrow = false;
-  for (depth = 0; i < n; i++) {
-    const c = clean[i];
-    if (c === '=' && clean[i + 1] === '>') {
-      if (depth === 0) {
-        arrow = true;
-        i += 2;
-        break;
-      }
-      i++;
-    } else if (c === '(' || c === '[' || c === '<') depth++;
-    else if (c === ')' || c === ']' || c === '>') depth--;
-    else if (c === '{' && depth === 0) break;
-    else if ((c === ';' || c === ',') && depth === 0) return null;
-  }
-  while (arrow && i < n && /\s/.test(clean[i] as string)) i++;
+  if (clean.startsWith('=>', i)) {
+    arrow = true;
+    i = skipSpace(clean, i + 2);
+  } else if (clean[i] !== '{') return null;
   if (clean[i] === '{') {
     for (depth = 0; i < n; i++) {
       if (clean[i] === '{') depth++;
@@ -292,6 +356,59 @@ function paramScope(clean: string, from: number): [number, number] | null {
   return [params, i];
 }
 
+function skipSpace(clean: string, i: number): number {
+  while (i < clean.length && /\s/.test(clean[i] as string)) i++;
+  return i;
+}
+
+/** Past the bracketed group that opens at `i` (`(…)`, `[…]`, `{…}`, `<…>`). */
+function skipGroup(clean: string, i: number): number {
+  const stack: string[] = [];
+  const close: Record<string, string> = { '(': ')', '[': ']', '{': '}', '<': '>' };
+  for (; i < clean.length; i++) {
+    const c = clean[i] as string;
+    if (close[c]) stack.push(close[c]);
+    else if (c === stack.at(-1)) {
+      stack.pop();
+      if (!stack.length) return i + 1;
+    }
+  }
+  return clean.length;
+}
+
+/**
+ * Past a type annotation that starts at `i` (a return type): names with their type arguments and `[]`, object, tuple
+ * and parenthesized types, string literal types, joined by `|`, `&`, `.`, a function type's `=>` after its parameters,
+ * and words in a row (`keyof T`, `x is T`, `asserts x`). Stops at what can't continue a type: a body's `{`, `=>`, `;`.
+ */
+function skipType(clean: string, i: number): number {
+  const n = clean.length;
+  let afterParams = false;
+  for (;;) {
+    i = skipSpace(clean, i);
+    const c = clean[i] as string;
+    if (c === '|' || c === '&') i++;
+    else if (c === '{' || c === '(' || c === '[') {
+      afterParams = c === '(';
+      i = skipSpace(clean, skipGroup(clean, i));
+      while (clean[i] === '[') i = skipSpace(clean, skipGroup(clean, i));
+      if (afterParams && clean.startsWith('=>', i)) i += 2;
+      else if (!/[|&]/.test(clean[i] ?? '')) return i;
+    } else if (c === "'" || c === '"' || c === '`') {
+      const end = clean.indexOf(c, i + 1);
+      i = skipSpace(clean, end === -1 ? n : end + 1);
+      if (!/[|&]/.test(clean[i] ?? '')) return i;
+    } else if (/[\w$]/.test(c)) {
+      while (i < n && /[\w$.]/.test(clean[i] as string)) i++;
+      i = skipSpace(clean, i);
+      if (clean[i] === '<') i = skipSpace(clean, skipGroup(clean, i));
+      while (clean[i] === '[') i = skipSpace(clean, skipGroup(clean, i));
+      // Another word, an operator or the end of the type.
+      if (!/[\w$|&]/.test(clean[i] ?? '')) return i;
+    } else return i;
+  }
+}
+
 /** Writes through a helper's parameter whose type lets the pool in (`tx: Tx | Db` … `tx.delete(t)`). */
 function poolParamWrites(text: string, clean: string): Found[] {
   const found: Found[] = [];
@@ -302,13 +419,33 @@ function poolParamWrites(text: string, clean: string): Found[] {
     const scope = paramScope(clean, (p.index as number) + p[0].length);
     if (!scope) continue;
     const body = clean.slice(0, scope[1]);
-    const use = new RegExp(
-      `(?<![\\w$#.])${name.replace(/\$/g, '\\$')}\\s*\\.\\s*(insert|update|delete|transaction|execute)\\s*\\(`,
-      'g',
-    );
+    const use = new RegExp(String.raw`(?<![\w$#.])${name.replace(/\$/g, '\\$')}${WRITE_CALL}`, 'g');
     use.lastIndex = scope[0];
     for (let m = use.exec(body); m; m = use.exec(body)) {
       const f = writeAt(text, clean, m, name);
+      if (f) found.push(f);
+    }
+  }
+  return found.sort((a, b) => a.line - b.line);
+}
+
+/** Raw client calls that may write: on the client as a member, and on a helper's parameter typed as the client. */
+function rawWrites(text: string): Found[] {
+  const clean = codeOnly(text);
+  const found: Found[] = [];
+  for (const m of clean.matchAll(RAW)) {
+    const f = rawAt(text, clean, m);
+    if (f) found.push(f);
+  }
+  for (const p of clean.matchAll(RAW_PARAM)) {
+    const name = p[1] as string;
+    const scope = paramScope(clean, (p.index as number) + p[0].length);
+    if (!scope) continue;
+    const use = new RegExp(String.raw`(?<![\w$#.])${name.replace(/\$/g, '\\$')}${RAW_CALL}`, 'g');
+    use.lastIndex = scope[0];
+    const body = clean.slice(0, scope[1]);
+    for (let m = use.exec(body); m; m = use.exec(body)) {
+      const f = rawAt(text, clean, m, name);
       if (f) found.push(f);
     }
   }
@@ -432,6 +569,95 @@ describe('writes outside the commit pipeline wait at the write barrier', () => {
     ]);
   });
 
+  it('sees typed calls: type arguments before the call’s parenthesis', () => {
+    const text = [
+      'await db.execute<{ id: string }>(sql`delete from t returning id`);',
+      'const [row] = await this.db.execute<Row>(sql`select id from t`);',
+      'await services.db.transaction<number>(async (tx) => tx.update(t).set({}));',
+      "await db.transaction<Map<string, Array<Row>>>((tx) => load(tx), { accessMode: 'read only' });",
+      'await db.execute<{ n: number }[]>(gone(t));',
+    ].join('\n');
+    expect(directWrites(text)).toEqual([
+      { line: 1, method: 'execute' },
+      { line: 3, method: 'transaction', readOnly: false },
+      { line: 4, method: 'transaction', readOnly: true },
+      { line: 5, method: 'execute' },
+    ]);
+    const helper = [
+      'async function prune(tx: Tx | Db) {',
+      '  await tx.execute<{ id: string }>(sql`delete from t`);',
+      '  await tx.execute<{ id: string }>(sql`select id from t`);',
+      '}',
+    ].join('\n');
+    expect(poolParamWrites(helper, codeOnly(helper)).map((f) => [f.line, f.method])).toEqual([
+      [2, 'execute'],
+    ]);
+  });
+
+  it('sees the raw client write past the barrier, and lets its plain reads through', () => {
+    const text = [
+      'await services.sql`update t set a = 1`;',
+      'const rows = await this.services.sql<{ n: number }[]>`select count(*)::int as n from t`;',
+      'await deps.sql.begin(async (tx) => tx`delete from t`);',
+      "await services.sql.begin('isolation level repeatable read read only', (tx) => read(tx));",
+      "await this.sql.unsafe('truncate t');",
+      "await pool.sql.unsafe('select 1');",
+      'const session = await services.sql.reserve();',
+      'await services.sql`select id from t for update`;',
+      'const q = sql`delete from t`; await db.execute(q);',
+      'await services.sql.end({ timeout: 5 });',
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: the source of a template literal, as a test input
+      'await services.sql`select ${f({ a: 1 })} from t`; await services.sql<Row[]>`insert into t values (1)`;',
+    ].join('\n');
+    expect(rawWrites(text).map((f) => [f.line, f.method])).toEqual([
+      [1, 'template'],
+      [3, 'begin'],
+      [5, 'unsafe'],
+      [7, 'reserve'],
+      [8, 'template'],
+      [11, 'template'],
+    ]);
+    const helper = [
+      'export async function takeLock(sql: Sql): Promise<Session | null> {',
+      '  const reserved = await sql.reserve();',
+      '  await sql`select pg_try_advisory_lock(1)`;',
+      '  await sql<{ n: number }[]>`delete from t`;',
+      '}',
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: the source of a template literal, as a test input
+      'function build(id: string) { return sql`update t set a = ${id}`; }',
+    ].join('\n');
+    expect(rawWrites(helper).map((f) => [f.line, f.via, f.method])).toEqual([
+      [2, 'sql', 'reserve'],
+      [4, 'sql', 'template'],
+    ]);
+  });
+
+  it('finds a helper’s body past a return type, an inline object type too', () => {
+    const text = [
+      'async function a(tx: Tx | Db): Promise<{ ok: boolean }> {',
+      '  await tx.delete(t);',
+      '}',
+      'function b(tx: Db): { ok: boolean } {',
+      '  tx.update(t);',
+      '  return { ok: true };',
+      '}',
+      'const c = (tx: Db): { n: number }[] => tx.insert(t);',
+      "function d(tx: Db): 'a' | { b: [number, string] } | (() => void) {",
+      '  tx.execute(sql`delete from t`);',
+      '}',
+      'function e(tx: Db): tx is Db { return tx.delete(t); }',
+      'interface F { g(tx: Db): { ok: boolean }; }',
+      'function h(tx: Tx) { return tx.delete(t); }',
+    ].join('\n');
+    expect(poolParamWrites(text, codeOnly(text)).map((f) => [f.line, f.method])).toEqual([
+      [2, 'delete'],
+      [5, 'update'],
+      [8, 'insert'],
+      [10, 'execute'],
+      [12, 'delete'],
+    ]);
+  });
+
   it('tells a read-only transaction from one that may write', () => {
     const text = [
       'await db.transaction((tx) => load(tx));',
@@ -448,6 +674,7 @@ describe('writes outside the commit pipeline wait at the write barrier', () => {
     const offenders: string[] = [];
     const transactions = new Map<string, number>();
     const noWait = new Map<string, number>();
+    const raw = new Map<string, number>();
     for (const path of sources(SRC)) {
       const rel = relative(SRC, path);
       if (isTestSource(rel)) continue;
@@ -463,11 +690,17 @@ describe('writes outside the commit pipeline wait at the write barrier', () => {
             offenders.push(`${key}:${f.line} db.transaction(…) without { accessMode: 'read only' }`);
         } else offenders.push(`${key}:${f.line} db.${f.method}(…)`);
       }
+      for (const f of rawWrites(text)) {
+        if (RAW_ALLOWED[key]) raw.set(key, (raw.get(key) ?? 0) + 1);
+        else offenders.push(`${key}:${f.line} ${f.via ?? 'the raw client'}: ${f.method} that may write`);
+      }
     }
     // A new write outside the pipeline goes through `dbWrite(db, (w) => w.…)` (db/writes.ts).
     expect(offenders).toEqual([]);
     for (const [file, { count }] of Object.entries(READ_ONLY))
       expect([file, transactions.get(file) ?? 0]).toEqual([file, count]);
+    for (const [file, { count }] of Object.entries(RAW_ALLOWED))
+      expect([file, raw.get(file) ?? 0]).toEqual([file, count]);
     // A write that doesn't wait for a hold is listed, with its reason, like a direct one.
     const unlisted = [...noWait].filter(([file, count]) => count > 0 && !NO_WAIT[file]);
     expect(unlisted).toEqual([]);

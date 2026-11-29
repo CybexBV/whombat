@@ -355,8 +355,10 @@ async function outsidersTurnAhead(
   d: { runId: string | null },
   now: Date,
 ): Promise<{ trigger: string } | null> {
-  const [ahead] = await db.execute<{ id: string; trigger: string }>(
-    sql`${outsidersTurnsInFlight(sql`${d.runId}`, now)} order by outsider.claimed_at limit 1`,
+  // Wrapped in a select of its own so the statement shows it only reads (`db/writes-outside.test.ts`).
+  const [ahead] = await db.execute<{ trigger: string }>(
+    sql`select ahead.trigger from (${outsidersTurnsInFlight(sql`${d.runId}`, now)}
+      order by outsider.claimed_at limit 1) as ahead`,
   );
   return ahead ? { trigger: ahead.trigger } : null;
 }
