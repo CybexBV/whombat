@@ -751,7 +751,8 @@ Automations. Code finds it by kind
   message already posted. `MORE:` and `REPLIES:` end lines become “More detail” and quick replies on every posting path
   (core's `splitEndLines`), and an agent's question with quick replies asks (`agentPostAsks`) until it is answered or
   a week old. A schedule made in a reply turn puts its card on the reply, or posts it alone when the turn ends without
-  one ([dusty-replies.md](docs/decisions/dusty-replies.md)).
+  one; the runtime's sweep posts a card a stopped or failed turn left waiting
+  ([dusty-replies.md](docs/decisions/dusty-replies.md)).
   The runner logs each answer's shape, never its words (`reply.shape`); `apps/server/scripts/reply-shape.sql` gives
   a box's numbers per day. A direct Chat request ending without an answer after its
   work gets one same-session recovery with tools blocked and a 45-second deadline. Missing answers and failed final

@@ -11,7 +11,8 @@
  * - `complete` finishes the dispatch. A failure (crash) is retried once after a backoff; the second failure
  *   is final: live runs of the dispatch stop as failed and the agent posts a quiet error.
  * - `heartbeat` is runner liveness: it renews leases of the dispatches the runner still holds and lists the
- *   ones to stop. `sweep` requeues dispatches whose lease expired (runner gone) under the same retry rule.
+ *   ones to stop. `sweep` requeues dispatches whose lease expired (runner gone) under the same retry rule, and posts
+ *   the card of a schedule whose turn ended without it (stopped, failed, or the post after the end didn't happen).
  *   Each beat also carries what the runner found on the host (Claude Code / Codex ready or not,
  *   docs/decisions/agent-setup.md): `setupStatus` summarizes it for Settings and onboarding, and a queued
  *   dispatch no connected runner can run ends with the agent saying why (`sweepUnrunnable`).
@@ -45,7 +46,7 @@ import {
   type UnrunnableCause,
   unrunnableReply,
 } from '@whombat/core';
-import { and, asc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { forgetEndedTurnSecrets, forgetTurnSecrets } from '../agent-commands/secrets';
 import { slidTokenExpiry } from '../auth/agent-tokens';
@@ -205,6 +206,8 @@ interface RunnerInfo {
 }
 
 const LIVE = ['claimed', 'running'] as const;
+/** How far back the sweep looks for a schedule's card its ended turn never posted. */
+const ORPHAN_CARDS_WITHIN_MS = 24 * 3_600_000;
 const CLAIM_LOCK = 0x57484e52; // "WHNR": serializes claims so the in-flight invariant cannot race.
 
 /**
@@ -1359,7 +1362,42 @@ export class RunnerRuntime {
       this.services.log.warn({ err: String(err) }, 'could not interrupt orphaned activity'),
     );
     await reconcileLiveRuns(this.services);
+    await this.postOrphanedCards(now).catch((err) =>
+      this.services.log.warn({ err: String(err) }, 'could not post waiting schedule cards'),
+    );
     return swept + (await this.sweepUnrunnable());
+  }
+
+  /**
+   * The turns that ended with a schedule's card still waiting for them (stopped by the person, failed for good, or the
+   * server stopped before `finalize` posted it): their cards go out now, so no schedule runs without one in the room.
+   * Only a turn no runner still holds, so a reply on its way may still carry the card; only schedules of the last day,
+   * so nothing older turns up after an update.
+   */
+  private async postOrphanedCards(now: Date): Promise<void> {
+    const waiting = this.services.db
+      .select({ id: agentSchedules.createdByDispatchId })
+      .from(agentSchedules)
+      .where(
+        and(
+          isNull(agentSchedules.messageId),
+          gt(agentSchedules.createdAt, new Date(now.getTime() - ORPHAN_CARDS_WITHIN_MS)),
+          // One cancelled before anyone saw it needs no card.
+          or(ne(agentSchedules.status, 'ended'), ne(agentSchedules.endedReason, 'cancelled')),
+        ),
+      );
+    const ended = await this.services.db
+      .select()
+      .from(dispatches)
+      .where(
+        and(
+          inArray(dispatches.id, waiting),
+          inArray(dispatches.state, ['done', 'failed', 'cancelled']),
+          or(isNull(dispatches.leaseExpiresAt), lte(dispatches.leaseExpiresAt, now)),
+        ),
+      )
+      .limit(20);
+    for (const row of ended) await this.postWaitingCards(row);
   }
 
   /**
