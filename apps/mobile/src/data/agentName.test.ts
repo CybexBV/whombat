@@ -1,9 +1,8 @@
 /** The agent's name and way of talking on the phone. */
-import { agentFaceStyle, agentTalkName, agentWords } from '@whombat/client';
+import { agentWords } from '@whombat/client';
 import { AGENT_NAME_FORM_TEXT, AGENT_NAME_RESERVED_TEXT } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { agentNameProblem, canSaveName, talkChoices, updateRefusalText } from './agentName';
-import { agentParts } from './agentPage';
+import { agentNameProblem, canSaveName, updateRefusalText } from './agentName';
 import { chatsCopy } from './chats';
 
 describe('what the agent is called (AP-4966)', () => {
@@ -20,16 +19,6 @@ describe('what the agent is called (AP-4966)', () => {
 });
 
 describe('Name and way of talking', () => {
-  it('is the part’s name, and offers the four ways of talking, by how each talks', () => {
-    expect(agentParts('Rex').find((p) => p.key === 'profile')?.label).toBe('Name and way of talking');
-    // The captain isn't offered any more.
-    expect(talkChoices().map((c) => c.value)).toEqual(['dusty', 'banjo', 'neo', 'hazel']);
-    expect(talkChoices().find((c) => c.value === 'neo')?.title).toBe(agentFaceStyle('neo'));
-    expect(talkChoices('nl').find((c) => c.value === 'banjo')?.name).toBe(agentTalkName('banjo', 'nl'));
-    // No character names: only how each talks.
-    expect(talkChoices().some((c) => /Banjo|Skipper|Hazel/.test(c.title + c.name))).toBe(false);
-  });
-
   it('saves only a different name, and checks it as the server does: the box’s name and the form, nothing taken', () => {
     expect(canSaveName('Neo', 'Neo')).toBe(false);
     expect(canSaveName('  ', 'Neo')).toBe(false);

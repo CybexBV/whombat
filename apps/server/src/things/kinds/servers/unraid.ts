@@ -98,11 +98,6 @@ export async function unraidQuery(
   throw new ReadProblem('Unraid answered with an error.');
 }
 
-/** The hostname in Unraid's answer (`{ data: { info: { os: { hostname } } } }`), or null. */
-export function unraidHostnameOf(answer: unknown): string | null {
-  return hostnameIn(rec(rec(answer).data));
-}
-
 const hostnameIn = (data: Record<string, unknown>): string | null => {
   const name = rec(rec(rec(data.info).os)).hostname;
   return typeof name === 'string' && name.trim() ? name.trim().slice(0, 120) : null;

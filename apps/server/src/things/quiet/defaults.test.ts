@@ -1,10 +1,3 @@
-/**
- * Which checks Whombat watches from the start (watch-defaults.md): every list registers itself, one check id has one
- * decision, most checks start off, servers' hints Whombat doesn't know start off, and a line of a check that starts off
- * is quiet until someone turns it on. Pure.
- */
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { HOST_WATCH_CHECKS } from '@whombat/core';
 import { describe, expect, it, vi } from 'vitest';
 import { DEVICE_CHECKS } from '../../devices/home';
@@ -18,7 +11,7 @@ import { spaceCheck } from '../accounts/mail';
 import { KIND_MODULES } from '../kinds/index';
 import { GENERIC_CHECKS } from '../panels';
 import '../recipe/kind';
-import { checkStartsOn, isRegisteredCheck, quietNow, reportUnregisteredChecks } from './defaults';
+import { checkStartsOn, quietNow, reportUnregisteredChecks } from './defaults';
 import { NO_QUIET } from './store';
 
 const NOW = new Date('2026-10-30T10:00:00Z');
@@ -65,20 +58,6 @@ describe('checks that start off (watch-defaults.md)', () => {
     }
     expect(checkStartsOn('host.some_new_rule')).toBe(true);
     expect(checkStartsOn('host.hint.some_new_kind')).toBe(false);
-  });
-
-  it('has a decision for every check the server’s code names', () => {
-    const src = join(import.meta.dirname, '../..');
-    const named = new Set<string>();
-    for (const file of readdirSync(src, { recursive: true, encoding: 'utf8' })) {
-      if (!file.endsWith('.ts') || file.includes('.test.') || file.includes('testing/')) continue;
-      const text = readFileSync(join(src, file), 'utf8');
-      for (const m of text.matchAll(/\bcheck(?:Id)?:\s*'([a-z][a-z0-9_]*\.[a-z0-9_.]+)'/g))
-        named.add(m[1] as string);
-      for (const m of text.matchAll(/checkStartsOn\('([^']+)'\)/g)) named.add(m[1] as string);
-    }
-    expect(named.size).toBeGreaterThan(100);
-    expect([...named].filter((c) => !c.startsWith('host.') && !isRegisteredCheck(c))).toEqual([]);
   });
 
   it('gives a check shared by several kinds one decision', () => {

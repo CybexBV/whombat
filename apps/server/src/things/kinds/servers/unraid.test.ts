@@ -14,7 +14,6 @@ import {
   UNRAID_CHECKS,
   UNRAID_KIND,
   type UnraidSnapshot,
-  unraidHostnameOf,
   unraidNotices,
   unraidView,
 } from './unraid';
@@ -47,15 +46,6 @@ const snap = (more: Partial<UnraidSnapshot> = {}): UnraidSnapshot => ({
 afterEach(() => {
   http.queries = [];
   watched.server = null;
-});
-
-describe('Unraid’s own name', () => {
-  it('reads the hostname from the answer, else nothing', () => {
-    expect(unraidHostnameOf({ data: { info: { os: { hostname: 'BlackBox' } } } })).toBe('BlackBox');
-    expect(unraidHostnameOf({ data: { info: { os: { hostname: '  ' } } } })).toBeNull();
-    expect(unraidHostnameOf({ errors: [{ message: 'Forbidden resource' }] })).toBeNull();
-    expect(unraidHostnameOf(null)).toBeNull();
-  });
 });
 
 describe('reading Unraid', () => {

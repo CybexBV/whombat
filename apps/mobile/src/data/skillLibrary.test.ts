@@ -14,7 +14,7 @@ import { createClock } from '../lib/time';
 import { RESTORE_WATCH, restorableRoute } from '../navigation/persist';
 import { appScreenUrlForPath, LINKING_SCREENS } from '../navigation/routes';
 import { minutesAfterSeed } from '../test/world';
-import { removeConfirm, restoreConfirm, skillLibraryHere, skillRowLabel } from './skillLibrary';
+import { removeConfirm, restoreConfirm, skillRowLabel } from './skillLibrary';
 
 const NOW = Date.UTC(2026, 9, 24, 12, 0);
 const TZ = 'Europe/Amsterdam';
@@ -24,13 +24,6 @@ const byName = (library: SkillLibrary, name: string) => {
   if (!item) throw new Error(`no ${name}`);
   return item;
 };
-
-describe('where the phone shows the library (AP-2360, AP-4150, AP-4967)', () => {
-  it('needs the agent', () => {
-    expect(skillLibraryHere({ agent: true })).toBe(true);
-    expect(skillLibraryHere({ agent: false })).toBe(false);
-  });
-});
 
 describe('links and restored places (AP-2361, AP-4150, AP-4967)', () => {
   it('opens the agent’s skills from the web’s addresses, the old Agent part too (AP-5571)', () => {

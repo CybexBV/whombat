@@ -20,11 +20,6 @@ export function registerChecks(checks: readonly { check: string; startsOn: boole
   for (const c of checks) table.set(c.check, c.startsOn);
 }
 
-/** Whether a list registered this check (servers' checks are the contract's, not this table's). */
-export function isRegisteredCheck(check: string): boolean {
-  return table.has(check);
-}
-
 let onUnregistered: ((check: string) => void) | null = null;
 const reported = new Set<string>();
 

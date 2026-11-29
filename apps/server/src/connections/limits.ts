@@ -162,22 +162,6 @@ export function limitsSetProblems(limits: ToolLimits): Record<string, string> | 
   return Object.keys(problems).length ? problems : null;
 }
 
-/** The tighter of two limits on one argument (the person's within a device's own range). */
-export function narrower(a: ArgLimit | undefined, b: ArgLimit | undefined): ArgLimit | undefined {
-  if (!a) return b;
-  if (!b) return a;
-  const out: ArgLimit = {};
-  const min = [a.min, b.min].filter((n): n is number => n !== undefined);
-  const max = [a.max, b.max].filter((n): n is number => n !== undefined);
-  if (min.length) out.min = Math.max(...min);
-  if (max.length) out.max = Math.min(...max);
-  const step = a.step ?? b.step;
-  if (step !== undefined) out.step = step;
-  if (a.choices && b.choices) out.choices = a.choices.filter((c) => b.choices?.some((d) => d === c));
-  else if (a.choices ?? b.choices) out.choices = a.choices ?? b.choices;
-  return out;
-}
-
 /** How limits read in the log: “value 16–24 · mode Heating or Cooling”. */
 export function limitsSummary(limits: ToolLimits): string {
   return Object.entries(limits.args)

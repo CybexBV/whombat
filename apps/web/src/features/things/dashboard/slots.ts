@@ -70,16 +70,6 @@ export function stripLines<T extends Pick<ThingPageNotice, 'quiet' | 'nature' | 
   };
 }
 
-/** The strip's colour: the most serious line that isn't quiet (a strip of quiet lines only is plain). */
-export function stripTone(
-  items: readonly Pick<ThingPageNotice, 'tone' | 'quiet'>[],
-): ThingPageNotice['tone'] | 'quiet' {
-  const live = items.filter((n) => !n.quiet);
-  if (live.some((n) => n.tone === 'bad')) return 'bad';
-  if (live.some((n) => n.tone === 'warn')) return 'warn';
-  return live.length ? 'info' : 'quiet';
-}
-
 /** A shelf's least picture width and the gap between pictures: 8 posters in a row on a 1440 px page. */
 export const SHELF_MIN = 110;
 export const SHELF_GAP = 16;

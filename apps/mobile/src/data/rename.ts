@@ -43,11 +43,6 @@ export function thingRowMenu(name: string, locale?: string): NativeMenuSpec {
   );
 }
 
-/** A server page's ⋯: Rename first. */
-export function serverHeadMenu(locale?: string): NativeMenuSpec {
-  return plainMenu([[{ id: 'rename', title: renameCopy(locale).rename, icon: 'pencil' }]]);
-}
-
 export function parseThingRowPick(id: string): ThingRowPick | null {
   return id === 'open' || id === 'rename' ? id : null;
 }

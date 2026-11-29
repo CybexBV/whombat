@@ -16,14 +16,6 @@ import {
 } from '@whombat/client/skill-library';
 import { mobileTranslator } from '../i18n/translate';
 
-/**
- * Whether the phone shows the agent's skills (AP-2360, AP-4967, AP-5273): wherever the agent is known (every Whombat keeps
- * Hermes's skills, HE-52). Elsewhere the Skills screen says they are on the web.
- */
-export function skillLibraryHere(here: { agent: boolean }): boolean {
-  return here.agent;
-}
-
 /** The phone's words around the shared ones (`SKILL_LIBRARY_TEXT`). */
 export function skillsPhoneText(locale?: string) {
   const { t } = mobileTranslator(locale);
