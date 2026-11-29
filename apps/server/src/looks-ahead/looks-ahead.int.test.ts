@@ -828,6 +828,63 @@ describe('Looks ahead (looks-ahead.md)', () => {
     now = new Date('2026-12-13T15:00:00Z');
   });
 
+  it('reads every finding the person didn’t put off before it cuts the Inbox’s findings', async () => {
+    await t.services.db.delete(aheadChecks).where(eq(aheadChecks.burrowId, TEST_BURROW_ID));
+    const hour = 3600_000;
+    // More findings than the Inbox holds of them, the newest few put off till tomorrow.
+    const ids = Array.from({ length: 305 }, (_, i) => `ahc_many_${String(i).padStart(3, '0')}`);
+    await t.services.db.insert(aheadChecks).values(
+      ids.map((id, i) => ({
+        id,
+        burrowId: TEST_BURROW_ID,
+        agentId: mine.agentId,
+        personId: IDS.mara,
+        source: 'mail' as const,
+        stage: 'mail' as const,
+        eventKey: `mail:many:${id}`,
+        version: `v:${id}`,
+        summary: `Mail ${i}`,
+        location: '',
+        calendar: '',
+        startAt: now,
+        endAt: new Date(now.getTime() + 48 * hour),
+        event: {
+          start: now.toISOString(),
+          end: now.toISOString(),
+          description: '',
+          timeZone: 'UTC',
+          connectionId: 'con_none',
+          calendarId: '',
+          eventId: '',
+        },
+        state: 'told' as const,
+        kind: 'deadline' as const,
+        title: `Reply to mail ${i}`,
+        text: `Mail ${i} waits for an answer.`,
+        conversationId: mine.dmId,
+        threadRootId: `msg_many_${i}`,
+        startedAt: new Date(now.getTime() - (400 - i) * 60_000),
+        reportedAt: new Date(now.getTime() - (400 - i) * 60_000),
+      })),
+    );
+    const putOff = ids.slice(-5);
+    try {
+      for (const id of putOff)
+        await t.commit(IDS.mara, snoozeNeedsYou, {
+          ref: { kind: 'ahead', id },
+          until: new Date(now.getTime() + 20 * hour).toISOString(),
+        });
+      const listed = (
+        await looksAheadNeedsYou({ db: t.services.db, burrowId: TEST_BURROW_ID, personId: IDS.mara, now })
+      ).map((i) => i.ref.id);
+      // The cut takes only from what was put off: every finding still waiting is read.
+      expect(listed).toHaveLength(300);
+      expect(listed.filter((id) => putOff.includes(id))).toEqual([]);
+    } finally {
+      await t.services.db.delete(aheadChecks).where(eq(aheadChecks.burrowId, TEST_BURROW_ID));
+    }
+  });
+
   it('keeps a dated mail finding in the Inbox until its day is over; one without a date keeps 48 hours', async () => {
     await t.services.db.delete(aheadChecks).where(eq(aheadChecks.burrowId, TEST_BURROW_ID));
     await t.services.db.update(dispatches).set({ state: 'done' }).where(eq(dispatches.trigger, 'ahead'));

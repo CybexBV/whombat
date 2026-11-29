@@ -6,13 +6,13 @@
  */
 import { AHEAD_SOURCES_MAX, type NeedsYouItem } from '@whombat/core';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
-import { aheadChecks, aheadMatters, messages } from '../db/schema/index';
+import { aheadChecks, aheadMatters, messages, needsYouSnoozes } from '../db/schema/index';
+import { NEEDS_YOU_LIST_MAX } from '../home/needs-you-list';
 import { registerNeedsYouSource, type SourceCtx } from '../home/registry';
 import { iso } from '../lib/time';
 import { loadPrincipalRow } from '../read/principals';
 import { findingTitle } from './commands';
 
-const INBOX_LIMIT = 40;
 const clip = (text: string, max: number) =>
   text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
 
@@ -47,8 +47,15 @@ export async function looksAheadNeedsYou(ctx: SourceCtx): Promise<NeedsYouItem[]
         sql`not exists (select 1 from ${messages} m where m.id = ${aheadChecks.threadRootId})`,
       ),
     )
-    .orderBy(desc(aheadChecks.reportedAt), desc(aheadChecks.startedAt))
-    .limit(INBOX_LIMIT);
+    // What the person put off or settled comes last, so the cut only ever takes from those, as the Inbox's other
+    // sources do.
+    .orderBy(
+      sql`exists (select 1 from ${needsYouSnoozes} s where s.person_id = ${ctx.personId} and s.ref_kind = 'ahead'
+        and s.ref_id = ${aheadChecks.id} and (s.until is null or s.until > ${ctx.now.toISOString()}::timestamptz))`,
+      desc(aheadChecks.reportedAt),
+      desc(aheadChecks.startedAt),
+    )
+    .limit(NEEDS_YOU_LIST_MAX);
 
   if (!rows.length) return [];
 
