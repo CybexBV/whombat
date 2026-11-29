@@ -314,7 +314,7 @@
       "class": "expand",
       "readers": "0000_baseline",
       "writers": "0000_baseline",
-      "note": "Members and channels (docs/decisions/members-channels.md): a new table member_invites (the owner's one-time invitations, only the secret's hash), three nullable columns on principals (member_access, member_removed_at, invited_by_id), one nullable column on conversations (assistant_listens, a channel's setting) and two on dispatches (asked_by_id, and capped, false by default). The release before it reads and writes past them: it never makes a channel or a member, and its turns are uncapped."
+      "note": "Members and channels (docs/decisions/members-channels.md): a new table member_invites (the owner's one-time invitations, only the secret's hash), three nullable columns on principals (member_access, member_removed_at, invited_by_id), one nullable column on conversations (assistant_listens, a channel's setting) and two on dispatches (asked_by_id, and capped, false by default). The release before it reads and writes past them: it never makes a channel or a member, and its turns are uncapped. It would take a member's devices for the owner's, though, so this schema marks the first release that knows members, and a box invites and lets people join only while the release it would go back to recorded at least this schema in runtime_releases: on a box updated from that release nobody can be invited, and the next release opens it. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

@@ -1,7 +1,7 @@
 /**
- * Members of a shared Whombat (Whombat members-channels.md MC-01…MC-04): the owner's invitations, joining by one, and
- * the owner's Settings → People. Session-native ops (`members/ops.ts`); every change commits with a signed appliance
- * event that names ids and the access only.
+ * Members of a shared Whombat (docs/decisions/members-channels.md): the owner's invitations, joining by one, and the
+ * owner's Settings → People. Session-native ops (`members/ops.ts`); every change commits with a signed appliance event
+ * that names ids and the access only.
  *
  * - An invitation is a one-time secret (192 bits; only its sha256 is kept) in a link on the box's own page
  *   (`LocalLinkKind` `invite`, as a device link is), good for `INVITE_TTL_DAYS` and used once. Members and open
@@ -9,9 +9,12 @@
  * - Joining (`enroll.invite.accept`) makes, in one commit, a new account with a made-up address
  *   (`memberAccountEmail`), the person in the burrow with its own signing keys and the invitation's access, after the
  *   others, and enrolls the joining device (`via: 'invite'`); the owner's app hears `principal.created`.
- * - Removing a member revokes every device of theirs in the same commit (their sessions close as for any revocation),
- *   marks them removed and withdraws open invitations they made; their messages keep their name. Last-device
- *   protection is for the owner and doesn't apply. A removed member's keys stay refused.
+ * - Removing a member revokes every device of theirs in the same commit (their sessions close as for any revocation)
+ *   and marks them removed; their messages keep their name. Last-device protection is for the owner and doesn't apply.
+ *   A removed member's keys stay refused. Only the owner invites, so a member has no invitations of their own.
+ * - Inviting and joining wait while the release the box would go back to after a failed update doesn't know members
+ *   (`NewerAutomationsGate.membersReady`): that release takes every enrolled device for the owner's, so a member must
+ *   never exist on a database it may run on again. The schema's floors stay where they are, so going back still works.
  */
 import { randomBytes } from 'node:crypto';
 import { initialsOf, newId, toneFor, topics } from '@whombat/core';
@@ -65,6 +68,11 @@ export const INVITE_FAILURES_PER_HOUR = 10;
 const MEMBERS_LOCK = sql`select pg_advisory_xact_lock(hashtext('whombat/members'))`;
 /** The trust service's lock for revoking devices (`endpointsRevoke` holds it too). */
 const ENDPOINTS_LOCK = sql`select pg_advisory_xact_lock(hashtext('whombat/endpoints'))`;
+
+/** What the owner and an invited person are told while members wait for the next update. */
+export const MEMBERS_LATER = 'Inviting people comes with the next update of this Whombat.';
+
+const membersLater = () => trustError('conflict', MEMBERS_LATER, 'members_later');
 
 const ownerOnly = () =>
   new ApiError('not_allowed', 'Only the owner of this Whombat does this.', {
@@ -169,6 +177,7 @@ export class MembersService {
   /** `members.invite {name, access}`: a new invitation and its link; refused at `MEMBERS_MAX` or without a way in. */
   async invite(viewer: SessionPrincipal, input: { name: string; access: MemberAccess }) {
     const { account, endpoint, person } = await requireOwner(this.services, viewer);
+    if (!(await this.services.newerAutomations.membersReady())) throw membersLater();
     const now = this.now();
     const secret = randomBytes(24).toString('base64url');
     const link = this.trust.localLink('invite', secret);
@@ -305,8 +314,8 @@ export class MembersService {
   }
 
   /**
-   * `members.remove`: every device of the member revoked in this commit, the member marked removed, open invitations
-   * they made withdrawn. Their sessions close once it committed, as for any revocation.
+   * `members.remove`: every device of the member revoked in this commit and the member marked removed. Their sessions
+   * close once it committed, as for any revocation.
    */
   async remove(viewer: SessionPrincipal, input: { principalId: string }) {
     const { account, endpoint, person } = await requireOwner(this.services, viewer);
@@ -336,16 +345,6 @@ export class MembersService {
         await tx.delete(devices).where(eq(devices.accountId, row.accountId));
       }
       await tx.update(principals).set({ memberRemovedAt: now }).where(eq(principals.id, row.id));
-      await tx
-        .update(memberInvites)
-        .set({ withdrawnAt: now })
-        .where(
-          and(
-            eq(memberInvites.createdById, row.id),
-            isNull(memberInvites.usedAt),
-            isNull(memberInvites.withdrawnAt),
-          ),
-        );
       await appendApplianceEvent(tx, this.services.custody, {
         type: 'member.removed',
         actorAccountId: account.id,
@@ -440,17 +439,21 @@ export class MembersService {
     input: { secret: string; name: string; endpoint: { label: string; platform: EndpointPlatform } },
   ) {
     this.budget(identity.peerId);
-    const now = this.now();
     const probe = await this.findInvite(this.services.db, identity.peerId, input.secret, false);
     const { result: endpointId } = await this.services.pipeline.transact(probe.burrowId, async (session) => {
       const tx = session.tx;
+      // The members' lock first, then the invitation read and judged under it: what was open before the wait may have
+      // been used, withdrawn or run out by the time it is this one's turn.
+      await tx.execute(MEMBERS_LOCK);
       const row = await this.findInvite(tx, identity.peerId, input.secret, true);
       if (row.usedAt && row.usedByPrincipalId) {
         const again = await this.enrolledBy(tx, row.usedByPrincipalId, identity.peerId);
         if (again) return again;
       }
       this.refuseClosed(row, identity.peerId);
-      await tx.execute(MEMBERS_LOCK);
+      // An invitation made before the box went back to an older release waits too (it isn't a failed try).
+      if (!(await this.services.newerAutomations.membersReady())) throw membersLater();
+      const now = this.now();
       const accountId = newId('account');
       await tx.insert(accounts).values({
         id: accountId,
