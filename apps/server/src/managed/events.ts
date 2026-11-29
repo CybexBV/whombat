@@ -21,13 +21,14 @@
 import { randomBytes } from 'node:crypto';
 import { parseTopic, type RealtimeEvent } from '@whombat/core';
 import { and, asc, eq, gt, inArray, lte, max } from 'drizzle-orm';
+import { knowsChannels } from '../channels/view';
 import { canvases, conversations, principals, runs, sessionEvents } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
 import { isMemberRow } from '../members/session';
 import { loadPrincipalRow, type PrincipalRow } from '../read/principals';
 import type { BusFrame } from '../realtime/bus';
 import { fillFrame } from '../realtime/fill';
-import { authorizeTopic, memberMayReceive, personalize } from '../realtime/hub';
+import { aboutChannel, authorizeTopic, memberMayReceive, personalize } from '../realtime/hub';
 import type { Services } from '../services';
 
 export const EPHEMERAL_EVENTS: ReadonlySet<string> = new Set(['typing', 'presence']);
@@ -91,6 +92,8 @@ export interface LogEvent {
 export interface LogSubscriber {
   accountId: string;
   generation: number;
+  /** The session protocol minor of the subscriber's app: one from before channels gets nothing about one. */
+  protocolMinor?: number;
   send(event: LogEvent): void;
   /** The subscription fell too far behind and was dropped: answer `snapshot_required{overflow}`. */
   overflow(subscription: string, cursor: string): void;
@@ -264,6 +267,11 @@ export class SessionEventLog {
     if (
       isMemberRow(t.principal) &&
       !(await memberMayReceive(this.services, t.principal, row.topic, row.event))
+    )
+      return;
+    if (
+      !knowsChannels(sub.subscriber.protocolMinor) &&
+      (await aboutChannel(this.services, row.topic, row.event))
     )
       return;
     const event = await fillFrame(this.services.db, row.event, viewer);

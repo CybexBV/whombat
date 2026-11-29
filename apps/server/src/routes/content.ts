@@ -3,6 +3,7 @@ import { type AgentSetupStatus, api, auditCsvFileName } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { verifyBurrowChain } from '../audit/verify';
 import type { BurrowAccess } from '../auth/request';
+import { knowsChannels } from '../channels/view';
 import {
   markNotificationsRead,
   registerDevice,
@@ -136,7 +137,7 @@ export const contentRoutes = [
   }),
 
   /* Search ------------------------------------------------------------------------------------- */
-  route(api.search.query, async ({ access, auth, query, services }) =>
+  route(api.search.query, async ({ access, auth, query, services, protocolMinor }) =>
     search(
       services.db,
       access.principal,
@@ -144,6 +145,8 @@ export const contentRoutes = [
       // `after` / `before` are days in the viewer's zone (CT-180).
       {
         ...query,
+        // An app from before channels finds nothing in one: it couldn't open it.
+        ...(knowsChannels(protocolMinor) ? {} : { withoutChannels: true }),
         timeZone: auth.account?.preferences.timeZone ?? access.burrow.timeZone,
         ...(auth.account?.preferences.locale ? { locale: auth.account.preferences.locale } : {}),
         log: services.log,

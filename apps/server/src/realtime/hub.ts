@@ -6,8 +6,9 @@
  * devices of people on the Whombat get this far. For the owner, `burrow:` and `me:` topics are the caller's own; a
  * `conv:`, `run:` or `canvas:` topic needs its conversation, run or canvas to be one of the caller's burrow, re-checked
  * on every subscribe: every conversation is the owner's. A member the owner invited follows only their own `me:` topic
- * and the `conv:` topics of channels that aren't archived (Whombat members-channels.md MC-31), and only the events of
- * them that are about channels (`memberMayReceive`, checked again for each event as it is delivered).
+ * and the `conv:` topics of channels that aren't archived (docs/decisions/members-channels.md), and only the events of
+ * them that are about channels or their own account (`memberMayReceive`, checked again for each event as it is
+ * delivered). An owner's app from before channels gets nothing about one (`aboutChannel`).
  */
 import { parseTopic, type RealtimeEvent } from '@whombat/core';
 import { eq } from 'drizzle-orm';
@@ -118,9 +119,26 @@ function meEventConversation(event: RealtimeEvent): string | null {
 }
 
 /**
+ * Whether a `me:` event is about the member's own account: their own name and photo, and their own notifications (only
+ * a channel's message ever makes one for a member). Nothing of the owner's rooms or settings.
+ */
+function aboutOwnAccount(event: RealtimeEvent, memberId: string): boolean {
+  switch (event.type) {
+    case 'person.updated':
+      return event.person.id === memberId;
+    case 'notification.created':
+      return event.item.principalId === memberId && event.item.approval === null;
+    case 'notification.read':
+      return true;
+    default:
+      return false;
+  }
+}
+
+/**
  * Whether a member gets this event of a topic they follow, decided again as it is delivered: on a channel's `conv:`
- * topic the channel's own events while it is live; on their `me:` topic only what is about a channel (a channel's
- * archiving included, so their app drops it). Everything else is dropped before it is sent.
+ * topic the channel's own events while it is live; on their `me:` topic what is about a channel (a channel's archiving
+ * included, so their app drops it) and about their own account. Everything else is dropped before it is sent.
  */
 export async function memberMayReceive(
   services: Services,
@@ -133,6 +151,7 @@ export async function memberMayReceive(
   if (parsed.kind === 'conv')
     return MEMBER_CONV_EVENTS.has(event.type) && (await liveChannel(services, member.burrowId, parsed.id));
   if (parsed.kind !== 'me' || parsed.id !== member.id) return false;
+  if (aboutOwnAccount(event, member.id)) return true;
   const conversationId = meEventConversation(event);
   if (!conversationId) return false;
   if (event.type === 'channels.changed') {
@@ -143,4 +162,54 @@ export async function memberMayReceive(
     return !!row && row.burrowId === member.burrowId && row.kind === 'channel';
   }
   return liveChannel(services, member.burrowId, conversationId);
+}
+
+/** The conversation an event outside a `conv:` topic is about, when it names one. */
+function eventConversation(event: RealtimeEvent): string | null {
+  switch (event.type) {
+    case 'conversation.updated':
+      return event.conversation.id;
+    case 'message.created':
+    case 'message.updated':
+      return event.message.conversationId;
+    case 'message.deleted':
+    case 'conversation.notify':
+    case 'conversation.unread':
+    case 'conversation.handoffs':
+    case 'files.changed':
+    case 'chat.cleared':
+    case 'chat.settled':
+    case 'chat.thread_runtime':
+    case 'chat.placed':
+      return event.conversationId;
+    case 'notification.created': {
+      const link = event.item.link;
+      if (link.type === 'chat') return link.id;
+      if (link.type === 'message' && link.in.type === 'chat') return link.in.id;
+      return null;
+    }
+    default:
+      return null;
+  }
+}
+
+/**
+ * Whether an event is about a channel: one on a channel's `conv:` topic, a channel's own event, or one that names a
+ * channel. An owner's app from before channels gets none of them: its contracts don't know the kind.
+ */
+export async function aboutChannel(
+  services: Services,
+  topic: string,
+  event: RealtimeEvent,
+): Promise<boolean> {
+  if (event.type === 'channels.changed' || event.type === 'channel.settled') return true;
+  if (event.type === 'conversation.updated') return event.conversation.kind === 'channel';
+  const parsed = parseTopic(topic);
+  const conversationId = parsed?.kind === 'conv' ? parsed.id : eventConversation(event);
+  if (!conversationId) return false;
+  const [row] = await services.db
+    .select({ kind: conversations.kind })
+    .from(conversations)
+    .where(eq(conversations.id, conversationId));
+  return row?.kind === 'channel';
 }
