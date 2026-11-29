@@ -42,10 +42,6 @@ export function settleCopy(locale?: string) {
     /** After the time of a settled thread's first message still in its room (the one a link opens at, AP-6251). */
     mark: t('data.settle.mark'),
     showMore: t('data.settle.showMore'),
-    /** Profile → CHAT (AP-6156); when threads settle by themselves is `INBOX_WORDS.quietChoice`. */
-    chat: t('data.settle.chat'),
-    merged: t('data.settle.merged'),
-    mergedHint: t('data.settle.mergedHint'),
     note: (w: Pick<AgentWords, 'Name'>) => t('data.settle.note', { agent: w.Name }),
     /** TalkBack's hints. */
     settleHint: t('data.settle.settleHint'),

@@ -88,8 +88,6 @@ export function thingPageCopy(locale?: string) {
     review: t('thingPage.thingPageCopy.review'),
     undoAsked: t('thingPage.thingPageCopy.undoAsked'),
     undoDone: t('thingPage.thingPageCopy.undoDone'),
-    remove: t('thingPage.thingPageCopy.remove'),
-    removeHint: (title: string) => t('thingPage.thingPageCopy.removeHint', { title }),
     activityEmpty: (name: string) => t('thingPage.thingPageCopy.activityEmpty', { name }),
     activityFailed: t('thingPage.thingPageCopy.activityFailed'),
     cancel: t('thingPage.thingPageCopy.cancel'),

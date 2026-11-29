@@ -71,8 +71,6 @@ export function placesCopy(locale?: string) {
     title: t('places.title'),
     open: t('places.title'),
     close: t('places.close'),
-    servers: t('places.servers'),
-    connections: t('places.connections'),
   };
 }
 

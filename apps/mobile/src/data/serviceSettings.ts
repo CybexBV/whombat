@@ -25,7 +25,6 @@ export function settingsCopy(locale?: string) {
     putBack: t('data.serviceSettings.putBack'),
     putBackDone: t('data.serviceSettings.putBackDone'),
     now: t('data.serviceSettings.now'),
-    cancel: t('data.common.cancel'),
     /** What “Ask {assistant} instead” starts with (SST-09). */
     helpChoose: (setting: string, service: string) =>
       t('data.serviceSettings.helpChoose', { setting, service }),

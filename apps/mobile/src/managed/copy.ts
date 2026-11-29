@@ -188,7 +188,6 @@ export function managedCopy(locale?: string) {
       cardTip: t('claim.cardTip'),
       device: t('claim.device'),
       secret: t('claim.secret'),
-      paste: t('claim.paste'),
       malformed: t('claim.malformed'),
       termsAgree: t('claim.termsAgree'),
       termsLabel: t('claim.termsLabel'),
@@ -205,8 +204,6 @@ export function managedCopy(locale?: string) {
     },
     kit: {
       ...SHARED.kit,
-      download: t('copy.copy.kit.download'),
-      saveHint: t('copy.copy.kit.saveHint'),
     },
     pair: {
       ...SHARED.pair,
@@ -315,13 +312,10 @@ export function managedCopy(locale?: string) {
       runsOff: (name: string) => t('copy.copy.notifications.runsOff', { name }),
       liveUpdatesOff: t('copy.copy.notifications.liveUpdatesOff'),
       batteryMeta: t('copy.copy.notifications.batteryMeta'),
-      opening: t('copy.copy.notifications.opening'),
     },
     /** The parts' names are the shared `THIS_WHOMBAT_TEXT.parts` (this-whombat-sections-android.md AP-1252). */
     whombat: {
-      title: t('copy.copy.whombat.title'),
       switch: t('copy.copy.whombat.switch'),
-      signOut: t('copy.copy.whombat.signOut'),
     },
     /**
      * The BACKUP FILE section on This Whombat → Backups and the phone's own words on its screen (backup-file-android.md
@@ -329,7 +323,6 @@ export function managedCopy(locale?: string) {
      */
     backupFile: {
       title: t('copy.copy.backupFile.title'),
-      meta: t('copy.copy.backupFile.meta'),
       open: t('copy.copy.backupFile.open'),
       openHint: t('copy.copy.backupFile.openHint'),
       /** A Backup file screen restored on a Whombat without `backup.file`. */

@@ -165,7 +165,6 @@ export function permissionsText(agent: string, locale?: string | null) {
         ? tr.t('permissions.signInNone', { Name: N })
         : tr.tp('permissions.signInCount', n, { Name: N }),
     signInButton: tr.t('permissions.signInButton'),
-    network: tr.t('permissions.network'),
     keys: tr.t('permissions.keys'),
     keysLine: (word: PermissionWord) => tr.t('permissions.keysLine', { word: words[word] }),
     keysChange: tr.t('permissions.keysChange'),

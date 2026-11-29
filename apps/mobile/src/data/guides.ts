@@ -28,7 +28,6 @@ export function guideText(locale?: string) {
     chooseFile: t('data.guides.chooseFile'),
     fileTooBig: t('data.guides.fileTooBig'),
     fileUnreadable: t('data.guides.fileUnreadable'),
-    failed: t('data.guides.failed'),
   } as const;
 }
 

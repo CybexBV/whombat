@@ -11,8 +11,6 @@ import { mobileTranslator } from '../i18n/translate';
 export function servicesText(locale?: string) {
   const { t } = mobileTranslator(locale);
   return {
-    /** The part's tab. */
-    tab: t('data.activity.running'),
     title: t('data.services.title'),
     intro: (agent: string) => t('data.services.intro', { agent }),
     empty: (agent: string) => t('data.services.empty', { agent }),
