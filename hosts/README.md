@@ -47,7 +47,8 @@ make agents-unsigned  # dist/agent/whombat-agent-linux-{amd64,arm64}, self-updat
 make hub              # web/dist, signed static agents and dist/whombat-hosts with the UI embedded
 make test             # go vet + go test -race + web unit tests
 make lint-go          # gofmt
-make ci               # lint (gofmt, type check), tests and a full build
+make ci-headless      # what the pull request check runs: gofmt, the Go tests and the headless hub
+make ci               # lint (gofmt, type check), tests and a full build, the web UI's too
 make deb              # Debian packages of the agent (needs nfpm)
 ```
 

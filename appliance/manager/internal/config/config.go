@@ -64,16 +64,10 @@ type Config struct {
 		// CheckSec: channel check interval besides every TUF refresh (default 3600).
 		CheckSec int `json:"checkSec"`
 	} `json:"clients"`
-	// Licence: the signed appliance licence (LC-06, MG-34). Empty keysFile: the manager renews no licence (images
-	// before contracts 0.10.0; a prod image without a pinned key set is refused at build time, NX-38).
-	Licence struct {
-		// KeysFile is the pinned LicenceKeySet (/etc/whombat/licence-keys.json, from the image, LC-03).
-		KeysFile string `json:"keysFile"`
-		// StateFile is where {token, highWater} is kept (0600, atomic); default <dir of journalDir>/licence.json,
-		// i.e. /persist/manager/licence.json on the appliance.
-		StateFile string `json:"stateFile"`
-	} `json:"licence"`
-	LockUsers []string `json:"lockUsers"`
+	// Licence is never read: Whombat has no licence any more. An earlier image's manager.json may still name one, and
+	// this decoder refuses keys it doesn't know.
+	Licence   json.RawMessage `json:"licence,omitempty"`
+	LockUsers []string        `json:"lockUsers"`
 	// Metrics: how the box is doing (MG-63). Both default from journalDir, so the Nix module sets neither (an older
 	// known-good manager refuses fields it doesn't know): dir <dir of journalDir>/metrics (/persist/manager/metrics),
 	// persistDir the directory above that (/persist), whose disk is measured with its parts.
@@ -224,9 +218,6 @@ func Load(path string) (*Config, error) {
 	if c.Clients.Root != "" && (c.Clients.StateDir == "" || c.Clients.ChannelKeys == "") {
 		return nil, errors.New("manager config: clients.root needs clients.stateDir and clients.channelKeys")
 	}
-	if c.Licence.KeysFile != "" && c.Licence.StateFile == "" {
-		c.Licence.StateFile = filepath.Join(filepath.Dir(filepath.Clean(c.JournalDir)), "licence.json")
-	}
 	if c.Metrics.Dir == "" {
 		c.Metrics.Dir = filepath.Join(filepath.Dir(filepath.Clean(c.JournalDir)), "metrics")
 	}
@@ -267,7 +258,7 @@ func Load(path string) (*Config, error) {
 }
 
 // TailscaleWantFile is where the manager keeps Tailscale wanted on until its first sign-in (tailscale.Config.WantFile),
-// beside the journal like licence.json.
+// beside the journal.
 func (c *Config) TailscaleWantFile() string {
 	return filepath.Join(filepath.Dir(filepath.Clean(c.JournalDir)), "tailscale.json")
 }

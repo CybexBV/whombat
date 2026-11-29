@@ -3,8 +3,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { parseEnv } from 'node:util';
 import { defaultWhombatHome } from '@whombat/agent-runtime/host';
 import { DEFAULT_UPLOAD_MAX_BYTES, parseVaultSshPorts, UPLOAD_MAX_BYTES_CEILING } from '@whombat/core';
-import { DEFAULT_EDITION, EDITIONS, type Edition } from '@whombat/protocol';
-import { LICENCE_GRACE_S, LicenceKeySet } from '@whombat/protocol/licence';
+import { DEFAULT_EDITION, EDITIONS } from '@whombat/protocol';
 import { PASSKEY_ANDROID_ORIGINS } from '@whombat/protocol/session';
 import { z } from 'zod';
 import { mergeRerunProblem } from './automations/merge-rerun';
@@ -234,38 +233,12 @@ export const ConfigSchema = z
      */
     WHOMBAT_CLIENTS_FILE: z.string().optional(),
     /**
-     * The image's old edition switch (hermes-engine.md HE-58; contracts `Edition`, CT-1300), inert on a box since Whombat
-     * Link (whombat-link.md LNK-01): every box is the same, and Link's features follow Link's state. Read only where a
-     * box has no `device.json` (development, tests), as whether control registered it (`link/origin.ts`). Phase 2
-     * deletes it.
+     * Where a box has no `device.json` (development, tests), whether it plays a box control registered (`commercial`,
+     * the default) or one claimed on its own page (`community`): `link/origin.ts`. On a box the device file decides and
+     * this is not read. The name is the image's old edition switch (contracts `Edition`), kept because
+     * `WHOMBAT_EDITION=community pnpm dev` is how contributors run a box claimed on its own page.
      */
     WHOMBAT_EDITION: z.enum(EDITIONS).default(DEFAULT_EDITION),
-    /**
-     * The appliance licence (LC-06…LC-11), inert since Whombat Link (whombat-link.md LNK-04): the runtime runs without one
-     * whatever this says (`LicenceService.fromConfig`, `LicenceGate`). Kept so an older unit file still parses.
-     */
-    WHOMBAT_LICENCE: z.enum(['on', 'off']).optional(),
-    /**
-     * The licence public keys pinned in the image (LC-03; the NixOS module `whombat.licence.keys` installs
-     * `/etc/whombat/licence-keys.json`, 0444): a `LicenceKeySet {v: 1, env, keys}` file. Required while the licence is
-     * on (`serverIssues`, MR-55); never fetched over the network.
-     */
-    WHOMBAT_LICENCE_KEYS_FILE: z.string().optional(),
-    /**
-     * Dev/test key sets only (the key set's `env` is `local`, `dev` or `test`; refused otherwise, MR-60):
-     * the licence grace period in seconds instead of `LICENCE_GRACE_S` (30 days), so a harness can show a lapse.
-     */
-    WHOMBAT_LICENCE_GRACE_S: z.coerce.number().int().min(0).max(LICENCE_GRACE_S).optional(),
-    /**
-     * Dev/test key sets only (MR-60): seconds added to the local clock the licence sees (negative: a clock
-     * rolled back, positive: one run ahead), to exercise the high-water mark and the clock mark (LC-06, LC-07).
-     */
-    WHOMBAT_LICENCE_CLOCK_OFFSET_S: z.coerce
-      .number()
-      .int()
-      .min(-10 * 365 * 86_400)
-      .max(10 * 365 * 86_400)
-      .optional(),
     /**
      * Who runs provider sign-in CLIs and touches credential homes (managed-providers.md PV-12): `runner` (the
      * default: the runner's user owns every home, the server relays over the runner protocol) or `local` (this
@@ -489,8 +462,6 @@ export const ConfigSchema = z
   .transform((cfg) => ({
     ...cfg,
     DATABASE_URL: cfg.DATABASE_URL ?? DEV_DATABASE_URL,
-    // The licence is inert (LNK-04): off unless something still asks for it.
-    WHOMBAT_LICENCE: cfg.WHOMBAT_LICENCE ?? 'off',
     // A box's own page stands for the hosted app (`useBoxPageAsApp`, HE-S202, LNK-01); development and tests that
     // play a box control registered get the local hosted app.
     WHOMBAT_APP_URL:
@@ -672,25 +643,12 @@ export function productionIssues(_raw: Record<string, string>, cfg: Config): str
 
 /**
  * What the **server** needs beyond `loadConfig` (MR-45): a hosted app's origin, when one is named, must be HTTPS. No
- * box needs one any more (its own page stands for it, LNK-01), nor the licence's key set (inert, LNK-04). Checked when
+ * box needs one any more (its own page stands for it, LNK-01). Checked when
  * the server boots (`assertServer`), not in `loadConfig`, because the appliance's `whombat schema-check|migrate --env`
  * share this configuration and write no links.
  */
 export function serverIssues(cfg: Config): string[] {
   return appUrlIssues(cfg);
-}
-
-/** The image's old edition switch (HE-58), inert since Whombat Link (LNK-01): kept for phase 2 to delete. */
-export function editionOfConfig(cfg: Pick<Config, 'WHOMBAT_EDITION'>): Edition {
-  return cfg.WHOMBAT_EDITION;
-}
-
-/**
- * Whether the image's old switch says `community` (HE-58). Inert since Whombat Link (LNK-01): the runtime asks whether
- * control registered the box (`managed/link/origin.ts`) and Link's state instead. Kept for phase 2 to delete.
- */
-export function isCommunity(cfg: Pick<Config, 'WHOMBAT_EDITION'>): boolean {
-  return cfg.WHOMBAT_EDITION === 'community';
 }
 
 function appUrlIssues(cfg: Config): string[] {
@@ -705,57 +663,6 @@ function appUrlIssues(cfg: Config): string[] {
     issues.push(`${key}: must be an https:// origin (http:// only on a loopback address outside production)`);
   }
   return issues;
-}
-
-/** Key set environments whose appliances may take the licence's dev overrides (MR-60). */
-export const LICENCE_DEV_ENVS: ReadonlySet<string> = new Set(['local', 'dev', 'test']);
-
-/**
- * Reads the pinned licence key set (`WHOMBAT_LICENCE_KEYS_FILE`, LC-03): a `LicenceKeySet`, or the problem with it.
- * Also refuses the dev overrides (`WHOMBAT_LICENCE_GRACE_S`, `WHOMBAT_LICENCE_CLOCK_OFFSET_S`) for a key set that
- * isn't a dev or test one (MR-60).
- */
-export function readLicenceKeySet(
-  cfg: Pick<
-    Config,
-    'WHOMBAT_LICENCE_KEYS_FILE' | 'WHOMBAT_LICENCE_GRACE_S' | 'WHOMBAT_LICENCE_CLOCK_OFFSET_S'
-  >,
-): { ok: true; keySet: LicenceKeySet } | { ok: false; issues: string[] } {
-  const file = cfg.WHOMBAT_LICENCE_KEYS_FILE;
-  if (!file)
-    return {
-      ok: false,
-      issues: [
-        'WHOMBAT_LICENCE_KEYS_FILE: required while the licence is on: the licence key set pinned in the image, e.g. /etc/whombat/licence-keys.json',
-      ],
-    };
-  let raw: unknown;
-  try {
-    raw = JSON.parse(readFileSync(file, 'utf8'));
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    return {
-      ok: false,
-      issues: [`WHOMBAT_LICENCE_KEYS_FILE: cannot read ${file} (${code ?? 'not JSON'})`],
-    };
-  }
-  const parsed = LicenceKeySet.safeParse(raw);
-  if (!parsed.success)
-    return {
-      ok: false,
-      issues: [
-        `WHOMBAT_LICENCE_KEYS_FILE: ${file} is not a licence key set (${parsed.error.issues[0]?.message ?? 'invalid'})`,
-      ],
-    };
-  const issues: string[] = [];
-  if (!LICENCE_DEV_ENVS.has(parsed.data.env)) {
-    for (const key of ['WHOMBAT_LICENCE_GRACE_S', 'WHOMBAT_LICENCE_CLOCK_OFFSET_S'] as const)
-      if (cfg[key] !== undefined)
-        issues.push(
-          `${key}: only with a local, dev or test licence key set (this one is ${parsed.data.env})`,
-        );
-  }
-  return issues.length ? { ok: false, issues } : { ok: true, keySet: parsed.data };
 }
 
 /** Refuses to boot a server without what it needs (`serverIssues`), listing every problem. */

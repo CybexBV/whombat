@@ -98,9 +98,8 @@ account's own email. A box control registered before Link
 (Home among them; `device.json` names an appliance route other than `local`) keeps its claim through control,
 its reports to control and links to the hosted app; every other box is claimed on and linked to its own pages (its own
 address, else an HTTPS way such as its Tailscale name, else its address on the local network; no address at all while
-nobody can reach it, and loopback only in development), even where the image names a hosted app. The old edition switch and the licence are
-inert: `WHOMBAT_EDITION` is read only where there is no `device.json` (development, tests), and the licence gate never
-refuses.
+nobody can reach it, and loopback only in development), even where the image names a hosted app. Whombat has no licence. The old edition switch,
+`WHOMBAT_EDITION`, is read only where there is no `device.json` (development, tests).
 
 **Own address** (`managed/own-address/`, [own-address.md](docs/decisions/own-address.md)): while Link runs a box also serves
 its page at `<name>.whombat.app` (a box that hasn't moved yet at `<name>.box.whombat.app`, the old zone), with TLS ending on the box. The name is three random words, or one the person chose when they confirmed the box
@@ -191,10 +190,10 @@ a full set. The certificate watch judges every served host; Cloudflare's two cer
   each job runs on its own with a deadline, so a stuck one holds up nothing else). A drain holds back new turns, executions, automation steps and commands, never sessions or reads; a
   command waits up to 5 s for one to end (`lib/maintenance.ts`), because while an update waits for running work the
   manager drains only for the moment it asks whether the box is quiet (running work: turns, approved actions, automation
-  steps mid-call to GitHub, a tracker or a URL, session commands, writes); the server asks the manager's socket for host measurements, the hardware report and Wi-Fi. The
-  licence (`managed/licence.ts`) is inert: a token the manager still pushes is verified against keys pinned in the
-  image and kept for a rollback, but no state is shown and nothing is refused. Every box has its own Web Push key and
-  the person's own SMTP.
+  steps mid-call to GitHub, a tracker or a URL, session commands, writes); the server asks the manager's socket for host measurements, the hardware report and Wi-Fi.
+  There is no licence: the admin socket has no `POST /licence` (an older manager's push gets 404 and stops there),
+  `licence.status` answers none and `licence.refresh` is refused, for older apps that still ask. Every box has its own
+  Web Push key and the person's own SMTP.
 - **Ask before updating** (`managed/update-ask.ts`, [ask-before-updating.md](docs/decisions/ask-before-updating.md)):
   the manager keeps the owner's switch and holds every update it is offered until an owner approves that release
   (`appliance.update.ask`, `appliance.update.install`, both signed appliance events; the manager's `/v1/update/ask` and
@@ -433,7 +432,7 @@ release's commit carries the release's id as a tag.
 | `apps/mobile` | `@whombat/mobile` | The Android (and iOS) app: Expo/React Native with a native module for live activities and the home-screen status widget. |
 | `apps/widget` | `@whombat/widget` | The embeddable feedback widget and its embed tree. |
 | `packages/core` | `@whombat/core` | The contracts: domain types, Zod schemas for every operation and frame, the keys engine, approvals and automations logic, message parsing, formatters. Pure: no I/O. |
-| `packages/protocol`, `packages/secure-channel` | | The session protocol (frames, claim, tickets, licence) and the Noise XX channel it runs over. |
+| `packages/protocol`, `packages/secure-channel` | | The session protocol (frames, claim, tickets; the licence's shapes stay for older clients) and the Noise XX channel it runs over. |
 | `packages/control-contracts`, `packages/release` | | Control's API schemas; release tuples, manifests and update states. |
 | `packages/canvas-schema`, `packages/fixtures` | | The canvas document schema; the mock world shared by tests, the seed and the apps. |
 | `packages/client` | `@whombat/client` | The apps' session client and the reducers that apply realtime frames to the query cache. |
@@ -512,7 +511,7 @@ uses readable ids (`prn_dusty`, `prn_mara`, `cnv_pr482`). URLs use handles and s
 ```
 commit({burrowId, actorId, onBehalfOf?}, command, input)
   1. validate the input against the command's Zod schema
-  2. licence gate, then the keys engine: decide(actor, grants, requiredKey, scope)
+  2. the keys engine: decide(actor, grants, requiredKey, scope)
        deny  → a signed Blocked event, answer `blocked` with the key it needed
        ask   → a pending Approval and a signed Asks event, answer `pending_approval`
        allow → continue
@@ -2342,7 +2341,7 @@ structured `code` and `params` to alerts, banners and hints without modifying th
 - Node 24, pnpm 12, Postgres 17 on port 55432 and Mailpit (SMTP 51025, UI 58025); exact steps and the rules for
   shared services are in [docs/development.md](docs/development.md).
 - **`pnpm dev`** (`scripts/dev.ts`) runs the server, the runner and agent-net as one development box, with stand-ins
-  for what production gets from outside (`managed/dev-standins.ts`): no licence; the box's identity made at the first
+  for what production gets from outside (`managed/dev-standins.ts`): the box's identity made at the first
   start under `$WHOMBAT_HOME/identity/`; a stand-in manager on `$WHOMBAT_HOME/manager.sock` that pushes nothing (no
   relay); FakeGitHub; the scripted Hermes unless `WHOMBAT_HERMES_BIN` names a real one (`pnpm hermes:install`); and
   the boot migrating the database. It has no `device.json`, so `WHOMBAT_EDITION=community pnpm dev` plays a box claimed on

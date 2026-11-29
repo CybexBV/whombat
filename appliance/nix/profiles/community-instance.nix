@@ -1,6 +1,6 @@
-# The community edition (Whombat HE-24, HE-58…HE-64; NX-445): the same image without control, the relay, the licence or
-# remote help. Imported on top of appliance.nix and self-installed.nix (flake.nix `selfInstalledFor`), like the dev and
-# prod instance profiles; whombat.edition itself gates what goes in the modules (licence, support, provisioning,
+# The community edition (Whombat HE-24, HE-58…HE-64; NX-445): the same image without control, the relay or remote
+# help. Imported on top of appliance.nix and self-installed.nix (flake.nix `selfInstalledFor`), like the dev and
+# prod instance profiles; whombat.edition itself gates what goes in the modules (support, provisioning,
 # manager, runtime, network), so this file only says where the edition's trust comes from.
 #
 # - Its own TUF repository and client channel keys: manifest/community/ pins the root and the clients role's key of the
@@ -14,7 +14,7 @@
 #   exists (HE-62); the defaults name the address one would have, which answers nothing. The install test builds its
 #   release with the address of the repository it serves (`release/build community --updates-url`).
 # - No control: the box makes its own identity at first boot (provisioning `edition: community`), stays unclaimed until
-#   its owner claims it on its own page with the code on its screen (Whombat HE-59), and has no claim lease, licence,
+#   its owner claims it on its own page with the code on its screen (Whombat HE-59), and has no claim lease,
 #   status reports or remote help. No relay: clients come over the direct port, on the local network or Tailscale.
 # - Tailscale on (tailscaled runs, signed out, until the owner signs in; with their own login server if they name one,
 #   which the firewall lets tailscaled reach on the local network on any port, NX-445).

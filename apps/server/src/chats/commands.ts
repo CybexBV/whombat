@@ -95,8 +95,6 @@ export const startChat = defineCommand({
     /** Into the newest thread about `subject` when there is one (NYL-06). */
     reuseThread: z.boolean().optional(),
   }),
-  // The first message wakes Whombat: not while the licence is lapsed (LC-10).
-  licence: 'agentTurn',
   async apply(tx, ctx, input) {
     const { person, agent } = await ownAssistant(ctx);
     if (!input.text.trim()) throw badRequest('Say something first.');

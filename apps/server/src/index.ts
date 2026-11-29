@@ -31,7 +31,7 @@ import { onePasswordSyncFor } from './vault/onepassword/sync';
 import { voiceTypingFor } from './voice/service';
 
 loadDotEnv();
-// The server writes absolute links into the hosted UI (MR-45) and checks its licence: refuse to boot without them.
+// The server writes absolute links into the hosted UI (MR-45): refuse to boot without them.
 assertServer(loadConfig());
 // Development and tests: the content identity made at the first start and the manager's socket stood in, no relay
 // (hermes-engine.md HE-49). Production has both and is returned as it is.

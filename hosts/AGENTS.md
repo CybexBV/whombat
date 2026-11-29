@@ -20,7 +20,8 @@ and `go test ./...` for the Go side only).
 ## Building and testing
 
 - Tools come from mise (`mise install`). `make test` runs the Go and web unit tests (`go vet ./...` and `go test ./...`
-  for the Go side only); `make ci` is what the pull request check runs.
+  for the Go side only); `make ci-headless` is what the pull request check runs (no release carries `web/`), `make ci`
+  adds the web UI's checks and build.
 - Try changes with a local headless hub and the simulated fleet (README, Develop), on your own ports and a data
   directory you own.
 - A failing test runs once more before it counts as failing. Never skip or weaken a test to make it pass.

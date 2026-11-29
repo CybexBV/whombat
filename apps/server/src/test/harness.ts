@@ -22,17 +22,12 @@ import { logServerErrors, testLogger } from './log';
 /** The hosted UI origin the session runtime's suites get unless they set `WHOMBAT_APP_URL` themselves (MR-45). */
 export const TEST_APP_URL = 'https://app.whombat.test';
 
-/** The licence key set the session runtime's suites get (TEST; `managed/testing.ts` `signTestLicence` signs with it, MR-55). */
-export const TEST_LICENCE_KEYS_FILE = join(import.meta.dirname, '../managed/__fixtures__/licence-keys.json');
-
 /**
- * What the session runtime's suites (`useManagedRuntime`) run with: the test hosted UI and the licence on with the test
- * key set, as a box. Other suites run as `pnpm dev` does: `DEV_APP_URL`, no licence (HE-49).
+ * What the session runtime's suites (`useManagedRuntime`) run with: the test hosted UI, as a box. Other suites run as
+ * `pnpm dev` does: `DEV_APP_URL` (HE-49).
  */
 export const BOX_TEST_ENV: Readonly<Record<string, string>> = {
   WHOMBAT_APP_URL: TEST_APP_URL,
-  WHOMBAT_LICENCE: 'on',
-  WHOMBAT_LICENCE_KEYS_FILE: TEST_LICENCE_KEYS_FILE,
 };
 
 export interface TestServer {

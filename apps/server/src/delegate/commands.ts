@@ -1813,7 +1813,6 @@ export async function wakeFor(
   taskIds: readonly string[],
   over = false,
 ): Promise<string | null> {
-  if (ctx.services.licence.lapsed) return null;
   const personRow = d.personId ? await loadPrincipalRow(ctx.tx, d.personId) : null;
   const person = personRow?.accountId ?? null;
   const room = await loadConversationRow(ctx.tx, d.conversationId);

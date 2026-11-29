@@ -89,7 +89,6 @@ import {
   hostWifiJoinOp,
   hostWifiScanOp,
 } from './host-network';
-import type { LicenceService } from './licence';
 import type { LinkEmail } from './link/mail';
 import { LINK_SESSION_HANDLERS } from './link/ops';
 import type { PushTokens } from './link/push-tokens';
@@ -146,8 +145,6 @@ export interface SessionOpContext {
   diagnostics: DiagnosticsService | undefined;
   /** This session's own state (the live claim begin); null outside a session. */
   session: SessionScope | null;
-  /** The appliance licence (LC-08, LC-09); absent where no runtime built one. */
-  licence: LicenceService | undefined;
   /** The manager's measurements of the box (box-status.md BS-06); absent where no manager measures it. */
   host: HostMetricsService | undefined;
   /** The box's hardware report and network (hardware-support-server.md HD-S02, HD-S04); absent without a manager. */
@@ -283,16 +280,15 @@ export const SESSION_HANDLERS: Readonly<Record<string, SessionHandler>> = {
     if (!c.principal.account) throw new ApiError('unauthorized', 'Enroll this device first.');
     return resolvePushRef(c.services, c.principal.account.id, i.ref);
   },
-  // The appliance licence (CT-77): the state and “Check again” (LC-08).
-  'licence.status': async (c) => ({ licence: (await c.licence?.view()) ?? null }),
-  // The licence is inert (whombat-link.md LNK-04): nothing to renew; `licence.status` still answers.
+  // Whombat has no licence any more; older apps still ask, so these ops stay in the protocol and answer “none”.
+  'licence.status': async () => ({ licence: null }),
   'licence.refresh': async () => {
     throw new ApiError('not_allowed', 'This Whombat has no licence to check.');
   },
   'appliance.status': async (c) => ({
     ...(await c.trust.applianceStatus()),
-    // Null while unclaimed (CT-77); absent only from runtimes before 0.10.0 and self-hosted servers.
-    licence: (await c.licence?.view()) ?? null,
+    // No licence any more: always null, which older apps read as “no subscription to show”.
+    licence: null,
     // The Hermes Agent the assistant runs on, as its ready runner reported it (null while unknown).
     appliance: { ...c.facts.appliance, hermes: applianceHermes(c.services.runtime.setupStatus().hermes) },
     // Per-account provider sign-ins and their states (managed-providers.md PV-05), when the appliance has them: its own
@@ -650,8 +646,6 @@ export class SessionDispatcher {
   private readonly limiter: RateLimiter;
   /** Diagnostic bundles (the runtime sets them). */
   diagnostics: DiagnosticsService | undefined;
-  /** The appliance licence (the runtime sets it). */
-  licence: LicenceService | undefined;
   /** The manager's measurements of the box (the runtime sets them). */
   host: HostMetricsService | undefined;
   /** The box's hardware report and network (the runtime sets them). */
@@ -1024,7 +1018,6 @@ export class SessionDispatcher {
         manager: this.manager,
         diagnostics: this.diagnostics,
         session,
-        licence: this.licence,
         host: this.host,
         hardware: this.hardware,
         network: this.network,

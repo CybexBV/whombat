@@ -1,4 +1,4 @@
-# Whombat Link (LNK-01…LNK-92)
+# Whombat Link (LNK-01…LNK-94)
 
 The Home Assistant model. The box (Whombat, the appliance, the hosts service) is open source and complete on its own;
 the cloud (control and the relay) stays closed and sells one thing, **Whombat Link**: remote access without port
@@ -9,8 +9,10 @@ sign-up gate, business billing and the licence go.
 
 **Two phases.** Phase 1 (2026-11) is additive and reversible: it adds Link, the channels and the new setup, and makes
 the licence, the editions and the cloud claim inert, so a box can still roll back to the release before it. Phase 2
-deletes the dormant code, columns and contracts, after both DEV boxes pass update and restore rehearsals. Production
-has no boxes yet; only Home and the DEV stack box move. Design and council reviews: whombat-ops records. Shapes:
+deletes each dormant part once every release a box can still roll back to already runs without it: a box rolls back
+only to the release before the one it runs, and every release since phase 1 runs with the licence, the editions and the
+cloud claim inert. The DEV stack and its boxes are retired (one-environment.md), so no DEV rehearsal gates it. Columns
+and contract shapes go only where an older backup, an older manager or an older app no longer needs them. Design and council reviews: whombat-ops records. Shapes:
 contracts 4.4.0 (CT-1756…CT-1766).
 
 Production, the yearly price, promotion codes, free time and the Easy/Expert words: `one-environment.md` (ENV-01…ENV-19).
@@ -25,7 +27,7 @@ Phase: **1** is built in phase 1; **1→2** is narrowed or made inert in phase 1
 | LNK-01a | 1 | *In part superseded by one-environment.md ENV-01, ENV-02: production is the only environment; the `dev` entry stays only until Home has moved.* **Environment is not channel.** The image defaults to production (control, app URL, zone `box.whombat.app`, support CA, clients key). A root-owned `/persist/whombat/environment.json` (written by the bridge release or the installer's developer option) points a box at DEV. The image carries both environments' public keys; the file picks one. The appliance reads it; the runtime gets its settings from its units, as today. | A DEV box can take Production releases without becoming a production box. |
 | LNK-02 | 1 | **Link state** `off · starting · on · grace · ended`. Control is the authority (billing); the manager learns it from every ticket answer and keeps it for the runtime. The owner turns Link on or off (an owner's signed appliance event). | One source of truth, and no extra polling. |
 | LNK-03 | 1 | **A box registers at control only when Link starts** (`link.begin`, signed with the device key, carrying the box's registration). A box that never turns Link on never talks to control. | Privacy by default. |
-| LNK-04 | 1→2 | **The licence is inert in phase 1**: the runtime's gate always allows, the manager stops renewing, the Subscription screens go. Code, columns and protocol stay, and control keeps answering `licence.renew`, so the previous release still runs after a rollback. | Rollback stays possible. |
+| LNK-04 | 1→2 | *In part superseded by LNK-93: the code is gone.* **The licence is inert in phase 1**: the runtime's gate always allows, the manager stops renewing, the Subscription screens go. Code, columns and protocol stay, and control keeps answering `licence.renew`, so the previous release still runs after a rollback. | Rollback stays possible. |
 | LNK-05 | 1 | **Link turns on** the own address (`lbl` in tickets), phone push through control, remote help, publishing shared links and kit envelope copies at control, and email through Link when the owner chooses it (link-email.md). **Never touched by Link**: data, agents, automations, connections, backups, updates, the box's own Web Push. | Paying buys reach, never the person's own things. |
 | LNK-06 | 1 | **When Link ends** (cancelled, or the free month over without a card): 7 days of `grace`. At its start the box asks (Inbox, push, e-mail, screen) to turn on Tailscale and to check the paper copy of the backup details. After grace control stops `lbl`, phone push, remote help and share publishing. **Never gated**: reading kit envelopes, `security` pushes, and the label (never reused; a box that comes back gets its address and box passkeys back). | Nobody is locked out of their own box. |
 | LNK-06a | 1 | **The way back after Link ended**: the phone app at home turns on Tailscale and says plainly that Link ended; the screen shows the state, Tailscale's sign-in link and `app.whombat.com` to subscribe again; the recovery menu can switch Tailscale on; the e-mail says how to subscribe again. | Every way in has a way back. |
@@ -132,6 +134,11 @@ Phase: **1** is built in phase 1; **1→2** is narrowed or made inert in phase 1
 | LNK-92 | 1 | **The passkey's two prompts stay, said plainly** (2026-11-22; John; shot 15b). The first prompt makes the passkey and, where the platform answers PRF at creation, already gives the backup key; the second (`verifyPasskeyBackups`) uses the passkey and checks that it gives the same key and opens the saved envelope. Creation can't prove that: an authenticator may answer PRF at creation from another secret than at use (with and without user verification), and then the backups would quietly not open with it. So the check stays, and the line says what the person sees: “Your device asks for it twice: first to make it, then to check it works.” (was “You’ll touch it twice: once to make it, once to check it.”). A platform without PRF at creation still asks a third time, with its own line. | Skipping the check could leave backups that the passkey can't open, found out only on the day they're needed. |
 
 ## Phase 2
+
+| ID | Phase | Decision | Why |
+| --- | --- | --- | --- |
+| LNK-93 | 2 | **The licence's code is gone** (2026-11-29) from the runtime, the manager and the image: no licence gate, no `LicenceService`, no `POST /licence` on the admin socket, no `/v1/licence/renew` on the manager socket, no licence loop, no pinned key set (`whombat.licence`, `manifest/prod/licence-keys.json`), no `WHOMBAT_LICENCE*` settings. An older image's `WHOMBAT_LICENCE*` variables and an older `manager.json`'s `licence` key are read past; an older manager's push gets 404, which it already took as “no licence here”. The ops `licence.status` (answers none) and `licence.refresh` (refused) stay for older apps. | Every release a box can roll back to already ran with the licence off, so nothing reads what went. |
+| LNK-94 | 2 | **What stays of the licence**: the contracts' licence shapes (`@whombat/protocol/licence`, the session ops and `appliance.status.licence`, the local `LicencePush…`/`LicenceRenewNow…` types; a contracts release decides when they go), the `appliance_state.licence_*` columns (dropped with the next contract migration, `tidy-dead-code.md`), the apps' Subscription words and the appliance harness's licence tools, which drive control's own licence code in whombat-cloud. | Removing a shape or a column now is a breaking change for control, older apps or an older backup; the harness goes with control's licence. |
 
 Delete the licence, editions, hosted passkeys and directory, client tickets (if the measurement allows), the feedback
 drop, operator alerts and dormant columns (session major 6, control-contracts 5.0); the OAuth return protocol; phone

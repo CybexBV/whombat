@@ -662,6 +662,8 @@ change; nix-ld's loader present).
 
 ## NX-38 The licence key set is pinned in the image (2026-09-26; LC-03, LC-04, MG-34, runtime MR-55)
 
+*Superseded by Whombat whombat-link.md LNK-93: the manager and the image have no licence.*
+
 `nix/modules/licence.nix`: option `whombat.licence.keys` (a path to a `LicenceKeySet {v: 1, env, keys}`, public keys
 only; default null), installed at `/etc/whombat/licence-keys.json` (`whombat.licence.file`, root 0444, as the client
 channel keys of NX-37). With it:

@@ -20,7 +20,6 @@ import (
 	"github.com/CybexBV/whombat/appliance/helper/helpertest"
 	"github.com/CybexBV/whombat/appliance/release-tools/devtuf"
 	"github.com/CybexBV/whombat/contracts/go/local"
-	"github.com/CybexBV/whombat/contracts/go/protocol"
 )
 
 // Runtime is a fake runtime process + admin endpoint.
@@ -54,31 +53,6 @@ type Runtime struct {
 	LastClients  *local.ClientsPushRequest
 	ClientPushes int
 	NoClients    bool
-	// POST /licence (LC-06, LC-07): LicenceKeys/LicenceDevice verify pushed tokens like the runtime (400 when one
-	// doesn't, 409 stale for an older iat than the stored one). The stored token and high-water mark survive Crash
-	// (the runtime keeps them in its database); LicencePushes counts accepted pushes. NoLicence answers 404 (a runtime
-	// before 0.10.0).
-	LicenceKeys    *protocol.LicenceKeySet
-	LicenceDevice  string
-	LicenceToken   string
-	LicenceHW      string
-	LicencePushes  int
-	LicenceRefused int
-	NoLicence      bool
-}
-
-// Licence returns the stored token, high-water mark and the number of accepted pushes.
-func (r *Runtime) Licence() (token, highWater string, pushes int) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.LicenceToken, r.LicenceHW, r.LicencePushes
-}
-
-// SetLicence configures the licence endpoint under the lock (keys nil: accept any well-formed push).
-func (r *Runtime) SetLicence(f func(*Runtime)) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	f(r)
 }
 
 // adaptersOf is what GET /facts reports for a: Claude Code's level 1 when the test set none (required since contracts
@@ -294,7 +268,6 @@ func (r *Runtime) Start(socket string) error {
 		r.ClientPushes++
 		writeJSON(w, http.StatusOK, local.AdminOk{V: 1, Ok: true})
 	})
-	mux.HandleFunc("POST /licence", r.handleLicence)
 	mux.HandleFunc("POST /claim-lookup", func(w http.ResponseWriter, req *http.Request) {
 		body, _ := io.ReadAll(req.Body)
 		c, err := local.ParseClaimLookupLeaseRequest(body)
@@ -448,65 +421,4 @@ func (r *Runtime) ActiveVersion() string {
 		return a.Version
 	}
 	return ""
-}
-
-func (r *Runtime) handleLicence(w http.ResponseWriter, req *http.Request) {
-	body, _ := io.ReadAll(req.Body)
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.NoLicence {
-		writeJSON(w, http.StatusNotFound, local.LocalError{Error: local.LocalErrorError{Code: "not_found", Message: "no such endpoint"}})
-		return
-	}
-	p, err := local.ParseLicencePushRequest(body)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, local.LocalError{Error: local.LocalErrorError{Code: "bad_request", Message: err.Error()}})
-		return
-	}
-	hw, err := time.Parse(time.RFC3339, p.HighWater)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, local.LocalError{Error: local.LocalErrorError{Code: "bad_request", Message: err.Error()}})
-		return
-	}
-	verify := func(tok string) (*protocol.LicenceClaims, error) {
-		if r.LicenceKeys == nil {
-			return &protocol.LicenceClaims{}, nil
-		}
-		_, c, err := protocol.VerifyLicenceToken(tok, protocol.VerifyLicenceOptions{KeySet: *r.LicenceKeys, Device: r.LicenceDevice,
-			Now: max(r.now().Unix(), hw.Unix())})
-		return c, err
-	}
-	if p.Token != nil {
-		c, err := verify(*p.Token)
-		if err != nil {
-			r.LicenceRefused++
-			writeJSON(w, http.StatusBadRequest, local.LocalError{Error: local.LocalErrorError{Code: "bad_request", Message: err.Error()}})
-			return
-		}
-		if r.LicenceToken != "" {
-			if old, err := verify(r.LicenceToken); err == nil && c.Iat < old.Iat {
-				r.LicenceRefused++
-				writeJSON(w, http.StatusConflict, local.LocalError{Error: local.LocalErrorError{Code: "stale", Message: "older than the stored token"}})
-				return
-			}
-		}
-		r.LicenceToken = *p.Token
-	}
-	r.LicenceHW = p.HighWater
-	r.LicencePushes++
-	var st *local.LocalLicenceStatus
-	if r.LicenceKeys != nil && r.LicenceToken != "" {
-		c, _ := verify(r.LicenceToken)
-		res := protocol.LicenceStatus(protocol.LicenceStatusParams{Claims: c, Now: r.now().Unix(), HighWater: hw.Unix()})
-		ts := func(v *int64) *string {
-			if v == nil {
-				return nil
-			}
-			s := time.Unix(*v, 0).UTC().Format(time.RFC3339)
-			return &s
-		}
-		st = &local.LocalLicenceStatus{State: res.State, Reason: res.Reason, Plan: res.Plan, ExpiresAt: ts(res.ExpiresAt),
-			GraceEndsAt: ts(res.GraceEndsAt), EffectiveAt: time.Unix(res.EffectiveAt, 0).UTC().Format(time.RFC3339)}
-	}
-	writeJSON(w, http.StatusOK, local.LicencePushResponse{V: 1, Licence: st})
 }

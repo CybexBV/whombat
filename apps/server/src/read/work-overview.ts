@@ -602,8 +602,6 @@ export async function workOverview(
         };
       if (services.maintenance.paused)
         return { text: 'QUEUED · ON HOLD', detail: 'Whombat is updating; turns start again after it.' };
-      if (services.licence.lapsed)
-        return { text: 'QUEUED · ON HOLD', detail: 'Turns start again once Whombat is licensed.' };
       if (runners.length === 0)
         return { text: 'QUEUED · WAITING FOR A RUNNER', detail: 'No runner is connected.' };
       // The provider the turn waits for: its Chat thread's choice, else its agent's (chat-runtime-server.md CR-S03).

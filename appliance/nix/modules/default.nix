@@ -27,7 +27,6 @@
     ./power.nix
     ./image-info.nix
     ./notices.nix
-    ./licence.nix
     ./vault-wall.nix
     ./agent.nix
     ./containers.nix

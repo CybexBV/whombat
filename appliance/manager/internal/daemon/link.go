@@ -10,7 +10,7 @@ package daemon
 //     control before Link (Cybex's two boxes) starts `on`, as it worked before; every other box starts `off`.
 //   - The reach file (internal/reach): the installer's and the recovery menu's choice, acted on once per seq at start.
 //   - With Link off nothing goes to control: no assignment polls, status reports, update reports, claim lookups,
-//     tickets or own-address work (LNK-03). The licence is inert (LNK-04): it is no longer renewed.
+//     tickets or own-address work (LNK-03).
 //   - Remote help's report: support.heartbeat instead of status.report once control speaks Link (LNK-31).
 
 import (

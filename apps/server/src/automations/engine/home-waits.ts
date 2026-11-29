@@ -50,13 +50,6 @@ export async function dueHomeWaits(tx: Db, burrowId: string, now: Date) {
     .limit(500);
 }
 
-/** While the licence is lapsed: waits that came due start nothing later. */
-export async function skipDueHomeWaits(tx: Db, burrowId: string, now: Date): Promise<void> {
-  await tx
-    .delete(automationWaits)
-    .where(and(eq(automationWaits.burrowId, burrowId), lte(automationWaits.dueAt, now)));
-}
-
 /** Ends a wait. */
 export async function dropHomeWait(tx: Db, automationId: string, key: string): Promise<void> {
   await tx

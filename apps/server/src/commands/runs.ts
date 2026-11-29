@@ -71,8 +71,6 @@ export const pauseRun = defineCommand({
 
 export const resumeRun = defineCommand({
   name: 'resume_run',
-  // Resuming wakes the agent again: a new agent turn, the run retry of LC-10.
-  licence: 'agentTurn',
   schema: z.object({ number: NumberParam }),
   async apply(tx, ctx, input) {
     const { row, agentName } = await runFor(ctx, input.number);

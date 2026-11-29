@@ -313,49 +313,12 @@ func (c *Client) ClaimLookupOver(ctx context.Context, family string) (*device.Cl
 	return &r, used, nil
 }
 
-// LicenceRenew asks control for a fresh licence token (licence.renew {}, LC-05, CT-77). The caller verifies the
-// token against the pinned key set; this only checks the response's shape.
-func (c *Client) LicenceRenew(ctx context.Context) (*device.LicenceRenewResponse, error) {
-	var r device.LicenceRenewResponse
-	if err := c.Do(ctx, device.DeviceOpNameLicenceRenew, device.LicenceRenewRequest{}, &r); err != nil {
-		return nil, err
-	}
-	if err := r.Validate(); err != nil {
-		return nil, fmt.Errorf("licence.renew response: %w", err)
-	}
-	return &r, nil
-}
-
-// Licence renewal outcomes (the manager's LicenceRenewNowResult.error, docs/local-ipc.md).
+// Refusal codes the manager passes on as control said them (support.ticket, CT-940).
 const (
-	LicenceUnreachable    = "unreachable"
-	LicenceUnclaimed      = "device_unclaimed"
-	LicenceRevoked        = "device_revoked"
-	LicenceDevicesReached = "devices_allowed_reached"
-	LicenceRateLimited    = "rate_limited"
-	LicenceRefused        = "control_refused"
+	DeviceUnclaimed = "device_unclaimed"
+	DeviceRevoked   = "device_revoked"
+	RateLimited     = "rate_limited"
 )
-
-// LicenceRefusal names why licence.renew failed (CL-41): device_revoked (403), device_unclaimed (409 conflict),
-// devices_allowed_reached (403 entitlement_withheld), rate_limited (429), unreachable (network, 5xx), or
-// control_refused for anything else.
-func LicenceRefusal(err error) string {
-	var he *HTTPError
-	code, detail := ErrorCodes(err)
-	switch {
-	case IsRevoked(err):
-		return LicenceRevoked
-	case errors.As(err, &he) && he.Status == http.StatusTooManyRequests:
-		return LicenceRateLimited
-	case errors.Is(err, ErrUnavailable):
-		return LicenceUnreachable
-	case detail == LicenceUnclaimed || code == LicenceUnclaimed:
-		return LicenceUnclaimed
-	case detail == LicenceDevicesReached:
-		return LicenceDevicesReached
-	}
-	return LicenceRefused
-}
 
 // ErrorCodes returns control's error code and details.code of a refusal ({error: {code, details: {code}}}).
 func ErrorCodes(err error) (code, detail string) {

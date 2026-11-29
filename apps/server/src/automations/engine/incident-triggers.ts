@@ -64,12 +64,6 @@ export async function dropIncidentTrigger(tx: Db, pending: Pick<Pending, 'automa
     );
 }
 
-export async function skipDueIncidentTriggers(tx: Db, burrowId: string, now: Date): Promise<void> {
-  await tx
-    .delete(incidentTriggers)
-    .where(and(eq(incidentTriggers.burrowId, burrowId), lte(incidentTriggers.dueAt, now)));
-}
-
 /**
  * Claims the incident in the same transaction as the cursor. A quicker matching transition can bring it forward. At a
  * delayed start's deadline what it waited on must still be so (`active`): for `down`, the thing still not answering

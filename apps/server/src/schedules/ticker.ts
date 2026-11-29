@@ -1,6 +1,6 @@
 /**
  * The schedules' ticker (docs/decisions/resourceful-agents.md RA-30, RA-DS36): every 30 seconds, while this process runs
- * and isn't held for maintenance or past its licence, each active schedule that is due queues one `schedule` turn —
+ * and isn't held for maintenance, each active schedule that is due queues one `schedule` turn —
  * in its conversation and thread, for its person, its own turn (never merged with a queued one), carrying
  * `DispatchContext.schedule` — and moves to its next run. Runs missed while nothing ticked collapse into one. A one-off
  * that ran ends `done`; a repeating one whose next run falls after its 90 days ends `expired` (Resume renews it) — both
@@ -32,8 +32,8 @@ export class ScheduleTicker {
 
   /** One pass: queues the due turns and ends what has ended. Returns the turns queued. */
   async tick(now = this.services.clock()): Promise<number> {
-    const { maintenance, licence } = this.services;
-    if (maintenance.held || maintenance.draining || licence.lapsed) return 0;
+    const { maintenance } = this.services;
+    if (maintenance.held || maintenance.draining) return 0;
     const due = await this.services.db
       .select()
       .from(agentSchedules)

@@ -53,7 +53,7 @@ import {
   refreshMessageNotifications,
 } from '../domain/message-edits';
 import { notifyForMessage } from '../domain/message-notify';
-import { mentionTargets, publishUnread, unreadKey, wouldWakeAgent } from '../domain/messages';
+import { mentionTargets, publishUnread, unreadKey } from '../domain/messages';
 import { indexMessage } from '../domain/search-index';
 import { publishFilesChanged } from '../files/space-commands';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors';
@@ -139,10 +139,7 @@ export const editMessage = defineCommand({
 
     const mentions = resolveMentions(text, targets).filter((m) => m !== ctx.actor.id);
     const added = addedMentions(row.mentions, mentions);
-    // A lapsed licence refuses a person's edit that would wake an agent, as it refuses such a send (LC-10).
     const wakes = targets.filter((t) => t.kind === 'agent' && added.includes(t.id)).map((t) => t.id);
-    if (ctx.services.licence.lapsed && wakes.length && (await wouldWakeAgent(ctx, conversation, text)))
-      ctx.services.licence.assertNotLapsed();
 
     const [updated] = await tx
       .update(messages)

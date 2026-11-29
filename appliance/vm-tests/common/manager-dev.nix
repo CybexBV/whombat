@@ -9,9 +9,6 @@
   };
   whombat.manager.reserveBytes = 16 * 1024 * 1024;
   whombat.helper.tufRoot = ../../release-tools/fixtures/dev/pinned-root.json;
-  # The TEST licence key set (env test, kid lic-test-1; its seed sha256("whombat/test-licence-key/1") is public,
-  # the runtime's managed/__fixtures__/licence-keys.json). Never a real key (LC-04, NX-38).
-  whombat.licence.keys = ./licence-keys.test.json;
   whombat.network.outboundTcpPorts = [
     443
     4600

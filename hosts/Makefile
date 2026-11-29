@@ -8,7 +8,7 @@ PNPM    ?= mise exec -- pnpm
 LDFLAGS := -s -w -X main.version=$(VERSION)
 DIST    := dist
 
-.PHONY: visual visual-update all web agents agents-unsigned agent-windows-check headless hub test test-go test-web lint lint-go ci clean dev-hub dev-web dev-fixtures deb deploy-dev
+.PHONY: visual visual-update all web agents agents-unsigned agent-windows-check headless hub test test-go test-web lint lint-go ci ci-headless clean dev-hub dev-web dev-fixtures deb deploy-dev
 
 all: hub
 
@@ -95,6 +95,11 @@ visual-update:
 
 ## ci: everything a change must pass (lint, tests, a full build)
 ci: lint test hub
+
+## ci-headless: what the appliance ships, without the hub's own web UI (web/), which no release carries: gofmt, the
+## forbidden text, the Go tests and the headless hub. Public CI runs this; `make ci` still covers web/ when it changes.
+ci-headless: lint-go test-go headless
+	../scripts/check-forbidden.sh
 
 ## dev-hub: run the hub locally (UI from web/dist, agents from dist/agent)
 dev-hub:

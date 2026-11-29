@@ -260,8 +260,6 @@ export async function reportChange(
 export const askToUndoCommand = defineCommand({
   name: 'ask_to_undo_change',
   schema: z.object({ changeId: z.string().max(64) }),
-  // A new turn: a lapsed appliance refuses it up front (LC-10).
-  licence: 'agentTurn',
   async apply(tx, ctx, input) {
     if (ctx.actor.kind !== 'person') throw forbidden('Only people undo changes.');
     const [row] = await tx.select().from(changes).where(eq(changes.id, input.changeId)).for('update');
