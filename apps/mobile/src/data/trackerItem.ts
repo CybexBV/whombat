@@ -250,8 +250,6 @@ export function trackerReplyText(locale?: string) {
   };
 }
 
-export const TRACKER_REPLY_TEXT = trackerReplyText();
-
 export function trackerStatusSheetText(locale?: string) {
   const { t } = mobileTranslator(locale);
   return {
@@ -268,8 +266,6 @@ export function trackerStatusSheetText(locale?: string) {
       replied ? t('data.trackerItem.doneReplied', { label }) : t('data.trackerItem.done', { label }),
   };
 }
-
-export const TRACKER_STATUS_TEXT = trackerStatusSheetText();
 
 export interface TrackerStatusChoice {
   /** null: leave the status as it is (the reply sheet's first choice). */

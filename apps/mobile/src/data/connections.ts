@@ -175,8 +175,6 @@ export function connectionStates(locale?: string): Record<CatalogConnectionState
   };
 }
 
-export const CONNECTION_STATES: Record<CatalogConnectionState, ConnectionState> = connectionStates();
-
 /* CONNECTED -------------------------------------------------------------------------------------- */
 
 export interface ConnectedRow {

@@ -30,8 +30,6 @@ export function bluetoothMobileText(locale?: string | null) {
   } as const;
 }
 
-export const BLUETOOTH_MOBILE_TEXT = bluetoothMobileText();
-
 /* The card -------------------------------------------------------------------------------------------------------- */
 
 /**

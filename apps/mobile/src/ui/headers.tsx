@@ -77,9 +77,6 @@ export function LargeTitle({ title, right }: { title: string; right?: ReactNode 
 /** Chat's and Feedback's header and a thread's in them, the hairline included (the Chat channel mockup's phone). */
 export const ROOM_HEADER_HEIGHT = 58;
 
-/** What closes the right page's first screen with two pages, where “back” would only empty the page. */
-export const CLOSE_WORD = 'Close';
-
 /**
  * How a back button looks (docs/app/decisions/iphone-duo.md): “‹ label” — or, on the right page's first screen with two
  * pages, “✕ Close”, since going back there only empties the page.
@@ -106,10 +103,6 @@ export function CloseLook({ words = true }: { words?: boolean }) {
     </View>
   );
 }
-
-/** What the button that hides and shows the list says to VoiceOver and TalkBack: Chat's threads, another tab's list. */
-export const LIST_TOGGLE_WORDS = { hide: 'Hide threads', show: 'Show threads' } as const;
-export const OTHER_LIST_TOGGLE_WORDS = { hide: 'Hide the list', show: 'Show the list' } as const;
 
 /**
  * With two pages, the button at the start of the right page's header that hides the list, so what is open takes the

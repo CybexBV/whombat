@@ -29,7 +29,6 @@ export function featureCardHints(locale?: string) {
     opensAsk: t('data.featureRequest.hint.opensAsk'),
   } as const;
 }
-export const FEATURE_CARD_HINTS = featureCardHints();
 
 /** What the card shows: the same card waiting and opened from its line, with the outcome in place of the buttons. */
 export interface FeatureRequestCardView {

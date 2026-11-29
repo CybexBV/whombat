@@ -369,4 +369,3 @@ export function managedText(locale?: string) {
     addHelp: t('copy.managedText.addHelp'),
   } as const;
 }
-export const MANAGED_TEXT = managedText();

@@ -27,8 +27,6 @@ export function renameCopy(locale?: string) {
   };
 }
 
-export const RENAME_COPY = renameCopy();
-
 export type ThingRowPick = 'open' | 'rename';
 
 /** A server's or connection's row held: Open, then Rename, under its name. */

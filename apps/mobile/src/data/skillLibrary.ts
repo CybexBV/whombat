@@ -49,8 +49,6 @@ export function skillsPhoneText(locale?: string) {
   };
 }
 
-export const SKILLS_PHONE_TEXT = skillsPhoneText();
-
 /**
  * A row's TalkBack words: name, what it does, where it came from when it isn't one of Hermes's own, its status
  * (“canvas. Fetch Canvas LMS courses…. Added from Hermes. Needs CANVAS_API_TOKEN and CANVAS_BASE_URL”).

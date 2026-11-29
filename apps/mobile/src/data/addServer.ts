@@ -70,8 +70,6 @@ export function stepWords(locale?: string): Record<InstallStep['state'], string>
   };
 }
 
-export const STEP_WORDS: Record<InstallStep['state'], string> = stepWords();
-
 export function stepSpoken(step: InstallStep, locale?: string): string {
   return `${stepWords(locale)[step.state]}: ${step.label}${step.sub ? `. ${step.sub}` : ''}`;
 }

@@ -52,7 +52,6 @@ export function serviceStateLabels(locale?: string): Readonly<Record<AgentServic
     failed: t('data.services.state.failed'),
   };
 }
-export const SERVICE_STATE_LABELS = serviceStateLabels();
 
 /** The state's dot: running ok, starting warn, failed bad, stopped quiet. */
 export const SERVICE_STATE_TONES: Readonly<Record<AgentServiceState, Tone | null>> = {

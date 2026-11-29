@@ -38,5 +38,3 @@ export function agentPageText(locale?: string) {
     failed: (name: string) => t('data.agentPage.failed', { name }),
   };
 }
-
-export const AGENT_PAGE_TEXT = agentPageText();

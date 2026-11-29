@@ -38,8 +38,6 @@ export const PAGE_ROUTES = {
   help: 'SettingsHelp',
 } as const satisfies Record<SettingsPageId, string>;
 
-export type PageRouteName = (typeof PAGE_ROUTES)[SettingsPageId];
-
 /**
  * The other screens that belong to a page: its older names and the pages it opens (a detail, a list behind a row), so
  * the list marks the page's row while one of them shows beside it.

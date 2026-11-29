@@ -73,7 +73,6 @@ export function auditActorOptions(locale?: string): readonly { value: AuditActor
   const labels = auditActorLabels(locale);
   return AuditActorFilterSchema.options.map((value) => ({ value, label: labels[value] }));
 }
-export const AUDIT_ACTOR_OPTIONS = auditActorOptions();
 
 /** The kind chips: Vault only once the log holds a Vault event, or while it's chosen (the web's AP-117 rule). */
 export function auditKindChips(
@@ -211,4 +210,3 @@ export function auditText(locale?: string) {
     loading: t('audit.auditText.loading'),
   } as const;
 }
-export const AUDIT_TEXT = auditText();

@@ -28,7 +28,6 @@ export function activityStatusLabels(locale?: string): Record<ActivityStatus, st
     done: t('data.run.step.done'),
   };
 }
-export const ACTIVITY_STATUS_LABELS = activityStatusLabels();
 
 /** Under evidence that was shortened (input over 1 KB, output over 4 KB). */
 export function activityTruncatedText(locale?: string): string {

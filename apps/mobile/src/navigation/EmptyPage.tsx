@@ -21,7 +21,6 @@ export function emptyPageWords(locale?: string): Record<Exclude<Tab, 'ChatRoom'>
     Settings: t('data.emptyPage.settings'),
   };
 }
-export const EMPTY_PAGE_WORDS = emptyPageWords();
 
 export function EmptyPage({
   tab,

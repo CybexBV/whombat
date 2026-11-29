@@ -44,11 +44,6 @@ export function navigateTo(navigation: AppNavigation, route: Route): void {
 /** The web app's origins whose links open the app's screens (AP-709). */
 export const APP_ORIGINS = appOrigins(UI_ORIGINS);
 
-/** True when tapping `url` opens a screen of the app rather than the browser (for a link's accessibility hint). */
-export function opensInApp(url: string): boolean {
-  return urlTarget(url, APP_ORIGINS)?.kind === 'app';
-}
-
 type LinkingConfig = Parameters<typeof getStateFromPath>[1];
 
 /** The navigator's linking config (`LINKING_SCREENS`). */
