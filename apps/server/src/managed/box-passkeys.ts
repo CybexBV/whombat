@@ -58,7 +58,8 @@ import { linkRuns } from './policy';
 import { ManagerCallError, type ManagerPort, managerUnreachable } from './ports';
 import type { StepUpPasskeys } from './remote-help';
 import { SECURITY_NOTICES } from './security-push';
-import { type Identity, requireEnrolled, type SessionPrincipal, type TrustService } from './trust';
+import { type Identity, requireEnrolled, type SessionPrincipal } from './trust';
+import type { TrustService } from './trust-service';
 
 const STATE_ID = 1;
 const BEGIN_TTL_MS = 300_000;

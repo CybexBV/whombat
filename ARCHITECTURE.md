@@ -130,7 +130,7 @@ host in the apps), are made only at the current host (`address_moved` at the lea
 a full set. The certificate watch judges every served host; Cloudflare's two certificates for `*.whombat.app`
 (`OWN_ADDRESS_ZONE_CERTIFICATES`) are known, not foreign, within their dates.
 
-- **Enrolment** (`managed/trust.ts`): a session's endpoint key is enrolled to the person's account, the one that
+- **Enrolment** (`managed/trust.ts`, the service in `managed/trust-*.ts`): a session's endpoint key is enrolled to the person's account, the one that
   claimed the box. A device gets in through the claim (a CPace exchange bound to both Noise keys, with the console's
   code; on a box without a secure address the phone app makes it at the box's address on its local network). On the
   box's own pages the proofs come first (`enroll.claim.local.prove`): the box checks the device's and answers its own,

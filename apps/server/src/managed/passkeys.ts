@@ -39,7 +39,8 @@ import type { SessionScope } from './claim';
 import { loadConsoleBurrows } from './console-burrows';
 import { COMMUNITY_TEXT } from './policy';
 import { SECURITY_NOTICES } from './security-push';
-import { type Identity, requireEnrolled, type SessionPrincipal, type TrustService } from './trust';
+import { type Identity, requireEnrolled, type SessionPrincipal } from './trust';
+import type { TrustService } from './trust-service';
 
 export type PasskeyRow = typeof appliancePasskeys.$inferSelect;
 

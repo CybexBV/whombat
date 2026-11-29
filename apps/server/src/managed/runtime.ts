@@ -42,7 +42,8 @@ import { RemoteHelpService, remoteHelpPasskeys, supportFor } from './remote-help
 import { SessionUploads } from './resources';
 import { type SessionLimits, SessionRegistry } from './session/registry';
 import type { RelayStatus } from './session/relay-client';
-import { bestWayPage, TrustService } from './trust';
+import { bestWayPage } from './trust';
+import { TrustService } from './trust-service';
 import { ensureBoxVapid } from './vapid';
 
 /** The box's direct ways and its Tailscale, as the boot built them (direct-connection.md DC-12, DC-13). */

@@ -40,7 +40,8 @@ import type { RuntimeCounters } from './counters';
 import type { ApplianceFacts } from './dispatcher';
 import { providerLogins, signInsAvailable } from './providers/service';
 import type { RelayStatus } from './session/relay-client';
-import { requirePerson, type SessionPrincipal, type TrustService } from './trust';
+import { requirePerson, type SessionPrincipal } from './trust';
+import type { TrustService } from './trust-service';
 
 type Row = typeof diagnosticBundles.$inferSelect;
 
