@@ -53,6 +53,8 @@ import {
   ApplianceUpdateAskOutput,
   ApplianceUpdateCheckOutput,
   ApplianceUpdateInstallInput,
+  ApplianceUpdateWindowInput,
+  ApplianceUpdateWindowOutput,
   ApplianceUpdateInstallOutput,
   BACKUP_LIST_PAGE,
   BackupAdoptInput,
@@ -487,7 +489,26 @@ export const sessionOps = {
    */
   applianceUpdateCheck: (s: ApplianceSession, o?: CallOptions) =>
     run(s, 'appliance.update.check', {}, ApplianceUpdateCheckOutput, { deadlineMs: 75_000, ...o }),
-  /** The owner's yes to the update waiting for them (`update.candidate`); `conflict` when it no longer waits. */
+  /**
+   * “When to update” (Whombat update-window.md): any time, or the hours updates install in, in the Whombat's own time
+   * zone; answers what the box now keeps. Ask only a box that keeps hours (`hasUpdateWindow`).
+   */
+  applianceUpdateWindow: (
+    s: ApplianceSession,
+    input: { anyTime: boolean; start: string; end: string },
+    o?: CallOptions,
+  ) =>
+    run(
+      s,
+      'appliance.update.window',
+      ApplianceUpdateWindowInput.parse(input),
+      ApplianceUpdateWindowOutput,
+      o,
+    ),
+  /**
+   * The owner's yes to the update waiting for them (`update.candidate`), or Update now for one waiting for their hours;
+   * `conflict` when it no longer waits.
+   */
   applianceUpdateInstall: (s: ApplianceSession, release: string, o?: CallOptions) =>
     run(
       s,
