@@ -186,7 +186,9 @@ const councilStart: ToolHandler<'council_start'> = async (ctx, input) => {
 
 /** The agent's council of this turn: by id, in this burrow and conversation. */
 async function ownCouncil(ctx: ToolContext, councilId: string) {
-  const council = await ctx.services.db.transaction((tx) => loadCouncil(tx, ctx.burrowId, councilId));
+  const council = await ctx.services.db.transaction((tx) => loadCouncil(tx, ctx.burrowId, councilId), {
+    accessMode: 'read only',
+  });
   if (!council || council.conversationId !== ctx.dispatch.conversationId) return null;
   return council;
 }
