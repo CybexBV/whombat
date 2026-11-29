@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PASSKEY_ANDROID_ORIGINS } from '@whombat/protocol/session';
@@ -11,13 +11,9 @@ import {
   managedAppOrigin,
   managedEmbedOrigin,
   managedPasskeyRelyingParty,
-  readLicenceKeySet,
   serverIssues,
   useBoxPageAsApp,
 } from './config';
-
-/** The licence key set managed suites use (TEST, `managed/testing.ts` signs with it). */
-const TEST_LICENCE_KEYS = join(import.meta.dirname, 'managed/__fixtures__/licence-keys.json');
 
 describe('loadConfig', () => {
   it('talks to the real Google by default, the fake one in tests and the demo (connectors.md CN-08)', () => {
@@ -57,13 +53,11 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ HOST: '0.0.0.0' })).toThrow(/HOST: must be loopback/);
   });
 
-  it('stands in for the box outside production (HE-49): no licence, the dev hosted UI, the admin socket at home', () => {
+  it('stands in for the box outside production (HE-49): the dev hosted UI, the admin socket at home', () => {
     const dev = loadConfig({ WHOMBAT_HOME: '/tmp/wb-home' });
-    expect(dev.WHOMBAT_LICENCE).toBe('off');
     expect(dev.WHOMBAT_APP_URL).toBe(DEV_APP_URL);
     expect(dev.WHOMBAT_ADMIN_SOCKET).toBe('/tmp/wb-home/admin.sock');
     expect(dev.WHOMBAT_MANAGER_SOCKET).toBeUndefined();
-    expect(loadConfig({ WHOMBAT_LICENCE: 'on' }).WHOMBAT_LICENCE).toBe('on');
   });
 
   it('keeps the outbound private-address allowance out of production', () => {
@@ -134,13 +128,9 @@ describe('secrets from files and production validation', () => {
     chmodSync(creds, 0o750);
   });
 
-  it('production needs a manager and an identity; the licence is off whatever is set (whombat-link.md LNK-04)', () => {
+  it('production needs a manager and an identity', () => {
     const cfg = loadConfig(production());
-    expect(cfg.WHOMBAT_LICENCE).toBe('off');
     expect(cfg.WHOMBAT_ADMIN_SOCKET).toBe('/run/whombat/admin.sock');
-    // An older unit file that still says either parses: the runtime runs without a licence all the same.
-    expect(loadConfig(production({ WHOMBAT_LICENCE: 'off' })).WHOMBAT_LICENCE).toBe('off');
-    expect(loadConfig(production({ WHOMBAT_LICENCE: 'on' })).WHOMBAT_LICENCE).toBe('on');
     expect(() => loadConfig(production({ WHOMBAT_MANAGER_SOCKET: '' }))).toThrow(/WHOMBAT_MANAGER_SOCKET/);
     expect(() => loadConfig(production({ WHOMBAT_CONTENT_KEY_FILE: '' }))).toThrow(
       /WHOMBAT_CONTENT_KEY_FILE/,
@@ -151,15 +141,26 @@ describe('secrets from files and production validation', () => {
     expect(loadConfig({}).WHOMBAT_EDITION).toBe('commercial');
     for (const edition of ['community', 'commercial']) {
       const cfg = loadConfig(production({ WHOMBAT_EDITION: edition }));
-      expect(cfg.WHOMBAT_LICENCE).toBe('off');
-      // No box needs the hosted UI, and none is refused its direct port or a licence setting.
+      // No box needs the hosted UI, and none is refused its direct port.
       expect(serverIssues(cfg)).toEqual([]);
       expect(() =>
         loadConfig(production({ WHOMBAT_EDITION: edition, WHOMBAT_DIRECT_PORT: 'off' })),
       ).not.toThrow();
-      expect(() => loadConfig({ WHOMBAT_EDITION: edition, WHOMBAT_LICENCE: 'on' })).not.toThrow();
     }
     expect(() => loadConfig({ WHOMBAT_EDITION: 'enterprise' })).toThrow(/WHOMBAT_EDITION/);
+  });
+
+  it('an older image’s licence settings are ignored: a new runtime starts under its unit file', () => {
+    const cfg = loadConfig(
+      production({
+        WHOMBAT_LICENCE: 'on',
+        WHOMBAT_LICENCE_KEYS_FILE: '/etc/whombat/licence-keys.json',
+        WHOMBAT_LICENCE_GRACE_S: '60',
+        WHOMBAT_LICENCE_CLOCK_OFFSET_S: '-86400',
+      }),
+    );
+    expect(serverIssues(cfg)).toEqual([]);
+    expect(Object.keys(cfg).filter((k) => k.startsWith('WHOMBAT_LICENCE'))).toEqual([]);
   });
 
   it('a box’s own page stands for the hosted UI, even where the image names one (HE-S202, LNK-01)', () => {
@@ -241,7 +242,6 @@ describe('secrets from files and production validation', () => {
     const managed = (extra: Record<string, string>) =>
       loadConfig({
         ...production(),
-        WHOMBAT_LICENCE_KEYS_FILE: TEST_LICENCE_KEYS,
         WHOMBAT_APP_URL: 'https://app.whombat.com/',
         ...extra,
       });
@@ -267,56 +267,6 @@ describe('secrets from files and production validation', () => {
         WHOMBAT_PASSKEY_EXTRA_ORIGINS: ' http://localhost:5180/, ,https://dev.whombat.com',
       }).origins,
     ).toEqual(['https://dev.whombat.com', ...PASSKEY_ANDROID_ORIGINS, 'http://localhost:5180']);
-  });
-
-  it('the licence key set is checked when read, never required to boot (MR-55, MR-60; LNK-04)', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'whombat-licence-keys-'));
-    try {
-      const read = (extra: Record<string, string>) =>
-        readLicenceKeySet(loadConfig({ NODE_ENV: 'development', WHOMBAT_LICENCE: 'on', ...extra }));
-      const issues = (extra: Record<string, string>) => {
-        const r = read(extra);
-        return r.ok ? [] : r.issues;
-      };
-      // The server boots without one, licence on or off.
-      expect(serverIssues(loadConfig({ NODE_ENV: 'development', WHOMBAT_LICENCE: 'on' }))).toEqual([]);
-      expect(issues({})).toEqual([expect.stringMatching(/^WHOMBAT_LICENCE_KEYS_FILE: required/)]);
-      expect(issues({ WHOMBAT_LICENCE_KEYS_FILE: join(dir, 'missing.json') })).toEqual([
-        expect.stringMatching(/cannot read .*ENOENT/),
-      ]);
-      const bad = join(dir, 'bad.json');
-      writeFileSync(bad, JSON.stringify({ v: 1, env: 'test', keys: [] }));
-      expect(issues({ WHOMBAT_LICENCE_KEYS_FILE: bad })).toEqual([
-        expect.stringMatching(/is not a licence key set/),
-      ]);
-      expect(issues({ WHOMBAT_LICENCE_KEYS_FILE: TEST_LICENCE_KEYS })).toEqual([]);
-      expect(
-        issues({
-          WHOMBAT_LICENCE_KEYS_FILE: TEST_LICENCE_KEYS,
-          WHOMBAT_LICENCE_GRACE_S: '60',
-          WHOMBAT_LICENCE_CLOCK_OFFSET_S: '-86400',
-        }),
-      ).toEqual([]);
-      // Dev overrides are refused with a production key set.
-      const prod = join(dir, 'prod.json');
-      writeFileSync(
-        prod,
-        JSON.stringify({ ...JSON.parse(readFileSync(TEST_LICENCE_KEYS, 'utf8')), env: 'prod' }),
-      );
-      expect(issues({ WHOMBAT_LICENCE_KEYS_FILE: prod })).toEqual([]);
-      expect(
-        issues({
-          WHOMBAT_LICENCE_KEYS_FILE: prod,
-          WHOMBAT_LICENCE_GRACE_S: '60',
-          WHOMBAT_LICENCE_CLOCK_OFFSET_S: '-86400',
-        }),
-      ).toEqual([
-        'WHOMBAT_LICENCE_GRACE_S: only with a local, dev or test licence key set (this one is prod)',
-        'WHOMBAT_LICENCE_CLOCK_OFFSET_S: only with a local, dev or test licence key set (this one is prod)',
-      ]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
   });
 
   it('reads GitHub through the person’s own sign-in in production, the fake elsewhere', () => {

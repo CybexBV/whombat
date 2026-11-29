@@ -509,8 +509,6 @@ export class RunnerRuntime {
   async claimOne(runnerId: string, providers: readonly AgentProvider[]): Promise<DispatchRow | null> {
     // Draining for an update (MR-15): no new turns start; queued dispatches wait, durable, for the resume.
     if (this.services.maintenance.paused) return null;
-    // A lapsed licence (LC-10): queued dispatches are held, not dropped; they run once the box is licensed again.
-    if (this.services.licence.lapsed) return null;
     // Nothing queued that is due: no transaction and no claim lock (an idle long-poll costs one indexed read, SV-03).
     const now = this.services.clock();
     const [due] = await this.services.db

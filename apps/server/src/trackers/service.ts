@@ -1,7 +1,7 @@
 /**
  * The tracker poller (docs/decisions/report-trackers.md TA-05, TA-06): it reads only the tracker connections a live
  * automation listens to, every 60 s (trackers send no webhooks), single flight per connection, skipped while
- * maintenance is paused or the licence lapsed, after a failure 1 min doubling to 15 min. Newest first, page by page
+ * maintenance is paused, after a failure 1 min doubling to 15 min. Newest first, page by page
  * until a page reaches the cursor (at most 5 pages a cycle). The first read is a baseline: nothing fires. After it a
  * report is new when its number is past `after` and the tracker says it was filed no earlier than an hour before
  * `since`; at most 20 a cycle, oldest first, each mirrored once (`tracker.item_opened`, TA-07). When nothing listens
@@ -171,7 +171,7 @@ export class TrackerService {
   }
 
   #paused(): boolean {
-    return this.services.maintenance.paused || this.services.licence.lapsed;
+    return this.services.maintenance.paused;
   }
 
   /** One tick: cursors nothing listens to are cleared, due connections are read, settled steps' access is revoked. */

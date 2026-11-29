@@ -10,7 +10,6 @@
  *   POST /v1/runtime/claimed      {claimedAt}              → {ok}
  *   POST /v1/runtime/revocations  {peerId, revokedAt}      → {ok}
  *   POST /v1/runtime/push         PushRequest (CT-11)      → PushResult
- *   POST /v1/licence/renew        {v}                      → {v, renewed, error?} (LC-08; 429 `busy`)
  *   POST /v1/runtime/feedback/cards {seq, cards}           → {accepted, refused}   (feedback-drop FD-21)
  *   POST /v1/runtime/feedback/pull  {max, maxBytes}        → {drops, pending, expired, nextPullS}
  *   POST /v1/runtime/feedback/ack   {dropIds}              → {ok}
@@ -62,8 +61,6 @@ import {
   HostHardwareResponse,
   HostMetricsRequest,
   HostMetricsResponse,
-  LicenceRenewNowRequest,
-  LicenceRenewNowResult,
   LinkClaimRequest,
   LinkOffRequest,
   LinkOnRequest,
@@ -160,8 +157,6 @@ import type { TailscaleStatus } from '@whombat/protocol/session';
 import type { z } from 'zod';
 import { type AdmissionTicket, type ControlPushRequest, ManagerCallError, type ManagerPort } from './ports';
 
-/** A forced renewal waits for control; the manager answers after the attempt (LC-08). */
-const RENEW_TIMEOUT_MS = 45_000;
 /** Answers of the manager (MR-16): 64 KiB, except the feedback drop's (FD-21, FD-33). */
 const ANSWER_MAX_BYTES = 64 * 1024;
 const FEEDBACK_ANSWER_MAX_BYTES = 1024 * 1024;
@@ -720,15 +715,5 @@ export class ManagerSocketClient implements ManagerPort {
 
   async backupRestored() {
     await this.call('/v1/backup/restored', {}, 30_000);
-  }
-
-  async renewLicence() {
-    return LicenceRenewNowResult.parse(
-      await this.call(
-        MANAGER_PATHS.licenceRenew,
-        LicenceRenewNowRequest.parse({ v: LOCAL_API_VERSION }),
-        RENEW_TIMEOUT_MS,
-      ),
-    );
   }
 }

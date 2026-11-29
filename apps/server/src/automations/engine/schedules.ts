@@ -4,7 +4,7 @@
  * tells the engine when to pass next (server-efficiency SV-03).
  */
 import { firesBetween, type ScheduleContext, type ScheduleSpec } from '@whombat/core';
-import { and, asc, eq, gt, inArray, isNotNull, lte, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, sql } from 'drizzle-orm';
 import { automationRunSteps, automationRuns, automations, automationVersions } from '../../db/schema/index';
 import type { Services } from '../../services';
 import { cancelRunDispatches } from '../commands';
@@ -135,43 +135,6 @@ export class Schedules {
           'automation schedule timer check failed',
         );
       }
-    }
-    return moved;
-  }
-
-  /**
-   * While the licence is lapsed (LC-10): every schedule that came due moves to its next fire after now without a run,
-   * so nothing missed meanwhile runs later. Returns how many schedules moved.
-   */
-  async skipDue(now: Date): Promise<number> {
-    let moved = 0;
-    const due = await this.services.db
-      .select({ a: automations, v: automationVersions })
-      .from(automations)
-      .innerJoin(
-        automationVersions,
-        and(
-          eq(automationVersions.automationId, automations.id),
-          eq(automationVersions.n, automations.currentVersion),
-        ),
-      )
-      .where(
-        and(
-          eq(automations.status, 'published'),
-          isNotNull(automations.nextFireAt),
-          lte(automations.nextFireAt, now),
-        ),
-      );
-    for (const { a, v } of due) {
-      const next = scheduleNext(v.definition, now, a.scheduleAnchor ?? a.createdAt);
-      await this.services.pipeline.transact(a.burrowId, async ({ tx }) => {
-        const updated = await tx
-          .update(automations)
-          .set({ nextFireAt: next })
-          .where(and(eq(automations.id, a.id), eq(automations.nextFireAt, a.nextFireAt as Date)))
-          .returning({ id: automations.id });
-        moved += updated.length;
-      });
     }
     return moved;
   }

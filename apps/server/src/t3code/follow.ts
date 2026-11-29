@@ -309,8 +309,6 @@ export const t3ThreadMoved = defineCommand({
       .default(null),
   }),
   async apply(tx, ctx, input): Promise<T3Moved> {
-    // A lapsed licence starts no agent turn: it is told after the resume.
-    if (ctx.services.licence.lapsed) return { dispatchId: null, later: true };
     const [row] = await tx
       .select()
       .from(t3Watches)

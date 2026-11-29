@@ -73,8 +73,8 @@ export function currentCommandScope(): CommandScope | null {
 }
 
 /**
- * Runs `fn` outside any command scope: background work a request merely noticed (the licence's state transition,
- * MR-57) commits on its own and never becomes part of that request's receipt.
+ * Runs `fn` outside any command scope: background work a request merely noticed (a token refresh, a timer it
+ * started) commits on its own and never becomes part of that request's receipt.
  */
 export function outsideCommandScope<T>(fn: () => T): T {
   return storage.exit(fn);

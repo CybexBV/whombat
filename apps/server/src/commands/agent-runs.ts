@@ -166,8 +166,6 @@ export async function runBranchIn(
 
 export const startRun = defineCommand({
   name: 'start_run',
-  // A new run is a new agent turn (LC-10).
-  licence: 'agentTurn',
   /** `dispatchId` is set by the MCP adapter: the dispatch whose turn started the run (pause / take over). */
   schema: MCP_TOOLS.start_run.input.extend({ dispatchId: DispatchId.optional() }),
   async requiredKey(input, { db, burrow }) {

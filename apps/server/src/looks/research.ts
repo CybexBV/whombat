@@ -424,8 +424,6 @@ export async function thingThread(
 
 export const startResearch = defineCommand({
   name: 'look.research_start',
-  // A new turn: a lapsed appliance refuses it up front (LC-10).
-  licence: 'agentTurn',
   schema: z.object({ look: ResearchLook, personId: z.string().min(1).max(64) }),
   async apply(tx, ctx, input): Promise<{ researchId: string; dispatchId: string } | null> {
     if (ctx.actor.kind !== 'agent') throw forbidden('Only the assistant looks into things by itself.');
@@ -676,8 +674,6 @@ export const reportLook = defineCommand({
 
 export const fixLook = defineCommand({
   name: 'look.fix',
-  // The step is a new turn: a lapsed appliance refuses it up front (LC-10).
-  licence: 'agentTurn',
   schema: z.object({ key: z.string().min(1).max(120) }),
   async apply(tx, ctx, input): Promise<{ research: LookResearch }> {
     if (ctx.actor.kind !== 'person') throw forbidden('Only you can let the assistant take a step.');
@@ -881,7 +877,6 @@ export const settleResearch = defineCommand({
  */
 export const retryResearch = defineCommand({
   name: 'look.research_retry',
-  licence: 'agentTurn',
   schema: z.object({ researchId: z.string().min(1).max(64) }),
   async apply(tx, ctx, input): Promise<{ dispatchId: string } | null> {
     if (ctx.actor.kind !== 'agent') throw forbidden('Only the assistant looks into things by itself.');
@@ -949,8 +944,6 @@ export const retryResearch = defineCommand({
  */
 export const handleLook = defineCommand({
   name: 'look.handle',
-  // A new turn: a lapsed appliance refuses it up front (LC-10).
-  licence: 'agentTurn',
   schema: z.object({ key: z.string().min(1).max(120), look: ResearchLook.nullable() }),
   async apply(tx, ctx, input): Promise<{ research: LookResearch }> {
     if (ctx.actor.kind !== 'person') throw forbidden('Only you can hand things to the assistant.');

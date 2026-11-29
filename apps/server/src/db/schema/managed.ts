@@ -114,10 +114,8 @@ export const applianceState = pgTable('appliance_state', {
    */
   clientFloor: jsonb('client_floor').$type<Record<string, number>>(),
   /**
-   * The appliance licence (LC-07, MR-56): the latest token the manager pushed that verified against the pinned key
-   * set (compact JWS; null: none yet), the manager's time high-water mark (max of accepted `iat`s and control's
-   * `now`; only ever goes up) and the runtime's own clock mark (raised hourly and at every push to the local clock,
-   * reset to the high-water mark by a newer token). Effective time = max(clock, high water, clock mark).
+   * The old appliance licence's token and clock marks. Nothing reads or writes them: Whombat has no licence. They stay
+   * until one contract migration drops every unused column and table (docs/decisions/tidy-dead-code.md).
    */
   licenceToken: text('licence_token'),
   licenceHighWater: ts('licence_high_water'),

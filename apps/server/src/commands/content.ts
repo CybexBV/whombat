@@ -51,8 +51,6 @@ async function askerLanguage(ctx: ApplyContext, accountId: string | null): Promi
 
 export const askSearch = defineCommand({
   name: 'ask_search',
-  // AI search asks the agent (LC-10); plain search stays open.
-  licence: 'agentTurn',
   schema: z.object({ q: z.string().trim().min(1).max(500) }),
   async apply(tx, ctx, input) {
     if (ctx.actor.kind !== 'person') throw forbidden('Agents search with the search tool.');

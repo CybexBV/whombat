@@ -26,7 +26,6 @@ import { HostDiskAlerts } from './host-disk-alerts';
 import { HostHardwareService } from './host-hardware';
 import { HostMetricsService } from './host-metrics';
 import { HostNetworkService } from './host-network';
-import { type LicenceOptions, LicenceService } from './licence';
 import { LinkEmail, setLinkEmailFor } from './link/mail';
 import { followLinkNotices, registerLinkSource } from './link/notices';
 import { registeredAtControl } from './link/origin';
@@ -63,8 +62,6 @@ export interface ManagedRuntimeOptions {
   events?: { maxAgeMs?: number; maxCount?: number; sweepMs?: number };
   /** Session capacity and unenrolled timeouts (tests shorten them; MR-28). */
   sessions?: Partial<SessionLimits>;
-  /** The licence's key set and dev overrides; default from `WHOMBAT_LICENCE_*` (MR-55). */
-  licence?: LicenceOptions;
   /** The feedback drop's timers (tests shorten them). */
   feedbackDrop?: Partial<DropTimings>;
   /** The own address's label draws and timers (tests). */
@@ -97,8 +94,6 @@ export class ManagedRuntime {
   /** Connectivity and error counters for diagnostic bundles (MR-42). */
   readonly counters: RuntimeCounters;
   readonly diagnostics: DiagnosticsService;
-  /** The appliance licence (LC-06…LC-11, MR-55…MR-61). */
-  readonly licence: LicenceService;
   /** The manager's measurements of the box (docs/decisions/box-status.md BS-06). */
   readonly host: HostMetricsService;
   /** The box's hardware report and its network and Wi-Fi (hardware-support.md HD-03, HD-05…HD-07). */
@@ -276,10 +271,6 @@ export class ManagedRuntime {
       activeSessions: () => this.sessions.size,
     });
     this.dispatcher.diagnostics = this.diagnostics;
-    this.licence = options.licence
-      ? new LicenceService(services, options.manager, options.licence)
-      : LicenceService.fromConfig(services, options.manager);
-    this.dispatcher.licence = this.licence;
     this.host = new HostMetricsService(services, options.manager);
     this.dispatcher.host = this.host;
     this.hardware = new HostHardwareService(services, options.manager);
@@ -304,12 +295,8 @@ export class ManagedRuntime {
       ...(options.feedbackDrop ? { timings: options.feedbackDrop } : {}),
     });
     services.feedback.drop = this.feedbackDrop;
-    // The claim starts the licence state (grace `no_licence` until the manager's first token, LC-09), and the site
-    // cards can be published from now on (FD-11).
+    // The site cards can be published once the box is claimed (FD-11).
     this.trust.onClaimed = async () => {
-      await this.licence
-        .claimed()
-        .catch((err) => services.log.warn({ err: String(err) }, 'licence: claim not recorded'));
       if (this.link.active()) this.feedbackDrop.requestSync(0);
     };
     // Control hears about every revocation at once, whoever made it: a person's device, or a screen they removed.
@@ -372,9 +359,6 @@ export class ManagedRuntime {
     this.offLink = this.link.onChange((after, before) => this.linkMoved(after.link.state, before.link.state));
     // Whether the support service answers decides the `remote_help` feature of the first welcomes (RH-S09).
     await this.remoteHelp?.refresh();
-    // Before any worker ticks: the licence gate knows the state (LC-10).
-    await this.licence.load();
-    this.licence.start();
     // Before a claim can start: whether this box is inside A3, its label and its certificate (own-address.md).
     await this.ownAddress
       ?.start()
@@ -517,7 +501,6 @@ export class ManagedRuntime {
     if (this.services.feedback.drop === this.feedbackDrop) this.services.feedback.drop = null;
     if (this.timer) clearInterval(this.timer);
     if (this.quarantineTimer) clearInterval(this.quarantineTimer);
-    this.licence.close();
     this.offBurrows?.();
     this.offBurrows = null;
     this.offLocale?.();

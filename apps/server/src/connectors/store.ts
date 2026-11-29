@@ -16,7 +16,6 @@ import {
 import { and, eq } from 'drizzle-orm';
 import { externalEffect } from '../commit/scope';
 import { connections } from '../db/schema/index';
-import { lockedConnectorCount } from '../domain/licence-usage';
 import { notFound } from '../lib/errors';
 import { iso } from '../lib/time';
 import type { Services } from '../services';
@@ -126,9 +125,6 @@ export async function storeGoogleConnection(
     updatedAt: now,
   };
   const stored = await services.pipeline.transactAccount(async (tx) => {
-    // A new connector connection: not while the licence is lapsed, and within the plan's connectors,
-    // counted under the count's lock. Reconnecting the account's existing Google connection adds none.
-    if (!existing) await services.licence.assertCanAdd('connectors', lockedConnectorCount(tx));
     const [row] = existing
       ? await tx.update(connections).set(values).where(eq(connections.id, id)).returning()
       : await tx

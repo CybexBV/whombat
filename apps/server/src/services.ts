@@ -39,7 +39,7 @@ import { setUpHosts } from './hosts/index';
 import { KeyCustody } from './keys/custody';
 import { BackgroundWork } from './lib/background';
 import { Housekeeping } from './lib/housekeeping';
-import { LicenceGate, MaintenanceGate } from './lib/maintenance';
+import { MaintenanceGate } from './lib/maintenance';
 import { type Clock, systemClock } from './lib/time';
 import { BoxMail } from './mail/box';
 import { createMailer, type Mailer } from './mail/mailer';
@@ -145,11 +145,6 @@ export interface Services {
    */
   housekeeping: Housekeeping;
   /**
-   * The appliance licence (LC-10, MR-58): the managed runtime installs its state; a self-hosted server never does, so
-   * nothing is refused there (LC-12).
-   */
-  licence: LicenceGate;
-  /**
    * Managed (parity G-10, MR-45): where links the server writes point — the hosted UI (`WHOMBAT_APP_URL`) at this
    * appliance (`/appliances/<device id>`), set by the managed runtime; null elsewhere.
    */
@@ -198,7 +193,6 @@ export function createServices(deps: ServiceDeps): Services {
     maintenance: new MaintenanceGate(),
     background: new BackgroundWork(() => services.log),
     housekeeping: new Housekeeping(() => services.log),
-    licence: new LicenceGate(),
     links: { managedBase: null },
     newerAutomations: new NewerAutomationsGate(
       deps.config,

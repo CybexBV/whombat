@@ -366,7 +366,6 @@ async function wakeFor(
   council: CouncilRow,
   member: CouncilMemberRow,
 ): Promise<string | null> {
-  if (ctx.services.licence.lapsed) return null;
   const personRow = council.personId ? await loadPrincipalRow(ctx.tx, council.personId) : null;
   const person = personRow?.accountId ?? null;
   const room = await loadConversationRow(ctx.tx, council.conversationId);

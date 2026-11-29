@@ -668,17 +668,12 @@ export class GuideService {
     }
   }
 
-  /** Queues the assistant in a locked connect card's thread unless the licence is lapsed. */
+  /** Queues the assistant in a locked connect card's thread. */
   #wakeForCard(
     ctx: ApplyContext,
     place: PersonalPlace,
     marker: { id: string; conversationId: string; threadRootId: string | null },
   ): void {
-    try {
-      this.services.licence.assertNotLapsed();
-    } catch {
-      return;
-    }
     const inChat = marker.conversationId === place.dm.id;
     const services = this.services;
     const wakeArgs = {

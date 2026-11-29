@@ -250,7 +250,7 @@ const trustError = (
 export class TrustService {
   /** The console letters, lookup lease and console file (CC-01, CC-03, CC-08). */
   readonly ceremony: ClaimCeremony;
-  /** Called once a claim committed (the runtime starts the licence state, LC-09). */
+  /** Called once a claim committed. */
   onClaimed: (() => Promise<void>) | null = null;
   /** Passkeys that open this Whombat (docs/decisions/passkeys.md). */
   readonly passkeys: PasskeyService;
@@ -461,10 +461,8 @@ export class TrustService {
 
   /**
    * A backup restored onto another box (a reinstall gets a new device id from control): the database is claimed but
-   * names the old box's device id. The box takes its own id, so the licences control issues for it verify and links
-   * name its page. The old box's token goes, since it never verifies for this id, and the claim time becomes now:
-   * the no-licence grace starts afresh until the manager pushes this box's first token. Runs before the licence
-   * loads. Returns the old device id when it changed, else null. `beforeAdopt` runs first, each time the id is about
+   * names the old box's device id. The box takes its own id, so links name its page, and the claim time becomes now.
+   * Returns the old device id when it changed, else null. `beforeAdopt` runs first, each time the id is about
    * to change: what belonged to the old box goes before this one takes its id, so a stop in between does it again.
    */
   async adoptDeviceId(
@@ -482,7 +480,6 @@ export class TrustService {
         claimDeviceId: record.deviceId,
         claimSecretHash: record.secretHash,
         claimConsumedAt: now,
-        licenceToken: null,
         updatedAt: now,
       })
       .where(eq(applianceState.id, STATE_ID));

@@ -108,8 +108,6 @@ async function liveRun(tx: Tx, runId: string): Promise<string | null> {
 /** The job's words in the turn's thread, and the agent woken there (run by the pipeline as the agent). */
 export const wakeFromJob = defineCommand({
   name: 'agent.job_notify',
-  // A new turn: a lapsed appliance refuses it up front (LC-10).
-  licence: 'agentTurn',
   schema: z.object({
     fromDispatchId: z.string().min(1).max(80),
     eventId: z.string().min(1).max(40),

@@ -222,9 +222,6 @@ export class Pipeline {
     const parsed = def.schema.safeParse(input);
     if (!parsed.success) throw validationError(parsed.error);
     const parsedData = parsed.data as z.output<S>;
-    // A new agent turn on a lapsed appliance is refused up front; an approved action continues (LC-10).
-    if (def.licence === 'agentTurn' && !options.approvalId) this.services.licence.assertNotLapsed();
-
     // A session command's write begins: whatever it reads afterwards isn't a read-back yet (command-safety CS-12).
     const scope = currentCommandScope();
     scope?.beforeWrite?.();

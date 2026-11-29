@@ -192,8 +192,6 @@ export const mirrorChecksFinished = defineCommand({
   }),
   async apply(tx, ctx, input): Promise<ChecksWake> {
     const out: ChecksWake = { woken: [], told: [] };
-    // A lapsed licence starts no agent turn (LC-10): the round is handled after the resume.
-    if (ctx.services.licence.lapsed) return out;
     const [found] = await tx
       .select({ pr: pullRequests })
       .from(pullRequests)
