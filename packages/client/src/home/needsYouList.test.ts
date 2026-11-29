@@ -465,7 +465,9 @@ describe('withNeedsYouListItem', () => {
     const quieted = withNeedsYouListItem(overview, unlooked.ref, 'quiet');
     expect(quieted.needsYouList?.find((i) => i.id === unlooked.id)?.group).toBe('quiet');
     expect(quieted.summary.needsYou).toBe(3);
-    const snoozed = withNeedsYouListItem(overview, unlooked.ref, 'snoozed', '2026-10-31T08:00:00.000Z');
+    const snoozed = withNeedsYouListItem(overview, unlooked.ref, 'snoozed', {
+      snoozedUntil: '2026-10-31T08:00:00.000Z',
+    });
     const later = snoozed.needsYouList?.find((i) => i.id === unlooked.id);
     expect(later && inboxGroupOf(later)).toBe('later');
     const settledNow = quieted.needsYouList?.find((i) => i.id === unlooked.id);
@@ -474,6 +476,37 @@ describe('withNeedsYouListItem', () => {
     expect(decided.needsYouList?.some((i) => i.id === approval.id)).toBe(false);
     expect(decided.needsYou).toEqual([]);
     expect(decided.summary.needsYou).toBe(3);
+  });
+
+  it('moves only the row pressed when a settled line of the same connection shares its ref', () => {
+    const ref = { kind: 'connection', id: 'con_ha' } as const;
+    const active = base({
+      id: 'connection:con_ha',
+      kind: 'connection',
+      ref,
+      nature: 'problem',
+      group: 'you',
+    });
+    const later = base({
+      id: 'connection:con_ha:ha.repair:knx',
+      kind: 'connection',
+      ref,
+      nature: 'problem',
+      group: 'quiet',
+      state: 'snoozed',
+      snoozedUntil: '2026-10-31T08:00:00.000Z',
+    });
+    const overview = {
+      needsYou: [],
+      needsYouList: [active, later],
+      summary: { needsYou: 1, working: 0, problems: 0 },
+    };
+    const settled = withNeedsYouListItem(overview, ref, 'quiet', { id: active.id });
+    expect(settled.needsYouList?.map((i) => [i.id, i.state])).toEqual([
+      [active.id, 'acknowledged'],
+      [later.id, 'snoozed'],
+    ]);
+    expect(settled.summary.needsYou).toBe(0);
   });
 });
 

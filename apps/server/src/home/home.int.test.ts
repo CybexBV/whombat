@@ -901,6 +901,78 @@ describe('The Inbox lists what only the person can move forward (inbox.md)', () 
     }
   });
 
+  it('Bring it back on one settled line leaves another line of the connection in Later', async () => {
+    const repair = { id: 'repair:knx/yaml_deprecated', name: 'KNX YAML' };
+    const repairLine: GlanceLine = {
+      check: 'homeassistant.repair',
+      subject: repair,
+      nature: 'problem',
+      tone: 'warn',
+      title: 'The KNX YAML configuration is being removed',
+      seen: 3,
+      ignore: { lifts: 'fixed', words: 'Until it’s repaired.' },
+    };
+    const answersLine: GlanceLine = {
+      check: 'conn.answers',
+      nature: 'problem',
+      tone: 'bad',
+      title: 'Home Assistant isn’t answering',
+      seen: 3,
+    };
+    const thing = thingId('connection', ha);
+    await t.services.db.delete(needsYouSnoozes).where(eq(needsYouSnoozes.refId, ha));
+    await t.services.db.delete(noticeQuiets).where(eq(noticeQuiets.thingId, thing));
+    await t.services.db
+      .update(catalogConnections)
+      .set({
+        glance: {
+          status: 'bad',
+          line: answersLine.title,
+          facts: [],
+          reason: answersLine.title,
+          lines: [answersLine, repairLine],
+        },
+      })
+      .where(eq(catalogConnections.id, ha));
+    const post = (url: string, payload: unknown) =>
+      t.api.inject({ method: 'POST', url: `/api/v1/burrows/burrow-hq${url}`, headers: { cookie }, payload });
+    const rows = async () =>
+      (await list())
+        .filter((i) => i.ref.kind === 'connection' && i.ref.id === ha)
+        .map((i) => [i.id, i.group, i.state ?? 'open']);
+    const ref = { kind: 'connection', id: ha };
+    const line = { thing, check: 'homeassistant.repair', subject: repair.id };
+    const settledId = `connection:${ha}:homeassistant.repair:${repair.id}`;
+    try {
+      // The repair settled, the connection's other fault put off till tomorrow.
+      const settle = await post('/needs-you/ignore', { ref, ignored: true, line });
+      expect(settle.statusCode, settle.body).toBe(200);
+      const until = new Date(t.services.clock().getTime() + 20 * 3600_000).toISOString();
+      const snooze = await post('/needs-you/snooze', { ref, until });
+      expect(snooze.statusCode, snooze.body).toBe(200);
+      expect(await rows()).toEqual([
+        [`connection:${ha}`, 'quiet', 'snoozed'],
+        [settledId, 'quiet', 'acknowledged'],
+      ]);
+      // Bring it back on the repair: only the repair comes back, the other fault stays in Later.
+      const back = await post('/watch/acknowledge', { ref, acknowledged: false, line });
+      expect(back.statusCode, back.body).toBe(200);
+      expect(await rows()).toEqual([[`connection:${ha}`, 'quiet', 'snoozed']]);
+      // Bring it back on the fault in Later (its own line, never settled) ends the person's snooze.
+      const answers = { thing, check: 'conn.answers' };
+      const again = await post('/watch/acknowledge', { ref, acknowledged: false, line: answers });
+      expect(again.statusCode, again.body).toBe(200);
+      expect(await rows()).toEqual([[`connection:${ha}`, 'you', 'open']]);
+    } finally {
+      await t.services.db.delete(needsYouSnoozes).where(eq(needsYouSnoozes.refId, ha));
+      await t.services.db.delete(noticeQuiets).where(eq(noticeQuiets.thingId, thing));
+      await t.services.db
+        .update(catalogConnections)
+        .set({ glance: null })
+        .where(eq(catalogConnections.id, ha));
+    }
+  });
+
   it('keeps a settled sign-in under Settled while it is still signed out', async () => {
     const thing = thingId('connection', ha);
     await t.services.db.delete(needsYouSnoozes).where(eq(needsYouSnoozes.refId, ha));

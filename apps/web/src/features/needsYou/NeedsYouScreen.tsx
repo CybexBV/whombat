@@ -968,7 +968,7 @@ function useListActions(burrow: string, timeZone: string, words: { name: string;
         case 'settle': {
           const { ref, line } = intent;
           const moveFocus = focusAfter(row.id);
-          const settled = settling.mutateAsync({ ref, ignored: true, line });
+          const settled = settling.mutateAsync({ ref, ignored: true, line, id: row.id });
           moveFocus();
           const result = await settled;
           if (result.status !== 'ok') {
@@ -992,7 +992,7 @@ function useListActions(burrow: string, timeZone: string, words: { name: string;
         }
         case 'stop': {
           const { watch } = intent;
-          const result = await stopWatching.mutateAsync({ ref: item.ref, watch, watched: false });
+          const result = await stopWatching.mutateAsync({ ref: item.ref, watch, watched: false, id: row.id });
           if (result.status !== 'ok') {
             toast.show(commitOutcomeText(result, uiLocale) ?? NEEDS_YOU_WORDS.failed, {
               duration: FAILED_TOAST_MS,

@@ -252,7 +252,7 @@ export function useNeedsYouSettle(): (item: NeedsYouItem) => Promise<boolean> {
     // The exact line the row is about, so Settle and its Undo touch that line and no other on the same thing.
     const line = needsYouLine(item);
     try {
-      const result = await settle.mutateAsync({ ref: item.ref, ignored: true, line });
+      const result = await settle.mutateAsync({ ref: item.ref, ignored: true, line, id: item.id });
       if (result.status !== 'ok') {
         feedback.onResult(result);
         return false;
@@ -420,7 +420,7 @@ export function useNeedsYouPress(
           return true;
         }
         case 'snooze': {
-          const result = await snooze.mutateAsync({ ref: intent.ref, until: intent.until });
+          const result = await snooze.mutateAsync({ ref: intent.ref, until: intent.until, id: item.id });
           if (result.status !== 'ok') {
             feedback.onResult(result);
             return false;
@@ -483,7 +483,12 @@ export function useNeedsYouPress(
         case 'stop': {
           // Set up so on purpose: the check behind it off until they turn it on again, with Undo (on-purpose.md).
           const { watch } = intent;
-          const result = await stopWatching.mutateAsync({ ref: item.ref, watch, watched: false });
+          const result = await stopWatching.mutateAsync({
+            ref: item.ref,
+            watch,
+            watched: false,
+            id: item.id,
+          });
           if (result.status !== 'ok') {
             feedback.onResult(result);
             return false;

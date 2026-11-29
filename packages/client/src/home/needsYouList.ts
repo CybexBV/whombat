@@ -870,15 +870,16 @@ export function needsYouSettledText(ref: Pick<HomeRef, 'kind'>, locale?: string 
 
 /**
  * The list the moment an item is settled, snoozed or decided (the server's answer then takes over): a decision takes
- * it out, Settle moves it to Settled and Remind me tomorrow to Later. The count follows.
+ * it out, Settle moves it to Settled and Remind me tomorrow to Later. The count follows. `id`: the row pressed, so only
+ * that one moves; a connection's settled lines share its ref with its active row.
  */
 export function withNeedsYouListItem<T extends Pick<HomeOverview, 'needsYou' | 'needsYouList' | 'summary'>>(
   overview: T,
   ref: HomeRef,
   change: 'gone' | 'quiet' | 'snoozed',
-  snoozedUntil?: string,
+  { snoozedUntil, id }: { snoozedUntil?: string; id?: string } = {},
 ): T {
-  const same = (i: NeedsYouItem) => i.ref.kind === ref.kind && i.ref.id === ref.id;
+  const same = (i: NeedsYouItem) => (id ? i.id === id : i.ref.kind === ref.kind && i.ref.id === ref.id);
   const list = overview.needsYouList;
   const needsYou = overview.needsYou.filter((i) => !same(i));
   if (!list) {
