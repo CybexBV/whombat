@@ -7,7 +7,6 @@
  */
 import { chatModelsOf, type RanOnSwitch, ranOnMark, ranOnMarked, ranOnNotes } from '@whombat/client';
 import type { ChatProvider, ChatRuntimeView, Message } from '@whombat/core';
-import { coreTranslator } from '@whombat/core/i18n';
 
 /** What a reply says about what answered it (CR-07, CR-08). */
 export interface RanOnView {
@@ -21,8 +20,11 @@ export interface RanOnView {
   marked: boolean;
   /** On a tap or a long press, and what TalkBack reads: “Claude · Opus · High effort · Fast”. */
   text: string;
-  /** The quiet divider above the reply: “Switched to ChatGPT · High effort”; null when nothing asked for changed. */
-  switched: string | null;
+  /**
+   * The quiet divider above the reply: “Switched to ChatGPT · High effort”, in pieces with what changed first marked
+   * `strong`; null when nothing asked for changed.
+   */
+  switched: Pick<RanOnSwitch, 'text' | 'parts'> | null;
   /** Under the reply: “Fable wasn’t available, so this one came from Opus.” */
   modelSkipped: string | null;
   /** Under the reply, when the person can change it: “Fast replies need usage credits on your Claude account, …”. */
@@ -37,31 +39,18 @@ export function ranOnView(
   message: Pick<Message, 'ranOn'>,
   switched: RanOnSwitch | undefined,
   view: Pick<ChatRuntimeView, 'providers'> | null | undefined,
+  locale?: string | null,
 ): RanOnView | null {
-  const mark = ranOnMark(message);
+  const mark = ranOnMark(message, locale);
   if (!mark) return null;
-  const notes = ranOnNotes(message.ranOn, chatModelsOf(view, mark.provider));
+  const notes = ranOnNotes(message.ranOn, chatModelsOf(view, mark.provider), locale);
   return {
     provider: mark.provider,
     label: mark.label,
     marked: !!switched && ranOnMarked(view),
     text: mark.title,
-    switched: switched?.text ?? null,
+    switched: switched ? { text: switched.text, parts: switched.parts } : null,
     modelSkipped: notes.find((n) => n.kind === 'model')?.text ?? null,
     fastSkipped: notes.find((n) => n.kind === 'fast')?.text ?? null,
   };
-}
-
-/**
- * The divider's words split for the mockup's bold (“Switched to **ChatGPT** · High effort”): what it switched to first,
- * then the rest; “Fast replies on” alone has nothing bold.
- */
-export function switchedParts(text: string, locale?: string): { lead: string; bold: string; rest: string } {
-  const lead = coreTranslator(locale).t('chat.switchedTo', { what: '' });
-  if (!text.startsWith(lead)) return { lead: text, bold: '', rest: '' };
-  const after = text.slice(lead.length);
-  const cut = after.indexOf(' · ');
-  return cut < 0
-    ? { lead, bold: after, rest: '' }
-    : { lead, bold: after.slice(0, cut), rest: after.slice(cut) };
 }

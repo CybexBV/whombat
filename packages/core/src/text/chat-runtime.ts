@@ -151,16 +151,25 @@ function askedOf(r: RanOn) {
   return { model: r.modelSkipped ?? r.model, fast: r.fast || !!r.fastSkipped };
 }
 
+/** The divider's words in pieces: `strong` is what changed first, which the divider shows bold. */
+export interface RunSwitchWords {
+  /** The whole line: “Switched to ChatGPT · High effort”. */
+  text: string;
+  /** The line in order, its pieces joined make `text`. */
+  parts: readonly { text: string; strong: boolean }[];
+}
+
 /**
  * The divider before a reply that ran on something else than the thread's previous reply (CR-07): “Switched to ChatGPT ·
  * High effort”, “Switched to Sonnet · fast replies off”, “Fast replies on” alone. Null for the first reply and when
  * nothing asked for changed (a skipped model or fast reply has its own line, `modelSkippedText`, `fastSkippedText`).
+ * What changed first comes as its own piece, so a screen can show it bold without reading the words.
  */
-export function runSwitchText(
+export function runSwitchWords(
   prev: RanOn | null | undefined,
   next: RanOn,
   locale?: string | null,
-): string | null {
+): RunSwitchWords | null {
   if (!prev) return null;
   const tr = coreTranslator(locale);
   const was = askedOf(prev);
@@ -174,10 +183,33 @@ export function runSwitchText(
   if (prev.effort !== next.effort && next.effort)
     parts.push(tr.t('model.effortWords', { effort: tr.t(`effort.${next.effort}`) }));
   if (was.fast !== now.fast) {
-    if (parts.length === 0) return tr.t(now.fast ? 'chat.fastOn' : 'chat.fastOff');
+    if (parts.length === 0) {
+      const text = tr.t(now.fast ? 'chat.fastOn' : 'chat.fastOff');
+      return { text, parts: [{ text, strong: false }] };
+    }
     parts.push(tr.t(now.fast ? 'chat.fastOnLower' : 'chat.fastOffLower'));
   }
-  return parts.length ? tr.t('chat.switchedTo', { what: parts.join(' · ') }) : null;
+  const [first, ...more] = parts;
+  if (first === undefined) return null;
+  // Where the language puts what changed in its sentence: the template around its one hole.
+  const hole = '\u0000';
+  const [before = '', after = ''] = tr.t('chat.switchedTo', { what: hole }).split(hole);
+  const rest = more.length ? ` · ${more.join(' · ')}` : '';
+  const pieces = [
+    { text: before, strong: false },
+    { text: first, strong: true },
+    { text: `${rest}${after}`, strong: false },
+  ].filter((p) => p.text);
+  return { text: pieces.map((p) => p.text).join(''), parts: pieces };
+}
+
+/** The divider's line (`runSwitchWords`), whole. */
+export function runSwitchText(
+  prev: RanOn | null | undefined,
+  next: RanOn,
+  locale?: string | null,
+): string | null {
+  return runSwitchWords(prev, next, locale)?.text ?? null;
 }
 
 /** Under a reply that asked for fast replies and came at the normal speed (CR-08). */

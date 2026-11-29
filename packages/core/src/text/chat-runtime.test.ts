@@ -13,6 +13,7 @@ import {
   modelSkippedText,
   ranOnText,
   runSwitchText,
+  runSwitchWords,
 } from './chat-runtime.js';
 import { agentFastChangeText, agentModelSummary } from './models.js';
 
@@ -141,6 +142,19 @@ describe('what answered a reply (CT-465)', () => {
       'Switched to Sonnet · fast replies off',
     );
     expect(runSwitchText(opus, { ...opus, effort: 'max' })).toBe('Switched to Max effort');
+  });
+
+  it('gives what changed first as its own piece, in each language', () => {
+    const sonnet = { ...opus, model: 'sonnet', modelLabel: 'Sonnet', effort: 'max' as const };
+    for (const locale of ['en-GB', 'nl-NL']) {
+      const words = runSwitchWords(opus, sonnet, locale);
+      expect(words?.parts.filter((p) => p.strong).map((p) => p.text)).toEqual(['Sonnet']);
+      expect(words?.parts.map((p) => p.text).join('')).toBe(runSwitchText(opus, sonnet, locale));
+    }
+    expect(runSwitchWords(opus, { ...opus, fast: true })?.parts).toEqual([
+      { text: 'Fast replies on', strong: false },
+    ]);
+    expect(runSwitchWords(null, opus)).toBeNull();
   });
 
   it('says nothing for the first reply, the same choice, or a skip its own line explains', () => {
