@@ -1,6 +1,7 @@
 # The installer's boot menu in Whombat's own look: the ISO module's NixOS logo and lavender theme gave way to Whombat's
-# logo on the console's dark ground, in the UEFI menu (a GRUB theme of its own) and the BIOS one (syslinux's splash and
-# colours). Only the installer ISO; the installed appliance boots with systemd-boot and shows no menu unless asked.
+# logo on the console's dark ground, in the UEFI menu (a GRUB theme of its own, with Dusty waving beside the entries)
+# and the BIOS one (syslinux's splash and colours). Only the installer ISO; the installed appliance boots with
+# systemd-boot and shows no menu unless asked.
 { pkgs, lib, ... }:
 let
   # The brand's logo for dark grounds, from packages/brand (only this file is copied into the store).
@@ -15,6 +16,16 @@ let
   logoWidth = h: builtins.floor (h * 582.8 / 112.5 + 0.5);
   efiLogoHeight = 64;
   biosLogoHeight = 48;
+
+  # Dusty waving, the installer's first picture, from the console's vendored stills (the page shows the same file). A
+  # store path can't hold the file name's @, so it is copied under a name of its own. GRUB draws an image at its own
+  # size, so it is made at the size the menu shows: 2:3, beside the entries, his top level with theirs.
+  dusty = builtins.path {
+    path = ../../console/ui/vendor/whombat-app/avatars/art/figures + "/welcome@3x.webp";
+    name = "dusty-welcome.webp";
+  };
+  dustyWidth = 150;
+  dustyHeight = 225;
 
   # GRUB draws text only in its own bitmap fonts: DejaVu Sans, made at the two sizes the theme uses.
   font = "${pkgs.dejavu_fonts}/share/fonts/truetype/DejaVuSans.ttf";
@@ -35,6 +46,14 @@ let
       width = ${toString (logoWidth efiLogoHeight)}
       height = ${toString efiLogoHeight}
       file = "logo.png"
+    }
+
+    + image {
+      left = 50%+340
+      top = 10%+${toString efiLogoHeight}+8%
+      width = ${toString dustyWidth}
+      height = ${toString dustyHeight}
+      file = "dusty.png"
     }
 
     + boot_menu {
@@ -77,6 +96,7 @@ let
       {
         nativeBuildInputs = [
           pkgs.librsvg
+          pkgs.libwebp
           pkgs.buildPackages.grub2
         ];
         inherit theme;
@@ -86,6 +106,8 @@ let
         mkdir -p $out
         cp "$themePath" $out/theme.txt
         rsvg-convert --height=${toString efiLogoHeight} --output=$out/logo.png ${logo}
+        # An RGBA PNG: GRUB blends its clear parts over the ground.
+        dwebp -quiet -scale ${toString dustyWidth} ${toString dustyHeight} ${dusty} -o $out/dusty.png
         # One colour each: the ground, stretched; the selected entry's bar (its middle and its 20-px sides); clear sides
         # of the same width for the others.
         block() { printf '<svg xmlns="http://www.w3.org/2000/svg" width="%s" height="8"><rect width="%s" height="8" fill="%s" fill-opacity="%s"/></svg>' "$1" "$1" "$2" "$3" > block.svg; rsvg-convert --output="$4" block.svg; }
