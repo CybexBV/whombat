@@ -8,6 +8,8 @@
  * In `# general`: Sam asks Neo why the checkout was slow (Neo answers, Inès thanks him), Inès asks Neo to restart the
  * shop's search, which waits for Mara's yes (an approval card), and Mara asks who comes to Friday's lunch. `# launch`
  * has Neo answering everything (`assistantListens: 'all'`) with one thread.
+ *
+ * i18n-ignore-file: the fixture world's own story, like packages/fixtures.
  */
 import { localAt } from '@whombat/client';
 import {
