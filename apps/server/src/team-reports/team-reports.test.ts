@@ -101,16 +101,27 @@ describe('what is new to the person', () => {
       reportId: 'tr_AAAAAAAAAAAAAAAAAAAA',
       number: 12,
       status: 'needs_information',
+      revision: 3,
       updatedAt: new Date('2026-11-25T10:00:00Z'),
     });
     expect(item).toMatchObject({
       title: TEAM_REPORT_NOTICE_WORDS.needs_information.title,
       href: '/reports/tr_AAAAAAAAAAAAAAAAAAAA',
       nature: 'you',
-      ref: { kind: 'team_report', id: 'tr_AAAAAAAAAAAAAAAAAAAA' },
+      ref: { kind: 'team_report', id: 'tr_AAAAAAAAAAAAAAAAAAAA:needs_information:3' },
     });
     expect(item.body).toContain('#12');
     expect(item.actions[0]).toMatchObject({ kind: 'open', href: item.href });
+  });
+
+  it('gives each thing the report waits on its own ref, so settling a question leaves the fix to try', () => {
+    const at = new Date('2026-11-25T10:00:00Z');
+    const base = { reportId: 'tr_AAAAAAAAAAAAAAAAAAAA', number: 12, updatedAt: at };
+    const asked = teamReportItem({ ...base, status: 'needs_information', revision: 3 });
+    const fix = teamReportItem({ ...base, status: 'available', revision: 4 });
+    const askedAgain = teamReportItem({ ...base, status: 'needs_information', revision: 6 });
+    const refs = new Set([asked, fix, askedAgain].map((i) => `${i.ref.kind}:${i.ref.id}`));
+    expect(refs.size).toBe(3);
   });
 });
 
