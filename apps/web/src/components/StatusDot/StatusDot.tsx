@@ -1,7 +1,7 @@
 import type { HTMLAttributes, ReactNode } from 'react';
+import { liveText } from '../../i18n/live';
 import { cx } from '../cx';
 import styles from './StatusDot.module.css';
-import { liveText } from '../../i18n/live';
 
 /** Agent statuses plus a person's online presence. */
 export type DotStatus = 'working' | 'waiting' | 'idle' | 'online';

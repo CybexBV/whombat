@@ -115,7 +115,11 @@ export function stagingView(
     summary: view.short,
     number: approval.number,
     showReview: view.phase === 'needs_person',
-    reviewLabel: liveT(approval.action.type === 'deploy' ? 'actionText.branch.reviewDeploy' : 'actionText.branch.reviewRequest'),
+    reviewLabel: liveT(
+      approval.action.type === 'deploy'
+        ? 'actionText.branch.reviewDeploy'
+        : 'actionText.branch.reviewRequest',
+    ),
   };
 }
 
@@ -128,6 +132,7 @@ export {
   type MergeButtonView,
   mergeButton,
 } from '@whombat/client';
+
 import { liveT } from '../../i18n/live';
 
 /* FILES ------------------------------------------------------------------------------------------- */

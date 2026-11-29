@@ -10,10 +10,19 @@ export const NL_ACTIONS = {
   'actionText.agent.providerAndModel': 'AI-aanbieder en model',
   'actionText.agent.saved': '{name}: {what} bijgewerkt.',
   'actionText.ai.didntInstall': '{name} kon niet worden geïnstalleerd',
-  'actionText.ai.installedCurrent': { one: '{names} is geïnstalleerd en up-to-date', other: '{names} zijn geïnstalleerd en up-to-date' },
-  'actionText.ai.installedUpdates': { one: '{names} is geïnstalleerd en werkt zichzelf bij', other: '{names} zijn geïnstalleerd en werken zichzelf bij' },
+  'actionText.ai.installedCurrent': {
+    one: '{names} is geïnstalleerd en up-to-date',
+    other: '{names} zijn geïnstalleerd en up-to-date',
+  },
+  'actionText.ai.installedUpdates': {
+    one: '{names} is geïnstalleerd en werkt zichzelf bij',
+    other: '{names} zijn geïnstalleerd en werken zichzelf bij',
+  },
   'actionText.ai.installing': '{name} installeren…',
-  'actionText.ai.notInstalled': { one: '{names} is niet geïnstalleerd', other: '{names} zijn niet geïnstalleerd' },
+  'actionText.ai.notInstalled': {
+    one: '{names} is niet geïnstalleerd',
+    other: '{names} zijn niet geïnstalleerd',
+  },
   'actionText.ai.notWorking': '{name} werkt niet',
   'actionText.ai.restarting': 'Een deel van Whombat start opnieuw op',
   'actionText.ai.through': { one: '{names} loopt via {gateway}', other: '{names} lopen via {gateway}' },
@@ -30,12 +39,14 @@ export const NL_ACTIONS = {
   'actionText.canvas.createFailed': 'Dat canvas kon niet worden gemaakt. Probeer het opnieuw.',
   'actionText.canvas.linkCopied': 'Canvaslink gekopieerd.',
   'actionText.canvas.notAllowed': 'Je kunt op deze Whombat geen canvassen maken.',
-  'actionText.clear.chatBody': 'De berichten verdwijnen uit {name} en {agent} begint bij je volgende vraag opnieuw. Zoeken vindt nog steeds elke thread.',
+  'actionText.clear.chatBody':
+    'De berichten verdwijnen uit {name} en {agent} begint bij je volgende vraag opnieuw. Zoeken vindt nog steeds elke thread.',
   'actionText.clear.chatDone': '{name} gewist. Zoeken vindt nog steeds elke thread.',
   'actionText.clear.chatKicker': 'CHAT WISSEN',
   'actionText.clear.chatMenu': 'Chats wissen',
   'actionText.clear.empty': '{name} is al leeg.',
-  'actionText.clear.feedbackBody': 'De meldingen verdwijnen uit {name}. Zoeken vindt nog steeds elke melding.',
+  'actionText.clear.feedbackBody':
+    'De meldingen verdwijnen uit {name}. Zoeken vindt nog steeds elke melding.',
   'actionText.clear.feedbackDone': '{name} gewist. Zoeken vindt nog steeds elke melding.',
   'actionText.clear.feedbackKicker': 'FEEDBACK WISSEN',
   'actionText.clear.feedbackMenu': 'Feedback wissen',
@@ -47,9 +58,12 @@ export const NL_ACTIONS = {
   'actionText.files.removed': 'Uit Bestanden verwijderd.',
   'actionText.github.connectFailed': 'GitHub kon niet worden gekoppeld. Probeer het zo nog eens.',
   'actionText.github.finishSetup': 'Maak eerst je Whombat helemaal klaar.',
-  'actionText.google.desktopClient': 'Dit is een client van het type Desktop app. Maak er een van het type Web application.',
-  'actionText.google.notAClientFile': 'Dat is niet het client_secret-JSON-bestand dat Google je laat downloaden.',
-  'actionText.google.redirectMismatch': 'Deze client heeft {uri} niet als geautoriseerde omleidings-URI. Voeg die toe in Google Cloud (stap 4), anders antwoordt Google met redirect_uri_mismatch.',
+  'actionText.google.desktopClient':
+    'Dit is een client van het type Desktop app. Maak er een van het type Web application.',
+  'actionText.google.notAClientFile':
+    'Dat is niet het client_secret-JSON-bestand dat Google je laat downloaden.',
+  'actionText.google.redirectMismatch':
+    'Deze client heeft {uri} niet als geautoriseerde omleidings-URI. Voeg die toe in Google Cloud (stap 4), anders antwoordt Google met redirect_uri_mismatch.',
   'actionText.googleStartFailed': 'Google koppelen kon niet starten. Probeer het zo nog eens.',
   'actionText.guide.chose': 'Je koos {choice}',
   'actionText.guide.expired': 'Dit is verlopen. Vraag het me wanneer je wilt.',
@@ -72,12 +86,18 @@ export const NL_ACTIONS = {
   'actionText.plan.canvasCreated': 'Plancanvas gemaakt.',
   'actionText.plan.markedDone': '“{step}” als klaar gemarkeerd.',
   'actionText.plan.removed': '“{step}” verwijderd.',
-  'actionText.run.failedAsk': '{agent} is gestopt na een fout. Vraag het nog eens om het opnieuw te proberen.',
-  'actionText.run.failedRetry': '{agent} is gestopt na een fout. Kies Opnieuw proberen om het nog een beurt te geven.',
-  'actionText.run.paused': '{who} heeft deze uitvoering gepauzeerd. {agent} is gestopt waar die was en gaat bij Hervatten verder vanaf de laatste stap.',
-  'actionText.run.pausedByYou': 'Je hebt deze uitvoering gepauzeerd. {agent} is gestopt waar die was en gaat bij Hervatten verder vanaf de laatste stap.',
-  'actionText.run.takenOver': '{who} heeft {branch} overgenomen. {agent} is gestopt en pusht er niet meer naartoe.',
-  'actionText.run.takenOverByYou': 'Je hebt {branch} overgenomen. {agent} is gestopt en pusht er niet meer naartoe. Pak het lokaal op:',
+  'actionText.run.failedAsk':
+    '{agent} is gestopt na een fout. Vraag het nog eens om het opnieuw te proberen.',
+  'actionText.run.failedRetry':
+    '{agent} is gestopt na een fout. Kies Opnieuw proberen om het nog een beurt te geven.',
+  'actionText.run.paused':
+    '{who} heeft deze uitvoering gepauzeerd. {agent} is gestopt waar die was en gaat bij Hervatten verder vanaf de laatste stap.',
+  'actionText.run.pausedByYou':
+    'Je hebt deze uitvoering gepauzeerd. {agent} is gestopt waar die was en gaat bij Hervatten verder vanaf de laatste stap.',
+  'actionText.run.takenOver':
+    '{who} heeft {branch} overgenomen. {agent} is gestopt en pusht er niet meer naartoe.',
+  'actionText.run.takenOverByYou':
+    'Je hebt {branch} overgenomen. {agent} is gestopt en pusht er niet meer naartoe. Pak het lokaal op:',
   'actionText.sendFailed': 'Dat kon niet worden verstuurd. Controleer je verbinding en probeer het nog eens.',
   'actionText.stop.done': '{name} gestopt.',
   'actionText.stop.notHere': 'Je kunt {name} hier niet stoppen.',
@@ -96,7 +116,8 @@ export const NL_ACTIONS = {
   'actionText.tracker.sent': 'Naar de melder gestuurd.',
   'actionText.tracker.sentAndSet': 'Naar de melder gestuurd en op {status} gezet.',
   'actionText.tracker.set': 'Op {status} gezet.',
-  'actionText.tracker.whyNotPlanned': 'Vertel de melder waarom als het niet gepland is: schrijf een antwoord.',
+  'actionText.tracker.whyNotPlanned':
+    'Vertel de melder waarom als het niet gepland is: schrijf een antwoord.',
   'actionText.tracker.writeReply': 'Schrijf een antwoord.',
   'actionText.unreachable': 'Kon Whombat niet bereiken. Er is niets veranderd, probeer het opnieuw.',
   'actionText.waitingApproval': 'Wacht tot iemand toestemming geeft (goedkeuring #{number}).',

@@ -1,8 +1,8 @@
 import { useRequestMore } from '@whombat/client/react';
 import { useToast } from '../../components/Toast';
+import { liveT } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import styles from './QuickReplies.module.css';
-import { liveT } from '../../i18n/live';
 
 export interface MoreDetailProps {
   burrow: string;

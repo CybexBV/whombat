@@ -7,8 +7,8 @@ import { CLIENT_NAMES, CLIENT_PROVIDERS, type ClientsList } from '@whombat/clien
 import type { AgentSetupStatus, ClientStatus, LiveProvider } from '@whombat/core/domain';
 import { formatLocaleList } from '@whombat/core/i18n';
 import { engineProblemCopy } from '@whombat/core/text';
-import { currentLocale } from '../../i18n/provider';
 import { liveT, liveText, liveTranslator } from '../../i18n/live';
+import { currentLocale } from '../../i18n/provider';
 
 export const YOUR_AI_TEXT = liveText(
   {
@@ -124,7 +124,9 @@ export function foldSummary({
       text:
         moving.client?.state === 'installing'
           ? liveT('actionText.ai.installing', { name: CLIENT_NAMES[moving.provider] })
-          : liveT('actionText.ai.updating', { name: installedName(moving.provider, moving.client as ClientStatus) }),
+          : liveT('actionText.ai.updating', {
+              name: installedName(moving.provider, moving.client as ClientStatus),
+            }),
       tone: 'warn',
       attention: false,
     };
@@ -139,9 +141,13 @@ export function foldSummary({
   );
   const names = installed.map(({ provider, client }) => installedName(provider, client));
   return {
-    text: liveTranslator().tp(behind ? 'actionText.ai.installedUpdates' : 'actionText.ai.installedCurrent', names.length, {
-      names: and(names),
-    }),
+    text: liveTranslator().tp(
+      behind ? 'actionText.ai.installedUpdates' : 'actionText.ai.installedCurrent',
+      names.length,
+      {
+        names: and(names),
+      },
+    ),
     tone: 'ok',
     attention: false,
   };

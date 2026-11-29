@@ -8,11 +8,11 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { EmptyNote, SkeletonRows } from '../../components/ListState';
 import { PR_FILE_SHOWN_TEXT } from '../../i18n/clientWords';
+import { liveText } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import { renderToken, useHighlighted } from '../messaging/CodeBlock';
 import styles from './FileView.module.css';
 import { changeStarts, gutterDigits, languageOf, neighbours, splitTokenLines } from './fileView';
-import { liveText } from '../../i18n/live';
 
 export interface FileViewProps {
   burrow: string;

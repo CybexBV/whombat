@@ -11,9 +11,9 @@ import { type ContextMenuItem, useRowMenu } from '../../app/shell/ContextMenu';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
+import { liveT, liveText } from '../../i18n/live';
 import { currentLocale } from '../../i18n/provider';
 import headerStyles from '../messaging/ConversationHeader.module.css';
-import { liveT, liveText } from '../../i18n/live';
 
 export const NOTIFY_LEVELS: readonly NotifyLevel[] = ['all', 'mentions', 'none'];
 

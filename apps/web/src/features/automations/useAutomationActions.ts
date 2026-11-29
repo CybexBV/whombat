@@ -12,10 +12,10 @@ import { type AutomationSample, api } from '@whombat/core/contracts';
 import { useCallback, useState } from 'react';
 import { useNavigateHref } from '../../app/routing/navigation';
 import { useToast } from '../../components/Toast';
+import { liveT } from '../../i18n/live';
 import { newestSample, PLAN_TOASTS, sampleBody } from '../cards/automationPlan';
 import { draftKey, writeDraft } from '../messaging/drafts';
 import { automationPaths } from './hooks';
-import { liveT } from '../../i18n/live';
 
 /** What a refusal says: the server's words, or that a person must approve first. */
 export function refusalText(res: Exclude<CommitResult<unknown>, { status: 'ok' }>): string {

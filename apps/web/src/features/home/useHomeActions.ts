@@ -34,10 +34,9 @@ import { useCallback, useState } from 'react';
 import { useNavigateHref, useSearchUpdate } from '../../app/routing/navigation';
 import { useToast } from '../../components/Toast';
 import { ONEPASSWORD_APP_TEXT } from '../../i18n/clientWords';
+import { liveT } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import { markIfUnknown } from '../approvals/unknownAnswer';
-import { liveT } from '../../i18n/live';
-
 
 /** Carry out a Needs you intent; `busy` is the item being acted on. */
 export function useNeedsYouActions(burrow: string, timeZone: string) {
@@ -90,7 +89,11 @@ export function useNeedsYouActions(burrow: string, timeZone: string) {
             });
           if (answered === null) return;
           if (answered.status !== 'ok') {
-            toast.show(answered.status === 'blocked' ? liveT('actionText.home.cantDecide') : liveT('actionText.failed'));
+            toast.show(
+              answered.status === 'blocked'
+                ? liveT('actionText.home.cantDecide')
+                : liveT('actionText.failed'),
+            );
             return;
           }
           leave(ref);
@@ -108,7 +111,10 @@ export function useNeedsYouActions(burrow: string, timeZone: string) {
           case 'snooze': {
             const result = await snooze.mutateAsync({ ref: intent.ref, until: intent.until, id: itemId });
             if (result.status !== 'ok') toast.show(liveT('actionText.failed'));
-            else toast.show(liveT('actionText.home.remind', { at: atText(intent.until, Date.now(), timeZone, uiLocale) }));
+            else
+              toast.show(
+                liveT('actionText.home.remind', { at: atText(intent.until, Date.now(), timeZone, uiLocale) }),
+              );
             return;
           }
           case 'investigate': {
@@ -179,7 +185,9 @@ export function useUndo(burrow: string) {
       try {
         const result = await undo.mutateAsync(change.id);
         if (result.status !== 'ok') {
-          toast.show(result.status === 'blocked' ? liveT('actionText.home.cantUndo') : liveT('actionText.failed'));
+          toast.show(
+            result.status === 'blocked' ? liveT('actionText.home.cantUndo') : liveT('actionText.failed'),
+          );
           return;
         }
         const outcome = undoOutcome(result.data, assistant?.name);

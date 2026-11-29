@@ -7,10 +7,10 @@ import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { Input } from '../../components/Input';
 import { Modal, ModalClose, ModalDescription, ModalTitle } from '../../components/Modal';
+import { liveT } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import { PersonAvatar } from '../messaging/PersonAvatar';
 import styles from './ReposTab.module.css';
-import { liveT } from '../../i18n/live';
 
 /** Why a typed name can't be used, in the dialog's words; null when it can. */
 export function localRepoNameProblem(name: string, taken: readonly string[]): string | null {
@@ -21,8 +21,7 @@ export function localRepoNameProblem(name: string, taken: readonly string[]): st
   if (name.length > 100) return liveT('repoForm.tooLong', { max: 100 });
   if (!LocalRepoName.safeParse(name).success) return liveT('repoForm.onlyChars');
   const lower = name.toLowerCase();
-  if (taken.some((t) => t.toLowerCase() === lower))
-    return liveT('repoForm.taken', { name });
+  if (taken.some((t) => t.toLowerCase() === lower)) return liveT('repoForm.taken', { name });
   return null;
 }
 

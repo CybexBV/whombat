@@ -4,8 +4,8 @@
  * design references use, verbatim.
  */
 import type { MessageCatalog } from '@whombat/core/i18n';
-import { EN_SERVERS } from './en-servers';
 import { EN_ACTIONS } from './en-actions';
+import { EN_SERVERS } from './en-servers';
 import { EN_VAULT } from './en-vault';
 
 export const EN = {

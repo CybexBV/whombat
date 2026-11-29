@@ -7,8 +7,8 @@
 import { DASH, formatPct1, formatUptimeShort, guestNote } from '@whombat/client/hosts';
 import type { HostGuest } from '@whombat/core/domain';
 import { GUEST_STATE_WORDS } from '../../../i18n/clientWords';
-import { currentLocale } from '../../../i18n/provider';
 import { liveText } from '../../../i18n/live';
+import { currentLocale } from '../../../i18n/provider';
 
 const NBSP = '\u00a0';
 

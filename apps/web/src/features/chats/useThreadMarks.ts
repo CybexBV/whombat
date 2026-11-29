@@ -3,9 +3,9 @@ import { useMarkThreadUnread, useReadThread, useWhombat } from '@whombat/client/
 import { api } from '@whombat/core';
 import { useCallback } from 'react';
 import { useToast } from '../../components/Toast';
+import { liveT } from '../../i18n/live';
 import { INBOX_WORDS } from '../../i18n/shared';
 import { THREAD_PAGE } from '../messaging/useThreadPages';
-import { liveT } from '../../i18n/live';
 
 export interface ThreadMark {
   conversationId: string;

@@ -4,8 +4,8 @@
  */
 import { ApiError, type CommitResult } from '@whombat/client';
 import { licenceRefusalText } from '@whombat/client/managed';
-import { currentLocale } from '../../i18n/provider';
 import { liveT } from '../../i18n/live';
+import { currentLocale } from '../../i18n/provider';
 
 /** A refusal in the server's words where it has some, else `fallback`. */
 export function refusalText(err: unknown, fallback: string): string {

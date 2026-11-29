@@ -9,9 +9,9 @@ import { Button } from '../../components/Button';
 import { Input } from '../../components/Input';
 import { Modal, ModalClose, ModalDescription, ModalTitle } from '../../components/Modal';
 import { SectionLabel } from '../../components/SectionLabel';
+import { liveT } from '../../i18n/live';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import styles from './NewCanvasDialog.module.css';
-import { liveT } from '../../i18n/live';
 
 /** Longest canvas title (`canvases.create`). */
 export const CANVAS_TITLE_MAX = 160;

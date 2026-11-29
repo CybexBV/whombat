@@ -10,8 +10,14 @@ export const EN_ACTIONS = {
   'actionText.agent.providerAndModel': 'AI provider and model',
   'actionText.agent.saved': 'Updated {name}’s {what}.',
   'actionText.ai.didntInstall': '{name} didn’t install',
-  'actionText.ai.installedCurrent': { one: '{names} is installed and up to date', other: '{names} are installed and up to date' },
-  'actionText.ai.installedUpdates': { one: '{names} is installed and updates itself', other: '{names} are installed and update themselves' },
+  'actionText.ai.installedCurrent': {
+    one: '{names} is installed and up to date',
+    other: '{names} are installed and up to date',
+  },
+  'actionText.ai.installedUpdates': {
+    one: '{names} is installed and updates itself',
+    other: '{names} are installed and update themselves',
+  },
   'actionText.ai.installing': 'Installing {name}…',
   'actionText.ai.notInstalled': { one: '{names} isn’t installed', other: '{names} aren’t installed' },
   'actionText.ai.notWorking': '{name} isn’t working',
@@ -30,7 +36,8 @@ export const EN_ACTIONS = {
   'actionText.canvas.createFailed': 'Couldn’t create that canvas. Try again.',
   'actionText.canvas.linkCopied': 'Canvas link copied.',
   'actionText.canvas.notAllowed': 'You can’t create canvases on this Whombat.',
-  'actionText.clear.chatBody': 'The messages leave {name}, and {agent} starts fresh on your next question. Search still finds every thread.',
+  'actionText.clear.chatBody':
+    'The messages leave {name}, and {agent} starts fresh on your next question. Search still finds every thread.',
   'actionText.clear.chatDone': 'Cleared {name}. Search still finds every thread.',
   'actionText.clear.chatKicker': 'CLEAR CHAT',
   'actionText.clear.chatMenu': 'Clear chats',
@@ -49,7 +56,8 @@ export const EN_ACTIONS = {
   'actionText.github.finishSetup': 'Finish setting up your Whombat first.',
   'actionText.google.desktopClient': 'This is a Desktop app client. Create one of type Web application.',
   'actionText.google.notAClientFile': 'That isn’t the client_secret JSON file Google lets you download.',
-  'actionText.google.redirectMismatch': 'This client doesn’t list {uri} as an authorized redirect URI. Add it in Google Cloud (step 4), or Google will answer redirect_uri_mismatch.',
+  'actionText.google.redirectMismatch':
+    'This client doesn’t list {uri} as an authorized redirect URI. Add it in Google Cloud (step 4), or Google will answer redirect_uri_mismatch.',
   'actionText.googleStartFailed': 'Couldn’t start connecting Google. Try again in a moment.',
   'actionText.guide.chose': 'You chose {choice}',
   'actionText.guide.expired': 'This expired. Ask me any time.',
@@ -74,10 +82,13 @@ export const EN_ACTIONS = {
   'actionText.plan.removed': 'Removed “{step}”.',
   'actionText.run.failedAsk': '{agent} stopped after an error. Ask again to retry.',
   'actionText.run.failedRetry': '{agent} stopped after an error. Try again to give it another turn.',
-  'actionText.run.paused': '{who} paused this run. {agent} stopped where it was and picks up from the last step on Resume.',
-  'actionText.run.pausedByYou': 'You paused this run. {agent} stopped where it was and picks up from the last step on Resume.',
+  'actionText.run.paused':
+    '{who} paused this run. {agent} stopped where it was and picks up from the last step on Resume.',
+  'actionText.run.pausedByYou':
+    'You paused this run. {agent} stopped where it was and picks up from the last step on Resume.',
   'actionText.run.takenOver': '{who} took over {branch}. {agent} has stopped and won’t push to it again.',
-  'actionText.run.takenOverByYou': 'You took over {branch}. {agent} has stopped and won’t push to it again. Pick it up locally:',
+  'actionText.run.takenOverByYou':
+    'You took over {branch}. {agent} has stopped and won’t push to it again. Pick it up locally:',
   'actionText.sendFailed': 'Couldn’t send that. Check your connection and try again.',
   'actionText.stop.done': 'Stopped {name}.',
   'actionText.stop.notHere': 'You can’t stop {name} here.',

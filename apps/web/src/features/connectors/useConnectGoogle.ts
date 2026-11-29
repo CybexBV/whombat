@@ -4,8 +4,8 @@ import { useConnectors, useStartGoogleConnection } from '@whombat/client/react';
 import type { ConnectorService, ConnectorsStatus } from '@whombat/core/domain';
 import { useState } from 'react';
 import { useManaged } from '../../app/providers';
-import { useWebI18n } from '../../i18n/provider';
 import { liveT } from '../../i18n/live';
+import { useWebI18n } from '../../i18n/provider';
 
 /** Where Google sends the browser back to: this burrow's Settings → Connections → Google (naming the burrow, AP-365). */
 export function connectionsPath(burrow: string): string {

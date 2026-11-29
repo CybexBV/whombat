@@ -891,10 +891,7 @@ export function ChatView({
         rawLocale,
       );
       // The clock and the words a screen reader hears follow the app's clock in the row: the rest decides a redraw.
-      const kept = replaceEqualDeep(
-        jobShown.current.get(rootId) ?? null,
-        line ? { ...line, spoken: '' } : null,
-      );
+      const kept = replaceEqualDeep(jobShown.current.get(rootId) ?? null, line && { ...line, spoken: '' });
       jobShown.current.set(rootId, kept);
       return kept;
     };

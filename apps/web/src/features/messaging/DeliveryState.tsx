@@ -18,8 +18,8 @@ import {
 import type { Message } from '@whombat/core';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Button } from '../../components/Button';
-import styles from './MessageList.module.css';
 import { liveText } from '../../i18n/live';
+import styles from './MessageList.module.css';
 
 export const DELIVERY_TEXT = liveText({
   checkAgain: 'appText.delivery.checkAgain',

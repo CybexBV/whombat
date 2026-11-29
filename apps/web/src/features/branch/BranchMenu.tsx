@@ -2,9 +2,9 @@ import { useRowMenu } from '../../app/shell/ContextMenu';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
+import { liveT } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import headerStyles from '../messaging/ConversationHeader.module.css';
-import { liveT } from '../../i18n/live';
 
 /**
  * The branch room header's More (docs/decisions/settings-simplify.md SS-53): what the sidebar's room row offered

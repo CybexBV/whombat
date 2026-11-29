@@ -4,8 +4,8 @@ import { approvalCardWords } from '@whombat/core/approvals';
 import { useCallback, useSyncExternalStore } from 'react';
 import { useNavigateHref } from '../../app/routing/navigation';
 import { useToast } from '../../components/Toast';
-import { useLocaleWords } from '../../i18n/words';
 import { liveT } from '../../i18n/live';
+import { useLocaleWords } from '../../i18n/words';
 
 /*
  * Answers that may have gone through (command-safety.md): the connection dropped after the answer left, so the

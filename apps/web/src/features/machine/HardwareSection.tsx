@@ -19,12 +19,12 @@ import { SkeletonRows } from '../../components/ListState';
 import { SectionLabel } from '../../components/SectionLabel';
 import { StatusDot } from '../../components/StatusDot';
 import { HARDWARE_TEXT } from '../../i18n/clientWords';
+import { liveText } from '../../i18n/live';
 import { saveBlob } from '../../lib/saveBlob';
 import styles from '../settings/SettingsScreen.module.css';
 import { useWhombatVersions, versionLine } from '../settings/version';
 import m from './Machine.module.css';
 import { useMachineHere } from './useMachine';
-import { liveText } from '../../i18n/live';
 
 const T = HARDWARE_TEXT;
 

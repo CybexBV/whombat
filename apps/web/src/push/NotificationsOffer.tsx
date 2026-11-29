@@ -3,9 +3,9 @@ import { Bell } from 'lucide-react';
 import { useId } from 'react';
 import { Button } from '../components/Button';
 import { Icon } from '../components/Icon';
+import { liveT, liveText } from '../i18n/live';
 import styles from './NotificationsOffer.module.css';
 import { useWebPush } from './useWebPush';
-import { liveT, liveText } from '../i18n/live';
 
 /** The Chat's one question about notifications, in words a person reads in a glance. */
 export const NOTIFICATIONS_OFFER_TEXT = liveText(

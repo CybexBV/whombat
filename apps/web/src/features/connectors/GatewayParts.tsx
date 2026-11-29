@@ -31,11 +31,11 @@ import { SectionLabel } from '../../components/SectionLabel';
 import { useToast } from '../../components/Toast';
 import { Toggle } from '../../components/Toggle';
 import { GATEWAY_TEXT } from '../../i18n/clientWords';
+import { liveText } from '../../i18n/live';
 import { ConfirmDialog } from '../conversations/ConfirmDialog';
 import styles from '../settings/SettingsScreen.module.css';
 import { useUsageList } from '../usage/useUsage';
 import c from './Connectors.module.css';
-import { liveText } from '../../i18n/live';
 
 const LOCAL_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
 

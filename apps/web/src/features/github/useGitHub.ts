@@ -23,8 +23,7 @@ export function useConnectGitHub(burrow: string | null) {
     if (!burrow) return { ok: false, message: liveT('actionText.github.finishSetup') };
     try {
       const res = await connect.mutateAsync({ params: { burrow } });
-      if (res.status !== 'ok')
-        return { ok: false, message: liveT('actionText.github.connectFailed') };
+      if (res.status !== 'ok') return { ok: false, message: liveT('actionText.github.connectFailed') };
       qc.setQueryData(queryKeys.github.status({ params: { burrow } }), res.data);
       void qc.invalidateQueries({ queryKey: queryKeys.scope('github.status') });
       void qc.invalidateQueries({ queryKey: queryKeys.scope('repos.list') });

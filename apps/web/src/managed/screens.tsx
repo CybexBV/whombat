@@ -1411,8 +1411,7 @@ export function RecoveryKitScreen({
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    // With backups set up, the kit also carries what restoring them needs (none yet is fine). What this
-    // app can't write whole is left out and said so (AP-265).
+    // The kit also carries what restoring backups needs; what can't be written whole is left out, and said.
     void loadKitBackup(session).then(setBackup);
     const register = () =>
       sessionOps

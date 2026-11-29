@@ -38,6 +38,7 @@ import {
   topics,
 } from '@whombat/core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { liveT } from '../../i18n/live';
 import { currentLocale } from '../../i18n/provider';
 import type { TypingLine } from './MessageList';
 import {
@@ -48,7 +49,6 @@ import {
   skillAddressNotice,
   viewerTimeZone,
 } from './model';
-import { liveT } from '../../i18n/live';
 
 /** How long the scripted reply takes in fixture mode (the mock's `sendDraft()` waits 1.6 s). */
 export const FIXTURE_REPLY_DELAY_MS = 1600;

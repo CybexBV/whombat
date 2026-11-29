@@ -8,7 +8,6 @@
  * Pure, so the rules are tested without a screen. Everything the customer wrote is plain text.
  */
 import { decisionWaiting, trackerItemText } from '@whombat/client';
-import { formatLocaleNumber } from '@whombat/core/i18n';
 import {
   type AutomationRun,
   TRACKER_REPLY_MAX,
@@ -21,6 +20,7 @@ import {
   trackerPriorityLabels,
   trackerStatusLabel,
 } from '@whombat/core';
+import { formatLocaleNumber } from '@whombat/core/i18n';
 import { TRACKER_STATUS_LABELS } from '../../i18n/clientWords';
 import { liveT, liveText } from '../../i18n/live';
 import { currentLocale } from '../../i18n/provider';
@@ -141,14 +141,15 @@ export function updateBody(draft: UpdateDraft): { message?: string; status?: Tra
 export function updateProblem(draft: UpdateDraft, current: string): string | null {
   const body = updateBody(draft);
   if (draft.message.length > TRACKER_REPLY_MAX)
-    return liveT('actionText.tracker.replyMax', { max: formatLocaleNumber(TRACKER_REPLY_MAX, currentLocale()) });
+    return liveT('actionText.tracker.replyMax', {
+      max: formatLocaleNumber(TRACKER_REPLY_MAX, currentLocale()),
+    });
   if (draft.mode === 'reply') {
     if (!body.message) return liveT('actionText.tracker.writeReply');
     return null;
   }
   if (!body.status) return liveT('actionText.tracker.chooseStatus');
-  if (body.status === 'not_planned' && !body.message)
-    return liveT('actionText.tracker.whyNotPlanned');
+  if (body.status === 'not_planned' && !body.message) return liveT('actionText.tracker.whyNotPlanned');
   if (body.status === current && !body.message)
     return liveT('actionText.tracker.already', { status: trackerStatusLabel(current) });
   return null;

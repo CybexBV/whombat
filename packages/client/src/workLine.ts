@@ -11,9 +11,9 @@ import type {
   ThreadWork,
   ThreadWorkMember,
 } from '@whombat/core';
+import { interpolate } from '@whombat/core/i18n';
 import { currentStep, handoffMinutes, pullRequestLabel, T3_CODE_NAME } from './handoff';
 import { clientTree } from './i18n/catalog';
-import { interpolate } from '@whombat/core/i18n';
 import { CARDS_AREA_WORDS } from './i18n/messages/chatWork/cards';
 import { WORK_AREA_WORDS } from './i18n/messages/chatWork/work';
 import { jobDoing } from './job';

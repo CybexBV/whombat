@@ -5,8 +5,8 @@
 
 import type { ModelRuntimeDraft } from '@whombat/client';
 import { modelEffortCopy } from '@whombat/core/text';
-import { currentLocale } from '../../../i18n/provider';
 import { liveT } from '../../../i18n/live';
+import { currentLocale } from '../../../i18n/provider';
 
 /** JSON with sorted object keys, so two drafts compare by value whatever order their keys were set in. */
 function stable(value: unknown): unknown {
@@ -46,10 +46,14 @@ export function modelSavedText(
   // A custom AI model has no effort: “model” alone.
   const local = after.provider === 'local';
   if (!moved) return savedText(name, local ? liveT('actionText.agent.model') : MODEL_EFFORT_COPY.saved);
-  if (!after.model && !after.backgroundModel && !after.effort) return savedText(name, liveT('actionText.agent.provider'));
-  return savedText(name, local
+  if (!after.model && !after.backgroundModel && !after.effort)
+    return savedText(name, liveT('actionText.agent.provider'));
+  return savedText(
+    name,
+    local
       ? liveT('actionText.agent.providerAndModel')
-      : liveT('actionText.agent.providerAnd', { rest: MODEL_EFFORT_COPY.saved }));
+      : liveT('actionText.agent.providerAnd', { rest: MODEL_EFFORT_COPY.saved }),
+  );
 }
 
 /** A save step's answer when it didn't happen: the notice to show, or null when it went through. */

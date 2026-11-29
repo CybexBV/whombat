@@ -14,6 +14,7 @@ export {
   REAUTH_TEXT,
   serviceList,
 } from '@whombat/client/connections';
+
 import { liveT, liveText } from '../../i18n/live';
 
 /* The downloaded client_secret JSON (CN-03 step 5) ---------------------------------------------- */

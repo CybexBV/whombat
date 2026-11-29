@@ -12,8 +12,8 @@ import { useApiMutation } from '@whombat/client/react';
 import { api, canStopTurn, type Principal, shortNameOf, TURN_STOP_RUN_REFUSAL } from '@whombat/core';
 import { useState } from 'react';
 import { useToast } from '../../components/Toast';
-import { currentLocale } from '../../i18n/provider';
 import { liveT } from '../../i18n/live';
+import { currentLocale } from '../../i18n/provider';
 
 /** What a stop that went through says. */
 export function stoppedToast(name: string): string {

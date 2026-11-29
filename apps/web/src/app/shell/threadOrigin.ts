@@ -5,10 +5,10 @@
  */
 import { permissionsText, placeWords } from '@whombat/client';
 import { useEffect, useRef } from 'react';
+import { liveT } from '../../i18n/live';
 import { currentLocale } from '../../i18n/provider';
 import { CHAT_WORDS } from '../../i18n/shared';
 import { parseShellLocation, type ShellLocation } from './location';
-import { liveT } from '../../i18n/live';
 
 export interface ThreadOrigin {
   /** The page's address, as it was (its search too). */

@@ -10,9 +10,9 @@ import { type Plan, type PlanStep, stepGoesAhead } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { useState } from 'react';
 import { useToast } from '../../components/Toast';
+import { liveT } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import { planErrorText } from './planModel';
-import { liveT } from '../../i18n/live';
 
 export type PlanChange =
   | 'start'
