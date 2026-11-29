@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  agentPostAsks,
   canAskForMore,
   MESSAGE_MAX_JSON_BYTES,
   MESSAGE_MAX_LENGTH,
@@ -136,5 +137,32 @@ describe('mayFoldMessage', () => {
       false,
     );
     expect(mayFoldMessage(reply, undefined, 'prn_john')).toBe(false);
+  });
+});
+
+describe('whether an agent’s post asks', () => {
+  it('asks when its quick replies sit under a question', () => {
+    expect(agentPostAsks({ text: 'Shall I add it for Tuesday?', suggestions: ['Yes', 'Another day'] })).toBe(
+      true,
+    );
+    expect(agentPostAsks({ text: 'Want me to restart it? 🙂', suggestions: ['Yes'] })).toBe(true);
+    expect(agentPostAsks({ text: 'Which one do you mean (the NAS or pve-02)?”', suggestions: ['NAS'] })).toBe(
+      true,
+    );
+  });
+
+  it('doesn’t ask for buttons under a statement, or a question without buttons', () => {
+    expect(agentPostAsks({ text: 'I added it to your calendar.', suggestions: ['Undo', 'Change it'] })).toBe(
+      false,
+    );
+    expect(agentPostAsks({ text: 'Shall I add it? I can also set a reminder.', suggestions: ['Yes'] })).toBe(
+      false,
+    );
+    expect(agentPostAsks({ text: 'Shall I add it?', suggestions: [] })).toBe(false);
+  });
+
+  it('follows the agent’s own asks when it says', () => {
+    expect(agentPostAsks({ text: 'I’ll wait for the logs.', suggestions: [], asks: true })).toBe(true);
+    expect(agentPostAsks({ text: 'Anything else?', suggestions: ['No'], asks: false })).toBe(false);
   });
 });

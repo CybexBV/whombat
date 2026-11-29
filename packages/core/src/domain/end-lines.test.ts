@@ -25,9 +25,41 @@ describe('a reply’s end lines', () => {
     });
   });
 
-  it('reads a bold or lower-case MORE line too', () => {
+  it('reads MORE in upper case or emphasised, and leaves an ordinary “More:” line as text', () => {
     expect(splitEndLines('Disk is full.\n**MORE:** what can go').more).toBe('what can go');
-    expect(splitEndLines('Disk is full.\nmore: what can go').more).toBe('what can go');
+    expect(splitEndLines('Disk is full.\n**More**: what can go').more).toBe('what can go');
+    expect(splitEndLines('Disk is full.\n`More: what can go`').more).toBe('what can go');
+    expect(splitEndLines('Disk is full.\nMORE: what can go').more).toBe('what can go');
+    for (const line of ['More: the logs are in /var/log.', 'more: what can go'])
+      expect(splitEndLines(`Disk is full.\n${line}`)).toEqual({
+        text: `Disk is full.\n${line}`,
+        more: null,
+        replies: [],
+      });
+    // REPLIES stays lenient.
+    expect(splitEndLines('Which one?\nReplies: A | B').replies).toEqual(['A', 'B']);
+  });
+
+  it('reads Windows line endings and blank lines between and after the end lines', () => {
+    expect(splitEndLines('Shall I add it?\r\n\r\nREPLIES: Yes | No\r\n\r\nMORE: why then\r\n\r\n')).toEqual({
+      text: 'Shall I add it?',
+      more: 'why then',
+      replies: ['Yes', 'No'],
+    });
+  });
+
+  it('takes off only the quotes, backticks and bold that wrap a whole answer', () => {
+    expect(
+      splitEndLines('What now?\nREPLIES: Add “Dentist” | Restart `nginx` | **Leave it**').replies,
+    ).toEqual(['Add “Dentist”', 'Restart `nginx`', 'Leave it']);
+    expect(splitEndLines('What now?\n`REPLIES: Yes | Restart `nginx``').replies).toEqual([
+      'Yes',
+      'Restart `nginx`',
+    ]);
+    expect(splitEndLines('Which?\nREPLIES: "Dentist" or "Doctor" | “Yes”').replies).toEqual([
+      '"Dentist" or "Doctor"',
+      'Yes',
+    ]);
   });
 
   it('keeps at most three distinct replies that fit a button', () => {
