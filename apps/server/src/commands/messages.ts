@@ -21,6 +21,7 @@ import { messages, reactions, readStates } from '../db/schema/index';
 import { enqueueInSession } from '../domain/dispatch';
 import { postMessage, publishUnread, unreadKey, wouldWakeAgent } from '../domain/messages';
 import { dropSvgCopies } from '../domain/svg-copies';
+import { attachScheduleCard, joinRepeatedPost, postingTurn, waitingScheduleCard } from '../domain/turn-post';
 import { claimAttachments, linkAttachments, svgFileTexts } from '../files/commands';
 import { badRequest, forbidden, notFound } from '../lib/errors';
 import { loadConversationRow, unreadCounts } from '../read/conversations';
@@ -86,16 +87,41 @@ export const sendMessage = defineCommand({
       ctx.actor.kind === 'agent' && files.length
         ? dropSvgCopies(input.text, await svgFileTexts(ctx, files))
         : input.text;
+    const suggestions = input.suggestions ?? [];
+    // An agent's message with quick replies asks the person something (dusty-replies.md): it waits for their answer
+    // in the Inbox and Chat's Waiting, and keeps its thread from settling by itself.
+    const asks = ctx.actor.kind === 'agent' && (input.asks === true || suggestions.length > 0);
+    const threadRootId = input.threadRootId ?? null;
+    // In a turn, one message where it can be: the same answer again joins the one posted, a schedule's card joins
+    // the reply it waited for.
+    const turnId = postingTurn(ctx);
+    if (turnId && !files.length) {
+      const joined = await joinRepeatedPost(ctx, {
+        turnId,
+        conversationId: conversation.id,
+        threadRootId,
+        text,
+        suggestions,
+        more: input.more ?? null,
+        asks,
+      });
+      if (joined) return { id: joined.id, dispatches: [] };
+    }
+    const scheduled = turnId
+      ? await waitingScheduleCard(ctx, { turnId, conversationId: conversation.id, threadRootId })
+      : null;
     const posted = await postMessage(ctx, {
       conversation,
       text,
-      threadRootId: input.threadRootId ?? null,
+      threadRootId,
       clientId: input.clientId ?? null,
       attachmentIds,
-      suggestions: input.suggestions ?? [],
+      suggestions,
       more: input.more ?? null,
-      asks: input.asks ?? false,
+      asks,
+      ...(scheduled ? { card: scheduled.card } : {}),
     });
+    if (scheduled) await attachScheduleCard(ctx, scheduled.scheduleId, posted.id);
     await linkAttachments(tx, ctx, posted.id, files);
     // The final transaction hook queues the turn after its model choice and attachments are stored.
     await storeFirstMessageChoice(ctx, choice, posted.id);

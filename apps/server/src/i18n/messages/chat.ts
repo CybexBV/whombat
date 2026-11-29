@@ -21,6 +21,8 @@ export const CHAT = splitPairs({
     '{name} let my sign-in run out, so I can’t use it for now. You can sign in again in Settings → Connections.',
     'Mijn inlog bij {name} is verlopen, dus ik kan het nu niet gebruiken. Je kunt opnieuw inloggen via Instellingen → Koppelingen.',
   ],
+  // A turn the assistant scheduled for itself, on its card when no reply carries it (`schedules/commands.ts`).
+  'chat.scheduleCard': ['I’ll come back to this {when}.', 'Ik kom hierop terug: {when}.'],
   'chat.sshHostKeyChanged': [
     'Whombat refused to connect an agent to one of the servers of your SSH keys: its host key changed. In the Vault the server shows “This server’s host key changed.” Check it there before agents use it again.',
     'Whombat liet een agent niet verbinden met een van de servers van je SSH-sleutels: de hostsleutel is veranderd. In de Kluis staat bij die server “De hostsleutel van deze server is veranderd.” Controleer hem daar voordat agents hem weer gebruiken.',

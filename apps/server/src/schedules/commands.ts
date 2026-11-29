@@ -22,19 +22,24 @@ import {
   scheduleWhenProblem,
   topics,
 } from '@whombat/core';
-import { and, eq } from 'drizzle-orm';
+import { LANGUAGE_DEFAULT_LOCALE, resolveLanguage } from '@whombat/core/i18n';
+import { and, asc, eq, isNull, ne, or } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext, TxSession } from '../commit/types';
 import { defineCommand } from '../commit/types';
 import { agentSchedules, dispatches } from '../db/schema/index';
 import { postMessage } from '../domain/messages';
+import { tServer } from '../i18n/catalog';
+import { configuredAccountLocale } from '../i18n/locale';
 import { conflict, forbidden, notFound } from '../lib/errors';
 import { iso } from '../lib/time';
 import { loadConversationRow } from '../read/conversations';
 import { loadMessageRow, loadMessages } from '../read/messages';
 import { accountInBurrow, loadAgentRow, loadPrincipalRow, type PrincipalRow } from '../read/principals';
 import { publishDispatch } from '../runtime/activity';
+import type { DispatchRow } from '../runtime/context';
 import { dispatchRun } from '../runtime/dispatch-scope';
+import { dispatchReplyLanguage } from '../runtime/reply-language';
 import { activeScheduleCount, lockSchedule, mayChangeSchedule, type ScheduleRow } from './store';
 
 /** Why a turn can't schedule (`unavailable`). */
@@ -52,9 +57,46 @@ export function scheduleMessageText(
   when: z.output<typeof ScheduleWhen>,
   timeZone: string,
   now: Date,
+  locale?: string | null,
 ): string {
-  const described = describeScheduleWhen(when, timeZone, now);
-  return `I’ll come back to this ${described.charAt(0).toLowerCase()}${described.slice(1)}.`;
+  const described = describeScheduleWhen(when, timeZone, now, locale);
+  return tServer(locale, 'chat.scheduleCard', {
+    when: `${described.charAt(0).toLowerCase()}${described.slice(1)}`,
+  });
+}
+
+/**
+ * The locale a turn's card speaks: the language the turn answers in (dusty-replies.md), formatted the person's way
+ * when that is the language of their setting.
+ */
+async function turnCardLocale(ctx: ApplyContext, turn: DispatchRow): Promise<string> {
+  const setting =
+    (turn.onBehalfOfAccountId
+      ? await configuredAccountLocale(ctx.services, turn.onBehalfOfAccountId)
+      : null) ?? LANGUAGE_DEFAULT_LOCALE.en;
+  const language = await dispatchReplyLanguage(ctx.tx, turn, resolveLanguage(setting));
+  return language === resolveLanguage(setting) ? setting : LANGUAGE_DEFAULT_LOCALE[language];
+}
+
+/** Posts a schedule's card on its own and records the message on the schedule. */
+async function postScheduleCard(
+  ctx: ApplyContext,
+  row: Pick<ScheduleRow, 'id' | 'when' | 'threadRootId'>,
+  conversation: NonNullable<Awaited<ReturnType<typeof loadConversationRow>>>,
+  locale: string,
+  runId: string | null,
+): Promise<string> {
+  const posted = await postMessage(ctx, {
+    conversation,
+    text: scheduleMessageText(row.when, ctx.burrow.timeZone, ctx.now, locale),
+    card: { kind: 'schedule', scheduleId: row.id, ...(runId ? { runId } : {}) },
+    threadRootId: row.threadRootId,
+    mentions: [],
+    dispatch: false,
+    notifyMentions: false,
+  });
+  await ctx.tx.update(agentSchedules).set({ messageId: posted.id }).where(eq(agentSchedules.id, row.id));
+  return posted.id;
 }
 
 /** The turn a tool call comes from, as `schedule` needs it; null when it isn't this agent's. */
@@ -210,23 +252,18 @@ export const createSchedule = defineCommand({
       })
       .returning();
     if (!row) throw conflict('The schedule wasn’t saved.');
-    // The card in the room (RA-30): server-made, by reference, wakes nobody. Scheduled from a run's turn, it carries
-    // that run: a chat shows it inside the run's line (card-settle.md QC-02, CT-261).
+    // The card in the room (RA-30): server-made, by reference, wakes nobody. A reply turn's card comes with its
+    // reply, as one message (dusty-replies.md): the turn's next post here carries it, and a turn that ends without one
+    // posts it on its own (`postWaitingScheduleCards`). Scheduled from a run's turn, it carries that run and goes now: a
+    // chat shows it inside the run's line (card-settle.md QC-02, CT-261).
     const runId = await dispatchRun(tx, turn);
-    const posted = await postMessage(ctx, {
-      conversation,
-      text: scheduleMessageText(input.when, ctx.burrow.timeZone, now),
-      card: { kind: 'schedule', scheduleId: id, ...(runId ? { runId } : {}) },
-      threadRootId: turn.threadRootId,
-      mentions: [],
-      dispatch: false,
-      notifyMentions: false,
-    });
-    const [saved] = await tx
-      .update(agentSchedules)
-      .set({ messageId: posted.id })
-      .where(eq(agentSchedules.id, id))
-      .returning();
+    const saved =
+      turn.mode === 'reply' && !runId
+        ? row
+        : {
+            ...row,
+            messageId: await postScheduleCard(ctx, row, conversation, await turnCardLocale(ctx, turn), runId),
+          };
     await ctx.emit({
       type: 'schedule.created',
       kind: 'System',
@@ -234,9 +271,44 @@ export const createSchedule = defineCommand({
       where: `Agent · ${ctx.actor.name}`,
       aboutId: ctx.actor.id,
       ref: { type: 'agent' },
-      payload: eventPayload(saved ?? row, { nextAt: next, endsAt: ends }),
+      payload: eventPayload(saved, { nextAt: next, endsAt: ends }),
     });
-    return { status: 'ok', schedule: saved ?? row };
+    return { status: 'ok', schedule: saved };
+  },
+});
+
+/**
+ * A turn's attempt ended: the cards of schedules it made that no reply of its carried go out on their own, in the
+ * language the turn answered in. One cancelled before anyone saw it needs none.
+ */
+export const postWaitingScheduleCards = defineCommand({
+  name: 'schedule.post_waiting_cards',
+  schema: z.object({ dispatchId: DispatchId }),
+  async apply(tx, ctx, input): Promise<{ posted: number }> {
+    if (ctx.actor.kind !== 'agent') throw forbidden('Agents post their own schedules’ cards.');
+    const turn = await turnOf(ctx, input.dispatchId);
+    if (!turn) return { posted: 0 };
+    const waiting = await tx
+      .select()
+      .from(agentSchedules)
+      .where(
+        and(
+          eq(agentSchedules.createdByDispatchId, turn.id),
+          isNull(agentSchedules.messageId),
+          or(ne(agentSchedules.status, 'ended'), ne(agentSchedules.endedReason, 'cancelled')),
+        ),
+      )
+      .orderBy(asc(agentSchedules.createdAt));
+    if (!waiting.length) return { posted: 0 };
+    const locale = await turnCardLocale(ctx, turn);
+    let posted = 0;
+    for (const row of waiting) {
+      const conversation = await loadConversationRow(tx, row.conversationId);
+      if (!conversation || conversation.burrowId !== ctx.burrow.id) continue;
+      await postScheduleCard(ctx, row, conversation, locale, null);
+      posted++;
+    }
+    return { posted };
   },
 });
 

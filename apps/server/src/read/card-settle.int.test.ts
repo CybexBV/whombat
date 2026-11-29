@@ -93,12 +93,16 @@ describe('the run a schedule came out of (QC-02)', () => {
       schedule: { prompt: 'Check the staging deploy.' },
     });
 
-    const outside = await (await turn()).schedule();
+    // Outside a run the card waits for the turn's reply; a turn that ends without one posts it on its own.
+    const replyTurn = await turn();
+    const outside = await replyTurn.schedule();
     expect(outside.status, JSON.stringify(outside)).toBe('ok');
+    await t.services.runtime.finalize(replyTurn.dispatchId, { outcome: 'done' });
     const [plain] = await t.services.db
       .select()
       .from(messages)
       .where(sql`${messages.card}->>'scheduleId' = ${(outside.schedule as { id: string }).id}`);
+    expect(plain?.card).toMatchObject({ kind: 'schedule' });
     expect(plain?.card).not.toHaveProperty('runId');
   });
 });
