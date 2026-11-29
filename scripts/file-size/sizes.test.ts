@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { check, exemption, LIMIT, lineCount, lowered, snapshot } from './sizes';
+import { check, exemption, LIMIT, lineCount, lowered, raised, snapshot } from './sizes';
 
 const sizes = (entries: Record<string, number>) => new Map(Object.entries(entries));
 
@@ -112,5 +112,17 @@ describe('snapshot', () => {
   it('lists every file over the limit, sorted', () => {
     const list = snapshot(sizes({ 'z.ts': LIMIT + 1, 'a.ts': LIMIT + 2, 'small.ts': LIMIT }));
     expect(Object.keys(list)).toEqual(['a.ts', 'z.ts']);
+  });
+});
+
+describe('raised', () => {
+  it('finds counts that rose and files newly listed, not ones that fell or went', () => {
+    const before = { 'a.ts': LIMIT + 50, 'b.ts': LIMIT + 50, 'gone.ts': LIMIT + 50 };
+    const now = { 'a.ts': LIMIT + 51, 'b.ts': LIMIT + 10, 'new.ts': LIMIT + 5 };
+    expect(raised(before, now)).toEqual([
+      { path: 'a.ts', lines: LIMIT + 51, recorded: LIMIT + 50 },
+      { path: 'new.ts', lines: LIMIT + 5, recorded: null },
+    ]);
+    expect(raised(now, now)).toEqual([]);
   });
 });

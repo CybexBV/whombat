@@ -1329,6 +1329,12 @@ export const NL = {
     'Maak in {console} een app met {scoped} en {full} (of App folder, om agents bij één map te houden). Noem hem naar deze Whombat.',
   'connections.dropboxUsers':
     'Klik onder Development users op {enable}, zodat ook anderen dan jij kunnen koppelen.',
+  'connections.dropboxPublicClients': 'Laat {allow} op Allow staan.',
+  'connections.appPermissions':
+    'Vink op het tabblad Permissions van de app deze aan en klik op {submit} voordat iemand inlogt:',
+  'connections.copyRedirect': 'redirect-URI',
+  'connections.step': 'Stap {n}:',
+  'connections.toDo': 'Te doen',
   'connections.working': 'Werkt',
   'connections.couldntCheck': 'Kon niet controleren',
   'connections.connectedBy': 'GEKOPPELD DOOR',
@@ -1654,6 +1660,12 @@ export const NL = {
   'agentsNetwork.failed': 'Dat is niet opgeslagen. Probeer het zo opnieuw.',
   'settings.google.disconnect': 'Google ontkoppelen',
   'settings.google.continue': 'Verder naar Google',
+  'settings.google.reconnect': 'Opnieuw koppelen',
+  'settings.google.disconnectShort': 'Ontkoppelen',
+  'settings.google.disconnectConfirm':
+    'Google ontkoppelen? Je assistent kan je mail, agenda en bestanden pas weer gebruiken als je opnieuw koppelt.',
+  'settings.google.servicesStay':
+    'Diensten die je hebt gekoppeld blijven gekoppeld. Ontkoppelen haalt ze allemaal weg.',
   'settings.google.turnOn': 'Zet het aan',
   'repos.new': 'Nieuwe repository',
   'repos.newLead': 'Een Git-repository op deze Whombat. {name} kan er meteen in werken.',

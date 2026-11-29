@@ -168,3 +168,30 @@ func TestAProblemMeansNoEnvironment(t *testing.T) {
 		}
 	}
 }
+
+// An older image's environment still lists its licence key set: it resolves, loads and runs, without the link.
+func TestAnOlderImagesLicenceKeysAreIgnored(t *testing.T) {
+	dir := t.TempDir()
+	im := filepath.Join(dir, "environments.json")
+	old := `{"v":1,"default":"prod","environments":{"prod":{"deviceEnv":"prod","controlUrl":"https://api.example.com",` +
+		`"appUrl":"https://app.example.com","files":{"support-ca.pub":"/etc/whombat/environments/prod/support-ca.pub",` +
+		`"licence-keys.json":"/etc/whombat/environments/prod/licence-keys.json"}}}}`
+	if err := os.WriteFile(im, []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r, err := Resolve(im, filepath.Join(dir, "environment.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := filepath.Join(dir, "run")
+	if err := WriteRun(r, run); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(run, "licence-keys.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("the licence key set was linked")
+	}
+	got, err := Load(run)
+	if err != nil || !got.LinkAvailable() {
+		t.Fatalf("%+v %v", got, err)
+	}
+}

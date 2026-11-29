@@ -19,16 +19,21 @@ export interface LongRow {
 export function longRows(text: string, limit = LIMIT): LongRow[] {
   const long: LongRow[] = [];
   text.split('\n').forEach((row, i) => {
-    // A decision row starts with its ids; the header (`| # |`) and the divider (`|---|`) don't.
-    if (!/^\|\s*[A-Z]/.test(row)) return;
-    const [ids = '', ...rest] = row
-      .split('|')
-      .slice(1, -1)
-      .map((cell) => cell.trim());
+    // A decision row starts with its ids, bold or not; the header (`| # |`) and the divider (`|---|`) don't.
+    if (!/^\|\s*\**[A-Z]/.test(row)) return;
+    const [ids = '', ...rest] = cells(row);
     const length = Math.max(0, ...rest.map((cell) => [...cell].length));
     if (length > limit) long.push({ line: i + 1, ids, length });
   });
   return long;
+}
+
+/** A table row's cells, trimmed: split on the pipes that aren't escaped (`\|` is a pipe inside a cell). */
+function cells(row: string): string[] {
+  return row
+    .split(/(?<!\\)\|/)
+    .slice(1, -1)
+    .map((cell) => cell.trim());
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

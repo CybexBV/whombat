@@ -1304,6 +1304,12 @@ export const EN = {
     'In {console}, create an app with {scoped} and {full} (or App folder, to keep agents to one folder). Name it after this Whombat.',
   'connections.dropboxUsers':
     'Under Development users, click {enable}, so people other than you can connect.',
+  'connections.dropboxPublicClients': 'Leave {allow} on Allow.',
+  'connections.appPermissions':
+    'On the app’s Permissions tab, tick these and click {submit} before anyone signs in:',
+  'connections.copyRedirect': 'redirect URI',
+  'connections.step': 'Step {n}:',
+  'connections.toDo': 'To do',
   'connections.working': 'Working',
   'connections.couldntCheck': 'Couldn’t check',
   'connections.connectedBy': 'CONNECTED BY',
@@ -1622,6 +1628,11 @@ export const EN = {
   'settings.google.disconnect': 'Disconnect Google',
   'settings.google.continue': 'Continue to Google',
   'settings.google.turnOn': 'Turn it on',
+  'settings.google.reconnect': 'Reconnect',
+  'settings.google.disconnectShort': 'Disconnect',
+  'settings.google.disconnectConfirm':
+    'Disconnect Google? Your assistant can’t use your mail, calendar and files until you connect again.',
+  'settings.google.servicesStay': 'Services you connected stay connected. Disconnect removes them all.',
   'repos.new': 'New repository',
   'repos.newLead': 'A Git repository kept on this Whombat. {name} can work in it right away.',
   'repos.descriptionPlaceholder': 'What it’s for',

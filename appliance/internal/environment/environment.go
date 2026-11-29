@@ -56,6 +56,11 @@ const (
 	ClientsKeysName = "client-channel-keys.json"
 )
 
+// oldLicenceKeysName is a trust document older images still list: Whombat has no licence any more, so it is accepted
+// and never linked. This manager also runs as the recovery manager on those images, and refusing their environment
+// would leave the box without Link.
+const oldLicenceKeysName = "licence-keys.json"
+
 // Settings are one environment's: everything that differs between production and the development stack.
 type Settings struct {
 	// DeviceEnv is the env a box made here gets in its identity (device.json, the registration): local, dev or prod.
@@ -129,7 +134,7 @@ func (s *Settings) validate() error {
 	}
 	for name, p := range s.Files {
 		switch name {
-		case SupportCAName, ClientsKeysName:
+		case SupportCAName, ClientsKeysName, oldLicenceKeysName:
 		default:
 			return fmt.Errorf("unknown file %q", name)
 		}

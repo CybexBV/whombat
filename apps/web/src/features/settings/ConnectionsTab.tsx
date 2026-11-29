@@ -1374,10 +1374,10 @@ function GoogleAccount({
                   setPicking(true);
                 }}
               >
-                Reconnect
+                {t('settings.google.reconnect')}
               </Button>
               <Button variant="ghost" size="sm" onClick={() => setConfirmDisconnect(true)}>
-                Disconnect
+                {t('settings.google.disconnectShort')}
               </Button>
             </span>
           )}
@@ -1387,10 +1387,7 @@ function GoogleAccount({
         )}
         {confirmDisconnect && (
           <div className={c.formActions}>
-            <span className={c.hint}>
-              Disconnect Google? Your assistant can’t use your mail, calendar and files until you connect
-              again.
-            </span>
+            <span className={c.hint}>{t('settings.google.disconnectConfirm')}</span>
             <Button
               variant="secondary"
               size="sm"
@@ -1400,7 +1397,7 @@ function GoogleAccount({
               {t('settings.google.disconnect')}
             </Button>
             <Button variant="ghost" size="sm" onClick={() => setConfirmDisconnect(false)}>
-              Cancel
+              {t('common.cancel')}
             </Button>
           </div>
         )}
@@ -1412,7 +1409,7 @@ function GoogleAccount({
               disabled={busy}
               locked={connection.services}
             />
-            <p className={c.hint}>Services you connected stay connected. Disconnect removes them all.</p>
+            <p className={c.hint}>{t('settings.google.servicesStay')}</p>
             <div className={c.formActions}>
               <Button
                 variant="primary"
@@ -1423,7 +1420,7 @@ function GoogleAccount({
                 {t('settings.google.continue')}
               </Button>
               <Button variant="ghost" size="md" onClick={() => setPicking(false)}>
-                Cancel
+                {t('common.cancel')}
               </Button>
             </div>
           </>

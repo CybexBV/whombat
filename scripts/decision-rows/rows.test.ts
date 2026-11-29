@@ -22,4 +22,15 @@ describe('longRows', () => {
   it('counts characters, not bytes', () => {
     expect(longRows(`| A-03 | ${'€'.repeat(LIMIT)} |`)).toEqual([]);
   });
+
+  it('checks a row whose ids are bold', () => {
+    expect(longRows(`| **D-01** | ${'z'.repeat(LIMIT + 1)} |`)).toEqual([
+      { line: 1, ids: '**D-01**', length: LIMIT + 1 },
+    ]);
+  });
+
+  it('keeps an escaped pipe inside its cell', () => {
+    const half = 'w'.repeat(LIMIT / 2);
+    expect(longRows(`| A-04 | ${half} \\| ${half} |`)).toEqual([{ line: 1, ids: 'A-04', length: LIMIT + 4 }]);
+  });
 });
