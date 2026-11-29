@@ -61,10 +61,15 @@ function endLine(line: string): { kind: 'more' | 'replies'; value: string } | nu
   const [, open = '', label = '', mid = '', post = '', rest = ''] = m;
   const kind = label.toLowerCase() as 'more' | 'replies';
   if (kind === 'more' && label !== 'MORE' && !open) return null;
-  let value = rest.trim();
-  // A mark opened before the label and not closed around it (`**REPLIES:**`, `**Replies**:`) closes at the line's end.
-  if (open && mid !== open && post !== open && value.endsWith(open))
-    value = value.slice(0, -open.length).trim();
+  // Marks right after the colon are the label's only when they close what opened before it (`**REPLIES:**`); else
+  // they open the first answer (`REPLIES: **Yes** | **No**`) and stay with it.
+  const close = [...open].reverse().join('');
+  const closedAtColon = !!open && mid !== close && post.startsWith(close);
+  let value = (closedAtColon ? post.slice(close.length) : post) + rest;
+  value = value.trim();
+  // A mark opened before the label and not closed around it (`` `REPLIES: Yes | No` ``) closes at the line's end.
+  if (open && mid !== close && !closedAtColon && value.endsWith(close))
+    value = value.slice(0, -close.length).trim();
   return { kind, value };
 }
 

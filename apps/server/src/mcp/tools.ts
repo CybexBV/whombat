@@ -343,8 +343,10 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
   },
 
   reply_in_thread: async (ctx, input) => {
-    // An assessor replies only in its report's thread, inert (docs/decisions/feedback.md FB-21).
-    if (ctx.dispatch.trigger === 'feedback') return assessorReplyTool(ctx, input);
+    // An assessor replies only in its report's thread, inert (docs/decisions/feedback.md): its end lines are read
+    // off like any post's, so they never show, and offer nothing.
+    if (ctx.dispatch.trigger === 'feedback')
+      return assessorReplyTool(ctx, { ...input, text: postedWords(input).text });
     const root = await loadMessageRow(ctx.services.db, input.messageId);
     if (outsidersTurn(ctx.dispatch))
       keepInTurn(
