@@ -213,7 +213,6 @@ export function delegationCard(
     atOnce: d.atOnce,
     pullRequests: d.pullRequests,
     merge: d.merge,
-    ...(d.delivery ? { delivery: d.delivery } : {}),
     ...(d.councilId ? { council: true } : {}),
     ai: delegationAiOf({
       provider: d.aiProvider,

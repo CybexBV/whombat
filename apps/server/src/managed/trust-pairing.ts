@@ -13,6 +13,7 @@ import {
   accounts,
   applianceEndpoints,
   applianceState,
+  applianceStateColumns,
   type EndpointPlatform,
   endpointDeviceLinks,
   endpointPairings,
@@ -178,7 +179,7 @@ export abstract class TrustPairing extends TrustLocalClaim {
     const result = await this.services.pipeline.transactAccount(async (tx) => {
       await this.state(tx);
       const [state] = await tx
-        .select()
+        .select(applianceStateColumns)
         .from(applianceState)
         .where(eq(applianceState.id, STATE_ID))
         .for('update');

@@ -16,6 +16,7 @@ import {
   attachments,
   type DelegationRow,
   type DelegationTaskRow,
+  delegationColumns,
   delegationShots,
   delegations,
   delegationTasks,
@@ -90,7 +91,7 @@ interface Owner {
 
 async function taskOfToken(services: Services, token: string): Promise<Owner | null> {
   const [row] = await services.db
-    .select({ task: delegationTasks, d: delegations })
+    .select({ task: delegationTasks, d: delegationColumns })
     .from(delegationTasks)
     .innerJoin(delegations, eq(delegations.id, delegationTasks.delegationId))
     .where(

@@ -18,7 +18,7 @@ import {
   text,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
-import { bytea, ts } from './common';
+import { bytea, ts, withoutLeftovers } from './common';
 import { accounts } from './tenancy';
 
 export type EndpointPlatform = 'web' | 'android' | 'ios' | 'desktop' | 'cli';
@@ -169,6 +169,15 @@ export const applianceState = pgTable('appliance_state', {
   linkMailNotifications: boolean('link_mail_notifications').notNull().default(false),
   updatedAt: ts('updated_at').notNull().defaultNow(),
 });
+
+type ApplianceStateLeftover = 'licenceToken' | 'licenceHighWater' | 'licenceClockMark';
+/** Every column of `appliance_state` but the leftovers: read and return whole rows with these. */
+export const applianceStateColumns = withoutLeftovers(applianceState, [
+  'licenceToken',
+  'licenceHighWater',
+  'licenceClockMark',
+] satisfies ApplianceStateLeftover[]);
+export type ApplianceStateRow = Omit<typeof applianceState.$inferSelect, ApplianceStateLeftover>;
 
 /**
  * The certificates this box served or its manager ordered for its own address (own-address.md): each recorded before

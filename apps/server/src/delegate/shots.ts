@@ -13,6 +13,7 @@ import {
   attachments,
   type DelegationRow,
   type DelegationTaskRow,
+  delegationColumns,
   delegationShots,
   delegations,
   delegationTasks,
@@ -30,7 +31,7 @@ async function taskOf(
 ): Promise<{ task: DelegationTaskRow; d: DelegationRow }> {
   if (ctx.actor.kind !== 'agent') throw forbidden('Only a task sends its pictures.');
   const [row] = await ctx.tx
-    .select({ task: delegationTasks, d: delegations })
+    .select({ task: delegationTasks, d: delegationColumns })
     .from(delegationTasks)
     .innerJoin(delegations, eq(delegations.id, delegationTasks.delegationId))
     .where(and(eq(delegationTasks.id, taskId), eq(delegationTasks.burrowId, ctx.burrow.id)));

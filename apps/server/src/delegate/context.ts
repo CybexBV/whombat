@@ -18,6 +18,7 @@ import {
   councilMembers,
   type DelegationRow,
   type DelegationTaskRow,
+  delegationColumns,
   delegations,
   delegationTasks,
   messages,
@@ -138,7 +139,10 @@ async function wokenBy(db: Db, dispatchId: string): Promise<DelegationDispatchCo
     .where(eq(delegationTasks.dispatchId, dispatchId))
     .limit(1);
   if (!told) return null;
-  const [d] = await db.select().from(delegations).where(eq(delegations.id, told.delegationId));
+  const [d] = await db
+    .select(delegationColumns)
+    .from(delegations)
+    .where(eq(delegations.id, told.delegationId));
   if (!d) return null;
   const tasks = await loadTasks(db, d.id);
   const over = d.stage === 'working' && allOver(tasks, d.integrationMode === 'batch');

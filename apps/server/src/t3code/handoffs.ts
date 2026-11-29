@@ -7,7 +7,7 @@ import { type DispatchContext, HANDOFFS_MAX, type Handoff, T3_HANDOFFS_MAX, topi
 import { and, desc, eq, gt, isNull, ne, or } from 'drizzle-orm';
 import { reportThreads } from '../connections/report-turn';
 import type { Db, Tx } from '../db/client';
-import { catalogConnections, t3Watches } from '../db/schema/index';
+import { catalogConnections, t3WatchColumns, t3Watches } from '../db/schema/index';
 import { iso } from '../lib/time';
 import type { Services } from '../services';
 import { FINISHED, type T3Status } from '../things/kinds/business/t3code';
@@ -21,7 +21,7 @@ export async function conversationHandoffs(
   now: Date,
 ): Promise<Handoff[]> {
   const rows = await db
-    .select()
+    .select(t3WatchColumns)
     .from(t3Watches)
     .where(
       and(

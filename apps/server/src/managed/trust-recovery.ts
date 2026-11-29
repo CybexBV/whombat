@@ -12,7 +12,14 @@ import {
 } from '@whombat/protocol/session';
 import { and, eq, sql } from 'drizzle-orm';
 import type { Tx } from '../db/client';
-import { accounts, applianceEvents, applianceState, type EndpointPlatform } from '../db/schema/index';
+import {
+  type ApplianceStateRow,
+  accounts,
+  applianceEvents,
+  applianceState,
+  applianceStateColumns,
+  type EndpointPlatform,
+} from '../db/schema/index';
 import { conflict, forbidden } from '../lib/errors';
 import { sha256 } from '../lib/secrets';
 import { personAccountId } from '../read/principals';
@@ -92,7 +99,7 @@ export abstract class TrustRecovery extends TrustPairing {
     endpoint: EndpointRow,
     account: AccountRow,
     publicKey: string,
-    check: (state: typeof applianceState.$inferSelect) => void,
+    check: (state: ApplianceStateRow) => void,
   ) {
     const now = this.now();
     const kitId = localId('kit');
@@ -101,7 +108,7 @@ export abstract class TrustRecovery extends TrustPairing {
     const rotation = await this.services.pipeline.transactAccount(async (tx) => {
       await this.state(tx);
       const [state] = await tx
-        .select()
+        .select(applianceStateColumns)
         .from(applianceState)
         .where(eq(applianceState.id, STATE_ID))
         .for('update');
@@ -163,7 +170,7 @@ export abstract class TrustRecovery extends TrustPairing {
     const now = this.now();
     const replaced = await this.services.pipeline.transactAccount(async (tx) => {
       const [state] = await tx
-        .select()
+        .select(applianceStateColumns)
         .from(applianceState)
         .where(eq(applianceState.id, STATE_ID))
         .for('update');

@@ -41,7 +41,6 @@ const delegation = (over: Partial<DelegationRow> = {}): DelegationRow => ({
   aiModelLabel: null,
   aiOptions: null,
   note: null,
-  delivery: null,
   messageId: 'msg_card',
   handedAt: at,
   outcome: null,
