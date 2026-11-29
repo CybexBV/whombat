@@ -763,10 +763,11 @@ export function askFixText(
 }
 
 /**
- * The exact line an item showed, which Settle quiets and Undo or Bring it back takes back (`InboxLine`): the check behind
- * it (`watch`). Absent for anything that isn't such a line.
+ * The exact line an item showed, which Settle quiets and Undo or Bring it back takes back (`InboxLine`): the one it names
+ * (`line`, a sign-in), else the check behind it (`watch`). Absent for anything that isn't such a line.
  */
-export function needsYouLine(item: Pick<NeedsYouItem, 'watch'>): InboxLine | undefined {
+export function needsYouLine(item: Pick<NeedsYouItem, 'watch' | 'line'>): InboxLine | undefined {
+  if (item.line) return item.line;
   const w = item.watch;
   if (!w) return undefined;
   return { thing: w.thing, check: w.check, ...(w.subject ? { subject: w.subject.id } : {}) };
@@ -775,7 +776,17 @@ export function needsYouLine(item: Pick<NeedsYouItem, 'watch'>): InboxLine | und
 export function needsYouListIntent(
   item: Pick<
     NeedsYouItem,
-    'ref' | 'title' | 'body' | 'subject' | 'href' | 'research' | 'watch' | 'ahead' | 'replies' | 'actions'
+    | 'ref'
+    | 'title'
+    | 'body'
+    | 'subject'
+    | 'href'
+    | 'research'
+    | 'watch'
+    | 'line'
+    | 'ahead'
+    | 'replies'
+    | 'actions'
   >,
   button: Pick<NeedsYouButton, 'kind' | 'action' | 'reply'>,
   now: Date | number,

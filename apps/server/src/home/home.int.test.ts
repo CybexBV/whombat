@@ -988,22 +988,56 @@ describe('The Inbox lists what only the person can move forward (inbox.md)', () 
     const post = (url: string, payload: unknown) =>
       t.api.inject({ method: 'POST', url: `/api/v1/burrows/burrow-hq${url}`, headers: { cookie }, payload });
     const ref = { kind: 'connection', id: ha };
+    const signIn = { thing, check: 'conn.signin' };
     try {
-      expect((await list()).find((i) => i.id === `connection:${ha}`)).toMatchObject({ group: 'you' });
+      // The row names its sign-in, with nothing to stop watching.
+      const open = (await list()).find((i) => i.id === `connection:${ha}`);
+      expect(open).toMatchObject({ group: 'you', line: signIn });
+      expect(open?.watch).toBeUndefined();
+      // An older app sends no line: the Whombat finds the sign-in itself.
       const settle = await post('/needs-you/ignore', { ref, ignored: true });
       expect(settle.statusCode, settle.body).toBe(200);
       const rows = (await list()).filter((i) => i.ref.kind === 'connection' && i.ref.id === ha);
-      expect(rows.map((i) => [i.id, i.group, i.state])).toEqual([
-        [`connection:${ha}:conn.signin`, 'quiet', 'acknowledged'],
+      expect(rows.map((i) => [i.id, i.group, i.state, i.line])).toEqual([
+        [`connection:${ha}:conn.signin`, 'quiet', 'acknowledged', signIn],
       ]);
-      const back = await post('/watch/acknowledge', { ref, acknowledged: false });
+      const back = await post('/watch/acknowledge', { ref, acknowledged: false, line: signIn });
       expect(back.statusCode, back.body).toBe(200);
       expect((await list()).find((i) => i.id === `connection:${ha}`)).toMatchObject({ group: 'you' });
+      // Signed in again with another fault since: a Settle of the sign-in drawn before leaves that fault alone.
+      await t.services.db
+        .update(catalogConnections)
+        .set({
+          status: before?.status ?? 'active',
+          glance: {
+            status: 'warn',
+            line: 'The KNX YAML configuration is being removed',
+            facts: [],
+            reason: 'The KNX YAML configuration is being removed',
+            lines: [
+              {
+                check: 'homeassistant.repair',
+                subject: { id: 'repair:knx/yaml_deprecated', name: 'KNX YAML' },
+                nature: 'problem',
+                tone: 'warn',
+                title: 'The KNX YAML configuration is being removed',
+                seen: 3,
+                ignore: { lifts: 'fixed', words: 'Until it’s repaired.' },
+              } satisfies GlanceLine,
+            ],
+          },
+        })
+        .where(eq(catalogConnections.id, ha));
+      await post('/needs-you/ignore', { ref, ignored: true, line: signIn });
+      expect((await list()).find((i) => i.id === `connection:${ha}`)).toMatchObject({
+        group: 'you',
+        watch: { check: 'homeassistant.repair' },
+      });
     } finally {
       await t.services.db.delete(noticeQuiets).where(eq(noticeQuiets.thingId, thing));
       await t.services.db
         .update(catalogConnections)
-        .set({ status: before?.status ?? 'active' })
+        .set({ status: before?.status ?? 'active', glance: null })
         .where(eq(catalogConnections.id, ha));
     }
   });

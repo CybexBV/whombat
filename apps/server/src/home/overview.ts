@@ -20,6 +20,7 @@ import {
   DONE_RECENTLY_MAX,
   type HomeOverview,
   type HomeRef,
+  type InboxLine,
   isAgentConnection,
   isGatewayConnection,
   type LookResearch,
@@ -466,6 +467,7 @@ async function connectionItems(reads: HomeReads, now: Date, locale?: string): Pr
       : tServer(locale, 'home.connection.assistantUntil', { assistant }),
     at: (r.checkedAt ?? r.updatedAt).toISOString(),
     subject: { kind: 'connection', id: r.id, name: clip(r.label, 120) },
+    line: signInLine(r.id),
     actions: [
       {
         id: 'reconnect',
@@ -476,6 +478,14 @@ async function connectionItems(reads: HomeReads, now: Date, locale?: string): Pr
       },
     ],
   }));
+}
+
+/**
+ * A connection's sign-in as the line Settle and Bring it back name, so an app that drew it never settles another line
+ * the connection has by then. Nothing to stop watching: it goes as `line`, never `watch`.
+ */
+function signInLine(connectionId: string): InboxLine {
+  return { thing: thingId('connection', connectionId), check: 'conn.signin' };
 }
 
 /**
@@ -1174,8 +1184,12 @@ async function watchListOf(
       state: 'open',
       href: thingHref('connection', r.id),
       // Stop watching this (on-purpose.md), and the exact line Settle quiets: the line behind it, as `things.setWatch`
-      // and `things.quiet` take it; signing in again isn't one.
-      ...(r.status !== 'needs_reauth' && v?.worst?.check ? { watch: lineWatch(r.id, v.worst) } : {}),
+      // and `things.quiet` take it; signing in again is no line to stop watching, only one to settle.
+      ...(r.status === 'needs_reauth'
+        ? { line: signInLine(r.id) }
+        : v?.worst?.check
+          ? { watch: lineWatch(r.id, v.worst) }
+          : {}),
     });
   }
   for (const run of failedRuns)
@@ -1258,8 +1272,8 @@ function settledConnectionItem(
       ? { state: 'snoozed' as const, snoozedUntil: settled.until.toISOString() }
       : { state: 'acknowledged' as const }),
     href: thingHref('connection', r.id),
-    // Signing in again is no line to stop watching; its Bring it back finds the sign-in by itself.
-    ...(line.check && !signin ? { watch: lineWatch(r.id, line) } : {}),
+    // Signing in again is no line to stop watching; Bring it back still names it.
+    ...(signin ? { line: signInLine(r.id) } : line.check ? { watch: lineWatch(r.id, line) } : {}),
   };
 }
 

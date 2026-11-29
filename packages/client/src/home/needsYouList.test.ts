@@ -8,6 +8,7 @@ import {
   askText,
   inboxGroupOf,
   needsYouApprovalCard,
+  needsYouButtons,
   needsYouLine,
   needsYouListIntent,
   needsYouListView,
@@ -744,6 +745,24 @@ describe('Settle and Bring it back name the exact line', () => {
     });
     expect(needsYouListIntent(line, back, NOW, TZ)).toEqual({ type: 'back', ref: line.ref, line: expected });
     expect(needsYouLine(backup)).toBeUndefined();
+  });
+
+  it('names a sign-in by its own line, with nothing to stop watching', () => {
+    const signIn = base({
+      id: 'connection:con_ha',
+      kind: 'connection',
+      nature: 'you',
+      group: 'you',
+      line: { thing: 'connection:con_ha', check: 'conn.signin' },
+    });
+    const settle = { id: 'settle', kind: 'settle', label: 'Settle', look: 'secondary' } as const;
+    expect(needsYouListIntent(signIn, settle, NOW, TZ)).toEqual({
+      type: 'settle',
+      ref: signIn.ref,
+      line: { thing: 'connection:con_ha', check: 'conn.signin' },
+    });
+    const buttons = needsYouButtons(signIn, 'settled', { name: 'Neo' }, null);
+    expect(buttons.map((b) => b.kind)).not.toContain('stop');
   });
 
   it('tells that a settled 1Password card comes back if it happens again, as a connection’s line does', () => {
