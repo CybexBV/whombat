@@ -1,11 +1,14 @@
 import { useRouterState } from '@tanstack/react-router';
 import {
   channelLabel,
+  chatWords,
   type InboxFilter,
   inboxCounts,
   inboxFiltered,
   inboxRows,
+  memberInboxRows,
   nextRootAfter,
+  presentPeople,
   type InboxRow as Row,
   sortChannels,
 } from '@whombat/client';
@@ -19,7 +22,7 @@ import {
   useTheAgent,
 } from '@whombat/client/react';
 import { type Channel, type ChannelPerson, type ChatThread, shortNameOf } from '@whombat/core';
-import { Check, ChevronRight, Hash, Plus, Settings } from 'lucide-react';
+import { Check, ChevronRight, Hash, Plus, Settings, SquarePen } from 'lucide-react';
 import { type MouseEvent, type UIEvent, useCallback, useMemo, useState } from 'react';
 import { useNavigateHref, useSearchUpdate } from '../../app/routing/navigation';
 import type { RoomSearch } from '../../app/routing/search';
@@ -73,11 +76,12 @@ export function ownerOf(people: readonly ChannelPerson[]): ChannelPerson | undef
 }
 
 /**
- * A channel (docs/app/decisions/members-channels.md; Whombat members-channels.md MC-10, MC-11): its open threads as
- * Chat's are, with All and Unread and Settled at their end, and the box that starts a thread under them. The head is
- * the mock's channel head: `# name`, its topic, the faces of the people there and “N in room”, and for the owner
- * Channel settings. The open thread (`?thread=`) sits beside the list on a wide screen, as in Chat. Without a channel
- * (`channelId` null) it says there is none yet, and offers the owner New channel.
+ * A channel (docs/app/decisions/members-channels.md; Whombat members-channels.md): its open threads as Chat's are, with
+ * All and Unread and Settled at their end. The head is the mock's channel head: `# name`, its topic, the faces of the
+ * people there and “N in room”, and for the owner Channel settings. As in Chat, on a wide screen the open thread
+ * (`?thread=`) sits beside the list, and while none is open the new thread does, with the box that starts one; a
+ * narrower screen has that box under the threads. Without a channel (`channelId` null) it says there is none yet, and
+ * offers the owner New channel.
  */
 export function ChannelRoomScreen({ burrow, channelId }: { burrow: string; channelId: string | null }) {
   const { t, tag } = useWebI18n();
@@ -203,44 +207,46 @@ function ChannelRoom({
   const split = useInboxSplit();
   const known = !threads.isLoading && !threads.error;
   const name = channelLabel(channel.name, locale);
+  // Removed members keep their name on what they wrote, but aren't among the people here any more.
+  const present = useMemo(() => presentPeople(people), [people]);
+  const ownerName = ownerOf(people)?.shortName ?? '';
 
-  const rows = useMemo(
-    () =>
-      inboxRows(
-        // What waits in a channel waits for the owner: a member's rows don't say “Waiting for you”.
-        threads.threads.map(
-          (th) => ({ ...th, room: 'chat', ...(owner ? {} : { waiting: false }) }) as ChatThread,
-        ),
-        unread,
-        {
-          me: me?.id,
-          agentId,
-          agentName: assistant,
-          nameOf: (id) => {
-            const who = lookup(id);
-            return who ? shortNameOf(who) : null;
-          },
-          now,
-          timeZone,
-          openRootId: openId,
-          locale,
-        },
-      ).map((r) => ({ ...r, href: channelHref(conversationId, r.rootId) })),
-    [
-      threads.threads,
-      owner,
+  const rows = useMemo(() => {
+    const all = inboxRows(
+      threads.threads.map((th) => ({ ...th, room: 'chat' }) as ChatThread),
       unread,
-      me?.id,
-      agentId,
-      assistant,
-      lookup,
-      now,
-      timeZone,
-      openId,
-      locale,
-      conversationId,
-    ],
-  );
+      {
+        me: me?.id,
+        agentId,
+        agentName: assistant,
+        nameOf: (id) => {
+          const who = lookup(id);
+          return who ? shortNameOf(who) : null;
+        },
+        now,
+        timeZone,
+        openRootId: openId,
+        locale,
+      },
+    ).map((r) => ({ ...r, href: channelHref(conversationId, r.rootId) }));
+    // What waits in a channel waits for the owner, who alone answers its cards: a member's rows say so. Whether a
+    // thread may settle stays as it really is.
+    return owner ? all : memberInboxRows(all, ownerName, locale);
+  }, [
+    threads.threads,
+    owner,
+    ownerName,
+    unread,
+    me?.id,
+    agentId,
+    assistant,
+    lookup,
+    now,
+    timeZone,
+    openId,
+    locale,
+    conversationId,
+  ]);
   const authorOf = useMemo(
     () => new Map(threads.threads.map((th) => [th.rootId, th.authorId])),
     [threads.threads],
@@ -294,7 +300,18 @@ function ChannelRoom({
   });
   const drop = useFileDrop(composer.pickFiles);
   const hint = channelHint(t, assistant, channel.assistantListens, access);
-  const faces = people.slice(0, FACES);
+  const faces = present.slice(0, FACES);
+  // The new thread shows beside the list while no thread is open, as Chat's new chat does.
+  const freshShown = split && !openId;
+  const newTitle = chatWords(locale).newThread;
+  const ask = (
+    <>
+      {composer.element}
+      <p className={styles.hint} data-channel-hint="">
+        {hint}
+      </p>
+    </>
+  );
   const filters: { key: InboxFilter; label: string; n: number; tone?: 'new' }[] = [
     { key: 'all', label: INBOX_WORDS.all, n: 0 },
     { key: 'unread', label: INBOX_WORDS.unread, n: counts.unread, tone: 'new' },
@@ -333,7 +350,7 @@ function ChannelRoom({
                   <PrincipalAvatar principal={lookup(p.id)} size={28} labelled />
                 </span>
               ))}
-              <span className={styles.count}>{t('mc.channels.inRoom', { n: people.length })}</span>
+              <span className={styles.count}>{t('mc.channels.inRoom', { n: present.length })}</span>
             </div>
             {owner ? (
               <button
@@ -436,13 +453,34 @@ function ChannelRoom({
           )}
           {threads.loadingMore ? <p className={chatStyles.more}>Loading…</p> : null}
         </div>
-        <div className={styles.ask}>
-          {composer.element}
-          <p className={styles.hint} data-channel-hint="">
-            {hint}
-          </p>
-        </div>
+        {split ? (
+          // After the rows it floats over, so a screen reader and Tab reach it after the list.
+          <button
+            type="button"
+            className={chatStyles.newButton}
+            aria-label={newTitle}
+            aria-pressed={freshShown}
+            title={newTitle}
+            onClick={() => openThread(null)}
+            data-new-thread-button=""
+          >
+            <Icon icon={SquarePen} size={24} />
+          </button>
+        ) : (
+          <div className={styles.ask}>{ask}</div>
+        )}
       </div>
+      {freshShown ? (
+        <div className={chatStyles.fresh} data-new-thread="">
+          <div className={chatStyles.freshHead}>
+            <h2>{newTitle}</h2>
+          </div>
+          <div className={chatStyles.freshBody}>
+            <p>{t('mc.channels.freshLine', { name: channel.name })}</p>
+          </div>
+          <div className={chatStyles.ask}>{ask}</div>
+        </div>
+      ) : null}
     </section>
   );
 }

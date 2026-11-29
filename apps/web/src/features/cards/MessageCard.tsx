@@ -170,6 +170,11 @@ interface CardContext {
   boot: CardBoot | undefined;
   principals: PrincipalLookup;
   onNavigate: (href: string) => void;
+  /**
+   * The viewer is a member, not the owner: a card shows them what happened and who it waits for, but none of the
+   * owner's buttons (Undo, Cancel, Try again, Pause) and asks nothing only the owner may read.
+   */
+  member: boolean;
 }
 
 /**
@@ -212,12 +217,14 @@ function MessageCardBody({
   // The settled line's card, opened in place (AP-730): per message, kept while the card changes state.
   const [expanded, setExpanded] = useState(false);
   const toggle = useCallback(() => setExpanded((v) => !v), []);
-  const ctx: CardContext = { burrow, boot, principals, onNavigate };
+  const member = useMyRole(burrow).role === 'member';
+  const ctx: CardContext = { burrow, boot, principals, onNavigate, member };
 
   if (card.kind === 'run') {
     const run = (
       <RunCardContainer
         burrow={burrow}
+        member={member}
         run={card.run}
         principals={principals}
         onNavigate={onNavigate}
@@ -365,6 +372,7 @@ function MessageCardBody({
         return (
           <TurnFailedCardContainer
             burrow={burrow}
+            member={member}
             card={card}
             messageId={messageId}
             boot={boot}
@@ -379,7 +387,7 @@ function MessageCardBody({
         );
       case 'schedule':
         // A turn an agent scheduled for itself, with Cancel (Whombat resourceful-agents.md RA-30, AP-684).
-        return <ScheduleCardContainer burrow={burrow} card={card} boot={boot} />;
+        return <ScheduleCardContainer burrow={burrow} card={card} boot={boot} member={member} />;
       case 'device_skill':
         // A device Whombat learned, waiting for your choices and Switch on (one-whombat.md ONE-18; AP-1274).
         return <DeviceSkillCardContainer burrow={burrow} card={card} />;
@@ -404,7 +412,7 @@ function MessageCardBody({
         );
       case 'thing_watch':
       case 'findmy_watch':
-        return <WatchCardContainer burrow={burrow} card={card} />;
+        return <WatchCardContainer burrow={burrow} card={card} member={member} />;
       default:
         // A card kind this client doesn't know yet: the message's own text still shows (FB-16).
         return null;
@@ -422,6 +430,7 @@ function MessageCardBody({
  */
 function RunCardContainer({
   burrow,
+  member,
   run,
   principals,
   onNavigate,
@@ -430,6 +439,7 @@ function RunCardContainer({
   onToggle,
 }: {
   burrow: string;
+  member: boolean;
   run: Run;
   principals: PrincipalLookup;
   onNavigate: (href: string) => void;
@@ -438,10 +448,13 @@ function RunCardContainer({
   onToggle: () => void;
 }) {
   const control = useRunControl(burrow);
-  const retry = {
-    retrying: control.pending === 'retry',
-    onRetry: () => control.act('retry', run, principals(run.agentId)?.name ?? liveT('common.theAgent')),
-  };
+  // Trying a run again, pausing or resuming it is the owner's.
+  const retry = member
+    ? {}
+    : {
+        retrying: control.pending === 'retry',
+        onRetry: () => control.act('retry', run, principals(run.agentId)?.name ?? liveT('common.theAgent')),
+      };
   const card = <RunCard run={run} onNavigate={onNavigate} branchHref={branchHref} {...retry} />;
   switch (runDisplay(run)) {
     case 'full':
@@ -461,7 +474,7 @@ function RunCardContainer({
       );
     case 'line': {
       // Pause on a working run's line, Resume on a paused one (WX-10): the run page's controls, where they are.
-      const action = runControls(run.status).toggle;
+      const action = member ? null : runControls(run.status).toggle;
       const toggle = action
         ? {
             action,
@@ -664,18 +677,54 @@ interface LineCommon {
   onToggle: () => void;
 }
 
-/** `Approved by John · …`, with Undo while the approval card would still offer it (until the action has run, B-02). */
-function ApprovalLine({
-  ctx,
-  approval,
-  common,
-  opened,
-}: {
+interface ApprovalLineProps {
   ctx: CardContext;
   approval: Approval;
   common: LineCommon;
   opened: ReactNode;
-}) {
+}
+
+/**
+ * `Approved by John · …`, with Undo while the approval card would still offer it (until the action has run, B-02). A
+ * member's line only says where it is: Undo is the owner's.
+ */
+function ApprovalLine(props: ApprovalLineProps) {
+  return props.ctx.member ? <MemberApprovalLine {...props} /> : <OwnerApprovalLine {...props} />;
+}
+
+function MemberApprovalLine({ ctx, approval, common, opened }: ApprovalLineProps) {
+  const now = useNow(30_000);
+  const names = useMemo(
+    () =>
+      namesWithAsker(
+        nameLookup(ctx.principals),
+        approval.requesterId,
+        automationAsker(approval, ctx.principals(approval.requesterId)),
+      ),
+    [ctx.principals, approval],
+  );
+  const timeZone = ctx.boot?.preferences.timeZone ?? ctx.boot?.burrow.timeZone ?? 'Europe/Amsterdam';
+  const decider = approval.decidedById ? ctx.principals(approval.decidedById) : undefined;
+  const answer = isEverydayAsk(approval)
+    ? approvalAnswer(approval, { names, viewer: undefined, now, timeZone })
+    : null;
+  return (
+    <SettledLine
+      line={
+        answer
+          ? { lead: answer.text, detail: approval.title, tone: answer.tone }
+          : approvalLine(approval, decider ? shortNameOf(decider) : null)
+      }
+      label={`Approval: ${approval.title}`}
+      card="approval"
+      {...common}
+    >
+      {opened}
+    </SettledLine>
+  );
+}
+
+function OwnerApprovalLine({ ctx, approval, common, opened }: ApprovalLineProps) {
   const actions = useApprovalActions(ctx.burrow, approval, ctx.boot, ctx.principals);
   const decider = approval.decidedById ? ctx.principals(approval.decidedById) : undefined;
   // An everyday ask's line says where it is, as its card does: “Scheduled for tonight, 03:00”, Done, “You said no”.
@@ -729,7 +778,7 @@ function ScheduleLine({
   opened: ReactNode;
 }) {
   const SCHEDULE_TEXT = useLocaleWords(scheduleText);
-  const cancel = useScheduleCancel(ctx.burrow, card, ctx.boot);
+  const cancel = useScheduleCancel(ctx.burrow, card, ctx.boot, ctx.member);
   const s = card.schedule;
   return (
     <SettledLine
@@ -765,7 +814,12 @@ function ScheduleLine({
  * Cancel on a schedule (`schedules.remove`) where the runtime has `agents.schedules` and the viewer may: the card's and
  * its line's (AP-731).
  */
-function useScheduleCancel(burrow: string, card: ScheduleCardData, boot: CardBoot | undefined) {
+function useScheduleCancel(
+  burrow: string,
+  card: ScheduleCardData,
+  boot: CardBoot | undefined,
+  member: boolean,
+) {
   const AGENT_FALLBACK_NAME = useLocaleWords(agentFallbackName);
   const toast = useToast();
   const remove = useScheduleAction(api.schedules.remove);
@@ -787,7 +841,8 @@ function useScheduleCancel(burrow: string, card: ScheduleCardData, boot: CardBoo
   return {
     agentName,
     timeZone,
-    canCancel: !!agent && !!card.schedule,
+    // Cancelling the assistant's schedule is the owner's.
+    canCancel: !member && !!agent && !!card.schedule,
     onCancel: () => void onCancel(),
     busy: remove.isPending,
     problem,
@@ -799,12 +854,14 @@ function ScheduleCardContainer({
   burrow,
   card,
   boot,
+  member,
 }: {
   burrow: string;
   card: ScheduleCardData;
   boot: CardBoot | undefined;
+  member: boolean;
 }) {
-  const cancel = useScheduleCancel(burrow, card, boot);
+  const cancel = useScheduleCancel(burrow, card, boot, member);
   return (
     <ScheduleCard
       card={card}
@@ -819,14 +876,17 @@ function ScheduleCardContainer({
 }
 
 /**
- * Cancel turns a watch into its settled line. Cards shown as they were earlier have no Cancel.
+ * Cancel turns a watch into its settled line. Cards shown as they were earlier have no Cancel, nor does a member's: the
+ * watch is the owner's, and so is what it is about.
  */
 function WatchCardContainer({
   burrow,
   card,
+  member,
 }: {
   burrow: string;
   card: FindMyWatchCardData | ThingWatchCardData;
+  member: boolean;
 }) {
   const timeZone = useCardTimeZone();
   const still = useCardStill();
@@ -834,7 +894,7 @@ function WatchCardContainer({
   const cancelThing = useThingWatchCancel();
   const cancel = card.kind === 'thing_watch' ? cancelThing : cancelFindMy;
   const [problem, setProblem] = useState<string | null>(null);
-  const thingCard = useThingCard(burrow);
+  const thingCard = useThingCard(member ? null : burrow);
   const watch = card.watch;
   if (!watch) return null;
   const onCancel = async () => {
@@ -854,7 +914,7 @@ function WatchCardContainer({
       thing={'thing' in watch ? thingCard(watch.thing) : null}
       timeZone={timeZone}
       nowMs={Date.now()}
-      onCancel={still ? undefined : () => void onCancel()}
+      onCancel={still || member ? undefined : () => void onCancel()}
       busy={cancel.isPending}
       problem={problem}
     />
@@ -992,6 +1052,7 @@ function AssessmentCardContainer({
  */
 function TurnFailedCardContainer({
   burrow,
+  member,
   card,
   messageId,
   boot,
@@ -999,6 +1060,7 @@ function TurnFailedCardContainer({
   onNavigate,
 }: {
   burrow: string;
+  member: boolean;
   card: TurnFailedCardData;
   messageId: string;
   boot: CardBoot | undefined;
@@ -1014,7 +1076,8 @@ function TurnFailedCardContainer({
   const agent = principals(card.agentId);
   const agentName = agent?.name ?? liveT('common.theAgent');
   const viewer = boot ? { id: boot.me.id, kind: 'person' as const } : undefined;
-  const canRetry = !refused && turnFailureRetryable(card.code) && canRetryTurn(card, viewer);
+  // Waking the assistant again, or fixing its sign-in, is the owner's.
+  const canRetry = !member && !refused && turnFailureRetryable(card.code) && canRetryTurn(card, viewer);
   const text = findCachedMessage(qc, messageId)?.text.trim() ?? '';
   const timeZone = boot?.preferences.timeZone ?? boot?.burrow.timeZone ?? 'Europe/Amsterdam';
 
@@ -1045,7 +1108,7 @@ function TurnFailedCardContainer({
       retrying={retry.isPending}
       onRetry={onRetry}
       timeZone={timeZone}
-      fix={turnFailureFix(card.code)}
+      fix={member ? null : turnFailureFix(card.code)}
       onNavigate={onNavigate}
       note={
         problem ? (

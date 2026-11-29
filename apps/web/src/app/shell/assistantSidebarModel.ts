@@ -102,7 +102,7 @@ export interface AssistantSidebarModel {
   me: Pick<Person, 'id' | 'name' | 'initials' | 'tone' | 'title' | 'avatarUrl'>;
   /** CHANNELS under the places (`channelsSidebar`); absent or null: none (an older Whombat). */
   channels?: ChannelsSidebarSection | null;
-  /** A member's sidebar (members-channels.md MC-32): no places, and the account menu without the owner's parts. */
+  /** A member's sidebar (members-channels.md): no places, and the account menu without the owner's parts. */
   member?: boolean;
 }
 

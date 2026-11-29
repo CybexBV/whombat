@@ -85,7 +85,8 @@ import {
   useRouter,
 } from '@tanstack/react-router';
 import {
-  chatRedirectPath,
+  chatLinkPath,
+  chatLinkTarget,
   chatRoomsOf,
   myRoleIn,
   sortChannels,
@@ -446,7 +447,7 @@ const burrowRoute = createRoute({
     if (!burrow) throw redirect({ to: '/onboarding' });
     // The one opened is remembered, so the next open can ask its reads at once (AP-4404).
     if (burrow !== burrowMemory.get()) burrowMemory.set(burrow);
-    // A member has the channels and their own settings only (members-channels.md MC-32): any other address opens the
+    // A member has the channels and their own settings only (members-channels.md): any other address opens the
     // channels, so no screen asks for what their session doesn't have.
     const member = myRoleIn(session, burrow).role === 'member';
     if (member && !memberPath(location.pathname))
@@ -483,11 +484,15 @@ const oldFormRoute = createRoute({
   component: () => null,
 });
 
-/** The addresses a member may open (members-channels.md MC-32): the channels, their own settings, the legal pages. */
+/**
+ * The addresses a member may open (members-channels.md): the channels, their own settings, the legal pages, and a chat
+ * address, which a link to a channel names and which opens the channels.
+ */
 function memberPath(pathname: string): boolean {
   return (
     pathname === '/channels' ||
     pathname.startsWith('/channels/') ||
+    pathname.startsWith('/chats/') ||
     pathname === '/settings' ||
     pathname === '/settings/whats-new'
   );
@@ -518,7 +523,7 @@ const channelsRoute = createRoute({
   }),
 });
 
-/** A channel (members-channels.md MC-10, MC-11): its threads as Chat's, every message there shared with everyone. */
+/** A channel (members-channels.md): its threads as Chat's, every message there shared with everyone. */
 const channelRoute = createRoute({
   getParentRoute: () => burrowRoute,
   path: 'channels/$id',
@@ -644,26 +649,39 @@ const feedbackRoomRoute = createRoute({
 });
 
 /**
- * An old chat address (`/chats`, `/chats/<id>`, `/chats/new`; CHT-21, AP-2403): the Feedback room's id to `/feedback`,
- * anything else to `/chat`, a `?thread=` with it.
+ * A chat address (`/chats`, `/chats/<id>`, `/chats/new`; CHT-21, AP-2403), what every `chat` link names: a channel's id
+ * opens that channel at its thread and message, the Feedback room's id `/feedback`, anything else `/chat`; a member
+ * only ever lands in the channels. A `?thread=` and a `#msg_…` stay with it.
  */
 async function chatsRedirect(
-  context: RouterContext & { burrow: string },
+  context: RouterContext & { burrow: string; member: boolean },
   id: string | null,
   thread: unknown,
+  hash: string,
 ): Promise<void> {
   await loadBootstrap(context, context.burrow);
   const { services } = context;
-  const list = id
+  const params = { params: { burrow: context.burrow }, query: {} };
+  const channels = id
     ? await services.queryClient
-        .ensureQueryData(services.queries.chats.list({ params: { burrow: context.burrow }, query: {} }))
+        .ensureQueryData({ ...services.queries.endpoint(api.channels.list, params), retry: false })
         .catch(() => null)
     : null;
-  const rooms = chatRoomsOf(list?.chats);
-  throw redirect({
-    href: chatRedirectPath(rooms, id, typeof thread === 'string' && thread ? thread : null),
-    replace: true,
+  // A member's session has no `chats.list`: the owner's rooms aren't theirs to open.
+  const list =
+    id && !context.member
+      ? await services.queryClient.ensureQueryData(services.queries.chats.list(params)).catch(() => null)
+      : null;
+  const message = hash.replace(/^#/, '');
+  const target = chatLinkTarget({
+    rooms: chatRoomsOf(list?.chats),
+    channels: channels?.channels ?? null,
+    member: context.member,
+    id,
+    thread: typeof thread === 'string' && thread ? thread : null,
+    message: message.startsWith('msg_') ? message : null,
   });
+  throw redirect({ href: chatLinkPath(target), replace: true });
 }
 
 const validateInboxSearch = (raw: Record<string, unknown>): { item?: string } =>
@@ -729,7 +747,7 @@ const protectedRoute = createRoute({
 const chatsRoute = createRoute({
   getParentRoute: () => burrowRoute,
   path: 'chats',
-  beforeLoad: ({ context }) => chatsRedirect(context, null, null),
+  beforeLoad: ({ context }) => chatsRedirect(context, null, null, ''),
   component: () => null,
 });
 
@@ -745,8 +763,8 @@ const chatRoute = createRoute({
     stringify: (p) => ({ id: p.id }),
   },
   validateSearch: validateConversationSearch,
-  beforeLoad: ({ context, params, search }) =>
-    chatsRedirect(context, params.id === 'new' ? null : params.id, search.thread),
+  beforeLoad: ({ context, params, search, location }) =>
+    chatsRedirect(context, params.id === 'new' ? null : params.id, search.thread, location.hash),
   component: () => null,
 });
 

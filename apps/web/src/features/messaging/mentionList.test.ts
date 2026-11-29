@@ -46,4 +46,13 @@ describe('channelMentionables', () => {
     const here = channelMentionables(all, [{ id: 'agt_neo' }, { id: 'prn_ines' }, { id: 'sys' }]);
     expect(here.map((p) => p.id)).toEqual(['agt_neo', 'prn_ines']);
   });
+
+  it('never offers a member who was removed', () => {
+    const all = [
+      { id: 'agt_neo', kind: 'agent', name: 'Neo' },
+      { id: 'prn_ines', kind: 'person', name: 'Inès Laurent' },
+    ] as unknown as Principal[];
+    const here = channelMentionables(all, [{ id: 'agt_neo' }, { id: 'prn_ines', removed: true }]);
+    expect(here.map((p) => p.id)).toEqual(['agt_neo']);
+  });
 });

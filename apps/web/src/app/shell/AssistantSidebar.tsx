@@ -336,7 +336,7 @@ function Me({ model, onSignOut }: { model: AssistantSidebarModel; onSignOut: () 
   const { me } = model;
   // Asked with the sidebar, not when the menu opens, so the line is there at once (and nothing moves under the
   // pointer).
-  // A member's menu has only what is theirs (members-channels.md MC-32): no reports, no versions of the box.
+  // A member's menu has only what is theirs (members-channels.md): no reports, no versions of the box.
   const member = model.member === true;
   const teamReports = useTeamReportsEntry(member ? null : model.burrowSlug);
   // The versions are read once the pointer or the focus comes to the person's row, so opening a Whombat asks one

@@ -19,13 +19,13 @@ export type Mentionable = Extract<Principal, { kind: 'agent' | 'person' }>;
 
 /**
  * Who a channel's `@` can offer: the people `channels.people` names there (the owner, the members) and the
- * Whombat's assistant, never the owner's other agents (their bootstrap lists those too).
+ * Whombat's assistant, never the owner's other agents (their bootstrap lists those too), nor a member who was removed.
  */
 export function channelMentionables(
   principals: readonly Principal[],
-  people: readonly { id: string }[],
+  people: readonly { id: string; removed?: boolean }[],
 ): Mentionable[] {
-  const here = new Set(people.map((p) => p.id));
+  const here = new Set(people.filter((p) => !p.removed).map((p) => p.id));
   return principals.filter((p): p is Mentionable => p.kind !== 'system' && here.has(p.id));
 }
 

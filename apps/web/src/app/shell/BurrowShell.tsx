@@ -52,7 +52,7 @@ const HostTasks = lazy(() =>
 /**
  * Layout of every burrow route: sidebar (live from the bootstrap + realtime), the screen, the
  * right pane and the modals, plus the burrow's socket, the per-user theme and global shortcuts. A member of the
- * Whombat gets the member's shell (members-channels.md MC-32): the channels and their own settings, nothing that asks
+ * Whombat gets the member's shell (members-channels.md): the channels and their own settings, nothing that asks
  * for the owner's things.
  */
 export function BurrowShell() {
@@ -233,7 +233,7 @@ function OwnerShell({ burrow }: { burrow: string }) {
 }
 
 /**
- * A member's shell (members-channels.md MC-30, MC-32): the sidebar with the channels only and the account menu without
+ * A member's shell (members-channels.md): the sidebar with the channels only and the account menu without
  * the owner's parts; the channel's thread and Settled beside it; no Inbox count, no banners about the box, no modals.
  * It reads only what a member's session may: the bootstrap made from `me.get` and the people, and the channels.
  */

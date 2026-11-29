@@ -1,13 +1,12 @@
 /**
  * The page an invitation opens on the box (`/join#s=…&p=…`; docs/app/decisions/members-channels.md, Whombat
- * members-channels.md MC-02): it asks the box who the invitation is from and for which Whombat
+ * members-channels.md): it asks the box who the invitation is from and for which Whombat
  * (`enroll.invite.check`), then offers the name the owner typed, to keep or change, and Join
  * (`enroll.invite.accept`), which makes this browser a device of the new member. A used, withdrawn or expired
  * invitation says so in plain words, with the way back. Modelled on the device link's page (`DeviceLinkScreen`).
  */
 import { membersErrorText } from '@whombat/client';
-import { type ApplianceSession, sessionOps } from '@whombat/client/session';
-import type { EnrollInviteCheckOutput } from '@whombat/protocol/session';
+import { type ApplianceSession, type EnrollInviteCheckOutput, sessionOps } from '@whombat/client/session';
 import { type FormEvent, useEffect, useState } from 'react';
 import { AuthLayout } from '../app/auth/AuthLayout';
 import { Button } from '../components/Button';

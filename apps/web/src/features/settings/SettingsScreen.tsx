@@ -105,7 +105,7 @@ function useAnchorScroll(place: string) {
 export function useSettingsHere(burrow: string, asked: SettingsPageId | null) {
   const { managed } = useAppServices();
   const protocol = useSessionProtocol();
-  // A member has their own pages only (members-channels.md MC-32); the owner has People on a Whombat with members.
+  // A member has their own pages only; the owner has People on a Whombat with members.
   const role = useMyRole(burrow);
   const member = role.role === 'member';
   const people = role.known && !member && managed !== null && protocolAtLeast(protocol, MEMBERS_MINOR);
@@ -117,7 +117,7 @@ export function useSettingsHere(burrow: string, asked: SettingsPageId | null) {
   return useMemo(
     () => ({
       pages: settingsPagesHere({ managed: managed !== null, news, screens: screens.shown, people, member }),
-      details: (page: SettingsPageId) => settingsDetailsHere(page, { looksAhead, services }),
+      details: (page: SettingsPageId) => settingsDetailsHere(page, { looksAhead, services, member }),
       screens: screens.screens,
       member,
     }),
@@ -199,7 +199,8 @@ function PagePane({
 }) {
   const { tag } = useWebI18n();
   const { words } = useTheAgent(burrow);
-  const pages = useMemo(() => settingsPageWords(words.name, tag), [words.name, tag]);
+  const member = useMyRole(burrow).role === 'member';
+  const pages = useMemo(() => settingsPageWords(words.name, tag, member), [words.name, tag, member]);
   const details = useMemo(() => settingsDetailWords(words.name, tag), [words.name, tag]);
   const list = useLocaleWords(settingsListWords);
   const titleId = useId();

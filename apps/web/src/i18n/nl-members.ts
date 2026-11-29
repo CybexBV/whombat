@@ -27,6 +27,7 @@ export const NL_MEMBERS = {
   'mc.channels.hintAll': '{assistant} antwoordt hier op elk bericht.',
   'mc.channels.hintTalk': '{assistant} antwoordt jou hier niet.',
   'mc.channels.empty': 'Nog geen threads. Schrijf het eerste bericht.',
+  'mc.channels.freshLine': 'Begin een thread in #{name}. Iedereen hier kan meelezen.',
   'mc.channels.none': 'Nog geen kanalen',
   'mc.channels.noneOwner': 'Maak een kanaal om te chatten met de mensen die je uitnodigt.',
   'mc.channels.noneMember': '{owner} heeft nog geen kanaal gemaakt.',

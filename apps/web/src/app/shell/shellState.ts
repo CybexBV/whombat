@@ -37,7 +37,7 @@ export function paneFor(location: ShellLocation, search: Search): PaneState {
     location.kind === 'chat' ||
     // Chat and Feedback: every thread opens full width over its room (chat-channel.md AP-2404, AP-2415).
     location.kind === 'room' ||
-    // A channel's threads open as Chat's do (members-channels.md MC-11).
+    // A channel's threads open as Chat's do (members-channels.md).
     (location.kind === 'channel' && location.id !== null)
   ) {
     // The plan pane (WS-09); it wins over a thread (`validateConversationSearch` keeps only one).

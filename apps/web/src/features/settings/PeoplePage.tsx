@@ -1,11 +1,11 @@
 /**
- * Settings → People, the owner's (docs/app/decisions/members-channels.md; Whombat members-channels.md MC-01…MC-04,
- * MC-20): invite someone — their name and what they may do with the assistant (Talk only, Ask, Work; Ask unless the
- * owner picks another) — and the one-time link that makes, shown once with Copy and its QR code; the invitations
- * nobody used yet with when they end and Withdraw; and everyone on the Whombat: the owner first, then each member with
- * their face, name, what they may do (changed in place), their devices and when they were last seen, and Remove,
- * which asks first and says their devices are signed out at once. At the most people a Whombat may have, inviting
- * waits and says so.
+ * Settings → People, the owner's (docs/app/decisions/members-channels.md; Whombat members-channels.md): invite
+ * someone — their name and what they may do with the assistant (Talk only, Ask, Work; Ask unless the owner picks
+ * another) — and the one-time link that makes, shown once with Copy and its QR code; the invitations nobody used yet
+ * with when they end and Withdraw; and everyone on the Whombat: the owner first, then each member with their face,
+ * name, what they may do (changed in place), their devices and when they were last seen, and Remove, which asks first
+ * and says their devices are signed out at once. “N of 20” counts the open invitations too, as the limit does; at the
+ * limit, inviting waits and says so.
  */
 import { accessChoices, membersErrorText, membersWords } from '@whombat/client';
 import { ago } from '@whombat/client/managed';
@@ -31,7 +31,7 @@ import { SectionLabel } from '../../components/SectionLabel';
 import { useToast } from '../../components/Toast';
 import { useWebI18n } from '../../i18n/provider';
 import { PersonAvatar } from '../messaging/PersonAvatar';
-import { LinkQr } from './ManagedTabs';
+import { LinkQr } from './LinkQr';
 import p from './PeoplePage.module.css';
 import styles from './SettingsScreen.module.css';
 import { PartBody } from './WhombatPages';
@@ -60,8 +60,9 @@ export function PeoplePage({ burrow }: { burrow: string }) {
     return <ErrorNote message={t('mc.people.unavailable')} onRetry={() => void list.refetch()} />;
 
   const { members, invites, max } = list.data;
-  // An open invitation holds a place among the members a Whombat may have.
-  const full = members.length + invites.length >= max;
+  // An open invitation holds a place among the members a Whombat may have, so “N of 20” counts it too.
+  const taken = members.length + invites.length;
+  const full = taken >= max;
   const label = (access: MemberAccess) => choices.find((c) => c.access === access)?.label ?? access;
   const me = bootstrap?.me;
 
@@ -92,7 +93,7 @@ export function PeoplePage({ burrow }: { burrow: string }) {
       <section className={styles.section} data-section="people">
         <SectionLabel as="h2">
           {t('mc.people.everyone')}{' '}
-          <span className={p.count}>{t('mc.people.count', { count: members.length, max })}</span>
+          <span className={p.count}>{t('mc.people.count', { count: taken, max })}</span>
         </SectionLabel>
         <div className={styles.card}>
           {me ? (

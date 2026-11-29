@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { CHAT_WORDS } from '@whombat/client';
 import { feedbackIntegration } from '@whombat/fixtures';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { GENERAL_ID, LAUNCH_ID, SLOW_THREAD } from '../../app/channelsFixtures';
 import { FIRMWARE_THREAD, PVE_THREAD } from '../../app/chatChannelFixtures';
 import { FEEDBACK_CHAT_ID } from '../../app/feedbackChatFixtures';
 import { fixtureServices, renderApp } from '../../test/renderApp';
@@ -54,6 +55,21 @@ describe('the Chat shell’s sidebar and routes (AP-2401, AP-2403)', () => {
     fresh.unmount();
     const feedback = renderApp(`/chats/${FEEDBACK_CHAT_ID}`, chatShell({ feedbackSources: true }));
     await waitFor(() => expect(feedback.location()).toBe('/feedback'));
+  });
+
+  it('opens a chat link to a channel in that channel and its thread, and a member never in Private', async () => {
+    const owner = renderApp(
+      `/chats/${GENERAL_ID}?thread=${SLOW_THREAD}`,
+      fixtureServices({ channels: 'owner' }),
+    );
+    await waitFor(() => expect(owner.location()).toBe(`/channels/${GENERAL_ID}?thread=${SLOW_THREAD}`));
+    owner.unmount();
+    const member = renderApp(`/chats/${LAUNCH_ID}`, fixtureServices({ channels: 'member' }));
+    await waitFor(() => expect(member.location()).toBe(`/channels/${LAUNCH_ID}`));
+    member.unmount();
+    // A link to the owner's own Chat opens the channels for a member: the first one by name.
+    const elsewhere = renderApp('/chats/cnv_chat-pve-02', fixtureServices({ channels: 'member' }));
+    await waitFor(() => expect(elsewhere.location()).toBe(`/channels/${GENERAL_ID}`));
   });
 
   it('opens Connections at the Overview’s old addresses, Connections selected', async () => {

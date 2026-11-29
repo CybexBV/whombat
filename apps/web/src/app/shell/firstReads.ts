@@ -42,7 +42,7 @@ export function warmBurrow(services: AppServices, burrow: string, pathname: stri
       .catch(() => undefined);
   const params = { burrow };
   void ensure(queries.conversations.bootstrap({ params }), 'bootstrap');
-  // A member's session has none of the owner's reads (members-channels.md MC-30): only the channels go out with it.
+  // A member's session has none of the owner's reads (members-channels.md): only the channels go out with it.
   const me = queryClient.getQueryData(queries.me.get().queryKey);
   if (isRememberedMember(burrow) || (me && myRoleIn(me, burrow).role === 'member')) {
     whenOpen(session, () => {

@@ -26,6 +26,7 @@ export const EN_MEMBERS = {
   'mc.channels.hintAll': '{assistant} answers every message here.',
   'mc.channels.hintTalk': '{assistant} doesn’t answer you here.',
   'mc.channels.empty': 'No threads yet. Write the first message.',
+  'mc.channels.freshLine': 'Start a thread in #{name}. Everyone here can read it.',
   'mc.channels.none': 'No channels yet',
   'mc.channels.noneOwner': 'Make a channel to chat with the people you invite.',
   'mc.channels.noneMember': '{owner} hasn’t made a channel yet.',

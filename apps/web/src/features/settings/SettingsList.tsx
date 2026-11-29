@@ -120,7 +120,7 @@ interface SettingsListProps {
   pages: readonly SettingsPageId[];
   /** The page beside the list, marked current; null at a phone's width with the list alone. */
   current: SettingsPageId | null;
-  /** A member's list (members-channels.md): their own pages, and nothing about the box that needs them. */
+  /** A member's list: their own pages, each line saying what it holds for them, and nothing about the box. */
   member?: boolean;
 }
 
@@ -137,12 +137,18 @@ function OwnerSettingsList(props: SettingsListProps) {
   return <SettingsListView {...props} needs={needs} />;
 }
 
-function SettingsListView({ burrow, pages, current, needs }: SettingsListProps & { needs: NeedsItem[] }) {
+function SettingsListView({
+  burrow,
+  pages,
+  current,
+  member = false,
+  needs,
+}: SettingsListProps & { needs: NeedsItem[] }) {
   const { tag } = useWebI18n();
   const { words } = useTheAgent(burrow);
   const list = useLocaleWords(settingsListWords);
   const headings = useMemo(() => settingsHeadingWords(words.name, tag), [words.name, tag]);
-  const pageWords = useMemo(() => settingsPageWords(words.name, tag), [words.name, tag]);
+  const pageWords = useMemo(() => settingsPageWords(words.name, tag, member), [words.name, tag, member]);
   const [query, setQuery] = useState('');
   const ids = useId();
   const matched = matchSettingsPages(pages, pageWords, query);

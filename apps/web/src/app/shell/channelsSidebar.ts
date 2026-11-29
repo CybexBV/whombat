@@ -1,5 +1,5 @@
 /**
- * The sidebar's CHANNELS (docs/app/decisions/members-channels.md; Whombat members-channels.md MC-12, MC-32): pure, so
+ * The sidebar's CHANNELS (docs/app/decisions/members-channels.md; Whombat members-channels.md): pure, so
  * its rules are unit-tested.
  *
  * - The owner: “Private” first (their own Chat, with a lock) once there is a channel, then each `# name` by name with

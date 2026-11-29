@@ -1,10 +1,11 @@
 /**
  * Review screenshots of inviting someone (docs/app/decisions/members-channels.md; not baselines): Settings → People
- * with the invitation's link shown once, the open invitation, and the page that link opens in another browser
- * (`/join`). Light and dark, 1440×900. `MEMBERS_SHOTS=<dir>` writes them.
+ * with the invitation's link shown once, the open invitation, the page that link opens in another browser (`/join`),
+ * and, once joined, the member's Settings → Sign-in and security: only their own devices and a link for another one.
+ * Light and dark, 1440×900. `MEMBERS_SHOTS=<dir>` writes them.
  */
 import { expect, test } from '@playwright/test';
-import { anotherBrowser, fake, setUp } from './support';
+import { anotherBrowser, fake, inTheApp, setUp } from './support';
 
 const DIR = process.env.MEMBERS_SHOTS ?? '';
 
@@ -34,4 +35,16 @@ for (const theme of ['light', 'dark'] as const)
     await anotherBrowser(page, link);
     await expect(page.locator('[data-join-name]')).toBeVisible({ timeout: 20_000 });
     await shot('6-join');
+
+    await page.locator('[data-join]').click();
+    await inTheApp(page);
+    // The fake box has one person: its fixture world shows the app as the member sees it.
+    await page.evaluate(() => localStorage.setItem('whombat:fixture-channels', 'member'));
+    await page.goto('/settings?tab=security');
+    await expect(page.getByTestId('add-device')).toBeVisible({ timeout: 20_000 });
+    // Nothing of the owner's: no passkeys, no code to let a device in, no audit log.
+    await expect(page.getByText(/passkey/i)).toHaveCount(0);
+    await expect(page.getByText('Have a code already?')).toHaveCount(0);
+    await expect(page.getByText('Audit log')).toHaveCount(0);
+    await shot('7-member-security');
   });
