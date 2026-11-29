@@ -227,6 +227,21 @@ describe('work.overview', () => {
     expect(find(o, `question:${asked.result.id}`)).toBeUndefined();
   });
 
+  it('an agent’s question in a thread the person settled needs nobody', async () => {
+    const asked = await t.commit(IDS.dusty, sendMessage, {
+      conversationId: IDS.billing,
+      text: 'Shall the invoice show the due date in bold?',
+    });
+    if (asked.status !== 'ok') throw new Error('send failed');
+    await t.services.db.update(messages).set({ asks: true }).where(eq(messages.id, asked.result.id));
+    expect(find(await overview(), `question:${asked.result.id}`)).toMatchObject({ section: 'needs_you' });
+    await t.services.db
+      .update(messages)
+      .set({ settledAt: new Date(), settledHow: 'person' })
+      .where(eq(messages.id, asked.result.id));
+    expect(find(await overview(), `question:${asked.result.id}`)).toBeUndefined();
+  });
+
   it('a step someone started that asks to check its result is theirs; the approval item says what it waits for', async () => {
     const made = await t.commit(IDS.mara, createPlan, {
       conversationId: IDS.billing,

@@ -305,6 +305,30 @@ describe('the schedule tool (RA-30)', () => {
     expect(await turnMessages(dusty.dispatchId)).toHaveLength(1);
   });
 
+  it('comes on its own after the box was down for days, while the schedule still runs', async () => {
+    const dusty = await turn(IDS.dusty, IDS.billing, IDS.mara);
+    const res = await dusty.schedule({
+      action: 'create',
+      when: { kind: 'every', minutes: 60 },
+      prompt: PROMPT,
+    });
+    const id = res.schedule?.id as string;
+    // The server stopped before the turn's end posted the card, and came back three days later.
+    await t.services.db
+      .update(dispatches)
+      .set({ state: 'failed', finishedAt: new Date(), leaseExpiresAt: null })
+      .where(eq(dispatches.id, dusty.dispatchId));
+    await t.services.db
+      .update(agentSchedules)
+      .set({ createdAt: new Date(Date.now() - 3 * 24 * 60 * MIN) })
+      .where(eq(agentSchedules.id, id));
+    await t.services.runtime.sweep();
+    const posted = await turnMessages(dusty.dispatchId);
+    expect(posted).toHaveLength(1);
+    expect(posted[0]?.card).toMatchObject({ kind: 'schedule', scheduleId: id });
+    expect((await scheduleRow(id)).messageId).toBe(posted[0]?.id);
+  });
+
   it('says what to fix, and that a turn for nobody can’t schedule', async () => {
     const dusty = await turn(IDS.dusty, IDS.billing, IDS.mara);
     const past = await dusty.schedule({

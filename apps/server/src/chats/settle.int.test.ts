@@ -5,16 +5,17 @@
  * that waits for the person. Needs Postgres: what a thread is doing is read from its turns, approvals, questions, runs,
  * pull requests and report fixes.
  */
-import { newId } from '@whombat/core';
+import { newId, topics } from '@whombat/core';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { updatePreferences } from '../commands/account';
-import { hasOpenQuestion } from '../commands/agent-status';
+import { hasOpenQuestion, settleAgentStatus } from '../commands/agent-status';
 import { requestApproval } from '../commands/approvals';
 import { sendMessage } from '../commands/messages';
 import { defineCommand } from '../commit/types';
 import {
+  aheadChecks,
   automationRuns,
   automations,
   dispatches,
@@ -153,6 +154,16 @@ async function lastEvent(type: string) {
     .orderBy(desc(events.seq))
     .limit(1);
   return event;
+}
+
+async function lastHomeChanged() {
+  const [frame] = await t.services.db
+    .select({ topic: outbox.topic, event: outbox.event })
+    .from(outbox)
+    .where(sql`${outbox.event}->>'type' = 'home.changed'`)
+    .orderBy(desc(outbox.id))
+    .limit(1);
+  return frame;
 }
 
 async function lastFrame() {
@@ -296,6 +307,35 @@ describe('a thread that waits for the person', () => {
     expect((await root(first))?.settledHow).toBe('person');
   });
 
+  it('settling its only question by hand stops the agent waiting and tells the Inbox; opening it again waits again', async () => {
+    const first = await send(IDS.mara, 'Is the backup done?');
+    await finishTurns();
+    await send(mine.agentId, 'Shall I run it again tonight?', { threadRootId: first, asks: true });
+    await finishTurns();
+    const status = async () => {
+      const [agent] = await t.services.db
+        .select({ status: principals.status })
+        .from(principals)
+        .where(eq(principals.id, mine.agentId));
+      return agent?.status;
+    };
+    await t.commit(mine.agentId, settleAgentStatus, {});
+    expect(await status()).toBe('waiting');
+
+    expect((await t.commit(IDS.mara, settleThread, { rootId: first, settled: true })).status).toBe('ok');
+    expect(await status()).toBe('idle');
+    expect(await lastHomeChanged()).toMatchObject({
+      topic: topics.me(IDS.mara),
+      event: { parts: expect.arrayContaining(['needsYou', 'working']) },
+    });
+
+    expect((await t.commit(IDS.mara, settleThread, { rootId: first, settled: false })).status).toBe('ok');
+    expect(await status()).toBe('waiting');
+    await send(IDS.mara, 'No, thanks.', { threadRootId: first });
+    await finishTurns();
+    expect(await status()).toBe('idle');
+  });
+
   it('stops waiting on a question left a week, as the Inbox moves it to Later', async () => {
     const first = await send(IDS.mara, 'Tidy the downloads?');
     await finishTurns();
@@ -392,6 +432,56 @@ describe('settling by themselves', () => {
       payload: { conversationId: mine.dmId, room: 'chat', count: 1, how: 'quiet' },
     });
     expect(await lastFrame()).toMatchObject({ event: { rootId: null, settled: { how: 'quiet' } } });
+  });
+
+  it('leaves a Looks ahead finding’s thread open until its date has passed, also once it was read', async () => {
+    await updatePreferences(t.services, accountId, { chat: { settleQuietDays: 3, settleMerged: true } });
+    const finding = await send(mine.agentId, 'The water bill is due next month.');
+    await readUpTo(finding, finding);
+    const now = new Date();
+    const due = new Date(now.getTime() + 30 * DAY);
+    const checkId = newId('aheadCheck');
+    await t.services.db.insert(aheadChecks).values({
+      id: checkId,
+      burrowId: t.burrowId,
+      agentId: mine.agentId,
+      personId: IDS.mara,
+      source: 'mail',
+      stage: 'mail',
+      eventKey: `mail:settle:${checkId}`,
+      version: `v:${checkId}`,
+      summary: 'Water bill',
+      location: '',
+      calendar: '',
+      startAt: now,
+      endAt: due,
+      event: {
+        start: now.toISOString(),
+        end: now.toISOString(),
+        description: '',
+        timeZone: 'UTC',
+        connectionId: 'con_none',
+        calendarId: '',
+        eventId: '',
+      },
+      state: 'told',
+      kind: 'deadline',
+      title: 'Pay the water bill',
+      text: 'The water bill is due next month.',
+      conversationId: mine.dmId,
+      threadRootId: finding,
+      startedAt: now,
+      reportedAt: now,
+    });
+    try {
+      await settleRound(t.services, new Date(now.getTime() + 10 * DAY));
+      expect((await root(finding))?.settledAt).toBeNull();
+      // Its date and the grace after it passed: quiet days settle it like any thread.
+      await settleRound(t.services, new Date(due.getTime() + 3 * 3600_000));
+      expect((await root(finding))?.settledHow).toBe('quiet');
+    } finally {
+      await t.services.db.delete(aheadChecks).where(eq(aheadChecks.id, checkId));
+    }
   });
 
   it('settles a thread when its run’s pull request merged after the person’s last word, never while it works', async () => {
@@ -569,7 +659,7 @@ describe('settling finished threads', () => {
     expect(new Set(seen).size).toBe(seen.length);
   });
 
-  it('settles every open thread that may settle, leaving working, waiting and pinned ones', async () => {
+  it('settles every open thread that may settle, also one where only a question waits, leaving working and pinned ones', async () => {
     const done = await send(IDS.mara, 'Done one');
     const pinned = await send(IDS.mara, 'Pinned one');
     await finishTurns();
@@ -589,11 +679,12 @@ describe('settling finished threads', () => {
       payload: {},
     });
     expect(res.statusCode, res.body).toBe(200);
-    expect(res.json()).toMatchObject({ room: 'chat', conversationId: mine.dmId, settled: 1 });
-    expect((await root(done))?.settledHow).toBe('person');
-    for (const id of [pinned, asking, working]) expect((await root(id))?.settledAt).toBeNull();
+    expect(res.json()).toMatchObject({ room: 'chat', conversationId: mine.dmId, settled: 2 });
+    // As with one thread: the agent's question alone doesn't keep it open.
+    for (const id of [done, asking]) expect((await root(id))?.settledHow).toBe('person');
+    for (const id of [pinned, working]) expect((await root(id))?.settledAt).toBeNull();
     expect(await lastEvent(CHAT_THREADS_SETTLED_EVENT)).toMatchObject({
-      payload: { count: 1, how: 'person' },
+      payload: { count: 2, how: 'person' },
     });
     expect(await lastFrame()).toMatchObject({ event: { rootId: null, settled: { how: 'person' } } });
 
