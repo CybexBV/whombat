@@ -90,11 +90,11 @@ disk, and it doesn't encrypt it: use a machine or VM storage that is encrypted u
 
 <table>
 <tr>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/overview-dark.png"><img src="docs/readme/overview-light.png" alt="Overview: a failed disk array at the top with Look into it, then five servers with processor, memory, storage, temperature and what runs on each"></picture></td>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/automations-dark.png"><img src="docs/readme/automations-light.png" alt="Automations: a box to tell the assistant what should happen on its own, three suggestions, and eight automations with their last and next runs"></picture></td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/servers-dark.png"><img src="docs/readme/servers-light.png" alt="Servers: five servers, the failed one first, and its page with what is wrong right now, then its processor, memory, storage and temperature"></picture></td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/automations-dark.png"><img src="docs/readme/automations-light.png" alt="Automations: a box to tell the assistant what should happen on its own, three suggestions, and ten automations with their last and next runs"></picture></td>
 </tr>
 <tr>
-<td valign="top"><b>Everything at a glance.</b> What needs you comes first, then every server with its last day of load, memory, storage and temperature.</td>
+<td valign="top"><b>Every server at a glance.</b> What needs you comes first, and each server shows its processor, memory, storage and temperature.</td>
 <td valign="top"><b>Automations by asking.</b> “Each morning, sum up my new mail.” The assistant writes the plan, you turn it on, and each run lands in Chat.</td>
 </tr>
 <tr>
@@ -179,7 +179,7 @@ pnpm install --frozen-lockfile
 cp .env.example .env
 docker compose up -d              # Postgres and Mailpit
 pnpm build:web
-WHOMBAT_EDITION=community pnpm dev
+pnpm dev
 ```
 
 The server prints an address and a claim code: open it, claim the box and you're in. It needs Linux (the assistant's

@@ -4,8 +4,9 @@
 # closure indexes: the bundles are in the VM's store; ./common/migration-runtimes.nix). S is the pinned Whombat's schema,
 # O the old runtime's.
 #
-#   rt-old       Whombat 1488be2a (candidate 0.268.0, the bridge), schema O = 77 (0076_trackers): the oldest schema from
-#                which the pin's migrations are all expands whose floors it meets. The bridge's 0076_trackers is
+#   rt-old       the baseline's Whombat (common/migration-baseline.json: whombat-20261127.3, schema O = 118); the pin's
+#                migrations since are all expands whose floors it meets. The oldest it could be is candidate 0.268.0,
+#                the bridge, at 77 (0076_trackers). The bridge's 0076_trackers is
 #                incompatible (floors 77/77), so that is the pin's own schema, O = S (IN-763); before, 85eba417 at 62
 #                (IN-753), and 14057e5a at the baseline before that. The factory release.
 #   rt-new       the pin, schema S (expands since O, whose floors are at most O).
@@ -65,6 +66,14 @@ let
   bad = if sameSchema then rts.badExpanded else rts.bad;
   badVersion = "${if sameSchema then expand.version else new.version}.bad";
   badSchema = if sameSchema then S + 1 else S;
+  badFloors =
+    if sameSchema then
+      {
+        readers = O;
+        writers = O;
+      }
+    else
+      rts.floors;
   # The tuples name the machine's own system and manager (the helper activates a runtime only on the host its tuple
   # names), published with a placeholder host index.
   releasesFor =
@@ -237,8 +246,10 @@ in
     OLD_V, NEW_V, EXPAND_V, CONTRACT_V = "${old.version}", "${new.version}", "${expand.version}", "${contract.version}"
     S = ${toString S}
     O = ${toString O}
-    # The schema rt-new-bad migrates to: S, or S+1 when O = S (the expand).
+    # The schema rt-new-bad migrates to: S, or S+1 when O = S (the expand), and its floors: the pin's, or O when O = S
+    # (the expand's are the schema before it).
     S_BAD = ${toString badSchema}
+    FLOORS_BAD = (${toString badFloors.readers}, ${toString badFloors.writers})
     SAME_SCHEMA = ${if sameSchema then "True" else "False"}
     WAITS_FOR_CONTROL = ${if waitsForControl then "True" else "False"}
     ACTIVE = {"Assigned", "Downloading", "Verified", "Staged", "WaitingForSafeBoundary", "Activating", "Verifying"}
@@ -382,7 +393,8 @@ in
         plan = st["candidate"]["schema"]
         print("plan:", json.dumps(plan))
         assert plan["needsMigration"] and plan["rollbackAccess"] == "read-write" and plan["rollbackCompatible"], plan
-        assert plan["target"] == {"version": S_BAD, "readers": O, "writers": O}, plan
+        assert FLOORS_BAD[0] <= O and FLOORS_BAD[1] <= O, (FLOORS_BAD, O)
+        assert plan["target"] == {"version": S_BAD, "readers": FLOORS_BAD[0], "writers": FLOORS_BAD[1]}, plan
         assert not plan.get("needsCheckpoint"), plan
         # Activated on the migrated database: no checkpoint was taken (on this box it would have waited for ever).
         st = wait_journal(lambda s: s["phase"] == "Verifying" and s["candidate"]["tuple"]["releaseId"] == "rt-new-bad", "rt-new-bad verifying")
@@ -415,11 +427,11 @@ in
         m = h["checks"]["migrations"]
         assert m["schemaVersion"] == S_BAD and m["access"] == "read-write" and m["verdict"] == "newer_compatible", m
         assert rows("a") == 3
-        # The old binary's own check, as the helper runs it: read-write on the migrated schema, floors O/O recorded.
+        # The old binary's own check, as the helper runs it: read-write on the migrated schema, its floors recorded.
         out = machine.succeed(f"cd / && runuser -u whombat -- env NODE_ENV=production WHOMBAT_MODE=managed WHOMBAT_ENV_FILE=/etc/whombat/runtime.env {OLD}/bin/whombat schema-check --json --env || true")
         chk = json.loads(out)
         assert chk["verdict"] == "newer_compatible" and chk["access"] == "read-write", chk
-        assert chk["database"]["readers"] == O and chk["database"]["writers"] == O, chk
+        assert (chk["database"]["readers"], chk["database"]["writers"]) == FLOORS_BAD, chk
         # Nothing re-activates it from local state (MG-56): a retry would come after the retry interval (5 s here).
         since = max(when(h) for h in history(st, "rt-new-bad") if h["to"] == "RolledBack")
         for _ in range(6):

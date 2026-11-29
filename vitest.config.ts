@@ -15,6 +15,7 @@ export default defineConfig({
       'scripts/package',
       'scripts/notices',
       'scripts/decision-ids',
+      'scripts/vitest-retried',
       'scripts/i18n',
       'apps/web/css-modules',
     ],

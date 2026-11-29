@@ -4,7 +4,7 @@
 
 ## How you checked it
 
-<!-- The tests you ran (`pnpm check`, or `CHECK_JOBS=1 TYPECHECK_JOBS=2 pnpm check` on a laptop), and what you tried by hand. -->
+<!-- The tests you ran (`pnpm check`), and what you tried by hand. -->
 
 ## Contributor agreement
 

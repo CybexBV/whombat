@@ -3,9 +3,14 @@
 # scripts/ci/changed_parts.py); a push to `main` runs them all. The last job, `public-ci`, is the one a pull request
 # must pass: it passes when every job before it passed or had nothing to do.
 #
+#   changes            the job selector's own tests, then the parts this change touches
 #   check-lint         `pnpm lint` and `pnpm notices --check`
 #   check-types        `pnpm typecheck`
 #   check-tests        `vitest run` across 3 parallel shards
+#   check-docs         a change of words only: `pnpm lint`, `pnpm notices --check` and the decision ids
+#   server-int         the server's Postgres tests across 3 parallel shards, and the CLI's (`pnpm test:cli`), against
+#                      a throwaway Postgres 17
+#   hermes             our Hermes plugin's tests on the pinned Hermes (`pnpm hermes:test --hermes pin`)
 #   contracts          the contracts' generated files and Go tests
 #   appliance-go       the appliance's Go tests (with `jq` and `dbus-daemon`, which some need); also for a change to
 #                      contracts/go, which it builds against
@@ -17,7 +22,7 @@
 #                      modules (appliance/nix/fixed-hashes.json); no Nix needed
 #   secrets            a secret scan of the new commits
 #
-# The maintainers' longer suites (Postgres, browsers, Android, packaging, the NixOS builds and VM tests) run in their
+# The maintainers' longer suites (browsers, Android, packaging, the soak, the NixOS builds and VM tests) run in their
 # own CI from ci/platform/.
 name: public-ci
 on:
@@ -36,6 +41,9 @@ jobs:
     timeout-minutes: 10
     outputs:
       check: ${{ steps.parts.outputs.check }}
+      docs: ${{ steps.parts.outputs.docs }}
+      server_int: ${{ steps.parts.outputs.server_int }}
+      hermes: ${{ steps.parts.outputs.hermes }}
       contracts: ${{ steps.parts.outputs.contracts }}
       appliance_go: ${{ steps.parts.outputs.appliance_go }}
       appliance_harness: ${{ steps.parts.outputs.appliance_harness }}
@@ -47,6 +55,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: The job selector's own tests
+        run: python3 -I -m unittest discover -s scripts/ci -p 'test_changed_parts.py'
       - name: The parts this change touches
         id: parts
         env:
@@ -111,6 +121,78 @@ jobs:
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec vitest run --shard=${{ matrix.shard }}/3
+  # Words only: what checks them, without the type check and the whole unit suite.
+  check-docs:
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint && pnpm notices --check
+      - run: pnpm exec vitest run --project decision-ids
+  # Each test file makes a throwaway database of its own in this Postgres (apps/server/src/test/db.ts). Four workers
+  # hold at most 20 of its 100 connections.
+  server-int:
+    needs: changes
+    if: needs.changes.outputs.server_int == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: whombat
+          POSTGRES_PASSWORD: whombat
+          POSTGRES_DB: whombat
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U whombat -d whombat"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      CI: 'true'
+      DATABASE_URL: postgres://whombat:whombat@127.0.0.1:5432/whombat
+      VITEST_MAX_WORKERS: '4'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @whombat/server exec vitest run --config vitest.int.config.ts --shard=${{ matrix.shard }}/3
+      # The CLI's `schema-check` and `migrate`, which the appliance runs at every start: once, beside the first shard.
+      - if: matrix.shard == 1
+        run: pnpm test:cli
+  # The script installs the pinned Hermes fresh, as the appliance does: uv from PyPI, Python 3.14 from uv's downloads.
+  hermes:
+    needs: changes
+    if: needs.changes.outputs.hermes == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - run: python3 packages/hermes-whombat/scripts/test.py --hermes pin
   contracts:
     needs: changes
     if: needs.changes.outputs.contracts == 'true'
@@ -259,7 +341,7 @@ jobs:
   public-ci:
     name: public-ci
     if: always()
-    needs: [changes, check-lint, check-types, check-tests, contracts, appliance-go, appliance-harness, appliance-console, hosts, fixed-hashes, secrets]
+    needs: [changes, check-lint, check-types, check-tests, check-docs, server-int, hermes, contracts, appliance-go, appliance-harness, appliance-console, hosts, fixed-hashes, secrets]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
