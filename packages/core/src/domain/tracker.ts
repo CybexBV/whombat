@@ -464,8 +464,8 @@ export const TRACKER_NOTICE_LANGUAGES = ['en', 'nl'] as const;
 export type TrackerNoticeLanguage = (typeof TRACKER_NOTICE_LANGUAGES)[number];
 
 /**
- * The language a customer most likely wrote in, when the agent didn't say (TA-30): Dutch or English, else ''. One
- * word is enough here, unlike a reply's language (`messageLanguage`): a report is a sentence or more.
+ * The language a customer most likely wrote in, when the agent didn't say: Dutch or English, else ''. One word is
+ * enough here, unlike a reply's language (`messageLanguage`): a report is a sentence or more.
  */
 export function guessLanguage(text: string): '' | TrackerNoticeLanguage {
   const { en, nl } = languageScores(text);

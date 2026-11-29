@@ -24,31 +24,62 @@ const ENGLISH = new Set(
   ).split(' '),
 );
 
+/**
+ * Words that say the language on their own in a short message, when nothing of the other language is there:
+ * question words and the function words a sentence can't do without (“Waarom crasht PostgreSQL telkens?”, “Why is
+ * web-03 slow?”). Words that are also parts of names or tech words (“de-dupe”, “Dan”) are left out.
+ */
+const DUTCH_MARKERS = new Set(
+  (
+    'waarom wat waar wanneer hoe welke wie kun kunt kan zou zal moet mag wil wilt het een niet ik jij je mijn jouw ' +
+    'nog ook wel graag alsjeblieft bedankt dankjewel heb hebt heeft gaat staat werkt klopt'
+  ).split(' '),
+);
+const ENGLISH_MARKERS = new Set(
+  (
+    'why what where when how which who can could would should will the you your my please thanks does do did ' +
+    'doesn don isn are have has'
+  ).split(' '),
+);
+
 /** Addresses, code and mentions say nothing about the language around them. */
 const NOT_WORDS = /```[\s\S]*?```|`[^`\n]*`|\bhttps?:\/\/\S+|\bwww\.\S+|\S+@\S+\.\S+|@\S+/g;
 
-/** How many of a text's words are Dutch and how many English. */
-export function languageScores(text: string): { en: number; nl: number } {
-  let nl = 0;
-  let en = 0;
+type Scan = { en: number; nl: number; words: number; enMarker: boolean; nlMarker: boolean };
+
+function scan(text: string): Scan {
+  const out: Scan = { en: 0, nl: 0, words: 0, enMarker: false, nlMarker: false };
   for (const word of text
     .replace(NOT_WORDS, ' ')
     .toLowerCase()
     .split(/[^\p{L}]+/u)) {
-    if (DUTCH.has(word)) nl++;
-    if (ENGLISH.has(word)) en++;
+    if (!word) continue;
+    out.words++;
+    if (DUTCH.has(word)) out.nl++;
+    if (ENGLISH.has(word)) out.en++;
+    if (DUTCH_MARKERS.has(word)) out.nlMarker = true;
+    if (ENGLISH_MARKERS.has(word)) out.enMarker = true;
   }
+  return out;
+}
+
+/** How many of a text's words are Dutch and how many English. */
+export function languageScores(text: string): { en: number; nl: number } {
+  const { en, nl } = scan(text);
   return { en, nl };
 }
 
 /**
  * The language a message is clearly in, or null when it is too short or too mixed to tell (“ok”, “ja”, an emoji, a
- * link, “Add to calendar”): at least two of its words, and at least twice as many as of the other language.
+ * link, “Add to calendar”): at least two of its words, and at least twice as many as of the other language; or, in a
+ * message of two words or more, one word that says the language on its own (“Waarom”, “Why”) and none of the other.
  */
 export function messageLanguage(text: string): Language | null {
-  const { en, nl } = languageScores(text);
+  const { en, nl, words, enMarker, nlMarker } = scan(text);
   if (nl >= 2 && nl >= 2 * en) return 'nl';
   if (en >= 2 && en >= 2 * nl) return 'en';
+  if (words >= 2 && nlMarker && en === 0) return 'nl';
+  if (words >= 2 && enMarker && nl === 0) return 'en';
   return null;
 }
 
