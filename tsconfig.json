@@ -10,6 +10,7 @@
     "scripts/app",
     "scripts/benchmarks",
     "scripts/decision-ids",
+    "scripts/file-size",
     "scripts/weather-news",
     "contracts/scripts",
     "vitest.config.ts",

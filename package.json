@@ -9,10 +9,10 @@
     "node": ">=24"
   },
   "scripts": {
-    "check": "concurrently --max-processes ${CHECK_JOBS:-4} --group --kill-others-on-fail --names lint,notices,types,tests \"biome check --error-on-warnings . && bash scripts/check-forbidden.sh\" \"pnpm notices --check\" \"pnpm typecheck\" \"pnpm test\"",
+    "check": "concurrently --max-processes ${CHECK_JOBS:-4} --group --kill-others-on-fail --names lint,notices,types,tests \"biome check --error-on-warnings . && bash scripts/check-forbidden.sh && tsx scripts/file-size/sizes.ts\" \"pnpm notices --check\" \"pnpm typecheck\" \"pnpm test\"",
     "ci:check": "python3 scripts/ci/check.py run",
     "typecheck": "pnpm -r --no-sort --workspace-concurrency=${TYPECHECK_JOBS:-64} typecheck && tsc -p tsconfig.json",
-    "lint": "biome check --error-on-warnings . && bash scripts/check-forbidden.sh",
+    "lint": "biome check --error-on-warnings . && bash scripts/check-forbidden.sh && tsx scripts/file-size/sizes.ts",
     "format": "biome check --write .",
     "dev": "node --import tsx scripts/dev.ts",
     "dev:web": "concurrently -k -n web,widget -c magenta,yellow \"pnpm --filter @whombat/web dev\" \"pnpm --filter @whombat/widget dev\"",
@@ -52,6 +52,7 @@
     "contracts:test:go": "cd contracts/go && go vet ./... && go test ./...",
     "notices": "tsx scripts/third-party-notices.ts",
     "decision-ids": "tsx scripts/decision-ids/ids.ts",
+    "file-sizes": "tsx scripts/file-size/sizes.ts",
     "e2e:runtime": "pnpm --filter @whombat/web e2e:runtime",
     "readme:shots": "pnpm --filter @whombat/web readme:shots"
   },

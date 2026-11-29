@@ -394,4 +394,6 @@ whombat-app's and whombat-contracts' own decision files, from before they moved 
 - `docs.md` — how ARCHITECTURE.md, DECISIONS.md and this folder are kept.
 - `public-readme.md` — the README as the public front door, its pictures from the demo world (`pnpm readme:shots`), the developer guide in `docs/development.md`.
 - `decision-ids.md` — one file defines each decision id, ids cited in code are in the docs, a shrinking list of exceptions.
+- `tidy-split.md` — the four giant files split by their sections (trust, the secure session, the update engine, the
+  hosts types), and big code files that may only shrink (`pnpm file-sizes`).
 - `automations-final.md` — the final Automations list: compact one-link rows, run results in words, its loading, empty and failed states.

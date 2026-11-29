@@ -15,6 +15,7 @@ export default defineConfig({
       'scripts/package',
       'scripts/notices',
       'scripts/decision-ids',
+      'scripts/file-size',
       'scripts/i18n',
       'apps/web/css-modules',
     ],
