@@ -55,15 +55,18 @@ function originOf(url: string): string | null {
   }
 }
 
-/** `DispatchContext.browser`, or null when the agent doesn't hold `browser.use` or the turn never browses. */
+/**
+ * `DispatchContext.browser`, or null when the agent doesn't hold `browser.use` or the turn never browses. A turn a
+ * member who may only ask started has none: the agent's browser is signed in as the owner on the sites it keeps.
+ */
 export async function browserContextFor(
   services: Services,
   agent: PrincipalRow,
-  dispatch: Parameters<typeof vaultless>[0],
+  dispatch: Parameters<typeof vaultless>[0] & { capped?: boolean | null },
   /** The agent's grants, when the caller already read them. */
   grants?: readonly Grant[],
 ): Promise<DispatchBrowser | null> {
-  if (vaultless(dispatch) || agent.kind !== 'agent') return null;
+  if (vaultless(dispatch) || dispatch.capped || agent.kind !== 'agent') return null;
   const held = (grants ?? (await loadGrants(services.db, agent.id))).some(
     (g) => g.keyId === 'browser.use' && g.tier !== 'cannot',
   );

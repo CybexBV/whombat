@@ -320,10 +320,14 @@ export async function listKeptSites(services: Services, burrowId: string): Promi
   return (await liveRows(services.db, now, burrowId)).map(keptSiteView);
 }
 
-/** Kept sites are the person's alone: never for an outsiders' turn or a Feedback assessment. */
+/**
+ * Kept sites are the person's alone: never for an outsiders' turn, a Feedback assessment, or a turn a member who may
+ * only ask started (it has no browser).
+ */
 function assertPersonsTurn(dispatch: DispatchRow): void {
   if (outsidersTurn(dispatch) || dispatch.trigger === 'feedback')
     throw forbidden('This work came from outside, so it can’t keep websites signed in.');
+  if (dispatch.capped) throw forbidden('Someone who may only ask started this turn, so it has no browser.');
 }
 
 const turnOptions = (dispatch: DispatchRow) => ({

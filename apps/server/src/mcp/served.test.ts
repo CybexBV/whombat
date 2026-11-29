@@ -606,7 +606,6 @@ describe('a turn a member who may only ask started (members-channels.md)', () =>
     'tailnet_devices',
     'weather_forecast',
     'news_headlines',
-    'page_preview',
     'connection_tools',
     'device_probe',
     'watch_status',
@@ -676,6 +675,7 @@ describe('a turn a member who may only ask started (members-channels.md)', () =>
       'share_link',
       'set_status',
       'browser_preview',
+      'page_preview',
       'show_pages',
     ] as const) {
       expect(names, name).not.toContain(name);

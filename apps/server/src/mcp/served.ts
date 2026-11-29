@@ -448,7 +448,6 @@ export const CAPPED_LOOK_TOOLS = [
   'tailnet_devices',
   'weather_forecast',
   'news_headlines',
-  'page_preview',
   'connection_tools',
   'device_probe',
   'watch_status',

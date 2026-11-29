@@ -410,6 +410,8 @@ function browserServed(
   agent: PrincipalRow | undefined,
 ): ServedSelection['browser'] {
   if (!dispatch || dispatch.agentId !== agentId) return 'none';
+  // A turn a member who may only ask started has no browser: the agent's is signed in as the owner.
+  if (dispatch.capped) return 'none';
   // Only a turn with commands: the agent's Chromium takes the screenshot.
   return agent && commandsTurn(agent, dispatch) ? 'preview' : 'none';
 }

@@ -40,10 +40,15 @@ import {
   classifyAgain,
   commandPassOf,
   openingsFor,
+  passServesTurn,
   removeCommandAllowance,
 } from './commands';
 import { turnKeysFor } from './keys';
 import { approvalChangeOrTimeout } from './waiters';
+
+/** What a command hears when the yes it waited for was used already by another command: it didn't run. */
+export const ONCE_SPENT_TEXT =
+  'That yes was used already for this command, so it didn’t run again. Ask again if it still needs to run.';
 
 /** The person who decided, by short name (“Mara”). */
 async function deciderName(services: Services, id: string | null): Promise<string> {
@@ -100,19 +105,28 @@ async function lookAt(
       message: describeDecision(decision, await deciderName(services, dispatch.agentId)),
       open: [],
     };
-  const scope = row.scope ?? 'once';
-  // Delivered: the yes reached the command in its turn, so nobody is woken for it; a `once` pass is spent by it.
-  await services.pipeline.transactAccount((tx) =>
-    tx
-      .update(commandPasses)
-      .set({
-        deliveredAt: sql`coalesce(${commandPasses.deliveredAt}, ${now.toISOString()}::timestamptz)`,
-        ...(scope === 'once'
-          ? { usedAt: sql`coalesce(${commandPasses.usedAt}, ${now.toISOString()}::timestamptz)` }
-          : {}),
-      })
-      .where(and(eq(commandPasses.approvalId, approvalId), isNull(commandPasses.wokenAt))),
-  );
+  // A capped turn's yes is for this one command, whatever scope was picked.
+  const scope = dispatch.capped ? 'once' : (row.scope ?? 'once');
+  const delivered = sql`coalesce(${commandPasses.deliveredAt}, ${now.toISOString()}::timestamptz)`;
+  if (scope === 'once') {
+    // Delivered and spent in one step: of two commands waiting on the same yes (or the turn the yes woke), one runs.
+    const [spent] = await services.pipeline.transactAccount((tx) =>
+      tx
+        .update(commandPasses)
+        .set({ deliveredAt: delivered, usedAt: now })
+        .where(and(eq(commandPasses.approvalId, approvalId), isNull(commandPasses.usedAt)))
+        .returning({ approvalId: commandPasses.approvalId }),
+    );
+    if (!spent) return { outcome: 'declined', scope: null, message: ONCE_SPENT_TEXT, open: [] };
+  }
+  // Delivered: the yes reached the command in its turn, so nobody is woken for it.
+  else
+    await services.pipeline.transactAccount((tx) =>
+      tx
+        .update(commandPasses)
+        .set({ deliveredAt: delivered })
+        .where(and(eq(commandPasses.approvalId, approvalId), isNull(commandPasses.wokenAt))),
+    );
   return {
     outcome: 'run',
     scope,
@@ -208,8 +222,7 @@ export const agentCommandRoutes: RouteDef[] = [
       requireRunner(services, req);
       const dispatch = await services.runtime.liveDispatch(query.dispatchId, query);
       const pass = await commandPassOf(services.db, params.approvalId);
-      if (!pass || pass.agentId !== dispatch.agentId || pass.burrowId !== dispatch.burrowId)
-        throw notFound('Approval');
+      if (!pass || !(await passServesTurn(services.db, pass, dispatch))) throw notFound('Approval');
       const signal = disconnectSignal(reply);
       const deadline = Date.now() + query.waitMs;
       for (;;) {
