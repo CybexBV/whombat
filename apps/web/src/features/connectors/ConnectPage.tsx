@@ -3,7 +3,6 @@ import {
   addressReasonOf,
   addressReasonText,
   asServerNote,
-  CATALOG_REASON_TEXT,
   foundServerSearch,
 } from '@whombat/client/connections';
 import { useCatalogConnections, useConnectionsCatalog } from '@whombat/client/react';
@@ -17,6 +16,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ButtonLink } from '../../components/Button';
 import { SkeletonRows } from '../../components/ListState';
 import { SectionLabel } from '../../components/SectionLabel';
+import { CATALOG_REASON_TEXT } from '../../i18n/clientWords';
 import { GitHubNotice } from '../github/GitHubNotice';
 import styles from '../settings/SettingsScreen.module.css';
 import { AppOAuthSetup } from './AppOAuthSetup';

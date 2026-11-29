@@ -15,12 +15,11 @@
 import {
   ApiError,
   InvalidRequestError,
-  LOCAL_MODEL_FIELDS,
-  LOCAL_MODEL_TEXT,
   type LocalModelDraft,
   type LocalModelField,
   localModelCheckLine,
   localModelDraft,
+  localModelFields,
   localModelProblems,
   localModelRow,
   localModelSaved,
@@ -36,6 +35,8 @@ import { Input } from '../../components/Input';
 import { SectionLabel } from '../../components/SectionLabel';
 import { StatusDot } from '../../components/StatusDot';
 import { useToast } from '../../components/Toast';
+import { LOCAL_MODEL_TEXT } from '../../i18n/clientWords';
+import { currentLocale } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import { ConfirmDialog } from '../conversations/ConfirmDialog';
 import styles from './ai.module.css';
@@ -308,7 +309,7 @@ function LocalModelForm({
   return (
     <form className={styles.flow} onSubmit={(e) => void save(e)} noValidate data-local-model-form="">
       <div className={local.fields}>
-        {LOCAL_MODEL_FIELDS.map(({ field, label, hint }) => {
+        {localModelFields(currentLocale()).map(({ field, label, hint }) => {
           const said = shown(field);
           const fieldId = `${ids}-${field}`;
           const keyHint = field === 'apiKey' && view?.hasApiKey ? LOCAL_MODEL_COPY.apiKeySaved : hint;

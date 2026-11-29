@@ -20,17 +20,10 @@
  * footer, the Vault's tool rows.
  */
 import { createLink, useNavigate } from '@tanstack/react-router';
-import {
-  ApiError,
-  disconnectQuery,
-  ONEPASSWORD_APP_TEXT,
-  ONEPASSWORD_DISCONNECT_OPTIONS,
-  withBurrow,
-} from '@whombat/client';
+import { ApiError, disconnectQuery, onePasswordDisconnectOptions, withBurrow } from '@whombat/client';
 import {
   accessChoices,
   type ChoiceSetting,
-  CONNECT_FORM_TEXT,
   choiceSavedText,
   choiceSettings,
   codeProblem,
@@ -41,7 +34,6 @@ import {
   guidedSteps,
   raiseNote,
   reconnectServiceLoginBody,
-  SIGN_IN_AGAIN_TEXT,
   setSecretBody,
 } from '@whombat/client/connections';
 import { useMacChoices } from '@whombat/client/hosts/react';
@@ -76,6 +68,7 @@ import { SegmentedControl } from '../../components/SegmentedControl';
 import { type DotTone, StatusDot } from '../../components/StatusDot';
 import { Tag } from '../../components/Tag';
 import { useToast } from '../../components/Toast';
+import { CONNECT_FORM_TEXT, ONEPASSWORD_APP_TEXT, SIGN_IN_AGAIN_TEXT } from '../../i18n/clientWords';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import styles from '../settings/SettingsScreen.module.css';
@@ -1188,7 +1181,7 @@ function SignInSection({
                 <OptionCards
                   name={`${ids}-vault-entries`}
                   label={ONEPASSWORD_APP_TEXT.removeChoice}
-                  options={ONEPASSWORD_DISCONNECT_OPTIONS}
+                  options={onePasswordDisconnectOptions(currentLocale())}
                   value={vaultEntries}
                   disabled={busy}
                   onChange={(v) => setVaultEntries(v === 'remove' ? 'remove' : 'keep')}

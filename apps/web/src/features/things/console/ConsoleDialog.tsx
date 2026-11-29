@@ -19,7 +19,6 @@
 import {
   actionAcceptedText,
   detailGuests,
-  GUEST_STATE_WORDS,
   guestKindText,
   guestStateTone,
   isMacServer,
@@ -59,6 +58,7 @@ import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { Modal, ModalTitle } from '../../../components/Modal';
 import { SegmentedControl } from '../../../components/SegmentedControl';
+import { GUEST_STATE_WORDS } from '../../../i18n/clientWords';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { saveBlob } from '../../../lib/saveBlob';
 import { GuestPower } from '../guest/GuestPower';

@@ -12,7 +12,6 @@ import {
   GITHUB_TOKEN_MODE,
   githubModeAvailable,
   githubSignInOf,
-  SIGNIN_STATES,
   type SignInsList,
 } from '@whombat/client/signins';
 import type { ProviderLogin } from '@whombat/core/domain';
@@ -20,6 +19,7 @@ import { type FormEvent, useEffect, useId, useState } from 'react';
 import { Button } from '../../components/Button';
 import { Input } from '../../components/Input';
 import { type DotTone, StatusDot } from '../../components/StatusDot';
+import { SIGNIN_STATES } from '../../i18n/clientWords';
 import styles from './ai.module.css';
 import { DeviceCode } from './DeviceCode';
 import { must, problemText } from './useAi';

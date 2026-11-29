@@ -6,7 +6,7 @@
  * under “From the server”, without the outages the incidents already list. Drawn as Worth a look's rows: one still going
  * in its tone, the past ones grey. Nothing on an older Whombat.
  */
-import { HISTORY_WORDS, type HistoryRow, historyView } from '@whombat/client';
+import { type HistoryRow, historyView } from '@whombat/client';
 import { useThingHistory } from '@whombat/client/react';
 import { AlertTriangle, History, Power } from 'lucide-react';
 import { useId, useState } from 'react';
@@ -14,6 +14,7 @@ import { LoadErrorNote } from '../../../app/runtime';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { SkeletonRows } from '../../../components/ListState';
+import { HISTORY_WORDS } from '../../../i18n/clientWords';
 import { useBurrowContext, useNow } from '../../messaging/useRoom';
 import dash from '../dashboard/Dashboard.module.css';
 import { Card } from '../parts';

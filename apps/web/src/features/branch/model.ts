@@ -13,18 +13,17 @@ import {
   type FileChange,
   formatAdditions,
   formatDeletions,
-  PR_STATUS_LABELS,
   PR_STATUS_TONES,
   type Principal,
   type PrStatus,
   type PullRequestDetail,
-  REVIEW_STATE_LABELS,
   REVIEW_STATE_TONES,
   type Reviewer,
   shortNameOf,
   type Tone,
 } from '@whombat/core';
 import type { DotTone } from '../../components/StatusDot';
+import { PR_STATUS_LABELS, REVIEW_STATE_LABELS } from '../../i18n/clientWords';
 
 export type PrincipalLookup = (id: string) => Principal | undefined;
 

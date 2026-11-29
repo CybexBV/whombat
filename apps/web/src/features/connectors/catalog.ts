@@ -47,7 +47,8 @@ export {
   visibleFields,
 } from '@whombat/client/connections';
 
-import { addressReasonNote, addressReasonOf, CATALOG_REASON_TEXT } from '@whombat/client/connections';
+import { addressReasonNote, addressReasonOf } from '@whombat/client/connections';
+import { CATALOG_REASON_TEXT } from '../../i18n/clientWords';
 import { currentLocale } from '../../i18n/provider';
 
 /* The overview (CX-70) ------------------------------------------------------------------------- */

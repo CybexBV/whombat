@@ -5,7 +5,6 @@
  * once. Skip for now opens the Whombat, where the line above Chat says the assistant can't work yet.
  */
 import {
-  BOX_SETUP_TEXT,
   type BoxSetupPage,
   boxSetupAiKicker,
   boxSetupSteps,
@@ -14,11 +13,12 @@ import {
   readyProviders,
 } from '@whombat/client/managed';
 import { useTheAgent } from '@whombat/client/react';
-import { CLIENT_NAMES, clientOf, clientReady, needsClient, SIGNIN_TEXT } from '@whombat/client/signins';
+import { CLIENT_NAMES, clientOf, clientReady, needsClient } from '@whombat/client/signins';
 import type { LiveProvider } from '@whombat/core/domain';
 import { useEffect, useRef, useState } from 'react';
 import { AuthLayout } from '../../app/auth/AuthLayout';
 import { Button } from '../../components/Button';
+import { BOX_SETUP_TEXT, SIGNIN_TEXT } from '../../i18n/clientWords';
 import { useConnectAiText } from '../../i18n/words';
 import aiStyles from '../ai/ai.module.css';
 import { ClientRow } from '../ai/ClientRow';

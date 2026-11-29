@@ -5,7 +5,7 @@
  * Check, Forget), typed in a form that never keeps it; and Whombat Helper with its Accessibility, “Open the setting on the
  * Mac” when it is off. Every step needs the server's host-shell switch on (the screen goes with it).
  */
-import { MAC_WORDS, type MacLine, macAccountProblem, macScreenView } from '@whombat/client/hosts';
+import { type MacLine, macAccountProblem, macScreenView } from '@whombat/client/hosts';
 import { useHostScreenStep } from '@whombat/client/hosts/react';
 import { Monitor } from 'lucide-react';
 import { type ReactNode, useId, useState } from 'react';
@@ -13,6 +13,7 @@ import { Button } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
 import { Modal, ModalTitle } from '../../../components/Modal';
 import { useToast } from '../../../components/Toast';
+import { MAC_WORDS } from '../../../i18n/clientWords';
 import { useWebI18n } from '../../../i18n/provider';
 import { TextField } from '../manage/fields';
 import { Card, ConfirmDialog, StateCell } from '../parts';

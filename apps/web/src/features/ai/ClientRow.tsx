@@ -10,11 +10,12 @@
  * (a runtime before Whombat SUB-55 listed `not_installed` again, so the click seemed to do nothing).
  */
 import { useWhombat } from '@whombat/client/react';
-import { CLIENT_NAMES, SIGNIN_TEXT } from '@whombat/client/signins';
+import { CLIENT_NAMES } from '@whombat/client/signins';
 import type { ClientStatus, LiveProvider } from '@whombat/core/domain';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
 import { type DotTone, StatusDot } from '../../components/StatusDot';
+import { SIGNIN_TEXT } from '../../i18n/clientWords';
 import styles from './ai.module.css';
 import { must, problemText } from './useAi';
 

@@ -5,10 +5,10 @@
  * (`RangePicker`), with “Live · every 10 s” before it on a server's page — the live words stay at the row's end
  * without the picker. The range lives in the address (`?range=7d`); every chart and small line follows it.
  */
-import { DASHBOARD_RANGE_WORDS } from '@whombat/client/hosts';
 import type { HostSeriesRange } from '@whombat/core';
 import { cx } from '../../../components/cx';
 import { SegmentedControl } from '../../../components/SegmentedControl';
+import { DASHBOARD_RANGE_WORDS } from '../../../i18n/clientWords';
 import { Dot } from '../parts';
 import styles from './Head.module.css';
 

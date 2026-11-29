@@ -3,12 +3,12 @@
  * named (guest rows, the guest page's head), and one line where its changing actions would be — stopping, restarting,
  * settings, moving and deleting are left out; snapshots, backups, copies and the console stay.
  */
-import { isSelfGuest, SELF_GUEST_CHIP, SELF_GUEST_LINE } from '@whombat/client/hosts';
+import { isSelfGuest, SELF_GUEST_CHIP, selfGuestLine } from '@whombat/client/hosts';
 import type { HostGuest } from '@whombat/core/domain';
 import { House } from 'lucide-react';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
-import { useWebI18n } from '../../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import wi from './Incus.module.css';
 
 /** “This Whombat” after a guest's name; nothing for any other guest. */
@@ -28,7 +28,8 @@ export function SelfLine({ detail }: { detail?: string }) {
     <p className={wi.wiSelfLine} style={{ margin: 0 }}>
       <Icon icon={House} size={16} />
       <span>
-        <b>{SELF_GUEST_LINE}</b> {detail ?? 'Stopping it or changing its settings is left out here.'}
+        <b>{selfGuestLine(currentLocale())}</b>{' '}
+        {detail ?? 'Stopping it or changing its settings is left out here.'}
       </span>
     </p>
   );

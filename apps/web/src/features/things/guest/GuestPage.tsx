@@ -11,7 +11,6 @@ import {
   detailGuests,
   formatDuration,
   formatMemPair,
-  GUEST_STATE_WORDS,
   type GuestHintView,
   type GuestTab,
   guestKindText,
@@ -37,6 +36,7 @@ import { useEffect, useRef, useState } from 'react';
 import { type ContextMenuItem, useRowMenu } from '../../../app/shell/ContextMenu';
 import { Icon } from '../../../components/Icon';
 import { Tabs } from '../../../components/Tabs';
+import { GUEST_STATE_WORDS } from '../../../i18n/clientWords';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { AskButton } from '../AskPane';
 import { TechnicalDetails, VerdictLine } from '../dashboard/Verdict';

@@ -10,7 +10,6 @@ import {
   DASH,
   formatDuration,
   formatMemPair,
-  GUEST_STATE_WORDS,
   guestKindText,
   guestStateTone,
   isSelfGuest,
@@ -39,6 +38,7 @@ import { Button } from '../../../components/Button';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { Tabs } from '../../../components/Tabs';
+import { GUEST_STATE_WORDS } from '../../../i18n/clientWords';
 import { useWebI18n } from '../../../i18n/provider';
 import { AskButton } from '../AskPane';
 import { VerdictLine } from '../dashboard/Verdict';

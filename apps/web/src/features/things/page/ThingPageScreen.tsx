@@ -24,8 +24,6 @@ import {
   headFacts,
   holdSaysBadge,
   holdView,
-  KEEP_QUIET_WORDS,
-  LOOK_PLAN_WORDS,
   pageHeadBadge,
   pageHeadVerdict,
   parseThingTab,
@@ -83,6 +81,7 @@ import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { Tabs } from '../../../components/Tabs';
 import { useToast } from '../../../components/Toast';
+import { KEEP_QUIET_WORDS, LOOK_PLAN_WORDS } from '../../../i18n/clientWords';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { useOverviewWords } from '../../../i18n/words';
 import { ReadNote } from '../../home/ReadState';

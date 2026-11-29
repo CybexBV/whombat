@@ -13,7 +13,6 @@ import {
   incusDoneText,
   incusOperationText,
   incusWarnings,
-  TASK_STATUS_WORDS,
   taskCancellable,
   taskSeconds,
   taskStatusTone,
@@ -21,6 +20,7 @@ import {
 import { useHostManageRead } from '@whombat/client/hosts/react';
 import type { HostServerDetail, HostTask } from '@whombat/core/domain';
 import { cx } from '../../../components/cx';
+import { TASK_STATUS_WORDS } from '../../../i18n/clientWords';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { useManage } from '../manage/useManage';
 import { Card, ErrorLine, StateCell } from '../parts';

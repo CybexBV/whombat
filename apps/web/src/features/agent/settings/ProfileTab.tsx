@@ -10,11 +10,11 @@ import {
 import { useSetAgentModel } from '@whombat/client/react';
 import {
   AGENT_FACES,
-  AGENT_NAME_FORM_TEXT,
   AGENT_NAME_MAX,
   AGENT_NAME_PATTERN,
-  AGENT_NAME_RESERVED_TEXT,
   type AgentFace,
+  agentNameFormText,
+  agentNameReservedText,
   isReservedAgentName,
 } from '@whombat/core/domain';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
@@ -23,7 +23,7 @@ import { DustyFigure } from '../../../components/DustyFigure';
 import { Input } from '../../../components/Input';
 import { useToast } from '../../../components/Toast';
 import { Toggle } from '../../../components/Toggle';
-import { useWebI18n } from '../../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { useAssistantPreferences, useSaveAssistantPreferences } from '../../settings/assistantPreferences';
 import styles from '../../settings/SettingsScreen.module.css';
 import type { SettingsTabProps } from './AgentTab';
@@ -38,8 +38,8 @@ const FACE_SAVE_MS = 600;
  * when it may be sent. There is one agent, so no name is taken by another (Whombat one-agent.md OA-08).
  */
 export function agentNameProblem(name: string): string | null {
-  if (isReservedAgentName(name)) return AGENT_NAME_RESERVED_TEXT;
-  if (!AGENT_NAME_PATTERN.test(name)) return AGENT_NAME_FORM_TEXT;
+  if (isReservedAgentName(name)) return agentNameReservedText(currentLocale());
+  if (!AGENT_NAME_PATTERN.test(name)) return agentNameFormText(currentLocale());
   return null;
 }
 

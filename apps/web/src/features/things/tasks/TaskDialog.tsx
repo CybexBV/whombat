@@ -12,11 +12,9 @@ import {
   hostErrorInfo,
   packageOpOf,
   packageTaskOutcomeText,
-  TASK_STATUS_WORDS,
   taskSeconds,
   taskStatusTone,
   taskTypeText,
-  UPDATES_WORDS,
 } from '@whombat/client/hosts';
 import { useWhombat } from '@whombat/client/react';
 import { api } from '@whombat/core/contracts';
@@ -26,6 +24,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
 import { Modal, ModalDescription, ModalTitle } from '../../../components/Modal';
+import { TASK_STATUS_WORDS, UPDATES_WORDS } from '../../../i18n/clientWords';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { useManage } from '../manage/useManage';
 import { Dot } from '../parts';

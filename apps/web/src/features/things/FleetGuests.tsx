@@ -10,7 +10,6 @@ import {
   type BulkGuest,
   fleetFootText,
   fleetGuestQuery,
-  GUEST_STATE_WORDS,
   type GuestSortKey,
   guestRow,
   isSelfGuest,
@@ -28,6 +27,7 @@ import { useNavigateHref, useSearchUpdate } from '../../app/routing/navigation';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { SegmentedControl } from '../../components/SegmentedControl';
+import { GUEST_STATE_WORDS } from '../../i18n/clientWords';
 import { useWebI18n } from '../../i18n/provider';
 import { GuestName } from './GuestName';
 import wc from './HostFleet.module.css';

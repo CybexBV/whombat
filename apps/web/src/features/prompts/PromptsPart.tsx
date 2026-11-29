@@ -3,7 +3,7 @@
  * each with its first line, a quiet mark when it is for a repository and where it last ran; New prompt; a row opens the
  * editor. Bring back Whombat’s prompts shows while one of them is missing or changed. Shared links' layout.
  */
-import { PROMPT_WORDS, promptPreview } from '@whombat/client';
+import { promptPreview } from '@whombat/client';
 import type { Prompt } from '@whombat/core';
 import { useState } from 'react';
 import { Button } from '../../components/Button';
@@ -11,6 +11,7 @@ import { cx } from '../../components/cx';
 import { SectionLabel } from '../../components/SectionLabel';
 import { Tag } from '../../components/Tag';
 import { useToast } from '../../components/Toast';
+import { PROMPT_WORDS } from '../../i18n/clientWords';
 import { useWebI18n } from '../../i18n/provider';
 import styles from '../settings/SettingsScreen.module.css';
 import links from '../settings/SharedLinks.module.css';

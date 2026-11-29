@@ -4,8 +4,9 @@
  * it; the line under a name (“VM 5911”, “CT 129 · Stopped”, or a change waiting for a restart); memory as “8.1 of 8 GB”
  * with its share, amber from 90 %. Pure, so it is unit-tested.
  */
-import { DASH, formatPct1, formatUptimeShort, GUEST_STATE_WORDS, guestNote } from '@whombat/client/hosts';
+import { DASH, formatPct1, formatUptimeShort, guestNote } from '@whombat/client/hosts';
 import type { HostGuest } from '@whombat/core/domain';
+import { GUEST_STATE_WORDS } from '../../../i18n/clientWords';
 import { currentLocale } from '../../../i18n/provider';
 
 const NBSP = '\u00a0';

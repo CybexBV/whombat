@@ -1,12 +1,8 @@
-import {
-  FEEDBACK_OUTCOME_LABELS,
-  type ReportCard as ReportCardData,
-  reportCardLabel,
-  reportCardState,
-} from '@whombat/core/domain';
+import { type ReportCard as ReportCardData, reportCardLabel, reportCardState } from '@whombat/core/domain';
 import { formatRecent, plural } from '@whombat/core/text';
 import { type ReactNode, useId } from 'react';
 import { cx } from '../../components/cx';
+import { FEEDBACK_OUTCOME_LABELS } from '../../i18n/clientWords';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import styles from './Card.module.css';
 import report from './ReportCard.module.css';

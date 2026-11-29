@@ -1,14 +1,10 @@
 import { useAgentSetup, useRecheckAgentSetup } from '@whombat/client/react';
-import {
-  type AgentSetupStatus,
-  agentsCanReply,
-  PROVIDER_LABELS,
-  type ProviderSetup,
-} from '@whombat/core/domain';
-import { ENGINE_PROBLEM_COPY, formatAgo, providerStateLabel } from '@whombat/core/text';
+import { type AgentSetupStatus, agentsCanReply, type ProviderSetup } from '@whombat/core/domain';
+import { formatAgo, providerStateLabel } from '@whombat/core/text';
 import type { ReactNode } from 'react';
 import { Button } from '../../components/Button';
 import { type DotTone, StatusDot } from '../../components/StatusDot';
+import { ENGINE_PROBLEM_COPY, PROVIDER_LABELS } from '../../i18n/clientWords';
 import { useWebI18n } from '../../i18n/provider';
 import { GitHubNotice } from '../github/GitHubNotice';
 import styles from './AiProviderPanel.module.css';

@@ -41,7 +41,6 @@ import {
   findMyWeekTotals,
   findMyWhoseAfter,
   hostErrorInfo,
-  FIND_MY_TIMELINE_WORDS as W,
 } from '@whombat/client/hosts';
 import {
   useFindMyTimeline,
@@ -70,6 +69,7 @@ import { Icon } from '../../../components/Icon';
 import { SegmentedControl } from '../../../components/SegmentedControl';
 import { useToast } from '../../../components/Toast';
 import { Toggle } from '../../../components/Toggle';
+import { FIND_MY_TIMELINE_WORDS as W } from '../../../i18n/clientWords';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { useNow } from '../../messaging/useRoom';
 import { Card, ConfirmDialog, Empty, ErrorLine, Skeleton } from '../parts';

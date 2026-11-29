@@ -8,7 +8,7 @@
  * card opens with its first result. A website login is not signed in to on its own: the agent signs in with it in its
  * browser, in your chats. A server key opens on its servers, which are added next.
  */
-import { VAULT_AUTH_LABELS, vaultProblemOf } from '@whombat/client';
+import { vaultProblemOf } from '@whombat/client';
 import { useTheAgent, useVaultWrite } from '@whombat/client/react';
 import { api } from '@whombat/core/contracts';
 import {
@@ -16,7 +16,6 @@ import {
   VAULT_NAME_MAX,
   VAULT_NEW_TEMPLATES,
   VAULT_SECRET_MAX,
-  VAULT_SSH_COPY,
   VAULT_SSH_PASSPHRASE_MAX,
   VAULT_SSH_PRIVATE_KEY_MAX,
   VAULT_TEMPLATE_DEFS,
@@ -34,6 +33,7 @@ import { Modal, ModalClose, ModalTitle } from '../../components/Modal';
 import { SectionLabel } from '../../components/SectionLabel';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { useToast } from '../../components/Toast';
+import { VAULT_AUTH_LABELS, VAULT_SSH_COPY } from '../../i18n/clientWords';
 import { currentLocale } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import { TEMPLATE_AUTHS, VAULT_TEXT } from './copy';
@@ -468,7 +468,7 @@ function AdvancedFields({
   );
 }
 
-const SSH_MODES: readonly { value: SshKeyMode; label: string }[] = [
+const sshModes = (): readonly { value: SshKeyMode; label: string }[] => [
   { value: 'generate', label: VAULT_SSH_COPY.generate },
   { value: 'import', label: VAULT_SSH_COPY.useOwn },
 ];
@@ -486,7 +486,7 @@ function SshKeyChoice({ form, set }: { form: VaultForm; set: SetField }) {
         className={styles.segmented}
         value={form.sshMode}
         onChange={(mode) => set('sshMode', mode)}
-        options={SSH_MODES}
+        options={sshModes()}
       />
     </div>
   );

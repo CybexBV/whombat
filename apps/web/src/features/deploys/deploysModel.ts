@@ -4,7 +4,6 @@
  * link, a newer failed attempt and the version before — and the history of every recorded deploy. Pure: the words.
  */
 import {
-  DEPLOYMENT_HOW_LABELS,
   DEPLOYMENT_STATUS_PILLS,
   type DeployEnvironment,
   type Deployment,
@@ -12,6 +11,7 @@ import {
   deployLine,
   shortSha,
 } from '@whombat/core';
+import { DEPLOYMENT_HOW_LABELS } from '../../i18n/clientWords';
 import { liveText } from '../../i18n/live';
 
 export const DEPLOYS_TEXT = liveText({

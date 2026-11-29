@@ -7,11 +7,10 @@
  * that name the tracker (its driver's words, `trackerItemText`) are the words the phone says too: `@whombat/client`'s.
  * Pure, so the rules are tested without a screen. Everything the customer wrote is plain text.
  */
-import { DECISION_WAITING, trackerItemText } from '@whombat/client';
+import { decisionWaiting, trackerItemText } from '@whombat/client';
 import {
   type AutomationRun,
   TRACKER_REPLY_MAX,
-  TRACKER_STATUS_LABELS,
   type TrackerFixView,
   type TrackerItemMessage,
   type TrackerItemView,
@@ -21,6 +20,7 @@ import {
   trackerPriorityLabels,
   trackerStatusLabel,
 } from '@whombat/core';
+import { TRACKER_STATUS_LABELS } from '../../i18n/clientWords';
 import { currentLocale } from '../../i18n/provider';
 
 /** The report's own words; the lines that name the tracker are `trackerItemText`'s. */
@@ -193,7 +193,7 @@ export function trackerDecisionOutcome(step: { state: string; inputSummary: stri
   if (!said) return null;
   // A sentence ends with its stop; one that ends in a quote (the person's own words) has it inside.
   const sentence = /[\p{L}\p{N}]$/u.test(said) ? `${said}.` : said;
-  return step.state === 'waiting' ? `${sentence} ${DECISION_WAITING}` : sentence;
+  return step.state === 'waiting' ? `${sentence} ${decisionWaiting(currentLocale())}` : sentence;
 }
 
 /* The report's fix (0.75, TA-29…TA-33) ---------------------------------------------------------------------------- */

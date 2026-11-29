@@ -1,18 +1,13 @@
 import { ApiError } from '@whombat/client';
 import { usePullRequestFile } from '@whombat/client/react';
-import {
-  type FileChange,
-  fileViewLines,
-  PR_FILE_SHOWN_TEXT,
-  type PrFileLine,
-  type PrFileView,
-} from '@whombat/core';
+import { type FileChange, fileViewLines, type PrFileLine, type PrFileView } from '@whombat/core';
 import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from 'lucide-react';
 import { type MouseEvent, type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { LoadErrorNote } from '../../app/runtime';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { EmptyNote, SkeletonRows } from '../../components/ListState';
+import { PR_FILE_SHOWN_TEXT } from '../../i18n/clientWords';
 import { useWebI18n } from '../../i18n/provider';
 import { renderToken, useHighlighted } from '../messaging/CodeBlock';
 import styles from './FileView.module.css';

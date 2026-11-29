@@ -7,7 +7,7 @@
  * nothing. On a Whombat without `hosts.repoint` it says it needs an update. The state and every word come from
  * `@whombat/client/hosts` (`useRepointServers`, `repointView`).
  */
-import { REPOINT_TEXT, type RepointRow } from '@whombat/client/hosts';
+import type { RepointRow } from '@whombat/client/hosts';
 import { useRepointServers } from '@whombat/client/hosts/react';
 import { hostRepointWords } from '@whombat/core/domain';
 import { Check as CheckIcon, X } from 'lucide-react';
@@ -16,6 +16,7 @@ import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Modal, ModalDescription, ModalTitle } from '../../components/Modal';
+import { REPOINT_TEXT } from '../../i18n/clientWords';
 import { useLocaleWords } from '../../i18n/words';
 import s from './AddServer.module.css';
 import styles from './Things.module.css';

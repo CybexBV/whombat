@@ -1,5 +1,5 @@
 import { WhombatAvatar } from '@whombat/avatars/react';
-import { AUTOMATION_ASKING, type AutomationAsker, stopAskingServer } from '@whombat/client';
+import { type AutomationAsker, automationAskerWords, stopAskingServer } from '@whombat/client';
 import {
   type AgentFace,
   type Approval,
@@ -10,7 +10,7 @@ import {
 import { Button } from '../../components/Button';
 import { ModalClose, ModalTitle } from '../../components/Modal';
 import { SectionLabel } from '../../components/SectionLabel';
-import { useWebI18n } from '../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { CodeBlock } from '../messaging/CodeBlock';
 import { AutomationAvatar } from '../messaging/PrincipalAvatar';
 import styles from './ApprovalDetails.module.css';
@@ -79,7 +79,7 @@ export function ApprovalDetails({
         )}
         <div className={styles.heading}>
           <SectionLabel tone={pending ? 'warn' : view.tone === 'neutral' ? 'mut' : view.tone}>
-            {pending ? (asker ? AUTOMATION_ASKING : view.kicker) : view.label}
+            {pending ? (asker ? automationAskerWords(currentLocale()).asking : view.kicker) : view.label}
           </SectionLabel>
           <ModalTitle className={styles.question}>{view.question}</ModalTitle>
         </div>

@@ -6,12 +6,13 @@
  * actions (a Whombat with `things.quiet`); a quiet line has Undo instead. A line quiet because the whole thing is kept
  * quiet has End now instead of Undo, and one quiet because of its cause neither.
  */
-import { heldLine, KEEP_QUIET_WORDS, type QuietLine, quietMenu, quietUndo } from '@whombat/client';
+import { heldLine, type QuietLine, quietMenu, quietUndo } from '@whombat/client';
 import type { QuietActions } from '@whombat/client/react';
 import { MoreHorizontal } from 'lucide-react';
 import type { ContextMenuItem } from '../../../app/shell/ContextMenu';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
+import { KEEP_QUIET_WORDS } from '../../../i18n/clientWords';
 import { MenuButton } from '../manage/MenuButton';
 import styles from './Quiet.module.css';
 

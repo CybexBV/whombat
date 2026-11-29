@@ -4,12 +4,13 @@
  * text…” while the box works. Screen readers hear the phase once (not every second); Escape cancels. Every word is
  * `VOICE_TEXT`'s.
  */
-import { recordingLabel, VOICE_LEVELS, VOICE_TEXT } from '@whombat/client/voice';
+import { recordingLabel, VOICE_LEVELS } from '@whombat/client/voice';
 import type { VoiceTypingView } from '@whombat/client/voice/react';
 import { Check, Mic, X } from 'lucide-react';
 import { type KeyboardEvent, useEffect, useRef } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { VOICE_TEXT } from '../../i18n/clientWords';
 import styles from './Voice.module.css';
 
 export type VoiceSize = 'chat' | 'reply' | 'ask';

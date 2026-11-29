@@ -6,7 +6,6 @@ import {
   DASH,
   formatDuration,
   formatRelativeDay,
-  TASK_STATUS_WORDS,
   taskSeconds,
   taskStatusTone,
   taskTypeText,
@@ -14,6 +13,7 @@ import {
 import { useHostManageRead } from '@whombat/client/hosts/react';
 import type { HostTask } from '@whombat/core/domain';
 import { cx } from '../../../components/cx';
+import { TASK_STATUS_WORDS } from '../../../i18n/clientWords';
 import { useWebI18n } from '../../../i18n/provider';
 import { Card, Empty, ErrorLine, StateCell } from '../parts';
 import styles from '../Things.module.css';

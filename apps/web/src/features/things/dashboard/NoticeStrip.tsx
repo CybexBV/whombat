@@ -8,7 +8,7 @@
  * show, the rest behind “Show N more”. Two or more lines that ask get the one button that hands them to the assistant.
  * A strip with no line draws nothing: the server leaves it out then.
  */
-import { handleTheseView, KEEP_QUIET_WORDS, noticeLink, quietLineText } from '@whombat/client';
+import { handleTheseView, noticeLink, quietLineText } from '@whombat/client';
 import { useTheAgent } from '@whombat/client/react';
 import type { ThingPageLink, ThingPageNotice, ThingPagePanel } from '@whombat/core';
 import { Info } from 'lucide-react';
@@ -16,6 +16,7 @@ import { useState } from 'react';
 import { Button } from '../../../components/Button';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
+import { KEEP_QUIET_WORDS } from '../../../i18n/clientWords';
 import { useNeedsYouWords } from '../../../i18n/words';
 import { NoticeMenu, QuietUndo } from '../quiet/NoticeMenu';
 import things from '../Things.module.css';

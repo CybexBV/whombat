@@ -1,5 +1,5 @@
 import { WhombatAvatar } from '@whombat/avatars/react';
-import { RUN_ATTENTION_LABEL } from '@whombat/client';
+import { runAttentionLabel } from '@whombat/client';
 import {
   type AgentFace,
   formatAdditions,
@@ -179,7 +179,7 @@ export function RunView({
         {notice && <Notice notice={notice} />}
         {attention && (
           <p className={styles.notice} data-tone="warn" data-testid="run-attention">
-            <span className={styles.attentionLabel}>{RUN_ATTENTION_LABEL}</span> · {attention}
+            <span className={styles.attentionLabel}>{runAttentionLabel(currentLocale())}</span> · {attention}
           </p>
         )}
 

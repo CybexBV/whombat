@@ -6,13 +6,11 @@
  */
 import { WhombatLogo } from '@whombat/brand/react';
 import {
-  ACCOUNT_TEXT,
   type ApplianceSummary,
   type ControlApi,
   ControlError,
   type ControlSession,
   DOWNLOAD_URL,
-  HOME_TEXT,
   type HomeRow,
   homePlanLine,
   homeRows,
@@ -52,6 +50,7 @@ import { cx } from '../components/cx';
 import { Icon } from '../components/Icon';
 import { Input } from '../components/Input';
 import { StatusDot } from '../components/StatusDot';
+import { ACCOUNT_TEXT, HOME_TEXT } from '../i18n/clientWords';
 import styles from './home.module.css';
 import {
   goToStripe,

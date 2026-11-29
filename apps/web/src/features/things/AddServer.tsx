@@ -9,24 +9,22 @@ import { useRouterState } from '@tanstack/react-router';
 import {
   type AddServerPrefill,
   addServerPrefill,
-  COMMAND_COPY,
   commandOutcome,
   commitOutcomeText,
   formatAgo,
-  HOST_CONTROL_QUESTION,
+  hostControlQuestion,
   hostErrorInfo,
-  INSTALL_KEY_CHANGED_AGAIN,
   type InstallStep,
   installBody,
   installFailureCard,
   installHostKeyNote,
+  installKeyChangedAgain,
   installOutcome,
   installRunning,
   installSteps,
   installTitle,
   isHostsUnavailable,
   NEW_KEY,
-  SIGN_IN_COPY,
   type SignInErrors,
   type SignInForm,
   serverHref,
@@ -34,7 +32,6 @@ import {
   signInFormErrors,
   signInFormForRetry,
   sshKeyChoices,
-  WINDOWS_COPY,
   withKeyDefaults,
 } from '@whombat/client/hosts';
 import {
@@ -67,6 +64,7 @@ import { Modal, ModalDescription, ModalTitle } from '../../components/Modal';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { Tabs } from '../../components/Tabs';
 import { useToast } from '../../components/Toast';
+import { COMMAND_COPY, SIGN_IN_COPY, WINDOWS_COPY } from '../../i18n/clientWords';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import s from './AddServer.module.css';
@@ -167,13 +165,13 @@ function AddServer({ burrow, onClose }: { burrow: string; onClose: () => void })
       <ModalTitle className={styles.dialogTitle}>{t('things.addServer')}</ModalTitle>
       <div className={s.level}>
         <span className={s.levelLabel} aria-hidden="true">
-          {HOST_CONTROL_QUESTION}
+          {hostControlQuestion(currentLocale())}
         </span>
         <SegmentedControl
           options={HOST_CONTROL_LEVELS.map((l) => ({ value: l, label: HOST_CONTROL_LEVEL_WORDS[l].title }))}
           value={control}
           onChange={setControl}
-          label={HOST_CONTROL_QUESTION}
+          label={hostControlQuestion(currentLocale())}
           role="radiogroup"
           describedBy={`${ids}-level`}
           className={s.levels}
@@ -483,7 +481,7 @@ function Progress({
         await trust.mutateAsync({ params: { burrow, ...pin }, body: { fingerprint } });
       onRetry();
     } catch {
-      setTrustProblem(INSTALL_KEY_CHANGED_AGAIN);
+      setTrustProblem(installKeyChangedAgain(currentLocale()));
     }
   }
   return (

@@ -1,4 +1,3 @@
-import { PROMPT_WORDS } from '@whombat/client';
 import { queryHook } from '@whombat/client/react';
 import { PROMPT_TEXT_MAX, PROMPT_TITLE_MAX, type Prompt } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
@@ -10,6 +9,7 @@ import { Input } from '../../components/Input';
 import { Modal, ModalTitle } from '../../components/Modal';
 import { SectionLabel } from '../../components/SectionLabel';
 import { Toggle } from '../../components/Toggle';
+import { PROMPT_WORDS } from '../../i18n/clientWords';
 import { DelegationAiMenu } from '../cards/DelegationAiMenu';
 import styles from './PromptEditor.module.css';
 import {

@@ -1,8 +1,6 @@
 import { elderSvg } from '@whombat/avatars';
 import { BrandMark } from '@whombat/brand/react';
 import {
-  CARD_FRAME_WORDS,
-  COUNCIL_WORDS,
   type CouncilCardView,
   type CouncilMemberView,
   councilCardView,
@@ -25,6 +23,7 @@ import { type CSSProperties, useId, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
+import { CARD_FRAME_WORDS, COUNCIL_WORDS } from '../../i18n/clientWords';
 import { ConfirmDialog } from '../conversations/ConfirmDialog';
 import { outcomeText, refusalText } from '../conversations/refusal';
 import { RichText } from '../messaging/RichText';

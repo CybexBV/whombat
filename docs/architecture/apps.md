@@ -166,6 +166,9 @@ the box owner's locale. The server renders `ThingPage` dashboards, Home/Inbox li
 the owner's locale (keeping `ThingWidgets` caches keyed by locale and locked-screen privacy driven by explicit metadata
 rather than translated text), passes per-turn language cues to Hermes while keeping `SOUL.md`, tool schemas, signed
 audit envelopes and stored automation definitions canonical, and filters Dutch search stopwords on Dutch burrows.
+The web app reads the shared packages' words in the page's language, never their English constants (`FILES_COPY`,
+`IMAP_COPY`, …): a component through `useLocaleWords(filesCopy)` (`apps/web/src/i18n/words.ts`), other code through the
+same names in `apps/web/src/i18n/clientWords.ts`, or by passing `currentLocale()` to the package's own function.
 The web app lazy-loads its Dutch catalog chunk; Android retains `["en", "nl"]` resources and localizes native
 notifications/widgets alongside iOS `InfoPlist.strings` and WidgetKit views; `hosts/internal/{rules,hub}` attaches
 structured `code` and `params` to alerts, banners and hints without modifying the signed remote agents

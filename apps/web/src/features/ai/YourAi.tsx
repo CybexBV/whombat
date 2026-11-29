@@ -28,7 +28,6 @@ import {
   clientOf,
   clientReady,
   needsClient,
-  SIGNIN_TEXT,
   type SignInsList,
   signInOf,
 } from '@whombat/client/signins';
@@ -49,6 +48,7 @@ import { Icon } from '../../components/Icon';
 import { SkeletonRows } from '../../components/ListState';
 import { SectionLabel } from '../../components/SectionLabel';
 import { StatusDot } from '../../components/StatusDot';
+import { SIGNIN_TEXT } from '../../i18n/clientWords';
 import { currentLocale } from '../../i18n/provider';
 import {
   ProviderReadiness,

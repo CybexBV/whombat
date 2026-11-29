@@ -5,13 +5,14 @@
  * range and the default under it, Use the default when it has its own, then Cancel and Save; the toast says the new
  * limit with Undo.
  */
-import { LIMIT_WORDS, type LimitView, limitText, parseLimit } from '@whombat/client';
+import { type LimitView, limitText, parseLimit } from '@whombat/client';
 import { useSetWatchLimit, useTheAgent, type WatchLimitActions } from '@whombat/client/react';
 import { type ReactNode, useCallback, useId, useState } from 'react';
 import { Button } from '../../../components/Button';
 import { Input } from '../../../components/Input';
 import { Modal, ModalTitle } from '../../../components/Modal';
 import { useToast } from '../../../components/Toast';
+import { LIMIT_WORDS } from '../../../i18n/clientWords';
 import { Field } from '../../connectors/CatalogParts';
 import things from '../Things.module.css';
 import styles from './Hold.module.css';

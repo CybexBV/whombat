@@ -12,9 +12,7 @@ import { vaultKeptPasswordLine, vaultProblemOf } from '@whombat/client';
 import { useVaultNetworks, useVaultWrite } from '@whombat/client/react';
 import { api, VAULT_LIMIT_MESSAGES } from '@whombat/core/contracts';
 import {
-  VAULT_SSH_COPY,
   VAULT_SSH_HOST_MAX,
-  VAULT_SSH_PRODUCTION_COPY,
   VAULT_SSH_SERVER_NAME_MAX,
   VAULT_SSH_SERVERS_MAX,
   VAULT_SSH_USERNAME_MAX,
@@ -37,6 +35,7 @@ import { StatusDot } from '../../components/StatusDot';
 import { Tag } from '../../components/Tag';
 import { useToast } from '../../components/Toast';
 import { ToggleRow } from '../../components/Toggle';
+import { VAULT_SSH_COPY, VAULT_SSH_PRODUCTION_COPY } from '../../i18n/clientWords';
 import { useBurrowViewer } from '../runs/useBurrowViewer';
 import { portsText, VAULT_TEXT } from './copy';
 import { Fold } from './Fold';

@@ -6,11 +6,11 @@ import {
   type LiveProvider,
   type LocalModelView,
   localModelName,
-  PROVIDER_LABELS,
 } from '@whombat/core/domain';
-import { AI_PROVIDER_SETTINGS, chatProviderLabels, providerStateLabel } from '@whombat/core/text';
+import { aiProviderSettingsPath, chatProviderLabels, providerStateLabel } from '@whombat/core/text';
 import { cx } from '../../components/cx';
 import { SegmentedControl } from '../../components/SegmentedControl';
+import { PROVIDER_LABELS } from '../../i18n/clientWords';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import { engineProblemText } from './AiProviderPanel';
@@ -42,7 +42,7 @@ export interface ProviderPickerProps {
 export function providerHint(
   status: AgentSetupStatus,
   value: AgentProvider,
-  setupAt: string | null = AI_PROVIDER_SETTINGS,
+  setupAt: string | null = aiProviderSettingsPath(currentLocale()),
   localModel: LocalModelView | null = null,
 ): string {
   const engine = engineProblemText(status);
@@ -81,7 +81,7 @@ export function ProviderPicker({
   localModel = null,
   disabled = false,
   layout = 'stack',
-  setupAt = AI_PROVIDER_SETTINGS,
+  setupAt = aiProviderSettingsPath(currentLocale()),
   className,
 }: ProviderPickerProps) {
   const { t } = useWebI18n();

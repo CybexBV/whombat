@@ -1,10 +1,11 @@
-import { PROMPT_WORDS, promptProjectRows, promptRanWord } from '@whombat/client';
+import { promptProjectRows, promptRanWord } from '@whombat/client';
 import type { Prompt, PromptProject } from '@whombat/core';
 import { ArrowLeft } from 'lucide-react';
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { PROMPT_WORDS } from '../../i18n/clientWords';
 import c from '../messaging/Composer.module.css';
 import styles from './PromptPicker.module.css';
 import { PROMPT_WEB_WORDS } from './promptsModel';

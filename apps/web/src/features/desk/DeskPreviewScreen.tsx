@@ -11,7 +11,6 @@ import { isBrandMark } from '@whombat/brand';
 import { BrandMark, WhombatLogo } from '@whombat/brand/react';
 import { deskHeroButtons } from '@whombat/client';
 import {
-  DESK_WORDS,
   type DeskCalm,
   type DeskMoment,
   type DeskPreview,
@@ -25,6 +24,7 @@ import { type CSSProperties, useLayoutEffect, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { StatusDot } from '../../components/StatusDot';
+import { DESK_WORDS } from '../../i18n/clientWords';
 import { longMonthName } from '../../i18n/dates';
 import { currentLocale } from '../../i18n/provider';
 import p from './DeskPreview.module.css';

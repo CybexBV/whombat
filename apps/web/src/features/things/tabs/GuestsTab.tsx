@@ -19,7 +19,6 @@ import {
   type BulkGuest,
   detailGuests,
   filterGuests,
-  GUEST_STATE_WORDS,
   type GuestFilter,
   guestKind,
   guestStateTone,
@@ -42,6 +41,7 @@ import { Button } from '../../../components/Button';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { SegmentedControl } from '../../../components/SegmentedControl';
+import { GUEST_STATE_WORDS } from '../../../i18n/clientWords';
 import { useWebI18n } from '../../../i18n/provider';
 import wi from '../incus/Incus.module.css';
 import { BulkBar } from '../manage/BulkBar';

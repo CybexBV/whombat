@@ -10,15 +10,7 @@
  * once asked for (`?ask=1`), with a notice's question ready to send. Live through `hosts:<burrowId>` (AP-1304,
  * AP-1308).
  */
-import {
-  holdView,
-  KEEP_QUIET_WORDS,
-  limitNow,
-  lineLimit,
-  partsOf,
-  placeWords,
-  readingsMoment,
-} from '@whombat/client';
+import { holdView, limitNow, lineLimit, partsOf, placeWords, readingsMoment } from '@whombat/client';
 import {
   arrayGroups,
   detailGuests,
@@ -67,6 +59,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { PLACE_HREFS } from '../../app/shell/assistantSidebarModel';
 import { InlineRename } from '../../components/InlineRename';
 import { Tabs } from '../../components/Tabs';
+import { KEEP_QUIET_WORDS } from '../../i18n/clientWords';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { useOverviewWords } from '../../i18n/words';
 import { ReadNote, ReadTime } from '../home/ReadState';

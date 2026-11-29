@@ -20,7 +20,7 @@ import {
   providerModels,
 } from '@whombat/client';
 import { useBootstrap, useSessionProtocol, useSetAgentModel } from '@whombat/client/react';
-import { type AgentEffort, PROVIDER_LABELS } from '@whombat/core/domain';
+import type { AgentEffort } from '@whombat/core/domain';
 import { modelEffortCopy } from '@whombat/core/text';
 import { BACKGROUND_MODEL_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { useEffect, useId, useState } from 'react';
@@ -28,6 +28,7 @@ import { SectionLabel } from '../../../components/SectionLabel';
 import { SegmentedControl } from '../../../components/SegmentedControl';
 import { useToast } from '../../../components/Toast';
 import { ToggleRow } from '../../../components/Toggle';
+import { PROVIDER_LABELS } from '../../../i18n/clientWords';
 import { useWebI18n } from '../../../i18n/provider';
 import { useLocaleWords } from '../../../i18n/words';
 import { useAgentSetupStatus } from '../AiProviderPanel';

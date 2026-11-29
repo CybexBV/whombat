@@ -9,7 +9,6 @@ import {
   ControlError,
   createAccountPasskey,
   linkCodeTimeLeft,
-  OWN_ADDRESS_TEXT,
   PasskeyCancelled,
   type PasskeyPlatform,
   PRIVACY_PAGE_PATH,
@@ -20,6 +19,7 @@ import { useEffect, useState } from 'react';
 import { AuthLayout } from '../app/auth/AuthLayout';
 import { Button } from '../components/Button';
 import { SectionLabel } from '../components/SectionLabel';
+import { OWN_ADDRESS_TEXT } from '../i18n/clientWords';
 import { COPY } from '../i18n/managed';
 import { browserLabel } from './keys';
 import styles from './managed.module.css';

@@ -1,6 +1,6 @@
-import { PROMPT_WORDS } from '@whombat/client';
 import type { Prompt, PromptProject } from '@whombat/core';
 import { useCallback, useMemo, useState } from 'react';
+import { PROMPT_WORDS } from '../../i18n/clientWords';
 import type { ComposerPrompts } from '../messaging/Composer';
 import { usePromptProjects, usePrompts, useUsePrompt } from './usePrompts';
 

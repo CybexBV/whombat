@@ -7,20 +7,14 @@
  * `things.quiet`. A server's check with a limit says it under its name (“Warns above 85 %”, a disk with its own beside
  * it) with Change the limit.
  */
-import {
-  LIMIT_WORDS,
-  limitLine,
-  limitView,
-  QUIET_TOASTS,
-  thingWatchView,
-  type WatchCheckView,
-} from '@whombat/client';
+import { limitLine, limitView, thingWatchView, type WatchCheckView } from '@whombat/client';
 import { type QuietActions, useThingWatch } from '@whombat/client/react';
 import { type NoticeSubject, quietWords, type ThingWatchCheck } from '@whombat/core';
 import { type ReactNode, useId } from 'react';
 import { LoadErrorNote } from '../../../app/runtime';
 import { SkeletonRows } from '../../../components/ListState';
 import { Toggle } from '../../../components/Toggle';
+import { LIMIT_WORDS, QUIET_TOASTS } from '../../../i18n/clientWords';
 import { useLocaleWords } from '../../../i18n/words';
 import { useBurrowContext, useNow } from '../../messaging/useRoom';
 import { Card } from '../parts';

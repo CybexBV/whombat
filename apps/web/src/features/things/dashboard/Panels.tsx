@@ -11,7 +11,6 @@ import {
   handleTheseView,
   itemWhen,
   keepHereQuestion,
-  LIMIT_WORDS,
   noticeGroups,
   noticeLink,
   quietLineText,
@@ -47,6 +46,7 @@ import type { ContextMenuItem } from '../../../app/shell/ContextMenu';
 import { Button } from '../../../components/Button';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
+import { LIMIT_WORDS } from '../../../i18n/clientWords';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { useLocaleWords, useOverviewWords } from '../../../i18n/words';
 import { DoneList } from '../../home/DoneList';

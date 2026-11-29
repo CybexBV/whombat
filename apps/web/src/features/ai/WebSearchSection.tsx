@@ -7,7 +7,7 @@
  * - On: its dot and “On, with your Brave Search key.”, the last check's line; Check again, Use another key (the field
  *   again, with Cancel) and Remove (asks first).
  */
-import { ApiError, InvalidRequestError, LOCAL_MODEL_TEXT } from '@whombat/client';
+import { ApiError, InvalidRequestError } from '@whombat/client';
 import { useTheAgent } from '@whombat/client/react';
 import {
   BRAVE_SEARCH_KEYS_URL,
@@ -23,6 +23,7 @@ import { Input } from '../../components/Input';
 import { SectionLabel } from '../../components/SectionLabel';
 import { type DotTone, StatusDot } from '../../components/StatusDot';
 import { useToast } from '../../components/Toast';
+import { LOCAL_MODEL_TEXT } from '../../i18n/clientWords';
 import { currentLocale } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import { ConfirmDialog } from '../conversations/ConfirmDialog';

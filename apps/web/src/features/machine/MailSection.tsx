@@ -7,7 +7,6 @@
  */
 import {
   type HostMailOutput,
-  MAIL_TEXT,
   type MailAction,
   type MailApi,
   type MailForm,
@@ -28,6 +27,7 @@ import { Modal, ModalClose, ModalDescription, ModalTitle } from '../../component
 import { SectionLabel } from '../../components/SectionLabel';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { StatusDot } from '../../components/StatusDot';
+import { MAIL_TEXT } from '../../i18n/clientWords';
 import styles from '../settings/SettingsScreen.module.css';
 import tw from '../settings/ThisWhombat.module.css';
 import m from './Machine.module.css';

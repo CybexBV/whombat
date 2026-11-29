@@ -13,12 +13,7 @@
 import { createLink, Link } from '@tanstack/react-router';
 import { isBrandMark, WORDMARKS } from '@whombat/brand';
 import { BrandMark } from '@whombat/brand/react';
-import {
-  type ConnectionWords,
-  SETTINGS_CONNECTIONS_TEXT,
-  sameNameKeys,
-  settingsConnectionGroups,
-} from '@whombat/client/connections';
+import { type ConnectionWords, sameNameKeys, settingsConnectionGroups } from '@whombat/client/connections';
 import { useSessionProtocol } from '@whombat/client/react';
 import { thingHref } from '@whombat/core';
 import {
@@ -43,6 +38,7 @@ import { Input } from '../../components/Input';
 import { SectionLabel } from '../../components/SectionLabel';
 import { StatusDot } from '../../components/StatusDot';
 import { Tag } from '../../components/Tag';
+import { SETTINGS_CONNECTIONS_TEXT } from '../../i18n/clientWords';
 import { liveT } from '../../i18n/live';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';

@@ -18,7 +18,6 @@ import {
   asksAccess,
   asksTwoStepCode,
   authNameOf,
-  CONNECT_FORM_TEXT,
   type ConnectDraft,
   codeShown,
   connectBase,
@@ -79,6 +78,7 @@ import { Input } from '../../components/Input';
 import { StatusDot } from '../../components/StatusDot';
 import { Tag } from '../../components/Tag';
 import { useToast } from '../../components/Toast';
+import { CONNECT_FORM_TEXT } from '../../i18n/clientWords';
 import k from './Catalog.module.css';
 import { ExternalLink, Field, GuideSteps, OptionCards } from './CatalogParts';
 import c from './Connectors.module.css';

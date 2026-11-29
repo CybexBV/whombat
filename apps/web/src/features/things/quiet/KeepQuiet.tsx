@@ -7,7 +7,6 @@
  */
 import {
   type HoldView,
-  KEEP_QUIET_WORDS,
   type KeepQuietChoice,
   keepQuietBody,
   keepQuietOptions,
@@ -25,6 +24,7 @@ import { Icon } from '../../../components/Icon';
 import { Input } from '../../../components/Input';
 import { Modal, ModalTitle } from '../../../components/Modal';
 import { useToast } from '../../../components/Toast';
+import { KEEP_QUIET_WORDS } from '../../../i18n/clientWords';
 import { useWebI18n } from '../../../i18n/provider';
 import { Field, OptionCards } from '../../connectors/CatalogParts';
 import { useBurrowContext, useNow } from '../../messaging/useRoom';

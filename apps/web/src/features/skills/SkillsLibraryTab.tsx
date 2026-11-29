@@ -7,7 +7,6 @@ import {
   type SkillLibraryItem,
   type SkillRow,
   skillLibraryView,
-  SKILL_LIBRARY_TEXT as T,
 } from '@whombat/client/skill-library';
 import {
   useSkillHubUpdateCheck,
@@ -26,6 +25,7 @@ import { SkeletonRows } from '../../components/ListState';
 import { SectionLabel } from '../../components/SectionLabel';
 import { useToast } from '../../components/Toast';
 import { Toggle } from '../../components/Toggle';
+import { SKILL_LIBRARY_TEXT as T } from '../../i18n/clientWords';
 import { viewerTimeZone } from '../messaging/model';
 import { AddSkillsDialog } from './AddSkillsDialog';
 import { SkillDialog } from './SkillDialog';

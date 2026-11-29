@@ -10,7 +10,6 @@
 import { HUMAN_TONES, initialsFor } from '@whombat/avatars';
 import { HumanAvatar } from '@whombat/avatars/react';
 import {
-  FIND_MY_WORDS,
   type FindMyPersonRow,
   type FindMyRegion,
   findMyBackgroundLine,
@@ -33,6 +32,7 @@ import { Button } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
 import { Modal, ModalTitle } from '../../../components/Modal';
 import { useToast } from '../../../components/Toast';
+import { FIND_MY_WORDS } from '../../../i18n/clientWords';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { useNow } from '../../messaging/useRoom';
 import mac from '../macos/Mac.module.css';

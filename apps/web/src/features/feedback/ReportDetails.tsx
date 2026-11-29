@@ -5,8 +5,6 @@ import { useApiMutation, useBootstrap, useFeedbackReport, useTheAgent } from '@w
 import { api, FEEDBACK_HANDOFF_NOTE_MAX } from '@whombat/core/contracts';
 import {
   FEEDBACK_ASSESSMENT_STATE_LABELS,
-  FEEDBACK_OUTCOME_LABELS,
-  FEEDBACK_STATUS_LABELS,
   type FeedbackAssessment,
   type FeedbackReport,
   type FeedbackReportStatus,
@@ -20,6 +18,7 @@ import { ErrorNote, SkeletonRows } from '../../components/ListState';
 import { Modal, ModalClose, ModalDescription, ModalTitle } from '../../components/Modal';
 import { Tag } from '../../components/Tag';
 import { useToast } from '../../components/Toast';
+import { FEEDBACK_OUTCOME_LABELS, FEEDBACK_STATUS_LABELS } from '../../i18n/clientWords';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import {
   ATTEMPT_STATE_LABELS,

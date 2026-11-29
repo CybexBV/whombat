@@ -15,8 +15,8 @@ import {
   fieldWords,
   groupFields,
   INCUS_GROUPS,
-  INCUS_LOCK_WORDS,
   type IncusField,
+  incusLockWords,
   incusOn,
   incusOtherKeys,
   isInherited,
@@ -34,7 +34,7 @@ import { Lock, Plus } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { Button } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
-import { useWebI18n } from '../../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { type EditCtx, EditDialog, ReviewList } from '../guest/EditDialog';
 import { EditBtn, KeyErrors, Row } from '../guest/editParts';
 import { Check, Field, FormDialog, SelectField, TextField } from '../manage/fields';
@@ -49,7 +49,7 @@ export function IncusLock() {
   return (
     <span className={wi.wiLock}>
       <Icon icon={Lock} size={13} />
-      {INCUS_LOCK_WORDS}
+      {incusLockWords(currentLocale())}
     </span>
   );
 }
