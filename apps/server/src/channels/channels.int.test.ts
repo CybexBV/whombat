@@ -4,13 +4,14 @@
  * and settles their threads, and hears about mentions of them and replies in threads they wrote in. Needs Postgres:
  * the thread lists, unread counts and settling are SQL over the messages, markers and dispatches.
  */
-import { api, type MemberAccess, type RealtimeEvent } from '@whombat/core';
+import { type Approval, api, type MemberAccess, type RealtimeEvent, topics } from '@whombat/core';
 import { and, eq, inArray } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { sendMessage } from '../commands/messages';
 import { onBehalfOf } from '../mcp/tools';
 import { dispatches, events, notifications, principals } from '../db/schema/index';
 import { personUnreadCounts } from '../read/conversations';
+import { aboutChannel } from '../realtime/hub';
 import type { HandlerContext } from '../routes/define';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
@@ -160,6 +161,31 @@ describe('making and changing channels', () => {
       (c) => c.id,
     );
     expect(chats.chats.some((c) => ids.includes(c.id))).toBe(false);
+  });
+
+  it('refuses an app from before channels every other channel op, and sends it no turn’s work in one', async () => {
+    const id = await newChannel('older-apps');
+    for (const endpoint of [api.channels.people, api.channels.threads, api.channels.create]) {
+      const def = channelRoutes.find((d) => d.endpoint === endpoint);
+      const answer = def?.handler({
+        services: t.services,
+        access: { burrow: { id: t.burrowId }, principal: { id: IDS.mara } },
+        params: { conversationId: id },
+        query: {},
+        body: { name: 'x' },
+        protocolMinor: 23,
+      } as unknown as HandlerContext<typeof api.channels.people>);
+      await expect(answer).rejects.toMatchObject({ code: 'not_found' });
+    }
+    const card = { conversationId: id } as unknown as Approval;
+    const burrowTopic = topics.burrow(t.burrowId);
+    expect(await aboutChannel(t.services, burrowTopic, { type: 'approval.updated', approval: card })).toBe(
+      true,
+    );
+    const chat = { conversationId: IDS.dmDusty } as unknown as Approval;
+    expect(await aboutChannel(t.services, burrowTopic, { type: 'approval.updated', approval: chat })).toBe(
+      false,
+    );
   });
 });
 

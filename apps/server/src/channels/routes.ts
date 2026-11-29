@@ -4,7 +4,7 @@
  * Everyone on the Whombat lists and reads them and keeps their own read markers; settling is for everyone; making and
  * changing one is the owner's (`owner_only` for a member). Writes are commands in the commit pipeline.
  */
-import { api } from '@whombat/core';
+import { type AnyEndpoint, api } from '@whombat/core';
 import { markThreadUnread } from '../chats/mark-unread';
 import { listThreadsIn, loadThreadIn } from '../chats/read';
 import { readThread } from '../chats/read-thread';
@@ -14,7 +14,7 @@ import type { Db } from '../db/client';
 import { notFound } from '../lib/errors';
 import { loadMessageRow } from '../read/messages';
 import { commitAs } from '../routes/burrows';
-import { route } from '../routes/define';
+import { type Handler, type RouteDef, route } from '../routes/define';
 import { createChannel, ownerOnly, updateChannel } from './commands';
 import {
   channelFor,
@@ -26,6 +26,17 @@ import {
   listChannels,
   toChannelThread,
 } from './view';
+
+/**
+ * A channel endpoint an app from before channels never calls: refused for one that does, so nothing of a channel
+ * reaches it.
+ */
+function channelRoute<E extends AnyEndpoint>(endpoint: E, handler: Handler<E>): RouteDef {
+  return route(endpoint, async (ctx) => {
+    if (!knowsChannels(ctx.protocolMinor)) throw notFound('Channel');
+    return handler(ctx);
+  });
+}
 
 export const channelRoutes = [
   route(api.channels.list, async ({ services, access, query, protocolMinor }) => {
@@ -42,7 +53,7 @@ export const channelRoutes = [
     };
   }),
 
-  route(api.channels.create, async (ctx) => {
+  channelRoute(api.channels.create, async (ctx) => {
     const standing = await channelReader(ctx.services.db, ctx.access.burrow.id, ctx.access.principal.id);
     if (standing.role !== 'owner') throw ownerOnly();
     const done = await commitAs(ctx, createChannel, ctx.body);
@@ -50,7 +61,7 @@ export const channelRoutes = [
     return { channel: await channelFor(ctx.services.db, ctx.access.principal.id, row) };
   }),
 
-  route(api.channels.update, async (ctx) => {
+  channelRoute(api.channels.update, async (ctx) => {
     const standing = await channelReader(ctx.services.db, ctx.access.burrow.id, ctx.access.principal.id);
     if (standing.role !== 'owner') throw ownerOnly();
     await commitAs(ctx, updateChannel, { conversationId: ctx.params.conversationId, ...ctx.body });
@@ -58,12 +69,12 @@ export const channelRoutes = [
     return { channel: await channelFor(ctx.services.db, ctx.access.principal.id, row) };
   }),
 
-  route(api.channels.people, async ({ services, access }) => {
+  channelRoute(api.channels.people, async ({ services, access }) => {
     await channelReader(services.db, access.burrow.id, access.principal.id);
     return { people: await channelPeople(services.db, access.burrow.id) };
   }),
 
-  route(api.channels.threads, async ({ services, access, params, query }) => {
+  channelRoute(api.channels.threads, async ({ services, access, params, query }) => {
     const viewer = await channelReader(services.db, access.burrow.id, access.principal.id);
     const row = await channelRow(services.db, access.burrow.id, params.conversationId);
     const page = await listThreadsIn(services.db, await channelPlace(services.db, row), {
@@ -78,23 +89,23 @@ export const channelRoutes = [
     return { ...page, threads: page.threads.map((t) => toChannelThread(t, viewer)) };
   }),
 
-  route(api.channels.unread, async ({ services, access, params }) => {
+  channelRoute(api.channels.unread, async ({ services, access, params }) => {
     await channelReader(services.db, access.burrow.id, access.principal.id);
     const row = await channelRow(services.db, access.burrow.id, params.conversationId);
     return { conversationId: row.id, threads: await unreadThreads(services.db, access.principal.id, row.id) };
   }),
 
-  route(api.channels.readThread, async (ctx) => {
+  channelRoute(api.channels.readThread, async (ctx) => {
     await channelThread(ctx.services.db, ctx.access.burrow.id, ctx.params.conversationId, ctx.params.rootId);
     return commitAs(ctx, readThread, { rootId: ctx.params.rootId, messageId: ctx.body.messageId });
   }),
 
-  route(api.channels.markUnread, async (ctx) => {
+  channelRoute(api.channels.markUnread, async (ctx) => {
     await channelThread(ctx.services.db, ctx.access.burrow.id, ctx.params.conversationId, ctx.params.rootId);
     return commitAs(ctx, markThreadUnread, { rootId: ctx.params.rootId });
   }),
 
-  route(api.channels.settle, async (ctx) => {
+  channelRoute(api.channels.settle, async (ctx) => {
     const viewer = await channelReader(ctx.services.db, ctx.access.burrow.id, ctx.access.principal.id);
     const row = await channelThread(
       ctx.services.db,

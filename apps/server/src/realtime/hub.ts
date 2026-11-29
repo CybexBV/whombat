@@ -172,6 +172,17 @@ function eventConversation(event: RealtimeEvent): string | null {
     case 'message.created':
     case 'message.updated':
       return event.message.conversationId;
+    // The owner's burrow-wide frames about a turn's work in a channel (a member's ask there).
+    case 'approval.updated':
+      return event.approval.conversationId;
+    case 'plan.updated':
+      return event.plan.conversationId;
+    case 'run.updated':
+      return event.run.conversationId;
+    case 'activity.updated':
+      return event.activity.conversationId;
+    case 'dispatch.updated':
+      return event.dispatch.conversationId;
     case 'message.deleted':
     case 'conversation.notify':
     case 'conversation.unread':
