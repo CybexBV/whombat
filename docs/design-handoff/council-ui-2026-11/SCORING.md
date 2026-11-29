@@ -1,5 +1,7 @@
 # Whombat · scoring sheet
 
+The scores of the November 2026 UI review, kept as text. The earlier rounds’ pictures and evidence files were removed once the final design (`16-final/`) was built; git keeps them.
+
 A screen’s score is the mean of its ten points, separately on each platform. The app’s score is the mean of its screens. A 9 for the app requires every screen ≥ 8 on every platform and no point below 7. Any GAP (a screen/platform not captured) blocks a whole-app verdict and must be listed. Never fill a GAP with a zero or a score borrowed from another platform.
 
 **Whole-app verdict: BLOCKED — 2 native Files-content GAPs; all 48 standard native light/dark views captured.**
@@ -29,45 +31,45 @@ Point order: **H** Hierarchy, **C** Web/phone consistency, **F** Findability, **
 | Files | 6.8 · 7/7/5/6/6/7/8/8/7/7 | | | 6.1 · 6/6/5/5/6/5/7/8/6/7 | | | GAP N-FILES-IOS (all ten) | | | GAP N-FILES-ANDROID (all ten) | | |
 | Usage | 6.7 · 7/7/5/7/6/7/8/6/7/7 | | | 6.2 · 6/6/5/6/6/5/7/8/6/7 | | | 6.7 · 7/7/5/7/6/6/7/8/7/7 | | | 6.6 · 7/7/5/7/6/6/7/8/6/7 | | |
 
-Captured-platform means: desktop **7.02**, phone web **6.44**. These are descriptive baseline means, not a whole-app score. Native descriptive means over eleven scored screens: iOS **6.94**, Android **6.97**; Files is excluded as a GAP. [Native marks and one evidence line per point](08-native-capture/evidence.md). Do not round a screen up across the 8-point gate.
+Captured-platform means: desktop **7.02**, phone web **6.44**. These are descriptive baseline means, not a whole-app score. Native descriptive means over eleven scored screens: iOS **6.94**, Android **6.97**; Files is excluded as a GAP. Do not round a screen up across the 8-point gate.
 
 ## Evidence and measured text contrast
 
-Minimum sampled text contrast, **light / dark**. Target ≥4.5:1 in both themes, including large text for this round. Shell text is included; only text visible in that screenshot is sampled. Source details, excluded gradient content and complete RGB pairs are in [capture.json](01-groundwork/capture.json). This is not a complete accessibility audit. Native sampled pairs and platform-specific pixel evidence are recorded below.
+Minimum sampled text contrast, **light / dark**. Target ≥4.5:1 in both themes, including large text for this round. Shell text is included; only text visible in that screenshot is sampled. Source details, excluded gradient content and complete RGB pairs were in step 01’s capture.json. This is not a complete accessibility audit. Native sampled pairs and platform-specific pixel evidence are recorded below.
 
 | Screen | Desktop light / dark | Phone web light / dark | One line of evidence |
 |---|---|---|---|
-| Chat list | 4.888:1 / 6.013:1 | 4.888:1 / 6.013:1 | [Before](01-groundwork/png/desktop-chat-list-light.png), [ChatRoomScreen.tsx](../../../apps/web/src/features/chats/ChatRoomScreen.tsx): Waiting and replies are separate rows; several threads read alike and the first pending question pushes later work below the fold. |
-| A thread with its cards | 4.888:1 / 5.515:1 | 5.428:1 / 5.515:1 | [Before](01-groundwork/png/desktop-thread-light.png), [ThreadView.tsx](../../../apps/web/src/features/messaging/ThreadView.tsx): The ZFS question, replies and pending card stay together; the phone’s reply box competes with the card near the bottom. |
-| An approval | 4.583:1 / 6.013:1 | 4.583:1 / 6.013:1 | [Before](01-groundwork/png/desktop-approval-light.png), [ApprovalModal.tsx](../../../apps/web/src/features/approvals/ApprovalModal.tsx): The details modal exposes CALL · SERVERS and server_command; the thread card uses Yes, now / Yes, tonight / No, while the modal offers Yes, do it / No. |
-| Inbox | 4.888:1 / 5.515:1 | 5.618:1 / 5.515:1 | [Before](01-groundwork/png/desktop-inbox-light.png), [NeedsYouScreen.tsx](../../../apps/web/src/features/needsYou/NeedsYouScreen.tsx): Needs you leads with the failed disk array and one way forward; phone rows wrap naturally and Settled remains a flush bar. |
-| Overview | 4.381:1 / 5.180:1 | 4.888:1 / 5.180:1 | [Before](01-groundwork/png/desktop-overview-light.png), [ConnectionCards.tsx](../../../apps/web/src/features/home/ConnectionCards.tsx): Worst-first server cards make blackbox obvious; Used today / uptime and 24 h average do not establish when the figures were sampled. The 75 °C value fails light contrast. |
-| A connection page | 3.857:1 / 5.515:1 | 3.857:1 / 6.013:1 | [Before](01-groundwork/png/desktop-connection-light.png), [ThingPageScreen.tsx](../../../apps/web/src/features/things/page/ThingPageScreen.tsx): Home Assistant gives Checked 2 min ago and folds More detail; the light Needs a look pill is 3.857:1 and SOON heads-ups remain visible. |
-| A server page | 3.857:1 / 5.515:1 | 3.857:1 / 5.515:1 | [Before](01-groundwork/png/desktop-server-light.png), [ServerPage.tsx](../../../apps/web/src/features/things/ServerPage.tsx): pve-02 says Running warm above neutral summary figures and a live research line; its light pill is 3.857:1 and the visible figures lack a sample time. |
-| Automations | 3.152:1 / 4.162:1 | 3.152:1 / 4.162:1 | [Before](01-groundwork/png/desktop-automations-light.png), [AutomationsScreen.tsx](../../../apps/web/src/features/automations/AutomationsScreen.tsx): The list gives a trigger, state and last run; off/not-on rows fade their readable text to 3.152:1 in light and 4.162:1 in dark, and long phone names truncate. |
-| Settings | 4.406:1 / 4.904:1 | 4.854:1 / 4.904:1 | [Before](01-groundwork/png/desktop-settings-light.png), [SettingsScreen.tsx](../../../apps/web/src/features/settings/SettingsScreen.tsx): Five shipped groups are present; the selected sidebar Settings sublabel is 4.406:1 in light, and the evening brief is not a setting in these groups. |
-| Vault | 4.888:1 / 5.515:1 | 4.888:1 / 5.515:1 | [Before](01-groundwork/png/desktop-vault-light.png), [VaultScreen.tsx](../../../apps/web/src/features/vault/VaultScreen.tsx): Entries keep secrets closed and Printer admin clearly says its password stopped working; the phone reaches Vault through a different navigation path. |
-| Files | 4.888:1 / 6.013:1 | 4.888:1 / 6.013:1 | [Before](01-groundwork/png/desktop-files-light.png), [FilesScreen.tsx](../../../apps/web/src/features/files/FilesScreen.tsx): The page lists conversation spaces with counts and sizes, but is reached from Chat’s Files control rather than the main web sidebar. |
-| Usage | 4.406:1 / 5.235:1 | 4.888:1 / 5.515:1 | [Before](01-groundwork/png/desktop-usage-light.png), [UsageScreen.tsx](../../../apps/web/src/features/spend/UsageScreen.tsx): The shipped Spend page under Advanced gives Today, 7 days and 30 days; the legacy Usage address instead opens AI sign-in, so the name does not identify one destination. |
+| Chat list | 4.888:1 / 6.013:1 | 4.888:1 / 6.013:1 | [ChatRoomScreen.tsx](../../../apps/web/src/features/chats/ChatRoomScreen.tsx): Waiting and replies are separate rows; several threads read alike and the first pending question pushes later work below the fold. |
+| A thread with its cards | 4.888:1 / 5.515:1 | 5.428:1 / 5.515:1 | [ThreadView.tsx](../../../apps/web/src/features/messaging/ThreadView.tsx): The ZFS question, replies and pending card stay together; the phone’s reply box competes with the card near the bottom. |
+| An approval | 4.583:1 / 6.013:1 | 4.583:1 / 6.013:1 | [ApprovalModal.tsx](../../../apps/web/src/features/approvals/ApprovalModal.tsx): The details modal exposes CALL · SERVERS and server_command; the thread card uses Yes, now / Yes, tonight / No, while the modal offers Yes, do it / No. |
+| Inbox | 4.888:1 / 5.515:1 | 5.618:1 / 5.515:1 | [NeedsYouScreen.tsx](../../../apps/web/src/features/needsYou/NeedsYouScreen.tsx): Needs you leads with the failed disk array and one way forward; phone rows wrap naturally and Settled remains a flush bar. |
+| Overview | 4.381:1 / 5.180:1 | 4.888:1 / 5.180:1 | ConnectionCards.tsx (removed with the Overview): Worst-first server cards make blackbox obvious; Used today / uptime and 24 h average do not establish when the figures were sampled. The 75 °C value fails light contrast. |
+| A connection page | 3.857:1 / 5.515:1 | 3.857:1 / 6.013:1 | [ThingPageScreen.tsx](../../../apps/web/src/features/things/page/ThingPageScreen.tsx): Home Assistant gives Checked 2 min ago and folds More detail; the light Needs a look pill is 3.857:1 and SOON heads-ups remain visible. |
+| A server page | 3.857:1 / 5.515:1 | 3.857:1 / 5.515:1 | [ServerPage.tsx](../../../apps/web/src/features/things/ServerPage.tsx): pve-02 says Running warm above neutral summary figures and a live research line; its light pill is 3.857:1 and the visible figures lack a sample time. |
+| Automations | 3.152:1 / 4.162:1 | 3.152:1 / 4.162:1 | [AutomationsScreen.tsx](../../../apps/web/src/features/automations/AutomationsScreen.tsx): The list gives a trigger, state and last run; off/not-on rows fade their readable text to 3.152:1 in light and 4.162:1 in dark, and long phone names truncate. |
+| Settings | 4.406:1 / 4.904:1 | 4.854:1 / 4.904:1 | [SettingsScreen.tsx](../../../apps/web/src/features/settings/SettingsScreen.tsx): Five shipped groups are present; the selected sidebar Settings sublabel is 4.406:1 in light, and the evening brief is not a setting in these groups. |
+| Vault | 4.888:1 / 5.515:1 | 4.888:1 / 5.515:1 | [VaultScreen.tsx](../../../apps/web/src/features/vault/VaultScreen.tsx): Entries keep secrets closed and Printer admin clearly says its password stopped working; the phone reaches Vault through a different navigation path. |
+| Files | 4.888:1 / 6.013:1 | 4.888:1 / 6.013:1 | [FilesScreen.tsx](../../../apps/web/src/features/files/FilesScreen.tsx): The page lists conversation spaces with counts and sizes, but is reached from Chat’s Files control rather than the main web sidebar. |
+| Usage | 4.406:1 / 5.235:1 | 4.888:1 / 5.515:1 | [UsageScreen.tsx](../../../apps/web/src/features/spend/UsageScreen.tsx): The shipped Spend page under Advanced gives Today, 7 days and 30 days; the legacy Usage address instead opens AI sign-in, so the name does not identify one destination. |
 
 ## Native evidence and measured text contrast
 
-Selected visible text pairs, light / dark, from tokens and solid screenshot backgrounds. Target ≥4.5:1; not a full-screen scan or accessibility certification. iOS tab-badge white text has a maximum contrast of 3.570:1 / 3.433:1 on the sampled system red. Home Assistant’s dark lit control rounds differently: iOS 4.484:1 fails; Android 4.505:1 passes narrowly. [RGB pairs and method](08-native-capture/contrast-pairs.json). [All ten evidence lines per screen/platform](08-native-capture/evidence.md).
+Selected visible text pairs, light / dark, from tokens and solid screenshot backgrounds. Target ≥4.5:1; not a full-screen scan or accessibility certification. iOS tab-badge white text has a maximum contrast of 3.570:1 / 3.433:1 on the sampled system red. Home Assistant’s dark lit control rounds differently: iOS 4.484:1 fails; Android 4.505:1 passes narrowly.
 
 | Screen | Native iOS light / dark | Native Android light / dark | Evidence |
 |---|---|---|---|
-| Chat list | 3.570:1 / 3.433:1 | 4.888:1 / 5.515:1 | [Pictures](08-native-capture/index.html?screen=chat-list) · Waiting replies stay with each question; the latest-first viewport starts partway through older content. |
-| A thread with its cards | 5.281:1 / 5.515:1 | 5.281:1 / 5.515:1 | [Pictures](08-native-capture/index.html?screen=thread) · The memory question, replies and pending approval remain together; Review and answer opens the decision screen. |
-| An approval | 5.281:1 / 6.013:1 | 5.428:1 / 6.013:1 | [Pictures](08-native-capture/index.html?screen=approval) · One-time answers stay in the footer; the lasting yes sits apart and asks for confirmation. Native uses approval 33. |
-| Inbox | 3.570:1 / 3.433:1 | 4.888:1 / 5.515:1 | [Pictures](08-native-capture/index.html?screen=inbox) · blackbox comes first, followed by the restart and heat-pump choice; Settled stays at the bottom. |
-| Overview | 3.570:1 / 3.433:1 | 4.641:1 / 4.904:1 | [Pictures](08-native-capture/index.html?screen=overview) · Worst-first server cards identify blackbox; the figures still do not establish their sample time. |
-| A connection page | 5.047:1 / 4.484:1 | 5.050:1 / 4.505:1 | [Pictures](08-native-capture/index.html?screen=connection) · Home Assistant shows status, host, address and folded detail above controls; the native connection is con_ha. |
-| A server page | 5.281:1 / 5.515:1 | 5.428:1 / 5.515:1 | [Pictures](08-native-capture/index.html?screen=server) · pve-02 groups plain-language figures, a warm-CPU notice and folded heads-ups; sample freshness remains limited. |
-| Automations | 3.570:1 / 3.433:1 | 4.743:1 / 5.515:1 | [Pictures](08-native-capture/index.html?screen=automations) · Three automation rows show trigger and latest outcome, with a waiting run kept in words; schedules follow. |
-| Settings | 3.570:1 / 3.433:1 | 4.888:1 / 5.515:1 | [Pictures](08-native-capture/index.html?screen=settings) · You, the named assistant, This Whombat, Screens and Advanced remain the shipped groups; Theme is direct. |
-| Vault | 5.281:1 / 5.515:1 | 5.428:1 / 5.515:1 | [Pictures](08-native-capture/index.html?screen=vault) · Entries remain closed. Printer admin’s failing state is spoken, while its visible cue is a small status dot. |
-| Files | GAP · content disabled | GAP · content disabled | [Pictures](08-native-capture/index.html?screen=files) · GAP: useFilesSpace returns false in fixtures. The route shows a heading and explanation, with no populated list. |
-| Usage (Spend) | 5.281:1 / 5.515:1 | 5.428:1 / 5.515:1 | [Pictures](08-native-capture/index.html?screen=usage) · Spend has Today, 7 days and 30 days, with estimate details folded; it reads on open and pull, not live. |
+| Chat list | 3.570:1 / 3.433:1 | 4.888:1 / 5.515:1 | Waiting replies stay with each question; the latest-first viewport starts partway through older content. |
+| A thread with its cards | 5.281:1 / 5.515:1 | 5.281:1 / 5.515:1 | The memory question, replies and pending approval remain together; Review and answer opens the decision screen. |
+| An approval | 5.281:1 / 6.013:1 | 5.428:1 / 6.013:1 | One-time answers stay in the footer; the lasting yes sits apart and asks for confirmation. Native uses approval 33. |
+| Inbox | 3.570:1 / 3.433:1 | 4.888:1 / 5.515:1 | blackbox comes first, followed by the restart and heat-pump choice; Settled stays at the bottom. |
+| Overview | 3.570:1 / 3.433:1 | 4.641:1 / 4.904:1 | Worst-first server cards identify blackbox; the figures still do not establish their sample time. |
+| A connection page | 5.047:1 / 4.484:1 | 5.050:1 / 4.505:1 | Home Assistant shows status, host, address and folded detail above controls; the native connection is con_ha. |
+| A server page | 5.281:1 / 5.515:1 | 5.428:1 / 5.515:1 | pve-02 groups plain-language figures, a warm-CPU notice and folded heads-ups; sample freshness remains limited. |
+| Automations | 3.570:1 / 3.433:1 | 4.743:1 / 5.515:1 | Three automation rows show trigger and latest outcome, with a waiting run kept in words; schedules follow. |
+| Settings | 3.570:1 / 3.433:1 | 4.888:1 / 5.515:1 | You, the named assistant, This Whombat, Screens and Advanced remain the shipped groups; Theme is direct. |
+| Vault | 5.281:1 / 5.515:1 | 5.428:1 / 5.515:1 | Entries remain closed. Printer admin’s failing state is spoken, while its visible cue is a small status dot. |
+| Files | GAP · content disabled | GAP · content disabled | GAP: useFilesSpace returns false in fixtures. The route shows a heading and explanation, with no populated list. |
+| Usage (Spend) | 5.281:1 / 5.515:1 | 5.428:1 / 5.515:1 | Spend has Today, 7 days and 30 days, with estimate details folded; it reads on open and pull, not live. |
 
 ## Glance-and-find review
 
@@ -115,7 +117,7 @@ Show Overview on arrival, then ask when the figures were last sampled.
 
 ## GAP register
 
-N-FILES-IOS and N-FILES-ANDROID: Files opens on both platforms, but `apps/mobile/src/data/useFiles.ts` deliberately disables Files-space content in fixtures. The scaffold is captured in both themes; a populated list cannot be scored without changing app code or leaving the fixture world. All ten marks remain GAP on each platform. See [native capture notes](08-native-capture/NOTES.md), [pictures](08-native-capture/index.html?screen=files) and [ten-point evidence](08-native-capture/evidence.md). Three supplied IDs belonged to web fixtures; their native missing-item states and the canonical native routes are recorded in 08. Both fixture-only native release builds succeeded.
+N-FILES-IOS and N-FILES-ANDROID: Files opens on both platforms, but `apps/mobile/src/data/useFiles.ts` deliberately disables Files-space content in fixtures. The scaffold is captured in both themes; a populated list cannot be scored without changing app code or leaving the fixture world. All ten marks remain GAP on each platform. Three supplied IDs belonged to web fixtures; their native missing-item states and the canonical native routes are recorded in 08. Both fixture-only native release builds succeeded.
 
 The brief task, unseen loading/error variants, keyboard interaction and full native assistive-technology journeys remain additional verification gaps. Largest system text is now captured for Chat, thread, approval and Overview on both platforms; most text caps at 1.6×. Android’s universal 48dp target requirement is not met by the shared 44dp minimum. Future built-app columns stay empty.
 

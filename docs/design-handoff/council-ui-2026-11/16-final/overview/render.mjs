@@ -8,7 +8,7 @@ const {chromium}=createRequire(resolve(deps,'apps/web/package.json'))('@playwrig
 const {PNG}=createRequire(resolve(deps,'tools/visual/package.json'))('pngjs');
 const base=resolve('docs/design-handoff/council-ui-2026-11/16-final');
 const shots=resolve('.whombat/shots');await mkdir(shots,{recursive:true});
-const contrast=await readFile(resolve(base,'../01-groundwork/contrast.js'),'utf8');
+const contrast=await readFile(resolve(base,'inputs/contrast.js'),'utf8');
 const controls=await readFile(resolve(base,'colour-pairs.js'),'utf8');
 const platforms=['desktop','phoneweb','ios','android'],screens=['overview','server','connection'];
 const evidence={purpose:'Round four static rendering, contrast and geometry observations. No application tests.',frozen:'2026-09-23T12:05:00.000Z',renders:[],errors:[],atlases:[]};

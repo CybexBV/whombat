@@ -3,7 +3,7 @@ import{createRequire}from'node:module';import{readFile,writeFile,mkdir}from'node
 const{chromium}=createRequire(resolve('apps/web/package.json'))('@playwright/test');const{PNG}=createRequire(resolve('tools/visual/package.json'))('pngjs');
 const dir=resolve('docs/design-handoff/council-ui-2026-11/16-final/thread');const shots=resolve('.whombat/shots/16-thread');await mkdir(shots,{recursive:true});await mkdir(resolve(dir,'png'),{recursive:true});
 let previousCaptures=[];try{previousCaptures=JSON.parse(await readFile(resolve(dir,'captures.json'),'utf8'));}catch{/* First render has no existing crop manifest. */}
-const sampler=await readFile(resolve(dir,'../../01-groundwork/contrast.js'),'utf8');const controls=await readFile(resolve(dir,'../colour-pairs.js'),'utf8');
+const sampler=await readFile(resolve(dir,'../inputs/contrast.js'),'utf8');const controls=await readFile(resolve(dir,'../colour-pairs.js'),'utf8');
 const browser=await chromium.launch({args:['--disable-lcd-text']});const crops=[],observations=[];const errors=[];
 async function ready(p){await p.evaluate(()=>document.fonts.ready);await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));}
 async function observe(p){
