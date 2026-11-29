@@ -33,4 +33,11 @@ describe('longRows', () => {
     const half = 'w'.repeat(LIMIT / 2);
     expect(longRows(`| A-04 | ${half} \\| ${half} |`)).toEqual([{ line: 1, ids: 'A-04', length: LIMIT + 4 }]);
   });
+
+  it('checks the last cell of a row without its closing pipe', () => {
+    expect(longRows(`| A-05 | ${'v'.repeat(LIMIT + 1)}`)).toEqual([
+      { line: 1, ids: 'A-05', length: LIMIT + 1 },
+    ]);
+    expect(longRows(`| A-06 | Short. |  `)).toEqual([]);
+  });
 });
