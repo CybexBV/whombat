@@ -6,7 +6,7 @@
  * A thread is its first message (a top-level message of the room) and its replies, so a message belongs to the thread
  * `coalesce(thread_root_id, id)`.
  */
-import type { ChatThreadJob } from '@whombat/core';
+import { type ChatThreadJob, QUESTION_LATER_AFTER_MS } from '@whombat/core';
 import { and, desc, eq, inArray, isNotNull, isNull, type SQL, sql } from 'drizzle-orm';
 import { activeCouncilThreads } from '../council/context';
 import type { Db } from '../db/client';
@@ -149,10 +149,17 @@ export async function endedJobs(
 /**
  * The threads that wait for the person: a pending approval whose card is in it (a yes or no, a key the agent asked for,
  * a Vault entry it wants to use), a question of the agent's in it that the person hasn't answered in the thread since
- * (the same rule as Home's Needs you), or a guide card still open there.
+ * (the same rule as Home's Needs you: a week unanswered, it waits no more, and a settled thread waits for nothing),
+ * or a guide card still open there.
  */
-export async function waitingThreads(db: Db, room: ThreadRoom, rootIds: Roots): Promise<Set<string>> {
+export async function waitingThreads(
+  db: Db,
+  room: ThreadRoom,
+  rootIds: Roots,
+  now: Date = new Date(),
+): Promise<Set<string>> {
   if (rootIds && !rootIds.length) return new Set();
+  const asked = new Date(now.getTime() - QUESTION_LATER_AFTER_MS);
   const rows = await db.execute<{ root_id: string }>(sql`
     select coalesce(m.thread_root_id, m.id) as root_id
       from approvals a join messages m on m.id = a.message_id
@@ -163,6 +170,9 @@ export async function waitingThreads(db: Db, room: ThreadRoom, rootIds: Roots): 
       from messages q
      where q.conversation_id = ${room.conversationId} and q.author_id = ${room.agentId} and q.asks
        and q.deleted_at is null and ${among(sql`coalesce(q.thread_root_id, q.id)`, rootIds)}
+       and q.created_at > ${asked.toISOString()}::timestamptz
+       and not exists (select 1 from messages t
+             where t.id = coalesce(q.thread_root_id, q.id) and t.settled_at is not null)
        and not exists (select 1 from messages r
              where r.conversation_id = q.conversation_id and r.author_id = ${room.personId} and r.ord > q.ord
                and r.deleted_at is null and r.thread_root_id = coalesce(q.thread_root_id, q.id))

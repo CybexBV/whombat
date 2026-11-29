@@ -4,7 +4,7 @@
  * in that place, `idle` otherwise. The agent only writes its RIGHT NOW line (`set_status`); the runtime and a
  * person's answer settle the status. Both are signed `agent.status` events by the agent.
  */
-import { type AgentStatus, MCP_TOOLS, QUIET_TRIGGERS, topics } from '@whombat/core';
+import { type AgentStatus, MCP_TOOLS, QUESTION_LATER_AFTER_MS, QUIET_TRIGGERS, topics } from '@whombat/core';
 import { and, eq, inArray, notInArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../commit/types';
@@ -18,23 +18,29 @@ import { loadPrincipalRow, toAgent } from '../read/principals';
 
 /**
  * Whether the agent asked something nobody answered yet: a person posted nothing after the question in its
- * place (the same thread, or top level) or in the question's own thread.
+ * place (the same thread, or top level) or in the question's own thread. A question left a week stops waiting, as in
+ * the Inbox, and so does one whose thread was settled.
  */
-export async function hasOpenQuestion(db: Db, agentId: string): Promise<boolean> {
+export async function hasOpenQuestion(db: Db, agentId: string, now: Date): Promise<boolean> {
   const q = {
     id: sql`q.id`,
     conversationId: sql`q.conversation_id`,
     threadRootId: sql`q.thread_root_id`,
     ord: sql`q.ord`,
   };
+  const since = new Date(now.getTime() - QUESTION_LATER_AFTER_MS);
   const rows = await db.execute(sql`
     select 1 from messages q
-    where q.author_id = ${agentId} and q.asks and ${unansweredByPeople(q)}
+    where q.author_id = ${agentId} and q.asks and q.deleted_at is null
+      and q.created_at > ${since.toISOString()}::timestamptz
+      and not exists (select 1 from messages t
+            where t.id = coalesce(q.thread_root_id, q.id) and t.settled_at is not null)
+      and ${unansweredByPeople(q)}
     limit 1`);
   return rows.length > 0;
 }
 
-export async function settledStatus(tx: Tx, agentId: string): Promise<AgentStatus> {
+export async function settledStatus(tx: Tx, agentId: string, now: Date): Promise<AgentStatus> {
   const [live] = await tx
     .select({ id: dispatches.id })
     .from(dispatches)
@@ -48,7 +54,7 @@ export async function settledStatus(tx: Tx, agentId: string): Promise<AgentStatu
     )
     .limit(1);
   if (live) return 'working';
-  return (await hasOpenQuestion(tx, agentId)) ? 'waiting' : 'idle';
+  return (await hasOpenQuestion(tx, agentId, now)) ? 'waiting' : 'idle';
 }
 
 /* set_status ------------------------------------------------------------------------------------- */
@@ -60,7 +66,7 @@ export const setAgentStatus = defineCommand({
   async apply(tx, ctx, input) {
     if (ctx.actor.kind !== 'agent') throw forbidden('Only agents have a status.');
     const self = await loadPrincipalRow(tx, ctx.actor.id);
-    await writeAgentStatus(ctx, self, await settledStatus(tx, ctx.actor.id), input.doing);
+    await writeAgentStatus(ctx, self, await settledStatus(tx, ctx.actor.id, ctx.now), input.doing);
     return {};
   },
 });
@@ -80,7 +86,7 @@ export const settleAgentStatus = defineCommand({
     if (!self) return { changed: false };
     // Everyone's Home shows what the agent works on (one-agent.md OA-14): the person the turn is for hears it.
     if (ctx.onBehalfOf.principalId) publishHomeChanged(ctx, [ctx.onBehalfOf.principalId], ['working']);
-    const status = await settledStatus(tx, self.id);
+    const status = await settledStatus(tx, self.id, ctx.now);
     if (status === self.status) return { changed: false };
     await writeAgentStatus(ctx, self, status, self.doing ?? '');
     return { changed: true };
