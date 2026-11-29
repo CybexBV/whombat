@@ -393,49 +393,6 @@ export function thingAccessTierWords(locale?: string | null): Record<ThingPageAc
 
 type ChartPanel = Extract<ThingPagePanel, { kind: 'chart' }>;
 
-/** A line's colour: the chart tokens in order on the left axis, the fourth (`--chart4`, violet) on the right. */
-export type ThingChartColor = 'chart1' | 'chart2' | 'chart3' | 'chart4';
-
-export interface ThingChartAxis {
-  min: number;
-  max: number;
-  ticks: number[];
-  label: (v: number) => string;
-}
-
-export interface ThingChartLine {
-  key: string;
-  label: string;
-  unit: string | null;
-  axis: 'left' | 'right';
-  color: ThingChartColor;
-  /** An area wash under it: the right axis's line (drawn behind), else the first line. */
-  area: boolean;
-  /** As read, oldest first (null: nothing read then). */
-  values: (number | null)[];
-  /** On the left axis's scale, where a chart draws it: a right-axis line mapped onto the left. */
-  plotted: (number | null)[];
-  /** The legend's figure (“5 %”, “3.0 GB”), null when there is none. */
-  latest: string | null;
-  /** A value in words, for the tooltip: “5 %”, “3.0 GB”. */
-  format: (v: number) => string;
-  /** A plotted value (on the left axis's scale) in this line's own words: what a chart's tooltip says. */
-  formatPlotted: (v: number) => string;
-}
-
-export interface ThingChartModel {
-  /** In the panel's order (the legend). */
-  lines: ThingChartLine[];
-  /** In drawing order: the right axis's lines first, behind the left's. */
-  drawn: ThingChartLine[];
-  left: ThingChartAxis;
-  right: ThingChartAxis | null;
-  /** The dashed line where it gets serious, on the left axis. */
-  line: { value: number; label: string | null } | null;
-  times: number[];
-  empty: boolean;
-}
-
 /* What it runs on (CP-08) ------------------------------------------------------------------------- */
 
 export interface RunsOnChoice {

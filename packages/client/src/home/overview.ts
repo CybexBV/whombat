@@ -10,16 +10,6 @@ import { clientTranslator } from '../i18n/catalog';
 import { thingStateWords } from './monitoring';
 import { type HomeThingRow, thingFigurePhrase, usedPhrase } from './sections';
 import { sortByStatusLevel } from './statusLevel';
-import { type ConnectionsTabView } from './tabs';
-
-/* Sections and jump links ------------------------------------------------------------------------------------------ */
-
-export interface OverviewSectionView extends ConnectionsTabView {
-  /** The element id the jump link scrolls to: `overview-servers`, `overview-connections`, `overview-pinned`. */
-  anchor: string;
-  /** The line beside the heading: the servers' line, the connections' levels, “From your chats”. */
-  summary: string;
-}
 
 /**
  * “Quiet until 23:00” for each server kept quiet now, by its thing id (`server:pve-02`), from Home's things: the fleet's

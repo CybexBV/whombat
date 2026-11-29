@@ -112,10 +112,6 @@ export function isOwnAddressHost(host: string): boolean {
   return OwnAddressHost.safeParse(host).success && ownAddressLabelOf(host) !== null;
 }
 
-/* The setup at the address ----------------------------------------------------------------------------------------- */
-
-export type OwnSetupStep = 'claim' | 'link' | 'passkey';
-
 /**
  * What an unclaimed commercial box says when asked to start a claim on this page:
  * - `claim`: it is claimed here (a box set up at its own address);
@@ -381,8 +377,6 @@ export function ownAddressWords(locale?: string | null) {
     hosted: { ...w.hosted, left: (time: string) => interpolate(w.hosted.left, { time }) },
   } as const;
 }
-
-export type OwnAddressWords = ReturnType<typeof ownAddressWords>;
 
 /**
  * What the setup's passkey step says when the passkey wasn't made; null for a dismissed prompt. Each says the way on,

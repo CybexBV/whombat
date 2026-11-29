@@ -346,23 +346,3 @@ function lowerFirst(text: string): string {
 export function statusText(parts: readonly StatusPart[]): string {
   return parts.map((p) => p.text).join('');
 }
-
-/**
- * Overview's first line (docs/decisions/overview-server-connection-final.md): the broken thing itself when something
- * serious is open — its title as a heading (the assistant's words once it found out), its consequence under it, one
- * *Look into it*, and how many other things need the person — else the status sentence as before (`homeStatus`).
- */
-export type OverviewHeadline =
-  | {
-      kind: 'broken';
-      /** “blackbox’s disk array failed”, without its full stop: it is a heading. */
-      title: string;
-      /** “Your files have no protection now.”; empty when the item says no more. */
-      detail: string;
-      itemId: string;
-      /** The other things that need the person, for “2 other things need you”. */
-      others: number;
-      /** The assistant is already looking into it or fixing it: no button, its words instead. */
-      busy: 'looking' | 'fixing' | null;
-    }
-  | { kind: 'status'; status: HomeStatus };

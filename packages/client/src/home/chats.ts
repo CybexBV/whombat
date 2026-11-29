@@ -49,25 +49,6 @@ export function chatRows(
 }
 
 /**
- * The default chat's title in a list of chats (Home's Chats, All chats; app home-redesign.md AP-2207): “Your chat with
- * Neo”, where its own title is the assistant's bare name.
- */
-export function defaultChatTitle(assistantName: string): string {
-  return `Your chat with ${assistantName}`;
-}
-
-export interface AllChatRow {
-  id: string;
-  title: string;
-  href: string;
-  /** Its last message's time: the clock today, the weekday this week, else the date; empty before any message. */
-  when: string;
-  /** Its last message's words, when the server sends them. */
-  lastText: string | null;
-  unread: number;
-}
-
-/**
  * The chats list with one chat renamed, archived or brought back (the server's answer, applied at once). A chat whose
  * `archivedAt` is null is not archived (any more); only one that doesn't say keeps what the list had.
  */

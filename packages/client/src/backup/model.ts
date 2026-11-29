@@ -86,8 +86,6 @@ export function backupFileText(locale?: string | null) {
   } as const;
 }
 
-export type BackupFileText = ReturnType<typeof backupFileText>;
-
 /* Download a backup ------------------------------------------------------------------------------------------------ */
 
 /**

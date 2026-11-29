@@ -429,22 +429,3 @@ export function hostDiskBar(
   };
   return [used, ...rows].filter((r) => r.bytes > 0);
 }
-
-/* Tokens ----------------------------------------------------------------------------------------------------------- */
-
-/** One column of the Tokens card. */
-export interface HostTokenDay {
-  date: string;
-  title: string;
-  today: boolean;
-  /** As billed (`spendTokens`: cache reads at a tenth), like Settings → AI → Spend. */
-  tokens: number;
-  /** `3.4M tokens` */
-  line: string;
-}
-
-export interface HostTokens {
-  /** `3.4M today · 94 % read from cache`. */
-  summary: string;
-  days: HostTokenDay[];
-}

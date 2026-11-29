@@ -257,23 +257,6 @@ export function overviewShows(
   return [...out.values()];
 }
 
-/* Figures --------------------------------------------------------------------------------------------------------- */
-
-export type FigureTone = 'ok' | 'warn' | 'bad' | 'off';
-
-/** A figure as a tile's head or one of the four at the top draws it: “1.4” “kW” “Power now”, a line, a small chart. */
-export interface FigureFace {
-  value: string;
-  unit: string | null;
-  label: string;
-  line: string | null;
-  tone: FigureTone | null;
-  /** Points for a small chart, oldest first. */
-  spark: number[] | null;
-  /** A bar of parts (fine, needs a look, wrong, off), for Whombat's own counts. */
-  parts: { tone: FigureTone; n: number }[] | null;
-}
-
 /* The summary card and Today -------------------------------------------------------------------------------------- */
 
 export const OVERVIEW_PAGE_WORDS = {

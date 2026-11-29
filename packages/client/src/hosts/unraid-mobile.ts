@@ -148,19 +148,6 @@ export function spinnable(u: Pick<HostUnraidDetail, 'array' | 'pools'>): { up: b
   return { up: all.some((d) => d.spunDown), down: all.some((d) => !d.spunDown) };
 }
 
-/* Pools ------------------------------------------------------------------------------------------------------------ */
-
-export interface UnraidPoolRow {
-  name: string;
-  /** “zfs mirror · 2 disks”. */
-  line: string;
-  /** “412 GB of 1 TB used”. */
-  usedText: string;
-  pct: number | null;
-  tone: 'warn' | 'bad' | null;
-  label: string;
-}
-
 /* Parity history --------------------------------------------------------------------------------------------------- */
 
 export interface ParityRunRow {
@@ -224,13 +211,6 @@ export function pluginPhoneRows(u: Pick<HostUnraidDetail, 'plugins'>, locale?: s
       label: [p.name, line, p.update ? w.updateReady : null].filter(Boolean).join(', '),
     };
   });
-}
-
-export interface UpdateLine {
-  id: 'os' | 'plugins' | 'containers';
-  title: string;
-  value: string;
-  tone: HostTone;
 }
 
 /* Notifications ---------------------------------------------------------------------------------------------------- */

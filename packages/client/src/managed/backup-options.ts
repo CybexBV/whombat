@@ -193,8 +193,6 @@ export function backupOptionsText(locale?: string | null) {
   };
 }
 
-export type BackupOptionsWords = ReturnType<typeof backupOptionsText>;
-
 /** “your Whombat” at the start of a sentence or a title. */
 export function capital(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);

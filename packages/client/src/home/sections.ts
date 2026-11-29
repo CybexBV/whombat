@@ -314,12 +314,3 @@ export function homeSection<K extends HomeSectionKind>(
 ): HomeSectionOf<K> | undefined {
   return sections.find((s): s is HomeSectionOf<K> => s.kind === kind);
 }
-
-/* The web's grid -------------------------------------------------------------------------------------------------- */
-
-/** A place in the web's grid: half the width (two panels side by side) or the whole width. */
-export type HomePlace = 'half' | 'full';
-
-export type HomeSlot =
-  | { key: string; place: HomePlace; section: Exclude<HomeSection, { kind: 'panels' }> }
-  | { key: string; place: HomePlace; panel: Widget; index: number; count: number };

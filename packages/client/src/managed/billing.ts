@@ -228,13 +228,6 @@ export function claimRefusalOf(error: unknown): ClaimRefusal | null {
   return null;
 }
 
-/** The one-time sign-in an emailed invitation's link carries next to its code, and the address it is for. */
-export interface InvitationSignIn {
-  token: string;
-  /** Only for the page to show and compare; the token alone decides who is signed in. */
-  email: string | null;
-}
-
 /** What the create-org screen shows for the signup mode (BL-21, AP-124). */
 export interface CreateOrgForm {
   /** The waitlist form instead (waitlist mode, no code yet, and “I have an invite code” not chosen). */

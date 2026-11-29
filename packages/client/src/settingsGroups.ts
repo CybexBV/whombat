@@ -25,7 +25,6 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
 
 /** You: Profile by default. */
 export type YouPart = 'profile' | 'notifications' | 'devices' | 'links' | 'prompts';
-export const YOU_PARTS: readonly YouPart[] = ['profile', 'notifications', 'devices', 'links', 'prompts'];
 
 /** The assistant's group: its name and face by default. */
 export type AgentGroupPart = 'profile' | 'ai' | 'memory' | 'may' | 'ahead' | 'council';
@@ -283,14 +282,6 @@ export function isAgentGroupPart(value: unknown): value is AgentGroupPart {
 }
 export function isAdvancedPart(value: unknown): value is AdvancedPart {
   return typeof value === 'string' && (ADVANCED_PARTS as readonly string[]).includes(value);
-}
-
-/** Where a place in Settings is: its group and, inside it, its part (absent: the group's first). */
-export interface SettingsPlace {
-  group: SettingsGroup;
-  part?: string;
-  /** A place on the part's page (`#spend`). */
-  hash?: string;
 }
 
 /** The keys' page, a part of What the assistant may do (the phone draws it as a page of its own, opened from there). */

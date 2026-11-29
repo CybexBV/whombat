@@ -160,33 +160,6 @@ export function fleetLine(servers: readonly HostServer[], locale?: string | null
   return parts.join(' · ');
 }
 
-/* A server's page ----------------------------------------------------------------------------------- */
-
-/** A run of words in a fact line, some bold (“Proxmox VE **9.2.11**”). */
-export interface FactPart {
-  text: string;
-  strong?: boolean;
-}
-
-export interface ServerHeaderView {
-  name: string;
-  status: HostServerStatus;
-  tone: HostTone;
-  badge: string;
-  facts: FactPart[][];
-}
-
-/** One of the five figures under a server's header (mock 2). */
-export interface KpiView {
-  key: 'cpu' | 'memory' | 'hottest' | 'storage' | 'guests';
-  label: string;
-  value: string;
-  /** After the value, smaller: “/ 118 GB”, “running”. */
-  rest?: string;
-  sub: string;
-  tone?: HostTone;
-}
-
 /** Every guest a server's page lists (Proxmox VMs and containers, Docker, Incus, libvirt). */
 export function detailGuests(d: HostServerDetail): HostGuest[] {
   const p = d.proxmox?.guests;
@@ -198,48 +171,6 @@ export function detailGuests(d: HostServerDetail): HostGuest[] {
     ...(w?.incus?.guests ?? []),
     ...(w?.libvirt?.guests ?? []),
   ];
-}
-
-/** Running and total guests of a server's page. */
-export function guestTotals(d: HostServerDetail): { running: number; total: number } {
-  const ws = [
-    d.proxmox?.guests.vm,
-    d.proxmox?.guests.container,
-    d.workloads?.docker,
-    d.workloads?.incus,
-    d.workloads?.libvirt,
-  ];
-  let running = 0;
-  let total = 0;
-  for (const w of ws) {
-    if (!w) continue;
-    running += w.running;
-    total += w.total;
-  }
-  return { running, total };
-}
-
-/** The sensor the server page charts: the CPU's when there is one, else the hottest. */
-export function chartSensor(d: HostServerDetail): HostSensor | null {
-  const cpu = d.sensors.find(
-    (s) => s.group === 'cpu' || /cpu|package|tctl|tdie|core/i.test(`${s.id} ${s.label}`),
-  );
-  if (cpu) return cpu;
-  return [...d.sensors].sort((a, b) => (b.nowC ?? -1) - (a.nowC ?? -1))[0] ?? null;
-}
-
-/** The chart's series key for a sensor (`temp_<id>_c`), or the hottest overall. */
-export function sensorSeriesKey(sensor: HostSensor | null): string {
-  return sensor ? `temp_${sensor.id}_c` : 'temp_max_c';
-}
-
-export interface TemperatureChartView {
-  title: string;
-  key: string;
-  /** Where “warm” starts (the dashed line). */
-  warm: number;
-  limit: number | null;
-  meta: string;
 }
 
 /** The hottest sensor now. */
@@ -272,23 +203,6 @@ export function storageTotals(d: HostServerDetail): { usedGb: number; totalGb: n
     usedGb: disks.reduce((a, x) => a + (x.usedGb ?? 0), 0),
     totalGb: disks.reduce((a, x) => a + (x.capacityGb ?? 0), 0),
   };
-}
-
-/** “6 VMs · 13 CTs”, “14 containers · 2 VMs”: the running guests by kind. */
-export function guestMix(d: HostServerDetail, locale?: string | null): string {
-  const words = clientTree(locale, HOSTS_MODEL_WORDS);
-  const m = words.mix;
-  const p = d.proxmox?.guests;
-  if (p) {
-    const parts = [];
-    if (p.vm) parts.push(m.vms(p.vm.running));
-    if (p.container) parts.push(m.cts(p.container.running));
-    return parts.join(' · ');
-  }
-  const running = detailGuests(d).filter((g) => g.state === 'running' || g.state === 'unhealthy');
-  const ct = running.filter((g) => g.kind === 'container').length;
-  const vm = running.filter((g) => g.kind === 'vm').length;
-  return [ct ? m.containers(ct) : null, vm ? m.vms(vm) : null].filter(Boolean).join(' · ') || words.none;
 }
 
 /* Guests -------------------------------------------------------------------------------------------- */

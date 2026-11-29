@@ -39,7 +39,6 @@ export * from './http/problem';
 export type * from './http/types';
 export * from './i18n';
 export * from './imap';
-export * from './inbox';
 export * from './job';
 export * from './jobResult';
 export * from './keptSites';
