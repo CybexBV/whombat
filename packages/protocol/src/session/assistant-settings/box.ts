@@ -38,7 +38,7 @@ export const BOX_SETTINGS = {
   // Looking for a newer version now only does sooner what the box does each hour; what waits for the owner still waits.
   'appliance.update.check': change('appliance.about', 'Check for updates now'),
   // When updates install is a choice of hours, not of trust: an update still waits for the owner where they asked.
-  'appliance.update.window': ask('appliance.about', 'Choose when updates install'),
+  'appliance.update.window': ask('appliance.about', 'Choose when this Whombat installs its own updates'),
 
   'audit.export': never('advanced.audit', 'Export the signed audit log'),
   'audit.get': read('advanced.audit', 'Read one entry of the audit log'),

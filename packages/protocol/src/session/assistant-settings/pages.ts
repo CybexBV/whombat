@@ -119,7 +119,7 @@ export const SETTINGS_PAGES = {
   'appliance.about': {
     where: 'Settings → Updates',
     path: 'settings?tab=appliance&section=about',
-    about: 'the version and updates, When it may restart, Ask before updating and the agents’ updates',
+    about: 'the version and updates, When to update, When it may restart, Ask before updating and the agents’ updates',
   },
   news: {
     where: 'Settings → News and weather',
