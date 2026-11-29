@@ -281,11 +281,16 @@ export function createMonitoringFixtures(opts: { now?: () => number; seeded: boo
         ...p,
         tabs: lines ? tabs : p.tabs,
         ...(kept
-          ? { keptQuiet: kept, status: 'ok' as const, badge: kept.words.split(' · ')[0] as string }
+          ? {
+              keptQuiet: kept,
+              status: 'ok' as const,
+              badge: kept.words.split(' · ')[0] as string,
+              badgeIsHold: true,
+            }
           : {}),
         ...(cause ? { causedBy: cause } : {}),
         ...(cause && !kept && cause.kind !== 'quiet'
-          ? { status: 'unknown' as const, badge: cause.words.slice(0, 60) }
+          ? { status: 'unknown' as const, badge: cause.words.slice(0, 60), badgeIsHold: true }
           : {}),
       };
     }

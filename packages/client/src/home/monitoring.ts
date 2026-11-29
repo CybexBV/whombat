@@ -245,16 +245,20 @@ export function holdView(
 /**
  * Whether the head's state pill would say what the hold's line under it says: kept quiet, the server's badge is the
  * window's first words (“Quiet until 23:00”); down because of something else, the cause's words (cut to the badge's
- * length). A page that draws the line leaves the pill out then, so the words are said once.
+ * length). A page that draws the line leaves the pill out then, so the words are said once. The Whombat says so in
+ * `badgeIsHold`; only an older one, which doesn't, has its words compared here.
  */
 export function holdSaysBadge(page: {
   badge: string;
   keptQuiet?: KeptQuiet | null;
   causedBy?: ThingCause | null;
+  badgeIsHold?: boolean;
 }): boolean {
   const hold = holdView(page);
+  if (!hold) return false;
+  if (page.badgeIsHold !== undefined) return page.badgeIsHold;
   const badge = page.badge.trim();
-  if (!hold || !badge) return false;
+  if (!badge) return false;
   return hold.kind === 'window' ? hold.words.split(' · ')[0] === badge : hold.words.startsWith(badge);
 }
 
