@@ -854,6 +854,16 @@ describe('the report and the setting', () => {
       }).success,
     ).toBe(true);
     expect(AheadReportInput.safeParse({ found: false, title: 'No title when quiet' }).success).toBe(false);
+    // A mail's finding may say the day it is due; nothing found has no day.
+    const rsvp = {
+      found: true,
+      kind: 'deadline',
+      text: 'Reply to the party invitation by 28 December.',
+      sources: [{ mailId: 'msg_1' }],
+    };
+    expect(AheadReportInput.safeParse({ ...rsvp, due: '2026-12-28' }).success).toBe(true);
+    expect(AheadReportInput.safeParse({ ...rsvp, due: '28-12-2026' }).success).toBe(false);
+    expect(AheadReportInput.safeParse({ found: false, due: '2026-12-28' }).success).toBe(false);
     expect(
       AheadReportInput.safeParse({
         found: true,

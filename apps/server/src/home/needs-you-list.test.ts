@@ -4,7 +4,13 @@
  */
 import type { LookResearch, NeedsYouItem, WatchItem } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { needsYouList, thingNames, watchNeedsYou } from './needs-you-list';
+import {
+  NEEDS_YOU_LIST_MAX,
+  needsYouList,
+  needsYouListAll,
+  thingNames,
+  watchNeedsYou,
+} from './needs-you-list';
 
 const AT = '2026-10-30T08:00:00.000Z';
 
@@ -205,5 +211,30 @@ describe('needsYouList', () => {
     });
     expect(list[0]?.research).toBeUndefined();
     expect(list[0]?.group).toBe('you');
+  });
+});
+
+describe('groups before the cap', () => {
+  it('keeps what needs the person when settled and snoozed rows outnumber the room, and counts all of it', () => {
+    const settled = Array.from(
+      { length: NEEDS_YOU_LIST_MAX },
+      (_, i): NeedsYouItem => ({
+        ...alert,
+        id: `hosts.alert:s${i}`,
+        ref: { kind: 'alert', id: `s${i}` },
+        // Newer and worse than the one that needs the person: only its group keeps that one in the list.
+        at: '2026-10-30T09:00:00.000Z',
+        state: 'acknowledged',
+      }),
+    );
+    const ask: NeedsYouItem = { ...approval, severity: 'info' };
+    const input = { open: [ask], quiet: settled, watch: [], names, research: new Map() };
+    const all = needsYouListAll(input);
+    expect(all).toHaveLength(NEEDS_YOU_LIST_MAX + 1);
+    expect(all[0]).toMatchObject({ id: 'approval:3', group: 'you' });
+    const sent = needsYouList(input);
+    expect(sent).toHaveLength(NEEDS_YOU_LIST_MAX);
+    expect(sent[0]?.id).toBe('approval:3');
+    expect(sent.at(-1)?.group).toBe('quiet');
   });
 });

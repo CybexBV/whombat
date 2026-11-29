@@ -85,7 +85,7 @@ export const SCHEDULE_MCP_TOOLS = {
     name: 'schedule',
     title: 'Schedule a turn',
     description:
-      'Schedule a turn of your own, here and for the person this turn is for: a reminder, a check later (“see whether the deploy finished in 30 minutes”), a monitor or a weekly summary. action "create" with when ({kind: "at", at} once, {kind: "every", minutes} 5 or more, or {kind: "cron", expr, zone}) and prompt (what to do then, with what you will need to know); it is active at once and people see a card with Cancel. action "list" shows yours; "cancel" ends one. A scheduled turn can’t wait for answers: it does what it can, posts what it found and asks once when it needs a person. At most 20 active; a repeating one ends after 90 days.',
+      'Schedule a turn of your own, here and for the person this turn is for: a reminder, a check later (“see whether the deploy finished in 30 minutes”), a monitor or a weekly summary. action "create" with when ({kind: "at", at} once, {kind: "every", minutes} 5 or more, or {kind: "cron", expr, zone}) and prompt (what to do then, with what you will need to know); it is active at once, and its card with Cancel comes with your reply. action "list" shows yours; "cancel" ends one. A scheduled turn can’t wait for answers: it does what it can, posts what it found and asks once when it needs a person. At most 20 active; a repeating one ends after 90 days.',
     input: ScheduleToolInput,
     output: ScheduleToolOutput,
     requiredKey: null,

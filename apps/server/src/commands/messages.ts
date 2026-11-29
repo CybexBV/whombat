@@ -1,6 +1,7 @@
 /** Messages: send (with thread replies and mention dispatch), reactions and read markers. */
 import {
   AttachmentId,
+  agentPostAsks,
   ChatRuntime,
   ConversationId,
   MAX_ATTACHMENTS_PER_MESSAGE,
@@ -21,7 +22,9 @@ import { messages, reactions, readStates } from '../db/schema/index';
 import { enqueueInSession } from '../domain/dispatch';
 import { postMessage, publishUnread, unreadKey, wouldWakeAgent } from '../domain/messages';
 import { dropSvgCopies } from '../domain/svg-copies';
+import { attachScheduleCard, joinRepeatedPost, postingTurn, waitingScheduleCard } from '../domain/turn-post';
 import { claimAttachments, linkAttachments, svgFileTexts } from '../files/commands';
+import { assertQuestionWaits } from '../home/question-answer';
 import { badRequest, forbidden, notFound } from '../lib/errors';
 import { loadConversationRow, unreadCounts } from '../read/conversations';
 import { aggregateReactions, loadMessageRow, loadMessages, type MessageRow } from '../read/messages';
@@ -42,7 +45,10 @@ export const sendMessage = defineCommand({
     suggestions: z.array(Suggestion).max(SUGGESTIONS_MAX).optional(),
     /** Agents only: what a short reply left out (docs/decisions/concise-replies.md); dropped on a person's message. */
     more: MessageMore.shape.hint.optional(),
-    /** Agents only: the message asks a person something (docs/decisions/agent-status.md AS-03). */
+    /**
+     * Agents only: the message asks a person something. Left out, a question with quick replies asks
+     * (docs/decisions/dusty-replies.md).
+     */
     asks: z.boolean().optional(),
     /**
      * People only: what answers the thread this top-level message starts in their own Chat (contracts 0.96.1 CT-469,
@@ -50,10 +56,18 @@ export const sendMessage = defineCommand({
      * provider (hermes-native.md HN-06, HN-L02).
      */
     runtime: ChatRuntime.optional(),
+    /** People only: the assistant's question this answers from the Inbox; posted only while it still waits. */
+    question: MessageId.optional(),
   }),
   async apply(tx, ctx, input) {
     const conversation = await loadConversationRow(tx, input.conversationId);
     if (!conversation || conversation.burrowId !== ctx.burrow.id) throw notFound('Conversation');
+    if (input.question && ctx.actor.kind === 'person')
+      await assertQuestionWaits(ctx, conversation, {
+        questionId: input.question,
+        threadRootId: input.threadRootId ?? null,
+        clientId: input.clientId ?? null,
+      });
     const attachmentIds = [...new Set(input.attachmentIds ?? [])];
     if (attachmentIds.length && input.clientId) {
       // A retry of a send that went through: its files are on that message already.
@@ -86,16 +100,43 @@ export const sendMessage = defineCommand({
       ctx.actor.kind === 'agent' && files.length
         ? dropSvgCopies(input.text, await svgFileTexts(ctx, files))
         : input.text;
+    const suggestions = input.suggestions ?? [];
+    // An agent's question with quick replies asks the person (dusty-replies.md): it waits for their answer in the
+    // Inbox and Chat's Waiting, and keeps its thread from settling by itself. Buttons under a statement (“Undo”) wait
+    // for nobody; the agent's own `asks` wins.
+    const asks = ctx.actor.kind === 'agent' && agentPostAsks({ text, suggestions, asks: input.asks });
+    const threadRootId = input.threadRootId ?? null;
+    // In a turn, one message where it can be: the same answer again joins the one posted, a schedule's card joins
+    // the reply it waited for.
+    const turnId = postingTurn(ctx);
+    if (turnId && !files.length) {
+      const joined = await joinRepeatedPost(ctx, {
+        turnId,
+        conversationId: conversation.id,
+        threadRootId,
+        text,
+        suggestions,
+        more: input.more ?? null,
+        asks,
+        asksSaid: input.asks !== undefined,
+      });
+      if (joined) return { ...joined, dispatches: [] };
+    }
+    const scheduled = turnId
+      ? await waitingScheduleCard(ctx, { turnId, conversationId: conversation.id, threadRootId })
+      : null;
     const posted = await postMessage(ctx, {
       conversation,
       text,
-      threadRootId: input.threadRootId ?? null,
+      threadRootId,
       clientId: input.clientId ?? null,
       attachmentIds,
-      suggestions: input.suggestions ?? [],
+      suggestions,
       more: input.more ?? null,
-      asks: input.asks ?? false,
+      asks,
+      ...(scheduled ? { card: scheduled.card } : {}),
     });
+    if (scheduled) await attachScheduleCard(ctx, scheduled.scheduleId, posted.id);
     await linkAttachments(tx, ctx, posted.id, files);
     // The final transaction hook queues the turn after its model choice and attachments are stored.
     await storeFirstMessageChoice(ctx, choice, posted.id);

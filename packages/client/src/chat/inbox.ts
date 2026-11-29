@@ -432,7 +432,9 @@ export function inboxRows(
       waiting,
       working,
       status,
-      settleable: canSettle(t) && !working && !waiting,
+      // The assistant's own question waits but doesn't keep the person from putting the thread away; T3 Code asking
+      // for an OK does, as the server's yes-or-no cards do.
+      settleable: canSettle(t) && !working && !handed.some((h) => h.state === 'needs_ok'),
       markable: t.authorId !== o.me || (!!last && last.authorId !== o.me) || t.replyCount > 0,
       shownWho: last && last.authorId === o.agentId ? null : who,
       titleHead: split.head,

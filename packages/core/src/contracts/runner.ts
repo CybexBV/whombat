@@ -109,7 +109,7 @@ import {
   UsageWindow,
 } from '../domain/usage.js';
 import { WEB_SEARCH_KEY_MAX, WebSearchProvider } from '../domain/web-search.js';
-import { LocaleTag } from '../i18n/schema.js';
+import { LanguageCode, LocaleTag } from '../i18n/schema.js';
 import {
   AccountId,
   AgentScheduleId,
@@ -973,6 +973,12 @@ export const DispatchContext = z.object({
   credential: DispatchCredential.nullable().optional(),
   /** The person's preferred language tag (e.g. `nl-NL`, `en-GB`), omitted when default. */
   locale: LocaleTag.optional(),
+  /**
+   * The language this turn answers the person in (docs/decisions/dusty-replies.md): on a turn they started, the
+   * language of their message, else of their earlier messages in the thread, else their setting; the setting on a turn
+   * the agent starts itself. Omitted on outsiders' turns and by servers from before it (then `locale` decides).
+   */
+  replyLanguage: LanguageCode.optional(),
   burrow: z.object({ id: z.string(), slug: z.string(), name: z.string(), timeZone: z.string() }),
   agent: AgentPersona,
   conversation: z.object({

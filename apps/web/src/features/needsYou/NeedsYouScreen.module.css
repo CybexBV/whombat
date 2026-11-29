@@ -159,6 +159,32 @@
   font: 400 12px / 1.4 var(--font-mono);
 }
 
+/* More need the person than the list holds: one quiet line under its rows. */
+.notShown {
+  margin: 0;
+  padding: 12px 20px 14px 66px;
+  border-top: 1px solid var(--line);
+  color: var(--mut);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* A part of the list that couldn't be read: a quiet line above it, never a card of its own. */
+.unchecked {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0 0 12px;
+  color: var(--ink2);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.unchecked > .btn {
+  min-height: 36px;
+}
+
 .sources {
   margin: 4px 0 0;
   color: var(--mut);
@@ -337,6 +363,17 @@
   background: none;
 }
 
+/* A quick reply is the assistant's words, up to a short sentence: it wraps inside the row instead of running past it. */
+.answer {
+  height: auto;
+  min-height: 36px;
+  max-width: 100%;
+  padding-block: 7px;
+  line-height: 1.3;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .btn:active:not(:disabled) {
     transform: none;
@@ -371,6 +408,11 @@
   .more {
     flex: none;
     width: 44px;
+  }
+
+  .answer {
+    height: auto;
+    min-height: 44px;
   }
 
   .replyForm {

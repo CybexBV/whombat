@@ -14,8 +14,9 @@ import { Count, JsonObject, Timestamp } from './common.js';
 import { CHAT_ROOMS, type ChatRoom } from './conversation.js';
 import { LookResearch } from './look-research.js';
 import { AheadInboxMeta } from './looks-ahead.js';
+import { SUGGESTIONS_MAX, Suggestion } from './message.js';
 import { OverviewLayout } from './overview-layout.js';
-import { NoticeCheck, NoticeNature, NoticeSubject, ThingCause } from './quiet.js';
+import { NoticeCheck, NoticeNature, NoticeSubject, NoticeSubjectId, ThingCause } from './quiet.js';
 import { ThingLogo } from './thing-logo.js';
 
 /* References and links ---------------------------------------------------------------------------- */
@@ -153,6 +154,30 @@ export const NeedsYouWatch = z.object({
 });
 export type NeedsYouWatch = z.infer<typeof NeedsYouWatch>;
 
+/**
+ * The exact line Settle quiets and its Undo takes back (`needsYou.ignore`, `watch.acknowledge`; Whombat inbox.md): the
+ * thing, its check and the check's subject, as the item showed it. Without it a Whombat looks the line up itself, which
+ * can be another line by then.
+ */
+export const InboxLine = z.object({
+  thing: z.string().min(1).max(220),
+  check: NoticeCheck,
+  subject: NoticeSubjectId.optional(),
+});
+export type InboxLine = z.infer<typeof InboxLine>;
+
+/**
+ * A question's quick replies in the Inbox (Whombat inbox.md): each answer is posted as the person where it was asked
+ * (`messages.send`, with `threadRootId` in a threaded room), as a tap on it in Chat is, so the assistant goes on there.
+ * A task chat has no threads: there the answer goes into the chat itself.
+ */
+export const NeedsYouReplies = z.object({
+  conversationId: ConversationId,
+  threadRootId: MessageId.optional(),
+  answers: z.array(Suggestion).min(1).max(SUGGESTIONS_MAX),
+});
+export type NeedsYouReplies = z.infer<typeof NeedsYouReplies>;
+
 export const NeedsYouItem = z.object({
   id: z.string().min(1).max(200),
   ref: HomeRef,
@@ -200,10 +225,106 @@ export const NeedsYouItem = z.object({
   fixable: z.literal(true).optional(),
   /** The check behind a line, for *Stop watching this* (`NeedsYouWatch`). */
   watch: NeedsYouWatch.optional(),
+  /**
+   * The exact line Settle and *Bring it back* name when there is nothing to stop watching (a sign-in): `InboxLine`.
+   * Absent: the line is `watch`'s, or there is none. An older app ignores it.
+   */
+  line: InboxLine.optional(),
   /** Looks ahead finding details (sources, one-tap action, feedback target) when `kind` is `ahead`. */
   ahead: AheadInboxMeta.optional(),
+  /** A question's quick replies, answered from the row (`NeedsYouReplies`). An older app ignores them. */
+  replies: NeedsYouReplies.optional(),
 });
 export type NeedsYouItem = z.infer<typeof NeedsYouItem>;
+
+/** How long a question waits in Needs you unanswered before it moves to Later (Whombat inbox.md). */
+export const QUESTION_LATER_AFTER_MS = 7 * 24 * 3600_000;
+
+/** Whether a sentence asks: it ends in “?”, perhaps inside closing quotes or brackets. */
+const ASKS = /\?[\s"'”’»)\]]*$/;
+
+/** Words cut at a word's end, under `max` characters with “…”. */
+function clipWords(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max - 1);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > max * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
+/**
+ * A line as plain words: no list marks, quote marks, headings, emphasis or code marks; a link keeps its words. An
+ * underscore inside a word stays (`living_room`).
+ */
+function plainLine(line: string): string {
+  return line
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^\s*>+\s?/, '')
+    .replace(/^\s*#{1,6}\s+/, '')
+    .replace(/^\s*(?:[-*+•]|\d{1,3}[.)])\s+/, '')
+    .replace(/\*\*|__|[*`]/g, '')
+    .replace(/(^|\s)_(?=\S)|(?<=\S)_(?=\s|$|[.,!?;:])/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** A short form whose dot ends no sentence (“e.g. Tuesday”, “bijv. dinsdag”), in English and Dutch. */
+const ABBREVIATION =
+  /(?:^|[\s(])(?:e\.g|i\.e|etc|vs|ca|incl|excl|nr|bijv|bv|b\.v|o\.a|d\.w\.z|m\.a\.w|resp)\.$/i;
+
+/**
+ * A line's sentences: cut after “.”, “!”, “?” or “…” and a space, but not after a short form, nor before words that
+ * go on in lower case or with a number, which no sentence starts with.
+ */
+function sentencesOf(line: string): string[] {
+  const out: string[] = [];
+  for (const piece of line.split(/(?<=[.!?…])\s+(?=\S)/)) {
+    const before = out.at(-1);
+    if (before !== undefined && (ABBREVIATION.test(before) || /^[\p{Ll}\d]/u.test(piece)))
+      out[out.length - 1] = `${before} ${piece}`;
+    else out.push(piece);
+  }
+  return out;
+}
+
+/** The plain lines of a message, code blocks left out. */
+function plainLines(text: string): string[] {
+  return text
+    .replace(/```[\s\S]*?(?:```|$)/g, '\n')
+    .split('\n')
+    .map(plainLine)
+    .filter(Boolean);
+}
+
+/**
+ * The assistant's question in a message and what it said around it, as plain words: the question is the last sentence
+ * that ends in “?”, else the first line; the rest is everything else in order (for the desk's detail). Null when it has
+ * no words. Code blocks give neither.
+ */
+export function questionParts(text: string, max = 200): { title: string; rest: string } | null {
+  const lines = plainLines(text);
+  const sentences = lines.map(sentencesOf);
+  const flat = sentences.flat();
+  const asked = flat.findLastIndex((s) => ASKS.test(s) && s.replace(ASKS, '').trim().length > 0);
+  if (asked >= 0) {
+    const title = (flat[asked] ?? '').trim();
+    const rest = flat
+      .filter((_, i) => i !== asked)
+      .join(' ')
+      .trim();
+    return title ? { title: clipWords(title, max), rest } : null;
+  }
+  const first = lines[0]?.trim();
+  return first ? { title: clipWords(first, max), rest: lines.slice(1).join(' ').trim() } : null;
+}
+
+/**
+ * The title of the assistant's question in the Inbox (Whombat inbox.md): the question itself, the last sentence that
+ * ends in “?”, else the message's first line, as plain words cut at a word's end. Null when it has no words. Code
+ * blocks never give the title.
+ */
+export function questionTitle(text: string, max = 200): string | null {
+  return questionParts(text, max)?.title ?? null;
+}
 
 /** Kinds that are a line Whombat watches (not an ask): without `nature` (an older source) they count as problems. */
 const NEEDS_YOU_LINE_KINDS: ReadonlySet<NeedsYouKind> = new Set([
@@ -685,6 +806,8 @@ export const WatchItem = z.object({
   fixable: z.literal(true).optional(),
   /** The check behind it, for *Stop watching this* (`NeedsYouWatch`). */
   watch: NeedsYouWatch.optional(),
+  /** The exact line Settle names when there is nothing to stop watching (a sign-in), as `NeedsYouItem.line`. */
+  line: InboxLine.optional(),
 });
 export type WatchItem = z.infer<typeof WatchItem>;
 
@@ -732,6 +855,15 @@ export const HomeOverview = z.object({
    * draws its starting layout). Absent from an older Whombat, which can't keep one: the page offers no Arrange there.
    */
   arranged: OverviewLayout.nullable().optional(),
+  /**
+   * The Inbox's parts that couldn't be read this time, by their names (`hosts`, `devices`, `looks-ahead` …), never why
+   * (Whombat inbox.md): the apps say part of the Inbox couldn't be checked, with Try again, above what could be read.
+   * Absent when every part answered, or from an older Whombat.
+   */
+  needsYouUnchecked: z
+    .array(z.string().regex(/^[a-z][a-z0-9-]{0,39}$/))
+    .max(40)
+    .optional(),
   generatedAt: Timestamp,
 });
 export type HomeOverview = z.infer<typeof HomeOverview>;

@@ -13,9 +13,9 @@
  * notifications, and taking it back removes them. Old drafts go with their cards. Needs Postgres: the copies, the
  * drafts, the notification and the approval go through the commit pipeline.
  */
-import { TeamReport } from '@whombat/core';
+import { type HomeOverview, TeamReport } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { decideApproval } from '../commands/approvals';
 import {
   approvals,
@@ -27,6 +27,7 @@ import {
   teamReportDrafts,
 } from '../db/schema/index';
 import { thePerson } from '../domain/the-person';
+import { unregister } from '../home/registry';
 import { ManagerCallError, type ManagerPort } from '../managed/ports';
 import { FakeManager } from '../managed/testing';
 import { IDS } from '../seed/test-world';
@@ -43,6 +44,7 @@ import {
 import { TEAM_REPORT_WORDS, useTeamReports } from './control';
 import { TEAM_REPORT_ANSWER_MAX_BYTES } from './fit';
 import { followTeamReports, teamReportsLinkChanged } from './follow';
+import { registerTeamReportsSource } from './inbox';
 import { decodeTeamPayload, encodeTeamPayload } from './payload';
 import {
   draftRequestId,
@@ -911,6 +913,38 @@ describe('reports to the Whombat Team', () => {
     await followTeamReports(t.services);
     await followTeamReports(t.services);
     expect((await told()).sort()).toEqual([`team-report:${id}:1`, `team-report:${id}:2`]);
+  });
+
+  it('bring a new question from the team back to the Inbox after the person settled the one before', async () => {
+    linkOn = true;
+    // The box registers its Inbox source when it starts; this test server didn't.
+    registerTeamReportsSource();
+    onTestFinished(() => unregister('needsYou', 'team-reports'));
+    const made = manager.team.create({
+      requestId: rid('s'),
+      payload: encodeTeamPayload({ kind: 'bug', text: 'Settled once', expected: '', context: {} }),
+    });
+    const { id } = decodeTeamPayload(TeamReport, made.report);
+    manager.team.teamSays(id, 'Which phone?', 'needs_information');
+    await followTeamReports(t.services);
+    const item = async () => {
+      const home = await req('GET', '/home');
+      expect(home.statusCode, home.body).toBe(200);
+      return (home.json() as HomeOverview).needsYouList?.find(
+        (i) => i.id === `team-report:${id}:needs_information`,
+      );
+    };
+    const first = await item();
+    expect(first).toMatchObject({ group: 'you' });
+    const settled = await req('POST', '/needs-you/ignore', { ref: first?.ref, ignored: true });
+    expect(settled.statusCode, settled.body).toBe(200);
+    expect(await item()).toMatchObject({ group: 'quiet', state: 'acknowledged' });
+    // The team asks again: a new question, so it needs the person again.
+    manager.team.teamSays(id, 'Which version?');
+    await followTeamReports(t.services);
+    const again = await item();
+    expect(again).toMatchObject({ group: 'you' });
+    expect(again?.ref.id).not.toBe(first?.ref.id);
   });
 
   it('keep nothing from a read that left before every copy was dropped, and look again once Link runs', async () => {

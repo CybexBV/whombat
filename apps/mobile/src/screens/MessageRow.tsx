@@ -9,9 +9,28 @@
 
 import type { MarkLike } from '@whombat/brand';
 import type { GuideActInput, ThreadStage, WorkLine } from '@whombat/client';
-import { authorStatus, findMyWatchWords, jobResultView, wordsUnderCard } from '@whombat/client';
+import {
+  authorStatus,
+  findMyWatchWords,
+  isReplyOpen,
+  jobResultView,
+  replyFoldLead,
+  replyFoldWords,
+  setReplyOpen,
+  subscribeReplyFold,
+  wordsUnderCard,
+} from '@whombat/client';
 import type { Message, Principal, Receipt } from '@whombat/core';
-import { Children, memo, type ReactNode, useCallback, useEffect, useMemo, useRef } from 'react';
+import {
+  Children,
+  memo,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+} from 'react';
 import { type AccessibilityActionEvent, Pressable, View } from 'react-native';
 import { NativeMenuView } from '../../modules/whombat-menu';
 import { ReplyFace, type ReplyPlace } from '../avatars/ReplyFace';
@@ -38,7 +57,7 @@ import { openHref } from '../navigation/hooks';
 import { useTheme } from '../theme/theme';
 import { MessageAttachmentsView } from '../ui/attachments';
 import { AutomationPlanCardView } from '../ui/automationPlanCard';
-import { CardStillContext } from '../ui/cardFrame';
+import { CardDisclosure, CardStillContext } from '../ui/cardFrame';
 import {
   AuthorLine,
   CardSummaryView,
@@ -534,6 +553,16 @@ export const MessageRow = memo(function MessageRow({
   const failed = item.turnFailed;
   const opensThread = env.opensThreads && !!message && !item.sending;
   const bodyText = item.card && !item.text ? '' : item.text;
+  // A long reply shows its lead and “Show more”, which opens it in place (reply-fold.md); opened stays opened.
+  const foldLead =
+    message && !item.deleted && !result
+      ? replyFoldLead(message, bodyText, author, item.mine ? message.authorId : null)
+      : null;
+  const foldOpen = useSyncExternalStore(subscribeReplyFold, () =>
+    message ? isReplyOpen(message.id) : false,
+  );
+  const shownText = foldLead !== null && !foldOpen ? foldLead : bodyText;
+  const foldWords = replyFoldWords(rawLocale);
   // What sits under the words: receipts, cards, quick replies, each its own element; none on a deleted message.
   const under = (
     <>
@@ -646,7 +675,7 @@ export const MessageRow = memo(function MessageRow({
             .filter(Boolean)
             .join(', ')
         : null,
-      text: item.deleted ? item.text : bodyText,
+      text: item.deleted ? item.text : shownText,
       deleted: !!item.deleted,
       pinned: !!item.pinned,
     },
@@ -767,10 +796,18 @@ export const MessageRow = memo(function MessageRow({
             <Tombstone text={item.text} />
           ) : bodyText ? (
             <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-              <MessageBody text={bodyText} sending={item.sending} selectable />
+              <MessageBody text={shownText} sending={item.sending} selectable />
             </View>
           ) : null}
         </View>
+      ) : null}
+      {/* Its own button, outside the words' single element, so screen readers reach it. */}
+      {foldLead !== null && message && words ? (
+        <CardDisclosure
+          label={foldOpen ? foldWords.showLess : foldWords.showMore}
+          open={foldOpen}
+          onPress={() => setReplyOpen(message.id, !foldOpen)}
+        />
       ) : null}
       {/*
        * Its card moved down the thread with its news: the words above point there (card-moves.md CM-07); where the

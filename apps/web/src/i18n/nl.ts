@@ -223,6 +223,8 @@ export const NL = {
   'settle.undo': 'Ongedaan maken',
   'settle.replyOpens': 'Een antwoord opent hem weer.',
   'settle.showMore': 'Meer tonen',
+  'replyFold.showMore': 'Meer tonen',
+  'replyFold.showLess': 'Minder tonen',
   'settle.merged': 'Afgehandeld toen de pull request werd samengevoegd',
   'settle.resolved': 'Afgehandeld toen het probleem verdween',
   'settle.settleFinished': 'Afgeronde threads afhandelen',

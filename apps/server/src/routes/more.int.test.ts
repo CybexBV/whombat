@@ -2,6 +2,8 @@ import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { sendMessage } from '../commands/messages';
 import { dispatches, messages } from '../db/schema/index';
+import { loadMessage } from '../read/messages';
+import { dispatchScopeOf, runInDispatchScope } from '../runtime/dispatch-scope';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { sessionFor } from '../test/tokens';
@@ -25,7 +27,7 @@ async function post(authorId: string, input: Record<string, unknown>): Promise<s
   return (res as { result: { id: string } }).result.id;
 }
 
-const _expands = (messageId: string) =>
+const expands = (messageId: string) =>
   t.services.db
     .select()
     .from(dispatches)
@@ -41,5 +43,20 @@ describe('more detail', () => {
     const [person] = await t.services.db.select().from(messages).where(eq(messages.id, own));
     expect(person?.more).toBeNull();
     expect((await ask(own)).statusCode).toBe(400);
+  });
+
+  it('marks what the More detail turn posts, and nothing else', async () => {
+    const short = await post(IDS.dusty, {
+      text: 'The disk is nearly full.',
+      more: 'which folders take the space',
+    });
+    expect((await ask(short)).statusCode).toBe(200);
+    const [turn] = await expands(short);
+    if (!turn) throw new Error('no expand turn queued');
+    const detail = await runInDispatchScope(dispatchScopeOf(turn), () =>
+      post(IDS.dusty, { text: 'Logs take 40 GB, photos 12 GB.' }),
+    );
+    expect((await loadMessage(t.services.db, detail, IDS.mara))?.detail).toBe(true);
+    expect((await loadMessage(t.services.db, short, IDS.mara))?.detail).toBeUndefined();
   });
 });

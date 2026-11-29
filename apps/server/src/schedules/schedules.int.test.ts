@@ -14,6 +14,9 @@ import { agentSchedules, dispatches, events, messages } from '../db/schema/index
 import { callTool } from '../mcp/server';
 import { loadMessages } from '../read/messages';
 import { buildDispatchContext } from '../runtime/context';
+import { dispatchScopeOf, runInDispatchScope } from '../runtime/dispatch-scope';
+import { recordTurnFailure } from '../runtime/failure';
+import { cancelDispatch } from '../runtime/stop';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { addPersonalAgent } from '../test/personal';
@@ -100,15 +103,20 @@ describe('the schedule tool (RA-30)', () => {
     });
     expect((row.nextAt?.getTime() ?? 0) - row.anchorAt.getTime()).toBe(30 * MIN);
     expect((row.endsAt?.getTime() ?? 0) - row.createdAt.getTime()).toBe(90 * 86_400_000);
+    // The card waits for the turn's reply (dusty-replies.md); a turn that ends without one posts it on its own.
+    expect(row.messageId).toBeNull();
+    await t.services.runtime.finalize(dusty.dispatchId, { outcome: 'done' });
+    const posted = await scheduleRow(made);
     // The card: when, never the prompt, in its words; the schedule filled in for a reader (one-person.md OP-S79).
     const [card] = await t.services.db
       .select()
       .from(messages)
-      .where(eq(messages.id, row.messageId as string));
+      .where(eq(messages.id, posted.messageId as string));
     expect(card).toMatchObject({
       authorId: IDS.dusty,
       text: 'I’ll come back to this every 30 minutes.',
       card: { kind: 'schedule', scheduleId: made },
+      dispatchId: dusty.dispatchId,
     });
     const [forMara] = await loadMessages(t.services.db, [card as NonNullable<typeof card>], IDS.mara);
     expect(forMara?.card).toMatchObject({
@@ -124,6 +132,235 @@ describe('the schedule tool (RA-30)', () => {
       .where(and(eq(events.type, 'schedule.created'), eq(events.actorId, IDS.dusty)));
     expect(signed).toMatchObject({ kind: 'System', text: 'Scheduled a turn' });
     expect(JSON.stringify(signed?.payload)).not.toContain('staging deploy');
+  });
+
+  it('comes with the turn’s reply as one message, its buttons making it a question', async () => {
+    const dusty = await turn(IDS.dusty, IDS.billing, IDS.mara);
+    const auth: AgentAuth = { dispatchId: dusty.dispatchId, agentId: IDS.dusty, burrowId: t.burrowId };
+    const res = await dusty.schedule({
+      action: 'create',
+      when: { kind: 'every', minutes: 60 },
+      prompt: PROMPT,
+    });
+    const id = res.schedule?.id as string;
+    const reply = (
+      await callTool(t.services, auth, 'post_message', {
+        conversationId: IDS.billing,
+        text: 'I’ll check the deploy every hour and tell you how it went.\n**REPLIES:** Stop checking | Every 2 hours',
+      })
+    ).structuredContent as { status: string; messageId: string };
+    expect(reply.status).toBe('ok');
+    const [message] = await t.services.db.select().from(messages).where(eq(messages.id, reply.messageId));
+    // Buttons under a statement offer a next step: nothing waits for an answer.
+    expect(message).toMatchObject({
+      text: 'I’ll check the deploy every hour and tell you how it went.',
+      card: { kind: 'schedule', scheduleId: id },
+      suggestions: ['Stop checking', 'Every 2 hours'],
+      asks: false,
+    });
+    expect((await scheduleRow(id)).messageId).toBe(reply.messageId);
+    // Nothing is left to post when the turn ends, and the same words again are that message, not a second one.
+    const again = (
+      await callTool(t.services, auth, 'post_message', {
+        conversationId: IDS.billing,
+        text: 'I’ll check the deploy every hour and tell you how it went.',
+        more: 'how I check it',
+      })
+    ).structuredContent as { messageId: string };
+    expect(again.messageId).toBe(reply.messageId);
+    await t.services.runtime.finalize(dusty.dispatchId, { outcome: 'done' });
+    const cards = await t.services.db
+      .select({ id: messages.id, more: messages.more })
+      .from(messages)
+      .where(eq(messages.id, reply.messageId));
+    expect(cards[0]?.more).toMatchObject({ hint: 'how I check it' });
+    const withCard = await t.services.db
+      .select({ id: messages.id })
+      .from(messages)
+      .where(eq(messages.dispatchId, dusty.dispatchId));
+    expect(withCard).toHaveLength(1);
+  });
+
+  /** The messages a turn posted, oldest first. */
+  const turnMessages = (dispatchId: string) =>
+    t.services.db.select().from(messages).where(eq(messages.dispatchId, dispatchId)).orderBy(messages.ord);
+  const reply = (auth: AgentAuth, text: string) =>
+    callTool(t.services, auth, 'post_message', { conversationId: IDS.billing, text });
+
+  it('goes onto the reply the turn posted before it, when the turn ends', async () => {
+    const dusty = await turn(IDS.dusty, IDS.billing, IDS.mara);
+    const auth: AgentAuth = { dispatchId: dusty.dispatchId, agentId: IDS.dusty, burrowId: t.burrowId };
+    await reply(auth, 'I’ll look at the deploy every hour.');
+    const res = await dusty.schedule({
+      action: 'create',
+      when: { kind: 'every', minutes: 60 },
+      prompt: PROMPT,
+    });
+    const id = res.schedule?.id as string;
+    expect((await scheduleRow(id)).messageId).toBeNull();
+    await t.services.runtime.finalize(dusty.dispatchId, { outcome: 'done' });
+    const posted = await turnMessages(dusty.dispatchId);
+    expect(posted).toHaveLength(1);
+    expect(posted[0]).toMatchObject({
+      text: 'I’ll look at the deploy every hour.',
+      card: { kind: 'schedule', scheduleId: id },
+    });
+    expect((await scheduleRow(id)).messageId).toBe(posted[0]?.id);
+  });
+
+  it('rides on the answer said again with its buttons, after the schedule was made', async () => {
+    const dusty = await turn(IDS.dusty, IDS.billing, IDS.mara);
+    const auth: AgentAuth = { dispatchId: dusty.dispatchId, agentId: IDS.dusty, burrowId: t.burrowId };
+    const words = 'I’ll look at the deploy every hour. Shall I tell you only when it fails?';
+    const first = (await reply(auth, words)).structuredContent as { messageId: string };
+    const res = await dusty.schedule({
+      action: 'create',
+      when: { kind: 'every', minutes: 60 },
+      prompt: PROMPT,
+    });
+    const id = res.schedule?.id as string;
+    const again = (await reply(auth, `${words}\nREPLIES: Only when it fails | Every time`))
+      .structuredContent as {
+      messageId: string;
+      asks: boolean;
+    };
+    expect(again).toMatchObject({ messageId: first.messageId, asks: true });
+    await t.services.runtime.finalize(dusty.dispatchId, { outcome: 'done' });
+    const posted = await turnMessages(dusty.dispatchId);
+    expect(posted).toHaveLength(1);
+    expect(posted[0]).toMatchObject({
+      card: { kind: 'schedule', scheduleId: id },
+      suggestions: ['Only when it fails', 'Every time'],
+      asks: true,
+    });
+  });
+
+  it('waits through a retried attempt and comes with the retry’s reply, once', async () => {
+    const dusty = await turn(IDS.dusty, IDS.billing, IDS.mara);
+    const auth: AgentAuth = { dispatchId: dusty.dispatchId, agentId: IDS.dusty, burrowId: t.burrowId };
+    const res = await dusty.schedule({
+      action: 'create',
+      when: { kind: 'every', minutes: 60 },
+      prompt: PROMPT,
+    });
+    const id = res.schedule?.id as string;
+    expect(
+      await t.services.runtime.finalize(dusty.dispatchId, { outcome: 'failed', error: 'model timed out' }),
+    ).toBe('queued');
+    expect(await turnMessages(dusty.dispatchId)).toHaveLength(0);
+    expect((await scheduleRow(id)).messageId).toBeNull();
+    // The retry runs and answers.
+    await t.services.db
+      .update(dispatches)
+      .set({ state: 'running' })
+      .where(eq(dispatches.id, dusty.dispatchId));
+    await reply(auth, 'I’ll look at the deploy every hour.');
+    await t.services.runtime.finalize(dusty.dispatchId, { outcome: 'done' });
+    const posted = await turnMessages(dusty.dispatchId);
+    expect(posted).toHaveLength(1);
+    expect(posted[0]?.card).toMatchObject({ kind: 'schedule', scheduleId: id });
+  });
+
+  it('comes on its own when the turn posted nothing there (NO_REPLY)', async () => {
+    const dusty = await turn(IDS.dusty, IDS.billing, IDS.mara);
+    const res = await dusty.schedule({
+      action: 'create',
+      when: { kind: 'every', minutes: 60 },
+      prompt: PROMPT,
+    });
+    await t.services.runtime.finalize(dusty.dispatchId, { outcome: 'done' });
+    const posted = await turnMessages(dusty.dispatchId);
+    expect(posted).toHaveLength(1);
+    expect(posted[0]?.card).toMatchObject({ kind: 'schedule', scheduleId: res.schedule?.id });
+    expect(posted[0]?.text).toContain('every hour');
+  });
+
+  it('never lands on the note saying the turn failed', async () => {
+    const dusty = await turn(IDS.dusty, IDS.billing, IDS.mara);
+    const res = await dusty.schedule({
+      action: 'create',
+      when: { kind: 'every', minutes: 60 },
+      prompt: PROMPT,
+    });
+    const id = res.schedule?.id as string;
+    // It failed for good before its card went out (the server stopped in between): a turn without Try again says so
+    // in a plain note of its own, posted in the turn.
+    const [row] = await t.services.db
+      .update(dispatches)
+      .set({ state: 'failed', trigger: 'automation' })
+      .where(eq(dispatches.id, dusty.dispatchId))
+      .returning();
+    if (!row) throw new Error('no turn');
+    await runInDispatchScope(dispatchScopeOf(row), () =>
+      t.commit(IDS.dusty, recordTurnFailure, {
+        dispatchId: dusty.dispatchId,
+        code: 'internal',
+        fallbackText: 'Something went wrong on my side.',
+      }),
+    );
+    const [note] = await turnMessages(dusty.dispatchId);
+    expect(note?.card).toBeNull();
+    await t.services.runtime.sweep();
+    const posted = await turnMessages(dusty.dispatchId);
+    expect(posted).toHaveLength(2);
+    expect(posted[0]).toMatchObject({ id: note?.id, card: null });
+    expect(posted[1]?.card).toMatchObject({ kind: 'schedule', scheduleId: id });
+  });
+
+  it('comes on its own when the person stopped the turn, once no runner holds it', async () => {
+    const dusty = await turn(IDS.dusty, IDS.billing, IDS.mara);
+    // The runner holds the turn while it runs.
+    await t.services.db
+      .update(dispatches)
+      .set({ leaseExpiresAt: new Date(Date.now() + 5 * MIN) })
+      .where(eq(dispatches.id, dusty.dispatchId));
+    const res = await dusty.schedule({
+      action: 'create',
+      when: { kind: 'every', minutes: 60 },
+      prompt: PROMPT,
+    });
+    const id = res.schedule?.id as string;
+    await t.commit(IDS.mara, cancelDispatch, { dispatchId: dusty.dispatchId });
+    // Stopped, but its runner still holds it and may yet post its reply: the card waits.
+    await t.services.runtime.sweep();
+    expect((await scheduleRow(id)).messageId).toBeNull();
+    // The runner never says it ended; its lease runs out.
+    await t.services.db
+      .update(dispatches)
+      .set({ leaseExpiresAt: new Date(Date.now() - MIN) })
+      .where(eq(dispatches.id, dusty.dispatchId));
+    await t.services.runtime.sweep();
+    const posted = await turnMessages(dusty.dispatchId);
+    expect(posted).toHaveLength(1);
+    expect(posted[0]?.card).toMatchObject({ kind: 'schedule', scheduleId: id });
+    expect((await scheduleRow(id)).messageId).toBe(posted[0]?.id);
+    // Once posted, the next sweep leaves it.
+    await t.services.runtime.sweep();
+    expect(await turnMessages(dusty.dispatchId)).toHaveLength(1);
+  });
+
+  it('comes on its own after the box was down for days, while the schedule still runs', async () => {
+    const dusty = await turn(IDS.dusty, IDS.billing, IDS.mara);
+    const res = await dusty.schedule({
+      action: 'create',
+      when: { kind: 'every', minutes: 60 },
+      prompt: PROMPT,
+    });
+    const id = res.schedule?.id as string;
+    // The server stopped before the turn's end posted the card, and came back three days later.
+    await t.services.db
+      .update(dispatches)
+      .set({ state: 'failed', finishedAt: new Date(), leaseExpiresAt: null })
+      .where(eq(dispatches.id, dusty.dispatchId));
+    await t.services.db
+      .update(agentSchedules)
+      .set({ createdAt: new Date(Date.now() - 3 * 24 * 60 * MIN) })
+      .where(eq(agentSchedules.id, id));
+    await t.services.runtime.sweep();
+    const posted = await turnMessages(dusty.dispatchId);
+    expect(posted).toHaveLength(1);
+    expect(posted[0]?.card).toMatchObject({ kind: 'schedule', scheduleId: id });
+    expect((await scheduleRow(id)).messageId).toBe(posted[0]?.id);
   });
 
   it('says what to fix, and that a turn for nobody can’t schedule', async () => {

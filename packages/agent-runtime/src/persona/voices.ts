@@ -8,7 +8,7 @@
  */
 import type { DispatchContext } from '@whombat/core/contracts';
 import { type TalkFace, talkingFace } from '@whombat/core/domain';
-import { resolveLanguage } from '@whombat/core/i18n';
+import { type Language, resolveLanguage } from '@whombat/core/i18n';
 
 /** Each face's way of talking: tone and words, never how long a reply is or what stays out of chat (AV-03). */
 export const AGENT_VOICES: Readonly<Record<TalkFace, string>> = {
@@ -41,12 +41,22 @@ export const AGENT_VOICE_CUES_NL: Readonly<Record<TalkFace, string>> = {
 };
 
 /**
+ * The language the turn answers the person in (Whombat dusty-replies.md): the one the server chose from what they
+ * wrote, else their setting (a server from before it).
+ */
+export function replyLanguageOf(ctx: Pick<DispatchContext, 'locale' | 'replyLanguage'>): Language {
+  return ctx.replyLanguage ?? resolveLanguage(ctx.locale);
+}
+
+/**
  * The preface's reminder of the agent's voice (AV-08), or none on a turn about a tracker customer's report, whose
  * answers reach someone outside (AV-04).
  */
-export function voiceCueLines(ctx: Pick<DispatchContext, 'agent' | 'tracker' | 'locale'>): string[] {
+export function voiceCueLines(
+  ctx: Pick<DispatchContext, 'agent' | 'tracker' | 'locale' | 'replyLanguage'>,
+): string[] {
   if (ctx.tracker) return [];
-  const cues = resolveLanguage(ctx.locale) === 'nl' ? AGENT_VOICE_CUES_NL : AGENT_VOICE_CUES;
+  const cues = replyLanguageOf(ctx) === 'nl' ? AGENT_VOICE_CUES_NL : AGENT_VOICE_CUES;
   const cue = cues[talkingFace(ctx.agent.face)];
   return [`Your way of talking: ${cue}.`];
 }

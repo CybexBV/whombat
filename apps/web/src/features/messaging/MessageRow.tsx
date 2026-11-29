@@ -48,6 +48,7 @@ import styles from './MessageRow.module.css';
 import { THINKING_WORK } from './model';
 import { PersonAvatar } from './PersonAvatar';
 import { PrincipalAvatar } from './PrincipalAvatar';
+import { ReplyText } from './ReplyFold';
 import { RichText } from './RichText';
 import { WorkLine } from './WorkLine';
 
@@ -445,13 +446,28 @@ export function MessageRow({
             </div>
             {editor ??
               (chip && !editor ? (
-                // The chip follows the text where the line has room, else on the next line (AP-2405).
-                <div className={cx(styles.withChip, chat && styles.chatWithChip)}>
-                  {text && <MessageText text={text} className={cx(styles.body, chat && styles.chatBody)} />}
-                  {chip}
-                </div>
+                // The chip follows the text where the line has room, else on the next line; a long text folds to its
+                // lead with the chip beside it (reply-fold.md).
+                <ReplyText
+                  message={message}
+                  text={text}
+                  author={author}
+                  self={self}
+                  className={cx(styles.body, chat && styles.chatBody)}
+                  chip={chip}
+                  chipRowClassName={cx(styles.withChip, chat && styles.chatWithChip)}
+                />
               ) : (
-                text && <MessageText text={text} className={cx(styles.body, chat && styles.chatBody)} />
+                // A long reply shows its lead and “Show more” (reply-fold.md).
+                text && (
+                  <ReplyText
+                    message={message}
+                    text={text}
+                    author={author}
+                    self={self}
+                    className={cx(styles.body, chat && styles.chatBody)}
+                  />
+                )
               ))}
             {/* What the Vault took from the text, under it (vault-self-serve.md AP-4007). */}
             {!editor && <VaultSavedLines message={message} />}

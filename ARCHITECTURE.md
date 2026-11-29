@@ -491,8 +491,12 @@ uses readable ids (`prn_dusty`, `prn_mara`, `cnv_pr482`). URLs use handles and s
   conversation is the person's with the agent; nobody is a member of one. The person's notification level for a room
   is `conversations.notify` ([membership.md](docs/decisions/membership.md)).
 - **Message** — light Markdown parsed by core's `parseMessage()`, with mentions, an optional card (`plan`, `run`,
-  `approval`, `answer`, `digest`…), quick replies, “More detail”, attachments, reactions, threads
-  (`threadRootId`), edits, deletes and pins. An HTML page (a fenced block, a raw page, an `.html` attachment) or a
+  `approval`, `answer`, `digest`…), quick replies, “More detail” (its answer marked `detail`), `asks` when it waits for an
+  answer, attachments, reactions, threads
+  (`threadRootId`), edits, deletes and pins. In chat an agent's long reply shows its lead and “Show more”, which opens
+  it in place; a reply that asks or offers quick replies, and a chart or mockup it came with, always show (core
+  `mayFoldMessage`, `foldLead`, client `replyFoldLead`;
+  [reply-fold.md](docs/decisions/reply-fold.md)). An HTML page (a fenced block, a raw page, an `.html` attachment) or a
   Mermaid diagram shows live in a sandboxed frame: an opaque origin under `PAGE_POLICY` (inline scripts and styles, bundled scripts and embedded assets;
   remote resource requests blocked), the app's theme as the page's first style (`withPageStyle`, `pageThemeCss`),
   as tall as the page up to 2000 px. The web writes it into `/sandbox/html-frame.html`, which the box's own page frames
@@ -744,8 +748,16 @@ Automations. Code finds it by kind
   Clear chats forget the sessions that saw them; sessions no turn names are pruned after a week idle.
 - **The answer**: a short answer is the agent's final message, posted by the runner in the thread. Hermes's memory and
   skill review carries on in the gateway after the answer. Successful posting results establish delivery; a distinct
-  final answer still goes out after a progress message. A direct Chat request ending without an answer after its
-  work gets one same-session recovery with tools blocked and a 45-second deadline. Missing answers and failed final
+  final answer still goes out after a progress message, and the same words again in the same place only add their
+  buttons to the message already posted. `MORE:` and `REPLIES:` end lines become “More detail” and quick replies on every posting path
+  (core's `splitEndLines`), and an agent's question with quick replies asks (`agentPostAsks`) until it is answered or
+  a week old. A schedule made in a reply turn puts its card on the reply, or posts it alone when the turn ends without
+  one (never on the note saying it failed); the runtime's sweep posts a card a stopped or failed turn left waiting,
+  however long ago, while its schedule runs
+  ([dusty-replies.md](docs/decisions/dusty-replies.md)).
+  The runner logs each answer's shape, never its words (`reply.shape`); `apps/server/scripts/reply-shape.sql` gives
+  a box's numbers per day. A direct Chat request ending without an answer after its
+  work (a schedule it made counts as one) gets one same-session recovery with tools blocked and a 45-second deadline. Missing answers and failed final
   Chat posts complete as failures, with a Try again card. Runs and search answers use their own completion tools.
   Stop is `session/cancel`; a crashed turn is retried once,
   then the failure is classified and the agent says why with a Try again card.
@@ -1867,7 +1879,9 @@ Setup and operation: `docs/github.md`.
   thread where the
   assistant looked into a problem by itself settles when that problem went away (`resolved`). Never while a turn of
   the agent is queued or running in it or it waits for the person (a pending approval card, an unanswered question, an
-  open guide card). Any new message in it opens it again in the same commit (`postMessage`); Open again keeps it open
+  open guide card), though the person's own Settle, of one or all, goes through when only the agent's question waits,
+  and tells their Inbox and the assistant's status at once; quiet days leave a Looks ahead finding's thread until its
+  date has passed (`dueFindingThreads`). Any new message in it opens it again in the same commit (`postMessage`); Open again keeps it open
   from the round until then (`kept_open_at`). Settling leaves the thread's Hermes session alone. The apps show only
   open threads in a room and list the settled ones under Settled.
   [chat-settle.md](docs/decisions/chat-settle.md)
@@ -1921,15 +1935,28 @@ Setup and operation: `docs/github.md`.
   finished tasks of today, `doneToday`: `done_tasks` since the start of their day, each with its thread, whether a
   look's research there ended fixed, and Undo when the task made exactly one change that can still be undone;
   [status-line.md](docs/decisions/status-line.md)) and the one
-  **Inbox** (`needsYouList`, `home/needs-you-list.ts`): what needs the person — approvals, questions,
-  connections to sign in again, enrolments, and from the registry's sources the servers' alerts and hints, connections
-  that stopped or have a watched problem, devices that don't answer, failed automations and the servers' heads-ups — each item once, about its
-  server, connection or device with the assistant's research on it, in a group decided by who has to act (core's
-  `needsYouGroupOf`: needs you, the assistant's on it, heads-ups, quiet; the apps split quiet into Later and Settled by
-  the item's state). Only the first group counts: `summary.needsYou` is the count every place shows, and the desk
-  screen's pill leaves out what the list doesn't count (heads-ups, what the assistant is on). Settle
-  (`needsYou.ignore`) is the shared Ignore of the line behind the item, until it happens again, or the person's own;
-  Remind me tomorrow and Bring it back are the person's own. *Ask {assistant} to handle it* is `looks.handle` on the
+  **Inbox** (`needsYouList`, `home/needs-you-list.ts`): what only the person can move forward — approvals,
+  questions, connections to sign in again, enrolments, and from the registry's sources the servers' alerts and hints,
+  connections that stopped or have a watched problem, devices that don't answer, automations whose latest run failed
+  and the servers' heads-ups — each item once, about its server, connection or device with the assistant's research on
+  it, in a group decided by who has to act (core's `needsYouGroupOf`: needs you, the assistant's on it, heads-ups,
+  quiet; the apps split quiet into Later and Settled by the item's state). An item leaves when its cause is gone;
+  nothing leaves by a timer while it still needs the person. A question is one item per thread, the newest (picked in
+  the database), titled by its last question (core `questionTitle`), with the assistant's suggested answers on it
+  (`replies`), which the apps send as the person's message where it was asked (its thread, or a task chat itself),
+  naming the question (`question` on `messages.send`): the Whombat posts it only while that question still waits there
+  and the Inbox would list it (thread not settled, chat not archived, under a month old; `home/question-answer.ts`, in
+  the same commit). One unanswered for a week waits in Later; after a month it leaves. The sources
+  read what the person marked before their own limits, and the whole list is grouped before it is cut at 300
+  (`needsYouListAll`); `summary.needsYou` counts all of the first group, the count every place shows, the group's
+  header included; the apps say how many more there are
+  than the list holds, and that a source couldn't be read (`needsYouUnchecked`). The desk screen's pill leaves out what
+  the list doesn't count (heads-ups, what the assistant is on). Settle (`needsYou.ignore`) is the shared Ignore of the
+  line behind the item (the exact line the app sends, `line`, from the item's `watch` or, for a sign-in, its `line`),
+  until it happens again, or the person's own; each quieted line of a connection that is still there is its own row
+  under Settled (a line held by a quiet window or a cause is not). Remind me tomorrow is the person's own; Bring it back
+  takes back the named line's Ignore, or else the person's own mark on the item, and a named line nobody keeps settled
+  any more ends that mark only while it is the line the item shows (never a quiet window). *Ask {assistant} to handle it* is `looks.handle` on the
   item's thing, else a question in the newest thread about it (`chats.start` with `reuseThread`); *Talk to
   {assistant} about it* (`needsYou.discuss`) starts a thread the assistant opens with the item's words, read from the
   person's Inbox, without a turn. `needsYou` and `watch.list` answer as before for an older app.
@@ -2029,8 +2056,10 @@ Setup and operation: `docs/github.md`.
     already has a Chat thread continue in that thread (with quick replies backed by `ahead_feedback` acting on the newest
     finding in the thread). What the person asked for (its matched mail, linked picks whose mail matches it, and
     follow-ups) is never held back by the day's findings, and its news is told whatever kinds are stopped, never at
-    night. Unpromoted Inbox findings and untouched finding threads settle 2 hours after the event or 48 hours after a
-    mail finding, by their newest finding; Looks ahead settles only threads its own finding started. What lasts is only
+    night. Unpromoted Inbox findings and untouched finding threads settle 2 hours after their `endAt`, by their newest
+    finding: the event's end, for a mail finding the later of 48 hours after posting and the end of the day it is due
+    (`ahead_report`'s `due` for a one-off mail, else its matter's); Looks ahead settles only threads its own finding
+    started. What lasts is only
     the notes of an event's stages, the matters, the person's rules and their recent verdicts (a mail finding's without
     its title).
   - Settings → {assistant} → Looks ahead (`looksAhead.get`, `looksAhead.update`, `looksAhead.checkNow`) shows the switch
@@ -2322,7 +2351,8 @@ mail settings (`link.mail.set`, `mail.send`). Public and visitor surfaces (insta
 threads and `apps/widget`) resolve from explicit choice, `data-lang`/`<html lang>` and browser preferences instead of
 the box owner's locale. The server renders `ThingPage` dashboards, Home/Inbox lines, emails, pushes and desk views in
 the owner's locale (keeping `ThingWidgets` caches keyed by locale and locked-screen privacy driven by explicit metadata
-rather than translated text), passes per-turn language cues to Hermes while keeping `SOUL.md`, tool schemas, signed
+rather than translated text), passes per-turn language cues to Hermes in the turn's reply language (a person's turn
+in the language of their message, `DispatchContext.replyLanguage`) while keeping `SOUL.md`, tool schemas, signed
 audit envelopes and stored automation definitions canonical, and filters Dutch search stopwords on Dutch burrows.
 The web app lazy-loads its Dutch catalog chunk; Android retains `["en", "nl"]` resources and localizes native
 notifications/widgets alongside iOS `InfoPlist.strings` and WidgetKit views; `hosts/internal/{rules,hub}` attaches

@@ -121,13 +121,26 @@ const Suggestions = z
   .describe(
     'Up to 3 quick replies when you end with a question that has obvious answers, in the reader’s words (“Archive the two promos”). They tap one to answer.',
   );
-/** The message asks a person something the agent needs answered (docs/decisions/agent-status.md AS-03). */
+/**
+ * The message asks a person something the agent needs answered; left out, a question with quick replies asks by
+ * itself (docs/decisions/dusty-replies.md).
+ */
 const Asks = z
   .boolean()
   .optional()
   .describe(
-    'True when this message asks a person something you need answered before you can go on. You show as waiting until a person answers there. Not for offers or things you parked (“ping me whenever”).',
+    'True when this message asks a person something you need answered before you can go on. You show as waiting until a person answers there. Not for offers or things you parked (“ping me whenever”). Left out, a message that ends with a question and has suggestions asks.',
   );
+/**
+ * What a posting tool answers: the message (an earlier one when the post said its words again), whether it now waits
+ * for a person's answer, and the quick replies and “More detail” it now offers.
+ */
+const Posted = {
+  messageId: MessageId,
+  asks: z.boolean().optional(),
+  suggestions: z.array(z.string()).optional(),
+  more: z.string().nullable().optional(),
+};
 /** “More detail” under a short reply (docs/decisions/concise-replies.md). */
 const More = MessageMore.shape.hint
   .optional()
@@ -310,7 +323,7 @@ export const MCP_TOOLS = {
       more: More,
       asks: Asks,
     }),
-    output: commitOutcome({ messageId: MessageId }),
+    output: commitOutcome(Posted),
     requiredKey: null,
     readOnly: false,
   }),
@@ -326,7 +339,7 @@ export const MCP_TOOLS = {
       more: More,
       asks: Asks,
     }),
-    output: commitOutcome({ messageId: MessageId }),
+    output: commitOutcome(Posted),
     requiredKey: null,
     readOnly: false,
   }),
@@ -343,7 +356,7 @@ export const MCP_TOOLS = {
       suggestions: Suggestions,
       asks: Asks,
     }),
-    output: commitOutcome({ messageId: MessageId }),
+    output: commitOutcome(Posted),
     requiredKey: null,
     readOnly: false,
   }),

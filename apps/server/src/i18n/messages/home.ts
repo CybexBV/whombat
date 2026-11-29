@@ -22,6 +22,10 @@ export const HOME = splitPairs({
   'home.question.inFeedback': ['In Feedback', 'In Feedback'],
   'home.question.inChat': ['In “{chat}”', 'In “{chat}”'],
   'home.question.inYourChat': ['In your chat with {assistant}', 'In je chat met {assistant}'],
+  'home.question.changed': [
+    'That question was already answered, or a newer one took its place.',
+    'Die vraag is al beantwoord, of er kwam een nieuwere voor in de plaats.',
+  ],
 
   'home.connection.signInTitle': ['{name} needs you to sign in again', '{name} wil dat je opnieuw inlogt'],
   'home.connection.gatewayUntil': [

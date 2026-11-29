@@ -22,7 +22,7 @@ import {
 import { DESK_SCREEN_VIEWS_MAX, DeskCatalog, DeskWidgetRef, DeskWidgetView } from '../domain/desk-screens.js';
 import { DeviceActionChoice, DeviceSkillCard } from '../domain/devices.js';
 import { ExposureView } from '../domain/exposure.js';
-import { ChangeEntry, HomeOverview, HomeRef, WatchItem, Widget } from '../domain/home.js';
+import { ChangeEntry, HomeOverview, HomeRef, InboxLine, WatchItem, Widget } from '../domain/home.js';
 import { ThingHistory, ThingHistoryQuery } from '../domain/incidents.js';
 import { LookResearch } from '../domain/look-research.js';
 import { Message, MessageTextInput } from '../domain/message.js';
@@ -79,7 +79,15 @@ export const SnoozeNeedsYouResponse = z.object({ ref: HomeRef, snoozedUntil: Tim
  * `QUIET_WORDS.toastIgnored`; `ignored: false` takes that back. On approvals, questions and failed runs it stays the
  * caller's own, as before (ONE-24).
  */
-export const IgnoreNeedsYouBody = z.object({ ref: HomeRef, ignored: z.boolean().default(true) });
+export const IgnoreNeedsYouBody = z.object({
+  ref: HomeRef,
+  ignored: z.boolean().default(true),
+  /**
+   * The exact line the item showed (`InboxLine`, Whombat inbox.md): Settle quiets that one and Undo takes that one
+   * back, on a connection's item (the item's `watch`). Absent: the Whombat looks the line up.
+   */
+  line: InboxLine.optional(),
+});
 export type IgnoreNeedsYouBody = z.input<typeof IgnoreNeedsYouBody>;
 export const IgnoreNeedsYouResponse = z.object({ ref: HomeRef, ignored: z.boolean() });
 export type IgnoreNeedsYouResponse = z.infer<typeof IgnoreNeedsYouResponse>;
@@ -102,7 +110,12 @@ export type DiscussNeedsYouResponse = z.infer<typeof DiscussNeedsYouResponse>;
  * `acknowledged: false` takes it back (Watch's “Bring it back”), and with it the shared Ignore of the line behind a
  * server hint, a connection or a device (Whombat quiet-notices.md QN-25).
  */
-export const AcknowledgeWatchBody = z.object({ ref: HomeRef, acknowledged: z.boolean().default(true) });
+export const AcknowledgeWatchBody = z.object({
+  ref: HomeRef,
+  acknowledged: z.boolean().default(true),
+  /** Bring it back on a settled line: the exact line to take back (`InboxLine`), as `needsYou.ignore`'s. */
+  line: InboxLine.optional(),
+});
 export type AcknowledgeWatchBody = z.input<typeof AcknowledgeWatchBody>;
 export const AcknowledgeWatchResponse = z.object({ ref: HomeRef, state: z.enum(['acknowledged', 'open']) });
 export type AcknowledgeWatchResponse = z.infer<typeof AcknowledgeWatchResponse>;

@@ -116,11 +116,19 @@ export const toasts = createToastStore();
  */
 export function showToast(
   text: string,
-  options: { undo?: (() => void) | null; ms?: number; locale?: string | undefined } = {},
+  options: {
+    undo?: (() => void) | null;
+    /** A button of its own instead of Undo (Open the thread an answer went to). */
+    action?: { label: string; onPress: () => void } | null;
+    ms?: number;
+    locale?: string | undefined;
+  } = {},
 ): void {
   if (!text.trim()) return;
   toasts.show(text, {
-    action: options.undo ? { label: toastCopy(options.locale).undo, onPress: options.undo } : null,
+    action: options.undo
+      ? { label: toastCopy(options.locale).undo, onPress: options.undo }
+      : (options.action ?? null),
     ...(options.ms ? { ms: options.ms } : {}),
   });
 }

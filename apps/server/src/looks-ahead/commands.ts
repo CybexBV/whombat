@@ -46,6 +46,7 @@ import {
 import { and, desc, eq, gt, gte, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { settleResolvedThreads } from '../chats/settle';
+import { FINDING_SETTLE_AFTER_MS } from '../chats/thread-state';
 import { applyContext } from '../commit/pipeline';
 import type { ApplyContext } from '../commit/types';
 import { defineCommand } from '../commit/types';
@@ -92,9 +93,12 @@ export { aheadSettingsOf, cleanShortLabel, findingsSince, findingWords };
 
 /** A check whose turn never ran this long after it began failed (no runner took it). */
 export const CHECKING_MAX_MS = 2 * 3600_000;
-/** A finding's thread settles this long after its event ended (or 48 h after posting for a mail finding). */
-export const SETTLE_AFTER_MS = 2 * 3600_000;
-/** Mail findings settle this long after posting when the person didn't reply. */
+/**
+ * A finding's thread settles this long after its event ended (for a mail finding: after the day it is due, or 48 h after
+ * posting when it has no date).
+ */
+export const SETTLE_AFTER_MS = FINDING_SETTLE_AFTER_MS;
+/** Mail findings without a date settle this long after posting when the person didn't reply. */
 export const MAIL_SETTLE_AFTER_MS = 48 * 3600_000;
 /** Checks are kept this long after their event, for the week's count and so a version isn't checked twice. */
 export const CHECKS_KEEP_MS = 30 * 24 * 3600_000;
@@ -769,9 +773,14 @@ export const reportAhead = defineCommand({
     } else if (change && !change.ref && !row.matterId) {
       matterId = await openMatterFromCheck(ctx, row, change, startedThread);
     }
+    // A told mail finding stays at least 48 hours from now, and one with a date (the report's own, else its matter's)
+    // until that day is over; then it settles as an event's does.
+    const endAt =
+      told && fromMail ? mailFindingEnd(findingDueEnd(report, about, timeZone, ctx.now), ctx.now) : null;
     await tx
       .update(aheadChecks)
       .set({
+        ...(endAt ? { endAt } : {}),
         // A mail check that got its turn at night could read nothing: it failed, and is tried once more in the morning.
         state: told ? 'told' : row.source === 'mail' && !daytime && !report.found ? 'failed' : 'quiet',
         kind: report.found ? (report.kind ?? null) : null,
@@ -805,6 +814,35 @@ export const reportAhead = defineCommand({
     return { told };
   },
 });
+
+/**
+ * When a mail finding's date is over: the end of the day it is due in the Whombat's zone, from the report's own date,
+ * the date it gives its matter (each today to a year ahead) or the matter it is about. Null without one.
+ */
+export function findingDueEnd(
+  report: Pick<AheadReportInput, 'due' | 'matter'>,
+  about: Pick<AheadMatterRow, 'dueAt'> | null,
+  timeZone: string,
+  now: Date,
+): Date | null {
+  const due =
+    matterDueAt(report.due, timeZone, now) ??
+    matterDueAt(report.matter?.due, timeZone, now) ??
+    about?.dueAt ??
+    null;
+  if (!due) return null;
+  // The due time is the day's noon: the next day's start is when the day is over.
+  return startOfLocalDay(new Date(due.getTime() + 24 * 3600_000), timeZone);
+}
+
+/**
+ * Until when a told mail finding stays: 48 hours from when it is told, or the end of its day when that is later. A day
+ * already past (an overdue matter's follow-up, a late reply) never makes it leave sooner.
+ */
+export function mailFindingEnd(dueEnd: Date | null, now: Date): Date {
+  const least = now.getTime() + MAIL_SETTLE_AFTER_MS;
+  return new Date(Math.max(least, dueEnd?.getTime() ?? 0));
+}
 
 /** Finds an existing live finding thread root for the same event so multi-stage findings stay in one thread. */
 async function existingEventThreadRoot(tx: Tx, row: AheadCheckRow): Promise<string | null> {

@@ -93,3 +93,9 @@ export function onePasswordTokenMissesVault(vaultTitle: string | null): string {
 
 /** Said when someone tries to change the vault of a linked 1Password connection: its pairs belong to that vault. */
 export const ONEPASSWORD_VAULT_FIXED = 'To use another vault, remove 1Password and link it again.';
+
+/**
+ * The read-only token's line goes by the guard's check (“1Password sync needs you”) as an item of its own, so settling
+ * or switching off one card never quiets the other.
+ */
+export const ONEPASSWORD_READ_ONLY_SUBJECT = { id: 'read-only', name: 'A token that can only read' } as const;

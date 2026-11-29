@@ -11,12 +11,14 @@ import {
   type ApprovalAction,
   actionKey,
   actionScope,
+  agentPostAsks,
   branchWriteKey,
   ConversationId,
   conversationLabel,
   describeAction,
   IDLE_EXECUTION,
   MCP_TOOLS,
+  MessageMore,
   newId,
   shortSha,
   topics,
@@ -64,7 +66,12 @@ async function onBehalfName(ctx: ApplyContext): Promise<string | null> {
 
 export const postCard = defineCommand({
   name: 'post_card',
-  schema: MCP_TOOLS.post_card.input,
+  // The tool's input once its end lines are read off (`postedWords`): the card may stand without words, and a `MORE:`
+  // line offers “More detail” under it.
+  schema: MCP_TOOLS.post_card.input.extend({
+    text: z.string().trim().max(8000),
+    more: MessageMore.shape.hint.optional(),
+  }),
   async apply(tx, ctx, input) {
     const conversation = await loadConversationRow(tx, input.conversationId);
     if (!conversation || conversation.burrowId !== ctx.burrow.id) throw notFound('Conversation');
@@ -88,10 +95,17 @@ export const postCard = defineCommand({
       card: input.card,
       threadRootId: input.threadRootId ?? null,
       suggestions: input.suggestions ?? [],
-      asks: input.asks ?? false,
+      more: input.more ?? null,
+      // A question with quick replies waits for the person (dusty-replies.md); the agent's own `asks` wins.
+      asks: agentPostAsks({ text: input.text, suggestions: input.suggestions ?? [], asks: input.asks }),
       eventText,
     });
-    return { messageId: posted.id };
+    return {
+      messageId: posted.id,
+      asks: posted.asks ?? false,
+      suggestions: posted.suggestions ?? [],
+      more: posted.more ?? null,
+    };
   },
 });
 

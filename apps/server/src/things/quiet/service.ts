@@ -114,13 +114,18 @@ export async function quietTarget(
   };
 }
 
-/** `things.quiet` (QN-10…QN-12): Ignore, Remind me tomorrow, or Undo of either, on one line of a thing. */
+/**
+ * `things.quiet` (QN-10…QN-12): Ignore, Remind me tomorrow, or Undo of either, on one line of a thing. With
+ * `endWindow: false` an Undo of a line nobody quieted is never taken as ending the thing's quiet window: the Inbox names
+ * the exact line it settled, and a line already brought back is nothing to undo.
+ */
 export async function quietThingNotice(
   services: Services,
   viewer: ConnectionViewer,
   value: string,
   body: QuietRequest,
   timeZone: string,
+  options: { endWindow?: boolean } = {},
 ): Promise<QuietAnswer> {
   const parsed = parseThingId(value);
   if (parsed?.kind === 'server') {
@@ -163,6 +168,7 @@ export async function quietThingNotice(
     if (!row) {
       // A line quiet with the whole thing kept quiet: Undo there (an app that has no End now) ends the window.
       if (
+        options.endWindow !== false &&
         activeWindow(
           (await thingQuiet(services.db, target.thing.owner, target.thing.id)).windows,
           services.clock(),

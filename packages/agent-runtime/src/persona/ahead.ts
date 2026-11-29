@@ -275,7 +275,7 @@ function sharedTail(ctx: DispatchContext, person: string, of: CheckOf): string[]
     of === 'plan'
       ? 'Most checks find nothing: then call ahead_report with found false (you may include a brief factual note for later stages of this plan, e.g. what confirmation you found), and that is all.'
       : 'Most checks find nothing: then call ahead_report with found false, and that is all.',
-    `A finding: call ahead_report with found true, kind (and extraKinds if this same ${of === 'plan' ? 'plan' : 'thing'} has a second distinct issue), a short plain title (3 to 10 words, e.g. “The Script starts at 20:45, not 20:00” or “School invoice €120 due Friday”), one to three plain sentences (or two crisp lines if two issues) in the language you and ${person} talk in (what it is, why it matters, what they could do), like a colleague’s chat message, no links in them, verified sources (${SOURCES[of]}), optional short one-tap action chip label${CHIPS[of]}, and optional note. Whombat names the sources and puts it in ${person}’s Inbox (or in their thread if they asked to be told).`,
+    `A finding: call ahead_report with found true, kind (and extraKinds if this same ${of === 'plan' ? 'plan' : 'thing'} has a second distinct issue), a short plain title (3 to 10 words, e.g. “The Script starts at 20:45, not 20:00” or “School invoice €120 due Friday”), one to three plain sentences (or two crisp lines if two issues) in the language you and ${person} talk in (what it is, why it matters, what they could do), like a colleague’s chat message, no links in them, verified sources (${SOURCES[of]}), optional short one-tap action chip label${CHIPS[of]}, ${of === 'mail' ? 'due (YYYY-MM-DD) when the mail names the day it is due or happens, ' : ''}and optional note. Whombat names the sources and puts it in ${person}’s Inbox (or in their thread if they asked to be told).`,
     'Do all of it in this turn, without helpers; never say you’ll come back.',
   );
   return lines;
@@ -526,14 +526,14 @@ export function aheadThreadLines(ctx: DispatchContext): string[] {
       : []),
     ...(found.action
       ? [
-          `The finding offered a one-tap chip: “${oneLine(found.action)}”. If ${person} tapped it or asked for that action, verify the exact details first, say what you will change or draft, and execute only with their approval (or normal key approval card).`,
+          `The finding offered a one-tap chip: “${oneLine(found.action)}”. ${person} tapping it or asking for it is their go-ahead for what touches only their own things and can be removed (an event without guests, a reminder, a note): do it, say in one sentence what you did and end with \`REPLIES: Undo | Change it\`. Ask first only when details are missing or unclear; what reaches other people (an invite, a mail, sharing) or can’t be undone goes through its card as usual.`,
         ]
       : []),
     `If ${person} says it wasn’t useful, call ahead_feedback with not_useful (include a short reason if they explained why). Acknowledge briefly and, if they gave a lasting preference, offer to save it as a Looks ahead rule (settings_change looksAhead.update with addRule).`,
     matter
       ? `Here “Stop checking for this” means stop keeping an eye on this one thing, not a kind of check: ahead_feedback with stop_kind does exactly that. Then say in one short line that you won’t keep an eye on it any more.`
       : `If they don’t want this kind of check any more, call ahead_feedback with stop_kind, and say which kind you won’t check for any more and that it can be turned back on in Settings under Looks ahead.`,
-    `Otherwise help them as usual: before you change an event, send mail or modify anything, say what you will do and do it only on their yes.`,
+    `Otherwise help them as usual: what they ask in their own words is their go-ahead for what touches only their own things and can be removed; anything that reaches other people or can’t be undone waits for their yes.`,
   ];
 }
 

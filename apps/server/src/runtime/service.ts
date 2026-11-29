@@ -11,7 +11,8 @@
  * - `complete` finishes the dispatch. A failure (crash) is retried once after a backoff; the second failure
  *   is final: live runs of the dispatch stop as failed and the agent posts a quiet error.
  * - `heartbeat` is runner liveness: it renews leases of the dispatches the runner still holds and lists the
- *   ones to stop. `sweep` requeues dispatches whose lease expired (runner gone) under the same retry rule.
+ *   ones to stop. `sweep` requeues dispatches whose lease expired (runner gone) under the same retry rule, and posts
+ *   the card of a schedule whose turn ended without it (stopped, failed, or the post after the end didn't happen).
  *   Each beat also carries what the runner found on the host (Claude Code / Codex ready or not,
  *   docs/decisions/agent-setup.md): `setupStatus` summarizes it for Settings and onboarding, and a queued
  *   dispatch no connected runner can run ends with the agent saying why (`sweepUnrunnable`).
@@ -45,7 +46,7 @@ import {
   type UnrunnableCause,
   unrunnableReply,
 } from '@whombat/core';
-import { and, asc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { forgetEndedTurnSecrets, forgetTurnSecrets } from '../agent-commands/secrets';
 import { slidTokenExpiry } from '../auth/agent-tokens';
@@ -57,7 +58,14 @@ import { clientJustInstalled } from '../clients/service';
 import { failDispatchRuns } from '../commands/agent-runs';
 import { settleAgentStatus } from '../commands/agent-status';
 import type { Tx } from '../db/client';
-import { dispatches, feedbackAssessments, principals, runs, searchAnswers } from '../db/schema/index';
+import {
+  agentSchedules,
+  dispatches,
+  feedbackAssessments,
+  principals,
+  runs,
+  searchAnswers,
+} from '../db/schema/index';
 import { CACHE_MISS_WARN_AFTER, type CacheJudgement, type StoredUsage } from '../domain/cache-result';
 import { followDispatch } from '../domain/plan-follow';
 import { personOfAccountIn } from '../domain/turn-person';
@@ -73,6 +81,7 @@ import { mcpToolList } from '../mcp/server';
 import { loadMessageRow } from '../read/messages';
 import { loadPrincipalRow } from '../read/principals';
 import { toSearchAnswer } from '../read/search';
+import { postWaitingScheduleCards } from '../schedules/commands';
 import type { Services } from '../services';
 import {
   interruptActivity,
@@ -82,6 +91,7 @@ import {
   recordActivity,
 } from './activity';
 import { buildDispatchContext, type DispatchRow, previousSessionForRun } from './context';
+import { dispatchScopeOf, runInDispatchScope } from './dispatch-scope';
 import { failureReportOf, publicRefusal, recordTurnFailure, requeueSuperseded } from './failure';
 import { noteModelFallback } from './model-fallback';
 import { outsidersWrote } from './outsiders-marks';
@@ -196,6 +206,8 @@ interface RunnerInfo {
 }
 
 const LIVE = ['claimed', 'running'] as const;
+/** How far back the sweep looks for the card of a schedule that already ended, which its ended turn never posted. */
+const ORPHAN_CARDS_WITHIN_MS = 24 * 3_600_000;
 const CLAIM_LOCK = 0x57484e52; // "WHNR": serializes claims so the in-flight invariant cannot race.
 
 /**
@@ -931,6 +943,9 @@ export class RunnerRuntime {
     if (!result) throw notFound('Dispatch');
     if (result === 'lease_lost') return result;
     const { row, state, final } = result;
+    // A schedule's card that still waits for the turn's reply goes onto it, or out on its own, once the turn ended for
+    // good: a retry may still post the reply, and must not find a second message already there.
+    if (state !== 'queued') await this.postWaitingCards(row);
     if (result.cache) this.noteCache(row, result.cache);
     // What the turn used once ends with the turn, requeued or not (vault-self-serve.md VS-11).
     forgetTurnSecrets(this.services, [id]);
@@ -1147,6 +1162,41 @@ export class RunnerRuntime {
   }
 
   /**
+   * The cards of schedules a turn made that no reply of it carried (dusty-replies.md): put on its reply, or posted on
+   * their own in the turn's scope, so they read as its messages. A read first, so a turn without one takes no lock.
+   */
+  private async postWaitingCards(row: DispatchRow) {
+    try {
+      const [waiting] = await this.services.db
+        .select({ id: agentSchedules.id })
+        .from(agentSchedules)
+        .where(
+          and(
+            eq(agentSchedules.agentId, row.agentId),
+            eq(agentSchedules.createdByDispatchId, row.id),
+            isNull(agentSchedules.messageId),
+          ),
+        )
+        .limit(1);
+      if (!waiting) return;
+      const person = await personOfAccountIn(this.services.db, row.burrowId, row.onBehalfOfAccountId);
+      await runInDispatchScope(dispatchScopeOf(row), () =>
+        this.services.pipeline.commit(
+          postWaitingScheduleCards,
+          { dispatchId: row.id },
+          {
+            burrowId: row.burrowId,
+            actorId: row.agentId,
+            ...(person ? { onBehalfOf: { principalId: person.id } } : {}),
+          },
+        ),
+      );
+    } catch (err) {
+      this.services.log.warn({ err: String(err), dispatchId: row.id }, 'could not post a schedule’s card');
+    }
+  }
+
+  /**
    * Working while a turn runs, then waiting or idle (agent-status.md AS-03); never holds up the turn. The person the turn
    * is for hears it on Home (HR-43; one-agent.md OA-S140).
    */
@@ -1312,7 +1362,48 @@ export class RunnerRuntime {
       this.services.log.warn({ err: String(err) }, 'could not interrupt orphaned activity'),
     );
     await reconcileLiveRuns(this.services);
+    await this.postOrphanedCards(now).catch((err) =>
+      this.services.log.warn({ err: String(err) }, 'could not post waiting schedule cards'),
+    );
     return swept + (await this.sweepUnrunnable());
+  }
+
+  /**
+   * The turns that ended with a schedule's card still waiting for them (stopped by the person, failed for good, or the
+   * server stopped before `finalize` posted it): their cards go out now, so no schedule runs without one in the room.
+   * Only a turn no runner still holds, so a reply on its way may still carry the card. A schedule that still runs gets
+   * its card however long the box was down; one that already ended only within a day, when the card still says
+   * something.
+   */
+  private async postOrphanedCards(now: Date): Promise<void> {
+    const waiting = this.services.db
+      .select({ id: agentSchedules.createdByDispatchId })
+      .from(agentSchedules)
+      .where(
+        and(
+          isNull(agentSchedules.messageId),
+          or(
+            ne(agentSchedules.status, 'ended'),
+            // One cancelled before anyone saw it needs no card.
+            and(
+              ne(agentSchedules.endedReason, 'cancelled'),
+              gt(agentSchedules.createdAt, new Date(now.getTime() - ORPHAN_CARDS_WITHIN_MS)),
+            ),
+          ),
+        ),
+      );
+    const ended = await this.services.db
+      .select()
+      .from(dispatches)
+      .where(
+        and(
+          inArray(dispatches.id, waiting),
+          inArray(dispatches.state, ['done', 'failed', 'cancelled']),
+          or(isNull(dispatches.leaseExpiresAt), lte(dispatches.leaseExpiresAt, now)),
+        ),
+      )
+      .limit(20);
+    for (const row of ended) await this.postWaitingCards(row);
   }
 
   /**

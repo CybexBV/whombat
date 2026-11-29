@@ -818,6 +818,13 @@ const CLIENT_EN = {
   'inbox.noSaved': 'There’s no saved copy to show on this device yet.',
   'inbox.saved': 'Showing the saved details already on this device.',
   'inbox.retry': 'Try again',
+  'inbox.unchecked': 'Part of your Inbox couldn’t be checked.',
+  'inbox.answered': 'Sent to {name}.',
+  'inbox.openThread': 'Open',
+  'inbox.notShown': {
+    one: '{count} more needs you. It shows here once you’ve answered or settled some of these.',
+    other: '{count} more need you. They show here once you’ve answered or settled some of these.',
+  },
   'inbox.moreDetail': 'More detail',
   'inbox.openApproval': 'Open approval',
   'inbox.readFailedAsk': 'Please check why I couldn’t read the Inbox.',
@@ -2255,6 +2262,14 @@ const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
   'inbox.noSaved': 'Er staat nog geen opgeslagen kopie op dit apparaat.',
   'inbox.saved': 'De opgeslagen gegevens op dit apparaat worden getoond.',
   'inbox.retry': 'Opnieuw proberen',
+  'inbox.unchecked': 'Een deel van je Inbox kon niet worden gecontroleerd.',
+  'inbox.answered': 'Naar {name} gestuurd.',
+  'inbox.openThread': 'Openen',
+  'inbox.notShown': {
+    one: 'Nog {count} heeft je nodig. Dat verschijnt hier zodra je een paar hiervan hebt beantwoord of afgehandeld.',
+    other:
+      'Nog {count} hebben je nodig. Ze verschijnen hier zodra je een paar hiervan hebt beantwoord of afgehandeld.',
+  },
   'inbox.moreDetail': 'Meer details',
   'inbox.openApproval': 'Goedkeuring openen',
   'inbox.readFailedAsk': 'Wil je nakijken waarom ik de Inbox niet kon laden?',

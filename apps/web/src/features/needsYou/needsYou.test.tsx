@@ -324,7 +324,13 @@ describe('Dusty’s card on an item about a thing', () => {
 
 describe('an empty Inbox', () => {
   /** The fixture world with its Inbox changed by `edit`. */
-  const edited = (edit: (overview: { needsYou: unknown[]; needsYouList: { group?: string }[] }) => object) =>
+  const edited = (
+    edit: (overview: {
+      needsYou: unknown[];
+      needsYouList: { group?: string }[];
+      summary: { needsYou: number };
+    }) => object,
+  ) =>
     mockedServices(
       recordingWorld({}, async (call, res) => {
         if (call.method !== 'GET' || !/^\/burrows\/[^/]+\/home$/.test(call.path)) return res;
@@ -342,7 +348,8 @@ describe('an empty Inbox', () => {
   it('shows today’s Dusty, and what he does today, on the card that says nothing needs you', async () => {
     renderApp(
       '/inbox',
-      edited(() => ({ needsYou: [], needsYouList: [] })),
+      // The Whombat's count is all of what needs the person: an empty Inbox counts nothing.
+      edited((o) => ({ needsYou: [], needsYouList: [], summary: { ...o.summary, needsYou: 0 } })),
     );
     const card = await emptyCard();
     const today = dailyFigureAt(new Date());

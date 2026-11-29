@@ -237,6 +237,8 @@ function connectionNeed(label: string, name: string) {
     body: `${name} can’t use it until then.`,
     at: new Date(now.getTime() - (i + 1) * 60_000).toISOString(),
     subject: { kind: 'connection', id, name: label },
+    // The line Settle and Bring it back name: its sign-in.
+    line: { thing: thingId('connection', id), check: 'conn.signin' },
     actions: [
       {
         id: 'reconnect',
@@ -381,6 +383,7 @@ function expectedWatch(person: string) {
         at: item.at,
         state: 'open',
         href: thingHref('connection', item.ref.id),
+        line: item.line,
       };
     }),
   ];
@@ -496,8 +499,10 @@ describe('Home request reads', () => {
     registerWatchSource('home-read-failure', fail);
     vi.spyOn(partOf, 'partOfMap').mockRejectedValue(new Error('No server map'));
     const who = await viewer(IDS.mara);
-    const { needsYouList: _list, ...home } = await homeOverview(t.services, who);
+    const { needsYouList: _list, needsYouUnchecked, ...home } = await homeOverview(t.services, who);
     expect(home).toEqual(expectedHome(IDS.mara));
+    // The Inbox says a part of it couldn't be checked, once, by the source's name.
+    expect(needsYouUnchecked).toEqual(['home-read-failure']);
     for (const match of [
       (q: string) => q.includes('from "catalog_connections"'),
       (q: string) => q.includes('from "needs_you_snoozes"'),
