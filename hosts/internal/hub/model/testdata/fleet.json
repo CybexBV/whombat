@@ -1,5 +1,5 @@
 {
-  "_note": "Sample fixture matching the mockup (Fleet overview, group=All). Fake data. Shapes are a proposal for GET /api/v1/fleet and the pieces it is composed from.",
+  "_note": "Response body of GET /api/v1/fleet (group=All). Fake data. The hub's output must have every key of it (model_test.go).",
   "as_of": "2026-10-11T14:00:00Z",
   "groups": [
     {

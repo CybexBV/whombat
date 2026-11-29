@@ -1,5 +1,5 @@
 {
-  "_note": "Sample fixture matching the mockup (Server detail, basalt). Fake data. Shapes are a proposal for GET /api/v1/servers/{id} and sub-resources.",
+  "_note": "Response body of GET /api/v1/servers/{id} for a standard host (basalt). Fake data. The hub's output must have every key of it (model_test.go).",
   "as_of": "2026-10-11T14:00:00Z",
   "server": {
     "id": "basalt",
