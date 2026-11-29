@@ -86,6 +86,7 @@ import {
   principals,
   screens,
 } from '../db/schema/index';
+import { dbWrite } from '../db/writes';
 import { configuredBoxLocale, notifyLocaleChanged } from '../i18n/locale';
 import { errorForLog, withoutValues } from '../lib/db-errors';
 import { ApiError, conflict, forbidden, notFound } from '../lib/errors';
@@ -335,10 +336,12 @@ export class TrustService {
     if (endpoint.revokedAt) return { ...none, revoked: true };
     const [account] = await this.db.select().from(accounts).where(eq(accounts.id, endpoint.accountId));
     if (!account) return { ...none, revoked: true };
-    await this.db
-      .update(applianceEndpoints)
-      .set({ lastSeenAt: this.now(), ...(client ? { appBuild: client.build } : {}) })
-      .where(eq(applianceEndpoints.id, endpoint.id));
+    await dbWrite(this.db, (w) =>
+      w
+        .update(applianceEndpoints)
+        .set({ lastSeenAt: this.now(), ...(client ? { appBuild: client.build } : {}) })
+        .where(eq(applianceEndpoints.id, endpoint.id)),
+    );
     return {
       peerId,
       publicKey,
@@ -450,10 +453,12 @@ export class TrustService {
       await this.refreshClaimConsole();
       return 'unchanged';
     }
-    await this.db
-      .update(applianceState)
-      .set({ claimDeviceId: record.deviceId, claimSecretHash: record.secretHash, updatedAt: this.now() })
-      .where(and(eq(applianceState.id, STATE_ID), isNull(applianceState.claimConsumedAt)));
+    await dbWrite(this.db, (w) =>
+      w
+        .update(applianceState)
+        .set({ claimDeviceId: record.deviceId, claimSecretHash: record.secretHash, updatedAt: this.now() })
+        .where(and(eq(applianceState.id, STATE_ID), isNull(applianceState.claimConsumedAt))),
+    );
     await this.refreshLinks();
     await this.refreshClaimConsole();
     return 'stored';
@@ -476,16 +481,18 @@ export class TrustService {
       return null;
     await options.beforeAdopt?.(state.claimDeviceId);
     const now = this.now();
-    await this.db
-      .update(applianceState)
-      .set({
-        claimDeviceId: record.deviceId,
-        claimSecretHash: record.secretHash,
-        claimConsumedAt: now,
-        licenceToken: null,
-        updatedAt: now,
-      })
-      .where(eq(applianceState.id, STATE_ID));
+    await dbWrite(this.db, (w) =>
+      w
+        .update(applianceState)
+        .set({
+          claimDeviceId: record.deviceId,
+          claimSecretHash: record.secretHash,
+          claimConsumedAt: now,
+          licenceToken: null,
+          updatedAt: now,
+        })
+        .where(eq(applianceState.id, STATE_ID)),
+    );
     return state.claimDeviceId;
   }
 
@@ -510,23 +517,27 @@ export class TrustService {
     if (JSON.stringify(floor) === JSON.stringify(this.clientFloor)) return;
     this.clientFloor = floor;
     await this.state();
-    await this.db
-      .update(applianceState)
-      .set({ clientFloor: floor, updatedAt: this.now() })
-      .where(eq(applianceState.id, STATE_ID));
+    await dbWrite(this.db, (w) =>
+      w
+        .update(applianceState)
+        .set({ clientFloor: floor, updatedAt: this.now() })
+        .where(eq(applianceState.id, STATE_ID)),
+    );
   }
 
   /** The manager's physical claim window (MA-04 §3): required or not, and open until when. */
   async setClaimWindow(input: { required: boolean; openUntil: Date | null }): Promise<void> {
     await this.state();
-    await this.db
-      .update(applianceState)
-      .set({
-        claimWindowRequired: input.required ? 1 : 0,
-        claimWindowUntil: input.openUntil,
-        updatedAt: this.now(),
-      })
-      .where(eq(applianceState.id, STATE_ID));
+    await dbWrite(this.db, (w) =>
+      w
+        .update(applianceState)
+        .set({
+          claimWindowRequired: input.required ? 1 : 0,
+          claimWindowUntil: input.openUntil,
+          updatedAt: this.now(),
+        })
+        .where(eq(applianceState.id, STATE_ID)),
+    );
   }
 
   /**
@@ -632,7 +643,7 @@ export class TrustService {
     if (!this.uncounted.length) return;
     const rows = this.uncounted;
     try {
-      await db.insert(applianceClaimFailures).values(rows);
+      await dbWrite(db, (w) => w.insert(applianceClaimFailures).values(rows));
       this.uncounted = this.uncounted.filter((f) => !rows.includes(f));
     } catch (err) {
       this.services.log.warn(
@@ -971,15 +982,14 @@ export class TrustService {
     locale: string | null = null,
   ) {
     if (accountId && locale) notifyLocaleChanged(this.services, accountId, locale);
-    await this.db
-      .update(applianceClaimAttempts)
-      .set({ ok: 1 })
-      .where(eq(applianceClaimAttempts.id, attemptId));
+    await dbWrite(this.db, (w) =>
+      w.update(applianceClaimAttempts).set({ ok: 1 }).where(eq(applianceClaimAttempts.id, attemptId)),
+    );
     // Success clears the counters (CC-07); the console now says the appliance is set up.
     this.uncounted = [];
-    await this.db
-      .delete(applianceClaimFailures)
-      .where(ne(applianceClaimFailures.method, SCREEN_FAILURE_METHOD));
+    await dbWrite(this.db, (w) =>
+      w.delete(applianceClaimFailures).where(ne(applianceClaimFailures.method, SCREEN_FAILURE_METHOD)),
+    );
     await this.refreshClaimConsole();
     await this.onClaimed?.();
     // Inside A3 the link carries the box to the account instead (`account.link`); the claim link is used up.
@@ -1530,19 +1540,21 @@ export class TrustService {
    * time limits. A claimed box counts none.
    */
   private countClaimFailure(peerId: string, method: ClaimMethod, now: Date): Promise<Date | null> {
-    return this.db.transaction(async (tx) => {
-      await this.verdictLimits(tx);
-      const [state] = await tx
-        .select({ consumed: applianceState.claimConsumedAt })
-        .from(applianceState)
-        .where(eq(applianceState.id, STATE_ID));
-      if (state?.consumed) return null;
-      await tx.insert(applianceClaimFailures).values({ method, peerId, at: now });
-      await tx
-        .delete(applianceClaimFailures)
-        .where(lte(applianceClaimFailures.at, new Date(now.getTime() - CLAIM_FAILURE_WINDOW_S * 1000)));
-      return this.claimBackoff(now, tx);
-    });
+    return dbWrite(this.db, (w) =>
+      w.transaction(async (tx) => {
+        await this.verdictLimits(tx);
+        const [state] = await tx
+          .select({ consumed: applianceState.claimConsumedAt })
+          .from(applianceState)
+          .where(eq(applianceState.id, STATE_ID));
+        if (state?.consumed) return null;
+        await tx.insert(applianceClaimFailures).values({ method, peerId, at: now });
+        await tx
+          .delete(applianceClaimFailures)
+          .where(lte(applianceClaimFailures.at, new Date(now.getTime() - CLAIM_FAILURE_WINDOW_S * 1000)));
+        return this.claimBackoff(now, tx);
+      }),
+    );
   }
 
   /**
@@ -1566,29 +1578,31 @@ export class TrustService {
       throw this.attemptsError('peer');
     let refused: number | 'peer' | 'total';
     try {
-      refused = await this.db.transaction(async (tx) => {
-        await tx.execute(sql`select pg_advisory_xact_lock(hashtext('whombat/claim-attempts'))`);
-        if (!window) {
-          const [peer] = await tx
-            .select({ n: count() })
-            .from(applianceClaimAttempts)
-            .where(and(eq(applianceClaimAttempts.peerId, peerId), gt(applianceClaimAttempts.at, hourAgo)));
-          if ((peer?.n ?? 0) >= CLAIM_ATTEMPTS_PER_PEER) return 'peer' as const;
-        }
-        if (!windowOpen) {
-          const [all] = await tx
-            .select({ n: count() })
-            .from(applianceClaimAttempts)
-            .where(gt(applianceClaimAttempts.at, hourAgo));
-          if ((all?.n ?? 0) >= CLAIM_ATTEMPTS_TOTAL) return 'total' as const;
-        }
-        const [row] = await tx
-          .insert(applianceClaimAttempts)
-          .values({ peerId, at: now })
-          .returning({ id: applianceClaimAttempts.id });
-        if (!row) throw new Error('claim attempt not recorded');
-        return row.id;
-      });
+      refused = await dbWrite(this.db, (w) =>
+        w.transaction(async (tx) => {
+          await tx.execute(sql`select pg_advisory_xact_lock(hashtext('whombat/claim-attempts'))`);
+          if (!window) {
+            const [peer] = await tx
+              .select({ n: count() })
+              .from(applianceClaimAttempts)
+              .where(and(eq(applianceClaimAttempts.peerId, peerId), gt(applianceClaimAttempts.at, hourAgo)));
+            if ((peer?.n ?? 0) >= CLAIM_ATTEMPTS_PER_PEER) return 'peer' as const;
+          }
+          if (!windowOpen) {
+            const [all] = await tx
+              .select({ n: count() })
+              .from(applianceClaimAttempts)
+              .where(gt(applianceClaimAttempts.at, hourAgo));
+            if ((all?.n ?? 0) >= CLAIM_ATTEMPTS_TOTAL) return 'total' as const;
+          }
+          const [row] = await tx
+            .insert(applianceClaimAttempts)
+            .values({ peerId, at: now })
+            .returning({ id: applianceClaimAttempts.id });
+          if (!row) throw new Error('claim attempt not recorded');
+          return row.id;
+        }),
+      );
     } catch (err) {
       if (window) this.ceremony.windowUnbegin(window, peerId);
       throw err;
@@ -2296,10 +2310,12 @@ export class TrustService {
           claimId: state.claimId ?? 'unknown-claim',
           claimedAt: state.claimConsumedAt.toISOString(),
         });
-        await this.db
-          .update(applianceState)
-          .set({ claimReportedAt: this.now() })
-          .where(eq(applianceState.id, STATE_ID));
+        await dbWrite(this.db, (w) =>
+          w
+            .update(applianceState)
+            .set({ claimReportedAt: this.now() })
+            .where(eq(applianceState.id, STATE_ID)),
+        );
         claim = true;
       }
       const rows = await this.db
@@ -2311,10 +2327,12 @@ export class TrustService {
           peerId: row.peerId,
           revokedAt: (row.revokedAt as Date).toISOString(),
         });
-        await this.db
-          .update(applianceEndpoints)
-          .set({ revocationReportedAt: this.now() })
-          .where(eq(applianceEndpoints.id, row.id));
+        await dbWrite(this.db, (w) =>
+          w
+            .update(applianceEndpoints)
+            .set({ revocationReportedAt: this.now() })
+            .where(eq(applianceEndpoints.id, row.id)),
+        );
         revocations++;
       }
     } catch (err) {

@@ -15,6 +15,7 @@ import { z } from 'zod';
 import { defineCommand } from '../commit/types';
 import type { Db } from '../db/client';
 import { catalogConnections, trackerItems, trackerReplies } from '../db/schema/index';
+import { dbWrite } from '../db/writes';
 import { forbidden, notFound } from '../lib/errors';
 import { loadPrincipalRow } from '../read/principals';
 import type { TrackerItem } from './driver';
@@ -157,7 +158,7 @@ export async function watchedReports(db: Db, connectionId: string): Promise<Watc
 
 /** Records what the poller saw without anything to tell (bookkeeping, like the cursor). */
 export async function noteSeen(db: Db, rowId: string, seen: Seen): Promise<void> {
-  await db.update(trackerItems).set(seenColumns(seen)).where(eq(trackerItems.id, rowId));
+  await dbWrite(db, (w) => w.update(trackerItems).set(seenColumns(seen)).where(eq(trackerItems.id, rowId)));
 }
 
 /** A `tracker_replies` row's id. */

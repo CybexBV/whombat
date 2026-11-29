@@ -20,6 +20,7 @@ import { randomBytes } from 'node:crypto';
 import { parseTopic, type RealtimeEvent } from '@whombat/core';
 import { and, asc, eq, gt, inArray, lte, max } from 'drizzle-orm';
 import { canvases, conversations, principals, runs, sessionEvents } from '../db/schema/index';
+import { dbWrite } from '../db/writes';
 import { loadPrincipalRow, type PrincipalRow } from '../read/principals';
 import type { BusFrame } from '../realtime/bus';
 import { fillFrame } from '../realtime/fill';
@@ -181,16 +182,18 @@ export class SessionEventLog {
     }
     this.writer = this.writer
       .then(async () => {
-        const [row] = await this.services.db
-          .insert(sessionEvents)
-          .values({
-            burrowId: burrowOfTopic(frame.topic),
-            topic: frame.topic,
-            event: frame.event as unknown as Record<string, unknown>,
-            eventId: frame.eventId,
-            at: frame.at,
-          })
-          .returning({ id: sessionEvents.id });
+        const [row] = await dbWrite(this.services.db, (w) =>
+          w
+            .insert(sessionEvents)
+            .values({
+              burrowId: burrowOfTopic(frame.topic),
+              topic: frame.topic,
+              event: frame.event as unknown as Record<string, unknown>,
+              eventId: frame.eventId,
+              at: frame.at,
+            })
+            .returning({ id: sessionEvents.id }),
+        );
         if (!row) return;
         this.head = row.id;
         this.deliverAll({ id: row.id, ...frameRow(frame) });
@@ -421,19 +424,17 @@ export class SessionEventLog {
   async sweep(now = this.services.clock()): Promise<number> {
     const cutoff = new Date(now.getTime() - this.options.maxAgeMs);
     let removed = 0;
-    const byAge = await this.services.db
-      .delete(sessionEvents)
-      .where(lte(sessionEvents.createdAt, cutoff))
-      .returning({ id: sessionEvents.id });
+    const byAge = await dbWrite(this.services.db, (w) =>
+      w.delete(sessionEvents).where(lte(sessionEvents.createdAt, cutoff)).returning({ id: sessionEvents.id }),
+    );
     removed += byAge.length;
     let top = byAge.reduce((m, r) => Math.max(m, r.id), 0);
     const [head] = await this.services.db.select({ id: max(sessionEvents.id) }).from(sessionEvents);
     const limit = Number(head?.id ?? 0) - this.options.maxCount;
     if (limit > 0) {
-      const byCount = await this.services.db
-        .delete(sessionEvents)
-        .where(lte(sessionEvents.id, limit))
-        .returning({ id: sessionEvents.id });
+      const byCount = await dbWrite(this.services.db, (w) =>
+        w.delete(sessionEvents).where(lte(sessionEvents.id, limit)).returning({ id: sessionEvents.id }),
+      );
       removed += byCount.length;
       top = Math.max(top, limit);
     }

@@ -1,9 +1,12 @@
-/** Web push endpoints are user-supplied URLs the server POSTs to: only push services are accepted (SSRF). */
+/**
+ * Web push endpoints are user-supplied URLs the server POSTs to: only push services are accepted (SSRF). Pruning a
+ * device the push service reports as gone is a write outside the commit pipeline: it waits at a backup's write barrier.
+ */
 import { describe, expect, it } from 'vitest';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { sessionFor } from '../test/tokens';
-import { devicesForActivity } from './devices';
+import { devicesForActivity, pruneDevice, prunePushTarget } from './devices';
 
 const t = useTestServer({ seed: true, app: true });
 const webPush = { p256dh: 'BExamplePublicKey', auth: 'ExampleAuth' };
@@ -78,5 +81,56 @@ describe('live activity targets', () => {
     const targets = await devicesForActivity(t.services.db, 'run', 'run_live', [IDS.mara]);
     expect(targets.map((d) => d.provider)).toContain('fcm');
     expect(targets.some((d) => d.provider === 'webpush')).toBe(false);
+  });
+});
+
+describe('pruning at a backup’s write barrier', () => {
+  const now = () => t.services.clock();
+  async function deviceRow(id: string) {
+    const [row] = await t.services.sql`select id, live_activity_token from devices where id = ${id}`;
+    return row as { id: string; live_activity_token: string | null } | undefined;
+  }
+
+  it('waits while the backup holds writes, then removes the device', async () => {
+    const created = await register('https://fcm.googleapis.com/fcm/send/pruned-after-backup');
+    const id = created.json().device.id as string;
+    const gate = t.services.maintenance;
+    gate.drain('backup', now(), { requestId: 'backup-prune', scope: 'writes', leaseMs: 60_000 });
+    let done = false;
+    const pruning = pruneDevice(t.services.db, id).then(() => {
+      done = true;
+    });
+    try {
+      // A read goes on meanwhile and still finds the device.
+      expect((await deviceRow(id))?.id).toBe(id);
+      expect(done).toBe(false);
+      expect(gate.activeWrites).toBe(0);
+    } finally {
+      gate.resume('backup-prune');
+    }
+    await pruning;
+    expect(await deviceRow(id)).toBeUndefined();
+  });
+
+  it('keeps the phone and clears only a push-to-start token Apple turned down, as before', async () => {
+    const { cookie } = await sessionFor(t.services, IDS.mara);
+    const phone = await t.api.inject({
+      method: 'POST',
+      url: '/api/v1/devices',
+      headers: { cookie },
+      payload: { platform: 'ios', provider: 'apns', token: 'apns-alert-kept' },
+    });
+    expect(phone.statusCode, phone.body).toBe(201);
+    const id = phone.json().device.id as string;
+    await t.services.sql`update devices set live_activity_token = 'start-token-gone' where id = ${id}`;
+    await prunePushTarget(t.services.db, {
+      id,
+      provider: 'apns',
+      token: 'start-token-gone',
+      webPush: null,
+      apnsPushToStart: true,
+      liveActivity: { kind: 'run', refId: 'run_gone' },
+    });
+    expect(await deviceRow(id)).toEqual({ id, live_activity_token: null });
   });
 });

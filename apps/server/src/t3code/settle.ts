@@ -8,6 +8,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import type { CatalogConnectionRow } from '../connections/types';
 import type { Db, Tx } from '../db/client';
 import { t3Watches } from '../db/schema/index';
+import { dbWrite } from '../db/writes';
 import type { Services } from '../services';
 import { AT_WORK, callT3, T3Failure } from '../things/kinds/business/t3code';
 import { stateArgs, threadStateOf, waitOf, watchedPullRequestsOf } from './threads';
@@ -66,12 +67,14 @@ export async function settleLater(
   now: Date,
 ): Promise<boolean> {
   const at = now.toISOString();
-  const rows = await db
-    .update(t3Watches)
-    .set({
-      progress: sql`jsonb_set(coalesce(${t3Watches.progress}, '{}'::jsonb), '{settle}', ${JSON.stringify({ from: at, at })}::jsonb)`,
-    })
-    .where(and(eq(t3Watches.connectionId, connectionId), eq(t3Watches.threadId, threadId)))
-    .returning({ threadId: t3Watches.threadId });
+  const rows = await dbWrite(db, (w) =>
+    w
+      .update(t3Watches)
+      .set({
+        progress: sql`jsonb_set(coalesce(${t3Watches.progress}, '{}'::jsonb), '{settle}', ${JSON.stringify({ from: at, at })}::jsonb)`,
+      })
+      .where(and(eq(t3Watches.connectionId, connectionId), eq(t3Watches.threadId, threadId)))
+      .returning({ threadId: t3Watches.threadId }),
+  );
   return rows.length > 0;
 }

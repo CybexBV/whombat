@@ -38,6 +38,7 @@ import type { z } from 'zod';
 import { type BurrowAccess, burrowAccess } from '../auth/request';
 import { backupsFor } from '../backups/service';
 import { attachments, canvases, sessionUploads } from '../db/schema/index';
+import { dbWrite } from '../db/writes';
 import { readableAttachment } from '../files/access';
 import { completeUpload } from '../files/commands';
 import { servedContentType } from '../files/http';
@@ -475,11 +476,15 @@ export class SessionUploads {
       received = Math.min(onDisk, existing.receivedBytes);
       received -= received % spec.chunkSize;
     } else {
-      await services.db.delete(sessionUploads).where(eq(sessionUploads.attachmentId, row.id));
-      await services.db
-        .insert(sessionUploads)
-        .values({ attachmentId: row.id, accountId, sha256: announced, receivedBytes: 0 })
-        .onConflictDoNothing();
+      await dbWrite(services.db, (w) =>
+        w.delete(sessionUploads).where(eq(sessionUploads.attachmentId, row.id)),
+      );
+      await dbWrite(services.db, (w) =>
+        w
+          .insert(sessionUploads)
+          .values({ attachmentId: row.id, accountId, sha256: announced, receivedBytes: 0 })
+          .onConflictDoNothing(),
+      );
     }
     // Whatever lies past the last acknowledged chunk is dropped (the file is made when missing).
     const partial = await open(path, 'a', 0o600);
@@ -488,10 +493,12 @@ export class SessionUploads {
     } finally {
       await partial.close();
     }
-    await services.db
-      .update(sessionUploads)
-      .set({ receivedBytes: received, updatedAt: services.clock() })
-      .where(eq(sessionUploads.attachmentId, row.id));
+    await dbWrite(services.db, (w) =>
+      w
+        .update(sessionUploads)
+        .set({ receivedBytes: received, updatedAt: services.clock() })
+        .where(eq(sessionUploads.attachmentId, row.id)),
+    );
 
     // Pipelined chunks (session protocol, orchestrator decision for 0.5.0): a client may announce the next chunk
     // before the previous one is acknowledged, bounded by credit. Announcements must be strictly contiguous; they
@@ -547,10 +554,12 @@ export class SessionUploads {
         }
         await fh?.sync();
         received = current.chunk.offset + current.chunk.size;
-        await services.db
-          .update(sessionUploads)
-          .set({ receivedBytes: received, updatedAt: services.clock() })
-          .where(eq(sessionUploads.attachmentId, row.id));
+        await dbWrite(services.db, (w) =>
+          w
+            .update(sessionUploads)
+            .set({ receivedBytes: received, updatedAt: services.clock() })
+            .where(eq(sessionUploads.attachmentId, row.id)),
+        );
         await ctx.send({ t: 'chunk_ack', stream: stream.id, index: current.chunk.index, received });
       }
     };
@@ -654,7 +663,9 @@ export class SessionUploads {
     if (!principal.account) throw notFound('Upload');
     const services = this.services;
     const done = async () => {
-      await services.db.delete(sessionUploads).where(eq(sessionUploads.attachmentId, attachmentId));
+      await dbWrite(services.db, (w) =>
+        w.delete(sessionUploads).where(eq(sessionUploads.attachmentId, attachmentId)),
+      );
       await rm(this.partialPath(attachmentId), { force: true });
     };
     try {

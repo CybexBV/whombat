@@ -13,6 +13,7 @@
 import type { UpdateFacts } from '@whombat/control-contracts/local';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { burrows, needsYouSnoozes, runtimeReleases, updateNotes } from '../db/schema/index';
+import { dbWrite } from '../db/writes';
 import { thePerson } from '../domain/the-person';
 import { agentRuntimeOf, loadAgentRow, type PrincipalRow } from '../read/principals';
 import { providerReadiness } from '../runtime/readiness';
@@ -61,10 +62,9 @@ async function keepRuns(services: Services, releaseId: string, now: ReturnType<t
   if (!row) return now;
   const merged = mergedRuns(row.runs, now);
   if (!sameRuns(row.runs, merged))
-    await services.db
-      .update(runtimeReleases)
-      .set({ runs: merged })
-      .where(eq(runtimeReleases.releaseId, releaseId));
+    await dbWrite(services.db, (w) =>
+      w.update(runtimeReleases).set({ runs: merged }).where(eq(runtimeReleases.releaseId, releaseId)),
+    );
   return merged;
 }
 

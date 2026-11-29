@@ -6,6 +6,7 @@
 import { firesBetween, type ScheduleContext, type ScheduleSpec } from '@whombat/core';
 import { and, asc, eq, gt, inArray, isNotNull, lte, sql } from 'drizzle-orm';
 import { automationRunSteps, automationRuns, automations, automationVersions } from '../../db/schema/index';
+import { dbWrite } from '../../db/writes';
 import type { Services } from '../../services';
 import { cancelRunDispatches } from '../commands';
 import { createRun, runsToday } from '../runs';
@@ -117,11 +118,14 @@ export class Schedules {
         if (!a.nextFireAt || now < anchor) continue;
         const next = scheduleNext(v.definition, now, anchor);
         if (!next || next >= a.nextFireAt) continue;
-        const updated = await this.services.db
-          .update(automations)
-          .set({ nextFireAt: next })
-          .where(and(eq(automations.id, a.id), eq(automations.nextFireAt, a.nextFireAt)))
-          .returning({ id: automations.id });
+        const was = a.nextFireAt;
+        const updated = await dbWrite(this.services.db, (w) =>
+          w
+            .update(automations)
+            .set({ nextFireAt: next })
+            .where(and(eq(automations.id, a.id), eq(automations.nextFireAt, was)))
+            .returning({ id: automations.id }),
+        );
         if (updated.length) {
           moved++;
           this.services.log.warn(

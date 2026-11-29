@@ -9,6 +9,7 @@
 import { FEEDBACK_ACK_MAX, type FeedbackDrop } from '@whombat/control-contracts/device';
 import { and, eq, lt, sql } from 'drizzle-orm';
 import { feedbackDropExpired, feedbackDropOutcomes } from '../../db/schema/index';
+import { dbWrite } from '../../db/writes';
 import type { ManagerPort } from '../../managed/ports';
 import type { Services } from '../../services';
 import type { DropKeys } from './keys';
@@ -85,10 +86,12 @@ async function write(
   values: { outcome: Final | 'pending'; code: string | null; attempts: number; integrationId: string | null },
 ): Promise<void> {
   const at = services.clock();
-  await services.db
-    .insert(feedbackDropOutcomes)
-    .values({ dropId: drop.dropId, siteId: drop.site, at, ...values })
-    .onConflictDoUpdate({ target: feedbackDropOutcomes.dropId, set: { at, ...values } });
+  await dbWrite(services.db, (w) =>
+    w
+      .insert(feedbackDropOutcomes)
+      .values({ dropId: drop.dropId, siteId: drop.site, at, ...values })
+      .onConflictDoUpdate({ target: feedbackDropOutcomes.dropId, set: { at, ...values } }),
+  );
 }
 
 /** UTC day of `at`, `YYYY-MM-DD`. */
@@ -109,13 +112,15 @@ export async function pullOnce(
   const now = services.clock();
   for (const e of answer.expired) {
     if (e.count <= 0) continue;
-    await services.db
-      .insert(feedbackDropExpired)
-      .values({ siteId: e.site, day: dayOf(now), count: e.count })
-      .onConflictDoUpdate({
-        target: [feedbackDropExpired.siteId, feedbackDropExpired.day],
-        set: { count: sql`${feedbackDropExpired.count} + ${e.count}` },
-      });
+    await dbWrite(services.db, (w) =>
+      w
+        .insert(feedbackDropExpired)
+        .values({ siteId: e.site, day: dayOf(now), count: e.count })
+        .onConflictDoUpdate({
+          target: [feedbackDropExpired.siteId, feedbackDropExpired.day],
+          set: { count: sql`${feedbackDropExpired.count} + ${e.count}` },
+        }),
+    );
     services.log.warn({ site: e.site, count: e.count }, 'feedback drop: reports expired in the cloud unread');
   }
   const summary: PullSummary = {
@@ -160,6 +165,10 @@ export async function pullOnce(
 /** Outcomes and expiry counts older than 8 days go (FD-24). */
 export async function sweepOutcomes(services: Services): Promise<void> {
   const cutoff = new Date(services.clock().getTime() - OUTCOME_RETENTION_MS);
-  await services.db.delete(feedbackDropOutcomes).where(lt(feedbackDropOutcomes.at, cutoff));
-  await services.db.delete(feedbackDropExpired).where(and(lt(feedbackDropExpired.day, dayOf(cutoff))));
+  await dbWrite(services.db, (w) =>
+    w.delete(feedbackDropOutcomes).where(lt(feedbackDropOutcomes.at, cutoff)),
+  );
+  await dbWrite(services.db, (w) =>
+    w.delete(feedbackDropExpired).where(and(lt(feedbackDropExpired.day, dayOf(cutoff)))),
+  );
 }

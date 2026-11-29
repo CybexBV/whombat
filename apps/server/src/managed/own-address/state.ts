@@ -33,6 +33,7 @@ import type { RelayDoorClass } from '@whombat/protocol/relay';
 import type { OwnAddressSummary } from '@whombat/protocol/session';
 import { and, eq, gt, isNull } from 'drizzle-orm';
 import { applianceState, ownAddressCerts, ownAddressForeign } from '../../db/schema/index';
+import { dbWrite } from '../../db/writes';
 import type { Services } from '../../services';
 import { ManagerCallError, type ManagerPort } from '../ports';
 import { ClaimLink } from './claim-link';
@@ -229,7 +230,9 @@ export class OwnAddressService {
   }
 
   private async load(): Promise<void> {
-    await this.services.db.insert(applianceState).values({ id: STATE_ID }).onConflictDoNothing();
+    await dbWrite(this.services.db, (w) =>
+      w.insert(applianceState).values({ id: STATE_ID }).onConflictDoNothing(),
+    );
     const [row] = await this.services.db
       .select({ reach: applianceState.ownAddressReach, routeOff: applianceState.sharedRouteOff })
       .from(applianceState)
@@ -410,17 +413,19 @@ export class OwnAddressService {
     certs: readonly { serial: string; spkiSha256: string; notBefore: string; notAfter: string }[],
   ): Promise<void> {
     if (!certs.length) return;
-    await this.services.db
-      .insert(ownAddressCerts)
-      .values(
-        certs.map((c) => ({
-          serial: c.serial,
-          spkiSha256: c.spkiSha256,
-          notBefore: new Date(c.notBefore),
-          notAfter: new Date(c.notAfter),
-        })),
-      )
-      .onConflictDoNothing();
+    await dbWrite(this.services.db, (w) =>
+      w
+        .insert(ownAddressCerts)
+        .values(
+          certs.map((c) => ({
+            serial: c.serial,
+            spkiSha256: c.spkiSha256,
+            notBefore: new Date(c.notBefore),
+            notAfter: new Date(c.notAfter),
+          })),
+        )
+        .onConflictDoNothing(),
+    );
   }
 
   /* The certificate watch ---------------------------------------------------------------------------------------- */
@@ -449,18 +454,20 @@ export class OwnAddressService {
     const fresh = found.filter((f) => !known.has(f.spkiSha256));
     if (!fresh.length) return;
     const at = this.now();
-    await this.services.db
-      .insert(ownAddressForeign)
-      .values(
-        fresh.map((f) => ({
-          spkiSha256: f.spkiSha256,
-          names: f.names,
-          notBefore: new Date(f.notBefore),
-          notAfter: new Date(f.notAfter),
-          firstSeenAt: at,
-        })),
-      )
-      .onConflictDoNothing();
+    await dbWrite(this.services.db, (w) =>
+      w
+        .insert(ownAddressForeign)
+        .values(
+          fresh.map((f) => ({
+            spkiSha256: f.spkiSha256,
+            names: f.names,
+            notBefore: new Date(f.notBefore),
+            notAfter: new Date(f.notAfter),
+            firstSeenAt: at,
+          })),
+        )
+        .onConflictDoNothing(),
+    );
     this.foreign.push(...fresh.map((f) => ({ ...f, firstSeenAt: at.toISOString() })));
     this.services.log.warn({ count: fresh.length }, 'own address: a certificate this Whombat didn’t ask for');
     this.onForeign?.(fresh);
@@ -622,10 +629,12 @@ export class OwnAddressService {
 
   /** The owner's switch (`ownAddress.reach.set`): kept, declared to the relay, and the screen names another way in. */
   async setReach(on: boolean): Promise<void> {
-    await this.services.db
-      .update(applianceState)
-      .set({ ownAddressReach: on, updatedAt: this.now() })
-      .where(eq(applianceState.id, STATE_ID));
+    await dbWrite(this.services.db, (w) =>
+      w
+        .update(applianceState)
+        .set({ ownAddressReach: on, updatedAt: this.now() })
+        .where(eq(applianceState.id, STATE_ID)),
+    );
     this.reach = on;
     this.changed();
     this.onReady?.();

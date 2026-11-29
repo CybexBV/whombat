@@ -19,6 +19,7 @@ import {
   councilMembers,
   councils,
 } from '../db/schema/index';
+import { dbWrite } from '../db/writes';
 import { loadPrincipalRow, shortName } from '../read/principals';
 import type { Services } from '../services';
 import { readLastAnswer } from '../t3code/answer';
@@ -666,10 +667,12 @@ export async function threadOver(
 /** T3 Code answered the stop: bookkeeping, nobody's change. */
 async function stopsDone(services: Services, memberIds: readonly string[]): Promise<void> {
   if (!memberIds.length) return;
-  await services.db
-    .update(councilMembers)
-    .set({ stopPending: false, stopTries: 0, stopNextAt: null })
-    .where(inArray(councilMembers.id, [...memberIds]));
+  await dbWrite(services.db, (w) =>
+    w
+      .update(councilMembers)
+      .set({ stopPending: false, stopTries: 0, stopNextAt: null })
+      .where(inArray(councilMembers.id, [...memberIds])),
+  );
 }
 
 /** The first retry waits a pass; each one after twice as long, up to a quarter of an hour. */
@@ -678,10 +681,16 @@ const STOP_RETRY_MAX_MS = 15 * 60_000;
 
 async function stopLater(services: Services, memberId: string, tries: number): Promise<void> {
   const wait = Math.min(STOP_RETRY_MS * 2 ** Math.min(tries, 10), STOP_RETRY_MAX_MS);
-  await services.db
-    .update(councilMembers)
-    .set({ stopPending: true, stopTries: tries + 1, stopNextAt: new Date(services.clock().getTime() + wait) })
-    .where(eq(councilMembers.id, memberId));
+  await dbWrite(services.db, (w) =>
+    w
+      .update(councilMembers)
+      .set({
+        stopPending: true,
+        stopTries: tries + 1,
+        stopNextAt: new Date(services.clock().getTime() + wait),
+      })
+      .where(eq(councilMembers.id, memberId)),
+  );
 }
 
 /** The person's Stop: the council ends, then its threads that still work stop. */

@@ -43,6 +43,7 @@ import { eq } from 'drizzle-orm';
 import * as Y from 'yjs';
 import { deadCredentials, isDead } from '../auth/credentials';
 import { canvases, dispatches } from '../db/schema/index';
+import { dbWrite } from '../db/writes';
 import { indexCanvas } from '../domain/search-index';
 import { loadGrants, loadPrincipalRow, type PrincipalRow } from '../read/principals';
 import { loadPlan } from '../read/work';
@@ -471,15 +472,17 @@ export class CollabService {
    * the change it mirrors — and applies it to the live document.
    */
   private async storeDerived(row: CanvasRow, update: Uint8Array, markdown: string): Promise<void> {
-    await this.services.db.transaction(async (tx) => {
-      await insertCanvasUpdate(tx, {
-        canvasId: row.id,
-        update,
-        authorId: null,
-        createdAt: this.services.clock(),
-      });
-      await tx.update(canvases).set({ markdown }).where(eq(canvases.id, row.id));
-    });
+    await dbWrite(this.services.db, (w) =>
+      w.transaction(async (tx) => {
+        await insertCanvasUpdate(tx, {
+          canvasId: row.id,
+          update,
+          authorId: null,
+          createdAt: this.services.clock(),
+        });
+        await tx.update(canvases).set({ markdown }).where(eq(canvases.id, row.id));
+      }),
+    );
     await this.applyStored(row.id, update);
   }
 

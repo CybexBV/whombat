@@ -5,6 +5,7 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { devices, liveActivities, principals } from '../db/schema/index';
+import { dbWrite } from '../db/writes';
 import type { PushDevice } from './types';
 
 type DeviceRow = typeof devices.$inferSelect;
@@ -101,7 +102,7 @@ export async function devicesForActivity(
 
 /** Deletes a device the push service reports as gone. Safe to call for an id that no longer exists. */
 export async function pruneDevice(db: Db, deviceId: string): Promise<void> {
-  await db.delete(devices).where(eq(devices.id, deviceId));
+  await dbWrite(db, (w) => w.delete(devices).where(eq(devices.id, deviceId)));
 }
 
 /**
@@ -113,20 +114,24 @@ export async function prunePushTarget(db: Db, target: PushDevice): Promise<void>
   const activity = target.liveActivity;
   if (!activity) return pruneDevice(db, target.id);
   if (target.apnsPushToStart) {
-    await db
-      .update(devices)
-      .set({ liveActivityToken: null })
-      .where(and(eq(devices.id, target.id), eq(devices.liveActivityToken, target.token)));
+    await dbWrite(db, (w) =>
+      w
+        .update(devices)
+        .set({ liveActivityToken: null })
+        .where(and(eq(devices.id, target.id), eq(devices.liveActivityToken, target.token))),
+    );
     return;
   }
-  await db
-    .delete(liveActivities)
-    .where(
-      and(
-        eq(liveActivities.deviceId, target.id),
-        eq(liveActivities.kind, activity.kind),
-        eq(liveActivities.refId, activity.refId),
-        eq(liveActivities.pushToken, target.token),
+  await dbWrite(db, (w) =>
+    w
+      .delete(liveActivities)
+      .where(
+        and(
+          eq(liveActivities.deviceId, target.id),
+          eq(liveActivities.kind, activity.kind),
+          eq(liveActivities.refId, activity.refId),
+          eq(liveActivities.pushToken, target.token),
+        ),
       ),
-    );
+  );
 }
