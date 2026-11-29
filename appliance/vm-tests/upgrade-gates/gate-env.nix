@@ -22,7 +22,7 @@
 #
 # Only options every gated release has may be set here: the module is evaluated with each release's own option
 # declarations, and the manager's configuration refuses unknown keys. Every gated release has update channels (the
-# gates say so otherwise, ./default.nix); an option only newer releases have is set where it exists (`options`).
+# gates say so otherwise, ./default.nix); an option only some releases have is set where it exists (`options`).
 {
   lib,
   modulesPath,
@@ -42,6 +42,11 @@ in
     # this the manager takes production's from the image's environment list and refuses the test repository's root.
     (lib.optionalAttrs (options.whombat ? environments) {
       whombat.environments = lib.mkForce { };
+    })
+    # Releases that still have a licence pin production's key set, and their image refuses a production key set in a
+    # development image: the gate box pins none (the licence is inert, so nothing on the box needs one).
+    (lib.optionalAttrs (options.whombat ? licence) {
+      whombat.licence.keys = lib.mkForce null;
     })
     {
       whombat.environment = lib.mkForce "dev";
