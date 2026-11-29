@@ -4,7 +4,7 @@
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { FEATURE_CARD_TEXT } from '@whombat/client';
+import { featureCardText } from '@whombat/client';
 import { FEATURE_REQUEST_WORDS } from '@whombat/core';
 import { burrow } from '@whombat/fixtures';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -44,7 +44,7 @@ describe('a feature request’s card in Chat', () => {
     expect(within(fr).getByRole('heading', { name: WAITING })).toBeTruthy();
     expect(within(fr).getByText('Value 7 of 10')).toBeTruthy();
     expect(within(fr).getByText('From HollowMere College · Acme Desk dev #21')).toBeTruthy();
-    const fold = within(fr).getByRole('button', { name: FEATURE_CARD_TEXT.reads });
+    const fold = within(fr).getByRole('button', { name: featureCardText().reads });
     const reads = document.getElementById(fold.getAttribute('aria-controls') ?? '') as HTMLElement;
     expect(fold.getAttribute('aria-expanded')).toBe('false');
     expect(reads.hidden).toBe(true);
@@ -59,7 +59,7 @@ describe('a feature request’s card in Chat', () => {
       within(fr)
         .getAllByRole('button')
         .map((b) => b.textContent),
-    ).toEqual([FEATURE_CARD_TEXT.reads, W.approve, W.build, W.decline, W.ask]);
+    ).toEqual([featureCardText().reads, W.approve, W.build, W.decline, W.ask]);
     expect(within(fr).getByText(W.askAgent('Neo'))).toBeTruthy();
   });
 

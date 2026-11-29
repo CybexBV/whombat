@@ -42,7 +42,6 @@ export function settingsCopy(locale?: string) {
     pickHint: t('data.serviceSettings.pickHint'),
   } as const;
 }
-export const SETTINGS_COPY = settingsCopy();
 
 /** How a row looks on the right. */
 export type SettingRowLook = 'switch' | 'choose' | 'elsewhere' | 'value';

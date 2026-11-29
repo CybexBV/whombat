@@ -52,7 +52,6 @@ export function settleCopy(locale?: string) {
     openAgainHint: t('data.settle.openAgainHint'),
   } as const;
 }
-export const SETTLE_COPY = settleCopy();
 
 /** The quiet days a settle by itself is told in when the person's choice is Never now (the default's). */
 export const QUIET_DAYS_ON = 3;

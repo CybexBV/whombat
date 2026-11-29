@@ -213,7 +213,6 @@ export function vaultRemoveCopy(locale?: string) {
     removed: (name: string) => t('vault.vaultRemoveCopy.removed', { name }),
   } as const;
 }
-export const VAULT_REMOVE_COPY = vaultRemoveCopy();
 
 export interface VaultToolRow {
   name: string;
@@ -378,7 +377,6 @@ export interface VaultSshModel {
 export function vaultSshOnWeb(locale?: string): string {
   return vaultSshCopy(locale).sshOnWeb;
 }
-export const VAULT_SSH_ON_WEB = vaultSshOnWeb();
 
 export function vaultServerRow(
   server: VaultEntryDetail['servers'][number],

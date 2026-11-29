@@ -66,7 +66,6 @@ export function vaultFormText(locale?: string) {
     sshOnWeb: t('vaultForm.vaultFormText.sshOnWeb'),
   } as const;
 }
-export const VAULT_FORM_TEXT = vaultFormText();
 
 /** The sign-in choices of each template: an API never signs in with nothing (VT-03). */
 export const TEMPLATE_AUTHS: Record<PhoneVaultTemplate, VaultAuthType[]> = {

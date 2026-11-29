@@ -1,6 +1,6 @@
 import type { LookPlanView, LookResearch } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { handingResearch, LOOK_PLAN_WORDS, lookPlanCardView, researchPlanView } from './lookPlan';
+import { handingResearch, lookPlanCardView, researchPlanView, lookPlanWords } from './lookPlan';
 
 const at = '2026-10-30T09:00:00.000Z';
 const steps = ['Add the 6 machines to a nightly backup at 02:00, keeping a week', 'Restart nginx'];
@@ -40,7 +40,7 @@ describe('the assistant’s plan for a thing (handle-it.md)', () => {
     expect(lookPlanCardView(card({ state: 'doing' }))).toMatchObject({
       busy: true,
       goAhead: null,
-      text: LOOK_PLAN_WORDS.doing,
+      text: lookPlanWords().doing,
     });
     const done = lookPlanCardView(card({ state: 'done', title: 'pve-01 is backed up' }));
     expect(done).toMatchObject({

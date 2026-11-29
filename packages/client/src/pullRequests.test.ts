@@ -3,11 +3,11 @@ import { ApiError } from './http/errors';
 import {
   changeStarts,
   gutterDigits,
-  MERGE_BLOCK_HINTS,
   mergeButton,
   mergeErrorText,
   mergeOutcomeText,
   neighbours,
+  mergeBlockHints,
 } from './pullRequests';
 
 const pr = (state: 'open' | 'merged' | 'closed') => ({ state }) as never;
@@ -23,7 +23,7 @@ describe('Merge into main on the web and the phone (AP-712)', () => {
     expect(mergeButton({ pr: pr('open'), mergeBlock: 'review' })).toMatchObject({
       canMerge: false,
       look: 'blocked',
-      hint: MERGE_BLOCK_HINTS.review,
+      hint: mergeBlockHints().review,
     });
     expect(mergeButton({ pr: pr('merged'), mergeBlock: 'not_open' })).toMatchObject({
       label: 'Merged into main',

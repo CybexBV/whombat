@@ -51,9 +51,6 @@ export function promptWords(locale?: string | null) {
   };
 }
 
-/** The prompts' words, in English. */
-export const PROMPT_WORDS = promptWords();
-
 /** A title as `/` matches it: lower case, words joined by dashes (“Find what’s broken” → `find-whats-broken`). */
 export function promptSlug(title: string): string {
   return title

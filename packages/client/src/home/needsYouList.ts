@@ -116,8 +116,6 @@ export function needsYouWords(locale?: string | null) {
   };
 }
 
-export const NEEDS_YOU_WORDS = needsYouWords();
-
 /** A group's heading, with the assistant's name. */
 export function needsYouGroupLabel(
   group: InboxGroup,

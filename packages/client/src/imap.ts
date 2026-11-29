@@ -196,8 +196,6 @@ export function imapCopy(locale?: string | null) {
   return words(locale);
 }
 
-export const IMAP_COPY = imapCopy();
-
 /** The toast after connecting: “Email connected: mara@fastmail.com.” */
 export function imapConnectedText(email: string, locale?: string | null): string {
   return interpolate(words(locale).connectedText, { email });

@@ -33,7 +33,6 @@ export function activityStatusLabels(locale?: string): Record<ActivityStatus, st
 export function activityTruncatedText(locale?: string): string {
   return mobileTranslator(locale).t('data.activity.truncated');
 }
-export const ACTIVITY_TRUNCATED_TEXT = activityTruncatedText();
 
 export interface ActivityRowView {
   id: string;

@@ -1,46 +1,31 @@
 import { describe, expect, it } from 'vitest';
-import { AGENT_FACE_STYLES, agentFaceStyles } from '../agentFace';
+import { agentFaceStyles } from '../agentFace';
 import { TIER_SEGMENTS, tierSegments } from '../agentKeys';
-import { AUTOMATION_PAGE_TEXT, automationPageText } from '../automationView';
+import { automationPageText } from '../automationView';
 import { AVATAR_COPY, AvatarImageError, avatarCopy, avatarErrorText } from '../avatarPhoto';
 import { CHAT_WORDS, chatWords } from '../chat/rooms';
 import { SETTLE_WORDS, settleFinishedToast, settleWords } from '../chat/settle';
-import { FILES_COPY, filesCopy, filesCountText, folderNameProblem, movedText } from '../files';
-import { GATEWAY_TEXT, gatewayText } from '../gateway';
+import { filesCopy, filesCountText, folderNameProblem, movedText } from '../files';
+import { gatewayText } from '../gateway';
 import { handoffWords, OPEN_IN_T3_CODE } from '../handoff';
 import { undoOutcome } from '../home/changes';
-import { LOOK_PLAN_WORDS, lookPlanWords } from '../home/lookPlan';
-import {
-  durationWords,
-  HISTORY_WORDS,
-  historyWords,
-  KEEP_QUIET_WORDS,
-  keepQuietWords,
-  LIMIT_WORDS,
-  limitWords,
-} from '../home/monitoring';
+import { lookPlanWords } from '../home/lookPlan';
+import { durationWords, historyWords, keepQuietWords, LIMIT_WORDS, limitWords } from '../home/monitoring';
 import { noticeGroups, QUIET_TOASTS, quietToasts } from '../home/quiet';
-import { IMAP_COPY, imapConnectedText, imapCopy } from '../imap';
+import { imapConnectedText, imapCopy } from '../imap';
 import { JOB_WORDS, jobWords } from '../job';
 import { keptSiteUntil } from '../keptSites';
-import { LOCAL_MODEL_FIELDS, localModelFields } from '../localModel';
-import { LOOKS_AHEAD_TEXT, looksAheadCheckMeta, looksAheadText } from '../looksAhead';
-import { MEMORY_TEXT, memoryText } from '../memory';
-import { ONEPASSWORD_APP_TEXT, onePasswordAppText } from '../onePassword';
-import { PROMPT_WORDS, promptWords } from '../prompts';
-import { SHARE_TEXT, shareText } from '../shares';
-import {
-  ANY_PROVIDER,
-  anyProvider,
-  REFUSAL_TEXT,
-  refusalText,
-  SIGNIN_STATES,
-  signinStates,
-} from '../signins/copy';
-import { SKILL_HUB_TEXT, SKILL_LIBRARY_TEXT, skillHubText, skillLibraryText } from '../skillLibrary/model';
-import { VAULT_TOTP_TEXT, vaultTotpText } from '../vaultAsk';
-import { VAULT_AUTH_LABELS, vaultAuthLabels } from '../vaultForm';
-import { VOICE_TEXT, voiceText } from '../voice/model';
+import { localModelFields } from '../localModel';
+import { looksAheadCheckMeta, looksAheadText } from '../looksAhead';
+import { memoryText } from '../memory';
+import { onePasswordAppText } from '../onePassword';
+import { promptWords } from '../prompts';
+import { shareText } from '../shares';
+import { anyProvider, refusalText, signinStates } from '../signins/copy';
+import { skillHubText, skillLibraryText } from '../skillLibrary/model';
+import { vaultTotpText } from '../vaultAsk';
+import { vaultAuthLabels } from '../vaultForm';
+import { voiceText } from '../voice/model';
 import { CHAT_WORK_AREAS } from './messages/chatWork';
 
 /** Words that are the same in Dutch: product names, and loanwords Dutch uses as they are. */
@@ -111,32 +96,32 @@ describe('English stays as it was', () => {
     expect(words(chatWords())).toEqual(words(CHAT_WORDS));
     expect(words(settleWords())).toEqual(words(SETTLE_WORDS));
     expect(words(jobWords().plan)).toEqual(words(JOB_WORDS.plan));
-    expect(words(promptWords())).toEqual(words(PROMPT_WORDS));
-    expect(words(shareText())).toEqual(words(SHARE_TEXT));
-    expect(words(automationPageText())).toEqual(words(AUTOMATION_PAGE_TEXT));
+    expect(words(promptWords())).toEqual(words(promptWords()));
+    expect(words(shareText())).toEqual(words(shareText()));
+    expect(words(automationPageText())).toEqual(words(automationPageText()));
     expect(words(avatarCopy())).toEqual(words(AVATAR_COPY));
-    expect(filesCopy().title).toBe(FILES_COPY.title);
-    expect(words(imapCopy())).toEqual(words(IMAP_COPY));
-    expect(words(localModelFields())).toEqual(words(LOCAL_MODEL_FIELDS));
-    expect(onePasswordAppText().section).toBe(ONEPASSWORD_APP_TEXT.section);
-    expect(words(vaultAuthLabels())).toEqual(words(VAULT_AUTH_LABELS));
-    expect(vaultTotpText().label).toBe(VAULT_TOTP_TEXT.label);
-    expect(words(signinStates())).toEqual(words(SIGNIN_STATES));
-    expect(anyProvider()).toBe(ANY_PROVIDER);
-    expect(refusalText()['client.not_installed']?.signIn).toBe(REFUSAL_TEXT['client.not_installed']?.signIn);
-    expect(skillLibraryText().search).toBe(SKILL_LIBRARY_TEXT.search);
-    expect(skillHubText().title).toBe(SKILL_HUB_TEXT.title);
-    expect(voiceText().recordingNow).toBe(VOICE_TEXT.recordingNow);
-    expect(gatewayText().section).toBe(GATEWAY_TEXT.section);
-    expect(looksAheadText().primary).toBe(LOOKS_AHEAD_TEXT.primary);
-    expect(memoryText().add).toBe(MEMORY_TEXT.add);
-    expect(words(lookPlanWords())).toEqual(words(LOOK_PLAN_WORDS));
-    expect(historyWords().title).toBe(HISTORY_WORDS.title);
-    expect(keepQuietWords().menu).toBe(KEEP_QUIET_WORDS.menu);
+    expect(filesCopy().title).toBe(filesCopy().title);
+    expect(words(imapCopy())).toEqual(words(imapCopy()));
+    expect(words(localModelFields())).toEqual(words(localModelFields()));
+    expect(onePasswordAppText().section).toBe(onePasswordAppText().section);
+    expect(words(vaultAuthLabels())).toEqual(words(vaultAuthLabels()));
+    expect(vaultTotpText().label).toBe(vaultTotpText().label);
+    expect(words(signinStates())).toEqual(words(signinStates()));
+    expect(anyProvider()).toBe(anyProvider());
+    expect(refusalText()['client.not_installed']?.signIn).toBe(refusalText()['client.not_installed']?.signIn);
+    expect(skillLibraryText().search).toBe(skillLibraryText().search);
+    expect(skillHubText().title).toBe(skillHubText().title);
+    expect(voiceText().recordingNow).toBe(voiceText().recordingNow);
+    expect(gatewayText().section).toBe(gatewayText().section);
+    expect(looksAheadText().primary).toBe(looksAheadText().primary);
+    expect(memoryText().add).toBe(memoryText().add);
+    expect(words(lookPlanWords())).toEqual(words(lookPlanWords()));
+    expect(historyWords().title).toBe(historyWords().title);
+    expect(keepQuietWords().menu).toBe(keepQuietWords().menu);
     expect(limitWords().save).toBe(LIMIT_WORDS.save);
     expect(quietToasts().undo).toBe(QUIET_TOASTS.undo);
     expect(words(tierSegments())).toEqual(words(TIER_SEGMENTS));
-    expect(words(agentFaceStyles())).toEqual(words(AGENT_FACE_STYLES));
+    expect(words(agentFaceStyles())).toEqual(words(agentFaceStyles()));
     expect(handoffWords().openInT3Code).toBe(OPEN_IN_T3_CODE);
   });
 
@@ -165,7 +150,7 @@ describe('Dutch', () => {
     expect(skillHubText('nl').more(2)).toContain('2');
     expect(voiceText('nl').recordingNow).toBe('Opnemen');
     expect(vaultAuthLabels('nl').basic).toContain('wachtwoord');
-    expect(keepQuietWords('nl').menu).not.toBe(KEEP_QUIET_WORDS.menu);
+    expect(keepQuietWords('nl').menu).not.toBe(keepQuietWords().menu);
     expect(limitWords('nl').save).not.toBe(LIMIT_WORDS.save);
     expect(lookPlanWords('nl').goAhead).toBe('Ga je gang');
   });

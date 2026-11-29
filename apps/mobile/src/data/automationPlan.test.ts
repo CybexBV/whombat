@@ -14,13 +14,13 @@ import { DM_DUSTY_MESSAGES } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 import { worldContext } from '../test/world';
 import {
-  AUTOMATION_PLAN_TEXT,
   newestSample,
   planCardView,
   planDisplay,
   planSettledLine,
   runNowBody,
   tryItLabel,
+  automationPlanText,
 } from './automationPlan';
 import { cardSummary, chatItems, settledLine } from './messages';
 
@@ -81,8 +81,8 @@ describe('a plan for an automation on the phone', () => {
     const view = planCardView(plan(), 'Dusty');
     expect(view.status).toBe('NEW AUTOMATION · WAITING FOR YOU');
     expect(view).toMatchObject({ waiting: true, tone: 'warn', change: false, tryIt: 'sample' });
-    expect(view.accept).toBe(AUTOMATION_PLAN_TEXT.accept.new);
-    expect(view.decline).toBe(AUTOMATION_PLAN_TEXT.decline.new);
+    expect(view.accept).toBe(automationPlanText().accept.new);
+    expect(view.decline).toBe(automationPlanText().decline.new);
     expect(view.sections.map((s) => s.label)).toEqual(['WHEN', 'DUSTY', 'ASKS YOU', 'POSTS', 'LIMIT']);
     expect(view.sections[0]?.lines[0]).toMatchObject({
       text: 'A new issue on LumioHQ/fusebox',
@@ -114,9 +114,9 @@ describe('a plan for an automation on the phone', () => {
       ['\u2212', 'bad'],
       ['~', 'mut'],
     ]);
-    expect(view.changes[1]?.accessibilityLabel).toContain(AUTOMATION_PLAN_TEXT.changeWords.removed);
-    expect(view.accept).toBe(AUTOMATION_PLAN_TEXT.accept.change);
-    expect(view.decline).toBe(AUTOMATION_PLAN_TEXT.decline.change);
+    expect(view.changes[1]?.accessibilityLabel).toContain(automationPlanText().changeWords.removed);
+    expect(view.accept).toBe(automationPlanText().accept.change);
+    expect(view.decline).toBe(automationPlanText().decline.change);
   });
 
   it('is a chat item of its own, the card while it waits', () => {
@@ -153,7 +153,7 @@ describe('a plan for an automation on the phone', () => {
     const line = (state: AutomationPlanView['state']) =>
       settledLine(card(plan({ state })), ctx, base.authorId);
     expect(line('declined')).toEqual({ lead: 'Not now: “New Fusebox issues”', detail: null, tone: 'mut' });
-    expect(line('replaced')).toEqual({ lead: AUTOMATION_PLAN_TEXT.replaced, detail: null, tone: 'mut' });
+    expect(line('replaced')).toEqual({ lead: automationPlanText().replaced, detail: null, tone: 'mut' });
     expect(line('gone')).toEqual({ lead: '“New Fusebox issues” was deleted', detail: null, tone: 'mut' });
     expect(line('waiting')).toBeNull();
     expect(settledLine(card(null), ctx, base.authorId)).toBeNull();
@@ -206,10 +206,10 @@ describe('Try it', () => {
   };
 
   it('names the newest issue, else runs once now', () => {
-    expect(tryItLabel('sample', [issue])).toBe(AUTOMATION_PLAN_TEXT.tryOn(12));
-    expect(tryItLabel('sample', [])).toBe(AUTOMATION_PLAN_TEXT.tryNow);
-    expect(tryItLabel('sample', undefined)).toBe(AUTOMATION_PLAN_TEXT.tryIt);
-    expect(tryItLabel('now', [issue])).toBe(AUTOMATION_PLAN_TEXT.tryNow);
+    expect(tryItLabel('sample', [issue])).toBe(automationPlanText().tryOn(12));
+    expect(tryItLabel('sample', [])).toBe(automationPlanText().tryNow);
+    expect(tryItLabel('sample', undefined)).toBe(automationPlanText().tryIt);
+    expect(tryItLabel('now', [issue])).toBe(automationPlanText().tryNow);
     expect(newestSample([issue, report])).toBe(issue);
     expect(newestSample(undefined)).toBeNull();
   });
@@ -219,6 +219,6 @@ describe('Try it', () => {
     expect(runNowBody(true, report)).toEqual({ test: true, sample: { reportId: 'trp_31' } });
     expect(runNowBody(true, null)).toEqual({ test: true });
     expect(runNowBody(false, issue)).toEqual({ test: false });
-    expect(AUTOMATION_PLAN_TEXT.trying('New Fusebox issues', 12)).toContain('#12');
+    expect(automationPlanText().trying('New Fusebox issues', 12)).toContain('#12');
   });
 });

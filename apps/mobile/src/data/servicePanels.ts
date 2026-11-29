@@ -43,7 +43,6 @@ export function serviceCopy(locale?: string) {
     raise: (label: string) => t('data.servicePanels.raise', { label }),
   } as const;
 }
-export const SERVICE_COPY = serviceCopy();
 
 /* Galleries (CT-1004) ---------------------------------------------------------------------------------------------- */
 

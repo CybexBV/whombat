@@ -54,8 +54,6 @@ export function shareText(locale?: string | null) {
   };
 }
 
-export const SHARE_TEXT = shareText();
-
 /** “3 messages and 2 pictures” — what the copy holds, for the sheet's first line. */
 export function shareContents(
   preview: Pick<SharePreview, 'messages' | 'pictures'>,

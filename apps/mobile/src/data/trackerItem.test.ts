@@ -11,11 +11,11 @@ import {
   statusChoices,
   statusDoneText,
   statusProblem,
-  TRACKER_ITEM_TEXT,
   trackerItemErrorText,
   trackerItemModel,
   trackerRequest,
   trackerSend,
+  trackerReportText,
 } from './trackerItem';
 
 const NOW = new Date('2026-10-09T10:00:00.000Z');
@@ -139,7 +139,7 @@ describe('the report on the run page (TA-14)', () => {
     ]);
     expect(m.messages[0]?.accessibilityLabel).toBe('The reporter, 10:05: It happened again on till 4.');
     expect(model().messages).toEqual([]);
-    expect(TRACKER_ITEM_TEXT.noReplies).toBe('No replies yet.');
+    expect(trackerReportText().noReplies).toBe('No replies yet.');
   });
 
   it('says which release fixed it', () => {

@@ -123,7 +123,6 @@ export function automationListText(locale?: string) {
     open: automationWaitingText(locale).open,
   } as const;
 }
-export const AUTOMATION_LIST_TEXT = automationListText();
 
 /** How a mark looks on the automation's page: `plain` reaches a place, `warn` changes code or calls out, `bad` merges. */
 export type AutomationTagTone = 'plain' | 'warn' | 'bad';
@@ -144,7 +143,6 @@ export function automationDeleteText(locale?: string) {
     deleteHint: (name: string) => t('automations.automationDeleteText.deleteHint', { name }),
   } as const;
 }
-export const AUTOMATION_DELETE_TEXT = automationDeleteText();
 
 /**
  * The automation is gone: the `automation.deleted` frame marked it, or the Whombat answers 404 (someone deleted it
@@ -198,7 +196,6 @@ export function runActive(status: AutomationRunStatus): boolean {
 export function technicalDetails(locale?: string): string {
   return mobileTranslator(locale).t('data.automations.technicalDetails');
 }
-export const TECHNICAL_DETAILS = technicalDetails();
 
 /**
  * An agent step's assessment in plain words (contracts 0.67/0.68, CT-323/CT-324; automation-recipes.md AP-1010): its
@@ -285,7 +282,6 @@ export function stepAssessment(step: Pick<AutomationRunStep, 'kind' | 'output'>)
 export function suggestsAChange(locale?: string): string {
   return mobileTranslator(locale).t('data.automations.suggestsAChange');
 }
-export const SUGGESTS_A_CHANGE = suggestsAChange();
 
 /**
  * What a recipe's check decided, in plain words: the server's `story` (contracts 0.68 `recipeConditionStory`, “No:

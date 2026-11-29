@@ -8,12 +8,12 @@ import {
   replaceProblemOf,
   replaceSecretModel,
   setSecretBody,
-  VAULT_FORM_TEXT,
   type VaultForm,
   vaultAddressHint,
   vaultCreateBody,
   vaultFormFields,
   vaultFormProblems,
+  vaultFormText,
 } from './vaultForm';
 
 const form = (
@@ -149,6 +149,6 @@ describe('Replace on the phone', () => {
       message: null,
       fields: { secret: 'That secret is too long.' },
     });
-    expect(replaceProblemOf(new Error('boom'))).toEqual({ message: VAULT_FORM_TEXT.failed, fields: {} });
+    expect(replaceProblemOf(new Error('boom'))).toEqual({ message: vaultFormText().failed, fields: {} });
   });
 });

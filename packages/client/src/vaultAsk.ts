@@ -193,8 +193,6 @@ export function vaultTotpText(locale?: string | null) {
   };
 }
 
-export const VAULT_TOTP_TEXT = vaultTotpText();
-
 /** “Set · added 2 days ago”, or null when none is set. */
 export function vaultTotpLine(
   totp: { set: boolean; setAt: string | null },

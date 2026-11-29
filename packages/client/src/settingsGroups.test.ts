@@ -5,14 +5,14 @@ import {
   agentPartPlace,
   isMovedAdvancedPart,
   MOVED_ADVANCED_PARTS,
-  SETTINGS_GROUP_TEXT,
   SETTINGS_GROUPS,
   youParts,
+  settingsGroupText,
 } from './settingsGroups';
 
 describe('Settings in six groups', () => {
   it('names the groups, the assistant by its name', () => {
-    const names = SETTINGS_GROUP_TEXT.groups('neo');
+    const names = settingsGroupText().groups('neo');
     expect(SETTINGS_GROUPS.map((g) => names[g])).toEqual([
       'You',
       'Neo',
@@ -21,7 +21,7 @@ describe('Settings in six groups', () => {
       'News and weather',
       'Advanced',
     ]);
-    expect(SETTINGS_GROUP_TEXT.agent('neo').may).toBe('What Neo may do');
+    expect(settingsGroupText().agent('neo').may).toBe('What Neo may do');
   });
 
   it('shows Devices and Shared links only on a box', () => {

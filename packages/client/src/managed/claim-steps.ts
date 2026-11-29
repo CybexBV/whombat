@@ -90,8 +90,6 @@ export function connectAiText(locale?: string | null) {
   };
 }
 
-export const CONNECT_AI_TEXT = connectAiText();
-
 /** What the network scan found so far, and whether it is still looking (then ask again: more may come). */
 export interface ClaimFound {
   found: DiscoveredService[];

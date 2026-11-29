@@ -28,8 +28,6 @@ export function anyProvider(locale?: string | null): string {
   );
 }
 
-export const ANY_PROVIDER = anyProvider();
-
 /** Every word of AI setup and sign-in, in a locale (English when none). */
 export function signinText(locale?: string | null) {
   const w = words(locale);
@@ -114,8 +112,6 @@ export function signinStates(locale?: string | null): Record<string, string> {
   return { ...words(locale).states };
 }
 
-export const SIGNIN_STATES: Record<string, string> = signinStates();
-
 /** Turn refusals about the sign-in and the person's words for them, in a locale. `signIn`: signing in fixes it. */
 export function refusalText(
   locale?: string | null,
@@ -130,8 +126,6 @@ export function refusalText(
   };
 }
 
-export const REFUSAL_TEXT = refusalText();
-
 /** What the agent runs on, in the person's words (RUNS ON): their own sign-in, in a locale (English when none). */
 export function sourceText(locale?: string | null) {
   const w = words(locale).source;
@@ -142,8 +136,6 @@ export function sourceText(locale?: string | null) {
     signIn: w.signIn,
   };
 }
-
-export const SOURCE_TEXT = sourceText();
 
 /** `m:ss` until `expiresAt` (0:00 once past). */
 export function timeLeft(expiresAt: string, now: number = Date.now()): string {

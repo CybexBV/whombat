@@ -53,8 +53,6 @@ export function trackerReportText(locale?: string) {
   };
 }
 
-export const TRACKER_ITEM_TEXT = trackerReportText();
-
 /** “In progress”, in the locale; a status this version doesn't know in the tracker's own words (`on_hold` → “On hold”). */
 export function trackerStatusText(status: string, locale?: string): string {
   return (trackerStatusLabels(locale) as Readonly<Record<string, string>>)[status] ?? words(status);

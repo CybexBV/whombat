@@ -132,8 +132,6 @@ export function settingsGroupText(locale?: string | null) {
   };
 }
 
-export const SETTINGS_GROUP_TEXT = settingsGroupText();
-
 /**
  * The Settings home (the final design, docs/decisions/final-settings-vault-files-usage.md; settings-phone-link.md):
  * **Often used** first — Notifications, Phone app and Theme — then the groups in this order everywhere: You, the

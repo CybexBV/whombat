@@ -77,8 +77,6 @@ export function filesCopy(locale?: string | null) {
   };
 }
 
-export const FILES_COPY = filesCopy();
-
 /** “1 file”, “12 files”. */
 export function filesCountText(count: number, locale?: string | null): string {
   return words(locale).count(count);

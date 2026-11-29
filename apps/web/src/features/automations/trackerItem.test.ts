@@ -1,4 +1,4 @@
-import { DECISION_WAITING } from '@whombat/client';
+import { decisionWaiting } from '@whombat/client';
 import { type TrackerFixView, type TrackerItemView, UNKNOWN_TRACKER_WORDS } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { stepOutcome } from './AutomationRunScreen';
@@ -285,7 +285,7 @@ describe('a feature request put to the person (3.12)', () => {
       inputSummary: 'Asked you about feature request #21',
     });
     expect(said?.startsWith('Asked you about feature request #21.')).toBe(true);
-    expect(said?.endsWith(DECISION_WAITING)).toBe(true);
+    expect(said?.endsWith(decisionWaiting())).toBe(true);
   });
 
   it('is the step’s outcome line on the run page', () => {

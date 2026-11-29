@@ -112,5 +112,3 @@ export function overviewWords(locale?: string | null) {
     fromYourChats: tr.t('overview.fromYourChats'),
   };
 }
-
-export const OVERVIEW_WORDS = overviewWords();

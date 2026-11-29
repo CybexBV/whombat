@@ -16,13 +16,13 @@ import { choiceSettings } from './connections/choices';
 import { connectionState, usedByAgents, usedByAutomations, usedByVaultSync } from './connections/form';
 import {
   disconnectQuery,
-  ONEPASSWORD_APP_TEXT,
-  ONEPASSWORD_DISCONNECT_OPTIONS,
   onePasswordAnsweredText,
   onePasswordPage,
   vaultEntryRemoveNote,
   vaultEntrySourceLine,
   vaultEntryTag,
+  onePasswordAppText,
+  onePasswordDisconnectOptions,
 } from './onePassword';
 
 const NOW = '2026-11-24T14:05:00.000Z';
@@ -126,7 +126,7 @@ describe('the connection’s page part', () => {
     expect(page.removals).toBeNull();
     expect(page.syncing).toBe(false);
     expect(onePasswordPage({ ...VIEW, vaultTitle: null, checkedAt: null }, NOW, TZ)).toMatchObject({
-      vault: ONEPASSWORD_APP_TEXT.vaultUnknown,
+      vault: onePasswordAppText().vaultUnknown,
       checked: ONEPASSWORD_WORDS.notChecked,
     });
   });
@@ -134,7 +134,7 @@ describe('the connection’s page part', () => {
   it('says a pass is on its way while it syncs', () => {
     expect(onePasswordPage({ ...VIEW, syncing: true }, NOW, TZ)).toMatchObject({
       syncing: true,
-      checked: ONEPASSWORD_APP_TEXT.syncing,
+      checked: onePasswordAppText().syncing,
     });
   });
 
@@ -201,19 +201,19 @@ describe('the connection’s page part', () => {
 
 describe('removing it and answering the guard', () => {
   it('offers keeping the entries first, and sends the choice only for the Vault’s sync', () => {
-    expect(ONEPASSWORD_DISCONNECT_OPTIONS.map((o) => [o.value, o.label])).toEqual([
+    expect(onePasswordDisconnectOptions().map((o) => [o.value, o.label])).toEqual([
       ['keep', ONEPASSWORD_WORDS.disconnectKeep],
       ['remove', ONEPASSWORD_WORDS.disconnectRemove],
     ]);
     expect(disconnectQuery(onepassword(), 'remove')).toEqual({ vaultEntries: 'remove' });
     expect(disconnectQuery('onepassword', 'keep')).toEqual({ vaultEntries: 'keep' });
     expect(disconnectQuery('homeassistant', 'remove')).toBeUndefined();
-    expect(ONEPASSWORD_APP_TEXT.removeAsk('1Password')).toMatch(/^Remove 1Password\?/);
+    expect(onePasswordAppText().removeAsk('1Password')).toMatch(/^Remove 1Password\?/);
   });
 
   it('says what the answer did', () => {
-    expect(onePasswordAnsweredText('remove')).toBe(ONEPASSWORD_APP_TEXT.removed);
-    expect(onePasswordAnsweredText('keep')).toBe(ONEPASSWORD_APP_TEXT.kept);
+    expect(onePasswordAnsweredText('remove')).toBe(onePasswordAppText().removed);
+    expect(onePasswordAnsweredText('keep')).toBe(onePasswordAppText().kept);
   });
 });
 

@@ -4,12 +4,12 @@ import { AGENT_NAME_FORM_TEXT, AGENT_NAME_RESERVED_TEXT } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { agentNameProblem, canSaveName, talkChoices, updateRefusalText } from './agentName';
 import { agentParts } from './agentPage';
-import { CHATS_COPY } from './chats';
+import { chatsCopy } from './chats';
 
 describe('what the agent is called (AP-4966)', () => {
   it('says its name in the phone’s boxes, else “your agent”, never “Whombat”', () => {
     const named = agentWords('Neo');
-    expect([named.askShort, named.reply, CHATS_COPY.newChatField(named)]).toEqual([
+    expect([named.askShort, named.reply, chatsCopy().newChatField(named)]).toEqual([
       'Ask Neo…',
       'Reply to Neo…',
       'Ask Neo',

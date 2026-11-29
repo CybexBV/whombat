@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { overviewHeadline } from './greeting';
-import { OVERVIEW_WORDS } from './tabs';
+import { overviewWords } from './tabs';
 import { readingsMoment, readingTime, readState } from './time';
 
 const TZ = 'Europe/Amsterdam';
@@ -19,7 +19,7 @@ describe('reading times (overview-server-connection-final.md)', () => {
 
   it('says the saved readings’ moment with its day', () => {
     expect(readingsMoment('2026-09-23T12:00:00Z', TZ)).toMatch(/^14:00 on 23 Sept?$/);
-    expect(OVERVIEW_WORDS.savedFrom(readingsMoment('2026-09-23T12:00:00Z', TZ))).toContain('14:00');
+    expect(overviewWords().savedFrom(readingsMoment('2026-09-23T12:00:00Z', TZ))).toContain('14:00');
   });
 
   it('keeps refreshing apart from a failed refresh, and both apart from a failed first read', () => {
@@ -51,8 +51,8 @@ describe('Overview’s first line', () => {
       others: 2,
       busy: null,
     });
-    expect(OVERVIEW_WORDS.others(2)).toBe('2 other things need you');
-    expect(OVERVIEW_WORDS.others(1)).toBe('1 other thing needs you');
+    expect(overviewWords().others(2)).toBe('2 other things need you');
+    expect(overviewWords().others(1)).toBe('1 other thing needs you');
   });
 
   it('says the status sentence when nothing serious is open', () => {

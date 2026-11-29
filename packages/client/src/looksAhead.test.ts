@@ -4,7 +4,6 @@ import {
   hasLooksAhead,
   hasLooksAheadMatters,
   hasLooksAheadV2,
-  LOOKS_AHEAD_TEXT,
   looksAheadCalendarMeta,
   looksAheadCheckMeta,
   looksAheadRecentLabel,
@@ -12,8 +11,9 @@ import {
   matterLine,
   removeMatterLabel,
   withLooksAheadChange,
+  looksAheadText,
 } from './looksAhead';
-import { agentGroupParts, SETTINGS_GROUP_TEXT, settingsHomeRows } from './settingsGroups';
+import { agentGroupParts, settingsHomeRows, settingsGroupText } from './settingsGroups';
 
 const view: LooksAheadView = {
   on: true,
@@ -59,7 +59,7 @@ describe('Looks ahead in Settings', () => {
     expect(hasLooksAheadMatters({ major: 5, minor: 13 })).toBe(false);
     expect(agentGroupParts({ looksAhead: true })).toContain('ahead');
     expect(agentGroupParts({ looksAhead: false })).not.toContain('ahead');
-    expect(SETTINGS_GROUP_TEXT.agent('dusty').ahead).toBe('Looks ahead');
+    expect(settingsGroupText().agent('dusty').ahead).toBe('Looks ahead');
     const old = settingsHomeRows('dusty', ['profile'], agentGroupParts({ looksAhead: false }));
     expect(old[1]?.line).not.toContain('Looks ahead');
     expect(settingsHomeRows('dusty', ['profile'])[1]?.line).toContain('Looks ahead');
@@ -119,9 +119,9 @@ describe('Looks ahead in Settings', () => {
       kind: 'deadline' as const,
       feedback: 'stop_kind' as const,
     };
-    expect(looksAheadCheckMeta({ ...stopped, of: 'matter' })).toContain(LOOKS_AHEAD_TEXT.stoppedMatter);
-    expect(looksAheadCheckMeta({ ...stopped, of: 'matter' })).not.toContain(LOOKS_AHEAD_TEXT.stoppedKind);
-    expect(looksAheadCheckMeta(stopped)).toContain(LOOKS_AHEAD_TEXT.stoppedKind);
+    expect(looksAheadCheckMeta({ ...stopped, of: 'matter' })).toContain(looksAheadText().stoppedMatter);
+    expect(looksAheadCheckMeta({ ...stopped, of: 'matter' })).not.toContain(looksAheadText().stoppedKind);
+    expect(looksAheadCheckMeta(stopped)).toContain(looksAheadText().stoppedKind);
   });
 
   it('says who, whom it waits on and its date under a thing kept an eye on', () => {

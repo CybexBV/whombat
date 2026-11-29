@@ -33,7 +33,6 @@ export function chatCopy(locale?: string) {
     working: t('chatRoom.chatCopy.working'),
   } as const;
 }
-export const CHAT_COPY = chatCopy();
 
 /**
  * Where a room's thread stands for its replies row (docs/decisions/chat-threads-cards.md), from its flags: the threads

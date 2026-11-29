@@ -156,8 +156,6 @@ export function skillLibraryText(locale?: string | null) {
   };
 }
 
-export const SKILL_LIBRARY_TEXT = skillLibraryText();
-
 /** How a file of a changed built-in differs from Hermes's (Compare's list), in a locale (English when none). */
 export function skillFileChangeText(
   locale?: string | null,
@@ -546,8 +544,6 @@ export function skillHubText(locale?: string | null) {
     more: (n: number) => w.more(n),
   };
 }
-
-export const SKILL_HUB_TEXT = skillHubText();
 
 /** Add skills' source filter: every source, or one (`undefined` asks all three). */
 export type SkillHubFilter = 'all' | SkillHubSource;

@@ -46,8 +46,6 @@ export function aiText(locale?: string | null) {
   } as const;
 }
 
-export const AI_TEXT = aiText();
-
 export interface AiMeterView {
   key: string;
   /** “5-hour”. */

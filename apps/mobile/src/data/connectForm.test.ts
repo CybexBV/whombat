@@ -19,7 +19,6 @@ import type { StartServiceLoginResponse } from '@whombat/core/contracts';
 import { describe, expect, it } from 'vitest';
 import {
   appMissing,
-  CONNECT_SCREEN_TEXT,
   catalogConnectErrorText,
   connectGate,
   elsewhereWay,
@@ -37,6 +36,7 @@ import {
   waitStep,
   waitsHere,
   waitWords,
+  connectScreenText,
 } from './connectForm';
 import { entryOpens } from './connections';
 
@@ -135,7 +135,7 @@ describe('the steps (CS-50)', () => {
     if (!once) throw new Error('proxmox');
     expect(submitLabel(proxmox, once, false)).toBe('Continue');
     expect(submitLabel(proxmox, once, true)).toBe('Sign in and connect');
-    expect(CONNECT_SCREEN_TEXT.title('Proxmox VE')).toContain('Proxmox VE');
+    expect(connectScreenText().title('Proxmox VE')).toContain('Proxmox VE');
   });
 });
 

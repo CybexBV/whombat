@@ -11,7 +11,6 @@ import {
   conversationMenu,
   fileMenu,
   inboxMoreMenu,
-  MORE_REACTIONS,
   nativeMenuSpec,
   parseConversationPick,
   parseNativeMenuPick,
@@ -19,6 +18,7 @@ import {
   parseSettledPick,
   quietLineMenu,
   settledThreadMenu,
+  moreReactions,
 } from './nativeMenu';
 import { notifyOptions } from './notify';
 import { quickReactions } from './reactions';
@@ -61,7 +61,7 @@ describe('the iOS message menu', () => {
     const [first, second] = spec.reactions ?? [];
     expect(first).toMatchObject({ mine: true, label: expect.stringContaining('Take back') });
     expect(second).toMatchObject({ mine: false, label: expect.stringContaining('React with') });
-    expect(spec.more?.title).toBe(MORE_REACTIONS);
+    expect(spec.more?.title).toBe(moreReactions());
     // What answered an agent's reply is the menu's title.
     expect(spec.title).toBe('Claude · Opus');
   });

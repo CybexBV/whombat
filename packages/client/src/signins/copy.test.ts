@@ -1,7 +1,7 @@
 import { PROVIDER_LABELS } from '@whombat/core/domain';
 import { providerStateLabel } from '@whombat/core/text';
 import { describe, expect, it } from 'vitest';
-import { ANY_PROVIDER, CLIENT_NAMES, SIGNIN_TEXT, SOURCE_TEXT } from './copy';
+import { CLIENT_NAMES, SIGNIN_TEXT, anyProvider, sourceText } from './copy';
 
 describe('ChatGPT is a provider people sign in to, not a client (chatgpt-no-client.md AP-5611…AP-5613)', () => {
   it('names it ChatGPT wherever the app shows a provider, and keeps Claude Code', () => {
@@ -10,7 +10,7 @@ describe('ChatGPT is a provider people sign in to, not a client (chatgpt-no-clie
       codex: 'ChatGPT',
     });
     expect(PROVIDER_LABELS.local).toBe('Custom AI model');
-    expect(ANY_PROVIDER).toBe('Claude Code or ChatGPT');
+    expect(anyProvider()).toBe('Claude Code or ChatGPT');
   });
 
   it('calls the device code OpenAI’s own sign-in, and never asks to install it', () => {
@@ -36,8 +36,8 @@ describe('ChatGPT is a provider people sign in to, not a client (chatgpt-no-clie
 
 describe('one sign-in per provider (one-person.md OP-09)', () => {
   it('names the person’s own sign-in, never someone else’s or the organization’s', () => {
-    expect(SOURCE_TEXT.title('Claude')).toContain('Your own Claude');
-    for (const words of [SIGNIN_TEXT.model, SIGNIN_TEXT.signInsHelp, SOURCE_TEXT.note])
+    expect(sourceText().title('Claude')).toContain('Your own Claude');
+    for (const words of [SIGNIN_TEXT.model, SIGNIN_TEXT.signInsHelp, sourceText().note])
       expect(words).not.toMatch(/organization|owner|admin|everyone|whoever/i);
   });
 });

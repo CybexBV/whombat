@@ -7,8 +7,8 @@ import { ApiError } from '@whombat/client';
 import { CANVASES, DEPLOYMENTS, deploymentEnvironments, SEED_NOW } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 import { worldContext } from '../test/world';
-import { CANVAS_TEXT, canvasMeta, canvasProblem } from './canvas';
-import { DEPLOYS_TEXT, deployBoard, deployDetail, deployHistory, deployTone } from './deploys';
+import { canvasMeta, canvasProblem, canvasText } from './canvas';
+import { deployBoard, deployDetail, deployHistory, deployTone, deploysText } from './deploys';
 
 const ctx = worldContext();
 
@@ -21,7 +21,7 @@ describe('Deploys (MQ-07)', () => {
     expect(api?.current).toMatchObject({ pill: 'DEPLOYED', tone: 'ok' });
     expect(api?.failed).toMatchObject({ pill: 'FAILED', tone: 'bad' });
     expect(api?.previous).not.toBeNull();
-    expect(api?.accessibilityLabel).toContain(DEPLOYS_TEXT.failedAttempt);
+    expect(api?.accessibilityLabel).toContain(deploysText().failedAttempt);
     // Who, when, how and the commit.
     expect(api?.current?.meta).toMatch(/^Dusty · .+ · GitHub Actions · [0-9a-f]{6}$/);
     expect(board.flatMap((e) => e.services.map((s) => s.key))).toContain('production/web');
@@ -67,9 +67,9 @@ describe('a canvas on the phone (MQ-05)', () => {
 
   it('says a gone canvas is gone, and offers Try again for the rest', () => {
     expect(canvasProblem(new ApiError(404, 'not_found', 'No canvas', {}, 'canvases.content'))).toEqual({
-      text: CANVAS_TEXT.gone,
+      text: canvasText().gone,
       retry: false,
     });
-    expect(canvasProblem(new Error('offline'))).toEqual({ text: CANVAS_TEXT.loadFailed, retry: true });
+    expect(canvasProblem(new Error('offline'))).toEqual({ text: canvasText().loadFailed, retry: true });
   });
 });

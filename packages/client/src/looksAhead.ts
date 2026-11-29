@@ -60,8 +60,6 @@ export function looksAheadText(locale?: string | null) {
   };
 }
 
-export const LOOKS_AHEAD_TEXT = looksAheadText();
-
 /** A thing kept an eye on's remove button, for screen readers: “Remove: Answer from the notary”. */
 export function removeMatterLabel(title: string, locale?: string | null): string {
   return looksAheadText(locale).removeMatterLabel(title);

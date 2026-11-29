@@ -15,7 +15,7 @@ import {
 } from './dashboard';
 import { DASHBOARD_FIXTURE_IDS, type DashboardFixtureId, dashboardFixtures } from './dashboard-fixtures';
 import { hintFixes } from './hints';
-import { firewallActionWord, TASK_STATUS_WORDS, taskStatusWords, taskTypes, taskTypeText } from './lifecycle';
+import { firewallActionWord, taskStatusWords, taskTypes, taskTypeText } from './lifecycle';
 import { diskHealth, diskUsageSkipNote, forecastWords } from './space';
 import { cpuLine } from './tiles';
 
@@ -137,7 +137,7 @@ describe('the host helpers in Dutch', () => {
     expect(taskTypeText('weird', 'nl')).toBe('weird');
     expect(taskTypes('nl').qmstart).toBe('Starten');
     expect(taskStatusWords('nl').error).toBe('Mislukt');
-    expect(TASK_STATUS_WORDS).toEqual({
+    expect(taskStatusWords()).toEqual({
       running: 'Running',
       ok: 'Done',
       warning: 'Done, with warnings',

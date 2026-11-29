@@ -5,12 +5,12 @@ import {
   accountErrorText,
   accountHead,
   accountLine,
-  BUILTIN_TEXT,
   checkLine,
   isAccountProvider,
   providerConnectable,
   providerConnection,
   reconnectServices,
+  builtinText,
 } from './accountConnect';
 
 const status = (over: Partial<ConnectorsStatus> = {}): ConnectorsStatus =>
@@ -87,7 +87,7 @@ describe('Google and Microsoft 365 on the phone', () => {
 
 describe('GitHub and Website feedback', () => {
   it('say what is connected in a line', () => {
-    expect(BUILTIN_TEXT.github.connected('mara', 1)).toBe('@mara · 1 repository');
-    expect(BUILTIN_TEXT.github.connected(null, 3)).toBe('3 repositories');
+    expect(builtinText().github.connected('mara', 1)).toBe('@mara · 1 repository');
+    expect(builtinText().github.connected(null, 3)).toBe('3 repositories');
   });
 });

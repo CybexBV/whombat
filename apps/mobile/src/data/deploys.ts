@@ -38,8 +38,6 @@ export function deploysText(locale?: string) {
   };
 }
 
-export const DEPLOYS_TEXT = deploysText();
-
 /** The pill's tone: deployed ok, failed bad. */
 export function deployTone(status: Deployment['status']): Tone {
   return status === 'succeeded' ? 'ok' : 'bad';

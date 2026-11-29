@@ -9,9 +9,9 @@ import {
   canChange,
   panelAsk,
   putBackAction,
-  SETTINGS_COPY,
   settingRowView,
   settingSheet,
+  settingsCopy,
 } from './serviceSettings';
 import { phoneThingTabs, shownPanels } from './thingPage';
 
@@ -133,10 +133,10 @@ describe('the Change sheet', () => {
   });
 
   it('asks the assistant to help choose with the setting and the service named', () => {
-    const q = SETTINGS_COPY.helpChoose('Conversion quality', 'Plex');
+    const q = settingsCopy().helpChoose('Conversion quality', 'Plex');
     expect(q).toContain('Conversion quality');
     expect(q).toContain('Plex');
-    expect(SETTINGS_COPY.askInstead('Dusty')).toContain('Dusty');
+    expect(settingsCopy().askInstead('Dusty')).toContain('Dusty');
   });
 
   it('puts a change back from the toast', () => {
@@ -144,7 +144,7 @@ describe('the Change sheet', () => {
     const action = putBackAction(() => {
       ran += 1;
     });
-    expect(action.label).toBe(SETTINGS_COPY.putBack);
+    expect(action.label).toBe(settingsCopy().putBack);
     action.onPress();
     expect(ran).toBe(1);
   });
@@ -164,7 +164,7 @@ describe('a card’s Ask', () => {
     expect(ask?.title).toContain('Dusty');
     expect(ask?.title).toContain('Watching away from home');
     expect(ask?.questions).toEqual(['Why does it buffer?']);
-    expect(ask?.other).toBe(SETTINGS_COPY.askElse);
+    expect(ask?.other).toBe(settingsCopy().askElse);
   });
 
   it('is none without questions or a title', () => {

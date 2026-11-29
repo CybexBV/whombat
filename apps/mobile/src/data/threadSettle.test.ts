@@ -19,7 +19,6 @@ import { chatItems } from './messages';
 import {
   chatPreferencesOf,
   messageWithSettle,
-  SETTLE_COPY,
   settledRowLine,
   settledShelf,
   settledWhen,
@@ -28,6 +27,7 @@ import {
   withMergedSwitch,
   withoutSettledItems,
   withQuietDays,
+  settleCopy,
 } from './threadSettle';
 
 const person = (when: string): ThreadSettle => ({ at: when, how: 'person' });
@@ -107,7 +107,7 @@ describe('the lines (AP-6153, AP-6154)', () => {
   });
 
   it('names the assistant in Profile’s note', () => {
-    expect(SETTLE_COPY.note({ Name: 'Dusty' })).toContain('Dusty is still working');
+    expect(settleCopy().note({ Name: 'Dusty' })).toContain('Dusty is still working');
   });
 });
 

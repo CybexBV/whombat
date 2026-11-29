@@ -9,11 +9,11 @@ import {
   markWhatsNewTold,
   markWhenOnScreen,
   stripNotices,
-  WHATS_NEW_ROW,
   WHATS_NEW_URL,
   watchStatusOnReopen,
   whatsNewToShow,
   whatsNewWatcher,
+  whatsNewRow,
 } from './whatsNew';
 
 const WHOMBAT = 'wb-test-0001';
@@ -50,9 +50,9 @@ const status = (release: string | null): Pick<ApplianceStatus, 'update'> =>
 describe('About’s “What’s new” row', () => {
   it('opens the web app’s page with the shared words', () => {
     expect(WHATS_NEW_URL).toMatch(/^https:\/\/.+\/settings\/whats-new$/);
-    expect(WHATS_NEW_ROW.title).toBe(WHATS_NEW_TEXT.link);
-    expect(WHATS_NEW_ROW.body).toBe(WHATS_NEW_TEXT.linkMeta);
-    expect(WHATS_NEW_ROW.label).toContain(WHATS_NEW_TEXT.link);
+    expect(whatsNewRow().title).toBe(WHATS_NEW_TEXT.link);
+    expect(whatsNewRow().body).toBe(WHATS_NEW_TEXT.linkMeta);
+    expect(whatsNewRow().label).toContain(WHATS_NEW_TEXT.link);
   });
 
   it('is on Help and about, with the versions', () => {

@@ -218,5 +218,3 @@ export function localModelFields(
     { field: 'apiKey', label: copy.apiKey, hint: null },
   ];
 }
-
-export const LOCAL_MODEL_FIELDS = localModelFields();

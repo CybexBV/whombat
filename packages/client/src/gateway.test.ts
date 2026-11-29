@@ -2,7 +2,6 @@ import type { BurrowAiGateway, GatewayAccountUsage, GatewayPool } from '@whombat
 import { describe, expect, it } from 'vitest';
 import {
   aiGatewayOf,
-  GATEWAY_TEXT,
   gatewayAccountGroups,
   gatewayAccountStatus,
   gatewayCarries,
@@ -14,6 +13,7 @@ import {
   gatewaySavedText,
   gatewaySwitches,
   gatewayUsedBy,
+  gatewayText,
 } from './gateway';
 
 /** 11:22 in Amsterdam on Wednesday 23 September 2026. */
@@ -117,8 +117,8 @@ describe('the AI gateway in the app (AIG-01…AIG-17; AP-1117…AP-1124)', () =>
       text: 'Claude Code turns go through it. ChatGPT turns run on your own sign-in.',
     });
     expect(gatewayUsedBy(fusebox({ claude: false }))).toEqual({
-      title: GATEWAY_TEXT.unused,
-      text: GATEWAY_TEXT.unusedText,
+      title: gatewayText().unused,
+      text: gatewayText().unusedText,
     });
     expect(gatewayUsedBy(null).title).toBe('Not switched on yet');
     expect(gatewayRowLine(fusebox())).toBe('Claude Code turns go through it');

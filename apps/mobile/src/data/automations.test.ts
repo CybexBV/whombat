@@ -1,4 +1,4 @@
-import { ApiError, automationOverview, DECISION_WAITING } from '@whombat/client';
+import { ApiError, automationOverview, decisionWaiting } from '@whombat/client';
 import {
   type AgentScheduleView,
   type Automation,
@@ -11,8 +11,6 @@ import {
 } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import {
-  AUTOMATION_DELETE_TEXT,
-  AUTOMATION_LIST_TEXT,
   automationGone,
   canDeleteAutomation,
   conditionStory,
@@ -20,11 +18,13 @@ import {
   runActive,
   runSteps,
   runStepsView,
-  SUGGESTS_A_CHANGE,
   stepAssessment,
   stepOutcome,
-  TECHNICAL_DETAILS,
   waitingLine,
+  automationDeleteText,
+  automationListText,
+  suggestsAChange,
+  technicalDetails,
 } from './automations';
 
 const _automation = (over: Partial<Automation> = {}): Automation => ({
@@ -225,7 +225,7 @@ describe('a run in plain words (AP-1010…AP-1014)', () => {
       details: notABug.details,
       suggests: false,
     });
-    expect(TECHNICAL_DETAILS).toBe('Technical details');
+    expect(technicalDetails()).toBe('Technical details');
     // TalkBack hears the step, its state and the assessment, never the dots.
     expect(step?.accessibilityLabel).toBe(
       `Assess, done. Assessment: Not a bug, low importance, fairly sure. ${notABug.summary}`,
@@ -280,7 +280,7 @@ describe('a run in plain words (AP-1010…AP-1014)', () => {
       tags: ['Bug', 'medium importance', 'sure', 'small fix'],
       suggests: true,
     });
-    expect(SUGGESTS_A_CHANGE).toBe('Suggests a change');
+    expect(suggestsAChange()).toBe('Suggests a change');
     expect(step?.accessibilityLabel).toBe(
       `Assess, done. Assessment: Bug, medium importance, sure, small fix, suggests a change. ${suggestion.summary}`,
     );
@@ -562,7 +562,7 @@ describe('a run in plain words (AP-1010…AP-1014)', () => {
       // While it waits, also where to answer.
       expect(w?.state).toBe('waiting');
       expect(w?.body).toContain('feature request #21');
-      expect(w?.body).toContain(DECISION_WAITING);
+      expect(w?.body).toContain(decisionWaiting());
       expect(d?.body).toBe('Approved by John · Planned.');
       expect(d?.accessibilityLabel).not.toContain('build this');
       expect(r).toMatchObject({ state: 'skipped', body: 'A newer assessment of this report replaced it.' });
@@ -667,8 +667,8 @@ describe('Delete, and the agent’s schedules (AP-980…AP-983; automation-chat-
   });
 
   it('asks before deleting, in the web’s words', () => {
-    expect(AUTOMATION_DELETE_TEXT.confirmTitle('Suspected bug')).toBe('Delete “Suspected bug”?');
-    expect(AUTOMATION_DELETE_TEXT.confirmBody).toBe(
+    expect(automationDeleteText().confirmTitle('Suspected bug')).toBe('Delete “Suspected bug”?');
+    expect(automationDeleteText().confirmBody).toBe(
       'It stops now, and runs in progress stop too. Its past runs stay in the audit log.',
     );
   });
@@ -738,9 +738,9 @@ describe('Delete, and the agent’s schedules (AP-980…AP-983; automation-chat-
     expect(rows[0]?.accessibilityLabel).toContain('Only tells you');
     expect(rows[1]?.next).toBeNull();
     expect(rows[1]?.actions).toEqual(['resume', 'remove']);
-    expect(AUTOMATION_LIST_TEXT.intro('Dusty')).toContain('Dusty');
-    expect(AUTOMATION_LIST_TEXT.tellIntro('Dusty')).toContain('tell Dusty');
-    expect(AUTOMATION_LIST_TEXT.tellShort('Dusty')).toBe('Tell Dusty…');
+    expect(automationListText().intro('Dusty')).toContain('Dusty');
+    expect(automationListText().tellIntro('Dusty')).toContain('tell Dusty');
+    expect(automationListText().tellShort('Dusty')).toBe('Tell Dusty…');
   });
 
   it('a schedules read that failed shows its notice with Try again, never the empty list', () => {

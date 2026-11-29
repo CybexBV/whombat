@@ -7,7 +7,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { dailyFigureAt } from '@whombat/avatars/daily';
-import { NEEDS_YOU_WORDS } from '@whombat/client';
+import { needsYouWords } from '@whombat/client';
 import { LOOKS_AHEAD_WORDS, type NeedsYouItem } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { HA_LOOK_THREAD, PVE_LOOK_THREAD, UNIFI_LOOK_THREAD } from '../../app/lookFixtures';
@@ -94,7 +94,7 @@ describe('the Inbox (IBX-01; NYL-01, NYL-04, NYL-05)', () => {
     const later = await group('Later');
     const back = await within(later).findByRole('article', { name: 'The disk array on blackbox has failed' });
     await user.click(within(back).getByRole('button', { name: 'Bring it back' }));
-    expect(await screen.findByText(NEEDS_YOU_WORDS.backDone)).toBeTruthy();
+    expect(await screen.findByText(needsYouWords().backDone)).toBeTruthy();
     expect(
       await within(await group('Needs you')).findByRole('article', {
         name: 'The disk array on blackbox has failed',
@@ -110,7 +110,7 @@ describe('the Inbox (IBX-01; NYL-01, NYL-04, NYL-05)', () => {
     const hint = await within(you).findByRole('article', { name });
     const next = hint.nextElementSibling as HTMLElement;
     await more(user, hint, 'Settle');
-    expect(await screen.findByText(NEEDS_YOU_WORDS.settledLine)).toBeTruthy();
+    expect(await screen.findByText(needsYouWords().settledLine)).toBeTruthy();
     // Focus goes on to the next row, so the keyboard can settle one after another.
     expect(next.contains(document.activeElement)).toBe(true);
     await waitFor(() => expect(within(you).queryByRole('article', { name })).toBeNull());
@@ -130,7 +130,7 @@ describe('the Inbox (IBX-01; NYL-01, NYL-04, NYL-05)', () => {
     const name = 'No backup of pve-01’s guests for 2 days';
     await more(user, await within(you).findByRole('article', { name }), 'Settle');
     await waitFor(() => expect(within(you).queryByRole('article', { name })).toBeNull());
-    await user.click(await screen.findByRole('button', { name: NEEDS_YOU_WORDS.undo }));
+    await user.click(await screen.findByRole('button', { name: needsYouWords().undo }));
     expect(await within(await group('Needs you')).findByRole('article', { name })).toBeTruthy();
   });
 
@@ -138,9 +138,9 @@ describe('the Inbox (IBX-01; NYL-01, NYL-04, NYL-05)', () => {
     const user = userEvent.setup();
     renderApp('/inbox', world());
     const settled = await group('Settled');
-    expect(within(settled).queryByText(NEEDS_YOU_WORDS.noneSettled)).toBeNull();
+    expect(within(settled).queryByText(needsYouWords().noneSettled)).toBeNull();
     await user.click(within(settled).getByRole('button', { name: /^Settled/ }));
-    expect(within(settled).getByText(NEEDS_YOU_WORDS.noneSettled)).toBeTruthy();
+    expect(within(settled).getByText(needsYouWords().noneSettled)).toBeTruthy();
   });
 
   it.each([['/watch?item=wch_pve-01-backup'], ['/needs-you?item=wch_pve-01-backup']])(
@@ -355,9 +355,9 @@ describe('an empty Inbox', () => {
     const today = dailyFigureAt(new Date());
     expect(card.dataset.daily).toBe(today);
     expect(card.querySelector(`[data-dusty-figure="${today}"]`)).toBeTruthy();
-    expect(within(card).getByRole('heading', { name: NEEDS_YOU_WORDS.empty })).toBeTruthy();
+    expect(within(card).getByRole('heading', { name: needsYouWords().empty })).toBeTruthy();
     // What he does today, with the agent's own name in it.
-    for (const part of NEEDS_YOU_WORDS.daily(today, { name: '\u0000' }).split('\u0000'))
+    for (const part of needsYouWords().daily(today, { name: '\u0000' }).split('\u0000'))
       expect(card.textContent).toContain(part);
     expect(document.querySelectorAll('[data-dusty-figure]')).toHaveLength(1);
   });
@@ -368,7 +368,7 @@ describe('an empty Inbox', () => {
       edited((o) => ({ needsYouList: o.needsYouList.map((item) => ({ ...item, group: 'fyi' })) })),
     );
     const card = await emptyCard();
-    expect(within(card).getByRole('heading', { name: NEEDS_YOU_WORDS.nothing })).toBeTruthy();
+    expect(within(card).getByRole('heading', { name: needsYouWords().nothing })).toBeTruthy();
     expect(card.querySelector('[data-dusty-figure]')).toBeTruthy();
   });
 

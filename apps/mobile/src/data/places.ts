@@ -64,7 +64,6 @@ export function placeWords(locale?: string): Record<PlaceId, string> {
     settings: t('places.settings'),
   };
 }
-export const PLACE_WORDS = placeWords();
 
 export function placesCopy(locale?: string) {
   const { t } = mobileTranslator(locale);

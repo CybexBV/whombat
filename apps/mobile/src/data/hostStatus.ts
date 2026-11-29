@@ -46,15 +46,11 @@ export function hostCharts(locale?: string): readonly { value: HostChartKey; lab
   ];
 }
 
-export const HOST_CHARTS: readonly { value: HostChartKey; label: string }[] = hostCharts();
-
 /** The range control's options, shortest first. */
 export function hostRangeOptions(locale?: string): readonly { value: HostMetricsRange; label: string }[] {
   const labels = hostRangeLabels(locale);
   return HOST_METRICS_RANGES.map((value) => ({ value, label: labels[value] }));
 }
-
-export const HOST_RANGE_OPTIONS: readonly { value: HostMetricsRange; label: string }[] = hostRangeOptions();
 
 /* Readouts --------------------------------------------------------------------------------------------------------- */
 

@@ -41,7 +41,6 @@ export function servicesText(locale?: string) {
     loadFailed: t('data.services.loadFailed'),
   } as const;
 }
-export const SERVICES_TEXT = servicesText();
 
 export function serviceStateLabels(locale?: string): Readonly<Record<AgentServiceState, string>> {
   const { t } = mobileTranslator(locale);

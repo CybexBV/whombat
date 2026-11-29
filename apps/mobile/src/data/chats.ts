@@ -17,7 +17,6 @@ export function chatsCopy(locale?: string) {
     newChatPlaceholder: (w: AgentWords) => w.askPlaceholder,
   } as const;
 }
-export const CHATS_COPY = chatsCopy();
 
 /** Under “Ask about pve-02” (mock 2): what the agent sees about the subject (“Neo sees …”). */
 export function askAboutLine(subject: ChatSubject, w: AgentWords, locale?: string): string {

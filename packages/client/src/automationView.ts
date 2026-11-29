@@ -78,8 +78,6 @@ export function automationPageText(locale?: string | null) {
   };
 }
 
-export const AUTOMATION_PAGE_TEXT = automationPageText();
-
 /** A run's status in a word: “Done”, “Needs you”. */
 export function runStatusLabels(locale?: string | null): Record<AutomationRunStatus, string> {
   const s = tree(locale).status;

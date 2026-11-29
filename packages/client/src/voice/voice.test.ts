@@ -14,13 +14,13 @@ import {
   formatRecordingTime,
   pushVoiceLevel,
   recordingLabel,
-  VOICE_TEXT,
   voiceMicOf,
   voiceProblemText,
   voiceSectionShown,
   voiceSectionView,
   voiceSettingErrorText,
   voiceTypingProblemOf,
+  voiceText,
 } from './model';
 import { encodeWav } from './wav';
 
@@ -94,7 +94,7 @@ describe('voice typing over the session', () => {
     expect((await api.removeModel('whisper')).models.find((m) => m.id === 'whisper')?.state).toBe('absent');
     const inUse = await api.removeModel('parakeet').catch((e: unknown) => e);
     expect(inUse).toBeInstanceOf(OperationError);
-    expect(voiceSettingErrorText(inUse)).toBe(VOICE_TEXT.errors.inUse);
+    expect(voiceSettingErrorText(inUse)).toBe(voiceText().errors.inUse);
   });
 
   it('a box without voice typing answers unknown_op', async () => {
@@ -102,7 +102,7 @@ describe('voice typing over the session', () => {
     await expect(api.get()).rejects.toMatchObject({ code: 'unknown_op' });
     expect(
       voiceSettingErrorText(new OperationError('voice.setDutchVoice', 404, 'unknown_op', 'Unknown op')),
-    ).toBe(VOICE_TEXT.errors.needsUpdate);
+    ).toBe(voiceText().errors.needsUpdate);
   });
 
   it('agrees to the Dutch voice licence, downloads it, and removes it when turned off', async () => {
@@ -149,7 +149,7 @@ describe('the mic', () => {
     for (let i = 0; i < 80; i++) levels = pushVoiceLevel(levels, i / 80);
     expect(levels).toHaveLength(64);
     expect(levels.at(-1)).toBeCloseTo(79 / 80);
-    expect(voiceProblemText('microphone')).toBe(VOICE_TEXT.errors.microphone);
+    expect(voiceProblemText('microphone')).toBe(voiceText().errors.microphone);
   });
 });
 
@@ -164,13 +164,13 @@ describe('Settings → VOICE TYPING', () => {
     const v = voiceSectionView(typing());
     expect(v.on.on).toBe(true);
     expect(v.model.options.map((o) => o.value)).toEqual(['auto', 'parakeet', 'whisper']);
-    expect(v.model.uses).toBe(VOICE_TEXT.model.uses.parakeet);
+    expect(v.model.uses).toBe(voiceText().model.uses.parakeet);
     expect(v.model.warning).toBeNull();
     expect(v.language.options.map((o) => o.label)).toContain('Nederlands');
     const [fast, accurate] = v.models.rows;
     expect(fast).toMatchObject({ id: 'parakeet', size: '669 MB', state: 'ready', tone: 'ok', action: null });
     expect(accurate).toMatchObject({ id: 'whisper', size: '574 MB', action: { kind: 'download' } });
-    expect(v.gpu).toBe(VOICE_TEXT.gpu.none);
+    expect(v.gpu).toBe(voiceText().gpu.none);
   });
 
   it('shows a download’s progress, a failure with Try again and the slow warning', () => {
@@ -181,17 +181,17 @@ describe('Settings → VOICE TYPING', () => {
     expect(failed.models.rows[1]).toMatchObject({
       tone: 'bad',
       action: { kind: 'retry' },
-      problem: VOICE_TEXT.problems.no_room,
+      problem: voiceText().problems.no_room,
     });
-    expect(failed.model.warning).toBe(VOICE_TEXT.model.slow);
+    expect(failed.model.warning).toBe(voiceText().model.slow);
     expect(failed.model.uses).toBeNull();
     const gpu = voiceSectionView(createFakeVoice({ initial: fakeVoiceSeed('gpu') }).state());
     expect(gpu.gpu).toContain('AMD Radeon 8050S');
-    expect(gpu.model.uses).toBe(VOICE_TEXT.model.uses.whisper);
+    expect(gpu.model.uses).toBe(voiceText().model.uses.whisper);
     // Both ready: Fast is free to go only while voice typing is off.
     expect(gpu.models.rows.map((r) => r.action?.kind ?? null)).toEqual([null, null]);
     expect(gpu.dutchVoice).toMatchObject({
-      title: VOICE_TEXT.dutchVoice.label,
+      title: voiceText().dutchVoice.label,
       on: false,
       size: '145 MB',
       licenceVersion: DUTCH_VOICE_LICENCE_VERSION,
@@ -211,14 +211,14 @@ describe('Settings → VOICE TYPING', () => {
       on: false,
       state: 'removing',
       tone: 'warn',
-      status: VOICE_TEXT.dutchVoice.removing,
+      status: voiceText().dutchVoice.removing,
       progress: null,
       retryLabel: null,
     });
     expect(removing.models.rows.find((r) => r.id === 'whisper')).toMatchObject({
       state: 'removing',
       tone: 'warn',
-      status: VOICE_TEXT.states.removing,
+      status: voiceText().states.removing,
       action: null,
       progress: null,
     });

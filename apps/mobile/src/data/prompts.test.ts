@@ -2,7 +2,7 @@
  * The person's prompts on the phone (prompts-phone.md): what `/` offers, the picker's states, the Settings line, the
  * editor's draft and what Save sends, the AI line, when bringing Whombat's prompts back shows.
  */
-import { PROMPT_WORDS } from '@whombat/client';
+import { promptWords } from '@whombat/client';
 import {
   PROMPT_TEXT_MAX,
   PROMPT_TITLE_MAX,
@@ -94,14 +94,14 @@ describe('which repository', () => {
   it('says when there are none, none by that name, or why T3 Code has none', () => {
     expect(promptPickerView(ran, { projects: [], t3: 'ready' }, false, '', now)).toEqual({
       kind: 'empty',
-      text: PROMPT_WORDS.pickEmpty,
+      text: promptWords().pickEmpty,
     });
     expect(promptPickerView(ran, { projects, t3: 'ready' }, false, 'zz', now)).toMatchObject({
-      text: PROMPT_WORDS.pickNone,
+      text: promptWords().pickNone,
     });
     expect(promptPickerView(ran, { projects: null, t3: 'not_connected' }, false, '', now)).toEqual({
       kind: 't3',
-      text: PROMPT_WORDS.t3.not_connected,
+      text: promptWords().t3.not_connected,
     });
     expect(promptPickerView(ran, undefined, true, '', now)).toMatchObject({ kind: 't3' });
   });
@@ -170,7 +170,7 @@ describe('the editor', () => {
   });
 
   it('names the AI as T3 Code does, or its default', () => {
-    expect(promptAiLine(null, COUNCIL_PROVIDER_OPTIONS)).toBe(PROMPT_WORDS.aiDefault);
+    expect(promptAiLine(null, COUNCIL_PROVIDER_OPTIONS)).toBe(promptWords().aiDefault);
     const line = promptAiLine(
       { provider: 'claudeAgent', model: 'claude-opus-5-5', effort: 'xhigh', fast: null },
       COUNCIL_PROVIDER_OPTIONS,

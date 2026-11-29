@@ -1,7 +1,7 @@
 import { VAULT_SSH_KEY_PROBLEM_TEXT } from '@whombat/core/vault';
 import { describe, expect, it } from 'vitest';
 import { ApiError, InvalidRequestError } from './http/errors';
-import { VAULT_AUTH_LABELS, vaultAuthOf, vaultFieldProblems, vaultProblemOf } from './vaultForm';
+import { vaultAuthOf, vaultFieldProblems, vaultProblemOf, vaultAuthLabels } from './vaultForm';
 
 const typed = { headerName: ' X-Key ', queryName: ' token ', username: ' admin ' };
 
@@ -13,7 +13,7 @@ describe('Add to Vault', () => {
     expect(vaultAuthOf({ ...typed, auth: 'form' })).toEqual({ type: 'form', username: 'admin' });
     expect(vaultAuthOf({ ...typed, auth: 'none' })).toEqual({ type: 'none' });
     expect(vaultAuthOf({ ...typed, auth: 'bearer' })).toEqual({ type: 'bearer' });
-    expect(Object.keys(VAULT_AUTH_LABELS)).toContain('ssh_key');
+    expect(Object.keys(vaultAuthLabels())).toContain('ssh_key');
   });
 
   it('says the schema’s problems in plain words, the first per field', () => {
