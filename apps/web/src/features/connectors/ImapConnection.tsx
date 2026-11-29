@@ -214,7 +214,7 @@ function ImapConnectForm() {
   return (
     <form className={c.block} onSubmit={onSubmit} noValidate>
       <div className={c.head}>
-        <StatusDot tone="mut" size={8} label="Not connected" />
+        <StatusDot tone="mut" size={8} label={IMAP_COPY.notConnected} />
         <span className={c.main}>
           <span className={c.name}>{IMAP_COPY.name}</span>
           <span className={c.meta}>{IMAP_COPY.notConnected}</span>

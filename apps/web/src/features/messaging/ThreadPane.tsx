@@ -382,7 +382,7 @@ export function ThreadPane({
               <>
                 {shareable && data && !isDeletedMessage(data.root) && (
                   <IconButton
-                    label="Share this thread"
+                    label={t('chat.shareThread')}
                     onClick={() => setShareScope({ rootId: threadId })}
                     data-thread-share=""
                   >

@@ -50,6 +50,7 @@ export interface PlanPaneProps {
  * AP-4952).
  */
 export function PlanPane({ burrow, planId, stepId, onClose }: PlanPaneProps) {
+  const { t } = useWebI18n();
   const { data, error, refetch } = usePlan({ params: { burrow, planId } });
   const plan = data?.plan;
   useSubscription(plan ? topics.conversation(plan.conversationId) : null);
@@ -61,7 +62,7 @@ export function PlanPane({ burrow, planId, stepId, onClose }: PlanPaneProps) {
           <h2 className={styles.paneTitle}>Plan</h2>
           {plan && <PlanContext burrow={burrow} plan={plan} />}
         </div>
-        <IconButton label="Close plan" onClick={onClose}>
+        <IconButton label={t('plans.close')} onClick={onClose}>
           <Icon name="close" size={16} />
         </IconButton>
       </div>
@@ -216,7 +217,7 @@ function PlanTitle({ plan, actions }: { plan: Plan; actions: PlanActions }) {
       <div className={styles.titleRow}>
         <h3 className={styles.planTitle}>{plan.title}</h3>
         <IconButton
-          label="Rename plan"
+          label={t('plans.rename')}
           className={styles.quietIcon}
           onClick={() => {
             setDraft(plan.title);

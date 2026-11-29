@@ -363,9 +363,9 @@ export function SiteFields({ f }: { f: IntegrationFormState }) {
   return (
     <>
       <section className={styles.group}>
-        <SectionLabel as="h3">BASICS</SectionLabel>
+        <SectionLabel as="h3">{t('feedback.basics')}</SectionLabel>
         <div className={styles.fields}>
-          <Field label="NAME" hint="For you: “Billing portal”." errors={f.err('name')}>
+          <Field label={t('feedback.nameLabel')} hint={t('feedback.nameHint')} errors={f.err('name')}>
             {({ id, describedBy, invalid }) => (
               <Input
                 id={id}
@@ -379,8 +379,8 @@ export function SiteFields({ f }: { f: IntegrationFormState }) {
             )}
           </Field>
           <Field
-            label="PRODUCT"
-            hint="What visitors see: “Report a problem with Lumio”."
+            label={t('feedback.productLabel')}
+            hint={t('feedback.productHint')}
             errors={f.err('productLabel')}
           >
             {({ id, describedBy, invalid }) => (
@@ -402,8 +402,8 @@ export function SiteFields({ f }: { f: IntegrationFormState }) {
         <SectionLabel as="h3">{t('feedback.whereItRuns')}</SectionLabel>
         <Field
           wide
-          label="ALLOWED ORIGINS"
-          hint="One per line, exactly as the browser shows it: https://app.example.com. No paths or wildcards; http:// only for localhost."
+          label={t('feedback.originsLabel')}
+          hint={t('feedback.originsHint')}
           errors={f.err('allowedOrigins')}
         >
           {({ id, describedBy, invalid }) => (
@@ -520,6 +520,7 @@ function AgentLine({
 export function ReportsFields({ f }: { f: IntegrationFormState }) {
   const { form, options } = f;
   // The agent by its name (AP-1804, AP-4935), and Feedback where reports go (AP-1827).
+  const { t } = useWebI18n();
   const { words: named } = useTheAgent(f.burrow);
   const words = feedbackWords(named.name);
   const whyNot = f.assessorWhyNot
@@ -532,7 +533,7 @@ export function ReportsFields({ f }: { f: IntegrationFormState }) {
         <div className={styles.fields}>
           <ChatTarget f={f} />
           <Field
-            label="REPOSITORY"
+            label={t('feedback.repositoryLabel')}
             hint={f.reposFailed ? words.reposFailed : words.repoHint}
             errors={f.err('repoId')}
           >
@@ -552,7 +553,7 @@ export function ReportsFields({ f }: { f: IntegrationFormState }) {
             hint={words.assessorHint}
             problem={whyNot}
           />
-          <Field wide label="PROJECT CONTEXT" hint={words.contextHint} errors={f.err('projectContext')}>
+          <Field wide label={t('feedback.projectContextLabel')} hint={words.contextHint} errors={f.err('projectContext')}>
             {({ id, describedBy, invalid }) => (
               <textarea
                 id={id}
@@ -649,8 +650,8 @@ export function WidgetFields({ f }: { f: IntegrationFormState }) {
           ]}
         />
         <Field
-          label="BUTTON LABEL"
-          hint={form.launcher === 'custom' ? 'Only used by the floating button.' : undefined}
+          label={t('feedback.buttonLabelLabel')}
+          hint={form.launcher === 'custom' ? t('feedback.buttonLabelHint') : undefined}
           errors={f.err('launcherLabel')}
         >
           {({ id, describedBy, invalid }) => (
@@ -666,21 +667,21 @@ export function WidgetFields({ f }: { f: IntegrationFormState }) {
           )}
         </Field>
         <Choice
-          label="ASK FOR A NAME"
+          label={t('feedback.askName')}
           value={form.contactName}
           onChange={(v) => f.set('contactName', v)}
           options={[
-            { value: 'off', label: 'Off' },
-            { value: 'optional', label: 'Optional' },
+            { value: 'off', label: t('feedback.askOff') },
+            { value: 'optional', label: t('feedback.askOptional') },
           ]}
         />
         <Choice
-          label="ASK FOR AN EMAIL"
+          label={t('feedback.askEmail')}
           value={form.contactEmail}
           onChange={(v) => f.set('contactEmail', v)}
           options={[
-            { value: 'off', label: 'Off' },
-            { value: 'optional', label: 'Optional' },
+            { value: 'off', label: t('feedback.askOff') },
+            { value: 'optional', label: t('feedback.askOptional') },
           ]}
         />
         <Choice
@@ -705,8 +706,8 @@ export function WidgetFields({ f }: { f: IntegrationFormState }) {
         />
         <Field
           wide
-          label="PRIVACY NOTICE"
-          hint="Optional. Linked under the form; https:// only."
+          label={t('feedback.privacyNoticeLabel')}
+          hint={t('feedback.privacyNoticeHint')}
           errors={f.err('privacyUrl')}
         >
           {({ id, describedBy, invalid }) => (
@@ -735,11 +736,11 @@ export function PrivacyFields({ f }: { f: IntegrationFormState }) {
   return (
     <>
       <section className={styles.group}>
-        <SectionLabel as="h3">PRIVACY</SectionLabel>
+        <SectionLabel as="h3">{t('feedback.privacy')}</SectionLabel>
         <div className={styles.fields}>
           <Field
-            label="HIDE PARTS OF PAGE ADDRESSES"
-            hint="One path per line; each * is replaced by :id. Queries and fragments are always dropped, ids are hidden anyway."
+            label={t('feedback.redactPathsLabel')}
+            hint={t('feedback.redactPathsHint')}
             errors={f.err('redactPaths')}
           >
             {({ id, describedBy, invalid }) => (
@@ -756,8 +757,8 @@ export function PrivacyFields({ f }: { f: IntegrationFormState }) {
             )}
           </Field>
           <Field
-            label="CUSTOM CONTEXT KEYS"
-            hint="One per line. Only these keys from setContext({ custom }) are kept; none by default."
+            label={t('feedback.contextKeysLabel')}
+            hint={t('feedback.contextKeysHint')}
             errors={f.err('contextKeys')}
           >
             {({ id, describedBy, invalid }) => (
@@ -785,8 +786,8 @@ export function PrivacyFields({ f }: { f: IntegrationFormState }) {
           />
           {form.retention === 'days' && (
             <Field
-              label="DAYS"
-              hint="Then text, contact details, context and screenshots are removed; the reference and history stay."
+              label={t('feedback.daysLabel')}
+              hint={t('feedback.daysHint')}
               errors={f.err('retentionDays')}
             >
               {({ id, describedBy, invalid }) => (

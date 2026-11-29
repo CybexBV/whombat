@@ -578,7 +578,7 @@ export function ThreadView({
                   <Icon name={focus ? 'collapse' : 'expand'} size={16} />
                 </IconButton>
               )}
-              <IconButton label="Close thread" onClick={onClose}>
+              <IconButton label={t('chat.closeThread')} onClick={onClose}>
                 <Icon name="close" size={16} />
               </IconButton>
             </div>

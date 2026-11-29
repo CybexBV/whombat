@@ -107,7 +107,7 @@ export function ProviderPicker({
     <div className={cx(layout === 'row' ? styles.row : styles.stack, className)}>
       {layout === 'row' ? <span className={styles.label}>{t('agent.runsOn')}</span> : null}
       <SegmentedControl<AgentProvider>
-        label="AI provider"
+        label={t('agent.providerLabel')}
         disabled={disabled}
         className={styles.end}
         options={options}
