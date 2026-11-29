@@ -17,7 +17,9 @@ Each state (`FACE_STATES`: `idle`, `listening`, `thinking`, `working`, `speaking
 and `dusty-small.webp`, a simplified head, shows at 24 px and below in every state. All are WebP on a transparent
 background, made by `scripts/export-art.sh` from the approved masters (`docs/design-handoff/dusty/approved/`). Never
 edit them by hand: replace the master, run the script, commit both. `src/index.test.ts` pins every file's SHA-256 and
-checks that every state has its three files. (`art/cards/` holds the illustration cards for things' pages.)
+checks that every state has its three files. (`art/cards/` holds the cards of the things Dusty looks after.) New
+pictures are painted with `scripts/paint.sh`: the model, the inputs and the checks are in
+`docs/design-handoff/dusty/README.md`, “How to make a picture”.
 
 ```tsx
 import { HumanAvatar, WhombatAvatar } from '@whombat/avatars/react';
