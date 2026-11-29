@@ -19,7 +19,8 @@
  *   is Whombat's to do, or nobody's.
  * - A capped turn (a member who may only ask, Whombat members-channels.md) looks and reads but changes nothing itself: no
  *   file writes or code of its own (`write_file`, `patch`, Claude Code's editors, `execute_code`), no memory or skill
- *   writes, no helpers, no Vault MCP servers, and no post-answer review (`review: false`); its keys already ask
+ *   writes, no helpers, no Vault MCP servers, no browser (`browser_*`: it holds the owner's sign-ins), and no
+ *   post-answer review (`review: false`, also when a missing answer is recovered); its keys already ask
  *   (`DispatchContext.agent.keys`) and its commands are the runner's to refuse or ask about.
  *
  * Pure; the file is JSON (`hermesPolicyJson`).
@@ -174,6 +175,10 @@ export const CAPPED_MEMORY_REFUSED =
 export const CAPPED_CHANGE_REFUSED =
   'Someone who may only ask started this turn, so you only look and read now: files, code, helpers and the Vault stay as they are. Answer them, and say what the owner would have to do.';
 
+/** What the agent reads when a capped turn calls a browser tool: the browser holds the owner's sign-ins. */
+export const CAPPED_BROWSER_REFUSED =
+  'Someone who may only ask started this turn, so there’s no browser now. Look with your reading tools instead.';
+
 /** Hermes's tools that change the profile's memory or skills. */
 const MEMORY_WRITE_TOOLS = ['memory', 'skill_manage'];
 
@@ -278,7 +283,7 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
   if (options.replyOnly)
     return {
       default: 'block',
-      ...(quietTurn(ctx.dispatch.trigger) ? { review: false } : {}),
+      ...(quietTurn(ctx.dispatch.trigger) || cappedTurn(ctx) ? { review: false } : {}),
       rules: [
         {
           tools: ['*'],
@@ -308,9 +313,11 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
     : [];
   const capped = cappedTurn(ctx);
   // A capped turn changes nothing itself: the owner's memory and skills, files, the model's own code, helpers (which
-  // would run under this policy but past the turn) and the Vault's servers stay as they are. Reading stays.
+  // would run under this policy but past the turn) and the Vault's servers stay as they are. Reading stays. It has no
+  // browser either: the agent's browser is signed in as the owner on the sites it keeps.
   const cappedRules: HermesPolicyRule[] = capped
     ? [
+        { tools: ['browser_*'], action: 'block', message: CAPPED_BROWSER_REFUSED },
         { tools: MEMORY_WRITE_TOOLS, action: 'block', message: CAPPED_MEMORY_REFUSED },
         {
           tools: [...FILE_CHANGE_TOOLS, ...HELPER_TOOLS, ...VAULT_MCP_PATTERNS],

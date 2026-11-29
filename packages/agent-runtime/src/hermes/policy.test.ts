@@ -268,6 +268,23 @@ describe('a turn a member who may only ask started (Whombat members-channels.md)
       expect(decide(policy, tool, '/work/repo/file.ts'), tool).toMatchObject({ action: 'allow' });
   });
 
+  it('has no browser, even in a pod whose browser is there for the owner', () => {
+    const b = turn({ can: ['browser.use'] });
+    const browsing = (capped: boolean) =>
+      hermesPolicy(
+        DispatchContext.parse({ ...b, askedBy: { id: 'prn_noor', name: 'Noor', access: 'ask', capped } }),
+        { pod: { browser: true, vault: [] } },
+      );
+    for (const tool of ['browser_navigate', 'browser_snapshot', 'browser_keep_site'])
+      expect(decide(browsing(true), tool), tool).toMatchObject({ action: 'block' });
+    expect(decide(browsing(false), 'browser_navigate')).toMatchObject({ action: 'allow' });
+  });
+
+  it('recovers a missing answer without the review after it', () => {
+    expect(hermesPolicy(asked(true), { replyOnly: true }).review).toBe(false);
+    expect(hermesPolicy(asked(false), { replyOnly: true }).review).not.toBe(false);
+  });
+
   it('blocks the Vault’s servers in a pod too, before their own rules', () => {
     const policy = hermesPolicy(asked(true), {
       pod: { browser: true, vault: [{ name: 'vault_github', tools: ['create_issue'] }] },
