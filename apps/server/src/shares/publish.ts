@@ -39,7 +39,8 @@ export function sharePortOf(services: Services): SharePort | null {
 
 /** The plain words for a failed call to control. */
 export const SHARE_WORDS = {
-  noCloud: 'Sharing a chat by link needs Whombat Link. You can turn it on in Settings → Network and access.',
+  // No way to turn it on here: the iPhone shows Link's state but never how to get it.
+  noCloud: 'Sharing a chat by link needs Whombat Link.',
   unreachable: 'Couldn’t reach Whombat’s servers. Try again in a moment.',
   refused: 'Whombat’s servers didn’t take the link. Try again in a moment.',
   limit: 'You have 500 links that still work. Stop some in Settings first.',
@@ -52,6 +53,8 @@ function controlFailure(err: unknown): ApiError {
   if (err instanceof ApiError) return err;
   if (err instanceof ManagerCallError) {
     if (err.status === 404 || err.status === 501) return new ApiError('unavailable', SHARE_WORDS.noCloud);
+    // Control can find Link off a moment before the box hears it does, and then refuses the share itself.
+    if (/\blink_off\b/.test(err.message)) return new ApiError('unavailable', SHARE_WORDS.noCloud);
     if (err.status === 0 || err.status === 503) return new ApiError('unavailable', SHARE_WORDS.unreachable);
     if (/share_limit/.test(err.message)) return new ApiError('conflict', SHARE_WORDS.limit);
     return new ApiError('unavailable', SHARE_WORDS.refused);

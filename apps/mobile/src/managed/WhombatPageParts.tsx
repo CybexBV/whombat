@@ -71,7 +71,7 @@ import { Card, dotColor, LinkRow, Row } from './ui';
 import { useApplianceStatus, useReleaseSummary } from './useApplianceStatus';
 import { useDeskApi } from './useDesk';
 import { useMachineHere } from './useMachine';
-import { usePhoneReach } from './useReach';
+import { OFFER_LINK, usePhoneReach } from './useReach';
 import { useRemoteHelpHere } from './useRemoteHelpHere';
 import { useTailscaleHere } from './useTailscale';
 import { VoiceSection } from './VoiceSection';
@@ -335,7 +335,7 @@ export function ManagedNetwork() {
       />
       {/* The box's own address (own-address.md): what it is, with Copy and Change. */}
       {status?.ownAddress ? <OwnAddressCard own={status.ownAddress} onChanged={reload} /> : null}
-      <TailscaleSection here={tailscale} />
+      <TailscaleSection here={tailscale} second={OFFER_LINK && reach.reach?.link?.state === 'grace'} />
       {mail ? (
         <MoreOptions>
           <MailSection here={mail} />

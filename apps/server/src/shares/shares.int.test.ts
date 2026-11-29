@@ -18,7 +18,7 @@ import { useTestServer } from '../test/harness';
 import { addPersonalAgent, type PersonalSetup } from '../test/personal';
 import { sessionFor } from '../test/tokens';
 import { createShare } from './commands';
-import { useShares } from './publish';
+import { SHARE_WORDS, useShares } from './publish';
 import { shareRound } from './round';
 
 const t = useTestServer({ seed: true, app: true });
@@ -170,6 +170,30 @@ describe('shared links', () => {
     expect(res.statusCode).toBe(503);
     const rows = await t.services.db.select().from(shares).where(eq(shares.rootId, rootId));
     expect(rows).toHaveLength(0);
+  });
+
+  it('names Whombat Link when it is off, whether the box or control finds it so', async () => {
+    const rootId = await thread('Needs Link');
+    for (const fails of [
+      new ManagerCallError(
+        '/v1/runtime/shares/put',
+        404,
+        'unavailable',
+        'Whombat Link is off on this Whombat',
+      ),
+      new ManagerCallError(
+        '/v1/runtime/shares/put',
+        502,
+        'control_refused',
+        'entitlement_withheld link_off: control refused share.put: off',
+      ),
+    ]) {
+      manager.shareFails = fails;
+      const res = await req('POST', '/shares', { rootId, pictures: true, expiry: '7d' });
+      expect(res.statusCode).toBe(503);
+      expect(res.json().error.message).toBe(SHARE_WORDS.noCloud);
+    }
+    manager.shareFails = null;
   });
 
   it('stops the link of a thread that was deleted', async () => {

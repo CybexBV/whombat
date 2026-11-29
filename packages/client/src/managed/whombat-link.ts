@@ -122,6 +122,7 @@ export function reachText(locale?: string | null) {
     /** The banner while Link ends or after (LNK-06): what still works, and the way back. */
     banner: {
       grace: (date: string) => interpolate(w.banner.grace, { date }),
+      graceKeep: (date: string) => interpolate(w.banner.graceKeep, { date }),
       graceTailscale: (date: string) => interpolate(w.banner.graceTailscale, { date }),
       ended: w.banner.ended,
       endedTailscale: w.banner.endedTailscale,
@@ -354,8 +355,9 @@ export interface LinkBannerView {
   /** “Turn on Tailscale” while Tailscale isn't on yet. */
   tailscale: boolean;
   /**
-   * While Link ends (grace): “Keep Whombat Link”, the account site's page where the person subscribes. Only an app that
-   * may offer Link draws it (not the iPhone).
+   * While Link ends (grace): “Keep Whombat Link”, the account site's page where the person subscribes, and the words
+   * lead with keeping it. Only for a line that draws that button (`keep`): the web's; the phones' line has room for one
+   * action, and the iPhone never offers Link.
    */
   keep: string | null;
 }
@@ -364,6 +366,7 @@ export interface LinkBannerView {
 export function linkBannerView(
   reach: Pick<ReachGetOutput, 'link' | 'tailscale'> | null,
   locale?: string | null,
+  options: { keep: boolean } = { keep: false },
 ): LinkBannerView | null {
   const link = reach?.link;
   if (!link || (link.state !== 'grace' && link.state !== 'ended')) return null;
@@ -372,19 +375,20 @@ export function linkBannerView(
   // A box without Tailscale (it isn't in this image) can't offer it.
   const canTailscale = reach?.tailscale !== null && reach?.tailscale !== undefined && !tailscaleOn;
   if (link.state === 'grace') {
+    const keep = options.keep ? LINK_KEEP_URL : null;
     const date = link.graceEndsAt ? day(link.graceEndsAt, locale) : null;
     if (!date)
       return {
         text: tailscaleOn ? b.endedTailscale : b.ended,
         tone: 'warn',
         tailscale: canTailscale,
-        keep: LINK_KEEP_URL,
+        keep,
       };
     return {
-      text: tailscaleOn ? b.graceTailscale(date) : b.grace(date),
+      text: tailscaleOn ? b.graceTailscale(date) : keep ? b.graceKeep(date) : b.grace(date),
       tone: 'warn',
       tailscale: canTailscale,
-      keep: LINK_KEEP_URL,
+      keep,
     };
   }
   return { text: tailscaleOn ? b.endedTailscale : b.ended, tone: 'bad', tailscale: canTailscale, keep: null };

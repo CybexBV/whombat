@@ -65,7 +65,9 @@ function LinkLine({ session }: { session: ApplianceSession }) {
   }, [t.pollMs, tailscale, api]);
 
   const followed = tailscale?.tailscale ?? null;
-  const banner = linkBannerView(reach && (followed ? { ...reach, tailscale: followed } : reach), uiLocale);
+  const banner = linkBannerView(reach && (followed ? { ...reach, tailscale: followed } : reach), uiLocale, {
+    keep: true,
+  });
   if (!banner) return null;
   const words = reachText(uiLocale);
   const turnOn = async () => {
@@ -81,7 +83,7 @@ function LinkLine({ session }: { session: ApplianceSession }) {
   };
   const signIn = followed?.state === 'needs_sign_in' ? t.loginUrl : null;
   return (
-    <div className={styles.notice} role="status" data-testid="link-strip">
+    <div className={`${styles.notice} ${styles.noticeWraps}`} role="status" data-testid="link-strip">
       <StatusDot tone={banner.tone === 'bad' ? 'bad' : 'warn'} size={7} label={null} />
       <span className={styles.noticeText}>{note ?? banner.text}</span>
       {banner.keep ? (

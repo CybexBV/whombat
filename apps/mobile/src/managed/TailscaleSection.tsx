@@ -41,8 +41,11 @@ function label(action: TailscaleAction, locale?: string | null): string {
   }
 }
 
-/** TAILSCALE, or nothing (no Whombat to ask, or one without Tailscale). */
-export function TailscaleSection({ here }: { here: TailscaleHere | null }) {
+/**
+ * TAILSCALE, or nothing (no Whombat to ask, or one without Tailscale). `second`: another card's button leads (Keep
+ * Whombat Link while Link ends), so this one's Turn on is the quieter second.
+ */
+export function TailscaleSection({ here, second = false }: { here: TailscaleHere | null; second?: boolean }) {
   const { rawLocale } = useI18n();
   const T = tailscaleText(rawLocale);
   const theme = useTheme();
@@ -109,7 +112,7 @@ export function TailscaleSection({ here }: { here: TailscaleHere | null }) {
           main ? (
             <Button
               label={label(main, rawLocale)}
-              variant={main === 'turn_off' ? 'secondary' : 'primary'}
+              variant={main === 'turn_off' || second ? 'secondary' : 'primary'}
               disabled={busy}
               onPress={() => act(main)}
               style={{ paddingHorizontal: 14 }}

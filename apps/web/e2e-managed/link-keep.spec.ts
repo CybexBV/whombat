@@ -1,7 +1,7 @@
 /**
- * Keep Whombat Link (Whombat whombat-link.md LNK-94): during the free month Reach's Link row offers Keep Whombat Link
- * beside Turn off, and while Link ends it is the main button, with Turn on Tailscale the second, and the web's line at
- * the top has both. Both open the account site's page with the subscription. Through the fake world's Link state.
+ * Keep Whombat Link: during the free month (no card yet) Reach's Link row offers it beside Turn off, and while Link
+ * ends it is the main button, with Turn on Tailscale the second, and the web's line at the top has both. Both open the
+ * account site's page with the subscription. Through the fake world's Link state.
  *
  * `LINK_SHOTS=<dir>` also writes review screenshots, light and dark, 1440×900.
  */
@@ -19,17 +19,25 @@ async function setup(page: Page) {
   return claimAndSaveKit(page);
 }
 
-/** Both themes of this page, each loaded in its theme from the start, with the Reach section in view. */
+/**
+ * Both themes of this page, each loaded in its theme from the start, with the Reach section in view; then a phone's
+ * width, where the line at the top puts its buttons under its words.
+ */
 async function shoot(page: Page, name: string) {
   if (!SHOTS) return;
+  for (const [size, viewport] of [
+    ['desktop', { width: 1440, height: 900 }],
+    ['phone', { width: 390, height: 844 }],
+  ] as const)
+    for (const theme of ['light', 'dark'] as const) {
+      await page.setViewportSize(viewport);
+      await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+      await page.reload();
+      await expect(page.locator('[data-row="link"]')).toBeVisible({ timeout: 20_000 });
+      if (size === 'desktop') await page.locator('#reach').scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${SHOTS}/${name}-${size}-${theme}.png`, animations: 'disabled' });
+    }
   await page.setViewportSize({ width: 1440, height: 900 });
-  for (const theme of ['light', 'dark'] as const) {
-    await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
-    await page.reload();
-    await expect(page.locator('[data-row="link"]')).toBeVisible({ timeout: 20_000 });
-    await page.locator('#reach').scrollIntoViewIfNeeded();
-    await page.screenshot({ path: `${SHOTS}/${name}-${theme}.png`, animations: 'disabled' });
-  }
 }
 
 test('the free month offers keeping Link beside Turn off', async ({ page }) => {

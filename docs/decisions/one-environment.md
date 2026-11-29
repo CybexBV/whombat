@@ -63,11 +63,11 @@ The installer's step and Settings → This Whombat → Reach use the same words:
   - Its own secure web address
   - Notifications on your iPhone and Android phone, even with the app closed
   - A message when your Whombat goes offline
-  - Share a chat with a link, and get help from the Whombat Team when you ask
+  - Share a chat with a link, and get remote help from the Whombat Team when you ask
   - Supports Whombat’s open-source work
 - **Expert** · “Tailscale or Headscale” · tag “Free” · “You set up Tailscale on each of your devices.”
   - No notifications on your phone while the app is closed
-  - No message when it goes offline, no shared links and no help from the Whombat Team
+  - No message when it goes offline, no shared links and no remote help
 - Each line is something only Link gives (whombat-link.md LNK-93). Sign-ins like Google aren’t one: they come back to
   the Tailscale name with HTTPS just as well, and both ways need the person’s own Google app.
 - On iPhone: the same without the price line and without anything to buy or sign up for.

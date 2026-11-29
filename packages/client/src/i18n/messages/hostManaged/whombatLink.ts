@@ -22,7 +22,7 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
           two: 'Its own secure web address',
           three: 'Notifications on your iPhone and Android phone, even with the app closed',
           four: 'A message when your Whombat goes offline',
-          five: 'Share a chat with a link, and get help from the Whombat Team when you ask',
+          five: 'Share a chat with a link, and get remote help from the Whombat Team when you ask',
           six: 'Supports Whombat’s open-source work',
         },
       },
@@ -35,7 +35,7 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
         more: 'What to know',
         points: {
           one: 'No notifications on your phone while the app is closed',
-          two: 'No message when it goes offline, no shared links and no help from the Whombat Team',
+          two: 'No message when it goes offline, no shared links and no remote help',
         },
       },
     },
@@ -102,6 +102,8 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
       banner: {
         grace:
           'Whombat Link ends on {date}. Turn on Tailscale so you can still reach this Whombat away from home.',
+        graceKeep:
+          'Whombat Link ends on {date}. Keep it, or turn on Tailscale so you can still reach this Whombat away from home.',
         graceTailscale:
           'Whombat Link ends on {date}. You can still reach this Whombat at home and on Tailscale.',
         ended:
@@ -179,7 +181,7 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
           two: 'Een eigen beveiligd webadres',
           three: 'Meldingen op je iPhone en Android-telefoon, ook als de app dicht is',
           four: 'Een bericht als je Whombat offline gaat',
-          five: 'Deel een chat met een link, en krijg hulp van het Whombat-team als je erom vraagt',
+          five: 'Deel een chat met een link, en krijg hulp op afstand van het Whombat-team als je erom vraagt',
           six: 'Steunt het opensourcewerk van Whombat',
         },
       },
@@ -192,7 +194,7 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
         more: 'Goed om te weten',
         points: {
           one: 'Geen meldingen op je telefoon zolang de app dicht is',
-          two: 'Geen bericht als hij offline gaat, geen gedeelde links en geen hulp van het Whombat-team',
+          two: 'Geen bericht als hij offline gaat, geen gedeelde links en geen hulp op afstand',
         },
       },
     },
@@ -259,6 +261,8 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
       banner: {
         grace:
           'Whombat Link stopt op {date}. Zet Tailscale aan, zodat je deze Whombat buiten de deur kunt blijven bereiken.',
+        graceKeep:
+          'Whombat Link stopt op {date}. Houd het, of zet Tailscale aan, zodat je deze Whombat buiten de deur kunt blijven bereiken.',
         graceTailscale:
           'Whombat Link stopt op {date}. Je kunt deze Whombat thuis en via Tailscale blijven bereiken.',
         ended:

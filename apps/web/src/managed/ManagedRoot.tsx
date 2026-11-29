@@ -345,9 +345,12 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
       setPasskeyStep(null);
       setCloud(outcome.session);
       const at = (device: string, journey: string) => `/appliances/${encodeURIComponent(device)}/${journey}`;
+      // Signed out on the subscription's page (Keep Whombat Link on a box): back to it, as the email's link does.
+      const here = window.location.pathname;
+      const stay = here === '/account' || here === '/billing' ? here + window.location.search : null;
       switch (outcome.kind) {
         case 'open':
-          return navigate('/');
+          return navigate(stay ?? '/');
         case 'changed':
           return navigate(at(outcome.device, 'identity-changed'));
         case 'setup':
@@ -361,7 +364,7 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
           setPasskeyNote(PASSKEY_COPY.retired(outcome.name));
           return navigate('/appliances');
         default:
-          return navigate('/appliances');
+          return navigate(stay ?? '/appliances');
       }
     },
     [env, endpointKey, navigate],

@@ -5,15 +5,15 @@
  * ABCD-EFGH”, asked again until it is on; on with Turn off, asked once; during the free month and while it ends also
  * Keep Whombat Link, the account site's page to subscribe; ending or ended with what still works), its
  * address, and Expert · Tailscale or Headscale with what to know (its full controls are the Overview's TAILSCALE). A
- * box before Link shows nothing. Every word is the client's `REACH_TEXT` and `REACH_CHOICE_TEXT`; `linkRowView` decides
- * the Link row.
+ * box before Link shows nothing. Every word is the client's `reachText` and `reachChoiceText` in the person's language;
+ * `linkRowView` decides the Link row.
  */
 import {
   addressRowView,
   type LinkRowView,
   linkRowView,
-  REACH_CHOICE_TEXT,
-  REACH_TEXT,
+  reachChoiceText,
+  reachText,
   tailscaleRowView,
 } from '@whombat/client/managed';
 import { useId, useState } from 'react';
@@ -22,25 +22,30 @@ import { Button, ButtonLink } from '../../components/Button';
 import { Modal, ModalClose, ModalDescription, ModalTitle } from '../../components/Modal';
 import { SectionLabel } from '../../components/SectionLabel';
 import { StatusDot } from '../../components/StatusDot';
+import { useWebI18n } from '../../i18n/provider';
 import styles from '../settings/SettingsScreen.module.css';
 import tw from '../settings/ThisWhombat.module.css';
 import m from './Machine.module.css';
 import { ReachMore } from './ReachMore';
 import { type Reach, useNow, useReach } from './useReach';
 
-const T = REACH_TEXT;
-const C = REACH_CHOICE_TEXT;
+/** Reach's words and the Easy and Expert choices', in the language the app speaks. */
+function useReachWords() {
+  const { tag } = useWebI18n();
+  return { locale: tag, T: reachText(tag), C: reachChoiceText(tag) };
+}
 
 /** REACH, on a box's session; nothing on a box before Link. `onTailscale` goes to TAILSCALE, further down the page. */
 export function ReachSection({ onTailscale }: { onTailscale?: () => void }) {
   const { session } = useAppServices();
   const reach = useReach(session);
   const id = useId();
+  const { locale, T, C } = useReachWords();
   const r = reach.reach;
   if (!r) return null;
   // The own address has its own section (ADDRESS) right below: here only that it comes with Link.
-  const address = r.ownAddress ? null : addressRowView(r);
-  const tailscale = tailscaleRowView(r.tailscale);
+  const address = r.ownAddress ? null : addressRowView(r, { locale });
+  const tailscale = tailscaleRowView(r.tailscale, locale);
   return (
     // `#reach`: a connection that needs a secure address links here.
     <section className={styles.section} aria-labelledby={id} id="reach" data-reach="">
@@ -91,8 +96,9 @@ export function LinkRow({ reach, offerLink = true }: { reach: Reach; offerLink?:
   const link = reach.reach?.link;
   const now = useNow(link?.state === 'starting' && !!link.pending);
   const [confirmOff, setConfirmOff] = useState(false);
+  const { locale, T, C } = useReachWords();
   if (!link) return null;
-  const v = linkRowView(link, { offerLink, now });
+  const v = linkRowView(link, { offerLink, now, locale });
   const t = T.link;
   const action =
     v.action === 'on' || v.action === 'newCode' ? (
@@ -172,6 +178,7 @@ export function LinkRow({ reach, offerLink = true }: { reach: Reach; offerLink?:
 /** “Open app.whombat.com/link and enter ABCD-EFGH.” with the code big enough to read across a room, and the time left. */
 export function LinkCodeLine({ view }: { view: LinkRowView }) {
   const code = view.code;
+  const { T } = useReachWords();
   if (!code) return null;
   const t = T.link;
   return (

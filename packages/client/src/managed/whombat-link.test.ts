@@ -183,12 +183,18 @@ describe('linkBannerView', () => {
     expect(linkBannerView(null)).toBeNull();
   });
   it('offers Tailscale in grace and after', () => {
-    const grace = linkBannerView({
+    const ending = {
       link: link({ state: 'grace', graceEndsAt: '2026-11-25T12:00:00Z' }),
       tailscale: TAILSCALE_OFF,
-    });
+    };
+    const grace = linkBannerView(ending, 'en', { keep: true });
     expect(grace).toMatchObject({ tone: 'warn', tailscale: true, keep: LINK_KEEP_URL });
     expect(grace?.text).toContain('25 Nov');
+    expect(grace?.text).toMatch(/^Whombat Link ends on .+\. Keep it,/);
+    // A line without the button (the phones') neither offers keeping nor says it.
+    const phone = linkBannerView(ending);
+    expect(phone).toMatchObject({ tailscale: true, keep: null });
+    expect(phone?.text).not.toContain('Keep it');
     expect(linkBannerView({ link: link({ state: 'ended' }), tailscale: TAILSCALE_OFF })).toMatchObject({
       tone: 'bad',
       tailscale: true,
