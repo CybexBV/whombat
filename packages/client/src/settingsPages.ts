@@ -1,7 +1,7 @@
 /**
  * Settings as one list of pages, sorted by what people come looking for (docs/decisions/settings-pages.md): four
- * headings — **You**, the assistant by its name, **Connected** and **This Whombat** — over eighteen pages, each setting
- * on exactly one of them. The same list on the web and the phone. A page may open a detail page of its own (a row with
+ * headings — **You**, the assistant by its name, **Connected** and **This Whombat** — over nineteen pages (People only for the owner of a Whombat that takes members), each
+ * setting on exactly one of them. The same list on the web and the phone. A page may open a detail page of its own (a row with
  * a chevron: Memory, the Council, the audit log); there are no tabs inside a page and no Advanced page. Pure: the
  * pages, their words and search terms, which ones this Whombat has, and where every older Settings address lands.
  */
@@ -21,6 +21,7 @@ export type SettingsPageId =
   | 'notifications'
   | 'look'
   | 'security'
+  | 'people'
   | 'assistant'
   | 'ai'
   | 'may'
@@ -42,6 +43,7 @@ export const SETTINGS_PAGE_LIST: readonly { id: SettingsPageId; heading: Setting
   { id: 'notifications', heading: 'you' },
   { id: 'look', heading: 'you' },
   { id: 'security', heading: 'you' },
+  { id: 'people', heading: 'you' },
   { id: 'assistant', heading: 'assistant' },
   { id: 'ai', heading: 'assistant' },
   { id: 'may', heading: 'assistant' },
@@ -178,11 +180,31 @@ export interface SettingsPagesHere {
   news: boolean;
   /** The Whombat has a screen, or screens of widgets. */
   screens: boolean;
+  /**
+   * People (session minor 24; Whombat members-channels.md): the owner of a Whombat that takes members. Absent: not shown,
+   * as on an older Whombat.
+   */
+  people?: boolean;
+  /**
+   * The viewer is a member, not the owner (MC-32): only their own pages — Profile, Notifications, Look and language,
+   * Sign-in and security.
+   */
+  member?: boolean;
 }
+
+/** A member's own pages (MC-32): everything else on the list is the owner's. */
+export const MEMBER_SETTINGS_PAGES: readonly SettingsPageId[] = [
+  'profile',
+  'notifications',
+  'look',
+  'security',
+];
 
 /** The pages this Whombat shows, in order: Shared links only on a box, News and weather and Screens where they apply. */
 export function settingsPagesHere(here: SettingsPagesHere): SettingsPageId[] {
   return SETTINGS_PAGE_IDS.filter((id) => {
+    if (here.member) return MEMBER_SETTINGS_PAGES.includes(id);
+    if (id === 'people') return here.people === true;
     if (id === 'links') return here.managed;
     if (id === 'news') return here.news;
     if (id === 'screens') return here.screens;
@@ -304,6 +326,9 @@ export function olderSettingsPlace(old: OlderSettingsAddress): SettingsPagePlace
           return keep('notifications');
         case 'devices':
           return keep('security');
+        // The assistant names Settings → People by this address (`you.people`).
+        case 'people':
+          return keep('people');
         case 'links':
           return keep('links');
         case 'prompts':

@@ -10,6 +10,7 @@ export * from './direct';
 export { base32, newRequestId } from './ids';
 export type { ListenerErrorHook } from './listeners';
 export * from './managed-ops';
+export * from './member-bootstrap';
 export * from './realtime';
 export * from './resources';
 export * from './scope';

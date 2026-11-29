@@ -5,12 +5,18 @@
  * and `react/members.ts`.
  */
 import {
+  AGENT_FACES,
+  type Bootstrap,
   CHANNEL_NAME_MAX,
   type Channel,
+  type ChannelPerson,
+  DEFAULT_AGENT_RUNTIME,
   MEMBER_ACCESS,
   type MemberAccess,
   type MeResponse,
+  memberAccountEmail,
   type PersonRole,
+  type Principal,
 } from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
 import { clientTree } from './i18n/catalog';
@@ -91,4 +97,132 @@ export function membersErrorText(error: unknown, locale?: string | null): string
   return typeof code === 'string' && (ERROR_CODES as readonly string[]).includes(code)
     ? w[code as MembersErrorCode]
     : w.failed;
+}
+
+/** A principal's handle from its name, within the handle's shape (`sam-rivera`). */
+function handleOf(name: string, id: string): string {
+  const base = name
+    .normalize('NFKD')
+    .replace(/\p{M}+/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32)
+    .replace(/-+$/, '');
+  return (
+    base ||
+    id
+      .replace(/^prn_/, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .slice(0, 32) ||
+    'person'
+  );
+}
+
+/** A member's session never sees keys; the principals it is given carry none (a placeholder of the right shape). */
+const NO_KEY = '0'.repeat(64);
+const NO_FINGERPRINT = '0000 0000';
+
+/**
+ * Everyone a channel's messages come from (`channels.people`) as principals, for the lists and threads that look people
+ * up by id: a person with their name, short name, initials, tone and photo; the assistant by its name. They carry no
+ * keys and no real email (a placeholder of the right shape), which nothing on a channel's screens shows.
+ */
+export function channelPrincipals(
+  people: readonly ChannelPerson[],
+  burrowId: string,
+  createdAt = '2026-01-01T00:00:00.000Z',
+): Principal[] {
+  return people.map((p): Principal => {
+    const base = {
+      id: p.id,
+      burrowId: burrowId as Principal['burrowId'],
+      name: p.name,
+      handle: handleOf(p.name, p.id),
+      publicKey: NO_KEY,
+      fingerprint: NO_FINGERPRINT,
+      createdAt,
+    };
+    if (p.kind === 'agent')
+      return {
+        ...base,
+        kind: 'agent',
+        face: AGENT_FACES[0],
+        status: 'idle',
+        doing: '',
+        runtime: { ...DEFAULT_AGENT_RUNTIME },
+      };
+    return {
+      ...base,
+      kind: 'person',
+      shortName: p.shortName,
+      initials: p.initials,
+      tone: p.tone,
+      ...(p.avatarUrl ? { avatarUrl: p.avatarUrl } : {}),
+      email: memberAccountEmail(p.id.replace(/^prn_/, 'acc_')),
+    };
+  });
+}
+
+/**
+ * The principals of a channel's screens: the bootstrap's (the viewer, the assistant as the box describes it), then
+ * everyone else `channels.people` names. The bootstrap's own entry wins for anyone in both.
+ */
+export function withChannelPeople(
+  principals: readonly Principal[],
+  people: readonly ChannelPerson[] | undefined,
+  burrowId: string,
+): Principal[] {
+  if (!people?.length) return [...principals];
+  const known = new Set(principals.map((p) => p.id));
+  return [...principals, ...channelPrincipals(people, burrowId).filter((p) => !known.has(p.id))];
+}
+
+/**
+ * The bootstrap a member's app works from (session minor 24; Whombat members-channels.md MC-30): a member's session
+ * can't ask `conversations.bootstrap` (the owner's rooms, roster and settings), so the app makes its own from what it
+ * may read — `me.get` (who they are, their burrow and preferences) and `channels.people` (the names and faces of
+ * everyone a channel's messages come from). It holds no rooms of its own and no counts; its realtime topic is the
+ * member's own `me`. Pure; null when `me.get` doesn't name this burrow or the viewer isn't among the people.
+ */
+export function memberBootstrap(input: {
+  me: Pick<MeResponse, 'account' | 'memberships' | 'preferences'>;
+  people: readonly ChannelPerson[];
+  burrow: string;
+  /** The zone to show times in when the member chose none (the browser's or the phone's). */
+  timeZone: string;
+  now?: Date;
+}): Bootstrap | null {
+  const { me, people, burrow } = input;
+  const m = me.memberships.find((x) => x.burrowSlug === burrow || x.burrowId === burrow);
+  if (!m) return null;
+  const principals = channelPrincipals(people, m.burrowId, me.account.createdAt).map((p) =>
+    p.id === m.principalId && p.kind === 'person' ? { ...p, email: me.account.email } : p,
+  );
+  const own = principals.find((p) => p.id === m.principalId);
+  if (own?.kind !== 'person') return null;
+  return {
+    burrow: {
+      id: m.burrowId,
+      name: m.burrowName,
+      slug: m.burrowSlug,
+      timeZone: me.preferences.timeZone ?? input.timeZone,
+      // The owner's settings aren't a member's to see.
+      localModel: null,
+      webSearch: null,
+      place: null,
+      createdAt: me.account.createdAt,
+    },
+    me: {
+      ...own,
+      name: me.account.name || own.name,
+      ...(me.account.title ? { title: me.account.title } : {}),
+    },
+    principals,
+    sidebar: { branchRooms: [], dms: [], counts: { canvases: 0, needsYou: 0 } },
+    preferences: me.preferences,
+    serverTime: (input.now ?? new Date()).toISOString(),
+    realtime: { path: '/ws', topics: [`me:${m.principalId}`] },
+  };
 }
