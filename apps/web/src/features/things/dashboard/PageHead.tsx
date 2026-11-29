@@ -13,6 +13,7 @@ import { ChevronLeft, type LucideIcon } from 'lucide-react';
 import { type ReactNode, useId, useState } from 'react';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
+import { useWebI18n } from '../../../i18n/provider';
 import { AppLink, Badge } from '../parts';
 import { usePlaceCrumb } from '../places/placeContext';
 import things from '../Things.module.css';
@@ -87,6 +88,7 @@ export function PageHead({
    */
   detailOpen?: boolean;
 }) {
+  const { t } = useWebI18n();
   const [ownOpen, setOpen] = useState(false);
   const controlled = detailOpen !== undefined;
   const open = controlled ? detailOpen : ownOpen;
@@ -112,7 +114,7 @@ export function PageHead({
             )}
             {badgeEl}
             {chips?.length ? (
-              <ul className={styles.chips} aria-label="About it">
+              <ul className={styles.chips} aria-label={t('things.aboutIt')}>
                 {chips.map((c) => (
                   <li key={c} className={styles.chip}>
                     {c}
@@ -140,7 +142,7 @@ export function PageHead({
                       aria-controls={detailId}
                       onClick={() => setOpen((o) => !o)}
                     >
-                      More detail
+                      {t('common.moreDetail')}
                     </button>
                   </span>
                 ) : null}

@@ -68,6 +68,7 @@ import type { HostChoices } from '@whombat/core/domain';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { Icon } from '../../../components/Icon';
+import { useWebI18n } from '../../../i18n/provider';
 import { Check, FormDialog, SelectField, TextField } from '../manage/fields';
 import { useManage } from '../manage/useManage';
 import styles from '../Things.module.css';
@@ -187,6 +188,7 @@ export function CtMemoryDialog({ ctx, onClose }: DialogProps) {
 }
 
 export function VmCpuDialog({ ctx, choices, onClose }: DialogProps) {
+  const { t } = useWebI18n();
   const cfg = ctx.config;
   const cpu0 = currentValue(cfg, 'cpu');
   const type0 = cpuType(cpu0);
@@ -267,9 +269,9 @@ export function VmCpuDialog({ ctx, choices, onClose }: DialogProps) {
               label="CPU limit"
               inputMode="decimal"
               value={limit}
-              placeholder="No limit"
+              placeholder={t('hardware.noLimit')}
               error={l.error ?? errors.cpulimit}
-              hint="In cores, like 1.5."
+              hint={t('hardware.inCores')}
               onChange={(e) => setLimit(e.target.value)}
             />
             <TextField
@@ -295,6 +297,7 @@ export function VmCpuDialog({ ctx, choices, onClose }: DialogProps) {
 }
 
 export function CtCpuDialog({ ctx, onClose }: DialogProps) {
+  const { t } = useWebI18n();
   const [cores, setCores] = useState(currentValue(ctx.config, 'cores') ?? '');
   const [limit, setLimit] = useState(currentValue(ctx.config, 'cpulimit') ?? '');
   const [units, setUnits] = useState(currentValue(ctx.config, 'cpuunits') ?? '');
@@ -332,9 +335,9 @@ export function CtCpuDialog({ ctx, onClose }: DialogProps) {
             label="CPU limit"
             inputMode="decimal"
             value={limit}
-            placeholder="No limit"
+            placeholder={t('hardware.noLimit')}
             error={l.error ?? errors.cpulimit}
-            hint="In cores, like 1.5."
+            hint={t('hardware.inCores')}
             onChange={(e) => setLimit(e.target.value)}
           />
           <TextField
@@ -885,6 +888,7 @@ export function IpFields({
 }
 
 export function NicDialog({ ctx, choices, k, onClose }: DialogProps & { k?: string }) {
+  const { t } = useWebI18n();
   const kind = ctx.config.kind;
   const vm = kind === 'vm';
   const key = k ?? freeKey(ctx.config, 'net', 32);
@@ -932,7 +936,7 @@ export function NicDialog({ ctx, choices, k, onClose }: DialogProps & { k?: stri
               label="MAC address"
               mono
               value={n.mac}
-              placeholder="Proxmox picks one"
+              placeholder={t('hardware.proxmoxPicks')}
               error={e.mac}
               onChange={(x) => set({ mac: x.target.value })}
             />
@@ -958,7 +962,7 @@ export function NicDialog({ ctx, choices, k, onClose }: DialogProps & { k?: stri
               label="Speed limit (MB/s)"
               inputMode="decimal"
               value={n.rate}
-              placeholder="No limit"
+              placeholder={t('hardware.noLimit')}
               error={e.rate}
               onChange={(x) => set({ rate: x.target.value })}
             />
@@ -966,7 +970,7 @@ export function NicDialog({ ctx, choices, k, onClose }: DialogProps & { k?: stri
               label="MTU"
               inputMode="numeric"
               value={n.mtu}
-              placeholder="The network’s"
+              placeholder={t('hardware.theNetworks')}
               error={e.mtu}
               onChange={(x) => set({ mtu: x.target.value })}
             />
@@ -1097,6 +1101,7 @@ export function DnsDialog({ ctx, onClose }: DialogProps) {
 
 /** The devices it starts from, in order: ticked ones first, moved with buttons (keyboard and screen readers). */
 export function BootDialog({ ctx, onClose }: DialogProps) {
+  const { t } = useWebI18n();
   const cfg = ctx.config;
   const cur = currentValue(cfg, 'boot');
   const enabled0 = bootOrder(cur);
@@ -1127,7 +1132,7 @@ export function BootDialog({ ctx, onClose }: DialogProps) {
     >
       {(errors) => (
         <>
-          <ol className={styles.review} aria-label="Boot devices">
+          <ol className={styles.review} aria-label={t('hardware.bootDevices')}>
             {list.map((x, i) => (
               <li key={x.key} className={wa.waBoot}>
                 <Check

@@ -1,3 +1,4 @@
+import { liveT } from '../../../i18n/live';
 /**
  * The keys a console can send that the browser, the desktop or a phone keyboard would otherwise keep (ported from
  * Rackoon's `features/console/keyCombos.ts`; AP-1475, AP-1476): **Send keys** for a VM's screen (X keysyms and
@@ -44,7 +45,13 @@ export const SCREEN_KEYS: readonly KeyCombo[] = [
   { id: 'ctrl-alt-del', label: 'Ctrl+Alt+Del', keys: [CTRL, ALT, DELETE] },
   { id: 'ctrl-alt-backspace', label: 'Ctrl+Alt+Backspace', keys: [CTRL, ALT, BACKSPACE] },
   { id: 'alt-tab', label: 'Alt+Tab', keys: [ALT, TAB] },
-  { id: 'super', label: 'Windows key', keys: [SUPER] },
+  {
+    id: 'super',
+    get label() {
+      return liveT('console.keys.super');
+    },
+    keys: [SUPER],
+  },
   { id: 'print', label: 'PrtSc', keys: [PRINT] },
   { id: 'esc', label: 'Esc', keys: [ESC] },
   { id: 'tab', label: 'Tab', keys: [TAB] },
@@ -85,10 +92,34 @@ export const SHELL_KEYS: readonly ShellKey[] = [
   { id: 'ctrl-z', label: 'Ctrl+Z', data: '\x1a' },
   { id: 'esc', label: 'Esc', data: '\x1b' },
   { id: 'tab', label: 'Tab', data: '\t' },
-  { id: 'up', label: 'Up arrow', data: '\x1b[A' },
-  { id: 'down', label: 'Down arrow', data: '\x1b[B' },
-  { id: 'right', label: 'Right arrow', data: '\x1b[C' },
-  { id: 'left', label: 'Left arrow', data: '\x1b[D' },
+  {
+    id: 'up',
+    get label() {
+      return liveT('console.keys.up');
+    },
+    data: '\x1b[A',
+  },
+  {
+    id: 'down',
+    get label() {
+      return liveT('console.keys.down');
+    },
+    data: '\x1b[B',
+  },
+  {
+    id: 'right',
+    get label() {
+      return liveT('console.keys.right');
+    },
+    data: '\x1b[C',
+  },
+  {
+    id: 'left',
+    get label() {
+      return liveT('console.keys.left');
+    },
+    data: '\x1b[D',
+  },
 ];
 
 /* The key row ---------------------------------------------------------------------------------------- */

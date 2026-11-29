@@ -17,6 +17,7 @@ import { AlertTriangle, Info } from 'lucide-react';
 import { Button } from '../../../components/Button';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
+import { useWebI18n } from '../../../i18n/provider';
 import { useChangeRunner } from '../parts';
 import { NoticeMenu, QuietUndo } from '../quiet/NoticeMenu';
 import quietStyles from '../quiet/Quiet.module.css';
@@ -54,6 +55,7 @@ export function WatchNotices({
   onEnd?: (() => void) | null;
   ending?: boolean;
 }) {
+  const { t } = useWebI18n();
   const [, set] = useThingSearch();
   const ack = useHostsChange(api.hosts.ackAlert);
   const start = useApiMutation(api.chats.start);
@@ -121,7 +123,7 @@ export function WatchNotices({
                 <div className={styles.noticeActs}>
                   {ask ? (
                     <Button size="sm" variant="primary" disabled={busy} onClick={() => void lookInto(r)}>
-                      Look into it
+                      {t('things.lookIntoIt')}
                     </Button>
                   ) : null}
                   {!quiet && r.alert && !r.alert.acknowledged ? (
@@ -139,7 +141,7 @@ export function WatchNotices({
                         )
                       }
                     >
-                      Remind me tomorrow
+                      {t('things.remindTomorrow')}
                     </Button>
                   ) : null}
                 </div>

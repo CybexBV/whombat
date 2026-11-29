@@ -8,13 +8,15 @@ import type { HostGuest } from '@whombat/core/domain';
 import { House } from 'lucide-react';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
+import { useWebI18n } from '../../../i18n/provider';
 import wi from './Incus.module.css';
 
 /** “This Whombat” after a guest's name; nothing for any other guest. */
 export function SelfChip({ guest, head }: { guest: Pick<HostGuest, 'self'>; head?: boolean }) {
+  const { t } = useWebI18n();
   if (!isSelfGuest(guest)) return null;
   return (
-    <span className={cx(wi.wiSelf, head && wi.wiSelfHead)} title="The guest this Whombat runs in">
+    <span className={cx(wi.wiSelf, head && wi.wiSelfHead)} title={t('things.selfGuest')}>
       {SELF_GUEST_CHIP}
     </span>
   );

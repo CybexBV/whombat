@@ -4,6 +4,7 @@ import { type DragEvent, type FormEvent, useId, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Input } from '../../components/Input';
+import { useWebI18n } from '../../i18n/provider';
 import c from '../connectors/Connectors.module.css';
 import { parseClientSecretFile, redirectMismatchText } from '../connectors/copy';
 import { useConnectorsStatus } from '../connectors/useConnectGoogle';
@@ -198,6 +199,7 @@ function JsonFileField({
   onFile: (file: File | undefined) => void;
   onClear: () => void;
 }) {
+  const { t } = useWebI18n();
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const labelId = `${id}-label`;
@@ -226,7 +228,7 @@ function JsonFileField({
         {fileName ? (
           <>
             <span className={guide.fileName}>{fileName}</span>
-            <span>Read here in your browser</span>
+            <span>{t('cards.readInBrowser')}</span>
             <button type="button" className={c.fileButton} disabled={disabled} onClick={onClear}>
               Remove
             </button>
@@ -240,7 +242,7 @@ function JsonFileField({
               aria-describedby={[labelId, errorId].filter(Boolean).join(' ')}
               onClick={() => input.current?.click()}
             >
-              Choose the JSON file
+              {t('cards.chooseJson')}
             </button>
             <span>or drop it here</span>
           </>

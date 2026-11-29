@@ -15,6 +15,7 @@ import { type HostSeriesRange, type HostServerStatus, thingId } from '@whombat/c
 import { type ReactNode, useRef } from 'react';
 import { useNavigateHref } from '../../../app/routing/navigation';
 import { useToast } from '../../../components/Toast';
+import { useWebI18n } from '../../../i18n/provider';
 import { useNow } from '../../messaging/useRoom';
 import { BackupsKeptHere } from '../KeptHere';
 import { LookCard } from '../page/LookCard';
@@ -69,6 +70,7 @@ export function ServerSummary({
   /** Change the limit in a line's ⋯. */
   limitFor?: DashboardContext['limitFor'];
 }) {
+  const { t } = useWebI18n();
   const [, set] = useThingSearch();
   const now = useNow(60_000);
   const thing = thingId('server', serverId);
@@ -93,7 +95,7 @@ export function ServerSummary({
       <div
         role="status"
         aria-busy="true"
-        aria-label="Loading the summary"
+        aria-label={t('things.loadingSummary')}
         style={{ display: 'grid', gap: 18 }}
       >
         <Skeleton height={108} />

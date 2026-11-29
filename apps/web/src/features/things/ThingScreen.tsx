@@ -11,6 +11,7 @@ import { parseThingId } from '@whombat/core';
 import { useEffect } from 'react';
 import { useNavigateHref } from '../../app/routing/navigation';
 import { PLACE_HREFS } from '../../app/shell/assistantSidebarModel';
+import { useWebI18n } from '../../i18n/provider';
 import { ThingPageScreen } from './page/ThingPageScreen';
 import { ThingInPlace } from './places/ThingPlace';
 import { ServerPage } from './ServerPage';
@@ -24,6 +25,7 @@ export interface ThingScreenProps {
 }
 
 export function ThingScreen({ burrow, thing }: ThingScreenProps) {
+  const { t } = useWebI18n();
   const decoded = safeDecode(thing);
   if (decoded === 'servers') return <ServersAddress burrow={burrow} />;
   const parsed = parseThingId(decoded);
@@ -42,8 +44,8 @@ export function ThingScreen({ burrow, thing }: ThingScreenProps) {
     );
   return (
     <div className={styles.page}>
-      <h1 className={styles.titleSans}>Not found</h1>
-      <p className={styles.dialogBody}>There’s nothing here by that name.</p>
+      <h1 className={styles.titleSans}>{t('things.notFound')}</h1>
+      <p className={styles.dialogBody}>{t('things.notFoundBody')}</p>
     </div>
   );
 }

@@ -9,7 +9,7 @@ import { Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
-import { currentLocale } from '../../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { FormDialog, SelectField, TextField } from '../manage/fields';
 import { useManage } from '../manage/useManage';
 import { Card, Empty, StateCell } from '../parts';
@@ -28,6 +28,7 @@ export function ReplicationTab({
   guest: HostGuestDetail;
   timeZone?: string;
 }) {
+  const { t } = useWebI18n();
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<Job | null>(null);
   const jobs = ctx.config.replication ?? [];
@@ -43,7 +44,7 @@ export function ReplicationTab({
           iconStart={<Icon icon={Plus} size={14} />}
           onClick={() => setAdding(true)}
         >
-          Add a job
+          {t('replication.addJob')}
         </Button>
       }
     >
@@ -51,13 +52,13 @@ export function ReplicationTab({
         <table className={styles.table}>
           <thead>
             <tr>
-              <th scope="col">Job</th>
-              <th scope="col">To</th>
-              <th scope="col">How often</th>
-              <th scope="col">Rate limit</th>
-              <th scope="col">Last copy</th>
+              <th scope="col">{t('replication.job')}</th>
+              <th scope="col">{t('replication.to')}</th>
+              <th scope="col">{t('replication.howOften')}</th>
+              <th scope="col">{t('replication.rateLimit')}</th>
+              <th scope="col">{t('replication.lastCopy')}</th>
               <th scope="col">
-                <span className={styles.srOnly}>Actions</span>
+                <span className={styles.srOnly}>{t('replication.actions')}</span>
               </th>
             </tr>
           </thead>

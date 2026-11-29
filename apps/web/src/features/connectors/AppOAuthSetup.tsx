@@ -23,6 +23,7 @@ import { Input } from '../../components/Input';
 import { SectionLabel } from '../../components/SectionLabel';
 import { type DotTone, StatusDot } from '../../components/StatusDot';
 import { useToast } from '../../components/Toast';
+import { useWebI18n } from '../../i18n/provider';
 import styles from '../settings/SettingsScreen.module.css';
 import { ExternalLink } from './CatalogParts';
 import c from './Connectors.module.css';
@@ -39,6 +40,7 @@ export function AppOAuthSetup({
   method: AppMethod;
   app: CatalogAppStatus;
 }) {
+  const { tx } = useWebI18n();
   const words = appWords(entry);
   const done = app.configured;
   const [showSteps, setShowSteps] = useState(!done);
@@ -76,9 +78,13 @@ export function AppOAuthSetup({
             <Step n={1} title={APP_SETUP_TEXT.stepCreate} done={done}>
               {entry.id === 'dropbox' ? (
                 <p className={c.stepText}>
-                  In {words.console}, create an app with <strong>Scoped access</strong> and{' '}
-                  <strong>Full Dropbox</strong> (or App folder, to keep agents to one folder). Name it after
-                  this Whombat.
+                  {tx('connections.dropboxCreate', {
+                    console: words.console,
+                    // i18n-ignore: Dropbox's own setting names, as its console shows them
+                    scoped: <strong>Scoped access</strong>,
+                    // i18n-ignore: Dropbox's own setting names
+                    full: <strong>Full Dropbox</strong>,
+                  })}
                 </p>
               ) : (
                 <p className={c.stepText}>
@@ -122,8 +128,10 @@ export function AppOAuthSetup({
                     Leave <strong>Allow public clients (Implicit Grant &amp; PKCE)</strong> on Allow.
                   </p>
                   <p className={c.stepText}>
-                    Under Development users, click <strong>Enable additional users</strong>, so people other
-                    than you can connect.
+                    {tx('connections.dropboxUsers', {
+                      // i18n-ignore: Dropbox's own button name, as its console shows it
+                      enable: <strong>Enable additional users</strong>,
+                    })}
                   </p>
                 </>
               )}

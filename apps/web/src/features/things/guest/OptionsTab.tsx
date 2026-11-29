@@ -39,6 +39,7 @@ import type { HostGuestDetail } from '@whombat/core/domain';
 import { X } from 'lucide-react';
 import { type KeyboardEvent, type ReactNode, useState } from 'react';
 import { Icon } from '../../../components/Icon';
+import { useWebI18n } from '../../../i18n/provider';
 import { Check, Field, SelectField, TextField } from '../manage/fields';
 import { Card, Tags } from '../parts';
 import styles from '../Things.module.css';
@@ -65,6 +66,7 @@ interface Spec {
 }
 
 export function OptionsTab({ ctx }: { ctx: EditCtx; guest: HostGuestDetail }) {
+  const { t } = useWebI18n();
   const [open, setOpen] = useState<string | null>(null);
   const cfg = ctx.config;
   const vm = cfg.kind === 'vm';
@@ -113,7 +115,7 @@ export function OptionsTab({ ctx }: { ctx: EditCtx; guest: HostGuestDetail }) {
     {
       key: 'onboot',
       keys: ['onboot', 'startup'],
-      title: 'Start with the server',
+      title: t('options.startWithServer'),
       show: (x) => yesNo(isOn(x)),
       sub: v.startup ? startupWords(v.startup) : undefined,
       dialog: <StartupDialog {...p} />,
@@ -121,7 +123,7 @@ export function OptionsTab({ ctx }: { ctx: EditCtx; guest: HostGuestDetail }) {
     vm
       ? {
           key: 'ostype',
-          title: 'OS type',
+          title: t('options.osType'),
           show: (x) => optionLabel(OS_TYPES, x ?? 'other'),
           dialog: (
             <SelectKeyDialog
@@ -136,7 +138,7 @@ export function OptionsTab({ ctx }: { ctx: EditCtx; guest: HostGuestDetail }) {
             />
           ),
         }
-      : { key: 'ostype', title: 'OS type', show: (x) => x ?? 'Unknown' },
+      : { key: 'ostype', title: t('options.osType'), show: (x) => x ?? t('options.unknown') },
   ];
   if (vm)
     rows.push(
@@ -168,9 +170,9 @@ export function OptionsTab({ ctx }: { ctx: EditCtx; guest: HostGuestDetail }) {
       flag('freeze', 'Paused at start', 'Start it paused (resume it from the console)'),
       {
         key: 'agent',
-        title: 'Guest agent',
+        title: t('options.guestAgent'),
         show: (x) => agentWords(x),
-        sub: 'Lets Proxmox shut it down cleanly and see its addresses.',
+        sub: t('options.guestAgentSub'),
         dialog: <AgentDialog {...p} />,
       },
     );
@@ -180,7 +182,7 @@ export function OptionsTab({ ctx }: { ctx: EditCtx; guest: HostGuestDetail }) {
       { key: 'features', title: 'Features', show: featuresWords, dialog: <FeaturesDialog {...p} /> },
       {
         key: 'cmode',
-        title: 'Console mode',
+        title: t('options.consoleMode'),
         show: (x) => optionLabel(CONSOLE_MODES, x ?? 'tty'),
         dialog: (
           <SelectKeyDialog
@@ -208,8 +210,8 @@ export function OptionsTab({ ctx }: { ctx: EditCtx; guest: HostGuestDetail }) {
       },
       {
         key: 'timezone',
-        title: 'Time zone',
-        show: (x) => x ?? 'The server’s',
+        title: t('options.timeZone'),
+        show: (x) => x ?? t('guest.theServers'),
         dialog: (
           <TextKeyDialog
             {...p}

@@ -1,6 +1,7 @@
 import type { Message } from '@whombat/core';
 import { Button } from '../../components/Button';
 import { Modal, ModalClose, ModalDescription, ModalTitle } from '../../components/Modal';
+import { useWebI18n } from '../../i18n/provider';
 import styles from './DeleteMessageDialog.module.css';
 import { deleteMessageText, messageExcerpt } from './messageActions';
 
@@ -30,13 +31,14 @@ export function DeleteMessageDialog({
   onConfirm,
   onClose,
 }: DeleteMessageDialogProps) {
+  const { t } = useWebI18n();
   const excerpt = message ? messageExcerpt(message.text) : '';
   return (
     <Modal open={message !== null} onOpenChange={(open) => !open && !pending && onClose()} width="md">
       {message && (
         <div className={styles.form}>
           <div className={styles.heading}>
-            <ModalTitle className={styles.title}>Delete this message?</ModalTitle>
+            <ModalTitle className={styles.title}>{t('messages.deleteTitle')}</ModalTitle>
             <ModalDescription className={styles.description}>
               {deleteMessageText(message, viewerId, authorName, where)}
             </ModalDescription>
@@ -55,11 +57,11 @@ export function DeleteMessageDialog({
           <div className={styles.actions}>
             <ModalClose asChild>
               <Button variant="secondary" size="xl" disabled={pending}>
-                Cancel
+                {t('common.cancel')}
               </Button>
             </ModalClose>
             <Button variant="primary" size="xl" padX={20} onClick={onConfirm} disabled={pending}>
-              {pending ? 'Deleting…' : 'Delete'}
+              {pending ? t('messages.deleting') : t('messages.delete')}
             </Button>
           </div>
         </div>

@@ -3,6 +3,7 @@ import type { Run } from '@whombat/core/domain';
 import type { ReactNode } from 'react';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
+import { useWebI18n } from '../../i18n/provider';
 import cardStyles from './Card.module.css';
 import { runHref } from './links';
 import { CardLink, type NavigateHandler } from './parts';
@@ -83,6 +84,7 @@ export function RunLine({
   onToggle,
   children,
 }: RunLineProps) {
+  const { t } = useWebI18n();
   const { lead, detail, tone } = runLineText(r);
   const controls = runLineControls(r);
   const { link } = controls;
@@ -125,7 +127,7 @@ export function RunLine({
             aria-busy={retrying || undefined}
             onClick={onRetry}
           >
-            Try again
+            {t('common.tryAgain')}
           </Button>
         )}
         <CardLink className={styles.link} href={runHref(r)} onNavigate={onNavigate}>
@@ -137,7 +139,7 @@ export function RunLine({
         <div
           className={styles.track}
           role="progressbar"
-          aria-label="Run progress"
+          aria-label={t('cards.runProgress')}
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={Math.round(progress)}

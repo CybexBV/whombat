@@ -22,6 +22,7 @@ import {
   sshKeysError,
 } from '@whombat/client/hosts';
 import { useState } from 'react';
+import { useWebI18n } from '../../../i18n/provider';
 import { Field, TextField } from '../manage/fields';
 import { Card } from '../parts';
 import styles from '../Things.module.css';
@@ -31,6 +32,7 @@ import { DnsDialog, IpFields, RemoveDialog } from './hardwareDialogs';
 import { FlagDialog, TextKeyDialog } from './OptionsTab';
 
 export function CloudInitTab({ ctx }: { ctx: EditCtx }) {
+  const { t } = useWebI18n();
   const [open, setOpen] = useState<string | null>(null);
   const cfg = ctx.config;
   const v = cfg.values;
@@ -86,7 +88,7 @@ export function CloudInitTab({ ctx }: { ctx: EditCtx }) {
             }
           />
           <Row
-            title="SSH keys"
+            title={t('guest.sshKeys')}
             value={keysText(v.sshkeys)}
             muted={!keys.length}
             sub={keys.map(sshKeyLabel).join(', ') || undefined}
@@ -95,8 +97,8 @@ export function CloudInitTab({ ctx }: { ctx: EditCtx }) {
             action={<EditBtn label="SSH keys" onClick={() => setOpen('sshkeys')} />}
           />
           <Row
-            title="DNS domain"
-            value={v.searchdomain ?? 'The server’s'}
+            title={t('guest.dnsDomain')}
+            value={v.searchdomain ?? t('guest.theServers')}
             mono={!!v.searchdomain}
             muted={!v.searchdomain}
             next={next('searchdomain', (x) => x ?? 'the server’s')}
@@ -104,8 +106,8 @@ export function CloudInitTab({ ctx }: { ctx: EditCtx }) {
             action={<EditBtn label="DNS domain" onClick={() => setOpen('dns')} />}
           />
           <Row
-            title="DNS servers"
-            value={v.nameserver ?? 'The server’s'}
+            title={t('guest.dnsServers')}
+            value={v.nameserver ?? t('guest.theServers')}
             mono={!!v.nameserver}
             muted={!v.nameserver}
             next={next('nameserver', (x) => x ?? 'the server’s')}
@@ -113,8 +115,8 @@ export function CloudInitTab({ ctx }: { ctx: EditCtx }) {
             action={<EditBtn label="DNS servers" onClick={() => setOpen('dns')} />}
           />
           <Row
-            title="Upgrade packages"
-            value={isOn(v.ciupgrade, true) ? 'Yes, at the first start' : 'No'}
+            title={t('guest.upgradePackages')}
+            value={isOn(v.ciupgrade, true) ? t('guest.yesFirstStart') : t('guest.no')}
             next={next('ciupgrade', (x) => (isOn(x, true) ? 'yes' : 'no'))}
             locked={lock('ciupgrade')}
             action={<EditBtn label="package upgrades" onClick={() => setOpen('ciupgrade')} />}

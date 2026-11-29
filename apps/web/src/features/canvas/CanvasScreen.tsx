@@ -49,7 +49,7 @@ interface SelectionButton {
  * the comments column (threads next to their anchors, new comments on selected words, replies, resolve).
  */
 export function CanvasScreen({ burrow, slug }: CanvasScreenProps) {
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   const { data, error, refetch } = useCanvas({ params: { burrow, slug } });
   const burrowQuery = useBurrow({ params: { burrow } });
   const bootstrap = useBootstrap({ params: { burrow } });
@@ -248,9 +248,7 @@ export function CanvasScreen({ burrow, slug }: CanvasScreenProps) {
               <div className={styles.titleBlock}>
                 <h1 className={styles.h1}>{canvasHeading(canvas.title)}</h1>
                 <span className={styles.provenance}>{provenanceText}</span>
-                {snapshot.status === 'denied' && (
-                  <p className={styles.note}>You don’t have access to this canvas any more.</p>
-                )}
+                {snapshot.status === 'denied' && <p className={styles.note}>{t('canvas.noAccess')}</p>}
               </div>
             )}
           </article>

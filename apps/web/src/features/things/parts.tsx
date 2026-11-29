@@ -134,7 +134,7 @@ export function Empty({ children }: { children: ReactNode }) {
 }
 
 export function ErrorLine({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   if (!error) return null;
   return (
     <div className={styles.empty} role="alert">
@@ -143,7 +143,7 @@ export function ErrorLine({ error, onRetry }: { error: unknown; onRetry?: () => 
         <>
           {' '}
           <button type="button" className={styles.cardLink} onClick={onRetry}>
-            Try again
+            {t('common.tryAgain')}
           </button>
         </>
       ) : null}

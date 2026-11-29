@@ -11,6 +11,8 @@ import { Icon } from '../../components/Icon';
 import { Input } from '../../components/Input';
 import { SectionLabel } from '../../components/SectionLabel';
 import { SegmentedControl } from '../../components/SegmentedControl';
+import { liveText } from '../../i18n/live';
+import { useWebI18n } from '../../i18n/provider';
 import { errorText, FEEDBACK_TEXT, feedbackWords, settle } from './copy';
 import styles from './Feedback.module.css';
 import {
@@ -32,14 +34,29 @@ import { errorsIn, firstStepWithErrors, SETTINGS_STEPS, type SettingsStep } from
 import { useReportsDestination } from './useFeedbackWords';
 
 const LIMIT_LABELS: Record<LimitKey, { label: string; unit: string }> = {
-  reportsPerHour: { label: 'REPORTS PER HOUR', unit: 'for the whole site' },
-  reportsPerDay: { label: 'REPORTS PER DAY', unit: 'for the whole site' },
-  perSourcePerHour: { label: 'PER VISITOR PER HOUR', unit: 'from one address' },
-  maxAttachments: { label: 'SCREENSHOTS', unit: 'per report' },
-  maxAttachmentBytes: { label: 'SCREENSHOT SIZE', unit: 'KB each' },
-  assessmentsPerDay: { label: 'ASSESSMENTS PER DAY', unit: '0 pauses them' },
-  maxConcurrentAssessments: { label: 'AT THE SAME TIME', unit: 'assessments' },
-  assessmentTimeoutMinutes: { label: 'ASSESSMENT TIMEOUT', unit: 'minutes' },
+  reportsPerHour: liveText({ label: 'feedback.limits.reportsPerHour', unit: 'feedback.limits.wholeSite' }),
+  reportsPerDay: liveText({ label: 'feedback.limits.reportsPerDay', unit: 'feedback.limits.wholeSite' }),
+  perSourcePerHour: liveText({
+    label: 'feedback.limits.perSourcePerHour',
+    unit: 'feedback.limits.oneAddress',
+  }),
+  maxAttachments: liveText({ label: 'feedback.limits.maxAttachments', unit: 'feedback.limits.perReport' }),
+  maxAttachmentBytes: liveText({
+    label: 'feedback.limits.maxAttachmentBytes',
+    unit: 'feedback.limits.kbEach',
+  }),
+  assessmentsPerDay: liveText({
+    label: 'feedback.limits.assessmentsPerDay',
+    unit: 'feedback.limits.zeroPauses',
+  }),
+  maxConcurrentAssessments: liveText({
+    label: 'feedback.limits.maxConcurrentAssessments',
+    unit: 'feedback.limits.assessments',
+  }),
+  assessmentTimeoutMinutes: liveText({
+    label: 'feedback.limits.assessmentTimeoutMinutes',
+    unit: 'feedback.limits.minutes',
+  }),
 };
 
 interface FieldProps {
@@ -341,6 +358,7 @@ export type IntegrationFormState = ReturnType<typeof useIntegrationForm>;
 
 /** Step 1, Name & site: the name, what visitors see and the allowed origins with their live check. */
 export function SiteFields({ f }: { f: IntegrationFormState }) {
+  const { t } = useWebI18n();
   const origins = originLines(f.form.origins);
   return (
     <>
@@ -381,7 +399,7 @@ export function SiteFields({ f }: { f: IntegrationFormState }) {
       </section>
 
       <section className={styles.group}>
-        <SectionLabel as="h3">WHERE IT RUNS</SectionLabel>
+        <SectionLabel as="h3">{t('feedback.whereItRuns')}</SectionLabel>
         <Field
           wide
           label="ALLOWED ORIGINS"
@@ -569,18 +587,19 @@ export function ReportsFields({ f }: { f: IntegrationFormState }) {
  * visited and offers reporter sign-in (CT-165, AP-434).
  */
 export function WidgetFields({ f }: { f: IntegrationFormState }) {
+  const { t } = useWebI18n();
   const { form } = f;
   return (
     <section className={styles.group}>
-      <SectionLabel as="h3">THE FORM ON YOUR WEBSITE</SectionLabel>
+      <SectionLabel as="h3">{t('feedback.formOnSite')}</SectionLabel>
       <div className={styles.fields}>
         <fieldset className={cx(styles.field, styles.fieldWide)}>
-          <legend className={styles.fieldLabel}>REPORT TYPES</legend>
+          <legend className={styles.fieldLabel}>{t('feedback.reportTypes')}</legend>
           <div className={styles.checks}>
             {(
               [
-                ['bug', 'Bug reports'],
-                ['feature', 'Feature requests'],
+                ['bug', t('feedback.bugReports')],
+                ['feature', t('feedback.featureRequests')],
               ] as const
             ).map(([type, label]) => (
               <label key={type} className={styles.check}>
@@ -602,31 +621,31 @@ export function WidgetFields({ f }: { f: IntegrationFormState }) {
           )}
         </fieldset>
         <Choice
-          label="THEME"
+          label={t('feedback.theme')}
           value={form.theme}
           onChange={(v) => f.set('theme', v)}
           options={[
-            { value: 'auto', label: 'Auto' },
-            { value: 'light', label: 'Light' },
-            { value: 'dark', label: 'Dark' },
+            { value: 'auto', label: t('feedback.themeAuto') },
+            { value: 'light', label: t('feedback.themeLight') },
+            { value: 'dark', label: t('feedback.themeDark') },
           ]}
         />
         <Choice
-          label="POSITION"
+          label={t('feedback.position')}
           value={form.position}
           onChange={(v) => f.set('position', v)}
           options={[
-            { value: 'bottom-right', label: 'Bottom right' },
-            { value: 'bottom-left', label: 'Bottom left' },
+            { value: 'bottom-right', label: t('feedback.bottomRight') },
+            { value: 'bottom-left', label: t('feedback.bottomLeft') },
           ]}
         />
         <Choice
-          label="BUTTON"
+          label={t('feedback.button')}
           value={form.launcher}
           onChange={(v) => f.set('launcher', v)}
           options={[
-            { value: 'floating', label: 'Floating button' },
-            { value: 'custom', label: 'Your own button' },
+            { value: 'floating', label: t('feedback.floatingButton') },
+            { value: 'custom', label: t('feedback.ownButton') },
           ]}
         />
         <Field
@@ -711,6 +730,7 @@ export function WidgetFields({ f }: { f: IntegrationFormState }) {
 
 /** Privacy and limits (on Widget, collapsed in the stepper): page addresses, context keys, retention, limits. */
 export function PrivacyFields({ f }: { f: IntegrationFormState }) {
+  const { t } = useWebI18n();
   const { form } = f;
   return (
     <>
@@ -755,12 +775,12 @@ export function PrivacyFields({ f }: { f: IntegrationFormState }) {
           </Field>
           <Choice
             wide
-            label="KEEP REPORT CONTENT"
+            label={t('feedback.keepContent')}
             value={form.retention}
             onChange={(v) => f.set('retention', v)}
             options={[
-              { value: 'off', label: 'Until removed by hand' },
-              { value: 'days', label: 'For a number of days' },
+              { value: 'off', label: t('feedback.untilRemoved') },
+              { value: 'days', label: t('feedback.forDays') },
             ]}
           />
           {form.retention === 'days' && (

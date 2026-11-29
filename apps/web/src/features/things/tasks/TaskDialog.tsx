@@ -26,7 +26,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
 import { Modal, ModalDescription, ModalTitle } from '../../../components/Modal';
-import { currentLocale } from '../../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { useManage } from '../manage/useManage';
 import { Dot } from '../parts';
 import styles from '../Things.module.css';
@@ -45,6 +45,7 @@ export function TaskDialog({
   /** The task ended while the dialog watched it. */
   onEnded?: (taskId: string, outcome: TaskOutcome) => void;
 }) {
+  const { t } = useWebI18n();
   const { client } = useWhombat();
   const { send, busy } = useManage(task.burrow, task.serverId);
   const [status, setStatus] = useState<HostTask | null>(null);
@@ -136,7 +137,7 @@ export function TaskDialog({
           <p className={styles.error} role="alert">
             {hostErrorInfo(error, currentLocale()).message}{' '}
             <button type="button" className={styles.cardLink} onClick={() => setAttempt((n) => n + 1)}>
-              Try again
+              {t('common.tryAgain')}
             </button>
           </p>
         ) : (
@@ -161,7 +162,7 @@ export function TaskDialog({
               aria-live="off"
               // biome-ignore lint/a11y/noNoninteractiveTabindex: the log scrolls; keyboard users need to reach it
               tabIndex={0}
-              aria-label="Task log"
+              aria-label={t('things.taskLog')}
               onScroll={(e) => {
                 const el = e.currentTarget;
                 stick.current = el.scrollTop + el.clientHeight >= el.scrollHeight - 8;

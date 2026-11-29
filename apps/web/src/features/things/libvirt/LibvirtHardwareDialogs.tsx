@@ -40,6 +40,8 @@ import { ArrowDown, ArrowUp } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { Icon } from '../../../components/Icon';
 import { SegmentedControl } from '../../../components/SegmentedControl';
+import { liveT } from '../../../i18n/live';
+import { useWebI18n } from '../../../i18n/provider';
 import { type EditCtx, EditDialog } from '../guest/EditDialog';
 import { KeyErrors } from '../guest/editParts';
 import wa from '../guest/GuestEdit.module.css';
@@ -204,6 +206,7 @@ export function storageOptions(choices: HostChoices | undefined, none = 'Nowhere
 }
 
 export function LvAddDiskDialog({ ctx, choices, onClose }: LvDialogProps) {
+  const { t } = useWebI18n();
   const cfg = ctx.config;
   const key = lvFreeKey(cfg, 'disk');
   const [mode, setMode] = useState<'new' | 'existing'>('new');
@@ -254,8 +257,8 @@ export function LvAddDiskDialog({ ctx, choices, onClose }: LvDialogProps) {
         <>
           <SegmentedControl
             options={[
-              { value: 'new', label: 'A new disk' },
-              { value: 'existing', label: 'One that exists' },
+              { value: 'new', label: t('lv.aNewDisk') },
+              { value: 'existing', label: t('lv.oneThatExists') },
             ]}
             value={mode}
             onChange={setMode}
@@ -304,8 +307,8 @@ export function LvAddDiskDialog({ ctx, choices, onClose }: LvDialogProps) {
                 <SelectField
                   label="From"
                   options={[
-                    ...pools.map((p) => ({ value: p.id, label: `The ${p.id} pool` })),
-                    { value: 'path', label: 'A file’s path' },
+                    ...pools.map((p) => ({ value: p.id, label: t('lv.thePool', { name: p.id }) })),
+                    { value: 'path', label: t('lv.aFilePath') },
                   ]}
                   value={pool}
                   onChange={(e) => {
@@ -361,7 +364,7 @@ export function isoOptions(choices: HostChoices | undefined, current = '') {
   const isos = libvirtIsos(choices?.isos);
   const known = !current || isos.some((i) => i.volid === current);
   return [
-    { value: '', label: 'No disc' },
+    { value: '', label: liveT('hardware.noDisc') },
     ...(known ? [] : [{ value: current, label: current.split('/').pop() ?? current, group: 'Now' }]),
     ...isos.map((i) => ({ value: i.volid, label: i.name, group: i.place })),
   ];
@@ -526,6 +529,7 @@ export function LvLinkDialog({ ctx, k, onClose }: LvDialogProps & { k: string })
 /* Boot order ----------------------------------------------------------------------------------------- */
 
 export function LvBootDialog({ ctx, onClose }: LvDialogProps) {
+  const { t } = useWebI18n();
   const cur = currentValue(ctx.config, 'boot');
   const on0 = lvBootOrder(cur);
   const [list, setList] = useState(() => [
@@ -552,7 +556,7 @@ export function LvBootDialog({ ctx, onClose }: LvDialogProps) {
     >
       {(errors) => (
         <>
-          <ol className={styles.review} aria-label="Boot devices">
+          <ol className={styles.review} aria-label={t('hardware.bootDevices')}>
             {list.map((x, i) => (
               <li key={x.key} className={wa.waBoot}>
                 <Check
@@ -581,7 +585,7 @@ export function LvBootDialog({ ctx, onClose }: LvDialogProps) {
               </li>
             ))}
           </ol>
-          {!order.length ? <p className={styles.error}>Tick at least one.</p> : null}
+          {!order.length ? <p className={styles.error}>{t('lv.tickOne')}</p> : null}
           <KeyErrors errors={errors} keys={['boot']} />
         </>
       )}

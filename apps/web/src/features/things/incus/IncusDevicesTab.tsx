@@ -25,6 +25,7 @@ import type { HostGuestDetail, HostServerDetail } from '@whombat/core/domain';
 import { ChevronDown, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { Icon } from '../../../components/Icon';
+import { useWebI18n } from '../../../i18n/provider';
 import { type EditCtx, EditDialog } from '../guest/EditDialog';
 import { EditBtn } from '../guest/editParts';
 import { FormDialog, SelectField, TextField } from '../manage/fields';
@@ -52,6 +53,7 @@ export function IncusDevicesTab({
   guest: HostGuestDetail;
   detail: HostServerDetail;
 }) {
+  const { t } = useWebI18n();
   const [open, setOpen] = useState<Open>(null);
   const self = isSelfGuest(guest);
   const devices = incusDevices(ctx.config);
@@ -69,8 +71,8 @@ export function IncusDevicesTab({
                 label={`Add a device to ${guest.name}`}
                 size="sm"
                 items={[
-                  { label: 'Network card…', onSelect: () => setOpen({ kind: 'nic' }) },
-                  { label: 'Attach a volume…', onSelect: () => setOpen({ kind: 'volume' }) },
+                  { label: t('incus.networkCard'), onSelect: () => setOpen({ kind: 'nic' }) },
+                  { label: t('incus.attachVolume'), onSelect: () => setOpen({ kind: 'volume' }) },
                 ]}
               >
                 <Icon icon={Plus} size={14} />
@@ -129,12 +131,9 @@ export function IncusDevicesTab({
             })}
           </div>
         ) : (
-          <Empty>No devices of its own or from its profiles.</Empty>
+          <Empty>{t('incus.noDevices')}</Empty>
         )}
-        <p className={styles.cardNote}>
-          Network cards on an Incus network or a host bridge and volumes of a storage pool are changed here;
-          GPUs, host folders and other devices with the incus command.
-        </p>
+        <p className={styles.cardNote}>{t('incus.devicesNote')}</p>
       </Card>
       {open?.kind === 'nic' ? <NicDialog ctx={ctx} device={open.device} onClose={close} /> : null}
       {open?.kind === 'volume' ? <AttachDialog ctx={ctx} detail={detail} onClose={close} /> : null}
@@ -165,6 +164,7 @@ interface DialogProps {
 
 /** A network card: on one of Incus's networks, or bridged to one of the server's bridges. */
 function NicDialog({ ctx, device, onClose }: DialogProps & { device?: IncusDevice }) {
+  const { t } = useWebI18n();
   const choices = useIncusChoices(ctx.burrow, ctx.serverId, incusRef(ctx.guest.id).project);
   const networks = choices?.bridges ?? [];
   const p = device?.props ?? {};
@@ -204,10 +204,10 @@ function NicDialog({ ctx, device, onClose }: DialogProps & { device?: IncusDevic
       {(errors) => (
         <>
           <SelectField
-            label="Connect it to"
+            label={t('incus.connectTo')}
             options={[
-              { value: 'network', label: 'An Incus network' },
-              { value: 'bridge', label: 'A bridge of the server' },
+              { value: 'network', label: t('incus.anIncusNetwork') },
+              { value: 'bridge', label: t('incus.aBridge') },
             ]}
             value={mode}
             onChange={(e) => setMode(e.target.value as 'network' | 'bridge')}

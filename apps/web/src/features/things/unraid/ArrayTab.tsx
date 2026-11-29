@@ -50,6 +50,7 @@ export interface UnraidTabProps {
 }
 
 export function ArrayTab({ burrow, serverId, detail, timeZone }: UnraidTabProps) {
+  const { t, tp } = useWebI18n();
   const u = unraidDetail(detail);
   const access = useUnraidAccess(burrow, detail);
   const [dialog, setDialog] = useState<UnraidDialog | null>(null);
@@ -68,6 +69,7 @@ export function ArrayTab({ burrow, serverId, detail, timeZone }: UnraidTabProps)
   );
   if (!u) return <Empty>No word from {serverId} about its disks yet.</Empty>;
   const { parity, data } = arrayGroups(u.array);
+  const parityOk = parity.filter((d) => d.status === 'ok').length;
   const started = u.array.state === 'started';
   return (
     <>
@@ -76,8 +78,10 @@ export function ArrayTab({ burrow, serverId, detail, timeZone }: UnraidTabProps)
       <ArrayCard burrow={burrow} detail={detail} u={u} access={access} full onDialog={setDialog} />
       <DiskCard
         id="wu-array"
-        title="Array devices"
-        meta={`${data.length === 1 ? '1 data disk' : `${data.length} data disks`} · ${parity.filter((d) => d.status === 'ok').length || 'no'} parity`}
+        title={t('unraid.arrayDevices')}
+        meta={`${tp('unraid.dataDisks', data.length, { n: data.length })} · ${
+          parityOk ? t('unraid.parity', { n: parityOk }) : t('unraid.noParity')
+        }`}
         disks={[...parity, ...data]}
         burrow={burrow}
         serverId={serverId}
@@ -101,8 +105,8 @@ export function ArrayTab({ burrow, serverId, detail, timeZone }: UnraidTabProps)
       {u.flash ? (
         <DiskCard
           id="wu-flash"
-          title="Boot device"
-          meta="The USB flash drive Unraid starts from"
+          title={t('unraid.bootDevice')}
+          meta={t('unraid.bootDeviceMeta')}
           disks={[u.flash]}
           burrow={burrow}
           serverId={serverId}
@@ -136,6 +140,7 @@ export function fullPct(used: number | null, free: number | null): number | null
 
 /** Without the switch, one line where the buttons would be, and the way to the switch. */
 export function AccessNote({ access }: { access: UnraidAccess }) {
+  const { t } = useWebI18n();
   const [, set] = useThingSearch();
   if (!access.reason) return null;
   return (
@@ -149,7 +154,7 @@ export function AccessNote({ access }: { access: UnraidAccess }) {
             className={cx(styles.cardLink, wu.wuInline)}
             onClick={() => set({ tab: 'system' }, { replace: true })}
           >
-            Agent settings
+            {t('guest.agentSettings')}
           </button>
         </>
       ) : null}
@@ -176,6 +181,7 @@ export function ArrayCard({
   full?: boolean;
   onDialog: (d: UnraidDialog) => void;
 }) {
+  const { t } = useWebI18n();
   const [, set] = useThingSearch();
   const { run, busy } = useUnraidChange(burrow, detail.server.id);
   const now = Date.parse(detail.asOf);
@@ -196,10 +202,10 @@ export function ArrayCard({
         act && full && can.spin ? (
           <span className={wu.wuHeadActs}>
             <Button size="sm" disabled={busy} onClick={() => quick('disk.spin_up', { disk: 'all' })}>
-              Spin up all
+              {t('unraid.spinUpAll')}
             </Button>
             <Button size="sm" disabled={busy} onClick={() => quick('disk.spin_down', { disk: 'all' })}>
-              Spin down all
+              {t('unraid.spinDownAll')}
             </Button>
           </span>
         ) : undefined
@@ -222,11 +228,11 @@ export function ArrayCard({
             <span className={wu.wuEnd}>
               {can.start ? (
                 <Button size="sm" variant="primary" disabled={busy} onClick={() => quick('array.start')}>
-                  Start the array
+                  {t('unraid.startArray')}
                 </Button>
               ) : can.stop ? (
                 <Button size="sm" disabled={busy} onClick={() => onDialog({ kind: 'stop' })}>
-                  Stop the array…
+                  {t('unraid.stopArray')}
                 </Button>
               ) : null}
             </span>
@@ -242,7 +248,7 @@ export function ArrayCard({
               <div
                 className={wu.wuProgress}
                 role="progressbar"
-                aria-label="Parity check"
+                aria-label={t('unraid.parityCheck')}
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={Math.round(p.pct ?? 0)}
@@ -265,12 +271,12 @@ export function ArrayCard({
               ) : null}
               {can.cancel ? (
                 <Button size="sm" disabled={busy} onClick={() => onDialog({ kind: 'cancel' })}>
-                  Stop the check…
+                  {t('unraid.stopCheck')}
                 </Button>
               ) : null}
               {can.checkParity ? (
                 <Button size="sm" disabled={busy} onClick={() => onDialog({ kind: 'parity' })}>
-                  Check parity…
+                  {t('unraid.checkParity')}
                 </Button>
               ) : null}
             </span>
@@ -289,7 +295,7 @@ export function ArrayCard({
             {act && can.mover && !can.moverReason ? (
               <span className={wu.wuEnd}>
                 <Button size="sm" disabled={busy} onClick={() => quick('mover.start')}>
-                  Run the mover
+                  {t('unraid.runMover')}
                 </Button>
               </span>
             ) : null}
@@ -316,7 +322,7 @@ export function ArrayCard({
                 className={styles.cardLink}
                 onClick={() => set({ tab: 'array' }, { replace: true })}
               >
-                Open Array
+                {t('unraid.openArray')}
               </button>
             </span>
           </div>
@@ -349,6 +355,7 @@ function DiskCard({
   access: UnraidAccess;
   started: boolean;
 }) {
+  const { t } = useWebI18n();
   const { run, busy } = useUnraidChange(burrow, serverId);
   const rows = disks.map(unraidDiskRow);
   const spinnable = rows.some((r) => r.canSpin);
@@ -391,13 +398,13 @@ function DiskCard({
         </colgroup>
         <thead>
           <tr>
-            <th scope="col">Device</th>
-            <th scope="col">Identification</th>
-            <th scope="col">Temp</th>
-            <th scope="col">Errors</th>
-            <th scope="col">File system</th>
+            <th scope="col">{t('unraid.device')}</th>
+            <th scope="col">{t('unraid.identification')}</th>
+            <th scope="col">{t('things.temp')}</th>
+            <th scope="col">{t('unraid.errors')}</th>
+            <th scope="col">{t('unraid.fileSystem')}</th>
             <th scope="col" className={wu.wuRight}>
-              Size
+              {t('incus.size')}
             </th>
             <th scope="col" className={wu.wuRight}>
               Used
@@ -460,14 +467,10 @@ function toneText(tone: HostTone | null): string | undefined {
 
 /** The parity checks so far (newest first) and when the next one runs. */
 function ParityHistory({ u, now, timeZone }: { u: HostUnraidDetail; now: number; timeZone?: string }) {
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   const p = u.array.parity;
   return (
-    <Card
-      id="wu-parity"
-      title="Parity checks"
-      meta={p.schedule ?? 'No schedule: set one in Unraid under Settings → Scheduler.'}
-    >
+    <Card id="wu-parity" title={t('unraid.parityChecks')} meta={p.schedule ?? t('unraid.noSchedule')}>
       {p.history.length ? (
         <table className={styles.table}>
           <thead>
@@ -509,7 +512,7 @@ function ParityHistory({ u, now, timeZone }: { u: HostUnraidDetail; now: number;
           </tbody>
         </table>
       ) : (
-        <Empty>No parity check has run on this server yet.</Empty>
+        <Empty>{t('unraid.noParityCheck')}</Empty>
       )}
     </Card>
   );

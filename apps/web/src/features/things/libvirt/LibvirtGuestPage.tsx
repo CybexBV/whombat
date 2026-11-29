@@ -281,21 +281,32 @@ function Head({
   manage: boolean;
   onDialog: (d: Dialog) => void;
 }) {
+  const { t } = useWebI18n();
   const [, set] = useThingSearch();
   const menu = useRowMenu();
   const rc = g.remoteControl;
   const con = rc.console !== false && g.console.available && (g.console.protocols?.length ?? 0) > 0;
   const stopped = g.state === 'stopped';
   const self = isSelfGuest(g);
-  const first = 'Shut it down first';
+  const first = t('guest.shutDownFirst');
   const items: ContextMenuItem[] = [
-    { label: 'Back up now…', onSelect: () => onDialog('backup') },
-    { label: 'Clone…', ...(stopped ? {} : { description: first }), onSelect: () => onDialog('clone') },
+    { label: t('guest.backUpNowMenu'), onSelect: () => onDialog('backup') },
+    {
+      label: t('guest.clone'),
+      ...(stopped ? {} : { description: first }),
+      onSelect: () => onDialog('clone'),
+    },
     ...(selfAllowsOp(g, 'guest.rename')
-      ? [{ label: 'Rename…', ...(stopped ? {} : { description: first }), onSelect: () => onDialog('rename') }]
+      ? [
+          {
+            label: t('guest.rename'),
+            ...(stopped ? {} : { description: first }),
+            onSelect: () => onDialog('rename'),
+          },
+        ]
       : []),
     ...(selfAllowsOp(g, 'guest.delete')
-      ? [{ label: 'Delete…', danger: true, separated: true, onSelect: () => onDialog('delete') }]
+      ? [{ label: t('guest.delete'), danger: true, separated: true, onSelect: () => onDialog('delete') }]
       : []),
   ];
   return (
@@ -381,6 +392,7 @@ function PendingBanner({
   canChange: boolean;
   onShutdown: () => void;
 }) {
+  const { t, tp } = useWebI18n();
   const { send, busy } = useLibvirtManage(ctx.burrow, ctx.serverId);
   const keys = pendingKeys(ctx.config);
   if (!keys.length) return null;
@@ -401,13 +413,9 @@ function PendingBanner({
         <Icon icon={Clock} size={16} />
       </span>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <b id="wq-pending-title">
-          {keys.length === 1
-            ? 'A change applies when it next starts'
-            : `${keys.length} changes apply when it next starts`}
-        </b>
-        <p>Shut {ctx.guest.name} down and start it again: a restart from inside isn’t enough.</p>
-        <ul className={styles.review} aria-label="Waiting for its next start" style={{ marginTop: 6 }}>
+        <b id="wq-pending-title">{tp('lv.pendingChanges', keys.length, { n: keys.length })}</b>
+        <p>{t('lv.shutAndStart', { name: ctx.guest.name })}</p>
+        <ul className={styles.review} aria-label={t('lv.waitingNextStart')} style={{ marginTop: 6 }}>
           {keys.map((k) => {
             const removed = !(k in (ctx.config.pending ?? {}));
             return (
@@ -435,12 +443,12 @@ function PendingBanner({
           <div className={styles.noticeActs}>
             {ctx.config.running ? (
               <Button size="sm" variant="primary" onClick={onShutdown} disabled={busy}>
-                Shut down…
+                {t('lv.shutDown')}
               </Button>
             ) : null}
             {keys.length > 1 ? (
               <Button size="sm" onClick={() => revert(keys)} disabled={busy}>
-                Revert all
+                {t('guest.revertAll')}
               </Button>
             ) : null}
           </div>

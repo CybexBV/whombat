@@ -52,7 +52,7 @@ export function CreatePlanModal(props: CreatePlanModalProps) {
 }
 
 function CreatePlanForm({ burrow, conversationId, onOpenChange, source, onCreated }: CreatePlanModalProps) {
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   const ids = useId();
   const toast = useToast();
   const viewer = useBurrowViewer(burrow);
@@ -105,11 +105,9 @@ function CreatePlanForm({ burrow, conversationId, onOpenChange, source, onCreate
   return (
     <form className={styles.form} onSubmit={(e) => void submit(e)} noValidate>
       <div className={styles.heading}>
-        <SectionLabel tone="mut">NEW PLAN</SectionLabel>
-        <ModalTitle className={styles.title}>Make a plan</ModalTitle>
-        <ModalDescription className={styles.description}>
-          A shared checklist in this conversation. Nothing starts until someone starts a step.
-        </ModalDescription>
+        <SectionLabel tone="mut">{t('plans.newKicker')}</SectionLabel>
+        <ModalTitle className={styles.title}>{t('plans.makeTitle')}</ModalTitle>
+        <ModalDescription className={styles.description}>{t('plans.makeDescription')}</ModalDescription>
       </div>
 
       <div className={styles.field}>
@@ -182,7 +180,7 @@ function CreatePlanForm({ burrow, conversationId, onOpenChange, source, onCreate
         </div>
         <div className={styles.toggle}>
           <Toggle id={`${ids}-canvas`} checked={canvas} onCheckedChange={setCanvas} />
-          <label htmlFor={`${ids}-canvas`}>Also create a plan canvas</label>
+          <label htmlFor={`${ids}-canvas`}>{t('plans.alsoCanvas')}</label>
         </div>
       </div>
 

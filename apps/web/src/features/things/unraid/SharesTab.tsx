@@ -14,12 +14,14 @@ import {
 import { ExternalLink, Lock } from 'lucide-react';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
+import { useWebI18n } from '../../../i18n/provider';
 import { Card, Empty } from '../parts';
 import styles from '../Things.module.css';
 import type { UnraidTabProps } from './ArrayTab';
 import wu from './Unraid.module.css';
 
 export function SharesTab({ detail, serverId }: UnraidTabProps) {
+  const { t } = useWebI18n();
   const u = unraidDetail(detail);
   const url = unraidPageUrl(detail, 'Shares');
   const shares = [...(u?.shares ?? [])].sort((a, b) =>
@@ -27,7 +29,7 @@ export function SharesTab({ detail, serverId }: UnraidTabProps) {
   );
   const link = url ? (
     <a className={cx(styles.cardLink, wu.wuExternal)} href={url} target="_blank" rel="noreferrer">
-      Shares in Unraid
+      {t('unraid.sharesInUnraid')}
       <Icon icon={ExternalLink} size={13} />
     </a>
   ) : undefined;
@@ -38,10 +40,10 @@ export function SharesTab({ detail, serverId }: UnraidTabProps) {
           <thead>
             <tr>
               <th scope="col" className={styles.cellMain}>
-                Share
+                {t('unraid.share')}
               </th>
               <th scope="col" className={styles.dropM}>
-                Stored on
+                {t('unraid.storedOn')}
               </th>
               <th scope="col" className={styles.dropS}>
                 SMB
@@ -79,15 +81,17 @@ export function SharesTab({ detail, serverId }: UnraidTabProps) {
           </tbody>
         </table>
       ) : (
-        <Empty>{u ? `${serverId} has no shares.` : `No word from ${serverId} about its shares yet.`}</Empty>
+        <Empty>
+          {u ? t('unraid.noShares', { server: serverId }) : t('unraid.noSharesWord', { server: serverId })}
+        </Empty>
       )}
       <p className={styles.cardNote}>
-        Change shares in Unraid’s own page.
+        {t('unraid.changeShares')}
         {url ? (
           <>
             {' '}
             <a className={cx(styles.cardLink, wu.wuInline)} href={url} target="_blank" rel="noreferrer">
-              Open it
+              {t('unraid.openIt')}
             </a>
           </>
         ) : null}

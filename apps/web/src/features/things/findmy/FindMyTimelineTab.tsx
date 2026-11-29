@@ -70,7 +70,7 @@ import { Icon } from '../../../components/Icon';
 import { SegmentedControl } from '../../../components/SegmentedControl';
 import { useToast } from '../../../components/Toast';
 import { Toggle } from '../../../components/Toggle';
-import { currentLocale } from '../../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { useNow } from '../../messaging/useRoom';
 import { Card, ConfirmDialog, Empty, ErrorLine, Skeleton } from '../parts';
 import styles from '../Things.module.css';
@@ -98,6 +98,7 @@ export function FindMyTimelineTab({
   connectionId: string;
   serverId: string;
 }) {
+  const { t: tr } = useWebI18n();
   const tz = useMemo(findMyDeviceTimeZone, []);
   const now = useNow(30_000);
   const today = findMyToday(now, tz);
@@ -124,7 +125,7 @@ export function FindMyTimelineTab({
       <div
         role="status"
         aria-busy="true"
-        aria-label="Loading the timeline"
+        aria-label={tr('things.loadingTimeline')}
         style={{ display: 'grid', gap: 18 }}
       >
         <Skeleton height={44} />

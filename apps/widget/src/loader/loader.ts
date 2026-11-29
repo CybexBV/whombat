@@ -60,10 +60,12 @@ const EN = {
   close: 'Close',
   title: '{label} form',
 };
+/** The loader keeps its few words here, in both languages, so it stays small. */
 const NL = {
   loading: 'Laden…',
   unavailable: 'Je kunt nu geen feedback geven.',
   close: 'Sluiten',
+  // i18n-ignore: already the Dutch
   title: 'Formulier voor {label}',
 };
 

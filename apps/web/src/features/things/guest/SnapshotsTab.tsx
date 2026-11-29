@@ -15,7 +15,7 @@ import styles from '../Things.module.css';
 import type { GuestTabProps } from './tabProps';
 
 export function SnapshotsTab({ burrow, serverId, guest, timeZone }: GuestTabProps) {
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   const list = useHostManageRead({
     params: { burrow, serverId },
     query: {
@@ -64,7 +64,7 @@ export function SnapshotsTab({ burrow, serverId, guest, timeZone }: GuestTabProp
           iconStart={<Icon icon={Plus} size={14} />}
           onClick={() => setTaking(true)}
         >
-          Take a snapshot
+          {t('snapshots.take')}
         </Button>
       }
     >
@@ -110,7 +110,7 @@ export function SnapshotsTab({ burrow, serverId, guest, timeZone }: GuestTabProp
                         className={styles.cardLink}
                         onClick={() => setAsk({ snap: s, action: 'snapshot_restore' })}
                       >
-                        Go back to it
+                        {t('snapshots.goBack')}
                       </button>
                     ) : null}
                     <button

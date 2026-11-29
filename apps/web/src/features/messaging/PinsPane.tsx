@@ -47,7 +47,7 @@ export const PINS_SEARCH = {
  * when it is loaded, otherwise (older history, or a thread reply) opened in the thread pane.
  */
 export function PinsPane({ burrow, onClose }: { burrow: string; onClose: () => void }) {
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   const conversation = useCurrentConversation(burrow);
   const { lookup, timeZone } = useBurrowContext(burrow);
   const now = useNow(60_000);
@@ -91,7 +91,7 @@ export function PinsPane({ burrow, onClose }: { burrow: string; onClose: () => v
         ) : pins.length === 0 ? (
           <EmptyNote>Nothing is pinned here yet. Pin a message from its menu to keep it at hand.</EmptyNote>
         ) : (
-          <section className={styles.section} aria-label="Pinned messages">
+          <section className={styles.section} aria-label={t('common.pinnedMessages')}>
             <SectionLabel as="h3">{`PINNED · ${pins.length}`}</SectionLabel>
             <ul className={styles.list}>
               {pins.map((m) => {

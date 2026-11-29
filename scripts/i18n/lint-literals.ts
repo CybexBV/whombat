@@ -5,6 +5,10 @@
  * object-literal copy properties such as `label` and `title`) and compares
  * per-file counts against `scripts/i18n/lint-baseline.json`. Files can improve (fewer
  * hardcoded strings), never regress. Run with `--update-baseline` after translating screens.
+ *
+ * Text that only looks like copy (test data, a font's or a product's name, a dev-only harness) is marked so it isn't
+ * counted: `i18n-ignore` in a comment leaves out that line and the next, `i18n-ignore-file` the whole file. Say why
+ * after a colon (`// i18n-ignore: font names`).
  */
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -39,14 +43,35 @@ function walk(root: string, dir: string, out: string[]): void {
   }
 }
 
+const IGNORE_FILE_RE = /\bi18n-ignore-file\b/;
+const IGNORE_LINE_RE = /\bi18n-ignore\b(?!-)/;
+
+/** Line numbers (0-based) whose matches aren't counted: a line marked `i18n-ignore` and the one after it. */
+function ignoredLines(src: string): Set<number> {
+  const out = new Set<number>();
+  src.split('\n').forEach((line, i) => {
+    if (IGNORE_LINE_RE.test(line)) {
+      out.add(i);
+      out.add(i + 1);
+    }
+  });
+  return out;
+}
+
 /** How many hardcoded UI strings one file's source holds. */
 export function countLiterals(src: string, tsx: boolean): number {
+  if (IGNORE_FILE_RE.test(src)) return 0;
+  const ignored = ignoredLines(src);
+  const lineOf = (index: number) => src.slice(0, index).split('\n').length - 1;
   let n = 0;
+  const count = (re: RegExp) => {
+    for (const m of src.matchAll(re)) if (ignored.size === 0 || !ignored.has(lineOf(m.index))) n++;
+  };
   if (tsx) {
-    for (const _ of src.matchAll(JSX_TEXT_RE)) n++;
-    for (const _ of src.matchAll(ATTR_TEXT_RE)) n++;
+    count(JSX_TEXT_RE);
+    count(ATTR_TEXT_RE);
   }
-  for (const _ of src.matchAll(PROP_TEXT_RE)) n++;
+  count(PROP_TEXT_RE);
   return n;
 }
 

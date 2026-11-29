@@ -11,6 +11,7 @@ import {
   rowValue,
 } from '@whombat/client/hosts';
 import { type ReactNode, useState } from 'react';
+import { useWebI18n } from '../../../i18n/provider';
 import { EditBtn, Row } from '../guest/editParts';
 import { SelectKeyDialog } from '../guest/hardwareDialogs';
 import { TextKeyDialog } from '../guest/OptionsTab';
@@ -36,6 +37,7 @@ export function LibvirtOptionsTab({
   readOnly,
   onRename,
 }: LibvirtTabProps & { onRename: () => void }) {
+  const { t } = useWebI18n();
   const [open, setOpen] = useState<string | null>(null);
   const cfg = ctx.config;
   const v = cfg.values;
@@ -84,8 +86,8 @@ export function LibvirtOptionsTab({
     },
     {
       key: 'autostart',
-      title: 'Start with the server',
-      show: (x) => (x === '1' ? 'Yes' : 'No'),
+      title: t('options.startWithServer'),
+      show: (x) => (x === '1' ? t('lv.yes') : t('lv.no')),
       dialog: (
         <SelectKeyDialog
           {...p}

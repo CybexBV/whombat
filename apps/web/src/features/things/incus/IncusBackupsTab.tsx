@@ -20,7 +20,7 @@ import { useState } from 'react';
 import { Button } from '../../../components/Button';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
-import { currentLocale } from '../../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { GuestName } from '../GuestName';
 import { Card, Empty, ErrorLine, StateCell } from '../parts';
 import { useThingSearch } from '../search';
@@ -46,6 +46,7 @@ export function IncusBackupsTab({
   detail: HostServerDetail;
   timeZone?: string;
 }) {
+  const { t } = useWebI18n();
   const [, set] = useThingSearch();
   const canChange = useIncusCanChange(burrow, detail);
   const [backup, setBackup] = useState<HostGuest | null>(null);
@@ -73,10 +74,7 @@ export function IncusBackupsTab({
   return (
     <>
       {unsafe.length ? (
-        <Card
-          title="Not covered"
-          meta="No snapshot schedule and no backup in 30 days: a broken disk loses them"
-        >
+        <Card title={t('incus.notCovered')} meta={t('incus.notCoveredMeta')}>
           {unsafe.map((g) => (
             <div key={g.id} className={wi.wiNoteRow}>
               <Icon icon={AlertTriangle} size={16} />
@@ -86,26 +84,26 @@ export function IncusBackupsTab({
                 </b>
               </span>
               <Button size="sm" onClick={() => set({ guest: g.id, gtab: 'snapshots' })}>
-                Set a schedule
+                {t('incus.setSchedule')}
               </Button>
               {canChange ? (
                 <Button size="sm" onClick={() => setBackup(g)}>
-                  Back up now
+                  {t('libvirt.backups.backUpNow')}
                 </Button>
               ) : null}
             </div>
           ))}
         </Card>
       ) : null}
-      <Card title="Instances" meta={`${guests.length} on this server`}>
+      <Card title={t('incus.instances')} meta={t('incus.onThisServer', { n: guests.length })}>
         <table className={styles.table}>
           <thead>
             <tr>
               <th scope="col" className={styles.cellMain}>
-                Instance
+                {t('incus.instance')}
               </th>
               <th scope="col" className={styles.dropXs}>
-                Newest backup
+                {t('incus.newestBackup')}
               </th>
               <th scope="col" className={styles.dropM}>
                 Backups
@@ -142,7 +140,7 @@ export function IncusBackupsTab({
                         style={{ marginLeft: 0 }}
                         onClick={() => setBackup(g)}
                       >
-                        Back up now <span className={styles.srOnly}>{g.name}</span>
+                        {t('libvirt.backups.backUpNow')} <span className={styles.srOnly}>{g.name}</span>
                       </button>
                     ) : null}
                   </td>

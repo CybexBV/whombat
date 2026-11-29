@@ -691,6 +691,7 @@ function ToolRow(props: {
   pending: boolean;
   onChange: (enabled: boolean) => void;
 }) {
+  const { t } = useWebI18n();
   const VAULT_COPY = useLocaleWords(vaultCopy);
   const id = useId();
   return (
@@ -701,7 +702,7 @@ function ToolRow(props: {
             {props.name}
           </span>
           {props.isNew && (
-            <Tag tone="brand" aria-label="New tool">
+            <Tag tone="brand" aria-label={t('common.newTool')}>
               {VAULT_COPY.newBadge}
             </Tag>
           )}

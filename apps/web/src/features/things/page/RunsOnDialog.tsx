@@ -18,7 +18,7 @@ import { Icon } from '../../../components/Icon';
 import { Input } from '../../../components/Input';
 import { Modal, ModalTitle } from '../../../components/Modal';
 import { useToast } from '../../../components/Toast';
-import { currentLocale } from '../../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import things from '../Things.module.css';
 import styles from './ThingPage.module.css';
 
@@ -31,6 +31,7 @@ export function RunsOnDialog({
   page: ThingPage;
   onClose: () => void;
 }) {
+  const { t } = useWebI18n();
   const toast = useToast();
   const findId = useId();
   const [query, setQuery] = useState('');
@@ -83,23 +84,21 @@ export function RunsOnDialog({
   const loading = (!fleet.data && !fleet.error) || (!guests.data && !guests.error);
   return (
     <Modal open onOpenChange={(o) => !o && onClose()} width="md">
-      <ModalTitle className={things.dialogTitle}>What does {page.name} run on?</ModalTitle>
-      <p className={things.dialogBody}>
-        Whombat finds it by its address. Choose the server or guest yourself when it can’t.
-      </p>
+      <ModalTitle className={things.dialogTitle}>{t('things.runsOnTitle', { name: page.name })}</ModalTitle>
+      <p className={things.dialogBody}>{t('things.runsOnBody')}</p>
       <label className={things.srOnly} htmlFor={findId}>
-        Find a server or guest
+        {t('things.findServerOrGuest')}
       </label>
       <Input
         id={findId}
         type="search"
         size="md"
         autoComplete="off"
-        placeholder="Find a server or guest"
+        placeholder={t('things.findServerOrGuest')}
         value={query}
         onChange={(e) => setQuery(e.target.value)}
       />
-      <ul className={styles.pick} aria-label="Servers and guests" aria-busy={loading || undefined}>
+      <ul className={styles.pick} aria-label={t('things.serversAndGuests')} aria-busy={loading || undefined}>
         {query.trim()
           ? null
           : row(

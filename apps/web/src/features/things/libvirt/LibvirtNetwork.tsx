@@ -10,6 +10,7 @@ import { useHostManageRead } from '@whombat/client/hosts/react';
 import type { HostServerDetail } from '@whombat/core/domain';
 import { useState } from 'react';
 import { cx } from '../../../components/cx';
+import { useWebI18n } from '../../../i18n/provider';
 import { Card, Empty, ErrorLine, StateCell } from '../parts';
 import { useThingSearch } from '../search';
 import styles from '../Things.module.css';
@@ -18,6 +19,7 @@ import wq from './Libvirt.module.css';
 import { libvirtGuests } from './LibvirtBackups';
 
 export function LibvirtNetwork({ burrow, detail }: { burrow: string; detail: HostServerDetail }) {
+  const { t } = useWebI18n();
   const nets = detail.libvirt?.networks ?? [];
   const withLeases = nets.filter((n) => n.dhcp);
   const [picked, setPicked] = useState('');
@@ -92,25 +94,25 @@ export function LibvirtNetwork({ burrow, detail }: { burrow: string; detail: Hos
         ) : (
           <Empty>libvirt has no networks here; VMs join the host’s bridges below.</Empty>
         )}
-        <div className={styles.cardNote}>Make or change networks with virsh or virt-manager.</div>
+        <div className={styles.cardNote}>{t('lv.networksByVirsh')}</div>
       </Card>
       {open ? <Leases burrow={burrow} detail={detail} network={open} /> : null}
-      <Card title="Host bridges" meta="VMs on these get addresses from your router">
+      <Card title={t('lv.hostBridges')} meta={t('lv.hostBridgesMeta')}>
         {bridges.length ? (
           <table className={styles.table}>
             <thead>
               <tr>
                 <th scope="col" className={styles.cellMain}>
-                  Bridge
+                  {t('lv.bridge')}
                 </th>
                 <th scope="col">
-                  <span className={styles.narrowSr}>State</span>
+                  <span className={styles.narrowSr}>{t('lv.state')}</span>
                 </th>
                 <th scope="col" className={styles.dropS}>
-                  Address
+                  {t('incus.address')}
                 </th>
                 <th scope="col" className={styles.dropM}>
-                  Joined by
+                  {t('lv.joinedBy')}
                 </th>
               </tr>
             </thead>
@@ -132,12 +134,12 @@ export function LibvirtNetwork({ burrow, detail }: { burrow: string; detail: Hos
             </tbody>
           </table>
         ) : (
-          <Empty>No bridges on this server.</Empty>
+          <Empty>{t('lv.noBridges')}</Empty>
         )}
       </Card>
       <ServerNetwork
         detail={detail}
-        title="Server network"
+        title={t('incus.serverNetwork')}
         skip={(n) => bridges.some((b) => b.name === n.name)}
       />
     </>
@@ -145,6 +147,7 @@ export function LibvirtNetwork({ burrow, detail }: { burrow: string; detail: Hos
 }
 
 function Leases({ burrow, detail, network }: { burrow: string; detail: HostServerDetail; network: string }) {
+  const { t } = useWebI18n();
   const [, set] = useThingSearch();
   const q = useHostManageRead({
     params: { burrow, serverId: detail.server.id },
@@ -160,9 +163,9 @@ function Leases({ burrow, detail, network }: { burrow: string; detail: HostServe
         <table className={styles.table}>
           <thead>
             <tr>
-              <th scope="col">Address</th>
+              <th scope="col">{t('incus.address')}</th>
               <th scope="col" className={styles.dropS}>
-                Host name
+                {t('lv.hostName')}
               </th>
               <th scope="col" className={styles.dropM}>
                 MAC
@@ -190,7 +193,7 @@ function Leases({ burrow, detail, network }: { burrow: string; detail: HostServe
                         {g.name}
                       </button>
                     ) : (
-                      <span className={styles.muted}>Not a VM here</span>
+                      <span className={styles.muted}>{t('lv.notAVmHere')}</span>
                     )}
                   </td>
                 </tr>

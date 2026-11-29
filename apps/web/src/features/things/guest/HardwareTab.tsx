@@ -46,6 +46,7 @@ import { Plus } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { type ContextMenuItem, useRowMenu } from '../../../app/shell/ContextMenu';
 import { Icon } from '../../../components/Icon';
+import { useWebI18n } from '../../../i18n/provider';
 import { Card } from '../parts';
 import styles from '../Things.module.css';
 import type { EditCtx } from './EditDialog';
@@ -356,6 +357,7 @@ function AddMenu({ label, items }: { label: string; items: ContextMenuItem[] }) 
 }
 
 function VmCards({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
+  const { t } = useWebI18n();
   const { cfg, lock, next, later } = useRows(ctx);
   const v = cfg.values;
   const pend = cfg.pending ?? {};
@@ -367,16 +369,18 @@ function VmCards({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
   const ci = cds.find((k) => isCloudInitDrive(drive(k)));
   const boot = bootOrder(pend.boot ?? v.boot);
   const add: ContextMenuItem[] = [
-    { label: 'Hard disk', onSelect: () => setOpen({ kind: 'addDisk' }) },
-    { label: 'CD/DVD drive', onSelect: () => setOpen({ kind: 'addCd' }) },
-    ...(ci ? [] : [{ label: 'Cloud-Init drive', onSelect: () => setOpen({ kind: 'addCloudInit' }) }]),
-    { label: 'Network device', onSelect: () => setOpen({ kind: 'addNic' }) },
+    { label: t('hardware.hardDisk'), onSelect: () => setOpen({ kind: 'addDisk' }) },
+    { label: t('hardware.cdDrive'), onSelect: () => setOpen({ kind: 'addCd' }) },
+    ...(ci
+      ? []
+      : [{ label: t('hardware.cloudInitDrive'), onSelect: () => setOpen({ kind: 'addCloudInit' }) }]),
+    { label: t('hardware.networkDevice'), onSelect: () => setOpen({ kind: 'addNic' }) },
     ...(has('efidisk0')
       ? []
       : [
           {
-            label: 'EFI disk',
-            description: v.bios === 'ovmf' ? undefined : 'For OVMF (UEFI) firmware',
+            label: t('hardware.efiDisk'),
+            description: v.bios === 'ovmf' ? undefined : t('hardware.forOvmf'),
             onSelect: () => setOpen({ kind: 'efi' as const }),
           },
         ]),
@@ -435,7 +439,7 @@ function VmCards({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
             action={<EditBtn label="machine type" onClick={() => setOpen({ kind: 'machine' })} />}
           />
           <Row
-            title="SCSI controller"
+            title={t('hardware.scsiController')}
             value={optionLabel(SCSI_CONTROLLERS, v.scsihw ?? 'lsi')}
             next={next('scsihw', (x) => optionLabel(SCSI_CONTROLLERS, x || 'lsi'))}
             locked={lock('scsihw')}
@@ -443,7 +447,7 @@ function VmCards({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
           />
         </div>
       </Card>
-      <Card title="Disks and drives">
+      <Card title={t('hardware.disksAndDrives')}>
         <div className={styles.rows}>
           {hds.map((k) => {
             const now = v[k];
@@ -463,9 +467,9 @@ function VmCards({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
                     <>
                       <EditBtn label={`${k} options`} onClick={() => setOpen({ kind: 'disk', key: k })} />
                       {more(k, [
-                        { label: 'Grow…', onSelect: () => setOpen({ kind: 'resize', key: k }) },
+                        { label: t('hardware.grow'), onSelect: () => setOpen({ kind: 'resize', key: k }) },
                         {
-                          label: 'Move to another storage…',
+                          label: t('hardware.moveStorage'),
                           onSelect: () => setOpen({ kind: 'move', key: k }),
                         },
                         {
@@ -532,8 +536,8 @@ function VmCards({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
                     ? undefined
                     : more(k, [
                         {
-                          label: 'Move to another storage…',
-                          description: blocked ? 'Only while the VM is off' : undefined,
+                          label: t('hardware.moveStorage'),
+                          description: blocked ? t('hardware.onlyVmOff') : undefined,
                           onSelect: () => setOpen({ kind: 'move', key: k }),
                         },
                         {
@@ -547,7 +551,7 @@ function VmCards({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
             );
           })}
           <UnusedRows ctx={ctx} setOpen={setOpen} />
-          {!hds.length && !cds.length ? <Row title="No disks" value="" /> : null}
+          {!hds.length && !cds.length ? <Row title={t('hardware.noDisks')} value="" /> : null}
         </div>
       </Card>
       <Card title="Network">
@@ -555,12 +559,12 @@ function VmCards({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
           <NicRows ctx={ctx} setOpen={setOpen} />
         </div>
       </Card>
-      <Card title="Boot order">
+      <Card title={t('hardware.bootOrder')}>
         <div className={styles.rows}>
           <Row
-            title="Starts from"
-            value={bootOrder(v.boot).join(' → ') || 'The default order'}
-            next={next('boot', (x) => bootOrder(x).join(' → ') || 'the default order')}
+            title={t('hardware.startsFrom')}
+            value={bootOrder(v.boot).join(' → ') || t('hardware.defaultOrder')}
+            next={next('boot', (x) => bootOrder(x).join(' → ') || t('hardware.defaultOrderLower'))}
             mono
             locked={lock('boot')}
             action={<EditBtn label="boot order" onClick={() => setOpen({ kind: 'boot' })} />}
@@ -626,6 +630,7 @@ function UnusedRows({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
 }
 
 function NicRows({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
+  const { t } = useWebI18n();
   const { cfg, lock, next } = useRows(ctx);
   const kind = cfg.kind;
   const nics = keysOf(cfg, NET_RE);
@@ -658,23 +663,24 @@ function NicRows({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
           />
         );
       })}
-      {!nics.length ? <Row title="No network device" value="" /> : null}
+      {!nics.length ? <Row title={t('hardware.noNetworkDevice')} value="" /> : null}
     </>
   );
 }
 
 function CtCards({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
+  const { t } = useWebI18n();
   const { cfg, lock, next, later } = useRows(ctx);
   const v = cfg.values;
   const blocked = moveBlocked(cfg, 'rootfs');
   const moveItem = (k: string): ContextMenuItem => ({
-    label: 'Move to another storage…',
-    description: blocked ? 'Only while it’s stopped' : undefined,
+    label: t('hardware.moveStorage'),
+    description: blocked ? t('hardware.onlyStopped') : undefined,
     onSelect: () => setOpen({ kind: 'move', key: k }),
   });
   const add: ContextMenuItem[] = [
-    { label: 'Mount point', onSelect: () => setOpen({ kind: 'addMp' }) },
-    { label: 'Network device', onSelect: () => setOpen({ kind: 'addNic' }) },
+    { label: t('hardware.mountPoint'), onSelect: () => setOpen({ kind: 'addMp' }) },
+    { label: t('hardware.networkDevice'), onSelect: () => setOpen({ kind: 'addNic' }) },
   ];
   const cores = (x: string | undefined) =>
     x ? `${x} ${x === '1' ? 'core' : 'cores'}` : 'All the server’s cores';
@@ -705,7 +711,7 @@ function CtCards({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
           />
           {'rootfs' in v ? (
             <Row
-              title="Root disk"
+              title={t('hardware.rootDisk')}
               value={sizeOf(v.rootfs) || diskFile(v.rootfs)}
               sub={[diskFile(v.rootfs), ...diskOptsWords(v.rootfs)].join(' · ')}
               locked={lock('rootfs')}
@@ -748,7 +754,7 @@ function CtCards({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
                       <MoreBtn
                         label={k}
                         items={[
-                          { label: 'Grow…', onSelect: () => setOpen({ kind: 'resize', key: k }) },
+                          { label: t('hardware.grow'), onSelect: () => setOpen({ kind: 'resize', key: k }) },
                           moveItem(k),
                           {
                             label: 'Detach…',

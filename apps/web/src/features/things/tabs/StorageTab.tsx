@@ -36,7 +36,7 @@ import type { HostDisk, HostServerDetail, HostStorage } from '@whombat/core/doma
 import { DISK_USAGE_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { type CSSProperties, useMemo, useState } from 'react';
 import { cx } from '../../../components/cx';
-import { currentLocale } from '../../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { useBurrowContext, useNow } from '../../messaging/useRoom';
 import dash from '../dashboard/Dashboard.module.css';
 import { StorageContentDialog } from '../manage/StorageContentDialog';
@@ -60,9 +60,10 @@ function Bar({ pct }: { pct: number | null }) {
 
 /** The tiles in words over the cards (SST-11): the Summary's figures' look. */
 function SpaceTiles({ tiles }: { tiles: readonly SpaceTile[] }) {
+  const { t } = useWebI18n();
   if (!tiles.length) return null;
   return (
-    <section className={styles.card} aria-label="Space at a glance">
+    <section className={styles.card} aria-label={t('things.spaceAtAGlance')}>
       <div className={dash.figs} style={{ '--figs': tiles.length } as CSSProperties}>
         {tiles.map((t) => (
           <div
@@ -114,6 +115,7 @@ function SpaceUseCard({
   detail: HostServerDetail;
   now: number;
 }) {
+  const { t } = useWebI18n();
   const volumes = useMemo(() => spaceVolumes(detail.health?.volumes ?? []), [detail.health?.volumes]);
   const use = useMemo(
     () =>
@@ -175,7 +177,7 @@ function SpaceUseCard({
 
   const biggest = use ? Math.max(...use.parts.map((p) => p.gb), 1) : 1;
   return (
-    <Card title="What uses the space" meta={metaParts.join(' · ')} link={action}>
+    <Card title={t('things.whatUsesSpace')} meta={metaParts.join(' · ')} link={action}>
       {note ? (
         <p className={space.note} role="status">
           {note}
@@ -217,13 +219,14 @@ function SpaceUseCard({
           })}
         </ul>
       ) : (
-        <p className={space.note}>Check what fills a disk on request without waking sleeping drives.</p>
+        <p className={space.note}>{t('things.checkWhatFills')}</p>
       )}
     </Card>
   );
 }
 
 export function StorageTab({ burrow, detail }: { burrow: string; detail: HostServerDetail }) {
+  const { t } = useWebI18n();
   const { timeZone } = useBurrowContext(burrow);
   const now = useNow(60_000);
   const tiles = useMemo(() => spaceTiles({ detail, now, timeZone }), [detail, now, timeZone]);
@@ -322,9 +325,9 @@ export function StorageTab({ burrow, detail }: { burrow: string; detail: HostSer
                 <th scope="col">
                   <span className={styles.narrowSr}>Health</span>
                 </th>
-                <th scope="col">Used</th>
+                <th scope="col">{t('things.used')}</th>
                 <th scope="col" className={styles.dropM}>
-                  Full in
+                  {t('things.fullIn')}
                 </th>
               </tr>
             </thead>
@@ -382,9 +385,9 @@ export function StorageTab({ burrow, detail }: { burrow: string; detail: HostSer
                 <th scope="col" className={styles.dropM}>
                   Wear
                 </th>
-                <th scope="col">Temp</th>
+                <th scope="col">{t('things.temp')}</th>
                 <th scope="col" className={styles.dropL}>
-                  On for
+                  {t('things.onFor')}
                 </th>
               </tr>
             </thead>
@@ -425,7 +428,7 @@ export function StorageTab({ burrow, detail }: { burrow: string; detail: HostSer
             </tbody>
           </table>
         ) : (
-          <Empty>No word from this server about its disks yet.</Empty>
+          <Empty>{t('things.noDiskWord')}</Empty>
         )}
       </Card>
       {contents ? (

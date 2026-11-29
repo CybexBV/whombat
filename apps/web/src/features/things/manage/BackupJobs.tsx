@@ -28,7 +28,8 @@ import { Button } from '../../../components/Button';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { SegmentedControl } from '../../../components/SegmentedControl';
-import { currentLocale } from '../../../i18n/provider';
+import { liveText } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { GuestKindIcon } from '../GuestName';
 import { Card, Empty, ErrorLine, StateCell } from '../parts';
 import styles from '../Things.module.css';
@@ -67,6 +68,7 @@ export function BackupJobsCard({
   detail: HostServerDetail;
   timeZone?: string;
 }) {
+  const { t } = useWebI18n();
   const q = useBackupJobs(burrow, serverId, true);
   const { send, busy } = useManage(burrow, serverId);
   const menu = useRowMenu();
@@ -90,8 +92,8 @@ export function BackupJobsCard({
     );
   return (
     <Card
-      title="Backup jobs"
-      meta={jobs.length ? 'Proxmox runs these on a schedule' : undefined}
+      title={t('jobs.title')}
+      meta={jobs.length ? t('jobs.meta') : undefined}
       link={
         <Button
           size="sm"
@@ -99,7 +101,7 @@ export function BackupJobsCard({
           iconStart={<Icon icon={Plus} size={14} />}
           onClick={() => setDialog({ kind: 'edit', job: null })}
         >
-          New backup job
+          {t('jobs.new')}
         </Button>
       }
     >
@@ -110,19 +112,19 @@ export function BackupJobsCard({
           <thead>
             <tr>
               <th scope="col" className={styles.cellMain}>
-                Job
+                {t('jobs.job')}
               </th>
               <th scope="col" className={styles.dropM}>
-                Saves to
+                {t('jobs.savesTo')}
               </th>
               <th scope="col" className={styles.dropS}>
-                Covers
+                {t('jobs.covers')}
               </th>
               <th scope="col" className={styles.dropL}>
-                Keeps
+                {t('jobs.keeps')}
               </th>
               <th scope="col" className={styles.dropXs}>
-                Next run
+                {t('jobs.nextRun')}
               </th>
               <th scope="col">
                 <span className={styles.srOnly}>Actions</span>
@@ -161,7 +163,8 @@ export function BackupJobsCard({
                         disabled={busy}
                         onClick={() => setDialog({ kind: 'run', job })}
                       >
-                        Run now<span className={styles.srOnly}> {name}</span>
+                        {t('jobs.runNow')}
+                        <span className={styles.srOnly}> {name}</span>
                       </button>
                       <button
                         type="button"
@@ -270,9 +273,9 @@ function DeleteJobDialog({
 /* New or Edit --------------------------------------------------------------------------------------- */
 
 const MODES = [
-  { value: 'snapshot', label: 'While it runs' },
-  { value: 'suspend', label: 'Paused' },
-  { value: 'stop', label: 'Stopped' },
+  liveText({ label: 'jobs.modeSnapshot' }, { value: 'snapshot' as const }),
+  liveText({ label: 'jobs.modeSuspend' }, { value: 'suspend' as const }),
+  liveText({ label: 'jobs.modeStop' }, { value: 'stop' as const }),
 ] as const;
 type Mode = (typeof MODES)[number]['value'];
 type Selection = Job['selection'];
@@ -298,6 +301,7 @@ export function JobDialog({
   only?: HostGuest;
   onClose: () => void;
 }) {
+  const { t } = useWebI18n();
   const choices = useChoices(burrow, serverId);
   const stores = storagesFor(choices, 'backup');
   const nodes = choices?.cluster ? [choices.node, ...(choices.nodes ?? [])].filter(Boolean) : [];
@@ -458,9 +462,9 @@ export function JobDialog({
         />
         {nodes.length ? (
           <SelectField
-            label="On"
+            label={t('jobs.on')}
             options={[
-              { value: '', label: 'Every node' },
+              { value: '', label: t('jobs.everyNode') },
               ...nodes.map((n) => ({ value: n as string, label: n as string })),
             ]}
             value={node}
@@ -471,12 +475,12 @@ export function JobDialog({
       </div>
       <div className={wb.wbRow}>
         <div className={styles.field}>
-          <span>Backs up</span>
+          <span>{t('jobs.backsUp')}</span>
           <SegmentedControl
             options={[
-              { value: 'all', label: 'All guests' },
-              { value: 'guests', label: 'Chosen guests' },
-              { value: 'pool', label: 'A pool' },
+              { value: 'all', label: t('jobs.allGuests') },
+              { value: 'guests', label: t('jobs.chosenGuests') },
+              { value: 'pool', label: t('jobs.aPool') },
             ]}
             value={selection}
             onChange={setSelection}
@@ -540,7 +544,7 @@ export function JobDialog({
                 );
               })
             ) : (
-              <span className={styles.muted}>No guests on this server.</span>
+              <span className={styles.muted}>{t('jobs.noGuests')}</span>
             )}
           </div>
           {fields.guests || fields.exclude ? (
@@ -614,6 +618,7 @@ export function AddToJobDialog({
   guests: readonly HostGuest[];
   onClose: () => void;
 }) {
+  const { t } = useWebI18n();
   const q = useBackupJobs(burrow, serverId, true);
   const { send, busy } = useManage(burrow, serverId);
   const [pick, setPick] = useState<string>('');
@@ -662,7 +667,7 @@ export function AddToJobDialog({
         })()
       }
     >
-      <div className={wb.wbChoices} role="radiogroup" aria-label="Backup job">
+      <div className={wb.wbChoices} role="radiogroup" aria-label={t('jobs.backupJob')}>
         {jobs.map((j) => {
           const ok = !!addToBackupJobParams(j, guest.id, guest.node);
           return (
@@ -697,8 +702,8 @@ export function AddToJobDialog({
             onChange={() => setPick('new')}
           />
           <span className={wb.wbChoice}>
-            <b>A new job for {guest.name}</b>
-            <small>Its own schedule and storage.</small>
+            <b>{t('jobs.newFor', { name: guest.name })}</b>
+            <small>{t('jobs.ownSchedule')}</small>
           </span>
         </label>
       </div>

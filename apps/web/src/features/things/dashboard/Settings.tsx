@@ -18,6 +18,7 @@ import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { Modal, ModalDescription, ModalTitle } from '../../../components/Modal';
 import { Toggle } from '../../../components/Toggle';
+import { useWebI18n } from '../../../i18n/provider';
 import { PrincipalAvatar } from '../../messaging/PrincipalAvatar';
 import { Card } from '../parts';
 import things from '../Things.module.css';
@@ -71,6 +72,7 @@ function SettingRow({
   guesses: Guesses;
   onChange: () => void;
 }) {
+  const { t } = useWebI18n();
   const uid = useId();
   const labelId = `${uid}-l`;
   const helpId = `${uid}-h`;
@@ -105,7 +107,7 @@ function SettingRow({
                   if (!putting && row.changed?.changeId) ctx.putBack?.(row.changed.changeId);
                 }}
               >
-                Put it back
+                {t('things.putItBack')}
               </button>
             ) : null}
           </span>
@@ -259,6 +261,7 @@ export function SettingSheet({
   ctx: DashboardContext;
   onClose: () => void;
 }) {
+  const { t } = useWebI18n();
   const { words } = useTheAgent(ctx.burrow);
   const [picked, setPicked] = useState<ThingButtonValue | null>(choose.current);
   const [busy, setBusy] = useState(false);
@@ -334,7 +337,7 @@ export function SettingSheet({
           disabled={!changed || busy || !ctx.buttons}
           aria-busy={busy || undefined}
         >
-          Change it
+          {t('things.changeIt')}
         </Button>
       </div>
     </Modal>

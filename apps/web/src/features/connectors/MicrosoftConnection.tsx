@@ -19,7 +19,7 @@ import { Button } from '../../components/Button';
 import { Input } from '../../components/Input';
 import { SectionLabel } from '../../components/SectionLabel';
 import { useToast } from '../../components/Toast';
-import { currentLocale } from '../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../i18n/provider';
 import type { ConnectOutcome } from '../settings/ConnectionsTab';
 import styles from '../settings/SettingsScreen.module.css';
 import { AccountKeys } from './AccountKeys';
@@ -39,6 +39,7 @@ export function MicrosoftConnection({
   onOutcomeSeen?: () => void;
   navigate?: (url: string) => void;
 }) {
+  const { t } = useWebI18n();
   const ids = useId();
   const managed = useManaged();
   const toast = useToast();
@@ -111,7 +112,7 @@ export function MicrosoftConnection({
       {microsoft.app.source !== 'config' && (
         <section className={styles.section} aria-labelledby={`${ids}-app`}>
           <SectionLabel as="h2" id={`${ids}-app`}>
-            MICROSOFT APP
+            {t('microsoft.app')}
           </SectionLabel>
           <div className={styles.card}>
             <div className={styles.row}>
@@ -146,7 +147,7 @@ export function MicrosoftConnection({
               </div>
               <div className={styles.row}>
                 <label className={styles.rowMain} htmlFor={`${ids}-secret`}>
-                  Client secret value
+                  {t('microsoft.secretValue')}
                   <Input
                     id={`${ids}-secret`}
                     type="password"
@@ -158,7 +159,7 @@ export function MicrosoftConnection({
               </div>
               <div className={styles.row}>
                 <Button type="submit" disabled={busy || (!clientId && !secret)}>
-                  Save application
+                  {t('microsoft.saveApp')}
                 </Button>
                 {microsoft.app.configured && (
                   <Button
@@ -167,7 +168,7 @@ export function MicrosoftConnection({
                     disabled={busy}
                     onClick={() => void removeApp.mutateAsync({}).then(requireOk).catch(report)}
                   >
-                    Remove application
+                    {t('microsoft.removeApp')}
                   </Button>
                 )}
               </div>
@@ -177,7 +178,7 @@ export function MicrosoftConnection({
       )}
       <section className={styles.section} aria-labelledby={`${ids}-account`}>
         <SectionLabel as="h2" id={`${ids}-account`}>
-          YOUR ACCOUNT
+          {t('connections.yourAccount')}
         </SectionLabel>
         <div className={styles.card}>
           {connection && (
@@ -230,7 +231,7 @@ export function MicrosoftConnection({
                       .catch(report)
                   }
                 >
-                  Check again
+                  {t('common.checkAgain')}
                 </Button>
                 <Button
                   variant="ghost"

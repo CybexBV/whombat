@@ -10,6 +10,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import { type ReactNode, useId, useState } from 'react';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
+import { useWebI18n } from '../../../i18n/provider';
 import { Dot } from '../parts';
 import { Dashboard } from './Dashboard';
 import type { DashboardContext } from './Panels';
@@ -53,11 +54,12 @@ export function TechnicalDetails({
   extra?: ReactNode;
   className?: string;
 }) {
+  const { t } = useWebI18n();
   const [open, setOpen] = useState(false);
   const id = useId();
   if (!rows.length && !(panels.length && ctx) && !extra) return null;
   return (
-    <section className={cx(styles.fold, className)} aria-label="Technical details">
+    <section className={cx(styles.fold, className)} aria-label={t('common.technicalDetails')}>
       <button
         type="button"
         className={styles.foldButton}
@@ -66,7 +68,7 @@ export function TechnicalDetails({
         onClick={() => setOpen((o) => !o)}
       >
         <Icon icon={open ? ChevronDown : ChevronRight} size={15} />
-        Technical details
+        {t('common.technicalDetails')}
       </button>
       {open ? (
         <div id={id} className={styles.foldBody}>

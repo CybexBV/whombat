@@ -11,6 +11,7 @@ import { type ReactNode, useState } from 'react';
 import { Button, ButtonLink } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
 import { Toggle } from '../../../components/Toggle';
+import { useWebI18n } from '../../../i18n/provider';
 import { useLocaleWords } from '../../../i18n/words';
 import { Card } from '../parts';
 import styles from '../Things.module.css';
@@ -25,6 +26,7 @@ export function useUnraidGuestExtras(
   detail: HostServerDetail,
   onUnraid: boolean,
 ): { extras: GuestsTabExtras; dialogs: ReactNode } {
+  const { t } = useWebI18n();
   const HOST_ERROR_WORDS = useLocaleWords(hostErrorWords);
   const access = useUnraidAccess(burrow, detail);
   const { run, busy } = useUnraidChange(burrow, detail.server.id);
@@ -75,8 +77,8 @@ export function useUnraidGuestExtras(
               href={web}
               target="_blank"
               rel="noreferrer"
-              aria-label={`Open ${g.name}’s web page`}
-              title="Web page"
+              aria-label={t('unraid.openWebPage', { name: g.name })}
+              title={t('unraid.webPage')}
             >
               <Icon icon={ExternalLink} size={15} />
             </a>
@@ -88,7 +90,7 @@ export function useUnraidGuestExtras(
       ? {
           head: (
             <Button size="sm" disabled={busy} onClick={() => void run('containers.check', { inline: false })}>
-              Check for updates
+              {t('unraid.checkUpdates')}
             </Button>
           ),
         }
@@ -114,6 +116,7 @@ export function UnraidGuestCard({
   guest: HostGuest;
   onUnraid: boolean;
 }) {
+  const { t } = useWebI18n();
   const HOST_ERROR_WORDS = useLocaleWords(hostErrorWords);
   const access = useUnraidAccess(burrow, detail);
   const { run, busy } = useUnraidChange(burrow, detail.server.id);
@@ -156,7 +159,7 @@ export function UnraidGuestCard({
         {g.platform === 'docker' && onUnraid && g.updateAvailable ? (
           <div className={styles.row}>
             <div className={styles.rowMain}>
-              <b>An update is out</b>
+              <b>{t('unraid.updateOut')}</b>
               <small>
                 {update
                   ? 'Unraid makes the container again from its template with the new image.'
@@ -177,7 +180,7 @@ export function UnraidGuestCard({
         {web ? (
           <div className={styles.row}>
             <div className={styles.rowMain}>
-              <b>Web page</b>
+              <b>{t('unraid.webPage')}</b>
               <small className={wu.wuMonoSmall}>{web}</small>
             </div>
             <ButtonLink

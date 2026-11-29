@@ -11,6 +11,8 @@ import { brandAsset, fileName } from './brandAssets';
  * `/brand` — the logo package at hand: every logo on its light and dark ground, the colors, sizes, app
  * icons, favicons, link preview, type and rules, with a download for each file. Public and unlinked
  * (docs/decisions/brand.md BR-11); copy follows `packages/brand/assets/README.md`.
+ *
+ * i18n-ignore-file: the logo package's guide for designers and the press, in English like the package itself.
  */
 
 interface Download {

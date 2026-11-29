@@ -8,6 +8,7 @@
 import { BrandMark } from '@whombat/brand/react';
 import { CONNECTOR_PROVIDER_LABELS, type ConnectorProvider, catalogEntry } from '@whombat/core/domain';
 import type { ReactElement } from 'react';
+import { liveT } from '../../i18n/live';
 
 export interface ProviderInfo {
   id: ConnectorProvider;
@@ -59,13 +60,17 @@ export const PROVIDERS: Record<ConnectorProvider, ProviderInfo> = {
   microsoft: {
     id: 'microsoft',
     name: 'Microsoft 365',
-    description: 'Outlook Mail and Calendar, OneDrive and Contacts.',
+    get description() {
+      return liveT('connections.microsoftDescription');
+    },
     Logo: MicrosoftLogo,
   },
   google: {
     id: 'google',
     name: CONNECTOR_PROVIDER_LABELS.google,
-    description: 'Gmail, Calendar, Drive, Docs, Sheets and Contacts.',
+    get description() {
+      return liveT('connections.googleDescription');
+    },
     Logo: GoogleLogo,
   },
   // Email (IMAP) (connections-more-web.md AP-2765): its catalog entry's words.

@@ -30,6 +30,7 @@ import { type ReactNode, useState } from 'react';
 import { Button } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
 import { Modal, ModalTitle } from '../../../components/Modal';
+import { useWebI18n } from '../../../i18n/provider';
 import wc from '../HostFleet.module.css';
 import { Check, FormDialog, Section, SelectField, TextField } from '../manage/fields';
 import { ErrorLine, Skeleton } from '../parts';
@@ -39,13 +40,14 @@ import { useLibvirtAccess, useLibvirtManage } from './useLibvirt';
 
 /** “New VM” in a Guests tab's head: Manage on, a Whombat with `hosts.libvirt`, a host that runs libvirt. */
 export function NewVmButton({ burrow, detail }: { burrow: string; detail: HostServerDetail }) {
+  const { t } = useWebI18n();
   const access = useLibvirtAccess(burrow, detail);
   const [open, setOpen] = useState(false);
   if (!access.can || !detail.libvirt) return null;
   return (
     <>
       <Button size="sm" iconStart={<Icon icon={Plus} size={14} />} onClick={() => setOpen(true)}>
-        New VM
+        {t('lv.newVm')}
       </Button>
       {open ? <LibvirtCreateDialog burrow={burrow} detail={detail} onClose={() => setOpen(false)} /> : null}
     </>
@@ -61,6 +63,7 @@ export function LibvirtCreateDialog({
   detail: HostServerDetail;
   onClose: () => void;
 }) {
+  const { t } = useWebI18n();
   const serverId = detail.server.id;
   const read = useHostManageRead({
     params: { burrow, serverId },
@@ -70,7 +73,7 @@ export function LibvirtCreateDialog({
   if (!choices)
     return (
       <Modal open onOpenChange={(o) => !o && onClose()} width="lg">
-        <ModalTitle className={styles.dialogTitle}>New virtual machine</ModalTitle>
+        <ModalTitle className={styles.dialogTitle}>{t('lv.newVirtualMachine')}</ModalTitle>
         {read.error ? (
           <ErrorLine error={read.error} onRetry={() => void read.refetch()} />
         ) : (
@@ -103,6 +106,7 @@ function CreateForm({
   choices: HostChoices;
   onClose: () => void;
 }) {
+  const { t } = useWebI18n();
   const serverId = detail.server.id;
   const [f, setF] = useState<LibvirtCreateForm>(() => libvirtDefaults(choices));
   const [errors, setErrors] = useState<LibvirtCreateErrors>({});
@@ -139,9 +143,9 @@ function CreateForm({
   return (
     <>
       <FormDialog
-        title="New virtual machine"
-        description={`Made on ${serverId} with libvirt. You can change everything later on its page.`}
-        action={busy ? 'Creating…' : 'Create VM'}
+        title={t('lv.newVirtualMachine')}
+        description={t('lv.madeOn', { server: serverId })}
+        action={busy ? t('lv.creating') : t('lv.createVm')}
         busy={busy}
         disabled={note?.blocked}
         error={error}
@@ -180,7 +184,7 @@ function CreateForm({
               value={f.iso}
               error={errors.iso}
               options={[
-                { value: '', label: 'No ISO (an empty drive)' },
+                { value: '', label: t('lv.noIso') },
                 ...isos.map((i) => ({
                   value: i.volid,
                   label: `${i.name}${i.sizeBytes != null ? ` · ${formatBytesBinary(i.sizeBytes)}` : ''}`,
@@ -190,9 +194,9 @@ function CreateForm({
               hint={
                 canGetIso ? (
                   <>
-                    {isos.length ? null : 'No ISO images on this server yet. '}
+                    {isos.length ? null : t('lv.noIsosYet')}
                     <button type="button" className={wc.wcInlineLink} onClick={() => setGetIso(true)}>
-                      Get an ISO…
+                      {t('lv.getIso')}
                     </button>
                   </>
                 ) : isos.length ? undefined : (
@@ -203,7 +207,7 @@ function CreateForm({
             />
           </Row>
         </Section>
-        <Section title="CPU and memory">
+        <Section title={t('lv.cpuAndMemory')}>
           <Row>
             <TextField
               label="vCPUs"
@@ -234,7 +238,7 @@ function CreateForm({
                       value: s.id,
                       label: `${storageWord(s.id)}${s.availBytes != null ? ` · ${formatBytesBinary(s.availBytes)} free` : ''}`,
                     }))
-                  : [{ value: '', label: 'Nowhere to put it' }]
+                  : [{ value: '', label: t('lv.nowhere') }]
               }
               onChange={(e) => set('storage', e.target.value)}
             />
@@ -258,7 +262,7 @@ function CreateForm({
               label="Connects to"
               value={f.link}
               error={errors.link}
-              options={links.length ? links : [{ value: '', label: 'None found' }]}
+              options={links.length ? links : [{ value: '', label: t('lv.noneFound') }]}
               hint={
                 f.link.startsWith('bridge:')
                   ? 'It joins the host’s network and gets an address from your router.'

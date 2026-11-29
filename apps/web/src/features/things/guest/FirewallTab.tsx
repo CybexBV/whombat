@@ -28,6 +28,8 @@ import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { SegmentedControl } from '../../../components/SegmentedControl';
 import { Toggle } from '../../../components/Toggle';
+import { liveText } from '../../../i18n/live';
+import { useWebI18n } from '../../../i18n/provider';
 import { Check, FormDialog, SelectField, TextField } from '../manage/fields';
 import { useManage } from '../manage/useManage';
 import { Card, Empty, ErrorLine, StateCell } from '../parts';
@@ -36,11 +38,11 @@ import wb from '../wb.module.css';
 import type { GuestTabProps } from './tabProps';
 
 const FLAGS: { key: string; label: string; hint: string }[] = [
-  { key: 'dhcp', label: 'DHCP', hint: 'Lets it get an address from the network.' },
-  { key: 'ndp', label: 'NDP', hint: 'Lets IPv6 find its neighbours.' },
-  { key: 'radv', label: 'Router advertisement', hint: 'Lets it announce itself as an IPv6 router.' },
-  { key: 'macfilter', label: 'MAC filter', hint: 'Drops traffic from MAC addresses that aren’t its own.' },
-  { key: 'ipfilter', label: 'IP filter', hint: 'Drops traffic from addresses it isn’t set up with.' },
+  liveText({ hint: 'firewall.dhcpHint' }, { key: 'dhcp', label: 'DHCP' }),
+  liveText({ hint: 'firewall.ndpHint' }, { key: 'ndp', label: 'NDP' }),
+  liveText({ label: 'firewall.radv', hint: 'firewall.radvHint' }, { key: 'radv' }),
+  liveText({ label: 'firewall.macFilter', hint: 'firewall.macFilterHint' }, { key: 'macfilter' }),
+  liveText({ label: 'firewall.ipFilter', hint: 'firewall.ipFilterHint' }, { key: 'ipfilter' }),
 ];
 
 /** A policy in words: what happens to traffic no rule matches. */
@@ -52,6 +54,7 @@ const policyWords = (p: string) =>
       : 'Dropped unless a rule allows it';
 
 export function FirewallTab({ burrow, serverId, guest }: GuestTabProps) {
+  const { t } = useWebI18n();
   const q = useHostManageRead({
     params: { burrow, serverId },
     query: { op: 'firewall.get', guestId: guest.id, platform: 'pve' },
@@ -95,16 +98,13 @@ export function FirewallTab({ burrow, serverId, guest }: GuestTabProps) {
             <Icon icon={Info} size={16} />
           </span>
           <div>
-            <b>The datacenter firewall is off</b>
-            <p>
-              These rules do nothing until it’s on: in Proxmox, Datacenter › Firewall › Options, set Firewall
-              to Yes.
-            </p>
+            <b>{t('firewall.datacenterOff')}</b>
+            <p>{t('firewall.datacenterOffBody')}</p>
           </div>
         </div>
       )}
       <Card
-        title="Firewall"
+        title={t('firewall.title')}
         link={
           <Button
             size="sm"
@@ -112,15 +112,15 @@ export function FirewallTab({ burrow, serverId, guest }: GuestTabProps) {
             iconStart={<Icon icon={SlidersHorizontal} size={14} />}
             onClick={() => setDialog({ kind: 'options' })}
           >
-            Options…
+            {t('firewall.options')}
           </Button>
         }
       >
         <div className={styles.rows}>
           <div className={styles.row}>
             <div className={styles.rowMain}>
-              <b id="fw-on">Firewall for {guest.name}</b>
-              <small>Applies to its network devices that have the firewall option on.</small>
+              <b id="fw-on">{t('firewall.for', { name: guest.name })}</b>
+              <small>{t('firewall.appliesTo')}</small>
             </div>
             <Toggle
               aria-labelledby="fw-on"
@@ -146,15 +146,15 @@ export function FirewallTab({ burrow, serverId, guest }: GuestTabProps) {
         </div>
         <dl className={wb.wbKv} style={{ borderTop: '1px solid var(--line)', paddingTop: 14 }}>
           <div>
-            <dt>Incoming</dt>
+            <dt>{t('firewall.incoming')}</dt>
             <dd>{policyWords(firewallOption(fw, 'policy_in'))}</dd>
           </div>
           <div>
-            <dt>Outgoing</dt>
+            <dt>{t('firewall.outgoing')}</dt>
             <dd>{policyWords(firewallOption(fw, 'policy_out'))}</dd>
           </div>
           <div>
-            <dt>Allowed and filters</dt>
+            <dt>{t('firewall.allowedFilters')}</dt>
             <dd>{flags.join(' · ') || DASH}</dd>
           </div>
           <div>
@@ -175,7 +175,7 @@ export function FirewallTab({ burrow, serverId, guest }: GuestTabProps) {
             iconStart={<Icon icon={Plus} size={14} />}
             onClick={() => setDialog({ kind: 'rule', rule: null })}
           >
-            Add a rule
+            {t('firewall.addRule')}
           </Button>
         }
       >
@@ -247,8 +247,8 @@ export function FirewallTab({ burrow, serverId, guest }: GuestTabProps) {
                         <button
                           type="button"
                           className={styles.iconBtn}
-                          aria-label={`Move ${name} up`}
-                          title="Move up"
+                          aria-label={t('firewall.moveUpLabel', { name })}
+                          title={t('common.moveUp')}
                           disabled={busy || i === 0}
                           onClick={() => update(r, { moveTo: r.pos - 1 }, 'Moved the rule up.')}
                         >
@@ -257,8 +257,8 @@ export function FirewallTab({ burrow, serverId, guest }: GuestTabProps) {
                         <button
                           type="button"
                           className={styles.iconBtn}
-                          aria-label={`Move ${name} down`}
-                          title="Move down"
+                          aria-label={t('firewall.moveDownLabel', { name })}
+                          title={t('common.moveDown')}
                           disabled={busy || i === rules.length - 1}
                           onClick={() => update(r, { moveTo: r.pos + 1 }, 'Moved the rule down.')}
                         >
@@ -441,6 +441,7 @@ function RuleDialog({
   rule,
   onClose,
 }: EditProps & { rule: FirewallRule | null }) {
+  const { t } = useWebI18n();
   const cfg = useHostManageRead({
     params: { burrow, serverId },
     query: { op: 'config.get', guestId, platform: 'pve' },
@@ -524,12 +525,12 @@ function RuleDialog({
       }
     >
       <div className={styles.field}>
-        <span>Direction</span>
+        <span>{t('firewall.direction')}</span>
         <SegmentedControl
           options={[
-            { value: 'in', label: 'Incoming' },
-            { value: 'out', label: 'Outgoing' },
-            { value: 'group', label: 'Security group', disabled: !fw.groups?.length },
+            { value: 'in', label: t('firewall.incoming') },
+            { value: 'out', label: t('firewall.outgoing') },
+            { value: 'group', label: t('firewall.securityGroup'), disabled: !fw.groups?.length },
           ]}
           value={r.type}
           onChange={(t) =>

@@ -103,7 +103,7 @@ export function GuestsTab({
   const kept = splitTemporary(every).kept;
   const { shown: all, hidden } = shownGuests(every, showTemporary);
   const temporary = every.length - kept.length;
-  const { tag: locale } = useWebI18n();
+  const { t, tx, tag: locale } = useWebI18n();
   const kind = serverDashboardKind(detail);
   const word = guestsWord(kind, locale);
   // The search box's label is still an English sentence, so its word stays English with it.
@@ -183,7 +183,7 @@ export function GuestsTab({
           <input
             className={gs.search}
             type="search"
-            placeholder="Find by name…"
+            placeholder={t('things.findByName')}
             aria-label={`Find ${findWord} by name`}
             value={search.q ?? ''}
             onChange={(e) => set({ q: e.target.value }, { replace: true })}
@@ -198,7 +198,7 @@ export function GuestsTab({
           className={styles.segWrap}
         />
         <span className={gs.sorted}>
-          Sorted by <b>{GUEST_SORT_WORDS[sort.key]}</b> · click a column to sort
+          {tx('things.sortedBy', { key: <b>{GUEST_SORT_WORDS[sort.key]}</b> })}
         </span>
       </div>
       {appsNote ? <p className={gs.appsNote}>{appsNote}</p> : null}
@@ -213,7 +213,7 @@ export function GuestsTab({
                 <th scope="col" className={cx(gs.sel, styles.dropXs)}>
                   <input
                     type="checkbox"
-                    aria-label="Select everything listed"
+                    aria-label={t('things.selectListed')}
                     checked={allChosen}
                     ref={(el) => {
                       if (el) el.indeterminate = chosen.length > 0 && !allChosen;
@@ -301,6 +301,7 @@ function GuestRow({
   extras?: GuestsTabExtras;
   apps: { on: boolean; agentHasApps: boolean; manage: boolean; locale?: string };
 }) {
+  const { t } = useWebI18n();
   const [, set] = useThingSearch();
   const con = consoleOk && hasConsole(g);
   const stopped = g.state === 'stopped';
@@ -339,7 +340,7 @@ function GuestRow({
                 {g.name}
               </button>
               {isSelfGuest(g) ? (
-                <span className={cx(wi.wiSelf, gs.self)} title="Your Whombat runs here">
+                <span className={cx(wi.wiSelf, gs.self)} title={t('things.whombatRunsHere')}>
                   <Icon icon={House} size={12} />
                   {SELF_GUEST_CHIP}
                 </span>

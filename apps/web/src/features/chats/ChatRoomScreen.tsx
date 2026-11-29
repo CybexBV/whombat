@@ -80,7 +80,7 @@ export function ChatRoomScreen({ burrow, room }: ChatRoomScreenProps) {
   const ref = rooms[room];
   const conversationId = ref?.id ?? null;
   const { words, agent: assistant } = useTheAgent(burrow);
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   const threads = useChatThreads(burrow, room, {
     conversationId: conversationId ?? undefined,
     enabled: !!ref,
@@ -451,7 +451,7 @@ export function ChatRoomScreen({ burrow, room }: ChatRoomScreenProps) {
     >
       {drop.dragging && (
         <div className={roomStyles.dropZone} aria-hidden="true">
-          <p>Drop files to attach them</p>
+          <p>{t('common.dropToAttach')}</p>
         </div>
       )}
       <div className={styles.list} ref={listRef} hidden={freshShown && !split}>

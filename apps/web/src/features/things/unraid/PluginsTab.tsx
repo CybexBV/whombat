@@ -17,6 +17,7 @@ import { useState } from 'react';
 import { Button, ButtonLink } from '../../../components/Button';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
+import { useWebI18n } from '../../../i18n/provider';
 import { Badge, Card, Empty, StateCell } from '../parts';
 import styles from '../Things.module.css';
 import { AccessNote, type UnraidTabProps } from './ArrayTab';
@@ -25,6 +26,7 @@ import { type UnraidDialog, UnraidDialogs } from './UnraidDialogs';
 import { useUnraidAccess, useUnraidChange } from './useUnraid';
 
 export function PluginsTab({ burrow, serverId, detail }: UnraidTabProps) {
+  const { t } = useWebI18n();
   const u = unraidDetail(detail);
   const access = useUnraidAccess(burrow, detail);
   const { run, busy } = useUnraidChange(burrow, serverId);
@@ -57,7 +59,7 @@ export function PluginsTab({ burrow, serverId, detail }: UnraidTabProps) {
                   rel="noreferrer"
                   iconEnd={<Icon icon={ExternalLink} size={13} />}
                 >
-                  Update in Unraid
+                  {t('unraid.updateInUnraid')}
                 </ButtonLink>
               </span>
             ) : null}
@@ -76,7 +78,7 @@ export function PluginsTab({ burrow, serverId, detail }: UnraidTabProps) {
           access.can ? (
             <span className={wu.wuHeadActs}>
               <Button size="sm" disabled={busy} onClick={() => void run('plugin.check', { inline: false })}>
-                Check for updates
+                {t('unraid.checkUpdates')}
               </Button>
               {updates.length > 1 ? (
                 <Button
@@ -85,7 +87,7 @@ export function PluginsTab({ burrow, serverId, detail }: UnraidTabProps) {
                   disabled={busy}
                   onClick={() => setDialog({ kind: 'plugins', file: 'all' })}
                 >
-                  Update all
+                  {t('unraid.updateAll')}
                 </Button>
               ) : null}
             </span>
@@ -122,9 +124,9 @@ export function PluginsTab({ burrow, serverId, detail }: UnraidTabProps) {
                   <td className={cx(styles.num, styles.dropM)}>{p.version}</td>
                   <td className={styles.dropS}>
                     {p.update ? (
-                      <Badge tone="warn">{p.update} is out</Badge>
+                      <Badge tone="warn">{t('unraid.isOut', { version: p.update })}</Badge>
                     ) : (
-                      <span className={styles.muted}>Up to date</span>
+                      <span className={styles.muted}>{t('unraid.upToDate')}</span>
                     )}
                   </td>
                   <td className={wu.wuActs}>
@@ -158,7 +160,7 @@ export function PluginsTab({ burrow, serverId, detail }: UnraidTabProps) {
             </tbody>
           </table>
         ) : (
-          <Empty>No plugins installed.</Empty>
+          <Empty>{t('unraid.noPlugins')}</Empty>
         )}
         <AccessNote access={access} />
       </Card>

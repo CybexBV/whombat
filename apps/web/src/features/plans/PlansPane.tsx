@@ -55,7 +55,7 @@ function headline(plan: Plan) {
  * “Make a plan” at the top. Works on an unseeded burrow: an empty state with the way to make one.
  */
 export function PlansPane({ burrow, onClose }: { burrow: string; onClose: () => void }) {
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   const conversation = useCurrentConversation(burrow);
   const updateSearch = useSearchUpdate();
   const [making, setMaking] = useState(false);
@@ -84,7 +84,7 @@ export function PlansPane({ burrow, onClose }: { burrow: string; onClose: () => 
       <div className={styles.paneBody}>
         {conversation && (
           <Button variant="secondary" size="sm" className={styles.makePlan} onClick={() => setMaking(true)}>
-            Make a plan
+            {t('plans.makeTitle')}
           </Button>
         )}
         {!conversation ? (
@@ -101,7 +101,7 @@ export function PlansPane({ burrow, onClose }: { burrow: string; onClose: () => 
             No plans here yet. Make one to share who does what, or use “Make a plan” on a message.
           </EmptyNote>
         ) : (
-          <section className={styles.section} aria-label="Plans in this conversation">
+          <section className={styles.section} aria-label={t('plans.inConversation')}>
             <SectionLabel as="h3">{`PLANS · ${sorted.length}`}</SectionLabel>
             <ul className={styles.planList}>
               {sorted.map((plan) => {

@@ -31,6 +31,7 @@ import { Button } from '../../../components/Button';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { Modal, ModalDescription, ModalTitle } from '../../../components/Modal';
+import { useWebI18n } from '../../../i18n/provider';
 import { ReviewList } from '../guest/EditDialog';
 import { FormDialog, Section, SelectField, TextField } from '../manage/fields';
 import { useManage } from '../manage/useManage';
@@ -42,6 +43,7 @@ import { useIncusChoices } from './IncusDialogs';
 import { useIncusCanChange } from './IncusStorage';
 
 export function IncusProfilesCard({ burrow, detail }: { burrow: string; detail: HostServerDetail }) {
+  const { t } = useWebI18n();
   const inc = incusDetail(detail);
   const canChange = useIncusCanChange(burrow, detail);
   const [open, setOpen] = useState<
@@ -62,7 +64,7 @@ export function IncusProfilesCard({ burrow, detail }: { burrow: string; detail: 
             iconStart={<Icon icon={Plus} size={14} />}
             onClick={() => setOpen({ kind: 'new' })}
           >
-            New profile
+            {t('incus.newProfile')}
           </Button>
         ) : undefined
       }
@@ -72,10 +74,10 @@ export function IncusProfilesCard({ burrow, detail }: { burrow: string; detail: 
           <thead>
             <tr>
               <th scope="col" className={styles.cellMain}>
-                Profile
+                {t('incus.profile')}
               </th>
               <th scope="col" className={styles.dropXs}>
-                Used by
+                {t('incus.usedBy')}
               </th>
               <th scope="col">
                 <span className={styles.srOnly}>Actions</span>
@@ -124,7 +126,7 @@ export function IncusProfilesCard({ burrow, detail }: { burrow: string; detail: 
           </tbody>
         </table>
       ) : (
-        <Empty>No profiles.</Empty>
+        <Empty>{t('incus.noProfiles')}</Empty>
       )}
       {open?.kind === 'new' ? (
         <NewProfileDialog burrow={burrow} serverId={serverId} profiles={inc.profiles} onClose={close} />
@@ -151,6 +153,7 @@ function NewProfileDialog({
   profiles,
   onClose,
 }: Base & { profiles: HostIncusProfileSummary[] }) {
+  const { t } = useWebI18n();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [from, setFrom] = useState('');
@@ -161,9 +164,9 @@ function NewProfileDialog({
   const taken = profiles.some((p) => p.name === name.trim()) ? 'There’s a profile with that name.' : null;
   return (
     <FormDialog
-      title="New profile"
-      description="Instances that use it get its settings and devices. Edit it once it’s made."
-      action={busy ? 'Making…' : 'Make the profile'}
+      title={t('incus.newProfile')}
+      description={t('incus.newProfileDescription')}
+      action={busy ? t('incus.making') : t('incus.makeProfile')}
       busy={busy}
       disabled={!name.trim() || !!bad || !!taken}
       error={error}
@@ -274,6 +277,7 @@ function EditProfileDialog({
 type Devices = Record<string, Record<string, string> | null>;
 
 function ProfileForm({ burrow, serverId, prof, onClose }: Base & { prof: HostIncusProfile }) {
+  const { t } = useWebI18n();
   const choices = useIncusChoices(burrow, serverId, prof.project);
   const [values, setValues] = useState<Record<string, string>>({ ...prof.config });
   const [description, setDescription] = useState(prof.description);
@@ -387,9 +391,9 @@ function ProfileForm({ burrow, serverId, prof, onClose }: Base & { prof: HostInc
                       key={f.key}
                       label={f.label}
                       options={[
-                        { value: '', label: 'Not set' },
-                        { value: 'true', label: f.on ?? 'Yes' },
-                        { value: 'false', label: f.off ?? 'No' },
+                        { value: '', label: t('incus.notSet') },
+                        { value: 'true', label: f.on ?? t('incus.yes') },
+                        { value: 'false', label: f.off ?? t('incus.no') },
                       ]}
                       value={values[f.key] ? String(incusOn(values[f.key])) : ''}
                       onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
@@ -505,7 +509,7 @@ function ProfileForm({ burrow, serverId, prof, onClose }: Base & { prof: HostInc
                 })}
               </div>
             ) : (
-              <span className={styles.muted}>No devices.</span>
+              <span className={styles.muted}>{t('incus.noDevicesShort')}</span>
             )}
             <div>
               <Button
@@ -522,7 +526,7 @@ function ProfileForm({ burrow, serverId, prof, onClose }: Base & { prof: HostInc
             </div>
           </Section>
           {[...locked].filter((k) => !INCUS_GROUP_KEYS.has(k) && !k.startsWith('device.')).length ? (
-            <Section title="Only with the incus command">
+            <Section title={t('incus.onlyWithCommand')}>
               {[...locked]
                 .filter((k) => !INCUS_GROUP_KEYS.has(k) && !k.startsWith('device.'))
                 .map((k) => (
@@ -554,9 +558,9 @@ function ProfileForm({ burrow, serverId, prof, onClose }: Base & { prof: HostInc
         {step === 'edit' ? (
           <>
             {!rows.length ? (
-              <span className={`${styles.lbl} ${styles.spacer}`}>Nothing changed yet</span>
+              <span className={`${styles.lbl} ${styles.spacer}`}>{t('incus.nothingChanged')}</span>
             ) : null}
-            <Button onClick={onClose}>Cancel</Button>
+            <Button onClick={onClose}>{t('common.cancel')}</Button>
             <Button
               type="submit"
               form="wi-profile-form"

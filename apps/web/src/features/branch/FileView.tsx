@@ -13,6 +13,7 @@ import { LoadErrorNote } from '../../app/runtime';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { EmptyNote, SkeletonRows } from '../../components/ListState';
+import { useWebI18n } from '../../i18n/provider';
 import { renderToken, useHighlighted } from '../messaging/CodeBlock';
 import styles from './FileView.module.css';
 import { changeStarts, gutterDigits, languageOf, neighbours, splitTokenLines } from './fileView';
@@ -55,6 +56,7 @@ export function FileView({
   fileHref,
   onNavigate,
 }: FileViewProps) {
+  const { t } = useWebI18n();
   const query = usePullRequestFile({
     params: { burrow, number },
     query: { ...(repo ? { repo } : {}), path },
@@ -117,7 +119,7 @@ export function FileView({
       <div className={styles.bar}>
         <a href={backHref} className={styles.back} onClick={follow(backHref)}>
           <Icon icon={ArrowLeft} size={16} />
-          Files changed
+          {t('branch.filesChanged')}
         </a>
         <span className={styles.path} title={path}>
           {path}
@@ -130,7 +132,7 @@ export function FileView({
         {view && view.status !== 'modified' && (
           <span className={styles.chip}>{view.status === 'added' ? 'New file' : 'Deleted'}</span>
         )}
-        <span className={styles.chip}>View only</span>
+        <span className={styles.chip}>{t('branch.viewOnly')}</span>
         <span className={styles.nav}>
           {starts.length > 0 && (
             <span className={styles.changes}>
@@ -142,8 +144,8 @@ export function FileView({
               <button
                 type="button"
                 className={styles.step}
-                aria-label="Previous change"
-                title="Previous change"
+                aria-label={t('branch.previousChange')}
+                title={t('branch.previousChange')}
                 disabled={current <= 0}
                 onClick={() => goTo(current - 1)}
               >
@@ -152,8 +154,8 @@ export function FileView({
               <button
                 type="button"
                 className={styles.step}
-                aria-label="Next change"
-                title="Next change"
+                aria-label={t('branch.nextChange')}
+                title={t('branch.nextChange')}
                 disabled={current >= starts.length - 1}
                 onClick={() => goTo(current + 1)}
               >
@@ -210,8 +212,9 @@ const KIND_LABEL: Record<PrFileLine['kind'], string | undefined> = {
 type EditorRef = RefObject<HTMLElement | null>;
 
 function FileBody({ view, editorRef }: { view: PrFileView; editorRef: EditorRef }) {
+  const { t } = useWebI18n();
   if (view.shown !== 'text') return <EmptyNote>{PR_FILE_SHOWN_TEXT[view.shown]}</EmptyNote>;
-  if (view.lines.length === 0) return <EmptyNote>This file is empty.</EmptyNote>;
+  if (view.lines.length === 0) return <EmptyNote>{t('branch.fileEmpty')}</EmptyNote>;
   return <FileLines view={view} editorRef={editorRef} />;
 }
 

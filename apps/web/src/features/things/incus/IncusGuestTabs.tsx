@@ -24,7 +24,7 @@ import { Button } from '../../../components/Button';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { SegmentedControl } from '../../../components/SegmentedControl';
-import { currentLocale } from '../../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import type { EditCtx } from '../guest/EditDialog';
 import { Row } from '../guest/editParts';
 import { Card, Empty, ErrorLine } from '../parts';
@@ -41,6 +41,7 @@ import {
 /* Snapshot schedule -------------------------------------------------------------------------------------- */
 
 export function IncusScheduleCard({ ctx, guest }: { ctx: EditCtx | null; guest: HostGuestDetail }) {
+  const { t } = useWebI18n();
   const [open, setOpen] = useState(false);
   if (!ctx) return null;
   const v = ctx.config.values;
@@ -66,10 +67,10 @@ export function IncusScheduleCard({ ctx, guest }: { ctx: EditCtx | null; guest: 
     >
       {on ? (
         <div className={styles.rows}>
-          <Row title="Takes one" value={scheduleWords(v['snapshots.schedule'])} />
+          <Row title={t('incus.takesOne')} value={scheduleWords(v['snapshots.schedule'])} />
           <Row
-            title="Keeps each"
-            value={v['snapshots.expiry'] ? expiryWords(v['snapshots.expiry']) : 'Until removed'}
+            title={t('incus.keepsEach')}
+            value={v['snapshots.expiry'] ? expiryWords(v['snapshots.expiry']) : t('incus.untilRemoved')}
             muted={!v['snapshots.expiry']}
           />
           <Row
@@ -105,6 +106,7 @@ export function IncusGuestBackups({
   timeZone?: string;
   onStarted?: IncusStarted;
 }) {
+  const { t } = useWebI18n();
   const list = useHostManageRead({
     params: { burrow, serverId },
     query: { op: 'backup.list', guestId: guest.id, platform: 'incus' },
@@ -125,7 +127,7 @@ export function IncusGuestBackups({
       }
       link={
         <Button size="sm" style={{ marginLeft: 'auto' }} onClick={() => setBackingUp(true)}>
-          Back up now
+          {t('libvirt.backups.backUpNow')}
         </Button>
       }
     >
@@ -175,6 +177,7 @@ export function IncusBackupTable({
   timeZone?: string;
   onStarted?: IncusStarted;
 }) {
+  const { t } = useWebI18n();
   const [open, setOpen] = useState<{ b: HostBackupVolume; action: 'restore' | 'delete' } | null>(null);
   const now = Date.now();
   const g = open ? guestOf(open.b) : undefined;
@@ -241,7 +244,7 @@ export function IncusBackupTable({
                         style={{ marginLeft: 0 }}
                         onClick={() => setOpen({ b, action: 'restore' })}
                       >
-                        Restore as new… <span className={styles.srOnly}>{b.volume}</span>
+                        {t('incus.restoreAsNew')} <span className={styles.srOnly}>{b.volume}</span>
                       </button>
                       <button
                         type="button"
@@ -301,6 +304,7 @@ export function IncusLogTab({
   serverId: string;
   guest: HostGuestDetail;
 }) {
+  const { t } = useWebI18n();
   const [lines, setLines] = useState(String(HOST_LOG_LINES_DEFAULT));
   const q = useHostManageRead({
     params: { burrow, serverId },
@@ -358,7 +362,7 @@ export function IncusLogTab({
           <Empty>The log is empty: Incus starts a new one each time {guest.name} starts.</Empty>
         )
       ) : (
-        <Empty>Reading the log…</Empty>
+        <Empty>{t('incus.readingLog')}</Empty>
       )}
     </Card>
   );

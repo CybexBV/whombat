@@ -1,3 +1,4 @@
+import { useWebI18n } from '../../i18n/provider';
 import styles from './QuickReplies.module.css';
 
 export interface QuickRepliesProps {
@@ -13,9 +14,10 @@ export interface QuickRepliesProps {
  * state's suggestion chips, but a tap sends at once.
  */
 export function QuickReplies({ suggestions, onPick, disabled }: QuickRepliesProps) {
+  const { t } = useWebI18n();
   return (
     // biome-ignore lint/a11y/useSemanticElements: a row of chips, not a form section with a legend
-    <div className={styles.replies} role="group" aria-label="Quick replies">
+    <div className={styles.replies} role="group" aria-label={t('messages.quickReplies')}>
       {suggestions.map((text) => (
         <button
           key={text}

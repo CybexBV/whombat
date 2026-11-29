@@ -42,7 +42,7 @@ export type ManageOutcome =
   | { ok: false; message: string; conflict: boolean; fields: Record<string, string> };
 
 export function useManage(burrow: string, serverId: string) {
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   const change = useHostsChange(api.hosts.manage);
   const { run, busy } = useChangeRunner();
   const toast = useToast();
@@ -100,7 +100,7 @@ export function useManage(burrow: string, serverId: string) {
           };
           trackTask(task);
           toast.show(s.started ?? taskStartedText(task.what), {
-            action: { label: 'Show progress', onAction: () => showTask(task) },
+            action: { label: t('manage.showProgress'), onAction: () => showTask(task) },
           });
         }
         return { ok: true, result: out.data };
@@ -112,7 +112,7 @@ export function useManage(burrow: string, serverId: string) {
       if (info.conflict) void qc.invalidateQueries({ queryKey: queryKeys.scope('hosts.manageRead') });
       return { ok: false, message: info.message, conflict: info.conflict, fields: info.fields };
     },
-    [change, run, burrow, serverId, qc, toast, uiLocale],
+    [change, run, burrow, serverId, qc, toast, uiLocale, t],
   );
   return { send, busy };
 }

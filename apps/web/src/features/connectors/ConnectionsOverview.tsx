@@ -43,7 +43,8 @@ import { Input } from '../../components/Input';
 import { SectionLabel } from '../../components/SectionLabel';
 import { StatusDot } from '../../components/StatusDot';
 import { Tag } from '../../components/Tag';
-import { currentLocale } from '../../i18n/provider';
+import { liveT } from '../../i18n/live';
+import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import { AppLink } from '../files/AppLink';
 import { GitHubMark } from '../settings/GitHubMark';
@@ -66,10 +67,19 @@ export function providerSearch(page: string) {
 
 /** GitHub and Website feedback: burrow connections, beside the connector providers (SS-05). */
 export const CONNECTION_PAGES: Record<'github' | 'feedback', { name: string; description: string }> = {
-  github: { name: 'GitHub', description: 'Repositories, branches and pull requests for your agent.' },
+  github: {
+    name: 'GitHub',
+    get description() {
+      return liveT('connections.githubDescription');
+    },
+  },
   feedback: {
-    name: 'Website feedback',
-    description: 'A feedback button on your website; reports come to Feedback.',
+    get name() {
+      return liveT('connections.feedbackName');
+    },
+    get description() {
+      return liveT('connections.feedbackDescription');
+    },
   },
 };
 
@@ -321,6 +331,7 @@ export function ConnectionsOverview({
   /** Add a connection at On your network (`&found=1`, AP-3801): the chip picked, the search box not focused. */
   found?: boolean;
 }) {
+  const { t } = useWebI18n();
   // What the overview says first (AP-1158), the assistant by its name in the assistant shell (AP-1802).
   const words = useConnectionWords(burrow);
   const home = useConnectionsBack();
@@ -361,7 +372,7 @@ export function ConnectionsOverview({
           {home.label}
         </Link>
         <div className={c.addHead}>
-          <h2 className={c.providerTitle}>Add a connection</h2>
+          <h2 className={c.providerTitle}>{t('connections.addTitle')}</h2>
           <span className={c.meta}>{words.addHint}</span>
         </div>
         <AddConnection
@@ -384,12 +395,12 @@ export function ConnectionsOverview({
           </SectionLabel>
           <div className={cx(settings.card, c.nothingYet)}>
             <DustyMoment pose="toolbox" size={120} />
-            <p className={settings.empty}>Nothing connected yet.</p>
+            <p className={settings.empty}>{t('connections.nothingYet')}</p>
           </div>
         </section>
         <section className={settings.section} aria-labelledby="connections-available">
           <SectionLabel as="h2" id="connections-available">
-            ADD A CONNECTION
+            {t('connections.addKicker')}
           </SectionLabel>
           <AddConnection burrow={burrow} tiles={tiles} canScan={canScan} />
         </section>
@@ -409,13 +420,14 @@ export function ConnectionsOverview({
           search={ADD_CONNECTION_LINK.search as never}
           iconStart={<Icon icon={Plus} size={16} />}
         >
-          Add a connection
+          {t('connections.addTitle')}
         </RouterButtonLink>
       </div>
       {needs.length > 0 && (
         <section className={settings.section} aria-labelledby="connections-needs">
           <SectionLabel as="h2" id="connections-needs">
-            NEEDS YOU<span aria-hidden="true"> · {needs.length}</span>
+            {t('connections.needsYou')}
+            <span aria-hidden="true"> · {needs.length}</span>
           </SectionLabel>
           <div className={`${settings.card} ${c.needsCard}`}>
             <ul className={c.connectedList}>
@@ -595,6 +607,7 @@ function AddConnection({
   autoFocus?: boolean;
   initial?: Show;
 }) {
+  const { t } = useWebI18n();
   const CATALOG_CATEGORY_LABELS = useLocaleWords(catalogCategoryLabels);
   const [query, setQuery] = useState('');
   const [show, setShow] = useState<Show>(initial);
@@ -614,7 +627,7 @@ function AddConnection({
   return (
     <div className={c.add}>
       <label className={c.addSearch} htmlFor={searchId}>
-        <span className={c.srOnly}>Search connections</span>
+        <span className={c.srOnly}>{t('connections.search')}</span>
         <Icon icon={Search} size={16} className={c.addSearchIcon} />
         <Input
           id={searchId}
@@ -640,7 +653,7 @@ function AddConnection({
             count={networkCount > 0 ? networkCount : undefined}
             onClick={() => setShow('network')}
           >
-            On your network
+            {t('connections.onYourNetwork')}
           </Chip>
         )}
         {categories.map((category) => (
@@ -703,6 +716,7 @@ function NotListed({ custom }: { custom: readonly Tile[] }) {
  * it needs setting up first — its line, and a note where it can't be connected yet. Its name says what pressing does.
  */
 function PickTile({ tile }: { tile: Tile }) {
+  const { t } = useWebI18n();
   const { action, note, name } = tile;
   return (
     <li>
@@ -721,10 +735,10 @@ function PickTile({ tile }: { tile: Tile }) {
             <span className={c.pickTitle}>{name}</span>
             {tile.connected ? (
               <Tag tone="ok" className={c.pickTag}>
-                Connected
+                {t('connections.connected')}
               </Tag>
             ) : action === 'Set up' ? (
-              <Tag className={c.pickTag}>Set up</Tag>
+              <Tag className={c.pickTag}>{t('connections.setUp')}</Tag>
             ) : null}
           </span>
           <span className={c.pickLine} title={tile.description}>

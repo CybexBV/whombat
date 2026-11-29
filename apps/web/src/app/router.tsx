@@ -90,6 +90,7 @@ import {
   validateTeamReportFormSearch,
   validateTeamReportSearch,
 } from '../features/teamReports/search';
+import { useWebI18n } from '../i18n/provider';
 import { AuthLayout } from './auth/AuthLayout';
 import loginStyles from './auth/AuthLayout.module.css';
 import { fixtureMode } from './fixtureMode';
@@ -1257,16 +1258,17 @@ declare module '@tanstack/react-router' {
 /* Fallback pages -------------------------------------------------------------------------------- */
 
 function NotFoundPage() {
+  const { t } = useWebI18n();
   return (
     <AuthLayout
-      kicker="NOT FOUND"
-      title="Nothing lives here"
-      sub="The link may be old, or what it pointed to was renamed."
-      tip="Search with ⌘K once you’re back in."
+      kicker={t('notFound.kicker')}
+      title={t('notFound.title')}
+      sub={t('notFound.sub')}
+      tip={t('notFound.tip')}
     >
       <div className={loginStyles.actions}>
         <a href="/" className={loginStyles.inlineLink}>
-          ← Back to your Whombat
+          {t('notFound.back')}
         </a>
       </div>
     </AuthLayout>
@@ -1274,13 +1276,14 @@ function NotFoundPage() {
 }
 
 function ErrorPage({ reset }: ErrorComponentProps) {
+  const { t } = useWebI18n();
   const router = useRouter();
   return (
     <AuthLayout
-      kicker="SOMETHING WENT WRONG"
-      title="Can’t reach your Whombat"
-      sub="Whombat didn’t answer. Check your connection and try again."
-      tip="If it keeps happening, the server may be restarting. Give it a minute."
+      kicker={t('errorPage.kicker')}
+      title={t('errorPage.title')}
+      sub={t('errorPage.sub')}
+      tip={t('errorPage.tip')}
       figure="unplugged"
     >
       <div className={loginStyles.actions}>
@@ -1292,7 +1295,7 @@ function ErrorPage({ reset }: ErrorComponentProps) {
             void router.invalidate();
           }}
         >
-          Try again
+          {t('common.tryAgain')}
         </button>
       </div>
     </AuthLayout>

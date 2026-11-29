@@ -59,7 +59,7 @@ import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { Modal, ModalTitle } from '../../../components/Modal';
 import { SegmentedControl } from '../../../components/SegmentedControl';
-import { currentLocale } from '../../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { saveBlob } from '../../../lib/saveBlob';
 import { GuestPower } from '../guest/GuestPower';
 import { Badge, Dot, useChangeRunner } from '../parts';
@@ -238,6 +238,7 @@ function ConsoleView({
   onSelect: (target: string) => void;
   onClose: () => void;
 }) {
+  const { t } = useWebI18n();
   const services = useOptionalAppServices();
   // Consoles run on the session; one whose runtime can't yet keeps them local.
   const managed = !!services;
@@ -532,7 +533,7 @@ function ConsoleView({
     screen = (
       <Note>
         <p>{screenBlocked}</p>
-        <p className={styles.noteSub}>The Screen tab says what to do.</p>
+        <p className={styles.noteSub}>{t('console.screenTabSays')}</p>
       </Note>
     );
   } else if (guest && (off || paused)) {
@@ -562,7 +563,7 @@ function ConsoleView({
             {rc.powerReason ?? 'Starting guests is switched off for this server.'}
           </p>
         )}
-        {powerOn ? <p className={styles.noteSub}>The console opens once it’s running.</p> : null}
+        {powerOn ? <p className={styles.noteSub}>{t('console.opensWhenRunning')}</p> : null}
       </Note>
     );
   } else if (!consoleOn) {
@@ -586,7 +587,7 @@ function ConsoleView({
       <Note>
         <p>{clientError ?? (phase.kind === 'ended' ? phase.message : '')}</p>
         <Button size="sm" onClick={session.reconnect}>
-          Connect again
+          {t('console.connectAgain')}
         </Button>
       </Note>
     );
@@ -839,7 +840,7 @@ function ConsoleView({
                 {notice?.text ?? ''}
               </span>
               {fullscreen && keysLocked ? (
-                <span className={styles.notice}>Hold Esc to leave full screen.</span>
+                <span className={styles.notice}>{t('console.holdEsc')}</span>
               ) : null}
             </span>
             {meta ? <span className={styles.meta}>{meta}</span> : null}

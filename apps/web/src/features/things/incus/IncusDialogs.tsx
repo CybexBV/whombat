@@ -24,7 +24,7 @@ import {
 import { useHostManageRead } from '@whombat/client/hosts/react';
 import type { HostBackupVolume, HostChoices, HostGuest } from '@whombat/core/domain';
 import { useState } from 'react';
-import { currentLocale } from '../../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { Check, FormDialog, SelectField, TextField } from '../manage/fields';
 import { useManage } from '../manage/useManage';
 import styles from '../Things.module.css';
@@ -151,6 +151,7 @@ export function IncusRestoreDialog({
   onClose,
   onStarted,
 }: Base & { backup: HostBackupVolume; timeZone?: string; onStarted?: IncusStarted }) {
+  const { t } = useWebI18n();
   const choices = useIncusChoices(burrow, serverId, incusRef(guest.id).project);
   const [name, setName] = useState(`${guest.name}-restored`);
   const [pool, setPool] = useState('');
@@ -206,9 +207,9 @@ export function IncusRestoreDialog({
         onChange={(e) => setName(e.target.value)}
       />
       <SelectField
-        label="Storage pool"
+        label={t('incus.storagePool')}
         options={[
-          { value: '', label: 'As in the backup' },
+          { value: '', label: t('incus.asInBackup') },
           ...(choices?.storages ?? []).map((s) => ({ value: s.id, label: poolLabel(s) })),
         ]}
         value={pool}
@@ -268,6 +269,7 @@ export function IncusCopyDialog({
   onClose,
   onStarted,
 }: Base & { onStarted?: IncusStarted }) {
+  const { t } = useWebI18n();
   const from = incusRef(guest.id).project;
   const [project, setProject] = useState(from);
   const choices = useIncusChoices(burrow, serverId, project);
@@ -335,9 +337,9 @@ export function IncusCopyDialog({
           onChange={(e) => setProject(e.target.value)}
         />
         <SelectField
-          label="Storage pool"
+          label={t('incus.storagePool')}
           options={[
-            { value: '', label: 'Same as the original' },
+            { value: '', label: t('incus.sameAsOriginal') },
             ...(choices?.storages ?? []).map((s) => ({ value: s.id, label: poolLabel(s) })),
           ]}
           value={pool}
@@ -487,6 +489,7 @@ export function IncusMoveDialog({
 /* Make an image -------------------------------------------------------------------------------------------- */
 
 export function IncusPublishDialog({ burrow, serverId, guest, onClose }: Base) {
+  const { t } = useWebI18n();
   const snaps = useHostManageRead({
     params: { burrow, serverId },
     query: { op: 'snapshot.list', guestId: guest.id, platform: 'incus' },
@@ -538,9 +541,9 @@ export function IncusPublishDialog({ burrow, serverId, guest, onClose }: Base) {
       <SelectField
         label="From"
         options={[
-          ...(stopped ? [{ value: '', label: `${guest.name} as it is now` }] : []),
-          ...list.map((s) => ({ value: s.name, label: `The snapshot ${s.name}` })),
-          ...(!stopped && !list.length ? [{ value: '', label: 'No snapshot yet' }] : []),
+          ...(stopped ? [{ value: '', label: t('incus.asItIsNow', { name: guest.name }) }] : []),
+          ...list.map((s) => ({ value: s.name, label: t('incus.theSnapshot', { name: s.name }) })),
+          ...(!stopped && !list.length ? [{ value: '', label: t('incus.noSnapshot') }] : []),
         ]}
         value={from}
         disabled={!stopped && !list.length}

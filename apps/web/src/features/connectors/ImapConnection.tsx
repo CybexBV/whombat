@@ -92,17 +92,18 @@ function Field({
 const DISCOVER_AFTER_MS = 700;
 
 export function ImapConnection({ status }: { status: ConnectorsStatus }) {
+  const { t } = useWebI18n();
   const ids = useId();
   const connection = imapConnection(status);
   if (!imapAvailable(status)) return <p className={c.intro}>{IMAP_COPY.update}</p>;
   return (
     <section className={styles.section} aria-labelledby={`${ids}-account`}>
       <SectionLabel as="h2" id={`${ids}-account`}>
-        YOUR ACCOUNT
+        {t('connections.yourAccount')}
       </SectionLabel>
       <div className={styles.card}>
         {status.mode === 'off' ? (
-          <p className={styles.empty}>Connecting accounts is turned off on this Whombat.</p>
+          <p className={styles.empty}>{t('connections.accountsOff')}</p>
         ) : connection ? (
           <MailAccount connection={connection} />
         ) : (

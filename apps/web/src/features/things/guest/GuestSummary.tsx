@@ -86,6 +86,7 @@ export function GuestSummary({
   /** A hint's way out (Back up now, Add to a backup job, Restart, Snapshots). */
   onFix: (fix: GuestHintView['fix']) => void;
 }) {
+  const { t } = useWebI18n();
   const [, set] = useThingSearch();
   const jobs = useBackupJobs(burrow, serverId, !!ctx && g.platform === 'pve').jobs;
   const [notes, setNotes] = useState(false);
@@ -136,7 +137,7 @@ export function GuestSummary({
               className={styles.cardLink}
               onClick={() => set({ guest: undefined, gtab: undefined, tab: 'system' })}
             >
-              Agent settings
+              {t('guest.agentSettings')}
             </button>
           </span>
         </p>
@@ -256,9 +257,9 @@ export function HintLine({
 }
 
 export function Figures({ guest: g, on }: { guest: HostGuestDetail; on: boolean }) {
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   return (
-    <section className={styles.card} aria-label="At a glance">
+    <section className={styles.card} aria-label={t('things.atAGlance')}>
       <div className={cx(styles.kpis, styles.kpis4)}>
         <div className={styles.kpi}>
           <span>CPU</span>
@@ -307,6 +308,7 @@ export function History({
   guest: HostGuestDetail;
   timeZone?: string;
 }) {
+  const { t } = useWebI18n();
   const HOST_RANGE_WORDS = useLocaleWords(hostRangeWords);
   const [range, setRange] = useState<HostSeriesRange>('24h');
   const m = useHostGuestMetrics({
@@ -371,9 +373,9 @@ export function History({
       }
     >
       {m.error && !d ? (
-        <Empty>The history can’t be read right now.</Empty>
+        <Empty>{t('guest.historyUnreadable')}</Empty>
       ) : empty ? (
-        <Empty>No history in this range yet. Whombat keeps it once a minute while the guest runs.</Empty>
+        <Empty>{t('guest.noHistory')}</Empty>
       ) : (
         <div className={wb.wbHistory} aria-busy={m.isFetching || undefined}>
           {chart(
@@ -450,6 +452,7 @@ function Details({
   onAddToJob?: () => void;
   onPending: () => void;
 }) {
+  const { t } = useWebI18n();
   const cfg = ctx?.config;
   const facts: Fact[] = [];
   if (g.image) facts.push({ id: 'image', k: g.platform === 'docker' ? 'Image' : 'System', v: g.image });
@@ -494,7 +497,7 @@ function Details({
             style={{ marginLeft: 0, alignSelf: 'flex-start' }}
             onClick={onAddToJob}
           >
-            Add to a backup job
+            {t('guest.addToBackupJob')}
           </button>
         ) : undefined,
     });

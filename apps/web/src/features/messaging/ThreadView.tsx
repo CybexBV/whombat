@@ -26,7 +26,7 @@ import { Fragment, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, 
 import { IconButton } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
-import { currentLocale } from '../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { INBOX_WORDS } from '../../i18n/shared';
 import { CardStillContext } from '../cards/cardLook';
 import { RanOnDivider, RanOnMark, RanOnNotes, ranOnTitle } from '../chats/runtime/RanOn';
@@ -360,6 +360,7 @@ export function ThreadView({
   newFrom = null,
   rootCard = false,
 }: ThreadViewProps) {
+  const { t } = useWebI18n();
   const focus = layout === 'focus';
   const replies = Math.max(messages[0]?.replyCount ?? 0, messages.length - 1);
   const listRef = useRef<HTMLDivElement>(null);
@@ -514,7 +515,7 @@ export function ThreadView({
     >
       {drop.dragging && (
         <div className={roomStyles.dropZone} aria-hidden="true">
-          <p>Drop files to attach them</p>
+          <p>{t('common.dropToAttach')}</p>
         </div>
       )}
       {header ??

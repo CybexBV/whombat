@@ -7,6 +7,7 @@ import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { Input } from '../../components/Input';
 import { Modal, ModalClose, ModalDescription, ModalTitle } from '../../components/Modal';
+import { useWebI18n } from '../../i18n/provider';
 import { PersonAvatar } from '../messaging/PersonAvatar';
 import styles from './ReposTab.module.css';
 
@@ -51,6 +52,7 @@ export interface NewRepoModalProps {
  * shown before anything happens, as John asked (“use name and email address of the owner”).
  */
 export function NewRepoModal({ burrow, open, onOpenChange, author, taken, onCreated }: NewRepoModalProps) {
+  const { t } = useWebI18n();
   const ids = useId();
   const { data: bootstrap } = useBootstrap({ params: { burrow } });
   const { words } = useTheAgent(burrow);
@@ -110,9 +112,9 @@ export function NewRepoModal({ burrow, open, onOpenChange, author, taken, onCrea
             <Icon name="branch" size={20} />
           </span>
           <div className={styles.modalHeading}>
-            <ModalTitle className={styles.modalTitle}>New repository</ModalTitle>
+            <ModalTitle className={styles.modalTitle}>{t('repos.new')}</ModalTitle>
             <ModalDescription className={styles.modalLead}>
-              A Git repository kept on this Whombat. {words.Name} can work in it right away.
+              {t('repos.newLead', { name: words.Name })}
             </ModalDescription>
           </div>
         </div>
@@ -167,7 +169,7 @@ export function NewRepoModal({ burrow, open, onOpenChange, author, taken, onCrea
           <Input
             id={`${ids}-description`}
             size="lg"
-            placeholder="What it’s for"
+            placeholder={t('repos.descriptionPlaceholder')}
             maxLength={280}
             value={description}
             onChange={(e) => setDescription(e.target.value)}

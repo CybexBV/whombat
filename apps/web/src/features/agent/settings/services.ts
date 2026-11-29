@@ -6,6 +6,7 @@
 import type { AgentService, AgentServiceState } from '@whombat/core/contracts';
 import { formatAgo } from '@whombat/core/text';
 import type { DotTone } from '../../../components/StatusDot';
+import { liveT, liveText } from '../../../i18n/live';
 
 /** The state's dot: running ok, starting warn, failed bad, stopped quiet. */
 export const SERVICE_STATE_TONES: Readonly<Record<AgentServiceState, DotTone>> = {
@@ -23,23 +24,24 @@ export const SERVICE_STATE_LABELS: Readonly<Record<AgentServiceState, string>> =
 };
 
 /** The part's words; the agent by its name. */
-export const SERVICES_TEXT = {
-  tab: 'Running',
-  title: 'RUNNING ON YOUR WHOMBAT',
-  intro: (agent: string) =>
-    `Websites, dev servers and dashboards ${agent} keeps running for you. You open them from your home network or Tailscale, never from the internet.`,
-  empty: (agent: string) =>
-    `Nothing is running. When ${agent} starts a website or a dashboard for you, it shows here.`,
-  stop: 'Stop',
-  stopLabel: (name: string) => `Stop ${name}`,
-  stopTitle: (name: string) => `Stop ${name}?`,
-  stopBody: (agent: string) =>
-    `It stays stopped, also after your Whombat restarts. Anyone using it loses it. ${agent} can start it again when you ask.`,
-  cancel: 'Cancel',
-  stopped: (name: string) => `Stopped ${name}.`,
-  failed: 'That didn’t work. Try again in a moment.',
-  loadFailed: 'Couldn’t load what’s running. Try again in a moment.',
-} as const;
+export const SERVICES_TEXT = liveText(
+  {
+    tab: 'services.tab',
+    title: 'services.title',
+    stop: 'services.stop',
+    cancel: 'services.cancel',
+    failed: 'services.failed',
+    loadFailed: 'services.loadFailed',
+  },
+  {
+    intro: (agent: string) => liveT('services.intro', { agent }),
+    empty: (agent: string) => liveT('services.empty', { agent }),
+    stopLabel: (name: string) => liveT('services.stopLabel', { name }),
+    stopTitle: (name: string) => liveT('services.stopTitle', { name }),
+    stopBody: (agent: string) => liveT('services.stopBody', { agent }),
+    stopped: (name: string) => liveT('services.stopped', { name }),
+  },
+);
 
 /** “Running · started 52 min ago”, “Stopped working · started yesterday”, “Starting”. */
 export function serviceLine(

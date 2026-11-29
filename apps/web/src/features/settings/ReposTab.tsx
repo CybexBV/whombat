@@ -37,7 +37,7 @@ const FRESH_MS = 2_400;
  *   a Git repository on this Whombat, first commit by you.
  */
 export function ReposTab({ burrow }: { burrow: string }) {
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   const toast = useToast();
   const { words } = useTheAgent(burrow);
   const qc = useQueryClient();
@@ -109,7 +109,7 @@ export function ReposTab({ burrow }: { burrow: string }) {
       iconStart={<Icon name="add" size={15} />}
       onClick={() => setCreating(true)}
     >
-      New repository
+      {t('repos.new')}
     </Button>
   ) : null;
 
@@ -183,7 +183,7 @@ export function ReposTab({ burrow }: { burrow: string }) {
           <div className={styles.signInRow}>
             <GitHubSignInRow
               list={signIns.data}
-              title="Your GitHub sign-in"
+              title={t('repos.githubSignIn')}
               onChanged={refreshGitHub}
               // Signing in here connects the burrow right after (AP-543), unless it already is.
               onSignedIn={() => {
@@ -244,7 +244,7 @@ export function ReposTab({ burrow }: { burrow: string }) {
           <span className={styles.emptyIcon}>
             <Icon name="branch" size={22} />
           </span>
-          <span className={styles.emptyTitle}>No repositories yet</span>
+          <span className={styles.emptyTitle}>{t('repos.none')}</span>
           <span className={styles.emptyText}>{emptyText}</span>
           {mayCreate ? (
             <Button
@@ -253,7 +253,7 @@ export function ReposTab({ burrow }: { burrow: string }) {
               iconStart={<Icon name="add" size={15} />}
               onClick={() => setCreating(true)}
             >
-              New repository
+              {t('repos.new')}
             </Button>
           ) : null}
         </div>
@@ -309,6 +309,7 @@ function RepoRow({
   timeZone: string;
   managed: boolean;
 }) {
+  const { t } = useWebI18n();
   const local = repoSourceOf(repo) === 'local';
   const since = repo.createdAt ?? repo.pushedAt;
   const meta = local
@@ -327,7 +328,7 @@ function RepoRow({
       <span className={base.rowMain}>
         <span className={styles.repoName}>
           <span className={base.rowRepo}>{repoDisplayName(repo)}</span>
-          {local ? <Tag tone="brand">On this Whombat</Tag> : null}
+          {local ? <Tag tone="brand">{t('repos.onThisWhombat')}</Tag> : null}
         </span>
         <span className={base.rowMeta}>{meta}</span>
         {/* Self-hosted: where to clone it from on this machine; a managed box has no shell to use it in. */}

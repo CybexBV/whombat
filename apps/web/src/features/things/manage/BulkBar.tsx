@@ -23,7 +23,7 @@ import { api } from '@whombat/core/contracts';
 import { useState } from 'react';
 import { cx } from '../../../components/cx';
 import { useToast } from '../../../components/Toast';
-import { currentLocale } from '../../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import wc from '../HostFleet.module.css';
 import { ConfirmDialog } from '../parts';
 
@@ -42,6 +42,7 @@ export function BulkBar({
   withServer?: boolean;
   onClear: () => void;
 }) {
+  const { t } = useWebI18n();
   const change = useHostsChange(api.hosts.guestAction);
   const toast = useToast();
   const [ask, setAsk] = useState<{ kind: BulkKind; plan: BulkPlan } | null>(null);
@@ -77,8 +78,8 @@ export function BulkBar({
   return (
     <>
       {items.length ? (
-        <fieldset className={wc.wcBulk} aria-label="Selected guests">
-          <b aria-live="polite">{items.length} selected</b>
+        <fieldset className={wc.wcBulk} aria-label={t('bulk.selectedGuests')}>
+          <b aria-live="polite">{t('bulk.selected', { n: items.length })}</b>
           {BULK_KINDS.map((k) => {
             const n = bulkPlan(k, items).run.length;
             return (

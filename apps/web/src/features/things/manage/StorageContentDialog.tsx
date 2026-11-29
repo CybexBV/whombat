@@ -31,7 +31,7 @@ import { Button } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
 import { Modal, ModalDescription, ModalTitle } from '../../../components/Modal';
 import { SegmentedControl } from '../../../components/SegmentedControl';
-import { currentLocale } from '../../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import wc from '../HostFleet.module.css';
 import { ConfirmDialog, Empty, ErrorLine, Skeleton } from '../parts';
 import styles from '../Things.module.css';
@@ -123,6 +123,7 @@ function ListView({
   onView: (v: View) => void;
   onClose: () => void;
 }) {
+  const { t, tx } = useWebI18n();
   const [remove, setRemove] = useState<{ volume: string; name: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const list = useHostManageRead({
@@ -135,7 +136,7 @@ function ListView({
   return (
     <Modal open onOpenChange={(o) => !o && onClose()} width="lg">
       <ModalTitle className={styles.dialogTitle}>
-        Files on <span className={styles.mono}>{storage}</span>
+        {tx('storage.filesOn', { storage: <span className={styles.mono}>{storage}</span> })}
       </ModalTitle>
       {kinds.length > 1 ? (
         <SegmentedControl
@@ -181,12 +182,12 @@ function ListView({
         <span className={styles.spacer} style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
           {download ? (
             <Button iconStart={<Icon icon={Download} size={15} />} onClick={() => onView('download')}>
-              Download from a link
+              {t('lv.downloadFromLink')}
             </Button>
           ) : null}
           {content === 'vztmpl' ? (
             <Button iconStart={<Icon icon={Package} size={15} />} onClick={() => onView('appliances')}>
-              Get templates
+              {t('storage.getTemplates')}
             </Button>
           ) : null}
         </span>
@@ -241,6 +242,7 @@ function DownloadView({
   onBack: () => void;
   onClose: () => void;
 }) {
+  const { t } = useWebI18n();
   const [url, setUrl] = useState('');
   const [filename, setFilename] = useState('');
   // The name follows the link until it is typed.
@@ -317,7 +319,7 @@ function DownloadView({
           label="Checksum"
           value={algorithm}
           options={[
-            { value: '', label: 'Don’t check' },
+            { value: '', label: t('storage.dontCheck') },
             ...CHECKSUM_ALGORITHMS.map((a) => ({ value: a, label: a.toUpperCase() })),
           ]}
           onChange={(e) => setAlgorithm(e.target.value as ChecksumAlgorithm | '')}
@@ -350,6 +352,7 @@ function ApplianceView({
   onBack: () => void;
   onClose: () => void;
 }) {
+  const { t, tx } = useWebI18n();
   const list = useHostManageRead(
     { params: { burrow, serverId }, query: { op: 'appliance.list', platform: 'pve' } },
     { staleTime: 5 * 60_000 },
@@ -381,16 +384,16 @@ function ApplianceView({
   };
   return (
     <Modal open onOpenChange={(o) => !o && onClose()} width="lg">
-      <ModalTitle className={styles.dialogTitle}>Get templates</ModalTitle>
+      <ModalTitle className={styles.dialogTitle}>{t('storage.getTemplates')}</ModalTitle>
       <ModalDescription className={styles.dialogBody}>
-        Container templates from Proxmox, downloaded to <span className={styles.mono}>{storage}</span>.
+        {tx('storage.templatesFrom', { storage: <span className={styles.mono}>{storage}</span> })}
       </ModalDescription>
       <div className={styles.toolbar} style={{ padding: 0 }}>
         <input
           className={styles.search}
           type="search"
-          placeholder="Find a template…"
-          aria-label="Find a template"
+          placeholder={t('storage.findTemplate')}
+          aria-label={t('storage.findTemplateLabel')}
           value={q}
           onChange={(e) => setQ(e.target.value)}
         />
@@ -445,7 +448,7 @@ function ApplianceView({
           ))}
         </ul>
       ) : (
-        <Empty>No template matches that.</Empty>
+        <Empty>{t('storage.noMatch')}</Empty>
       )}
       <div className={styles.dialogActions}>
         <Button onClick={onBack}>Back</Button>

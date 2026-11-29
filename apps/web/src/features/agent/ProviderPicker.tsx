@@ -11,7 +11,7 @@ import {
 import { AI_PROVIDER_SETTINGS, chatProviderLabels, providerStateLabel } from '@whombat/core/text';
 import { cx } from '../../components/cx';
 import { SegmentedControl } from '../../components/SegmentedControl';
-import { currentLocale } from '../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import { engineProblemText } from './AiProviderPanel';
 import styles from './ProviderPicker.module.css';
@@ -84,6 +84,7 @@ export function ProviderPicker({
   setupAt = AI_PROVIDER_SETTINGS,
   className,
 }: ProviderPickerProps) {
+  const { t } = useWebI18n();
   const CHAT_PROVIDER_LABELS = useLocaleWords(chatProviderLabels);
   const ready = (p: LiveProvider) => status.providers.some((s) => s.provider === p && s.state === 'ready');
   const options: { value: AgentProvider; label: string; disabled: boolean }[] = [
@@ -104,7 +105,7 @@ export function ProviderPicker({
   ];
   return (
     <div className={cx(layout === 'row' ? styles.row : styles.stack, className)}>
-      {layout === 'row' ? <span className={styles.label}>Runs on</span> : null}
+      {layout === 'row' ? <span className={styles.label}>{t('agent.runsOn')}</span> : null}
       <SegmentedControl<AgentProvider>
         label="AI provider"
         disabled={disabled}

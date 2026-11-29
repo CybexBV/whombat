@@ -12,6 +12,7 @@ import { catalogEntry, isAccountPageId } from '@whombat/core/domain';
 import { useState } from 'react';
 import { LoadErrorNote } from '../../../app/runtime';
 import { SkeletonRows } from '../../../components/ListState';
+import { useWebI18n } from '../../../i18n/provider';
 import { ConnectionPage } from '../../connectors/ConnectionPage';
 import { connectableEntry } from '../../connectors/catalog';
 import { OnePasswordSection } from '../../connectors/OnePasswordParts';
@@ -37,6 +38,7 @@ export function ActivityTab({
   now: number;
   timeZone: string;
 }) {
+  const { t } = useWebI18n();
   const { words } = useTheAgent(burrow);
   const [limit, setLimit] = useState(PAGE);
   const { data, error, refetch, isFetching } = useChanges(
@@ -53,7 +55,7 @@ export function ActivityTab({
     );
   if (!data) return <SkeletonRows count={4} />;
   return (
-    <Card title="Changes here">
+    <Card title={t('things.changesHere')}>
       <DoneList
         burrow={burrow}
         changes={data.changes}
@@ -70,7 +72,7 @@ export function ActivityTab({
             disabled={isFetching}
             onClick={() => setLimit((l) => Math.min(MOST, l + PAGE))}
           >
-            Show more
+            {t('common.showMore')}
           </button>
         </div>
       ) : null}

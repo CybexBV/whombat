@@ -2,6 +2,7 @@ import { useRowMenu } from '../../app/shell/ContextMenu';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
+import { useWebI18n } from '../../i18n/provider';
 import headerStyles from '../messaging/ConversationHeader.module.css';
 
 /**
@@ -10,6 +11,7 @@ import headerStyles from '../messaging/ConversationHeader.module.css';
  * Files changed is the room's own tab.
  */
 export function BranchMenu({ conversationId, branch }: { conversationId: string; branch: string }) {
+  const { t } = useWebI18n();
   const menu = useRowMenu();
   const toast = useToast();
   const key = `branch-menu:${conversationId}`;
@@ -36,7 +38,7 @@ export function BranchMenu({ conversationId, branch }: { conversationId: string;
             e.currentTarget,
             key,
             branch,
-            [{ label: 'Copy branch name', onSelect: () => void copy() }],
+            [{ label: t('branch.copyName'), onSelect: () => void copy() }],
             'end',
           )
         }

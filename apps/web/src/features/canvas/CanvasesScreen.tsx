@@ -22,7 +22,7 @@ export interface CanvasesScreenProps {
  * and a time attached to them".
  */
 export function CanvasesScreen({ burrow }: CanvasesScreenProps) {
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   const { data, error, refetch } = useCanvases({ params: { burrow } });
   const burrowQuery = useBurrow({ params: { burrow } });
   const { byId: principals } = usePrincipals(burrow);
@@ -66,7 +66,7 @@ export function CanvasesScreen({ burrow }: CanvasesScreenProps) {
             </p>
           </div>
           <Button variant="primary" size="xl" onClick={() => setCreating(true)}>
-            New canvas
+            {t('canvas.new')}
           </Button>
         </div>
         <NewCanvasDialog
