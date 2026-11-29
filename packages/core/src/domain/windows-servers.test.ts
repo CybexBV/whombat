@@ -5,14 +5,10 @@
 import { describe, expect, it } from 'vitest';
 import { hostOsMark } from './host-marks.js';
 import { HOST_WATCH_CHECKS, hostHintCheck } from './host-watch.js';
-import {
-  HOST_WINDOWS_UNINSTALL_COMMAND,
-  HostEnrollment,
-  HostOsFamily,
-  HostServerDetail,
-  HostServerPlatform,
-  HostWindowsDetail,
-} from './hosts.js';
+import { HostOsFamily, HostServerPlatform } from './hosts.js';
+import { HostEnrollment } from './hosts-enroll.js';
+import { HOST_WINDOWS_UNINSTALL_COMMAND, HostWindowsDetail } from './hosts-platforms.js';
+import { HostServerDetail } from './hosts-settings.js';
 
 const windowsPc = (over: Record<string, unknown> = {}) => ({
   product: 'Windows 11 Pro',

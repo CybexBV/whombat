@@ -8,7 +8,6 @@ import { z } from 'zod';
 import { ConnectionId, EventId } from '../ids.js';
 import { type DateInput, toDate, zonedParts } from '../text/time.js';
 import { IsoDate, Timestamp } from './common.js';
-import { HOST_SCREEN_IMAGE_MAX } from './hosts.js';
 import {
   FindMyPersonId,
   findMyPlaceKey,
@@ -16,6 +15,7 @@ import {
   HostFindMyCode,
   HostFindMyMapQuery,
 } from './hosts-findmy.js';
+import { HOST_SCREEN_IMAGE_MAX } from './hosts-screen.js';
 
 /** Days a timeline keeps: rows whose last read is older are deleted by themselves. */
 export const FIND_MY_TIMELINE_DAYS = 30;

@@ -2,14 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { alwaysAllowConfirm } from '../approvals/display.js';
 import { type CatalogField, fieldProblem } from '../domain/connections-catalog.js';
 import { councilSeatsProblem } from '../domain/council.js';
-import {
-  HOST_SELF_GUEST_LABEL,
-  HOST_SELF_SERVER_POWER_TEXT,
-  hostInstallErrorText,
-  hostScreenProblemText,
-  hostSelfWords,
-  hostsAddressChangeText,
-} from '../domain/hosts.js';
+import { hostInstallErrorText, hostsAddressChangeText } from '../domain/hosts-enroll.js';
+import { HOST_SELF_GUEST_LABEL, HOST_SELF_SERVER_POWER_TEXT, hostSelfWords } from '../domain/hosts-manage.js';
+import { hostScreenProblemText } from '../domain/hosts-screen.js';
 import { describeGrantChange, formatKeysSummary } from '../keys/grants.js';
 
 const field = { id: 'url', label: 'Address', kind: 'url', required: true } as CatalogField;

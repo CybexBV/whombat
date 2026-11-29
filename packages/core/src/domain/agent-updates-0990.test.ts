@@ -13,7 +13,7 @@ import {
   HostAgentUpdate,
   HostAgentUpdateAccepted,
   HostServerSettings,
-} from './hosts.js';
+} from './hosts-settings.js';
 
 const SETTINGS = {
   id: 'pve-01',

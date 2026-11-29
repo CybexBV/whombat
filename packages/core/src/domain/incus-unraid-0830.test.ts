@@ -9,6 +9,9 @@ import {
   sensitiveReason,
   toolAlwaysAsks,
 } from './connections-catalog.js';
+import { HostServer, HostServerPlatform } from './hosts.js';
+import { HostBackupVolume, HostChoices, HostManagePlatform } from './hosts-actions.js';
+import { HostGuest, HostTask } from './hosts-detail.js';
 import {
   HOST_ERROR_WORDS,
   HOST_MANAGE_DESTRUCTIVE_OPS,
@@ -16,20 +19,13 @@ import {
   HOST_MANAGE_READ_OPS,
   HOST_SELF_GUEST_ALLOWED,
   HOST_SELF_SERVER_POWER_TEXT,
-  HostBackupVolume,
-  HostChoices,
-  HostGuest,
-  HostManagePlatform,
   HostManageReadResult,
   HostManageRequest,
-  HostServer,
-  HostServerDetail,
-  HostServerPlatform,
-  HostTask,
-  HostUnraidDetail,
   INCUS_NAME_PATTERN,
   selfGuestAllows,
-} from './hosts.js';
+} from './hosts-manage.js';
+import { HostUnraidDetail } from './hosts-platforms.js';
+import { HostServerDetail } from './hosts-settings.js';
 
 const T = '2026-10-17T09:00:00.000Z';
 const GiB = 1024 ** 3;

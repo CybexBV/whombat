@@ -10,15 +10,14 @@ import {
   sensitiveReason,
   toolAlwaysAsks,
 } from './connections-catalog.js';
+import { HostBackupJob, HostBackupJobParams } from './hosts-actions.js';
 import {
   HOST_MANAGE_DESTRUCTIVE_OPS,
   HOST_MANAGE_OPS,
   HOST_MANAGE_READ_OPS,
-  HostBackupJob,
-  HostBackupJobParams,
   HostManageReadResult,
   HostManageRequest,
-} from './hosts.js';
+} from './hosts-manage.js';
 
 /** §2.1's example of the hub's `BackupJob`, in Whombat's camelCase. */
 const JOB = {

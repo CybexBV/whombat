@@ -23,7 +23,8 @@ import {
   hostHintNature,
   hostNoticeSubjectId,
 } from './host-watch.js';
-import { HostAlert, HostBanner, HostHint } from './hosts.js';
+import { HostAlert, HostHint } from './hosts.js';
+import { HostBanner } from './hosts-detail.js';
 import {
   fillQuietWords,
   NOTICE_NATURES,

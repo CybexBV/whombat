@@ -10,6 +10,7 @@ import {
   toolAlwaysAsks,
 } from './connections-catalog.js';
 import { GUIDE_TOPIC_LABELS, GUIDE_TOPICS, guideCardLabel, STARTABLE_GUIDE_TOPICS } from './guides.js';
+import { HostRemoteToggles } from './hosts.js';
 import {
   HOST_CONTROL_LEVEL_DEFAULT,
   HOST_CONTROL_LEVEL_SWITCHES,
@@ -24,10 +25,9 @@ import {
   HostInstallErrorCode,
   HostInstallState,
   HostPendingEnrollment,
-  HostRemoteToggles,
   hostInstallErrorText,
   parseHostInstallAddress,
-} from './hosts.js';
+} from './hosts-enroll.js';
 
 const T = '2026-10-18T09:00:00.000Z';
 
