@@ -87,6 +87,7 @@ const moduleCacheKey: Plugin = {
 };
 
 // Reporters belong to the whole run, not to a project, so the first project adds the one that names retried tests.
+// Every config has the plugin, fast-test or not: Vitest's module cache key holds the plugin names.
 const RETRIED = Symbol.for('whombat.vitest.retriedTests');
 const sharedRetried = globalThis as { [RETRIED]?: WeakSet<object> };
 sharedRetried[RETRIED] ??= new WeakSet();
@@ -95,7 +96,7 @@ const withRetriedReporter = sharedRetried[RETRIED];
 const retriedTests: Plugin = {
   name: 'whombat-retried-tests',
   configureVitest({ vitest }) {
-    if (withRetriedReporter.has(vitest)) return;
+    if (!UNDER_FAST_TEST || withRetriedReporter.has(vitest)) return;
     withRetriedReporter.add(vitest);
     vitest.config.reporters.push(new RetriedTests());
   },
@@ -104,10 +105,8 @@ const retriedTests: Plugin = {
 /** `config`, keeping its transformed modules between runs, and retrying a failing test once under fast-test. */
 export function withModuleCache<T extends { plugins?: unknown[]; test?: object }>(config: T): T {
   const retry = UNDER_FAST_TEST ? { retry: 1 } : {};
-  const plugins = UNDER_FAST_TEST ? [...(config.plugins ?? []), retriedTests] : (config.plugins ?? []);
-  if (!LOCAL_RUN && !KEPT_CACHE) {
-    return { ...config, ...(UNDER_FAST_TEST ? { plugins } : {}), test: { ...config.test, ...retry } };
-  }
+  const plugins = [...(config.plugins ?? []), retriedTests];
+  if (!LOCAL_RUN && !KEPT_CACHE) return { ...config, plugins, test: { ...config.test, ...retry } };
   return {
     ...config,
     plugins: [...plugins, moduleCacheKey],
