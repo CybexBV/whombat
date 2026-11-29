@@ -94,6 +94,8 @@ const TRIGGER_WORDS: Record<DispatchTrigger, string> = {
   look_fix: 'taking the step you let it take',
   // Looks ahead (looks-ahead.md).
   ahead: 'looking ahead at something on your calendar',
+  // An update note (update-notes.md).
+  update_note: 'writing a note about an update',
 };
 
 const PROVIDER_NAMES: Record<string, string> = {

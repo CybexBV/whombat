@@ -11,6 +11,8 @@ import {
   type ProtocolVersion,
   protocolAtLeast,
   UPDATE_CHECK_MINOR,
+  UPDATE_WINDOW_MINOR,
+  type UpdateWindowSetting,
 } from '@whombat/protocol/session';
 import { clientTranslator, EN } from '../i18n/catalog';
 import type { ApplianceStatus } from '../session/managed-ops';
@@ -74,6 +76,26 @@ export const UPDATE_TEXT = {
     nothingNewer: EN['update.checked.nothingNewer'],
     refused: EN['update.checked.refused'],
   },
+  /* When to update (Whombat update-window.md). */
+  installsAt: {
+    today: (time: string) => `It installs today at ${time}.`,
+    tonight: (time: string) => `It installs tonight at ${time}.`,
+    tomorrow: (time: string) => `It installs tomorrow at ${time}.`,
+    day: (day: string, time: string) => `It installs on ${day} at ${time}.`,
+  },
+  window: EN['update.window'],
+  windowLabel: EN['update.windowLabel'],
+  windowAnyTime: EN['update.windowAnyTime'],
+  windowHours: EN['update.windowHours'],
+  windowAnyTimeMeta: EN['update.windowAnyTimeMeta'],
+  windowHoursMeta: EN['update.windowHoursMeta'],
+  windowBetween: (start: string, end: string) => `Between ${start} and ${end}`,
+  windowStart: EN['update.windowStart'],
+  windowEnd: EN['update.windowEnd'],
+  windowZone: (zone: string) => `${zone} time`,
+  windowSameHour: EN['update.windowSameHour'],
+  windowSaved: (w: Pick<UpdateWindowSetting, 'anyTime' | 'start' | 'end'>) =>
+    w.anyTime ? EN['update.windowSavedAnyTime'] : `Updates now install between ${w.start} and ${w.end}.`,
 } as const;
 
 function hasUpdateBlockerKey(key: string): key is Extract<keyof typeof EN, `update.blockers.${string}`> {
@@ -126,12 +148,151 @@ export function updateText(locale?: string | null) {
       nothingNewer: tr.t('update.checked.nothingNewer'),
       refused: tr.t('update.checked.refused'),
     },
+    installsAt: {
+      today: (time: string) => tr.t('update.installsAt.today', { time }),
+      tonight: (time: string) => tr.t('update.installsAt.tonight', { time }),
+      tomorrow: (time: string) => tr.t('update.installsAt.tomorrow', { time }),
+      day: (day: string, time: string) => tr.t('update.installsAt.day', { day, time }),
+    },
+    window: tr.t('update.window'),
+    windowLabel: tr.t('update.windowLabel'),
+    windowAnyTime: tr.t('update.windowAnyTime'),
+    windowHours: tr.t('update.windowHours'),
+    windowAnyTimeMeta: tr.t('update.windowAnyTimeMeta'),
+    windowHoursMeta: tr.t('update.windowHoursMeta'),
+    windowBetween: (start: string, end: string) => tr.t('update.windowBetween', { start, end }),
+    windowStart: tr.t('update.windowStart'),
+    windowEnd: tr.t('update.windowEnd'),
+    windowZone: (zone: string) => tr.t('update.windowZone', { zone }),
+    windowSameHour: tr.t('update.windowSameHour'),
+    windowSaved: (w: Pick<UpdateWindowSetting, 'anyTime' | 'start' | 'end'>) =>
+      w.anyTime
+        ? tr.t('update.windowSavedAnyTime')
+        : tr.t('update.windowSavedHours', { start: w.start, end: w.end }),
   };
 }
 
 /** Whether this Whombat checks for updates when asked (`appliance.update.check`; an older one looks only each hour). */
 export function hasUpdateCheck(protocol: ProtocolVersion | null | undefined): boolean {
   return protocolAtLeast(protocol, UPDATE_CHECK_MINOR);
+}
+
+/**
+ * “It installs tonight at 03:00.”: when an update waiting for a window installs, on the clock of `timeZone` (the
+ * Whombat's, so it reads like the hours chosen). Tonight is this evening, or the small hours after it.
+ */
+export function installsAtText(
+  until: string,
+  options: { now?: Date; timeZone?: string; locale?: string | null } = {},
+): string {
+  const words = updateText(options.locale);
+  const now = options.now ?? new Date();
+  const at = new Date(until);
+  const zone = options.timeZone ? { timeZone: options.timeZone } : {};
+  const parts = (d: Date) => {
+    const p = new Intl.DateTimeFormat('en-GB', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      hourCycle: 'h23',
+      ...zone,
+    }).formatToParts(d);
+    const n = (type: string) => Number(p.find((x) => x.type === type)?.value ?? 0);
+    return { day: Date.UTC(n('year'), n('month') - 1, n('day')) / 86_400_000, hour: n('hour') };
+  };
+  const time = new Intl.DateTimeFormat(formatLocaleOf(options.locale), {
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+    ...zone,
+  }).format(at);
+  const a = parts(at);
+  const n = parts(now);
+  const days = a.day - n.day;
+  if ((days === 0 && a.hour >= 18) || (days === 1 && a.hour < 6 && n.hour >= 12))
+    return words.installsAt.tonight(time);
+  if (days === 0) return words.installsAt.today(time);
+  if (days === 1) return words.installsAt.tomorrow(time);
+  const day = new Intl.DateTimeFormat(formatLocaleOf(options.locale), {
+    day: 'numeric',
+    month: 'long',
+    ...zone,
+  }).format(at);
+  return words.installsAt.day(day, time);
+}
+
+/** Whether this Whombat keeps hours for updates (`appliance.update.window`; minor 23 and a manager that keeps them). */
+export function hasUpdateWindow(
+  protocol: ProtocolVersion | null | undefined,
+  status: Pick<ApplianceStatus, 'update'> | null | undefined,
+): boolean {
+  return protocolAtLeast(protocol, UPDATE_WINDOW_MINOR) && status?.update?.window !== undefined;
+}
+
+/** The hours a window can start or end at: 00:00 to 23:00. */
+export const UPDATE_WINDOW_HOURS: readonly string[] = Array.from(
+  { length: 24 },
+  (_, h) => `${String(h).padStart(2, '0')}:00`,
+);
+
+/** What someone who turns hours on for the first time is offered: the quiet of the night. */
+export const UPDATE_WINDOW_SUGGESTED = { start: '03:00', end: '06:00' } as const;
+
+/** The city of a time zone, as people say it: `America/New_York` → “New York”. */
+function zoneName(timeZone: string): string {
+  return (timeZone.split('/').pop() ?? timeZone).replace(/_/g, ' ');
+}
+
+/**
+ * “When to update” (update-window.md): null where the box can't keep hours. `value` is what it is set to (“Any time”,
+ * “Between 03:00 and 06:00”); `zone` names the Whombat's time zone only when it isn't the device's.
+ */
+export function updateWindowView(
+  status: Pick<ApplianceStatus, 'update'>,
+  protocol: ProtocolVersion | null | undefined,
+  options: { deviceTimeZone?: string; locale?: string | null } = {},
+): {
+  anyTime: boolean;
+  start: string;
+  end: string;
+  title: string;
+  value: string;
+  meta: string;
+  zone: string | null;
+} | null {
+  const w = status.update?.window;
+  if (!w || !hasUpdateWindow(protocol, status)) return null;
+  const words = updateText(options.locale);
+  const device = options.deviceTimeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const start = w.start === w.end ? UPDATE_WINDOW_SUGGESTED.start : w.start;
+  const end = w.start === w.end ? UPDATE_WINDOW_SUGGESTED.end : w.end;
+  return {
+    anyTime: w.anyTime,
+    start,
+    end,
+    title: words.window,
+    value: w.anyTime ? words.windowAnyTime : words.windowBetween(start, end),
+    meta: w.anyTime ? words.windowAnyTimeMeta : words.windowHoursMeta,
+    zone: sameZone(w.timeZone, device) ? null : words.windowZone(zoneName(w.timeZone)),
+  };
+}
+
+/** Whether two time zone names keep the same clock now (`UTC` and `Etc/UTC` do). */
+function sameZone(a: string, b: string, now: Date = new Date()): boolean {
+  if (a === b) return true;
+  try {
+    const f = (timeZone: string) =>
+      new Intl.DateTimeFormat('en-GB', {
+        timeZone,
+        hour: '2-digit',
+        minute: '2-digit',
+        day: '2-digit',
+      }).format(now);
+    return f(a) === f(b);
+  } catch {
+    return false;
+  }
 }
 
 /** What the person is told after “Check for updates”: a version found waits for their yes where they asked for that. */
@@ -203,7 +364,10 @@ export interface UpdateRow {
   dot?: Dot;
   title: string;
   meta?: string;
-  /** The step that unblocks it: set up a backup destination, or the owner's yes to `release` (Update now). */
+  /**
+   * The step that unblocks it: set up a backup destination, or Update now for `release` (the owner's yes, or installing
+   * it outside the hours they chose).
+   */
   action?: 'backup' | 'install';
   /** The release Update now approves. */
   release?: string;
@@ -285,6 +449,8 @@ export function updateView(
       .map((b) => words.blocker(b.count, b.kind));
     // Waiting for the owner's yes is the update being ready, whatever step the manager is at.
     const forOwner = waiting?.reason === 'owner' && u.candidate ? u.candidate : null;
+    // Waiting for the owner's hours: it says when it installs, and Update now installs it sooner.
+    const forWindow = waiting?.reason === 'window' && u.window && u.candidate ? u.candidate : null;
     rows.push({
       dot: u.state === 'Healthy' && !waiting ? 'ok' : waiting ? 'warn' : 'mut',
       title: stateText(forOwner ? 'Staged' : u.state),
@@ -295,14 +461,26 @@ export function updateView(
     if (waiting && reason)
       rows.push({
         dot: 'warn',
-        title: reason,
+        title: waiting.until
+          ? installsAtText(waiting.until, {
+              now,
+              ...(u.window
+                ? { timeZone: u.window.timeZone }
+                : options.timeZone
+                  ? { timeZone: options.timeZone }
+                  : {}),
+              locale: options.locale,
+            })
+          : reason,
         meta: [
           ...(forOwner ? [versionText(forOwner)] : []),
+          ...(forWindow ? [versionText(forWindow)] : []),
           ...blockers,
           words.since(sinceText(waiting.since, now, options.timeZone, options.locale)),
         ].join(' · '),
         ...(waiting.reason === 'checkpoint' && noDestination ? { action: 'backup' as const } : {}),
         ...(forOwner ? { action: 'install' as const, release: forOwner } : {}),
+        ...(forWindow ? { action: 'install' as const, release: forWindow } : {}),
       });
   }
 

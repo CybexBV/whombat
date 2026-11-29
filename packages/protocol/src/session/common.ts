@@ -81,3 +81,10 @@ export function pushRefFor(key: Uint8Array, value: string): string {
   if (key.length < 32) throw new Error('push ref keys are at least 32 bytes');
   return base64urlEncode(hmac(sha256, key, utf8Encode(value))).slice(0, 22);
 }
+
+/** An IANA time zone name (`Europe/Amsterdam`, `UTC`). */
+export const TimeZoneName = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[A-Za-z0-9_+./-]+$/);

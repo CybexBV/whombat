@@ -35,6 +35,7 @@ import {
   defaultAgentProvider,
   LIVE_PROVIDERS,
   type ProviderSetup,
+  quietTurn,
   RUNNER_SHUTDOWN,
   type RunnerLease,
   type RunnerStatus,
@@ -632,7 +633,7 @@ export class RunnerRuntime {
         // A Whombat Feedback assessment always starts a fresh session (feedback.md FB-21), even on its retry.
         // A Looks ahead check never resumes an earlier attempt's session either (looks-ahead.md).
         const session =
-          d.trigger === 'feedback' || d.trigger === 'ahead'
+          d.trigger === 'feedback' || quietTurn(d.trigger)
             ? null
             : d.providerSessionId
               ? { providerSessionId: d.providerSessionId }

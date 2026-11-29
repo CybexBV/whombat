@@ -5,12 +5,15 @@ import {
   type NavigationProp,
   useNavigation,
 } from '@react-navigation/native';
+import { WHATS_NEW_PATH } from '@whombat/client/managed';
 import type { LinkRef } from '@whombat/core';
 import { useCallback } from 'react';
 import { Linking } from 'react-native';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { UI_ORIGINS } from '../managed/config';
 import { useBurrowSwitch, useManaged } from '../managed/context';
+import { openSignInPage } from '../managed/openSignInPage';
+import { WHATS_NEW_URL } from '../managed/whatsNew';
 import {
   APP_SCHEME,
   appOrigins,
@@ -131,5 +134,10 @@ export function useOpenLink(): (link: LinkRef, back?: string) => boolean {
  * opens Connections (AP-2550).
  */
 export function openHref(href: string): boolean {
+  // What's new is a web page the phone opens in its browser, as About's row does (the note about an update leads there).
+  if (href === WHATS_NEW_PATH) {
+    void openSignInPage(WHATS_NEW_URL);
+    return true;
+  }
   return openAppUrl(appScreenUrlForPath(href) ?? `${APP_SCHEME}://connected`);
 }

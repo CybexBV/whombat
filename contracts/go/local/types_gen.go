@@ -295,6 +295,7 @@ type UpdateFacts struct {
 	Waiting        *UpdateWaiting               `json:"waiting,omitempty"`
 	LastUpdate     *LastUpdate                  `json:"lastUpdate,omitempty"`
 	AskFirst       *bool                        `json:"askFirst,omitempty"`
+	Window         *UpdateWindow                `json:"window,omitempty"`
 	Paused         *bool                        `json:"paused,omitempty"`
 }
 
@@ -358,6 +359,19 @@ type UpdateCheckResponse struct {
 	Result     string  `json:"result"`
 	Decision   *string `json:"decision,omitempty"`
 	NextCheckS int64   `json:"nextCheckS"`
+}
+
+type UpdateWindowRequest struct {
+	V        int64  `json:"v"` // always 1
+	AnyTime  bool   `json:"anyTime"`
+	Start    string `json:"start"`
+	End      string `json:"end"`
+	TimeZone string `json:"timeZone"`
+}
+
+type UpdateWindowResponse struct {
+	V      int64        `json:"v"` // always 1
+	Window UpdateWindow `json:"window"`
 }
 
 type MaintenanceLockRequest struct {
@@ -1422,12 +1436,20 @@ type UpdateWaiting struct {
 	Reason   release.UpdateWaitReason    `json:"reason"`
 	Since    string                      `json:"since"`
 	Blockers []UpdateWaitingBlockersItem `json:"blockers"`
+	Until    *string                     `json:"until,omitempty"`
 }
 
 type LastUpdate struct {
 	Release string  `json:"release"`
 	From    *string `json:"from"`
 	At      string  `json:"at"`
+}
+
+type UpdateWindow struct {
+	AnyTime  bool   `json:"anyTime"`
+	Start    string `json:"start"`
+	End      string `json:"end"`
+	TimeZone string `json:"timeZone"`
 }
 
 type NetworkCandidateIpv4 struct {
@@ -2793,6 +2815,38 @@ func (v *UpdateCheckResponse) Validate() error {
 }
 
 var _ = register("UpdateCheckResponse", func(data []byte) (any, error) { return ParseUpdateCheckResponse(data) })
+
+// ParseUpdateWindowRequest validates data against the UpdateWindowRequest JSON Schema and decodes it.
+func ParseUpdateWindowRequest(data []byte) (*UpdateWindowRequest, error) {
+	v := new(UpdateWindowRequest)
+	if err := schemas.Decode("UpdateWindowRequest", data, v); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+// Validate checks v against the UpdateWindowRequest JSON Schema (as it would be sent).
+func (v *UpdateWindowRequest) Validate() error {
+	return schemas.ValidateValue("UpdateWindowRequest", v)
+}
+
+var _ = register("UpdateWindowRequest", func(data []byte) (any, error) { return ParseUpdateWindowRequest(data) })
+
+// ParseUpdateWindowResponse validates data against the UpdateWindowResponse JSON Schema and decodes it.
+func ParseUpdateWindowResponse(data []byte) (*UpdateWindowResponse, error) {
+	v := new(UpdateWindowResponse)
+	if err := schemas.Decode("UpdateWindowResponse", data, v); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+// Validate checks v against the UpdateWindowResponse JSON Schema (as it would be sent).
+func (v *UpdateWindowResponse) Validate() error {
+	return schemas.ValidateValue("UpdateWindowResponse", v)
+}
+
+var _ = register("UpdateWindowResponse", func(data []byte) (any, error) { return ParseUpdateWindowResponse(data) })
 
 // ParseMaintenanceLockRequest validates data against the MaintenanceLockRequest JSON Schema and decodes it.
 func ParseMaintenanceLockRequest(data []byte) (*MaintenanceLockRequest, error) {

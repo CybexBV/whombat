@@ -10,6 +10,7 @@ import {
 import { dropEnvelopeCap } from '@whombat/core/feedback/drop';
 import { reporterEmailDigest } from '@whombat/core/feedback/reporters';
 import { peerIdFromEd25519PublicKey } from '@whombat/protocol';
+import { UpdateStatus } from '@whombat/protocol/session';
 import { isRetryableUpdateFailure } from '@whombat/release';
 import { describe, expect, it } from 'vitest';
 import { CONTROL_REASONS } from './common.js';
@@ -924,6 +925,31 @@ describe('robust updates (CT-137…CT-141)', () => {
     const pausedFacts = UpdateFacts.parse({ ...facts, paused: true });
     expect(summarizeUpdate(pausedFacts)).toMatchObject({ paused: true });
     expect(summarizeUpdate({ ...facts, paused: false })?.paused).toBeUndefined();
+  });
+
+  it('passes the owner’s When to update and when a waiting update installs through', () => {
+    const window = { anyTime: false, start: '22:00', end: '02:00', timeZone: 'Europe/Amsterdam' };
+    const facts = UpdateFacts.parse({
+      state: 'Staged',
+      current: 'pve-20260928.6',
+      candidate: 'pve-20260929.1',
+      lastCheckedAt: null,
+      deferredReason: 'window',
+      failure: null,
+      window,
+      waiting: {
+        reason: 'window',
+        since: '2026-09-29T08:00:00Z',
+        blockers: [],
+        until: '2026-09-29T22:00:00+02:00',
+      },
+    });
+    const status = summarizeUpdate(facts);
+    expect(status).toMatchObject({
+      window,
+      waiting: { reason: 'window', until: '2026-09-29T20:00:00.000Z' },
+    });
+    expect(UpdateStatus.safeParse(status).success).toBe(true);
   });
 
   it('has the wave presets of UP-E1, each a valid rollout', () => {

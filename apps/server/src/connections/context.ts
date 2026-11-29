@@ -18,6 +18,7 @@ import {
   type DispatchConnection,
   decide,
   type Grant,
+  quietTurn,
   type Tier,
 } from '@whombat/core';
 import { and, asc, eq, sql } from 'drizzle-orm';
@@ -53,7 +54,7 @@ export function connectionless(
     outsidersTurn(d) ||
     d.trigger === 'feedback' ||
     d.trigger === 'search' ||
-    d.trigger === 'ahead' ||
+    quietTurn(d.trigger) ||
     d.mode === 'answer' ||
     d.search !== null
   );

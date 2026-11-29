@@ -66,6 +66,7 @@ import {
   overviewInput,
   type WhombatStep,
 } from './thisWhombat';
+import { UpdateWindowRow } from './UpdateWindowRow';
 import { Card, dotColor, LinkRow, Row } from './ui';
 import { useApplianceStatus, useReleaseSummary } from './useApplianceStatus';
 import { useDeskApi } from './useDesk';
@@ -443,6 +444,8 @@ export function ManagedUpdates() {
                 ))}
                 {/* “Ask before updating”. */}
                 <AskFirstRow status={s} onChanged={reload} />
+                {/* “When to update”: any time, or the hours. */}
+                <UpdateWindowRow status={s} onChanged={reload} />
                 {/* “Updates from”: Production or Beta. */}
                 <ChannelRow session={managed.session} />
                 {floor.length > 0 ? (

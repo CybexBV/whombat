@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.whombat.com/contracts/UpdateWindowResponse.json",
+  "title": "UpdateWindowResponse",
+  "type": "object",
+  "properties": {
+    "v": {
+      "type": "number",
+      "const": 1
+    },
+    "window": {
+      "type": "object",
+      "properties": {
+        "anyTime": {
+          "type": "boolean"
+        },
+        "start": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):00$"
+        },
+        "end": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):00$"
+        },
+        "timeZone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_+./-]+$"
+        }
+      },
+      "required": [
+        "anyTime",
+        "start",
+        "end",
+        "timeZone"
+      ]
+    }
+  },
+  "required": [
+    "v",
+    "window"
+  ]
+}

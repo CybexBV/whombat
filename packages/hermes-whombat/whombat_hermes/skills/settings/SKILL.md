@@ -98,14 +98,14 @@ Your own keys and approvals are theirs: `settings_open` `agent.may` and say what
 - `connections` Settings → Connections: your accounts (Google, Microsoft, mail), apps and services, and what needs you there
 - `overview` Overview: every server and service with its own page: how it is doing, what Whombat watches, its settings
 
-### This Whombat (the box), and its news and weather — `references/this-whombat.md` (134 settings)
+### This Whombat (the box), and its news and weather — `references/this-whombat.md` (135 settings)
 - `appliance.overview` Settings → How it’s doing: how the box is doing, what needs you there, and what the assistant keeps running
 - `appliance.network` Settings → Network and access: the cable and Wi-Fi, Whombat Link, this Whombat’s own address, Tailscale and the mail server
 - `appliance.hardware` Settings → Voice and devices: voice typing and its models, Bluetooth devices, and the machine’s parts
 - `appliance.help` Settings → Help and about: remote help, reporting a problem to the Whombat Team, diagnostics, the version and the licence
 - `appliance.backups` Settings → Backups: where the box backs up, when, and backup files
 - `appliance.screen` Settings → Screens: the box’s screen and other screens: what they show, the lock, night and Talk
-- `appliance.about` Settings → Updates: the version and updates, When it may restart, Ask before updating and the agents’ updates
+- `appliance.about` Settings → Updates: the version and updates, When to update, When it may restart, Ask before updating and the agents’ updates
 - `news` Settings → News and weather: where this Whombat is (for the weather and local news), and the news sources it reads: on and off, their order, suggestions by country and topic, adding your own, importing a list
 
 ### Advanced — `references/advanced.md` (58 settings)

@@ -109,6 +109,9 @@ const LOCAL_SCHEMAS = [
   // Check for updates on the manager socket (4.19).
   'UpdateCheckRequest',
   'UpdateCheckResponse',
+  // When to update on the manager socket.
+  'UpdateWindowRequest',
+  'UpdateWindowResponse',
   'MaintenanceLockRequest',
   'MaintenanceLock',
   'MaintenanceUnlockRequest',

@@ -185,3 +185,50 @@
   display: flex;
   gap: 8px;
 }
+
+/* When to update: the two hours under the row's words, each the browser's own list in a pill like the news country. */
+.windowHours {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 13.5px;
+  color: var(--mut);
+}
+
+.hour {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.hourSelect {
+  appearance: none;
+  height: 30px;
+  padding: 0 28px 0 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-pill);
+  background: var(--sf);
+  color: var(--ink);
+  font: 600 13px var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.hourSelect:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.hourSelect:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.hourChevron {
+  position: absolute;
+  right: 10px;
+  color: var(--mut);
+  pointer-events: none;
+}

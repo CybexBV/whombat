@@ -8327,6 +8327,59 @@
     },
     {
       "schema": "FactsRequest",
+      "name": "an update waiting for the owner’s hours, with when it installs",
+      "valid": true,
+      "value": {
+        "v": 1,
+        "backup": null,
+        "update": {
+          "state": "Healthy",
+          "current": "rt-2026.10.04-1",
+          "candidate": null,
+          "lastCheckedAt": "2026-10-04T12:00:00Z",
+          "deferredReason": null,
+          "failure": null,
+          "askFirst": false,
+          "window": {
+            "anyTime": false,
+            "start": "22:00",
+            "end": "02:00",
+            "timeZone": "Europe/Amsterdam"
+          },
+          "waiting": {
+            "reason": "window",
+            "since": "2026-09-29T08:00:00Z",
+            "blockers": [],
+            "until": "2026-09-29T20:00:00Z"
+          }
+        }
+      }
+    },
+    {
+      "schema": "FactsRequest",
+      "name": "an hour that isn’t a whole hour",
+      "valid": false,
+      "value": {
+        "v": 1,
+        "backup": null,
+        "update": {
+          "state": "Healthy",
+          "current": "rt-2026.10.04-1",
+          "candidate": null,
+          "lastCheckedAt": "2026-10-04T12:00:00Z",
+          "deferredReason": null,
+          "failure": null,
+          "window": {
+            "anyTime": false,
+            "start": "03:30",
+            "end": "06:00",
+            "timeZone": "UTC"
+          }
+        }
+      }
+    },
+    {
+      "schema": "FactsRequest",
       "name": "ask before updating that isn’t a yes or no",
       "valid": false,
       "value": {
@@ -44717,6 +44770,112 @@
     {
       "schema": "UpdateApproveResponse",
       "name": "without a release",
+      "valid": false,
+      "value": {
+        "v": 1
+      }
+    },
+    {
+      "schema": "UpdateWindowRequest",
+      "name": "base",
+      "valid": true,
+      "value": {
+        "v": 1,
+        "anyTime": false,
+        "start": "03:00",
+        "end": "06:00",
+        "timeZone": "Europe/Amsterdam"
+      }
+    },
+    {
+      "schema": "UpdateWindowRequest",
+      "name": "any time, the hours kept",
+      "valid": true,
+      "value": {
+        "v": 1,
+        "anyTime": true,
+        "start": "03:00",
+        "end": "06:00",
+        "timeZone": "UTC"
+      }
+    },
+    {
+      "schema": "UpdateWindowRequest",
+      "name": "across midnight",
+      "valid": true,
+      "value": {
+        "v": 1,
+        "anyTime": false,
+        "start": "23:00",
+        "end": "01:00",
+        "timeZone": "UTC"
+      }
+    },
+    {
+      "schema": "UpdateWindowRequest",
+      "name": "hour 24",
+      "valid": false,
+      "value": {
+        "v": 1,
+        "anyTime": false,
+        "start": "24:00",
+        "end": "06:00",
+        "timeZone": "UTC"
+      }
+    },
+    {
+      "schema": "UpdateWindowRequest",
+      "name": "minutes",
+      "valid": false,
+      "value": {
+        "v": 1,
+        "anyTime": false,
+        "start": "03:15",
+        "end": "06:00",
+        "timeZone": "UTC"
+      }
+    },
+    {
+      "schema": "UpdateWindowRequest",
+      "name": "without a time zone",
+      "valid": false,
+      "value": {
+        "v": 1,
+        "anyTime": false,
+        "start": "03:00",
+        "end": "06:00"
+      }
+    },
+    {
+      "schema": "UpdateWindowRequest",
+      "name": "with a member",
+      "valid": false,
+      "value": {
+        "v": 1,
+        "anyTime": true,
+        "start": "03:00",
+        "end": "06:00",
+        "timeZone": "UTC",
+        "now": true
+      }
+    },
+    {
+      "schema": "UpdateWindowResponse",
+      "name": "base",
+      "valid": true,
+      "value": {
+        "v": 1,
+        "window": {
+          "anyTime": true,
+          "start": "03:00",
+          "end": "06:00",
+          "timeZone": "UTC"
+        }
+      }
+    },
+    {
+      "schema": "UpdateWindowResponse",
+      "name": "without the setting",
       "valid": false,
       "value": {
         "v": 1

@@ -45,6 +45,7 @@ import {
   UpdateAskRequest,
   UpdateChannelSetRequest,
   type UpdateCheckResponse,
+  UpdateWindowRequest,
   WifiChangeResponse,
   WifiForgetRequest,
   WifiJoinRequest,
@@ -557,6 +558,22 @@ export class FakeManager implements ManagerPort {
    */
   askFirst = false;
   ownerWaits: string | null = null;
+  /** When to update (update-window.md), as the manager keeps it; null answers 404, as an older manager. */
+  window: { anyTime: boolean; start: string; end: string; timeZone: string } | null = {
+    anyTime: true,
+    start: '03:00',
+    end: '06:00',
+    timeZone: 'UTC',
+  };
+  async updateWindow(request: z.input<typeof UpdateWindowRequest>) {
+    const { anyTime, start, end, timeZone } = UpdateWindowRequest.parse(request);
+    if (!this.window)
+      throw new ManagerCallError(MANAGER_PATHS.updateWindow, 404, 'not_found', 'no such path');
+    if (start === end)
+      throw new ManagerCallError(MANAGER_PATHS.updateWindow, 400, 'bad_request', 'the same hour twice');
+    this.window = { anyTime, start, end, timeZone };
+    return { v: 1 as const, window: this.window };
+  }
   /** What the owner's “Check for updates” finds (check-for-updates.md), or the error the manager answers. */
   checkAnswer: UpdateCheckResponse | Error = { v: 1, result: 'none', nextCheckS: 3600 };
   checks = 0;

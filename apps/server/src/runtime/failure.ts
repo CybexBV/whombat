@@ -26,6 +26,7 @@ import {
   formatGatewayUntil,
   GATEWAY_TOOL_LABELS,
   newId,
+  quietTurn,
   redactSecrets,
   Timestamp,
   TURN_FAILURE_REASON_MAX,
@@ -66,7 +67,7 @@ export function retryable(row: Pick<DispatchRow, 'trigger' | 'mode' | 'onBehalfO
     !outsidersTurn(row) &&
     row.trigger !== 'feedback' &&
     row.trigger !== 'automation' &&
-    row.trigger !== 'ahead' &&
+    !quietTurn(row.trigger) &&
     row.mode !== 'answer'
   );
 }
@@ -179,11 +180,11 @@ export const recordTurnFailure = defineCommand({
     // A usage limit with a reset time: the turn carries on after it by itself (RA-32).
     // A Looks ahead check isn't carried on later: the watcher tries the event again while it still can (looks-ahead.md).
     const requeue =
-      input.code === 'usage_limit' && resetsAt && agent && row.trigger !== 'ahead'
+      input.code === 'usage_limit' && resetsAt && agent && !quietTurn(row.trigger)
         ? await requeueAfterLimit(ctx, row, agent, new Date(resetsAt))
         : null;
     // A search answer shows its own failure on the search screen; a Looks ahead check is quiet, failed or not.
-    if (row.mode !== 'answer' && row.trigger !== 'ahead') {
+    if (row.mode !== 'answer' && !quietTurn(row.trigger)) {
       const conversation = await loadConversationRow(tx, row.conversationId);
       if (conversation && conversation.burrowId === row.burrowId) {
         const withCard = retryable(row);

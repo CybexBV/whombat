@@ -11,6 +11,7 @@ import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import {
   defaultVaultEnvName,
   parseVaultUrl,
+  quietTurn,
   VAULT_SELF_SERVE_TOOL_NAMES,
   VAULT_UNHELD_MAX,
   type VaultAuth,
@@ -50,7 +51,7 @@ export function vaultless(d: Pick<DispatchBits, 'trigger' | 'mode' | 'search'>):
   return (
     d.trigger === 'feedback' ||
     d.trigger === 'search' ||
-    d.trigger === 'ahead' ||
+    quietTurn(d.trigger) ||
     d.mode === 'answer' ||
     d.search !== null
   );

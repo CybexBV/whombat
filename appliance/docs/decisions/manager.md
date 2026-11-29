@@ -3020,3 +3020,33 @@ with the management key; control's answer checked against the contract and answe
   at once, and on a box that takes the newest it offers it, which replaces the refused candidate. Once per candidate,
   so a refusal that lasts costs one extra refresh; a box that takes control's assignments only refreshes.
 - Test: daemon `TestCommunityNewerWhileInstalling` (a newer release published while the update waits for work).
+
+## MG-196 The owner's “When to update”: hours the manager keeps and holds every update for (2026-11-29; Whombat update-window.md)
+
+- `POST /v1/update/window` (`local.ManagerPathUpdateWindow`, the runtime's uid only): `UpdateWindowRequest`
+  `{v, anyTime, start:"HH:00", end:"HH:00", timeZone}` → `UpdateWindowResponse` `{v, window}`, the setting now kept.
+  The same hour twice is `400 bad_request`. The journal keeps it as `window` (`Window`: whole hours 0–23 and an IANA
+  zone); a journal without one is any time, 03:00–06:00 UTC, so nothing changes for a box whose owner never chose.
+- `UpdateFacts.window` is always there from this manager: it is the app's sign that the box keeps hours. `start` and
+  `end` stay while `anyTime` is on.
+- **The gate is the notBefore gate's**: in `blocked`, after the hold, the owner's yes and the maintenance lock, the
+  owner's hours closed make the candidate wait with reason `window`, as notBefore does; it wakes at the next opening.
+  The time zone is read with the binary's own tzdata (`time/tzdata`); one it doesn't know counts in UTC. A window may
+  cross midnight; on a day the clocks skip its first hour it opens when the clocks go on, if that is still inside it.
+- `waiting.until` (`Deferral.Until`) is when it opens: the owner's next opening, or notBefore when later. Control's
+  reports say `window`, as they did for notBefore.
+- **What doesn't wait**: an activation under way (`Activating`, `Verifying`) finishes after the window closes; going
+  back to known-good never asks the gate. A candidate waiting for a quiet moment when the window closes gives the
+  runtime back (`Resume`) and waits for the next opening.
+- **MG-137's six hours count only open hours**: when the window closes on a candidate in `WaitingForSafeBoundary`
+  (`Deferral.ShutSince`), the hours until it opens again move the probe's start forward (`Deferral.ProbeFrom`), so
+  the drain windows after DrainHoldAfter come after six hours of probing inside windows, never right at an opening.
+- **“Update now” skips the window once**: `/v1/update/approve` also takes a candidate waiting for `window`, and records
+  `WindowSkip` with the release (and `Approved` where Ask before updating is on, so one press covers both). It ends as
+  `Approved` does (`endApproval`, `forgetYes`): another release waits for the hours again. A notBefore from control
+  still holds; only the owner's hours are theirs to skip.
+- Tests: update `TestWindowOpenAt` (inside, its end, across midnight, the Whombat's zone, an unknown zone, both DST
+  days), `TestWindowHoldsEveryUpdateUntilItOpens`, `TestUpdateNowSkipsTheWindowOnce`,
+  `TestUpdateNowForTheOwnerAndTheWindowAtOnce`, `TestAnyTimeAgainLetsTheWaitingUpdateGo`,
+  `TestActivationOutlastsTheWindowAndRollbackNeverWaits`, `TestWindowClosingMidWaitWaitsForTheNextOne`; broker
+  `TestWindowRoute`, `TestWindowRouteForTheRuntimeOnly`, `TestFactsCarryTheWindow`.

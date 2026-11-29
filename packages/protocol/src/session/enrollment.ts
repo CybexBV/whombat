@@ -42,6 +42,7 @@ import {
   PeerIdString,
   PushHandle,
   PushRef,
+  TimeZoneName,
 } from './common.js';
 import { LicenceStatusView } from './licence.js';
 import { LocalLink } from './local-links.js';
@@ -761,6 +762,23 @@ export const BackupStatus = z.object({
 });
 export type BackupStatus = z.infer<typeof BackupStatus>;
 
+/** A whole hour of the day, `00:00`…`23:00`: where the owner's “When to update” starts or ends. */
+export const UpdateWindowHour = z.string().regex(/^([01][0-9]|2[0-3]):00$/);
+export type UpdateWindowHour = z.infer<typeof UpdateWindowHour>;
+
+/**
+ * The owner's “When to update” (minor 23; Whombat update-window.md): `anyTime` (the default), or updates install only
+ * between `start` and `end` (whole hours; it may cross midnight), in `timeZone`, the Whombat's own. `start` and `end`
+ * stay while `anyTime` is on, so the app offers them again.
+ */
+export const UpdateWindowSetting = z.object({
+  anyTime: z.boolean(),
+  start: UpdateWindowHour,
+  end: UpdateWindowHour,
+  timeZone: TimeZoneName,
+});
+export type UpdateWindowSetting = z.infer<typeof UpdateWindowSetting>;
+
 export const UpdateStatus = z.object({
   /** The manager's journal state (MA-11 names). */
   state: UpdateJournalState,
@@ -782,6 +800,8 @@ export const UpdateStatus = z.object({
       blockers: z
         .array(z.object({ kind: z.string().min(1).max(64), count: z.number().int().min(0).max(1_000_000) }))
         .max(16),
+      /** For a `window` wait: when it installs at the earliest (minor 23). */
+      until: Timestamp.optional(),
     })
     .optional(),
   lastUpdate: z.object({ release: ReleaseId, from: ReleaseId.nullable(), at: Timestamp }).optional(),
@@ -790,6 +810,11 @@ export const UpdateStatus = z.object({
    * `owner`). Absent when the box's manager can't hold updates for the owner: no switch then.
    */
   askFirst: z.boolean().optional(),
+  /**
+   * The owner's “When to update” (minor 23): every update waits for these hours (`waiting.reason` `window`). Absent when
+   * the box's manager can't keep it: no choice then.
+   */
+  window: UpdateWindowSetting.optional(),
   /** The box's update channel is paused by its release key; absent when not paused. */
   paused: z.boolean().optional(),
 });
@@ -802,8 +827,24 @@ export const ApplianceUpdateAskOutput = z.object({ askFirst: z.boolean() });
 export type ApplianceUpdateAskOutput = z.infer<typeof ApplianceUpdateAskOutput>;
 
 /**
+ * `appliance.update.window` (minor 23; Whombat update-window.md): the owner's “When to update”. The box takes the hours
+ * in the Whombat's own time zone and answers the setting its manager now keeps. `bad_request` when `start` and `end`
+ * are the same hour; `not_implemented` from a box whose manager can't keep it.
+ */
+export const ApplianceUpdateWindowInput = z.strictObject({
+  anyTime: z.boolean(),
+  start: UpdateWindowHour,
+  end: UpdateWindowHour,
+});
+export type ApplianceUpdateWindowInput = z.infer<typeof ApplianceUpdateWindowInput>;
+export const ApplianceUpdateWindowOutput = z.object({ window: UpdateWindowSetting });
+export type ApplianceUpdateWindowOutput = z.infer<typeof ApplianceUpdateWindowOutput>;
+
+/**
  * `appliance.update.install` (4.2): the owner approves the update waiting for them (`release`, as `update.candidate`
- * shows it); it installs at the next safe moment. Refused `conflict` when that release no longer waits for them.
+ * shows it); it installs at the next safe moment. From minor 23 it is also “Update now” for an update waiting for the
+ * owner's “When to update”: that release doesn't wait for the window. Refused `conflict` when that release no longer
+ * waits for them.
  */
 export const ApplianceUpdateInstallInput = z.strictObject({ release: ReleaseId });
 export type ApplianceUpdateInstallInput = z.infer<typeof ApplianceUpdateInstallInput>;
@@ -827,6 +868,16 @@ export type ApplianceUpdateCheckOutput = z.infer<typeof ApplianceUpdateCheckOutp
 /** Payload of `update.ask_set` (4.2): who turned “Ask before updating” on or off, and to what. */
 export const UpdateAskAuditPayload = z.object({ byAccountId: AccountId, askFirst: z.boolean() });
 export type UpdateAskAuditPayload = z.infer<typeof UpdateAskAuditPayload>;
+
+/** Payload of `update.window_set` (minor 23): who changed “When to update”, and to what. */
+export const UpdateWindowAuditPayload = z.object({
+  byAccountId: AccountId,
+  anyTime: z.boolean(),
+  start: UpdateWindowHour,
+  end: UpdateWindowHour,
+  timeZone: TimeZoneName,
+});
+export type UpdateWindowAuditPayload = z.infer<typeof UpdateWindowAuditPayload>;
 
 /** Payload of `update.approved` (4.2): who approved the release that waited for them. */
 export const UpdateApprovedAuditPayload = z.object({ byAccountId: AccountId, release: ReleaseId });

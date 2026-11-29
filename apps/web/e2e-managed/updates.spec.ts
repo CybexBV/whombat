@@ -298,3 +298,36 @@ test('ask before updating: the owner turns it on, an update waits for their yes,
   await expect(updates.getByText('Updating now')).toBeVisible({ timeout: 20_000 });
   await expect(updates.getByRole('button', { name: 'Update now' })).toHaveCount(0);
 });
+
+test('updates: when to update, the hours, and Update now for one waiting for them', async ({ page }) => {
+  test.setTimeout(60_000);
+  const c = await setup(page);
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  await fake(page, 'update', c.device, {
+    state: 'Healthy',
+    askFirst: false,
+    window: { anyTime: true, start: '03:00', end: '06:00', timeZone },
+  });
+  await page.goto(`${B}/settings?tab=updates`);
+  const updates = page.getByRole('region', { name: 'UPDATES', exact: true });
+  const row = updates.locator('[data-row="update-window"]');
+  await expect(row.getByText('When to update')).toBeVisible();
+  await row.getByText('Set hours', { exact: true }).click();
+  await expect(page.getByText(/install between 03:00 and 06:00/)).toBeVisible();
+  await row.getByRole('combobox', { name: 'Until' }).selectOption('05:00');
+  await expect(page.getByText(/install between 03:00 and 05:00/)).toBeVisible();
+
+  const since = new Date(Date.now() - 5 * 60_000).toISOString();
+  const until = new Date(Date.now() + 3 * 3600_000).toISOString();
+  await fake(page, 'update', c.device, {
+    state: 'Staged',
+    candidate: '2026.9.3',
+    askFirst: false,
+    window: { anyTime: false, start: '03:00', end: '05:00', timeZone },
+    waiting: { reason: 'window', since, blockers: [], until },
+  });
+  await page.reload();
+  await expect(updates.getByText(/^It installs /)).toBeVisible();
+  await updates.getByRole('button', { name: 'Update now' }).click();
+  await expect(updates.getByText('Updating now')).toBeVisible({ timeout: 20_000 });
+});
