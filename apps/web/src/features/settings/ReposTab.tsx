@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@whombat/client/query';
 import { useApiMutation, useBootstrap, useGitHubStatus, useRepos, useTheAgent } from '@whombat/client/react';
-import { GITHUB_SIGNIN_TEXT, githubSignInOf } from '@whombat/client/signins';
+import { githubSignInOf } from '@whombat/client/signins';
 import { api } from '@whombat/core/contracts';
 import { type Repo, repoDisplayName, repoSourceOf } from '@whombat/core/domain';
 import { formatRepoMeta, formatUpdated, githubConnectedToast } from '@whombat/core/text';
@@ -15,6 +15,7 @@ import { SectionLabel } from '../../components/SectionLabel';
 import { StatusDot } from '../../components/StatusDot';
 import { Tag } from '../../components/Tag';
 import { useToast } from '../../components/Toast';
+import { GITHUB_SIGNIN_TEXT } from '../../i18n/clientWords';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { GitHubSignInRow, useGitHubRefresh, useSignInsStatus } from '../ai';
 import { GitHubNotice } from '../github/GitHubNotice';

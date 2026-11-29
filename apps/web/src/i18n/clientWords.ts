@@ -100,7 +100,7 @@ import {
   switcherCopy,
   thisWhombatText,
 } from '@whombat/client/managed';
-import { refusalText, signinStates, signinText, sourceText } from '@whombat/client/signins';
+import { githubSignInText, refusalText, signinStates, signinText, sourceText } from '@whombat/client/signins';
 import { skillHubText, skillLibraryText } from '@whombat/client/skill-library';
 import { voiceText } from '@whombat/client/voice';
 import {
@@ -258,6 +258,7 @@ export const SIGN_IN_NEW_TEXT = liveText(signInNewText);
 export const SWITCHER_COPY = liveText(switcherCopy);
 export const REFUSAL_TEXT = liveText(refusalText);
 export const SIGNIN_TEXT = liveText(signinText);
+export const GITHUB_SIGNIN_TEXT = liveText(githubSignInText);
 export const SOURCE_TEXT = liveText(sourceText);
 export const SKILL_HUB_TEXT = liveText(skillHubText);
 export const SKILL_LIBRARY_TEXT = liveText(skillLibraryText);
