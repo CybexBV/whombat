@@ -140,6 +140,21 @@ export function chatLinkTarget(input: {
   return { place: 'room', room, thread, message: thread ? message : null };
 }
 
+/**
+ * Whether a `chat` link's id is neither a channel the app knows nor one of the owner's rooms: a channel made since the
+ * list was read (the push about its first message comes before the list knows it), so the channels are read again
+ * before the link falls back to Chat.
+ */
+export function chatLinkUnknown(input: {
+  rooms: ChatRooms;
+  channels: readonly { id: string }[] | null | undefined;
+  id: string | null;
+}): boolean {
+  const { rooms, channels, id } = input;
+  if (!id || !channels || channels.some((c) => c.id === id)) return false;
+  return rooms.chat?.id !== id && rooms.feedback?.id !== id;
+}
+
 /** A `chatLinkTarget` as the web's address. */
 export function chatLinkPath(target: ChatLinkTarget): string {
   if (target.place === 'channels') return '/channels';

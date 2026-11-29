@@ -87,6 +87,7 @@ import {
 import {
   chatLinkPath,
   chatLinkTarget,
+  chatLinkUnknown,
   chatRoomsOf,
   myRoleIn,
   sortChannels,
@@ -662,19 +663,19 @@ async function chatsRedirect(
   await loadBootstrap(context, context.burrow);
   const { services } = context;
   const params = { params: { burrow: context.burrow }, query: {} };
-  const channels = id
-    ? await services.queryClient
-        .ensureQueryData({ ...services.queries.endpoint(api.channels.list, params), retry: false })
-        .catch(() => null)
-    : null;
+  const channelsQuery = { ...services.queries.endpoint(api.channels.list, params), retry: false };
+  let channels = id ? await services.queryClient.ensureQueryData(channelsQuery).catch(() => null) : null;
   // A member's session has no `chats.list`: the owner's rooms aren't theirs to open.
   const list =
     id && !context.member
       ? await services.queryClient.ensureQueryData(services.queries.chats.list(params)).catch(() => null)
       : null;
+  const rooms = chatRoomsOf(list?.chats);
+  if (chatLinkUnknown({ rooms, channels: channels?.channels, id }))
+    channels = await services.queryClient.fetchQuery(channelsQuery).catch(() => channels);
   const message = hash.replace(/^#/, '');
   const target = chatLinkTarget({
-    rooms: chatRoomsOf(list?.chats),
+    rooms,
     channels: channels?.channels ?? null,
     member: context.member,
     id,

@@ -9,6 +9,7 @@ import {
   CHAT_WORDS,
   chatLinkPath,
   chatLinkTarget,
+  chatLinkUnknown,
   chatRedirectPath,
   chatRoomsOf,
   parseChatShellLink,
@@ -110,6 +111,25 @@ describe('the rooms (app chat-channel.md AP-2400)', () => {
     expect(chatLinkPath(chatLinkTarget({ rooms, channels: null, member: false, id: 'cnv_shop' }))).toBe(
       '/chat',
     );
+  });
+
+  it('reads the channels again for a chat link to an id it doesn’t know', () => {
+    const rooms = chatRoomsOf([
+      summary('cnv_fb', { room: 'feedback' }),
+      summary('cnv_chat', { default: true }),
+    ]);
+    const channels = [{ id: 'cnv_general' }];
+    const unknown = (id: string | null, list: readonly { id: string }[] | null = channels) =>
+      chatLinkUnknown({ rooms, channels: list, id });
+    expect(unknown('cnv_new')).toBe(true);
+    expect(unknown('cnv_general')).toBe(false);
+    expect(unknown('cnv_chat')).toBe(false);
+    expect(unknown('cnv_fb')).toBe(false);
+    expect(unknown(null)).toBe(false);
+    // Without channels (an older Whombat) there is nothing to read again.
+    expect(unknown('cnv_new', null)).toBe(false);
+    // A member has no rooms of the owner's: any id not among the channels is read again.
+    expect(chatLinkUnknown({ rooms: chatRoomsOf(undefined), channels, id: 'cnv_chat' })).toBe(true);
   });
 
   it('reads the Chat shell’s links', () => {
