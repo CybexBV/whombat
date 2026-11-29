@@ -736,6 +736,32 @@
       "prompt": "prompts/daily.md",
       "made": "Codex image_gen, GPT-6.2 Sol",
       "approved": "2026-11-29, chosen in the build John asked for (“Let's do this”); John sees them on the sheet"
+    },
+    {
+      "file": "approved/site/keys.webp",
+      "use": "whombat.com, the key room: Dusty holds the keys while you decide how far he goes; the app doesn't show it",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/figures/day.webp",
+      "feet": "one line 3% above the bottom edge, as in every figure",
+      "prompt": "prompts/site.md",
+      "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
+      "approved": "2026-11-29, chosen in the website build John asked for (“yes”); John sees them in the site's screenshots"
+    },
+    {
+      "file": "approved/site/letter.webp",
+      "use": "whombat.com, the Privacy page's head: Dusty carries a sealed message; the app doesn't show it",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/figures/day.webp",
+      "feet": "one line 3% above the bottom edge, as in every figure",
+      "prompt": "prompts/site.md",
+      "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
+      "approved": "2026-11-29, chosen in the website build John asked for (“yes”); John sees them in the site's screenshots"
     }
   ]
 }

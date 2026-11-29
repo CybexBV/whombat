@@ -1,4 +1,4 @@
-# One painted Dusty, in still pictures (PD-01…PD-41)
+# One painted Dusty, in still pictures (PD-01…PD-42)
 
 John, 2026-11-28, after testing a painted illustration kit of Dusty (made with GPT-6.2 Astra) and image generation
 through Codex: “I want to remove the different vector faces and replace it with this new character”, “I want to get
@@ -101,3 +101,11 @@ the reference set so a new agent is able to create images about Dusty and we get
 | # | Decision | Why |
 |---|---|---|
 | PD-41 | **One script paints him.** `packages/avatars/scripts/paint.sh` runs a brief from `docs/design-handoff/dusty/prompts/` the way the approved figures and daily paintings were made: the inputs copied as PNG into a work folder outside the repository, one Codex run per picture (GPT-6.2 Sol, extra-high effort, its own OpenAI provider, six at once, up to three attempts each), then a check of each chosen picture (size, edges, the figures' floor line, a light and a dark preview), and `approve` writes the master in the format of the others. The model and effort are the script's defaults; another model paints one picture of an existing set first, to compare with its approved one. Pixels are never the same twice: the likeness comes from editing approved masters beside the references, and from approving. | The briefs, prompts and references were kept, but the command, the inputs' conversion and the checks were only in a session's scratch folder: a new agent would have had to guess them. |
+
+## The website shows him too (2026-11-29)
+
+John, after looking at whombat.com with the new character: “yes” to replacing the old drawings there.
+
+| # | Decision | Why |
+|---|---|---|
+| PD-42 | **whombat.com draws the painted Dusty.** The site's own repository makes its files (`scripts/dusty-art.sh`) from this reference set: figures standing on its grass line, his bust and head in its Chat, Inbox and key room examples, and one Dusty with five ways of talking where it showed five faces. Pictures only the site shows are masters in `approved/site/` (`keys`, `letter`), painted with `paint.sh` from `prompts/site.md`; `export-art.sh` leaves them out of the apps. | The site showed the old drawings and five faces the app no longer has; one reference set keeps the site and the apps the same character. |
