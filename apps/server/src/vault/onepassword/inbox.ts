@@ -30,6 +30,34 @@ type State = typeof vaultOnePasswordState.$inferSelect;
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
+/** Each card's part of the sync and the check its line goes by (What Whombat watches; `things.quiet`). */
+const PART_CHECKS = {
+  removals: 'onepassword.paused',
+  failing: 'onepassword.unreachable',
+  limit: 'onepassword.limit',
+  'read-only': 'onepassword.paused',
+} as const;
+type Part = keyof typeof PART_CHECKS;
+
+/**
+ * A card's own ref: one per card, so settling, snoozing or talking about one never takes another (or the connection's
+ * own line) with it. The guard's question keeps the connection's ref, which its answers name the connection by in every
+ * app.
+ */
+function partRef(connectionId: string, part: Part): NeedsYouItem['ref'] {
+  return part === 'removals'
+    ? { kind: 'connection', id: connectionId }
+    : { kind: 'onepassword', id: `${connectionId}:${part}` };
+}
+
+/** The line a 1Password card's ref (`onepassword`, `<connection>:<part>`) settles: its connection's check. */
+export function onePasswordRefLine(id: string): { thing: string; notice: { check: string } } | null {
+  const at = id.lastIndexOf(':');
+  const part = id.slice(at + 1);
+  if (at <= 0 || !(part in PART_CHECKS)) return null;
+  return { thing: thingId('connection', id.slice(0, at)), notice: { check: PART_CHECKS[part as Part] } };
+}
+
 /** The items for one connection's state (pure). */
 export function onePasswordItems(
   connection: Pick<Row, 'id' | 'label'>,
@@ -39,7 +67,6 @@ export function onePasswordItems(
   >,
   timeZone: string,
 ): NeedsYouItem[] {
-  const ref = { kind: 'connection', id: connection.id } as const;
   const href = thingHref('connection', connection.id);
   const thing = thingId('connection', connection.id);
   const subject = { kind: 'connection' as const, id: connection.id, name: clip(connection.label, 120) };
@@ -58,7 +85,7 @@ export function onePasswordItems(
     const answer = (a: OnePasswordRemovalAnswer) => ({ answer: a, token: removals.token });
     items.push({
       id: `onepassword:${connection.id}:removals`,
-      ref,
+      ref: partRef(connection.id, 'removals'),
       kind: 'connection',
       severity: 'warn',
       nature: 'you',
@@ -92,7 +119,7 @@ export function onePasswordItems(
   if (state.outcome === 'failing' && state.failures >= ONEPASSWORD_FAILING_AFTER)
     items.push({
       id: `onepassword:${connection.id}:failing`,
-      ref,
+      ref: partRef(connection.id, 'failing'),
       kind: 'connection',
       severity: 'bad',
       nature: 'you',
@@ -107,7 +134,7 @@ export function onePasswordItems(
   if (state.outcome === 'waiting' && state.nextTryAt)
     items.push({
       id: `onepassword:${connection.id}:limit`,
-      ref,
+      ref: partRef(connection.id, 'limit'),
       kind: 'connection',
       severity: 'info',
       nature: 'fyi',
@@ -122,7 +149,7 @@ export function onePasswordItems(
   if (state.readOnly)
     items.push({
       id: `onepassword:${connection.id}:read-only`,
-      ref,
+      ref: partRef(connection.id, 'read-only'),
       kind: 'connection',
       severity: 'warn',
       nature: 'you',
@@ -142,7 +169,10 @@ export function registerOnePasswordSource(): void {
   registerNeedsYouSource('onepassword', onePasswordNeedsYou);
 }
 
-/** The source: the person's, for the burrow's 1Password connection, minus what they switched off or quieted. */
+/**
+ * The source: the person's, for the burrow's 1Password connection, minus what they switched off; a card whose line is
+ * settled stays, marked so, under Settled with its Undo until the line goes.
+ */
 export async function onePasswordNeedsYou(ctx: SourceCtx): Promise<NeedsYouItem[]> {
   // The state alone first: Home reads its connections once for all its parts, and a Whombat whose sync has nothing to
   // say (or no 1Password at all) costs it no second read of them.
@@ -176,5 +206,16 @@ export async function onePasswordNeedsYou(ctx: SourceCtx): Promise<NeedsYouItem[
   if (!items.length) return [];
   const book = ctx.reads ? await ctx.reads.quiet() : await quietBook(ctx.db, [ctx.burrowId]);
   const quiet = book.of(thingId('connection', row.id));
-  return items.filter((i) => !i.watch || !quietNow(quiet, i.watch.check, '', ctx.now));
+  return items.flatMap((i): NeedsYouItem[] => {
+    if (!i.watch || !quietNow(quiet, i.watch.check, '', ctx.now)) return [i];
+    // Switched off, or the whole connection kept quiet: gone, as before.
+    if (quietNow({ ...quiet, quiets: [] }, i.watch.check, '', ctx.now)) return [];
+    const check = i.watch.check;
+    const row = quiet.quiets.find((q) => q.checkId === check && q.subject === '');
+    return [
+      row?.state === 'snoozed' && row.until
+        ? { ...i, state: 'snoozed', snoozedUntil: row.until.toISOString() }
+        : { ...i, state: 'acknowledged' },
+    ];
+  });
 }

@@ -8,6 +8,7 @@
  */
 import {
   type LookResearch,
+  type NeedsYouGroup,
   type NeedsYouItem,
   type NeedsYouKind,
   needsYouGroupOf,
@@ -94,12 +95,16 @@ export interface NeedsYouListInput {
   research: ReadonlyMap<string, LookResearch>;
 }
 
+/** The groups in the order the list keeps them, so the cap never takes what needs the person for what is quiet. */
+const GROUP_ORDER: Record<NeedsYouGroup, number> = { you: 0, assistant: 1, fyi: 2, quiet: 3 };
+
 /**
- * The list: Needs you's items first claim their id (a critical alert and a signed-out connection are on both), taking
- * Watch's place and quiet state; then every other Watch item. Research goes on what is about a thing (never an ask),
- * each item gets its group, worst first then newest.
+ * Every item of the list, uncut: Needs you's items first claim their id (a critical alert and a signed-out connection
+ * are on both), taking Watch's place and quiet state; then every other Watch item. Research goes on what is about a
+ * thing (never an ask), each item gets its group; the groups in order, each worst first then newest. The count of
+ * what needs the person is taken from this, before `needsYouList` cuts it.
  */
-export function needsYouList(input: NeedsYouListInput): NeedsYouItem[] {
+export function needsYouListAll(input: NeedsYouListInput): NeedsYouItem[] {
   const watch = new Map(input.watch.map((w) => [w.id, w]));
   const own = [...input.open, ...input.quiet].map((item) => {
     const seen = watch.get(item.id);
@@ -116,12 +121,21 @@ export function needsYouList(input: NeedsYouListInput): NeedsYouItem[] {
   });
   const items = [...own, ...[...watch.values()].map((w) => watchNeedsYou(w, input.names))];
   return items
-    .sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || b.at.localeCompare(a.at))
-    .slice(0, NEEDS_YOU_LIST_MAX)
     .map((item) => {
       const researched = withResearch(item, input.research);
       return { ...researched, group: needsYouGroupOf(researched) };
-    });
+    })
+    .sort(
+      (a, b) =>
+        GROUP_ORDER[a.group] - GROUP_ORDER[b.group] ||
+        SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] ||
+        b.at.localeCompare(a.at),
+    );
+}
+
+/** The list as it is sent: `needsYouListAll`, at most `NEEDS_YOU_LIST_MAX` items, what needs the person first. */
+export function needsYouList(input: NeedsYouListInput): NeedsYouItem[] {
+  return needsYouListAll(input).slice(0, NEEDS_YOU_LIST_MAX);
 }
 
 /**

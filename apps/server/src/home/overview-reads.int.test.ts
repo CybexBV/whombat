@@ -496,8 +496,10 @@ describe('Home request reads', () => {
     registerWatchSource('home-read-failure', fail);
     vi.spyOn(partOf, 'partOfMap').mockRejectedValue(new Error('No server map'));
     const who = await viewer(IDS.mara);
-    const { needsYouList: _list, ...home } = await homeOverview(t.services, who);
+    const { needsYouList: _list, needsYouUnchecked, ...home } = await homeOverview(t.services, who);
     expect(home).toEqual(expectedHome(IDS.mara));
+    // The Inbox says a part of it couldn't be checked, once, by the source's name.
+    expect(needsYouUnchecked).toEqual(['home-read-failure']);
     for (const match of [
       (q: string) => q.includes('from "catalog_connections"'),
       (q: string) => q.includes('from "needs_you_snoozes"'),

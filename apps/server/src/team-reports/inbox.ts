@@ -16,18 +16,23 @@ import { teamPortOf } from './control';
 
 const WAITING: TeamReportStatus[] = ['needs_information', 'available'];
 
-/** The item for one report that waits for the person (pure). */
+/**
+ * The item for one report that waits for the person (pure). Its ref names what it waits on (the status) and the team's
+ * word it came with (the revision): settling a question from the team leaves the fix to try that comes after, or the
+ * next question, to show.
+ */
 export function teamReportItem(row: {
   reportId: string;
   number: number;
   status: 'needs_information' | 'available';
+  revision: number;
   updatedAt: Date;
 }): NeedsYouItem {
   const words = TEAM_REPORT_NOTICE_WORDS[row.status];
   const href = teamReportHref(row.reportId);
   return {
     id: `team-report:${row.reportId}:${row.status}`,
-    ref: { kind: 'team_report', id: row.reportId },
+    ref: { kind: 'team_report', id: `${row.reportId}:${row.status}:${row.revision}` },
     kind: 'alert',
     severity: 'info',
     nature: 'you',
@@ -50,6 +55,7 @@ export function registerTeamReportsSource(): void {
         reportId: teamReportCopies.reportId,
         number: teamReportCopies.number,
         status: teamReportCopies.status,
+        revision: teamReportCopies.revision,
         updatedAt: teamReportCopies.updatedAt,
       })
       .from(teamReportCopies)

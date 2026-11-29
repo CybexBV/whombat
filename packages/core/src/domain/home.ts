@@ -14,8 +14,9 @@ import { Count, JsonObject, Timestamp } from './common.js';
 import { CHAT_ROOMS, type ChatRoom } from './conversation.js';
 import { LookResearch } from './look-research.js';
 import { AheadInboxMeta } from './looks-ahead.js';
+import { SUGGESTIONS_MAX, Suggestion } from './message.js';
 import { OverviewLayout } from './overview-layout.js';
-import { NoticeCheck, NoticeNature, NoticeSubject, ThingCause } from './quiet.js';
+import { NoticeCheck, NoticeNature, NoticeSubject, NoticeSubjectId, ThingCause } from './quiet.js';
 import { ThingLogo } from './thing-logo.js';
 
 /* References and links ---------------------------------------------------------------------------- */
@@ -153,6 +154,29 @@ export const NeedsYouWatch = z.object({
 });
 export type NeedsYouWatch = z.infer<typeof NeedsYouWatch>;
 
+/**
+ * The exact line Settle quiets and its Undo takes back (`needsYou.ignore`, `watch.acknowledge`; Whombat inbox.md): the
+ * thing, its check and the check's subject, as the item showed it. Without it a Whombat looks the line up itself, which
+ * can be another line by then.
+ */
+export const InboxLine = z.object({
+  thing: z.string().min(1).max(220),
+  check: NoticeCheck,
+  subject: NoticeSubjectId.optional(),
+});
+export type InboxLine = z.infer<typeof InboxLine>;
+
+/**
+ * A question's quick replies in the Inbox (Whombat inbox.md): each answer is posted as the person in the thread it was
+ * asked in (`messages.send` with `threadRootId`), as a tap on it in Chat is, so the assistant goes on there.
+ */
+export const NeedsYouReplies = z.object({
+  conversationId: ConversationId,
+  threadRootId: MessageId,
+  answers: z.array(Suggestion).min(1).max(SUGGESTIONS_MAX),
+});
+export type NeedsYouReplies = z.infer<typeof NeedsYouReplies>;
+
 export const NeedsYouItem = z.object({
   id: z.string().min(1).max(200),
   ref: HomeRef,
@@ -202,8 +226,57 @@ export const NeedsYouItem = z.object({
   watch: NeedsYouWatch.optional(),
   /** Looks ahead finding details (sources, one-tap action, feedback target) when `kind` is `ahead`. */
   ahead: AheadInboxMeta.optional(),
+  /** A question's quick replies, answered from the row (`NeedsYouReplies`). An older app ignores them. */
+  replies: NeedsYouReplies.optional(),
 });
 export type NeedsYouItem = z.infer<typeof NeedsYouItem>;
+
+/** How long a question waits in Needs you unanswered before it moves to Later (Whombat inbox.md). */
+export const QUESTION_LATER_AFTER_MS = 7 * 24 * 3600_000;
+
+/** Whether a sentence asks: it ends in “?”, perhaps inside closing quotes or brackets. */
+const ASKS = /\?[\s"'”’»)\]]*$/;
+
+/** Words cut at a word's end, under `max` characters with “…”. */
+function clipWords(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max - 1);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > max * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
+/**
+ * A line as plain words: no list marks, quote marks, headings, emphasis or code marks; a link keeps its words. An
+ * underscore inside a word stays (`living_room`).
+ */
+function plainLine(line: string): string {
+  return line
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^\s*>+\s?/, '')
+    .replace(/^\s*#{1,6}\s+/, '')
+    .replace(/^\s*(?:[-*+•]|\d{1,3}[.)])\s+/, '')
+    .replace(/\*\*|__|[*`]/g, '')
+    .replace(/(^|\s)_(?=\S)|(?<=\S)_(?=\s|$|[.,!?;:])/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * The title of the assistant's question in the Inbox (Whombat inbox.md): the question itself, the last sentence that
+ * ends in “?”, else the message's first line, as plain words cut at a word's end. Null when it has no words. Code
+ * blocks never give the title.
+ */
+export function questionTitle(text: string, max = 200): string | null {
+  const lines = text
+    .replace(/```[\s\S]*?(?:```|$)/g, '\n')
+    .split('\n')
+    .map(plainLine)
+    .filter(Boolean);
+  const sentences = lines.flatMap((l) => l.split(/(?<=[.!?…])\s+(?=\S)/));
+  const asked = sentences.findLast((s) => ASKS.test(s) && s.replace(ASKS, '').trim().length > 0);
+  const pick = (asked ?? lines[0])?.trim();
+  return pick ? clipWords(pick, max) : null;
+}
 
 /** Kinds that are a line Whombat watches (not an ask): without `nature` (an older source) they count as problems. */
 const NEEDS_YOU_LINE_KINDS: ReadonlySet<NeedsYouKind> = new Set([
@@ -732,6 +805,15 @@ export const HomeOverview = z.object({
    * draws its starting layout). Absent from an older Whombat, which can't keep one: the page offers no Arrange there.
    */
   arranged: OverviewLayout.nullable().optional(),
+  /**
+   * The Inbox's parts that couldn't be read this time, by their names (`hosts`, `devices`, `looks-ahead` …), never why
+   * (Whombat inbox.md): the apps say part of the Inbox couldn't be checked, with Try again, above what could be read.
+   * Absent when every part answered, or from an older Whombat.
+   */
+  needsYouUnchecked: z
+    .array(z.string().regex(/^[a-z][a-z0-9-]{0,39}$/))
+    .max(40)
+    .optional(),
   generatedAt: Timestamp,
 });
 export type HomeOverview = z.infer<typeof HomeOverview>;

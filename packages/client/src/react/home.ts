@@ -15,6 +15,7 @@ import type {
   DeviceSkillCard,
   HomeOverview,
   HomeRef,
+  InboxLine,
   Message,
   NeedsYouWatch,
   Widget,
@@ -33,7 +34,9 @@ import type { CommitResult } from '../http/types';
 import { patchMessages, upsertMessageEverywhere } from '../query/apply';
 import { patchEndpoint } from '../query/cache';
 import { queryKeys } from '../query/keys';
+import { newClientId } from '../query/optimistic';
 import { useWhombat } from './context';
+import { sendRequestId } from './mutations';
 import { queryHook } from './queries';
 
 /** Home for the viewer (`home.overview`): the sidebar's things and Watch count read it too. */
@@ -156,7 +159,7 @@ export function useIgnoreNeedsYou(burrow: string) {
   return useMutation<
     CommitResult<unknown>,
     Error,
-    { ref: HomeRef; ignored: boolean },
+    { ref: HomeRef; ignored: boolean; line?: InboxLine },
     { snapshot: Snapshot | null }
   >({
     onMutate: ({ ref, ignored }) => {
@@ -165,8 +168,11 @@ export function useIgnoreNeedsYou(burrow: string) {
       patchEndpoint<HomeOverview>(qc, 'home.overview', (d) => withNeedsYouListItem(d, ref, 'quiet'));
       return { snapshot };
     },
-    mutationFn: ({ ref, ignored }) =>
-      client.request(api.needsYou.ignore, { params: { burrow }, body: { ref, ignored } }),
+    mutationFn: ({ ref, ignored, line }) =>
+      client.request(api.needsYou.ignore, {
+        params: { burrow },
+        body: { ref, ignored, ...(line ? { line } : {}) },
+      }),
     onSuccess: (result, _v, ctx) => {
       if (result.status !== 'ok' && ctx?.snapshot) restoreSnapshot(qc, ctx.snapshot);
     },
@@ -228,9 +234,12 @@ export function useStopWatchingNeedsYou(burrow: string) {
 export function useBringBackWatch(burrow: string) {
   const { client } = useWhombat();
   const qc = useQueryClient();
-  return useMutation<CommitResult<unknown>, Error, { ref: HomeRef }>({
-    mutationFn: ({ ref }) =>
-      client.request(api.watch.acknowledge, { params: { burrow }, body: { ref, acknowledged: false } }),
+  return useMutation<CommitResult<unknown>, Error, { ref: HomeRef; line?: InboxLine }>({
+    mutationFn: ({ ref, line }) =>
+      client.request(api.watch.acknowledge, {
+        params: { burrow },
+        body: { ref, acknowledged: false, ...(line ? { line } : {}) },
+      }),
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.scope('watch.list') });
       void qc.invalidateQueries({ queryKey: queryKeys.scope('home.overview') });
@@ -421,6 +430,46 @@ export function useDiscussNeedsYou(burrow: string) {
       );
       upsertMessageEverywhere(qc, message);
       void qc.invalidateQueries({ queryKey: queryKeys.scope('chats.list') });
+    },
+  });
+}
+
+/**
+ * A quick reply from the Inbox (Whombat inbox.md): the answer posted as the person in the question's thread, the same
+ * `messages.send` a tap on it in Chat makes, so the assistant goes on there. The row leaves at once; a refusal puts it
+ * back.
+ */
+export function useAnswerFromInbox(burrow: string) {
+  const { client } = useWhombat();
+  const qc = useQueryClient();
+  return useMutation<
+    CommitResult<unknown>,
+    Error,
+    { ref: HomeRef; conversationId: string; threadRootId: string; text: string },
+    { snapshot: Snapshot | null }
+  >({
+    onMutate: ({ ref }) => {
+      const snapshot = takeSnapshot(qc, 'home.overview');
+      patchEndpoint<HomeOverview>(qc, 'home.overview', (d) => withNeedsYouListItem(d, ref, 'gone'));
+      return { snapshot };
+    },
+    mutationFn: ({ conversationId, threadRootId, text }) => {
+      const clientId = newClientId();
+      return client.messages.send({
+        params: { burrow, conversationId: conversationId as never },
+        body: { text, threadRootId: threadRootId as never, clientId },
+        requestId: sendRequestId(clientId),
+      });
+    },
+    onSuccess: (result, _v, ctx) => {
+      if (result.status !== 'ok' && ctx?.snapshot) restoreSnapshot(qc, ctx.snapshot);
+    },
+    onError: (_e, _v, ctx) => {
+      if (ctx?.snapshot) restoreSnapshot(qc, ctx.snapshot);
+    },
+    onSettled: (_r, _e, { conversationId }) => {
+      void qc.invalidateQueries({ queryKey: queryKeys.scope('messages.list', { conversationId }) });
+      void qc.invalidateQueries({ queryKey: queryKeys.scope('home.overview') });
     },
   });
 }

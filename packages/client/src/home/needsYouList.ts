@@ -15,6 +15,7 @@ import {
   fillQuietWords,
   type HomeOverview,
   type HomeRef,
+  type InboxLine,
   type NeedsYouAction,
   type NeedsYouGroup,
   type NeedsYouItem,
@@ -108,6 +109,10 @@ export function needsYouWords(locale?: string | null) {
     moreDetail: tr.t('inbox.moreDetail'),
     openApproval: tr.t('inbox.openApproval'),
     readFailedAsk: tr.t('inbox.readFailedAsk'),
+    unchecked: tr.t('inbox.unchecked'),
+    answered: (w: Pick<AgentWords, 'name'>) => tr.t('inbox.answered', { name: w.name }),
+    openThread: tr.t('inbox.openThread'),
+    notShown: (n: number) => tr.tp('inbox.notShown', n),
   };
 }
 
@@ -152,7 +157,8 @@ export type NeedsYouButtonKind =
   | 'back'
   | 'aheadAction'
   | 'notUseful'
-  | 'stopAhead';
+  | 'stopAhead'
+  | 'reply';
 
 export interface NeedsYouButton {
   id: string;
@@ -164,6 +170,8 @@ export interface NeedsYouButton {
   action?: NeedsYouAction;
   /** In the row's More (the web's ⋯, the phone's swipe): the row shows its way forward and Settle. */
   more?: boolean;
+  /** `reply`: the quick reply it posts as the person's answer in the question's thread. */
+  reply?: string;
 }
 
 /** Kinds that are a line Whombat watches (a server's, a connection's, a device's, a failed run), not an ask. */
@@ -251,7 +259,18 @@ function approvalAnswers(actions: readonly NeedsYouAction[], locale?: string | n
 export function needsYouButtons(
   item: Pick<
     NeedsYouItem,
-    'kind' | 'nature' | 'actions' | 'fixable' | 'href' | 'research' | 'watch' | 'subject' | 'ahead'
+    | 'kind'
+    | 'nature'
+    | 'actions'
+    | 'fixable'
+    | 'href'
+    | 'research'
+    | 'watch'
+    | 'subject'
+    | 'ahead'
+    | 'replies'
+    | 'state'
+    | 'snoozedUntil'
   >,
   group: InboxGroup,
   words: Pick<AgentWords, 'name'>,
@@ -311,6 +330,8 @@ export function needsYouButtons(
       : [];
     return [...lead, settle, ...talk, snooze, notUseful, stopAhead];
   }
+  // A question left unanswered for a week waits in Later by itself: it is still answered, never brought back.
+  if (item.kind === 'question' && group === 'later' && !item.snoozedUntil) return questionAnswers(item);
   if (group === 'later' || group === 'settled')
     return [{ id: 'back', kind: 'back', label: W.back, look: 'secondary' }, ...talk, ...stop];
   if (group === 'assistant') return talk;
@@ -326,6 +347,7 @@ export function needsYouButtons(
       snooze,
       ...stop,
     ];
+  if (item.kind === 'question') return [...questionAnswers(item), snooze];
   if (isNeedsYouWaiting(item)) {
     const own = item.kind === 'approval' ? approvalAnswers(item.actions, locale) : ownActions(item);
     // An approval is reminded of only where its Whombat offers that (inbox.md IBX-04).
@@ -374,6 +396,27 @@ export function needsYouButtons(
       : [{ ...handle, look: 'primary', more: false }];
   const rest = own.map((a) => actionButton(a, lead.length ? 'secondary' : undefined));
   return oneWay([...lead, ...rest, settle, ...talk, snooze, ...stop]);
+}
+
+/**
+ * A question's answers: its quick replies, each posting that answer in its thread, then Answer, which opens the thread
+ * to say something else (quiet beside the replies, the way forward without them).
+ */
+function questionAnswers(item: Pick<NeedsYouItem, 'actions' | 'replies'>): NeedsYouButton[] {
+  const answers = item.replies?.answers ?? [];
+  const replies = answers.map(
+    (text, i): NeedsYouButton => ({
+      id: `reply:${i}`,
+      kind: 'reply',
+      label: text,
+      look: 'secondary',
+      reply: text,
+    }),
+  );
+  const own = item.actions
+    .filter((a) => a.kind !== 'snooze')
+    .map((a) => actionButton(a, replies.length ? 'quiet' : undefined));
+  return [...replies, ...own];
 }
 
 /** The button a row's swipe runs at its edge (the phone): Settle, or Bring it back on Later and Settled; null without. */
@@ -427,10 +470,14 @@ export interface NeedsYouListGroupView {
 export interface NeedsYouListView {
   /** The groups in their order, each only with rows. */
   groups: NeedsYouListGroupView[];
-  /** What needs the person: the one count (the badge, the tab). */
+  /** What needs the person: the one count (the badge, the tab), all of it, also what the list has no room for. */
   count: number;
   /** Nothing at all in the list. */
   empty: boolean;
+  /** “3 more need you…” under Needs you's rows when the Whombat counts more than it sent; null otherwise. */
+  notShown: string | null;
+  /** Part of the Inbox couldn't be read this time: the quiet line with Try again above the list. */
+  unchecked: boolean;
 }
 
 /** Which items the list draws: the server's list, or an older Whombat's Needs you items. */
@@ -529,9 +576,10 @@ function foldOf(key: InboxGroup, count: number, locale?: string | null): NeedsYo
  * assistant's name for its words.
  */
 export function needsYouListView(
-  overview: Pick<HomeOverview, 'needsYou' | 'needsYouList'> & {
-    things?: readonly Pick<ThingSummary, 'id' | 'name'>[];
-  },
+  overview: Pick<HomeOverview, 'needsYou' | 'needsYouList'> &
+    Partial<Pick<HomeOverview, 'summary' | 'needsYouUnchecked'>> & {
+      things?: readonly Pick<ThingSummary, 'id' | 'name'>[];
+    },
   options: {
     now: Date | number;
     timeZone: string;
@@ -555,10 +603,15 @@ export function needsYouListView(
       { key, label: needsYouGroupLabel(key, words, locale), rows: inGroup, folded: fold !== null, fold },
     ];
   });
+  const listed = needsYouCount(items.map((i) => ({ group: groupOf(i) })));
+  // The Whombat's count is all of it; the list it sends may have had no room for some.
+  const count = Math.max(listed, overview.summary?.needsYou ?? listed);
   return {
     groups,
-    count: needsYouCount(items.map((i) => ({ group: groupOf(i) }))),
-    empty: rows.length === 0,
+    count,
+    empty: rows.length === 0 && count === 0,
+    notShown: count > listed ? needsYouWords(locale).notShown(count - listed) : null,
+    unchecked: (overview.needsYouUnchecked?.length ?? 0) > 0,
   };
 }
 
@@ -655,11 +708,13 @@ export type NeedsYouListIntent =
   | { type: 'talk'; ref: HomeRef }
   | { type: 'open'; href: string }
   | { type: 'action'; action: NeedsYouAction }
-  | { type: 'settle'; ref: HomeRef }
+  | { type: 'settle'; ref: HomeRef; line?: InboxLine }
   | { type: 'snooze'; ref: HomeRef; until: string }
   | { type: 'stop'; watch: NeedsYouWatch }
-  | { type: 'back'; ref: HomeRef }
+  | { type: 'back'; ref: HomeRef; line?: InboxLine }
   | { type: 'aheadPromote'; checkId: string; text?: string }
+  /** A quick reply: `text` posted as the person in the question's thread (`messages.send`), then its thread. */
+  | { type: 'reply'; conversationId: string; threadRootId: string; text: string; href: string | null }
   | {
       type: 'aheadFeedback';
       checkId: string;
@@ -692,9 +747,22 @@ export function askFixText(
     .join('\n');
 }
 
+/**
+ * The exact line an item showed, which Settle quiets and Undo or Bring it back takes back (`InboxLine`): the check behind
+ * it (`watch`). Absent for anything that isn't such a line.
+ */
+export function needsYouLine(item: Pick<NeedsYouItem, 'watch'>): InboxLine | undefined {
+  const w = item.watch;
+  if (!w) return undefined;
+  return { thing: w.thing, check: w.check, ...(w.subject ? { subject: w.subject.id } : {}) };
+}
+
 export function needsYouListIntent(
-  item: Pick<NeedsYouItem, 'ref' | 'title' | 'body' | 'subject' | 'href' | 'research' | 'watch' | 'ahead'>,
-  button: Pick<NeedsYouButton, 'kind' | 'action'>,
+  item: Pick<
+    NeedsYouItem,
+    'ref' | 'title' | 'body' | 'subject' | 'href' | 'research' | 'watch' | 'ahead' | 'replies' | 'actions'
+  >,
+  button: Pick<NeedsYouButton, 'kind' | 'action' | 'reply'>,
   now: Date | number,
   timeZone: string,
   locale?: string | null,
@@ -749,21 +817,32 @@ export function needsYouListIntent(
       if (button.action?.kind === 'ask' && button.action.text)
         return { type: 'ask', text: button.action.text, subject: null };
       return button.action ? { type: 'action', action: button.action } : null;
-    case 'settle':
-      return { type: 'settle', ref: item.ref };
+    case 'reply': {
+      const replies = item.replies;
+      if (!replies || !button.reply) return null;
+      const href = item.actions.find((a) => a.kind === 'open')?.href ?? null;
+      const { conversationId, threadRootId } = replies;
+      return { type: 'reply', conversationId, threadRootId, text: button.reply, href };
+    }
+    case 'settle': {
+      const line = needsYouLine(item);
+      return { type: 'settle', ref: item.ref, ...(line ? { line } : {}) };
+    }
     case 'snooze':
       return { type: 'snooze', ref: item.ref, until: tomorrowMorning(now, timeZone) };
     case 'stop':
       return item.watch ? { type: 'stop', watch: item.watch } : null;
-    case 'back':
-      return { type: 'back', ref: item.ref };
+    case 'back': {
+      const line = needsYouLine(item);
+      return { type: 'back', ref: item.ref, ...(line ? { line } : {}) };
+    }
   }
 }
 
 /** Settle's toast: on a line Whombat watches it comes back when it happens again; anything else simply settles. */
 export function needsYouSettledText(ref: Pick<HomeRef, 'kind'>, locale?: string | null): string {
   const words = needsYouWords(locale);
-  return ['alert', 'hint', 'connection', 'device', 'automation_run'].includes(ref.kind)
+  return ['alert', 'hint', 'connection', 'device', 'automation_run', 'onepassword'].includes(ref.kind)
     ? words.settledLine
     : words.settledOwn;
 }
@@ -807,10 +886,12 @@ export function withNeedsYouListItem<T extends Pick<HomeOverview, 'needsYou' | '
             ]
           : [{ ...i, state: 'acknowledged' as const, group: 'quiet' as const }],
   );
+  // The Whombat's count may hold more than it sent: take off only what left Needs you here.
+  const left = needsYouCount(list) - needsYouCount(next);
   return {
     ...overview,
     needsYou,
     needsYouList: next,
-    summary: { ...overview.summary, needsYou: needsYouCount(next) },
+    summary: { ...overview.summary, needsYou: Math.max(0, overview.summary.needsYou - left) },
   };
 }

@@ -2,7 +2,15 @@
  * REST of one Whombat's assistant side (one-whombat-assistant.md; contracts CT-336, CT-337): task chats, Home, Watch,
  * snoozes and ignores, Done recently with Undo, and widgets. Every route is the caller's own view; writes are pipeline commands.
  */
-import { type AnyEndpoint, api, type HomeRef, type NoticeRef, parseThingId, thingId } from '@whombat/core';
+import {
+  type AnyEndpoint,
+  api,
+  type HomeRef,
+  type InboxLine,
+  type NoticeRef,
+  parseThingId,
+  thingId,
+} from '@whombat/core';
 import { careOfferFor } from '../care/facts';
 import { discussNeedsYou } from '../chats/commands';
 import { chatRoutes, startedChatAnswer } from '../chats/routes';
@@ -18,6 +26,7 @@ import { commitAs } from '../routes/burrows';
 import { type HandlerContext, type RouteDef, route } from '../routes/define';
 import { quietThingNotice } from '../things/quiet/service';
 import { thingParam } from '../things/routes';
+import { onePasswordRefLine } from '../vault/onepassword/inbox';
 import { arrangeOverview, overviewFigures, overviewViews } from './arrange';
 import { listChanges, undoChange } from './changes';
 import { discussOpener } from './discuss';
@@ -28,23 +37,50 @@ import { listWidgets, moveWidget, removeWidget, widgetPlace } from './widgets';
 type HomeCtx = Pick<HandlerContext<AnyEndpoint>, 'services' | 'access' | 'auth'>;
 
 /**
- * The line behind a Needs you or Watch item that Ignore quiets for the whole Whombat (quiet-notices.md QN-14, QN-21,
- * QN-23): a connection's worst line, a server hint's, a device that doesn't answer. Null where there is none now (the
- * hint went) or the item is no line (an approval, a failed run): those stay the person's own.
+ * The line behind a Needs you or Watch item that Settle quiets for the whole Whombat (quiet-notices.md QN-14, QN-21,
+ * QN-23; inbox.md): the line the app says the item showed (`line`, on that item's own connection), else a connection's
+ * worst line (for an Undo the one that was quieted), a 1Password card's own check, a server hint's, a device that
+ * doesn't answer. Null where there is none now (the hint went) or the item is no line (an approval, a failed run):
+ * those stay the person's own.
  */
-async function sharedLine(ctx: HomeCtx, ref: HomeRef): Promise<{ thing: string; notice: NoticeRef } | null> {
+async function sharedLine(
+  ctx: HomeCtx,
+  ref: HomeRef,
+  line: InboxLine | undefined,
+  how: 'ignore' | 'undo',
+): Promise<{ thing: string; notice: NoticeRef } | null> {
+  const sent = sentLine(ref, line);
+  if (sent) return sent;
+  if (ref.kind === 'onepassword') return onePasswordRefLine(ref.id);
   if (ref.kind === 'connection') {
     const notice = await connectionNoticeRef(
       ctx.services,
       ctx.access.principal,
       ref.id,
       ctx.services.clock(),
+      how,
     );
     return notice ? { thing: thingId('connection', ref.id), notice } : null;
   }
   if (ref.kind === 'hint') return hintNoticeById(ctx.services, ctx.access.burrow.id, ref.id);
   if (ref.kind === 'device') return { thing: thingId('device', ref.id), notice: { check: 'device.answers' } };
   return null;
+}
+
+/** The line an app sent with a connection's (or a 1Password card's) item, when it is about that item's own connection. */
+function sentLine(ref: HomeRef, line: InboxLine | undefined): { thing: string; notice: NoticeRef } | null {
+  if (!line) return null;
+  const connectionId =
+    ref.kind === 'connection'
+      ? ref.id
+      : ref.kind === 'onepassword'
+        ? parseThingId(onePasswordRefLine(ref.id)?.thing ?? '')?.id
+        : undefined;
+  if (!connectionId || line.thing !== thingId('connection', connectionId)) return null;
+  return {
+    thing: line.thing,
+    notice: { check: line.check, ...(line.subject ? { subject: line.subject } : {}) },
+  };
 }
 
 /** Ignore or Undo on that line; Undo of a line nobody quieted is nothing to take back. */
@@ -114,16 +150,16 @@ export const oneWhombatRoutes: RouteDef[] = [
       } catch (err) {
         const own = ['not_allowed', 'not_found', 'unavailable'];
         if (!(err instanceof ApiError && own.includes(err.code))) throw err;
-        if (ignored) return commitAs(ctx, ignoreNeedsYou, ctx.body);
+        if (ignored) return commitAs(ctx, ignoreNeedsYou, { ref, ignored });
       }
       if (!ignored) await commitAs(ctx, ignoreNeedsYou, { ref, ignored: false });
       return { ref, ignored };
     }
-    const line = await sharedLine(ctx, ref);
+    const line = await sharedLine(ctx, ref, ctx.body.line, ignored ? 'ignore' : 'undo');
     if (!line) {
       // A server hint that went meanwhile has nothing left to ignore; an Ignore of one's own would hide its next time.
       if (ignored && ref.kind === 'hint') return { ref, ignored };
-      return commitAs(ctx, ignoreNeedsYou, ctx.body);
+      return commitAs(ctx, ignoreNeedsYou, { ref, ignored });
     }
     if (ignored) await quietLine(ctx, line, 'ignore');
     else {
@@ -165,7 +201,7 @@ export const oneWhombatRoutes: RouteDef[] = [
     }
     // Watch's Bring it back also takes back the shared Ignore or snooze of the line behind it.
     if (!acknowledged) {
-      const line = await sharedLine(ctx, ref);
+      const line = await sharedLine(ctx, ref, ctx.body.line, 'undo');
       if (line) await quietLine(ctx, line, 'undo');
     }
     return commitAs(ctx, acknowledgeWatch, { ref, acknowledged });
