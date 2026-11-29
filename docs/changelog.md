@@ -12,6 +12,13 @@ them once they have been tried on Beta.
 - After your Whombat updates itself, your assistant writes you a short note in your Inbox: what changed that you can
   notice and why, like a newer assistant or the system’s security fixes. When no AI is set up, Whombat says it in its
   own words. See what’s new takes you to the whole list.
+- Whombat in Dutch is complete: the Vault, usage, Whombat Link, plans, connections, the feedback form, the server
+  pages and the set-up screens now follow your language too, and switching language while you set up changes the
+  screen at once.
+- With Whombat in Dutch, you now see when your assistant is thinking, like you do in English.
+- Right after Whombat makes a container or virtual machine, you can back it up or act on it straight away, instead
+  of seeing “There’s no guest” for a moment.
+- Opening the app while your Whombat makes a backup no longer times out.
 
 ## 28 November 2026
 
