@@ -413,7 +413,8 @@ export function useNeedsYouPress(
           }
           const { href } = intent;
           const thread = threadRoute(href, needsYouTabHere.title);
-          const goTo = thread ? () => show(thread) : href ? () => openHref(href) : null;
+          // The toast outlives the sheet or page the answer was given from: Open goes there itself.
+          const goTo = thread ? () => navigateTo(navigation, thread) : href ? () => openHref(href) : null;
           showToast(needsYouWordsHere.answered(words), {
             locale: rawLocale,
             action: goTo ? { label: needsYouWordsHere.openThread, onPress: goTo } : null,
