@@ -13,8 +13,14 @@ import type {
 } from '@whombat/core';
 import { currentStep, handoffMinutes, pullRequestLabel, T3_CODE_NAME } from './handoff';
 import { clientTree } from './i18n/catalog';
+import { interpolate } from '@whombat/core/i18n';
 import { CARDS_AREA_WORDS } from './i18n/messages/chatWork/cards';
+import { WORK_AREA_WORDS } from './i18n/messages/chatWork/work';
 import { jobDoing } from './job';
+
+/** The work line's words in a locale (English when none is given). */
+const lineWords = (locale?: string | null) => clientTree(locale, WORK_AREA_WORDS).workLine;
+type LineWords = ReturnType<typeof lineWords>;
 
 /* The work line ----------------------------------------------------------------------------------------------------- */
 
@@ -51,78 +57,83 @@ const ms = (iso: string | null | undefined): number | null => {
 const lowerFirst = (s: string) => (s ? s.charAt(0).toLowerCase() + s.slice(1) : s);
 
 /** A council's stage, as its row says it. */
-function councilText(w: Extract<ThreadWork, { kind: 'council' }>): { text: string; tone: WorkLine['tone'] } {
-  const count = w.of ? `${w.answered} of ${w.of} answered` : null;
+function councilText(
+  w: Extract<ThreadWork, { kind: 'council' }>,
+  words: LineWords,
+): { text: string; tone: WorkLine['tone'] } {
+  const count = w.of ? interpolate(words.answered, { answered: w.answered, of: w.of }) : null;
   switch (w.stage) {
     case 'research':
-      return { text: count ?? 'looking at it', tone: 'live' };
+      return { text: count ?? words.looking, tone: 'live' };
     case 'agree':
-      return { text: ['agreeing on a plan', count].filter(Boolean).join(' · '), tone: 'live' };
+      return { text: [words.agreeing, count].filter(Boolean).join(' · '), tone: 'live' };
     case 'approve':
-      return { text: 'needs your go-ahead', tone: 'warn' };
+      return { text: words.goAhead, tone: 'warn' };
     case 'build':
-      return { text: 'building it', tone: 'live' };
+      return { text: words.building, tone: 'live' };
     case 'check':
-      return { text: ['checking the result', count].filter(Boolean).join(' · '), tone: 'live' };
+      return { text: [words.checking, count].filter(Boolean).join(' · '), tone: 'live' };
     default:
-      return { text: 'finished', tone: 'calm' };
+      return { text: words.finished, tone: 'calm' };
   }
 }
 
-/** What T3 Code does now, in a few words: its step, else its state. */
-export function handoffDoing(h: Handoff): { text: string; tone: WorkLine['tone'] } {
+/** What T3 Code does now, in a few words, in a locale (English when none is given): its step, else its state. */
+export function handoffDoing(h: Handoff, locale?: string | null): { text: string; tone: WorkLine['tone'] } {
+  const words = lineWords(locale);
   switch (h.state) {
     case 'needs_ok':
-      return { text: 'needs your OK', tone: 'warn' };
+      return { text: words.needsOk, tone: 'warn' };
     case 'asked':
-      return { text: 'asked a question', tone: 'live' };
+      return { text: words.asked, tone: 'live' };
     case 'checks': {
-      const doing = jobDoing(h);
+      const doing = jobDoing(h, locale);
       if (doing) return { text: doing, tone: 'calm' };
       const prs = h.pullRequests.map(pullRequestLabel).filter((l): l is string => !!l);
       return {
-        text: prs.length ? `waiting for the checks on ${prs.join(', ')}` : 'waiting for the checks',
+        text: prs.length ? interpolate(words.checksOn, { prs: prs.join(', ') }) : words.checks,
         tone: 'calm',
       };
     }
     case 'finishing':
-      return { text: 'finishing up', tone: 'live' };
+      return { text: words.finishing, tone: 'live' };
     case 'ended':
-      return { text: 'finished', tone: 'calm' };
+      return { text: words.finished, tone: 'calm' };
     default: {
       // A failed check it fixes, else the step it is on now.
-      const doing = jobDoing(h);
+      const doing = jobDoing(h, locale);
       if (doing) return { text: doing, tone: 'live' };
       const step = currentStep(h);
-      return { text: step ? lowerFirst(step.text) : 'working on it', tone: 'live' };
+      return { text: step ? lowerFirst(step.text) : words.working, tone: 'live' };
     }
   }
 }
 
-function spokenOf(who: string, text: string, since: number | null, nowMs: number): string {
+function spokenOf(who: string, text: string, since: number | null, nowMs: number, words: LineWords): string {
   const minutes = since !== null ? Math.max(1, Math.floor((nowMs - since) / 60_000)) : null;
-  return [who, text, minutes ? `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}` : null]
-    .filter(Boolean)
-    .join(', ');
+  return [who, text, minutes ? words.minutes(minutes, { count: minutes }) : null].filter(Boolean).join(', ');
 }
 
 /**
- * The work line of a thread's row, or null when nothing goes on from it. A council or checklist (`thread.work`) comes
- * before a lone T3 Code hand-over; whatever waits for the person wins. `handoffs`: the thread's own (`threadHandoffs`).
+ * The work line of a thread's row, or null when nothing goes on from it, in a locale (English when none is given). A
+ * council or checklist (`thread.work`) comes before a lone T3 Code hand-over; whatever waits for the person wins.
+ * `handoffs`: the thread's own (`threadHandoffs`).
  */
 export function threadWorkLine(
   thread: Pick<ChatThread, 'work'>,
   handoffs: readonly Handoff[],
   nowMs: number,
+  locale?: string | null,
 ): WorkLine | null {
+  const words = lineWords(locale);
   const w = thread.work ?? null;
   const active = handoffs.filter((h) => h.state !== 'ended');
   const handoff = active.find((h) => h.state === 'needs_ok') ?? active[0] ?? null;
   if (w?.kind === 'council') {
-    const { text, tone } = councilText(w);
+    const { text, tone } = councilText(w, words);
     const since = ms(w.since);
     return {
-      who: 'Council',
+      who: words.council,
       text,
       tone,
       since: tone === 'warn' ? null : since,
@@ -133,39 +144,40 @@ export function threadWorkLine(
             ? { kind: 'sweep' }
             : null,
       members: w.members,
-      spoken: spokenOf('Council', text, tone === 'warn' ? null : since, nowMs),
+      spoken: spokenOf(words.council, text, tone === 'warn' ? null : since, nowMs, words),
     };
   }
   if (w?.kind === 'tasks' && w.offered) {
     // Offered, waiting for the person's Hand over: nothing works yet, so no clock and no progress.
-    const text = `waiting for your hand-over · ${w.total} ${w.total === 1 ? 'task' : 'tasks'}`;
+    const text = words.handOver(w.total, { count: w.total });
     return {
-      who: 'Tasks',
+      who: words.tasks,
       text,
       tone: 'warn',
       since: null,
       progress: null,
       members: [],
-      spoken: spokenOf('Tasks', text, null, nowMs),
+      spoken: spokenOf(words.tasks, text, null, nowMs, words),
     };
   }
   if (w?.kind === 'tasks') {
-    const count = `${w.done} of ${w.total} done`;
-    const text = w.needsYou ? `needs your OK · ${count}` : count;
+    const count = interpolate(words.done, { done: w.done, total: w.total });
+    const text = w.needsYou ? interpolate(words.needsOkCount, { count }) : count;
     const since = ms(w.since);
     return {
-      who: 'Tasks',
+      who: words.tasks,
       text,
       tone: w.needsYou ? 'warn' : 'live',
       since,
       progress: w.total ? { kind: 'steps', done: w.done, working: w.working, total: w.total } : null,
       members: [],
-      spoken: spokenOf('Tasks', text, since, nowMs),
+      spoken: spokenOf(words.tasks, text, since, nowMs, words),
     };
   }
   if (handoff) {
-    const { text, tone } = handoffDoing(handoff);
-    const doing = active.length > 1 && tone !== 'warn' ? `${text} · ${active.length} jobs` : text;
+    const { text, tone } = handoffDoing(handoff, locale);
+    const doing =
+      active.length > 1 && tone !== 'warn' ? interpolate(words.jobs, { text, count: active.length }) : text;
     const since = tone === 'live' ? ms(handoff.since) : null;
     return {
       who: T3_CODE_NAME,
@@ -174,7 +186,7 @@ export function threadWorkLine(
       since,
       progress: tone === 'live' ? { kind: 'sweep' } : null,
       members: [],
-      spoken: spokenOf(T3_CODE_NAME, doing, since, nowMs),
+      spoken: spokenOf(T3_CODE_NAME, doing, since, nowMs, words),
     };
   }
   return null;

@@ -1,6 +1,7 @@
 import { threadWorkLine, type WorkLine } from '@whombat/client';
 import type { ChatThread, Handoff } from '@whombat/core';
 import { useCallback, useMemo } from 'react';
+import { useWebI18n } from '../../i18n/provider';
 import { useTicker } from '../messaging/useRoom';
 
 /**
@@ -12,6 +13,7 @@ export function useWorkLines(
   handoffs: readonly Handoff[],
 ): (rootId: string) => WorkLine | null {
   const minute = useTicker(true, 60_000);
+  const { tag } = useWebI18n();
   const lines = useMemo(() => {
     const byRoot = new Map<string, Handoff[]>();
     for (const h of handoffs) if (h.rootId) byRoot.set(h.rootId, [...(byRoot.get(h.rootId) ?? []), h]);
@@ -19,10 +21,10 @@ export function useWorkLines(
     const roots = new Set([...threads.map((t) => t.rootId), ...byRoot.keys()]);
     const work = new Map(threads.map((t) => [t.rootId, t]));
     for (const rootId of roots) {
-      const line = threadWorkLine(work.get(rootId) ?? {}, byRoot.get(rootId) ?? [], minute);
+      const line = threadWorkLine(work.get(rootId) ?? {}, byRoot.get(rootId) ?? [], minute, tag);
       if (line) out.set(rootId, line);
     }
     return out;
-  }, [threads, handoffs, minute]);
+  }, [threads, handoffs, minute, tag]);
   return useCallback((rootId: string) => lines.get(rootId) ?? null, [lines]);
 }
