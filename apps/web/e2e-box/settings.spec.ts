@@ -46,8 +46,8 @@ test('Network and access: the login server and your own mail server', async ({ p
   // No remote help or plan on a community box: not on Help and about, where the version is, nor on Updates.
   await page.goto('/settings?tab=help');
   await expect(page.getByRole('heading', { name: 'VERSION' })).toBeVisible();
-  // On the page itself: the Settings list beside it says “Remote help” in Help and about's line.
-  await expect(page.locator('[data-settings-pane="help"]').getByText('REMOTE HELP')).toHaveCount(0);
+  // The section itself: the page's own line still names remote help among what Help and about holds.
+  await expect(page.locator('[data-settings-pane="help"] [data-remote-help]')).toHaveCount(0);
   await expect(page.getByText('PLAN', { exact: true })).toHaveCount(0);
   await page.goto('/settings?tab=updates');
   await expect(page.locator('[data-settings-pane="updates"]')).toBeVisible();

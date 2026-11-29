@@ -17,7 +17,6 @@ import {
   createConsoleDriver,
   createSignInOutputWatcher,
   isCodeShaped,
-  SIGNIN_TEXT,
   type SignInOutput,
 } from '@whombat/client/signins';
 import type { ProviderConsole } from '@whombat/core/domain';
@@ -27,6 +26,7 @@ import { Button, ButtonLink } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { Input } from '../../components/Input';
 import { type DotTone, StatusDot } from '../../components/StatusDot';
+import { SIGNIN_TEXT } from '../../i18n/clientWords';
 import styles from './ai.module.css';
 import { focusIfFree, Step, Steps } from './Steps';
 import type { MountTerminal } from './terminal';

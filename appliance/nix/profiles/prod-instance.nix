@@ -6,9 +6,8 @@
 # The image pins production's public trust documents, in manifest/prod/:
 #   tuf-root.json              the GitHub repository's root: three offline root keys, two of them needed.
 #   client-channel-keys.json   the AI client channel's key document for env prod.
-#   licence-keys.json          production control's licence key set (the licence is inert; kept for a rollback).
 #   support-ca.pub             the production support CA, for remote help.
-# Without one of the first three the image doesn't build; without the CA a box has no remote help.
+# Without one of the first two the image doesn't build; without the CA a box has no remote help.
 #
 # The Whombat image carries the servers' hub on every box, its agents signed with the Whombat agent-signing key (NX-523);
 # the Incus agent, only inside an Incus VM; the merge re-run setting in production's environment. No serial console
@@ -39,7 +38,6 @@ in
     targetsLayout = "github";
   };
   whombat.helper.tufRoot = required "tuf-root.json" "update repository root (ONE-05)";
-  whombat.licence.keys = required "licence-keys.json" "licence key set (LC-04, NX-38)";
   # Without a channel key document a box installs no Claude Code, so no agent can run a turn.
   whombat.clients.channelKeys = required "client-channel-keys.json" "AI client channel key document";
   # The image-level CA, for images without environments; the box's environment picks the CA it uses (support.nix).

@@ -8,7 +8,7 @@ import { LineChart } from '../../components/charts';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
-import { currentLocale } from '../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { useNow } from '../messaging/useRoom';
 import styles from './Home.module.css';
 
@@ -136,6 +136,7 @@ function WidgetMenu({
   count: number;
   thing: string | null;
 }) {
+  const { t } = useWebI18n();
   const [open, setOpen] = useState(false);
   const menuId = useId();
   const toast = useToast();
@@ -180,7 +181,7 @@ function WidgetMenu({
             disabled={index === 0}
             onClick={() => moveTo(index - 1)}
           >
-            Move up
+            {t('common.moveUp')}
           </button>
           <button
             type="button"
@@ -188,7 +189,7 @@ function WidgetMenu({
             disabled={index >= count - 1}
             onClick={() => moveTo(index + 1)}
           >
-            Move down
+            {t('common.moveDown')}
           </button>
           <button
             type="button"
@@ -197,12 +198,14 @@ function WidgetMenu({
               close();
               remove.mutate(widget.id, {
                 onSuccess: (r) =>
-                  toast.show(r.status === 'ok' ? `Unpinned ${widget.title}.` : 'That didn’t work.'),
-                onError: () => toast.show('That didn’t work. Try again in a moment.'),
+                  toast.show(
+                    r.status === 'ok' ? t('home.unpinned', { title: widget.title }) : t('srv.thatDidntWork'),
+                  ),
+                onError: () => toast.show(t('services.failed')),
               });
             }}
           >
-            {thing ? 'Unpin from this page' : 'Unpin from Connections'}
+            {thing ? t('home.unpinHere') : t('home.unpinConnections')}
           </button>
         </div>
       )}

@@ -7,7 +7,6 @@
  * accounts: one card says whether it answers. Not in the mocks: Usage's own cards, rows and meters.
  */
 import {
-  GATEWAY_TEXT,
   gatewayAccountGroups,
   gatewayAccountStatus,
   gatewayPoolLine,
@@ -24,6 +23,7 @@ import { aiGatewayCopy } from '@whombat/core/text';
 import { useId } from 'react';
 import { SectionLabel } from '../../components/SectionLabel';
 import { StatusDot } from '../../components/StatusDot';
+import { GATEWAY_TEXT } from '../../i18n/clientWords';
 import { useLocaleWords } from '../../i18n/words';
 import settings from '../settings/SettingsScreen.module.css';
 import { formatPlan } from './model';

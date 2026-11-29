@@ -215,7 +215,7 @@ go that way.*
 
 ## Build notes
 
-The server's and the runner's own decisions within these are `docs/implementation/agent-gh/server-notes.md` (AGH-DS01…24:
+The server's and the runner's own decisions within these are `docs/archive/implementation/agent-gh/server-notes.md` (AGH-DS01…24:
 how gh's words are read, unknown flags, help, URLs naming the repo, `gh api` paths, the checkout branch for `pr`
 commands, the signature line, the hash, which yes counts, texts and errors, the test seam) and `runner-notes.md`
 (AGH-DR01…14: the stand-in's place and what it reads, limits, the computer's socket, long socket paths, placeholders,

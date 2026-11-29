@@ -14,7 +14,7 @@ import styles from '../settings/SettingsScreen.module.css';
 const RouterButtonLink = createLink(ButtonLink);
 
 export function TeamReportsAbout({ burrow }: { burrow: string }) {
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   const words = teamReportWords(uiLocale);
   const list = useTeamReports(burrow);
   const id = useId();
@@ -23,7 +23,7 @@ export function TeamReportsAbout({ burrow }: { burrow: string }) {
   return (
     <section className={styles.section} aria-labelledby={id} data-team-reports-about="">
       <SectionLabel as="h2" id={id}>
-        WHOMBAT TEAM
+        {t('teamReports.kicker')}
       </SectionLabel>
       <div className={styles.card}>
         <div className={styles.row}>

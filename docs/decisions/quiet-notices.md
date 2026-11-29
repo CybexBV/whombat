@@ -8,10 +8,10 @@ monitoring.” My research and two mocks; he asked for the desk's “It’s on p
 online), for it to work for every service, not UniFi only, and then: “Implement this fully”.
 
 The research catalogued every check Whombat runs today: 256, of which 117 are problems, 59 only a person can act on and
-80 are heads-ups (`docs/implementation/quiet-notices/catalogue-*.md`, one row per notice with its check, subject, nature,
+80 are heads-ups (`docs/archive/implementation/quiet-notices/catalogue-*.md`, one row per notice with its check, subject, nature,
 when Ignore lifts and noise notes). Contracts 0.122.0 (CT-1060…CT-1099), whombat-app 0.124.0 (AP-4800…AP-4899),
 migration 0136, appliance console CG-330…CG-349, hosts HS-190…HS-209. Server details are QN-S* below; the brief
-is `docs/implementation/quiet-notices/assignment.md`.
+is `docs/archive/implementation/quiet-notices/assignment.md`.
 
 Changes earlier decisions: SD-05 (the dot comes from the active lines that aren't heads-ups), FP-05/FP-09 (a week that
 runs out early is a heads-up, no “Look into it”), DK-96 (the desk asks the assistant to *look into* it, problems only),

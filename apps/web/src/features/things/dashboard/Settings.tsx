@@ -18,6 +18,8 @@ import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { Modal, ModalDescription, ModalTitle } from '../../../components/Modal';
 import { Toggle } from '../../../components/Toggle';
+import { liveT } from '../../../i18n/live';
+import { useWebI18n } from '../../../i18n/provider';
 import { PrincipalAvatar } from '../../messaging/PrincipalAvatar';
 import { Card } from '../parts';
 import things from '../Things.module.css';
@@ -71,13 +73,14 @@ function SettingRow({
   guesses: Guesses;
   onChange: () => void;
 }) {
+  const { t } = useWebI18n();
   const uid = useId();
   const labelId = `${uid}-l`;
   const helpId = `${uid}-h`;
   const valueId = `${uid}-v`;
   const on = row.toggle ? guessedOn({ id: row.id, on: row.on }, guesses.guesses) : !!row.on;
   // While a flip is on its way the words follow the switch; the page's own words come back with the next read.
-  const value = row.toggle && on !== !!row.on ? (on ? 'On' : 'Off') : row.value;
+  const value = row.toggle && on !== !!row.on ? (on ? liveT('srv.on') : liveT('srv.off')) : row.value;
   const putting = row.changed?.changeId ? ctx.puttingBack === row.changed.changeId : false;
   return (
     <li className={cx(styles.row, row.changed?.changeId && styles.rowFresh)} data-setting={row.id}>
@@ -98,14 +101,14 @@ function SettingRow({
               <button
                 type="button"
                 className={styles.putBack}
-                aria-label={`Put ${row.label} back`}
+                aria-label={liveT('srv.putLabelBack', { label: row.label })}
                 aria-busy={putting || undefined}
                 aria-disabled={putting || undefined}
                 onClick={() => {
                   if (!putting && row.changed?.changeId) ctx.putBack?.(row.changed.changeId);
                 }}
               >
-                Put it back
+                {t('things.putItBack')}
               </button>
             ) : null}
           </span>
@@ -133,7 +136,10 @@ function SettingRow({
             target="_blank"
             rel="noreferrer"
             className={styles.elsewhere}
-            aria-label={`${row.label}: change it ${row.elsewhere.label.replace(/^In /, 'in ')}`}
+            aria-label={liveT('srv.labelChangeItWhere', {
+              label: row.label,
+              where: row.elsewhere.label.replace(/^In /, 'in '),
+            })}
           >
             {row.elsewhere.label}
           </a>
@@ -259,6 +265,7 @@ export function SettingSheet({
   ctx: DashboardContext;
   onClose: () => void;
 }) {
+  const { t } = useWebI18n();
   const { words } = useTheAgent(ctx.burrow);
   const [picked, setPicked] = useState<ThingButtonValue | null>(choose.current);
   const [busy, setBusy] = useState(false);
@@ -301,7 +308,7 @@ export function SettingSheet({
                 <b>{c.label}</b>
                 {c.note ? <span className={styles.choiceNote}> · {c.note}</span> : null}
               </span>
-              {now ? <span className={styles.now}>Now</span> : null}
+              {now ? <span className={styles.now}>{liveT('srv.now')}</span> : null}
             </label>
           );
         })}
@@ -319,14 +326,14 @@ export function SettingSheet({
           disabled={busy}
           onClick={() => {
             onClose();
-            ctx.onAsk(`Help me choose ${row.label} for ${ctx.thing.name}.`);
+            ctx.onAsk(liveT('srv.helpMeChooseFor', { label: row.label, name: ctx.thing.name }));
           }}
         >
           <Icon icon={MessageCircle} size={16} />
-          Ask {words.Name} instead
+          {liveT('srv.askNameInstead', { Name: words.Name })}
         </button>
         <Button variant="secondary" onClick={close} disabled={busy}>
-          Cancel
+          {liveT('srv.cancel')}
         </Button>
         <Button
           variant="primary"
@@ -334,7 +341,7 @@ export function SettingSheet({
           disabled={!changed || busy || !ctx.buttons}
           aria-busy={busy || undefined}
         >
-          Change it
+          {t('things.changeIt')}
         </Button>
       </div>
     </Modal>

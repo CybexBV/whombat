@@ -1,7 +1,7 @@
-import { PROMPT_WORDS } from '@whombat/client';
 import type { Message } from '@whombat/core';
 import { type ReactNode, useState } from 'react';
 import { useToast } from '../../components/Toast';
+import { PROMPT_WORDS } from '../../i18n/clientWords';
 import { PromptEditor } from './PromptEditor';
 
 /**

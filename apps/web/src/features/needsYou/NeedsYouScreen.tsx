@@ -40,7 +40,7 @@ import {
   useTheAgent,
   useUpdateLooksAhead,
 } from '@whombat/client/react';
-import { type AheadNamedSource, LOOKS_AHEAD_WORDS, thingId } from '@whombat/core';
+import { type AheadNamedSource, thingId } from '@whombat/core';
 import { isBackupPasskeyHref } from '@whombat/protocol/session';
 import {
   ArrowUp,
@@ -68,6 +68,7 @@ import { DustyFigure } from '../../components/DustyFigure';
 import { Icon } from '../../components/Icon';
 import { SkeletonRows } from '../../components/ListState';
 import { useToast } from '../../components/Toast';
+import { LOOKS_AHEAD_WORDS } from '../../i18n/clientWords';
 import { useWebI18n } from '../../i18n/provider';
 import { useNeedsYouWords } from '../../i18n/words';
 import { useBackupPasskeyTap } from '../../managed/backupPasskey';

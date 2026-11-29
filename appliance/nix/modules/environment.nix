@@ -3,7 +3,7 @@
 # box picks one, absent meaning the image's default (internal/environment):
 #
 #   /etc/whombat/environments.json        {v, default, environments: {<name>: {deviceEnv, controlUrl, appUrl, …}}}
-#   /etc/whombat/environments/<name>/…     each environment's trust documents (support CA, clients and licence keys)
+#   /etc/whombat/environments/<name>/…     each environment's trust documents (support CA, clients keys)
 #   /persist/whombat/environment.json      0644 root, {v: 1, env: "prod"}: written only by root (`whombat-manager
 #                                          environment set`, which moves a box, ONE-06; the bridge release below)
 #   /run/whombat/environment/              resolved at every boot by whombat-environment.service, before the manager,
@@ -30,7 +30,6 @@ let
   docs = {
     supportCaKeys = "support-ca.pub";
     clientChannelKeys = "client-channel-keys.json";
-    licenceKeys = "licence-keys.json";
   };
   envType = types.submodule {
     options = {
@@ -76,11 +75,6 @@ let
         type = types.nullOr types.path;
         default = null;
         description = "The AI client channel's keys of this environment, for the record (the manager reads the image's).";
-      };
-      licenceKeys = mkOption {
-        type = types.nullOr types.path;
-        default = null;
-        description = "The licence key set of this environment (inert since LNK-04; kept for a rollback).";
       };
       runtime = mkOption {
         type = types.attrsOf types.str;

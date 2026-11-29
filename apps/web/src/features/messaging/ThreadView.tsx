@@ -4,8 +4,6 @@ import {
   earlierCardLine,
   earlierCardText,
   isJobResult,
-  JOB_RESULT_WORDS,
-  MOVED_CARD_WORDS,
   movedCardLink,
   ranOnSwitches,
   rootTitle,
@@ -26,7 +24,9 @@ import { Fragment, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, 
 import { IconButton } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
-import { currentLocale } from '../../i18n/provider';
+import { JOB_RESULT_WORDS, MOVED_CARD_WORDS } from '../../i18n/clientWords';
+import { liveT } from '../../i18n/live';
+import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { INBOX_WORDS } from '../../i18n/shared';
 import { CardStillContext } from '../cards/cardLook';
 import { RanOnDivider, RanOnMark, RanOnNotes, ranOnTitle } from '../chats/runtime/RanOn';
@@ -60,8 +60,8 @@ import { SCROLL_TO_END, useThreadScroll } from './useThreadScroll';
 const NO_PRINCIPALS: readonly Principal[] = [];
 
 /** The thread pane's expand button (lucide Maximize2) and, in focus mode, its collapse button (Minimize2). */
-export const THREAD_EXPAND_LABEL = 'Open thread full width';
-export const THREAD_COLLAPSE_LABEL = 'Show thread beside the conversation';
+export const threadExpandLabel = () => liveT('messages.threadExpand');
+export const threadCollapseLabel = () => liveT('messages.threadCollapse');
 
 /** “Back to #general”, “Back to Banjo”, “Back to feat/invoice-pdf”: where the thread lives (its `where`). */
 /**
@@ -361,6 +361,7 @@ export function ThreadView({
   newFrom = null,
   rootCard = false,
 }: ThreadViewProps) {
+  const { t } = useWebI18n();
   const focus = layout === 'focus';
   const replies = Math.max(messages[0]?.replyCount ?? 0, messages.length - 1);
   const listRef = useRef<HTMLDivElement>(null);
@@ -515,7 +516,7 @@ export function ThreadView({
     >
       {drop.dragging && (
         <div className={roomStyles.dropZone} aria-hidden="true">
-          <p>Drop files to attach them</p>
+          <p>{t('common.dropToAttach')}</p>
         </div>
       )}
       {header ??
@@ -571,14 +572,14 @@ export function ThreadView({
               {/* One button that swaps its icon and label, so keyboard focus stays on it across the switch. */}
               {onFocusChange && collapsible && (
                 <IconButton
-                  label={focus ? THREAD_COLLAPSE_LABEL : THREAD_EXPAND_LABEL}
+                  label={focus ? threadCollapseLabel() : threadExpandLabel()}
                   onClick={() => onFocusChange(!focus)}
                   data-thread-expand=""
                 >
                   <Icon name={focus ? 'collapse' : 'expand'} size={16} />
                 </IconButton>
               )}
-              <IconButton label="Close thread" onClick={onClose}>
+              <IconButton label={t('chat.closeThread')} onClick={onClose}>
                 <Icon name="close" size={16} />
               </IconButton>
             </div>

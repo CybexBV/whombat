@@ -16,6 +16,7 @@ import type { ConnectorProvider, GoogleUserType, ReauthReason } from '@whombat/c
 import { and, eq } from 'drizzle-orm';
 import { outsideCommandScope } from '../commit/scope';
 import { connections } from '../db/schema/index';
+import { dbWrite } from '../db/writes';
 import type { Services } from '../services';
 import { googleAppCredentials } from './app';
 import { openConnectionToken, sealConnectionToken } from './crypto';
@@ -111,7 +112,9 @@ export class StoredConnectionTokens implements ConnectionTokens {
   private async touch(row: ConnectionRow): Promise<void> {
     const now = this.services.clock();
     if (row.lastUsedAt && now.getTime() - row.lastUsedAt.getTime() < TOUCH_EVERY_MS) return;
-    await this.services.db.update(connections).set({ lastUsedAt: now }).where(eq(connections.id, row.id));
+    await dbWrite(this.services.db, (w) =>
+      w.update(connections).set({ lastUsedAt: now }).where(eq(connections.id, row.id)),
+    );
   }
 
   /**

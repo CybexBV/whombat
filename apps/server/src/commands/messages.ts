@@ -20,7 +20,7 @@ import { defineCommand } from '../commit/types';
 import type { Tx } from '../db/client';
 import { messages, reactions, readStates } from '../db/schema/index';
 import { enqueueInSession } from '../domain/dispatch';
-import { postMessage, publishUnread, unreadKey, wouldWakeAgent } from '../domain/messages';
+import { postMessage, publishUnread, unreadKey } from '../domain/messages';
 import { dropSvgCopies } from '../domain/svg-copies';
 import { attachScheduleCard, joinRepeatedPost, postingTurn, waitingScheduleCard } from '../domain/turn-post';
 import { claimAttachments, linkAttachments, svgFileTexts } from '../files/commands';
@@ -83,14 +83,6 @@ export const sendMessage = defineCommand({
         );
       if (existing) return { id: existing.id, dispatches: [] };
     }
-    // A lapsed licence (LC-10): a person's message to or mentioning an agent would start a new agent turn, so it is
-    // refused and not posted. Messages without an agent, and agents' own replies in a running turn, go through.
-    if (
-      ctx.services.licence.lapsed &&
-      ctx.actor.kind === 'person' &&
-      (await wouldWakeAgent(ctx, conversation, input.text))
-    )
-      ctx.services.licence.assertNotLapsed();
     // The new thread's choice of what answers, checked before anything is posted (chat-runtime-server.md CR-S06).
     const choice = await firstMessageChoice(ctx, conversation, input);
     // Ready uploads of the sender for this conversation, on no message yet (docs/decisions/bp-attachments.md).
@@ -169,8 +161,6 @@ export async function sendInThread(
  */
 export const requestMore = defineCommand({
   name: 'request_more',
-  // “More detail” wakes the agent: a new agent turn (LC-10).
-  licence: 'agentTurn',
   schema: z.object({ messageId: MessageId }),
   async apply(tx, ctx, input) {
     const row = await loadMessageRow(tx, input.messageId);

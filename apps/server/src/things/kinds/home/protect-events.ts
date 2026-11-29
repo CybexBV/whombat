@@ -27,6 +27,7 @@ import { onConnectionLifecycle } from '../../../connections/lifecycle';
 import type { CatalogConnectionRow } from '../../../connections/types';
 import type { Db } from '../../../db/client';
 import { type ConnectionEventPayload, catalogConnections, connectionEvents } from '../../../db/schema/index';
+import { dbWrite } from '../../../db/writes';
 import { outboundConnectOptions } from '../../../lib/outbound';
 import type { Services } from '../../../services';
 import { dateOf, list, rec, str } from '../../words';
@@ -107,15 +108,19 @@ export async function recordDetection(
     title: title.slice(0, 120),
     payload,
   };
-  await db
-    .insert(connectionEvents)
-    .values(row)
-    .onConflictDoUpdate({
-      target: [connectionEvents.connectionId, connectionEvents.eventId],
-      // An update without what it saw keeps what the add said.
-      set:
-        d.detected.length || d.end ? { at: row.at, kind: row.kind, payload } : { at: row.at, kind: row.kind },
-    });
+  await dbWrite(db, (w) =>
+    w
+      .insert(connectionEvents)
+      .values(row)
+      .onConflictDoUpdate({
+        target: [connectionEvents.connectionId, connectionEvents.eventId],
+        // An update without what it saw keeps what the add said.
+        set:
+          d.detected.length || d.end
+            ? { at: row.at, kind: row.kind, payload }
+            : { at: row.at, kind: row.kind },
+      }),
+  );
 }
 
 /** What a page shows of the kept events. */
@@ -191,10 +196,12 @@ export async function eventDays(
 
 /** Removes events older than 14 days; answers how many went. */
 export async function pruneConnectionEvents(db: Db, now: Date): Promise<number> {
-  const gone = await db
-    .delete(connectionEvents)
-    .where(lt(connectionEvents.at, new Date(now.getTime() - EVENTS_KEEP_MS)))
-    .returning({ id: connectionEvents.eventId });
+  const gone = await dbWrite(db, (w) =>
+    w
+      .delete(connectionEvents)
+      .where(lt(connectionEvents.at, new Date(now.getTime() - EVENTS_KEEP_MS)))
+      .returning({ id: connectionEvents.eventId }),
+  );
   return gone.length;
 }
 

@@ -1,10 +1,11 @@
-import { CONNECT_FORM_TEXT, cardOAuthStartBody } from '@whombat/client/connections';
+import { cardOAuthStartBody } from '@whombat/client/connections';
 import { holdGoogleConnect, licenceRefusalText } from '@whombat/client/managed';
 import { useConnectionWrite } from '@whombat/client/react';
 import { api } from '@whombat/core/contracts';
 import type { GuideConnectOAuth } from '@whombat/core/domain';
 import { useState } from 'react';
 import { useManaged } from '../../app/providers';
+import { CONNECT_FORM_TEXT } from '../../i18n/clientWords';
 import { useWebI18n } from '../../i18n/provider';
 import { connectProblem } from '../connectors/catalog';
 

@@ -2,7 +2,7 @@
 
 Items 10 (offboarding people, retiring agents) and 12 (notifications people control: server rules, levels, DND and
 quiet hours, `@channel` / `@here`, thread replies, direct messages, email, VAPID keys in the CLI) of
-`docs/implementation/essentials/assignment.md`, on contracts 0.26.0 (CT-175…CT-177, CT-182). Migration
+`docs/archive/implementation/essentials/assignment.md`, on contracts 0.26.0 (CT-175…CT-177, CT-182). Migration
 `0053_people_notify`.
 
 | # | Decision | Why |

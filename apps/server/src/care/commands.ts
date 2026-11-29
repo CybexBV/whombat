@@ -85,8 +85,6 @@ const CareStepRowSchema = z.custom<LookPlanStepRow>(
 
 export const startCare = defineCommand({
   name: 'care.start',
-  // A new turn: a lapsed appliance refuses it up front (LC-10).
-  licence: 'agentTurn',
   schema: z.object({
     server: z.object({ id: ServerId, name: z.string().min(1).max(120), self: z.boolean() }),
     /** The server's key as the desk and Home name it (`server:pve-01`). */

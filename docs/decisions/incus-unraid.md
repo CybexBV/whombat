@@ -6,7 +6,7 @@ unRAID.” The Titan (`thetitan`, 10.100.0.7) is his workstation and the Incus h
 45 Docker containers. BlackBox (10.100.0.40) is his unRAID 7.3.1 server (array with one data disk and three ZFS pools
 `apps`, `data`, `storage`; Plex, the *arr apps, Immich; the PBS VM). After the Proxmox build (PX-01…PX-11) the agent
 already watched both, but Incus stopped at settings, create, copy and delete, and unRAID was watch-only (no array,
-parity, pools, shares, plugins or Docker templates). The build brief is `docs/implementation/incus-unraid/assignment.md`.
+parity, pools, shares, plugins or Docker templates). The build brief is `docs/archive/implementation/incus-unraid/assignment.md`.
 
 | # | Decision | Why |
 |---|---|---|

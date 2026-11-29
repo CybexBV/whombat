@@ -1,13 +1,9 @@
-import {
-  FEEDBACK_OUTCOME_LABELS,
-  type ReportCard as ReportCardData,
-  reportCardLabel,
-  reportCardState,
-} from '@whombat/core/domain';
+import { type ReportCard as ReportCardData, reportCardLabel, reportCardState } from '@whombat/core/domain';
 import { formatRecent, plural } from '@whombat/core/text';
 import { type ReactNode, useId } from 'react';
 import { cx } from '../../components/cx';
-import { currentLocale } from '../../i18n/provider';
+import { FEEDBACK_OUTCOME_LABELS } from '../../i18n/clientWords';
+import { currentLocale, useWebI18n } from '../../i18n/provider';
 import styles from './Card.module.css';
 import report from './ReportCard.module.css';
 
@@ -46,6 +42,7 @@ export function ReportCard({
   onToggleDetails,
   details,
 }: ReportCardProps) {
+  const { t } = useWebI18n();
   const regionId = useId();
   const label = reportCardLabel(card);
   const state = reportCardState(card);
@@ -64,7 +61,7 @@ export function ReportCard({
         </span>
       </div>
       {card.contentRemoved ? (
-        <p className={report.removed}>Content removed</p>
+        <p className={report.removed}>{t('cards.contentRemoved')}</p>
       ) : (
         <p className={report.summary}>{card.summary}</p>
       )}
@@ -91,7 +88,7 @@ export function ReportCard({
             aria-controls={expanded ? regionId : undefined}
             onClick={onToggleDetails}
           >
-            {expanded ? 'Hide details' : 'Details'}
+            {expanded ? t('cards.hideDetails') : t('srv.details')}
           </button>
         )}
       </div>

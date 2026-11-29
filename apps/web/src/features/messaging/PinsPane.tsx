@@ -47,7 +47,7 @@ export const PINS_SEARCH = {
  * when it is loaded, otherwise (older history, or a thread reply) opened in the thread pane.
  */
 export function PinsPane({ burrow, onClose }: { burrow: string; onClose: () => void }) {
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   const conversation = useCurrentConversation(burrow);
   const { lookup, timeZone } = useBurrowContext(burrow);
   const now = useNow(60_000);
@@ -76,22 +76,19 @@ export function PinsPane({ burrow, onClose }: { burrow: string; onClose: () => v
           <h2 className={styles.title}>Pinned</h2>
           {conversation && <span className={styles.context}>{conversation.title}</span>}
         </div>
-        <IconButton label="Close pinned messages" onClick={onClose}>
+        <IconButton label={t('chat.closePins')} onClick={onClose}>
           <Icon name="close" size={16} />
         </IconButton>
       </div>
       <div className={styles.body}>
         {error && !data ? (
-          <ErrorNote
-            message="Couldn’t load the pinned messages. Try again in a moment."
-            onRetry={() => void refetch()}
-          />
+          <ErrorNote message={t('messages.pinsFailed')} onRetry={() => void refetch()} />
         ) : !data ? (
           <SkeletonRows count={3} avatarSize={28} lines={2} />
         ) : pins.length === 0 ? (
-          <EmptyNote>Nothing is pinned here yet. Pin a message from its menu to keep it at hand.</EmptyNote>
+          <EmptyNote>{t('messages.noPins')}</EmptyNote>
         ) : (
-          <section className={styles.section} aria-label="Pinned messages">
+          <section className={styles.section} aria-label={t('common.pinnedMessages')}>
             <SectionLabel as="h3">{`PINNED · ${pins.length}`}</SectionLabel>
             <ul className={styles.list}>
               {pins.map((m) => {
@@ -116,7 +113,7 @@ export function PinsPane({ burrow, onClose }: { burrow: string; onClose: () => v
                             (m.attachments.length
                               ? m.attachments.map((a) => a.name).join(', ')
                               : m.card
-                                ? 'A card'
+                                ? t('messages.aCard')
                                 : '')}
                         </span>
                         {m.pinnedAt && (

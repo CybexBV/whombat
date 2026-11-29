@@ -6,7 +6,7 @@ import { describeAction } from '../keys/actions.js';
 import { ConnectionCallAction } from './approval.js';
 import { conversationLink } from './conversation.js';
 import { DeviceAction, DeviceReading } from './devices.js';
-import { HostServerDetail } from './hosts.js';
+import { HostServerDetail } from './hosts-settings.js';
 import { ConversationLink, LinkRef, linkPath } from './links.js';
 
 const HOST_INFO = {

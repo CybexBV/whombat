@@ -15,7 +15,8 @@ import {
 } from '@whombat/client/hosts';
 import type { HostBackupVolume, HostGuest } from '@whombat/core/domain';
 import { useState } from 'react';
-import { currentLocale } from '../../../i18n/provider';
+import { liveT } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { Check, FormDialog, SelectField, TextField } from '../manage/fields';
 import { useLibvirtChoices, useLibvirtManage } from './useLibvirt';
 
@@ -52,13 +53,12 @@ export function LvBackupNowDialog({
   const stopped = guest.state === 'stopped';
   return (
     <FormDialog
-      title={`Back up ${guest.name} now`}
-      description={`${
-        stopped
-          ? 'It’s switched off, so its disks are copied as they are.'
-          : 'libvirt backs it up while it keeps running: the backup holds one moment in time.'
-      } It goes to ${backupsDir ? `${backupsDir}/${guest.name}` : 'the backups folder'} with its settings. You can leave this page.`}
-      action={busy ? 'Starting…' : 'Back up now'}
+      title={liveT('srv.backUpNameNow', { name: guest.name })}
+      description={liveT('srv.valueItGoesToValue2With', {
+        value: stopped ? liveT('srv.itsSwitchedOffSoItsDisks') : liveT('srv.libvirtBacksItUpWhileIt'),
+        value2: backupsDir ? `${backupsDir}/${guest.name}` : liveT('srv.theBackupsFolder'),
+      })}
+      action={busy ? liveT('srv.starting') : liveT('srv.backUpNow')}
       busy={busy}
       error={error}
       onClose={onClose}
@@ -76,7 +76,7 @@ export function LvBackupNowDialog({
         })()
       }
     >
-      <Check label="Compress it (smaller, takes longer)" checked={compress} onChange={setCompress} />
+      <Check label={liveT('srv.compressItSmallerTakesLonger')} checked={compress} onChange={setCompress} />
     </FormDialog>
   );
 }
@@ -99,6 +99,7 @@ export function LvRestoreDialog({
   timeZone?: string;
   onClose: () => void;
 }) {
+  const { t } = useWebI18n();
   const choices = useLibvirtChoices(burrow, serverId);
   const source = (backup.guest ?? '').replace(/^libvirt:/, '');
   const [name, setName] = useState(() => restoredName(source || 'vm', taken));
@@ -108,12 +109,12 @@ export function LvRestoreDialog({
   const [fields, setFields] = useState<Record<string, string>>({});
   const { send, busy } = useLibvirtManage(burrow, serverId);
   const when = lvBackupWhen(backup, timeZone);
-  const bad = libvirtNameError(name, taken);
+  const bad = libvirtNameError(name, taken, undefined, currentLocale());
   return (
     <FormDialog
-      title={`Restore the backup of ${when}`}
-      description={`A new VM is made from ${source}’s backup, with a new UUID and new MAC addresses, so it can run next to ${source}. ${source} stays as it is.`}
-      action={busy ? 'Starting…' : 'Restore as a new VM'}
+      title={liveT('srv.restoreTheBackupOfWhen', { when })}
+      description={liveT('srv.aNewVMIsMadeFrom', { source, source2: source, source3: source })}
+      action={busy ? liveT('srv.starting') : liveT('srv.restoreAsANewVM')}
       busy={busy}
       disabled={!!bad}
       error={error}
@@ -132,7 +133,7 @@ export function LvRestoreDialog({
               ...(start ? { start: true } : {}),
             },
             name: source,
-            what: `Restore of ${source} as ${name.trim()}`,
+            what: liveT('srv.restoreOfNameAs', { name: source, newName: name.trim() }),
           });
           if (out.ok) onClose();
           else {
@@ -143,7 +144,7 @@ export function LvRestoreDialog({
       }
     >
       <TextField
-        label="New VM’s name"
+        label={t('lv.newVmName')}
         mono
         value={name}
         autoFocus
@@ -151,19 +152,19 @@ export function LvRestoreDialog({
         onChange={(e) => setName(e.target.value)}
       />
       <SelectField
-        label="Its disks on"
+        label={t('lv.disksOn')}
         options={[
-          { value: '', label: 'As in the backup' },
+          { value: '', label: t('incus.asInBackup') },
           ...(choices?.storages ?? []).map((s) => ({
             value: s.id,
-            label: `${storageWord(s.id)}${s.availBytes != null ? ` · ${formatBytesBinary(s.availBytes)} free` : ''}`,
+            label: `${storageWord(s.id, currentLocale())}${s.availBytes != null ? liveT('srv.sizeFree', { size: formatBytesBinary(s.availBytes) }) : ''}`,
           })),
         ]}
         value={storage}
         error={fields.storage}
         onChange={(e) => setStorage(e.target.value)}
       />
-      <Check label="Start it after the restore" checked={start} onChange={setStart} />
+      <Check label={t('guestDialogs.startAfterRestore')} checked={start} onChange={setStart} />
     </FormDialog>
   );
 }
@@ -189,9 +190,11 @@ export function LvDeleteBackupDialog({
   const vm = (backup.guest ?? '').replace(/^libvirt:/, '');
   return (
     <FormDialog
-      title={`Delete ${vm}’s backup of ${when}?`}
-      description={`It’s removed from ${backupsDir ? `${backupsDir}/${vm}` : 'the backups folder'} for good.`}
-      action={busy ? 'Deleting…' : 'Delete backup'}
+      title={liveT('srv.deleteVmSBackupOfWhen', { vm, when })}
+      description={liveT('srv.itsRemovedFromValueForGood', {
+        value: backupsDir ? `${backupsDir}/${vm}` : liveT('srv.theBackupsFolder'),
+      })}
+      action={busy ? liveT('srv.deleting') : liveT('srv.deleteBackup')}
       serious
       busy={busy}
       error={error}
@@ -203,8 +206,8 @@ export function LvDeleteBackupDialog({
             op: 'backup.delete',
             params: { guest: backup.guest ?? '', volume: backup.volume },
             confirm: true,
-            name: 'the backup',
-            done: `Deleted ${vm}’s backup of ${when}.`,
+            name: liveT('srv.theBackup'),
+            done: liveT('srv.deletedVmsBackupOf', { vm, when }),
           });
           if (out.ok) onClose();
           else setError(out.message);
@@ -219,7 +222,7 @@ export function LvDeleteBackupDialog({
 /** The shared name check (`libvirtNameError`), quiet while the field is empty or still says `own`. */
 const nameCheck = (name: string, taken: readonly string[], own?: string) => {
   const n = name.trim();
-  return !n || n === own ? null : libvirtNameError(n, taken);
+  return !n || n === own ? null : libvirtNameError(n, taken, undefined, currentLocale());
 };
 
 export function LvCloneDialog({
@@ -229,6 +232,7 @@ export function LvCloneDialog({
   taken,
   onClose,
 }: Base & { taken: readonly string[] }) {
+  const { t } = useWebI18n();
   const choices = useLibvirtChoices(burrow, serverId);
   const [name, setName] = useState(`${guest.name}-copy`);
   const [storage, setStorage] = useState('');
@@ -239,17 +243,12 @@ export function LvCloneDialog({
   const bad = nameCheck(name, taken);
   return (
     <FormDialog
-      title={`Clone ${guest.name}`}
-      description="A full copy with its own disks, a new UUID and new MAC addresses. The copy starts switched off."
-      action={busy ? 'Starting…' : 'Clone'}
+      title={liveT('srv.cloneName', { name: guest.name })}
+      description={liveT('srv.aFullCopyWithItsOwn')}
+      action={busy ? liveT('srv.starting') : liveT('srv.clone')}
       busy={busy}
       disabled={running || !name.trim() || !!bad}
-      error={
-        error ??
-        (running
-          ? `Shut ${guest.name} down first: libvirt copies a VM’s disks only while it’s stopped.`
-          : null)
-      }
+      error={error ?? (running ? liveT('srv.shutNameDownFirstLibvirtCopies', { name: guest.name }) : null)}
       onClose={onClose}
       onSubmit={() =>
         void (async () => {
@@ -270,7 +269,7 @@ export function LvCloneDialog({
       }
     >
       <TextField
-        label="Name"
+        label={liveT('srv.name')}
         mono
         value={name}
         autoFocus
@@ -279,12 +278,12 @@ export function LvCloneDialog({
         onChange={(e) => setName(e.target.value)}
       />
       <SelectField
-        label="Its disks on"
+        label={t('lv.disksOn')}
         options={[
-          { value: '', label: 'Same as the original' },
+          { value: '', label: t('incus.sameAsOriginal') },
           ...(choices?.storages ?? []).map((s) => ({
             value: s.id,
-            label: `${storageWord(s.id)}${s.availBytes != null ? ` · ${formatBytesBinary(s.availBytes)} free` : ''}`,
+            label: `${storageWord(s.id, currentLocale())}${s.availBytes != null ? liveT('srv.sizeFree', { size: formatBytesBinary(s.availBytes) }) : ''}`,
           })),
         ]}
         value={storage}
@@ -304,6 +303,7 @@ export function LvRenameDialog({
   onClose,
   onRenamed,
 }: Base & { taken: readonly string[]; onRenamed: (newId: string) => void }) {
+  const { t } = useWebI18n();
   const [name, setName] = useState(guest.name);
   const [error, setError] = useState<string | null>(null);
   const [fields, setFields] = useState<Record<string, string>>({});
@@ -312,15 +312,12 @@ export function LvRenameDialog({
   const bad = nameCheck(name, taken, guest.name);
   return (
     <FormDialog
-      title={`Rename ${guest.name}`}
-      description="Its disks, backups and snapshots stay with it."
-      action={busy ? 'Renaming…' : 'Rename'}
+      title={liveT('srv.renameName', { name: guest.name })}
+      description={liveT('srv.itsDisksBackupsAndSnapshotsStay')}
+      action={busy ? liveT('srv.renaming') : liveT('srv.rename')}
       busy={busy}
       disabled={running || !name.trim() || name.trim() === guest.name || !!bad}
-      error={
-        error ??
-        (running ? `Shut ${guest.name} down first: libvirt renames a VM only while it’s stopped.` : null)
-      }
+      error={error ?? (running ? liveT('srv.shutNameDownFirstLibvirtRenames', { name: guest.name }) : null)}
       onClose={onClose}
       onSubmit={() =>
         void (async () => {
@@ -345,7 +342,7 @@ export function LvRenameDialog({
       }
     >
       <TextField
-        label="New name"
+        label={t('lv.newName')}
         mono
         value={name}
         autoFocus
@@ -365,6 +362,7 @@ export function LvDeleteDialog({
   onClose,
   onStarted,
 }: Base & { disks: readonly string[]; onStarted?: Started }) {
+  const { t } = useWebI18n();
   const [typed, setTyped] = useState('');
   const [purge, setPurge] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -372,13 +370,19 @@ export function LvDeleteDialog({
   const running = guest.state !== 'stopped';
   return (
     <FormDialog
-      title={`Delete ${guest.name}?`}
-      description={`${guest.name} is removed from ${serverId}${purge ? ` with its disks${disks.length ? ` (${disks.join(', ')})` : ''} and its UEFI settings` : '; its disks stay where they are'}. Its backups stay.`}
-      action={busy ? 'Deleting…' : `Delete ${guest.name}`}
+      title={liveT('srv.deleteName', { name: guest.name })}
+      description={liveT('srv.nameIsRemovedFromServerIdValue', {
+        name: guest.name,
+        serverId,
+        value: purge
+          ? liveT('srv.withItsDisksValueAndIts', { value: disks.length ? ` (${disks.join(', ')})` : '' })
+          : liveT('srv.itsDisksStayWhereTheyAre'),
+      })}
+      action={busy ? liveT('srv.deleting') : liveT('srv.deleteName2', { name: guest.name })}
       serious
       busy={busy}
       disabled={typed.trim() !== guest.name || running}
-      error={error ?? (running ? `${guest.name} is running: shut it down first.` : null)}
+      error={error ?? (running ? liveT('srv.nameRunningShutDownFirst', { name: guest.name }) : null)}
       onClose={onClose}
       onSubmit={() =>
         void (async () => {
@@ -399,19 +403,14 @@ export function LvDeleteDialog({
       }
     >
       <TextField
-        label={`Type ${guest.name} to confirm`}
+        label={liveT('srv.typeNameToConfirm', { name: guest.name })}
         mono
         value={typed}
         autoFocus
         disabled={running}
         onChange={(e) => setTyped(e.target.value)}
       />
-      <Check
-        label="Also delete its disks and UEFI settings"
-        checked={purge}
-        disabled={running}
-        onChange={setPurge}
-      />
+      <Check label={t('lv.alsoDeleteDisks')} checked={purge} disabled={running} onChange={setPurge} />
     </FormDialog>
   );
 }

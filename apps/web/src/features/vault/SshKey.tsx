@@ -8,19 +8,14 @@
 import { vaultProblemOf } from '@whombat/client';
 import { useVaultWrite } from '@whombat/client/react';
 import { api } from '@whombat/core/contracts';
-import {
-  VAULT_SSH_COPY,
-  VAULT_SSH_KEY_TYPE_LABELS,
-  type VaultEntryDetail,
-  vaultSecretLine,
-  vaultSshAuthorizedKeysLine,
-} from '@whombat/core/vault';
+import { type VaultEntryDetail, vaultSecretLine, vaultSshAuthorizedKeysLine } from '@whombat/core/vault';
 import { type FormEvent, useState } from 'react';
 import { Button } from '../../components/Button';
 import { CopyButton } from '../../components/CopyButton';
 import { Modal, ModalClose, ModalTitle } from '../../components/Modal';
 import { SectionLabel } from '../../components/SectionLabel';
 import { useToast } from '../../components/Toast';
+import { VAULT_SSH_COPY, VAULT_SSH_KEY_TYPE_LABELS } from '../../i18n/clientWords';
 import { currentLocale } from '../../i18n/provider';
 import { ConfirmDialog } from '../conversations/ConfirmDialog';
 import { useBurrowViewer } from '../runs/useBurrowViewer';

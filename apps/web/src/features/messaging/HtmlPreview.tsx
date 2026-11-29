@@ -6,6 +6,8 @@ import mermaidUrl from 'mermaid/dist/mermaid.min.js?url';
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { liveT } from '../../i18n/live';
+import { useWebI18n } from '../../i18n/provider';
 import { saveBlob } from '../../lib/saveBlob';
 import { CodeBlock } from './CodeBlock';
 import styles from './HtmlPreview.module.css';
@@ -165,6 +167,7 @@ function PreviewCard({
   minHeight,
   pageCss,
 }: PreviewProps) {
+  const { t } = useWebI18n();
   const [showSource, setShowSource] = useState(false);
   const [full, setFull] = useState(false);
   const frameTitle = kind === 'html' ? `Page preview: ${title}` : `Diagram: ${title}`;
@@ -184,10 +187,10 @@ function PreviewCard({
           {meta && <span className={styles.meta}>{meta}</span>}
         </span>
         <span className={styles.actions}>
-          <ActionButton icon={Maximize2} label="Open full screen" onClick={() => setFull(true)} />
+          <ActionButton icon={Maximize2} label={t('messages.openFullScreen')} onClick={() => setFull(true)} />
           <ActionButton
             icon={Code2}
-            label="View source"
+            label={t('messages.viewSource')}
             pressed={showSource}
             onClick={() => setShowSource((s) => !s)}
           />
@@ -211,7 +214,7 @@ function PreviewCard({
                 <Dialog.Close asChild>
                   <button type="button" className={styles.action}>
                     <Icon icon={Minimize2} size={14} />
-                    <span className={styles.actionLabel}>Close full screen</span>
+                    <span className={styles.actionLabel}>{t('messages.closeFullScreen')}</span>
                   </button>
                 </Dialog.Close>
               </span>
@@ -243,8 +246,8 @@ export function HtmlPreviewCard({
   return (
     <PreviewCard
       kind="html"
-      title={title ?? fallbackTitle ?? 'HTML page'}
-      meta={meta ?? (title ? 'HTML page' : undefined)}
+      title={title ?? fallbackTitle ?? liveT('messages.htmlPage')}
+      meta={meta ?? (title ? liveT('messages.htmlPage') : undefined)}
       source={html}
       lang="html"
       frameHtml={html}

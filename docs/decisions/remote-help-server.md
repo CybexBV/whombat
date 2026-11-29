@@ -1,7 +1,7 @@
 # Remote help in the runtime (2026-10-21)
 
 Server side of remote help (`docs/decisions/remote-help.md` RH-01…RH-13; build brief
-`docs/implementation/remote-help/assignment.md` §3 S). Code: `apps/server/src/managed/remote-help*.ts`,
+`docs/archive/implementation/remote-help/assignment.md` §3 S). Code: `apps/server/src/managed/remote-help*.ts`,
 `fake-support.ts`, `desk/remote-help.ts`, the step-up in `managed/passkeys.ts`, migration 0134.
 
 | # | Decision | Why |

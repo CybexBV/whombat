@@ -47,6 +47,7 @@ import { DustyMoment } from '../../components/DustyFigure';
 import { Icon } from '../../components/Icon';
 import { EmptyNote, ErrorNote, SkeletonRows } from '../../components/ListState';
 import { useToast } from '../../components/Toast';
+import { liveT } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import { SEARCH_WORDS } from '../../i18n/shared';
 import { useLocaleWords } from '../../i18n/words';
@@ -510,10 +511,7 @@ export function SearchScreen({ burrow, q, type, filters: asked = {}, onChange }:
                     <EmptyNote>{SEARCH_WORDS.noChats(typed)}</EmptyNote>
                   )}
                   {moreFailed && (
-                    <ErrorNote
-                      message="Couldn’t load more results. Try again in a moment."
-                      onRetry={pages.retryMore}
-                    />
+                    <ErrorNote message={liveT('searchScreen.moreFailed')} onRetry={pages.retryMore} />
                   )}
                   {hasMore && !moreFailed && !chatsLoading && (
                     <Button
@@ -523,7 +521,7 @@ export function SearchScreen({ burrow, q, type, filters: asked = {}, onChange }:
                       disabled={loadingMore}
                       onClick={pages.loadMore}
                     >
-                      {loadingMore ? 'Loading…' : 'Load more'}
+                      {loadingMore ? liveT('common.loading') : liveT('deploys.loadMore')}
                     </Button>
                   )}
                 </section>
@@ -628,6 +626,7 @@ interface SearchRefineProps {
  * dates, and “Clear filters”. Native selects in the chips' pill frame; a set filter gets the ink border.
  */
 function SearchRefine({ burrow, filters, principals, timeZone, onChange }: SearchRefineProps) {
+  const { t } = useWebI18n();
   const ids = useId();
   const today = todayIn(timeZone);
   const preset = presetOf(filters, today);
@@ -647,7 +646,7 @@ function SearchRefine({ burrow, filters, principals, timeZone, onChange }: Searc
           value={filters.from ?? ''}
           onChange={(event) => onChange({ from: event.target.value || undefined })}
         >
-          <option value="">From anyone</option>
+          <option value="">{t('search.fromAnyone')}</option>
           {from.map((o) => (
             <option key={o.value} value={o.value}>
               From {o.label}
@@ -729,7 +728,7 @@ function SearchRefine({ burrow, filters, principals, timeZone, onChange }: Searc
             onChange({ from: undefined, in: undefined, after: undefined, before: undefined });
           }}
         >
-          Clear filters
+          {t('search.clearFilters')}
         </Button>
       )}
     </div>

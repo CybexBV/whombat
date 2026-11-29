@@ -10,6 +10,7 @@ import { thingSeriesToken } from '@whombat/client';
 import { formatTick, formatTooltipTime } from '@whombat/client/hosts';
 import type { HostSeriesRange, ThingPagePanel, ThingSeriesColor } from '@whombat/core';
 import { toDate } from '@whombat/core/text';
+import { liveT } from '../../../i18n/live';
 import { currentLocale } from '../../../i18n/provider';
 
 export type ChartPanel = Extract<ThingPagePanel, { kind: 'chart' }>;
@@ -187,7 +188,7 @@ export function roundTimeTicks(
   // Too many words: every second or third.
   const keep = Math.ceil(out.length / 6);
   const ticks = out.filter((_, k) => k % keep === 0);
-  ticks.push({ index: n - 1, label: 'Now' });
+  ticks.push({ index: n - 1, label: liveT('srv.now') });
   return ticks;
 }
 

@@ -19,6 +19,7 @@ import type {
   FeedbackSeverity,
 } from '@whombat/core/domain';
 import { plural } from '@whombat/core/text';
+import { liveT, liveText } from '../../i18n/live';
 import { currentLocale } from '../../i18n/provider';
 
 export const FEEDBACK_TEXT = {
@@ -106,7 +107,9 @@ export const FEEDBACK_TEXT = {
   reporterSignInOff: 'Off',
   pagesBefore: 'Pages before reporting',
   emailVerified: 'Email verified',
-  emailVerifiedLabel: 'Email verified: the visitor signed in with this address',
+  get emailVerifiedLabel() {
+    return liveT('feedbackText.emailVerifiedLabel');
+  },
   notFound: 'This integration no longer exists.',
   loadOneFailed: 'Couldn’t load this integration. Try again in a moment.',
 } as const;
@@ -353,13 +356,13 @@ export interface FeedbackChatWords {
 }
 
 /** Every site's reports come to Feedback (Whombat chat-channel.md CHT-03; app chat-channel.md AP-2410). */
-const CHAT_WORDS: FeedbackChatWords = {
-  label: 'REPORTS GO TO',
-  yours: 'Feedback',
-  inSentence: 'Feedback',
-  hint: 'Each report becomes a thread there.',
-  open: 'Open Feedback',
-};
+const CHAT_WORDS: FeedbackChatWords = liveText({
+  label: 'feedback.chat.label',
+  yours: 'feedback.chat.yours',
+  inSentence: 'feedback.chat.yours',
+  hint: 'feedback.chat.hint',
+  open: 'feedback.chat.open',
+});
 
 export function feedbackWords(agent: string): FeedbackWords {
   const a = agent;

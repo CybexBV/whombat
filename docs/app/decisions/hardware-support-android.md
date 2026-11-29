@@ -3,7 +3,7 @@
 John, 2026-10-20: “I installed a whombat appliance and the mic is not working, also WiFi is not working by default. Is
 there a way to implement better hardware support, including WiFi? … we should support other devices as well.” The
 product decisions are Whombat's `docs/decisions/hardware-support.md` (HD-01…HD-11); this is stream M of
-`docs/implementation/hardware-support/assignment.md` there: on the phone, This Whombat's NETWORK card with the Wi-Fi
+`docs/archive/implementation/hardware-support/assignment.md` there: on the phone, This Whombat's NETWORK card with the Wi-Fi
 sheet and About's HARDWARE card with Share report. The shared models, every word and the fake machines are the web
 stream's (`hardware-support-web.md`, AP-3200…AP-3221: `@whombat/client` `host/network.ts`, `host/hardware.ts`,
 `@whombat/client/host/fake`), on contracts 0.102.0. No mockup: This Whombat's own cards and sheets (SCREEN, DIAGNOSTICS).

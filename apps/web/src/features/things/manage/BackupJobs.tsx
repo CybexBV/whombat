@@ -28,7 +28,8 @@ import { Button } from '../../../components/Button';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { SegmentedControl } from '../../../components/SegmentedControl';
-import { currentLocale } from '../../../i18n/provider';
+import { liveT, liveText } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { GuestKindIcon } from '../GuestName';
 import { Card, Empty, ErrorLine, StateCell } from '../parts';
 import styles from '../Things.module.css';
@@ -67,6 +68,7 @@ export function BackupJobsCard({
   detail: HostServerDetail;
   timeZone?: string;
 }) {
+  const { t } = useWebI18n();
   const q = useBackupJobs(burrow, serverId, true);
   const { send, busy } = useManage(burrow, serverId);
   const menu = useRowMenu();
@@ -84,14 +86,14 @@ export function BackupJobsCard({
         params: { jobId: job.id, enabled: !job.enabled },
         ...(job.digest ? { digest: job.digest } : {}),
         name: backupJobName(job),
-        done: job.enabled ? 'The backup plan is paused.' : 'The backup plan runs again.',
+        done: job.enabled ? liveT('srv.backupPlanPaused') : liveT('srv.backupPlanRunsAgain'),
       },
       { inline: false },
     );
   return (
     <Card
-      title="Backup jobs"
-      meta={jobs.length ? 'Proxmox runs these on a schedule' : undefined}
+      title={t('jobs.title')}
+      meta={jobs.length ? t('jobs.meta') : undefined}
       link={
         <Button
           size="sm"
@@ -99,7 +101,7 @@ export function BackupJobsCard({
           iconStart={<Icon icon={Plus} size={14} />}
           onClick={() => setDialog({ kind: 'edit', job: null })}
         >
-          New backup job
+          {t('jobs.new')}
         </Button>
       }
     >
@@ -110,22 +112,22 @@ export function BackupJobsCard({
           <thead>
             <tr>
               <th scope="col" className={styles.cellMain}>
-                Job
+                {t('jobs.job')}
               </th>
               <th scope="col" className={styles.dropM}>
-                Saves to
+                {t('jobs.savesTo')}
               </th>
               <th scope="col" className={styles.dropS}>
-                Covers
+                {t('jobs.covers')}
               </th>
               <th scope="col" className={styles.dropL}>
-                Keeps
+                {t('jobs.keeps')}
               </th>
               <th scope="col" className={styles.dropXs}>
-                Next run
+                {t('jobs.nextRun')}
               </th>
               <th scope="col">
-                <span className={styles.srOnly}>Actions</span>
+                <span className={styles.srOnly}>{liveT('srv.actions')}</span>
               </th>
             </tr>
           </thead>
@@ -146,7 +148,7 @@ export function BackupJobsCard({
                   <td className={cx(styles.muted, wb.wbTd, styles.dropL)}>{backupKeepText(job.keep)}</td>
                   <td className={cx(styles.num, styles.dropXs)}>
                     {!job.enabled ? (
-                      <StateCell tone="mut" text="Paused" />
+                      <StateCell tone="mut" text={liveT('srv.paused')} />
                     ) : job.nextRun ? (
                       formatRelativeDay(Date.parse(job.nextRun), now, timeZone, currentLocale())
                     ) : (
@@ -161,12 +163,13 @@ export function BackupJobsCard({
                         disabled={busy}
                         onClick={() => setDialog({ kind: 'run', job })}
                       >
-                        Run now<span className={styles.srOnly}> {name}</span>
+                        {t('jobs.runNow')}
+                        <span className={styles.srOnly}> {name}</span>
                       </button>
                       <button
                         type="button"
                         className={styles.iconBtn}
-                        aria-label={`More for ${name}`}
+                        aria-label={liveT('srv.moreForName', { name })}
                         aria-haspopup="menu"
                         disabled={busy}
                         onClick={(e) =>
@@ -175,10 +178,13 @@ export function BackupJobsCard({
                             `job:${job.id}`,
                             name,
                             [
-                              { label: 'Edit…', onSelect: () => setDialog({ kind: 'edit', job }) },
-                              { label: job.enabled ? 'Pause' : 'Resume', onSelect: () => pause(job) },
+                              { label: liveT('srv.edit2'), onSelect: () => setDialog({ kind: 'edit', job }) },
                               {
-                                label: 'Delete…',
+                                label: job.enabled ? liveT('srv.pause') : liveT('srv.resume'),
+                                onSelect: () => pause(job),
+                              },
+                              {
+                                label: liveT('srv.delete'),
                                 danger: true,
                                 separated: true,
                                 onSelect: () => setDialog({ kind: 'delete', job }),
@@ -198,11 +204,7 @@ export function BackupJobsCard({
           </tbody>
         </table>
       ) : (
-        <Empty>
-          {q.isLoading
-            ? 'Looking…'
-            : 'No backup plans: Proxmox backs nothing up on its own. Add one to back the guests up every night.'}
-        </Empty>
+        <Empty>{q.isLoading ? liveT('srv.looking') : liveT('srv.noBackupPlansProxmoxBacksNothing')}</Empty>
       )}
       {menu.element}
       {dialog?.kind === 'edit' ? (
@@ -242,9 +244,9 @@ function DeleteJobDialog({
   const name = backupJobName(job);
   return (
     <FormDialog
-      title={`Delete “${name}”?`}
-      description="Proxmox stops making these backups. The backups it made stay."
-      action={busy ? 'Deleting…' : 'Delete job'}
+      title={liveT('srv.deleteName3', { name })}
+      description={liveT('srv.proxmoxStopsMakingTheseBackupsThe')}
+      action={busy ? liveT('srv.deleting') : liveT('srv.deleteJob')}
       serious
       busy={busy}
       error={error}
@@ -257,7 +259,7 @@ function DeleteJobDialog({
             params: { jobId: job.id },
             confirm: true,
             name,
-            done: 'Deleted the backup plan.',
+            done: liveT('srv.deletedBackupPlan'),
           });
           if (out.ok) onClose();
           else setError(out.message);
@@ -270,9 +272,9 @@ function DeleteJobDialog({
 /* New or Edit --------------------------------------------------------------------------------------- */
 
 const MODES = [
-  { value: 'snapshot', label: 'While it runs' },
-  { value: 'suspend', label: 'Paused' },
-  { value: 'stop', label: 'Stopped' },
+  liveText({ label: 'jobs.modeSnapshot' }, { value: 'snapshot' as const }),
+  liveText({ label: 'jobs.modeSuspend' }, { value: 'suspend' as const }),
+  liveText({ label: 'jobs.modeStop' }, { value: 'stop' as const }),
 ] as const;
 type Mode = (typeof MODES)[number]['value'];
 type Selection = Job['selection'];
@@ -298,6 +300,7 @@ export function JobDialog({
   only?: HostGuest;
   onClose: () => void;
 }) {
+  const { t } = useWebI18n();
   const choices = useChoices(burrow, serverId);
   const stores = storagesFor(choices, 'backup');
   const nodes = choices?.cluster ? [choices.node, ...(choices.nodes ?? [])].filter(Boolean) : [];
@@ -340,13 +343,13 @@ export function JobDialog({
     return Object.keys(out).length ? out : null;
   })();
   const missing = !schedule
-    ? 'Say when it runs.'
+    ? liveT('srv.sayWhenItRuns')
     : !target
-      ? 'Pick a storage for backups.'
+      ? liveT('srv.pickAStorageForBackups')
       : selection === 'guests' && !picked.length
-        ? 'Pick the guests it backs up.'
+        ? liveT('srv.pickTheGuestsItBacksUp')
         : selection === 'pool' && !pool.trim()
-          ? 'Name the pool.'
+          ? liveT('srv.nameThePool')
           : null;
   const pickable = guests.filter((g) => g.platform === 'pve');
 
@@ -399,15 +402,17 @@ export function JobDialog({
   return (
     <FormDialog
       title={
-        job ? `Edit “${backupJobName(job)}”` : only ? `A backup plan for ${only.name}` : 'New backup plan'
+        job
+          ? liveT('srv.editName', { name: backupJobName(job) })
+          : only
+            ? liveT('srv.aBackupPlanForName', { name: only.name })
+            : liveT('srv.newBackupPlan')
       }
-      description={
-        job ? undefined : 'Proxmox runs it on the schedule and keeps the newest backups as you say here.'
-      }
-      action={busy ? 'Saving…' : job ? 'Save' : 'Create job'}
+      description={job ? undefined : liveT('srv.proxmoxRunsItOnTheSchedule')}
+      action={busy ? liveT('srv.saving') : job ? liveT('srv.save') : liveT('srv.createJob')}
       busy={busy}
       disabled={!!missing || keepBad || unchanged}
-      error={error ?? (choices && !stores.length ? 'This server has no storage for backups.' : null)}
+      error={error ?? (choices && !stores.length ? liveT('srv.thisServerHasNoStorageFor') : null)}
       width="lg"
       onClose={onClose}
       onSubmit={() =>
@@ -418,8 +423,8 @@ export function JobDialog({
             op: job ? 'backupjob.update' : 'backupjob.create',
             params: params(),
             ...(job?.digest ? { digest: job.digest } : {}),
-            name: job ? backupJobName(job) : 'the backup plan',
-            done: job ? 'Saved the backup plan.' : 'Created the backup plan.',
+            name: job ? backupJobName(job) : liveT('srv.theBackupPlan'),
+            done: job ? liveT('srv.savedBackupPlan') : liveT('srv.createdBackupPlan'),
           });
           if (out.ok) onClose();
           else {
@@ -431,26 +436,26 @@ export function JobDialog({
     >
       <div className={styles.formRow}>
         <SelectField
-          label="Runs"
-          options={[...BACKUP_SCHEDULE_PRESETS, { value: 'custom', label: 'Custom…' }]}
+          label={liveT('srv.runs')}
+          options={[...BACKUP_SCHEDULE_PRESETS, { value: 'custom', label: liveT('srv.custom') }]}
           value={when}
           error={when === 'custom' ? null : fields.schedule}
           onChange={(e) => setWhen(e.target.value)}
         />
         {when === 'custom' ? (
           <TextField
-            label="Schedule"
+            label={liveT('srv.schedule')}
             mono
             value={custom}
             autoFocus
             placeholder="sat 03:00"
-            hint="Like 02:00, sat 03:00 or mon..fri 22:00."
+            hint={liveT('srv.like0200Sat0300')}
             error={fields.schedule}
             onChange={(e) => setCustom(e.target.value)}
           />
         ) : null}
         <SelectField
-          label="Save to"
+          label={t('jobs.saveTo')}
           options={stores.map((s) => ({ value: s.id, label: storageLabel(s) }))}
           value={target}
           error={fields.storage}
@@ -458,9 +463,9 @@ export function JobDialog({
         />
         {nodes.length ? (
           <SelectField
-            label="On"
+            label={t('jobs.on')}
             options={[
-              { value: '', label: 'Every node' },
+              { value: '', label: t('jobs.everyNode') },
               ...nodes.map((n) => ({ value: n as string, label: n as string })),
             ]}
             value={node}
@@ -471,32 +476,38 @@ export function JobDialog({
       </div>
       <div className={wb.wbRow}>
         <div className={styles.field}>
-          <span>Backs up</span>
+          <span>{t('jobs.backsUp')}</span>
           <SegmentedControl
             options={[
-              { value: 'all', label: 'All guests' },
-              { value: 'guests', label: 'Chosen guests' },
-              { value: 'pool', label: 'A pool' },
+              { value: 'all', label: t('jobs.allGuests') },
+              { value: 'guests', label: t('jobs.chosenGuests') },
+              { value: 'pool', label: t('jobs.aPool') },
             ]}
             value={selection}
             onChange={setSelection}
-            label="Backs up"
+            label={t('jobs.backsUp')}
             variant="soft"
           />
         </div>
         <div className={styles.field}>
-          <span>How</span>
-          <SegmentedControl options={MODES} value={mode} onChange={setMode} label="How" variant="soft" />
+          <span>{liveT('srv.how')}</span>
+          <SegmentedControl
+            options={MODES}
+            value={mode}
+            onChange={setMode}
+            label={liveT('srv.how')}
+            variant="soft"
+          />
         </div>
         {pbs ? null : (
           <div className={wb.wbGrow}>
             <SelectField
-              label="Compression"
+              label={liveT('srv.compression')}
               options={[
-                { value: 'zstd', label: 'ZSTD (fast and small)' },
-                { value: 'lzo', label: 'LZO (fastest)' },
-                { value: 'gzip', label: 'GZIP (smallest, slow)' },
-                { value: '0', label: 'None' },
+                { value: 'zstd', label: liveT('srv.zstdFastAndSmall') },
+                { value: 'lzo', label: liveT('srv.lzoFastest') },
+                { value: 'gzip', label: liveT('srv.gzipSmallestSlow') },
+                { value: '0', label: liveT('srv.none') },
               ]}
               value={compress}
               onChange={(e) => setCompress(e.target.value as Compress)}
@@ -506,16 +517,16 @@ export function JobDialog({
       </div>
       {selection === 'pool' ? (
         <TextField
-          label="Pool"
+          label={liveT('srv.pool')}
           mono
           value={pool}
-          hint="A resource pool in Proxmox; its guests are backed up."
+          hint={liveT('srv.aResourcePoolInProxmoxIts')}
           error={fields.pool}
           onChange={(e) => setPool(e.target.value)}
         />
       ) : (
         <fieldset className={wb.wbFieldset}>
-          <legend>{selection === 'all' ? 'Leave out' : 'Guests'}</legend>
+          <legend>{selection === 'all' ? liveT('srv.leaveOut') : liveT('srv.guests')}</legend>
           <div className={wb.wbPick}>
             {pickable.length ? (
               pickable.map((g) => {
@@ -525,9 +536,11 @@ export function JobDialog({
                     key={g.id}
                     label={
                       <span className={styles.cellLine}>
-                        <GuestKindIcon kind={guestKind(g)} />
+                        <GuestKindIcon kind={guestKind(g, currentLocale())} />
                         <span className={styles.mono}>{g.name}</span>
-                        {guestKind(g).id ? <span className={styles.gId}>{guestKind(g).id}</span> : null}
+                        {guestKind(g, currentLocale()).id ? (
+                          <span className={styles.gId}>{guestKind(g, currentLocale()).id}</span>
+                        ) : null}
                       </span>
                     }
                     checked={list.includes(g.id)}
@@ -540,22 +553,22 @@ export function JobDialog({
                 );
               })
             ) : (
-              <span className={styles.muted}>No guests on this server.</span>
+              <span className={styles.muted}>{t('jobs.noGuests')}</span>
             )}
           </div>
           {fields.guests || fields.exclude ? (
             <span className={styles.fieldError}>{fields.guests ?? fields.exclude}</span>
           ) : selection === 'all' ? (
-            <small>New guests are in it too, unless you leave them out.</small>
+            <small>{liveT('srv.newGuestsAreInItToo')}</small>
           ) : null}
         </fieldset>
       )}
       <fieldset className={wb.wbFieldset}>
-        <legend>Keep</legend>
+        <legend>{liveT('srv.keep')}</legend>
         <div className={wb.wbKeep}>
           {KEEPS.map((k) => (
             <label key={k}>
-              <span>{k === 'last' ? 'The newest' : k.charAt(0).toUpperCase() + k.slice(1)}</span>
+              <span>{k === 'last' ? liveT('srv.theNewest') : k.charAt(0).toUpperCase() + k.slice(1)}</span>
               <input
                 className={styles.input}
                 inputMode="numeric"
@@ -569,26 +582,26 @@ export function JobDialog({
         </div>
         {keepBad || fields.keep ? (
           <span className={styles.fieldError}>
-            {keepBad ? 'Whole numbers, or leave a box empty.' : fields.keep}
+            {keepBad ? liveT('srv.wholeNumbersOrLeaveABox') : fields.keep}
           </span>
         ) : (
-          <small>Empty everywhere: the storage decides. 0 everywhere: every backup is kept.</small>
+          <small>{liveT('srv.emptyEverywhereTheStorageDecides0')}</small>
         )}
       </fieldset>
       <div className={styles.formRow}>
         <TextField
-          label="Notes on each backup"
+          label={t('jobs.notes')}
           value={notes}
           maxLength={1000}
-          hint="{{guestname}}, {{vmid}} and {{node}} are filled in."
+          hint={liveT('srv.guestnameVmidAndNodeAreFilled')}
           error={fields.notesTemplate ?? fields.notes_template}
           onChange={(e) => setNotes(e.target.value)}
         />
         <TextField
-          label="Comment"
+          label={liveT('srv.comment')}
           value={comment}
           maxLength={500}
-          hint="Names the job in the list."
+          hint={t('jobs.notesHint')}
           error={fields.comment}
           onChange={(e) => setComment(e.target.value)}
         />
@@ -614,6 +627,7 @@ export function AddToJobDialog({
   guests: readonly HostGuest[];
   onClose: () => void;
 }) {
+  const { t } = useWebI18n();
   const q = useBackupJobs(burrow, serverId, true);
   const { send, busy } = useManage(burrow, serverId);
   const [pick, setPick] = useState<string>('');
@@ -637,12 +651,12 @@ export function AddToJobDialog({
   const job = jobs.find((j) => j.id === chosen);
   return (
     <FormDialog
-      title={`Add ${guest.name} to a backup plan`}
-      description="Proxmox backs it up with the job from its next run on."
-      action={busy ? 'Adding…' : chosen === 'new' ? 'Set up a new job…' : 'Add to the job'}
+      title={t('jobs.addToPlanTitle', { name: guest.name })}
+      description={t('jobs.addToPlanBody')}
+      action={busy ? t('jobs.adding') : chosen === 'new' ? t('jobs.setUpNew') : t('jobs.addToJob')}
       busy={busy}
       disabled={!chosen}
-      error={error ?? (q.error ? 'The backup plans can’t be read right now.' : null)}
+      error={error ?? (q.error ? t('jobs.plansUnreadable') : null)}
       onClose={onClose}
       onSubmit={() =>
         void (async () => {
@@ -655,14 +669,14 @@ export function AddToJobDialog({
             params: p,
             ...(job.digest ? { digest: job.digest } : {}),
             name: backupJobName(job),
-            done: `${guest.name} is in “${backupJobName(job)}” now.`,
+            done: liveT('srv.nameIsInJobNow', { name: guest.name, job: backupJobName(job) }),
           });
           if (out.ok) onClose();
           else setError(out.message);
         })()
       }
     >
-      <div className={wb.wbChoices} role="radiogroup" aria-label="Backup job">
+      <div className={wb.wbChoices} role="radiogroup" aria-label={t('jobs.backupJob')}>
         {jobs.map((j) => {
           const ok = !!addToBackupJobParams(j, guest.id, guest.node);
           return (
@@ -679,10 +693,14 @@ export function AddToJobDialog({
                 <b>{backupJobName(j)}</b>
                 <small>
                   {ok
-                    ? `${backupJobCovers(j, nameOf)} · to ${j.storage}${j.enabled ? '' : ' · paused'}`
+                    ? liveT('srv.coversToStorageValue', {
+                        covers: backupJobCovers(j, nameOf),
+                        storage: j.storage,
+                        value: j.enabled ? '' : liveT('srv.paused2'),
+                      })
                     : j.selection === 'pool'
-                      ? `Backs up the pool ${j.pool ?? ''}: add ${guest.name} to the pool in Proxmox.`
-                      : `Runs on ${j.node} only.`}
+                      ? liveT('srv.backsUpThePoolValueAdd', { value: j.pool ?? '', name: guest.name })
+                      : liveT('srv.runsOnNodeOnly', { node: String(j.node) })}
                 </small>
               </span>
             </label>
@@ -697,8 +715,8 @@ export function AddToJobDialog({
             onChange={() => setPick('new')}
           />
           <span className={wb.wbChoice}>
-            <b>A new job for {guest.name}</b>
-            <small>Its own schedule and storage.</small>
+            <b>{t('jobs.newFor', { name: guest.name })}</b>
+            <small>{t('jobs.ownSchedule')}</small>
           </span>
         </label>
       </div>

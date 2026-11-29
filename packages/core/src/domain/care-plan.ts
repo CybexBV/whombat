@@ -8,7 +8,8 @@
 import { z } from 'zod';
 import { type CoreTranslator, coreTranslator, coreWords } from '../i18n/catalog.js';
 import { plural } from '../text/format.js';
-import type { HostGuest, HostServerPlatform } from './hosts.js';
+import type { HostServerPlatform } from './hosts.js';
+import type { HostGuest } from './hosts-detail.js';
 import { LOOK_FIX_STEP_MAX, LOOK_PLAN_STEP_MAX, LOOK_PLAN_STEPS_MAX } from './look-research.js';
 import { ClockTime } from './notify.js';
 import { isRestoreTestCopy } from './protected.js';

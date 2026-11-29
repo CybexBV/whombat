@@ -19,7 +19,6 @@ import {
 } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { accounts, connections, type StoredMailSettings } from '../../db/schema/index';
-import { lockedConnectorCount } from '../../domain/licence-usage';
 import { ApiError } from '../../lib/errors';
 import type { Services } from '../../services';
 import { openConnectionToken, sealConnectionToken } from '../crypto';
@@ -223,9 +222,6 @@ export async function storeImapConnection(
     updatedAt: now,
   };
   return services.pipeline.transactAccount(async (tx) => {
-    // A new connector, within the plan's connectors and counted under the count's lock so two at once can't both take
-    // the last place.
-    if (!existing) await services.licence.assertCanAdd('connectors', lockedConnectorCount(tx));
     const [row] = existing
       ? await tx.update(connections).set(values).where(eq(connections.id, id)).returning()
       : await tx

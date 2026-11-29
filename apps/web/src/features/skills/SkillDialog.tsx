@@ -6,7 +6,6 @@ import {
   removeAsk,
   type SkillLibrary,
   skillPanel,
-  SKILL_LIBRARY_TEXT as T,
 } from '@whombat/client/skill-library';
 import {
   useSkillHubUpdate,
@@ -24,6 +23,7 @@ import { Modal, ModalTitle } from '../../components/Modal';
 import { SectionLabel } from '../../components/SectionLabel';
 import { useToast } from '../../components/Toast';
 import { Toggle } from '../../components/Toggle';
+import { SKILL_LIBRARY_TEXT as T } from '../../i18n/clientWords';
 import { TextDiff } from '../branch/FileView';
 import { CodeBlock } from '../messaging/CodeBlock';
 import { RichText } from '../messaging/RichText';

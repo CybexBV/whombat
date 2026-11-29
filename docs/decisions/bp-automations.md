@@ -1,6 +1,6 @@
 # Workstream C: supervised automations
 
-Buzz-parity workstream C (`docs/implementation/buzz-parity/PLAN.md`), bound by BP-06, BP-07, BP-09 and BP-10
+Buzz-parity workstream C (`docs/archive/implementation/buzz-parity/PLAN.md`), bound by BP-06, BP-07, BP-09 and BP-10
 (`buzz-parity.md`). User guide: `docs/automations.md`.
 
 ## Layout

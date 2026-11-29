@@ -1,6 +1,6 @@
 # Essentials, mobile (2026-09-30): decisions (AP-500…AP-519)
 
-Stream M of the essentials build (Whombat `docs/implementation/essentials/assignment.md`): the mobile parts of items 4
+Stream M of the essentials build (Whombat `docs/archive/implementation/essentials/assignment.md`): the mobile parts of items 4
 (failed turns), 5 (branch rooms by repo), 8 (edit and delete), 9 (direct conversations), 11 (browse, join, reply in
 thread, archived), 12 (notification levels, Do not disturb, quiet hours) and 14 (reactions, link previews, pins,
 presence), in `apps/mobile` on contracts 0.26.0 (CT-166…CT-184). The runtime side is R1/R2/R3's; the shared client

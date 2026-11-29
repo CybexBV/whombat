@@ -20,6 +20,8 @@ import { type ReactNode, useState } from 'react';
 import { type ContextMenuItem, useRowMenu } from '../../../app/shell/ContextMenu';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
+import { liveT } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { SelectField } from '../manage/fields';
 import { Card } from '../parts';
 import styles from '../Things.module.css';
@@ -39,7 +41,7 @@ export function Row({
   next,
   muted,
   locked,
-  later = 'after restart',
+  later = liveT('srv.afterRestart'),
 }: {
   title: ReactNode;
   value: ReactNode;
@@ -69,7 +71,9 @@ export function Row({
             {value}
           </b>
           {next !== undefined ? (
-            <span className={wa.waNext}>{next === '' ? `→ removed (${later})` : `→ ${next} (${later})`}</span>
+            <span className={wa.waNext}>
+              {next === '' ? liveT('srv.removedLater', { later }) : `→ ${next} (${later})`}
+            </span>
           ) : null}
         </div>
         {sub ? <small>{sub}</small> : null}
@@ -83,7 +87,7 @@ export function LockNote({ platform }: { platform: string }) {
   return (
     <span className={wa.waLock}>
       <Icon icon={Lock} size={13} />
-      Change this in {platform}
+      {liveT('srv.changeThisInPlatform', { platform })}
     </span>
   );
 }
@@ -92,7 +96,7 @@ export function LockNote({ platform }: { platform: string }) {
 export function EditBtn({
   label,
   onClick,
-  text = 'Change',
+  text,
   serious,
 }: {
   label: string;
@@ -100,6 +104,7 @@ export function EditBtn({
   text?: string;
   serious?: boolean;
 }) {
+  const { t } = useWebI18n();
   return (
     <button
       type="button"
@@ -107,7 +112,7 @@ export function EditBtn({
       style={{ marginLeft: 0 }}
       onClick={onClick}
     >
-      {text} <span className={styles.srOnly}>{label}</span>
+      {text ?? t('guest.change')} <span className={styles.srOnly}>{label}</span>
     </button>
   );
 }
@@ -121,10 +126,12 @@ export function MoreBtn({ label, items }: { label: string; items: ContextMenuIte
       <button
         type="button"
         className={cx(styles.iconBtn, wa.waMore)}
-        aria-label={`More for ${label}`}
+        aria-label={liveT('srv.moreForLabel', { label })}
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={(e) => menu.openFrom(e.currentTarget, label, `More for ${label}`, items, 'end')}
+        onClick={(e) =>
+          menu.openFrom(e.currentTarget, label, liveT('srv.moreForName', { name: label }), items, 'end')
+        }
       >
         <Icon icon={Ellipsis} size={16} />
       </button>
@@ -153,7 +160,7 @@ export function useChoices(ctx: Pick<EditCtx, 'burrow' | 'serverId' | 'config'>)
 }
 
 const free = (s: HostChoices['storages'][number]) =>
-  s.availBytes != null ? ` · ${formatBytesBinary(s.availBytes)} free` : '';
+  s.availBytes != null ? liveT('srv.sizeFree', { size: formatBytesBinary(s.availBytes) }) : '';
 
 /** Storages that hold `content` (`images` for VM disks, `rootdir` for containers); `exclude` leaves one out. */
 export function StorageSelect({
@@ -161,7 +168,7 @@ export function StorageSelect({
   content,
   value,
   onChange,
-  label = 'Storage',
+  label = liveT('srv.storage'),
   error,
   exclude,
 }: {
@@ -173,12 +180,13 @@ export function StorageSelect({
   error?: string | null;
   exclude?: string;
 }) {
+  const { t } = useWebI18n();
   const list = storagesFor(choices, content).filter((s) => s.id !== exclude);
   const options = !choices
-    ? [{ value: '', label: 'Loading…' }]
+    ? [{ value: '', label: liveT('srv.loading') }]
     : list.length
       ? list.map((s) => ({ value: s.id, label: `${s.id} (${s.type})${free(s)}` }))
-      : [{ value: '', label: 'No storage here holds this' }];
+      : [{ value: '', label: t('hardware.noStorage') }];
   return (
     <SelectField
       label={label}
@@ -207,8 +215,10 @@ export function BridgeSelect({
   const all = value && !list.includes(value) ? [value, ...list] : list;
   return (
     <SelectField
-      label="Network"
-      options={all.length ? all.map((b) => ({ value: b, label: b })) : [{ value: '', label: 'Loading…' }]}
+      label={liveT('srv.network')}
+      options={
+        all.length ? all.map((b) => ({ value: b, label: b })) : [{ value: '', label: liveT('srv.loading') }]
+      }
       value={value}
       error={error}
       onChange={(e) => onChange(e.target.value)}
@@ -236,6 +246,7 @@ export function IsoPicker({
   value: string;
   onChange: (v: string) => void;
 }) {
+  const { t } = useWebI18n();
   const stores = storagesFor(choices, 'iso');
   const [store, setStore] = useState(() => volumeStorage(value) || '');
   const st = store || stores[0]?.id || '';
@@ -257,23 +268,23 @@ export function IsoPicker({
   const items: IsoItem[] = listed.length
     ? listed
         .filter((x) => x.storage === st)
-        .map((x) => ({ volume: x.volume, name: x.name || discName(x.volume) }))
+        .map((x) => ({ volume: x.volume, name: x.name || discName(x.volume, currentLocale()) }))
     : content.data?.op === 'content.list'
       ? content.data.items
           .map((i) => String(i.volid ?? ''))
           .filter((v) => /\.(iso|img)$/i.test(v))
-          .map((v) => ({ volume: v, name: discName(v) }))
+          .map((v) => ({ volume: v, name: discName(v, currentLocale()) }))
       : [];
   const known = value === 'none' || !value || items.some((x) => x.volume === value);
   const options = [
-    { value: 'none', label: 'No disc' },
-    ...(!known && volumeStorage(value) === st ? [{ value, label: discName(value) }] : []),
+    { value: 'none', label: t('hardware.noDisc') },
+    ...(!known && volumeStorage(value) === st ? [{ value, label: discName(value, currentLocale()) }] : []),
     ...items.map((x) => ({ value: x.volume, label: x.name })),
   ];
   return (
     <div className={styles.formRow}>
       <SelectField
-        label="ISO storage"
+        label={t('guest.isoStorage')}
         options={
           stores.length ? stores.map((s) => ({ value: s.id, label: s.id })) : [{ value: '', label: '—' }]
         }
@@ -285,10 +296,10 @@ export function IsoPicker({
         }}
       />
       <SelectField
-        label="Disc"
+        label={liveT('srv.disc')}
         options={options}
         value={value || 'none'}
-        hint={choices && !stores.length ? 'No storage on this server holds ISO images.' : undefined}
+        hint={choices && !stores.length ? liveT('srv.noStorageOnThisServerHolds') : undefined}
         onChange={(e) => onChange(e.target.value)}
       />
     </div>
@@ -300,6 +311,7 @@ export function IsoPicker({
  * read-only; the ones only the platform changes carry its lock.
  */
 export function OtherSettings({ ctx, cloudInit }: { ctx: EditCtx; cloudInit?: boolean }) {
+  const { t } = useWebI18n();
   const cfg = ctx.config;
   const keys = otherKeys(cfg, { cloudInit });
   // The assistant changes them, by its name (Whombat assistant-name.md AN-01).
@@ -307,7 +319,7 @@ export function OtherSettings({ ctx, cloudInit }: { ctx: EditCtx; cloudInit?: bo
   if (!keys.length) return null;
   const platform = platformName(cfg);
   return (
-    <Card title="Other settings" meta="Shown as they are">
+    <Card title={t('hardware.otherSettings')} meta={t('hardware.shownAsTheyAre')}>
       <div className={styles.rows}>
         {keys.map((k) => (
           <div key={k} className={styles.row}>
@@ -322,7 +334,7 @@ export function OtherSettings({ ctx, cloudInit }: { ctx: EditCtx; cloudInit?: bo
         ))}
       </div>
       {keys.some((k) => !isRestricted(cfg, k)) ? (
-        <p className={styles.cardNote}>{words.Name} can change the others for you: ask in a chat.</p>
+        <p className={styles.cardNote}>{liveT('srv.nameCanChangeOthers', { Name: words.Name })}</p>
       ) : null}
     </Card>
   );

@@ -1,4 +1,4 @@
-import { EMOJI_GROUP_LABELS, EMOJI_GROUPS, type Emoji, emojiByChar, QUICK_REACTIONS } from '@whombat/core';
+import { EMOJI_GROUPS, type Emoji, emojiByChar, QUICK_REACTIONS } from '@whombat/core';
 import {
   type KeyboardEvent,
   useCallback,
@@ -13,6 +13,7 @@ import { createPortal } from 'react-dom';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { SectionLabel } from '../../../components/SectionLabel';
+import { EMOJI_GROUP_LABELS } from '../../../i18n/clientWords';
 import { useWebI18n, type WebMessageKey } from '../../../i18n/provider';
 import styles from './EmojiPicker.module.css';
 import { type EmojiCell, emojiLabel, emojiSections, type GridKey, groupIcon, moveInGrid } from './emojiModel';
@@ -317,7 +318,7 @@ export function EmojiPicker({ anchor, label, mine = [], onPick, onClose }: Emoji
             <span className={styles.previewName}>{preview.name}</span>
           </>
         ) : (
-          <span className={styles.previewName}>Pick a reaction</span>
+          <span className={styles.previewName}>{t('messages.pickReaction')}</span>
         )}
       </div>
     </div>,

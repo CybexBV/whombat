@@ -1,6 +1,6 @@
 # Steering: a same-person follow-up joins the agent's running turn (SX)
 
-Improvement review 2026-10-07, report A1 item 7 (stream SX, `docs/implementation/improvement-review/assignment.md`
+Improvement review 2026-10-07, report A1 item 7 (stream SX, `docs/archive/implementation/improvement-review/assignment.md`
 §4.4); contracts 0.55.0 CT-305 (`ProgressResponse.inject`, `ProgressBody.injected`, `TURN_MERGED_REASON`). Before: one
 turn per (agent, conversation) at a time and mentions coalescing into the next turn, so a person who added something
 while the agent worked waited for the whole turn. On John's DEV box a duplicate mention waited 166 s and a follow-up

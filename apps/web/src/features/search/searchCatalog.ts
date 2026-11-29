@@ -20,15 +20,10 @@ import {
   thingStatusLabels,
   USAGE_HREF,
 } from '@whombat/client';
-import {
-  NEWS_KIND_WORDS,
-  NEWS_WORDS,
-  PLACE_SETTING_WORDS,
-  parseThingId,
-  type ThingSummary,
-} from '@whombat/core';
+import { parseThingId, type ThingSummary } from '@whombat/core';
 import { PLACE_HREFS as THING_PLACE_HREFS } from '../../app/shell/assistantSidebarModel';
 import { INBOX_PATH } from '../../app/shell/location';
+import { NEWS_KIND_WORDS, NEWS_WORDS, PLACE_SETTING_WORDS } from '../../i18n/clientWords';
 import { currentLocale, webTranslator } from '../../i18n/provider';
 import { appPlaceWords, SEARCH_WORDS } from '../../i18n/shared';
 
@@ -70,12 +65,13 @@ export interface CatalogInput {
 }
 
 /** What News and weather is found by besides its name: its parts and the kinds of source it takes. */
-const NEWS_SEARCH_TERMS = [
-  PLACE_SETTING_WORDS.title,
-  'location town city weather forecast headlines feeds RSS OPML',
-  NEWS_WORDS.chosen,
-  ...Object.values(NEWS_KIND_WORDS),
-].join(' ');
+const newsSearchTerms = () =>
+  [
+    PLACE_SETTING_WORDS.title,
+    'location town city weather forecast headlines feeds RSS OPML',
+    NEWS_WORDS.chosen,
+    ...Object.values(NEWS_KIND_WORDS),
+  ].join(' ');
 
 const PLACE_HREFS: Record<AppPlace, string> = {
   search: '/search',
@@ -126,7 +122,7 @@ export function searchCatalog({ things, agent, here, news = false }: CatalogInpu
       href: `/settings?tab=${page}`,
       icon: { kind: 'setting', page },
       // News and weather is found by what is on it too (the place, the weather, the sources and their kinds).
-      terms: `${settings} ${w.terms}${page === 'news' ? ` ${NEWS_SEARCH_TERMS}` : ''}`,
+      terms: `${settings} ${w.terms}${page === 'news' ? ` ${newsSearchTerms()}` : ''}`,
     });
     for (const detail of settingsDetailsHere(page, here))
       entries.push({

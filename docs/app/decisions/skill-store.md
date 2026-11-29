@@ -2,7 +2,7 @@
 
 John, 2026-10-21 (main checkout): “I would like to move to a skill system similarly like Hermes Agent and remove packs.”,
 then “Yes, implement this fully.” Product decisions: Whombat `docs/decisions/skill-store.md` (SST-01…SST-17); contracts
-0.113.0 (CT-800…CT-839); assignment: Whombat `docs/implementation/skill-store/assignment.md`. The client and the web are
+0.113.0 (CT-800…CT-839); assignment: Whombat `docs/archive/implementation/skill-store/assignment.md`. The client and the web are
 AP-4100…AP-4149 (stream W); the phone is AP-4150…AP-4199 (stream M). The Settings → Skills mockup
 (`docs/design-handoff/all-skills/settings-skills.html`) still draws the tab: only what a row says changes.
 

@@ -3,15 +3,11 @@
  * VMs can have (UEFI, Secure Boot, a TPM), where VM backups go (and Unraid's VM folders), and libvirt's tasks — the
  * running ones with Stop and the last 48 hours, each opening its log (the task dialog, PX-05).
  */
-import {
-  formatAgoIso,
-  libvirtTaskWord,
-  plural,
-  TASK_STATUS_WORDS,
-  taskStatusTone,
-} from '@whombat/client/hosts';
+import { formatAgoIso, libvirtTaskWord, taskStatusTone } from '@whombat/client/hosts';
 import { useHostManageRead } from '@whombat/client/hosts/react';
 import type { HostServerDetail, HostTask } from '@whombat/core/domain';
+import { TASK_STATUS_WORDS } from '../../../i18n/clientWords';
+import { liveT } from '../../../i18n/live';
 import { useWebI18n } from '../../../i18n/provider';
 import { Card, Empty, ErrorLine, StateCell } from '../parts';
 import styles from '../Things.module.css';
@@ -19,7 +15,7 @@ import { showTask } from '../tasks/taskTracker';
 import { libvirtGuests } from './LibvirtBackups';
 
 export function LibvirtActivity({ burrow, detail }: { burrow: string; detail: HostServerDetail }) {
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tp, tag: uiLocale } = useWebI18n();
   const lv = detail.libvirt;
   const serverId = detail.server.id;
   const manage = detail.server.remoteControl.manage === true;
@@ -49,41 +45,43 @@ export function LibvirtActivity({ burrow, detail }: { burrow: string; detail: Ho
     });
   if (!lv) return null;
   const fw = lv.firmware;
-  const can = [fw.uefi ? 'UEFI' : '', fw.secureBoot ? 'Secure Boot' : '', fw.tpm ? 'a TPM 2.0' : ''].filter(
-    Boolean,
-  );
+  const can = [
+    fw.uefi ? 'UEFI' : '',
+    fw.secureBoot ? t('lv.secureBoot') : '',
+    fw.tpm ? t('lv.tpm') : '',
+  ].filter(Boolean);
   const failed = items.filter((t) => t.status === 'error').length;
   return (
     <>
       <Card title="QEMU/KVM">
         <div className={styles.rows}>
           <Fact title="libvirt" value={lv.version} />
-          <Fact title="QEMU" value={lv.qemu ?? 'Not reported'} />
+          <Fact title="QEMU" value={lv.qemu ?? t('lv.notReported')} />
           <Fact
-            title="New VMs can have"
-            value={can.length ? can.join(', ') : 'BIOS only'}
+            title={t('lv.newVmsCanHave')}
+            value={can.length ? can.join(', ') : t('lv.biosOnly')}
             note={
               !fw.uefi
-                ? 'Install ovmf for UEFI (Windows 11 needs it).'
+                ? liveT('srv.installOvmfForUEFIWindows11')
                 : !fw.tpm
-                  ? 'Install swtpm for a TPM (Windows 11 needs it).'
+                  ? liveT('srv.installSwtpmForATPMWindows')
                   : undefined
             }
           />
           {lv.folders ? (
             <Fact
-              title="Unraid’s VM folders"
+              title={t('lv.unraidFolders')}
               value={[lv.folders.domains, lv.folders.isos].filter(Boolean).join(' · ')}
               mono
             />
           ) : null}
-          <Fact title="Backups go to" value={lv.backupsDir ?? 'Not set'} mono={!!lv.backupsDir} />
+          <Fact title={t('lv.backupsGoTo')} value={lv.backupsDir ?? t('lv.notSet')} mono={!!lv.backupsDir} />
         </div>
       </Card>
       {manage ? (
         <Card
-          title="VM tasks"
-          meta={failed ? `${plural(failed, 'failed task')} in 48 h` : 'Running ones and the last 48 h'}
+          title={t('lv.vmTasks')}
+          meta={failed ? tp('lv.failedTasks', failed, { n: failed }) : t('lv.runningAndLast')}
         >
           {q.error ? (
             <ErrorLine error={q.error} onRetry={() => void q.refetch()} />
@@ -108,7 +106,7 @@ export function LibvirtActivity({ burrow, detail }: { burrow: string; detail: Ho
                         tone={taskStatusTone(t.status)}
                         text={
                           t.status === 'running'
-                            ? `Running since ${formatAgoIso(t.started, now, uiLocale)}`
+                            ? liveT('srv.runningSinceAgo', { ago: formatAgoIso(t.started, now, uiLocale) })
                             : `${TASK_STATUS_WORDS[t.status]} ${t.ended ? formatAgoIso(t.ended, now, uiLocale) : ''}`.trim()
                         }
                       />
@@ -120,7 +118,7 @@ export function LibvirtActivity({ burrow, detail }: { burrow: string; detail: Ho
               ))}
             </div>
           ) : (
-            <Empty>{q.isLoading ? 'Looking…' : 'No VM tasks in the last 48 hours.'}</Empty>
+            <Empty>{q.isLoading ? liveT('srv.looking') : liveT('srv.noVMTasksInTheLast')}</Empty>
           )}
         </Card>
       ) : null}

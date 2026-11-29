@@ -4,7 +4,7 @@ John, 2026-10-19 (Whombat main checkout): “In the Android app, when I go to co
 a list of all the available connections. When I click on a new connection that I want to add, I get presented with the
 connection overview page again instead of the configuration for that connection. … implement it fully.” The spec is
 Whombat `docs/decisions/phone-connect.md` (PC-01…PC-11); this is stream P of
-`docs/implementation/server-updates/assignment.md`. Decided by the implementer (feedback-decide-yourself). Not in the
+`docs/archive/implementation/server-updates/assignment.md`. Decided by the implementer (feedback-decide-yourself). Not in the
 mocks (B-05): the phone's screens follow Add a server (AP-1697) and the web's connect form (CS-50 `SetupForm`) word for
 word. No contract change (contracts 0.97/0.98 have every endpoint).
 

@@ -11,6 +11,8 @@ import { Icon } from '../../components/Icon';
 import { Input } from '../../components/Input';
 import { SectionLabel } from '../../components/SectionLabel';
 import { SegmentedControl } from '../../components/SegmentedControl';
+import { liveT, liveText } from '../../i18n/live';
+import { useWebI18n } from '../../i18n/provider';
 import { errorText, FEEDBACK_TEXT, feedbackWords, settle } from './copy';
 import styles from './Feedback.module.css';
 import {
@@ -32,14 +34,29 @@ import { errorsIn, firstStepWithErrors, SETTINGS_STEPS, type SettingsStep } from
 import { useReportsDestination } from './useFeedbackWords';
 
 const LIMIT_LABELS: Record<LimitKey, { label: string; unit: string }> = {
-  reportsPerHour: { label: 'REPORTS PER HOUR', unit: 'for the whole site' },
-  reportsPerDay: { label: 'REPORTS PER DAY', unit: 'for the whole site' },
-  perSourcePerHour: { label: 'PER VISITOR PER HOUR', unit: 'from one address' },
-  maxAttachments: { label: 'SCREENSHOTS', unit: 'per report' },
-  maxAttachmentBytes: { label: 'SCREENSHOT SIZE', unit: 'KB each' },
-  assessmentsPerDay: { label: 'ASSESSMENTS PER DAY', unit: '0 pauses them' },
-  maxConcurrentAssessments: { label: 'AT THE SAME TIME', unit: 'assessments' },
-  assessmentTimeoutMinutes: { label: 'ASSESSMENT TIMEOUT', unit: 'minutes' },
+  reportsPerHour: liveText({ label: 'feedback.limits.reportsPerHour', unit: 'feedback.limits.wholeSite' }),
+  reportsPerDay: liveText({ label: 'feedback.limits.reportsPerDay', unit: 'feedback.limits.wholeSite' }),
+  perSourcePerHour: liveText({
+    label: 'feedback.limits.perSourcePerHour',
+    unit: 'feedback.limits.oneAddress',
+  }),
+  maxAttachments: liveText({ label: 'feedback.limits.maxAttachments', unit: 'feedback.limits.perReport' }),
+  maxAttachmentBytes: liveText({
+    label: 'feedback.limits.maxAttachmentBytes',
+    unit: 'feedback.limits.kbEach',
+  }),
+  assessmentsPerDay: liveText({
+    label: 'feedback.limits.assessmentsPerDay',
+    unit: 'feedback.limits.zeroPauses',
+  }),
+  maxConcurrentAssessments: liveText({
+    label: 'feedback.limits.maxConcurrentAssessments',
+    unit: 'feedback.limits.assessments',
+  }),
+  assessmentTimeoutMinutes: liveText({
+    label: 'feedback.limits.assessmentTimeoutMinutes',
+    unit: 'feedback.limits.minutes',
+  }),
 };
 
 interface FieldProps {
@@ -165,7 +182,7 @@ export interface IntegrationFormOptions {
 /** What Create / Save did: saved, or not, and then the step to show (the first with a problem), if any. */
 export type SubmitResult = { ok: true } | { ok: false; step: SettingsStep | null };
 
-const CHECK_FIELDS = 'Check the highlighted fields.';
+const checkFields = () => liveT('feedback.checkFields');
 
 /**
  * The integration editor's state, shared by the stepper (New integration) and the edit page: every
@@ -244,7 +261,7 @@ export function useIntegrationForm({ burrow, integration, onSaved, onConflict }:
   function check(steps: readonly SettingsStep[]): FieldErrors {
     setTried((prev) => new Set([...prev, ...steps]));
     const bad = errorsIn(schemaErrors, steps);
-    setProblem(Object.keys(bad).length ? CHECK_FIELDS : null);
+    setProblem(Object.keys(bad).length ? checkFields() : null);
     return bad;
   }
 
@@ -300,7 +317,7 @@ export function useIntegrationForm({ burrow, integration, onSaved, onConflict }:
       if ((e instanceof ApiError || e instanceof InvalidRequestError) && Object.keys(e.fields).length) {
         const fields = serverErrors(e.fields, settingsInput(form, sent));
         setRefused(fields);
-        setProblem(e instanceof ApiError ? e.message : CHECK_FIELDS);
+        setProblem(e instanceof ApiError ? e.message : checkFields());
         return { ok: false, step: firstStepWithErrors(fields) };
       }
       setProblem(errorText(e));
@@ -341,13 +358,14 @@ export type IntegrationFormState = ReturnType<typeof useIntegrationForm>;
 
 /** Step 1, Name & site: the name, what visitors see and the allowed origins with their live check. */
 export function SiteFields({ f }: { f: IntegrationFormState }) {
+  const { t } = useWebI18n();
   const origins = originLines(f.form.origins);
   return (
     <>
       <section className={styles.group}>
-        <SectionLabel as="h3">BASICS</SectionLabel>
+        <SectionLabel as="h3">{t('feedback.basics')}</SectionLabel>
         <div className={styles.fields}>
-          <Field label="NAME" hint="For you: “Billing portal”." errors={f.err('name')}>
+          <Field label={t('feedback.nameLabel')} hint={t('feedback.nameHint')} errors={f.err('name')}>
             {({ id, describedBy, invalid }) => (
               <Input
                 id={id}
@@ -361,8 +379,8 @@ export function SiteFields({ f }: { f: IntegrationFormState }) {
             )}
           </Field>
           <Field
-            label="PRODUCT"
-            hint="What visitors see: “Report a problem with Lumio”."
+            label={t('feedback.productLabel')}
+            hint={t('feedback.productHint')}
             errors={f.err('productLabel')}
           >
             {({ id, describedBy, invalid }) => (
@@ -381,11 +399,11 @@ export function SiteFields({ f }: { f: IntegrationFormState }) {
       </section>
 
       <section className={styles.group}>
-        <SectionLabel as="h3">WHERE IT RUNS</SectionLabel>
+        <SectionLabel as="h3">{t('feedback.whereItRuns')}</SectionLabel>
         <Field
           wide
-          label="ALLOWED ORIGINS"
-          hint="One per line, exactly as the browser shows it: https://app.example.com. No paths or wildcards; http:// only for localhost."
+          label={t('feedback.originsLabel')}
+          hint={t('feedback.originsHint')}
           errors={f.err('allowedOrigins')}
         >
           {({ id, describedBy, invalid }) => (
@@ -502,6 +520,7 @@ function AgentLine({
 export function ReportsFields({ f }: { f: IntegrationFormState }) {
   const { form, options } = f;
   // The agent by its name (AP-1804, AP-4935), and Feedback where reports go (AP-1827).
+  const { t } = useWebI18n();
   const { words: named } = useTheAgent(f.burrow);
   const words = feedbackWords(named.name);
   const whyNot = f.assessorWhyNot
@@ -514,7 +533,7 @@ export function ReportsFields({ f }: { f: IntegrationFormState }) {
         <div className={styles.fields}>
           <ChatTarget f={f} />
           <Field
-            label="REPOSITORY"
+            label={t('feedback.repositoryLabel')}
             hint={f.reposFailed ? words.reposFailed : words.repoHint}
             errors={f.err('repoId')}
           >
@@ -534,7 +553,12 @@ export function ReportsFields({ f }: { f: IntegrationFormState }) {
             hint={words.assessorHint}
             problem={whyNot}
           />
-          <Field wide label="PROJECT CONTEXT" hint={words.contextHint} errors={f.err('projectContext')}>
+          <Field
+            wide
+            label={t('feedback.projectContextLabel')}
+            hint={words.contextHint}
+            errors={f.err('projectContext')}
+          >
             {({ id, describedBy, invalid }) => (
               <textarea
                 id={id}
@@ -569,18 +593,19 @@ export function ReportsFields({ f }: { f: IntegrationFormState }) {
  * visited and offers reporter sign-in (CT-165, AP-434).
  */
 export function WidgetFields({ f }: { f: IntegrationFormState }) {
+  const { t } = useWebI18n();
   const { form } = f;
   return (
     <section className={styles.group}>
-      <SectionLabel as="h3">THE FORM ON YOUR WEBSITE</SectionLabel>
+      <SectionLabel as="h3">{t('feedback.formOnSite')}</SectionLabel>
       <div className={styles.fields}>
         <fieldset className={cx(styles.field, styles.fieldWide)}>
-          <legend className={styles.fieldLabel}>REPORT TYPES</legend>
+          <legend className={styles.fieldLabel}>{t('feedback.reportTypes')}</legend>
           <div className={styles.checks}>
             {(
               [
-                ['bug', 'Bug reports'],
-                ['feature', 'Feature requests'],
+                ['bug', t('feedback.bugReports')],
+                ['feature', t('feedback.featureRequests')],
               ] as const
             ).map(([type, label]) => (
               <label key={type} className={styles.check}>
@@ -602,36 +627,36 @@ export function WidgetFields({ f }: { f: IntegrationFormState }) {
           )}
         </fieldset>
         <Choice
-          label="THEME"
+          label={t('feedback.theme')}
           value={form.theme}
           onChange={(v) => f.set('theme', v)}
           options={[
-            { value: 'auto', label: 'Auto' },
-            { value: 'light', label: 'Light' },
-            { value: 'dark', label: 'Dark' },
+            { value: 'auto', label: t('feedback.themeAuto') },
+            { value: 'light', label: t('feedback.themeLight') },
+            { value: 'dark', label: t('feedback.themeDark') },
           ]}
         />
         <Choice
-          label="POSITION"
+          label={t('feedback.position')}
           value={form.position}
           onChange={(v) => f.set('position', v)}
           options={[
-            { value: 'bottom-right', label: 'Bottom right' },
-            { value: 'bottom-left', label: 'Bottom left' },
+            { value: 'bottom-right', label: t('feedback.bottomRight') },
+            { value: 'bottom-left', label: t('feedback.bottomLeft') },
           ]}
         />
         <Choice
-          label="BUTTON"
+          label={t('feedback.button')}
           value={form.launcher}
           onChange={(v) => f.set('launcher', v)}
           options={[
-            { value: 'floating', label: 'Floating button' },
-            { value: 'custom', label: 'Your own button' },
+            { value: 'floating', label: t('feedback.floatingButton') },
+            { value: 'custom', label: t('feedback.ownButton') },
           ]}
         />
         <Field
-          label="BUTTON LABEL"
-          hint={form.launcher === 'custom' ? 'Only used by the floating button.' : undefined}
+          label={t('feedback.buttonLabelLabel')}
+          hint={form.launcher === 'custom' ? t('feedback.buttonLabelHint') : undefined}
           errors={f.err('launcherLabel')}
         >
           {({ id, describedBy, invalid }) => (
@@ -647,21 +672,21 @@ export function WidgetFields({ f }: { f: IntegrationFormState }) {
           )}
         </Field>
         <Choice
-          label="ASK FOR A NAME"
+          label={t('feedback.askName')}
           value={form.contactName}
           onChange={(v) => f.set('contactName', v)}
           options={[
-            { value: 'off', label: 'Off' },
-            { value: 'optional', label: 'Optional' },
+            { value: 'off', label: t('feedback.askOff') },
+            { value: 'optional', label: t('feedback.askOptional') },
           ]}
         />
         <Choice
-          label="ASK FOR AN EMAIL"
+          label={t('feedback.askEmail')}
           value={form.contactEmail}
           onChange={(v) => f.set('contactEmail', v)}
           options={[
-            { value: 'off', label: 'Off' },
-            { value: 'optional', label: 'Optional' },
+            { value: 'off', label: t('feedback.askOff') },
+            { value: 'optional', label: t('feedback.askOptional') },
           ]}
         />
         <Choice
@@ -686,8 +711,8 @@ export function WidgetFields({ f }: { f: IntegrationFormState }) {
         />
         <Field
           wide
-          label="PRIVACY NOTICE"
-          hint="Optional. Linked under the form; https:// only."
+          label={t('feedback.privacyNoticeLabel')}
+          hint={t('feedback.privacyNoticeHint')}
           errors={f.err('privacyUrl')}
         >
           {({ id, describedBy, invalid }) => (
@@ -711,15 +736,16 @@ export function WidgetFields({ f }: { f: IntegrationFormState }) {
 
 /** Privacy and limits (on Widget, collapsed in the stepper): page addresses, context keys, retention, limits. */
 export function PrivacyFields({ f }: { f: IntegrationFormState }) {
+  const { t } = useWebI18n();
   const { form } = f;
   return (
     <>
       <section className={styles.group}>
-        <SectionLabel as="h3">PRIVACY</SectionLabel>
+        <SectionLabel as="h3">{t('feedback.privacy')}</SectionLabel>
         <div className={styles.fields}>
           <Field
-            label="HIDE PARTS OF PAGE ADDRESSES"
-            hint="One path per line; each * is replaced by :id. Queries and fragments are always dropped, ids are hidden anyway."
+            label={t('feedback.redactPathsLabel')}
+            hint={t('feedback.redactPathsHint')}
             errors={f.err('redactPaths')}
           >
             {({ id, describedBy, invalid }) => (
@@ -736,8 +762,8 @@ export function PrivacyFields({ f }: { f: IntegrationFormState }) {
             )}
           </Field>
           <Field
-            label="CUSTOM CONTEXT KEYS"
-            hint="One per line. Only these keys from setContext({ custom }) are kept; none by default."
+            label={t('feedback.contextKeysLabel')}
+            hint={t('feedback.contextKeysHint')}
             errors={f.err('contextKeys')}
           >
             {({ id, describedBy, invalid }) => (
@@ -755,18 +781,18 @@ export function PrivacyFields({ f }: { f: IntegrationFormState }) {
           </Field>
           <Choice
             wide
-            label="KEEP REPORT CONTENT"
+            label={t('feedback.keepContent')}
             value={form.retention}
             onChange={(v) => f.set('retention', v)}
             options={[
-              { value: 'off', label: 'Until removed by hand' },
-              { value: 'days', label: 'For a number of days' },
+              { value: 'off', label: t('feedback.untilRemoved') },
+              { value: 'days', label: t('feedback.forDays') },
             ]}
           />
           {form.retention === 'days' && (
             <Field
-              label="DAYS"
-              hint="Then text, contact details, context and screenshots are removed; the reference and history stay."
+              label={t('feedback.daysLabel')}
+              hint={t('feedback.daysHint')}
               errors={f.err('retentionDays')}
             >
               {({ id, describedBy, invalid }) => (

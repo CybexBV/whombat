@@ -12,7 +12,7 @@
 import { plainMessageText } from '@whombat/core';
 import { and, inArray, or, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../commit/types';
-import type { Db, Tx } from '../db/client';
+import type { Tx } from '../db/client';
 import { notifications } from '../db/schema/index';
 import { dropSessions, sessionsSince } from '../runtime/sessions';
 
@@ -30,11 +30,7 @@ const aboutMessages = (messageIds: readonly string[]) =>
   );
 
 /** An edit: inbox rows about the message show its new words. */
-export async function refreshMessageNotifications(
-  tx: Tx | Db,
-  messageId: string,
-  text: string,
-): Promise<void> {
+export async function refreshMessageNotifications(tx: Tx, messageId: string, text: string): Promise<void> {
   const plain = (plainMessageText(text) || text).slice(0, 500);
   await tx
     .update(notifications)
@@ -43,7 +39,7 @@ export async function refreshMessageNotifications(
 }
 
 /** A deletion: inbox rows that quote the message go. */
-export async function dropMessageNotifications(tx: Tx | Db, messageIds: readonly string[]): Promise<void> {
+export async function dropMessageNotifications(tx: Tx, messageIds: readonly string[]): Promise<void> {
   if (messageIds.length === 0) return;
   await tx.delete(notifications).where(aboutMessages(messageIds));
 }

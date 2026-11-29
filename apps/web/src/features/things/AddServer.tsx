@@ -9,24 +9,22 @@ import { useRouterState } from '@tanstack/react-router';
 import {
   type AddServerPrefill,
   addServerPrefill,
-  COMMAND_COPY,
   commandOutcome,
   commitOutcomeText,
   formatAgo,
-  HOST_CONTROL_QUESTION,
+  hostControlQuestion,
   hostErrorInfo,
-  INSTALL_KEY_CHANGED_AGAIN,
   type InstallStep,
   installBody,
   installFailureCard,
   installHostKeyNote,
+  installKeyChangedAgain,
   installOutcome,
   installRunning,
   installSteps,
   installTitle,
   isHostsUnavailable,
   NEW_KEY,
-  SIGN_IN_COPY,
   type SignInErrors,
   type SignInForm,
   serverHref,
@@ -34,7 +32,6 @@ import {
   signInFormErrors,
   signInFormForRetry,
   sshKeyChoices,
-  WINDOWS_COPY,
   withKeyDefaults,
 } from '@whombat/client/hosts';
 import {
@@ -67,6 +64,8 @@ import { Modal, ModalDescription, ModalTitle } from '../../components/Modal';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { Tabs } from '../../components/Tabs';
 import { useToast } from '../../components/Toast';
+import { COMMAND_COPY, SIGN_IN_COPY, WINDOWS_COPY } from '../../i18n/clientWords';
+import { liveT, liveTranslator } from '../../i18n/live';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import s from './AddServer.module.css';
@@ -75,20 +74,20 @@ import { useChangeRunner } from './parts';
 import styles from './Things.module.css';
 
 export function AddServerDialog({ burrow, onClose }: { burrow: string; onClose: () => void }) {
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   const status = useHostsStatus({ params: { burrow } });
   const absent = status.data && !status.data.present;
   const refusal = absent
-    ? 'Servers aren’t set up on this Whombat.'
+    ? liveT('srv.serversNotSetUp')
     : status.error
       ? isHostsUnavailable(status.error)
-        ? 'Servers aren’t reachable right now.'
+        ? liveT('srv.serversNotReachable')
         : hostErrorInfo(status.error, uiLocale).message
       : null;
   if (refusal || !status.data)
     return (
       <Modal open onOpenChange={(o) => !o && onClose()} width="md">
-        <ModalTitle className={styles.dialogTitle}>Add a server</ModalTitle>
+        <ModalTitle className={styles.dialogTitle}>{t('things.addServer')}</ModalTitle>
         {refusal ? (
           <ModalDescription className={styles.dialogBody}>{refusal}</ModalDescription>
         ) : (
@@ -96,7 +95,7 @@ export function AddServerDialog({ burrow, onClose }: { burrow: string; onClose: 
         )}
         <div className={styles.dialogActions}>
           <Button variant="primary" onClick={onClose}>
-            Done
+            {liveT('srv.done')}
           </Button>
         </div>
       </Modal>
@@ -110,7 +109,7 @@ type Way = 'signin' | 'command' | 'windows';
 
 function AddServer({ burrow, onClose }: { burrow: string; onClose: () => void }) {
   const HOST_CONTROL_LEVEL_WORDS = useLocaleWords(hostControlLevelWords);
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   const raw = useRouterState({ select: (st) => st.location.search }) as Record<string, unknown>;
   // What the dialog opened with (the assistant's card, SI-10); later changes to the address don't refill the form.
   const [prefill] = useState(() => addServerPrefill(raw));
@@ -134,8 +133,8 @@ function AddServer({ burrow, onClose }: { burrow: string; onClose: () => void })
     if (view && running)
       toast.show(
         view.serverName
-          ? `Whombat carries on. ${view.serverName} shows up under Servers when it’s ready.`
-          : 'Whombat carries on adding it. It shows up under Servers when it’s ready.',
+          ? liveT('srv.carriesOnShowsUpNamed', { name: view.serverName })
+          : liveT('srv.carriesOnShowsUp'),
       );
     onClose();
   };
@@ -164,16 +163,16 @@ function AddServer({ burrow, onClose }: { burrow: string; onClose: () => void })
   const line = HOST_CONTROL_LEVEL_WORDS[control].line;
   return (
     <Modal open onOpenChange={(o) => !o && onClose()} width="md">
-      <ModalTitle className={styles.dialogTitle}>Add a server</ModalTitle>
+      <ModalTitle className={styles.dialogTitle}>{t('things.addServer')}</ModalTitle>
       <div className={s.level}>
         <span className={s.levelLabel} aria-hidden="true">
-          {HOST_CONTROL_QUESTION}
+          {hostControlQuestion(currentLocale())}
         </span>
         <SegmentedControl
           options={HOST_CONTROL_LEVELS.map((l) => ({ value: l, label: HOST_CONTROL_LEVEL_WORDS[l].title }))}
           value={control}
           onChange={setControl}
-          label={HOST_CONTROL_QUESTION}
+          label={hostControlQuestion(currentLocale())}
           role="radiogroup"
           describedBy={`${ids}-level`}
           className={s.levels}
@@ -190,7 +189,7 @@ function AddServer({ burrow, onClose }: { burrow: string; onClose: () => void })
         ]}
         value={way}
         onChange={setWay}
-        label="How to add it"
+        label={t('things.howToAdd')}
         idPrefix={`${ids}-way`}
         panelId={`${ids}-panel`}
         className={s.ways}
@@ -261,7 +260,7 @@ function SignInOnce({
   const g = useMemo(() => withKeyDefaults(f, keys), [f, keys]);
 
   const submit = async () => {
-    const errs = signInFormErrors(g);
+    const errs = signInFormErrors(g, currentLocale());
     setErrors(errs);
     setRefusal(null);
     if (Object.values(errs).some(Boolean)) {
@@ -342,7 +341,7 @@ function SignInOnce({
               onChange={(e) => set('password', e.target.value)}
             />
             <small id={`${formId}-hint`} className={s.hint}>
-              {SIGN_IN_COPY.passwordHint} Or {useKey}.
+              {SIGN_IN_COPY.passwordHint} {liveTranslator().tx('srv.orUseKey', { key: useKey })}
             </small>
           </div>
         ) : (
@@ -411,7 +410,7 @@ function SignInOnce({
       ) : null}
       <div className={styles.dialogActions}>
         <Button onClick={onClose} disabled={busy}>
-          Cancel
+          {liveT('srv.cancel')}
         </Button>
         <Button type="submit" form={formId} variant="primary" disabled={busy} aria-busy={busy || undefined}>
           {busy ? SIGN_IN_COPY.adding : SIGN_IN_COPY.add}
@@ -458,19 +457,21 @@ function Progress({
   /** Run a command instead (a server that can't reach the Whombat this way, connect-in-chat.md). */
   onCommand: () => void;
 }) {
+  const { t } = useWebI18n();
   const navigate = useNavigateHref();
   const fleet = useHostsFleet({ params: { burrow }, query: {} });
   const trust = useVaultWrite(api.vault.trustSshHostKey, burrow);
   const [trustProblem, setTrustProblem] = useState<string | null>(null);
   const names = (fleet.data?.servers ?? []).flatMap((x) => [x.id, x.name]);
-  const steps = installSteps(view);
-  const note = installHostKeyNote(view);
-  const outcome = installOutcome(view, names);
+  const steps = installSteps(view, currentLocale());
+  const note = installHostKeyNote(view, currentLocale());
+  const outcome = installOutcome(view, names, currentLocale());
   const failed = lost ? { text: lost, detail: null } : outcome?.kind === 'failed' ? outcome : null;
   const added = outcome && outcome.kind !== 'failed' ? outcome : null;
   const first = added?.kind === 'added' && isFirstServer(fleet.data?.servers, added.serverId);
   // One plain card with the one step that helps (connect-in-chat.md); a lost job only says so.
-  const card = !lost && outcome?.kind === 'failed' ? installFailureCard(view, outcome) : null;
+  const card =
+    !lost && outcome?.kind === 'failed' ? installFailureCard(view, outcome, currentLocale()) : null;
 
   /** Trusts the key the server showed on every Vault server that trusted the old one, then back to the form. */
   async function trustNewKey() {
@@ -482,14 +483,14 @@ function Progress({
         await trust.mutateAsync({ params: { burrow, ...pin }, body: { fingerprint } });
       onRetry();
     } catch {
-      setTrustProblem(INSTALL_KEY_CHANGED_AGAIN);
+      setTrustProblem(installKeyChangedAgain(currentLocale()));
     }
   }
   return (
     <>
-      <ModalTitle className={styles.dialogTitle}>{installTitle(view)}</ModalTitle>
+      <ModalTitle className={styles.dialogTitle}>{installTitle(view, currentLocale())}</ModalTitle>
       <div className={s.progress} aria-live="polite">
-        <ol className={s.steps} aria-label="Steps">
+        <ol className={s.steps} aria-label={liveT('srv.steps')}>
           {steps.map((step) => (
             <StepRow key={step.key} step={step} />
           ))}
@@ -519,14 +520,14 @@ function Progress({
       <div className={styles.dialogActions}>
         {added ? (
           <>
-            <Button onClick={onClose}>Done</Button>
+            <Button onClick={onClose}>{liveT('srv.done')}</Button>
             <Button variant="primary" onClick={() => navigate(serverHref(added.serverId))}>
-              Open {added.serverName}
+              {liveT('srv.openName', { name: added.serverName })}
             </Button>
           </>
         ) : card ? (
           <>
-            <Button onClick={onClose}>{card.step === 'trust' ? 'No' : 'Close'}</Button>
+            <Button onClick={onClose}>{card.step === 'trust' ? liveT('srv.no') : liveT('srv.close')}</Button>
             <Button
               variant="primary"
               disabled={trust.isPending}
@@ -539,13 +540,13 @@ function Progress({
           </>
         ) : failed ? (
           <>
-            <Button onClick={onClose}>Close</Button>
+            <Button onClick={onClose}>{t('common.close')}</Button>
             <Button variant="primary" onClick={onRetry}>
-              Try again
+              {t('common.tryAgain')}
             </Button>
           </>
         ) : (
-          <Button onClick={onHide}>Hide</Button>
+          <Button onClick={onHide}>{liveT('srv.hide')}</Button>
         )}
       </div>
     </>
@@ -553,11 +554,21 @@ function Progress({
 }
 
 const STEP_WORDS: Record<InstallStep['state'], string> = {
-  done: 'Done',
-  active: 'Under way',
-  todo: 'Still to come',
-  failed: 'Stopped here',
-  late: 'Not yet',
+  get done() {
+    return liveT('srv.done');
+  },
+  get active() {
+    return liveT('srv.stepUnderWay');
+  },
+  get todo() {
+    return liveT('srv.stepStillToCome');
+  },
+  get failed() {
+    return liveT('srv.stepStoppedHere');
+  },
+  get late() {
+    return liveT('srv.notYet');
+  },
 };
 
 function StepRow({ step }: { step: InstallStep }) {
@@ -594,11 +605,12 @@ function StepRow({ step }: { step: InstallStep }) {
 }
 
 function MoreDetail({ detail }: { detail: string }) {
+  const { t } = useWebI18n();
   return (
     <details className={s.detail}>
       <summary>
         <Icon icon={ChevronRight} size={14} />
-        More detail
+        {t('common.moreDetail')}
       </summary>
       <pre className={styles.code}>{detail}</pre>
     </details>
@@ -652,7 +664,7 @@ function RunCommand({
   const all = useHostEnrollments(enrollment ? { params: { burrow }, query: { state: 'all' } } : null, {
     refetchInterval: 10_000,
   });
-  const done = commandOutcome(enrollment?.id ?? null, all.data?.items ?? []);
+  const done = commandOutcome(enrollment?.id ?? null, all.data?.items ?? [], currentLocale());
   // A Whombat from before Windows PCs, or one without a Windows agent yet, makes no PowerShell line.
   const line = windows ? enrollment?.installCommandWindows : enrollment?.installCommand;
   return (
@@ -714,14 +726,14 @@ function RunCommand({
       <div className={styles.dialogActions}>
         {done ? (
           <>
-            <Button onClick={onClose}>Done</Button>
+            <Button onClick={onClose}>{liveT('srv.done')}</Button>
             <Button variant="primary" onClick={() => navigate(serverHref(done.serverId))}>
-              Open {done.serverId}
+              {liveT('srv.openName', { name: done.serverId })}
             </Button>
           </>
         ) : (
           <Button variant="primary" onClick={onClose}>
-            Done
+            {liveT('srv.done')}
           </Button>
         )}
       </div>
@@ -747,14 +759,14 @@ function WaitingForYou({ burrow, items }: { burrow: string; items: readonly Host
 }
 
 function PendingRow({ burrow, enrollment: e }: { burrow: string; enrollment: HostPendingEnrollment }) {
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   const approve = useHostsChange(api.hosts.approveEnrollment);
   const reject = useHostsChange(api.hosts.rejectEnrollment);
   const { run, busy } = useChangeRunner();
   const [name, setName] = useState(e.hostname ?? '');
   const bad = /^[a-zA-Z0-9][a-zA-Z0-9.-]{0,62}$/.test(name.trim())
     ? null
-    : 'Letters, digits, dots and dashes.';
+    : liveT('srv.lettersDigitsDotsAndDashes');
   return (
     <li
       className={styles.row}
@@ -762,7 +774,7 @@ function PendingRow({ burrow, enrollment: e }: { burrow: string; enrollment: Hos
     >
       <div className={styles.rowMain} style={{ minWidth: 200 }}>
         <TextField
-          label={`${e.hostname ?? 'A server'} · ${[e.os, e.address].filter(Boolean).join(' · ')}`}
+          label={`${e.hostname ?? t('things.aServer')} · ${[e.os, e.address].filter(Boolean).join(' · ')}`}
           mono
           value={name}
           error={bad}
@@ -770,7 +782,9 @@ function PendingRow({ burrow, enrollment: e }: { burrow: string; enrollment: Hos
         />
         <small className={styles.muted}>
           {e.requestedAt
-            ? `Asked ${formatAgo((Date.now() - Date.parse(e.requestedAt)) / 1000, uiLocale)}`
+            ? liveT('srv.askedAgo', {
+                ago: formatAgo((Date.now() - Date.parse(e.requestedAt)) / 1000, uiLocale),
+              })
             : ''}
         </small>
       </div>
@@ -781,11 +795,11 @@ function PendingRow({ burrow, enrollment: e }: { burrow: string; enrollment: Hos
           onClick={() =>
             void run(
               () => reject.mutateAsync({ params: { burrow, enrollmentId: e.id } }),
-              `Turned ${e.hostname ?? 'it'} away.`,
+              e.hostname ? liveT('srv.turnedAway', { name: e.hostname }) : liveT('srv.turnedItAway'),
             )
           }
         >
-          Not this one
+          {t('things.notThisOne')}
         </Button>
         <Button
           size="sm"
@@ -795,11 +809,11 @@ function PendingRow({ burrow, enrollment: e }: { burrow: string; enrollment: Hos
             void run(
               () =>
                 approve.mutateAsync({ params: { burrow, enrollmentId: e.id }, body: { name: name.trim() } }),
-              `Added ${name.trim()}. Its first report comes in a moment.`,
+              liveT('srv.addedFirstReport', { name: name.trim() }),
             )
           }
         >
-          Add it
+          {t('things.addIt')}
         </Button>
       </span>
     </li>

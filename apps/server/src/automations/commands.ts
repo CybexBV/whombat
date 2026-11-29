@@ -1119,8 +1119,6 @@ export const setAutomationWebhook = defineCommand({
 
 export const runAutomationNow = defineCommand({
   name: 'automation.run_now',
-  // Automations are paused while the licence is lapsed (LC-10), test runs too.
-  licence: 'agentTurn',
   schema: z.object({
     automationId: AutomationId,
     test: z.boolean().default(false),

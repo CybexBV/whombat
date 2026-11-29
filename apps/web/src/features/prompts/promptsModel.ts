@@ -14,22 +14,23 @@ import {
   STARTER_PROMPTS,
 } from '@whombat/core';
 import type { SavePromptBody } from '@whombat/core/contracts';
+import { liveText } from '../../i18n/live';
 import { type SkillCommand, skillCommandsFor } from '../messaging/model';
 
 /** Words the shared `PROMPT_WORDS` doesn't have, for the web app only (named in prompts-web.md). */
-export const PROMPT_WEB_WORDS = {
+export const PROMPT_WEB_WORDS = liveText({
   /** `/` matched neither a prompt nor a skill. */
-  nothing: 'Nothing by that name.',
+  nothing: 'promptsWeb.nothing',
   /** The `/` list's name for screen readers when it holds both groups. */
-  menuLabel: 'Prompts and skills',
+  menuLabel: 'promptsWeb.menuLabel',
   /** The editor's line under its title when it keeps a message's words. */
-  newTitle: 'New prompt',
+  newTitle: 'promptsWeb.newTitle',
   /** The editor refuses an empty title or prompt. */
-  titleNeeded: 'Give the prompt a title.',
-  textNeeded: 'Write the prompt’s words.',
+  titleNeeded: 'promptsWeb.titleNeeded',
+  textNeeded: 'promptsWeb.textNeeded',
   /** The picker's way back to the list (also Escape). */
-  back: 'Back',
-} as const;
+  back: 'common.back',
+});
 
 /** A box that doesn't have prompts (`unknown_op`, or the route isn't there): no prompts anywhere, and no error. */
 export function promptsMissing(error: unknown): boolean {

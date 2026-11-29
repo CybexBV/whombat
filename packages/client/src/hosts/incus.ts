@@ -33,6 +33,7 @@ import {
 import { interpolate } from '@whombat/core/i18n';
 import { clientTree } from '../i18n/catalog';
 import { HOSTS_ACTIONS_WORDS } from '../i18n/messages/connectionsHosts/actions';
+import { HOSTS_CHECKS_WORDS } from '../i18n/messages/connectionsHosts/hostChecks';
 import { HOSTS_INCUS_WORDS } from '../i18n/messages/connectionsHosts/incus';
 import { formatBytesBinary } from './format';
 import { parseProps } from './props';
@@ -174,16 +175,11 @@ export const INCUS_SERVER_TABS: readonly IncusServerTab[] = [
   'system',
 ];
 
-export const INCUS_SERVER_TAB_WORDS: Record<IncusServerTab, string> = {
-  summary: 'Summary',
-  guests: 'Machines',
-  storage: 'Storage',
-  images: 'Images',
-  network: 'Network',
-  backups: 'Backups',
-  sensors: 'Sensors',
-  system: 'System',
-};
+export function incusServerTabWords(locale?: string | null): Record<IncusServerTab, string> {
+  return clientTree(locale, HOSTS_CHECKS_WORDS).tabs.incusServer;
+}
+
+export const INCUS_SERVER_TAB_WORDS: Record<IncusServerTab, string> = incusServerTabWords('en');
 
 export function parseIncusServerTab(v: unknown): IncusServerTab {
   return typeof v === 'string' && (INCUS_SERVER_TABS as readonly string[]).includes(v)
@@ -193,15 +189,11 @@ export function parseIncusServerTab(v: unknown): IncusServerTab {
 
 export type IncusGuestTab = 'summary' | 'config' | 'devices' | 'snapshots' | 'backups' | 'tasks' | 'log';
 
-export const INCUS_GUEST_TAB_WORDS: Record<IncusGuestTab, string> = {
-  summary: 'Summary',
-  config: 'Configuration',
-  devices: 'Devices',
-  snapshots: 'Snapshots',
-  backups: 'Backups',
-  tasks: 'Tasks',
-  log: 'Log',
-};
+export function incusGuestTabWords(locale?: string | null): Record<IncusGuestTab, string> {
+  return clientTree(locale, HOSTS_CHECKS_WORDS).tabs.incusGuest;
+}
+
+export const INCUS_GUEST_TAB_WORDS: Record<IncusGuestTab, string> = incusGuestTabWords('en');
 
 /**
  * An Incus instance's tabs (IU-04): Summary always; Configuration, Devices, Backups, Tasks and Log with Manage on;
@@ -320,16 +312,16 @@ export function scheduleWords(v: string | undefined, locale?: string | null): st
 }
 
 /** A schedule Incus takes: a cron line (5 fields) or one of its @words; empty is fine (none). */
-export function scheduleError(v: string): string | null {
+export function scheduleError(v: string, locale?: string | null): string | null {
   const s = v.trim();
   if (!s) return null;
-  if (s.startsWith('@'))
-    return Object.hasOwn(ALIAS_KEYS, s) ? null : 'Use @hourly, @daily, @weekly or @monthly.';
+  if (s.startsWith('@')) return Object.hasOwn(ALIAS_KEYS, s) ? null : checks(locale).scheduleAlias;
   const f = s.split(/\s+/);
-  if (f.length !== 5 || !f.every((x) => /^[0-9*/,-]+$/.test(x)))
-    return 'Five parts: minute hour day month weekday, like 0 3 * * *.';
+  if (f.length !== 5 || !f.every((x) => /^[0-9*/,-]+$/.test(x))) return checks(locale).scheduleCron;
   return null;
 }
+
+const checks = (locale?: string | null) => clientTree(locale, HOSTS_CHECKS_WORDS).incus;
 
 /** How long Incus keeps a snapshot (“2w” → “2 weeks”, “1d 12H” → “1 day 12 hours”); Incus's M is minutes, m months. */
 export function expiryWords(v: string | undefined, locale?: string | null): string {
@@ -346,42 +338,39 @@ export function expiryWords(v: string | undefined, locale?: string | null): stri
     .join(' ');
 }
 
-export function expiryError(v: string): string | null {
+export function expiryError(v: string, locale?: string | null): string | null {
   const s = v.trim();
   if (!s) return null;
-  return s.split(/\s+/).every((p) => /^\d+[MHdwmy]$/.test(p))
-    ? null
-    : 'Like 2w, 14d or 1d 12H (M minutes, H hours, d days, w weeks, m months, y years).';
+  return s.split(/\s+/).every((p) => /^\d+[MHdwmy]$/.test(p)) ? null : checks(locale).expiry;
 }
 
-export function cpuError(v: string): string | null {
+export function cpuError(v: string, locale?: string | null): string | null {
   const s = v.trim();
   if (!s) return null;
-  if (/^\d+$/.test(s)) return Number(s) >= 1 && Number(s) <= 512 ? null : 'Use 1 to 512 CPUs.';
-  return /^\d{1,4}(-\d{1,4})?(,\d{1,4}(-\d{1,4})?)*$/.test(s) ? null : 'A number (4) or which ones (0-3,6).';
+  if (/^\d+$/.test(s)) return Number(s) >= 1 && Number(s) <= 512 ? null : checks(locale).cpus;
+  return /^\d{1,4}(-\d{1,4})?(,\d{1,4}(-\d{1,4})?)*$/.test(s) ? null : checks(locale).cpuSet;
 }
 
-export function memoryError(v: string): string | null {
+export function memoryError(v: string, locale?: string | null): string | null {
   const s = v.trim();
   if (!s) return null;
+  const w = checks(locale);
   const pct = /^(\d{1,3})%$/.exec(s);
-  if (pct) return Number(pct[1]) >= 1 && Number(pct[1]) <= 100 ? null : 'A share from 1 % to 100 %.';
+  if (pct) return Number(pct[1]) >= 1 && Number(pct[1]) <= 100 ? null : w.memoryShare;
   const b = incusSizeBytes(s);
-  if (b == null || !/[A-Za-z]$/.test(s)) return 'A size like 4GiB or 512MiB, or a share like 50%.';
-  return b >= 16 * 1024 ** 2 ? null : 'At least 16MiB.';
+  if (b == null || !/[A-Za-z]$/.test(s)) return w.memorySize;
+  return b >= 16 * 1024 ** 2 ? null : w.memoryMin;
 }
 
-export function wholeError(v: string, max = 4_000_000_000): string | null {
+export function wholeError(v: string, max = 4_000_000_000, locale?: string | null): string | null {
   const s = v.trim();
   if (!s) return null;
-  return /^\d{1,10}$/.test(s) && Number(s) <= max ? null : 'Use a whole number.';
+  return /^\d{1,10}$/.test(s) && Number(s) <= max ? null : checks(locale).whole;
 }
 
 /** A `user.*` key Incus takes. */
-export function userKeyError(key: string): string | null {
-  return /^user\.[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(key.trim())
-    ? null
-    : 'Starts with user., then letters, digits, “.”, “_” and “-”.';
+export function userKeyError(key: string, locale?: string | null): string | null {
+  return /^user\.[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(key.trim()) ? null : checks(locale).userKey;
 }
 
 /** An instance name Incus takes (§2.2: `^[a-zA-Z][a-zA-Z0-9-]{0,62}$`). */
@@ -396,20 +385,25 @@ export function incusNameError(name: string, locale?: string | null): string | n
 }
 
 /** A profile, volume or alias name (letters, digits, “.”, “_”, “-”; aliases may have “/”). */
-export function incusObjectNameError(name: string, opts: { slash?: boolean } = {}): string | null {
+export function incusObjectNameError(
+  name: string,
+  opts: { slash?: boolean } = {},
+  locale?: string | null,
+): string | null {
+  const w = checks(locale);
   const n = name.trim();
-  if (!n) return 'Give it a name.';
+  if (!n) return w.giveName;
   const re = opts.slash
     ? /^[A-Za-z0-9][A-Za-z0-9._-]*(\/[A-Za-z0-9][A-Za-z0-9._-]*)*$/
     : /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
-  return re.test(n) ? null : `Letters, digits, “.”, “_” and “-”${opts.slash ? ', parts split by “/”' : ''}.`;
+  return re.test(n) ? null : opts.slash ? w.objectCharsSlash : w.objectChars;
 }
 
 /** A size typed in GiB (“10”) as Incus's “10GiB”, or the error. */
-export function gibError(v: string, min = 1): string | null {
+export function gibError(v: string, min = 1, locale?: string | null): string | null {
   const s = v.trim();
-  if (!/^\d+$/.test(s)) return 'Use a whole number of GiB.';
-  return Number(s) >= min && Number(s) <= 1_048_576 ? null : `At least ${min} GiB.`;
+  if (!/^\d+$/.test(s)) return checks(locale).gibWhole;
+  return Number(s) >= min && Number(s) <= 1_048_576 ? null : interpolate(checks(locale).gibMin, { min });
 }
 
 /* Configuration in groups (MANAGE.md §2.5) -------------------------------------------------------------- */
@@ -446,126 +440,56 @@ export interface IncusGroup {
   fields: IncusField[];
 }
 
-/** The settings Whombat changes, grouped as the Configuration tab shows them (Profiles come after). */
-export const INCUS_GROUPS: readonly IncusGroup[] = [
+type FieldShape = Pick<IncusField, 'key' | 'kind' | 'containersOnly'>;
+
+const INCUS_GROUP_SHAPES: readonly { id: IncusGroupId; fields: FieldShape[] }[] = [
   {
     id: 'resources',
-    title: 'Resources',
     fields: [
-      {
-        key: 'limits.cpu',
-        label: 'CPUs',
-        kind: 'cpu',
-        unset: 'All of the server’s',
-        hint: 'A number (4), or which ones (0-3).',
-      },
-      {
-        key: 'limits.memory',
-        label: 'Memory',
-        kind: 'memory',
-        unset: 'No limit',
-        hint: 'A size like 4GiB or 512MiB, or a share like 50%.',
-      },
-      {
-        key: 'limits.memory.swap',
-        label: 'Swap',
-        kind: 'bool',
-        unset: 'Allowed',
-        on: 'Allowed',
-        off: 'Not allowed',
-        containersOnly: true,
-      },
-      {
-        key: 'limits.processes',
-        label: 'Processes',
-        kind: 'int',
-        unset: 'No limit',
-        hint: 'The most processes it may run at once.',
-        containersOnly: true,
-      },
+      { key: 'limits.cpu', kind: 'cpu' },
+      { key: 'limits.memory', kind: 'memory' },
+      { key: 'limits.memory.swap', kind: 'bool', containersOnly: true },
+      { key: 'limits.processes', kind: 'int', containersOnly: true },
     ],
   },
   {
     id: 'boot',
-    title: 'Boot',
     fields: [
-      {
-        key: 'boot.autostart',
-        label: 'Start with the server',
-        kind: 'bool',
-        unset: 'If it was running before',
-        on: 'Yes',
-        off: 'No',
-      },
-      {
-        key: 'boot.autostart.priority',
-        label: 'Start order',
-        kind: 'int',
-        unset: '0',
-        hint: 'Higher numbers start first.',
-      },
-      {
-        key: 'boot.autostart.delay',
-        label: 'Wait after starting',
-        kind: 'seconds',
-        unset: 'No wait',
-        hint: 'Seconds before the next one starts.',
-      },
-      {
-        key: 'boot.host_shutdown_timeout',
-        label: 'Time to shut down',
-        kind: 'seconds',
-        unset: '30 s',
-        hint: 'Seconds it gets to shut down when the server does.',
-      },
+      { key: 'boot.autostart', kind: 'bool' },
+      { key: 'boot.autostart.priority', kind: 'int' },
+      { key: 'boot.autostart.delay', kind: 'seconds' },
+      { key: 'boot.host_shutdown_timeout', kind: 'seconds' },
     ],
   },
   {
     id: 'security',
-    title: 'Security',
     fields: [
-      {
-        key: 'security.protection.delete',
-        label: 'Protection',
-        kind: 'bool',
-        unset: 'Off',
-        on: 'Can’t be deleted',
-        off: 'Off',
-        hint: 'Incus refuses to delete it while this is on.',
-      },
-      {
-        key: 'security.nesting',
-        label: 'Containers inside',
-        kind: 'bool',
-        unset: 'Not allowed',
-        on: 'Allowed',
-        off: 'Not allowed',
-        hint: 'Lets it run Docker or Incus itself.',
-        containersOnly: true,
-      },
+      { key: 'security.protection.delete', kind: 'bool' },
+      { key: 'security.nesting', kind: 'bool', containersOnly: true },
     ],
   },
   {
     id: 'snapshots',
-    title: 'Snapshots',
     fields: [
-      { key: 'snapshots.schedule', label: 'Schedule', kind: 'schedule', unset: 'None' },
-      { key: 'snapshots.expiry', label: 'Kept for', kind: 'expiry', unset: 'Until removed' },
-      {
-        key: 'snapshots.pattern',
-        label: 'Names',
-        kind: 'text',
-        unset: 'snap0, snap1, …',
-        hint: 'Like daily-%d; %d becomes a number.',
-      },
+      { key: 'snapshots.schedule', kind: 'schedule' },
+      { key: 'snapshots.expiry', kind: 'expiry' },
+      { key: 'snapshots.pattern', kind: 'text' },
     ],
   },
-  {
-    id: 'notes',
-    title: 'Notes',
-    fields: [{ key: 'description', label: 'Notes', kind: 'notes', unset: 'None' }],
-  },
+  { id: 'notes', fields: [{ key: 'description', kind: 'notes' }] },
 ];
+
+/** The settings Whombat changes, grouped as the Configuration tab shows them (Profiles come after), in a language. */
+export function incusGroups(locale?: string | null): readonly IncusGroup[] {
+  const w = clientTree(locale, HOSTS_CHECKS_WORDS).incusConfig;
+  return INCUS_GROUP_SHAPES.map((g) => ({
+    id: g.id,
+    title: w.groups[g.id],
+    fields: g.fields.map((f) => ({ ...f, ...w.fields[f.key.replaceAll('.', '_') as keyof typeof w.fields] })),
+  }));
+}
+
+export const INCUS_GROUPS: readonly IncusGroup[] = incusGroups();
 
 /** The fields of a group that apply to this kind of instance. */
 export function groupFields(g: IncusGroup, kind: HostGuest['kind']): IncusField[] {
@@ -578,42 +502,42 @@ export const INCUS_GROUP_KEYS: ReadonlySet<string> = new Set(
 );
 
 /** How a field's value reads (“4 CPUs”, “Every day at 03:00”), or its unset words. */
-export function fieldWords(f: IncusField, v: string | undefined): string {
+export function fieldWords(f: IncusField, v: string | undefined, locale?: string | null): string {
   if (v === undefined || v === '') return f.unset;
   switch (f.kind) {
     case 'cpu':
-      return cpuWords(v);
+      return cpuWords(v, locale);
     case 'memory':
-      return memoryWords(v);
+      return memoryWords(v, locale);
     case 'bool':
-      return incusOn(v) ? (f.on ?? 'Yes') : (f.off ?? 'No');
+      return incusOn(v) ? (f.on ?? checks(locale).yes) : (f.off ?? checks(locale).no);
     case 'seconds':
-      return `${v} s`;
+      return `${v} s`;
     case 'schedule':
-      return scheduleWords(v);
+      return scheduleWords(v, locale);
     case 'expiry':
-      return expiryWords(v);
+      return expiryWords(v, locale);
     default:
       return v;
   }
 }
 
 /** What is wrong with a value typed for a field. */
-export function fieldError(f: IncusField, v: string): string | null {
+export function fieldError(f: IncusField, v: string, locale?: string | null): string | null {
   switch (f.kind) {
     case 'cpu':
-      return cpuError(v);
+      return cpuError(v, locale);
     case 'memory':
-      return memoryError(v);
+      return memoryError(v, locale);
     case 'int':
     case 'seconds':
-      return wholeError(v);
+      return wholeError(v, undefined, locale);
     case 'schedule':
-      return scheduleError(v);
+      return scheduleError(v, locale);
     case 'expiry':
-      return expiryError(v);
+      return expiryError(v, locale);
     case 'text':
-      return v.trim().length > 200 || /\s/.test(v.trim()) ? 'One word, no spaces.' : null;
+      return v.trim().length > 200 || /\s/.test(v.trim()) ? checks(locale).oneWord : null;
     default:
       return null;
   }
@@ -758,10 +682,10 @@ export function volumeDiskValue(o: { pool: string; volume: string; path?: string
 }
 
 /** A folder inside a container: absolute, no spaces or commas. */
-export function incusPathError(path: string): string | null {
+export function incusPathError(path: string, locale?: string | null): string | null {
   const p = path.trim();
-  if (!p) return 'Where it shows up inside, like /data.';
-  return /^\/[^\s,]*$/.test(p) && p !== '/' ? null : 'An absolute folder like /data, without spaces.';
+  if (!p) return checks(locale).pathEmpty;
+  return /^\/[^\s,]*$/.test(p) && p !== '/' ? null : checks(locale).pathAbsolute;
 }
 
 /** The root disk's size: its `size=`, else what the hub read from the pool (`disks`). */
@@ -838,10 +762,10 @@ export function incusBackupParams(o: {
 }
 
 /** A backup name Incus takes (no “/”). */
-export function backupNameError(name: string): string | null {
+export function backupNameError(name: string, locale?: string | null): string | null {
   const n = name.trim();
   if (!n) return null;
-  return /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(n) ? null : 'Letters, digits, “.”, “_” and “-”.';
+  return /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(n) ? null : checks(locale).objectChars;
 }
 
 /** “expires in 6 days”, “expired”, “kept until deleted”. */
@@ -982,24 +906,24 @@ export function incusNewDefaults(c: HostChoices | undefined, project = 'default'
 
 export type IncusNewErrors = Partial<Record<keyof IncusNewForm, string>>;
 
-export function incusNewErrors(f: IncusNewForm): IncusNewErrors {
+export function incusNewErrors(f: IncusNewForm, locale?: string | null): IncusNewErrors {
+  const w = checks(locale);
   const e: IncusNewErrors = {};
-  const name = incusNameError(f.name);
+  const name = incusNameError(f.name, locale);
   if (name) e.name = name;
-  if (!f.image.trim()) e.image = 'Pick an image, or type one.';
-  else if (!/^[A-Za-z0-9:][A-Za-z0-9._:/-]*$/.test(f.image.trim()))
-    e.image = 'An alias like images:debian/13, or one on the server.';
-  const cpu = cpuError(f.cpu);
+  if (!f.image.trim()) e.image = w.pickOrTypeImage;
+  else if (!/^[A-Za-z0-9:][A-Za-z0-9._:/-]*$/.test(f.image.trim())) e.image = w.imageAlias;
+  const cpu = cpuError(f.cpu, locale);
   if (cpu) e.cpu = cpu;
-  const mem = memoryError(f.memory);
+  const mem = memoryError(f.memory, locale);
   if (mem) e.memory = mem;
   if (f.diskGb.trim()) {
-    const d = gibError(f.diskGb);
+    const d = gibError(f.diskGb, undefined, locale);
     if (d) e.diskGb = d;
   }
-  if (new TextEncoder().encode(f.cloudInit).length > 64 * 1024) e.cloudInit = 'At most 64 KiB.';
+  if (new TextEncoder().encode(f.cloudInit).length > 64 * 1024) e.cloudInit = w.cloudInitMax;
   else if (f.cloudInit.trim() && !/^#cloud-config|^#!/.test(f.cloudInit.trim()))
-    e.cloudInit = 'Starts with #cloud-config (or #! for a script).';
+    e.cloudInit = w.cloudInitStart;
   return e;
 }
 
@@ -1080,12 +1004,10 @@ export function sortImages(list: readonly HostIncusImage[]): HostIncusImage[] {
 }
 
 /** An alias the images server knows: `debian/13`, `ubuntu/24.04/cloud` (no `images:` in front). */
-export function remoteAliasError(alias: string): string | null {
+export function remoteAliasError(alias: string, locale?: string | null): string | null {
   const a = alias.trim().replace(/^images:/, '');
-  if (!a) return 'Type an image, like debian/13.';
-  return /^[a-z0-9][a-z0-9._-]*(\/[a-z0-9][a-z0-9._-]*)*$/i.test(a)
-    ? null
-    : 'Like debian/13 or ubuntu/24.04/cloud.';
+  if (!a) return checks(locale).remoteEmpty;
+  return /^[a-z0-9][a-z0-9._-]*(\/[a-z0-9][a-z0-9._-]*)*$/i.test(a) ? null : checks(locale).remoteAlias;
 }
 
 /** “incusbr0 · 10.62.52.1/24 · NAT”. */
@@ -1094,13 +1016,15 @@ export function networkWords(n: HostIncusNetwork): string {
 }
 
 /** “Used by 4”, “Not used”. */
-export function usedByText(n: number): string {
-  return n ? `Used by ${n}` : 'Not used';
+export function usedByText(n: number, locale?: string | null): string {
+  const w = checks(locale);
+  return n ? interpolate(w.usedBy, { n }) : w.notUsed;
 }
 
 /** The volume's content type in words. */
-export function volumeContentWord(t: HostStorageVolume['contentType']): string {
-  return t === 'block' ? 'Block' : t === 'iso' ? 'ISO image' : 'Folder';
+export function volumeContentWord(t: HostStorageVolume['contentType'], locale?: string | null): string {
+  const w = checks(locale);
+  return t === 'block' ? w.contentBlock : t === 'iso' ? w.contentIso : w.contentFolder;
 }
 
 /** A server's Incus warnings (the existing platform warnings), most seen first. */
@@ -1116,93 +1040,80 @@ export function incusGuests(d: HostServerDetail): HostGuest[] {
 /* Words for changes --------------------------------------------------------------------------------- */
 
 /** What an Incus change that runs as a task is called (“Backup of web”, “Copy of web”). */
-export function incusTaskWhat(op: HostManageOp, name: string): string {
-  switch (op) {
-    case 'guest.clone':
-      return `Copy of ${name}`;
-    case 'guest.rename':
-      return `Renaming ${name}`;
-    case 'guest.move':
-      return `Move of ${name}`;
-    case 'guest.publish':
-      return `Image of ${name}`;
-    case 'image.download':
-      return `Download of ${name}`;
-    case 'image.refresh':
-      return `Refresh of ${name}`;
-    case 'image.delete':
-      return `Deleting ${name}`;
-    case 'backup.create':
-      return `Backup of ${name}`;
-    case 'backup.restore':
-      return `Restore of ${name}`;
-    case 'guest.create':
-      return `Creating ${name}`;
-    case 'guest.delete':
-      return `Deleting ${name}`;
-    default:
-      return name ? `The task for ${name}` : 'The task';
-  }
+export function incusTaskWhat(op: HostManageOp, name: string, locale?: string | null): string {
+  const w = clientTree(locale, HOSTS_CHECKS_WORDS).incusTask;
+  const key = INCUS_TASK_KEYS[op];
+  if (key) return interpolate(w[key], { name });
+  return name ? interpolate(w.other, { name }) : w.otherUnnamed;
 }
+
+const INCUS_TASK_KEYS: Partial<Record<HostManageOp, keyof typeof HOSTS_CHECKS_WORDS.tree.incusTask>> = {
+  'guest.clone': 'clone',
+  'guest.rename': 'rename',
+  'guest.move': 'move',
+  'guest.publish': 'publish',
+  'image.download': 'imageDownload',
+  'image.refresh': 'imageRefresh',
+  'image.delete': 'imageDelete',
+  'backup.create': 'backupCreate',
+  'backup.restore': 'backupRestore',
+  'guest.create': 'create',
+  'guest.delete': 'delete',
+};
 
 /** The toast when an Incus change was done at once. */
-export function incusDoneText(op: HostManageOp, name: string): string {
-  switch (op) {
-    case 'profile.create':
-      return `Made the profile ${name}.`;
-    case 'profile.update':
-      return `Saved the profile ${name}.`;
-    case 'profile.delete':
-      return `Deleted the profile ${name}.`;
-    case 'volume.create':
-      return `Made the volume ${name}.`;
-    case 'volume.resize':
-      return `Grew the volume ${name}.`;
-    case 'volume.delete':
-      return `Deleted the volume ${name}.`;
-    case 'image.delete':
-      return `Deleted the image ${name}.`;
-    case 'image.refresh':
-      return `${name} is up to date.`;
-    case 'guest.rename':
-      return `Renamed it to ${name}.`;
-    case 'backup.delete':
-      return 'Deleted the backup.';
-    case 'task.stop':
-      return 'Cancelled it.';
-    default:
-      return 'Done.';
-  }
+export function incusDoneText(op: HostManageOp, name: string, locale?: string | null): string {
+  const w = clientTree(locale, HOSTS_CHECKS_WORDS).incusDone;
+  const key = INCUS_DONE_KEYS[op];
+  return key ? interpolate(w[key], { name }) : w.other;
 }
 
+const INCUS_DONE_KEYS: Partial<Record<HostManageOp, keyof typeof HOSTS_CHECKS_WORDS.tree.incusDone>> = {
+  'profile.create': 'profileCreate',
+  'profile.update': 'profileUpdate',
+  'profile.delete': 'profileDelete',
+  'volume.create': 'volumeCreate',
+  'volume.resize': 'volumeResize',
+  'volume.delete': 'volumeDelete',
+  'image.delete': 'imageDelete',
+  'image.refresh': 'imageRefresh',
+  'guest.rename': 'rename',
+  'backup.delete': 'backupDelete',
+  'task.stop': 'taskStop',
+};
+
 /** “Backup of web”: an Incus operation's words (its description, which Incus writes as “Backing up instance”). */
-export function incusOperationText(t: Pick<HostTask, 'type' | 'message' | 'guestId'>): string {
-  const what = INCUS_OP_WORDS[t.type] ?? t.message ?? t.type;
+export function incusOperationText(
+  t: Pick<HostTask, 'type' | 'message' | 'guestId'>,
+  locale?: string | null,
+): string {
+  const op = Object.hasOwn(INCUS_OP_WORDS, t.type) ? INCUS_OP_WORDS[t.type] : undefined;
+  const what = (op && clientTree(locale, HOSTS_CHECKS_WORDS).incusOp[op]) ?? t.message ?? t.type;
   const g = t.guestId ? incusRef(t.guestId).name : '';
   return g ? `${what} · ${g}` : what;
 }
 
-const INCUS_OP_WORDS: Record<string, string> = {
-  create: 'Create',
-  'instance.create': 'Create',
-  copy: 'Copy',
-  'instance.copy': 'Copy',
-  backup: 'Backup',
-  'backup.create': 'Backup',
-  'backup.restore': 'Restore',
-  snapshot: 'Snapshot',
-  'snapshot.create': 'Snapshot',
-  'snapshot.restore': 'Back to a snapshot',
-  delete: 'Delete',
-  start: 'Start',
-  stop: 'Stop',
-  restart: 'Restart',
-  rename: 'Rename',
-  move: 'Move',
-  publish: 'Make an image',
-  'image.download': 'Download an image',
-  'image.refresh': 'Refresh an image',
-  update: 'Settings',
+const INCUS_OP_WORDS: Record<string, keyof typeof HOSTS_CHECKS_WORDS.tree.incusOp> = {
+  create: 'create',
+  'instance.create': 'create',
+  copy: 'copy',
+  'instance.copy': 'copy',
+  backup: 'backup',
+  'backup.create': 'backup',
+  'backup.restore': 'restore',
+  snapshot: 'snapshot',
+  'snapshot.create': 'snapshot',
+  'snapshot.restore': 'snapshotRestore',
+  delete: 'delete',
+  start: 'start',
+  stop: 'stop',
+  restart: 'restart',
+  rename: 'rename',
+  move: 'move',
+  publish: 'publish',
+  'image.download': 'imageDownload',
+  'image.refresh': 'imageRefresh',
+  update: 'update',
 };
 
 /* Hints with their way out (IU-08) ------------------------------------------------------------------------ */

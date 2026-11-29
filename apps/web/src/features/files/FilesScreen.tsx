@@ -10,11 +10,11 @@
  */
 import { WhombatAvatar } from '@whombat/avatars/react';
 import {
-  FILES_COPY,
   type FilesConversationRow,
   type FilesPlace,
   filesConversationId,
   filesConversationRows,
+  filesCopy,
   filesPath,
   filesSpaceLine,
 } from '@whombat/client';
@@ -22,6 +22,8 @@ import { useBootstrap, useFilesSummary, useTheAgent } from '@whombat/client/reac
 import type { AgentFace } from '@whombat/core';
 import { Folder, MessageSquare } from 'lucide-react';
 import { Icon } from '../../components/Icon';
+import { currentLocale, useWebI18n } from '../../i18n/provider';
+import { useLocaleWords } from '../../i18n/words';
 import { useBurrowViewer } from '../runs/useBurrowViewer';
 import { errorDetail, PlaceRowBody, PlaceState, placeStyles as place } from '../settings/Place';
 import { AppLink } from './AppLink';
@@ -46,6 +48,8 @@ export function FilesScreen({ burrow, folder = '' }: FilesScreenProps) {
 }
 
 function ConversationList({ burrow }: { burrow: string }) {
+  const FILES_COPY = useLocaleWords(filesCopy);
+  const { t } = useWebI18n();
   const { data, error, refetch } = useFilesSummary({ params: { burrow } }, { retry: false });
   const viewer = useBurrowViewer(burrow);
   const rows = filesConversationRows(data, viewer.bootstrap);
@@ -88,7 +92,7 @@ function ConversationList({ burrow }: { burrow: string }) {
             </AppLink>
           </PlaceState>
         ) : (
-          <ul className={place.card} aria-label="Conversations with files">
+          <ul className={place.card} aria-label={t('files.conversationsWithFiles')}>
             {rows.map((row) => (
               <ConversationRow
                 key={row.conversationId}
@@ -152,7 +156,7 @@ function ConversationRow({
           icon={shown.kind === 'dm' ? MessageSquare : Folder}
           mark={shown.kind === 'dm' && agent ? <ConversationMark row={shown} agent={agent} /> : undefined}
           name={<ConversationLabel row={shown} />}
-          line={filesSpaceLine(shown, timeZone)}
+          line={filesSpaceLine(shown, timeZone, currentLocale())}
         />
       </AppLink>
     </li>

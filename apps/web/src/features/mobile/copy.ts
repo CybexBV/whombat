@@ -1,11 +1,15 @@
 /**
  * What the web's “Mobile app” page and the `/auth/phone` landing say (AP-521…AP-528). Curly quotes, the middle dot and
- * sentence case, like the rest of the app.
+ * sentence case, like the rest of the app. The English here is the source; `MOBILE_TEXT` reads each word from the web
+ * catalog (`mobile.…` keys, copied verbatim) in the page's language, and `copy.test.ts` checks every word has its key.
+ *
+ * i18n-ignore-file: the English source of a liveWords table; every word is in the web catalog.
  */
 import type { PairingErrorKey } from '@whombat/client/managed';
+import { liveT, liveWords } from '../../i18n/live';
 import type { PhoneSignInError, PhoneSignInNotice } from './phoneSignIn';
 
-export const MOBILE_TEXT = {
+export const MOBILE_TEXT_EN = {
   kicker: 'PHONE APP',
   title: 'Get Whombat on your phone',
   sub: 'Answer questions, say yes to requests and hear when something needs you. Scan the code with the app and your phone is in.',
@@ -81,9 +85,7 @@ export const MOBILE_TEXT = {
       `Your phone is signed in to ${whombat}. Open the Whombat app and carry on there.`,
     doneTitle: 'Your phone is signed in',
     doneBody: (whombat: string | null) =>
-      whombat
-        ? `It was already let in to ${whombat}, so there’s nothing to confirm.`
-        : 'Pick a Whombat in the app. You let it in from a computer that’s already in.',
+      whombat ? liveT('mobile.signIn.doneBodyIn', { whombat }) : liveT('mobile.signIn.doneBodyNone'),
     another: 'Sign in another phone',
     seeDevices: 'See your devices',
 
@@ -143,6 +145,21 @@ export const MOBILE_TEXT = {
     tip: 'Updating? Download the new version and open it: Android installs it over the one you have, and you stay signed in.',
   },
 } as const;
+
+/** The argument names of `MOBILE_TEXT`'s template words, in order. */
+export const MOBILE_TEXT_PARAMS: Readonly<Record<string, readonly string[]>> = {
+  'mobile.signIn.into': ['whombat'],
+  'mobile.signIn.refreshesIn': ['time'],
+  'mobile.signIn.scannedWaiting': ['whombat'],
+  'mobile.signIn.confirmTitle': ['name'],
+  'mobile.signIn.confirmInto': ['whombat'],
+  'mobile.signIn.successTitle': ['name'],
+  'mobile.signIn.successBody': ['whombat'],
+  'mobile.signIn.successBodyHere': ['whombat'],
+  'mobile.download.meta': ['version', 'size'],
+};
+
+export const MOBILE_TEXT: typeof MOBILE_TEXT_EN = liveWords(MOBILE_TEXT_EN, 'mobile', MOBILE_TEXT_PARAMS);
 
 export function signInErrorText(error: PhoneSignInError): string {
   return typeof error === 'string'

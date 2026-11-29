@@ -30,8 +30,7 @@ import {
   modelLabel,
   type NearbyAppliance,
   newRecoveryKit,
-  OWN_ADDRESS_TEXT,
-  PASSKEY_COPY,
+  ownAddressWords,
   PasskeyCancelled,
   PasskeyError,
   type PasskeyPlatform,
@@ -46,7 +45,6 @@ import {
   type ScreenSignInAsking,
   type ScreenSignInDeps,
   type ScreenSignInStep,
-  SIGN_IN_NEW_TEXT,
   type SignupInfo,
   screenSignInRequest,
   screenSignInStart,
@@ -79,9 +77,9 @@ import { Input } from '../components/Input';
 import { SectionLabel } from '../components/SectionLabel';
 import { StatusDot } from '../components/StatusDot';
 import { SCREEN_MODE_TEXT } from '../features/screens/screenMode/model';
-import { BACKUP_OPTIONS_TEXT, KIT_GAP_TEXT } from '../i18n/clientWords';
-import { COPY } from '../i18n/managed';
-import { currentLocale } from '../i18n/provider';
+import { BACKUP_OPTIONS_TEXT, KIT_GAP_TEXT, PASSKEY_COPY, SIGN_IN_NEW_TEXT } from '../i18n/clientWords';
+import { COPY, pairingOffText } from '../i18n/managed';
+import { currentLocale, useWebI18n } from '../i18n/provider';
 import { saveBlob } from '../lib/saveBlob';
 import { KeepWayBack, type KitChoices, KitPrintSheet, startingKitChoices } from './KitScreen';
 import { browserLabel } from './keys';
@@ -818,7 +816,9 @@ export function AppliancesScreen({
                   <StatusDot tone="mut" size={8} label={null} />
                   <div className={styles.rowMain}>
                     <span className={styles.rowTitle}>{name}</span>
-                    <span className={styles.rowMeta}>{OWN_ADDRESS_TEXT.hosted.addressElsewhere}</span>
+                    <span className={styles.rowMeta}>
+                      {ownAddressWords(currentLocale()).hosted.addressElsewhere}
+                    </span>
                   </div>
                 </li>
               );
@@ -1130,6 +1130,7 @@ export function ClaimFoundScreen({
   onNotThisOne,
   onCard,
 }: ClaimScreenProps & { box: NearbyAppliance; onNotThisOne: () => void; onCard?: () => void }) {
+  const { t } = useWebI18n();
   const [typed, setTyped] = useState('');
   const [name, setName] = useState('');
   const [bad, setBad] = useState(false);
@@ -1149,7 +1150,7 @@ export function ClaimFoundScreen({
       sub={COPY.claim.foundSub}
       tip={COPY.claim.tip}
     >
-      <ul className={styles.card} aria-label="Whombat on your network">
+      <ul className={styles.card} aria-label={t('box.onYourNetwork')}>
         <li className={styles.row}>
           <StatusDot tone="ok" size={8} label={COPY.appliances.online} />
           <div className={styles.rowMain}>
@@ -1205,6 +1206,7 @@ export function ClaimPickScreen({
   /** The card's claim, where it is still offered (gone from the hosted flow with Whombat Link). */
   onCard?: () => void;
 }) {
+  const { t } = useWebI18n();
   return (
     <AuthLayout
       kicker={COPY.claim.kicker}
@@ -1212,7 +1214,7 @@ export function ClaimPickScreen({
       sub={COPY.claim.severalSub}
       tip={COPY.claim.tip}
     >
-      <ul className={styles.card} aria-label="Whombats on your network">
+      <ul className={styles.card} aria-label={t('box.onYourNetworkMany')}>
         {boxes.map((b) => (
           <li key={b.device} className={styles.row}>
             <StatusDot tone="ok" size={8} label={COPY.appliances.online} />
@@ -1591,10 +1593,6 @@ export function RecoveryKitScreen({
 
 /* Pairing ------------------------------------------------------------------------------------------------- */
 
-/** What a box that takes no code pairing says instead (own-address.md): a device link from one of the person's devices. */
-const PAIRING_OFF_TEXT =
-  'This Whombat doesn’t take a code from here. Open a link from one of your devices: there, Settings → Sign-in and security → Show QR code.';
-
 export function PairScreen({
   session,
   label,
@@ -1675,7 +1673,7 @@ export function PairScreen({
       // A box that takes no code pairing (one set up at its own address): the ways that work instead.
       const code =
         e instanceof OperationError ? ((e.details as { code?: unknown } | undefined)?.code ?? e.code) : null;
-      setError(code === 'pairing_off' ? PAIRING_OFF_TEXT : COPY.claim.errors.failed);
+      setError(code === 'pairing_off' ? pairingOffText() : COPY.claim.errors.failed);
     }
   };
 

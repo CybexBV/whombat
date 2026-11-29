@@ -12,7 +12,6 @@ import {
   looksAheadCheckMeta,
   looksAheadSavedText,
   matterLine,
-  LOOKS_AHEAD_TEXT as T,
 } from '@whombat/client';
 import { commitOutcomeText, hostErrorInfo } from '@whombat/client/hosts';
 import {
@@ -31,6 +30,7 @@ import { SkeletonRows } from '../../../components/ListState';
 import { SectionLabel } from '../../../components/SectionLabel';
 import { useToast } from '../../../components/Toast';
 import { Toggle } from '../../../components/Toggle';
+import { LOOKS_AHEAD_TEXT as T } from '../../../i18n/clientWords';
 import { useWebI18n } from '../../../i18n/provider';
 import { useLocaleWords } from '../../../i18n/words';
 import { useBurrowViewer } from '../../runs/useBurrowViewer';

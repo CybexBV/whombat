@@ -18,6 +18,7 @@ import {
 } from '@whombat/core/feedback/drop';
 import { and, eq, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import { feedbackDropKeys } from '../../db/schema/index';
+import { dbWrite } from '../../db/writes';
 import type { Services } from '../../services';
 
 export function dropKeyAad(kid: string): string {
@@ -65,26 +66,28 @@ export class DropKeys {
   async signingKey(options: { create: boolean }): Promise<SigningKey | null> {
     const existing = await this.#currentSigning();
     if (existing || !options.create) return existing;
-    return this.services.db.transaction(async (tx) => {
-      await tx.execute(KEY_LOCK);
-      const [row] = await tx
-        .select()
-        .from(feedbackDropKeys)
-        .where(and(eq(feedbackDropKeys.kind, 'signing'), isNull(feedbackDropKeys.retiredAt)));
-      if (row) return this.#signingOf(row);
-      const made = generateSiteSigningKey();
-      const now = this.services.clock();
-      await tx.insert(feedbackDropKeys).values({
-        kid: made.fingerprint,
-        kind: 'signing',
-        publicKey: made.publicKey,
-        privateSealed: this.#seal(made.fingerprint, made.seed),
-        createdAt: now,
-        currentSince: now,
-      });
-      this.services.log.info({ key: made.fingerprint }, 'feedback drop: site signing key created');
-      return { seed: made.seed, publicKey: made.publicKey, fingerprint: made.fingerprint };
-    });
+    return dbWrite(this.services.db, (w) =>
+      w.transaction(async (tx) => {
+        await tx.execute(KEY_LOCK);
+        const [row] = await tx
+          .select()
+          .from(feedbackDropKeys)
+          .where(and(eq(feedbackDropKeys.kind, 'signing'), isNull(feedbackDropKeys.retiredAt)));
+        if (row) return this.#signingOf(row);
+        const made = generateSiteSigningKey();
+        const now = this.services.clock();
+        await tx.insert(feedbackDropKeys).values({
+          kid: made.fingerprint,
+          kind: 'signing',
+          publicKey: made.publicKey,
+          privateSealed: this.#seal(made.fingerprint, made.seed),
+          createdAt: now,
+          currentSince: now,
+        });
+        this.services.log.info({ key: made.fingerprint }, 'feedback drop: site signing key created');
+        return { seed: made.seed, publicKey: made.publicKey, fingerprint: made.fingerprint };
+      }),
+    );
   }
 
   async #currentSigning(): Promise<SigningKey | null> {
@@ -138,35 +141,37 @@ export class DropKeys {
   async currentEncryptionKey(): Promise<EncryptionKey> {
     const current = await this.#currentEncryption();
     if (current && !this.#due(current.currentSince)) return current;
-    return this.services.db.transaction(async (tx) => {
-      await tx.execute(KEY_LOCK);
-      const [row] = await tx
-        .select()
-        .from(feedbackDropKeys)
-        .where(and(eq(feedbackDropKeys.kind, 'encryption'), isNull(feedbackDropKeys.retiredAt)));
-      if (row && !this.#due(row.currentSince))
-        return { kid: row.kid, publicKey: row.publicKey, currentSince: row.currentSince };
-      const now = this.services.clock();
-      if (row)
-        await tx
-          .update(feedbackDropKeys)
-          .set({ retiredAt: now, deleteAfter: new Date(now.getTime() + FEEDBACK_DROP_KEY_RETAIN_S * 1000) })
-          .where(eq(feedbackDropKeys.kid, row.kid));
-      const made = generateDropKeyPair();
-      await tx.insert(feedbackDropKeys).values({
-        kid: made.kid,
-        kind: 'encryption',
-        publicKey: made.publicKeyB64,
-        privateSealed: this.#seal(made.kid, made.privateKey),
-        createdAt: now,
-        currentSince: now,
-      });
-      this.services.log.info(
-        { kid: made.kid, retired: row?.kid ?? null },
-        row ? 'feedback drop: encryption key rotated' : 'feedback drop: encryption key created',
-      );
-      return { kid: made.kid, publicKey: made.publicKeyB64, currentSince: now };
-    });
+    return dbWrite(this.services.db, (w) =>
+      w.transaction(async (tx) => {
+        await tx.execute(KEY_LOCK);
+        const [row] = await tx
+          .select()
+          .from(feedbackDropKeys)
+          .where(and(eq(feedbackDropKeys.kind, 'encryption'), isNull(feedbackDropKeys.retiredAt)));
+        if (row && !this.#due(row.currentSince))
+          return { kid: row.kid, publicKey: row.publicKey, currentSince: row.currentSince };
+        const now = this.services.clock();
+        if (row)
+          await tx
+            .update(feedbackDropKeys)
+            .set({ retiredAt: now, deleteAfter: new Date(now.getTime() + FEEDBACK_DROP_KEY_RETAIN_S * 1000) })
+            .where(eq(feedbackDropKeys.kid, row.kid));
+        const made = generateDropKeyPair();
+        await tx.insert(feedbackDropKeys).values({
+          kid: made.kid,
+          kind: 'encryption',
+          publicKey: made.publicKeyB64,
+          privateSealed: this.#seal(made.kid, made.privateKey),
+          createdAt: now,
+          currentSince: now,
+        });
+        this.services.log.info(
+          { kid: made.kid, retired: row?.kid ?? null },
+          row ? 'feedback drop: encryption key rotated' : 'feedback drop: encryption key created',
+        );
+        return { kid: made.kid, publicKey: made.publicKeyB64, currentSince: now };
+      }),
+    );
   }
 
   /** The X25519 private key of `kid` while it is kept (current or retired within 22 days), else null. */
@@ -184,12 +189,17 @@ export class DropKeys {
 
   /** Deletes retired encryption keys past their 22 days (the hourly check). */
   async sweep(): Promise<number> {
-    const gone = await this.services.db
-      .delete(feedbackDropKeys)
-      .where(
-        and(isNotNull(feedbackDropKeys.deleteAfter), lt(feedbackDropKeys.deleteAfter, this.services.clock())),
-      )
-      .returning({ kid: feedbackDropKeys.kid });
+    const gone = await dbWrite(this.services.db, (w) =>
+      w
+        .delete(feedbackDropKeys)
+        .where(
+          and(
+            isNotNull(feedbackDropKeys.deleteAfter),
+            lt(feedbackDropKeys.deleteAfter, this.services.clock()),
+          ),
+        )
+        .returning({ kid: feedbackDropKeys.kid }),
+    );
     for (const { kid } of gone) this.#opened.delete(kid);
     if (gone.length)
       this.services.log.info(

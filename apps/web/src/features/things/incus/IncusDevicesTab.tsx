@@ -25,6 +25,8 @@ import type { HostGuestDetail, HostServerDetail } from '@whombat/core/domain';
 import { ChevronDown, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { Icon } from '../../../components/Icon';
+import { liveT, liveTranslator } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { type EditCtx, EditDialog } from '../guest/EditDialog';
 import { EditBtn } from '../guest/editParts';
 import { FormDialog, SelectField, TextField } from '../manage/fields';
@@ -52,6 +54,7 @@ export function IncusDevicesTab({
   guest: HostGuestDetail;
   detail: HostServerDetail;
 }) {
+  const { t } = useWebI18n();
   const [open, setOpen] = useState<Open>(null);
   const self = isSelfGuest(guest);
   const devices = incusDevices(ctx.config);
@@ -60,21 +63,21 @@ export function IncusDevicesTab({
   return (
     <>
       <Card
-        title="Devices"
-        meta={`${devices.length} ${devices.length === 1 ? 'device' : 'devices'}`}
+        title={liveT('srv.devices')}
+        meta={liveTranslator().tp('srv.countDevices', devices.length)}
         link={
           self ? undefined : (
             <span style={{ marginLeft: 'auto', display: 'inline-flex' }}>
               <MenuButton
-                label={`Add a device to ${guest.name}`}
+                label={liveT('srv.addADeviceToName', { name: guest.name })}
                 size="sm"
                 items={[
-                  { label: 'Network card…', onSelect: () => setOpen({ kind: 'nic' }) },
-                  { label: 'Attach a volume…', onSelect: () => setOpen({ kind: 'volume' }) },
+                  { label: t('incus.networkCard'), onSelect: () => setOpen({ kind: 'nic' }) },
+                  { label: t('incus.attachVolume'), onSelect: () => setOpen({ kind: 'volume' }) },
                 ]}
               >
                 <Icon icon={Plus} size={14} />
-                Add
+                {liveT('srv.add')}
                 <Icon icon={ChevronDown} size={14} />
               </MenuButton>
             </span>
@@ -94,7 +97,7 @@ export function IncusDevicesTab({
                     <b>{w.sub}</b>
                     <small>
                       <span className={wi.wiMono}>{d.name}</span>
-                      {d.inherited ? ' · from a profile' : ''}
+                      {d.inherited ? liveT('srv.fromAProfile2') : ''}
                     </small>
                   </div>
                   {d.restricted ? (
@@ -103,8 +106,8 @@ export function IncusDevicesTab({
                     <span className={wi.wiActs}>
                       {isRootDisk(d) ? (
                         <EditBtn
-                          label="the root disk"
-                          text="Grow"
+                          label={liveT('srv.theRootDisk')}
+                          text={liveT('srv.grow2')}
                           onClick={() => setOpen({ kind: 'grow', device: d })}
                         />
                       ) : null}
@@ -118,7 +121,7 @@ export function IncusDevicesTab({
                           style={{ marginLeft: 0 }}
                           onClick={() => setOpen({ kind: 'remove', device: d })}
                         >
-                          {d.type === 'disk' ? 'Detach' : 'Remove'}{' '}
+                          {d.type === 'disk' ? liveT('srv.detach2') : liveT('srv.remove2')}{' '}
                           <span className={styles.srOnly}>{d.name}</span>
                         </button>
                       ) : null}
@@ -129,12 +132,9 @@ export function IncusDevicesTab({
             })}
           </div>
         ) : (
-          <Empty>No devices of its own or from its profiles.</Empty>
+          <Empty>{t('incus.noDevices')}</Empty>
         )}
-        <p className={styles.cardNote}>
-          Network cards on an Incus network or a host bridge and volumes of a storage pool are changed here;
-          GPUs, host folders and other devices with the incus command.
-        </p>
+        <p className={styles.cardNote}>{t('incus.devicesNote')}</p>
       </Card>
       {open?.kind === 'nic' ? <NicDialog ctx={ctx} device={open.device} onClose={close} /> : null}
       {open?.kind === 'volume' ? <AttachDialog ctx={ctx} detail={detail} onClose={close} /> : null}
@@ -144,11 +144,15 @@ export function IncusDevicesTab({
       {open?.kind === 'remove' ? (
         <EditDialog
           ctx={ctx}
-          title={`${open.device.type === 'disk' ? 'Detach' : 'Remove'} ${open.device.name} from ${guest.name}?`}
+          title={
+            open.device.type === 'disk'
+              ? liveT('srv.detachKeyFromName', { key: open.device.name, name: guest.name })
+              : liveT('srv.removeKeyFromName', { key: open.device.name, name: guest.name })
+          }
           description={
             open.device.type === 'disk'
-              ? 'The volume stays on its pool with everything on it; only this instance stops using it.'
-              : 'It loses this network card; a running instance loses it at once.'
+              ? liveT('srv.theVolumeStaysOnItsPool')
+              : liveT('srv.itLosesThisNetworkCardA')
           }
           draft={{ delete: [`device.${open.device.name}`] }}
           onClose={close}
@@ -165,6 +169,7 @@ interface DialogProps {
 
 /** A network card: on one of Incus's networks, or bridged to one of the server's bridges. */
 function NicDialog({ ctx, device, onClose }: DialogProps & { device?: IncusDevice }) {
+  const { t } = useWebI18n();
   const choices = useIncusChoices(ctx.burrow, ctx.serverId, incusRef(ctx.guest.id).project);
   const networks = choices?.bridges ?? [];
   const p = device?.props ?? {};
@@ -176,7 +181,7 @@ function NicDialog({ ctx, device, onClose }: DialogProps & { device?: IncusDevic
   const net = network || networks[0] || '';
   const bridgeErr =
     mode === 'bridge' && !/^[A-Za-z0-9_.-]{1,15}$/.test(bridge.trim())
-      ? 'The bridge’s name, like br0.'
+      ? liveT('srv.theBridgesNameLikeBr0')
       : null;
   const value =
     mode === 'network'
@@ -196,29 +201,33 @@ function NicDialog({ ctx, device, onClose }: DialogProps & { device?: IncusDevic
   return (
     <EditDialog
       ctx={ctx}
-      title={device ? `Network card ${name} of ${ctx.guest.name}` : `Add a network card to ${ctx.guest.name}`}
-      description={device ? undefined : `It shows up inside as ${inside}.`}
+      title={
+        device
+          ? liveT('srv.networkCardNameOfName2', { name, name2: ctx.guest.name })
+          : liveT('srv.addANetworkCardToName', { name: ctx.guest.name })
+      }
+      description={device ? undefined : liveT('srv.itShowsUpInsideAsInside', { inside })}
       draft={value ? { set: { [`device.${name}`]: `${value}${keep}` } } : null}
       onClose={onClose}
     >
       {(errors) => (
         <>
           <SelectField
-            label="Connect it to"
+            label={t('incus.connectTo')}
             options={[
-              { value: 'network', label: 'An Incus network' },
-              { value: 'bridge', label: 'A bridge of the server' },
+              { value: 'network', label: t('incus.anIncusNetwork') },
+              { value: 'bridge', label: t('incus.aBridge') },
             ]}
             value={mode}
             onChange={(e) => setMode(e.target.value as 'network' | 'bridge')}
           />
           {mode === 'network' ? (
             <SelectField
-              label="Network"
+              label={liveT('srv.network')}
               options={
                 networks.length
                   ? networks.map((n) => ({ value: n, label: n }))
-                  : [{ value: '', label: 'Loading…' }]
+                  : [{ value: '', label: liveT('srv.loading') }]
               }
               value={net}
               error={errors[`device.${name}`]}
@@ -226,12 +235,12 @@ function NicDialog({ ctx, device, onClose }: DialogProps & { device?: IncusDevic
             />
           ) : (
             <TextField
-              label="Bridge"
+              label={liveT('srv.bridge')}
               mono
               value={bridge}
               placeholder="br0"
               error={bridgeErr ?? errors[`device.${name}`]}
-              hint="One of the server’s own bridges (see its Network tab)."
+              hint={liveT('srv.oneOfTheServersOwnBridges')}
               onChange={(e) => setBridge(e.target.value)}
             />
           )}
@@ -243,6 +252,7 @@ function NicDialog({ ctx, device, onClose }: DialogProps & { device?: IncusDevic
 
 /** A custom volume of a pool: a folder inside a container, a disk inside a VM. */
 function AttachDialog({ ctx, detail, onClose }: DialogProps & { detail: HostServerDetail }) {
+  const { t } = useWebI18n();
   const project = incusRef(ctx.guest.id).project;
   const vm = ctx.config.kind === 'vm';
   const free = (detail.incus?.volumes ?? []).filter(
@@ -253,7 +263,7 @@ function AttachDialog({ ctx, detail, onClose }: DialogProps & { detail: HostServ
   const vol = free.find((v) => `${v.pool}/${v.name}` === pick);
   const [path, setPath] = useState(vol ? `/mnt/${vol.name}` : '/mnt/data');
   const needsPath = !vm || vol?.contentType === 'filesystem';
-  const pathErr = needsPath ? incusPathError(path) : null;
+  const pathErr = needsPath ? incusPathError(path, currentLocale()) : null;
   const name = vol
     ? `device.${vol.name}` in ctx.config.values
       ? freeDeviceName(ctx.config.values, vol.name)
@@ -262,8 +272,8 @@ function AttachDialog({ ctx, detail, onClose }: DialogProps & { detail: HostServ
   return (
     <EditDialog
       ctx={ctx}
-      title={`Attach a volume to ${ctx.guest.name}`}
-      description="Make volumes on the server’s Storage tab. A volume in use by another instance can be attached too."
+      title={liveT('srv.attachAVolumeToName', { name: ctx.guest.name })}
+      description={liveT('srv.makeVolumesOnTheServersStorage')}
       draft={
         vol && !pathErr
           ? {
@@ -283,10 +293,10 @@ function AttachDialog({ ctx, detail, onClose }: DialogProps & { detail: HostServ
         free.length ? (
           <>
             <SelectField
-              label="Volume"
+              label={liveT('srv.volume')}
               options={free.map((v) => ({
                 value: `${v.pool}/${v.name}`,
-                label: `${v.name} · ${v.pool} · ${volumeContentWord(v.contentType)}${v.sizeBytes != null ? ` · ${formatBytesBinary(v.sizeBytes)}` : ''}${v.usedBy.length ? ' · in use' : ''}`,
+                label: `${v.name} · ${v.pool} · ${volumeContentWord(v.contentType, currentLocale())}${v.sizeBytes != null ? ` · ${formatBytesBinary(v.sizeBytes)}` : ''}${v.usedBy.length ? liveT('srv.inUse') : ''}`,
               }))}
               value={pick}
               autoFocus
@@ -298,7 +308,7 @@ function AttachDialog({ ctx, detail, onClose }: DialogProps & { detail: HostServ
             />
             {needsPath ? (
               <TextField
-                label="Folder inside"
+                label={t('incus.folderInside')}
                 mono
                 value={path}
                 error={pathErr ?? errors[`device.${name}`]}
@@ -308,9 +318,7 @@ function AttachDialog({ ctx, detail, onClose }: DialogProps & { detail: HostServ
           </>
         ) : (
           <p className={styles.dialogBody} style={{ margin: 0 }}>
-            {vm
-              ? 'There’s no volume in this project to attach. Make one on the server’s Storage tab.'
-              : 'There’s no folder volume in this project to attach. Make one on the server’s Storage tab.'}
+            {vm ? liveT('srv.theresNoVolumeInThisProject') : liveT('srv.theresNoFolderVolumeInThis')}
           </p>
         )
       }
@@ -327,13 +335,19 @@ function GrowDialog({
 }: DialogProps & { device: IncusDevice; bytes: number | null }) {
   const [add, setAdd] = useState('8');
   const [error, setError] = useState<string | null>(null);
-  const bad = gibError(add);
+  const bad = gibError(add, undefined, currentLocale());
   const { send, busy } = useManage(ctx.burrow, ctx.serverId);
   return (
     <FormDialog
-      title={`Grow the root disk of ${ctx.guest.name}`}
-      description={`Disks only grow. ${bytes != null ? `It’s ${formatBytesBinary(bytes)} now; ` : ''}${ctx.config.kind === 'vm' ? 'the space inside grows when its system extends its partition.' : 'a container sees the space at once.'}`}
-      action={busy ? 'Growing…' : 'Grow'}
+      title={liveT('srv.growTheRootDiskOfName', { name: ctx.guest.name })}
+      description={liveT('srv.disksOnlyGrowValueValue2', {
+        value: bytes != null ? liveT('srv.itsSizeNow', { size: formatBytesBinary(bytes) }) : '',
+        value2:
+          ctx.config.kind === 'vm'
+            ? liveT('srv.theSpaceInsideGrowsWhenIts')
+            : liveT('srv.aContainerSeesTheSpaceAt'),
+      })}
+      action={busy ? liveT('srv.growing') : liveT('srv.grow2')}
       busy={busy}
       disabled={!!bad}
       error={error}
@@ -345,7 +359,7 @@ function GrowDialog({
             guestId: ctx.guest.id,
             params: { disk: device.name, size: `+${add.trim()}G` },
             name: ctx.guest.name,
-            done: `Grew ${ctx.guest.name}’s disk.`,
+            done: liveT('srv.grewNamesDisk', { name: ctx.guest.name }),
           });
           if (out.ok) onClose();
           else setError(out.fields.size ?? out.message);
@@ -353,7 +367,7 @@ function GrowDialog({
       }
     >
       <TextField
-        label="Add (GiB)"
+        label={liveT('srv.addGiB')}
         inputMode="numeric"
         value={add}
         autoFocus

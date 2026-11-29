@@ -22,6 +22,8 @@ import {
   sshKeysError,
 } from '@whombat/client/hosts';
 import { useState } from 'react';
+import { liveT } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { Field, TextField } from '../manage/fields';
 import { Card } from '../parts';
 import styles from '../Things.module.css';
@@ -31,6 +33,7 @@ import { DnsDialog, IpFields, RemoveDialog } from './hardwareDialogs';
 import { FlagDialog, TextKeyDialog } from './OptionsTab';
 
 export function CloudInitTab({ ctx }: { ctx: EditCtx }) {
+  const { t, tp } = useWebI18n();
   const [open, setOpen] = useState<string | null>(null);
   const cfg = ctx.config;
   const v = cfg.values;
@@ -43,41 +46,41 @@ export function CloudInitTab({ ctx }: { ctx: EditCtx }) {
   const keys = sshKeyLines(decodeSshKeys(v.sshkeys));
   const keysText = (x: string | undefined) => {
     const n = sshKeyLines(decodeSshKeys(x)).length;
-    return n ? `${n} ${n === 1 ? 'key' : 'keys'}` : 'None';
+    return n ? tp('guest.keyCount', n) : t('guest.none');
   };
   const nets = keysOf(cfg, NET_RE);
   const close = () => setOpen(null);
   const p = { ctx, onClose: close };
   return (
     <>
-      <Card title="Cloud-Init" meta="Read by the guest when it starts">
+      <Card title={liveT('srv.cloudInit')} meta={t('guest.cloudInitMeta')}>
         <div className={styles.rows}>
           <Row
-            title="User"
-            value={v.ciuser ?? 'The image’s default'}
+            title={t('guest.user')}
+            value={v.ciuser ?? t('guest.imageDefault')}
             mono={!!v.ciuser}
             muted={!v.ciuser}
-            next={next('ciuser', (x) => x ?? 'the image’s default')}
+            next={next('ciuser', (x) => x ?? t('guest.imageDefaultLower'))}
             locked={lock('ciuser')}
-            action={<EditBtn label="user" onClick={() => setOpen('ciuser')} />}
+            action={<EditBtn label={t('guest.userLower')} onClick={() => setOpen('ciuser')} />}
           />
           <Row
-            title="Password"
-            value={v.cipassword ? 'Set' : 'None'}
+            title={t('guest.password')}
+            value={v.cipassword ? t('guest.set') : t('guest.none')}
             muted={!v.cipassword}
-            next={next('cipassword', (x) => (x ? 'a new one' : 'none'))}
+            next={next('cipassword', (x) => (x ? t('guest.aNewOne') : t('guest.noneLower')))}
             locked={lock('cipassword')}
             action={
               <>
                 <EditBtn
-                  label="password"
-                  text={v.cipassword ? 'Change' : 'Set'}
+                  label={t('guest.passwordLower')}
+                  text={v.cipassword ? t('guest.change') : t('guest.set')}
                   onClick={() => setOpen('cipassword')}
                 />
                 {v.cipassword ? (
                   <EditBtn
-                    label="password"
-                    text="Remove…"
+                    label={t('guest.passwordLower')}
+                    text={t('guest.remove')}
                     serious
                     onClick={() => setOpen('removePassword')}
                   />
@@ -86,51 +89,53 @@ export function CloudInitTab({ ctx }: { ctx: EditCtx }) {
             }
           />
           <Row
-            title="SSH keys"
+            title={t('guest.sshKeys')}
             value={keysText(v.sshkeys)}
             muted={!keys.length}
             sub={keys.map(sshKeyLabel).join(', ') || undefined}
             next={next('sshkeys', keysText)}
             locked={lock('sshkeys')}
-            action={<EditBtn label="SSH keys" onClick={() => setOpen('sshkeys')} />}
+            action={<EditBtn label={t('guest.sshKeys')} onClick={() => setOpen('sshkeys')} />}
           />
           <Row
-            title="DNS domain"
-            value={v.searchdomain ?? 'The server’s'}
+            title={t('guest.dnsDomain')}
+            value={v.searchdomain ?? t('guest.theServers')}
             mono={!!v.searchdomain}
             muted={!v.searchdomain}
-            next={next('searchdomain', (x) => x ?? 'the server’s')}
+            next={next('searchdomain', (x) => x ?? t('guest.theServersLower'))}
             locked={lock('searchdomain')}
-            action={<EditBtn label="DNS domain" onClick={() => setOpen('dns')} />}
+            action={<EditBtn label={t('guest.dnsDomain')} onClick={() => setOpen('dns')} />}
           />
           <Row
-            title="DNS servers"
-            value={v.nameserver ?? 'The server’s'}
+            title={t('guest.dnsServers')}
+            value={v.nameserver ?? t('guest.theServers')}
             mono={!!v.nameserver}
             muted={!v.nameserver}
-            next={next('nameserver', (x) => x ?? 'the server’s')}
+            next={next('nameserver', (x) => x ?? t('guest.theServersLower'))}
             locked={lock('nameserver')}
-            action={<EditBtn label="DNS servers" onClick={() => setOpen('dns')} />}
+            action={<EditBtn label={t('guest.dnsServers')} onClick={() => setOpen('dns')} />}
           />
           <Row
-            title="Upgrade packages"
-            value={isOn(v.ciupgrade, true) ? 'Yes, at the first start' : 'No'}
-            next={next('ciupgrade', (x) => (isOn(x, true) ? 'yes' : 'no'))}
+            title={t('guest.upgradePackages')}
+            value={isOn(v.ciupgrade, true) ? t('guest.yesFirstStart') : t('guest.no')}
+            next={next('ciupgrade', (x) => (isOn(x, true) ? t('guest.yesLower') : t('guest.noLower')))}
             locked={lock('ciupgrade')}
-            action={<EditBtn label="package upgrades" onClick={() => setOpen('ciupgrade')} />}
+            action={<EditBtn label={t('guest.packageUpgradesLower')} onClick={() => setOpen('ciupgrade')} />}
           />
           {nets.map((n) => {
             const k = `ipconfig${n.slice(3)}`;
             return (
               <Row
                 key={k}
-                title={`Addresses (${n})`}
-                value={ipConfigWords(v[k])}
+                title={t('guest.addressesOf', { device: n })}
+                value={ipConfigWords(v[k], currentLocale())}
                 mono={!!v[k] && parseIpConfig(v[k]).v4 === 'static'}
                 muted={!v[k]}
-                next={next(k, ipConfigWords)}
+                next={next(k, (x) => ipConfigWords(x, currentLocale()))}
                 locked={lock(k)}
-                action={<EditBtn label={`addresses of ${n}`} onClick={() => setOpen(k)} />}
+                action={
+                  <EditBtn label={t('guest.addressesOfLower', { device: n })} onClick={() => setOpen(k)} />
+                }
               />
             );
           })}
@@ -140,10 +145,10 @@ export function CloudInitTab({ ctx }: { ctx: EditCtx }) {
         <TextKeyDialog
           {...p}
           k="ciuser"
-          label="User"
+          label={t('guest.user')}
           mono
-          hint="Empty: the image’s default user."
-          check={(s) => (/^[a-z_][a-z0-9_-]*\$?$/i.test(s) ? null : 'Letters, digits, “_” and “-”.')}
+          hint={t('guest.userHint')}
+          check={(s) => (/^[a-z_][a-z0-9_-]*\$?$/i.test(s) ? null : t('guest.userCheck'))}
         />
       ) : null}
       {open === 'cipassword' ? <PasswordDialog {...p} /> : null}
@@ -151,8 +156,8 @@ export function CloudInitTab({ ctx }: { ctx: EditCtx }) {
         <RemoveDialog
           {...p}
           k="cipassword"
-          title={`Remove the password of ${name}?`}
-          description="The user then signs in with an SSH key only."
+          title={t('guest.removePasswordTitle', { name })}
+          description={t('guest.removePasswordBody')}
         />
       ) : null}
       {open === 'sshkeys' ? <SshKeysDialog {...p} /> : null}
@@ -161,8 +166,8 @@ export function CloudInitTab({ ctx }: { ctx: EditCtx }) {
         <FlagDialog
           {...p}
           k="ciupgrade"
-          title={`Package upgrades of ${name}`}
-          label="Upgrade its packages at the first start"
+          title={t('guest.packageUpgradesTitle', { name })}
+          label={t('guest.upgradeAtFirstStart')}
           defaultOn
         />
       ) : null}
@@ -173,25 +178,26 @@ export function CloudInitTab({ ctx }: { ctx: EditCtx }) {
 
 /** A new password, typed twice (Proxmox only says whether one is set). */
 function PasswordDialog({ ctx, onClose }: { ctx: EditCtx; onClose: () => void }) {
+  const { t } = useWebI18n();
   const [pw, setPw] = useState('');
   const [again, setAgain] = useState('');
-  const mismatch = again && pw !== again ? 'The two differ.' : null;
+  const mismatch = again && pw !== again ? t('guest.passwordsDiffer') : null;
   return (
     <EditDialog
       ctx={ctx}
       title={
         currentValue(ctx.config, 'cipassword')
-          ? `New password for ${ctx.guest.name}`
-          : `A password for ${ctx.guest.name}`
+          ? t('guest.newPasswordFor', { name: ctx.guest.name })
+          : t('guest.aPasswordFor', { name: ctx.guest.name })
       }
-      description="For the Cloud-Init user. Whombat doesn’t keep it or show it again."
+      description={t('guest.passwordBody')}
       draft={!pw || pw !== again || pw === MASK ? null : { set: { cipassword: pw } }}
       onClose={onClose}
     >
       {(errors) => (
         <>
           <TextField
-            label="New password"
+            label={t('guest.newPassword')}
             type="password"
             autoComplete="new-password"
             value={pw}
@@ -200,7 +206,7 @@ function PasswordDialog({ ctx, onClose }: { ctx: EditCtx; onClose: () => void })
             onChange={(e) => setPw(e.target.value)}
           />
           <TextField
-            label="The same again"
+            label={t('guest.sameAgain')}
             type="password"
             autoComplete="new-password"
             value={again}
@@ -215,15 +221,16 @@ function PasswordDialog({ ctx, onClose }: { ctx: EditCtx; onClose: () => void })
 
 /** OpenSSH public keys, one per line; stored URL-encoded like Proxmox's own dialog. */
 function SshKeysDialog({ ctx, onClose }: { ctx: EditCtx; onClose: () => void }) {
+  const { t, tp } = useWebI18n();
   const initial = decodeSshKeys(currentValue(ctx.config, 'sshkeys'));
   const [text, setText] = useState(initial);
   const lines = sshKeyLines(text);
-  const error = sshKeysError(text);
+  const error = sshKeysError(text, currentLocale());
   const same = text.trim() === initial.trim();
   return (
     <EditDialog
       ctx={ctx}
-      title={`SSH keys of ${ctx.guest.name}`}
+      title={t('guest.sshKeysOf', { name: ctx.guest.name })}
       draft={
         error
           ? null
@@ -238,8 +245,8 @@ function SshKeysDialog({ ctx, onClose }: { ctx: EditCtx; onClose: () => void }) 
     >
       {(errors) => (
         <Field
-          label="Public keys"
-          hint={`One per line. ${lines.length} ${lines.length === 1 ? 'key' : 'keys'}.`}
+          label={t('guest.publicKeys')}
+          hint={t('guest.onePerLine', { keys: tp('guest.keyCount', lines.length) })}
           error={error ?? errors.sshkeys}
         >
           {(f) => (
@@ -261,16 +268,17 @@ function SshKeysDialog({ ctx, onClose }: { ctx: EditCtx; onClose: () => void }) 
 }
 
 function IpDialog({ ctx, k, onClose }: { ctx: EditCtx; k: string; onClose: () => void }) {
+  const { t } = useWebI18n();
   const prev = currentValue(ctx.config, k) ?? '';
   const [initial] = useState(() => parseIpConfig(prev));
   const [c, setC] = useState<IpConfig>(initial);
-  const e = ipErrors(c);
+  const e = ipErrors(c, currentLocale());
   const changed = JSON.stringify(c) !== JSON.stringify(initial);
   const value = formatIpConfig(c, prev);
   return (
     <EditDialog
       ctx={ctx}
-      title={`Addresses of ${ctx.guest.name} (net${k.slice(8)})`}
+      title={t('guest.addressesOfGuest', { name: ctx.guest.name, device: `net${k.slice(8)}` })}
       draft={
         Object.values(e).some(Boolean)
           ? null

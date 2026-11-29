@@ -6,9 +6,9 @@
  * read-only (CT-1553). The Google page's numbered steps and copy rows.
  */
 import {
-  APP_SETUP_TEXT,
   type AppMethod,
   appSaveProblem,
+  appSetupText,
   appSummary,
   appWords,
 } from '@whombat/client/connections';
@@ -23,6 +23,7 @@ import { Input } from '../../components/Input';
 import { SectionLabel } from '../../components/SectionLabel';
 import { type DotTone, StatusDot } from '../../components/StatusDot';
 import { useToast } from '../../components/Toast';
+import { useWebI18n } from '../../i18n/provider';
 import styles from '../settings/SettingsScreen.module.css';
 import { ExternalLink } from './CatalogParts';
 import c from './Connectors.module.css';
@@ -39,23 +40,21 @@ export function AppOAuthSetup({
   method: AppMethod;
   app: CatalogAppStatus;
 }) {
-  const words = appWords(entry);
+  const { t, tx, tag } = useWebI18n();
+  const text = appSetupText(tag);
+  const words = appWords(entry, tag);
   const done = app.configured;
   const [showSteps, setShowSteps] = useState(!done);
   const stepsId = useId();
-  const summary = appSummary(entry, app);
+  const summary = appSummary(entry, app, tag);
   return (
     <section className={styles.section}>
-      <SectionLabel as="h2">{APP_SETUP_TEXT.section(entry.name)}</SectionLabel>
+      <SectionLabel as="h2">{text.section(entry.name)}</SectionLabel>
       <div className={styles.card}>
         <div className={styles.row}>
-          <StatusDot
-            tone={done ? 'ok' : 'mut'}
-            size={8}
-            label={done ? APP_SETUP_TEXT.setUp : APP_SETUP_TEXT.notSetUp}
-          />
+          <StatusDot tone={done ? 'ok' : 'mut'} size={8} label={done ? text.setUp : text.notSetUp} />
           <span className={styles.rowMain}>
-            <span className={styles.rowTitle}>{APP_SETUP_TEXT.forThisWhombat}</span>
+            <span className={styles.rowTitle}>{text.forThisWhombat}</span>
             <span className={styles.rowMeta}>{summary}</span>
           </span>
           {done && app.source !== 'config' && (
@@ -67,32 +66,34 @@ export function AppOAuthSetup({
               aria-controls={stepsId}
               onClick={() => setShowSteps((v) => !v)}
             >
-              {showSteps ? APP_SETUP_TEXT.hideSteps : APP_SETUP_TEXT.showSteps}
+              {showSteps ? text.hideSteps : text.showSteps}
             </Button>
           )}
         </div>
         {app.source !== 'config' && (showSteps || !done) && (
-          <ol id={stepsId} className={c.steps} aria-label={`Set up ${entry.name}`}>
-            <Step n={1} title={APP_SETUP_TEXT.stepCreate} done={done}>
+          <ol id={stepsId} className={c.steps} aria-label={t('connections.setUpApp', { name: entry.name })}>
+            <Step n={1} title={text.stepCreate} done={done}>
               {entry.id === 'dropbox' ? (
                 <p className={c.stepText}>
-                  In {words.console}, create an app with <strong>Scoped access</strong> and{' '}
-                  <strong>Full Dropbox</strong> (or App folder, to keep agents to one folder). Name it after
-                  this Whombat.
+                  {tx('connections.dropboxCreate', {
+                    console: words.console,
+                    // i18n-ignore: Dropbox's own setting names, as its console shows them
+                    scoped: <strong>Scoped access</strong>,
+                    // i18n-ignore: Dropbox's own setting names
+                    full: <strong>Full Dropbox</strong>,
+                  })}
                 </p>
               ) : (
-                <p className={c.stepText}>
-                  In {words.console}, create an OAuth app for this Whombat. Name it after this Whombat.
-                </p>
+                <p className={c.stepText}>{text.createOther(words.console)}</p>
               )}
-              <ExternalLink href={method.consoleUrl}>
-                {APP_SETUP_TEXT.openConsole(words.console)}
-              </ExternalLink>
+              <ExternalLink href={method.consoleUrl}>{text.openConsole(words.console)}</ExternalLink>
             </Step>
-            <Step n={2} title={APP_SETUP_TEXT.stepPermissions} done={done}>
+            <Step n={2} title={text.stepPermissions} done={done}>
               <p className={c.stepText}>
-                On the app’s Permissions tab, tick these and click <strong>Submit</strong> before anyone signs
-                in:
+                {tx('connections.appPermissions', {
+                  // i18n-ignore: the provider's own button name, as its console shows it
+                  submit: <strong>Submit</strong>,
+                })}
               </p>
               <p className={c.stepText}>
                 {method.scopes.map((s, i) => (
@@ -103,32 +104,34 @@ export function AppOAuthSetup({
                 ))}
               </p>
             </Step>
-            <Step n={3} title={APP_SETUP_TEXT.stepRedirect} done={done}>
-              <p className={c.stepText}>{APP_SETUP_TEXT.redirect}</p>
+            <Step n={3} title={text.stepRedirect} done={done}>
+              <p className={c.stepText}>{text.redirect}</p>
               <dl className={c.copyList}>
-                <dt>{APP_SETUP_TEXT.redirectLabel}</dt>
+                <dt>{text.redirectLabel}</dt>
                 <dd>{app.redirectUri}</dd>
-                <CopyButton
-                  text={app.redirectUri}
-                  copied={APP_SETUP_TEXT.redirectCopied}
-                  className={c.copyButton}
-                >
-                  Copy<span className={c.srOnly}> redirect URI</span>
+                <CopyButton text={app.redirectUri} copied={text.redirectCopied} className={c.copyButton}>
+                  {t('common.copy')}
+                  <span className={c.srOnly}> {t('connections.copyRedirect')}</span>
                 </CopyButton>
               </dl>
               {entry.id === 'dropbox' && (
                 <>
                   <p className={c.stepText}>
-                    Leave <strong>Allow public clients (Implicit Grant &amp; PKCE)</strong> on Allow.
+                    {tx('connections.dropboxPublicClients', {
+                      // i18n-ignore: Dropbox's own setting name, as its console shows it
+                      allow: <strong>Allow public clients (Implicit Grant &amp; PKCE)</strong>,
+                    })}
                   </p>
                   <p className={c.stepText}>
-                    Under Development users, click <strong>Enable additional users</strong>, so people other
-                    than you can connect.
+                    {tx('connections.dropboxUsers', {
+                      // i18n-ignore: Dropbox's own button name, as its console shows it
+                      enable: <strong>Enable additional users</strong>,
+                    })}
                   </p>
                 </>
               )}
             </Step>
-            <Step n={4} title={APP_SETUP_TEXT.stepPaste(words.id)} done={done}>
+            <Step n={4} title={text.stepPaste(words.id)} done={done}>
               <AppForm entry={entry} method={method} app={app} />
             </Step>
           </ol>
@@ -149,6 +152,7 @@ function Step({
   done: boolean;
   children: ReactNode;
 }) {
+  const { t } = useWebI18n();
   const tone: DotTone = done ? 'ok' : 'mut';
   return (
     <li className={c.step}>
@@ -159,9 +163,9 @@ function Step({
       </span>
       <div className={c.stepMain}>
         <h3 className={c.stepTitle}>
-          <span className={c.srOnly}>Step {n}: </span>
+          <span className={c.srOnly}>{t('connections.step', { n })} </span>
           {title}
-          <StatusDot tone={tone} size={7} label={done ? 'Done' : 'To do'} />
+          <StatusDot tone={tone} size={7} label={done ? t('common.done') : t('connections.toDo')} />
         </h3>
         {children}
       </div>
@@ -172,7 +176,9 @@ function Step({
 function AppForm({ entry, method, app }: { entry: CatalogEntry; method: AppMethod; app: CatalogAppStatus }) {
   const toast = useToast();
   const ids = useId();
-  const words = appWords(entry);
+  const { t, tx, tag } = useWebI18n();
+  const text = appSetupText(tag);
+  const words = appWords(entry, tag);
   const save = useConnectorAppWrite(api.connectors.setApp);
   const remove = useConnectorAppWrite(api.connectors.removeApp);
   const [editing, setEditing] = useState(!app.configured);
@@ -185,7 +191,7 @@ function AppForm({ entry, method, app }: { entry: CatalogEntry; method: AppMetho
     e.preventDefault();
     const id = clientId.trim();
     const key = secret.trim();
-    const refused = appSaveProblem(entry, method, app, { clientId, secret });
+    const refused = appSaveProblem(entry, method, app, { clientId, secret }, tag);
     if (refused === 'unchanged') {
       setEditing(false);
       return;
@@ -204,7 +210,7 @@ function AppForm({ entry, method, app }: { entry: CatalogEntry; method: AppMetho
         setClientId('');
         setSecret('');
         setEditing(false);
-        toast.show(APP_SETUP_TEXT.saved(entry.name));
+        toast.show(text.saved(entry.name));
       }
     } catch (err) {
       const p = connectProblem(err);
@@ -216,7 +222,7 @@ function AppForm({ entry, method, app }: { entry: CatalogEntry; method: AppMetho
     try {
       const result = await remove.mutateAsync({ params: { catalogId: entry.id } });
       setConfirmRemove(false);
-      if (result.status === 'ok') toast.show(APP_SETUP_TEXT.removed(entry.name));
+      if (result.status === 'ok') toast.show(text.removed(entry.name));
     } catch (err) {
       setError(connectProblem(err).message);
     }
@@ -226,27 +232,30 @@ function AppForm({ entry, method, app }: { entry: CatalogEntry; method: AppMetho
     return (
       <>
         <p className={c.stepText}>
-          Saved · {words.id} <span className={c.code}>{app.clientIdHint}</span>
-          {app.secretSet ? ` · ${words.secret.toLowerCase()} saved` : ''}
-          {app.updatedAt ? ` · ${formatAgo(app.updatedAt, new Date(), LOCAL_TZ)}` : ''}
+          {tx('connections.appSavedLine', {
+            id: words.id,
+            hint: <span className={c.code}>{app.clientIdHint}</span>,
+          })}
+          {app.secretSet ? t('connections.appSecretSaved', { secret: words.secret.toLowerCase() }) : ''}
+          {app.updatedAt ? ` · ${formatAgo(app.updatedAt, new Date(), LOCAL_TZ, tag)}` : ''}
         </p>
         {confirmRemove ? (
           <div className={c.formActions}>
-            <span className={c.hint}>{APP_SETUP_TEXT.confirmRemove(entry.name)}</span>
+            <span className={c.hint}>{text.confirmRemove(entry.name)}</span>
             <Button variant="secondary" size="sm" onClick={() => void onRemove()} disabled={remove.isPending}>
-              {APP_SETUP_TEXT.removeApp}
+              {text.removeApp}
             </Button>
             <Button variant="ghost" size="sm" onClick={() => setConfirmRemove(false)}>
-              {APP_SETUP_TEXT.cancel}
+              {text.cancel}
             </Button>
           </div>
         ) : (
           <div className={c.formActions}>
             <Button variant="secondary" size="sm" onClick={() => setEditing(true)}>
-              {APP_SETUP_TEXT.replace}
+              {text.replace}
             </Button>
             <Button variant="ghost" size="sm" onClick={() => setConfirmRemove(true)}>
-              {APP_SETUP_TEXT.remove}
+              {text.remove}
             </Button>
           </div>
         )}
@@ -261,8 +270,8 @@ function AppForm({ entry, method, app }: { entry: CatalogEntry; method: AppMetho
   return (
     <form className={c.appForm} onSubmit={onSave} noValidate>
       <p className={c.stepText}>
-        {APP_SETUP_TEXT.copyThem}
-        {method.clientSecretOptional ? APP_SETUP_TEXT.optionalSecret(words.secret) : ''}
+        {text.copyThem}
+        {method.clientSecretOptional ? text.optionalSecret(words.secret) : ''}
       </p>
       <div className={c.fields}>
         <label className={c.field} htmlFor={`${ids}-id`}>
@@ -272,7 +281,7 @@ function AppForm({ entry, method, app }: { entry: CatalogEntry; method: AppMetho
             size="lg"
             spellCheck={false}
             autoComplete="off"
-            placeholder={app.configured ? APP_SETUP_TEXT.keepId : 'a1b2c3d4e5f6g7h'}
+            placeholder={app.configured ? text.keepId : 'a1b2c3d4e5f6g7h'}
             value={clientId}
             onChange={(e) => {
               setClientId(e.target.value);
@@ -284,7 +293,7 @@ function AppForm({ entry, method, app }: { entry: CatalogEntry; method: AppMetho
         <label className={c.field} htmlFor={`${ids}-secret`}>
           <span className={c.fieldLabel}>
             {words.secret.toUpperCase()}
-            {method.clientSecretOptional ? APP_SETUP_TEXT.optional : ''}
+            {method.clientSecretOptional ? text.optional : ''}
           </span>
           <Input
             id={`${ids}-secret`}
@@ -292,7 +301,7 @@ function AppForm({ entry, method, app }: { entry: CatalogEntry; method: AppMetho
             type="password"
             spellCheck={false}
             autoComplete="new-password"
-            placeholder={app.secretSet ? APP_SETUP_TEXT.keepSecret : ''}
+            placeholder={app.secretSet ? text.keepSecret : ''}
             value={secret}
             onChange={(e) => {
               setSecret(e.target.value);
@@ -309,7 +318,7 @@ function AppForm({ entry, method, app }: { entry: CatalogEntry; method: AppMetho
       )}
       <div className={c.formActions}>
         <Button type="submit" variant="primary" size="md" disabled={save.isPending}>
-          {APP_SETUP_TEXT.save}
+          {text.save}
         </Button>
         {app.configured && (
           <Button
@@ -320,7 +329,7 @@ function AppForm({ entry, method, app }: { entry: CatalogEntry; method: AppMetho
               setError(null);
             }}
           >
-            Cancel
+            {text.cancel}
           </Button>
         )}
       </div>

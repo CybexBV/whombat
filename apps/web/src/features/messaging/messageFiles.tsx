@@ -4,12 +4,14 @@
  * conversation list, the thread pane and a report's details all show messages. `MessageAttachments` reads it; outside
  * this provider (Files' own viewer, tests, stories) there is no Save to Files, only Download.
  */
-import { conversationFilesPath, FILES_COPY, filesErrorText, SAVE_TO_FILES_FAILED } from '@whombat/client';
+import { conversationFilesPath, filesCopy, filesErrorText, saveToFilesFailed } from '@whombat/client';
 import { useBootstrap, useSaveMessageFile } from '@whombat/client/react';
 import type { Attachment } from '@whombat/core';
 import { createContext, type ReactNode, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import { useNavigateHref } from '../../app/routing/navigation';
 import { useToast } from '../../components/Toast';
+import { currentLocale } from '../../i18n/provider';
+import { useLocaleWords } from '../../i18n/words';
 
 export interface MessageFiles {
   /** Saves are on their way (the button says so, `aria-busy`). */
@@ -32,6 +34,7 @@ export function useMessageFiles(): MessageFiles | null {
 export const MessageFilesValue = MessageFilesContext.Provider;
 
 export function MessageFilesProvider({ burrow, children }: { burrow: string; children: ReactNode }) {
+  const FILES_COPY = useLocaleWords(filesCopy);
   const { data: bootstrap } = useBootstrap({ params: { burrow } });
   const navigate = useNavigateHref();
   const toast = useToast();
@@ -60,7 +63,7 @@ export function MessageFilesProvider({ burrow, children }: { burrow: string; chi
             toast.show(FILES_COPY.savedNote, {
               action: { label: FILES_COPY.open, onAction: () => openFiles(conversationId) },
             }),
-          (error: unknown) => toast.show(filesErrorText(error, SAVE_TO_FILES_FAILED)),
+          (error: unknown) => toast.show(filesErrorText(error, saveToFilesFailed(currentLocale()))),
         )
         .finally(() =>
           setBusy((b) => {
@@ -70,7 +73,7 @@ export function MessageFilesProvider({ burrow, children }: { burrow: string; chi
           }),
         );
     },
-    [mutateAsync, toast, openFiles],
+    [mutateAsync, toast, openFiles, FILES_COPY],
   );
   const value = useMemo(() => ({ busy, save, filesHref, openFiles }), [busy, save, filesHref, openFiles]);
   return <MessageFilesContext.Provider value={value}>{children}</MessageFilesContext.Provider>;

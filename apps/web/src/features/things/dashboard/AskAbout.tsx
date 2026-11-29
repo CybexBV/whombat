@@ -12,6 +12,8 @@ import { type CSSProperties, useCallback, useEffect, useId, useLayoutEffect, use
 import { createPortal } from 'react-dom';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
+import { liveT } from '../../../i18n/live';
+import { useWebI18n } from '../../../i18n/provider';
 import { PrincipalAvatar } from '../../messaging/PrincipalAvatar';
 import type { DashboardContext } from './Panels';
 import styles from './Settings.module.css';
@@ -29,6 +31,7 @@ export function AskAbout({
   ask: ThingPanelAsk;
   ctx: Pick<DashboardContext, 'burrow' | 'onAsk'>;
 }) {
+  const { t } = useWebI18n();
   const { agent, words } = useTheAgent(ctx.burrow);
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState<CSSProperties | null>(null);
@@ -99,11 +102,11 @@ export function AskAbout({
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-controls={open ? id : undefined}
-        aria-label={`Ask ${words.Name} about ${title}`}
+        aria-label={liveT('srv.askNameAboutTitle', { Name: words.Name, title })}
         onClick={() => (open ? close() : setOpen(true))}
       >
         <Icon icon={MessageCircle} size={14} />
-        Ask
+        {liveT('srv.ask')}
       </button>
       {open && at
         ? createPortal(
@@ -118,9 +121,7 @@ export function AskAbout({
             >
               <div className={styles.popHead}>
                 {agent ? <PrincipalAvatar principal={agent} size={22} /> : null}
-                <b id={headId}>
-                  Ask {words.Name} about {title}
-                </b>
+                <b id={headId}>{liveT('srv.askNameAbout', { Name: words.Name, title })}</b>
               </div>
               <ul className={styles.popList}>
                 {ask.questions.map((q) => (
@@ -132,7 +133,7 @@ export function AskAbout({
                 ))}
               </ul>
               <button type="button" className={styles.popElse} onClick={() => pick()}>
-                Or ask something else…
+                {t('things.askSomethingElse')}
                 <Icon icon={ArrowUp} size={16} />
               </button>
             </div>,

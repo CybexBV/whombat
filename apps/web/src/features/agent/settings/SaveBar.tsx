@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Button } from '../../../components/Button';
+import { useWebI18n } from '../../../i18n/provider';
 import styles from './AgentTab.module.css';
 
 /**
@@ -20,8 +21,9 @@ export function SaveBar({
   onSave: () => Promise<unknown>;
   onDiscard: () => void;
 }) {
+  const { t } = useWebI18n();
   const [failed, setFailed] = useState(false);
-  const shown = notice ?? (failed ? 'That didn’t save. Try again.' : null);
+  const shown = notice ?? (failed ? t('agent.didntSave') : null);
   return (
     <>
       {shown ? (
@@ -30,8 +32,8 @@ export function SaveBar({
         </p>
       ) : null}
       {dirty ? (
-        <section className={styles.saveBar} aria-label="Unsaved changes">
-          <span className={styles.saveText}>Unsaved changes</span>
+        <section className={styles.saveBar} aria-label={t('agent.unsaved')}>
+          <span className={styles.saveText}>{t('agent.unsaved')}</span>
           <Button
             variant="secondary"
             size="md"
@@ -41,7 +43,7 @@ export function SaveBar({
             }}
             disabled={saving}
           >
-            Discard
+            {t('agent.discard')}
           </Button>
           <Button
             variant="primary"
@@ -52,7 +54,7 @@ export function SaveBar({
             }}
             disabled={saving}
           >
-            {saving ? 'Saving…' : 'Save'}
+            {saving ? t('agent.saving') : t('common.save')}
           </Button>
         </section>
       ) : null}

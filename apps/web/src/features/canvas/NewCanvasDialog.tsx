@@ -9,7 +9,7 @@ import { Button } from '../../components/Button';
 import { Input } from '../../components/Input';
 import { Modal, ModalClose, ModalDescription, ModalTitle } from '../../components/Modal';
 import { SectionLabel } from '../../components/SectionLabel';
-import { currentLocale } from '../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../i18n/provider';
 import styles from './NewCanvasDialog.module.css';
 
 /** Longest canvas title (`canvases.create`). */
@@ -44,6 +44,7 @@ function NewCanvasForm({
   onClose: () => void;
   onCreated: (canvas: Canvas) => void;
 }) {
+  const { t } = useWebI18n();
   const ids = useId();
   const qc = useQueryClient();
   const { words } = useTheAgent(burrow);
@@ -73,8 +74,8 @@ function NewCanvasForm({
   return (
     <form className={styles.form} onSubmit={submit} noValidate>
       <div className={styles.heading}>
-        <SectionLabel tone="mut">NEW CANVAS</SectionLabel>
-        <ModalTitle className={styles.title}>Start a canvas</ModalTitle>
+        <SectionLabel tone="mut">{t('canvas.newKicker')}</SectionLabel>
+        <ModalTitle className={styles.title}>{t('canvas.startTitle')}</ModalTitle>
         <ModalDescription className={styles.description}>
           A shared document people and {words.name} write in together. It opens as soon as it’s made.
         </ModalDescription>
@@ -87,7 +88,7 @@ function NewCanvasForm({
           id={`${ids}-title`}
           size="md"
           value={title}
-          placeholder="Invoice PDF launch notes"
+          placeholder={t('canvas.titlePlaceholder')}
           maxLength={CANVAS_TITLE_MAX}
           autoComplete="off"
           aria-describedby={error ? `${ids}-error` : undefined}
@@ -106,7 +107,7 @@ function NewCanvasForm({
           </Button>
         </ModalClose>
         <Button type="submit" variant="primary" size="xl" padX={20} disabled={!trimmed || create.isPending}>
-          {create.isPending ? 'Creating…' : 'Create canvas'}
+          {create.isPending ? t('canvas.creating') : t('canvas.create')}
         </Button>
       </div>
     </form>

@@ -159,7 +159,6 @@ export const ETC_ALLOWLIST = [
   'magic',
   'gai.conf',
   'host.conf',
-  'static', // NixOS: /etc/ssl and friends point into it
   // The agent's Chromium (one-person.md OP-S113): fonts, and a distribution's own launcher settings (Debian's wrapper
   // reads /etc/chromium.d). Never /etc/chromium: its managed policies are the desk kiosk's (every URL blocked, no
   // DevTools), and Chromium reads them whatever profile it runs with (OP-S117).

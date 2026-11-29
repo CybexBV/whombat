@@ -39,6 +39,8 @@ import { Button, ButtonLink } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { Input } from '../../components/Input';
 import { SectionLabel } from '../../components/SectionLabel';
+import { liveT } from '../../i18n/live';
+import { useWebI18n } from '../../i18n/provider';
 import settings from '../settings/SettingsScreen.module.css';
 import k from './Catalog.module.css';
 import { ProviderLogo } from './ConnectionsOverview';
@@ -103,7 +105,7 @@ export function useFoundScan(burrow: string | null): FoundScan {
       } catch (err) {
         if (mine !== latest.current) return { ok: false, invalid: null };
         if (body.networks?.length && (err instanceof InvalidRequestError || isValidation(err)))
-          return { ok: false, invalid: validationText(err) ?? 'Write it like 192.168.2.0/24.' };
+          return { ok: false, invalid: validationText(err) ?? liveT('connections.writeLikeRange') };
         // Not a manager, an older server, the feature off: there is nothing to show. A hiccup says so and stops.
         if (err instanceof ApiError && err.status >= 400 && err.status < 500) setRefused(true);
         else setTrouble('Couldn’t look at your network just now. Scan again in a moment.');
@@ -157,6 +159,7 @@ export function foundCount(found: FoundScan): number {
  * the first time, when nothing new turned up, or when the viewer can't scan: the overview stays about what you have.
  */
 export function FoundStrip({ found }: { found: FoundScan }) {
+  const { t } = useWebI18n();
   if (found.refused || !found.scan) return null;
   const rows = foundList(found.scan).rows;
   if (rows.length === 0) return null;
@@ -164,9 +167,9 @@ export function FoundStrip({ found }: { found: FoundScan }) {
   return (
     <section className={k.strip} aria-labelledby="connections-found-strip">
       <h2 id="connections-found-strip" className={k.stripTitle}>
-        On your network
+        {t('connections.onYourNetwork')}
       </h2>
-      <ul className={k.stripChips} aria-label="Found on your network">
+      <ul className={k.stripChips} aria-label={t('found.label')}>
         {rows.slice(0, STRIP_CHIPS).map((row) => (
           <li key={row.key} data-found={row.catalogId}>
             {row.action === 'server' && row.serverAddress ? (
@@ -174,7 +177,7 @@ export function FoundStrip({ found }: { found: FoundScan }) {
                 to="/servers"
                 search={foundServerSearch(row.serverAddress) as never}
                 className={k.stripChip}
-                aria-label={`Add ${row.name} at ${row.serverAddress} as a server`}
+                aria-label={t('found.addServerLabel', { name: row.name, address: row.serverAddress })}
                 title={row.tagline ? `${row.tagline} · ${row.serverAddress}` : row.serverAddress}
               >
                 <ProviderLogo provider={row.catalogId} size={20} />
@@ -194,10 +197,10 @@ export function FoundStrip({ found }: { found: FoundScan }) {
             )}
           </li>
         ))}
-        {more > 0 && <li className={k.stripMore}>+{more} more</li>}
+        {more > 0 && <li className={k.stripMore}>{t('found.more', { n: more })}</li>}
       </ul>
       <Link to="/connections" search={{ connection: 'add' } as never} className={k.stripAll}>
-        See all
+        {t('found.seeAll')}
         <Icon icon={ChevronRight} size={14} />
       </Link>
     </section>
@@ -210,6 +213,7 @@ export function FoundStrip({ found }: { found: FoundScan }) {
  * matches none the section steps aside.
  */
 export function FoundOnNetwork({ found, query = '' }: { found: FoundScan; query?: string }) {
+  const { t } = useWebI18n();
   const ids = useId();
   const { burrow, scan, trouble } = found;
   const hideFound = useConnectionWrite(api.connections.hideFound, burrow);
@@ -297,7 +301,7 @@ export function FoundOnNetwork({ found, query = '' }: { found: FoundScan; query?
     <section ref={section} className={settings.section} aria-labelledby="connections-found">
       <div className={settings.sectionHead}>
         <SectionLabel as="h2" id="connections-found">
-          ON YOUR NETWORK
+          {t('found.kicker')}
         </SectionLabel>
         <span className={c.actions}>
           <Button
@@ -310,7 +314,7 @@ export function FoundOnNetwork({ found, query = '' }: { found: FoundScan; query?
               setCidrError(null);
             }}
           >
-            Look in another network
+            {t('found.anotherNetwork')}
           </Button>
           <Button
             variant="secondary"
@@ -318,7 +322,7 @@ export function FoundOnNetwork({ found, query = '' }: { found: FoundScan; query?
             disabled={scanning || found.pending}
             onClick={() => void found.ask({ rescan: true })}
           >
-            Scan again
+            {t('found.scanAgain')}
           </Button>
         </span>
       </div>
@@ -343,7 +347,7 @@ export function FoundOnNetwork({ found, query = '' }: { found: FoundScan; query?
               invalid={cidrError !== null}
             />
             <Button type="submit" variant="primary" size="md" disabled={found.pending}>
-              Look there
+              {t('found.lookThere')}
             </Button>
           </div>
           {cidrError ? (
@@ -361,7 +365,7 @@ export function FoundOnNetwork({ found, query = '' }: { found: FoundScan; query?
         {!scan && !trouble ? (
           <div className={k.foundProgress} role="status">
             <span className={k.spinner} aria-hidden="true" />
-            <span className={c.meta}>Looking around your network…</span>
+            <span className={c.meta}>{t('found.looking')}</span>
           </div>
         ) : null}
         {scanning && (
@@ -377,14 +381,12 @@ export function FoundOnNetwork({ found, query = '' }: { found: FoundScan; query?
           </p>
         )}
         {empty && <p className={note}>{empty}</p>}
-        {scan?.state === 'idle' && !trouble && (
-          <p className={note}>Whombat hasn’t looked yet. Scan to find what runs on your network.</p>
-        )}
+        {scan?.state === 'idle' && !trouble && <p className={note}>{t('connections.notScanned')}</p>}
         {rows.length > 0 && (
           <ul
             id={`${ids}-found`}
             className={`${c.connectedList} ${k.foundList}`}
-            aria-label="Found on your network"
+            aria-label={t('found.label')}
           >
             {rows.map((row) => (
               <FoundItem
@@ -434,6 +436,7 @@ function FoundItem({
   busy: boolean;
   onHidden: (hidden: boolean) => void;
 }) {
+  const { t } = useWebI18n();
   return (
     <li
       className={k.foundRow}
@@ -486,9 +489,9 @@ function FoundItem({
               size="sm"
               to="/servers"
               search={foundServerSearch(row.serverAddress) as never}
-              aria-label={`Add ${row.name} at ${row.serverAddress} as a server`}
+              aria-label={t('found.addServerLabel', { name: row.name, address: row.serverAddress })}
             >
-              Add as a server
+              {t('found.addAsServer')}
             </RouterButtonLink>
           ) : (
             <RouterButtonLink

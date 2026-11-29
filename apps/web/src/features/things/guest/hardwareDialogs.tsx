@@ -68,6 +68,8 @@ import type { HostChoices } from '@whombat/core/domain';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { Icon } from '../../../components/Icon';
+import { liveT, liveTranslator } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { Check, FormDialog, SelectField, TextField } from '../manage/fields';
 import { useManage } from '../manage/useManage';
 import styles from '../Things.module.css';
@@ -96,16 +98,16 @@ export function VmMemoryDialog({ ctx, onClose }: DialogProps) {
   const [memory, setMemory] = useState(currentValue(cfg, 'memory') ?? '512');
   const [ballooning, setBallooning] = useState(balloon0 !== '0');
   const [min, setMin] = useState(balloon0 && balloon0 !== '0' ? balloon0 : '');
-  const m = checkNumber(memory, { min: 16 });
+  const m = checkNumber(memory, { min: 16 }, currentLocale());
   const b = ballooning
-    ? checkNumber(min, { min: 16, max: m.n ?? undefined, optional: true })
+    ? checkNumber(min, { min: 16, max: m.n ?? undefined, optional: true }, currentLocale())
     : { n: null, error: null };
   // Shrinking on without a floor: the key goes (the floor is the memory); off: balloon=0.
   const balloon = !ballooning ? '0' : b.n == null ? undefined : String(b.n);
   return (
     <EditDialog
       ctx={ctx}
-      title={`Memory of ${nameOf(ctx)}`}
+      title={liveT('srv.memoryOfName', { name: nameOf(ctx) })}
       draft={
         m.error || b.error
           ? null
@@ -116,7 +118,7 @@ export function VmMemoryDialog({ ctx, onClose }: DialogProps) {
       {(errors) => (
         <>
           <TextField
-            label="Memory (MiB)"
+            label={liveT('srv.memoryMiB')}
             inputMode="numeric"
             value={memory}
             autoFocus
@@ -125,21 +127,18 @@ export function VmMemoryDialog({ ctx, onClose }: DialogProps) {
             onChange={(e) => setMemory(e.target.value)}
           />
           <Check
-            label={hint(
-              'Can shrink',
-              'Proxmox takes back memory the guest doesn’t use when the server needs it',
-            )}
+            label={hint(liveT('srv.canShrink'), liveT('srv.proxmoxTakesBackMemoryTheGuest'))}
             checked={ballooning}
             onChange={setBallooning}
           />
           {ballooning ? (
             <TextField
-              label="At least (MiB)"
+              label={liveT('srv.atLeastMiB')}
               inputMode="numeric"
               value={min}
               placeholder={m.n ? String(m.n) : ''}
               error={b.error ?? errors.balloon}
-              hint={b.n ? mibText(b.n) : 'Empty: the same as its memory.'}
+              hint={b.n ? mibText(b.n) : liveT('srv.emptyTheSameAsItsMemory')}
               onChange={(e) => setMin(e.target.value)}
             />
           ) : null}
@@ -152,19 +151,19 @@ export function VmMemoryDialog({ ctx, onClose }: DialogProps) {
 export function CtMemoryDialog({ ctx, onClose }: DialogProps) {
   const [memory, setMemory] = useState(currentValue(ctx.config, 'memory') ?? '512');
   const [swap, setSwap] = useState(currentValue(ctx.config, 'swap') ?? '512');
-  const m = checkNumber(memory, { min: 16 });
-  const s = checkNumber(swap, { min: 0 });
+  const m = checkNumber(memory, { min: 16 }, currentLocale());
+  const s = checkNumber(swap, { min: 0 }, currentLocale());
   return (
     <EditDialog
       ctx={ctx}
-      title={`Memory of ${nameOf(ctx)}`}
+      title={liveT('srv.memoryOfName', { name: nameOf(ctx) })}
       draft={m.error || s.error ? null : draftOf({ memory: memory.trim(), swap: swap.trim() })}
       onClose={onClose}
     >
       {(errors) => (
         <div className={styles.formRow}>
           <TextField
-            label="Memory (MiB)"
+            label={liveT('srv.memoryMiB')}
             inputMode="numeric"
             value={memory}
             autoFocus
@@ -173,11 +172,11 @@ export function CtMemoryDialog({ ctx, onClose }: DialogProps) {
             onChange={(e) => setMemory(e.target.value)}
           />
           <TextField
-            label="Swap (MiB)"
+            label={liveT('srv.swapMiB')}
             inputMode="numeric"
             value={swap}
             error={s.error ?? errors.swap}
-            hint={s.n ? mibText(s.n) : '0 turns it off.'}
+            hint={s.n ? mibText(s.n) : liveT('srv.0TurnsItOff')}
             onChange={(e) => setSwap(e.target.value)}
           />
         </div>
@@ -187,6 +186,7 @@ export function CtMemoryDialog({ ctx, onClose }: DialogProps) {
 }
 
 export function VmCpuDialog({ ctx, choices, onClose }: DialogProps) {
+  const { t } = useWebI18n();
   const cfg = ctx.config;
   const cpu0 = currentValue(cfg, 'cpu');
   const type0 = cpuType(cpu0);
@@ -198,18 +198,18 @@ export function VmCpuDialog({ ctx, choices, onClose }: DialogProps) {
   const [limit, setLimit] = useState(currentValue(cfg, 'cpulimit') ?? '');
   const [units, setUnits] = useState(currentValue(cfg, 'cpuunits') ?? '');
   const [numa, setNuma] = useState(numa0);
-  const s = checkNumber(sockets, { min: 1, max: 4 });
-  const c = checkNumber(cores, { min: 1, max: 1024 });
+  const s = checkNumber(sockets, { min: 1, max: 4 }, currentLocale());
+  const c = checkNumber(cores, { min: 1, max: 1024 }, currentLocale());
   const total = (s.n ?? 0) * (c.n ?? 0);
-  const v = checkNumber(vcpus, { min: 1, max: total || undefined, optional: true });
-  const l = checkNumber(limit, { min: 0, max: 128, optional: true, decimal: true });
-  const u = checkNumber(units, { min: 1, max: 262_144, optional: true });
+  const v = checkNumber(vcpus, { min: 1, max: total || undefined, optional: true }, currentLocale());
+  const l = checkNumber(limit, { min: 0, max: 128, optional: true, decimal: true }, currentLocale());
+  const u = checkNumber(units, { min: 1, max: 262_144, optional: true }, currentLocale());
   const types = [...new Set([type0, ...(choices?.cpuTypes ?? [])].filter(Boolean))];
   const bad = s.error || c.error || v.error || l.error || u.error;
   return (
     <EditDialog
       ctx={ctx}
-      title={`Processors of ${nameOf(ctx)}`}
+      title={liveT('srv.processorsOfName', { name: nameOf(ctx) })}
       draft={
         bad
           ? null
@@ -229,7 +229,7 @@ export function VmCpuDialog({ ctx, choices, onClose }: DialogProps) {
         <>
           <div className={styles.formRow}>
             <TextField
-              label="Sockets"
+              label={liveT('srv.sockets')}
               inputMode="numeric"
               value={sockets}
               autoFocus
@@ -237,53 +237,56 @@ export function VmCpuDialog({ ctx, choices, onClose }: DialogProps) {
               onChange={(e) => setSockets(e.target.value)}
             />
             <TextField
-              label="Cores per socket"
+              label={t('hardware.coresPerSocket')}
               inputMode="numeric"
               value={cores}
               error={c.error ?? errors.cores}
-              hint={total ? `${total} ${total === 1 ? 'core' : 'cores'} in all` : undefined}
+              hint={total ? liveTranslator().tp('srv.coresInAll', total) : undefined}
               onChange={(e) => setCores(e.target.value)}
             />
           </div>
           <SelectField
-            label="Type"
-            options={[{ value: '', label: 'Default (kvm64)' }, ...types.map((t) => ({ value: t, label: t }))]}
+            label={liveT('srv.type')}
+            options={[
+              { value: '', label: liveT('srv.defaultKvm64') },
+              ...types.map((t) => ({ value: t, label: t })),
+            ]}
             value={type}
             error={errors.cpu}
-            hint="“host” is fastest but can’t move live to a server with another CPU."
+            hint={liveT('srv.hostIsFastestButCantMove')}
             onChange={(e) => setType(e.target.value)}
           />
           <div className={styles.formRow}>
             <TextField
-              label="vCPUs"
+              label={liveT('srv.vcpus')}
               inputMode="numeric"
               value={vcpus}
               placeholder={total ? String(total) : ''}
               error={v.error ?? errors.vcpus}
-              hint="Empty: all cores."
+              hint={liveT('srv.emptyAllCores')}
               onChange={(e) => setVcpus(e.target.value)}
             />
             <TextField
-              label="CPU limit"
+              label={t('hardware.cpuLimit')}
               inputMode="decimal"
               value={limit}
-              placeholder="No limit"
+              placeholder={t('hardware.noLimit')}
               error={l.error ?? errors.cpulimit}
-              hint="In cores, like 1.5."
+              hint={t('hardware.inCores')}
               onChange={(e) => setLimit(e.target.value)}
             />
             <TextField
-              label="CPU weight"
+              label={t('hardware.cpuWeight')}
               inputMode="numeric"
               value={units}
               placeholder="100"
               error={u.error ?? errors.cpuunits}
-              hint="Against other guests."
+              hint={t('hardware.againstOthers')}
               onChange={(e) => setUnits(e.target.value)}
             />
           </div>
           <Check
-            label={hint('NUMA', 'for large VMs on servers with several CPUs')}
+            label={hint('NUMA', liveT('srv.forLargeVMsOnServersWith'))}
             checked={numa}
             onChange={setNuma}
           />
@@ -295,16 +298,17 @@ export function VmCpuDialog({ ctx, choices, onClose }: DialogProps) {
 }
 
 export function CtCpuDialog({ ctx, onClose }: DialogProps) {
+  const { t } = useWebI18n();
   const [cores, setCores] = useState(currentValue(ctx.config, 'cores') ?? '');
   const [limit, setLimit] = useState(currentValue(ctx.config, 'cpulimit') ?? '');
   const [units, setUnits] = useState(currentValue(ctx.config, 'cpuunits') ?? '');
-  const c = checkNumber(cores, { min: 1, max: 8192, optional: true });
-  const l = checkNumber(limit, { min: 0, max: 8192, optional: true, decimal: true });
-  const u = checkNumber(units, { min: 0, max: 500_000, optional: true });
+  const c = checkNumber(cores, { min: 1, max: 8192, optional: true }, currentLocale());
+  const l = checkNumber(limit, { min: 0, max: 8192, optional: true, decimal: true }, currentLocale());
+  const u = checkNumber(units, { min: 0, max: 500_000, optional: true }, currentLocale());
   return (
     <EditDialog
       ctx={ctx}
-      title={`Processors of ${nameOf(ctx)}`}
+      title={liveT('srv.processorsOfName', { name: nameOf(ctx) })}
       draft={
         c.error || l.error || u.error
           ? null
@@ -319,31 +323,31 @@ export function CtCpuDialog({ ctx, onClose }: DialogProps) {
       {(errors) => (
         <div className={styles.formRow}>
           <TextField
-            label="Cores"
+            label={liveT('srv.cores')}
             inputMode="numeric"
             value={cores}
             autoFocus
-            placeholder="All"
+            placeholder={liveT('srv.all')}
             error={c.error ?? errors.cores}
-            hint="Empty: all the server’s cores."
+            hint={liveT('srv.emptyAllTheServersCores')}
             onChange={(e) => setCores(e.target.value)}
           />
           <TextField
-            label="CPU limit"
+            label={t('hardware.cpuLimit')}
             inputMode="decimal"
             value={limit}
-            placeholder="No limit"
+            placeholder={t('hardware.noLimit')}
             error={l.error ?? errors.cpulimit}
-            hint="In cores, like 1.5."
+            hint={t('hardware.inCores')}
             onChange={(e) => setLimit(e.target.value)}
           />
           <TextField
-            label="CPU weight"
+            label={t('hardware.cpuWeight')}
             inputMode="numeric"
             value={units}
             placeholder="100"
             error={u.error ?? errors.cpuunits}
-            hint="Against other guests."
+            hint={t('hardware.againstOthers')}
             onChange={(e) => setUnits(e.target.value)}
           />
         </div>
@@ -406,30 +410,39 @@ export function SelectKeyDialog({
 /* Disks --------------------------------------------------------------------------------------------- */
 
 function DiskOptFields({ o, set, bus }: { o: DiskOpts; set: (o: DiskOpts) => void; bus: string }) {
+  const { t } = useWebI18n();
   const offers = busOffers(bus);
   return (
     <>
       <SelectField
-        label="Cache"
+        label={liveT('srv.cache')}
         options={DISK_CACHES}
         value={o.cache}
         onChange={(e) => set({ ...o, cache: e.target.value })}
       />
       <div className={wa.waChecks}>
         <Check
-          label={hint('Discard', 'frees space on thin storage')}
+          label={hint(liveT('srv.discard'), liveT('srv.freesSpaceOnThinStorage'))}
           checked={o.discard}
           onChange={(discard) => set({ ...o, discard })}
         />
         {offers.iothread ? (
-          <Check label="IO thread" checked={o.iothread} onChange={(iothread) => set({ ...o, iothread })} />
+          <Check
+            label={t('hardware.ioThread')}
+            checked={o.iothread}
+            onChange={(iothread) => set({ ...o, iothread })}
+          />
         ) : null}
         {offers.ssd ? (
-          <Check label="Show it as an SSD" checked={o.ssd} onChange={(ssd) => set({ ...o, ssd })} />
+          <Check label={t('hardware.showAsSsd')} checked={o.ssd} onChange={(ssd) => set({ ...o, ssd })} />
         ) : null}
-        <Check label="Include in backups" checked={o.backup} onChange={(backup) => set({ ...o, backup })} />
         <Check
-          label="Include in replication"
+          label={t('hardware.inBackups')}
+          checked={o.backup}
+          onChange={(backup) => set({ ...o, backup })}
+        />
+        <Check
+          label={t('hardware.inReplication')}
           checked={o.replicate}
           onChange={(replicate) => set({ ...o, replicate })}
         />
@@ -451,11 +464,11 @@ function BusSelect({
 }) {
   return (
     <SelectField
-      label="Bus"
+      label={liveT('srv.bus')}
       options={buses.map((b) => ({ value: b, label: BUS_WORDS[b] }))}
       value={value}
-      error={slot ? null : 'This bus is full.'}
-      hint={slot ? `Attached as ${slot}` : undefined}
+      error={slot ? null : liveT('srv.thisBusIsFull')}
+      hint={slot ? liveT('srv.attachedAsSlot', { slot }) : undefined}
       onChange={(e) => onChange(e.target.value as VmBus)}
     />
   );
@@ -468,11 +481,11 @@ export function AddDiskDialog({ ctx, choices, onClose }: DialogProps) {
   const [o, setO] = useState<DiskOpts>(NEW_DISK);
   const key = freeKey(ctx.config, bus, VM_BUSES[bus]);
   const st = storage || storagesFor(choices, 'images')[0]?.id || '';
-  const sz = checkNumber(size, { min: 1, max: 131_072, decimal: true });
+  const sz = checkNumber(size, { min: 1, max: 131_072, decimal: true }, currentLocale());
   return (
     <EditDialog
       ctx={ctx}
-      title={`Add a hard disk to ${nameOf(ctx)}`}
+      title={liveT('srv.addAHardDiskToName', { name: nameOf(ctx) })}
       draft={!key || !st || sz.error ? null : draftOf({ [key]: newDiskValue(st, size, bus, o) })}
       onClose={onClose}
       wide
@@ -482,7 +495,7 @@ export function AddDiskDialog({ ctx, choices, onClose }: DialogProps) {
           <div className={styles.formRow}>
             <BusSelect value={bus} onChange={setBus} slot={key} />
             <TextField
-              label="Size (GiB)"
+              label={liveT('srv.sizeGiB')}
               inputMode="decimal"
               value={size}
               autoFocus
@@ -506,7 +519,7 @@ export function DiskOptionsDialog({ ctx, k, onClose }: DialogProps & { k: string
   return (
     <EditDialog
       ctx={ctx}
-      title={`Options of ${k}`}
+      title={liveT('srv.optionsOfK', { k })}
       description={<span className={styles.mono}>{diskFile(v)}</span>}
       draft={draftOf({ [k]: writeDiskOpts(v, o, was) })}
       onClose={onClose}
@@ -526,14 +539,16 @@ export function DiskOptionsDialog({ ctx, k, onClose }: DialogProps & { k: string
 export function ResizeDialog({ ctx, k, onClose }: DialogProps & { k: string }) {
   const [add, setAdd] = useState('8');
   const [error, setError] = useState<string | null>(null);
-  const a = checkNumber(add, { min: 1, max: 65_536 });
+  const a = checkNumber(add, { min: 1, max: 65_536 }, currentLocale());
   const { send, busy } = useManage(ctx.burrow, ctx.serverId);
   const now = diskSize(currentValue(ctx.config, k));
   return (
     <FormDialog
-      title={`Grow ${k} of ${nameOf(ctx)}`}
-      description={`Disks only grow. ${now != null ? `It’s ${formatBytesBinary(now)} now; ` : ''}the space inside grows when the guest’s system extends its partition.`}
-      action={busy ? 'Growing…' : 'Grow'}
+      title={liveT('srv.growKOfName', { k, name: nameOf(ctx) })}
+      description={liveT('srv.disksOnlyGrowValueTheSpace', {
+        value: now != null ? liveT('srv.itsSizeNow', { size: formatBytesBinary(now) }) : '',
+      })}
+      action={busy ? liveT('srv.growing') : liveT('srv.grow2')}
       busy={busy}
       disabled={!!a.error}
       error={error}
@@ -552,7 +567,7 @@ export function ResizeDialog({ ctx, k, onClose }: DialogProps & { k: string }) {
       }
     >
       <TextField
-        label="Add (GiB)"
+        label={liveT('srv.addGiB')}
         inputMode="numeric"
         value={add}
         autoFocus
@@ -573,7 +588,7 @@ export function MoveDialog({ ctx, choices, k, onClose }: DialogProps & { k: stri
   const vm = ctx.config.kind === 'vm';
   const from = volumeStorage(diskFile(currentValue(ctx.config, k)));
   const targets = storagesFor(choices, vm ? 'images' : 'rootdir').filter((s) => s.id !== from);
-  const blocked = moveBlocked(ctx.config, k);
+  const blocked = moveBlocked(ctx.config, k, currentLocale());
   const [storage, setStorage] = useState('');
   const [remove, setRemove] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -581,14 +596,15 @@ export function MoveDialog({ ctx, choices, k, onClose }: DialogProps & { k: stri
   const to = storage || targets[0]?.id || '';
   return (
     <FormDialog
-      title={`Move ${k} of ${nameOf(ctx)}`}
-      description={blocked ?? `From ${from || 'its storage'} to another storage on this server.`}
-      action={busy ? 'Starting…' : 'Move'}
+      title={liveT('srv.moveKOfName', { k, name: nameOf(ctx) })}
+      description={
+        blocked ?? liveT('srv.fromValueToAnotherStorageOn', { value: from || liveT('srv.itsStorage') })
+      }
+      action={busy ? liveT('srv.starting') : liveT('srv.move')}
       busy={busy}
       disabled={!to || !!blocked}
       error={
-        error ??
-        (choices && !blocked && !targets.length ? 'There’s no other storage for it on this server.' : null)
+        error ?? (choices && !blocked && !targets.length ? liveT('srv.theresNoOtherStorageForIt') : null)
       }
       onClose={onClose}
       onSubmit={() =>
@@ -611,12 +627,12 @@ export function MoveDialog({ ctx, choices, k, onClose }: DialogProps & { k: stri
             choices={choices}
             content={vm ? 'images' : 'rootdir'}
             value={to}
-            label="To"
+            label={liveT('srv.to')}
             exclude={from}
             onChange={setStorage}
           />
           <Check
-            label={hint('Remove the old copy afterwards', 'otherwise it stays as an unused disk')}
+            label={hint(liveT('srv.removeTheOldCopyAfterwards'), liveT('srv.otherwiseItStaysAsAnUnused'))}
             checked={remove}
             onChange={setRemove}
           />
@@ -649,16 +665,17 @@ export function RemoveDialog({
 
 /** An unused disk attached again: on a bus (VMs) or at a folder (containers). */
 export function AttachDialog({ ctx, k, onClose }: DialogProps & { k: string }) {
+  const { t } = useWebI18n();
   const vm = ctx.config.kind === 'vm';
   const [bus, setBus] = useState<VmBus>('scsi');
   const [path, setPath] = useState('/mnt/data');
   const key = vm ? freeKey(ctx.config, bus, VM_BUSES[bus]) : freeKey(ctx.config, 'mp', 256);
   const vol = attachValue(currentValue(ctx.config, k));
-  const pathError = vm ? null : mountPathError(path);
+  const pathError = vm ? null : mountPathError(path, currentLocale());
   return (
     <EditDialog
       ctx={ctx}
-      title={`Attach ${k} to ${nameOf(ctx)}`}
+      title={liveT('srv.attachKToName', { k, name: nameOf(ctx) })}
       description={<span className={styles.mono}>{vol}</span>}
       draft={!key || pathError ? null : draftOf({ [key]: vm ? vol : `${vol},mp=${path.trim()}` })}
       onClose={onClose}
@@ -669,12 +686,12 @@ export function AttachDialog({ ctx, k, onClose }: DialogProps & { k: string }) {
             <BusSelect value={bus} onChange={setBus} slot={key} />
           ) : (
             <TextField
-              label="Folder in the container"
+              label={t('hardware.folderInContainer')}
               mono
               value={path}
               autoFocus
               error={pathError ?? (key ? errors[key] : null)}
-              hint={key ? `Attached as ${key}` : undefined}
+              hint={key ? liveT('srv.attachedAsKey', { key }) : undefined}
               onChange={(e) => setPath(e.target.value)}
             />
           )}
@@ -695,7 +712,11 @@ export function CdromDialog({ ctx, choices, k, onClose }: DialogProps & { k?: st
   return (
     <EditDialog
       ctx={ctx}
-      title={k ? `CD/DVD drive ${k} of ${nameOf(ctx)}` : `Add a CD/DVD drive to ${nameOf(ctx)}`}
+      title={
+        k
+          ? liveT('srv.cdDVDDriveKOfName', { k, name: nameOf(ctx) })
+          : liveT('srv.addACDDVDDriveTo', { name: nameOf(ctx) })
+      }
       draft={!key ? null : draftOf({ [key]: k ? withCdromFile(v, file) : cdromValue(file) })}
       onClose={onClose}
     >
@@ -718,8 +739,8 @@ export function CloudInitDriveDialog({ ctx, choices, onClose }: DialogProps) {
   return (
     <EditDialog
       ctx={ctx}
-      title={`Add a Cloud-Init drive to ${nameOf(ctx)}`}
-      description="Proxmox writes the user, SSH keys and addresses from the Cloud-Init tab to it; the guest reads them when it starts."
+      title={liveT('srv.addACloudInitDriveTo', { name: nameOf(ctx) })}
+      description={liveT('srv.proxmoxWritesTheUserSSHKeys')}
       draft={st && slot ? draftOf({ [slot]: cloudInitDriveValue(st) }) : null}
       onClose={onClose}
     >
@@ -729,7 +750,7 @@ export function CloudInitDriveDialog({ ctx, choices, onClose }: DialogProps) {
             choices={choices}
             content="images"
             value={st}
-            error={slot ? null : 'Every IDE and SATA slot is taken.'}
+            error={slot ? null : liveT('srv.everyIDEAndSATASlotIs')}
             onChange={setStorage}
           />
           {slot ? <KeyErrors errors={errors} keys={[slot]} /> : null}
@@ -747,8 +768,10 @@ export function EfiDiskDialog({ ctx, choices, onClose }: DialogProps) {
   return (
     <EditDialog
       ctx={ctx}
-      title={`Add an EFI disk to ${nameOf(ctx)}`}
-      description={`Keeps the UEFI settings (boot entries, Secure Boot keys).${ovmf ? '' : ' It’s used only with OVMF (UEFI) firmware: change the BIOS too.'}`}
+      title={liveT('srv.addAnEFIDiskToName', { name: nameOf(ctx) })}
+      description={liveT('srv.keepsTheUEFISettingsBootEntries', {
+        value: ovmf ? '' : liveT('srv.itsUsedOnlyWithOVMFUEFI'),
+      })}
       draft={st ? draftOf({ efidisk0: efiDiskValue(st, keys) }) : null}
       onClose={onClose}
     >
@@ -756,7 +779,7 @@ export function EfiDiskDialog({ ctx, choices, onClose }: DialogProps) {
         <>
           <StorageSelect choices={choices} content="images" value={st} onChange={setStorage} />
           <Check
-            label={hint('Enroll Secure Boot keys', 'Microsoft’s, as Windows expects')}
+            label={hint(liveT('srv.enrollSecureBootKeys'), liveT('srv.microsoftsAsWindowsExpects'))}
             checked={keys}
             onChange={setKeys}
           />
@@ -774,8 +797,8 @@ export function TpmDialog({ ctx, choices, onClose }: DialogProps) {
   return (
     <EditDialog
       ctx={ctx}
-      title={`Add a TPM to ${nameOf(ctx)}`}
-      description="A virtual security chip. Windows 11 needs version 2.0."
+      title={liveT('srv.addATPMToName', { name: nameOf(ctx) })}
+      description={liveT('srv.aVirtualSecurityChipWindows11')}
       draft={st ? draftOf({ tpmstate0: tpmValue(st, version) }) : null}
       onClose={onClose}
     >
@@ -783,7 +806,7 @@ export function TpmDialog({ ctx, choices, onClose }: DialogProps) {
         <>
           <StorageSelect choices={choices} content="images" value={st} onChange={setStorage} />
           <SelectField
-            label="Version"
+            label={liveT('srv.version')}
             options={[
               { value: 'v2.0', label: '2.0' },
               { value: 'v1.2', label: '1.2' },
@@ -811,16 +834,16 @@ export function IpFields({
   /** The server's error for the whole value. */
   errorFor?: string;
 }) {
-  const e = ipErrors(c);
+  const e = ipErrors(c, currentLocale());
   return (
     <>
       <div className={styles.formRow}>
         <SelectField
           label="IPv4"
           options={[
-            { value: 'dhcp', label: 'Automatic (DHCP)' },
-            { value: 'static', label: 'Fixed' },
-            { value: 'none', label: 'None' },
+            { value: 'dhcp', label: liveT('srv.automaticDHCP') },
+            { value: 'static', label: liveT('srv.fixed') },
+            { value: 'none', label: liveT('srv.none') },
           ]}
           value={c.v4}
           error={errorFor}
@@ -829,7 +852,7 @@ export function IpFields({
         {c.v4 === 'static' ? (
           <>
             <TextField
-              label="Address"
+              label={liveT('srv.address')}
               mono
               value={c.ip}
               placeholder="10.0.0.5/24"
@@ -837,10 +860,10 @@ export function IpFields({
               onChange={(x) => set({ ...c, ip: x.target.value })}
             />
             <TextField
-              label="Gateway"
+              label={liveT('srv.gateway')}
               mono
               value={c.gw}
-              placeholder="None"
+              placeholder={liveT('srv.none')}
               error={e.gw}
               onChange={(x) => set({ ...c, gw: x.target.value })}
             />
@@ -851,10 +874,10 @@ export function IpFields({
         <SelectField
           label="IPv6"
           options={[
-            { value: 'auto', label: 'Automatic (SLAAC)' },
+            { value: 'auto', label: liveT('srv.automaticSLAAC') },
             { value: 'dhcp', label: 'DHCP' },
-            { value: 'static', label: 'Fixed' },
-            { value: 'none', label: 'None' },
+            { value: 'static', label: liveT('srv.fixed') },
+            { value: 'none', label: liveT('srv.none') },
           ]}
           value={c.v6}
           onChange={(x) => set({ ...c, v6: x.target.value as IpConfig['v6'] })}
@@ -862,7 +885,7 @@ export function IpFields({
         {c.v6 === 'static' ? (
           <>
             <TextField
-              label="Address"
+              label={liveT('srv.address')}
               mono
               value={c.ip6}
               placeholder="fd00::5/64"
@@ -870,10 +893,10 @@ export function IpFields({
               onChange={(x) => set({ ...c, ip6: x.target.value })}
             />
             <TextField
-              label="Gateway"
+              label={liveT('srv.gateway')}
               mono
               value={c.gw6}
-              placeholder="None"
+              placeholder={liveT('srv.none')}
               error={e.gw6}
               onChange={(x) => set({ ...c, gw6: x.target.value })}
             />
@@ -885,6 +908,7 @@ export function IpFields({
 }
 
 export function NicDialog({ ctx, choices, k, onClose }: DialogProps & { k?: string }) {
+  const { t } = useWebI18n();
   const kind = ctx.config.kind;
   const vm = kind === 'vm';
   const key = k ?? freeKey(ctx.config, 'net', 32);
@@ -893,13 +917,13 @@ export function NicDialog({ ctx, choices, k, onClose }: DialogProps & { k?: stri
   const [n, setN] = useState<NicFields>(() => (k ? was : newNic(kind, key ?? 'net0', '')));
   const bridge = n.bridge || choices?.bridges[0] || '';
   const fields = { ...n, bridge };
-  const e = nicErrors(fields, kind);
+  const e = nicErrors(fields, kind, currentLocale());
   const bad = Object.values(e).some(Boolean);
   const set = (p: Partial<NicFields>) => setN({ ...n, ...p });
   return (
     <EditDialog
       ctx={ctx}
-      title={k ? `${k} of ${nameOf(ctx)}` : `Add a network device to ${nameOf(ctx)}`}
+      title={k ? `${k} of ${nameOf(ctx)}` : liveT('srv.addANetworkDeviceToName', { name: nameOf(ctx) })}
       draft={!key || !bridge || bad ? null : draftOf({ [key]: writeNic(v, fields, was, kind) })}
       onClose={onClose}
       wide
@@ -909,7 +933,7 @@ export function NicDialog({ ctx, choices, k, onClose }: DialogProps & { k?: stri
           <div className={styles.formRow}>
             {vm ? (
               <SelectField
-                label="Model"
+                label={liveT('srv.model')}
                 options={[...new Set([...NIC_MODELS, n.model].filter(Boolean))].map((m) => ({
                   value: m,
                   label: NIC_MODEL_WORDS[m] ?? m,
@@ -920,7 +944,7 @@ export function NicDialog({ ctx, choices, k, onClose }: DialogProps & { k?: stri
               />
             ) : (
               <TextField
-                label="Name in the container"
+                label={t('hardware.nameInContainer')}
                 mono
                 value={n.name}
                 autoFocus
@@ -929,10 +953,10 @@ export function NicDialog({ ctx, choices, k, onClose }: DialogProps & { k?: stri
               />
             )}
             <TextField
-              label="MAC address"
+              label={t('incus.macAddress')}
               mono
               value={n.mac}
-              placeholder="Proxmox picks one"
+              placeholder={t('hardware.proxmoxPicks')}
               error={e.mac}
               onChange={(x) => set({ mac: x.target.value })}
             />
@@ -948,17 +972,17 @@ export function NicDialog({ ctx, choices, k, onClose }: DialogProps & { k?: stri
               label="VLAN"
               inputMode="numeric"
               value={n.tag}
-              placeholder="None"
+              placeholder={liveT('srv.none')}
               error={e.tag}
               onChange={(x) => set({ tag: x.target.value })}
             />
           </div>
           <div className={styles.formRow}>
             <TextField
-              label="Speed limit (MB/s)"
+              label={liveT('srv.speedLimitMBS')}
               inputMode="decimal"
               value={n.rate}
-              placeholder="No limit"
+              placeholder={t('hardware.noLimit')}
               error={e.rate}
               onChange={(x) => set({ rate: x.target.value })}
             />
@@ -966,15 +990,23 @@ export function NicDialog({ ctx, choices, k, onClose }: DialogProps & { k?: stri
               label="MTU"
               inputMode="numeric"
               value={n.mtu}
-              placeholder="The network’s"
+              placeholder={t('hardware.theNetworks')}
               error={e.mtu}
               onChange={(x) => set({ mtu: x.target.value })}
             />
           </div>
           {vm ? null : <IpFields c={n.ip} set={(ip) => set({ ip })} />}
           <div className={wa.waChecks}>
-            <Check label="Firewall" checked={n.firewall} onChange={(firewall) => set({ firewall })} />
-            <Check label="Disconnected" checked={n.linkDown} onChange={(linkDown) => set({ linkDown })} />
+            <Check
+              label={liveT('srv.firewall')}
+              checked={n.firewall}
+              onChange={(firewall) => set({ firewall })}
+            />
+            <Check
+              label={liveT('srv.disconnected')}
+              checked={n.linkDown}
+              onChange={(linkDown) => set({ linkDown })}
+            />
           </div>
         </>
       )}
@@ -985,6 +1017,7 @@ export function NicDialog({ ctx, choices, k, onClose }: DialogProps & { k?: stri
 /* Mount points, DNS --------------------------------------------------------------------------------- */
 
 export function MountPointDialog({ ctx, choices, k, onClose }: DialogProps & { k?: string }) {
+  const { t } = useWebI18n();
   const key = k ?? freeKey(ctx.config, 'mp', 256);
   const v = k ? (currentValue(ctx.config, k) ?? '') : '';
   const [was] = useState(() => readMount(v));
@@ -992,12 +1025,12 @@ export function MountPointDialog({ ctx, choices, k, onClose }: DialogProps & { k
   const [storage, setStorage] = useState('');
   const [size, setSize] = useState('8');
   const st = storage || storagesFor(choices, 'rootdir')[0]?.id || '';
-  const sz = checkNumber(size, { min: 1, max: 131_072, decimal: true });
-  const pathError = mountPathError(m.path);
+  const sz = checkNumber(size, { min: 1, max: 131_072, decimal: true }, currentLocale());
+  const pathError = mountPathError(m.path, currentLocale());
   return (
     <EditDialog
       ctx={ctx}
-      title={k ? `${k} of ${nameOf(ctx)}` : `Add a mount point to ${nameOf(ctx)}`}
+      title={k ? `${k} of ${nameOf(ctx)}` : liveT('srv.addAMountPointToName', { name: nameOf(ctx) })}
       description={k ? <span className={styles.mono}>{diskFile(v)}</span> : undefined}
       draft={
         !key || pathError || (!k && (!st || sz.error))
@@ -1012,7 +1045,7 @@ export function MountPointDialog({ ctx, choices, k, onClose }: DialogProps & { k
             <div className={styles.formRow}>
               <StorageSelect choices={choices} content="rootdir" value={st} onChange={setStorage} />
               <TextField
-                label="Size (GiB)"
+                label={liveT('srv.sizeGiB')}
                 inputMode="decimal"
                 value={size}
                 error={sz.error}
@@ -1021,23 +1054,25 @@ export function MountPointDialog({ ctx, choices, k, onClose }: DialogProps & { k
             </div>
           )}
           <TextField
-            label="Folder in the container"
+            label={t('hardware.folderInContainer')}
             mono
             value={m.path}
             autoFocus
             error={pathError ?? (key ? errors[key] : null)}
-            hint={k ? 'Its size changes with Grow.' : key ? `Attached as ${key}` : undefined}
+            hint={
+              k ? liveT('srv.itsSizeChangesWithGrow') : key ? liveT('srv.attachedAsKey', { key }) : undefined
+            }
             onChange={(e) => setM({ ...m, path: e.target.value })}
           />
           <div className={wa.waChecks}>
             <Check
-              label="Include in backups"
+              label={t('hardware.inBackups')}
               checked={m.backup}
               onChange={(backup) => setM({ ...m, backup })}
             />
-            <Check label="Read-only" checked={m.ro} onChange={(ro) => setM({ ...m, ro })} />
+            <Check label={liveT('srv.readOnly')} checked={m.ro} onChange={(ro) => setM({ ...m, ro })} />
             <Check
-              label="Include in replication"
+              label={t('hardware.inReplication')}
               checked={m.replicate}
               onChange={(replicate) => setM({ ...m, replicate })}
             />
@@ -1050,15 +1085,16 @@ export function MountPointDialog({ ctx, choices, k, onClose }: DialogProps & { k
 
 /** The DNS domain and servers (a container's own; a VM's through cloud-init). Empty uses the server's. */
 export function DnsDialog({ ctx, onClose }: DialogProps) {
+  const { t } = useWebI18n();
   const [domain, setDomain] = useState(currentValue(ctx.config, 'searchdomain') ?? '');
   const [servers, setServers] = useState(currentValue(ctx.config, 'nameserver') ?? '');
-  const de = domain.trim() ? domainError(domain) : null;
-  const se = servers.trim() ? dnsServersError(servers) : null;
+  const de = domain.trim() ? domainError(domain, currentLocale()) : null;
+  const se = servers.trim() ? dnsServersError(servers, currentLocale()) : null;
   return (
     <EditDialog
       ctx={ctx}
-      title={`DNS of ${nameOf(ctx)}`}
-      description="Empty fields use the server’s own settings."
+      title={liveT('srv.dnsOfName', { name: nameOf(ctx) })}
+      description={t('hardware.dnsEmptyBody')}
       draft={
         de || se
           ? null
@@ -1072,7 +1108,7 @@ export function DnsDialog({ ctx, onClose }: DialogProps) {
       {(errors) => (
         <>
           <TextField
-            label="DNS domain"
+            label={t('guest.dnsDomain')}
             mono
             value={domain}
             autoFocus
@@ -1081,12 +1117,12 @@ export function DnsDialog({ ctx, onClose }: DialogProps) {
             onChange={(e) => setDomain(e.target.value)}
           />
           <TextField
-            label="DNS servers"
+            label={t('guest.dnsServers')}
             mono
             value={servers}
             placeholder="10.0.0.1 1.1.1.1"
             error={se ?? errors.nameserver}
-            hint="Separate them with spaces."
+            hint={t('hardware.separateSpaces')}
             onChange={(e) => setServers(e.target.value)}
           />
         </>
@@ -1097,6 +1133,7 @@ export function DnsDialog({ ctx, onClose }: DialogProps) {
 
 /** The devices it starts from, in order: ticked ones first, moved with buttons (keyboard and screen readers). */
 export function BootDialog({ ctx, onClose }: DialogProps) {
+  const { t } = useWebI18n();
   const cfg = ctx.config;
   const cur = currentValue(cfg, 'boot');
   const enabled0 = bootOrder(cur);
@@ -1115,19 +1152,21 @@ export function BootDialog({ ctx, onClose }: DialogProps) {
   const what = (k: string) => {
     const val = currentValue(cfg, k);
     if (NET_RE.test(k)) return getProp(parseProps(val ?? ''), 'bridge') ?? '';
-    return isCdrom(val) ? `CD/DVD · ${diskFile(val).split('/').pop()}` : diskFile(val);
+    return isCdrom(val)
+      ? liveT('srv.cdDVDPop', { pop: String(diskFile(val).split('/').pop()) })
+      : diskFile(val);
   };
   return (
     <EditDialog
       ctx={ctx}
-      title={`Boot order of ${nameOf(ctx)}`}
-      description="It tries the ticked devices from the top."
+      title={liveT('srv.bootOrderOfName', { name: nameOf(ctx) })}
+      description={t('hardware.bootOrderBody')}
       draft={order.join(';') === enabled0.join(';') ? {} : draftOf({ boot: withBootOrder(cur, order) })}
       onClose={onClose}
     >
       {(errors) => (
         <>
-          <ol className={styles.review} aria-label="Boot devices">
+          <ol className={styles.review} aria-label={t('hardware.bootDevices')}>
             {list.map((x, i) => (
               <li key={x.key} className={wa.waBoot}>
                 <Check
@@ -1143,7 +1182,7 @@ export function BootDialog({ ctx, onClose }: DialogProps) {
                 <button
                   type="button"
                   className={styles.iconBtn}
-                  aria-label={`Move ${x.key} up`}
+                  aria-label={liveT('srv.moveKeyUp', { key: x.key })}
                   disabled={i === 0}
                   onClick={() => move(i, -1)}
                 >
@@ -1152,7 +1191,7 @@ export function BootDialog({ ctx, onClose }: DialogProps) {
                 <button
                   type="button"
                   className={styles.iconBtn}
-                  aria-label={`Move ${x.key} down`}
+                  aria-label={liveT('srv.moveKeyDown', { key: x.key })}
                   disabled={i === list.length - 1}
                   onClick={() => move(i, 1)}
                 >

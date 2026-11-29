@@ -1,4 +1,4 @@
-import { FIND_MY_WATCH_WORDS, type ThingCard } from '@whombat/client';
+import type { ThingCard } from '@whombat/client';
 import {
   type FindMyWatchView,
   findMyWatchCardLines,
@@ -9,6 +9,7 @@ import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { DustyCard } from '../../components/DustyCard';
 import { StatusDot } from '../../components/StatusDot';
+import { FIND_MY_WATCH_WORDS } from '../../i18n/clientWords';
 import scheduleStyles from '../schedules/Schedules.module.css';
 import cardStyles from './Card.module.css';
 

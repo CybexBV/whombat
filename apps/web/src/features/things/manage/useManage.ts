@@ -12,7 +12,8 @@ import { api } from '@whombat/core/contracts';
 import type { HostManageOp, HostManageResult } from '@whombat/core/domain';
 import { useCallback } from 'react';
 import { useToast } from '../../../components/Toast';
-import { useWebI18n } from '../../../i18n/provider';
+import { liveT } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { useChangeRunner } from '../parts';
 import { showTask, type TaskPlatform, type TrackedTask, trackTask } from '../tasks/taskTracker';
 
@@ -42,7 +43,7 @@ export type ManageOutcome =
   | { ok: false; message: string; conflict: boolean; fields: Record<string, string> };
 
 export function useManage(burrow: string, serverId: string) {
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   const change = useHostsChange(api.hosts.manage);
   const { run, busy } = useChangeRunner();
   const toast = useToast();
@@ -70,9 +71,9 @@ export function useManage(burrow: string, serverId: string) {
             ? null
             : s.op === 'config.set' && data.changes?.some((c) => c.pending)
               ? s.guestId?.startsWith('libvirt:')
-                ? `Saved. ${s.name} takes it when it next starts.`
-                : `Saved. ${s.name} takes it at its next restart.`
-              : (s.done ?? manageDoneText(s.op, s.name, false)),
+                ? liveT('srv.savedTakesItNextStart', { name: s.name })
+                : liveT('srv.savedTakesItNextRestart', { name: s.name })
+              : (s.done ?? manageDoneText(s.op, s.name, false, currentLocale())),
         opts,
       );
       if (out.ok) {
@@ -93,14 +94,14 @@ export function useManage(burrow: string, serverId: string) {
                   ? 'incus'
                   : 'pve'),
             op: s.op,
-            what: s.what ?? taskWhat(s.op, s.name),
+            what: s.what ?? taskWhat(s.op, s.name, currentLocale()),
             ...(s.finished ? { finished: s.finished } : {}),
             ...(s.guestId ? { guestId: s.guestId } : {}),
             ...(out.data.newId ? { newId: out.data.newId } : {}),
           };
           trackTask(task);
-          toast.show(s.started ?? taskStartedText(task.what), {
-            action: { label: 'Show progress', onAction: () => showTask(task) },
+          toast.show(s.started ?? taskStartedText(task.what, currentLocale()), {
+            action: { label: t('manage.showProgress'), onAction: () => showTask(task) },
           });
         }
         return { ok: true, result: out.data };
@@ -112,7 +113,7 @@ export function useManage(burrow: string, serverId: string) {
       if (info.conflict) void qc.invalidateQueries({ queryKey: queryKeys.scope('hosts.manageRead') });
       return { ok: false, message: info.message, conflict: info.conflict, fields: info.fields };
     },
-    [change, run, burrow, serverId, qc, toast, uiLocale],
+    [change, run, burrow, serverId, qc, toast, uiLocale, t],
   );
   return { send, busy };
 }

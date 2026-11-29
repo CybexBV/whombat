@@ -33,7 +33,6 @@ import {
   isUpdatesHint,
   memoryAssignedLevel,
   overcommitLevel,
-  plural,
   pveActivity,
   serverHasNetworkTab,
   serverHref,
@@ -71,6 +70,7 @@ import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { SegmentedControl } from '../../../components/SegmentedControl';
 import { Toggle } from '../../../components/Toggle';
+import { liveT, liveTranslator } from '../../../i18n/live';
 import { currentLocale, useWebI18n, type WebMessageKey } from '../../../i18n/provider';
 import { useAgentUpdateWords, useLocaleWords } from '../../../i18n/words';
 import { TechnicalDetails } from '../dashboard/Verdict';
@@ -97,6 +97,7 @@ import { WatchNotices } from './WatchNotices';
 type Look = 'processes' | 'ports' | 'services' | 'updates';
 
 export function SystemTab({ burrow, serverId, detail, timeZone }: TabProps) {
+  const { t } = useWebI18n();
   const sys = detail.health?.system ?? null;
   const now = Date.parse(detail.asOf);
   // Incus's own warnings are listed in their card below: the hint that says so isn't repeated above (AP-1752).
@@ -127,25 +128,25 @@ export function SystemTab({ burrow, serverId, detail, timeZone }: TabProps) {
   return (
     <>
       <WatchNotices burrow={burrow} rows={hints} quiet={sq.actions} onEnd={end.onEnd} ending={end.ending} />
-      <Card title="Health">
+      <Card title={liveT('srv.health')}>
         {sys ? (
           <div className={styles.rows}>
             <UpdatesRow u={updates} />
             <RestartRow u={updates} />
             <Line
-              title="Background services"
+              title={t('things.backgroundServices')}
               text={
                 sys.failedCount
-                  ? `${plural(sys.failedCount, 'background service')} stopped: ${sys.failedUnits
-                      .map((u) => u.replace(/\.service$/, ''))
-                      .join(', ')}`
-                  : 'All running'
+                  ? liveTranslator().tp('srv.servicesStopped', sys.failedCount, {
+                      names: sys.failedUnits.map((u) => u.replace(/\.service$/, '')).join(', '),
+                    })
+                  : liveT('srv.allRunning')
               }
               tone={sys.failedCount ? 'bad' : 'ok'}
             />
           </div>
         ) : (
-          <Empty>No word from this server about this yet.</Empty>
+          <Empty>{t('things.noWordYet')}</Empty>
         )}
       </Card>
       {/* What Whombat watches on it (quiet-notices.md QN-15; AP-4827): a server's settings are here. */}
@@ -156,22 +157,29 @@ export function SystemTab({ burrow, serverId, detail, timeZone }: TabProps) {
         extra={
           <>
             {sys ? (
-              <Card title="Clock and load">
+              <Card title={t('things.clockAndLoad')}>
                 <div className={styles.rows}>
                   <Line
-                    title="Clock"
+                    title={liveT('srv.clock')}
                     text={
                       sys.timeSynced === false
-                        ? 'Not in sync'
-                        : `In sync${sys.timeOffsetMs != null ? `, ${formatNum(Math.abs(sys.timeOffsetMs))} ms off` : ''}`
+                        ? liveT('srv.notInSync')
+                        : liveT('srv.inSyncValue', {
+                            value:
+                              sys.timeOffsetMs != null
+                                ? liveT('srv.msOff', {
+                                    n: formatNum(Math.abs(sys.timeOffsetMs), currentLocale()),
+                                  })
+                                : '',
+                          })
                     }
                     end={sys.timeSource ?? undefined}
                     tone={sys.timeSynced === false ? 'warn' : 'ok'}
                   />
                   <Line
-                    title="Load"
-                    text={`${formatNum(sys.processes)} processes${sys.pressure ? ` · waiting on CPU ${formatPct1(sys.pressure.cpu)}, memory ${formatPct1(sys.pressure.memory)}, disks ${formatPct1(sys.pressure.io)}` : ''}`}
-                    end={sys.oomKills ? `${sys.oomKills} out-of-memory stops` : undefined}
+                    title={liveT('srv.load2')}
+                    text={`${formatNum(sys.processes, currentLocale())} processes${sys.pressure ? liveT('srv.waitingOnCPUCpuMemoryMemory', { cpu: formatPct1(sys.pressure.cpu), memory: formatPct1(sys.pressure.memory), disks: formatPct1(sys.pressure.io) }) : ''}`}
+                    end={sys.oomKills ? liveT('srv.oomStops', { n: sys.oomKills }) : undefined}
                     tone={sys.oomKills ? 'warn' : 'ok'}
                   />
                 </div>
@@ -233,10 +241,18 @@ function Line({
 }
 
 const LOOK_WORDS: Record<Look, string> = {
-  processes: 'Processes',
-  ports: 'Ports',
-  services: 'Services',
-  updates: 'Updates',
+  get processes() {
+    return liveT('srv.processes');
+  },
+  get ports() {
+    return liveT('srv.ports');
+  },
+  get services() {
+    return liveT('srv.services');
+  },
+  get updates() {
+    return liveT('srv.updates');
+  },
 };
 
 function LookInside({
@@ -252,14 +268,15 @@ function LookInside({
   reason?: string | null;
   updates: ServerUpdates;
 }) {
+  const { t } = useWebI18n();
   const [look, setLook] = useState<Look | null>(null);
   const q = useHostInspect(look && allowed ? { params: { burrow, serverId, kind: look } } : null, {
     staleTime: 15_000,
   });
   return (
     <Card
-      title="Look inside"
-      meta={allowed ? undefined : (reason ?? 'Read-only checks are switched off for this server.')}
+      title={t('things.lookInside')}
+      meta={allowed ? undefined : (reason ?? t('things.readOnlyOff'))}
       link={
         allowed ? (
           <span style={{ marginLeft: 'auto', maxWidth: '100%' }}>
@@ -267,7 +284,7 @@ function LookInside({
               options={(Object.keys(LOOK_WORDS) as Look[]).map((k) => ({ value: k, label: LOOK_WORDS[k] }))}
               value={look ?? ('' as Look)}
               onChange={setLook}
-              label="Look at"
+              label={t('things.lookAt')}
               size="sm"
               variant="soft"
               className={styles.segWrap}
@@ -290,13 +307,14 @@ function LookInside({
           ) : null}
         </>
       ) : (
-        <Empty>Asking {serverId}…</Empty>
+        <Empty>{liveT('srv.askingServer', { server: serverId })}</Empty>
       )}
     </Card>
   );
 }
 
 function InspectTable({ result }: { result: HostInspectResult }) {
+  const { t } = useWebI18n();
   // Each column with the class it drops by (the first is the main one, AP-1754).
   const head = (cols: [string, string?][]) => (
     <thead>
@@ -309,13 +327,18 @@ function InspectTable({ result }: { result: HostInspectResult }) {
       </tr>
     </thead>
   );
-  const note = result.truncated ? <p className={styles.cardNote}>Only the first part is shown.</p> : null;
+  const note = result.truncated ? <p className={styles.cardNote}>{t('things.onlyFirstPart')}</p> : null;
   switch (result.kind) {
     case 'processes':
       return (
         <>
           <table className={styles.table}>
-            {head([['Process', styles.cellMain], ['User', styles.dropM], ['CPU'], ['Memory', styles.dropXs]])}
+            {head([
+              [liveT('srv.process'), styles.cellMain],
+              [liveT('srv.user'), styles.dropM],
+              ['CPU'],
+              [liveT('srv.memory'), styles.dropXs],
+            ])}
             <tbody>
               {result.items.map((p) => (
                 <tr key={p.pid}>
@@ -336,7 +359,11 @@ function InspectTable({ result }: { result: HostInspectResult }) {
     case 'ports':
       return (
         <table className={styles.table}>
-          {head([['Port'], ['Listens on', styles.dropS], ['Program', styles.cellMain]])}
+          {head([
+            [liveT('srv.port')],
+            [liveT('srv.listensOn'), styles.dropS],
+            [liveT('srv.program'), styles.cellMain],
+          ])}
           <tbody>
             {result.items.map((p) => (
               <tr key={`${p.proto}${p.address}${p.port}`}>
@@ -353,7 +380,11 @@ function InspectTable({ result }: { result: HostInspectResult }) {
     case 'services':
       return (
         <table className={styles.table}>
-          {head([['Service', styles.cellMain], ['State'], ['At boot', styles.dropS]])}
+          {head([
+            [liveT('srv.service'), styles.cellMain],
+            [liveT('srv.state')],
+            [liveT('srv.atBoot'), styles.dropS],
+          ])}
           <tbody>
             {result.items.map((s) => (
               <tr key={s.name}>
@@ -375,13 +406,17 @@ function InspectTable({ result }: { result: HostInspectResult }) {
     default:
       return result.items.length ? (
         <table className={styles.table}>
-          {head([['Package', styles.cellMain], ['Now', styles.dropM], ['New']])}
+          {head([
+            [liveT('srv.package'), styles.cellMain],
+            [liveT('srv.now'), styles.dropM],
+            [liveT('srv.new')],
+          ])}
           <tbody>
             {result.items.map((u) => (
               <tr key={u.name}>
                 <td className={styles.cellMain}>
                   <span className={styles.mono}>{u.name}</span>{' '}
-                  {u.security ? <span className={styles.gtag}>security</span> : null}
+                  {u.security ? <span className={styles.gtag}>{liveT('srv.security')}</span> : null}
                 </td>
                 <td className={cx(styles.kind, styles.dropM)}>{u.current ?? DASH}</td>
                 <td className={styles.mono} style={{ fontSize: 12.5 }}>
@@ -392,12 +427,13 @@ function InspectTable({ result }: { result: HostInspectResult }) {
           </tbody>
         </table>
       ) : (
-        <Empty>Nothing to update.</Empty>
+        <Empty>{t('things.nothingToUpdate')}</Empty>
       );
   }
 }
 
 function Capacity({ detail }: { detail: HostServerDetail }) {
+  const { t } = useWebI18n();
   const v = detail.virtualization;
   if (!v) return null;
   const a = v.allocation;
@@ -406,13 +442,13 @@ function Capacity({ detail }: { detail: HostServerDetail }) {
   const c = v.capabilities;
   return (
     <Card
-      title="Given to machines"
+      title={t('things.givenToMachines')}
       meta={
         c
           ? [
               c.cpuVirtualization.type,
-              c.iommu.enabled ? 'IOMMU on' : null,
-              c.nested.enabled ? 'nested on' : null,
+              c.iommu.enabled ? liveT('srv.iommuOn') : null,
+              c.nested.enabled ? liveT('srv.nestedOn') : null,
             ]
               .filter(Boolean)
               .join(' · ')
@@ -421,39 +457,45 @@ function Capacity({ detail }: { detail: HostServerDetail }) {
     >
       <div className={styles.facts2}>
         <div className={styles.fact}>
-          <span className={styles.lbl}>CPU</span>
+          <span className={styles.lbl}>{liveT('srv.cpu')}</span>
           <b style={{ color: hostTone(overcommitLevel(ratio)) === 'warn' ? 'var(--warn)' : undefined }}>
-            {a.vcpuAllocated} of {a.hostThreads}
+            {liveT('srv.nOfTotal', { n: a.vcpuAllocated, total: a.hostThreads })}
           </b>
-          <span>{ratio > 1 ? `${formatNum(ratio)}× its threads` : 'threads'}</span>
+          <span>
+            {ratio > 1
+              ? liveT('srv.nItsThreads', { n: formatNum(ratio, currentLocale()) })
+              : liveT('srv.threads')}
+          </span>
         </div>
         <div className={styles.fact}>
-          <span className={styles.lbl}>Memory</span>
+          <span className={styles.lbl}>{liveT('srv.memory')}</span>
           <b style={{ color: hostTone(memoryAssignedLevel(memPct)) === 'warn' ? 'var(--warn)' : undefined }}>
-            {formatNum(a.guestMemoryAssignedGb)} of {formatNum(a.hostMemoryGb)}
-            {' '}GB
+            {liveT('srv.nOfTotalGb', {
+              n: formatNum(a.guestMemoryAssignedGb, currentLocale()),
+              total: formatNum(a.hostMemoryGb, currentLocale()),
+            })}
           </b>
           <span>
             {a.guestMemoryInUseGb != null
-              ? `${formatNum(a.guestMemoryInUseGb)} GB in use`
+              ? liveT('srv.nGBInUse', { n: formatNum(a.guestMemoryInUseGb, currentLocale()) })
               : formatPct(memPct)}
           </span>
         </div>
         {a.diskIoMbs ? (
           <div className={styles.fact}>
-            <span className={styles.lbl}>Disks</span>
+            <span className={styles.lbl}>{liveT('srv.disks')}</span>
             <b>
-              {formatNum(a.diskIoMbs.total)}
+              {formatNum(a.diskIoMbs.total, currentLocale())}
               {' '}MB/s
             </b>
-            <span>by guests now</span>
+            <span>{liveT('srv.byGuestsNow')}</span>
           </div>
         ) : null}
         {a.networkMbps ? (
           <div className={styles.fact}>
-            <span className={styles.lbl}>Network</span>
+            <span className={styles.lbl}>{liveT('srv.network')}</span>
             <b>{formatNetRate(a.networkMbps.total)}</b>
-            <span>by guests now</span>
+            <span>{liveT('srv.byGuestsNow')}</span>
           </div>
         ) : null}
       </div>
@@ -466,26 +508,26 @@ function Cluster({ detail }: { detail: HostServerDetail }) {
   if (!c) return null;
   return (
     <Card
-      title={`Cluster ${c.name}`}
-      meta={c.quorate ? `${c.votes.have} of ${c.votes.expected} votes` : 'No quorum'}
+      title={liveT('srv.clusterName', { name: c.name })}
+      meta={c.quorate ? `${c.votes.have} of ${c.votes.expected} votes` : liveT('srv.noQuorum')}
     >
       <table className={styles.table}>
         <thead>
           <tr>
             <th scope="col" className={styles.cellMain}>
-              Node
+              {liveT('srv.node')}
             </th>
             <th scope="col">
-              <span className={styles.narrowSr}>State</span>
+              <span className={styles.narrowSr}>{liveT('srv.state')}</span>
             </th>
             <th scope="col" className={styles.dropS}>
-              CPU
+              {liveT('srv.cpu')}
             </th>
             <th scope="col" className={styles.dropS}>
-              Memory
+              {liveT('srv.memory')}
             </th>
             <th scope="col" className={styles.dropM}>
-              Guests
+              {liveT('srv.guests')}
             </th>
           </tr>
         </thead>
@@ -501,9 +543,9 @@ function Cluster({ detail }: { detail: HostServerDetail }) {
                   <span className={styles.mono}>{n.name}</span>
                 )}{' '}
                 {n.thisNode ? (
-                  <span className={styles.kind}>this one</span>
+                  <span className={styles.kind}>{liveT('srv.thisOne')}</span>
                 ) : n.agent === 'not_enrolled' ? (
-                  <span className={styles.kind}>not added to Whombat</span>
+                  <span className={styles.kind}>{liveT('srv.notAddedToWhombat')}</span>
                 ) : null}
               </td>
               <td>
@@ -512,7 +554,7 @@ function Cluster({ detail }: { detail: HostServerDetail }) {
               <td className={cx(styles.num, styles.dropS)}>{formatPct(n.cpuPct)}</td>
               <td className={cx(styles.num, styles.dropS)}>{formatPct(n.memPct)}</td>
               <td className={cx(styles.num, styles.dropM)}>
-                {n.vms} VMs · {n.containers} CTs
+                {liveT('srv.vmsAndCts', { vms: n.vms, cts: n.containers })}
               </td>
             </tr>
           ))}
@@ -541,8 +583,8 @@ function ProxmoxActivity({ detail, now }: { detail: HostServerDetail; now: numbe
   if (!tasks.length && !replication.length && !ceph) return null;
   return (
     <Card
-      title={replication.length || ceph ? 'Tasks and replication' : 'Tasks'}
-      meta={failed ? `${plural(failed, 'failed task')} in 48 h` : 'No failed tasks in 48 h'}
+      title={replication.length || ceph ? liveT('srv.tasksAndReplication') : liveT('srv.tasks')}
+      meta={failed ? liveTranslator().tp('srv.failedTasksIn48h', failed) : liveT('srv.noFailedTasksIn48H')}
     >
       <div className={styles.rows}>
         {ceph ? (
@@ -565,7 +607,7 @@ function ProxmoxActivity({ detail, now }: { detail: HostServerDetail; now: numbe
             <div key={t.id} className={styles.row}>
               <div className={styles.rowMain}>
                 <b>
-                  {taskWord(t.type)}
+                  {taskWord(t.type, currentLocale())}
                   {guest ? ` of ${guest}` : ''}
                 </b>
                 <small>
@@ -573,10 +615,10 @@ function ProxmoxActivity({ detail, now }: { detail: HostServerDetail; now: numbe
                     tone={t.status === 'running' ? 'mut' : t.status === 'warning' ? 'warn' : 'bad'}
                     text={
                       t.status === 'running'
-                        ? `Running since ${ago(t.started)}`
+                        ? liveT('srv.runningSinceAgo', { ago: ago(t.started) })
                         : t.status === 'warning'
-                          ? `Finished with warnings ${ago(t.ended)}`
-                          : `Failed ${ago(t.ended)}`
+                          ? liveT('srv.finishedWithWarningsAgo', { ago: ago(t.ended) })
+                          : liveT('srv.failedAgo', { ago: ago(t.ended) })
                     }
                   />
                 </small>
@@ -595,18 +637,19 @@ function ProxmoxActivity({ detail, now }: { detail: HostServerDetail; now: numbe
           return (
             <div key={r.id} className={styles.row}>
               <div className={styles.rowMain}>
-                <b>
-                  Copy of {nameOf(r.guest) ?? r.guest} to {r.target}
-                </b>
+                <b>{liveT('srv.copyOfNameTo', { name: nameOf(r.guest) ?? r.guest, target: r.target })}</b>
                 <small>
                   <StateCell
                     tone={bad ? 'warn' : 'ok'}
                     text={
                       bad
-                        ? `Failing${r.fails > 1 ? ` ${r.fails} times in a row` : ''}${r.lastSync ? `, last copied ${ago(r.lastSync)}` : ''}`
+                        ? liveT('srv.failingValueValue2', {
+                            value: r.fails > 1 ? liveT('srv.timesInARow', { n: r.fails }) : '',
+                            value2: r.lastSync ? liveT('srv.lastCopiedAgo', { ago: ago(r.lastSync) }) : '',
+                          })
                         : r.lastSync
-                          ? `Copied ${ago(r.lastSync)}`
-                          : 'Waiting for its first copy'
+                          ? liveT('srv.copiedAgo', { ago: ago(r.lastSync) })
+                          : liveT('srv.waitingForItsFirstCopy')
                     }
                   />
                 </small>
@@ -616,7 +659,7 @@ function ProxmoxActivity({ detail, now }: { detail: HostServerDetail; now: numbe
                   </small>
                 ) : null}
               </div>
-              <span className={styles.rowEnd}>replication {r.id}</span>
+              <span className={styles.rowEnd}>{liveT('srv.replicationId', { id: r.id })}</span>
             </div>
           );
         })}
@@ -909,15 +952,20 @@ function AsksFirstRow({
 
 /** The command that allows a switch the server blocks (PX-04), to copy and run there. */
 function AllowCommand({ host, command }: { host: string; command: string }) {
+  const { t } = useWebI18n();
   return (
     <div className={wc.wcCmd}>
       <div className={wc.wcCmdLine}>
         <code className={styles.code}>{command}</code>
-        <CopyButton text={command} copied="Command copied." className={`${styles.cardLink} ${wc.wcCopy}`}>
-          Copy
+        <CopyButton
+          text={command}
+          copied={t('things.commandCopied')}
+          className={`${styles.cardLink} ${wc.wcCopy}`}
+        >
+          {liveT('srv.copy')}
         </CopyButton>
       </div>
-      <p className={wc.wcCmdNote}>Run this on {host}, then come back.</p>
+      <p className={wc.wcCmdNote}>{liveT('srv.runThisOnHost', { host })}</p>
     </div>
   );
 }
@@ -939,12 +987,17 @@ function useUpdateCommand(burrow: string, install?: string | null) {
 
 /** The command to copy and run on the server, with what it does. */
 function UpdateCommandBlock({ command, note }: { command: string; note: string }) {
+  const { t } = useWebI18n();
   return (
     <div className={wc.wcCmd}>
       <div className={wc.wcCmdLine}>
         <code className={styles.code}>{command}</code>
-        <CopyButton text={command} copied="Command copied." className={`${styles.cardLink} ${wc.wcCopy}`}>
-          Copy
+        <CopyButton
+          text={command}
+          copied={t('things.commandCopied')}
+          className={`${styles.cardLink} ${wc.wcCopy}`}
+        >
+          {liveT('srv.copy')}
         </CopyButton>
       </div>
       <p className={wc.wcCmdNote}>{note}</p>
@@ -969,26 +1022,22 @@ function UpdateFirst({
   need: 'yes' | 'maybe';
   version: string | null;
 }) {
+  const { t } = useWebI18n();
   const { command, busy, get } = useUpdateCommand(burrow, install);
   return (
     <div className={styles.row}>
       <div className={styles.rowMain}>
-        <b>Update Whombat’s helper first</b>
+        <b>{t('things.updateHelperFirst')}</b>
         <small>
           {need === 'yes'
-            ? `Whombat’s helper on ${host}${version ? ` (${version})` : ''} is older than the switches below: run its install command there again first.`
-            : `If ${host} says it doesn’t know “allow”, update Whombat’s helper first: run its install command there again.`}
+            ? liveT('srv.whombatsHelperOnHostValueIs', { host, value: version ? ` (${version})` : '' })
+            : liveT('srv.ifHostSaysItDoesntKnow', { host })}
         </small>
-        {command ? (
-          <UpdateCommandBlock
-            command={command}
-            note="It updates the helper in place and keeps its settings."
-          />
-        ) : null}
+        {command ? <UpdateCommandBlock command={command} note={t('things.updatesInPlace')} /> : null}
       </div>
       {command ? null : (
         <Button size="sm" disabled={busy} onClick={get}>
-          {busy ? 'Making it…' : 'Show the install command'}
+          {busy ? liveT('srv.makingIt') : liveT('srv.showTheInstallCommand')}
         </Button>
       )}
     </div>

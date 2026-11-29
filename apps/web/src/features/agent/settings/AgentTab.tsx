@@ -6,6 +6,7 @@ import { LoadErrorNote } from '../../../app/runtime';
 import { Button } from '../../../components/Button';
 import { SkeletonRows } from '../../../components/ListState';
 import { Modal, ModalTitle } from '../../../components/Modal';
+import { useWebI18n } from '../../../i18n/provider';
 import { YourAi } from '../../ai/YourAi';
 import { CredentialSection } from '../CredentialSection';
 import styles from './AgentTab.module.css';
@@ -33,6 +34,7 @@ export function AgentProfilePart({
   label: string;
   children: (props: SettingsTabProps) => ReactNode;
 }) {
+  const { t } = useWebI18n();
   const { words } = useTheAgent(burrow);
   const { data: profile, error, refetch } = useAgent({ params: { burrow } }, { retry: false });
   const { data: bootstrap } = useBootstrap({ params: { burrow } });
@@ -77,11 +79,11 @@ export function AgentProfilePart({
           if (!open) blocker.reset?.();
         }}
       >
-        <ModalTitle className={styles.confirmTitle}>Leave without saving?</ModalTitle>
-        <p className={styles.confirmText}>Your changes to {label.toLowerCase()} aren’t saved yet.</p>
+        <ModalTitle className={styles.confirmTitle}>{t('agent.leaveTitle')}</ModalTitle>
+        <p className={styles.confirmText}>{t('agent.leaveBody', { part: label.toLowerCase() })}</p>
         <div className={styles.confirmActions}>
           <Button variant="secondary" size="xl" onClick={() => blocker.reset?.()}>
-            Stay
+            {t('agent.stay')}
           </Button>
           <Button
             variant="primary"
@@ -92,7 +94,7 @@ export function AgentProfilePart({
               blocker.proceed?.();
             }}
           >
-            Discard changes
+            {t('agent.discardChanges')}
           </Button>
         </div>
       </Modal>

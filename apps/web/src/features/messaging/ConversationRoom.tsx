@@ -17,6 +17,8 @@ import { useOptionalAppServices } from '../../app/providers';
 import { useSearchUpdate } from '../../app/routing/navigation';
 import { Button } from '../../components/Button';
 import { SkeletonRows } from '../../components/ListState';
+import { liveT } from '../../i18n/live';
+import { useWebI18n } from '../../i18n/provider';
 import { SETTLE_WORDS } from '../../i18n/shared';
 import { MessageCard } from '../cards';
 import { CardLookContext } from '../cards/cardLook';
@@ -49,7 +51,7 @@ import { useUploads } from './useUploads';
 export { clearDrafts } from './drafts';
 
 /** The pill over the newest messages when they arrive below the reader (WX-07). */
-export const NEW_MESSAGES_PILL = 'New messages ↓';
+export const newMessagesPill = () => liveT('messages.newPill');
 
 export interface ConversationRoomProps {
   burrow: string;
@@ -180,6 +182,7 @@ export function ConversationRoom({
   look = 'room',
   threaded,
 }: ConversationRoomProps) {
+  const { t } = useWebI18n();
   const conversationId = detail.conversation.id;
   const { lookup, principals, me, timeZone } = useBurrowContext(burrow);
   // Who `@Name` can mean, for its case (AP-607): the active people and the agent.
@@ -310,7 +313,7 @@ export function ConversationRoom({
       const save = saveAsPrompt.item(m);
       return [
         {
-          label: 'Make a plan',
+          label: t('messages.makePlan'),
           onSelect: () => {
             setPlanFrom({ messageId: m.id, text: m.text });
             setPlanOpen(true);
@@ -574,7 +577,7 @@ export function ConversationRoom({
       >
         {drop.dragging && (
           <div className={styles.dropZone} aria-hidden="true">
-            <p>Drop files to attach them</p>
+            <p>{t('common.dropToAttach')}</p>
           </div>
         )}
         {header}
@@ -628,7 +631,7 @@ export function ConversationRoom({
                         disabled={room.loadingOlder}
                         onClick={() => void room.loadOlder()}
                       >
-                        {room.loadingOlder ? 'Loading…' : 'Load earlier messages'}
+                        {room.loadingOlder ? t('common.loading') : t('messages.loadEarlier')}
                       </button>
                     ) : null
                   }
@@ -638,7 +641,7 @@ export function ConversationRoom({
           </div>
           {unseen && !body && (
             <button type="button" className={styles.newPill} onClick={toUnseen} data-new-messages="">
-              {NEW_MESSAGES_PILL}
+              {newMessagesPill()}
             </button>
           )}
         </div>

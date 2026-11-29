@@ -101,11 +101,6 @@ let
         stateDir = "${m}/clients";
         channelKeys = "/etc/whombat/tuf/client-channel-keys.json";
       };
-      # The licence (MG-34, NX-38): only with a pinned key set.
-      licence = lib.optionalAttrs (config.whombat.licence.keys != null) {
-        keysFile = config.whombat.licence.file;
-        stateFile = "${m}/licence.json";
-      };
     }
     // lib.optionalAttrs community {
       # The community edition (MG-136, NX-445): no control; updates are the newest release of its own TUF repository.

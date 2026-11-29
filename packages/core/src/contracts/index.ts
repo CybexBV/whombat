@@ -272,7 +272,7 @@ export const api: Api = {
     ...findMyWatchEndpoints,
     ...onePasswordEndpoints,
   },
-  // Buzz-parity workstreams (docs/implementation/buzz-parity/PLAN.md): each file is owned by one workstream.
+  // Buzz-parity workstreams (docs/archive/implementation/buzz-parity/PLAN.md): each file is owned by one workstream.
   attachments: attachmentEndpoints,
   memory: memoryEndpoints,
   /**

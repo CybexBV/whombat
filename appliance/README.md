@@ -7,7 +7,7 @@ beside it (`apps/`, `packages/` and `hosts/`). Paths below start at this folder.
 
 - `nix/`, `flake.nix`: the NixOS modules, packages, profiles and the images built from them (a dedicated machine or a
   VM, the installers, the recovery environment).
-- `manager/`: the device manager (updates, licence, backups, the runtime's admin socket); `helper/`: the restricted
+- `manager/`: the device manager (updates, backups, the runtime's admin socket); `helper/`: the restricted
   update helper that activates a verified release.
 - `console/`: the box's own screen and its setup; `provisioning/`, `recovery/`, `backup/`: first start, recovery and
   backups; `network/`, `vaultwall/`, `bluetooth/`, `voice/`, `presence/`, `support/`, `kioskudev/`: the box's other
@@ -26,11 +26,11 @@ repository's own folders, through narrow copies of them (`nix/lib/sources.nix`),
 one (nixpkgs, lanzaboote, Hermes Agent and the tools that package it). `scripts/ci/nix-eval.sh` evaluates the configuration checks without building them and
 `scripts/ci/nix-checks.sh` builds them; the VM tests are `nix build .#checks.x86_64-linux.<name>` (`vm-tests/`, KVM
 needed). Building an image or a VM test is heavy: give it a machine with room to spare. One VM test,
-`update-migration`, updates a box from an earlier release; this repository has none of its own yet, so that test is
-left out until one is named in `vm-tests/common/migration-baseline.json`.
+`update-migration`, updates a box from the earlier public release named in
+`vm-tests/common/migration-baseline.json`.
 
-There is a **community edition** (`nix/profiles/community-instance.nix`): the same image without control, relay,
-licence or remote help, with its own update repository. It has test keys only, and no public update channel exists.
+There is a **community edition** (`nix/profiles/community-instance.nix`): the same image without control, relay or
+remote help, with its own update repository. It has test keys only, and no public update channel exists.
 
 The decisions behind the code are in `docs/decisions/`, how an image is built, installed, updated and recovered in
 `docs/runbooks/`. The maintainers' own operations (shipping to their boxes, remote help, their production) and the

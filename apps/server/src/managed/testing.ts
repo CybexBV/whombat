@@ -52,10 +52,9 @@ import {
   WifiScanResponse,
 } from '@whombat/control-contracts/local';
 import type { SignedFeedbackSiteCard } from '@whombat/core';
-import { generateKeypair, hexToBytes, publicKeyOf, sha256Hex, signBytes } from '@whombat/core';
+import { generateKeypair, hexToBytes } from '@whombat/core';
 import { siteKeyFingerprint, verifySiteCard } from '@whombat/core/feedback/drop';
 import { encodeFrame, FrameDecoder, SESSION_INITIAL_STREAM_CREDIT } from '@whombat/protocol';
-import { ed25519Jwk } from '@whombat/protocol/admission';
 import {
   type ClaimConfirmTags,
   type ClaimMethod,
@@ -67,12 +66,6 @@ import {
   screenSignInPakeInitiator,
   screenSignInPakeInitiatorFinish,
 } from '@whombat/protocol/claim';
-import {
-  LICENCE_LIFETIME_S,
-  type LicenceClaims,
-  type LicenceKeySet,
-  signLicenceToken,
-} from '@whombat/protocol/licence';
 import {
   type ApplianceMessage,
   type ClientMessage,
@@ -507,17 +500,6 @@ export class FakeManager implements ManagerPort {
       throw new ManagerCallError('/v1/runtime/push', 400, 'bad_request', 'unrecognized key(s) in object');
     this.pushes.push(request);
     return { accepted: request.handles.length, invalidHandles: [], rateLimited: false };
-  }
-  /** Forced licence renewals asked for; `onRenew` answers them (default: control unreachable). */
-  renewals = 0;
-  onRenew: () => Promise<{ v: 1; renewed: boolean; error?: string }> = async () => ({
-    v: 1,
-    renewed: false,
-    error: 'unreachable',
-  });
-  async renewLicence() {
-    this.renewals++;
-    return this.onRenew();
   }
   /** What `hostMetrics` was asked; `onHostMetrics` answers (default: a manager before 0.78, 404). */
   hostMetricsRequests: z.output<typeof HostMetricsRequest>[] = [];
@@ -1263,56 +1245,6 @@ export async function pakeScreen(
   if (options.beginOnly) return { request, begin, enroll: null, signinId, tags };
   const enroll = await client.request('enroll.screen', { signinId, confirm: tags.client });
   return { request, begin, enroll, signinId, tags };
-}
-
-/* Licence tokens (MR-55) ------------------------------------------------------------------------------------------ */
-
-/** The TEST licence key behind `managed/__fixtures__/licence-keys.json` (public seed; never a real key). */
-export const TEST_LICENCE_SECRET = sha256Hex('whombat/test-licence-key/1');
-export const TEST_LICENCE_KID = 'lic-test-1';
-
-/** A licence key set for `secret` (tests make foreign ones). */
-export function testLicenceKeySet(
-  secret = TEST_LICENCE_SECRET,
-  kid = TEST_LICENCE_KID,
-  env = 'test',
-): LicenceKeySet {
-  return { v: 1, env, keys: [ed25519Jwk(kid, hexToBytes(publicKeyOf(secret)))] };
-}
-
-/** Claims control would sign for `device`: active, issued at `iat` (epoch seconds, default now), 14 days. */
-export function testLicenceClaims(
-  device: string,
-  overrides: Partial<LicenceClaims> & { iat?: number } = {},
-): LicenceClaims {
-  const iat = overrides.iat ?? Math.floor(Date.now() / 1000);
-  return {
-    iss: 'https://api.whombat.test',
-    aud: 'whombat-appliance:test',
-    sub: device,
-    org: 'org_test',
-    plan: 'team',
-    state: 'active',
-    limits: { devices: 3, connectors: null },
-    nbf: iat,
-    exp: iat + LICENCE_LIFETIME_S,
-    jti: randomBytes(18).toString('base64url'),
-    ...overrides,
-    iat,
-  };
-}
-
-/** A licence token signed with the TEST key (or `secret`/`kid`). */
-export function signTestLicence(
-  claims: LicenceClaims,
-  options: { secret?: string; kid?: string } = {},
-): string {
-  const secret = options.secret ?? TEST_LICENCE_SECRET;
-  return signLicenceToken(
-    { alg: 'EdDSA', kid: options.kid ?? TEST_LICENCE_KID, typ: 'whombat-licence+jwt' },
-    claims,
-    (message) => hexToBytes(signBytes(message, secret)),
-  );
 }
 
 /** A way into the box on its local network, for tests that make device links (`enroll.link.create`, HE-S212). */

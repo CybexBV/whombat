@@ -8,11 +8,9 @@ import {
   canUpdateContainer,
   detailGuests,
   formatAgoIso,
-  NOTIFICATION_WORDS,
   notificationTitle,
   notificationTone,
   pluginUpdates,
-  plural,
   unraidDetail,
   unraidPageUrl,
   unraidVersionView,
@@ -22,7 +20,9 @@ import { ExternalLink } from 'lucide-react';
 import { useState } from 'react';
 import { Button, ButtonLink } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
-import { currentLocale } from '../../../i18n/provider';
+import { NOTIFICATION_WORDS } from '../../../i18n/clientWords';
+import { liveT, liveTranslator } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { Card, Dot, Empty, StateCell } from '../parts';
 import { useThingSearch } from '../search';
 import styles from '../Things.module.css';
@@ -58,21 +58,25 @@ function UpdatesCard({
   access: UnraidAccess;
   onDialog: (d: UnraidDialog) => void;
 }) {
+  const { t } = useWebI18n();
   const [, set] = useThingSearch();
   const { run, busy } = useUnraidChange(burrow, detail.server.id);
-  const version = unraidVersionView(u);
+  const version = unraidVersionView(u, currentLocale());
   const updateUrl = unraidPageUrl(detail, 'Tools/Update');
   const plugins = pluginUpdates(u);
   const outdated = detailGuests(detail).filter((g) => g.platform === 'docker' && g.updateAvailable === true);
   const updatable = outdated.filter((g) => canUpdateContainer(g, true));
   return (
-    <Card title="Updates">
+    <Card title={liveT('srv.updates')}>
       <div className={styles.rows}>
         <div className={styles.row}>
           <div className={styles.rowMain}>
             <b>{version.text}</b>
             <small>
-              <StateCell tone={version.update ? 'warn' : 'ok'} text={version.update ?? 'Up to date'} />
+              <StateCell
+                tone={version.update ? 'warn' : 'ok'}
+                text={version.update ?? liveT('srv.upToDate')}
+              />
             </small>
           </div>
           {version.update && updateUrl ? (
@@ -84,21 +88,23 @@ function UpdatesCard({
                 rel="noreferrer"
                 iconEnd={<Icon icon={ExternalLink} size={13} />}
               >
-                Update in Unraid
+                {t('unraid.updateInUnraid')}
               </ButtonLink>
             </span>
           ) : null}
         </div>
         <div className={styles.row}>
           <div className={styles.rowMain}>
-            <b>Plugins</b>
+            <b>{liveT('srv.plugins')}</b>
             <small title={plugins.map((p) => p.name).join(', ')}>
               <StateCell
                 tone={plugins.length ? 'warn' : 'ok'}
                 text={
                   plugins.length
-                    ? `${plural(plugins.length, 'update')}: ${plugins.map((p) => p.name).join(', ')}`
-                    : 'Up to date'
+                    ? liveTranslator().tp('srv.updatesList', plugins.length, {
+                        names: plugins.map((p) => p.name).join(', '),
+                      })
+                    : liveT('srv.upToDate')
                 }
               />
             </small>
@@ -106,7 +112,7 @@ function UpdatesCard({
           <span className={wu.wuEnd}>
             {plugins.length && access.can ? (
               <Button size="sm" disabled={busy} onClick={() => onDialog({ kind: 'plugins', file: 'all' })}>
-                Update all
+                {t('unraid.updateAll')}
               </Button>
             ) : (
               <button
@@ -114,21 +120,23 @@ function UpdatesCard({
                 className={styles.cardLink}
                 onClick={() => set({ tab: 'plugins' }, { replace: true })}
               >
-                Open Plugins
+                {t('unraid.openPlugins')}
               </button>
             )}
           </span>
         </div>
         <div className={styles.row}>
           <div className={styles.rowMain}>
-            <b>Containers</b>
+            <b>{liveT('srv.containers')}</b>
             <small title={outdated.map((g) => g.name).join(', ')}>
               <StateCell
                 tone={outdated.length ? 'warn' : 'ok'}
                 text={
                   outdated.length
-                    ? `${plural(outdated.length, 'update')}: ${outdated.map((g) => g.name).join(', ')}`
-                    : 'Up to date'
+                    ? liveTranslator().tp('srv.updatesList', outdated.length, {
+                        names: outdated.map((g) => g.name).join(', '),
+                      })
+                    : liveT('srv.upToDate')
                 }
               />
             </small>
@@ -142,7 +150,7 @@ function UpdatesCard({
                     disabled={busy}
                     onClick={() => onDialog({ kind: 'container', guestId: updatable[0]?.id ?? '' })}
                   >
-                    Update {updatable[0].name}
+                    {liveT('srv.updateName', { name: updatable[0].name })}
                   </Button>
                 ) : null}
                 <Button
@@ -150,7 +158,7 @@ function UpdatesCard({
                   disabled={busy}
                   onClick={() => void run('containers.check', { inline: false })}
                 >
-                  Check
+                  {liveT('srv.check')}
                 </Button>
               </>
             ) : null}
@@ -160,7 +168,7 @@ function UpdatesCard({
                 className={styles.cardLink}
                 onClick={() => set({ tab: 'guests' }, { replace: true })}
               >
-                Open Guests
+                {t('unraid.openGuests')}
               </button>
             ) : null}
           </span>
@@ -181,6 +189,7 @@ function NotificationsCard({
   u: HostUnraidDetail;
   access: UnraidAccess;
 }) {
+  const { t } = useWebI18n();
   const { run, busy } = useUnraidChange(burrow, detail.server.id);
   const now = Date.parse(detail.asOf);
   const list = u.notifications;
@@ -189,12 +198,12 @@ function NotificationsCard({
   return (
     <Card
       id="wu-notifications"
-      title="From Unraid"
-      meta={list.length ? `${list.length} unread` : 'Nothing unread'}
+      title={t('unraid.fromUnraid')}
+      meta={list.length ? t('unraid.unread', { n: list.length }) : t('unraid.nothingUnread')}
       link={
         list.length && access.can ? (
           <button type="button" className={styles.cardLink} disabled={busy} onClick={() => archive()}>
-            Archive all
+            {t('unraid.archiveAll')}
           </button>
         ) : undefined
       }
@@ -218,16 +227,16 @@ function NotificationsCard({
                   size="sm"
                   disabled={busy}
                   onClick={() => archive(n.id)}
-                  aria-label={`Archive “${notificationTitle(n)}”`}
+                  aria-label={liveT('srv.archiveTitle', { title: notificationTitle(n) })}
                 >
-                  Archive
+                  {liveT('srv.archive')}
                 </Button>
               ) : null}
             </div>
           ))}
         </div>
       ) : (
-        <Empty>Unraid has nothing new to say.</Empty>
+        <Empty>{t('unraid.nothingNew')}</Empty>
       )}
     </Card>
   );

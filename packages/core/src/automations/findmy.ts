@@ -1,5 +1,5 @@
 /**
- * Arriving and leaving automations on a Find My connection (docs/implementation/macos/findmy-connection.md): what a
+ * Arriving and leaving automations on a Find My connection (docs/archive/implementation/macos/findmy-connection.md): what a
  * signed `findmy.place_changed` tells triggers, whether it fires one, and the trigger in plain words. Pure; the server,
  * the web and the phone share it.
  */

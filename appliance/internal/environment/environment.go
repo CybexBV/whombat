@@ -54,8 +54,12 @@ const (
 const (
 	SupportCAName   = "support-ca.pub"
 	ClientsKeysName = "client-channel-keys.json"
-	LicenceKeysName = "licence-keys.json"
 )
+
+// oldLicenceKeysName is a trust document older images still list: Whombat has no licence any more, so it is accepted
+// and never linked. This manager also runs as the recovery manager on those images, and refusing their environment
+// would leave the box without Link.
+const oldLicenceKeysName = "licence-keys.json"
 
 // Settings are one environment's: everything that differs between production and the development stack.
 type Settings struct {
@@ -130,7 +134,7 @@ func (s *Settings) validate() error {
 	}
 	for name, p := range s.Files {
 		switch name {
-		case SupportCAName, ClientsKeysName, LicenceKeysName:
+		case SupportCAName, ClientsKeysName, oldLicenceKeysName:
 		default:
 			return fmt.Errorf("unknown file %q", name)
 		}
@@ -303,7 +307,7 @@ func WriteRun(r *Resolved, runDir string) error {
 	if err := atomicfile.WriteFile(filepath.Join(runDir, RuntimeEnvName), []byte(RuntimeEnv(r)), 0o644); err != nil {
 		return err
 	}
-	for _, name := range []string{SupportCAName, ClientsKeysName, LicenceKeysName} {
+	for _, name := range []string{SupportCAName, ClientsKeysName} {
 		p := filepath.Join(runDir, name)
 		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
@@ -324,7 +328,7 @@ func WriteProblem(runDir string, problem error) error {
 	if err := os.MkdirAll(runDir, 0o755); err != nil {
 		return err
 	}
-	for _, name := range []string{RuntimeEnvName, SupportCAName, ClientsKeysName, LicenceKeysName} {
+	for _, name := range []string{RuntimeEnvName, SupportCAName, ClientsKeysName} {
 		if err := os.Remove(filepath.Join(runDir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}

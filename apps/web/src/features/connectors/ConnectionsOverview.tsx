@@ -13,12 +13,7 @@
 import { createLink, Link } from '@tanstack/react-router';
 import { isBrandMark, WORDMARKS } from '@whombat/brand';
 import { BrandMark } from '@whombat/brand/react';
-import {
-  type ConnectionWords,
-  SETTINGS_CONNECTIONS_TEXT,
-  sameNameKeys,
-  settingsConnectionGroups,
-} from '@whombat/client/connections';
+import { type ConnectionWords, sameNameKeys, settingsConnectionGroups } from '@whombat/client/connections';
 import { useSessionProtocol } from '@whombat/client/react';
 import { thingHref } from '@whombat/core';
 import {
@@ -43,7 +38,9 @@ import { Input } from '../../components/Input';
 import { SectionLabel } from '../../components/SectionLabel';
 import { StatusDot } from '../../components/StatusDot';
 import { Tag } from '../../components/Tag';
-import { currentLocale } from '../../i18n/provider';
+import { SETTINGS_CONNECTIONS_TEXT } from '../../i18n/clientWords';
+import { liveT } from '../../i18n/live';
+import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import { AppLink } from '../files/AppLink';
 import { GitHubMark } from '../settings/GitHubMark';
@@ -66,10 +63,19 @@ export function providerSearch(page: string) {
 
 /** GitHub and Website feedback: burrow connections, beside the connector providers (SS-05). */
 export const CONNECTION_PAGES: Record<'github' | 'feedback', { name: string; description: string }> = {
-  github: { name: 'GitHub', description: 'Repositories, branches and pull requests for your agent.' },
+  github: {
+    name: 'GitHub',
+    get description() {
+      return liveT('connections.githubDescription');
+    },
+  },
   feedback: {
-    name: 'Website feedback',
-    description: 'A feedback button on your website; reports come to Feedback.',
+    get name() {
+      return liveT('connections.feedbackName');
+    },
+    get description() {
+      return liveT('connections.feedbackDescription');
+    },
   },
 };
 
@@ -155,12 +161,12 @@ export function availableState(
   status: ConnectorsStatus,
 ): { note: string | null; action: string } {
   if (status.mode === 'off' && provider === 'google')
-    return { note: 'Connecting accounts is turned off on this Whombat.', action: 'View' };
+    return { note: liveT('connections.accountsOff'), action: 'View' };
   // Google's app decides whether you can connect (CN-02); you set it up (CT-1553).
   if (provider === 'google' && !googleConnectable(status))
-    return { note: 'Set it up once, then you can connect.', action: 'Set up' };
+    return { note: liveT('connections.setUpOnce'), action: 'Set up' };
   if (provider === 'microsoft' && !status.microsoft?.app.configured)
-    return { note: 'Set up a Microsoft Entra application to connect.', action: 'Set up' };
+    return { note: liveT('connections.setUpEntra'), action: 'Set up' };
   return { note: null, action: 'Connect' };
 }
 
@@ -178,6 +184,8 @@ export interface ConnectionEntry {
     meta: string;
     ok: boolean;
     state: string;
+    /** Its sign-in ran out: the row's fix is to sign in again. */
+    signInAgain?: boolean;
     thing?: string | null;
   } | null;
   /** Not connected: the tile's button and the line under it. */
@@ -233,6 +241,8 @@ export interface HaveRow {
   reason: string | null;
   tone: StateTone;
   state: string;
+  /** Its sign-in ran out: the row's button signs in again. */
+  signInAgain: boolean;
   /** Another row shows the same name and place: “Same name as another connection. …”; else null. */
   note: string | null;
 }
@@ -266,6 +276,7 @@ export function haveRows(
       reason: conn.ok ? null : conn.meta,
       tone: conn.ok ? 'ok' : 'warn',
       state: conn.state,
+      signInAgain: conn.signInAgain ?? false,
       note: null,
     });
   }
@@ -282,15 +293,25 @@ export function haveRows(
       reason: row.reason,
       tone: row.tone,
       state: row.state,
+      signInAgain: row.signInAgain,
       note: null,
     });
   const same = sameNameKeys(rows);
   return rows.map((r) => (same.has(r.key) ? { ...r, note: SETTINGS_CONNECTIONS_TEXT.sameName } : r));
 }
 
-/** A NEEDS YOU row's button: “Connect again” for a sign-in that ran out, “Open” for the rest (AP-1159). */
-export function needsAction(state: string): string {
-  return state === 'Needs you to sign in again' ? 'Sign in again' : 'Open';
+/** A NEEDS YOU row's button: “Sign in again” for a sign-in that ran out, “Open” for the rest (AP-1159). */
+export function needsAction(signInAgain: boolean): string {
+  return signInAgain ? liveT('connections.signInAgain') : liveT('sidebar.open');
+}
+
+/** A tile's button in the page's language; `action` names it (“Set up”), or is already words (Find My's). */
+function tileAction(action: string): string {
+  if (action === 'Connect') return liveT('connections.tileConnect');
+  if (action === 'View') return liveT('connections.tileView');
+  if (action === 'Open') return liveT('sidebar.open');
+  if (action === 'Set up') return liveT('connections.setUp');
+  return action;
 }
 
 /** Every tile of Add a connection, builtin or not, in one shape. */
@@ -321,6 +342,7 @@ export function ConnectionsOverview({
   /** Add a connection at On your network (`&found=1`, AP-3801): the chip picked, the search box not focused. */
   found?: boolean;
 }) {
+  const { t } = useWebI18n();
   // What the overview says first (AP-1158), the assistant by its name in the assistant shell (AP-1802).
   const words = useConnectionWords(burrow);
   const home = useConnectionsBack();
@@ -361,7 +383,7 @@ export function ConnectionsOverview({
           {home.label}
         </Link>
         <div className={c.addHead}>
-          <h2 className={c.providerTitle}>Add a connection</h2>
+          <h2 className={c.providerTitle}>{t('connections.addTitle')}</h2>
           <span className={c.meta}>{words.addHint}</span>
         </div>
         <AddConnection
@@ -384,12 +406,12 @@ export function ConnectionsOverview({
           </SectionLabel>
           <div className={cx(settings.card, c.nothingYet)}>
             <DustyMoment pose="toolbox" size={120} />
-            <p className={settings.empty}>Nothing connected yet.</p>
+            <p className={settings.empty}>{t('connections.nothingYet')}</p>
           </div>
         </section>
         <section className={settings.section} aria-labelledby="connections-available">
           <SectionLabel as="h2" id="connections-available">
-            ADD A CONNECTION
+            {t('connections.addKicker')}
           </SectionLabel>
           <AddConnection burrow={burrow} tiles={tiles} canScan={canScan} />
         </section>
@@ -409,13 +431,14 @@ export function ConnectionsOverview({
           search={ADD_CONNECTION_LINK.search as never}
           iconStart={<Icon icon={Plus} size={16} />}
         >
-          Add a connection
+          {t('connections.addTitle')}
         </RouterButtonLink>
       </div>
       {needs.length > 0 && (
         <section className={settings.section} aria-labelledby="connections-needs">
           <SectionLabel as="h2" id="connections-needs">
-            NEEDS YOU<span aria-hidden="true"> · {needs.length}</span>
+            {t('connections.needsYou')}
+            <span aria-hidden="true"> · {needs.length}</span>
           </SectionLabel>
           <div className={`${settings.card} ${c.needsCard}`}>
             <ul className={c.connectedList}>
@@ -520,10 +543,10 @@ function HaveRowLink({ row, linkProps }: { row: HaveRow; linkProps: (href: strin
 
 /** A connection that needs you: its state, why, and the fix as the row's button (AP-1159). The whole row is one link. */
 function NeedsRow({ row, linkProps }: { row: HaveRow; linkProps: (href: string) => ThingLinkProps }) {
-  const action = needsAction(row.state);
+  const action = needsAction(row.signInAgain);
   return (
     <li>
-      <RowLink row={row} className={c.needsRow} settings={action === 'Sign in again'} linkProps={linkProps}>
+      <RowLink row={row} className={c.needsRow} settings={row.signInAgain} linkProps={linkProps}>
         <ProviderLogo provider={row.page} />
         <span className={c.main}>
           <span className={c.nameLine}>
@@ -537,7 +560,7 @@ function NeedsRow({ row, linkProps }: { row: HaveRow; linkProps: (href: string) 
           {row.reason && <span className={c.needsMeta}>{row.reason}</span>}
           {row.note && <span className={c.needsMeta}>{row.note}</span>}
         </span>
-        <span className={c.needsAction} data-primary={action === 'Sign in again' ? '' : undefined}>
+        <span className={c.needsAction} data-primary={row.signInAgain ? '' : undefined}>
           {action}
         </span>
       </RowLink>
@@ -595,6 +618,7 @@ function AddConnection({
   autoFocus?: boolean;
   initial?: Show;
 }) {
+  const { t } = useWebI18n();
   const CATALOG_CATEGORY_LABELS = useLocaleWords(catalogCategoryLabels);
   const [query, setQuery] = useState('');
   const [show, setShow] = useState<Show>(initial);
@@ -614,7 +638,7 @@ function AddConnection({
   return (
     <div className={c.add}>
       <label className={c.addSearch} htmlFor={searchId}>
-        <span className={c.srOnly}>Search connections</span>
+        <span className={c.srOnly}>{t('connections.search')}</span>
         <Icon icon={Search} size={16} className={c.addSearchIcon} />
         <Input
           id={searchId}
@@ -640,7 +664,7 @@ function AddConnection({
             count={networkCount > 0 ? networkCount : undefined}
             onClick={() => setShow('network')}
           >
-            On your network
+            {t('connections.onYourNetwork')}
           </Chip>
         )}
         {categories.map((category) => (
@@ -703,6 +727,7 @@ function NotListed({ custom }: { custom: readonly Tile[] }) {
  * it needs setting up first — its line, and a note where it can't be connected yet. Its name says what pressing does.
  */
 function PickTile({ tile }: { tile: Tile }) {
+  const { t } = useWebI18n();
   const { action, note, name } = tile;
   return (
     <li>
@@ -713,7 +738,7 @@ function PickTile({ tile }: { tile: Tile }) {
           : { to: '/settings' as const, search: tile.search })}
         className={c.pickTile}
         data-provider={tile.catalogId}
-        aria-label={`${action} ${name}`}
+        aria-label={t('connections.tileLabel', { action: tileAction(action), name })}
       >
         <ProviderLogo provider={tile.catalogId} size={32} />
         <span className={c.pickText}>
@@ -721,10 +746,10 @@ function PickTile({ tile }: { tile: Tile }) {
             <span className={c.pickTitle}>{name}</span>
             {tile.connected ? (
               <Tag tone="ok" className={c.pickTag}>
-                Connected
+                {t('connections.connected')}
               </Tag>
             ) : action === 'Set up' ? (
-              <Tag className={c.pickTag}>Set up</Tag>
+              <Tag className={c.pickTag}>{t('connections.setUp')}</Tag>
             ) : null}
           </span>
           <span className={c.pickLine} title={tile.description}>

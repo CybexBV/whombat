@@ -34,6 +34,7 @@ import { createAskApproval } from '../approvals/create';
 import { appendSignedEvent, lockBurrow, toAuditEvent } from '../audit/events';
 import type { Tx } from '../db/client';
 import { approvals, burrows, outbox, principals } from '../db/schema/index';
+import { dbWrite } from '../db/writes';
 import { forbidden, notFound, validationError } from '../lib/errors';
 import { iso } from '../lib/time';
 import { type ActorInfo, engineActor, loadGrants, loadPrincipalRow, toActor } from '../read/principals';
@@ -222,9 +223,6 @@ export class Pipeline {
     const parsed = def.schema.safeParse(input);
     if (!parsed.success) throw validationError(parsed.error);
     const parsedData = parsed.data as z.output<S>;
-    // A new agent turn on a lapsed appliance is refused up front; an approved action continues (LC-10).
-    if (def.licence === 'agentTurn' && !options.approvalId) this.services.licence.assertNotLapsed();
-
     // A session command's write begins: whatever it reads afterwards isn't a read-back yet (command-safety CS-12).
     const scope = currentCommandScope();
     scope?.beforeWrite?.();
@@ -346,12 +344,9 @@ export class Pipeline {
     let session: Session | undefined;
     // A session command (managed mode, MA-09): its receipt is accepted in this same transaction.
     const scope = currentCommandScope();
-    // A backup checkpoint's write barrier (MR-15, drain scope `writes`): new writes wait; ones in flight finish.
-    const gate = this.services.maintenance;
-    await gate.writeBarrier();
-    gate.activeWrites += 1;
-    const { result, frames } = await this.services.db
-      .transaction((tx) =>
+    // A backup checkpoint's write barrier (drain scope `writes`): new writes wait; ones in flight finish.
+    const { result, frames } = await dbWrite(this.services.db, (w) =>
+      w.transaction((tx) =>
         underBurrowLock(async () => {
           // No write waits for the lock, or runs a statement, for ever: past the limit it fails and says so.
           await tx.execute(
@@ -366,10 +361,8 @@ export class Pipeline {
           if (scope) await scope.beforeCommit(tx);
           return { result: value, frames: flushed };
         }),
-      )
-      .finally(() => {
-        gate.activeWrites -= 1;
-      });
+      ),
+    );
     scope?.afterCommit();
     const s = session as unknown as Session;
     await this.afterCommit(frames, s.hooks, s.backgroundHooks);
@@ -415,7 +408,9 @@ export class Pipeline {
    */
   async drainOutbox(): Promise<{ deleted: number }> {
     const cutoff = new Date(this.services.clock().getTime() - OUTBOX_KEEP_MS);
-    const deleted = await this.services.db.delete(outbox).where(lt(outbox.createdAt, cutoff));
+    const deleted = await dbWrite(this.services.db, (w) =>
+      w.delete(outbox).where(lt(outbox.createdAt, cutoff)),
+    );
     return { deleted: deleted.count };
   }
 }

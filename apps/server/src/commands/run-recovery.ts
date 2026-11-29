@@ -157,7 +157,6 @@ export const stallRun = defineCommand({
     if (!row || row.burrowId !== ctx.burrow.id || row.agentId !== ctx.actor.id || row.status !== 'live')
       return { action: 'none' };
     if (row.attention) return { action: 'none' };
-    if (ctx.services.licence.lapsed) return { action: 'none' };
     const [turn] = await tx
       .select()
       .from(dispatches)
@@ -292,8 +291,6 @@ export async function reopenRun(ctx: ApplyContext, row: RunRow): Promise<void> {
  */
 export const retryRun = defineCommand({
   name: 'retry_run',
-  // A new agent turn: the run retry of LC-10.
-  licence: 'agentTurn',
   schema: z.object({ number: z.coerce.number().int().positive() }),
   async apply(tx, ctx, input) {
     if (ctx.actor.kind !== 'person') throw forbidden('Only a person can try a run again.');

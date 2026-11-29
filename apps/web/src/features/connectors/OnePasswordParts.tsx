@@ -6,21 +6,17 @@
  * Sync now. It reads what the last pass stored (`connections.onePassword`), and reads again every few seconds while a
  * pass runs. Not in the mocks: the connection page's blocks, rows and footer (ConnectionPage, GatewayParts).
  */
-import {
-  ONEPASSWORD_APP_TEXT,
-  onePasswordAnsweredText,
-  onePasswordPage,
-  onePasswordSetChanged,
-} from '@whombat/client';
+import { onePasswordAnsweredText, onePasswordPage, onePasswordSetChanged } from '@whombat/client';
 import { useOnePassword, useOnePasswordWrite } from '@whombat/client/react';
 import { api } from '@whombat/core/contracts';
 import type { ConnectionView } from '@whombat/core/domain';
-import { ONEPASSWORD_WORDS, type OnePasswordRemovalAnswer } from '@whombat/core/vault';
+import type { OnePasswordRemovalAnswer } from '@whombat/core/vault';
 import { useState } from 'react';
 import { Button } from '../../components/Button';
 import { ErrorNote, SkeletonRows } from '../../components/ListState';
 import { SectionLabel } from '../../components/SectionLabel';
 import { useToast } from '../../components/Toast';
+import { ONEPASSWORD_APP_TEXT, ONEPASSWORD_WORDS } from '../../i18n/clientWords';
 import styles from '../settings/SettingsScreen.module.css';
 import c from './Connectors.module.css';
 import { connectProblem } from './catalog';

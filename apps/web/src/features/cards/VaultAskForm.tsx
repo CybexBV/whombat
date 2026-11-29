@@ -1,6 +1,5 @@
 import {
   VAULT_ASK_FIRST_WAY,
-  VAULT_ASK_KEY_IN,
   vaultAskKept,
   vaultAskProblems,
   vaultAskShownFields,
@@ -15,6 +14,8 @@ import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Input } from '../../components/Input';
+import { VAULT_ASK_KEY_IN } from '../../i18n/clientWords';
+import { useWebI18n } from '../../i18n/provider';
 import c from '../connectors/Connectors.module.css';
 import guide from './GuideCard.module.css';
 import type { GuideFormProblem } from './GuideForm';
@@ -188,9 +189,10 @@ function WayChoice({
   disabled: boolean;
   onWay: (way: GuideVaultServerWay) => void;
 }) {
+  const { t } = useWebI18n();
   return (
     <fieldset className={guide.ways} disabled={disabled}>
-      <legend className={c.srOnly}>How to sign in</legend>
+      <legend className={c.srOnly}>{t('cards.howToSignIn')}</legend>
       {vaultAskWays(assistant).map((w) => {
         const selected = w.id === way;
         return (

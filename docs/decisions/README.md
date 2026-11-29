@@ -1,8 +1,8 @@
 # Decision files
 
-One file per workstream: the decisions taken while building it, each with its reason. `DECISIONS.md` lists what is
-in force across the project; `ARCHITECTURE.md` describes the system as it is. Read a file here when you need the
-reasoning behind a part of the code, or when a code comment points to it.
+One file per workstream: the decisions taken while building it, each with its reason. `DECISIONS.md` lists what is in
+force across the project; `ARCHITECTURE.md` and its pages in `docs/architecture/` describe the system as it is. Read a
+file here when you need the reasoning behind a part of the code, or when a code comment points to it.
 
 A row marked **Superseded** no longer holds (the marker says what replaced it and, when part of it holds, what).
 Files marked *in part* below were written for a Whombat that has since changed (several agents or people, the
@@ -169,8 +169,6 @@ How the split was made: `docs.md`.
   exact later time before equal answers; an answer that may have gone through; the Inbox's one way forward and read states.
 - `ui-refresh-status.md`, `ui-refresh-inbox.md`, `ui-refresh-chat.md` — the 2026-11-04 UI refresh from the design council: the status scale and its marks, the Settings row, the phone bar and drawer, Overview's pills and connection words (its cards are `overview-one-page.md`'s); Inbox rows, Settle's Undo, the Settled bar and approval cards; Chat's waiting chip, reply rows, thread header, the one composer and a service page's head.
 - `overview-server-connection-final.md` — the final Overview, server page and connection page: the broken thing first, the same words on Overview and a server's page, each reading's own time, read states, heads-ups folded (*in part*).
-- `overview-one-page.md` — Overview on one page: Servers, Connections and Pinned as sections with jump links; servers one list with the same columns (a card each on a narrow page and in the phone app), connections small tiles, Add in their headings.
-- `overview-arranged.md` — the Overview arranged by the person: one layout per Whombat, Arrange as a mode with a gear on each tile (what it shows, its time span, its size, its place, Remove), the summary card with four chosen figures, Today, tiles read as the desk's widgets.
 - `../app/decisions/phone-refresh-asks.md`, `../app/decisions/phone-refresh-status.md` — the 2026-11-05 phone refresh from the phone-app design council: approvals, screen readers, Inbox and Chat; status, Overview, headers, back and service page heads.
 - `handle-it.md` — the assistant looks into every line of a thing, offers one plan with Go ahead, and asks in plain words.
 - `app-updates.md` — Docker Compose app updates with automatic rollback, asked through the approval card, and the care
@@ -303,6 +301,8 @@ How the split was made: `docs.md`.
 - `assistant-guides.md` — guided setup with cards in the Chat (*in part*).
 - `assistant-settings.md` — the assistant finds, reads and changes every setting for the person: the settings map, four tools, the `settings.change` key, the `whombat:settings` skill.
 - `brief-removed.md` — there is no morning or evening brief: what went with it and what stays for old data.
+- `tidy-dead-code.md` — dead code tidied: unused tables wait for one contract migration, public CI skips the hosts
+  service's own web UI, `WHOMBAT_EDITION` stays as the development stand-in.
 - `first-day.md` — from the claim to a useful assistant: Connect your AI as a claim step (web and phone), the welcome built
   from what the network scan found, backups proposed from what is there, first screens with one step.
 - `less-is-more.md` — the hosts service's OOM alert, narrow charts (*in part*).
@@ -322,6 +322,7 @@ How the split was made: `docs.md`.
 - `preview-security.md` — preview resource isolation, offline Mermaid and box browser credential removal.
 - `security-fixes.md` — design choices from the September security review (*in part*).
 - `refactor-runtime-boundaries.md` — atomic dispatch, durable GitHub merges, shared recovery, catalog modules, handler contexts and runtime browser tests.
+- `tidy-writes.md` — what a backup's write barrier protects; every write outside the commit pipeline waits at it (`dbWrite`), and a test refuses new direct ones.
 - `server-efficiency.md` — read indexes, background hooks, the runner’s long poll, housekeeping jobs and their deadlines.
 - `reliability-audit.md` — stream ownership and cancellation, session failure isolation, event delivery recovery.
 - `stack-optimization.md` — bounded/grouped reads and replay, automation hydration, transfer cancellation, shared activity redaction, desk identities, client pages and terminal styles, frame/console buffering, CIDR parsing, event queues, cron and Markdown; the web page's boot preloads and calmer renders, once-per-request Home/desk/MCP/poller reads, command launch and production lookups, shared web/phone and contract logic, local test caching and ordering.
@@ -383,14 +384,18 @@ whombat-app's and whombat-contracts' own decision files, from before they moved 
 - `ci-selection.md` — PR unit-test dependency selection, exact base validation and conservative full-suite fallbacks.
 - `runtime-ci.md` — the runtime check's CLI and Hermes plugin phases, deleted review-shot specs, pinned-CLI test isolation, node on a development host's commands PATH.
 - `polish-ci.md`, `post-merge-regressions.md` — flaky tests and regressions traced to their cause.
+- `tidy-ci.md` — the tidy-up of 2026-11-29: `pnpm check` on a laptop, which pull requests run which public CI jobs, the server's Postgres tests in public CI, the box journeys in the app job, the update-after-migration VM test's baseline, tests that pass only on their retry.
 - `ci-app-journeys.md` — the `app` job's browser journeys: a bundled build instead of the dev server, own output folders, the real chat smoke test.
 - `public-copy.md` — working in public: the public root commit, what is public and what lives in whombat-ops, the guard list, public CI, pull requests, commit identity.
 - `refactor-runtime-docs.md` — runtime documentation after the repository split (*in part*).
 - `one-repo.md` — whombat-app and whombat-contracts merged into this repository: layout, versions, releases, CI; and
   the appliance and the hosts service as the folders `appliance/` and `hosts/`: copies, the sync, the checks.
-- `build-deployment-speed.md` — DEV delivery: one runtime build, shared source preparation, parallel page builds and comparable timings.
+- `build-deployment-speed.md` — one runtime build, shared source preparation, parallel page builds and comparable timings (*in part*: DEV is gone).
 - `licence-notices.md` — `THIRD_PARTY_NOTICES.md`: what the generator must describe, what isn't open source, the check.
-- `docs.md` — how ARCHITECTURE.md, DECISIONS.md and this folder are kept.
+- `docs.md` — how ARCHITECTURE.md and its pages, DECISIONS.md (one short row each), this folder, the archives and
+  `docs/START-HERE.md` are kept.
 - `public-readme.md` — the README as the public front door, its pictures from the demo world (`pnpm readme:shots`), the developer guide in `docs/development.md`.
 - `decision-ids.md` — one file defines each decision id, ids cited in code are in the docs, a shrinking list of exceptions.
+- `tidy-split.md` — the four giant files split by their sections (trust, the secure session, the update engine, the
+  hosts types), and big code files that may only shrink (`pnpm file-sizes`).
 - `automations-final.md` — the final Automations list: compact one-link rows, run results in words, its loading, empty and failed states.

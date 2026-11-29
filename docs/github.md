@@ -3,7 +3,7 @@
 Whombat's GitHub is **your own GitHub sign-in**. There is no GitHub App, no webhook and nothing to register on GitHub:
 the server calls GitHub's REST API with your token, and a poller reads your repositories. Development, tests and the
 demo run against **FakeGitHub**, an in-memory GitHub that answers the same calls; nothing below is needed for them. How
-it is built: `ARCHITECTURE.md`, “GitHub”; decisions: `docs/decisions/github-gh.md`, `polling.md`, `agent-gh.md`,
+it is built: `docs/architecture/software-work.md`, “GitHub”; decisions: `docs/decisions/github-gh.md`, `polling.md`, `agent-gh.md`,
 `agent-repos.md` and `merge-own-account.md`.
 
 ## Setting it up

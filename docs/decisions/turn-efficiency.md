@@ -1,6 +1,6 @@
 # Agent-turn efficiency (TE-01…TE-12)
 
-Stream SR of the 2026-10-07 improvement review (`docs/implementation/improvement-review/assignment.md` §4.3, report A1
+Stream SR of the 2026-10-07 improvement review (`docs/archive/implementation/improvement-review/assignment.md` §4.3, report A1
 items 1–6 and 9–12). John: “Implement this fully so everything you recommend.” The lever left after PE/AE is how often
 a turn is cold (a fresh provider session re-sends everything; Codex caches nothing across threads), then what people
 wait on while a turn sets up. Item ids are the decision ids; further decisions continue after TE-12. Token counts are

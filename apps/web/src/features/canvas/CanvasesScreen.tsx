@@ -22,7 +22,7 @@ export interface CanvasesScreenProps {
  * and a time attached to them".
  */
 export function CanvasesScreen({ burrow }: CanvasesScreenProps) {
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   const { data, error, refetch } = useCanvases({ params: { burrow } });
   const burrowQuery = useBurrow({ params: { burrow } });
   const { byId: principals } = usePrincipals(burrow);
@@ -36,10 +36,7 @@ export function CanvasesScreen({ burrow }: CanvasesScreenProps) {
     return (
       <div className={styles.screen} data-screen="canvases">
         <div className={styles.page}>
-          <ErrorNote
-            message="Couldn’t load canvases. Try again in a moment."
-            onRetry={() => void refetch()}
-          />
+          <ErrorNote message={t('canvas.listFailed')} onRetry={() => void refetch()} />
         </div>
       </div>
     );
@@ -66,7 +63,7 @@ export function CanvasesScreen({ burrow }: CanvasesScreenProps) {
             </p>
           </div>
           <Button variant="primary" size="xl" onClick={() => setCreating(true)}>
-            New canvas
+            {t('canvas.new')}
           </Button>
         </div>
         <NewCanvasDialog
@@ -75,7 +72,7 @@ export function CanvasesScreen({ burrow }: CanvasesScreenProps) {
           onOpenChange={setCreating}
           onCreated={(canvas) => void navigate({ to: '/canvases/$slug', params: { slug: canvas.slug } })}
         />
-        {data.canvases.length === 0 && <EmptyNote>No canvases yet. Start one with “New canvas”.</EmptyNote>}
+        {data.canvases.length === 0 && <EmptyNote>{t('canvas.none')}</EmptyNote>}
         <div className={styles.list}>
           {data.canvases.map((canvas) => {
             const authorIds = [canvas.provenance.createdById, ...canvas.provenance.editorIds];

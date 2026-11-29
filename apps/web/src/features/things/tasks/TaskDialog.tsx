@@ -12,11 +12,9 @@ import {
   hostErrorInfo,
   packageOpOf,
   packageTaskOutcomeText,
-  TASK_STATUS_WORDS,
   taskSeconds,
   taskStatusTone,
   taskTypeText,
-  UPDATES_WORDS,
 } from '@whombat/client/hosts';
 import { useWhombat } from '@whombat/client/react';
 import { api } from '@whombat/core/contracts';
@@ -26,7 +24,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
 import { Modal, ModalDescription, ModalTitle } from '../../../components/Modal';
-import { currentLocale } from '../../../i18n/provider';
+import { TASK_STATUS_WORDS, UPDATES_WORDS } from '../../../i18n/clientWords';
+import { liveT } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { useManage } from '../manage/useManage';
 import { Dot } from '../parts';
 import styles from '../Things.module.css';
@@ -45,6 +45,7 @@ export function TaskDialog({
   /** The task ended while the dialog watched it. */
   onEnded?: (taskId: string, outcome: TaskOutcome) => void;
 }) {
+  const { t } = useWebI18n();
   const { client } = useWhombat();
   const { send, busy } = useManage(task.burrow, task.serverId);
   const [status, setStatus] = useState<HostTask | null>(null);
@@ -71,7 +72,7 @@ export function TaskDialog({
         });
         if (!live) return;
         if (res.status !== 'ok')
-          throw new Error(commitOutcomeText(res, currentLocale()) ?? 'That didn’t work.');
+          throw new Error(commitOutcomeText(res, currentLocale()) ?? liveT('srv.thatDidntWork'));
         const s = res.data;
         const add = s.log ?? [];
         if (add.length) setLines((l) => [...l, ...add]);
@@ -108,14 +109,14 @@ export function TaskDialog({
   const running = status?.status === 'running';
   // Install can't be stopped once it started (SWU-04): the task says so.
   const stoppable = running && status?.cancellable !== false;
-  const title = task.what || (status ? taskTypeText(status.type) : 'Task');
+  const title = task.what || (status ? taskTypeText(status.type, currentLocale()) : liveT('srv.task'));
   // A package task's result in words (SWU-10): what it installed and kept back, or why it couldn't start.
   const pkgOp = packageOpOf(task.op);
   const pkgResult =
     pkgOp && status && !running
       ? status.code === 'busy'
         ? UPDATES_WORDS.busy(task.serverId)
-        : packageTaskOutcomeText(pkgOp, status.packages, task.serverId)
+        : packageTaskOutcomeText(pkgOp, status.packages, task.serverId, currentLocale())
       : null;
   const started = status ? Date.parse(status.started) : Number.NaN;
   const meta = [
@@ -136,7 +137,7 @@ export function TaskDialog({
           <p className={styles.error} role="alert">
             {hostErrorInfo(error, currentLocale()).message}{' '}
             <button type="button" className={styles.cardLink} onClick={() => setAttempt((n) => n + 1)}>
-              Try again
+              {t('common.tryAgain')}
             </button>
           </p>
         ) : (
@@ -161,7 +162,7 @@ export function TaskDialog({
               aria-live="off"
               // biome-ignore lint/a11y/noNoninteractiveTabindex: the log scrolls; keyboard users need to reach it
               tabIndex={0}
-              aria-label="Task log"
+              aria-label={t('things.taskLog')}
               onScroll={(e) => {
                 const el = e.currentTarget;
                 stick.current = el.scrollTop + el.clientHeight >= el.scrollHeight - 8;
@@ -171,7 +172,7 @@ export function TaskDialog({
             </pre>
           ) : (
             <p className={styles.dialogBody}>
-              {running ? 'Waiting for the first line of its log…' : 'This task wrote no log.'}
+              {running ? liveT('srv.waitingForTheFirstLineOf') : liveT('srv.thisTaskWroteNoLog')}
             </p>
           )}
         </>
@@ -199,11 +200,11 @@ export function TaskDialog({
               })()
             }
           >
-            {stopping ? 'Stopping…' : 'Stop the task'}
+            {stopping ? liveT('srv.stopping') : liveT('srv.stopTheTask')}
           </Button>
         ) : null}
         <Button variant="primary" onClick={onClose}>
-          Close
+          {liveT('srv.close')}
         </Button>
       </div>
     </Modal>

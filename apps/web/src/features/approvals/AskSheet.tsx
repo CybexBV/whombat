@@ -1,9 +1,8 @@
 import {
   ASKING_CARD,
-  AUTOMATION_ASKING,
   type AutomationAsker,
+  automationAskerWords,
   nextAt,
-  TEAM_REPORT_WORDS,
   teamReportDraftOf,
   teamReportDraftPath,
 } from '@whombat/client';
@@ -26,7 +25,8 @@ import { DustyCard } from '../../components/DustyCard';
 import { Icon } from '../../components/Icon';
 import { Skeleton } from '../../components/ListState';
 import { ModalClose, ModalTitle } from '../../components/Modal';
-import { currentLocale } from '../../i18n/provider';
+import { TEAM_REPORT_WORDS } from '../../i18n/clientWords';
+import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import { AutomationAvatar } from '../messaging/PrincipalAvatar';
 import { AskCard } from './AskCard';
@@ -36,11 +36,17 @@ import { useAskToCheck, useUnknownAnswer } from './unknownAnswer';
 
 /** The approval's dialog head: “Approval details” and Close. */
 function SheetHead() {
+  const { t } = useWebI18n();
   return (
     <header className={styles.head}>
-      <ModalTitle className={styles.title}>Approval details</ModalTitle>
+      <ModalTitle className={styles.title}>{t('approvals.detailsTitle')}</ModalTitle>
       <ModalClose asChild>
-        <Button variant="secondary" size="md" className={styles.close} aria-label="Close approval details">
+        <Button
+          variant="secondary"
+          size="md"
+          className={styles.close}
+          aria-label={t('approvals.closeDetails')}
+        >
           <Icon icon={X} size={16} />
         </Button>
       </ModalClose>
@@ -88,7 +94,7 @@ export function AskSheet({
   const tonight = draftId ? null : nextAt(Date.now(), timeZone, quiet.start);
   const pending = approval.state === 'pending';
   const card = approvalCardFacts(approval, view, { timeZone, tonight });
-  const facts = asker && pending ? { ...card, status: AUTOMATION_ASKING } : card;
+  const facts = asker && pending ? { ...card, status: automationAskerWords(currentLocale()).asking } : card;
   const answer = approvalAnswer(approval, { names, now: Date.now(), timeZone });
   const mayHaveGoneThrough = useUnknownAnswer(burrow, approval.number);
   const check = useAskToCheck(burrow, view.title);

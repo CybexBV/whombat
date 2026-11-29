@@ -43,12 +43,46 @@ describe('which app build a device runs', () => {
       )[0];
     expect((await build())?.appBuild).toBeNull();
     await hello({ platform: 'android', buildNumber: 393010, build: 'android 3.93.1 (393010)' }, mara);
+    await m.runtime.trust.seenWritten();
     expect(await build()).toMatchObject({
       appBuild: 'android 3.93.1 (393010)',
       lastSeenAt: expect.any(Date),
     });
     await hello({ platform: 'android', buildNumber: 393020, build: 'android 3.93.2 (393020)' }, mara);
+    await m.runtime.trust.seenWritten();
     expect((await build())?.appBuild).toBe('android 3.93.2 (393020)');
+  });
+
+  it('doesn’t hold up the handshake while a backup holds writes, and is kept once the hold ends', async () => {
+    const mara = await m.enroll(IDS.mara);
+    await m.runtime.trust.seenWritten();
+    const gate = m.t.services.maintenance;
+    const row = async () =>
+      (
+        await m.t.services.db
+          .select({ appBuild: applianceEndpoints.appBuild })
+          .from(applianceEndpoints)
+          .where(eq(applianceEndpoints.peerId, mara.peerId))
+      )[0];
+    gate.drain('backup', m.t.services.clock(), {
+      requestId: 'backup-seen',
+      scope: 'writes',
+      leaseMs: 60_000,
+    });
+    try {
+      const { first } = await hello(
+        { platform: 'android', buildNumber: 393030, build: 'android 3.93.3 (393030)' },
+        mara,
+      );
+      expect(first).toMatchObject({ t: 'welcome' });
+      // Still waiting at the barrier: not in flight, not written.
+      expect(gate.activeWrites).toBe(0);
+      expect((await row())?.appBuild).not.toBe('android 3.93.3 (393030)');
+    } finally {
+      gate.resume('backup-seen');
+    }
+    await m.runtime.trust.seenWritten();
+    expect((await row())?.appBuild).toBe('android 3.93.3 (393030)');
   });
 });
 

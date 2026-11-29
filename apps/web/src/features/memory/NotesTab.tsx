@@ -1,4 +1,3 @@
-import { MEMORY_TEXT } from '@whombat/client';
 import { useAgentNotes, useBootstrap, useSetAgentNotes } from '@whombat/client/react';
 import { formatDate, memoryUsageText, notesCopy } from '@whombat/core';
 import { AGENT_NOTES_MAX } from '@whombat/core/domain';
@@ -8,6 +7,7 @@ import { LoadErrorNote } from '../../app/runtime';
 import { SkeletonRows } from '../../components/ListState';
 import { SectionLabel } from '../../components/SectionLabel';
 import { useToast } from '../../components/Toast';
+import { MEMORY_TEXT } from '../../i18n/clientWords';
 import { useWebI18n } from '../../i18n/provider';
 import type { SettingsTabProps } from '../agent/settings/AgentTab';
 import settings from '../agent/settings/AgentTab.module.css';

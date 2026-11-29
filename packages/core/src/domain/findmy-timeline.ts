@@ -1,5 +1,5 @@
 /**
- * A Find My timeline (docs/implementation/macos/findmy-timeline.md): where the people the person ticked were, kept on
+ * A Find My timeline (docs/archive/implementation/macos/findmy-timeline.md): where the people the person ticked were, kept on
  * the box for 30 days and only while the person keeps a timeline. The box keeps one row per stretch where Whombat's
  * reads of a person said the same (`FindMyStop`); the apps and the assistant get each day as segments built from those
  * rows (`findMyTimelineDay`), cut at the day's bounds in the viewer's time zone (`findMyDayBounds`).
@@ -8,7 +8,6 @@ import { z } from 'zod';
 import { ConnectionId, EventId } from '../ids.js';
 import { type DateInput, toDate, zonedParts } from '../text/time.js';
 import { IsoDate, Timestamp } from './common.js';
-import { HOST_SCREEN_IMAGE_MAX } from './hosts.js';
 import {
   FindMyPersonId,
   findMyPlaceKey,
@@ -16,6 +15,7 @@ import {
   HostFindMyCode,
   HostFindMyMapQuery,
 } from './hosts-findmy.js';
+import { HOST_SCREEN_IMAGE_MAX } from './hosts-screen.js';
 
 /** Days a timeline keeps: rows whose last read is older are deleted by themselves. */
 export const FIND_MY_TIMELINE_DAYS = 30;

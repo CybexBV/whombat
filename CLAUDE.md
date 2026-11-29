@@ -8,15 +8,18 @@
 ## Before changing anything
 
 Read before changing anything:
-- `ARCHITECTURE.md` — how the system works today (processes, the box, layout, the commit pipeline, turns, the sandbox).
+- `docs/START-HERE.md` — the map: what to read first, and for each part of Whombat the architecture page, decision
+  files and guide to read before changing it. Read those for the part you change, not everything.
+- `ARCHITECTURE.md` — the overview of how the system works today, with one page per area in `docs/architecture/`.
 - `DECISIONS.md` — the decisions in force. Do not reopen them; if something new is undecided, decide it,
   write it in `docs/decisions/<your-workstream>.md` (one file per workstream, create it if missing), move on.
 - `docs/decisions/README.md` — which decision file covers what; read the one behind the code you change.
-  `docs/decisions/archive/` is history: never follow it.
-- `docs/design-handoff/README.md` — the product spec (tokens, components, screens, behavior).
-- `docs/design-handoff/design/*.dc.html` — the visual and interaction reference. The seed data and all
-  interactive logic are in the `<script data-dc-script>` block at the bottom of `Whombat Desktop.dc.html`.
-- `docs/design-handoff/TODO.md` — the task list. Do not edit it; the maintainers tick its boxes.
+  `docs/decisions/archive/` and `docs/archive/` are history: never follow them.
+- For screens and copy: `docs/design-handoff/README.md` (the product spec: tokens, components, screens, behavior) and
+  `docs/design-handoff/design/*.dc.html` (the visual and interaction reference; the seed data and all interactive
+  logic are in the `<script data-dc-script>` block at the bottom of `Whombat Desktop.dc.html`).
+- `docs/design-handoff/TODO.md` is the finished task list: no need to read it. Do not edit it; the maintainers tick
+  its boxes.
 
 ## Rules
 
@@ -71,11 +74,12 @@ Read before changing anything:
 
 ## Documentation
 
-- `ARCHITECTURE.md` describes the present. When you change how something works, change its section in place; never
-  append history (“used to”, “no longer”, “since x.y”): git keeps that.
-- `DECISIONS.md` lists what is in force, one short row each. When a decision replaces another, replace its row (keep
-  the id) and mark the old row in its decision file “Superseded by …”; don't annotate rows in `DECISIONS.md`. A
-  decision file whose subject is gone moves to `docs/decisions/archive/` (`docs/decisions/docs.md`).
+- `ARCHITECTURE.md` and its pages in `docs/architecture/` describe the present. When you change how something works,
+  change its page in place; never append history (“used to”, “no longer”, “since x.y”): git keeps that.
+- `DECISIONS.md` lists what is in force, one short row each (one sentence, at most 200 characters; `pnpm lint`
+  checks). When a decision replaces another, replace its row (keep the id) and mark the old row in its decision file
+  “Superseded by …”; don't annotate rows in `DECISIONS.md`. A decision file whose subject is gone moves to
+  `docs/decisions/archive/` (`docs/decisions/docs.md`).
 - Code comments say why in plain words. Don't cite decision codes (`OP-17`, `HE-S200`) in new or changed code; link a
   decision file only when the reader needs its reasoning.
 

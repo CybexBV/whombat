@@ -12,6 +12,8 @@ import { AlertTriangle, House, Monitor } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { liveT } from '../../i18n/live';
+import { currentLocale, useWebI18n } from '../../i18n/provider';
 import wi from './incus/Incus.module.css';
 import { AppLink } from './parts';
 import styles from './Things.module.css';
@@ -54,7 +56,8 @@ export function GuestName({
   /** More after the name (the fleet's tags). */
   after?: ReactNode;
 }) {
-  const kind = guestKind(g);
+  const { t } = useWebI18n();
+  const kind = guestKind(g, currentLocale());
   const nameClass = cx(styles.name, styles.gName, styles.ellipsis);
   return (
     <span className={styles.cellLine}>
@@ -70,12 +73,15 @@ export function GuestName({
       )}
       {kind.id ? <span className={styles.gId}>{kind.id}</span> : null}
       {g.platform === 'incus' && g.project && g.project !== 'default' ? (
-        <span className={cx(wi.wiProject, styles.gProject, styles.ellipsis)} title={`Project ${g.project}`}>
+        <span
+          className={cx(wi.wiProject, styles.gProject, styles.ellipsis)}
+          title={liveT('srv.projectName', { name: g.project })}
+        >
           {g.project}
         </span>
       ) : null}
       {isSelfGuest(g) ? (
-        <span className={cx(wi.wiSelf, styles.gSelf)} title="The guest this Whombat runs in">
+        <span className={cx(wi.wiSelf, styles.gSelf)} title={t('things.selfGuest')}>
           <Icon icon={House} size={12} />
           <span className={styles.gSelfWords}>{SELF_GUEST_CHIP}</span>
         </span>

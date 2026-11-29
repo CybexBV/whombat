@@ -10,7 +10,6 @@ import {
   atText,
   lookFixOutcomeText,
   type NeedsYouIntent,
-  ONEPASSWORD_APP_TEXT,
   onePasswordAnsweredText,
   onePasswordSetChanged,
   startedChatPath,
@@ -34,6 +33,7 @@ import { formatClock } from '@whombat/core/text';
 import { useCallback, useState } from 'react';
 import { useNavigateHref, useSearchUpdate } from '../../app/routing/navigation';
 import { useToast } from '../../components/Toast';
+import { ONEPASSWORD_APP_TEXT } from '../../i18n/clientWords';
 import { useWebI18n } from '../../i18n/provider';
 import { markIfUnknown } from '../approvals/unknownAnswer';
 

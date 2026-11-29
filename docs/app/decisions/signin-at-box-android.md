@@ -3,7 +3,7 @@
 John, 2026-10-20 (Whombat `docs/decisions/signin-at-box.md` BX-01…BX-08): “I want to loosen up the security a bit, when
 we enroll a device we have to download a recovery kit, I don't want this anymore. If we have physical access to the
 appliance we should be able to auth / re-enroll again.” This is stream M of Whombat's
-`docs/implementation/signin-at-box/assignment.md`: on the phone, no kit step after the claim, the kit row quiet, and
+`docs/archive/implementation/signin-at-box/assignment.md`: on the phone, no kit step after the claim, the kit row quiet, and
 “Use its screen” on “Let this device in” and “Set up this device” with its two screens. The shared step machine, the
 session ops, the `screen` pin source and every word are the client's (`packages/client/src/managed/screen-signin.ts`,
 `COPY.screen`; `signin-at-box-web.md` AP-3500…AP-3524). Not in the mocks: the phone follows its own pairing and setup

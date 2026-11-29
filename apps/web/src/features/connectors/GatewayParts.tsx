@@ -10,7 +10,6 @@
 import {
   ApiError,
   aiGatewayOf,
-  GATEWAY_TEXT,
   gatewayConfirm,
   gatewayPoolLine,
   gatewaySavedText,
@@ -31,6 +30,7 @@ import { cx } from '../../components/cx';
 import { SectionLabel } from '../../components/SectionLabel';
 import { useToast } from '../../components/Toast';
 import { Toggle } from '../../components/Toggle';
+import { GATEWAY_TEXT } from '../../i18n/clientWords';
 import { ConfirmDialog } from '../conversations/ConfirmDialog';
 import styles from '../settings/SettingsScreen.module.css';
 import { useUsageList } from '../usage/useUsage';

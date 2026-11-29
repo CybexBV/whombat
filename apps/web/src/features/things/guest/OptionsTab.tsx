@@ -39,6 +39,8 @@ import type { HostGuestDetail } from '@whombat/core/domain';
 import { X } from 'lucide-react';
 import { type KeyboardEvent, type ReactNode, useState } from 'react';
 import { Icon } from '../../../components/Icon';
+import { liveT, liveTranslator } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { Check, Field, SelectField, TextField } from '../manage/fields';
 import { Card, Tags } from '../parts';
 import styles from '../Things.module.css';
@@ -50,7 +52,7 @@ import { SelectKeyDialog } from './hardwareDialogs';
 
 const NAME_RE =
   /^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/;
-const yesNo = (on: boolean) => (on ? 'Yes' : 'No');
+const yesNo = (on: boolean) => (on ? liveT('srv.yes') : liveT('srv.no'));
 
 /** One option row: its key, how its value reads, the dialog that changes it (none: shown locked). */
 interface Spec {
@@ -65,6 +67,7 @@ interface Spec {
 }
 
 export function OptionsTab({ ctx }: { ctx: EditCtx; guest: HostGuestDetail }) {
+  const { t } = useWebI18n();
   const [open, setOpen] = useState<string | null>(null);
   const cfg = ctx.config;
   const vm = cfg.kind === 'vm';
@@ -98,22 +101,22 @@ export function OptionsTab({ ctx }: { ctx: EditCtx; guest: HostGuestDetail }) {
   const rows: Spec[] = [
     {
       key: nameKey,
-      title: vm ? 'Name' : 'Hostname',
+      title: vm ? liveT('srv.name') : liveT('srv.hostname'),
       show: (x) => x ?? name,
       dialog: (
         <TextKeyDialog
           {...p}
           k={nameKey}
-          label={vm ? 'Name' : 'Hostname'}
+          label={vm ? liveT('srv.name') : liveT('srv.hostname')}
           required
-          check={(s) => (NAME_RE.test(s) ? null : 'Letters, digits, dots and dashes.')}
+          check={(s) => (NAME_RE.test(s) ? null : liveT('srv.lettersDigitsDotsAndDashes'))}
         />
       ),
     },
     {
       key: 'onboot',
       keys: ['onboot', 'startup'],
-      title: 'Start with the server',
+      title: t('options.startWithServer'),
       show: (x) => yesNo(isOn(x)),
       sub: v.startup ? startupWords(v.startup) : undefined,
       dialog: <StartupDialog {...p} />,
@@ -121,73 +124,72 @@ export function OptionsTab({ ctx }: { ctx: EditCtx; guest: HostGuestDetail }) {
     vm
       ? {
           key: 'ostype',
-          title: 'OS type',
+          title: t('options.osType'),
           show: (x) => optionLabel(OS_TYPES, x ?? 'other'),
           dialog: (
             <SelectKeyDialog
               {...p}
               k="ostype"
-              title={`OS type of ${name}`}
-              label="OS type"
+              title={liveT('srv.osTypeOfName', { name })}
+              label={t('options.osType')}
               options={OS_TYPES}
               read={(x) => x ?? 'other'}
               write={(x) => x}
-              hint={() => 'Proxmox tunes a few settings for it (the clock, the pointer, drivers).'}
+              hint={() => liveT('srv.proxmoxTunesAFewSettingsFor')}
             />
           ),
         }
-      : { key: 'ostype', title: 'OS type', show: (x) => x ?? 'Unknown' },
+      : { key: 'ostype', title: t('options.osType'), show: (x) => x ?? t('options.unknown') },
   ];
   if (vm)
     rows.push(
-      flag('tablet', 'Tablet pointer', 'Use a tablet pointer, so the mouse lines up in the console', true),
+      flag('tablet', liveT('srv.tabletPointer'), liveT('srv.useTabletPointer'), true),
       {
         key: 'hotplug',
         title: 'Hotplug',
         show: (x) =>
           hotplugList(x)
             .map((k) => HOTPLUG_WORDS[k as keyof typeof HOTPLUG_WORDS] ?? k)
-            .join(', ') || 'Off',
+            .join(', ') || liveT('srv.off'),
         dialog: <HotplugDialog {...p} />,
       },
-      flag('acpi', 'ACPI', 'Let it switch itself off cleanly (ACPI)', true),
-      flag(
-        'kvm',
-        'Virtualization',
-        'Use KVM hardware virtualization',
-        true,
-        'Turn it off only for setups inside another VM without virtualization.',
-      ),
+      flag('acpi', 'ACPI', liveT('srv.letItSwitchOffCleanly'), true),
+      flag('kvm', liveT('srv.virtualization'), liveT('srv.useKvm'), true, liveT('srv.turnOffOnlyNested')),
       flag(
         'localtime',
-        'Clock in local time',
-        'Keep the clock in local time',
+        liveT('srv.clockInLocalTime'),
+        liveT('srv.keepClockLocal'),
         localTimeDefault(v.ostype),
-        'Windows expects it.',
+        liveT('srv.windowsExpectsIt'),
       ),
-      flag('freeze', 'Paused at start', 'Start it paused (resume it from the console)'),
+      flag('freeze', liveT('srv.pausedAtStart'), liveT('srv.startItPaused')),
       {
         key: 'agent',
-        title: 'Guest agent',
+        title: t('options.guestAgent'),
         show: (x) => agentWords(x),
-        sub: 'Lets Proxmox shut it down cleanly and see its addresses.',
+        sub: t('options.guestAgentSub'),
         dialog: <AgentDialog {...p} />,
       },
     );
   else
     rows.push(
-      { key: 'unprivileged', title: 'Unprivileged', show: (x) => yesNo(isOn(x)) },
-      { key: 'features', title: 'Features', show: featuresWords, dialog: <FeaturesDialog {...p} /> },
+      { key: 'unprivileged', title: liveT('srv.unprivileged'), show: (x) => yesNo(isOn(x)) },
+      {
+        key: 'features',
+        title: liveT('srv.features'),
+        show: featuresWords,
+        dialog: <FeaturesDialog {...p} />,
+      },
       {
         key: 'cmode',
-        title: 'Console mode',
+        title: t('options.consoleMode'),
         show: (x) => optionLabel(CONSOLE_MODES, x ?? 'tty'),
         dialog: (
           <SelectKeyDialog
             {...p}
             k="cmode"
-            title={`Console mode of ${name}`}
-            label="Console mode"
+            title={liveT('srv.consoleModeOf', { name })}
+            label={t('options.consoleMode')}
             options={CONSOLE_MODES}
           />
         ),
@@ -202,23 +204,23 @@ export function OptionsTab({ ctx }: { ctx: EditCtx; guest: HostGuestDetail }) {
             k="tty"
             label="TTYs"
             hint="0 to 6. Empty: 2."
-            check={(s) => checkNumber(s, { min: 0, max: 6 }).error}
+            check={(s) => checkNumber(s, { min: 0, max: 6 }, currentLocale()).error}
           />
         ),
       },
       {
         key: 'timezone',
-        title: 'Time zone',
-        show: (x) => x ?? 'The server’s',
+        title: t('options.timeZone'),
+        show: (x) => x ?? t('guest.theServers'),
         dialog: (
           <TextKeyDialog
             {...p}
             k="timezone"
-            label="Time zone"
+            label={t('options.timeZone')}
             mono
-            hint="Like Europe/Amsterdam, or host. Empty: the server’s."
+            hint={liveT('srv.likeEuropeAmsterdamOrHost')}
             check={(s) =>
-              /^(host|[A-Za-z_]+(\/[A-Za-z0-9_+-]+)*)$/.test(s) ? null : 'Like Europe/Amsterdam.'
+              /^(host|[A-Za-z_]+(\/[A-Za-z0-9_+-]+)*)$/.test(s) ? null : liveT('srv.likeEuropeAmsterdam')
             }
           />
         ),
@@ -227,37 +229,38 @@ export function OptionsTab({ ctx }: { ctx: EditCtx; guest: HostGuestDetail }) {
   rows.push(
     {
       key: 'protection',
-      title: 'Protection',
-      show: (x) => (isOn(x) ? 'Can’t be deleted' : 'Off'),
+      title: liveT('srv.protection'),
+      show: (x) => (isOn(x) ? liveT('srv.cantBeDeleted') : liveT('srv.off')),
       dialog: (
         <FlagDialog
           {...p}
           k="protection"
-          title={`Protection of ${name}`}
-          label="Protect it from being deleted"
-          description="Proxmox refuses to delete it or its disks while this is on."
+          title={liveT('srv.protectionOf', { name })}
+          label={t('options.protect')}
+          description={t('options.protectBody')}
         />
       ),
     },
     {
       key: 'tags',
-      title: 'Tags',
-      show: (x) => parseTags(x).join(', ') || 'None',
-      rich: (x) => (parseTags(x).length ? <Tags tags={parseTags(x)} /> : 'None'),
+      title: liveT('srv.tags'),
+      show: (x) => parseTags(x).join(', ') || liveT('srv.none'),
+      rich: (x) => (parseTags(x).length ? <Tags tags={parseTags(x)} /> : liveT('srv.none')),
       dialog: <TagsDialog {...p} />,
     },
     {
       key: 'description',
-      title: 'Notes',
-      show: (x) => (x ? (x.length > 60 ? `${x.slice(0, 60)}…` : x) : 'None'),
-      rich: (x) => (x ? <span style={{ fontWeight: 400, whiteSpace: 'pre-wrap' }}>{x}</span> : 'None'),
+      title: liveT('srv.notes'),
+      show: (x) => (x ? (x.length > 60 ? `${x.slice(0, 60)}…` : x) : liveT('srv.none')),
+      rich: (x) =>
+        x ? <span style={{ fontWeight: 400, whiteSpace: 'pre-wrap' }}>{x}</span> : liveT('srv.none'),
       dialog: (
         <TextKeyDialog
           {...p}
           k="description"
-          label="Notes"
+          label={liveT('srv.notes')}
           multiline
-          hint="Plain text; Proxmox shows it on the guest’s summary too."
+          hint={liveT('srv.plainTextProxmoxShowsItOn')}
         />
       ),
     },
@@ -265,7 +268,7 @@ export function OptionsTab({ ctx }: { ctx: EditCtx; guest: HostGuestDetail }) {
   const shown = open ? rows.find((r) => r.key === open) : undefined;
   return (
     <>
-      <Card title="Options">
+      <Card title={liveT('srv.options')}>
         <div className={styles.rows}>
           {rows.map((r) => {
             const keys = r.keys ?? [r.key];
@@ -307,8 +310,12 @@ export function OptionsTab({ ctx }: { ctx: EditCtx; guest: HostGuestDetail }) {
 
 function agentWords(x: string | undefined): string {
   const a = readAgent(x);
-  if (!a.enabled) return 'Off';
-  return ['On', a.fstrim ? 'trims disks after a move or clone' : '', a.type === 'isa' ? 'ISA channel' : '']
+  if (!a.enabled) return liveT('srv.off');
+  return [
+    liveT('srv.on'),
+    a.fstrim ? liveT('srv.trimsDisksAfterMove') : '',
+    a.type === 'isa' ? liveT('srv.isaChannel') : '',
+  ]
     .filter(Boolean)
     .join(' · ');
 }
@@ -345,7 +352,7 @@ export function TextKeyDialog({
   const initial = decode(currentValue(ctx.config, k) ?? '');
   const [value, setValue] = useState(initial);
   const next = multiline ? value.replace(/\s+$/, '') : value.trim();
-  const error = !next ? (required ? 'Fill this in.' : null) : check ? check(next) : null;
+  const error = !next ? (required ? liveT('srv.fillThisIn') : null) : check ? check(next) : null;
   return (
     <EditDialog
       ctx={ctx}
@@ -423,18 +430,19 @@ export function FlagDialog({
 }
 
 function StartupDialog({ ctx, onClose }: DialogProps) {
+  const { t } = useWebI18n();
   const cur = currentValue(ctx.config, 'startup');
   const [on, setOn] = useState(isOn(currentValue(ctx.config, 'onboot')));
   const [s, setS] = useState(() => readStartup(cur));
-  const o = checkNumber(s.order, { min: 0, optional: true });
-  const u = checkNumber(s.up, { min: 0, optional: true });
-  const d = checkNumber(s.down, { min: 0, optional: true });
+  const o = checkNumber(s.order, { min: 0, optional: true }, currentLocale());
+  const u = checkNumber(s.up, { min: 0, optional: true }, currentLocale());
+  const d = checkNumber(s.down, { min: 0, optional: true }, currentLocale());
   const startup = writeStartup(cur, s);
   return (
     <EditDialog
       ctx={ctx}
-      title={`Start ${ctx.guest.name} with the server`}
-      description="Guests start in turn, lowest first, and shut down the other way round. Empty fields use Proxmox’s defaults."
+      title={liveT('srv.startNameWithTheServer', { name: ctx.guest.name })}
+      description={liveT('srv.guestsStartInTurnLowestFirst')}
       draft={
         o.error || u.error || d.error
           ? null
@@ -450,32 +458,32 @@ function StartupDialog({ ctx, onClose }: DialogProps) {
     >
       {(errors) => (
         <>
-          <Check label="Start it when the server starts" checked={on} onChange={setOn} />
+          <Check label={t('options.startWhenServerStarts')} checked={on} onChange={setOn} />
           <div className={styles.formRow}>
             <TextField
-              label="In turn"
+              label={t('options.inTurn')}
               inputMode="numeric"
               value={s.order}
-              placeholder="Any"
+              placeholder={liveT('srv.any')}
               error={o.error ?? errors.startup}
               onChange={(e) => setS({ ...s, order: e.target.value })}
             />
             <TextField
-              label="Then wait (s)"
+              label={liveT('srv.thenWaitS')}
               inputMode="numeric"
               value={s.up}
               placeholder="0"
               error={u.error}
-              hint="Before the next one starts."
+              hint={t('options.beforeNext')}
               onChange={(e) => setS({ ...s, up: e.target.value })}
             />
             <TextField
-              label="Shutdown timeout (s)"
+              label={liveT('srv.shutdownTimeoutS')}
               inputMode="numeric"
               value={s.down}
               placeholder="180"
               error={d.error}
-              hint="Then it’s stopped."
+              hint={t('options.thenStopped')}
               onChange={(e) => setS({ ...s, down: e.target.value })}
             />
           </div>
@@ -495,8 +503,8 @@ function HotplugDialog({ ctx, onClose }: DialogProps) {
   return (
     <EditDialog
       ctx={ctx}
-      title={`Hotplug of ${ctx.guest.name}`}
-      description="What it takes while it runs. Memory and processors also need NUMA and the guest’s support."
+      title={liveT('srv.hotplugOfName', { name: ctx.guest.name })}
+      description={liveT('srv.whatItTakesWhileItRuns')}
       draft={same ? {} : next === undefined ? { delete: ['hotplug'] } : { set: { hotplug: next } }}
       onClose={onClose}
     >
@@ -521,6 +529,7 @@ function HotplugDialog({ ctx, onClose }: DialogProps) {
 
 /** The guest agent and its settings; every other setting of the key stays (PX-08). */
 function AgentDialog({ ctx, onClose }: DialogProps) {
+  const { t } = useWebI18n();
   const cur = currentValue(ctx.config, 'agent');
   const [was] = useState(() => readAgent(cur));
   const [a, setA] = useState<AgentOpts>(was);
@@ -529,32 +538,32 @@ function AgentDialog({ ctx, onClose }: DialogProps) {
   return (
     <EditDialog
       ctx={ctx}
-      title={`Guest agent of ${ctx.guest.name}`}
-      description="Proxmox’s helper (the QEMU guest agent) has to be installed and running inside the machine."
+      title={liveT('srv.guestAgentOfName', { name: ctx.guest.name })}
+      description={liveT('srv.proxmoxsHelperTheQEMUGuestAgent')}
       draft={!changed ? {} : next === undefined ? { delete: ['agent'] } : { set: { agent: next } }}
       onClose={onClose}
     >
       {(errors) => (
         <>
           <Check
-            label="Use the guest agent"
+            label={t('options.useAgent')}
             checked={a.enabled}
             onChange={(enabled) => setA({ ...a, enabled })}
           />
           <Check
-            label="Trim its disks after a move or clone"
+            label={t('options.trimDisks')}
             checked={a.fstrim}
             onChange={(fstrim) => setA({ ...a, fstrim })}
           />
           <Check
-            label="Pause its file systems during a backup"
+            label={t('options.freezeFs')}
             checked={a.freezeFs}
             onChange={(freezeFs) => setA({ ...a, freezeFs })}
           />
           <SelectField
-            label="Channel"
+            label={liveT('srv.channel')}
             options={[
-              { value: '', label: 'VirtIO (default)' },
+              { value: '', label: liveT('srv.virtioDefault') },
               { value: 'isa', label: 'ISA' },
             ]}
             value={a.type}
@@ -568,9 +577,15 @@ function AgentDialog({ ctx, onClose }: DialogProps) {
 }
 
 const FEATURE_WORDS: Record<CtFeature, ReactNode> = {
-  nesting: 'Nesting · containers or systemd services inside it',
-  keyctl: 'keyctl · for Docker in an unprivileged container',
-  fuse: 'FUSE · file systems in user space',
+  get nesting() {
+    return liveT('srv.nestingContainersOrSystemdServicesInside');
+  },
+  get keyctl() {
+    return liveT('srv.keyctlForDockerInAnUnprivileged');
+  },
+  get fuse() {
+    return liveT('srv.fuseFileSystemsInUserSpace');
+  },
 };
 
 /** Nesting, keyctl and FUSE; other features (`mount=nfs`) stay as they are. */
@@ -583,7 +598,7 @@ function FeaturesDialog({ ctx, onClose }: DialogProps) {
   return (
     <EditDialog
       ctx={ctx}
-      title={`Features of ${ctx.guest.name}`}
+      title={liveT('srv.featuresOfName', { name: ctx.guest.name })}
       draft={!changed ? {} : next === undefined ? { delete: ['features'] } : { set: { features: next } }}
       onClose={onClose}
     >
@@ -601,12 +616,13 @@ function FeaturesDialog({ ctx, onClose }: DialogProps) {
 
 /** Tags as chips: type one and press Enter (or “,”), remove one with its ×; stored as Proxmox's “a;b” list. */
 function TagsDialog({ ctx, onClose }: DialogProps) {
+  const { t } = useWebI18n();
   const was = parseTags(currentValue(ctx.config, 'tags'));
   const [tags, setTags] = useState(was);
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const add = () => {
-    const out = addTags(tags, text);
+    const out = addTags(tags, text, currentLocale());
     setError(out.error);
     if (!out.error) {
       setTags(out.tags);
@@ -620,13 +636,13 @@ function TagsDialog({ ctx, onClose }: DialogProps) {
     } else if (e.key === 'Backspace' && !text && tags.length) setTags(tags.slice(0, -1));
   };
   // A tag still in the field counts too (Review without pressing Enter).
-  const typed = addTags(tags, text);
+  const typed = addTags(tags, text, currentLocale());
   const all = typed.error ? tags : typed.tags;
   const same = formatTags(all) === formatTags(was);
   return (
     <EditDialog
       ctx={ctx}
-      title={`Tags of ${ctx.guest.name}`}
+      title={liveT('srv.tagsOfName', { name: ctx.guest.name })}
       draft={
         typed.error
           ? null
@@ -641,13 +657,13 @@ function TagsDialog({ ctx, onClose }: DialogProps) {
       {(errors) => (
         <>
           {tags.length ? (
-            <ul className={wa.waChips} aria-label="Tags">
+            <ul className={wa.waChips} aria-label={liveT('srv.tags')}>
               {tags.map((t) => (
                 <li key={t} className={wa.waChip}>
                   {t}
                   <button
                     type="button"
-                    aria-label={`Remove tag ${t}`}
+                    aria-label={liveT('srv.removeTagT', { t })}
                     onClick={() => setTags(tags.filter((x) => x !== t))}
                   >
                     <Icon icon={X} size={12} />
@@ -657,8 +673,8 @@ function TagsDialog({ ctx, onClose }: DialogProps) {
             </ul>
           ) : null}
           <Field
-            label="Add a tag"
-            hint={`Press Enter to add it. ${tags.length} ${tags.length === 1 ? 'tag' : 'tags'}.`}
+            label={t('options.addTag')}
+            hint={liveTranslator().tp('srv.pressEnterTags', tags.length)}
             error={errors.tags ?? error ?? typed.error}
           >
             {(f) => (

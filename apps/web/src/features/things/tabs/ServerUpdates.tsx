@@ -12,11 +12,11 @@ import {
   type PackageOp,
   type ServerUpdatesView,
   serverUpdatesView,
-  UPDATES_WORDS,
 } from '@whombat/client/hosts';
 import type { HostServerDetail } from '@whombat/core/domain';
 import { useEffect, useState } from 'react';
 import { Button } from '../../../components/Button';
+import { UPDATES_WORDS } from '../../../i18n/clientWords';
 import { ServerPowerDialog } from '../manage/ServerPowerDialog';
 import { useManage } from '../manage/useManage';
 import { ConfirmDialog, StateCell } from '../parts';

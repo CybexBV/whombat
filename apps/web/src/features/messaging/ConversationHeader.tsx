@@ -1,6 +1,7 @@
 import type { MouseEvent, ReactNode } from 'react';
 import { Icon } from '../../components/Icon';
 import { type DotTone, StatusDot } from '../../components/StatusDot';
+import { useWebI18n } from '../../i18n/provider';
 import styles from './ConversationHeader.module.css';
 
 /** A branch room's header (the one conversation with a header left: Whombat one-agent.md OA-04; AP-4949). */
@@ -57,6 +58,7 @@ export function ConversationHeader({
   tools,
   pins,
 }: ConversationHeaderProps) {
+  const { t } = useWebI18n();
   const follow = (href: string) => (event: MouseEvent<HTMLAnchorElement>) => {
     if (!onNavigate || event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
     event.preventDefault();
@@ -85,7 +87,7 @@ export function ConversationHeader({
           href={pins.href}
           className={`${styles.action} ${styles.pinsAction}`}
           onClick={follow(pins.href)}
-          title="Pinned messages"
+          title={t('common.pinnedMessages')}
           data-header-pins=""
         >
           <Icon name="pin" size={14} />

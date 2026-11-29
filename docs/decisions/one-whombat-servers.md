@@ -1,6 +1,6 @@
 # One Whombat — servers inside Whombat (stream SH, 2026-10-17)
 
-Stream SH of `docs/implementation/one-whombat/assignment.md` §6.2, under `docs/decisions/one-whombat.md` (ONE-11…ONE-15)
+Stream SH of `docs/archive/implementation/one-whombat/assignment.md` §6.2, under `docs/decisions/one-whombat.md` (ONE-11…ONE-15)
 and contracts 0.80.0 (CT-339, CT-342). The hosts service is Rackoon's hub run headless (`whombat-hosts`, contract
 `hosts/docs/WHOMBAT.md`). Code: `apps/server/src/hosts/`.
 
@@ -46,4 +46,5 @@ WHOMBAT_HOSTS_SOCKET=$D/api.sock WHOMBAT_HOSTS_TOKEN_FILE=$D/token pnpm --filter
 ```
 
 The servers show in the oldest burrow; owners switch consoles and power on per server (`PATCH …/hosts/servers/:id`).
-`WHOMBAT_HOSTS_BIN` and `WHOMBAT_HOSTS_SIM` (the two binaries) turn on `hosts/real.int.test.ts`.
+`WHOMBAT_HOSTS_BIN` and `WHOMBAT_HOSTS_SIM` (the two binaries) turn on `hosts/real.int.test.ts` and
+`hosts/proxmox.real.int.test.ts`; public CI's `hosts-real` job builds them and runs both.

@@ -38,7 +38,7 @@ export type MacServerTab = 'summary' | 'screen' | 'findmy' | 'storage' | 'sensor
 
 /**
  * A Mac's tabs: the Screen after the Summary, then every server's; no machines or backups of its own. Find My is a
- * connection of its own (docs/implementation/macos/findmy-connection.md), which the Summary links to. The phone has the
+ * connection of its own (docs/archive/implementation/macos/findmy-connection.md), which the Summary links to. The phone has the
  * first two (`MAC_PHONE_TABS`).
  */
 export const MAC_SERVER_TABS: readonly MacServerTab[] = ['summary', 'screen', 'storage', 'sensors', 'system'];

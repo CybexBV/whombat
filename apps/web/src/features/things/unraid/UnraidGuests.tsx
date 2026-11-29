@@ -11,6 +11,8 @@ import { type ReactNode, useState } from 'react';
 import { Button, ButtonLink } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
 import { Toggle } from '../../../components/Toggle';
+import { liveT } from '../../../i18n/live';
+import { useWebI18n } from '../../../i18n/provider';
 import { useLocaleWords } from '../../../i18n/words';
 import { Card } from '../parts';
 import styles from '../Things.module.css';
@@ -25,6 +27,7 @@ export function useUnraidGuestExtras(
   detail: HostServerDetail,
   onUnraid: boolean,
 ): { extras: GuestsTabExtras; dialogs: ReactNode } {
+  const { t } = useWebI18n();
   const HOST_ERROR_WORDS = useLocaleWords(hostErrorWords);
   const access = useUnraidAccess(burrow, detail);
   const { run, busy } = useUnraidChange(burrow, detail.server.id);
@@ -40,7 +43,7 @@ export function useUnraidGuestExtras(
               hasAutostart(g, onUnraid) ? (
                 <Toggle
                   size="sm"
-                  aria-label={`Start ${g.name} with ${server}`}
+                  aria-label={liveT('srv.startNameWithServer', { name: g.name, server })}
                   checked={g.autostart === true}
                   disabled={!access.can || busy || g.self === true}
                   title={g.self ? HOST_ERROR_WORDS.self_guest : undefined}
@@ -66,7 +69,7 @@ export function useUnraidGuestExtras(
         <>
           {update ? (
             <Button size="sm" disabled={busy} onClick={() => setDialog({ kind: 'container', guestId: g.id })}>
-              Update
+              {liveT('srv.update')}
             </Button>
           ) : null}
           {web && g.state !== 'stopped' ? (
@@ -75,8 +78,8 @@ export function useUnraidGuestExtras(
               href={web}
               target="_blank"
               rel="noreferrer"
-              aria-label={`Open ${g.name}’s web page`}
-              title="Web page"
+              aria-label={t('unraid.openWebPage', { name: g.name })}
+              title={t('unraid.webPage')}
             >
               <Icon icon={ExternalLink} size={15} />
             </a>
@@ -88,7 +91,7 @@ export function useUnraidGuestExtras(
       ? {
           head: (
             <Button size="sm" disabled={busy} onClick={() => void run('containers.check', { inline: false })}>
-              Check for updates
+              {t('unraid.checkUpdates')}
             </Button>
           ),
         }
@@ -114,6 +117,7 @@ export function UnraidGuestCard({
   guest: HostGuest;
   onUnraid: boolean;
 }) {
+  const { t } = useWebI18n();
   const HOST_ERROR_WORDS = useLocaleWords(hostErrorWords);
   const access = useUnraidAccess(burrow, detail);
   const { run, busy } = useUnraidChange(burrow, detail.server.id);
@@ -124,16 +128,19 @@ export function UnraidGuestCard({
   if (!autostart && !web && !(g.platform === 'docker' && onUnraid && g.updateAvailable)) return null;
   const server = detail.server.id;
   return (
-    <Card id="wu-guest" title={g.platform === 'libvirt' ? 'On this server' : 'On Unraid'}>
+    <Card id="wu-guest" title={g.platform === 'libvirt' ? liveT('srv.onThisServer') : liveT('srv.onUnraid')}>
       <div className={styles.rows}>
         {autostart ? (
           <div className={styles.row}>
             <div className={styles.rowMain}>
-              <b id="wu-autostart">Autostart</b>
+              <b id="wu-autostart">{liveT('srv.autostart')}</b>
               <small>
                 {g.autostart
-                  ? `Starts when ${server} starts${g.platform === 'docker' ? ' its array' : ''}.`
-                  : `Stays off until someone starts it after ${server} restarts.`}
+                  ? liveT('srv.startsWhenServerStartsValue', {
+                      server,
+                      value: g.platform === 'docker' ? liveT('srv.itsArray') : '',
+                    })
+                  : liveT('srv.staysOffUntilSomeoneStartsIt', { server })}
               </small>
             </div>
             <Toggle
@@ -156,11 +163,11 @@ export function UnraidGuestCard({
         {g.platform === 'docker' && onUnraid && g.updateAvailable ? (
           <div className={styles.row}>
             <div className={styles.rowMain}>
-              <b>An update is out</b>
+              <b>{t('unraid.updateOut')}</b>
               <small>
                 {update
-                  ? 'Unraid makes the container again from its template with the new image.'
-                  : 'There’s no Unraid template for it (Compose or the command line made it), so update it where it was made.'}
+                  ? liveT('srv.unraidMakesTheContainerAgainFrom')
+                  : liveT('srv.theresNoUnraidTemplateForIt')}
               </small>
             </div>
             {update && access.can ? (
@@ -169,7 +176,7 @@ export function UnraidGuestCard({
                 disabled={busy}
                 onClick={() => setDialog({ kind: 'container', guestId: g.id })}
               >
-                Update {g.name}
+                {liveT('srv.updateName', { name: g.name })}
               </Button>
             ) : null}
           </div>
@@ -177,7 +184,7 @@ export function UnraidGuestCard({
         {web ? (
           <div className={styles.row}>
             <div className={styles.rowMain}>
-              <b>Web page</b>
+              <b>{t('unraid.webPage')}</b>
               <small className={wu.wuMonoSmall}>{web}</small>
             </div>
             <ButtonLink
@@ -187,7 +194,7 @@ export function UnraidGuestCard({
               rel="noreferrer"
               iconEnd={<Icon icon={ExternalLink} size={13} />}
             >
-              Open
+              {liveT('srv.open')}
             </ButtonLink>
           </div>
         ) : null}

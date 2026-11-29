@@ -31,7 +31,8 @@ import { Button } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
 import { Modal, ModalDescription, ModalTitle } from '../../../components/Modal';
 import { SegmentedControl } from '../../../components/SegmentedControl';
-import { currentLocale } from '../../../i18n/provider';
+import { liveT } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import wc from '../HostFleet.module.css';
 import { ConfirmDialog, Empty, ErrorLine, Skeleton } from '../parts';
 import styles from '../Things.module.css';
@@ -41,8 +42,7 @@ import { useManage } from './useManage';
 type View = 'list' | 'download' | 'appliances';
 
 /** Why Download from a link isn't offered (choices.download is false). */
-export const NO_DOWNLOAD =
-  'Downloading from a link needs Proxmox VE 8.3 or later on this server. Until then, add files in Proxmox itself.';
+export const noDownload = (): string => liveT('srv.downloadingFromALinkNeedsProxmox');
 
 export function StorageContentDialog({
   burrow,
@@ -123,6 +123,7 @@ function ListView({
   onView: (v: View) => void;
   onClose: () => void;
 }) {
+  const { t, tx } = useWebI18n();
   const [remove, setRemove] = useState<{ volume: string; name: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const list = useHostManageRead({
@@ -135,14 +136,14 @@ function ListView({
   return (
     <Modal open onOpenChange={(o) => !o && onClose()} width="lg">
       <ModalTitle className={styles.dialogTitle}>
-        Files on <span className={styles.mono}>{storage}</span>
+        {tx('storage.filesOn', { storage: <span className={styles.mono}>{storage}</span> })}
       </ModalTitle>
       {kinds.length > 1 ? (
         <SegmentedControl
           options={kinds.map((k) => ({ value: k, label: CONTENT_WORDS[k] }))}
           value={content}
           onChange={onContent}
-          label="Show"
+          label={liveT('srv.show')}
           variant="soft"
         />
       ) : null}
@@ -158,14 +159,16 @@ function ListView({
                 <b className={wc.wcMono}>{i.name}</b>
                 <small>
                   {i.sizeBytes != null ? formatBytesBinary(i.sizeBytes) : DASH}
-                  {i.created ? ` · added ${formatAgoIso(i.created, now, currentLocale())}` : ''}
+                  {i.created
+                    ? liveT('srv.addedValue', { value: formatAgoIso(i.created, now, currentLocale()) })
+                    : ''}
                 </small>
               </div>
               <button
                 type="button"
                 className={styles.iconBtn}
-                aria-label={`Delete ${i.name}`}
-                title="Delete"
+                aria-label={liveT('srv.deleteName2', { name: i.name })}
+                title={liveT('srv.delete2')}
                 onClick={() => setRemove(i)}
               >
                 <Icon icon={Trash2} size={15} />
@@ -174,31 +177,33 @@ function ListView({
           ))}
         </ul>
       ) : (
-        <Empty>{`No ${CONTENT_WORDS[content].toLowerCase()} on ${storage} yet.`}</Empty>
+        <Empty>
+          {liveT('srv.noWhatOnStorageYet', { what: CONTENT_WORDS[content].toLowerCase(), storage })}
+        </Empty>
       )}
-      {!download ? <p className={wc.wcNote}>{NO_DOWNLOAD}</p> : null}
+      {!download ? <p className={wc.wcNote}>{noDownload()}</p> : null}
       <div className={styles.dialogActions}>
         <span className={styles.spacer} style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
           {download ? (
             <Button iconStart={<Icon icon={Download} size={15} />} onClick={() => onView('download')}>
-              Download from a link
+              {t('lv.downloadFromLink')}
             </Button>
           ) : null}
           {content === 'vztmpl' ? (
             <Button iconStart={<Icon icon={Package} size={15} />} onClick={() => onView('appliances')}>
-              Get templates
+              {t('storage.getTemplates')}
             </Button>
           ) : null}
         </span>
         <Button variant="primary" onClick={onClose}>
-          Close
+          {liveT('srv.close')}
         </Button>
       </div>
       <ConfirmDialog
         open={remove !== null}
-        title={`Delete ${remove?.name ?? ''}?`}
-        body={`It’s removed from ${storage}. Guests that still use it lose it.`}
-        confirm="Delete"
+        title={liveT('srv.deleteValue', { value: remove?.name ?? '' })}
+        body={liveT('srv.itsRemovedFromStorageGuestsThat', { storage })}
+        confirm={liveT('srv.delete2')}
         serious
         busy={busy}
         error={error}
@@ -241,6 +246,7 @@ function DownloadView({
   onBack: () => void;
   onClose: () => void;
 }) {
+  const { t } = useWebI18n();
   const [url, setUrl] = useState('');
   const [filename, setFilename] = useState('');
   // The name follows the link until it is typed.
@@ -253,9 +259,9 @@ function DownloadView({
   const name = named ? filename : filenameFromUrl(url);
   const submit = async () => {
     const errs = {
-      url: downloadUrlError(url),
-      filename: downloadNameError(name, content),
-      checksum: checksumError(checksum, algorithm),
+      url: downloadUrlError(url, currentLocale()),
+      filename: downloadNameError(name, content, currentLocale()),
+      checksum: checksumError(checksum, algorithm, currentLocale()),
     };
     setErrors(errs);
     if (Object.values(errs).some(Boolean)) return;
@@ -277,9 +283,9 @@ function DownloadView({
   };
   return (
     <FormDialog
-      title={`Download to ${storage}`}
-      description={`Proxmox downloads the file to ${storage} itself; it doesn’t pass through your browser.`}
-      action={busy ? 'Starting…' : 'Download'}
+      title={liveT('srv.downloadToStorage', { storage })}
+      description={liveT('srv.proxmoxDownloadsTheFileToStorage', { storage })}
+      action={busy ? liveT('srv.starting') : liveT('srv.download')}
       busy={busy}
       error={error}
       onClose={onClose}
@@ -287,12 +293,12 @@ function DownloadView({
       width="lg"
       extra={
         <Button className={styles.spacer} onClick={onBack} disabled={busy}>
-          Back
+          {liveT('srv.back')}
         </Button>
       }
     >
       <TextField
-        label="Link"
+        label={liveT('srv.link')}
         mono
         type="url"
         value={url}
@@ -302,11 +308,11 @@ function DownloadView({
         onChange={(e) => setUrl(e.target.value)}
       />
       <TextField
-        label="File name"
+        label={t('storage.fileName')}
         mono
         value={name}
         error={errors.filename}
-        hint={`Ends in ${CONTENT_EXT_HINT[content]}`}
+        hint={t('storage.endsIn', { ext: CONTENT_EXT_HINT[content] })}
         onChange={(e) => {
           setNamed(true);
           setFilename(e.target.value);
@@ -314,21 +320,21 @@ function DownloadView({
       />
       <div className={styles.formRow} style={{ gridTemplateColumns: algorithm ? '180px 1fr' : '180px' }}>
         <SelectField
-          label="Checksum"
+          label={liveT('srv.checksum')}
           value={algorithm}
           options={[
-            { value: '', label: 'Don’t check' },
+            { value: '', label: t('storage.dontCheck') },
             ...CHECKSUM_ALGORITHMS.map((a) => ({ value: a, label: a.toUpperCase() })),
           ]}
           onChange={(e) => setAlgorithm(e.target.value as ChecksumAlgorithm | '')}
         />
         {algorithm ? (
           <TextField
-            label="Expected checksum"
+            label={t('storage.expectedChecksum')}
             mono
             value={checksum}
             error={errors.checksum}
-            hint="From the page you got the link from."
+            hint={t('storage.checksumHint')}
             onChange={(e) => setChecksum(e.target.value)}
           />
         ) : null}
@@ -350,6 +356,7 @@ function ApplianceView({
   onBack: () => void;
   onClose: () => void;
 }) {
+  const { t, tx } = useWebI18n();
   const list = useHostManageRead(
     { params: { burrow, serverId }, query: { op: 'appliance.list', platform: 'pve' } },
     { staleTime: 5 * 60_000 },
@@ -381,28 +388,28 @@ function ApplianceView({
   };
   return (
     <Modal open onOpenChange={(o) => !o && onClose()} width="lg">
-      <ModalTitle className={styles.dialogTitle}>Get templates</ModalTitle>
+      <ModalTitle className={styles.dialogTitle}>{t('storage.getTemplates')}</ModalTitle>
       <ModalDescription className={styles.dialogBody}>
-        Container templates from Proxmox, downloaded to <span className={styles.mono}>{storage}</span>.
+        {tx('storage.templatesFrom', { storage: <span className={styles.mono}>{storage}</span> })}
       </ModalDescription>
       <div className={styles.toolbar} style={{ padding: 0 }}>
         <input
           className={styles.search}
           type="search"
-          placeholder="Find a template…"
-          aria-label="Find a template"
+          placeholder={t('storage.findTemplate')}
+          aria-label={t('storage.findTemplateLabel')}
           value={q}
           onChange={(e) => setQ(e.target.value)}
         />
         {sections.length > 1 ? (
           <SegmentedControl
             options={[
-              { value: '', label: 'All' },
+              { value: '', label: liveT('srv.all') },
               ...sections.map((s) => ({ value: s, label: APPLIANCE_SECTIONS[s] ?? s })),
             ]}
             value={section}
             onChange={setSection}
-            label="Kind"
+            label={liveT('srv.kind')}
             variant="soft"
           />
         ) : null}
@@ -417,7 +424,7 @@ function ApplianceView({
       ) : !list.data ? (
         <Skeleton height={160} />
       ) : shown.length ? (
-        <ul className={`${wc.wcFiles} ${wc.wcScrollList}`} aria-label="Templates">
+        <ul className={`${wc.wcFiles} ${wc.wcScrollList}`} aria-label={liveT('srv.templates')}>
           {shown.map((a) => (
             <li key={a.template} className={wc.wcFile}>
               <div className={wc.wcFileMain}>
@@ -428,27 +435,27 @@ function ApplianceView({
                 <small>{a.description ? `${a.description} · ${a.template}` : a.template}</small>
               </div>
               {present.has(a.template) ? (
-                <span className={wc.wcFileEnd}>On {storage}</span>
+                <span className={wc.wcFileEnd}>{liveT('srv.onStorage', { storage })}</span>
               ) : (
                 <Button
                   size="sm"
                   iconStart={<Icon icon={Download} size={14} />}
                   disabled={getting !== null}
                   aria-busy={getting === a.template || undefined}
-                  aria-label={`Download ${a.headline}`}
+                  aria-label={liveT('srv.downloadHeadline', { headline: a.headline })}
                   onClick={() => void get(a.template)}
                 >
-                  {getting === a.template ? 'Starting…' : 'Download'}
+                  {getting === a.template ? liveT('srv.starting') : liveT('srv.download')}
                 </Button>
               )}
             </li>
           ))}
         </ul>
       ) : (
-        <Empty>No template matches that.</Empty>
+        <Empty>{t('storage.noMatch')}</Empty>
       )}
       <div className={styles.dialogActions}>
-        <Button onClick={onBack}>Back</Button>
+        <Button onClick={onBack}>{liveT('srv.back')}</Button>
       </div>
     </Modal>
   );

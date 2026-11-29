@@ -14,7 +14,7 @@ exactly like the claim (CC-06, CC-07).
 
 Ids: BX-01… here (product and runtime), BX-S01… (server details, below); contracts CT-620…; app AP-3500…AP-3524 (web,
 `docs/decisions/signin-at-box-web.md`), AP-3525…AP-3549 (Android, `signin-at-box-android.md`); appliance console
-CG-150… (`console-gui.md`). Build brief: `docs/implementation/signin-at-box/assignment.md`.
+CG-150… (`console-gui.md`). Build brief: `docs/archive/implementation/signin-at-box/assignment.md`.
 
 | # | Decision | Reason |
 |---|---|---|

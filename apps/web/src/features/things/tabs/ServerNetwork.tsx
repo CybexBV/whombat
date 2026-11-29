@@ -6,6 +6,7 @@
 import { DASH, formatNetRate } from '@whombat/client/hosts';
 import type { HostServerDetail } from '@whombat/core/domain';
 import { cx } from '../../../components/cx';
+import { liveT } from '../../../i18n/live';
 import { Card, StateCell } from '../parts';
 import styles from '../Things.module.css';
 
@@ -13,7 +14,7 @@ type Iface = NonNullable<NonNullable<HostServerDetail['health']>['network']>[num
 
 export function ServerNetwork({
   detail,
-  title = 'Network',
+  title = liveT('srv.network'),
   skip,
 }: {
   detail: HostServerDetail;
@@ -29,16 +30,16 @@ export function ServerNetwork({
         <thead>
           <tr>
             <th scope="col" className={styles.cellMain}>
-              Interface
+              {liveT('srv.interface')}
             </th>
             <th scope="col">
-              <span className={styles.narrowSr}>State</span>
+              <span className={styles.narrowSr}>{liveT('srv.state')}</span>
             </th>
             <th scope="col" className={styles.dropS}>
-              Address
+              {liveT('srv.address')}
             </th>
             <th scope="col" className={styles.dropM}>
-              In / out
+              {liveT('srv.inOut')}
             </th>
           </tr>
         </thead>
@@ -49,7 +50,7 @@ export function ServerNetwork({
                 <span className={styles.mono}>{n.name}</span>{' '}
                 <span className={styles.kind}>
                   {n.kind}
-                  {n.master ? ` · in ${n.master}` : ''}
+                  {n.master ? liveT('srv.inMaster', { master: n.master }) : ''}
                 </span>
               </td>
               <td>
@@ -61,7 +62,7 @@ export function ServerNetwork({
                         ? n.speedMbps
                           ? formatNetRate(n.speedMbps)
                           : 'up'
-                        : 'no cable'
+                        : liveT('srv.noCable')
                       : 'down'
                   }
                   compact

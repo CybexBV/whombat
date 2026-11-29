@@ -1,7 +1,7 @@
 # The desk display on Android (AP-3050…AP-3062, AP-5860…AP-5879)
 
 John, 2026-10-20 (Whombat `docs/decisions/desk-display.md` DK-01…DK-15): “I love it, yes implement this fully as you
-designed it.” This is stream M of Whombat's `docs/implementation/desk-display/assignment.md`: on the phone, This Whombat's
+designed it.” This is stream M of Whombat's `docs/archive/implementation/desk-display/assignment.md`: on the phone, This Whombat's
 SCREEN card, the screen's unlock request and its push, and the power line in How it’s doing. The web's side, the shared
 model and its words are `desk-display-web.md` (AP-3000…AP-3049, `@whombat/client/desk`). Not in the mocks (the four
 mockups are the desk screen itself): the phone follows This Whombat's Overview and Settings → Notifications.
@@ -30,7 +30,7 @@ The parts: `apps/mobile/src/managed/DeskSection.tsx` (SCREEN and its sheets), `m
 
 John, 2026-10-20: “the default should be that the monitor works immediately … We should be able to disable the
 monitor in the settings” — “Yes, implement this fully.” Whombat's `docs/decisions/desk-display.md` DK-16…DK-25 and
-stream W of its `docs/implementation/desk-display/auto-pair.md`. The model, its words and the rules are the web's
+stream W of its `docs/archive/implementation/desk-display/auto-pair.md`. The model, its words and the rules are the web's
 (`desk-display-web.md` AP-3100…AP-3110: `deskSectionView`'s `onScreen`, `pairLabel`, `mine.pin`, `setScreen`); these
 are the phone's parts of SCREEN.
 
@@ -49,7 +49,7 @@ are the phone's parts of SCREEN.
 
 John, 2026-10-20: “Allow a four-digit PIN at the appliance monitor. Also, can we detect if the user is present? … Use
 the camera for this.” — “Implement this fully”. Whombat's `docs/decisions/desk-display.md` DK-26…DK-35 and stream W of
-its `docs/implementation/desk-display/presence.md`. The model, its words and its rules are the web's
+its `docs/archive/implementation/desk-display/presence.md`. The model, its words and its rules are the web's
 (`desk-display-web.md` AP-3300…AP-3305: `deskPinProblem`, `deskPinRefused`, `deskSectionView().presence`); these are
 the phone's parts. Contracts 0.103.0.
 
@@ -94,7 +94,7 @@ its rules are the web's (`desk-display-web.md` AP-3600…AP-3605: `deskSectionVi
 ## Settings → Screen (AP-5860…AP-5879)
 
 John, 2026-10-27 (Whombat `docs/decisions/desk-display.md` DK-101…DK-125): the calm glance, chosen in a Screen tab of
-its own; “The phone has the same page” (DK-123). Stream M of Whombat's `docs/implementation/desk-display/calm-glance.md`.
+its own; “The phone has the same page” (DK-123). Stream M of Whombat's `docs/archive/implementation/desk-display/calm-glance.md`.
 The web's side is `desk-display-web.md` (AP-5830…AP-5859); the choices, the planner, the preview and every word are
 core's (`desk-glance.ts`, `desk-calm.ts`, `DESK_WORDS.settings`) and `@whombat/client/desk`'s. Mockup:
 `desk-calm-glance/settings.html` (a wide window; the phone follows its order and words, in the phone's parts). The parts:
@@ -122,7 +122,7 @@ core's (`desk-glance.ts`, `desk-calm.ts`, `DESK_WORDS.settings`) and `@whombat/c
 John, 2026-10-27 (Whombat `docs/decisions/desk-display.md` DK-126…DK-149, “Screens of widgets”): every screen is a
 grid of widgets the person arranges, and “the phone edits too” (DK-145): the same Screens list and editor, the grid as
 labelled tiles, a chosen widget moved and sized with 44dp buttons, *Add a widget* as a sheet. Stream M of Whombat's
-`docs/implementation/desk-display/widgets.md`; the web's side is `desk-display-web.md` (AP-5940…AP-5999). The rules
+`docs/archive/implementation/desk-display/widgets.md`; the web's side is `desk-display-web.md` (AP-5940…AP-5999). The rules
 (moves, sizes, adding, pages, Size, rearranging) and the shared words are `@whombat/client/desk`'s `editor.ts` and
 `screens.ts`, the grid `@whombat/screen`'s. The parts: `settings/screens/` — `ScreensList.tsx`, `AddScreenSheet.tsx`,
 `ScreenPage.tsx`, `LayoutEditor.tsx`, `TileGrid.tsx`, `WidgetSheet.tsx`, `AddWidgetSheet.tsx`, `WidgetLogo.tsx` and the

@@ -4,7 +4,7 @@
  * and words the package builds itself keep their English.
  */
 import { COPY as COPY_EN } from '@whombat/client/managed';
-import { liveWords } from './live';
+import { liveT, liveWords } from './live';
 
 /** The argument names of `COPY`'s template words, in order. */
 const PARAMS: Readonly<Record<string, readonly string[]>> = {
@@ -48,3 +48,16 @@ const PARAMS: Readonly<Record<string, readonly string[]>> = {
 };
 
 export const COPY: typeof COPY_EN = liveWords(COPY_EN, 'copy', PARAMS);
+
+/** The page that finishes connecting an account once its sign-in comes back: what it connects. */
+export function connectingTitle(provider: string | undefined): string {
+  if (provider === 'microsoft') return liveT('managed.connectingMicrosoft');
+  return liveT(provider === 'connection' ? 'repos.connecting' : 'managed.connectingGoogle');
+}
+
+/** Under it: where it finishes. */
+export const finishingText = (name: string | null) =>
+  name ? liveT('managed.finishingOn', { name }) : liveT('managed.finishingHere');
+
+/** What a box that takes no code pairing says instead (own-address.md): a device link from one of the person's devices. */
+export const pairingOffText = () => liveT('managed.pairingOff');

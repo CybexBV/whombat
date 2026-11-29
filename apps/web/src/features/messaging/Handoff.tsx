@@ -4,20 +4,13 @@
  * away, and “Open in T3 Code”. Not a message: nothing is posted, and it goes once the agent answered.
  */
 import { BrandMark } from '@whombat/brand/react';
-import {
-  currentStep,
-  HIDE_STEPS,
-  handoffLine,
-  handoffMinutes,
-  OPEN_IN_T3_CODE,
-  SHOW_STEPS,
-  T3_CODE_NAME,
-} from '@whombat/client';
+import { currentStep, handoffLine, handoffMinutes, handoffWords, T3_CODE_NAME } from '@whombat/client';
 import { HANDOFF_COUNCIL_STEP, type Handoff } from '@whombat/core';
 import { ChevronDown, ExternalLink } from 'lucide-react';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { currentLocale } from '../../i18n/provider';
 import { CouncilFaces } from './CouncilFaces';
 import styles from './Handoff.module.css';
 import { useTicker } from './useRoom';
@@ -88,7 +81,7 @@ function OpenLink({ url, solid = false }: { url: string | null; solid?: boolean 
       rel="noopener noreferrer"
       data-handoff-open=""
     >
-      {OPEN_IN_T3_CODE}
+      {handoffWords(currentLocale()).openInT3Code}
       <Icon icon={ExternalLink} size={13} />
     </a>
   );
@@ -120,7 +113,7 @@ function HandoffLineView({ handoff, agentName }: { handoff: Handoff; agentName: 
             <>
               {' · '}
               <a href={handoff.url} target="_blank" rel="noopener noreferrer" className={styles.endedLink}>
-                {OPEN_IN_T3_CODE}
+                {handoffWords(currentLocale()).openInT3Code}
               </a>
             </>
           )}
@@ -175,8 +168,12 @@ function HandoffLineView({ handoff, agentName }: { handoff: Handoff; agentName: 
                 className={styles.toggle}
                 aria-expanded={open}
                 aria-controls={stepsId}
-                aria-label={open ? HIDE_STEPS : SHOW_STEPS}
-                title={open ? HIDE_STEPS : SHOW_STEPS}
+                aria-label={
+                  open ? handoffWords(currentLocale()).hideSteps : handoffWords(currentLocale()).showSteps
+                }
+                title={
+                  open ? handoffWords(currentLocale()).hideSteps : handoffWords(currentLocale()).showSteps
+                }
                 onClick={() => setOpen((o) => !o)}
               >
                 <Icon icon={ChevronDown} size={16} />

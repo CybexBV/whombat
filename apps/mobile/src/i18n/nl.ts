@@ -992,6 +992,7 @@ export const NL = {
   'chat.lastReply': 'Laatste reactie {when}',
   'chat.lastReplyOn': 'Laatste reactie op {date}',
   'demo.leave': 'Verlaten',
+  'demo.didntLoad': 'Je Whombat is niet geladen.',
   'places.pick.servers': 'Kies een server om die hier te zien.',
   'places.pick.connections': 'Kies een koppeling om die hier te zien.',
 } satisfies Record<keyof typeof EN, MessageValue>;

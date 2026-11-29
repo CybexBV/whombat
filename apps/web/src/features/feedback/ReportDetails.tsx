@@ -4,9 +4,6 @@ import { queryKeys } from '@whombat/client/query';
 import { useApiMutation, useBootstrap, useFeedbackReport, useTheAgent } from '@whombat/client/react';
 import { api, FEEDBACK_HANDOFF_NOTE_MAX } from '@whombat/core/contracts';
 import {
-  FEEDBACK_ASSESSMENT_STATE_LABELS,
-  FEEDBACK_OUTCOME_LABELS,
-  FEEDBACK_STATUS_LABELS,
   type FeedbackAssessment,
   type FeedbackReport,
   type FeedbackReportStatus,
@@ -20,6 +17,12 @@ import { ErrorNote, SkeletonRows } from '../../components/ListState';
 import { Modal, ModalClose, ModalDescription, ModalTitle } from '../../components/Modal';
 import { Tag } from '../../components/Tag';
 import { useToast } from '../../components/Toast';
+import {
+  FEEDBACK_ASSESSMENT_STATE_LABELS,
+  FEEDBACK_OUTCOME_LABELS,
+  FEEDBACK_STATUS_LABELS,
+} from '../../i18n/clientWords';
+import { liveT } from '../../i18n/live';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import {
   ATTEMPT_STATE_LABELS,
@@ -37,7 +40,7 @@ import {
 import styles from './ReportDetails.module.css';
 import { useFeedbackWords } from './useFeedbackWords';
 
-const NOT_VISIBLE = 'You can’t see this report.';
+const notVisible = () => liveT('feedback.notVisible');
 
 export interface ReportDetailsProps {
   burrow: string;
@@ -111,12 +114,9 @@ export function ReportDetails({ burrow, reportId, conversationId }: ReportDetail
     const hidden =
       query.error instanceof ApiError && (query.error.status === 404 || query.error.status === 403);
     return hidden ? (
-      <p className={styles.muted}>{NOT_VISIBLE}</p>
+      <p className={styles.muted}>{notVisible()}</p>
     ) : (
-      <ErrorNote
-        message="Couldn’t load this report. Try again in a moment."
-        onRetry={() => void query.refetch()}
-      />
+      <ErrorNote message={liveT('feedback.reportLoadFailed')} onRetry={() => void query.refetch()} />
     );
   }
   if (!query.data)
@@ -198,7 +198,7 @@ function ReportBody({
         void qc.invalidateQueries({ queryKey: queryKeys.scope(api.feedback.getReport, { id: r.id }) });
       return settled.pending;
     } catch (e) {
-      setNotice(errorText(e, { ...words, notFound: NOT_VISIBLE }));
+      setNotice(errorText(e, { ...words, notFound: notVisible() }));
       return false;
     }
   }
@@ -243,10 +243,10 @@ function ReportBody({
         </p>
       ) : (
         <>
-          <Section title="WHAT THEY SENT" note="Unverified — given by the visitor" unverified>
-            <Plain label="What happened" text={s.description} />
-            <Plain label="What they expected" text={s.expected} />
-            <Plain label="Steps" text={s.steps} />
+          <Section title={t('feedback.whatTheySent')} note={t('feedback.unverified')} unverified>
+            <Plain label={t('feedback.whatHappened')} text={s.description} />
+            <Plain label={t('feedback.whatExpected')} text={s.expected} />
+            <Plain label={t('feedback.steps')} text={s.steps} />
             <div className={styles.block}>
               <span className={styles.blockLabel}>From</span>
               <p className={styles.plain}>
@@ -261,7 +261,7 @@ function ReportBody({
             </div>
           </Section>
 
-          <Section title="CONTEXT" note="Supplied by the website — not verified" unverified>
+          <Section title="CONTEXT" note={t('feedback.contextNote')} unverified>
             <Facts
               rows={[
                 [
@@ -319,11 +319,11 @@ function ReportBody({
               !app &&
               Object.keys(ctx.custom).length === 0 &&
               ctx.references.length === 0 &&
-              s.trail.length === 0 && <p className={styles.muted}>The website sent no context.</p>}
+              s.trail.length === 0 && <p className={styles.muted}>{t('feedback.noContext')}</p>}
           </Section>
 
           {s.attachments.length > 0 && (
-            <Section title="SCREENSHOTS" note="Shown with the message above">
+            <Section title={t('feedback.limits.maxAttachments')} note={t('feedback.screenshotsNote')}>
               <ul className={styles.list}>
                 {s.attachments.map((f) => (
                   <li key={f.id}>
@@ -417,17 +417,17 @@ function ReportBody({
                 })
               }
             >
-              Retry assessment
+              {t('feedback.retryAssessment')}
             </Button>
           )}
           {canHandoff && !asking && (
             <Button variant="secondary" size="sm" disabled={busy} onClick={() => setAsking(true)}>
-              Ask for development
+              {t('feedback.askForDevelopment')}
             </Button>
           )}
           {can.redact && !removed && (
             <Button variant="ghost" size="sm" disabled={busy} onClick={() => setConfirming(true)}>
-              Remove content
+              {t('feedback.removeContent')}
             </Button>
           )}
         </div>
@@ -469,7 +469,7 @@ function ReportBody({
               Cancel
             </Button>
             <Button type="submit" variant="primary" size="sm" disabled={busy}>
-              Hand to development
+              {t('feedback.handToDevelopment')}
             </Button>
           </div>
         </form>
@@ -498,7 +498,7 @@ function ReportBody({
               }).then(() => setConfirming(false))
             }
           >
-            Remove content
+            {t('feedback.removeContent')}
           </Button>
         </div>
       </Modal>
@@ -507,6 +507,7 @@ function ReportBody({
 }
 
 function AssessmentResult({ result: x }: { result: FeedbackAssessment }) {
+  const { t } = useWebI18n();
   const rev = x.revision;
   return (
     <>
@@ -575,7 +576,7 @@ function AssessmentResult({ result: x }: { result: FeedbackAssessment }) {
       )}
       {x.missingInformation.length > 0 && (
         <div className={styles.block}>
-          <span className={styles.blockLabel}>Missing information</span>
+          <span className={styles.blockLabel}>{t('feedback.missingInfo')}</span>
           <ul className={styles.list}>
             {x.missingInformation.map((m) => (
               <li key={m}>{m}</li>
@@ -585,7 +586,7 @@ function AssessmentResult({ result: x }: { result: FeedbackAssessment }) {
       )}
       {x.feature && (
         <div className={styles.block}>
-          <span className={styles.blockLabel}>As a feature</span>
+          <span className={styles.blockLabel}>{t('feedback.asFeature')}</span>
           <Facts
             rows={[
               ['Goal', x.feature.goal],

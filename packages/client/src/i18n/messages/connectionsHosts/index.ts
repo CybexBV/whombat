@@ -15,6 +15,7 @@ import {
 import { HOSTS_DASHBOARD_MORE_WORDS } from './dashboardMore';
 import { HOSTS_FIND_MY_TIMELINE_WORDS, HOSTS_FIND_MY_WORDS } from './findMy';
 import { HOSTS_GUEST_WORDS } from './guestMobile';
+import { HOSTS_CHECKS_WORDS } from './hostChecks';
 import {
   HOSTS_DASHBOARD_RANGE_WORDS,
   HOSTS_REPOINT_WORDS,
@@ -61,6 +62,7 @@ export const CONNECTIONS_HOSTS_AREAS: readonly MessageArea[] = [
   HOSTS_MODEL_WORDS,
   HOSTS_GUEST_WORDS,
   HOSTS_INCUS_WORDS,
+  HOSTS_CHECKS_WORDS,
   HOSTS_UNRAID_WORDS,
   HOSTS_LIBVIRT_WORDS,
   HOSTS_ACTIONS_WORDS,

@@ -1,5 +1,5 @@
 /**
- * Find My as a connection of its own (docs/implementation/macos/findmy-connection.md): its catalog entry and check, a
+ * Find My as a connection of its own (docs/archive/implementation/macos/findmy-connection.md): its catalog entry and check, a
  * select's own choices, the reason it can't be added yet, the tab that names its Mac, and its signed event.
  */
 import { describe, expect, it } from 'vitest';

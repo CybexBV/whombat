@@ -20,6 +20,8 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { type DotTone, StatusDot } from '../../components/StatusDot';
 import { useToast } from '../../components/Toast';
+import { liveT } from '../../i18n/live';
+import { useWebI18n } from '../../i18n/provider';
 import styles from './Card.module.css';
 import guide from './GuideCard.module.css';
 import { GuideConnect } from './GuideConnect';
@@ -336,6 +338,7 @@ function ActionsBlock({
   onNavigate,
   navigate,
 }: BlockProps & { block: GuideActionsBlock }) {
+  const { t } = useWebI18n();
   const oauth = useConnectCardOAuth(burrow, open ? card.connectOAuth : undefined, navigate);
   // Answered or expired connect cards hide their sign-in/connect links so completed cards stay clean.
   const hideLinks = card.guide === 'add_connection' && (card.answer !== null || card.state === 'expired');
@@ -390,7 +393,7 @@ function ActionsBlock({
             <>
               {' '}
               <CardLink href={fallbackHref} onNavigate={onNavigate}>
-                Open Settings instead
+                {t('cards.openSettingsInstead')}
               </CardLink>
             </>
           ) : null}
@@ -415,10 +418,12 @@ function CopyBlock({ block }: { block: GuideCopyBlock }) {
           <Button
             variant="secondary"
             size="sm"
-            aria-label={`Copy ${row.label}`}
+            aria-label={liveT('cards.copyRow', { label: row.label })}
             onClick={() =>
               void copyText(row.value).then((ok) =>
-                toast.show(ok ? `${row.label} copied.` : 'Couldn’t copy. Your browser didn’t allow it.'),
+                toast.show(
+                  ok ? liveT('settings.google.copied', { label: row.label }) : liveT('common.copyDenied'),
+                ),
               )
             }
           >

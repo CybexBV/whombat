@@ -53,18 +53,10 @@ type Clients interface {
 	Remove(ctx context.Context, p release.ClientProvider) (local.LocalClient, error)
 }
 
-// Licence renews the licence now (the daemon, MG-34).
-type Licence interface {
-	RenewNow(ctx context.Context) (local.LicenceRenewNowResult, error)
-}
-
 // HostMetrics is the manager's measurements of the box (manager/internal/hostmetrics, MG-63).
 type HostMetrics interface {
 	Metrics(req *local.HostMetricsRequest) (*local.HostMetricsResponse, error)
 }
-
-// ErrLicenceBusy: a forced renewal ran less than a minute ago (429 busy, LC-08).
-var ErrLicenceBusy = errors.New("a licence renewal was asked for less than a minute ago")
 
 // Server is the broker.
 type Server struct {
@@ -88,11 +80,6 @@ type Server struct {
 	OnClaimed func()
 	// Clients installs the AI clients (CT-73, MG-33); nil: this appliance manages none.
 	Clients Clients
-	// OnClaimReported is called once control accepted the runtime's claim report (claim.claimed): the licence is
-	// renewed right after the claim (LC-06).
-	OnClaimReported func()
-	// Licence renews the licence on the runtime's request (LC-08); nil: no licence configuration.
-	Licence Licence
 	// Host answers POST /v1/host/metrics (CT-334, MG-66); nil: 404 unavailable, as from a manager before it.
 	Host HostMetrics
 	// Hardware answers POST /v1/host/hardware (CT-560, MG-113); nil: 404 unavailable.
@@ -192,7 +179,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET "+local.ManagerPathClients, s.only(rt, s.clientsStatus))
 	mux.HandleFunc("POST "+local.ManagerPathClientsInstall, s.only(rt, s.clientsInstall))
 	mux.HandleFunc("POST "+local.ManagerPathClientsRemove, s.only(rt, s.clientsRemove))
-	mux.HandleFunc("POST "+local.ManagerPathLicenceRenew, s.only(rt, s.licenceRenew))
 	mux.HandleFunc("POST "+local.ManagerPathHostMetrics, s.only(look, s.hostMetrics))
 	mux.HandleFunc("POST "+local.ManagerPathHostHardware, s.onlyN(look, 1024, s.hostHardware))
 	// Remote help (MG-118): the support route's ticket, for the support service only.
@@ -413,9 +399,6 @@ func (s *Server) claimed(w http.ResponseWriter, r *http.Request) {
 	if err := s.Control.Do(r.Context(), device.DeviceOpNameClaimClaimed, device.ClaimClaimedRequest{ClaimID: req.ClaimID, ClaimedAt: at}, nil); err != nil {
 		s.controlErr(w, err)
 		return
-	}
-	if s.OnClaimReported != nil {
-		s.OnClaimReported()
 	}
 	writeJSON(w, http.StatusOK, local.LocalOk{Ok: true})
 }
@@ -872,34 +855,6 @@ func (s *Server) clientsRemove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, c)
-}
-
-// licenceRenew is POST /v1/licence/renew (LC-08, CT-77): one renewal now, answered after the attempt; 429 busy
-// within a minute of the last one; 404 unavailable on an appliance without a licence configuration.
-func (s *Server) licenceRenew(w http.ResponseWriter, r *http.Request) {
-	if s.Licence == nil {
-		writeErr(w, http.StatusNotFound, "unavailable", "this appliance has no licence configuration")
-		return
-	}
-	b, ok := readBody(w, r)
-	if !ok {
-		return
-	}
-	if _, err := local.ParseLicenceRenewNowRequest(b); err != nil {
-		writeErr(w, http.StatusBadRequest, "bad_request", err.Error())
-		return
-	}
-	res, err := s.Licence.RenewNow(r.Context())
-	switch {
-	case errors.Is(err, ErrLicenceBusy):
-		w.Header().Set("Retry-After", "60")
-		writeErr(w, http.StatusTooManyRequests, "busy", err.Error())
-		return
-	case err != nil:
-		writeErr(w, http.StatusInternalServerError, "internal", err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
 }
 
 // hostMetrics is POST /v1/host/metrics (CT-334, MG-66): the box's processor, memory, disks and network for an owner's

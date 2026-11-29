@@ -101,6 +101,7 @@ function block(b: LegalBlock, i: number): ReactNode {
  * Who sells the service, under every legal page: the seller's details the law asks a web shop to show. Kept out of the
  * texts themselves so that adding them doesn't make an accepted version of the terms change.
  */
+// i18n-ignore: part of the legal texts, which stay English (English governs).
 export const SELLER_LINE =
   'Cybex B.V. · James Cookstraat 12G · 7825 AN Emmen, the Netherlands · KvK 77711815 · VAT NL861104432B01';
 export const SELLER_EMAIL = 'info@whombat.com';

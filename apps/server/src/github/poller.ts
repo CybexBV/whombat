@@ -302,8 +302,8 @@ export class GitHubPoller {
     this.kicked = false;
     let delay = this.cadences.active;
     try {
-      // Draining (MR-15), or a lapsed licence (LC-10): the poller rests until the resume.
-      if (!(this.services.maintenance.paused || this.services.licence.lapsed)) {
+      // Draining (MR-15): the poller rests until the resume.
+      if (!this.services.maintenance.paused) {
         const report = await this.pollDue();
         if (!report.skipped) delay = this.nextDueAt() - this.now();
       }

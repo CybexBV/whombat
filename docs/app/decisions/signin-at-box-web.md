@@ -3,7 +3,7 @@
 John, 2026-10-20: “I want to loosen up the security a bit, when we enroll a device we have to download a recovery kit,
 I don't want this anymore. If we have physical access to the appliance we should be able to auth / re-enroll again.”
 The spec is Whombat `docs/decisions/signin-at-box.md` (BX-01…BX-08, server BX-S…), the build brief
-`docs/implementation/signin-at-box/assignment.md` there; contracts 0.106.0 (CT-620…CT-639). Android is
+`docs/archive/implementation/signin-at-box/assignment.md` there; contracts 0.106.0 (CT-620…CT-639). Android is
 `signin-at-box-android.md` (AP-3525…AP-3549). There is no mock (B-05): the screens reuse the sign-in frame
 (`AuthLayout`), the setup card and Settings' rows. Decided by the implementer (feedback-decide-yourself).
 

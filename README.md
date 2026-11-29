@@ -91,11 +91,11 @@ disk, and it doesn't encrypt it: use a machine or VM storage that is encrypted u
 
 <table>
 <tr>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/overview-dark.png"><img src="docs/readme/overview-light.png" alt="Overview: a failed disk array at the top with Look into it, then five servers with processor, memory, storage, temperature and what runs on each"></picture></td>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/automations-dark.png"><img src="docs/readme/automations-light.png" alt="Automations: a box to tell the assistant what should happen on its own, three suggestions, and eight automations with their last and next runs"></picture></td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/servers-dark.png"><img src="docs/readme/servers-light.png" alt="Servers: five servers, the failed one first, and its page with what is wrong right now, then its processor, memory, storage and temperature"></picture></td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/automations-dark.png"><img src="docs/readme/automations-light.png" alt="Automations: a box to tell the assistant what should happen on its own, three suggestions, and ten automations with their last and next runs"></picture></td>
 </tr>
 <tr>
-<td valign="top"><b>Everything at a glance.</b> What needs you comes first, then every server with its last day of load, memory, storage and temperature.</td>
+<td valign="top"><b>Every server at a glance.</b> What needs you comes first, and each server shows its processor, memory, storage and temperature.</td>
 <td valign="top"><b>Automations by asking.</b> “Each morning, sum up my new mail.” The assistant writes the plan, you turn it on, and each run lands in Chat.</td>
 </tr>
 <tr>
@@ -188,7 +188,7 @@ commands run in bubblewrap under a systemd user session), and its assistant is a
 the real engine (`pnpm hermes:install`, see the guide). The example settings use fixed development passwords, so keep
 it on your own machine. What you need first (Node.js 24, Docker, bubblewrap), every command, the layout and the tests:
 [docs/development.md](docs/development.md). How it is built: [ARCHITECTURE.md](ARCHITECTURE.md). The decisions in
-force: [DECISIONS.md](DECISIONS.md).
+force: [DECISIONS.md](DECISIONS.md). What to read for the part you change: [docs/START-HERE.md](docs/START-HERE.md).
 
 ## Questions
 

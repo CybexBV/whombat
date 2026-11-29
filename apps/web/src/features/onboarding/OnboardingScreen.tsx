@@ -1,7 +1,7 @@
 import { WhombatAvatar } from '@whombat/avatars/react';
 import { WhombatLogo } from '@whombat/brand/react';
 import { AGENT_FACE_BACKGROUND, ApiError, InvalidRequestError } from '@whombat/client';
-import { BOX_SETUP_TEXT, boxClaimSteps, defaultWhombatName } from '@whombat/client/managed';
+import { boxClaimSteps, defaultWhombatName } from '@whombat/client/managed';
 import { useApiMutation, useOnboarding, useSlugCheck } from '@whombat/client/react';
 import { clientUsable } from '@whombat/client/signins';
 import { api } from '@whombat/core/contracts';
@@ -28,7 +28,9 @@ import { useAppServices } from '../../app/providers';
 import { Button } from '../../components/Button';
 import { Input } from '../../components/Input';
 import { useToast } from '../../components/Toast';
-import { currentLocale } from '../../i18n/provider';
+import { BOX_SETUP_TEXT } from '../../i18n/clientWords';
+import { liveT } from '../../i18n/live';
+import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { agentNameProblem } from '../agent/settings/ProfileTab';
 import { AiSetup, useClientsStatus, useSignInsStatus } from '../ai';
 import styles from './OnboardingScreen.module.css';
@@ -51,7 +53,7 @@ export interface OnboardingScreenProps {
 
 const LAST_STEP = ONBOARDING_STEP_COUNT - 1;
 const AGENT_STEP = ONBOARDING_PROVIDER_STEP + 1;
-const CREATE_FAILED = 'Couldn’t get your Whombat ready. Try again in a moment.';
+const createFailed = () => liveT('onboarding.createFailed');
 
 /**
  * The 3-step onboarding flow (TODO 14.1/14.2; SUB-08, CT-68; Whombat one-agent.md OA-13, one-person.md OP-11; app
@@ -74,6 +76,7 @@ export function OnboardingScreen({
   resumeStep,
   personName,
 }: OnboardingScreenProps) {
+  const { t } = useWebI18n();
   const toast = useToast();
   const { fixtures, managed } = useAppServices();
   // On the box's own page this setup carries on the claim's count, and only Set up your AI is asked: the Whombat
@@ -181,7 +184,7 @@ export function OnboardingScreen({
       setBurrowHostname(onboarding.host);
       setSavedName(onboarding.agentName);
       setStep(1);
-    } else setCreateProblem(result.status === 'blocked' ? result.message : CREATE_FAILED);
+    } else setCreateProblem(result.status === 'blocked' ? result.message : createFailed());
   }
 
   // The box's own page makes the Whombat by itself, with the default name, once.
@@ -196,7 +199,7 @@ export function OnboardingScreen({
       setCreateProblem(
         err instanceof ApiError || err instanceof InvalidRequestError
           ? (err.fields.name?.[0] ?? err.message)
-          : CREATE_FAILED,
+          : createFailed(),
       ),
     );
   }, [short, burrowSlug, resumeBurrow, createRun]);
@@ -285,9 +288,7 @@ export function OnboardingScreen({
     try {
       const result = await updateOnboarding.mutateAsync({ params: { burrow: burrowSlug }, body });
       if (result.status !== 'ok') {
-        setAgentProblem(
-          result.status === 'blocked' ? result.message : 'That needs a person to approve first.',
-        );
+        setAgentProblem(result.status === 'blocked' ? result.message : t('automations.run.needsApproval'));
         return false;
       }
       setSavedName(result.data.agentName);
@@ -297,14 +298,14 @@ export function OnboardingScreen({
       setAgentProblem(
         err instanceof ApiError || err instanceof InvalidRequestError
           ? (err.fields.agentName?.[0] ?? err.message)
-          : 'Couldn’t save that. Try again in a moment.',
+          : t('common.couldntSaveMoment'),
       );
       return false;
     }
   }
 
   const copy = steps[step];
-  if (!copy) return <div className={styles.status}>Couldn’t load onboarding.</div>;
+  if (!copy) return <div className={styles.status}>{t('onboarding.loadFailed')}</div>;
 
   const finishing = completeOnboarding.isPending || updateOnboarding.isPending;
   const nextDisabled =
@@ -380,7 +381,7 @@ export function OnboardingScreen({
           {step === 0 && (
             <div className={styles.nameBlock}>
               <label htmlFor="onboarding-burrow-name" className={styles.label}>
-                WHOMBAT NAME
+                {t('onboarding.whombatName')}
               </label>
               <Input
                 id="onboarding-burrow-name"
@@ -395,10 +396,10 @@ export function OnboardingScreen({
               {unavailableReason ? (
                 <span className={styles.urlNote}>
                   {unavailableReason === 'taken'
-                    ? 'That name is already taken.'
+                    ? t('onboarding.nameTaken')
                     : unavailableReason === 'reserved'
-                      ? 'That name is reserved.'
-                      : 'That name isn’t valid.'}
+                      ? t('onboarding.nameReserved')
+                      : t('onboarding.nameInvalid')}
                 </span>
               ) : (
                 slugCheck.isError && (
@@ -432,7 +433,7 @@ export function OnboardingScreen({
             />
           )}
           {onAiStep && !clientsQuery.data && !clientsQuery.isError && (
-            <div className={styles.status}>Checking the AI providers…</div>
+            <div className={styles.status}>{t('onboarding.checkingAi')}</div>
           )}
           {onAiStep && !aiReady && <p className={styles.aiLater}>{AI_STEP_TEXT.later}</p>}
           {short && !burrowSlug && (
@@ -440,7 +441,7 @@ export function OnboardingScreen({
               {createProblem ?? AI_STEP_TEXT.preparing}{' '}
               {createProblem && (
                 <Button variant="link" onClick={() => setCreateRun((n) => n + 1)}>
-                  Try again
+                  {t('common.tryAgain')}
                 </Button>
               )}
             </div>

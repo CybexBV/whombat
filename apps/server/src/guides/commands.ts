@@ -116,8 +116,6 @@ export const actOnGuide = defineCommand({
     } catch (err) {
       throw refusalError(err);
     }
-    // “Ask Dusty” starts an agent turn (LC-10).
-    if (t.effects.some((e) => e.kind === 'wake_agent')) ctx.services.licence.assertNotLapsed();
     const answer = {
       actionId: input.actionId,
       optionIds: input.optionIds ?? null,

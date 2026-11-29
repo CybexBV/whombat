@@ -48,6 +48,7 @@ export function ranOnTitle(message: Pick<Message, 'ranOn'>): string | undefined 
   return ranOnMark(message)?.title;
 }
 
+// i18n-ignore: the start of the client's switch line, so what changed can be bold; that line is English for now.
 const SWITCHED = 'Switched to ';
 
 /**

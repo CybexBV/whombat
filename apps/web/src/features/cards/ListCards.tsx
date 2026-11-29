@@ -7,6 +7,7 @@ import { shortNameOf } from '@whombat/core/domain';
 import { formatAdditions, formatDeletions, plural, shortSha } from '@whombat/core/text';
 import { cx } from '../../components/cx';
 import { StatusPill } from '../../components/StatusDot';
+import { useWebI18n } from '../../i18n/provider';
 import styles from './Card.module.css';
 import list from './ListCard.module.css';
 import { answerSearchHref, receiptHref } from './links';
@@ -79,6 +80,7 @@ export interface AnswerCardProps {
  * when the answer came from a search. A `where` too long to sit beside the source wraps under it (CD-11).
  */
 export function AnswerCard({ card, variant = 'message', onNavigate }: AnswerCardProps) {
+  const { t } = useWebI18n();
   const search = answerSearchHref(card);
   const thread = variant === 'thread';
   return (
@@ -106,7 +108,7 @@ export function AnswerCard({ card, variant = 'message', onNavigate }: AnswerCard
       </ol>
       {search && !thread && (
         <CardAction size="sm" className={list.openSearch} href={search} onNavigate={onNavigate}>
-          Open in search
+          {t('cards.openInSearch')}
         </CardAction>
       )}
     </section>

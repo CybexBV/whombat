@@ -1,0 +1,499 @@
+/** A secure session's requests (`createSecureSession` in `secure.ts` is the core they run on). */
+
+import type { AnyEndpoint } from '@whombat/core/contracts';
+import { SESSION_MAX_DEADLINE_MS, SESSION_MIN_DEADLINE_MS } from '@whombat/protocol';
+import {
+  API_OPERATIONS,
+  type ClientMessage,
+  EXPORT_READ_OPS,
+  SESSION_EXCLUDED_API_OPS,
+  SESSION_OPERATIONS,
+} from '@whombat/protocol/session';
+import { newRequestId } from './ids';
+import { apiOpName } from './op-names';
+import { readExportFile } from './resources';
+import { abortError, type Conn, type Outcome, type Pending, type StatusWaiter } from './secure-conn';
+import {
+  errorResponse,
+  REFUSAL_CODE_OF,
+  retryPolicy,
+  type SecureSessionOptions,
+  STATUS_OF,
+} from './secure-policy';
+import {
+  type ApplianceSession,
+  type CallOptions,
+  type CommandStatus,
+  ConnectionLostError,
+  type ConnectionState,
+  DeadlineExceededError,
+  NotDeliveredError,
+  type OperationInput,
+  type OperationResponse,
+  OutcomeRedactedError,
+  OutcomeUnknownError,
+  SessionClosedError,
+  StreamError,
+} from './types';
+
+/** How many reads that were too large for one message the session remembers (so they go straight to a stream). */
+const TOO_LARGE_REMEMBERED = 64;
+
+/** What an API answer read through an export stream may weigh (the audit CSV, a pack archive, a large read). */
+const EXPORT_CALL_MAX_BYTES = 64 * 1024 * 1024;
+/** The least time a read that outgrew one message gets through its export stream. */
+const TOO_LARGE_READ_MS = 60_000;
+
+/**
+ * `outcome{rejected, error.code: unknown_outcome}` (CT-196): the appliance has the request but can't tell whether it
+ * took effect — it acted outside its commit before its answer was lost. Unknown, not a refusal.
+ */
+function mayHaveHappened(m: Outcome): boolean {
+  return m.state === 'rejected' && m.error?.code === 'unknown_outcome';
+}
+
+function outcomeResponse(requestId: string, m: Outcome): OperationResponse {
+  if (m.error) return errorResponse(requestId, m.error);
+  return { status: m.result?.kind === 'approval_required' ? 202 : 200, body: m.result?.output, requestId };
+}
+
+/**
+ * The JSON the request carries, as HTTP would send it: `undefined` members dropped, dates as ISO strings. The
+ * protocol validates inputs as JSON values, and a parsed query often holds `undefined` for absent parameters.
+ */
+export function toJson<T>(value: T): T {
+  return value === undefined ? value : (JSON.parse(JSON.stringify(value)) as T);
+}
+
+/** What the requests use of the session's core (`createSecureSession`): its settings, its tables and its connection. */
+export interface RequestsCore {
+  options: SecureSessionOptions;
+  now: () => number;
+  deadlineMs: number;
+  statusPollMs: number;
+  statusPollMaxMs: number;
+  acceptedWaitMs: number;
+  pending: Map<string, Pending>;
+  statusHooks: Map<string, Set<StatusWaiter>>;
+  tooLarge: Set<string>;
+  state: () => ConnectionState;
+  conn: () => Conn | null;
+  wanted: () => boolean;
+  send: (c: Conn, message: ClientMessage) => boolean;
+  connectNow: () => void;
+  openResource: ApplianceSession['openResource'];
+}
+
+/**
+ * The session's requests: idempotency ids, deadlines, cancellation, the durable-command phases and `status`. The core
+ * hands each frame about a request to what this returns.
+ */
+export function createRequests(core: RequestsCore) {
+  const {
+    options,
+    now,
+    deadlineMs,
+    statusPollMs,
+    statusPollMaxMs,
+    acceptedWaitMs,
+    pending,
+    statusHooks,
+    tooLarge,
+    state,
+    conn,
+    wanted,
+    send,
+    connectNow,
+    openResource,
+  } = core;
+
+  /**
+   * Why a request ends without an answer (the session closed, the caller aborted, the appliance cancelled it), as the
+   * caller should see it (AP-571, AP-576): a read or a request never sent just ends with `reason`; anything else that
+   * was sent may have been applied, so it is `OutcomeUnknownError` with `reason` as its cause.
+   */
+  function givenUp(p: Pending, reason: Error): Error {
+    return p.phase === 'queued' || p.policy.reask ? reason : unknownOutcome(p, reason);
+  }
+
+  /** `OutcomeUnknownError` for `p`, saying whether the appliance had acknowledged it (AP-574). */
+  function unknownOutcome(p: Pending, cause?: Error): OutcomeUnknownError {
+    return new OutcomeUnknownError(p.op, p.id, { ...(cause && { cause }), acknowledged: p.acknowledged });
+  }
+
+  /** The appliance acknowledged `p` in `state`: a new state is progress, and the status interval starts over. */
+  function progressed(p: Pending, state: 'accepted' | 'executing'): boolean {
+    p.acknowledged = true;
+    if (p.seen === state) return false;
+    p.seen = state;
+    p.progressAt = now();
+    p.pollDelay = statusPollMs;
+    return true;
+  }
+
+  function finish(p: Pending, settle: () => void) {
+    if (!pending.has(p.id)) return;
+    pending.delete(p.id);
+    if (p.deadlineTimer) clearTimeout(p.deadlineTimer);
+    if (p.pollTimer) clearTimeout(p.pollTimer);
+    p.cleanup();
+    settle();
+  }
+
+  /** Whether `p` belongs to an exchange that runs on another connection than `c` (`CallOptions.tie`). */
+  function tiedElsewhere(p: Pending, c: Conn): boolean {
+    const tied = p.options.tie?.connection;
+    return tied !== undefined && tied !== c.gen;
+  }
+
+  function sendRequest(c: Conn, p: Pending) {
+    // A tied call is never sent on another connection than its exchange's: not when it waited for one, and not again
+    // after `status` found no receipt (asking `status` itself sends nothing of the call).
+    if (tiedElsewhere(p, c)) {
+      finish(p, () =>
+        p.reject(p.phase === 'queued' ? new ConnectionLostError(p.op, p.id) : unknownOutcome(p)),
+      );
+      return;
+    }
+    const remaining = Math.min(
+      SESSION_MAX_DEADLINE_MS,
+      Math.max(SESSION_MIN_DEADLINE_MS, p.deadlineAt - now()),
+    );
+    try {
+      if (send(c, { t: 'request', id: p.id, op: p.op, input: p.input as never, deadlineMs: remaining })) {
+        p.phase = 'sent';
+        p.sentOn = c.gen;
+        // The first call of a tied exchange names its connection.
+        if (p.options.tie && p.options.tie.connection === undefined) p.options.tie.connection = c.gen;
+      }
+    } catch (error) {
+      // Not a valid request (id, op or input outside the protocol's bounds): nothing was sent.
+      finish(p, () => p.reject(error));
+    }
+  }
+
+  function checkStatus(c: Conn, p: Pending) {
+    p.phase = p.phase === 'accepted' || p.phase === 'executing' ? p.phase : 'checking';
+    p.sentOn = c.gen;
+    send(c, { t: 'status', id: p.id });
+  }
+
+  function onOutcome(c: Conn, p: Pending, m: Outcome) {
+    switch (m.state) {
+      case 'completed':
+      case 'rejected': {
+        if (m.redacted && m.state === 'completed') {
+          finish(p, () => p.reject(new OutcomeRedactedError(p.op, p.id, 'completed')));
+          return;
+        }
+        // Not a refusal: it acted outside its commit and may have happened (CT-196). Known to the appliance, so
+        // acknowledged — never resent (AP-582).
+        if (mayHaveHappened(m)) {
+          p.acknowledged = true;
+          finish(p, () => p.reject(unknownOutcome(p)));
+          return;
+        }
+        const response = outcomeResponse(p.id, m);
+        finish(p, () => p.resolve(response));
+        return;
+      }
+      case 'accepted':
+      case 'executing': {
+        p.phase = m.state;
+        // A runtime's `executing` may still precede its commit (A4); counting it is the safe side (AP-574).
+        const changed = progressed(p, m.state);
+        if (p.deadlineTimer) clearTimeout(p.deadlineTimer);
+        p.deadlineTimer = null;
+        if (changed) p.options.onProgress?.(m.state);
+        // Nothing has changed for too long: an orphaned receipt (a runtime before 0.29.1 answers `accepted` for ever)
+        // or stuck work. Stop asking; a person checks again (AP-578).
+        if (now() - p.progressAt >= acceptedWaitMs) {
+          finish(p, () => p.reject(unknownOutcome(p)));
+          return;
+        }
+        const wait = p.pollDelay;
+        p.pollDelay = Math.min(statusPollMaxMs, p.pollDelay * 2);
+        p.pollTimer = setTimeout(() => {
+          p.pollTimer = null;
+          if (conn() === c && pending.has(p.id)) checkStatus(c, p);
+        }, wait);
+        return;
+      }
+      case 'not_found':
+        // No receipt. For a `receipt` op never acknowledged, within the receipt retention, that means it never committed:
+        // resend the same request (id and input), which the appliance runs at most once. Once acknowledged, the receipt
+        // expired (AP-574). Destructive ops (MA-09), secret ones (CT-44), ops with effects outside the receipt's
+        // transaction and ops this build doesn't know wait for a person (CT-194).
+        if (p.policy.resend && !p.acknowledged) sendRequest(c, p);
+        else finish(p, () => p.reject(unknownOutcome(p)));
+        return;
+    }
+  }
+
+  function onDeadline(p: Pending) {
+    p.deadlineTimer = null;
+    if (!pending.has(p.id)) return;
+    if (p.phase === 'accepted' || p.phase === 'executing') return;
+    if (p.phase === 'queued') {
+      finish(p, () => p.reject(new NotDeliveredError(p.op, p.id)));
+      return;
+    }
+    const live = conn();
+    if (live) send(live, { t: 'cancel', id: p.id });
+    // Reads can simply be asked again; anything else that was sent may have been applied.
+    finish(p, () => p.reject(p.policy.reask ? new DeadlineExceededError(p.op, p.id) : unknownOutcome(p)));
+  }
+
+  function start(
+    op: string,
+    input: unknown,
+    method: string,
+    callOptions: CallOptions,
+    ephemeral = false,
+  ): Promise<OperationResponse> {
+    const current = state();
+    if (current.status === 'closed') return Promise.reject(new SessionClosedError(current.reason));
+    const signal = callOptions.signal;
+    if (signal?.aborted) return Promise.reject(abortError());
+    const id = callOptions.requestId ?? newRequestId();
+    if (pending.has(id)) return Promise.reject(new Error(`request ${id} is already in flight`));
+    // A later call of a tied exchange goes on its connection or not at all: it is never kept for the next one.
+    const tied = callOptions.tie?.connection;
+    const at = conn();
+    if (tied !== undefined && (!at || at.gen !== tied || at.draining))
+      return Promise.reject(new ConnectionLostError(op, id));
+    return new Promise<OperationResponse>((resolve, reject) => {
+      const onAbort = () => {
+        const p = pending.get(id);
+        if (!p) return;
+        // `cancel` stops it only before it is accepted, and only if it arrives in time (AP-576).
+        const live = conn();
+        if (p.phase !== 'queued' && live) send(live, { t: 'cancel', id });
+        finish(p, () => p.reject(givenUp(p, abortError())));
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
+      const p: Pending = {
+        id,
+        op,
+        input,
+        ephemeral,
+        policy: retryPolicy(op, method, options.isDestructive),
+        phase: 'queued',
+        acknowledged: false,
+        seen: null,
+        progressAt: now(),
+        pollDelay: statusPollMs,
+        sentOn: 0,
+        deadlineAt: now() + (callOptions.deadlineMs ?? deadlineMs),
+        deadlineTimer: null,
+        pollTimer: null,
+        options: callOptions,
+        resolve,
+        reject,
+        cleanup: () => signal?.removeEventListener('abort', onAbort),
+      };
+      p.deadlineTimer = setTimeout(() => onDeadline(p), p.deadlineAt - now());
+      pending.set(id, p);
+      const live = conn();
+      if (live && !live.draining) sendRequest(live, p);
+      else if (!wanted()) connectNow();
+    });
+  }
+
+  /**
+   * An API call. A file output (`transfer: 'export'`, e.g. the audit CSV) and an export op (`exportOp`, answered as an
+   * `ExportFile`, AP-45) are only ever read through an export stream; so are the reads whose answer can outgrow one
+   * message (`EXPORT_READ_OPS`: Settings → Skills' library, a skill, a file, a hub search and preview; contracts 2.0
+   * CT-1418, app AP-5521), from the start, a refusal answered as the op's own error. Any other exportable answer too
+   * large for one message (`too_large`, `details.code: use_export_stream`) is read again through one, transparently
+   * (parity G-03).
+   */
+  async function call(
+    ep: AnyEndpoint,
+    input: OperationInput,
+    callOptions: CallOptions = {},
+  ): Promise<OperationResponse> {
+    const op = apiOpName(ep);
+    // Not over a session (`SESSION_EXCLUDED_API_OPS`, CT-1263): the box's own Web Push keys; managed push goes through
+    // control, content-free. Answered here, never sent.
+    if (SESSION_EXCLUDED_API_OPS.includes(op))
+      return {
+        status: 404,
+        body: { error: { code: 'not_available', message: 'This isn’t available through this connection.' } },
+        requestId: callOptions.requestId ?? newRequestId(),
+      };
+    const spec = API_OPERATIONS.get(op);
+    const body = input.body === undefined ? {} : { body: toJson(input.body) };
+    const wire = { params: toJson(input.params), query: toJson(input.query), ...body };
+    if (spec?.transfer === 'export' || spec?.exportOp) return exportCall(op, wire, callOptions);
+    if (spec?.exportable && EXPORT_READ_OPS.includes(op)) return exportRead(op, wire, callOptions);
+    // A read that was too large for one message last time goes straight to the stream: asking it as a request first
+    // makes the box build the whole answer just to refuse it.
+    const tooLargeKey = spec?.exportable ? `${op}\n${JSON.stringify(wire)}` : null;
+    if (tooLargeKey !== null && tooLarge.has(tooLargeKey)) {
+      tooLarge.delete(tooLargeKey);
+      tooLarge.add(tooLargeKey);
+      return readTooLarge(op, wire, callOptions);
+    }
+    const res = await start(op, wire, ep.method, callOptions);
+    const code = (res.body as { error?: { code?: string } } | undefined)?.error?.code;
+    if (tooLargeKey !== null && res.status === 413 && code === 'use_export_stream') {
+      tooLarge.add(tooLargeKey);
+      if (tooLarge.size > TOO_LARGE_REMEMBERED) tooLarge.delete(tooLarge.values().next().value as string);
+      return readTooLarge(op, wire, callOptions);
+    }
+    return res;
+  }
+
+  /**
+   * A read whose answer outgrew one message, through an export stream, within a deadline like the request's (at least
+   * `TOO_LARGE_READ_MS`): a stream that never ends (a bulk slot that never frees, an answer that stops coming) would
+   * leave the read waiting for ever, and the screen showing what it had before.
+   */
+  async function readTooLarge(
+    op: string,
+    input: unknown,
+    callOptions: CallOptions,
+  ): Promise<OperationResponse> {
+    const outer = callOptions.signal;
+    const controller = new AbortController();
+    const stop = () => controller.abort();
+    if (outer?.aborted) stop();
+    else outer?.addEventListener('abort', stop, { once: true });
+    let late = false;
+    const timer = setTimeout(
+      () => {
+        late = true;
+        stop();
+      },
+      Math.max(callOptions.deadlineMs ?? deadlineMs, TOO_LARGE_READ_MS),
+    );
+    try {
+      return await exportCall(op, input, { ...callOptions, signal: controller.signal });
+    } catch (error) {
+      if (late) throw new DeadlineExceededError(op, callOptions.requestId ?? newRequestId());
+      throw error;
+    } finally {
+      clearTimeout(timer);
+      outer?.removeEventListener('abort', stop);
+    }
+  }
+
+  /**
+   * An operation's output read through an export stream, answered like a request: JSON parsed, text as text. A file
+   * (an export op such as `packs.export`, or any stream that is neither JSON nor text) is answered as an `ExportFile`
+   * — its raw bytes checked against `stream_done.sha256` — never decoded as text or rebuilt into a JSON body (AP-45).
+   */
+  async function exportCall(
+    op: string,
+    input: unknown,
+    callOptions: CallOptions,
+  ): Promise<OperationResponse> {
+    const stream = await openResource(
+      { kind: 'export', op, input },
+      callOptions.signal ? { signal: callOptions.signal } : {},
+    );
+    const type = stream.meta.contentType.toLowerCase();
+    const json = /[/+]json\b/.test(type);
+    const text = !json && type.startsWith('text/') && !API_OPERATIONS.get(op)?.exportOp;
+    const file = await readExportFile(stream, EXPORT_CALL_MAX_BYTES);
+    if (!json && !text) return { status: 200, body: file, requestId: newRequestId() };
+    const decoded = new TextDecoder().decode(file.bytes);
+    return {
+      status: 200,
+      body: json ? (decoded ? JSON.parse(decoded) : undefined) : decoded,
+      requestId: newRequestId(),
+    };
+  }
+
+  /**
+   * A read through an export stream from the start (`EXPORT_READ_OPS`, AP-5521). The runtime refuses it as it would
+   * have answered the request (CT-21): `stream_refused` with the op's words and its reason's code in `details.code`
+   * (the application's, such as `skill_hub_unavailable`, else the error's own). That refusal is answered as the op's
+   * error, so a caller reads `not_found` or `skill_hub_unavailable` as it would from the request; a stream that broke
+   * (lost, damaged, too large, cancelled) throws as it did.
+   */
+  async function exportRead(
+    op: string,
+    input: unknown,
+    callOptions: CallOptions,
+  ): Promise<OperationResponse> {
+    try {
+      return await exportCall(op, input, callOptions);
+    } catch (error) {
+      const details = (error instanceof StreamError ? error.details : undefined) as
+        | Record<string, unknown>
+        | undefined;
+      const reason = typeof details?.code === 'string' ? details.code : details?.reason;
+      if (!(error instanceof StreamError) || typeof reason !== 'string') throw error;
+      const requestId = callOptions.requestId ?? newRequestId();
+      const known = Object.hasOwn(STATUS_OF, reason);
+      const code = known ? reason : (REFUSAL_CODE_OF[reason] ?? 'conflict');
+      return errorResponse(requestId, {
+        code,
+        message: error.message,
+        details: { ...details, code: reason },
+      });
+    }
+  }
+
+  function invoke(
+    op: string,
+    input: unknown,
+    callOptions: CallOptions & { mutating?: boolean } = {},
+  ): Promise<OperationResponse> {
+    // Ephemeral session ops (`enroll.claim.begin`, CT-61): no receipt, never resent.
+    const ephemeral = SESSION_OPERATIONS.get(op)?.ephemeral === true;
+    return start(op, input, callOptions.mutating === false ? 'GET' : 'POST', callOptions, ephemeral);
+  }
+
+  async function status(requestId: string, ep: AnyEndpoint): Promise<CommandStatus> {
+    const c = conn();
+    if (!c) throw new NotDeliveredError(ep.id, requestId);
+    if (pending.has(requestId)) throw new Error(`request ${requestId} is still in flight`);
+    return new Promise<CommandStatus>((resolve, reject) => {
+      const hooks = statusHooks.get(requestId) ?? new Set<StatusWaiter>();
+      statusHooks.set(requestId, hooks);
+      const answer = (m: Outcome) => {
+        clearTimeout(timer);
+        if (mayHaveHappened(m)) resolve({ state: 'unknown', acknowledged: true });
+        else if (m.state === 'completed' || m.state === 'rejected')
+          resolve({
+            state: m.state,
+            response: outcomeResponse(requestId, m),
+            ...(m.redacted && m.state === 'completed' && { redacted: true as const }),
+          });
+        else if (m.state === 'not_found') resolve({ state: 'unknown' });
+        else resolve({ state: m.state });
+      };
+      const waiter: StatusWaiter = {
+        answer,
+        fail: (error) => {
+          clearTimeout(timer);
+          reject(error);
+        },
+      };
+      // Only this caller's hook: an earlier one timing out never takes a later one with it.
+      const timer = setTimeout(() => {
+        hooks.delete(waiter);
+        if (hooks.size === 0 && statusHooks.get(requestId) === hooks) statusHooks.delete(requestId);
+        reject(new DeadlineExceededError(ep.id, requestId));
+      }, deadlineMs);
+      hooks.add(waiter);
+      send(c, { t: 'status', id: requestId });
+    });
+  }
+
+  return {
+    givenUp,
+    unknownOutcome,
+    progressed,
+    finish,
+    sendRequest,
+    checkStatus,
+    onOutcome,
+    call,
+    invoke,
+    status,
+  };
+}

@@ -3,14 +3,15 @@
  * it with Add to a backup job, and the list on every backup storage of the server, newest first, each restorable,
  * protectable, with notes and Delete (`manage/BackupTable.tsx`).
  */
-import { formatRelativeDay, plural } from '@whombat/client/hosts';
+import { formatRelativeDay } from '@whombat/client/hosts';
 import { useHostManageRead } from '@whombat/client/hosts/react';
 import type { HostGuest } from '@whombat/core/domain';
 import { Info } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
-import { currentLocale } from '../../../i18n/provider';
+import { liveT, liveTranslator } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { AddToJobDialog } from '../manage/BackupJobs';
 import { BackupTable } from '../manage/BackupTable';
 import { BackupNowDialog } from '../manage/GuestDialogs';
@@ -26,6 +27,7 @@ export function BackupsTab({
   guests = [],
   timeZone,
 }: GuestTabProps & { guests?: readonly HostGuest[] }) {
+  const { t } = useWebI18n();
   const list = useHostManageRead({
     params: { burrow, serverId },
     query: { op: 'backup.list', guestId: guest.id, platform: 'pve' },
@@ -42,23 +44,25 @@ export function BackupsTab({
         <div className={styles.notice}>
           <div className={wb.wbNote} style={{ flex: 1 }}>
             <Icon icon={Info} size={16} />
-            <span>No backup plan covers {guest.name}: Proxmox only backs it up when someone asks.</span>
+            <span>{t('guest.noBackupPlan', { name: guest.name })}</span>
           </div>
           <Button size="sm" onClick={() => setDialog('job')}>
-            Add to a backup job
+            {t('guest.addToBackupJob')}
           </Button>
         </div>
       ) : null}
       <Card
-        title="Backups"
+        title={liveT('srv.backups')}
         meta={
           newest
-            ? `${plural(items.length, 'backup')}, newest ${formatRelativeDay(Date.parse(newest), Date.now(), timeZone, currentLocale())}`
+            ? liveTranslator().tp('srv.backupsNewest', items.length, {
+                when: formatRelativeDay(Date.parse(newest), Date.now(), timeZone, currentLocale()),
+              })
             : undefined
         }
         link={
           <Button size="sm" style={{ marginLeft: 'auto' }} onClick={() => setDialog('now')}>
-            Back up now
+            {t('libvirt.backups.backUpNow')}
           </Button>
         }
       >
@@ -73,7 +77,9 @@ export function BackupsTab({
             timeZone={timeZone}
           />
         ) : (
-          <Empty>{list.isLoading ? 'Looking…' : `No backups of ${guest.name} yet.`}</Empty>
+          <Empty>
+            {list.isLoading ? liveT('srv.looking') : liveT('srv.noBackupsOfNameYet', { name: guest.name })}
+          </Empty>
         )}
       </Card>
       {dialog === 'now' ? (

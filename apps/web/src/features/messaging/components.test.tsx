@@ -12,7 +12,7 @@ import {
 } from '@whombat/fixtures';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { Composer, type ComposerProps, UPLOADS_UNAVAILABLE } from './Composer';
+import { Composer, type ComposerProps, uploadsUnavailable } from './Composer';
 import { MessageRow } from './MessageRow';
 import { principalLookup } from './model';
 
@@ -120,7 +120,7 @@ describe('Composer', () => {
     render(<ControlledComposer onSubmit={vi.fn()} />);
     const file = screen.getByRole('button', { name: '+ file' });
     expect(file.getAttribute('aria-disabled')).toBe('true');
-    expect(file.getAttribute('title')).toBe(UPLOADS_UNAVAILABLE);
+    expect(file.getAttribute('title')).toBe(uploadsUnavailable());
   });
 });
 

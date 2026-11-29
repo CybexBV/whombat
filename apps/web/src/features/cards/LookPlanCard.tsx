@@ -1,5 +1,4 @@
 import {
-  LOOK_PLAN_WORDS,
   type LookPlanCardView,
   lookFixOutcomeText,
   lookPlanCardView,
@@ -17,6 +16,7 @@ import { cx } from '../../components/cx';
 import { DustyCard } from '../../components/DustyCard';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
+import { LOOK_PLAN_WORDS } from '../../i18n/clientWords';
 import { LookSays } from '../home/LookSays';
 import { useThingCard } from '../things/useKnownThings';
 import styles from './LookPlanCard.module.css';

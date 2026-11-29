@@ -1,6 +1,6 @@
 # Mobile reach: navigation and notifications (MN-01…MN-19)
 
-Stream MN of the improvement-review build (Whombat `docs/implementation/improvement-review/assignment.md` §6.2, report
+Stream MN of the improvement-review build (Whombat `docs/archive/implementation/improvement-review/assignment.md` §6.2, report
 section D items 5–8 and 15), in `apps/mobile` on contracts 0.55.0 (`notification.read`, CT-300). Android first; the
 native pieces are in `modules/whombat-live` (Kotlin, compiled with `./gradlew :whombat-live:compileReleaseKotlin` after
 a prebuild; no emulator in this stream — the lead's one emulator pass checks the list at the end).

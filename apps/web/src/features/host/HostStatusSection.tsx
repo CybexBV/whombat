@@ -20,14 +20,7 @@ import {
   hostTimeTicks,
   splitLead,
 } from '@whombat/client';
-import {
-  formatBytes,
-  formatMbits,
-  formatUsagePct,
-  HOST_RANGE_LABELS,
-  hostStatusCopy,
-  NBSP,
-} from '@whombat/core/text';
+import { formatBytes, formatMbits, formatUsagePct, hostStatusCopy, NBSP } from '@whombat/core/text';
 import { HOST_METRICS_RANGES, type HostMetrics } from '@whombat/protocol/session';
 import { BatteryLow, BatteryMedium, Plug } from 'lucide-react';
 import { type ReactNode, useCallback, useId, useMemo, useRef, useState } from 'react';
@@ -47,7 +40,7 @@ import { SkeletonRows } from '../../components/ListState';
 import { SectionLabel } from '../../components/SectionLabel';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { StatusDot } from '../../components/StatusDot';
-import { THIS_WHOMBAT_TEXT } from '../../i18n/clientWords';
+import { HOST_RANGE_LABELS, THIS_WHOMBAT_TEXT } from '../../i18n/clientWords';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import styles from './HostStatus.module.css';
@@ -70,7 +63,12 @@ const DISK_COLORS: Record<HostDiskRowKey, string> = {
   free: 'var(--sf2)',
 };
 
-const RANGE_OPTIONS = HOST_METRICS_RANGES.map((r) => ({ value: r, label: HOST_RANGE_LABELS[r] }));
+const RANGE_OPTIONS = HOST_METRICS_RANGES.map((r) => ({
+  value: r,
+  get label() {
+    return HOST_RANGE_LABELS[r];
+  },
+}));
 
 /** How the box is doing (BS-01): the person's, there is nobody else to keep it from (one-person.md AP-5694). */
 export function HostStatusSection({ burrow }: { burrow: string }) {

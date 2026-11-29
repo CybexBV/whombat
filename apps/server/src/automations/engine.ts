@@ -26,7 +26,7 @@ import { type LockSession, lockHeld, takeLock, unlock } from './engine/lock';
 import { DEFAULT_ENGINE_OPTIONS, type EngineOptions } from './engine/options';
 import { activeRunIds, RunAdvancer } from './engine/run-advance';
 import { Schedules } from './engine/schedules';
-import { eventBurrows, scanBurrow, skipEventCursors } from './engine/triggers';
+import { eventBurrows, scanBurrow } from './engine/triggers';
 import { CONTINUE_STEP } from './steps';
 
 export { ENGINE_LOCK } from './engine/lock';
@@ -280,22 +280,15 @@ export class AutomationEngine {
         log.error({ err: String(err), stack: (err as Error)?.stack }, `automations: ${what} failed`);
       }
     };
-    if (this.services.licence.lapsed) {
-      // A lapsed licence (LC-10): automations are paused. Schedules and triggers that come due meanwhile are
-      // skipped, not caught up once the box is licensed again; started runs wait where they are. Approved actions
-      // still execute (recovery below).
-      await step('skip while lapsed', () => this.skipWhileLapsed());
-    } else {
-      await step('trigger scan', () => this.scanEvents());
-      await step('schedules', () => this.scanSchedules());
-      await step('runs', () => this.advanceAll());
-      // After the work is done (AR-42): at most once a minute, the merged pull requests' branches.
-      if (this.active && performance.now() - this.lastCleanup > this.options.recoverEveryMs) {
-        this.lastCleanup = performance.now();
-        await step('branch cleanup', () =>
-          cleanUpMergedBranches(this.services, this.services.clock(), this.cleanupRetry),
-        );
-      }
+    await step('trigger scan', () => this.scanEvents());
+    await step('schedules', () => this.scanSchedules());
+    await step('runs', () => this.advanceAll());
+    // After the work is done (AR-42): at most once a minute, the merged pull requests' branches.
+    if (this.active && performance.now() - this.lastCleanup > this.options.recoverEveryMs) {
+      this.lastCleanup = performance.now();
+      await step('branch cleanup', () =>
+        cleanUpMergedBranches(this.services, this.services.clock(), this.cleanupRetry),
+      );
     }
     // Monotonic: a wall clock stepped back (an NTP correction) must not hold periodic recovery off until it
     // catches up again.
@@ -304,18 +297,6 @@ export class AutomationEngine {
       this.lastRecover = now;
       await step('approval recovery', () => this.services.approvals.recover());
     }
-  }
-
-  /**
-   * While the licence is lapsed (LC-10): every schedule that came due moves to its next fire after now without a run,
-   * and every burrow's trigger cursor moves past the events so far, so nothing missed meanwhile runs later. Returns
-   * how many schedules and cursors moved.
-   */
-  async skipWhileLapsed(): Promise<number> {
-    const now = this.services.clock();
-    const moved = (await this.schedules.skipDue(now)) + (await skipEventCursors(this.services, now));
-    if (moved) this.services.log.info({ moved }, 'automations: skipped while the licence is lapsed');
-    return moved;
   }
 
   /** At boot (as the active engine): stuck approval executions, approvals decided before a crash, runs. */

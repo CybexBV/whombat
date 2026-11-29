@@ -372,8 +372,8 @@ let
     }
     // extra;
   noPrevious = "not applicable: no previous release from the migration baseline on (vm-tests/upgrade-gates/previous.json, IN-415)";
-  # Gate 5 updates from the migration test's baseline (../common/migration-baseline.nix): this tree names none, the
-  # maintainers' CI gives it one (WHOMBAT_MIGRATION_BASELINE).
+  # Gate 5 updates from the migration test's baseline (../common/migration-baseline.nix): the release this tree's
+  # migration-baseline.json names, or the one WHOMBAT_MIGRATION_BASELINE names instead.
   hasBaseline = import ../common/migration-baseline.nix != null;
   notApplicable =
     lib.optionalAttrs (!hasBaseline) {

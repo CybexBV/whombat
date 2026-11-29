@@ -23,6 +23,7 @@ import {
 } from '@whombat/core/feedback/drop';
 import { and, asc, eq, isNotNull, notInArray, sql } from 'drizzle-orm';
 import { feedbackDropSites, feedbackDropState, feedbackIntegrations } from '../../db/schema/index';
+import { dbWrite } from '../../db/writes';
 import type { ManagerPort } from '../../managed/ports';
 import type { Services } from '../../services';
 import type { IntegrationRow } from '../integrations';
@@ -82,14 +83,16 @@ export async function publishableIntegrations(services: Services): Promise<Integ
 /** Takes `n` fresh sequence numbers (at least one); returns the first. The counter ends at the last one. */
 async function takeSeqs(services: Services, n: number, above = 0): Promise<number> {
   const count = Math.max(1, n);
-  const [row] = await services.db
-    .insert(feedbackDropState)
-    .values({ id: 1, cardSeq: Math.max(above, 0) + count })
-    .onConflictDoUpdate({
-      target: feedbackDropState.id,
-      set: { cardSeq: sql`greatest(${feedbackDropState.cardSeq}, ${above}) + ${count}` },
-    })
-    .returning({ cardSeq: feedbackDropState.cardSeq });
+  const [row] = await dbWrite(services.db, (w) =>
+    w
+      .insert(feedbackDropState)
+      .values({ id: 1, cardSeq: Math.max(above, 0) + count })
+      .onConflictDoUpdate({
+        target: feedbackDropState.id,
+        set: { cardSeq: sql`greatest(${feedbackDropState.cardSeq}, ${above}) + ${count}` },
+      })
+      .returning({ cardSeq: feedbackDropState.cardSeq }),
+  );
   if (!row) throw new Error('feedback drop: no sequence');
   return row.cardSeq - count + 1;
 }
@@ -184,45 +187,47 @@ async function recordSync(
   const now = services.clock();
   const ok = new Set(accepted);
   const refusedAt = new Map<number, string>(refused.map((r) => [r.index, r.code]));
-  await services.db.transaction(async (tx) => {
-    for (const [i, row] of rows.entries()) {
-      const card = cards[i]?.card;
-      const code = refusedAt.get(i) ?? (ok.has(row.siteId) ? null : 'not_accepted');
-      if (code) {
-        // Control keeps the card it held for a site whose new card it refused (FD-41), unless the site is another
-        // device's: then nothing of ours is published.
-        const lost =
-          code === 'site_bound_elsewhere' ? { publishedAt: null, cardSeq: null, expiresAt: null } : {};
+  await dbWrite(services.db, (w) =>
+    w.transaction(async (tx) => {
+      for (const [i, row] of rows.entries()) {
+        const card = cards[i]?.card;
+        const code = refusedAt.get(i) ?? (ok.has(row.siteId) ? null : 'not_accepted');
+        if (code) {
+          // Control keeps the card it held for a site whose new card it refused (FD-41), unless the site is another
+          // device's: then nothing of ours is published.
+          const lost =
+            code === 'site_bound_elsewhere' ? { publishedAt: null, cardSeq: null, expiresAt: null } : {};
+          await tx
+            .insert(feedbackDropSites)
+            .values({ siteId: row.siteId, integrationId: row.id, updatedAt: now, refused: code })
+            .onConflictDoUpdate({
+              target: feedbackDropSites.siteId,
+              set: { integrationId: row.id, updatedAt: now, refused: code, ...lost },
+            });
+          continue;
+        }
+        const values = {
+          publishedAt: now,
+          cardSeq: card?.seq ?? null,
+          expiresAt: card ? new Date(card.expiresAt * 1000) : null,
+          refused: null,
+        };
         await tx
           .insert(feedbackDropSites)
-          .values({ siteId: row.siteId, integrationId: row.id, updatedAt: now, refused: code })
+          .values({ siteId: row.siteId, integrationId: row.id, updatedAt: now, ...values })
           .onConflictDoUpdate({
             target: feedbackDropSites.siteId,
-            set: { integrationId: row.id, updatedAt: now, refused: code, ...lost },
+            set: { integrationId: row.id, updatedAt: now, ...values },
           });
-        continue;
       }
-      const values = {
-        publishedAt: now,
-        cardSeq: card?.seq ?? null,
-        expiresAt: card ? new Date(card.expiresAt * 1000) : null,
-        refused: null,
-      };
+      // Everything else was withdrawn by this full set.
+      const kept = rows.map((r) => r.siteId);
       await tx
-        .insert(feedbackDropSites)
-        .values({ siteId: row.siteId, integrationId: row.id, updatedAt: now, ...values })
-        .onConflictDoUpdate({
-          target: feedbackDropSites.siteId,
-          set: { integrationId: row.id, updatedAt: now, ...values },
-        });
-    }
-    // Everything else was withdrawn by this full set.
-    const kept = rows.map((r) => r.siteId);
-    await tx
-      .delete(feedbackDropSites)
-      .where(kept.length ? notInArray(feedbackDropSites.siteId, kept) : sql`true`);
-    await tx.update(feedbackDropState).set({ syncedAt: now }).where(eq(feedbackDropState.id, 1));
-  });
+        .delete(feedbackDropSites)
+        .where(kept.length ? notInArray(feedbackDropSites.siteId, kept) : sql`true`);
+      await tx.update(feedbackDropState).set({ syncedAt: now }).where(eq(feedbackDropState.id, 1));
+    }),
+  );
 }
 
 /**

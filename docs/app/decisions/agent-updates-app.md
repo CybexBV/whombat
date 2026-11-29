@@ -2,7 +2,7 @@
 
 John, 2026-10-20: “I want the agents to automatically update if there is a new version.” The product decisions are
 Whombat's `docs/decisions/agent-updates.md` (AU-01…AU-10); this is stream U of
-`docs/implementation/agent-updates/assignment.md` there: AU-06, AU-08 and AU-09 on the web's System tab and This
+`docs/archive/implementation/agent-updates/assignment.md` there: AU-06, AU-08 and AU-09 on the web's System tab and This
 Whombat → About, and on the phone's server screen and Settings. Contracts 0.99.0 (CT-510…CT-516: `HostAgentUpdate`'s
 `reasonCode`, `auto`, `state` `waiting`/`halted`, `waitingFor`, `failedVersion`, `updatedAt`, `canInstall`;
 `HostAgentSettings`; `hosts.agentSettings`, `hosts.updateAgentSettings`, `hosts.updateAgent`; feature

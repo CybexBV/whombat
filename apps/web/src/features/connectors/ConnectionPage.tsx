@@ -20,17 +20,10 @@
  * footer, the Vault's tool rows.
  */
 import { createLink, useNavigate } from '@tanstack/react-router';
-import {
-  ApiError,
-  disconnectQuery,
-  ONEPASSWORD_APP_TEXT,
-  ONEPASSWORD_DISCONNECT_OPTIONS,
-  withBurrow,
-} from '@whombat/client';
+import { ApiError, disconnectQuery, onePasswordDisconnectOptions, withBurrow } from '@whombat/client';
 import {
   accessChoices,
   type ChoiceSetting,
-  CONNECT_FORM_TEXT,
   choiceSavedText,
   choiceSettings,
   codeProblem,
@@ -41,7 +34,6 @@ import {
   guidedSteps,
   raiseNote,
   reconnectServiceLoginBody,
-  SIGN_IN_AGAIN_TEXT,
   setSecretBody,
 } from '@whombat/client/connections';
 import { useMacChoices } from '@whombat/client/hosts/react';
@@ -76,7 +68,9 @@ import { SegmentedControl } from '../../components/SegmentedControl';
 import { type DotTone, StatusDot } from '../../components/StatusDot';
 import { Tag } from '../../components/Tag';
 import { useToast } from '../../components/Toast';
-import { currentLocale } from '../../i18n/provider';
+import { CONNECT_FORM_TEXT, ONEPASSWORD_APP_TEXT, SIGN_IN_AGAIN_TEXT } from '../../i18n/clientWords';
+import { liveT } from '../../i18n/live';
+import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import styles from '../settings/SettingsScreen.module.css';
 import k from './Catalog.module.css';
@@ -177,11 +171,7 @@ export function ConnectionPage({
       <>
         {embedded ? null : <CatalogHeader entry={entry} />}
         <ErrorNote
-          message={
-            gone
-              ? 'This connection isn’t here any more, or it isn’t yours to see.'
-              : 'Couldn’t load this connection. Try again in a moment.'
-          }
+          message={gone ? liveT('connections.pageGone') : liveT('connections.pageLoadFailed')}
           onRetry={gone ? undefined : () => void query.refetch()}
         />
       </>
@@ -336,6 +326,7 @@ function ConnectionSection({
   conn: ConnectionView;
   onSignInAgain: () => void;
 }) {
+  const { t } = useWebI18n();
   const recheck = useConnectionWrite(api.connections.recheck, burrow);
   const [problem, setProblem] = useState<string | null>(null);
   // Only automations use it (TA-02), or it is an AI gateway (AIG-01): none of the agent's parts below.
@@ -395,20 +386,21 @@ function ConnectionSection({
                       check.state === 'warning' ? 'no_scope' : check.state === 'error' ? 'error' : undefined
                     }
                   >
-                    {check.message ?? (check.state === 'ok' ? 'Working' : 'Couldn’t check')}
+                    {check.message ??
+                      (check.state === 'ok' ? t('connections.working') : t('connections.couldntCheck'))}
                   </span>
                 </li>
               ))}
             </ul>
           )}
           <dl className={k.facts}>
-            <dt>CONNECTED BY</dt>
+            <dt>{t('connections.connectedBy')}</dt>
             <dd>
               {conn.connectedBy.name} · {formatAgo(conn.createdAt, new Date(), LOCAL_TZ)}
             </dd>
             {(conn.detail || host) && (
               <>
-                <dt>{conn.detail ? 'ACCOUNT' : 'ADDRESS'}</dt>
+                <dt>{conn.detail ? t('connections.account') : t('connections.address')}</dt>
                 <dd className={k.mono}>{conn.detail ?? host}</dd>
               </>
             )}
@@ -421,8 +413,12 @@ function ConnectionSection({
             {/* The Vault's sync isn't used by anyone: KEPT IN STEP says when it last checked. */}
             {!usedByVaultSync(entry) && (
               <>
-                <dt>LAST USED</dt>
-                <dd>{conn.lastUsedAt ? formatAgo(conn.lastUsedAt, new Date(), LOCAL_TZ) : 'Not yet'}</dd>
+                <dt>{t('connections.lastUsed')}</dt>
+                <dd>
+                  {conn.lastUsedAt
+                    ? formatAgo(conn.lastUsedAt, new Date(), LOCAL_TZ)
+                    : t('connections.notYet')}
+                </dd>
               </>
             )}
           </dl>
@@ -449,10 +445,10 @@ function ConnectionSection({
         <div className={c.footer}>
           <span className={c.meta}>
             {recheck.isPending
-              ? `Checking with ${entry.name}…`
+              ? t('connections.checkingWith', { name: entry.name })
               : conn.checkedAt
-                ? `Checked ${formatAgo(conn.checkedAt, new Date(), LOCAL_TZ)}`
-                : 'Not checked yet'}
+                ? t('connections.checked', { ago: formatAgo(conn.checkedAt, new Date(), LOCAL_TZ) })
+                : t('connections.notChecked')}
           </span>
           <Button
             variant="secondary"
@@ -467,7 +463,7 @@ function ConnectionSection({
               }
             }}
           >
-            Check again
+            {t('common.checkAgain')}
           </Button>
         </div>
       </div>
@@ -605,6 +601,7 @@ function AccessBlock({
   conn: ConnectionView;
   onSignInAgain: () => void;
 }) {
+  const { t } = useWebI18n();
   const CONNECTION_ACCESS_LABELS = useLocaleWords(connectionAccessLabels);
   const ids = useId();
   const toast = useToast();
@@ -719,7 +716,7 @@ function AccessBlock({
                 ...(conn.fields.url ? { url: conn.fields.url } : {}),
               }}
             >
-              Sign in again
+              {t('connections.signInAgain')}
             </RouterButtonLink>
           )}
         </div>
@@ -753,6 +750,7 @@ function SignInSection({
   /** Asked again from the level's note (a count): the code's form opens, in sight. */
   againAsked: number;
 }) {
+  const { t } = useWebI18n();
   const ids = useId();
   const toast = useToast();
   const { words: agent } = useTheAgent(burrow);
@@ -836,7 +834,11 @@ function SignInSection({
   async function replace(e: FormEvent) {
     e.preventDefault();
     if (!secret)
-      return setProblem(`${method?.kind === 'token' ? method.secretLabel : 'The token'} is needed.`);
+      return setProblem(
+        t('connections.secretNeeded', {
+          secret: method?.kind === 'token' ? method.secretLabel : t('connections.theToken'),
+        }),
+      );
     const trouble = showCode ? codeProblem(code, codeAsked !== null) : null;
     setCodeTrouble(trouble);
     if (trouble) return;
@@ -1019,7 +1021,7 @@ function SignInSection({
                     : token
                       ? `The ${secretWord} is kept sealed on this Whombat and never shown again.`
                       : conn.signIn === 'none'
-                        ? 'This server needs no sign-in.'
+                        ? t('connections.noSignIn')
                         : askedAny
                           ? `${agent.Name} needs your OK to ${scopeListWords(asked)}. What you allowed before stays.`
                           : `Signed in with ${entry.name}. Reconnect to sign in again.`}
@@ -1034,7 +1036,7 @@ function SignInSection({
                       disabled={busy}
                       onClick={() => void signInThere()}
                     >
-                      Sign in again
+                      {t('connections.signInAgain')}
                     </Button>
                   )}
                   {again ? (
@@ -1180,7 +1182,7 @@ function SignInSection({
                 <OptionCards
                   name={`${ids}-vault-entries`}
                   label={ONEPASSWORD_APP_TEXT.removeChoice}
-                  options={ONEPASSWORD_DISCONNECT_OPTIONS}
+                  options={onePasswordDisconnectOptions(currentLocale())}
                   value={vaultEntries}
                   disabled={busy}
                   onChange={(v) => setVaultEntries(v === 'remove' ? 'remove' : 'keep')}
@@ -1259,6 +1261,7 @@ function ToolsSection({
   tools: readonly ConnectionToolView[];
   truncated: boolean;
 }) {
+  const { t } = useWebI18n();
   const setTool = useConnectionWrite(api.connections.setTool, burrow);
   const said = useConnectionWords(burrow);
   const [problem, setProblem] = useState<string | null>(null);
@@ -1278,7 +1281,7 @@ function ToolsSection({
       {tools.length > TOOLS_FILTER_FROM && (
         <div className={k.toolFilter}>
           <label className={c.srOnly} htmlFor={filterId}>
-            Find a tool
+            {t('connections.findTool')}
           </label>
           <Input
             id={filterId}
@@ -1293,9 +1296,9 @@ function ToolsSection({
       )}
       <div className={styles.card}>
         {tools.length === 0 ? (
-          <p className={styles.empty}>No tools yet. Check again once the service is reachable.</p>
+          <p className={styles.empty}>{t('connections.noTools')}</p>
         ) : shown.length === 0 ? (
-          <p className={styles.empty}>No tool matches “{filter.trim()}”.</p>
+          <p className={styles.empty}>{t('connections.noToolMatch', { filter: filter.trim() })}</p>
         ) : (
           <ul className={k.tools} aria-label="Tools">
             {shown.map((tool) => (
@@ -1320,9 +1323,7 @@ function ToolsSection({
           </ul>
         )}
       </div>
-      {truncated && (
-        <p className={c.hint}>The service lists more tools than Whombat keeps: the rest are left out.</p>
-      )}
+      {truncated && <p className={c.hint}>{t('connections.toolsTruncated')}</p>}
       {problem && (
         <p className={c.error} role="alert">
           {problem}
@@ -1344,6 +1345,7 @@ function ToolRow({
   pending: boolean;
   onChange: (tier: ConnectionToolTier) => void;
 }) {
+  const { t } = useWebI18n();
   const id = useId();
   const tier = shownTier(tool);
   return (
@@ -1354,7 +1356,7 @@ function ToolRow({
             {tool.name}
           </span>
           {tool.isNew && (
-            <Tag tone="brand" aria-label="New tool">
+            <Tag tone="brand" aria-label={t('common.newTool')}>
               {NEW_TOOL_LABEL}
             </Tag>
           )}

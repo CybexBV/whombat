@@ -28,7 +28,7 @@ export interface Findings {
 }
 
 const ID = String.raw`[A-Z][A-Z0-9]{0,5}-(?:[A-Z]{1,3})?\d{1,5}[a-z]?`;
-const TOKEN = new RegExp(String.raw`(?<![A-Za-z0-9_-])(${ID})(?![A-Za-z0-9_])`, 'g');
+const TOKEN = new RegExp(`(?<![A-Za-z0-9_-])(${ID})(?![A-Za-z0-9_])`, 'g');
 const RANGE = new RegExp(String.raw`(${ID})\s*[…–]\s*(${ID})`, 'g');
 const DEFINITIONS = [
   new RegExp(String.raw`^\|\s*\**(${ID})\**\s*\|`),

@@ -12,6 +12,8 @@ import { catalogEntry, isAccountPageId } from '@whombat/core/domain';
 import { useState } from 'react';
 import { LoadErrorNote } from '../../../app/runtime';
 import { SkeletonRows } from '../../../components/ListState';
+import { liveT } from '../../../i18n/live';
+import { useWebI18n } from '../../../i18n/provider';
 import { ConnectionPage } from '../../connectors/ConnectionPage';
 import { connectableEntry } from '../../connectors/catalog';
 import { OnePasswordSection } from '../../connectors/OnePasswordParts';
@@ -37,6 +39,7 @@ export function ActivityTab({
   now: number;
   timeZone: string;
 }) {
+  const { t } = useWebI18n();
   const { words } = useTheAgent(burrow);
   const [limit, setLimit] = useState(PAGE);
   const { data, error, refetch, isFetching } = useChanges(
@@ -47,19 +50,19 @@ export function ActivityTab({
     return (
       <LoadErrorNote
         error={error}
-        message="This list couldn’t load. Try again."
+        message={liveT('srv.thisListCouldntLoadTryAgain')}
         onRetry={() => void refetch()}
       />
     );
   if (!data) return <SkeletonRows count={4} />;
   return (
-    <Card title="Changes here">
+    <Card title={t('things.changesHere')}>
       <DoneList
         burrow={burrow}
         changes={data.changes}
         now={now}
         timeZone={timeZone}
-        empty={`Nothing yet. What you or ${words.name} change in ${page.name} shows up here.`}
+        empty={liveT('srv.nothingYetWhatYouOrName', { name: words.name, name2: page.name })}
         here={`/things/${encodeURIComponent(page.id)}`}
       />
       {data.before && limit < MOST ? (
@@ -70,7 +73,7 @@ export function ActivityTab({
             disabled={isFetching}
             onClick={() => setLimit((l) => Math.min(MOST, l + PAGE))}
           >
-            Show more
+            {t('common.showMore')}
           </button>
         </div>
       ) : null}

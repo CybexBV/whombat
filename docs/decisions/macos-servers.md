@@ -4,7 +4,7 @@ John, 2026-11-17: “create a connector for [my Mac Studio] so I can manage my m
 access (root if needed) and it should be able to accept dialogs on screen.” After research and a council (GPT 6 Astra,
 Claude Fable 5.2, Muse Wonder Full 1.0, one round) he chose: customers too, the Mac's password in Whombat's keeping for
 the screen, never ask (full access), keychains not off limits, the helper
-signed with the team's Apple developer account. The wire shapes are in `docs/implementation/macos/assignment.md`.
+signed with the team's Apple developer account. The wire shapes are in `docs/archive/implementation/macos/assignment.md`.
 
 | ID | Decision | Reason |
 |---|---|---|
@@ -71,7 +71,7 @@ it: the code `not_admin`, `message` on a step that worked, `status` the only rea
 ## Find My on a Mac's page, the server (2026-11-22)
 
 John, 2026-11-22: a map with his family on the Mac connector's page, and for one person on request the exact picture
-from Find My. The plan and the wire shapes are in `docs/implementation/macos/findmy.md`; this is the server's side
+from Find My. The plan and the wire shapes are in `docs/archive/implementation/macos/findmy.md`; this is the server's side
 (`apps/server/src/hosts/findmy.ts`).
 
 | ID | Decision | Reason |
@@ -87,7 +87,7 @@ from Find My. The plan and the wire shapes are in `docs/implementation/macos/fin
 
 ## Find My on a Mac's page, the apps (2026-11-22)
 
-The apps' side of `docs/implementation/macos/findmy.md` §5: the tab, its map and people, and the fixture Mac's Find My.
+The apps' side of `docs/archive/implementation/macos/findmy.md` §5: the tab, its map and people, and the fixture Mac's Find My.
 
 | ID | Decision | Reason |
 |---|---|---|

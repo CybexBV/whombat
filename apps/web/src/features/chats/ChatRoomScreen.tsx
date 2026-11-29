@@ -80,7 +80,7 @@ export function ChatRoomScreen({ burrow, room }: ChatRoomScreenProps) {
   const ref = rooms[room];
   const conversationId = ref?.id ?? null;
   const { words, agent: assistant } = useTheAgent(burrow);
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   const threads = useChatThreads(burrow, room, {
     conversationId: conversationId ?? undefined,
     enabled: !!ref,
@@ -391,7 +391,7 @@ export function ChatRoomScreen({ burrow, room }: ChatRoomScreenProps) {
   const title = CHAT_WORDS[room];
   if (!rooms.known)
     return rooms.error ? (
-      <RoomStatus screen={room} title={title} message="This couldn’t be opened. Try again." />
+      <RoomStatus screen={room} title={title} message={t('chats.couldntOpen')} />
     ) : (
       <RoomStatus screen={room} />
     );
@@ -401,7 +401,7 @@ export function ChatRoomScreen({ burrow, room }: ChatRoomScreenProps) {
       <RoomStatus
         screen={room}
         title={title}
-        message={room === 'feedback' ? CHAT_WORDS.feedbackEmpty : 'Chat couldn’t be opened. Try again.'}
+        message={room === 'feedback' ? CHAT_WORDS.feedbackEmpty : t('chats.chatCouldntOpen')}
       />
     );
   }
@@ -451,7 +451,7 @@ export function ChatRoomScreen({ burrow, room }: ChatRoomScreenProps) {
     >
       {drop.dragging && (
         <div className={roomStyles.dropZone} aria-hidden="true">
-          <p>Drop files to attach them</p>
+          <p>{t('common.dropToAttach')}</p>
         </div>
       )}
       <div className={styles.list} ref={listRef} hidden={freshShown && !split}>
@@ -525,9 +525,9 @@ export function ChatRoomScreen({ burrow, room }: ChatRoomScreenProps) {
           {threads.isLoading ? (
             <SkeletonRows count={6} lines={2} className={styles.skeleton} />
           ) : threads.error && !threads.threads.length ? (
-            <ErrorNote message="The threads couldn’t be loaded. Try again." onRetry={threads.refetch} />
+            <ErrorNote message={t('chats.threadsFailed')} onRetry={threads.refetch} />
           ) : shown.length ? (
-            <ul className={styles.rows} aria-label="Threads">
+            <ul className={styles.rows} aria-label={t('chats.threads')}>
               {shown.map((row) => (
                 <InboxRow
                   key={row.rootId}

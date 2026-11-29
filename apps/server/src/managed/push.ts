@@ -21,6 +21,7 @@ import {
   notifications,
   principals,
 } from '../db/schema/index';
+import { dbWrite } from '../db/writes';
 import { previewBody, previewTitle, pushKind } from '../domain/push-preview';
 import { burrowLocale } from '../i18n/locale';
 import { ApiError } from '../lib/errors';
@@ -240,15 +241,19 @@ export class ControlPush {
         if (!result) continue;
         // Handles control no longer knows are dropped.
         for (const handle of result.invalidHandles) {
-          await db
-            .update(applianceEndpoints)
-            .set({ pushHandle: null })
-            .where(eq(applianceEndpoints.pushHandle, handle));
+          await dbWrite(db, (w) =>
+            w
+              .update(applianceEndpoints)
+              .set({ pushHandle: null })
+              .where(eq(applianceEndpoints.pushHandle, handle)),
+          );
           // The phone's token stays: it is registered again with the next Link change or sweep.
-          await db
-            .update(applianceEndpoints)
-            .set({ pushTokenHandle: null })
-            .where(eq(applianceEndpoints.pushTokenHandle, handle));
+          await dbWrite(db, (w) =>
+            w
+              .update(applianceEndpoints)
+              .set({ pushTokenHandle: null })
+              .where(eq(applianceEndpoints.pushTokenHandle, handle)),
+          );
         }
       } catch (err) {
         this.services.log.warn({ err: String(err) }, 'push request failed');

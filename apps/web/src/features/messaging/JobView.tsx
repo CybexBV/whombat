@@ -6,7 +6,6 @@
  * drawn.
  */
 import {
-  JOB_WORDS,
   type JobQuestion,
   jobAnswer,
   jobCanMessage,
@@ -25,6 +24,7 @@ import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
+import { JOB_WORDS } from '../../i18n/clientWords';
 import { outcomeText, refusalText } from '../conversations/refusal';
 import styles from './JobView.module.css';
 import { RichText } from './RichText';

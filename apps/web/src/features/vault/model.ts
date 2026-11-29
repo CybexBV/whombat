@@ -18,10 +18,8 @@ import {
 } from '@whombat/core/contracts';
 import {
   defaultVaultEnvName,
-  VAULT_COPY,
   VAULT_NETWORK_PORTS_MAX,
   VAULT_SSH_DEFAULT_PORT,
-  VAULT_SSH_FIELD_TEXT,
   VAULT_TEMPLATE_DEFS,
   type VaultAuthType,
   type VaultCheckStatus,
@@ -36,6 +34,7 @@ import {
 import type { z } from 'zod';
 import type { DotTone } from '../../components/StatusDot';
 import type { TagTone } from '../../components/Tag';
+import { VAULT_COPY, VAULT_SSH_FIELD_TEXT } from '../../i18n/clientWords';
 import { TEMPLATE_AUTHS } from './copy';
 
 /** The status dot of an entry: reached, failing, or not checked yet (VT-70). */

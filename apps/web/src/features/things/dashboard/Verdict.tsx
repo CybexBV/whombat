@@ -10,16 +10,26 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import { type ReactNode, useId, useState } from 'react';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
+import { liveT } from '../../../i18n/live';
+import { useWebI18n } from '../../../i18n/provider';
 import { Dot } from '../parts';
 import { Dashboard } from './Dashboard';
 import type { DashboardContext } from './Panels';
 import styles from './Verdict.module.css';
 
 const TONE_WORDS: Record<Verdict['tone'], string> = {
-  ok: 'Fine',
-  warn: 'Needs a look',
-  bad: 'Problem',
-  mut: 'Waiting',
+  get ok() {
+    return liveT('srv.fine');
+  },
+  get warn() {
+    return liveT('srv.needsALook2');
+  },
+  get bad() {
+    return liveT('srv.problem2');
+  },
+  get mut() {
+    return liveT('srv.waiting');
+  },
 };
 
 export function VerdictLine({ verdict }: { verdict: Verdict | null }) {
@@ -53,11 +63,12 @@ export function TechnicalDetails({
   extra?: ReactNode;
   className?: string;
 }) {
+  const { t } = useWebI18n();
   const [open, setOpen] = useState(false);
   const id = useId();
   if (!rows.length && !(panels.length && ctx) && !extra) return null;
   return (
-    <section className={cx(styles.fold, className)} aria-label="Technical details">
+    <section className={cx(styles.fold, className)} aria-label={t('common.technicalDetails')}>
       <button
         type="button"
         className={styles.foldButton}
@@ -66,7 +77,7 @@ export function TechnicalDetails({
         onClick={() => setOpen((o) => !o)}
       >
         <Icon icon={open ? ChevronDown : ChevronRight} size={15} />
-        Technical details
+        {t('common.technicalDetails')}
       </button>
       {open ? (
         <div id={id} className={styles.foldBody}>

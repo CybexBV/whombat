@@ -1,7 +1,8 @@
 /**
  * How long a message may be (AP-327): 48 000 characters within 48 KiB of JSON (`messageTextFits`, CT-151).
  */
-import { MESSAGE_TOO_LONG, messageTextFits } from '@whombat/core';
+import { messageTextFits, messageTooLong } from '@whombat/core';
+import { currentLocale } from '../../i18n/provider';
 
 /** Whether `text` (trimmed, as sent) may be sent to this Whombat. */
 export function messageFits(text: string): boolean {
@@ -9,4 +10,4 @@ export function messageFits(text: string): boolean {
 }
 
 /** What the composer says when the draft doesn't fit. */
-export const TOO_LONG_NOTE = MESSAGE_TOO_LONG;
+export const tooLongNote = (): string => messageTooLong(currentLocale());

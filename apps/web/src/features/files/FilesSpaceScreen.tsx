@@ -9,7 +9,6 @@
  */
 import {
   appPath,
-  FILES_COPY,
   type FilesConversationRow,
   type FilesPlace,
   type FilesUpload,
@@ -17,6 +16,7 @@ import {
   fileOriginText,
   filesAtFolder,
   filesConversationRows,
+  filesCopy,
   filesCountText,
   filesErrorText,
   filesPath,
@@ -54,7 +54,9 @@ import { Icon } from '../../components/Icon';
 import { EmptyNote, SkeletonRows } from '../../components/ListState';
 import { SectionLabel } from '../../components/SectionLabel';
 import { useToast } from '../../components/Toast';
-import { useWebI18n } from '../../i18n/provider';
+import { liveT } from '../../i18n/live';
+import { currentLocale, useWebI18n } from '../../i18n/provider';
+import { useLocaleWords } from '../../i18n/words';
 import composer from '../messaging/Composer.module.css';
 import { AttachmentViewer, useDownloadAttachment, viewable } from '../messaging/MessageAttachments';
 import { PrincipalAvatar } from '../messaging/PrincipalAvatar';
@@ -90,6 +92,7 @@ function folderHref(base: string, folder: string): string {
 }
 
 export function FilesSpaceScreen(props: FilesSpaceScreenProps) {
+  const FILES_COPY = useLocaleWords(filesCopy);
   const { conversationId, row, missing } = useFilesPlace(props.burrow, props.place);
   if (missing)
     return (
@@ -121,6 +124,7 @@ function Shell({
   dropping?: boolean;
   dropProps?: Record<string, (e: DragEvent<HTMLElement>) => void>;
 }) {
+  const FILES_COPY = useLocaleWords(filesCopy);
   return (
     <section
       className={cx(styles.scroll, dropping && styles.dropping)}
@@ -146,6 +150,7 @@ function Shell({
 }
 
 function FilesCrumb() {
+  const FILES_COPY = useLocaleWords(filesCopy);
   return (
     <AppLink href="/files" className={styles.crumb}>
       {FILES_COPY.title}
@@ -174,12 +179,13 @@ function kindIcon(entry: FileEntry): LucideIcon {
 }
 
 function Space(props: FilesSpaceScreenProps & { conversationId: string; row: FilesConversationRow }) {
+  const FILES_COPY = useLocaleWords(filesCopy);
   const { tag: uiLocale } = useWebI18n();
   const { burrow, folder: rawFolder, conversationId, row } = props;
   const link = row.link as NonNullable<FilesConversationRow['link']>;
   const home = isHome(props.place);
   const base = home ? '/files' : filesPath(link);
-  const where = home ? FILES_COPY.title : filesWhereText(row);
+  const where = home ? FILES_COPY.title : filesWhereText(row, currentLocale());
   const shortWhere = home ? FILES_COPY.title : row.label;
   const others = useOtherConversations(burrow, home && !rawFolder ? conversationId : null);
   const navigateHref = useNavigateHref();
@@ -320,7 +326,7 @@ function Space(props: FilesSpaceScreenProps & { conversationId: string; row: Fil
       title={title}
       subtitle={
         <>
-          {list.data ? `${filesSizeLine(entries.length, total)}${home ? '' : ' · '}` : ''}
+          {list.data ? `${filesSizeLine(entries.length, total, currentLocale())}${home ? '' : ' · '}` : ''}
           {home ? null : <AppLink href={appPath(link)}>Open {shortWhere}</AppLink>}
         </>
       }
@@ -385,14 +391,20 @@ function Space(props: FilesSpaceScreenProps & { conversationId: string; row: Fil
                   ? '1 FOLDER'
                   : `${view.folders.length + others.length} FOLDERS`
                 : '',
-              view.files.length ? filesCountText(view.files.length).toUpperCase() : '',
+              view.files.length ? filesCountText(view.files.length, currentLocale()).toUpperCase() : '',
             ]
               .filter(Boolean)
               .join(' · ')}
           </SectionLabel>
           <ul
             className={styles.list}
-            aria-label={folder ? `Files in ${folder}` : home ? 'Your files' : `Files in ${where}`}
+            aria-label={
+              folder
+                ? liveT('files.inFolder', { folder })
+                : home
+                  ? liveT('files.yours')
+                  : liveT('files.inFolder', { folder: where })
+            }
           >
             {others.map((other) => (
               <OtherConversation key={other.conversationId} burrow={burrow} row={other} now={now} />
@@ -406,7 +418,9 @@ function Space(props: FilesSpaceScreenProps & { conversationId: string; row: Fil
                   <AppLink href={folderHref(base, f.path)} className={styles.rowLink} data-files-folder="">
                     {f.name}
                   </AppLink>
-                  <span className={styles.meta}>{f.empty ? 'New folder' : filesCountText(f.count)}</span>
+                  <span className={styles.meta}>
+                    {f.empty ? FILES_COPY.newFolder : filesCountText(f.count, currentLocale())}
+                  </span>
                 </div>
                 <span className={cx(styles.cell, styles.cellEnd)}>
                   {f.empty ? '' : formatFileSize(f.bytes)}
@@ -447,10 +461,10 @@ function Space(props: FilesSpaceScreenProps & { conversationId: string; row: Fil
                     </button>
                     {message ? (
                       <AppLink href={appPath(message)} className={styles.origin}>
-                        {fileOriginText(entry)}
+                        {fileOriginText(entry, currentLocale())}
                       </AppLink>
                     ) : (
-                      <span className={styles.meta}>{fileOriginText(entry)}</span>
+                      <span className={styles.meta}>{fileOriginText(entry, currentLocale())}</span>
                     )}
                   </div>
                   <span className={cx(styles.cell, styles.cellEnd)}>
@@ -480,9 +494,7 @@ function Space(props: FilesSpaceScreenProps & { conversationId: string; row: Fil
               );
             })}
           </ul>
-          {list.data.truncated && (
-            <p className={styles.note}>Showing the newest 10,000 files. Search finds the rest.</p>
-          )}
+          {list.data.truncated && <p className={styles.note}>{liveT('files.truncated')}</p>}
         </div>
       )}
       {menu.element}
@@ -506,7 +518,7 @@ function Space(props: FilesSpaceScreenProps & { conversationId: string; row: Fil
               update.mutateAsync({ params: { burrow, attachmentId: file.attachment.id }, body: { name } }),
             'Couldn’t rename it. Try again.',
           );
-          toast.show(renamedText(name));
+          toast.show(renamedText(name, currentLocale()));
         }}
       />
       <MoveDialog
@@ -523,7 +535,7 @@ function Space(props: FilesSpaceScreenProps & { conversationId: string; row: Fil
               }),
             'Couldn’t move it. Try again.',
           );
-          toast.show(movedText(to));
+          toast.show(movedText(to, currentLocale()));
         }}
       />
       <RemoveDialog
@@ -575,7 +587,7 @@ function OtherConversation({ burrow, row, now }: { burrow: string; row: FilesCon
         <AppLink href={filesPath(shown.link)} className={styles.rowLink}>
           <ConversationLabel row={shown} />
         </AppLink>
-        <span className={styles.meta}>{filesCountText(shown.count)}</span>
+        <span className={styles.meta}>{filesCountText(shown.count, currentLocale())}</span>
       </div>
       <span className={cx(styles.cell, styles.cellEnd)}>{formatFileSize(shown.bytes)}</span>
       <span className={cx(styles.cell, styles.fileWho)} />
@@ -610,7 +622,7 @@ function UploadChips({
             </span>
             {a.folder && <span className={composer.attachmentStatus}>→ {a.folder}</span>}
             <span className={composer.attachmentStatus} role={a.state === 'failed' ? 'alert' : undefined}>
-              {filesUploadStatusText(a)}
+              {filesUploadStatusText(a, currentLocale())}
             </span>
             {a.state === 'uploading' && (
               <span

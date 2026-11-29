@@ -15,7 +15,7 @@ speakers, no Ethernet port.
 Numbering: DK-01… here; server DK-S01… (`desk-display-server.md`), talk DK-T01… (`desk-display-talk.md`); contracts
 CT-517… (0.100.0); app AP-3000…AP-3049 web (`desk-display-web.md`), AP-3050…AP-3099 Android (`desk-display-android.md`);
 appliance CG-37… (`console-gui.md`, the page), NX-160… (`nixos.md`, kiosk/host/voice), MG-69… (`manager.md`), candidate
-IN-320. Build brief: `docs/implementation/desk-display/assignment.md`.
+IN-320. Build brief: `docs/archive/implementation/desk-display/assignment.md`.
 
 ## Decided
 
@@ -108,7 +108,7 @@ should be that the monitor works immediately. When we see the dashboard on the m
 add connections / servers, so in the meanwhile I would like to show stats of the Whombat device itself (CPU / Memory /
 Diskspace / etc) until we have proper data to show.” I proposed the design below with a mockup (appliance
 `docs/design/desk-display/new-box.html`); John: “Yes, implement this fully.” These amend DK-01, DK-02, DK-04 and
-DK-S14. Build brief: `docs/implementation/desk-display/auto-pair.md`. Ids: DK-16…DK-25 here, DK-S27… (server), contracts
+DK-S14. Build brief: `docs/archive/implementation/desk-display/auto-pair.md`. Ids: DK-16…DK-25 here, DK-S27… (server), contracts
 CT-538… (0.101.0), appliance MG-72…, CG-57…, NX-200…NX-209 (NX-189…NX-199 are kept for the platform-neutral branch),
 app AP-3100…AP-3114 web, AP-3115…AP-3129 Android, candidate IN-324.
 
@@ -175,7 +175,7 @@ John, 2026-10-20: “Allow a four-digit PIN at the appliance monitor. Also, can 
 present, do not rearm the code, but just when the user is not present anymore, ask for the code again. I think maybe we
 can detect it with the camera. Use the camera for this.” I proposed the design below; John: “Implement this fully”.
 These amend DK-02, DK-04 and DK-15 (“waking on presence” stays not now: DK-35). Build brief:
-`docs/implementation/desk-display/presence.md`. Ids: DK-26…DK-35 here, DK-S34… (server), contracts CT-590…CT-609
+`docs/archive/implementation/desk-display/presence.md`. Ids: DK-26…DK-35 here, DK-S34… (server), contracts CT-590…CT-609
 (0.103.0), appliance NX-280…NX-299, CG-130…CG-149, MG-120…MG-129, app AP-3300…AP-3324 web, AP-3325…AP-3349 Android,
 candidate IN-327.
 
@@ -281,7 +281,7 @@ here, DK-S40… (server), contracts 0.104.0 (CT-601…), appliance CG-135… (`c
 ## Choosing the screen's voice (2026-10-20, later)
 
 John, 2026-10-20, after the box started speaking with Kokoro (DK-36): he wanted to choose the voice in Settings (“Yes I
-want it”). These take DK-36's first *Not now*. Build brief: `docs/implementation/desk-voice/assignment.md`. Ids:
+want it”). These take DK-36's first *Not now*. Build brief: `docs/archive/implementation/desk-voice/assignment.md`. Ids:
 DK-50…DK-59 here, DK-S50… (server), contracts 0.105.0 (CT-610…CT-616), app AP-3400…AP-3449, appliance NX-300…NX-319.
 
 - **DK-50 The person chooses the voice in Settings → This Whombat → Screen.** A *Voice* row under “Talk to
@@ -375,7 +375,7 @@ change.
 John, 2026-10-20: “When the desk appliance is idle it should only show a big clock … it should use the camera to detect
 presence.” I proposed the design below; John: “Build it. I don't know if the camera works on Z13 yet though. I also want
 the option to keep the device unlocked after a single unlock.” These amend DK-04, DK-08, DK-28 and DK-30 and take DK-35's
-“waking the screen when someone walks up”. Build brief: `docs/implementation/desk-display/idle-clock.md`. Ids:
+“waking the screen when someone walks up”. Build brief: `docs/archive/implementation/desk-display/idle-clock.md`. Ids:
 DK-70…DK-79 here, DK-S70… (server), contracts 0.107.0 (CT-640…CT-659), appliance CG-170…CG-189 (`console-gui.md`), app
 AP-3600…AP-3624 web, AP-3625…AP-3649 Android, migration 0126.
 
@@ -446,7 +446,7 @@ mockups (appliance `docs/design/desk-servers/`, frame 1 the glance, frame 2 a se
 fully.” These amend DK-03 (what a card shows), DK-38, DK-40 and DK-41 (the servers' rows) and DK-39 (This Whombat's
 card), and take “a chart per server” off DK-43's Not now. Ids: DK-80…DK-89 here, DK-S80… (`desk-display-server.md`),
 contracts 0.115.0 (CT-860…CT-879), appliance CG-250…CG-279 (`console-gui.md`), candidate 0.131.0. Build brief:
-`docs/implementation/desk-display/server-cards.md`.
+`docs/archive/implementation/desk-display/server-cards.md`.
 
 - **DK-80 A server card: its name, then CPU, memory and disk on lines of their own.** The card's head stays: the OS mark,
   the name and the note on the right (“up 41 d”, “updating”). Under it three lines, each a short label (CPU, MEM, DISK),
@@ -681,7 +681,7 @@ part of the frame), DK-113…DK-117 (the hero, the middle and the strip as fixed
 screen that knows the grid; DK-102…DK-106 stay as the choices of the *What’s going on* and *Servers* widgets; DK-110,
 DK-111, DK-118…DK-122 stay. Ids: DK-126…DK-159 here (DK-150 after DK-148), DK-S160… (`desk-display-server.md`), web AP-5940…AP-5999
 (`docs/app/decisions/desk-display-web.md`), phone AP-6000…AP-6039 (`desk-display-android.md`), appliance CG-380…
-(`console-gui.md`), contracts 3.6.0. Build brief: `docs/implementation/desk-display/widgets.md`.
+(`console-gui.md`), contracts 3.6.0. Build brief: `docs/archive/implementation/desk-display/widgets.md`.
 
 - **DK-126 A screen is a grid of widgets the person arranges.** Under the top bar everything is a widget: placed,
   moved, resized and removed by the person. *Why:* John asked for it; one idea for every screen.

@@ -18,7 +18,8 @@ import {
   toQueryString,
 } from '@whombat/core/contracts';
 import { createFakeAppliance, type FakeAppliance, type FakeApplianceOptions, type FakeHandler } from './fake';
-import { createSecureSession, type SecureSessionOptions } from './secure';
+import { createSecureSession } from './secure';
+import type { SecureSessionOptions } from './secure-policy';
 import type { ApplianceSession, ResourceRef } from './types';
 
 /** A REST fixture world: what `fetch` would do against a Whombat's API (it never leaves the process). */

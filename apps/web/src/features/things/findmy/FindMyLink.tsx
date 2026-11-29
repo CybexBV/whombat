@@ -1,16 +1,16 @@
 /**
- * The Mac's one link to its Find My (docs/implementation/macos/findmy-connection.md §1.5): on a Mac's Summary, a row
+ * The Mac's one link to its Find My (docs/archive/implementation/macos/findmy-connection.md §1.5): on a Mac's Summary, a row
  * “Find My” to the page of the Find My connection that reads this Mac (its `mac` field), with that connection's line
  * from Overview (“4 people · read 5 min ago”); nothing when no Find My connection uses the Mac.
  */
 import { BrandMark } from '@whombat/brand/react';
-import { FIND_MY_WORDS } from '@whombat/client/hosts';
 import { useFindMyConnectionOf } from '@whombat/client/hosts/react';
 import { useHomeOverview } from '@whombat/client/react';
 import { thingId } from '@whombat/core';
 import { ChevronRight } from 'lucide-react';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
+import { FIND_MY_WORDS } from '../../../i18n/clientWords';
 import { AppLink, Card } from '../parts';
 import { useThingLinkProps } from '../prefetch';
 import styles from '../Things.module.css';

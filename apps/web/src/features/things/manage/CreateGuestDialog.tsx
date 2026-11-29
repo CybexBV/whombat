@@ -35,6 +35,8 @@ import type { HostChoices } from '@whombat/core/domain';
 import { type ReactNode, useState } from 'react';
 import { Modal, ModalTitle } from '../../../components/Modal';
 import { SegmentedControl } from '../../../components/SegmentedControl';
+import { liveT } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import wc from '../HostFleet.module.css';
 import { ErrorLine, Skeleton } from '../parts';
 import styles from '../Things.module.css';
@@ -53,11 +55,11 @@ import { useManage } from './useManage';
 
 export type CreateKind = 'vm' | 'container' | 'incus';
 
-const TITLE: Record<CreateKind, string> = {
-  vm: 'New virtual machine',
-  container: 'New container',
-  incus: 'New instance',
-};
+const TITLE = {
+  vm: 'lv.newVirtualMachine',
+  container: 'create.newContainer',
+  incus: 'incus.newInstance',
+} as const satisfies Record<CreateKind, string>;
 
 interface Props {
   burrow: string;
@@ -67,13 +69,14 @@ interface Props {
 }
 
 export function CreateGuestDialog({ burrow, serverId, kind, onClose }: Props) {
+  const { t } = useWebI18n();
   const platform = kind === 'incus' ? 'incus' : 'pve';
   const read = useHostManageRead({ params: { burrow, serverId }, query: { op: 'choices', platform } });
   const choices = read.data?.op === 'choices' ? read.data.choices : undefined;
   if (!choices)
     return (
       <Modal open onOpenChange={(o) => !o && onClose()} width="lg">
-        <ModalTitle className={styles.dialogTitle}>{TITLE[kind]}</ModalTitle>
+        <ModalTitle className={styles.dialogTitle}>{t(TITLE[kind])}</ModalTitle>
         {read.error ? (
           <ErrorLine error={read.error} onRetry={() => void read.refetch()} />
         ) : (
@@ -117,7 +120,7 @@ function useCreate<F>(burrow: string, serverId: string, map: Record<string, keyo
     if (out.ok) return onDone();
     const mapped = createFieldErrors<F>(out.fields, map);
     setErrors(mapped);
-    setError(Object.keys(mapped).length ? 'Some fields need a look.' : out.message);
+    setError(Object.keys(mapped).length ? liveT('create.fieldsNeedLook') : out.message);
   };
   return { create, busy, error };
 }
@@ -126,12 +129,17 @@ const storageOptions = (list: HostChoices['storages'], none: string): SelectOpti
   list.length
     ? list.map((s) => ({
         value: s.id,
-        label: s.availBytes != null ? `${s.id} · ${formatBytesBinary(s.availBytes)} free` : s.id,
+        label:
+          s.availBytes != null
+            ? liveT('create.storageFree', { id: s.id, size: formatBytesBinary(s.availBytes) })
+            : s.id,
       }))
     : [{ value: '', label: none }];
 
 const bridgeOptions = (c: HostChoices): SelectOption[] =>
-  c.bridges.length ? c.bridges.map((b) => ({ value: b, label: b })) : [{ value: '', label: 'None found' }];
+  c.bridges.length
+    ? c.bridges.map((b) => ({ value: b, label: b }))
+    : [{ value: '', label: liveT('lv.noneFound') }];
 
 /** Fields side by side; `cols` keeps a lone field from taking the whole width. */
 function Row({ children, cols }: { children: ReactNode; cols?: number }) {
@@ -152,31 +160,32 @@ function Checks({ children }: { children: ReactNode }) {
 /* Proxmox VM ------------------------------------------------------------------------------------------- */
 
 function VmCreate({ burrow, serverId, choices, onClose }: FormProps) {
+  const { t } = useWebI18n();
   const { f, setF, errors, setErrors, set } = useForm<VmCreateForm>(() => vmDefaults(choices));
   const { create, busy, error } = useCreate<VmCreateForm>(burrow, serverId, VM_ERROR_FIELDS, onClose);
   const disks = storagesFor(choices, 'images');
   const isos = volumeChoices(choices.isos);
   const cpus = [...new Set([f.cpu, ...(choices.cpuTypes ?? [])])];
   const submit = () => {
-    const errs = vmErrors(f);
+    const errs = vmErrors(f, currentLocale());
     setErrors(errs);
     if (!hasErrors(errs)) void create(vmCreateParams(f), setErrors);
   };
   return (
     <FormDialog
-      title={TITLE.vm}
-      description={`Made on ${serverId}. You can change everything later on its page.`}
-      action={busy ? 'Creating…' : 'Create VM'}
+      title={t(TITLE.vm)}
+      description={t('create.madeOn', { server: serverId })}
+      action={busy ? t('lv.creating') : t('lv.createVm')}
       busy={busy}
       error={error}
       onSubmit={submit}
       onClose={onClose}
       width="lg"
     >
-      <Section title="General">
+      <Section title={t('create.general')}>
         <Row>
           <TextField
-            label="Name"
+            label={t('create.name')}
             mono
             value={f.name}
             autoFocus
@@ -185,11 +194,11 @@ function VmCreate({ burrow, serverId, choices, onClose }: FormProps) {
             onChange={(e) => set('name', e.target.value)}
           />
           <TextField
-            label="VM ID"
+            label={t('create.vmId')}
             mono
             inputMode="numeric"
             value={f.vmid}
-            placeholder="Next free"
+            placeholder={t('create.nextFree')}
             error={errors.vmid}
             onChange={(e) => set('vmid', e.target.value)}
           />
@@ -198,43 +207,43 @@ function VmCreate({ burrow, serverId, choices, onClose }: FormProps) {
       <Section title="OS">
         <Row>
           <SelectField
-            label="Guest OS"
+            label={t('create.guestOs')}
             value={f.ostype}
             options={CREATE_OS_TYPES.map((o) => ({ value: o.value, label: o.label }))}
-            hint={isWindows(f.ostype) ? 'Set up for Windows: UEFI, q35 and a TPM.' : undefined}
+            hint={isWindows(f.ostype) ? t('create.windowsHint') : undefined}
             onChange={(e) => {
               const ostype = e.target.value;
               setF((x) => ({ ...withOsType(x, ostype), iso: preferredIso(isos, ostype, x.iso) }));
             }}
           />
           <SelectField
-            label="Install from"
+            label={t('create.installFrom')}
             value={f.iso}
             error={errors.iso}
             options={[
-              { value: '', label: 'No ISO (an empty drive)' },
+              { value: '', label: t('lv.noIso') },
               ...isos.map((i) => ({ value: i.volume, label: i.name, group: i.storage })),
             ]}
-            hint={isos.length ? undefined : 'No ISO images on this server yet.'}
+            hint={isos.length ? undefined : t('create.noIsos')}
             onChange={(e) => set('iso', e.target.value)}
           />
         </Row>
       </Section>
-      <Section title="Disk">
+      <Section title={t('create.disk')}>
         <Row>
           <SelectField
-            label="Storage"
+            label={t('create.storage')}
             value={f.storage}
             error={errors.storage}
-            options={storageOptions(disks, 'No storage for VM disks')}
+            options={storageOptions(disks, t('create.noVmStorage'))}
             onChange={(e) => set('storage', e.target.value)}
           />
           <TextField
-            label="Size (GiB)"
+            label={t('create.sizeGib')}
             inputMode="numeric"
             value={f.diskGb}
             error={errors.diskGb}
-            hint="On VirtIO SCSI, with its own IO thread."
+            hint={t('create.diskHint')}
             onChange={(e) => set('diskGb', e.target.value)}
           />
         </Row>
@@ -242,21 +251,21 @@ function VmCreate({ burrow, serverId, choices, onClose }: FormProps) {
       <Section title="CPU">
         <Row>
           <TextField
-            label="Cores"
+            label={liveT('srv.cores')}
             inputMode="numeric"
             value={f.cores}
             error={errors.cores}
             onChange={(e) => set('cores', e.target.value)}
           />
           <TextField
-            label="Sockets"
+            label={liveT('srv.sockets')}
             inputMode="numeric"
             value={f.sockets}
             error={errors.sockets}
             onChange={(e) => set('sockets', e.target.value)}
           />
           <SelectField
-            label="Type"
+            label={liveT('srv.type')}
             value={f.cpu}
             error={errors.cpu}
             options={cpus.map((c) => ({ value: c, label: c }))}
@@ -264,10 +273,10 @@ function VmCreate({ burrow, serverId, choices, onClose }: FormProps) {
           />
         </Row>
       </Section>
-      <Section title="Memory">
+      <Section title={t('create.memory')}>
         <Row cols={2}>
           <TextField
-            label="Memory (MiB)"
+            label={t('create.memoryMib')}
             inputMode="numeric"
             value={f.memoryMb}
             error={errors.memoryMb}
@@ -276,10 +285,10 @@ function VmCreate({ burrow, serverId, choices, onClose }: FormProps) {
           />
         </Row>
       </Section>
-      <Section title="Network">
+      <Section title={t('create.network')}>
         <Row>
           <SelectField
-            label="Bridge"
+            label={t('lv.bridge')}
             value={f.bridge}
             error={errors.bridge}
             options={bridgeOptions(choices)}
@@ -289,22 +298,18 @@ function VmCreate({ burrow, serverId, choices, onClose }: FormProps) {
             label="VLAN"
             inputMode="numeric"
             value={f.vlan}
-            placeholder="None"
+            placeholder={t('create.none')}
             error={errors.vlan}
             onChange={(e) => set('vlan', e.target.value)}
           />
           <SelectField
-            label="Model"
+            label={liveT('srv.model')}
             value={f.model}
             options={CREATE_NIC_MODELS}
             onChange={(e) => set('model', e.target.value)}
           />
         </Row>
-        <Check
-          label="Firewall on this network card"
-          checked={f.firewall}
-          onChange={(v) => set('firewall', v)}
-        />
+        <Check label={t('create.nicFirewall')} checked={f.firewall} onChange={(v) => set('firewall', v)} />
       </Section>
       <Advanced>
         <Row>
@@ -315,34 +320,33 @@ function VmCreate({ burrow, serverId, choices, onClose }: FormProps) {
               { value: 'seabios', label: 'SeaBIOS' },
               { value: 'ovmf', label: 'UEFI (OVMF)' },
             ]}
-            hint={f.bios === 'ovmf' ? `Adds an EFI disk on ${f.storage || 'the storage'}.` : undefined}
+            hint={
+              f.bios === 'ovmf'
+                ? liveT('srv.addsAnEFIDiskOnValue', { value: f.storage || liveT('srv.theStorage') })
+                : undefined
+            }
             onChange={(e) => setF((x) => withBios(x, e.target.value as VmCreateForm['bios']))}
           />
           <SelectField
-            label="Machine"
+            label={liveT('srv.machine')}
             value={f.machine}
             options={[
-              { value: 'i440fx', label: 'Default (i440fx)' },
+              { value: 'i440fx', label: t('create.defaultMachine') },
               { value: 'q35', label: 'q35' },
             ]}
             onChange={(e) => set('machine', e.target.value as VmCreateForm['machine'])}
           />
         </Row>
         <Checks>
+          <Check label="TPM 2.0" hint={t('create.tpmHint')} checked={f.tpm} onChange={(v) => set('tpm', v)} />
           <Check
-            label="TPM 2.0"
-            hint="Windows 11 needs it."
-            checked={f.tpm}
-            onChange={(v) => set('tpm', v)}
-          />
-          <Check
-            label="QEMU guest agent"
-            hint="Install it in the guest too."
+            label={t('create.qemuAgent')}
+            hint={t('create.qemuAgentHint')}
             checked={f.agent}
             onChange={(v) => set('agent', v)}
           />
-          <Check label="Start when the server starts" checked={f.onboot} onChange={(v) => set('onboot', v)} />
-          <Check label="Start it once it’s made" checked={f.start} onChange={(v) => set('start', v)} />
+          <Check label={t('create.startWithServer')} checked={f.onboot} onChange={(v) => set('onboot', v)} />
+          <Check label={t('create.startOnceMade')} checked={f.start} onChange={(v) => set('start', v)} />
         </Checks>
       </Advanced>
     </FormDialog>
@@ -371,6 +375,7 @@ function Choice<T extends string>({
 }
 
 function CtCreate({ burrow, serverId, choices, onClose }: FormProps) {
+  const { t } = useWebI18n();
   const { f, errors, setErrors, set } = useForm<CtCreateForm>(() => ctDefaults(choices));
   const { create, busy, error } = useCreate<CtCreateForm>(burrow, serverId, CT_ERROR_FIELDS, onClose);
   const [getTemplates, setGetTemplates] = useState(false);
@@ -381,76 +386,76 @@ function CtCreate({ burrow, serverId, choices, onClose }: FormProps) {
   const template = f.template || templates[0]?.volume || '';
   const submit = () => {
     const form = { ...f, template };
-    const errs = ctErrors(form);
+    const errs = ctErrors(form, currentLocale());
     setErrors(errs);
     if (!hasErrors(errs)) void create(ctCreateParams(form), setErrors);
   };
   return (
     <>
       <FormDialog
-        title={TITLE.container}
-        description={`Made on ${serverId}. You can change everything later on its page.`}
-        action={busy ? 'Creating…' : 'Create container'}
+        title={t(TITLE.container)}
+        description={t('create.madeOn', { server: serverId })}
+        action={busy ? t('lv.creating') : t('create.createContainer')}
         busy={busy}
         error={error}
         onSubmit={submit}
         onClose={onClose}
         width="lg"
       >
-        <Section title="General">
+        <Section title={t('create.general')}>
           <Row>
             <TextField
-              label="Name"
+              label={t('create.name')}
               mono
               value={f.hostname}
               autoFocus
               placeholder="dns-2"
               error={errors.hostname}
-              hint="Also its host name."
+              hint={t('create.alsoHostName')}
               onChange={(e) => set('hostname', e.target.value)}
             />
             <TextField
-              label="CT ID"
+              label={t('create.ctId')}
               mono
               inputMode="numeric"
               value={f.vmid}
-              placeholder="Next free"
+              placeholder={t('create.nextFree')}
               error={errors.vmid}
               onChange={(e) => set('vmid', e.target.value)}
             />
           </Row>
         </Section>
-        <Section title="Template">
+        <Section title={t('create.template')}>
           <SelectField
-            label="Made from"
+            label={t('create.madeFrom')}
             value={template}
             error={errors.template}
             options={
               templates.length
                 ? templates.map((t) => ({ value: t.volume, label: t.name, group: t.storage }))
-                : [{ value: '', label: 'No templates on this server yet' }]
+                : [{ value: '', label: t('create.noTemplates') }]
             }
             hint={
               tplStorage ? (
                 <button type="button" className={wc.wcInlineLink} onClick={() => setGetTemplates(true)}>
-                  Get templates…
+                  {t('create.getTemplates')}
                 </button>
               ) : undefined
             }
             onChange={(e) => set('template', e.target.value)}
           />
         </Section>
-        <Section title="Disk">
+        <Section title={t('create.disk')}>
           <Row>
             <SelectField
-              label="Storage"
+              label={t('create.storage')}
               value={f.storage}
               error={errors.storage}
-              options={storageOptions(disks, 'No storage for containers')}
+              options={storageOptions(disks, t('create.noCtStorage'))}
               onChange={(e) => set('storage', e.target.value)}
             />
             <TextField
-              label="Size (GiB)"
+              label={t('create.sizeGib')}
               inputMode="numeric"
               value={f.diskGb}
               error={errors.diskGb}
@@ -458,17 +463,17 @@ function CtCreate({ burrow, serverId, choices, onClose }: FormProps) {
             />
           </Row>
         </Section>
-        <Section title="CPU and memory">
+        <Section title={t('lv.cpuAndMemory')}>
           <Row>
             <TextField
-              label="Cores"
+              label={liveT('srv.cores')}
               inputMode="numeric"
               value={f.cores}
               error={errors.cores}
               onChange={(e) => set('cores', e.target.value)}
             />
             <TextField
-              label="Memory (MiB)"
+              label={t('create.memoryMib')}
               inputMode="numeric"
               value={f.memoryMb}
               error={errors.memoryMb}
@@ -476,7 +481,7 @@ function CtCreate({ burrow, serverId, choices, onClose }: FormProps) {
               onChange={(e) => set('memoryMb', e.target.value)}
             />
             <TextField
-              label="Swap (MiB)"
+              label={liveT('srv.swapMiB')}
               inputMode="numeric"
               value={f.swapMb}
               error={errors.swapMb}
@@ -484,10 +489,10 @@ function CtCreate({ burrow, serverId, choices, onClose }: FormProps) {
             />
           </Row>
         </Section>
-        <Section title="Network">
+        <Section title={t('create.network')}>
           <Row>
             <SelectField
-              label="Bridge"
+              label={t('lv.bridge')}
               value={f.bridge}
               error={errors.bridge}
               options={bridgeOptions(choices)}
@@ -497,7 +502,7 @@ function CtCreate({ burrow, serverId, choices, onClose }: FormProps) {
               label="VLAN"
               inputMode="numeric"
               value={f.vlan}
-              placeholder="None"
+              placeholder={t('create.none')}
               error={errors.vlan}
               onChange={(e) => set('vlan', e.target.value)}
             />
@@ -508,14 +513,14 @@ function CtCreate({ burrow, serverId, choices, onClose }: FormProps) {
             onChange={(v) => set('ipv4', v)}
             options={[
               { value: 'dhcp', label: 'DHCP' },
-              { value: 'static', label: 'Static' },
-              { value: 'none', label: 'None' },
+              { value: 'static', label: t('create.static') },
+              { value: 'none', label: t('create.none') },
             ]}
           />
           {f.ipv4 === 'static' ? (
             <Row>
               <TextField
-                label="IPv4 address"
+                label={t('create.ipv4Address')}
                 mono
                 value={f.ip4}
                 placeholder="10.0.0.5/24"
@@ -523,7 +528,7 @@ function CtCreate({ burrow, serverId, choices, onClose }: FormProps) {
                 onChange={(e) => set('ip4', e.target.value)}
               />
               <TextField
-                label="Gateway"
+                label={liveT('srv.gateway')}
                 mono
                 value={f.gw4}
                 placeholder="10.0.0.1"
@@ -539,14 +544,14 @@ function CtCreate({ burrow, serverId, choices, onClose }: FormProps) {
             options={[
               { value: 'auto', label: 'SLAAC' },
               { value: 'dhcp', label: 'DHCP' },
-              { value: 'static', label: 'Static' },
-              { value: 'none', label: 'None' },
+              { value: 'static', label: t('create.static') },
+              { value: 'none', label: t('create.none') },
             ]}
           />
           {f.ipv6 === 'static' ? (
             <Row>
               <TextField
-                label="IPv6 address"
+                label={t('create.ipv6Address')}
                 mono
                 value={f.ip6}
                 placeholder="fd00::5/64"
@@ -554,7 +559,7 @@ function CtCreate({ burrow, serverId, choices, onClose }: FormProps) {
                 onChange={(e) => set('ip6', e.target.value)}
               />
               <TextField
-                label="IPv6 gateway"
+                label={t('create.ipv6Gateway')}
                 mono
                 value={f.gw6}
                 placeholder="fd00::1"
@@ -563,27 +568,23 @@ function CtCreate({ burrow, serverId, choices, onClose }: FormProps) {
               />
             </Row>
           ) : null}
-          <Check
-            label="Firewall on this network card"
-            checked={f.firewall}
-            onChange={(v) => set('firewall', v)}
-          />
+          <Check label={t('create.nicFirewall')} checked={f.firewall} onChange={(v) => set('firewall', v)} />
         </Section>
         <Section title="DNS">
           <Row>
             <TextField
-              label="DNS servers"
+              label={t('guest.dnsServers')}
               mono
               value={f.nameserver}
-              placeholder="From the server"
+              placeholder={t('create.fromServer')}
               error={errors.nameserver}
               onChange={(e) => set('nameserver', e.target.value)}
             />
             <TextField
-              label="Search domain"
+              label={t('create.searchDomain')}
               mono
               value={f.searchdomain}
-              placeholder="From the server"
+              placeholder={t('create.fromServer')}
               error={errors.searchdomain}
               onChange={(e) => set('searchdomain', e.target.value)}
             />
@@ -591,42 +592,42 @@ function CtCreate({ burrow, serverId, choices, onClose }: FormProps) {
         </Section>
         <Advanced>
           <TextField
-            label="Root password"
+            label={t('create.rootPassword')}
             type="password"
             autoComplete="new-password"
             value={f.password}
             error={errors.password}
-            hint="Optional with SSH keys. Whombat doesn’t keep it."
+            hint={t('create.rootPasswordHint')}
             onChange={(e) => set('password', e.target.value)}
           />
           <TextAreaField
-            label="SSH public keys"
+            label={t('create.sshPublicKeys')}
             value={f.sshKeys}
             error={errors.sshKeys}
             placeholder="ssh-ed25519 AAAA… you@laptop"
-            hint="One per line. They let you sign in as root."
+            hint={t('create.sshKeysHint')}
             onChange={(e) => set('sshKeys', e.target.value)}
           />
           <Checks>
             <Check
-              label="Nesting"
-              hint="systemd and containers inside need it."
+              label={liveT('srv.nesting')}
+              hint={t('create.nestingHint')}
               checked={f.nesting}
               onChange={(v) => set('nesting', v)}
             />
             <Check
-              label="Unprivileged"
-              hint="Always: root inside isn’t root on the server."
+              label={t('create.unprivileged')}
+              hint={t('create.unprivilegedHint')}
               checked
               disabled
               onChange={() => {}}
             />
             <Check
-              label="Start when the server starts"
+              label={t('create.startWithServer')}
               checked={f.onboot}
               onChange={(v) => set('onboot', v)}
             />
-            <Check label="Start it once it’s made" checked={f.start} onChange={(v) => set('start', v)} />
+            <Check label={t('create.startOnceMade')} checked={f.start} onChange={(v) => set('start', v)} />
           </Checks>
         </Advanced>
       </FormDialog>

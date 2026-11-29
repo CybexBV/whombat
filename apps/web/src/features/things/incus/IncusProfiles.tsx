@@ -13,10 +13,10 @@ import {
   type HostIncusProfile,
   type HostIncusProfileSummary,
   INCUS_GROUP_KEYS,
-  INCUS_GROUPS,
   type IncusDevice,
   incusDetail,
   incusDoneText,
+  incusGroups,
   incusObjectNameError,
   incusOn,
   isRootDisk,
@@ -31,6 +31,8 @@ import { Button } from '../../../components/Button';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { Modal, ModalDescription, ModalTitle } from '../../../components/Modal';
+import { liveT, liveTranslator } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { ReviewList } from '../guest/EditDialog';
 import { FormDialog, Section, SelectField, TextField } from '../manage/fields';
 import { useManage } from '../manage/useManage';
@@ -42,6 +44,7 @@ import { useIncusChoices } from './IncusDialogs';
 import { useIncusCanChange } from './IncusStorage';
 
 export function IncusProfilesCard({ burrow, detail }: { burrow: string; detail: HostServerDetail }) {
+  const { t } = useWebI18n();
   const inc = incusDetail(detail);
   const canChange = useIncusCanChange(burrow, detail);
   const [open, setOpen] = useState<
@@ -52,8 +55,8 @@ export function IncusProfilesCard({ burrow, detail }: { burrow: string; detail: 
   const close = () => setOpen(null);
   return (
     <Card
-      title="Profiles"
-      meta="Settings and devices instances share"
+      title={liveT('srv.profiles')}
+      meta={t('incus.profilesMeta')}
       link={
         canChange ? (
           <Button
@@ -62,7 +65,7 @@ export function IncusProfilesCard({ burrow, detail }: { burrow: string; detail: 
             iconStart={<Icon icon={Plus} size={14} />}
             onClick={() => setOpen({ kind: 'new' })}
           >
-            New profile
+            {t('incus.newProfile')}
           </Button>
         ) : undefined
       }
@@ -72,13 +75,13 @@ export function IncusProfilesCard({ burrow, detail }: { burrow: string; detail: 
           <thead>
             <tr>
               <th scope="col" className={styles.cellMain}>
-                Profile
+                {t('incus.profile')}
               </th>
               <th scope="col" className={styles.dropXs}>
-                Used by
+                {t('incus.usedBy')}
               </th>
               <th scope="col">
-                <span className={styles.srOnly}>Actions</span>
+                <span className={styles.srOnly}>{liveT('srv.actions')}</span>
               </th>
             </tr>
           </thead>
@@ -93,7 +96,7 @@ export function IncusProfilesCard({ burrow, detail }: { burrow: string; detail: 
                   {p.description ? <span className={wi.wiSub}>{p.description}</span> : null}
                 </td>
                 <td className={cx(styles.num, styles.dropXs)}>
-                  {p.usedBy ? `${p.usedBy} ${p.usedBy === 1 ? 'instance' : 'instances'}` : 'Not used'}
+                  {p.usedBy ? liveTranslator().tp('srv.countInstances', p.usedBy) : liveT('srv.notUsed')}
                 </td>
                 <td>
                   {canChange ? (
@@ -104,7 +107,7 @@ export function IncusProfilesCard({ burrow, detail }: { burrow: string; detail: 
                         style={{ marginLeft: 0 }}
                         onClick={() => setOpen({ kind: 'edit', p })}
                       >
-                        Edit… <span className={styles.srOnly}>{p.name}</span>
+                        {liveT('srv.edit2')} <span className={styles.srOnly}>{p.name}</span>
                       </button>
                       {p.usedBy === 0 && p.name !== 'default' ? (
                         <button
@@ -113,7 +116,7 @@ export function IncusProfilesCard({ burrow, detail }: { burrow: string; detail: 
                           style={{ marginLeft: 0 }}
                           onClick={() => setOpen({ kind: 'delete', p })}
                         >
-                          Delete… <span className={styles.srOnly}>{p.name}</span>
+                          {liveT('srv.delete')} <span className={styles.srOnly}>{p.name}</span>
                         </button>
                       ) : null}
                     </span>
@@ -124,7 +127,7 @@ export function IncusProfilesCard({ burrow, detail }: { burrow: string; detail: 
           </tbody>
         </table>
       ) : (
-        <Empty>No profiles.</Empty>
+        <Empty>{t('incus.noProfiles')}</Empty>
       )}
       {open?.kind === 'new' ? (
         <NewProfileDialog burrow={burrow} serverId={serverId} profiles={inc.profiles} onClose={close} />
@@ -151,19 +154,20 @@ function NewProfileDialog({
   profiles,
   onClose,
 }: Base & { profiles: HostIncusProfileSummary[] }) {
+  const { t } = useWebI18n();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [from, setFrom] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [fields, setFields] = useState<Record<string, string>>({});
   const { send, busy } = useManage(burrow, serverId);
-  const bad = name.trim() ? incusObjectNameError(name) : null;
-  const taken = profiles.some((p) => p.name === name.trim()) ? 'There’s a profile with that name.' : null;
+  const bad = name.trim() ? incusObjectNameError(name, {}, currentLocale()) : null;
+  const taken = profiles.some((p) => p.name === name.trim()) ? liveT('srv.theresAProfileWithThatName') : null;
   return (
     <FormDialog
-      title="New profile"
-      description="Instances that use it get its settings and devices. Edit it once it’s made."
-      action={busy ? 'Making…' : 'Make the profile'}
+      title={t('incus.newProfile')}
+      description={t('incus.newProfileDescription')}
+      action={busy ? t('incus.making') : t('incus.makeProfile')}
       busy={busy}
       disabled={!name.trim() || !!bad || !!taken}
       error={error}
@@ -180,7 +184,7 @@ function NewProfileDialog({
               ...(from ? { copyFrom: from } : {}),
             },
             name: name.trim(),
-            done: incusDoneText('profile.create', name.trim()),
+            done: incusDoneText('profile.create', name.trim(), currentLocale()),
           });
           if (out.ok) onClose();
           else {
@@ -191,7 +195,7 @@ function NewProfileDialog({
       }
     >
       <TextField
-        label="Name"
+        label={liveT('srv.name')}
         mono
         value={name}
         autoFocus
@@ -199,12 +203,16 @@ function NewProfileDialog({
         error={bad ?? taken ?? fields.name}
         onChange={(e) => setName(e.target.value)}
       />
-      <TextField label="What it’s for" value={description} onChange={(e) => setDescription(e.target.value)} />
+      <TextField
+        label={t('incus.whatFor')}
+        value={description}
+        onChange={(e) => setDescription(e.target.value)}
+      />
       <SelectField
-        label="Start from"
+        label={t('incus.startFrom')}
         options={[
-          { value: '', label: 'Nothing (empty)' },
-          ...profiles.map((p) => ({ value: p.name, label: `A copy of ${p.name}` })),
+          { value: '', label: liveT('srv.nothingEmpty') },
+          ...profiles.map((p) => ({ value: p.name, label: liveT('srv.aCopyOfName', { name: p.name }) })),
         ]}
         value={from}
         onChange={(e) => setFrom(e.target.value)}
@@ -218,9 +226,9 @@ function DeleteProfileDialog({ burrow, serverId, p, onClose }: Base & { p: HostI
   const { send, busy } = useManage(burrow, serverId);
   return (
     <FormDialog
-      title={`Delete the profile ${p.name}?`}
-      description="No instance uses it; it’s removed for good."
-      action={busy ? 'Deleting…' : 'Delete profile'}
+      title={liveT('srv.deleteTheProfileName', { name: p.name })}
+      description={liveT('srv.noInstanceUsesItItsRemoved')}
+      action={busy ? liveT('srv.deleting') : liveT('srv.deleteProfile')}
       serious
       busy={busy}
       error={error}
@@ -233,7 +241,7 @@ function DeleteProfileDialog({ burrow, serverId, p, onClose }: Base & { p: HostI
             params: { profile: p.name, ...(p.project !== 'default' ? { project: p.project } : {}) },
             confirm: true,
             name: p.name,
-            done: incusDoneText('profile.delete', p.name),
+            done: incusDoneText('profile.delete', p.name, currentLocale()),
           });
           if (out.ok) onClose();
           else setError(out.message);
@@ -264,7 +272,9 @@ function EditProfileDialog({
   if (!prof)
     return (
       <Modal open onOpenChange={(o) => !o && onClose()} width="lg">
-        <ModalTitle className={styles.dialogTitle}>The profile {summary.name}</ModalTitle>
+        <ModalTitle className={styles.dialogTitle}>
+          {liveT('srv.theProfileName', { name: summary.name })}
+        </ModalTitle>
         {q.error ? <ErrorLine error={q.error} onRetry={() => void q.refetch()} /> : <Skeleton height={320} />}
       </Modal>
     );
@@ -274,6 +284,7 @@ function EditProfileDialog({
 type Devices = Record<string, Record<string, string> | null>;
 
 function ProfileForm({ burrow, serverId, prof, onClose }: Base & { prof: HostIncusProfile }) {
+  const { t } = useWebI18n();
   const choices = useIncusChoices(burrow, serverId, prof.project);
   const [values, setValues] = useState<Record<string, string>>({ ...prof.config });
   const [description, setDescription] = useState(prof.description);
@@ -285,10 +296,12 @@ function ProfileForm({ burrow, serverId, prof, onClose }: Base & { prof: HostInc
   const [notice, setNotice] = useState<string | null>(null);
   const { send, busy } = useManage(burrow, serverId);
   const locked = new Set(prof.restricted);
-  const fields = INCUS_GROUPS.filter((g) => g.id !== 'notes').flatMap((g) => groupFields(g, 'container'));
+  const fields = incusGroups(currentLocale())
+    .filter((g) => g.id !== 'notes')
+    .flatMap((g) => groupFields(g, 'container'));
   const errors = Object.fromEntries(
     fields
-      .map((f) => [f.key, values[f.key] ? fieldError(f, values[f.key] as string) : null])
+      .map((f) => [f.key, values[f.key] ? fieldError(f, values[f.key] as string, currentLocale()) : null])
       .filter(([, e]) => e),
   ) as Record<string, string>;
   const userKeys = Object.keys(values)
@@ -334,7 +347,7 @@ function ProfileForm({ burrow, serverId, prof, onClose }: Base & { prof: HostInc
       },
       digest: prof.digest,
       name: prof.name,
-      done: incusDoneText('profile.update', prof.name),
+      done: incusDoneText('profile.update', prof.name, currentLocale()),
     });
     if (out.ok) onClose();
     else if (out.conflict) setNotice(out.message);
@@ -347,15 +360,17 @@ function ProfileForm({ burrow, serverId, prof, onClose }: Base & { prof: HostInc
           : out.message,
       );
   };
-  const userErr = newKey.trim() !== 'user.' ? userKeyError(newKey) : null;
+  const userErr = newKey.trim() !== 'user.' ? userKeyError(newKey, currentLocale()) : null;
   return (
     <Modal open onOpenChange={(o) => !o && !busy && onClose()} width="lg">
-      <ModalTitle className={styles.dialogTitle}>The profile {prof.name}</ModalTitle>
+      <ModalTitle className={styles.dialogTitle}>
+        {liveT('srv.theProfileName', { name: prof.name })}
+      </ModalTitle>
       {step === 'edit' ? (
         <ModalDescription className={styles.dialogBody}>
           {prof.usedBy.length
-            ? `${prof.usedBy.length === 1 ? '1 instance uses' : `${prof.usedBy.length} instances use`} it: they take a change at once, unless they set their own value.`
-            : 'No instance uses it yet.'}
+            ? liveTranslator().tp('srv.instancesUseProfile', prof.usedBy.length)
+            : liveT('srv.noInstanceUsesItYet')}
         </ModalDescription>
       ) : null}
       {step === 'edit' ? (
@@ -369,57 +384,63 @@ function ProfileForm({ burrow, serverId, prof, onClose }: Base & { prof: HostInc
           id="wi-profile-form"
         >
           <TextField
-            label="What it’s for"
+            label={t('incus.whatFor')}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
           />
-          {INCUS_GROUPS.filter((g) => g.id !== 'notes').map((g) => (
-            <Section key={g.id} title={g.title}>
-              <div className={styles.formRow}>
-                {groupFields(g, 'container').map((f) =>
-                  locked.has(f.key) ? (
-                    <div key={f.key} className={styles.field}>
-                      <span>{f.label}</span>
-                      <IncusLock />
-                    </div>
-                  ) : f.kind === 'bool' ? (
-                    <SelectField
-                      key={f.key}
-                      label={f.label}
-                      options={[
-                        { value: '', label: 'Not set' },
-                        { value: 'true', label: f.on ?? 'Yes' },
-                        { value: 'false', label: f.off ?? 'No' },
-                      ]}
-                      value={values[f.key] ? String(incusOn(values[f.key])) : ''}
-                      onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
-                    />
-                  ) : (
-                    <TextField
-                      key={f.key}
-                      label={f.label}
-                      mono
-                      value={values[f.key] ?? ''}
-                      placeholder={f.unset}
-                      error={errors[f.key]}
-                      hint={values[f.key] && !errors[f.key] ? fieldWords(f, values[f.key]) : f.hint}
-                      onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
-                    />
-                  ),
-                )}
-              </div>
-            </Section>
-          ))}
-          <Section title="Own keys (user.*)">
+          {incusGroups(currentLocale())
+            .filter((g) => g.id !== 'notes')
+            .map((g) => (
+              <Section key={g.id} title={g.title}>
+                <div className={styles.formRow}>
+                  {groupFields(g, 'container').map((f) =>
+                    locked.has(f.key) ? (
+                      <div key={f.key} className={styles.field}>
+                        <span>{f.label}</span>
+                        <IncusLock />
+                      </div>
+                    ) : f.kind === 'bool' ? (
+                      <SelectField
+                        key={f.key}
+                        label={f.label}
+                        options={[
+                          { value: '', label: t('incus.notSet') },
+                          { value: 'true', label: f.on ?? t('incus.yes') },
+                          { value: 'false', label: f.off ?? t('incus.no') },
+                        ]}
+                        value={values[f.key] ? String(incusOn(values[f.key])) : ''}
+                        onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
+                      />
+                    ) : (
+                      <TextField
+                        key={f.key}
+                        label={f.label}
+                        mono
+                        value={values[f.key] ?? ''}
+                        placeholder={f.unset}
+                        error={errors[f.key]}
+                        hint={
+                          values[f.key] && !errors[f.key]
+                            ? fieldWords(f, values[f.key], currentLocale())
+                            : f.hint
+                        }
+                        onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
+                      />
+                    ),
+                  )}
+                </div>
+              </Section>
+            ))}
+          <Section title={liveT('srv.ownKeysUser')}>
             {userKeys.map((k) => (
               <div
                 key={k}
                 className={wi.wiPreset}
                 style={{ gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.4fr) auto', alignItems: 'end' }}
               >
-                <TextField label="Key" mono value={k} disabled />
+                <TextField label={liveT('srv.key')} mono value={k} disabled />
                 <TextField
-                  label="Value"
+                  label={liveT('srv.value')}
                   mono
                   value={values[k] ?? ''}
                   onChange={(e) => setValues((v) => ({ ...v, [k]: e.target.value }))}
@@ -427,7 +448,7 @@ function ProfileForm({ burrow, serverId, prof, onClose }: Base & { prof: HostInc
                 <button
                   type="button"
                   className={styles.iconBtn}
-                  aria-label={`Remove ${k}`}
+                  aria-label={liveT('srv.removeK2', { k })}
                   onClick={() => setValues((v) => ({ ...v, [k]: '' }))}
                 >
                   <Icon icon={X} size={14} />
@@ -439,13 +460,18 @@ function ProfileForm({ burrow, serverId, prof, onClose }: Base & { prof: HostInc
               style={{ gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.4fr) auto', alignItems: 'end' }}
             >
               <TextField
-                label="New key"
+                label={t('incus.newKey')}
                 mono
                 value={newKey}
                 error={userErr}
                 onChange={(e) => setNewKey(e.target.value)}
               />
-              <TextField label="Value" mono value={newValue} onChange={(e) => setNewValue(e.target.value)} />
+              <TextField
+                label={liveT('srv.value')}
+                mono
+                value={newValue}
+                onChange={(e) => setNewValue(e.target.value)}
+              />
               <Button
                 size="sm"
                 disabled={!!userErr || newKey.trim() === 'user.' || !newValue.trim()}
@@ -455,11 +481,11 @@ function ProfileForm({ burrow, serverId, prof, onClose }: Base & { prof: HostInc
                   setNewValue('');
                 }}
               >
-                Add
+                {liveT('srv.add')}
               </Button>
             </div>
           </Section>
-          <Section title="Devices">
+          <Section title={liveT('srv.devices')}>
             {all.length ? (
               <div className={styles.rows} style={{ margin: '0 -20px' }}>
                 {all.map(([name, d]) => {
@@ -497,7 +523,7 @@ function ProfileForm({ burrow, serverId, prof, onClose }: Base & { prof: HostInc
                             })
                           }
                         >
-                          Remove <span className={styles.srOnly}>{name}</span>
+                          {liveT('srv.remove2')} <span className={styles.srOnly}>{name}</span>
                         </button>
                       )}
                     </div>
@@ -505,7 +531,7 @@ function ProfileForm({ burrow, serverId, prof, onClose }: Base & { prof: HostInc
                 })}
               </div>
             ) : (
-              <span className={styles.muted}>No devices.</span>
+              <span className={styles.muted}>{t('incus.noDevicesShort')}</span>
             )}
             <div>
               <Button
@@ -517,12 +543,12 @@ function ProfileForm({ burrow, serverId, prof, onClose }: Base & { prof: HostInc
                   setDevices((x) => ({ ...x, [`eth${i}`]: { type: 'nic', name: `eth${i}`, network: net } }));
                 }}
               >
-                Add a network card on {net}
+                {liveT('srv.addNetworkCardOn', { net })}
               </Button>
             </div>
           </Section>
           {[...locked].filter((k) => !INCUS_GROUP_KEYS.has(k) && !k.startsWith('device.')).length ? (
-            <Section title="Only with the incus command">
+            <Section title={t('incus.onlyWithCommand')}>
               {[...locked]
                 .filter((k) => !INCUS_GROUP_KEYS.has(k) && !k.startsWith('device.'))
                 .map((k) => (
@@ -554,22 +580,22 @@ function ProfileForm({ burrow, serverId, prof, onClose }: Base & { prof: HostInc
         {step === 'edit' ? (
           <>
             {!rows.length ? (
-              <span className={`${styles.lbl} ${styles.spacer}`}>Nothing changed yet</span>
+              <span className={`${styles.lbl} ${styles.spacer}`}>{t('incus.nothingChanged')}</span>
             ) : null}
-            <Button onClick={onClose}>Cancel</Button>
+            <Button onClick={onClose}>{t('common.cancel')}</Button>
             <Button
               type="submit"
               form="wi-profile-form"
               variant="primary"
               disabled={!rows.length || Object.keys(errors).length > 0}
             >
-              Review
+              {liveT('srv.review')}
             </Button>
           </>
         ) : (
           <>
             <Button disabled={busy} onClick={() => setStep('edit')}>
-              Back
+              {liveT('srv.back')}
             </Button>
             <Button
               variant="primary"
@@ -577,7 +603,7 @@ function ProfileForm({ burrow, serverId, prof, onClose }: Base & { prof: HostInc
               aria-busy={busy || undefined}
               onClick={() => void apply()}
             >
-              {busy ? 'Applying…' : 'Apply'}
+              {busy ? liveT('srv.applying') : liveT('srv.apply')}
             </Button>
           </>
         )}

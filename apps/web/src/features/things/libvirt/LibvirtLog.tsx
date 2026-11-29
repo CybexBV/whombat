@@ -11,6 +11,7 @@ import { useState } from 'react';
 import { Button } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
 import { SegmentedControl } from '../../../components/SegmentedControl';
+import { liveT } from '../../../i18n/live';
 import type { GuestTabProps } from '../guest/tabProps';
 import { Card, Empty, ErrorLine } from '../parts';
 import styles from '../Things.module.css';
@@ -27,15 +28,18 @@ export function LibvirtLog({ burrow, serverId, guest }: GuestTabProps) {
   const log = q.data?.op === 'log.get' ? q.data : undefined;
   return (
     <Card
-      title="Log"
-      meta={log ? log.file : 'QEMU’s log for this VM'}
+      title={liveT('srv.log2')}
+      meta={log ? log.file : liveT('srv.qemusLogForThisVM')}
       link={
         <span className={wq.wqHeadActs}>
           <SegmentedControl
-            options={COUNTS.map((c) => ({ value: c, label: `Last ${Number(c).toLocaleString('en-US')}` }))}
+            options={COUNTS.map((c) => ({
+              value: c,
+              label: liveT('srv.lastN', { n: Number(c).toLocaleString('en-US') }),
+            }))}
             value={lines}
             onChange={setLines}
-            label="Lines"
+            label={liveT('srv.lines')}
             size="sm"
             variant="soft"
           />
@@ -45,7 +49,7 @@ export function LibvirtLog({ burrow, serverId, guest }: GuestTabProps) {
             disabled={q.isFetching}
             onClick={() => void q.refetch()}
           >
-            Refresh
+            {liveT('srv.refresh')}
           </Button>
         </span>
       }
@@ -53,7 +57,7 @@ export function LibvirtLog({ burrow, serverId, guest }: GuestTabProps) {
       {q.error ? (
         <ErrorLine error={q.error} onRetry={() => void q.refetch()} />
       ) : !log ? (
-        <Empty>Looking…</Empty>
+        <Empty>{liveT('srv.looking')}</Empty>
       ) : log.lines.length ? (
         <div className={wq.wqLogWrap}>
           <pre
@@ -62,13 +66,13 @@ export function LibvirtLog({ burrow, serverId, guest }: GuestTabProps) {
             aria-live="off"
             // biome-ignore lint/a11y/noNoninteractiveTabindex: the log scrolls; keyboard users need to reach it
             tabIndex={0}
-            aria-label={`${guest.name}’s log`}
+            aria-label={liveT('srv.nameSLog', { name: guest.name })}
           >
             {log.lines.join('\n')}
           </pre>
         </div>
       ) : (
-        <Empty>Nothing in {guest.name}’s log yet.</Empty>
+        <Empty>{liveT('srv.nothingInLogYet', { name: guest.name })}</Empty>
       )}
     </Card>
   );

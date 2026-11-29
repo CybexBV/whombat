@@ -2,7 +2,7 @@
 
 Branch `es-conversations`, from main `0dae72a8` (contracts 0.26.0), 2026-09-30. Items 8 (edit and delete), 9 (direct
 conversations), 11 (channels: visibility, Browse, join, archive), the server parts of 14 (pins, link previews (EC-32 took them out), search
-filters, presence for people) and 5's links (branch rooms by repo) of `docs/implementation/essentials/assignment.md`.
+filters, presence for people) and 5's links (branch rooms by repo) of `docs/archive/implementation/essentials/assignment.md`.
 Contract shapes: whombat-contracts CT-166…CT-184. Migration `0054_conversations`.
 
 Code: `commands/message-edits.ts`, `domain/message-edits.ts`, `commands/conversations.ts` (`openDirect`,

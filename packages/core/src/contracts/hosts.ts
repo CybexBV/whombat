@@ -7,54 +7,35 @@
  */
 import { z } from 'zod';
 import {
-  HOST_LOG_LINES_MAX,
-  HostActionAccepted,
-  HostAddressChange,
-  HostAgentSettings,
-  HostAgentSettingsPatch,
-  HostAgentUpdateAccepted,
   HostAlert,
-  HostCheck,
-  HostCheckInput,
+  HostFleet,
+  HostGuestKind,
+  HostGuestState,
+  HostPlatform,
+  HostSeriesRange,
+  HostsStatus,
+} from '../domain/hosts.js';
+import {
+  HostActionAccepted,
   HostConsoleCreateBody,
   HostConsoleSession,
-  HostCreateEnrollmentBody,
-  HostDiskUsage,
-  HostDiskUsageBody,
-  HostEnrollment,
-  HostFleet,
   HostGuestActionBody,
-  HostGuestDetail,
-  HostGuestKind,
-  HostGuestPage,
-  HostGuestState,
   HostInspectKind,
   HostInspectResult,
+  HostManagePlatform,
+  HostServerActionBody,
+} from '../domain/hosts-actions.js';
+import { HostGuestDetail, HostTask } from '../domain/hosts-detail.js';
+import {
+  HostAddressChange,
+  HostCreateEnrollmentBody,
+  HostEnrollment,
   HostInstall,
   HostInstallBody,
-  HostMaintenance,
-  HostMaintenanceCreate,
-  HostManagePlatform,
-  HostManageReadOp,
-  HostManageReadResult,
-  HostManageRequest,
-  HostManageResult,
   HostPendingEnrollment,
-  HostPlatform,
   HostRepoint,
   HostRepointBody,
-  HostScreenBody,
-  HostScreenLookQuery,
-  HostScreenResult,
-  HostSeries,
-  HostSeriesRange,
-  HostServerActionBody,
-  HostServerDetail,
-  HostServerSettings,
-  HostServerSettingsPatch,
-  HostsStatus,
-  HostTask,
-} from '../domain/hosts.js';
+} from '../domain/hosts-enroll.js';
 import {
   HostFindMy,
   HostFindMyExactBody,
@@ -64,6 +45,30 @@ import {
   HostFindMyPictureQuery,
   HostFindMyRefreshBody,
 } from '../domain/hosts-findmy.js';
+import {
+  HOST_LOG_LINES_MAX,
+  HostManageReadOp,
+  HostManageReadResult,
+  HostManageRequest,
+  HostManageResult,
+} from '../domain/hosts-manage.js';
+import { HostScreenBody, HostScreenLookQuery, HostScreenResult } from '../domain/hosts-screen.js';
+import {
+  HostAgentSettings,
+  HostAgentSettingsPatch,
+  HostAgentUpdateAccepted,
+  HostCheck,
+  HostCheckInput,
+  HostDiskUsage,
+  HostDiskUsageBody,
+  HostGuestPage,
+  HostMaintenance,
+  HostMaintenanceCreate,
+  HostSeries,
+  HostServerDetail,
+  HostServerSettings,
+  HostServerSettingsPatch,
+} from '../domain/hosts-settings.js';
 import { BurrowParam, endpoint } from './endpoint.js';
 import { OkResponse as Ok } from './errors.js';
 
@@ -495,7 +500,7 @@ export const hostsEndpoints = {
     query: HostScreenLookQuery,
     response: HostScreenResult,
   }),
-  // Find My on a Mac's page (docs/implementation/macos/findmy.md): what Whombat read last, kept in the box's memory only.
+  // Find My on a Mac's page (docs/archive/implementation/macos/findmy.md): what Whombat read last, kept in the box's memory only.
   findMy: endpoint({
     id: 'hosts.findMy',
     method: 'GET',

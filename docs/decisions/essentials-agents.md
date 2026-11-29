@@ -1,6 +1,6 @@
 # Essentials · agents (stream R1, 2026-09-30)
 
-Items 1, 2, 3, 4 (runtime), 6 (runtime) and 7 of `docs/implementation/essentials/assignment.md`: approvals that never
+Items 1, 2, 3, 4 (runtime), 6 (runtime) and 7 of `docs/archive/implementation/essentials/assignment.md`: approvals that never
 claim work that didn't happen, a yes to an agent's push that lets it push, long turns that keep their tools, failed turns
 that say why and can be tried again, managed GitHub sign-in, and Codex updates that flow again. Contracts 0.26.0
 (CT-166…CT-184) carry the new shapes. Decisions are `EA-nn`.

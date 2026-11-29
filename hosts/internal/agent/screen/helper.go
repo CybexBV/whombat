@@ -23,7 +23,7 @@ import (
 
 // The helper (Whombat Helper, a LaunchAgent in the person's desktop session)
 // listens on <ui root>/<uid>/helper.sock and answers one JSON line per
-// connection (Whombat docs/implementation/macos/assignment.md §2).
+// connection (Whombat docs/archive/implementation/macos/assignment.md §2).
 const (
 	DefaultUIRoot    = "/var/run/whombat-agent/ui"
 	DefaultHelperApp = "/Library/Application Support/Whombat/Whombat Helper.app"

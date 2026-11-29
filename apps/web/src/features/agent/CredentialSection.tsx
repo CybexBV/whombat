@@ -9,22 +9,22 @@
  */
 
 import { Link } from '@tanstack/react-router';
-import { GATEWAY_TEXT, gatewayRunsOn } from '@whombat/client';
+import { gatewayRunsOn } from '@whombat/client';
 import { useBootstrap } from '@whombat/client/react';
-import { REFUSAL_TEXT, SOURCE_TEXT, signInOf } from '@whombat/client/signins';
+import { signInOf } from '@whombat/client/signins';
 import type { LiveProvider } from '@whombat/core/domain';
 import { useId } from 'react';
 import { useAppServices } from '../../app/providers';
 import { SectionLabel } from '../../components/SectionLabel';
+import { GATEWAY_TEXT, REFUSAL_TEXT, SOURCE_TEXT } from '../../i18n/clientWords';
+import { liveText } from '../../i18n/live';
 import { useSignInsStatus } from '../ai/useAi';
 import styles from './CredentialSection.module.css';
 
 /** The provider in a sign-in line: “Claude”, “ChatGPT” (chatgpt-no-client.md AP-5617). */
 const PROVIDERS: Record<string, string> = { claude: 'Claude', codex: 'ChatGPT' };
 
-export const CREDENTIAL_TEXT = {
-  label: 'RUNS ON',
-} as const;
+export const CREDENTIAL_TEXT = liveText({ label: 'agent.runsOnLabel' });
 
 /**
  * Whether RUNS ON shows: the person signs in here (a managed Whombat, or a self-hosted server that serves `signins.*`),

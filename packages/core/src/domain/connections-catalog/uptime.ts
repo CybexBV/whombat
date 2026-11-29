@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { utf8ByteLength } from '../../text/utf8.js';
 import { parseIpv6, parseUrlAuthority } from '../../vault/network.js';
-import { HostCheck, HostCheckKind } from '../hosts.js';
+import { HostCheck, HostCheckKind } from '../hosts-settings.js';
 import type { CatalogEntryInput } from './shared.js';
 
 export const UPTIME_ID = 'uptime';

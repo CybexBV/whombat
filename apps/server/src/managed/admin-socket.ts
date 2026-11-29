@@ -20,10 +20,9 @@
  *                         relay, clientAdapters} for the manager's `status.report` (0.9.0: the adapter levels, CT-73)
  *   POST /clients       ClientsPushRequest {v, clients, channel} → AdminOk: the manager's AI clients (CT-73), whenever
  *                         one changes and at runtime start; the runner runs exactly the installed executables
- *   POST /licence       LicencePushRequest {v, token | null, highWater} → LicencePushResponse {v, licence}: the
- *                         manager's licence token and time high-water mark (LC-06, CT-77, MR-57); 400 `bad_request`
- *                         for a token that doesn't verify, 409 `stale` for an older `iat`; `licence` is null
- *                         while unclaimed
+ *
+ * There is no `POST /licence` any more: an older manager that still pushes its licence token gets 404, which it takes
+ * as a runtime without licences and leaves alone.
  *
  * Access: Node can't read a unix socket peer's credentials (no SO_PEERCRED), so the socket is created 0660 in a
  * directory the manager and the backup service reach through their group (systemd `RuntimeDirectory` with the
@@ -40,8 +39,6 @@ import {
   type DrainBlocker,
   DrainRequest,
   type DrainStatus,
-  LicencePushRequest,
-  LicencePushResponse,
   LOCAL_API_VERSION,
   ResumeRequest,
   RuntimeFacts,
@@ -273,17 +270,6 @@ export class AdminSocket {
         const clients = await aiClients(runtime.services);
         if (clients instanceof ManagerClients) await clients.apply(input);
         send(res, 200, { v: LOCAL_API_VERSION, ok: true });
-        return;
-      }
-      case ADMIN_PATHS.licence: {
-        const input = parse(LicencePushRequest);
-        if (!input) return;
-        const outcome = await runtime.licence.push(input);
-        if (!outcome.ok) {
-          send(res, outcome.status, { error: { code: outcome.code, message: ascii(outcome.message) } });
-          return;
-        }
-        send(res, 200, LicencePushResponse.parse({ v: LOCAL_API_VERSION, licence: outcome.licence }));
         return;
       }
       default:

@@ -25,6 +25,7 @@ import { Modal, ModalDescription, ModalTitle } from '../../components/Modal';
 import { SectionLabel } from '../../components/SectionLabel';
 import { Tag } from '../../components/Tag';
 import { useToast } from '../../components/Toast';
+import { liveT } from '../../i18n/live';
 import { currentLocale } from '../../i18n/provider';
 import { ImageLightbox, LightboxImage } from '../messaging/MessageAttachments';
 import styles from './Automations.module.css';
@@ -297,7 +298,7 @@ function UpdateForm({
       {
         onSuccess: (res) => {
           if (res.status !== 'ok') {
-            setRefused(res.status === 'blocked' ? res.message : 'That needs a person to approve first.');
+            setRefused(res.status === 'blocked' ? res.message : liveT('automations.run.needsApproval'));
             return;
           }
           request.current = null;

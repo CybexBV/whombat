@@ -10,7 +10,7 @@ Bluetooth monitor is off (appliance NX-255, NX-343), so nothing can pair or use 
 
 Numbering: BT-01… here; server BT-S01… (`bluetooth-server.md`); contracts CT-670…CT-699 (0.109.0); app AP-3700…AP-3749
 web (`bluetooth-web.md`), AP-3750…AP-3799 Android (`bluetooth-android.md`); appliance NX-350…NX-369 (`nixos.md`),
-CG-200…CG-229 (`console-gui.md`). Build brief: `docs/implementation/bluetooth/assignment.md`.
+CG-200…CG-229 (`console-gui.md`). Build brief: `docs/archive/implementation/bluetooth/assignment.md`.
 
 ## Decided
 

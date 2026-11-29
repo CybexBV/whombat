@@ -37,7 +37,7 @@ const FRESH_MS = 2_400;
  *   a Git repository on this Whombat, first commit by you.
  */
 export function ReposTab({ burrow }: { burrow: string }) {
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   const toast = useToast();
   const { words } = useTheAgent(burrow);
   const qc = useQueryClient();
@@ -109,7 +109,7 @@ export function ReposTab({ burrow }: { burrow: string }) {
       iconStart={<Icon name="add" size={15} />}
       onClick={() => setCreating(true)}
     >
-      New repository
+      {t('repos.new')}
     </Button>
   ) : null;
 
@@ -119,20 +119,22 @@ export function ReposTab({ burrow }: { burrow: string }) {
   const githubTitle = connected
     ? login
       ? `@${login}`
-      : 'Connected'
+      : t('connections.connected')
     : githubOff
-      ? 'GitHub is off'
-      : 'Connect GitHub';
+      ? t('repos.githubOff')
+      : t('repos.connectGithub');
   const githubMeta = connected
     ? login
-      ? `Connected. ${words.Name} works in every repository @${login} owns, as @${login}.`
-      : `Connected. ${words.Name} works in every repository this account owns, as this account.`
+      ? t('repos.connectedAs', { agent: words.Name, login })
+      : t('repos.connectedAccount', { agent: words.Name })
     : githubOff
-      ? 'GitHub is switched off on this Whombat, so repos come only from here.'
+      ? t('repos.githubOffMeta')
       : signInNeeded
-        ? `Sign in with your GitHub account and ${burrowName} is connected right after. ${words.Name} then works on your repos as you.`
+        ? t('repos.signInNeeded', { whombat: burrowName, agent: words.Name })
         : canConnect
-          ? `You’re signed in${signedInAs ? ` as @${signedInAs}` : ''}. Connect it for ${burrowName} and ${words.name} works on your GitHub repos as you.`
+          ? signedInAs
+            ? t('repos.canConnectAs', { login: signedInAs, whombat: burrowName, agent: words.name })
+            : t('repos.canConnect', { whombat: burrowName, agent: words.name })
           : GITHUB_SIGNIN_TEXT.dev.signInFirst;
 
   const githubSection = (
@@ -165,7 +167,7 @@ export function ReposTab({ burrow }: { burrow: string }) {
                 onClick={handleSync}
                 disabled={syncRepos.isPending}
               >
-                {syncRepos.isPending ? 'Syncing…' : 'Sync repos'}
+                {syncRepos.isPending ? t('repos.syncing') : t('repos.sync')}
               </Button>
             ) : !connected && canConnect ? (
               <Button
@@ -174,7 +176,7 @@ export function ReposTab({ burrow }: { burrow: string }) {
                 onClick={handleConnect}
                 disabled={connecting || !canConnect}
               >
-                {connecting ? 'Connecting…' : 'Connect GitHub'}
+                {connecting ? t('repos.connecting') : t('repos.connectGithub')}
               </Button>
             ) : null}
           </div>
@@ -183,7 +185,7 @@ export function ReposTab({ burrow }: { burrow: string }) {
           <div className={styles.signInRow}>
             <GitHubSignInRow
               list={signIns.data}
-              title="Your GitHub sign-in"
+              title={t('repos.githubSignIn')}
               onChanged={refreshGitHub}
               // Signing in here connects the burrow right after (AP-543), unless it already is.
               onSignedIn={() => {
@@ -195,7 +197,8 @@ export function ReposTab({ burrow }: { burrow: string }) {
         {connecting && autoConnect === false && !connected && (
           <div className={base.noticeRow}>
             <span className={styles.connectingNote} role="status">
-              <StatusDot tone="warn" size={8} label={null} /> Connecting {burrowName} to GitHub…
+              <StatusDot tone="warn" size={8} label={null} />{' '}
+              {t('repos.connectingTo', { whombat: burrowName })}
             </span>
           </div>
         )}
@@ -216,11 +219,11 @@ export function ReposTab({ burrow }: { burrow: string }) {
 
   const emptyText = mayCreate
     ? connected
-      ? 'Create one on this Whombat. Every repository you own on GitHub shows up here too.'
-      : 'Create one on this Whombat, or connect GitHub above to bring in yours.'
+      ? t('repos.emptyCreateConnected')
+      : t('repos.emptyCreate')
     : connected
-      ? 'Every repository you own on GitHub shows up here.'
-      : 'Connect GitHub above to bring in your repos.';
+      ? t('repos.emptyConnected')
+      : t('repos.empty');
 
   const reposSection = (
     <section className={base.section} aria-labelledby="repos-list">
@@ -231,10 +234,7 @@ export function ReposTab({ burrow }: { burrow: string }) {
         {repos.length > 0 ? newRepoButton : null}
       </div>
       {reposQuery.error && !reposQuery.data ? (
-        <ErrorNote
-          message="Couldn’t load repos. Try again in a moment."
-          onRetry={() => void reposQuery.refetch()}
-        />
+        <ErrorNote message={t('repos.loadFailed')} onRetry={() => void reposQuery.refetch()} />
       ) : !reposQuery.data ? (
         <div className={base.card}>
           <SkeletonRows count={3} lines={2} />
@@ -244,7 +244,7 @@ export function ReposTab({ burrow }: { burrow: string }) {
           <span className={styles.emptyIcon}>
             <Icon name="branch" size={22} />
           </span>
-          <span className={styles.emptyTitle}>No repositories yet</span>
+          <span className={styles.emptyTitle}>{t('repos.none')}</span>
           <span className={styles.emptyText}>{emptyText}</span>
           {mayCreate ? (
             <Button
@@ -253,7 +253,7 @@ export function ReposTab({ burrow }: { burrow: string }) {
               iconStart={<Icon name="add" size={15} />}
               onClick={() => setCreating(true)}
             >
-              New repository
+              {t('repos.new')}
             </Button>
           ) : null}
         </div>
@@ -309,6 +309,7 @@ function RepoRow({
   timeZone: string;
   managed: boolean;
 }) {
+  const { t } = useWebI18n();
   const local = repoSourceOf(repo) === 'local';
   const since = repo.createdAt ?? repo.pushedAt;
   const meta = local
@@ -327,7 +328,7 @@ function RepoRow({
       <span className={base.rowMain}>
         <span className={styles.repoName}>
           <span className={base.rowRepo}>{repoDisplayName(repo)}</span>
-          {local ? <Tag tone="brand">On this Whombat</Tag> : null}
+          {local ? <Tag tone="brand">{t('repos.onThisWhombat')}</Tag> : null}
         </span>
         <span className={base.rowMeta}>{meta}</span>
         {/* Self-hosted: where to clone it from on this machine; a managed box has no shell to use it in. */}

@@ -1,5 +1,5 @@
 import { WhombatAvatar } from '@whombat/avatars/react';
-import { AUTOMATION_ASKING, type AutomationAsker, stopAskingServer } from '@whombat/client';
+import { type AutomationAsker, automationAskerWords, stopAskingServer } from '@whombat/client';
 import {
   type AgentFace,
   type Approval,
@@ -10,6 +10,7 @@ import {
 import { Button } from '../../components/Button';
 import { ModalClose, ModalTitle } from '../../components/Modal';
 import { SectionLabel } from '../../components/SectionLabel';
+import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { CodeBlock } from '../messaging/CodeBlock';
 import { AutomationAvatar } from '../messaging/PrincipalAvatar';
 import styles from './ApprovalDetails.module.css';
@@ -56,6 +57,7 @@ export function ApprovalDetails({
   onChoose,
   busy = false,
 }: ApprovalDetailsProps) {
+  const { t } = useWebI18n();
   const pending = approval.state === 'pending';
   // A command on the agent's computer (agent-computer.md AC-41, AC-42; AP-623), a risk row (RA-06, AP-680): the yeses
   // that go further sit above the usual pair.
@@ -77,7 +79,7 @@ export function ApprovalDetails({
         )}
         <div className={styles.heading}>
           <SectionLabel tone={pending ? 'warn' : view.tone === 'neutral' ? 'mut' : view.tone}>
-            {pending ? (asker ? AUTOMATION_ASKING : view.kicker) : view.label}
+            {pending ? (asker ? automationAskerWords(currentLocale()).asking : view.kicker) : view.label}
           </SectionLabel>
           <ModalTitle className={styles.question}>{view.question}</ModalTitle>
         </div>
@@ -92,7 +94,7 @@ export function ApprovalDetails({
       {/* A command's WHAT HAPPENS repeats it word for word: the COMMAND block below says it (AP-623). */}
       {view.whatHappens.length > 0 && !(command && view.content) && (
         <div className={styles.section}>
-          <SectionLabel as="h3">WHAT HAPPENS</SectionLabel>
+          <SectionLabel as="h3">{t('approvals.whatHappens')}</SectionLabel>
           <ol className={styles.steps}>
             {view.whatHappens.map((s) => (
               <li key={s.n} className={styles.step}>
@@ -124,7 +126,7 @@ export function ApprovalDetails({
           <SectionLabel as="h3">{view.content.label}</SectionLabel>
           {/* The whole email as it will be sent (IN-16): the approver reads all of it before saying yes. */}
           {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region is reachable by keyboard. */}
-          <section className={styles.content} tabIndex={0} aria-label="The whole message">
+          <section className={styles.content} tabIndex={0} aria-label={t('common.theWholeMessage')}>
             {view.content.text}
           </section>
         </div>

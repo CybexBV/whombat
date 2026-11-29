@@ -5,23 +5,21 @@
 import { describe, expect, it } from 'vitest';
 import { api } from '../contracts/index.js';
 import { hostCheckStartsOn, hostHintCheck } from './host-watch.js';
+import { HostOsFamily, HostServerPlatform } from './hosts.js';
+import { hostInstallErrorText } from './hosts-enroll.js';
+import { HOST_MACOS_MIN_MAJOR, HostMacosDetail } from './hosts-platforms.js';
 import {
-  HOST_MACOS_MIN_MAJOR,
   HOST_SCREEN_CODES,
   HOST_SCREEN_LIMITS,
   HOST_SCREEN_OPS,
   HOST_SCREEN_READ_OPS,
-  HostMacosDetail,
-  HostOsFamily,
   HostScreenBody,
   HostScreenLookQuery,
   HostScreenResult,
-  HostServerDetail,
-  HostServerPlatform,
-  hostInstallErrorText,
   hostScreenProblemText,
   screenMessageText,
-} from './hosts.js';
+} from './hosts-screen.js';
+import { HostServerDetail } from './hosts-settings.js';
 
 const mac = (over: Record<string, unknown> = {}) => ({
   version: '27.2.1',

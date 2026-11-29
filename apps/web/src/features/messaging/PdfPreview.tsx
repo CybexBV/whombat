@@ -1,5 +1,6 @@
 import type { Attachment } from '@whombat/core';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { useWebI18n } from '../../i18n/provider';
 import { useAttachmentBytes } from './attachmentSource';
 import styles from './MessageAttachments.module.css';
 import type { PdfDocument } from './pdf';
@@ -91,9 +92,10 @@ function PdfPageList({ doc }: { doc: PdfDocument }) {
 
 /** A PDF's pages straight in the lightbox (Files, docs/decisions/files-space.md AP-777): loading, then the pages. */
 export function PdfPages({ attachment }: { attachment: Attachment }) {
+  const { t } = useWebI18n();
   const { doc, failed } = usePdf(attachment);
-  if (failed) return <p className={styles.previewNote}>Preview isn’t available.</p>;
-  if (!doc) return <p className={styles.previewNote}>Loading preview…</p>;
+  if (failed) return <p className={styles.previewNote}>{t('messages.previewUnavailable')}</p>;
+  if (!doc) return <p className={styles.previewNote}>{t('messages.loadingPreview')}</p>;
   return <PdfPageList doc={doc} />;
 }
 
@@ -108,6 +110,7 @@ export function PdfPreview({
   /** Opens the viewer: the lightbox with `children`. */
   lightbox: (children: ReactNode, meta: string) => void;
 }) {
+  const { t } = useWebI18n();
   const { doc, failed } = usePdf(attachment);
   if (failed) return chip;
   const pages = doc?.numPages ?? 0;
@@ -127,7 +130,7 @@ export function PdfPreview({
         {doc ? (
           <PdfPage doc={doc} n={1} width={THUMB_WIDTH} label={`First page of ${attachment.name}`} />
         ) : (
-          <span className={styles.previewNote}>Loading preview…</span>
+          <span className={styles.previewNote}>{t('messages.loadingPreview')}</span>
         )}
       </button>
       <figcaption>{chip}</figcaption>

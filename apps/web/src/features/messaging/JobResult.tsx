@@ -9,7 +9,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import {
   handoffMinutes,
-  JOB_RESULT_WORDS,
   type JobPointMark,
   type JobReportSection,
   type JobResultFact,
@@ -27,6 +26,7 @@ import { type ReactNode, useId, useMemo, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
+import { JOB_RESULT_WORDS } from '../../i18n/clientWords';
 import { outcomeText, refusalText } from '../conversations/refusal';
 import { CouncilFaces } from './CouncilFaces';
 import styles from './JobResult.module.css';
@@ -60,7 +60,7 @@ function useMarks(messageId: string, sig: string) {
 }
 
 /** “You chose …” around the choice, so the choice itself can stand out. */
-const CHOSE = W.left.chose('\u0000').split('\u0000') as [string, string];
+const chose = () => W.left.chose('\u0000').split('\u0000') as [string, string];
 
 /** `**Deploy scripts:** removed …` reads as a sentence of its own once the label stands in its column. */
 const upperFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -367,9 +367,9 @@ function Point({
           <span className={styles.you}>
             {p.answer.choice ? (
               <>
-                {CHOSE[0]}
+                {chose()[0]}
                 <b>{p.answer.choice}</b>
-                {CHOSE[1]}
+                {chose()[1]}
               </>
             ) : (
               W.left.wrote

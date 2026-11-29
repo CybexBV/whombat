@@ -5,6 +5,7 @@ import { type FormEvent, useEffect, useState } from 'react';
 import { useNavigateHref } from '../../app/routing/navigation';
 import { cx } from '../../components/cx';
 import { useToast } from '../../components/Toast';
+import { liveT } from '../../i18n/live';
 import { Composer } from '../messaging/Composer';
 import { useUploads } from '../messaging/useUploads';
 import styles from './AskBox.module.css';
@@ -25,7 +26,7 @@ export interface AskBoxProps {
 }
 
 const NO_ONE = [] as const;
-const DIDNT_START = 'That chat didn’t start. Try again in a moment.';
+const didntStart = () => liveT('chats.didntStart');
 
 /**
  * The Ask box (Automations; one-whombat.md ONE-05, ONE-06): the one composer of Chat and its threads with its own words,
@@ -68,7 +69,7 @@ export function AskBox({
       if (files.length) {
         const result = await sendWithFiles.mutateAsync({ text: question, attachmentIds: files });
         if (result.status !== 'ok') {
-          toast.show(DIDNT_START);
+          toast.show(didntStart());
           return;
         }
         uploads.clearSent(files);
@@ -78,13 +79,13 @@ export function AskBox({
       }
       const result = await start.mutateAsync({ text: question, subject: subject ?? null });
       if (result.status !== 'ok') {
-        toast.show(DIDNT_START);
+        toast.show(didntStart());
         return;
       }
       setText('');
       navigateHref(startedChatPath(result.data));
     } catch {
-      toast.show(DIDNT_START);
+      toast.show(didntStart());
     }
   };
 

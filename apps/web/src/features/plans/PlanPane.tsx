@@ -50,6 +50,7 @@ export interface PlanPaneProps {
  * AP-4952).
  */
 export function PlanPane({ burrow, planId, stepId, onClose }: PlanPaneProps) {
+  const { t } = useWebI18n();
   const { data, error, refetch } = usePlan({ params: { burrow, planId } });
   const plan = data?.plan;
   useSubscription(plan ? topics.conversation(plan.conversationId) : null);
@@ -61,7 +62,7 @@ export function PlanPane({ burrow, planId, stepId, onClose }: PlanPaneProps) {
           <h2 className={styles.paneTitle}>Plan</h2>
           {plan && <PlanContext burrow={burrow} plan={plan} />}
         </div>
-        <IconButton label="Close plan" onClick={onClose}>
+        <IconButton label={t('plans.close')} onClick={onClose}>
           <Icon name="close" size={16} />
         </IconButton>
       </div>
@@ -70,11 +71,7 @@ export function PlanPane({ burrow, planId, stepId, onClose }: PlanPaneProps) {
           <PlanBody burrow={burrow} plan={plan} stepId={stepId} />
         ) : error ? (
           <ErrorNote
-            message={
-              'status' in error && error.status === 404
-                ? 'This plan isn’t here any more, or it’s in a room you’re not in.'
-                : 'Couldn’t load this plan. Try again in a moment.'
-            }
+            message={'status' in error && error.status === 404 ? t('plans.notFound') : t('plans.loadFailed')}
             onRetry={'status' in error && error.status === 404 ? undefined : () => void refetch()}
           />
         ) : (
@@ -98,6 +95,7 @@ function PlanContext({ burrow, plan }: { burrow: string; plan: Plan }) {
 }
 
 function PlanBody({ burrow, plan, stepId }: { burrow: string; plan: Plan; stepId?: string }) {
+  const { t } = useWebI18n();
   const actions = usePlanActions(burrow);
   const viewer = useBurrowViewer(burrow);
   const navigate = useNavigateHref();
@@ -133,7 +131,7 @@ function PlanBody({ burrow, plan, stepId }: { burrow: string; plan: Plan; stepId
         <div
           className={styles.progressTrack}
           role="progressbar"
-          aria-label="Plan progress"
+          aria-label={t('plans.progress')}
           aria-valuemin={0}
           aria-valuemax={total}
           aria-valuenow={done}
@@ -142,10 +140,10 @@ function PlanBody({ burrow, plan, stepId }: { burrow: string; plan: Plan; stepId
         </div>
       )}
 
-      <section className={styles.section} aria-label="Steps">
-        <SectionLabel as="h3">{`STEPS · ${plan.steps.length}`}</SectionLabel>
+      <section className={styles.section} aria-label={t('plans.steps')}>
+        <SectionLabel as="h3">{t('plans.stepsLabel', { count: plan.steps.length })}</SectionLabel>
         {plan.steps.length === 0 ? (
-          <EmptyNote>No steps yet. Add the first one below.</EmptyNote>
+          <EmptyNote>{t('plans.noSteps')}</EmptyNote>
         ) : (
           <ol className={styles.stepList}>
             {plan.steps.map((step, i) => (
@@ -168,12 +166,12 @@ function PlanBody({ burrow, plan, stepId }: { burrow: string; plan: Plan; stepId
       </section>
 
       {menu.element}
-      <section className={styles.section} aria-label="Plan canvas and source">
+      <section className={styles.section} aria-label={t('plans.canvasAndSource')}>
         <SectionLabel as="h3">CANVAS</SectionLabel>
         <div className={styles.canvasRow}>
           {canvasHref ? (
             <a href={canvasHref} className={styles.linkButton} onClick={follow(canvasHref)}>
-              Open plan canvas
+              {t('plans.openCanvas')}
             </a>
           ) : (
             <Button
@@ -182,7 +180,7 @@ function PlanBody({ burrow, plan, stepId }: { burrow: string; plan: Plan; stepId
               disabled={actions.pending === `canvas:${plan.id}`}
               onClick={() => void actions.createCanvas(plan)}
             >
-              {actions.pending === `canvas:${plan.id}` ? 'Creating…' : 'Create plan canvas'}
+              {actions.pending === `canvas:${plan.id}` ? t('canvas.creating') : t('plans.createCanvas')}
             </Button>
           )}
         </div>
@@ -207,6 +205,7 @@ function PlanBody({ burrow, plan, stepId }: { burrow: string; plan: Plan; stepId
 }
 
 function PlanTitle({ plan, actions }: { plan: Plan; actions: PlanActions }) {
+  const { t } = useWebI18n();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(plan.title);
   if (!editing)
@@ -214,7 +213,7 @@ function PlanTitle({ plan, actions }: { plan: Plan; actions: PlanActions }) {
       <div className={styles.titleRow}>
         <h3 className={styles.planTitle}>{plan.title}</h3>
         <IconButton
-          label="Rename plan"
+          label={t('plans.rename')}
           className={styles.quietIcon}
           onClick={() => {
             setDraft(plan.title);
@@ -237,7 +236,7 @@ function PlanTitle({ plan, actions }: { plan: Plan; actions: PlanActions }) {
         className={styles.textInput}
         value={draft}
         maxLength={160}
-        aria-label="Plan title"
+        aria-label={t('plans.title')}
         // biome-ignore lint/a11y/noAutofocus: the user just asked to rename
         autoFocus
         onChange={(e) => setDraft(e.target.value)}
@@ -285,6 +284,7 @@ interface StepRowProps {
 }
 
 function StepRow({ plan, step, index, focused, actions, workHref, follow, onMenu, menuOpen }: StepRowProps) {
+  const { t } = useWebI18n();
   const ref = useRef<HTMLLIElement>(null);
   const [mode, setMode] = useState<'view' | 'edit'>('view');
   const [title, setTitle] = useState(step.title);
@@ -331,17 +331,17 @@ function StepRow({ plan, step, index, focused, actions, workHref, follow, onMenu
   const menuItems: ContextMenuItem[] = [
     ...more.map((a) => ({ label: stepActionLabel(a, step), onSelect: () => act(a) })),
     {
-      label: 'Edit title',
+      label: t('plans.editTitle'),
       onSelect: () => {
         setTitle(step.title);
         setMode('edit');
       },
     },
-    ...(index > 0 ? [{ label: 'Move up', onSelect: () => void actions.move(plan, step, -1) }] : []),
+    ...(index > 0 ? [{ label: t('common.moveUp'), onSelect: () => void actions.move(plan, step, -1) }] : []),
     ...(index < plan.steps.length - 1
-      ? [{ label: 'Move down', onSelect: () => void actions.move(plan, step, 1) }]
+      ? [{ label: t('common.moveDown'), onSelect: () => void actions.move(plan, step, 1) }]
       : []),
-    ...(removable ? [{ label: 'Remove step', onSelect: () => void actions.remove(plan, step) }] : []),
+    ...(removable ? [{ label: t('plans.removeStep'), onSelect: () => void actions.remove(plan, step) }] : []),
   ];
 
   return (
@@ -451,12 +451,13 @@ function StepRow({ plan, step, index, focused, actions, workHref, follow, onMenu
 
 /** Add a step (WS-07): the agent's next queued step. A refusal shows under the form in the server's words. */
 function AddStep({ plan, actions }: { plan: Plan; actions: PlanActions }) {
+  const { t } = useWebI18n();
   const [title, setTitle] = useState('');
   const busy = actions.pending === `add:${plan.id}`;
   return (
     <form
       className={styles.addStep}
-      aria-label="Add a step"
+      aria-label={t('plans.addStep')}
       onSubmit={async (e) => {
         e.preventDefault();
         const t = title.trim();
@@ -469,12 +470,12 @@ function AddStep({ plan, actions }: { plan: Plan; actions: PlanActions }) {
           className={styles.textInput}
           value={title}
           maxLength={160}
-          placeholder="Add a step"
-          aria-label="New step"
+          placeholder={t('plans.addStep')}
+          aria-label={t('plans.newStep')}
           onChange={(e) => setTitle(e.target.value)}
         />
         <Button type="submit" variant="secondary" size="sm" disabled={!title.trim() || busy}>
-          {busy ? 'Adding…' : 'Add step'}
+          {busy ? t('plans.adding') : t('plans.addStepButton')}
         </Button>
       </div>
     </form>

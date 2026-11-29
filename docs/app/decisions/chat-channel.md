@@ -44,7 +44,7 @@ button, the composer's paperclip, the approval card and the opening at the lates
 ## Android (AP-2450…AP-2499)
 
 Whombat `docs/decisions/chat-channel.md` CHT-22 on the phone, stream M of the build
-(`docs/implementation/chat-channel/assignment.md` §3 “M” in Whombat), against contracts 0.93.0 (CT-440…CT-448). The
+(`docs/archive/implementation/chat-channel/assignment.md` §3 “M” in Whombat), against contracts 0.93.0 (CT-440…CT-448). The
 mockup John agreed to is `docs/design-handoff/chat-channel/index.html` (the two phones). The screens are
 `screens/ChatRoomScreen.tsx` (Chat and Feedback), `ThreadsScreen.tsx`, `ThreadScreen.tsx` (a room's thread),
 `useAskAbout.ts`; the pure parts `data/chatRoom.ts`, `data/shell.ts`, `navigation/routes.ts`, `navigation/persist.ts`

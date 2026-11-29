@@ -1,5 +1,5 @@
 /**
- * Regression tests for docs/implementation/feedback/review-1.md (security review 1): each finding's
+ * Regression tests for docs/archive/implementation/feedback/review-1.md (security review 1): each finding's
  * proof-of-concept scenario, asserting the fixed behaviour. Findings tested elsewhere name their tests in the
  * review's “Resolution” section.
  */

@@ -6,11 +6,10 @@ import {
   isAutomationPrincipal,
   lastReplyLabel,
   T3_CODE_NAME,
-  THREAD_NEW_LABEL,
-  THREAD_STAGE_WORDS,
   type ThreadStage,
   type ThreadWork,
   textFoldsIntoCard,
+  threadNewLabel,
   threadRowLabel,
   threadStageWord,
   type WorkLine as WorkLineData,
@@ -29,6 +28,8 @@ import { ArrowUpRight, Check, ChevronRight, Workflow } from 'lucide-react';
 import type { MouseEvent, ReactNode } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { THREAD_STAGE_WORDS } from '../../i18n/clientWords';
+import { liveT } from '../../i18n/live';
 import { currentLocale } from '../../i18n/provider';
 import { CHAT_WORDS, SETTLE_WORDS } from '../../i18n/shared';
 import { RanOnNotes, ranOnTitle } from '../chats/runtime/RanOn';
@@ -219,7 +220,7 @@ export function ThreadWorkLine({
   alone?: boolean;
 }) {
   const t3 = work.by === 't3code';
-  const name = t3 ? T3_CODE_NAME : agent ? shortNameOf(agent) : 'An agent';
+  const name = t3 ? T3_CODE_NAME : agent ? shortNameOf(agent) : liveT('messages.anAgent');
   const progress = work.progress === null ? null : Math.max(0, Math.min(100, work.progress));
   return (
     <span
@@ -349,7 +350,7 @@ export function MessageRow({
           message.replyCount > 0
             ? [formatReplies(message.replyCount, currentLocale()), lastReply].filter(Boolean).join(', ')
             : THREAD_STAGE_WORDS.noReplies,
-        unread: threadNew ? THREAD_NEW_LABEL : null,
+        unread: threadNew ? threadNewLabel(currentLocale()) : null,
         stage: rootRow ? (line && stage === 'handedOver' ? null : stage) : null,
         assistant,
         text: [line?.spoken, message.text.length > 120 ? `${message.text.slice(0, 119)}…` : message.text]
@@ -528,7 +529,12 @@ export function MessageRow({
               <span className={styles.noReplies}>{THREAD_STAGE_WORDS.noReplies}</span>
             ) : null}
             {threadNew && (
-              <span className={styles.newDot} role="img" aria-label={THREAD_NEW_LABEL} data-thread-new="" />
+              <span
+                className={styles.newDot}
+                role="img"
+                aria-label={threadNewLabel(currentLocale())}
+                data-thread-new=""
+              />
             )}
             {rootRow
               ? shownStage && (

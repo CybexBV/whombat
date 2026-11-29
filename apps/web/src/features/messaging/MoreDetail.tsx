@@ -1,5 +1,6 @@
 import { useRequestMore } from '@whombat/client/react';
 import { useToast } from '../../components/Toast';
+import { useWebI18n } from '../../i18n/provider';
 import styles from './QuickReplies.module.css';
 
 export interface MoreDetailProps {
@@ -13,6 +14,7 @@ export interface MoreDetailProps {
  * the agent for what it left out. It goes once someone asked; the agent's “is thinking” takes over.
  */
 export function MoreDetail({ burrow, messageId }: MoreDetailProps) {
+  const { t } = useWebI18n();
   const toast = useToast();
   const failed = () => toast.show('Couldn’t ask for more detail. Try again.');
   const ask = useRequestMore(burrow, {
@@ -29,7 +31,7 @@ export function MoreDetail({ burrow, messageId }: MoreDetailProps) {
         disabled={ask.isPending}
         onClick={() => ask.mutate({ messageId })}
       >
-        More detail
+        {t('common.moreDetail')}
       </button>
     </div>
   );

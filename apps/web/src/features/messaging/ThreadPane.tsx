@@ -4,7 +4,6 @@ import {
   jobHandoffs,
   jobInMessage,
   jobPartsAfter,
-  SHARE_TEXT,
   settledLine,
   threadHandoffs,
   threadStage,
@@ -36,6 +35,8 @@ import { useHereHref, useNavigateHref, useSearchUpdate } from '../../app/routing
 import { IconButton } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { ErrorNote, SkeletonRows } from '../../components/ListState';
+import { SHARE_TEXT } from '../../i18n/clientWords';
+import { useWebI18n } from '../../i18n/provider';
 import { CHAT_WORDS, INBOX_WORDS, SETTLE_WORDS } from '../../i18n/shared';
 import { MessageCard } from '../cards';
 import { CardLookContext } from '../cards/cardLook';
@@ -110,6 +111,7 @@ export function ThreadPane({
   replyPlaceholder,
   back = null,
 }: ThreadPaneProps) {
+  const { t } = useWebI18n();
   // A long thread opens at its newest replies, with “Load earlier replies” above them (WX-11).
   const pages = useThreadPages(burrow, threadId);
   const { data, error, refetch } = pages;
@@ -182,7 +184,7 @@ export function ThreadPane({
     },
     extraItems: (m) => [
       {
-        label: 'Make a plan',
+        label: t('messages.makePlan'),
         onSelect: () => {
           setPlanFrom({ messageId: m.id, text: m.text });
           setPlanOpen(true);
@@ -380,7 +382,7 @@ export function ThreadPane({
               <>
                 {shareable && data && !isDeletedMessage(data.root) && (
                   <IconButton
-                    label="Share this thread"
+                    label={t('chat.shareThread')}
                     onClick={() => setShareScope({ rootId: threadId })}
                     data-thread-share=""
                   >
@@ -526,10 +528,7 @@ export function ThreadPane({
             onNavigate={(href) => navigateHref(href)}
             status={
               data ? undefined : error ? (
-                <ErrorNote
-                  message="This thread is gone, or you’re not in its conversation."
-                  onRetry={() => void refetch()}
-                />
+                <ErrorNote message={t('messages.threadGone')} onRetry={() => void refetch()} />
               ) : (
                 <SkeletonRows count={5} avatarSize={32} lines={2} />
               )

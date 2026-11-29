@@ -1,8 +1,5 @@
 import {
-  CARD_FRAME_WORDS,
   type CardFrame as CardFrameData,
-  DELEGATION_AI_WORDS,
-  DELEGATION_WORDS,
   type DelegationCardView,
   type DelegationItemView,
   type DelegationTaskView,
@@ -26,6 +23,7 @@ import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
+import { CARD_FRAME_WORDS, DELEGATION_AI_WORDS, DELEGATION_WORDS } from '../../i18n/clientWords';
 import { ConfirmDialog } from '../conversations/ConfirmDialog';
 import { outcomeText, refusalText } from '../conversations/refusal';
 import { useTicker } from '../messaging/useRoom';

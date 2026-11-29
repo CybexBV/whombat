@@ -70,6 +70,7 @@ describe('the overview’s entries (CX-70, AP-755)', () => {
       lookOnly: false,
       state: 'Connected',
       tone: 'ok',
+      signInAgain: false,
       reason: null,
     });
     // A label of its own keeps its words; a cloud service's place is the account it signed in as.
@@ -97,6 +98,8 @@ describe('the overview’s entries (CX-70, AP-755)', () => {
     const row = catalogRow(view({ status: 'needs_reauth', reauthReason: 'token_invalid' }));
     expect(row.state).toBe('Needs you to sign in again');
     expect(row.tone).toBe('warn');
+    // Its button signs in again, decided by the status, not by the words.
+    expect(row.signInAgain).toBe(true);
     expect(row.reason).toBe('Home Assistant no longer accepts the token. Replace it to keep using it.');
     expect(catalogRow(view({ status: 'error', signIn: 'ha_oauth', reauthReason: 'revoked' })).reason).toBe(
       'Home Assistant signed Whombat out. Sign in again to keep using it.',
@@ -122,6 +125,10 @@ describe('the overview’s entries (CX-70, AP-755)', () => {
     expect(catalogRow({ ...tracker, status: 'needs_reauth', reauthReason: 'token_invalid' }).reason).toBe(
       'Acme Desk dev no longer accepts the token. Replace it to keep using it.',
     );
+    // It wants a new token, so its row opens its page instead of signing in again.
+    expect(
+      catalogRow({ ...tracker, status: 'needs_reauth', reauthReason: 'token_invalid' }).signInAgain,
+    ).toBe(false);
     expect(USED_BY_AUTOMATIONS.title).toBe('Used by automations');
     expect(USED_BY_AUTOMATIONS.organization).toContain('reports:assess');
     expect(usedByAutomations('tracker')).toBe(true);

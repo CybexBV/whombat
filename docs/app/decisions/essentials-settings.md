@@ -1,6 +1,6 @@
 # Essentials on the web: failed turns, branch rooms by repo, GitHub sign-in, members, notifications (AP-480…AP-499)
 
-Stream W3 of the Whombat essentials (2026-09-30; Whombat `docs/implementation/essentials/assignment.md` items 4, 5, 6,
+Stream W3 of the Whombat essentials (2026-09-30; Whombat `docs/archive/implementation/essentials/assignment.md` items 4, 5, 6,
 10 and 12's Settings → Notifications), on contracts 0.26.0 (CT-166…CT-184). The runtime is built in parallel (R1:
 failed turns, GitHub sign-in; R3: members, notifications); this builds against the contracts and the fixture world.
 None of these screens is in the mocks: they follow the nearest mocked pattern (B-05) — tokens only, the product's

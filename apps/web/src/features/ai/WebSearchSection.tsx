@@ -7,7 +7,7 @@
  * - On: its dot and “On, with your Brave Search key.”, the last check's line; Check again, Use another key (the field
  *   again, with Cancel) and Remove (asks first).
  */
-import { ApiError, InvalidRequestError, LOCAL_MODEL_TEXT } from '@whombat/client';
+import { ApiError, InvalidRequestError } from '@whombat/client';
 import { useTheAgent } from '@whombat/client/react';
 import {
   BRAVE_SEARCH_KEYS_URL,
@@ -23,6 +23,8 @@ import { Input } from '../../components/Input';
 import { SectionLabel } from '../../components/SectionLabel';
 import { type DotTone, StatusDot } from '../../components/StatusDot';
 import { useToast } from '../../components/Toast';
+import { LOCAL_MODEL_TEXT } from '../../i18n/clientWords';
+import { liveT } from '../../i18n/live';
 import { currentLocale } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import { ConfirmDialog } from '../conversations/ConfirmDialog';
@@ -31,7 +33,7 @@ import { useClearWebSearch, useSetWebSearch, useTestWebSearch } from './useWebSe
 import own from './WebSearchSection.module.css';
 
 /** The confirm dialog's kicker (the gateway's “AI GATEWAY” pattern). */
-const KICKER = 'WEB SEARCH';
+const kicker = () => liveT('ai.webSearchKicker');
 
 function withAssistant(text: string, assistant: string): string {
   return text.replaceAll('{assistant}', assistant);
@@ -169,7 +171,7 @@ function OnRow({
               setProblem(null);
             }
           }}
-          kicker={KICKER}
+          kicker={kicker()}
           title={WEB_SEARCH_COPY.removeTitle}
           confirmLabel={WEB_SEARCH_COPY.remove}
           busy={clear.isPending}

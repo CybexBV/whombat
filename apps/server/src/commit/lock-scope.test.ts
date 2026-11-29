@@ -16,3 +16,18 @@ describe('outside calls and the burrow lock', () => {
     expect(warned).toHaveLength(1);
   });
 });
+
+describe('the burrow lock ends with its transaction', () => {
+  it('isn’t held by work started inside it that runs after it ended', async () => {
+    let release = () => {};
+    const later = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let after: Promise<boolean> | undefined;
+    await underBurrowLock(async () => {
+      after = later.then(() => holdsBurrowLock());
+    });
+    release();
+    expect(await after).toBe(false);
+  });
+});

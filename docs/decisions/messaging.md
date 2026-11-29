@@ -80,7 +80,7 @@ adds no gap and visual specs can hide cards.
 ## Mentions in any case (MS-C01…, 2026-10-01)
 
 John wrote `@banjo …` in a channel thread and nothing woke Banjo: core only knew `@Banjo`. “If I can make this mistake
-any user can.” Built on contracts 0.33.0 (CT-207); assignment `docs/implementation/agent-guidance/assignment.md` § A.
+any user can.” Built on contracts 0.33.0 (CT-207); assignment `docs/archive/implementation/agent-guidance/assignment.md` § A.
 
 | # | Decision | Reason |
 |---|---|---|

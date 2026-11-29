@@ -28,6 +28,7 @@ import { registerConnectorExecutors } from './connectors/executors';
 import { createGoogleServices } from './connectors/index';
 import type { GoogleServices } from './connectors/types';
 import { type Database, drizzleFor, type Sql } from './db/client';
+import { guardWrites } from './db/writes';
 import { DemoDirector } from './demo/director';
 import { LiveActivityBroadcaster } from './domain/live-activity';
 import { FeedbackService } from './feedback/service';
@@ -39,7 +40,7 @@ import { setUpHosts } from './hosts/index';
 import { KeyCustody } from './keys/custody';
 import { BackgroundWork } from './lib/background';
 import { Housekeeping } from './lib/housekeeping';
-import { LicenceGate, MaintenanceGate } from './lib/maintenance';
+import { MaintenanceGate } from './lib/maintenance';
 import { type Clock, systemClock } from './lib/time';
 import { BoxMail } from './mail/box';
 import { createMailer, type Mailer } from './mail/mailer';
@@ -145,11 +146,6 @@ export interface Services {
    */
   housekeeping: Housekeeping;
   /**
-   * The appliance licence (LC-10, MR-58): the managed runtime installs its state; a self-hosted server never does, so
-   * nothing is refused there (LC-12).
-   */
-  licence: LicenceGate;
-  /**
    * Managed (parity G-10, MR-45): where links the server writes point — the hosted UI (`WHOMBAT_APP_URL`) at this
    * appliance (`/appliances/<device id>`), set by the managed runtime; null elsewhere.
    */
@@ -198,7 +194,6 @@ export function createServices(deps: ServiceDeps): Services {
     maintenance: new MaintenanceGate(),
     background: new BackgroundWork(() => services.log),
     housekeeping: new Housekeeping(() => services.log),
-    licence: new LicenceGate(),
     links: { managedBase: null },
     newerAutomations: new NewerAutomationsGate(
       deps.config,
@@ -206,6 +201,8 @@ export function createServices(deps: ServiceDeps): Services {
       (id) => releaseSchema(services.db, id),
     ),
   } as Services;
+  // Writes outside the commit pipeline wait at a backup checkpoint's write barrier too (`db/writes.ts`).
+  guardWrites(services.db, services.maintenance);
   // The app swaps in its own logger later; mail resolves it when sending.
   // The person's own mail server (HE-61, HE-S225) takes the box's mail when one is set.
   services.boxMail = new BoxMail(services);

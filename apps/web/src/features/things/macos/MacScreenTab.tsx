@@ -5,7 +5,7 @@
  * Check, Forget), typed in a form that never keeps it; and Whombat Helper with its Accessibility, “Open the setting on the
  * Mac” when it is off. Every step needs the server's host-shell switch on (the screen goes with it).
  */
-import { MAC_WORDS, type MacLine, macAccountProblem, macScreenView } from '@whombat/client/hosts';
+import { type MacLine, macAccountProblem, macScreenView } from '@whombat/client/hosts';
 import { useHostScreenStep } from '@whombat/client/hosts/react';
 import { Monitor } from 'lucide-react';
 import { type ReactNode, useId, useState } from 'react';
@@ -13,6 +13,9 @@ import { Button } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
 import { Modal, ModalTitle } from '../../../components/Modal';
 import { useToast } from '../../../components/Toast';
+import { MAC_WORDS } from '../../../i18n/clientWords';
+import { liveT } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { TextField } from '../manage/fields';
 import { Card, ConfirmDialog, StateCell } from '../parts';
 import { useThingSearch } from '../search';
@@ -21,6 +24,7 @@ import type { TabProps } from '../tabs/tabProps';
 import mac from './Mac.module.css';
 
 export function MacScreenTab({ burrow, serverId, detail }: TabProps) {
+  const { t } = useWebI18n();
   const [, set] = useThingSearch();
   const toast = useToast();
   const name = detail.server.name ?? serverId;
@@ -44,10 +48,8 @@ export function MacScreenTab({ burrow, serverId, detail }: TabProps) {
         <div className={styles.rows}>
           <div className={styles.row}>
             <div className={styles.rowMain}>
-              <b>See and use {name}’s screen</b>
-              <small>
-                {view.screen.can ? 'It opens here, live, as if you sat at the Mac.' : view.screen.why}
-              </small>
+              <b>{liveT('srv.seeAndUseScreen', { name })}</b>
+              <small>{view.screen.can ? liveT('srv.itOpensHereLiveAsIf') : view.screen.why}</small>
             </div>
             <span className={mac.end}>
               <Button
@@ -82,7 +84,7 @@ export function MacScreenTab({ burrow, serverId, detail }: TabProps) {
       <div className={mac.split}>
         <Card id="mac-password" title={MAC_WORDS.passwordTitle}>
           <div className={styles.rows}>
-            <Line line={{ ...view.account, title: 'Screen sign-in' }}>
+            <Line line={{ ...view.account, title: t('things.screenSignIn') }}>
               {view.password.can ? (
                 <>
                   {view.hasAccount ? (
@@ -106,7 +108,7 @@ export function MacScreenTab({ burrow, serverId, detail }: TabProps) {
                     disabled={busy !== null}
                     onClick={() => setAsking('password')}
                   >
-                    {view.hasAccount ? 'Change it' : MAC_WORDS.setPassword}
+                    {view.hasAccount ? liveT('srv.changeIt') : MAC_WORDS.setPassword}
                   </Button>
                 </>
               ) : null}
@@ -214,7 +216,7 @@ function PasswordDialog({
   };
   const submit = async () => {
     const u = user.trim();
-    const wrong = macAccountProblem(u, password);
+    const wrong = macAccountProblem(u, password, currentLocale());
     if (wrong) return setProblem(wrong);
     const typed = password;
     // The form doesn't keep it once it is on its way (nor does the step: `useHostScreenStep`).
@@ -227,10 +229,7 @@ function PasswordDialog({
   return (
     <Modal open onOpenChange={(o) => !o && !busy && close()}>
       <ModalTitle className={styles.dialogTitle}>{MAC_WORDS.setPassword}</ModalTitle>
-      <p className={styles.dialogBody}>
-        The password of a user who may sign in at {name}. Whombat keeps it on the Mac only, to open and unlock
-        its screen.
-      </p>
+      <p className={styles.dialogBody}>{liveT('srv.macPasswordOfUser', { name })}</p>
       <form
         id={id}
         className={mac.form}
@@ -267,7 +266,7 @@ function PasswordDialog({
       ) : null}
       <div className={styles.dialogActions}>
         <Button variant="secondary" onClick={close} disabled={busy}>
-          Cancel
+          {liveT('srv.cancel')}
         </Button>
         <Button variant="primary" type="submit" form={id} disabled={busy} aria-busy={busy || undefined}>
           {MAC_WORDS.save}

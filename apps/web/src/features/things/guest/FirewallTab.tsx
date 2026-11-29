@@ -28,6 +28,8 @@ import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { SegmentedControl } from '../../../components/SegmentedControl';
 import { Toggle } from '../../../components/Toggle';
+import { liveT, liveText } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { Check, FormDialog, SelectField, TextField } from '../manage/fields';
 import { useManage } from '../manage/useManage';
 import { Card, Empty, ErrorLine, StateCell } from '../parts';
@@ -36,22 +38,23 @@ import wb from '../wb.module.css';
 import type { GuestTabProps } from './tabProps';
 
 const FLAGS: { key: string; label: string; hint: string }[] = [
-  { key: 'dhcp', label: 'DHCP', hint: 'Lets it get an address from the network.' },
-  { key: 'ndp', label: 'NDP', hint: 'Lets IPv6 find its neighbours.' },
-  { key: 'radv', label: 'Router advertisement', hint: 'Lets it announce itself as an IPv6 router.' },
-  { key: 'macfilter', label: 'MAC filter', hint: 'Drops traffic from MAC addresses that aren’t its own.' },
-  { key: 'ipfilter', label: 'IP filter', hint: 'Drops traffic from addresses it isn’t set up with.' },
+  liveText({ hint: 'firewall.dhcpHint' }, { key: 'dhcp', label: 'DHCP' }),
+  liveText({ hint: 'firewall.ndpHint' }, { key: 'ndp', label: 'NDP' }),
+  liveText({ label: 'firewall.radv', hint: 'firewall.radvHint' }, { key: 'radv' }),
+  liveText({ label: 'firewall.macFilter', hint: 'firewall.macFilterHint' }, { key: 'macfilter' }),
+  liveText({ label: 'firewall.ipFilter', hint: 'firewall.ipFilterHint' }, { key: 'ipfilter' }),
 ];
 
 /** A policy in words: what happens to traffic no rule matches. */
 const policyWords = (p: string) =>
   p === 'ACCEPT'
-    ? 'Allowed unless a rule stops it'
+    ? liveT('srv.allowedUnlessARuleStopsIt')
     : p === 'REJECT'
-      ? 'Refused unless a rule allows it'
-      : 'Dropped unless a rule allows it';
+      ? liveT('srv.refusedUnlessARuleAllowsIt')
+      : liveT('srv.droppedUnlessARuleAllowsIt');
 
 export function FirewallTab({ burrow, serverId, guest }: GuestTabProps) {
+  const { t } = useWebI18n();
   const q = useHostManageRead({
     params: { burrow, serverId },
     query: { op: 'firewall.get', guestId: guest.id, platform: 'pve' },
@@ -68,8 +71,8 @@ export function FirewallTab({ burrow, serverId, guest }: GuestTabProps) {
   if (q.error) return <ErrorLine error={q.error} onRetry={() => void q.refetch()} />;
   if (!fw)
     return (
-      <Card title="Firewall">
-        <Empty>Looking…</Empty>
+      <Card title={liveT('srv.firewall')}>
+        <Empty>{liveT('srv.looking')}</Empty>
       </Card>
     );
   const on = isOn(firewallOption(fw, 'enable'));
@@ -95,16 +98,13 @@ export function FirewallTab({ burrow, serverId, guest }: GuestTabProps) {
             <Icon icon={Info} size={16} />
           </span>
           <div>
-            <b>The datacenter firewall is off</b>
-            <p>
-              These rules do nothing until it’s on: in Proxmox, Datacenter › Firewall › Options, set Firewall
-              to Yes.
-            </p>
+            <b>{t('firewall.datacenterOff')}</b>
+            <p>{t('firewall.datacenterOffBody')}</p>
           </div>
         </div>
       )}
       <Card
-        title="Firewall"
+        title={t('firewall.title')}
         link={
           <Button
             size="sm"
@@ -112,15 +112,15 @@ export function FirewallTab({ burrow, serverId, guest }: GuestTabProps) {
             iconStart={<Icon icon={SlidersHorizontal} size={14} />}
             onClick={() => setDialog({ kind: 'options' })}
           >
-            Options…
+            {t('firewall.options')}
           </Button>
         }
       >
         <div className={styles.rows}>
           <div className={styles.row}>
             <div className={styles.rowMain}>
-              <b id="fw-on">Firewall for {guest.name}</b>
-              <small>Applies to its network devices that have the firewall option on.</small>
+              <b id="fw-on">{t('firewall.for', { name: guest.name })}</b>
+              <small>{t('firewall.appliesTo')}</small>
             </div>
             <Toggle
               aria-labelledby="fw-on"
@@ -135,8 +135,8 @@ export function FirewallTab({ burrow, serverId, guest }: GuestTabProps) {
                     ...(fw.optionsDigest ? { digest: fw.optionsDigest } : {}),
                     name: guest.name,
                     done: v
-                      ? `The firewall is on for ${guest.name}.`
-                      : `The firewall is off for ${guest.name}.`,
+                      ? liveT('srv.firewallOnFor', { name: guest.name })
+                      : liveT('srv.firewallOffFor', { name: guest.name }),
                   },
                   { inline: false },
                 )
@@ -146,19 +146,19 @@ export function FirewallTab({ burrow, serverId, guest }: GuestTabProps) {
         </div>
         <dl className={wb.wbKv} style={{ borderTop: '1px solid var(--line)', paddingTop: 14 }}>
           <div>
-            <dt>Incoming</dt>
+            <dt>{t('firewall.incoming')}</dt>
             <dd>{policyWords(firewallOption(fw, 'policy_in'))}</dd>
           </div>
           <div>
-            <dt>Outgoing</dt>
+            <dt>{t('firewall.outgoing')}</dt>
             <dd>{policyWords(firewallOption(fw, 'policy_out'))}</dd>
           </div>
           <div>
-            <dt>Allowed and filters</dt>
+            <dt>{t('firewall.allowedFilters')}</dt>
             <dd>{flags.join(' · ') || DASH}</dd>
           </div>
           <div>
-            <dt>Log in / out</dt>
+            <dt>{liveT('srv.logInOut')}</dt>
             <dd className={styles.mono}>
               {firewallOption(fw, 'log_level_in')} / {firewallOption(fw, 'log_level_out')}
             </dd>
@@ -166,8 +166,8 @@ export function FirewallTab({ burrow, serverId, guest }: GuestTabProps) {
         </dl>
       </Card>
       <Card
-        title="Rules"
-        meta="Checked from the top; the first that matches decides"
+        title={liveT('srv.rules')}
+        meta={liveT('srv.checkedFromTheTopTheFirst')}
         link={
           <Button
             size="sm"
@@ -175,7 +175,7 @@ export function FirewallTab({ burrow, serverId, guest }: GuestTabProps) {
             iconStart={<Icon icon={Plus} size={14} />}
             onClick={() => setDialog({ kind: 'rule', rule: null })}
           >
-            Add a rule
+            {t('firewall.addRule')}
           </Button>
         }
       >
@@ -186,21 +186,21 @@ export function FirewallTab({ burrow, serverId, guest }: GuestTabProps) {
                 <th scope="col" className={styles.dropS}>
                   #
                 </th>
-                <th scope="col">On</th>
+                <th scope="col">{liveT('srv.on')}</th>
                 <th scope="col" className={styles.dropM}>
-                  Direction
+                  {liveT('srv.direction')}
                 </th>
                 <th scope="col">
-                  <span className={styles.narrowSr}>Does</span>
+                  <span className={styles.narrowSr}>{liveT('srv.does')}</span>
                 </th>
                 <th scope="col" className={styles.cellMain}>
-                  Matches
+                  {liveT('srv.matches')}
                 </th>
                 <th scope="col" className={styles.dropL}>
-                  Note
+                  {liveT('srv.note')}
                 </th>
                 <th scope="col">
-                  <span className={styles.srOnly}>Actions</span>
+                  <span className={styles.srOnly}>{liveT('srv.actions')}</span>
                 </th>
               </tr>
             </thead>
@@ -217,12 +217,20 @@ export function FirewallTab({ burrow, serverId, guest }: GuestTabProps) {
                         checked={r.enable}
                         disabled={busy}
                         onCheckedChange={(v) =>
-                          update(r, { rule: { ...r, enable: v } }, v ? 'The rule is on.' : 'The rule is off.')
+                          update(
+                            r,
+                            { rule: { ...r, enable: v } },
+                            v ? liveT('srv.ruleIsOn') : liveT('srv.ruleIsOff'),
+                          )
                         }
                       />
                     </td>
                     <td className={styles.dropM}>
-                      {r.type === 'in' ? 'In' : r.type === 'out' ? 'Out' : 'Group'}
+                      {r.type === 'in'
+                        ? liveT('srv.in')
+                        : r.type === 'out'
+                          ? liveT('srv.out')
+                          : liveT('srv.group')}
                     </td>
                     <td>
                       {r.type === 'group' ? (
@@ -230,7 +238,7 @@ export function FirewallTab({ burrow, serverId, guest }: GuestTabProps) {
                       ) : (
                         <StateCell
                           tone={r.action === 'ACCEPT' ? 'ok' : 'bad'}
-                          text={firewallActionWord(r.action)}
+                          text={firewallActionWord(r.action, currentLocale())}
                           compact
                         />
                       )}
@@ -238,7 +246,7 @@ export function FirewallTab({ burrow, serverId, guest }: GuestTabProps) {
                     <td className={cx(styles.mono, wb.wbTd, styles.cellMain)}>
                       {ruleSummary(r)}
                       {r.log && r.log !== 'nolog' ? (
-                        <span className={styles.kind}> · log {r.log}</span>
+                        <span className={styles.kind}> {liveT('srv.logLevel', { level: r.log })}</span>
                       ) : null}
                     </td>
                     <td className={cx(styles.muted, wb.wbTd, styles.dropL)}>{r.comment ?? ''}</td>
@@ -247,27 +255,27 @@ export function FirewallTab({ burrow, serverId, guest }: GuestTabProps) {
                         <button
                           type="button"
                           className={styles.iconBtn}
-                          aria-label={`Move ${name} up`}
-                          title="Move up"
+                          aria-label={t('firewall.moveUpLabel', { name })}
+                          title={t('common.moveUp')}
                           disabled={busy || i === 0}
-                          onClick={() => update(r, { moveTo: r.pos - 1 }, 'Moved the rule up.')}
+                          onClick={() => update(r, { moveTo: r.pos - 1 }, liveT('srv.movedRuleUp'))}
                         >
                           <Icon icon={ChevronUp} size={14} />
                         </button>
                         <button
                           type="button"
                           className={styles.iconBtn}
-                          aria-label={`Move ${name} down`}
-                          title="Move down"
+                          aria-label={t('firewall.moveDownLabel', { name })}
+                          title={t('common.moveDown')}
                           disabled={busy || i === rules.length - 1}
-                          onClick={() => update(r, { moveTo: r.pos + 1 }, 'Moved the rule down.')}
+                          onClick={() => update(r, { moveTo: r.pos + 1 }, liveT('srv.movedRuleDown'))}
                         >
                           <Icon icon={ChevronDown} size={14} />
                         </button>
                         <button
                           type="button"
                           className={styles.iconBtn}
-                          aria-label={`More for ${name}`}
+                          aria-label={liveT('srv.moreForName', { name })}
                           aria-haspopup="menu"
                           disabled={busy}
                           onClick={(e) =>
@@ -276,9 +284,12 @@ export function FirewallTab({ burrow, serverId, guest }: GuestTabProps) {
                               `rule:${r.pos}`,
                               name,
                               [
-                                { label: 'Edit…', onSelect: () => setDialog({ kind: 'rule', rule: r }) },
                                 {
-                                  label: 'Delete…',
+                                  label: liveT('srv.edit2'),
+                                  onSelect: () => setDialog({ kind: 'rule', rule: r }),
+                                },
+                                {
+                                  label: liveT('srv.delete'),
                                   danger: true,
                                   separated: true,
                                   onSelect: () => setDialog({ kind: 'delete', rule: r }),
@@ -298,7 +309,7 @@ export function FirewallTab({ burrow, serverId, guest }: GuestTabProps) {
             </tbody>
           </table>
         ) : (
-          <Empty>No rules: the policies above decide.</Empty>
+          <Empty>{liveT('srv.noRulesThePoliciesAboveDecide')}</Empty>
         )}
       </Card>
       {menu.element}
@@ -348,6 +359,7 @@ interface EditProps {
 }
 
 function OptionsDialog({ burrow, serverId, guestId, name, fw, onClose }: EditProps) {
+  const { t } = useWebI18n();
   const [v, setV] = useState<Record<string, string>>(() =>
     Object.fromEntries(Object.keys(FIREWALL_DEFAULTS).map((k) => [k, firewallOption(fw, k)])),
   );
@@ -357,13 +369,16 @@ function OptionsDialog({ burrow, serverId, guestId, name, fw, onClose }: EditPro
   const changed = Object.fromEntries(Object.entries(v).filter(([k, x]) => x !== firewallOption(fw, k)));
   const policies = FIREWALL_POLICIES.map((p) => ({
     value: p,
-    label: p === 'ACCEPT' ? 'Allow' : p === 'DROP' ? 'Drop' : 'Refuse',
+    label: p === 'ACCEPT' ? liveT('srv.allow') : p === 'DROP' ? liveT('srv.drop') : liveT('srv.refuse'),
   }));
-  const levels = FIREWALL_LOG_LEVELS.map((l) => ({ value: l, label: l === 'nolog' ? 'No log' : l }));
+  const levels = FIREWALL_LOG_LEVELS.map((l) => ({
+    value: l,
+    label: l === 'nolog' ? liveT('srv.noLog') : l,
+  }));
   return (
     <FormDialog
-      title={`Firewall options for ${name}`}
-      action={busy ? 'Saving…' : 'Save'}
+      title={liveT('srv.firewallOptionsForName', { name })}
+      action={busy ? liveT('srv.saving') : liveT('srv.save')}
       busy={busy}
       disabled={!Object.keys(changed).length}
       error={error}
@@ -377,7 +392,7 @@ function OptionsDialog({ burrow, serverId, guestId, name, fw, onClose }: EditPro
             params: { set: changed },
             ...(fw.optionsDigest ? { digest: fw.optionsDigest } : {}),
             name,
-            done: 'Saved the firewall options.',
+            done: liveT('srv.savedFirewallOptions'),
           });
           if (out.ok) onClose();
           else setError(out.message);
@@ -386,13 +401,13 @@ function OptionsDialog({ burrow, serverId, guestId, name, fw, onClose }: EditPro
     >
       <div className={styles.formRow}>
         <SelectField
-          label="Incoming, by default"
+          label={liveT('srv.incomingByDefault')}
           options={policies}
           value={v.policy_in}
           onChange={(e) => put('policy_in', e.target.value)}
         />
         <SelectField
-          label="Outgoing, by default"
+          label={liveT('srv.outgoingByDefault')}
           options={policies}
           value={v.policy_out}
           onChange={(e) => put('policy_out', e.target.value)}
@@ -413,13 +428,13 @@ function OptionsDialog({ burrow, serverId, guestId, name, fw, onClose }: EditPro
       ))}
       <div className={styles.formRow}>
         <SelectField
-          label="Log incoming"
+          label={t('firewall.logIncoming')}
           options={levels}
           value={v.log_level_in}
           onChange={(e) => put('log_level_in', e.target.value)}
         />
         <SelectField
-          label="Log outgoing"
+          label={t('firewall.logOutgoing')}
           options={levels}
           value={v.log_level_out}
           onChange={(e) => put('log_level_out', e.target.value)}
@@ -441,6 +456,7 @@ function RuleDialog({
   rule,
   onClose,
 }: EditProps & { rule: FirewallRule | null }) {
+  const { t } = useWebI18n();
   const cfg = useHostManageRead({
     params: { burrow, serverId },
     query: { op: 'config.get', guestId, platform: 'pve' },
@@ -459,11 +475,11 @@ function RuleDialog({
   const group = r.type === 'group';
   const ports = !group && !r.macro && (r.proto === 'tcp' || r.proto === 'udp' || r.proto === 'sctp');
   const portBad = (p: string | undefined) =>
-    ports && p?.trim() && !PORTS_RE.test(p.trim()) ? 'Ports like 443, 8000:8100 or 80,443.' : null;
+    ports && p?.trim() && !PORTS_RE.test(p.trim()) ? liveT('srv.portsLike44380008100Or') : null;
   const errs = {
     dport: portBad(r.dport),
     sport: portBad(r.sport),
-    action: group && !r.action ? 'Pick a security group.' : null,
+    action: group && !r.action ? liveT('srv.pickSecurityGroup') : null,
   };
   const clean = (): RuleForm => {
     const out: RuleForm = { type: r.type, action: r.action, enable: r.enable };
@@ -480,12 +496,12 @@ function RuleDialog({
     }
     return out;
   };
-  const any = (label = 'Any') => ({ value: '', label });
+  const any = (label = liveT('srv.any')) => ({ value: '', label });
   return (
     <FormDialog
-      title={rule ? `Edit rule ${rule.pos}` : `Add a rule for ${name}`}
-      description={rule ? undefined : 'New rules go to the top, so they’re checked first.'}
-      action={busy ? 'Saving…' : rule ? 'Save' : 'Add rule'}
+      title={rule ? liveT('srv.editRulePos', { pos: rule.pos }) : liveT('srv.addARuleForName', { name })}
+      description={rule ? undefined : liveT('srv.newRulesGoToTheTop')}
+      action={busy ? liveT('srv.saving') : rule ? liveT('srv.save') : liveT('srv.addRule')}
       busy={busy}
       width="lg"
       disabled={Object.values(errs).some(Boolean)}
@@ -503,14 +519,14 @@ function RuleDialog({
                   params: { pos: rule.pos, rule: { pos: rule.pos, ...clean() } },
                   ...(fw.rulesDigest ? { digest: fw.rulesDigest } : {}),
                   name,
-                  done: 'Saved the rule.',
+                  done: liveT('srv.savedTheRule'),
                 }
               : {
                   op: 'firewall.rule_add',
                   guestId,
                   params: { rule: { pos: 0, ...clean() } },
                   name,
-                  done: 'Added the rule.',
+                  done: liveT('srv.addedTheRule'),
                 },
           );
           if (out.ok) onClose();
@@ -524,12 +540,12 @@ function RuleDialog({
       }
     >
       <div className={styles.field}>
-        <span>Direction</span>
+        <span>{t('firewall.direction')}</span>
         <SegmentedControl
           options={[
-            { value: 'in', label: 'Incoming' },
-            { value: 'out', label: 'Outgoing' },
-            { value: 'group', label: 'Security group', disabled: !fw.groups?.length },
+            { value: 'in', label: t('firewall.incoming') },
+            { value: 'out', label: t('firewall.outgoing') },
+            { value: 'group', label: t('firewall.securityGroup'), disabled: !fw.groups?.length },
           ]}
           value={r.type}
           onChange={(t) =>
@@ -539,14 +555,14 @@ function RuleDialog({
               action: t === 'group' ? (fw.groups?.[0] ?? '') : o.type === 'group' ? 'ACCEPT' : o.action,
             }))
           }
-          label="Direction"
+          label={liveT('srv.direction')}
           variant="soft"
         />
       </div>
       <div className={styles.formRow}>
         {group ? (
           <SelectField
-            label="Security group"
+            label={t('firewall.securityGroup')}
             options={(fw.groups ?? []).map((x) => ({ value: x, label: x }))}
             value={r.action}
             error={errs.action ?? fields.action}
@@ -555,28 +571,31 @@ function RuleDialog({
         ) : (
           <>
             <SelectField
-              label="Does"
-              options={FIREWALL_POLICIES.map((p) => ({ value: p, label: firewallActionWord(p) }))}
+              label={liveT('srv.does')}
+              options={FIREWALL_POLICIES.map((p) => ({
+                value: p,
+                label: firewallActionWord(p, currentLocale()),
+              }))}
               value={r.action}
               error={fields.action}
               onChange={(e) => put('action', e.target.value)}
             />
             <SelectField
-              label="Macro"
+              label={liveT('srv.macro')}
               options={[
-                any('None'),
+                any(liveT('srv.none')),
                 ...[...new Set([...FIREWALL_MACROS, ...(r.macro ? [r.macro] : [])])].map((m) => ({
                   value: m,
                   label: m,
                 })),
               ]}
               value={r.macro ?? ''}
-              hint="A ready-made service, such as SSH."
+              hint={liveT('srv.aReadyMadeServiceSuchAs')}
               error={fields.macro}
               onChange={(e) => put('macro', e.target.value || undefined)}
             />
             <SelectField
-              label="Protocol"
+              label={liveT('srv.protocol')}
               options={[
                 any(),
                 ...[...new Set([...FIREWALL_PROTOCOLS, ...(r.proto ? [r.proto] : [])])].map((p) => ({
@@ -586,14 +605,14 @@ function RuleDialog({
               ]}
               value={r.macro ? '' : (r.proto ?? '')}
               disabled={!!r.macro}
-              hint={r.macro ? 'The macro sets it.' : undefined}
+              hint={r.macro ? liveT('srv.theMacroSetsIt') : undefined}
               error={fields.proto}
               onChange={(e) => put('proto', e.target.value || undefined)}
             />
           </>
         )}
         <SelectField
-          label="Interface"
+          label={liveT('srv.interface')}
           options={[
             any(),
             ...[...new Set([...nics, ...(r.iface ? [r.iface] : [])])].map((n) => ({ value: n, label: n })),
@@ -607,16 +626,16 @@ function RuleDialog({
         <>
           <div className={styles.formRow}>
             <TextField
-              label="From"
+              label={liveT('srv.from')}
               mono
               value={r.source ?? ''}
               placeholder="anywhere"
-              hint="An address, a network (10.0.0.0/24), an alias or an IP set."
+              hint={liveT('srv.anAddressANetwork100')}
               error={fields.source}
               onChange={(e) => put('source', e.target.value)}
             />
             <TextField
-              label="To"
+              label={liveT('srv.to')}
               mono
               value={r.dest ?? ''}
               placeholder="anywhere"
@@ -628,7 +647,7 @@ function RuleDialog({
             {ports ? (
               <>
                 <TextField
-                  label="To port"
+                  label={t('firewall.toPort')}
                   mono
                   value={r.dport ?? ''}
                   placeholder="443"
@@ -636,7 +655,7 @@ function RuleDialog({
                   onChange={(e) => put('dport', e.target.value)}
                 />
                 <TextField
-                  label="From port"
+                  label={t('firewall.fromPort')}
                   mono
                   value={r.sport ?? ''}
                   placeholder="any"
@@ -646,8 +665,11 @@ function RuleDialog({
               </>
             ) : null}
             <SelectField
-              label="Log"
-              options={FIREWALL_LOG_LEVELS.map((l) => ({ value: l, label: l === 'nolog' ? 'No log' : l }))}
+              label={liveT('srv.log2')}
+              options={FIREWALL_LOG_LEVELS.map((l) => ({
+                value: l,
+                label: l === 'nolog' ? liveT('srv.noLog') : l,
+              }))}
               value={r.log ?? 'nolog'}
               onChange={(e) => put('log', e.target.value)}
             />
@@ -655,13 +677,13 @@ function RuleDialog({
         </>
       )}
       <TextField
-        label="Note"
+        label={liveT('srv.note')}
         value={r.comment ?? ''}
         maxLength={200}
         error={fields.comment}
         onChange={(e) => put('comment', e.target.value)}
       />
-      <Check label="The rule is on" checked={r.enable} onChange={(v) => put('enable', v)} />
+      <Check label={t('firewall.ruleOn')} checked={r.enable} onChange={(v) => put('enable', v)} />
     </FormDialog>
   );
 }
@@ -679,9 +701,9 @@ function DeleteRuleDialog({
   const { send, busy } = useManage(burrow, serverId);
   return (
     <FormDialog
-      title={`Delete rule ${rule.pos}?`}
-      description={`${rule.comment ? `“${rule.comment}”: ` : ''}${firewallActionWord(rule.action)} ${ruleSummary(rule)}.`}
-      action={busy ? 'Deleting…' : 'Delete rule'}
+      title={liveT('srv.deleteRulePos', { pos: rule.pos })}
+      description={`${rule.comment ? `“${rule.comment}”: ` : ''}${firewallActionWord(rule.action, currentLocale())} ${ruleSummary(rule)}.`}
+      action={busy ? liveT('srv.deleting') : liveT('srv.deleteRule')}
       serious
       busy={busy}
       error={error}
@@ -695,7 +717,7 @@ function DeleteRuleDialog({
             params: { pos: rule.pos },
             ...(fw.rulesDigest ? { digest: fw.rulesDigest } : {}),
             name,
-            done: 'Deleted the rule.',
+            done: liveT('srv.deletedTheRule'),
           });
           if (out.ok) onClose();
           else setError(out.message);

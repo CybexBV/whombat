@@ -9,7 +9,7 @@
  * saving the file is `backupSave.ts`.
  */
 import { createLink } from '@tanstack/react-router';
-import { ApiError, BACKUP_FILE_TEXT, backupRestoreFileLine, blobChunkSource } from '@whombat/client';
+import { ApiError, backupRestoreFileLine, blobChunkSource } from '@whombat/client';
 import { addServerHref } from '@whombat/client/hosts';
 import {
   type BackupMaker,
@@ -21,9 +21,7 @@ import {
 } from '@whombat/client/react';
 import { expiringRecord } from '@whombat/client/storage';
 import {
-  BACKUP_COPY,
   BACKUP_FILE_EXTENSION,
-  BACKUP_ON_DIFFERENT_LABELS,
   type BackupOnDifferent,
   type BackupServerToPoint,
   backupDownloadLabel,
@@ -38,7 +36,12 @@ import { Input } from '../../components/Input';
 import { Modal, ModalDescription, ModalTitle } from '../../components/Modal';
 import { SectionLabel } from '../../components/SectionLabel';
 import { SegmentedControl } from '../../components/SegmentedControl';
-import { THIS_WHOMBAT_TEXT } from '../../i18n/clientWords';
+import {
+  BACKUP_COPY,
+  BACKUP_FILE_TEXT,
+  BACKUP_ON_DIFFERENT_LABELS,
+  THIS_WHOMBAT_TEXT,
+} from '../../i18n/clientWords';
 import { useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import styles from './BackupFile.module.css';

@@ -1,6 +1,6 @@
 # UI improvements (2026-09-29): decisions
 
-The eight items John raised on 2026-09-29 (Whombat `docs/implementation/ui-improvements/assignment.md`). Each
+The eight items John raised on 2026-09-29 (Whombat `docs/archive/implementation/ui-improvements/assignment.md`). Each
 workstream records its decisions under its own heading, in its own number range.
 
 ## U1

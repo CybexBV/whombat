@@ -1,6 +1,6 @@
 # Workstream: the skills library (SL)
 
-Workstream `agent-capabilities` (2026-09-28; assignment `docs/implementation/agent-capabilities/assignment.md` §4;
+Workstream `agent-capabilities` (2026-09-28; assignment `docs/archive/implementation/agent-capabilities/assignment.md` §4;
 research: `~/.cache/wb-tmp/research/2026-09-27-agent-platforms/whombat-vs-hermes-buzz.md` §3, B-1…B-9). Skills become
 something people see and switch per agent, roles bring the right skills, agents propose skills a person approves, a
 shipped catalog is ported from Hermes Agent and Anthropic's skills, and non-coding agents get a throwaway scratch

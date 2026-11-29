@@ -1,5 +1,5 @@
 /**
- * The Find My connection's Find My tab (docs/implementation/macos/findmy.md §5, findmy-connection.md §1.3): the people
+ * The Find My connection's Find My tab (docs/archive/implementation/macos/findmy.md §5, findmy-connection.md §1.3): the people
  * Find My shows on the Mac the connection reads, through Whombat Helper when the tab opens on an old read, every 15
  * minutes while it stays open and on “Read again”; a map the Mac draws in the page's theme with each person's avatar on
  * it, ＋ and − to zoom and “Fit everyone”; under it how the box reads while nobody looks; and for one person “Show
@@ -10,7 +10,6 @@
 import { HUMAN_TONES, initialsFor } from '@whombat/avatars';
 import { HumanAvatar } from '@whombat/avatars/react';
 import {
-  FIND_MY_WORDS,
   type FindMyPersonRow,
   type FindMyRegion,
   findMyBackgroundLine,
@@ -33,7 +32,8 @@ import { Button } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
 import { Modal, ModalTitle } from '../../../components/Modal';
 import { useToast } from '../../../components/Toast';
-import { currentLocale } from '../../../i18n/provider';
+import { FIND_MY_WORDS } from '../../../i18n/clientWords';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { useNow } from '../../messaging/useRoom';
 import mac from '../macos/Mac.module.css';
 import { Badge, Card, Empty, ErrorLine, Skeleton, StateCell } from '../parts';
@@ -44,6 +44,7 @@ const toneOf = (p: Pick<FindMyPersonRow, 'tone'>) => HUMAN_TONES[p.tone] ?? HUMA
 
 /** The tab of the Find My connection whose Mac is `serverId`: the Mac's page first, for its screen's switches. */
 export function FindMyTab({ burrow, serverId }: { burrow: string; serverId: string }) {
+  const { t } = useWebI18n();
   const detail = useHostServer({ params: { burrow, serverId }, query: { range: '24h' } }, { retry: false });
   if (detail.data) return <FindMyRead burrow={burrow} serverId={serverId} detail={detail.data} />;
   return detail.error ? (
@@ -51,7 +52,12 @@ export function FindMyTab({ burrow, serverId }: { burrow: string; serverId: stri
       <ErrorLine error={detail.error} onRetry={() => void detail.refetch()} />
     </Card>
   ) : (
-    <div role="status" aria-busy="true" aria-label="Loading Find My" style={{ display: 'grid', gap: 18 }}>
+    <div
+      role="status"
+      aria-busy="true"
+      aria-label={t('things.loadingFindMy')}
+      style={{ display: 'grid', gap: 18 }}
+    >
       <Skeleton height={64} />
       <Skeleton height={360} />
     </div>
@@ -117,7 +123,7 @@ function FindMyRead({
             spots are, in one foot under the map. */}
         {tab.state ? (
           <div className={`${styles.cardNote} ${fm.foot}`}>
-            <p data-findmy-background="">{findMyBackgroundLine(tab.state.background)}</p>
+            <p data-findmy-background="">{findMyBackgroundLine(tab.state.background, currentLocale())}</p>
             {view.anyLocated ? <p>{FIND_MY_WORDS.note}</p> : null}
           </div>
         ) : null}
@@ -314,7 +320,7 @@ function ExactDialog({
   onClose: () => void;
 }) {
   const now = useNow(5_000);
-  const view = findMyExactView(state, person.id, server, now);
+  const view = findMyExactView(state, person.id, server, now, currentLocale());
   const picture = useFindMyPicture({ burrow, serverId, state, person: person.id });
   const shot = view.kind === 'ready' ? picture.data : undefined;
   const busy = view.kind === 'taking' || (view.kind === 'ready' && !shot && !picture.error);

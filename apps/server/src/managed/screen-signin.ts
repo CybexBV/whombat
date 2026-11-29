@@ -45,13 +45,15 @@ import {
 import { and, count, eq, gt, lte, max } from 'drizzle-orm';
 import type { EndpointPlatform } from '../db/schema/index';
 import { accounts, applianceClaimFailures, applianceEndpoints, applianceState } from '../db/schema/index';
+import { dbWrite } from '../db/writes';
 import { ApiError } from '../lib/errors';
 import type { Services } from '../services';
 import { CLAIM_BEGIN_TTL_MS, type SessionScope } from './claim';
 import { consoleDisplayName } from './console-burrows';
 import { SECURITY_NOTICES, type SecurityNotice } from './security-push';
 import { SessionOpError } from './session-error';
-import type { Identity, TrustService } from './trust';
+import type { Identity } from './trust';
+import type { TrustService } from './trust-service';
 
 /** The `appliance_claim_failures.method` of a wrong screen sign-in code (BX-S02). */
 export const SCREEN_FAILURE_METHOD = 'screen';
@@ -418,21 +420,25 @@ export class DbScreenSignInStore implements ScreenSignInStore {
   }
 
   async recordFailure(peerId: string, now: Date): Promise<void> {
-    await this.db.insert(applianceClaimFailures).values({ method: SCREEN_FAILURE_METHOD, peerId, at: now });
-    await this.db
-      .delete(applianceClaimFailures)
-      .where(
-        and(
-          eq(applianceClaimFailures.method, SCREEN_FAILURE_METHOD),
-          lte(applianceClaimFailures.at, new Date(now.getTime() - CLAIM_FAILURE_WINDOW_S * 1000)),
+    await dbWrite(this.db, (w) =>
+      w.insert(applianceClaimFailures).values({ method: SCREEN_FAILURE_METHOD, peerId, at: now }),
+    );
+    await dbWrite(this.db, (w) =>
+      w
+        .delete(applianceClaimFailures)
+        .where(
+          and(
+            eq(applianceClaimFailures.method, SCREEN_FAILURE_METHOD),
+            lte(applianceClaimFailures.at, new Date(now.getTime() - CLAIM_FAILURE_WINDOW_S * 1000)),
+          ),
         ),
-      );
+    );
   }
 
   async clearFailures(): Promise<void> {
-    await this.db
-      .delete(applianceClaimFailures)
-      .where(eq(applianceClaimFailures.method, SCREEN_FAILURE_METHOD));
+    await dbWrite(this.db, (w) =>
+      w.delete(applianceClaimFailures).where(eq(applianceClaimFailures.method, SCREEN_FAILURE_METHOD)),
+    );
   }
 
   enroll(identity: Identity, accountId: string, endpoint: ScreenEndpoint, now: Date): Promise<string> {

@@ -52,7 +52,7 @@ export function CreatePlanModal(props: CreatePlanModalProps) {
 }
 
 function CreatePlanForm({ burrow, conversationId, onOpenChange, source, onCreated }: CreatePlanModalProps) {
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   const ids = useId();
   const toast = useToast();
   const viewer = useBurrowViewer(burrow);
@@ -73,8 +73,8 @@ function CreatePlanForm({ burrow, conversationId, onOpenChange, source, onCreate
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    const t = title.trim();
-    if (!t) return setError('Give the plan a title.');
+    const name = title.trim();
+    if (!name) return setError(t('plans.titleNeeded'));
     setError(null);
     let result: CommitResult<{ plan: Plan }>;
     try {
@@ -82,7 +82,7 @@ function CreatePlanForm({ burrow, conversationId, onOpenChange, source, onCreate
         params: { burrow },
         body: {
           conversationId,
-          title: t,
+          title: name,
           due: due || null,
           steps: filled.map((s) => ({ title: s.title.trim(), ownerId })),
           canvas,
@@ -94,10 +94,10 @@ function CreatePlanForm({ burrow, conversationId, onOpenChange, source, onCreate
       return;
     }
     if (result.status !== 'ok') {
-      setError(result.status === 'blocked' ? result.message : 'That needs a person to approve first.');
+      setError(result.status === 'blocked' ? result.message : t('automations.run.needsApproval'));
       return;
     }
-    toast.show(source ? 'Plan made. Its card is in the thread.' : 'Plan made.');
+    toast.show(source ? t('plans.madeInThread') : t('plans.made'));
     onOpenChange(false);
     onCreated(result.data.plan);
   };
@@ -105,11 +105,9 @@ function CreatePlanForm({ burrow, conversationId, onOpenChange, source, onCreate
   return (
     <form className={styles.form} onSubmit={(e) => void submit(e)} noValidate>
       <div className={styles.heading}>
-        <SectionLabel tone="mut">NEW PLAN</SectionLabel>
-        <ModalTitle className={styles.title}>Make a plan</ModalTitle>
-        <ModalDescription className={styles.description}>
-          A shared checklist in this conversation. Nothing starts until someone starts a step.
-        </ModalDescription>
+        <SectionLabel tone="mut">{t('plans.newKicker')}</SectionLabel>
+        <ModalTitle className={styles.title}>{t('plans.makeTitle')}</ModalTitle>
+        <ModalDescription className={styles.description}>{t('plans.makeDescription')}</ModalDescription>
       </div>
 
       <div className={styles.field}>
@@ -137,8 +135,8 @@ function CreatePlanForm({ burrow, conversationId, onOpenChange, source, onCreate
                 className={styles.stepInput}
                 value={s.title}
                 maxLength={160}
-                placeholder={i === 0 ? 'What needs doing first?' : 'Next step'}
-                aria-label={`Step ${i + 1}`}
+                placeholder={i === 0 ? t('plans.firstStep') : t('plans.nextStep')}
+                aria-label={t('plans.stepLabel', { n: i + 1 })}
                 onChange={(e) => setStep(s.key, { title: e.target.value })}
               />
               <IconButton
@@ -182,7 +180,7 @@ function CreatePlanForm({ burrow, conversationId, onOpenChange, source, onCreate
         </div>
         <div className={styles.toggle}>
           <Toggle id={`${ids}-canvas`} checked={canvas} onCheckedChange={setCanvas} />
-          <label htmlFor={`${ids}-canvas`}>Also create a plan canvas</label>
+          <label htmlFor={`${ids}-canvas`}>{t('plans.alsoCanvas')}</label>
         </div>
       </div>
 
@@ -199,7 +197,7 @@ function CreatePlanForm({ burrow, conversationId, onOpenChange, source, onCreate
           </Button>
         </ModalClose>
         <Button type="submit" variant="primary" disabled={create.isPending}>
-          {create.isPending ? 'Making…' : 'Make plan'}
+          {create.isPending ? t('plans.making') : t('plans.make')}
         </Button>
       </div>
     </form>

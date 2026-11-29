@@ -30,6 +30,8 @@ import { type ReactNode, useState } from 'react';
 import { Button } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
 import { Modal, ModalTitle } from '../../../components/Modal';
+import { liveT } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import wc from '../HostFleet.module.css';
 import { Check, FormDialog, Section, SelectField, TextField } from '../manage/fields';
 import { ErrorLine, Skeleton } from '../parts';
@@ -39,13 +41,14 @@ import { useLibvirtAccess, useLibvirtManage } from './useLibvirt';
 
 /** “New VM” in a Guests tab's head: Manage on, a Whombat with `hosts.libvirt`, a host that runs libvirt. */
 export function NewVmButton({ burrow, detail }: { burrow: string; detail: HostServerDetail }) {
+  const { t } = useWebI18n();
   const access = useLibvirtAccess(burrow, detail);
   const [open, setOpen] = useState(false);
   if (!access.can || !detail.libvirt) return null;
   return (
     <>
       <Button size="sm" iconStart={<Icon icon={Plus} size={14} />} onClick={() => setOpen(true)}>
-        New VM
+        {t('lv.newVm')}
       </Button>
       {open ? <LibvirtCreateDialog burrow={burrow} detail={detail} onClose={() => setOpen(false)} /> : null}
     </>
@@ -61,6 +64,7 @@ export function LibvirtCreateDialog({
   detail: HostServerDetail;
   onClose: () => void;
 }) {
+  const { t } = useWebI18n();
   const serverId = detail.server.id;
   const read = useHostManageRead({
     params: { burrow, serverId },
@@ -70,7 +74,7 @@ export function LibvirtCreateDialog({
   if (!choices)
     return (
       <Modal open onOpenChange={(o) => !o && onClose()} width="lg">
-        <ModalTitle className={styles.dialogTitle}>New virtual machine</ModalTitle>
+        <ModalTitle className={styles.dialogTitle}>{t('lv.newVirtualMachine')}</ModalTitle>
         {read.error ? (
           <ErrorLine error={read.error} onRetry={() => void read.refetch()} />
         ) : (
@@ -103,6 +107,7 @@ function CreateForm({
   choices: HostChoices;
   onClose: () => void;
 }) {
+  const { t } = useWebI18n();
   const serverId = detail.server.id;
   const [f, setF] = useState<LibvirtCreateForm>(() => libvirtDefaults(choices));
   const [errors, setErrors] = useState<LibvirtCreateErrors>({});
@@ -116,11 +121,11 @@ function CreateForm({
   const variants = osVariantsOf(choices);
   const isos = libvirtIsos(choices.isos);
   const variant = variants.find((v) => v.id === f.osVariant);
-  const note = osVariantNote(variant, choices.firmware ?? detail.libvirt?.firmware);
+  const note = osVariantNote(variant, choices.firmware ?? detail.libvirt?.firmware, currentLocale());
   const links = lvLinkOptions(choices);
-  const canGetIso = isoTargets(detail.libvirt).length > 0;
+  const canGetIso = isoTargets(detail.libvirt, currentLocale()).length > 0;
   const submit = () => {
-    const errs = libvirtCreateErrors(f);
+    const errs = libvirtCreateErrors(f, currentLocale());
     setErrors(errs);
     if (hasErrors(errs) || note?.blocked) return;
     void (async () => {
@@ -133,15 +138,15 @@ function CreateForm({
         if (field) mapped[field] = v;
       }
       setErrors(mapped);
-      setError(Object.keys(mapped).length ? 'Some fields need a look.' : out.message);
+      setError(Object.keys(mapped).length ? liveT('srv.someFieldsNeedALook') : out.message);
     })();
   };
   return (
     <>
       <FormDialog
-        title="New virtual machine"
-        description={`Made on ${serverId} with libvirt. You can change everything later on its page.`}
-        action={busy ? 'Creating…' : 'Create VM'}
+        title={t('lv.newVirtualMachine')}
+        description={t('lv.madeOn', { server: serverId })}
+        action={busy ? t('lv.creating') : t('lv.createVm')}
         busy={busy}
         disabled={note?.blocked}
         error={error}
@@ -149,10 +154,10 @@ function CreateForm({
         onClose={onClose}
         width="lg"
       >
-        <Section title="General">
+        <Section title={t('create.general')}>
           <Row cols={2}>
             <TextField
-              label="Name"
+              label={t('create.name')}
               mono
               value={f.name}
               autoFocus
@@ -165,7 +170,7 @@ function CreateForm({
         <Section title="OS">
           <Row>
             <SelectField
-              label="OS type"
+              label={t('options.osType')}
               value={f.osVariant}
               options={variants.map((v) => ({ value: v.id, label: v.label }))}
               error={note?.blocked ? note.text : errors.osVariant}
@@ -176,44 +181,44 @@ function CreateForm({
               }}
             />
             <SelectField
-              label="Install from"
+              label={t('create.installFrom')}
               value={f.iso}
               error={errors.iso}
               options={[
-                { value: '', label: 'No ISO (an empty drive)' },
+                { value: '', label: t('lv.noIso') },
                 ...isos.map((i) => ({
                   value: i.volid,
                   label: `${i.name}${i.sizeBytes != null ? ` · ${formatBytesBinary(i.sizeBytes)}` : ''}`,
-                  group: storageWord(i.place),
+                  group: storageWord(i.place, currentLocale()),
                 })),
               ]}
               hint={
                 canGetIso ? (
                   <>
-                    {isos.length ? null : 'No ISO images on this server yet. '}
+                    {isos.length ? null : t('lv.noIsosYet')}
                     <button type="button" className={wc.wcInlineLink} onClick={() => setGetIso(true)}>
-                      Get an ISO…
+                      {t('lv.getIso')}
                     </button>
                   </>
                 ) : isos.length ? undefined : (
-                  'No ISO images on this server yet.'
+                  liveT('srv.noISOImagesOnThisServer')
                 )
               }
               onChange={(e) => set('iso', e.target.value)}
             />
           </Row>
         </Section>
-        <Section title="CPU and memory">
+        <Section title={t('lv.cpuAndMemory')}>
           <Row>
             <TextField
-              label="vCPUs"
+              label={liveT('srv.vcpus')}
               inputMode="numeric"
               value={f.vcpus}
               error={errors.vcpus}
               onChange={(e) => set('vcpus', e.target.value)}
             />
             <TextField
-              label="Memory (MiB)"
+              label={t('create.memoryMib')}
               inputMode="numeric"
               value={f.memoryMb}
               error={errors.memoryMb}
@@ -222,56 +227,54 @@ function CreateForm({
             />
           </Row>
         </Section>
-        <Section title="Disk">
+        <Section title={t('create.disk')}>
           <Row>
             <SelectField
-              label="On"
+              label={t('lv.on')}
               value={f.storage}
               error={errors.storage}
               options={
                 choices.storages.length
                   ? choices.storages.map((s) => ({
                       value: s.id,
-                      label: `${storageWord(s.id)}${s.availBytes != null ? ` · ${formatBytesBinary(s.availBytes)} free` : ''}`,
+                      label: `${storageWord(s.id, currentLocale())}${s.availBytes != null ? liveT('srv.sizeFree', { size: formatBytesBinary(s.availBytes) }) : ''}`,
                     }))
-                  : [{ value: '', label: 'Nowhere to put it' }]
+                  : [{ value: '', label: t('lv.nowhere') }]
               }
               onChange={(e) => set('storage', e.target.value)}
             />
             <TextField
-              label="Size (GiB)"
+              label={t('create.sizeGib')}
               inputMode="numeric"
               value={f.diskGb}
               error={errors.diskGb}
               hint={
-                /^win/.test(f.osVariant)
-                  ? 'On SATA, so Windows sees it without drivers.'
-                  : 'On VirtIO, qcow2.'
+                /^win/.test(f.osVariant) ? liveT('srv.onSATASoWindowsSeesIt') : liveT('srv.onVirtIOQcow2')
               }
               onChange={(e) => set('diskGb', e.target.value)}
             />
           </Row>
         </Section>
-        <Section title="Network">
+        <Section title={t('create.network')}>
           <Row cols={2}>
             <SelectField
-              label="Connects to"
+              label={t('lv.connectsTo')}
               value={f.link}
               error={errors.link}
-              options={links.length ? links : [{ value: '', label: 'None found' }]}
+              options={links.length ? links : [{ value: '', label: t('lv.noneFound') }]}
               hint={
                 f.link.startsWith('bridge:')
-                  ? 'It joins the host’s network and gets an address from your router.'
-                  : 'libvirt’s network: it reaches out through the host.'
+                  ? liveT('srv.itJoinsTheHostsNetworkAnd')
+                  : liveT('srv.libvirtsNetworkItReachesOutThrough')
               }
               onChange={(e) => set('link', e.target.value)}
             />
           </Row>
         </Section>
         <div className={wc.wcChecks}>
-          <Check label="Start it once it’s made" checked={f.start} onChange={(v) => set('start', v)} />
+          <Check label={t('create.startOnceMade')} checked={f.start} onChange={(v) => set('start', v)} />
           <Check
-            label="Start when the server starts"
+            label={t('create.startWithServer')}
             checked={f.autostart}
             onChange={(v) => set('autostart', v)}
           />

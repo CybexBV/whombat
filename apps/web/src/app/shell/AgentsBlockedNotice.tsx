@@ -1,13 +1,14 @@
 import { Link } from '@tanstack/react-router';
 import { gatewayCarries, localModelOf } from '@whombat/client';
 import { useBootstrap, useTheAgent } from '@whombat/client/react';
-import { CLIENT_NAMES, clientReady, REFUSAL_TEXT, SOURCE_TEXT, signInOf } from '@whombat/client/signins';
+import { CLIENT_NAMES, clientReady, signInOf } from '@whombat/client/signins';
 import { agentsCanReply, engineReady, LIVE_PROVIDERS } from '@whombat/core/domain';
 import { agentsBlockedNotice } from '@whombat/core/text';
 import { useEffect, useState } from 'react';
 import { StatusDot } from '../../components/StatusDot';
 import { useAgentSetupStatus } from '../../features/agent/AiProviderPanel';
 import { useClientsStatus, useSignInsStatus } from '../../features/ai/useAi';
+import { REFUSAL_TEXT, SOURCE_TEXT } from '../../i18n/clientWords';
 import { useWebI18n } from '../../i18n/provider';
 import { useAppServices } from '../providers';
 import styles from './ShellLayout.module.css';
@@ -25,7 +26,7 @@ import styles from './ShellLayout.module.css';
  * AIG-07, AIG-16; AP-1126): its turns need nobody's sign-in.
  */
 export function AgentsBlockedNotice({ burrow, onSettings }: { burrow: string; onSettings: boolean }) {
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   const { managed } = useAppServices();
   // Read at mount and on `agent.updated`; polled only while a notice shows (web-efficiency.md WE-06).
   const { data: status } = useAgentSetupStatus(burrow);
@@ -62,7 +63,7 @@ export function AgentsBlockedNotice({ burrow, onSettings }: { burrow: string; on
           hash="clients"
           className={styles.noticeLink}
         >
-          Set up AI provider
+          {t('shell.setUpAiProvider')}
         </Link>
       </div>
     );

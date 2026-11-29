@@ -185,14 +185,6 @@ in
                 f"setpriv --reuid={user} --regid={user} --init-groups "
                 "curl -sf --unix-socket /run/whombat-backup/api.sock http://backup/v1/status | jq -e ."
             )
-        # NX-38: the pinned licence key set (the TEST set here), 0444, for the server (not the runner) and the manager.
-        machine1.succeed("test \"$(stat -L -c '%U %a' /etc/whombat/licence-keys.json)\" = 'root 444'")
-        machine1.succeed("jq -e '.env == \"test\" and .keys[0].kid == \"lic-test-1\"' /etc/whombat/licence-keys.json")
-        machine1.succeed("systemctl show -P Environment whombat-server | tr ' ' '\\n' | grep -qx 'WHOMBAT_LICENCE_KEYS_FILE=/etc/whombat/licence-keys.json'")
-        machine1.fail("systemctl show -P Environment whombat-runner | grep -q WHOMBAT_LICENCE")
-        machine1.succeed("jq -e '.licence.keysFile == \"/etc/whombat/licence-keys.json\" and .licence.stateFile == \"/persist/manager/licence.json\"' /etc/whombat/manager.json")
-        for user in ["whombat", "whombat-manager"]:
-            machine1.succeed(f"setpriv --reuid={user} --regid={user} --init-groups cat /etc/whombat/licence-keys.json >/dev/null")
         machine1.succeed("systemctl show -P Slice whombat-server | grep -qx whombat-critical.slice")
         machine1.succeed("systemctl show -P Slice postgresql | grep -qx whombat-critical.slice")
         machine1.succeed("systemctl show -P Slice whombat-manager | grep -qx whombat-critical.slice")

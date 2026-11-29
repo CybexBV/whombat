@@ -4,6 +4,7 @@ import { type MouseEvent, useState } from 'react';
 import { cx } from '../../components/cx';
 import { ICON_STROKE } from '../../components/Icon';
 import { EmptyNote } from '../../components/ListState';
+import { useWebI18n } from '../../i18n/provider';
 import { cap } from '../plans/StepMarker';
 import styles from './ActivityFeed.module.css';
 import { activityFeed, hiddenEntries, objectText, STATUS_LABEL, STATUS_TONE } from './activityModel';
@@ -132,6 +133,7 @@ function ActivityRow({
   onNavigate?: (href: string) => void;
   compact: boolean;
 }) {
+  const { t } = useWebI18n();
   const object = objectText(a.object);
   const href = a.link && linkHref ? linkHref(a.link) : null;
   const follow = (event: MouseEvent<HTMLAnchorElement>) => {
@@ -194,7 +196,7 @@ function ActivityRow({
             </span>
           )}
           {a.evidence.output && <span className={styles.codeOutput}>{a.evidence.output}</span>}
-          {!a.evidence.output && <span className={styles.codeQuiet}>No output reported.</span>}
+          {!a.evidence.output && <span className={styles.codeQuiet}>{t('activity.noOutput')}</span>}
         </pre>
         {a.evidence.truncated && (
           <span className={styles.truncated}>Shortened: this is the end of the output.</span>

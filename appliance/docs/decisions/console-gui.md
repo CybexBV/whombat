@@ -278,7 +278,7 @@ the console server passes its network through as it does the desk (CG-37), and t
 
 ## A four-digit PIN, and staying unlocked while you're there (2026-10-20, later)
 
-Whombat `docs/decisions/desk-display.md` DK-26…DK-35 (build brief `docs/implementation/desk-display/presence.md` there):
+Whombat `docs/decisions/desk-display.md` DK-26…DK-35 (build brief `docs/archive/implementation/desk-display/presence.md` there):
 a PIN of 4 to 6 digits, and with *Stay unlocked while you’re here* on, the box's camera keeps an unlocked screen
 unlocked while it sees someone. The runtime decides; the camera is the presence service's (NixOS NX-280…). No new
 mockup: the pad and the lock chip as they were. Contracts 0.103.0 (CT-590…): `DeskPaired.pinDigits`, `DeskLock.camera`,
@@ -352,7 +352,7 @@ answered by `DeskDecideAnswer`; `talk/session` (`DeskTalkSession`) and `talk/clo
 
 ## Only the clock when nobody's there, the camera to see who is, and Lock again (2026-10-20, evening)
 
-Whombat `docs/decisions/desk-display.md` DK-70…DK-77 (build brief `docs/implementation/desk-display/idle-clock.md`
+Whombat `docs/decisions/desk-display.md` DK-70…DK-77 (build brief `docs/archive/implementation/desk-display/idle-clock.md`
 there): by day a paired screen nobody uses shows only a big clock; with *Use the camera to see when you’re here* on,
 the camera brings the glance back while it sees someone and the clock a minute after; *Lock again: When you press Lock*
 keeps an unlock until Lock. No mockup for the clock: the brief gives its sizes. Contracts 0.107.0 (CT-640…):
@@ -374,7 +374,7 @@ the page's sources at `contracts-v0.108.0`, which carry 0.107.0, replaced this b
 
 ## Bluetooth on the box's screen (2026-10-20, night)
 
-Whombat `docs/decisions/bluetooth.md` BT-01…BT-11 (build brief `docs/implementation/bluetooth/assignment.md` there, §2.4
+Whombat `docs/decisions/bluetooth.md` BT-01…BT-11 (build brief `docs/archive/implementation/bluetooth/assignment.md` there, §2.4
 and §3 “P”): the box's screen shows the paired keyboards, mice, speakers and headphones and adds one when it may (the
 box isn't claimed, or the screen is unlocked: the runtime's `mayChange`). No mockup: the Wi-Fi sheet's look and flow
 (CG-104…CG-112). Contracts 0.109.0 (CT-670…CT-686): the desk socket's `/v1/desk/bluetooth…`, `protocol.Bluetooth*`.
@@ -420,7 +420,7 @@ beside servers and tiles; the PNGs are the reference, `index.html` the CSS). Con
 Whombat `docs/decisions/desk-display.md` DK-80…DK-89 (John, 2026-10-21: server cards three next to each other, the name
 with the OS mark, CPU, memory and disk on lines of their own with the block bar; touching a card opens a full-screen
 dashboard of the server). Mockups `docs/design/desk-servers/` (frame 1 the glance, frame 2 a server's screen; the PNGs
-are the reference, `index.html` the CSS). Build brief: Whombat `docs/implementation/desk-display/server-cards.md`.
+are the reference, `index.html` the CSS). Build brief: Whombat `docs/archive/implementation/desk-display/server-cards.md`.
 Contracts 0.115.0 (CT-860…CT-869): `DeskServer.id` and `disk`, `DESK_PATHS.servers` and `server`, `DeskServersAnswer`,
 `DeskServerRequest`, `DeskServerPage` (`deskServerPageValid`), `DeskTalkRequest.server`, `DeskServerId`.
 
@@ -606,7 +606,7 @@ widgets the person arranges in the web UI, a modal only for outages and question
 and tablets as screens of their own; “Implement this fully, use your best judgement for the decisions.”). Contracts 3.6:
 `DeskGlance.grid` (core's `DeskGrid`, opaque on the wire), `DeskGlance.outputs`, `DESK_PATHS.image` and `size`,
 `DESK_STATE_MAX_BYTES` 512 KiB; the drawing is `@whombat/screen`. Mockups `docs/design/desk-widgets/` (`screens.html`,
-`editor.html`, `shots/`). Build brief: Whombat `docs/implementation/desk-display/widgets.md` §3 P.
+`editor.html`, `shots/`). Build brief: Whombat `docs/archive/implementation/desk-display/widgets.md` §3 P.
 
 | ID | Decision | Why |
 |---|---|---|

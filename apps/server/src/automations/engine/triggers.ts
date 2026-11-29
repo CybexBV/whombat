@@ -3,7 +3,7 @@
  * automations they match (deduped by automation + version + event), and the cursor moves past them, in one transaction.
  */
 import { triggerMatches, upsTrigger } from '@whombat/core';
-import { and, asc, eq, gt, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import { MAIL_SINCE_SKEW_MS } from '../../connectors/types';
 import type { Db } from '../../db/client';
 import {
@@ -30,14 +30,12 @@ import {
   dropHomeWait,
   dueHomeWaits,
   type HomeNow,
-  skipDueHomeWaits,
 } from './home-waits';
 import {
   claimIncidentTrigger,
   dropIncidentTrigger,
   dueIncidentTriggers,
   liveChecks,
-  skipDueIncidentTriggers,
 } from './incident-triggers';
 import type { EngineOptions } from './options';
 
@@ -306,32 +304,6 @@ export async function scanBurrow(
     return created;
   });
   return result;
-}
-
-/**
- * While the licence is lapsed (LC-10): every scanned burrow's trigger cursor moves past the events so far, so nothing
- * that happened meanwhile starts a run later. Returns how many cursors moved.
- */
-export async function skipEventCursors(services: Services, now: Date): Promise<number> {
-  let moved = 0;
-  for (const burrowId of await eventBurrows(services.db)) {
-    await services.pipeline.transact(burrowId, async ({ tx }) => {
-      await skipDueIncidentTriggers(tx, burrowId, now);
-      await skipDueHomeWaits(tx, burrowId, now);
-      const [head] = await tx
-        .select({ seq: sql<number | null>`max(${events.seq})` })
-        .from(events)
-        .where(eq(events.burrowId, burrowId));
-      if (head?.seq == null) return;
-      const updated = await tx
-        .update(automationCursors)
-        .set({ seq: Number(head.seq), updatedAt: now })
-        .where(and(eq(automationCursors.burrowId, burrowId), lt(automationCursors.seq, Number(head.seq))))
-        .returning({ burrowId: automationCursors.burrowId });
-      moved += updated.length;
-    });
-  }
-  return moved;
 }
 
 /** Why an event may not start a run of an automation its publisher can no longer act for (null: it may). */

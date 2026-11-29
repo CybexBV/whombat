@@ -7,7 +7,7 @@
  */
 import { FEEDBACK_THING_ID, GITHUB_THING_ID } from '@whombat/core';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
-import type { Db, Tx } from '../../db/client';
+import type { Database, Db, Tx } from '../../db/client';
 import {
   type NoticeQuietRow,
   type NoticeStateRow,
@@ -22,6 +22,7 @@ import {
   watchOffs,
   watchOns,
 } from '../../db/schema/index';
+import { dbWrite } from '../../db/writes';
 import type { ApplyLine, ApplyResult, StateRow } from './apply';
 
 /** One thing's quiet rows, offs, and the checks that start off someone turned on. */
@@ -332,7 +333,7 @@ export async function writePass(
  * connection row: theirs stay while that Whombat is connected to GitHub or has a feedback site (the health states,
  * which have no owner, while any Whombat does).
  */
-export async function pruneGoneThings(tx: Tx | Db): Promise<void> {
+export async function pruneGoneThings(db: Database): Promise<void> {
   const gone = (table: string, owned = true) => {
     const mine = owned ? 'o.burrow_id = t.owner_id' : 'true';
     return sql.raw(`delete from ${table} t
@@ -344,12 +345,15 @@ export async function pruneGoneThings(tx: Tx | Db): Promise<void> {
         and not (t.thing_id = '${FEEDBACK_THING_ID}'
           and exists (select 1 from feedback_integrations o where ${mine}))`);
   };
-  await tx.execute(gone('notice_quiets'));
-  await tx.execute(gone('watch_offs'));
-  await tx.execute(gone('watch_ons'));
-  await tx.execute(gone('notice_states', false));
-  await tx.execute(gone('quiet_windows'));
-  await tx.execute(gone('thing_causes'));
+  // A sweep on the pool, outside the commit pipeline: it waits at the write barrier like every other write.
+  await dbWrite(db, async (w) => {
+    await w.execute(gone('notice_quiets'));
+    await w.execute(gone('watch_offs'));
+    await w.execute(gone('watch_ons'));
+    await w.execute(gone('notice_states', false));
+    await w.execute(gone('quiet_windows'));
+    await w.execute(gone('thing_causes'));
+  });
 }
 
 function sqlExcluded(column: string) {

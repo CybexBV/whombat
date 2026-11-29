@@ -10,7 +10,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { FIRMWARE_THREAD, PVE_THREAD } from '../../app/chatChannelFixtures';
 import { FEEDBACK_CHAT_ID } from '../../app/feedbackChatFixtures';
 import { fixtureServices, renderApp } from '../../test/renderApp';
-import { THREAD_COLLAPSE_LABEL } from '../messaging/ThreadView';
+import { threadCollapseLabel } from '../messaging/ThreadView';
 
 beforeAll(() => {
   vi.stubGlobal(
@@ -108,7 +108,7 @@ describe('Chat (AP-2404…AP-2406; chat-inbox-web.md)', () => {
     expect(chat.querySelector(`[data-root-id="${PVE_THREAD}"] a`)?.getAttribute('aria-current')).toBe('true');
     // Narrower than the list beside a thread: full width, the back link and Esc go back to Chat.
     expect(pane.hasAttribute('data-focus')).toBe(true);
-    expect(within(pane).queryByRole('button', { name: THREAD_COLLAPSE_LABEL })).toBeNull();
+    expect(within(pane).queryByRole('button', { name: threadCollapseLabel() })).toBeNull();
     const back = within(pane).getByRole('link', { name: /Back to/ });
     expect(back.getAttribute('href')).toBe('/chat');
     await user.click(back);

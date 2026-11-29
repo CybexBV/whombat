@@ -1,6 +1,6 @@
 # Chat runtime — the server's part (stream S, 2026-10-19)
 
-Stream S of `docs/implementation/chat-runtime/assignment.md` under `chat-runtime.md` (CR-01…CR-11): a Chat thread's
+Stream S of `docs/archive/implementation/chat-runtime/assignment.md` under `chat-runtime.md` (CR-01…CR-11): a Chat thread's
 choice of provider, model, effort and fast replies, the turns that run on it, what answered each reply, and fast replies
 on an agent. Contracts 0.96.0 (CT-456…CT-468) and 0.96.1 (CT-469, `messages.send` `runtime`), migration **0118**. The
 runner's side is `chat-runtime-runner.md` (CR-R…).

@@ -8,6 +8,7 @@
  */
 import { type CSSProperties, useMemo } from 'react';
 import { cx } from '../../../components/cx';
+import { liveT } from '../../../i18n/live';
 import things from '../Things.module.css';
 import { ChartFoot, ChartPlot } from './ChartCard';
 import { axisOver, type ChartPanel, chartModel, seriesColor, tickWords } from './chartModel';
@@ -49,7 +50,7 @@ export function TrendCard({ panel, ctx }: { panel: ChartPanel; ctx: DashboardCon
         {bars ? (
           <LabelledBars panel={panel} />
         ) : (
-          <ChartPlot panel={panel} model={model} rangeWords="this time" least={PLOT_LEAST} />
+          <ChartPlot panel={panel} model={model} rangeWords={liveT('srv.thisTime')} least={PLOT_LEAST} />
         )}
         <ChartFoot panel={panel} />
       </div>
@@ -73,9 +74,9 @@ export function LabelledBars({ panel }: { panel: ChartPanel }) {
   const valueWords = (i: number) => {
     if (panel.series.length === 1 && first) {
       const v = first.values[i];
-      return v == null ? 'none' : `${v}${first.unit ? ` ${first.unit}` : ''}`;
+      return v == null ? liveT('srv.noneLower') : `${v}${first.unit ? ` ${first.unit}` : ''}`;
     }
-    return panel.series.map((s) => `${s.label} ${s.values[i] ?? 'none'}`).join(', ');
+    return panel.series.map((s) => `${s.label} ${s.values[i] ?? liveT('srv.noneLower')}`).join(', ');
   };
   const words = (i: number) =>
     labelledBarWords(

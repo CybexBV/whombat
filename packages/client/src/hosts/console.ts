@@ -10,6 +10,8 @@ import {
   HOSTS_CONSOLE_TOKEN_PREFIX,
   type HostConsoleSession,
 } from '@whombat/core/domain';
+import { clientTree } from '../i18n/catalog';
+import { HOSTS_CHECKS_WORDS } from '../i18n/messages/connectionsHosts/hostChecks';
 
 export const FRAME_DATA = 0;
 export const FRAME_CONTROL = 1;
@@ -144,22 +146,23 @@ export function consoleSocketUrl(session: Pick<HostConsoleSession, 'path'>, orig
 }
 
 /** Why a console closed, in plain words (empty when there is nothing to say). */
-export function consoleCloseText(reason: string | null | undefined): string {
+export function consoleCloseText(reason: string | null | undefined, locale?: string | null): string {
+  const w = clientTree(locale, HOSTS_CHECKS_WORDS).consoleClosed;
   switch (reason) {
     case 'idle_timeout':
-      return 'Closed after 15 minutes without typing.';
+      return w.idle;
     case 'max_age':
-      return 'This console was open for as long as it may be.';
+      return w.maxAge;
     case 'revoked':
-      return 'Someone closed this console.';
+      return w.revoked;
     case 'remote_control_disabled':
-      return 'Consoles were switched off for this server.';
+      return w.disabled;
     case 'agent_disconnected':
-      return 'The server stopped answering.';
+      return w.agent;
     case 'guest_stopped':
-      return 'The guest was switched off.';
+      return w.guestStopped;
     case 'ended':
-      return 'The session ended.';
+      return w.ended;
     default:
       return '';
   }

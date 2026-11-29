@@ -19,7 +19,6 @@
 import {
   actionAcceptedText,
   detailGuests,
-  GUEST_STATE_WORDS,
   guestKindText,
   guestStateTone,
   isMacServer,
@@ -31,6 +30,7 @@ import { useHostsChange } from '@whombat/client/hosts/react';
 import { CAPABILITIES } from '@whombat/client/session';
 import { api } from '@whombat/core/contracts';
 import type { HostConsoleProtocol, HostGuest, HostServerDetail } from '@whombat/core/domain';
+import type { MessageVars } from '@whombat/core/i18n';
 import { formatBytes } from '@whombat/core/text';
 import {
   Camera,
@@ -59,7 +59,10 @@ import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { Modal, ModalTitle } from '../../../components/Modal';
 import { SegmentedControl } from '../../../components/SegmentedControl';
-import { currentLocale } from '../../../i18n/provider';
+import { GUEST_STATE_WORDS } from '../../../i18n/clientWords';
+import { liveT, liveTranslator } from '../../../i18n/live';
+import type { WebMessageKey } from '../../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { saveBlob } from '../../../lib/saveBlob';
 import { GuestPower } from '../guest/GuestPower';
 import { Badge, Dot, useChangeRunner } from '../parts';
@@ -83,11 +86,21 @@ import type { ConsoleTransport } from './transport';
 import { useConsoleSession } from './useConsoleSession';
 
 const PROTOCOL_WORDS: Partial<Record<HostConsoleProtocol, string>> = {
-  vnc: 'Screen',
-  serial: 'Serial',
-  shell: 'Shell',
-  tty: 'Console',
-  logs: 'Logs',
+  get vnc() {
+    return liveT('srv.screen');
+  },
+  get serial() {
+    return liveT('srv.serial');
+  },
+  get shell() {
+    return liveT('srv.shell');
+  },
+  get tty() {
+    return liveT('srv.console');
+  },
+  get logs() {
+    return liveT('srv.logs');
+  },
 };
 
 /** The warning shows this long before the idle close. */
@@ -204,8 +217,9 @@ async function writeClipboard(text: string): Promise<boolean> {
   return ok;
 }
 
-function plural(n: number, one: string, many = `${one}s`): string {
-  return `${formatCount(n)} ${n === 1 ? one : many}`;
+/** A counted line in the page's language, the count written as the console writes numbers. */
+function counted(key: WebMessageKey, n: number, vars?: MessageVars): string {
+  return liveTranslator().tp(key, n, { ...vars, n: formatCount(n) });
 }
 
 interface KeyboardLock {
@@ -238,6 +252,7 @@ function ConsoleView({
   onSelect: (target: string) => void;
   onClose: () => void;
 }) {
+  const { t } = useWebI18n();
   const services = useOptionalAppServices();
   // Consoles run on the session; one whose runtime can't yet keeps them local.
   const managed = !!services;
@@ -269,8 +284,8 @@ function ConsoleView({
   const title = guest
     ? `${guest.name} on ${serverId}`
     : protocol === 'vnc'
-      ? `${serverId}’s screen`
-      : `Shell on ${serverId}`;
+      ? liveT('srv.serveridSScreen', { serverId })
+      : liveT('srv.shellOnServerId', { serverId });
   const off = guest?.state === 'stopped';
   const paused = guest?.state === 'paused';
   // A guest's console goes with the consoles' switch; the host's own shell and a Mac's screen with the host-shell
@@ -370,12 +385,12 @@ function ConsoleView({
 
   const onCombo = (c: KeyCombo) => {
     clientRef.current?.sendKeys?.(c.keys);
-    setNotice({ text: `Sent ${c.label}.`, tone: 'ok' });
+    setNotice({ text: liveT('srv.sentLabel', { label: c.label }), tone: 'ok' });
     recapture();
   };
   const onShellKey = (k: ShellKey) => {
     clientRef.current?.sendBytes?.(k.data);
-    setNotice({ text: `Sent ${k.label}.`, tone: 'ok' });
+    setNotice({ text: liveT('srv.sentLabel', { label: k.label }), tone: 'ok' });
     recapture();
   };
   const onRowKey = (k: RowKey) => {
@@ -402,15 +417,15 @@ function ConsoleView({
       setNotice({
         text:
           typed < total
-            ? `Stopped after ${plural(typed, 'character')}.`
-            : `Typed ${plural(typed, 'character')}.`,
+            ? counted('srv.stoppedAfterCharacters', typed)
+            : counted('srv.typedCharacters', typed),
         tone: 'ok',
       });
     } else {
       const sent = await c.paste(text);
       const lines = text.replace(/\n$/, '').split('\n').length;
       setNotice({
-        text: lines > 1 ? `Pasted ${plural(lines, 'line')}.` : `Pasted ${plural(sent, 'character')}.`,
+        text: lines > 1 ? counted('srv.pastedLines', lines) : counted('srv.pastedCharacters', sent),
         tone: 'ok',
       });
     }
@@ -419,10 +434,13 @@ function ConsoleView({
 
   const pasteText = (text: string) => {
     const plan = planPaste(text, kind);
-    if (plan.kind === 'empty') setNotice({ text: 'There’s no text on the clipboard.', tone: 'bad' });
+    if (plan.kind === 'empty') setNotice({ text: liveT('srv.theresNoTextOnTheClipboard'), tone: 'bad' });
     else if (plan.kind === 'too_large')
       setNotice({
-        text: `That’s ${formatBytes(plan.bytes, currentLocale())}; up to ${formatBytes(PASTE_LIMIT_BYTES, currentLocale())} can be pasted.`,
+        text: liveT('srv.thatsValueUpToValue2Can', {
+          value: formatBytes(plan.bytes, currentLocale()),
+          value2: formatBytes(PASTE_LIMIT_BYTES, currentLocale()),
+        }),
         tone: 'bad',
       });
     else if (plan.kind === 'ask') setPasteAsk({ mode: 'confirm', analysis: plan.analysis });
@@ -444,17 +462,17 @@ function ConsoleView({
   const onCopy = async () => {
     const out = clientRef.current?.copyText?.();
     if (!out?.text) {
-      setNotice({ text: 'There’s nothing to copy yet.', tone: 'bad' });
+      setNotice({ text: liveT('srv.theresNothingToCopyYet'), tone: 'bad' });
       return;
     }
     const ok = await writeClipboard(out.text);
     setNotice(
       ok
         ? {
-            text: out.selection ? 'Copied the selection.' : `Copied ${plural(out.lines, 'line')}.`,
+            text: out.selection ? liveT('srv.copiedTheSelection') : counted('srv.copiedLines', out.lines),
             tone: 'ok',
           }
-        : { text: 'The browser didn’t allow copying.', tone: 'bad' },
+        : { text: liveT('srv.theBrowserDidntAllowCopying'), tone: 'bad' },
     );
     recapture();
   };
@@ -462,11 +480,11 @@ function ConsoleView({
   const onScreenshot = async () => {
     const blob = await clientRef.current?.screenshot?.();
     if (!blob) {
-      setNotice({ text: 'There’s no picture to save yet.', tone: 'bad' });
+      setNotice({ text: liveT('srv.theresNoPictureToSaveYet'), tone: 'bad' });
       return;
     }
     saveBlob(blob, `${name}-${stamp()}.png`);
-    setNotice({ text: 'Saved the screenshot.', tone: 'ok' });
+    setNotice({ text: liveT('srv.savedTheScreenshot'), tone: 'ok' });
     recapture();
   };
 
@@ -489,7 +507,7 @@ function ConsoleView({
       }
       recapture();
     } catch {
-      setNotice({ text: 'This browser can’t show the console full screen.', tone: 'bad' });
+      setNotice({ text: liveT('srv.thisBrowserCantShowTheConsole'), tone: 'bad' });
     }
   };
 
@@ -502,7 +520,7 @@ function ConsoleView({
     setWaking(true);
     const out = await run(
       () => change.mutateAsync({ params: { burrow, serverId, guestId: g.id }, body: { action } }),
-      (d) => actionAcceptedText(action, g.name, d.noop),
+      (d) => actionAcceptedText(action, g.name, d.noop, currentLocale()),
     );
     if (!out.ok) setWaking(false);
   };
@@ -516,23 +534,20 @@ function ConsoleView({
   if (localOnly) {
     screen = (
       <Note>
-        <p>
-          Consoles open on the local network for now. Open Whombat at this box’s local address to use one;
-          everything else about {name} works from here.
-        </p>
+        <p>{liveT('srv.consolesLocalOnly', { name })}</p>
       </Note>
     );
   } else if (missing) {
     screen = (
       <Note>
-        <p>That guest isn’t on {serverId} any more.</p>
+        <p>{liveT('srv.guestNotOnServer', { server: serverId })}</p>
       </Note>
     );
   } else if (screenBlocked) {
     screen = (
       <Note>
         <p>{screenBlocked}</p>
-        <p className={styles.noteSub}>The Screen tab says what to do.</p>
+        <p className={styles.noteSub}>{t('console.screenTabSays')}</p>
       </Note>
     );
   } else if (guest && (off || paused)) {
@@ -540,7 +555,11 @@ function ConsoleView({
     const action = off ? 'start' : 'resume';
     screen = (
       <Note>
-        <p>{off ? `${guest.name} is switched off.` : `${guest.name} is paused.`}</p>
+        <p>
+          {off
+            ? liveT('srv.nameIsSwitchedOff', { name: guest.name })
+            : liveT('srv.nameIsPaused', { name: guest.name })}
+        </p>
         {powerOn ? (
           <Button
             variant="primary"
@@ -551,18 +570,16 @@ function ConsoleView({
           >
             {waking
               ? off
-                ? `Starting ${guest.name}…`
-                : `Resuming ${guest.name}…`
+                ? liveT('srv.startingName', { name: guest.name })
+                : liveT('srv.resumingName', { name: guest.name })
               : off
-                ? `Start ${guest.name}`
-                : `Resume ${guest.name}`}
+                ? liveT('srv.startName', { name: guest.name })
+                : liveT('srv.resumeName', { name: guest.name })}
           </Button>
         ) : (
-          <p className={styles.noteSub}>
-            {rc.powerReason ?? 'Starting guests is switched off for this server.'}
-          </p>
+          <p className={styles.noteSub}>{rc.powerReason ?? liveT('srv.startingGuestsIsSwitchedOffFor')}</p>
         )}
-        {powerOn ? <p className={styles.noteSub}>The console opens once it’s running.</p> : null}
+        {powerOn ? <p className={styles.noteSub}>{t('console.opensWhenRunning')}</p> : null}
       </Note>
     );
   } else if (!consoleOn) {
@@ -570,15 +587,15 @@ function ConsoleView({
       <Note>
         <p>
           {guest
-            ? (rc.consoleReason ?? 'Consoles are switched off for this server.')
-            : (rc.hostShellReason ?? 'The shell is switched off for this server.')}
+            ? (rc.consoleReason ?? liveT('srv.consolesAreSwitchedOffForThis'))
+            : (rc.hostShellReason ?? liveT('srv.theShellIsSwitchedOffFor'))}
         </p>
       </Note>
     );
   } else if (!hasConsole) {
     screen = (
       <Note>
-        <p>{name} has no console Whombat can open.</p>
+        <p>{liveT('srv.nameHasNoConsole', { name })}</p>
       </Note>
     );
   } else if (phase.kind === 'ended' || clientError) {
@@ -586,14 +603,14 @@ function ConsoleView({
       <Note>
         <p>{clientError ?? (phase.kind === 'ended' ? phase.message : '')}</p>
         <Button size="sm" onClick={session.reconnect}>
-          Connect again
+          {t('console.connectAgain')}
         </Button>
       </Note>
     );
   } else if (!live) {
     screen = (
       <Note>
-        <p>Connecting…</p>
+        <p>{liveT('srv.connecting')}</p>
       </Note>
     );
   } else {
@@ -613,7 +630,7 @@ function ConsoleView({
       // A Mac's session needs nothing from the browser: its agent signs in to Screen Sharing (MAC-04).
       ...(mac
         ? {
-            credentialsText: `${serverId}’s screen asked the browser for a password, which Whombat doesn’t give it. Check the Mac’s password on the Screen tab.`,
+            credentialsText: liveT('srv.serveridSScreenAskedTheBrowser', { serverId }),
           }
         : {}),
     };
@@ -625,7 +642,7 @@ function ConsoleView({
         {!connected ? (
           <div className={styles.overlay}>
             <Note>
-              <p>Connecting…</p>
+              <p>{liveT('srv.connecting')}</p>
             </Note>
           </div>
         ) : null}
@@ -636,10 +653,10 @@ function ConsoleView({
   /* The status line --------------------------------------------------------------------------------- */
 
   const statusWords = connected
-    ? 'Connected'
+    ? t('console.connected')
     : live || phase.kind === 'starting'
-      ? 'Connecting…'
-      : 'Not connected';
+      ? t('console.connecting')
+      : t('console.notConnected');
   const meta = connected
     ? [size ?? session.resolution, session.latencyMs != null ? `${session.latencyMs} ms` : null]
         .filter(Boolean)
@@ -651,10 +668,10 @@ function ConsoleView({
     !off &&
     (manageablePlatform(guest) || guest.platform === 'docker' || guest.platform === 'libvirt');
   const hint = readOnly
-    ? 'The latest lines, then new ones as they come · read only'
+    ? t('console.hintReadOnly')
     : kind === 'screen'
-      ? 'Click the screen to use it · Ctrl+Alt gives the keyboard back'
-      : 'Click the shell to type · Ctrl+Alt gives the keyboard back';
+      ? t('console.hintScreen')
+      : t('console.hintShell');
 
   return (
     <>
@@ -665,14 +682,16 @@ function ConsoleView({
             {GUEST_STATE_WORDS[guest.state]}
           </Badge>
         ) : null}
-        <span className={styles.kind}>{guest ? guestKindText(guest) : mac ? MAC_KIND_WORD : 'Server'}</span>
+        <span className={styles.kind}>
+          {guest ? guestKindText(guest) : mac ? MAC_KIND_WORD : t('console.list.server')}
+        </span>
         <div className={styles.headEnd}>
           {protocols.length > 1 && enabled ? (
             <SegmentedControl
               options={protocols.map((p) => ({ value: p, label: PROTOCOL_WORDS[p] ?? p }))}
               value={protocol ?? protocols[0] ?? 'shell'}
               onChange={setProtocol}
-              label="Console"
+              label={liveT('srv.console')}
               size="sm"
               variant="soft"
             />
@@ -692,7 +711,7 @@ function ConsoleView({
 
       <div className={cx(styles.body, listOpen && styles.bodyWithList)}>
         <div ref={stageRef} className={styles.stage}>
-          <div className={styles.toolbar} role="toolbar" aria-label={`Tools for ${name}`}>
+          <div className={styles.toolbar} role="toolbar" aria-label={liveT('srv.toolsForName', { name })}>
             {!readOnly ? (
               <SendKeysMenu kind={kind} disabled={!tools} onCombo={onCombo} onShellKey={onShellKey} />
             ) : null}
@@ -703,7 +722,7 @@ function ConsoleView({
                 disabled={!tools || !!typing}
                 onClick={() => void onPaste()}
               >
-                Paste
+                {liveT('srv.paste')}
               </Button>
             ) : null}
             {kind === 'shell' ? (
@@ -712,9 +731,9 @@ function ConsoleView({
                 iconStart={<Icon icon={Copy} size={15} />}
                 disabled={!connected}
                 onClick={() => void onCopy()}
-                title="The selection, or everything when nothing is selected"
+                title={liveT('srv.theSelectionOrEverythingWhenNothing')}
               >
-                Copy
+                {liveT('srv.copy')}
               </Button>
             ) : (
               <Button
@@ -723,7 +742,7 @@ function ConsoleView({
                 disabled={!connected}
                 onClick={() => void onScreenshot()}
               >
-                Screenshot
+                {liveT('srv.screenshot')}
               </Button>
             )}
             <Button
@@ -732,7 +751,7 @@ function ConsoleView({
               aria-pressed={fullscreen}
               onClick={() => void onFullscreen()}
             >
-              {fullscreen ? 'Leave full screen' : 'Full screen'}
+              {fullscreen ? liveT('srv.leaveFullScreen') : liveT('srv.fullScreen')}
             </Button>
             {!fullscreen ? (
               <Button
@@ -740,13 +759,13 @@ function ConsoleView({
                 className={styles.maximize}
                 iconStart={<Icon icon={maximized ? Shrink : Expand} size={15} />}
                 aria-pressed={maximized}
-                title={maximized ? undefined : 'Fill this window'}
+                title={maximized ? undefined : liveT('srv.fillThisWindow')}
                 onClick={() => {
                   onMaximize(!maximized);
                   recapture();
                 }}
               >
-                {maximized ? 'Restore' : 'Maximize'}
+                {maximized ? liveT('srv.restore') : liveT('srv.maximize')}
               </Button>
             ) : null}
             {/* A Mac has nothing else to switch to but its own shell, which the switch above has. */}
@@ -760,7 +779,7 @@ function ConsoleView({
                 aria-controls={listOpen ? listId : undefined}
                 onClick={() => onList(!listOpen)}
               >
-                {listOpen ? 'Hide guests' : 'Guests'}
+                {listOpen ? liveT('srv.hideGuests') : liveT('srv.guests')}
               </Button>
             ) : null}
           </div>
@@ -816,11 +835,13 @@ function ConsoleView({
               <Dot tone={connected ? 'ok' : phase.kind === 'ended' && !phase.ended ? 'bad' : 'mut'} />
               <span>{statusWords}</span>
               {sticky.ctrl || sticky.alt ? (
-                <span className={styles.notice}>{modifierWords(sticky)} held for the next key</span>
+                <span className={styles.notice}>
+                  {liveT('srv.keysHeldForNext', { keys: modifierWords(sticky) })}
+                </span>
               ) : null}
               {typing ? (
                 <span className={styles.notice}>
-                  Typing {formatCount(typing.typed)} of {plural(typing.total, 'character')}…{' '}
+                  {counted('srv.typingOfCharacters', typing.total, { typed: formatCount(typing.typed) })}{' '}
                   <button
                     type="button"
                     className={styles.textBtn}
@@ -828,7 +849,7 @@ function ConsoleView({
                       typingOn.current = false;
                     }}
                   >
-                    Stop
+                    {liveT('srv.stop')}
                   </button>
                 </span>
               ) : null}
@@ -839,7 +860,7 @@ function ConsoleView({
                 {notice?.text ?? ''}
               </span>
               {fullscreen && keysLocked ? (
-                <span className={styles.notice}>Hold Esc to leave full screen.</span>
+                <span className={styles.notice}>{t('console.holdEsc')}</span>
               ) : null}
             </span>
             {meta ? <span className={styles.meta}>{meta}</span> : null}
@@ -863,7 +884,7 @@ function ConsoleView({
           {enabled ? hint : ''}
         </p>
         <Button variant="primary" onClick={onClose}>
-          Close
+          {liveT('srv.close')}
         </Button>
       </div>
 

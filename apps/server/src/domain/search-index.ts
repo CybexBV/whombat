@@ -35,6 +35,7 @@ import {
   runs,
   searchDocuments,
 } from '../db/schema/index';
+import { dbWrite } from '../db/writes';
 import { loadConversationRow } from '../read/conversations';
 import { shortName } from '../read/principals';
 import { toApproval } from '../read/work';
@@ -56,22 +57,24 @@ export interface SearchDoc {
 
 export async function upsertSearchDoc(db: Db, doc: SearchDoc): Promise<void> {
   const status = doc.status ?? null;
-  await db
-    .insert(searchDocuments)
-    .values({ ...doc, status, updatedAt: sql`now()` })
-    .onConflictDoUpdate({
-      target: searchDocuments.id,
-      set: {
-        type: doc.type,
-        conversationId: doc.conversationId,
-        where: doc.where,
-        authorId: doc.authorId,
-        text: doc.text,
-        link: doc.link,
-        status,
-        updatedAt: sql`now()`,
-      },
-    });
+  await dbWrite(db, (w) =>
+    w
+      .insert(searchDocuments)
+      .values({ ...doc, status, updatedAt: sql`now()` })
+      .onConflictDoUpdate({
+        target: searchDocuments.id,
+        set: {
+          type: doc.type,
+          conversationId: doc.conversationId,
+          where: doc.where,
+          authorId: doc.authorId,
+          text: doc.text,
+          link: doc.link,
+          status,
+          updatedAt: sql`now()`,
+        },
+      }),
+  );
 }
 
 /** Searchable text of a card (research rows, review comments, receipts, digest items). */
@@ -140,7 +143,7 @@ export async function indexMessage(db: Db, messageId: string): Promise<void> {
   if (!row) return;
   if (unsearchable(row) || folded(row.card)) {
     // Also drops a document indexed before this rule existed.
-    await db.delete(searchDocuments).where(eq(searchDocuments.id, row.id));
+    await dbWrite(db, (w) => w.delete(searchDocuments).where(eq(searchDocuments.id, row.id)));
     return;
   }
   const conversation = await loadConversationRow(db, row.conversationId);
@@ -310,7 +313,7 @@ export async function indexApproval(db: Db, approvalId: string): Promise<void> {
   if (doc) await upsertSearchDoc(db, doc);
   // One an outsiders' run asked for isn't searchable (its words, a file's or a value's name, can be theirs); this also
   // drops one indexed before.
-  else await db.delete(searchDocuments).where(eq(searchDocuments.id, approvalId));
+  else await dbWrite(db, (w) => w.delete(searchDocuments).where(eq(searchDocuments.id, approvalId)));
 }
 
 export async function approvalDoc(db: Db, approvalId: string): Promise<SearchDoc | null> {

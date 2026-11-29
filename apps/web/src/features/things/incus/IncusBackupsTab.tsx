@@ -5,14 +5,7 @@
  * a new instance and deletable. Incus keeps backups on the server until they expire (scheduled backups stay a snapshot
  * schedule, IU-10).
  */
-import {
-  DASH,
-  formatRelativeDay,
-  incusGuests,
-  incusHintFixes,
-  incusRef,
-  plural,
-} from '@whombat/client/hosts';
+import { DASH, formatRelativeDay, incusGuests, incusHintFixes, incusRef } from '@whombat/client/hosts';
 import { useHostManageRead } from '@whombat/client/hosts/react';
 import type { HostBackupVolume, HostGuest, HostServerDetail } from '@whombat/core/domain';
 import { AlertTriangle } from 'lucide-react';
@@ -20,7 +13,8 @@ import { useState } from 'react';
 import { Button } from '../../../components/Button';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
-import { currentLocale } from '../../../i18n/provider';
+import { liveT, liveTranslator } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { GuestName } from '../GuestName';
 import { Card, Empty, ErrorLine, StateCell } from '../parts';
 import { useThingSearch } from '../search';
@@ -46,6 +40,7 @@ export function IncusBackupsTab({
   detail: HostServerDetail;
   timeZone?: string;
 }) {
+  const { t } = useWebI18n();
   const [, set] = useThingSearch();
   const canChange = useIncusCanChange(burrow, detail);
   const [backup, setBackup] = useState<HostGuest | null>(null);
@@ -66,17 +61,14 @@ export function IncusBackupsTab({
     .flatMap((f) => (f.kind === 'guest' ? guests.filter((g) => g.id === f.guestId) : []));
   if (!detail.server.remoteControl.manage)
     return (
-      <Card title="Backups">
-        <Empty>Changing guests is switched off for this server, so its backups aren’t listed.</Empty>
+      <Card title={liveT('srv.backups')}>
+        <Empty>{liveT('srv.changingGuestsIsSwitchedOffFor2')}</Empty>
       </Card>
     );
   return (
     <>
       {unsafe.length ? (
-        <Card
-          title="Not covered"
-          meta="No snapshot schedule and no backup in 30 days: a broken disk loses them"
-        >
+        <Card title={t('incus.notCovered')} meta={t('incus.notCoveredMeta')}>
           {unsafe.map((g) => (
             <div key={g.id} className={wi.wiNoteRow}>
               <Icon icon={AlertTriangle} size={16} />
@@ -86,32 +78,32 @@ export function IncusBackupsTab({
                 </b>
               </span>
               <Button size="sm" onClick={() => set({ guest: g.id, gtab: 'snapshots' })}>
-                Set a schedule
+                {t('incus.setSchedule')}
               </Button>
               {canChange ? (
                 <Button size="sm" onClick={() => setBackup(g)}>
-                  Back up now
+                  {t('libvirt.backups.backUpNow')}
                 </Button>
               ) : null}
             </div>
           ))}
         </Card>
       ) : null}
-      <Card title="Instances" meta={`${guests.length} on this server`}>
+      <Card title={t('incus.instances')} meta={t('incus.onThisServer', { n: guests.length })}>
         <table className={styles.table}>
           <thead>
             <tr>
               <th scope="col" className={styles.cellMain}>
-                Instance
+                {t('incus.instance')}
               </th>
               <th scope="col" className={styles.dropXs}>
-                Newest backup
+                {t('incus.newestBackup')}
               </th>
               <th scope="col" className={styles.dropM}>
-                Backups
+                {liveT('srv.backups')}
               </th>
               <th scope="col">
-                <span className={styles.srOnly}>Actions</span>
+                <span className={styles.srOnly}>{liveT('srv.actions')}</span>
               </th>
             </tr>
           </thead>
@@ -130,7 +122,7 @@ export function IncusBackupsTab({
                     ) : list.isLoading ? (
                       DASH
                     ) : (
-                      <StateCell tone="mut" text="None yet" />
+                      <StateCell tone="mut" text={t('incus.noneYet')} />
                     )}
                   </td>
                   <td className={cx(styles.num, styles.dropM)}>{mine.length || DASH}</td>
@@ -142,7 +134,7 @@ export function IncusBackupsTab({
                         style={{ marginLeft: 0 }}
                         onClick={() => setBackup(g)}
                       >
-                        Back up now <span className={styles.srOnly}>{g.name}</span>
+                        {t('libvirt.backups.backUpNow')} <span className={styles.srOnly}>{g.name}</span>
                       </button>
                     ) : null}
                   </td>
@@ -152,7 +144,10 @@ export function IncusBackupsTab({
           </tbody>
         </table>
       </Card>
-      <Card title="Backups" meta={items.length ? plural(items.length, 'backup') : undefined}>
+      <Card
+        title={liveT('srv.backups')}
+        meta={items.length ? liveTranslator().tp('srv.countBackups', items.length) : undefined}
+      >
         {list.error ? (
           <ErrorLine error={list.error} onRetry={() => void list.refetch()} />
         ) : items.length ? (
@@ -165,7 +160,7 @@ export function IncusBackupsTab({
             timeZone={timeZone}
           />
         ) : (
-          <Empty>{list.isLoading ? 'Looking…' : 'No backups on this server yet.'}</Empty>
+          <Empty>{list.isLoading ? liveT('srv.looking') : liveT('srv.noBackupsOnThisServerYet')}</Empty>
         )}
       </Card>
       {backup ? (

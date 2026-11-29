@@ -5,7 +5,6 @@
  */
 import {
   BULK_KINDS,
-  BULK_WORDS,
   type BulkGuest,
   type BulkKind,
   type BulkPlan,
@@ -13,6 +12,7 @@ import {
   bulkDoneText,
   bulkPlan,
   bulkQuestion,
+  bulkWords,
   commitOutcomeText,
   hostErrorInfo,
   isDestructiveAction,
@@ -23,7 +23,8 @@ import { api } from '@whombat/core/contracts';
 import { useState } from 'react';
 import { cx } from '../../../components/cx';
 import { useToast } from '../../../components/Toast';
-import { currentLocale } from '../../../i18n/provider';
+import { liveT } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import wc from '../HostFleet.module.css';
 import { ConfirmDialog } from '../parts';
 
@@ -42,6 +43,7 @@ export function BulkBar({
   withServer?: boolean;
   onClear: () => void;
 }) {
+  const { t } = useWebI18n();
   const change = useHostsChange(api.hosts.guestAction);
   const toast = useToast();
   const [ask, setAsk] = useState<{ kind: BulkKind; plan: BulkPlan } | null>(null);
@@ -63,7 +65,10 @@ export function BulkBar({
         failed.push({ name: label(item), message: hostErrorInfo(err, currentLocale()).message });
       }
     });
-    toast.show(bulkDoneText(kind, plan.run.length, failed), failed.length ? { duration: 12_000 } : undefined);
+    toast.show(
+      bulkDoneText(kind, plan.run.length, failed, currentLocale()),
+      failed.length ? { duration: 12_000 } : undefined,
+    );
   };
 
   const choose = (kind: BulkKind) => {
@@ -73,12 +78,12 @@ export function BulkBar({
     else void run(kind, plan);
   };
 
-  const q = ask ? bulkQuestion(ask.kind, ask.plan.run.length) : null;
+  const q = ask ? bulkQuestion(ask.kind, ask.plan.run.length, currentLocale()) : null;
   return (
     <>
       {items.length ? (
-        <fieldset className={wc.wcBulk} aria-label="Selected guests">
-          <b aria-live="polite">{items.length} selected</b>
+        <fieldset className={wc.wcBulk} aria-label={t('bulk.selectedGuests')}>
+          <b aria-live="polite">{t('bulk.selected', { n: items.length })}</b>
           {BULK_KINDS.map((k) => {
             const n = bulkPlan(k, items).run.length;
             return (
@@ -87,15 +92,21 @@ export function BulkBar({
                 type="button"
                 className={cx(wc.wcBulkBtn, k === 'stop' && n > 0 && wc.wcBulkSerious)}
                 aria-disabled={n === 0 || undefined}
-                title={n === 0 ? BULK_WORDS[k].none : n < items.length ? `For ${n} of them.` : undefined}
+                title={
+                  n === 0
+                    ? bulkWords(currentLocale())[k].none
+                    : n < items.length
+                      ? liveT('srv.forNOfThem', { n })
+                      : undefined
+                }
                 onClick={() => choose(k)}
               >
-                {BULK_WORDS[k].label}
+                {bulkWords(currentLocale())[k].label}
               </button>
             );
           })}
           <button type="button" className={cx(wc.wcBulkBtn, wc.wcBulkClear)} onClick={onClear}>
-            Clear
+            {liveT('srv.clear')}
           </button>
         </fieldset>
       ) : null}
@@ -110,17 +121,19 @@ export function BulkBar({
       >
         {ask ? (
           <>
-            <ul className={wc.wcNames} aria-label="Guests">
+            <ul className={wc.wcNames} aria-label={liveT('srv.guests')}>
               {ask.plan.run.slice(0, SHOWN).map(({ item }) => (
                 <li key={`${item.server}/${item.guest.id}`}>{label(item)}</li>
               ))}
-              {ask.plan.run.length > SHOWN ? <li>and {ask.plan.run.length - SHOWN} more</li> : null}
+              {ask.plan.run.length > SHOWN ? (
+                <li>{liveT('srv.andNMore', { n: ask.plan.run.length - SHOWN })}</li>
+              ) : null}
             </ul>
             {ask.plan.skipped.length ? (
               <p className={wc.wcNote}>
                 {ask.plan.skipped.length === 1
-                  ? '1 selected guest is left out: this doesn’t apply to it.'
-                  : `${ask.plan.skipped.length} selected guests are left out: this doesn’t apply to them.`}
+                  ? liveT('srv.1SelectedGuestIsLeftOut')
+                  : liveT('srv.nSelectedGuestsAreLeftOut', { n: ask.plan.skipped.length })}
               </p>
             ) : null}
           </>

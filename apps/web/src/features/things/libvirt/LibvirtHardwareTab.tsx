@@ -39,6 +39,8 @@ import { Plus } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { type ContextMenuItem, useRowMenu } from '../../../app/shell/ContextMenu';
 import { Icon } from '../../../components/Icon';
+import { liveT, liveTranslator } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import type { EditCtx } from '../guest/EditDialog';
 import { EditBtn, LockNote, MoreBtn, Row, useChoices } from '../guest/editParts';
 import wa from '../guest/GuestEdit.module.css';
@@ -69,6 +71,7 @@ export interface LibvirtTabProps {
 }
 
 export function LibvirtHardwareTab({ ctx, lockPlace, readOnly }: LibvirtTabProps) {
+  const { t } = useWebI18n();
   const choices = useChoices(ctx);
   const [open, setOpen] = useState<Open | null>(null);
   const cfg = ctx.config;
@@ -131,11 +134,13 @@ export function LibvirtHardwareTab({ ctx, lockPlace, readOnly }: LibvirtTabProps
           <RemoveDialog
             {...p}
             k={open.key}
-            title={`Detach ${open.key} from ${name}?`}
+            title={liveT('srv.detachKeyFromName', { key: open.key, name })}
             description={
               <>
-                Its file stays where it is (<span className={styles.mono}>{src}</span>); nothing is deleted.
-                {cfg.running ? ` ${name} lets go of it when it next starts.` : ''}
+                {liveTranslator().tx('srv.fileStaysNothingDeleted', {
+                  file: <span className={styles.mono}>{src}</span>,
+                })}
+                {cfg.running ? liveT('srv.letsGoWhenNextStarts', { name }) : ''}
               </>
             }
           />
@@ -147,11 +152,16 @@ export function LibvirtHardwareTab({ ctx, lockPlace, readOnly }: LibvirtTabProps
           <RemoveDialog
             {...p}
             k={open.key}
-            title={`Remove ${open.key} from ${name}?`}
+            title={liveT('srv.removeKeyFromName', { key: open.key, name })}
             description={
               LV_NET_RE.test(open.key)
-                ? `The network card is taken out; ${name} loses that connection${cfg.running ? ' when it next starts' : ''}.`
-                : `The CD/DVD drive is taken out${cfg.running ? ` when ${name} next starts` : ''}. The disc’s file stays.`
+                ? liveT('srv.theNetworkCardIsTakenOut', {
+                    name,
+                    value: cfg.running ? liveT('srv.whenItNextStarts') : '',
+                  })
+                : liveT('srv.theCDDVDDriveIsTaken2', {
+                    value: cfg.running ? liveT('srv.whenNameNextStarts', { name }) : '',
+                  })
             }
           />
         );
@@ -159,21 +169,21 @@ export function LibvirtHardwareTab({ ctx, lockPlace, readOnly }: LibvirtTabProps
     }
 
   const add: ContextMenuItem[] = [
-    { label: 'Hard disk', onSelect: () => setOpen({ kind: 'addDisk' }) },
-    { label: 'CD/DVD drive', onSelect: () => setOpen({ kind: 'addCd' }) },
-    { label: 'Network device', onSelect: () => setOpen({ kind: 'addNic' }) },
+    { label: t('hardware.hardDisk'), onSelect: () => setOpen({ kind: 'addDisk' }) },
+    { label: t('hardware.cdDrive'), onSelect: () => setOpen({ kind: 'addCd' }) },
+    { label: t('hardware.networkDevice'), onSelect: () => setOpen({ kind: 'addNic' }) },
   ];
   const others = libvirtOtherKeys(cfg);
 
   return (
     <>
       <Card
-        title="Hardware"
-        link={readOnly ? undefined : <AddMenu label={`Add hardware to ${name}`} items={add} />}
+        title={liveT('srv.hardware')}
+        link={readOnly ? undefined : <AddMenu label={liveT('srv.addHardwareToName', { name })} items={add} />}
       >
         <div className={styles.rows}>
           <Row
-            title="Memory"
+            title={liveT('srv.memory')}
             value={lvMemoryWords(v)}
             next={laterWords(cfg, ['memory_mb', 'memory_max_mb'], lvMemoryWords)}
             later={LIBVIRT_LATER}
@@ -181,20 +191,20 @@ export function LibvirtHardwareTab({ ctx, lockPlace, readOnly }: LibvirtTabProps
             action={act(<EditBtn label="memory" onClick={() => setOpen({ kind: 'memory' })} />)}
           />
           <Row
-            title="Processors"
+            title={liveT('srv.processors')}
             value={lvCpuWords(v)}
             next={laterWords(cfg, ['vcpus', 'vcpus_max', 'cpu_mode'], lvCpuWords)}
             later={LIBVIRT_LATER}
             locked={lock('vcpus') ?? lock('cpu_mode')}
             action={act(<EditBtn label="processors" onClick={() => setOpen({ kind: 'cpu' })} />)}
           />
-          <Row title="Firmware" value={firmwareWords(v)} locked={lockPlace} />
+          <Row title={liveT('srv.firmware')} value={firmwareWords(v)} locked={lockPlace} />
           {v.tpm ? <Row title="TPM" value={tpmWords(v.tpm)} locked={lockPlace} /> : null}
-          {v.machine ? <Row title="Machine" value={v.machine} locked={lockPlace} /> : null}
-          <Row title="Display" value={displayWords(v)} locked={lockPlace} />
+          {v.machine ? <Row title={liveT('srv.machine')} value={v.machine} locked={lockPlace} /> : null}
+          <Row title={liveT('srv.display')} value={displayWords(v)} locked={lockPlace} />
         </div>
       </Card>
-      <Card title="Disks and drives">
+      <Card title={t('hardware.disksAndDrives')}>
         <div className={styles.rows}>
           {disks.map((k, i) => {
             const now = v[k];
@@ -202,12 +212,15 @@ export function LibvirtHardwareTab({ ctx, lockPlace, readOnly }: LibvirtTabProps
             return (
               <Row
                 key={k}
-                title={`Hard disk (${d.target || k})`}
-                value={now === undefined ? 'New' : lvDiskValue(now)}
+                title={liveT('srv.hardDiskK', { k: d.target || k })}
+                value={now === undefined ? liveT('srv.new') : lvDiskValue(now, currentLocale())}
                 muted={now === undefined}
-                next={next(k, lvDiskValue)}
+                next={next(k, (x) => lvDiskValue(x, currentLocale()))}
                 later={LIBVIRT_LATER}
-                sub={[lvDiskWords(now ?? pend[k]), bootsFromDisk && i === 0 ? 'starts from it' : '']
+                sub={[
+                  lvDiskWords(now ?? pend[k], currentLocale()),
+                  bootsFromDisk && i === 0 ? liveT('srv.startsFromIt') : '',
+                ]
                   .filter(Boolean)
                   .join(' · ')}
                 locked={lock(k)}
@@ -218,11 +231,14 @@ export function LibvirtHardwareTab({ ctx, lockPlace, readOnly }: LibvirtTabProps
                         <MoreBtn
                           label={k}
                           items={[
-                            { label: 'Grow…', onSelect: () => setOpen({ kind: 'resize', key: k }) },
                             {
-                              label: 'Detach…',
+                              label: t('hardware.grow'),
+                              onSelect: () => setOpen({ kind: 'resize', key: k }),
+                            },
+                            {
+                              label: t('lv.detach'),
                               danger: true,
-                              description: 'Its file stays',
+                              description: t('lv.fileStays'),
                               onSelect: () => setOpen({ kind: 'detach', key: k }),
                             },
                           ]}
@@ -239,12 +255,12 @@ export function LibvirtHardwareTab({ ctx, lockPlace, readOnly }: LibvirtTabProps
             return (
               <Row
                 key={k}
-                title={`CD/DVD drive (${target || k})`}
-                value={now === undefined ? 'New' : lvCdromWords(now)}
+                title={liveT('srv.cdDVDDriveK', { k: target || k })}
+                value={now === undefined ? liveT('srv.new') : lvCdromWords(now)}
                 muted={now === undefined || !src}
                 next={next(k, lvCdromWords)}
                 later={LIBVIRT_LATER}
-                sub={src ? lvSourcePlace(src) : 'Empty'}
+                sub={src ? lvSourcePlace(src) : liveT('srv.empty')}
                 locked={lock(k)}
                 action={
                   now === undefined
@@ -253,7 +269,7 @@ export function LibvirtHardwareTab({ ctx, lockPlace, readOnly }: LibvirtTabProps
                         <>
                           <EditBtn
                             label={k}
-                            text={src ? 'Change' : 'Insert…'}
+                            text={src ? liveT('srv.change') : liveT('srv.insert')}
                             onClick={() => setOpen({ kind: 'cd', key: k })}
                           />
                           <MoreBtn
@@ -262,13 +278,13 @@ export function LibvirtHardwareTab({ ctx, lockPlace, readOnly }: LibvirtTabProps
                               ...(src
                                 ? [
                                     {
-                                      label: 'Take the disc out',
+                                      label: t('lv.takeDiscOut'),
                                       onSelect: () => setOpen({ kind: 'eject', key: k }),
                                     },
                                   ]
                                 : []),
                               {
-                                label: 'Remove…',
+                                label: liveT('srv.remove'),
                                 danger: true,
                                 onSelect: () => setOpen({ kind: 'remove', key: k }),
                               },
@@ -280,10 +296,10 @@ export function LibvirtHardwareTab({ ctx, lockPlace, readOnly }: LibvirtTabProps
               />
             );
           })}
-          {!disks.length && !cds.length ? <Row title="No disks" value="" /> : null}
+          {!disks.length && !cds.length ? <Row title={t('hardware.noDisks')} value="" /> : null}
         </div>
       </Card>
-      <Card title="Network">
+      <Card title={liveT('srv.network')}>
         <div className={styles.rows}>
           {nics.map((k) => {
             const now = v[k];
@@ -291,8 +307,8 @@ export function LibvirtHardwareTab({ ctx, lockPlace, readOnly }: LibvirtTabProps
             return (
               <Row
                 key={k}
-                title={`Network device (${k})`}
-                value={now === undefined ? 'New' : lvNicWords(now)}
+                title={liveT('srv.networkDeviceK', { k })}
+                value={now === undefined ? liveT('srv.new') : lvNicWords(now)}
                 muted={now === undefined}
                 next={next(k, lvNicWords)}
                 later={LIBVIRT_LATER}
@@ -308,11 +324,11 @@ export function LibvirtHardwareTab({ ctx, lockPlace, readOnly }: LibvirtTabProps
                             label={k}
                             items={[
                               {
-                                label: up ? 'Unplug the cable' : 'Plug the cable in',
+                                label: up ? liveT('srv.unplugTheCable') : liveT('srv.plugTheCableIn'),
                                 onSelect: () => setOpen({ kind: 'link', key: k }),
                               },
                               {
-                                label: 'Remove…',
+                                label: liveT('srv.remove'),
                                 danger: true,
                                 onSelect: () => setOpen({ kind: 'remove', key: k }),
                               },
@@ -324,23 +340,23 @@ export function LibvirtHardwareTab({ ctx, lockPlace, readOnly }: LibvirtTabProps
               />
             );
           })}
-          {!nics.length ? <Row title="No network device" value="" /> : null}
+          {!nics.length ? <Row title={t('hardware.noNetworkDevice')} value="" /> : null}
         </div>
       </Card>
-      <Card title="Boot order">
+      <Card title={t('hardware.bootOrder')}>
         <div className={styles.rows}>
           <Row
-            title="Starts from"
+            title={t('hardware.startsFrom')}
             value={lvBootWords(v.boot)}
             next={next('boot', lvBootWords)}
             later={LIBVIRT_LATER}
             locked={lock('boot')}
-            action={act(<EditBtn label="boot order" onClick={() => setOpen({ kind: 'boot' })} />)}
+            action={act(<EditBtn label={liveT('srv.bootOrder')} onClick={() => setOpen({ kind: 'boot' })} />)}
           />
         </div>
       </Card>
       {hostdevs.length ? (
-        <Card title="Passed-through devices" meta="The VM has the host’s device to itself">
+        <Card title={t('lv.passedThrough')} meta={t('lv.passedThroughMeta')}>
           <div className={styles.rows}>
             {hostdevs.map((k) => (
               <Row key={k} title={k} value={hostdevWords(v[k])} locked={lockPlace} />
@@ -349,7 +365,7 @@ export function LibvirtHardwareTab({ ctx, lockPlace, readOnly }: LibvirtTabProps
         </Card>
       ) : null}
       {others.length ? (
-        <Card title="Other settings" meta="Shown as they are">
+        <Card title={t('hardware.otherSettings')} meta={t('hardware.shownAsTheyAre')}>
           <div className={styles.rows}>
             {others.map((k) => (
               <div key={k} className={styles.row}>
@@ -382,7 +398,7 @@ function AddMenu({ label, items }: { label: string; items: ContextMenuItem[] }) 
         onClick={(e) => menu.openFrom(e.currentTarget, 'add', label, items, 'end')}
       >
         <Icon icon={Plus} size={14} />
-        Add
+        {liveT('srv.add')}
       </button>
       {menu.element}
     </>

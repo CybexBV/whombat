@@ -6,14 +6,21 @@ import { ChevronDown, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
+import { liveT } from '../../../i18n/live';
 import { IncusCreateDialog } from '../incus/IncusCreateDialog';
 import { CreateGuestDialog, type CreateKind } from './CreateGuestDialog';
 import { MenuButton } from './MenuButton';
 
 const LABEL: Record<CreateKind, string> = {
-  vm: 'Virtual machine…',
-  container: 'Container…',
-  incus: 'Instance…',
+  get vm() {
+    return liveT('srv.virtualMachine');
+  },
+  get container() {
+    return liveT('srv.container');
+  },
+  get incus() {
+    return liveT('srv.instance2');
+  },
 };
 
 export function CreateMenu({
@@ -32,16 +39,16 @@ export function CreateMenu({
     <span style={{ marginLeft: 'auto', display: 'inline-flex' }}>
       {kinds.length === 1 ? (
         <Button size="sm" iconStart={<Icon icon={Plus} size={14} />} onClick={() => setOpen(first)}>
-          {first === 'incus' ? 'New instance' : 'Create'}
+          {first === 'incus' ? liveT('srv.newInstance') : liveT('srv.create')}
         </Button>
       ) : (
         <MenuButton
-          label={`Create a guest on ${serverId}`}
+          label={liveT('srv.createAGuestOnServerId', { serverId })}
           size="sm"
           items={kinds.map((k) => ({ label: LABEL[k], onSelect: () => setOpen(k) }))}
         >
           <Icon icon={Plus} size={14} />
-          Create
+          {liveT('srv.create')}
           <Icon icon={ChevronDown} size={14} />
         </MenuButton>
       )}

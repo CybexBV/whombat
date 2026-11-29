@@ -28,7 +28,6 @@ import {
   clientOf,
   clientReady,
   needsClient,
-  SIGNIN_TEXT,
   type SignInsList,
   signInOf,
 } from '@whombat/client/signins';
@@ -49,6 +48,8 @@ import { Icon } from '../../components/Icon';
 import { SkeletonRows } from '../../components/ListState';
 import { SectionLabel } from '../../components/SectionLabel';
 import { StatusDot } from '../../components/StatusDot';
+import { SIGNIN_TEXT } from '../../i18n/clientWords';
+import { liveT } from '../../i18n/live';
 import { currentLocale } from '../../i18n/provider';
 import {
   ProviderReadiness,
@@ -296,7 +297,7 @@ function OnThisWhombat({
       <div className={styles.foldLine}>
         <StatusDot tone={summary.tone} size={7} label={null} />
         <span className={styles.foldText}>
-          <span data-fold-summary="">{loading ? 'Checking the AI clients…' : summary.text}</span>
+          <span data-fold-summary="">{loading ? liveT('ai.checkingClients') : summary.text}</span>
           <Button
             variant="link"
             className={styles.foldToggle}

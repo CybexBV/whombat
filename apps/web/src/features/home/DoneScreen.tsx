@@ -2,6 +2,7 @@ import { useChanges, useTheAgent } from '@whombat/client/react';
 import { useState } from 'react';
 import { LoadErrorNote } from '../../app/runtime';
 import { SkeletonRows } from '../../components/ListState';
+import { useWebI18n } from '../../i18n/provider';
 import { useBurrowContext, useNow } from '../messaging/useRoom';
 import settings from '../settings/SettingsScreen.module.css';
 import { DoneList } from './DoneList';
@@ -20,6 +21,7 @@ export interface DoneScreenProps {
  * through its tools, newest first, with Undo while it can be undone. “Show more” reads further back.
  */
 export function DoneScreen({ burrow }: DoneScreenProps) {
+  const { t } = useWebI18n();
   const { timeZone } = useBurrowContext(burrow);
   const { words } = useTheAgent(burrow);
   const now = useNow(60_000);
@@ -33,19 +35,13 @@ export function DoneScreen({ burrow }: DoneScreenProps) {
       <div className={settings.page}>
         <div className={settings.header}>
           <div className={settings.heading}>
-            <h1 className={settings.title}>Everything I did</h1>
-            <p className={settings.subtitle}>
-              What {words.name} changed for you, newest first. Undo works for a day where there’s a way back.
-            </p>
+            <h1 className={settings.title}>{t('done.title')}</h1>
+            <p className={settings.subtitle}>{t('done.subtitle', { name: words.name })}</p>
           </div>
         </div>
         <div className={settings.panel}>
           {error && !data ? (
-            <LoadErrorNote
-              error={error}
-              message="This list couldn’t load. Try again."
-              onRetry={() => void refetch()}
-            />
+            <LoadErrorNote error={error} message={t('home.doneFailed')} onRetry={() => void refetch()} />
           ) : !data ? (
             <SkeletonRows count={6} />
           ) : (
@@ -65,7 +61,7 @@ export function DoneScreen({ burrow }: DoneScreenProps) {
                     disabled={isFetching}
                     onClick={() => setLimit((l) => Math.min(MOST, l + PAGE))}
                   >
-                    Show more
+                    {t('common.showMore')}
                   </button>
                 </div>
               )}

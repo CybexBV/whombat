@@ -214,7 +214,9 @@ const delegateOffer: ToolHandler<'delegate_offer'> = async (ctx, input): Promise
   // A council's agreed plan (CNL-60): this thread's council, at work, its members in.
   let council: CouncilRow | null = null;
   if (input.council) {
-    council = await services.db.transaction((tx) => loadCouncil(tx, ctx.burrowId, input.council as string));
+    council = await services.db.transaction((tx) => loadCouncil(tx, ctx.burrowId, input.council as string), {
+      accessMode: 'read only',
+    });
     if (
       !council ||
       council.conversationId !== ctx.dispatch.conversationId ||
@@ -228,7 +230,13 @@ const delegateOffer: ToolHandler<'delegate_offer'> = async (ctx, input): Promise
         'busy',
         'This council builds its plan in its own T3 Code thread: pass the person’s go-ahead to it with council_tell.',
       );
-    if (!roundIn(await services.db.transaction((tx) => loadMembers(tx, (council as CouncilRow).id))))
+    if (
+      !roundIn(
+        await services.db.transaction((tx) => loadMembers(tx, (council as CouncilRow).id), {
+          accessMode: 'read only',
+        }),
+      )
+    )
       return refuse('busy', 'The council’s members are still at work: offer its plan once they agreed.');
   }
   let project: { id: string; title: string; root: string } | null =
@@ -318,7 +326,9 @@ const delegateUpdate: ToolHandler<'delegate_update'> = async (ctx, input): Promi
   )
     return refuse('no_t3', 'T3 Code isn’t connected at Manage now, so nothing can start.');
   const council = d.councilId
-    ? await services.db.transaction((tx) => loadCouncil(tx, ctx.burrowId, d.councilId as string))
+    ? await services.db.transaction((tx) => loadCouncil(tx, ctx.burrowId, d.councilId as string), {
+        accessMode: 'read only',
+      })
     : null;
   const add =
     input.add?.length && connection

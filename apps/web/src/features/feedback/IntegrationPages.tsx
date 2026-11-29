@@ -14,7 +14,7 @@ import { Icon } from '../../components/Icon';
 import { ErrorNote, SkeletonRows } from '../../components/ListState';
 import { SectionLabel } from '../../components/SectionLabel';
 import { useToast } from '../../components/Toast';
-import { currentLocale } from '../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../i18n/provider';
 import settings from '../settings/SettingsScreen.module.css';
 import { FEEDBACK_TEXT, lastChangedLine, stepCounter } from './copy';
 import styles from './Feedback.module.css';
@@ -576,6 +576,7 @@ function EditIntegration({
   checking,
   reload,
 }: DetailPageProps & { reload: () => Promise<FeedbackIntegration | null> }) {
+  const { t } = useWebI18n();
   const toast = useToast();
   const qc = useQueryClient();
   const ids = useId();
@@ -667,7 +668,7 @@ function EditIntegration({
           void save();
         }}
         noValidate
-        aria-label="Integration settings"
+        aria-label={t('feedback.integrationSettings')}
       >
         {sections.map((s) => (
           <section key={s.key} className={page.panel} aria-labelledby={`${ids}-${s.key}`}>

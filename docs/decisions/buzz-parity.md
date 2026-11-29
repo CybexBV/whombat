@@ -1,7 +1,7 @@
 # Buzz-parity: cross-cutting decisions (orchestrator)
 
 Six workstreams (A attachments, B memory, C automations, D packs, E ACP, F distribution) build Buzz-inspired
-capabilities in Whombat's architecture. Plan and ledger: `docs/implementation/buzz-parity/`. Workstream decisions
+capabilities in Whombat's architecture. Plan and ledger: `docs/archive/implementation/buzz-parity/`. Workstream decisions
 live in `bp-<workstream>.md`; these are the ones that bind more than one workstream.
 
 | # | Decision | Reason |

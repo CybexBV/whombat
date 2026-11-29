@@ -16,7 +16,7 @@ export const FIND_MY_PEOPLE_TOOL: ConnectionToolDef = {
 };
 
 /**
- * Where people were on a day, from the timeline the person keeps (docs/implementation/macos/findmy-timeline.md): only
+ * Where people were on a day, from the timeline the person keeps (docs/archive/implementation/macos/findmy-timeline.md): only
  * for the people they ticked, the last 30 days. Words and times only, never coordinates.
  */
 export const FIND_MY_TIMELINE_TOOL: ConnectionToolDef = {
@@ -40,7 +40,7 @@ export const FIND_MY_WATCH_TOOL: ConnectionToolDef = {
 };
 
 /**
- * Find My through one of the person's Macs (docs/implementation/macos/findmy-connection.md): no sign-in and no address
+ * Find My through one of the person's Macs (docs/archive/implementation/macos/findmy-connection.md): no sign-in and no address
  * of its own; its `mac` field names the Mac (a server Whombat watches), and the check (`mac`) proves that Mac is there,
  * runs macOS and has a new enough Whombat Helper. The base URL is the Servers connection's, never requested.
  */

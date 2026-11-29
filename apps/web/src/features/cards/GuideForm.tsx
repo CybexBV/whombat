@@ -4,6 +4,8 @@ import { type DragEvent, type FormEvent, useId, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Input } from '../../components/Input';
+import { liveT } from '../../i18n/live';
+import { useWebI18n } from '../../i18n/provider';
 import c from '../connectors/Connectors.module.css';
 import { parseClientSecretFile, redirectMismatchText } from '../connectors/copy';
 import { useConnectorsStatus } from '../connectors/useConnectGoogle';
@@ -23,10 +25,10 @@ export interface GuideFormProps {
   onSubmit: (values: Record<string, string>) => Promise<boolean>;
 }
 
-const FILL_IN = 'Fill this in.';
-const CHOOSE_FILE = 'Choose the file.';
-const TOO_BIG = 'That file is too big.';
-const UNREADABLE = 'That file couldn’t be read. Try again.';
+const fillIn = () => liveT('srv.fillThisIn');
+const chooseFile = () => liveT('cards.chooseFile');
+const tooBig = () => liveT('cards.fileTooBig');
+const unreadable = () => liveT('cards.fileUnreadable');
 
 /**
  * A guide's secure form (AG-03, AG-06 step 5): text fields, secret fields (masked, never autocompleted) and a JSON
@@ -53,18 +55,18 @@ export function GuideForm({ block, busy, problem, onSubmit }: GuideFormProps) {
     setWarning(null);
     // Far bigger than any client file (or a dropped folder): not read at all.
     if (file.size > GUIDE_VALUE_MAX) {
-      setErrors((e) => ({ ...e, [field.id]: TOO_BIG }));
+      setErrors((e) => ({ ...e, [field.id]: tooBig() }));
       return;
     }
     let text: string;
     try {
       text = await file.text();
     } catch {
-      setErrors((e) => ({ ...e, [field.id]: UNREADABLE }));
+      setErrors((e) => ({ ...e, [field.id]: unreadable() }));
       return;
     }
     if (text.length > GUIDE_VALUE_MAX) {
-      setErrors((e) => ({ ...e, [field.id]: TOO_BIG }));
+      setErrors((e) => ({ ...e, [field.id]: tooBig() }));
       return;
     }
     const parsed = parseClientSecretFile(text);
@@ -93,7 +95,7 @@ export function GuideForm({ block, busy, problem, onSubmit }: GuideFormProps) {
     const missing: Record<string, string> = {};
     for (const f of block.fields)
       if (!f.optional && !(values[f.id] ?? '').trim())
-        missing[f.id] = f.kind === 'json_file' ? CHOOSE_FILE : FILL_IN;
+        missing[f.id] = f.kind === 'json_file' ? chooseFile() : fillIn();
     setErrors(missing);
     if (Object.keys(missing).length > 0) return;
     const sent = Object.fromEntries(
@@ -198,6 +200,7 @@ function JsonFileField({
   onFile: (file: File | undefined) => void;
   onClear: () => void;
 }) {
+  const { t } = useWebI18n();
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const labelId = `${id}-label`;
@@ -226,7 +229,7 @@ function JsonFileField({
         {fileName ? (
           <>
             <span className={guide.fileName}>{fileName}</span>
-            <span>Read here in your browser</span>
+            <span>{t('cards.readInBrowser')}</span>
             <button type="button" className={c.fileButton} disabled={disabled} onClick={onClear}>
               Remove
             </button>
@@ -240,7 +243,7 @@ function JsonFileField({
               aria-describedby={[labelId, errorId].filter(Boolean).join(' ')}
               onClick={() => input.current?.click()}
             >
-              Choose the JSON file
+              {t('cards.chooseJson')}
             </button>
             <span>or drop it here</span>
           </>

@@ -15,7 +15,6 @@ import {
   DESK_PREVIEW_SCENARIOS,
   DESK_SHOW_LEVELS,
   DESK_TRY_S,
-  DESK_WORDS,
   type DeskApi,
   type DeskBarItem,
   type DeskPreviewScenario,
@@ -61,6 +60,7 @@ import { SectionLabel } from '../../components/SectionLabel';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { useToast } from '../../components/Toast';
 import { Toggle } from '../../components/Toggle';
+import { DESK_WORDS } from '../../i18n/clientWords';
 import { currentLocale } from '../../i18n/provider';
 import styles from '../settings/SettingsScreen.module.css';
 import { DeskPreviewScreen } from './DeskPreviewScreen';

@@ -20,8 +20,8 @@
 # candidate's ISO · 4 a candidate failing verification rolls back to N−1 · 5 migration classes (checks.update-migration)
 # · 6 runtime-only on N−1's host, then a host release keeping that runtime · 7 restore drill (checks.restore-drill).
 # For a runtime-only candidate gates 3 and 6 are recorded as not applicable. Gate 5 updates from the migration test's
-# baseline release (vm-tests/common/migration-baseline.nix): the repository names none, so WHOMBAT_MIGRATION_BASELINE
-# names the maintainers' file; without one gate 5 is recorded as not applicable.
+# baseline release (vm-tests/common/migration-baseline.nix): the public release the repository names, or the file
+# WHOMBAT_MIGRATION_BASELINE names; with neither gate 5 is recorded as not applicable.
 #
 # Builds (images, the gate repository, the ISO, the drivers) are Nix derivations, cached across runs. One evaluation;
 # then up to --jobs gates (default 3) at a time, longest first, each building its driver and running it outside the Nix

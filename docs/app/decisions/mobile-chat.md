@@ -1,6 +1,6 @@
 # Mobile chat: following the end, Return, anchors, copy, dividers, syntax colours, share copies, haptics (MX-01…MX-09)
 
-The improvement review (Whombat `docs/implementation/improvement-review/report.md` §D items 1–4 and 12–15, assignment
+The improvement review (Whombat `docs/archive/implementation/improvement-review/report.md` §D items 1–4 and 12–15, assignment
 §6.1, 2026-10-07): the Android conversation pulled readers to the bottom, sent on Return, opened links at the bottom,
 copied nothing, had no day dividers or unread line, showed PR files without colours, kept shared files in its cache and
 had no haptics. Stream MC, whombat-app `ir-mchat`. MX-01…MX-08 need no contract change; MX-09 uses contracts 0.55.0.

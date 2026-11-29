@@ -18,6 +18,7 @@ import { and, eq, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import type { Config } from '../config';
 import type { Tx } from '../db/client';
 import { accounts, attachments, uploadReservations } from '../db/schema/index';
+import { dbWrite } from '../db/writes';
 import { hostPaths } from '../lib/host-paths';
 import type { Services } from '../services';
 import { removePreviews, sweepPreviews } from './previews';
@@ -121,25 +122,27 @@ export class AttachmentFiles {
 
   /** Deletes a blob no row references, under its lock (an upload may be committing the same bytes). */
   async removeIfUnused(key: string): Promise<boolean> {
-    return this.services.db.transaction(async (tx) => {
-      await lockBlob(tx, key);
-      const [used] = await tx
-        .select({ one: sql<number>`1` })
-        .from(attachments)
-        .where(eq(attachments.blobKey, key))
-        .limit(1);
-      if (used) return false;
-      const [photo] = await tx
-        .select({ one: sql<number>`1` })
-        .from(accounts)
-        .where(sql`${accounts.avatar}->>'sha256' = ${sha256OfKey(key)}`)
-        .limit(1);
-      if (photo) return false;
-      await this.store.delete(key);
-      // Its thumbnail goes with it (review-features.md RF-04).
-      await removePreviews(filesDir(this.services.config), sha256OfKey(key)).catch(() => {});
-      return true;
-    });
+    return dbWrite(this.services.db, (w) =>
+      w.transaction(async (tx) => {
+        await lockBlob(tx, key);
+        const [used] = await tx
+          .select({ one: sql<number>`1` })
+          .from(attachments)
+          .where(eq(attachments.blobKey, key))
+          .limit(1);
+        if (used) return false;
+        const [photo] = await tx
+          .select({ one: sql<number>`1` })
+          .from(accounts)
+          .where(sql`${accounts.avatar}->>'sha256' = ${sha256OfKey(key)}`)
+          .limit(1);
+        if (photo) return false;
+        await this.store.delete(key);
+        // Its thumbnail goes with it (review-features.md RF-04).
+        await removePreviews(filesDir(this.services.config), sha256OfKey(key)).catch(() => {});
+        return true;
+      }),
+    );
   }
 
   /** One pass (concurrent calls share it). */
@@ -156,41 +159,45 @@ export class AttachmentFiles {
     const cutoff = new Date(now.getTime() - this.orphanMs);
     // A file saved straight into Files (`filed_at`, files-space.md FS-02) is not an unsent upload: it stays until it is
     // removed from Files, which marks it `deleted` (FS-06) for this pass to take away at once.
-    const unsent = await db
-      .delete(attachments)
-      .where(
-        or(
-          eq(attachments.state, 'deleted'),
-          and(
-            isNull(attachments.messageId),
-            isNull(attachments.filedAt),
-            lt(attachments.createdAt, cutoff),
-            sql`not exists (select 1 from principals p where p.avatar_attachment_id = ${attachments.id})`,
-            // A repository's icon for the Chat list stays while it is kept for the repository (chat-inbox.md).
-            sql`not exists (select 1 from repo_icons r where r.attachment_id = ${attachments.id})`,
-            // A council's pictures wait unsent until its final card (council.md CNL-31), a task's shots until its
-            // delegation ends (delegate.md DLG-27).
-            sql`not exists (select 1 from council_shots s where ${attachments.id} in (s.before_id, s.after_id, s.compare_id))`,
-            sql`not exists (select 1 from delegation_shots s where ${attachments.id} in (s.before_id, s.after_id, s.compare_id))`,
-            // Handed-over attachments from matched emails wait until their dedup row is pruned, and while a run they
-            // started hasn't ended: one waiting for the next update, or for a person's yes, may wait longer than that.
-            sql`not exists (select 1 from mail_trigger_items m where ${attachments.id} = any(m.attachment_ids))`,
-            sql`not exists (select 1 from automation_runs r
+    const unsent = await dbWrite(db, (w) =>
+      w
+        .delete(attachments)
+        .where(
+          or(
+            eq(attachments.state, 'deleted'),
+            and(
+              isNull(attachments.messageId),
+              isNull(attachments.filedAt),
+              lt(attachments.createdAt, cutoff),
+              sql`not exists (select 1 from principals p where p.avatar_attachment_id = ${attachments.id})`,
+              // A repository's icon for the Chat list stays while it is kept for the repository (chat-inbox.md).
+              sql`not exists (select 1 from repo_icons r where r.attachment_id = ${attachments.id})`,
+              // A council's pictures wait unsent until its final card (council.md CNL-31), a task's shots until its
+              // delegation ends (delegate.md DLG-27).
+              sql`not exists (select 1 from council_shots s where ${attachments.id} in (s.before_id, s.after_id, s.compare_id))`,
+              sql`not exists (select 1 from delegation_shots s where ${attachments.id} in (s.before_id, s.after_id, s.compare_id))`,
+              // Handed-over attachments from matched emails wait until their dedup row is pruned, and while a run they
+              // started hasn't ended: one waiting for the next update, or for a person's yes, may wait longer than that.
+              sql`not exists (select 1 from mail_trigger_items m where ${attachments.id} = any(m.attachment_ids))`,
+              sql`not exists (select 1 from automation_runs r
               where r.status in ('queued', 'running', 'waiting', 'paused', 'needs_review')
               and r.scope -> 'attachmentIds' @> jsonb_build_array(${attachments.id}))`,
+            ),
           ),
-        ),
-      )
-      .returning({ blobKey: attachments.blobKey });
-    const orphaned = await db
-      .delete(attachments)
-      .where(
-        and(
-          isNotNull(attachments.messageId),
-          sql`not exists (select 1 from messages m where m.id = ${attachments.messageId})`,
-        ),
-      )
-      .returning({ blobKey: attachments.blobKey });
+        )
+        .returning({ blobKey: attachments.blobKey }),
+    );
+    const orphaned = await dbWrite(db, (w) =>
+      w
+        .delete(attachments)
+        .where(
+          and(
+            isNotNull(attachments.messageId),
+            sql`not exists (select 1 from messages m where m.id = ${attachments.messageId})`,
+          ),
+        )
+        .returning({ blobKey: attachments.blobKey }),
+    );
     let blobs = 0;
     const candidates = new Set<string>();
     for (const r of [...unsent, ...orphaned]) if (r.blobKey) candidates.add(r.blobKey);
@@ -219,9 +226,11 @@ export class AttachmentFiles {
       }
     }
     // Reservation records only count toward the hourly rate; older ones are no longer needed.
-    await db
-      .delete(uploadReservations)
-      .where(lt(uploadReservations.createdAt, new Date(now.getTime() - UPLOAD_RATE_KEEP_MS)));
+    await dbWrite(db, (w) =>
+      w
+        .delete(uploadReservations)
+        .where(lt(uploadReservations.createdAt, new Date(now.getTime() - UPLOAD_RATE_KEEP_MS))),
+    );
     const staging = await this.store.sweepStaging(Math.min(this.orphanMs, 6 * 3_600_000), now.getTime());
     // Previews of bytes that are gone (managed session downloads, `previews.ts`).
     await sweepPreviews(filesDir(this.services.config), this.store).catch(() => 0);

@@ -7,20 +7,15 @@
  * `things.quiet`. A server's check with a limit says it under its name (“Warns above 85 %”, a disk with its own beside
  * it) with Change the limit.
  */
-import {
-  LIMIT_WORDS,
-  limitLine,
-  limitView,
-  QUIET_TOASTS,
-  thingWatchView,
-  type WatchCheckView,
-} from '@whombat/client';
+import { limitLine, limitView, thingWatchView, type WatchCheckView } from '@whombat/client';
 import { type QuietActions, useThingWatch } from '@whombat/client/react';
 import { type NoticeSubject, quietWords, type ThingWatchCheck } from '@whombat/core';
 import { type ReactNode, useId } from 'react';
 import { LoadErrorNote } from '../../../app/runtime';
 import { SkeletonRows } from '../../../components/ListState';
 import { Toggle } from '../../../components/Toggle';
+import { LIMIT_WORDS, QUIET_TOASTS } from '../../../i18n/clientWords';
+import { liveT } from '../../../i18n/live';
 import { useLocaleWords } from '../../../i18n/words';
 import { useBurrowContext, useNow } from '../../messaging/useRoom';
 import { Card } from '../parts';
@@ -41,7 +36,7 @@ export function WatchSettings({ burrow, thing }: { burrow: string; thing: string
     body = (
       <LoadErrorNote
         error={q.error}
-        message="This list couldn’t load. Try again."
+        message={liveT('srv.thisListCouldntLoadTryAgain')}
         onRetry={() => void q.refetch()}
       />
     );
@@ -120,7 +115,7 @@ function WatchRow({
                     aria-label={`${LIMIT_WORDS.menu}: ${i.subject.name}`}
                     onClick={() => onLimit(check, i.subject)}
                   >
-                    Change
+                    {liveT('srv.change')}
                   </button>
                 ) : null}
               </span>

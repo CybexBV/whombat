@@ -19,6 +19,7 @@ import {
 } from '@whombat/client';
 import { useInvalidateFiles, useWhombat } from '@whombat/client/react';
 import { useCallback, useSyncExternalStore } from 'react';
+import { currentLocale } from '../../i18n/provider';
 
 interface Entry {
   items: FilesUpload[];
@@ -128,7 +129,11 @@ export function useFilesUploads(burrow: string, conversationId: string) {
         const id = localId();
         const item = { localId: id, name: file.name || 'file', size: file.size, folder };
         if (max !== undefined && file.size > max) {
-          dispatch(conversationId, { type: 'refuse', item, error: tooLargeText(item.name, max) });
+          dispatch(conversationId, {
+            type: 'refuse',
+            item,
+            error: tooLargeText(item.name, max, currentLocale()),
+          });
           continue;
         }
         entry(conversationId).files.set(id, file);

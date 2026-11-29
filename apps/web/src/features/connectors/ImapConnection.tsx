@@ -9,13 +9,13 @@ import { Link } from '@tanstack/react-router';
 import {
   draftFromSettings,
   hintLinks,
-  IMAP_COPY,
-  IMAP_DISCONNECTED_TEXT,
   type ImapConnectProblem,
   imapAvailable,
   imapConnectedText,
   imapConnection,
   imapConnectProblem,
+  imapCopy,
+  imapDisconnectedText,
   looksLikeEmail,
   MAIL_SECURITY_LABELS,
   type MailDraftField,
@@ -49,7 +49,9 @@ import { SectionLabel } from '../../components/SectionLabel';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { type DotTone, StatusDot } from '../../components/StatusDot';
 import { useToast } from '../../components/Toast';
-import { useWebI18n } from '../../i18n/provider';
+import { liveT } from '../../i18n/live';
+import { currentLocale, useWebI18n } from '../../i18n/provider';
+import { useLocaleWords } from '../../i18n/words';
 import styles from '../settings/SettingsScreen.module.css';
 import k from './Catalog.module.css';
 import { ExternalLink } from './CatalogParts';
@@ -92,17 +94,19 @@ function Field({
 const DISCOVER_AFTER_MS = 700;
 
 export function ImapConnection({ status }: { status: ConnectorsStatus }) {
+  const IMAP_COPY = useLocaleWords(imapCopy);
+  const { t } = useWebI18n();
   const ids = useId();
   const connection = imapConnection(status);
   if (!imapAvailable(status)) return <p className={c.intro}>{IMAP_COPY.update}</p>;
   return (
     <section className={styles.section} aria-labelledby={`${ids}-account`}>
       <SectionLabel as="h2" id={`${ids}-account`}>
-        YOUR ACCOUNT
+        {t('connections.yourAccount')}
       </SectionLabel>
       <div className={styles.card}>
         {status.mode === 'off' ? (
-          <p className={styles.empty}>Connecting accounts is turned off on this Whombat.</p>
+          <p className={styles.empty}>{t('connections.accountsOff')}</p>
         ) : connection ? (
           <MailAccount connection={connection} />
         ) : (
@@ -119,6 +123,7 @@ export function ImapConnection({ status }: { status: ConnectorsStatus }) {
 type Found = { email: string; answer: ImapDiscoverResponse | null } | null;
 
 function ImapConnectForm() {
+  const IMAP_COPY = useLocaleWords(imapCopy);
   const ids = useId();
   const toast = useToast();
   const discover = useImapDiscover();
@@ -199,10 +204,10 @@ function ImapConnectForm() {
       });
       if (result.status === 'ok') {
         setPassword('');
-        toast.show(imapConnectedText(result.data.email));
+        toast.show(imapConnectedText(result.data.email, currentLocale()));
       }
     } catch (error) {
-      const next = imapConnectProblem(error);
+      const next = imapConnectProblem(error, currentLocale());
       setProblem(next);
       if (next.openServers) openServers();
     }
@@ -213,7 +218,7 @@ function ImapConnectForm() {
   return (
     <form className={c.block} onSubmit={onSubmit} noValidate>
       <div className={c.head}>
-        <StatusDot tone="mut" size={8} label="Not connected" />
+        <StatusDot tone="mut" size={8} label={IMAP_COPY.notConnected} />
         <span className={c.main}>
           <span className={c.name}>{IMAP_COPY.name}</span>
           <span className={c.meta}>{IMAP_COPY.notConnected}</span>
@@ -367,6 +372,7 @@ function ServerFields({
   guessed: boolean;
   problems: ImapConnectProblem['fields'];
 }) {
+  const IMAP_COPY = useLocaleWords(imapCopy);
   const ids = useId();
   const side = (key: 'imap' | 'smtp', legend: string) => {
     const host = key === 'imap' ? 'imapHost' : 'smtpHost';
@@ -449,7 +455,7 @@ function ServerFields({
  * the hint has both (Gmail: the Google connection, and its app password for mail only; SG-18d, AP-3915).
  */
 function ProviderHint({ hint }: { hint: ImapProviderHint }) {
-  const { instead, page } = hintLinks(hint);
+  const { instead, page } = hintLinks(hint, currentLocale());
   const links = (
     <>
       {instead && (
@@ -477,6 +483,7 @@ function ProviderHint({ hint }: { hint: ImapProviderHint }) {
 const CHECK_TONES: Record<string, DotTone> = { ok: 'ok', error: 'bad' };
 
 function MailAccount({ connection }: { connection: Connection }) {
+  const IMAP_COPY = useLocaleWords(imapCopy);
   const ids = useId();
   const toast = useToast();
   const connect = useImapConnect();
@@ -503,17 +510,17 @@ function MailAccount({ connection }: { connection: Connection }) {
       if (result.status === 'ok') {
         setPassword('');
         setChanging(false);
-        toast.show(imapConnectedText(result.data.email));
+        toast.show(imapConnectedText(result.data.email, currentLocale()));
       }
     } catch (error) {
-      setProblem(imapConnectProblem(error));
+      setProblem(imapConnectProblem(error, currentLocale()));
     }
   }
 
   async function onDisconnect() {
     const result = await remove.mutateAsync({ params: { connectionId: connection.id } });
     setConfirmDisconnect(false);
-    if (result.status === 'ok') toast.show(IMAP_DISCONNECTED_TEXT);
+    if (result.status === 'ok') toast.show(imapDisconnectedText(currentLocale()));
   }
 
   return (
@@ -529,7 +536,7 @@ function MailAccount({ connection }: { connection: Connection }) {
             <span className={c.name}>
               Email · <span className={c.email}>{connection.email}</span>
             </span>
-            <span className={c.meta}>{mailAccountLine(connection)}</span>
+            <span className={c.meta}>{mailAccountLine(connection, currentLocale())}</span>
           </span>
           {!changing && !confirmDisconnect && (
             <span className={c.actions}>
@@ -612,9 +619,11 @@ function MailAccount({ connection }: { connection: Connection }) {
             {connection.checks.map((item) => (
               <li key={`${item.service}-${item.side ?? ''}`} className={c.check}>
                 <StatusDot tone={CHECK_TONES[item.state] ?? 'warn'} size={7} label={null} />
-                <span className={c.checkName}>{mailCheckName(item)}</span>
+                <span className={c.checkName}>{mailCheckName(item, currentLocale())}</span>
                 <span className={c.checkState} data-state={item.state}>
-                  {item.state === 'ok' ? 'Working' : (item.message ?? 'Couldn’t check')}
+                  {item.state === 'ok'
+                    ? liveT('connections.working')
+                    : (item.message ?? liveT('connections.couldntCheck'))}
                 </span>
               </li>
             ))}

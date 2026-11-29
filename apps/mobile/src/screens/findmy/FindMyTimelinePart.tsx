@@ -1,5 +1,5 @@
 /**
- * The Find My connection's Timeline tab on the phone (docs/implementation/macos/findmy-timeline.md §1.4, the mockup at
+ * The Find My connection's Timeline tab on the phone (docs/archive/implementation/macos/findmy-timeline.md §1.4, the mockup at
  * phone width): the web's parts stacked. Before it's on, one card to tick whose days to keep; when it's on, the day's
  * bar with Day | Week, everyone's strips (avatars only, as the mockup's narrow layout), one person's day on the Mac's
  * map with the stops numbered and as a list whose durations follow the street, the week with its totals, and the

@@ -7,6 +7,8 @@
 import { arrayStopWords, detailGuests, formatPct, pluginUpdates, unraidDetail } from '@whombat/client/hosts';
 import type { HostServerDetail } from '@whombat/core/domain';
 import { useState } from 'react';
+import { liveT } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { Check, FormDialog } from '../manage/fields';
 import { ConfirmDialog } from '../parts';
 import styles from '../Things.module.css';
@@ -67,15 +69,16 @@ function useAsked(burrow: string, detail: HostServerDetail, onClose: () => void)
 }
 
 function StopArrayDialog({ burrow, detail, onClose }: Props) {
+  const { t } = useWebI18n();
   const u = unraidDetail(detail);
   const name = detail.server.id;
   const { go, busy, error } = useAsked(burrow, detail, onClose);
   return (
     <ConfirmDialog
       open
-      title={`Stop the array on ${name}?`}
-      body={u ? arrayStopWords(u, detailGuests(detail), name) : undefined}
-      confirm="Stop the array"
+      title={t('unraid.stopArrayTitle', { name })}
+      body={u ? arrayStopWords(u, detailGuests(detail), name, currentLocale()) : undefined}
+      confirm={t('unraid.stopArrayConfirm')}
       serious
       busy={busy}
       error={error}
@@ -86,37 +89,41 @@ function StopArrayDialog({ burrow, detail, onClose }: Props) {
 }
 
 function ParityCheckDialog({ burrow, detail, onClose }: Props) {
+  const { t } = useWebI18n();
   const [correct, setCorrect] = useState(false);
   const { go, busy, error } = useAsked(burrow, detail, onClose);
   return (
     <FormDialog
-      title={`Check parity on ${detail.server.id}`}
-      description="Unraid reads every disk and compares it with parity. It takes hours and the disks are slower meanwhile; you can pause it."
-      action={busy ? 'Starting…' : 'Start the check'}
+      title={t('unraid.checkParityTitle', { name: detail.server.id })}
+      description={t('unraid.checkParityBody')}
+      action={busy ? t('unraid.starting') : t('unraid.startCheck')}
       busy={busy}
       error={error}
       onClose={onClose}
       onSubmit={() => void go('parity.start', { params: { correct }, correct })}
     >
       <Check
-        label="Write corrections to parity"
+        label={t('unraid.writeCorrections')}
         checked={correct}
         onChange={setCorrect}
-        hint="Only when you know why parity is wrong: it changes parity to match the disks."
+        hint={liveT('srv.onlyWhenYouKnowWhyParity')}
       />
     </FormDialog>
   );
 }
 
 function CancelParityDialog({ burrow, detail, onClose }: Props) {
+  const { t } = useWebI18n();
   const p = unraidDetail(detail)?.array.parity;
   const { go, busy, error } = useAsked(burrow, detail, onClose);
   return (
     <ConfirmDialog
       open
-      title="Stop the parity check?"
-      body={`It stops${p?.pct != null ? ` at ${formatPct(p.pct)}` : ''} and starts from the beginning next time. Pause it instead to go on later.`}
-      confirm="Stop the check"
+      title={t('unraid.stopParityTitle')}
+      body={
+        p?.pct != null ? t('unraid.stopParityBodyAt', { pct: formatPct(p.pct) }) : t('unraid.stopParityBody')
+      }
+      confirm={t('unraid.stopTheCheck')}
       serious
       busy={busy}
       error={error}
@@ -137,11 +144,14 @@ function PluginUpdateDialog({ burrow, detail, onClose, file }: Props & { file: s
       open
       title={
         all
-          ? `Update ${list.length === 1 ? 'the plugin' : `${list.length} plugins`} on ${detail.server.id}?`
-          : `Update ${one?.name ?? file}?`
+          ? liveT('srv.updateValueOnId', {
+              value: list.length === 1 ? liveT('srv.thePlugin') : `${list.length} plugins`,
+              id: detail.server.id,
+            })
+          : liveT('srv.updateFile', { file: one?.name ?? file })
       }
-      body="Unraid downloads and installs the new version, as its own Plugins page does. A plugin may restart what it runs."
-      confirm={all && list.length > 1 ? 'Update all' : 'Update'}
+      body={liveT('srv.unraidDownloadsAndInstallsTheNew')}
+      confirm={all && list.length > 1 ? liveT('srv.updateAll') : liveT('srv.update')}
       busy={busy}
       error={error}
       onConfirm={() =>
@@ -175,14 +185,16 @@ function ContainerUpdateDialog({ burrow, detail, onClose, guestId }: Props & { g
   return (
     <ConfirmDialog
       open
-      title={`Update ${name}?`}
+      title={liveT('srv.updateName2', { name })}
       body={
         <>
-          Unraid pulls the new image and makes the container again from its template, as its own Docker page
-          does. {g?.state === 'running' ? `${name} is down for a minute.` : `${name} stays stopped.`}
+          {liveT('srv.unraidPullsTheNewImageAnd')}{' '}
+          {g?.state === 'running'
+            ? liveT('srv.nameDownForAMinute', { name })
+            : liveT('srv.nameStaysStopped', { name })}
         </>
       }
-      confirm="Update"
+      confirm={liveT('srv.update')}
       busy={busy}
       error={error}
       onConfirm={() => void go('container.update', { guestId, confirm: true, target: name })}

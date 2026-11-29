@@ -19,7 +19,6 @@ import {
   type BulkGuest,
   detailGuests,
   filterGuests,
-  GUEST_STATE_WORDS,
   type GuestFilter,
   guestKind,
   guestStateTone,
@@ -42,7 +41,9 @@ import { Button } from '../../../components/Button';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { SegmentedControl } from '../../../components/SegmentedControl';
-import { useWebI18n } from '../../../i18n/provider';
+import { GUEST_STATE_WORDS } from '../../../i18n/clientWords';
+import { liveT } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import wi from '../incus/Incus.module.css';
 import { BulkBar } from '../manage/BulkBar';
 import type { CreateKind } from '../manage/CreateGuestDialog';
@@ -70,9 +71,24 @@ import {
 import type { TabProps } from './tabProps';
 
 const FILTERS: { value: GuestFilter; label: string }[] = [
-  { value: 'all', label: 'All' },
-  { value: 'running', label: 'Running' },
-  { value: 'stopped', label: 'Stopped' },
+  {
+    value: 'all',
+    get label() {
+      return liveT('srv.all');
+    },
+  },
+  {
+    value: 'running',
+    get label() {
+      return liveT('srv.running');
+    },
+  },
+  {
+    value: 'stopped',
+    get label() {
+      return liveT('srv.stopped');
+    },
+  },
 ];
 
 /** What a server kind adds to the table (Unraid: an Autostart column, Update and the web page, Check for updates). */
@@ -103,11 +119,11 @@ export function GuestsTab({
   const kept = splitTemporary(every).kept;
   const { shown: all, hidden } = shownGuests(every, showTemporary);
   const temporary = every.length - kept.length;
-  const { tag: locale } = useWebI18n();
+  const { t, tx, tag: locale } = useWebI18n();
   const kind = serverDashboardKind(detail);
   const word = guestsWord(kind, locale);
   // The search box's label is still an English sentence, so its word stays English with it.
-  const findWord = guestsWord(kind).toLowerCase();
+  const findWord = guestsWord(kind, currentLocale()).toLowerCase();
   const state = (FILTERS.some((f) => f.value === search.state) ? search.state : 'all') as GuestFilter;
   const [sort, setSort] = useState<GuestSort>(GUEST_SORT_DEFAULT);
   const list = sortGuests(filterGuests(all, state, search.q ?? ''), sort);
@@ -183,8 +199,8 @@ export function GuestsTab({
           <input
             className={gs.search}
             type="search"
-            placeholder="Find by name…"
-            aria-label={`Find ${findWord} by name`}
+            placeholder={t('things.findByName')}
+            aria-label={liveT('srv.findWhatByName', { what: findWord })}
             value={search.q ?? ''}
             onChange={(e) => set({ q: e.target.value }, { replace: true })}
           />
@@ -193,18 +209,18 @@ export function GuestsTab({
           options={FILTERS}
           value={state}
           onChange={(v) => set({ state: v === 'all' ? undefined : v }, { replace: true })}
-          label="Show"
+          label={liveT('srv.show')}
           variant="soft"
           className={styles.segWrap}
         />
         <span className={gs.sorted}>
-          Sorted by <b>{GUEST_SORT_WORDS[sort.key]}</b> · click a column to sort
+          {tx('things.sortedBy', { key: <b>{GUEST_SORT_WORDS[sort.key]}</b> })}
         </span>
       </div>
       {appsNote ? <p className={gs.appsNote}>{appsNote}</p> : null}
       {powerOk ? <BulkBar burrow={burrow} items={items} onClear={() => setPicked(new Set())} /> : null}
       {list.length === 0 ? (
-        <Empty>{all.length ? 'Nothing matches that.' : 'Nothing runs on this server.'}</Empty>
+        <Empty>{all.length ? liveT('srv.nothingMatchesThat') : liveT('srv.nothingRunsOnThisServer')}</Empty>
       ) : (
         <table className={cx(styles.table, gs.table, chosen.length > 0 && gs.picking)}>
           <thead>
@@ -213,7 +229,7 @@ export function GuestsTab({
                 <th scope="col" className={cx(gs.sel, styles.dropXs)}>
                   <input
                     type="checkbox"
-                    aria-label="Select everything listed"
+                    aria-label={t('things.selectListed')}
                     checked={allChosen}
                     ref={(el) => {
                       if (el) el.indeterminate = chosen.length > 0 && !allChosen;
@@ -224,17 +240,17 @@ export function GuestsTab({
                   />
                 </th>
               ) : null}
-              {head('name', 'Name', cx(gs.guestCell, powerOk && gs.afterSel))}
+              {head('name', liveT('srv.name'), cx(gs.guestCell, powerOk && gs.afterSel))}
               {head('cpu', 'CPU', gs.figCell)}
-              {head('memory', 'Memory', gs.memCell)}
-              {head('up', 'Up', gs.upCell)}
+              {head('memory', liveT('srv.memory'), gs.memCell)}
+              {head('up', liveT('srv.up'), gs.upCell)}
               {extras?.column ? (
                 <th scope="col" className={styles.dropM}>
                   {extras.column.label}
                 </th>
               ) : null}
               <th scope="col" className={gs.toolsCell}>
-                <span className={styles.srOnly}>Actions</span>
+                <span className={styles.srOnly}>{liveT('srv.actions')}</span>
               </th>
             </tr>
           </thead>
@@ -268,7 +284,7 @@ export function GuestsTab({
 
 /** The kind as the mock draws it — a screen for a VM, a box for a container, Docker's mark — named by its words. */
 function KindIcon({ guest }: { guest: HostGuest }) {
-  const kind = guestKind(guest);
+  const kind = guestKind(guest, currentLocale());
   return (
     <span className={gs.kind} role="img" aria-label={kind.label} title={kind.label} data-kind={kind.glyph}>
       {kind.glyph === 'docker' ? (
@@ -301,13 +317,14 @@ function GuestRow({
   extras?: GuestsTabExtras;
   apps: { on: boolean; agentHasApps: boolean; manage: boolean; locale?: string };
 }) {
+  const { t } = useWebI18n();
   const [, set] = useThingSearch();
   const con = consoleOk && hasConsole(g);
   const stopped = g.state === 'stopped';
   // A stopped guest's quick button is Start, where its power may be used (the ⋯ menu has the same).
   const start =
     powerOk && stopped && selfAllowsAction(g, 'start')
-      ? powerActions(g).find((a) => a.action === 'start')
+      ? powerActions(g, currentLocale()).find((a) => a.action === 'start')
       : undefined;
   const sub = guestSubline(g);
   const cpu = guestCpu(g);
@@ -322,7 +339,7 @@ function GuestRow({
           {isSelfGuest(g) ? null : (
             <input
               type="checkbox"
-              aria-label={`Select ${g.name}`}
+              aria-label={liveT('srv.selectName', { name: g.name })}
               checked={selected}
               onChange={(e) => onSelect(e.target.checked)}
             />
@@ -339,7 +356,7 @@ function GuestRow({
                 {g.name}
               </button>
               {isSelfGuest(g) ? (
-                <span className={cx(wi.wiSelf, gs.self)} title="Your Whombat runs here">
+                <span className={cx(wi.wiSelf, gs.self)} title={t('things.whombatRunsHere')}>
                   <Icon icon={House} size={12} />
                   {SELF_GUEST_CHIP}
                 </span>
@@ -407,8 +424,8 @@ function GuestRow({
             <button
               type="button"
               className={cx(gs.ib, styles.dropXxs)}
-              aria-label={`Open the console of ${g.name}`}
-              title="Console"
+              aria-label={liveT('srv.openTheConsoleOfName', { name: g.name })}
+              title={liveT('srv.console')}
               onClick={() => set({ console: g.id })}
             >
               <Icon icon={SquareTerminal} size={15} />
@@ -465,14 +482,14 @@ function StartButton({ burrow, serverId, guest: g }: { burrow: string; serverId:
     <button
       type="button"
       className={gs.ib}
-      aria-label={`Start ${g.name}`}
-      title="Start"
+      aria-label={liveT('srv.startName', { name: g.name })}
+      title={liveT('srv.start')}
       disabled={busy}
       onClick={() =>
         void run(
           () =>
             change.mutateAsync({ params: { burrow, serverId, guestId: g.id }, body: { action: 'start' } }),
-          (data) => actionAcceptedText('start', g.name, data.noop),
+          (data) => actionAcceptedText('start', g.name, data.noop, currentLocale()),
         )
       }
     >

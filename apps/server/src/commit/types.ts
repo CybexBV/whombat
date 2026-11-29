@@ -138,12 +138,6 @@ export interface CommandDef<S extends z.ZodType = z.ZodType, R = unknown> {
     input: z.output<S>,
     ctx: RequirementContext,
   ) => KeyRequirement | null | Promise<KeyRequirement | null>;
-  /**
-   * The appliance licence (LC-10, MR-58), checked before anything else — before the keys engine, so a lapsed box
-   * refuses up front instead of asking for an approval. Not checked when executing an approved request: an approved
-   * action continues. `'agentTurn'`: the command starts a new agent turn (`licence.lapsed` while lapsed).
-   */
-  licence?: 'agentTurn';
   apply: (tx: Tx, ctx: ApplyContext, input: z.output<S>) => Promise<R>;
 }
 

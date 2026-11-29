@@ -1,5 +1,5 @@
 /**
- * The Find My connection's Timeline tab (docs/implementation/macos/findmy-timeline.md §1, its mockup
+ * The Find My connection's Timeline tab (docs/archive/implementation/macos/findmy-timeline.md §1, its mockup
  * `findmy-timeline-mockup.html`): before it's on, one card to tick whose days to keep; when it's on, a bar to step
  * through the last 30 days or see the last seven, everyone's day as strips with the places' colours, one person's day on
  * a map the Mac draws with the stops numbered and as a list, a week of strips with its totals, and the timeline's
@@ -41,7 +41,6 @@ import {
   findMyWeekTotals,
   findMyWhoseAfter,
   hostErrorInfo,
-  FIND_MY_TIMELINE_WORDS as W,
 } from '@whombat/client/hosts';
 import {
   useFindMyTimeline,
@@ -70,7 +69,8 @@ import { Icon } from '../../../components/Icon';
 import { SegmentedControl } from '../../../components/SegmentedControl';
 import { useToast } from '../../../components/Toast';
 import { Toggle } from '../../../components/Toggle';
-import { currentLocale } from '../../../i18n/provider';
+import { FIND_MY_TIMELINE_WORDS as W } from '../../../i18n/clientWords';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { useNow } from '../../messaging/useRoom';
 import { Card, ConfirmDialog, Empty, ErrorLine, Skeleton } from '../parts';
 import styles from '../Things.module.css';
@@ -98,6 +98,7 @@ export function FindMyTimelineTab({
   connectionId: string;
   serverId: string;
 }) {
+  const { t: tr } = useWebI18n();
   const tz = useMemo(findMyDeviceTimeZone, []);
   const now = useNow(30_000);
   const today = findMyToday(now, tz);
@@ -124,7 +125,7 @@ export function FindMyTimelineTab({
       <div
         role="status"
         aria-busy="true"
-        aria-label="Loading the timeline"
+        aria-label={tr('things.loadingTimeline')}
         style={{ display: 'grid', gap: 18 }}
       >
         <Skeleton height={44} />
@@ -221,7 +222,7 @@ function DayBar({
   onMode: (m: Mode) => void;
 }) {
   const week = mode === 'week';
-  const title = findMyDayTitle(date, today);
+  const title = findMyDayTitle(date, today, currentLocale());
   return (
     <div className={t.bar}>
       <div className={t.day}>
@@ -285,7 +286,7 @@ function Strip({
   ctx: TabContext;
   label: string;
 }) {
-  const parts = findMyStrip(segments, day, ctx.order, ctx.tz);
+  const parts = findMyStrip(segments, day, ctx.order, ctx.tz, currentLocale());
   const nowAt = findMyNowAt(day, ctx.now);
   return (
     <div className={t.strip} role="img" aria-label={label}>
@@ -366,7 +367,7 @@ function Everyone({
   const toast = useToast();
   if (!day) return null;
   const isToday = day.date === ctx.today;
-  const title = findMyDayTitle(day.date, ctx.today).title;
+  const title = findMyDayTitle(day.date, ctx.today, currentLocale()).title;
   const segmentsOf = (id: string) => day.people.find((p) => p.person === id)?.segments ?? [];
   const kept = ctx.who.filter((w) => w.person.kept);
   const legend = findMyLegend(
@@ -377,7 +378,7 @@ function Everyone({
     <Card
       id="findmy-timeline-everyone"
       title={W.everyone}
-      meta={findMyEveryoneMeta(ctx.timeline, isToday, ctx.tz)}
+      meta={findMyEveryoneMeta(ctx.timeline, isToday, ctx.tz, currentLocale())}
     >
       <div className={t.strips}>
         {ctx.who.map((w) => {
@@ -473,12 +474,12 @@ function PersonDay({ ctx, day, id }: { ctx: TabContext; day: FindMyTimelineDay |
       <header className={cx(styles.cardHead, t.personHead)}>
         <Avatar who={w} />
         <h2 id="findmy-timeline-person">{w.person.name}</h2>
-        <span className={styles.meta}>{findMyDayMeta(segments, w.person)}</span>
+        <span className={styles.meta}>{findMyDayMeta(segments, w.person, currentLocale())}</span>
       </header>
       <DayMap ctx={ctx} who={w} date={day.date} segments={segments} />
       <div className={cx(styles.cardNote, t.note)}>
         <p>{W.linesNote(w.first)}</p>
-        <p>{W.spotsNote(findMyMinutes(pace))}</p>
+        <p>{W.spotsNote(findMyMinutes(pace, currentLocale()))}</p>
       </div>
       {rows.length === 0 ? (
         <Empty>{W.nothingKept(w.first)}</Empty>
@@ -664,7 +665,7 @@ function Week({
   if (!w) return null;
   const days = ctx.timeline.days;
   const segmentsOf = (d: FindMyTimelineDay) => d.people.find((p) => p.person === w.person.id)?.segments ?? [];
-  const totals = findMyWeekTotals(days.map(segmentsOf), ctx.order);
+  const totals = findMyWeekTotals(days.map(segmentsOf), ctx.order, currentLocale());
   const first = days[0];
   const last = days.at(-1);
   return (
@@ -686,12 +687,12 @@ function Week({
       <Card
         id="findmy-timeline-week"
         title={W.weekTitle(w.first)}
-        meta={first && last ? findMyWeekRange(first.date, last.date) : null}
+        meta={first && last ? findMyWeekRange(first.date, last.date, currentLocale()) : null}
       >
         <div className={t.strips}>
           {days.map((d) => {
             const isToday = d.date === ctx.today;
-            const name = isToday ? W.today : findMyWeekDay(d.date);
+            const name = isToday ? W.today : findMyWeekDay(d.date, currentLocale());
             return (
               <button
                 key={d.date}
@@ -729,7 +730,7 @@ function BeforeItsOn({ ctx }: { ctx: TabContext }) {
   const change = useFindMyTimelineChange(ctx.burrow, ctx.connectionId);
   const toast = useToast();
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
-  const every = findMyEvery(findMyTimelinePace(ctx.timeline.paceMinutes));
+  const every = findMyEvery(findMyTimelinePace(ctx.timeline.paceMinutes), currentLocale());
   const items = [W.introPlaces(every), W.introOnly, W.introDays];
   return (
     <section className={styles.card} aria-labelledby="findmy-timeline-intro">
@@ -856,7 +857,9 @@ function Settings({ ctx, picked }: { ctx: TabContext; picked: string | null }) {
               <label key={w.person.id}>
                 <Avatar who={w} size={28} />
                 <span>{w.person.name}</span>
-                <em>{w.person.keptSince ? findMyKeptSince(w.person.keptSince, ctx.tz) : ''}</em>
+                <em>
+                  {w.person.keptSince ? findMyKeptSince(w.person.keptSince, ctx.tz, currentLocale()) : ''}
+                </em>
                 <input
                   type="checkbox"
                   checked={asked ?? w.person.kept}

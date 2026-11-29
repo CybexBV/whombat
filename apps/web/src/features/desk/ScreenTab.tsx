@@ -6,19 +6,14 @@
  * another (`useDeskNameSync`).
  */
 
-import {
-  DESK_WORDS,
-  type DeskApi,
-  type DeskScreen,
-  deskSectionView,
-  fillDeskWords,
-} from '@whombat/client/desk';
+import { type DeskApi, type DeskScreen, deskSectionView, fillDeskWords } from '@whombat/client/desk';
 import { useDesk, useDeskClock } from '@whombat/client/desk/react';
 import { useTheAgent } from '@whombat/client/react';
 import { formatDate } from '@whombat/core/text';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
 import { SegmentedControl } from '../../components/SegmentedControl';
+import { DESK_WORDS } from '../../i18n/clientWords';
 import { currentLocale } from '../../i18n/provider';
 import styles from '../settings/SettingsScreen.module.css';
 import {

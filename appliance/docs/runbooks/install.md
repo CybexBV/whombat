@@ -393,8 +393,7 @@ Everything through `agent-resource` (`/home/me/Code/dashboard/docs/agent-resourc
 
 ## Production prerequisites (PI-10)
 
-`packages.installer-iso-prod` builds when `manifest/prod/licence-keys.json` (the public `lic-prod-…` key set, LC-04) is
-committed and the runtime bundle (PI-07) is the prod runtime; otherwise evaluation stops naming the missing file, or
+`packages.installer-iso-prod` builds when the runtime bundle (PI-07) is the prod runtime; otherwise evaluation stops
 with “prod needs the real Whombat runtime bundle, not the stand-in”. The GitHub repository's root and AI client channel
 keys come from `manifest/prod/tuf-root.json` and `client-channel-keys.json` (ONE-05, NX-522); without them evaluation
 stops naming the missing file.

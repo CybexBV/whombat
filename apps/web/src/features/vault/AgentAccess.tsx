@@ -14,7 +14,6 @@ import { useTheAgent, useVaultWrite } from '@whombat/client/react';
 import { api } from '@whombat/core/contracts';
 import {
   VAULT_AGENT_ACCESS,
-  VAULT_KEYS_COPY,
   type VaultAgentAccess,
   type VaultEntryDetail,
   vaultAgentAccessCopy,
@@ -26,6 +25,7 @@ import { Button } from '../../components/Button';
 import { Input } from '../../components/Input';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { useToast } from '../../components/Toast';
+import { VAULT_KEYS_COPY } from '../../i18n/clientWords';
 import { useWebI18n } from '../../i18n/provider';
 import { VAULT_TEXT } from './copy';
 import { Fold } from './Fold';

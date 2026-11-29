@@ -23,27 +23,47 @@ class ChangedParts(unittest.TestCase):
         self.assertEqual(needed('appliance/manifest/components.json'), ['appliance_go', 'appliance_harness'])
         self.assertEqual(needed('appliance/manifest/prod/tuf-root.json'), ['appliance_go'])
         self.assertEqual(needed('appliance/console/ui/src/a.tsx'), ['appliance_console', 'appliance_go'])
-        self.assertEqual(needed('hosts/internal/hub/hub.go', 'hosts/web/src/App.tsx'), ['hosts'])
+        self.assertEqual(needed('hosts/internal/hub/hub.go', 'hosts/web/src/App.tsx'), ['hosts', 'hosts_real'])
+        # The hub's own web UI is no part of the headless hub the real hosts suites run.
+        self.assertEqual(needed('hosts/web/src/App.tsx'), ['hosts'])
+
+    def test_the_servers_hosts_code_runs_the_suites_against_the_real_hub(self):
+        self.assertEqual(needed('apps/server/src/hosts/follow.ts'), ['check', 'hosts_real', 'server_int'])
+        self.assertNotIn('hosts_real', needed('apps/server/src/managed/a.ts'))
+
+    def test_the_shared_hosts_contracts_and_client_code_run_the_real_hub_suites(self):
+        self.assertIn('hosts_real', needed('packages/core/src/domain/hosts-fields.ts'))
+        self.assertIn('hosts_real', needed('packages/core/src/domain/hosts.ts'))
+        self.assertIn('hosts_real', needed('packages/client/src/hosts/apply.ts'))
+        self.assertNotIn('hosts_real', needed('packages/core/src/domain/chat.ts'))
 
     def test_whombats_own_files_run_the_check_and_the_contracts_only_for_contracts(self):
-        self.assertEqual(needed('apps/web/src/a.tsx', 'docs/decisions/x.md'), ['check'])
-        self.assertEqual(needed('packages/core/src/a.ts'), ['check', 'contracts'])
-        self.assertEqual(needed('contracts/schema/x.json'), ['check', 'contracts'])
-        self.assertEqual(needed('packages/client/src/a.ts'), ['check'])
+        self.assertEqual(needed('apps/server/src/a.ts', 'docs/decisions/x.md'), ['check', 'server_int'])
+        self.assertEqual(needed('packages/core/src/a.ts'), ['check', 'contracts', 'server_int'])
+        self.assertEqual(needed('contracts/schema/x.json'), ['check', 'contracts', 'server_int'])
+        self.assertEqual(needed('packages/client/src/a.ts'), ['check', 'server_int'])
+
+    def test_the_apps_clients_skip_the_servers_postgres_tests(self):
+        self.assertEqual(needed('apps/web/src/a.tsx', 'apps/mobile/src/b.tsx', 'apps/widget/src/c.ts',
+                                'tools/visual/src/d.ts'), ['check'])
+        self.assertEqual(needed('apps/web/src/a.tsx', 'apps/runner/src/b.ts'), ['check', 'server_int'])
+        self.assertEqual(needed('apps/cli/src/a.ts'), ['check', 'server_int'])
 
     def test_the_contracts_go_module_also_runs_the_appliance_that_builds_against_it(self):
-        self.assertEqual(needed('contracts/go/release/compat.go'), ['appliance_go', 'check', 'contracts'])
+        self.assertEqual(needed('contracts/go/release/compat.go'),
+                         ['appliance_go', 'check', 'contracts', 'server_int'])
 
     def test_an_input_of_a_fixed_hash_runs_its_check(self):
-        self.assertEqual(needed('patches/postgres@3.4.9.patch'), ['check', 'fixed_hashes'])
+        self.assertEqual(needed('patches/postgres@3.4.9.patch'), ['check', 'fixed_hashes', 'server_int'])
         self.assertEqual(needed('appliance/go.sum'), ['appliance_go', 'fixed_hashes'])
-        self.assertEqual(needed('hosts/go.mod'), ['fixed_hashes', 'hosts'])
+        self.assertEqual(needed('hosts/go.mod'), ['fixed_hashes', 'hosts', 'hosts_real'])
         self.assertEqual(needed('appliance/flake.lock'), ['appliance_go', 'fixed_hashes'])
         self.assertEqual(needed('appliance/nix/fixed-hashes.json'), ['appliance_go', 'fixed_hashes'])
         self.assertEqual(needed('appliance/console/ui/pnpm-lock.yaml'),
                          ['appliance_console', 'appliance_go', 'fixed_hashes'])
         # A package's own package.json (its version moves with every release) and a source file are no input.
-        self.assertEqual(needed('apps/web/package.json', 'packages/core/src/a.ts'), ['check', 'contracts'])
+        self.assertEqual(needed('apps/web/package.json', 'packages/core/src/a.ts'),
+                         ['check', 'contracts', 'server_int'])
 
     def test_what_the_parts_share_runs_every_job(self):
         everything = sorted(changed_parts.JOBS)
@@ -51,8 +71,23 @@ class ChangedParts(unittest.TestCase):
                      'scripts/ci/full.sh', 'package.json', 'biome.json', '.gitleaks.toml'):
             self.assertEqual(needed(path), everything, path)
 
-    def test_words_at_the_root_run_the_check_alone(self):
-        self.assertEqual(needed('README.md', 'LICENSE'), ['check'])
+    def test_words_alone_run_only_the_text_checks(self):
+        self.assertEqual(needed('README.md', 'LICENSE'), ['docs'])
+        self.assertEqual(needed('docs/decisions/x.md', 'docs/app/README.md', 'CONTRIBUTING.md'), ['docs'])
+        # Beside a folder's own change the words still get their checks.
+        self.assertEqual(needed('hosts/internal/hub/hub.go', 'docs/x.md'), ['docs', 'hosts', 'hosts_real'])
+
+    def test_words_that_code_reads_run_the_check(self):
+        # The changelog is built into the web app and the runtime.
+        self.assertEqual(needed('docs/changelog.md'), ['check', 'server_int'])
+        # Not Markdown, or not in docs/ or at the root: the design references, a package's own README.
+        self.assertEqual(needed('docs/design-handoff/design/Whombat Desktop.dc.html'), ['check', 'server_int'])
+        self.assertEqual(needed('packages/hermes-whombat/README.md'), ['check', 'hermes', 'server_int'])
+
+    def test_the_hermes_plugin_and_its_pin_run_its_tests(self):
+        self.assertEqual(needed('packages/hermes-whombat/whombat_hermes/a.py'), ['check', 'hermes', 'server_int'])
+        self.assertEqual(needed('packages/agent-runtime/src/hermes/pin.ts'), ['check', 'hermes', 'server_int'])
+        self.assertNotIn('hermes', needed('packages/agent-runtime/src/hermes/policy.ts'))
 
     def test_a_push_and_an_unknown_base_run_every_job(self):
         for argv in (['--event', 'push', '--base', 'a' * 40], ['--event', 'pull_request', '--base', ''],

@@ -10,14 +10,7 @@
  */
 
 import { createLink } from '@tanstack/react-router';
-import {
-  VAULT_MCP_MOVE_TEXT,
-  VAULT_TOTP_TEXT,
-  vaultEntryRemoveNote,
-  vaultEntryStaysMcp,
-  vaultProblemOf,
-  vaultTotpLine,
-} from '@whombat/client';
+import { vaultEntryRemoveNote, vaultEntryStaysMcp, vaultProblemOf, vaultTotpLine } from '@whombat/client';
 import { useTheAgent, useVaultEntry, useVaultWrite } from '@whombat/client/react';
 import { api } from '@whombat/core/contracts';
 import {
@@ -38,6 +31,7 @@ import { SectionLabel } from '../../components/SectionLabel';
 import { Tag } from '../../components/Tag';
 import { useToast } from '../../components/Toast';
 import { Toggle } from '../../components/Toggle';
+import { VAULT_MCP_MOVE_TEXT, VAULT_TOTP_TEXT } from '../../i18n/clientWords';
 import { useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import { useBurrowViewer } from '../runs/useBurrowViewer';
@@ -691,6 +685,7 @@ function ToolRow(props: {
   pending: boolean;
   onChange: (enabled: boolean) => void;
 }) {
+  const { t } = useWebI18n();
   const VAULT_COPY = useLocaleWords(vaultCopy);
   const id = useId();
   return (
@@ -701,7 +696,7 @@ function ToolRow(props: {
             {props.name}
           </span>
           {props.isNew && (
-            <Tag tone="brand" aria-label="New tool">
+            <Tag tone="brand" aria-label={t('common.newTool')}>
               {VAULT_COPY.newBadge}
             </Tag>
           )}

@@ -68,7 +68,7 @@ update the agents with the new IP address … fix the backup procedure, implemen
 What the review found: servers live in the hosts service (`/persist/hosts`, its own database and certificate
 authority) and neither the backup file nor the box's restic backup read it; the DEV box's address changed on a reboot
 (10.100.1.160 → .158) and all five agents kept dialling the old one; built-in connections, devices, chat threads,
-the assistant's name and more came back wrong. Build brief: `docs/implementation/backup-servers/assignment.md`.
+the assistant's name and more came back wrong. Build brief: `docs/archive/implementation/backup-servers/assignment.md`.
 
 | ID | Decision | Why |
 | --- | --- | --- |
@@ -87,7 +87,7 @@ the assistant's name and more came back wrong. Build brief: `docs/implementation
 
 ## Server details (2026-10-21)
 
-Stream R (restore fixes, BF-19…BF-22) takes BF-S01…BF-S29; stream V of `docs/implementation/backup-servers/assignment.md`
+Stream R (restore fixes, BF-19…BF-22) takes BF-S01…BF-S29; stream V of `docs/archive/implementation/backup-servers/assignment.md`
 (servers in backups, the address question, repoint; contracts 0.117.0, CT-900…CT-914) BF-S30…. V's code:
 `apps/server/src/backups/collect/servers.ts`, `backups/restore/servers.ts`, `hosts/hub.ts`, `hosts/repoint.ts`,
 `hosts/address.ts`.

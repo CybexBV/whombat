@@ -6,8 +6,8 @@
 # and updates, which keys it trusts and how the test driver reaches it differ from the published image:
 #
 #   environment `dev` with the committed development TUF fixtures' pinned root (the gate repository continues the
-#   fixture repository's root chain, ./repo.nix), the fake control at control:4600, the TEST licence key set, no AI
-#   client channel (the fixtures have no clients role), the test network (box 192.168.1.1 by the test driver's MAC for
+#   fixture repository's root chain, ./repo.nix), the fake control at control:4600, no AI client
+#   channel (the fixtures have no clients role), the test network (box 192.168.1.1 by the test driver's MAC for
 #   node 1 on vlan 1, control 192.168.1.2: the gates name their nodes `box` < `control` < …), the test driver's
 #   backdoor (nixpkgs' test-instrumentation, from the release's own nixpkgs) and jq and curl for the test script, a
 #   10 s boot-assessment settle, and short manager timings (a look at the update repository every 10 s, verify 3 min,
@@ -22,7 +22,7 @@
 #
 # Only options every gated release has may be set here: the module is evaluated with each release's own option
 # declarations, and the manager's configuration refuses unknown keys. Every gated release has update channels (the
-# gates say so otherwise, ./default.nix); an option only newer releases have is set where it exists (`options`).
+# gates say so otherwise, ./default.nix); an option only some releases have is set where it exists (`options`).
 {
   lib,
   modulesPath,
@@ -43,6 +43,11 @@ in
     (lib.optionalAttrs (options.whombat ? environments) {
       whombat.environments = lib.mkForce { };
     })
+    # Releases that still have a licence pin production's key set, and their image refuses a production key set in a
+    # development image: the gate box pins none (the licence is inert, so nothing on the box needs one).
+    (lib.optionalAttrs (options.whombat ? licence) {
+      whombat.licence.keys = lib.mkForce null;
+    })
     {
       whombat.environment = lib.mkForce "dev";
       whombat.manager.controlUrl = lib.mkForce "http://control:4600";
@@ -53,7 +58,6 @@ in
         targetsLayout = lib.mkForce "github";
       };
       whombat.helper.tufRoot = lib.mkForce (fixtures + "/dev/pinned-root.json");
-      whombat.licence.keys = lib.mkForce ../common/licence-keys.test.json;
       whombat.clients.channelKeys = lib.mkForce null;
       whombat.relayHost = lib.mkForce null;
       whombat.network.outboundTcpPorts = lib.mkForce [

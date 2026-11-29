@@ -22,6 +22,8 @@ import {
 import { useState } from 'react';
 import { Modal, ModalTitle } from '../../../components/Modal';
 import { SegmentedControl } from '../../../components/SegmentedControl';
+import { liveT } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import wc from '../HostFleet.module.css';
 import { Check, FormDialog, Section, SelectField, TextAreaField, TextField } from '../manage/fields';
 import { useManage } from '../manage/useManage';
@@ -41,11 +43,12 @@ export function IncusCreateDialog({
   serverId: string;
   onClose: () => void;
 }) {
+  const { t } = useWebI18n();
   const first = useIncusChoices(burrow, serverId);
   if (!first)
     return (
       <Modal open onOpenChange={(o) => !o && onClose()} width="lg">
-        <ModalTitle className={styles.dialogTitle}>New instance</ModalTitle>
+        <ModalTitle className={styles.dialogTitle}>{t('incus.newInstance')}</ModalTitle>
         <Skeleton height={320} />
       </Modal>
     );
@@ -63,6 +66,7 @@ function CreateForm({
   initial: NonNullable<ReturnType<typeof useIncusChoices>>;
   onClose: () => void;
 }) {
+  const { t } = useWebI18n();
   const [f, setF] = useState<IncusNewForm>(() => incusNewDefaults(initial));
   const [errors, setErrors] = useState<IncusNewErrors>({});
   const [typed, setTyped] = useState(false);
@@ -78,7 +82,7 @@ function CreateForm({
     setErrors((e) => (e[k] ? { ...e, [k]: undefined } : e));
   };
   const submit = async () => {
-    const errs = incusNewErrors(f);
+    const errs = incusNewErrors(f, currentLocale());
     setErrors(errs);
     if (hasErrors(errs)) return;
     setError(null);
@@ -87,7 +91,7 @@ function CreateForm({
       op: 'guest.create',
       params,
       name: params.name,
-      what: incusTaskWhat('guest.create', params.name),
+      what: incusTaskWhat('guest.create', params.name, currentLocale()),
     });
     if (out.ok) return onClose();
     const mapped: IncusNewErrors = {};
@@ -96,24 +100,24 @@ function CreateForm({
       if (field) mapped[field] = v;
     }
     setErrors(mapped);
-    setError(Object.keys(mapped).length ? 'Some fields need a look.' : out.message);
+    setError(Object.keys(mapped).length ? liveT('srv.someFieldsNeedALook') : out.message);
   };
   const projects = incusProjects(choices);
   return (
     <FormDialog
-      title="New instance"
-      description={`Made on ${serverId}. What you leave empty comes from its profiles.`}
-      action={busy ? 'Creating…' : 'Create instance'}
+      title={t('incus.newInstance')}
+      description={t('incus.madeOn', { server: serverId })}
+      action={busy ? t('incus.creating') : t('incus.createInstance')}
       busy={busy}
       error={error}
       onSubmit={() => void submit()}
       onClose={onClose}
       width="lg"
     >
-      <Section title="General">
+      <Section title={liveT('srv.general')}>
         <div className={styles.formRow}>
           <TextField
-            label="Name"
+            label={liveT('srv.name')}
             mono
             value={f.name}
             autoFocus
@@ -122,7 +126,7 @@ function CreateForm({
             onChange={(e) => set('name', e.target.value)}
           />
           <SelectField
-            label="Project"
+            label={liveT('srv.project')}
             options={projects.map((p) => ({ value: p, label: p }))}
             value={f.project}
             error={errors.project}
@@ -130,11 +134,11 @@ function CreateForm({
           />
         </div>
         <div className={styles.field}>
-          <span>Type</span>
+          <span>{liveT('srv.type')}</span>
           <SegmentedControl
             options={[
-              { value: 'container', label: 'Container' },
-              { value: 'vm', label: 'Virtual machine' },
+              { value: 'container', label: t('incus.container') },
+              { value: 'vm', label: t('incus.virtualMachine') },
             ]}
             value={f.type}
             onChange={(v) => {
@@ -147,22 +151,26 @@ function CreateForm({
                   : (next.find((o) => o.value === x.image)?.value ?? next[0]?.value ?? x.image),
               }));
             }}
-            label="Type"
+            label={liveT('srv.type')}
             variant="soft"
           />
           <small>
             {f.type === 'container'
-              ? 'Shares the server’s kernel: starts in a second and uses little memory.'
-              : 'Its own kernel and firmware: for other systems, or what needs its own kernel.'}
+              ? liveT('srv.sharesTheServersKernelStartsIn')
+              : liveT('srv.itsOwnKernelAndFirmwareFor')}
           </small>
         </div>
       </Section>
-      <Section title="Image">
+      <Section title={liveT('srv.image')}>
         <SelectField
-          label="Start from"
+          label={t('incus.startFrom')}
           options={[
             ...images.map((o) => ({ value: o.value, label: o.label, group: o.group })),
-            { value: TYPED, label: 'Another image…', group: 'From images.linuxcontainers.org' },
+            {
+              value: TYPED,
+              label: t('incus.anotherImage'),
+              group: liveT('srv.fromImagesLinuxcontainersOrg'),
+            },
           ]}
           value={typed ? TYPED : f.image}
           error={typed ? undefined : errors.image}
@@ -178,17 +186,17 @@ function CreateForm({
         />
         {typed ? (
           <TextField
-            label="Image"
+            label={liveT('srv.image')}
             mono
             value={f.image}
             error={errors.image}
-            hint="images:<name>, like images:opensuse/tumbleweed, or an alias on this server."
+            hint={liveT('srv.imagesNameLikeImagesOpensuseTumbleweed')}
             onChange={(e) => set('image', e.target.value)}
           />
         ) : null}
         {(choices.profiles ?? []).length ? (
           <div className={wc.wcChoice}>
-            <span>Profiles</span>
+            <span>{liveT('srv.profiles')}</span>
             <div className={wi.wiImages}>
               {(choices.profiles ?? []).map((p) => (
                 <Check
@@ -204,47 +212,51 @@ function CreateForm({
           </div>
         ) : null}
       </Section>
-      <Section title="Resources">
+      <Section title={liveT('srv.resources')}>
         <div className={styles.formRow} style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
           <TextField
-            label="CPUs"
+            label={liveT('srv.cpus')}
             inputMode="numeric"
             value={f.cpu}
-            placeholder="From the profiles"
+            placeholder={t('incus.fromProfiles')}
             error={errors.cpu}
             onChange={(e) => set('cpu', e.target.value)}
           />
           <TextField
-            label="Memory"
+            label={liveT('srv.memory')}
             value={f.memory}
-            placeholder="From the profiles"
+            placeholder={t('incus.fromProfiles')}
             error={errors.memory}
-            hint={f.memory.trim() && !errors.memory ? memoryWords(f.memory) : 'Like 2GiB or 512MiB.'}
+            hint={
+              f.memory.trim() && !errors.memory
+                ? memoryWords(f.memory, currentLocale())
+                : liveT('srv.like2GiBOr512MiB')
+            }
             onChange={(e) => set('memory', e.target.value)}
           />
           <TextField
-            label="Disk (GiB)"
+            label={liveT('srv.diskGiB')}
             inputMode="numeric"
             value={f.diskGb}
-            placeholder={f.type === 'vm' ? '10 (Incus’s)' : 'The pool’s'}
+            placeholder={f.type === 'vm' ? liveT('srv.10Incuss') : liveT('srv.thePools')}
             error={errors.diskGb}
             onChange={(e) => set('diskGb', e.target.value)}
           />
         </div>
         <div className={styles.formRow}>
           <SelectField
-            label="Storage pool"
+            label={t('incus.storagePool')}
             value={f.pool}
             error={errors.pool}
             options={choices.storages.map((s) => ({ value: s.id, label: s.id }))}
             onChange={(e) => set('pool', e.target.value)}
           />
           <SelectField
-            label="Network"
+            label={liveT('srv.network')}
             value={f.network}
             error={errors.network}
             options={[
-              { value: '', label: 'From the profiles' },
+              { value: '', label: t('incus.fromProfiles') },
               ...choices.bridges.map((b) => ({ value: b, label: b })),
             ]}
             onChange={(e) => set('network', e.target.value)}
@@ -252,20 +264,20 @@ function CreateForm({
         </div>
       </Section>
       {cloud ? (
-        <Section title="Cloud-init">
+        <Section title={liveT('srv.cloudInit2')}>
           <TextAreaField
-            label="User data"
+            label={t('incus.userData')}
             rows={6}
             value={f.cloudInit}
             placeholder={CLOUD_INIT_EXAMPLE}
             error={errors.cloudInit}
-            hint="Runs once at its first start: users, packages, files. Starts with #cloud-config."
+            hint={liveT('srv.runsOnceAtItsFirstStart')}
             style={{ fontFamily: 'var(--font-mono)', fontSize: 13 }}
             onChange={(e) => set('cloudInit', e.target.value)}
           />
         </Section>
       ) : null}
-      <Check label="Start it once it’s made" checked={f.start} onChange={(v) => set('start', v)} />
+      <Check label={t('create.startOnceMade')} checked={f.start} onChange={(v) => set('start', v)} />
     </FormDialog>
   );
 }

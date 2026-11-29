@@ -1,6 +1,6 @@
 # Full Proxmox support — consoles on the web (stream WD, 2026-10-17)
 
-Stream WD of the Proxmox build (Whombat `docs/implementation/proxmox/assignment.md` §3; PX-01 in Whombat
+Stream WD of the Proxmox build (Whombat `docs/archive/implementation/proxmox/assignment.md` §3; PX-01 in Whombat
 `docs/decisions/proxmox.md`): the console tools Rackoon's `features/console/` had and ONE-13's first port left out.
 Owned files: `apps/web/src/features/things/console/**`. SPICE stays out (ONE-13).
 

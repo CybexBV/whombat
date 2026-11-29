@@ -3,7 +3,7 @@
  * `pnpm db:reset && pnpm db:seed` loads "Burrow HQ" exactly as `Whombat Desktop.dc.html`/`Whombat
  * Mobile.dc.html` show it. Picked up automatically by `apps/server/src/seed/source.ts` (it looks for this
  * function first). Not typed against `@whombat/core`'s or the server's `SeedWorld` schema on purpose —
- * `packages/fixtures` must not depend on `apps/server` (see ARCHITECTURE.md's dependency direction); the
+ * `packages/fixtures` must not depend on `apps/server` (the packages never import the apps); the
  * loader validates the shape at parse time (`SeedWorld.parse()`).
  *
  * See `docs/decisions/seed-wiring.md` for every mapping decision referenced below (SW-01..SW-06).

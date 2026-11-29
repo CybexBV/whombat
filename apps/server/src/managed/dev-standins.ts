@@ -228,8 +228,6 @@ export function standInAnswer(
     case MANAGER_PATHS.clientsInstall:
     case MANAGER_PATHS.clientsRemove:
       return refused(503, 'unavailable', 'There are no AI client bundles in development.');
-    case MANAGER_PATHS.licenceRenew:
-      return { status: 200, body: { v: 1, renewed: false, error: 'unreachable' } };
     case MANAGER_PATHS.ticket:
       return refused(503, 'unavailable', 'There is no relay in development.');
     // No own address in development (own-address.md): no relay door, and a new label per reset would spend the

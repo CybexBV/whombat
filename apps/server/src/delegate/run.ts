@@ -32,6 +32,7 @@ import {
   pullRequests,
   t3Watches,
 } from '../db/schema/index';
+import { dbWrite } from '../db/writes';
 import { GitHubError } from '../github/adapter';
 import { githubRefused } from '../github/service';
 import { githubScope } from '../managed/providers/github-adapter';
@@ -105,13 +106,15 @@ async function uploadLink(
   const bases = councilWays(services, connection.baseUrl);
   if (!bases.length) return null;
   const token = randomBytes(32).toString('base64url');
-  await services.db
-    .update(delegationTasks)
-    .set({
-      uploadHash: hashToken(token),
-      uploadUntil: new Date(services.clock().getTime() + UPLOAD_HOURS * 3_600_000),
-    })
-    .where(eq(delegationTasks.id, taskId));
+  await dbWrite(services.db, (w) =>
+    w
+      .update(delegationTasks)
+      .set({
+        uploadHash: hashToken(token),
+        uploadUntil: new Date(services.clock().getTime() + UPLOAD_HOURS * 3_600_000),
+      })
+      .where(eq(delegationTasks.id, taskId)),
+  );
   return { bases, token };
 }
 
@@ -774,10 +777,12 @@ export async function stopTaskThreads(
 /** T3 Code answered the stop: bookkeeping, nobody's change. */
 async function stopsDone(services: Services, taskIds: readonly string[]): Promise<void> {
   if (!taskIds.length) return;
-  await services.db
-    .update(delegationTasks)
-    .set({ stopPending: false, stopTries: 0, stopNextAt: null })
-    .where(inArray(delegationTasks.id, [...taskIds]));
+  await dbWrite(services.db, (w) =>
+    w
+      .update(delegationTasks)
+      .set({ stopPending: false, stopTries: 0, stopNextAt: null })
+      .where(inArray(delegationTasks.id, [...taskIds])),
+  );
 }
 
 const STOP_RETRY_MS = 15_000;
@@ -785,10 +790,16 @@ const STOP_RETRY_MAX_MS = 15 * 60_000;
 
 async function stopLater(services: Services, taskId: string, tries: number): Promise<void> {
   const wait = Math.min(STOP_RETRY_MS * 2 ** Math.min(tries, 10), STOP_RETRY_MAX_MS);
-  await services.db
-    .update(delegationTasks)
-    .set({ stopPending: true, stopTries: tries + 1, stopNextAt: new Date(services.clock().getTime() + wait) })
-    .where(eq(delegationTasks.id, taskId));
+  await dbWrite(services.db, (w) =>
+    w
+      .update(delegationTasks)
+      .set({
+        stopPending: true,
+        stopTries: tries + 1,
+        stopNextAt: new Date(services.clock().getTime() + wait),
+      })
+      .where(eq(delegationTasks.id, taskId)),
+  );
 }
 
 /** Threads still to be stopped: tried again on every pass, the ones never tried again first. */

@@ -1,14 +1,10 @@
 import { useAgentSetup, useRecheckAgentSetup } from '@whombat/client/react';
-import {
-  type AgentSetupStatus,
-  agentsCanReply,
-  PROVIDER_LABELS,
-  type ProviderSetup,
-} from '@whombat/core/domain';
-import { ENGINE_PROBLEM_COPY, formatAgo, providerStateLabel } from '@whombat/core/text';
+import { type AgentSetupStatus, agentsCanReply, type ProviderSetup } from '@whombat/core/domain';
+import { formatAgo, providerStateLabel } from '@whombat/core/text';
 import type { ReactNode } from 'react';
 import { Button } from '../../components/Button';
 import { type DotTone, StatusDot } from '../../components/StatusDot';
+import { ENGINE_PROBLEM_COPY, PROVIDER_LABELS } from '../../i18n/clientWords';
 import { useWebI18n } from '../../i18n/provider';
 import { GitHubNotice } from '../github/GitHubNotice';
 import styles from './AiProviderPanel.module.css';
@@ -81,6 +77,7 @@ export function engineProblemText(status: Pick<AgentSetupStatus, 'runner' | 'her
  * ready, the contracts' words for that under it (AP-5040).
  */
 export function RunnerRow({ status }: { status: AgentSetupStatus }) {
+  const { t } = useWebI18n();
   const engine = engineProblemText(status);
   return (
     <div
@@ -91,17 +88,17 @@ export function RunnerRow({ status }: { status: AgentSetupStatus }) {
         <StatusDot
           tone={status.runner.connected ? (engine ? 'warn' : 'ok') : 'bad'}
           size={8}
-          label={status.runner.connected ? 'Running' : 'Not running'}
+          label={status.runner.connected ? t('srv.running') : t('srv.notRunning')}
         />
         <span className={styles.main}>
-          <span className={styles.name}>Agent runner</span>
+          <span className={styles.name}>{t('agent.runner')}</span>
           <span className={styles.meta}>
-            {status.runner.connected ? 'Running on this machine' : 'Not running'}
+            {status.runner.connected ? t('agent.runnerRunning') : t('srv.notRunning')}
           </span>
         </span>
       </div>
       {!status.runner.connected ? (
-        <GitHubNotice text="Your agent replies through Whombat’s runner, which isn’t running right now. Restarting your Whombat starts it again." />
+        <GitHubNotice text={t('agent.runnerOff')} />
       ) : engine ? (
         <GitHubNotice text={engine} />
       ) : null}
@@ -111,15 +108,16 @@ export function RunnerRow({ status }: { status: AgentSetupStatus }) {
 
 /** Under the card: when the host was last checked, and “Check again” after you fixed something. */
 export function ReadinessFooter({ burrow, status }: { burrow: string; status: AgentSetupStatus }) {
+  const { t, tag } = useWebI18n();
   const recheck = useRecheckAgentSetup(burrow);
   const checking = recheck.isPending || status.recheckPending;
   return (
     <div className={styles.footer}>
       <span className={styles.meta}>
         {checking
-          ? 'Checking Claude Code and ChatGPT…'
+          ? t('agent.checkingClients')
           : status.checkedAt
-            ? `Checked ${formatAgo(status.checkedAt, new Date(), 'UTC')}`
+            ? t('connections.checked', { ago: formatAgo(status.checkedAt, new Date(), 'UTC', tag) })
             : null}
       </span>
       <Button
@@ -128,7 +126,7 @@ export function ReadinessFooter({ burrow, status }: { burrow: string; status: Ag
         onClick={() => recheck.mutate()}
         disabled={checking || !status.runner.connected}
       >
-        Check again
+        {t('common.checkAgain')}
       </Button>
     </div>
   );

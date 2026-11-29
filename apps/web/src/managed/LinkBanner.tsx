@@ -8,7 +8,6 @@
  */
 import {
   type HostTailscaleOutput,
-  TAILSCALE_TEXT,
   tailscaleAnswer,
   tailscaleApi,
   tailscaleErrorText,
@@ -22,6 +21,7 @@ import { useAppServices } from '../app/providers';
 import styles from '../app/shell/ShellLayout.module.css';
 import { Button, ButtonLink } from '../components/Button';
 import { StatusDot } from '../components/StatusDot';
+import { TAILSCALE_TEXT } from '../i18n/clientWords';
 import { useWebI18n } from '../i18n/provider';
 
 const REACH_POLL_MS = 10 * 60_000;

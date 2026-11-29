@@ -40,6 +40,8 @@ import { ArrowDown, ArrowUp } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { Icon } from '../../../components/Icon';
 import { SegmentedControl } from '../../../components/SegmentedControl';
+import { liveT } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { type EditCtx, EditDialog } from '../guest/EditDialog';
 import { KeyErrors } from '../guest/editParts';
 import wa from '../guest/GuestEdit.module.css';
@@ -67,17 +69,13 @@ export function LvMemoryDialog({ ctx, onClose }: LvDialogProps) {
   const mem0 = currentValue(cfg, 'memory_mb') ?? '1024';
   const [mem, setMem] = useState(mem0);
   const [max, setMax] = useState(currentValue(cfg, 'memory_max_mb') ?? mem0);
-  const m = checkNumber(mem, { min: 128 });
-  const x = checkNumber(max, { min: m.n ?? 128, optional: true });
+  const m = checkNumber(mem, { min: 128 }, currentLocale());
+  const x = checkNumber(max, { min: m.n ?? 128, optional: true }, currentLocale());
   return (
     <EditDialog
       ctx={ctx}
-      title={`Memory of ${nameOf(ctx)}`}
-      description={
-        cfg.running
-          ? `${nameOf(ctx)} runs: it grows or shrinks at once up to its maximum; a new maximum waits for its next start.`
-          : undefined
-      }
+      title={liveT('srv.memoryOfName', { name: nameOf(ctx) })}
+      description={cfg.running ? liveT('srv.nameRunsItGrowsOrShrinks', { name: nameOf(ctx) }) : undefined}
       draft={
         m.error || x.error
           ? null
@@ -88,7 +86,7 @@ export function LvMemoryDialog({ ctx, onClose }: LvDialogProps) {
       {(errors) => (
         <div className={styles.formRow}>
           <TextField
-            label="Memory (MiB)"
+            label={liveT('srv.memoryMiB')}
             inputMode="numeric"
             value={mem}
             autoFocus
@@ -97,12 +95,12 @@ export function LvMemoryDialog({ ctx, onClose }: LvDialogProps) {
             onChange={(e) => setMem(e.target.value)}
           />
           <TextField
-            label="At most (MiB)"
+            label={liveT('srv.atMostMiB')}
             inputMode="numeric"
             value={max}
             placeholder={mem}
             error={x.error ?? errors.memory_max_mb}
-            hint={x.n ? mibText(x.n) : 'Empty: the same as its memory.'}
+            hint={x.n ? mibText(x.n) : liveT('srv.emptyTheSameAsItsMemory')}
             onChange={(e) => setMax(e.target.value)}
           />
         </div>
@@ -112,6 +110,7 @@ export function LvMemoryDialog({ ctx, onClose }: LvDialogProps) {
 }
 
 export function LvCpuDialog({ ctx, onClose }: LvDialogProps) {
+  const { t } = useWebI18n();
   const cfg = ctx.config;
   const n0 = currentValue(cfg, 'vcpus') ?? '1';
   const mode0 = currentValue(cfg, 'cpu_mode') ?? 'host-passthrough';
@@ -119,8 +118,8 @@ export function LvCpuDialog({ ctx, onClose }: LvDialogProps) {
   const [max, setMax] = useState(currentValue(cfg, 'vcpus_max') ?? n0);
   const [mode, setMode] = useState(mode0.startsWith('custom:') ? 'custom' : mode0);
   const [model, setModel] = useState(mode0.startsWith('custom:') ? mode0.slice(7) : '');
-  const c = checkNumber(n, { min: 1, max: 512 });
-  const x = checkNumber(max, { min: c.n ?? 1, max: 512, optional: true });
+  const c = checkNumber(n, { min: 1, max: 512 }, currentLocale());
+  const x = checkNumber(max, { min: c.n ?? 1, max: 512, optional: true }, currentLocale());
   const modelBad = mode === 'custom' && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(model.trim());
   const options = CPU_MODES.some((o) => o.value === mode)
     ? CPU_MODES
@@ -128,7 +127,7 @@ export function LvCpuDialog({ ctx, onClose }: LvDialogProps) {
   return (
     <EditDialog
       ctx={ctx}
-      title={`Processors of ${nameOf(ctx)}`}
+      title={liveT('srv.processorsOfName', { name: nameOf(ctx) })}
       draft={
         c.error || x.error || modelBad
           ? null
@@ -144,7 +143,7 @@ export function LvCpuDialog({ ctx, onClose }: LvDialogProps) {
         <>
           <div className={styles.formRow}>
             <TextField
-              label="vCPUs"
+              label={liveT('srv.vcpus')}
               inputMode="numeric"
               value={n}
               autoFocus
@@ -152,12 +151,12 @@ export function LvCpuDialog({ ctx, onClose }: LvDialogProps) {
               onChange={(e) => setN(e.target.value)}
             />
             <TextField
-              label="At most"
+              label={t('lv.atMost')}
               inputMode="numeric"
               value={max}
               placeholder={n}
               error={x.error ?? errors.vcpus_max}
-              hint="A running VM can get more vCPUs up to this."
+              hint={liveT('srv.aRunningVMCanGetMore')}
               onChange={(e) => setMax(e.target.value)}
             />
           </div>
@@ -166,20 +165,16 @@ export function LvCpuDialog({ ctx, onClose }: LvDialogProps) {
             options={options}
             value={mode}
             error={errors.cpu_mode}
-            hint={
-              mode === 'host-passthrough'
-                ? 'The VM sees this server’s own CPU: fastest, but it can only move to the same kind of CPU.'
-                : undefined
-            }
+            hint={mode === 'host-passthrough' ? liveT('srv.theVMSeesThisServersOwn') : undefined}
             onChange={(e) => setMode(e.target.value)}
           />
           {mode === 'custom' ? (
             <TextField
-              label="CPU model"
+              label={t('lv.cpuModel')}
               mono
               value={model}
               placeholder="Skylake-Client-v4"
-              error={modelBad && model ? 'A model name QEMU knows, like EPYC-v4.' : null}
+              error={modelBad && model ? liveT('srv.aModelNameQEMUKnowsLike') : null}
               onChange={(e) => setModel(e.target.value)}
             />
           ) : null}
@@ -192,18 +187,19 @@ export function LvCpuDialog({ ctx, onClose }: LvDialogProps) {
 /* Disks ---------------------------------------------------------------------------------------------- */
 
 const free = (s: HostChoices['storages'][number]) =>
-  s.availBytes != null ? ` · ${formatBytesBinary(s.availBytes)} free` : '';
+  s.availBytes != null ? liveT('srv.sizeFree', { size: formatBytesBinary(s.availBytes) }) : '';
 
 /** Where new disks go: the pools, or Unraid's VM folder. */
-export function storageOptions(choices: HostChoices | undefined, none = 'Nowhere to put it') {
+export function storageOptions(choices: HostChoices | undefined, none = liveT('srv.nowhereToPutIt')) {
   const list = choices?.storages ?? [];
-  if (!choices) return [{ value: '', label: 'Loading…' }];
+  if (!choices) return [{ value: '', label: liveT('srv.loading') }];
   return list.length
-    ? list.map((s) => ({ value: s.id, label: `${storageWord(s.id)}${free(s)}` }))
+    ? list.map((s) => ({ value: s.id, label: `${storageWord(s.id, currentLocale())}${free(s)}` }))
     : [{ value: '', label: none }];
 }
 
 export function LvAddDiskDialog({ ctx, choices, onClose }: LvDialogProps) {
+  const { t } = useWebI18n();
   const cfg = ctx.config;
   const key = lvFreeKey(cfg, 'disk');
   const [mode, setMode] = useState<'new' | 'existing'>('new');
@@ -226,9 +222,9 @@ export function LvAddDiskDialog({ ctx, choices, onClose }: LvDialogProps) {
       : null,
   );
   const unused = libvirtVolumes(list.data).filter((v) => !v.usedBy.length && !isIsoName(v.name));
-  const s = checkNumber(size, { min: 1, max: 65_536 });
+  const s = checkNumber(size, { min: 1, max: 65_536 }, currentLocale());
   const source = pool === 'path' ? path.trim() : volume || unused[0]?.volid || '';
-  const pathBad = mode === 'existing' ? lvPathError(source) : null;
+  const pathBad = mode === 'existing' ? lvPathError(source, currentLocale()) : null;
   const draft =
     mode === 'new'
       ? s.error || !where
@@ -240,11 +236,11 @@ export function LvAddDiskDialog({ ctx, choices, onClose }: LvDialogProps) {
   return (
     <EditDialog
       ctx={ctx}
-      title={`Add a disk to ${nameOf(ctx)}`}
+      title={liveT('srv.addADiskToName', { name: nameOf(ctx) })}
       description={
         cfg.running
-          ? `It’s attached when ${nameOf(ctx)} next starts.`
-          : `It becomes ${key} of ${nameOf(ctx)}.`
+          ? liveT('srv.itsAttachedWhenNameNextStarts', { name: nameOf(ctx) })
+          : liveT('srv.itBecomesKeyOfName', { key, name: nameOf(ctx) })
       }
       draft={draft}
       onClose={onClose}
@@ -254,26 +250,26 @@ export function LvAddDiskDialog({ ctx, choices, onClose }: LvDialogProps) {
         <>
           <SegmentedControl
             options={[
-              { value: 'new', label: 'A new disk' },
-              { value: 'existing', label: 'One that exists' },
+              { value: 'new', label: t('lv.aNewDisk') },
+              { value: 'existing', label: t('lv.oneThatExists') },
             ]}
             value={mode}
             onChange={setMode}
-            label="Disk"
+            label={liveT('srv.disk')}
             variant="soft"
           />
           {mode === 'new' ? (
             <>
               <div className={styles.formRow}>
                 <SelectField
-                  label="On"
+                  label={liveT('srv.on')}
                   options={storageOptions(choices)}
                   value={where}
                   disabled={!choices?.storages.length}
                   onChange={(e) => setStorage(e.target.value)}
                 />
                 <TextField
-                  label="Size (GiB)"
+                  label={liveT('srv.sizeGiB')}
                   inputMode="numeric"
                   value={size}
                   error={s.error}
@@ -282,16 +278,16 @@ export function LvAddDiskDialog({ ctx, choices, onClose }: LvDialogProps) {
               </div>
               <div className={styles.formRow}>
                 <SelectField
-                  label="Bus"
+                  label={liveT('srv.bus')}
                   options={LV_DISK_BUSES}
                   value={bus}
                   onChange={(e) => setBus(e.target.value)}
                 />
                 <SelectField
-                  label="Format"
+                  label={liveT('srv.format')}
                   options={[
-                    { value: 'qcow2', label: 'qcow2 (snapshots, grows as it fills)' },
-                    { value: 'raw', label: 'raw (a little faster, no snapshots)' },
+                    { value: 'qcow2', label: liveT('srv.qcow2SnapshotsGrowsAsItFills') },
+                    { value: 'raw', label: liveT('srv.rawALittleFasterNoSnapshots') },
                   ]}
                   value={format}
                   onChange={(e) => setFormat(e.target.value)}
@@ -302,10 +298,10 @@ export function LvAddDiskDialog({ ctx, choices, onClose }: LvDialogProps) {
             <>
               <div className={styles.formRow}>
                 <SelectField
-                  label="From"
+                  label={liveT('srv.from')}
                   options={[
-                    ...pools.map((p) => ({ value: p.id, label: `The ${p.id} pool` })),
-                    { value: 'path', label: 'A file’s path' },
+                    ...pools.map((p) => ({ value: p.id, label: t('lv.thePool', { name: p.id }) })),
+                    { value: 'path', label: t('lv.aFilePath') },
                   ]}
                   value={pool}
                   onChange={(e) => {
@@ -315,7 +311,7 @@ export function LvAddDiskDialog({ ctx, choices, onClose }: LvDialogProps) {
                 />
                 {pool === 'path' ? (
                   <TextField
-                    label="Path"
+                    label={liveT('srv.path')}
                     mono
                     value={path}
                     placeholder="/mnt/user/domains/vm/vdisk2.img"
@@ -324,14 +320,21 @@ export function LvAddDiskDialog({ ctx, choices, onClose }: LvDialogProps) {
                   />
                 ) : (
                   <SelectField
-                    label="Volume"
+                    label={liveT('srv.volume')}
                     options={
                       unused.length
                         ? unused.map((v) => ({
                             value: v.volid,
                             label: `${v.name}${v.sizeBytes != null ? ` · ${formatBytesBinary(v.sizeBytes)}` : ''}`,
                           }))
-                        : [{ value: '', label: list.isLoading ? 'Loading…' : 'No unused volumes there' }]
+                        : [
+                            {
+                              value: '',
+                              label: list.isLoading
+                                ? liveT('srv.loading')
+                                : liveT('srv.noUnusedVolumesThere'),
+                            },
+                          ]
                     }
                     value={source}
                     disabled={!unused.length}
@@ -340,7 +343,7 @@ export function LvAddDiskDialog({ ctx, choices, onClose }: LvDialogProps) {
                 )}
               </div>
               <SelectField
-                label="Bus"
+                label={liveT('srv.bus')}
                 options={LV_DISK_BUSES}
                 value={bus}
                 onChange={(e) => setBus(e.target.value)}
@@ -361,8 +364,10 @@ export function isoOptions(choices: HostChoices | undefined, current = '') {
   const isos = libvirtIsos(choices?.isos);
   const known = !current || isos.some((i) => i.volid === current);
   return [
-    { value: '', label: 'No disc' },
-    ...(known ? [] : [{ value: current, label: current.split('/').pop() ?? current, group: 'Now' }]),
+    { value: '', label: liveT('hardware.noDisc') },
+    ...(known
+      ? []
+      : [{ value: current, label: current.split('/').pop() ?? current, group: liveT('srv.now') }]),
     ...isos.map((i) => ({ value: i.volid, label: i.name, group: i.place })),
   ];
 }
@@ -378,12 +383,16 @@ export function LvCdromDialog({ ctx, choices, k, onClose }: LvDialogProps & { k?
   return (
     <EditDialog
       ctx={ctx}
-      title={k ? `The disc in ${k} of ${nameOf(ctx)}` : `Add a CD/DVD drive to ${nameOf(ctx)}`}
+      title={
+        k
+          ? liveT('srv.theDiscInKOfName', { k, name: nameOf(ctx) })
+          : liveT('srv.addACDDVDDriveTo', { name: nameOf(ctx) })
+      }
       description={
         k
-          ? 'A disc goes in or out at once, even while it runs.'
+          ? liveT('srv.aDiscGoesInOrOut')
           : cfg.running
-            ? `The drive is there when ${nameOf(ctx)} next starts.`
+            ? liveT('srv.theDriveIsThereWhenName', { name: nameOf(ctx) })
             : undefined
       }
       draft={draftOf({ [key]: k ? withLvCdrom(cur, source) : newLvCdrom(source, bus) })}
@@ -392,21 +401,17 @@ export function LvCdromDialog({ ctx, choices, k, onClose }: LvDialogProps & { k?
       {(errors) => (
         <>
           <SelectField
-            label="Disc"
+            label={liveT('srv.disc')}
             options={isoOptions(choices, source)}
             value={source}
             autoFocus
             error={errors[key]}
-            hint={
-              choices && !isos.length
-                ? 'No ISO images on this server yet: download one on Storage.'
-                : undefined
-            }
+            hint={choices && !isos.length ? liveT('srv.noISOImagesOnThisServer2') : undefined}
             onChange={(e) => setSource(e.target.value)}
           />
           {k ? null : (
             <SelectField
-              label="Bus"
+              label={liveT('srv.bus')}
               options={[
                 { value: 'sata', label: 'SATA' },
                 { value: 'scsi', label: 'SCSI' },
@@ -427,8 +432,8 @@ export function LvEjectDialog({ ctx, k, onClose }: LvDialogProps & { k: string }
   return (
     <EditDialog
       ctx={ctx}
-      title={`Take the disc out of ${k}?`}
-      description={`${nameOf(ctx)} sees an empty drive at once.`}
+      title={liveT('srv.takeTheDiscOutOfK', { k })}
+      description={liveT('srv.seesEmptyDrive', { name: nameOf(ctx) })}
       draft={draftOf({ [k]: withLvCdrom(cur, '') })}
       onClose={onClose}
     />
@@ -438,6 +443,7 @@ export function LvEjectDialog({ ctx, k, onClose }: LvDialogProps & { k: string }
 /* Network cards -------------------------------------------------------------------------------------- */
 
 export function LvNicDialog({ ctx, choices, k, onClose }: LvDialogProps & { k?: string }) {
+  const { t } = useWebI18n();
   const cfg = ctx.config;
   const key = k ?? lvFreeKey(cfg, 'net');
   const cur = k ? currentValue(cfg, k) : undefined;
@@ -446,14 +452,21 @@ export function LvNicDialog({ ctx, choices, k, onClose }: LvDialogProps & { k?: 
   const [n, setN] = useState(() => (k ? was : newLvNic(first)));
   const link = n.link || first;
   const nic = { ...n, link };
-  const macBad = lvMacError(n.mac);
+  const macBad = lvMacError(n.mac, currentLocale());
   return (
     <EditDialog
       ctx={ctx}
-      title={k ? `Network device ${k} of ${nameOf(ctx)}` : `Add a network device to ${nameOf(ctx)}`}
+      title={
+        k
+          ? liveT('srv.networkDeviceKOfName', { k, name: nameOf(ctx) })
+          : liveT('srv.addANetworkDeviceToName', { name: nameOf(ctx) })
+      }
       description={
         cfg.running && (!k || n.model !== was.model || link !== was.link)
-          ? `${k ? 'A new network or model' : 'The card'} takes effect when ${nameOf(ctx)} next starts; the cable goes in or out at once.`
+          ? liveT('srv.valueTakesEffectWhenNameNext', {
+              value: k ? liveT('srv.aNewNetworkOrModel') : liveT('srv.theCard'),
+              name: nameOf(ctx),
+            })
           : undefined
       }
       draft={macBad || !link ? null : draftOf({ [key]: k ? writeLvNic(cur, nic, was) : newLvNicValue(nic) })}
@@ -464,37 +477,37 @@ export function LvNicDialog({ ctx, choices, k, onClose }: LvDialogProps & { k?: 
         <>
           <div className={styles.formRow}>
             <SelectField
-              label="Connects to"
+              label={t('lv.connectsTo')}
               options={lvLinkOptions(choices, k ? was.link : '')}
               value={link}
               autoFocus
               error={errors[key]}
               hint={
                 link.startsWith('bridge:')
-                  ? 'It joins the host’s network directly and gets an address from your router.'
+                  ? liveT('srv.itJoinsTheHostsNetworkDirectly')
                   : link.startsWith('network:')
-                    ? 'libvirt’s network: libvirt hands out its addresses.'
+                    ? liveT('srv.libvirtsNetworkLibvirtHandsOutIts')
                     : undefined
               }
               onChange={(e) => setN({ ...n, link: e.target.value })}
             />
             <SelectField
-              label="Model"
+              label={liveT('srv.model')}
               options={LV_NIC_MODELS}
               value={n.model}
               onChange={(e) => setN({ ...n, model: e.target.value })}
             />
           </div>
           <TextField
-            label="MAC address"
+            label={t('incus.macAddress')}
             mono
             value={n.mac}
-            placeholder={k ? '' : 'A new one'}
+            placeholder={k ? '' : liveT('srv.aNewOne')}
             error={macBad}
             onChange={(e) => setN({ ...n, mac: e.target.value })}
           />
           <Check
-            label={muted('Cable plugged in', 'unplugged, the VM keeps the card but has no network')}
+            label={muted(liveT('srv.cablePluggedIn'), liveT('srv.unpluggedTheVMKeepsTheCard'))}
             checked={n.up}
             onChange={(up) => setN({ ...n, up })}
           />
@@ -511,11 +524,11 @@ export function LvLinkDialog({ ctx, k, onClose }: LvDialogProps & { k: string })
   return (
     <EditDialog
       ctx={ctx}
-      title={was.up ? `Unplug ${k}’s cable?` : `Plug ${k}’s cable in?`}
+      title={was.up ? liveT('srv.unplugKSCable', { k }) : liveT('srv.plugKSCableIn', { k })}
       description={
         was.up
-          ? `${nameOf(ctx)} keeps the network card but loses that connection at once, until you plug it in again.`
-          : `${nameOf(ctx)} gets that connection back at once.`
+          ? liveT('srv.keepsNicLosesConnection', { name: nameOf(ctx) })
+          : liveT('srv.getsConnectionBack', { name: nameOf(ctx) })
       }
       draft={draftOf({ [k]: writeLvNic(cur, { ...was, up: !was.up }, was) })}
       onClose={onClose}
@@ -526,6 +539,7 @@ export function LvLinkDialog({ ctx, k, onClose }: LvDialogProps & { k: string })
 /* Boot order ----------------------------------------------------------------------------------------- */
 
 export function LvBootDialog({ ctx, onClose }: LvDialogProps) {
+  const { t } = useWebI18n();
   const cur = currentValue(ctx.config, 'boot');
   const on0 = lvBootOrder(cur);
   const [list, setList] = useState(() => [
@@ -543,8 +557,8 @@ export function LvBootDialog({ ctx, onClose }: LvDialogProps) {
   return (
     <EditDialog
       ctx={ctx}
-      title={`Boot order of ${nameOf(ctx)}`}
-      description="It tries the ticked devices from the top."
+      title={liveT('srv.bootOrderOfName', { name: nameOf(ctx) })}
+      description={t('hardware.bootOrderBody')}
       draft={
         !order.length ? null : order.join(',') === on0.join(',') ? {} : draftOf({ boot: order.join(',') })
       }
@@ -552,7 +566,7 @@ export function LvBootDialog({ ctx, onClose }: LvDialogProps) {
     >
       {(errors) => (
         <>
-          <ol className={styles.review} aria-label="Boot devices">
+          <ol className={styles.review} aria-label={t('hardware.bootDevices')}>
             {list.map((x, i) => (
               <li key={x.key} className={wa.waBoot}>
                 <Check
@@ -563,7 +577,7 @@ export function LvBootDialog({ ctx, onClose }: LvDialogProps) {
                 <button
                   type="button"
                   className={styles.iconBtn}
-                  aria-label={`Move ${label(x.key)} up`}
+                  aria-label={liveT('srv.moveLabelUp', { label: label(x.key) })}
                   disabled={i === 0}
                   onClick={() => move(i, -1)}
                 >
@@ -572,7 +586,7 @@ export function LvBootDialog({ ctx, onClose }: LvDialogProps) {
                 <button
                   type="button"
                   className={styles.iconBtn}
-                  aria-label={`Move ${label(x.key)} down`}
+                  aria-label={liveT('srv.moveLabelDown', { label: label(x.key) })}
                   disabled={i === list.length - 1}
                   onClick={() => move(i, 1)}
                 >
@@ -581,7 +595,7 @@ export function LvBootDialog({ ctx, onClose }: LvDialogProps) {
               </li>
             ))}
           </ol>
-          {!order.length ? <p className={styles.error}>Tick at least one.</p> : null}
+          {!order.length ? <p className={styles.error}>{t('lv.tickOne')}</p> : null}
           <KeyErrors errors={errors} keys={['boot']} />
         </>
       )}

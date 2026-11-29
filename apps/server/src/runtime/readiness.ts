@@ -1,6 +1,6 @@
 /**
  * Whether a person's turn with the agent could run on a provider now (chat-runtime.md CR-04): what Chat's popover greys
- * and `chats.setThreadRuntime` refuses. Ready means: the licence hasn't lapsed, a runner is connected, one of them has
+ * and `chats.setThreadRuntime` refuses. Ready means: a runner is connected, one of them has
  * the provider ready, and on a managed appliance the sign-in the turn runs on is there; for `local` (the model on the
  * person's network, hermes-engine.md HE-32), that the burrow has one.
  */
@@ -14,7 +14,7 @@ import type { PrincipalRow } from '../read/principals';
 import type { Services } from '../services';
 
 /** Why a turn couldn't run now. */
-export type ReadyCode = 'no_runner' | 'provider_not_ready' | 'signin' | 'licence' | 'no_local_model';
+export type ReadyCode = 'no_runner' | 'provider_not_ready' | 'signin' | 'no_local_model';
 export type Readiness = { ok: true } | { ok: false; code: ReadyCode };
 
 const no = (code: ReadyCode): Readiness => ({ ok: false, code });
@@ -39,7 +39,6 @@ async function readinessOn(
   provider: AgentProvider,
   options: { personal: boolean; person?: Pick<PrincipalRow, 'accountId'> | null },
 ): Promise<Readiness> {
-  if (services.licence.lapsed) return no('licence');
   const runners = services.runtime.connectedRunners();
   if (runners.length === 0) return no('no_runner');
   if (!runners.some((r) => r.providers.includes(provider))) return no('provider_not_ready');

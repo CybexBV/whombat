@@ -24,8 +24,8 @@ this folder.
   `pnpm --dir harness contracts:verify` checks the vendored contracts against their checksums.
 - Nix with flakes: `scripts/ci/nix-eval.sh` evaluates the configuration checks, `scripts/ci/nix-checks.sh` builds them;
   the images (`release/build`) and the VM tests (`vm-tests/`) build whole systems. They are heavy: run them on a
-  machine meant for it. The migration test (`update-migration`) needs an earlier release to update from
-  (`vm-tests/common/migration-baseline.nix`): the repository names none, so it runs only where one is given.
+  machine meant for it. The migration test (`update-migration`) updates a box from the public release
+  `vm-tests/common/migration-baseline.json` names (its build fetches that commit from GitHub).
 - A failing test runs once more before it counts as failing. Never skip or weaken a test to make it pass.
 
 ## Rules

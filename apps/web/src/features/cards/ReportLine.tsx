@@ -1,6 +1,7 @@
 import type { ReportLine as ReportLineText } from '@whombat/client';
 import { type ReactNode, useId } from 'react';
 import { cx } from '../../components/cx';
+import { liveT } from '../../i18n/live';
 import styles from './Card.module.css';
 import report from './ReportLine.module.css';
 import lineStyles from './RunLine.module.css';
@@ -62,7 +63,7 @@ export function ReportLine({ line, id, expanded = false, onToggle, children }: R
             aria-controls={expanded ? regionId : undefined}
             onClick={onToggle}
           >
-            {expanded ? 'Hide details' : 'Details'}
+            {expanded ? liveT('cards.hideDetails') : liveT('srv.details')}
           </button>
         )}
       </div>

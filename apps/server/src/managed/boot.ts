@@ -197,7 +197,7 @@ export async function startManaged(
       services.log.warn({ err: String(err) }, 'the claim record could not be read');
     }
   }
-  // A backup restored onto a new box takes this box's device id before the licence loads. The earlier box's reports to
+  // A backup restored onto a new box takes this box's device id before the runtime starts. The earlier box's reports to
   // the Whombat Team stay with it: control knows them by its device id. Until they are dropped here the new id isn't
   // taken, so the next start tries again.
   if (claimRecord) {

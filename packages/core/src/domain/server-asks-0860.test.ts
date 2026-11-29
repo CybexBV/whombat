@@ -3,13 +3,8 @@ import { deployApproval, mara, NOW, names, TZ } from '../__fixtures__/world.js';
 import { actionCopy, approvalAnswer, approvalView } from '../approvals/index.js';
 import { Approval, type ConnectionCallAction } from './approval.js';
 import { catalogEntry, SERVERS_TOOLS } from './connections-catalog.js';
-import {
-  HOST_ASKS_FIRST_DEFAULT,
-  HOST_ASKS_FIRST_WORDS,
-  HostServerSettings,
-  HostServerSettingsPatch,
-  serverAsksApply,
-} from './hosts.js';
+import { HOST_ASKS_FIRST_DEFAULT, HOST_ASKS_FIRST_WORDS, serverAsksApply } from './hosts.js';
+import { HostServerSettings, HostServerSettingsPatch } from './hosts-settings.js';
 
 const BANJO = 'prn_banjo';
 const PERSON = { id: mara.id, kind: 'person' as const };

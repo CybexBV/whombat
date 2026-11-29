@@ -11,6 +11,8 @@ import { api } from '@whombat/core/contracts';
 import { useCallback, useEffect, useRef } from 'react';
 import { useNavigateHref } from '../../../app/routing/navigation';
 import { useToast } from '../../../components/Toast';
+import { liveT } from '../../../i18n/live';
+import { currentLocale } from '../../../i18n/provider';
 import { TaskDialog } from './TaskDialog';
 import {
   settleTask,
@@ -55,14 +57,14 @@ export function HostTasks() {
       const text =
         outcome.result === 'ok' && t.finished
           ? t.finished
-          : taskOutcomeText(t.what, outcome.result, outcome.message);
+          : taskOutcomeText(t.what, outcome.result, outcome.message, currentLocale());
       toast.show(
         text,
         outcome.result === 'ok'
           ? undefined
           : {
               duration: 10_000,
-              action: { label: 'Show log', onAction: () => showTask(trackedTask(taskId) ?? t) },
+              action: { label: liveT('things.showLog'), onAction: () => showTask(trackedTask(taskId) ?? t) },
             },
       );
     },

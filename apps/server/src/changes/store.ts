@@ -9,6 +9,7 @@ import { CHANGES_KEEP_DAYS, newId, parseThingId, type ThingChangeBy } from '@who
 import { and, desc, eq, gte, inArray, isNull, lt, lte } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { changeBaselines, changes, type ThingChangeRow, thingChanges } from '../db/schema/index';
+import { dbWrite } from '../db/writes';
 import { homeAudience, publishHomeChanged } from '../home/notify';
 import type { Services } from '../services';
 import { type ChangeDraft, MERGE_MS, mergeFacts } from './diff';
@@ -178,9 +179,11 @@ export async function changesSince(
 
 /** Changes older than 90 days go; returns how many. Run inside the pipeline's transaction (`transactAccount`). */
 export async function pruneChanges(db: Db | Tx, now: Date): Promise<number> {
-  const gone = await db
-    .delete(thingChanges)
-    .where(lt(thingChanges.seenAt, new Date(now.getTime() - CHANGES_KEEP_DAYS * DAY)))
-    .returning({ id: thingChanges.id });
+  const gone = await dbWrite(db, (w) =>
+    w
+      .delete(thingChanges)
+      .where(lt(thingChanges.seenAt, new Date(now.getTime() - CHANGES_KEEP_DAYS * DAY)))
+      .returning({ id: thingChanges.id }),
+  );
   return gone.length;
 }

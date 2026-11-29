@@ -7,7 +7,7 @@ computer for the agent, so I would like to remove it entirely.” Whombat is not
 compatibility (hermes-engine.md HE-27).
 
 Decided, not built. The inventory of what goes, by repository and file:
-`docs/implementation/one-person/inventory.md` (2026-10-25), for John's green light. Research behind OP-04: `~/.cache/wb-tmp/research/2026-10-25-no-computer/notes.md`.
+`docs/archive/implementation/one-person/inventory.md` (2026-10-25), for John's green light. Research behind OP-04: `~/.cache/wb-tmp/research/2026-10-25-no-computer/notes.md`.
 
 | # | Decision | Why |
 |---|---|---|
@@ -56,7 +56,7 @@ Decided, not built. The inventory of what goes, by repository and file:
 ### S2 privacy
 
 Server side of whom a turn is for, privacy between people, rooms, approvals, spend, backups, desk, skills, the
-computer's server side and the agent's services (stream S2, `docs/implementation/one-person/assignment.md`).
+computer's server side and the agent's services (stream S2, `docs/archive/implementation/one-person/assignment.md`).
 
 #### The person, outsiders' turns, the computer's server side, the agent's services (OP-S40…OP-S49)
 

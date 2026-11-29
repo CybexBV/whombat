@@ -16,6 +16,7 @@ import { api } from '@whombat/core/contracts';
 import type { HostConsoleProtocol, HostConsoleSession } from '@whombat/core/domain';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useOptionalAppServices } from '../../../app/providers';
+import { liveT } from '../../../i18n/live';
 import { currentLocale } from '../../../i18n/provider';
 import { ConsoleTransport } from './transport';
 
@@ -84,7 +85,7 @@ export function useConsoleSession({
         if (r.status !== 'ok') {
           setPhase({
             kind: 'ended',
-            message: r.status === 'pending_approval' ? 'That needs an approval first.' : r.message,
+            message: r.status === 'pending_approval' ? liveT('srv.thatNeedsAnApprovalFirst') : r.message,
           });
           return;
         }
@@ -103,7 +104,7 @@ export function useConsoleSession({
             ? {
                 socket: () => {
                   const socket = viaSession.openConsole({ burrow, sessionId: s.sessionId, token: s.token });
-                  if (!socket) throw new Error('This Whombat can’t open consoles from here yet.');
+                  if (!socket) throw new Error(liveT('srv.thisWhombatCantOpenConsolesFrom'));
                   return socket;
                 },
               }
@@ -122,9 +123,9 @@ export function useConsoleSession({
             kind: 'ended',
             ended: info.reason === 'ended',
             message:
-              consoleCloseText(info.reason) ||
+              consoleCloseText(info.reason, currentLocale()) ||
               info.error?.message ||
-              (info.wasConnected ? 'The console closed.' : 'The console couldn’t connect.'),
+              (info.wasConnected ? liveT('srv.consoleClosed') : liveT('srv.consoleCouldntConnect')),
           });
         });
         setPhase({ kind: 'connecting', transport: tr, session: s });

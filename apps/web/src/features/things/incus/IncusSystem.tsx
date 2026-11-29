@@ -13,8 +13,6 @@ import {
   incusDoneText,
   incusOperationText,
   incusWarnings,
-  plural,
-  TASK_STATUS_WORDS,
   taskCancellable,
   taskSeconds,
   taskStatusTone,
@@ -22,7 +20,9 @@ import {
 import { useHostManageRead } from '@whombat/client/hosts/react';
 import type { HostServerDetail, HostTask } from '@whombat/core/domain';
 import { cx } from '../../../components/cx';
-import { currentLocale } from '../../../i18n/provider';
+import { TASK_STATUS_WORDS } from '../../../i18n/clientWords';
+import { liveT } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { useManage } from '../manage/useManage';
 import { Card, ErrorLine, StateCell } from '../parts';
 import styles from '../Things.module.css';
@@ -43,6 +43,7 @@ export function IncusSystem({
   detail: HostServerDetail;
   timeZone?: string;
 }) {
+  const { t, tp } = useWebI18n();
   const inc = incusDetail(detail);
   const opsOn = detail.server.remoteControl.manage === true;
   if (!inc) return null;
@@ -52,7 +53,10 @@ export function IncusSystem({
   return (
     <>
       {warnings.length ? (
-        <Card title="Incus warnings" meta={plural(warnings.length, 'warning')}>
+        <Card
+          title={t('incus.warnings')}
+          meta={tp('incus.warningCount', warnings.length, { n: warnings.length })}
+        >
           <div className={styles.rows}>
             {warnings.map((w) => (
               <div key={`${w.type}:${w.message}:${w.project ?? ''}`} className={styles.row}>
@@ -76,22 +80,29 @@ export function IncusSystem({
           </div>
         </Card>
       ) : null}
-      <Card title="Incus" meta={`${inc.version} · ${inc.clustered ? 'in a cluster' : 'one server'}`}>
+      <Card
+        title="Incus"
+        meta={`${inc.version} · ${inc.clustered ? liveT('srv.inACluster') : liveT('srv.oneServer')}`}
+      >
         <div className={styles.facts2}>
-          <Fact label="Instances" value={`${running} of ${instances}`} note="running" />
-          <Fact label="Pools" value={String(inc.pools.length)} />
-          <Fact label="Images" value={String(inc.images.length)} />
-          <Fact label="Profiles" value={String(inc.profiles.length)} />
+          <Fact
+            label={liveT('srv.instances')}
+            value={liveT('srv.nOfTotal', { n: running, total: instances })}
+            note={liveT('srv.runningLower')}
+          />
+          <Fact label={liveT('srv.pools')} value={String(inc.pools.length)} />
+          <Fact label={liveT('srv.images')} value={String(inc.images.length)} />
+          <Fact label={liveT('srv.profiles')} value={String(inc.profiles.length)} />
         </div>
         <table className={styles.table}>
           <thead>
             <tr>
               <th scope="col" className={styles.cellMain}>
-                Project
+                {liveT('srv.project')}
               </th>
-              <th scope="col">Instances</th>
+              <th scope="col">{liveT('srv.instances')}</th>
               <th scope="col" className={styles.dropXs}>
-                Running
+                {liveT('srv.running')}
               </th>
             </tr>
           </thead>
@@ -108,7 +119,7 @@ export function IncusSystem({
             ))}
           </tbody>
         </table>
-        <p className={styles.cardNote}>Projects are changed with the incus command.</p>
+        <p className={styles.cardNote}>{t('incus.projectsByCommand')}</p>
       </Card>
       {opsOn ? <Operations burrow={burrow} serverId={serverId} detail={detail} timeZone={timeZone} /> : null}
     </>
@@ -155,7 +166,7 @@ function Operations({
       taskId: t.id,
       platform: 'incus',
       op: '',
-      what: incusOperationText(t),
+      what: incusOperationText(t, currentLocale()),
       ...(t.guestId ? { guestId: t.guestId } : {}),
     });
   const cancel = (t: HostTask) =>
@@ -163,15 +174,15 @@ function Operations({
       {
         op: 'task.stop',
         params: { task: t.id, platform: 'incus' },
-        name: incusOperationText(t),
-        done: incusDoneText('task.stop', ''),
+        name: incusOperationText(t, currentLocale()),
+        done: incusDoneText('task.stop', '', currentLocale()),
       },
       { inline: false },
     );
   // Nothing ran: no card (AP-1752).
   if (!q.error && !items.length) return null;
   return (
-    <Card title="Operations" meta="Running, and the last 48 hours">
+    <Card title={liveT('srv.operations')} meta={liveT('srv.runningAndTheLast48Hours')}>
       {q.error ? (
         <ErrorLine error={q.error} onRetry={() => void q.refetch()} />
       ) : (
@@ -179,19 +190,19 @@ function Operations({
           <thead>
             <tr>
               <th scope="col" className={styles.cellMain}>
-                Operation
+                {liveT('srv.operation')}
               </th>
               <th scope="col">
-                <span className={styles.narrowSr}>Result</span>
+                <span className={styles.narrowSr}>{liveT('srv.result')}</span>
               </th>
               <th scope="col" className={styles.dropS}>
-                Started
+                {liveT('srv.started')}
               </th>
               <th scope="col" className={styles.dropM}>
-                Took
+                {liveT('srv.took')}
               </th>
               <th scope="col">
-                <span className={styles.srOnly}>Actions</span>
+                <span className={styles.srOnly}>{liveT('srv.actions')}</span>
               </th>
             </tr>
           </thead>
@@ -205,7 +216,7 @@ function Operations({
                     style={{ fontFamily: 'var(--font-sans)' }}
                     onClick={() => open(t)}
                   >
-                    {incusOperationText(t)}
+                    {incusOperationText(t, currentLocale())}
                   </button>
                   {t.status === 'error' && t.message ? <span className={wi.wiSub}>{t.message}</span> : null}
                 </td>
@@ -229,7 +240,8 @@ function Operations({
                       disabled={busy}
                       onClick={() => cancel(t)}
                     >
-                      Cancel <span className={styles.srOnly}>{incusOperationText(t)}</span>
+                      {liveT('srv.cancel')}{' '}
+                      <span className={styles.srOnly}>{incusOperationText(t, currentLocale())}</span>
                     </button>
                   ) : null}
                 </td>

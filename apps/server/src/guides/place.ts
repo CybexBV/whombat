@@ -20,7 +20,7 @@ import type { ApplyContext, BurrowRow } from '../commit/types';
 import { googleAppStatus } from '../connectors/app';
 import { connectionOfAccount } from '../connectors/lookup';
 import { googleSetupFacts } from '../connectors/setup';
-import type { Db } from '../db/client';
+import type { Db, Tx } from '../db/client';
 import { accounts, assistantStates, messages } from '../db/schema/index';
 import { postMessage } from '../domain/messages';
 import { personalDmId } from '../domain/personal-dm';
@@ -87,7 +87,7 @@ export async function recentPlaces(
 
 /** Inserts or updates the person's assistant state (inside the caller's transaction). */
 export async function upsertAssistantState(
-  tx: Db,
+  tx: Tx,
   place: Pick<PersonalPlace, 'burrow' | 'person' | 'accountId'>,
   set: Partial<Omit<typeof assistantStates.$inferInsert, 'burrowId' | 'personId' | 'accountId'>>,
 ): Promise<void> {

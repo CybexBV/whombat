@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import { ApiError, IMAP_COPY, InvalidRequestError, imapAvailable, mailAccountLine } from '@whombat/client';
+import { ApiError, InvalidRequestError, imapAvailable, imapCopy, mailAccountLine } from '@whombat/client';
 import {
   useCatalogConnections,
   useCheckConnection,
@@ -28,7 +28,7 @@ import {
   GITHUB_THING_ID,
   type GoogleUserType,
   isAccountPageId,
-  NEW_CLIENT_NEEDS_SECRET_TEXT,
+  newClientNeedsSecretText,
   serviceLabel,
 } from '@whombat/core/domain';
 import { formatAgo } from '@whombat/core/text';
@@ -46,7 +46,9 @@ import { SectionLabel } from '../../components/SectionLabel';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { type DotTone, StatusDot } from '../../components/StatusDot';
 import { useToast } from '../../components/Toast';
-import { useWebI18n, type WebMessageKey } from '../../i18n/provider';
+import { liveT, liveTranslator } from '../../i18n/live';
+import { currentLocale, useWebI18n, type WebMessageKey } from '../../i18n/provider';
+import { useLocaleWords } from '../../i18n/words';
 import { AccountKeys } from '../connectors/AccountKeys';
 import {
   availableState,
@@ -421,12 +423,7 @@ function ConnectorPages({
       loading
     );
   if (query.error && !status) {
-    return (
-      <ErrorNote
-        message="Couldn’t load your connections. Try again in a moment."
-        onRetry={() => void query.refetch()}
-      />
-    );
+    return <ErrorNote message={liveT('connections.listFailed')} onRetry={() => void query.refetch()} />;
   }
   if (!status) return loading;
   if (open === 'imap')
@@ -548,6 +545,7 @@ function useCatalogOverview(burrow: string): CatalogOverview | undefined {
  * Whombat has Feedback).
  */
 function useConnectionEntries(burrow: string, status: ConnectorsStatus | undefined): ConnectionEntry[] {
+  const IMAP_COPY = useLocaleWords(imapCopy);
   const github = useGitHubStatus({ params: { burrow } });
   const repos = useRepos({ params: { burrow } });
   const feedback = useFeedbackIntegrations({ params: { burrow } }, { retry: false });
@@ -561,15 +559,15 @@ function useConnectionEntries(burrow: string, status: ConnectorsStatus | undefin
     connected: ghConnected
       ? {
           detail: gh?.login ? `@${gh.login}` : null,
-          meta: on === 1 ? '1 repository on' : `${on} repositories on`,
+          meta: liveTranslator().tp('connections.reposOn', on),
           ok: !gh?.error,
-          state: gh?.error ? 'Needs attention' : 'Connected',
+          state: gh?.error ? liveT('connections.needsAttention') : liveT('connections.connected'),
           thing: GITHUB_THING_ID,
         }
       : null,
     tile:
       gh?.mode === 'off'
-        ? { action: 'View', note: 'GitHub is turned off on this Whombat.' }
+        ? { action: 'View', note: liveT('connections.githubOff') }
         : gh
           ? { action: 'Connect', note: null }
           : { action: 'View', note: null },
@@ -592,16 +590,17 @@ function useConnectionEntries(burrow: string, status: ConnectorsStatus | undefin
             detail: conn.email,
             meta:
               p === 'imap'
-                ? mailAccountLine(conn)
+                ? mailAccountLine(conn, currentLocale())
                 : active
                   ? serviceList(conn.services, p)
                   : REAUTH_TEXT[conn.reauthReason ?? 'revoked'],
             ok: active,
             state: active
-              ? 'Connected'
+              ? liveT('connections.connected')
               : p === 'imap'
                 ? IMAP_COPY.needsPassword
-                : 'Needs you to sign in again',
+                : liveT('settings.google.signInAgain'),
+            signInAgain: !active && p !== 'imap',
             thing: `connection:${conn.id}`,
           }
         : null,
@@ -615,11 +614,16 @@ function useConnectionEntries(burrow: string, status: ConnectorsStatus | undefin
     connected:
       list.length > 0
         ? {
-            detail: list.length === 1 ? (list[0]?.integration.name ?? null) : `${list.length} integrations`,
+            detail:
+              list.length === 1
+                ? (list[0]?.integration.name ?? null)
+                : liveT('connections.integrations', { count: list.length }),
             plain: true,
             meta: reportsLine(list.reduce((n, { health }) => n + health.reportsLast24h, 0)),
             ok: list.every(({ health }) => health.warnings.length === 0),
-            state: list.some(({ health }) => health.warnings.length > 0) ? 'Needs attention' : 'On',
+            state: list.some(({ health }) => health.warnings.length > 0)
+              ? liveT('connections.needsAttention')
+              : liveT('srv.on'),
             thing: FEEDBACK_THING_ID,
           }
         : null,
@@ -886,7 +890,9 @@ function GoogleSetupSteps({ status }: { status: ConnectorsStatus }) {
         {audience === 'external' ? (
           <p className={c.stepText}>
             {tx('settings.google.externalText', {
+              // i18n-ignore: Google Cloud's own option and button names, as its console shows them
               external: <strong>External</strong>,
+              // i18n-ignore: Google Cloud's own button name
               publish: <strong>Publish app</strong>,
             })}
           </p>
@@ -931,7 +937,10 @@ function GoogleSetupSteps({ status }: { status: ConnectorsStatus }) {
 
       <Step n={4} title={t('settings.google.step4')} done={configured}>
         <p className={c.stepText}>
-          {tx('settings.google.step4Text', { type: <strong>Web application</strong> })}
+          {tx('settings.google.step4Text', {
+            // i18n-ignore: Google Cloud's own application type, as its console shows it
+            type: <strong>Web application</strong>,
+          })}
         </p>
         <dl className={c.copyList}>
           <CopyRow label={t('settings.google.redirectUri')} value={setup.redirectUri} />
@@ -1021,7 +1030,7 @@ function AppForm({ status, audience }: { status: ConnectorsStatus; audience: Goo
     }
     // The saved secret is the old client's (the server checks the whole id; the hint catches most).
     if (!key && app.clientIdHint && clientIdHint(id) !== app.clientIdHint) {
-      setError(NEW_CLIENT_NEEDS_SECRET_TEXT);
+      setError(newClientNeedsSecretText(currentLocale()));
       return;
     }
     setError(null);
@@ -1369,33 +1378,30 @@ function GoogleAccount({
                   setPicking(true);
                 }}
               >
-                Reconnect
+                {t('settings.google.reconnect')}
               </Button>
               <Button variant="ghost" size="sm" onClick={() => setConfirmDisconnect(true)}>
-                Disconnect
+                {t('settings.google.disconnectShort')}
               </Button>
             </span>
           )}
         </div>
         {!connectable && !picking && !confirmDisconnect && (
-          <p className={c.hint}>Set up Google above first.</p>
+          <p className={c.hint}>{t('settings.google.setUpFirst')}</p>
         )}
         {confirmDisconnect && (
           <div className={c.formActions}>
-            <span className={c.hint}>
-              Disconnect Google? Your assistant can’t use your mail, calendar and files until you connect
-              again.
-            </span>
+            <span className={c.hint}>{t('settings.google.disconnectConfirm')}</span>
             <Button
               variant="secondary"
               size="sm"
               onClick={() => void onDisconnect()}
               disabled={remove.isPending}
             >
-              Disconnect Google
+              {t('settings.google.disconnect')}
             </Button>
             <Button variant="ghost" size="sm" onClick={() => setConfirmDisconnect(false)}>
-              Cancel
+              {t('common.cancel')}
             </Button>
           </div>
         )}
@@ -1407,7 +1413,7 @@ function GoogleAccount({
               disabled={busy}
               locked={connection.services}
             />
-            <p className={c.hint}>Services you connected stay connected. Disconnect removes them all.</p>
+            <p className={c.hint}>{t('settings.google.servicesStay')}</p>
             <div className={c.formActions}>
               <Button
                 variant="primary"
@@ -1415,10 +1421,10 @@ function GoogleAccount({
                 disabled={busy || services.length === 0}
                 onClick={() => void connect(services)}
               >
-                Continue to Google
+                {t('settings.google.continue')}
               </Button>
               <Button variant="ghost" size="md" onClick={() => setPicking(false)}>
-                Cancel
+                {t('common.cancel')}
               </Button>
             </div>
           </>
@@ -1442,7 +1448,7 @@ function GoogleAccount({
                     <span className={c.checkState} aria-hidden="true">
                       ·
                     </span>
-                    <ExternalLink href={item.enableUrl}>Turn it on</ExternalLink>
+                    <ExternalLink href={item.enableUrl}>{t('settings.google.turnOn')}</ExternalLink>
                   </>
                 )}
               </li>
@@ -1454,10 +1460,12 @@ function GoogleAccount({
         <div className={c.footer}>
           <span className={c.meta}>
             {check.isPending
-              ? 'Checking each service with Google…'
+              ? liveT('connections.checkingGoogle')
               : connection.checkedAt
-                ? `Checked ${formatAgo(connection.checkedAt, new Date(), LOCAL_TZ)}`
-                : 'Not checked yet'}
+                ? liveT('connections.checked', {
+                    ago: formatAgo(connection.checkedAt, new Date(), LOCAL_TZ, currentLocale()),
+                  })
+                : liveT('connections.notChecked')}
           </span>
           <Button
             variant="secondary"
@@ -1465,7 +1473,7 @@ function GoogleAccount({
             disabled={check.isPending}
             onClick={() => check.mutate({ params: { connectionId: connection.id } })}
           >
-            Check again
+            {t('common.checkAgain')}
           </Button>
         </div>
       )}

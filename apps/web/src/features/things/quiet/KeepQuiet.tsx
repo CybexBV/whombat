@@ -7,7 +7,6 @@
  */
 import {
   type HoldView,
-  KEEP_QUIET_WORDS,
   type KeepQuietChoice,
   keepQuietBody,
   keepQuietOptions,
@@ -25,6 +24,9 @@ import { Icon } from '../../../components/Icon';
 import { Input } from '../../../components/Input';
 import { Modal, ModalTitle } from '../../../components/Modal';
 import { useToast } from '../../../components/Toast';
+import { KEEP_QUIET_WORDS } from '../../../i18n/clientWords';
+import { liveT } from '../../../i18n/live';
+import { useWebI18n } from '../../../i18n/provider';
 import { Field, OptionCards } from '../../connectors/CatalogParts';
 import { useBurrowContext, useNow } from '../../messaging/useRoom';
 import { AppLink } from '../parts';
@@ -48,7 +50,7 @@ export function useThingKeepQuiet(burrow: string, thing: string, name: string): 
     timeZone,
     note: (message, o) => {
       if (!message) return;
-      if (o?.undo) toast.show(message, { action: { label: 'Undo', onAction: o.undo } });
+      if (o?.undo) toast.show(message, { action: { label: liveT('srv.undo'), onAction: o.undo } });
       else toast.show(message, o?.failed ? { duration: FAILED_TOAST_MS } : undefined);
     },
   });
@@ -90,6 +92,7 @@ export function KeepQuietDialog({
   actions: KeepQuietActions;
   onClose: () => void;
 }) {
+  const { t } = useWebI18n();
   const ids = useId();
   const { timeZone } = useBurrowContext(burrow);
   const now = useNow(30_000);
@@ -132,11 +135,11 @@ export function KeepQuietDialog({
       >
         <OptionCards
           name={`${ids}-until`}
-          label="How long"
+          label={t('things.howLong')}
           options={options.map((o) => ({
             value: o.choice,
             label: o.label,
-            line: o.ends ? `Until ${o.ends}` : null,
+            line: o.ends ? liveT('srv.untilEnds', { ends: o.ends }) : null,
           }))}
           value={chosen}
           disabled={actions.busy}
@@ -151,7 +154,7 @@ export function KeepQuietDialog({
           <Field
             id={`${ids}-time`}
             label={KEEP_QUIET_WORDS.pickLabel}
-            help={`In your Whombat’s time zone, ${timeZone}.`}
+            help={liveT('srv.inYourWhombatsTimeZoneTimeZone', { timeZone })}
             problem={problem ?? undefined}
           >
             <Input
@@ -187,7 +190,7 @@ export function KeepQuietDialog({
         ) : null}
         <div className={things.dialogActions}>
           <Button variant="secondary" onClick={close} disabled={actions.busy}>
-            Cancel
+            {liveT('srv.cancel')}
           </Button>
           <Button
             type="submit"
@@ -221,7 +224,7 @@ export function HoldLine({
   return (
     <section
       className={cx(styles.hold, className)}
-      aria-label={view.kind === 'window' ? 'Kept quiet' : 'Why it isn’t answering'}
+      aria-label={view.kind === 'window' ? liveT('srv.keptQuiet') : liveT('srv.whyItIsntAnswering')}
       data-hold={view.kind}
     >
       <span className={styles.tile} aria-hidden="true">

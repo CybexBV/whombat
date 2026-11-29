@@ -26,7 +26,8 @@ import { Info } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
-import { currentLocale } from '../../../i18n/provider';
+import { liveT, liveTranslator } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import type { EditCtx } from '../guest/EditDialog';
 import { Figures, HintLine, History } from '../guest/GuestSummary';
 import { TextKeyDialog } from '../guest/OptionsTab';
@@ -66,6 +67,7 @@ export function LibvirtSummary({
   onBackup: (() => void) | null;
   onPending: () => void;
 }) {
+  const { t } = useWebI18n();
   const [, set] = useThingSearch();
   const [notes, setNotes] = useState(false);
   const on = g.state === 'running' || g.state === 'unhealthy';
@@ -75,13 +77,13 @@ export function LibvirtSummary({
   const v = cfg?.values ?? {};
 
   const facts: Fact[] = [];
-  if (g.image) facts.push({ id: 'image', k: 'System', v: g.image });
-  facts.push({ id: 'addresses', k: 'Addresses', v: g.addresses?.join(', ') || DASH });
+  if (g.image) facts.push({ id: 'image', k: liveT('srv.system'), v: g.image });
+  facts.push({ id: 'addresses', k: liveT('srv.addresses'), v: g.addresses?.join(', ') || DASH });
   const disks = (cfg?.disks ?? []).filter((d) => d.media !== 'cdrom').sort((a, b) => keyOrder(a.key, b.key));
   if (disks.length)
     facts.push({
       id: 'disks',
-      k: disks.length === 1 ? 'Disk' : 'Disks',
+      k: disks.length === 1 ? liveT('srv.disk') : liveT('srv.disks'),
       v: disks
         .map((d) => {
           const target = readLvDisk(v[d.key]).target || d.key;
@@ -97,34 +99,38 @@ export function LibvirtSummary({
     });
   const discs = keysOf(cfg, LV_CDROM_RE).filter((k) => lvCdromWords(v[k]) !== 'No disc');
   if (discs.length)
-    facts.push({ id: 'cdrom', k: 'In the drive', v: discs.map((k) => lvCdromWords(v[k])).join(', ') });
+    facts.push({
+      id: 'cdrom',
+      k: liveT('srv.inTheDrive'),
+      v: discs.map((k) => lvCdromWords(v[k])).join(', '),
+    });
   if (cfg)
     facts.push({
       id: 'firmware',
-      k: 'Firmware',
+      k: liveT('srv.firmware'),
       v: firmwareWords(v),
       sub: v.tpm ? tpmWords(v.tpm) : undefined,
     });
-  facts.push({ id: 'node', k: 'Runs on', v: g.node ?? g.serverId });
+  facts.push({ id: 'node', k: liveT('srv.runsOn2'), v: g.node ?? g.serverId });
   if (g.autostart != null || cfg)
     facts.push({
       id: 'autostart',
-      k: 'Starts with it',
-      v: (cfg ? v.autostart === '1' : g.autostart) ? 'Yes' : 'No',
+      k: liveT('srv.startsWithIt'),
+      v: (cfg ? v.autostart === '1' : g.autostart) ? liveT('srv.yes') : liveT('srv.no'),
     });
   if (g.lastBackup) {
     const ok = g.lastBackup.result === 'ok';
     facts.push({
       id: 'backup',
-      k: 'Last backup',
-      v: `${formatRelativeDay(Date.parse(g.lastBackup.at), now, timeZone, currentLocale())} · ${ok ? 'went fine' : g.lastBackup.result}`,
+      k: liveT('srv.lastBackup'),
+      v: `${formatRelativeDay(Date.parse(g.lastBackup.at), now, timeZone, currentLocale())} · ${ok ? liveT('srv.wentFine') : g.lastBackup.result}`,
       tone: ok ? 'ok' : 'bad',
     });
-  } else if (cfg) facts.push({ id: 'backup', k: 'Last backup', v: 'None yet' });
+  } else if (cfg) facts.push({ id: 'backup', k: liveT('srv.lastBackup'), v: liveT('srv.noneYet') });
   if (g.snapshots != null)
     facts.push({
       id: 'snapshots',
-      k: 'Snapshots',
+      k: liveT('srv.snapshots'),
       v: String(g.snapshots),
       sub: g.oldestSnapshot ? oldestText(Date.parse(g.oldestSnapshot), now) : undefined,
     });
@@ -132,17 +138,17 @@ export function LibvirtSummary({
   if (pending > 0)
     facts.push({
       id: 'pending',
-      k: 'Waiting for its next start',
+      k: liveT('srv.waitingForNextStart'),
       v: ctx ? (
         <button type="button" className={styles.cardLink} style={{ marginLeft: 0 }} onClick={onPending}>
-          {pending === 1 ? '1 change' : `${pending} changes`}
+          {liveTranslator().tp('srv.countChanges', pending)}
         </button>
       ) : pending === 1 ? (
         '1 change'
       ) : (
         `${pending} changes`
       ),
-      sub: 'They apply once it’s been shut down and started again.',
+      sub: liveT('srv.theyApplyAfterShutdown'),
       tone: 'warn',
     });
 
@@ -152,13 +158,13 @@ export function LibvirtSummary({
         <p className={wb.wbNote}>
           <Icon icon={Info} size={16} />
           <span>
-            Settings, backups and tasks aren’t here: {reason.replace(/\.$/, '')}.{' '}
+            {liveT('srv.notHereReason', { reason: reason.replace(/\.$/, '') })}{' '}
             <button
               type="button"
               className={styles.cardLink}
               onClick={() => set({ guest: undefined, gtab: undefined, tab: 'system' })}
             >
-              Agent settings
+              {t('guest.agentSettings')}
             </button>
           </span>
         </p>
@@ -169,12 +175,12 @@ export function LibvirtSummary({
           hint={{
             kind: h.kind,
             tone: h.severity === 'warning' ? 'warn' : 'mut',
-            title: `${g.name} has no backup or snapshot from the last 30 days`,
-            detail: 'If its disk breaks or an update goes wrong, there’s nothing to go back to.',
-            action: 'Back up now',
+            title: liveT('srv.noBackupOrSnapshot30d', { name: g.name }),
+            detail: liveT('srv.ifItsDiskBreaksOrAn'),
+            action: liveT('srv.backUpNow'),
             fix: 'backup_now',
           }}
-          action={onBackup ? 'Back up now' : null}
+          action={onBackup ? liveT('srv.backUpNow') : null}
           onFix={() => onBackup?.()}
         />
       ))}
@@ -182,7 +188,7 @@ export function LibvirtSummary({
       <Figures guest={g} on={on} />
       <History burrow={burrow} serverId={serverId} guest={g} timeZone={timeZone} />
       <div className={wb.wbSplit}>
-        <Card title="Details">
+        <Card title={liveT('srv.details')}>
           <div className={styles.rows}>
             {facts.map((f) => (
               <div key={f.id} id={`wq-fact-${f.id}`} className={cx(styles.row, wb.wbFact)}>
@@ -200,7 +206,7 @@ export function LibvirtSummary({
         </Card>
         {cfg ? (
           <Card
-            title="Notes"
+            title={liveT('srv.notes')}
             link={
               ctx && !g.self ? (
                 <button
@@ -209,8 +215,8 @@ export function LibvirtSummary({
                   style={{ marginLeft: 'auto' }}
                   onClick={() => setNotes(true)}
                 >
-                  {v.description ? 'Edit' : 'Add'}
-                  <span className={styles.srOnly}> notes</span>
+                  {v.description ? liveT('srv.edit') : liveT('srv.add')}
+                  <span className={styles.srOnly}> {liveT('srv.notes2')}</span>
                 </button>
               ) : undefined
             }
@@ -218,7 +224,7 @@ export function LibvirtSummary({
             {v.description ? (
               <p className={wb.wbNotes}>{v.description}</p>
             ) : (
-              <Empty>No notes yet. virt-manager and Unraid show them too.</Empty>
+              <Empty>{liveT('srv.noNotesYetVirtManagerAnd')}</Empty>
             )}
           </Card>
         ) : null}
@@ -227,9 +233,9 @@ export function LibvirtSummary({
         <TextKeyDialog
           ctx={ctx}
           k="description"
-          label="Notes"
+          label={liveT('srv.notes')}
           multiline
-          hint="Plain text; virt-manager and Unraid show it too."
+          hint={liveT('srv.plainTextVirtManagerAndUnraid')}
           onClose={() => setNotes(false)}
         />
       ) : null}
@@ -240,5 +246,7 @@ export function LibvirtSummary({
 /** “The oldest is 45 days old”. */
 function oldestText(at: number, now: number): string {
   const days = Math.floor((now - at) / 86_400_000);
-  return days < 1 ? 'The oldest is from today' : `The oldest is ${days === 1 ? 'a day' : `${days} days`} old`;
+  return days < 1
+    ? liveT('srv.theOldestIsFromToday')
+    : liveT('srv.theOldestIsValueOld', { value: days === 1 ? liveT('srv.aDay') : `${days} days` });
 }

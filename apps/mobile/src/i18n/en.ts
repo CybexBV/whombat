@@ -974,6 +974,7 @@ export const EN = {
   'chat.lastReply': 'Last reply {when}',
   'chat.lastReplyOn': 'Last reply on {date}',
   'demo.leave': 'Leave',
+  'demo.didntLoad': 'Your Whombat didn’t load.',
   'places.pick.servers': 'Pick a server to see it here.',
   'places.pick.connections': 'Pick a connection to see it here.',
 } as const;

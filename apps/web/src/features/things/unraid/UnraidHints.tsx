@@ -10,6 +10,8 @@ import type { HostHint, HostServerDetail } from '@whombat/core/domain';
 import { ExternalLink } from 'lucide-react';
 import { Button, ButtonLink } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
+import { liveT } from '../../../i18n/live';
+import { useWebI18n } from '../../../i18n/provider';
 import wc from '../HostFleet.module.css';
 import { Card, Dot } from '../parts';
 import { useThingSearch } from '../search';
@@ -36,6 +38,7 @@ export function UnraidHints({
   section?: 'array';
   onDialog: (d: UnraidDialog) => void;
 }) {
+  const { t, tp } = useWebI18n();
   const [, set] = useThingSearch();
   const access = useUnraidAccess(burrow, detail);
   const { run, busy } = useUnraidChange(burrow, detail.server.id);
@@ -68,7 +71,7 @@ export function UnraidHints({
     }
   };
   return (
-    <Card title="Worth a look" meta={hints.length === 1 ? '1 thing' : `${hints.length} things`}>
+    <Card title={t('unraid.worthALook')} meta={tp('unraid.thingCount', hints.length, { n: hints.length })}>
       <div>
         {hints.map((h: HostHint) => {
           const fixes = unraidHintFixes(h, ctx);
@@ -77,7 +80,7 @@ export function UnraidHints({
               <span style={{ paddingTop: 6 }}>
                 <Dot
                   tone={h.severity === 'warning' ? 'warn' : 'mut'}
-                  label={h.severity === 'warning' ? 'Warning' : 'Note'}
+                  label={h.severity === 'warning' ? liveT('srv.warning') : liveT('srv.note')}
                 />
               </span>
               <div className={wc.wcHintMain}>

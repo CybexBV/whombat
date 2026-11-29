@@ -18,6 +18,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 're
 import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { SidePane } from '../../components/SidePane';
+import { liveT } from '../../i18n/live';
 import { currentLocale } from '../../i18n/provider';
 import { CHAT_WORDS } from '../../i18n/shared';
 import { ThreadPane } from '../messaging/ThreadPane';
@@ -31,22 +32,22 @@ import thingStyles from './Things.module.css';
 export function askIntro(kind: ChatSubject['kind'], name: string, Name: string): string {
   const what =
     kind === 'server'
-      ? 'why it’s warm, what uses its memory, whether it can take another guest'
+      ? liveT('srv.askWhatServer')
       : kind === 'device'
-        ? 'what its readings mean, why one is off, what it may change'
-        : 'why something doesn’t work, what fills it up, whether it needs an update';
-  return `Ask anything about ${name}: ${what}. ${Name} asks before changing anything.`;
+        ? liveT('srv.askWhatDevice')
+        : liveT('srv.askWhatConnection');
+  return liveT('srv.askAnythingAbout', { name, what, Name });
 }
 
 /** The line under “Ask about pve-02”: “Neo sees this server’s sensors, guests and history”. */
 export function seesLine(kind: ChatSubject['kind'], Name: string): string {
   switch (kind) {
     case 'server':
-      return `${Name} sees this server’s sensors, guests and history`;
+      return liveT('srv.seesServer', { Name });
     case 'connection':
-      return `${Name} sees what this connection reads and what it may change`;
+      return liveT('srv.seesConnection', { Name });
     case 'device':
-      return `${Name} sees this device’s readings and what it may change`;
+      return liveT('srv.seesDevice', { Name });
   }
 }
 
@@ -110,7 +111,7 @@ function AskHead({
   return (
     <header className={styles.head}>
       <div className={styles.headText}>
-        <h2>Ask about {subject.name}</h2>
+        <h2>{liveT('srv.askAboutName', { name: subject.name })}</h2>
         <p>{seesLine(subject.kind, words.Name)}</p>
       </div>
       <div className={styles.headActions}>
@@ -125,7 +126,13 @@ function AskHead({
             <Icon icon={Plus} size={16} />
           </button>
         ) : null}
-        <button type="button" className={styles.icon} aria-label="Close" title="Close" onClick={onClose}>
+        <button
+          type="button"
+          className={styles.icon}
+          aria-label={liveT('srv.close')}
+          title={liveT('srv.close')}
+          onClick={onClose}
+        >
           <Icon icon={X} size={16} />
         </button>
       </div>
@@ -158,7 +165,7 @@ function ThreadAskPane({ burrow, subject, chatId, onChat, onClose, draft }: AskP
   return (
     <SidePane
       width="thread"
-      aria-label={`Ask about ${subject.name}`}
+      aria-label={liveT('srv.askAboutName', { name: subject.name })}
       takeFocus={false}
       className={styles.pane}
     >
@@ -240,7 +247,7 @@ function NewChat({
     try {
       const r = await start.mutateAsync({ params: { burrow }, body: { text: t, subject } });
       if (r.status !== 'ok') {
-        setError(r.status === 'pending_approval' ? 'That needs an approval first.' : r.message);
+        setError(r.status === 'pending_approval' ? liveT('srv.thatNeedsAnApprovalFirst') : r.message);
         return;
       }
       void qc.invalidateQueries({ queryKey: queryKeys.scope('chats.list') });
@@ -276,8 +283,8 @@ function NewChat({
             className={styles.input}
             value={text}
             rows={1}
-            placeholder={`Ask about ${subject.name}…`}
-            aria-label={`Ask about ${subject.name}`}
+            placeholder={liveT('srv.askAboutNameDots', { name: subject.name })}
+            aria-label={liveT('srv.askAboutName', { name: subject.name })}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -294,7 +301,7 @@ function NewChat({
               <button
                 type="submit"
                 className={styles.send}
-                aria-label="Send"
+                aria-label={liveT('srv.send')}
                 disabled={!text.trim() || start.isPending}
               >
                 <Icon icon={ArrowUp} size={15} />

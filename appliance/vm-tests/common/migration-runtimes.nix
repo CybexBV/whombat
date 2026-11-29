@@ -1,12 +1,13 @@
 # Real runtime bundles for the migration tests (update-migration, restore-drill; NX-103, NX-115, NX-116):
 #
 #   old              the baseline's Whombat (./migration-baseline.nix: a Git address, a commit and its pnpm store's
-#                    hash, or none). The maintainers' is candidate 0.268.0, the bridge, schema 77 (0076_trackers): the
-#                    release that has the pin's floors (IN-763). 0076_trackers is incompatible (readers and writers
+#                    hash, or none): the tree's is whombat-20261127.3, schema 118. The oldest it could be is candidate
+#                    0.268.0, the bridge, schema 77 (0076_trackers): the first release that has the pin's floors
+#                    in this chain. 0076_trackers is incompatible (readers and writers
 #                    77), so no older release reads or writes the pin's schema, and from one (schema 62, IN-753) every
 #                    update rightly waits for a checkpoint. Its version is set to 0.0.1-<short commit> so the tests
-#                    don't depend on how commit hashes sort. Only update-migration builds it; without a baseline
-#                    that test isn't among the checks (../default.nix).
+#                    don't depend on how commit hashes sort. Only update-migration builds it; with an empty baseline
+#                    file that test isn't among the checks (../default.nix).
 #   new              this tree's runtime; its schema check reports target floors (MD-12).
 #   bad              its own store path over the new bundle's entries, published under a version it doesn't report:
 #                    it migrates like `new`, activates and fails verification.
@@ -44,6 +45,8 @@ let
     in
     ((lib.importJSON (d + "/compat.json")).schemaBase or 0)
     + lib.length (lib.importJSON (d + "/meta/_journal.json")).entries;
+  # The oldest schemas whose binaries still read and write the newest schema of `src`, as schema numbers.
+  floorsOf = import ./migration-floors.nix;
   # The release to update from; only `old` and `oldSchema` ask for it.
   baseline =
     let
@@ -136,4 +139,6 @@ rec {
   schema = schemaOf runtime.passthru.tree;
   # The old runtime's schema.
   oldSchema = schemaOf oldBase.passthru.tree;
+  # The pin's floors: at most the old runtime's schema, or every update from it would wait for a checkpoint.
+  floors = floorsOf runtime.passthru.tree;
 }

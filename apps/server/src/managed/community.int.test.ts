@@ -1,6 +1,6 @@
 /**
  * The community edition's start, end to end (hermes-engine.md HE-58…HE-61, HE-64; HE-S200…HE-S239): a runtime booted as
- * an unclaimed community box (`startManaged` with `WHOMBAT_EDITION=community`: no relay, no licence, its own page on a
+ * an unclaimed community box (`startManaged` with `WHOMBAT_EDITION=community`: no relay, its own page on a
  * stand-in network card), the person's client on the direct connection that claims it with the letters on its console,
  * a device link the person's second device enrols with, Tailscale on with the person's own login server (the fake
  * manager), the person's mail server stored and tested (a fake SMTP server),
@@ -259,7 +259,7 @@ const signedEvents = async (type: string) =>
 let owner: { me: Identity; device: Device; accountId: string; endpointId: string };
 
 describe('a community box from its first start', () => {
-  it('starts unclaimed, without the relay or a licence, its letters and page on the console', async () => {
+  it('starts unclaimed, without the relay, its letters and page on the console', async () => {
     expect(manager.tickets).toBe(0);
     expect(boot.endpoint.status().relay).not.toBe('connected');
     const identity = DirectIdentity.parse(JSON.parse((await get('/v1/direct')).body));
@@ -267,7 +267,6 @@ describe('a community box from its first start', () => {
     const shown = readConsole();
     expect(shown).toMatchObject({ state: 'claimable', url: `http://${LAN}:${port}/` });
     expect(letters()).toMatch(/^[A-Z]{4}$/);
-    expect(await boot.runtime.licence.view()).toBeNull();
   });
 
   it('is claimed on its own page with the code: a wrong one rotates the letters, the right one makes the person', async () => {
@@ -484,7 +483,6 @@ describe('a community box from its first start', () => {
       output: { policy: { nativePush: { available: false }, feedbackIntake: { available: false } } },
     });
     expect(JSON.stringify((status.output as { policy: unknown }).policy)).not.toMatch(/cloud|relay|billing/i);
-    expect(manager.renewals).toBe(0);
     expect(manager.tickets).toBe(0);
   });
 

@@ -149,7 +149,6 @@ async function main(): Promise<void> {
     WHOMBAT_ADMIN_SOCKET: adminSock,
     WHOMBAT_MANAGER_SOCKET: managerSock,
     WHOMBAT_CONTENT_KEY_FILE: await ensureDevIdentity(join(work, 'home')),
-    WHOMBAT_LICENCE_KEYS_FILE: join(serverDir, 'src/managed/__fixtures__/licence-keys.json'),
     WHOMBAT_CREDENTIALS_ROOT: credentials,
     RUNNER_TOKEN: token,
   };

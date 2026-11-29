@@ -351,7 +351,7 @@ export interface ChangeInput {
 
 /** Whoever writes a change: a command's `ApplyContext`, any `TxSession`, or a transaction with the key custody. */
 export interface ChangeWriter {
-  tx: Tx | Db;
+  tx: Tx;
   services: { custody: KeyCustody };
 }
 

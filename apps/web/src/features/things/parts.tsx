@@ -10,6 +10,7 @@ import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Modal, ModalTitle } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
+import { liveT } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import styles from './Things.module.css';
 
@@ -134,7 +135,7 @@ export function Empty({ children }: { children: ReactNode }) {
 }
 
 export function ErrorLine({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   if (!error) return null;
   return (
     <div className={styles.empty} role="alert">
@@ -143,7 +144,7 @@ export function ErrorLine({ error, onRetry }: { error: unknown; onRetry?: () => 
         <>
           {' '}
           <button type="button" className={styles.cardLink} onClick={onRetry}>
-            Try again
+            {t('common.tryAgain')}
           </button>
         </>
       ) : null}
@@ -191,7 +192,7 @@ export function ConfirmDialog({
       ) : null}
       <div className={styles.dialogActions}>
         <Button variant="secondary" onClick={onClose} disabled={busy}>
-          Cancel
+          {liveT('srv.cancel')}
         </Button>
         <Button
           variant="primary"

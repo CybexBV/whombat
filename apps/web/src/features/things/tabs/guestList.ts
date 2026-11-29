@@ -4,8 +4,9 @@
  * it; the line under a name (“VM 5911”, “CT 129 · Stopped”, or a change waiting for a restart); memory as “8.1 of 8 GB”
  * with its share, amber from 90 %. Pure, so it is unit-tested.
  */
-import { DASH, formatPct1, formatUptimeShort, GUEST_STATE_WORDS, guestNote } from '@whombat/client/hosts';
+import { DASH, formatPct1, formatUptimeShort, guestNote } from '@whombat/client/hosts';
 import type { HostGuest } from '@whombat/core/domain';
+import { GUEST_STATE_WORDS } from '../../../i18n/clientWords';
 import { currentLocale } from '../../../i18n/provider';
 
 const NBSP = '\u00a0';
@@ -76,7 +77,7 @@ export function guestKindShort(g: Pick<HostGuest, 'platform' | 'kind' | 'vmid'>)
 
 /** The line under a name: a change waiting (amber), else the kind, an Incus project and a stopped or paused state. */
 export function guestSubline(g: HostGuest): { text: string; note: boolean } {
-  const note = guestNote(g);
+  const note = guestNote(g, currentLocale());
   if ('text' in note) return { text: note.text.charAt(0).toUpperCase() + note.text.slice(1), note: true };
   const parts = [guestKindShort(g)];
   if (g.platform === 'incus' && g.project && g.project !== 'default') parts.push(g.project);

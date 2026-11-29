@@ -1,7 +1,6 @@
 import {
   canSendNote,
   customerReads,
-  FEATURE_CARD_TEXT,
   FEATURE_NOTE_MAX,
   type FeatureForm,
   featureRequestLabel,
@@ -19,6 +18,7 @@ import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { FEATURE_CARD_TEXT } from '../../i18n/clientWords';
 import { useLocaleWords } from '../../i18n/words';
 import cardStyles from './Card.module.css';
 import styles from './FeatureRequestCard.module.css';

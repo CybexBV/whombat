@@ -11,7 +11,6 @@ import {
   handleTheseView,
   itemWhen,
   keepHereQuestion,
-  LIMIT_WORDS,
   noticeGroups,
   noticeLink,
   quietLineText,
@@ -47,6 +46,8 @@ import type { ContextMenuItem } from '../../../app/shell/ContextMenu';
 import { Button } from '../../../components/Button';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
+import { LIMIT_WORDS } from '../../../i18n/clientWords';
+import { liveT } from '../../../i18n/live';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { useLocaleWords, useOverviewWords } from '../../../i18n/words';
 import { DoneList } from '../../home/DoneList';
@@ -143,8 +144,8 @@ const NO_CHARTS: Readonly<Record<string, ChartPanel[]>> = {};
 
 /** “the last 24 hours”. */
 export function rangeWords(range: HostSeriesRange): string {
-  const HOST_RANGE_WORDS = hostRangeWords(currentLocale());
-  return HOST_RANGE_WORDS[range].replace(/^L/, 'the l');
+  const words = hostRangeWords(currentLocale())[range];
+  return liveT('srv.theRange', { range: words.charAt(0).toLowerCase() + words.slice(1) });
 }
 
 export function Panel({
@@ -352,6 +353,7 @@ function KpisPanel({
   ctx: DashboardContext;
   charts: Readonly<Record<string, ChartPanel[]>>;
 }) {
+  const { t } = useWebI18n();
   const OVERVIEW_WORDS = useOverviewWords();
   const over = rangeWords(ctx.range);
   const [search, set] = useThingSearch();
@@ -373,7 +375,7 @@ function KpisPanel({
     if (key) document.getElementById(figureId(key))?.focus();
   };
   return (
-    <section className={things.card} aria-label="At a glance">
+    <section className={things.card} aria-label={t('things.atAGlance')}>
       <div
         className={cx(styles.figs, panel.items.length === 4 && styles.figsFour)}
         style={{ '--figs': panel.items.length } as CSSProperties}
@@ -540,8 +542,18 @@ function Figure({
 export const NOTICES_SHOWN = 5;
 
 const NOTICE_TONES: Record<ThingPageNotice['tone'], { icon: string; words: string }> = {
-  bad: { icon: styles.wiBad as string, words: 'Problem: ' },
-  warn: { icon: styles.wiWarn as string, words: 'Needs a look: ' },
+  bad: {
+    icon: styles.wiBad as string,
+    get words() {
+      return liveT('srv.problem');
+    },
+  },
+  warn: {
+    icon: styles.wiWarn as string,
+    get words() {
+      return liveT('srv.needsALook');
+    },
+  },
   info: { icon: styles.wiInfo as string, words: '' },
 };
 
@@ -622,12 +634,12 @@ function NoticesPanel({ panel, ctx }: { panel: PanelOf<'notices'>; ctx: Dashboar
       link={askHead(panel, ctx)}
     >
       {!groups.asking.length ? (
-        <p className={styles.quiet}>{panel.empty || 'Nothing needs a look.'}</p>
+        <p className={styles.quiet}>{panel.empty || liveT('srv.nothingNeedsALook')}</p>
       ) : null}
       {shown.map(line)}
       {more > 0 ? (
         <button type="button" className={styles.more} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-          {open ? 'Show fewer' : `Show ${more} more`}
+          {open ? liveT('srv.showFewer') : liveT('srv.showMoreMore', { more })}
         </button>
       ) : null}
       {all?.label ? (
@@ -656,7 +668,7 @@ function NoticesPanel({ panel, ctx }: { panel: PanelOf<'notices'>; ctx: Dashboar
           aria-expanded={unfolded}
           onClick={() => setUnfolded((o) => !o)}
         >
-          {unfolded ? 'Show fewer' : groups.foldLabel}
+          {unfolded ? liveT('srv.showFewer') : groups.foldLabel}
         </button>
       ) : null}
     </Card>
@@ -769,7 +781,7 @@ function TablePanel({ panel, ctx }: { panel: PanelOf<'table'>; ctx: DashboardCon
                   scope="col"
                   className={cx(dropClass(i, panel.columns, buttons), sparks[i] && styles.sparkCol)}
                 >
-                  {c.label || <span className={things.srOnly}>{buttons[i] ? 'Open' : c.key}</span>}
+                  {c.label || <span className={things.srOnly}>{buttons[i] ? liveT('srv.open') : c.key}</span>}
                 </th>
               ))}
             </tr>
@@ -961,10 +973,18 @@ const ITEM_DOTS: Record<NonNullable<ThingPageItem['tone']>, 'ok' | 'warn' | 'bad
 };
 
 const ITEM_WORDS: Record<NonNullable<ThingPageItem['tone']>, string> = {
-  ok: 'Fine',
-  warn: 'Needs a look',
-  bad: 'Problem',
-  info: 'Note',
+  get ok() {
+    return liveT('srv.fine');
+  },
+  get warn() {
+    return liveT('srv.needsALook2');
+  },
+  get bad() {
+    return liveT('srv.problem2');
+  },
+  get info() {
+    return liveT('srv.note');
+  },
 };
 
 /** A list line's picture: small, its shape's width. */
@@ -1204,6 +1224,7 @@ function TextPanel({ panel, ctx }: { panel: PanelOf<'text'>; ctx: DashboardConte
 /* What Whombat may do */
 
 function AccessPanel({ panel, ctx }: { panel: PanelOf<'access'>; ctx: DashboardContext }) {
+  const { t } = useWebI18n();
   const THING_ACCESS_TIER_WORDS = useLocaleWords(thingAccessTierWords);
   const { words } = useTheAgent(ctx.burrow);
   if (!panel.items.length && !panel.lookOnly) return null;
@@ -1214,7 +1235,7 @@ function AccessPanel({ panel, ctx }: { panel: PanelOf<'access'>; ctx: DashboardC
       link={
         change ? (
           <button type="button" className={things.cardLink} onClick={() => ctx.onTab('settings')}>
-            Change in Connection
+            {t('things.changeInConnection')}
           </button>
         ) : undefined
       }
@@ -1222,7 +1243,11 @@ function AccessPanel({ panel, ctx }: { panel: PanelOf<'access'>; ctx: DashboardC
       {panel.items.length ? (
         <ul className={styles.tools}>
           {panel.items.map((a) => (
-            <li key={a.label} className={styles.tool} title={a.count === 1 ? '1 tool' : `${a.count} tools`}>
+            <li
+              key={a.label}
+              className={styles.tool}
+              title={a.count === 1 ? liveT('srv.1Tool') : `${a.count} tools`}
+            >
               {a.label}
               <span className={styles.tier}>{THING_ACCESS_TIER_WORDS[a.tier]}</span>
             </li>
@@ -1231,7 +1256,7 @@ function AccessPanel({ panel, ctx }: { panel: PanelOf<'access'>; ctx: DashboardC
       ) : null}
       {panel.lookOnly ? (
         <p className={styles.toolNote}>
-          Look only: {words.Name} reads {ctx.thing.name} and changes nothing there.
+          {liveT('srv.lookOnlyNameReads', { Name: words.Name, name: ctx.thing.name })}
         </p>
       ) : null}
     </Card>
@@ -1241,6 +1266,7 @@ function AccessPanel({ panel, ctx }: { panel: PanelOf<'access'>; ctx: DashboardC
 /* What Whombat changed here */
 
 function ChangesPanel({ panel, ctx }: { panel: PanelOf<'changes'>; ctx: DashboardContext }) {
+  const { t } = useWebI18n();
   const { data } = useChanges({
     params: { burrow: ctx.burrow },
     query: { thing: ctx.thing.id, limit: panel.limit },
@@ -1252,7 +1278,7 @@ function ChangesPanel({ panel, ctx }: { panel: PanelOf<'changes'>; ctx: Dashboar
       title={panel.title}
       link={
         <button type="button" className={things.cardLink} onClick={() => ctx.onTab('activity')}>
-          Activity
+          {liveT('srv.activity')}
         </button>
       }
     >
@@ -1261,7 +1287,7 @@ function ChangesPanel({ panel, ctx }: { panel: PanelOf<'changes'>; ctx: Dashboar
         changes={data.changes}
         now={ctx.now}
         timeZone={ctx.timeZone}
-        empty="Nothing yet."
+        empty={t('things.nothingYet')}
         here={`/things/${encodeURIComponent(ctx.thing.id)}`}
       />
     </Card>
@@ -1271,7 +1297,7 @@ function ChangesPanel({ panel, ctx }: { panel: PanelOf<'changes'>; ctx: Dashboar
 /* Show more here */
 
 function WidgetsPanel({ panel, ctx }: { panel: PanelOf<'widgets'>; ctx: DashboardContext }) {
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   const { words } = useTheAgent(ctx.burrow);
   const { data } = useWidgets({ params: { burrow: ctx.burrow }, query: { thing: ctx.thing.id } });
   const widgets = data?.widgets ?? [];
@@ -1279,8 +1305,7 @@ function WidgetsPanel({ panel, ctx }: { panel: PanelOf<'widgets'>; ctx: Dashboar
   const suggest: ReactNode = (
     <Card title={panel.title}>
       <p className={styles.lead}>
-        Ask {words.Name} to keep figures from {ctx.thing.name} on this page. They refresh by themselves,
-        without asking the AI each time.
+        {liveT('srv.askNameToKeepFigures', { Name: words.Name, name: ctx.thing.name })}
       </p>
       <div className={styles.chips}>
         {panel.suggestions.map((s) => (
@@ -1294,7 +1319,7 @@ function WidgetsPanel({ panel, ctx }: { panel: PanelOf<'widgets'>; ctx: Dashboar
           </button>
         ))}
         <button type="button" className={styles.chip} onClick={() => ctx.onAsk()}>
-          Something else…
+          {t('things.somethingElse')}
         </button>
       </div>
     </Card>

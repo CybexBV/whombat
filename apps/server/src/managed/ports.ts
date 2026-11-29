@@ -5,7 +5,6 @@ import type {
   HostHardwareResponse,
   HostMetricsRequest,
   HostMetricsResponse,
-  LicenceRenewNowResult,
   LinkClaimRequest,
   LinkOffRequest,
   LinkOnRequest,
@@ -98,12 +97,6 @@ export interface ManagerPort extends TailscalePort {
   reportRevocation(input: { peerId: string; revokedAt: string }): Promise<void>;
   /** A content-free push request. */
   push(request: ControlPushRequest): Promise<PushResult>;
-  /**
-   * Renew the licence now (the person's `licence.refresh`, LC-08, CT-77): answers after the attempt, once the manager
-   * pushed any new token to `POST /licence`. Throws `ManagerCallError` with status 429 (`busy`) within 60 s of the
-   * last forced renewal.
-   */
-  renewLicence(): Promise<z.output<typeof LicenceRenewNowResult>>;
   /**
    * Bringing the box back from a backup (backup-options.md BKO-11): the manager has the update helper start the root
    * restore of `checkpointId` (it stops this runtime). Absent on a manager stand-in without it.

@@ -1,5 +1,5 @@
 /**
- * Find My on the fixture Mac (docs/implementation/macos/findmy.md §5): four made-up people around a made-up town,
+ * Find My on the fixture Mac (docs/archive/implementation/macos/findmy.md §5): four made-up people around a made-up town,
  * Wilgendam, one of them without a place; a read that takes a couple of seconds (reading, then ready), a map drawn for
  * the fixtures in both themes with each located person's spot on it, and Find My's own close map for “Show exactly”.
  * The names, places and coordinates are invented (the town's middle is open water). Not imported by production code.

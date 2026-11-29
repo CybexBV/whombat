@@ -2,7 +2,7 @@
 
 John, 2026-10-19: “I want to be able to install software updates via Whombat on, for example, Proxmox or Debian, etc.”
 The product decisions are Whombat's `docs/decisions/server-updates.md` (SWU-01…SWU-15); this is stream U of
-`docs/implementation/server-updates/assignment.md` there: SWU-10…SWU-14 on the web's System tab and the phone's server
+`docs/archive/implementation/server-updates/assignment.md` there: SWU-10…SWU-14 on the web's System tab and the phone's server
 screen. Contracts 0.98.0 (CT-500…CT-503: `packages.check`, `packages.install`, `HostSystem.packageTask` /
 `packageLast`, `HostTask.packages` / `code`, platform `host`, feature `hosts.package_updates`). Not in the mocks (B-05):
 the System tab's Health card and the phone's server screen as they are.

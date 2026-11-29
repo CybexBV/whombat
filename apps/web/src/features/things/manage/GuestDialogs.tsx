@@ -11,7 +11,8 @@ import { useHostManageRead } from '@whombat/client/hosts/react';
 import type { HostBackupVolume, HostChoices, HostGuest } from '@whombat/core/domain';
 import { useState } from 'react';
 import { SegmentedControl } from '../../../components/SegmentedControl';
-import { currentLocale } from '../../../i18n/provider';
+import { liveT, liveText } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import styles from '../Things.module.css';
 import { Check, FormDialog, SelectField, TextField } from './fields';
 import { useManage } from './useManage';
@@ -39,8 +40,9 @@ type Store = HostChoices['storages'][number];
 export function storageLabel(s: Store): string {
   return [
     s.id,
+    // i18n-ignore: a product's name
     s.type === 'pbs' ? 'Proxmox Backup Server' : s.type,
-    s.availBytes != null ? `${formatBytesBinary(s.availBytes)} free` : '',
+    s.availBytes != null ? liveT('lv.storageFree', { size: formatBytesBinary(s.availBytes) }) : '',
   ]
     .filter(Boolean)
     .join(' · ');
@@ -48,7 +50,7 @@ export function storageLabel(s: Store): string {
 
 const idError = (v: string) =>
   v.trim() && !(/^\d+$/.test(v.trim()) && Number(v) >= 100 && Number(v) <= 999_999_999)
-    ? 'Use a number from 100.'
+    ? liveT('srv.useANumberFrom100')
     : null;
 
 /** When a backup was made, for its dialogs (“Oct 16, 02:00”). */
@@ -61,25 +63,42 @@ export function backupWhen(b: HostBackupVolume, timeZone?: string): string {
 /* Back up now --------------------------------------------------------------------------------------- */
 
 const MODES = [
-  {
-    value: 'snapshot',
-    label: 'While it runs',
-    hint: 'It keeps running; the backup reads one moment in time.',
-  },
-  { value: 'suspend', label: 'Paused', hint: 'It pauses while the backup starts, then carries on.' },
-  { value: 'stop', label: 'Stopped', hint: 'It shuts down for the backup and starts again after.' },
+  liveText({ label: 'jobs.modeSnapshot', hint: 'guestDialogs.snapshotHint' }, { value: 'snapshot' as const }),
+  liveText({ label: 'jobs.modeSuspend', hint: 'guestDialogs.suspendHint' }, { value: 'suspend' as const }),
+  liveText({ label: 'jobs.modeStop', hint: 'guestDialogs.stopHint' }, { value: 'stop' as const }),
 ] as const;
 type Mode = (typeof MODES)[number]['value'];
 
 const COMPRESS = [
-  { value: 'zstd', label: 'ZSTD (fast and small)' },
-  { value: 'lzo', label: 'LZO (fastest)' },
-  { value: 'gzip', label: 'GZIP (smallest, slow)' },
-  { value: 'none', label: 'None' },
+  {
+    value: 'zstd',
+    get label() {
+      return liveT('srv.zstdFastAndSmall');
+    },
+  },
+  {
+    value: 'lzo',
+    get label() {
+      return liveT('srv.lzoFastest');
+    },
+  },
+  {
+    value: 'gzip',
+    get label() {
+      return liveT('srv.gzipSmallestSlow');
+    },
+  },
+  {
+    value: 'none',
+    get label() {
+      return liveT('srv.none');
+    },
+  },
 ] as const;
 type Compress = (typeof COMPRESS)[number]['value'];
 
 export function BackupNowDialog({ burrow, serverId, guest, onClose }: Base) {
+  const { t } = useWebI18n();
   const choices = useChoices(burrow, serverId);
   const stores = storagesFor(choices, 'backup');
   const [storage, setStorage] = useState('');
@@ -94,12 +113,12 @@ export function BackupNowDialog({ burrow, serverId, guest, onClose }: Base) {
   const pbs = stores.find((s) => s.id === target)?.type === 'pbs';
   return (
     <FormDialog
-      title={`Back up ${guest.name} now`}
-      description="The backup runs on the server; you can leave this page."
-      action={busy ? 'Starting…' : 'Back up now'}
+      title={liveT('srv.backUpNameNow', { name: guest.name })}
+      description={liveT('srv.theBackupRunsOnTheServer')}
+      action={busy ? liveT('srv.starting') : liveT('srv.backUpNow')}
       busy={busy}
       disabled={!target}
-      error={error ?? (choices && !stores.length ? 'This server has no storage for backups.' : null)}
+      error={error ?? (choices && !stores.length ? liveT('srv.thisServerHasNoStorageFor') : null)}
       onClose={onClose}
       onSubmit={() =>
         void (async () => {
@@ -122,38 +141,38 @@ export function BackupNowDialog({ burrow, serverId, guest, onClose }: Base) {
       }
     >
       <SelectField
-        label="Save it on"
+        label={t('guestDialogs.saveOn')}
         options={stores.map((s) => ({ value: s.id, label: storageLabel(s) }))}
         value={target}
         onChange={(e) => setStorage(e.target.value)}
       />
       <div className={styles.field}>
-        <span>How</span>
+        <span>{liveT('srv.how')}</span>
         <SegmentedControl
           options={MODES.map((m) => ({ value: m.value, label: m.label }))}
           value={mode}
           onChange={setMode}
-          label="How"
+          label={liveT('srv.how')}
           variant="soft"
         />
         <small>{MODES.find((m) => m.value === mode)?.hint}</small>
       </div>
       {pbs ? null : (
         <SelectField
-          label="Compression"
+          label={liveT('srv.compression')}
           options={COMPRESS}
           value={compress}
           onChange={(e) => setCompress(e.target.value as Compress)}
         />
       )}
       <TextField
-        label="Notes"
+        label={liveT('srv.notes')}
         value={notes}
         maxLength={1024}
-        hint="Shown with the backup. {{guestname}}, {{vmid}} and {{node}} are filled in."
+        hint={liveT('srv.shownWithTheBackupGuestnameVmid')}
         onChange={(e) => setNotes(e.target.value)}
       />
-      <Check label="Protect it (pruning and deleting leave it alone)" checked={keep} onChange={setKeep} />
+      <Check label={liveT('srv.protectItPruningAndDeletingLeave')} checked={keep} onChange={setKeep} />
     </FormDialog>
   );
 }
@@ -174,6 +193,7 @@ export function RestoreDialog({
   newOnly?: boolean;
   timeZone?: string;
 }) {
+  const { t } = useWebI18n();
   const choices = useChoices(burrow, serverId);
   const disks = storagesFor(choices, guest.kind === 'vm' ? 'images' : 'rootdir');
   const [mode, setMode] = useState<'new' | 'over'>('new');
@@ -189,21 +209,24 @@ export function RestoreDialog({
   const bad = over ? null : idError(newId);
   return (
     <FormDialog
-      title={`Restore the backup of ${when}`}
+      title={liveT('srv.restoreTheBackupOfWhen', { when })}
       description={
         over
-          ? `${guest.name}’s disks and settings are replaced with the backup. What changed since ${when} is lost.`
-          : `A new guest is made from the backup of ${guest.name}; ${guest.name} stays as it is.`
+          ? liveT('srv.nameSDisksAndSettingsAre', { name: guest.name, when })
+          : liveT('srv.aNewGuestIsMadeFrom', { name: guest.name, name2: guest.name })
       }
-      action={busy ? 'Starting…' : over ? `Replace ${guest.name}` : 'Restore as a new guest'}
+      action={
+        busy
+          ? liveT('srv.starting')
+          : over
+            ? liveT('srv.replaceName', { name: guest.name })
+            : liveT('srv.restoreAsANewGuest')
+      }
       serious={over}
       busy={busy}
       disabled={(over && running) || !!bad}
       error={
-        error ??
-        (over && running
-          ? `${guest.name} is running: shut it down first, a restore replaces its disks.`
-          : null)
+        error ?? (over && running ? liveT('srv.runningRestoreReplacesDisks', { name: guest.name }) : null)
       }
       onClose={onClose}
       onSubmit={() =>
@@ -222,7 +245,9 @@ export function RestoreDialog({
             },
             ...(over ? { confirm: true } : {}),
             name: guest.name,
-            what: over ? `Restore of ${guest.name}` : `Restore of ${guest.name} as a new guest`,
+            what: over
+              ? liveT('srv.restoreOfName', { name: guest.name })
+              : liveT('srv.restoreOfNameAsNew', { name: guest.name }),
           });
           if (out.ok) onClose();
           else setError(out.message);
@@ -232,43 +257,39 @@ export function RestoreDialog({
       {newOnly ? null : (
         <SegmentedControl
           options={[
-            { value: 'new', label: 'As a new guest' },
-            { value: 'over', label: `Over ${guest.name}` },
+            { value: 'new', label: t('guestDialogs.asNewGuest') },
+            { value: 'over', label: t('guestDialogs.over', { name: guest.name }) },
           ]}
           value={mode}
           onChange={setMode}
-          label="Restore"
+          label={liveT('srv.restore')}
           variant="soft"
         />
       )}
       {over ? null : (
         <TextField
-          label="New ID"
+          label={t('guestDialogs.newId')}
           mono
           inputMode="numeric"
           value={newId}
-          placeholder={choices?.nextId ? String(choices.nextId) : 'Next free'}
+          placeholder={choices?.nextId ? String(choices.nextId) : liveT('srv.nextFree')}
           error={bad}
           onChange={(e) => setNewId(e.target.value)}
         />
       )}
       <SelectField
-        label="To storage"
+        label={t('guestDialogs.toStorage')}
         options={[
-          { value: '', label: 'As in the backup' },
+          { value: '', label: t('incus.asInBackup') },
           ...disks.map((s) => ({ value: s.id, label: storageLabel(s) })),
         ]}
         value={storage}
         onChange={(e) => setStorage(e.target.value)}
       />
       {over ? null : (
-        <Check
-          label="New MAC addresses, so it can run next to the original"
-          checked={unique}
-          onChange={setUnique}
-        />
+        <Check label={liveT('srv.newMACAddressesSoItCan')} checked={unique} onChange={setUnique} />
       )}
-      <Check label="Start it after the restore" checked={start} onChange={setStart} />
+      <Check label={t('guestDialogs.startAfterRestore')} checked={start} onChange={setStart} />
     </FormDialog>
   );
 }
@@ -293,8 +314,8 @@ export function BackupNotesDialog({
   const { send, busy } = useManage(burrow, serverId);
   return (
     <FormDialog
-      title={`Notes of the backup of ${backupWhen(backup, timeZone)}`}
-      action={busy ? 'Saving…' : 'Save'}
+      title={liveT('srv.notesOfTheBackupOfBackupWhen', { backupWhen: backupWhen(backup, timeZone) })}
+      action={busy ? liveT('srv.saving') : liveT('srv.save')}
       busy={busy}
       disabled={notes.trim() === (backup.notes ?? '').trim()}
       error={error}
@@ -305,7 +326,7 @@ export function BackupNotesDialog({
           const out = await send({
             op: 'backup.update',
             params: { platform: 'pve', volume: backup.volume, notes: notes.trim() },
-            name: 'the backup',
+            name: liveT('srv.theBackup'),
           });
           if (out.ok) onClose();
           else setError(out.message);
@@ -313,7 +334,7 @@ export function BackupNotesDialog({
       }
     >
       <TextField
-        label="Notes"
+        label={liveT('srv.notes')}
         value={notes}
         maxLength={1024}
         autoFocus
@@ -341,13 +362,13 @@ export function DeleteBackupDialog({
   const when = backupWhen(backup, timeZone);
   return (
     <FormDialog
-      title={`Delete the backup of ${when}?`}
+      title={liveT('srv.deleteTheBackupOfWhen', { when })}
       description={
         backup.protected
-          ? 'It’s protected, so Proxmox keeps it. Remove the protection first if you want it gone.'
-          : `It’s removed from ${backup.storage} for good.`
+          ? liveT('srv.itsProtectedSoProxmoxKeepsIt')
+          : liveT('srv.itsRemovedFromStorageForGood', { storage: backup.storage })
       }
-      action={busy ? 'Deleting…' : 'Delete backup'}
+      action={busy ? liveT('srv.deleting') : liveT('srv.deleteBackup')}
       serious
       busy={busy}
       disabled={!!backup.protected}
@@ -360,8 +381,8 @@ export function DeleteBackupDialog({
             op: 'backup.delete',
             params: { platform: 'pve', volume: backup.volume },
             confirm: true,
-            name: 'the backup',
-            what: `Deleting the backup of ${when}`,
+            name: liveT('srv.theBackup'),
+            what: liveT('srv.deletingBackupOf', { when }),
           });
           if (out.ok) onClose();
           else setError(out.message);
@@ -381,6 +402,7 @@ export function CloneDialog({
   onClose,
   onStarted,
 }: Base & { template?: boolean; onStarted?: Started }) {
+  const { t } = useWebI18n();
   const choices = useChoices(burrow, serverId);
   const disks = storagesFor(choices, guest.kind === 'vm' ? 'images' : 'rootdir');
   const [name, setName] = useState(`${guest.name}-${template ? 'new' : 'copy'}`);
@@ -393,17 +415,13 @@ export function CloneDialog({
   const nameBad =
     /^[a-zA-Z0-9]([a-zA-Z0-9.-]{0,61}[a-zA-Z0-9])?$/.test(name.trim()) || !name.trim()
       ? null
-      : 'Letters, digits, dots and dashes.';
+      : liveT('srv.lettersDigitsDotsAndDashes');
   const bad = idError(newId);
   return (
     <FormDialog
-      title={`Clone ${guest.name}`}
-      description={
-        template
-          ? 'A linked clone shares the template’s disks and is ready in seconds; a full clone copies them.'
-          : 'A full copy with its own disks and new MAC addresses. The copy starts switched off.'
-      }
-      action={busy ? 'Starting…' : 'Clone'}
+      title={liveT('srv.cloneName', { name: guest.name })}
+      description={template ? liveT('srv.aLinkedCloneSharesTheTemplates') : liveT('srv.aFullCopyWithItsOwn2')}
+      action={busy ? liveT('srv.starting') : liveT('srv.clone')}
       busy={busy}
       disabled={!name.trim() || !!nameBad || !!bad}
       error={error}
@@ -435,7 +453,7 @@ export function CloneDialog({
     >
       <div className={styles.formRow}>
         <TextField
-          label="Name"
+          label={liveT('srv.name')}
           mono
           value={name}
           autoFocus
@@ -447,7 +465,7 @@ export function CloneDialog({
           mono
           inputMode="numeric"
           value={newId}
-          placeholder={choices?.nextId ? String(choices.nextId) : 'Next free'}
+          placeholder={choices?.nextId ? String(choices.nextId) : liveT('srv.nextFree')}
           error={bad ?? fields.new_id ?? fields.newId}
           onChange={(e) => setNewId(e.target.value)}
         />
@@ -455,20 +473,20 @@ export function CloneDialog({
       {template ? (
         <SegmentedControl
           options={[
-            { value: 'linked', label: 'Linked clone' },
-            { value: 'full', label: 'Full clone' },
+            { value: 'linked', label: t('guestDialogs.linkedClone') },
+            { value: 'full', label: t('guestDialogs.fullClone') },
           ]}
           value={full ? 'full' : 'linked'}
           onChange={(v) => setFull(v === 'full')}
-          label="Clone mode"
+          label={t('guestDialogs.cloneMode')}
           variant="soft"
         />
       ) : null}
       {full ? (
         <SelectField
-          label="To storage"
+          label={t('guestDialogs.toStorage')}
           options={[
-            { value: '', label: 'Same as the original' },
+            { value: '', label: t('incus.sameAsOriginal') },
             ...disks.map((s) => ({ value: s.id, label: storageLabel(s) })),
           ]}
           value={storage}
@@ -494,16 +512,13 @@ export function TemplateDialog({
   const running = guest.state !== 'stopped';
   return (
     <FormDialog
-      title={`Convert ${guest.name} to a template?`}
-      description="A template can’t be started or changed, only cloned. This can’t be undone."
-      action={busy ? 'Converting…' : 'Convert to template'}
+      title={liveT('srv.convertNameToATemplate', { name: guest.name })}
+      description={liveT('srv.aTemplateCantBeStartedOr')}
+      action={busy ? liveT('srv.converting') : liveT('srv.convertToTemplate')}
       serious
       busy={busy}
       disabled={running}
-      error={
-        error ??
-        (running ? `Shut ${guest.name} down first: only a stopped guest can become a template.` : null)
-      }
+      error={error ?? (running ? liveT('srv.shutNameDownFirstOnlyA', { name: guest.name }) : null)}
       onClose={onClose}
       onSubmit={() =>
         void (async () => {
@@ -537,22 +552,19 @@ export function MigrateDialog({ burrow, serverId, guest, onClose }: Base) {
   const how =
     guest.kind === 'vm'
       ? running
-        ? 'A live move: it keeps running, about a minute.'
-        : 'It’s switched off, so it moves as it is.'
+        ? liveT('srv.aLiveMoveItKeepsRunning')
+        : liveT('srv.itsSwitchedOffSoItMoves')
       : running
-        ? 'Containers restart to move: it’s down for a moment.'
-        : 'It’s switched off, so it moves as it is.';
+        ? liveT('srv.containersRestartToMoveItsDown')
+        : liveT('srv.itsSwitchedOffSoItMoves');
   return (
     <FormDialog
-      title={`Move ${guest.name} to another server`}
-      description={`${how} Its backups move with it.`}
-      action={busy ? 'Starting…' : 'Move it'}
+      title={liveT('srv.moveNameToAnotherServer', { name: guest.name })}
+      description={liveT('srv.howItsBackupsMoveWithIt', { how })}
+      action={busy ? liveT('srv.starting') : liveT('srv.moveIt')}
       busy={busy}
       disabled={!to}
-      error={
-        error ??
-        (choices && !nodes.length ? 'This server isn’t in a cluster, so there is nowhere to move to.' : null)
-      }
+      error={error ?? (choices && !nodes.length ? liveT('srv.thisServerIsntInACluster') : null)}
       onClose={onClose}
       onSubmit={() =>
         void (async () => {
@@ -570,7 +582,7 @@ export function MigrateDialog({ burrow, serverId, guest, onClose }: Base) {
       }
     >
       <SelectField
-        label="To"
+        label={liveT('srv.to')}
         options={nodes.map((n) => ({ value: n, label: n }))}
         value={to}
         onChange={(e) => setTarget(e.target.value)}
@@ -597,18 +609,22 @@ export function DeleteDialog({
   const blocked = running || protectedOn;
   return (
     <FormDialog
-      title={`Delete ${guest.name}?`}
-      description={`${guest.name}${guest.vmid ? ` (ID ${guest.vmid})` : ''} and all its disks are removed from ${serverId} for good. Its backups stay.`}
-      action={busy ? 'Deleting…' : `Delete ${guest.name}`}
+      title={liveT('srv.deleteName', { name: guest.name })}
+      description={liveT('srv.nameValueAndAllItsDisks', {
+        name: guest.name,
+        value: guest.vmid ? liveT('srv.idVmid', { vmid: guest.vmid }) : '',
+        serverId,
+      })}
+      action={busy ? liveT('srv.deleting') : liveT('srv.deleteName2', { name: guest.name })}
       serious
       busy={busy}
       disabled={typed.trim() !== guest.name || blocked}
       error={
         error ??
         (running
-          ? `${guest.name} is running: shut it down first.`
+          ? liveT('srv.nameRunningShutDownFirst', { name: guest.name })
           : protectedOn
-            ? `Protection is on for ${guest.name}: turn it off in Options first.`
+            ? liveT('srv.protectionIsOnForNameTurn2', { name: guest.name })
             : null)
       }
       onClose={onClose}
@@ -631,7 +647,7 @@ export function DeleteDialog({
       }
     >
       <TextField
-        label={`Type ${guest.name} to confirm`}
+        label={liveT('srv.typeNameToConfirm', { name: guest.name })}
         mono
         value={typed}
         autoFocus
@@ -639,7 +655,7 @@ export function DeleteDialog({
         onChange={(e) => setTyped(e.target.value)}
       />
       <Check
-        label="Also remove it from backup plans, replication and HA"
+        label={liveT('srv.alsoRemoveItFromBackupPlans')}
         checked={purge}
         disabled={blocked}
         onChange={setPurge}

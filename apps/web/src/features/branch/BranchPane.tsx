@@ -5,6 +5,7 @@ import { cx } from '../../components/cx';
 import { EmptyNote } from '../../components/ListState';
 import { SectionLabel } from '../../components/SectionLabel';
 import { SidePane } from '../../components/SidePane';
+import { useWebI18n } from '../../i18n/provider';
 import { PrincipalAvatar } from '../messaging/PrincipalAvatar';
 import styles from './BranchPane.module.css';
 import {
@@ -48,6 +49,7 @@ export function BranchPane({
   merging = false,
   mergeError = null,
 }: BranchPaneProps) {
+  const { t } = useWebI18n();
   const ids = useId();
   const checks = checkRows(detail.pr.checks);
   const reviewers = reviewerRows(detail.pr.reviewers, lookup);
@@ -62,7 +64,7 @@ export function BranchPane({
       surface="side"
       scroll
       takeFocus={false}
-      aria-label="Pull request"
+      aria-label={t('branch.pullRequest')}
       className={styles.pane}
     >
       <section className={styles.section} aria-labelledby={`${ids}-checks`}>
@@ -70,7 +72,7 @@ export function BranchPane({
           CHECKS
         </SectionLabel>
         {checks.length === 0 ? (
-          <EmptyNote>No checks on this branch.</EmptyNote>
+          <EmptyNote>{t('branch.noChecks')}</EmptyNote>
         ) : (
           <ul className={styles.sectionList}>
             {checks.map((c) => (
@@ -93,7 +95,7 @@ export function BranchPane({
           REVIEWERS
         </SectionLabel>
         {reviewers.length === 0 ? (
-          <EmptyNote>No reviewers yet.</EmptyNote>
+          <EmptyNote>{t('branch.noReviewers')}</EmptyNote>
         ) : (
           <ul className={styles.sectionList}>
             {reviewers.map((r) => (

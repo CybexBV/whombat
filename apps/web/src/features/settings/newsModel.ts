@@ -7,7 +7,6 @@ import { countryName } from '@whombat/client';
 import {
   NEWS_SOURCES_MAX,
   NEWS_SOURCES_MAX_BEFORE_MORE,
-  NEWS_WORDS,
   type NewsBrowseSite,
   type NewsBrowseView,
   type NewsChosenSource,
@@ -20,6 +19,7 @@ import {
   newsTopicWords,
   type Place,
 } from '@whombat/core';
+import { NEWS_WORDS } from '../../i18n/clientWords';
 import { currentLocale } from '../../i18n/provider';
 
 const N = NEWS_WORDS;

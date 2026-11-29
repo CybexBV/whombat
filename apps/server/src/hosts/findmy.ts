@@ -1,5 +1,5 @@
 /**
- * Find My on a Mac's page (docs/implementation/macos/findmy.md §4): Whombat reads the Find My app on a Mac through
+ * Find My on a Mac's page (docs/archive/implementation/macos/findmy.md §4): Whombat reads the Find My app on a Mac through
  * Whombat Helper, as a person reads it, finds each person's place with the Mac's own geocoder and has the Mac draw the
  * map. Find My has no API and gives no coordinates, so a person's spot is their address's (about 100 m); “Show exactly”
  * cuts Find My's own map of that person from the Mac's screen.

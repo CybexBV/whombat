@@ -1,7 +1,7 @@
 # Web conversations: the improvement review's messaging items (WX-01…)
 
 John, 2026-10-07: “Implement this fully so everything you recommend” for the improvement review
-(Whombat `docs/implementation/improvement-review/report.md`, sections A3 4/6/7, B 4 and C 3/4/6/10–13). This is stream
+(Whombat `docs/archive/implementation/improvement-review/report.md`, sections A3 4/6/7, B 4 and C 3/4/6/10–13). This is stream
 WM (web conversations) of that build: the room's render cost, the thread's reply box, drafts, permalinks, the unread
 divider, `/ command` in agent DMs, toasts with Undo, and with contracts 0.55.0 thumbnails, Stop, thread paging and the
 `deploy` card. Choices are ours (feedback-decide-yourself); the item ids are the decision ids.

@@ -24,7 +24,8 @@ import {
 import { useHostManageRead } from '@whombat/client/hosts/react';
 import type { HostBackupVolume, HostChoices, HostGuest } from '@whombat/core/domain';
 import { useState } from 'react';
-import { currentLocale } from '../../../i18n/provider';
+import { liveT } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { Check, FormDialog, SelectField, TextField } from '../manage/fields';
 import { useManage } from '../manage/useManage';
 import styles from '../Things.module.css';
@@ -63,6 +64,7 @@ export function incusBackupWhen(b: HostBackupVolume, timeZone?: string): string 
 /* Back up now ------------------------------------------------------------------------------------------- */
 
 export function IncusBackupDialog({ burrow, serverId, guest, onClose }: Base) {
+  const { t } = useWebI18n();
   const [name, setName] = useState(() => incusBackupName(Date.now()));
   const [days, setDays] = useState('7');
   const [snapshots, setSnapshots] = useState(true);
@@ -71,12 +73,12 @@ export function IncusBackupDialog({ burrow, serverId, guest, onClose }: Base) {
   const [error, setError] = useState<string | null>(null);
   const [fields, setFields] = useState<Record<string, string>>({});
   const { send, busy } = useManage(burrow, serverId);
-  const bad = backupNameError(name);
+  const bad = backupNameError(name, currentLocale());
   return (
     <FormDialog
-      title={`Back up ${guest.name} now`}
-      description="Incus makes the backup on the server and deletes it when it expires. You can leave this page."
-      action={busy ? 'Starting…' : 'Back up now'}
+      title={liveT('srv.backUpNameNow', { name: guest.name })}
+      description={liveT('srv.incusMakesTheBackupOnThe')}
+      action={busy ? liveT('srv.starting') : liveT('srv.backUpNow')}
       busy={busy}
       disabled={!!bad}
       error={error}
@@ -97,7 +99,7 @@ export function IncusBackupDialog({ burrow, serverId, guest, onClose }: Base) {
               now: Date.now(),
             }),
             name: guest.name,
-            what: incusTaskWhat('backup.create', guest.name),
+            what: incusTaskWhat('backup.create', guest.name, currentLocale()),
           });
           if (out.ok) onClose();
           else {
@@ -109,14 +111,14 @@ export function IncusBackupDialog({ burrow, serverId, guest, onClose }: Base) {
     >
       <div className={styles.formRow}>
         <TextField
-          label="Name"
+          label={liveT('srv.name')}
           mono
           value={name}
           error={bad ?? fields.name}
           onChange={(e) => setName(e.target.value)}
         />
         <SelectField
-          label="Keep it for"
+          label={t('incus.keepFor')}
           options={BACKUP_KEEP_DAYS}
           value={days}
           error={fields.expiresAt ?? fields.expires_at}
@@ -124,15 +126,15 @@ export function IncusBackupDialog({ burrow, serverId, guest, onClose }: Base) {
         />
       </div>
       <SelectField
-        label="Compression"
+        label={liveT('srv.compression')}
         options={BACKUP_COMPRESSION}
         value={compression}
         onChange={(e) => setCompression(e.target.value)}
       />
-      <Check label="Include its snapshots" checked={snapshots} onChange={setSnapshots} />
+      <Check label={t('incus.includeSnapshots')} checked={snapshots} onChange={setSnapshots} />
       <Check
-        label="Optimized for this storage pool"
-        hint="Faster, but it only restores to a pool of the same kind."
+        label={t('incus.optimized')}
+        hint={liveT('srv.fasterButItOnlyRestoresTo')}
         checked={optimized}
         onChange={setOptimized}
       />
@@ -151,6 +153,7 @@ export function IncusRestoreDialog({
   onClose,
   onStarted,
 }: Base & { backup: HostBackupVolume; timeZone?: string; onStarted?: IncusStarted }) {
+  const { t } = useWebI18n();
   const choices = useIncusChoices(burrow, serverId, incusRef(guest.id).project);
   const [name, setName] = useState(`${guest.name}-restored`);
   const [pool, setPool] = useState('');
@@ -158,13 +161,13 @@ export function IncusRestoreDialog({
   const [error, setError] = useState<string | null>(null);
   const [fields, setFields] = useState<Record<string, string>>({});
   const { send, busy } = useManage(burrow, serverId);
-  const bad = incusNameError(name);
+  const bad = incusNameError(name, currentLocale());
   const when = incusBackupWhen(backup, timeZone);
   return (
     <FormDialog
-      title={`Restore the backup of ${when}`}
-      description={`Incus restores it as a new instance next to ${guest.name}, which stays as it is.`}
-      action={busy ? 'Starting…' : 'Restore'}
+      title={liveT('srv.restoreTheBackupOfWhen', { when })}
+      description={liveT('srv.incusRestoresItAsANew', { name: guest.name })}
+      action={busy ? liveT('srv.starting') : liveT('srv.restore')}
       busy={busy}
       disabled={!!bad}
       error={error}
@@ -185,7 +188,7 @@ export function IncusRestoreDialog({
             },
             confirm: true,
             name: name.trim(),
-            what: `Restore of ${guest.name} as ${name.trim()}`,
+            what: liveT('srv.restoreOfNameAs', { name: guest.name, newName: name.trim() }),
           });
           if (out.ok) {
             onStarted?.(out.result.task?.id ?? null, out.result.newId);
@@ -198,7 +201,7 @@ export function IncusRestoreDialog({
       }
     >
       <TextField
-        label="New instance’s name"
+        label={t('incus.newInstanceName')}
         mono
         value={name}
         autoFocus
@@ -206,16 +209,16 @@ export function IncusRestoreDialog({
         onChange={(e) => setName(e.target.value)}
       />
       <SelectField
-        label="Storage pool"
+        label={t('incus.storagePool')}
         options={[
-          { value: '', label: 'As in the backup' },
+          { value: '', label: t('incus.asInBackup') },
           ...(choices?.storages ?? []).map((s) => ({ value: s.id, label: poolLabel(s) })),
         ]}
         value={pool}
         error={fields.storage}
         onChange={(e) => setPool(e.target.value)}
       />
-      <Check label="Start it once it’s restored" checked={start} onChange={setStart} />
+      <Check label={t('incus.startOnceRestored')} checked={start} onChange={setStart} />
     </FormDialog>
   );
 }
@@ -233,9 +236,9 @@ export function IncusDeleteBackupDialog({
   const when = incusBackupWhen(backup, timeZone);
   return (
     <FormDialog
-      title={`Delete the backup of ${when}?`}
-      description={`“${backup.volume}” of ${guest.name} is removed from the server for good.`}
-      action={busy ? 'Deleting…' : 'Delete backup'}
+      title={liveT('srv.deleteTheBackupOfWhen', { when })}
+      description={liveT('srv.volumeOfNameIsRemovedFrom', { volume: backup.volume, name: guest.name })}
+      action={busy ? liveT('srv.deleting') : liveT('srv.deleteBackup')}
       serious
       busy={busy}
       error={error}
@@ -247,9 +250,9 @@ export function IncusDeleteBackupDialog({
             op: 'backup.delete',
             params: { platform: 'incus', guest: guest.id, volume: backup.volume },
             confirm: true,
-            name: 'the backup',
-            done: incusDoneText('backup.delete', ''),
-            what: `Deleting the backup of ${when}`,
+            name: liveT('srv.theBackup'),
+            done: incusDoneText('backup.delete', '', currentLocale()),
+            what: liveT('srv.deletingBackupOf', { when }),
           });
           if (out.ok) onClose();
           else setError(out.message);
@@ -268,6 +271,7 @@ export function IncusCopyDialog({
   onClose,
   onStarted,
 }: Base & { onStarted?: IncusStarted }) {
+  const { t } = useWebI18n();
   const from = incusRef(guest.id).project;
   const [project, setProject] = useState(from);
   const choices = useIncusChoices(burrow, serverId, project);
@@ -277,17 +281,13 @@ export function IncusCopyDialog({
   const [error, setError] = useState<string | null>(null);
   const [fields, setFields] = useState<Record<string, string>>({});
   const { send, busy } = useManage(burrow, serverId);
-  const bad = incusNameError(name);
+  const bad = incusNameError(name, currentLocale());
   const projects = incusProjects(choices);
   return (
     <FormDialog
-      title={`Copy ${guest.name}`}
-      description={
-        guest.state === 'stopped'
-          ? 'A copy with its own disk and new network addresses. It starts switched off.'
-          : 'A copy of it as it is at this moment, with its own disk and new network addresses. It starts switched off.'
-      }
-      action={busy ? 'Starting…' : 'Copy'}
+      title={liveT('srv.copyName', { name: guest.name })}
+      description={guest.state === 'stopped' ? liveT('srv.aCopyWithItsOwnDisk') : liveT('srv.aCopyOfItAsIt')}
+      action={busy ? liveT('srv.starting') : liveT('srv.copy')}
       busy={busy}
       disabled={!!bad}
       error={error}
@@ -306,7 +306,7 @@ export function IncusCopyDialog({
               instanceOnly: !snapshots,
             },
             name: guest.name,
-            what: incusTaskWhat('guest.clone', guest.name),
+            what: incusTaskWhat('guest.clone', guest.name, currentLocale()),
           });
           if (out.ok) {
             onStarted?.(out.result.task?.id ?? null, out.result.newId);
@@ -319,7 +319,7 @@ export function IncusCopyDialog({
       }
     >
       <TextField
-        label="Name"
+        label={liveT('srv.name')}
         mono
         value={name}
         autoFocus
@@ -328,16 +328,16 @@ export function IncusCopyDialog({
       />
       <div className={styles.formRow}>
         <SelectField
-          label="Project"
+          label={liveT('srv.project')}
           options={projects.map((p) => ({ value: p, label: p }))}
           value={project}
           error={fields.project}
           onChange={(e) => setProject(e.target.value)}
         />
         <SelectField
-          label="Storage pool"
+          label={t('incus.storagePool')}
           options={[
-            { value: '', label: 'Same as the original' },
+            { value: '', label: t('incus.sameAsOriginal') },
             ...(choices?.storages ?? []).map((s) => ({ value: s.id, label: poolLabel(s) })),
           ]}
           value={pool}
@@ -345,15 +345,17 @@ export function IncusCopyDialog({
           onChange={(e) => setPool(e.target.value)}
         />
       </div>
-      <Check label="Copy its snapshots too" checked={snapshots} onChange={setSnapshots} />
+      <Check label={t('incus.copySnapshots')} checked={snapshots} onChange={setSnapshots} />
     </FormDialog>
   );
 }
 
 /* Rename and move --------------------------------------------------------------------------------------- */
 
-const stopFirst = (g: IncusGuestRef, verb: string) =>
-  g.state !== 'stopped' ? `Stop ${g.name} first: Incus ${verb} only a stopped instance.` : null;
+const stopFirst = (g: IncusGuestRef, verb: 'renames' | 'moves') =>
+  g.state !== 'stopped'
+    ? liveT(verb === 'renames' ? 'srv.stopFirstRenames' : 'srv.stopFirstMoves', { name: g.name })
+    : null;
 
 export function IncusRenameDialog({
   burrow,
@@ -362,18 +364,19 @@ export function IncusRenameDialog({
   onClose,
   onStarted,
 }: Base & { onStarted?: IncusStarted }) {
+  const { t } = useWebI18n();
   const [name, setName] = useState(guest.name);
   const [error, setError] = useState<string | null>(null);
   const [fields, setFields] = useState<Record<string, string>>({});
   const { send, busy } = useManage(burrow, serverId);
   const running = stopFirst(guest, 'renames');
-  const bad = incusNameError(name);
+  const bad = incusNameError(name, currentLocale());
   const same = name.trim() === guest.name;
   return (
     <FormDialog
-      title={`Rename ${guest.name}`}
-      description="Its disks, snapshots and backups keep going with it under the new name."
-      action={busy ? 'Starting…' : 'Rename'}
+      title={liveT('srv.renameName', { name: guest.name })}
+      description={liveT('srv.itsDisksSnapshotsAndBackupsKeep')}
+      action={busy ? liveT('srv.starting') : liveT('srv.rename')}
       busy={busy}
       disabled={!!running || !!bad || same}
       error={error ?? running}
@@ -387,8 +390,8 @@ export function IncusRenameDialog({
             guestId: guest.id,
             params: { name: name.trim() },
             name: guest.name,
-            what: incusTaskWhat('guest.rename', guest.name),
-            done: incusDoneText('guest.rename', name.trim()),
+            what: incusTaskWhat('guest.rename', guest.name, currentLocale()),
+            done: incusDoneText('guest.rename', name.trim(), currentLocale()),
           });
           if (out.ok) {
             onStarted?.(out.result.task?.id ?? null, out.result.newId);
@@ -401,7 +404,7 @@ export function IncusRenameDialog({
       }
     >
       <TextField
-        label="New name"
+        label={t('lv.newName')}
         mono
         value={name}
         autoFocus
@@ -421,6 +424,7 @@ export function IncusMoveDialog({
   onClose,
   onStarted,
 }: Base & { pool?: string; onStarted?: IncusStarted }) {
+  const { t } = useWebI18n();
   const from = incusRef(guest.id).project;
   const [project, setProject] = useState(from);
   const choices = useIncusChoices(burrow, serverId, project);
@@ -432,9 +436,9 @@ export function IncusMoveDialog({
   const projects = incusProjects(choices);
   return (
     <FormDialog
-      title={`Move ${guest.name}`}
-      description="Its disk and snapshots move with it; that takes a while for a big disk."
-      action={busy ? 'Starting…' : 'Move it'}
+      title={liveT('srv.moveName', { name: guest.name })}
+      description={liveT('srv.itsDiskAndSnapshotsMoveWith')}
+      action={busy ? liveT('srv.starting') : liveT('srv.moveIt')}
       serious
       busy={busy}
       disabled={!!running || !changed}
@@ -452,7 +456,7 @@ export function IncusMoveDialog({
             },
             confirm: true,
             name: guest.name,
-            what: incusTaskWhat('guest.move', guest.name),
+            what: incusTaskWhat('guest.move', guest.name, currentLocale()),
           });
           if (out.ok) {
             onStarted?.(out.result.task?.id ?? null, out.result.newId);
@@ -463,18 +467,21 @@ export function IncusMoveDialog({
     >
       <div className={styles.formRow}>
         <SelectField
-          label="Storage pool"
+          label={t('incus.storagePool')}
           options={(choices?.storages ?? []).map((s) => ({
             value: s.id,
-            label: s.id === currentPool ? `${s.id} (where it is now)` : poolLabel(s),
+            label: s.id === currentPool ? liveT('srv.idWhereItIsNow', { id: s.id }) : poolLabel(s),
           }))}
           value={pool}
           disabled={!!running}
           onChange={(e) => setPool(e.target.value)}
         />
         <SelectField
-          label="Project"
-          options={projects.map((p) => ({ value: p, label: p === from ? `${p} (where it is now)` : p }))}
+          label={liveT('srv.project')}
+          options={projects.map((p) => ({
+            value: p,
+            label: p === from ? liveT('srv.pWhereItIsNow', { p }) : p,
+          }))}
           value={project}
           disabled={!!running}
           onChange={(e) => setProject(e.target.value)}
@@ -487,6 +494,7 @@ export function IncusMoveDialog({
 /* Make an image -------------------------------------------------------------------------------------------- */
 
 export function IncusPublishDialog({ burrow, serverId, guest, onClose }: Base) {
+  const { t } = useWebI18n();
   const snaps = useHostManageRead({
     params: { burrow, serverId },
     query: { op: 'snapshot.list', guestId: guest.id, platform: 'incus' },
@@ -500,14 +508,13 @@ export function IncusPublishDialog({ burrow, serverId, guest, onClose }: Base) {
   const [fields, setFields] = useState<Record<string, string>>({});
   const { send, busy } = useManage(burrow, serverId);
   const from = snapshot || (stopped ? '' : (list[list.length - 1]?.name ?? ''));
-  const blocked =
-    !stopped && !from ? `Stop ${guest.name} first, or take a snapshot to make the image from.` : null;
-  const bad = alias.trim() ? incusObjectNameError(alias, { slash: true }) : null;
+  const blocked = !stopped && !from ? liveT('srv.stopNameFirstOrTakeA', { name: guest.name }) : null;
+  const bad = alias.trim() ? incusObjectNameError(alias, { slash: true }, currentLocale()) : null;
   return (
     <FormDialog
-      title={`Make an image of ${guest.name}`}
-      description="New instances can start from the image. It goes into this server’s images."
-      action={busy ? 'Starting…' : 'Make the image'}
+      title={liveT('srv.makeAnImageOfName', { name: guest.name })}
+      description={liveT('srv.newInstancesCanStartFromThe')}
+      action={busy ? liveT('srv.starting') : liveT('srv.makeTheImage')}
       busy={busy}
       disabled={!!blocked || !!bad}
       error={error ?? blocked}
@@ -525,7 +532,7 @@ export function IncusPublishDialog({ burrow, serverId, guest, onClose }: Base) {
               ...(from ? { snapshot: from } : {}),
             },
             name: guest.name,
-            what: incusTaskWhat('guest.publish', guest.name),
+            what: incusTaskWhat('guest.publish', guest.name, currentLocale()),
           });
           if (out.ok) onClose();
           else {
@@ -536,25 +543,29 @@ export function IncusPublishDialog({ burrow, serverId, guest, onClose }: Base) {
       }
     >
       <SelectField
-        label="From"
+        label={liveT('srv.from')}
         options={[
-          ...(stopped ? [{ value: '', label: `${guest.name} as it is now` }] : []),
-          ...list.map((s) => ({ value: s.name, label: `The snapshot ${s.name}` })),
-          ...(!stopped && !list.length ? [{ value: '', label: 'No snapshot yet' }] : []),
+          ...(stopped ? [{ value: '', label: t('incus.asItIsNow', { name: guest.name }) }] : []),
+          ...list.map((s) => ({ value: s.name, label: t('incus.theSnapshot', { name: s.name }) })),
+          ...(!stopped && !list.length ? [{ value: '', label: t('incus.noSnapshot') }] : []),
         ]}
         value={from}
         disabled={!stopped && !list.length}
         onChange={(e) => setSnapshot(e.target.value)}
       />
       <TextField
-        label="Name (alias)"
+        label={liveT('srv.nameAlias')}
         mono
         value={alias}
         error={bad ?? fields.alias}
-        hint="Leave it empty to find it by its fingerprint only."
+        hint={t('incus.aliasHint')}
         onChange={(e) => setAlias(e.target.value)}
       />
-      <TextField label="Description" value={description} onChange={(e) => setDescription(e.target.value)} />
+      <TextField
+        label={liveT('srv.description')}
+        value={description}
+        onChange={(e) => setDescription(e.target.value)}
+      />
     </FormDialog>
   );
 }
@@ -574,15 +585,15 @@ export function IncusDeleteDialog({
   const { send, busy } = useManage(burrow, serverId);
   const running = guest.state !== 'stopped';
   const blocked = running
-    ? `${guest.name} is running: stop it first.`
+    ? liveT('srv.nameRunningStopFirst', { name: guest.name })
     : protectedOn
-      ? `Protection is on for ${guest.name}: turn it off in Configuration first.`
+      ? liveT('srv.protectionIsOnForNameTurn', { name: guest.name })
       : null;
   return (
     <FormDialog
-      title={`Delete ${guest.name}?`}
-      description={`${guest.name}, its disk and its snapshots are removed from ${serverId} for good. Its backups go with it.`}
-      action={busy ? 'Deleting…' : `Delete ${guest.name}`}
+      title={liveT('srv.deleteName', { name: guest.name })}
+      description={liveT('srv.nameItsDiskAndItsSnapshots', { name: guest.name, serverId })}
+      action={busy ? liveT('srv.deleting') : liveT('srv.deleteName2', { name: guest.name })}
       serious
       busy={busy}
       disabled={typed.trim() !== guest.name || !!blocked}
@@ -597,7 +608,7 @@ export function IncusDeleteDialog({
             confirm: true,
             confirmName: guest.name,
             name: guest.name,
-            what: incusTaskWhat('guest.delete', guest.name),
+            what: incusTaskWhat('guest.delete', guest.name, currentLocale()),
           });
           if (out.ok) {
             onStarted?.(out.result.task?.id ?? null);
@@ -607,7 +618,7 @@ export function IncusDeleteDialog({
       }
     >
       <TextField
-        label={`Type ${guest.name} to confirm`}
+        label={liveT('srv.typeNameToConfirm', { name: guest.name })}
         mono
         value={typed}
         autoFocus

@@ -5,7 +5,13 @@
  * shared with the phone (phone-connect.md PC-04, AP-2901), and re-exported here. Pure: the components and the tests read
  * it.
  */
-import { connectionReason, connectionState, type StateTone } from '@whombat/client/connections';
+import {
+  connectionReason,
+  connectionState,
+  type StateTone,
+  sessionSecret,
+  usedByAutomations,
+} from '@whombat/client/connections';
 import {
   CATALOG_CATEGORIES,
   type CatalogCategory,
@@ -19,6 +25,7 @@ import {
   connectionHost,
 } from '@whombat/core/domain';
 import { formatAgo } from '@whombat/core/text';
+import { liveT, liveText } from '../../i18n/live';
 
 export {
   CONNECTABLE,
@@ -46,7 +53,8 @@ export {
   visibleFields,
 } from '@whombat/client/connections';
 
-import { addressReasonNote, addressReasonOf, CATALOG_REASON_TEXT } from '@whombat/client/connections';
+import { addressReasonNote, addressReasonOf } from '@whombat/client/connections';
+import { CATALOG_REASON_TEXT } from '../../i18n/clientWords';
 import { currentLocale } from '../../i18n/provider';
 
 /* The overview (CX-70) ------------------------------------------------------------------------- */
@@ -68,6 +76,8 @@ export interface CatalogRow {
   lookOnly: boolean;
   state: string;
   tone: StateTone;
+  /** Its sign-in ran out, so its fix is to sign in again (not a refused token or password, which wants a new one). */
+  signInAgain: boolean;
   /** Why it needs you (“Nextcloud signed Whombat out. Connect again to keep using it.”); null while it's fine. */
   reason: string | null;
 }
@@ -93,10 +103,22 @@ export function labelName(label: string, address: string | null): string {
     : label;
 }
 
+/**
+ * A sign-in that ran out, from the connection's status: a refused token of a connection only automations use, or a
+ * refused session password, asks for a new one instead (as `connectionState` words it).
+ */
+export function wantsSignInAgain(
+  c: Pick<ConnectionView, 'catalogId' | 'status' | 'signIn' | 'reauthReason'>,
+): boolean {
+  if (c.status !== 'needs_reauth') return false;
+  const refused = c.signIn === 'token' && (c.reauthReason === null || c.reauthReason === 'token_invalid');
+  return !(refused && (usedByAutomations(c.catalogId) || sessionSecret(catalogEntry(c.catalogId)) !== null));
+}
+
 export function catalogRow(c: ConnectionView): CatalogRow {
   const entry = catalogEntry(c.catalogId);
   const address = connectionAddress(c);
-  const state = connectionState(c);
+  const state = connectionState(c, currentLocale());
   return {
     id: c.id,
     catalogId: c.catalogId,
@@ -106,7 +128,8 @@ export function catalogRow(c: ConnectionView): CatalogRow {
     lookOnly: c.status === 'active' && c.access === 'read',
     state: state.text,
     tone: state.tone,
-    reason: connectionReason(entry, c),
+    signInAgain: wantsSignInAgain(c),
+    reason: connectionReason(entry, c, currentLocale()),
   };
 }
 
@@ -123,13 +146,12 @@ export function catalogRows(connections: readonly ConnectionView[]): CatalogRow[
  * Whombat TA-22, TA-23) the block adds `organization`: looking inside the reporting organization follows the token's
  * scope, not a switch in Whombat.
  */
-export const USED_BY_AUTOMATIONS = {
-  title: 'Used by automations',
-  /** Automations answer its customers too (AP-1112). */
-  text: 'Automations read its new reports, write their assessments back and reply to the customers. Your agent doesn’t use it in chats: in an automation it reads the report it’s given.',
-  organization:
-    'In an automation your agent also looks inside the organization a report comes from, read-only, when the token has reports:assess.',
-} as const;
+export const USED_BY_AUTOMATIONS = liveText({
+  title: 'connections.usedByAutomations',
+  /** Automations answer its customers too. */
+  text: 'connections.usedByAutomationsText',
+  organization: 'connections.usedByAutomationsOrg',
+});
 
 /** What the poller that reads it for automations says (TA-03, TA-05), in plain words with the time. */
 export interface PollerNote {
@@ -203,7 +225,7 @@ export function catalogTileState(status: CatalogEntryStatus | undefined): TileSt
   if (address === 'needs_mac')
     return { action: CATALOG_REASON_TEXT.needsMacAction, note: addressReasonNote(address), addServer: true };
   if (address) return { action: 'View', note: addressReasonNote(address) };
-  return { action: 'Set up', note: 'Set it up once, then you can connect.' };
+  return { action: 'Set up', note: liveT('connections.setUpOnce') };
 }
 
 /**

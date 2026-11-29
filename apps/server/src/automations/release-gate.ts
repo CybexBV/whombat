@@ -19,6 +19,7 @@ import { eq } from 'drizzle-orm';
 import type { Config } from '../config';
 import type { Database } from '../db/client';
 import { runtimeReleases } from '../db/schema/index';
+import { dbWrite } from '../db/writes';
 import { conflict } from '../lib/errors';
 import { buildInfo } from '../version';
 
@@ -170,10 +171,12 @@ export async function recordRuntimeRelease(
   const releaseId = config.WHOMBAT_RELEASE_ID?.trim();
   if (!releaseId || releaseId === BEFORE_FIRST_RELEASE) return;
   const build = buildInfo();
-  await db
-    .insert(runtimeReleases)
-    .values({ releaseId, version: build.version, schema: build.schema, firstStartedAt: now })
-    .onConflictDoNothing();
+  await dbWrite(db, (w) =>
+    w
+      .insert(runtimeReleases)
+      .values({ releaseId, version: build.version, schema: build.schema, firstStartedAt: now })
+      .onConflictDoNothing(),
+  );
 }
 
 /** Whether `releaseId` recorded itself in `runtime_releases`. */

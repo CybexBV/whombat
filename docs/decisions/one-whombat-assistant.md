@@ -1,6 +1,6 @@
 # One Whombat — the assistant, chats, Home, changes, widgets (stream SW, 2026-10-17)
 
-Stream SW of `docs/implementation/one-whombat/assignment.md` §6.1, under `docs/decisions/one-whombat.md` (ONE-01…ONE-22).
+Stream SW of `docs/archive/implementation/one-whombat/assignment.md` §6.1, under `docs/decisions/one-whombat.md` (ONE-01…ONE-22).
 
 | # | Decision | Why |
 |---|---|---|

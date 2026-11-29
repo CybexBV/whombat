@@ -2759,7 +2759,7 @@ Every package is 0.22.4.
 
 ## CT-148 Contracts 0.23.0: rich messages, subscription usage, agent card copy (Whombat ui-improvements, workstream C) (2026-09-29)
 
-One minor release for John's eight UI items of 2026-09-29 (`docs/implementation/ui-improvements/assignment.md` in the
+One minor release for John's eight UI items of 2026-09-29 (`docs/archive/implementation/ui-improvements/assignment.md` in the
 Whombat repository): the Markdown parser's tables, task lists, heading levels and code previews (CT-149, CT-150), the
 message text limit (CT-151), attachment previews and AVIF (CT-152), subscription usage (CT-153…CT-156), the session
 API level and runtime features (CT-157) and agent card copy (CT-158). Every package is 0.23.0.
@@ -2945,7 +2945,7 @@ to 23 and send level-21 runtimes to “needs an update” for nothing. Every pac
 
 ## CT-160 Contracts 0.25.0: Feedback's navigation trail and reporter sign-in (2026-09-30)
 
-John, 2026-09-30 (Whombat `docs/implementation/feedback-reporters/assignment.md`, decisions FR-*): the widget sends the
+John, 2026-09-30 (Whombat `docs/archive/implementation/feedback-reporters/assignment.md`, decisions FR-*): the widget sends the
 visitor's last 10 page views on the site with a report, and a visitor may sign in with their email address and a
 6-digit code, so their reports are marked “Email verified” and “Your reports” shows how each is going. Reporting
 without signing in stays. These supersede, for these features only, the Feedback non-goals (no customer login, status
@@ -3073,7 +3073,7 @@ runtimes to “needs an update” for nothing; the feature name gates everything
 
 ## CT-166 Contracts 0.26.0: the essentials (Whombat essentials, stream C) (2026-09-30)
 
-John, 2026-09-30 (Whombat `docs/implementation/essentials/assignment.md`, items 1–12 and 14): the contracts every other
+John, 2026-09-30 (Whombat `docs/archive/implementation/essentials/assignment.md`, items 1–12 and 14): the contracts every other
 stream (runtime R1–R3, web W1–W3, mobile M) builds on. CT-167…CT-184 say what each part adds and CT-184 lists every name
 that differs from the assignment's proposal. Every package is 0.26.0; `SESSION_API_LEVEL` is 24 (CT-183).
 
@@ -3579,7 +3579,7 @@ can't serve it. The runtime side is Whombat `docs/decisions/browser.md` BT-48…
 
 John, 2026-10-01: “At Vault we should be able to add a private SSH key, so an agent gets the ability to SSH into a
 server” and “A single SSH private key can give access to multiple servers”. The spec is Whombat
-`docs/decisions/vault.md` VT-S01…VT-S15; this is its contract (stream 1 of `docs/implementation/vault-ssh/`).
+`docs/decisions/vault.md` VT-S01…VT-S15; this is its contract (stream 1 of `docs/archive/implementation/vault-ssh/`).
 
 - **Kind and template.** `VAULT_ENTRY_KINDS` `mcp|http|login|ssh|secret`, `VAULT_TEMPLATES`
   `mcp|token|basic|login|ssh|secret` (SSH key after Login, as the tiles read). `VAULT_TEMPLATE_DEFS.ssh` “SSH key” /
@@ -3781,7 +3781,7 @@ No other Go, JSON Schema or vector change (the Vault has no Go bindings, as CT-1
 
 John, 2026-10-01, after `@banjo are you able to connect to root@203.0.113.44 …` woke nobody: “if I can make this
 mistake any user can”; lowercase must wake the agent, “or even better auto-correct it in the chat”. The spec is
-Whombat `docs/decisions/messaging.md` MS-C01…MS-C03 (stream 1 of `docs/implementation/agent-guidance/`). All in
+Whombat `docs/decisions/messaging.md` MS-C01…MS-C03 (stream 1 of `docs/archive/implementation/agent-guidance/`). All in
 `@whombat/core/text` (`text/mentions.ts`), pure, unit-tested (`mentions-case.test.ts`).
 
 - **`mentionCorrections(text, targets)`** → `MentionCorrection[] {start, end, from, to}`: every `@word` that names a
@@ -3863,7 +3863,7 @@ John, 2026-10-01, after he couldn't give Banjo (Developer) “Deploy” or “Me
 be able to assign both merge and deploy to an agent when I want to. For both I would like to introduce 3 states:
 disable / enable / ask.” This supersedes the mock's “Merge into main · people only” and “Deploy · always asks a
 person” (it is John's call). The spec is Whombat `docs/decisions/runs-approvals.md` MDS-01…MDS-07
-(`docs/implementation/merge-deploy-keys/assignment.md`).
+(`docs/archive/implementation/merge-deploy-keys/assignment.md`).
 
 - **Caps lifted (MDS-01).** `merge.main`, `deploy`, `deploy.staging`, `deploy.production` have `agentMaxTier: 'can'`.
   Descriptions lose their caps: Merge into main “Merge pull requests into the default branch.”, Deploy “Deploy to any
@@ -4009,7 +4009,7 @@ channel is empty again.” The runtime side is Whombat `docs/decisions/channel-c
 
 John, 2026-10-02: “Give each agent a real computer and let it do what it's asked. Keep a person in the loop only for
 consequential actions, and keep the walls that protect the team.” The spec is Whombat `docs/decisions/agent-computer.md`
-(AC-00…AC-52; stream 1 of `docs/implementation/agent-computer/assignment.md`). An agent's computer is an unprivileged
+(AC-00…AC-52; stream 1 of `docs/archive/implementation/agent-computer/assignment.md`). An agent's computer is an unprivileged
 container inside the appliance (AC-00, AC-01).
 
 - **`RunCommandAction`** `{type: 'run_command', params: {command (1–8000), category: CommandCategory, target: string |
@@ -4575,7 +4575,7 @@ API level change. Every package is 0.43.0.
 
 John, 2026-10-03: “make the agents really capable … I think that we have too many restrictions”. The spec is Whombat
 `docs/decisions/resourceful-agents.md` (RA-01…RA-62; this is stream C of
-`docs/implementation/resourceful-agents/assignment.md`). The keys part (RA-01, RA-02, RA-04), in `@whombat/core/keys`:
+`docs/archive/implementation/resourceful-agents/assignment.md`). The keys part (RA-01, RA-02, RA-04), in `@whombat/core/keys`:
 
 - **Six risk rows (RA-01).** `KEY_TIER_ROWS` is `['deploy', 'merge', 'branch.main.push', 'commands.destructive',
   'messages.external', 'refunds.issue']` (RA-01's order; until 0.43 Merge, Deploy, Push to main). A row is still named
@@ -5383,7 +5383,7 @@ package is 0.54.1; level 33.
 
 ## CT-295 Stop an agent's turn: `dispatches.cancel` (contracts 0.55.0) (2026-10-07)
 
-Whombat `docs/implementation/improvement-review/assignment.md` §3 item 1 (John, 2026-10-07: new feature 4). Feature
+Whombat `docs/archive/implementation/improvement-review/assignment.md` §3 item 1 (John, 2026-10-07: new feature 4). Feature
 **`dispatches.cancel`**.
 
 - **`dispatches.cancel`** — `POST /burrows/:burrow/dispatches/:dispatchId/cancel`, no body → `CancelDispatchResponse
@@ -6446,8 +6446,8 @@ Every package is 0.79.0.
 
 John, 2026-10-17: Whombat becomes one Whombat per person, connected to servers, Home Assistant, network gear, mail and
 services, with dashboards (Whombat `docs/decisions/one-whombat.md` ONE-01…ONE-22, the settled decisions; not reopened
-here). Built against `docs/implementation/one-whombat/assignment.md` §3; the released names are in Whombat
-`docs/implementation/one-whombat/contracts-0.80.md`. Everything is additive: optional fields, new ops, new events older
+here). Built against `docs/archive/implementation/one-whombat/assignment.md` §3; the released names are in Whombat
+`docs/archive/implementation/one-whombat/contracts-0.80.md`. Everything is additive: optional fields, new ops, new events older
 clients skip, a new card kind older clients null (tolerant decoding).
 
 - **Home** (`domain/home.ts`): `HomeOverview {summary {needsYou, working, problems}, needsYou, working, things,
@@ -6569,7 +6569,7 @@ Every package is 0.80.0.
 ## CT-344 Contracts 0.80.1: what the one-Whombat streams found missing (2026-10-17)
 
 A patch over 0.80.0 (CT-336…CT-343), all additive, with the gaps the first wave of streams reported (Whombat
-`docs/implementation/one-whombat/contracts-0.80.1.md`). **`SESSION_API_LEVEL` stays 39** and no feature name is added,
+`docs/archive/implementation/one-whombat/contracts-0.80.1.md`). **`SESSION_API_LEVEL` stays 39** and no feature name is added,
 as for every patch: 0.80.0 never reached a runtime (it lives only on the `one` integration branches, which ship together
 with 0.80.1), so no client meets a level-39 runtime without these ops. What a runtime may lack is negotiated where the
 protocol already does it: the console stream has its capability `stream.console` (CT-350), and an op a runtime doesn't
@@ -6803,7 +6803,7 @@ Every package is 0.82.1.
 
 ## CT-363 Incus and unRAID server kinds, the self guest (2026-10-17)
 
-Whombat incus-unraid.md IU-02, IU-03 (build brief `docs/implementation/incus-unraid/assignment.md` §2.1).
+Whombat incus-unraid.md IU-02, IU-03 (build brief `docs/archive/implementation/incus-unraid/assignment.md` §2.1).
 
 - **`HostServerPlatform`** gains `incus` (Incus without Proxmox VE or unRAID) and `unraid` at the end; a client maps a
   value it doesn't know to `standard`. **`HostManagePlatform`** gains `unraid`.
@@ -7036,7 +7036,7 @@ characters).
 
 ## CT-379 Contracts 0.85.0: add a server by signing in once (2026-10-18)
 
-CT-373…CT-378 (Whombat server-signin.md SI-01…SI-13, build brief `docs/implementation/server-signin/assignment.md`
+CT-373…CT-378 (Whombat server-signin.md SI-01…SI-13, build brief `docs/archive/implementation/server-signin/assignment.md`
 §2.3). Additive: new enums and schemas, optional fields, an optional body, two new ops, a new event, a new tool and
 guide topic. Feature **`hosts.install`** (`SINCE_0_85`): a client offers Sign in once only on runtimes that have it;
 older runtimes get Run a command only. **`SESSION_API_LEVEL` stays 39**, as for 0.79.0 (CT-335) and 0.76.0 (CT-332):
@@ -8057,7 +8057,7 @@ branch `au`.
 ## CT-517 The desk screen's settings, and what Settings sees (2026-10-20)
 
 John, 2026-10-20: “it would be awesome if we can actually do something with the screen when we have this on our desk.”
-Whombat `docs/decisions/desk-display.md` DK-01…DK-15 has the decisions, `docs/implementation/desk-display/assignment.md`
+Whombat `docs/decisions/desk-display.md` DK-01…DK-15 has the decisions, `docs/archive/implementation/desk-display/assignment.md`
 §2 the shapes; this is their contract. Core `domain/desk.ts`: **`DeskLockedView`** (`time` · `summary` ·
 `everything`), **`DeskNight`** (`dim` · `black`), **`DeskQuietHours {enabled, start, end}`** and **`DeskSettings
 {lockedView, quietHours, night, voice}`** with Zod defaults (`summary`, 23:00–07:00 on, `dim`, on;
@@ -8303,7 +8303,7 @@ vectors (`pnpm gen` unchanged). Every package is 0.100.1, tag `contracts-v0.100.
 
 John, 2026-10-20: “When we install a Whombat appliance I want the appliance to detect if it has a real monitor and
 automatically pair the monitor if it has one. … the default should be that the monitor works immediately.” Whombat
-`docs/decisions/desk-display.md` DK-16…DK-25 has the decisions, `docs/implementation/desk-display/auto-pair.md` §2 the
+`docs/decisions/desk-display.md` DK-16…DK-25 has the decisions, `docs/archive/implementation/desk-display/auto-pair.md` §2 the
 shapes; this is their contract. DK-16. Core **`DeskDisplay {connected, real, builtIn, name}`**: `connected` is today's
 `DeskScreen.hasDisplay` (a DRM connector reads `connected`); `real` a monitor or a laptop's own panel — connected, not a
 virtual machine's driver, an EDID whose maker isn't a virtual display's; `builtIn` an eDP, LVDS or DSI panel; `name` the
@@ -8460,7 +8460,7 @@ carries it.
 
 John, 2026-10-20: “I installed a whombat appliance and the mic is not working, also WiFi is not working by default. Is
 there a way to implement better hardware support, including WiFi?” Whombat `docs/decisions/hardware-support.md`
-HD-01…HD-11 has the decisions, `docs/implementation/hardware-support/assignment.md` §2.1–2.5 the shapes; this is their
+HD-01…HD-11 has the decisions, `docs/archive/implementation/hardware-support/assignment.md` §2.1–2.5 the shapes; this is their
 contract. Device names, vendors, models, interface names, SSIDs and the kernel's lines are what the machine says, in any
 script, so they are display text: **`HOST_TEXT_RES`** (`@whombat/protocol/session`, `session/hardware.ts`), the desk's
 form `^(?:[^\p{Cc}\p{Cf}\p{Cs}\p{Z}]| ){min,max}$` (flag `u`, CT-529) at the lengths the report uses (1…15, 1…32, 1…64,
@@ -8625,7 +8625,7 @@ Go types. `NetworkCandidate` and `NetworkStatus` are unchanged. **`SESSION_API_L
 
 John, 2026-10-20: “Allow a four-digit PIN at the appliance monitor. Also, can we detect if the user is present? …
 Use the camera for this.” Whombat `docs/decisions/desk-display.md` DK-26…DK-35 has the decisions,
-`docs/implementation/desk-display/presence.md` §2 the shapes; this is their contract. DK-26. Core **`DESK_PIN_MIN`** (4),
+`docs/archive/implementation/desk-display/presence.md` §2 the shapes; this is their contract. DK-26. Core **`DESK_PIN_MIN`** (4),
 **`DESK_PIN_MAX`** (6), **`DESK_PIN_RE`** `^[0-9]{4,6}$` (was `^[0-9]{6}$`; ASCII digits written out, CT-529) and
 **`DeskPinDigits`** (`int`, 4…6). `desk.pair`'s and `desk.setPin`'s `pin` (`DeskPin`) and the desk socket's
 `DeskUnlockRequest.pin` follow the pattern, so 4, 5 and 6 digits pass and 3, 7 and other scripts' digits don't (schema
@@ -9038,7 +9038,7 @@ CT-660…CT-664, on top of 0.107.0. Additive for older consoles and runtimes (DK
 ## CT-670 Bluetooth addresses, names, kinds and bars (2026-10-20)
 
 John, 2026-10-20 (Whombat main checkout): “Implement your original idea so we can pair keyboards, mice, speakers, etc”.
-Whombat `docs/decisions/bluetooth.md` BT-01…BT-11 has the decisions, `docs/implementation/bluetooth/assignment.md` §2 the
+Whombat `docs/decisions/bluetooth.md` BT-01…BT-11 has the decisions, `docs/archive/implementation/bluetooth/assignment.md` §2 the
 shapes; this is their contract (`@whombat/protocol/session`, `bluetooth.ts`). **`BluetoothAddress`** (`BLUETOOTH_ADDRESS_RE`
 `^[0-9A-F]{2}(:[0-9A-F]{2}){5}$`, upper case only: one spelling, so the address can be a row's key; producers upper-case
 what BlueZ gives). **`BluetoothName`**: the hardware report's display text (`hostTextSchema(80)`, CT-560's form, which
@@ -10063,7 +10063,7 @@ use the fixtures' ids or names.
 ## CT-860 A server card's id and disk: `DeskServer.id`, `DeskServer.disk` (2026-10-21)
 
 John, 2026-10-21 (Whombat `docs/decisions/desk-display.md` DK-80…DK-89, build brief
-`docs/implementation/desk-display/server-cards.md`): server cards three to a row with CPU, MEM and DISK on their own
+`docs/archive/implementation/desk-display/server-cards.md`): server cards three to a row with CPU, MEM and DISK on their own
 lines, and touching a card opens the server's own screen. **`DeskServer.id`** (`DeskServerId`, CT-862): the hosts
 service's id, so the card opens (DK-83). **`DeskServer.disk`** (`DeskMeter`, whole %): its storage in use, the card's
 third line, in `DESK_BOX_TONES.storage`'s tones (DK-80). Both optional and additive: an older console strips them and

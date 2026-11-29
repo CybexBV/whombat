@@ -23,6 +23,8 @@ import { Button } from '../../../components/Button';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { Modal, ModalDescription, ModalTitle } from '../../../components/Modal';
+import { liveT } from '../../../i18n/live';
+import { useWebI18n } from '../../../i18n/provider';
 import { useManage } from '../manage/useManage';
 import styles from '../Things.module.css';
 
@@ -146,17 +148,19 @@ export function EditDialog({
         {step === 'edit' && children ? (
           <>
             {empty ? (
-              <span className={cx(styles.lbl, styles.spacer)}>{draft ? 'Nothing changed yet' : ''}</span>
+              <span className={cx(styles.lbl, styles.spacer)}>
+                {draft ? liveT('srv.nothingChangedYet') : ''}
+              </span>
             ) : null}
-            <Button onClick={onClose}>Cancel</Button>
+            <Button onClick={onClose}>{liveT('srv.cancel')}</Button>
             <Button type="submit" form={formId} variant="primary" disabled={empty}>
-              Review
+              {liveT('srv.review')}
             </Button>
           </>
         ) : (
           <>
             <Button disabled={busy} onClick={children ? () => setStep('edit') : onClose}>
-              {children ? 'Back' : 'Cancel'}
+              {children ? liveT('srv.back') : liveT('srv.cancel')}
             </Button>
             <Button
               variant="primary"
@@ -165,7 +169,7 @@ export function EditDialog({
               aria-busy={busy || undefined}
               onClick={() => void apply()}
             >
-              {busy ? 'Applying…' : 'Apply'}
+              {busy ? liveT('srv.applying') : liveT('srv.apply')}
             </Button>
           </>
         )}
@@ -185,26 +189,27 @@ export function ReviewList({
   /** libvirt keeps a running VM as it is until it's started again (AP-1652). */
   startNote?: boolean;
 }) {
-  if (!rows.length) return <p className={styles.dialogBody}>Nothing to change: it already is like this.</p>;
+  const { t } = useWebI18n();
+  if (!rows.length) return <p className={styles.dialogBody}>{liveT('srv.nothingToChangeItAlreadyIs')}</p>;
   return (
     <div>
       <h3 className={styles.lbl} style={{ margin: '0 0 6px' }}>
-        Review the change
+        {t('guest.reviewChange')}
       </h3>
-      <ul className={styles.review} aria-label="Changes">
+      <ul className={styles.review} aria-label={liveT('srv.changes')}>
         {rows.map((r) => (
           <li key={`${r.op}-${r.key}`}>
             <b>{r.key}</b>
             {r.op === 'delete' ? (
               <span>
-                <span className={styles.old}>{shownValue(r.key, r.old)}</span> → removed
+                <span className={styles.old}>{shownValue(r.key, r.old)}</span> {liveT('srv.removed')}
               </span>
             ) : (
               <span>
                 <span className={styles.old}>{shownValue(r.key, r.old)}</span>
                 {' → '}
-                <span>{SECRET_KEYS.has(r.key) ? '(new value)' : shownValue(r.key, r.new)}</span>
-                {r.op === 'revert' ? ' (back as it was)' : ''}
+                <span>{SECRET_KEYS.has(r.key) ? liveT('srv.newValue') : shownValue(r.key, r.new)}</span>
+                {r.op === 'revert' ? liveT('srv.backAsItWas') : ''}
               </span>
             )}
           </li>
@@ -212,9 +217,7 @@ export function ReviewList({
       </ul>
       {restartNote ? (
         <p className={styles.dialogBody} style={{ marginTop: 10, fontSize: 13.5 }}>
-          {startNote
-            ? 'It’s running: what it can’t take live applies when it next starts.'
-            : 'It’s running: what it can’t take live applies at the next restart.'}
+          {startNote ? liveT('srv.itsRunningWhatItCantTake') : liveT('srv.itsRunningWhatItCantTake2')}
         </p>
       ) : null}
     </div>
@@ -223,6 +226,7 @@ export function ReviewList({
 
 /** Changes that wait for a restart: each now → then, Revert, and Restart now. */
 export function PendingBanner({ ctx, onRestart }: { ctx: EditCtx; onRestart: () => void }) {
+  const { t, tp } = useWebI18n();
   const { send, busy } = useManage(ctx.burrow, ctx.serverId);
   const keys = pendingKeys(ctx.config);
   if (!keys.length) return null;
@@ -243,12 +247,8 @@ export function PendingBanner({ ctx, onRestart }: { ctx: EditCtx; onRestart: () 
         <Icon icon={Clock} size={16} />
       </span>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <b id="pending-title">
-          {keys.length === 1
-            ? 'A change applies at the next restart'
-            : `${keys.length} changes apply at the next restart`}
-        </b>
-        <ul className={styles.review} aria-label="Waiting for a restart" style={{ marginTop: 6 }}>
+        <b id="pending-title">{tp('guest.pendingChanges', keys.length, { n: keys.length })}</b>
+        <ul className={styles.review} aria-label={t('guest.waitingForRestart')} style={{ marginTop: 6 }}>
           {keys.map((k) => {
             const removed = !(k in (ctx.config.pending ?? {}));
             return (
@@ -259,7 +259,7 @@ export function PendingBanner({ ctx, onRestart }: { ctx: EditCtx; onRestart: () 
                   {removed ? 'removed' : shownValue(k, ctx.config.pending?.[k])}
                 </span>
                 <button type="button" className={styles.cardLink} disabled={busy} onClick={() => revert([k])}>
-                  Revert <span className={styles.srOnly}>{k}</span>
+                  {liveT('srv.revert')} <span className={styles.srOnly}>{k}</span>
                 </button>
               </li>
             );
@@ -267,11 +267,11 @@ export function PendingBanner({ ctx, onRestart }: { ctx: EditCtx; onRestart: () 
         </ul>
         <div className={styles.noticeActs}>
           <Button size="sm" variant="primary" onClick={onRestart} disabled={busy}>
-            Restart now
+            {t('guest.restartNow')}
           </Button>
           {keys.length > 1 ? (
             <Button size="sm" onClick={() => revert(keys)} disabled={busy}>
-              Revert all
+              {t('guest.revertAll')}
             </Button>
           ) : null}
         </div>

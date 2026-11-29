@@ -20,8 +20,8 @@ What isn't here: Whombat's cloud services (control, the relay, the update servic
 operator panel. The product spec and design references (`docs/design-handoff/`) and the decisions behind the code
 (`DECISIONS.md`, `docs/decisions/`) are.
 
-You can read it, build it, run its tests, and run a **community box** from it: the same runtime, without a licence
-check, relay or control, that you claim and use in a browser on your own machine.
+You can read it, build it, run its tests, and run a **community box** from it: the same runtime, without the relay or
+control, that you claim and use in a browser on your own machine.
 
 ## Run a community box from source
 
@@ -65,6 +65,9 @@ pnpm db:seed                      # the mock world, in your own database only
 pnpm dev:ask "What is Dusty working on?"   # in another shell: ask the agent in the first owner's Chat
 pnpm dev:web                      # the web app with hot reload at :5180, against a running `pnpm dev`
 ```
+
+`pnpm check` fits a machine with 16 GB of memory: it type-checks two packages at a time. On a bigger one,
+`TYPECHECK_JOBS=16 pnpm check` checks more at once.
 
 The apps: [docs/app/README.md](app/README.md) and [apps/mobile/README.md](../apps/mobile/README.md).
 
@@ -139,6 +142,7 @@ repository, such as Whombat's cloud services, takes the contracts as releases: `
 | `pnpm app:release` | The box's page as one checksummed archive, `dist-release/app/<version>/` (`docs/app/publishing.md`) |
 | `pnpm notices` | Regenerate `THIRD_PARTY_NOTICES.md` (`--check` to verify) |
 | `pnpm decision-ids` | Check that each decision id is defined in one decision file and that every id cited in code appears in the docs (`--write` rewrites `scripts/decision-ids/baseline.json`) |
+| `pnpm file-sizes` | Check that no code file passed 1,500 lines and no listed big one grew (`pnpm lint` runs it; `--write` lowers the counts in `scripts/file-size/baseline.json` after a file shrank) |
 | `pnpm db:migrate` | Apply Drizzle migrations to `DATABASE_URL` |
 | `pnpm db:reset` | Drop and recreate the schema, then migrate — only your own disposable database |
 | `pnpm db:seed` | Load the mock world (`--relative` shifts it to today) |

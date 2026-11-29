@@ -89,13 +89,13 @@ func supportRefusal(err error) (int, string) {
 	_, detail := controlapi.ErrorCodes(err)
 	switch {
 	case controlapi.IsRevoked(err):
-		return http.StatusForbidden, controlapi.LicenceRevoked
+		return http.StatusForbidden, controlapi.DeviceRevoked
 	case errors.As(err, &he) && he.Status == http.StatusTooManyRequests:
-		return http.StatusTooManyRequests, controlapi.LicenceRateLimited
+		return http.StatusTooManyRequests, controlapi.RateLimited
 	case errors.Is(err, controlapi.ErrUnavailable):
 		return http.StatusServiceUnavailable, "unavailable"
-	case detail == controlapi.LicenceUnclaimed:
-		return http.StatusConflict, controlapi.LicenceUnclaimed
+	case detail == controlapi.DeviceUnclaimed:
+		return http.StatusConflict, controlapi.DeviceUnclaimed
 	}
 	return http.StatusBadGateway, "control_refused"
 }

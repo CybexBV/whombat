@@ -1,6 +1,6 @@
 # Add a server by signing in once — the Whombat server (stream S, 2026-10-18)
 
-Stream S of `docs/implementation/server-signin/assignment.md` §2.4, under `docs/decisions/server-signin.md` (SI-01…SI-13),
+Stream S of `docs/archive/implementation/server-signin/assignment.md` §2.4, under `docs/decisions/server-signin.md` (SI-01…SI-13),
 contracts 0.85.0 (CT-373…CT-379) and hosts HS-93… (the pre-approved enrollments, `GET /agent-install.sh`,
 `install.sh --control` and its result lines). Code: `apps/server/src/hosts/install.ts`, `install-words.ts`, the routes in
 `routes.ts`, `server_add` in `tools.ts`, and the SSH sign-in next to the Vault's in `apps/server/src/vault/ssh-signin.ts`.

@@ -1,6 +1,6 @@
 # GitHub polling and integration-test speed (PL-01…PL-08)
 
-Stream SG of the 2026-10-07 improvement review (`docs/implementation/improvement-review/report.md` A1-8, A2-4, A2-8).
+Stream SG of the 2026-10-07 improvement review (`docs/archive/implementation/improvement-review/report.md` A1-8, A2-4, A2-8).
 The poller read every switched-on repo every 30 s, 24/7, at 1 + 2·P requests a read (P open PRs: the open-PR list,
 then check runs and reviews per PR); a head without check runs never got `checks_handled_sha`, so it was looked at on
 every read forever; CI results reached the agent waiting on them 30–60 s late; and every integration-test file ran all

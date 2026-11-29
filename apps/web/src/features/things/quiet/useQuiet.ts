@@ -5,10 +5,10 @@
  * `things.quiet` and `things.watch` says `mayChange`. Without the feature there are no actions: an older
  * Whombat shows no ⋯ menu and no Undo.
  */
-import { QUIET_TOASTS } from '@whombat/client';
 import { type QuietActions, useQuietActions, useThingWatch } from '@whombat/client/react';
 import { type ThingWatchCheck, thingId } from '@whombat/core';
 import { useToast } from '../../../components/Toast';
+import { QUIET_TOASTS } from '../../../i18n/clientWords';
 import { useBurrowContext } from '../../messaging/useRoom';
 
 /** A refusal's or failure's words stay up long enough to read. */

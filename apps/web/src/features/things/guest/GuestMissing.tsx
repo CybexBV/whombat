@@ -4,6 +4,8 @@
  */
 import { useTheAgent } from '@whombat/client/react';
 import { Button } from '../../../components/Button';
+import { liveT } from '../../../i18n/live';
+import { useWebI18n } from '../../../i18n/provider';
 import { Card } from '../parts';
 import { useThingSearch } from '../search';
 import styles from '../Things.module.css';
@@ -20,22 +22,21 @@ export function GuestMissing({
   guestName?: string | null;
   onRetry: () => void;
 }) {
+  const { t } = useWebI18n();
   const [, set] = useThingSearch();
   const { words } = useTheAgent(burrow);
-  const what = guestName ? `“${guestName}”` : 'this machine';
+  const what = guestName ? `“${guestName}”` : liveT('srv.thisMachine');
   return (
     <Card>
       <div className={styles.missing} role="alert">
-        <p>
-          {serverName} doesn’t have {what} any more, or Whombat couldn’t reach it just now.
-        </p>
+        <p>{liveT('srv.guestMissingLine', { server: serverName, what })}</p>
         <div className={styles.missingActs}>
           <Button variant="primary" onClick={() => set({ guest: undefined, gtab: undefined, tab: 'guests' })}>
-            Back to {serverName}’s machines
+            {liveT('srv.backToServersMachines', { server: serverName })}
           </Button>
           <Button onClick={() => set({ ask: '1' }, { replace: true })}>{words.ask}</Button>
           <Button variant="link" onClick={onRetry}>
-            Try again
+            {t('common.tryAgain')}
           </Button>
         </div>
       </div>

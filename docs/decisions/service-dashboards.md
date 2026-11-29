@@ -9,7 +9,7 @@ and the list per service, then “I agree fully with this and I would like you t
 
 Builds on connection-pages.md (CP-*), dashboards.md (DS-*), connections-page.md (CN-*), fusebox-page.md (FP-*) and
 connections-more.md (CM-*). Contracts 0.121.0 (CT-1000…CT-1049), whombat-app 0.123.0 (AP-4530…AP-4729), migration
-0135. Server details are SD-S* (`## Server details` below); the brief is `docs/implementation/service-dashboards/assignment.md`.
+0135. Server details are SD-S* (`## Server details` below); the brief is `docs/archive/implementation/service-dashboards/assignment.md`.
 
 ## The rule
 

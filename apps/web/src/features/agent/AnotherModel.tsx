@@ -1,9 +1,9 @@
-import { LOCAL_MODEL_TEXT } from '@whombat/client';
 import { MODEL_ID_MAX } from '@whombat/core/domain';
 import { useId, useState } from 'react';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Input } from '../../components/Input';
+import { LOCAL_MODEL_TEXT } from '../../i18n/clientWords';
 import styles from './AnotherModel.module.css';
 
 /**

@@ -137,21 +137,6 @@ export async function mentionTargets(
   }));
 }
 
-/**
- * Whether the actor's message would wake the agent (LC-10): it is the person's message in their chat with it, or it
- * mentions it. The same rule `postMessage` dispatches by.
- */
-export async function wouldWakeAgent(
-  ctx: ApplyContext,
-  conv: Pick<ConversationRow, 'id' | 'kind' | 'dmAgentId' | 'dmPersonId'>,
-  text: string,
-): Promise<boolean> {
-  if (conv.kind === 'dm' && conv.dmAgentId && ctx.actor.id === conv.dmPersonId) return true;
-  const targets = await mentionTargets(ctx, ctx.burrow.id);
-  const mentions = resolveMentions(text.trim(), targets).filter((m) => m !== ctx.actor.id);
-  return targets.some((t) => t.kind === 'agent' && mentions.includes(t.id));
-}
-
 export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Promise<PostedMessage> {
   const { tx, actor, burrow } = ctx;
   const conv = args.conversation;
@@ -349,10 +334,9 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
       requests.push({ agentId: conv.dmAgentId, trigger: trigger ?? 'dm' });
     }
     // A run that waits on this person here (resourceful-agents.md RA-DS62): their message — naming its agent or no
-    // agent — answers it, and wakes its agent on the run (its checkout and tools) instead of in a chat turn. Not on a
-    // lapsed licence, where only messages that wake nobody are posted (LC-10).
+    // agent — answers it, and wakes its agent on the run (its checkout and tools) instead of in a chat turn.
     const onRuns = new Set<string>();
-    if (authorKind === 'person' && !trigger && !services.licence.lapsed) {
+    if (authorKind === 'person' && !trigger) {
       const waiting = await runsAwaitingAnswer(tx, {
         burrowId: burrow.id,
         conversationId: conv.id,

@@ -11,6 +11,8 @@ import {
 import { Image as ImageIcon } from 'lucide-react';
 import { type ReactNode, useMemo, useState } from 'react';
 import { cx } from '../../components/cx';
+import { liveT } from '../../i18n/live';
+import { useWebI18n } from '../../i18n/provider';
 import { CodeBlock } from './CodeBlock';
 import { HtmlPreviewCard, MermaidPreview } from './HtmlPreview';
 import { ImageLightbox, LightboxImage } from './MessageAttachments';
@@ -96,7 +98,7 @@ function InlineImage({ src, alt, ctx }: Picture & { ctx: Ctx }) {
     <button
       type="button"
       className={styles.imageButton}
-      aria-label={alt ? `Open image: ${alt}` : 'Open image'}
+      aria-label={alt ? liveT('messages.openImageAlt', { alt }) : liveT('messages.openImage')}
       onClick={() => ctx.open({ src, alt })}
     >
       {img}
@@ -148,6 +150,7 @@ const SVG_WIDTH = 360;
 
 /** An SVG an agent drew (CT-90): the picture, with its code a toggle away (AP-101). */
 function SvgBlock({ text, src, ctx }: { text: string; src: string; ctx: Ctx }) {
+  const { t } = useWebI18n();
   const [code, setCode] = useState(false);
   // An SVG with only a viewBox has no size of its own as an image: its declared width, else 360px.
   const width = Math.min(svgIntrinsicSize(text)?.width ?? SVG_WIDTH, SVG_WIDTH);
@@ -156,8 +159,8 @@ function SvgBlock({ text, src, ctx }: { text: string; src: string; ctx: Ctx }) {
       <button
         type="button"
         className={styles.imageButton}
-        aria-label="Open drawing"
-        onClick={() => ctx.open({ src, alt: 'Drawing' })}
+        aria-label={t('messages.openDrawing')}
+        onClick={() => ctx.open({ src, alt: t('messages.drawing') })}
       >
         <img className={styles.image} src={src} alt="Drawing" style={{ width }} />
       </button>
@@ -168,7 +171,7 @@ function SvgBlock({ text, src, ctx }: { text: string; src: string; ctx: Ctx }) {
           aria-expanded={code}
           onClick={() => setCode((c) => !c)}
         >
-          {code ? 'Hide code' : 'View code'}
+          {code ? t('messages.hideCode') : t('messages.viewCode')}
         </button>
       </figcaption>
       {code && <CodeBlock lang="svg" text={text} className={styles.svgCode} />}

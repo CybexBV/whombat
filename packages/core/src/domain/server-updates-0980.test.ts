@@ -13,21 +13,22 @@ import {
   sensitiveReason,
   toolAlwaysAsks,
 } from './connections-catalog.js';
+import { HOST_ASKS_FIRST_WORDS, serverAsksApply } from './hosts.js';
+import { HostManagePlatform } from './hosts-actions.js';
 import {
-  HOST_ASKS_FIRST_WORDS,
-  HOST_MANAGE_DESTRUCTIVE_OPS,
-  HOST_MANAGE_OPS,
-  HOST_PACKAGE_MANAGE_OPS,
   HOST_PACKAGE_NAME_PATTERN,
   HOST_PACKAGE_TASK_CODES,
   HOST_PACKAGES_MAX,
-  HostManagePlatform,
-  HostManageRequest,
   HostSystem,
   HostTask,
+} from './hosts-detail.js';
+import {
+  HOST_MANAGE_DESTRUCTIVE_OPS,
+  HOST_MANAGE_OPS,
+  HOST_PACKAGE_MANAGE_OPS,
+  HostManageRequest,
   isHostPackageManageOp,
-  serverAsksApply,
-} from './hosts.js';
+} from './hosts-manage.js';
 
 const servers = (): CatalogEntry => {
   const e = catalogEntry('whombat_servers');

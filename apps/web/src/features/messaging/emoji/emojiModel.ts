@@ -5,7 +5,6 @@
  */
 import {
   EMOJI,
-  EMOJI_GROUP_LABELS,
   EMOJI_GROUPS,
   type Emoji,
   type EmojiGroup,
@@ -13,6 +12,7 @@ import {
   RECENT_EMOJI_MAX,
   searchEmoji,
 } from '@whombat/core';
+import { EMOJI_GROUP_LABELS } from '../../../i18n/clientWords';
 
 /** Emoji per row in the picker's grid. */
 export const EMOJI_COLUMNS = 8;

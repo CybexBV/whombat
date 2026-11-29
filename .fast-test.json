@@ -4,8 +4,8 @@
     {
       "name": "biome",
       "inFull": true,
-      "about": "Lint and format of the changed files, and no private value from the maintainers' guard list (scripts/check-forbidden.sh; it skips without the list).",
-      "run": "pnpm exec biome check --error-on-warnings --no-errors-on-unmatched --files-ignore-unknown=true {files} && bash scripts/check-forbidden.sh",
+      "about": "Lint and format of the changed files, no private value from the maintainers' guard list (scripts/check-forbidden.sh; it skips without the list), no big code file grown and no count in its list raised since the branch left main (scripts/file-size/sizes.ts) and no long DECISIONS.md row (scripts/decision-rows/rows.ts).",
+      "run": "pnpm exec biome check --error-on-warnings --no-errors-on-unmatched --files-ignore-unknown=true {files} && bash scripts/check-forbidden.sh && pnpm exec tsx scripts/file-size/sizes.ts ${FAST_TEST_BASE:+--against \"$FAST_TEST_BASE\"} && pnpm exec tsx scripts/decision-rows/rows.ts",
       "retry": false
     },
     {

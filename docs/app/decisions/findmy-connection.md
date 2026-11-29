@@ -1,7 +1,7 @@
 # Find My as a connection in the apps (FMA-01 … FMA-08)
 
 John, 2026-11-23: Find My becomes a connection of its own that needs a Mac
-(`docs/implementation/macos/findmy-connection.md`, §1 is the apps' part). Today's Find My tab on a Mac's page moves to
+(`docs/archive/implementation/macos/findmy-connection.md`, §1 is the apps' part). Today's Find My tab on a Mac's page moves to
 that connection's page; nothing new to look at. Web and phone alike. Names here are made up (Mara, Ruben and Noor
 Visser, a Mac called studio).
 

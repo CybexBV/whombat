@@ -6,7 +6,7 @@ same that morning — “full support for Proxmox … edit LXCs and VMs … what
 editing, lifecycle, backups, firewall, HA, replication, tasks and bulk actions (`hosts/docs/MANAGE.md`). The
 one-Whombat build (ONE-13) brought the agent and the hub over intact but only part of the screens and almost none of it
 to Whombat's own tools. A gap review on 2026-10-17 (web, server and tools, Android) listed what is missing; this file
-decides what “full” means here. The build brief is `docs/implementation/proxmox/assignment.md`.
+decides what “full” means here. The build brief is `docs/archive/implementation/proxmox/assignment.md`.
 
 | # | Decision | Why |
 |---|---|---|

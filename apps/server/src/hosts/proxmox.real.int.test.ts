@@ -2,8 +2,9 @@
  * Full Proxmox support against the real hosts service (proxmox.md PX-02, PX-03, PX-05): `whombat-hosts serve
  * --headless` with `rackoon-sim --allow-manage`, whose Proxmox node shale answers manage ops from memory. Owners'
  * routes read and change backup jobs in the contract's shape; Whombat's tools read the choices, create a container,
- * follow its task to the one message in the chat, and back it up. Skipped unless `WHOMBAT_HOSTS_BIN` and
- * `WHOMBAT_HOSTS_SIM` name the built binaries (`go build -o … ./cmd/whombat-hosts ./cmd/rackoon-sim` in whombat-hosts).
+ * follow its task until its card in the chat says it is done and Dusty is woken to tell the person, and back it up.
+ * Skipped unless `WHOMBAT_HOSTS_BIN` and `WHOMBAT_HOSTS_SIM` name the built binaries (`go build -o …
+ * ./cmd/whombat-hosts ./cmd/rackoon-sim` in `hosts/`; public CI's `hosts-real` job does that).
  */
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -13,7 +14,7 @@ import { join } from 'node:path';
 import { HostManageReadResult, HostManageResult } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { messages } from '../db/schema/index';
+import { dispatches, followedTasks, messages } from '../db/schema/index';
 import { IDS } from '../seed/test-world';
 import { setConnectionKeys } from '../test/connections';
 import { useTestServer } from '../test/harness';
@@ -88,13 +89,15 @@ async function call(tool: string, args: Record<string, unknown>) {
   return (res.structuredContent ?? {}) as { status: string; content?: string; message?: string };
 }
 
-async function said(): Promise<string[]> {
-  if (!t) return [];
+/** The task card Whombat posted in Dusty's chat when the container was asked for. */
+async function taskCard() {
+  if (!t) return null;
   const rows = await t.services.db
     .select()
     .from(messages)
     .where(and(eq(messages.conversationId, whombat.dmId), eq(messages.authorId, whombat.agentId)));
-  return rows.map((m) => m.text);
+  const card = rows.map((m) => m.card).find((c) => c?.kind === 'task');
+  return card?.kind === 'task' ? card : null;
 }
 
 describe.skipIf(!present)('Proxmox through the real hosts service', () => {
@@ -211,7 +214,7 @@ describe.skipIf(!present)('Proxmox through the real hosts service', () => {
     expect(again.items.find((j) => j.id === job.id)?.enabled).toBe(false);
   }, 60_000);
 
-  it('lets the assistant create a container, says when it is ready, and backs it up', async () => {
+  it('lets the assistant create a container, tells it when it is ready, and backs it up', async () => {
     const choices = await call('server_choices', { server: 'shale' });
     expect(choices.status, choices.message).toBe('ok');
     const c = JSON.parse(choices.content ?? '{}') as { containerTemplates?: string[] };
@@ -221,12 +224,27 @@ describe.skipIf(!present)('Proxmox through the real hosts service', () => {
     expect(made.status, made.message).toBe('ok');
     const out = JSON.parse(made.content ?? '{}') as { guest?: string };
     expect(out.guest).toMatch(/^pve:\d+$/);
+    // When the task ends its card in the chat says how it went, and Dusty is woken there to tell the person.
+    await expect.poll(async () => (await taskCard())?.state, { timeout: 60_000, interval: 500 }).toBe('ok');
+    expect((await taskCard())?.result).toMatch(/dns/);
+    if (!t) throw new Error('no server');
+    const [followed] = await t.services.db
+      .select()
+      .from(followedTasks)
+      .where(eq(followedTasks.conversationId, whombat.dmId));
+    expect(followed?.dispatchId).toBeTruthy();
+    const [woken] = await t.services.db
+      .select()
+      .from(dispatches)
+      .where(eq(dispatches.id, followed?.dispatchId as string));
+    expect(woken?.trigger).toBe('task_finished');
+    // The new container is in the server's list from its next report after the task (every 2 s here).
     await expect
-      .poll(async () => (await said()).some((m) => /dns/.test(m) && /ready|done|made|created/i.test(m)), {
-        timeout: 60_000,
+      .poll(async () => (await call('guests_list', { server: 'shale' })).content ?? '', {
+        timeout: 30_000,
         interval: 500,
       })
-      .toBe(true);
+      .toContain(`"${out.guest}"`);
     const backup = await call('guest_backup', { server: 'shale', guest: out.guest, action: 'create' });
     expect(backup.status, backup.message).toBe('ok');
   }, 120_000);

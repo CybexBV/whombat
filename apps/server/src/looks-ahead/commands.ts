@@ -225,8 +225,6 @@ async function begunSince(tx: Pick<Tx, 'select'>, burrowId: string, since: Date,
  */
 export const startAheadCheck = defineCommand({
   name: 'ahead.check_start',
-  // A new turn: a lapsed appliance refuses it up front (LC-10).
-  licence: 'agentTurn',
   schema: z.object({
     event: AheadEventInput,
     personId: z.string().min(1).max(64),
@@ -975,7 +973,6 @@ export const promoteAheadFinding = defineCommand({
   async apply(tx, ctx, input): Promise<{ conversationId: string; messageId: string }> {
     if (ctx.actor.kind !== 'person' || !(await isThePerson(tx, ctx.burrow.id, ctx.actor.id)))
       throw forbidden('Only you can open this finding in Chat.');
-    if (input.text) ctx.services.licence.assertNotLapsed();
     const [row] = await tx
       .select()
       .from(aheadChecks)

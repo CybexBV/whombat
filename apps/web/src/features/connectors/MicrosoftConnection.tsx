@@ -19,7 +19,7 @@ import { Button } from '../../components/Button';
 import { Input } from '../../components/Input';
 import { SectionLabel } from '../../components/SectionLabel';
 import { useToast } from '../../components/Toast';
-import { currentLocale } from '../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../i18n/provider';
 import type { ConnectOutcome } from '../settings/ConnectionsTab';
 import styles from '../settings/SettingsScreen.module.css';
 import { AccountKeys } from './AccountKeys';
@@ -39,6 +39,7 @@ export function MicrosoftConnection({
   onOutcomeSeen?: () => void;
   navigate?: (url: string) => void;
 }) {
+  const { t } = useWebI18n();
   const ids = useId();
   const managed = useManaged();
   const toast = useToast();
@@ -62,9 +63,12 @@ export function MicrosoftConnection({
     seen.current = true;
     if (outcome.connectError)
       setProblem(connectErrorText(outcome.connectError).replaceAll('Google', 'Microsoft'));
-    else toast.show(connection ? `Microsoft connected: ${connection.email}.` : 'Microsoft connected.');
+    else
+      toast.show(
+        connection ? t('microsoft.connectedAs', { email: connection.email }) : t('microsoft.connected'),
+      );
     onOutcomeSeen?.();
-  }, [outcome, onOutcomeSeen, toast, connection]);
+  }, [outcome, onOutcomeSeen, toast, connection, t]);
   function requireOk(result: { status: string }) {
     if (result.status !== 'ok')
       throw new Error('The change was not applied. Check your permissions and try again.');
@@ -91,7 +95,7 @@ export function MicrosoftConnection({
     setProblem(null);
     const returnTo = withBurrow('/settings?tab=connections&connection=microsoft', burrow);
     if (managed && !holdGoogleConnect(() => sessionStorage, { device: managed.applianceId, returnTo }))
-      return setProblem('This browser could not save where to return. Enable session storage and try again.');
+      return setProblem(t('microsoft.noSessionStorage'));
     try {
       const result = await start.mutateAsync({ body: { services: picked, returnTo } });
       if (result.status === 'ok') navigate(result.data.authorizeUrl);
@@ -100,7 +104,7 @@ export function MicrosoftConnection({
       report(error);
     }
   }
-  if (!microsoft) return <p className={c.intro}>Update this Whombat to connect Microsoft 365.</p>;
+  if (!microsoft) return <p className={c.intro}>{t('microsoft.updateFirst')}</p>;
   return (
     <>
       {problem && (
@@ -111,30 +115,23 @@ export function MicrosoftConnection({
       {microsoft.app.source !== 'config' && (
         <section className={styles.section} aria-labelledby={`${ids}-app`}>
           <SectionLabel as="h2" id={`${ids}-app`}>
-            MICROSOFT APP
+            {t('microsoft.app')}
           </SectionLabel>
           <div className={styles.card}>
             <div className={styles.row}>
               <span className={styles.rowMain}>
                 <span className={styles.rowTitle}>
-                  {microsoft.app.configured ? 'Application configured' : 'Set up Microsoft 365'}
+                  {microsoft.app.configured ? t('microsoft.appConfigured') : t('microsoft.setUp')}
                 </span>
-                <span className={styles.rowMeta}>
-                  In Microsoft Entra → App registrations, register a Web application for organizational and
-                  personal Microsoft accounts. Add this redirect URI and create a client secret.
-                </span>
+                <span className={styles.rowMeta}>{t('microsoft.registerHint')}</span>
                 <code>{microsoft.redirectUri}</code>
-                <span className={styles.rowMeta}>
-                  Delegated permissions: User.Read, Mail.ReadWrite, Mail.Send, Calendars.ReadWrite,
-                  Files.ReadWrite and Contacts.Read. Each person chooses which services to connect; their
-                  organization may require admin consent.
-                </span>
+                <span className={styles.rowMeta}>{t('microsoft.permissionsHint')}</span>
               </span>
             </div>
             <form onSubmit={onSave}>
               <div className={styles.row}>
                 <label className={styles.rowMain} htmlFor={`${ids}-client`}>
-                  Application (client) ID
+                  {t('microsoft.clientId')}
                   <Input
                     id={`${ids}-client`}
                     value={clientId}
@@ -146,7 +143,7 @@ export function MicrosoftConnection({
               </div>
               <div className={styles.row}>
                 <label className={styles.rowMain} htmlFor={`${ids}-secret`}>
-                  Client secret value
+                  {t('microsoft.secretValue')}
                   <Input
                     id={`${ids}-secret`}
                     type="password"
@@ -158,7 +155,7 @@ export function MicrosoftConnection({
               </div>
               <div className={styles.row}>
                 <Button type="submit" disabled={busy || (!clientId && !secret)}>
-                  Save application
+                  {t('microsoft.saveApp')}
                 </Button>
                 {microsoft.app.configured && (
                   <Button
@@ -167,7 +164,7 @@ export function MicrosoftConnection({
                     disabled={busy}
                     onClick={() => void removeApp.mutateAsync({}).then(requireOk).catch(report)}
                   >
-                    Remove application
+                    {t('microsoft.removeApp')}
                   </Button>
                 )}
               </div>
@@ -177,7 +174,7 @@ export function MicrosoftConnection({
       )}
       <section className={styles.section} aria-labelledby={`${ids}-account`}>
         <SectionLabel as="h2" id={`${ids}-account`}>
-          YOUR ACCOUNT
+          {t('connections.yourAccount')}
         </SectionLabel>
         <div className={styles.card}>
           {connection && (
@@ -185,12 +182,14 @@ export function MicrosoftConnection({
               <span className={styles.rowMain}>
                 <span className={styles.rowTitle}>{connection.email}</span>
                 <span className={styles.rowMeta}>
-                  {connection.status === 'active' ? 'Connected' : 'Needs you to sign in again'}
+                  {connection.status === 'active'
+                    ? t('connections.connected')
+                    : t('settings.google.signInAgain')}
                 </span>
                 {connection.checks.map((item) => (
                   <span className={styles.rowMeta} key={item.service}>
                     {serviceLabel(item.service, 'microsoft')}:{' '}
-                    {item.state === 'ok' ? 'Ready' : (item.message ?? 'Needs attention')}
+                    {item.state === 'ok' ? t('srv.ready') : (item.message ?? t('connections.needsAttention'))}
                   </span>
                 ))}
               </span>
@@ -216,7 +215,7 @@ export function MicrosoftConnection({
               disabled={busy || !picked.length || !microsoft.app.configured}
               onClick={() => void connect()}
             >
-              {connection ? 'Reconnect Microsoft 365' : 'Connect Microsoft 365'}
+              {connection ? t('microsoft.reconnect') : t('microsoft.connect')}
             </Button>
             {connection && (
               <>
@@ -230,7 +229,7 @@ export function MicrosoftConnection({
                       .catch(report)
                   }
                 >
-                  Check again
+                  {t('common.checkAgain')}
                 </Button>
                 <Button
                   variant="ghost"
@@ -242,16 +241,12 @@ export function MicrosoftConnection({
                       .catch(report)
                   }
                 >
-                  Disconnect
+                  {t('settings.google.disconnectShort')}
                 </Button>
               </>
             )}
           </div>
-          <p className={styles.empty}>
-            Disconnecting removes access from this Whombat. To revoke consent at Microsoft too, remove Whombat
-            in your Microsoft account’s application permissions. Word and Excel files can be downloaded;
-            native editing is not available.
-          </p>
+          <p className={styles.empty}>{t('microsoft.disconnectNote')}</p>
         </div>
       </section>
       {connection && <AccountKeys burrow={burrow} account="Microsoft 365" services={connection.services} />}

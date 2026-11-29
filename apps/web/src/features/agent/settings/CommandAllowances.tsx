@@ -7,15 +7,17 @@
  */
 import { ApiError } from '@whombat/client';
 import { useCommandAllowances, useRemoveCommandAllowance } from '@whombat/client/react';
-import { COMMAND_ALLOWANCES_COPY, commandAllowanceLine } from '@whombat/core/commands';
+import { commandAllowanceLine } from '@whombat/core/commands';
 import { useState } from 'react';
 import { Button } from '../../../components/Button';
 import { SkeletonRows } from '../../../components/ListState';
 import { useToast } from '../../../components/Toast';
+import { COMMAND_ALLOWANCES_COPY } from '../../../i18n/clientWords';
+import { liveT } from '../../../i18n/live';
 import settings from './AgentTab.module.css';
 import styles from './Services.module.css';
 
-const FAILED = 'That didn’t work. Try again in a moment.';
+const failed = () => liveT('services.failed');
 
 export function CommandAllowances({ burrow, className }: { burrow: string; className?: string }) {
   const toast = useToast();
@@ -47,9 +49,9 @@ export function CommandAllowances({ burrow, className }: { burrow: string; class
                   try {
                     const result = await remove.mutateAsync({ allowanceId: a.id });
                     if (result.status === 'ok') toast.show(COMMAND_ALLOWANCES_COPY.removed);
-                    else setProblem(result.status === 'blocked' ? result.message : FAILED);
+                    else setProblem(result.status === 'blocked' ? result.message : failed());
                   } catch (e) {
-                    setProblem(e instanceof ApiError && e.message ? e.message : FAILED);
+                    setProblem(e instanceof ApiError && e.message ? e.message : failed());
                   }
                 }}
               >

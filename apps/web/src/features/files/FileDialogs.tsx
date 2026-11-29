@@ -7,7 +7,7 @@ import {
   allFolders,
   childFolder,
   existingFolderSpelling,
-  FILES_COPY,
+  filesCopy,
   folderName,
   folderNameProblem,
   folderPathProblem,
@@ -22,7 +22,8 @@ import { Input } from '../../components/Input';
 import { Modal, ModalClose, ModalDescription, ModalTitle } from '../../components/Modal';
 import { MoreDetail } from '../../components/MoreDetail';
 import { SectionLabel } from '../../components/SectionLabel';
-import { useWebI18n } from '../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../i18n/provider';
+import { useLocaleWords } from '../../i18n/words';
 import { ConfirmDialog } from '../conversations/ConfirmDialog';
 import confirm from '../conversations/Conversations.module.css';
 import styles from './Files.module.css';
@@ -99,7 +100,7 @@ export interface RenameDialogProps {
 
 /** Rename a file saved straight into Files (FS-05): the name with its extension, the Whombat's refusal kept here. */
 export function RenameDialog({ file, onClose, onRename }: RenameDialogProps) {
-  const { tag: uiLocale } = useWebI18n();
+  const { t, tag: uiLocale } = useWebI18n();
   const id = useId();
   const [name, setName] = useState('');
   const [error, setError] = useState<string | Problem | null>(null);
@@ -112,15 +113,15 @@ export function RenameDialog({ file, onClose, onRename }: RenameDialogProps) {
     <FormDialog
       open={!!file}
       onClose={onClose}
-      kicker="RENAME"
-      title={`Rename “${file?.attachment.name ?? ''}”`}
+      kicker={t('files.renameKicker')}
+      title={t('files.renameTitle', { name: file?.attachment.name ?? '' })}
       error={error}
-      action="Rename"
+      action={t('files.renameAction')}
       busy={busy}
       onSubmit={() => {
         if (!file) return;
         const next = name.trim();
-        if (!next) return setError('Give the file a name.');
+        if (!next) return setError(t('files.nameMissing'));
         if (next === file.attachment.name) return onClose();
         setBusy(true);
         onRename(file, next)
@@ -131,7 +132,7 @@ export function RenameDialog({ file, onClose, onRename }: RenameDialogProps) {
     >
       <div className={styles.field}>
         <SectionLabel as="label" htmlFor={id}>
-          NAME
+          {t('files.nameLabel')}
         </SectionLabel>
         <Input
           id={id}
@@ -163,7 +164,8 @@ export interface MoveDialogProps {
  * typed in (`Drawings/2024`, made on the way; an existing folder's spelling is taken over).
  */
 export function MoveDialog({ file, entries, places, onClose, onMove }: MoveDialogProps) {
-  const { tag: uiLocale } = useWebI18n();
+  const FILES_COPY = useLocaleWords(filesCopy);
+  const { t, tag: uiLocale } = useWebI18n();
   const id = useId();
   const [picked, setPicked] = useState<string>('');
   const [typed, setTyped] = useState('');
@@ -180,19 +182,19 @@ export function MoveDialog({ file, entries, places, onClose, onMove }: MoveDialo
     <FormDialog
       open={!!file}
       onClose={onClose}
-      kicker="MOVE TO FOLDER"
-      title={`Move “${file?.attachment.name ?? ''}”`}
-      description="Everyone in this conversation sees it in its new folder."
+      kicker={t('files.moveKicker')}
+      title={t('files.moveTitle', { name: file?.attachment.name ?? '' })}
+      description={t('files.moveBody')}
       error={error}
-      action="Move"
+      action={t('files.moveAction')}
       busy={busy}
       onSubmit={() => {
         if (!file) return;
         let folder = picked;
         if (typed.trim()) {
-          const problem = folderPathProblem(typed);
+          const problem = folderPathProblem(typed, currentLocale());
           const normalized = normalizeFilesFolder(typed);
-          if (problem || normalized === null) return setError(problem ?? 'That can’t be a folder.');
+          if (problem || normalized === null) return setError(problem ?? t('files.notAFolder'));
           folder = existingFolderSpelling(normalized, folders);
         }
         if (sameFilesFolder(folder, file.folder)) return onClose();
@@ -204,8 +206,8 @@ export function MoveDialog({ file, entries, places, onClose, onMove }: MoveDialo
       }}
     >
       <div className={styles.field}>
-        <SectionLabel as="span">FOLDER</SectionLabel>
-        <ul className={styles.folderChoices} aria-label="Folders">
+        <SectionLabel as="span">{t('files.folderLabel')}</SectionLabel>
+        <ul className={styles.folderChoices} aria-label={t('files.folders')}>
           {choices.map((folder) => (
             <li key={folder || 'top'}>
               <button
@@ -221,7 +223,7 @@ export function MoveDialog({ file, entries, places, onClose, onMove }: MoveDialo
                 <Icon name="folder" size={15} />
                 <span>{folder ? folder.split('/').join(' / ') : FILES_COPY.top}</span>
                 {file && sameFilesFolder(folder, file.folder) && (
-                  <span className={styles.folderChoiceCurrent}>now</span>
+                  <span className={styles.folderChoiceCurrent}>{t('files.currentFolder')}</span>
                 )}
               </button>
             </li>
@@ -230,7 +232,7 @@ export function MoveDialog({ file, entries, places, onClose, onMove }: MoveDialo
       </div>
       <div className={styles.field}>
         <SectionLabel as="label" htmlFor={id}>
-          OR A NEW FOLDER
+          {t('files.orNewFolder')}
         </SectionLabel>
         <Input
           id={id}
@@ -243,7 +245,7 @@ export function MoveDialog({ file, entries, places, onClose, onMove }: MoveDialo
             setError(null);
           }}
         />
-        <span className={styles.hint}>Up to 4 levels, separated by /.</span>
+        <span className={styles.hint}>{t('files.levelsHint')}</span>
       </div>
     </FormDialog>
   );
@@ -262,6 +264,7 @@ export interface NewFolderDialogProps {
 
 /** New folder (FS-03): a place to upload or move into; it stays once a file is in it. */
 export function NewFolderDialog({ open, parent, where, onClose, onCreate }: NewFolderDialogProps) {
+  const { t } = useWebI18n();
   const id = useId();
   const [name, setName] = useState('');
   const [error, setError] = useState<string | Problem | null>(null);
@@ -275,23 +278,23 @@ export function NewFolderDialog({ open, parent, where, onClose, onCreate }: NewF
     <FormDialog
       open={open}
       onClose={onClose}
-      kicker="NEW FOLDER"
-      title={`New folder in ${parent ? folderName(parent) : where}`}
-      description="It stays once a file is in it."
+      kicker={t('files.newFolderKicker')}
+      title={t('files.newFolderTitle', { where: parent ? folderName(parent, currentLocale()) : where })}
+      description={t('files.newFolderBody')}
       error={error}
-      action="Create"
+      action={t('files.createAction')}
       busy={false}
       onSubmit={() => {
-        const problem = folderNameProblem(name, parent);
+        const problem = folderNameProblem(name, parent, currentLocale());
         const folder = childFolder(parent, name);
-        if (problem || folder === null) return setError(problem ?? 'That can’t be a folder name.');
+        if (problem || folder === null) return setError(problem ?? t('files.notAFolderName'));
         onCreate(folder);
         onClose();
       }}
     >
       <div className={styles.field}>
         <SectionLabel as="label" htmlFor={id}>
-          NAME
+          {t('files.nameLabel')}
         </SectionLabel>
         <Input
           id={id}
@@ -321,7 +324,8 @@ export interface RemoveDialogProps {
 
 /** Remove from Files (FS-06): a message's file stays on its message; a saved one is deleted for everyone. */
 export function RemoveDialog({ file, where, onClose, onRemove, text }: RemoveDialogProps) {
-  const { tag: uiLocale } = useWebI18n();
+  const FILES_COPY = useLocaleWords(filesCopy);
+  const { t, tag: uiLocale } = useWebI18n();
   const [error, setError] = useState<string | Problem | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -331,8 +335,8 @@ export function RemoveDialog({ file, where, onClose, onRemove, text }: RemoveDia
     <ConfirmDialog
       open={!!file}
       onOpenChange={(o) => !o && onClose()}
-      kicker="REMOVE FROM FILES"
-      title={`Remove “${file?.attachment.name ?? ''}” from Files?`}
+      kicker={t('files.removeKicker')}
+      title={t('files.removeTitle', { name: file?.attachment.name ?? '' })}
       confirmLabel={FILES_COPY.remove}
       busy={busy}
       error={typeof error === 'string' ? error : (error?.text ?? null)}

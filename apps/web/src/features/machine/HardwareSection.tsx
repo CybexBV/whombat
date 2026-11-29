@@ -6,7 +6,6 @@
  * Graphics & screens · Storage · Power · Other) in compact rows with their drivers. Read once when About opens.
  */
 import {
-  HARDWARE_TEXT,
   type HardwareLoader,
   type HostHardware,
   hardwareReportFileName,
@@ -19,6 +18,7 @@ import { cx } from '../../components/cx';
 import { SkeletonRows } from '../../components/ListState';
 import { SectionLabel } from '../../components/SectionLabel';
 import { StatusDot } from '../../components/StatusDot';
+import { HARDWARE_TEXT } from '../../i18n/clientWords';
 import { saveBlob } from '../../lib/saveBlob';
 import styles from '../settings/SettingsScreen.module.css';
 import { useWhombatVersions, versionLine } from '../settings/version';

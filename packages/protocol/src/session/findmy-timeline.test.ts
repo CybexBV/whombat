@@ -1,5 +1,5 @@
 /**
- * A Find My timeline over the session (docs/implementation/macos/findmy-timeline.md): its four operations, how a
+ * A Find My timeline over the session (docs/archive/implementation/macos/findmy-timeline.md): its four operations, how a
  * client may ask again after a lost answer, that the assistant's settings leave them alone, and the minor that brings
  * them.
  */

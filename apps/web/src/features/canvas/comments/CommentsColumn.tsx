@@ -18,6 +18,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useWebI18n } from '../../../i18n/provider';
 import { anchorPosition, anchorRange, blockTop, type SelectionAnchor } from '../editor/anchors';
 import { commentFocusKey, type FocusRange } from '../editor/commentFocus';
 import { PrincipalAvatar } from '../PrincipalAvatar';
@@ -60,6 +61,7 @@ export function CommentsColumn({
   onDraftDone,
   layoutKey,
 }: CommentsColumnProps) {
+  const { t } = useWebI18n();
   const queryClient = useQueryClient();
   const addComment = useApiMutation(api.canvases.addComment);
   const resolveComment = useApiMutation(api.canvases.resolveComment);
@@ -205,13 +207,13 @@ export function CommentsColumn({
       className={`${styles.thread} ${styles.composer}`}
       style={placed(NEW_ID)}
       onSubmit={submitDraft}
-      aria-label="New comment"
+      aria-label={t('canvas.newComment')}
     >
       <blockquote className={styles.quote}>{draft.anchor.quote}</blockquote>
       <textarea
         className={styles.draftInput}
-        placeholder="Add a comment…"
-        aria-label="Comment"
+        placeholder={t('canvas.addComment')}
+        aria-label={t('canvas.comment')}
         value={draftText}
         onChange={(e) => setDraftText(e.target.value)}
         onKeyDown={draftKeys}
@@ -283,7 +285,7 @@ export function CommentsColumn({
               placeholder="Reply…"
               value={reply[thread.id] ?? ''}
               onChange={(e) => setReply((r) => ({ ...r, [thread.id]: e.target.value }))}
-              aria-label="Reply to this thread"
+              aria-label={t('canvas.replyToThread')}
             />
           </form>
         </div>

@@ -1,10 +1,9 @@
 /**
- * Find My on a Mac's page (docs/implementation/macos/findmy.md): the screen steps it needs, its state, the map and the
+ * Find My on a Mac's page (docs/archive/implementation/macos/findmy.md): the screen steps it needs, its state, the map and the
  * picture, and the words of a read that didn't work.
  */
 import { describe, expect, it } from 'vitest';
 import { api } from '../contracts/index.js';
-import { HostScreenBody, HostScreenResult } from './hosts.js';
 import {
   findMyProblemText,
   HostFindMy,
@@ -12,6 +11,7 @@ import {
   HostFindMyMapQuery,
   HostFindMyPerson,
 } from './hosts-findmy.js';
+import { HostScreenBody, HostScreenResult } from './hosts-screen.js';
 
 const ok = (b: Record<string, unknown>) => HostScreenBody.safeParse(b).success;
 const person = {

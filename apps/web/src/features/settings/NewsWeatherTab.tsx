@@ -41,7 +41,6 @@ import {
   useSetPlace,
 } from '@whombat/client/react';
 import {
-  NEWS_WORDS,
   type NewsBrowseSite,
   type NewsBrowseView,
   type NewsChosenSource,
@@ -50,7 +49,6 @@ import {
   type NewsSuggestion,
   newsOpml,
   newsSourceKind,
-  PLACE_SETTING_WORDS,
   type Place,
   placeLabel,
   roundCoord,
@@ -74,6 +72,7 @@ import { Input } from '../../components/Input';
 import { SectionLabel } from '../../components/SectionLabel';
 import { Tabs } from '../../components/Tabs';
 import { useToast } from '../../components/Toast';
+import { NEWS_WORDS, PLACE_SETTING_WORDS } from '../../i18n/clientWords';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import nw from './NewsWeather.module.css';
 import {

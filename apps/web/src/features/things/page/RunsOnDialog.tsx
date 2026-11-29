@@ -18,7 +18,8 @@ import { Icon } from '../../../components/Icon';
 import { Input } from '../../../components/Input';
 import { Modal, ModalTitle } from '../../../components/Modal';
 import { useToast } from '../../../components/Toast';
-import { currentLocale } from '../../../i18n/provider';
+import { liveT } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import things from '../Things.module.css';
 import styles from './ThingPage.module.css';
 
@@ -31,6 +32,7 @@ export function RunsOnDialog({
   page: ThingPage;
   onClose: () => void;
 }) {
+  const { t } = useWebI18n();
   const toast = useToast();
   const findId = useId();
   const [query, setQuery] = useState('');
@@ -49,7 +51,9 @@ export function RunsOnDialog({
     try {
       const result = await set.mutateAsync({ connectionId: page.connectionId, body });
       if (result.status !== 'ok') {
-        setProblem(result.status === 'pending_approval' ? 'That needs an approval first.' : result.message);
+        setProblem(
+          result.status === 'pending_approval' ? liveT('srv.thatNeedsAnApprovalFirst') : result.message,
+        );
         return;
       }
       toast.show(said(result.data.runsOn?.name ?? null));
@@ -76,42 +80,40 @@ export function RunsOnDialog({
       >
         <span className={styles.pickMain}>{main}</span>
         {note ? <span className={styles.pickNote}>{note}</span> : null}
-        {selected ? <Icon icon={Check} size={15} label="Chosen" /> : null}
+        {selected ? <Icon icon={Check} size={15} label={liveT('srv.chosen')} /> : null}
       </button>
     </li>
   );
   const loading = (!fleet.data && !fleet.error) || (!guests.data && !guests.error);
   return (
     <Modal open onOpenChange={(o) => !o && onClose()} width="md">
-      <ModalTitle className={things.dialogTitle}>What does {page.name} run on?</ModalTitle>
-      <p className={things.dialogBody}>
-        Whombat finds it by its address. Choose the server or guest yourself when it can’t.
-      </p>
+      <ModalTitle className={things.dialogTitle}>{t('things.runsOnTitle', { name: page.name })}</ModalTitle>
+      <p className={things.dialogBody}>{t('things.runsOnBody')}</p>
       <label className={things.srOnly} htmlFor={findId}>
-        Find a server or guest
+        {t('things.findServerOrGuest')}
       </label>
       <Input
         id={findId}
         type="search"
         size="md"
         autoComplete="off"
-        placeholder="Find a server or guest"
+        placeholder={t('things.findServerOrGuest')}
         value={query}
         onChange={(e) => setQuery(e.target.value)}
       />
-      <ul className={styles.pick} aria-label="Servers and guests" aria-busy={loading || undefined}>
+      <ul className={styles.pick} aria-label={t('things.serversAndGuests')} aria-busy={loading || undefined}>
         {query.trim()
           ? null
           : row(
               'auto',
               now?.how === 'address',
-              'Let Whombat find it',
-              'by its address',
+              liveT('srv.letWhombatFindIt'),
+              liveT('srv.byItsAddress'),
               () =>
                 void choose({ mode: 'auto' }, (name) =>
                   name
-                    ? `Whombat found ${page.name} on ${name}.`
-                    : `Whombat looks for ${page.name} by its address.`,
+                    ? liveT('srv.whombatFoundNameOnName2', { name: page.name, name2: name })
+                    : liveT('srv.whombatLooksForNameByIts', { name: page.name }),
                 ),
             )}
         {query.trim()
@@ -119,9 +121,12 @@ export function RunsOnDialog({
           : row(
               'none',
               false,
-              'Not on a server Whombat watches',
+              liveT('srv.notOnAServerWhombatWatches'),
               null,
-              () => void choose({ mode: 'none' }, () => `${page.name} isn’t on a server Whombat watches.`),
+              () =>
+                void choose({ mode: 'none' }, () =>
+                  liveT('srv.nameIsntOnAServerWhombat', { name: page.name }),
+                ),
             )}
         {choices.flatMap((s) => [
           row(
@@ -130,9 +135,8 @@ export function RunsOnDialog({
             s.server.name,
             s.server.note,
             () =>
-              void choose(
-                { mode: 'chosen', serverId: s.server.serverId, guestId: null },
-                () => `${page.name} runs on ${s.server.label}.`,
+              void choose({ mode: 'chosen', serverId: s.server.serverId, guestId: null }, () =>
+                liveT('srv.pageRunsOn', { name: page.name, server: s.server.label }),
               ),
             styles.pickServer,
           ),
@@ -143,21 +147,25 @@ export function RunsOnDialog({
               g.name,
               g.note,
               () =>
-                void choose(
-                  { mode: 'chosen', serverId: g.serverId, guestId: g.guestId },
-                  () => `${page.name} runs on ${g.label}.`,
+                void choose({ mode: 'chosen', serverId: g.serverId, guestId: g.guestId }, () =>
+                  liveT('srv.pageRunsOn', { name: page.name, server: g.label }),
                 ),
               styles.pickGuest,
             ),
           ),
         ])}
         {query.trim() && !choices.length && !loading ? (
-          <li className={styles.pickNote}>No server or guest is called “{query.trim()}”.</li>
+          <li className={styles.pickNote}>
+            {liveT('srv.noServerOrGuestIsCalled')}
+            {query.trim()}”.
+          </li>
         ) : null}
       </ul>
       {now ? (
         <p className={styles.pickNote}>
-          Now {now.name}, {now.how === 'address' ? 'found by its address' : 'chosen by a person'}.
+          {now.how === 'address'
+            ? liveT('srv.nowFoundByAddress', { name: now.name })
+            : liveT('srv.nowChosenByPerson', { name: now.name })}
         </p>
       ) : null}
       {problem ? (
@@ -167,7 +175,7 @@ export function RunsOnDialog({
       ) : null}
       <div className={things.dialogActions}>
         <Button variant="secondary" onClick={onClose}>
-          Close
+          {liveT('srv.close')}
         </Button>
       </div>
     </Modal>

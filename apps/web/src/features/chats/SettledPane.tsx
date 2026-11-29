@@ -6,6 +6,7 @@ import type { MouseEvent } from 'react';
 import { IconButton } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { ErrorNote, SkeletonRows } from '../../components/ListState';
+import { useWebI18n } from '../../i18n/provider';
 import { CHAT_WORDS, SETTLE_WORDS } from '../../i18n/shared';
 import { useBurrowContext, useNow } from '../messaging/useRoom';
 import styles from './SettledPane.module.css';
@@ -31,6 +32,7 @@ export function SettledPane({
   onOpen: (rootId: string) => void;
   onClose: () => void;
 }) {
+  const { t } = useWebI18n();
   const { timeZone } = useBurrowContext(burrow);
   const now = useNow(60_000);
   const rooms = useChatRooms(burrow);
@@ -87,13 +89,13 @@ export function SettledPane({
           <h2 className={styles.title}>{SETTLE_WORDS.settled}</h2>
           <span className={styles.context}>{CHAT_WORDS[room]}</span>
         </div>
-        <IconButton label="Close settled threads" onClick={onClose}>
+        <IconButton label={t('chat.closeSettled')} onClick={onClose}>
           <Icon name="close" size={16} />
         </IconButton>
       </div>
       <div className={styles.body}>
         {shelf.error && !shelf.threads.length ? (
-          <ErrorNote message="Couldn’t load the settled threads. Try again." onRetry={shelf.refetch} />
+          <ErrorNote message={t('chats.settledFailed')} onRetry={shelf.refetch} />
         ) : !rooms.known || shelf.isLoading ? (
           <SkeletonRows count={5} avatarSize={28} lines={2} />
         ) : !shelf.threads.length ? (

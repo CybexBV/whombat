@@ -3,6 +3,8 @@
  * problems belong to it and where a refused Create sends the person back to. The edit page shows the same sections
  * without the stepper. Pure.
  */
+
+import { liveText } from '../../i18n/live';
 import type { FieldErrors, FieldKey } from './settingsForm';
 
 export type StepKey = 'site' | 'reports' | 'widget' | 'install';
@@ -20,10 +22,16 @@ export interface StepInfo {
  * AP-4936).
  */
 export const STEPS: readonly StepInfo[] = [
-  { key: 'site', title: 'Name & site', hint: 'What it’s called and where it runs' },
-  { key: 'reports', title: 'Where reports go', hint: 'Feedback and the code it reads' },
-  { key: 'widget', title: 'Widget', hint: 'How the form looks and what it asks' },
-  { key: 'install', title: 'Install', hint: 'The snippet and a test report' },
+  liveText({ title: 'feedback.step.site', hint: 'feedback.step.siteHint' }, { key: 'site' as const }),
+  liveText(
+    { title: 'feedback.step.reports', hint: 'feedback.step.reportsHint' },
+    { key: 'reports' as const },
+  ),
+  liveText({ title: 'feedback.step.widget', hint: 'feedback.step.widgetHint' }, { key: 'widget' as const }),
+  liveText(
+    { title: 'feedback.step.install', hint: 'feedback.step.installHint' },
+    { key: 'install' as const },
+  ),
 ];
 
 /** The steps before Create, in order. */

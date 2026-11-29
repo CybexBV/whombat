@@ -64,9 +64,9 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * usage (`hosts.diskUsage`), and the opt-in Dutch voice plus `removing` voice model state (Whombat desk-display-talk.md);
  * minor 4 is Find My as a connection of its own: the `findmy` trigger, run trigger and list source, which a box sends as
  * they are only to a session at minor 4 or later, the catalog's `needs_mac` reason, a select field's own `options` and
- * a page tab's `server` (docs/implementation/macos/findmy-connection.md); minor 5 is a Find My timeline: the
+ * a page tab's `server` (docs/archive/implementation/macos/findmy-connection.md); minor 5 is a Find My timeline: the
  * `connections.findMyTimeline…` operations and a Find My connection's Timeline tab, which a box shows only to a session
- * at minor 5 or later (docs/implementation/macos/findmy-timeline.md); minor 6 (contracts 4.16) is own names: an address
+ * at minor 5 or later (docs/archive/implementation/macos/findmy-timeline.md); minor 6 (contracts 4.16) is own names: an address
  * the person chose or changed (`ownAddress.check`, `ownAddress.rename`, the summary's `leaving`, `address_moved`), and
  * own-address hosts outside the three-word `box.`/`dev.` shape, which a box names only to a session at minor 6 or later
  * (Whombat own-address.md); minor 7 is a page for each account (Google, Microsoft 365, Email, GitHub, Website
