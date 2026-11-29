@@ -304,11 +304,11 @@ function DownloadView({
         onChange={(e) => setUrl(e.target.value)}
       />
       <TextField
-        label="File name"
+        label={t('storage.fileName')}
         mono
         value={name}
         error={errors.filename}
-        hint={`Ends in ${CONTENT_EXT_HINT[content]}`}
+        hint={t('storage.endsIn', { ext: CONTENT_EXT_HINT[content] })}
         onChange={(e) => {
           setNamed(true);
           setFilename(e.target.value);
@@ -326,11 +326,11 @@ function DownloadView({
         />
         {algorithm ? (
           <TextField
-            label="Expected checksum"
+            label={t('storage.expectedChecksum')}
             mono
             value={checksum}
             error={errors.checksum}
-            hint="From the page you got the link from."
+            hint={t('storage.checksumHint')}
             onChange={(e) => setChecksum(e.target.value)}
           />
         ) : null}

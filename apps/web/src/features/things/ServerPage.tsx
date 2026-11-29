@@ -470,6 +470,7 @@ function ServerHead({
   /** Keep quiet… in ⋯; null where the viewer may not or the Whombat can't. */
   onKeepQuiet: (() => void) | null;
 }) {
+  const { t } = useWebI18n();
   const now = useNow(30_000);
   const { tag: locale } = useWebI18n();
   const head = serverDashboardHead(detail, undefined, locale);
@@ -513,8 +514,8 @@ function ServerHead({
             <InlineRename
               value={head.name}
               maxLength={HOST_SERVER_NAME_MAX}
-              label={`Rename ${head.name}`}
-              hint="Leave it empty to use its id again."
+              label={t('sidebar.renameThing', { name: head.name })}
+              hint={t('sidebar.renameServerHint')}
               onSave={async (typed) => {
                 const outcome = await rename(target, typed);
                 return outcome.ok ? null : outcome.problem;

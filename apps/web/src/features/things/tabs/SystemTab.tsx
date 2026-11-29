@@ -269,7 +269,7 @@ function LookInside({
               options={(Object.keys(LOOK_WORDS) as Look[]).map((k) => ({ value: k, label: LOOK_WORDS[k] }))}
               value={look ?? ('' as Look)}
               onChange={setLook}
-              label="Look at"
+              label={t('things.lookAt')}
               size="sm"
               variant="soft"
               className={styles.segWrap}
@@ -913,11 +913,12 @@ function AsksFirstRow({
 
 /** The command that allows a switch the server blocks (PX-04), to copy and run there. */
 function AllowCommand({ host, command }: { host: string; command: string }) {
+  const { t } = useWebI18n();
   return (
     <div className={wc.wcCmd}>
       <div className={wc.wcCmdLine}>
         <code className={styles.code}>{command}</code>
-        <CopyButton text={command} copied="Command copied." className={`${styles.cardLink} ${wc.wcCopy}`}>
+        <CopyButton text={command} copied={t('things.commandCopied')} className={`${styles.cardLink} ${wc.wcCopy}`}>
           Copy
         </CopyButton>
       </div>
@@ -943,11 +944,12 @@ function useUpdateCommand(burrow: string, install?: string | null) {
 
 /** The command to copy and run on the server, with what it does. */
 function UpdateCommandBlock({ command, note }: { command: string; note: string }) {
+  const { t } = useWebI18n();
   return (
     <div className={wc.wcCmd}>
       <div className={wc.wcCmdLine}>
         <code className={styles.code}>{command}</code>
-        <CopyButton text={command} copied="Command copied." className={`${styles.cardLink} ${wc.wcCopy}`}>
+        <CopyButton text={command} copied={t('things.commandCopied')} className={`${styles.cardLink} ${wc.wcCopy}`}>
           Copy
         </CopyButton>
       </div>
@@ -987,7 +989,7 @@ function UpdateFirst({
         {command ? (
           <UpdateCommandBlock
             command={command}
-            note="It updates the helper in place and keeps its settings."
+            note={t('things.updatesInPlace')}
           />
         ) : null}
       </div>

@@ -44,7 +44,7 @@ export function BackupsTab({ burrow, serverId, detail, timeZone }: TabProps) {
       <Card title={manage ? 'Last job run' : 'Backup job'} meta={job ? job.schedule : undefined}>
         {job ? (
           <div className={styles.facts2}>
-            <Fact label="Last run" value={formatRelativeDay(Date.parse(job.at), now, timeZone, uiLocale)}>
+            <Fact label={t('backups.lastRun')} value={formatRelativeDay(Date.parse(job.at), now, timeZone, uiLocale)}>
               <StateCell
                 tone={job.result === 'ok' ? 'ok' : job.result === 'warning' ? 'warn' : 'bad'}
                 text={job.result === 'ok' ? 'went fine' : job.result}
@@ -66,14 +66,14 @@ export function BackupsTab({ burrow, serverId, detail, timeZone }: TabProps) {
               note={job.avgDurationMinWeek != null ? `usually ${job.avgDurationMinWeek} min` : undefined}
             />
             <Fact
-              label="Next run"
+              label={t('jobs.nextRun')}
               value={
                 backups?.nextRun
                   ? formatRelativeDay(Date.parse(backups.nextRun), now, timeZone, uiLocale)
                   : DASH
               }
             />
-            <Fact label="Saved on" value={backups?.target ?? DASH} />
+            <Fact label={t('backups.savedOn')} value={backups?.target ?? DASH} />
           </div>
         ) : (
           <Empty>{t('things.noBackupPlan')}</Empty>

@@ -454,7 +454,7 @@ export function JobDialog({
           />
         ) : null}
         <SelectField
-          label="Save to"
+          label={t('jobs.saveTo')}
           options={stores.map((s) => ({ value: s.id, label: storageLabel(s) }))}
           value={target}
           error={fields.storage}
@@ -484,7 +484,7 @@ export function JobDialog({
             ]}
             value={selection}
             onChange={setSelection}
-            label="Backs up"
+            label={t('jobs.backsUp')}
             variant="soft"
           />
         </div>
@@ -581,7 +581,7 @@ export function JobDialog({
       </fieldset>
       <div className={styles.formRow}>
         <TextField
-          label="Notes on each backup"
+          label={t('jobs.notes')}
           value={notes}
           maxLength={1000}
           hint="{{guestname}}, {{vmid}} and {{node}} are filled in."
@@ -592,7 +592,7 @@ export function JobDialog({
           label="Comment"
           value={comment}
           maxLength={500}
-          hint="Names the job in the list."
+          hint={t('jobs.notesHint')}
           error={fields.comment}
           onChange={(e) => setComment(e.target.value)}
         />
@@ -642,12 +642,12 @@ export function AddToJobDialog({
   const job = jobs.find((j) => j.id === chosen);
   return (
     <FormDialog
-      title={`Add ${guest.name} to a backup plan`}
-      description="Proxmox backs it up with the job from its next run on."
-      action={busy ? 'Adding…' : chosen === 'new' ? 'Set up a new job…' : 'Add to the job'}
+      title={t('jobs.addToPlanTitle', { name: guest.name })}
+      description={t('jobs.addToPlanBody')}
+      action={busy ? t('jobs.adding') : chosen === 'new' ? t('jobs.setUpNew') : t('jobs.addToJob')}
       busy={busy}
       disabled={!chosen}
-      error={error ?? (q.error ? 'The backup plans can’t be read right now.' : null)}
+      error={error ?? (q.error ? t('jobs.plansUnreadable') : null)}
       onClose={onClose}
       onSubmit={() =>
         void (async () => {

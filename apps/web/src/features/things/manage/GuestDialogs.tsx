@@ -77,6 +77,7 @@ const COMPRESS = [
 type Compress = (typeof COMPRESS)[number]['value'];
 
 export function BackupNowDialog({ burrow, serverId, guest, onClose }: Base) {
+  const { t } = useWebI18n();
   const choices = useChoices(burrow, serverId);
   const stores = storagesFor(choices, 'backup');
   const [storage, setStorage] = useState('');
@@ -119,7 +120,7 @@ export function BackupNowDialog({ burrow, serverId, guest, onClose }: Base) {
       }
     >
       <SelectField
-        label="Save it on"
+        label={t('guestDialogs.saveOn')}
         options={stores.map((s) => ({ value: s.id, label: storageLabel(s) }))}
         value={target}
         onChange={(e) => setStorage(e.target.value)}
@@ -241,7 +242,7 @@ export function RestoreDialog({
       )}
       {over ? null : (
         <TextField
-          label="New ID"
+          label={t('guestDialogs.newId')}
           mono
           inputMode="numeric"
           value={newId}
@@ -266,7 +267,7 @@ export function RestoreDialog({
           onChange={setUnique}
         />
       )}
-      <Check label="Start it after the restore" checked={start} onChange={setStart} />
+      <Check label={t('guestDialogs.startAfterRestore')} checked={start} onChange={setStart} />
     </FormDialog>
   );
 }
@@ -459,7 +460,7 @@ export function CloneDialog({
           ]}
           value={full ? 'full' : 'linked'}
           onChange={(v) => setFull(v === 'full')}
-          label="Clone mode"
+          label={t('guestDialogs.cloneMode')}
           variant="soft"
         />
       ) : null}

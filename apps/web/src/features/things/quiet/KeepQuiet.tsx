@@ -30,6 +30,7 @@ import { useBurrowContext, useNow } from '../../messaging/useRoom';
 import { AppLink } from '../parts';
 import things from '../Things.module.css';
 import styles from './Hold.module.css';
+import { useWebI18n } from '../../../i18n/provider';
 
 /** A refusal's words stay up long enough to read. */
 const FAILED_TOAST_MS = 6000;
@@ -90,6 +91,7 @@ export function KeepQuietDialog({
   actions: KeepQuietActions;
   onClose: () => void;
 }) {
+  const { t } = useWebI18n();
   const ids = useId();
   const { timeZone } = useBurrowContext(burrow);
   const now = useNow(30_000);
@@ -132,7 +134,7 @@ export function KeepQuietDialog({
       >
         <OptionCards
           name={`${ids}-until`}
-          label="How long"
+          label={t('things.howLong')}
           options={options.map((o) => ({
             value: o.choice,
             label: o.label,

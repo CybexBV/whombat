@@ -68,15 +68,16 @@ function useAsked(burrow: string, detail: HostServerDetail, onClose: () => void)
 }
 
 function StopArrayDialog({ burrow, detail, onClose }: Props) {
+  const { t } = useWebI18n();
   const u = unraidDetail(detail);
   const name = detail.server.id;
   const { go, busy, error } = useAsked(burrow, detail, onClose);
   return (
     <ConfirmDialog
       open
-      title={`Stop the array on ${name}?`}
+      title={t('unraid.stopArrayTitle', { name })}
       body={u ? arrayStopWords(u, detailGuests(detail), name) : undefined}
-      confirm="Stop the array"
+      confirm={t('unraid.stopArrayConfirm')}
       serious
       busy={busy}
       error={error}
@@ -87,20 +88,21 @@ function StopArrayDialog({ burrow, detail, onClose }: Props) {
 }
 
 function ParityCheckDialog({ burrow, detail, onClose }: Props) {
+  const { t } = useWebI18n();
   const [correct, setCorrect] = useState(false);
   const { go, busy, error } = useAsked(burrow, detail, onClose);
   return (
     <FormDialog
-      title={`Check parity on ${detail.server.id}`}
-      description="Unraid reads every disk and compares it with parity. It takes hours and the disks are slower meanwhile; you can pause it."
-      action={busy ? 'Starting…' : 'Start the check'}
+      title={t('unraid.checkParityTitle', { name: detail.server.id })}
+      description={t('unraid.checkParityBody')}
+      action={busy ? t('unraid.starting') : t('unraid.startCheck')}
       busy={busy}
       error={error}
       onClose={onClose}
       onSubmit={() => void go('parity.start', { params: { correct }, correct })}
     >
       <Check
-        label="Write corrections to parity"
+        label={t('unraid.writeCorrections')}
         checked={correct}
         onChange={setCorrect}
         hint="Only when you know why parity is wrong: it changes parity to match the disks."

@@ -1243,6 +1243,7 @@ function AccessPanel({ panel, ctx }: { panel: PanelOf<'access'>; ctx: DashboardC
 /* What Whombat changed here */
 
 function ChangesPanel({ panel, ctx }: { panel: PanelOf<'changes'>; ctx: DashboardContext }) {
+  const { t } = useWebI18n();
   const { data } = useChanges({
     params: { burrow: ctx.burrow },
     query: { thing: ctx.thing.id, limit: panel.limit },
@@ -1263,7 +1264,7 @@ function ChangesPanel({ panel, ctx }: { panel: PanelOf<'changes'>; ctx: Dashboar
         changes={data.changes}
         now={ctx.now}
         timeZone={ctx.timeZone}
-        empty="Nothing yet."
+        empty={t('things.nothingYet')}
         here={`/things/${encodeURIComponent(ctx.thing.id)}`}
       />
     </Card>

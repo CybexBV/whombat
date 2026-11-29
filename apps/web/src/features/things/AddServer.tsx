@@ -190,7 +190,7 @@ function AddServer({ burrow, onClose }: { burrow: string; onClose: () => void })
         ]}
         value={way}
         onChange={setWay}
-        label="How to add it"
+        label={t('things.howToAdd')}
         idPrefix={`${ids}-way`}
         panelId={`${ids}-panel`}
         className={s.ways}
