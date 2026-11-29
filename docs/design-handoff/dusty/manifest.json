@@ -762,6 +762,42 @@
       "prompt": "prompts/site.md",
       "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
       "approved": "2026-11-29, chosen in the website build John asked for (“yes”); John sees them in the site's screenshots"
+    },
+    {
+      "file": "approved/voices/banjo.webp",
+      "use": "Settings → Way of talking, technical: a pencil behind his ear, a spanner in his paw",
+      "size": [
+        1254,
+        1254
+      ],
+      "madeFrom": "approved/avatar/idle.webp",
+      "prompt": "prompts/voices.md",
+      "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
+      "approved": "2026-11-29, John, in the mockup (“yes fully implement this”)"
+    },
+    {
+      "file": "approved/voices/neo.webp",
+      "use": "Settings → Way of talking, calm and a little mysterious: black sunglasses, a long dark coat, the lamp off",
+      "size": [
+        1254,
+        1254
+      ],
+      "madeFrom": "approved/avatar/idle.webp",
+      "prompt": "prompts/voices.md",
+      "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
+      "approved": "2026-11-29, John, in the mockup (“yes fully implement this”)"
+    },
+    {
+      "file": "approved/voices/hazel.webp",
+      "use": "Settings → Way of talking, accurate and direct: a clipboard with a tick, a paw on his glasses",
+      "size": [
+        1254,
+        1254
+      ],
+      "madeFrom": "approved/avatar/idle.webp",
+      "prompt": "prompts/voices.md",
+      "made": "Codex image_gen, GPT-6.2 Sol, through packages/avatars/scripts/paint.sh",
+      "approved": "2026-11-29, John, in the mockup (“yes fully implement this”)"
     }
   ]
 }

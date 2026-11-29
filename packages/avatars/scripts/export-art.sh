@@ -13,6 +13,8 @@
 # Figure masters (Dusty standing) are 1024 × 1536 with a transparent background and give figures/<pose>@2x.webp
 # (400 × 600) and figures/<pose>@3x.webp (600 × 900); the daily paintings (the empty Inbox's) are figures too, in
 # daily/<name>@2x.webp and daily/<name>@3x.webp, apart so the box's console page doesn't copy them.
+# Voice masters (Dusty dressed for a way of talking) are avatar busts and give voices/<face>.webp (240 × 240, a tile up
+# to 80 px on a 3× screen); plain Dusty's is the idle bust.
 set -euo pipefail
 
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
@@ -25,7 +27,7 @@ webp() { # <input> <filter> <quality> <output>
 }
 
 rm -rf "$out"
-mkdir -p "$out/cards" "$out/figures" "$out/daily"
+mkdir -p "$out/cards" "$out/figures" "$out/daily" "$out/voices"
 
 for master in "$src"/avatar/*.webp; do
   state=$(basename "$master" .webp)
@@ -53,6 +55,11 @@ for master in "$src"/daily/*.webp; do
   name=$(basename "$master" .webp)
   webp "$master" 'format=rgba,scale=400:600:flags=lanczos' 86 "$out/daily/$name@2x.webp"
   webp "$master" 'format=rgba,scale=600:900:flags=lanczos' 86 "$out/daily/$name@3x.webp"
+done
+
+webp "$src/avatar/idle.webp" 'format=rgba,scale=240:240:flags=lanczos' 88 "$out/voices/dusty.webp"
+for master in "$src"/voices/*.webp; do
+  webp "$master" 'format=rgba,scale=240:240:flags=lanczos' 88 "$out/voices/$(basename "$master")"
 done
 
 echo "wrote $(find "$out" -name '*.webp' | wc -l) files to ${out#"$root"/}"

@@ -21,13 +21,13 @@
 import type { DispatchContext } from '@whombat/core/contracts';
 import {
   conversationLabel,
-  DEFAULT_AGENT_FACE,
   type GuideCard,
   guideCardText,
   MESSAGE_DELETED_TEXT,
   MESSAGE_EDITED_LABEL,
   type Message,
   shortNameOf,
+  talkingFace,
 } from '@whombat/core/domain';
 import { resolveLanguage } from '@whombat/core/i18n';
 import {
@@ -93,7 +93,7 @@ export function soulMd(ctx: Pick<DispatchContext, 'agent' | 'burrow' | 'onBehalf
   const name = ctx.agent.name.trim() || 'the agent';
   return [
     `You are ${name}, ${whose(ctx)}’s agent in Whombat: for their servers, home, network, code and services, their mail and their files. They talk with you in Chat.`,
-    AGENT_VOICES[ctx.agent.face] ?? AGENT_VOICES[DEFAULT_AGENT_FACE],
+    AGENT_VOICES[talkingFace(ctx.agent.face)],
     voiceLimits(ctx.burrow.name),
   ].join('\n\n');
 }

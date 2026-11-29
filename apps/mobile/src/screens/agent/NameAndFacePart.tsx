@@ -1,13 +1,13 @@
 /**
  * Settings → Agent → Name and way of talking: NAME the full width with Save and the hint (Dusty stands in the page's
- * head above it, `before`), then Way of talking, the five voices as radio rows (the stored face, which only chooses how
- * the agent talks; a pick saves and never renames it). Both go through `agent.update`; the server checks the name again
+ * head above it, `before`), then Way of talking, the four voices as tiles of Dusty dressed for each with how the picked
+ * one sounds (`TalkPicker`; the stored face, which only chooses how the agent talks; a pick saves and never renames it). Both go through `agent.update`; the server checks the name again
  * and its refusal shows under the field. Targets are 44dp or more.
  */
 
 import { ApiError, agentFaceOf } from '@whombat/client';
 import { useSetAgentModel } from '@whombat/client/react';
-import { AGENT_NAME_MAX, type AgentFace } from '@whombat/core';
+import { AGENT_NAME_MAX, type AgentFace, talkingFace } from '@whombat/core';
 import { type ReactNode, useEffect, useState } from 'react';
 import { AccessibilityInfo, TextInput, View } from 'react-native';
 import {
@@ -15,7 +15,6 @@ import {
   canSaveName,
   cleanAgentName,
   nameAndFaceText,
-  talkChoices,
   updateRefusalText,
 } from '../../data/agentName';
 import { useBurrowBase } from '../../data/BurrowProvider';
@@ -25,9 +24,9 @@ import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { textMetrics } from '../../theme/type';
 import { Button, Section } from '../../ui/primitives';
-import { RadioCards } from '../../ui/radioCards';
 import { errorText, outcomeText } from '../feedback';
 import { type PartProps, PartScroll } from './parts';
+import { TalkPicker } from './TalkPicker';
 
 /**
  * `before`: what the page shows above the name, in the same scroll (its head, with Dusty); `after`: what it shows under
@@ -139,7 +138,8 @@ export function NameAndFacePart({
       .finally(() => setBusy(null));
   };
 
-  const talks = picked ?? face;
+  // A face no longer offered (the captain) talks plain, so plain shows picked.
+  const talks = talkingFace(picked ?? face);
   const input = textMetrics({ size: 16 });
   const rowStyle = { paddingHorizontal: 16, paddingVertical: 16, gap: 12 } as const;
   const hairline = { borderTopWidth: 1, borderTopColor: theme.colors.line } as const;
@@ -218,9 +218,10 @@ export function NameAndFacePart({
               {words.talkLine}
             </Text>
           </View>
-          <RadioCards
+          <TalkPicker
             label={words.talkTitle}
-            options={talkChoices(rawLocale)}
+            agentName={words.Name}
+            locale={rawLocale}
             value={talks}
             onChange={pickFace}
             disabled={busy !== null}
