@@ -4,8 +4,10 @@ import { useCachedThingHead } from '@whombat/client/react';
 import { type TaskCard as TaskCardData, thingHref, thingId } from '@whombat/core';
 import { Server } from 'lucide-react';
 import { cx } from '../../components/cx';
+import { DustyCard } from '../../components/DustyCard';
 import { Icon } from '../../components/Icon';
 import { useTicker } from '../messaging/useRoom';
+import { useThingCard } from '../things/useKnownThings';
 import styles from './Card.module.css';
 import { CardLink, type NavigateHandler } from './parts';
 import line from './RunLine.module.css';
@@ -39,8 +41,10 @@ export function TaskCard({ burrow, card, onNavigate }: TaskCardProps) {
   const running = card.state === 'running';
   const now = useTicker(running);
   const view = taskCardView(card, now);
-  const head = useCachedThingHead(burrow, thingId('server', card.serverId));
+  const server = thingId('server', card.serverId);
+  const head = useCachedThingHead(burrow, server);
   const mark = head ? thingMark(head) : null;
+  const thing = useThingCard(burrow)(server);
   return (
     <section
       className={cx(styles.card, live.card, LINE_TONE[TASK_TONES[card.state]])}
@@ -49,6 +53,7 @@ export function TaskCard({ burrow, card, onNavigate }: TaskCardProps) {
       data-variant={running ? 'live' : 'full'}
       data-state={card.state}
     >
+      <DustyCard card={thing} small />
       <div className={live.head}>
         <span className={line.dot} role="img" aria-label={view.state} />
         <span className={live.title} title={view.title}>

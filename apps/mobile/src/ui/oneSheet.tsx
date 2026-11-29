@@ -23,6 +23,8 @@ export interface OneSheetButton {
 
 /** What a sheet shows: a tone badge, the title, the body, anything else, its buttons and a note under them. */
 export interface OneCardContent {
+  /** A picture above the badge: Dusty's card of the thing an item is about. */
+  picture?: ReactNode;
   badge?: string | null;
   tone?: HomeSeverity | 'ok' | 'mut';
   title: string;
@@ -72,6 +74,7 @@ export function OneSheet({
  * over the list (docs/app/decisions/iphone-duo.md).
  */
 export function OneCardBody({
+  picture,
   badge,
   tone,
   title,
@@ -96,6 +99,7 @@ export function OneCardBody({
   );
   return (
     <>
+      {picture ? <View style={{ marginBottom: 14 }}>{picture}</View> : null}
       {badge ? <ToneBadge text={badge} tone={tone ?? 'mut'} /> : null}
       <Text
         size={22}

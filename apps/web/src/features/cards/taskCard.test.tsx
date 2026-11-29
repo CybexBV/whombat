@@ -8,7 +8,7 @@ import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { TASK_CARD_WORDS, type TaskCard } from '@whombat/core';
 import { useState } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Providers } from '../../app/providers';
 import { fixtureServices } from '../../test/renderApp';
 import { MessageCard } from './MessageCard';
@@ -47,13 +47,13 @@ function Harness({ first }: { first: TaskCard }) {
   return <MessageCard burrow="burrow-hq" card={card} messageId="msg_task" conversationId="cnv_chat" />;
 }
 
-function renderCard(card: TaskCard) {
+function renderCard(card: TaskCard, services = fixtureServices()) {
   const router = createRouter({
     routeTree: createRootRoute({ component: () => <Harness first={card} /> }),
     history: createMemoryHistory({ initialEntries: ['/chat'] }),
   });
   render(
-    <Providers services={fixtureServices()}>
+    <Providers services={services}>
       <RouterProvider router={router} />
     </Providers>,
   );
@@ -115,5 +115,22 @@ describe('a task that ended (AP-4301)', () => {
     expect(lost.dataset.variant).toBe('line');
     expect(lost.textContent).toContain(TASK_CARD_WORDS.lostLine);
     expect(lost.textContent).not.toContain('min');
+  });
+});
+
+describe('Dusty’s card on a server task', () => {
+  it('shows the server’s card, small, when the app knows the server', async () => {
+    renderCard(task({ serverId: 'blackbox', server: 'blackbox' }), fixtureServices({ hosts: true }));
+    const card = await screen.findByRole('region', { name: /blackbox/ });
+    await within(card).findByText('blackbox');
+    await vi.waitFor(() => {
+      if (!card.querySelector('[data-dusty-card]')) throw new Error('no card yet');
+    });
+  });
+
+  it('shows none for a server the app doesn’t hold', async () => {
+    renderCard(task());
+    const card = await screen.findByRole('region', { name: NAME });
+    expect(card.querySelector('[data-dusty-card]')).toBeNull();
   });
 });

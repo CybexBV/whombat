@@ -1,10 +1,10 @@
 /**
- * Which Dusty card a thing's page shows (docs/decisions/painted-dusty.md): a picture of Dusty looking after that kind of
- * thing. Hardware has its own card; every other connection shows the `screen` card with its mark on the screen, so a new
- * connector needs no picture.
+ * Which Dusty card a chat card or an Inbox item about one thing shows (docs/decisions/painted-dusty.md): a picture of
+ * Dusty looking after that kind of thing. Hardware has its own card; every other connection shows the `screen` card
+ * with its mark on the screen, so a new connector needs no picture.
  */
 import { isBrandMark, type MarkLike } from '@whombat/brand';
-import type { HostServer } from '@whombat/core';
+import { type HostServer, parseThingId, type ThingSummary } from '@whombat/core';
 
 /** The card ids of `@whombat/avatars/cards` (the apps check they match where they draw one). */
 export type ThingCardId = 'nas' | 'rack' | 'minipc' | 'tower' | 'mac' | 'screen' | 'asking';
@@ -58,13 +58,29 @@ export function connectionCard(connection: {
   return catalogId && isBrandMark(catalogId) ? { card: 'screen', mark: catalogId } : null;
 }
 
-/** The card under a thing page's head: a connection's (a device has no picture of its own; a server has its page). */
-export function thingPageCard(thing: {
-  kind: string;
-  catalogId?: string | null | undefined;
-  logo?: MarkLike | null | undefined;
-}): ThingCard | null {
-  return thing.kind === 'connection' ? connectionCard(thing) : null;
+/** What the app already holds that says what a thing is: Home's things and the servers of the hosts' fleet. */
+export interface KnownThings {
+  things?: readonly Pick<ThingSummary, 'id' | 'kind' | 'catalogId' | 'logo'>[] | null | undefined;
+  servers?: readonly Pick<HostServer, 'id' | 'platform' | 'osFamily'>[] | null | undefined;
+}
+
+/**
+ * The card for something about one thing, by its thing id (`server:…`, `connection:…`): a server's by its platform
+ * (from the fleet, as Home's things don't say it), a connection's by its catalog id and logo. A device has no picture of
+ * its own; a thing the app doesn't hold (yet) gets none rather than a guess.
+ */
+export function thingCardFor(id: string | null | undefined, known: KnownThings): ThingCard | null {
+  const parsed = id ? parseThingId(id) : null;
+  if (!parsed) return null;
+  if (parsed.kind === 'server') {
+    const server = known.servers?.find((s) => s.id === parsed.id);
+    return server ? serverCard(server) : null;
+  }
+  if (parsed.kind === 'connection') {
+    const thing = known.things?.find((t) => t.id === id);
+    return thing ? connectionCard(thing) : null;
+  }
+  return null;
 }
 
 /** The card above a request for the person's OK: Dusty showing his notebook, whatever the request is about. */

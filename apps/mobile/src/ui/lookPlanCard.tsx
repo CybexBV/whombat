@@ -9,6 +9,7 @@ import { type LookPlanCardView, lookFixOutcomeText, threadToOpen } from '@whomba
 import { useFixLook } from '@whombat/client/react';
 import type { LookResearch } from '@whombat/core';
 import { View } from 'react-native';
+import { ThingPicture } from '../avatars/ThingPicture';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { useI18n } from '../i18n';
 import { openHref } from '../navigation/hooks';
@@ -63,6 +64,8 @@ export function LookPlanCard({
         backgroundColor: tint(color, 0.08),
       }}
     >
+      {/* In a chat, the thing's Dusty card; its page has its own head. */}
+      {variant === 'thread' && research ? <ThingPicture id={research.key} /> : null}
       {words && view.title ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
           <View

@@ -130,6 +130,11 @@
   min-width: 0;
 }
 
+/* The Dusty card of the thing a row is about: under its words on a narrow list, beside them on a wide one. */
+.thingCard {
+  grid-column: 2;
+}
+
 .title {
   margin: 0;
   color: var(--ink);
@@ -257,6 +262,20 @@
     grid-column: 3;
     justify-content: flex-end;
     max-width: 340px;
+  }
+
+  .row[data-thing-card] {
+    grid-template-columns: 32px minmax(0, 1fr) 200px auto;
+  }
+
+  .row[data-thing-card] .thingCard {
+    grid-row: 1;
+    grid-column: 3;
+  }
+
+  .row[data-thing-card] .actions {
+    grid-row: 1;
+    grid-column: 4;
   }
 }
 
@@ -391,20 +410,6 @@
   border-bottom: 1px solid var(--line);
 }
 
-.empty {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 16px 18px;
-  color: var(--ok);
-}
-
-.empty p {
-  margin: 0;
-  color: var(--ink2);
-  font: 400 14.5px var(--font-sans);
-}
-
 /* The page: the list scrolls, Settled stays pinned at the bottom (inbox.md IBX-09). */
 .screen {
   display: flex;
@@ -530,6 +535,39 @@
   overflow-wrap: anywhere;
 }
 
+/* Nothing needs the person: Dusty's day off, centred, his painting the card's one picture. */
+.dayOff {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: none;
+  text-align: center;
+}
+
+/* As tall as the room allows up to 280 px, never under 150, and left out on a very short window. */
+.dayOff .dayOffFigure {
+  height: clamp(150px, 34vh, 280px);
+  margin-bottom: 18px;
+}
+
+.dayOffLine {
+  margin: 8px 0 0;
+  color: var(--ink2);
+  font-size: 15.5px;
+  font-style: italic;
+  line-height: 1.5;
+}
+
+.dayOffActions {
+  justify-content: center;
+}
+
+@media (max-height: 520px) {
+  .dayOff .dayOffFigure {
+    display: none;
+  }
+}
+
 .readTitle {
   margin: 0;
   font-size: 23px;
@@ -549,6 +587,11 @@
 
 .readState > .readBody:first-child {
   margin: 0 0 18px;
+}
+
+/* Under the line of what Dusty does today. */
+.dayOff .readBody {
+  margin-top: 14px;
 }
 
 .recovery {

@@ -39,9 +39,14 @@ describe('Dusty in the quiet places', () => {
     expect(source('screens/agent/NameAndFacePart.tsx')).not.toContain('<WhombatAvatar');
   });
 
-  it('rests in an empty Inbox', () => {
-    expect(source('screens/NeedsYouScreen.tsx')).toMatch(/view\.empty \?[\s\S]{0,160}figure="resting"/);
-    expect(source('ui/readState.tsx')).toContain('<DustyMoment pose={figure}');
+  it('takes a day off in an empty Inbox, and when only heads-ups are left', () => {
+    const inbox = source('screens/NeedsYouScreen.tsx');
+    expect(inbox).toMatch(/view\.empty \?[\s\S]{0,120}<DayOff/);
+    expect(inbox).toContain('{youEmpty ? <DayOff title={needsYouWordsHere.nothing} /> : null}');
+    const dayOff = source('screens/inbox/DayOff.tsx');
+    expect(dayOff).toContain('useState(() => dailyFigureAt(new Date()))');
+    expect(dayOff).toContain('<DustyMoment pose={figure}');
+    expect(dayOff).toContain('.daily(figure, words)');
   });
 
   it('searches when a search found nothing, and only then', () => {

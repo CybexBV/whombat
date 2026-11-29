@@ -43,7 +43,6 @@ import {
   type ThingHeadPreview,
   thingButtonKey,
   thingMark,
-  thingPageCard,
   thingStatusLevel,
 } from '@whombat/client';
 import { queryKeys } from '@whombat/client/query';
@@ -65,7 +64,6 @@ import { ONEPASSWORD_TAB } from '@whombat/core/vault';
 import { KEEP_QUIET_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, RefreshControl, ScrollView, View } from 'react-native';
-import { DustyCard } from '../avatars/DustyCard';
 import { useBurrowBase, useNow } from '../data/BurrowProvider';
 import { DEFAULT_RANGE, rangeOptions } from '../data/dashboard';
 import {
@@ -402,10 +400,7 @@ export function ThingPageScreen({
         {!page || !ctx ? (
           <>
             {early && !query.error ? (
-              <>
-                <HeadTop thing={early} />
-                <DustyCard card={thingPageCard(early)} />
-              </>
+              <HeadTop thing={early} />
             ) : (
               <Text size={28} weight={700} tracking={-0.02} accessibilityRole="header">
                 {name}
@@ -463,8 +458,6 @@ export function ThingPageScreen({
                 <Actions page={page} onConfirm={setConfirm} buttons={buttons} />
               </>
             )}
-            <DustyCard card={thingPageCard(page)} />
-
             {query.error ? (
               // A failed refresh keeps the saved page, Needs a look and its problems with it; its controls may have changed.
               <ReadNote

@@ -5,6 +5,7 @@ import {
   lookPlanCardView,
   lookPlanLine,
   lookThreadHref,
+  type ThingCard,
   threadToOpen,
 } from '@whombat/client';
 import { useFixLook, useTheAgent } from '@whombat/client/react';
@@ -13,9 +14,11 @@ import { Check } from 'lucide-react';
 import { useNavigateHref } from '../../app/routing/navigation';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
+import { DustyCard } from '../../components/DustyCard';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
 import { LookSays } from '../home/LookSays';
+import { useThingCard } from '../things/useKnownThings';
 import styles from './LookPlanCard.module.css';
 import { SettledLine } from './SettledLine';
 
@@ -32,6 +35,7 @@ export function LookPlanBody({
   variant,
   tone = 'warn',
   onChange,
+  thing = null,
 }: {
   burrow: string;
   view: LookPlanCardView;
@@ -42,6 +46,8 @@ export function LookPlanBody({
   tone?: 'warn' | 'bad';
   /** Change something: opens the thread to reply (`from`, the button pressed). */
   onChange: (from: HTMLElement) => void;
+  /** In a chat, the Dusty card of the thing it is about (its page has its own head). */
+  thing?: ThingCard | null;
 }) {
   const { words } = useTheAgent(burrow);
   const toast = useToast();
@@ -64,6 +70,7 @@ export function LookPlanBody({
       data-card="look_plan"
       aria-label={view.title ?? view.head}
     >
+      <DustyCard card={thing} small />
       {words_ && view.title ? <h2 className={styles.title}>{view.title}</h2> : null}
       {words_ && view.text ? (
         <LookSays
@@ -123,6 +130,7 @@ export function LookPlanCardContainer({
   anchorId?: string;
 }) {
   const navigateHref = useNavigateHref();
+  const thingCard = useThingCard(burrow);
   const view = lookPlanCardView(card.plan);
   if (!view || !card.plan) return null;
   if (view.state === 'gone') {
@@ -145,6 +153,7 @@ export function LookPlanCardContainer({
       view={view}
       research={research}
       variant="thread"
+      thing={thingCard(research?.key)}
       onChange={(from) => {
         // In its thread, the thread's own reply box; elsewhere the thread opens.
         if (!focusReplyNear(from) && thread) navigateHref(thread);

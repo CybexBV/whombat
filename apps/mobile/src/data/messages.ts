@@ -114,6 +114,7 @@ import {
   scheduleCardTitle,
   scheduleStatusLabels,
   type Tone,
+  thingId,
   thingWatchCardLines,
 } from '@whombat/core';
 import { mobileTranslator } from '../i18n/translate';
@@ -165,6 +166,8 @@ export interface CardSummary {
   deploy?: { url: string | null };
   /** A server task Whombat follows (task-feedback.md AP-4305): the live card while it runs, its server's page. */
   task?: TaskCardModel | null;
+  /** The thing (`server:…`, `connection:…`) the card is about, whose Dusty card it shows. */
+  thing?: string | null;
   /** A one-time Find My watch that still watches (findmy-watch.md): its Cancel. */
   findMyWatch?: { watchId: string } | null;
   thingWatch?: { watchId: string } | null;
@@ -785,6 +788,7 @@ export function cardSummary(card: MessageCard | null, ctx: ViewContext): CardSum
         detail: card.result,
         meta: running ? card.server : [card.server, view.elapsed].filter(Boolean).join(' · '),
         tone: tone === 'ok' || tone === 'warn' || tone === 'bad' ? tone : null,
+        thing: thingId('server', card.serverId),
         task: {
           serverId: card.serverId,
           server: card.server,
@@ -804,6 +808,7 @@ export function cardSummary(card: MessageCard | null, ctx: ViewContext): CardSum
         label: '',
         title: lines.title,
         detail: lines.detail,
+        thing: card.watch.thing,
         thingWatch: lines.canCancel ? { watchId: card.watchId } : null,
       };
     }

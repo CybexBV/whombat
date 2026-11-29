@@ -71,6 +71,7 @@ import { Touchable } from '../ui/Touchable';
 import { TabTop } from '../ui/topRow';
 import { useDecisionFeedback } from './feedback';
 import { Section } from './home/Section';
+import { DayOff } from './inbox/DayOff';
 import { NeedsYouSheet, useNeedsYouPress } from './NeedsYouSheet';
 
 const GLYPHS: Record<NeedsYouGlyph, LucideIcon> = {
@@ -183,9 +184,8 @@ export function NeedsYouScreen() {
               detail={{ label: needsYouWordsHere.moreDetail, text: readErrorText(home.error) }}
             />
           ) : view.empty ? (
-            // Nothing at all: Dusty resting on his stool, the one quiet moment the Inbox has.
-            <ReadState
-              figure="resting"
+            // Nothing at all: Dusty's day off, the one picture the Inbox has.
+            <DayOff
               title={needsYouWordsHere.empty}
               body={needsYouWordsHere.emptyBody}
               action={{
@@ -206,14 +206,8 @@ export function NeedsYouScreen() {
                   />
                 </ReadNotice>
               ) : null}
-              {youEmpty ? (
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 4 }}>
-                  <Check size={18} color={theme.colors.ok} strokeWidth={2} />
-                  <Text size={15} color={theme.colors.ink2} style={{ flex: 1 }}>
-                    {needsYouWordsHere.nothing}
-                  </Text>
-                </View>
-              ) : null}
+              {/* Only heads-ups, Later or Settled left: nothing needs the person, so Dusty's day off too. */}
+              {youEmpty ? <DayOff title={needsYouWordsHere.nothing} /> : null}
               {listed.map((group) => (
                 <Group
                   key={group.key}

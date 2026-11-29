@@ -6,9 +6,10 @@
  * still and there is no track. Once it ended the message shows its line (`SettledLineView`), which opens the card.
  */
 import type { MarkLike } from '@whombat/brand';
-import { formatTaskDuration, taskCardElapsedMs } from '@whombat/core';
+import { formatTaskDuration, taskCardElapsedMs, thingId } from '@whombat/core';
 import { useEffect, useRef, useState } from 'react';
 import { Animated, View } from 'react-native';
+import { ThingPicture } from '../avatars/ThingPicture';
 import type { TaskCardModel } from '../data/messages';
 import { useMobileT } from '../i18n';
 import { TASK_SECONDS_BELOW_MS } from '../lib/elapsed';
@@ -97,6 +98,7 @@ export function LiveTaskCardView({
         paddingHorizontal: 14,
       }}
     >
+      <ThingPicture id={thingId('server', task.serverId)} />
       <View
         accessible
         accessibilityLabel={`${task.label}, ${task.state}, ${tMobile('screens2.chat.soFar', { elapsed })}`}

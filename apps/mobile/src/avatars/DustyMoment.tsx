@@ -4,10 +4,9 @@
  * the place is. He gets smaller on a short screen and steps aside on a very short one and while the keyboard is up, so
  * the words and the buttons keep their place.
  */
-import type { FigureName } from '@whombat/avatars/figures';
 import { useEffect, useState } from 'react';
 import { Keyboard, Platform, useWindowDimensions, View } from 'react-native';
-import { DustyFigure } from './DustyFigure';
+import { DustyFigure, type ShownFigure } from './DustyFigure';
 import { momentHeight } from './momentHeight';
 
 /** Room under him for his ground, before the place's own gap to the words. */
@@ -43,7 +42,7 @@ export function DustyMoment({
   height = 140,
   align = 'center',
 }: {
-  pose: FigureName;
+  pose: ShownFigure;
   height?: number;
   align?: 'center' | 'start';
 }) {

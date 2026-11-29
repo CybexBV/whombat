@@ -10,6 +10,11 @@
   background: var(--sf2);
 }
 
+/* On a chat card or an Inbox item: small enough that the words stay the card's news. */
+.small {
+  max-width: 240px;
+}
+
 .picture {
   display: block;
   width: 100%;

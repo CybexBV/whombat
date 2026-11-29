@@ -42,6 +42,7 @@ import {
 import Reanimated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PrincipalAvatar, WhombatAvatar } from '../avatars/Avatars';
+import { ThingPicture } from '../avatars/ThingPicture';
 import { canSend } from '../data/attachments';
 import { useBurrowBase, useNowLabel } from '../data/BurrowProvider';
 import { composerMaxHeight, plusLabel } from '../data/chatInbox';
@@ -785,6 +786,7 @@ export function CardSummaryView({
     .join(', ');
   const body = (
     <>
+      {card.thing ? <ThingPicture id={card.thing} /> : null}
       {card.label ? (
         <Text
           size={approval ? 12 : 11}

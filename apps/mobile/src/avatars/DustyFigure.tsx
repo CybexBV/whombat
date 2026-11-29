@@ -1,21 +1,32 @@
 /**
  * Dusty standing, the whole of him (painted-dusty.md): a cut-out with his feet on a soft ground the app draws, so he
  * stands on the page in both themes. Decorative, so screen readers skip it: the words under him say what the place is
- * for. `height` sets his size; the width follows at 2:3.
+ * for. `height` sets his size; the width follows at 2:3. A pose is one of the figures or one of the daily paintings
+ * (the empty Inbox's), which share the canvas.
  */
+import type { DailyFigure } from '@whombat/avatars/daily';
 import { FIGURE_RATIO, type FigureName } from '@whombat/avatars/figures';
 import { Image as PictureView } from 'expo-image';
 import { memo } from 'react';
 import { View } from 'react-native';
 import Svg, { Defs, Ellipse, RadialGradient, Stop } from 'react-native-svg';
 import { useTheme } from '../theme/theme';
+import { DAILY_FILES } from './dailyFiles';
 import { FIGURE_FILES } from './figureFiles';
+
+export type ShownFigure = FigureName | DailyFigure;
 
 /** His feet rest this far above the picture's bottom edge (the same line in every pose). */
 const FEET = 0.03;
 const GROUND_HEIGHT = 18;
 
-export const DustyFigure = memo(function DustyFigure({ pose, height }: { pose: FigureName; height: number }) {
+export const DustyFigure = memo(function DustyFigure({
+  pose,
+  height,
+}: {
+  pose: ShownFigure;
+  height: number;
+}) {
   const theme = useTheme();
   const width = Math.round(height * FIGURE_RATIO);
   return (
@@ -46,7 +57,7 @@ export const DustyFigure = memo(function DustyFigure({ pose, height }: { pose: F
         />
       </Svg>
       <PictureView
-        source={FIGURE_FILES[pose]}
+        source={pose in DAILY_FILES ? DAILY_FILES[pose as DailyFigure] : FIGURE_FILES[pose as FigureName]}
         style={{ width, height }}
         contentFit="contain"
         accessible={false}
