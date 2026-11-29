@@ -382,8 +382,11 @@ export class ManagedRuntime {
         .refreshConsoleBurrows()
         .catch((err) => this.services.log.warn({ err: String(err) }, 'console: burrows not refreshed'));
     });
-    this.offLocale = onLocaleChange(this.services, (_accountId, locale) => {
-      this.trust.ceremony.setLocale(locale);
+    // Only the owner's language is the box's: the console reads it again, so a member changing theirs changes nothing.
+    this.offLocale = onLocaleChange(this.services, () => {
+      this.trust
+        .refreshConsoleLocale()
+        .catch((err) => this.services.log.warn({ err: String(err) }, 'console: language not refreshed'));
       this.linkEmail.localeChanged();
     });
     await this.trust.refreshLinks();
