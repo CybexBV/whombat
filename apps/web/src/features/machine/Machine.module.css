@@ -422,6 +422,22 @@
   font: var(--type-mono-meta);
 }
 
+/* The Link row's buttons side by side (Keep Whombat Link, then Turn off), wrapping on a narrow screen. */
+.reachActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+}
+
+/* On a phone the row stacks: its buttons start at the left, under the words. */
+@media (max-width: 720px) {
+  .reachActions {
+    justify-content: flex-start;
+  }
+}
+
 /* “What you get” folded under a row: a quiet link-coloured summary, the points in the row's meta size. */
 .reachMore {
   margin: 2px 0 0;

@@ -17,6 +17,7 @@ import { settingsPageWords, teamReportWords } from '@whombat/client';
 import { DESK_QUERY_KEY, useDesk } from '@whombat/client/desk/react';
 import {
   hasUpdateCheck,
+  linkRowView,
   thisWhombatText,
   updateCheckNotice,
   updateText,
@@ -71,7 +72,7 @@ import { Card, dotColor, LinkRow, Row } from './ui';
 import { useApplianceStatus, useReleaseSummary } from './useApplianceStatus';
 import { useDeskApi } from './useDesk';
 import { useMachineHere } from './useMachine';
-import { usePhoneReach } from './useReach';
+import { OFFER_LINK, usePhoneReach } from './useReach';
 import { useRemoteHelpHere } from './useRemoteHelpHere';
 import { useTailscaleHere } from './useTailscale';
 import { VoiceSection } from './VoiceSection';
@@ -335,7 +336,10 @@ export function ManagedNetwork() {
       />
       {/* The box's own address (own-address.md): what it is, with Copy and Change. */}
       {status?.ownAddress ? <OwnAddressCard own={status.ownAddress} onChanged={reload} /> : null}
-      <TailscaleSection here={tailscale} />
+      <TailscaleSection
+        here={tailscale}
+        second={!!reach.reach?.link && linkRowView(reach.reach.link, { offerLink: OFFER_LINK }).keep !== null}
+      />
       {mail ? (
         <MoreOptions>
           <MailSection here={mail} />

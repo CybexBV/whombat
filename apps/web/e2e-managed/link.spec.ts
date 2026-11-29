@@ -170,7 +170,10 @@ test('the free month: Checkout by the year, the code on the payment page; busy s
   await expect(page.getByRole('textbox')).toHaveCount(0);
   // A page for the month is open elsewhere: the year waits until it closes, as control says.
   await fake(page, 'paymentPageOpen', 'month');
-  await page.locator('[data-row="interval"]').getByText('€25 a year', { exact: true }).click();
+  await page
+    .locator('[data-row="interval"]')
+    .getByText(/^€25 a year/)
+    .click();
   await liveIn(page);
   await page.getByRole('button', { name: 'Add a card' }).click();
   await expect(page.getByText(/already open for your Whombat Link until \d{2}:\d{2} UTC/)).toBeVisible();

@@ -68,10 +68,11 @@ Your data lives on the box, and it works with the Claude or ChatGPT you already 
 
    | | **Easy: Whombat Link** (recommended) | **Expert: Tailscale or Headscale** (free) |
    |---|---|---|
-   | Away from home | Open it from anywhere, without port forwarding | Tailscale on each phone and computer you use |
+   | Away from home | Open it from anywhere, with nothing to set up on your devices | Tailscale on each phone and computer you use |
    | Address | Its own secure web address | Its Tailscale name, with HTTPS turned on in Tailscale |
-   | Phone notifications | Yes, on iPhone and Android | Not while the app is closed |
-   | Sign-ins like Google | Yes | Some aren't available |
+   | Phone notifications | Yes, on iPhone and Android, even with the app closed | Not while the app is closed |
+   | When it goes offline | An email and a notification on your phones | Nothing tells you |
+   | Shared links and remote help | Yes | Not available |
    | Price | First month free, then €2.50 a month or €25 a year (sold in EU countries for now) | Free |
 
 5. **Claim it.** Open the address the screen shows and type in its letters (with Whombat Link, sign in or create an
@@ -132,11 +133,11 @@ countries for now; the Expert way with Tailscale or Headscale works everywhere.
 
 | Whombat Link adds | Every Whombat has, free |
 |---|---|
-| The way in from anywhere, without port forwarding | Your assistant, its automations and connections |
+| The way in from anywhere, with nothing to set up on your devices | Your assistant, its automations and connections |
 | Your Whombat's own secure web address | The web, iPhone and Android apps at home |
 | Notifications on your iPhone and Android phone | Backups, on your NAS, a USB disk or a bucket |
-| The Whombat apps away from home | Signed updates, on Production or Beta |
-| Sign-ins like Google, shared links, and remote help when you ask for it | Away from home with Tailscale or Headscale |
+| An email and a phone notification when your Whombat goes offline | Signed updates, on Production or Beta |
+| Shared links, and remote help when you ask for it | Away from home with Tailscale or Headscale |
 
 Link pays for our service, not the software, and supports our open-source work. If it ends, nothing is deleted: your
 Whombat keeps working at home, and away from home with Tailscale. More on [whombat.com/pricing](https://whombat.com/pricing).
