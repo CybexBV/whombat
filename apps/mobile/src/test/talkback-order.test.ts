@@ -229,7 +229,11 @@ describe('TalkBack/VoiceOver reading order', () => {
     const name = source.indexOf('<TextInput');
     expect(head).toBeGreaterThan(0);
     expect(name).toBeGreaterThan(head);
-    expect(name).toBeLessThan(source.indexOf('<RadioCards'));
+    expect(name).toBeLessThan(source.indexOf('<TalkPicker'));
+    // The ways of talking: only the picked tile's tick sits over its corner, after the tile's name in the tree.
+    const picker = readFileSync(new URL('screens/agent/TalkPicker.tsx', SRC), 'utf8');
+    expect(picker).not.toMatch(/zIndex|row-reverse/);
+    expect(picker.indexOf("position: 'absolute'")).toBeGreaterThan(picker.indexOf('{c.name}'));
   });
 
   it('reads New chat after the list it floats over (AP-9380)', () => {
