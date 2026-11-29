@@ -94,8 +94,8 @@ in
         # Gate 7 of the upgrade gates (UP-F2, NX-116): a failed contract migration's checkpoint restored onto a fresh box.
         restore-drill = run ./upgrade-gates/restore-drill.nix;
       }
-      # The update from an earlier release needs one to start from (./common/migration-baseline.nix): this tree names
-      # none, the maintainers' CI gives it one.
+      # The update from an earlier release starts from the public release ./common/migration-baseline.nix names; an
+      # empty baseline file leaves it out.
       // lib.optionalAttrs (import ./common/migration-baseline.nix != null) {
         update-migration = run ./update-migration.nix;
       }

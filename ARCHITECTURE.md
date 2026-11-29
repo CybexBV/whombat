@@ -2397,8 +2397,8 @@ structured `code` and `params` to alerts, banners and hints without modifying th
   own Postgres) and `extended.yml` the daily visual and Android jobs; `appliance.yml` and
   `appliance-virtual-machines.yml` hold the appliance's jobs (its Go checks, the Nix builds, the VM tests), whose steps
   run in `appliance/`. ci-platform's installed configuration decides which of them run. One VM test, `update-migration`,
-  updates a box from an earlier release; the repository names none
-  (`appliance/vm-tests/common/migration-baseline.json`), so it runs only where `WHOMBAT_MIGRATION_BASELINE` names one. `ci/platform/` is outside `.github/workflows` because GitHub would run self-hosted jobs there; public CI
+  updates a box from the earlier public release `appliance/vm-tests/common/migration-baseline.json` names
+  (`WHOMBAT_MIGRATION_BASELINE` names another, for an `--impure` evaluation). `ci/platform/` is outside `.github/workflows` because GitHub would run self-hosted jobs there; public CI
   (`.github/workflows/public-ci.yml`) runs on GitHub's runners: `pnpm check`, the server's Postgres tests and the
   CLI's against a throwaway Postgres, the Hermes plugin's tests on the pinned Hermes, the contracts' checks, the
   appliance's and the hosts service's checks, the job selector's own tests and a secret scan. A pull request runs the

@@ -4,8 +4,9 @@
 # closure indexes: the bundles are in the VM's store; ./common/migration-runtimes.nix). S is the pinned Whombat's schema,
 # O the old runtime's.
 #
-#   rt-old       Whombat 1488be2a (candidate 0.268.0, the bridge), schema O = 77 (0076_trackers): the oldest schema from
-#                which the pin's migrations are all expands whose floors it meets. The bridge's 0076_trackers is
+#   rt-old       the baseline's Whombat (common/migration-baseline.json: whombat-20261127.3, schema O = 118); the pin's
+#                migrations since are all expands whose floors it meets. The oldest it could be is candidate 0.268.0,
+#                the bridge, at 77 (0076_trackers). The bridge's 0076_trackers is
 #                incompatible (floors 77/77), so that is the pin's own schema, O = S (IN-763); before, 85eba417 at 62
 #                (IN-753), and 14057e5a at the baseline before that. The factory release.
 #   rt-new       the pin, schema S (expands since O, whose floors are at most O).
