@@ -12,6 +12,7 @@ import { Linking } from 'react-native';
 import { BurrowProvider } from '../data/BurrowProvider';
 import { FIXTURE_BURROW } from '../data/config';
 import { DrawnPictures, type DrawPicture } from '../data/thingPictures';
+import { useMobileT } from '../i18n';
 import { createClock } from '../lib/time';
 import { VersionGate } from '../managed/VersionGate';
 import { RootNavigator } from '../navigation/RootNavigator';
@@ -59,6 +60,7 @@ interface Demo {
 }
 
 function StateScreen({ error, retry }: { error: Error | null; retry: () => void }) {
+  const { t } = useMobileT();
   // A placeholder of the start: the launch screen stays while it shows (one-layout-android.md AP-2643).
   if (!error)
     return (
@@ -70,7 +72,7 @@ function StateScreen({ error, retry }: { error: Error | null; retry: () => void 
     );
   return (
     <Screen>
-      <ErrorState text="Your Whombat didn’t load." onRetry={retry} />
+      <ErrorState text={t('demo.didntLoad')} onRetry={retry} />
     </Screen>
   );
 }
