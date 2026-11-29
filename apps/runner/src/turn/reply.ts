@@ -50,17 +50,29 @@ function covers(posted: Answer, next: Answer): boolean {
   );
 }
 
+/** What a post put in front of people: the message (an earlier one, when the post joined it) and whether it asks. */
+type Delivery = { ok: boolean; messageId: string | null; asks: boolean };
+
+/** A posting tool's answer, as people see its message. */
+function deliveryOf(ok: boolean, body: Record<string, unknown> | undefined): Delivery {
+  return {
+    ok,
+    messageId: typeof body?.messageId === 'string' ? body.messageId : null,
+    asks: body?.asks === true,
+  };
+}
+
 /** Posts the turn's final text where the agent was asked (in the thread when the trigger was a reply). */
-async function postFinal(ctx: DispatchContext, finalText: string, mcp: WhombatMcp): Promise<boolean> {
+async function postFinal(ctx: DispatchContext, finalText: string, mcp: WhombatMcp): Promise<Delivery> {
   // Last `MORE:` and `REPLIES:` lines offer “More detail” and quick replies, only alongside an answer.
   const { text, more, replies } = splitEndLines(finalText);
-  if (!text) return false;
+  if (!text) return deliveryOf(false, undefined);
   const extra = { ...(more ? { more } : {}), ...(replies.length ? { suggestions: replies } : {}) };
   const thread = finalThreadOf(ctx);
   const res = thread
     ? await mcp.call('reply_in_thread', { messageId: thread, text, ...extra })
     : await mcp.call('post_message', { conversationId: ctx.conversation.id, text, ...extra });
-  return res.ok;
+  return deliveryOf(res.ok, res.body);
 }
 
 type PostingDeps = Pick<TurnDeps, 'connectMcp' | 'serverUrl' | 'log'>;
@@ -88,14 +100,14 @@ function cardShown(name: string, structured: Record<string, unknown> | undefined
 }
 
 /** Posts a final text over the turn's own MCP connection; a failed Chat delivery fails the turn. */
-async function postFinalText(ctx: DispatchContext, deps: PostingDeps, text: string): Promise<boolean> {
+async function postFinalText(ctx: DispatchContext, deps: PostingDeps, text: string): Promise<Delivery> {
   const mcp = await (deps.connectMcp ?? ((t) => connectWhombatMcp(t)))({
     url: new URL(ctx.mcpPath, deps.serverUrl).toString(),
     token: ctx.agentToken.token,
   });
   try {
     const posted = await postFinal(ctx, text, mcp);
-    if (!posted) {
+    if (!posted.ok) {
       if (ctx.dispatch.mode === 'reply')
         throw new Error('The answer could not be posted to the conversation.');
       deps.log('warn', `${ctx.agent.name} could not post its reply in ${ctx.conversation.title}`, {
@@ -127,8 +139,12 @@ export class TurnReply {
   #posts = new Map<string, unknown>();
   /** What the turn posted so far, as people read it: each answer's words and buttons. */
   #answers: Answer[] = [];
-  /** How many messages the turn put in front of people, cards included. */
-  #messages = 0;
+  /**
+   * The messages the turn put in front of people, cards included: each once, also when a later post joined it. A post
+   * whose message isn't known counts on its own.
+   */
+  #messageIds = new Set<string>();
+  #unnamedMessages = 0;
   /** Its final text went out as a message of the runner's (so the shape of its answer is logged there). */
   #deliveredFinal = false;
   #earlierUsage: TurnUsage | undefined;
@@ -187,12 +203,25 @@ export class TurnReply {
     if (!ok) return;
     this.posted = true;
     this.#workedSincePost = false;
-    this.#messages++;
+    const delivery = deliveryOf(true, structured);
+    this.#counted(delivery);
     if (card) {
       this.#answeredByCard = true;
       return;
     }
-    if (typeof input?.text === 'string') this.#answers.push(answerOf(input.text, input));
+    if (typeof input?.text === 'string')
+      this.#answers.push({ ...answerOf(input.text, input), asks: delivery.asks });
+  }
+
+  /** One more message in front of people, unless the post joined one counted already. */
+  #counted(delivery: Delivery): void {
+    if (delivery.messageId) this.#messageIds.add(delivery.messageId);
+    else this.#unnamedMessages++;
+  }
+
+  /** How many messages the turn put in front of people so far. */
+  get #messages(): number {
+    return this.#messageIds.size + this.#unnamedMessages;
   }
 
   /** The provider's answer so far, and the turn's usage so far. */
@@ -240,6 +269,8 @@ export class TurnReply {
     this.#workedSincePost = false;
     this.#handedToRun = false;
     this.#answeredByCard = false;
+    // The new request's answer is logged on its own, through a tool or as the final text.
+    this.#deliveredFinal = false;
     this.posted = false;
     this.thinking = this.#ctx.dispatch.mode === 'reply' && !this.#quiet;
   }
@@ -268,12 +299,13 @@ export class TurnReply {
   }
 
   async #deliver(deps: PostingDeps, text: string): Promise<void> {
-    this.posted = await postFinalText(this.#ctx, deps, text);
-    const answer = answerOf(text);
+    const delivery = await postFinalText(this.#ctx, deps, text);
+    this.posted = delivery.ok;
+    const answer = { ...answerOf(text), asks: delivery.asks };
     this.#answers.push(answer);
     this.#workedSincePost = false;
     if (!this.posted) return;
-    this.#messages++;
+    this.#counted(delivery);
     this.#deliveredFinal = true;
     this.#logShape(deps, answer, 'final');
   }
