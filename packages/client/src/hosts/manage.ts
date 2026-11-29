@@ -8,6 +8,7 @@ import type { HostChoices, HostManageOp, HostManageReadResult } from '@whombat/c
 import { interpolate } from '@whombat/core/i18n';
 import { clientTree } from '../i18n/catalog';
 import { HOSTS_ACTIONS_WORDS } from '../i18n/messages/connectionsHosts/actions';
+import { HOSTS_CHECKS_WORDS } from '../i18n/messages/connectionsHosts/hostChecks';
 import { cidr4Error, ip4Error } from './config';
 
 export type FormErrors<F> = Partial<Record<keyof F, string>>;
@@ -249,67 +250,69 @@ const DNS_LABEL = /^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
 const intIn = (v: string, lo: number, hi: number) => /^\d+$/.test(v.trim()) && +v >= lo && +v <= hi;
 
 /** A DNS name: what Proxmox takes for a VM's name and a container's host name. */
-export function guestNameError(name: string): string | undefined {
+export function guestNameError(name: string, locale?: string | null): string | undefined {
+  const w = checkWords(locale);
   const n = name.trim();
-  if (!n) return 'Give it a name.';
-  if (n.length > 253 || !n.split('.').every((l) => DNS_LABEL.test(l)))
-    return 'Letters, digits and “-”, with dots between parts.';
+  if (!n) return w.giveName;
+  if (n.length > 253 || !n.split('.').every((l) => DNS_LABEL.test(l))) return w.dnsChars;
   return undefined;
 }
 
-const vmidError = (v: string) =>
-  !v.trim() || intIn(v, 100, 999_999_999) ? undefined : 'Use a number from 100 to 999999999.';
-const vlanError = (v: string) => (!v.trim() || intIn(v, 1, 4094) ? undefined : 'Use a VLAN from 1 to 4094.');
-const coresError = (v: string) => (intIn(v, 1, 512) ? undefined : 'Use 1 to 512 cores.');
-const memoryError = (v: string) => (intIn(v, 16, 16_777_216) ? undefined : 'Use at least 16 MiB.');
-const diskError = (v: string) => (intIn(v, 1, 65_536) ? undefined : 'Use 1 to 65536 GiB.');
+type CheckWords = ReturnType<typeof checkWords>;
+const checkWords = (locale?: string | null) => clientTree(locale, HOSTS_CHECKS_WORDS).manage;
+const vmidError = (v: string, w: CheckWords) =>
+  !v.trim() || intIn(v, 100, 999_999_999) ? undefined : w.vmid;
+const vlanError = (v: string, w: CheckWords) => (!v.trim() || intIn(v, 1, 4094) ? undefined : w.vlan);
+const coresError = (v: string, w: CheckWords) => (intIn(v, 1, 512) ? undefined : w.cores);
+const memoryError = (v: string, w: CheckWords) => (intIn(v, 16, 16_777_216) ? undefined : w.memory);
+const diskError = (v: string, w: CheckWords) => (intIn(v, 1, 65_536) ? undefined : w.disk);
 const CIDR6 = /^[0-9a-fA-F:]+\/\d{1,3}$/;
 const IP6 = /^[0-9a-fA-F:]+$/;
 
-export function vmErrors(f: VmCreateForm): FormErrors<VmCreateForm> {
+export function vmErrors(f: VmCreateForm, locale?: string | null): FormErrors<VmCreateForm> {
+  const w = checkWords(locale);
   return {
-    vmid: vmidError(f.vmid),
-    name: guestNameError(f.name),
-    storage: f.storage ? undefined : 'Pick a storage.',
-    diskGb: diskError(f.diskGb),
-    cores: coresError(f.cores),
-    sockets: intIn(f.sockets, 1, 16) ? undefined : 'Use 1 to 16 sockets.',
-    memoryMb: memoryError(f.memoryMb),
-    bridge: f.bridge ? undefined : 'Pick a network.',
-    vlan: vlanError(f.vlan),
+    vmid: vmidError(f.vmid, w),
+    name: guestNameError(f.name, locale),
+    storage: f.storage ? undefined : w.pickStorage,
+    diskGb: diskError(f.diskGb, w),
+    cores: coresError(f.cores, w),
+    sockets: intIn(f.sockets, 1, 16) ? undefined : w.sockets,
+    memoryMb: memoryError(f.memoryMb, w),
+    bridge: f.bridge ? undefined : w.pickNetwork,
+    vlan: vlanError(f.vlan, w),
   };
 }
 
-export function ctErrors(f: CtCreateForm): FormErrors<CtCreateForm> {
+export function ctErrors(f: CtCreateForm, locale?: string | null): FormErrors<CtCreateForm> {
+  const w = checkWords(locale);
   return {
-    vmid: vmidError(f.vmid),
-    hostname: guestNameError(f.hostname),
-    template: f.template ? undefined : 'Pick a template.',
-    password: !f.password || f.password.length >= 5 ? undefined : 'At least 5 characters.',
-    storage: f.storage ? undefined : 'Pick a storage.',
-    diskGb: diskError(f.diskGb),
-    cores: coresError(f.cores),
-    memoryMb: memoryError(f.memoryMb),
-    swapMb: intIn(f.swapMb, 0, 16_777_216) ? undefined : 'Use 0 MiB or more.',
-    bridge: f.bridge ? undefined : 'Pick a network.',
-    vlan: vlanError(f.vlan),
-    ip4: f.ipv4 === 'static' ? (cidr4Error(f.ip4) ?? undefined) : undefined,
-    gw4: f.ipv4 === 'static' && f.gw4.trim() ? (ip4Error(f.gw4) ?? undefined) : undefined,
-    ip6:
-      f.ipv6 === 'static' && !CIDR6.test(f.ip6.trim())
-        ? 'An IPv6 address with its prefix, like fd00::5/64.'
-        : undefined,
-    gw6: f.ipv6 === 'static' && f.gw6.trim() && !IP6.test(f.gw6.trim()) ? 'An IPv6 address.' : undefined,
+    vmid: vmidError(f.vmid, w),
+    hostname: guestNameError(f.hostname, locale),
+    template: f.template ? undefined : w.pickTemplate,
+    password: !f.password || f.password.length >= 5 ? undefined : w.password,
+    storage: f.storage ? undefined : w.pickStorage,
+    diskGb: diskError(f.diskGb, w),
+    cores: coresError(f.cores, w),
+    memoryMb: memoryError(f.memoryMb, w),
+    swapMb: intIn(f.swapMb, 0, 16_777_216) ? undefined : w.swap,
+    bridge: f.bridge ? undefined : w.pickNetwork,
+    vlan: vlanError(f.vlan, w),
+    ip4: f.ipv4 === 'static' ? (cidr4Error(f.ip4, locale) ?? undefined) : undefined,
+    gw4: f.ipv4 === 'static' && f.gw4.trim() ? (ip4Error(f.gw4, locale) ?? undefined) : undefined,
+    ip6: f.ipv6 === 'static' && !CIDR6.test(f.ip6.trim()) ? w.ip6Prefix : undefined,
+    gw6: f.ipv6 === 'static' && f.gw6.trim() && !IP6.test(f.gw6.trim()) ? w.ip6 : undefined,
   };
 }
 
-export function incusErrors(f: IncusCreateForm): FormErrors<IncusCreateForm> {
+export function incusErrors(f: IncusCreateForm, locale?: string | null): FormErrors<IncusCreateForm> {
+  const w = checkWords(locale);
   return {
-    name: guestNameError(f.name) ?? (f.name.includes('.') ? 'Incus names have no dots.' : undefined),
-    image: f.image.trim() ? undefined : 'Pick an image.',
-    cpu: !f.cpu.trim() || intIn(f.cpu, 1, 512) ? undefined : 'Use 1 to 512 CPUs.',
-    memoryMb: !f.memoryMb.trim() ? undefined : memoryError(f.memoryMb),
-    rootGb: !f.rootGb.trim() ? undefined : diskError(f.rootGb),
+    name: guestNameError(f.name, locale) ?? (f.name.includes('.') ? w.incusNoDots : undefined),
+    image: f.image.trim() ? undefined : w.pickImage,
+    cpu: !f.cpu.trim() || intIn(f.cpu, 1, 512) ? undefined : w.cpus,
+    memoryMb: !f.memoryMb.trim() ? undefined : memoryError(f.memoryMb, w),
+    rootGb: !f.rootGb.trim() ? undefined : diskError(f.rootGb, w),
   };
 }
 
@@ -637,36 +640,48 @@ export function filenameFromUrl(url: string): string {
     .slice(0, 200);
 }
 
-export function downloadUrlError(url: string): string | undefined {
+export function downloadUrlError(url: string, locale?: string | null): string | undefined {
+  const w = checkWords(locale);
   const u = url.trim();
-  if (!u) return 'Paste the link to the file.';
+  if (!u) return w.pasteLink;
   let p: URL;
   try {
     p = new URL(u);
   } catch {
-    return 'That isn’t a link.';
+    return w.notALink;
   }
-  if (p.protocol !== 'http:' && p.protocol !== 'https:') return 'Use a link that starts with https://.';
-  if (p.username || p.password) return 'Leave the user name and password out of the link.';
+  if (p.protocol !== 'http:' && p.protocol !== 'https:') return w.https;
+  if (p.username || p.password) return w.noLogin;
   return undefined;
 }
 
-export function downloadNameError(name: string, content: StorageContent): string | undefined {
+export function downloadNameError(
+  name: string,
+  content: StorageContent,
+  locale?: string | null,
+): string | undefined {
+  const w = checkWords(locale);
   const n = name.trim();
-  if (!n) return 'Give the file a name.';
-  if (!/^[A-Za-z0-9._-]{1,200}$/.test(n)) return 'Letters, digits, “.”, “_” and “-” only.';
-  if (!CONTENT_EXT[content].test(n)) return `The name ends in ${CONTENT_EXT_HINT[content]}.`;
+  if (!n) return w.nameTheFile;
+  if (!/^[A-Za-z0-9._-]{1,200}$/.test(n)) return w.fileChars;
+  if (!CONTENT_EXT[content].test(n))
+    return interpolate(w.endsIn, { ext: CONTENT_EXT_HINT[content].replace(/ or /, ` ${w.or} `) });
   return undefined;
 }
 
-export function checksumError(sum: string, algorithm: ChecksumAlgorithm | ''): string | undefined {
+export function checksumError(
+  sum: string,
+  algorithm: ChecksumAlgorithm | '',
+  locale?: string | null,
+): string | undefined {
+  const w = checkWords(locale);
   const s = sum.trim();
   if (!algorithm) return undefined;
-  if (!s) return 'Paste the checksum, or choose not to check it.';
-  if (!/^[0-9a-fA-F]+$/.test(s)) return 'The checksum is letters a to f and digits.';
+  if (!s) return w.pasteChecksum;
+  if (!/^[0-9a-fA-F]+$/.test(s)) return w.checksumHex;
   return s.length === SUM_LEN[algorithm]
     ? undefined
-    : `A ${algorithm.toUpperCase()} checksum has ${SUM_LEN[algorithm]} characters.`;
+    : interpolate(w.checksumLength, { algorithm: algorithm.toUpperCase(), n: SUM_LEN[algorithm] });
 }
 
 /** `content.download` params; the checksum only when one is given. */

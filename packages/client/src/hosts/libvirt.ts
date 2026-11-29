@@ -25,6 +25,7 @@ import {
 } from '@whombat/core/domain';
 import { interpolate } from '@whombat/core/i18n';
 import { clientTree } from '../i18n/catalog';
+import { HOSTS_CHECKS_WORDS } from '../i18n/messages/connectionsHosts/hostChecks';
 import { HOSTS_LIBVIRT_WORDS } from '../i18n/messages/connectionsHosts/libvirt';
 import { currentValue, keyOrder, keysOf } from './config';
 import { formatBytesBinary, plural } from './format';
@@ -77,15 +78,11 @@ export const LIBVIRT_SERVER_TABS: readonly LibvirtServerTab[] = [
   'system',
 ];
 
-export const LIBVIRT_SERVER_TAB_WORDS: Record<LibvirtServerTab, string> = {
-  summary: 'Summary',
-  guests: 'Machines',
-  storage: 'Storage',
-  network: 'Network',
-  backups: 'Backups',
-  sensors: 'Sensors',
-  system: 'System',
-};
+export function libvirtServerTabWords(locale?: string | null): Record<LibvirtServerTab, string> {
+  return clientTree(locale, HOSTS_CHECKS_WORDS).tabs.libvirtServer;
+}
+
+export const LIBVIRT_SERVER_TAB_WORDS: Record<LibvirtServerTab, string> = libvirtServerTabWords('en');
 
 export function parseLibvirtServerTab(v: unknown): LibvirtServerTab {
   return typeof v === 'string' && (LIBVIRT_SERVER_TABS as readonly string[]).includes(v)
@@ -95,15 +92,11 @@ export function parseLibvirtServerTab(v: unknown): LibvirtServerTab {
 
 export type LibvirtGuestTab = 'summary' | 'hardware' | 'options' | 'snapshots' | 'backups' | 'tasks' | 'log';
 
-export const LIBVIRT_GUEST_TAB_WORDS: Record<LibvirtGuestTab, string> = {
-  summary: 'Summary',
-  hardware: 'Hardware',
-  options: 'Options',
-  snapshots: 'Snapshots',
-  backups: 'Backups',
-  tasks: 'Tasks',
-  log: 'Log',
-};
+export function libvirtGuestTabWords(locale?: string | null): Record<LibvirtGuestTab, string> {
+  return clientTree(locale, HOSTS_CHECKS_WORDS).tabs.libvirtGuest;
+}
+
+export const LIBVIRT_GUEST_TAB_WORDS: Record<LibvirtGuestTab, string> = libvirtGuestTabWords('en');
 
 /**
  * A libvirt VM's tabs: Hardware, Options, Backups, Tasks and Log need Manage on both sides (and a runtime with
@@ -226,28 +219,37 @@ export function lvSourcePlace(source: string): string {
 }
 
 /** A disk row's value: its size, else its file. */
-export function lvDiskValue(v: string | undefined): string {
+export function lvDiskValue(v: string | undefined, locale?: string | null): string {
   const d = readLvDisk(v);
-  if (d.newSize) return `New ${d.newSize.replace(/G$/, ' GiB')}`;
+  if (d.newSize)
+    return interpolate(clientTree(locale, HOSTS_LIBVIRT_WORDS).disk.newSize, {
+      size: d.newSize.replace(/G$/, ' GiB'),
+    });
   return d.sizeBytes != null ? formatBytesBinary(d.sizeBytes) : lvFileName(d.source);
 }
 
 /** A disk row's second line: file · bus · format · read-only. */
-export function lvDiskWords(v: string | undefined): string {
+export function lvDiskWords(v: string | undefined, locale?: string | null): string {
   const d = readLvDisk(v);
+  const w = clientTree(locale, HOSTS_LIBVIRT_WORDS).disk;
   if (d.newSize)
-    return [`on ${storageWord(d.storage ?? '')}`, BUS_WORD[d.bus] ?? d.bus, d.format]
+    return [
+      interpolate(w.on, { place: storageWord(d.storage ?? '', locale) }),
+      BUS_WORD[d.bus] ?? d.bus,
+      d.format,
+    ]
       .filter(Boolean)
       .join(' · ');
-  return [d.source, BUS_WORD[d.bus] ?? d.bus, d.format, d.readonly ? 'read-only' : '']
+  return [d.source, BUS_WORD[d.bus] ?? d.bus, d.format, d.readonly ? w.readOnly : '']
     .filter(Boolean)
     .join(' · ');
 }
 
 /** “default” → “default”; `folder:domains` → “the VM folder”; `folder:isos` → “the ISO folder”. */
-export function storageWord(id: string): string {
-  if (id === LIBVIRT_DOMAINS_FOLDER) return 'the VM folder';
-  if (id === LIBVIRT_ISOS_FOLDER) return 'the ISO folder';
+export function storageWord(id: string, locale?: string | null): string {
+  const w = clientTree(locale, HOSTS_LIBVIRT_WORDS).storage;
+  if (id === LIBVIRT_DOMAINS_FOLDER) return w.vmFolder;
+  if (id === LIBVIRT_ISOS_FOLDER) return w.isoFolder;
   return id;
 }
 
@@ -263,13 +265,16 @@ export function existingLvDiskValue(source: string, bus: string, format?: string
 }
 
 /** Why a disk's file path can't be used (absolute, no `..`). */
-export function lvPathError(path: string): string | null {
+export function lvPathError(path: string, locale?: string | null): string | null {
+  const w = lvChecks(locale);
   const p = path.trim();
-  if (!p) return 'Pick a volume or type the file’s path.';
-  if (!p.startsWith('/') && !/^[^/\s]+\/[^/\s]+$/.test(p)) return 'A full path (/…) or pool/volume.';
-  if (p.split('/').includes('..')) return 'No “..” in the path.';
+  if (!p) return w.pathEmpty;
+  if (!p.startsWith('/') && !/^[^/\s]+\/[^/\s]+$/.test(p)) return w.pathFull;
+  if (p.split('/').includes('..')) return w.pathDots;
   return null;
 }
+
+const lvChecks = (locale?: string | null) => clientTree(locale, HOSTS_CHECKS_WORDS).libvirt;
 
 /**
  * A disk that can't take an internal snapshot (libvirt keeps them inside qcow2 files only): its file name, or null
@@ -397,12 +402,10 @@ export function newLvNicValue(n: LvNic): string {
     .join(',');
 }
 
-export function lvMacError(mac: string): string | null {
+export function lvMacError(mac: string, locale?: string | null): string | null {
   const m = mac.trim();
   if (!m) return null;
-  return /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/i.test(m)
-    ? null
-    : 'Six pairs like 52:54:00:12:34:56, or empty for a new one.';
+  return /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/i.test(m) ? null : lvChecks(locale).mac;
 }
 
 /** What a card can connect to: libvirt networks, then the host's bridges (and what it has now, kept). */
@@ -644,43 +647,50 @@ export function withOsVariant(
 export function osVariantNote(
   v: HostOsVariant | undefined,
   firmware: HostLibvirtDetail['firmware'] | undefined,
+  locale?: string | null,
 ): { text: string; blocked: boolean } | null {
   if (!v) return null;
+  const w = lvChecks(locale);
   const parts = [
     v.firmware === 'uefi' ? 'UEFI' : 'BIOS',
-    v.tpm ? 'a TPM 2.0' : '',
-    isWindowsVariant(v.id) ? 'a SATA CD/DVD drive for the installer' : '',
+    v.tpm ? w.tpm : '',
+    isWindowsVariant(v.id) ? w.sataCd : '',
   ].filter(Boolean);
   if (firmware && v.firmware === 'uefi' && !firmware.uefi)
-    return {
-      text: `${v.label} needs UEFI firmware (OVMF), and this server has none installed.`,
-      blocked: v.tpm,
-    };
+    return { text: interpolate(w.needsUefi, { name: v.label }), blocked: v.tpm };
   if (firmware && v.tpm && !firmware.tpm)
-    return { text: `${v.label} needs a TPM, and this server has no swtpm installed.`, blocked: true };
-  const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : (parts[0] ?? '');
-  return { text: `Set up with ${list}.`, blocked: false };
+    return { text: interpolate(w.needsTpm, { name: v.label }), blocked: true };
+  const list =
+    parts.length > 1 ? `${parts.slice(0, -1).join(', ')} ${w.and} ${parts.at(-1)}` : (parts[0] ?? '');
+  return { text: interpolate(w.setUpWith, { list }), blocked: false };
 }
 
 export type LibvirtCreateErrors = Partial<Record<keyof LibvirtCreateForm, string>>;
 
-const wholeIn = (s: string, min: number, max: number, unit: string): string | undefined => {
+const wholeIn = (
+  s: string,
+  min: number,
+  max: number,
+  unit: string,
+  locale?: string | null,
+): string | undefined => {
+  const w = lvChecks(locale);
   const v = s.trim();
-  if (!/^\d+$/.test(v)) return 'Use a whole number.';
+  if (!/^\d+$/.test(v)) return w.whole;
   const n = Number(v);
-  if (n < min) return `At least ${min}${unit}.`;
-  if (n > max) return `At most ${max}${unit}.`;
+  if (n < min) return interpolate(w.atLeast, { n: `${min}${unit}` });
+  if (n > max) return interpolate(w.atMost, { n: `${max}${unit}` });
   return undefined;
 };
 
-export function libvirtCreateErrors(f: LibvirtCreateForm): LibvirtCreateErrors {
+export function libvirtCreateErrors(f: LibvirtCreateForm, locale?: string | null): LibvirtCreateErrors {
   return {
-    name: libvirtNameError(f.name) ?? undefined,
-    vcpus: wholeIn(f.vcpus, 1, 512, ''),
-    memoryMb: wholeIn(f.memoryMb, 128, 4_194_304, ' MiB'),
-    diskGb: wholeIn(f.diskGb, 1, 65_536, ' GiB'),
-    storage: f.storage ? undefined : 'Pick where its disk goes.',
-    link: f.link ? undefined : 'Pick a network.',
+    name: libvirtNameError(f.name, [], undefined, locale) ?? undefined,
+    vcpus: wholeIn(f.vcpus, 1, 512, '', locale),
+    memoryMb: wholeIn(f.memoryMb, 128, 4_194_304, ' MiB', locale),
+    diskGb: wholeIn(f.diskGb, 1, 65_536, ' GiB', locale),
+    storage: f.storage ? undefined : lvChecks(locale).pickDiskPlace,
+    link: f.link ? undefined : lvChecks(locale).pickNetwork,
   };
 }
 
@@ -808,31 +818,38 @@ export function libvirtVolumes(data: HostManageReadResult | undefined): LibvirtV
 export const isIsoName = (name: string) => /\.(iso|img)$/i.test(name);
 
 /** A volume's name libvirt takes (`web-data.qcow2`). */
-export function volumeNameError(name: string): string | undefined {
+export function volumeNameError(name: string, locale?: string | null): string | undefined {
+  const w = lvChecks(locale);
   const n = name.trim();
-  if (!n) return 'Give it a name.';
-  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(n)) return 'Letters, digits, “.”, “_” and “-”.';
+  if (!n) return w.giveName;
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(n)) return w.objectChars;
   return undefined;
 }
 
 /** A downloaded image's file name: an ISO (or a raw or qcow2 cloud image). */
-export function isoNameError(name: string): string | undefined {
+export function isoNameError(name: string, locale?: string | null): string | undefined {
+  const w = lvChecks(locale);
   const n = name.trim();
-  if (!n) return 'Give the file a name.';
-  if (!/^[A-Za-z0-9._-]{1,200}$/.test(n)) return 'Letters, digits, “.”, “_” and “-” only.';
-  if (!/\.(iso|img|qcow2)$/i.test(n)) return 'The name ends in .iso, .img or .qcow2.';
+  if (!n) return w.nameTheFile;
+  if (!/^[A-Za-z0-9._-]{1,200}$/.test(n)) return w.fileChars;
+  if (!/\.(iso|img|qcow2)$/i.test(n)) return w.isoEnds;
   return undefined;
 }
 
 /** Where downloaded images can go: pools, else Unraid's ISO folder. */
-export function isoTargets(lv: HostLibvirtDetail | undefined): { value: string; label: string }[] {
+export function isoTargets(
+  lv: HostLibvirtDetail | undefined,
+  locale?: string | null,
+): { value: string; label: string }[] {
+  const w = lvChecks(locale);
   // An LVM pool holds block devices, not image files.
   const pools = (lv?.pools ?? []).filter((p) => p.active && p.type !== 'logical');
   const out = pools.map((p) => ({
     value: p.name,
-    label: `${p.name} · ${formatBytesBinary(p.availBytes)} free`,
+    label: interpolate(w.poolFree, { name: p.name, size: formatBytesBinary(p.availBytes) }),
   }));
-  if (lv?.folders?.isos) out.push({ value: LIBVIRT_ISOS_FOLDER, label: `ISO folder · ${lv.folders.isos}` });
+  if (lv?.folders?.isos)
+    out.push({ value: LIBVIRT_ISOS_FOLDER, label: interpolate(w.isoFolder, { path: lv.folders.isos }) });
   return out;
 }
 
