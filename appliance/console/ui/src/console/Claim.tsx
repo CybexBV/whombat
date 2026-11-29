@@ -1,3 +1,4 @@
+import type { AnyFigure } from '@whombat/avatars/figures';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { FACTS } from '../facts';
 import { useT } from '../i18n/react';
@@ -25,11 +26,14 @@ import { Bubble, fill } from '../ui/Bubble';
 import { Button } from '../ui/Button';
 import { Confetti } from '../ui/Confetti';
 import { Qr } from '../ui/Qr';
-import { Burrow } from '../ui/Wombat';
+import { poseNow, Standing } from '../ui/Wombat';
 import { WaitingHint } from '../wifi/WifiLayer';
 import styles from './console.module.css';
 
-/** Starting and waiting: Dusty waking up in the burrow; while starting, why the first start can't finish (CG-409). */
+/**
+ * Starting and waiting: Dusty with his morning mug, then looking for the way out; while starting, why the first start
+ * can't finish (CG-409).
+ */
 export function Waking({ scene, start }: { scene: 'starting' | 'waiting'; start?: StartProblem }) {
   const t = useT();
   const SAY = sayCopy(t);
@@ -39,6 +43,7 @@ export function Waking({ scene, start }: { scene: 'starting' | 'waiting'; start?
   if (!waiting && start) {
     return (
       <WakingScene
+        figure={start.problem === 'offline' ? 'unplugged' : 'puzzled'}
         say={SAY.startProblem}
         title={WORD.startTitle}
         dots={false}
@@ -53,6 +58,7 @@ export function Waking({ scene, start }: { scene: 'starting' | 'waiting'; start?
   }
   return (
     <WakingScene
+      figure={waiting ? 'searching' : 'morning'}
       say={waiting ? SAY.waiting : SAY.starting}
       title={waiting ? WORD.waiting : WORD.starting}
       hint={
@@ -67,13 +73,15 @@ export function Waking({ scene, start }: { scene: 'starting' | 'waiting'; start?
   );
 }
 
-/** Dusty in the burrow with what it says, the screen's title and a hint under it (the title's dots: still at it). */
+/** Dusty with what he says, the screen's title and a hint under it (the title's dots: still at it). */
 function WakingScene({
+  figure,
   say,
   title,
   hint,
   dots = true,
 }: {
+  figure: AnyFigure;
   say: string;
   title: string;
   hint?: ReactNode;
@@ -85,7 +93,7 @@ function WakingScene({
   return (
     <div className={styles.waking}>
       <div className={styles.wakingScene}>
-        <Burrow state="welcome" size={210} label={GUIDE_LABEL} />
+        <Standing figure={figure} height={300} label={GUIDE_LABEL} />
         <Bubble tail="left" className={styles.wakingSay}>
           {say}
         </Bubble>
@@ -123,6 +131,7 @@ export function LinkStarting({
   if (screen === 'waiting') {
     return (
       <WakingScene
+        figure="digging"
         say={SAY.linkWaiting}
         title={WORD.linkWaiting}
         hint={
@@ -143,7 +152,9 @@ export function LinkStarting({
     );
   }
   const code = liveLinkCode(link, now);
-  if (screen === 'starting' || !code) return <WakingScene say={SAY.linkStarting} title={WORD.linkStarting} />;
+  if (screen === 'starting' || !code) {
+    return <WakingScene figure="toolbox" say={SAY.linkStarting} title={WORD.linkStarting} />;
+  }
   return (
     <div className={styles.claim}>
       <OpenHead
@@ -214,7 +225,7 @@ function ScanQr({ rows, size, url }: { rows: string[]; size: number; url: string
   );
 }
 
-/** The sign Dusty holds up, readable across a room. */
+/** The sign beside Dusty, readable across a room: he shows it, or sits out a break beside it. */
 function Sign({
   text,
   size,
@@ -235,11 +246,16 @@ function Sign({
 
   return (
     <div className={`${styles.signScene} ${className}`}>
-      <Burrow state="welcome" size={150} label={GUIDE_LABEL} className={styles.signLeft}>
+      <Standing
+        figure={wait ? 'resting' : 'presenting'}
+        height={250}
+        label={GUIDE_LABEL}
+        className={styles.signLeft}
+      >
         <Bubble tail="bottom-left" className={styles.signSay}>
           {say}
         </Bubble>
-      </Burrow>
+      </Standing>
       <div className={styles.sign}>
         <div className={styles.board}>
           <span className="visually-hidden">{label}</span>
@@ -334,7 +350,7 @@ export function Claimable({
         </h1>
         <p className={styles.claimOpen}>{WORD[line]}</p>
         {claim.ipv6Only && <p className={styles.claimOpen}>{WORD.claimIpv4}</p>}
-        <Burrow state="welcome" size={150} label={GUIDE_LABEL} />
+        <Standing figure="searching" height={220} label={GUIDE_LABEL} />
       </div>
     );
   }
@@ -489,7 +505,8 @@ function useFact(): { index: number; visible: boolean } {
 }
 
 /**
- * Claimed: the burrow's name, the app's address, a wombat fact, and Dusty cheering. With a note above it
+ * Claimed: the burrow's name, the app's address, a wombat fact, and Dusty in the time of day's pose (the screen stays
+ * up for days, as an empty new chat does in the apps). With a note above it
  * (Link's grace or end, Tailscale, CG-404) the fact makes room for the note.
  */
 export function Claimed({ claim, noted = false }: { claim: ClaimState; noted?: boolean }) {
@@ -526,7 +543,7 @@ export function Claimed({ claim, noted = false }: { claim: ClaimState; noted?: b
         </figure>
       )}
       <div className={styles.family} aria-hidden="true">
-        <Burrow state="celebrate" size={132} />
+        <Standing figure={poseNow(Date.now())} height={170} />
       </div>
     </div>
   );
@@ -546,7 +563,7 @@ export function Celebration({ claim }: { claim: ClaimState }) {
         <Bubble tail="bottom-left" className={styles.celebrationSay}>
           {SAY.celebrate}
         </Bubble>
-        <Burrow state="celebrate" size={250} label={GUIDE_LABEL} />
+        <Standing figure="cheering" height={300} label={GUIDE_LABEL} />
       </div>
       <h1 className={styles.celebrationTitle}>{CONSOLE.claimed}</h1>
       {claim.burrows && <p className={styles.celebrationName}>{claim.burrows.first}</p>}

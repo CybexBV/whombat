@@ -24,15 +24,18 @@ show() { git -C "$repo" show "$commit:$1"; }
 rm -rf "$out"
 mkdir -p "$out/avatars/src" "$out/avatars/art" "$out/brand/src" "$out/tokens" "$out/fonts"
 
-# @whombat/avatars: the pure module, the pictures' URLs and the React DOM renderer, without tests, and Dusty's still
-# pictures (the WebP files at the top of `art/`, byte for byte; not the cards). `art/` sits next to `src/`: urls.ts asks
-# for `new URL('../art/…', import.meta.url)`.
-for f in index.ts human.ts elders.ts urls.ts react.tsx; do
+# @whombat/avatars: the pure module, the pictures' URLs and the React DOM renderer, without tests, Dusty's still
+# pictures (the WebP files at the top of `art/`, byte for byte; not the cards) and Dusty standing (`figures.ts`,
+# `figureUrls.ts` and `art/figures/`). `art/` sits next to `src/`: urls.ts and figureUrls.ts ask for
+# `new URL('../art/…', import.meta.url)`.
+for f in index.ts human.ts elders.ts urls.ts react.tsx figures.ts figureUrls.ts; do
   show "packages/avatars/src/$f" >"$out/avatars/src/$f"
 done
+mkdir -p "$out/avatars/art/figures"
 while IFS= read -r f; do
   git -C "$repo" cat-file blob "$commit:packages/avatars/art/$f" >"$out/avatars/art/$f"
-done < <(git -C "$repo" ls-tree --name-only "$commit" packages/avatars/art/ | xargs -n1 basename | grep '\.webp$')
+done < <(git -C "$repo" ls-tree --name-only "$commit" packages/avatars/art/ packages/avatars/art/figures/ |
+  sed 's|^packages/avatars/art/||' | grep '\.webp$')
 show packages/avatars/README.md >"$out/avatars/README.md"
 
 # @whombat/brand: the logo geometry, <WhombatLogo> and <BrandMark>. index.ts re-exports the marks: the guide cards'

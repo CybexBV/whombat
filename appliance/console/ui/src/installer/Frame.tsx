@@ -1,20 +1,21 @@
-import type { FaceState } from '@whombat/avatars';
+import type { AnyFigure } from '@whombat/avatars/figures';
 import { WhombatLogo } from '@whombat/brand/react';
 import type { ReactNode } from 'react';
 import { useT } from '../i18n/react';
 import { guideLabelCopy } from '../lib/copy';
 
 import { Bubble } from '../ui/Bubble';
-import { Burrow } from '../ui/Wombat';
+import { Standing } from '../ui/Wombat';
 import styles from './installer.module.css';
 
 export interface GuideScene {
   say: ReactNode;
-  digging?: boolean;
-  pile?: number;
-  /** Dusty's still: `welcome` by default, `working` while digging. */
-  state?: FaceState;
+  /** The painting of Dusty for the step (CG-439): `welcome` by default. */
+  figure?: AnyFigure;
 }
+
+/** Dusty's height in the aside: as tall as the 1024 × 768 stage leaves room for under the tip on every step. */
+const GUIDE_HEIGHT = 330;
 
 export interface FrameProps {
   kicker: string;
@@ -30,7 +31,7 @@ export interface FrameProps {
 
 /**
  * The installer's frame: the app's onboarding layout (an aside with the logo and the guide's tip, a column with
- * a mono kicker, a large title and a sub), with Dusty in a burrow instead of a small tip avatar.
+ * a mono kicker, a large title and a sub), with Dusty standing under his tip instead of a small tip avatar.
  */
 export function Frame({ kicker, title, sub, guide, meta, children, actions }: FrameProps) {
   const t = useT();
@@ -44,15 +45,7 @@ export function Frame({ kicker, title, sub, guide, meta, children, actions }: Fr
           <Bubble className={styles.say} tail="bottom-left">
             {guide.say}
           </Bubble>
-          <div className={styles.burrows}>
-            <Burrow
-              state={guide.state ?? (guide.digging ? 'working' : 'welcome')}
-              size={176}
-              digging={guide.digging}
-              pile={guide.pile}
-              label={GUIDE_LABEL}
-            />
-          </div>
+          <Standing figure={guide.figure ?? 'welcome'} height={GUIDE_HEIGHT} label={GUIDE_LABEL} />
         </div>
         {meta && <p className={styles.meta}>{meta}</p>}
       </aside>

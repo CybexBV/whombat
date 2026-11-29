@@ -57,15 +57,17 @@
   text-align: center;
 }
 
+/* Dusty in the middle, his line beside his head: the scene leans right by the bubble's width. */
 .wakingScene {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
-  margin-left: 220px;
+  margin-left: 228px;
 }
 
 .wakingSay {
   width: 220px;
+  margin-top: 44px;
   text-align: left;
 }
 
@@ -156,13 +158,14 @@
   text-align: center;
 }
 
+/* Room above for Dusty's line, which stands over his head and above the sign's top edge. */
 .signScene {
   position: relative;
   display: flex;
   align-items: flex-end;
   justify-content: center;
   width: 100%;
-  margin-top: 10px;
+  margin-top: 28px;
 }
 
 .signScene::after {
@@ -176,17 +179,20 @@
   content: "";
 }
 
+/* Dusty stands on the sign's ground line (his feet are 3 % above his picture's bottom), his open paw at its edge. */
 .signLeft {
   position: relative;
   z-index: 2;
-  margin-right: -18px;
+  margin-right: -10px;
+  margin-bottom: -8px;
 }
 
+/* One line, so it rises as little as it can above the sign. */
 .signSay {
   position: absolute;
-  bottom: calc(100% - 2px);
-  left: 12px;
-  width: 184px;
+  bottom: calc(100% - 4px);
+  left: -12px;
+  white-space: nowrap;
   text-align: left;
 }
 
