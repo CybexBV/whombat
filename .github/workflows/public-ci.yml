@@ -11,7 +11,8 @@
 #                      contracts/go, which it builds against
 #   appliance-harness  the appliance's integration harness, and its vendored contracts' checksums
 #   appliance-console  the console page
-#   hosts              the hosts service: `make ci` (lint, Go tests with the race detector, web tests, a full build)
+#   hosts              the hosts service as the appliance ships it: `make ci-headless` (gofmt, Go tests with the race
+#                      detector, the headless hub); the hub's own web UI (hosts/web) is in no release
 #   fixed-hashes       the hashes of what the NixOS build downloads were taken for this change's lockfiles and Go
 #                      modules (appliance/nix/fixed-hashes.json); no Nix needed
 #   secrets            a secret scan of the new commits
@@ -201,12 +202,11 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      # Go, Node and pnpm at the versions hosts/mise.toml names.
+      # The tools hosts/mise.toml names; this job uses only Go.
       - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2.4.4
         with:
           working_directory: hosts
-      - run: cd web && mise exec -- pnpm install --frozen-lockfile
-      - run: make ci
+      - run: make ci-headless
   # A change to a lockfile or to Go modules needs the hash of its download refreshed in the same change
   # (appliance/scripts/ci/fixed-hashes.sh --refresh, which needs Nix: a maintainer adds it to an outside pull request).
   fixed-hashes:
