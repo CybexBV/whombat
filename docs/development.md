@@ -44,7 +44,7 @@ pnpm install --frozen-lockfile
 cp .env.example .env
 docker compose up -d              # Postgres :55432, Mailpit SMTP :51025 / UI :58025
 pnpm build:web                    # the page the box serves (apps/web/dist)
-pnpm dev
+WHOMBAT_EDITION=community pnpm dev
 ```
 
 The server logs `Open http://localhost:…/ to use this Whombat in a browser here.` and a claim code: open the link,

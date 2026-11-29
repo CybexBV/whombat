@@ -42,7 +42,7 @@ pnpm install --frozen-lockfile
 cp .env.example .env
 docker compose up -d
 pnpm build:web
-pnpm dev
+WHOMBAT_EDITION=community pnpm dev
 ```
 
 While you work, run `pnpm lint`, `pnpm typecheck` and the test file you are changing (`pnpm exec vitest run <file>`).
