@@ -114,6 +114,9 @@ export const APP_FILES = {
   'line-client.mjs': 'packages/commands/src/line-client.mjs',
   // Whombat's MCP tools for Hermes (hermes-engine.md HE-S28): the stdio bridge Hermes starts in the task sandbox.
   'mcp-bridge.mjs': 'packages/agent-runtime/src/hermes/mcp-bridge.mjs',
+  // The changelog the server reads for the note about an update: what changed between two releases
+  // (docs/decisions/update-notes.md).
+  'changelog.md': 'docs/changelog.md',
 } as const;
 
 /** Copies APP_FILES into `<app>` (the bundles' directory), 0644. */

@@ -89,12 +89,30 @@ export const DispatchTrigger = z.enum([
    * `notify` (`summaryTrigger`).
    */
   'ahead',
+  /**
+   * The box installed an update and Whombat has the assistant write the person a short note about what it brought
+   * (Whombat update-notes.md), with `DispatchContext.updateNote`. It writes nothing in a chat and ends with
+   * `update_note`, its only tool. Server and runner only: clients see it as `notify` (`summaryTrigger`).
+   */
+  'update_note',
 ]);
 export type DispatchTrigger = z.infer<typeof DispatchTrigger>;
 
 /**
+ * Whombat's quiet turns: a Looks ahead check and an update note. Nobody waits for them and nothing shows them at work;
+ * they never take in a person's message nor join another turn, resume no session, get no failure card or Try again,
+ * and use only their own tools.
+ */
+export const QUIET_TRIGGERS = ['ahead', 'update_note'] as const satisfies readonly DispatchTrigger[];
+
+/** Whether a turn is one of Whombat's quiet ones (`QUIET_TRIGGERS`). */
+export function quietTurn(trigger: DispatchTrigger): boolean {
+  return (QUIET_TRIGGERS as readonly DispatchTrigger[]).includes(trigger);
+}
+
+/**
  * The triggers clients read in a `DispatchSummary` (0.91, CT-406). `undo_requested`, `task_finished`, `look`,
- * `look_fix`, `t3_thread`, `council`, `delegation` and `ahead` stay between the server and the runner; `summaryTrigger` names them for clients.
+ * `look_fix`, `t3_thread`, `council`, `delegation`, `ahead` and `update_note` stay between the server and the runner; `summaryTrigger` names them for clients.
  */
 export const SummaryTrigger = DispatchTrigger.exclude([
   'undo_requested',
@@ -105,6 +123,7 @@ export const SummaryTrigger = DispatchTrigger.exclude([
   'council',
   'delegation',
   'ahead',
+  'update_note',
 ]);
 export type SummaryTrigger = z.infer<typeof SummaryTrigger>;
 
@@ -121,7 +140,8 @@ export function summaryTrigger(trigger: DispatchTrigger): SummaryTrigger {
     trigger === 't3_thread' ||
     trigger === 'council' ||
     trigger === 'delegation' ||
-    trigger === 'ahead'
+    trigger === 'ahead' ||
+    trigger === 'update_note'
   )
     return 'notify';
   return trigger;

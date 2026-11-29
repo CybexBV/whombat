@@ -245,7 +245,7 @@ function approvalAnswers(actions: readonly NeedsYouAction[], locale?: string | n
  *   {assistant} to handle it* (a problem) or *Ask {assistant} to fix it* (an only-you line it can do) or where it is
  *   done; a suggestion its own buttons.
  * - {assistant}’s on it: only More, with *Talk to {assistant} about it* (its thread).
- * - Heads-ups: *Settle*, the rest in More.
+ * - Heads-ups: where it leads when it has a place to go, and *Settle*; the rest in More.
  * - Later and Settled: *Bring it back*, *Talk to {assistant} about it* and *Stop watching this* in More.
  */
 export function needsYouButtons(
@@ -314,7 +314,18 @@ export function needsYouButtons(
   if (group === 'later' || group === 'settled')
     return [{ id: 'back', kind: 'back', label: W.back, look: 'secondary' }, ...talk, ...stop];
   if (group === 'assistant') return talk;
-  if (group === 'fyi') return [settle, handle, ...talk, snooze, ...stop];
+  // A heads-up with a place to go (What's new after an update) shows it beside Settle.
+  if (group === 'fyi')
+    return [
+      ...ownActions(item)
+        .filter((a) => a.kind === 'open')
+        .map((a) => actionButton(a, 'secondary')),
+      settle,
+      handle,
+      ...talk,
+      snooze,
+      ...stop,
+    ];
   if (isNeedsYouWaiting(item)) {
     const own = item.kind === 'approval' ? approvalAnswers(item.actions, locale) : ownActions(item);
     // An approval is reminded of only where its Whombat offers that (inbox.md IBX-04).

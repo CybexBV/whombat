@@ -27,6 +27,7 @@ import {
   type NeedsYouItem,
   needsYouCount,
   needsYouGroupOf,
+  QUIET_TRIGGERS,
   type ThingSummary,
   teamReportDraftWords,
   thingHref,
@@ -35,7 +36,7 @@ import {
   type WorkingTask,
 } from '@whombat/core';
 import { APPROVAL_ASK_WORDS, approvalAskWords } from '@whombat/core/approvals';
-import { and, desc, eq, gt, gte, inArray, isNull, ne, or, type SQL, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, isNull, notInArray, or, type SQL, sql } from 'drizzle-orm';
 import { windowStartOf } from '../care/window';
 import { chatListTitle, chatRowsOf } from '../chats/read';
 import { type ChatRoom, roomByKey } from '../chats/rooms';
@@ -603,7 +604,7 @@ async function chatTurns(db: Db, chats: ViewerChats): Promise<Map<string, Date>>
         eq(dispatches.agentId, chats.agentId),
         inArray(dispatches.state, ['claimed', 'running']),
         // A Looks ahead check is quiet: no chat shows as being worked on for it (looks-ahead.md).
-        ne(dispatches.trigger, 'ahead'),
+        notInArray(dispatches.trigger, [...QUIET_TRIGGERS]),
       ),
     )
     .limit(50);

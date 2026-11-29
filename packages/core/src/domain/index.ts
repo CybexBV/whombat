@@ -92,6 +92,7 @@ export * from './thing-page.js';
 export * from './thing-watch.js';
 export * from './tool-limits.js';
 export * from './tracker.js';
+export * from './update-note.js';
 export * from './usage.js';
 export * from './voice.js';
 export * from './weather.js';

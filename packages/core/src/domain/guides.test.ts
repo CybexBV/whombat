@@ -351,6 +351,8 @@ describe('the assistant’s tools (AG-18)', () => {
       'share_link',
       'start_guide',
       'thing_watch',
+      // The note about an update the box installed (Whombat update-notes.md).
+      'update_note',
       // 0.112.0 (CT-782): the assistant runs its person's Vault.
       'vault_add_server',
       'vault_ask',

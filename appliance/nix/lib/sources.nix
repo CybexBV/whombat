@@ -132,7 +132,7 @@ rec {
   ++ patchFiles;
 
   # The runtime bundle (`pnpm bundle:runtime`): the server, the runner, the commands' network daemon, the CLI, every
-  # package, the bundler and its artifact scan, the patches, the licence and the notices.
+  # package, the bundler and its artifact scan, the patches, the licence, the notices and the changelog.
   runtime = copy {
     name = "whombat-runtime-src";
     files =
@@ -144,6 +144,8 @@ rec {
         # The bundler scans what it made (the maintainers' guard list, which guards.sh finds; without one it skips).
         "scripts/scan-artifacts.sh"
         "scripts/guards.sh"
+        # The note about an update tells what changed between two releases from it (docs/decisions/update-notes.md).
+        "docs/changelog.md"
       ];
     trees = [
       "apps/server"

@@ -95,6 +95,7 @@ How the split was made: `docs.md`.
 - `turn-completion.md` — successful delivery, final answers after progress, bounded recovery of missing Chat answers, when a turn may end silently.
 - `update-wait.md` — the box stays usable while an update waits for running work: sessions while draining, commands that wait out a short drain.
 - `ask-before-updating.md` — the owner's switch: every update waits for their yes, enforced by the box's manager.
+- `update-notes.md` — after an update the assistant tells the person in the Inbox what it brought and why.
 - `check-for-updates.md` — Check for updates: the box looks for a newer release now; by itself it still looks hourly.
 - `update-window.md` — When to update: the owner's hours for the box's own updates, kept and enforced by its manager.
 - `weather-news.md` — where this Whombat is, MET Norway's forecast, the news sites the person chooses, their widgets and tools.

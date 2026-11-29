@@ -9,6 +9,9 @@ them once they have been tried on Beta.
   time, or hours you pick, like 03:00 to 06:00. An update then waits for those hours, and the Updates section says
   when it installs. Update now still installs it straight away. An update that started keeps going after the hours
   end, and going back after an update that didn’t work never waits.
+- After your Whombat updates itself, your assistant writes you a short note in your Inbox: what changed that you can
+  notice and why, like a newer assistant or the system’s security fixes. When no AI is set up, Whombat says it in its
+  own words. See what’s new takes you to the whole list.
 
 ## 28 November 2026
 

@@ -61,6 +61,7 @@ export * from './team-reports';
 export * from './tenancy';
 export * from './thread-places';
 export * from './tracker';
+export * from './update-notes';
 export * from './usage';
 export * from './vault';
 export * from './voice';

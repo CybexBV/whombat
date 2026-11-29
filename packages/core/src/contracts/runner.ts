@@ -99,6 +99,7 @@ import {
   TASK_TITLE_MAX,
   TaskEndState,
 } from '../domain/task-card.js';
+import { UpdateNoteFacts } from '../domain/update-note.js';
 import {
   USAGE_ERROR_MAX,
   USAGE_PLAN_MAX,
@@ -1152,6 +1153,11 @@ export const DispatchContext = z.object({
    * thread of something it found, what it found. Null or absent otherwise.
    */
   ahead: AheadDispatchContext.nullable().optional(),
+  /**
+   * What an update brought, for the note the turn writes about it (trigger `update_note`; Whombat update-notes.md).
+   * Null or absent otherwise.
+   */
+  updateNote: UpdateNoteFacts.nullable().optional(),
   /**
    * The T3 Code threads that moved on (trigger `t3_thread`; Whombat t3code.md): 1…`T3_THREADS_MAX`, in the
    * order they did, all in this turn's thread and for its person. Null or absent otherwise.

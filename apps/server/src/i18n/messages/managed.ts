@@ -108,6 +108,46 @@ export const MANAGED = splitPairs({
     'Je Whombat gaf geen antwoord. Probeer het zo nog eens.',
   ],
 
+  // The note about an update the box installed (the Inbox's heads-up) and Whombat's own words when no note was written.
+  'managed.updateNote.title': ['Whombat was updated', 'Whombat is bijgewerkt'],
+  'managed.updateNote.open': ['See what’s new', 'Bekijk wat er nieuw is'],
+  'managed.updateNote.plain.lead': [
+    'Your Whombat installed an update.',
+    'Je Whombat heeft een update geïnstalleerd.',
+  ],
+  'managed.updateNote.plain.leadSeveral': [
+    'Your Whombat installed a few updates.',
+    'Je Whombat heeft een paar updates geïnstalleerd.',
+  ],
+  'managed.updateNote.plain.whombat': [
+    'Whombat itself is now version {version}.',
+    'Whombat zelf is nu versie {version}.',
+  ],
+  'managed.updateNote.plain.assistant': [
+    'Your assistant runs on a newer engine.',
+    'Je assistent draait op een nieuwere motor.',
+  ],
+  'managed.updateNote.plain.systemFixes': [
+    'The system underneath got its regular updates, security fixes included.',
+    'Het systeem eronder kreeg zijn gewone updates, met beveiligingsfixes.',
+  ],
+  'managed.updateNote.plain.systemNewer': [
+    'The system underneath moved to NixOS {version}.',
+    'Het systeem eronder is overgestapt op NixOS {version}.',
+  ],
+  'managed.updateNote.plain.kernel': [
+    'The system underneath got a newer Linux kernel.',
+    'Het systeem eronder kreeg een nieuwere Linux-kernel.',
+  ],
+  'managed.updateNote.plain.whatsNew': [
+    'What’s new says what changed that you can notice.',
+    'In Wat is er nieuw? staat wat er veranderd is dat je merkt.',
+  ],
+  'managed.updateNote.plain.whatsNewAll': [
+    'What’s new lists what changed lately.',
+    'In Wat is er nieuw? staat wat er onlangs veranderd is.',
+  ],
+
   // Someone in this Whombat through remote help (the Inbox's heads-up).
   'managed.remoteHelp.visitTitle': ['{who} is looking at your Whombat', '{who} kijkt mee op je Whombat'],
   'managed.remoteHelp.visitBody': [

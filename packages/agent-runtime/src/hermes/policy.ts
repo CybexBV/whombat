@@ -21,7 +21,7 @@
  * Pure; the file is JSON (`hermesPolicyJson`).
  */
 import type { DispatchContext } from '@whombat/core/contracts';
-import { AHEAD_TOOL_NAMES } from '@whombat/core/domain';
+import { AHEAD_TOOL_NAMES, quietTurn, UPDATE_NOTE_TOOL_NAMES } from '@whombat/core/domain';
 import { KEY_CATALOG, type KeyId } from '@whombat/core/keys';
 import type { ToolAsk } from '../contract';
 import { toolKeyAccess } from '../persona/access';
@@ -209,8 +209,24 @@ const aheadToolPatterns = (tools: readonly string[]) =>
 const AHEAD_TRIAGE_PATTERNS = aheadToolPatterns(['ahead_triage']);
 const AHEAD_TOOL_PATTERNS = aheadToolPatterns(AHEAD_TOOL_NAMES.filter((t) => t !== 'ahead_triage'));
 
+/**
+ * An update note (Whombat update-notes.md) only writes: its one tool is `update_note`, and nothing of Hermes's (no
+ * memory, skills, sessions, commands, files, browser or web) and no post-answer review.
+ */
+export const UPDATE_NOTE_REFUSED = 'While writing the update note you only write it: end with update_note.';
+const UPDATE_NOTE_PATTERNS = aheadToolPatterns(UPDATE_NOTE_TOOL_NAMES);
+
 /** The turn's policy from its context: see the file comment. */
 export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions = {}): HermesPolicy {
+  if (ctx.dispatch.trigger === 'update_note')
+    return {
+      default: 'block',
+      review: false,
+      rules: [
+        { tools: UPDATE_NOTE_PATTERNS, action: 'allow' },
+        { tools: ['*'], action: 'block', message: UPDATE_NOTE_REFUSED },
+      ],
+    };
   if (ctx.dispatch.trigger === 'ahead' && !options.replyOnly) {
     const triage = ctx.ahead?.source === 'triage';
     return {
@@ -225,7 +241,7 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
   if (options.replyOnly)
     return {
       default: 'block',
-      ...(ctx.dispatch.trigger === 'ahead' ? { review: false } : {}),
+      ...(quietTurn(ctx.dispatch.trigger) ? { review: false } : {}),
       rules: [
         {
           tools: ['*'],

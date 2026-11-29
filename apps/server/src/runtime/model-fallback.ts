@@ -5,7 +5,7 @@
  * conversation. Where: the AI gateway the turn went through, the person whose sign-in it ran on, or the organization's
  * key. A later completed turn that ran on the agent's model clears it, and so does a change of model (`update_agent`).
  */
-import { localModelName, type ModelFallbackReport, type ModelFallbackWhere } from '@whombat/core';
+import { localModelName, type ModelFallbackReport, type ModelFallbackWhere, quietTurn } from '@whombat/core';
 import { and, eq, isNotNull } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { burrows, principals, type StoredModelFallback } from '../db/schema/index';
@@ -67,8 +67,8 @@ export async function noteModelFallback(
   const report = body.modelFallback;
   if (!report) {
     if (body.outcome === 'done') {
-      // A turn on the background model (a look, a Looks ahead check) says nothing about the main model.
-      if (row.trigger === 'look' || row.trigger === 'ahead') return null;
+      // A turn on the background model (a look, a Looks ahead check, an update note) says nothing about the main model.
+      if (row.trigger === 'look' || (row.trigger && quietTurn(row.trigger))) return null;
       if (body.ran && body.ran.model !== undefined) {
         const agent = await loadPrincipalRow(tx, row.agentId);
         if (agent?.kind !== 'agent') return null;

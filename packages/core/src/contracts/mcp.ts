@@ -57,6 +57,7 @@ import { Message, MessageMore, MessageTextInput, SUGGESTIONS_MAX, Suggestion } f
 import { PLAN_MAX_STEPS, Plan, PlanStepNote, PlanStepState } from '../domain/plan.js';
 import { RunStatus } from '../domain/run.js';
 import { AnswerAction, SearchFilter, SearchResult } from '../domain/search.js';
+import { UpdateNoteInput } from '../domain/update-note.js';
 import {
   AnswerId,
   AttachmentId,
@@ -926,6 +927,17 @@ export const MCP_TOOLS = {
       'Only in the thread of something you told the person after checking ahead: not_useful when they say it wasn’t worth telling (pass reason when they explain why), stop_kind when they don’t want this kind of check any more (it can be turned back on in Settings).',
     input: AheadFeedbackInput,
     output: commitOutcome({ kind: AheadKind }),
+    requiredKey: null,
+    readOnly: false,
+    personal: true,
+  }),
+  update_note: tool({
+    name: 'update_note',
+    title: 'Write the update note',
+    description:
+      'Only when Whombat asks you to tell the person about an update their Whombat installed, once, at the end: the note, one to three short plain sentences in their language. Whombat puts it in their Inbox.',
+    input: UpdateNoteInput,
+    output: commitOutcome({ kept: z.boolean() }),
     requiredKey: null,
     readOnly: false,
     personal: true,

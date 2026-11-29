@@ -32,6 +32,8 @@ import { teamReportsLeftLink, useTeamReports } from '../team-reports/control';
 import { startTeamReportsFollow, teamReportsLinkChanged } from '../team-reports/follow';
 import { registerTeamReportsSource } from '../team-reports/inbox';
 import { dropTeamReportsForNewHardware, forgetAllTeamReports } from '../team-reports/service';
+import { registerUpdateNoteSource } from '../update-notes/inbox';
+import { startUpdateNotes } from '../update-notes/watch';
 import { AdminSocket } from './admin-socket';
 import { BackupSocketClient } from './backup';
 import { startBackupKeys } from './backup-key';
@@ -138,6 +140,9 @@ export async function startManaged(
   if (runtime.dispatcher.backup) registerBackupPasskeySource();
   // An update waiting for the owner's yes, in the Inbox (ask-before-updating.md ABU-05).
   registerUpdateOwnerSource(() => runtime.dispatcher.facts.update);
+  // What each update brought, in the assistant's words (or Whombat's own), in the Inbox (update-notes.md).
+  registerUpdateNoteSource();
+  const stopUpdateNotes = startUpdateNotes(services, () => runtime.dispatcher.facts.update);
   // Who is in this Whombat through remote help, as a heads-up in the Inbox while the visit lasts (remote-help.md).
   const stopRemoteHelpInbox = runtime.remoteHelp ? startRemoteHelpInbox(services, runtime.remoteHelp) : null;
   // Which release the box would go back to says whether automations the release before them can't run may run here
@@ -358,6 +363,7 @@ export async function startManaged(
       stopRestoreNotice?.();
       stopKeys?.();
       stopRemoteHelpInbox?.();
+      stopUpdateNotes();
       pages?.stop();
       tailscale.onChange = null;
       offRelay();

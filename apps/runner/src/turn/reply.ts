@@ -15,6 +15,7 @@ import {
   type DispatchContext,
   MCP_POSTING_TOOLS,
   type McpToolName,
+  quietTurn,
 } from '@whombat/core';
 import { NO_REPLY, splitMore } from '../prompt';
 import type { TurnDeps } from './deps';
@@ -103,14 +104,14 @@ export class TurnReply {
   #earlierUsage: TurnUsage | undefined;
   readonly #ctx: DispatchContext;
   /**
-   * A Looks ahead check (Whombat looks-ahead.md): nothing shows it at work and its final text is never posted; what it
-   * found reaches the person only through `ahead_report`.
+   * A Looks ahead check or an update note (Whombat looks-ahead.md, update-notes.md): nothing shows it at work and its
+   * final text is never posted; what it has to say reaches the person only through its own tool.
    */
   readonly #quiet: boolean;
 
   constructor(ctx: DispatchContext) {
     this.#ctx = ctx;
-    this.#quiet = ctx.dispatch.trigger === 'ahead';
+    this.#quiet = quietTurn(ctx.dispatch.trigger);
     const postedBefore = ctx.dispatch.postedAt != null;
     this.thinking = ctx.dispatch.mode === 'reply' && !postedBefore && !this.#quiet;
   }
