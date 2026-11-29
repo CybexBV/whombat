@@ -39,7 +39,7 @@ import { type AutomationRunRow, loadRunRow, publishRun } from '../automations/st
 import { loadBurrowRow } from '../commit/pipeline';
 import { defineCommand } from '../commit/types';
 import type { CatalogConnectionRow } from '../connections/types';
-import type { Db } from '../db/client';
+import type { Db, Tx } from '../db/client';
 import {
   automationRunSteps,
   automationRuns,
@@ -518,7 +518,7 @@ async function noticeVoice(
  * person's pull request: once per report and pull request. Null when the run didn't start from a tracker report.
  */
 export async function followFix(
-  tx: Db,
+  tx: Tx,
   run: AutomationRunRow,
   pr: { repo: string; number: number; url: string | null; stepIdx: number | null; now: Date },
 ): Promise<string | null> {

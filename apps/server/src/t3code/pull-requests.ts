@@ -6,7 +6,7 @@
  */
 import type { AutomationDefinition } from '@whombat/core';
 import { and, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
-import type { Db, Tx } from '../db/client';
+import type { Tx } from '../db/client';
 import { pullRequests, repos, t3Watches } from '../db/schema/index';
 import { linkPullRequest, progressOf } from './progress';
 
@@ -37,7 +37,7 @@ function placesOf(run: { conversationId: string; definition: AutomationDefinitio
  * changed (to send after the commit).
  */
 export async function linkRunPullRequest(
-  tx: Db | Tx,
+  tx: Tx,
   run: {
     burrowId: string;
     conversationId: string;

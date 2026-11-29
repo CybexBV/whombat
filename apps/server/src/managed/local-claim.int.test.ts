@@ -503,6 +503,99 @@ describe('a database that stalls or fails', () => {
     phone.close();
   });
 
+  it('counts a wrong try once when the verdict stops waiting while its write commits', async () => {
+    const phone = await m.client();
+    const begun = await pakeLocalClaim(phone, ctx(wrongLetters()), undefined, { stop: 'begin' });
+    const pool = db();
+    const transaction = pool.transaction.bind(pool);
+    let answered = () => {};
+    const answer = new Promise<void>((resolve) => {
+      answered = resolve;
+    });
+    let committed = () => {};
+    const kept = new Promise<void>((resolve) => {
+      committed = resolve;
+    });
+    // The count's transaction commits, and the database's answer to the commit arrives only after the verdict stopped
+    // waiting for it.
+    const slow = vi.spyOn(pool, 'transaction').mockImplementationOnce((async (
+      ...args: Parameters<typeof transaction>
+    ) => {
+      const result = await transaction(...args);
+      committed();
+      await answer;
+      return result;
+    }) as typeof pool.transaction);
+    trust().verdictWaitMs = 400;
+    try {
+      const reply = await phone.request('enroll.claim.local.prove', {
+        claimId: claimIdOf(begun),
+        confirm: begun.tags?.client,
+      });
+      expect(codeOf(reply)).toBe('claim_invalid');
+    } finally {
+      trust().verdictWaitMs = VERDICT_WAIT_MS;
+      answered();
+      slow.mockRestore();
+    }
+    await kept;
+    expect(await failures()).toBe(1);
+    // The tries kept in memory are written: this one isn't among them any more.
+    await trust().claimBackoff(now());
+    expect(await failures()).toBe(1);
+    phone.close();
+  });
+
+  it('keeps a wrong try counted while the tries kept in memory are being written', async () => {
+    const phone = await m.client();
+    const first = await pakeLocalClaim(phone, ctx(wrongLetters()), undefined, { stop: 'begin' });
+    // The first wrong try can't be written: it is counted in memory.
+    await db().execute(sql`alter table appliance_claim_failures rename to appliance_claim_failures_away`);
+    try {
+      const answer = await phone.request('enroll.claim.local.prove', {
+        claimId: claimIdOf(first),
+        confirm: first.tags?.client,
+      });
+      expect(codeOf(answer)).toBe('claim_invalid');
+    } finally {
+      await db().execute(sql`alter table appliance_claim_failures_away rename to appliance_claim_failures`);
+    }
+    // Someone holds the table while the tries in memory are written, and a second wrong try comes meanwhile (told
+    // straight to the count: a new exchange would write the tries in memory before it begins).
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let taken = () => {};
+    const locked = new Promise<void>((resolve) => {
+      taken = resolve;
+    });
+    const lock = db().transaction(async (tx) => {
+      await tx.execute(sql`lock table appliance_claim_failures in access exclusive mode`);
+      taken();
+      await held;
+    });
+    await locked;
+    const writing = trust().claimBackoff(now());
+    const counting = trust() as unknown as {
+      recordClaimFailure(peerId: string, method: 'code', at: Date): Promise<void>;
+    };
+    trust().verdictWaitMs = 400;
+    try {
+      await counting.recordClaimFailure(testIdentity().peerId, 'code', now());
+    } finally {
+      trust().verdictWaitMs = VERDICT_WAIT_MS;
+      release();
+      await lock;
+    }
+    await writing;
+    expect(await failures()).toBe(1);
+    // The second try stayed in memory and is written next.
+    await trust().claimBackoff(now());
+    expect(await failures()).toBe(2);
+    phone.close();
+  });
+
   it('retires letters asked for at the box when a wrong try on them can’t be counted', async () => {
     await trust().openClaimWindow();
     const shown = letters();

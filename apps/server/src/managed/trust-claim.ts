@@ -31,7 +31,7 @@ import { loadConsoleBurrows } from './console-burrows';
 import { SCREEN_FAILURE_METHOD } from './screen-signin';
 import { SessionOpError } from './session-error';
 import { CLAIM_ATTEMPTS_PER_PEER, CLAIM_ATTEMPTS_TOTAL, type Identity, VerdictWaitError } from './trust';
-import { STATE_ID, TrustBase, trustError } from './trust-base';
+import { STATE_ID, TrustBase, trustError, type UncountedTry } from './trust-base';
 
 /** Wrong tries the database didn't take, kept in memory at most (older ones go first). */
 const UNCOUNTED_FAILURES_MAX = 64;
@@ -161,14 +161,23 @@ export abstract class TrustClaim extends TrustBase {
     if (this.uncountedWrite) return this.uncountedWrite;
     this.uncounted = this.uncounted.filter((f) => f.at > since);
     if (!this.uncounted.length) return Promise.resolve();
-    const rows = this.uncounted;
     const write = (async () => {
       try {
-        await dbWriteNow(this.db, (w) => w.insert(applianceClaimFailures).values(rows));
+        // A try whose own write still ran when its verdict stopped waiting is written here only if that write wasn't
+        // kept: it waits for that write to end first.
+        await Promise.all(this.uncounted.map((f) => f.late));
+        // A copy: a try counted in memory while this insert runs isn't written by it, and stays for the next write.
+        const rows = this.uncounted.filter((f) => !f.late);
+        if (!rows.length) return;
+        await dbWriteNow(this.db, (w) =>
+          w
+            .insert(applianceClaimFailures)
+            .values(rows.map(({ method, peerId, at }) => ({ method, peerId, at }))),
+        );
         this.uncounted = this.uncounted.filter((f) => !rows.includes(f));
       } catch (err) {
         this.services.log.warn(
-          { ...errorForLog(err), kept: rows.length },
+          { ...errorForLog(err), kept: this.uncounted.length },
           'claim: wrong tries are still counted in memory only',
         );
       } finally {
@@ -570,17 +579,26 @@ export abstract class TrustClaim extends TrustBase {
     let counted = true;
     // Once the wait gave up, the try is counted in memory: the write, should it still get through, must not count it too.
     let gaveUp = false;
+    const work = this.countClaimFailure(peerId, method, now, () => gaveUp);
     try {
-      retryAt = await this.bounded(
-        this.countClaimFailure(peerId, method, now, () => gaveUp),
-        'count a wrong try',
-        () => {
-          gaveUp = true;
-        },
-      );
+      retryAt = await this.bounded(work, 'count a wrong try', () => {
+        gaveUp = true;
+      });
     } catch (err) {
       counted = false;
-      this.uncounted.push({ method, peerId, at: now });
+      const kept: UncountedTry = { method, peerId, at: now };
+      // The wait gave up during the write's last step (its commit, say): the write may still be kept. Until it ends the
+      // try counts in memory and isn't written again; once it was kept, memory forgets the try.
+      if (gaveUp)
+        kept.late = work.then(
+          () => {
+            this.uncounted = this.uncounted.filter((f) => f !== kept);
+          },
+          () => {
+            delete kept.late;
+          },
+        );
+      this.uncounted.push(kept);
       this.uncounted.splice(0, Math.max(0, this.uncounted.length - UNCOUNTED_FAILURES_MAX));
       if (window === 'open') {
         this.ceremony.endWindow();
@@ -605,7 +623,8 @@ export abstract class TrustClaim extends TrustBase {
    * Counts one wrong try in the database and reads the wait it gives, in one short transaction with the verdict's own
    * time limits. A claimed box counts none. It doesn't wait for a backup's hold (a verdict never waits for the
    * database; the row touches no files); `abandoned` is asked last, before the transaction ends: the verdict stopped
-   * waiting and counted the try in memory, so the row is not written as well.
+   * waiting and counted the try in memory, so the row is not written as well. When the wait ends during the commit
+   * itself, the try in memory waits for this write and is forgotten once it was kept (`recordClaimFailure`).
    */
   private countClaimFailure(
     peerId: string,

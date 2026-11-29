@@ -64,8 +64,8 @@ export async function dbWrite<D extends object, R>(
 /**
  * A write that never waits for a backup's hold, still counted as in flight. Only for writes that touch no files (a
  * hold protects the match between rows and files, and a row alone is in the snapshot or not) and must not wait: the
- * claim's counts of wrong tries and begun claims, which a verdict waits for a few seconds at most. Each use is listed
- * in `db/writes-outside.test.ts`.
+ * claim's counts of wrong tries and begun claims, which a verdict waits for a few seconds at most, and the box's state
+ * row a verdict reads. Each use is listed in `db/writes-outside.test.ts`.
  */
 export async function dbWriteNow<D extends object, R>(
   db: D,

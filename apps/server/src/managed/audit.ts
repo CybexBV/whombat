@@ -57,7 +57,7 @@ export function envelopeHash(envelope: ApplianceEnvelope): string {
   return sha256Hex(canonicalJson(envelope));
 }
 
-async function auditKey(tx: Tx | Db, custody: KeyCustody): Promise<{ publicKey: string; secretKey: string }> {
+async function auditKey(tx: Tx, custody: KeyCustody): Promise<{ publicKey: string; secretKey: string }> {
   const [row] = await tx.select().from(applianceKeys).where(eq(applianceKeys.id, AUDIT_KEY_ID));
   if (row) return { publicKey: row.publicKey, secretKey: custody.decrypt(AUDIT_KEY_ID, row.secretKeyEnc) };
   const pair = generateKeypair();

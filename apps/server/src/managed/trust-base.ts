@@ -14,7 +14,7 @@ import {
   type EndpointPlatform,
   principals,
 } from '../db/schema/index';
-import { dbWrite } from '../db/writes';
+import { dbWrite, dbWriteNow } from '../db/writes';
 import { ApiError, forbidden } from '../lib/errors';
 import type { Services } from '../services';
 import { appendApplianceEvent, localId } from './audit';
@@ -37,6 +37,18 @@ import {
   VERDICT_WAIT_MS,
 } from './trust';
 import type { TrustService } from './trust-service';
+
+/**
+ * A wrong try counted in memory. `late`: the try's own write still runs after its verdict stopped waiting for it; it
+ * settles once that write ended, and the try is then gone from memory when the write was kept, so it is never written
+ * twice.
+ */
+export interface UncountedTry {
+  method: ClaimMethod;
+  peerId: string;
+  at: Date;
+  late?: Promise<void>;
+}
 
 export const STATE_ID = 1;
 
@@ -79,7 +91,7 @@ export abstract class TrustBase {
   /** How long a verdict waits for the database (`VERDICT_WAIT_MS`; tests shorten it). */
   verdictWaitMs = VERDICT_WAIT_MS;
   /** Wrong tries the database didn't take: they count toward the wait all the same, and are written when it works again. */
-  protected uncounted: { method: ClaimMethod; peerId: string; at: Date }[] = [];
+  protected uncounted: UncountedTry[] = [];
   /**
    * New letters were asked for at the box (the runtime closes the sessions of devices nobody let in, so what held
    * their places before the person came holds none).
@@ -233,8 +245,15 @@ export abstract class TrustBase {
   /* Appliance state ----------------------------------------------------------------------------- */
 
   protected async state(tx: Tx | Services['db'] = this.db) {
-    await tx.insert(applianceState).values({ id: STATE_ID }).onConflictDoNothing();
-    const [row] = await tx.select().from(applianceState).where(eq(applianceState.id, STATE_ID));
+    const read = async () =>
+      (await tx.select().from(applianceState).where(eq(applianceState.id, STATE_ID)))[0];
+    // The row is made once, on a box's first start; every other call only reads it. A claim's verdict reads it and
+    // never waits for the database, so making it doesn't wait for a backup's hold either: it touches no files.
+    let row = await read();
+    if (!row) {
+      await dbWriteNow(tx, (w) => w.insert(applianceState).values({ id: STATE_ID }).onConflictDoNothing());
+      row = await read();
+    }
     if (!row) throw new Error('appliance state missing');
     return row;
   }
