@@ -898,7 +898,9 @@ async function needsYouOf(
   const chatIds = new Set(mine.ids);
   const waiting = new Map<string, Date>();
   for (const { item, conversationId } of [...approvals, ...questions]) {
-    if (!conversationId || !chatIds.has(conversationId) || marks.has(refKey(item.ref))) continue;
+    // A question a week old is in Later already: its chat waits no more, as Chat's Waiting and the status say.
+    if (!conversationId || !chatIds.has(conversationId) || marks.has(refKey(item.ref)) || quietAlready(item))
+      continue;
     const at = new Date(item.at);
     const seen = waiting.get(conversationId);
     if (!seen || seen.getTime() < at.getTime()) waiting.set(conversationId, at);

@@ -326,6 +326,11 @@ function postedWords(input: {
   };
 }
 
+/** What the posted message offers as stored, an earlier one's too when the post joined it: the runner measures it. */
+function storedOffer(r: { asks?: boolean; suggestions?: string[]; more?: string | null }) {
+  return { asks: r.asks ?? false, suggestions: r.suggestions ?? [], more: r.more ?? null };
+}
+
 export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
   post_message: async (ctx, input) => {
     keepInTurn(ctx, input.conversationId);
@@ -338,13 +343,15 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
         ...(input.attachmentIds?.length ? { attachmentIds: input.attachmentIds } : {}),
         ...(input.asks !== undefined ? { asks: input.asks } : {}),
       },
-      (r) => ({ messageId: r.id, asks: r.asks ?? false }),
+      (r) => ({ messageId: r.id, ...storedOffer(r) }),
     );
   },
 
   reply_in_thread: async (ctx, input) => {
-    // An assessor replies only in its report's thread, inert (docs/decisions/feedback.md FB-21).
-    if (ctx.dispatch.trigger === 'feedback') return assessorReplyTool(ctx, input);
+    // An assessor replies only in its report's thread, inert (docs/decisions/feedback.md): its end lines are read
+    // off like any post's, so they never show, and offer nothing.
+    if (ctx.dispatch.trigger === 'feedback')
+      return assessorReplyTool(ctx, { ...input, text: postedWords(input).text });
     const root = await loadMessageRow(ctx.services.db, input.messageId);
     if (outsidersTurn(ctx.dispatch))
       keepInTurn(
@@ -367,7 +374,7 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
         ...(input.attachmentIds?.length ? { attachmentIds: input.attachmentIds } : {}),
         ...(input.asks !== undefined ? { asks: input.asks } : {}),
       },
-      (r) => ({ messageId: r.id, asks: r.asks ?? false }),
+      (r) => ({ messageId: r.id, ...storedOffer(r) }),
     );
   },
 
@@ -376,7 +383,7 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
     // Its words lose their end lines like any post's; the card keeps the message from being empty.
     return run(ctx, postCard, { ...input, ...postedWords(input) }, (r) => ({
       messageId: r.messageId,
-      asks: r.asks,
+      ...storedOffer(r),
     }));
   },
 

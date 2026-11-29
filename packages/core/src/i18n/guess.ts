@@ -1,7 +1,8 @@
 /**
  * Which language a person wrote in, English or Dutch, from the small words every sentence has (docs/decisions/
  * dusty-replies.md). Pure and dependency-free like the rest of `@whombat/core/i18n`. Words both languages use
- * (“is”, “we”, “in”, “was”, “of”, “die”, “want”, “even”, “me”) count for neither.
+ * (“is”, “we”, “in”, “was”, “of”, “die”, “want”, “even”, “me”) count for neither. A hyphenated word is one word:
+ * “back-up” is Dutch, not “back” and “up”.
  */
 import type { Language } from './locale.js';
 
@@ -11,7 +12,8 @@ const DUTCH = new Set(
     'geen wel kan kun kunt zijn heb hebt heeft hebben werkt nog waarom wat waar wanneer hoe welke wie graag ' +
     'alsjeblieft bedankt dank dankjewel ja nee gaat staat moet moeten zou zal laat nu al weer toch maak doe doen ' +
     'hier daar omdat dus mag wil wilt willen zie kijk veel alles iets niets niks vandaag morgen gisteren goed klopt ' +
-    'fijn uit aan om te tot zo hem haar ze zij mij ons onze jullie misschien eigenlijk dan hun zich gedaan nieuwe'
+    'fijn uit aan om te tot zo hem haar ze zij mij ons onze jullie misschien eigenlijk dan hun zich gedaan nieuwe ' +
+    'back-up mislukt gelukt lukt draait'
   ).split(' '),
 );
 const ENGLISH = new Set(
@@ -20,7 +22,7 @@ const ENGLISH = new Set(
     'has does do did don doesn isn didn won what why how when where which who please thanks thank yes no are will ' +
     'would should could they them their from about just too still then again any some get got make show check see ' +
     'know think need let us our been were into than same today tomorrow yesterday good right go going one so or ' +
-    'all up out off new'
+    'all up down out off new running working broken wrong'
   ).split(' '),
 );
 
@@ -32,13 +34,14 @@ const ENGLISH = new Set(
 const DUTCH_MARKERS = new Set(
   (
     'waarom wat waar wanneer hoe welke wie kun kunt kan zou zal moet mag wil wilt het een niet ik jij je mijn jouw ' +
-    'nog ook wel graag alsjeblieft bedankt dankjewel heb hebt heeft gaat staat werkt klopt'
+    'nog ook wel graag alsjeblieft bedankt dankjewel heb hebt heeft gaat staat werkt klopt alles iets niets niks ' +
+    'gedaan mislukt gelukt lukt draait'
   ).split(' '),
 );
 const ENGLISH_MARKERS = new Set(
   (
     'why what where when how which who can could would should will the you your my please thanks does do did ' +
-    'doesn don isn are have has'
+    'doesn don isn are have has up down running working broken wrong'
   ).split(' '),
 );
 
@@ -49,11 +52,10 @@ type Scan = { en: number; nl: number; words: number; enMarker: boolean; nlMarker
 
 function scan(text: string): Scan {
   const out: Scan = { en: 0, nl: 0, words: 0, enMarker: false, nlMarker: false };
-  for (const word of text
+  for (const [word] of text
     .replace(NOT_WORDS, ' ')
     .toLowerCase()
-    .split(/[^\p{L}]+/u)) {
-    if (!word) continue;
+    .matchAll(/\p{L}+(?:-\p{L}+)*/gu)) {
     out.words++;
     if (DUTCH.has(word)) out.nl++;
     if (ENGLISH.has(word)) out.en++;

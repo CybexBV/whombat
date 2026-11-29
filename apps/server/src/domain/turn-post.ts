@@ -52,7 +52,9 @@ function sameList(a: readonly string[], b: readonly string[]): boolean {
 /**
  * The turn's last message in that place when the post says the same words: it takes the post's buttons (and a
  * schedule's card still waiting for the reply) and is the post. Null when the post is a message of its own (other
- * words, a file, a card, someone wrote after it). Its `asks` is what the message now holds.
+ * words, a file, a card, someone wrote after it). Its `asks`, quick replies and “More detail” are what the message now
+ * holds; `asks` is the post's own when the agent said it (`asksSaid`), else the earlier message's or the post's
+ * inferred one.
  */
 export async function joinRepeatedPost(
   ctx: ApplyContext,
@@ -64,8 +66,9 @@ export async function joinRepeatedPost(
     suggestions: readonly string[];
     more: string | null;
     asks: boolean;
+    asksSaid: boolean;
   },
-): Promise<{ id: string; asks: boolean } | null> {
+): Promise<{ id: string; asks: boolean; suggestions: string[]; more: string | null } | null> {
   const root = await rootOf(ctx, post.threadRootId);
   const [last] = await ctx.tx
     .select()
@@ -80,7 +83,7 @@ export async function joinRepeatedPost(
     (post.more?.trim()
       ? { hint: unlinkLocalPaths(post.more.trim()), requestedById: null, requestedAt: null }
       : null);
-  const asks = last.asks || post.asks;
+  const asks = post.asksSaid ? post.asks : last.asks || post.asks;
   const scheduled = last.card
     ? null
     : await waitingScheduleCard(ctx, {
@@ -98,7 +101,7 @@ export async function joinRepeatedPost(
     if (scheduled) await attachScheduleCard(ctx, scheduled.scheduleId, last.id);
     await publishUpdated(ctx, last.id, post.conversationId);
   }
-  return { id: last.id, asks };
+  return { id: last.id, asks, suggestions, more: more?.hint ?? null };
 }
 
 /** The same words by the same turn's agent, on a message that may take more buttons. */

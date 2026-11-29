@@ -129,7 +129,12 @@ async function threads(query = '') {
   });
   expect(res.statusCode, res.body).toBe(200);
   return res.json() as {
-    threads: { rootId: string; settled?: { at: string; how: string } | null; waiting?: boolean }[];
+    threads: {
+      rootId: string;
+      settled?: { at: string; how: string } | null;
+      waiting?: boolean;
+      questionOnly?: boolean;
+    }[];
     next: string | null;
     settledCount?: number;
   };
@@ -262,17 +267,33 @@ describe('a thread that waits for the person', () => {
       threadRootId: first,
       asks: true,
     });
-    expect((await threads('?state=open')).threads.find((th) => th.rootId === first)?.waiting).toBe(true);
-    const refused = await settle(first, true);
-    expect(refused.statusCode).toBe(409);
-    expect(refused.json().error.message).toMatch(/your answer/);
+    expect((await threads('?state=open')).threads.find((th) => th.rootId === first)).toMatchObject({
+      waiting: true,
+      questionOnly: true,
+    });
     await settleRound(t.services, new Date(Date.now() + 10 * DAY));
     expect((await root(first))?.settledAt).toBeNull();
 
     await send(IDS.mara, 'The big one.', { threadRootId: first });
     await finishTurns();
-    expect((await threads('?state=open')).threads.find((th) => th.rootId === first)?.waiting).toBe(false);
+    const answered = (await threads('?state=open')).threads.find((th) => th.rootId === first);
+    expect(answered?.waiting).toBe(false);
+    expect(answered?.questionOnly).toBeUndefined();
     expect((await settle(first, true)).statusCode).toBe(200);
+  });
+
+  it('lets the person settle a thread where only the agent’s question waits', async () => {
+    const first = await send(IDS.mara, 'Anything on the calendar?');
+    await finishTurns();
+    await send(mine.agentId, 'Shall I add the dentist on Tuesday?', {
+      threadRootId: first,
+      suggestions: ['Yes', 'Not now'],
+    });
+    // The automatic round leaves it while the question is under a week old.
+    await settleRound(t.services, new Date(Date.now() + 4 * DAY));
+    expect((await root(first))?.settledAt).toBeNull();
+    expect((await settle(first, true)).statusCode).toBe(200);
+    expect((await root(first))?.settledHow).toBe('person');
   });
 
   it('stops waiting on a question left a week, as the Inbox moves it to Later', async () => {
@@ -284,7 +305,7 @@ describe('a thread that waits for the person', () => {
     });
     const [asked] = await t.services.db.select().from(messages).where(eq(messages.id, question));
     expect(asked?.asks).toBe(true);
-    expect((await settle(first, true)).statusCode).toBe(409);
+    expect((await threads('?state=open')).threads.find((th) => th.rootId === first)?.waiting).toBe(true);
     await t.services.db
       .update(messages)
       .set({ createdAt: new Date(Date.now() - 8 * DAY) })
@@ -325,8 +346,12 @@ describe('a thread that waits for the person', () => {
     );
     expect(asked.status).toBe('ok');
     await finishTurns();
-    expect((await settle(first, true)).statusCode).toBe(409);
-    expect((await threads('?state=open')).threads.find((th) => th.rootId === first)?.waiting).toBe(true);
+    const refused = await settle(first, true);
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().error.message).toMatch(/your answer/);
+    const listed = (await threads('?state=open')).threads.find((th) => th.rootId === first);
+    expect(listed?.waiting).toBe(true);
+    expect(listed?.questionOnly).toBeUndefined();
   });
 
   it('waits while a guide card asks something, but not for a standing card that states a setting', async () => {

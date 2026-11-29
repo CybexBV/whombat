@@ -62,6 +62,16 @@ describe('a reply’s end lines', () => {
     ]);
   });
 
+  it('leaves the first answer its own markup after a plain label', () => {
+    expect(splitEndLines('Add it?\nREPLIES: **Yes** | **No**').replies).toEqual(['Yes', 'No']);
+    expect(splitEndLines('Add it?\nREPLIES: `Yes` | `No`').replies).toEqual(['Yes', 'No']);
+    expect(splitEndLines('Add it?\nREPLIES: _Yes_ | No').replies).toEqual(['Yes', 'No']);
+    expect(splitEndLines('Disk is full.\nMORE: **disk details**').more).toBe('disk details');
+    expect(splitEndLines('Add it?\n**Replies**: **Yes** | No').replies).toEqual(['Yes', 'No']);
+    expect(splitEndLines('Add it?\n**REPLIES:** **Yes** | **No**').replies).toEqual(['Yes', 'No']);
+    expect(splitEndLines('Add it?\n**REPLIES: Yes | No**').replies).toEqual(['Yes', 'No']);
+  });
+
   it('keeps at most three distinct replies that fit a button', () => {
     const long = 'x'.repeat(81);
     expect(splitEndLines(`Which one?\nREPLIES: “A” | B | A | ${long} | C | D`).replies).toEqual([

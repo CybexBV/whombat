@@ -14,6 +14,7 @@ import { agentSchedules, dispatches, events, messages } from '../db/schema/index
 import { callTool } from '../mcp/server';
 import { loadMessages } from '../read/messages';
 import { buildDispatchContext } from '../runtime/context';
+import { cancelDispatch } from '../runtime/stop';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { addPersonalAgent } from '../test/personal';
@@ -270,6 +271,38 @@ describe('the schedule tool (RA-30)', () => {
     expect(posted).toHaveLength(1);
     expect(posted[0]?.card).toMatchObject({ kind: 'schedule', scheduleId: res.schedule?.id });
     expect(posted[0]?.text).toContain('every hour');
+  });
+
+  it('comes on its own when the person stopped the turn, once no runner holds it', async () => {
+    const dusty = await turn(IDS.dusty, IDS.billing, IDS.mara);
+    // The runner holds the turn while it runs.
+    await t.services.db
+      .update(dispatches)
+      .set({ leaseExpiresAt: new Date(Date.now() + 5 * MIN) })
+      .where(eq(dispatches.id, dusty.dispatchId));
+    const res = await dusty.schedule({
+      action: 'create',
+      when: { kind: 'every', minutes: 60 },
+      prompt: PROMPT,
+    });
+    const id = res.schedule?.id as string;
+    await t.commit(IDS.mara, cancelDispatch, { dispatchId: dusty.dispatchId });
+    // Stopped, but its runner still holds it and may yet post its reply: the card waits.
+    await t.services.runtime.sweep();
+    expect((await scheduleRow(id)).messageId).toBeNull();
+    // The runner never says it ended; its lease runs out.
+    await t.services.db
+      .update(dispatches)
+      .set({ leaseExpiresAt: new Date(Date.now() - MIN) })
+      .where(eq(dispatches.id, dusty.dispatchId));
+    await t.services.runtime.sweep();
+    const posted = await turnMessages(dusty.dispatchId);
+    expect(posted).toHaveLength(1);
+    expect(posted[0]?.card).toMatchObject({ kind: 'schedule', scheduleId: id });
+    expect((await scheduleRow(id)).messageId).toBe(posted[0]?.id);
+    // Once posted, the next sweep leaves it.
+    await t.services.runtime.sweep();
+    expect(await turnMessages(dusty.dispatchId)).toHaveLength(1);
   });
 
   it('says what to fix, and that a turn for nobody can’t schedule', async () => {

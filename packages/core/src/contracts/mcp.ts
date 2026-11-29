@@ -131,8 +131,16 @@ const Asks = z
   .describe(
     'True when this message asks a person something you need answered before you can go on. You show as waiting until a person answers there. Not for offers or things you parked (“ping me whenever”). Left out, a message that ends with a question and has suggestions asks.',
   );
-/** What a posting tool answers: the message, and whether it now waits for a person's answer. */
-const Posted = { messageId: MessageId, asks: z.boolean().optional() };
+/**
+ * What a posting tool answers: the message (an earlier one when the post said its words again), whether it now waits
+ * for a person's answer, and the quick replies and “More detail” it now offers.
+ */
+const Posted = {
+  messageId: MessageId,
+  asks: z.boolean().optional(),
+  suggestions: z.array(z.string()).optional(),
+  more: z.string().nullable().optional(),
+};
 /** “More detail” under a short reply (docs/decisions/concise-replies.md). */
 const More = MessageMore.shape.hint
   .optional()

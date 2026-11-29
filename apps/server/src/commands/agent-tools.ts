@@ -100,7 +100,12 @@ export const postCard = defineCommand({
       asks: agentPostAsks({ text: input.text, suggestions: input.suggestions ?? [], asks: input.asks }),
       eventText,
     });
-    return { messageId: posted.id, asks: posted.asks ?? false };
+    return {
+      messageId: posted.id,
+      asks: posted.asks ?? false,
+      suggestions: posted.suggestions ?? [],
+      more: posted.more ?? null,
+    };
   },
 });
 

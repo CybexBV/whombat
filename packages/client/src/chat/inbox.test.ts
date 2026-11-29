@@ -367,6 +367,15 @@ describe('where a row stands', () => {
       handoffs: [handoff({ state: 'needs_ok' })],
     });
     expect(asks).toMatchObject({ waiting: true, settleable: false });
+    // The assistant's own question waits, but the person may still put the thread away.
+    const [question] = inboxRows(
+      [thread({ rootId: ROOT, waiting: true, questionOnly: true })],
+      new Map(),
+      opts,
+    );
+    expect(question).toMatchObject({ waiting: true, settleable: true });
+    const [approval] = inboxRows([thread({ rootId: ROOT, waiting: true })], new Map(), opts);
+    expect(approval).toMatchObject({ waiting: true, settleable: false });
   });
 
   it('keeps a status that reads the same', () => {

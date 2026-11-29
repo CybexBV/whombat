@@ -371,6 +371,14 @@ describe('an agent’s question with quick replies (dusty-replies.md)', () => {
       await reply('Which day suits @Dusty, Mara?');
       await reply('Which day suits @Dusty, Mara?\nREPLIES: Tuesday | Monday');
       expect(updates).toHaveLength(1);
+      // The agent saying it doesn't ask wins over the earlier message's question.
+      const parked = await turn.call('reply_in_thread', {
+        messageId: turn.root,
+        text: 'Which day suits @Dusty, Mara?',
+        asks: false,
+      });
+      expect(parked.out).toMatchObject({ messageId: first.out.messageId, asks: false });
+      expect(parked.row?.asks).toBe(false);
     } finally {
       off();
     }

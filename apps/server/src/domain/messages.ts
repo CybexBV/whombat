@@ -106,6 +106,9 @@ export interface PostedMessage {
   dispatches: { dispatchId: string; agentId: string }[];
   /** The message, as stored, waits for a person's answer. */
   asks?: boolean;
+  /** Its quick replies and “More detail” hint as stored (an earlier message's too, when the post joined it). */
+  suggestions?: string[];
+  more?: string | null;
 }
 
 /**
@@ -204,7 +207,11 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
     scope.onBehalfOfAccountId === null;
   const outsidersRun = outsidersAgentPost || (args.outsidersRun ?? false);
   const mayOffer = actor.kind === 'agent' && !outsidersRun && !args.provenance;
-  const stored = { asks: mayOffer && (args.asks ?? false) };
+  const stored = {
+    asks: mayOffer && (args.asks ?? false),
+    suggestions: mayOffer ? [...new Set(args.suggestions ?? [])] : [],
+    more: mayOffer && args.more?.trim() ? unlinkLocalPaths(args.more.trim()) : null,
+  };
 
   await tx.insert(messages).values({
     id,
@@ -215,11 +222,8 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
     text,
     mentions,
     card: args.card ?? null,
-    suggestions: mayOffer ? [...new Set(args.suggestions ?? [])] : [],
-    more:
-      mayOffer && args.more?.trim()
-        ? { hint: unlinkLocalPaths(args.more.trim()), requestedById: null, requestedAt: null }
-        : null,
+    suggestions: stored.suggestions,
+    more: stored.more ? { hint: stored.more, requestedById: null, requestedAt: null } : null,
     asks: stored.asks,
     attachmentIds: args.attachmentIds ?? [],
     threadRootId: rootId,
@@ -301,7 +305,7 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
     if (mine) await moveThreadReadMark(tx, actor.id, rootId ?? id, mine.ord, ctx.now);
   }
 
-  const posted: PostedMessage = { id, dispatches: [], asks: stored.asks };
+  const posted: PostedMessage = { id, dispatches: [], ...stored };
   const services = ctx.services;
   const authorKind = actor.kind;
   const dispatchWanted = !outsidersRun && (args.dispatch ?? true);

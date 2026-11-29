@@ -101,7 +101,7 @@ export type SettleOffer = 'settle' | 'open_again' | null;
 
 /**
  * Settle on an open thread, Open again on a settled one, nothing while the assistant works on it, something in it waits
- * for the person or work handed over from it goes on (a T3 Code thread, a council, a delegation; Whombat
+ * for the person (other than the assistant's own question) or work handed over from it goes on (a T3 Code thread, a council, a delegation; Whombat
  * delegate.md): the swipe, the long press and the thread's header all ask this, and it asks the shared
  * `canSettle`, so the phone offers Settle where the web does and the server takes it.
  */
@@ -109,6 +109,7 @@ export function settleOffer(thread: {
   settled?: ThreadSettle | null;
   working?: boolean;
   waiting?: boolean;
+  questionOnly?: boolean;
   handedOver?: boolean;
 }): SettleOffer {
   if (thread.settled) return 'open_again';
@@ -116,6 +117,7 @@ export function settleOffer(thread: {
     settled: null,
     working: !!thread.working,
     waiting: !!thread.waiting,
+    questionOnly: !!thread.questionOnly,
     handedOver: !!thread.handedOver,
   };
   return canSettle(open) ? 'settle' : null;

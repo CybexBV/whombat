@@ -3,7 +3,7 @@
  * which ones the person opened. Opened stays opened for the rest of the session, wherever the message shows (the room,
  * its thread, after scrolling away), and nothing about it reaches the server. Pure; web and phone share it.
  */
-import { type Message, mayFoldMessage } from '@whombat/core';
+import { endsWithQuestion, type Message, mayFoldMessage } from '@whombat/core';
 import { foldLead } from '@whombat/core/text';
 import { clientTree } from '../i18n/catalog';
 import { CHAT_AREA_WORDS } from '../i18n/messages/chatWork/chat';
@@ -32,16 +32,18 @@ function leadFor(text: string): string | null {
 
 /**
  * The lead a message's shown text folds to for this viewer, or null when it shows whole: only an agent's message that
- * isn't the viewer's own or an answer to “More detail” (`mayFoldMessage`), only when the text is long (`foldLead`).
+ * isn't the viewer's own, an answer to “More detail” or one with quick replies (`mayFoldMessage`), only when the text is
+ * long (`foldLead`), and never when its words end with a question: what it asks shows.
  * `text` is what the row shows of the message (its words beside a card may be fewer than `message.text`).
  */
 export function replyFoldLead(
-  message: Pick<Message, 'authorId' | 'detail' | 'deletedAt' | 'jobResult'>,
+  message: Pick<Message, 'authorId' | 'detail' | 'deletedAt' | 'jobResult'> &
+    Partial<Pick<Message, 'suggestions'>>,
   text: string,
   author: { kind: 'person' | 'agent' | 'system' } | undefined,
   viewerId: string | null | undefined,
 ): string | null {
-  if (!text || !mayFoldMessage(message, author, viewerId)) return null;
+  if (!text || !mayFoldMessage(message, author, viewerId) || endsWithQuestion(text)) return null;
   return leadFor(text);
 }
 

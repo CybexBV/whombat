@@ -546,12 +546,9 @@ describe('The Inbox lists what only the person can move forward (inbox.md)', () 
   it('a question leaves when its thread is settled, and waits in Later, uncounted, after a week', async () => {
     const settledRoot = await asked('Shall I tidy the downloads folder?', { suggestions: ['Yes'] });
     expect(await inThread(settledRoot)).toHaveLength(1);
-    // A thread waiting on an answer can't be settled by hand; one settled anyway (as before this rule) is done with.
-    await expect(t.commit(IDS.mara, settleThread, { rootId: settledRoot, settled: true })).rejects.toThrow();
-    await t.services.db
-      .update(messages)
-      .set({ settledAt: t.services.clock(), settledHow: 'person' })
-      .where(eq(messages.id, settledRoot));
+    // The person may settle a thread where only the assistant's question waits: settled, it is done with.
+    const settled = await t.commit(IDS.mara, settleThread, { rootId: settledRoot, settled: true });
+    expect(settled.status).toBe('ok');
     expect(await inThread(settledRoot)).toEqual([]);
 
     const old = await asked('Shall I rename the printer?', { suggestions: ['Yes'] });
@@ -1434,6 +1431,23 @@ describe('Chats with the agent (home-redesign.md HR-40…HR-43)', () => {
     // Tom answers the question.
     await t.commit(IDS.mara, sendMessage, { conversationId: chat.stats, text: 'Yes please' });
     expect((await tomsHome()).chats.filter((c) => c.state === 'waiting')).toEqual([]);
+  });
+
+  it('a question left a week makes its chat wait no more', async () => {
+    const sent = await t.commit(pebble.agentId, sendMessage, {
+      conversationId: chat.stats,
+      text: 'Shall I clear the old statistics?',
+      asks: true,
+    });
+    if (sent.status !== 'ok') throw new Error(sent.status);
+    const waiting = async () =>
+      (await tomsHome()).chats.filter((c) => c.state === 'waiting').map((c) => c.conversationId);
+    expect(await waiting()).toEqual([chat.stats]);
+    await t.services.db
+      .update(messages)
+      .set({ createdAt: new Date(t.services.clock().getTime() - 8 * 24 * 3600_000) })
+      .where(eq(messages.id, sent.result.id));
+    expect(await waiting()).toEqual([]);
   });
 
   it('answers in the REST overview, leaving out archived chats', async () => {

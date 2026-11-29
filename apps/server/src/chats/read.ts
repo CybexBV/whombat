@@ -324,11 +324,14 @@ async function threadsOf(
     personId: room.personId,
   };
   const replied = rows.filter((r) => r.replyCount > 0).map((r) => r.id);
-  const [working, held, waiting, choices, works, lasts, repoOf, jobs] = await Promise.all([
+  const now = new Date();
+  const [working, held, waiting, answerDue, choices, works, lasts, repoOf, jobs] = await Promise.all([
     workingThreads(db, where, ids),
     // Work handed over from it still goes on (T3 Code, a council, a delegation): it doesn't settle (DLG-31).
     workingThreads(db, where, ids, { handedOver: true }),
-    waitingThreads(db, where, ids),
+    waitingThreads(db, where, ids, now),
+    // What waits besides the agent's questions: only those keep the person from settling it.
+    waitingThreads(db, where, ids, now, { questions: false }),
     // What answers each thread of the Chat, the person's own choice (chat-runtime.md); null: the assistant's.
     room.room === 'chat' ? threadChoices(db, ids) : new Map(),
     // The council or checklist going on from it, for its row.
@@ -359,6 +362,7 @@ async function threadsOf(
       runtime: choices.get(r.id) ?? null,
       settled: threadSettleOf(r),
       waiting: waiting.has(r.id),
+      ...(waiting.has(r.id) && !answerDue.has(r.id) ? { questionOnly: true } : {}),
       ...(held.has(r.id) && !working.has(r.id) ? { handedOver: true } : {}),
     };
     const last = lasts.get(r.id);

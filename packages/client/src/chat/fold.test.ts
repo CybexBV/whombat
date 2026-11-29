@@ -18,6 +18,11 @@ describe('replyFoldLead', () => {
     expect(replyFoldLead(reply, 'Done.', agent, 'prn_john')).toBeNull();
     expect(replyFoldLead(reply, '', agent, 'prn_john')).toBeNull();
   });
+
+  it('shows a reply that asks whole, so its question stays beside its buttons', () => {
+    expect(replyFoldLead({ ...reply, suggestions: ['Yes', 'Not now'] }, long, agent, 'prn_john')).toBeNull();
+    expect(replyFoldLead(reply, `${long}\n\nShall I clear the old logs?`, agent, 'prn_john')).toBeNull();
+  });
 });
 
 describe('opened folds', () => {

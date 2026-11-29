@@ -205,9 +205,10 @@ export const settleThread = defineCommand({
     let settled: ThreadSettle | null = null;
     if (input.settled) {
       const where = threadRoomOf(conv);
+      // The agent's question doesn't hold the person's own hand: only a yes or no, a key or a guide card does.
       const [working, waiting] = await Promise.all([
         workingThreads(tx, where, [root.id], { handedOver: true }),
-        waitingThreads(tx, where, [root.id], ctx.now),
+        waitingThreads(tx, where, [root.id], ctx.now, { questions: false }),
       ]);
       const refusal = settleRefusal(
         { working: working.has(root.id), waiting: waiting.has(root.id) },

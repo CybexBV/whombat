@@ -78,6 +78,7 @@ export function ThreadScreen({ route, navigation }: Props) {
         settled,
         working: !!listed?.working || typing.length > 0,
         waiting: !!listed?.waiting,
+        questionOnly: !!listed?.questionOnly,
         // A council or a delegation at work from here too, as the server says (delegate.md).
         handedOver: handedOver || !!listed?.handedOver,
       })
