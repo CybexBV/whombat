@@ -33,8 +33,8 @@ export function LiveActivityBridge() {
   const { rawLocale, locale } = useI18n();
   // The viewer from the bootstrap as it is when an event comes: following it would draw this again for every message.
   const { slug, people, currentBootstrap } = useBurrowBase();
-  const viewerRef = useRef(() => liveViewer(currentBootstrap(), people));
-  viewerRef.current = () => liveViewer(currentBootstrap(), people);
+  const viewerRef = useRef(() => liveViewer(currentBootstrap(), people, rawLocale));
+  viewerRef.current = () => liveViewer(currentBootstrap(), people, rawLocale);
   /** Keys shown in this session: an ended run or approval only replaces an activity that was shown. */
   const shown = useRef(new Set<string>());
 
