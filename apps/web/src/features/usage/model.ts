@@ -4,7 +4,6 @@
  * `formatResetsIn`, `formatAsOf`, …) so the web, the phone and the assistant say the same.
  */
 import {
-  LIVE_PROVIDERS,
   type SubscriptionUsage,
   USAGE_CRITICAL_PCT,
   USAGE_WARNING_PCT,
@@ -113,23 +112,6 @@ export function formatPlan(plan: string | null): string | null {
   if (!plan) return null;
   const words = plan.replace(/[_-]+/g, ' ').trim();
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : null;
-}
-
-/** What a subscription is: `Max plan`, `Subscription`, `API key`. */
-export function kindText(sub: Pick<SubscriptionUsage, 'kind' | 'plan'>): string {
-  if (sub.kind === 'api_key') return USAGE_TEXT.apiKey;
-  const plan = formatPlan(sub.plan);
-  return plan ? liveT('usageText.plan', { plan }) : USAGE_TEXT.subscription;
-}
-
-/** A card per provider the person can sign in to: their snapshot, or null when they haven't signed in to it. */
-export function mineByProvider(
-  mine: readonly SubscriptionUsage[],
-): { provider: UsageProvider; usage: SubscriptionUsage | null }[] {
-  return LIVE_PROVIDERS.map((provider) => ({
-    provider,
-    usage: mine.find((s) => s.provider === provider) ?? null,
-  }));
 }
 
 /** Replaces a subscription's snapshot (same provider: the person's own, CT-1513) in a `usage.list` answer. */

@@ -11,18 +11,7 @@ import { modelLabel } from '../managed/claim';
 import { COMMUNITY_TEXT, communityText, linkText } from '../managed/community';
 import { COPY, managedCopyText } from '../managed/copy';
 import { DIAGNOSTIC_SCOPES, diagnosticScopeList } from '../managed/diagnostics';
-import {
-  ACCOUNT_TEXT,
-  ADD_TEXT,
-  accountText,
-  addText,
-  BOX_MENU_TEXT,
-  boxMenuText,
-  HOME_TEXT,
-  homeText,
-  SIGN_IN_NEW_TEXT,
-  signInNewText,
-} from '../managed/home';
+import { accountText, addText, boxMenuText, homeText, signInNewText } from '../managed/home';
 import { backupPasskeyText } from '../managed/kit-passkey';
 import { ownAddressWords } from '../managed/own-address';
 import { platformName } from '../managed/pairing';
@@ -72,11 +61,11 @@ const TABLES: [string, unknown, (locale?: string | null) => unknown][] = [
   ['COPY', COPY, managedCopyText],
   ['COMMUNITY_TEXT', COMMUNITY_TEXT, communityText],
   ['LINK_TEXT', linkText('en'), linkText],
-  ['HOME_TEXT', HOME_TEXT, homeText],
-  ['ACCOUNT_TEXT', ACCOUNT_TEXT, accountText],
-  ['SIGN_IN_NEW_TEXT', SIGN_IN_NEW_TEXT, signInNewText],
-  ['ADD_TEXT', ADD_TEXT, addText],
-  ['BOX_MENU_TEXT', BOX_MENU_TEXT, boxMenuText],
+  ['HOME_TEXT', homeText('en'), homeText],
+  ['ACCOUNT_TEXT', accountText('en'), accountText],
+  ['SIGN_IN_NEW_TEXT', signInNewText('en'), signInNewText],
+  ['ADD_TEXT', addText('en'), addText],
+  ['BOX_MENU_TEXT', boxMenuText('en'), boxMenuText],
   ['BACKUP_PASSKEY_TEXT', backupPasskeyText('en'), backupPasskeyText],
   ['OWN_ADDRESS_TEXT', ownAddressWords('en'), ownAddressWords],
   ['PASSKEY_COPY', passkeyCopy('en'), passkeyCopy],

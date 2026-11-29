@@ -4,7 +4,7 @@ import type { BillingView, SignupInfo } from '@whombat/client/managed';
 import { SUBSCRIPTION_TERMS_VERSION } from '@whombat/control-contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { BillingScreen, type BillingScreenProps } from './BillingScreen';
-import { ClaimRefusalNotice, CreateOrgScreen } from './screens';
+import { ClaimRefusalNotice } from './screens';
 
 const info = (mode: SignupInfo['mode'] = 'open'): SignupInfo => ({
   mode,
@@ -140,84 +140,6 @@ describe('the Billing page', () => {
     render(<BillingScreen {...props} checkout="slow" />);
     await user.click(screen.getByRole('button', { name: 'Check again' }));
     expect(props.onRetry).toHaveBeenCalled();
-  });
-});
-
-describe('the create-org screen', () => {
-  const org = (mode: SignupInfo['mode'], heldCode: string | null = null) => {
-    const onCreate = vi.fn(async () => {});
-    const onWaitlist = vi.fn(async () => {});
-    render(
-      <CreateOrgScreen
-        info={info(mode)}
-        heldCode={heldCode}
-        email="mara@burrowhq.example"
-        onCreate={onCreate}
-        onWaitlist={onWaitlist}
-      />,
-    );
-    return { onCreate, onWaitlist };
-  };
-
-  it('needs the company name and the Subscription Terms', async () => {
-    const user = userEvent.setup();
-    const { onCreate } = org('open');
-    const go = screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement;
-    expect(screen.queryByLabelText('Invite code')).toBeNull();
-    await user.type(screen.getByLabelText('Company name'), 'Burrow HQ');
-    expect(go.disabled).toBe(true);
-    const link = screen.getByRole('link', { name: 'Whombat Subscription Terms' });
-    expect(link.getAttribute('href')).toBe('/legal/subscription-terms');
-    await user.click(screen.getByRole('checkbox', { name: 'I agree to the Whombat Subscription Terms' }));
-    await user.click(go);
-    expect(onCreate).toHaveBeenCalledWith({ name: 'Burrow HQ', code: null });
-  });
-
-  it('invite-only: a code is required, and sent normalised', async () => {
-    const user = userEvent.setup();
-    const { onCreate } = org('invite');
-    expect(screen.getByText('Whombat is invite-only for now. Enter your invite code.')).toBeTruthy();
-    await user.type(screen.getByLabelText('Company name'), 'Burrow HQ');
-    await user.click(screen.getByRole('checkbox', { name: 'I agree to the Whombat Subscription Terms' }));
-    const go = screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement;
-    expect(go.disabled).toBe(true);
-    await user.type(screen.getByLabelText('Invite code'), 'nope');
-    await user.click(go);
-    expect(screen.getByText('That invite code doesn’t work. Check it, or ask for a new one.')).toBeTruthy();
-    expect(onCreate).not.toHaveBeenCalled();
-    await user.clear(screen.getByLabelText('Invite code'));
-    await user.type(screen.getByLabelText('Invite code'), '7kq2 m4xd');
-    await user.click(go);
-    expect(onCreate).toHaveBeenCalledWith({ name: 'Burrow HQ', code: '7KQ2-M4XD' });
-  });
-
-  it('a held code fills the field, also in open mode', () => {
-    org('open', '7kq2m4xd');
-    expect((screen.getByLabelText('Invite code') as HTMLInputElement).value).toBe('7KQ2-M4XD');
-  });
-
-  it('waitlist mode: the waitlist first, “I have an invite code” for the form', async () => {
-    const user = userEvent.setup();
-    const { onWaitlist } = org('waitlist');
-    expect(screen.getByRole('heading', { name: 'Join the waitlist' })).toBeTruthy();
-    expect((screen.getByLabelText('Work email') as HTMLInputElement).value).toBe('mara@burrowhq.example');
-    await user.type(screen.getByLabelText('Company'), 'Burrow HQ');
-    await user.click(screen.getByRole('button', { name: 'Join the waitlist' }));
-    expect(onWaitlist).toHaveBeenCalledWith({
-      email: 'mara@burrowhq.example',
-      company: 'Burrow HQ',
-      note: '',
-    });
-    expect(await screen.findByRole('heading', { name: 'You’re on the waitlist' })).toBeTruthy();
-  });
-
-  it('waitlist mode with a code: the form', async () => {
-    const user = userEvent.setup();
-    org('waitlist');
-    await user.click(screen.getByRole('button', { name: 'I have an invite code' }));
-    expect(screen.getByLabelText('Invite code')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'No invite code? Join the waitlist' }));
-    expect(screen.getByRole('heading', { name: 'Join the waitlist' })).toBeTruthy();
   });
 });
 

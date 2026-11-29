@@ -5,7 +5,7 @@ import { createFixtureFetch, type FixtureFetchOptions } from '@whombat/fixtures/
 import { beforeEach, describe, expect, it } from 'vitest';
 import { approvalScreen } from '../data/approval';
 import { peopleFrom } from '../data/people';
-import { serviceRows, showsServices } from '../data/services';
+import { serviceRows } from '../data/services';
 import { vaultAgentRows, vaultEntryScreen } from '../data/vault';
 import { demoClient } from '../demo/session';
 import { createClock } from '../lib/time';
@@ -111,7 +111,6 @@ describe('what the agent runs in the fixture world (OP-19, AP-5760)', () => {
     const s = setup();
     const host = await s.client.request(api.host.info, { params: { burrow } });
     if (host.status !== 'ok') throw new Error(host.status);
-    expect(showsServices(host.data)).toBe(true);
     const got = await s.client.request(api.services.list, { params: { burrow } });
     if (got.status !== 'ok') throw new Error(got.status);
     const rows = serviceRows(got.data.services, { now: new Date(), timeZone: 'Europe/Amsterdam' });

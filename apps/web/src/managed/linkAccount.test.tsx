@@ -5,11 +5,11 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
-  ADD_TEXT,
+  addText,
   type ControlApi,
   ControlError,
   type ControlSession,
-  HOME_TEXT,
+  homeText,
   LINK_ADDRESS_POLL_EVERY_MS,
   LINK_CLAIM_URL_GRACE_MS,
   LINK_OPEN_FALLBACK_MS,
@@ -22,6 +22,9 @@ import { LINK_PRICE_YEAR_TEXT } from '@whombat/protocol';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AccountScreen, HomeScreen } from './Home';
 import { LinkCodeFlow, typedLinkCode } from './LinkAccount';
+
+const ADD_TEXT = addText('en');
+const HOME_TEXT = homeText('en');
 
 const N = ownNameText('en');
 

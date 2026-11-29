@@ -46,7 +46,6 @@ export function planMarkerLabels(locale?: string): Record<PlanStepState, string>
     cancelled: t('data.plan.marker.cancelled'),
   };
 }
-export const PLAN_MARKER_LABELS = planMarkerLabels();
 
 /** The step actions the phone offers: core's (`planStepActions`). */
 export type MobilePlanAction = PlanStepAction;
@@ -61,7 +60,6 @@ export function planActionLabels(locale?: string): Record<MobilePlanAction, stri
     open_work: t('data.plan.action.openWork'),
   };
 }
-export const PLAN_ACTION_LABELS = planActionLabels();
 
 export interface PlanStepLink {
   key: 'run' | 'approval' | 'automation_run';

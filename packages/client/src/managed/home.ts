@@ -54,17 +54,11 @@ export function homeText(locale?: string | null) {
   } as const;
 }
 
-/** The account site's home in English. */
-export const HOME_TEXT = homeText('en');
-
 /** The account page, in a locale (English when none is given). */
 export function accountText(locale?: string | null) {
   const w = clientTree(locale, HOME_WORDS).account;
   return { ...w, delete: managedCopyText(locale).account.deleteEntry } as const;
 }
-
-/** The account page in English. */
-export const ACCOUNT_TEXT = accountText('en');
 
 /**
  * The sign-in page's way for someone new, in a locale (English when none is given): the code on the Whombat's screen
@@ -73,9 +67,6 @@ export const ACCOUNT_TEXT = accountText('en');
 export function signInNewText(locale?: string | null) {
   return clientTree(locale, HOME_WORDS).signInNew;
 }
-
-/** The sign-in page's way for someone new in English. */
-export const SIGN_IN_NEW_TEXT = signInNewText('en');
 
 /**
  * The `/add` page's words where they differ from `/link`'s, in a locale (English when none is given): one name for
@@ -91,9 +82,6 @@ export function addText(locale?: string | null) {
   } as const;
 }
 
-/** The `/add` page's words in English. */
-export const ADD_TEXT = addText('en');
-
 /** The menu under a box's name on its own page, in a locale (English when none is given). */
 export function boxMenuText(locale?: string | null) {
   const w = clientTree(locale, HOME_WORDS).boxMenu;
@@ -103,9 +91,6 @@ export function boxMenuText(locale?: string | null) {
     opensElsewhere: (name: string) => interpolate(w.opensElsewhere, { name }),
   } as const;
 }
-
-/** The menu under a box's name in English. */
-export const BOX_MENU_TEXT = boxMenuText('en');
 
 export type HomeTone = 'ok' | 'warn' | 'bad' | 'mut';
 

@@ -194,20 +194,6 @@ export const VAULT_TEXT_PARAMS: Readonly<Record<string, readonly string[]>> = {
   'vaultText.ssh.serversLabel': ['agent'],
 };
 
-/** Words that stay as they are in every language: examples of addresses, ports and keys. */
-export const VAULT_TEXT_KEEP: readonly string[] = [
-  'vaultText.anyAddressPlaceholder',
-  'vaultText.addressPlaceholder',
-  'vaultText.cidrPlaceholder',
-  'vaultText.portsPlaceholder',
-  'vaultText.ssh.privateKeyPlaceholder',
-  'vaultText.ssh.portPlaceholder',
-  'vaultText.ssh.hostPlaceholder',
-  'vaultText.ssh.namePlaceholder',
-  'vaultText.ssh.usernamePlaceholder',
-  'vaultText.ssh.serverKicker',
-];
-
 /** The Vault's web words in the page's language. */
 export const VAULT_TEXT: typeof VAULT_TEXT_EN = Object.defineProperties(
   liveWords(VAULT_TEXT_EN, 'vaultText', VAULT_TEXT_PARAMS),

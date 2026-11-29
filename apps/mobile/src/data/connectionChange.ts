@@ -57,8 +57,6 @@ export function connectionChangeText(locale?: string) {
   };
 }
 
-export const CONNECTION_CHANGE_TEXT = connectionChangeText();
-
 /** What the sign-in section says and offers (the web's SIGN-IN): the sign-in's name, its line, its buttons. */
 export interface SignInView {
   title: string;

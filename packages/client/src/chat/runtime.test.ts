@@ -6,9 +6,9 @@ import {
 } from '@whombat/core/domain';
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../http/errors';
+import { clientTranslator } from '../i18n/catalog';
 import {
   CHAT_MODELS_SHOWN,
-  CHAT_RUNTIME_NOT_SAVED,
   chatDefaultBody,
   chatDraftWithEffort,
   chatDraftWithFast,
@@ -376,11 +376,15 @@ describe('the popover', () => {
         new ApiError(409, 'conflict', 'Codex isn’t ready.', null, 'chats.setThreadRuntime'),
       ),
     ).toBe('Codex isn’t ready.');
-    expect(chatRuntimeRefusalText(new TypeError('offline'))).toBe(CHAT_RUNTIME_NOT_SAVED);
+    expect(chatRuntimeRefusalText(new TypeError('offline'))).toBe(
+      clientTranslator('en').t('chatRuntime.notSaved'),
+    );
   });
 
   it('says its own words in the page’s language', () => {
-    expect(chatRuntimeRefusalText(new TypeError('offline'), 'nl-NL')).not.toBe(CHAT_RUNTIME_NOT_SAVED);
+    expect(chatRuntimeRefusalText(new TypeError('offline'), 'nl-NL')).not.toBe(
+      clientTranslator('en').t('chatRuntime.notSaved'),
+    );
     expect(chatRuntimeScope(true, 'nl-NL')).not.toBe(chatRuntimeScope(true));
   });
 });
