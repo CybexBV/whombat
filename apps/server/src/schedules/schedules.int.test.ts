@@ -14,6 +14,8 @@ import { agentSchedules, dispatches, events, messages } from '../db/schema/index
 import { callTool } from '../mcp/server';
 import { loadMessages } from '../read/messages';
 import { buildDispatchContext } from '../runtime/context';
+import { dispatchScopeOf, runInDispatchScope } from '../runtime/dispatch-scope';
+import { recordTurnFailure } from '../runtime/failure';
 import { cancelDispatch } from '../runtime/stop';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
@@ -271,6 +273,38 @@ describe('the schedule tool (RA-30)', () => {
     expect(posted).toHaveLength(1);
     expect(posted[0]?.card).toMatchObject({ kind: 'schedule', scheduleId: res.schedule?.id });
     expect(posted[0]?.text).toContain('every hour');
+  });
+
+  it('never lands on the note saying the turn failed', async () => {
+    const dusty = await turn(IDS.dusty, IDS.billing, IDS.mara);
+    const res = await dusty.schedule({
+      action: 'create',
+      when: { kind: 'every', minutes: 60 },
+      prompt: PROMPT,
+    });
+    const id = res.schedule?.id as string;
+    // It failed for good before its card went out (the server stopped in between): a turn without Try again says so
+    // in a plain note of its own, posted in the turn.
+    const [row] = await t.services.db
+      .update(dispatches)
+      .set({ state: 'failed', trigger: 'automation' })
+      .where(eq(dispatches.id, dusty.dispatchId))
+      .returning();
+    if (!row) throw new Error('no turn');
+    await runInDispatchScope(dispatchScopeOf(row), () =>
+      t.commit(IDS.dusty, recordTurnFailure, {
+        dispatchId: dusty.dispatchId,
+        code: 'internal',
+        fallbackText: 'Something went wrong on my side.',
+      }),
+    );
+    const [note] = await turnMessages(dusty.dispatchId);
+    expect(note?.card).toBeNull();
+    await t.services.runtime.sweep();
+    const posted = await turnMessages(dusty.dispatchId);
+    expect(posted).toHaveLength(2);
+    expect(posted[0]).toMatchObject({ id: note?.id, card: null });
+    expect(posted[1]?.card).toMatchObject({ kind: 'schedule', scheduleId: id });
   });
 
   it('comes on its own when the person stopped the turn, once no runner holds it', async () => {

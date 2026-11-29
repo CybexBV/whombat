@@ -12,7 +12,7 @@
 import { canonicalizeMentions, type StoredCard, SUGGESTIONS_MAX, topics } from '@whombat/core';
 import { and, asc, desc, eq, isNull, ne, or } from 'drizzle-orm';
 import type { ApplyContext } from '../commit/types';
-import { agentSchedules, messages } from '../db/schema/index';
+import { agentSchedules, dispatches, messages } from '../db/schema/index';
 import { loadMessageRow, loadMessages, type MessageRow } from '../read/messages';
 import { currentDispatchScope } from '../runtime/dispatch-scope';
 import { unlinkLocalPaths } from './local-links';
@@ -165,12 +165,18 @@ export async function attachScheduleCard(
 
 /**
  * When the turn ends with a schedule's card still waiting: its latest message in the schedule's place that has no
- * card, which takes the card; null when it posted none there (it answered `NO_REPLY`, or elsewhere).
+ * card, which takes the card; null when it posted none there (it answered `NO_REPLY`, or elsewhere). The note saying
+ * the turn failed is posted in the turn too but is no reply: a card on it would read as part of the failure.
  */
 export async function turnReplyForCard(
   ctx: ApplyContext,
   place: { turnId: string; conversationId: string; threadRootId: string | null },
 ): Promise<{ id: string } | null> {
+  const [turn] = await ctx.tx
+    .select({ failure: dispatches.failure })
+    .from(dispatches)
+    .where(eq(dispatches.id, place.turnId));
+  const failureNote = turn?.failure?.messageId ?? null;
   const [reply] = await ctx.tx
     .select({ id: messages.id })
     .from(messages)
@@ -183,6 +189,7 @@ export async function turnReplyForCard(
         isNull(messages.deletedAt),
         eq(messages.outsidersRun, false),
         isNull(messages.provenance),
+        failureNote ? ne(messages.id, failureNote) : undefined,
       ),
     )
     .orderBy(desc(messages.ord))
