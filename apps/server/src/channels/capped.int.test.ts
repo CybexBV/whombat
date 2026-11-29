@@ -5,16 +5,18 @@
  * answers the card. The automatic settle round covers channels too. Needs Postgres: grants, dispatches, approvals and
  * the turn's context are read from the database.
  */
-import { DispatchContext } from '@whombat/core';
+import { DispatchContext, type RealtimeEvent, topics } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { settleRound } from '../chats/settle';
+import { decideApproval } from '../commands/approvals';
 import { sendMessage } from '../commands/messages';
 import { defineCommand } from '../commit/types';
 import { approvals, dispatches, messages } from '../db/schema/index';
 import { enqueueDispatches } from '../domain/dispatch';
 import { loadGrants } from '../read/principals';
+import { memberMayReceive } from '../realtime/hub';
 import { buildDispatchContext } from '../runtime/context';
 import { dispatchScopeOf, runInDispatchScope } from '../runtime/dispatch-scope';
 import { IDS } from '../seed/test-world';
@@ -144,6 +146,36 @@ describe('a capped turn', () => {
       .from(dispatches)
       .where(eq(dispatches.id, queued[0]?.dispatchId ?? ''));
     expect(follow).toMatchObject({ capped: true, askedById: ask });
+  });
+});
+
+describe('a member’s open thread', () => {
+  it('reads again once the owner answered the card', async () => {
+    const turn = await turnFor(await post(ask, '@Dusty please tidy the canvas again'));
+    const capped = await runInDispatchScope(dispatchScopeOf(turn), () =>
+      t.commit(IDS.dusty, writeSomething, {}),
+    );
+    if (capped.status !== 'pending_approval') throw new Error('no card');
+    const frames: { topic: string; event: RealtimeEvent }[] = [];
+    const off = t.services.bus.onFrame((f) => frames.push({ topic: f.topic, event: f.event }));
+    try {
+      const decided = await t.commit(IDS.mara, decideApproval, {
+        number: capped.approvalNumber,
+        decision: 'decline',
+      });
+      expect(decided.status).toBe('ok');
+    } finally {
+      off();
+    }
+    const told = frames.find((f) => f.event.type === 'channel.settled');
+    expect(told).toMatchObject({
+      topic: topics.conversation(channelId),
+      event: { conversationId: channelId, rootId: null },
+    });
+    if (!told) throw new Error('not told');
+    expect(
+      await memberMayReceive(t.services, { id: ask, burrowId: t.burrowId }, told.topic, told.event),
+    ).toBe(true);
   });
 });
 

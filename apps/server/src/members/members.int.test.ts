@@ -482,6 +482,30 @@ describe('a member’s session', () => {
   });
 });
 
+describe('the people of the channels', () => {
+  it('read again on everyone’s devices when someone joins or is removed', async () => {
+    const frames: { topic: string; type: string }[] = [];
+    const off = m.t.services.bus.onFrame((f) => frames.push({ topic: f.topic, type: f.event.type }));
+    const told = () => frames.filter((f) => f.type === 'channels.changed').map((f) => f.topic);
+    try {
+      const ivy = await join(await invite('Ivy'), 'Ivy');
+      const accountId = (ivy.answer as Ok).output.accountId as string;
+      const [row] = await m.t.services.db
+        .select()
+        .from(principals)
+        .where(eq(principals.accountId, accountId));
+      const ivyId = row?.id as string;
+      expect(told()).toEqual(expect.arrayContaining([topics.me(IDS.mara), topics.me(ivyId)]));
+      frames.length = 0;
+      expect(await owner.request('members.remove', { principalId: ivyId })).toMatchObject({ t: 'result' });
+      expect(told()).toContain(topics.me(IDS.mara));
+      expect(told()).not.toContain(topics.me(ivyId));
+    } finally {
+      off();
+    }
+  });
+});
+
 describe('what a member may and may not ask for besides channels', () => {
   let bo: { c: TestSessionClient; principalId: string };
 

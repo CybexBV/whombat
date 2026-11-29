@@ -847,9 +847,11 @@ const handlers: Handlers = {
     void ctx.qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'voice.get'] });
     return true;
   },
-  // A channel was made, renamed, archived or set up (Whombat members-channels.md; topic `me`): the list reads again.
+  // A channel was made, renamed, archived or set up, or someone joined or left (Whombat members-channels.md; topic
+  // `me`): the list and the people read again.
   'channels.changed': (ctx) => {
     invalidateChannels(ctx.qc);
+    void ctx.qc.invalidateQueries({ queryKey: queryKeys.scope('channels.people') });
     return true;
   },
   // A channel's thread settled or opened again for everyone (topic `conv`), as `chat.settled` does for Chat.

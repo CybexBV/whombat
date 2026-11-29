@@ -39,7 +39,15 @@ import { loadEventRow, rowToSignedEvent } from '../audit/events';
 import type { ApplyContext } from '../commit/types';
 import { defineCommand } from '../commit/types';
 import type { Db } from '../db/client';
-import { approvals, githubDeploys, prChecks, principals, prReviewers, runs } from '../db/schema/index';
+import {
+  approvals,
+  conversations,
+  githubDeploys,
+  prChecks,
+  principals,
+  prReviewers,
+  runs,
+} from '../db/schema/index';
 import { clearDecidedApproval } from '../domain/notify';
 import { followPlanWork } from '../domain/plan-follow';
 import { indexApproval } from '../domain/search-index';
@@ -202,6 +210,20 @@ export async function syncPlanSteps(ctx: ApplyContext, approval: Approval): Prom
 export function publishApproval(ctx: ApplyContext, approval: Approval, eventId: string | null): void {
   ctx.publish(topics.burrow(ctx.burrow.id), { type: 'approval.updated', approval }, { eventId });
   ctx.beforeCommit(() => refreshApprovalActivity(ctx, approval.id, ctx.now));
+  // Members see a channel's card only in its thread and never hear of approvals: the channel's messages and threads
+  // read again on their devices, so “Waiting for …” goes once the owner answered.
+  ctx.beforeCommit(async () => {
+    const [conv] = await ctx.tx
+      .select({ kind: conversations.kind })
+      .from(conversations)
+      .where(eq(conversations.id, approval.conversationId));
+    if (conv?.kind !== 'channel') return;
+    ctx.publish(
+      topics.conversation(approval.conversationId),
+      { type: 'channel.settled', conversationId: approval.conversationId, rootId: null, settled: null },
+      { eventId },
+    );
+  });
   const services = ctx.services;
   const burrowSlug = ctx.burrow.slug;
   // Push delivery doesn't hold the response; one approval's updates go in order (server-efficiency.md SV-02).

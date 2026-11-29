@@ -32,12 +32,15 @@ import {
   accounts,
   applianceEndpoints,
   burrows,
+  conversations,
   devices,
   type EndpointPlatform,
   memberInvites,
   principals,
 } from '../db/schema/index';
+import type { TxSession } from '../commit/types';
 import { insertPerson } from '../domain/members';
+import { peopleOnWhombat } from '../domain/people-on-whombat';
 import { thePerson } from '../domain/the-person';
 import { ApiError, notFound } from '../lib/errors';
 import { sha256 } from '../lib/secrets';
@@ -68,6 +71,29 @@ export const INVITE_FAILURES_PER_HOUR = 10;
 const MEMBERS_LOCK = sql`select pg_advisory_xact_lock(hashtext('whombat/members'))`;
 /** The trust service's lock for revoking devices (`endpointsRevoke` holds it too). */
 const ENDPOINTS_LOCK = sql`select pg_advisory_xact_lock(hashtext('whombat/endpoints'))`;
+
+/**
+ * Someone joined or was removed: everyone on the Whombat reads the people of the channels again (`channels.changed`,
+ * which a member's device hears; it names the oldest channel because the frame names one). Nothing while there's no
+ * channel: nobody shows the people then.
+ */
+async function publishPeopleChanged(session: Pick<TxSession, 'tx' | 'publish'>, burrowId: string) {
+  const [channel] = await session.tx
+    .select({ id: conversations.id })
+    .from(conversations)
+    .where(
+      and(
+        eq(conversations.burrowId, burrowId),
+        eq(conversations.kind, 'channel'),
+        isNull(conversations.taskKey),
+      ),
+    )
+    .orderBy(asc(conversations.createdAt), asc(conversations.id))
+    .limit(1);
+  if (!channel) return;
+  for (const p of await peopleOnWhombat(session.tx, burrowId))
+    session.publish(topics.me(p.id), { type: 'channels.changed', conversationId: channel.id });
+}
 
 /** What the owner and an invited person are told while members wait for the next update. */
 export const MEMBERS_LATER = 'Inviting people comes with the next update of this Whombat.';
@@ -352,6 +378,7 @@ export class MembersService {
         payload: { principalId: row.id, accountId: row.accountId, devices: revocations.length },
         at: now,
       });
+      await publishPeopleChanged(session, person.burrowId);
       return revocations;
     });
     for (const r of result) announceRevocation(this.services, r);
@@ -500,11 +527,12 @@ export class MembersService {
         payload: { principalId, accountId, inviteId: row.id, access: row.access },
         at: now,
       });
-      // The owner's app learns the new person as it learns any.
+      // The owner's app learns the new person as it learns any; the members' through their channels.
       session.publish(topics.burrow(row.burrowId), {
         type: 'principal.created',
         principal: toPrincipal(person),
       });
+      await publishPeopleChanged(session, row.burrowId);
       return id;
     });
     return this.trust.enrolledOutput(endpointId);
