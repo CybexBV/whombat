@@ -1146,8 +1146,9 @@ export type AheadInboxMeta = z.infer<typeof AheadInboxMeta>;
 /**
  * `ahead_report`'s input: nothing worth telling (`found: false`, with an optional `note` kept for later stages of the
  * same event), or a finding with primary `kind`, optional `extraKinds` (when the same plan has two real problems),
- * optional short `title`, plain `text`, verified `sources`, optional one-tap `action` chip label, and optional `note`.
- * Either way a mail check or a follow-up may open, update or close a thing kept an eye on (`matter`).
+ * optional short `title`, plain `text`, verified `sources`, optional one-tap `action` chip label, optional `note`, and
+ * for a mail's finding the optional day it is due (`due`). Either way a mail check or a follow-up may open, update or
+ * close a thing kept an eye on (`matter`).
  */
 export const AheadReportInput = z
   .strictObject({
@@ -1199,6 +1200,13 @@ export const AheadReportInput = z
       .describe(
         'Optional brief factual note kept only for later check stages of this same event (never general memory).',
       ),
+    due: z
+      .string()
+      .regex(DAY)
+      .optional()
+      .describe(
+        'Only with a finding from mail: the day it is due or happens, as YYYY-MM-DD, when the mail names one (“RSVP by 28 December”). It stays in the Inbox until that day is over.',
+      ),
     matter: AheadReportMatter.optional().describe(
       'Only in a mail check or a follow-up: start keeping an eye on something that goes on after today (no ref), or update or close the one you were given (ref).',
     ),
@@ -1215,7 +1223,8 @@ export const AheadReportInput = z
   })
   // A quiet check may still start, update or close a thing kept an eye on.
   .refine(
-    (v) => v.found || (!v.kind && !v.extraKinds?.length && !v.title && !v.text && !v.sources && !v.action),
+    (v) =>
+      v.found || (!v.kind && !v.extraKinds?.length && !v.title && !v.text && !v.sources && !v.action && !v.due),
     {
       message: 'Nothing found says nothing more (other than an optional note or matter).',
       path: ['found'],

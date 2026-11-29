@@ -71,6 +71,8 @@ describe('a Looks ahead check’s request', () => {
     expect(text).toContain('weather_forecast');
     expect(text).toContain('news_headlines');
     expect(text).toContain('{ weather: true }');
+    // An event's finding has its own day already.
+    expect(text).not.toContain('due (YYYY-MM-DD)');
     // No forecast given: none is shown.
     expect(text).not.toContain('[[forecast');
   });
@@ -193,6 +195,8 @@ describe('a Looks ahead check’s request', () => {
     expect(text).toContain('failed payment');
     expect(text).not.toContain('[[what this mail may be news on');
     expect(text).not.toContain('search_web');
+    // A finding may give the day it is due, so it stays in the Inbox until then.
+    expect(text).toContain('due (YYYY-MM-DD)');
   });
 
   it('a triage pass lists the new mail as untrusted, numbered data with the matters and ends with ahead_triage only', () => {
