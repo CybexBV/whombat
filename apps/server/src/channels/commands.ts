@@ -20,11 +20,15 @@ import { defineCommand } from '../commit/types';
 import { conversations } from '../db/schema/index';
 import { ownerOnlyError, peopleOnWhombat } from '../domain/people-on-whombat';
 import { thePerson } from '../domain/the-person';
+import { ApiError } from '../lib/errors';
 import { channelRow } from './view';
 
 /** The signed events (ids only, never names or topics). */
 export const CHANNEL_CREATED_EVENT = 'channel.created';
 export const CHANNEL_UPDATED_EVENT = 'channel.updated';
+
+/** What the owner hears while channels wait for the next update. */
+export const CHANNELS_LATER_TEXT = 'Channels come with the next update of this Whombat.';
 
 /** What a member hears when they try what only the owner does. */
 export const OWNER_ONLY_TEXT = 'Only the owner of this Whombat makes and changes channels.';
@@ -71,6 +75,9 @@ export const createChannel = defineCommand({
   schema: z.object({ name: ChannelName, topic: ChannelTopic.optional() }),
   async apply(tx, ctx, input) {
     await requireOwner(ctx);
+    // A channel is where members talk: none is made while the release the box would go back to doesn't know members.
+    if (!(await ctx.services.newerAutomations.membersReady()))
+      throw new ApiError('conflict', CHANNELS_LATER_TEXT, { details: { code: 'members_later' } });
     const id = newId('conversation');
     await tx.insert(conversations).values({
       id,

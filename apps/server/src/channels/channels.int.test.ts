@@ -8,12 +8,14 @@ import { api, type MemberAccess, type RealtimeEvent } from '@whombat/core';
 import { and, eq, inArray } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { sendMessage } from '../commands/messages';
+import { onBehalfOf } from '../mcp/tools';
 import { dispatches, events, notifications, principals } from '../db/schema/index';
 import { personUnreadCounts } from '../read/conversations';
 import type { HandlerContext } from '../routes/define';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { sessionFor } from '../test/tokens';
+import { createChannel } from './commands';
 import { channelRoutes } from './routes';
 import { addTestMember } from './testing';
 
@@ -116,6 +118,19 @@ describe('making and changing channels', () => {
     expect(open.channels.map((c) => c.id)).not.toContain(id);
     const archived = await ok<{ channels: { id: string }[] }>(call(ask, 'GET', '/channels?archived=true'));
     expect(archived.channels.map((c) => c.id)).toContain(id);
+  });
+
+  it('makes no channel while the release the box would go back to doesn’t know members', async () => {
+    const gate = t.services.newerAutomations;
+    const ready = gate.membersReady;
+    gate.membersReady = async () => false;
+    try {
+      const refused = await call(IDS.mara, 'POST', '/channels', { name: 'later' });
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json()).toMatchObject({ error: { details: { code: 'members_later' } } });
+    } finally {
+      gate.membersReady = ready;
+    }
   });
 
   it('names everyone a channel’s messages come from', async () => {
@@ -301,6 +316,25 @@ describe('when the assistant answers in a channel', () => {
     await ok(call(IDS.mara, 'PATCH', `/channels/${id}`, { assistantListens: 'all' }));
     const plain = await post(ask, id, 'Is the backup done?');
     expect((await turns(id)).map((d) => d.threadRootId)).toContain(plain);
+  });
+
+  it('acts for a member with the owner’s standing and names the member as who asked', async () => {
+    const id = await newChannel('standing');
+    await post(work, id, '@Dusty check my mail');
+    const [turn] = await turns(id);
+    if (!turn) throw new Error('no turn');
+    const behalf = await onBehalfOf(t.services, turn);
+    expect(behalf).toMatchObject({ principalId: IDS.mara, askedById: work });
+    expect(behalf.text).toContain('Wim');
+    // The log still says who asked.
+    const made = await t.services.pipeline.commit(
+      createChannel,
+      { name: 'asked-by-wim' },
+      { burrowId: t.burrowId, actorId: IDS.mara, onBehalfOf: behalf },
+    );
+    if (made.status !== 'ok') throw new Error('not made');
+    const [event] = await t.services.db.select().from(events).where(inArray(events.id, made.eventIds));
+    expect(event?.onBehalfOfId).toBe(work);
   });
 
   it('keeps a capped and an uncapped request apart in one thread', async () => {
