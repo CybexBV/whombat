@@ -1933,14 +1933,17 @@ Setup and operation: `docs/github.md`.
   and the servers' heads-ups — each item once, about its server, connection or device with the assistant's research on
   it, in a group decided by who has to act (core's `needsYouGroupOf`: needs you, the assistant's on it, heads-ups,
   quiet; the apps split quiet into Later and Settled by the item's state). An item leaves when its cause is gone, not
-  by a timer. A question is one item per thread, the newest, titled by its last question (core `questionTitle`), with
-  the assistant's suggested answers on it (`replies`), which the apps send as the person's message in that thread; one
-  unanswered for a week waits in Later. The whole list is grouped before it is cut at 300 (`needsYouListAll`), and
-  `summary.needsYou` counts all of the first group, the count every place shows; the apps say how many more there are
+  by a timer. A question is one item per thread, the newest (picked in the database), titled by its last question (core
+  `questionTitle`), with the assistant's suggested answers on it (`replies`), which the apps send as the person's
+  message where it was asked (its thread, or a task chat itself); one unanswered for a week waits in Later. The sources
+  read what the person marked before their own limits, and the whole list is grouped before it is cut at 300
+  (`needsYouListAll`); `summary.needsYou` counts all of the first group, the count every place shows, the group's
+  header included; the apps say how many more there are
   than the list holds, and that a source couldn't be read (`needsYouUnchecked`). The desk screen's pill leaves out what
   the list doesn't count (heads-ups, what the assistant is on). Settle (`needsYou.ignore`) is the shared Ignore of the
-  line behind the item (the exact line the app sends, `line`), until it happens again, or the person's own; a
-  connection whose quieted line is still there stays under Settled. Remind me tomorrow and Bring it back are the
+  line behind the item (the exact line the app sends, `line`), until it happens again, or the person's own; each
+  quieted line of a connection that is still there is its own row under Settled (a line held by a quiet window or a
+  cause is not). Remind me tomorrow and Bring it back are the
   person's own. *Ask {assistant} to handle it* is `looks.handle` on the
   item's thing, else a question in the newest thread about it (`chats.start` with `reuseThread`); *Talk to
   {assistant} about it* (`needsYou.discuss`) starts a thread the assistant opens with the item's words, read from the
@@ -2042,7 +2045,9 @@ Setup and operation: `docs/github.md`.
     finding in the thread). What the person asked for (its matched mail, linked picks whose mail matches it, and
     follow-ups) is never held back by the day's findings, and its news is told whatever kinds are stopped, never at
     night. Unpromoted Inbox findings and untouched finding threads settle 2 hours after their `endAt`, by their newest
-    finding: the event's end, for a mail finding the end of the day it is due, or 48 hours after posting without a date; Looks ahead settles only threads its own finding started. What lasts is only
+    finding: the event's end, for a mail finding the later of 48 hours after posting and the end of the day it is due
+    (`ahead_report`'s `due` for a one-off mail, else its matter's); Looks ahead settles only threads its own finding
+    started. What lasts is only
     the notes of an event's stages, the matters, the person's rules and their recent verdicts (a mail finding's without
     its title).
   - Settings → {assistant} → Looks ahead (`looksAhead.get`, `looksAhead.update`, `looksAhead.checkNow`) shows the switch
