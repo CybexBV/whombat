@@ -94,8 +94,9 @@ controller-bundled PR base. Shared code, configuration, deletions and uncertain 
 suite; documentation-only changes omit that phase explicitly. Non-PR runs and `WHOMBAT_CI_FULL=1` run every unit
 test. Every check retains the full Postgres integration suite and other gates. Eight-worker jobs with eight
 available CPUs and at least 10 GiB memory run unit and server suites concurrently, four workers each; other jobs run
-them serially. Typecheck and the mandatory two-minute memory soak remain separate. The app job runs managed and
-hosted browser projects in one Playwright process with four total workers, then the real runtime smoke journey.
+them serially. Typecheck and the mandatory two-minute memory soak remain separate. The app job runs the managed,
+hosted and box browser projects in one Playwright process with four total workers, then the real runtime smoke
+journey.
 
 ## Production
 
