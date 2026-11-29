@@ -53,6 +53,7 @@ import {
   trackerFixes,
   trackerItems,
 } from '../db/schema/index';
+import { dbWrite } from '../db/writes';
 import { linkOfMessage } from '../domain/links';
 import { notify as notifyPeople } from '../domain/notify';
 import { threadPushGroup } from '../domain/push-preview';
@@ -727,10 +728,12 @@ export async function healthOf(
 ): Promise<Health> {
   const db = services.db;
   const now = services.clock();
-  await db
-    .insert(trackerCursors)
-    .values({ connectionId: row.id, burrowId: row.burrowId as string, updatedAt: now })
-    .onConflictDoNothing();
+  await dbWrite(db, (w) =>
+    w
+      .insert(trackerCursors)
+      .values({ connectionId: row.id, burrowId: row.burrowId as string, updatedAt: now })
+      .onConflictDoNothing(),
+  );
   const [cursor] = await db.select().from(trackerCursors).where(eq(trackerCursors.connectionId, row.id));
   const known = (): Health => ({
     environment: trackerEnvironmentOf(cursor?.healthEnvironment ?? null, row.baseUrl),
@@ -747,17 +750,19 @@ export async function healthOf(
     const separate = health.separate?.revision
       ? { version: health.separate.version?.trim().slice(0, 100) || null, revision: health.separate.revision }
       : null;
-    await db
-      .update(trackerCursors)
-      .set({
-        healthEnvironment: health.environment,
-        healthVersion: version,
-        healthRevision: health.revision,
-        healthSeparate: separate,
-        healthCheckedAt: now,
-        updatedAt: now,
-      })
-      .where(eq(trackerCursors.connectionId, row.id));
+    await dbWrite(db, (w) =>
+      w
+        .update(trackerCursors)
+        .set({
+          healthEnvironment: health.environment,
+          healthVersion: version,
+          healthRevision: health.revision,
+          healthSeparate: separate,
+          healthCheckedAt: now,
+          updatedAt: now,
+        })
+        .where(eq(trackerCursors.connectionId, row.id)),
+    );
     return {
       environment: trackerEnvironmentOf(health.environment, row.baseUrl),
       version,
@@ -769,10 +774,12 @@ export async function healthOf(
       { connectionId: row.id, err: String(err).slice(0, 200) },
       'tracker: the installation’s health couldn’t be read',
     );
-    await db
-      .update(trackerCursors)
-      .set({ healthCheckedAt: now, updatedAt: now })
-      .where(eq(trackerCursors.connectionId, row.id));
+    await dbWrite(db, (w) =>
+      w
+        .update(trackerCursors)
+        .set({ healthCheckedAt: now, updatedAt: now })
+        .where(eq(trackerCursors.connectionId, row.id)),
+    );
     return known();
   }
 }
@@ -821,14 +828,16 @@ async function change(
     // Nobody to say it as (the automation is gone): only where the fix is changes, so it isn't followed forever, and
     // what its release did, so a thread settled isn't settled again.
     if (set.state || set.release !== undefined)
-      await c.services.db
-        .update(trackerFixes)
-        .set({
-          ...(set.state ? { state: set.state, note: set.note ?? fix.note } : {}),
-          ...(set.release !== undefined ? { release: set.release } : {}),
-          updatedAt: c.now,
-        })
-        .where(and(eq(trackerFixes.id, fix.id), inArray(trackerFixes.state, [...from])));
+      await dbWrite(c.services.db, (w) =>
+        w
+          .update(trackerFixes)
+          .set({
+            ...(set.state ? { state: set.state, note: set.note ?? fix.note } : {}),
+            ...(set.release !== undefined ? { release: set.release } : {}),
+            updatedAt: c.now,
+          })
+          .where(and(eq(trackerFixes.id, fix.id), inArray(trackerFixes.state, [...from]))),
+      );
     return;
   }
   const res = await c.services.pipeline.commit(

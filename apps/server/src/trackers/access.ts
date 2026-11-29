@@ -35,6 +35,7 @@ import {
   trackerGrants,
   trackerItems,
 } from '../db/schema/index';
+import { dbWrite } from '../db/writes';
 import { badRequest, conflict, forbidden } from '../lib/errors';
 import { iso } from '../lib/time';
 import type { ToolContext } from '../mcp/tools';
@@ -181,13 +182,15 @@ async function stepAccess(services: Services, turn: TrackerTurn): Promise<Tracke
   };
   const refuse = async (reason: string) => {
     const values = { ...base, tokenSealed: null, reason: reason.slice(0, 500), scopes: [], expiresAt: null };
-    await db
-      .insert(trackerGrants)
-      .values(values)
-      .onConflictDoUpdate({
-        target: [trackerGrants.runId, trackerGrants.stepId, trackerGrants.attempt],
-        set: values,
-      });
+    await dbWrite(db, (w) =>
+      w
+        .insert(trackerGrants)
+        .values(values)
+        .onConflictDoUpdate({
+          target: [trackerGrants.runId, trackerGrants.stepId, trackerGrants.attempt],
+          set: values,
+        }),
+    );
     services.log.warn(
       { runId: turn.run.id, stepId: turn.row.stepId, reason },
       'tracker: the organization access was refused',
@@ -227,13 +230,15 @@ async function stepAccess(services: Services, turn: TrackerTurn): Promise<Tracke
     calls: 0,
     revokedAt: null,
   };
-  await db
-    .insert(trackerGrants)
-    .values(values)
-    .onConflictDoUpdate({
-      target: [trackerGrants.runId, trackerGrants.stepId, trackerGrants.attempt],
-      set: values,
-    });
+  await dbWrite(db, (w) =>
+    w
+      .insert(trackerGrants)
+      .values(values)
+      .onConflictDoUpdate({
+        target: [trackerGrants.runId, trackerGrants.stepId, trackerGrants.attempt],
+        set: values,
+      }),
+  );
   services.log.info(
     { runId: key.runId, stepId: key.stepId, attempt: key.attempt, scopes, expiresAt: iso(expiresAt) },
     'tracker: a step was granted access to the reporting organization',
@@ -460,16 +465,18 @@ export async function trackerReadTool(
     throw forbidden('The access to the reporting organization can’t be opened on this Whombat any more.');
   }
   const secrets = [token, connectionToken(services, row)];
-  await db
-    .update(trackerGrants)
-    .set({ calls: sql`${trackerGrants.calls} + 1` })
-    .where(
-      and(
-        eq(trackerGrants.runId, grant.runId),
-        eq(trackerGrants.stepId, grant.stepId),
-        eq(trackerGrants.attempt, grant.attempt),
+  await dbWrite(db, (w) =>
+    w
+      .update(trackerGrants)
+      .set({ calls: sql`${trackerGrants.calls} + 1` })
+      .where(
+        and(
+          eq(trackerGrants.runId, grant.runId),
+          eq(trackerGrants.stepId, grant.stepId),
+          eq(trackerGrants.attempt, grant.attempt),
+        ),
       ),
-    );
+  );
   const logged = {
     runId: grant.runId,
     stepId: grant.stepId,
@@ -540,18 +547,20 @@ export async function revokeSettledGrants(
   const mark = async (grants: GrantRow[]) => {
     let n = 0;
     for (const g of grants) {
-      const done = await db
-        .update(trackerGrants)
-        .set({ revokedAt: now })
-        .where(
-          and(
-            eq(trackerGrants.runId, g.runId),
-            eq(trackerGrants.stepId, g.stepId),
-            eq(trackerGrants.attempt, g.attempt),
-            isNull(trackerGrants.revokedAt),
-          ),
-        )
-        .returning({ runId: trackerGrants.runId });
+      const done = await dbWrite(db, (w) =>
+        w
+          .update(trackerGrants)
+          .set({ revokedAt: now })
+          .where(
+            and(
+              eq(trackerGrants.runId, g.runId),
+              eq(trackerGrants.stepId, g.stepId),
+              eq(trackerGrants.attempt, g.attempt),
+              isNull(trackerGrants.revokedAt),
+            ),
+          )
+          .returning({ runId: trackerGrants.runId }),
+      );
       n += done.length;
     }
     return n;

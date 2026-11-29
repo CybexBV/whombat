@@ -25,6 +25,7 @@ import { formatLocaleOf, safeLocaleOrNull } from '@whombat/core/i18n';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { TxSession } from '../commit/types';
 import { accounts, approvals, burrows, messages, notifications, principals } from '../db/schema/index';
+import { dbWrite } from '../db/writes';
 import { iso } from '../lib/time';
 import { devicesForPrincipal } from '../push/devices';
 import type { ControlPushOptions } from '../push/sender';
@@ -220,12 +221,14 @@ export async function notify(services: Services, all: readonly NotificationDraft
   if (drafts.length === 0) return;
   const prepare = await preparePush(services, drafts);
   const entries = drafts.map((draft) => ({ draft, values: notificationValues(draft) }));
-  const inserted = await services.db
-    .insert(notifications)
-    .values(entries.map(({ values }) => values))
-    // A key the recipient already has: that notification was sent (WS-20).
-    .onConflictDoNothing()
-    .returning();
+  const inserted = await dbWrite(services.db, (w) =>
+    w
+      .insert(notifications)
+      .values(entries.map(({ values }) => values))
+      // A key the recipient already has: that notification was sent (WS-20).
+      .onConflictDoNothing()
+      .returning(),
+  );
   const byId = new Map(inserted.map((r) => [r.id, r]));
   // Each approval once, however many approvers are told about it.
   const approvalIds = [...new Set(inserted.flatMap((r) => (r.approvalId ? [r.approvalId] : [])))];

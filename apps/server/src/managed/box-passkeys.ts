@@ -45,6 +45,7 @@ import {
 import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { appliancePasskeys, applianceState, boxPasskeyUsers } from '../db/schema/index';
 import type { EndpointPlatform } from '../db/schema/managed';
+import { dbWrite } from '../db/writes';
 import { ApiError } from '../lib/errors';
 import type { Services } from '../services';
 import { appendApplianceEvent } from './audit';
@@ -138,7 +139,9 @@ export class BoxPasskeyService {
   /** The account's box user handle (32 random bytes, base64url), made the first time. */
   private async userHandle(accountId: string): Promise<string> {
     const made = randomBytes(32).toString('base64url');
-    await this.db.insert(boxPasskeyUsers).values({ accountId, userHandle: made }).onConflictDoNothing();
+    await dbWrite(this.db, (w) =>
+      w.insert(boxPasskeyUsers).values({ accountId, userHandle: made }).onConflictDoNothing(),
+    );
     const [row] = await this.db
       .select({ handle: boxPasskeyUsers.userHandle })
       .from(boxPasskeyUsers)
@@ -665,10 +668,12 @@ export class BoxPasskeyService {
         this.services.log.warn({ err: String(err) }, 'box passkeys: control didn’t take the set');
       return 'later';
     }
-    await this.db
-      .update(applianceState)
-      .set({ kitDeclaredIds: ids, kitDeclaredAt: this.now() })
-      .where(eq(applianceState.id, STATE_ID));
+    await dbWrite(this.db, (w) =>
+      w
+        .update(applianceState)
+        .set({ kitDeclaredIds: ids, kitDeclaredAt: this.now() })
+        .where(eq(applianceState.id, STATE_ID)),
+    );
     return 'done';
   }
 }

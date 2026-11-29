@@ -29,6 +29,7 @@ import { ACCOUNT_LINK_ERROR_CODES } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
 import type { z } from 'zod';
 import { applianceState } from '../../db/schema/index';
+import { dbWrite } from '../../db/writes';
 import { ApiError } from '../../lib/errors';
 import type { SessionOpContext } from '../dispatcher';
 import { ManagerCallError, managerUnreachable } from '../ports';
@@ -257,10 +258,12 @@ export const OWN_ADDRESS_SESSION_HANDLERS = {
       throw linkRefusal(err);
     }
     const linkedAt = new Date(linked.linkedAt * 1000);
-    await c.services.db
-      .update(applianceState)
-      .set({ accountLinkedAt: linkedAt, accountLinkedEmail: linked.email, updatedAt: c.services.clock() })
-      .where(eq(applianceState.id, STATE_ID));
+    await dbWrite(c.services.db, (w) =>
+      w
+        .update(applianceState)
+        .set({ accountLinkedAt: linkedAt, accountLinkedEmail: linked.email, updatedAt: c.services.clock() })
+        .where(eq(applianceState.id, STATE_ID)),
+    );
     // Control keeps backup envelopes for this box's passkeys only once it is linked: declare them now.
     c.trust.boxPasskeys.declareSoon();
     return { email: linked.email, linkedAt: linkedAt.toISOString() };

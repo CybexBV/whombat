@@ -320,6 +320,7 @@ How the split was made: `docs.md`.
 - `preview-security.md` — preview resource isolation, offline Mermaid and box browser credential removal.
 - `security-fixes.md` — design choices from the September security review (*in part*).
 - `refactor-runtime-boundaries.md` — atomic dispatch, durable GitHub merges, shared recovery, catalog modules, handler contexts and runtime browser tests.
+- `tidy-writes.md` — what a backup's write barrier protects; every write outside the commit pipeline waits at it (`dbWrite`), and a test refuses new direct ones.
 - `server-efficiency.md` — read indexes, background hooks, the runner’s long poll, housekeeping jobs and their deadlines.
 - `reliability-audit.md` — stream ownership and cancellation, session failure isolation, event delivery recovery.
 - `stack-optimization.md` — bounded/grouped reads and replay, automation hydration, transfer cancellation, shared activity redaction, desk identities, client pages and terminal styles, frame/console buffering, CIDR parsing, event queues, cron and Markdown; the web page's boot preloads and calmer renders, once-per-request Home/desk/MCP/poller reads, command launch and production lookups, shared web/phone and contract logic, local test caching and ordering.

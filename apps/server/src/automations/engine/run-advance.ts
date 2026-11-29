@@ -8,6 +8,7 @@ import { type AutomationStep, EXTERNAL_STEP_KINDS } from '@whombat/core';
 import { and, asc, eq, inArray, isNotNull, lte, or, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client';
 import { automationRuns, automations } from '../../db/schema/index';
+import { dbWrite } from '../../db/writes';
 import type { Services } from '../../services';
 import { againAllowed, againMarkOf, fixAgainOf, fixBranchHead } from '../again';
 import { readCardNames } from '../card-names';
@@ -57,10 +58,12 @@ export class RunAdvancer {
 
   /** At boot, as the lock holder: the leases of earlier engines belong to processes that are gone. */
   async releaseOthers(): Promise<void> {
-    await this.services.db
-      .update(automationRuns)
-      .set({ leaseOwner: null, leaseExpiresAt: null })
-      .where(and(isNotNull(automationRuns.leaseOwner), sql`${automationRuns.leaseOwner} <> ${this.owner}`));
+    await dbWrite(this.services.db, (w) =>
+      w
+        .update(automationRuns)
+        .set({ leaseOwner: null, leaseExpiresAt: null })
+        .where(and(isNotNull(automationRuns.leaseOwner), sql`${automationRuns.leaseOwner} <> ${this.owner}`)),
+    );
   }
 
   /** Moves a run as far as it can go now (bounded), one committed transition at a time. */
@@ -120,24 +123,26 @@ export class RunAdvancer {
   /** Takes (or renews) this engine's lease on a run; returns the fencing token, or null when another holds it. */
   private async claim(runId: string): Promise<number | null> {
     const now = this.services.clock();
-    const [row] = await this.services.db
-      .update(automationRuns)
-      .set({
-        leaseOwner: this.owner,
-        leaseExpiresAt: new Date(now.getTime() + this.options.leaseMs),
-        fence: sql`case when ${automationRuns.leaseOwner} = ${this.owner} then ${automationRuns.fence} else ${automationRuns.fence} + 1 end`,
-      })
-      .where(
-        and(
-          eq(automationRuns.id, runId),
-          or(
-            sql`${automationRuns.leaseOwner} is null`,
-            eq(automationRuns.leaseOwner, this.owner),
-            lte(automationRuns.leaseExpiresAt, now),
+    const [row] = await dbWrite(this.services.db, (w) =>
+      w
+        .update(automationRuns)
+        .set({
+          leaseOwner: this.owner,
+          leaseExpiresAt: new Date(now.getTime() + this.options.leaseMs),
+          fence: sql`case when ${automationRuns.leaseOwner} = ${this.owner} then ${automationRuns.fence} else ${automationRuns.fence} + 1 end`,
+        })
+        .where(
+          and(
+            eq(automationRuns.id, runId),
+            or(
+              sql`${automationRuns.leaseOwner} is null`,
+              eq(automationRuns.leaseOwner, this.owner),
+              lte(automationRuns.leaseExpiresAt, now),
+            ),
           ),
-        ),
-      )
-      .returning({ fence: automationRuns.fence });
+        )
+        .returning({ fence: automationRuns.fence }),
+    );
     return row?.fence ?? null;
   }
 

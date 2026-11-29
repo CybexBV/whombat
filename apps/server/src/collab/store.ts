@@ -9,6 +9,7 @@ import { and, asc, count, eq, lte } from 'drizzle-orm';
 import * as Y from 'yjs';
 import type { Database, Db } from '../db/client';
 import { canvases, canvasUpdates } from '../db/schema/index';
+import { dbWrite } from '../db/writes';
 
 /** Fold the updates into the snapshot once a canvas has this many. */
 export const COMPACT_AFTER_UPDATES = 64;
@@ -69,20 +70,22 @@ export async function countCanvasUpdates(db: Db, canvasId: string): Promise<numb
  * whoever materialised first wins, so two loads racing agree on the document.
  */
 export async function materializeCanvas(db: Database, canvasId: string, state: Uint8Array, at: Date) {
-  return db.transaction(async (tx) => {
-    const [row] = await tx
-      .select({ ydoc: canvases.ydoc })
-      .from(canvases)
-      .where(eq(canvases.id, canvasId))
-      .for('update');
-    if (!row) return null;
-    if (row.ydoc) return bytes(row.ydoc);
-    await tx
-      .update(canvases)
-      .set({ ydoc: Buffer.from(state), ydocUpdatedAt: at })
-      .where(eq(canvases.id, canvasId));
-    return state;
-  });
+  return dbWrite(db, (w) =>
+    w.transaction(async (tx) => {
+      const [row] = await tx
+        .select({ ydoc: canvases.ydoc })
+        .from(canvases)
+        .where(eq(canvases.id, canvasId))
+        .for('update');
+      if (!row) return null;
+      if (row.ydoc) return bytes(row.ydoc);
+      await tx
+        .update(canvases)
+        .set({ ydoc: Buffer.from(state), ydocUpdatedAt: at })
+        .where(eq(canvases.id, canvasId));
+      return state;
+    }),
+  );
 }
 
 /**
@@ -90,32 +93,34 @@ export async function materializeCanvas(db: Database, canvasId: string, state: U
  * the folded updates. Updates appended meanwhile stay. Returns how many were folded.
  */
 export async function compactCanvas(db: Database, canvasId: string, at: Date): Promise<number> {
-  return db.transaction(async (tx) => {
-    const [row] = await tx
-      .select({ ydoc: canvases.ydoc })
-      .from(canvases)
-      .where(eq(canvases.id, canvasId))
-      .for('update');
-    if (!row) return 0;
-    const rows = await tx
-      .select({ id: canvasUpdates.id, update: canvasUpdates.update })
-      .from(canvasUpdates)
-      .where(eq(canvasUpdates.canvasId, canvasId))
-      .orderBy(asc(canvasUpdates.id));
-    if (rows.length === 0) return 0;
-    const doc = new Y.Doc();
-    if (row.ydoc) Y.applyUpdate(doc, bytes(row.ydoc));
-    for (const r of rows) Y.applyUpdate(doc, bytes(r.update));
-    const snapshot = Y.encodeStateAsUpdate(doc);
-    doc.destroy();
-    const last = rows.at(-1)?.id ?? 0;
-    await tx
-      .update(canvases)
-      .set({ ydoc: Buffer.from(snapshot), ydocUpdatedAt: at })
-      .where(eq(canvases.id, canvasId));
-    await tx
-      .delete(canvasUpdates)
-      .where(and(eq(canvasUpdates.canvasId, canvasId), lte(canvasUpdates.id, last)));
-    return rows.length;
-  });
+  return dbWrite(db, (w) =>
+    w.transaction(async (tx) => {
+      const [row] = await tx
+        .select({ ydoc: canvases.ydoc })
+        .from(canvases)
+        .where(eq(canvases.id, canvasId))
+        .for('update');
+      if (!row) return 0;
+      const rows = await tx
+        .select({ id: canvasUpdates.id, update: canvasUpdates.update })
+        .from(canvasUpdates)
+        .where(eq(canvasUpdates.canvasId, canvasId))
+        .orderBy(asc(canvasUpdates.id));
+      if (rows.length === 0) return 0;
+      const doc = new Y.Doc();
+      if (row.ydoc) Y.applyUpdate(doc, bytes(row.ydoc));
+      for (const r of rows) Y.applyUpdate(doc, bytes(r.update));
+      const snapshot = Y.encodeStateAsUpdate(doc);
+      doc.destroy();
+      const last = rows.at(-1)?.id ?? 0;
+      await tx
+        .update(canvases)
+        .set({ ydoc: Buffer.from(snapshot), ydocUpdatedAt: at })
+        .where(eq(canvases.id, canvasId));
+      await tx
+        .delete(canvasUpdates)
+        .where(and(eq(canvasUpdates.canvasId, canvasId), lte(canvasUpdates.id, last)));
+      return rows.length;
+    }),
+  );
 }

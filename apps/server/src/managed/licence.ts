@@ -32,6 +32,7 @@ import { externalEffect, outsideCommandScope } from '../commit/scope';
 import { LICENCE_DEV_ENVS, readLicenceKeySet } from '../config';
 import type { Db, Tx } from '../db/client';
 import { applianceEvents, applianceState } from '../db/schema/index';
+import { dbWrite } from '../db/writes';
 import { licenceUsage } from '../domain/licence-usage';
 import type { Services } from '../services';
 import { APPLIANCE_AUDIT_LOCK, appendApplianceEvent } from './audit';
@@ -504,7 +505,7 @@ export function localStatus(result: LicenceStatusResult | null): LocalLicenceSta
 }
 
 async function ensureRow(db: Db) {
-  await db.insert(applianceState).values({ id: STATE_ID }).onConflictDoNothing();
+  await dbWrite(db, (w) => w.insert(applianceState).values({ id: STATE_ID }).onConflictDoNothing());
   const [row] = await db.select().from(applianceState).where(eq(applianceState.id, STATE_ID));
   if (!row) throw new Error('appliance state missing');
   return row;

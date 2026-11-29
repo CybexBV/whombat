@@ -23,6 +23,7 @@ import { requestDigest } from '@whombat/protocol/session';
 import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { commandReceipts, type ReceiptState } from '../db/schema/index';
+import { dbWrite } from '../db/writes';
 
 export interface ReceiptKey {
   principalId: string;
@@ -276,10 +277,12 @@ export class CommandReceipts {
    */
   async markEffect(key: ReceiptKey, label: string): Promise<void> {
     const mark: EffectMark = { kind: 'effect', label, at: this.clock().toISOString() };
-    await this.db
-      .update(commandReceipts)
-      .set({ outcome: mark as unknown as Record<string, unknown> })
-      .where(and(whereKey(key), eq(commandReceipts.state, 'received')));
+    await dbWrite(this.db, (w) =>
+      w
+        .update(commandReceipts)
+        .set({ outcome: mark as unknown as Record<string, unknown> })
+        .where(and(whereKey(key), eq(commandReceipts.state, 'received'))),
+    );
   }
 
   /** After the command's first transaction committed: tell whoever waits for `accepted`. */
@@ -302,18 +305,20 @@ export class CommandReceipts {
     extra: { endpointId: string | null; deadlineAt: Date | null },
   ): Promise<BeginResult> {
     for (let attempt = 0; attempt < 3; attempt++) {
-      const inserted = await this.db
-        .insert(commandReceipts)
-        .values({
-          ...key,
-          digest,
-          state: 'received',
-          endpointId: extra.endpointId,
-          deadlineAt: extra.deadlineAt,
-          createdAt: this.clock(),
-        })
-        .onConflictDoNothing()
-        .returning({ state: commandReceipts.state });
+      const inserted = await dbWrite(this.db, (w) =>
+        w
+          .insert(commandReceipts)
+          .values({
+            ...key,
+            digest,
+            state: 'received',
+            endpointId: extra.endpointId,
+            deadlineAt: extra.deadlineAt,
+            createdAt: this.clock(),
+          })
+          .onConflictDoNothing()
+          .returning({ state: commandReceipts.state }),
+      );
       if (inserted.length) return { kind: 'new' };
       const [row] = await this.db.select().from(commandReceipts).where(whereKey(key));
       if (!row) continue;
@@ -338,24 +343,26 @@ export class CommandReceipts {
         continue;
       }
       // `received` with no execution in this process (it died before any commit), or `not_executed`: run again.
-      const reset = await this.db
-        .update(commandReceipts)
-        .set({
-          state: 'received',
-          outcome: null,
-          endpointId: extra.endpointId,
-          deadlineAt: extra.deadlineAt,
-          finishedAt: null,
-        })
-        .where(
-          and(
-            whereKey(key),
-            inArray(commandReceipts.state, ['received', 'not_executed']),
-            // Never over an effect mark another process wrote meanwhile (CS-13): that one may have acted.
-            sql`(${commandReceipts.outcome} is null or ${commandReceipts.outcome}->>'kind' <> 'effect')`,
-          ),
-        )
-        .returning({ state: commandReceipts.state });
+      const reset = await dbWrite(this.db, (w) =>
+        w
+          .update(commandReceipts)
+          .set({
+            state: 'received',
+            outcome: null,
+            endpointId: extra.endpointId,
+            deadlineAt: extra.deadlineAt,
+            finishedAt: null,
+          })
+          .where(
+            and(
+              whereKey(key),
+              inArray(commandReceipts.state, ['received', 'not_executed']),
+              // Never over an effect mark another process wrote meanwhile (CS-13): that one may have acted.
+              sql`(${commandReceipts.outcome} is null or ${commandReceipts.outcome}->>'kind' <> 'effect')`,
+            ),
+          )
+          .returning({ state: commandReceipts.state }),
+      );
       if (reset.length) return { kind: 'new' };
     }
     throw new Error('command receipt kept changing');
@@ -368,41 +375,47 @@ export class CommandReceipts {
     state: 'completed' | 'rejected',
     outcome: CommandOutcome,
   ): Promise<boolean> {
-    const rows = await this.db
-      .update(commandReceipts)
-      .set({
-        state,
-        outcome: outcome as unknown as Record<string, unknown>,
-        finishedAt: this.clock(),
-        acceptedAt: sql`coalesce(${commandReceipts.acceptedAt}, now())`,
-      })
-      .where(and(whereKey(key), eq(commandReceipts.state, from)))
-      .returning({ state: commandReceipts.state });
+    const rows = await dbWrite(this.db, (w) =>
+      w
+        .update(commandReceipts)
+        .set({
+          state,
+          outcome: outcome as unknown as Record<string, unknown>,
+          finishedAt: this.clock(),
+          acceptedAt: sql`coalesce(${commandReceipts.acceptedAt}, now())`,
+        })
+        .where(and(whereKey(key), eq(commandReceipts.state, from)))
+        .returning({ state: commandReceipts.state }),
+    );
     return rows.length > 0;
   }
 
   /** Stores the outcome — never over a receipt another process settled meanwhile (CS-13). */
   async #finish(key: ReceiptKey, state: 'completed' | 'rejected', outcome: CommandOutcome): Promise<void> {
-    await this.db
-      .update(commandReceipts)
-      .set({
-        state,
-        outcome: outcome as unknown as Record<string, unknown>,
-        finishedAt: this.clock(),
-        acceptedAt: sql`coalesce(${commandReceipts.acceptedAt}, now())`,
-      })
-      .where(and(whereKey(key), inArray(commandReceipts.state, ['received', 'accepted'])));
+    await dbWrite(this.db, (w) =>
+      w
+        .update(commandReceipts)
+        .set({
+          state,
+          outcome: outcome as unknown as Record<string, unknown>,
+          finishedAt: this.clock(),
+          acceptedAt: sql`coalesce(${commandReceipts.acceptedAt}, now())`,
+        })
+        .where(and(whereKey(key), inArray(commandReceipts.state, ['received', 'accepted']))),
+    );
   }
 
   async #notExecuted(key: ReceiptKey, outcome: CommandOutcome): Promise<void> {
-    await this.db
-      .update(commandReceipts)
-      .set({
-        state: 'not_executed',
-        outcome: outcome as unknown as Record<string, unknown>,
-        finishedAt: this.clock(),
-      })
-      .where(and(whereKey(key), eq(commandReceipts.state, 'received')));
+    await dbWrite(this.db, (w) =>
+      w
+        .update(commandReceipts)
+        .set({
+          state: 'not_executed',
+          outcome: outcome as unknown as Record<string, unknown>,
+          finishedAt: this.clock(),
+        })
+        .where(and(whereKey(key), eq(commandReceipts.state, 'received'))),
+    );
   }
 
   /**
@@ -435,15 +448,17 @@ export class CommandReceipts {
   /** Removes finished receipts older than the retention window. `accepted` ones stay (their result is unknown). */
   async sweep(retentionMs: number): Promise<number> {
     const cutoff = new Date(this.clock().getTime() - retentionMs);
-    const rows = await this.db
-      .delete(commandReceipts)
-      .where(
-        and(
-          inArray(commandReceipts.state, ['completed', 'rejected', 'not_executed']),
-          lt(commandReceipts.finishedAt, cutoff),
-        ),
-      )
-      .returning({ op: commandReceipts.op });
+    const rows = await dbWrite(this.db, (w) =>
+      w
+        .delete(commandReceipts)
+        .where(
+          and(
+            inArray(commandReceipts.state, ['completed', 'rejected', 'not_executed']),
+            lt(commandReceipts.finishedAt, cutoff),
+          ),
+        )
+        .returning({ op: commandReceipts.op }),
+    );
     return rows.length;
   }
 }

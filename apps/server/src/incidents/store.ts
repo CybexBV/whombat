@@ -42,6 +42,7 @@ import {
   lookResearches,
   notifications,
 } from '../db/schema/index';
+import { dbWrite } from '../db/writes';
 import { linkOfMessage } from '../domain/links';
 import { publishNotificationsRead } from '../domain/notification-read';
 import { notifyInCommit } from '../domain/notify';
@@ -610,5 +611,7 @@ export async function pushesSince(
 
 /** Removes incidents that ended more than 90 days ago. */
 export async function pruneIncidents(db: Db | Tx, now: Date): Promise<void> {
-  await db.delete(incidents).where(lt(incidents.endedAt, new Date(now.getTime() - INCIDENTS_KEEP_MS)));
+  await dbWrite(db, (w) =>
+    w.delete(incidents).where(lt(incidents.endedAt, new Date(now.getTime() - INCIDENTS_KEEP_MS))),
+  );
 }

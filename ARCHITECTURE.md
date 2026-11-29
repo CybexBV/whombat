@@ -543,6 +543,14 @@ content-free event (`connectors/commands.ts` `changeAfterCommit`). `callGoogle` 
 development and tests and logs it in production (`commit/lock-scope.ts`), except for the reads an approval card shows,
 which it names.
 
+A backup checkpoint holds writes for the moment it takes its database and file snapshots (a drain of scope `writes`,
+`lib/maintenance.ts`): new writes wait at the write barrier, and the backup goes on once no write is in flight. The
+pipeline's transaction waits there, and so does every write outside it, such as a watcher's bookkeeping, the blob
+sweep or a key rotation: those go through `dbWrite` (`db/writes.ts`), which waits at the barrier and counts the write
+as in flight, and runs at once when it is already inside a write in flight. Only read-only transactions call the pool
+directly; `db/writes-outside.test.ts` refuses any other direct `insert`, `update`, `delete` or `transaction`
+([tidy-writes.md](docs/decisions/tidy-writes.md)).
+
 A required external continuation marks the accepted receipt’s result as pending. A process that dies while it is
 pending leaves an uncertain outcome, never a success or a replay of the action. Ordinary completed commits whose
 answer is lost retain the redacted-result behavior.

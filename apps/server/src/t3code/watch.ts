@@ -55,6 +55,7 @@ import {
   type T3WatchRow,
   t3Watches,
 } from '../db/schema/index';
+import { dbWrite } from '../db/writes';
 import { saysChecks } from '../delegate/briefs';
 import {
   awaitFinalVerification,
@@ -272,19 +273,23 @@ export class T3Watcher {
     );
     const now = this.services.clock().getTime();
     // A task still at work keeps its watch however long it runs: its list can't end without hearing from it.
-    await db
-      .update(t3Watches)
-      .set({ state: 'idle' })
-      .where(
-        and(
-          eq(t3Watches.state, 'watching'),
-          lt(t3Watches.armedAt, new Date(now - T3_WATCH_DAYS * DAY)),
-          sql`not exists (select 1 from ${delegationTasks} where ${delegationTasks.id} = ${t3Watches.delegationTaskId} and ${delegationTasks.state} = 'working')`,
+    await dbWrite(db, (w) =>
+      w
+        .update(t3Watches)
+        .set({ state: 'idle' })
+        .where(
+          and(
+            eq(t3Watches.state, 'watching'),
+            lt(t3Watches.armedAt, new Date(now - T3_WATCH_DAYS * DAY)),
+            sql`not exists (select 1 from ${delegationTasks} where ${delegationTasks.id} = ${t3Watches.delegationTaskId} and ${delegationTasks.state} = 'working')`,
+          ),
         ),
-      );
-    await db
-      .delete(t3Watches)
-      .where(and(eq(t3Watches.state, 'idle'), lt(t3Watches.armedAt, new Date(now - KEEP_DAYS * DAY))));
+    );
+    await dbWrite(db, (w) =>
+      w
+        .delete(t3Watches)
+        .where(and(eq(t3Watches.state, 'idle'), lt(t3Watches.armedAt, new Date(now - KEEP_DAYS * DAY)))),
+    );
     const rows = await db
       .select({ watch: t3Watches, connection: catalogConnections })
       .from(t3Watches)
@@ -421,17 +426,19 @@ export class T3Watcher {
       if (!githubDue(p, now)) continue;
       const before = JSON.stringify(handoffOf(watch, now));
       const progress = await this.#github(watch, p);
-      const [after] = await db
-        .update(t3Watches)
-        .set({ progress })
-        .where(
-          and(
-            eq(t3Watches.connectionId, watch.connectionId),
-            eq(t3Watches.threadId, watch.threadId),
-            sameProgress(watch.progress),
-          ),
-        )
-        .returning();
+      const [after] = await dbWrite(db, (w) =>
+        w
+          .update(t3Watches)
+          .set({ progress })
+          .where(
+            and(
+              eq(t3Watches.connectionId, watch.connectionId),
+              eq(t3Watches.threadId, watch.threadId),
+              sameProgress(watch.progress),
+            ),
+          )
+          .returning(),
+      );
       if (after && JSON.stringify(handoffOf(after, services.clock())) !== before)
         await publishHandoffs(services, after.burrowId, after.conversationId);
     }
@@ -462,7 +469,9 @@ export class T3Watcher {
       let [after] = await this.services.db.select().from(t3Watches).where(pk);
       // Read or not, it goes to the back of the line: a thread that can't be read keeps no other waiting.
       if (after && (!after.checkedAt || after.checkedAt < started))
-        [after] = await this.services.db.update(t3Watches).set({ checkedAt: started }).where(pk).returning();
+        [after] = await dbWrite(this.services.db, (w) =>
+          w.update(t3Watches).set({ checkedAt: started }).where(pk).returning(),
+        );
       const moved = after && JSON.stringify(handoffOf(after, this.services.clock())) !== before;
       if (after && moved) await publishHandoffs(this.services, after.burrowId, after.conversationId);
       // A delegation's task: its row on the card says what it does now and what its thread said (delegate.md).
@@ -494,7 +503,7 @@ export class T3Watcher {
       // T3 Code no longer has it: nothing more to watch, and a task it did is over. Any other refusal may pass; it is
       // read again next time, as it is while a turn is at work there.
       if (err instanceof T3Failure && err.code === 'thread_not_found' && !busy) {
-        await db.update(t3Watches).set({ state: 'idle' }).where(pk);
+        await dbWrite(db, (w) => w.update(t3Watches).set({ state: 'idle' }).where(pk));
         if (watch.delegationTaskId)
           await this.#delegationGone(watch, THREAD_GONE_NOTE).catch(
             this.#warnFailed(watch, 'ending a task whose thread is gone'),
@@ -513,7 +522,9 @@ export class T3Watcher {
         found.task.state !== 'working' &&
         (needs.kind !== 'ended' || (state.activity.startedAt && state.activity.startedAt > found.d.endedAt))
       ) {
-        await db.update(t3Watches).set({ state: 'idle', checkedAt: services.clock() }).where(pk);
+        await dbWrite(db, (w) =>
+          w.update(t3Watches).set({ state: 'idle', checkedAt: services.clock() }).where(pk),
+        );
         return;
       }
     }
@@ -526,26 +537,33 @@ export class T3Watcher {
     // A run at work again, or a question: an end held back is over (its next end is decided anew).
     if (needs.kind !== 'ended') progress.held = null;
     // Bookkeeping, nobody's change: when it was read, how long its timeline was, and what the person sees of it.
-    const kept = await db
-      .update(t3Watches)
-      .set({
-        checkedAt: services.clock(),
-        items: state.items,
-        ...(state.title ? { title: state.title } : {}),
-        status: state.status,
-        pending,
-        // A question's words come with its questions (below); a permission's subject is in its item.
-        asks: pending === 'approval' ? state.activity.approval : pending === 'question' ? watch.asks : null,
-        steps: mergeSteps(watch.steps, body),
-        program: programOf(body) ?? watch.program,
-        runStartedAt: state.activity.startedAt,
-        runEndedAt: runEndedOf(body),
-        progress,
-        ...(watch.url ? {} : { url: await this.#urlOf(connection, watch.threadId) }),
-      })
-      // The job changed meanwhile (new work handed over, a pull request linked): it is read again next pass.
-      .where(and(pk, sameProgress(watch.progress)))
-      .returning({ threadId: t3Watches.threadId });
+    // Its address is looked up before the write, which doesn't wait on it.
+    const address = watch.url ? {} : { url: await this.#urlOf(connection, watch.threadId) };
+    // The state as read, for the write below (a closure keeps no narrowing of `state`).
+    const latest = state;
+    const kept = await dbWrite(db, (w) =>
+      w
+        .update(t3Watches)
+        .set({
+          checkedAt: services.clock(),
+          items: latest.items,
+          ...(latest.title ? { title: latest.title } : {}),
+          status: latest.status,
+          pending,
+          // A question's words come with its questions (below); a permission's subject is in its item.
+          asks:
+            pending === 'approval' ? latest.activity.approval : pending === 'question' ? watch.asks : null,
+          steps: mergeSteps(watch.steps, body),
+          program: programOf(body) ?? watch.program,
+          runStartedAt: latest.activity.startedAt,
+          runEndedAt: runEndedOf(body),
+          progress,
+          ...address,
+        })
+        // The job changed meanwhile (new work handed over, a pull request linked): it is read again next pass.
+        .where(and(pk, sameProgress(watch.progress)))
+        .returning({ threadId: t3Watches.threadId }),
+    );
     if (!kept.length) return;
     // More of its timeline is still unread: its end (and what follows it) waits until the track is whole.
     if (read.backlog) return;
@@ -566,11 +584,11 @@ export class T3Watcher {
         const found = await taskOfWatch(services, watch.delegationTaskId);
         const started = found?.task.startedAt?.getTime() ?? 0;
         if (found?.task.state === 'working' && services.clock().getTime() - started < START_GRACE_MS) return;
-        await db.update(t3Watches).set({ state: 'idle' }).where(pk);
+        await dbWrite(db, (w) => w.update(t3Watches).set({ state: 'idle' }).where(pk));
         await this.#delegationGone(watch, THREAD_UNSTARTED_NOTE);
         return;
       }
-      await db.update(t3Watches).set({ state: 'idle' }).where(pk);
+      await dbWrite(db, (w) => w.update(t3Watches).set({ state: 'idle' }).where(pk));
       return;
     }
     // Nobody is woken for it: what it asks waits in T3 Code for whoever looks there.
@@ -593,10 +611,12 @@ export class T3Watcher {
       const ordinary = !watch.councilId && !watch.delegationTaskId;
       if (ordinary && key !== watch.seenKey && progress.held?.key !== key) {
         const since = runEndedOf(body) ?? services.clock();
-        await db
-          .update(t3Watches)
-          .set({ progress: { ...progress, held: { key, since: since.toISOString() } } })
-          .where(and(pk, sameProgress(progress)));
+        await dbWrite(db, (w) =>
+          w
+            .update(t3Watches)
+            .set({ progress: { ...progress, held: { key, since: since.toISOString() } } })
+            .where(and(pk, sameProgress(progress))),
+        );
       }
       return;
     }
@@ -613,11 +633,11 @@ export class T3Watcher {
       return;
     // Pull requests T3 Code still watches for it: it runs again when they move, so this end isn't the last.
     const watching = await this.#watchedPullRequests(connection, watch.threadId);
-    await db.update(t3Watches).set({ prs: watching }).where(pk);
+    await dbWrite(db, (w) => w.update(t3Watches).set({ prs: watching }).where(pk));
     // The agent saw the end itself in its turn, or the turn that handed it over is over: nothing to tell.
     if (key === watch.seenKey || !watch.wakes) {
       if (watching.length) return;
-      await db.update(t3Watches).set({ state: 'idle' }).where(pk);
+      await dbWrite(db, (w) => w.update(t3Watches).set({ state: 'idle' }).where(pk));
       return this.#settleLater(watch, state.status);
     }
     const ordinary = !watch.councilId && !watch.delegationTaskId;
@@ -632,10 +652,12 @@ export class T3Watcher {
     const moved = await this.#tell(watch, key, !watching.length, update, report);
     // Told: a message sent to the thread from now on asks for the next run, and the person's words were passed on.
     if (moved && !moved.later && (progress.held || progress.asked || progress.personSaid.length))
-      await db
-        .update(t3Watches)
-        .set({ progress: { ...progress, held: null, asked: false, personSaid: [] } })
-        .where(and(pk, sameProgress(progress)));
+      await dbWrite(db, (w) =>
+        w
+          .update(t3Watches)
+          .set({ progress: { ...progress, held: null, asked: false, personSaid: [] } })
+          .where(and(pk, sameProgress(progress))),
+      );
     if (!moved?.dispatchId || watching.length) return;
     await this.#settleLater(watch, state.status);
   }
@@ -729,13 +751,15 @@ export class T3Watcher {
         watch.threadId,
       );
       // Only over the progress this pass read: a pull request linked meanwhile (T3-47) isn't overwritten.
-      await db
-        .update(t3Watches)
-        .set({
-          asks: request?.questions[0]?.question.slice(0, 300) ?? null,
-          progress: { ...progress, question: questionOf(request) },
-        })
-        .where(and(pk, sameProgress(progress)));
+      await dbWrite(db, (w) =>
+        w
+          .update(t3Watches)
+          .set({
+            asks: request?.questions[0]?.question.slice(0, 300) ?? null,
+            progress: { ...progress, question: questionOf(request) },
+          })
+          .where(and(pk, sameProgress(progress))),
+      );
       if (quiet) return;
       const questions: T3ThreadQuestion[] = (request?.questions ?? []).slice(0, 4).map((q) => ({
         // Whole: an answer keyed by a cut id is refused.
@@ -1048,7 +1072,9 @@ export class T3Watcher {
     // Where its pull requests go: later tasks start from it, fetched fresh (DLG-23). Bookkeeping, nobody's change.
     const base = prs ? baseBranchOf(prs) : null;
     if (base && !found.d.baseBranch)
-      await services.db.update(delegations).set({ baseBranch: base }).where(eq(delegations.id, found.d.id));
+      await dbWrite(services.db, (w) =>
+        w.update(delegations).set({ baseBranch: base }).where(eq(delegations.id, found.d.id)),
+      );
     // A merge waiting for its pull request's checks: not over, and it holds no place meanwhile (DLG-12, DLG-21).
     if (merging && !isFinal(found.task) && watched.length && !failed && !stopped) {
       const res = await services.pipeline.commit(
@@ -1056,10 +1082,12 @@ export class T3Watcher {
         { delegationId: found.d.id, threadId: watch.threadId, waiting: true },
         { burrowId: watch.burrowId, actorId: watch.agentId },
       );
-      await services.db
-        .update(t3Watches)
-        .set({ seenKey: key })
-        .where(and(eq(t3Watches.connectionId, watch.connectionId), eq(t3Watches.threadId, watch.threadId)));
+      await dbWrite(services.db, (w) =>
+        w
+          .update(t3Watches)
+          .set({ seenKey: key })
+          .where(and(eq(t3Watches.connectionId, watch.connectionId), eq(t3Watches.threadId, watch.threadId))),
+      );
       if (res.status === 'ok' && res.result.changed) await startReady(services, found.d.id, found.d.burrowId);
       return true;
     }
@@ -1088,17 +1116,21 @@ export class T3Watcher {
         },
         { burrowId: watch.burrowId, actorId: watch.agentId },
       );
-      await services.db
-        .update(t3Watches)
-        .set({ seenKey: key, progress: retryVerification(progress, key, services.clock()) })
-        .where(and(eq(t3Watches.connectionId, watch.connectionId), eq(t3Watches.threadId, watch.threadId)));
+      await dbWrite(services.db, (w) =>
+        w
+          .update(t3Watches)
+          .set({ seenKey: key, progress: retryVerification(progress, key, services.clock()) })
+          .where(and(eq(t3Watches.connectionId, watch.connectionId), eq(t3Watches.threadId, watch.threadId))),
+      );
       return true;
     }
     if (retry)
-      await services.db
-        .update(t3Watches)
-        .set({ progress: { ...progress, verificationRetry: null } })
-        .where(and(eq(t3Watches.connectionId, watch.connectionId), eq(t3Watches.threadId, watch.threadId)));
+      await dbWrite(services.db, (w) =>
+        w
+          .update(t3Watches)
+          .set({ progress: { ...progress, verificationRetry: null } })
+          .where(and(eq(t3Watches.connectionId, watch.connectionId), eq(t3Watches.threadId, watch.threadId))),
+      );
     // Its pull request is open and T3 Code watches it, and its checks don't pass yet: it waits for them, holding no
     // place, and its watch goes on (DLG-20, DLG-21). A thread that pushed a fix ends its run saying they fail while the
     // fix's checks run; T3 Code runs it again when they end, so only a thread that stopped watching has given up.
@@ -1128,10 +1160,12 @@ export class T3Watcher {
           },
           { burrowId: watch.burrowId, actorId: watch.agentId },
         );
-      await services.db
-        .update(t3Watches)
-        .set({ seenKey: key })
-        .where(and(eq(t3Watches.connectionId, watch.connectionId), eq(t3Watches.threadId, watch.threadId)));
+      await dbWrite(services.db, (w) =>
+        w
+          .update(t3Watches)
+          .set({ seenKey: key })
+          .where(and(eq(t3Watches.connectionId, watch.connectionId), eq(t3Watches.threadId, watch.threadId))),
+      );
       if (final && verified?.reason === 'waiting')
         await this.#stuckChecks(found, watch, verified.queued ?? []);
       if (res.status === 'ok' && res.result.changed) await startReady(services, found.d.id, found.d.burrowId);
@@ -1337,18 +1371,20 @@ export class T3Watcher {
     for (const row of rows as Watched[])
       await this.#settleIfQuiet(row).catch(async (err: unknown) => {
         this.#warnFailed(row.watch, 'settling a finished thread')(err);
-        await services.db
-          .update(t3Watches)
-          .set({
-            progress: sql`jsonb_set(${t3Watches.progress}, '{settle,at}', to_jsonb(${services.clock().toISOString()}::text))`,
-          })
-          .where(
-            and(
-              eq(t3Watches.connectionId, row.watch.connectionId),
-              eq(t3Watches.threadId, row.watch.threadId),
-              sql`${t3Watches.progress}->'settle' is not null`,
+        await dbWrite(services.db, (w) =>
+          w
+            .update(t3Watches)
+            .set({
+              progress: sql`jsonb_set(${t3Watches.progress}, '{settle,at}', to_jsonb(${services.clock().toISOString()}::text))`,
+            })
+            .where(
+              and(
+                eq(t3Watches.connectionId, row.watch.connectionId),
+                eq(t3Watches.threadId, row.watch.threadId),
+                sql`${t3Watches.progress}->'settle' is not null`,
+              ),
             ),
-          );
+        );
       });
   }
 
@@ -1361,10 +1397,12 @@ export class T3Watcher {
     const now = services.clock();
     const pk = and(eq(t3Watches.connectionId, watch.connectionId), eq(t3Watches.threadId, watch.threadId));
     const write = (settle: T3Progress['settle'], extra: Partial<T3WatchRow> = {}) =>
-      db
-        .update(t3Watches)
-        .set({ ...extra, progress: { ...progress, settle } })
-        .where(and(pk, eq(t3Watches.state, 'idle'), sameProgress(watch.progress)));
+      dbWrite(db, (w) =>
+        w
+          .update(t3Watches)
+          .set({ ...extra, progress: { ...progress, settle } })
+          .where(and(pk, eq(t3Watches.state, 'idle'), sameProgress(watch.progress))),
+      );
     const call = (tool: string, args: Record<string, unknown>) => callT3(services, connection, tool, args);
     let body: unknown;
     try {

@@ -28,6 +28,7 @@ import { registerConnectorExecutors } from './connectors/executors';
 import { createGoogleServices } from './connectors/index';
 import type { GoogleServices } from './connectors/types';
 import { type Database, drizzleFor, type Sql } from './db/client';
+import { guardWrites } from './db/writes';
 import { DemoDirector } from './demo/director';
 import { LiveActivityBroadcaster } from './domain/live-activity';
 import { FeedbackService } from './feedback/service';
@@ -206,6 +207,8 @@ export function createServices(deps: ServiceDeps): Services {
       (id) => releaseSchema(services.db, id),
     ),
   } as Services;
+  // Writes outside the commit pipeline wait at a backup checkpoint's write barrier too (`db/writes.ts`).
+  guardWrites(services.db, services.maintenance);
   // The app swaps in its own logger later; mail resolves it when sending.
   // The person's own mail server (HE-61, HE-S225) takes the box's mail when one is set.
   services.boxMail = new BoxMail(services);

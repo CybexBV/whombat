@@ -14,6 +14,7 @@ import type { RuntimeFeedbackReportersRequest } from '@whombat/control-contracts
 import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { feedbackIntegrations, feedbackReports } from '../../db/schema/index';
+import { dbWrite } from '../../db/writes';
 import type { ManagerPort } from '../../managed/ports';
 import type { Services } from '../../services';
 import { reporterStatusOfRow, reporterUpdatedAt } from '../reporters';
@@ -75,14 +76,16 @@ export async function publishReporterBatch(
   await manager.feedbackReporters(request);
 
   const now = services.clock();
-  await services.db.transaction(async (tx) => {
-    for (const r of batch)
-      await tx
-        .update(feedbackReports)
-        .set({ reporterDirty: false, reporterPublishedAt: now })
-        // Changed again since it was read: it stays marked for the next batch.
-        .where(and(eq(feedbackReports.id, r.id), sql`${feedbackReports}.xmin::text = ${r.version}`));
-  });
+  await dbWrite(services.db, (w) =>
+    w.transaction(async (tx) => {
+      for (const r of batch)
+        await tx
+          .update(feedbackReports)
+          .set({ reporterDirty: false, reporterPublishedAt: now })
+          // Changed again since it was read: it stays marked for the next batch.
+          .where(and(eq(feedbackReports.id, r.id), sql`${feedbackReports}.xmin::text = ${r.version}`));
+    }),
+  );
   return { updates: request.updates.length, removals: request.removals.length, more };
 }
 
@@ -105,12 +108,17 @@ export async function markIntegrationReporters(
   integrationIds: readonly string[],
 ): Promise<number> {
   if (integrationIds.length === 0) return 0;
-  const marked = await services.db
-    .update(feedbackReports)
-    .set({ reporterDirty: true })
-    .where(
-      and(inArray(feedbackReports.integrationId, [...integrationIds]), isNotNull(feedbackReports.reporterId)),
-    )
-    .returning({ id: feedbackReports.id });
+  const marked = await dbWrite(services.db, (w) =>
+    w
+      .update(feedbackReports)
+      .set({ reporterDirty: true })
+      .where(
+        and(
+          inArray(feedbackReports.integrationId, [...integrationIds]),
+          isNotNull(feedbackReports.reporterId),
+        ),
+      )
+      .returning({ id: feedbackReports.id }),
+  );
   return marked.length;
 }

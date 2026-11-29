@@ -16,6 +16,7 @@ import { and, eq, inArray, isNotNull, isNull, notInArray } from 'drizzle-orm';
 import { outsideCommandScope } from '../commit/scope';
 import type { CatalogConnectionRow } from '../connections/types';
 import { trackerCursors, trackerItems } from '../db/schema/index';
+import { dbWrite } from '../db/writes';
 import type { Services } from '../services';
 import { revokeSettledGrants } from './access';
 import { tokenRefused, trackerConnectionRow, trackerDriver } from './connection';
@@ -182,15 +183,17 @@ export class TrackerService {
     const ids = [...listened.keys()];
     // A connection nothing listens to that still keeps mirrored reports is read for its tracker's erasures only.
     const keeping = await keepingConnections(this.services.db, ids);
-    await this.services.db
-      .update(trackerCursors)
-      .set({ since: null, after: null, updatedAt: this.services.clock() })
-      .where(
-        and(
-          isNotNull(trackerCursors.since),
-          ids.length ? notInArray(trackerCursors.connectionId, ids) : undefined,
+    await dbWrite(this.services.db, (w) =>
+      w
+        .update(trackerCursors)
+        .set({ since: null, after: null, updatedAt: this.services.clock() })
+        .where(
+          and(
+            isNotNull(trackerCursors.since),
+            ids.length ? notInArray(trackerCursors.connectionId, ids) : undefined,
+          ),
         ),
-      );
+    );
     const now = this.services.clock().getTime();
     for (const id of [...ids, ...keeping]) {
       if (this.#closed || this.#paused()) return;
@@ -278,10 +281,12 @@ export class TrackerService {
 
   async #cursor(row: CatalogConnectionRow): Promise<CursorRow> {
     const now = this.services.clock();
-    await this.services.db
-      .insert(trackerCursors)
-      .values({ connectionId: row.id, burrowId: row.burrowId as string, updatedAt: now })
-      .onConflictDoNothing();
+    await dbWrite(this.services.db, (w) =>
+      w
+        .insert(trackerCursors)
+        .values({ connectionId: row.id, burrowId: row.burrowId as string, updatedAt: now })
+        .onConflictDoNothing(),
+    );
     const [cursor] = await this.services.db
       .select()
       .from(trackerCursors)
@@ -291,10 +296,12 @@ export class TrackerService {
   }
 
   async #set(connectionId: string, values: Partial<typeof trackerCursors.$inferInsert>): Promise<void> {
-    await this.services.db
-      .update(trackerCursors)
-      .set({ ...values, updatedAt: this.services.clock() })
-      .where(eq(trackerCursors.connectionId, connectionId));
+    await dbWrite(this.services.db, (w) =>
+      w
+        .update(trackerCursors)
+        .set({ ...values, updatedAt: this.services.clock() })
+        .where(eq(trackerCursors.connectionId, connectionId)),
+    );
   }
 
   async #cycle(connectionId: string): Promise<PollResult> {
