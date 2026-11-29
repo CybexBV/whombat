@@ -63,6 +63,8 @@ export interface SourceReads {
   readonly person: PrincipalRow;
   /** What is quiet for the burrow's things. */
   quiet(): Promise<QuietBook>;
+  /** The person's own marks in force (Remind me tomorrow, a Settle of their own), by ref (`kind:id`). */
+  marks(): Promise<ReadonlyMap<string, unknown>>;
   /** A part's own read (the servers' fleet, the device skills), made once per key in this read. */
   once<T>(key: string, load: () => Promise<T>): Promise<T>;
 }
@@ -72,12 +74,20 @@ export function readOnce<T>(ctx: Pick<SourceCtx, 'reads'>, key: string, load: ()
   return ctx.reads ? ctx.reads.once(key, load) : load();
 }
 
-/** A fresh set of shared reads for one Home read of `person` (`quiet` the caller's, so Home's own sections share it). */
-export function sourceReads(person: PrincipalRow, quiet: () => Promise<QuietBook>): SourceReads {
+/**
+ * A fresh set of shared reads for one Home read of `person` (`quiet` and `marks` the caller's, so Home's own sections
+ * share them).
+ */
+export function sourceReads(
+  person: PrincipalRow,
+  quiet: () => Promise<QuietBook>,
+  marks: () => Promise<ReadonlyMap<string, unknown>>,
+): SourceReads {
   const made = new Map<string, Promise<unknown>>();
   return {
     person,
     quiet,
+    marks,
     once<T>(key: string, load: () => Promise<T>): Promise<T> {
       let read = made.get(key) as Promise<T> | undefined;
       if (!read) {

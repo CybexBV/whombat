@@ -844,7 +844,8 @@ export function homeReads(
   const agentRow = () =>
     (agent ??= known.agent ? Promise.resolve(known.agent) : loadAgentRow(db, person.burrowId));
   const quietRows = () => (quiet ??= quietBook(db, [person.burrowId]));
-  const shared = sourceReads(person, quietRows);
+  const markRows = () => (marks ??= marksOf(db, person, now));
+  const shared = sourceReads(person, quietRows, markRows);
   const ctx: SourceCtx = {
     db,
     burrowId: viewer.burrow.id,
@@ -859,7 +860,7 @@ export function homeReads(
     /** The reads a part outside Home shares (the desk's fleet). */
     shared,
     connections: () => (connections ??= visibleConnections(db, person)),
-    marks: () => (marks ??= marksOf(db, person, now)),
+    marks: markRows,
     /** The burrow's one agent (one-agent.md OA-01): its chats with the viewer and the name Whombat's words use. */
     agent: agentRow,
     assistantName: () => agentRow().then((row) => row?.name ?? null),
