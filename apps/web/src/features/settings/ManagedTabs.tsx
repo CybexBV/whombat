@@ -35,6 +35,7 @@ import {
   DiagnosticsIntegrityError,
   downloadDiagnostics,
   hasUpdateCheck,
+  UPDATE_WINDOW_HOURS,
   keepOnlyLivePasskeys,
   LINK_TEXT,
   linkErrorText,
@@ -53,6 +54,7 @@ import {
   readUpdatesChannel,
   scopeLabels,
   updateCheckNotice,
+  updateWindowView,
   updatePollMs,
   updateText,
   updateView,
@@ -506,6 +508,7 @@ export function ManagedAbout({
             />
           ))}
           <AskFirstRow status={status} {...(onChanged ? { onChanged } : {})} />
+          <UpdateWindowRow status={status} {...(onChanged ? { onChanged } : {})} />
           <ChannelRow />
           {floors(status).length > 0 && (
             <Row
@@ -611,6 +614,108 @@ function AskFirstRow({ status, onChanged }: { status: ApplianceStatus; onChanged
         disabled={busy}
         aria-describedby={`${ids}-hint`}
         onCheckedChange={(next) => save(next)}
+      />
+    </div>
+  );
+}
+
+/**
+ * “When to update” (update-window.md): any time, or the hours updates install in, in the Whombat's own time zone; only
+ * where the box's manager keeps them. Saved at once; shows the choice until the box's next status agrees.
+ */
+function UpdateWindowRow({ status, onChanged }: { status: ApplianceStatus; onChanged?: () => void }) {
+  const updateWords = useLocaleWords(updateText);
+  const ids = useId();
+  const toast = useToast();
+  const { session } = useAppServices();
+  const { tag: uiLocale } = useWebI18n();
+  const view = updateWindowView(status, useSessionProtocol(), { locale: uiLocale });
+  type Choice = { anyTime: boolean; start: string; end: string };
+  const [wanted, setWanted] = useState<Choice | null>(null);
+  const [busy, setBusy] = useState(false);
+  const shownKey = view ? `${view.anyTime}|${view.start}|${view.end}` : null;
+  useEffect(() => {
+    if (wanted && shownKey === `${wanted.anyTime}|${wanted.start}|${wanted.end}`) setWanted(null);
+  }, [shownKey, wanted]);
+  if (!view) return null;
+  const shown: Choice = wanted ?? { anyTime: view.anyTime, start: view.start, end: view.end };
+  const save = (next: Choice) => {
+    if (!next.anyTime && next.start === next.end) {
+      toast.show(updateWords.windowSameHour);
+      return;
+    }
+    setBusy(true);
+    setWanted(next);
+    sessionOps
+      .applianceUpdateWindow(session, next)
+      .then(
+        (r) => {
+          setWanted({ anyTime: r.window.anyTime, start: r.window.start, end: r.window.end });
+          toast.show(updateWords.windowSaved(r.window));
+          onChanged?.();
+        },
+        (e) => {
+          setWanted(null);
+          toast.show(e instanceof OperationError ? e.message : updateWords.failed);
+        },
+      )
+      .finally(() => setBusy(false));
+  };
+  const hourSelect = (which: 'start' | 'end', label: string) => (
+    <span className={tw.hour}>
+      <select
+        className={tw.hourSelect}
+        aria-label={label}
+        value={shown[which]}
+        disabled={busy}
+        onChange={(e) => save({ ...shown, anyTime: false, [which]: e.target.value })}
+        data-window-hour={which}
+      >
+        {UPDATE_WINDOW_HOURS.map((h) => (
+          <option key={h} value={h}>
+            {h}
+          </option>
+        ))}
+      </select>
+      <Icon icon={ChevronDown} size={13} className={tw.hourChevron} />
+    </span>
+  );
+  return (
+    <div className={styles.row} data-row="update-window">
+      <span className={styles.rowMain}>
+        <span className={styles.rowTitle} id={`${ids}-title`}>
+          {view.title}
+        </span>
+        <span className={styles.rowMeta} id={`${ids}-hint`}>
+          {[shown.anyTime ? updateWords.windowAnyTimeMeta : updateWords.windowHoursMeta, view.zone]
+            .filter(Boolean)
+            .join(' · ')}
+        </span>
+        {shown.anyTime ? null : (
+          <span className={tw.windowHours}>
+            {updateWords.windowStart}
+            {hourSelect('start', updateWords.windowStart)}
+            {updateWords.windowEnd}
+            {hourSelect('end', updateWords.windowEnd)}
+          </span>
+        )}
+      </span>
+      <SegmentedControl
+        size="sm"
+        label={updateWords.windowLabel}
+        describedBy={`${ids}-hint`}
+        disabled={busy}
+        value={shown.anyTime ? 'any' : 'hours'}
+        onChange={(next) => {
+          if ((next === 'any') === shown.anyTime) return;
+          // Hours turned on for the first time start with the quiet of the night (the box's default); ones chosen
+          // before come back.
+          save({ ...shown, anyTime: next === 'any' });
+        }}
+        options={[
+          { value: 'any', label: updateWords.windowAnyTime },
+          { value: 'hours', label: updateWords.windowHours },
+        ]}
       />
     </div>
   );
