@@ -20,6 +20,11 @@ picture of him in the apps is made from this folder. Decisions: `docs/decisions/
   `manifest.json` says where each goes), and four of him at work on his burrow for the installer and the box's claim
   screen (`spade`, `digging`, `dug`, `presenting`). His feet rest on one line 3% above the bottom in every picture, and no ground
   is painted: the apps draw it.
+- `approved/daily/`: Dusty's day off, the empty Inbox's paintings, the same canvas and line as the figures: one a day,
+  twenty for any day (`fishing`, `juggling`, `banjo`, `kite`, `campfire`, `telescope`, `easel`, `knitting`,
+  `skateboard`, `carrot`, `baking`, `yoga`, `dancing`, `deckchair`, `bubbles`, `plane`, `unicycle`, `birdhouse`,
+  `birdie`, `hoop`) and four for their season (`snowman`, `sandcastle`, `leaves`, `pumpkin`). Their props stand on
+  the same line and are cut out with him.
 - `prompts/`: the briefs that made the approved pictures.
 - `manifest.json`: every approved picture, what it was made from and what it is for.
 
@@ -39,7 +44,10 @@ exports together. Never edit an export by hand.
 - **A new figure** (Dusty standing somewhere new, such as an empty page) is an edit of `approved/figures/day.webp`: the
   same canvas, scale and line of his feet, a clean cut-out with no ground or shadow; only the pose, the face, a prop
   and the lamp change. Judge it at the size the app shows it (230 px tall for the new chat, 140–180 px for an empty page,
-  about 300 px on the installer's dark screen) on a light and a dark page.
+  about 300 px on the installer's dark screen, 240–280 px for a daily painting) on a light and a dark page.
+- **A new daily painting** is a figure too, made with `prompts/daily.md`'s shared brief: something fun and a little
+  funny, its props inside the canvas with 24 px to spare. The app also needs its name and its caption in English and
+  Dutch (`packages/avatars/README.md`).
 
 ## How to make a picture
 

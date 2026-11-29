@@ -424,6 +424,318 @@
       "prompt": "prompts/installer.md",
       "made": "Codex image_gen, GPT-6.2 Sol",
       "approved": "2026-11-29, John"
+    },
+    {
+      "file": "approved/daily/fishing.webp",
+      "use": "daily painting, the empty Inbox: Dusty's day off",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/figures/day.webp",
+      "feet": "one line 3% above the bottom edge, as in every figure; props on the floor stand on it too",
+      "prompt": "prompts/daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-11-29, chosen in the build John asked for (“Let's do this”); John sees them on the sheet"
+    },
+    {
+      "file": "approved/daily/juggling.webp",
+      "use": "daily painting, the empty Inbox: Dusty's day off",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/figures/day.webp",
+      "feet": "one line 3% above the bottom edge, as in every figure; props on the floor stand on it too",
+      "prompt": "prompts/daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-11-29, chosen in the build John asked for (“Let's do this”); John sees them on the sheet"
+    },
+    {
+      "file": "approved/daily/banjo.webp",
+      "use": "daily painting, the empty Inbox: Dusty's day off",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/figures/day.webp",
+      "feet": "one line 3% above the bottom edge, as in every figure; props on the floor stand on it too",
+      "prompt": "prompts/daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-11-29, chosen in the build John asked for (“Let's do this”); John sees them on the sheet"
+    },
+    {
+      "file": "approved/daily/kite.webp",
+      "use": "daily painting, the empty Inbox: Dusty's day off",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/figures/day.webp",
+      "feet": "one line 3% above the bottom edge, as in every figure; props on the floor stand on it too",
+      "prompt": "prompts/daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-11-29, chosen in the build John asked for (“Let's do this”); John sees them on the sheet"
+    },
+    {
+      "file": "approved/daily/campfire.webp",
+      "use": "daily painting, the empty Inbox: Dusty's day off",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/figures/day.webp",
+      "feet": "one line 3% above the bottom edge, as in every figure; props on the floor stand on it too",
+      "prompt": "prompts/daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-11-29, chosen in the build John asked for (“Let's do this”); John sees them on the sheet"
+    },
+    {
+      "file": "approved/daily/telescope.webp",
+      "use": "daily painting, the empty Inbox: Dusty's day off",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/figures/day.webp",
+      "feet": "one line 3% above the bottom edge, as in every figure; props on the floor stand on it too",
+      "prompt": "prompts/daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-11-29, chosen in the build John asked for (“Let's do this”); John sees them on the sheet"
+    },
+    {
+      "file": "approved/daily/easel.webp",
+      "use": "daily painting, the empty Inbox: Dusty's day off",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/figures/day.webp",
+      "feet": "one line 3% above the bottom edge, as in every figure; props on the floor stand on it too",
+      "prompt": "prompts/daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-11-29, chosen in the build John asked for (“Let's do this”); John sees them on the sheet"
+    },
+    {
+      "file": "approved/daily/knitting.webp",
+      "use": "daily painting, the empty Inbox: Dusty's day off",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/figures/day.webp",
+      "feet": "one line 3% above the bottom edge, as in every figure; props on the floor stand on it too",
+      "prompt": "prompts/daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-11-29, chosen in the build John asked for (“Let's do this”); John sees them on the sheet"
+    },
+    {
+      "file": "approved/daily/skateboard.webp",
+      "use": "daily painting, the empty Inbox: Dusty's day off",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/figures/day.webp",
+      "feet": "one line 3% above the bottom edge, as in every figure; props on the floor stand on it too",
+      "prompt": "prompts/daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-11-29, chosen in the build John asked for (“Let's do this”); John sees them on the sheet"
+    },
+    {
+      "file": "approved/daily/carrot.webp",
+      "use": "daily painting, the empty Inbox: Dusty's day off",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/figures/day.webp",
+      "feet": "one line 3% above the bottom edge, as in every figure; props on the floor stand on it too",
+      "prompt": "prompts/daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-11-29, chosen in the build John asked for (“Let's do this”); John sees them on the sheet"
+    },
+    {
+      "file": "approved/daily/baking.webp",
+      "use": "daily painting, the empty Inbox: Dusty's day off",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/figures/day.webp",
+      "feet": "one line 3% above the bottom edge, as in every figure; props on the floor stand on it too",
+      "prompt": "prompts/daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-11-29, chosen in the build John asked for (“Let's do this”); John sees them on the sheet"
+    },
+    {
+      "file": "approved/daily/yoga.webp",
+      "use": "daily painting, the empty Inbox: Dusty's day off",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/figures/day.webp",
+      "feet": "one line 3% above the bottom edge, as in every figure; props on the floor stand on it too",
+      "prompt": "prompts/daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-11-29, chosen in the build John asked for (“Let's do this”); John sees them on the sheet"
+    },
+    {
+      "file": "approved/daily/dancing.webp",
+      "use": "daily painting, the empty Inbox: Dusty's day off",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/figures/day.webp",
+      "feet": "one line 3% above the bottom edge, as in every figure; props on the floor stand on it too",
+      "prompt": "prompts/daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-11-29, chosen in the build John asked for (“Let's do this”); John sees them on the sheet"
+    },
+    {
+      "file": "approved/daily/deckchair.webp",
+      "use": "daily painting, the empty Inbox: Dusty's day off",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/figures/day.webp",
+      "feet": "one line 3% above the bottom edge, as in every figure; props on the floor stand on it too",
+      "prompt": "prompts/daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-11-29, chosen in the build John asked for (“Let's do this”); John sees them on the sheet"
+    },
+    {
+      "file": "approved/daily/bubbles.webp",
+      "use": "daily painting, the empty Inbox: Dusty's day off",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/figures/day.webp",
+      "feet": "one line 3% above the bottom edge, as in every figure; props on the floor stand on it too",
+      "prompt": "prompts/daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-11-29, chosen in the build John asked for (“Let's do this”); John sees them on the sheet"
+    },
+    {
+      "file": "approved/daily/plane.webp",
+      "use": "daily painting, the empty Inbox: Dusty's day off",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/figures/day.webp",
+      "feet": "one line 3% above the bottom edge, as in every figure; props on the floor stand on it too",
+      "prompt": "prompts/daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-11-29, chosen in the build John asked for (“Let's do this”); John sees them on the sheet"
+    },
+    {
+      "file": "approved/daily/unicycle.webp",
+      "use": "daily painting, the empty Inbox: Dusty's day off",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/figures/day.webp",
+      "feet": "one line 3% above the bottom edge, as in every figure; props on the floor stand on it too",
+      "prompt": "prompts/daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-11-29, chosen in the build John asked for (“Let's do this”); John sees them on the sheet"
+    },
+    {
+      "file": "approved/daily/birdhouse.webp",
+      "use": "daily painting, the empty Inbox: Dusty's day off",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/figures/day.webp",
+      "feet": "one line 3% above the bottom edge, as in every figure; props on the floor stand on it too",
+      "prompt": "prompts/daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-11-29, chosen in the build John asked for (“Let's do this”); John sees them on the sheet"
+    },
+    {
+      "file": "approved/daily/birdie.webp",
+      "use": "daily painting, the empty Inbox: Dusty's day off",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/figures/day.webp",
+      "feet": "one line 3% above the bottom edge, as in every figure; props on the floor stand on it too",
+      "prompt": "prompts/daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-11-29, chosen in the build John asked for (“Let's do this”); John sees them on the sheet"
+    },
+    {
+      "file": "approved/daily/hoop.webp",
+      "use": "daily painting, the empty Inbox: Dusty's day off",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/figures/day.webp",
+      "feet": "one line 3% above the bottom edge, as in every figure; props on the floor stand on it too",
+      "prompt": "prompts/daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-11-29, chosen in the build John asked for (“Let's do this”); John sees them on the sheet"
+    },
+    {
+      "file": "approved/daily/snowman.webp",
+      "use": "daily painting, the empty Inbox: Dusty's day off, only in December to February",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/figures/day.webp",
+      "feet": "one line 3% above the bottom edge, as in every figure; props on the floor stand on it too",
+      "prompt": "prompts/daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-11-29, chosen in the build John asked for (“Let's do this”); John sees them on the sheet"
+    },
+    {
+      "file": "approved/daily/sandcastle.webp",
+      "use": "daily painting, the empty Inbox: Dusty's day off, only in June to August",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/figures/day.webp",
+      "feet": "one line 3% above the bottom edge, as in every figure; props on the floor stand on it too",
+      "prompt": "prompts/daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-11-29, chosen in the build John asked for (“Let's do this”); John sees them on the sheet"
+    },
+    {
+      "file": "approved/daily/leaves.webp",
+      "use": "daily painting, the empty Inbox: Dusty's day off, only in September to November",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/figures/day.webp",
+      "feet": "one line 3% above the bottom edge, as in every figure; props on the floor stand on it too",
+      "prompt": "prompts/daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-11-29, chosen in the build John asked for (“Let's do this”); John sees them on the sheet"
+    },
+    {
+      "file": "approved/daily/pumpkin.webp",
+      "use": "daily painting, the empty Inbox: Dusty's day off, only in October",
+      "size": [
+        1024,
+        1536
+      ],
+      "madeFrom": "approved/figures/day.webp",
+      "feet": "one line 3% above the bottom edge, as in every figure; props on the floor stand on it too",
+      "prompt": "prompts/daily.md",
+      "made": "Codex image_gen, GPT-6.2 Sol",
+      "approved": "2026-11-29, chosen in the build John asked for (“Let's do this”); John sees them on the sheet"
     }
   ]
 }

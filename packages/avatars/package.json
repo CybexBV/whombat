@@ -12,6 +12,8 @@
     "./card-urls": "./src/cardUrls.ts",
     "./figures": "./src/figures.ts",
     "./figure-urls": "./src/figureUrls.ts",
+    "./daily": "./src/daily.ts",
+    "./daily-urls": "./src/dailyUrls.ts",
     "./art/*": "./art/*"
   },
   "scripts": {
