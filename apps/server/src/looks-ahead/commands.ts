@@ -46,6 +46,7 @@ import {
 import { and, desc, eq, gt, gte, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { settleResolvedThreads } from '../chats/settle';
+import { FINDING_SETTLE_AFTER_MS } from '../chats/thread-state';
 import { applyContext } from '../commit/pipeline';
 import type { ApplyContext } from '../commit/types';
 import { defineCommand } from '../commit/types';
@@ -96,7 +97,7 @@ export const CHECKING_MAX_MS = 2 * 3600_000;
  * A finding's thread settles this long after its event ended (for a mail finding: after the day it is due, or 48 h after
  * posting when it has no date).
  */
-export const SETTLE_AFTER_MS = 2 * 3600_000;
+export const SETTLE_AFTER_MS = FINDING_SETTLE_AFTER_MS;
 /** Mail findings without a date settle this long after posting when the person didn't reply. */
 export const MAIL_SETTLE_AFTER_MS = 48 * 3600_000;
 /** Checks are kept this long after their event, for the week's count and so a version isn't checked twice. */
