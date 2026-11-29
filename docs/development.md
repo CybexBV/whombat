@@ -20,8 +20,8 @@ What isn't here: Whombat's cloud services (control, the relay, the update servic
 operator panel. The product spec and design references (`docs/design-handoff/`) and the decisions behind the code
 (`DECISIONS.md`, `docs/decisions/`) are.
 
-You can read it, build it, run its tests, and run a **community box** from it: the same runtime, without a licence
-check, relay or control, that you claim and use in a browser on your own machine.
+You can read it, build it, run its tests, and run a **community box** from it: the same runtime, without the relay or
+control, that you claim and use in a browser on your own machine.
 
 ## Run a community box from source
 

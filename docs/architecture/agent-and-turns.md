@@ -133,7 +133,7 @@ Automations. Code finds it by kind
   a week old. A schedule made in a reply turn puts its card on the reply, or posts it alone when the turn ends without
   one (never on the note saying it failed); the runtime's sweep posts a card a stopped or failed turn left waiting,
   however long ago, while its schedule runs
-  ([dusty-replies.md](docs/decisions/dusty-replies.md)).
+  ([dusty-replies.md](../decisions/dusty-replies.md)).
   The runner logs each answer's shape, never its words (`reply.shape`); `apps/server/scripts/reply-shape.sql` gives
   a box's numbers per day. A direct Chat request ending without an answer after its
   work (a schedule it made counts as one) gets one same-session recovery with tools blocked and a 45-second deadline. Missing answers and failed final

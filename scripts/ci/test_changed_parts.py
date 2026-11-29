@@ -31,6 +31,12 @@ class ChangedParts(unittest.TestCase):
         self.assertEqual(needed('apps/server/src/hosts/follow.ts'), ['check', 'hosts_real', 'server_int'])
         self.assertNotIn('hosts_real', needed('apps/server/src/managed/a.ts'))
 
+    def test_the_shared_hosts_contracts_and_client_code_run_the_real_hub_suites(self):
+        self.assertIn('hosts_real', needed('packages/core/src/domain/hosts-fields.ts'))
+        self.assertIn('hosts_real', needed('packages/core/src/domain/hosts.ts'))
+        self.assertIn('hosts_real', needed('packages/client/src/hosts/apply.ts'))
+        self.assertNotIn('hosts_real', needed('packages/core/src/domain/chat.ts'))
+
     def test_whombats_own_files_run_the_check_and_the_contracts_only_for_contracts(self):
         self.assertEqual(needed('apps/server/src/a.ts', 'docs/decisions/x.md'), ['check', 'server_int'])
         self.assertEqual(needed('packages/core/src/a.ts'), ['check', 'contracts', 'server_int'])

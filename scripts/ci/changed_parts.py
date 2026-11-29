@@ -35,8 +35,9 @@ WORDS = re.compile(r'^(docs/.+\.md|[^/]+\.md|LICENSE)$')
 NOT_WORDS = ('docs/changelog.md',)
 # Folders the server's Postgres tests never import: the apps' clients and the visual tools.
 NOT_THE_SERVER = ('apps/web/', 'apps/mobile/', 'apps/widget/', 'tools/')
-# The server's side of the hosts service, which its suites against the real hub and simulator test.
-SERVER_HOSTS = 'apps/server/src/hosts/'
+# The server's side of the hosts service, which its suites against the real hub and simulator test, and the shared
+# hosts contracts and client code it is built from.
+SERVER_HOSTS = ('apps/server/src/hosts/', 'packages/core/src/domain/hosts', 'packages/client/src/hosts/')
 # Our Hermes plugin, and the pin of the Hermes it is tested on.
 HERMES = ('packages/hermes-whombat/', 'packages/agent-runtime/src/hermes/pin.ts')
 
@@ -61,7 +62,7 @@ def jobs_for(paths):
         # The hub and the simulator these suites build, or the server code they test; the hub's own web UI (hosts/web)
         # isn't in the headless hub.
         'hosts_real': any(
-            p.startswith(('hosts/', SERVER_HOSTS)) and not p.startswith('hosts/web/') for p in code
+            p.startswith(('hosts/', *SERVER_HOSTS)) and not p.startswith('hosts/web/') for p in code
         ),
         'hermes': any(p.startswith(HERMES) for p in paths),
         'contracts': any(p.startswith(contracts) for p in paths),
