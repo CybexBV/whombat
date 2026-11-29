@@ -171,8 +171,11 @@ describe('new letters asked for at the box', () => {
     const phone = await m.client();
     expect(codeOf(await phone.request('enroll.claim.local.start', {}))).toBe('claim_backoff');
     const before = letters();
+    // The clock is real, so the window's end lies between the reads before and after opening it.
+    const opened = now().getTime();
     const until = await trust().openClaimWindow();
-    expect(until?.getTime()).toBe(now().getTime() + CLAIM_WINDOW_S * 1000);
+    expect(until?.getTime()).toBeGreaterThanOrEqual(opened + CLAIM_WINDOW_S * 1000);
+    expect(until?.getTime()).toBeLessThanOrEqual(now().getTime() + CLAIM_WINDOW_S * 1000);
     const shown = trust().ceremony.consoleState();
     expect(shown).toMatchObject({ state: 'claimable', lettersUntil: until?.toISOString(), newLetters: true });
     expect(shown?.code).not.toBe(before);
