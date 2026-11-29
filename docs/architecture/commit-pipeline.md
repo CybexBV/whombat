@@ -45,11 +45,14 @@ sweep or a key rotation: those go through `dbWrite` (`db/writes.ts`), which wait
 as in flight in the same synchronous step it finds the barrier open, and runs at once when it is inside a write that is
 still in flight (work a write started that outlives it waits like any other). The claim's counts of wrong tries and
 begun claims, and the box's state row made on its first start, go through `dbWriteNow`: counted, never waiting, because
-a verdict never waits for the database and those rows touch no files. A helper that writes takes a transaction (`Tx`),
-not something that may be the pool. Only transactions declared read-only to Postgres call the pool directly;
-`db/writes-outside.test.ts` refuses any other direct `insert`, `update`, `delete`, `transaction` or raw SQL that isn't a
-plain read, any write through a helper's parameter that may be the pool, and any `dbWriteNow` it doesn't list
-([tidy-writes.md](../decisions/tidy-writes.md)).
+a verdict never waits for the database and those rows touch no files. A claim's begin never waits for the write of
+the wrong tries kept in memory either: it counts them from memory while that write runs. A session's handshake doesn't
+wait for the row that says when its device was last seen: that write runs behind it, so a hold never makes an app time
+out. A helper that writes takes a transaction (`Tx`), not something that may be the pool. Only transactions declared
+read-only to Postgres call the pool directly; `db/writes-outside.test.ts` refuses any other direct `insert`, `update`,
+`delete`, `transaction` or raw SQL that isn't a plain read (type arguments or not), the raw postgres.js client's
+queries, transactions, `unsafe` and `reserve` that may write outside its short list, any write through a helper's
+parameter that may be the pool, and any `dbWriteNow` it doesn't list ([tidy-writes.md](../decisions/tidy-writes.md)).
 
 A required external continuation marks the accepted receipt’s result as pending. A process that dies while it is
 pending leaves an uncertain outcome, never a success or a replay of the action. Ordinary completed commits whose

@@ -511,6 +511,9 @@ export class ManagedRuntime {
     this.services.push.control = null;
     this.controlPush.close();
     await this.sessions.closeAll('shutdown');
+    // The last-seen rows still being kept go out before the pool closes; not while a backup holds writes, which would
+    // hold the shutdown for as long as its lease.
+    if (!this.services.maintenance.writesHeld) await this.trust.seenWritten();
     this.sessions.close();
     this.events.close();
   }

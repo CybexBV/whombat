@@ -367,7 +367,6 @@ describe('what Done recently shows (home-redesign.md HR-02, HR-05, HR-06, HR-08)
 
   it('a save within 2 minutes of the last one merges into it; later, or after an Undo, it is new', async () => {
     const start = new Date('2026-10-18T07:53:00Z');
-    const writer = { tx: t.services.db, services: t.services };
     const merge = (fields: string[]): ChangeMerge => ({
       key: 'test.settings:pve-hr06:',
       fields,
@@ -385,7 +384,9 @@ describe('what Done recently shows (home-redesign.md HR-02, HR-05, HR-06, HR-08)
         undo: { kind: 'test.settings', payload: { [field]: old } },
         at: new Date(start.getTime() + at),
       };
-      return recordOrMergeChange(writer, input, merge([field]));
+      return t.services.db.transaction((tx) =>
+        recordOrMergeChange({ tx, services: t.services }, input, merge([field])),
+      );
     };
     const first = await save(0, 'name', 'pve-01');
     expect(await save(60_000, 'notes', '')).toEqual({ changeId: first.changeId, merged: true });
@@ -595,19 +596,23 @@ describe('report_done: what the assistant finished, for the desk’s Done today 
       startedAt: now,
       stateAt: now,
     });
-    const writer = { tx: t.services.db, services: t.services };
     const made = (title: string, threadRootId: string) =>
-      recordChange(writer, {
-        burrowId: t.burrowId,
-        actorId: mine.agentId,
-        agentId: mine.agentId,
-        personId: IDS.mara,
-        kind: 'agent.report',
-        title,
-        undo: { kind: 'agent.report', payload: { how: 'put it back' } },
-        conversationId: mine.dmId,
-        threadRootId,
-      });
+      t.services.db.transaction((tx) =>
+        recordChange(
+          { tx, services: t.services },
+          {
+            burrowId: t.burrowId,
+            actorId: mine.agentId,
+            agentId: mine.agentId,
+            personId: IDS.mara,
+            kind: 'agent.report',
+            title,
+            undo: { kind: 'agent.report', payload: { how: 'put it back' } },
+            conversationId: mine.dmId,
+            threadRootId,
+          },
+        ),
+      );
     const off = await made('Turned off Hallway light', light);
     await made('Removed 3 old entities', tidy);
     await made('Renamed 2 rooms', tidy);

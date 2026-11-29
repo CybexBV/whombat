@@ -468,7 +468,7 @@ describe('a database that stalls or fails', () => {
       await lock;
     }
     // Counted once the database takes it.
-    await trust().claimBackoff(now());
+    await trust().keepUncounted(now());
     expect(await failures()).toBe(1);
     phone.close();
   });
@@ -498,7 +498,7 @@ describe('a database that stalls or fails', () => {
       gate.resume('backup-claim');
     }
     // Nothing waited to be written after the hold, so the try isn't counted a second time.
-    await trust().claimBackoff(now());
+    await trust().keepUncounted(now());
     expect(await failures()).toBe(1);
     phone.close();
   });
@@ -541,7 +541,7 @@ describe('a database that stalls or fails', () => {
     await kept;
     expect(await failures()).toBe(1);
     // The tries kept in memory are written: this one isn't among them any more.
-    await trust().claimBackoff(now());
+    await trust().keepUncounted(now());
     expect(await failures()).toBe(1);
     phone.close();
   });
@@ -576,7 +576,7 @@ describe('a database that stalls or fails', () => {
       await held;
     });
     await locked;
-    const writing = trust().claimBackoff(now());
+    const writing = trust().keepUncounted(now());
     const counting = trust() as unknown as {
       recordClaimFailure(peerId: string, method: 'code', at: Date): Promise<void>;
     };
@@ -591,8 +591,53 @@ describe('a database that stalls or fails', () => {
     await writing;
     expect(await failures()).toBe(1);
     // The second try stayed in memory and is written next.
-    await trust().claimBackoff(now());
+    await trust().keepUncounted(now());
     expect(await failures()).toBe(2);
+    phone.close();
+  });
+
+  it('never holds up a later begin on a wrong try whose write stays pending, and writes that try once', async () => {
+    const phone = await m.client();
+    // Three earlier wrong tries: the next one is the first that gives a wait.
+    await db()
+      .insert(applianceClaimFailures)
+      .values([1, 2, 3].map(() => ({ method: 'code', peerId: testIdentity().peerId, at: now() })));
+    const begun = await pakeLocalClaim(phone, ctx(wrongLetters()), undefined, { stop: 'begin' });
+    const pool = db();
+    let fail = (_: Error) => {};
+    const stuck = new Promise<never>((_, reject) => {
+      fail = reject;
+    });
+    // The wrong try's write hangs on its connection: it neither commits nor fails.
+    const slow = vi
+      .spyOn(pool, 'transaction')
+      .mockImplementationOnce((() => stuck) as typeof pool.transaction);
+    trust().verdictWaitMs = 400;
+    try {
+      const answer = await phone.request('enroll.claim.local.prove', {
+        claimId: claimIdOf(begun),
+        confirm: begun.tags?.client,
+      });
+      expect(codeOf(answer)).toBe('claim_invalid');
+    } finally {
+      trust().verdictWaitMs = VERDICT_WAIT_MS;
+      slow.mockRestore();
+    }
+    // A later begin is answered at once, and the pending try counts toward its wait.
+    const again = await pakeLocalClaim(phone, ctx(wrongLetters()), undefined, { stop: 'begin' });
+    expect(codeOf(again.start)).toBe('claim_backoff');
+    expect(await trust().claimBackoff(now())).not.toBeNull();
+    // Writing the tries kept in memory doesn't wait for it, and doesn't write it while its own write may still be kept.
+    await trust().keepUncounted(now());
+    expect(await failures()).toBe(3);
+    // Its write fails in the end: it is written once, by the next write of the tries in memory.
+    fail(new Error('connection lost'));
+    const kept = (trust() as unknown as { uncounted: { late?: Promise<void> }[] }).uncounted;
+    await Promise.all(kept.map((f) => f.late));
+    await trust().keepUncounted(now());
+    expect(await failures()).toBe(4);
+    await trust().keepUncounted(now());
+    expect(await failures()).toBe(4);
     phone.close();
   });
 
@@ -613,7 +658,7 @@ describe('a database that stalls or fails', () => {
     } finally {
       await db().execute(sql`alter table appliance_claim_failures_away rename to appliance_claim_failures`);
     }
-    await trust().claimBackoff(now());
+    await trust().keepUncounted(now());
     expect(await failures()).toBe(1);
     phone.close();
   });
