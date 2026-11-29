@@ -8,6 +8,7 @@ import { dispatches, events, messages, principals, runs } from '../db/schema/ind
 import { callTool } from '../mcp/server';
 import { loadMessage } from '../read/messages';
 import { runInDispatchScope } from '../runtime/dispatch-scope';
+import { dispatchReplyLanguage } from '../runtime/reply-language';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { accountOf, agentTokenFor } from '../test/tokens';
@@ -412,5 +413,32 @@ describe('what a reply reads in its commit', () => {
     expect(
       seen.filter((q) => q.includes('from "conversations" where "conversations"."id" = $1')),
     ).toHaveLength(1);
+  });
+});
+
+describe('the language of a turn at the top of the person’s Chat (dusty-replies.md)', () => {
+  it('reads no other thread, and “More detail” follows the reply it opens', async () => {
+    const say = async (authorId: string, text: string) => {
+      const res = await t.commit(authorId, sendMessage, { conversationId: IDS.dmDusty, text });
+      if (res.status !== 'ok') throw new Error(res.status);
+      return res.result.id;
+    };
+    // Other threads in English, each started by Mara at the top.
+    await say(IDS.mara, 'Can you check the backups on the NAS?');
+    await say(IDS.mara, 'Why is the web server slow today?');
+    const card = await say(IDS.dusty, 'Kan ik de oude logbestanden opruimen?');
+    const turn = (trigger: 'approval_granted' | 'expand') => ({
+      burrowId: t.burrowId,
+      onBehalfOfAccountId: null,
+      trigger,
+      messageId: card,
+      conversationId: IDS.dmDusty,
+      threadRootId: null,
+    });
+    // A yes on a card at the top: the setting, not the English of unrelated threads.
+    expect(await dispatchReplyLanguage(t.services.db, turn('approval_granted'), 'nl', IDS.mara)).toBe('nl');
+    expect(await dispatchReplyLanguage(t.services.db, turn('approval_granted'), 'en', IDS.mara)).toBe('en');
+    // More detail: the language of the reply it opens, whatever the setting.
+    expect(await dispatchReplyLanguage(t.services.db, turn('expand'), 'en', IDS.mara)).toBe('nl');
   });
 });

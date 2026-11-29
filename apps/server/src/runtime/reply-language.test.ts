@@ -33,23 +33,48 @@ describe('the language a turn answers in', () => {
     ).toBe('nl');
   });
 
-  it('reads their earlier messages after a tap on “More detail” or a card', () => {
+  it('reads their earlier messages after a yes or no on a card', () => {
     const earlier = [said('Waarom draait de back-up niet meer?')];
-    for (const trigger of ['expand', 'approval_granted'] as const)
+    for (const trigger of ['approval_granted', 'approval_declined'] as const)
       expect(
         turnReplyLanguage({
           trigger,
           personId: person,
-          message: said('Short reply.', dusty),
+          message: said('Shall I push the branch?', dusty),
           earlier,
           setting: 'en',
         }),
       ).toBe('nl');
   });
 
+  it('goes on in the language of the reply “More detail” opens, else the setting', () => {
+    const earlier = [said('Can you check the backups on the NAS?')];
+    const expand = (text: string) =>
+      turnReplyLanguage({
+        trigger: 'expand',
+        personId: person,
+        message: said(text, dusty),
+        earlier,
+        setting: 'en',
+      });
+    expect(expand('De back-up van de NAS is weer gelukt.')).toBe('nl');
+    expect(expand('Done.')).toBe('en');
+  });
+
   it('keeps the setting on turns the agent starts itself, and on words Whombat put under their name', () => {
     const earlier = [said('Can you check the backups on the NAS?')];
-    for (const trigger of ['schedule', 'ahead', 'look', 't3_thread', 'automation', 'undo_requested'] as const)
+    for (const trigger of [
+      'schedule',
+      'ahead',
+      'look',
+      't3_thread',
+      'automation',
+      'undo_requested',
+      'council',
+      'delegation',
+      'task_finished',
+      'notify',
+    ] as const)
       expect(
         turnReplyLanguage({
           trigger,
