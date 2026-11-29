@@ -33,6 +33,8 @@ export interface FeatureRequestCardContainerProps {
   anchorId?: string;
   expanded: boolean;
   onToggle: () => void;
+  /** The viewer is a member: only the owner answers a request. */
+  member?: boolean;
 }
 
 /**
@@ -58,6 +60,7 @@ function FeatureRequestLive({
   anchorId,
   expanded,
   onToggle,
+  member = false,
 }: FeatureRequestCardContainerProps & { request: FeatureRequestView }) {
   const qc = useQueryClient();
   const toast = useToast();
@@ -110,7 +113,7 @@ function FeatureRequestLive({
       decider={decider}
       busy={busy}
       problem={problem}
-      onDecide={onDecide}
+      {...(member ? {} : { onDecide })}
     />
   );
   if (request.state === 'waiting') return full;

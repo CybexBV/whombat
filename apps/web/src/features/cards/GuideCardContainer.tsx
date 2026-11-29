@@ -16,6 +16,8 @@ export interface GuideCardContainerProps {
   onNavigate?: NavigateHandler;
   /** After the answer went through (the next step is posted in the card's thread). */
   onActed?: () => void;
+  /** The viewer is a member: the guide is the owner's to answer, so nothing on it acts. */
+  member?: boolean;
 }
 
 /**
@@ -30,6 +32,7 @@ export function GuideCardContainer({
   messageId,
   onNavigate,
   onActed,
+  member = false,
 }: GuideCardContainerProps) {
   const toast = useToast();
   const act = useGuideAct(burrow);
@@ -66,7 +69,7 @@ export function GuideCardContainer({
     <GuideCard
       burrow={burrow}
       card={card}
-      onAct={onAct}
+      {...(member ? {} : { onAct })}
       busy={act.isPending}
       formProblem={formProblem}
       onNavigate={onNavigate}

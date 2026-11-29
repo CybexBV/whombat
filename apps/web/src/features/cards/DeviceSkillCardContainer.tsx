@@ -11,7 +11,16 @@ const somethingWentWrong = () => liveT('services.failed');
  * The device skill card in a conversation (one-whombat-shell.md AP-1274): your choices kept here until **Switch on**
  * sends them (`deviceSkills.decide`, contracts CT-340); “Not now” declines (`deviceSkills.decline`).
  */
-export function DeviceSkillCardContainer({ burrow, card }: { burrow: string; card: DeviceSkillCardData }) {
+export function DeviceSkillCardContainer({
+  burrow,
+  card,
+  member = false,
+}: {
+  burrow: string;
+  card: DeviceSkillCardData;
+  /** The viewer is a member: what the device may do is the owner's to choose, so the card only shows it. */
+  member?: boolean;
+}) {
   const toast = useToast();
   const decide = useDecideDeviceSkill(burrow);
   const decline = useDeclineDeviceSkill(burrow);
@@ -23,6 +32,7 @@ export function DeviceSkillCardContainer({ burrow, card }: { burrow: string; car
       choices={choices}
       onChoice={(key, choice) => setChoices((c) => ({ ...c, [key]: choice }))}
       busy={busy}
+      member={member}
       onSwitchOn={() =>
         decide.mutate(
           { proposalId: card.proposalId, actions: choices, switchOn: true },

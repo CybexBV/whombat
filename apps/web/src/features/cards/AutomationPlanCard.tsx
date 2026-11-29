@@ -178,7 +178,8 @@ export function AutomationPlanCard({
         </Fold>
       )}
       <PlanPrompts prompts={plan.prompts} title={words.prompts} />
-      {waiting && (
+      {/* Without its handlers (a member's card) the plan only shows: the owner answers it. */}
+      {waiting && onAccept && (
         <div className={styles.actions}>
           <Button
             variant="primary"

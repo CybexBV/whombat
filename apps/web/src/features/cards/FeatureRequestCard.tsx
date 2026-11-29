@@ -207,7 +207,8 @@ export function FeatureRequestCard({
       {request.summary && <p className={styles.summary}>{request.summary}</p>}
       {request.valueWhy && <p className={styles.why}>{request.valueWhy}</p>}
       <CustomerReads request={request} />
-      {waiting && form === null && (
+      {/* Without onDecide (a member's card) the request only shows: the owner answers it. */}
+      {waiting && onDecide && form === null && (
         <div className={styles.actions}>
           {button('approve', words.approve, true)}
           {request.canBuild && button('build', words.build)}
@@ -236,7 +237,7 @@ export function FeatureRequestCard({
           {problem}
         </p>
       )}
-      {waiting && <p className={styles.hint}>{words.askAgent(request.agent)}</p>}
+      {waiting && onDecide && <p className={styles.hint}>{words.askAgent(request.agent)}</p>}
     </section>
   );
 }

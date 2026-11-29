@@ -270,6 +270,7 @@ function MessageCardBody({
         anchorId={anchorId}
         expanded={expanded}
         onToggle={toggle}
+        member={member}
       />
     );
   // A tracker's feature request: the card while it waits for the person, then a line that opens it.
@@ -285,6 +286,7 @@ function MessageCardBody({
         anchorId={anchorId}
         expanded={expanded}
         onToggle={toggle}
+        member={member}
       />
     );
   // A thing's plan (handle-it.md): the card while it waits, is taken or says what was done; a line once not needed.
@@ -330,6 +332,7 @@ function MessageCardBody({
             onNavigate={onNavigate}
             planHref={here({ plan: card.plan.id, step: undefined, thread: undefined })}
             linkHref={(link) => (link.type === 'approval' ? here({ approval: link.number }) : appPath(link))}
+            member={member}
           />
         );
       case 'research':
@@ -365,6 +368,7 @@ function MessageCardBody({
             messageId={messageId}
             onNavigate={onNavigate}
             onActed={onGuideActed}
+            member={member}
           />
         );
       case 'turn_failed':
@@ -390,7 +394,7 @@ function MessageCardBody({
         return <ScheduleCardContainer burrow={burrow} card={card} boot={boot} member={member} />;
       case 'device_skill':
         // A device Whombat learned, waiting for your choices and Switch on (one-whombat.md ONE-18; AP-1274).
-        return <DeviceSkillCardContainer burrow={burrow} card={card} />;
+        return <DeviceSkillCardContainer burrow={burrow} card={card} member={member} />;
       case 'task':
         // A server task Whombat follows (task-feedback.md AP-4300): live while it runs, what its line opens once ended.
         return <TaskCard burrow={burrow} card={card} onNavigate={onNavigate} />;
