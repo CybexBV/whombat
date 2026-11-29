@@ -12,6 +12,7 @@ import { and, asc, eq, isNotNull, lte, or } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { agentSchedules, type dispatches } from '../db/schema/index';
 import { enqueueInSession } from '../domain/dispatch';
+import { askedFrom } from '../domain/wake';
 import { isoOrNull } from '../lib/time';
 import { loadPrincipalRow } from '../read/principals';
 import type { Services } from '../services';
@@ -81,7 +82,10 @@ export class ScheduleTicker {
         row.when.kind === 'at' ? null : nextScheduleRun(row.when, now, { anchor: row.anchorAt });
       // Made in a run that is still live (it waits on a CI run, a build): the turn continues that run (RC-15).
       const runId = await liveRunOfSchedule(tx, row);
+      // A schedule made in a capped turn runs capped, for the same asker (such a turn isn't served `schedule`).
+      const asked = await askedFrom(tx, { dispatchId: row.createdByDispatchId });
       const queued = await enqueueInSession(session, {
+        ...asked,
         burrowId: row.burrowId,
         causedById: agent.id,
         conversationId: row.conversationId,

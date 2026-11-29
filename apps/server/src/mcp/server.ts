@@ -128,6 +128,7 @@ async function turnShape(
     teamWork,
     code: canCode || run,
     outside: outsidersTurn(dispatch),
+    ...(dispatch.capped ? { capped: true } : {}),
     ...(dispatch.trigger === 'ahead' ? { ahead: true } : {}),
     ...(dispatch.trigger === 'update_note' ? { updateNote: true } : {}),
     ...(dispatch.trigger === 'ahead' && (await aheadCheckOfTurn(services.db, dispatch))?.source === 'triage'
@@ -300,7 +301,8 @@ function turnFacts(services: Services, agentId: string, dispatchId: string | und
   // or a Looks ahead check's.
   const vault = once(async () => {
     const [shape, tools] = await Promise.all([turn(), vaultToolList(db, agentId, dispatchId)]);
-    return shape.outside || shape.ahead ? [] : tools;
+    // Nor a turn a member who may only ask started: the Vault is the owner's.
+    return shape.outside || shape.ahead || shape.capped ? [] : tools;
   });
   return {
     dispatch,
@@ -390,7 +392,11 @@ async function notServed(
   }
   return errorResult(
     'forbidden',
-    row && outsidersTurn(row) ? outsideToolText(name) : `${name} isn’t available in this turn.`,
+    row && outsidersTurn(row)
+      ? outsideToolText(name)
+      : shape.capped
+        ? cappedToolText(name)
+        : `${name} isn’t available in this turn.`,
   );
 }
 
@@ -406,6 +412,11 @@ function browserServed(
   if (!dispatch || dispatch.agentId !== agentId) return 'none';
   // Only a turn with commands: the agent's Chromium takes the screenshot.
   return agent && commandsTurn(agent, dispatch) ? 'preview' : 'none';
+}
+
+/** What a turn a member who may only ask started hears for a tool it isn't served. */
+export function cappedToolText(name: string): string {
+  return `${name} isn’t available in this turn: the person who asked may only ask. Look, read and answer them; a change goes to the owner as a card.`;
 }
 
 /** The answer to any other tool in an assessment turn. */

@@ -34,6 +34,7 @@ import type { ToolContext } from '../../mcp/tools';
 import { loadPrincipalRow, type PrincipalRow } from '../../read/principals';
 import { outsidersTurn } from '../../runtime/person';
 import type { Services } from '../../services';
+import { personsWord } from './agent';
 import type { QuietThing } from './commands';
 import { thingQuiet } from './store';
 import {
@@ -365,7 +366,7 @@ export async function quietUntilTool(
   const thing = await toolThing(ctx, input.thing);
   const acts = input.end === true || input.until !== undefined || input.minutes !== undefined;
   // Their own message started this turn: their words, or the go-ahead their press of the step posted.
-  if (acts && ctx.onBehalfOf.principalId !== person.id) throw forbidden(QUIET_ASK_FIRST_TEXT);
+  if (acts && !(await personsWord(ctx, person))) throw forbidden(QUIET_ASK_FIRST_TEXT);
   const answer = (kept: KeptQuiet | null): McpToolOutput<'quiet_until'> => ({
     status: 'ok',
     quiet: kept ? { words: kept.words, until: kept.until } : null,

@@ -9,6 +9,7 @@ import { eq } from 'drizzle-orm';
 import { connectionByHandle } from '../../connections/context';
 import type { ConnectionViewer } from '../../connections/store';
 import { burrows } from '../../db/schema/index';
+import { standingIn } from '../../domain/people-on-whombat';
 import { turnPerson } from '../../domain/turn-person';
 import type { DirectUndoCtx, DirectUndoResult, RecordedChange } from '../../home/registry';
 import { setServerWatchLimit } from '../../hosts/quiet';
@@ -22,6 +23,22 @@ import { setThingWatch, thingWatch } from './service';
 import type { WireWatch } from './wire';
 
 /** What the assistant hears when it switches a check without the person having said so in this turn. */
+/**
+ * Whether the turn's request is the person's own word, which changes what Whombat watches: their own message, or one
+ * of a member who may give the assistant work (their turn isn't capped), as the owner's would.
+ */
+export async function personsWord(
+  ctx: Pick<ToolContext, 'services' | 'burrowId' | 'dispatch' | 'onBehalfOf'>,
+  person: Pick<PrincipalRow, 'id'>,
+): Promise<boolean> {
+  const by = ctx.onBehalfOf.principalId;
+  if (!by) return false;
+  if (by === person.id) return true;
+  if (ctx.dispatch.capped || ctx.dispatch.askedById !== by) return false;
+  const standing = await standingIn(ctx.services.db, ctx.burrowId, by);
+  return standing?.role === 'member' && standing.access === 'work';
+}
+
 export const ASK_FIRST_TEXT =
   'Only the person switches off what Whombat watches. Ask them first, or offer it as your step; once they say so in this conversation, call watch_checks again.';
 
@@ -85,7 +102,7 @@ export async function watchChecksTool(
     ? { id: input.subject, name: (input.subjectName ?? input.subject).slice(0, 80) }
     : undefined;
   if (input.limit !== undefined) {
-    if (ctx.onBehalfOf.principalId !== person.id)
+    if (!(await personsWord(ctx, person)))
       throw forbidden(
         'Ask the person before changing a limit. Change it when they say so in this conversation.',
       );
@@ -103,7 +120,7 @@ export async function watchChecksTool(
   if (input.watched !== undefined) {
     if (!input.check) throw badRequest('Name the check to switch.');
     // Their own message started this turn: their words, or the go-ahead their press of the step posted.
-    if (ctx.onBehalfOf.principalId !== person.id) throw forbidden(ASK_FIRST_TEXT);
+    if (!(await personsWord(ctx, person))) throw forbidden(ASK_FIRST_TEXT);
     const watch = await setThingWatch(
       services,
       viewer,

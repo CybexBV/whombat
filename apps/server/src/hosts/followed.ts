@@ -32,7 +32,7 @@ import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Db } from '../db/client';
 import { dispatches, type FollowedTaskRow, followedTasks, messages } from '../db/schema/index';
 import { postMessage } from '../domain/messages';
-import { wakeQuietly } from '../domain/wake';
+import { askedFrom, wakeQuietly } from '../domain/wake';
 import { forbidden, notFound } from '../lib/errors';
 import { iso } from '../lib/time';
 import { loadConversationRow } from '../read/conversations';
@@ -186,6 +186,8 @@ async function wakeFor(ctx: ApplyContext, row: FollowedTaskRow, threadRootId: st
   const room = await loadConversationRow(ctx.tx, row.conversationId);
   if (!room || !readsRoom(room, personRow ?? null)) return null;
   const person = personRow?.accountId ?? null;
+  // A task a capped turn started (its approval, or the card it posted) wakes a capped turn, for the same asker.
+  const asked = await askedFrom(ctx.tx, { approvalId: row.approvalId, messageId: row.messageId });
   const queued = await ctx.tx
     .select({ id: dispatches.id })
     .from(dispatches)
@@ -197,6 +199,7 @@ async function wakeFor(ctx: ApplyContext, row: FollowedTaskRow, threadRootId: st
         eq(dispatches.trigger, 'task_finished'),
         threadRootId ? eq(dispatches.threadRootId, threadRootId) : isNull(dispatches.threadRootId),
         person ? eq(dispatches.onBehalfOfAccountId, person) : isNull(dispatches.onBehalfOfAccountId),
+        eq(dispatches.capped, asked.capped),
       ),
     )
     .orderBy(asc(dispatches.createdAt));
@@ -215,6 +218,7 @@ async function wakeFor(ctx: ApplyContext, row: FollowedTaskRow, threadRootId: st
     trigger: 'task_finished',
     coalesce: false,
     own: true,
+    asked,
   });
   return woken?.dispatchId ?? null;
 }

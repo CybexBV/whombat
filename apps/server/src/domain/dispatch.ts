@@ -13,8 +13,8 @@
  *
  * Each dispatch records the person it is for (`onBehalfOfAccountId`, CT-69): the person (one-person.md OP-01), or nobody for
  * an outsiders' turn (OP-17, `runtime/person.ts`). In a channel it also records who asked (`askedById`) and whether
- * that person may only ask (`capped`, members-channels.md MC-22, MC-23): a capped and an uncapped request never share a
- * turn, and what a capped turn queues (a follow-up, a run's turn) stays capped.
+ * that person may only ask (`capped`, members-channels.md): a capped and an uncapped request never share a turn, nor
+ * two people's, and what a capped turn queues (a follow-up, a run's turn) stays capped.
  * */
 import {
   conversationLabel,
@@ -252,8 +252,10 @@ async function queueIn(session: TxSession, args: EnqueueArgs): Promise<QueuedDis
               isNull(dispatches.requeuedFor),
               // Only the same person's requests share a turn, whatever the source (SUB-29).
               person ? eq(dispatches.onBehalfOfAccountId, person) : isNull(dispatches.onBehalfOfAccountId),
-              // A request whose changes all wait for the owner never joins one whose don't, nor the other way round.
+              // A request whose changes all wait for the owner never joins one whose don't, nor the other way round, and
+              // one person's request never rides in a turn somebody else asked for.
               eq(dispatches.capped, asked.capped),
+              asked.askedById ? eq(dispatches.askedById, asked.askedById) : isNull(dispatches.askedById),
               // A turn carries at most one plan step (WS-04): another step gets its own turn.
               step && step.agentId === req.agentId
                 ? or(isNull(dispatches.planStepId), eq(dispatches.planStepId, step.stepId))

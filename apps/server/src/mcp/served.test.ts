@@ -10,6 +10,9 @@ import {
 import { describe, expect, it } from 'vitest';
 import {
   AHEAD_TOOLS,
+  CAPPED_KEYED_TOOLS,
+  CAPPED_LOOK_TOOLS,
+  CAPPED_TOOLS,
   CODE_TOOLS,
   hiddenActionTypes,
   hiddenVariants,
@@ -575,6 +578,120 @@ describe('an outsiders’ turn (outsiders-turns.md OT-01…OT-03)', () => {
   });
 });
 
+describe('a turn a member who may only ask started (members-channels.md)', () => {
+  // Reviewed by hand: each tool here only looks, or its only effect is a keyed command whose key a capped turn holds at
+  // Ask me first at most. A tool added to `CAPPED_TOOLS` without being reviewed and added here fails this test.
+  const REVIEWED_LOOK = [
+    'read_conversation',
+    'search',
+    'read_attachment',
+    'list_files',
+    'canvas_read',
+    'plan_read',
+    'automation_read',
+    'council_read',
+    'delegate_read',
+    'mail_attachment',
+    'mail_attachment_open',
+    'mail_search',
+    'mail_read',
+    'calendar_events',
+    'files_search',
+    'files_read',
+    'files_download',
+    'sheets_read',
+    'contacts_search',
+    'settings_find',
+    'settings_read',
+    'tailnet_devices',
+    'weather_forecast',
+    'news_headlines',
+    'page_preview',
+    'connection_tools',
+    'device_probe',
+    'watch_status',
+    'watch_history',
+    'internet_exposure',
+    'what_changed',
+    'whats_protected',
+  ];
+  const REVIEWED_REPLY = ['reply_in_thread'];
+  const REVIEWED_KEYED = [
+    'request_approval',
+    'perform_action',
+    'connection_call',
+    'settings_change',
+    'mail_draft',
+    'mail_send',
+    'mail_organize',
+    'mail_trash',
+    'calendar_create_event',
+    'calendar_update_event',
+    'calendar_delete_event',
+    'files_create',
+    'files_organize',
+    'files_share',
+    'files_trash',
+    'docs_edit',
+    'sheets_write',
+  ];
+  const everything: ServedSelection = {
+    turn: { personal: true, answer: false, run: true, teamWork: true, capped: true },
+    usable: [...CONNECTOR_SERVICES],
+    browser: 'preview',
+    connections: true,
+    council: true,
+    customConnections: true,
+    teamReports: true,
+    aheadWatch: true,
+    unlandedFix: true,
+  };
+
+  it('holds only reviewed tools, and every looking one is read-only', () => {
+    expect([...CAPPED_TOOLS].sort()).toEqual([...REVIEWED_LOOK, ...REVIEWED_REPLY, ...REVIEWED_KEYED].sort());
+    for (const name of CAPPED_LOOK_TOOLS) expect(MCP_TOOLS[name].readOnly, name).toBe(true);
+    for (const name of CAPPED_KEYED_TOOLS) expect(MCP_TOOLS[name].readOnly, name).toBe(false);
+  });
+
+  it('is served nothing outside the list, whatever else is on', () => {
+    const names = servedToolNames(everything);
+    for (const name of names) expect(CAPPED_TOOLS, name).toContain(name);
+    for (const name of [
+      'schedule',
+      'council_start',
+      'delegate_offer',
+      'whombat_backup',
+      'connection_look',
+      'pin_widget',
+      'start_guide',
+      'automation_continue_run',
+      'draft_automation',
+      'watch_checks',
+      'quiet_until',
+      'thing_watch',
+      'connection_add',
+      'vault_ask',
+      'post_message',
+      'start_run',
+      'share_link',
+      'set_status',
+      'browser_preview',
+      'show_pages',
+    ] as const) {
+      expect(names, name).not.toContain(name);
+      expect(servesTool(name, everything), name).toBe(false);
+    }
+    expect(names).toEqual(expect.arrayContaining(['reply_in_thread', 'connection_call', 'mail_send']));
+  });
+
+  it('leaves an uncapped turn as it was', () => {
+    const uncapped = { ...everything, turn: { ...everything.turn, capped: false } };
+    expect(servedToolNames(uncapped)).toEqual(
+      expect.arrayContaining(['schedule', 'pin_widget', 'post_message']),
+    );
+  });
+});
+
 describe('whether a called tool is served', () => {
   /** Turn shapes and selections across every rule's inputs: each flag on and off, outsiders' turns among them. */
   function selections(): ServedSelection[] {
@@ -588,7 +705,7 @@ describe('whether a called tool is served', () => {
               for (const outside of flags)
                 for (const extra of [0, 1, 2])
                   out.push({
-                    turn: { personal, answer, run, teamWork, code, outside },
+                    turn: { personal, answer, run, teamWork, code, outside, capped: extra === 2 && !outside },
                     usable: extra === 1 ? ['mail', 'calendar', 'files'] : [],
                     browser: extra === 0 ? 'none' : 'preview',
                     connections: extra !== 0,

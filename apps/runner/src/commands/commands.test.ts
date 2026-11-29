@@ -16,7 +16,14 @@ import { FakeServer } from './fakes';
 import { AgentNet } from './net';
 import { type CommandsBox, CommandsPlace } from './place';
 import { hermesCommand } from './repeats';
-import { commandText, limiter, ONCE_GRACE_MS, TurnCommands, type TurnCommandsTurn } from './turn';
+import {
+  CAPPED_COMMAND_LINE,
+  commandText,
+  limiter,
+  ONCE_GRACE_MS,
+  TurnCommands,
+  type TurnCommandsTurn,
+} from './turn';
 import { bindArgs, commandArgs, etcFiles, holderArgs, IN, launcher } from './wrapper';
 
 let root: string;
@@ -248,6 +255,24 @@ describe('a turn’s commands: the guard, a person’s answer, the keys (AC-40�
     expect(server.authorized).toEqual([]);
     // The wall knows the turn's production server and its home networks.
     expect(policies.at(-1)).toMatchObject({ production: ['203.0.113.10'], homeNetworks: ['192.168.1.0/24'] });
+    await close();
+  });
+
+  it('runs nothing of its own in a turn a member who may only ask started, and holds no keys there', async () => {
+    const server = new FakeServer();
+    server.keys = { files: [], env: [{ name: 'DEPLOY_TOKEN', value: 'tok' }], mcpServers: [], entries: [] };
+    server.reply = { outcome: 'pending', approvalId: 'apr_x', message: 'Waiting', open: [] };
+    server.waits = [{ outcome: 'run', scope: 'once', message: '', open: [] }];
+    const { turn, close } = await opened(server, { capped: true });
+    const plain = await turn.decide(['bash', '-c', 'echo hi > notes.txt'], () => {}, gone);
+    expect(plain).toMatchObject({ outcome: 'refuse', line: CAPPED_COMMAND_LINE });
+    expect(server.authorized).toEqual([]);
+    // A command the guard knows still asks the owner, and runs after their yes, without the owner's keys.
+    const asked = await turn.decide(['bash', '-c', 'ssh deploy@web-1 ./ship'], () => {}, gone);
+    expect(server.authorized[0]).toMatchObject({ category: 'deploy_production', target: 'web-1' });
+    expect(asked).toMatchObject({ outcome: 'run' });
+    expect(asked.outcome === 'run' ? asked.env.DEPLOY_TOKEN : 'refused').toBeUndefined();
+    await turn.close();
     await close();
   });
 

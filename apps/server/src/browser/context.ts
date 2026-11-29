@@ -74,12 +74,13 @@ export async function browserContextFor(
 export async function turnLoginsFor(
   services: Services,
   agent: PrincipalRow,
-  dispatch: { burrowId: string; onBehalfOfAccountId: string | null },
+  dispatch: { burrowId: string; onBehalfOfAccountId: string | null; capped?: boolean | null },
   browser: DispatchBrowser | null,
   /** Who the turn is for, when the caller already read it (null: nobody, an outsiders' turn). */
   person?: PrincipalRow | null,
 ): Promise<DispatchLogin[]> {
-  if (!browser) return [];
+  // A turn a member who may only ask started signs in nowhere as the owner.
+  if (!browser || dispatch.capped) return [];
   if (!(person === undefined ? await dispatchPerson(services.db, dispatch) : person)) return [];
   return loginsOf(services.db, agent.id);
 }

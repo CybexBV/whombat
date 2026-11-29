@@ -5,7 +5,7 @@
  * agent chain stays the person's, and one an outsiders' turn starts stays apart (one-person.md OP-17). An approved
  * request (a deferred command, a pack tool call) runs in a scope for the person recorded on its approval (SUB-28).
  * Outside a scope an agent's act is the person's. A turn a member who may only ask started is capped
- * (members-channels.md MC-23): the scope carries it, so every key decision made inside asks the owner first.
+ * (members-channels.md): the scope carries it, so every key decision made inside asks the owner first.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { desc, eq } from 'drizzle-orm';
@@ -19,7 +19,7 @@ export interface DispatchScope {
   /** The person the dispatch is for (`dispatches.on_behalf_of_account_id`); null: an outsiders' turn. */
   onBehalfOfAccountId: string | null;
   /**
-   * Asked by a member who may only ask (`dispatches.capped`, members-channels.md MC-23): every key the agent holds at Go
+   * Asked by a member who may only ask (`dispatches.capped`, members-channels.md): every key the agent holds at Go
    * ahead counts as Ask me first while it acts here (`loadGrants`), and what it queues stays capped. Absent: false.
    */
   capped?: boolean;
@@ -85,7 +85,7 @@ export async function turnThread(
 }
 
 /**
- * The channel the agent's current turn works in, or null (members-channels.md MC-23): a card its turn asks for without
+ * The channel the agent's current turn works in, or null (members-channels.md): a card its turn asks for without
  * saying where goes into that channel's thread, where the member who asked sees it, not into the owner's Chat.
  */
 export async function turnChannel(tx: Pick<Db, 'select'>, agentId: string): Promise<string | null> {

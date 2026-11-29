@@ -240,7 +240,7 @@ function nameOf(ctx: Pick<DispatchContext, 'principals'>, id: string): string {
 
 /**
  * The room: a person's Chat with the agent by their name (chat-channel.md CHT-02), a channel as everyone on the Whombat
- * reads it (members-channels.md MC-10), any other by its label.
+ * reads it (members-channels.md), any other by its label.
  */
 function where(ctx: Pick<DispatchContext, 'conversation' | 'onBehalfOf'>): string {
   if (ctx.conversation.kind === 'channel')
@@ -505,9 +505,9 @@ export function languageLines(
 }
 
 /**
- * Who asked for a turn in a channel (members-channels.md MC-22, MC-23): a member by name, and when they may only ask,
- * that the turn may look at everything but every change it would make goes to the owner as a card first. The turn is
- * still the owner's: their accounts, memory and keys.
+ * Who asked for a turn in a channel (members-channels.md): a member by name, and when they may only ask, that the turn
+ * may look at everything but every change it would make goes to the owner as a card first, and that it changes no file
+ * and runs no command of its own. The turn is still the owner's: their accounts, memory and keys.
  */
 export function askedByLines(ctx: Pick<DispatchContext, 'askedBy' | 'onBehalfOf'>): string[] {
   const asked = ctx.askedBy;
@@ -522,7 +522,7 @@ export function askedByLines(ctx: Pick<DispatchContext, 'askedBy' | 'onBehalfOf'
         ];
   if (asked.capped)
     lines.push(
-      `${who} may only ask: look, read and search as usual, but every change you would make goes to ${owner} as a card to approve first. Nothing is saved to your memory or skills in this turn. Tell ${who} plainly when something waits for ${owner}.`,
+      `${who} may only ask: look, read and search with your tools as usual, but every change you would make goes to ${owner} as a card to approve first. In this turn you change no files, run only commands ${owner} approves, and save nothing to your memory or skills. Tell ${who} plainly when something waits for ${owner}.`,
     );
   else if (asked.access === 'work')
     lines.push(`${who} may give you work: do it for them as you would for ${owner}.`);

@@ -4,13 +4,92 @@
  */
 import { type DispatchTrigger, newId, quietTurn } from '@whombat/core';
 import { and, eq, inArray, isNull, notInArray } from 'drizzle-orm';
+import { isChannel } from '../chats/rooms';
 import { dispatchRuntimeFor } from '../chats/thread-runtime';
 import type { ApplyContext } from '../commit/types';
-import { approvals, dispatches } from '../db/schema/index';
-import { loadConversationRow } from '../read/conversations';
+import type { Db, Tx } from '../db/client';
+import { approvals, dispatches, messages, runs } from '../db/schema/index';
+import { type ConversationRow, loadConversationRow } from '../read/conversations';
 import { accountInBurrow, loadPrincipalRow } from '../read/principals';
 import { publishDispatch } from '../runtime/activity';
 import { askedOf } from './dispatch';
+import { standingCaps, standingIn, standingWakes } from './people-on-whombat';
+
+/** Who asked for a turn (`dispatches.asked_by_id`) and whether every change it makes waits for the owner. */
+export interface Asked {
+  askedById: string | null;
+  capped: boolean;
+}
+
+/** Nobody recorded as asking, nothing capped: the owner's own turns outside a channel. */
+export const NOT_ASKED: Asked = { askedById: null, capped: false };
+
+/**
+ * The one rule for whether a person's own act wakes the assistant, and as whose turn: posting, editing a message to
+ * name it, asking for more detail. Outside a channel as it always did (only the owner reaches those rooms). In a
+ * channel only the owner and a member who may ask or work wake it, the turn recorded as theirs and capped for one who
+ * may only ask. Null: it wakes nothing (a member who may only talk, someone no longer on the Whombat).
+ */
+export async function personWake(
+  tx: Db | Tx,
+  burrowId: string,
+  conversation: Pick<ConversationRow, 'kind'>,
+  personId: string,
+): Promise<Asked | null> {
+  if (!isChannel(conversation)) return NOT_ASKED;
+  const standing = await standingIn(tx, burrowId, personId);
+  if (!standingWakes(standing)) return null;
+  return { askedById: personId, capped: standingCaps(standing) };
+}
+
+/** Two askings together: capped when either is, asked by the capped one's asker first. */
+export function joinAsked(a: Asked, b: Asked): Asked {
+  const lead = b.capped && !a.capped ? b : a;
+  const other = lead === a ? b : a;
+  return { askedById: lead.askedById ?? other.askedById, capped: a.capped || b.capped };
+}
+
+/**
+ * Who asked for what a later turn carries on, read from where it came from: the turn that asked for an approval, that
+ * started a run, that posted a message (a card), or the turn itself. Capped when any of them was, so a chain a member
+ * who may only ask started stays capped whatever wakes it next.
+ */
+export async function askedFrom(
+  db: Db | Tx,
+  from: {
+    approvalId?: string | null;
+    runId?: string | null;
+    messageId?: string | null;
+    dispatchId?: string | null;
+  },
+): Promise<Asked> {
+  const ids = new Set<string>();
+  if (from.dispatchId) ids.add(from.dispatchId);
+  if (from.approvalId) {
+    const [row] = await db
+      .select({ id: approvals.createdByDispatchId })
+      .from(approvals)
+      .where(eq(approvals.id, from.approvalId));
+    if (row?.id) ids.add(row.id);
+  }
+  if (from.runId) {
+    const [row] = await db.select({ id: runs.dispatchId }).from(runs).where(eq(runs.id, from.runId));
+    if (row?.id) ids.add(row.id);
+  }
+  if (from.messageId) {
+    const [row] = await db
+      .select({ id: messages.dispatchId })
+      .from(messages)
+      .where(eq(messages.id, from.messageId));
+    if (row?.id) ids.add(row.id);
+  }
+  if (!ids.size) return NOT_ASKED;
+  const rows = await db
+    .select({ askedById: dispatches.askedById, capped: dispatches.capped })
+    .from(dispatches)
+    .where(inArray(dispatches.id, [...ids]));
+  return rows.reduce<Asked>(joinAsked, NOT_ASKED);
+}
 
 export interface QuietWake {
   agentId: string;
@@ -40,24 +119,22 @@ export interface QuietWake {
   messageId?: string | null;
   /** Automatic background work (Looks and care plans): uses the agent's background model when one is set. */
   background?: boolean;
+  /**
+   * What the wake carries on, when the caller knows it (`askedFrom`): a capped origin keeps the new turn capped. The
+   * approval, the run and the scope it is queued in count as well.
+   */
+  asked?: Asked;
 }
 
 /**
- * Whether the wake carries on a capped turn (members-channels.md MC-23), and who asked for it: the scope it is queued in,
- * else the turn that asked for the approval it carries on after. A yes to one change opens nothing else.
+ * Whether the wake carries on a capped turn, and who asked for it: the scope it is queued in, the turn that asked for
+ * the approval it carries on after, the turn that started its run, and what the caller says. A yes to one change opens
+ * nothing else.
  */
-async function wakeAsked(
-  tx: ApplyContext['tx'],
-  approvalId: string | null | undefined,
-): Promise<{ capped: boolean; askedById: string | null }> {
+async function wakeAsked(tx: ApplyContext['tx'], args: QuietWake): Promise<Asked> {
   const fromScope = askedOf({});
-  if (fromScope.capped || !approvalId) return fromScope;
-  const [origin] = await tx
-    .select({ capped: dispatches.capped, askedById: dispatches.askedById })
-    .from(approvals)
-    .innerJoin(dispatches, eq(dispatches.id, approvals.createdByDispatchId))
-    .where(eq(approvals.id, approvalId));
-  return origin ? { capped: origin.capped, askedById: fromScope.askedById ?? origin.askedById } : fromScope;
+  const origin = await askedFrom(tx, { approvalId: args.approvalId, runId: args.runId });
+  return [origin, args.asked ?? NOT_ASKED].reduce(joinAsked, fromScope);
 }
 
 /**
@@ -77,7 +154,7 @@ export async function wakeQuietly(
   if (args.person && !(await accountInBurrow(tx, ctx.burrow.id, args.person))) return null;
   const room = await loadConversationRow(tx, args.conversationId);
   if (!room || room.burrowId !== ctx.burrow.id) return null;
-  const asked = await wakeAsked(tx, args.approvalId);
+  const asked = await wakeAsked(tx, args);
   const [queued] = args.own
     ? []
     : await tx

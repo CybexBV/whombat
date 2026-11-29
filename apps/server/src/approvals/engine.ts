@@ -43,6 +43,7 @@ import { approvals, githubDeploys, prChecks, principals, prReviewers, runs } fro
 import { clearDecidedApproval } from '../domain/notify';
 import { followPlanWork } from '../domain/plan-follow';
 import { indexApproval } from '../domain/search-index';
+import { askedFrom } from '../domain/wake';
 import { publishApprovalChanged } from '../home/notify';
 import { ApiError, conflict, notFound } from '../lib/errors';
 import { iso } from '../lib/time';
@@ -707,11 +708,14 @@ export class ApprovalEngine {
       let ranCommand = false;
       let logError: string | null | undefined;
       // What the approved request does — the messages it posts, the agents they wake — is for the person it was made
-      // for, whoever approved it (SUB-28).
+      // for, whoever approved it (SUB-28), and as capped as the turn that asked: a yes to one change opens nothing else.
+      const asked = await askedFrom(this.services.db, { approvalId: approval.id });
       const scope: DispatchScope = {
         dispatchId: null,
         agentId: approval.requesterId,
         onBehalfOfAccountId: row?.onBehalfOfAccountId ?? null,
+        capped: asked.capped,
+        askedById: asked.askedById,
       };
       try {
         if (row?.command && !pipeline.has(row.command.name)) {

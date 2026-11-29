@@ -1,5 +1,5 @@
 /**
- * A capped turn's keys (docs/decisions/members-channels.md MC-23): a member who may only ask gets answers, and every
+ * A capped turn's keys (docs/decisions/members-channels.md): a member who may only ask gets answers, and every
  * change the assistant would make for them waits for the owner's yes. So in a capped turn every key the agent holds at
  * Go ahead counts as Ask me first, except the keys that only look (reading repositories, mail, calendars, files,
  * contacts and connections, searching messages, reading the web): looking stays free. Applied where the server reads the

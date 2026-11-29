@@ -46,7 +46,7 @@ import { postMessage } from '../domain/messages';
 import { ownerOnlyError } from '../domain/people-on-whombat';
 import { followPlanWork } from '../domain/plan-follow';
 import { isThePerson } from '../domain/the-person';
-import { wakeQuietly } from '../domain/wake';
+import { askedFrom, wakeQuietly } from '../domain/wake';
 import { actorManagesServers, setServerAsksIn } from '../hosts/asks';
 import { serverAsksOf } from '../hosts/asks-store';
 import { ONLY_YOU_CHANGE_SERVERS_TEXT } from '../hosts/person';
@@ -83,7 +83,7 @@ async function requesterName(ctx: ApplyContext, approval: Approval): Promise<str
 }
 
 async function loadForDecision(ctx: ApplyContext, number: number) {
-  // Only the owner answers a card (members-channels.md MC-24): a member's session has no approval ops, and a person
+  // Only the owner answers a card: a member's session has no approval ops, and a person
   // who isn't the owner is refused here too.
   if (ctx.actor.kind === 'person' && !(await isThePerson(ctx.tx, ctx.burrow.id, ctx.actor.id)))
     throw ownerOnlyError('Only the owner of this Whombat answers these.');
@@ -264,6 +264,8 @@ export const decideApproval = defineCommand({
         .join(' ');
       const [request] = await tx.select().from(approvals).where(eq(approvals.id, approval.id));
       const runId = request ? await approvalRun(tx, request) : null;
+      // The turn the no wakes carries on the one that asked: capped, for the member who asked, when that one was.
+      const origin = await askedFrom(tx, { approvalId: approval.id });
       const posted = await postMessage(ctx, {
         conversation,
         text,
@@ -272,6 +274,7 @@ export const decideApproval = defineCommand({
           (id) => id !== ctx.actor.id,
         ),
         dispatchTrigger: 'approval_declined',
+        wakeAs: origin,
         ...(runId ? { dispatch: false } : {}),
       });
       if (runId) {
@@ -287,6 +290,7 @@ export const decideApproval = defineCommand({
             own: true,
             messageId: posted.id,
             runId,
+            asked: origin,
           });
       }
     }

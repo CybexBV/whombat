@@ -28,7 +28,21 @@ import {
   T3_THREADS_MAX,
   T3ThreadUpdate,
 } from '@whombat/core';
-import { and, asc, count, eq, inArray, isNotNull, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  notInArray,
+  or,
+  sql,
+} from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import { readsRoom } from '../chats/rooms';
@@ -43,7 +57,7 @@ import {
 } from '../db/schema/index';
 import { SUBAGENT_MARK, subagentRules } from '../delegate/briefs';
 import { agentBriefOf } from '../domain/agent-brief';
-import { wakeQuietly } from '../domain/wake';
+import { type Asked, askedFrom, wakeQuietly } from '../domain/wake';
 import { forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
 import { loadMessageRow } from '../read/messages';
@@ -250,6 +264,9 @@ async function wakeFor(ctx: ApplyContext, row: T3WatchRow): Promise<string | nul
   const person = personRow?.accountId ?? null;
   const room = await loadConversationRow(ctx.tx, row.conversationId);
   if (!person || !room || !readsRoom(room, personRow ?? null)) return null;
+  // The watch keeps no origin of its own: the agent's last turn there before the work was handed over says who asked
+  // and whether it was capped, so a thread a member who may only ask started wakes a capped turn.
+  const asked = await lastTurnAsked(ctx.tx, row);
   const queued = await ctx.tx
     .select({ id: dispatches.id })
     .from(dispatches)
@@ -261,6 +278,7 @@ async function wakeFor(ctx: ApplyContext, row: T3WatchRow): Promise<string | nul
         eq(dispatches.trigger, 't3_thread'),
         inThread(row),
         eq(dispatches.onBehalfOfAccountId, person),
+        eq(dispatches.capped, asked.capped),
       ),
     )
     .orderBy(asc(dispatches.createdAt));
@@ -279,8 +297,28 @@ async function wakeFor(ctx: ApplyContext, row: T3WatchRow): Promise<string | nul
     trigger: 't3_thread',
     coalesce: false,
     own: true,
+    asked,
   });
   return woken?.dispatchId ?? null;
+}
+
+/** Who asked for the agent's latest turn in the watch's place up to when it was handed work, capped or not. */
+async function lastTurnAsked(tx: ApplyContext['tx'], row: T3WatchRow): Promise<Asked> {
+  const [last] = await tx
+    .select({ id: dispatches.id })
+    .from(dispatches)
+    .where(
+      and(
+        eq(dispatches.agentId, row.agentId),
+        eq(dispatches.conversationId, row.conversationId),
+        inThread(row),
+        ne(dispatches.trigger, 't3_thread'),
+        lte(dispatches.createdAt, row.armedAt),
+      ),
+    )
+    .orderBy(desc(dispatches.createdAt))
+    .limit(1);
+  return askedFrom(tx, { dispatchId: last?.id ?? null });
 }
 
 export interface T3Moved {

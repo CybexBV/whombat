@@ -181,7 +181,7 @@ export async function buildDispatchContext(
       side(() => loadPrincipalRow(db, row.agentId)),
       side(() => loadPrincipalRows(db, row.burrowId)),
       side(() => loadBurrowRow(db, row.burrowId)),
-      // A capped turn's keys at Go ahead are Ask me first, but those that only look (members-channels.md MC-23).
+      // A capped turn's keys at Go ahead are Ask me first, but those that only look (members-channels.md).
       side(() => loadGrants(db, row.agentId, { capped: row.capped })),
       side(() => loadConversationRow(db, row.conversationId)),
       // Who the turn is for: the person, or nobody in an outsiders' turn.
@@ -462,7 +462,7 @@ export async function buildDispatchContext(
       ? ({ type: 'chat', id: conversation.id } as const)
       : side(async () => linkOfConversation(db, conversation)),
     outside ? null : side(async () => onBehalfOfContext(db, person, principals)),
-    // Who asked for a turn in a channel, and what they may do with the assistant (MC-22).
+    // Who asked for a turn in a channel, and what they may do with the assistant.
     outside ? null : side(async () => askedByContext(db, row, principalRows, person)),
     side(async () =>
       dispatchAttachments(db, row, WINDOW_SIZE, [

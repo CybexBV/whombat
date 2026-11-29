@@ -25,17 +25,26 @@ Automations. Code finds it by kind
 - **A turn in a channel** works for the owner, with the owner's accounts, keys and memory, whoever asked
   (`domain/messages.ts`, `domain/people-on-whombat.ts`). A person's message wakes the agent there when it mentions the
   agent, when the owner set the channel to every message (`assistantListens: 'all'`), or when it replies in a thread
-  where the agent already wrote; a `talk` member's message never does. The turn records who asked
-  (`dispatches.asked_by_id`) and the context names a member who asked (`DispatchContext.askedBy`), so the prompt says
-  whose turn it is. A turn an `ask` member asked for is capped (`dispatches.capped`): every key the agent holds at Go
-  ahead asks the owner first, except the keys that only look (`runtime/capped-keys.ts`). The cap is applied where the
-  server reads the agent's grants, `loadGrants` in a capped dispatch scope (`read/principals.ts`; code that writes
-  grants back reads them `asStored`), in the grants a command hands the commit pipeline, and in the turn's keys in the
-  context. Its cards go into the channel thread it was asked in (`turnChannel`), and only the owner answers them
-  (`approvals.decide` is `owner_only` for a member). Hermes's policy blocks memory and skill writes in a capped turn
-  and turns the post-answer review off. Capped and uncapped requests never share a queued turn, and what a capped
-  turn queues (a follow-up, a run's turn, an approval's wake) stays capped and keeps who asked (`askedOf`,
-  `domain/dispatch.ts`). [members-channels.md](../decisions/members-channels.md)
+  where the agent already wrote; a `talk` member's message never does. The same rule (`personWake`, `domain/wake.ts`)
+  decides an edit that adds a mention (its answer goes in a thread under the edited message) and More detail, which a
+  `talk` member can't ask for. The turn records who asked (`dispatches.asked_by_id`) and the context names a member who
+  asked (`DispatchContext.askedBy`), so the prompt says whose turn it is. A turn an `ask` member asked for is capped
+  (`dispatches.capped`): every key the agent holds at Go ahead asks the owner first, except the keys that only look
+  (`runtime/capped-keys.ts`). The cap is applied where the server reads the agent's grants, `loadGrants` in a capped
+  dispatch scope (`read/principals.ts`; code that writes grants back reads them `asStored`), in the grants a command
+  hands the commit pipeline, and in the turn's keys in the context. A capped turn is served only a reviewed list of
+  Whombat's tools (`CAPPED_TOOLS`, `mcp/served.ts`): those that look and read, a reply in its own conversation, and
+  the keyed ones whose change becomes a card; a tool left out is refused when called. It holds no Vault entries,
+  sign-ins or Vault servers, and runs only commands the owner approves on a card: a pass given earlier counts only
+  when it was given for this turn, and a command that needs no key isn't run (`TurnCommands`, `apps/runner`). Its cards
+  go into the channel thread it was asked in (`turnChannel`), and only the owner answers them (`approvals.decide` is
+  `owner_only` for a member). Hermes's policy blocks memory and skill writes, file changes, the model's own code,
+  helpers and the Vault's servers in a capped turn, and turns the post-answer review off; reading stays. Capped and
+  uncapped requests never share a queued turn, a running turn, its follow-ups or a Hermes session, and what a capped
+  turn leads to (a follow-up, a run's turn, an approval's yes or no, a job's or followed thread's news, a reminder, a
+  guide's wake) stays capped and keeps who asked (`askedOf`, `domain/dispatch.ts`; `askedFrom`, `domain/wake.ts`).
+  When a turn is claimed, who asked is read again: a member removed or now only talking cancels it quietly, one now
+  only asking caps it. [members-channels.md](../decisions/members-channels.md)
 - **An outsiders' turn** — a Feedback assessment, what a tracker customer's report or reply starts, incoming mail —
   is queued for nobody (`runtime/person.ts`). Its room is usually the person's Chat or Feedback room, so it works in
   its own thread there: it gets its request and that thread but never the room's recent messages or Files, and its

@@ -17,9 +17,10 @@
  * - A Feedback assessment that may look at the reported website gets the browser's looking tools only (FB-28).
  * - Anything else is blocked: a Hermes tool no key covers (cron, kanban, messaging, connectors, the desktop)
  *   is Whombat's to do, or nobody's.
- * - A capped turn (a member who may only ask, Whombat members-channels.md MC-23) writes nothing to the owner's memory
- *   or skills (`memory`, `skill_manage`, file writes in the skills) and has no post-answer review (`review: false`);
- *   its keys already ask (`DispatchContext.agent.keys`).
+ * - A capped turn (a member who may only ask, Whombat members-channels.md) looks and reads but changes nothing itself: no
+ *   file writes or code of its own (`write_file`, `patch`, Claude Code's editors, `execute_code`), no memory or skill
+ *   writes, no helpers, no Vault MCP servers, and no post-answer review (`review: false`); its keys already ask
+ *   (`DispatchContext.agent.keys`) and its commands are the runner's to refuse or ask about.
  *
  * Pure; the file is JSON (`hermesPolicyJson`).
  */
@@ -169,8 +170,26 @@ export const ASSESSOR_BROWSER_REFUSED =
 export const CAPPED_MEMORY_REFUSED =
   'Someone who may only ask started this turn, so nothing is saved to memory or skills now. Answer them without it.';
 
+/** What the agent reads when a capped turn tries to change a file, run code of its own, use a helper or the Vault. */
+export const CAPPED_CHANGE_REFUSED =
+  'Someone who may only ask started this turn, so you only look and read now: files, code, helpers and the Vault stay as they are. Answer them, and say what the owner would have to do.';
+
 /** Hermes's tools that change the profile's memory or skills. */
 const MEMORY_WRITE_TOOLS = ['memory', 'skill_manage'];
+
+/** The tools that change files or run the model's own code: Hermes's and Claude Code's. */
+const FILE_CHANGE_TOOLS = [
+  'write_file',
+  'patch',
+  'Write',
+  'Edit',
+  'MultiEdit',
+  'NotebookEdit',
+  'execute_code',
+];
+
+/** The person's Vault MCP servers, as Claude Code and Hermes name them, and a pod session's own. */
+const VAULT_MCP_PATTERNS = ['mcp__vault_*', 'mcp__editor_vault_*'];
 
 /** Whether the turn was asked by a member who may only ask: its changes wait for the owner, its memory stays shut. */
 export function cappedTurn(ctx: Pick<DispatchContext, 'askedBy'>): boolean {
@@ -288,15 +307,15 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
       ]
     : [];
   const capped = cappedTurn(ctx);
-  // A capped turn keeps the owner's memory and skills as they are: Hermes's own writes, and file writes in the skills.
+  // A capped turn changes nothing itself: the owner's memory and skills, files, the model's own code, helpers (which
+  // would run under this policy but past the turn) and the Vault's servers stay as they are. Reading stays.
   const cappedRules: HermesPolicyRule[] = capped
     ? [
         { tools: MEMORY_WRITE_TOOLS, action: 'block', message: CAPPED_MEMORY_REFUSED },
         {
-          tools: ['write_file', 'patch', 'Edit', 'MultiEdit', 'Write', 'NotebookEdit'],
-          paths: ['$HERMES_HOME/skills'],
+          tools: [...FILE_CHANGE_TOOLS, ...HELPER_TOOLS, ...VAULT_MCP_PATTERNS],
           action: 'block',
-          message: CAPPED_MEMORY_REFUSED,
+          message: CAPPED_CHANGE_REFUSED,
         },
       ]
     : [];

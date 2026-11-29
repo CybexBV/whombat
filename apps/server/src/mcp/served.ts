@@ -373,6 +373,11 @@ export interface TurnShape {
    * a short note about an update the box installed. Served `update_note` alone, which no other turn is. Absent: no.
    */
   updateNote?: boolean;
+  /**
+   * Asked by a member who may only ask (`dispatches.capped`, docs/decisions/members-channels.md): served only
+   * `CAPPED_TOOLS`, so anything new stays out of such a turn until it is reviewed and added there. Absent: no.
+   */
+  capped?: boolean;
 }
 
 /**
@@ -413,6 +418,81 @@ export const OUTSIDERS_TOOLS = [
   'connection_tools',
   'connection_call',
 ] as const satisfies readonly McpToolName[];
+
+/**
+ * The tools that only look (read, search, list, check), for a turn a member who may only ask started: it may look at
+ * everything the owner's assistant can see.
+ */
+export const CAPPED_LOOK_TOOLS = [
+  'read_conversation',
+  'search',
+  'read_attachment',
+  'list_files',
+  'canvas_read',
+  'plan_read',
+  'automation_read',
+  'council_read',
+  'delegate_read',
+  'mail_attachment',
+  'mail_attachment_open',
+  'mail_search',
+  'mail_read',
+  'calendar_events',
+  'files_search',
+  'files_read',
+  'files_download',
+  'sheets_read',
+  'contacts_search',
+  'settings_find',
+  'settings_read',
+  'tailnet_devices',
+  'weather_forecast',
+  'news_headlines',
+  'page_preview',
+  'connection_tools',
+  'device_probe',
+  'watch_status',
+  'watch_history',
+  'internet_exposure',
+  'what_changed',
+  'whats_protected',
+] as const satisfies readonly McpToolName[];
+
+/**
+ * The tools whose only effect goes through a keyed command (its `requiredKey`), whose keys a capped turn holds at Ask me
+ * first at most (`capGrants`): whatever they would change becomes a card the owner answers first.
+ */
+export const CAPPED_KEYED_TOOLS = [
+  'request_approval',
+  'perform_action',
+  'connection_call',
+  'settings_change',
+  'mail_draft',
+  'mail_send',
+  'mail_organize',
+  'mail_trash',
+  'calendar_create_event',
+  'calendar_update_event',
+  'calendar_delete_event',
+  'files_create',
+  'files_organize',
+  'files_share',
+  'files_trash',
+  'docs_edit',
+  'sheets_write',
+] as const satisfies readonly McpToolName[];
+
+/**
+ * Everything a turn asked by a member who may only ask is served: looking, its reply in its own thread
+ * (`reply_in_thread`; the turn's answer is posted there anyway) and the keyed tools that ask. Nothing that schedules
+ * later turns, starts councils, delegations, runs or guides, saves to the Vault, backs up, pins, watches or keeps quiet:
+ * a tool not listed here is not served, and refused when called. Anything new stays out until it is added here.
+ */
+export const CAPPED_TOOLS: readonly McpToolName[] = [
+  ...CAPPED_LOOK_TOOLS,
+  'reply_in_thread',
+  ...CAPPED_KEYED_TOOLS,
+];
 
 /** The assistant's settings tools (assistant-settings.md): the person's own turns only. */
 export const SETTINGS_TOOL_NAMES = [
@@ -461,6 +541,8 @@ export function toolFitsTurn(name: McpToolName, turn: TurnShape): boolean {
     if (name === 'open_pull_request') return turn.run && turn.code !== false;
     return true;
   }
+  // A member who may only ask: only what looks, replies or asks (`CAPPED_TOOLS`); the rules below still narrow it.
+  if (turn.capped && !CAPPED_TOOLS.includes(name)) return false;
   if (name === 'post_answer') return turn.answer;
   // Nothing to run, review, merge or deploy without a repository or GitHub (TO-03).
   if (turn.code === false && (name === 'record_deploy' || (CODE_TOOLS as readonly string[]).includes(name)))
@@ -678,10 +760,11 @@ function listedOwnTool(name: McpToolName, sel: ServedSelection): boolean {
 function trailingTools(sel: ServedSelection): McpToolName[] {
   // A Looks ahead check has neither (looks-ahead.md, `AHEAD_TOOLS`), nor has an update note.
   if (sel.turn.ahead || sel.turn.updateNote) return [];
-  return [
+  const tools = [
     ...(sel.browser === 'none' || sel.turn.outside === true ? [] : BROWSER_TOOLS),
     ...(sel.connections ? CONNECTION_TOOL_NAMES : []),
   ];
+  return sel.turn.capped ? tools.filter((name) => CAPPED_TOOLS.includes(name)) : tools;
 }
 
 /**

@@ -213,8 +213,8 @@ export async function principalByHandle(
 }
 
 /**
- * An agent's grants in stored order, as they hold now: inside a capped turn (an `ask` member's, members-channels.md
- * MC-23) every one at Go ahead but the looking keys counts as Ask me first (`capGrants`), so every decision made from
+ * An agent's grants in stored order, as they hold now: inside a capped turn (an `ask` member's, members-channels.md)
+ * every one at Go ahead but the looking keys counts as Ask me first (`capGrants`), so every decision made from
  * them asks the owner. `capped` says so explicitly (a turn's claim, outside its scope); `asStored: true` reads them as
  * they are kept, for code that writes them back. Unknown key ids (from a newer build) are skipped.
  */

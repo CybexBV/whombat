@@ -178,6 +178,8 @@ export const wakeFromJob = defineCommand({
       coalesce: false,
       runId,
       messageId: posted.id,
+      // A job a capped turn started wakes a capped turn, for the same asker.
+      asked: { askedById: origin.askedById, capped: origin.capped },
     });
     // Not woken: nothing is posted either.
     if (!woken) throw new NotifyRefused('gone');

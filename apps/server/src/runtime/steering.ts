@@ -13,7 +13,9 @@
  * of a person's kind (a mention, a DM, a retry, a yes or no to an ask, a Vault pass, run control), never one Whombat
  * owns or a plan step's; a queued `mention`/`dm` of the same agent, conversation, thread and person, never claimed, with
  * nothing of its own (a plan step, an approval, a schedule, a retry, a usage-limit requeue); a reply-mode one, or the
- * same run's answer for a run's turn. Of two turns of that person in flight there (HRS-01), the one claimed last.
+ * same run's answer for a run's turn; asked by the same person and capped alike (`sameAsking`), so a member's request
+ * never rides in a turn somebody else asked for. Of two turns of that person in flight there (HRS-01), the one claimed
+ * last.
  *
  * The messages a queued dispatch carries: its trigger and the person's later messages in the same place that don't
  * name only others. One the person wrote elsewhere in the conversation has a turn of its own there (coalescing is per
@@ -72,7 +74,20 @@ type Turn = Pick<
   | 'search'
   | 'planStepId'
   | 'scheduleId'
+  | 'capped'
+  | 'askedById'
 >;
+
+/**
+ * The same asking as the turn's: a request whose changes wait for the owner never joins a turn whose don't, nor the
+ * other way round, and a channel's turn takes only the follow-ups of the person who asked for it.
+ */
+function sameAsking(turn: Pick<Turn, 'capped' | 'askedById'>) {
+  return and(
+    eq(dispatches.capped, turn.capped),
+    turn.askedById ? eq(dispatches.askedById, turn.askedById) : isNull(dispatches.askedById),
+  );
+}
 
 /** Whether a turn takes follow-ups (SX-07): a person's chat or run turn of a person's kind. */
 export function steerableTurn(row: Turn): boolean {
@@ -95,6 +110,7 @@ function followUpsOf(turn: Turn) {
     eq(dispatches.conversationId, turn.conversationId),
     eq(dispatches.state, 'queued'),
     eq(dispatches.onBehalfOfAccountId, person),
+    sameAsking(turn),
     turn.threadRootId ? eq(dispatches.threadRootId, turn.threadRootId) : isNull(dispatches.threadRootId),
     inArray(dispatches.trigger, FOLLOW_UP_TRIGGERS),
     // A run's turn also takes the same run's answer (RA-DS62) that came while it ran.
@@ -191,6 +207,9 @@ export class FollowUps {
             at: now,
             runId: queued.runId,
             onBehalfOfAccountId: queued.onBehalfOfAccountId,
+            // Asked by whoever asked for the follow-up, capped as it was.
+            askedById: queued.askedById,
+            capped: queued.capped,
           });
         return { took: carried.length - rest.length, left: rest.length };
       });
@@ -253,6 +272,7 @@ export class FollowUps {
           eq(dispatches.conversationId, turn.conversationId),
           inArray(dispatches.state, ['claimed', 'running']),
           eq(dispatches.onBehalfOfAccountId, turn.onBehalfOfAccountId as string),
+          sameAsking(turn),
           turn.threadRootId
             ? eq(dispatches.threadRootId, turn.threadRootId)
             : isNull(dispatches.threadRootId),
@@ -270,11 +290,20 @@ export class FollowUps {
   async #carried(db: Db | Tx, turn: Turn, queued: Pick<DispatchRow, 'messageId'>) {
     if (!queued.messageId) return null;
     const [first] = await db
-      .select({ id: messages.id, ord: messages.ord, authorId: messages.authorId, kind: principals.kind })
+      .select({
+        id: messages.id,
+        ord: messages.ord,
+        authorId: messages.authorId,
+        kind: principals.kind,
+        member: principals.memberAccess,
+      })
       .from(messages)
       .innerJoin(principals, eq(principals.id, messages.authorId))
       .where(and(eq(messages.id, queued.messageId), eq(messages.conversationId, turn.conversationId)));
     if (first?.kind !== 'person') return null;
+    // Only the words of the person who asked for the turn join it: in a channel the asker, elsewhere the owner (never
+    // a member, whose words never go into a turn somebody else asked for).
+    if (turn.askedById ? first.authorId !== turn.askedById : first.member !== null) return null;
     const rows = await db
       .select()
       .from(messages)

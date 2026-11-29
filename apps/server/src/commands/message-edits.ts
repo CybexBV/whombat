@@ -30,6 +30,7 @@ import {
 } from '@whombat/core';
 import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { threadedRoom } from '../chats/rooms';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Db, Tx } from '../db/client';
 import {
@@ -54,7 +55,9 @@ import {
 } from '../domain/message-edits';
 import { notifyForMessage } from '../domain/message-notify';
 import { mentionTargets, publishUnread, unreadKey } from '../domain/messages';
+import { standingIn } from '../domain/people-on-whombat';
 import { indexMessage } from '../domain/search-index';
+import { NOT_ASKED, personWake } from '../domain/wake';
 import { publishFilesChanged } from '../files/space-commands';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors';
 import { type ConversationRow, loadConversationRow } from '../read/conversations';
@@ -139,7 +142,14 @@ export const editMessage = defineCommand({
 
     const mentions = resolveMentions(text, targets).filter((m) => m !== ctx.actor.id);
     const added = addedMentions(row.mentions, mentions);
-    const wakes = targets.filter((t) => t.kind === 'agent' && added.includes(t.id)).map((t) => t.id);
+    // The same rule as a send's: in a channel only someone who may wake the assistant does, as their turn (capped for a
+    // member who may only ask); a member who may only talk wakes nobody by naming it.
+    const asked = await personWake(tx, ctx.burrow.id, conversation, ctx.actor.id);
+    const wakes = asked
+      ? targets.filter((t) => t.kind === 'agent' && added.includes(t.id)).map((t) => t.id)
+      : [];
+    // A person's top-level message in a channel or their Chat is answered in a thread under it, as when it was sent.
+    const threadRootId = row.threadRootId ?? (threadedRoom(conversation) ? row.id : null);
 
     const [updated] = await tx
       .update(messages)
@@ -199,9 +209,10 @@ export const editMessage = defineCommand({
           causedById: actorId,
           conversationId: conversation.id,
           messageId: row.id,
-          threadRootId: row.threadRootId,
+          threadRootId,
           requests,
           at,
+          ...(asked ?? NOT_ASKED),
         });
       });
     // A person the edit newly mentions is told once, as for a send (the notification service's rules, EP-11).
@@ -285,8 +296,9 @@ async function removeRow(ctx: ApplyContext, row: MessageRow) {
 
 /**
  * Deleting a thread's first message removes the whole thread (EC-04b), unless work still lives in it: a reply's card
- * for work that is still going on (`cardsWithWork`; a failed turn's retry goes with the thread), an agent's turn queued or running there, or
- * — for anyone but the person — a reply of the person's.
+ * for work that is still going on (`cardsWithWork`; a failed turn's retry goes with the thread), an agent's turn queued
+ * or running there, or — for anyone but the owner — a reply someone else wrote: a member removes a thread only while
+ * every reply in it is their own, so nobody else's words and files go with it.
  */
 async function assertThreadRemovable(ctx: ApplyContext, root: MessageRow, replies: readonly MessageRow[]) {
   const tx = ctx.tx;
@@ -304,7 +316,13 @@ async function assertThreadRemovable(ctx: ApplyContext, root: MessageRow, replie
     )
     .limit(1);
   if (busy) throw conflict('An agent is still working in this thread, so it stays.');
-  if (ctx.actor.kind === 'person') return;
+  if (ctx.actor.kind === 'person') {
+    const standing = await standingIn(tx, ctx.burrow.id, ctx.actor.id);
+    if (standing?.role === 'owner') return;
+    if (replies.some((r) => r.authorId !== ctx.actor.id))
+      throw forbidden('Others replied in this thread, so only the owner can remove it.');
+    return;
+  }
   const others = [...new Set(replies.map((r) => r.authorId).filter((id) => id !== ctx.actor.id))];
   if (others.length === 0) return;
   const [person] = await tx

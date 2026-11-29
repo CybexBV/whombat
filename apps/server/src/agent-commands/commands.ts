@@ -198,6 +198,9 @@ async function standingYes(
   match: { keyId: KeyId; command: string; target: string },
 ): Promise<{ scope: CommandScope; approvalId: string | null } | null> {
   const { tx } = ctx;
+  // A turn a member who may only ask started asks every time: no standing yes, no pass of another task or thread.
+  // Only the yes to this very request counts (its runner waited, or a late yes woke this turn to run it again).
+  if (dispatch.capped) return ownYes(ctx, dispatch, match);
   const [allowance] = await tx
     .select({ id: commandAllowances.id })
     .from(commandAllowances)
@@ -263,6 +266,41 @@ async function standingYes(
     .set({ usedAt: ctx.now })
     .where(and(eq(commandPasses.approvalId, once.approvalId), isNull(commandPasses.usedAt)));
   return { scope: 'once', approvalId: once.approvalId };
+}
+
+/** The unused `once` yes to this same command that this turn asked for, or that woke it: spent now. */
+async function ownYes(
+  ctx: ApplyContext,
+  dispatch: typeof dispatches.$inferSelect,
+  match: { keyId: KeyId; command: string; target: string },
+): Promise<{ scope: CommandScope; approvalId: string | null } | null> {
+  const { tx } = ctx;
+  const [own] = await tx
+    .select({ approvalId: commandPasses.approvalId })
+    .from(commandPasses)
+    .innerJoin(approvals, eq(approvals.id, commandPasses.approvalId))
+    .where(
+      and(
+        eq(commandPasses.agentId, ctx.actor.id),
+        eq(commandPasses.keyId, match.keyId),
+        eq(commandPasses.command, match.command),
+        eq(commandPasses.target, match.target),
+        eq(approvals.state, 'approved'),
+        isNull(commandPasses.usedAt),
+        gte(commandPasses.createdAt, new Date(ctx.now.getTime() - ONCE_PASS_MS)),
+        dispatch.approvalId
+          ? or(eq(commandPasses.dispatchId, dispatch.id), eq(commandPasses.approvalId, dispatch.approvalId))
+          : eq(commandPasses.dispatchId, dispatch.id),
+      ),
+    )
+    .orderBy(asc(commandPasses.createdAt))
+    .limit(1);
+  if (!own) return null;
+  await tx
+    .update(commandPasses)
+    .set({ usedAt: ctx.now })
+    .where(and(eq(commandPasses.approvalId, own.approvalId), isNull(commandPasses.usedAt)));
+  return { scope: 'once', approvalId: own.approvalId };
 }
 
 /**

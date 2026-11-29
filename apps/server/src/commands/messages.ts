@@ -23,6 +23,7 @@ import { enqueueInSession } from '../domain/dispatch';
 import { postMessage, publishUnread, unreadKey } from '../domain/messages';
 import { dropSvgCopies } from '../domain/svg-copies';
 import { attachScheduleCard, joinRepeatedPost, postingTurn, waitingScheduleCard } from '../domain/turn-post';
+import { personWake } from '../domain/wake';
 import { claimAttachments, linkAttachments, svgFileTexts } from '../files/commands';
 import { assertQuestionWaits } from '../home/question-answer';
 import { badRequest, forbidden, notFound } from '../lib/errors';
@@ -171,6 +172,11 @@ export const requestMore = defineCommand({
       throw badRequest('There is no more detail to this message.');
     const author = await loadPrincipalRow(tx, row.authorId);
     if (author?.kind !== 'agent') throw badRequest('There is no more detail to this message.');
+    // Asking for more wakes the assistant: in a channel only someone who may ask it does, as their own turn.
+    const conversation = await loadConversationRow(tx, row.conversationId);
+    if (!conversation) throw notFound('Message');
+    const asked = await personWake(tx, ctx.burrow.id, conversation, ctx.actor.id);
+    if (!asked) throw forbidden('Only people who may ask the assistant can ask it for more detail.');
     const load = async () => {
       const [message] = await loadMessages(tx, [(await loadMessageRow(tx, row.id)) ?? row], ctx.actor.id);
       if (!message) throw notFound('Message');
@@ -212,6 +218,7 @@ export const requestMore = defineCommand({
       threadRootId: row.threadRootId,
       requests: [{ agentId: author.id, trigger: 'expand' }],
       at,
+      ...asked,
     });
     return message;
   },

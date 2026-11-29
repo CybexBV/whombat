@@ -223,7 +223,7 @@ describe('the turn’s tool policy from the agent’s keys (HE-44)', () => {
   });
 });
 
-describe('a turn a member who may only ask started (Whombat members-channels.md MC-23)', () => {
+describe('a turn a member who may only ask started (Whombat members-channels.md)', () => {
   const asked = (capped: boolean) => {
     const b = turn({});
     return DispatchContext.parse({ ...b, askedBy: { id: 'prn_noor', name: 'Noor', access: 'ask', capped } });
@@ -239,9 +239,49 @@ describe('a turn a member who may only ask started (Whombat members-channels.md 
     });
   });
 
+  it('changes no file, runs no code or helper of its own, and leaves the Vault’s servers alone; reading stays', () => {
+    const policy = hermesPolicy(asked(true));
+    for (const tool of [
+      'write_file',
+      'patch',
+      'Write',
+      'Edit',
+      'MultiEdit',
+      'NotebookEdit',
+      'execute_code',
+      'delegate_task',
+      'Agent',
+      'Task',
+      'mcp__vault_github__create_issue',
+      'mcp__editor_vault_github_0123abcd__create_issue',
+    ])
+      expect(decide(policy, tool, '/work/repo/file.ts'), tool).toMatchObject({ action: 'block' });
+    for (const tool of [
+      'read_file',
+      'search_files',
+      'Read',
+      'Grep',
+      'Glob',
+      'terminal',
+      'mcp__whombat__search',
+    ])
+      expect(decide(policy, tool, '/work/repo/file.ts'), tool).toMatchObject({ action: 'allow' });
+  });
+
+  it('blocks the Vault’s servers in a pod too, before their own rules', () => {
+    const policy = hermesPolicy(asked(true), {
+      pod: { browser: true, vault: [{ name: 'vault_github', tools: ['create_issue'] }] },
+    });
+    expect(decide(policy, 'mcp__editor_vault_github_0123abcd__create_issue')).toMatchObject({
+      action: 'block',
+    });
+  });
+
   it('leaves an uncapped member’s turn as the owner’s', () => {
     const policy = hermesPolicy(asked(false));
     expect(policy.review).not.toBe(false);
     expect(decide(policy, 'memory')).toMatchObject({ action: 'allow' });
+    expect(decide(policy, 'write_file', '/work/repo/file.ts')).toMatchObject({ action: 'allow' });
+    expect(decide(policy, 'mcp__vault_github__create_issue')).toMatchObject({ action: 'allow' });
   });
 });

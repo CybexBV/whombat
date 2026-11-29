@@ -74,7 +74,6 @@ import { AssessmentRefused, parseRefusedError, refusedError } from '../feedback/
 import { AssessmentAlreadyRecorded } from '../feedback/dispatch';
 import { gatewayRoute, recordGatewayRoute, sessionOnOtherRoute } from '../gateway/claim';
 import { gatewaySwitchesAnywhere } from '../gateway/store';
-import { homeOf, sessionForgotten } from '../hermes-home/housekeeping';
 import { ApiError, notFound } from '../lib/errors';
 import { DEFAULT_MCP_LIMITS, type McpLimits, McpRateLimiter } from '../mcp/rate-limit';
 import { mcpToolList } from '../mcp/server';
@@ -90,6 +89,7 @@ import {
   publishDispatches,
   recordActivity,
 } from './activity';
+import { cappedAtClaim } from './asker';
 import { buildDispatchContext, type DispatchRow, previousSessionForRun } from './context';
 import { dispatchScopeOf, runInDispatchScope } from './dispatch-scope';
 import { failureReportOf, publicRefusal, recordTurnFailure, requeueSuperseded } from './failure';
@@ -103,6 +103,7 @@ import {
   forgetAheadSession,
   resumedCacheResult,
   resumedEarlierSession,
+  sessionReport,
   usesSessions,
 } from './sessions';
 import { FollowUps } from './steering';
@@ -162,20 +163,6 @@ export const OUTSIDERS_PROFILE_WAIT_MAX_MS = 24 * 3_600_000;
 
 /** The runner stopped on purpose (shutdown): requeue at once, without counting it as a crash. */
 export { RUNNER_SHUTDOWN };
-
-/**
- * What a beat or the completion says about the turn's session (HE-18). A session the server forgot meanwhile (an edited
- * message, a deleted thread) isn't named again: no later turn resumes it (hermes-native.md HN-K02).
- */
-async function sessionReport(
-  tx: Tx,
-  row: Pick<DispatchRow, 'onBehalfOfAccountId'>,
-  body: { providerSessionId?: string | undefined },
-) {
-  if (!body.providerSessionId) return {};
-  if (await sessionForgotten(tx, homeOf(row.onBehalfOfAccountId), body.providerSessionId)) return {};
-  return { providerSessionId: body.providerSessionId };
-}
 
 /** What the agent says when its turn failed for good. Quiet: no mentions, no follow-up work. */
 export const QUIET_ERROR =
@@ -637,6 +624,11 @@ export class RunnerRuntime {
           taken.delete(pair);
           continue;
         }
+        const capped = await cappedAtClaim(tx, d, now, (row) => publishDispatch(txSession, row));
+        if (capped === null) {
+          taken.delete(pair);
+          continue;
+        }
         // Run control resumes the run's session; a retry keeps the one it had (or, without one, starts fresh). A chat
         // reply's first claim chooses its thread's session once the claim lock is released (`chooseClaimedSession`,
         // TE-12).
@@ -662,6 +654,7 @@ export class RunnerRuntime {
             cancelReason: null,
             notBefore: null,
             providerSessionId: session?.providerSessionId ?? null,
+            capped,
             // An assessment counts only the access its runner reports for this claim (feedback.md, review-2 F4).
             ...(d.trigger === 'feedback' ? { access: null } : {}),
           })

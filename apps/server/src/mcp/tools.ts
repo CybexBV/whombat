@@ -361,6 +361,9 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
       );
     if (!root || root.burrowId !== ctx.burrowId) throw notFound('Message');
     keepInTurn(ctx, root.conversationId, root.threadRootId ?? root.id);
+    // A member who may only ask hears the answer where they asked: the turn writes nowhere else.
+    if (ctx.dispatch.capped && root.conversationId !== ctx.dispatch.conversationId)
+      throw forbidden('This turn answers where it was asked: reply in this conversation.');
     // It can't upload, so a file it names could only be one it didn't make here.
     if (input.attachmentIds?.length && outsidersTurn(ctx.dispatch))
       throw forbidden('This work came from outside: reply in words, without files.');

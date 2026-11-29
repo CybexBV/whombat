@@ -37,8 +37,8 @@ import { type DispatchRequest, enqueueInSession } from './dispatch';
 import { linkOfConversation, linkOfMessage } from './links';
 import { unlinkLocalPaths } from './local-links';
 import { notifyForMessage } from './message-notify';
-import { standingCaps, standingIn, standingWakes } from './people-on-whombat';
 import { indexMessage } from './search-index';
+import { type Asked, joinAsked, NOT_ASKED, personWake } from './wake';
 
 export interface PostMessageArgs {
   conversation: ConversationRow;
@@ -100,6 +100,11 @@ export interface PostMessageArgs {
   planStep?: { planId: string; stepId: string; agentId: string };
   /** The message is the result of a job handed to T3 Code (`Message.jobResult`): its text is T3 Code's report. */
   jobResult?: JobResult | null;
+  /**
+   * What the turns this message queues carry on (`askedFrom`): a no to a capped turn's card wakes the agent capped, for
+   * the member who asked. Joined with what the author's own standing gives.
+   */
+  wakeAs?: Asked;
 }
 
 export interface PostedMessage {
@@ -326,20 +331,22 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
     const agentIds = new Set(
       targets.filter((t) => t.kind === 'agent' && mentions.includes(t.id)).map((t) => t.id),
     );
-    // In a channel only people on the Whombat whose access lets them wake the assistant do, and when it answers there:
-    // a mention, a reply right after its own message, or every message (members-channels.md MC-21). Who asked goes
-    // with the turn, and an `ask` member's turn is capped (MC-22, MC-23).
-    let asked: { askedById: string | null; capped: boolean } = { askedById: null, capped: false };
+    // In a channel only people on the Whombat whose access lets them wake the assistant do (`personWake`), and when it
+    // answers there: a mention, a reply right after its own message, or every message. Who asked goes with the turn,
+    // and a turn for a member who may only ask is capped.
+    let asked: Asked = NOT_ASKED;
+    let silent = false;
     if (isChannel(conv) && authorKind === 'person') {
-      const standing = await standingIn(tx, burrow.id, actor.id);
+      const wake = await personWake(tx, burrow.id, conv, actor.id);
       agentIds.clear();
-      if (standingWakes(standing)) {
+      if (wake) {
         const agent = await loadAgentRow(tx, burrow.id);
         if (agent && (await channelWakes(ctx, conv, agent.id, { id, rootId, mentions })))
           agentIds.add(agent.id);
-        asked = { askedById: actor.id, capped: standingCaps(standing) };
-      }
+        asked = wake;
+      } else silent = true;
     }
+    if (args.wakeAs) asked = joinAsked(asked, args.wakeAs);
     for (const agentId of agentIds) requests.push({ agentId, trigger: trigger ?? 'mention' });
     if (
       conv.kind === 'dm' &&
@@ -352,8 +359,8 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
     // A run that waits on this person here (resourceful-agents.md RA-DS62): their message — naming its agent or no
     // agent — answers it, and wakes its agent on the run (its checkout and tools) instead of in a chat turn.
     const onRuns = new Set<string>();
-    // A `talk` member's message in a channel answers no run: it wakes nothing.
-    const answersRuns = !isChannel(conv) || asked.askedById !== null;
+    // A message that may wake nothing in a channel (a member who may only talk) answers no run either.
+    const answersRuns = !silent;
     if (authorKind === 'person' && !trigger && answersRuns) {
       const waiting = await runsAwaitingAnswer(tx, {
         burrowId: burrow.id,
@@ -432,8 +439,8 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
 }
 
 /**
- * Whether a person's message in a channel is for the assistant (MC-21): it names it, it replies in a thread whose
- * previous message is the assistant's, or the channel's “answers everything here” is on.
+ * Whether a person's message in a channel is for the assistant: it names it, it replies in a thread whose previous
+ * message is the assistant's, or the channel's “answers everything here” is on.
  */
 async function channelWakes(
   ctx: Pick<ApplyContext, 'tx'>,
