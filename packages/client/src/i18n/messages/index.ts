@@ -23,6 +23,7 @@ import { PASSKEY_SETUP_WORDS } from './passkeySetup';
 import { KIT_BACKUP_WORDS } from './recovery';
 import { REMOTE_HELP_CLIENT_WORDS } from './remoteHelp';
 import { HERMES_WORDS_TREE, THIS_WHOMBAT_WORDS } from './thisWhombat';
+import { VAULT_ROW_WORDS } from './vaultRow';
 
 const AREAS = [
   DESK_WORDS,
@@ -44,6 +45,7 @@ const AREAS = [
   EXPOSURE_PAGE_WORDS,
   GITHUB_SIGNIN_WORDS,
   HOST_OPTION_WORDS,
+  VAULT_ROW_WORDS,
   ...CHAT_WORK_AREAS,
   ...CONNECTIONS_HOSTS_AREAS,
   ...HOST_MANAGED_AREAS,

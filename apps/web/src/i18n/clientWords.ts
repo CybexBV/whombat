@@ -43,6 +43,7 @@ import {
   vaultAskKeyIn,
   vaultAuthLabels,
   vaultMcpMoveText,
+  vaultRowText,
   vaultTotpText,
 } from '@whombat/client';
 import {
@@ -260,6 +261,7 @@ export const SWITCHER_COPY = liveText(switcherCopy);
 export const REFUSAL_TEXT = liveText(refusalText);
 export const SIGNIN_TEXT = liveText(signinText);
 export const GITHUB_SIGNIN_TEXT = liveText(githubSignInText);
+export const VAULT_ROW_TEXT = liveText(vaultRowText);
 export const SOURCE_TEXT = liveText(sourceText);
 export const SKILL_HUB_TEXT = liveText(skillHubText);
 export const SKILL_LIBRARY_TEXT = liveText(skillLibraryText);
