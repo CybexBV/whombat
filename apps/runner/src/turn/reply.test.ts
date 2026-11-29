@@ -91,6 +91,24 @@ describe('delivering the answer after a progress message', () => {
     expect(reply.needsCompletion).toBe(false);
   });
 
+  it('still answers where it was asked when the same words went somewhere else', async () => {
+    const { reply, calls, deps } = setup();
+    // Into another thread, and at the top of the room instead of the turn's thread.
+    posted(reply, 'Old builds are using 78 GB.', { messageId: 'msg_other' });
+    reply.toolCall({
+      type: 'tool_call',
+      name: 'post_message',
+      id: 'top',
+      input: { conversationId: testContext().conversation.id, text: 'Old builds are using 78 GB.' },
+    });
+    reply.toolResult({ type: 'tool_result', name: 'post_message', id: 'top', ok: true });
+    reply.final({ type: 'final', text: 'Old builds are using 78 GB.' });
+    await reply.postFinal(deps);
+    expect(calls).toEqual([
+      { name: 'reply_in_thread', args: { messageId: root, text: 'Old builds are using 78 GB.' } },
+    ]);
+  });
+
   it('puts the quick replies a final adds on the answer already posted, rather than losing them', async () => {
     const { reply, calls, deps } = setup();
     posted(reply, 'Shall I add it like this?');
@@ -292,6 +310,27 @@ describe('delivering the answer after a progress message', () => {
       expect(calls).toHaveLength(1);
     },
   );
+
+  it('counts a final that couldn’t be posted as not delivered', async () => {
+    const ctx = testContext();
+    const tries: unknown[] = [];
+    const mcp: WhombatMcp = {
+      async call(name, args) {
+        tries.push({ name, args });
+        return { ok: false, isError: true, body: {} };
+      },
+      async close() {},
+    };
+    const deps = { serverUrl: 'http://whombat.test', connectMcp: async () => mcp, log: () => {} };
+    // A run's turn: a failed post is logged, not thrown.
+    const run = new TurnReply({ ...ctx, dispatch: { ...ctx.dispatch, mode: 'run', threadRootId: root } });
+    run.final({ type: 'final', text: 'The build passed.' });
+    await run.answered(deps);
+    expect(run.posted).toBe(false);
+    // Not taken as delivered: the end of the turn tries again.
+    await run.postFinal(deps);
+    expect(tries).toHaveLength(2);
+  });
 
   it.each(['', 'MORE: what can be removed', 'NO_REPLY'])('requires an answer after work, not %j', (text) => {
     const { reply } = setup();
