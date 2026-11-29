@@ -4,7 +4,7 @@
  * the text's own beginning, cut at a block's edge or a sentence's end, never inside code, a link or a bold run, so the
  * renderer draws it exactly as it draws that part of the whole. Pure; web and phone share it.
  */
-import { isFenceLine, listItemIndent, messageBlockSpans } from './markdown.js';
+import { type BlockSpan, isFenceLine, listItemIndent, messageBlockSpans } from './markdown.js';
 
 /** A reply longer than this folds, in characters. */
 export const FOLD_TEXT_MIN = 600;
@@ -40,36 +40,57 @@ const PROTECTED = [
   /https?:\/\/\S+/g,
 ];
 
-/**
- * The lead of a message's text: its first paragraph (up to the first blank line, heading, list, table or code), with
- * any headings above it, or the first items of a list it starts with; a first paragraph longer than `LEAD_LONG` is cut
- * at a sentence's end near `LEAD_TARGET`. The whole text (trimmed) when it has no shorter lead: it starts with a table,
- * code or a quote, or is one short block.
- */
-export function leadOf(text: string): string {
+/** A message's lines, its top-level blocks and where each line starts in the text the lines make. */
+interface Parsed {
+  lines: string[];
+  spans: BlockSpan[];
+  all: string;
+  starts: number[];
+}
+
+function parsed(text: string): Parsed {
   const { lines, spans } = messageBlockSpans(text);
-  const all = lines.join('\n');
-  const whole = all.trim();
   const starts: number[] = [];
   let at = 0;
   for (const line of lines) {
     starts.push(at);
     at += line.length + 1;
   }
-  /** The offset just past line `k - 1`, its newline left out. */
-  const endBefore = (k: number) => (starts[k] ?? all.length + 1) - 1;
+  return { lines, spans, all: lines.join('\n'), starts };
+}
 
+/** The offset just past line `k - 1`, its newline left out. */
+function endBefore(p: Parsed, k: number): number {
+  return (p.starts[k] ?? p.all.length + 1) - 1;
+}
+
+/** A code block a client draws (a page, a drawing, a diagram): a chart or a mockup the reply is about. */
+function isVisual(span: BlockSpan): boolean {
+  return span.type === 'code' && span.preview !== undefined;
+}
+
+/** How many characters a block's lines take. */
+function spanChars(p: Parsed, span: BlockSpan): number {
+  return endBefore(p, span.to) - (p.starts[span.from] as number);
+}
+
+/**
+ * Where the lead ends (an offset in `p.all`), or null when the text has no shorter lead: it starts with a table, code
+ * or a quote, or is one short block.
+ */
+function leadEnd(p: Parsed): number | null {
+  const { lines, spans, all, starts } = p;
   let k = 0;
   let end = -1;
   while (spans[k]?.type === 'heading') {
-    end = endBefore((spans[k] as { to: number }).to);
+    end = endBefore(p, (spans[k] as { to: number }).to);
     k++;
   }
   const first = spans[k];
-  if (!first) return whole;
+  if (!first) return null;
   if (first.type === 'paragraph') {
     const from = starts[first.from] as number;
-    const to = endBefore(first.to);
+    const to = endBefore(p, first.to);
     const paragraph = all.slice(from, to);
     const cut = paragraph.trim().length > LEAD_LONG ? sentenceCut(paragraph) : null;
     end = cut === null ? to : from + cut;
@@ -85,32 +106,66 @@ export function leadOf(text: string): string {
       const [s, e] = [items[n] as number, items[n + 1] as number];
       // Never cut inside a code block, and a lead never ends in one.
       if (lines.slice(s, e).some(isFenceLine)) break;
-      if (n > 0 && endBefore(e) - (starts[first.from] as number) > LEAD_TARGET) break;
+      if (n > 0 && endBefore(p, e) - (starts[first.from] as number) > LEAD_TARGET) break;
       taken = e;
     }
-    if (taken < 0) return whole;
-    end = endBefore(taken);
+    if (taken < 0) return null;
+    end = endBefore(p, taken);
   } else {
-    return whole;
+    return null;
   }
-  return all.slice(0, end).trim();
+  return end;
+}
+
+/**
+ * The lead of a message's text: its first paragraph (up to the first blank line, heading, list, table or code), with
+ * any headings above it, or the first items of a list it starts with; a first paragraph longer than `LEAD_LONG` is cut
+ * at a sentence's end near `LEAD_TARGET`. The whole text (trimmed) when it has no shorter lead: it starts with a table,
+ * code or a quote, or is one short block.
+ */
+export function leadOf(text: string): string {
+  const p = parsed(text);
+  const end = leadEnd(p);
+  return (end === null ? p.all : p.all.slice(0, end)).trim();
 }
 
 /**
  * The lead to show folded under “Show more”, or null when the text shows whole: it is short (at most `FOLD_TEXT_MIN`
  * characters) and has no table or heading, it is only code, it has no shorter lead, or the lead would hide too little
  * (less than `FOLD_HIDDEN_MIN` characters, or the lead is most of it).
+ *
+ * A chart or a mockup (a previewable `html`, `svg` or `mermaid` block) is what such a reply is about, sent with a
+ * caption: the reply folds only when its words outside the drawings are long on their own, and then the lead runs at
+ * least to the end of the last drawing, so every one of them shows.
  */
 export function foldLead(text: string): string | null {
-  const { spans } = messageBlockSpans(text);
-  const whole = String(text).replace(/\r\n?/g, '\n').trim();
+  const p = parsed(text);
+  const { spans } = p;
+  const whole = p.all.trim();
   if (!whole || spans.length === 0) return null;
   if (spans.every((s) => s.type === 'code')) return null;
-  const shaped = spans.some((s) => s.type === 'heading' || s.type === 'table');
-  if (whole.length <= FOLD_TEXT_MIN && !shaped) return null;
-  const lead = leadOf(text);
-  if (!lead || whole.length - lead.length < FOLD_HIDDEN_MIN || lead.length > whole.length * LEAD_SHARE_MAX)
-    return null;
+  const visuals = spans.filter(isVisual);
+  if (!visuals.length) {
+    const shaped = spans.some((s) => s.type === 'heading' || s.type === 'table');
+    if (whole.length <= FOLD_TEXT_MIN && !shaped) return null;
+    const lead = leadOf(text);
+    if (!lead || whole.length - lead.length < FOLD_HIDDEN_MIN || lead.length > whole.length * LEAD_SHARE_MAX)
+      return null;
+    return lead;
+  }
+  const drawn = visuals.reduce((n, s) => n + spanChars(p, s), 0);
+  const words = whole.length - drawn;
+  if (words <= FOLD_TEXT_MIN) return null;
+  const own = leadEnd(p);
+  const drawnTo = endBefore(p, (visuals[visuals.length - 1] as BlockSpan).to);
+  // A reply that opens with a drawing shows it first: the lead is the text up to the last one.
+  const opening = spans.find((s) => s.type !== 'heading');
+  const opensWithDrawing = opening !== undefined && isVisual(opening);
+  const end = own !== null ? Math.max(own, drawnTo) : opensWithDrawing ? drawnTo : null;
+  if (end === null) return null;
+  const lead = p.all.slice(0, end).trim();
+  const leadWords = lead.length - drawn;
+  if (whole.length - lead.length < FOLD_HIDDEN_MIN || leadWords > words * LEAD_SHARE_MAX) return null;
   return lead;
 }
 

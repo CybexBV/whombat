@@ -143,6 +143,55 @@ describe('leadOf', () => {
   });
 });
 
+describe('a reply with a chart or a mockup', () => {
+  const chart = '```mermaid\npie title Disks\n  "used" : 80\n  "free" : 20\n```';
+  const page = '```html\n<!DOCTYPE html><html><body><h1>Plan</h1><p>The new page.</p></body></html>\n```';
+  const svg =
+    '```svg\n<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>\n```';
+
+  it.each([
+    ['a diagram', chart, chart.replace('\n```', `\n${'  %% a comment line\n'.repeat(40)}\`\`\``)],
+    ['a page', page, page.replace('</body>', `${'<p>A line of the page.</p>\n'.repeat(40)}</body>`)],
+    [
+      'a drawing',
+      svg,
+      svg.replace('</svg>', `${'<rect x="1" y="1" width="2" height="2"/>\n'.repeat(40)}</svg>`),
+    ],
+  ])('never folds %s sent with a caption, however long the drawing', (_, block, big) => {
+    expect(big.length).toBeGreaterThan(FOLD_TEXT_MIN);
+    expect(parseMessage(big)[0]).toMatchObject({ type: 'code', preview: expect.any(String) });
+    expect(foldLead(`Here is how the disks look.\n\n${big}`)).toBeNull();
+    expect(foldLead(`## Disks\n\n${block}\n\nThe NAS is the fullest.`)).toBeNull();
+  });
+
+  it('folds long words around a drawing only after the drawing', () => {
+    const text = `Here is how the disks look.\n\n${chart}\n\n${sentences(1, 8)}\n\n${sentences(9, 8)}`;
+    const lead = foldLead(text) as string;
+    expect(lead).toBe(`Here is how the disks look.\n\n${chart}`);
+    expectPrefix(text, lead);
+    expect(parseMessage(lead).at(-1)).toMatchObject({ type: 'code', preview: 'mermaid' });
+  });
+
+  it('shows a drawing that opens the reply, and every drawing before the words fold', () => {
+    const opens = `${page}\n\n${sentences(1, 8)}\n\n${sentences(9, 8)}`;
+    expect(foldLead(opens)).toBe(page);
+    const two = `${sentences(1, 2)}\n\n${chart}\n\n${sentences(3, 2)}\n\n${svg}\n\n${sentences(5, 12)}`;
+    const lead = foldLead(two) as string;
+    expect(lead.endsWith(svg)).toBe(true);
+    expect(lead).toContain(chart);
+  });
+
+  it('shows whole a long reply whose drawing comes last', () => {
+    expect(foldLead(`${sentences(1, 8)}\n\n${sentences(9, 8)}\n\n${chart}`)).toBeNull();
+  });
+
+  it('folds as before around code that isn’t drawn', () => {
+    const code = '```sh\nsystemctl restart nginx\n```';
+    const text = `Restarting it fixed the page.\n\n${code}\n\n${sentences(1, 12)}`;
+    expect(foldLead(text)).toBe('Restarting it fixed the page.');
+  });
+});
+
 describe('messageBlockSpans', () => {
   it('gives each top-level block its lines', () => {
     const { spans } = messageBlockSpans('# Hi\nText\nmore\n\n- a\n- b\n\n```\ncode\n```\nend');
@@ -153,5 +202,12 @@ describe('messageBlockSpans', () => {
       { type: 'code', from: 7, to: 10 },
       { type: 'paragraph', from: 10, to: 11 },
     ]);
+  });
+
+  it('says which code block a client draws', () => {
+    const { spans } = messageBlockSpans(
+      'Look:\n\n```mermaid\ngraph TD; A-->B\n```\n\n```ts\nconst a = 1;\n```',
+    );
+    expect(spans.map((s) => s.preview)).toEqual([undefined, 'mermaid', undefined]);
   });
 });
