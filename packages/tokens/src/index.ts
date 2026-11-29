@@ -4,7 +4,7 @@
  */
 export * from './colors.js';
 export { contrastRatio, MIN_TEXT_CONTRAST, meetsTextContrast } from './contrast.js';
-export { cssColor, kebab, renderTokensCss, typeShorthand } from './css.js';
+export { kebab, renderTokensCss } from './css.js';
 export * from './faces.js';
 export * from './native.js';
 export * from './page.js';

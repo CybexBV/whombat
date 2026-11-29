@@ -93,4 +93,4 @@ export function avatarFile(state: FaceState, size: number, crop: AvatarCrop = 'a
   return avatarFileOf(state, avatarVariant(size, crop));
 }
 
-export { ELDER_POSES, ELDER_VIEWBOX, type ElderOptions, type ElderPose, elderSvg } from './elders';
+export { ELDER_VIEWBOX, elderSvg } from './elders';
