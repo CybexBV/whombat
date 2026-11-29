@@ -13,6 +13,7 @@ const (
 	ManagerPathUpdateAsk          = "/v1/update/ask"
 	ManagerPathUpdateApprove      = "/v1/update/approve"
 	ManagerPathUpdateCheck        = "/v1/update/check"
+	ManagerPathUpdateWindow       = "/v1/update/window"
 	ManagerPathLock               = "/v1/maintenance/lock"
 	ManagerPathUnlock             = "/v1/maintenance/unlock"
 	ManagerPathNetworkCandidates  = "/v1/network/candidates"
