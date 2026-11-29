@@ -79,7 +79,6 @@ export {
   allOver,
   busyTasks,
   isFinal,
-  landed,
   leadsWith,
   mergesWaiting,
   readyTasks,

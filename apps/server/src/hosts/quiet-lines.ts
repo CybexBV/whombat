@@ -53,11 +53,6 @@ export function hintEntity(h: Pick<HostHint, 'kind' | 'entity' | 'id'>): string 
   return h.id?.startsWith(`${h.kind}:`) ? h.id.slice(h.kind.length + 1) : '';
 }
 
-/** A hint's id on its server, `<kind>:<entity>` (hosts HS-192); an older hub's joined the same way. */
-export function hintId(h: Pick<HostHint, 'kind' | 'entity' | 'id'>): string {
-  return h.id || `${h.kind}:${h.entity}`;
-}
-
 /** The item a line is about (QN-03), keyed as the web client keys it: `hostNoticeSubjectId`. */
 function subjectOf(c: HostWatchCheck, entity: string | undefined): NoticeSubject | undefined {
   const id = hostNoticeSubjectId(c, entity);

@@ -3,7 +3,7 @@
  * answers Whombat already gets, or gets with the same sign-in. Every opening is a `RawOpening`; `openings.ts` gives it
  * its words, what it leads to and what is worth a look.
  */
-import { type ExposureGuard, type ExposureHow, isInsideIPv4, isPublicName } from '@whombat/core';
+import { type ExposureGuard, type ExposureHow, isPublicName } from '@whombat/core';
 import type { NpmSite, NpmSnapshot, NpmStream } from '../things/kinds/infra/nginx-proxy-manager';
 import { clip, list, rec, str } from '../things/words';
 
@@ -502,9 +502,4 @@ export function funnelAllowed(policy: unknown): string[] {
     for (const t of list(a.target)) if (typeof t === 'string' && t) out.add(t);
   }
   return [...out].slice(0, 20);
-}
-
-/** Whether a target is an address the internet can't reach by itself (a private one), for the words. */
-export function insideTarget(host: string | null): boolean {
-  return !!host && (isInsideIPv4(host) || !host.includes('.'));
 }

@@ -70,8 +70,6 @@ export function resolveWords(locale?: string | null) {
   return { failed: tServer(locale, 'desk.widget.cantRead') };
 }
 
-export const RESOLVE_WORDS = resolveWords('en');
-
 interface Entry {
   value: unknown;
   has: boolean;

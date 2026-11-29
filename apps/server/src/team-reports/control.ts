@@ -111,11 +111,6 @@ export function teamReportsOutOfLink(services: Services): boolean {
   return setups.get(services)?.link.left?.() ?? false;
 }
 
-/** Whether this Whombat can reach the team at all (Link aside). */
-export function teamReportsHere(services: Services): boolean {
-  return setups.has(services);
-}
-
 /** The plain words for what a person can't do now, or what went wrong. */
 export const TEAM_REPORT_WORDS = {
   linkOff: 'Reports to the Whombat Team need Whombat Link. Turn it on in Settings first.',

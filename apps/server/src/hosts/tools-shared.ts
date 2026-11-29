@@ -303,9 +303,6 @@ export async function run<T>(names: HostsNames, fn: () => Promise<T>): Promise<T
   }
 }
 
-export const isOutput = (v: unknown): v is CallOutput =>
-  !!v && typeof v === 'object' && 'content' in v && 'isError' in v && 'bytes' in v;
-
 /** A service answer with its keys in camelCase (diagnose and exec answers). */
 export function camelOut(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(camelOut);

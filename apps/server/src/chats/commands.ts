@@ -27,7 +27,7 @@ import { loadAgentRow, loadPrincipalRow, type PrincipalRow, toActor } from '../r
 import { clearChat } from './clear';
 import { isFeedbackRoom } from './rooms';
 import { firstMessageChoice, setChatThreadRuntime, storeFirstMessageChoice } from './runtime';
-import { CHAT_SUBJECT_NAME_MAX, CHAT_TITLE_MAX, clipTitle } from './title';
+import { CHAT_SUBJECT_NAME_MAX, clipTitle } from './title';
 
 /** A subject as sent: `ChatSubject` (CT-337); the name is checked or replaced below. */
 export const ChatSubjectInput = ChatSubject;
@@ -281,8 +281,6 @@ export const setChatTitle = defineCommand({
     return { conversationId: row.id, title };
   },
 });
-
-export { CHAT_TITLE_MAX };
 
 export const CHAT_COMMANDS = [
   startChat,

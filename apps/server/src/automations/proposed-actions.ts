@@ -17,7 +17,6 @@ import {
   lookOnlyText,
   ProposeConnectionActionsInput,
   type ProposedConnectionAction,
-  REQUEST_TOOL_NAME,
   requestAllowed,
   sensitiveReason,
 } from '@whombat/core';
@@ -687,5 +686,3 @@ export async function approvedActionsRequest(
     approvedHash === actionsHash
   );
 }
-
-export { REQUEST_TOOL_NAME };

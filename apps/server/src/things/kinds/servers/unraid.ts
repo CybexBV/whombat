@@ -309,11 +309,6 @@ function readArray(services: Services, row: CatalogConnectionRow, now: Date): Pr
   );
 }
 
-/** Unraid's hostname as the connection reads it; a refusal or an error is a `ReadProblem`. */
-export async function unraidHostname(services: Services, row: CatalogConnectionRow): Promise<string | null> {
-  return (await readArray(services, row, services.clock())).hostname;
-}
-
 /* Checks and lines --------------------------------------------------------------------------------------------------- */
 
 export const UNRAID_CHECKS: readonly KindCheck[] = [

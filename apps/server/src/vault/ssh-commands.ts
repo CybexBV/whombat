@@ -473,9 +473,6 @@ export function sshHostKeyChangedText(locale?: string | null): string {
   return tServer(locale, 'chat.sshHostKeyChanged');
 }
 
-/** The same words in English. */
-export const SSH_HOST_KEY_CHANGED_DM = sshHostKeyChangedText('en');
-
 /**
  * An agent's connection met another host key than the pinned one (VT-S05): Whombat didn't sign in; the server reads
  * failing with the key it showed (the agent is refused until the person trusts one), the use is recorded `refused`

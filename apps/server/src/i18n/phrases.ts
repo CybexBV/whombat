@@ -529,9 +529,6 @@ export function localizeTree<T>(
   return walk(tree, null, OUTSIDE) as T;
 }
 
-/** The fields `localizeTree` keeps as they are, for a caller that needs a few more (or fewer). */
-export const MACHINE_DATA_FIELDS: ReadonlySet<string> = MACHINE_FIELDS;
-
 /** `MACHINE_DATA_FIELDS` with a few more. */
 export function keepFields(...more: string[]): ReadonlySet<string> {
   return new Set([...MACHINE_FIELDS, ...more]);

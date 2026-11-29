@@ -9,7 +9,6 @@ import type {
   ThingPageItem,
   ThingPageNotice,
   ThingPagePanel,
-  ThingPageRow,
 } from '@whombat/core';
 import type { CatalogConnectionRow } from '../../../connections/types';
 import type { KindNotice } from '../../quiet/types';
@@ -17,8 +16,6 @@ import { pageButton } from '../buttons';
 
 export type Button = ThingPageButton;
 export type GalleryItem = ThingGalleryItem;
-export type GalleryPanel = Extract<ThingPagePanel, { kind: 'gallery' }>;
-export type Row = ThingPageRow;
 export type Item = ThingPageItem;
 export type Notice = ThingPageNotice;
 export type Panel = ThingPagePanel;

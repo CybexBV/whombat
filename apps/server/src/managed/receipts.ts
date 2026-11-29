@@ -1,25 +1,3 @@
-/**
- * Durable command receipts (MA-09, docs/decisions/managed-runtime.md MR-06; docs/decisions/command-safety.md).
- *
- * A command request `(principal, op, requestId)` gets one `command_receipts` row bound to the request digest
- * `sha256(canonicalJson({op, input}))`:
- *
- *   received ──(the command's transaction commits; same transaction)──► accepted ──► completed | rejected
- *      │  └──(an external effect before the commit, CS-01: the row is marked, outside the transaction)
- *      └──(failed, cancelled or past its deadline before any commit or effect)──► not_executed (a retry runs it again)
- *
- * - A retry with the same id and digest never runs the command twice: a finished receipt replays its stored
- *   outcome, one still running in this process joins it, a `received` one whose process died never committed (the
- *   accept is in the command's own transaction), so it runs — unless it was marked for an external effect: then it
- *   may have acted, and it finishes as an unknown outcome (CS-02).
- * - An `accepted` one whose process died committed, but its result is gone: it finishes `completed` with its result
- *   redacted, “done, check the current state” (CS-06, CT-195), never `accepted` for ever.
- * - The same id with another digest is refused (`idempotency_mismatch`).
- * - `status` answers the receipt state for an ambiguous outcome; an enrolled device also finds the receipts it made
- *   as `peer:<peerId>` before its enrollment (CS-04).
- * - Retention: finished receipts are removed after `WHOMBAT_COMMAND_RECEIPT_HOURS`; `accepted` ones are kept.
- */
-import { requestDigest } from '@whombat/protocol/session';
 import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { commandReceipts, type ReceiptState } from '../db/schema/index';
@@ -95,9 +73,6 @@ export interface ExecutionResult {
   state: 'completed' | 'rejected' | 'not_executed';
   outcome: CommandOutcome;
 }
-
-/** `@whombat/protocol`'s idempotency digest: sha256(canonicalJson({op, input})). */
-export { requestDigest };
 
 /**
  * What a receipt may keep of an outcome. A `secret` op's input or result carries a secret (CT-44, MA-19f): its result

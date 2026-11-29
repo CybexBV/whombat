@@ -321,22 +321,3 @@ export class OnePasswordPool implements OnePasswordApi {
     }
   }
 }
-
-/** The failures that mean 1Password couldn't be reached (as opposed to answering “no”). */
-export function onePasswordUnreachable(err: unknown): boolean {
-  return err instanceof OnePasswordError && (err.kind === 'network' || err.kind === 'stopped');
-}
-
-/** A failure's kind, or `failed` for anything that isn't the worker's. */
-export function onePasswordFailureOf(err: unknown): OnePasswordFailure {
-  return err instanceof OnePasswordError ? err.kind : 'failed';
-}
-
-/** The pool's error when an answer didn't parse (a Zod error), as a plain failure. */
-export function asOnePasswordError(err: unknown): OnePasswordError {
-  if (err instanceof OnePasswordError) return err;
-  return new OnePasswordError(
-    'failed',
-    err instanceof z.ZodError ? 'An answer from 1Password didn’t read.' : 'It failed.',
-  );
-}

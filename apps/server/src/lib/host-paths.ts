@@ -3,8 +3,6 @@
  * `@whombat/agent-runtime/host` (Node only, no providers).
  */
 export {
-  type HostPathSettings,
-  type HostPaths,
   hostPathIssues,
   hostPaths,
 } from '@whombat/agent-runtime/host';

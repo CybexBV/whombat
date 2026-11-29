@@ -7,27 +7,13 @@ import type { GlanceLine } from '../things/quiet/glance';
 
 /** What a Needs you or Watch item is about (`HomeRef`). */
 export type {
-  AutomationToday,
-  ChangeActor,
-  ChangeEntry,
-  HomeOverview,
-  HomePart,
-  HomeRef,
-  HomeSeverity,
-  NeedsYouAction,
   NeedsYouItem,
-  NeedsYouKind,
   ThingFact,
-  ThingKind,
   ThingStatus,
   ThingSummary,
   WatchItem,
-  Widget,
-  WidgetPoint,
   WidgetSeries,
   WidgetSource,
-  WorkingStep,
-  WorkingTask,
 } from '@whombat/core';
 
 /** A change's subject: the thing it changed (a server, a guest, a connection, a device). */

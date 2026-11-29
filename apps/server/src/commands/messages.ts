@@ -20,7 +20,7 @@ import { defineCommand } from '../commit/types';
 import type { Tx } from '../db/client';
 import { messages, reactions, readStates } from '../db/schema/index';
 import { enqueueInSession } from '../domain/dispatch';
-import { postMessage, publishUnread, unreadKey } from '../domain/messages';
+import { postMessage, unreadKey } from '../domain/messages';
 import { dropSvgCopies } from '../domain/svg-copies';
 import { attachScheduleCard, joinRepeatedPost, postingTurn, waitingScheduleCard } from '../domain/turn-post';
 import { claimAttachments, linkAttachments, svgFileTexts } from '../files/commands';
@@ -334,5 +334,3 @@ export const markRead = defineCommand({
     return counts;
   },
 });
-
-export { publishUnread };
