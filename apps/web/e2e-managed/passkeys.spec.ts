@@ -261,7 +261,11 @@ test('no passkey and backups waiting show one setup action; it sets up all three
   expect(
     (await fake<{ removed?: boolean }[]>(page, 'passkeys', c.device)).filter((key) => !key.removed),
   ).toHaveLength(1);
-  await page.goto(devices);
+  // Through the Settings list, not a reload: the fake box keeps its backups' passkey key in memory only.
+  await page
+    .getByRole('navigation', { name: 'Settings pages' })
+    .getByRole('link', { name: /^Sign-in and security/ })
+    .click();
   await expect(
     page.getByRole('region', { name: 'PASSKEYS' }).getByText('Passkey ready', { exact: true }),
   ).toBeVisible();
