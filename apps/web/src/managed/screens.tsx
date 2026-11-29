@@ -1893,10 +1893,10 @@ export function SetupScreen({
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const ways = [
-    ...(onPasskey ? [PASSKEY_COPY.setupWay] : []),
-    ...(onScreen ? [COPY.screen.way] : []),
-    ...t.ways,
+  const ways: { id: 'passkey' | 'screen' | 'other'; words: string }[] = [
+    ...(onPasskey ? [{ id: 'passkey' as const, words: PASSKEY_COPY.setupWay }] : []),
+    ...(onScreen ? [{ id: 'screen' as const, words: COPY.screen.way }] : []),
+    ...t.ways.map((words) => ({ id: 'other' as const, words })),
   ];
   const withPasskey = async () => {
     if (!onPasskey) return;
@@ -1914,9 +1914,9 @@ export function SetupScreen({
     <AuthLayout kicker={t.kicker} title={t.title} sub={t.sub} tip={t.tip}>
       <ul className={styles.card} aria-label={t.title}>
         {ways.map((way) => (
-          <li key={way} className={styles.row}>
-            <span className={styles.rowMain}>{way}</span>
-            {way === PASSKEY_COPY.setupWay && (
+          <li key={way.words} className={styles.row}>
+            <span className={styles.rowMain}>{way.words}</span>
+            {way.id === 'passkey' && (
               <Button
                 variant="secondary"
                 size="sm"
@@ -1927,7 +1927,7 @@ export function SetupScreen({
                 {PASSKEY_COPY.setupUse}
               </Button>
             )}
-            {way === COPY.screen.way && onScreen && (
+            {way.id === 'screen' && onScreen && (
               <Button
                 variant="secondary"
                 size="sm"
