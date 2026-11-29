@@ -1,6 +1,6 @@
 /*
  * Settings → Agent → Name and way of talking: Dusty standing beside the name with Save, his feet at the hint's line, and
- * the five ways of talking as choice rows.
+ * the four ways of talking as tiles of Dusty dressed for each, and under them how the picked one sounds.
  */
 .nameRow {
   align-items: flex-end;
@@ -57,39 +57,201 @@
   margin-bottom: 4px;
 }
 
-/* One way of talking: a choice row like the backup destination's (1.5px border, the picked one in ink). */
-.talk {
+/* The four ways of talking side by side, each a tile like a choice row (1.5px border, the picked one in ink). */
+.voices {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.voice {
   position: relative;
-  display: block;
-  padding: 11px 16px 12px 42px;
-  border: 1.5px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 6px 12px;
+  border: 1.5px solid var(--line2);
   border-radius: var(--radius-card);
   background: var(--sf);
-  font-size: 14px;
-  line-height: 1.45;
   cursor: pointer;
 }
 
-.talk[data-selected="true"] {
-  border-color: var(--ink);
+.voice:hover {
+  border-color: var(--mut);
 }
 
-.talk:has(:focus-visible) {
+.voice[data-selected="true"] {
+  border-color: var(--ink);
+  background: var(--sf2);
+}
+
+.voice:has(:focus-visible) {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
 }
 
-.talkRadio {
+/* The radio itself is the whole tile, unseen: the border and the tick say which is picked. */
+.voiceRadio {
   position: absolute;
-  top: 13px;
-  left: 16px;
-  width: 16px;
-  height: 16px;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   margin: 0;
-  accent-color: var(--btn);
+  opacity: 0;
   cursor: pointer;
 }
 
-.talkRadio:focus-visible {
-  outline: none;
+.voiceFace {
+  display: block;
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  overflow: hidden;
+}
+
+.voiceFace img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.voiceName {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.voiceTick {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--btn);
+  color: var(--btnfg);
+}
+
+.voice[data-selected="true"] .voiceTick {
+  display: grid;
+}
+
+.voiceTick svg {
+  width: 11px;
+  height: 11px;
+}
+
+/* How the picked one sounds: its line, then one question and its answer as two chat bubbles. */
+.sample {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 6px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+}
+
+.sampleStyle {
+  margin: 0;
+  color: var(--ink2);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.sampleStyle strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.sampleLabel {
+  color: var(--mut);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.sampleChat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sampleAsk {
+  align-self: flex-end;
+  max-width: 80%;
+  margin: 0;
+  padding: 8px 13px;
+  border-radius: 16px 16px 4px 16px;
+  background: var(--btn);
+  color: var(--btnfg);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.sampleReply {
+  display: flex;
+  align-items: flex-end;
+  gap: 9px;
+  max-width: 88%;
+}
+
+.sampleFace {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  overflow: hidden;
+}
+
+.sampleFace img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.sampleAnswer {
+  margin: 0;
+  padding: 9px 13px;
+  border-radius: 16px 16px 16px 4px;
+  background: var(--bubble);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+/* A phone's width: smaller pictures, so four still fit side by side with their names. */
+@media (max-width: 520px) {
+  .voices {
+    gap: 6px;
+  }
+
+  .voice {
+    padding: 10px 2px 9px;
+    gap: 6px;
+  }
+
+  .voiceFace {
+    width: 52px;
+    height: 52px;
+  }
+
+  .voiceName {
+    font-size: 12px;
+  }
+
+  .voiceTick {
+    top: 5px;
+    right: 5px;
+    width: 15px;
+    height: 15px;
+  }
+
+  .sample {
+    padding: 14px;
+  }
 }

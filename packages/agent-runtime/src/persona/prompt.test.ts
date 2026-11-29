@@ -4,7 +4,7 @@
  * whole, and the preface names the person, the room and what is connected.
  */
 import type { DispatchContext } from '@whombat/core/contracts';
-import { AGENT_FACES, type AgentFace } from '@whombat/core/domain';
+import { AGENT_FACES, type AgentFace, TALK_FACES } from '@whombat/core/domain';
 import { describe, expect, it } from 'vitest';
 import { WHOMBAT_MD_MAX } from '../hermes/config';
 import { mention, personal } from '../testing/contexts';
@@ -41,8 +41,10 @@ describe('SOUL.md', () => {
 
   it('talks the way its face does, and each face differently (agent-voices.md AV-01, AV-02)', () => {
     const soulOf = (face: AgentFace) => soulMd({ ...personal, agent: { ...personal.agent, face } });
-    for (const face of AGENT_FACES) expect(soulOf(face)).toContain(AGENT_VOICES[face]);
-    expect(new Set(AGENT_FACES.map(soulOf)).size).toBe(AGENT_FACES.length);
+    for (const face of TALK_FACES) expect(soulOf(face)).toContain(AGENT_VOICES[face]);
+    expect(new Set(TALK_FACES.map(soulOf)).size).toBe(TALK_FACES.length);
+    // The captain isn't offered any more: an agent that still has its face talks plain.
+    expect(soulOf('skipper')).toBe(soulOf('dusty'));
     expect(soulOf('neo')).toContain('Matrix');
     expect(soulOf('banjo')).toContain('technical');
     expect(soulOf('dusty')).toContain('jargon');

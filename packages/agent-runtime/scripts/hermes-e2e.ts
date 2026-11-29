@@ -37,7 +37,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { DispatchContext } from '@whombat/core';
-import { AGENT_FACES, type AgentFace, agentCharacter } from '@whombat/core/domain';
+import { type AgentFace, agentCharacter, TALK_FACES } from '@whombat/core/domain';
 import { KEY_CATALOG } from '@whombat/core/keys';
 // The runner's own pieces (HE-S137, one-person.md OP-07): the browser's relay, the commands of an outsiders' turn.
 import { Browser } from '../../../apps/runner/src/browser';
@@ -540,7 +540,7 @@ async function main() {
       // The same question for every face (AV-06): read the answers, the check is only that each turn answered.
       const question =
         'The backup disk on our file server is at 92% of 4 TB. Is that a problem, and what should we do?';
-      for (const face of AGENT_FACES) {
+      for (const face of TALK_FACES) {
         // The real turn's words: the preface (with the face's cue, AV-08) and then the question.
         const r = await turn(provider, mcp, turnPrompt(context(question, null, face)), { face });
         console.log(`\n  ${face}:\n    ${r.final.trim().replace(/\n/g, '\n    ')}\n`);

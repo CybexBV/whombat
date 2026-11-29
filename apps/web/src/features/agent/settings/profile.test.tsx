@@ -1,12 +1,12 @@
 /**
- * Settings → the assistant → Name and way of talking: the name with Save, the refusals under the field, the five ways of
- * talking (the stored face), the name everywhere after a rename, and your own Suggestions from the agent. The fixture
+ * Settings → the assistant → Name and way of talking: the name with Save, the refusals under the field, the four ways of
+ * talking (the stored face) with how the picked one sounds, the name everywhere after a rename, and your own Suggestions from the agent. The fixture
  * world's agent is Neo, stored with Neo's face.
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { FIGURE_POSES } from '@whombat/avatars/figures';
-import { agentFaceStyle, agentWords } from '@whombat/client';
+import { agentFaceStyle, agentTalkName, agentTalkSample, agentWords } from '@whombat/client';
 import type { Preferences } from '@whombat/core';
 import { AGENT_NAME_FORM_TEXT, AGENT_NAME_RESERVED_TEXT } from '@whombat/core/domain';
 import { describe, expect, it } from 'vitest';
@@ -18,7 +18,7 @@ const card = async () =>
   (await screen.findByLabelText('NAME')).closest('[data-agent-profile]') as HTMLElement;
 
 describe('Settings → the assistant → Name and way of talking', () => {
-  it('shows Dusty, the agent’s name and its way of talking, with the five ways to pick from', async () => {
+  it('shows Dusty, the agent’s name and its way of talking, with the four ways to pick from', async () => {
     renderApp('/settings?tab=agent', fixtureServices({}));
     const c = await card();
     expect((within(c).getByLabelText('NAME') as HTMLInputElement).value).toBe('Neo');
@@ -30,12 +30,17 @@ describe('Settings → the assistant → Name and way of talking', () => {
     expect(c.querySelectorAll('[data-dusty-figure]')).toHaveLength(1);
     expect(c.querySelector('[data-avatar]')).toBeNull();
     const ways = within(c).getByRole('radiogroup', { name: 'Way of talking' });
-    expect(within(ways).getAllByRole('radio')).toHaveLength(5);
+    expect(within(ways).getAllByRole('radio')).toHaveLength(4);
     expect(
-      (within(ways).getByRole('radio', { name: agentFaceStyle('neo') }) as HTMLInputElement).checked,
+      (within(ways).getByRole('radio', { name: agentTalkName('neo') }) as HTMLInputElement).checked,
     ).toBe(true);
-    // No character names: only how each talks.
-    expect(ways.textContent).not.toMatch(/Banjo|Skipper|Hazel/);
+    // No character names: only how each talks. The captain isn't offered any more.
+    expect(ways.textContent).not.toMatch(/Banjo|Skipper|Hazel|Captain/);
+    // Under them, how the picked one sounds: its line and its answer to the example question.
+    const sample = c.querySelector('[data-talk-sample]') as HTMLElement;
+    expect(sample.dataset.talkSample).toBe('neo');
+    expect(sample.textContent).toContain(agentFaceStyle('neo').split('.')[0]);
+    expect(sample.textContent).toContain(agentTalkSample('neo').answer);
     // No name pool: nothing suggests a name.
     expect(within(c).queryByRole('button', { name: 'Suggest a name' })).toBeNull();
   });
@@ -72,11 +77,13 @@ describe('Settings → the assistant → Name and way of talking', () => {
     const { services, updates } = world({});
     renderApp('/settings?tab=agent', services);
     const c = await card();
-    await user.click(within(c).getByRole('radio', { name: agentFaceStyle('hazel') }));
+    await user.click(within(c).getByRole('radio', { name: agentTalkName('hazel') }));
+    // The example answers at once, in the voice just picked.
+    expect(c.textContent).toContain(agentTalkSample('hazel').answer);
     expect(await screen.findByText(agentWords('Neo').newFace, undefined, { timeout: 3000 })).toBeTruthy();
     await waitFor(() =>
       expect(
-        (within(c).getByRole('radio', { name: agentFaceStyle('hazel') }) as HTMLInputElement).checked,
+        (within(c).getByRole('radio', { name: agentTalkName('hazel') }) as HTMLInputElement).checked,
       ).toBe(true),
     );
     expect(updates).toEqual([{ face: 'hazel' }]);

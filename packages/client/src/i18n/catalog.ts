@@ -34,8 +34,18 @@ const CLIENT_EN = {
   'agent.face.style.dusty': 'Plain and friendly. Everyday words, no jargon.',
   'agent.face.style.banjo': 'Technical. Talks like an engineer, with the exact terms and numbers.',
   'agent.face.style.neo': 'Calm and a little mysterious, with the odd line from The Matrix.',
-  'agent.face.style.skipper': 'An upbeat captain. Decisive, with a touch of sailing talk.',
   'agent.face.style.hazel': 'Accurate and direct. Short, friendly and straight to the point.',
+  'agent.talk.name.dusty': 'Plain',
+  'agent.talk.name.banjo': 'Technical',
+  'agent.talk.name.neo': 'Mysterious',
+  'agent.talk.name.hazel': 'Direct',
+  'agent.talk.sample.label': 'How it sounds',
+  'agent.talk.sample.question': 'Did last night’s backup work?',
+  'agent.talk.sample.dusty': 'Yes, everything is safely saved. Your photos and files are fine.',
+  'agent.talk.sample.banjo':
+    'Yes. The snapshot finished at 03:12: 4.2 GB new, 0 errors, encrypted to the NAS. Next run at 03:00.',
+  'agent.talk.sample.neo': 'Yes. Everything is safely stored. No glitch in the Matrix last night.',
+  'agent.talk.sample.hazel': 'Yes, it finished at 03:12. All fine.',
 
   // Settings groups & home
   'settings.title': 'Settings',
@@ -1452,8 +1462,18 @@ const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
   'agent.face.style.dusty': 'Gewoon en vriendelijk. Dagelijkse woorden, geen jargon.',
   'agent.face.style.banjo': 'Technisch. Praat als een engineer, met exacte termen en cijfers.',
   'agent.face.style.neo': 'Kalm en een beetje mysterieus, met af en toe een zin uit The Matrix.',
-  'agent.face.style.skipper': 'Een vrolijke kapitein. Daadkrachtig, met een vleugje zeiltaal.',
   'agent.face.style.hazel': 'Nauwkeurig en direct. Kort, vriendelijk en meteen ter zake.',
+  'agent.talk.name.dusty': 'Gewoon',
+  'agent.talk.name.banjo': 'Technisch',
+  'agent.talk.name.neo': 'Mysterieus',
+  'agent.talk.name.hazel': 'Direct',
+  'agent.talk.sample.label': 'Zo klinkt het',
+  'agent.talk.sample.question': 'Is de back-up van vannacht gelukt?',
+  'agent.talk.sample.dusty': 'Ja, alles is netjes bewaard. Je foto’s en bestanden staan veilig.',
+  'agent.talk.sample.banjo':
+    'Ja. Snapshot om 03:12 klaar: 4,2 GB nieuw, 0 fouten, versleuteld naar de NAS. Volgende run om 03:00.',
+  'agent.talk.sample.neo': 'Ja. Alles is veilig opgeslagen. Geen glitch in de Matrix vannacht.',
+  'agent.talk.sample.hazel': 'Ja, gelukt om 03:12. Niets aan de hand.',
 
   // Settings groups & home
   'settings.title': 'Instellingen',

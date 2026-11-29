@@ -14,6 +14,7 @@
     "./figure-urls": "./src/figureUrls.ts",
     "./daily": "./src/daily.ts",
     "./daily-urls": "./src/dailyUrls.ts",
+    "./voice-urls": "./src/voiceUrls.ts",
     "./art/*": "./art/*"
   },
   "scripts": {

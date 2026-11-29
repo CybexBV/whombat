@@ -4,7 +4,7 @@
 
 A Whombat is one person’s box with one workplace (“burrow”) and one agent. The person talks to the agent in Chat,
 uses connected services and servers, and follows its plans, runs, approvals and automations. The person chooses
-the agent’s name and one of five ways of talking. The agent always looks like Dusty, the painted character in
+the agent’s name and one of four ways of talking. The agent always looks like Dusty, the painted character in
 `dusty/`; the ways of talking change its voice only and do not add agents or roles.
 Only the person’s devices sign in. Incoming website feedback, customer reports and mail stay separate from their work.
 

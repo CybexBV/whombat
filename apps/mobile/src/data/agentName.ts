@@ -4,14 +4,14 @@
  * which only chooses the voice; a pick saves). Who it is (`theAgentOf`) and the words that mean it (`agentWords`: “Ask
  * Neo…”, “Way of talking”) are `@whombat/client`'s, the web's too. Pure.
  */
-import { agentFaceStyleIn } from '@whombat/client';
+import { agentFaceStyleIn, agentTalkName } from '@whombat/client';
 import {
-  AGENT_FACES,
   AGENT_NAME_PATTERN,
-  type AgentFace,
   agentNameFormText,
   agentNameReservedText,
   isReservedAgentName,
+  TALK_FACES,
+  type TalkFace,
 } from '@whombat/core';
 import { mobileTranslator } from '../i18n/translate';
 
@@ -21,9 +21,13 @@ export function nameAndFaceText(locale?: string) {
   return { name: t('data.agentName.name'), save: t('data.agentName.save') };
 }
 
-/** The five ways of talking in `AGENT_FACES` order, each as the line that says how it talks. */
-export function talkChoices(locale?: string): { value: AgentFace; title: string }[] {
-  return AGENT_FACES.map((value) => ({ value, title: agentFaceStyleIn(value, locale) }));
+/** The four ways of talking offered, in `TALK_FACES` order: each its short name and the line that says how it talks. */
+export function talkChoices(locale?: string): { value: TalkFace; name: string; title: string }[] {
+  return TALK_FACES.map((value) => ({
+    value,
+    name: agentTalkName(value, locale),
+    title: agentFaceStyleIn(value, locale),
+  }));
 }
 
 /** The name from the field: trimmed. */

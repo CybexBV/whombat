@@ -1,21 +1,26 @@
 import { figurePoseAt } from '@whombat/avatars/figures';
+import { VOICE_URLS } from '@whombat/avatars/voice-urls';
 import {
+  AGENT_FACE_BACKGROUND,
   type AgentWords,
   ApiError,
   agentFaceOf,
   agentFaceStyleIn,
+  agentTalkName,
+  agentTalkSample,
   agentWords,
   InvalidRequestError,
 } from '@whombat/client';
 import { useSetAgentModel } from '@whombat/client/react';
 import {
-  AGENT_FACES,
   AGENT_NAME_FORM_TEXT,
   AGENT_NAME_MAX,
   AGENT_NAME_PATTERN,
   AGENT_NAME_RESERVED_TEXT,
   type AgentFace,
   isReservedAgentName,
+  TALK_FACES,
+  talkingFace,
 } from '@whombat/core/domain';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '../../../components/Button';
@@ -70,7 +75,10 @@ export function ProfileTab({ burrow, profile }: SettingsTabProps) {
   useEffect(() => () => clearTimeout(faceTimer.current ?? undefined), []);
 
   const savedFace = agentFaceOf(agent);
-  const face = picked ?? savedFace;
+  // A face no longer offered (the captain) talks plain, so plain shows picked.
+  const face = talkingFace(picked ?? savedFace);
+  const sample = agentTalkSample(face, uiLocale);
+  const [styleHead, styleRest] = splitStyle(agentFaceStyleIn(face, uiLocale));
   const trimmed = name.trim();
   const dirty = trimmed !== savedName;
 
@@ -180,12 +188,7 @@ export function ProfileTab({ burrow, profile }: SettingsTabProps) {
           </span>
         </div>
       </form>
-      <div
-        className={`${styles.row} ${own.talkRow}`}
-        role="radiogroup"
-        aria-labelledby={`${ids}-talk`}
-        aria-describedby={`${ids}-talk-hint`}
-      >
+      <div className={`${styles.row} ${own.talkRow}`}>
         <span className={styles.rowMain}>
           <span className={styles.rowTitle} id={`${ids}-talk`}>
             {words.talkTitle}
@@ -194,23 +197,68 @@ export function ProfileTab({ burrow, profile }: SettingsTabProps) {
             {words.talkLine}
           </span>
         </span>
-        {AGENT_FACES.map((key) => (
-          <label key={key} className={own.talk} data-selected={key === face}>
-            <input
-              type="radio"
-              className={own.talkRadio}
-              name={`${ids}-talk`}
-              value={key}
-              checked={key === face}
-              onChange={() => pickFace(key)}
-            />
-            {agentFaceStyleIn(key, uiLocale)}
-          </label>
-        ))}
+        <div
+          className={own.voices}
+          role="radiogroup"
+          aria-labelledby={`${ids}-talk`}
+          aria-describedby={`${ids}-talk-hint`}
+        >
+          {TALK_FACES.map((key) => (
+            <label key={key} className={own.voice} data-selected={key === face} data-voice={key}>
+              <input
+                type="radio"
+                className={own.voiceRadio}
+                name={`${ids}-talk`}
+                value={key}
+                checked={key === face}
+                onChange={() => pickFace(key)}
+              />
+              <span className={own.voiceFace} style={{ background: AGENT_FACE_BACKGROUND }}>
+                <img src={VOICE_URLS[key]} alt="" width={76} height={76} draggable={false} />
+              </span>
+              <span className={own.voiceName}>{agentTalkName(key, uiLocale)}</span>
+              <span className={own.voiceTick}>
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 12 12"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M2.5 6.2 5 8.5l4.5-5" />
+                </svg>
+              </span>
+            </label>
+          ))}
+        </div>
+        <div className={own.sample} data-talk-sample={face}>
+          <p className={own.sampleStyle}>
+            <strong>{styleHead}</strong>
+            {styleRest ? ` ${styleRest}` : null}
+          </p>
+          <span className={own.sampleLabel}>{sample.label}</span>
+          <div className={own.sampleChat}>
+            <p className={own.sampleAsk}>{sample.question}</p>
+            <div className={own.sampleReply}>
+              <span className={own.sampleFace} style={{ background: AGENT_FACE_BACKGROUND }}>
+                <img src={VOICE_URLS[face]} alt={words.Name} width={30} height={30} />
+              </span>
+              <p className={own.sampleAnswer}>{sample.answer}</p>
+            </div>
+          </div>
+        </div>
       </div>
       <SuggestionsRow burrow={burrow} words={words} />
     </div>
   );
+}
+
+/** A way of talking's line, its first sentence apart to set in bold: “Accurate and direct.” and the rest. */
+function splitStyle(line: string): [string, string] {
+  const end = line.indexOf('. ');
+  return end < 0 ? [line, ''] : [line.slice(0, end + 1), line.slice(end + 2)];
 }
 
 /**
