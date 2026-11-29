@@ -188,6 +188,12 @@ describe('i18n literal lint', () => {
     expect(countLiterals('<button>Send keys</button>', false)).toBe(0);
   });
 
+  it('leaves out lines and files marked as not user-facing', () => {
+    expect(countLiterals('// i18n-ignore: font names\n<span>DM Mono</span>\n<b>Send keys</b>', true)).toBe(1);
+    expect(countLiterals('<span>DM Mono</span> {/* i18n-ignore: a font */}', true)).toBe(0);
+    expect(countLiterals("// i18n-ignore-file: test data\nconst a = { label: 'Send keys' };", false)).toBe(0);
+  });
+
   it('finds no regressions across the repository', () => {
     expect(lintLiterals().errors).toEqual([]);
   });
