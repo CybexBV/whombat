@@ -1,5 +1,9 @@
 # Rackoon API contract (hub ↔ web UI)
 
+Rackoon's web UI is gone; Whombat's server reads these shapes now
+(`WHOMBAT.md`). The sign-in parts (§2, §7.2 and the `/auth/*`, `/users`
+and `/tokens` mentions) describe routes the hub no longer has.
+
 The base contract is `docs/handoff/docs/API.md`; the fixtures in
 `docs/handoff/sample-data/` are response bodies of the read endpoints and
 must keep working unchanged as UI test data. This file lists **what Rackoon

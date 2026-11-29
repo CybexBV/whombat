@@ -72,7 +72,7 @@ release's commit carries the release's id as a tag.
 | `scripts/package` | `@whombat/package` | `pnpm bundle:runtime`: the appliance's reproducible, signed runtime bundle per architecture. |
 | `tools/visual` | | The visual reference harness (`ref:shot`, `visual:diff`). |
 | `appliance/` | (Go, Nix) | The appliance: `flake.nix` and the NixOS image, the manager and the update helper, backup, the console, the release tools, the integration harness (`appliance/harness`, a pnpm project of its own) and the VM tests. Its own guide is `appliance/CLAUDE.md`. |
-| `hosts/` | (Go) | The hosts service: the hub (`whombat-hosts`), the agents on monitored servers, Whombat Helper for macOS, and the hub's own web UI (`hosts/web`, a pnpm project of its own). Its own guide is `hosts/CLAUDE.md`. |
+| `hosts/` | (Go) | The hosts service: the hub (`whombat-hosts`), the agents on monitored servers and Whombat Helper for macOS. The hub has no screens of its own: Whombat's server is its only client. Its own guide is `hosts/CLAUDE.md`. |
 
 - **Releases for other repositories**: `pnpm contracts:release` makes the contracts' tarballs and Go archive (tag
   `contracts-v<version>`) that control and the relay vendor; `pnpm app:release` makes the app's release (tag
