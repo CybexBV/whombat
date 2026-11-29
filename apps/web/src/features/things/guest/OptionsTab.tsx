@@ -130,7 +130,7 @@ export function OptionsTab({ ctx }: { ctx: EditCtx; guest: HostGuestDetail }) {
               {...p}
               k="ostype"
               title={`OS type of ${name}`}
-              label="OS type"
+              label={t('options.osType')}
               options={OS_TYPES}
               read={(x) => x ?? 'other'}
               write={(x) => x}
@@ -189,7 +189,7 @@ export function OptionsTab({ ctx }: { ctx: EditCtx; guest: HostGuestDetail }) {
             {...p}
             k="cmode"
             title={`Console mode of ${name}`}
-            label="Console mode"
+            label={t('options.consoleMode')}
             options={CONSOLE_MODES}
           />
         ),
@@ -216,7 +216,7 @@ export function OptionsTab({ ctx }: { ctx: EditCtx; guest: HostGuestDetail }) {
           <TextKeyDialog
             {...p}
             k="timezone"
-            label="Time zone"
+            label={t('options.timeZone')}
             mono
             hint="Like Europe/Amsterdam, or host. Empty: the server’s."
             check={(s) =>
@@ -236,8 +236,8 @@ export function OptionsTab({ ctx }: { ctx: EditCtx; guest: HostGuestDetail }) {
           {...p}
           k="protection"
           title={`Protection of ${name}`}
-          label="Protect it from being deleted"
-          description="Proxmox refuses to delete it or its disks while this is on."
+          label={t('options.protect')}
+          description={t('options.protectBody')}
         />
       ),
     },
@@ -425,6 +425,7 @@ export function FlagDialog({
 }
 
 function StartupDialog({ ctx, onClose }: DialogProps) {
+  const { t } = useWebI18n();
   const cur = currentValue(ctx.config, 'startup');
   const [on, setOn] = useState(isOn(currentValue(ctx.config, 'onboot')));
   const [s, setS] = useState(() => readStartup(cur));
@@ -452,10 +453,10 @@ function StartupDialog({ ctx, onClose }: DialogProps) {
     >
       {(errors) => (
         <>
-          <Check label="Start it when the server starts" checked={on} onChange={setOn} />
+          <Check label={t('options.startWhenServerStarts')} checked={on} onChange={setOn} />
           <div className={styles.formRow}>
             <TextField
-              label="In turn"
+              label={t('options.inTurn')}
               inputMode="numeric"
               value={s.order}
               placeholder="Any"
@@ -468,7 +469,7 @@ function StartupDialog({ ctx, onClose }: DialogProps) {
               value={s.up}
               placeholder="0"
               error={u.error}
-              hint="Before the next one starts."
+              hint={t('options.beforeNext')}
               onChange={(e) => setS({ ...s, up: e.target.value })}
             />
             <TextField
@@ -477,7 +478,7 @@ function StartupDialog({ ctx, onClose }: DialogProps) {
               value={s.down}
               placeholder="180"
               error={d.error}
-              hint="Then it’s stopped."
+              hint={t('options.thenStopped')}
               onChange={(e) => setS({ ...s, down: e.target.value })}
             />
           </div>
@@ -523,6 +524,7 @@ function HotplugDialog({ ctx, onClose }: DialogProps) {
 
 /** The guest agent and its settings; every other setting of the key stays (PX-08). */
 function AgentDialog({ ctx, onClose }: DialogProps) {
+  const { t } = useWebI18n();
   const cur = currentValue(ctx.config, 'agent');
   const [was] = useState(() => readAgent(cur));
   const [a, setA] = useState<AgentOpts>(was);
@@ -539,17 +541,17 @@ function AgentDialog({ ctx, onClose }: DialogProps) {
       {(errors) => (
         <>
           <Check
-            label="Use the guest agent"
+            label={t('options.useAgent')}
             checked={a.enabled}
             onChange={(enabled) => setA({ ...a, enabled })}
           />
           <Check
-            label="Trim its disks after a move or clone"
+            label={t('options.trimDisks')}
             checked={a.fstrim}
             onChange={(fstrim) => setA({ ...a, fstrim })}
           />
           <Check
-            label="Pause its file systems during a backup"
+            label={t('options.freezeFs')}
             checked={a.freezeFs}
             onChange={(freezeFs) => setA({ ...a, freezeFs })}
           />
@@ -603,6 +605,7 @@ function FeaturesDialog({ ctx, onClose }: DialogProps) {
 
 /** Tags as chips: type one and press Enter (or “,”), remove one with its ×; stored as Proxmox's “a;b” list. */
 function TagsDialog({ ctx, onClose }: DialogProps) {
+  const { t } = useWebI18n();
   const was = parseTags(currentValue(ctx.config, 'tags'));
   const [tags, setTags] = useState(was);
   const [text, setText] = useState('');
@@ -659,7 +662,7 @@ function TagsDialog({ ctx, onClose }: DialogProps) {
             </ul>
           ) : null}
           <Field
-            label="Add a tag"
+            label={t('options.addTag')}
             hint={`Press Enter to add it. ${tags.length} ${tags.length === 1 ? 'tag' : 'tags'}.`}
             error={errors.tags ?? error ?? typed.error}
           >

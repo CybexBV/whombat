@@ -1,8 +1,8 @@
 /**
- * Ratcheting JSX/TSX hardcoded-text check (docs/decisions/i18n.md I18N-10).
+ * Ratcheting JSX/TSX hardcoded-text check (docs/decisions/i18n.md).
  *
- * Finds literal English copy of two words or more in TS and TSX files under UI surfaces (JSX text, text attributes and
- * object-literal copy properties such as `label` and `title`) and compares
+ * Finds literal English copy of two words or more in TS and TSX files under UI surfaces (JSX text, text attributes
+ * such as `label`, `hint` and `aria-label`, and object-literal copy properties such as `label` and `title`) and compares
  * per-file counts against `scripts/i18n/lint-baseline.json`. Files can improve (fewer
  * hardcoded strings), never regress. Run with `--update-baseline` after translating screens.
  *
@@ -24,8 +24,9 @@ const IGNORE_RE =
   /(\.test\.tsx?$|\.stories\.tsx?$|\.d\.ts$|\/i18n\/|\/locales\/|\/fixtures\/|\/mocks\/|\/vendor\/)/;
 /** Visible JSX text of two words or more (“Send keys”), starting with a capital letter; code and symbols don't match. */
 const JSX_TEXT_RE = />\s*([A-Z][A-Za-z’']+(?:\s+[A-Za-z’'-]+){1,}[.!?…]?)\s*</g;
+/** Props a person reads: the visible ones (`label`, `hint`, `description`, `meta`…) and the ones a screen reader says. */
 const ATTR_TEXT_RE =
-  /\b(?:placeholder|aria-label|title|alt|accessibilityLabel|accessibilityHint)="([A-Z][A-Za-z’']+(?:\s+[A-Za-z’'-]+){1,}[.!?…]?)"/g;
+  /\b(?:placeholder|aria-label|title|alt|accessibilityLabel|accessibilityHint|label|hint|description|meta|kicker|note|empty|message|text|copied|confirm|confirmLabel)="([A-Z][A-Za-z’']+(?:\s+[A-Za-z’'-]+){1,}[.!?…]?)"/g;
 /**
  * UI copy kept in object literals (`label: 'Send keys'`, `title: "Moving faces"`): a quoted string of two words or
  * more starting with a capital letter. Identifiers (`'send_keys'`, `'API'`) and template strings don't match.

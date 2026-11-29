@@ -93,7 +93,7 @@ export function LibvirtOptionsTab({
           {...p}
           k="autostart"
           title={`Start ${name} with the server?`}
-          label="Starts when the server starts"
+          label={t('lv.startsWithServer')}
           options={[
             { value: '0', label: 'No' },
             { value: '1', label: 'Yes' },

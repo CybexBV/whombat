@@ -110,6 +110,7 @@ export function ReplicationTab({
 }
 
 function AddJobDialog({ ctx, taken, onClose }: { ctx: EditCtx; taken: string[]; onClose: () => void }) {
+  const { t } = useWebI18n();
   const choices = useHostManageRead({
     params: { burrow: ctx.burrow, serverId: ctx.serverId },
     query: { op: 'choices', platform: 'pve' },
@@ -160,7 +161,7 @@ function AddJobDialog({ ctx, taken, onClose }: { ctx: EditCtx; taken: string[]; 
       }
     >
       <SelectField
-        label="To node"
+        label={t('replication.toNode')}
         options={nodes.map((n) => ({ value: n, label: n }))}
         value={to}
         error={fields.target}
@@ -168,7 +169,7 @@ function AddJobDialog({ ctx, taken, onClose }: { ctx: EditCtx; taken: string[]; 
       />
       <div className={styles.formRow}>
         <TextField
-          label="How often"
+          label={t('replication.howOften')}
           mono
           value={schedule}
           hint="*/15 is every 15 minutes, 02:00 every day at 02:00."

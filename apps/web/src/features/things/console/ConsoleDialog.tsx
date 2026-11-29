@@ -637,10 +637,10 @@ function ConsoleView({
   /* The status line --------------------------------------------------------------------------------- */
 
   const statusWords = connected
-    ? 'Connected'
+    ? t('console.connected')
     : live || phase.kind === 'starting'
-      ? 'Connecting…'
-      : 'Not connected';
+      ? t('console.connecting')
+      : t('console.notConnected');
   const meta = connected
     ? [size ?? session.resolution, session.latencyMs != null ? `${session.latencyMs} ms` : null]
         .filter(Boolean)
@@ -652,10 +652,10 @@ function ConsoleView({
     !off &&
     (manageablePlatform(guest) || guest.platform === 'docker' || guest.platform === 'libvirt');
   const hint = readOnly
-    ? 'The latest lines, then new ones as they come · read only'
+    ? t('console.hintReadOnly')
     : kind === 'screen'
-      ? 'Click the screen to use it · Ctrl+Alt gives the keyboard back'
-      : 'Click the shell to type · Ctrl+Alt gives the keyboard back';
+      ? t('console.hintScreen')
+      : t('console.hintShell');
 
   return (
     <>
@@ -666,7 +666,9 @@ function ConsoleView({
             {GUEST_STATE_WORDS[guest.state]}
           </Badge>
         ) : null}
-        <span className={styles.kind}>{guest ? guestKindText(guest) : mac ? MAC_KIND_WORD : 'Server'}</span>
+        <span className={styles.kind}>
+          {guest ? guestKindText(guest) : mac ? MAC_KIND_WORD : t('console.list.server')}
+        </span>
         <div className={styles.headEnd}>
           {protocols.length > 1 && enabled ? (
             <SegmentedControl

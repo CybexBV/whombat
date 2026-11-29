@@ -520,6 +520,7 @@ function RestartConfirm({
   guest: HostGuestDetail;
   onClose: () => void;
 }) {
+  const { t } = useWebI18n();
   const change = useHostsChange(api.hosts.guestAction);
   const { run, busy } = useChangeRunner();
   const [error, setError] = useState<string | null>(null);
@@ -528,7 +529,7 @@ function RestartConfirm({
       open
       title={`Restart ${guest.name} now?`}
       body="It’s down for a moment while it restarts, then runs with the new settings."
-      confirm="Restart now"
+      confirm={t('guest.restartNow')}
       busy={busy}
       error={error}
       onClose={onClose}

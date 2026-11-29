@@ -25,6 +25,7 @@ import { Icon } from '../../../components/Icon';
 import { Input } from '../../../components/Input';
 import { Modal, ModalTitle } from '../../../components/Modal';
 import { useToast } from '../../../components/Toast';
+import { useWebI18n } from '../../../i18n/provider';
 import { Field, OptionCards } from '../../connectors/CatalogParts';
 import { useBurrowContext, useNow } from '../../messaging/useRoom';
 import { AppLink } from '../parts';
@@ -90,6 +91,7 @@ export function KeepQuietDialog({
   actions: KeepQuietActions;
   onClose: () => void;
 }) {
+  const { t } = useWebI18n();
   const ids = useId();
   const { timeZone } = useBurrowContext(burrow);
   const now = useNow(30_000);
@@ -132,7 +134,7 @@ export function KeepQuietDialog({
       >
         <OptionCards
           name={`${ids}-until`}
-          label="How long"
+          label={t('things.howLong')}
           options={options.map((o) => ({
             value: o.choice,
             label: o.label,

@@ -186,10 +186,10 @@ function PreviewCard({
           {meta && <span className={styles.meta}>{meta}</span>}
         </span>
         <span className={styles.actions}>
-          <ActionButton icon={Maximize2} label="Open full screen" onClick={() => setFull(true)} />
+          <ActionButton icon={Maximize2} label={t('messages.openFullScreen')} onClick={() => setFull(true)} />
           <ActionButton
             icon={Code2}
-            label="View source"
+            label={t('messages.viewSource')}
             pressed={showSource}
             onClick={() => setShowSource((s) => !s)}
           />

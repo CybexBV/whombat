@@ -76,7 +76,7 @@ export function PinsPane({ burrow, onClose }: { burrow: string; onClose: () => v
           <h2 className={styles.title}>Pinned</h2>
           {conversation && <span className={styles.context}>{conversation.title}</span>}
         </div>
-        <IconButton label="Close pinned messages" onClick={onClose}>
+        <IconButton label={t('chat.closePins')} onClick={onClose}>
           <Icon name="close" size={16} />
         </IconButton>
       </div>

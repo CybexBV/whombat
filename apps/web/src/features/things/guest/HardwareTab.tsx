@@ -135,6 +135,7 @@ function procWords(v: Record<string, string>): string {
 }
 
 export function HardwareTab({ ctx }: { ctx: EditCtx; guest: HostGuestDetail }) {
+  const { t } = useWebI18n();
   const choices = useChoices(ctx);
   const [open, setOpen] = useState<Open | null>(null);
   const cfg = ctx.config;
@@ -175,7 +176,7 @@ export function HardwareTab({ ctx }: { ctx: EditCtx; guest: HostGuestDetail }) {
             {...p}
             k="vga"
             title={`Display of ${name}`}
-            label="Graphics card"
+            label={t('hardware.graphicsCard')}
             options={VGA_TYPES}
             read={typeOf}
             write={(x, cur) => withType(cur, x)}
@@ -202,7 +203,7 @@ export function HardwareTab({ ctx }: { ctx: EditCtx; guest: HostGuestDetail }) {
             {...p}
             k="scsihw"
             title={`SCSI controller of ${name}`}
-            label="SCSI controller"
+            label={t('hardware.scsiController')}
             options={SCSI_CONTROLLERS}
             hint={(x) => (x === 'virtio-scsi-single' ? 'Lets each disk have its own IO thread.' : undefined)}
           />
@@ -443,7 +444,9 @@ function VmCards({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
             value={optionLabel(SCSI_CONTROLLERS, v.scsihw ?? 'lsi')}
             next={next('scsihw', (x) => optionLabel(SCSI_CONTROLLERS, x || 'lsi'))}
             locked={lock('scsihw')}
-            action={<EditBtn label="SCSI controller" onClick={() => setOpen({ kind: 'scsihw' })} />}
+            action={
+              <EditBtn label={t('hardware.scsiController')} onClick={() => setOpen({ kind: 'scsihw' })} />
+            }
           />
         </div>
       </Card>

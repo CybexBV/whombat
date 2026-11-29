@@ -16,7 +16,7 @@ export function BranchTabs({ tab, fileCount, onTabChange, panelId }: BranchTabsP
   const { t } = useWebI18n();
   return (
     <Tabs
-      label="Branch room"
+      label={t('branch.roomLabel')}
       idPrefix="branch-tab"
       panelId={panelId}
       value={tab}

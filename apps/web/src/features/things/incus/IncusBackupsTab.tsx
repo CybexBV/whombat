@@ -128,7 +128,7 @@ export function IncusBackupsTab({
                     ) : list.isLoading ? (
                       DASH
                     ) : (
-                      <StateCell tone="mut" text="None yet" />
+                      <StateCell tone="mut" text={t('incus.noneYet')} />
                     )}
                   </td>
                   <td className={cx(styles.num, styles.dropM)}>{mine.length || DASH}</td>

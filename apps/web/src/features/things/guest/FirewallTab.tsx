@@ -348,6 +348,7 @@ interface EditProps {
 }
 
 function OptionsDialog({ burrow, serverId, guestId, name, fw, onClose }: EditProps) {
+  const { t } = useWebI18n();
   const [v, setV] = useState<Record<string, string>>(() =>
     Object.fromEntries(Object.keys(FIREWALL_DEFAULTS).map((k) => [k, firewallOption(fw, k)])),
   );
@@ -413,13 +414,13 @@ function OptionsDialog({ burrow, serverId, guestId, name, fw, onClose }: EditPro
       ))}
       <div className={styles.formRow}>
         <SelectField
-          label="Log incoming"
+          label={t('firewall.logIncoming')}
           options={levels}
           value={v.log_level_in}
           onChange={(e) => put('log_level_in', e.target.value)}
         />
         <SelectField
-          label="Log outgoing"
+          label={t('firewall.logOutgoing')}
           options={levels}
           value={v.log_level_out}
           onChange={(e) => put('log_level_out', e.target.value)}
@@ -547,7 +548,7 @@ function RuleDialog({
       <div className={styles.formRow}>
         {group ? (
           <SelectField
-            label="Security group"
+            label={t('firewall.securityGroup')}
             options={(fw.groups ?? []).map((x) => ({ value: x, label: x }))}
             value={r.action}
             error={errs.action ?? fields.action}
@@ -629,7 +630,7 @@ function RuleDialog({
             {ports ? (
               <>
                 <TextField
-                  label="To port"
+                  label={t('firewall.toPort')}
                   mono
                   value={r.dport ?? ''}
                   placeholder="443"
@@ -637,7 +638,7 @@ function RuleDialog({
                   onChange={(e) => put('dport', e.target.value)}
                 />
                 <TextField
-                  label="From port"
+                  label={t('firewall.fromPort')}
                   mono
                   value={r.sport ?? ''}
                   placeholder="any"
@@ -662,7 +663,7 @@ function RuleDialog({
         error={fields.comment}
         onChange={(e) => put('comment', e.target.value)}
       />
-      <Check label="The rule is on" checked={r.enable} onChange={(v) => put('enable', v)} />
+      <Check label={t('firewall.ruleOn')} checked={r.enable} onChange={(v) => put('enable', v)} />
     </FormDialog>
   );
 }

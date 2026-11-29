@@ -162,7 +162,7 @@ function CreateForm({
       </Section>
       <Section title="Image">
         <SelectField
-          label="Start from"
+          label={t('incus.startFrom')}
           options={[
             ...images.map((o) => ({ value: o.value, label: o.label, group: o.group })),
             { value: TYPED, label: t('incus.anotherImage'), group: 'From images.linuxcontainers.org' },
@@ -236,7 +236,7 @@ function CreateForm({
         </div>
         <div className={styles.formRow}>
           <SelectField
-            label="Storage pool"
+            label={t('incus.storagePool')}
             value={f.pool}
             error={errors.pool}
             options={choices.storages.map((s) => ({ value: s.id, label: s.id }))}
@@ -257,7 +257,7 @@ function CreateForm({
       {cloud ? (
         <Section title="Cloud-init">
           <TextAreaField
-            label="User data"
+            label={t('incus.userData')}
             rows={6}
             value={f.cloudInit}
             placeholder={CLOUD_INIT_EXAMPLE}
@@ -268,7 +268,7 @@ function CreateForm({
           />
         </Section>
       ) : null}
-      <Check label="Start it once it’s made" checked={f.start} onChange={(v) => set('start', v)} />
+      <Check label={t('create.startOnceMade')} checked={f.start} onChange={(v) => set('start', v)} />
     </FormDialog>
   );
 }

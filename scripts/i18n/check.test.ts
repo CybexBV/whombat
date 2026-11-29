@@ -179,6 +179,15 @@ describe('i18n literal lint', () => {
     expect(countLiterals('<Text accessibilityLabel="Moving faces" />', true)).toBe(1);
     expect(
       countLiterals(
+        '<Check label="Start it once it’s made" /><Field label="VM ID" hint="Against other guests." /><Dialog kicker="NEW FOLDER" confirm="Stop the array" />',
+        true,
+      ),
+    ).toBe(5);
+    expect(
+      countLiterals('<Check label="Cores" /><Field label={t(\'create.name\')} meta="vmid" />', true),
+    ).toBe(0);
+    expect(
+      countLiterals(
         "const row = { label: 'Send keys', title: \"Moving faces\", hint: 'A device asks' };",
         false,
       ),

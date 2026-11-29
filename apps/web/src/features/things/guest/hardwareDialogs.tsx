@@ -239,7 +239,7 @@ export function VmCpuDialog({ ctx, choices, onClose }: DialogProps) {
               onChange={(e) => setSockets(e.target.value)}
             />
             <TextField
-              label="Cores per socket"
+              label={t('hardware.coresPerSocket')}
               inputMode="numeric"
               value={cores}
               error={c.error ?? errors.cores}
@@ -266,7 +266,7 @@ export function VmCpuDialog({ ctx, choices, onClose }: DialogProps) {
               onChange={(e) => setVcpus(e.target.value)}
             />
             <TextField
-              label="CPU limit"
+              label={t('hardware.cpuLimit')}
               inputMode="decimal"
               value={limit}
               placeholder={t('hardware.noLimit')}
@@ -275,12 +275,12 @@ export function VmCpuDialog({ ctx, choices, onClose }: DialogProps) {
               onChange={(e) => setLimit(e.target.value)}
             />
             <TextField
-              label="CPU weight"
+              label={t('hardware.cpuWeight')}
               inputMode="numeric"
               value={units}
               placeholder="100"
               error={u.error ?? errors.cpuunits}
-              hint="Against other guests."
+              hint={t('hardware.againstOthers')}
               onChange={(e) => setUnits(e.target.value)}
             />
           </div>
@@ -332,7 +332,7 @@ export function CtCpuDialog({ ctx, onClose }: DialogProps) {
             onChange={(e) => setCores(e.target.value)}
           />
           <TextField
-            label="CPU limit"
+            label={t('hardware.cpuLimit')}
             inputMode="decimal"
             value={limit}
             placeholder={t('hardware.noLimit')}
@@ -341,12 +341,12 @@ export function CtCpuDialog({ ctx, onClose }: DialogProps) {
             onChange={(e) => setLimit(e.target.value)}
           />
           <TextField
-            label="CPU weight"
+            label={t('hardware.cpuWeight')}
             inputMode="numeric"
             value={units}
             placeholder="100"
             error={u.error ?? errors.cpuunits}
-            hint="Against other guests."
+            hint={t('hardware.againstOthers')}
             onChange={(e) => setUnits(e.target.value)}
           />
         </div>
@@ -409,6 +409,7 @@ export function SelectKeyDialog({
 /* Disks --------------------------------------------------------------------------------------------- */
 
 function DiskOptFields({ o, set, bus }: { o: DiskOpts; set: (o: DiskOpts) => void; bus: string }) {
+  const { t } = useWebI18n();
   const offers = busOffers(bus);
   return (
     <>
@@ -425,14 +426,22 @@ function DiskOptFields({ o, set, bus }: { o: DiskOpts; set: (o: DiskOpts) => voi
           onChange={(discard) => set({ ...o, discard })}
         />
         {offers.iothread ? (
-          <Check label="IO thread" checked={o.iothread} onChange={(iothread) => set({ ...o, iothread })} />
+          <Check
+            label={t('hardware.ioThread')}
+            checked={o.iothread}
+            onChange={(iothread) => set({ ...o, iothread })}
+          />
         ) : null}
         {offers.ssd ? (
-          <Check label="Show it as an SSD" checked={o.ssd} onChange={(ssd) => set({ ...o, ssd })} />
+          <Check label={t('hardware.showAsSsd')} checked={o.ssd} onChange={(ssd) => set({ ...o, ssd })} />
         ) : null}
-        <Check label="Include in backups" checked={o.backup} onChange={(backup) => set({ ...o, backup })} />
         <Check
-          label="Include in replication"
+          label={t('hardware.inBackups')}
+          checked={o.backup}
+          onChange={(backup) => set({ ...o, backup })}
+        />
+        <Check
+          label={t('hardware.inReplication')}
           checked={o.replicate}
           onChange={(replicate) => set({ ...o, replicate })}
         />
@@ -652,6 +661,7 @@ export function RemoveDialog({
 
 /** An unused disk attached again: on a bus (VMs) or at a folder (containers). */
 export function AttachDialog({ ctx, k, onClose }: DialogProps & { k: string }) {
+  const { t } = useWebI18n();
   const vm = ctx.config.kind === 'vm';
   const [bus, setBus] = useState<VmBus>('scsi');
   const [path, setPath] = useState('/mnt/data');
@@ -672,7 +682,7 @@ export function AttachDialog({ ctx, k, onClose }: DialogProps & { k: string }) {
             <BusSelect value={bus} onChange={setBus} slot={key} />
           ) : (
             <TextField
-              label="Folder in the container"
+              label={t('hardware.folderInContainer')}
               mono
               value={path}
               autoFocus
@@ -924,7 +934,7 @@ export function NicDialog({ ctx, choices, k, onClose }: DialogProps & { k?: stri
               />
             ) : (
               <TextField
-                label="Name in the container"
+                label={t('hardware.nameInContainer')}
                 mono
                 value={n.name}
                 autoFocus
@@ -933,7 +943,7 @@ export function NicDialog({ ctx, choices, k, onClose }: DialogProps & { k?: stri
               />
             )}
             <TextField
-              label="MAC address"
+              label={t('incus.macAddress')}
               mono
               value={n.mac}
               placeholder={t('hardware.proxmoxPicks')}
@@ -989,6 +999,7 @@ export function NicDialog({ ctx, choices, k, onClose }: DialogProps & { k?: stri
 /* Mount points, DNS --------------------------------------------------------------------------------- */
 
 export function MountPointDialog({ ctx, choices, k, onClose }: DialogProps & { k?: string }) {
+  const { t } = useWebI18n();
   const key = k ?? freeKey(ctx.config, 'mp', 256);
   const v = k ? (currentValue(ctx.config, k) ?? '') : '';
   const [was] = useState(() => readMount(v));
@@ -1025,7 +1036,7 @@ export function MountPointDialog({ ctx, choices, k, onClose }: DialogProps & { k
             </div>
           )}
           <TextField
-            label="Folder in the container"
+            label={t('hardware.folderInContainer')}
             mono
             value={m.path}
             autoFocus
@@ -1035,13 +1046,13 @@ export function MountPointDialog({ ctx, choices, k, onClose }: DialogProps & { k
           />
           <div className={wa.waChecks}>
             <Check
-              label="Include in backups"
+              label={t('hardware.inBackups')}
               checked={m.backup}
               onChange={(backup) => setM({ ...m, backup })}
             />
             <Check label="Read-only" checked={m.ro} onChange={(ro) => setM({ ...m, ro })} />
             <Check
-              label="Include in replication"
+              label={t('hardware.inReplication')}
               checked={m.replicate}
               onChange={(replicate) => setM({ ...m, replicate })}
             />
@@ -1054,6 +1065,7 @@ export function MountPointDialog({ ctx, choices, k, onClose }: DialogProps & { k
 
 /** The DNS domain and servers (a container's own; a VM's through cloud-init). Empty uses the server's. */
 export function DnsDialog({ ctx, onClose }: DialogProps) {
+  const { t } = useWebI18n();
   const [domain, setDomain] = useState(currentValue(ctx.config, 'searchdomain') ?? '');
   const [servers, setServers] = useState(currentValue(ctx.config, 'nameserver') ?? '');
   const de = domain.trim() ? domainError(domain) : null;
@@ -1062,7 +1074,7 @@ export function DnsDialog({ ctx, onClose }: DialogProps) {
     <EditDialog
       ctx={ctx}
       title={`DNS of ${nameOf(ctx)}`}
-      description="Empty fields use the server’s own settings."
+      description={t('hardware.dnsEmptyBody')}
       draft={
         de || se
           ? null
@@ -1076,7 +1088,7 @@ export function DnsDialog({ ctx, onClose }: DialogProps) {
       {(errors) => (
         <>
           <TextField
-            label="DNS domain"
+            label={t('guest.dnsDomain')}
             mono
             value={domain}
             autoFocus
@@ -1085,12 +1097,12 @@ export function DnsDialog({ ctx, onClose }: DialogProps) {
             onChange={(e) => setDomain(e.target.value)}
           />
           <TextField
-            label="DNS servers"
+            label={t('guest.dnsServers')}
             mono
             value={servers}
             placeholder="10.0.0.1 1.1.1.1"
             error={se ?? errors.nameserver}
-            hint="Separate them with spaces."
+            hint={t('hardware.separateSpaces')}
             onChange={(e) => setServers(e.target.value)}
           />
         </>
@@ -1126,7 +1138,7 @@ export function BootDialog({ ctx, onClose }: DialogProps) {
     <EditDialog
       ctx={ctx}
       title={`Boot order of ${nameOf(ctx)}`}
-      description="It tries the ticked devices from the top."
+      description={t('hardware.bootOrderBody')}
       draft={order.join(';') === enabled0.join(';') ? {} : draftOf({ boot: withBootOrder(cur, order) })}
       onClose={onClose}
     >

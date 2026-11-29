@@ -256,6 +256,7 @@ function FieldDialog({ ctx, f, onClose }: DialogProps & { f: IncusField }) {
  * Configuration's Snapshots group and the Snapshots tab (“Set a schedule”, the hint's way out).
  */
 export function ScheduleDialog({ ctx, onClose }: DialogProps) {
+  const { t } = useWebI18n();
   const cur = (k: string) => currentValue(ctx.config, k) ?? '';
   const [sched, setSched] = useState(cur('snapshots.schedule'));
   const [schedPreset, setSchedPreset] = useState(() =>
@@ -293,7 +294,7 @@ export function ScheduleDialog({ ctx, onClose }: DialogProps) {
     <EditDialog
       ctx={ctx}
       title={`Snapshots of ${ctx.guest.name}`}
-      description="Incus takes them on its own and removes them once they’re older than you keep them."
+      description={t('incus.autoSnapshotsBody')}
       draft={draft}
       onClose={onClose}
       wide
@@ -302,7 +303,7 @@ export function ScheduleDialog({ ctx, onClose }: DialogProps) {
         <>
           <div className={wi.wiPreset}>
             <SelectField
-              label="Take one"
+              label={t('incus.takeOne')}
               options={SCHEDULE_PRESETS}
               value={schedPreset}
               autoFocus
@@ -326,7 +327,7 @@ export function ScheduleDialog({ ctx, onClose }: DialogProps) {
           </div>
           <div className={wi.wiPreset}>
             <SelectField
-              label="Keep each"
+              label={t('incus.keepEach')}
               options={EXPIRY_PRESETS}
               value={expPreset}
               onChange={(e) => {
@@ -370,11 +371,12 @@ export function ScheduleDialog({ ctx, onClose }: DialogProps) {
 /* Profiles ------------------------------------------------------------------------------------------- */
 
 function ProfilesCard({ ctx, self, onChange }: { ctx: EditCtx; self: boolean; onChange: () => void }) {
+  const { t } = useWebI18n();
   const list = ctx.config.profiles ?? [];
   return (
     <Card
       title="Profiles"
-      meta="Later ones win"
+      meta={t('incus.laterOnesWin')}
       link={
         self ? undefined : (
           <button type="button" className={styles.cardLink} style={{ marginLeft: 'auto' }} onClick={onChange}>

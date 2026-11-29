@@ -18,6 +18,7 @@ import { type AgentProvider, LIVE_PROVIDERS, type LiveProvider } from '@whombat/
 import { useEffect, useRef } from 'react';
 import { SectionLabel } from '../../components/SectionLabel';
 import { SegmentedControl } from '../../components/SegmentedControl';
+import { useWebI18n } from '../../i18n/provider';
 import styles from './ai.module.css';
 import { ClientRow } from './ClientRow';
 import { SignInRow, type SignInRowProps } from './SignIn';
@@ -58,6 +59,7 @@ export function AiSetup({
   onProviderChange,
   terminal,
 }: AiSetupProps) {
+  const { t } = useWebI18n();
   const clientsQ = useClientsStatus();
   const signInsQ = useSignInsStatus();
   const refresh = useAiRefresh();
@@ -136,7 +138,7 @@ export function AiSetup({
         <div className={styles.picker}>
           <SectionLabel>{T.picker.label}</SectionLabel>
           <SegmentedControl<string>
-            label="AI provider"
+            label={t('agent.providerLabel')}
             options={chosen.map((p) => ({ value: p, label: CLIENT_NAMES[p], disabled: !usable(p) }))}
             value={picked ?? ''}
             onChange={(next) => {

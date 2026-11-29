@@ -327,7 +327,7 @@ export function IncusLogTab({
             options={LINES}
             value={lines}
             onChange={setLines}
-            label="How much"
+            label={t('incus.howMuch')}
             size="sm"
             variant="soft"
           />

@@ -71,7 +71,7 @@ export function AppOAuthSetup({
           )}
         </div>
         {app.source !== 'config' && (showSteps || !done) && (
-          <ol id={stepsId} className={c.steps} aria-label={`Set up ${entry.name}`}>
+          <ol id={stepsId} className={c.steps} aria-label={t('connections.setUpApp', { name: entry.name })}>
             <Step n={1} title={text.stepCreate} done={done}>
               {entry.id === 'dropbox' ? (
                 <p className={c.stepText}>
@@ -176,7 +176,7 @@ function Step({
 function AppForm({ entry, method, app }: { entry: CatalogEntry; method: AppMethod; app: CatalogAppStatus }) {
   const toast = useToast();
   const ids = useId();
-  const { tag } = useWebI18n();
+  const { t, tx, tag } = useWebI18n();
   const text = appSetupText(tag);
   const words = appWords(entry, tag);
   const save = useConnectorAppWrite(api.connectors.setApp);
@@ -232,9 +232,12 @@ function AppForm({ entry, method, app }: { entry: CatalogEntry; method: AppMetho
     return (
       <>
         <p className={c.stepText}>
-          Saved · {words.id} <span className={c.code}>{app.clientIdHint}</span>
-          {app.secretSet ? ` · ${words.secret.toLowerCase()} saved` : ''}
-          {app.updatedAt ? ` · ${formatAgo(app.updatedAt, new Date(), LOCAL_TZ)}` : ''}
+          {tx('connections.appSavedLine', {
+            id: words.id,
+            hint: <span className={c.code}>{app.clientIdHint}</span>,
+          })}
+          {app.secretSet ? t('connections.appSecretSaved', { secret: words.secret.toLowerCase() }) : ''}
+          {app.updatedAt ? ` · ${formatAgo(app.updatedAt, new Date(), LOCAL_TZ, tag)}` : ''}
         </p>
         {confirmRemove ? (
           <div className={c.formActions}>
@@ -326,7 +329,7 @@ function AppForm({ entry, method, app }: { entry: CatalogEntry; method: AppMetho
               setError(null);
             }}
           >
-            Cancel
+            {text.cancel}
           </Button>
         )}
       </div>

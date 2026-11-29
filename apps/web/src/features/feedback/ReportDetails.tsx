@@ -261,7 +261,7 @@ function ReportBody({
             </div>
           </Section>
 
-          <Section title="CONTEXT" note="Supplied by the website — not verified" unverified>
+          <Section title="CONTEXT" note={t('feedback.contextNote')} unverified>
             <Facts
               rows={[
                 [
@@ -323,7 +323,7 @@ function ReportBody({
           </Section>
 
           {s.attachments.length > 0 && (
-            <Section title="SCREENSHOTS" note="Shown with the message above">
+            <Section title={t('feedback.limits.maxAttachments')} note={t('feedback.screenshotsNote')}>
               <ul className={styles.list}>
                 {s.attachments.map((f) => (
                   <li key={f.id}>

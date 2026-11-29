@@ -93,7 +93,7 @@ export function LockNote({ platform }: { platform: string }) {
 export function EditBtn({
   label,
   onClick,
-  text = 'Change',
+  text,
   serious,
 }: {
   label: string;
@@ -101,6 +101,7 @@ export function EditBtn({
   text?: string;
   serious?: boolean;
 }) {
+  const { t } = useWebI18n();
   return (
     <button
       type="button"
@@ -108,7 +109,7 @@ export function EditBtn({
       style={{ marginLeft: 0 }}
       onClick={onClick}
     >
-      {text} <span className={styles.srOnly}>{label}</span>
+      {text ?? t('guest.change')} <span className={styles.srOnly}>{label}</span>
     </button>
   );
 }
@@ -276,7 +277,7 @@ export function IsoPicker({
   return (
     <div className={styles.formRow}>
       <SelectField
-        label="ISO storage"
+        label={t('guest.isoStorage')}
         options={
           stores.length ? stores.map((s) => ({ value: s.id, label: s.id })) : [{ value: '', label: '—' }]
         }

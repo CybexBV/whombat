@@ -144,7 +144,7 @@ export function LvRestoreDialog({
       }
     >
       <TextField
-        label="New VM’s name"
+        label={t('lv.newVmName')}
         mono
         value={name}
         autoFocus
@@ -164,7 +164,7 @@ export function LvRestoreDialog({
         error={fields.storage}
         onChange={(e) => setStorage(e.target.value)}
       />
-      <Check label="Start it after the restore" checked={start} onChange={setStart} />
+      <Check label={t('guestDialogs.startAfterRestore')} checked={start} onChange={setStart} />
     </FormDialog>
   );
 }
@@ -306,6 +306,7 @@ export function LvRenameDialog({
   onClose,
   onRenamed,
 }: Base & { taken: readonly string[]; onRenamed: (newId: string) => void }) {
+  const { t } = useWebI18n();
   const [name, setName] = useState(guest.name);
   const [error, setError] = useState<string | null>(null);
   const [fields, setFields] = useState<Record<string, string>>({});
@@ -347,7 +348,7 @@ export function LvRenameDialog({
       }
     >
       <TextField
-        label="New name"
+        label={t('lv.newName')}
         mono
         value={name}
         autoFocus
@@ -367,6 +368,7 @@ export function LvDeleteDialog({
   onClose,
   onStarted,
 }: Base & { disks: readonly string[]; onStarted?: Started }) {
+  const { t } = useWebI18n();
   const [typed, setTyped] = useState('');
   const [purge, setPurge] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -408,12 +410,7 @@ export function LvDeleteDialog({
         disabled={running}
         onChange={(e) => setTyped(e.target.value)}
       />
-      <Check
-        label="Also delete its disks and UEFI settings"
-        checked={purge}
-        disabled={running}
-        onChange={setPurge}
-      />
+      <Check label={t('lv.alsoDeleteDisks')} checked={purge} disabled={running} onChange={setPurge} />
     </FormDialog>
   );
 }

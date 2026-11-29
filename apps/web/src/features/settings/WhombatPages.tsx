@@ -37,7 +37,7 @@ import { Icon } from '../../components/Icon';
 import { SectionLabel } from '../../components/SectionLabel';
 import { StatusDot } from '../../components/StatusDot';
 import { HERMES_WORDS, THIS_WHOMBAT_TEXT } from '../../i18n/clientWords';
-import { currentLocale } from '../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { useBackupPasskeyTap } from '../../managed/backupPasskey';
 import { QuietHoursSection } from '../care/QuietHoursSection';
 import { DeskUnlockRow } from '../desk/DeskSection';
@@ -490,6 +490,7 @@ function LinkedRemoteHelp({ community }: { community: boolean }) {
  * (the app's build, the Whombat's, Hermes Agent's, the contracts') under Technical details, and What's new.
  */
 function AboutHead({ status }: { status: ApplianceStatus | null }) {
+  const { t } = useWebI18n();
   const v = useWhombatVersions();
   const [open, setOpen] = useState(false);
   const ids = useId();
@@ -532,7 +533,7 @@ function AboutHead({ status }: { status: ApplianceStatus | null }) {
               value={v.app}
             />
             {v.runtime ? (
-              <VersionRow title="Whombat" meta="This Whombat’s software" value={v.runtime} />
+              <VersionRow title="Whombat" meta={t('settings.versionWhombatMeta')} value={v.runtime} />
             ) : null}
             {/* What the assistant runs on: a box says it. */}
             {v.hermes !== undefined ? (
@@ -544,7 +545,11 @@ function AboutHead({ status }: { status: ApplianceStatus | null }) {
               />
             ) : null}
             {v.contracts ? (
-              <VersionRow title="Contracts" meta="What the app speaks" value={v.contracts} />
+              <VersionRow
+                title={t('settings.versionContracts')}
+                meta={t('settings.versionContractsMeta')}
+                value={v.contracts}
+              />
             ) : null}
           </div>
         ) : null}

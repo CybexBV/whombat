@@ -391,8 +391,9 @@ function RecentRuns({
     query: { automation: automationId, limit: 10 },
   });
   const navigate = useNavigateHref();
+  const { t } = useWebI18n();
   if (isPending) return <SkeletonRows count={2} lines={1} />;
-  if (error) return <ErrorNote message="Couldn’t load the runs." onRetry={() => void refetch()} />;
+  if (error) return <ErrorNote message={t('automations.runsLoadFailed')} onRetry={() => void refetch()} />;
   const rows = automationRunRows(data.runs, new Date(), timeZone);
   if (!rows.length) return null;
   // The last few as small bars, oldest left; each run below says its result in words.
