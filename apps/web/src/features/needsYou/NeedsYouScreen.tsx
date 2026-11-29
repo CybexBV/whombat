@@ -523,6 +523,7 @@ function Row({
                 styles.btn,
                 b.look === 'primary' && styles.primary,
                 b.look === 'quiet' && styles.quiet,
+                b.kind === 'reply' && styles.answer,
               )}
               disabled={
                 busy ||
