@@ -940,8 +940,9 @@ export class RunnerRuntime {
     if (!result) throw notFound('Dispatch');
     if (result === 'lease_lost') return result;
     const { row, state, final } = result;
-    // A schedule's card that waited for the turn's reply goes out on its own when the attempt ended without one.
-    await this.postWaitingCards(row);
+    // A schedule's card that still waits for the turn's reply goes onto it, or out on its own, once the turn ended for
+    // good: a retry may still post the reply, and must not find a second message already there.
+    if (state !== 'queued') await this.postWaitingCards(row);
     if (result.cache) this.noteCache(row, result.cache);
     // What the turn used once ends with the turn, requeued or not (vault-self-serve.md VS-11).
     forgetTurnSecrets(this.services, [id]);
@@ -1158,8 +1159,8 @@ export class RunnerRuntime {
   }
 
   /**
-   * The cards of schedules a turn made that no reply of it carried (dusty-replies.md): posted on their own, in the
-   * turn's scope, so they read as its messages. A read first, so a turn without one takes no lock.
+   * The cards of schedules a turn made that no reply of it carried (dusty-replies.md): put on its reply, or posted on
+   * their own in the turn's scope, so they read as its messages. A read first, so a turn without one takes no lock.
    */
   private async postWaitingCards(row: DispatchRow) {
     try {

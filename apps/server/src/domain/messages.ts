@@ -104,6 +104,8 @@ export interface PostedMessage {
   id: string;
   /** Dispatch ids are filled in before the message's transaction commits. */
   dispatches: { dispatchId: string; agentId: string }[];
+  /** The message, as stored, waits for a person's answer. */
+  asks?: boolean;
 }
 
 /**
@@ -202,6 +204,7 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
     scope.onBehalfOfAccountId === null;
   const outsidersRun = outsidersAgentPost || (args.outsidersRun ?? false);
   const mayOffer = actor.kind === 'agent' && !outsidersRun && !args.provenance;
+  const stored = { asks: mayOffer && (args.asks ?? false) };
 
   await tx.insert(messages).values({
     id,
@@ -217,7 +220,7 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
       mayOffer && args.more?.trim()
         ? { hint: unlinkLocalPaths(args.more.trim()), requestedById: null, requestedAt: null }
         : null,
-    asks: mayOffer && (args.asks ?? false),
+    asks: stored.asks,
     attachmentIds: args.attachmentIds ?? [],
     threadRootId: rootId,
     clientId: args.clientId ?? null,
@@ -298,7 +301,7 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
     if (mine) await moveThreadReadMark(tx, actor.id, rootId ?? id, mine.ord, ctx.now);
   }
 
-  const posted: PostedMessage = { id, dispatches: [] };
+  const posted: PostedMessage = { id, dispatches: [], asks: stored.asks };
   const services = ctx.services;
   const authorKind = actor.kind;
   const dispatchWanted = !outsidersRun && (args.dispatch ?? true);

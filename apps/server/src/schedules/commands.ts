@@ -29,6 +29,7 @@ import type { ApplyContext, TxSession } from '../commit/types';
 import { defineCommand } from '../commit/types';
 import { agentSchedules, dispatches } from '../db/schema/index';
 import { postMessage } from '../domain/messages';
+import { putScheduleCardOn, turnReplyForCard } from '../domain/turn-post';
 import { tServer } from '../i18n/catalog';
 import { configuredAccountLocale } from '../i18n/locale';
 import { conflict, forbidden, notFound } from '../lib/errors';
@@ -252,10 +253,10 @@ export const createSchedule = defineCommand({
       })
       .returning();
     if (!row) throw conflict('The schedule wasn’t saved.');
-    // The card in the room (RA-30): server-made, by reference, wakes nobody. A reply turn's card comes with its
-    // reply, as one message (dusty-replies.md): the turn's next post here carries it, and a turn that ends without one
-    // posts it on its own (`postWaitingScheduleCards`). Scheduled from a run's turn, it carries that run and goes now: a
-    // chat shows it inside the run's line (card-settle.md QC-02, CT-261).
+    // The card in the room: server-made, by reference, wakes nobody. A reply turn's card comes with its reply, as one
+    // message (dusty-replies.md): the turn's next post here carries it, and when the turn ends a card still waiting
+    // goes onto its reply there, or on its own when it has none (`postWaitingScheduleCards`). Scheduled from a run's
+    // turn, it carries that run and goes now: a chat shows it inside the run's line.
     const runId = await dispatchRun(tx, turn);
     const saved =
       turn.mode === 'reply' && !runId
@@ -278,8 +279,9 @@ export const createSchedule = defineCommand({
 });
 
 /**
- * A turn's attempt ended: the cards of schedules it made that no reply of its carried go out on their own, in the
- * language the turn answered in. One cancelled before anyone saw it needs none.
+ * A turn ended: each card of a schedule it made that no reply of its carried goes onto the turn's latest reply in the
+ * schedule's place that has no card yet, or, when it posted none there (`NO_REPLY`), out on its own in the language
+ * the turn answered in. One cancelled before anyone saw it needs none.
  */
 export const postWaitingScheduleCards = defineCommand({
   name: 'schedule.post_waiting_cards',
@@ -300,12 +302,22 @@ export const postWaitingScheduleCards = defineCommand({
       )
       .orderBy(asc(agentSchedules.createdAt));
     if (!waiting.length) return { posted: 0 };
-    const locale = await turnCardLocale(ctx, turn);
+    let locale: string | null = null;
     let posted = 0;
     for (const row of waiting) {
       const conversation = await loadConversationRow(tx, row.conversationId);
       if (!conversation || conversation.burrowId !== ctx.burrow.id) continue;
-      await postScheduleCard(ctx, row, conversation, locale, null);
+      const reply = await turnReplyForCard(ctx, {
+        turnId: turn.id,
+        conversationId: row.conversationId,
+        threadRootId: row.threadRootId,
+      });
+      if (reply) {
+        await putScheduleCardOn(ctx, reply, row);
+      } else {
+        locale ??= await turnCardLocale(ctx, turn);
+        await postScheduleCard(ctx, row, conversation, locale, null);
+      }
       posted++;
     }
     return { posted };
