@@ -10,7 +10,6 @@ import {
   CHECKSUM_ALGORITHMS,
   type ChecksumAlgorithm,
   CONTENT_EXT_HINT,
-  CONTENT_WORDS,
   checksumError,
   contentItems,
   DASH,
@@ -31,6 +30,7 @@ import { Button } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
 import { Modal, ModalDescription, ModalTitle } from '../../../components/Modal';
 import { SegmentedControl } from '../../../components/SegmentedControl';
+import { HOST_OPTIONS } from '../../../i18n/clientWords';
 import { liveT } from '../../../i18n/live';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import wc from '../HostFleet.module.css';
@@ -140,7 +140,7 @@ function ListView({
       </ModalTitle>
       {kinds.length > 1 ? (
         <SegmentedControl
-          options={kinds.map((k) => ({ value: k, label: CONTENT_WORDS[k] }))}
+          options={kinds.map((k) => ({ value: k, label: HOST_OPTIONS.contentWords[k] }))}
           value={content}
           onChange={onContent}
           label={liveT('srv.show')}
@@ -152,7 +152,7 @@ function ListView({
       ) : !list.data ? (
         <Skeleton height={96} />
       ) : items.length ? (
-        <ul className={`${wc.wcFiles} ${wc.wcScrollList}`} aria-label={CONTENT_WORDS[content]}>
+        <ul className={`${wc.wcFiles} ${wc.wcScrollList}`} aria-label={HOST_OPTIONS.contentWords[content]}>
           {items.map((i) => (
             <li key={i.volume} className={wc.wcFile}>
               <div className={wc.wcFileMain}>
@@ -178,7 +178,10 @@ function ListView({
         </ul>
       ) : (
         <Empty>
-          {liveT('srv.noWhatOnStorageYet', { what: CONTENT_WORDS[content].toLowerCase(), storage })}
+          {liveT('srv.noWhatOnStorageYet', {
+            what: HOST_OPTIONS.contentWords[content].toLowerCase(),
+            storage,
+          })}
         </Empty>
       )}
       {!download ? <p className={wc.wcNote}>{noDownload()}</p> : null}

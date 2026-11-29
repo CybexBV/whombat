@@ -496,7 +496,35 @@ describe('what answered (CR-07, CR-08)', () => {
       messageId: 'msg_4',
       provider: 'codex',
       text: 'Switched to ChatGPT · High effort',
+      parts: [
+        { text: 'Switched to ', strong: false },
+        { text: 'ChatGPT', strong: true },
+        { text: ' · High effort', strong: false },
+      ],
     });
+  });
+
+  it('words the divider in the page’s language, what changed as its own piece', () => {
+    const messages = [
+      { id: 'msg_1', ranOn: ran() },
+      { id: 'msg_2', ranOn: ran({ provider: 'codex', model: 'gpt-6.1-sol', modelLabel: 'GPT-6.1 Sol' }) },
+      {
+        id: 'msg_3',
+        ranOn: ran({ provider: 'codex', model: 'gpt-6.1-sol', modelLabel: 'GPT-6.1 Sol', fast: true }),
+      },
+    ];
+    const english = ranOnSwitches(messages);
+    const dutch = ranOnSwitches(messages, 'nl-NL');
+    expect(dutch.get('msg_2')?.text).not.toBe(english.get('msg_2')?.text);
+    expect(dutch.get('msg_2')?.parts.find((p) => p.strong)?.text).toBe('ChatGPT');
+    expect(
+      dutch
+        .get('msg_2')
+        ?.parts.map((p) => p.text)
+        .join(''),
+    ).toBe(dutch.get('msg_2')?.text);
+    // Fast replies alone have nothing bold.
+    expect(english.get('msg_3')?.parts.some((p) => p.strong)).toBe(false);
   });
 
   it('says quietly when fast replies or the model didn’t happen, only what the person can change', () => {

@@ -4,7 +4,7 @@
  * `@whombat/core`; this only arranges it for the components and is unit-tested.
  */
 import type { FaceState } from '@whombat/avatars';
-import { ANSWERING_T3_CODE, foldIntoRuns, type ThreadWork, type WorkLine } from '@whombat/client';
+import { foldIntoRuns, type ThreadWork, type WorkLine } from '@whombat/client';
 import {
   type Bootstrap,
   dayKey,
@@ -175,25 +175,18 @@ export function sameWorkLine(a: WorkLine | null | undefined, b: WorkLine | null 
 
 /* The assistant's face in a chat ------------------------------------------------------------------- */
 
-/** Thread work that is the agent thinking (its dots pulse): thinking, looking into a thread, answering T3 Code. */
-export const THINKING_WORK: ReadonlySet<string> = new Set([
-  'is thinking',
-  'is looking into it',
-  ANSWERING_T3_CODE,
-]);
-
 /**
  * What the assistant's face beside its newest message shows: thinking or working while it is on the reply (its own turn,
  * not work it handed to T3 Code), waiting while a run of its needs the person, sorry when that message is a turn that
  * failed, else at rest.
  */
 export function replyFaceState(
-  work: Pick<ThreadWork, 'text' | 'tone' | 'by'> | null,
+  work: Pick<ThreadWork, 'tone' | 'by' | 'thinking'> | null,
   failed: boolean,
 ): FaceState {
   if (work && !work.by) {
     if (work.tone === 'warn') return 'needs';
-    return THINKING_WORK.has(work.text) ? 'thinking' : 'working';
+    return work.thinking ? 'thinking' : 'working';
   }
   return failed ? 'sorry' : 'idle';
 }

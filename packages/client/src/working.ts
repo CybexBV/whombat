@@ -69,6 +69,11 @@ export interface ThreadWork {
   by?: 't3code';
   /** The clock's start (`· 6m` after the words), for work handed over; absent without one. */
   since?: number | null;
+  /**
+   * The agent only thinks (`own`) or answers a question of T3 Code's (`answering`): its dots pulse. Set from the data,
+   * so screens decide without reading `text`, which is in the person's language.
+   */
+  thinking?: 'own' | 'answering';
 }
 
 /**
@@ -108,6 +113,7 @@ export function threadWork(
         : tr.t('working.isThinking'),
       progress: null,
       tone: 'live',
+      thinking: answering ? 'answering' : 'own',
     };
   }
   const handed = handoffRow(handoffs, locale);

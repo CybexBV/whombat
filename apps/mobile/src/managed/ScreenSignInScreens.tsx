@@ -160,7 +160,7 @@ export function ScreenSignInSteps({
   const take = async (next: Promise<ScreenSignInStep>) => {
     setBusy(true);
     const s = await next;
-    setLetters((typed) => lettersAfter(step, s, typed, rawLocale));
+    setLetters((typed) => lettersAfter(step, s, typed));
     setStep(s);
     setBusy(false);
   };

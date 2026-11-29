@@ -6,6 +6,9 @@
  * web”).
  */
 import type { ProviderSignIn } from '@whombat/core/domain';
+import { interpolate } from '@whombat/core/i18n';
+import { clientTree } from '../i18n/catalog';
+import { GITHUB_SIGNIN_WORDS } from '../i18n/messages/github';
 import type { SignInsList } from './model';
 
 /** The two ways to sign in to GitHub (the runtime's `AUTH_MODES.github`). */
@@ -40,55 +43,35 @@ export function githubModeAvailable(list: SignInsList | undefined, authMode: str
   return m ? m.available : true;
 }
 
-export const GITHUB_SIGNIN_TEXT = {
-  name: 'GitHub',
-  /** The row's state. */
-  signedInAs: (login: string) => `Signed in as @${login}`,
-  signedIn: 'Signed in',
-  notSignedIn: 'Not signed in',
-  signIn: 'Sign in to GitHub',
-  useToken: 'Use a token instead',
-  signOut: 'Sign out',
-  /** Settings → AI: what the sign-in is for. */
-  help: 'Connect GitHub with your own GitHub account. Your assistant then works on the repos you switch on.',
+/** The GitHub sign-in's words, in a locale (English when none is given). */
+export function githubSignInText(locale?: string | null) {
+  const w = clientTree(locale, GITHUB_SIGNIN_WORDS);
+  return {
+    name: 'GitHub',
+    /** The row's state. */
+    signedInAs: (login: string) => interpolate(w.signedInAs, { login }),
+    signedIn: w.signedIn,
+    notSignedIn: w.notSignedIn,
+    signIn: w.signIn,
+    useToken: w.useToken,
+    signOut: w.signOut,
+    /** Settings → AI: what the sign-in is for. */
+    help: w.help,
+    // Settings → Connections → GitHub on a managed Whombat.
+    dev: {
+      notConnected: w.dev.notConnected,
+      signInFirst: w.dev.signInFirst,
+      readyToConnect: (login: string | null) => (login ? interpolate(w.dev.readyAs, { login }) : w.dev.ready),
+    },
+    // GitHub's device code, in the guided steps of the other sign-ins (AP-62).
+    device: {
+      ...w.device,
+      open: (host: string) => interpolate(w.device.open, { host }),
+      expiresIn: (left: string) => interpolate(w.device.expiresIn, { left }),
+    },
+    // A token instead.
+    token: w.token,
+  };
+}
 
-  // Settings → Connections → GitHub on a managed Whombat.
-  dev: {
-    notConnected: 'Not connected',
-    signInFirst:
-      'Sign in to GitHub with your own account, then connect it for this Whombat. Everything on GitHub happens as that account.',
-    readyToConnect: (login: string | null) =>
-      login
-        ? `You’re signed in to GitHub as @${login}. Connect it to bring in repos; everything on GitHub happens as @${login}.`
-        : 'You’re signed in to GitHub. Connect it to bring in repos; everything on GitHub happens as your account.',
-  },
-
-  // GitHub's device code, in the guided steps of the other sign-ins (AP-62).
-  device: {
-    label: 'GitHub sign-in',
-    open: (host: string) => `Open ${host}`,
-    openHint: 'Opens in a new tab. Sign in to GitHub there.',
-    elsewhere: 'Or on any computer or phone:',
-    enter: 'Enter this code',
-    copy: 'Copy code',
-    copied: 'Code copied.',
-    expiresIn: (left: string) => `Expires in ${left}`,
-    hint: 'GitHub then asks you to authorize the GitHub CLI for your account. Approve it for the organizations whose repos your agent works on.',
-    expired: 'The code expired. Get a new one to start again.',
-    newCode: 'Get a new code',
-    waiting: 'Waiting for you to finish signing in…',
-    completed: 'Signed in',
-    cancel: 'Cancel',
-    close: 'Close',
-    trust: 'This is GitHub’s own sign-in: Whombat shows you its code and never sees your password.',
-  },
-
-  // A token instead.
-  token: {
-    label: 'GitHub token',
-    hint: 'A personal access token of your GitHub account with the repo and workflow scopes. It’s kept on this Whombat and never shown again.',
-    save: 'Save token',
-    cancel: 'Cancel',
-    saved: 'Signed in to GitHub with your token.',
-  },
-} as const;
+export const GITHUB_SIGNIN_TEXT = githubSignInText('en');

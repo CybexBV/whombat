@@ -84,11 +84,19 @@ describe('the work under a thread (AP-2458)', () => {
       text: 'is thinking',
       progress: null,
       tone: 'live' as const,
+      thinking: 'own' as const,
     };
     expect(roomWork(thinking, false, neo, words)).toMatchObject({
       line: CHAT_COPY.working,
       spoken: words.lookingIntoIt,
     });
+    // It decides from the flag, not the words: a line in another language reads the same.
+    expect(roomWork({ ...thinking, text: 'denkt na' }, false, neo, words)).toMatchObject({
+      line: CHAT_COPY.working,
+    });
+    // Answering T3 Code keeps its own words.
+    const answering = { ...thinking, text: 'is answering T3 Code', thinking: 'answering' as const };
+    expect(roomWork(answering, false, neo, words)).toBe(answering);
     expect(roomWork(null, true, neo, words)).toMatchObject({ name: 'Neo', line: CHAT_COPY.working });
     expect(roomWork(null, false, neo, words)).toBeNull();
   });

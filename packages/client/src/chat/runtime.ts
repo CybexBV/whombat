@@ -34,6 +34,7 @@ import {
   CHAT_PROVIDER_LABELS,
   CHAT_RUNTIME_COPY,
   chatModelLabel,
+  chatProviderLabels,
   chatRuntimeChip,
   chatUsageLine,
   EFFORT_LABELS,
@@ -43,7 +44,7 @@ import {
   MODEL_EFFORT_COPY,
   modelSkippedText,
   ranOnText,
-  runSwitchText,
+  runSwitchWords,
 } from '@whombat/core/text';
 import { ApiError } from '../http/errors';
 
@@ -487,11 +488,14 @@ export function ranOnMarked(view: Pick<ChatRuntimeView, 'providers'> | null | un
   return (view?.providers ?? []).filter((p) => p.ready).length > 1;
 }
 
-/** What answered an assistant's reply (CR-07): the provider's mark and label after the time; null without `ranOn`. */
-export function ranOnMark(message: Pick<Message, 'ranOn'>): RanOnMark | null {
+/**
+ * What answered an assistant's reply (CR-07): the provider's mark and label after the time, in a locale (English when
+ * none is given); null without `ranOn`.
+ */
+export function ranOnMark(message: Pick<Message, 'ranOn'>, locale?: string | null): RanOnMark | null {
   const r = message.ranOn;
   if (!r) return null;
-  return { provider: r.provider, label: CHAT_PROVIDER_LABELS[r.provider], title: ranOnText(r) };
+  return { provider: r.provider, label: chatProviderLabels(locale)[r.provider], title: ranOnText(r, locale) };
 }
 
 /**
@@ -503,15 +507,19 @@ export function ranOnMark(message: Pick<Message, 'ranOn'>): RanOnMark | null {
 export function ranOnNotes(
   ranOn: RanOn | null | undefined,
   models?: readonly ProviderModel[] | null,
+  locale?: string | null,
 ): { kind: 'model' | 'fast'; text: string }[] {
   if (!ranOn) return [];
   const notes: { kind: 'model' | 'fast'; text: string }[] = [];
   if (ranOn.modelSkipped) {
-    const used = ranOn.modelLabel ?? chatModelLabel(models, ranOn.model);
-    notes.push({ kind: 'model', text: modelSkippedText(chatModelLabel(models, ranOn.modelSkipped), used) });
+    const used = ranOn.modelLabel ?? chatModelLabel(models, ranOn.model, locale);
+    notes.push({
+      kind: 'model',
+      text: modelSkippedText(chatModelLabel(models, ranOn.modelSkipped, locale), used, locale),
+    });
   }
   if (ranOn.fastSkipped && ranOn.fastSkipped !== 'busy' && ranOn.fastSkipped !== 'unavailable')
-    notes.push({ kind: 'fast', text: fastSkippedText(ranOn.fastSkipped, ranOn.provider) });
+    notes.push({ kind: 'fast', text: fastSkippedText(ranOn.fastSkipped, ranOn.provider, locale) });
   return notes;
 }
 
@@ -522,20 +530,25 @@ export interface RanOnSwitch {
   provider: ChatProvider;
   /** “Switched to ChatGPT · High effort”. */
   text: string;
+  /** The same line in pieces, what changed first marked `strong` (the divider shows it bold). */
+  parts: readonly { text: string; strong: boolean }[];
 }
 
 /**
  * The dividers of a thread's messages, oldest first (CR-07): before each assistant reply that ran on something else
- * than the previous reply with `ranOn`, `runSwitchText`. Messages without `ranOn` (a person's, an older reply) are
- * passed over.
+ * than the previous reply with `ranOn`, `runSwitchWords`, in a locale (English when none is given). Messages without
+ * `ranOn` (a person's, an older reply) are passed over.
  */
-export function ranOnSwitches(messages: readonly Pick<Message, 'id' | 'ranOn'>[]): Map<string, RanOnSwitch> {
+export function ranOnSwitches(
+  messages: readonly Pick<Message, 'id' | 'ranOn'>[],
+  locale?: string | null,
+): Map<string, RanOnSwitch> {
   const out = new Map<string, RanOnSwitch>();
   let prev: RanOn | null = null;
   for (const m of messages) {
     if (!m.ranOn) continue;
-    const text = runSwitchText(prev, m.ranOn);
-    if (text) out.set(m.id, { messageId: m.id, provider: m.ranOn.provider, text });
+    const words = runSwitchWords(prev, m.ranOn, locale);
+    if (words) out.set(m.id, { messageId: m.id, provider: m.ranOn.provider, ...words });
     prev = m.ranOn;
   }
   return out;

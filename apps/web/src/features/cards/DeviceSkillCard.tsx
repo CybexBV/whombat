@@ -11,7 +11,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { TierRow } from '../../components/Toggle/TierRow';
 import { DEVICE_TIER_LABELS } from '../../i18n/clientWords';
-import { liveT } from '../../i18n/live';
+import { liveT, liveText } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import styles from './DeviceSkillCard.module.css';
@@ -27,17 +27,19 @@ const TIER_OPTIONS = (['off', 'ask', 'can'] as const).map((value) => ({
 }));
 
 /** The card's words that the contracts don't carry (mock 3). */
-export const DEVICE_CARD_COPY = {
-  newSkill: 'New skill · reads only, until you allow more',
-  tested: 'Tested on your unit',
-  mayChange: 'What I may change',
-  foot: 'Everything else stays off. I tested this from your Whombat and wrote nothing to the unit.',
-  showSkill: 'Show the skill',
-  hideSkill: 'Hide the skill',
-  onFoot: 'Switched on. I change only what you allowed, within your limits.',
-  declinedFoot: 'Not switched on. Nothing was made, and I wrote nothing to the unit.',
-  moreReadings: (n: number) => `+ ${n} more`,
-} as const;
+export const DEVICE_CARD_COPY = liveText(
+  {
+    newSkill: 'deviceCard.newSkill',
+    tested: 'deviceCard.tested',
+    mayChange: 'deviceCard.mayChange',
+    foot: 'deviceCard.foot',
+    showSkill: 'deviceCard.showSkill',
+    hideSkill: 'deviceCard.hideSkill',
+    onFoot: 'deviceCard.onFoot',
+    declinedFoot: 'deviceCard.declinedFoot',
+  },
+  { moreReadings: (n: number) => liveT('deviceCard.moreReadings', { n }) },
+);
 
 /** The glyph in the card's tile: a thermometer for heating, a bulb for lights, a plug for power, else a chip. */
 function deviceGlyph(name: string): LucideIcon {
@@ -280,18 +282,23 @@ function LimitsEditor({
     const lo = min.trim() === '' ? undefined : Number(min);
     const hi = max.trim() === '' ? undefined : Number(max);
     if ((lo !== undefined && !Number.isFinite(lo)) || (hi !== undefined && !Number.isFinite(hi))) {
-      setProblem('Use numbers here.');
+      setProblem(t('deviceCard.useNumbers'));
       return;
     }
     if (lo !== undefined && hi !== undefined && lo > hi) {
-      setProblem('The lowest is above the highest.');
+      setProblem(t('deviceCard.lowAboveHigh'));
       return;
     }
     if (
       (action.min !== undefined && lo !== undefined && lo < action.min) ||
       (action.max !== undefined && hi !== undefined && hi > action.max)
     ) {
-      setProblem(`The unit takes ${action.min} to ${action.max}${action.unit ? ` ${action.unit}` : ''}.`);
+      const range = { min: String(action.min), max: String(action.max) };
+      setProblem(
+        action.unit
+          ? t('deviceCard.unitTakesIn', { ...range, unit: action.unit })
+          : t('deviceCard.unitTakes', range),
+      );
       return;
     }
     onDone(

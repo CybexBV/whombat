@@ -83,6 +83,7 @@ type MakerView = Pick<
   | 'label'
   | 'starting'
   | 'error'
+  | 'passwordError'
   | 'defaults'
   | 'file'
   | 'step'
@@ -97,7 +98,7 @@ type MakerView = Pick<
 export function backupDownloadPanel(maker: MakerView, locale?: string | null): BackupDownloadPanel {
   const BACKUP_COPY = backupCopy(locale);
   const BACKUP_FILE_TEXT = backupFileText(locale);
-  const passwordShort = maker.error === BACKUP_COPY.download.passwordShort;
+  const passwordShort = maker.passwordError && maker.error !== null;
   if (maker.step === 'making' && maker.file) {
     const progress = maker.progress ?? { pct: 0, text: BACKUP_COPY.download.making };
     return {

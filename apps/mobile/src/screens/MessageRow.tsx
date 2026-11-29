@@ -928,7 +928,9 @@ export const MessageRow = memo(function MessageRow({
         {continues ? <ContinueLine /> : null}
         {item.day ? <DayDivider label={item.day} /> : null}
         {item.unread ? <UnreadLine label={unreadMarkerText(rawLocale)} tone={env.newTone} /> : null}
-        {switched && item.ranOn ? <RunSwitchDivider provider={item.ranOn.provider} text={switched} /> : null}
+        {switched && item.ranOn ? (
+          <RunSwitchDivider provider={item.ranOn.provider} change={switched} />
+        ) : null}
         {swiped}
         {earlierRow}
         {below}

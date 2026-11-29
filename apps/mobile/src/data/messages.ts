@@ -962,9 +962,9 @@ export function chatItems(
   const labels = timeLabels(ctx.now, ctx.timeZone, ctx.locale);
   // In a thread, the dividers before replies that ran on something else than the one before (CR-07).
   const shownRanOn = options.ranOn ?? null;
-  const switches = shownRanOn?.switches ? ranOnSwitches(messages) : null;
+  const switches = shownRanOn?.switches ? ranOnSwitches(messages, ctx.locale) : null;
   const ranOnOf = (m: Message): RanOnView | null =>
-    shownRanOn ? ranOnView(m, switches?.get(m.id), shownRanOn.view) : null;
+    shownRanOn ? ranOnView(m, switches?.get(m.id), shownRanOn.view, ctx.locale) : null;
   const marks = (m: Message, index: number): Pick<ChatItem, 'day' | 'unread'> => {
     const key = labels.dayKey(m.createdAt);
     const day = key !== previousDay ? labels.divider(m.createdAt) : null;

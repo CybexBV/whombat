@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { GITHUB_SIGNIN_TEXT, githubModeAvailable, githubSignInOf, githubSignInUrl } from './github';
+import {
+  GITHUB_SIGNIN_TEXT,
+  githubModeAvailable,
+  githubSignInOf,
+  githubSignInText,
+  githubSignInUrl,
+} from './github';
 import type { SignInsList } from './model';
 
 const signIn = (over: Record<string, unknown>) => ({
@@ -60,5 +66,15 @@ describe('a person’s own GitHub sign-in (essentials item 6, CT-181)', () => {
     expect(GITHUB_SIGNIN_TEXT.dev.readyToConnect('maraokafor')).toBe(
       'You’re signed in to GitHub as @maraokafor. Connect it to bring in repos; everything on GitHub happens as @maraokafor.',
     );
+  });
+
+  it('speaks the page’s language, keeping the login and the address', () => {
+    const nl = githubSignInText('nl-NL');
+    expect(nl.signedInAs('maraokafor')).toContain('@maraokafor');
+    expect(nl.signedInAs('maraokafor')).not.toBe(GITHUB_SIGNIN_TEXT.signedInAs('maraokafor'));
+    expect(nl.dev.readyToConnect('maraokafor')).toContain('@maraokafor');
+    expect(nl.device.open('github.com')).toContain('github.com');
+    expect(nl.token.save).not.toBe(GITHUB_SIGNIN_TEXT.token.save);
+    expect(nl.name).toBe('GitHub');
   });
 });

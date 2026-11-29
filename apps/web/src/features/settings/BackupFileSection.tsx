@@ -68,9 +68,10 @@ export function BackupFileSection({ burrow }: { burrow: string }) {
  * the row says where it is.
  */
 function BackupFileCard({ burrow }: { burrow: string }) {
-  const maker = useBackupMaker(burrow);
+  const { tag } = useWebI18n();
+  const maker = useBackupMaker(burrow, { locale: tag });
   const dismissed = useDismissedRestores();
-  const restorer = useBackupRestorer(burrow, { dismissed });
+  const restorer = useBackupRestorer(burrow, { dismissed, locale: tag });
   const [open, setOpen] = useState<'download' | 'restore' | null>(null);
   const T = THIS_WHOMBAT_TEXT.backupFile;
   const s = restorer.step;
@@ -287,7 +288,7 @@ function Choose({ maker }: { maker: BackupMaker }) {
       <PasswordField
         value={maker.password}
         onChange={maker.setPassword}
-        invalid={tried && maker.problem === D.passwordShort}
+        invalid={tried && maker.passwordShort}
         autoComplete="new-password"
         onEnter={make}
       />

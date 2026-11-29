@@ -6,7 +6,6 @@
  * settings only Proxmox changes shown with its lock. Every change goes through the review (`EditDialog`).
  */
 import {
-  BIOS_TYPES,
   bootOrder,
   cpuType,
   DISK_RE,
@@ -21,7 +20,6 @@ import {
   isRestricted,
   keysOf,
   laterWords,
-  MACHINE_TYPES,
   MP_RE,
   machineType,
   mibText,
@@ -33,10 +31,8 @@ import {
   parseProps,
   readMount,
   rowValue,
-  SCSI_CONTROLLERS,
   typeOf,
   UNUSED_RE,
-  VGA_TYPES,
   volumeStorage,
   withMachineType,
   withType,
@@ -46,6 +42,7 @@ import { Plus } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { type ContextMenuItem, useRowMenu } from '../../../app/shell/ContextMenu';
 import { Icon } from '../../../components/Icon';
+import { HOST_OPTIONS } from '../../../i18n/clientWords';
 import { liveT, liveTranslator } from '../../../i18n/live';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { Card } from '../parts';
@@ -162,7 +159,7 @@ export function HardwareTab({ ctx }: { ctx: EditCtx; guest: HostGuestDetail }) {
             k="bios"
             title={liveT('srv.firmwareOfName', { name })}
             label="BIOS"
-            options={BIOS_TYPES}
+            options={HOST_OPTIONS.biosTypes}
             hint={(x) => (x === 'ovmf' && !cfg.values.efidisk0 ? liveT('srv.addAnEFIDiskTooOr') : undefined)}
           />
         );
@@ -174,7 +171,7 @@ export function HardwareTab({ ctx }: { ctx: EditCtx; guest: HostGuestDetail }) {
             k="vga"
             title={liveT('srv.displayOfName', { name })}
             label={t('hardware.graphicsCard')}
-            options={VGA_TYPES}
+            options={HOST_OPTIONS.vgaTypes}
             read={typeOf}
             write={(x, cur) => withType(cur, x)}
           />
@@ -187,7 +184,7 @@ export function HardwareTab({ ctx }: { ctx: EditCtx; guest: HostGuestDetail }) {
             k="machine"
             title={liveT('srv.machineTypeOfName', { name })}
             label={liveT('srv.machine')}
-            options={MACHINE_TYPES}
+            options={HOST_OPTIONS.machineTypes}
             read={machineType}
             write={(x, cur) => withMachineType(cur, x)}
             hint={() => liveT('srv.changingItCanRenameDevicesInside')}
@@ -201,7 +198,7 @@ export function HardwareTab({ ctx }: { ctx: EditCtx; guest: HostGuestDetail }) {
             k="scsihw"
             title={liveT('srv.scsiControllerOfName', { name })}
             label={t('hardware.scsiController')}
-            options={SCSI_CONTROLLERS}
+            options={HOST_OPTIONS.scsiControllers}
             hint={(x) => (x === 'virtio-scsi-single' ? liveT('srv.letsEachDiskHaveItsOwn') : undefined)}
           />
         );
@@ -423,8 +420,8 @@ function VmCards({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
           />
           <Row
             title="BIOS"
-            value={optionLabel(BIOS_TYPES, v.bios ?? 'seabios')}
-            next={next('bios', (x) => optionLabel(BIOS_TYPES, x || 'seabios'))}
+            value={optionLabel(HOST_OPTIONS.biosTypes, v.bios ?? 'seabios')}
+            next={next('bios', (x) => optionLabel(HOST_OPTIONS.biosTypes, x || 'seabios'))}
             sub={v.bios === 'ovmf' && !has('efidisk0') ? liveT('srv.withoutAnEFIDiskItsUEFI') : undefined}
             locked={lock('bios')}
             action={<EditBtn label="BIOS" onClick={() => setOpen({ kind: 'bios' })} />}
@@ -438,15 +435,15 @@ function VmCards({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
           />
           <Row
             title={liveT('srv.machine')}
-            value={optionLabel(MACHINE_TYPES, machineType(v.machine))}
-            next={next('machine', (x) => optionLabel(MACHINE_TYPES, machineType(x)))}
+            value={optionLabel(HOST_OPTIONS.machineTypes, machineType(v.machine))}
+            next={next('machine', (x) => optionLabel(HOST_OPTIONS.machineTypes, machineType(x)))}
             locked={lock('machine')}
             action={<EditBtn label={liveT('srv.machineType')} onClick={() => setOpen({ kind: 'machine' })} />}
           />
           <Row
             title={t('hardware.scsiController')}
-            value={optionLabel(SCSI_CONTROLLERS, v.scsihw ?? 'lsi')}
-            next={next('scsihw', (x) => optionLabel(SCSI_CONTROLLERS, x || 'lsi'))}
+            value={optionLabel(HOST_OPTIONS.scsiControllers, v.scsihw ?? 'lsi')}
+            next={next('scsihw', (x) => optionLabel(HOST_OPTIONS.scsiControllers, x || 'lsi'))}
             locked={lock('scsihw')}
             action={
               <EditBtn label={t('hardware.scsiController')} onClick={() => setOpen({ kind: 'scsihw' })} />
@@ -597,7 +594,7 @@ function vgaWords(x: string | undefined): string {
     .map((i) =>
       i.key === 'memory' ? liveT('srv.valueMiBVideoMemory', { value: i.value }) : `${i.key}=${i.value}`,
     );
-  return [optionLabel(VGA_TYPES, typeOf(x), typeOf(x)), ...rest].join(' · ');
+  return [optionLabel(HOST_OPTIONS.vgaTypes, typeOf(x), typeOf(x)), ...rest].join(' · ');
 }
 
 function diskLine(x: string): string {

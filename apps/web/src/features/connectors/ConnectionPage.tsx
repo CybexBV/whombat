@@ -41,7 +41,6 @@ import { holdGoogleConnect } from '@whombat/client/managed';
 import { useConnectionTools, useConnectionWrite, useTheAgent } from '@whombat/client/react';
 import { api, type StartNextcloudLoginResponse } from '@whombat/core/contracts';
 import {
-  ALWAYS_ASKS_LABEL,
   type CatalogCheckResult,
   type CatalogEntry,
   CONNECTION_TOOL_TIERS,
@@ -53,7 +52,6 @@ import {
   connectionAccessLabels,
   connectionHost,
   connectionToolTierLabels,
-  NEW_TOOL_LABEL,
   scopeListWords,
 } from '@whombat/core/domain';
 import { formatAgo } from '@whombat/core/text';
@@ -69,7 +67,7 @@ import { type DotTone, StatusDot } from '../../components/StatusDot';
 import { Tag } from '../../components/Tag';
 import { useToast } from '../../components/Toast';
 import { CONNECT_FORM_TEXT, ONEPASSWORD_APP_TEXT, SIGN_IN_AGAIN_TEXT } from '../../i18n/clientWords';
-import { liveT } from '../../i18n/live';
+import { liveT, liveText } from '../../i18n/live';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import styles from '../settings/SettingsScreen.module.css';
@@ -115,12 +113,12 @@ const RouterButtonLink = createLink(ButtonLink);
 
 const LOCAL_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-const CHECK_NAMES: Record<CatalogCheckResult['id'], string> = {
-  credential: 'Sign-in',
-  mcp: 'MCP server',
-  destination: 'Address',
-  tools: 'Tools',
-};
+const CHECK_NAMES: Readonly<Record<CatalogCheckResult['id'], string>> = liveText({
+  credential: 'connectionPage.check.credential',
+  mcp: 'connectionPage.check.mcp',
+  destination: 'connectionPage.check.destination',
+  tools: 'connectionPage.check.tools',
+});
 
 const CHECK_TONES: Record<CatalogCheckResult['state'], DotTone> = { ok: 'ok', warning: 'warn', error: 'bad' };
 
@@ -161,7 +159,7 @@ export function ConnectionPage({
   useEffect(() => {
     if (seen.current || !connected || !data) return;
     seen.current = true;
-    toast.show(`${data.connection.label} connected.`);
+    toast.show(liveT('connectionPage.connected', { name: data.connection.label }));
     onOutcomeSeen?.();
   }, [connected, data, toast, onOutcomeSeen]);
 
@@ -231,7 +229,7 @@ function Head({
   async function save(e: FormEvent) {
     e.preventDefault();
     const next = label.trim();
-    if (!next) return setProblem('Give it a name.');
+    if (!next) return setProblem(liveT('connectionPage.nameNeeded'));
     if (next === conn.label) return setEditing(false);
     try {
       const result = await update.mutateAsync({
@@ -240,7 +238,7 @@ function Head({
       });
       if (result.status === 'ok') {
         setEditing(false);
-        toast.show(`Renamed to ${result.data.connection.label}.`);
+        toast.show(liveT('connectionPage.renamed', { name: result.data.connection.label }));
       }
     } catch (err) {
       const p = connectProblem(err);
@@ -258,7 +256,7 @@ function Head({
         setEditing(true);
       }}
     >
-      Rename
+      {liveT('connectionPage.rename')}
     </Button>
   ) : null;
   return (
@@ -266,7 +264,7 @@ function Head({
       {embedded ? (
         <section className={styles.section} aria-labelledby="connection-name">
           <SectionLabel as="h2" id="connection-name">
-            NAME
+            {liveT('connectionPage.nameSection')}
           </SectionLabel>
           <div className={styles.card}>
             <div className={c.block}>
@@ -286,7 +284,7 @@ function Head({
       {editing && (
         <form className={k.rename} onSubmit={save} noValidate>
           <label className={c.srOnly} htmlFor={`${ids}-label`}>
-            Name
+            {liveT('connectionPage.name')}
           </label>
           <Input
             id={`${ids}-label`}
@@ -298,10 +296,10 @@ function Head({
             invalid={problem !== null}
           />
           <Button type="submit" variant="primary" size="md" disabled={update.isPending}>
-            Save
+            {liveT('common.save')}
           </Button>
           <Button variant="ghost" size="md" onClick={() => setEditing(false)}>
-            Cancel
+            {liveT('common.cancel')}
           </Button>
           {problem && (
             <p className={c.error} role="alert">
@@ -326,7 +324,7 @@ function ConnectionSection({
   conn: ConnectionView;
   onSignInAgain: () => void;
 }) {
-  const { t } = useWebI18n();
+  const { t, tag } = useWebI18n();
   const recheck = useConnectionWrite(api.connections.recheck, burrow);
   const [problem, setProblem] = useState<string | null>(null);
   // Only automations use it (TA-02), or it is an AI gateway (AIG-01): none of the agent's parts below.
@@ -338,12 +336,12 @@ function ConnectionSection({
   const pool = useGatewayPool(burrow, conn.id);
   // Look only / Manage (CT-314).
   const levels = agents;
-  const state = connectionState(conn);
+  const state = connectionState(conn, tag);
   const host = connectionHost(entry, conn.fields);
-  const reason = connectionReason(entry, conn);
+  const reason = connectionReason(entry, conn, tag);
   // How the poller that reads it for automations is doing (TA-03), naming the connection: the entry's name is the
   // same for every tracker. An older runtime sends no `poller`.
-  const poller = automations ? pollerNote(conn.poller, conn.label, new Date(), LOCAL_TZ) : null;
+  const poller = automations ? pollerNote(conn.poller, conn.label, new Date(), LOCAL_TZ, tag) : null;
   // Which installation it is (0.75, TA-32): “Development · version 0.1.174”.
   const installation = automations ? installationLine(conn.poller) : null;
   // Who calls it, by name in the assistant shell (less-is-more.md AP-1802).
@@ -352,7 +350,7 @@ function ConnectionSection({
   return (
     <section className={styles.section} aria-labelledby="connection-state">
       <SectionLabel as="h2" id="connection-state">
-        CONNECTION
+        {t('connectionPage.connectionSection')}
       </SectionLabel>
       <div className={styles.card}>
         <div className={c.block}>
@@ -375,7 +373,7 @@ function ConnectionSection({
             </span>
           </div>
           {conn.checks.length > 0 && (
-            <ul className={c.checks} aria-label="Checks">
+            <ul className={c.checks} aria-label={t('connectionPage.checks')}>
               {conn.checks.map((check) => (
                 <li key={check.id} className={c.check}>
                   <StatusDot tone={CHECK_TONES[check.state]} size={7} label={null} />
@@ -396,7 +394,7 @@ function ConnectionSection({
           <dl className={k.facts}>
             <dt>{t('connections.connectedBy')}</dt>
             <dd>
-              {conn.connectedBy.name} · {formatAgo(conn.createdAt, new Date(), LOCAL_TZ)}
+              {conn.connectedBy.name} · {formatAgo(conn.createdAt, new Date(), LOCAL_TZ, tag)}
             </dd>
             {(conn.detail || host) && (
               <>
@@ -416,7 +414,7 @@ function ConnectionSection({
                 <dt>{t('connections.lastUsed')}</dt>
                 <dd>
                   {conn.lastUsedAt
-                    ? formatAgo(conn.lastUsedAt, new Date(), LOCAL_TZ)
+                    ? formatAgo(conn.lastUsedAt, new Date(), LOCAL_TZ, tag)
                     : t('connections.notYet')}
                 </dd>
               </>
@@ -447,7 +445,7 @@ function ConnectionSection({
             {recheck.isPending
               ? t('connections.checkingWith', { name: entry.name })
               : conn.checkedAt
-                ? t('connections.checked', { ago: formatAgo(conn.checkedAt, new Date(), LOCAL_TZ) })
+                ? t('connections.checked', { ago: formatAgo(conn.checkedAt, new Date(), LOCAL_TZ, tag) })
                 : t('connections.notChecked')}
           </span>
           <Button
@@ -543,14 +541,14 @@ function ChoiceBlock({
             <Button
               variant="secondary"
               size="sm"
-              aria-label={`Change ${setting.label}`}
+              aria-label={liveT('connectionPage.changeSetting', { setting: setting.label })}
               onClick={() => {
                 setValue(setting.value);
                 setProblem(null);
                 setEditing(true);
               }}
             >
-              Change
+              {liveT('connectionPage.change')}
             </Button>
           </span>
         )}
@@ -568,10 +566,10 @@ function ChoiceBlock({
           />
           <div className={c.formActions}>
             <Button type="submit" variant="primary" size="md" disabled={update.isPending}>
-              Save
+              {liveT('common.save')}
             </Button>
             <Button variant="ghost" size="md" onClick={() => setEditing(false)}>
-              Cancel
+              {liveT('common.cancel')}
             </Button>
           </div>
         </form>
@@ -601,7 +599,7 @@ function AccessBlock({
   conn: ConnectionView;
   onSignInAgain: () => void;
 }) {
-  const { t } = useWebI18n();
+  const { t, tag } = useWebI18n();
   const CONNECTION_ACCESS_LABELS = useLocaleWords(connectionAccessLabels);
   const ids = useId();
   const toast = useToast();
@@ -611,9 +609,9 @@ function AccessBlock({
   const [raised, setRaised] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const words = useConnectionWords(burrow);
-  const choices = accessChoices(entry).map((x) => ({ ...x, text: words.access(x.text) }));
+  const choices = accessChoices(entry, tag).map((x) => ({ ...x, text: words.access(x.text) }));
   const current = choices.find((x) => x.value === conn.access);
-  const note = raised && conn.access === 'manage' ? raiseNote(entry) : null;
+  const note = raised && conn.access === 'manage' ? raiseNote(entry, tag) : null;
   // A connection made with a code signs in again on this page (SIGN-IN), so it never makes a second one.
   const withCode = codeSignInAgain(entry, conn) !== null;
 
@@ -629,7 +627,9 @@ function AccessBlock({
       if (result.status === 'ok') {
         setEditing(false);
         setRaised(level === 'manage');
-        toast.show(`${conn.label} set to ${CONNECTION_ACCESS_LABELS[level]}.`);
+        toast.show(
+          liveT('connectionPage.setTo', { name: conn.label, level: CONNECTION_ACCESS_LABELS[level] }),
+        );
       }
     } catch (err) {
       setProblem(connectProblem(err).message);
@@ -659,7 +659,7 @@ function AccessBlock({
                 setEditing(true);
               }}
             >
-              Change
+              {liveT('connectionPage.change')}
             </Button>
           </span>
         )}
@@ -690,10 +690,10 @@ function AccessBlock({
           </fieldset>
           <div className={c.formActions}>
             <Button type="submit" variant="primary" size="md" disabled={update.isPending}>
-              Save
+              {liveT('common.save')}
             </Button>
             <Button variant="ghost" size="md" onClick={() => setEditing(false)}>
-              Cancel
+              {liveT('common.cancel')}
             </Button>
           </div>
         </form>
@@ -750,7 +750,7 @@ function SignInSection({
   /** Asked again from the level's note (a count): the code's form opens, in sight. */
   againAsked: number;
 }) {
-  const { t } = useWebI18n();
+  const { t, tag } = useWebI18n();
   const ids = useId();
   const toast = useToast();
   const { words: agent } = useTheAgent(burrow);
@@ -779,12 +779,12 @@ function SignInSection({
   const method = catalogSignIn(entry, conn.signIn);
   const token = conn.signIn === 'token' && method?.kind === 'token';
   // Made with a code (T3 Code's pairing code): Sign in again with a new one, never Replace token.
-  const again = codeSignInAgain(entry, conn);
+  const again = codeSignInAgain(entry, conn, tag);
   // The token came from (or can come from) the service's own page, where the runtime signs in there (CT-744).
   const serviceMethod = entry.signIn.find((m) => m.kind === 'service_login');
   const signInAgain = token && !!serviceMethod;
   // A session sign-in keeps a password, not a token (CM-10).
-  const secretWord = sessionSecret(entry) ?? 'token';
+  const secretWord = sessionSecret(entry) ?? t('connectionPage.token');
   const busy =
     setSecret.isPending ||
     startOAuth.isPending ||
@@ -851,7 +851,11 @@ function SignInSection({
       if (result.status === 'ok') {
         stopReplacing();
         // A session's password is never called a token (CM-10): “Password replaced.”, “App password replaced.”.
-        toast.show(`${secretWord.charAt(0).toUpperCase()}${secretWord.slice(1)} replaced.`);
+        toast.show(
+          t('connectionPage.secretReplaced', {
+            secret: `${secretWord.charAt(0).toUpperCase()}${secretWord.slice(1)}`,
+          }),
+        );
       }
     } catch (err) {
       const p = connectProblem(err, undefined, method ?? undefined);
@@ -942,7 +946,7 @@ function SignInSection({
           flow: 'connection',
         })
       )
-        return setProblem('Couldn’t start the sign-in in this tab. Try again in a moment.');
+        return setProblem(t('connectionPage.tabRefused'));
       const result = await startOAuth.mutateAsync({
         params: { burrow },
         body: {
@@ -971,7 +975,10 @@ function SignInSection({
       // A Fusebox that didn't answer keeps Whombat's client: the server says to remove it there (AIG-03, AP-1119), and
       // that stays up until it is read.
       const notice = removedNotice(result.data);
-      toast.show(notice ?? `${conn.label} removed.`, notice ? { duration: null } : undefined);
+      toast.show(
+        notice ?? t('connectionPage.removed', { name: conn.label }),
+        notice ? { duration: null } : undefined,
+      );
       void go({ to: '/settings', search: { tab: 'connections' } });
     } catch (err) {
       setProblem(connectProblem(err).message);
@@ -981,7 +988,7 @@ function SignInSection({
   return (
     <section ref={section} className={styles.section} aria-labelledby="connection-signin">
       <SectionLabel as="h2" id="connection-signin">
-        SIGN-IN
+        {t('connectionPage.signInSection')}
       </SectionLabel>
       <div className={styles.card}>
         {service ? (
@@ -991,7 +998,7 @@ function SignInSection({
             started={service}
             onConnected={(c) => {
               setService(null);
-              toast.show(`${c.label} connected.`);
+              toast.show(t('connectionPage.connected', { name: c.label }));
             }}
             onCancel={() => setService(null)}
             onFailed={(message) => {
@@ -1014,17 +1021,17 @@ function SignInSection({
           <div className={c.block}>
             <div className={c.head}>
               <span className={c.main}>
-                <span className={c.name}>{again?.title ?? method?.label ?? 'Sign-in'}</span>
+                <span className={c.name}>{again?.title ?? method?.label ?? t('connectionPage.signIn')}</span>
                 <span className={c.meta}>
                   {again
                     ? again.line
                     : token
-                      ? `The ${secretWord} is kept sealed on this Whombat and never shown again.`
+                      ? t('connectionPage.secretSealed', { secret: secretWord })
                       : conn.signIn === 'none'
                         ? t('connections.noSignIn')
                         : askedAny
-                          ? `${agent.Name} needs your OK to ${scopeListWords(asked)}. What you allowed before stays.`
-                          : `Signed in with ${entry.name}. Reconnect to sign in again.`}
+                          ? t('connectionPage.needsOk', { Name: agent.Name, scopes: scopeListWords(asked) })
+                          : t('connectionPage.signedInWith', { name: entry.name })}
                 </span>
               </span>
               {!replacing && !confirm && (
@@ -1054,7 +1061,7 @@ function SignInSection({
                       size="sm"
                       onClick={() => setReplacing(true)}
                     >
-                      Replace {secretWord}
+                      {t('connectionPage.replaceSecret', { secret: secretWord })}
                     </Button>
                   ) : conn.signIn !== 'none' ? (
                     <Button
@@ -1063,7 +1070,9 @@ function SignInSection({
                       disabled={busy}
                       onClick={() => void reconnect()}
                     >
-                      {askedAny ? `Allow on ${entry.name}…` : 'Reconnect'}
+                      {askedAny
+                        ? t('connectionPage.allowOn', { name: entry.name })
+                        : t('connectionPage.reconnect')}
                     </Button>
                   ) : null}
                   <Button
@@ -1074,7 +1083,7 @@ function SignInSection({
                       setConfirm(true);
                     }}
                   >
-                    Remove
+                    {t('connectionPage.remove')}
                   </Button>
                 </span>
               )}
@@ -1109,7 +1118,7 @@ function SignInSection({
                     {SIGN_IN_AGAIN_TEXT.submit}
                   </Button>
                   <Button variant="ghost" size="md" onClick={stopReplacing}>
-                    Cancel
+                    {liveT('common.cancel')}
                   </Button>
                   {setSecret.isPending && (
                     <span className={k.busy} role="status">
@@ -1138,9 +1147,7 @@ function SignInSection({
                     invalid={problem !== null}
                   />
                 </label>
-                <p className={c.hint}>
-                  {method.secretHelp} Whombat checks it before it replaces the old one.
-                </p>
+                <p className={c.hint}>{t('connectionPage.secretChecked', { help: method.secretHelp })}</p>
                 {showCode && (
                   <Field
                     id={`${ids}-code`}
@@ -1167,10 +1174,10 @@ function SignInSection({
                 )}
                 <div className={c.formActions}>
                   <Button type="submit" variant="primary" size="md" disabled={busy}>
-                    Save
+                    {liveT('common.save')}
                   </Button>
                   <Button variant="ghost" size="md" onClick={stopReplacing}>
-                    Cancel
+                    {liveT('common.cancel')}
                   </Button>
                 </div>
               </form>
@@ -1189,10 +1196,10 @@ function SignInSection({
                 />
                 <div className={c.formActions}>
                   <Button variant="secondary" size="sm" disabled={busy} onClick={() => void remove()}>
-                    Remove {conn.label}
+                    {liveT('connectionPage.removeName', { name: conn.label })}
                   </Button>
                   <Button variant="ghost" size="sm" onClick={() => setConfirm(false)}>
-                    Cancel
+                    {liveT('common.cancel')}
                   </Button>
                 </div>
               </div>
@@ -1201,16 +1208,16 @@ function SignInSection({
               <div className={c.formActions}>
                 <span className={c.hint}>
                   {usedByGateway(entry)
-                    ? `Remove ${conn.label}? Claude Code and ChatGPT run on your own sign-in again.`
+                    ? t('connectionPage.removeGateway', { name: conn.label })
                     : usedByAutomations(entry)
-                      ? `Remove ${conn.label}? Automations that read it get no new reports until you connect it again.`
-                      : `Remove ${conn.label}? ${agent.Name} can’t use it until you connect it again.`}
+                      ? t('connectionPage.removeAutomations', { name: conn.label })
+                      : t('connectionPage.removeAgent', { name: conn.label, Agent: agent.Name })}
                 </span>
                 <Button variant="secondary" size="sm" disabled={busy} onClick={() => void remove()}>
-                  Remove {conn.label}
+                  {liveT('connectionPage.removeName', { name: conn.label })}
                 </Button>
                 <Button variant="ghost" size="sm" onClick={() => setConfirm(false)}>
-                  Cancel
+                  {liveT('common.cancel')}
                 </Button>
               </div>
             )}
@@ -1221,7 +1228,9 @@ function SignInSection({
             )}
             {entry.docsUrl && !replacing && !confirm && (
               <div>
-                <ExternalLink href={entry.docsUrl}>{entry.name} documentation</ExternalLink>
+                <ExternalLink href={entry.docsUrl}>
+                  {t('connectionPage.documentation', { name: entry.name })}
+                </ExternalLink>
               </div>
             )}
           </div>
@@ -1274,7 +1283,7 @@ function ToolsSection({
   return (
     <section className={styles.section} aria-labelledby="connection-tools">
       <SectionLabel as="h2" id="connection-tools">
-        TOOLS
+        {t('connectionPage.toolsSection')}
       </SectionLabel>
       {/* One sentence (AP-1751): a call that always asks says so on its own row (“Always asks”). */}
       <p className={c.hint}>{said.toolsHint(conn.label, conn.access === 'read')}</p>
@@ -1288,7 +1297,7 @@ function ToolsSection({
             type="search"
             size="md"
             autoComplete="off"
-            placeholder={`Find one of ${tools.length} tools`}
+            placeholder={t('connectionPage.findOf', { n: tools.length })}
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
           />
@@ -1300,7 +1309,7 @@ function ToolsSection({
         ) : shown.length === 0 ? (
           <p className={styles.empty}>{t('connections.noToolMatch', { filter: filter.trim() })}</p>
         ) : (
-          <ul className={k.tools} aria-label="Tools">
+          <ul className={k.tools} aria-label={t('connectionPage.tools')}>
             {shown.map((tool) => (
               <ToolRow
                 tiersLabel={said.toolTiers(tool.name)}
@@ -1357,10 +1366,10 @@ function ToolRow({
           </span>
           {tool.isNew && (
             <Tag tone="brand" aria-label={t('common.newTool')}>
-              {NEW_TOOL_LABEL}
+              {t('connectionPage.toolNew')}
             </Tag>
           )}
-          {tool.sensitive && <Tag tone="warn">{ALWAYS_ASKS_LABEL}</Tag>}
+          {tool.sensitive && <Tag tone="warn">{t('connectionPage.toolAlwaysAsks')}</Tag>}
         </span>
         <span className={`${c.meta} ${k.toolText}`} title={tool.description || undefined}>
           {accessText(tool)}

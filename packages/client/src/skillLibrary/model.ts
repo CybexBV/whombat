@@ -401,6 +401,8 @@ export interface SkillPanelModel {
   description: string;
   /** What it needs, in words (“Needs NOTION_API_KEY”), then the update line, when. */
   lines: string[];
+  /** Where in `lines` the update line is (drawn as a warning), or null without one. */
+  updateLineAt: number | null;
   /** “Hermes’s version changed since this one was made.”, or null. */
   originalChanged: string | null;
   /** The body without its front matter (what Edit starts from). */
@@ -467,17 +469,16 @@ export function skillPanel(detail: SkillLibrarySkill, ctx: SkillPanelContext): S
   const when = whenLine(item, ctx.now, ctx.timeZone, ctx.locale);
   const update = skillHasUpdate(item, ctx.updates);
   const removed = item.status === 'removed';
-  const lines = [
-    ...skillNeedsText(item.needs),
-    ...(update && !removed ? [T.updateLine] : []),
-    ...(when ? [when] : []),
-  ];
+  const needs = skillNeedsText(item.needs);
+  const showsUpdate = update && !removed;
+  const lines = [...needs, ...(showsUpdate ? [T.updateLine] : []), ...(when ? [when] : [])];
   const removeKind: SkillRemoveKind | null = !item.can.remove ? null : item.origin;
   return {
     name: item.name,
     tag,
     description: item.description,
     lines,
+    updateLineAt: showsUpdate ? needs.length : null,
     originalChanged: item.originalChanged && detail.original && !removed ? T.originalChanged : null,
     body,
     shownBody: withoutNameHeading(body, item.name),

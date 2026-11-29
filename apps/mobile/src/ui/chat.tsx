@@ -9,8 +9,6 @@ import {
   agentNowFor,
   autocorrectComposerMention,
   cardFrameWords,
-  clientTranslator,
-  handoffWords,
   isAutomationPrincipal,
   movedCardWords,
   type ReportLine,
@@ -1741,9 +1739,7 @@ export function ThreadRepliesRow({
           </Text>
           {workLine.progress !== null ? (
             <RunProgressBar progress={workLine.progress} style={{ width: 40 }} />
-          ) : workLine.tone === 'live' &&
-            (workLine.text === clientTranslator(rawLocale).t('working.isThinking') ||
-              workLine.text === handoffWords(rawLocale).answering) ? (
+          ) : workLine.tone === 'live' && workLine.thinking ? (
             <PulseDots size={4} gap={3} />
           ) : workLine.by && workLine.since != null ? (
             <HandoffMinutesText since={workLine.since} />

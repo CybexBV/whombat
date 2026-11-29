@@ -16,7 +16,6 @@ import {
   cloudInitDriveValue,
   cpuType,
   currentValue,
-  DISK_CACHES,
   DISK_RE,
   type DiskOpts,
   diskFile,
@@ -41,7 +40,6 @@ import {
   NET_RE,
   NEW_DISK,
   NEW_MOUNT,
-  NIC_MODEL_WORDS,
   NIC_MODELS,
   type NicFields,
   newDiskValue,
@@ -68,6 +66,7 @@ import type { HostChoices } from '@whombat/core/domain';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { Icon } from '../../../components/Icon';
+import { HOST_OPTIONS } from '../../../i18n/clientWords';
 import { liveT, liveTranslator } from '../../../i18n/live';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { Check, FormDialog, SelectField, TextField } from '../manage/fields';
@@ -416,7 +415,7 @@ function DiskOptFields({ o, set, bus }: { o: DiskOpts; set: (o: DiskOpts) => voi
     <>
       <SelectField
         label={liveT('srv.cache')}
-        options={DISK_CACHES}
+        options={HOST_OPTIONS.diskCaches}
         value={o.cache}
         onChange={(e) => set({ ...o, cache: e.target.value })}
       />
@@ -936,7 +935,7 @@ export function NicDialog({ ctx, choices, k, onClose }: DialogProps & { k?: stri
                 label={liveT('srv.model')}
                 options={[...new Set([...NIC_MODELS, n.model].filter(Boolean))].map((m) => ({
                   value: m,
-                  label: NIC_MODEL_WORDS[m] ?? m,
+                  label: HOST_OPTIONS.nicModelWords[m] ?? m,
                 }))}
                 value={n.model}
                 autoFocus

@@ -8,20 +8,14 @@
  * words and only github.com pages as a button (`kind="github"`).
  */
 import { useWhombat } from '@whombat/client/react';
-import {
-  codexSignInUrl,
-  GITHUB_SIGNIN_TEXT,
-  githubSignInUrl,
-  linkHost,
-  timeLeft,
-} from '@whombat/client/signins';
+import { codexSignInUrl, githubSignInUrl, linkHost, timeLeft } from '@whombat/client/signins';
 import type { ProviderLogin } from '@whombat/core/domain';
 import { useEffect, useRef, useState } from 'react';
 import { Button, ButtonLink } from '../../components/Button';
 import { CopyButton } from '../../components/CopyButton';
 import { Icon } from '../../components/Icon';
 import { StatusDot } from '../../components/StatusDot';
-import { SIGNIN_TEXT } from '../../i18n/clientWords';
+import { GITHUB_SIGNIN_TEXT, SIGNIN_TEXT } from '../../i18n/clientWords';
 import styles from './ai.module.css';
 import { focusIfFree, Step, Steps } from './Steps';
 import { must } from './useAi';
