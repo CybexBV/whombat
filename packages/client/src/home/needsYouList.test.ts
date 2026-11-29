@@ -13,6 +13,7 @@ import {
   needsYouListView,
   needsYouMore,
   needsYouRowById,
+  needsYouSettledText,
   needsYouSwipe,
   withNeedsYouListItem,
 } from './needsYouList';
@@ -690,5 +691,10 @@ describe('Settle and Bring it back name the exact line', () => {
     });
     expect(needsYouListIntent(line, back, NOW, TZ)).toEqual({ type: 'back', ref: line.ref, line: expected });
     expect(needsYouLine(backup)).toBeUndefined();
+  });
+
+  it('tells that a settled 1Password card comes back if it happens again, as a connection’s line does', () => {
+    expect(needsYouSettledText({ kind: 'onepassword' })).toBe(needsYouSettledText({ kind: 'connection' }));
+    expect(needsYouSettledText({ kind: 'question' })).not.toBe(needsYouSettledText({ kind: 'connection' }));
   });
 });

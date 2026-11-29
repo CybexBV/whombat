@@ -842,7 +842,7 @@ export function needsYouListIntent(
 /** Settle's toast: on a line Whombat watches it comes back when it happens again; anything else simply settles. */
 export function needsYouSettledText(ref: Pick<HomeRef, 'kind'>, locale?: string | null): string {
   const words = needsYouWords(locale);
-  return ['alert', 'hint', 'connection', 'device', 'automation_run'].includes(ref.kind)
+  return ['alert', 'hint', 'connection', 'device', 'automation_run', 'onepassword'].includes(ref.kind)
     ? words.settledLine
     : words.settledOwn;
 }
