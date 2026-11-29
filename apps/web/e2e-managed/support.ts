@@ -23,8 +23,12 @@ export interface Console {
   letters: string;
 }
 
-/** Runs `fn` against the fake world's faults in the page. */
-export function fake<T>(page: Page, fn: string, ...args: unknown[]): Promise<T> {
+/**
+ * Runs `fn` against the fake world's faults in the page. Right after a `goto` or a reload the page may not have made
+ * its fake world yet (`load` fires before the app's modules ran), so this waits for it first.
+ */
+export async function fake<T>(page: Page, fn: string, ...args: unknown[]): Promise<T> {
+  await page.waitForFunction(() => '__WHOMBAT_FAKE__' in window);
   return page.evaluate(
     ([name, rest]) => {
       const faults = (window as unknown as { __WHOMBAT_FAKE__: Record<string, (...a: unknown[]) => unknown> })
