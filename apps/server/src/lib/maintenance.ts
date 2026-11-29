@@ -5,8 +5,9 @@
  *   executing, the automation engine starts no step, the GitHub poller rests; session commands answer
  *   `unavailable` (reads still work). Everything waiting is already durable (dispatches, approvals, automation
  *   runs, jobs), so resuming picks it up where it was.
- * - scope `writes` (a backup checkpoint): a write barrier. New write transactions wait at the commit pipeline,
- *   the ones in flight finish, file-moving workers pause; running turns continue (their writes wait too).
+ * - scope `writes` (a backup checkpoint): a write barrier. New writes wait, in the commit pipeline and outside it
+ *   (`db/writes.ts` `dbWrite`), the ones in flight finish, file-moving workers pause; running turns continue (their
+ *   writes wait too).
  *
  * The caller holds it with a lease: without a renewal (the same request id) the gate opens again by itself, so a
  * crashed manager or backup service never leaves the runtime drained.
@@ -36,7 +37,7 @@ export class MaintenanceGate {
   quarantined = false;
   #leaseTimer: NodeJS.Timeout | null = null;
   #barrierWaiters: (() => void)[] = [];
-  /** Write transactions in flight (the commit pipeline counts them). */
+  /** Writes in flight (`dbWrite` counts them, the commit pipeline's among them). */
   activeWrites = 0;
   /**
    * How long a person's command waits for a drain to end before it is turned away: while an update waits for running
@@ -100,7 +101,10 @@ export class MaintenanceGate {
     });
   }
 
-  /** New write transactions wait here while a `writes` (or `all`) barrier is held. */
+  /**
+   * New writes wait here while a `writes` barrier is held. A drain of scope `all` doesn't hold them: it stops the work
+   * that starts most of them instead (turns, automation steps, session commands).
+   */
   async writeBarrier(): Promise<void> {
     while (this.#hold?.scope === 'writes')
       await new Promise<void>((resolve) => this.#barrierWaiters.push(resolve));
