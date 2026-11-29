@@ -371,7 +371,7 @@ export async function syncCouncilNow(
   const now = services.clock().getTime();
   const [children, rows] = await Promise.all([
     listChildren(services, connection, council),
-    services.db.transaction((tx) => loadMembers(tx, council.id)),
+    services.db.transaction((tx) => loadMembers(tx, council.id), { accessMode: 'read only' }),
   ]);
   const known = [...rows];
   // A seat a reviewer takes over (T3 Code's own council) is its own for the next ones in this pass too.
@@ -453,7 +453,9 @@ export async function syncCouncilNow(
  * message; a failure is tried again later. A lead that is done is told nothing more: it would start again for nobody.
  */
 async function tellPending(services: Services, council: CouncilRow): Promise<void> {
-  const rows = await services.db.transaction((tx) => loadMembers(tx, council.id));
+  const rows = await services.db.transaction((tx) => loadMembers(tx, council.id), {
+    accessMode: 'read only',
+  });
   const pending = rows.filter((m) => m.role === 'member' && m.stopPending);
   if (!pending.length) return;
   const ids = pending.map((m) => m.id);
@@ -704,7 +706,11 @@ export async function stopByPerson(
   if (res.status !== 'ok') throw new Error('council stop refused');
   const { working, council } = res.result;
   await stopThreads(services, council, working, 'The person stopped the council.');
-  return (await services.db.transaction((tx) => loadCouncil(tx, burrowId, councilId))) ?? council;
+  return (
+    (await services.db.transaction((tx) => loadCouncil(tx, burrowId, councilId), {
+      accessMode: 'read only',
+    })) ?? council
+  );
 }
 
 /** At most this many councils have their reviewers read in one pass. */

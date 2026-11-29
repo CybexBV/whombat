@@ -5,16 +5,25 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-const held = new AsyncLocalStorage<true>();
+/**
+ * Work started inside the transaction (a timer, a promise nobody awaits) inherits this store and may outlive it, so the
+ * store is a token that goes dead when the transaction body ends: only code running while it lasts holds the lock.
+ */
+const held = new AsyncLocalStorage<{ live: boolean }>();
 
 /** Runs `fn` as holding the burrow lock (the pipeline's transaction body). */
-export function underBurrowLock<R>(fn: () => Promise<R>): Promise<R> {
-  return held.run(true, fn);
+export async function underBurrowLock<R>(fn: () => Promise<R>): Promise<R> {
+  const token = { live: true };
+  try {
+    return await held.run(token, fn);
+  } finally {
+    token.live = false;
+  }
 }
 
 /** Whether the burrow lock is held here. */
 export function holdsBurrowLock(): boolean {
-  return held.getStore() === true;
+  return held.getStore()?.live === true;
 }
 
 /**

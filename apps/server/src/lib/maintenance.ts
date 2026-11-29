@@ -69,6 +69,14 @@ export class MaintenanceGate {
     return this.draining || this.quarantined;
   }
 
+  /**
+   * A backup holds writes now (scope `writes`). Synchronous, so a write can see the barrier open and count itself in
+   * one step, with no moment between them for a backup to take its hold (`db/writes.ts`).
+   */
+  get writesHeld(): boolean {
+    return this.#hold?.scope === 'writes';
+  }
+
   /** Any drain (either scope) is held. */
   get held(): DrainHold | null {
     return this.#hold;
@@ -104,8 +112,7 @@ export class MaintenanceGate {
    * that starts most of them instead (turns, automation steps, session commands).
    */
   async writeBarrier(): Promise<void> {
-    while (this.#hold?.scope === 'writes')
-      await new Promise<void>((resolve) => this.#barrierWaiters.push(resolve));
+    while (this.writesHeld) await new Promise<void>((resolve) => this.#barrierWaiters.push(resolve));
   }
 
   /**
