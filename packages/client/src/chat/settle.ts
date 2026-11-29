@@ -136,13 +136,14 @@ export function settleRefusalText(outcome: unknown, settled: boolean, locale?: s
 }
 
 /**
- * Whether a thread may be settled now: open, the assistant neither works on it nor waits for an answer (CHS-03), and no
- * work handed over from it goes on (T3 Code, a council, a delegation), which the server would refuse to settle.
+ * Whether a thread may be settled now: open, the assistant doesn't work on it, nothing in it waits for an answer but
+ * perhaps the assistant's own question (the person may put that away), and no work handed over from it goes on (T3
+ * Code, a council, a delegation), which the server would refuse to settle.
  */
 export function canSettle(
-  t: Pick<ChatThread, 'working' | 'waiting' | 'settled' | 'handedOver'> | null | undefined,
+  t: Pick<ChatThread, 'working' | 'waiting' | 'settled' | 'handedOver' | 'questionOnly'> | null | undefined,
 ): boolean {
-  return !!t && !t.settled && !t.working && !t.waiting && !t.handedOver;
+  return !!t && !t.settled && !t.working && (!t.waiting || !!t.questionOnly) && !t.handedOver;
 }
 
 /* The room (AP-6251) ---------------------------------------------------------------------------------------------- */

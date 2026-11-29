@@ -150,21 +150,22 @@ export async function endedJobs(
  * The threads that wait for the person: a pending approval whose card is in it (a yes or no, a key the agent asked for,
  * a Vault entry it wants to use), a question of the agent's in it that the person hasn't answered in the thread since
  * (the same rule as Home's Needs you: a week unanswered, it waits no more, and a settled thread waits for nothing),
- * or a guide card still open there.
+ * or a guide card still open there. With `questions: false` the agent's questions don't count: only what the person
+ * must answer before the thread may settle by their hand.
  */
 export async function waitingThreads(
   db: Db,
   room: ThreadRoom,
   rootIds: Roots,
   now: Date = new Date(),
+  opts: { questions?: boolean } = {},
 ): Promise<Set<string>> {
   if (rootIds && !rootIds.length) return new Set();
   const asked = new Date(now.getTime() - QUESTION_LATER_AFTER_MS);
-  const rows = await db.execute<{ root_id: string }>(sql`
-    select coalesce(m.thread_root_id, m.id) as root_id
-      from approvals a join messages m on m.id = a.message_id
-     where a.burrow_id = ${room.burrowId} and a.state = 'pending' and m.conversation_id = ${room.conversationId}
-       and ${among(sql`coalesce(m.thread_root_id, m.id)`, rootIds)}
+  const questions =
+    opts.questions === false
+      ? sql``
+      : sql`
     union
     select coalesce(q.thread_root_id, q.id)
       from messages q
@@ -175,7 +176,13 @@ export async function waitingThreads(
              where t.id = coalesce(q.thread_root_id, q.id) and t.settled_at is not null)
        and not exists (select 1 from messages r
              where r.conversation_id = q.conversation_id and r.author_id = ${room.personId} and r.ord > q.ord
-               and r.deleted_at is null and r.thread_root_id = coalesce(q.thread_root_id, q.id))
+               and r.deleted_at is null and r.thread_root_id = coalesce(q.thread_root_id, q.id))`;
+  const rows = await db.execute<{ root_id: string }>(sql`
+    select coalesce(m.thread_root_id, m.id) as root_id
+      from approvals a join messages m on m.id = a.message_id
+     where a.burrow_id = ${room.burrowId} and a.state = 'pending' and m.conversation_id = ${room.conversationId}
+       and ${among(sql`coalesce(m.thread_root_id, m.id)`, rootIds)}
+    ${questions}
     union
     select coalesce(g.thread_root_id, g.id)
       from messages g

@@ -290,10 +290,16 @@ export const ChatThread = z.object({
   /** Settled (3.8; chat-settle.md): null or absent while it is open. */
   settled: ThreadSettle.nullable().optional(),
   /**
-   * Something in it waits for the person (3.8): a yes or no, a key or Vault request, or a question card. Such a
-   * thread is never settled, by them or by itself, until it is answered. Absent: false.
+   * Something in it waits for the person (3.8): a yes or no, a key or Vault request, a guide card or the assistant's
+   * question. Such a thread doesn't settle by itself until it is answered (a question waits a week at most). Absent:
+   * false.
    */
   waiting: z.boolean().optional(),
+  /**
+   * What waits in it is only the assistant's question (Whombat dusty-replies.md): the person may still settle it
+   * themselves, while a yes or no, a key or a guide card keeps it open. Absent: false.
+   */
+  questionOnly: z.boolean().optional(),
   /**
    * Work handed over from it still goes on (a T3 Code thread, a council or a delegation, Whombat t3code.md T3-27,
    * council.md CNL-43, delegate.md DLG-31): it doesn't settle until that is over. Absent: false.

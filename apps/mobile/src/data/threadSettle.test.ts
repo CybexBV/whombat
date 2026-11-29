@@ -117,6 +117,8 @@ describe('what a thread offers (CS-03)', () => {
     expect(settleOffer({ settled: person(at('09:00')) })).toBe('open_again');
     expect(settleOffer({ working: true })).toBeNull();
     expect(settleOffer({ waiting: true })).toBeNull();
+    // Only the assistant's question waits: the person may still settle it.
+    expect(settleOffer({ waiting: true, questionOnly: true })).toBe('settle');
     // Work handed over from it goes on (T3 Code, a council, a delegation): the server would refuse it.
     expect(settleOffer({ handedOver: true })).toBeNull();
     // A settled thread can always come back.
