@@ -21,6 +21,7 @@ import {
   type NeedsYouIntent,
   needsYouButtonGoes,
   needsYouIntent,
+  needsYouLine,
   needsYouListIntent,
   needsYouListItems,
   needsYouListRow,
@@ -38,6 +39,7 @@ import {
   handleLookOutcome,
   lookFixOutcome,
   useAheadFeedback,
+  useAnswerFromInbox,
   useBringBackWatch,
   useDecideApproval,
   useDiscussNeedsYou,
@@ -247,8 +249,10 @@ export function useNeedsYouSettle(): (item: NeedsYouItem) => Promise<boolean> {
   const feedback = useDecisionFeedback();
   const settle = useIgnoreNeedsYou(slug);
   return async (item) => {
+    // The exact line the row is about, so Settle and its Undo touch that line and no other on the same thing.
+    const line = needsYouLine(item);
     try {
-      const result = await settle.mutateAsync({ ref: item.ref, ignored: true });
+      const result = await settle.mutateAsync({ ref: item.ref, ignored: true, line });
       if (result.status !== 'ok') {
         feedback.onResult(result);
         return false;
@@ -257,7 +261,7 @@ export function useNeedsYouSettle(): (item: NeedsYouItem) => Promise<boolean> {
       showToast(needsYouSettledText(item.ref, rawLocale), {
         locale: rawLocale,
         undo: () =>
-          void settle.mutateAsync({ ref: item.ref, ignored: false }).then(
+          void settle.mutateAsync({ ref: item.ref, ignored: false, line }).then(
             (back) => {
               if (back.status !== 'ok') feedback.onResult(back);
             },
@@ -294,6 +298,7 @@ export function useNeedsYouPress(
   const settle = useNeedsYouSettle();
   const snooze = useSnoozeNeedsYou(slug);
   const back = useBringBackWatch(slug);
+  const answer = useAnswerFromInbox(slug);
   const stopWatching = useStopWatchingNeedsYou(slug);
   const start = useStartChat(slug);
   const discuss = useDiscussNeedsYou(slug);
@@ -391,6 +396,26 @@ export function useNeedsYouPress(
           return server(item, needsYouIntent(item, intent.action, now, timeZone));
         case 'settle':
           return settle(item);
+        case 'reply': {
+          // The answer goes to the question's own thread as the person's; they stay here, Open shows that thread.
+          haptic('approve');
+          const result = await answer.mutateAsync({
+            ref: item.ref,
+            conversationId: intent.conversationId,
+            threadRootId: intent.threadRootId,
+            text: intent.text,
+          });
+          if (result.status !== 'ok') {
+            feedback.onResult(result);
+            return false;
+          }
+          const thread = threadRoute(intent.href, needsYouTabHere.title);
+          showToast(needsYouWordsHere.answered(words), {
+            locale: rawLocale,
+            action: thread ? { label: needsYouWordsHere.openThread, onPress: () => show(thread) } : null,
+          });
+          return true;
+        }
         case 'snooze': {
           const result = await snooze.mutateAsync({ ref: intent.ref, until: intent.until });
           if (result.status !== 'ok') {
@@ -403,7 +428,7 @@ export function useNeedsYouPress(
           return true;
         }
         case 'back': {
-          const result = await back.mutateAsync({ ref: intent.ref });
+          const result = await back.mutateAsync({ ref: intent.ref, line: intent.line });
           if (result.status !== 'ok') {
             feedback.onResult(result);
             return false;

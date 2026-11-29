@@ -324,6 +324,8 @@ const MACHINE_FIELDS = new Set([
   'serverId',
   'connectionId',
   'deviceId',
+  // A question's quick replies are sent back as the person's own words, as the assistant wrote them.
+  'replies',
   'tab',
   'refreshS',
   'generatedAt',

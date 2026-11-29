@@ -206,6 +206,30 @@ export function NeedsYouScreen() {
                   />
                 </ReadNotice>
               ) : null}
+              {/* A part that couldn't be read: one quiet line with Try again, the rest of the list as read. */}
+              {view.unchecked && !(home.error && !home.isRefetching) ? (
+                <View
+                  accessibilityLiveRegion="polite"
+                  style={{
+                    flexDirection: 'row',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    gap: 8,
+                    paddingHorizontal: 4,
+                  }}
+                >
+                  <Text size={14} lh={1.45} color={theme.colors.ink2} style={{ flexShrink: 1 }}>
+                    {needsYouWordsHere.unchecked}
+                  </Text>
+                  <Button
+                    label={needsYouWordsHere.retry}
+                    variant="secondary"
+                    busy={home.isRefetching}
+                    onPress={() => void home.refetch()}
+                    style={{ minHeight: TARGET }}
+                  />
+                </View>
+              ) : null}
               {/* Only heads-ups, Later or Settled left: nothing needs the person, so Dusty's day off too. */}
               {youEmpty ? <DayOff title={needsYouWordsHere.nothing} /> : null}
               {listed.map((group) => (
@@ -215,6 +239,7 @@ export function NeedsYouScreen() {
                   onPress={press}
                   onAct={act}
                   onMenu={(row, buttons) => setMenuFor({ row, buttons })}
+                  footer={group.key === 'you' ? view.notShown : null}
                 />
               ))}
             </>
@@ -362,11 +387,14 @@ function Group({
   onPress,
   onAct,
   onMenu,
+  footer = null,
 }: {
   group: NeedsYouListGroupView;
   onPress: (row: NeedsYouListRow) => void;
   onAct: (row: NeedsYouListRow, id: string) => Promise<void>;
   onMenu: (row: NeedsYouListRow, buttons: NeedsYouButton[]) => void;
+  /** A line under the rows: how many more need the person than the list holds. */
+  footer?: string | null;
 }) {
   const theme = useTheme();
   const beside = useBeside();
@@ -414,6 +442,22 @@ function Group({
                 onMenu={(buttons) => onMenu(row, buttons)}
               />
             ))}
+        {footer && !folded ? (
+          <Text
+            size={13}
+            lh={1.45}
+            color={theme.colors.mut}
+            style={{
+              borderTopWidth: 1,
+              borderTopColor: theme.colors.line,
+              paddingLeft: 53,
+              paddingRight: 14,
+              paddingVertical: 12,
+            }}
+          >
+            {footer}
+          </Text>
+        ) : null}
       </OneCard>
     </Section>
   );
@@ -624,7 +668,10 @@ function Row({
   );
 }
 
-/** A line's one way forward under its words, and More beside it with the rest (Settle among them). */
+/**
+ * A line's one way forward under its words, or its equal answers (a question's suggested replies, the 1Password guard's
+ * two), and More beside it with the rest (Settle among them).
+ */
 function InlineActions({
   inline,
   title,
@@ -638,8 +685,8 @@ function InlineActions({
   onPress: (id: string) => void;
   onMenu: (buttons: NeedsYouButton[]) => void;
 }) {
-  const { lead, more } = inline;
-  if (!lead && !more.length) return null;
+  const { lead, answers, more } = inline;
+  if (!lead && !answers.length && !more.length) return null;
   return (
     <View
       style={{
@@ -663,6 +710,18 @@ function InlineActions({
           style={{ minHeight: TARGET, flexShrink: 1 }}
         />
       ) : null}
+      {answers.map((b) => (
+        <Button
+          key={b.id}
+          label={b.label}
+          variant="secondary"
+          wrap
+          busy={busy === b.id}
+          disabled={busy !== null}
+          onPress={() => onPress(b.id)}
+          style={{ minHeight: TARGET, flexShrink: 1 }}
+        />
+      ))}
       <View style={{ flex: 1 }} />
       {more.length ? <MoreButton buttons={more} title={title} onPick={onPress} onMenu={onMenu} /> : null}
     </View>

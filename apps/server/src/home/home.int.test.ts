@@ -20,6 +20,7 @@ import {
 } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { settleThread } from '../chats/settle';
 import { settleAgentStatus } from '../commands/agent-status';
 import { decideApproval, requestApproval } from '../commands/approvals';
 import { sendMessage } from '../commands/messages';
@@ -29,6 +30,8 @@ import { syncTools } from '../connections/sync';
 import {
   applianceEvents,
   approvals,
+  automationRuns,
+  automations,
   catalogConnections,
   connections,
   connectionTools,
@@ -489,6 +492,191 @@ describe('Needs you', () => {
       ],
     });
     expect(home.summary.working).toBe(1);
+  });
+});
+
+describe('The Inbox lists what only the person can move forward (inbox.md)', () => {
+  const list = async () => (await homeOverview(t.services, await viewer(IDS.mara))).needsYouList ?? [];
+  const asked = async (text: string, extra: { threadRootId?: string; suggestions?: string[] } = {}) => {
+    const sent = await t.commit(mine.agentId, sendMessage, {
+      conversationId: mine.dmId,
+      text,
+      asks: true,
+      ...extra,
+    });
+    if (sent.status !== 'ok') throw new Error(sent.status);
+    return sent.result.id;
+  };
+  const inThread = async (root: string) =>
+    (await list()).filter((i) => i.kind === 'question' && i.replies?.threadRootId === root);
+
+  it('a question brings its answers as buttons, one item per thread, gone once answered there', async () => {
+    const root = await asked('I found two old backups of the NAS. Shall I remove them?', {
+      suggestions: ['Yes, remove them', 'Keep them'],
+    });
+    expect(await inThread(root)).toMatchObject([
+      {
+        ref: { kind: 'question', id: root },
+        title: 'Shall I remove them?',
+        group: 'you',
+        replies: {
+          conversationId: mine.dmId,
+          threadRootId: root,
+          answers: ['Yes, remove them', 'Keep them'],
+        },
+      },
+    ]);
+    // A newer question in the same thread takes the older one's place.
+    const newer = await asked('Both of them?', {
+      threadRootId: root,
+      suggestions: ['Both', 'Only the oldest'],
+    });
+    const now = await inThread(root);
+    expect(now.map((i) => [i.ref.id, i.title, i.replies?.answers])).toEqual([
+      [newer, 'Both of them?', ['Both', 'Only the oldest']],
+    ]);
+    // A quick reply is the person's own message in that thread, as a tap in Chat sends it.
+    await t.commit(IDS.mara, sendMessage, { conversationId: mine.dmId, text: 'Both', threadRootId: root });
+    expect(await inThread(root)).toEqual([]);
+  });
+
+  it('a question leaves when its thread is settled, and waits in Later, uncounted, after a week', async () => {
+    const settledRoot = await asked('Shall I tidy the downloads folder?', { suggestions: ['Yes'] });
+    expect(await inThread(settledRoot)).toHaveLength(1);
+    // A thread waiting on an answer can't be settled by hand; one settled anyway (as before this rule) is done with.
+    await expect(t.commit(IDS.mara, settleThread, { rootId: settledRoot, settled: true })).rejects.toThrow();
+    await t.services.db
+      .update(messages)
+      .set({ settledAt: t.services.clock(), settledHow: 'person' })
+      .where(eq(messages.id, settledRoot));
+    expect(await inThread(settledRoot)).toEqual([]);
+
+    const old = await asked('Shall I rename the printer?', { suggestions: ['Yes'] });
+    const before = (await homeOverview(t.services, await viewer(IDS.mara))).summary.needsYou;
+    await t.services.db
+      .update(messages)
+      .set({ createdAt: new Date(t.services.clock().getTime() - 8 * 24 * 3600_000) })
+      .where(eq(messages.id, old));
+    const home = await homeOverview(t.services, await viewer(IDS.mara));
+    expect(home.needsYouList?.find((i) => i.ref.id === old)).toMatchObject({
+      group: 'quiet',
+      state: 'snoozed',
+    });
+    expect(home.summary.needsYou).toBe(before - 1);
+    // It is still a question: answering it in its thread takes it away.
+    await t.commit(IDS.mara, sendMessage, { conversationId: mine.dmId, text: 'Yes', threadRootId: old });
+    expect((await list()).some((i) => i.ref.id === old)).toBe(false);
+  });
+
+  it('a failed automation shows once, while its latest run failed, however old; a success, a pause or deleting it ends it', async () => {
+    const at = (hours: number) => new Date(t.services.clock().getTime() - hours * 3600_000);
+    const automationId = newId('automation');
+    await t.services.db.insert(automations).values({
+      id: automationId,
+      burrowId: t.burrowId,
+      name: 'Nightly photo copy',
+      status: 'published',
+      currentVersion: 1,
+      principalId: mine.agentId,
+      createdById: IDS.mara,
+      createdAt: at(100),
+      updatedAt: at(100),
+    });
+    let number = 9000;
+    const run = async (status: 'failed' | 'succeeded', hoursAgo: number, test = false) => {
+      const id = newId('automationRun');
+      number += 1;
+      await t.services.db.insert(automationRuns).values({
+        id,
+        burrowId: t.burrowId,
+        number,
+        automationId,
+        version: test ? 0 : 1,
+        definition: {} as never,
+        publishedById: IDS.mara,
+        status,
+        trigger: { kind: 'manual' } as never,
+        triggerKey: `manual:${id}`,
+        conversationId: mine.dmId,
+        test,
+        createdAt: at(hoursAgo),
+        finishedAt: at(hoursAgo),
+        deadlineAt: at(hoursAgo - 1),
+        updatedAt: at(hoursAgo),
+        ...(status === 'failed' ? { error: 'The share was gone' } : {}),
+      });
+      return id;
+    };
+    const failing = async () => (await list()).filter((i) => i.ref.kind === 'automation_run');
+    await run('failed', 80);
+    const latest = await run('failed', 72);
+    // A test run of the draft says nothing about the live one.
+    await run('succeeded', 1, true);
+    expect((await failing()).map((i) => i.ref.id)).toEqual([`${automationId}:${latest}`]);
+    await run('succeeded', 0.5);
+    expect(await failing()).toEqual([]);
+    await run('failed', 0.2);
+    expect(await failing()).toHaveLength(1);
+    await t.services.db
+      .update(automations)
+      .set({ status: 'disabled' })
+      .where(eq(automations.id, automationId));
+    expect(await failing()).toEqual([]);
+    await t.services.db
+      .update(automations)
+      .set({ status: 'published', deletedAt: t.services.clock() })
+      .where(eq(automations.id, automationId));
+    expect(await failing()).toEqual([]);
+  });
+
+  it('settles the exact line of a connection, keeps it under Settled with Undo while it is there, and brings it back', async () => {
+    // The repair the fake Home Assistant has waiting: a line about one item of the thing, not its sign-in.
+    const repair = { id: 'repair:knx/yaml_deprecated', name: 'KNX YAML' };
+    const backupLine: GlanceLine = {
+      check: 'homeassistant.repair',
+      subject: repair,
+      nature: 'problem',
+      tone: 'warn',
+      title: 'The KNX YAML configuration is being removed',
+      seen: 3,
+      ignore: { lifts: 'fixed', words: 'Until it’s repaired.' },
+    };
+    await t.services.db.delete(needsYouSnoozes).where(eq(needsYouSnoozes.refId, ha));
+    await t.services.db
+      .update(catalogConnections)
+      .set({
+        glance: {
+          status: 'warn',
+          line: backupLine.title,
+          facts: [],
+          reason: backupLine.title,
+          lines: [backupLine],
+        },
+      })
+      .where(eq(catalogConnections.id, ha));
+    const post = (url: string, payload: unknown) =>
+      t.api.inject({ method: 'POST', url: `/api/v1/burrows/burrow-hq${url}`, headers: { cookie }, payload });
+    const item = async () => (await list()).find((i) => i.ref.kind === 'connection' && i.ref.id === ha);
+    const open = await item();
+    expect(open).toMatchObject({
+      group: 'you',
+      watch: { thing: thingId('connection', ha), check: 'homeassistant.repair', subject: { id: repair.id } },
+    });
+    const line = { thing: thingId('connection', ha), check: 'homeassistant.repair', subject: repair.id };
+    const settle = await post('/needs-you/ignore', { ref: open?.ref, ignored: true, line });
+    expect(settle.statusCode, settle.body).toBe(200);
+    // Still there: under Settled, with the line Undo takes back.
+    expect(await item()).toMatchObject({
+      group: 'quiet',
+      state: 'acknowledged',
+      watch: { check: 'homeassistant.repair', subject: { id: repair.id } },
+    });
+    const undo = await post('/watch/acknowledge', { ref: open?.ref, acknowledged: false, line });
+    expect(undo.statusCode, undo.body).toBe(200);
+    expect(await item()).toMatchObject({ group: 'you', watch: { check: 'homeassistant.repair' } });
+    // Once the line is gone, so is the row.
+    await t.services.db.update(catalogConnections).set({ glance: null }).where(eq(catalogConnections.id, ha));
+    expect(await item()).toBeUndefined();
   });
 });
 

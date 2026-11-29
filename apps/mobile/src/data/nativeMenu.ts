@@ -288,6 +288,7 @@ export const INBOX_SYMBOLS: Record<NeedsYouButtonKind, string> = {
   aheadAction: 'arrow.right.circle',
   notUseful: 'hand.thumbsdown',
   stopAhead: 'bell.slash',
+  reply: 'arrowshape.turn.up.left',
 };
 
 /**

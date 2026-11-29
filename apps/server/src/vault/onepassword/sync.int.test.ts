@@ -648,6 +648,26 @@ describe('when things go wrong', () => {
     const failing = items.find((i) => i.id.endsWith(':failing'));
     expect(failing?.nature).toBe('you');
     expect(failing?.actions.map((a) => [a.kind, a.label])).toEqual([['open', 'Open it']]);
+    // Its own ref, so settling it takes no other card with it; while it is still so it waits under Settled.
+    expect(failing?.ref).toEqual({ kind: 'onepassword', id: `${connectionId}:failing` });
+    const settled = await w.call(api.needsYou.ignore, {}, { ref: failing?.ref, ignored: true });
+    expect(settled.status, settled.raw).toBe(200);
+    const quieted = await onePasswordNeedsYou({
+      db: t.services.db,
+      burrowId: BURROW,
+      personId: IDS.mara,
+      now: new Date(),
+    });
+    expect(quieted.find((i) => i.id === failing?.id)).toMatchObject({ state: 'acknowledged' });
+    const undone = await w.call(api.needsYou.ignore, {}, { ref: failing?.ref, ignored: false });
+    expect(undone.status, undone.raw).toBe(200);
+    const back = await onePasswordNeedsYou({
+      db: t.services.db,
+      burrowId: BURROW,
+      personId: IDS.mara,
+      now: new Date(),
+    });
+    expect(back.find((i) => i.id === failing?.id)?.state).toBeUndefined();
     await sync();
     expect((await page(connectionId)).outcome).toBe('ok');
     expect((await page(connectionId)).failing).toBe(false);
