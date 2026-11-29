@@ -8,7 +8,7 @@
 
 import { LINK_COUNTRIES, linkSoldIn } from '@whombat/control-contracts';
 import { coreTranslator, interpolate, type MessageVars } from '@whombat/core/i18n';
-import { LINK_TRIAL_BOXES_MAX, type LinkState, normalizeLinkCode } from '@whombat/protocol';
+import { LINK_TRIAL_BOXES_MAX, normalizeLinkCode } from '@whombat/protocol';
 import { clientTree } from '../i18n/catalog';
 import { LINK_ACCOUNT_WORDS } from '../i18n/messages/hostManaged/linkAccount';
 import {
@@ -305,54 +305,6 @@ export function linkPlanActionText(action: Exclude<LinkPlanAction, null>, locale
   ];
 }
 
-/** One Whombat's Link in plain words: on, free month until …, ends on …, ended, getting its address. */
-export function linkBoxLine(
-  box: Pick<LinkedBox, 'state' | 'graceEndsAt'>,
-  plan: FreePlan & Pick<Plan, 'cancelAtPeriodEnd'>,
-  timeZone?: string,
-  locale?: string | null,
-): string {
-  return linkStateLine(box.state, box.graceEndsAt, plan, timeZone, locale);
-}
-
-function linkStateLine(
-  state: LinkState,
-  graceEndsAt: number | null,
-  plan: FreePlan & Pick<Plan, 'cancelAtPeriodEnd'>,
-  timeZone?: string,
-  locale?: string | null,
-): string {
-  const T = whombatLinkText(locale);
-  const day = (s: number, zone?: string) => dayIn(s, zone, locale);
-  switch (state) {
-    case 'on': {
-      if (plan.state === 'comp') return T.boxIncluded;
-      // A cancelled subscription ends when its period does; the free month says its own end.
-      const ends = plan.cancelAtPeriodEnd && plan.currentPeriodEnd !== null;
-      if (ends && plan.state !== 'trialing') return T.boxEnds(day(plan.currentPeriodEnd as number, timeZone));
-      const free = linkFreeTime(plan);
-      if (free === 'forever') return T.freeForGood;
-      if (free)
-        return free.grant ? T.freeUntil(day(free.until, timeZone)) : T.boxTrial(day(free.until, timeZone));
-      return ends ? T.boxEnds(day(plan.currentPeriodEnd as number, timeZone)) : T.boxOn;
-    }
-    case 'grace':
-      return graceEndsAt === null ? T.boxEnded : T.boxEnds(day(graceEndsAt, timeZone));
-    case 'ended':
-      return T.boxEnded;
-    case 'starting':
-      return T.boxStarting;
-    case 'off':
-      return T.boxOff;
-  }
-}
-
-export function linkBoxTone(box: Pick<LinkedBox, 'state'>): 'ok' | 'warn' | 'bad' | 'mut' {
-  if (box.state === 'on') return 'ok';
-  if (box.state === 'grace' || box.state === 'starting') return 'warn';
-  return box.state === 'ended' ? 'bad' : 'mut';
-}
-
 /**
  * What the page says above everything while Link is ending (LNK-06): in grace, until when and how to keep it; ended,
  * how to get it back; a failed payment, where to fix it. Null otherwise.
@@ -498,14 +450,6 @@ export function linkOpenPageInterval(kept: unknown, now: number = Date.now()): L
   const k = kept as { interval?: unknown; at?: unknown } | null;
   if (!k || (k.interval !== 'month' && k.interval !== 'year') || typeof k.at !== 'number') return null;
   return now - k.at < LINK_PAGE_OPEN_MS ? k.interval : null;
-}
-
-/** The interval Checkout asks for: none to a control before 4.6, which refuses the member. */
-export function linkCheckoutInterval(
-  plan: Pick<Plan, 'discount'>,
-  chosen: LinkInterval,
-): LinkInterval | undefined {
-  return linkYearly(plan) ? chosen : undefined;
 }
 
 /** The plan runs (the free month, a subscription, a failed payment still within Stripe's retries, Included). */

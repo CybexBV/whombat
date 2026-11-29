@@ -7,7 +7,7 @@
 import type { AutomationDefinition } from '@whombat/core';
 import { and, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import type { Tx } from '../db/client';
-import { pullRequests, repos, t3Watches } from '../db/schema/index';
+import { pullRequests, repos, t3WatchColumns, t3Watches } from '../db/schema/index';
 import { linkPullRequest, progressOf } from './progress';
 
 /** At most this many jobs take one pull request (the threads of a run that worked on its branch). */
@@ -61,7 +61,7 @@ export async function linkRunPullRequest(
   const branch = row?.branch.trim();
   if (!branch || !row?.url) return [];
   const jobs = await tx
-    .select()
+    .select(t3WatchColumns)
     .from(t3Watches)
     .where(
       and(

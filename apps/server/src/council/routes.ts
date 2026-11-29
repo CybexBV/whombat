@@ -4,7 +4,7 @@
  */
 import { api } from '@whombat/core';
 import { and, desc, eq, inArray } from 'drizzle-orm';
-import { delegations } from '../db/schema/index';
+import { delegationColumns, delegations } from '../db/schema/index';
 import { stopDelegation } from '../delegate/commands';
 import { afterPersonsStop } from '../delegate/run';
 import { conflict, forbidden } from '../lib/errors';
@@ -34,7 +34,7 @@ export const councilRoutes: RouteDef[] = [
     );
     // Its plan's tasks stop with it (CNL-60).
     const [d] = await ctx.services.db
-      .select()
+      .select(delegationColumns)
       .from(delegations)
       .where(and(eq(delegations.councilId, council.id), inArray(delegations.stage, ['offer', 'working'])))
       .orderBy(desc(delegations.createdAt))

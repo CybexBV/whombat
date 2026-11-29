@@ -166,13 +166,6 @@ export function readVerifyFragment(
   return readFragment(loc);
 }
 
-/**
- * The links this browser holds until their journeys end (`held.ts`, AP-591): an add-a-device link (AP-66), a card's
- * claim secret (AP-47) and a `/signup` invite code (AP-161).
- */
-export { heldSignupCode, holdSignupCode, SIGNUP_CODE_HELD_MS } from './held';
-export { verifyOnce };
-
 /** An enrollment-channel session for claim, pairing and recovery. */
 function enrollSession(env: ManagedEnvironment, target: Omit<ConnectTarget, 'channel'>): ApplianceSession {
   return createSecureSession({

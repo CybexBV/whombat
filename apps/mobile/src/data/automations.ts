@@ -113,13 +113,10 @@ export function automationListText(locale?: string) {
     /** What “Ask Dusty” puts in the field, unsent. */
     askText: t('automations.automationListText.askText'),
     moreDetail: t('automations.automationListText.moreDetail'),
-    /** A plan waiting for a yes. */
-    planWaiting: t('automations.automationListText.planWaiting'),
     /** Talk about it without a plan's thread: a new one, with this ready to finish. */
     talkAbout: automationActionText(locale).about,
     /** The agent's schedules on the list. */
     onlyTellsYou: t('automations.automationListText.onlyTellsYou'),
-    noRuns: t('automations.automationListText.noRuns'),
     open: automationWaitingText(locale).open,
   } as const;
 }

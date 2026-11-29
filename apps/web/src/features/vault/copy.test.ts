@@ -1,14 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { liveWordsGaps } from '../../i18n/live';
 import { webTranslator } from '../../i18n/provider';
-import {
-  portsText,
-  signsInText,
-  VAULT_TEXT,
-  VAULT_TEXT_EN,
-  VAULT_TEXT_KEEP,
-  VAULT_TEXT_PARAMS,
-} from './copy';
+import { portsText, signsInText, VAULT_TEXT, VAULT_TEXT_EN, VAULT_TEXT_PARAMS } from './copy';
+
+/** Words that stay as they are in every language: examples of addresses, ports and keys. */
+const VAULT_TEXT_KEEP: readonly string[] = [
+  'vaultText.anyAddressPlaceholder',
+  'vaultText.addressPlaceholder',
+  'vaultText.cidrPlaceholder',
+  'vaultText.portsPlaceholder',
+  'vaultText.ssh.privateKeyPlaceholder',
+  'vaultText.ssh.portPlaceholder',
+  'vaultText.ssh.hostPlaceholder',
+  'vaultText.ssh.namePlaceholder',
+  'vaultText.ssh.usernamePlaceholder',
+  'vaultText.ssh.serverKicker',
+];
 
 describe('the Vault page’s words', () => {
   it('has every word in the web catalog, in the same English', () => {

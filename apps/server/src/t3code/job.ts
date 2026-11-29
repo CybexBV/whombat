@@ -21,7 +21,7 @@ import { and, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import type { CatalogConnectionRow } from '../connections/types';
-import { catalogConnections, messages, type T3WatchRow, t3Watches } from '../db/schema/index';
+import { catalogConnections, messages, type T3WatchRow, t3WatchColumns, t3Watches } from '../db/schema/index';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors';
 import { loadMessageRow, loadMessages } from '../read/messages';
 import { readableConversation, readableMessage } from '../read/views';
@@ -50,7 +50,7 @@ async function jobOf(
   if (viewer.principal.kind !== 'person') throw forbidden('Only you can answer or message a job.');
   const conversation = await readableConversation(services.db, viewer.burrowId, conversationId);
   const [row] = await services.db
-    .select({ watch: t3Watches, connection: catalogConnections })
+    .select({ watch: t3WatchColumns, connection: catalogConnections })
     .from(t3Watches)
     .innerJoin(catalogConnections, eq(catalogConnections.id, t3Watches.connectionId))
     .where(

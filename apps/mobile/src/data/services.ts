@@ -4,29 +4,13 @@
  * server or dashboard the agent keeps up, with how it is, its link on your home network and Stop, in the web's words
  * (app one-person.md AP-5690). It replaced the agent's computer (OP-04). Pure: the screen renders this.
  */
-import {
-  type AgentService,
-  type AgentServiceState,
-  formatAgo,
-  type HostInfo,
-  type Tone,
-} from '@whombat/core';
+import { type AgentService, type AgentServiceState, formatAgo, type Tone } from '@whombat/core';
 import { mobileTranslator } from '../i18n/translate';
-
-/**
- * Whether Settings → Agent has a Running part: whenever the host answered, as on the web; a Whombat without a container
- * engine says why there (`services.list`'s `reason`, else `SERVICES_NOT_HERE`).
- */
-export function showsServices(host: Pick<HostInfo, 'services'> | undefined): boolean {
-  return !!host;
-}
 
 /** The part's words, the web's (`features/agent/settings/services.ts`); the agent by its name. */
 export function servicesText(locale?: string) {
   const { t } = mobileTranslator(locale);
   return {
-    /** The part's tab. */
-    tab: t('data.activity.running'),
     title: t('data.services.title'),
     intro: (agent: string) => t('data.services.intro', { agent }),
     empty: (agent: string) => t('data.services.empty', { agent }),

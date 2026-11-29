@@ -27,6 +27,7 @@ import {
   councils,
   type DelegationRow,
   type DelegationTaskRow,
+  delegationColumns,
   delegations,
   delegationTasks,
   pullRequests,
@@ -288,7 +289,10 @@ export async function startReady(
   let started = 0;
   // A start that fails frees its place: claim again, a few times at most.
   for (let round = 0; round < 4; round++) {
-    const [d] = await services.db.select().from(delegations).where(eq(delegations.id, delegationId));
+    const [d] = await services.db
+      .select(delegationColumns)
+      .from(delegations)
+      .where(eq(delegations.id, delegationId));
     if (d?.stage !== 'working' || d.burrowId !== burrowId) return started;
     const res = await services.pipeline.commit(claimTasks, { delegationId }, opts(d));
     if (res.status !== 'ok' || !res.result.claimed.length) return started;
@@ -380,7 +384,10 @@ export async function mergeReady(
   // Someone merged it while GitHub was read: read once more as merged before it is checked again.
   let reread = false;
   for (let round = 0; round < 4; round++) {
-    const [d] = await services.db.select().from(delegations).where(eq(delegations.id, delegationId));
+    const [d] = await services.db
+      .select(delegationColumns)
+      .from(delegations)
+      .where(eq(delegations.id, delegationId));
     if (d?.stage !== 'working' || d.burrowId !== burrowId) return false;
     // Once it is merged, its thread puts it on DEV the way the repository's own instructions say.
     const after = DEPLOY_AFTER_MERGE;
@@ -806,7 +813,7 @@ async function stopLater(services: Services, taskId: string, tries: number): Pro
 async function retryTaskStops(services: Services): Promise<void> {
   const now = services.clock();
   const pending = await services.db
-    .select({ task: delegationTasks, d: delegations })
+    .select({ task: delegationTasks, d: delegationColumns })
     .from(delegationTasks)
     .innerJoin(delegations, eq(delegations.id, delegationTasks.delegationId))
     .where(
@@ -857,7 +864,7 @@ export async function sweepDelegations(services: Services): Promise<void> {
   // A candidate Whombat merged whose thread a restart never gave its deploy (no watch reads it): GitHub's record of the
   // merge finishes it.
   const unsent = await services.db
-    .select({ task: delegationTasks, d: delegations })
+    .select({ task: delegationTasks, d: delegationColumns })
     .from(delegationTasks)
     .innerJoin(delegations, eq(delegations.id, delegationTasks.delegationId))
     .where(
@@ -879,7 +886,7 @@ export async function sweepDelegations(services: Services): Promise<void> {
   // A council that ended takes its checklist with it (its finish, its Stop): one a restart left live between the two
   // ends here, and what still works stops.
   const orphaned = await services.db
-    .select({ d: delegations, council: councils.state })
+    .select({ d: delegationColumns, council: councils.state })
     .from(delegations)
     .innerJoin(councils, eq(councils.id, delegations.councilId))
     .where(and(inArray(delegations.stage, ['offer', 'working']), ne(councils.state, 'active')))
@@ -908,7 +915,7 @@ export async function sweepDelegations(services: Services): Promise<void> {
     }
   }
   const unstarted = await services.db
-    .select({ task: delegationTasks, d: delegations })
+    .select({ task: delegationTasks, d: delegationColumns })
     .from(delegationTasks)
     .innerJoin(delegations, eq(delegations.id, delegationTasks.delegationId))
     .where(
@@ -1014,7 +1021,7 @@ const workingCursor = new WeakMap<Services, string>();
 export async function workingPage(services: Services, limit = WORKING_PER_PASS): Promise<DelegationRow[]> {
   const after = workingCursor.get(services);
   const page = await services.db
-    .select()
+    .select(delegationColumns)
     .from(delegations)
     .where(and(eq(delegations.stage, 'working'), after ? gt(delegations.id, after) : undefined))
     .orderBy(asc(delegations.id))
@@ -1046,7 +1053,7 @@ export async function afterPersonsStop(
 /** A watch whose thread belongs to a task, for the watcher. */
 export async function taskOfWatch(services: Services, delegationTaskId: string) {
   const [row] = await services.db
-    .select({ task: delegationTasks, d: delegations })
+    .select({ task: delegationTasks, d: delegationColumns })
     .from(delegationTasks)
     .innerJoin(delegations, eq(delegations.id, delegationTasks.delegationId))
     .where(eq(delegationTasks.id, delegationTaskId));

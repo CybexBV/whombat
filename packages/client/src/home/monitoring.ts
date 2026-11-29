@@ -313,7 +313,6 @@ export function historyWords(locale?: string | null) {
   const tr = clientTranslator(locale);
   return {
     title: tr.raw('history.title'),
-    empty: (days: number) => tr.t('history.empty', { days }),
     still: tr.raw('history.still'),
     /** The fold under the incidents with a server's own alerts. */
     alerts: (n: number) => tr.tp('history.alerts', n),
@@ -522,7 +521,6 @@ export function limitWords(locale?: string | null) {
     useDefault: tr.raw('limit.useDefault'),
     save: tr.raw('limit.save'),
     label: tr.raw('limit.label'),
-    range: (min: number, max: number, unit: string) => tr.t('limit.range', { min, max, unit }),
     problem: (min: number, max: number, unit: string) => tr.t('limit.problem', { min, max, unit }),
     /** The toasts, with Undo. */
     set: (name: string, value: string) => tr.t('limit.set', { name, value }),

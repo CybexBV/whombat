@@ -586,8 +586,6 @@ export function chatThreadState(replies: readonly Pick<Message, 'ranOn'>[]): Cha
  * Words when a thread's choice wasn't saved (the popover puts it back), in a locale (English when none is given): the
  * Whombat's own for a refusal (a key it needs, a 4xx), else that it didn't go through.
  */
-export const CHAT_RUNTIME_NOT_SAVED = clientTranslator('en').t('chatRuntime.notSaved');
-
 export function chatRuntimeRefusalText(outcome: unknown, locale?: string | null): string {
   const notSaved = clientTranslator(locale).t('chatRuntime.notSaved');
   if (outcome instanceof ApiError)

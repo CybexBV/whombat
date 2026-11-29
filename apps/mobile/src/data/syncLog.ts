@@ -24,9 +24,6 @@ export const SYNC_SLOW_MS = 5_000;
 export function syncLogText(locale?: string) {
   const { t } = mobileTranslator(locale);
   return {
-    intro: t('data.syncLog.intro'),
-    share: t('data.syncLog.share'),
-    dialogTitle: t('data.syncLog.dialogTitle'),
     empty: t('data.syncLog.empty'),
   } as const;
 }

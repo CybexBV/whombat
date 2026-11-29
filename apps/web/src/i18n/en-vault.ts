@@ -59,7 +59,6 @@ export const EN_VAULT = {
   'vaultText.signsInWithNothing': 'Signs in with nothing: no secret to replace.',
   'vaultText.checkFailed': 'Couldn’t check it. Try again in a moment.',
   'vaultText.failed': 'That didn’t go through. Try again in a moment.',
-  'vaultText.toolOn': '{tool} on',
   'vaultText.details': 'DETAILS',
   'vaultText.networkCidr': 'Network',
   'vaultText.networkPorts': 'Ports',

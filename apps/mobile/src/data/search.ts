@@ -43,7 +43,6 @@ export function searchCopy(locale?: string) {
     looking: (q: string) => t('search.searchCopy.looking', { q }),
     emptyTitle: t('search.searchCopy.emptyTitle'),
     emptyBody: t('search.searchCopy.emptyBody'),
-    suggestions: t('search.searchCopy.suggestions'),
     noneTitle: (q: string) => t('search.searchCopy.noneTitle', { q }),
     noneBody: t('search.searchCopy.noneBody'),
     failedStatus: t('search.searchCopy.failedStatus'),
@@ -55,9 +54,7 @@ export function searchCopy(locale?: string) {
     noReplies: t('search.searchCopy.noReplies'),
     inFeedback: t('search.searchCopy.inFeedback'),
     notifications: t('search.searchCopy.notifications'),
-    notificationsLine: t('search.searchCopy.notificationsLine'),
     theme: t('search.searchCopy.theme'),
-    themeLine: t('search.searchCopy.themeLine'),
   } as const;
 }
 

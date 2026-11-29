@@ -23,7 +23,6 @@ type DeployContext = Pick<ViewContext, 'people' | 'now' | 'timeZone' | 'locale'>
 export function deploysText(locale?: string) {
   const { t } = mobileTranslator(locale);
   return {
-    environments: t('data.deploys.environments'),
     history: t('data.deploys.history'),
     empty: t('data.deploys.empty'),
     loadFailed: t('data.deploys.loadFailed'),

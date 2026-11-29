@@ -105,7 +105,6 @@ export const VAULT_TEXT_EN = {
   signsInWithNothing: 'Signs in with nothing: no secret to replace.',
   checkFailed: 'Couldn’t check it. Try again in a moment.',
   failed: 'That didn’t go through. Try again in a moment.',
-  toolOn: (tool: string) => `${tool} on`,
   details: 'DETAILS',
   networkCidr: 'Network',
   networkPorts: 'Ports',
@@ -177,7 +176,6 @@ export const VAULT_TEXT_PARAMS: Readonly<Record<string, readonly string[]>> = {
   'vaultText.added': ['name'],
   'vaultText.addedChecked': ['name', 'summary'],
   'vaultText.removed': ['name'],
-  'vaultText.toolOn': ['tool'],
   'vaultText.networkAdded': ['cidr'],
   'vaultText.networkRemoved': ['cidr'],
   'vaultText.removeNetworkConfirm': ['cidr'],
@@ -193,20 +191,6 @@ export const VAULT_TEXT_PARAMS: Readonly<Record<string, readonly string[]>> = {
   'vaultText.ssh.trustedBefore': ['fingerprint'],
   'vaultText.ssh.serversLabel': ['agent'],
 };
-
-/** Words that stay as they are in every language: examples of addresses, ports and keys. */
-export const VAULT_TEXT_KEEP: readonly string[] = [
-  'vaultText.anyAddressPlaceholder',
-  'vaultText.addressPlaceholder',
-  'vaultText.cidrPlaceholder',
-  'vaultText.portsPlaceholder',
-  'vaultText.ssh.privateKeyPlaceholder',
-  'vaultText.ssh.portPlaceholder',
-  'vaultText.ssh.hostPlaceholder',
-  'vaultText.ssh.namePlaceholder',
-  'vaultText.ssh.usernamePlaceholder',
-  'vaultText.ssh.serverKicker',
-];
 
 /** The Vault's web words in the page's language. */
 export const VAULT_TEXT: typeof VAULT_TEXT_EN = Object.defineProperties(

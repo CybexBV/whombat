@@ -12,7 +12,7 @@ import { MERGE_WORDS, mergeHistory, mergeReadiness } from '../automations/merge'
 import { mergeTarget, recordMerge } from '../commands/prs';
 import { defineCommand } from '../commit/types';
 import type { Db } from '../db/client';
-import { type T3WatchRow, t3Watches } from '../db/schema/index';
+import { type T3WatchRow, t3WatchColumns, t3Watches } from '../db/schema/index';
 import { postMessage } from '../domain/messages';
 import { loadConversationRow } from '../read/conversations';
 import { loadMessageRow } from '../read/messages';
@@ -127,7 +127,7 @@ async function mergeOnGitHub(
 export async function mergePromptJobs(services: Services): Promise<void> {
   const { db } = services;
   const rows = await db
-    .select()
+    .select(t3WatchColumns)
     .from(t3Watches)
     .where(and(eq(t3Watches.state, 'idle'), sql`${t3Watches.merge}->>'state' = 'wanted'`))
     .orderBy(t3Watches.runEndedAt)
@@ -189,7 +189,7 @@ export const promptMerged = defineCommand({
   }),
   async apply(tx, ctx, input): Promise<{ posted: string | null }> {
     const [watch] = await tx
-      .select()
+      .select(t3WatchColumns)
       .from(t3Watches)
       .where(
         and(

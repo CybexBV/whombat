@@ -20,6 +20,5 @@ export function agentPageText(locale?: string) {
     /** The tabs' name for TalkBack. */
     parts: (name: string) => settingsGroupText(locale).partsLabel(name),
     loading: (name: string) => t('data.agentPage.loading', { name }),
-    failed: (name: string) => t('data.agentPage.failed', { name }),
   };
 }

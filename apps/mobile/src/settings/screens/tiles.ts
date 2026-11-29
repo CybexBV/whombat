@@ -24,8 +24,6 @@ export function phoneScreensText(locale?: string | null) {
     full: t('settings2.screens.full'),
     lettersIo: t('settings2.screens.lettersIo'),
     demoLetters: t('settings2.screens.demoLetters'),
-    open: t('settings2.screens.open'),
-    editLayoutLine: t('settings2.screens.editLayoutLine'),
     tapHint: t('settings2.screens.tapHint'),
     emptyPage: t('settings2.screens.emptyPage'),
     page: t('settings2.screens.page'),
@@ -46,9 +44,6 @@ export function phoneScreensText(locale?: string | null) {
     tryIt: t('settings2.screens.tryIt'),
     newPage: t('settings2.screens.newPage'),
     pairFirst: t('settings2.screens.pairFirst'),
-    pageMore: t('settings2.screens.pageMore'),
-    orderUp: t('settings2.screens.moveUp'),
-    orderDown: t('settings2.screens.moveDown'),
   } as const;
 }
 

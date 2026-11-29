@@ -262,7 +262,7 @@
   color: var(--ink);
 }
 
-/* The waitlist's note (AP-127): the inputs' language (`Input size="lg"`). */
+/* A long answer in the inputs' language (`Input size="lg"`). */
 .textarea {
   min-width: 0;
   margin: 0;

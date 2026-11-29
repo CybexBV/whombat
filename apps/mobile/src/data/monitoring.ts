@@ -37,7 +37,6 @@ export function monitoringCopy(locale?: string) {
     tomorrow: t('monitoring.monitoringCopy.tomorrow'),
     /** The cause's link under the state: “Open downloads”, and what it opens. */
     openCauseHint: t('monitoring.monitoringCopy.openCauseHint'),
-    history: t('monitoring.monitoringCopy.history'),
     historyLoading: t('monitoring.monitoringCopy.historyLoading'),
     changeLimit: limitWords(locale).menu,
     changeLimitHint: (name: string) => t('monitoring.monitoringCopy.changeLimitHint', { name }),

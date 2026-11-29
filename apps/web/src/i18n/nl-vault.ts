@@ -60,7 +60,6 @@ export const NL_VAULT = {
   'vaultText.signsInWithNothing': 'Logt in zonder iets: er is geen geheim om te vervangen.',
   'vaultText.checkFailed': 'Het kon niet worden gecontroleerd. Probeer het zo nog eens.',
   'vaultText.failed': 'Dat lukte niet. Probeer het zo nog eens.',
-  'vaultText.toolOn': '{tool} aan',
   'vaultText.details': 'DETAILS',
   'vaultText.networkCidr': 'Netwerk',
   'vaultText.networkPorts': 'Poorten',

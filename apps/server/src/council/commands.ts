@@ -35,6 +35,7 @@ import {
   councilMembers,
   councilShots,
   councils,
+  delegationColumns,
   delegations,
   messages,
   t3Watches,
@@ -802,7 +803,7 @@ function withLastRound(council: CouncilRow, members: readonly CouncilMemberRow[]
  */
 export async function councilDelegation(tx: Tx, councilId: string) {
   const [d] = await tx
-    .select()
+    .select(delegationColumns)
     .from(delegations)
     .where(eq(delegations.councilId, councilId))
     .orderBy(desc(delegations.createdAt))
