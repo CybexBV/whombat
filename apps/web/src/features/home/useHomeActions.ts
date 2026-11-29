@@ -36,8 +36,8 @@ import { useToast } from '../../components/Toast';
 import { ONEPASSWORD_APP_TEXT } from '../../i18n/clientWords';
 import { useWebI18n } from '../../i18n/provider';
 import { markIfUnknown } from '../approvals/unknownAnswer';
+import { liveT } from '../../i18n/live';
 
-const SOMETHING_WENT_WRONG = 'That didn’t work. Try again in a moment.';
 
 /** Carry out a Needs you intent; `busy` is the item being acted on. */
 export function useNeedsYouActions(burrow: string, timeZone: string) {
@@ -90,31 +90,31 @@ export function useNeedsYouActions(burrow: string, timeZone: string) {
             });
           if (answered === null) return;
           if (answered.status !== 'ok') {
-            toast.show(answered.status === 'blocked' ? 'You can’t decide this one.' : SOMETHING_WENT_WRONG);
+            toast.show(answered.status === 'blocked' ? liveT('actionText.home.cantDecide') : liveT('actionText.failed'));
             return;
           }
           leave(ref);
           void qc.invalidateQueries({ queryKey: queryKeys.scope('home.overview') });
           toast.show(
             intent.type === 'approveLater'
-              ? `Approved. It runs at ${formatClock(intent.executeAt, timeZone)}.`
+              ? liveT('actionText.home.approvedAt', { time: formatClock(intent.executeAt, timeZone) })
               : intent.type === 'decline'
-                ? 'Declined.'
-                : 'Approved. It runs now.',
+                ? liveT('automations.outcome.declined')
+                : liveT('actionText.home.approvedNow'),
           );
           return;
         }
         switch (intent.type) {
           case 'snooze': {
             const result = await snooze.mutateAsync({ ref: intent.ref, until: intent.until, id: itemId });
-            if (result.status !== 'ok') toast.show(SOMETHING_WENT_WRONG);
-            else toast.show(`I’ll remind you ${atText(intent.until, Date.now(), timeZone, uiLocale)}.`);
+            if (result.status !== 'ok') toast.show(liveT('actionText.failed'));
+            else toast.show(liveT('actionText.home.remind', { at: atText(intent.until, Date.now(), timeZone, uiLocale) }));
             return;
           }
           case 'investigate': {
             const result = await start.mutateAsync({ text: intent.text, subject: intent.subject });
             if (result.status !== 'ok') {
-              toast.show(SOMETHING_WENT_WRONG);
+              toast.show(liveT('actionText.failed'));
               return;
             }
             // Its thread in Chat, or before Chat the new task chat (chat-channel.md AP-2406).
@@ -128,7 +128,7 @@ export function useNeedsYouActions(burrow: string, timeZone: string) {
               body: { answer: intent.answer, token: intent.token },
             });
             if (result.status !== 'ok') {
-              toast.show(result.status === 'blocked' ? result.message : SOMETHING_WENT_WRONG);
+              toast.show(result.status === 'blocked' ? result.message : liveT('actionText.failed'));
               return;
             }
             leave(ref);
@@ -138,7 +138,7 @@ export function useNeedsYouActions(burrow: string, timeZone: string) {
         }
       } catch (error) {
         // The set changed since the card was drawn: nothing was removed, and the card comes back with the new set.
-        toast.show(onePasswordSetChanged(error) ? ONEPASSWORD_APP_TEXT.changed : SOMETHING_WENT_WRONG);
+        toast.show(onePasswordSetChanged(error) ? ONEPASSWORD_APP_TEXT.changed : liveT('actionText.failed'));
       } finally {
         setBusy(null);
       }
@@ -179,7 +179,7 @@ export function useUndo(burrow: string) {
       try {
         const result = await undo.mutateAsync(change.id);
         if (result.status !== 'ok') {
-          toast.show(result.status === 'blocked' ? 'You can’t undo this one.' : SOMETHING_WENT_WRONG);
+          toast.show(result.status === 'blocked' ? liveT('actionText.home.cantUndo') : liveT('actionText.failed'));
           return;
         }
         const outcome = undoOutcome(result.data, assistant?.name);
@@ -190,7 +190,7 @@ export function useUndo(burrow: string) {
             number
               ? {
                   action: {
-                    label: 'Open',
+                    label: liveT('actionText.open'),
                     onAction: () => void updateSearch((s) => ({ ...s, approval: number })),
                   },
                 }
@@ -206,7 +206,7 @@ export function useUndo(burrow: string) {
         }
         toast.show(outcome.message);
       } catch (error) {
-        toast.show(error instanceof Error && error.message ? error.message : SOMETHING_WENT_WRONG);
+        toast.show(error instanceof Error && error.message ? error.message : liveT('actionText.failed'));
       } finally {
         setBusy(null);
       }

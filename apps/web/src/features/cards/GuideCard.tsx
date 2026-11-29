@@ -47,8 +47,10 @@ export interface GuideCardProps {
 
 /** “You chose Google” for a choice, the server's words (“Client ID 1234567890ab… saved”) for anything else. */
 export function guideAnswerText(card: Pick<GuideCardData, 'state' | 'answer'>): string | null {
-  if (card.answer) return card.answer.optionIds ? `You chose ${card.answer.label}` : card.answer.label;
-  if (card.state === 'expired') return 'This expired. Ask me any time.';
+  if (card.answer) return card.answer.optionIds
+      ? liveT('actionText.guide.chose', { choice: card.answer.label })
+      : card.answer.label;
+  if (card.state === 'expired') return liveT('actionText.guide.expired');
   return null;
 }
 

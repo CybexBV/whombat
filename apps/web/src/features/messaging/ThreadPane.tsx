@@ -67,7 +67,7 @@ import { useMessageActions } from './useMessageActions';
 import { useReadOpenThread } from './useReadOpenThread';
 import { useBurrowContext, useNow, useSend, useTypingLines } from './useRoom';
 import { useSkillCommands } from './useSkillCommands';
-import { LOAD_EARLIER_REPLIES, useThreadPages } from './useThreadPages';
+import { PAGE_WORDS, useThreadPages } from './useThreadPages';
 import { useUploads } from './useUploads';
 
 export interface ThreadPaneProps {
@@ -501,7 +501,7 @@ export function ThreadPane({
                   onClick={pages.loadEarlier}
                   data-thread-earlier=""
                 >
-                  {pages.loadingEarlier ? 'Loading…' : LOAD_EARLIER_REPLIES}
+                  {pages.loadingEarlier ? t('common.loading') : PAGE_WORDS.earlier}
                 </button>
               ) : null
             }

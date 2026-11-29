@@ -5,6 +5,7 @@ import type { ConnectorService, ConnectorsStatus } from '@whombat/core/domain';
 import { useState } from 'react';
 import { useManaged } from '../../app/providers';
 import { useWebI18n } from '../../i18n/provider';
+import { liveT } from '../../i18n/live';
 
 /** Where Google sends the browser back to: this burrow's Settings → Connections → Google (naming the burrow, AP-365). */
 export function connectionsPath(burrow: string): string {
@@ -16,8 +17,6 @@ export function googleConnectable(status: ConnectorsStatus | undefined): boolean
   if (!status || status.mode === 'off') return false;
   return status.mode === 'fake' || status.google.app.configured;
 }
-
-const COULD_NOT_START = 'Couldn’t start connecting Google. Try again in a moment.';
 
 export interface ConnectGoogleOptions {
   /**
@@ -54,7 +53,7 @@ export function useConnectGoogle(
       !managed ||
       holdGoogleConnect(options.storage ?? (() => sessionStorage), { device: managed.applianceId, returnTo });
     if (!held) {
-      setProblem(COULD_NOT_START);
+      setProblem(liveT('actionText.googleStartFailed'));
       return;
     }
     try {
@@ -64,7 +63,7 @@ export function useConnectGoogle(
       if (licence) setProblem(licence);
       else if (err instanceof ApiError || err instanceof InvalidRequestError)
         setProblem(problemText(err, undefined, uiLocale));
-      else setProblem(COULD_NOT_START);
+      else setProblem(liveT('actionText.googleStartFailed'));
     }
   }
   // Stays busy after success: the page is about to leave for Google.

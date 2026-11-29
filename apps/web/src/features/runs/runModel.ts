@@ -19,7 +19,7 @@ import {
   type RunStep,
 } from '@whombat/core';
 import { currentLocale } from '../../i18n/provider';
-import { liveText } from '../../i18n/live';
+import { liveT, liveText } from '../../i18n/live';
 
 /** Why a live run needs a person (CT-197, AP-597), and the controls a run offers (AP-711): shared with the phone. */
 export { type RunControls, runAttention, runControls } from '@whombat/client';
@@ -93,24 +93,24 @@ export interface RunNotice {
 
 /** The quiet sf2 note under the header for paused, taken-over and failed runs; null otherwise. */
 export function runNotice(run: Run, names: NoticeNames): RunNotice | null {
-  const who = (id: string | null, sentenceStart: boolean) => {
-    if (!id) return sentenceStart ? 'Someone' : 'someone';
-    if (id === names.viewerId) return sentenceStart ? 'You' : 'you';
-    return names.nameOf(id);
-  };
+  const who = (id: string | null) => (id ? names.nameOf(id) : liveT('chat.message.someone'));
+  const agent = names.agent;
   switch (run.status) {
     case 'paused':
       return {
         tone: 'warn',
-        text: `${who(run.pausedById, true)} paused this run. ${names.agent} stopped where it was and picks up from the last step on Resume.`,
+        text:
+          run.pausedById !== null && run.pausedById === names.viewerId
+            ? liveT('actionText.run.pausedByYou', { agent })
+            : liveT('actionText.run.paused', { who: who(run.pausedById), agent }),
       };
     case 'taken_over': {
       const mine = run.takenOverById !== null && run.takenOverById === names.viewerId;
       return {
         tone: 'mut',
         text: mine
-          ? `You took over ${run.branch}. ${names.agent} has stopped and won’t push to it again. Pick it up locally:`
-          : `${who(run.takenOverById, true)} took over ${run.branch}. ${names.agent} has stopped and won’t push to it again.`,
+          ? liveT('actionText.run.takenOverByYou', { branch: run.branch, agent })
+          : liveT('actionText.run.takenOver', { who: who(run.takenOverById), branch: run.branch, agent }),
         ...(mine && { command: takeOverCommand(run.branch) }),
       };
     }
@@ -119,9 +119,7 @@ export function runNotice(run: Run, names: NoticeNames): RunNotice | null {
         tone: 'bad',
         text:
           run.summary ??
-          (names.canRetry
-            ? `${names.agent} stopped after an error. Try again to give it another turn.`
-            : `${names.agent} stopped after an error. Ask again to retry.`),
+          liveT(names.canRetry ? 'actionText.run.failedRetry' : 'actionText.run.failedAsk', { agent }),
       };
     default:
       return null;

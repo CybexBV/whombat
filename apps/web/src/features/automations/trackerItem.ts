@@ -8,6 +8,7 @@
  * Pure, so the rules are tested without a screen. Everything the customer wrote is plain text.
  */
 import { decisionWaiting, trackerItemText } from '@whombat/client';
+import { formatLocaleNumber } from '@whombat/core/i18n';
 import {
   type AutomationRun,
   TRACKER_REPLY_MAX,
@@ -21,7 +22,7 @@ import {
   trackerStatusLabel,
 } from '@whombat/core';
 import { TRACKER_STATUS_LABELS } from '../../i18n/clientWords';
-import { liveText } from '../../i18n/live';
+import { liveT, liveText } from '../../i18n/live';
 import { currentLocale } from '../../i18n/provider';
 
 /** The report's own words, in the page's language; the lines that name the tracker are `trackerItemText`'s. */
@@ -83,9 +84,11 @@ export function reportTags(
   const label = (labels: Readonly<Record<string, string>>, value: string) =>
     labels[value] ?? environmentLabel(value);
   return [
-    r.type === 'bug' ? 'Bug report' : 'Feature request',
+    liveT(r.type === 'bug' ? 'actionText.tracker.bug' : 'actionText.tracker.feature'),
     trackerStatusLabel(r.status),
-    ...(r.priority ? [`${label(TRACKER_PRIORITY_LABELS, r.priority)} priority`] : []),
+    ...(r.priority
+      ? [liveT('actionText.tracker.priority', { priority: label(TRACKER_PRIORITY_LABELS, r.priority) })]
+      : []),
     ...(r.assessment ? [label(TRACKER_ASSESSMENT_LABELS, r.assessment)] : []),
   ];
 }
@@ -98,11 +101,11 @@ export function reporterLine(reporter: TrackerItemView['reporter']): string {
 
 /** Who wrote a message of the conversation, as the tracker shows it: “The reporter”, or its team (“Acme team”). */
 export const authorLabel = (author: TrackerItemMessage['author'], words: TrackerWords): string =>
-  author === 'reporter' ? 'The reporter' : trackerItemText(words).teamAuthor;
+  author === 'reporter' ? liveT('actionText.tracker.reporter') : trackerItemText(words).teamAuthor;
 
 /** “Released in console 0.1.132.” when the tracker recorded the fix's release. */
 export const releaseLine = (release: NonNullable<TrackerItemView['release']>): string =>
-  `Released in ${release.component} ${release.version}.`;
+  liveT('actionText.tracker.released', { component: release.component, version: release.version });
 
 /** The run started from a tracker's report: its page shows the report (TA-14). */
 export const fromTrackerItem = (run: Pick<AutomationRun, 'trigger'>): boolean =>
@@ -138,15 +141,16 @@ export function updateBody(draft: UpdateDraft): { message?: string; status?: Tra
 export function updateProblem(draft: UpdateDraft, current: string): string | null {
   const body = updateBody(draft);
   if (draft.message.length > TRACKER_REPLY_MAX)
-    return `A reply is at most ${TRACKER_REPLY_MAX.toLocaleString('en-GB')} characters.`;
+    return liveT('actionText.tracker.replyMax', { max: formatLocaleNumber(TRACKER_REPLY_MAX, currentLocale()) });
   if (draft.mode === 'reply') {
-    if (!body.message) return 'Write a reply.';
+    if (!body.message) return liveT('actionText.tracker.writeReply');
     return null;
   }
-  if (!body.status) return 'Choose a status.';
+  if (!body.status) return liveT('actionText.tracker.chooseStatus');
   if (body.status === 'not_planned' && !body.message)
-    return 'Tell the reporter why when it isn’t planned: write a reply.';
-  if (body.status === current && !body.message) return `It’s ${trackerStatusLabel(current)} already.`;
+    return liveT('actionText.tracker.whyNotPlanned');
+  if (body.status === current && !body.message)
+    return liveT('actionText.tracker.already', { status: trackerStatusLabel(current) });
   return null;
 }
 
@@ -173,9 +177,9 @@ export function nextRequest(
 /** The toast once the tracker has it: “Sent to the reporter, and set to In progress.”, “Set to Closed.”. */
 export function updateDoneText(body: ReturnType<typeof updateBody>): string {
   const status = body.status ? trackerStatusLabel(body.status) : null;
-  if (body.message && status) return `Sent to the reporter, and set to ${status}.`;
-  if (body.message) return 'Sent to the reporter.';
-  return `Set to ${status ?? 'it'}.`;
+  if (body.message && status) return liveT('actionText.tracker.sentAndSet', { status });
+  if (body.message) return liveT('actionText.tracker.sent');
+  return liveT('actionText.tracker.set', { status: status ?? liveT('actionText.tracker.it') });
 }
 
 /* Replying to the customer (0.75, TA-27) ------------------------------------------------------------------------- */

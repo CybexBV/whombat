@@ -13,7 +13,7 @@ import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
 import { currentLocale } from '../../i18n/provider';
 import headerStyles from '../messaging/ConversationHeader.module.css';
-import { liveText } from '../../i18n/live';
+import { liveT, liveText } from '../../i18n/live';
 
 export const NOTIFY_LEVELS: readonly NotifyLevel[] = ['all', 'mentions', 'none'];
 
@@ -57,9 +57,9 @@ export function useNotifyChange(burrow: string, conversation: { id: string; kind
       { conversationId: conversation.id, kind: conversation.kind, notify },
       {
         onSuccess: (result) => {
-          if (result.status !== 'ok') toast.show('Couldn’t change notifications here. Try again.');
+          if (result.status !== 'ok') toast.show(liveT('actionText.notifyFailed'));
         },
-        onError: () => toast.show('Couldn’t change notifications here. Try again.'),
+        onError: () => toast.show(liveT('actionText.notifyFailed')),
       },
     );
 }

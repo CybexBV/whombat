@@ -10,21 +10,19 @@ import { Modal, ModalClose, ModalDescription, ModalTitle } from '../../component
 import { useWebI18n } from '../../i18n/provider';
 import { PersonAvatar } from '../messaging/PersonAvatar';
 import styles from './ReposTab.module.css';
-
-/** Under the name while it is fine (or empty). */
-const NAME_HINT = 'Letters, digits, _ . and -. It becomes the folder your agent works in.';
+import { liveT } from '../../i18n/live';
 
 /** Why a typed name can't be used, in the dialog's words; null when it can. */
 export function localRepoNameProblem(name: string, taken: readonly string[]): string | null {
   if (!name) return null;
-  if (/\s/.test(name)) return 'No spaces: use _ or - instead.';
-  if (name.startsWith('.') || name.startsWith('-')) return 'Start with a letter or a digit.';
-  if (/\.git$/i.test(name)) return 'Leave out the .git at the end.';
-  if (name.length > 100) return 'Keep it to 100 characters.';
-  if (!LocalRepoName.safeParse(name).success) return 'Use only letters, digits, _ . and -.';
+  if (/\s/.test(name)) return liveT('repoForm.noSpaces');
+  if (name.startsWith('.') || name.startsWith('-')) return liveT('repoForm.start');
+  if (/\.git$/i.test(name)) return liveT('repoForm.noGit');
+  if (name.length > 100) return liveT('repoForm.tooLong', { max: 100 });
+  if (!LocalRepoName.safeParse(name).success) return liveT('repoForm.onlyChars');
   const lower = name.toLowerCase();
   if (taken.some((t) => t.toLowerCase() === lower))
-    return `This Whombat already has a repository called ${name}.`;
+    return liveT('repoForm.taken', { name });
   return null;
 }
 
@@ -93,7 +91,7 @@ export function NewRepoModal({ burrow, open, onOpenChange, author, taken, onCrea
         return;
       }
       if (result.status === 'pending_approval') {
-        setNotice(`Waiting for a person to approve (approval #${result.approvalNumber}).`);
+        setNotice(liveT('actionText.waitingApproval', { number: result.approvalNumber }));
         return;
       }
       onCreated(result.data.repo);
@@ -121,7 +119,7 @@ export function NewRepoModal({ burrow, open, onOpenChange, author, taken, onCrea
 
         <div className={styles.field}>
           <label className={styles.fieldLabel} htmlFor={`${ids}-name`}>
-            Name
+            {t('repoForm.name')}
           </label>
           <Input
             ref={nameInput}
@@ -150,21 +148,21 @@ export function NewRepoModal({ burrow, open, onOpenChange, author, taken, onCrea
             {problem ??
               (trimmed ? (
                 <>
-                  Agents see it as{' '}
+                  {t('repoForm.seenAs')}{' '}
                   <span className={styles.mono}>
                     {LOCAL_REPO_OWNER}/{trimmed}
                   </span>
                   .
                 </>
               ) : (
-                NAME_HINT
+                t('repoForm.hint')
               ))}
           </span>
         </div>
 
         <div className={styles.field}>
           <label className={styles.fieldLabel} htmlFor={`${ids}-description`}>
-            Description <span className={styles.optional}>optional</span>
+            {t('repoForm.description')} <span className={styles.optional}>{t('repoForm.optional')}</span>
           </label>
           <Input
             id={`${ids}-description`}
@@ -185,7 +183,7 @@ export function NewRepoModal({ burrow, open, onOpenChange, author, taken, onCrea
             )}
           </span>
           <span className={styles.commitMain}>
-            <span className={styles.commitTitle}>First commit by {author.name}</span>
+            <span className={styles.commitTitle}>{t('repoForm.firstCommit', { name: author.name })}</span>
             <span className={styles.commitEmail}>{author.email}</span>
           </span>
           <span className={styles.commitMeta}>

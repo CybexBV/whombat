@@ -4,6 +4,7 @@ import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
 import { useWebI18n } from '../../i18n/provider';
 import headerStyles from '../messaging/ConversationHeader.module.css';
+import { liveT } from '../../i18n/live';
 
 /**
  * The branch room header's More (docs/decisions/settings-simplify.md SS-53): what the sidebar's room row offered
@@ -18,9 +19,9 @@ export function BranchMenu({ conversationId, branch }: { conversationId: string;
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(branch);
-      toast.show(`Copied ${branch}.`);
+      toast.show(liveT('actionText.branch.copied', { branch }));
     } catch {
-      toast.show('Couldn’t copy the branch name.');
+      toast.show(liveT('actionText.branch.copyFailed'));
     }
   };
   return (

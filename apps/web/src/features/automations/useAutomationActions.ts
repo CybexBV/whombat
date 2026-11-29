@@ -15,6 +15,7 @@ import { useToast } from '../../components/Toast';
 import { newestSample, PLAN_TOASTS, sampleBody } from '../cards/automationPlan';
 import { draftKey, writeDraft } from '../messaging/drafts';
 import { automationPaths } from './hooks';
+import { liveT } from '../../i18n/live';
 
 /** What a refusal says: the server's words, or that a person must approve first. */
 export function refusalText(res: Exclude<CommitResult<unknown>, { status: 'ok' }>): string {
@@ -70,7 +71,7 @@ export function useSwitch(burrow: string): {
             return;
           }
           apply(res.data);
-          toast.show(enabled ? 'Switched on.' : 'Switched off.');
+          toast.show(liveT(enabled ? 'actionText.automation.on' : 'actionText.automation.off'));
         },
         onError: (err) => toast.show(errorWords(err)),
         onSettled: () => setBusy(null),
@@ -133,7 +134,7 @@ export function useStartRun(burrow: string) {
         on = res?.status === 'ok' ? newestSample(res.data.samples) : null;
       }
       if (tryIt === 'sample' && !on) {
-        toast.show('There’s nothing to try it on yet.');
+        toast.show(liveT('actionText.automation.nothingToTry'));
         return false;
       }
       return await send(
@@ -150,7 +151,7 @@ export function useStartRun(burrow: string) {
     if (busy) return false;
     setBusy(automationId);
     try {
-      return await send(automationId, { test: false }, 'Started.');
+      return await send(automationId, { test: false }, liveT('actionText.automation.started'));
     } finally {
       setBusy(null);
     }

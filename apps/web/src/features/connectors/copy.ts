@@ -14,6 +14,7 @@ export {
   REAUTH_TEXT,
   serviceList,
 } from '@whombat/client/connections';
+import { liveT, liveText } from '../../i18n/live';
 
 /* The downloaded client_secret JSON (CN-03 step 5) ---------------------------------------------- */
 
@@ -21,8 +22,11 @@ export type ClientSecretFile =
   | { ok: true; clientId: string; clientSecret: string; redirectUris: string[] }
   | { ok: false; error: string };
 
-export const DESKTOP_CLIENT_ERROR = 'This is a Desktop app client. Create one of type Web application.';
-const NOT_A_CLIENT_FILE = 'That isn’t the client_secret JSON file Google lets you download.';
+/** Why a chosen file can't be used. “Desktop app” and “Web application” are Google's own names, kept as Google shows them. */
+export const CLIENT_FILE_ERRORS = liveText({
+  desktop: 'actionText.google.desktopClient',
+  notAFile: 'actionText.google.notAClientFile',
+});
 
 /**
  * Reads Google's `client_secret_*.json` in the browser (it never goes anywhere else): a Web application
@@ -33,15 +37,15 @@ export function parseClientSecretFile(text: string): ClientSecretFile {
   try {
     data = JSON.parse(text);
   } catch {
-    return { ok: false, error: NOT_A_CLIENT_FILE };
+    return { ok: false, error: CLIENT_FILE_ERRORS.notAFile };
   }
-  if (!data || typeof data !== 'object') return { ok: false, error: NOT_A_CLIENT_FILE };
+  if (!data || typeof data !== 'object') return { ok: false, error: CLIENT_FILE_ERRORS.notAFile };
   const record = data as Record<string, unknown>;
-  if ('installed' in record && !('web' in record)) return { ok: false, error: DESKTOP_CLIENT_ERROR };
+  if ('installed' in record && !('web' in record)) return { ok: false, error: CLIENT_FILE_ERRORS.desktop };
   const web = record.web as Record<string, unknown> | undefined;
   const clientId = typeof web?.client_id === 'string' ? web.client_id.trim() : '';
   const clientSecret = typeof web?.client_secret === 'string' ? web.client_secret.trim() : '';
-  if (!clientId || !clientSecret) return { ok: false, error: NOT_A_CLIENT_FILE };
+  if (!clientId || !clientSecret) return { ok: false, error: CLIENT_FILE_ERRORS.notAFile };
   const redirectUris = Array.isArray(web?.redirect_uris)
     ? web.redirect_uris.filter((u): u is string => typeof u === 'string')
     : [];
@@ -50,5 +54,5 @@ export function parseClientSecretFile(text: string): ClientSecretFile {
 
 /** The warning when the file's client does not list this Whombat's redirect URI (Google would refuse). */
 export function redirectMismatchText(redirectUri: string): string {
-  return `This client doesn’t list ${redirectUri} as an authorized redirect URI. Add it in Google Cloud (step 4), or Google will answer redirect_uri_mismatch.`;
+  return liveT('actionText.google.redirectMismatch', { uri: redirectUri });
 }

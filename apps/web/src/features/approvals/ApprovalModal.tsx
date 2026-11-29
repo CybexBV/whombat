@@ -27,6 +27,7 @@ import { ApprovalDetails } from './ApprovalDetails';
 import styles from './ApprovalModal.module.css';
 import { AskSheet, AskSheetState } from './AskSheet';
 import { forgetUnknown, markIfUnknown } from './unknownAnswer';
+import { liveT } from '../../i18n/live';
 
 export interface ApprovalModalProps {
   burrow: string;
@@ -39,9 +40,9 @@ export interface ApprovalModalProps {
 
 /** What to say when a decision did not go through. */
 export function decisionFailedToast(result: CommitResult<ApprovalResponse> | Error): string {
-  if (result instanceof Error) return problemText(result, 'Couldn’t save that. Try again.', currentLocale());
+  if (result instanceof Error) return problemText(result, liveT('common.couldntSave'), currentLocale());
   if (result.status === 'blocked') return result.message;
-  return 'That didn’t go through. Try again.';
+  return liveT('actionText.notThrough');
 }
 
 /**

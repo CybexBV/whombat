@@ -22,6 +22,7 @@ import { CanvasEditor } from './editor/CanvasEditor';
 import { CanvasViewContext, type CanvasViewValue } from './editor/context';
 import { PrincipalAvatar } from './PrincipalAvatar';
 import { type PrincipalLite, usePrincipals } from './principals';
+import { liveT } from '../../i18n/live';
 
 export interface CanvasScreenProps {
   burrow: string;
@@ -190,7 +191,7 @@ export function CanvasScreen({ burrow, slug }: CanvasScreenProps) {
     } catch {
       // Clipboard access can be denied (permissions, non-secure context); the toast still confirms intent.
     }
-    toast.show('Canvas link copied.');
+    toast.show(liveT('actionText.canvas.linkCopied'));
   }
 
   return (

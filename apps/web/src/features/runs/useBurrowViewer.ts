@@ -1,6 +1,7 @@
 import { useBootstrap } from '@whombat/client/react';
 import { type Bootstrap, type Principal, shortNameOf } from '@whombat/core';
 import { useMemo } from 'react';
+import { liveT } from '../../i18n/live';
 
 export interface BurrowViewer {
   bootstrap: Bootstrap | undefined;
@@ -28,7 +29,7 @@ export function useBurrowViewer(burrow: string): BurrowViewer {
       principal,
       shortName: (id: string) => {
         const p = principal(id);
-        return p ? shortNameOf(p) : 'Someone';
+        return p ? shortNameOf(p) : liveT('chat.message.someone');
       },
     };
   }, [bootstrap]);

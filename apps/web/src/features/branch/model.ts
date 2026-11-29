@@ -77,7 +77,7 @@ export function reviewerRows(reviewers: readonly Reviewer[], lookup: PrincipalLo
     const p = lookup(r.principalId);
     return {
       principal: p,
-      name: p?.name ?? 'Someone',
+      name: p?.name ?? liveT('chat.message.someone'),
       state: REVIEW_STATE_LABELS[r.state],
       tone: toneToDot(REVIEW_STATE_TONES[r.state]),
     };
@@ -115,7 +115,7 @@ export function stagingView(
     summary: view.short,
     number: approval.number,
     showReview: view.phase === 'needs_person',
-    reviewLabel: approval.action.type === 'deploy' ? 'Review deploy' : 'Review request',
+    reviewLabel: liveT(approval.action.type === 'deploy' ? 'actionText.branch.reviewDeploy' : 'actionText.branch.reviewRequest'),
   };
 }
 
@@ -128,6 +128,7 @@ export {
   type MergeButtonView,
   mergeButton,
 } from '@whombat/client';
+import { liveT } from '../../i18n/live';
 
 /* FILES ------------------------------------------------------------------------------------------- */
 

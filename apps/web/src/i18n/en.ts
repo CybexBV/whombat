@@ -5,6 +5,7 @@
  */
 import type { MessageCatalog } from '@whombat/core/i18n';
 import { EN_SERVERS } from './en-servers';
+import { EN_ACTIONS } from './en-actions';
 import { EN_VAULT } from './en-vault';
 
 export const EN = {
@@ -3098,4 +3099,5 @@ export const EN = {
   // @end
   ...EN_SERVERS,
   ...EN_VAULT,
+  ...EN_ACTIONS,
 } as const satisfies MessageCatalog;
