@@ -2,7 +2,8 @@
 #
 #   old              the baseline's Whombat (./migration-baseline.nix: a Git address, a commit and its pnpm store's
 #                    hash, or none): the tree's is whombat-20261127.3, schema 118. The oldest it could be is candidate
-#                    0.268.0, the bridge, schema 77 (0076_trackers): the first release that has the pin's floors (IN-763). 0076_trackers is incompatible (readers and writers
+#                    0.268.0, the bridge, schema 77 (0076_trackers): the first release that has the pin's floors
+#                    in this chain. 0076_trackers is incompatible (readers and writers
 #                    77), so no older release reads or writes the pin's schema, and from one (schema 62, IN-753) every
 #                    update rightly waits for a checkpoint. Its version is set to 0.0.1-<short commit> so the tests
 #                    don't depend on how commit hashes sort. Only update-migration builds it; with an empty baseline
@@ -44,6 +45,21 @@ let
     in
     ((lib.importJSON (d + "/compat.json")).schemaBase or 0)
     + lib.length (lib.importJSON (d + "/meta/_journal.json")).entries;
+  # The oldest schemas whose binaries still read and write the newest schema of `src` (its last migration's floors),
+  # as schema numbers.
+  floorsOf =
+    src:
+    let
+      d = src + "/apps/server/src/db/migrations";
+      compat = lib.importJSON (d + "/compat.json");
+      tags = map (e: e.tag) (lib.importJSON (d + "/meta/_journal.json")).entries;
+      last = compat.migrations.${lib.last tags};
+      numberOf = tag: (compat.schemaBase or 0) + 1 + lib.lists.findFirstIndex (t: t == tag) (throw "no ${tag}") tags;
+    in
+    {
+      readers = numberOf last.readers;
+      writers = numberOf last.writers;
+    };
   # The release to update from; only `old` and `oldSchema` ask for it.
   baseline =
     let
@@ -136,4 +152,6 @@ rec {
   schema = schemaOf runtime.passthru.tree;
   # The old runtime's schema.
   oldSchema = schemaOf oldBase.passthru.tree;
+  # The pin's floors: at most the old runtime's schema, or every update from it would wait for a checkpoint.
+  floors = floorsOf runtime.passthru.tree;
 }
