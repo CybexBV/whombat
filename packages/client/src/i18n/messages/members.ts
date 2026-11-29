@@ -48,6 +48,8 @@ export const MEMBERS_WORDS = treeCatalogs(
         'This Whombat has no address to put in a link right now. Check its network, then try again.',
       rate_limited: 'Too many tries. Wait a few minutes, then try again.',
       endpoint_enrolled: 'This device is already in.',
+      /** Inviting, joining and new channels wait until the update that keeps them safe. */
+      members_later: 'That comes with the next update of this Whombat.',
       failed: 'That didn’t work. Try again.',
     },
   },
@@ -92,6 +94,7 @@ export const MEMBERS_WORDS = treeCatalogs(
         'Deze Whombat heeft nu geen adres om in een link te zetten. Controleer zijn netwerk en probeer het opnieuw.',
       rate_limited: 'Te veel pogingen. Wacht een paar minuten en probeer het dan opnieuw.',
       endpoint_enrolled: 'Dit apparaat is al binnen.',
+      members_later: 'Dat komt met de volgende update van deze Whombat.',
       failed: 'Dat lukte niet. Probeer het opnieuw.',
     },
   },

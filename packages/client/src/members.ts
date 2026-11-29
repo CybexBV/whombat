@@ -91,6 +91,7 @@ const ERROR_CODES = [
   'link_unavailable',
   'rate_limited',
   'endpoint_enrolled',
+  'members_later',
 ] as const;
 type MembersErrorCode = (typeof ERROR_CODES)[number];
 

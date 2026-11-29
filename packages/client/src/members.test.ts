@@ -58,7 +58,7 @@ describe('members on the client', () => {
     expect(membersErrorText(new Error('x'))).toBe(other);
     expect(membersErrorText({ code: 'invite_used' }, 'nl')).not.toBe(used);
     // What any link can be refused for, in the members' own words.
-    for (const code of ['link_unavailable', 'rate_limited', 'endpoint_enrolled'])
+    for (const code of ['link_unavailable', 'rate_limited', 'endpoint_enrolled', 'members_later'])
       expect(membersErrorText({ code })).not.toBe(other);
   });
 
