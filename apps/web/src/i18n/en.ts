@@ -219,6 +219,8 @@ export const EN = {
   'settle.undo': 'Undo',
   'settle.replyOpens': 'A reply opens it again.',
   'settle.showMore': 'Show more',
+  'replyFold.showMore': 'Show more',
+  'replyFold.showLess': 'Show less',
   'settle.merged': 'Settled when its pull request merged',
   'settle.resolved': 'Settled when the problem went away',
   'settle.settleFinished': 'Settle finished threads',

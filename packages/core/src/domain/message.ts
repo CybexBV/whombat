@@ -306,6 +306,11 @@ export const Message = z.object({
    * Absent or null on every other message.
    */
   jobResult: JobResult.nullable().optional(),
+  /**
+   * The agent's answer to “More detail” on its short reply (a turn of trigger `expand` posted it): clients show it
+   * whole, never folded under “Show more” (Whombat reply-fold.md). Absent on every other message.
+   */
+  detail: z.boolean().optional(),
 });
 export type Message = z.infer<typeof Message>;
 
@@ -415,6 +420,20 @@ export function canAskForMore(
 ): boolean {
   if (!message.more || message.more.requestedAt || author?.kind !== 'agent') return false;
   return viewer?.kind === 'person' && viewer.id !== message.authorId;
+}
+
+/**
+ * Whether a message's text may fold under “Show more” for this viewer (Whombat reply-fold.md): an agent's message, not
+ * the viewer's own, not a deleted one, a job's result (laid out as its report) or an answer to “More detail” (the
+ * person asked for all of it). Whether it is long enough is the text's to say (`foldLead`).
+ */
+export function mayFoldMessage(
+  message: Pick<Message, 'authorId' | 'detail' | 'deletedAt' | 'jobResult'>,
+  author: { kind: 'person' | 'agent' | 'system' } | undefined,
+  viewerId: string | null | undefined,
+): boolean {
+  if (author?.kind !== 'agent' || message.authorId === viewerId) return false;
+  return !message.detail && !message.deletedAt && !message.jobResult;
 }
 
 /**
