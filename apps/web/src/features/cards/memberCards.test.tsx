@@ -26,7 +26,6 @@ const skill: DeviceSkillCardData = {
   kind: 'device_skill',
   proposalId: 'dvp_test' as DeviceSkillCardData['proposalId'],
   name: 'Heat pump',
-  model: null,
   readings: [{ key: 'room', label: 'Room', value: '21.0', unit: '°C' }],
   moreReadings: 0,
   actions: [

@@ -1,12 +1,13 @@
 import { composerMentionTargets, type ThreadWork, type WorkLine } from '@whombat/client';
 import { isOptimisticMessage } from '@whombat/client/query';
-import { useTheAgent } from '@whombat/client/react';
+import { useMyRole, useTheAgent } from '@whombat/client/react';
 import {
   type ChatRuntime,
   type ConversationDetail,
   type ConversationKind,
   canAskForMore,
   type Message,
+  memberWakesAssistant,
   type Principal,
   type Reaction,
   replySuggestions,
@@ -227,6 +228,8 @@ export function ConversationRoom({
   // mention (OA-07).
   const ownRoom = kind === 'dm';
   const { agent } = useTheAgent(burrow);
+  // “More detail” wakes the assistant: a member who may only talk can't ask it.
+  const mayAskMore = memberWakesAssistant(useMyRole(burrow).access);
   const [skillsAsked, setSkillsAsked] = useState(ownRoom);
   const skillState = useSkillCommands(burrow, skillsAsked);
   const skills = skillState.skills;
@@ -469,7 +472,7 @@ export function ConversationRoom({
   const renderAfter = useCallback(
     (m: Message) => {
       const optimistic = isOptimisticMessage(m);
-      const more = canAskForMore(m, lookup(m.authorId), me);
+      const more = mayAskMore && canAskForMore(m, lookup(m.authorId), me);
       const replies = quickSuggestions && m.id === quickId;
       if (!optimistic && !more && !replies) return null;
       return (
@@ -480,7 +483,7 @@ export function ConversationRoom({
         </>
       );
     },
-    [burrow, lookup, me, quickId, quickSuggestions, pick, sender.resend, sender.sending],
+    [burrow, lookup, me, mayAskMore, quickId, quickSuggestions, pick, sender.resend, sender.sending],
   );
 
   // In Chat a guide card at the top answers into its own thread: the thread opens so the next step is in view.

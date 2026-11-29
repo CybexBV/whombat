@@ -16,6 +16,7 @@ import {
   useChatThreads,
   useConversation,
   useHandoffs,
+  useMyRole,
   useSettleChannelThread,
   useSubscription,
   useTheAgent,
@@ -26,6 +27,7 @@ import {
   canAskForMore,
   isDeletedMessage,
   type Message,
+  memberWakesAssistant,
   replySuggestions,
   shortNameOf,
   suggestionMessage,
@@ -140,6 +142,8 @@ export function ThreadPane({
   const pages = useThreadPages(burrow, threadId);
   const { data, error, refetch } = pages;
   const { lookup, principals, me, timeZone, people: channelPeople } = useChannelPeopleHere(burrow, inChannel);
+  // “More detail” wakes the assistant: a member who may only talk can't ask it.
+  const mayAskMore = memberWakesAssistant(useMyRole(burrow).access);
   const conversationId = data?.conversationId;
   useSubscription(conversationId ? topics.conversation(conversationId) : null);
   const { lines: typing } = useTypingLines(conversationId, threadId, lookup);
@@ -522,7 +526,9 @@ export function ThreadPane({
             }
             renderAfter={(m) => (
               <>
-                {canAskForMore(m, lookup(m.authorId), me) && <MoreDetail burrow={burrow} messageId={m.id} />}
+                {mayAskMore && canAskForMore(m, lookup(m.authorId), me) && (
+                  <MoreDetail burrow={burrow} messageId={m.id} />
+                )}
                 {quick && m.id === quick.messageId && (
                   <QuickReplies suggestions={quick.suggestions} onPick={pick} disabled={sender.sending} />
                 )}
