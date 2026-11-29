@@ -65,7 +65,12 @@ describe('threadWork (AP-735)', () => {
 
   it('falls back to an agent thinking in the thread', () => {
     const typing = [{ principalId: 'prn_banjo', threadRootId: 'msg_root' }];
-    expect(threadWork('msg_root', [], typing)).toMatchObject({ text: 'is thinking', progress: null });
+    expect(threadWork('msg_root', [], typing)).toMatchObject({
+      text: 'is thinking',
+      progress: null,
+      thinking: 'own',
+    });
+    expect(threadWork('msg_root', [], typing, [], 'nl')).toMatchObject({ text: 'denkt na', thinking: 'own' });
     expect(threadWork('msg_other', [], typing)).toBeNull();
   });
 });

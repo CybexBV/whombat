@@ -97,8 +97,6 @@ export function threadRoute(
   return thread ? { name: 'Thread', params: { messageId: thread, back } } : null;
 }
 
-/** `threadWork`'s words while an agent only thinks in a thread. */
-
 /**
  * The reply row's work in a room (CHT-02, AP-2458): while the agent thinks in a thread, the mock's “Looking into it”
  * (its face says who; TalkBack hears `lookingIntoIt`, “Neo is looking into it”), also when only the server says it
@@ -119,10 +117,11 @@ export function roomWork(
     text: isThinking,
     progress: null,
     tone: 'live',
+    thinking: 'own',
     line: chatCopy(locale).working,
     spoken: w.lookingIntoIt,
   });
-  if (work && !work.by) return work.text === isThinking && work.progress === null ? thinking(work) : work;
+  if (work && !work.by) return work.thinking === 'own' && work.progress === null ? thinking(work) : work;
   // Its own turn there comes before what it handed to T3 Code (t3code-handoff.md AP-6612).
   return working ? thinking({ agent, name: w.Name }) : work;
 }

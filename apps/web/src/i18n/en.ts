@@ -2915,6 +2915,8 @@ export const EN = {
   'feedbackCopy.between': 'Between {min} and {max}.',
   'feedbackCopy.changedMeanwhile':
     'Someone changed this integration while you were editing. Their version is loaded now: check it and save again.',
+  // A threaded room: the assistant at work on a thread
+  'messages.lookingIntoIt': 'is looking into it',
   // @end
   ...EN_SERVERS,
 } as const satisfies MessageCatalog;

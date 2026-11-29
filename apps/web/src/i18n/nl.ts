@@ -2966,6 +2966,8 @@ export const NL = {
   'feedbackCopy.between': 'Tussen {min} en {max}.',
   'feedbackCopy.changedMeanwhile':
     'Iemand wijzigde deze integratie terwijl jij bezig was. Hun versie staat er nu: controleer die en sla opnieuw op.',
+  // A threaded room: the assistant at work on a thread
+  'messages.lookingIntoIt': 'kijkt ernaar',
   // @end
   ...NL_SERVERS,
 } as const satisfies Record<keyof typeof EN, MessageEntry>;
