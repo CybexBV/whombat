@@ -32,102 +32,10 @@ import (
 	"rackoon/internal/wire"
 )
 
-const adminPW = "admin password 123"
-
+// adminEnv is a hub and the Whombat server acting for the admin john.
 func adminEnv(t *testing.T, tweak func(*Config)) (*env, *client) {
 	e := newEnv(t, tweak)
-	e.addUser("john", store.RoleAdmin, adminPW)
-	c := e.client()
-	c.login("john", adminPW)
-	return e, c
-}
-
-func TestSetupFlow(t *testing.T) {
-	e := newEnv(t, nil)
-	i := strings.Index(e.setupOut, "Setup token")
-	if i < 0 {
-		t.Fatalf("no setup token printed: %q", e.setupOut)
-	}
-	// The token is on the line after "Setup token ...".
-	lines := strings.Split(e.setupOut[i:], "\n")
-	token := strings.TrimSpace(lines[1])
-	c := e.client()
-	st := c.state()
-	if st["setup_required"] != true || st["authenticated"] != false {
-		t.Fatalf("state = %v", st)
-	}
-	// CSRF is required even before login.
-	saved := c.csrf
-	c.csrf = ""
-	c.json(http.MethodPost, "/api/v1/auth/setup", map[string]string{"setup_token": token, "username": "john", "password": "long enough pw"}, 403, nil)
-	c.csrf = saved
-	c.json(http.MethodPost, "/api/v1/auth/setup", map[string]string{"setup_token": "wrong", "username": "john", "password": "long enough pw"}, 403, nil)
-	c.json(http.MethodPost, "/api/v1/auth/setup", map[string]string{"setup_token": token, "username": "john", "password": "short"}, 400, nil)
-	c.json(http.MethodPost, "/api/v1/auth/setup", map[string]string{"setup_token": token, "username": "john", "password": "long enough pw"}, 204, nil)
-	st = c.state()
-	if st["authenticated"] != true || st["setup_required"] != false {
-		t.Fatalf("state after setup = %v", st)
-	}
-	if u := st["user"].(map[string]any); u["role"] != "admin" || u["name"] != "john" {
-		t.Errorf("user = %v", u)
-	}
-	c.json(http.MethodPost, "/api/v1/auth/setup", map[string]string{"setup_token": token, "username": "x", "password": "long enough pw"}, 409, nil)
-	// The setup token never reaches the log.
-	if strings.Contains(e.logs.String(), token) {
-		t.Error("setup token in the log")
-	}
-	// Logout, then the API is 401.
-	c.json(http.MethodPost, "/api/v1/auth/logout", nil, 204, nil)
-	c.json(http.MethodGet, "/api/v1/fleet", nil, 401, nil)
-	c.state()
-	c.json(http.MethodPost, "/api/v1/auth/login", map[string]string{"username": "john", "password": "nope nope nope"}, 401, nil)
-	if recs := e.audit("auth.login"); len(recs) != 1 || recs[0].Outcome != "denied" {
-		t.Errorf("login audit = %s", fmtRecs(recs))
-	}
-}
-
-// An account created outside the UI (`whombat-hosts user add`) while the hub
-// runs ends first-run setup: the UI shows the login page, not /setup.
-func TestSetupEndsWhenAccountAddedFromCLI(t *testing.T) {
-	e := newEnv(t, nil)
-	c := e.client()
-	if st := c.state(); st["setup_required"] != true {
-		t.Fatalf("state = %v", st)
-	}
-	e.addUser("john", store.RoleAdmin, "long enough pw")
-	if st := c.state(); st["setup_required"] != false {
-		t.Fatalf("state after user add = %v", st)
-	}
-	c.json(http.MethodPost, "/api/v1/auth/setup", map[string]string{"setup_token": "anything", "username": "x", "password": "long enough pw"}, 409, nil)
-	c.login("john", "long enough pw")
-}
-
-func TestCSRF(t *testing.T) {
-	e, c := adminEnv(t, nil)
-	good := c.csrf
-	c.csrf = ""
-	code, b, _ := c.req(http.MethodPost, "/api/v1/enrollments", map[string]any{}, nil)
-	if code != 403 || !strings.Contains(string(b), `"csrf"`) {
-		t.Errorf("no token: %d %s", code, b)
-	}
-	c.csrf = "wrong"
-	if code, _, _ := c.req(http.MethodPost, "/api/v1/enrollments", map[string]any{}, nil); code != 403 {
-		t.Errorf("wrong token: %d", code)
-	}
-	// A token from another session does not work either.
-	other := e.client()
-	other.login("john", adminPW)
-	c.csrf = other.csrf
-	if code, _, _ := c.req(http.MethodPost, "/api/v1/enrollments", map[string]any{}, nil); code != 403 {
-		t.Errorf("other session's token: %d", code)
-	}
-	c.csrf = good
-	if code, _, _ := c.req(http.MethodPost, "/api/v1/enrollments", map[string]any{}, map[string]string{"Origin": "https://evil.example"}); code != 403 {
-		t.Errorf("foreign origin with a valid token: %d", code)
-	}
-	if code, b, _ := c.req(http.MethodPost, "/api/v1/enrollments", map[string]any{}, nil); code != 201 {
-		t.Errorf("valid token: %d %s", code, b)
-	}
+	return e, e.service("john")
 }
 
 func TestEnrollmentFlowAndRevocation(t *testing.T) {
@@ -141,8 +49,15 @@ func TestEnrollmentFlowAndRevocation(t *testing.T) {
 	if !strings.Contains(en.InstallCommand, "/install.sh | sudo sh -s -- --token "+en.Token) {
 		t.Errorf("install command = %q", en.InstallCommand)
 	}
-	// The install script has the agent URL and CA pin baked in.
-	code, script, hdr := admin.req(http.MethodGet, "/install.sh", nil, nil)
+	// The install script (on the agent listener) has the agent URL and CA
+	// pin baked in.
+	resp, err := e.agentHTTP(nil).Get(e.agent.URL + "/install.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	code, hdr := resp.StatusCode, resp.Header
 	if code != 200 || !strings.Contains(string(script), "CA_SHA256='"+e.h.ca.Pin+"'") ||
 		!strings.Contains(string(script), "\"$AGENT\" enroll --hub \"$HUB_URL\" --ca-sha256 \"$CA_SHA256\" --token -") ||
 		!strings.Contains(string(script), "ExecStart=/usr/local/bin/whombat-agent run") || hdr.Get("Cache-Control") != "no-store" {
@@ -456,9 +371,7 @@ func TestEndToEndConsole(t *testing.T) {
 func TestConsoleTokenRules(t *testing.T) {
 	e, admin := adminEnv(t, func(c *Config) { c.ConsoleTokenTTL = 1500 * time.Millisecond })
 	setupConsoleHost(t, e, admin)
-	e.addUser("olivia", store.RoleOperator, "operator password")
-	op := e.client()
-	op.login("olivia", "operator password")
+	op := e.as("olivia", store.RoleOperator)
 	newSession := func(c *client, guest string) consoleResp {
 		var cr consoleResp
 		c.json(http.MethodPost, "/api/v1/servers/basalt/guests/"+guest+"/console-sessions", map[string]any{}, 201, &cr)
@@ -475,17 +388,11 @@ func TestConsoleTokenRules(t *testing.T) {
 			t.Fatalf("status = %v, want %d", resp, want)
 		}
 	}
-	// Foreign Origin.
 	a := newSession(admin, "incus:dev-shell")
-	expectRefused(admin, a.URL, a.Token, "https://evil.example", 403, "bad_origin")
 	// Missing token subprotocol.
 	expectRefused(admin, a.URL, "", "", 400, "subprotocol")
-	// Bound to the user: another user cannot use it.
+	// Bound to the person: another one cannot use it.
 	expectRefused(op, a.URL, a.Token, "", 403, "invalid_token")
-	// Bound to the browser session: the same user's other session cannot use it.
-	admin2 := e.client()
-	admin2.login("john", adminPW)
-	expectRefused(admin2, a.URL, a.Token, "", 403, "invalid_token")
 	// Bound to the session/guest: the token of A does not open session B.
 	b := newSession(admin, "incus:git-mirror")
 	expectRefused(admin, b.URL, a.Token, "", 403, "invalid_token")
@@ -501,7 +408,7 @@ func TestConsoleTokenRules(t *testing.T) {
 	time.Sleep(1600 * time.Millisecond)
 	expectRefused(admin, b.URL, b.Token, "", 403, "token_expired")
 	denied := e.audit("console.denied")
-	if len(denied) < 5 {
+	if len(denied) < 4 {
 		t.Errorf("denied upgrades must be audited: %s", fmtRecs(denied))
 	}
 }
@@ -509,9 +416,7 @@ func TestConsoleTokenRules(t *testing.T) {
 func TestRoleChecksAndDeniedAudit(t *testing.T) {
 	e, admin := adminEnv(t, nil)
 	setupConsoleHost(t, e, admin)
-	e.addUser("vera", store.RoleViewer, "viewer password")
-	v := e.client()
-	v.login("vera", "viewer password")
+	v := e.as("vera", store.RoleViewer)
 	v.json(http.MethodGet, "/api/v1/fleet", nil, 200, nil)
 	v.json(http.MethodGet, "/api/v1/servers/basalt", nil, 200, nil)
 	var found struct {
@@ -740,8 +645,7 @@ func TestSecurityHeadersAndETag(t *testing.T) {
 	code, _, hdr := admin.req(http.MethodGet, "/api/v1/fleet", nil, nil)
 	if code != 200 || hdr.Get("ETag") == "" || hdr.Get("Cache-Control") != "private, no-cache" ||
 		hdr.Get("X-Frame-Options") != "DENY" || hdr.Get("X-Content-Type-Options") != "nosniff" ||
-		!strings.Contains(hdr.Get("Content-Security-Policy"), "frame-ancestors 'none'") ||
-		!strings.Contains(hdr.Get("Content-Security-Policy"), "img-src 'self' blob:") {
+		!strings.Contains(hdr.Get("Content-Security-Policy"), "frame-ancestors 'none'") {
 		t.Fatalf("headers = %v", hdr)
 	}
 	code, _, _ = admin.req(http.MethodGet, "/api/v1/servers", nil, nil)
@@ -1210,109 +1114,6 @@ func TestJSONAndAssetsAreGzipped(t *testing.T) {
 	}
 }
 
-// Ten failed sign-ins per client address within five minutes, then 429
-// with Retry-After; a success does not count.
-func TestLoginThrottle(t *testing.T) {
-	e, _ := adminEnv(t, nil)
-	c := e.client()
-	c.state()
-	for i := 0; i < 10; i++ {
-		code, _, _ := c.req(http.MethodPost, "/api/v1/auth/login", map[string]string{"username": "john", "password": "wrong password 1"}, nil)
-		if code != 401 {
-			t.Fatalf("attempt %d: %d", i+1, code)
-		}
-	}
-	code, b, hdr := c.req(http.MethodPost, "/api/v1/auth/login", map[string]string{"username": "john", "password": adminPW}, nil)
-	if code != 429 || hdr.Get("Retry-After") == "" || !strings.Contains(string(b), "rate_limited") {
-		t.Fatalf("11th attempt: %d %s %v", code, b, hdr)
-	}
-}
-
-// Enabling remote control needs a recent sign-in; a password confirmation
-// renews it.
-func TestReauthForRemoteControl(t *testing.T) {
-	e, admin := adminEnv(t, nil)
-	e.enroll(admin, "granite", "Production")
-	admin.staleSignIn()
-	on := map[string]any{"remote_control": map[string]bool{"console": true}}
-	code, b, _ := admin.req(http.MethodPatch, "/api/v1/servers/granite", on, nil)
-	if code != 403 || !strings.Contains(string(b), "reauth_required") {
-		t.Fatalf("stale session enabled remote control: %d %s", code, b)
-	}
-	// Turning things off needs no confirmation.
-	admin.json(http.MethodPatch, "/api/v1/servers/granite", map[string]any{"location": "Rack B"}, 200, nil)
-	if code, _, _ := admin.req(http.MethodPost, "/api/v1/auth/reauth", map[string]string{"password": "wrong"}, nil); code != 403 {
-		t.Fatalf("wrong password confirmed: %d", code)
-	}
-	admin.json(http.MethodPost, "/api/v1/auth/reauth", map[string]string{"password": adminPW}, 204, nil)
-	admin.json(http.MethodPatch, "/api/v1/servers/granite", on, 200, nil)
-	if len(e.audit("auth.reauth")) < 2 {
-		t.Error("re-authentication not audited")
-	}
-}
-
-func TestAPITokensAndKiosk(t *testing.T) {
-	e, admin := adminEnv(t, nil)
-	e.enroll(admin, "granite", "Production")
-	var tok struct {
-		ID, Token, Role string
-	}
-	admin.json(http.MethodPost, "/api/v1/tokens", map[string]any{"name": "prometheus", "role": "viewer"}, 201, &tok)
-	if !strings.HasPrefix(tok.Token, "rk_") || tok.Role != "viewer" {
-		t.Fatalf("token %+v", tok)
-	}
-	bearer := func(method, path string, body any) int {
-		var rd io.Reader
-		if body != nil {
-			b, _ := json.Marshal(body)
-			rd = bytes.NewReader(b)
-		}
-		r, _ := http.NewRequest(method, e.ui.URL+path, rd)
-		r.Header.Set("Authorization", "Bearer "+tok.Token)
-		resp, err := http.DefaultClient.Do(r)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
-		return resp.StatusCode
-	}
-	if c := bearer(http.MethodGet, "/api/v1/fleet", nil); c != 200 {
-		t.Fatalf("viewer token read fleet: %d", c)
-	}
-	if c := bearer(http.MethodGet, "/api/v1/agents", nil); c != 403 {
-		t.Fatalf("viewer token read admin endpoint: %d", c)
-	}
-	if c := bearer(http.MethodPost, "/api/v1/tokens", map[string]any{"name": "x"}); c != 403 {
-		t.Fatalf("token minted a token: %d", c)
-	}
-	// Kiosk: a read-only session from the token.
-	k := e.client()
-	k.state()
-	k.json(http.MethodPost, "/api/v1/auth/kiosk", map[string]string{"token": tok.Token}, 204, nil)
-	st := k.state()
-	if u, _ := st["user"].(map[string]any); u == nil || u["role"] != "viewer" {
-		t.Fatalf("kiosk state %v", st)
-	}
-	if code, _, _ := k.req(http.MethodPost, "/api/v1/auth/password", map[string]string{"current": adminPW, "new": "another password 1"}, nil); code != 403 {
-		t.Fatalf("kiosk changed the password: %d", code)
-	}
-	// Deleting the token ends the kiosk session and the bearer access.
-	admin.json(http.MethodDelete, "/api/v1/tokens/"+tok.ID, nil, 204, nil)
-	if c := bearer(http.MethodGet, "/api/v1/fleet", nil); c != 401 {
-		t.Fatalf("deleted token still works: %d", c)
-	}
-	if code, _, _ := k.req(http.MethodGet, "/api/v1/fleet", nil, nil); code != 401 {
-		t.Fatalf("kiosk session survived its token: %d", code)
-	}
-	// A token never exceeds its owner's role.
-	e.addUser("olive", store.RoleOperator, "operator password 1")
-	op := e.client()
-	op.login("olive", "operator password 1")
-	if code, _, _ := op.req(http.MethodPost, "/api/v1/tokens", map[string]any{"name": "x", "role": "admin"}, nil); code != 403 {
-		t.Fatalf("operator minted an admin token: %d", code)
-	}
-}
-
 func TestEnrollmentEventsAreAdminOnly(t *testing.T) {
 	b := NewBus()
 	v, _, _ := b.Subscribe(1, store.RoleRank(store.RoleViewer), 0)
@@ -1434,9 +1235,7 @@ func TestAlertLifecycle(t *testing.T) {
 		t.Fatal("still muted after unmute")
 	}
 	// Viewers cannot acknowledge.
-	e.addUser("vera", store.RoleViewer, "viewer password 1")
-	v := e.client()
-	v.login("vera", "viewer password 1")
+	v := e.as("vera", store.RoleViewer)
 	if code, _, _ := v.req(http.MethodPost, "/api/v1/alerts/"+id+"/ack", map[string]any{}, nil); code != 403 {
 		t.Fatalf("viewer acknowledged: %d", code)
 	}
@@ -1536,7 +1335,7 @@ func TestParentSuppression(t *testing.T) {
 }
 
 func TestHostAccessAndInspect(t *testing.T) {
-	e, admin := adminEnv(t, func(c *Config) { c.PublicURL = "https://hub.example" })
+	e, admin := adminEnv(t, nil)
 	fa := e.enroll(admin, "basalt", "Lab")
 	fa.policy = proto.Policy{Console: true, Power: true}
 	if _, err := fa.dial(proto.Hello{}); err != nil {
@@ -1563,9 +1362,7 @@ func TestHostAccessAndInspect(t *testing.T) {
 		t.Fatalf("host reboot: %d %s", code, b)
 	}
 	// Operators never get host access.
-	e.addUser("olive", store.RoleOperator, "operator password 1")
-	op := e.client()
-	op.login("olive", "operator password 1")
+	op := e.as("olive", store.RoleOperator)
 	if code, b, _ := op.req(http.MethodPost, "/api/v1/servers/basalt/actions", map[string]any{"action": "host_reboot", "confirm": true}, nil); code != 403 {
 		t.Fatalf("operator host reboot: %d %s", code, b)
 	}
@@ -1643,7 +1440,7 @@ func TestAgentUpdateRollout(t *testing.T) {
 }
 
 func TestChecks(t *testing.T) {
-	e, admin := adminEnv(t, func(c *Config) { c.PublicURL = "https://rk.example" })
+	e, admin := adminEnv(t, nil)
 	ctx := context.Background()
 	alertOf := func(rule string) map[string]any {
 		var out []map[string]any
@@ -1672,10 +1469,12 @@ func TestChecks(t *testing.T) {
 	admin.json(http.MethodPost, "/api/v1/checks", map[string]any{"name": "Nightly backup", "kind": "heartbeat", "interval_s": 3600, "grace_s": 600}, 201, &hb)
 	id, _ := hb["id"].(string)
 	url, _ := hb["ping_url"].(string)
-	if !strings.HasPrefix(url, "https://rk.example/ping/") {
+	// Hosts ping the agent listener.
+	base, _ := e.h.agentInstallBase()
+	if !strings.HasPrefix(url, base+"/ping/") {
 		t.Fatalf("ping url %q", url)
 	}
-	path := strings.TrimPrefix(url, "https://rk.example")
+	path := strings.TrimPrefix(url, base)
 	anon := e.client()
 	if code, _, _ := anon.req(http.MethodGet, path, nil, nil); code != 200 {
 		t.Fatalf("ping: %d", code)
@@ -1722,9 +1521,7 @@ func TestChecks(t *testing.T) {
 		}
 	}
 	// Viewers see checks but not the ping URL, and cannot change them.
-	e.addUser("vera", store.RoleViewer, adminPW)
-	viewer := e.client()
-	viewer.login("vera", adminPW)
+	viewer := e.as("vera", store.RoleViewer)
 	if c := checkOf(viewer, id); c["ping_url"] != nil {
 		t.Fatalf("viewer sees the ping url")
 	}
@@ -1830,40 +1627,5 @@ func TestHistoryAndAnnotations(t *testing.T) {
 	ids, err := e.h.store.SeriesNames(context.Background(), store.GuestSeriesOwner("basalt", gid))
 	if err != nil || len(ids) != 0 {
 		t.Fatalf("guest series left: %v %v", ids, err)
-	}
-}
-
-func TestTokensGetNoConsoleAndHeartbeatIsWriteOnly(t *testing.T) {
-	e, admin := adminEnv(t, nil)
-	e.enroll(admin, "granite", "Production")
-	var tok struct{ Token string }
-	admin.json(http.MethodPost, "/api/v1/tokens", map[string]any{"name": "script", "role": "operator"}, 201, &tok)
-	r, _ := http.NewRequest(http.MethodPost, e.ui.URL+"/api/v1/servers/granite/guests/docker:web/console-sessions", strings.NewReader(`{}`))
-	r.Header.Set("Authorization", "Bearer "+tok.Token)
-	r.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != 403 || !strings.Contains(string(b), "browser_only") {
-		t.Fatalf("console with a token: %d %s", resp.StatusCode, b)
-	}
-
-	secret := "https://hc-ping.com/0f5c6a1e-secret"
-	var got map[string]any
-	admin.json(http.MethodPut, "/api/v1/notification-settings", map[string]any{"heartbeat_url": secret, "heartbeat_minutes": 5}, 200, &got)
-	if _, leak := got["heartbeat_url"]; leak || got["heartbeat_set"] != true || got["heartbeat_target"] != "https://hc-ping.com/…" {
-		t.Fatalf("settings %v", got)
-	}
-	// Without heartbeat_url the URL is kept; "" removes it.
-	admin.json(http.MethodPut, "/api/v1/notification-settings", map[string]any{"heartbeat_minutes": 10}, 200, &got)
-	if u, _, _ := e.h.store.GetMeta(context.Background(), "heartbeat_url"); u != secret || got["heartbeat_minutes"] != float64(10) {
-		t.Fatalf("url not kept: %q %v", u, got)
-	}
-	admin.json(http.MethodPut, "/api/v1/notification-settings", map[string]any{"heartbeat_url": "", "heartbeat_minutes": 10}, 200, &got)
-	if got["heartbeat_set"] != false {
-		t.Fatalf("not removed: %v", got)
 	}
 }

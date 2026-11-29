@@ -23,9 +23,7 @@ class ChangedParts(unittest.TestCase):
         self.assertEqual(needed('appliance/manifest/components.json'), ['appliance_go', 'appliance_harness'])
         self.assertEqual(needed('appliance/manifest/prod/tuf-root.json'), ['appliance_go'])
         self.assertEqual(needed('appliance/console/ui/src/a.tsx'), ['appliance_console', 'appliance_go'])
-        self.assertEqual(needed('hosts/internal/hub/hub.go', 'hosts/web/src/App.tsx'), ['hosts', 'hosts_real'])
-        # The hub's own web UI is no part of the headless hub the real hosts suites run.
-        self.assertEqual(needed('hosts/web/src/App.tsx'), ['hosts'])
+        self.assertEqual(needed('hosts/internal/hub/hub.go'), ['hosts', 'hosts_real'])
 
     def test_the_servers_hosts_code_runs_the_suites_against_the_real_hub(self):
         self.assertEqual(needed('apps/server/src/hosts/follow.ts'), ['check', 'hosts_real', 'server_int'])

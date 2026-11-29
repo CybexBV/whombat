@@ -289,9 +289,6 @@ func (h *Hub) placeHandler(rt manageRoute) handlerFunc {
 			if p.rank() < store.RoleRank(admin) {
 				return deny(apiErr(http.StatusForbidden, "insufficient_role", model.ReasonAdmin+"."))
 			}
-			if err := h.requireReauth(p); err != nil {
-				return err
-			}
 			if !b.Confirm {
 				return deny(apiErr(http.StatusBadRequest, "confirm_required",
 					"Deleting the backups can’t be undone: send \"confirm\": true."))

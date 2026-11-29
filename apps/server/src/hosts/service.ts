@@ -885,7 +885,7 @@ export class HostsService {
       // An agent's update carries its server and state (agent-updates.md AU-08): `updated` goes in Done recently.
       this.#emit({ kind: 'fleet', event: name, ...(name === 'agent.update' ? { data: d } : {}) });
     }
-    // Console closes and the assistant's events (off in headless mode) aren't Whombat's.
+    // Console closes aren't Whombat's.
   }
 }
 

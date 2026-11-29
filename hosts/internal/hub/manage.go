@@ -2,6 +2,7 @@ package hub
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -154,9 +155,6 @@ func (h *Hub) manageHandler(rt manageRoute) handlerFunc {
 			// admins with a recent sign-in.
 			if p.rank() < store.RoleRank(admin) {
 				return deny(apiErr(http.StatusForbidden, "insufficient_role", model.ReasonAdmin+"."))
-			}
-			if err := h.requireReauth(p); err != nil {
-				return err
 			}
 		}
 		if h.throttled(p) {
@@ -343,16 +341,28 @@ func (h *Hub) manageChange(w http.ResponseWriter, r *http.Request, p *principal,
 			guest = newID
 		}
 	}
+	made, makes := madeGuestOf(req, t.g)
+	madeID := ""
+	if makes && resp.NewID != "" {
+		madeID = incusTaskNewID(req.Platform, req.Op, resp.NewID)
+	}
 	if resp.Task != nil && resp.Task.ID != "" {
 		task := cleanText(resp.Task.ID, 256)
 		out["task"] = map[string]string{"id": task}
-		h.tasks.add(&taskWatch{server: serverID, guest: guest, platform: req.Platform, op: req.Op, task: task,
+		tw := &taskWatch{server: serverID, guest: guest, platform: req.Platform, op: req.Op, task: task,
 			user: p.user.Username, role: p.user.Role, ip: clientIP(r), ua: cleanText(r.UserAgent(), 256),
 			details: mergeDetails(details, extra, map[string]string{"requested_audit_id": auditID, "task": task}),
-			started: start, next: time.Now().Add(h.cfg.TaskPollInterval)})
+			started: start, next: time.Now().Add(h.cfg.TaskPollInterval)}
+		if makes {
+			tw.made, tw.madeID = &made, madeID
+		}
+		h.tasks.add(tw)
 		h.log.Info("manage task started", "server", serverID, "guest", guest, "op", req.Op, "task", task)
 		writeJSON(w, r, http.StatusAccepted, out)
 		return nil
+	}
+	if makes && madeID != "" {
+		h.rememberMadeGuest(serverID, madeID, made)
 	}
 	fin("ok", "", extra)
 	writeJSON(w, r, http.StatusOK, out)
@@ -1039,6 +1049,8 @@ type taskWatch struct {
 	user, role, ip, ua                string
 	details                           map[string]string // manage.finished details so far
 	newID                             string            // what the finished task made, when it said (TaskStatus.NewID)
+	made                              *madeGuest        // the guest a create or clone makes (madeID: its id when the change said)
+	madeID                            string
 	started                           time.Time
 	next                              time.Time // next poll
 	busy                              bool      // a poll is running
@@ -1149,6 +1161,12 @@ func (h *Hub) finishTask(w *taskWatch, result, message, code string) {
 	}
 	if w.newID != "" {
 		d["new_id"] = w.newID
+	}
+	if w.made != nil && (result == "ok" || result == "warning") && code == "" {
+		// The new guest is listed from now on (made_guests.go).
+		if id := cmp.Or(w.newID, w.madeID); id != "" {
+			h.rememberMadeGuest(w.server, id, *w.made)
+		}
 	}
 	dur := float64(int64(time.Since(w.started).Seconds()*10)) / 10
 	_, _ = h.audit(context.Background(), store.AuditRecord{Event: "manage.finished", Outcome: outcome, Code: code,

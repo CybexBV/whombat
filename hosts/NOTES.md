@@ -4,20 +4,26 @@ Decisions, deviations from the design hand-off (`docs/handoff/`), and what is
 and is not verified. Required by `docs/handoff/AGENTS.md` §8 and
 `ACCEPTANCE.md` §11.
 
+The hub’s own web UI (`web/`) and everything only it used (accounts,
+passkeys, single sign-on, API tokens, kiosk links, notification channels,
+the assistant) are gone: Whombat is the hub’s only client
+(`docs/decisions/hosts.md`). The dated sections below that describe them
+are a record of what was built then.
+
 ## Decisions (against `docs/handoff/AGENTS.md` §7)
 
 | Decision | Taken |
 |---|---|
-| Product name | **Rackoon** (`web/src/lib/product.ts`) |
-| Tech stack | **Go** for agent and hub (hand-off suggested Rust for the agent): official/mature Go clients for Incus, Docker and libvirt, one language end to end; the agent meets the budget (0.35 % of a core, 31 MB RSS with 57 guests). Hub: SQLite via `modernc.org/sqlite`. UI: React 19 + TypeScript + Vite, plain CSS on `tokens.css`, hand-rolled SVG charts. |
-| Authentication | Local accounts (argon2id password + passkeys) managed under Settings › Users, optional OpenID Connect single sign-on; roles viewer/operator/admin enforced in the backend; API tokens and kiosk links (see "Accounts" below). `rackoon-hub user add` still works offline. |
+| Product name | **Rackoon**, now Whombat’s hosts service (`whombat-hosts`, `whombat-agent`) |
+| Tech stack | **Go** for agent and hub (hand-off suggested Rust for the agent): official/mature Go clients for Incus, Docker and libvirt, one language end to end; the agent meets the budget (0.35 % of a core, 31 MB RSS with 57 guests). Hub: SQLite via `modernc.org/sqlite`. |
+| Authentication | The Whombat server’s service token only (`--service-token-file`, with `X-Whombat-Actor` / `-Role` / `-Client-IP`); roles viewer/operator/admin enforced in the hub. Accounts, sign-in and API tokens are Whombat’s. |
 | Agent ↔ hub | Outbound WebSocket over TLS 1.3 with per-agent client certificates from the hub's own CA (pinned by SHA-256 at enrollment), yamux streams, CBOR messages (`docs/AGENT-PROTOCOL.md`). |
 | Console and power | Off on new servers. Needs the hub toggle per server **and** `[remote_control]` in the host's `agent.toml`. Console and power are separate. |
 | Multi-tenancy | Single tenant. |
 | Retention | Raw 10 s for 24 h, 1 min for 7 d, 15 min for 90 d; average, maximum and count kept. |
 | Heartbeat loss | 60 s → offline + `agent.heartbeat_missing`. |
 | Rated TBW | Embedded table of ~230 models (exact model match); unknown → wear percent only. No manual override yet. |
-| Languages | English and Dutch (2026-10-14): English source texts are the keys of `web/src/locales/nl.ts` (`t()`, `tn()` for counts, `tx()` for sentences with links); the browser's language or the account menu picks one (per browser). Texts the hub writes (alerts, hints, errors) stay English; numbers keep the English separators. |
+| Languages | Whombat translates what people see; texts the hub writes (alerts, hints, errors) are English. |
 
 ## Deviations from the hand-off
 
@@ -240,8 +246,8 @@ John folded Rackoon into Whombat ("I don't want to use both Whombat and
 Rackoon"): the hub becomes Whombat's hosts service, headless inside the
 Whombat box, and Whombat owns accounts, permissions and every screen
 (ONE-11…ONE-15). Contract: `docs/WHOMBAT.md`; decisions HS-01…HS-22:
-`docs/decisions/hosts.md`. In short: `serve --headless` (data routes
-only, no UI, users, sign-in, tokens, channels or assistant), `--listen
+`docs/decisions/hosts.md`. In short: data routes only (no UI, users,
+sign-in, tokens, channels or assistant), `--listen
 unix:/path` with `--socket-mode`, `--service-token-file` (a bearer token
 with `X-Whombat-Actor` / `-Role` / `-Client-IP`), consoles for the service
 token, install.sh / downloads / pings on the agent listener with a pinned

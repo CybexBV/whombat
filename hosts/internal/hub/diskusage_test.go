@@ -15,7 +15,7 @@ func TestDiskUsageHeadlessAndPersistence(t *testing.T) {
 	now := time.Date(2026, 11, 21, 18, 0, 0, 0, time.UTC)
 	var clock atomic.Pointer[time.Time]
 	clock.Store(&now)
-	e := headlessEnv(t, func(c *Config) {
+	e := newEnv(t, func(c *Config) {
 		c.Now = func() time.Time { return *clock.Load() }
 	})
 	svc := e.service("pe_1|John")

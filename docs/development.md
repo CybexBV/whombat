@@ -78,7 +78,7 @@ The apps: [docs/app/README.md](app/README.md) and [apps/mobile/README.md](../app
 - `appliance/`: Go 1.26 for the manager, the helper and the box's services (`go test ./...`, with git, gcc, `jq` and
   `dbus-daemon` installed), Nix for the images. There is a community edition of the image
   (`appliance/nix/profiles/community-instance.nix`) without control, relay, licence or remote help; it has test keys only.
-- `hosts/`: a Go module with a `Makefile` (`make test`, `make headless` for what the box runs, `make agents-unsigned`
+- `hosts/`: a Go module with a `Makefile` (`make test`, `make hub` for what the box runs, `make agents-unsigned`
   for the server agent).
 
 Building an image or a VM test is heavy: give it a machine with room to spare.

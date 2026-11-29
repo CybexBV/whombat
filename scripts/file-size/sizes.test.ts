@@ -68,7 +68,6 @@ describe('exemption', () => {
     );
     expect(exemption('appliance/harness/vendor/whombat-contracts/x.js')).toBe('vendored');
     expect(exemption('apps/web/src/i18n/nl.ts')).toBe('translation catalog');
-    expect(exemption('hosts/web/src/locales/en.ts')).toBe('translation catalog');
     expect(exemption('apps/web/src/i18n/format.ts')).toBeNull();
   });
 });

@@ -1,16 +1,15 @@
 # Working on Whombat's hosts service (formerly Rackoon)
 
 Since 2026-10-17 ("One Whombat") this folder, `hosts/` of the Whombat repository, builds Whombat's hosts
-service: `whombat-hosts` runs headless inside the Whombat appliance and
-serves the Whombat server over a Unix socket (`docs/WHOMBAT.md` is the
-contract), `whombat-agent` runs on every monitored server. The Rackoon web
-UI and its own sign-in still build and work without `--headless`, but the
-product is Whombat (decisions: `docs/decisions/hosts.md`).
+service: `whombat-hosts` runs inside the Whombat appliance and serves the
+Whombat server over a Unix socket (`docs/WHOMBAT.md` is the contract),
+`whombat-agent` runs on every monitored server. The hub has no web UI or
+sign-in of its own: Whombat's server, with the service token, is its only
+client (decisions: `docs/decisions/hosts.md`).
 
 `README.md` has the layout, build and dev commands; `NOTES.md` the decisions,
 deviations and what is verified. `docs/handoff/` is the original design brief.
-Tools come from mise; `make test` runs Go and web unit tests (`go vet ./...`
-and `go test ./...` for the Go side only).
+Tools come from mise; `make test` runs `go vet ./...` and the Go tests.
 
 ## How to answer
 
@@ -19,10 +18,9 @@ and `go test ./...` for the Go side only).
 
 ## Building and testing
 
-- Tools come from mise (`mise install`). `make test` runs the Go and web unit tests (`go vet ./...` and `go test ./...`
-  for the Go side only); `make ci-headless` is what the pull request check runs (no release carries `web/`), `make ci`
-  adds the web UI's checks and build.
-- Try changes with a local headless hub and the simulated fleet (README, Develop), on your own ports and a data
+- Tools come from mise (`mise install`). `make test` runs `go vet ./...` and the Go tests with the race detector;
+  `make ci` is what the pull request check runs.
+- Try changes with a local hub and the simulated fleet (README, Develop), on your own ports and a data
   directory you own.
 - A failing test runs once more before it counts as failing. Never skip or weaken a test to make it pass.
 

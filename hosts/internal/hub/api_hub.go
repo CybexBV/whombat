@@ -33,10 +33,10 @@ func (h *Hub) apiHubInfo(w http.ResponseWriter, r *http.Request, p *principal) e
 		"uptime_s": int64(time.Since(h.startedAt) / time.Second), "go": runtime.Version(),
 		"database_bytes": total, "database_free_bytes": free,
 		"servers": servers, "agents_connected": connected, "consoles_open": h.consolesLive.Load(),
-		"public_url": h.cfg.PublicURL, "agent_url": agentURL,
+		"agent_url":          agentURL,
 		"agent_url_previous": nullStr(prev), "agent_url_changed_at": nullTime(changedAt),
 		"restored_at": nullTimeP(h.restoredSince()), "restore_error": restoreErr,
-		"headless": h.cfg.Headless, "ca_sha256": h.ca.Pin, "tls_pin": h.listenerPin(), "agents_url": agentsURL(h, r),
+		"ca_sha256": h.ca.Pin, "tls_pin": h.listenerPin(), "agents_url": agentsURL(h, r),
 		"reconnecting": h.reconnectingJSON(),
 	})
 	return nil
@@ -78,9 +78,6 @@ func agentsURL(h *Hub, r *http.Request) string {
 // apiHubBackup is GET /hub/backup: a backup download (admin; it carries the
 // CA key, so it is audited).
 func (h *Hub) apiHubBackup(w http.ResponseWriter, r *http.Request, p *principal) error {
-	if err := h.requireReauth(p); err != nil {
-		return err
-	}
 	if _, err := h.auditReq(r, p, store.AuditRecord{Event: "hub.backup_downloaded", Outcome: "ok"}); err != nil {
 		return apiErr(http.StatusServiceUnavailable, "audit_unavailable", "The audit log is unavailable; backups are disabled.")
 	}

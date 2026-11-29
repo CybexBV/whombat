@@ -75,7 +75,7 @@ func nextEvent(t *testing.T, sub *Sub, name string) map[string]any {
 }
 
 func TestPreApprovedEnrollment(t *testing.T) {
-	e := headlessEnv(t, nil)
+	e := newEnv(t, nil)
 	svc := e.service("pe_1|John")
 	sub, _, _ := e.h.bus.Subscribe(0, store.RoleRank(store.RoleAdmin), 0)
 	defer e.h.bus.Unsubscribe(sub)
@@ -215,7 +215,7 @@ func TestPreApprovedEnrollment(t *testing.T) {
 
 // A pre-approved token whose names are all taken waits for an admin.
 func TestPreApprovedNamesExhausted(t *testing.T) {
-	e := headlessEnv(t, nil)
+	e := newEnv(t, nil)
 	svc := e.service("pe_1|John")
 	e.h.mu.Lock()
 	e.h.servers["web"] = &srvState{}
@@ -236,7 +236,7 @@ func TestPreApprovedNamesExhausted(t *testing.T) {
 func TestAgentInstallScriptOnSocket(t *testing.T) {
 	lanAddress = func() (string, error) { return "10.100.1.5", nil }
 	t.Cleanup(func() { lanAddress = defaultRouteAddr })
-	e := headlessEnv(t, func(c *Config) { c.AgentURLAuto, c.AgentListen = true, "0.0.0.0:4744" })
+	e := newEnv(t, func(c *Config) { c.AgentURLAuto, c.AgentListen = true, "0.0.0.0:4744" })
 	svc := e.service("pe_1|John")
 	code, b, hdr := svc.req(http.MethodGet, "/api/v1/agent-install.sh", nil, nil)
 	if code != 200 || !strings.HasPrefix(hdr.Get("Content-Type"), "text/x-shellscript") {
@@ -271,28 +271,8 @@ func TestAgentInstallScriptOnSocket(t *testing.T) {
 	}
 
 	// Without an agents' address: 503 no_agent_url.
-	e2 := headlessEnv(t, func(c *Config) { c.AgentListen = "0.0.0.0:4745" })
+	e2 := newEnv(t, func(c *Config) { c.AgentListen = "0.0.0.0:4745" })
 	if p := e2.service("pe_1|John").problem(http.MethodGet, "/api/v1/agent-install.sh", nil, 503); p.Code != "no_agent_url" {
 		t.Errorf("no agent url: %+v", p)
-	}
-}
-
-// Asking for consoles from a browser session needs a recent sign-in, like
-// switching them on.
-func TestEnrollmentControlNeedsReauth(t *testing.T) {
-	e, admin := adminEnv(t, nil)
-	admin.staleSignIn()
-	if p := admin.problem(http.MethodPost, "/api/v1/enrollments", map[string]any{"control": "full"}, 403); p.Code != "reauth_required" {
-		t.Fatalf("stale session: %+v", p)
-	}
-	admin.json(http.MethodPost, "/api/v1/enrollments", map[string]any{"control": "watch", "approve": true}, 201, nil)
-	admin.json(http.MethodPost, "/api/v1/auth/reauth", map[string]string{"password": adminPW}, 204, nil)
-	var en map[string]any
-	admin.json(http.MethodPost, "/api/v1/enrollments", map[string]any{"control": "full"}, 201, &en)
-	if !strings.HasSuffix(en["install_command"].(string), " --control full") || !strings.HasPrefix(en["install_command"].(string), " curl -fsSL http") {
-		t.Fatalf("command = %v", en["install_command"])
-	}
-	if recs := e.audit("enrollment.created"); len(recs) != 2 {
-		t.Fatalf("created = %s", fmtRecs(recs))
 	}
 }

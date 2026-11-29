@@ -359,7 +359,7 @@ in place; Unraid also on the boot flash). It then restarts. A marker
 and the flash copy on Unraid) when the new version does not connect to the
 hub within 5 minutes or starts more than 3 times without connecting.
 Signing: `cmd/rackoon-sign` (key outside the repo,
-`~/.config/rackoon/update-signing.key`), `make hub` writes
+`~/.config/rackoon/update-signing.key`), `make agents` writes
 `dist/agent/manifest.json`.
 
 **Whombat Helper** on a Mac follows the same stream: `UpdateRequest.Component`
@@ -456,16 +456,16 @@ finished task made: an image fingerprint, a restored guest's id). Codes
 add `in_use`. An agent of an older build answers the new operations
 `unsupported`.
 
-## Additions (2026-10-17): the assistant
+## Additions (2026-10-17): diagnose and exec
 
-Additive like the above; `proto.Version` is unchanged. `docs/ASSIST.md` is
-the design (§3, the catalog in §3.1); `internal/proto/assist.go` the types;
-`internal/agent/diagnose` the agent's side.
+Additive like the above; `proto.Version` is unchanged. `internal/proto/assist.go`
+has the types (named after Rackoon's assistant, the first to use them);
+`internal/agent/diagnose` the agent's side and the catalog of checks.
 
 **Policy**: `Policy.Diagnose` (`diagnose`), unlike the other switches **on
 unless** `[remote_control] diagnose = false` (absent counts as true; new
 `agent.toml` files list it as `true`). It allows the read-only checks only;
-the assistant's shell commands need `host_shell`, and console, power or
+shell commands (exec) need `host_shell`, and console, power or
 manage imply neither. The agent logs `diagnose` with the other switches at
 start.
 

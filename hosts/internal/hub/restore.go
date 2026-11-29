@@ -212,9 +212,6 @@ func (h *Hub) loadRestoreState(ctx context.Context) error {
 // hub_not_empty (servers or enrollments waiting), 409 restore_pending.
 // Accepted: 202 {ca_sha256, servers, agent_url}, then the hub stops.
 func (h *Hub) apiHubRestore(w http.ResponseWriter, r *http.Request, p *principal) error {
-	if err := h.requireReauth(p); err != nil {
-		return err
-	}
 	if !h.restoreMu.TryLock() {
 		return errRestorePending
 	}

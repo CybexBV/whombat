@@ -79,13 +79,7 @@ func TestManageSwitchAndPermissions(t *testing.T) {
 	if set.RemoteControl.Manage || !set.AgentPolicy.Manage {
 		t.Errorf("settings = %+v", set)
 	}
-	// Turning it on needs a recent sign-in.
-	admin.staleSignIn()
 	on := map[string]any{"remote_control": map[string]bool{"manage": true}}
-	if p := admin.problem(http.MethodPatch, "/api/v1/servers/shale", on, 403); p.Code != "reauth_required" {
-		t.Fatalf("stale session turned manage on: %+v", p)
-	}
-	admin.json(http.MethodPost, "/api/v1/auth/reauth", map[string]string{"password": adminPW}, 204, nil)
 	admin.json(http.MethodPatch, "/api/v1/servers/shale", on, 200, &set)
 	if !set.RemoteControl.Manage {
 		t.Errorf("settings after turning on = %+v", set)
@@ -99,19 +93,11 @@ func TestManageSwitchAndPermissions(t *testing.T) {
 		t.Errorf("agents = %v", agents[0])
 	}
 	admin.json(http.MethodGet, config, nil, 200, nil)
-	// Admin operations need a recent sign-in too.
-	admin.staleSignIn()
 	clone := "/api/v1/servers/shale/guests/pve:100/clone"
-	if p := admin.problem(http.MethodPost, clone, map[string]any{"name": "web-2"}, 403); p.Code != "reauth_required" {
-		t.Fatalf("clone without reauth: %+v", p)
-	}
-	admin.json(http.MethodPost, "/api/v1/auth/reauth", map[string]string{"password": adminPW}, 204, nil)
 	admin.json(http.MethodPost, clone, map[string]any{"name": "web-2"}, 202, nil)
 
 	// Viewers read nothing; operators change but do not create.
-	e.addUser("vera", store.RoleViewer, "viewer password")
-	v := e.client()
-	v.login("vera", "viewer password")
+	v := e.as("vera", store.RoleViewer)
 	for i := 0; i < 3; i++ {
 		if p := v.problem(http.MethodGet, config, nil, 403); p.Code != "insufficient_role" {
 			t.Fatalf("viewer: %+v", p)
@@ -126,9 +112,7 @@ func TestManageSwitchAndPermissions(t *testing.T) {
 	if len(vr) != 1 || vr[0].Code != "insufficient_role" || vr[0].Details["op"] != proto.OpConfigGet {
 		t.Errorf("viewer refusals (polled views: one record) = %s", fmtRecs(vr))
 	}
-	e.addUser("olive", store.RoleOperator, "operator password 1")
-	op := e.client()
-	op.login("olive", "operator password 1")
+	op := e.as("olive", store.RoleOperator)
 	op.json(http.MethodGet, config, nil, 200, nil)
 	op.json(http.MethodPut, config, map[string]any{"set": map[string]string{"memory": "8192"}}, 200, nil)
 	if p := op.problem(http.MethodPost, clone, map[string]any{"name": "web-3"}, 403); p.Code != "insufficient_role" {
