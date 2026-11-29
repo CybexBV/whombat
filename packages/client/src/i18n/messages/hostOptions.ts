@@ -72,6 +72,9 @@ export const HOST_OPTION_WORDS = treeCatalogs(
       other: 'Something else',
     },
     createNicModels: { virtio: 'VirtIO (fastest)' },
+    nicModels: { virtio: 'VirtIO (fastest)' },
+    hotplug: { disk: 'Disks', network: 'Network devices', usb: 'USB', memory: 'Memory', cpu: 'Processors' },
+    storageContent: { iso: 'ISO images', vztmpl: 'Container templates', import: 'Imports' },
     forward: {
       nat: 'NAT to the host’s network',
       route: 'Routed',
@@ -146,6 +149,15 @@ export const HOST_OPTION_WORDS = treeCatalogs(
       other: 'Iets anders',
     },
     createNicModels: { virtio: 'VirtIO (snelst)' },
+    nicModels: { virtio: 'VirtIO (snelst)' },
+    hotplug: {
+      disk: 'Schijven',
+      network: 'Netwerkapparaten',
+      usb: 'USB',
+      memory: 'Geheugen',
+      cpu: 'Processors',
+    },
+    storageContent: { iso: 'ISO-images', vztmpl: 'Containersjablonen', import: 'Imports' },
     forward: {
       nat: 'NAT naar het netwerk van de host',
       route: 'Gerouteerd',

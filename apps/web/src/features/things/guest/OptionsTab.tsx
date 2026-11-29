@@ -16,7 +16,6 @@ import {
   formatHotplug,
   formatTags,
   HOTPLUG,
-  HOTPLUG_WORDS,
   hotplugList,
   isOn,
   isRestricted,
@@ -148,7 +147,7 @@ export function OptionsTab({ ctx }: { ctx: EditCtx; guest: HostGuestDetail }) {
         title: 'Hotplug',
         show: (x) =>
           hotplugList(x)
-            .map((k) => HOTPLUG_WORDS[k as keyof typeof HOTPLUG_WORDS] ?? k)
+            .map((k) => HOST_OPTIONS.hotplugWords[k as keyof typeof HOST_OPTIONS.hotplugWords] ?? k)
             .join(', ') || liveT('srv.off'),
         dialog: <HotplugDialog {...p} />,
       },
@@ -513,7 +512,7 @@ function HotplugDialog({ ctx, onClose }: DialogProps) {
             {HOTPLUG.map((k) => (
               <Check
                 key={k}
-                label={HOTPLUG_WORDS[k]}
+                label={HOST_OPTIONS.hotplugWords[k]}
                 checked={on.includes(k)}
                 onChange={(x) => setOn(x ? [...on, k] : on.filter((y) => y !== k))}
               />

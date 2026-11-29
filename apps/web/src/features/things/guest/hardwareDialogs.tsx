@@ -40,7 +40,6 @@ import {
   NET_RE,
   NEW_DISK,
   NEW_MOUNT,
-  NIC_MODEL_WORDS,
   NIC_MODELS,
   type NicFields,
   newDiskValue,
@@ -936,7 +935,7 @@ export function NicDialog({ ctx, choices, k, onClose }: DialogProps & { k?: stri
                 label={liveT('srv.model')}
                 options={[...new Set([...NIC_MODELS, n.model].filter(Boolean))].map((m) => ({
                   value: m,
-                  label: NIC_MODEL_WORDS[m] ?? m,
+                  label: HOST_OPTIONS.nicModelWords[m] ?? m,
                 }))}
                 value={n.model}
                 autoFocus

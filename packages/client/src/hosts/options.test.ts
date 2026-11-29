@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { DISK_CACHES, OS_TYPES } from './config';
+import { DISK_CACHES, HOTPLUG_WORDS, OS_TYPES } from './config';
 import { forwardWords } from './libvirt';
+import { CONTENT_WORDS } from './manage';
 import { hostOptions, optionKey } from './options';
 
 describe('the servers’ option lists', () => {
@@ -15,11 +16,20 @@ describe('the servers’ option lists', () => {
     const nl = hostOptions('nl-NL');
     for (const [name, list] of Object.entries(nl)) {
       const english = en[name as keyof typeof en];
+      if (!Array.isArray(list) || !Array.isArray(english)) {
+        // A table of words by value: the same values in every language.
+        expect(Object.keys(list), name).toEqual(Object.keys(english));
+        continue;
+      }
       expect(
         list.map((o) => o.value),
         name,
       ).toEqual(english.map((o) => o.value));
     }
+    expect(en.hotplugWords).toEqual(HOTPLUG_WORDS);
+    expect(nl.hotplugWords.disk).not.toBe(HOTPLUG_WORDS.disk);
+    expect(nl.contentWords.iso).not.toBe(CONTENT_WORDS.iso);
+    expect(nl.nicModelWords.e1000).toBe('Intel E1000');
     expect(nl.diskCaches.find((o) => o.value === '')?.label).not.toBe(DISK_CACHES[0]?.label);
     expect(nl.backupSchedulePresets.find((o) => o.value === 'mon..fri 22:00')?.label).toContain('22:00');
     // A product's name says the same in every language.

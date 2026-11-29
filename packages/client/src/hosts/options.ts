@@ -9,7 +9,9 @@ import {
   BIOS_TYPES,
   CONSOLE_MODES,
   DISK_CACHES,
+  HOTPLUG_WORDS,
   MACHINE_TYPES,
+  NIC_MODEL_WORDS,
   OS_TYPES,
   SCSI_CONTROLLERS,
   VGA_TYPES,
@@ -17,7 +19,7 @@ import {
 import { BACKUP_COMPRESSION, BACKUP_KEEP_DAYS, EXPIRY_PRESETS, SCHEDULE_PRESETS } from './incus';
 import { BOOT_DEVICES, CPU_MODES, LV_DISK_BUSES, LV_NIC_MODELS, POWER_EVENT_ACTIONS } from './libvirt';
 import { BACKUP_SCHEDULE_PRESETS } from './lifecycle';
-import { CREATE_NIC_MODELS, CREATE_OS_TYPES } from './manage';
+import { CONTENT_WORDS, CREATE_NIC_MODELS, CREATE_OS_TYPES } from './manage';
 
 /** An option's key among its list's words: its value, `_` for what isn't a letter, digit or `-`, `blank` for “”. */
 export function optionKey(value: string): string {
@@ -54,5 +56,9 @@ export function hostOptions(locale?: string | null) {
     backupSchedulePresets: inWords(BACKUP_SCHEDULE_PRESETS, w.backupSchedulePresets),
     createOsTypes: inWords(CREATE_OS_TYPES, w.createOsTypes),
     createNicModels: inWords(CREATE_NIC_MODELS, w.createNicModels),
+    /** A VM NIC's model by its value; one without words keeps its own name. */
+    nicModelWords: { ...NIC_MODEL_WORDS, ...w.nicModels } as Record<string, string>,
+    hotplugWords: { ...HOTPLUG_WORDS, ...w.hotplug } as typeof HOTPLUG_WORDS,
+    contentWords: { ...CONTENT_WORDS, ...w.storageContent } as typeof CONTENT_WORDS,
   };
 }
