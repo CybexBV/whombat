@@ -52,7 +52,8 @@ the right ([chat-inbox-phone.md](../app/decisions/chat-inbox-phone.md), [one-cha
 [sidebar-tabs.md](../decisions/sidebar-tabs.md), [final-shell-web.md](../decisions/final-shell-web.md)). On a Whombat
 with channels the web's sidebar has CHANNELS under the places (`app/shell/channelsSidebar.ts`): the owner's Private,
 each `# name` with its count, New channel; a channel is a room at `/channels/<id>`, Chat's inbox under the channel's
-head (`features/channels/`), whose composer addresses nobody and lists who is there on `@`. A member's web app is
+head (`features/channels/`), whose composer addresses nobody and lists who is there on `@`; on both apps a `chat`
+link to a channel's id opens that channel at its thread (`chatLinkTarget`). A member's web app is
 `BurrowShell`'s `MemberShell` (the channels and `MEMBER_SETTINGS_PAGES` only), its session answers
 `conversations.bootstrap` from `me.get` and `channels.people` (`withMemberBootstrap`), an invitation opens `/join` on
 the box (`managed/InviteJoin.tsx`), and the owner's Settings → People is `settings/PeoplePage.tsx`. The phone's Chat tab has a row of rooms under its title: the owner's Private, the channels, New channel
