@@ -138,6 +138,10 @@ describe('mayFoldMessage', () => {
     );
     expect(mayFoldMessage(reply, undefined, 'prn_john')).toBe(false);
   });
+  it('never folds a message that offers quick replies', () => {
+    expect(mayFoldMessage({ ...reply, suggestions: ['Yes', 'No'] }, agent, 'prn_john')).toBe(false);
+    expect(mayFoldMessage({ ...reply, suggestions: [] }, agent, 'prn_john')).toBe(true);
+  });
 });
 
 describe('whether an agent’s post asks', () => {

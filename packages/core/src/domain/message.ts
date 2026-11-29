@@ -449,15 +449,19 @@ export function canAskForMore(
 
 /**
  * Whether a message's text may fold under “Show more” for this viewer (Whombat reply-fold.md): an agent's message, not
- * the viewer's own, not a deleted one, a job's result (laid out as its report) or an answer to “More detail” (the
- * person asked for all of it). Whether it is long enough is the text's to say (`foldLead`).
+ * the viewer's own, not a deleted one, a job's result (laid out as its report), an answer to “More detail” (the
+ * person asked for all of it) or one with quick replies (its question, usually last, would fold away from its
+ * buttons). Whether it is long enough is the text's to say (`foldLead`); words that end with a question never fold
+ * either (`replyFoldLead`).
  */
 export function mayFoldMessage(
-  message: Pick<Message, 'authorId' | 'detail' | 'deletedAt' | 'jobResult'>,
+  message: Pick<Message, 'authorId' | 'detail' | 'deletedAt' | 'jobResult'> &
+    Partial<Pick<Message, 'suggestions'>>,
   author: { kind: 'person' | 'agent' | 'system' } | undefined,
   viewerId: string | null | undefined,
 ): boolean {
   if (author?.kind !== 'agent' || message.authorId === viewerId) return false;
+  if (message.suggestions?.length) return false;
   return !message.detail && !message.deletedAt && !message.jobResult;
 }
 

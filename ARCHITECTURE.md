@@ -493,7 +493,8 @@ uses readable ids (`prn_dusty`, `prn_mara`, `cnv_pr482`). URLs use handles and s
 - **Message** — light Markdown parsed by core's `parseMessage()`, with mentions, an optional card (`plan`, `run`,
   `approval`, `answer`, `digest`…), quick replies, “More detail” (its answer marked `detail`), attachments, reactions, threads
   (`threadRootId`), edits, deletes and pins. In chat an agent's long reply shows its lead and “Show more”, which opens
-  it in place, and a chart or mockup it came with always shows (core `foldLead`;
+  it in place; a reply that asks or offers quick replies, and a chart or mockup it came with, always show (core
+  `mayFoldMessage`, `foldLead`, client `replyFoldLead`;
   [reply-fold.md](docs/decisions/reply-fold.md)). An HTML page (a fenced block, a raw page, an `.html` attachment) or a
   Mermaid diagram shows live in a sandboxed frame: an opaque origin under `PAGE_POLICY` (inline scripts and styles, bundled scripts and embedded assets;
   remote resource requests blocked), the app's theme as the page's first style (`withPageStyle`, `pageThemeCss`),
