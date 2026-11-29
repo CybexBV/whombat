@@ -83,22 +83,28 @@ function sentLine(ref: HomeRef, line: InboxLine | undefined): { thing: string; n
   };
 }
 
-/** Ignore or Undo on that line; Undo of a line nobody quieted is nothing to take back. */
+/**
+ * Ignore or Undo on that line; Undo of a line nobody quieted is nothing to take back. True when it changed something.
+ */
 async function quietLine(
   ctx: HomeCtx,
   line: { thing: string; notice: NoticeRef },
   how: 'ignore' | 'undo',
-): Promise<void> {
+): Promise<boolean> {
   const viewer = await viewerOf(ctx);
-  await quietThingNotice(
+  return quietThingNotice(
     ctx.services,
     viewer,
     line.thing,
     { notice: line.notice, how },
     ctx.access.burrow.timeZone,
-  ).catch((err) => {
-    if (!(how === 'undo' && err instanceof ApiError && err.code === 'not_found')) throw err;
-  });
+  ).then(
+    () => true,
+    (err) => {
+      if (how === 'undo' && err instanceof ApiError && err.code === 'not_found') return false;
+      throw err;
+    },
+  );
 }
 
 export const oneWhombatRoutes: RouteDef[] = [
@@ -199,10 +205,13 @@ export const oneWhombatRoutes: RouteDef[] = [
       await commitAs(ctx, acknowledgeWatch, { ref, acknowledged: false });
       return { ref, state: acknowledged ? ('acknowledged' as const) : ('open' as const) };
     }
-    // Watch's Bring it back also takes back the shared Ignore or snooze of the line behind it.
+    // Watch's Bring it back also takes back the shared Ignore or snooze of the line behind it. When the app named that
+    // line and it was settled, that is all: the person's own Remind me tomorrow on the connection holds another line
+    // of it in Later, which stays there.
     if (!acknowledged) {
       const line = await sharedLine(ctx, ref, ctx.body.line, 'undo');
-      if (line) await quietLine(ctx, line, 'undo');
+      const undone = line ? await quietLine(ctx, line, 'undo') : false;
+      if (undone && ctx.body.line) return { ref, state: 'open' as const };
     }
     return commitAs(ctx, acknowledgeWatch, { ref, acknowledged });
   }),

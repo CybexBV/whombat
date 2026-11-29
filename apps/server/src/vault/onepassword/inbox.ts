@@ -233,7 +233,24 @@ export async function onePasswordNeedsYou(ctx: SourceCtx): Promise<NeedsYouItem[
   const items = onePasswordItems(row, state, row.timeZone || 'UTC');
   if (!items.length) return [];
   const book = ctx.reads ? await ctx.reads.quiet() : await quietBook(ctx.db, [ctx.burrowId]);
-  const quiet = book.of(thingId('connection', row.id));
+  const shared = book.of(thingId('connection', row.id));
+  // A settled set of removals stays settled only for that set: a new one (another token) is a new question, as the
+  // next check of the connection's lines would find, so the Inbox doesn't wait for that check.
+  const episode = state.outcome === 'paused' ? state.removals?.token : undefined;
+  const quiet = {
+    ...shared,
+    quiets: shared.quiets.filter(
+      (q) =>
+        !(
+          q.checkId === PART_LINES.removals.check &&
+          q.subject === '' &&
+          q.state === 'ignored' &&
+          q.episode != null &&
+          episode != null &&
+          q.episode !== episode
+        ),
+    ),
+  };
   return items.flatMap((i): NeedsYouItem[] => {
     if (!i.watch) return [i];
     const { check } = i.watch;

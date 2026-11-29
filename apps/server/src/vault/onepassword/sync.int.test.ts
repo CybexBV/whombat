@@ -565,6 +565,45 @@ describe('the guard', () => {
     }
   });
 
+  it('a new set of removals asks again, though the person settled the last set', async () => {
+    const thing = `connection:${connectionId}`;
+    const ref = { kind: 'connection', id: connectionId };
+    const guardLine = { thing, check: 'onepassword.paused' };
+    const card = async () =>
+      (
+        await onePasswordNeedsYou({
+          db: t.services.db,
+          burrowId: BURROW,
+          personId: IDS.mara,
+          now: new Date(),
+          services: t.services,
+        })
+      ).find((i) => i.id === `onepassword:${connectionId}:removals`);
+    const [before] = await t.services.db
+      .select({ removals: vaultOnePasswordState.removals })
+      .from(vaultOnePasswordState)
+      .where(eq(vaultOnePasswordState.connectionId, connectionId));
+    const removals = before?.removals;
+    if (!removals) throw new Error('no removals held');
+    const settled = await w.call(api.needsYou.ignore, {}, { ref, ignored: true, line: guardLine });
+    expect(settled.status, settled.raw).toBe(200);
+    expect((await card())?.state).toBe('acknowledged');
+    try {
+      // Another set held since (a pass gives it its own token), before the connection's lines are checked again.
+      await t.services.db
+        .update(vaultOnePasswordState)
+        .set({ removals: { ...removals, token: `${removals.token}-next` } })
+        .where(eq(vaultOnePasswordState.connectionId, connectionId));
+      expect((await card())?.state).toBeUndefined();
+    } finally {
+      await t.services.db
+        .update(vaultOnePasswordState)
+        .set({ removals })
+        .where(eq(vaultOnePasswordState.connectionId, connectionId));
+      await w.call(api.needsYou.ignore, {}, { ref, ignored: false, line: guardLine });
+    }
+  });
+
   it('refuses an answer to a set the person didn’t see', async () => {
     const res = await w.call(
       api.connections.onePasswordRemovals,

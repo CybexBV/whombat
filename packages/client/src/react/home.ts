@@ -122,15 +122,22 @@ export function useSetRunsOn(burrow: string) {
 
 /**
  * Snooze an Inbox item (“Remind me tomorrow”): it moves to Later at once (and leaves an older Whombat's
- * Needs you), back on a refusal.
+ * Needs you), back on a refusal. `id`: the row pressed, so a row sharing its ref stays where it is.
  */
 export function useSnoozeNeedsYou(burrow: string) {
   const { client } = useWhombat();
   const qc = useQueryClient();
-  return useMutation<CommitResult<unknown>, Error, { ref: HomeRef; until: string }, { snapshot: Snapshot }>({
-    onMutate: ({ ref, until }) => {
+  return useMutation<
+    CommitResult<unknown>,
+    Error,
+    { ref: HomeRef; until: string; id?: string },
+    { snapshot: Snapshot }
+  >({
+    onMutate: ({ ref, until, id }) => {
       const snapshot = takeSnapshot(qc, 'home.overview');
-      patchEndpoint<HomeOverview>(qc, 'home.overview', (d) => withNeedsYouListItem(d, ref, 'snoozed', until));
+      patchEndpoint<HomeOverview>(qc, 'home.overview', (d) =>
+        withNeedsYouListItem(d, ref, 'snoozed', { snoozedUntil: until, id }),
+      );
       return { snapshot };
     },
     mutationFn: ({ ref, until }) =>
@@ -159,13 +166,13 @@ export function useIgnoreNeedsYou(burrow: string) {
   return useMutation<
     CommitResult<unknown>,
     Error,
-    { ref: HomeRef; ignored: boolean; line?: InboxLine },
+    { ref: HomeRef; ignored: boolean; line?: InboxLine; id?: string },
     { snapshot: Snapshot | null }
   >({
-    onMutate: ({ ref, ignored }) => {
+    onMutate: ({ ref, ignored, id }) => {
       if (!ignored) return { snapshot: null };
       const snapshot = takeSnapshot(qc, 'home.overview');
-      patchEndpoint<HomeOverview>(qc, 'home.overview', (d) => withNeedsYouListItem(d, ref, 'quiet'));
+      patchEndpoint<HomeOverview>(qc, 'home.overview', (d) => withNeedsYouListItem(d, ref, 'quiet', { id }));
       return { snapshot };
     },
     mutationFn: ({ ref, ignored, line }) =>
@@ -200,13 +207,13 @@ export function useStopWatchingNeedsYou(burrow: string) {
   return useMutation<
     CommitResult<unknown>,
     Error,
-    { ref: HomeRef; watch: NeedsYouWatch; watched: boolean },
+    { ref: HomeRef; watch: NeedsYouWatch; watched: boolean; id?: string },
     { snapshot: Snapshot | null }
   >({
-    onMutate: ({ ref, watched }) => {
+    onMutate: ({ ref, watched, id }) => {
       if (watched) return { snapshot: null };
       const snapshot = takeSnapshot(qc, 'home.overview');
-      patchEndpoint<HomeOverview>(qc, 'home.overview', (d) => withNeedsYouListItem(d, ref, 'gone'));
+      patchEndpoint<HomeOverview>(qc, 'home.overview', (d) => withNeedsYouListItem(d, ref, 'gone', { id }));
       return { snapshot };
     },
     mutationFn: ({ watch, watched }) =>
@@ -437,15 +444,17 @@ export function useDiscussNeedsYou(burrow: string) {
 /**
  * A quick reply from the Inbox (Whombat inbox.md): the answer posted as the person where the question was asked (its
  * thread, or a task chat itself), the same `messages.send` a tap on it in Chat makes, so the assistant goes on there.
- * The row leaves at once; a refusal puts it back.
+ * `question` names the question it answers: the Whombat refuses when a newer one took its place or someone answered
+ * it, and the Inbox is read again. The row leaves at once; a refusal puts it back. The answer shows in Chat at once,
+ * and its thread stops waiting there.
  */
 export function useAnswerFromInbox(burrow: string) {
   const { client } = useWhombat();
   const qc = useQueryClient();
   return useMutation<
-    CommitResult<unknown>,
+    CommitResult<{ message: Message }>,
     Error,
-    { ref: HomeRef; conversationId: string; threadRootId?: string; text: string },
+    { ref: HomeRef; conversationId: string; threadRootId?: string; text: string; question?: string },
     { snapshot: Snapshot | null }
   >({
     onMutate: ({ ref }) => {
@@ -453,22 +462,33 @@ export function useAnswerFromInbox(burrow: string) {
       patchEndpoint<HomeOverview>(qc, 'home.overview', (d) => withNeedsYouListItem(d, ref, 'gone'));
       return { snapshot };
     },
-    mutationFn: ({ conversationId, threadRootId, text }) => {
+    mutationFn: ({ conversationId, threadRootId, text, question }) => {
       const clientId = newClientId();
       return client.messages.send({
         params: { burrow, conversationId: conversationId as never },
-        body: { text, ...(threadRootId ? { threadRootId: threadRootId as never } : {}), clientId },
+        body: {
+          text,
+          ...(threadRootId ? { threadRootId: threadRootId as never } : {}),
+          clientId,
+          ...(question ? { question: question as never } : {}),
+        },
         requestId: sendRequestId(clientId),
       });
     },
     onSuccess: (result, _v, ctx) => {
-      if (result.status !== 'ok' && ctx?.snapshot) restoreSnapshot(qc, ctx.snapshot);
+      if (result.status === 'ok') upsertMessageEverywhere(qc, result.data.message);
+      else if (ctx?.snapshot) restoreSnapshot(qc, ctx.snapshot);
     },
     onError: (_e, _v, ctx) => {
       if (ctx?.snapshot) restoreSnapshot(qc, ctx.snapshot);
     },
-    onSettled: (_r, _e, { conversationId }) => {
+    onSettled: (_r, _e, { conversationId, threadRootId }) => {
       void qc.invalidateQueries({ queryKey: queryKeys.scope('messages.list', { conversationId }) });
+      if (threadRootId)
+        void qc.invalidateQueries({
+          queryKey: queryKeys.scope('messages.thread', { messageId: threadRootId }),
+        });
+      void qc.invalidateQueries({ queryKey: queryKeys.scope('chats.threads') });
       void qc.invalidateQueries({ queryKey: queryKeys.scope('home.overview') });
     },
   });

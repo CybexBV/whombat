@@ -225,6 +225,11 @@ export const NeedsYouItem = z.object({
   fixable: z.literal(true).optional(),
   /** The check behind a line, for *Stop watching this* (`NeedsYouWatch`). */
   watch: NeedsYouWatch.optional(),
+  /**
+   * The exact line Settle and *Bring it back* name when there is nothing to stop watching (a sign-in): `InboxLine`.
+   * Absent: the line is `watch`'s, or there is none. An older app ignores it.
+   */
+  line: InboxLine.optional(),
   /** Looks ahead finding details (sources, one-tap action, feedback target) when `kind` is `ahead`. */
   ahead: AheadInboxMeta.optional(),
   /** A question's quick replies, answered from the row (`NeedsYouReplies`). An older app ignores them. */
@@ -801,6 +806,8 @@ export const WatchItem = z.object({
   fixable: z.literal(true).optional(),
   /** The check behind it, for *Stop watching this* (`NeedsYouWatch`). */
   watch: NeedsYouWatch.optional(),
+  /** The exact line Settle names when there is nothing to stop watching (a sign-in), as `NeedsYouItem.line`. */
+  line: InboxLine.optional(),
 });
 export type WatchItem = z.infer<typeof WatchItem>;
 

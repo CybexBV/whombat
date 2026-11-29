@@ -24,6 +24,7 @@ import { postMessage, publishUnread, unreadKey, wouldWakeAgent } from '../domain
 import { dropSvgCopies } from '../domain/svg-copies';
 import { attachScheduleCard, joinRepeatedPost, postingTurn, waitingScheduleCard } from '../domain/turn-post';
 import { claimAttachments, linkAttachments, svgFileTexts } from '../files/commands';
+import { assertQuestionWaits } from '../home/question-answer';
 import { badRequest, forbidden, notFound } from '../lib/errors';
 import { loadConversationRow, unreadCounts } from '../read/conversations';
 import { aggregateReactions, loadMessageRow, loadMessages, type MessageRow } from '../read/messages';
@@ -55,10 +56,18 @@ export const sendMessage = defineCommand({
      * provider (hermes-native.md HN-06, HN-L02).
      */
     runtime: ChatRuntime.optional(),
+    /** People only: the assistant's question this answers from the Inbox; posted only while it still waits. */
+    question: MessageId.optional(),
   }),
   async apply(tx, ctx, input) {
     const conversation = await loadConversationRow(tx, input.conversationId);
     if (!conversation || conversation.burrowId !== ctx.burrow.id) throw notFound('Conversation');
+    if (input.question && ctx.actor.kind === 'person')
+      await assertQuestionWaits(ctx, conversation, {
+        questionId: input.question,
+        threadRootId: input.threadRootId ?? null,
+        clientId: input.clientId ?? null,
+      });
     const attachmentIds = [...new Set(input.attachmentIds ?? [])];
     if (attachmentIds.length && input.clientId) {
       // A retry of a send that went through: its files are on that message already.

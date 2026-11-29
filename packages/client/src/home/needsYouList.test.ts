@@ -8,6 +8,7 @@ import {
   askText,
   inboxGroupOf,
   needsYouApprovalCard,
+  needsYouButtons,
   needsYouLine,
   needsYouListIntent,
   needsYouListView,
@@ -465,7 +466,9 @@ describe('withNeedsYouListItem', () => {
     const quieted = withNeedsYouListItem(overview, unlooked.ref, 'quiet');
     expect(quieted.needsYouList?.find((i) => i.id === unlooked.id)?.group).toBe('quiet');
     expect(quieted.summary.needsYou).toBe(3);
-    const snoozed = withNeedsYouListItem(overview, unlooked.ref, 'snoozed', '2026-10-31T08:00:00.000Z');
+    const snoozed = withNeedsYouListItem(overview, unlooked.ref, 'snoozed', {
+      snoozedUntil: '2026-10-31T08:00:00.000Z',
+    });
     const later = snoozed.needsYouList?.find((i) => i.id === unlooked.id);
     expect(later && inboxGroupOf(later)).toBe('later');
     const settledNow = quieted.needsYouList?.find((i) => i.id === unlooked.id);
@@ -474,6 +477,37 @@ describe('withNeedsYouListItem', () => {
     expect(decided.needsYouList?.some((i) => i.id === approval.id)).toBe(false);
     expect(decided.needsYou).toEqual([]);
     expect(decided.summary.needsYou).toBe(3);
+  });
+
+  it('moves only the row pressed when a settled line of the same connection shares its ref', () => {
+    const ref = { kind: 'connection', id: 'con_ha' } as const;
+    const active = base({
+      id: 'connection:con_ha',
+      kind: 'connection',
+      ref,
+      nature: 'problem',
+      group: 'you',
+    });
+    const later = base({
+      id: 'connection:con_ha:ha.repair:knx',
+      kind: 'connection',
+      ref,
+      nature: 'problem',
+      group: 'quiet',
+      state: 'snoozed',
+      snoozedUntil: '2026-10-31T08:00:00.000Z',
+    });
+    const overview = {
+      needsYou: [],
+      needsYouList: [active, later],
+      summary: { needsYou: 1, working: 0, problems: 0 },
+    };
+    const settled = withNeedsYouListItem(overview, ref, 'quiet', { id: active.id });
+    expect(settled.needsYouList?.map((i) => [i.id, i.state])).toEqual([
+      [active.id, 'acknowledged'],
+      [later.id, 'snoozed'],
+    ]);
+    expect(settled.summary.needsYou).toBe(0);
   });
 });
 
@@ -583,6 +617,7 @@ describe('Looks ahead findings in Inbox (looks-ahead.md)', () => {
 describe('Questions with quick replies (inbox.md)', () => {
   const asked = base({
     id: 'question:msg_q',
+    ref: { kind: 'question', id: 'msg_q' },
     kind: 'question',
     severity: 'info',
     title: 'Shall I restart it tonight?',
@@ -611,7 +646,7 @@ describe('Questions with quick replies (inbox.md)', () => {
     ]);
   });
 
-  it('posts the tapped answer in the question’s own thread, with that thread to open', () => {
+  it('posts the tapped answer in the question’s own thread, naming the question, with that thread to open', () => {
     const row = view([asked]).groups[0]?.rows[0];
     const yes = row?.buttons.find((b) => b.kind === 'reply');
     expect(yes && needsYouListIntent(asked, yes, NOW, TZ)).toEqual({
@@ -620,6 +655,7 @@ describe('Questions with quick replies (inbox.md)', () => {
       threadRootId: 'msg_root',
       text: 'Yes, tonight',
       href: '/chat/con_main?thread=msg_root',
+      question: 'msg_q',
     });
   });
 
@@ -635,6 +671,7 @@ describe('Questions with quick replies (inbox.md)', () => {
       conversationId: 'con_task',
       text: 'Yes, tonight',
       href: '/chats/con_task',
+      question: 'msg_q',
     });
   });
 
@@ -711,6 +748,24 @@ describe('Settle and Bring it back name the exact line', () => {
     });
     expect(needsYouListIntent(line, back, NOW, TZ)).toEqual({ type: 'back', ref: line.ref, line: expected });
     expect(needsYouLine(backup)).toBeUndefined();
+  });
+
+  it('names a sign-in by its own line, with nothing to stop watching', () => {
+    const signIn = base({
+      id: 'connection:con_ha',
+      kind: 'connection',
+      nature: 'you',
+      group: 'you',
+      line: { thing: 'connection:con_ha', check: 'conn.signin' },
+    });
+    const settle = { id: 'settle', kind: 'settle', label: 'Settle', look: 'secondary' } as const;
+    expect(needsYouListIntent(signIn, settle, NOW, TZ)).toEqual({
+      type: 'settle',
+      ref: signIn.ref,
+      line: { thing: 'connection:con_ha', check: 'conn.signin' },
+    });
+    const buttons = needsYouButtons(signIn, 'settled', { name: 'Neo' }, null);
+    expect(buttons.map((b) => b.kind)).not.toContain('stop');
   });
 
   it('tells that a settled 1Password card comes back if it happens again, as a connection’s line does', () => {

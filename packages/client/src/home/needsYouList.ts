@@ -727,9 +727,17 @@ export type NeedsYouListIntent =
   | { type: 'aheadPromote'; checkId: string; text?: string }
   /**
    * A quick reply: `text` posted as the person where the question was asked (`messages.send`: its thread in a threaded
-   * room, the chat itself in a task chat), then that place.
+   * room, the chat itself in a task chat), then that place. `question`: the question it answers, which the Whombat
+   * checks still waits.
    */
-  | { type: 'reply'; conversationId: string; threadRootId?: string; text: string; href: string | null }
+  | {
+      type: 'reply';
+      conversationId: string;
+      threadRootId?: string;
+      text: string;
+      href: string | null;
+      question?: string;
+    }
   | {
       type: 'aheadFeedback';
       checkId: string;
@@ -763,10 +771,11 @@ export function askFixText(
 }
 
 /**
- * The exact line an item showed, which Settle quiets and Undo or Bring it back takes back (`InboxLine`): the check behind
- * it (`watch`). Absent for anything that isn't such a line.
+ * The exact line an item showed, which Settle quiets and Undo or Bring it back takes back (`InboxLine`): the one it names
+ * (`line`, a sign-in), else the check behind it (`watch`). Absent for anything that isn't such a line.
  */
-export function needsYouLine(item: Pick<NeedsYouItem, 'watch'>): InboxLine | undefined {
+export function needsYouLine(item: Pick<NeedsYouItem, 'watch' | 'line'>): InboxLine | undefined {
+  if (item.line) return item.line;
   const w = item.watch;
   if (!w) return undefined;
   return { thing: w.thing, check: w.check, ...(w.subject ? { subject: w.subject.id } : {}) };
@@ -775,7 +784,17 @@ export function needsYouLine(item: Pick<NeedsYouItem, 'watch'>): InboxLine | und
 export function needsYouListIntent(
   item: Pick<
     NeedsYouItem,
-    'ref' | 'title' | 'body' | 'subject' | 'href' | 'research' | 'watch' | 'ahead' | 'replies' | 'actions'
+    | 'ref'
+    | 'title'
+    | 'body'
+    | 'subject'
+    | 'href'
+    | 'research'
+    | 'watch'
+    | 'line'
+    | 'ahead'
+    | 'replies'
+    | 'actions'
   >,
   button: Pick<NeedsYouButton, 'kind' | 'action' | 'reply'>,
   now: Date | number,
@@ -843,6 +862,7 @@ export function needsYouListIntent(
         ...(threadRootId ? { threadRootId } : {}),
         text: button.reply,
         href,
+        ...(item.ref.kind === 'question' ? { question: item.ref.id } : {}),
       };
     }
     case 'settle': {
@@ -870,15 +890,16 @@ export function needsYouSettledText(ref: Pick<HomeRef, 'kind'>, locale?: string 
 
 /**
  * The list the moment an item is settled, snoozed or decided (the server's answer then takes over): a decision takes
- * it out, Settle moves it to Settled and Remind me tomorrow to Later. The count follows.
+ * it out, Settle moves it to Settled and Remind me tomorrow to Later. The count follows. `id`: the row pressed, so only
+ * that one moves; a connection's settled lines share its ref with its active row.
  */
 export function withNeedsYouListItem<T extends Pick<HomeOverview, 'needsYou' | 'needsYouList' | 'summary'>>(
   overview: T,
   ref: HomeRef,
   change: 'gone' | 'quiet' | 'snoozed',
-  snoozedUntil?: string,
+  { snoozedUntil, id }: { snoozedUntil?: string; id?: string } = {},
 ): T {
-  const same = (i: NeedsYouItem) => i.ref.kind === ref.kind && i.ref.id === ref.id;
+  const same = (i: NeedsYouItem) => (id ? i.id === id : i.ref.kind === ref.kind && i.ref.id === ref.id);
   const list = overview.needsYouList;
   const needsYou = overview.needsYou.filter((i) => !same(i));
   if (!list) {

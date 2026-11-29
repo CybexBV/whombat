@@ -237,6 +237,8 @@ function connectionNeed(label: string, name: string) {
     body: `${name} can’t use it until then.`,
     at: new Date(now.getTime() - (i + 1) * 60_000).toISOString(),
     subject: { kind: 'connection', id, name: label },
+    // The line Settle and Bring it back name: its sign-in.
+    line: { thing: thingId('connection', id), check: 'conn.signin' },
     actions: [
       {
         id: 'reconnect',
@@ -381,6 +383,7 @@ function expectedWatch(person: string) {
         at: item.at,
         state: 'open',
         href: thingHref('connection', item.ref.id),
+        line: item.line,
       };
     }),
   ];

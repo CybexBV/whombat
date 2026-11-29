@@ -75,6 +75,7 @@ export function watchNeedsYou(item: WatchItem, names: ReadonlyMap<string, string
     ...(item.snoozedUntil ? { snoozedUntil: item.snoozedUntil } : {}),
     ...(item.fixable ? { fixable: true as const } : {}),
     ...(item.watch ? { watch: item.watch } : {}),
+    ...(item.line ? { line: item.line } : {}),
   };
 }
 
@@ -117,6 +118,7 @@ export function needsYouListAll(input: NeedsYouListInput): NeedsYouItem[] {
       ...(!item.snoozedUntil && seen.snoozedUntil ? { snoozedUntil: seen.snoozedUntil } : {}),
       ...(seen.fixable ? { fixable: true as const } : {}),
       ...(!item.watch && seen.watch ? { watch: seen.watch } : {}),
+      ...(!item.line && seen.line ? { line: seen.line } : {}),
     };
   });
   const items = [...own, ...[...watch.values()].map((w) => watchNeedsYou(w, input.names))];

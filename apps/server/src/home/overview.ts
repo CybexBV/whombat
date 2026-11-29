@@ -20,6 +20,7 @@ import {
   DONE_RECENTLY_MAX,
   type HomeOverview,
   type HomeRef,
+  type InboxLine,
   isAgentConnection,
   isGatewayConnection,
   type LookResearch,
@@ -280,12 +281,16 @@ function approvalActions(later: Date | null, locale?: string): NeedsYouItem['act
  */
 const QUESTIONS_MAX = NEEDS_YOU_LIST_MAX;
 
+/** How long an unanswered question stays in the Inbox at all: a month, the last three weeks of it in Later. */
+const QUESTION_LEAVES_AFTER_MS = 30 * 24 * 3600_000;
+
 /**
  * The assistant's questions in the viewer's chats they haven't answered yet, one per thread (Whombat inbox.md): in a
  * task chat a later message of theirs answers; in a threaded room (Chat, Feedback) a later message of theirs in that
  * thread, and a thread the person settled holds none. A newer question in the same thread (or task chat) takes the
  * older one's place. Its title is the question itself (`questionTitle`), its quick replies answer it from the row where
- * it was asked, and Answer opens the thread. One left unanswered for a week waits in Later, where it doesn't count.
+ * it was asked, and Answer opens the thread. One left unanswered for a week waits in Later, where it doesn't count, and
+ * after a month it leaves the Inbox.
  */
 async function questionItems(
   ctx: SourceCtx,
@@ -299,6 +304,7 @@ async function questionItems(
   const later = sql`r.conversation_id = ${messages.conversationId} and r.author_id = ${viewer.id}
     and r.ord > ${messages.ord} and r.deleted_at is null`;
   const weekAgo = new Date(ctx.now.getTime() - QUESTION_LATER_AFTER_MS).toISOString();
+  const monthAgo = new Date(ctx.now.getTime() - QUESTION_LEAVES_AFTER_MS);
   // The newest unanswered question of each thread (`place`), picked in the database so a busy thread never hides
   // another; then what the person marked and what waited a week last.
   const questionsIn = (chatIds: string[], unanswered: SQL, place: SQL) => {
@@ -322,10 +328,11 @@ async function questionItems(
           eq(messages.outsidersRun, false),
           isNull(messages.provenance),
           isNull(messages.deletedAt),
+          gte(messages.createdAt, monthAgo),
           unanswered,
         ),
       )
-      .orderBy(place, desc(messages.createdAt))
+      .orderBy(place, desc(messages.createdAt), desc(messages.ord))
       .as('q');
     return ctx.db
       .select()
@@ -460,6 +467,7 @@ async function connectionItems(reads: HomeReads, now: Date, locale?: string): Pr
       : tServer(locale, 'home.connection.assistantUntil', { assistant }),
     at: (r.checkedAt ?? r.updatedAt).toISOString(),
     subject: { kind: 'connection', id: r.id, name: clip(r.label, 120) },
+    line: signInLine(r.id),
     actions: [
       {
         id: 'reconnect',
@@ -470,6 +478,14 @@ async function connectionItems(reads: HomeReads, now: Date, locale?: string): Pr
       },
     ],
   }));
+}
+
+/**
+ * A connection's sign-in as the line Settle and Bring it back name, so an app that drew it never settles another line
+ * the connection has by then. Nothing to stop watching: it goes as `line`, never `watch`.
+ */
+function signInLine(connectionId: string): InboxLine {
+  return { thing: thingId('connection', connectionId), check: 'conn.signin' };
 }
 
 /**
@@ -828,7 +844,8 @@ export function homeReads(
   const agentRow = () =>
     (agent ??= known.agent ? Promise.resolve(known.agent) : loadAgentRow(db, person.burrowId));
   const quietRows = () => (quiet ??= quietBook(db, [person.burrowId]));
-  const shared = sourceReads(person, quietRows);
+  const markRows = () => (marks ??= marksOf(db, person, now));
+  const shared = sourceReads(person, quietRows, markRows);
   const ctx: SourceCtx = {
     db,
     burrowId: viewer.burrow.id,
@@ -843,7 +860,7 @@ export function homeReads(
     /** The reads a part outside Home shares (the desk's fleet). */
     shared,
     connections: () => (connections ??= visibleConnections(db, person)),
-    marks: () => (marks ??= marksOf(db, person, now)),
+    marks: markRows,
     /** The burrow's one agent (one-agent.md OA-01): its chats with the viewer and the name Whombat's words use. */
     agent: agentRow,
     assistantName: () => agentRow().then((row) => row?.name ?? null),
@@ -1170,8 +1187,12 @@ async function watchListOf(
       state: 'open',
       href: thingHref('connection', r.id),
       // Stop watching this (on-purpose.md), and the exact line Settle quiets: the line behind it, as `things.setWatch`
-      // and `things.quiet` take it; signing in again isn't one.
-      ...(r.status !== 'needs_reauth' && v?.worst?.check ? { watch: lineWatch(r.id, v.worst) } : {}),
+      // and `things.quiet` take it; signing in again is no line to stop watching, only one to settle.
+      ...(r.status === 'needs_reauth'
+        ? { line: signInLine(r.id) }
+        : v?.worst?.check
+          ? { watch: lineWatch(r.id, v.worst) }
+          : {}),
     });
   }
   for (const run of failedRuns)
@@ -1254,8 +1275,8 @@ function settledConnectionItem(
       ? { state: 'snoozed' as const, snoozedUntil: settled.until.toISOString() }
       : { state: 'acknowledged' as const }),
     href: thingHref('connection', r.id),
-    // Signing in again is no line to stop watching; its Bring it back finds the sign-in by itself.
-    ...(line.check && !signin ? { watch: lineWatch(r.id, line) } : {}),
+    // Signing in again is no line to stop watching; Bring it back still names it.
+    ...(signin ? { line: signInLine(r.id) } : line.check ? { watch: lineWatch(r.id, line) } : {}),
   };
 }
 

@@ -5,21 +5,41 @@
  * already have a Chat thread, stay in Chat and never appear here.
  */
 import { AHEAD_SOURCES_MAX, type NeedsYouItem } from '@whombat/core';
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
-import { aheadChecks, aheadMatters, messages } from '../db/schema/index';
+import { and, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
+import { aheadChecks, aheadMatters, messages, needsYouSnoozes } from '../db/schema/index';
+import { NEEDS_YOU_LIST_MAX } from '../home/needs-you-list';
 import { registerNeedsYouSource, type SourceCtx } from '../home/registry';
 import { iso } from '../lib/time';
 import { loadPrincipalRow } from '../read/principals';
 import { findingTitle } from './commands';
 
-const INBOX_LIMIT = 40;
 const clip = (text: string, max: number) =>
   text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+
+/** The findings the person put off or settled: Home's one read of their marks, else a read of their own. */
+async function markedFindings(ctx: SourceCtx): Promise<string[]> {
+  if (ctx.reads) {
+    const marks = await ctx.reads.marks();
+    return [...marks.keys()].flatMap((key) => (key.startsWith('ahead:') ? [key.slice('ahead:'.length)] : []));
+  }
+  const rows = await ctx.db
+    .select({ id: needsYouSnoozes.refId })
+    .from(needsYouSnoozes)
+    .where(
+      and(
+        eq(needsYouSnoozes.personId, ctx.personId),
+        eq(needsYouSnoozes.refKind, 'ahead'),
+        or(isNull(needsYouSnoozes.until), gt(needsYouSnoozes.until, ctx.now)),
+      ),
+    );
+  return rows.map((r) => r.id);
+}
 
 /** Reads open unpromoted Looks ahead findings for the person's Inbox. */
 export async function looksAheadNeedsYou(ctx: SourceCtx): Promise<NeedsYouItem[]> {
   const person = ctx.reads?.person ?? (await loadPrincipalRow(ctx.db, ctx.personId));
   if (person?.kind !== 'person') return [];
+  const marked = await markedFindings(ctx);
   const rows = await ctx.db
     .select({
       id: aheadChecks.id,
@@ -47,8 +67,14 @@ export async function looksAheadNeedsYou(ctx: SourceCtx): Promise<NeedsYouItem[]
         sql`not exists (select 1 from ${messages} m where m.id = ${aheadChecks.threadRootId})`,
       ),
     )
-    .orderBy(desc(aheadChecks.reportedAt), desc(aheadChecks.startedAt))
-    .limit(INBOX_LIMIT);
+    // What the person put off or settled comes last, so the cut only ever takes from those, as the Inbox's other
+    // sources do.
+    .orderBy(
+      ...(marked.length ? [inArray(aheadChecks.id, marked)] : []),
+      desc(aheadChecks.reportedAt),
+      desc(aheadChecks.startedAt),
+    )
+    .limit(NEEDS_YOU_LIST_MAX);
 
   if (!rows.length) return [];
 
