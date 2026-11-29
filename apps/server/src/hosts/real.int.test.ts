@@ -2,7 +2,8 @@
  * One smoke test against the real hosts service (one-whombat-servers.md ONE-DH20): `whombat-hosts serve --headless`
  * on a unix socket with a fresh service token, three simulated servers from `rackoon-sim` enrolled through it, and
  * Whombat's routes, mapping and event stream on top. Skipped unless `WHOMBAT_HOSTS_BIN` and `WHOMBAT_HOSTS_SIM` name the
- * built binaries (`go build -o … ./cmd/whombat-hosts ./cmd/rackoon-sim` in whombat-hosts).
+ * built binaries (`go build -o … ./cmd/whombat-hosts ./cmd/rackoon-sim` in `hosts/`; public CI's `hosts-real` job does
+ * that).
  */
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
