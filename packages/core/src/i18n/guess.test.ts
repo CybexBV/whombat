@@ -49,14 +49,29 @@ describe('the language a message is in', () => {
     ['Is Plex running?', 'en'],
     ['Is Proxmox down?', 'en'],
     ['What’s wrong with pve-02?', 'en'],
+    ['Is it done?', 'en'],
+    ['Is it fixed?', 'en'],
+    ['Is it ok?', 'en'],
+    ['Any news?', 'en'],
+    ['Is de NAS online?', 'nl'],
+    ['Staat er iets?', 'nl'],
+    ['Is dat ok?', 'nl'],
   ] as const)('reads a short technical question: %s', (text, language) =>
     expect(messageLanguage(text)).toBe(language),
   );
 
-  it.each(['Call Dan', 'Run de-dupe now', 'Change it', 'Restart nginx', 'Why?', 'Waarom?'])(
-    'can’t tell from one word that might be either: %s',
-    (text) => expect(messageLanguage(text)).toBeNull(),
-  );
+  it.each([
+    'Call Dan',
+    'Run de-dupe now',
+    'Change it',
+    'Mark done',
+    'Restart nginx',
+    'Why?',
+    'Waarom?',
+    'Afspraak do 14:00',
+    'Is de NAS fixed?',
+    'Is het done?',
+  ])('can’t tell from one word that might be either: %s', (text) => expect(messageLanguage(text)).toBeNull());
 
   it.each(['Is web-03 ok?', 'Proxmox?', 'Status pve-02', 'Is de server down?', 'Back-up?', 'Update Plex'])(
     'can’t tell from a short question in words both use: %s',

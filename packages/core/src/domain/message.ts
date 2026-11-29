@@ -336,6 +336,11 @@ export const Message = z.object({
    * whole, never folded under “Show more” (Whombat reply-fold.md). Absent on every other message.
    */
   detail: z.boolean().optional(),
+  /**
+   * The agent's message asks the person something and waits for the answer (Whombat dusty-replies.md): clients never
+   * fold it under “Show more”, so the question shows. Absent on every other message.
+   */
+  asks: z.boolean().optional(),
 });
 export type Message = z.infer<typeof Message>;
 
@@ -450,18 +455,17 @@ export function canAskForMore(
 /**
  * Whether a message's text may fold under “Show more” for this viewer (Whombat reply-fold.md): an agent's message, not
  * the viewer's own, not a deleted one, a job's result (laid out as its report), an answer to “More detail” (the
- * person asked for all of it) or one with quick replies (its question, usually last, would fold away from its
- * buttons). Whether it is long enough is the text's to say (`foldLead`); words that end with a question never fold
+ * person asked for all of it), one with quick replies (its question, usually last, would fold away from its
+ * buttons) or one that asks the person something (`asks`), wherever its question stands. Whether it is long enough is the text's to say (`foldLead`); words that end with a question never fold
  * either (`replyFoldLead`).
  */
 export function mayFoldMessage(
-  message: Pick<Message, 'authorId' | 'detail' | 'deletedAt' | 'jobResult'> &
-    Partial<Pick<Message, 'suggestions'>>,
+  message: Pick<Message, 'authorId' | 'detail' | 'deletedAt' | 'jobResult' | 'suggestions' | 'asks'>,
   author: { kind: 'person' | 'agent' | 'system' } | undefined,
   viewerId: string | null | undefined,
 ): boolean {
   if (author?.kind !== 'agent' || message.authorId === viewerId) return false;
-  if (message.suggestions?.length) return false;
+  if (message.suggestions.length || message.asks) return false;
   return !message.detail && !message.deletedAt && !message.jobResult;
 }
 

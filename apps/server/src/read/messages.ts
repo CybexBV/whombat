@@ -380,6 +380,8 @@ export async function loadMessages(
     ...(row.jobResult && !row.deletedAt ? { jobResult: row.jobResult } : {}),
     // An answer to “More detail”; absent otherwise.
     ...(row.dispatchId && detailTurns.has(row.dispatchId) ? { detail: true } : {}),
+    // It asks the person something: the apps never fold it, so the question shows. Absent otherwise.
+    ...(row.asks && !row.outsidersRun && !row.provenance && !row.deletedAt ? { asks: true } : {}),
   }));
   // A `connection_call` approval card carries its arguments for its deciders only (connections-catalog.md CX-21).
   return withMessageConnectionDetail(db, loaded, viewerId);

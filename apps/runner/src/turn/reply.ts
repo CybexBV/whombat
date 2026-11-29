@@ -41,6 +41,24 @@ function answerOf(text: string, input?: { suggestions?: unknown; more?: unknown 
   };
 }
 
+/**
+ * Whether a tool's post went where the final text goes (`postFinal`): the top of the turn's conversation, or the turn's
+ * thread named by its root. A post anywhere else, or one whose place the runner can't tell (a reply named by another
+ * message of the thread), doesn't stand in for the answer; when it was in fact the same place, the server joins the
+ * same words again to it rather than posting twice.
+ */
+function inFinalPlace(
+  ctx: DispatchContext,
+  tool: string,
+  input: Record<string, unknown> | undefined,
+): boolean {
+  const thread = finalThreadOf(ctx);
+  if (tool === 'reply_in_thread') return thread !== null && input?.messageId === thread;
+  if (tool === 'post_message' || tool === 'post_card')
+    return input?.conversationId === ctx.conversation.id && (input?.threadRootId ?? null) === thread;
+  return false;
+}
+
 /** Whether an answer already posted holds everything a later one would show: the same words and no new button. */
 function covers(posted: Answer, next: Answer): boolean {
   return (
@@ -160,8 +178,11 @@ export class TurnReply {
   /** A council's or a checklist's card says what the turn had to say. */
   #answeredByCard = false;
   #posts = new Map<string, unknown>();
-  /** What the turn posted so far, as people read it: each answer's words and buttons. */
-  #answers: Answer[] = [];
+  /**
+   * What the turn posted so far, as people read it: each answer's words and buttons, and whether it went where the
+   * final text goes.
+   */
+  #answers: { answer: Answer; here: boolean }[] = [];
   /**
    * The messages the turn put in front of people, cards included: each once, also when a later post joined it. A post
    * whose message isn't known counts on its own.
@@ -230,7 +251,7 @@ export class TurnReply {
     if (!card && !MCP_POSTING_TOOLS.has(ev.name as McpToolName)) return;
     const key = ev.id ?? ev.name;
     const input = this.#posts.get(key) as
-      | { text?: unknown; suggestions?: unknown; more?: unknown }
+      | (Record<string, unknown> & { text?: unknown; suggestions?: unknown; more?: unknown })
       | undefined;
     this.#posts.delete(key);
     if (!ok) return;
@@ -242,7 +263,11 @@ export class TurnReply {
       this.#answeredByCard = true;
       return;
     }
-    if (typeof input?.text === 'string') this.#answers.push(shown(answerOf(input.text, input), delivery));
+    if (typeof input?.text === 'string')
+      this.#answers.push({
+        answer: shown(answerOf(input.text, input), delivery),
+        here: inFinalPlace(this.#ctx, ev.name, input),
+      });
   }
 
   /** One more message in front of people, unless the post joined one counted already. */
@@ -334,16 +359,17 @@ export class TurnReply {
   #logToolAnswer(deps: PostingDeps): void {
     if (this.#deliveredFinal || this.#quiet || this.#ctx.dispatch.mode !== 'reply') return;
     const last = this.#answers.at(-1);
-    if (last) this.#logShape(deps, last, 'tool');
+    if (last) this.#logShape(deps, last.answer, 'tool');
   }
 
   async #deliver(deps: PostingDeps, text: string): Promise<void> {
     const delivery = await postFinalText(this.#ctx, deps, text);
-    this.posted = delivery.ok;
-    const answer = shown(answerOf(text), delivery);
-    this.#answers.push(answer);
     this.#workedSincePost = false;
-    if (!this.posted) return;
+    // A failed delivery shows nothing: what a tool posted earlier still counts, and the answer may go out again later.
+    if (!delivery.ok) return;
+    this.posted = true;
+    const answer = shown(answerOf(text), delivery);
+    this.#answers.push({ answer, here: true });
     this.#counted(delivery);
     this.#deliveredFinal = true;
     this.#logShape(deps, answer, 'final');
@@ -360,8 +386,9 @@ export class TurnReply {
 
   /**
    * The final text still to post, or null. `NO_REPLY`: a retry of a turn that already posted had nothing new to say
-   * (`turnPrompt`); a scheduled check that found nothing. A final with the words of an answer already posted goes out
-   * only when it adds a button to it: the server then puts the button on that message instead of a second one.
+   * (`turnPrompt`); a scheduled check that found nothing. A final with the words of an answer already posted where the
+   * final goes goes out only when it adds a button to it: the server then puts the button on that message instead of a
+   * second one. The same words posted somewhere else don't answer where the person asked.
    */
   #unposted(): string | null {
     if (this.#answeredByCard || this.#quiet) return null;
@@ -370,7 +397,7 @@ export class TurnReply {
     const text = this.#finalText.trim();
     if (noAnswer(text)) return null;
     const answer = answerOf(text);
-    return this.#answers.some((posted) => covers(posted, answer)) ? null : text;
+    return this.#answers.some((posted) => posted.here && covers(posted.answer, answer)) ? null : text;
   }
 }
 

@@ -125,7 +125,13 @@ describe('message text limits (CT-151)', () => {
 
 describe('mayFoldMessage', () => {
   const agent = { kind: 'agent' as const };
-  const reply = { authorId: 'prn_dusty', detail: undefined, deletedAt: null, jobResult: null };
+  const reply = {
+    authorId: 'prn_dusty',
+    detail: undefined,
+    deletedAt: null,
+    jobResult: null,
+    suggestions: [],
+  };
   it('folds an agent’s message for the person', () => {
     expect(mayFoldMessage(reply, agent, 'prn_john')).toBe(true);
   });
@@ -141,6 +147,10 @@ describe('mayFoldMessage', () => {
   it('never folds a message that offers quick replies', () => {
     expect(mayFoldMessage({ ...reply, suggestions: ['Yes', 'No'] }, agent, 'prn_john')).toBe(false);
     expect(mayFoldMessage({ ...reply, suggestions: [] }, agent, 'prn_john')).toBe(true);
+  });
+  it('never folds a message that asks the person something', () => {
+    expect(mayFoldMessage({ ...reply, asks: true }, agent, 'prn_john')).toBe(false);
+    expect(mayFoldMessage({ ...reply, asks: false }, agent, 'prn_john')).toBe(true);
   });
 });
 

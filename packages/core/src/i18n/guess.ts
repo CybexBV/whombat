@@ -22,28 +22,35 @@ const ENGLISH = new Set(
     'has does do did don doesn isn didn won what why how when where which who please thanks thank yes no are will ' +
     'would should could they them their from about just too still then again any some get got make show check see ' +
     'know think need let us our been were into than same today tomorrow yesterday good right go going one so or ' +
-    'all up down out off new running working broken wrong'
+    'all up down out off new running working broken wrong done fixed'
   ).split(' '),
 );
 
 /**
  * Words that say the language on their own in a short message, when nothing of the other language is there:
  * question words and the function words a sentence can't do without (“Waarom crasht PostgreSQL telkens?”, “Why is
- * web-03 slow?”). Words that are also parts of names or tech words (“de-dupe”, “Dan”) are left out.
+ * web-03 slow?”, “Is de NAS online?”). Like every marker, “de”, “er” and “dat” count only when no English word is
+ * there (“Is de server down?” stays unknown). Words that are also names, tech words or the other language's short forms
+ * (“Dan”, “de-dupe”, “do” for Thursday in “Afspraak do 14:00”) are left out.
  */
 const DUTCH_MARKERS = new Set(
   (
     'waarom wat waar wanneer hoe welke wie kun kunt kan zou zal moet mag wil wilt het een niet ik jij je mijn jouw ' +
     'nog ook wel graag alsjeblieft bedankt dankjewel heb hebt heeft gaat staat werkt klopt alles iets niets niks ' +
-    'gedaan mislukt gelukt lukt draait'
+    'gedaan mislukt gelukt lukt draait de er dat'
   ).split(' '),
 );
 const ENGLISH_MARKERS = new Set(
   (
-    'why what where when how which who can could would should will the you your my please thanks does do did ' +
+    'why what where when how which who can could would should will the you your my please thanks does did ' +
     'doesn don isn are have has up down running working broken wrong'
   ).split(' '),
 );
+/**
+ * English words that say the language only in a question (“Is it done?”, “Is it ok?”, “Any news?”): a tapped quick
+ * reply such as “Change it” or “Mark done” is the button's words, not the person's language.
+ */
+const ENGLISH_QUESTION_MARKERS = new Set(['it', 'done', 'fixed', 'any']);
 
 /** Addresses, code and mentions say nothing about the language around them. */
 const NOT_WORDS = /```[\s\S]*?```|`[^`\n]*`|\bhttps?:\/\/\S+|\bwww\.\S+|\S+@\S+\.\S+|@\S+/g;
@@ -52,15 +59,14 @@ type Scan = { en: number; nl: number; words: number; enMarker: boolean; nlMarker
 
 function scan(text: string): Scan {
   const out: Scan = { en: 0, nl: 0, words: 0, enMarker: false, nlMarker: false };
-  for (const [word] of text
-    .replace(NOT_WORDS, ' ')
-    .toLowerCase()
-    .matchAll(/\p{L}+(?:-\p{L}+)*/gu)) {
+  const words = text.replace(NOT_WORDS, ' ');
+  const question = words.trimEnd().endsWith('?');
+  for (const [word] of words.toLowerCase().matchAll(/\p{L}+(?:-\p{L}+)*/gu)) {
     out.words++;
     if (DUTCH.has(word)) out.nl++;
     if (ENGLISH.has(word)) out.en++;
     if (DUTCH_MARKERS.has(word)) out.nlMarker = true;
-    if (ENGLISH_MARKERS.has(word)) out.enMarker = true;
+    if (ENGLISH_MARKERS.has(word) || (question && ENGLISH_QUESTION_MARKERS.has(word))) out.enMarker = true;
   }
   return out;
 }
