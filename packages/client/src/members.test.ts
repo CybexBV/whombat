@@ -4,8 +4,10 @@ import {
   accessChoices,
   channelLabel,
   channelsUnread,
+  memberInboxRows,
   membersErrorText,
   myRoleIn,
+  presentPeople,
   sortChannels,
 } from './members';
 
@@ -55,5 +57,27 @@ describe('members on the client', () => {
     expect(used).not.toBe(other);
     expect(membersErrorText(new Error('x'))).toBe(other);
     expect(membersErrorText({ code: 'invite_used' }, 'nl')).not.toBe(used);
+    // What any link can be refused for, in the members' own words.
+    for (const code of ['link_unavailable', 'rate_limited', 'endpoint_enrolled'])
+      expect(membersErrorText({ code })).not.toBe(other);
+  });
+
+  it('leaves removed members out of the people a channel shows', () => {
+    const people = [{ id: 'a' }, { id: 'b', removed: true }, { id: 'c', removed: false }];
+    expect(presentPeople(people).map((p) => p.id)).toEqual(['a', 'c']);
+  });
+
+  it('tells a member a waiting thread waits for the owner, and keeps it from settling', () => {
+    const waiting = {
+      rootId: 'r1',
+      waiting: true,
+      settleable: false,
+      status: { kind: 'waiting' as const, words: 'Waiting for you', named: false, since: null, line: 'x' },
+    };
+    const quiet = { rootId: 'r2', waiting: false, settleable: true, status: null };
+    const [a, b] = memberInboxRows([waiting, quiet], 'Mara');
+    expect(a).toMatchObject({ waiting: false, settleable: false, status: { kind: 'waiting', line: null } });
+    expect(a?.status?.words).toContain('Mara');
+    expect(b).toBe(quiet);
   });
 });

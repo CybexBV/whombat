@@ -29,12 +29,25 @@ export const MEMBERS_WORDS = treeCatalogs(
     devices: { one: '{count} device', other: '{count} devices' },
     invited: 'Invited · until {date}',
     full: 'You can invite up to {max} people.',
+    /** A member's row of a thread with a card only the owner answers. */
+    waitingFor: 'Waiting for {owner}',
+    /** A member's Settings pages, as they say what each holds for them. */
+    memberLines: {
+      profile: 'Your name and photo',
+      notifications: 'Mentions and replies to you',
+      look: 'Theme and language',
+      security: 'Your phones and computers',
+    },
     errors: {
       invite_invalid: 'This invitation doesn’t work. Ask for a new one.',
       invite_used: 'This invitation was used already or withdrawn. Ask for a new one.',
       invite_expired: 'This invitation is more than a week old. Ask for a new one.',
       members_full: 'This Whombat has 20 people already. Remove someone first.',
       owner_only: 'Only the owner of this Whombat can do that.',
+      link_unavailable:
+        'This Whombat has no address to put in a link right now. Check its network, then try again.',
+      rate_limited: 'Too many tries. Wait a few minutes, then try again.',
+      endpoint_enrolled: 'This device is already in.',
       failed: 'That didn’t work. Try again.',
     },
   },
@@ -62,12 +75,23 @@ export const MEMBERS_WORDS = treeCatalogs(
     devices: { one: '{count} apparaat', other: '{count} apparaten' },
     invited: 'Uitgenodigd · tot {date}',
     full: 'Je kunt tot {max} mensen uitnodigen.',
+    waitingFor: 'Wacht op {owner}',
+    memberLines: {
+      profile: 'Je naam en foto',
+      notifications: 'Vermeldingen en antwoorden aan jou',
+      look: 'Thema en taal',
+      security: 'Je telefoons en computers',
+    },
     errors: {
       invite_invalid: 'Deze uitnodiging werkt niet. Vraag om een nieuwe.',
       invite_used: 'Deze uitnodiging is al gebruikt of ingetrokken. Vraag om een nieuwe.',
       invite_expired: 'Deze uitnodiging is ouder dan een week. Vraag om een nieuwe.',
       members_full: 'Deze Whombat heeft al 20 mensen. Haal eerst iemand weg.',
       owner_only: 'Alleen de eigenaar van deze Whombat kan dat.',
+      link_unavailable:
+        'Deze Whombat heeft nu geen adres om in een link te zetten. Controleer zijn netwerk en probeer het opnieuw.',
+      rate_limited: 'Te veel pogingen. Wacht een paar minuten en probeer het dan opnieuw.',
+      endpoint_enrolled: 'Dit apparaat is al binnen.',
       failed: 'Dat lukte niet. Probeer het opnieuw.',
     },
   },

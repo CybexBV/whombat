@@ -374,6 +374,8 @@ export type EnrolledOutput = z.output<typeof EnrollClaimOutput>;
 export type ScreenEnrolledOutput = z.output<typeof EnrollScreenOutput>;
 /** The device behind a pairing code, as the approving device shows it (CT-46). */
 export type PairLookupOutput = z.output<typeof EnrollPairLookupOutput>;
+/** Who invites to which Whombat, and until when (`enroll.invite.check`). */
+export type { EnrollInviteCheckOutput } from '@whombat/protocol/session';
 export type DiagnosticBundleSummary = z.output<typeof DiagnosticsCreateOutput>;
 export type EndpointSummary = z.output<typeof EndpointsListOutput>['endpoints'][number];
 export type ApplianceStatus = z.output<typeof ApplianceStatusOutput>;

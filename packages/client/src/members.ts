@@ -19,6 +19,7 @@ import {
   type Principal,
 } from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
+import type { InboxRow } from './chat/inbox';
 import { clientTree } from './i18n/catalog';
 import { MEMBERS_WORDS } from './i18n/messages/members';
 
@@ -87,8 +88,41 @@ const ERROR_CODES = [
   'invite_expired',
   'members_full',
   'owner_only',
+  'link_unavailable',
+  'rate_limited',
+  'endpoint_enrolled',
 ] as const;
 type MembersErrorCode = (typeof ERROR_CODES)[number];
+
+/**
+ * The people a channel shows: everyone `channels.people` names except the members the owner removed. Those stay in the
+ * full list only so their old messages keep their name and face; they aren't in the room's faces, its count or `@`.
+ */
+export function presentPeople<P extends Pick<ChannelPerson, 'removed'>>(people: readonly P[]): P[] {
+  return people.filter((p) => !p.removed);
+}
+
+/**
+ * A channel's rows as a member sees them: a thread with a card waits for the owner, who alone answers it, so its row
+ * says “Waiting for {owner}” and doesn't count among what waits for the viewer. Whether it may settle stays as the
+ * thread really is: a thread with an open card can't be put away by anyone.
+ */
+export function memberInboxRows<R extends Pick<InboxRow, 'waiting' | 'status'>>(
+  rows: readonly R[],
+  ownerName: string,
+  locale?: string | null,
+): R[] {
+  const words = interpolate(membersWords(locale).waitingFor, { owner: ownerName });
+  return rows.map((r) =>
+    r.waiting || r.status?.kind === 'waiting'
+      ? {
+          ...r,
+          waiting: false,
+          status: r.status?.kind === 'waiting' ? { ...r.status, words, named: true, line: null } : r.status,
+        }
+      : r,
+  );
+}
 
 /** What a refused invitation or People change says, from the error's code; anything else is a plain “didn’t work”. */
 export function membersErrorText(error: unknown, locale?: string | null): string {
@@ -180,7 +214,7 @@ export function withChannelPeople(
 }
 
 /**
- * The bootstrap a member's app works from (session minor 24; Whombat members-channels.md MC-30): a member's session
+ * The bootstrap a member's app works from (session minor 24; Whombat members-channels.md): a member's session
  * can't ask `conversations.bootstrap` (the owner's rooms, roster and settings), so the app makes its own from what it
  * may read — `me.get` (who they are, their burrow and preferences) and `channels.people` (the names and faces of
  * everyone a channel's messages come from). It holds no rooms of its own and no counts; its realtime topic is the

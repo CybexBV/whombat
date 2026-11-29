@@ -108,6 +108,50 @@ export function chatRedirectPath(rooms: ChatRooms, id: string | null, thread?: s
   return thread ? chatThreadHref(room, thread) : room === 'feedback' ? '/feedback' : '/chat';
 }
 
+/**
+ * Where a `chat` link opens (a notification, a push, a search hit, a copied link: `/chats/<id>`, its `?thread=`, its
+ * `#msg_…`). A channel's id opens that channel, at its thread and message; in a channel every first message is a
+ * thread, so a message without a thread opens as its own. For a member anything else opens the channels, never the
+ * owner's own rooms; for the owner the Feedback room's id opens Feedback and the rest Chat.
+ */
+export type ChatLinkTarget =
+  | { place: 'channel'; id: string; thread: string | null; message: string | null }
+  | { place: 'channels' }
+  | { place: 'room'; room: ChatRoom; thread: string | null; message: string | null };
+
+export function chatLinkTarget(input: {
+  rooms: ChatRooms;
+  /** The channels (`channels.list`); null while unknown or on a Whombat without them. */
+  channels: readonly { id: string }[] | null | undefined;
+  member: boolean;
+  id: string | null;
+  thread?: string | null;
+  message?: string | null;
+}): ChatLinkTarget {
+  const { rooms, channels, member, id } = input;
+  const thread = input.thread || null;
+  const message = input.message || null;
+  if (id && channels?.some((c) => c.id === id)) {
+    const root = thread ?? message;
+    return { place: 'channel', id, thread: root, message: message && message !== root ? message : null };
+  }
+  if (member) return { place: 'channels' };
+  const room: ChatRoom = id && rooms.feedback?.id === id ? 'feedback' : 'chat';
+  return { place: 'room', room, thread, message: thread ? message : null };
+}
+
+/** A `chatLinkTarget` as the web's address. */
+export function chatLinkPath(target: ChatLinkTarget): string {
+  if (target.place === 'channels') return '/channels';
+  const at = target.message ? `#${encodeURIComponent(target.message)}` : '';
+  if (target.place === 'channel') {
+    const base = `/channels/${encodeURIComponent(target.id)}`;
+    return target.thread ? `${base}?thread=${encodeURIComponent(target.thread)}${at}` : base;
+  }
+  if (target.thread) return `${chatThreadHref(target.room, target.thread)}${at}`;
+  return target.room === 'feedback' ? '/feedback' : '/chat';
+}
+
 /** Where the Chat shell's places are (AP-2401): `/chat`, `/feedback`, `/connections` (`/dashboard` before, AP-2501). */
 export const CHAT_SHELL_PATHS = {
   chat: '/chat',

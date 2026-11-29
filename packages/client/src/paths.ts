@@ -58,7 +58,7 @@ export const BURROW_ROUTES = [
   // Code's address while Whombat had a separate Code list: still a screen (it goes to Chat), never a burrow's name.
   '/code',
   '/feedback',
-  // The channels everyone on a shared Whombat sees (Whombat members-channels.md MC-10).
+  // The channels everyone on a shared Whombat sees (Whombat members-channels.md).
   '/channels',
   '/channels/$id',
   '/connections',

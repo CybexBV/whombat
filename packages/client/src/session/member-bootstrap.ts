@@ -1,5 +1,5 @@
 /**
- * A member's bootstrap on the session (session minor 24; Whombat members-channels.md MC-30, MC-32). A member's session
+ * A member's bootstrap on the session (session minor 24; Whombat members-channels.md). A member's session
  * doesn't resolve `conversations.bootstrap` (it holds the owner's rooms, roster and settings), yet every screen reads the
  * viewer, the people and the burrow from it. `withMemberBootstrap` answers that one op for a member from what their
  * session may read — `me.get` and `channels.people` (`memberBootstrap`) — so the app's screens work for them unchanged.

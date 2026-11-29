@@ -6,7 +6,8 @@
  * pages, their words and search terms, which ones this Whombat has, and where every older Settings address lands.
  */
 import { agentWords } from './agentName';
-import { clientTranslator } from './i18n/catalog';
+import { clientTranslator, clientTree } from './i18n/catalog';
+import { MEMBERS_WORDS } from './i18n/messages/members';
 
 /** The list's headings, in order. */
 export type SettingsHeading = 'you' | 'assistant' | 'connected' | 'whombat';
@@ -108,16 +109,23 @@ export function settingsHeadingWords(agent: string, locale?: string | null): Rec
   };
 }
 
-/** Every page's words, the assistant by its name. */
+/**
+ * Every page's words, the assistant by its name. A member's own pages (`member`) say what they hold for a member: no
+ * finished threads, email or passkeys there.
+ */
 export function settingsPageWords(
   agent: string,
   locale?: string | null,
+  member = false,
 ): Record<SettingsPageId, SettingsPageWords> {
   const tr = clientTranslator(locale);
   const Name = agentWords(agent, locale).Name;
+  const memberLines: Partial<Record<SettingsPageId, string>> = member
+    ? clientTree(locale, MEMBERS_WORDS).memberLines
+    : {};
   const page = (id: SettingsPageId): SettingsPageWords => ({
     title: tr.t(`settings.page.${id}.title`, { Name }),
-    line: tr.t(`settings.page.${id}.line`, { Name }),
+    line: memberLines[id] ?? tr.t(`settings.page.${id}.line`, { Name }),
     terms: tr.t(`settings.page.${id}.terms`, { Name }),
   });
   return Object.fromEntries(SETTINGS_PAGE_IDS.map((id) => [id, page(id)])) as Record<
@@ -186,13 +194,13 @@ export interface SettingsPagesHere {
    */
   people?: boolean;
   /**
-   * The viewer is a member, not the owner (MC-32): only their own pages — Profile, Notifications, Look and language,
-   * Sign-in and security.
+   * The viewer is a member, not the owner: only their own pages — Profile, Notifications, Look and language, Sign-in and
+   * security.
    */
   member?: boolean;
 }
 
-/** A member's own pages (MC-32): everything else on the list is the owner's. */
+/** A member's own pages: everything else on the list is the owner's. */
 export const MEMBER_SETTINGS_PAGES: readonly SettingsPageId[] = [
   'profile',
   'notifications',
@@ -212,11 +220,15 @@ export function settingsPagesHere(here: SettingsPagesHere): SettingsPageId[] {
   });
 }
 
-/** The details this Whombat shows on a page: Looks ahead where it answers it, Running where the host runs services. */
+/**
+ * The details this Whombat shows on a page: Looks ahead where it answers it, Running where the host runs services. A
+ * member has none: the Phone app's setup and the audit log are the owner's.
+ */
 export function settingsDetailsHere(
   page: SettingsPageId,
-  here: { looksAhead?: boolean; services?: boolean },
+  here: { looksAhead?: boolean; services?: boolean; member?: boolean },
 ): SettingsDetail[] {
+  if (here.member) return [];
   return settingsDetails(page).filter((d) => {
     if (d === 'ahead') return here.looksAhead !== false;
     if (d === 'running') return here.services !== false;

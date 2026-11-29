@@ -4,7 +4,12 @@ import { describe, expect, it } from 'vitest';
 import { channelPrincipals, memberBootstrap, withChannelPeople } from './members';
 import { withMemberBootstrap } from './session/member-bootstrap';
 import type { ApplianceSession, OperationResponse } from './session/types';
-import { MEMBER_SETTINGS_PAGES, settingsPagesHere } from './settingsPages';
+import {
+  MEMBER_SETTINGS_PAGES,
+  settingsDetailsHere,
+  settingsPagesHere,
+  settingsPageWords,
+} from './settingsPages';
 
 const people: ChannelPerson[] = [
   {
@@ -159,5 +164,18 @@ describe('Settings for people', () => {
     expect(
       settingsPagesHere({ managed: true, news: true, screens: true, people: true, member: true }),
     ).toEqual([...MEMBER_SETTINGS_PAGES]);
+  });
+
+  it('gives a member’s Sign-in and security no owner’s details, and their pages their own lines', () => {
+    expect(settingsDetailsHere('security', {})).toEqual(['phone', 'audit']);
+    expect(settingsDetailsHere('security', { member: true })).toEqual([]);
+    for (const locale of ['en', 'nl']) {
+      const owner = settingsPageWords('neo', locale);
+      const member = settingsPageWords('neo', locale, true);
+      for (const id of MEMBER_SETTINGS_PAGES) {
+        expect(member[id].title).toBe(owner[id].title);
+        expect(member[id].line).not.toBe(owner[id].line);
+      }
+    }
   });
 });
