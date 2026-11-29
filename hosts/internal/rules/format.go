@@ -8,9 +8,8 @@ import (
 	"time"
 )
 
-// Display formats (docs/handoff/docs/SCREENS.md section 7). The UI does its
-// own formatting; the hub uses these for alert and banner texts, and they
-// pin the format vectors of ACCEPTANCE.md section 7 in unit tests.
+// Display formats. Clients do their own formatting; the hub uses these for
+// alert and banner texts, and the unit tests pin their vectors.
 
 // trim formats f with at most dec decimals and trims trailing zeros.
 func trim(f float64, dec int) string {

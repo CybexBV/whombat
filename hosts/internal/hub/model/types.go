@@ -1,6 +1,6 @@
 // Package model maps agent reports (proto.Report) and hub state to the JSON
-// shapes of the read API (docs/handoff/docs/API.md, the fixtures in
-// docs/handoff/sample-data and docs/CONTRACT.md). Everything here is pure.
+// shapes of the read API (docs/CONTRACT.md; the fixtures in testdata are
+// response bodies whose keys the output keeps). Everything here is pure.
 package model
 
 import (
@@ -432,8 +432,8 @@ type RemoteControl struct {
 	Manage       bool    `json:"manage"`
 	AgentManage  bool    `json:"agent_manage"`
 	ManageReason *string `json:"manage_reason"`
-	// Diagnose: the assistant's read-only checks (docs/ASSIST.md); on by
-	// default in the hub and the agent.
+	// Diagnose: the agent's read-only checks (docs/REST-API.md "Diagnose
+	// and exec"); on by default in the hub and the agent.
 	Diagnose       bool    `json:"diagnose"`
 	AgentDiagnose  bool    `json:"agent_diagnose"`
 	DiagnoseReason *string `json:"diagnose_reason"`

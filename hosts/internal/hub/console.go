@@ -21,7 +21,7 @@ import (
 	"rackoon/internal/wire"
 )
 
-// Console WebSocket subprotocols (CONTRACT.md 4).
+// Console WebSocket subprotocols (docs/REST-API.md "Console and actions").
 const (
 	ConsoleSubprotocol = "rackoon.console.v1"
 	TokenSubprotoPfx   = "rackoon.token."
@@ -443,7 +443,7 @@ func (h *Hub) apiCreateConsole(w http.ResponseWriter, r *http.Request, p *princi
 	need := needConsole
 	if gid == model.HostGuestID && (req.Protocol == proto.ProtoShell || req.Protocol == proto.ProtoVNC) {
 		// A root shell on the host, or a Mac's signed-in screen: the host
-		// shell switches, admins only, and a recent sign-in.
+		// shell switches and admins only.
 		need = needHostShell
 	}
 	t, e := h.remotePrecheck(p, serverID, gid, need)

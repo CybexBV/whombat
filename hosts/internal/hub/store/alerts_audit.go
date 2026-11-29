@@ -264,7 +264,7 @@ func (s *Store) DeleteResolvedAlertsBefore(ctx context.Context, before time.Time
 
 // ---- Audit ------------------------------------------------------------------
 
-// AuditRecord is one append-only audit entry (REMOTE-CONSOLE.md section 8).
+// AuditRecord is one append-only audit entry (docs/REST-API.md "Audit").
 type AuditRecord struct {
 	Seq       int64
 	ID        string

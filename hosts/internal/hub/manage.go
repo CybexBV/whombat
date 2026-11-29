@@ -29,8 +29,8 @@ import (
 // ---- managing guests (docs/MANAGE.md) -------------------------------------------
 
 // manageRoute is one route of the manage API: method and path below
-// /api/v1/servers/{id}, the operation, whether it needs an admin with a
-// recent sign-in, and the body fields or query parameters it reads. GET
+// /api/v1/servers/{id}, the operation, whether it needs an admin, and the
+// body fields or query parameters it reads. GET
 // routes read (200 with the agent's answer, audited as manage.viewed);
 // every other route changes something (manage.requested, then
 // manage.finished).
@@ -152,7 +152,7 @@ func (h *Hub) manageHandler(rt manageRoute) handlerFunc {
 		deny := func(e *apiError) error { return h.deny(r, p, event, serverID, gid, "", e, details) }
 		if rt.admin {
 			// Creating, deleting and restoring guests, downloads and HA:
-			// admins with a recent sign-in.
+			// admins only.
 			if p.rank() < store.RoleRank(admin) {
 				return deny(apiErr(http.StatusForbidden, "insufficient_role", model.ReasonAdmin+"."))
 			}

@@ -334,8 +334,8 @@ ALTER TABLE api_tokens ADD COLUMN kind TEXT NOT NULL DEFAULT 'api'
 	`
 ALTER TABLE servers ADD COLUMN rc_manage INTEGER NOT NULL DEFAULT 0
 `,
-	// 11: the assistant (docs/ASSIST.md): its read-only checks are on for
-	// every server; investigations and their transcripts.
+	// 11: the read-only checks (diagnose) on for every server, and the
+	// tables of the assistant's investigations, which nothing reads now.
 	`
 ALTER TABLE servers ADD COLUMN rc_diagnose INTEGER NOT NULL DEFAULT 1
 --;

@@ -14,8 +14,8 @@ import (
 )
 
 // Diagnostics and commands for the Whombat server's tools (docs/WHOMBAT.md
-// "Diagnose and exec"): the agent's read-only checks (docs/ASSIST.md 3.1)
-// and one root command, which the assistant used as its own tools.
+// "Diagnose and exec"): the agent's read-only checks (its catalog is
+// internal/agent/diagnose) and one root command.
 //
 //	GET  /servers/{id}/diagnose   the checks this host can run (operator, diagnose switch)
 //	POST /servers/{id}/diagnose   run one check {check, args} (operator, diagnose switch)
