@@ -435,9 +435,9 @@ export function useDiscussNeedsYou(burrow: string) {
 }
 
 /**
- * A quick reply from the Inbox (Whombat inbox.md): the answer posted as the person in the question's thread, the same
- * `messages.send` a tap on it in Chat makes, so the assistant goes on there. The row leaves at once; a refusal puts it
- * back.
+ * A quick reply from the Inbox (Whombat inbox.md): the answer posted as the person where the question was asked (its
+ * thread, or a task chat itself), the same `messages.send` a tap on it in Chat makes, so the assistant goes on there.
+ * The row leaves at once; a refusal puts it back.
  */
 export function useAnswerFromInbox(burrow: string) {
   const { client } = useWhombat();
@@ -445,7 +445,7 @@ export function useAnswerFromInbox(burrow: string) {
   return useMutation<
     CommitResult<unknown>,
     Error,
-    { ref: HomeRef; conversationId: string; threadRootId: string; text: string },
+    { ref: HomeRef; conversationId: string; threadRootId?: string; text: string },
     { snapshot: Snapshot | null }
   >({
     onMutate: ({ ref }) => {
@@ -457,7 +457,7 @@ export function useAnswerFromInbox(burrow: string) {
       const clientId = newClientId();
       return client.messages.send({
         params: { burrow, conversationId: conversationId as never },
-        body: { text, threadRootId: threadRootId as never, clientId },
+        body: { text, ...(threadRootId ? { threadRootId: threadRootId as never } : {}), clientId },
         requestId: sendRequestId(clientId),
       });
     },

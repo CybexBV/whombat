@@ -167,12 +167,13 @@ export const InboxLine = z.object({
 export type InboxLine = z.infer<typeof InboxLine>;
 
 /**
- * A question's quick replies in the Inbox (Whombat inbox.md): each answer is posted as the person in the thread it was
- * asked in (`messages.send` with `threadRootId`), as a tap on it in Chat is, so the assistant goes on there.
+ * A question's quick replies in the Inbox (Whombat inbox.md): each answer is posted as the person where it was asked
+ * (`messages.send`, with `threadRootId` in a threaded room), as a tap on it in Chat is, so the assistant goes on there.
+ * A task chat has no threads: there the answer goes into the chat itself.
  */
 export const NeedsYouReplies = z.object({
   conversationId: ConversationId,
-  threadRootId: MessageId,
+  threadRootId: MessageId.optional(),
   answers: z.array(Suggestion).min(1).max(SUGGESTIONS_MAX),
 });
 export type NeedsYouReplies = z.infer<typeof NeedsYouReplies>;

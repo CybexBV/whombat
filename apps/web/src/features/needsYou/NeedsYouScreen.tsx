@@ -382,7 +382,7 @@ function Group({
     <section className={cx(home.card, styles.group)} aria-labelledby={id} data-needs-you-group={group.key}>
       <header className={styles.head}>
         <h2 id={id}>{group.label}</h2>
-        {group.rows.length ? <span className={styles.count}>{group.rows.length}</span> : null}
+        {group.count ? <span className={styles.count}>{group.count}</span> : null}
       </header>
       {group.fold ? (
         <button
@@ -884,13 +884,14 @@ function useListActions(burrow: string, timeZone: string, words: { name: string;
         handle.mutate(intent.key);
         return;
       case 'reply': {
-        // The answer goes to the question's own thread; the person stays here, the toast opens that thread.
+        // The answer goes where the question was asked (its thread, or a task chat itself); the person stays here, the
+        // toast opens that place.
         const { href } = intent;
         const moveFocus = focusAfter(row.id);
         const sent = answer.mutateAsync({
           ref: item.ref,
           conversationId: intent.conversationId,
-          threadRootId: intent.threadRootId,
+          ...(intent.threadRootId ? { threadRootId: intent.threadRootId } : {}),
           text: intent.text,
         });
         moveFocus();

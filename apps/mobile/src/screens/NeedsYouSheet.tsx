@@ -397,22 +397,25 @@ export function useNeedsYouPress(
         case 'settle':
           return settle(item);
         case 'reply': {
-          // The answer goes to the question's own thread as the person's; they stay here, Open shows that thread.
+          // The answer goes where the question was asked as the person's (its thread, or a task chat itself); they stay
+          // here, Open shows that place.
           haptic('approve');
           const result = await answer.mutateAsync({
             ref: item.ref,
             conversationId: intent.conversationId,
-            threadRootId: intent.threadRootId,
+            ...(intent.threadRootId ? { threadRootId: intent.threadRootId } : {}),
             text: intent.text,
           });
           if (result.status !== 'ok') {
             feedback.onResult(result);
             return false;
           }
-          const thread = threadRoute(intent.href, needsYouTabHere.title);
+          const { href } = intent;
+          const thread = threadRoute(href, needsYouTabHere.title);
+          const goTo = thread ? () => show(thread) : href ? () => openHref(href) : null;
           showToast(needsYouWordsHere.answered(words), {
             locale: rawLocale,
-            action: thread ? { label: needsYouWordsHere.openThread, onPress: () => show(thread) } : null,
+            action: goTo ? { label: needsYouWordsHere.openThread, onPress: goTo } : null,
           });
           return true;
         }

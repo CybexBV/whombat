@@ -249,8 +249,8 @@ export function approvalRowDoors(row: Pick<NeedsYouListRow, 'item' | 'buttons'>)
 }
 
 /** A group's heading with its count, the count left out when it is zero (“Settled”, never “Settled · 0”). */
-export function groupHeading(group: Pick<NeedsYouListGroupView, 'label' | 'rows'>): string {
-  return group.rows.length ? `${group.label} · ${group.rows.length}` : group.label;
+export function groupHeading(group: Pick<NeedsYouListGroupView, 'label' | 'count'>): string {
+  return group.count ? `${group.label} · ${group.count}` : group.label;
 }
 
 /**
