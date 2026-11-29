@@ -6,7 +6,17 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  closeSync,
+  existsSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { join, relative } from 'node:path';
 import type { Reporter, TestCase } from 'vitest/node';
 
@@ -55,6 +65,50 @@ export function keptLines(existing: string, line: string, keep = 500): string {
   return `${[...lines, line].slice(-keep).join('\n')}\n`;
 }
 
+/** How long a run waits for another to finish writing, and when a lock is taken to be left behind by a crash. */
+const LOCK_WAIT_MS = 2000;
+const LOCK_STALE_MS = 30_000;
+
+function takeLock(lock: string, waitMs: number): boolean {
+  const until = Date.now() + waitMs;
+  for (;;) {
+    try {
+      closeSync(openSync(lock, 'wx'));
+      return true;
+    } catch {
+      try {
+        if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) rmSync(lock, { force: true });
+      } catch {
+        // gone in between: try again
+      }
+      if (Date.now() > until) return false;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+  }
+}
+
+/**
+ * Adds `line` to the history `file`, the oldest dropped beyond `keep`. Runs end at the same time (worktrees share the
+ * file), so a run rewrites it only under a lock and into a new file it renames over the old one: no run loses another's
+ * line, and a reader never sees half a file. A run that can't get the lock in time appends its line, and the next run
+ * trims.
+ */
+export function recordRun(file: string, line: string, keep = 500, waitMs = LOCK_WAIT_MS): void {
+  const lock = `${file}.lock`;
+  if (!takeLock(lock, waitMs)) {
+    appendFileSync(file, `${line}\n`);
+    return;
+  }
+  try {
+    const existing = existsSync(file) ? readFileSync(file, 'utf8') : '';
+    const next = `${file}.${process.pid}.tmp`;
+    writeFileSync(next, keptLines(existing, line, keep));
+    renameSync(next, file);
+  } finally {
+    rmSync(lock, { force: true });
+  }
+}
+
 function gitFolder(root: string): string | undefined {
   try {
     return execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], {
@@ -95,11 +149,9 @@ export class RetriedTests implements Reporter {
     const git = gitFolder(this.root);
     const folder = git && join(git, 'fast-test');
     if (!folder || !existsSync(folder)) return;
-    const file = join(folder, 'retried-tests.jsonl');
     const line = JSON.stringify({ at: new Date().toISOString(), cwd: this.root, retried });
     try {
-      if (existsSync(file)) writeFileSync(file, keptLines(readFileSync(file, 'utf8'), line));
-      else appendFileSync(file, `${line}\n`);
+      recordRun(join(folder, 'retried-tests.jsonl'), line);
     } catch {
       // The list printed above is what counts; a history file that can't be written loses nothing else.
     }
