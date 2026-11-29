@@ -8,8 +8,8 @@ import { type Approval, api, type MemberAccess, type RealtimeEvent, topics } fro
 import { and, eq, inArray } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { sendMessage } from '../commands/messages';
-import { onBehalfOf } from '../mcp/tools';
 import { dispatches, events, notifications, principals } from '../db/schema/index';
+import { onBehalfOf } from '../mcp/tools';
 import { personUnreadCounts } from '../read/conversations';
 import { aboutChannel } from '../realtime/hub';
 import type { HandlerContext } from '../routes/define';

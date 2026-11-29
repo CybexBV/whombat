@@ -27,6 +27,7 @@ import {
   memberAccountEmail,
 } from '@whombat/core/domain';
 import { and, asc, count, eq, gt, inArray, isNotNull, isNull, max, ne, sql } from 'drizzle-orm';
+import type { TxSession } from '../commit/types';
 import type { Tx } from '../db/client';
 import {
   accounts,
@@ -38,7 +39,6 @@ import {
   memberInvites,
   principals,
 } from '../db/schema/index';
-import type { TxSession } from '../commit/types';
 import { insertPerson } from '../domain/members';
 import { peopleOnWhombat } from '../domain/people-on-whombat';
 import { thePerson } from '../domain/the-person';
