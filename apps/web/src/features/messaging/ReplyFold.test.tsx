@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { setReplyOpen } from '@whombat/client';
 import { dusty, mara, msg_pr482_mara_1130, PRINCIPALS, SEED_NOW } from '@whombat/fixtures';
+import type { ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
 import { MessageRow } from './MessageRow';
 import { principalLookup } from './model';
@@ -17,7 +18,7 @@ const REST = [
   'Photos still take 12 GB; they stay. '.repeat(16).trim(),
 ].join('\n');
 
-function row(over: Partial<typeof msg_pr482_mara_1130> = {}, self = false) {
+function row(over: Partial<typeof msg_pr482_mara_1130> = {}, self = false, chip?: ReactNode) {
   const message = {
     ...msg_pr482_mara_1130,
     id: `msg_fold-${Math.random()}`,
@@ -33,6 +34,7 @@ function row(over: Partial<typeof msg_pr482_mara_1130> = {}, self = false) {
       timeZone="Europe/Amsterdam"
       now={SEED_NOW}
       self={self}
+      {...(chip ? { chip } : {})}
     />,
   );
   return message;
@@ -53,6 +55,18 @@ describe('a long reply folds', () => {
     );
     const less = within(article).getByRole('button', { name: 'Show less' });
     expect(less.getAttribute('aria-expanded')).toBe('true');
+    setReplyOpen(message.id, false);
+  });
+
+  it('folds a thread’s first message with its subject chip, which stays beside the words', async () => {
+    const message = row({}, false, <span data-testid="subject-chip">Looks ahead</span>);
+    const article = document.getElementById(message.id) as HTMLElement;
+    const chip = within(article).getByTestId('subject-chip');
+    expect(chip.parentElement?.textContent).toContain(LEAD);
+    expect(within(article).queryByText('What changed')).toBeNull();
+    await userEvent.setup().click(within(article).getByRole('button', { name: 'Show more' }));
+    expect(within(article).getByText('What changed')).toBeTruthy();
+    expect(within(article).getByTestId('subject-chip').parentElement?.textContent).toContain('What changed');
     setReplyOpen(message.id, false);
   });
 

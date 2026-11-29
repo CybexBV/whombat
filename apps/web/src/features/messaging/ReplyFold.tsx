@@ -6,7 +6,7 @@
 import { isReplyOpen, replyFoldLead, setReplyOpen, subscribeReplyFold } from '@whombat/client';
 import type { Message, Principal } from '@whombat/core';
 import { ChevronDown } from 'lucide-react';
-import { useSyncExternalStore } from 'react';
+import { type ReactNode, useSyncExternalStore } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { REPLY_FOLD_WORDS } from '../../i18n/shared';
@@ -21,16 +21,41 @@ export interface ReplyTextProps {
   /** The message is the viewer's own: it never folds. */
   self: boolean;
   className?: string;
+  /**
+   * A thread's subject chip (a Looks ahead finding, a look) that follows the words on their line: it stays beside them,
+   * folded or open, inside `chipRowClassName`, and “Show more” goes under both.
+   */
+  chip?: ReactNode;
+  chipRowClassName?: string;
 }
 
 /** The message's words, folded to their lead when long (`replyFoldLead`). */
-export function ReplyText({ message, text, author, self, className }: ReplyTextProps) {
+export function ReplyText({
+  message,
+  text,
+  author,
+  self,
+  className,
+  chip,
+  chipRowClassName,
+}: ReplyTextProps) {
   const lead = replyFoldLead(message, text, author, self ? message.authorId : null);
   const open = useSyncExternalStore(subscribeReplyFold, () => isReplyOpen(message.id));
-  if (lead === null) return <RichText text={text} className={className} />;
+  const words = (shown: string) => {
+    const body = shown ? <RichText text={shown} className={className} /> : null;
+    return chip ? (
+      <div className={chipRowClassName}>
+        {body}
+        {chip}
+      </div>
+    ) : (
+      body
+    );
+  };
+  if (lead === null) return words(text);
   return (
     <>
-      <RichText text={open ? text : lead} className={className} />
+      {words(open ? text : lead)}
       <button
         type="button"
         className={styles.fold}
