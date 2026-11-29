@@ -337,6 +337,29 @@ describe('runDispatch', () => {
     ]);
   });
 
+  it('offers quick replies from a last REPLIES: line of the final text, without the line', async () => {
+    const api = new FakeApi();
+    const { p } = provider([
+      {
+        type: 'final',
+        text: 'Shall I add it on 21 December?\nREPLIES: Yes, add it | Another day\nMORE: why that day',
+      },
+    ]);
+    const d = deps(api, p);
+    await runDispatch(testContext(), d, new AbortController().signal);
+    expect(d.mcp.calls).toEqual([
+      {
+        name: 'post_message',
+        args: {
+          conversationId: 'cnv_pr482',
+          text: 'Shall I add it on 21 December?',
+          more: 'why that day',
+          suggestions: ['Yes, add it', 'Another day'],
+        },
+      },
+    ]);
+  });
+
   it('a turn without commands or a scratch folder is told how to reach the conversation’s Files (FS-10)', async () => {
     const { p, seen } = provider([{ type: 'final', text: 'Done.' }]);
     const entry = {

@@ -130,6 +130,7 @@ describe('the preface', () => {
   it('keeps machine values as tools define them, but writes what a tool shows the person in Dutch', () => {
     const nlPrompt = turnPrompt({ ...personal, locale: 'nl-NL' });
     expect(nlPrompt).toContain('MORE:');
+    expect(nlPrompt).toContain('REPLIES:');
     expect(nlPrompt).toContain('action names');
     expect(nlPrompt).toContain('card text');
     expect(nlPrompt).not.toContain('tool arguments in English');
