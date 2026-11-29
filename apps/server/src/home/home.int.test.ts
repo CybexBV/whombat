@@ -1433,6 +1433,23 @@ describe('Chats with the agent (home-redesign.md HR-40…HR-43)', () => {
     expect((await tomsHome()).chats.filter((c) => c.state === 'waiting')).toEqual([]);
   });
 
+  it('a question left a week makes its chat wait no more', async () => {
+    const sent = await t.commit(pebble.agentId, sendMessage, {
+      conversationId: chat.stats,
+      text: 'Shall I clear the old statistics?',
+      asks: true,
+    });
+    if (sent.status !== 'ok') throw new Error(sent.status);
+    const waiting = async () =>
+      (await tomsHome()).chats.filter((c) => c.state === 'waiting').map((c) => c.conversationId);
+    expect(await waiting()).toEqual([chat.stats]);
+    await t.services.db
+      .update(messages)
+      .set({ createdAt: new Date(t.services.clock().getTime() - 8 * 24 * 3600_000) })
+      .where(eq(messages.id, sent.result.id));
+    expect(await waiting()).toEqual([]);
+  });
+
   it('answers in the REST overview, leaving out archived chats', async () => {
     const tom = (await sessionFor(t.services, IDS.mara)).cookie;
     await t.services.db
