@@ -1,4 +1,4 @@
-# One painted Dusty, in still pictures (PD-01…PD-32)
+# One painted Dusty, in still pictures (PD-01…PD-34)
 
 John, 2026-11-28, after testing a painted illustration kit of Dusty (made with GPT-6.2 Astra) and image generation
 through Codex: “I want to remove the different vector faces and replace it with this new character”, “I want to get
@@ -64,3 +64,14 @@ rare wins and his own settings page, one moment per screen.
 | PD-30 | **The first server cheers.** When the server just added is the person's first (no other server in the list the app already holds), the done step shows him `cheering`; otherwise the done step is as it was. No extra request decides it. | A rare win stays special only when it is rare. |
 | PD-31 | **Sizes.** 140–150 px on an empty page (120 in a small card, 176 on the settings page, about 200 in the web's sign-in and problem frame beside the tip), smaller on a short window, and left out when the window is very short (the web below 520 px tall, the phone below 600) so the words and buttons keep their place. | He fills the quiet room without pushing the way forward off the screen. |
 | PD-32 | **The files.** The nine moment figures are edits of `approved/figures/day.webp` (the same canvas, scale and line of his feet) in `approved/figures/`; the asking card is an edit of `references/03-asking.png` with the NAS replaced by his notebook, in `approved/cards/asking.webp`; their briefs and prompts are in `prompts/moments.md`. `FIGURE_MOMENTS` and `FIGURES` list them; the client's `ASKING_CARD` names the card. | The same character and the same process as the figures and cards before them. |
+
+## Dusty at work on his burrow, in the installer (2026-11-29)
+
+John: “Perfect, now we need to take care of the iso installer also. Can you create a new mockup for this first?”,
+then, after the mockup of every installer and claim screen: “I love it, build this please”. The box's side is in
+`appliance/docs/decisions/console-gui.md` CG-439…CG-443.
+
+| # | Decision | Why |
+|---|---|---|
+| PD-33 | **Four figures of Dusty at work on his burrow**: `spade` (ready, a short spade planted beside him), `digging` (lifting earth off a heap), `dug` (the spade over his shoulder, a wave, earth on his knees) and `presenting` (an open paw toward a sign beside him). Edits of `approved/figures/day.webp` like every figure, briefs and prompts in `prompts/installer.md`. They are `FIGURE_BURROW`, apart from the apps' `FIGURES` and `FigureName`: `ALL_FIGURES`, `AnyFigure` and `FIGURE_URLS` include them, the phones don't bundle them. | The installer's story is digging; keeping them out of the apps' type keeps the phones' bundle as it is until an app uses one. |
+| PD-34 | **The installer and the box's own screen show Dusty standing**, one painting per step and scene, on a small patch of earth, his line beside or above him: the burrow's bust in a hole goes. The boot menu shows him waving. (CG-440…CG-443.) | The same character as the apps from the first screen a person sees (PD-06, PD-26). |
