@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/CybexBV/whombat/appliance/manager/internal/controlapi"
-	"github.com/CybexBV/whombat/appliance/manager/internal/licence/licencetest"
 	"github.com/CybexBV/whombat/contracts/go/device"
 	"github.com/CybexBV/whombat/contracts/go/protocol"
 	"github.com/CybexBV/whombat/contracts/go/release"
@@ -67,23 +66,7 @@ type Control struct {
 	// family isn't up yet on the box's network (MG-42).
 	LookupRefuseFamily string
 
-	// licence.renew (CL-41): tokens signed by LicenceSigner (a TEST key) for the org's LicenceState, living
-	// LicenceTTL, with LicenceRenewAfterS. LicenceRefuse answers a refusal instead (device_unclaimed,
-	// devices_allowed_reached, rate_limited); LicenceEdit changes the claims before signing (another device, an old
-	// iat); LicenceForge signs with another key; LicenceTyp overrides the header's typ; LicenceNow is control's clock
-	// for the token and the answer's now (default: the fake's clock).
-	LicenceSigner      licencetest.Signer
-	LicenceState       string
-	LicenceTTL         time.Duration
-	LicenceRenewAfterS int64
-	LicenceRefuse      string
-	LicenceEdit        func(*protocol.LicenceClaims)
-	LicenceForge       *licencetest.Signer
-	LicenceTyp         string
-	LicenceNow         func() time.Time
-	LicenceCalls       int
-	LicenceIssued      []string
-	env                string
+	env string
 
 	// The feedback drop (FD-20, FD-38): FeedbackMode "" answers the ops, "off" as a control with FEEDBACK_DROP=off
 	// (404 feedback_drop_off), "unclaimed" 409 device_unclaimed. FeedbackSyncs records card-sync bodies as received, FeedbackDrops is what a pull returns
@@ -295,24 +278,6 @@ func (c *Control) link(w http.ResponseWriter, env *device.DeviceRequestEnvelope)
 	}
 }
 
-// LicenceKeySet is the key set a device of this fake's environment pins (the fake's signing key).
-func (c *Control) LicenceKeySet() protocol.LicenceKeySet {
-	return licencetest.KeySet(c.env, c.LicenceSigner)
-}
-
-// LicenceCount returns how many licence.renew calls control answered (refusals included).
-func (c *Control) LicenceCount() int { c.mu.Lock(); defer c.mu.Unlock(); return c.LicenceCalls }
-
-// LastLicence returns the last token issued ("" if none).
-func (c *Control) LastLicence() string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if len(c.LicenceIssued) == 0 {
-		return ""
-	}
-	return c.LicenceIssued[len(c.LicenceIssued)-1]
-}
-
 // Set runs f under the fake's lock (tests change the claim.lookup fields while the daemon runs).
 func (c *Control) Set(f func(*Control)) { c.mu.Lock(); defer c.mu.Unlock(); f(c) }
 
@@ -322,9 +287,7 @@ func (c *Control) LookupCount() int { c.mu.Lock(); defer c.mu.Unlock(); return c
 // New starts a fake control for an environment.
 func New(env string) *Control {
 	c := &Control{Audience: "whombat-api:" + env, Devices: map[string]ed25519.PublicKey{}, nonces: map[string]bool{}, TicketTTL: 5 * time.Minute,
-		Lookup: "4821", LookupTTL: 24 * time.Hour, RenewAfterS: 300, env: env,
-		LicenceSigner: licencetest.NewSigner("fakecontrol", "lic-test-1"), LicenceState: "active",
-		LicenceTTL: time.Duration(protocol.LicenceLifetimeS) * time.Second, LicenceRenewAfterS: protocol.LicenceRenewS}
+		Lookup: "4821", LookupTTL: 24 * time.Hour, RenewAfterS: 300, env: env}
 	c.Server = httptest.NewServer(http.HandlerFunc(c.serve))
 	return c
 }
@@ -465,44 +428,6 @@ func (c *Control) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(device.ClaimLookupResponse{Lookup: c.Lookup, ExpiresAt: c.now().Add(c.LookupTTL).Unix(), RenewAfterS: c.RenewAfterS})
-	case device.DeviceOpNameLicenceRenew:
-		c.LicenceCalls++
-		switch c.LicenceRefuse {
-		case "":
-		case "device_unclaimed":
-			w.WriteHeader(http.StatusConflict)
-			_, _ = w.Write([]byte(`{"error":{"code":"conflict","message":"This appliance is not claimed.","details":{"code":"device_unclaimed"}}}`))
-			return
-		case "devices_allowed_reached":
-			w.WriteHeader(http.StatusForbidden)
-			_, _ = w.Write([]byte(`{"error":{"code":"entitlement_withheld","message":"Over the device limit.","details":{"code":"devices_allowed_reached"}}}`))
-			return
-		case "rate_limited":
-			w.WriteHeader(http.StatusTooManyRequests)
-			_, _ = w.Write([]byte(`{"error":{"code":"rate_limited","message":"Too many requests."}}`))
-			return
-		default:
-			http.Error(w, c.LicenceRefuse, http.StatusBadRequest)
-			return
-		}
-		now := c.now()
-		if c.LicenceNow != nil {
-			now = c.LicenceNow()
-		}
-		claims := licencetest.Claims(c.env, env.Device, "org-1", c.LicenceState, now.Unix(), int64(c.LicenceTTL/time.Second))
-		if c.LicenceEdit != nil {
-			c.LicenceEdit(&claims)
-		}
-		signer, typ := c.LicenceSigner, protocol.LicenceTyp
-		if c.LicenceForge != nil {
-			signer = *c.LicenceForge
-		}
-		if c.LicenceTyp != "" {
-			typ = c.LicenceTyp
-		}
-		tok := signer.SignTyp(claims, typ)
-		c.LicenceIssued = append(c.LicenceIssued, tok)
-		_ = json.NewEncoder(w).Encode(device.LicenceRenewResponse{Token: tok, ExpiresAt: claims.Exp, RenewAfterS: c.LicenceRenewAfterS, Now: now.Unix()})
 	case device.DeviceOpNameTicketIssue:
 		c.Tickets++
 		exp := c.now().Add(c.TicketTTL)

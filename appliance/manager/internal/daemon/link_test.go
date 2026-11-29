@@ -1,12 +1,14 @@
 package daemon_test
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -68,7 +70,7 @@ func withReach(path string) func(*daemon.Daemon) {
 }
 
 func controlCalls(fc *fakecontrol.Control) int {
-	return fc.Tickets + len(fc.StatusReports()) + fc.AssignmentCount() + fc.LookupCount() + fc.LicenceCount() +
+	return fc.Tickets + len(fc.StatusReports()) + fc.AssignmentCount() + fc.LookupCount() +
 		fc.LinkCount(device.DeviceOpNameLinkBegin) + fc.LinkCount(device.DeviceOpNameLinkStatus) +
 		fc.LinkCount(device.DeviceOpNameLinkLeave) + len(fc.AuthErrors) + fc.SupportTickets
 }
@@ -215,4 +217,13 @@ func TestUpdatesWhateverTheLinkState(t *testing.T) {
 	h.waitFor("rt-2 healthy with Link off", func(st *update.State) bool {
 		return st.Phase == update.Healthy && st.Current.ReleaseID == testworld.RuntimeGood
 	})
+}
+
+// managerClient talks to the manager's own socket, as the runtime does.
+func managerClient(h *harness) *http.Client {
+	sock := filepath.Join(filepath.Dir(h.w.P.HelperSock), "api.sock")
+	return &http.Client{Timeout: time.Minute, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, "unix", sock)
+	}}}
 }

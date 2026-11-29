@@ -37,9 +37,7 @@ type harness struct {
 }
 
 // quickWaits are the daemon's fixed waits in these tests: a fraction of a second where the manager waits seconds, so
-// a test waits for what the daemon does and not for the wall clock. The licence's schedule stays the manager's (a
-// renewal a minute later at the soonest): the licence tests count renewals, and the one about the next renewal
-// shortens it itself.
+// a test waits for what the daemon does and not for the wall clock.
 func quickWaits() daemon.Waits {
 	w := daemon.DefaultWaits()
 	w.StatusFirst, w.StatusSettle, w.StatusRetry, w.ProgressRetry, w.LeaseRenew = 200*time.Millisecond, 200*time.Millisecond, 200*time.Millisecond, 200*time.Millisecond, 500*time.Millisecond
@@ -63,7 +61,7 @@ func startDaemon(t *testing.T, extra map[string]any, setup ...setupFn) *harness 
 	return startDaemonWith(t, extra, nil, setup...)
 }
 
-// startDaemonWith is startDaemon with a hook that runs on every daemon before it starts (e.g. its licence Clock).
+// startDaemonWith is startDaemon with a hook that runs on every daemon before it starts.
 func startDaemonWith(t *testing.T, extra map[string]any, before func(*daemon.Daemon), setup ...setupFn) *harness {
 	t.Helper()
 	h := newHarness(t, extra, before, setup...)

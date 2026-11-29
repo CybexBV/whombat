@@ -136,10 +136,6 @@ type Daemon struct {
 	channelMetaMu sync.Mutex
 	// lease is the claim-code lookup lease (MG-28, claimlease.go).
 	lease claimLease
-	// lic is the licence loop's state (MG-34, licence.go); nil without licence.keysFile.
-	lic *licenceKeeper
-	// Clock is the licence clock (tests roll it back); nil: the wall clock.
-	Clock func() time.Time
 	// supportEvery overrides SupportWatchSec (tests).
 	supportEvery time.Duration
 	// supportTold is the support state (supportclient.Key) of the last status.report control took; nil before the
@@ -163,15 +159,12 @@ type Waits struct {
 	ProgressRetry time.Duration
 	// LeaseRenew: the least time between two claim.lookup calls, however soon the lease runs out.
 	LeaseRenew time.Duration
-	// LicenceSecond: how long a second of control's renewAfterS lasts when the next licence renewal is scheduled
-	// (control's answer is refused below 60, so a test can't ask for less).
-	LicenceSecond time.Duration
 }
 
 // DefaultWaits are the manager's waits.
 func DefaultWaits() Waits {
 	return Waits{StatusFirst: 5 * time.Second, StatusSettle: 3 * time.Second, StatusRetry: 10 * time.Second, ProgressRetry: 5 * time.Second,
-		LeaseRenew: 5 * time.Second, LicenceSecond: time.Second}
+		LeaseRenew: 5 * time.Second}
 }
 
 // New builds a daemon from configuration.
@@ -193,9 +186,6 @@ func New(cfg *config.Config, recovery bool, log *slog.Logger) (*Daemon, error) {
 		Outbox: outbox.Open(filepath.Join(cfg.JournalDir, "progress-outbox-v2.json")),
 		lease:  claimLease{wake: make(chan struct{}, 1)}, Waits: DefaultWaits()}
 	d.loadClaimState()
-	// The licence is inert (LNK-04): the token a box holds is still handed to its runtime (a rollback to the release
-	// before finds it), but it is never renewed again.
-	d.setupLicence(cfg)
 	d.setupEnvironment()
 	if d.controlURL != "" {
 		// Control is where Link lives; what the box sends there follows its Link state (link.go).
@@ -261,10 +251,9 @@ func New(cfg *config.Config, recovery bool, log *slog.Logger) (*Daemon, error) {
 		lockUIDs = append(lockUIDs, id)
 	}
 	d.Broker = &broker.Server{RuntimeUID: runtimeUID, LockUIDs: lockUIDs, Engine: d.Engine, Net: d.Net, Log: log,
-		OnClaimed: d.MarkClaimed, OnClaimReported: d.licenceNudge,
+		OnClaimed: d.MarkClaimed,
 		AdminUIDs: []uint32{0, uint32(os.Getuid())}, CheckNow: d.CheckNow, WakeEngine: d.wakeEngine, Helper: helper}
 	d.Broker.Channel = d.Channel // the update channel's routes (broker/channel.go)
-	// No Broker.Licence: the runtime's forced renewal answers 404 unavailable now that the licence is inert (LNK-04).
 	if cfg.BackupSocket != "" {
 		bc := backupclient.Client{Socket: cfg.BackupSocket}
 		d.Broker.RestoreState = func(ctx context.Context) (broker.RestoreState, error) {
@@ -566,7 +555,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	}
 	if d.Control != nil {
 		// Without control nothing polls, reports or looks up a claim code; with it, each call waits for Link (link.go).
-		// No licence loop: the licence is inert (LNK-04). The claim lease only for a box control registered before
+		// The claim lease only for a box control registered before
 		// Link: every other box is claimed on its own page.
 		loops["control"], loops["status"], loops["link"] = d.controlLoop, d.statusLoop, d.linkLoop
 		if d.registeredAtControl {
@@ -1149,8 +1138,7 @@ func (d *Daemon) claimWindowRequired() bool {
 }
 
 // syncRuntime hands the runtime everything it keeps only in memory: the update facts, the claim window and
-// the claim-code lookup lease (a restarted runtime starts without one and shows "waiting", MG-28), and the licence
-// (MG-34).
+// and the claim-code lookup lease (a restarted runtime starts without one and shows "waiting", MG-28).
 func (d *Daemon) syncRuntime(ctx context.Context) error {
 	if err := d.sendFacts(ctx); err != nil {
 		return fmt.Errorf("facts: %w", err)
@@ -1164,11 +1152,6 @@ func (d *Daemon) syncRuntime(ctx context.Context) error {
 		if err := d.pushLease(ctx); err != nil {
 			return fmt.Errorf("claim lookup: %w", err)
 		}
-	}
-	// The runtime keeps the licence token in its database, but a (re)started runtime may be a restored or older
-	// one, and the high-water mark moves with every renewal (LC-06).
-	if err := d.pushLicence(ctx); err != nil {
-		return fmt.Errorf("licence: %w", err)
 	}
 	if d.Clients != nil {
 		// A (re)started runtime may be a new release with other adapter levels, and it keeps the clients' status

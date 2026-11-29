@@ -100,7 +100,6 @@ func (d *Daemon) MarkClaimed() {
 	case d.lease.wake <- struct{}{}:
 	default:
 	}
-	d.licenceNudge()
 }
 
 func writeFileAtomic(path string, data []byte) error {
