@@ -345,6 +345,13 @@ export function ManagedRoot({ env }: { env: ManagedEnvironment }) {
       setPasskeyStep(null);
       setCloud(outcome.session);
       const at = (device: string, journey: string) => `/appliances/${encodeURIComponent(device)}/${journey}`;
+      // Signed out on the subscription's page (Keep Whombat Link on a box): back to it, as the email's link does, also
+      // when the Whombat itself couldn't be opened (paying shouldn't wait for it). A changed Whombat still says so.
+      const here = window.location.pathname;
+      if ((here === '/account' || here === '/billing') && outcome.kind !== 'changed') {
+        if (outcome.kind === 'retired') PASSKEY_NUDGE.owe();
+        return navigate(here + window.location.search);
+      }
       switch (outcome.kind) {
         case 'open':
           return navigate('/');

@@ -29,7 +29,8 @@ export type LinkMailSummary = z.infer<typeof LinkMailSummary>;
 
 /**
  * The box's Link as the person's devices see it. `pending` only while it starts; `waitingForAddress` when the day's
- * new addresses ran out; `graceEndsAt` only in `grace`; `trialEndsAt` while the free month runs; `email` the account's.
+ * new addresses ran out; `graceEndsAt` only in `grace`; `trialEndsAt` while the free month runs without a card that
+ * carries it on; `email` the account's.
  */
 export const LinkSummary = z.object({
   state: LinkState,

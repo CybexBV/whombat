@@ -18,6 +18,7 @@ import {
   SUBSCRIPTION_TERMS_VERSION,
   WHOMBAT_LINK_TEXT as T,
 } from '@whombat/client/managed';
+import { LINK_PRICE_YEAR_TEXT } from '@whombat/protocol';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AccountScreen, HomeScreen } from './Home';
 import { LinkCodeFlow, typedLinkCode } from './LinkAccount';
@@ -724,7 +725,7 @@ describe('Your Whombats', () => {
     expect(screen.getByText(T.price)).toBeTruthy();
     expect(screen.getByText(T.haveCode)).toBeTruthy();
     expect(screen.queryByRole('textbox')).toBeNull();
-    await user.click(screen.getByRole('radio', { name: T.year }));
+    await user.click(screen.getByRole('radio', { name: T.yearChoice }));
     await user.selectOptions(screen.getByRole('combobox', { name: T.country }), 'NL');
     // What Checkout may answer, in plain words (an old tab's code included); the button is there again after each.
     for (const code of [
@@ -755,7 +756,7 @@ describe('Your Whombats', () => {
     expect(screen.queryByRole('button', { name: T.manage })).toBeNull();
     await user.selectOptions(screen.getByRole('combobox', { name: T.country }), 'NL');
     await user.click(screen.getByRole('button', { name: T.addCard }));
-    expect(onPlan).toHaveBeenLastCalledWith({ via: 'checkout', interval: 'month', country: 'NL' });
+    expect(onPlan).toHaveBeenLastCalledWith({ via: 'checkout', interval: 'year', country: 'NL' });
     unmount();
 
     render(
@@ -767,7 +768,7 @@ describe('Your Whombats', () => {
     );
     expect(screen.queryByRole('radiogroup')).toBeNull();
     await user.click(screen.getByRole('button', { name: T.manage }));
-    expect(onPlan).toHaveBeenLastCalledWith({ via: 'portal', interval: 'month' });
+    expect(onPlan).toHaveBeenLastCalledWith({ via: 'portal', interval: 'year' });
   });
 
   it('the portal’s no_subscription offers Subscribe (Checkout) instead', async () => {
@@ -786,7 +787,7 @@ describe('Your Whombats', () => {
     expect(await screen.findByText(T.errors.no_subscription)).toBeTruthy();
     await user.selectOptions(screen.getByRole('combobox', { name: T.country }), 'NL');
     await user.click(screen.getByRole('button', { name: T.subscribe }));
-    expect(onPlan).toHaveBeenLastCalledWith({ via: 'checkout', interval: 'month', country: 'NL' });
+    expect(onPlan).toHaveBeenLastCalledWith({ via: 'checkout', interval: 'year', country: 'NL' });
   });
 
   it('an account without accepted terms is asked for them, and they go along', async () => {
@@ -809,7 +810,7 @@ describe('Your Whombats', () => {
     await user.click(subscribe);
     expect(onPlan).toHaveBeenLastCalledWith({
       via: 'checkout',
-      interval: 'month',
+      interval: 'year',
       terms: { version: SUBSCRIPTION_TERMS_VERSION },
       country: 'NL',
     });
@@ -837,7 +838,7 @@ describe('Your Whombats', () => {
     await user.selectOptions(where, 'DE');
     expect(screen.queryByText(T.countryOutside)).toBeNull();
     await user.click(subscribe);
-    expect(onPlan).toHaveBeenLastCalledWith({ via: 'checkout', interval: 'month', country: 'DE' });
+    expect(onPlan).toHaveBeenLastCalledWith({ via: 'checkout', interval: 'year', country: 'DE' });
   });
 
   it('no Whombat linked: no Subscribe, one line to link one (the free month starts then)', () => {
@@ -875,7 +876,7 @@ describe('Your Whombats', () => {
       />,
     );
     // The open page's interval comes first; another asks control, which says until when.
-    expect((screen.getByRole('radio', { name: T.year }) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole('radio', { name: T.yearChoice }) as HTMLInputElement).checked).toBe(true);
     await user.click(screen.getByRole('radio', { name: T.month }));
     await user.selectOptions(screen.getByRole('combobox', { name: T.country }), 'NL');
     await user.click(screen.getByRole('button', { name: T.subscribe }));
@@ -908,14 +909,38 @@ describe('Your Whombats', () => {
       ).toBeTruthy();
       expect(screen.queryByText(T.needsBoxAgain)).toBeNull();
       await user.click(within(plan).getByRole('button', { name: T.manage }));
-      expect(onPlan).toHaveBeenLastCalledWith({ via: 'portal', interval: 'month' });
+      expect(onPlan).toHaveBeenLastCalledWith({ via: 'portal', interval: 'year' });
       unmount();
     }
   });
 
-  it('an older control (no discount said): the month only, no choice', () => {
-    render(<AccountScreen {...props} account={account({ state: 'none', trialAvailable: false })} />);
+  it('an older control (no discount said): the month only, no choice', async () => {
+    const user = userEvent.setup();
+    const onPlan = vi.fn(async (_choice: unknown) => {});
+    render(
+      <AccountScreen
+        {...props}
+        onPlan={onPlan}
+        account={account({ state: 'none', trialAvailable: false })}
+      />,
+    );
     expect(screen.getByText(T.priceMonth)).toBeTruthy();
     expect(screen.queryByRole('radiogroup')).toBeNull();
+    // It refuses an interval it doesn't know, so the year that is chosen elsewhere isn't sent here.
+    await user.selectOptions(screen.getByRole('combobox', { name: T.country }), 'NL');
+    await user.click(screen.getByRole('button', { name: T.subscribe }));
+    expect(onPlan).toHaveBeenLastCalledWith({ via: 'checkout', interval: 'month', country: 'NL' });
+  });
+
+  it('starts on the year, said with its saving', () => {
+    render(
+      <AccountScreen
+        {...props}
+        account={account({ state: 'none', trialAvailable: false, discount: null })}
+      />,
+    );
+    const year = screen.getByRole('radio', { name: T.yearChoice }) as HTMLInputElement;
+    expect(year.checked).toBe(true);
+    expect(T.yearChoice).toContain(LINK_PRICE_YEAR_TEXT);
   });
 });

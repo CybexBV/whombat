@@ -224,6 +224,22 @@
   min-width: 0;
 }
 
+/* Whombat Link's line, with up to two buttons: on a narrow screen they go under the words instead of squeezing them. */
+.noticeWraps {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+
+.noticeWraps > .noticeText {
+  flex-basis: 220px;
+}
+
+@media (max-width: 720px), (pointer: coarse) {
+  .noticeWraps :is(button, a[href]) {
+    min-height: 44px;
+  }
+}
+
 .noticeLink {
   color: var(--ink);
   font-weight: 600;
