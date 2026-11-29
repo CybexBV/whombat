@@ -696,6 +696,7 @@ export class T3Watcher {
       watching: [],
       reported: false,
       personSaid: [],
+      card: false,
       at: this.services.clock().toISOString(),
       ...over,
     };
@@ -737,8 +738,9 @@ export class T3Watcher {
         .where(and(pk, sameProgress(progress)));
       if (quiet) return;
       const questions: T3ThreadQuestion[] = (request?.questions ?? []).slice(0, 4).map((q) => ({
-        id: q.id.slice(0, 200),
-        question: q.question.slice(0, 300),
+        // Whole: an answer keyed by a cut id is refused.
+        id: q.id.slice(0, 2000),
+        question: q.question,
         options: q.options
           .slice(0, 10)
           .map((o) => ({ label: o.label.slice(0, 200), description: o.description })),
@@ -753,6 +755,7 @@ export class T3Watcher {
           requestId,
           questions,
           personSaid: progress.personSaid,
+          card: !watch.councilId && !watch.delegationTaskId,
         }),
       );
       return;

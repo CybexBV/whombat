@@ -231,8 +231,34 @@ describe('a thread the agent handed work to wakes it', () => {
       }),
     ]);
     expect(context.t3Threads?.[0]?.questions[0]?.options.map((o) => o.label)).toEqual(['Blue', 'Green']);
+    // The job's card shows the question with its choices: the agent needn't list them again.
+    expect(context.t3Threads?.[0]?.card).toBe(true);
     // The same question again wakes nobody.
     await pass();
+    expect(await wakes()).toHaveLength(1);
+  });
+
+  it('takes no message while the question waits: T3 Code would hold it, so the question is answered instead', async () => {
+    const sends = () => t3.calls.filter((c) => c.name === 't3_thread_send').length;
+    const before = sends();
+    const a = await turn();
+    const refused = await a.call('t3_thread_send', { threadId, message: 'Mara chose green.' });
+    await a.end();
+    expect(refused.status).toBe('blocked');
+    for (const fact of ['t3_pending_request', 'respond', 'request-7', '"q1"', '"Green"'])
+      expect(refused.message).toContain(fact);
+
+    const { cookie } = await sessionFor(t.services, IDS.mara);
+    const ep = api.conversations.handoffSend;
+    const res = await t.api.inject({
+      method: ep.method,
+      url: `${ep.base}${buildPath(ep.path, { burrow: 'burrow-hq', conversationId: IDS.dmDusty })}`,
+      headers: { cookie },
+      payload: { handoffId: threadId, text: 'Green, please.', mode: 'steer' },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(sends()).toBe(before);
+    // The refused turns were no hand-over: the question's wake stays the only one.
     expect(await wakes()).toHaveLength(1);
   });
 

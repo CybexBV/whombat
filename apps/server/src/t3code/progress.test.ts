@@ -10,6 +10,7 @@ import {
   EMPTY_PROGRESS,
   githubDue,
   githubProgress,
+  HANDOFF_QUESTION_ID_MAX,
   jobAnswerOf,
   linkPullRequest,
   planOf,
@@ -398,6 +399,19 @@ describe('the question and the receipt', () => {
       questions: [{ ...request.questions[0], options: [] } as (typeof request.questions)[0]],
     };
     expect(checkedAnswers(open, { q1: 'Keep it for a week' })).toEqual({ q1: 'Keep it for a week' });
+  });
+
+  it('finds a question whose long id the job cut, and answers T3 Code under the whole id', () => {
+    const long = `Beta and production run an old version. ${'Which way should the release go? '.repeat(12)}`;
+    const asked = {
+      ...request,
+      questions: [{ ...request.questions[0], id: long } as (typeof request.questions)[0]],
+    };
+    const shown = questionOf(asked);
+    expect(shown?.questionId.length).toBe(HANDOFF_QUESTION_ID_MAX);
+    expect(checkedAnswers(asked, { [shown?.questionId as string]: 'Yes' })).toEqual({ [long]: 'Yes' });
+    // A shorter piece of the id names no question.
+    expect(checkedAnswers(asked, { [long.slice(0, 50)]: 'Yes' })).toBeNull();
   });
 
   it('sums the job up in its answer’s first sentence, its tests and its time', () => {

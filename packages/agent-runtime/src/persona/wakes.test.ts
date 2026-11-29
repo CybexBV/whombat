@@ -245,6 +245,37 @@ describe('t3ThreadTurnLines (Whombat t3code.md)', () => {
     expect(text).not.toContain('plain sentences, in your own words: what was done');
   });
 
+  it('points the person to the job’s card for a question it shows, and has the agent answer it, never message it', () => {
+    const asks = (card: boolean) =>
+      t3ThreadTurnLines(
+        woken([
+          moved({
+            event: 'asks',
+            status: 'running',
+            answer: null,
+            requestId: 'request-1',
+            questions: [
+              {
+                id: 'colour',
+                question: 'Which colour should the buttons be?',
+                options: [
+                  { label: 'Blue', description: null },
+                  { label: 'Green', description: null },
+                ],
+                multiSelect: false,
+              },
+            ],
+            card,
+          }),
+        ]),
+        'NO_REPLY',
+      ).join('\n');
+    const shown = asks(true);
+    expect(shown).toContain('Its card in this thread shows the question');
+    expect(shown).toContain('never with t3_thread_send');
+    expect(asks(false)).not.toContain('Its card in this thread shows the question');
+  });
+
   it('says a thread still watching a pull request runs again, and that its waiting needs no reply', () => {
     const text = t3ThreadTurnLines(
       woken([

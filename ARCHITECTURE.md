@@ -1292,7 +1292,9 @@ Setup and operation: `docs/github.md`.
   the agent is woken with a `t3_thread` turn in the Whombat thread it handed the work over in, once per thing and never
   for what its own calls showed it; a thread an automation's step handed work to wakes nobody, as the step waits for it
   itself. While a turn of the agent is at work there the thread is still read and what the person sees kept, but
-  nothing is told or settled until that turn is over. A thread the agent starts is titled with its name first (“Dusty - Fix the login
+  nothing is told or settled until that turn is over. A thread that waits for its question's answer would hold any
+  message until then, so a message to it (the agent's `t3_thread_send`, the person's “Message T3 Code”) is refused with
+  how to answer the question (`t3code/open-question.ts`); the question's whole id goes to the agent. A thread the agent starts is titled with its name first (“Dusty - Fix the login
   bug”), its message ends with when to use subagents (as a delegation's, `subagentRules`) and, in a turn that hands the
   work over for the person, with how to write its last message (`JOB_REPORT_LINES`). A thread is settled in T3 Code
   only once the job it was started for is finished. For a hand-over in the person's turns the agent decides that: the
