@@ -105,9 +105,17 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * the backups somewhere else: `backup.offsite`, `backup.setOffsite`, `backup.removeOffsite`, `backup.copyOffsite`, the
  * backup summary's `offsite`, the recovery material's `offsite` (sent only to a session at minor 22 or later, which
  * reads it) and `backup.adopt`'s `from` (Whombat offsite-copy.md); What's protected and restore tests (`protected.get`,
- * `restoreTests.*`, a guest's `restoreTest`; Whombat backup-trust.md).
+ * `restoreTests.*`, a guest's `restoreTest`; Whombat backup-trust.md); minor 23 is the owner's “When to update”:
+ * `appliance.update.window`, the update status's `window` and `waiting.until`, and `appliance.update.install` for an
+ * update waiting for the window (Whombat update-window.md).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 22 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 23 };
+
+/**
+ * Session protocol minor (major 5) with the owner's “When to update” (`appliance.update.window`): an app offers the
+ * choice only for a box at this minor or later whose manager reports the setting.
+ */
+export const UPDATE_WINDOW_MINOR = 23;
 
 /**
  * Session protocol minor (major 5) that reads Open to the internet (`things.exposure`): an app shows its row and page

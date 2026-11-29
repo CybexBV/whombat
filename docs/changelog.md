@@ -3,6 +3,13 @@
 New things and fixes you can notice, newest first. Every Whombat on Beta gets them within the hour; Production gets
 them once they have been tried on Beta.
 
+## 29 November 2026
+
+- Choose when your Whombat updates itself: under Settings → This Whombat → About → Updates, When to update is Any
+  time, or hours you pick, like 03:00 to 06:00. An update then waits for those hours, and the Updates section says
+  when it installs. Update now still installs it straight away. An update that started keeps going after the hours
+  end, and going back after an update that didn’t work never waits.
+
 ## 28 November 2026
 
 - Keep a copy of your backups somewhere else: under Settings → This Whombat → Backups you can add a bucket at

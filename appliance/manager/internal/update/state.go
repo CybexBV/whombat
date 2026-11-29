@@ -173,6 +173,13 @@ type Deferral struct {
 	Escalated   bool                 `json:"escalated,omitempty"`
 	RuntimeDown time.Time            `json:"runtimeDown,omitempty"`
 	Waiting     string               `json:"waiting,omitempty"` // hold | owner | lock | window | checkpoint | metadata | boundary
+	// ShutSince is when the window closed on a candidate waiting for a quiet moment, and ProbeFrom where the wait for a
+	// quiet moment counts from once it opened again (PhaseSince when zero): hours outside the window don't count
+	// towards holding new work back for it.
+	ShutSince time.Time `json:"shutSince,omitempty"`
+	// Until is when a wait for a window ends: its next opening.
+	Until     time.Time `json:"until,omitempty"`
+	ProbeFrom time.Time `json:"probeFrom,omitempty"`
 }
 
 // Candidate is the release being installed.
@@ -272,8 +279,13 @@ type State struct {
 	// that release. Approved is the release the owner approved, while it is the candidate; it ends when that candidate
 	// is installed, rolled back or dropped, so a later offer of the same release asks again (Whombat
 	// ask-before-updating.md).
-	AskFirst    bool     `json:"askFirst,omitempty"`
-	Approved    string   `json:"approved,omitempty"`
+	AskFirst bool   `json:"askFirst,omitempty"`
+	Approved string `json:"approved,omitempty"`
+	// Window is the owner's “When to update” (nil: never chosen, any time): every candidate waits (Waiting "window")
+	// for those hours. WindowSkip is the release the owner said “Update now” for, while it is the candidate: it doesn't
+	// wait for the window, and it ends as Approved does (Whombat update-window.md).
+	Window      *Window  `json:"window,omitempty"`
+	WindowSkip  string   `json:"windowSkip,omitempty"`
 	LastRefusal string   `json:"lastRefusal,omitempty"`
 	LastFailure *Failure `json:"lastFailure,omitempty"`
 	// VerificationFailures counts, per release tuple digest, the times a release was activated and rolled back (MG-56):

@@ -201,6 +201,12 @@ a full set. The certificate watch judges every served host; Cloudflare's two cer
   `/v1/update/approve`). Its facts say whether it keeps the switch (`update.askFirst`) and when an update waits for the
   owner (`waiting.reason` `owner`), which is one Inbox item (`managed/update-inbox.ts`) until it installs. When the apps
   can't take the yes, the box's recovery menu turns the switch off in the manager's journal.
+- **When to update** (`managed/update-window.ts`, [update-window.md](docs/decisions/update-window.md)): the manager
+  keeps the owner's hours for the box's own updates (`appliance.update.window`, a signed appliance event; the manager's
+  `/v1/update/window`), in the Whombat's time zone, and holds every update until they open (`waiting.reason` `window`
+  with `waiting.until`). An install under way finishes after they close, and going back never waits. Update now
+  (`appliance.update.install`) lets the one release waiting for them through. Its facts always carry the setting
+  (`update.window`) where the manager keeps it.
 - **Check for updates** (`managed/update-check.ts`, [check-for-updates.md](docs/decisions/check-for-updates.md)): the
   manager looks for a newer release once an hour by itself; `appliance.update.check` has it look now (the manager's
   `/v1/update/check`, also `whombat-manager check`), which offers what it finds as its hourly look does. A check within

@@ -153,6 +153,8 @@ type Waiting struct {
 	Reason   release.UpdateWaitReason
 	Since    time.Time
 	Blockers []WaitBlocker
+	// Until is when a wait for a window ends (zero: unknown, or another reason).
+	Until time.Time
 }
 
 // WaitBlocker counts the running items of one kind the safe boundary waits for.
@@ -193,6 +195,9 @@ func WaitingOf(st *State) *Waiting {
 		return nil
 	}
 	w := &Waiting{Reason: reason, Since: d.Since, Blockers: []WaitBlocker{}}
+	if reason == release.UpdateWaitReasonWindow {
+		w.Until = d.Until
+	}
 	counts := map[string]int64{}
 	for _, b := range d.Blockers {
 		k := b.Kind

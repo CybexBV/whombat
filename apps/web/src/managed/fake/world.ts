@@ -447,11 +447,13 @@ export interface FakeUpdate {
     | 'ForwardRepairRequired';
   current?: string;
   candidate?: string | null;
-  waiting?: { reason: string; since: string; blockers: { kind: string; count: number }[] };
+  waiting?: { reason: string; since: string; blockers: { kind: string; count: number }[]; until?: string };
   failureDetail?: Record<string, unknown>;
   lastUpdate?: { release: string; from: string | null; at: string };
   /** Ask before updating (Whombat ask-before-updating.md): absent, the box's manager can't hold updates (no switch). */
   askFirst?: boolean;
+  /** When to update (Whombat update-window.md): absent, the box's manager can't keep hours (no choice). */
+  window?: { anyTime: boolean; start: string; end: string; timeZone: string };
 }
 
 /** The fake SFTP server's host key (trusted on first use when none is given). */
@@ -2840,9 +2842,32 @@ export async function createFakeWorld(): Promise<FakeWorld> {
           save();
           return json(200, { askFirst });
         }
+        // When to update (update-window.md): the fixture box's manager keeps the hours, in the burrow's zone.
+        case 'appliance.update.window': {
+          if (a.updateFacts?.window === undefined)
+            return err(501, 'not_implemented', 'This Whombat can’t keep hours for updates yet.');
+          if (input.start === input.end)
+            return err(400, 'bad_request', 'Pick a different hour to start and to end.');
+          const window = {
+            anyTime: input.anyTime === true,
+            start: String(input.start),
+            end: String(input.end),
+            timeZone: a.updateFacts.window.timeZone,
+          };
+          const held = a.updateFacts.waiting?.reason === 'window';
+          a.updateFacts = {
+            ...a.updateFacts,
+            window,
+            ...(held && window.anyTime ? { waiting: undefined } : {}),
+          };
+          if (held && window.anyTime) a.update = 'Activating';
+          save();
+          return json(200, { window });
+        }
         case 'appliance.update.install': {
           const facts = a.updateFacts;
-          if (facts?.waiting?.reason !== 'owner' || facts.candidate !== input.release)
+          const waits = facts?.waiting?.reason === 'owner' || facts?.waiting?.reason === 'window';
+          if (!waits || facts?.candidate !== input.release)
             return err(409, 'conflict', 'That update isn’t waiting for you any more.');
           a.updateFacts = { ...facts, waiting: undefined };
           a.update = 'Activating';
@@ -2991,6 +3016,7 @@ export async function createFakeWorld(): Promise<FakeWorld> {
               ...(a.updateFacts?.failureDetail && { failureDetail: a.updateFacts.failureDetail }),
               ...(a.updateFacts?.lastUpdate && { lastUpdate: a.updateFacts.lastUpdate }),
               ...(a.updateFacts?.askFirst !== undefined && { askFirst: a.updateFacts.askFirst }),
+              ...(a.updateFacts?.window !== undefined && { window: a.updateFacts.window }),
             },
             providers: state.providers?.[device] ?? [
               {

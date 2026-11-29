@@ -181,6 +181,8 @@ import {
   ApplianceUpdateCheckOutput,
   ApplianceUpdateInstallInput,
   ApplianceUpdateInstallOutput,
+  ApplianceUpdateWindowInput,
+  ApplianceUpdateWindowOutput,
   EndpointsListInput,
   EndpointsListOutput,
   EndpointsRenameInput,
@@ -691,6 +693,8 @@ const SESSION_SPECS = [
   session('appliance.update.install', ApplianceUpdateInstallInput, ApplianceUpdateInstallOutput, 'app'),
   // The owner's “Check for updates” (minor 13; Whombat check-for-updates.md): the box looks for a newer release now.
   session('appliance.update.check', ApplianceUpdateCheckInput, ApplianceUpdateCheckOutput, 'app'),
+  // The owner's “When to update” (minor 23; Whombat update-window.md): the hours the box's manager installs updates in.
+  session('appliance.update.window', ApplianceUpdateWindowInput, ApplianceUpdateWindowOutput, 'app'),
   // Reach and Updates (4.4; Whombat whombat-link.md): how the box is reached, Whombat Link on or off, the update
   // channel, and a phone's push token registered through the box.
   session('reach.get', ReachGetInput, ReachGetOutput, 'app', false),

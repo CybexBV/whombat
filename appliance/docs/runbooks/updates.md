@@ -38,7 +38,7 @@ Typical explanations:
 | reason `hold` | control sent a hold (pause/emergency stop), or, at control only, the owner hasn't approved it yet (below) | resume the rollout in control; for an owner's wait, nothing |
 | reason `owner` (on the box) | the owner turned on “Ask before updating” and hasn't approved this release; it stays staged, the installed release running (UP-X28, MG-159) | only the owner: Update now in This Whombat → About, or the switch off |
 | reason `lock` | the backup service (or a network change) holds maintenance | wait |
-| reason `window` | the assignment's `notBefore` is in the future | wait |
+| reason `window` | the assignment's `notBefore` is in the future, or the owner's “When to update” hours haven't opened (MG-196; `waiting.until` says when) | wait; the owner can press Update now for their own hours |
 | reason `checkpoint` | a contract/incompatible migration, or one after which the installed runtime could not write (its floors, MG-43), needs a verified backup checkpoint and the backup service could not provide one (e.g. no destination: “unprotected”) | fix backups; nothing was changed |
 | reason `metadata` | TUF metadata could not be refreshed before activation | check network/clock/repository |
 | `Failed no_space` (and the other retryable failures: `not_assigned`, `not_staged`, `boundary_lost`, `checkpoint_stale`, `checkpoint_required`, `activation_deferred`) | this box can't right now: staging/import does not fit even after garbage collection (`no_space`), the helper or the metadata isn't ready, work started at the boundary, the checkpoint went stale | free space (`no_space` retries every 30 min) or wait; the box retries by itself. Never a bad release: these codes are the contracts' `RETRYABLE_UPDATE_FAILURES` (CT-147, `release.IsRetryableUpdateFailure`); the manager counts no attempt for them and never quarantines the release for them (MG-54), and control doesn't pause the rollout, alert or mark the device `failed_before`, so “Retry this Whombat” in the panel can help |
@@ -348,9 +348,10 @@ journal.
 | others (`download_corrupt`, `no_space`, `helper_…`, …) | stage, code, release |
 
 The owner's facts (`UpdateFacts`, Settings → This Whombat) carry the same detail, `waiting {reason, since, blockers}`
-(why a staged update waits: `boundary` with the running work counted by kind, `checkpoint`, `window`, `hold`, `lock`,
-`metadata`, `owner`), `lastUpdate {release, from, at}` (the last update that completed, kept in the journal) and
-`askFirst` (the owner's “Ask before updating”; always there, so the app offers the switch).
+(why a staged update waits: `boundary` with the running work counted by kind, `checkpoint`, `window` with `until`,
+`hold`, `lock`, `metadata`, `owner`), `lastUpdate {release, from, at}` (the last update that completed, kept in the
+journal), `askFirst` (the owner's “Ask before updating”; always there, so the app offers the switch) and `window` (the
+owner's “When to update”; always there, so the app offers the choice).
 
 **Older ends.** A control before contracts 0.22 (0.22.4 for `waiting`) answers `400 validation_failed` to the new
 members (`failureDetail`, `waiting`, `runtimeVersion`): the manager sends

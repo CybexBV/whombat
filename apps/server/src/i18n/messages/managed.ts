@@ -94,6 +94,19 @@ export const MANAGED = splitPairs({
     'Je Whombat installeert hem als jij het zegt.',
   ],
   'managed.update.open': ['See the update', 'Bekijk de update'],
+  // When to update: the box's refusals of a choice of hours.
+  'managed.updateWindow.unavailable': [
+    'This Whombat can’t keep hours for updates yet. It needs an update first.',
+    'Deze Whombat kan nog geen tijden voor updates bewaren. Werk hem eerst bij.',
+  ],
+  'managed.updateWindow.sameHour': [
+    'Pick a different hour to start and to end.',
+    'Kies een ander uur om te beginnen en te stoppen.',
+  ],
+  'managed.updateWindow.noAnswer': [
+    'Your Whombat didn’t answer. Try again in a moment.',
+    'Je Whombat gaf geen antwoord. Probeer het zo nog eens.',
+  ],
 
   // Someone in this Whombat through remote help (the Inbox's heads-up).
   'managed.remoteHelp.visitTitle': ['{who} is looking at your Whombat', '{who} kijkt mee op je Whombat'],

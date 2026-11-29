@@ -68,6 +68,8 @@ export const APPLIANCE_EVENT_TYPES = [
   // approved the release that waited for them.
   'update.ask_set',
   'update.approved',
+  // When to update (minor 23; `UpdateWindowAuditPayload`): the owner chose any time or the hours updates install in.
+  'update.window_set',
   // Whombat Link and the update channel (4.4; `LinkAuditPayload`, `UpdateChannelAuditPayload`): the owner turned Link
   // on or off, control moved it (grace, ended, on again), the owner chose a channel.
   'link.on',

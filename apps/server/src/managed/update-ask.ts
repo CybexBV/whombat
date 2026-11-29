@@ -6,7 +6,8 @@
  *
  * - `appliance.update.ask {askFirst}` → `{askFirst}`: the setting the manager now keeps.
  * - `appliance.update.install {release}` → `{release}`; `conflict` (`update.not_waiting`) when that release no longer
- *   waits for the owner.
+ *   waits for the owner. It is also “Update now” for a release waiting for the owner's “When to update”
+ *   (`update-window.md`): the manager lets that release through the hours.
  * A manager that can't hold updates (no `askFirst` in its facts, or 404) answers `not_implemented`.
  */
 import { LOCAL_API_VERSION } from '@whombat/control-contracts/local';

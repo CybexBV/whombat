@@ -11,6 +11,7 @@
  */
 import { z } from 'zod';
 import { Rfc3339 } from './backup.js';
+import { TimeZoneName } from './common.js';
 
 /** How often the manager samples (seconds). */
 export const HOST_SAMPLE_INTERVAL_S = 10;
@@ -42,13 +43,6 @@ export const HOST_METRICS_DAYS = 30;
 const Bytes = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 /** Tenths of a percent, 0–1000 (integers cross languages exactly): 124 is 12.4 %. */
 const Permille = z.number().int().min(0).max(1_000);
-
-/** An IANA time zone name (`Europe/Amsterdam`, `UTC`). */
-export const TimeZoneName = z
-  .string()
-  .min(1)
-  .max(64)
-  .regex(/^[A-Za-z0-9_+./-]+$/);
 
 /**
  * One point: the averages over its step (`cpuPermille`, `memoryUsedBytes`), the busiest sample in it (`cpuPeakPermille`) and the

@@ -20,7 +20,7 @@ import { markNotificationsRead, updatePreferences } from '../commands/account';
 import { sendMessage } from '../commands/messages';
 import { applianceEndpoints, applianceEvents, notifications } from '../db/schema/index';
 import { clearDecidedApproval, type NotificationDraft, notify } from '../domain/notify';
-import { IDS } from '../seed/test-world';
+import { IDS, TEST_TZ } from '../seed/test-world';
 import { useManagedRuntime } from '../test/managed';
 import { accountOf } from '../test/tokens';
 import { AdminSocket } from './admin-socket';
@@ -321,6 +321,73 @@ describe('ask before updating (ask-before-updating.md)', () => {
     expect(events.map((e) => [e.type, e.payload])).toEqual([
       ['update.ask_set', { byAccountId: expect.any(String), askFirst: true }],
       ['update.approved', { byAccountId: expect.any(String), release: 'pve-20261116.1' }],
+    ]);
+  });
+});
+
+describe('when to update (update-window.md)', () => {
+  const since = '2026-11-29T08:00:00Z';
+  const anyTime = { anyTime: true, start: '03:00', end: '06:00', timeZone: 'UTC' };
+  const facts = (extra: Record<string, unknown>) => ({
+    v: 1,
+    backup: null,
+    update: {
+      state: 'Staged',
+      current: 'pve-20261128.1',
+      candidate: 'pve-20261129.1',
+      lastCheckedAt: since,
+      deferredReason: null,
+      failure: null,
+      askFirst: false,
+      ...extra,
+    },
+  });
+
+  it('a manager that doesn’t keep hours offers no choice', async () => {
+    expect(await call('/facts', facts({}))).toMatchObject({ status: 200 });
+    const c = await m.client(await m.enroll(IDS.mara));
+    expect(
+      await c.request('appliance.update.window', { anyTime: false, start: '03:00', end: '06:00' }),
+    ).toMatchObject({ t: 'error', code: 'not_implemented' });
+  });
+
+  it('the owner’s hours reach the manager in the Whombat’s time zone, signed; Update now skips them', async () => {
+    m.manager.window = { ...anyTime };
+    expect(await call('/facts', facts({ window: anyTime }))).toMatchObject({ status: 200 });
+    const c = await m.client(await m.enroll(IDS.mara));
+    expect(
+      await c.request('appliance.update.window', { anyTime: false, start: '04:00', end: '04:00' }),
+    ).toMatchObject({ t: 'error', code: 'bad_request' });
+    expect(
+      await c.request('appliance.update.window', { anyTime: false, start: '22:00', end: '02:00' }),
+    ).toMatchObject({
+      t: 'result',
+      output: { window: { anyTime: false, start: '22:00', end: '02:00', timeZone: TEST_TZ } },
+    });
+    expect(m.manager.window).toEqual({ anyTime: false, start: '22:00', end: '02:00', timeZone: TEST_TZ });
+    // The manager holds the update for the hours, and appliance.status says when it installs.
+    const window = { anyTime: false, start: '22:00', end: '02:00', timeZone: TEST_TZ };
+    const waiting = { reason: 'window', since, blockers: [], until: '2026-11-29T21:00:00Z' };
+    expect(await call('/facts', facts({ window, waiting }))).toMatchObject({ status: 200 });
+    expect(updateOf(await c.request('appliance.status', {}))).toMatchObject({
+      window,
+      waiting: { reason: 'window', until: '2026-11-29T21:00:00.000Z' },
+    });
+    m.manager.ownerWaits = 'pve-20261129.1';
+    expect(await c.request('appliance.update.install', { release: 'pve-20261129.1' })).toMatchObject({
+      t: 'result',
+      output: { release: 'pve-20261129.1' },
+    });
+    const events = await m.t.services.db
+      .select()
+      .from(applianceEvents)
+      .where(inArray(applianceEvents.type, ['update.window_set']))
+      .orderBy(asc(applianceEvents.seq));
+    expect(events.map((e) => [e.type, e.payload])).toEqual([
+      [
+        'update.window_set',
+        { byAccountId: expect.any(String), anyTime: false, start: '22:00', end: '02:00', timeZone: TEST_TZ },
+      ],
     ]);
   });
 });

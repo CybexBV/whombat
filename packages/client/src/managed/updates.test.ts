@@ -7,13 +7,17 @@ import {
   askFirstView,
   backupBlocksText,
   hasUpdateCheck,
+  hasUpdateWindow,
+  installsAtText,
   onSessionReopen,
   sinceText,
   type UpdateStatus,
   updateCheckNotice,
   updatePollMs,
   updateReady,
+  updateText,
   updateView,
+  updateWindowView,
   WHATS_NEW_NO_UPDATE,
   whatsNewNotice,
   whatsNewPollMs,
@@ -340,6 +344,85 @@ describe('Ask before updating (Whombat ask-before-updating.md ABU-01, ABU-03)', 
     expect(askFirstView({ update: null })).toBeNull();
     expect(askFirstView({ update: { ...base, askFirst: false } })).toMatchObject({ on: false });
     expect(askFirstView({ update: { ...base, askFirst: true } })).toMatchObject({ on: true });
+  });
+});
+
+describe('When to update (Whombat update-window.md)', () => {
+  const minor23 = { major: 5, minor: 23 };
+  const hours = { anyTime: false, start: '22:00', end: '02:00', timeZone: 'Europe/Amsterdam' };
+
+  it('shows only for a box at minor 23 whose manager keeps hours', () => {
+    const withWindow = { update: { ...base, window: hours } };
+    expect(hasUpdateWindow(minor23, withWindow)).toBe(true);
+    expect(hasUpdateWindow({ major: 5, minor: 22 }, withWindow)).toBe(false);
+    expect(hasUpdateWindow(minor23, { update: base })).toBe(false);
+    expect(updateWindowView({ update: base }, minor23)).toBeNull();
+  });
+
+  it('says any time, or the hours, and names the zone only when it isn’t the device’s', () => {
+    const anyTime = updateWindowView({ update: { ...base, window: { ...hours, anyTime: true } } }, minor23, {
+      deviceTimeZone: 'Europe/Amsterdam',
+    });
+    expect(anyTime).toMatchObject({
+      anyTime: true,
+      start: '22:00',
+      end: '02:00',
+      value: 'Any time',
+      zone: null,
+    });
+    const set = updateWindowView({ update: { ...base, window: hours } }, minor23, {
+      deviceTimeZone: 'Europe/Amsterdam',
+    });
+    expect(set?.value).toContain('22:00');
+    expect(set?.value).toContain('02:00');
+    expect(set?.zone).toBeNull();
+    const away = updateWindowView({ update: { ...base, window: hours } }, minor23, {
+      deviceTimeZone: 'America/New_York',
+    });
+    expect(away?.zone).toContain('Amsterdam');
+    const nl = updateWindowView({ update: { ...base, window: hours } }, minor23, {
+      deviceTimeZone: 'America/New_York',
+      locale: 'nl',
+    });
+    expect(nl?.value).toContain('Tussen');
+    expect(nl?.zone).toContain('Amsterdam');
+  });
+
+  it('says when an update waiting for the hours installs, on the Whombat’s clock', () => {
+    const zone = { timeZone: 'Europe/Amsterdam' };
+    // 29 September: Amsterdam is UTC+2.
+    expect(installsAtText('2026-09-29T20:00:00Z', { now: NOW, ...zone })).toMatch(/tonight.*22:00/);
+    expect(installsAtText('2026-09-30T01:00:00Z', { now: NOW, ...zone })).toMatch(/tonight.*03:00/);
+    expect(installsAtText('2026-09-29T14:00:00Z', { now: NOW, ...zone })).toMatch(/today.*16:00/);
+    expect(installsAtText('2026-09-30T08:00:00Z', { now: NOW, ...zone })).toMatch(/tomorrow.*10:00/);
+    expect(installsAtText('2026-10-02T01:00:00Z', { now: NOW, ...zone })).toMatch(/2 October.*03:00/);
+    expect(installsAtText('2026-09-30T01:00:00Z', { now: NOW, ...zone, locale: 'nl' })).toMatch(
+      /vannacht.*03:00/,
+    );
+  });
+
+  it('an update waiting for the hours says when, with its version and Update now', () => {
+    const v = view({
+      ...base,
+      state: 'Staged',
+      candidate: 'pve-20261129.1',
+      window: hours,
+      waiting: {
+        reason: 'window',
+        since: '2026-09-29T11:02:00Z',
+        blockers: [],
+        until: '2026-09-29T20:00:00Z',
+      },
+    });
+    expect(v.rows[1]).toMatchObject({ dot: 'warn', action: 'install', release: 'pve-20261129.1' });
+    expect(v.rows[1]?.title).toMatch(/tonight.*22:00/);
+    expect(v.rows[1]?.meta).toContain('pve-20261129.1');
+  });
+
+  it('the saved hours are told back', () => {
+    const w = updateText();
+    expect(w.windowSaved({ anyTime: false, start: '03:00', end: '06:00' })).toContain('03:00');
+    expect(updateText('nl').windowSaved({ anyTime: false, start: '03:00', end: '06:00' })).toContain('06:00');
   });
 });
 
