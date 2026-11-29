@@ -2,7 +2,8 @@
  * A member's phone asks for nothing of the owner's (Whombat members-channels.md): the session the app uses
  * answers an op a member's session doesn't resolve (`MEMBER_SESSION_OPS`) itself, as the box would (`unknown_op`),
  * without sending it. Until `me.get` has said who the viewer is, such an op waits for the answer: the owner's goes out
- * then, a member's is refused. `me.get`, the members' ops and the enrollment channel's go out at once.
+ * then, a member's is refused. `me.get` and the other ops a member may ask for go out at once; the enrollment channel's
+ * others (claiming, pairing) are the owner's and wait like the rest.
  */
 import type { ApplianceSession, OperationResponse } from '@whombat/client/session';
 import { memberSessionOp } from '@whombat/protocol/session';
@@ -15,9 +16,9 @@ export interface RoleGate {
   role(): GateRole | null;
 }
 
-/** Whether a member's session may ask for this op: the members' list and the enrollment channel's. */
+/** Whether a member's session may ask for this op: exactly the box's own list, so the phone never asks for more. */
 export function memberMayAsk(op: string): boolean {
-  return memberSessionOp(op) || op.startsWith('enroll.');
+  return memberSessionOp(op);
 }
 
 /** The box's own answer to an op it doesn't resolve for a member. */

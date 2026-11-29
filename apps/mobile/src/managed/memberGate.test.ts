@@ -15,10 +15,13 @@ function fakeSession() {
 }
 
 describe('memberMayAsk', () => {
-  it('opens the members’ ops and the enrollment channel only', () => {
+  it('opens exactly the ops a member’s session resolves', () => {
     expect(memberMayAsk('channels.list')).toBe(true);
     expect(memberMayAsk('me.get')).toBe(true);
     expect(memberMayAsk('enroll.invite.accept')).toBe(true);
+    expect(memberMayAsk('enroll.link.create')).toBe(true);
+    // Claiming and pairing are the owner's, though they share the enrollment channel's prefix.
+    expect(memberMayAsk('enroll.claim.begin')).toBe(false);
     expect(memberMayAsk('conversations.bootstrap')).toBe(false);
     expect(memberMayAsk('members.list')).toBe(false);
     expect(memberMayAsk('approvals.decide')).toBe(false);
