@@ -126,6 +126,7 @@ type srvState struct {
 	forecast       map[string]float64                 // volume entity -> days until full (forecast job)
 	macHelperOff   time.Time                          // a Mac's helper missing from the screen's session since then
 	diskUsage      map[string]proto.DiskUsageResponse // mount -> latest on-request breakdown
+	made           map[string]madeGuest               // guest id -> a guest a change made, until a report has it (made_guests.go)
 }
 
 // New opens the data directory and prepares the hub. It prints the
@@ -599,7 +600,7 @@ func (h *Hub) stateOf(s *srvState, parents map[string]string) *model.ServerState
 	st := &model.ServerState{
 		ID: s.meta.ID, Hostname: s.meta.Hostname, Group: s.meta.Group, Location: s.meta.Location, Address: addr,
 		RCConsole: s.meta.RCConsole, RCPower: s.meta.RCPower, RCHostShell: s.meta.RCHostShell, RCHostPower: s.meta.RCHostPower,
-		RCManage: s.meta.RCManage, RCDiagnose: s.meta.RCDiagnose, Report: s.report, ReportAt: s.reportAt,
+		RCManage: s.meta.RCManage, RCDiagnose: s.meta.RCDiagnose, Report: s.reportWithMade(h.now()), ReportAt: s.reportAt,
 		LastSeen: s.lastFrame, Connected: s.conn != nil, Via: s.conn.Via(), ClockSkewS: s.skew, AgentVersion: s.meta.AgentVersion,
 		HeartbeatTimeout: h.cfg.HeartbeatTimeout,
 		ParentSetting:    s.meta.Parent, DetectedParent: parents[s.meta.ID],

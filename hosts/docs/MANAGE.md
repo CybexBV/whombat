@@ -1016,6 +1016,12 @@ the agent reads the containers and image checks again and reports at once.
   `choices`, `{items: [...]}`); changes 200 `{ok, changes, audit_id}` or
   **202** `{ok, task: {id}, new_id, audit_id}` when a task runs; `new_id`
   is the hub guest id (`pve:123`).
+- A guest a create or a clone made (Proxmox VE, Incus) is in the server's
+  guest lists as soon as the change succeeded (its task ended `ok` or
+  `warning`), with the name and kind it was made with, so an action or a
+  backup right after it finds it. The agent's next report that has it
+  takes over; without one it goes again after 2 minutes. libvirt's agent
+  reports at once after a change.
 ### 3.1 Routes
 
 All under `/api/v1/servers/{id}`; `{guestId}` is the hub guest id

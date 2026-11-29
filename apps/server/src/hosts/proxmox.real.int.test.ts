@@ -164,8 +164,9 @@ describe.skipIf(!present)('Proxmox through the real hosts service', () => {
           ca,
           '--n',
           '5',
+          // Reports far apart, so the backup right after the create can't be waiting for one.
           '--interval',
-          '2s',
+          '30s',
           '--history',
           '30m',
           '--offline-after',
@@ -238,13 +239,9 @@ describe.skipIf(!present)('Proxmox through the real hosts service', () => {
       .from(dispatches)
       .where(eq(dispatches.id, followed?.dispatchId as string));
     expect(woken?.trigger).toBe('task_finished');
-    // The new container is in the server's list from its next report after the task (every 2 s here).
-    await expect
-      .poll(async () => (await call('guests_list', { server: 'shale' })).content ?? '', {
-        timeout: 30_000,
-        interval: 500,
-      })
-      .toContain(`"${out.guest}"`);
+    // The hosts service lists the new container as soon as its task ended, before the agent's next report, so it
+    // can be backed up at once.
+    expect((await call('guests_list', { server: 'shale' })).content).toContain(`"${out.guest}"`);
     const backup = await call('guest_backup', { server: 'shale', guest: out.guest, action: 'create' });
     expect(backup.status, backup.message).toBe('ok');
   }, 120_000);
