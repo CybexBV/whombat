@@ -3,6 +3,12 @@
 New things and fixes you can notice, newest first. Every Whombat on Beta gets them within the hour; Production gets
 them once they have been tried on Beta.
 
+## 29 November 2026
+
+- After your Whombat updates itself, your assistant writes you a short note in your Inbox: what changed that you can
+  notice and why, like a newer assistant or the system’s security fixes. When no AI is set up, Whombat says it in its
+  own words. See what’s new takes you to the whole list.
+
 ## 28 November 2026
 
 - Keep a copy of your backups somewhere else: under Settings → This Whombat → Backups you can add a bucket at
