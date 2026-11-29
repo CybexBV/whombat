@@ -50,7 +50,12 @@ phone's approval screen (core `approvalCardFacts`, web `AskCard`;
 Automations · Settings; a tab's screen has one top row: Places' ☰ at the left, the tab's title, and Search's magnifier at
 the right ([chat-inbox-phone.md](../app/decisions/chat-inbox-phone.md), [one-chat.md](../decisions/one-chat.md), [automations-tab.md](../app/decisions/automations-tab.md),
 [sidebar-tabs.md](../decisions/sidebar-tabs.md), [final-shell-web.md](../decisions/final-shell-web.md)). On a Whombat
-with channels the phone's Chat tab has a row of rooms under its title: the owner's Private, the channels, New channel
+with channels the web's sidebar has CHANNELS under the places (`app/shell/channelsSidebar.ts`): the owner's Private,
+each `# name` with its count, New channel; a channel is a room at `/channels/<id>`, Chat's inbox under the channel's
+head (`features/channels/`), whose composer addresses nobody and lists who is there on `@`. A member's web app is
+`BurrowShell`'s `MemberShell` (the channels and `MEMBER_SETTINGS_PAGES` only), its session answers
+`conversations.bootstrap` from `me.get` and `channels.people` (`withMemberBootstrap`), an invitation opens `/join` on
+the box (`managed/InviteJoin.tsx`), and the owner's Settings → People is `settings/PeoplePage.tsx`. The phone's Chat tab has a row of rooms under its title: the owner's Private, the channels, New channel
 (`ui/roomStrip.tsx`, `data/rooms.ts`); a channel opens in Chat's own room body. A member's phone reads `me.get`, makes
 its bootstrap from `me.get` and `channels.people` (`data/MemberBurrow.tsx`), shows only Chat with the channels and its
 own Settings, and its session answers the owner's ops itself (`managed/memberGate.ts`); an invitation link opens where

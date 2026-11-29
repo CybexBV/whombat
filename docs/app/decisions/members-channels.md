@@ -3,6 +3,28 @@
 How the web and the phone show invited members and shared channels. What holds everywhere is Whombat
 [members-channels.md](../../decisions/members-channels.md) (MC-01…).
 
+## The web (AMC-01…)
+
+Code: `apps/web/src/features/channels/` (`ChannelRoomScreen`, `ChannelThreadPane`, `ChannelSettledPane`,
+`ChannelDialogs`, `useChannelComposer`, `useChannelPeopleHere`), `app/shell/channelsSidebar.ts`, `AssistantSidebar`,
+`BurrowShell` (`OwnerShell`, `MemberShell`), `messaging/mentionList.ts`, `Composer`, `ThreadPane`, `cards/MessageCard`
+and `ApprovalCard`, `settings/PeoplePage.tsx`, `managed/InviteJoin.tsx`, and the fixtures (`app/channelsFixtures.ts`,
+`managed/fake/world.ts`). The words are `i18n/en-members.ts` and `nl-members.ts` (`mc.*`).
+
+| ID | Decision | Why |
+|---|---|---|
+| AMC-01 | **CHANNELS is a sidebar section under the places** (`channelsSidebar`): for the owner Private (Chat, with a lock) first once a channel exists, then `# name` by name with its unread pill, then New channel; for a member the channels only. The open room is the selected row. No section while `channels.list` hasn't answered or the box doesn't know channels. | MC-12; the reference's CHANNELS list, and an older box keeps today's sidebar. |
+| AMC-02 | **A channel is a room at `/channels/<id>`** (`/channels` opens the first by name; the owner without one goes to Chat): Chat's inbox (open threads, All · Unread, Settled, the thread beside the list from 1240px) under the reference's channel head: `# name`, the topic, up to six faces, “N in room”, and for the owner the settings button. | MC-11: threads work as in Chat, so the room is Chat's; the head is the reference's. |
+| AMC-03 | **New channel and Channel settings are dialogs** (`ChannelDialogs`): a name with its `#` and an optional topic, the first offered as “general”; settings add “{assistant} answers everything here” and Archive. Only the owner sees them. | MC-10; small forms don't need a page. |
+| AMC-04 | **In a channel the composer addresses nobody** (`agentId` null, no skills or `/` tools): `@` opens a list of who is in the channel (`channels.people`: the people and the assistant, never the owner's other agents or the viewer; at most six, the assistant first; ↑ ↓, Enter or Tab, Escape), and a quiet line under the box says when the assistant answers there (`channelHint`). | MC-21: the assistant answers when named; the line saves guessing. |
+| AMC-05 | **Every message in a channel shows its author's name and face**, the viewer's own too; the faces come from the bootstrap with `channels.people` added (`useChannelPeopleHere`), so a member who joined since still has a name. | Several people write in one place. |
+| AMC-06 | **A member's approval card has no buttons or details**: its top says “{assistant} asked {owner}” and its foot “Waiting for {owner}”; a member's rows and thread head don't say “Waiting for you” (`waiting` is the owner's). | MC-24: only the owner answers. |
+| AMC-07 | **Settings → People is the owner's page** (`PeoplePage`, offered on a box at session minor 24 and up): Invite someone (a name and talk · ask · work, Ask first), the link shown once with Copy link and its QR code, open invitations with Withdraw, then the people (the owner first; a member's devices, last seen, an access select and Remove with a confirmation) and “N of 20”. Invite is off at the limit. | MC-02, MC-04, MC-20. |
+| AMC-08 | **The members' shell** (`MemberShell`): the sidebar holds only the channels and the person's row (no team reports or versions in its menu), no modals, bar buttons or place lists; Settings shows `MEMBER_SETTINGS_PAGES` (Profile without finished threads, Notifications without reach, Look and language, Sign-in and security). Any other address goes to `/channels`, and screens that read the box's status, screens or hosts don't ask for a member. | MC-32: only what a member can use; asking for the rest only fills error states. |
+| AMC-09 | **A member's session answers `conversations.bootstrap` itself** (`withMemberBootstrap`, from `me.get` and `channels.people`), so the shell's one bootstrap read works unchanged; whether this browser belongs to a member is remembered per box, so the right shell draws before `me.get` answers. | MC-30 refuses the op; one bootstrap keeps every screen's reads the same. |
+| AMC-10 | **An invitation opens `/join` on the box** (`InviteJoinScreen`, where a device link opens): it names the Whombat and who invites, offers the name the owner typed, says until when it works, and Join enrolls this browser; a used, withdrawn or expired one says so with the way back. | MC-02: the invitation has the device link's form, so the same entry point. |
+| AMC-11 | **The fixtures have both sides**: the assistant shell's fixtures pick the owner's or a member's world (`VITE_FIXTURE_CHANNELS` or the `whombat:fixture-channels` key, `owner` · `member`); the fake box world answers `members.*` and the invitation ops, and keeps made invitations over a reload. | Screens are checked without a box, as a member too. |
+
 ## The phone (MCP-01…)
 
 | ID | Decision | Why |
