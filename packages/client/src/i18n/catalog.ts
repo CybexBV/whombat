@@ -1443,6 +1443,8 @@ const CLIENT_EN = {
   'whatsNew.notice': 'Whombat updated',
   'whatsNew.open': 'Read',
   'whatsNew.see': 'See what’s new',
+  // A thread's choice of what answers that wasn't saved (`chat/runtime.ts`)
+  'chatRuntime.notSaved': 'Couldn’t change that. Try again in a moment.',
 } as const satisfies MessageCatalog;
 
 export type ClientMessageKey = keyof typeof CLIENT_EN;
@@ -2896,6 +2898,7 @@ const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
   'whatsNew.notice': 'Whombat is bijgewerkt',
   'whatsNew.open': 'Lezen',
   'whatsNew.see': 'Bekijk wat er nieuw is',
+  'chatRuntime.notSaved': 'Dat kon niet worden gewijzigd. Probeer het zo nog eens.',
 };
 
 /**

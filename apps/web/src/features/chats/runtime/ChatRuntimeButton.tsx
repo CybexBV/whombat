@@ -35,6 +35,7 @@ import { createPortal } from 'react-dom';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { Toggle } from '../../../components/Toggle';
+import { useWebI18n } from '../../../i18n/provider';
 import { useLocaleWords } from '../../../i18n/words';
 import { AnotherModel } from '../../agent/AnotherModel';
 import styles from './ChatRuntime.module.css';
@@ -95,10 +96,11 @@ export function ChatRuntimeButton({
   setUpHref = { to: '/settings', search: { tab: 'ai' } },
 }: ChatRuntimeButtonProps) {
   const CHAT_RUNTIME_COPY = useLocaleWords(chatRuntimeCopy);
+  const { tag } = useWebI18n();
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const describedId = useId();
-  const button = chatRuntimeButton(view, runtime);
+  const button = chatRuntimeButton(view, runtime, tag);
   const close = useCallback((restore: boolean) => {
     setOpen(false);
     if (restore) buttonRef.current?.focus();
@@ -139,7 +141,7 @@ export function ChatRuntimeButton({
           </span>
         )}
         <span className={styles.buttonTip} aria-hidden="true">
-          {chatRuntimeLine(button)}
+          {chatRuntimeLine(button, undefined, tag)}
         </span>
         <span id={describedId} className={styles.srOnly}>
           {`${button.providerLabel} · ${button.label}${button.fast ? ` · ${CHAT_RUNTIME_COPY.fast}` : ''}`}
@@ -187,6 +189,7 @@ function ChatRuntimePopover({
   onClose,
 }: PopoverProps) {
   const CHAT_RUNTIME_COPY = useLocaleWords(chatRuntimeCopy);
+  const { tag } = useWebI18n();
   const ref = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<{ left: number; bottom: number; maxHeight: number } | null>(null);
   const [allModels, setAllModels] = useState(false);
@@ -195,11 +198,11 @@ function ChatRuntimePopover({
   const models = chatModelsOf(view, runtime.provider);
   const provider = chatProviderOf(view, runtime.provider);
   // A started thread keeps its provider (Whombat HN-06; AP-5600): its own segment only, its own words.
-  const segments = chatProviderSegments(view, runtime, inThread);
-  const hints = chatProviderHints(view, inThread ? runtime.provider : undefined);
-  const list = chatModelRows(models, runtime.model, allModels);
-  const efforts = chatEffortChoices(models, runtime);
-  const fast = chatFastRow(provider, runtime, inThread ? threadState : null);
+  const segments = chatProviderSegments(view, runtime, inThread, tag);
+  const hints = chatProviderHints(view, inThread ? runtime.provider : undefined, tag);
+  const list = chatModelRows(models, runtime.model, allModels, tag);
+  const efforts = chatEffortChoices(models, runtime, tag);
+  const fast = chatFastRow(provider, runtime, inThread ? threadState : null, tag);
   const makeDefault = onMakeDefault && chatMakeDefaultShown(view, runtime);
 
   useLayoutEffect(() => {
@@ -405,7 +408,7 @@ function ChatRuntimePopover({
       )}
       {fastRow}
       <div className={styles.footer}>
-        <span className={styles.scope}>{chatRuntimeScope(inThread)}</span>
+        <span className={styles.scope}>{chatRuntimeScope(inThread, tag)}</span>
         {makeDefault && (
           <button
             type="button"
