@@ -25,6 +25,9 @@ picture of him in the apps is made from this folder. Decisions: `docs/decisions/
   `skateboard`, `carrot`, `baking`, `yoga`, `dancing`, `deckchair`, `bubbles`, `plane`, `unicycle`, `birdhouse`,
   `birdie`, `hoop`) and four for their season (`snowman`, `sandcastle`, `leaves`, `pumpkin`). Their props stand on
   the same line and are cut out with him.
+- `approved/site/`: pictures only the website (whombat.com) shows, on the figures' canvas and line: `keys` (the key
+  room) and `letter` (the Privacy page). The site makes its own files from this folder (its `scripts/dusty-art.sh`);
+  `export-art.sh` leaves them out, so the apps don't carry them.
 - `prompts/`: the briefs that made the approved pictures, and the final prompts the model wrote from them.
 - `manifest.json`: every approved picture, what it was made from and what it is for.
 
