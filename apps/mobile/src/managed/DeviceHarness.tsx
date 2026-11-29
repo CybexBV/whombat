@@ -3,6 +3,8 @@
  * builds only when `EXPO_PUBLIC_WHOMBAT_HARNESS_URL` is set: runs the real client stack on this device — the
  * endpoint key in expo-secure-store, the relay dial over React Native's WebSocket, the Noise initiator pinned to
  * the harness appliance, session protocol v1 — and reports each check to the harness (`POST /report`).
+ *
+ * i18n-ignore-file: a debug-only test harness, never in a release build.
  */
 
 import type { ICryptoInterface } from '@libp2p/noise';
