@@ -1,7 +1,8 @@
 import { api } from '@whombat/core/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFakeAppliance, type FakeApplianceOptions } from './fake';
-import { createSecureSession, type SecureSessionOptions } from './secure';
+import { createSecureSession } from './secure';
+import type { SecureSessionOptions } from './secure-policy';
 import type { ApplianceSession } from './types';
 import type { SessionConnector } from './wire';
 

@@ -113,7 +113,8 @@ import {
 } from './receipts';
 import { REMOTE_HELP_SESSION_HANDLERS, type RemoteHelpService } from './remote-help';
 import { SessionOpError } from './session-error';
-import { assistantPrincipal, isScreenSession, type SessionPrincipal, type TrustService } from './trust';
+import { assistantPrincipal, isScreenSession, type SessionPrincipal } from './trust';
+import type { TrustService } from './trust-service';
 import { UPDATE_ASK_SESSION_HANDLERS } from './update-ask';
 import { UPDATE_CHECK_SESSION_HANDLERS } from './update-check';
 import { UPDATE_WINDOW_SESSION_HANDLERS } from './update-window';

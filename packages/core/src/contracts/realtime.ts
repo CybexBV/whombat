@@ -16,13 +16,8 @@ import { Deployment } from '../domain/deployment.js';
 import { Grant } from '../domain/grant.js';
 import { HANDOFFS_MAX, Handoff } from '../domain/handoff.js';
 import { HomePart } from '../domain/home.js';
-import {
-  HostAlert,
-  HostGuestState,
-  HostInstallState,
-  HostRepointState,
-  HostServer,
-} from '../domain/hosts.js';
+import { HostAlert, HostGuestState, HostServer } from '../domain/hosts.js';
+import { HostInstallState, HostRepointState } from '../domain/hosts-enroll.js';
 import { Message } from '../domain/message.js';
 import { Plan } from '../domain/plan.js';
 import { Agent, Person, Principal } from '../domain/principal.js';

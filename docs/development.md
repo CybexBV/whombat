@@ -142,6 +142,7 @@ repository, such as Whombat's cloud services, takes the contracts as releases: `
 | `pnpm app:release` | The box's page as one checksummed archive, `dist-release/app/<version>/` (`docs/app/publishing.md`) |
 | `pnpm notices` | Regenerate `THIRD_PARTY_NOTICES.md` (`--check` to verify) |
 | `pnpm decision-ids` | Check that each decision id is defined in one decision file and that every id cited in code appears in the docs (`--write` rewrites `scripts/decision-ids/baseline.json`) |
+| `pnpm file-sizes` | Check that no code file passed 1,500 lines and no listed big one grew (`pnpm lint` runs it; `--write` lowers the counts in `scripts/file-size/baseline.json` after a file shrank) |
 | `pnpm db:migrate` | Apply Drizzle migrations to `DATABASE_URL` |
 | `pnpm db:reset` | Drop and recreate the schema, then migrate — only your own disposable database |
 | `pnpm db:seed` | Load the mock world (`--relative` shifts it to today) |

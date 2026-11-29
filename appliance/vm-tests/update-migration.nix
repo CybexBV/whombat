@@ -53,9 +53,17 @@ let
   };
   # MG-56: a release that failed after activation is rolled back and waits for control; before, it is quarantined (the
   # test's single attempt).
-  waitsForControl = lib.hasInfix "afterVerificationFailure" (
-    builtins.readFile (managerSource + "/manager/internal/update/engine.go")
-  );
+  waitsForControl =
+    let
+      # The update engine's source: engine.go, with the engine_*.go files beside it where the source has them.
+      dir = managerSource + "/manager/internal/update";
+      isEngine = f: lib.hasPrefix "engine" f && lib.hasSuffix ".go" f && !lib.hasSuffix "_test.go" f;
+    in
+    lib.hasInfix "afterVerificationFailure" (
+      lib.concatMapStrings (f: builtins.readFile "${dir}/${f}") (
+        builtins.filter isEngine (builtins.attrNames (builtins.readDir dir))
+      )
+    );
   inherit (rts) old new;
   expand = rts.expanded;
   contract = rts.contracted;

@@ -1,6 +1,7 @@
 import { APP_UPDATE_MAX } from '../app-updates.js';
 import type { JsonObject, JsonValue } from '../common.js';
-import { HOST_PACKAGE_NAME_PATTERN, HOST_PACKAGES_MAX, HOST_SCREEN_LIMITS } from '../hosts.js';
+import { HOST_PACKAGE_NAME_PATTERN, HOST_PACKAGES_MAX } from '../hosts-detail.js';
+import { HOST_SCREEN_LIMITS } from '../hosts-screen.js';
 import {
   builtin,
   type CatalogEntryInput,

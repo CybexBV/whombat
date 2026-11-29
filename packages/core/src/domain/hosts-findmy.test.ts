@@ -4,7 +4,6 @@
  */
 import { describe, expect, it } from 'vitest';
 import { api } from '../contracts/index.js';
-import { HostScreenBody, HostScreenResult } from './hosts.js';
 import {
   findMyProblemText,
   HostFindMy,
@@ -12,6 +11,7 @@ import {
   HostFindMyMapQuery,
   HostFindMyPerson,
 } from './hosts-findmy.js';
+import { HostScreenBody, HostScreenResult } from './hosts-screen.js';
 
 const ok = (b: Record<string, unknown>) => HostScreenBody.safeParse(b).success;
 const person = {

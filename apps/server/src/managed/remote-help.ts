@@ -80,7 +80,8 @@ import {
 import { cleanTranscriptStream } from './remote-help-transcript';
 import { remoteHelpVisitNotice, SECURITY_NOTICES, type SecurityNotice } from './security-push';
 import { SessionOpError } from './session-error';
-import { requireEnrolled, type SessionPrincipal, type TrustService } from './trust';
+import { requireEnrolled, type SessionPrincipal } from './trust';
+import type { TrustService } from './trust-service';
 
 type ConfirmBeginInput = z.infer<typeof RemoteHelpConfirmBeginInput>;
 type StartInput = z.infer<typeof RemoteHelpStartInput>;

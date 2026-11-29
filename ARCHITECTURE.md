@@ -130,7 +130,7 @@ host in the apps), are made only at the current host (`address_moved` at the lea
 a full set. The certificate watch judges every served host; Cloudflare's two certificates for `*.whombat.app`
 (`OWN_ADDRESS_ZONE_CERTIFICATES`) are known, not foreign, within their dates.
 
-- **Enrolment** (`managed/trust.ts`): a session's endpoint key is enrolled to the person's account, the one that
+- **Enrolment** (`managed/trust.ts`, the service in `managed/trust-*.ts`): a session's endpoint key is enrolled to the person's account, the one that
   claimed the box. A device gets in through the claim (a CPace exchange bound to both Noise keys, with the console's
   code; on a box without a secure address the phone app makes it at the box's address on its local network). On the
   box's own pages the proofs come first (`enroll.claim.local.prove`): the box checks the device's and answers its own,
@@ -2376,7 +2376,9 @@ structured `code` and `params` to alerts, banners and hints without modifying th
 - `pnpm check` = Biome + the third-party notices check (`pnpm notices --check`,
   [licence-notices.md](docs/decisions/licence-notices.md)) + typecheck + unit tests for every workspace, among them
   the decision-id check (`scripts/decision-ids/`, [decision-ids.md](docs/decisions/decision-ids.md)). The four run
-  side by side, and the first to fail stops the others.
+  side by side, and the first to fail stops the others. Its lint part, like `pnpm lint` and fast-test's lint step, also
+  refuses a code file over 1,500 lines that isn't listed, or a listed one that grew (`scripts/file-size/`,
+  [tidy-split.md](docs/decisions/tidy-split.md)).
   `pnpm test:server` runs the integration tests (`*.int.test.ts`) against a throwaway database per file; they boot as
   `pnpm dev` does (`useTestServer`) and call operations in-process as the person, through the dispatcher's allowlist,
   guards, parsing and contract checks.

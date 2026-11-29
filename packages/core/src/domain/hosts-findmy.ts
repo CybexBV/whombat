@@ -8,7 +8,12 @@
 import { z } from 'zod';
 import { ConnectionId } from '../ids.js';
 import { Timestamp } from './common.js';
-import { HOST_SCREEN_IMAGE_MAX, HOST_SCREEN_LIMITS, HostScreenCode, hostScreenProblemText } from './hosts.js';
+import {
+  HOST_SCREEN_IMAGE_MAX,
+  HOST_SCREEN_LIMITS,
+  HostScreenCode,
+  hostScreenProblemText,
+} from './hosts-screen.js';
 
 const Id = z.string().min(1).max(200);
 

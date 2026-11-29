@@ -13,15 +13,15 @@ export * from './managed-ops';
 export * from './realtime';
 export * from './resources';
 export * from './scope';
+export { createSecureSession } from './secure';
+export { resetName } from './secure-conn';
 export {
-  createSecureSession,
   defaultIsDestructive,
   errorResponse,
   type RetryPolicy,
-  resetName,
   retryPolicy,
   type SecureSessionOptions,
-} from './secure';
+} from './secure-policy';
 export * from './types';
 export {
   CLIENT_PROTOCOL,

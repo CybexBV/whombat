@@ -16,6 +16,7 @@ export default defineConfig({
       'scripts/notices',
       'scripts/decision-ids',
       'scripts/vitest-retried',
+      'scripts/file-size',
       'scripts/i18n',
       'apps/web/css-modules',
     ],

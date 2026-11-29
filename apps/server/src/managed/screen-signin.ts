@@ -52,7 +52,8 @@ import { CLAIM_BEGIN_TTL_MS, type SessionScope } from './claim';
 import { consoleDisplayName } from './console-burrows';
 import { SECURITY_NOTICES, type SecurityNotice } from './security-push';
 import { SessionOpError } from './session-error';
-import type { Identity, TrustService } from './trust';
+import type { Identity } from './trust';
+import type { TrustService } from './trust-service';
 
 /** The `appliance_claim_failures.method` of a wrong screen sign-in code (BX-S02). */
 export const SCREEN_FAILURE_METHOD = 'screen';

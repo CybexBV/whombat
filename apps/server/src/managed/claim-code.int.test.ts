@@ -27,7 +27,7 @@ import { useManagedRuntime } from '../test/managed';
 import { AdminSocket } from './admin-socket';
 import { verifyApplianceChain } from './audit';
 import { pakeClaim, pakeScreen, type TestSessionClient, testIdentity } from './testing';
-import { TrustService } from './trust';
+import { TrustService } from './trust-service';
 
 const dir = mkdtempSync(join(tmpdir(), 'wb-claim-code-'));
 const consoleFile = join(dir, 'console.json');

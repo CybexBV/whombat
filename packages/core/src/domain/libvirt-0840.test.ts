@@ -1,20 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { type CatalogEntry, catalogEntry, SERVERS_TOOLS, sensitiveReason } from './connections-catalog.js';
+import { HostServerPlatform } from './hosts.js';
+import { HostBackupVolume, HostChoices, HostGuestConfig, HostManagePlatform } from './hosts-actions.js';
+import { HostTask } from './hosts-detail.js';
+import { HostManageRequest } from './hosts-manage.js';
 import {
-  HostBackupVolume,
-  HostChoices,
-  HostGuestConfig,
   HostLibvirtDetail,
-  HostManagePlatform,
-  HostManageRequest,
-  HostServerDetail,
-  HostServerPlatform,
-  HostTask,
   LIBVIRT_DOMAINS_FOLDER,
   LIBVIRT_ISOS_FOLDER,
   LIBVIRT_NAME_PATTERN,
-} from './hosts.js';
+} from './hosts-platforms.js';
+import { HostServerDetail } from './hosts-settings.js';
 
 const T = '2026-10-17T09:00:00.000Z';
 const GiB = 1024 ** 3;

@@ -61,7 +61,15 @@ rec {
         // stampOf flake build
         // lib.optionalAttrs (runtimeLabel != null) { inherit runtimeLabel; }
       );
-      engine = builtins.readFile "${flake.outPath}/manager/internal/update/engine.go";
+      # The update engine's source: engine.go, with the engine_*.go files beside it where a release has them.
+      engine =
+        let
+          dir = "${flake.outPath}/manager/internal/update";
+          isEngine = f: lib.hasPrefix "engine" f && lib.hasSuffix ".go" f && !lib.hasSuffix "_test.go" f;
+        in
+        lib.concatMapStrings (f: builtins.readFile "${dir}/${f}") (
+          builtins.filter isEngine (builtins.attrNames (builtins.readDir dir))
+        );
       managerConfig = builtins.readFile "${flake.outPath}/manager/internal/config/config.go";
       # The manager's configuration refuses unknown keys: short host timers only for managers that have them.
       hostTimers = lib.hasInfix ''json:"hostRebootTimeoutMs"'' managerConfig;
