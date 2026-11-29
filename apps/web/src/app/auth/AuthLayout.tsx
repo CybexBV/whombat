@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { DustyFigure } from '../../components/DustyFigure';
 import ob from '../../features/onboarding/OnboardingScreen.module.css';
 import { LanguageSwitch } from '../../i18n/LanguageSwitch';
+import { useWebI18n } from '../../i18n/provider';
 import styles from './AuthLayout.module.css';
 
 /** A step of a setup this page is part of, in the aside, as onboarding shows them. */
@@ -37,12 +38,17 @@ export interface AuthLayoutProps {
  * mono kicker, a 44px title and a 17px sub.
  */
 export function AuthLayout({ kicker, title, sub, tip, steps, figure, children }: AuthLayoutProps) {
+  const { t } = useWebI18n();
   return (
     <div className={styles.page}>
       <aside className={styles.aside}>
         <WhombatLogo variant="lockup" height={23} label="Whombat" />
         {steps?.length ? (
-          <ol className={`${ob.steps} ${styles.stepList}`} aria-label="Steps" data-testid="auth-steps">
+          <ol
+            className={`${ob.steps} ${styles.stepList}`}
+            aria-label={t('common.steps')}
+            data-testid="auth-steps"
+          >
             {steps.map((s, i) => (
               <li
                 key={s.t}

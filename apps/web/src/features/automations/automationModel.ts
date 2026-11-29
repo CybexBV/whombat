@@ -81,29 +81,31 @@ export function nextRunWords(nextRunAt: string, now: Date, timeZone: string): st
 
 /** The page's words, with the agent's name. */
 export function overviewWords(agentName: string) {
+  const { t } = webTranslator(currentLocale());
+  const agent = { agent: agentName };
   return {
-    title: 'Automations',
-    subtitle: `What ${agentName} does on its own.`,
+    title: t('automations.page.title'),
+    subtitle: t('automations.page.subtitle', agent),
     /** Over the field. */
-    intro: `To make one or change one, tell ${agentName}.`,
-    placeholder: `Tell ${agentName} what should happen on its own…`,
+    intro: t('automations.page.intro', agent),
+    placeholder: t('automations.page.placeholder', agent),
     /** The field's words on a phone, where the whole sentence doesn't fit beside its buttons. */
-    placeholderShort: `Tell ${agentName}…`,
-    automations: 'Automations',
-    onlyTellsYou: 'Only tells you',
-    loading: 'Loading automations…',
-    emptyTitle: 'No automations yet',
-    empty: `Repeated jobs and their results will appear here. Tell ${agentName} what should happen on its own.`,
-    emptyButton: `Tell ${agentName}…`,
-    readFailed: 'Couldn’t read your automations.',
-    readFailedText: 'There’s no saved copy to show on this device yet.',
-    refreshFailed: 'Couldn’t refresh your automations.',
-    savedAt: (when: string) => `Showing the list saved at ${when}.`,
-    tryAgain: 'Try again',
-    ask: `Ask ${agentName}`,
+    placeholderShort: t('automations.page.placeholderShort', agent),
+    automations: t('automations.page.title'),
+    onlyTellsYou: t('automations.page.onlyTellsYou'),
+    loading: t('automations.page.loading'),
+    emptyTitle: t('automations.page.emptyTitle'),
+    empty: t('automations.page.empty', agent),
+    emptyButton: t('automations.page.placeholderShort', agent),
+    readFailed: t('automations.page.readFailed'),
+    readFailedText: t('automations.page.readFailedText'),
+    refreshFailed: t('automations.page.refreshFailed'),
+    savedAt: (when: string) => t('automations.page.savedAt', { when }),
+    tryAgain: t('common.tryAgain'),
+    ask: t('automations.page.ask', agent),
     /** What “Ask Neo” puts in the field, unsent. */
-    askText: 'My automations list didn’t load. Can you check what’s wrong?',
-    moreDetail: 'More detail',
+    askText: t('automations.page.askText'),
+    moreDetail: t('common.moreDetail'),
   };
 }
 

@@ -83,10 +83,10 @@ export function AutomationScreen({ burrow, id }: AutomationScreenProps) {
         title="Automation"
         subtitle={
           notFound
-            ? 'This automation doesn’t exist, or it was deleted.'
+            ? t('automations.notFound')
             : error instanceof NeedsNewerAppError
               ? SCREEN_NEEDS_NEWER_APP
-              : 'Couldn’t load this automation. Try again in a moment.'
+              : t('automations.loadFailed')
         }
       >
         {notFound ? (

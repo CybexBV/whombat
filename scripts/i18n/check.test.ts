@@ -197,6 +197,43 @@ describe('i18n literal lint', () => {
     expect(countLiterals('<button>Send keys</button>', false)).toBe(0);
   });
 
+  it('counts copy under a key or prop named for it, in a condition, and in a screen’s constant', () => {
+    expect(
+      countLiterals(
+        "const T = { unreachableTitle: 'Can’t reach this Whombat', doneLabel: 'Got it', bodyText: 'Hold on' };",
+        false,
+      ),
+    ).toBe(3);
+    expect(countLiterals('<Empty emptyTitle="Nothing here yet" />', true)).toBe(1);
+    expect(countLiterals("<b>{open ? 'Hide technical details' : 'Technical details'}</b>", true)).toBe(2);
+    expect(countLiterals("const n = name ?? 'No name yet';", true)).toBe(1);
+    expect(countLiterals("export const MESSAGE_DELETED = 'Message deleted.';", true)).toBe(1);
+    expect(
+      countLiterals('<Note text="Your agent replies through the runner, which isn’t running." />', true),
+    ).toBe(1);
+  });
+
+  it('leaves ids, class names, addresses, keys and log lines alone', () => {
+    expect(
+      countLiterals(
+        "const x = { testId: 'send keys', iconLabel: 'arrow-right', urlText: 'https://example.com/a b' };",
+        false,
+      ),
+    ).toBe(0);
+    expect(countLiterals("const cls = open ? 'row row-open' : 'row';", true)).toBe(0);
+    expect(countLiterals("const k = a?.b ?? 'send_keys';", true)).toBe(0);
+    expect(countLiterals("<b>{open ? t('details.hide') : t('details.show')}</b>", true)).toBe(0);
+    expect(countLiterals("const BASE = '/api/v1';\nconst KIND = 'audit_log';", true)).toBe(0);
+    expect(countLiterals("  const local = 'Send keys';", true)).toBe(0);
+    // Outside a screen's file, a condition and a constant are code: log lines and errors.
+    expect(
+      countLiterals(
+        "const LOG = 'Starting the runner';\nlog(ok ? 'Runner started' : 'Runner failed');",
+        false,
+      ),
+    ).toBe(0);
+  });
+
   it('leaves out lines and files marked as not user-facing', () => {
     expect(countLiterals('// i18n-ignore: font names\n<span>DM Mono</span>\n<b>Send keys</b>', true)).toBe(1);
     expect(countLiterals('<span>DM Mono</span> {/* i18n-ignore: a font */}', true)).toBe(0);

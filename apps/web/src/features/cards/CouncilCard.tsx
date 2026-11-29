@@ -24,6 +24,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
 import { CARD_FRAME_WORDS, COUNCIL_WORDS } from '../../i18n/clientWords';
+import { useWebI18n } from '../../i18n/provider';
 import { ConfirmDialog } from '../conversations/ConfirmDialog';
 import { outcomeText, refusalText } from '../conversations/refusal';
 import { RichText } from '../messaging/RichText';
@@ -62,8 +63,9 @@ export function CouncilCard({ burrow, card, attachments, onNavigate }: CouncilCa
   const still = useCardStill();
   const working = card.live && card.members.some((m) => m.state === 'working');
   const now = useTicker(working && !still);
-  const view = councilCardView(card, now);
-  const frame = councilFrame(card);
+  const { tag } = useWebI18n();
+  const view = councilCardView(card, now, tag);
+  const frame = councilFrame(card, tag);
   const press = useCouncilPress(burrow, card.councilId, card.stage);
   const [asking, setAsking] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -312,11 +314,7 @@ function Plaque({
       {m.score || m.verdict ? (
         <span className={c.result}>
           {m.score && <span className={c.score}>{m.score}</span>}
-          {m.verdict && (
-            <span className={m.verdict === COUNCIL_WORDS.verdicts.agree ? c.agree : c.changes}>
-              {m.verdict}
-            </span>
-          )}
+          {m.verdict && <span className={m.verdictKind === 'agree' ? c.agree : c.changes}>{m.verdict}</span>}
         </span>
       ) : (
         <span className={c.status}>

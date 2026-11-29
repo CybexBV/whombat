@@ -63,7 +63,12 @@ const DISK_COLORS: Record<HostDiskRowKey, string> = {
   free: 'var(--sf2)',
 };
 
-const RANGE_OPTIONS = HOST_METRICS_RANGES.map((r) => ({ value: r, label: HOST_RANGE_LABELS[r] }));
+const RANGE_OPTIONS = HOST_METRICS_RANGES.map((r) => ({
+  value: r,
+  get label() {
+    return HOST_RANGE_LABELS[r];
+  },
+}));
 
 /** How the box is doing (BS-01): the person's, there is nobody else to keep it from (one-person.md AP-5694). */
 export function HostStatusSection({ burrow }: { burrow: string }) {

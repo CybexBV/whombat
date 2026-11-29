@@ -337,17 +337,17 @@ function Viewer({
   const subtitle = stage.state === 'ready' && pageTitle && pageTitle !== title ? pageTitle : null;
   const note =
     stage.state === 'opening'
-      ? 'Opening…'
+      ? t('messages.opening')
       : stage.state === 'failed'
-        ? 'Couldn’t open these pages.'
+        ? t('messages.pagesFailed')
         : stage.state === 'missing'
-          ? 'That page isn’t in this set.'
+          ? t('messages.pageNotInSet')
           : null;
 
   return (
     <>
       <div className={htmlStyles.fullBar}>
-        {history.length > 0 && <ActionButton icon={ArrowLeft} label="Back" onClick={back} />}
+        {history.length > 0 && <ActionButton icon={ArrowLeft} label={t('common.back')} onClick={back} />}
         <Icon icon={Layers} size={16} className={htmlStyles.headIcon} />
         <span className={styles.titles}>
           <Dialog.Title className={styles.title}>{title}</Dialog.Title>

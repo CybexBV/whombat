@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { Button } from '../../components/Button';
 import { Modal, ModalDescription, ModalTitle } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
-import { currentLocale } from '../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../i18n/provider';
 import styles from './Automations.module.css';
 
 export interface DeleteTarget {
@@ -28,6 +28,7 @@ export function DeleteAutomationDialog({
   onClose: () => void;
   onDeleted?: (target: DeleteTarget) => void;
 }) {
+  const { t } = useWebI18n();
   const remove = useApiMutation(api.automations.delete);
   const qc = useQueryClient();
   const toast = useToast();
@@ -45,12 +46,12 @@ export function DeleteAutomationDialog({
       {
         onSuccess: (res) => {
           if (res.status !== 'ok') {
-            setError(res.status === 'blocked' ? res.message : 'That needs a person to approve first.');
+            setError(res.status === 'blocked' ? res.message : t('automations.run.needsApproval'));
             return;
           }
           // What the `automation.deleted` frame does, at once: out of the lists, its pages told (AP-972).
           applyRealtimeEvent(qc, { type: 'automation.deleted', automationId: target.id });
-          toast.show(`“${target.name}” is deleted.`);
+          toast.show(t('automations.deletedToast', { name: target.name }));
           close();
           onDeleted?.(target);
         },
@@ -61,10 +62,10 @@ export function DeleteAutomationDialog({
 
   return (
     <Modal open={target !== null} onOpenChange={(open) => !open && close()}>
-      <ModalTitle className={styles.confirmTitle}>Delete “{target?.name}”?</ModalTitle>
-      <ModalDescription className={styles.confirmText}>
-        It stops now, and runs in progress stop too. Its past runs stay in the audit log.
-      </ModalDescription>
+      <ModalTitle className={styles.confirmTitle}>
+        {t('automations.deleteTitle', { name: target?.name ?? '' })}
+      </ModalTitle>
+      <ModalDescription className={styles.confirmText}>{t('automations.deleteBody')}</ModalDescription>
       {error && (
         <p className={`${styles.note} ${styles.noteBad}`} role="alert">
           {error}
@@ -72,7 +73,7 @@ export function DeleteAutomationDialog({
       )}
       <div className={styles.modalActions}>
         <Button variant="secondary" size="xl" onClick={close}>
-          Cancel
+          {t('common.cancel')}
         </Button>
         <Button
           variant="primary"
@@ -81,7 +82,7 @@ export function DeleteAutomationDialog({
           disabled={remove.isPending}
           onClick={confirm}
         >
-          Delete
+          {t('common.delete')}
         </Button>
       </div>
     </Modal>

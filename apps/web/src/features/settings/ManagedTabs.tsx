@@ -527,7 +527,7 @@ export function ManagedAbout({
         <Section label={MANAGED_TEXT.connection}>
           <Row
             dot="ok"
-            title={managed.applianceName ?? 'Your Whombat'}
+            title={managed.applianceName ?? COPY.appliances.yourWhombat}
             // Its version is under VERSION at the top of the part (SS-06).
             meta={`${MANAGED_TEXT.connected} · ${MANAGED_TEXT.fingerprint(managed.applianceFingerprint)}`}
           />
@@ -1706,15 +1706,12 @@ function CopyLinkButton({
   children: React.ReactNode;
 }) {
   const toast = useToast();
+  const { t } = useWebI18n();
   return (
     <Button
       variant="secondary"
       size="sm"
-      onClick={() =>
-        void copyText(text).then((ok) =>
-          toast.show(ok ? copied : 'Couldn’t copy. Your browser didn’t allow it.'),
-        )
-      }
+      onClick={() => void copyText(text).then((ok) => toast.show(ok ? copied : t('common.copyDenied')))}
     >
       {children}
     </Button>

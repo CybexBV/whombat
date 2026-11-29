@@ -20,10 +20,10 @@ import {
   thingStatusLabels,
   USAGE_HREF,
 } from '@whombat/client';
-import { NEWS_KIND_WORDS, parseThingId, type ThingSummary } from '@whombat/core';
+import { parseThingId, type ThingSummary } from '@whombat/core';
 import { PLACE_HREFS as THING_PLACE_HREFS } from '../../app/shell/assistantSidebarModel';
 import { INBOX_PATH } from '../../app/shell/location';
-import { NEWS_WORDS, PLACE_SETTING_WORDS } from '../../i18n/clientWords';
+import { NEWS_KIND_WORDS, NEWS_WORDS, PLACE_SETTING_WORDS } from '../../i18n/clientWords';
 import { currentLocale, webTranslator } from '../../i18n/provider';
 import { appPlaceWords, SEARCH_WORDS } from '../../i18n/shared';
 

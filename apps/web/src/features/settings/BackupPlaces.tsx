@@ -26,7 +26,7 @@ import {
 } from '@whombat/client/managed';
 import { useBackupPlaces, useReloadBackupPlaces } from '@whombat/client/react';
 import { type BackupPlaceByHand, sessionOps } from '@whombat/client/session';
-import { BACKUP_PLACE_TEXT, type BackupPlace } from '@whombat/core/domain';
+import type { BackupPlace } from '@whombat/core/domain';
 import { type MouseEvent, useEffect, useId, useRef, useState } from 'react';
 import { useAppServices } from '../../app/providers';
 import { useNavigateHref } from '../../app/routing/navigation';
@@ -34,7 +34,7 @@ import { Button, ButtonLink } from '../../components/Button';
 import { copyText } from '../../components/CopyButton';
 import { Modal, ModalClose, ModalDescription, ModalTitle } from '../../components/Modal';
 import { SectionLabel } from '../../components/SectionLabel';
-import { ACCOUNTS_TEXT, BACKUP_PLACES_TEXT } from '../../i18n/clientWords';
+import { ACCOUNTS_TEXT, BACKUP_PLACE_TEXT, BACKUP_PLACES_TEXT } from '../../i18n/clientWords';
 import { currentLocale } from '../../i18n/provider';
 import { ProviderLogo } from '../connectors/ConnectionsOverview';
 import bd from './BackupDestination.module.css';

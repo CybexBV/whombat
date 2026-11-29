@@ -40,8 +40,9 @@ type Store = HostChoices['storages'][number];
 export function storageLabel(s: Store): string {
   return [
     s.id,
+    // i18n-ignore: a product's name
     s.type === 'pbs' ? 'Proxmox Backup Server' : s.type,
-    s.availBytes != null ? `${formatBytesBinary(s.availBytes)} free` : '',
+    s.availBytes != null ? liveT('lv.storageFree', { size: formatBytesBinary(s.availBytes) }) : '',
   ]
     .filter(Boolean)
     .join(' · ');

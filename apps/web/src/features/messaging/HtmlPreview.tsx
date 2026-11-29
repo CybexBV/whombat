@@ -6,6 +6,7 @@ import mermaidUrl from 'mermaid/dist/mermaid.min.js?url';
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { liveT } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import { saveBlob } from '../../lib/saveBlob';
 import { CodeBlock } from './CodeBlock';
@@ -245,8 +246,8 @@ export function HtmlPreviewCard({
   return (
     <PreviewCard
       kind="html"
-      title={title ?? fallbackTitle ?? 'HTML page'}
-      meta={meta ?? (title ? 'HTML page' : undefined)}
+      title={title ?? fallbackTitle ?? liveT('messages.htmlPage')}
+      meta={meta ?? (title ? liveT('messages.htmlPage') : undefined)}
       source={html}
       lang="html"
       frameHtml={html}

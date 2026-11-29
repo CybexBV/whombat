@@ -6,8 +6,9 @@
  */
 import { keptHere } from '@whombat/client/managed';
 import { useBackupPlaces } from '@whombat/client/react';
-import { BACKUP_PLACE_TEXT } from '@whombat/core/domain';
+
 import { useAppServices } from '../../app/providers';
+import { BACKUP_PLACE_TEXT } from '../../i18n/clientWords';
 import { currentLocale } from '../../i18n/provider';
 import { useNow } from '../messaging/useRoom';
 import { Card, StateCell } from './parts';

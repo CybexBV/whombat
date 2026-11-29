@@ -155,7 +155,7 @@ export function CanvasScreen({ burrow, slug }: CanvasScreenProps) {
     return (
       <div className={styles.screen} data-screen="canvas">
         <ErrorNote
-          message="Couldn’t load this canvas. Try again in a moment."
+          message={t('canvas.loadFailed')}
           onRetry={() => void refetch()}
           className={styles.status}
         />
@@ -201,10 +201,10 @@ export function CanvasScreen({ burrow, slug }: CanvasScreenProps) {
         {(readOnly || snapshot.status === 'offline' || snapshot.status === 'denied') && (
           <span className={styles.connection} role="status">
             {snapshot.status === 'denied'
-              ? 'You can’t edit this canvas any more'
+              ? t('canvas.cantEdit')
               : snapshot.status === 'offline'
-                ? 'Reconnecting…'
-                : 'Read only'}
+                ? t('copy.connection.reconnecting')
+                : t('canvas.readOnly')}
           </span>
         )}
         <span className={styles.presence}>

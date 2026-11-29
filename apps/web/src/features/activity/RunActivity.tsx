@@ -3,6 +3,7 @@ import { useActivity } from '@whombat/client/react';
 import { useHereHref, useNavigateHref } from '../../app/routing/navigation';
 import { ErrorNote, SkeletonRows } from '../../components/ListState';
 import { SectionLabel } from '../../components/SectionLabel';
+import { liveT } from '../../i18n/live';
 import { useBurrowViewer } from '../runs/useBurrowViewer';
 import { ActivityFeed } from './ActivityFeed';
 import styles from './ActivityFeed.module.css';
@@ -42,10 +43,7 @@ export function RunActivity({ burrow, of, label, compact = false }: LiveActivity
           onNavigate={(href) => navigate(href)}
         />
       ) : error ? (
-        <ErrorNote
-          message="Couldn’t load the activity. Try again in a moment."
-          onRetry={() => void refetch()}
-        />
+        <ErrorNote message={liveT('activity.loadFailed')} onRetry={() => void refetch()} />
       ) : (
         <SkeletonRows count={compact ? 2 : 4} lines={1} />
       )}

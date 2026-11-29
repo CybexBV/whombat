@@ -119,20 +119,22 @@ export function ReposTab({ burrow }: { burrow: string }) {
   const githubTitle = connected
     ? login
       ? `@${login}`
-      : 'Connected'
+      : t('connections.connected')
     : githubOff
-      ? 'GitHub is off'
-      : 'Connect GitHub';
+      ? t('repos.githubOff')
+      : t('repos.connectGithub');
   const githubMeta = connected
     ? login
-      ? `Connected. ${words.Name} works in every repository @${login} owns, as @${login}.`
-      : `Connected. ${words.Name} works in every repository this account owns, as this account.`
+      ? t('repos.connectedAs', { agent: words.Name, login })
+      : t('repos.connectedAccount', { agent: words.Name })
     : githubOff
-      ? 'GitHub is switched off on this Whombat, so repos come only from here.'
+      ? t('repos.githubOffMeta')
       : signInNeeded
-        ? `Sign in with your GitHub account and ${burrowName} is connected right after. ${words.Name} then works on your repos as you.`
+        ? t('repos.signInNeeded', { whombat: burrowName, agent: words.Name })
         : canConnect
-          ? `You’re signed in${signedInAs ? ` as @${signedInAs}` : ''}. Connect it for ${burrowName} and ${words.name} works on your GitHub repos as you.`
+          ? signedInAs
+            ? t('repos.canConnectAs', { login: signedInAs, whombat: burrowName, agent: words.name })
+            : t('repos.canConnect', { whombat: burrowName, agent: words.name })
           : GITHUB_SIGNIN_TEXT.dev.signInFirst;
 
   const githubSection = (
@@ -165,7 +167,7 @@ export function ReposTab({ burrow }: { burrow: string }) {
                 onClick={handleSync}
                 disabled={syncRepos.isPending}
               >
-                {syncRepos.isPending ? 'Syncing…' : 'Sync repos'}
+                {syncRepos.isPending ? t('repos.syncing') : t('repos.sync')}
               </Button>
             ) : !connected && canConnect ? (
               <Button
@@ -174,7 +176,7 @@ export function ReposTab({ burrow }: { burrow: string }) {
                 onClick={handleConnect}
                 disabled={connecting || !canConnect}
               >
-                {connecting ? 'Connecting…' : 'Connect GitHub'}
+                {connecting ? t('repos.connecting') : t('repos.connectGithub')}
               </Button>
             ) : null}
           </div>
@@ -195,7 +197,8 @@ export function ReposTab({ burrow }: { burrow: string }) {
         {connecting && autoConnect === false && !connected && (
           <div className={base.noticeRow}>
             <span className={styles.connectingNote} role="status">
-              <StatusDot tone="warn" size={8} label={null} /> Connecting {burrowName} to GitHub…
+              <StatusDot tone="warn" size={8} label={null} />{' '}
+              {t('repos.connectingTo', { whombat: burrowName })}
             </span>
           </div>
         )}
@@ -216,11 +219,11 @@ export function ReposTab({ burrow }: { burrow: string }) {
 
   const emptyText = mayCreate
     ? connected
-      ? 'Create one on this Whombat. Every repository you own on GitHub shows up here too.'
-      : 'Create one on this Whombat, or connect GitHub above to bring in yours.'
+      ? t('repos.emptyCreateConnected')
+      : t('repos.emptyCreate')
     : connected
-      ? 'Every repository you own on GitHub shows up here.'
-      : 'Connect GitHub above to bring in your repos.';
+      ? t('repos.emptyConnected')
+      : t('repos.empty');
 
   const reposSection = (
     <section className={base.section} aria-labelledby="repos-list">
@@ -231,10 +234,7 @@ export function ReposTab({ burrow }: { burrow: string }) {
         {repos.length > 0 ? newRepoButton : null}
       </div>
       {reposQuery.error && !reposQuery.data ? (
-        <ErrorNote
-          message="Couldn’t load repos. Try again in a moment."
-          onRetry={() => void reposQuery.refetch()}
-        />
+        <ErrorNote message={t('repos.loadFailed')} onRetry={() => void reposQuery.refetch()} />
       ) : !reposQuery.data ? (
         <div className={base.card}>
           <SkeletonRows count={3} lines={2} />

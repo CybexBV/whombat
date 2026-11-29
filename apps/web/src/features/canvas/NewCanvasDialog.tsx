@@ -107,7 +107,7 @@ function NewCanvasForm({
           </Button>
         </ModalClose>
         <Button type="submit" variant="primary" size="xl" padX={20} disabled={!trimmed || create.isPending}>
-          {create.isPending ? 'Creating…' : 'Create canvas'}
+          {create.isPending ? t('canvas.creating') : t('canvas.create')}
         </Button>
       </div>
     </form>

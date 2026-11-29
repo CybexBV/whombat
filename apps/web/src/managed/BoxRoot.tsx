@@ -50,6 +50,7 @@ import { AuthLayout } from '../app/auth/AuthLayout';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
 import { COMMUNITY_TEXT, LINK_TEXT, OWN_ADDRESS_TEXT } from '../i18n/clientWords';
+import { liveT, liveText } from '../i18n/live';
 import { COPY } from '../i18n/managed';
 import { useWebI18n, WebI18nProvider } from '../i18n/provider';
 import { ApplianceApp } from './ApplianceApp';
@@ -503,7 +504,7 @@ function BoxEnrol({
         secret={link.secret}
         onEnrolled={onEnrolled}
         onBack={back}
-        tip={address ? OWN_ADDRESS_TEXT.onlyContinue(address) : DEVICE_LINK_TIP}
+        tip={address ? OWN_ADDRESS_TEXT.onlyContinue(address) : deviceLinkTip()}
       />
     );
   }
@@ -587,7 +588,7 @@ function BoxEnrol({
 }
 
 /** Under a device link (AP-5675): it works once, and it comes from one of the person's own devices. */
-const DEVICE_LINK_TIP = 'The link works once, for 5 minutes. Only use a link you made on your own device.';
+const deviceLinkTip = () => liveT('box.deviceLinkTip');
 
 /** A device link opened here (`/add-device#…`, CT-1305): this browser joins the account that made it. */
 function DeviceLinkScreen({
@@ -743,14 +744,16 @@ function ClaimGate({
  * `/c/` on its screen are asked here, so nobody has to type the whole address again. A wrong one is the box's to count,
  * as a wrong link in the address is.
  */
-function ClaimLinkForm({ wrong, onLink }: { wrong: boolean; onLink: (secret: string) => void }) {
+export function ClaimLinkForm({ wrong, onLink }: { wrong: boolean; onLink: (secret: string) => void }) {
+  // Its words are read as it draws: it draws again when the visitor switches language.
+  useWebI18n();
   const t = OWN_ADDRESS_TEXT.openOnScreen;
   const [value, setValue] = useState('');
-  const [problem, setProblem] = useState<string | null>(wrong ? t.wrong : null);
+  const [problem, setProblem] = useState<'wrong' | 'notLetters' | null>(wrong ? 'wrong' : null);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const secret = claimSecretOfTyped(value);
-    if (!secret) return setProblem(t.notLetters);
+    if (!secret) return setProblem('notLetters');
     setProblem(null);
     onLink(secret);
   };
@@ -776,7 +779,7 @@ function ClaimLinkForm({ wrong, onLink }: { wrong: boolean; onLink: (secret: str
             />
           )}
         </Field>
-        <ErrorLine text={problem} />
+        <ErrorLine text={problem && t[problem]} />
         <div className={styles.actions}>
           <Button variant="primary" size="lg" type="submit" disabled={!value.trim()}>
             {t.next}
@@ -946,17 +949,17 @@ function DevEnrol({
 }
 
 /** The box page's own words (AP-5322). */
-export const BOX_TEXT = {
-  unreachableTitle: 'Can’t reach this Whombat',
-  unreachable: 'This page couldn’t reach the Whombat that served it. Check that it’s on and try again.',
-  devKicker: 'DEVELOPMENT',
-  devTitle: 'Sign in on this machine',
-  devSub: 'A development Whombat lets this browser in with a name and an email.',
-  devTip: 'A real Whombat never does: there, a device that’s in already lets this browser in.',
-  devName: 'Name',
-  devEmail: 'Email',
-  devGo: 'Sign in',
-  devPair: 'Pair with another device',
-  devRefused: 'This Whombat isn’t a development one, so it lets devices in only by pairing.',
-  devFailed: 'That didn’t work. Try again.',
-} as const;
+export const BOX_TEXT = liveText({
+  unreachableTitle: 'box.unreachableTitle',
+  unreachable: 'box.unreachable',
+  devKicker: 'box.devKicker',
+  devTitle: 'box.devTitle',
+  devSub: 'box.devSub',
+  devTip: 'box.devTip',
+  devName: 'box.devName',
+  devEmail: 'box.devEmail',
+  devGo: 'box.devGo',
+  devPair: 'box.devPair',
+  devRefused: 'box.devRefused',
+  devFailed: 'box.devFailed',
+});

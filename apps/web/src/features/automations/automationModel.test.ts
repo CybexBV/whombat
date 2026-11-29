@@ -6,10 +6,10 @@ import {
   foldSkipped,
   fullRule,
   pullRequestUrl,
-  SUGGESTS_A_CHANGE,
   skippedLine,
   stepAssessment,
   stepOutcome,
+  suggestsAChange,
 } from './AutomationRunScreen';
 import { listedSchedules, nextRunWords, overviewWords } from './automationModel';
 
@@ -210,7 +210,7 @@ describe('the run page in plain words (AP-1002…AP-1004)', () => {
     };
     const suggested = stepAssessment({ ...step, output: { assessment } });
     expect(suggested).toMatchObject({ line: 'Bug · medium importance · sure · small fix', suggests: true });
-    expect(SUGGESTS_A_CHANGE).toBe('Suggests a change');
+    expect(suggestsAChange()).toBe('Suggests a change');
     expect(
       stepAssessment({ ...step, output: { assessment: { ...assessment, recommends: 'nothing' } } })?.suggests,
     ).toBe(false);

@@ -18,6 +18,7 @@ import {
   type FeedbackTheme,
 } from '@whombat/core/domain';
 import { normalizeOrigin } from '@whombat/core/feedback';
+import { liveText } from '../../i18n/live';
 
 export type LimitKey = keyof FeedbackLimits;
 
@@ -219,21 +220,21 @@ export type FieldErrors = Partial<Record<FieldKey, string[]>>;
 const LIST_FIELDS = new Set(['allowedOrigins', 'redactPaths', 'contextKeys']);
 
 /** What a refused field says, in the form's words (Zod's generic messages are replaced). */
-const PLAIN: Partial<Record<FieldKey, string>> = {
-  name: 'Give the integration a name (at most 80 characters).',
-  productLabel: 'Say what visitors know the product as (at most 60 characters).',
-  allowedOrigins: 'Add at least one origin, at most 20.',
-  agentId: 'Your agent can’t assess these reports.',
-  repoId: 'Choose a repository from the list.',
-  projectContext: 'Keep the project context under 4000 characters.',
-  reportTypes: 'Choose at least one kind of report.',
-  launcherLabel: 'Give the button a label (at most 40 characters).',
-  privacyUrl: 'Use a full https:// address.',
-  redactPaths: 'At most 20 path templates.',
-  contextKeys: 'At most 20 keys.',
-  retentionDays: 'Keep content between 7 and 3650 days.',
-  handoffAgentId: 'Your agent can’t build fixes for these reports.',
-};
+const PLAIN: Partial<Record<FieldKey, string>> = liveText({
+  name: 'feedbackField.name',
+  productLabel: 'feedbackField.productLabel',
+  allowedOrigins: 'feedbackField.allowedOrigins',
+  agentId: 'feedbackField.agentId',
+  repoId: 'feedbackField.repoId',
+  projectContext: 'feedbackField.projectContext',
+  reportTypes: 'feedbackField.reportTypes',
+  launcherLabel: 'feedbackField.launcherLabel',
+  privacyUrl: 'feedbackField.privacyUrl',
+  redactPaths: 'feedbackField.redactPaths',
+  contextKeys: 'feedbackField.contextKeys',
+  retentionDays: 'feedbackField.retentionDays',
+  handoffAgentId: 'feedbackField.handoffAgentId',
+});
 
 function keyOf(path: readonly PropertyKey[]): FieldKey | null {
   const [head, second] = path.map(String);

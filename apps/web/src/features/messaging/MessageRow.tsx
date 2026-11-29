@@ -29,6 +29,7 @@ import type { MouseEvent, ReactNode } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { THREAD_STAGE_WORDS } from '../../i18n/clientWords';
+import { liveT } from '../../i18n/live';
 import { currentLocale } from '../../i18n/provider';
 import { CHAT_WORDS, SETTLE_WORDS } from '../../i18n/shared';
 import { RanOnNotes, ranOnTitle } from '../chats/runtime/RanOn';
@@ -219,7 +220,7 @@ export function ThreadWorkLine({
   alone?: boolean;
 }) {
   const t3 = work.by === 't3code';
-  const name = t3 ? T3_CODE_NAME : agent ? shortNameOf(agent) : 'An agent';
+  const name = t3 ? T3_CODE_NAME : agent ? shortNameOf(agent) : liveT('messages.anAgent');
   const progress = work.progress === null ? null : Math.max(0, Math.min(100, work.progress));
   return (
     <span

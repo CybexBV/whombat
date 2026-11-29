@@ -45,9 +45,11 @@ export function LibvirtActivity({ burrow, detail }: { burrow: string; detail: Ho
     });
   if (!lv) return null;
   const fw = lv.firmware;
-  const can = [fw.uefi ? 'UEFI' : '', fw.secureBoot ? 'Secure Boot' : '', fw.tpm ? 'a TPM 2.0' : ''].filter(
-    Boolean,
-  );
+  const can = [
+    fw.uefi ? 'UEFI' : '',
+    fw.secureBoot ? t('lv.secureBoot') : '',
+    fw.tpm ? t('lv.tpm') : '',
+  ].filter(Boolean);
   const failed = items.filter((t) => t.status === 'error').length;
   return (
     <>

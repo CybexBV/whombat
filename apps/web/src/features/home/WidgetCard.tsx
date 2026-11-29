@@ -198,12 +198,14 @@ function WidgetMenu({
               close();
               remove.mutate(widget.id, {
                 onSuccess: (r) =>
-                  toast.show(r.status === 'ok' ? `Unpinned ${widget.title}.` : 'That didn’t work.'),
-                onError: () => toast.show('That didn’t work. Try again in a moment.'),
+                  toast.show(
+                    r.status === 'ok' ? t('home.unpinned', { title: widget.title }) : t('srv.thatDidntWork'),
+                  ),
+                onError: () => toast.show(t('services.failed')),
               });
             }}
           >
-            {thing ? 'Unpin from this page' : 'Unpin from Connections'}
+            {thing ? t('home.unpinHere') : t('home.unpinConnections')}
           </button>
         </div>
       )}

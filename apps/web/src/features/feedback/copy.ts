@@ -19,7 +19,7 @@ import type {
   FeedbackSeverity,
 } from '@whombat/core/domain';
 import { plural } from '@whombat/core/text';
-import { liveText } from '../../i18n/live';
+import { liveT, liveText } from '../../i18n/live';
 import { currentLocale } from '../../i18n/provider';
 
 export const FEEDBACK_TEXT = {
@@ -107,7 +107,9 @@ export const FEEDBACK_TEXT = {
   reporterSignInOff: 'Off',
   pagesBefore: 'Pages before reporting',
   emailVerified: 'Email verified',
-  emailVerifiedLabel: 'Email verified: the visitor signed in with this address',
+  get emailVerifiedLabel() {
+    return liveT('feedbackText.emailVerifiedLabel');
+  },
   notFound: 'This integration no longer exists.',
   loadOneFailed: 'Couldn’t load this integration. Try again in a moment.',
 } as const;

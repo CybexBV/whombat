@@ -17,6 +17,7 @@ import { ButtonLink } from '../../components/Button';
 import { SkeletonRows } from '../../components/ListState';
 import { SectionLabel } from '../../components/SectionLabel';
 import { CATALOG_REASON_TEXT } from '../../i18n/clientWords';
+import { liveT } from '../../i18n/live';
 import { GitHubNotice } from '../github/GitHubNotice';
 import styles from '../settings/SettingsScreen.module.css';
 import { AppOAuthSetup } from './AppOAuthSetup';
@@ -76,7 +77,7 @@ export function ConnectPage({
     seen.current = true;
     setNotice(
       CONNECTION_CONNECT_ERROR_TEXT[outcome.connectError as keyof typeof CONNECTION_CONNECT_ERROR_TEXT] ??
-        'That didn’t connect. Try again.',
+        liveT('connections.didntConnect'),
     );
     onOutcomeSeen?.();
   }, [outcome, onOutcomeSeen]);

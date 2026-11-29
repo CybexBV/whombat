@@ -13,6 +13,7 @@ import { DustyMoment } from '../../components/DustyFigure';
 import { Icon } from '../../components/Icon';
 import { Skeleton } from '../../components/ListState';
 import { MoreDetail } from '../../components/MoreDetail';
+import { liveT } from '../../i18n/live';
 import styles from './Place.module.css';
 
 export { styles as placeStyles };
@@ -169,7 +170,7 @@ export function PlaceState({
       ) : null}
       {kind === 'failed' && onRetry ? (
         <Button variant="secondary" size="md" onClick={onRetry}>
-          {retryLabel ?? 'Try again'}
+          {retryLabel ?? liveT('common.tryAgain')}
         </Button>
       ) : null}
       {children}

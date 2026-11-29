@@ -88,17 +88,17 @@ export function RunnerRow({ status }: { status: AgentSetupStatus }) {
         <StatusDot
           tone={status.runner.connected ? (engine ? 'warn' : 'ok') : 'bad'}
           size={8}
-          label={status.runner.connected ? 'Running' : 'Not running'}
+          label={status.runner.connected ? t('srv.running') : t('srv.notRunning')}
         />
         <span className={styles.main}>
           <span className={styles.name}>{t('agent.runner')}</span>
           <span className={styles.meta}>
-            {status.runner.connected ? 'Running on this machine' : 'Not running'}
+            {status.runner.connected ? t('agent.runnerRunning') : t('srv.notRunning')}
           </span>
         </span>
       </div>
       {!status.runner.connected ? (
-        <GitHubNotice text="Your agent replies through Whombat’s runner, which isn’t running right now. Restarting your Whombat starts it again." />
+        <GitHubNotice text={t('agent.runnerOff')} />
       ) : engine ? (
         <GitHubNotice text={engine} />
       ) : null}
@@ -108,16 +108,16 @@ export function RunnerRow({ status }: { status: AgentSetupStatus }) {
 
 /** Under the card: when the host was last checked, and “Check again” after you fixed something. */
 export function ReadinessFooter({ burrow, status }: { burrow: string; status: AgentSetupStatus }) {
-  const { t } = useWebI18n();
+  const { t, tag } = useWebI18n();
   const recheck = useRecheckAgentSetup(burrow);
   const checking = recheck.isPending || status.recheckPending;
   return (
     <div className={styles.footer}>
       <span className={styles.meta}>
         {checking
-          ? 'Checking Claude Code and ChatGPT…'
+          ? t('agent.checkingClients')
           : status.checkedAt
-            ? `Checked ${formatAgo(status.checkedAt, new Date(), 'UTC')}`
+            ? t('connections.checked', { ago: formatAgo(status.checkedAt, new Date(), 'UTC', tag) })
             : null}
       </span>
       <Button

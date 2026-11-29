@@ -77,6 +77,7 @@ import { useHereHref, useNavigateHref, useSearchUpdate } from '../../app/routing
 import { Button } from '../../components/Button';
 import { useToast } from '../../components/Toast';
 import { FIND_MY_WATCH_WORDS, SCHEDULE_COPY } from '../../i18n/clientWords';
+import { liveT } from '../../i18n/live';
 import { useLocaleWords } from '../../i18n/words';
 import { markIfUnknown, useAskToCheck, useUnknownAnswer } from '../approvals/unknownAnswer';
 import { usePrHref } from '../branch/usePrHref';
@@ -436,7 +437,7 @@ function RunCardContainer({
   const control = useRunControl(burrow);
   const retry = {
     retrying: control.pending === 'retry',
-    onRetry: () => control.act('retry', run, principals(run.agentId)?.name ?? 'The agent'),
+    onRetry: () => control.act('retry', run, principals(run.agentId)?.name ?? liveT('common.theAgent')),
   };
   const card = <RunCard run={run} onNavigate={onNavigate} branchHref={branchHref} {...retry} />;
   switch (runDisplay(run)) {
@@ -462,7 +463,7 @@ function RunCardContainer({
         ? {
             action,
             busy: control.pending === action,
-            onAct: () => control.act(action, run, principals(run.agentId)?.name ?? 'The agent'),
+            onAct: () => control.act(action, run, principals(run.agentId)?.name ?? liveT('common.theAgent')),
           }
         : null;
       if (runShowsAsLine(run))
@@ -578,7 +579,7 @@ function SettledCardLine({
         />
       ) : null;
     case 'turn_failed': {
-      const agent = name(card.agentId)?.name ?? 'The agent';
+      const agent = name(card.agentId)?.name ?? liveT('common.theAgent');
       return (
         <SettledLine
           line={turnFailedLine(card, timeZone)}
@@ -775,8 +776,7 @@ function useScheduleCancel(burrow: string, card: ScheduleCardData, boot: CardBoo
     try {
       const result = await remove.mutateAsync({ params: { burrow, scheduleId: card.scheduleId } });
       if (result.status === 'ok') toast.show(scheduleCopy(agentName).cancelled);
-      else
-        setProblem(result.status === 'blocked' ? result.message : 'That didn’t work. Try again in a moment.');
+      else setProblem(result.status === 'blocked' ? result.message : liveT('services.failed'));
     } catch (e) {
       setProblem(writeProblem(e));
     }
@@ -1009,7 +1009,7 @@ function TurnFailedCardContainer({
   // The runtime refuses for good (409: the person left): say why, and offer it no more.
   const [refused, setRefused] = useState(false);
   const agent = principals(card.agentId);
-  const agentName = agent?.name ?? 'The agent';
+  const agentName = agent?.name ?? liveT('common.theAgent');
   const viewer = boot ? { id: boot.me.id, kind: 'person' as const } : undefined;
   const canRetry = !refused && turnFailureRetryable(card.code) && canRetryTurn(card, viewer);
   const text = findCachedMessage(qc, messageId)?.text.trim() ?? '';

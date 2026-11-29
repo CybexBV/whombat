@@ -29,6 +29,7 @@ import { Button } from '../../components/Button';
 import { Input } from '../../components/Input';
 import { useToast } from '../../components/Toast';
 import { BOX_SETUP_TEXT } from '../../i18n/clientWords';
+import { liveT } from '../../i18n/live';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { agentNameProblem } from '../agent/settings/ProfileTab';
 import { AiSetup, useClientsStatus, useSignInsStatus } from '../ai';
@@ -52,7 +53,7 @@ export interface OnboardingScreenProps {
 
 const LAST_STEP = ONBOARDING_STEP_COUNT - 1;
 const AGENT_STEP = ONBOARDING_PROVIDER_STEP + 1;
-const CREATE_FAILED = 'Couldn’t get your Whombat ready. Try again in a moment.';
+const createFailed = () => liveT('onboarding.createFailed');
 
 /**
  * The 3-step onboarding flow (TODO 14.1/14.2; SUB-08, CT-68; Whombat one-agent.md OA-13, one-person.md OP-11; app
@@ -183,7 +184,7 @@ export function OnboardingScreen({
       setBurrowHostname(onboarding.host);
       setSavedName(onboarding.agentName);
       setStep(1);
-    } else setCreateProblem(result.status === 'blocked' ? result.message : CREATE_FAILED);
+    } else setCreateProblem(result.status === 'blocked' ? result.message : createFailed());
   }
 
   // The box's own page makes the Whombat by itself, with the default name, once.
@@ -198,7 +199,7 @@ export function OnboardingScreen({
       setCreateProblem(
         err instanceof ApiError || err instanceof InvalidRequestError
           ? (err.fields.name?.[0] ?? err.message)
-          : CREATE_FAILED,
+          : createFailed(),
       ),
     );
   }, [short, burrowSlug, resumeBurrow, createRun]);
@@ -287,9 +288,7 @@ export function OnboardingScreen({
     try {
       const result = await updateOnboarding.mutateAsync({ params: { burrow: burrowSlug }, body });
       if (result.status !== 'ok') {
-        setAgentProblem(
-          result.status === 'blocked' ? result.message : 'That needs a person to approve first.',
-        );
+        setAgentProblem(result.status === 'blocked' ? result.message : t('automations.run.needsApproval'));
         return false;
       }
       setSavedName(result.data.agentName);
@@ -299,7 +298,7 @@ export function OnboardingScreen({
       setAgentProblem(
         err instanceof ApiError || err instanceof InvalidRequestError
           ? (err.fields.agentName?.[0] ?? err.message)
-          : 'Couldn’t save that. Try again in a moment.',
+          : t('common.couldntSaveMoment'),
       );
       return false;
     }
@@ -397,10 +396,10 @@ export function OnboardingScreen({
               {unavailableReason ? (
                 <span className={styles.urlNote}>
                   {unavailableReason === 'taken'
-                    ? 'That name is already taken.'
+                    ? t('onboarding.nameTaken')
                     : unavailableReason === 'reserved'
-                      ? 'That name is reserved.'
-                      : 'That name isn’t valid.'}
+                      ? t('onboarding.nameReserved')
+                      : t('onboarding.nameInvalid')}
                 </span>
               ) : (
                 slugCheck.isError && (

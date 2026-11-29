@@ -11,7 +11,7 @@ import { Icon } from '../../components/Icon';
 import { Input } from '../../components/Input';
 import { SectionLabel } from '../../components/SectionLabel';
 import { SegmentedControl } from '../../components/SegmentedControl';
-import { liveText } from '../../i18n/live';
+import { liveT, liveText } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import { errorText, FEEDBACK_TEXT, feedbackWords, settle } from './copy';
 import styles from './Feedback.module.css';
@@ -182,7 +182,7 @@ export interface IntegrationFormOptions {
 /** What Create / Save did: saved, or not, and then the step to show (the first with a problem), if any. */
 export type SubmitResult = { ok: true } | { ok: false; step: SettingsStep | null };
 
-const CHECK_FIELDS = 'Check the highlighted fields.';
+const checkFields = () => liveT('feedback.checkFields');
 
 /**
  * The integration editor's state, shared by the stepper (New integration) and the edit page: every
@@ -261,7 +261,7 @@ export function useIntegrationForm({ burrow, integration, onSaved, onConflict }:
   function check(steps: readonly SettingsStep[]): FieldErrors {
     setTried((prev) => new Set([...prev, ...steps]));
     const bad = errorsIn(schemaErrors, steps);
-    setProblem(Object.keys(bad).length ? CHECK_FIELDS : null);
+    setProblem(Object.keys(bad).length ? checkFields() : null);
     return bad;
   }
 
@@ -317,7 +317,7 @@ export function useIntegrationForm({ burrow, integration, onSaved, onConflict }:
       if ((e instanceof ApiError || e instanceof InvalidRequestError) && Object.keys(e.fields).length) {
         const fields = serverErrors(e.fields, settingsInput(form, sent));
         setRefused(fields);
-        setProblem(e instanceof ApiError ? e.message : CHECK_FIELDS);
+        setProblem(e instanceof ApiError ? e.message : checkFields());
         return { ok: false, step: firstStepWithErrors(fields) };
       }
       setProblem(errorText(e));

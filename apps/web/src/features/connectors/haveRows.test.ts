@@ -4,7 +4,7 @@
  * its Settings page. Catalog connections open their page either way.
  */
 import { describe, expect, it } from 'vitest';
-import { type ConnectionEntry, haveRows } from './ConnectionsOverview';
+import { type ConnectionEntry, haveRows, needsAction } from './ConnectionsOverview';
 import type { CatalogRow } from './catalog';
 
 const connected = (thing: string) => ({ detail: null, meta: '', ok: true, state: 'Connected', thing });
@@ -24,6 +24,7 @@ const CATALOG: CatalogRow[] = [
     lookOnly: false,
     state: 'Connected',
     tone: 'ok',
+    signInAgain: false,
     reason: null,
   },
 ];
@@ -43,5 +44,16 @@ describe('haveRows', () => {
     const rows = haveRows(ENTRIES, CATALOG);
     expect(rows.map((r) => r.thing)).toEqual([null, null, null, '/things/connection%3Acon_ha']);
     expect(rows[1]?.search).toEqual({ tab: 'connections', connection: 'google' });
+  });
+
+  it('picks a row’s button from whether its sign-in ran out, not from its words', () => {
+    const google = { ...connected('connection:con_mara'), ok: false, state: 'Je moet opnieuw inloggen' };
+    const rows = haveRows(
+      [{ page: 'google', connected: { ...google, signInAgain: true }, tile: { action: 'Open', note: null } }],
+      [],
+    );
+    expect(rows[0]?.signInAgain).toBe(true);
+    expect(needsAction(true)).toBe('Sign in again');
+    expect(needsAction(false)).toBe('Open');
   });
 });

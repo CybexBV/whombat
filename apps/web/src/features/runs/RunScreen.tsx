@@ -7,6 +7,7 @@ import { useNavigateHref } from '../../app/routing/navigation';
 import { Button } from '../../components/Button';
 import { SkeletonRows } from '../../components/ListState';
 import { ScreenPlaceholder } from '../../components/Placeholder';
+import { liveT } from '../../i18n/live';
 import { RunActivity } from '../activity';
 import { usePrHref } from '../branch/usePrHref';
 import { type RunAction, RunView } from './RunView';
@@ -51,12 +52,8 @@ export function RunScreen({ burrow, number }: RunScreenProps) {
     return (
       <ScreenPlaceholder
         screen="run"
-        title={`Run #${number}`}
-        subtitle={
-          notFound
-            ? 'This run doesn’t exist, or it’s in a room you’re not in.'
-            : 'Couldn’t load this run. Try again in a moment.'
-        }
+        title={liveT('runs.title', { number })}
+        subtitle={notFound ? liveT('automations.run.notFound') : liveT('automations.run.loadFailed')}
       >
         {!notFound && (
           <Button variant="secondary" size="sm" onClick={() => void refetch()}>
@@ -69,7 +66,7 @@ export function RunScreen({ burrow, number }: RunScreenProps) {
 
   const { run, log, grants, conversation } = data;
   const agent = viewer.principal(run.agentId);
-  const agentName = agent?.name ?? 'The agent';
+  const agentName = agent?.name ?? liveT('common.theAgent');
   const agentFace = agent?.kind === 'agent' ? agent.face : null;
 
   const onAction = (action: RunAction) => control.act(action, run, agentName, setRun);

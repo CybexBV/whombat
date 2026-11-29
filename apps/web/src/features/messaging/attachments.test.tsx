@@ -8,7 +8,7 @@ import type { Attachment } from '@whombat/core';
 import { mara, PRINCIPALS } from '@whombat/fixtures';
 import { type ReactNode, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Composer, type ComposerProps, WAIT_FOR_UPLOADS } from './Composer';
+import { Composer, type ComposerProps, waitForUploads } from './Composer';
 import { MessageAttachments, previewLines, thumbSize, thumbSrcSet } from './MessageAttachments';
 import { type MessageFiles, MessageFilesValue } from './messageFiles';
 import { resetUploads, useUploads } from './useUploads';
@@ -148,7 +148,7 @@ describe('Composer chips', () => {
     expect(screen.getByTestId('upload-summary').textContent).toBe('1 file: 1 uploading');
     const send = screen.getByRole('button', { name: 'Send' });
     expect(send.getAttribute('aria-disabled')).toBe('true');
-    expect(send.getAttribute('title')).toBe(WAIT_FOR_UPLOADS);
+    expect(send.getAttribute('title')).toBe(waitForUploads());
     await user.click(screen.getByRole('textbox'));
     await user.keyboard('look{Enter}');
     expect(onSubmit).not.toHaveBeenCalled();

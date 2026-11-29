@@ -47,6 +47,7 @@ import { DustyMoment } from '../../components/DustyFigure';
 import { Icon } from '../../components/Icon';
 import { EmptyNote, ErrorNote, SkeletonRows } from '../../components/ListState';
 import { useToast } from '../../components/Toast';
+import { liveT } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import { SEARCH_WORDS } from '../../i18n/shared';
 import { useLocaleWords } from '../../i18n/words';
@@ -510,10 +511,7 @@ export function SearchScreen({ burrow, q, type, filters: asked = {}, onChange }:
                     <EmptyNote>{SEARCH_WORDS.noChats(typed)}</EmptyNote>
                   )}
                   {moreFailed && (
-                    <ErrorNote
-                      message="Couldn’t load more results. Try again in a moment."
-                      onRetry={pages.retryMore}
-                    />
+                    <ErrorNote message={liveT('searchScreen.moreFailed')} onRetry={pages.retryMore} />
                   )}
                   {hasMore && !moreFailed && !chatsLoading && (
                     <Button
@@ -523,7 +521,7 @@ export function SearchScreen({ burrow, q, type, filters: asked = {}, onChange }:
                       disabled={loadingMore}
                       onClick={pages.loadMore}
                     >
-                      {loadingMore ? 'Loading…' : 'Load more'}
+                      {loadingMore ? liveT('common.loading') : liveT('deploys.loadMore')}
                     </Button>
                   )}
                 </section>

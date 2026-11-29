@@ -95,7 +95,7 @@ export function SettledPane({
       </div>
       <div className={styles.body}>
         {shelf.error && !shelf.threads.length ? (
-          <ErrorNote message="Couldn’t load the settled threads. Try again." onRetry={shelf.refetch} />
+          <ErrorNote message={t('chats.settledFailed')} onRetry={shelf.refetch} />
         ) : !rooms.known || shelf.isLoading ? (
           <SkeletonRows count={5} avatarSize={28} lines={2} />
         ) : !shelf.threads.length ? (

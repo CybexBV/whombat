@@ -3,6 +3,7 @@ import { useGuideAct } from '@whombat/client/react';
 import type { GuideCard as GuideCardData } from '@whombat/core/domain';
 import { useRef, useState } from 'react';
 import { useToast } from '../../components/Toast';
+import { liveT } from '../../i18n/live';
 import { currentLocale } from '../../i18n/provider';
 import { GuideCard } from './GuideCard';
 import type { GuideFormProblem } from './GuideForm';
@@ -47,7 +48,7 @@ export function GuideCardContainer({
         onActed?.();
         return true;
       }
-      toast.show(result.status === 'blocked' ? result.message : 'That needs a person to approve it first.');
+      toast.show(result.status === 'blocked' ? result.message : liveT('cards.needsApprovalIt'));
       return false;
     } catch (err) {
       const refusal = guideRefusalOf(err);

@@ -5,7 +5,13 @@
  * shared with the phone (phone-connect.md PC-04, AP-2901), and re-exported here. Pure: the components and the tests read
  * it.
  */
-import { connectionReason, connectionState, type StateTone } from '@whombat/client/connections';
+import {
+  connectionReason,
+  connectionState,
+  type StateTone,
+  sessionSecret,
+  usedByAutomations,
+} from '@whombat/client/connections';
 import {
   CATALOG_CATEGORIES,
   type CatalogCategory,
@@ -19,7 +25,7 @@ import {
   connectionHost,
 } from '@whombat/core/domain';
 import { formatAgo } from '@whombat/core/text';
-import { liveText } from '../../i18n/live';
+import { liveT, liveText } from '../../i18n/live';
 
 export {
   CONNECTABLE,
@@ -70,6 +76,8 @@ export interface CatalogRow {
   lookOnly: boolean;
   state: string;
   tone: StateTone;
+  /** Its sign-in ran out, so its fix is to sign in again (not a refused token or password, which wants a new one). */
+  signInAgain: boolean;
   /** Why it needs you (“Nextcloud signed Whombat out. Connect again to keep using it.”); null while it's fine. */
   reason: string | null;
 }
@@ -95,10 +103,22 @@ export function labelName(label: string, address: string | null): string {
     : label;
 }
 
+/**
+ * A sign-in that ran out, from the connection's status: a refused token of a connection only automations use, or a
+ * refused session password, asks for a new one instead (as `connectionState` words it).
+ */
+export function wantsSignInAgain(
+  c: Pick<ConnectionView, 'catalogId' | 'status' | 'signIn' | 'reauthReason'>,
+): boolean {
+  if (c.status !== 'needs_reauth') return false;
+  const refused = c.signIn === 'token' && (c.reauthReason === null || c.reauthReason === 'token_invalid');
+  return !(refused && (usedByAutomations(c.catalogId) || sessionSecret(catalogEntry(c.catalogId)) !== null));
+}
+
 export function catalogRow(c: ConnectionView): CatalogRow {
   const entry = catalogEntry(c.catalogId);
   const address = connectionAddress(c);
-  const state = connectionState(c);
+  const state = connectionState(c, currentLocale());
   return {
     id: c.id,
     catalogId: c.catalogId,
@@ -108,7 +128,8 @@ export function catalogRow(c: ConnectionView): CatalogRow {
     lookOnly: c.status === 'active' && c.access === 'read',
     state: state.text,
     tone: state.tone,
-    reason: connectionReason(entry, c),
+    signInAgain: wantsSignInAgain(c),
+    reason: connectionReason(entry, c, currentLocale()),
   };
 }
 
@@ -204,7 +225,7 @@ export function catalogTileState(status: CatalogEntryStatus | undefined): TileSt
   if (address === 'needs_mac')
     return { action: CATALOG_REASON_TEXT.needsMacAction, note: addressReasonNote(address), addServer: true };
   if (address) return { action: 'View', note: addressReasonNote(address) };
-  return { action: 'Set up', note: 'Set it up once, then you can connect.' };
+  return { action: 'Set up', note: liveT('connections.setUpOnce') };
 }
 
 /**

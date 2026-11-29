@@ -18,6 +18,7 @@ import type { Message } from '@whombat/core';
 import { type MouseEvent, type ReactNode, useCallback, useMemo, useState } from 'react';
 import { type ContextMenuItem, useRowMenu } from '../../app/shell/ContextMenu';
 import { useToast } from '../../components/Toast';
+import { liveT } from '../../i18n/live';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { DeleteMessageDialog } from './DeleteMessageDialog';
 import { type EmojiAnchor, EmojiPicker } from './emoji/EmojiPicker';
@@ -126,16 +127,19 @@ export function useMessageActions({
       {
         onSuccess: (result) => {
           if (result.status !== 'ok') toast.show(outcomeText(result));
-          else toast.show(pinned ? `Pinned to ${where}.` : `Unpinned from ${where}.`);
+          else
+            toast.show(
+              pinned ? liveT('messages.pinnedTo', { where }) : liveT('messages.unpinnedFrom', { where }),
+            );
         },
         // Done, its answer not kept (CT-195): said as done; the conversation is fetched again (AP-580).
         onError: (err) =>
           toast.show(
             wentThrough(err)
               ? pinned
-                ? `Pinned to ${where}.`
-                : `Unpinned from ${where}.`
-              : errorText(err, pinned ? 'Couldn’t pin that. Try again.' : 'Couldn’t unpin that. Try again.'),
+                ? liveT('messages.pinnedTo', { where })
+                : liveT('messages.unpinnedFrom', { where })
+              : errorText(err, pinned ? liveT('messages.pinFailed') : liveT('messages.unpinFailed')),
           ),
       },
     );
@@ -150,7 +154,7 @@ export function useMessageActions({
     if (actions.includes('react'))
       items.push({ label: t('messages.addReaction'), onSelect: () => pickerAt(m, opener) });
     const link = actions.length ? linkOf?.(m) : null;
-    if (link) items.push({ label: COPY_LINK, onSelect: () => void copyLink(link) });
+    if (link) items.push({ label: copyLinkLabel(), onSelect: () => void copyLink(link) });
     if (actions.includes('edit')) items.push({ label: t('messages.edit'), onSelect: () => startEdit(m) });
     if (actions.includes('pin')) items.push({ label: t('messages.pin'), onSelect: () => togglePin(m) });
     if (actions.includes('unpin')) items.push({ label: t('messages.unpin'), onSelect: () => togglePin(m) });
@@ -197,7 +201,7 @@ export function useMessageActions({
   const copyLink = async (link: string) => {
     try {
       await navigator.clipboard.writeText(link);
-      toast.show(LINK_COPIED);
+      toast.show(linkCopied());
     } catch {
       // Clipboard access can be denied (permissions, a non-secure origin): say so, with the link to copy by hand.
       toast.show(`Couldn’t copy the link: ${link}`);
@@ -227,7 +231,7 @@ export function useMessageActions({
     if (editing?.id === m.id) setEditing(null);
     stageDelete(m.id, { conversationId: m.conversationId, commit: () => send(m) });
     onRemoved?.(m);
-    const toastId = toast.show(MESSAGE_DELETED, {
+    const toastId = toast.show(messageDeleted(), {
       action: { label: 'Undo', onAction: () => undoDelete(m.id) },
       onEnd: (how) => {
         if (how !== 'action') commitDelete(m.id);
@@ -302,10 +306,10 @@ export function useMessageActions({
 }
 
 /** The menu item and its toast (WX-06). */
-export const COPY_LINK = 'Copy link';
-export const LINK_COPIED = 'Message link copied.';
+const copyLinkLabel = () => liveT('messages.copyLink');
+const linkCopied = () => liveT('messages.linkCopied');
 /** The delete's toast, with Undo (WX-09). */
-export const MESSAGE_DELETED = 'Message deleted.';
+const messageDeleted = () => liveT('messages.deleted');
 
 /**
  * Whether Delete asks first (WX-13): when it takes more than the viewer's own words — a thread's replies go with it
@@ -320,23 +324,22 @@ export function deleteAsks(
 
 /** “Add a reaction to Dusty’s message”; without a known author, “Add a reaction”. */
 function pickerLabel(name: string | undefined): string {
-  return name ? `Add a reaction to ${name}’s message` : 'Add a reaction';
+  return name ? liveT('messages.reactTo', { name }) : liveT('messages.react');
 }
 
 function outcomeText(result: Exclude<CommitResult<unknown>, { status: 'ok' }>): string {
-  if (result.status === 'pending_approval') return 'That needs a person to approve it first. We’ve asked.';
-  return `Blocked: that needs the “${result.keyNeeded.label}” key.`;
+  if (result.status === 'pending_approval') return liveT('messages.needsApprovalAsked');
+  return liveT('messages.blockedKey', { key: result.keyNeeded.label });
 }
 
 function errorText(err: unknown, fallback: string): string {
   // The connection dropped after the request left: it may have happened (AP-14). Nothing is retried by itself.
-  if (err instanceof OutcomeUnknownError)
-    return 'Not confirmed yet: the connection dropped. Check the conversation before trying again.';
+  if (err instanceof OutcomeUnknownError) return liveT('messages.notConfirmed');
   const licence = licenceRefusalText(err, currentLocale());
   if (licence) return licence;
   if (err instanceof ApiError) {
-    if (err.status === 404 || err.status === 501) return 'That isn’t available here yet.';
-    if (err.status === 403) return 'You can’t do that to this message.';
+    if (err.status === 404 || err.status === 501) return liveT('messages.notAvailable');
+    if (err.status === 403) return liveT('messages.cantDoThat');
     return err.message || fallback;
   }
   return fallback;

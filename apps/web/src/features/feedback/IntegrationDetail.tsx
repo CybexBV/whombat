@@ -12,6 +12,7 @@ import { CopyButton } from '../../components/CopyButton';
 import { cx } from '../../components/cx';
 import { useToast } from '../../components/Toast';
 import { Toggle } from '../../components/Toggle';
+import { liveT } from '../../i18n/live';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import settings from '../settings/SettingsScreen.module.css';
 import {
@@ -132,7 +133,10 @@ export function IntegrationStatus({ burrow, detail }: IntegrationDetailProps) {
         await setAssessment.mutateAsync({ params: { burrow, id: i.id }, body: { active } }),
       );
       if (settled.ok)
-        applied(settled.data.integration, active ? 'Assessment resumed.' : 'Assessment paused.');
+        applied(
+          settled.data.integration,
+          active ? liveT('feedback.assessmentResumed') : liveT('feedback.assessmentPaused'),
+        );
       else setNotice(settled.text);
     } catch (e) {
       setNotice(errorText(e));
@@ -219,13 +223,15 @@ export function IntegrationHealth({ burrow, detail }: IntegrationDetailProps) {
             where.text.charAt(0).toUpperCase() + where.text.slice(1)
           )}
         </dd>
-        <dt>Reports</dt>
+        <dt>{t('feedback.reports')}</dt>
         <dd>{reportsLine(health.reportsLast24h)}</dd>
         <dt>{t('feedback.lastReport')}</dt>
         <dd>
-          {health.lastReportAt ? formatRecent(health.lastReportAt, now, timeZone, uiLocale) : 'None yet'}
+          {health.lastReportAt
+            ? formatRecent(health.lastReportAt, now, timeZone, uiLocale)
+            : t('srv.noneYet')}
         </dd>
-        <dt>Assessments</dt>
+        <dt>{t('feedback.assessments')}</dt>
         <dd>
           {a.queued} queued · {a.running} running ·{' '}
           <span className={a.failed ? styles.bad : undefined}>{a.failed} failed</span> ·{' '}
@@ -351,7 +357,7 @@ export function TestReport({
   const origin = i.allowedOrigins[0];
   const last = health.lastReportAt
     ? formatRecent(health.lastReportAt, Date.now(), timeZone, currentLocale())
-    : 'None yet';
+    : liveT('srv.noneYet');
   return (
     <div className={settings.card}>
       <div className={styles.testBody}>

@@ -23,7 +23,7 @@ export function SaveBar({
 }) {
   const { t } = useWebI18n();
   const [failed, setFailed] = useState(false);
-  const shown = notice ?? (failed ? 'That didn’t save. Try again.' : null);
+  const shown = notice ?? (failed ? t('agent.didntSave') : null);
   return (
     <>
       {shown ? (

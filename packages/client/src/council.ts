@@ -147,6 +147,8 @@ export interface CouncilMemberView {
   score: string | null;
   /** “Agrees”, “Wants changes”, or null. */
   verdict: string | null;
+  /** What the verdict is, whatever the language (`agree`, `changes`), for its style; null without one. */
+  verdictKind: NonNullable<CouncilCardMember['verdict']> | null;
   /** What shows at the row's end: its score, its verdict, its state's word. */
   status: string;
   /** How long it worked (ticking while it works). */
@@ -212,6 +214,7 @@ export function councilMemberView(
     muted: m.state === 'no_answer' || m.state === 'failed' || m.state === 'stopped',
     score,
     verdict,
+    verdictKind: m.verdict ?? null,
     status,
     elapsed,
     step: working ? m.step : null,

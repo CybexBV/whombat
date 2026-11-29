@@ -11,6 +11,7 @@ import { aiProviderSettingsPath, chatProviderLabels, providerStateLabel } from '
 import { cx } from '../../components/cx';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { PROVIDER_LABELS } from '../../i18n/clientWords';
+import { liveT } from '../../i18n/live';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import { engineProblemText } from './AiProviderPanel';
@@ -49,9 +50,7 @@ export function providerHint(
   if (engine) return engine;
   if (value === 'local') {
     if (!localModel)
-      return setupAt
-        ? `The custom AI model isn’t set up yet: set it up in ${setupAt}.`
-        : 'The custom AI model isn’t set up yet.';
+      return setupAt ? liveT('agent.localNotSetUpAt', { place: setupAt }) : liveT('agent.localNotSetUp');
     const name = `${localModelName(localModel)}.`;
     return localModel.check
       ? `${name} ${localModelCheckLine(localModel.check, localModel.model).text}`
@@ -60,13 +59,11 @@ export function providerHint(
   const setup = status.providers.find((p) => p.provider === value);
   if (!setup || setup.state === 'unknown')
     return status.runner.connected
-      ? 'Not checked yet.'
-      : `Part of Whombat is restarting, so ${PROVIDER_LABELS[value]} can’t be checked right now.`;
+      ? liveT('agent.notCheckedYet')
+      : liveT('agent.restartingCantCheck', { provider: PROVIDER_LABELS[value] });
   const label = providerStateLabel(setup, currentLocale());
-  if (setup.state === 'ready') return `${label} on this machine.`;
-  return setupAt
-    ? `${label}: set it up in ${setupAt}.`
-    : `${label} yet: your agent replies once it’s set up.`;
+  if (setup.state === 'ready') return liveT('agent.readyHere', { label });
+  return setupAt ? liveT('agent.setUpAt', { label, place: setupAt }) : liveT('agent.notYet', { label });
 }
 
 /**
