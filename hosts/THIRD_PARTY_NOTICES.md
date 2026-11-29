@@ -1,14 +1,8 @@
 # Third-party notices
 
 This repository's own code is copyright 2026 Cybex BV and licensed under the GNU Affero General Public License,
-version 3 only (`LICENSE`, AGPL-3.0-only). It also contains or depends on third-party software under the licences
-below.
-
-## Included in this repository
-
-| What | Where | Licence |
-|---|---|---|
-| Geist and Geist Mono fonts (The Geist Project Authors) | `docs/handoff/design/fonts/` | SIL Open Font License 1.1, `LICENSE-Geist.txt`, `LICENSE-Geist-Mono.txt` beside them |
+version 3 only (`LICENSE`, AGPL-3.0-only). It depends on third-party software under the licences below; no
+third-party files are included in it.
 
 ## Go modules linked into the programs (`cmd/...`)
 

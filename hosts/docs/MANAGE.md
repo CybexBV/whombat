@@ -78,8 +78,7 @@ Protocol types: `internal/proto/manage.go`. Whombat's calls:
   `ctrl_alt_del`, `snapshot_restore`, `config.set`, disks, firewall, HA,
   rename, move, publish, template, migrate, delete, autostart, a container
   update, a restore over it) is
-  409 `self_guest` “That’s this Whombat itself.”, audited as denied, also
-  from the assistant's tool. Host power on its server is not refused
+  409 `self_guest` “That’s this Whombat itself.”, audited as denied. Host power on its server is not refused
   (Whombat's question says the Whombat goes down too).
 
 ## 2. Agent

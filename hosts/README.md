@@ -27,8 +27,7 @@ on your servers. It is the folder `hosts/` of the Whombat repository; paths belo
 
 The Whombat appliance, which runs this service, is the folder beside it (`../appliance`), and Whombat's
 server and apps are `../apps` and `../packages`. The decisions behind this code are in
-`docs/decisions/hosts.md` and `NOTES.md`, the original design hand-off in `docs/handoff/`, the guide for
-coding agents in `AGENTS.md`. The maintainers' own test environment (nested Proxmox and libvirt on their servers,
+`docs/decisions/hosts.md` and `NOTES.md`, the guide for coding agents in `AGENTS.md`. The maintainers' own test environment (nested Proxmox and libvirt on their servers,
 which some live tests name) isn't part of this repository. Older notes were written when this was a repository of
 its own: where they say “this repository”, read this folder.
 
@@ -167,9 +166,9 @@ go run ./cmd/whombat-agent collect --once --json   # one report from this host (
 | `cmd/rackoon-sign` | signing key and manifest for agent self-updates |
 | `cmd/rackoon-sim` | simulated fleet for development |
 | `packaging/agent` | the agent's service files and .deb config |
-| `docs/` | `WHOMBAT.md` (the contract with the Whombat server), `REST-API.md` (every HTTP route), `CONTRACT.md` (the JSON shapes), `AGENT-PROTOCOL.md`, `MANAGE.md`, `decisions/hosts.md`, `TESTENV.md`, `handoff/` (design + spec) |
+| `docs/` | `WHOMBAT.md` (the contract with the Whombat server), `REST-API.md` (every HTTP route), `CONTRACT.md` (the JSON shapes), `AGENT-PROTOCOL.md`, `MANAGE.md`, `decisions/hosts.md` |
 
-`NOTES.md` lists decisions, deviations from the hand-off and what is not verified.
+`NOTES.md` lists the lasting decisions, how the service works where the code doesn't show it, and what is verified.
 
 ## Licence
 

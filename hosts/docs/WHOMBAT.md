@@ -1,9 +1,8 @@
 # Whombat ↔ hosts service
 
 This is the contract between the Whombat server and its **hosts service**
-(`whombat-hosts`, formerly the Rackoon hub) as built on branch
-`one-headless` (2026-10-17, decisions in `docs/decisions/hosts.md`,
-product decisions ONE-11…ONE-15 in Whombat's
+(`whombat-hosts`, formerly the Rackoon hub; decisions in
+`docs/decisions/hosts.md`, product decisions ONE-11…ONE-15 in Whombat's
 `docs/decisions/one-whombat.md`). The hosts service runs inside the
 Whombat appliance and has no web UI and no users of its own. The Whombat
 server owns accounts, permissions, approvals and every screen; it talks to
@@ -453,8 +452,8 @@ resumed, until its first successful ping. For a name lookup, set
 A hub rolled back to the previous version runs an A lookup for that check.
 
 Hints (conditions near a limit, not alerts yet) are `hints[]` of `GET
-/fleet` and `GET /servers/{id}`. Headless, a heartbeat check's `ping_url`
-is on the agent listener: `https://<agents address>:8443/ping/<token>`
+/fleet` and `GET /servers/{id}`. A heartbeat check's `ping_url` is on the
+agent listener: `https://<agents address>:8443/ping/<token>`
 (curl needs `-k` or `--pinnedpubkey <tls_pin>`).
 
 ### Enrollments: Add a server (admin)
@@ -791,9 +790,10 @@ backup was made are let back in (their machine id must match).
 
 ### Not served
 
-Rackoon's `/auth/*`, `/tokens`, `/users*`, `/channels*`, `/deliveries`,
-`/notification-settings`, `/assistant*`, `POST /alerts/{id}/ack-link` and
-web UI are gone, and `install.sh` / `/download/*` are not on the socket
+The hub has no sign-in, users, tokens, notification channels, assistant or
+web pages of its own (`/auth/*`, `/tokens`, `/users*`, `/channels*`,
+`/deliveries`, `/notification-settings`, `/assistant*`,
+`POST /alerts/{id}/ack-link`), and `install.sh` / `/download/*` are not on the socket
 (they are on the agent listener; the socket has
 `GET /api/v1/agent-install.sh`). These answer 404. `GET /metrics`
 (Prometheus) accepts the service token.
@@ -861,8 +861,8 @@ admin-only events arrive). Data shapes: `docs/REST-API.md` "Events".
 5. Ending a console from Whombat: `DELETE /console-sessions/{sid}` with the
    same actor (or an admin role).
 
-The browser clients ported from Rackoon (xterm.js for `shell`, `tty`,
-`serial`, `logs`; noVNC for `vnc`) speak exactly this framing. SPICE is
+Whombat's browser clients (xterm.js for `shell`, `tty`, `serial`, `logs`;
+noVNC for `vnc`) speak exactly this framing. SPICE is
 left out (ONE-13).
 
 ## 6. Install flow (Add a server)

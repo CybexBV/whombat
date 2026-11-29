@@ -7,8 +7,8 @@ Whombat server over a Unix socket (`docs/WHOMBAT.md` is the contract),
 sign-in of its own: Whombat's server, with the service token, is its only
 client (decisions: `docs/decisions/hosts.md`).
 
-`README.md` has the layout, build and dev commands; `NOTES.md` the decisions,
-deviations and what is verified. `docs/handoff/` is the original design brief.
+`README.md` has the layout, build and dev commands; `NOTES.md` the lasting
+decisions and what is verified; `docs/` the API and the agent protocol.
 Tools come from mise; `make test` runs `go vet ./...` and the Go tests.
 
 ## How to answer

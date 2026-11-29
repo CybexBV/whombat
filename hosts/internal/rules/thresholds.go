@@ -1,6 +1,6 @@
-// Package rules centralizes Rackoon's thresholds and status rules
-// (docs/handoff/docs/PRODUCT-SPEC.md section 5), the default alert rules and
-// the alert state machine. Everything here is pure: no I/O, time is passed in.
+// Package rules centralizes the hub's thresholds and status rules, the
+// default alert rules and the alert state machine. Everything here is pure:
+// no I/O, time is passed in.
 package rules
 
 import (
@@ -32,7 +32,7 @@ func (l Level) String() string {
 // eps absorbs float noise in threshold comparisons (e.g. 0.85 * 85).
 const eps = 1e-9
 
-// Thresholds (PRODUCT-SPEC section 5).
+// Thresholds.
 const (
 	TempWarnPct           = 85.0 // sensor: warning at or above 85% of its limit
 	DiskUsedWarnPct       = 80.0

@@ -7,8 +7,8 @@ import (
 	"rackoon/internal/proto"
 )
 
-// Derived values (docs/handoff/docs/ARCHITECTURE.md section 3.3). They are
-// computed from the guest lists, never taken from display values.
+// Derived values. The hub computes them from the guest lists (running VMs
+// only for vCPU and memory allocation), so clients never recompute them.
 
 // Byte units: memory is shown in GiB / MiB labeled "GB" / "MB" (like the
 // mockup); disk and storage sizes are decimal (1 TB = 1e12 bytes).

@@ -42,7 +42,7 @@ func (h *Hub) auditSystem(ctx context.Context, rec store.AuditRecord) {
 	_, _ = h.audit(ctx, rec)
 }
 
-// auditJSON is the API shape of an audit record (REMOTE-CONSOLE.md 8).
+// auditJSON is the API shape of an audit record (docs/REST-API.md "Audit").
 type auditJSON struct {
 	ID        string            `json:"id"`
 	At        string            `json:"at"`

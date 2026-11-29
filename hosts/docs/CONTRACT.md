@@ -1,26 +1,154 @@
-# Rackoon API contract (hub ↔ web UI)
+# Hosts service JSON shapes
 
-Rackoon's web UI is gone; Whombat's server reads these shapes now
-(`WHOMBAT.md`). The sign-in parts (§2, §7.2 and the `/auth/*`, `/users`
-and `/tokens` mentions) describe routes the hub no longer has.
+The shapes of the hosts service's read responses, which Whombat's server reads (`WHOMBAT.md` is that contract,
+`REST-API.md` lists every route with its bodies, errors and events). The fixtures in `internal/hub/model/testdata/`
+are response bodies of `GET /fleet` and `GET /servers/{id}`: the hub's output keeps every key of them
+(`model_test.go`), and may add the keys below. Fixture-only keys (`_note`) are not part of the API.
 
-The base contract is `docs/handoff/docs/API.md`; the fixtures in
-`docs/handoff/sample-data/` are response bodies of the read endpoints and
-must keep working unchanged as UI test data. This file lists **what Rackoon
-adds or decides on top of it**. When this file and API.md disagree, this file
-wins. Product name: **Rackoon** (replaces the placeholder "Fleet").
+## Conventions
 
-Base path `/api/v1`. JSON. GET responses carry an `ETag` and `Cache-Control: private, no-cache` (revalidate every time — API.md's `max-age=5` let guest state go stale after an action). Errors are `application/problem+json`
-(`{type, title, status, detail, code}`).
+- Base path `/api/v1`. JSON, UTF-8. GET responses carry an `ETag` and `Cache-Control: private, no-cache` (revalidate
+  every time, so guest state is fresh after an action); `If-None-Match` answers 304. Errors are
+  `application/problem+json` (RFC 9457: `{type, title, status, detail, code}`; `code` for machine use).
+- **Time**: ISO 8601 UTC with `Z` (`2026-10-11T14:00:00Z`). Durations in seconds.
+- **Units are in the key suffix**: `_pct` (0 to 100, one decimal at most), `_gb`, `_mb`, `_tb`, `_c` (Celsius), `_mbs`
+  (megabytes per second), `_mbps` (megabits per second), `_s` (seconds), `_h` (hours). Guest `cpu_pct`: VMs and
+  Incus/LXC containers are a percent of their configured vCPUs (0–100); Docker follows docker stats (100 = one core).
+- **Missing data is `null`**, never `0` and never omitted when the field is part of the shape. An offline server has
+  `current: null` and `last_known: {...}`.
+- **Enums** (lower case): `status` = `online | warning | offline`; `severity` = `critical | warning`; guest `state` =
+  `running | stopped | unhealthy`; `platform` = `docker | incus | libvirt | pve`; hypervisor `stacks[]` entries =
+  `incus | libvirt | proxmox`; `kind` = `vm | container`; disk `type` = `nvme | hdd | ssd`; disk `health` =
+  `healthy | wear_high | failing`; console `protocol` = `vnc | spice | serial | shell | tty | logs`; `range` =
+  `1h | 6h | 24h | 7d | 30d | 90d`.
+- **Ids**: servers by hostname slug (`basalt`). Guests by `platform:name` (`incus:nixbuild`, `docker:prometheus`,
+  `pve:100`, `libvirt:opnsense`); URL-encode the colon.
+- The hub computes every derived value (status, KPIs, allocation, thresholds); clients don't recompute them.
 
-## 1. Additions to read responses
+## Base shapes
 
-All additions are optional for the UI: a fixture without them must still
-render (treat missing as `null` / defaults below).
+### `GET /fleet?group=All&range=24h` (`fleet.json`)
+
+| Key | Meaning |
+|---|---|
+| `as_of` | Server time of the snapshot |
+| `groups[]` | `{name, count}`; first entry is `All` |
+| `kpis` | `servers_online`, `servers_total`, `cpu_avg_pct`, `memory_pct`, `memory_used_gb`, `memory_total_gb`, `storage_used_tb`, `storage_total_tb`, `storage_pct`, `disks_over_75_wear`, `open_alerts`, `open_alerts_critical`, `open_alerts_warning`. Online servers only, except the first two. |
+| `servers[]` | One object per server **in the selected group** (below) |
+| `alerts[]` | Open alerts in the group (the alert object, below) |
+| `top_guests_by_cpu` | `{docker, incus, qemu}`, each an array of `{name, server, cpu_pct}`, top 5 |
+| `platform_summary` | Counts per platform (Docker, Incus, QEMU) |
+
+Server object:
+
+```json
+{
+  "id": "basalt", "group": "Production", "status": "warning", "status_note": "disk wear",
+  "os": "NixOS 26.05",
+  "cpu": {"model": "EPYC 7443P", "cores": 24, "threads": 48},
+  "memory_total_gb": 256, "storage_capacity_tb": 35,
+  "last_seen": "2026-10-11T14:00:00Z",
+  "current": {"cpu_pct": 34, "mem_pct": 61, "temp_max_c": 64, "disk_used_pct": 64, "disk_wear_max_pct": 78},
+  "last_known": null,
+  "workloads": {"docker": {"running": 14, "stopped": 2, "unhealthy": 0},
+                "incus": {"containers_running": 4, "vms_running": 2, "stopped": 1},
+                "qemu": {"running": 3, "stopped": 1}},
+  "hypervisor": {"stacks": ["incus", "libvirt"], "kvm_enabled": true, "host_threads": 48,
+                 "vcpu_allocated": 22, "vcpu_overcommit_ratio": 0.46,
+                 "guest_memory_assigned_gb": 52, "guest_memory_assigned_pct": 20,
+                 "vms": 5, "containers": 4},
+  "detail_view": "standard"
+}
+```
+
+- An offline server has `status: "offline"`, `current: null`, `last_known` with the last values, `hypervisor: null`
+  and zero workload counts. `hypervisor` is `null` for hosts without a hypervisor.
+- `detail_view` says which detail shape `GET /servers/{id}` has (`standard`, `proxmox`, …; section 1).
+
+### `GET /fleet/series?group=&range=`
+
+```json
+{
+  "range": "24h", "as_of": "2026-10-11T14:00:00Z",
+  "kpi": {"step_s": 1440, "cpu_pct": [33.1, "..."], "mem_pct": [63.8, "..."]},
+  "servers": {
+    "basalt": {"step_s": 1440, "cpu_pct": [38.2, "..."], "mem_pct": [60.9, "..."]},
+    "marble": {"step_s": 1440, "cpu_pct": [9.0, 8.7, null, null], "mem_pct": [41.0, null, null]}
+  },
+  "heatmap": {"buckets": 48, "bucket_s": 1800, "cpu_pct": {"basalt": [38.2, "...", null], "marble": [9.0, "...", null]}}
+}
+```
+
+60 points per series, 48 per heatmap row, bucketed by timestamp. `kpi.cpu_pct` is the mean over the servers online
+in each bucket. Buckets without data are `null`.
+
+### `GET /servers/{id}` (`server-basalt.json`, `server-shale-proxmox.json`)
+
+The shape follows `server.detail_view`. Common keys: `as_of`, `server`, `live`, `banner`, `sensors[]`,
+`virtualization`.
+
+| Key | Standard (`server-basalt.json`) | Proxmox (`server-shale-proxmox.json`) |
+|---|---|---|
+| `server` | id, group, status, status_note, roles[], os{name, version, kernel}, cpu{model, cores, threads}, memory{total_gb, type}, uptime_s, last_boot, address, location, agent{version, last_sync_s_ago}, detail_view | same; `roles` includes `proxmox-node` |
+| `live` | refresh_interval_s, cpu_pct, cpu_user_pct, cpu_system_pct, cpu_iowait_pct, load_avg[3], mem_pct, mem_used_gb, `mem_cache_gb`, mem_free_gb, swap_used_gb, swap_total_gb | same, with `zfs_arc_gb` |
+| `banner` | `{severity, title, detail, link}` or `null` when no alert is open | same |
+| `sensors[]` | id, label, group, source, now_c, max_24h_c (the maximum over the requested range, despite the name), limit_c | same, without `group` |
+| `disks[]` | device, type, model, role, capacity_gb, used_gb, wear_pct, written_tb, rated_tbw, temp_c, power_on_hours, health | the lighter Proxmox form: device, model, pool, wear_pct, temp_c |
+| `virtualization` | stacks[], capabilities{kvm, cpu_virtualization, iommu, nested, hugepages, ksm, ballooning}, allocation{...} | same keys; `hugepages` absent |
+| `workloads` | `{docker, incus, libvirt}`; each `{running, total, ..., guests_shown, guests[]}` | absent |
+| `guests` | absent | `{vm: {...}, container: {...}}` |
+| `cluster`, `storages[]`, `backups` | absent | present |
+
+- HDDs have `wear_pct: null` and no `written_tb` / `rated_tbw`.
+- `guests[]` in the detail is the first page (`guests_shown` of `total`); `GET /servers/{id}/guests` filters and
+  pages the full list.
+- Guest object (all platforms): `id, name, platform, kind, image, state, vcpu, cpu_pct, memory_used_mb,
+  memory_limit_mb, disk_read_mbs, disk_write_mbs, net_rx_mbps, net_tx_mbps, snapshots, uptime_s, console`. Docker adds
+  `last_exit` and has no `vcpu` or I/O fields; Proxmox adds `vmid`, `node`, `last_backup{result, at}`. Stopped guests
+  have `null` for the live numbers.
+- `console`: `{available, protocols[], default_protocol, resolution}` (`resolution` `null` when stopped). The agent
+  lists what it can open (`internal/agent/broker/caps.go`): Docker `shell`, `logs`; Incus containers and Proxmox LXC
+  `shell`, `tty`; Incus VMs `spice` (VGA), `serial`; libvirt and Proxmox VMs their configured `vnc` / `spice`, and
+  `serial` when present.
+- `cluster`: `{name, quorate, votes{have, expected}, ha{resources_started}, nodes[{name, this_node, status, cpu_pct,
+  mem_pct, vms, containers, agent}], note}`.
+- `backups`: `{last_job{at, schedule, mode, result, guests_ok, guests_total, warnings, written_gb, dedup_ratio,
+  duration_min, avg_duration_min_week}, next_run, target}`.
+
+### `GET /servers/{id}/metrics?range=24h&series=cpu_pct,mem_pct,...`
+
+```json
+{
+  "server": "basalt", "range": "24h", "step_seconds": 900, "points": 96,
+  "as_of": "2026-10-11T14:00:00Z",
+  "timestamps": ["2026-10-10T14:15:00Z", "..."],
+  "series": {
+    "cpu_pct": [38.2, 35.6, "..."],
+    "mem_pct": ["..."],
+    "temp_cpu_package_c": ["..."], "temp_board_vrm_c": ["..."], "temp_nvme_hottest_c": ["..."]
+  }
+}
+```
+
+`series=` selects which to return. Every array has `points` entries aligned with `timestamps`; gaps are `null`.
+
+### Alert object
+
+```json
+{"id": "al_02", "server": "basalt", "severity": "warning", "title": "nvme1n1 wear at 78%",
+ "detail": "936 of 1,200 TBW written", "opened_at": "2026-10-09T13:00:00Z", "rule": "disk.wear_high"}
+```
+
+The title states the signal and value; the detail gives the evidence.
+
+## 1. Read responses in detail
+
+What the hub sends beyond the base shapes. A client treats a missing key as `null` or the default named below:
+older hubs and the fixtures lack some.
 
 ### `GET /fleet`
-- `servers[].current.temp_limit_c` — limit of the hottest sensor (for the card's Temp dot). Missing → use 85.
-- `servers[].current.temp_max_c` may be `null` (host without sensors) → card shows "—".
+- `servers[].current.temp_limit_c` — limit of the hottest sensor. Missing → 85.
+- `servers[].current.temp_max_c` may be `null` (host without sensors).
 - `agents_connected` (number) top-level, for the "N agents connected" summary. Missing → count servers with `status != offline`.
 - `pending_enrollments` (number) top-level. Missing → 0.
 - `hints` (array) top-level: conditions worth watching on the selected group's online servers (see "Hints" below). Missing → `[]`.
@@ -31,15 +159,15 @@ render (treat missing as `null` / defaults below).
   {"console": false, "power": false, "agent_console": true, "agent_power": false,
    "console_reason": "Remote control is turned off for this server", "power_reason": "..."}
   ```
-  `console`/`power` are the **effective** permissions for the current user on this server (hub toggle AND agent's local flag AND role). When false, `*_reason` says why (shown as the disabled button tooltip). Missing in fixtures → treat as `{console: true, power: true}` so the mockup states render.
+  `console`/`power` are the **effective** permissions for the current user on this server (hub toggle AND agent's local flag AND role). When false, `*_reason` says why. Missing in the fixtures.
   Since 2026-10-17 also `manage`, `agent_manage`, `manage_reason` (guest management, `docs/MANAGE.md`; operator, the hub's Manage switch and `[remote_control] manage` in agent.toml; reasons "Managing guests is turned off for this server" / "This host's agent does not allow managing guests yet: …"). Missing → `manage: false`.
-- `server.collectors`: `[{"name": "docker", "ok": false, "error": "permission denied"}]`. A platform/section whose collector is not ok shows "Not reporting" with the error.
+- `server.collectors`: `[{"name": "docker", "ok": false, "error": "permission denied"}]`. A platform or section whose collector is not ok isn't reporting; `error` says why.
 - `server.agent.connected` (bool), `server.agent.clock_skew_s` (number|null).
-- Standard host `workloads`: contains **only the platforms present on the host** (keys `docker`, `incus`, `libvirt`). No key → no platform card. No platforms at all → the Workloads section is hidden.
+- Standard host `workloads`: contains **only the platforms present on the host** (keys `docker`, `incus`, `libvirt`). A host without platforms has none.
 - `virtualization` is `null` for hosts without KVM.
 - `disks[]` (standard): add `smart: {"passed": true, "reallocated": 0, "pending": 0, "uncorrectable": 0}` (any field may be null), `written_tb` and `rated_tbw` may be `null` (then show wear percent only, no "of N TBW").
 - `sensors[]`: unchanged keys (`max_24h_c` is the max over the **requested range**, query `?range=`; default 24h). Only groups present on the host are listed (0 to 6 entries; the 6th possible id is `ssd_hottest`, label "SATA SSD, hottest").
-- Guest `console`: add `unavailable: {"spice": "SPICE is not available for this VM"}` — protocols the platform has but Rackoon cannot serve; show them **disabled** in the connection-type switch with the reason as tooltip.
+- Guest `console`: add `unavailable: {"spice": "SPICE is not available for this VM"}` — protocols the platform has that the agent can't serve, with the reason.
 - `GET /servers/{id}?range=24h` honors `range` for `sensors[].max_24h_c`.
 - `hints` (array) top-level: this host's hints (see "Hints" below), `[]` while it is offline. Missing → `[]`.
 
@@ -84,7 +212,7 @@ render (treat missing as `null` / defaults below).
    "docker": {"enabled": true, "image_used_pct": 78}, "vms": {"enabled": true}}
   ```
   The array's disks leave out empty slots and parity slots without a disk; `disabled` / `invalid` / `missing` count installed slots. The Unraid array is also in `arrays[]` (`level` `unraid`); an array without parity is `clean`.
-- **libvirt / QEMU/KVM** (2026-10-17, IU-13): `server.detail_view` is `libvirt` for a host whose VMs libvirt runs and that is not Proxmox VE, unRAID or Incus (precedence `proxmox` > `unraid` > `incus` > `libvirt` > `standard`; the UI says “QEMU/KVM”). On **every** host with libvirt (an unRAID server too) the detail has `libvirt` (Whombat's `HostLibvirtDetail`, snake_case; `null` where libvirt does not say):
+- **libvirt / QEMU/KVM** (2026-10-17, IU-13): `server.detail_view` is `libvirt` for a host whose VMs libvirt runs and that is not Proxmox VE, unRAID or Incus (precedence `proxmox` > `unraid` > `incus` > `libvirt` > `standard`; shown as “QEMU/KVM”). On **every** host with libvirt (an unRAID server too) the detail has `libvirt` (Whombat's `HostLibvirtDetail`, snake_case; `null` where libvirt does not say):
   ```jsonc
   {"version": "11.3.0", "qemu": "10.0.13",
    "pools": [{"name": "default", "type": "dir", "active": true, "autostart": true, "path": "/var/lib/libvirt/images",
@@ -105,7 +233,7 @@ render (treat missing as `null` / defaults below).
 ### `GET /servers/{id}/metrics`
 - Adds `summary`: `{"cpu_pct": {"avg": 34.1, "max": 58.0, "max_at": "..."}, ...}` per returned series (avg/max over the range from stored avg/max). `null` when no data.
 - Series names: `cpu_pct`, `mem_pct`, `temp_<sensor id>_c` (e.g. `temp_cpu_package_c`), `guest_disk_io_mbs`, `guest_net_mbps`; since 2026-10-13 also `load1`, `swap_pct`, `net_rx_mbps`, `net_tx_mbps` (host interfaces, Mb/s), `disk_read_mbs`, `disk_write_mbs` (physical disks, MB/s), `temp_max_c` and `vol_pct:<volume entity>`.
-- Steps per range exactly as API.md 2.4 (1h 60×60 s, 6h 72×300 s, 24h 96×900 s, 7d 84×7200 s, 30d 120×21600 s), plus `90d` (120×64800 s, 15 min tier). `timestamps[i]` is the **end** of bucket i; the last one is ≤ `as_of`.
+- Steps per range: 1h 60×60 s, 6h 72×300 s, 24h 96×900 s, 7d 84×7200 s, 30d 120×21600 s, and `90d` (120×64800 s, 15 min tier). `timestamps[i]` is the **end** of bucket i; the last one is ≤ `as_of`.
 - **Custom window**: `?from=<RFC 3339>[&to=<RFC 3339>]` instead of `range` (at least 10 minutes, within the last 90 days; `to` defaults to now): about 120 buckets from the finest tier that covers it; `range` is `"custom"` and `as_of` the window's end. 400 `invalid_range` otherwise.
 
 ### `GET /servers/{id}/guests/{guestId}/metrics?range=|from=&to=` (new)
@@ -115,16 +243,16 @@ A guest's history, as the host metrics: series `cpu_pct`, `mem_mb`, `net_rx_mbps
 Chart markers in the window, oldest first, at most 200: `[{"at": "...", "kind": "alert|reboot|action|agent", "severity": "warning", "text": "nvme1n1 wear at 78%"}]` — alerts opened, the host's boot, finished power / snapshot / host actions and agent updates (from the audit log).
 
 ### `GET /guests?q=&state=&platform=&kind=&server=&tag=&sort=&limit=&cursor=` (new)
-The fleet-wide guest list (the Guests page and the server menu's search). Viewer access.
+The fleet-wide guest list, for browsing and searching every guest. Viewer access.
 ```json
 {"guests": [{"server": "basalt", "server_online": true, "id": "incus:nixbuild", "name": "nixbuild", "platform": "incus", "kind": "vm", "image": "nixos/26.05", "state": "running", "vcpu": 8, "cpu_pct": 21.5, "memory_used_mb": 10035, "memory_limit_mb": 16384, "disk_read_mbs": 42, "disk_write_mbs": 118, "net_rx_mbps": 12, "net_tx_mbps": 4, "snapshots": 3, "uptime_s": 518400, "console": {"available": true, "protocols": ["spice", "serial"], "default_protocol": "spice", "resolution": "1280x800"}}],
  "total": 1, "next_cursor": null,
  "counts": {"all": 1, "running": 1, "stopped": 0, "unhealthy": 0},
  "platforms": {"incus": 1}}
 ```
-- `guests[]` are guest objects (API.md 2.3, the keys of `GET /servers/{id}/guests`) with `server` (id) and `server_online` first. Offline servers are listed from their last report with `server_online: false`.
+- `guests[]` are guest objects (the keys of `GET /servers/{id}/guests`) with `server` (id) and `server_online` first. Offline servers are listed from their last report with `server_online: false`.
 - Filters: `q` case-insensitive substring of name, id or image (optional); `state` = `running|stopped|unhealthy`; `platform` = `docker|incus|libvirt|pve`; `kind` = `vm|container`; `server` = server id. Other values → 400 `invalid_state` / `invalid_platform` / `invalid_kind`.
-- `counts` and `platforms` cover the guests matching `q` and `server` **before** the `state` / `platform` / `kind` filters (for the filter chips); `platforms` only lists platforms with guests. `total` is the count after every filter; `guests` is the page.
+- `counts` and `platforms` cover the guests matching `q` and `server` **before** the `state` / `platform` / `kind` filters (counts per filter); `platforms` only lists platforms with guests. `total` is the count after every filter; `guests` is the page.
 - `tag` (2026-10-17) keeps guests with that tag (case-insensitive, exact); `tags` (tag in lower case → guests) covers the same guests as `counts`. Missing → `{}`.
 - Order: with a `q`, exact name matches first, then name prefixes, other name matches, then id/image-only matches, each group in `sort` order; without one, `sort` alone. `sort` = `cpu` (default) `|memory|name|state|server` with an optional `-` / `+` prefix (cpu and memory descend by default). The default order is running (and unhealthy) guests by CPU, then stopped, ties by name, then server; `server` groups by server id with that order inside.
 - `limit` defaults to 100, at most 500; `cursor` is the previous page's `next_cursor` (`null` on the last page).
@@ -132,7 +260,7 @@ The fleet-wide guest list (the Guests page and the server menu's search). Viewer
 - **Macs (2026-11-17, Whombat MAC-01…MAC-11)**: `server.detail_view` is `macos` for a Mac's agent; `os_family` (`linux` | `macos`, absent before the first report) is on the fleet cards, `GET /servers` items and `server`; a Mac's `os` is `macOS 27.2.1`. The detail has the standard view's keys plus `macos` `{version, build, model, model_name, chip, sip, filevault, auto_login, console_user, screen: {sharing, account, sign_in, sign_in_at, locked, w, h}, helper: {installed, version, running, ax, user}}` (REST-API "Fleet and servers"; `null` where the Mac doesn't say). A Mac's disks fail the existing SMART rule when `diskutil`'s verdict is one other than `Verified` (“Not Supported” is unknown).
 
 ### Hints: `hints[]` of `GET /fleet` and `GET /servers/{id}` (new)
-Conditions worth watching that are not (yet) alerts, computed by the hub from each host's **latest report** (no history, no state: a hint appears and disappears with the report). `GET /fleet` carries the hints of the selected group's online servers, warnings first, then by server id and title; `GET /servers/{id}` carries that host's (empty while it is offline or has not reported). Missing in fixtures → `[]`.
+Conditions worth watching that are not (yet) alerts, computed by the hub from each host's **latest report** (no history, no state: a hint appears and disappears with the report). `GET /fleet` carries the hints of the selected group's online servers, warnings first, then by server id and title; `GET /servers/{id}` carries that host's (empty while it is offline or has not reported). Missing → `[]`.
 ```json
 {"server": "obsidian", "id": "guests.unhealthy:docker", "kind": "guests.unhealthy", "severity": "warning", "entity": "docker",
  "title": "1 container unhealthy", "detail": "pihole", "link": "#guests"}
@@ -198,135 +326,22 @@ The guest kinds above are routine like the ones below (one row per kind and host
 
 The overview folds routine kinds (`system.updates`, `system.reboot`, `docker.image_updates`, `agent.outdated`, `disk.counters`, `pool.scrub`) into one row per kind when several hosts have them.
 
-### `GET /fleet/series?group=&range=`
-As API.md 2.2. Sparklines: 60 points per range; heatmap: 48 buckets; `null` for gaps.
-
 ### Managing guests (2026-10-17)
-Guest configuration and lifecycle on Proxmox VE, Incus and libvirt (QEMU/KVM, `docs/MANAGE.md` 2.8, REST-API "libvirt"), and unRAID's array, parity, disks, mover, plugins, notifications, container updates and autostart (`docs/MANAGE.md`): the routes, bodies and answers are in `docs/REST-API.md` "Manage" (and its "Unraid" part) and `web/src/api/manage.ts`. Problems of these routes may carry `field_errors` (`{field: message}`). Since the Incus build: the `/incus/…` routes (profiles, volumes, images, leases), guest rename, move, publish and log, the Incus fields of create, clone, backups, restore and choices, 409 `in_use` and `self_guest`, and `new_id` in `task.finished` when a task made an image. Since 2026-10-19: `POST /servers/{id}/packages/check` and `/packages/install` (REST-API "Operating-system updates"), `pkg:` tasks (`GET`/`DELETE /servers/{id}/tasks/pkg:…?platform=host`) whose status adds `packages: {installed, kept_back[], warning}` and `code` once ended, and `code` in `task.finished` when the task ended with one.
+Guest configuration and lifecycle on Proxmox VE, Incus and libvirt (QEMU/KVM, `docs/MANAGE.md` 2.8, REST-API "libvirt"), and unRAID's array, parity, disks, mover, plugins, notifications, container updates and autostart (`docs/MANAGE.md`): the routes, bodies and answers are in `docs/REST-API.md` "Manage" (and its "Unraid" part). Problems of these routes may carry `field_errors` (`{field: message}`). Since the Incus build: the `/incus/…` routes (profiles, volumes, images, leases), guest rename, move, publish and log, the Incus fields of create, clone, backups, restore and choices, 409 `in_use` and `self_guest`, and `new_id` in `task.finished` when a task made an image. Since 2026-10-19: `POST /servers/{id}/packages/check` and `/packages/install` (REST-API "Operating-system updates"), `pkg:` tasks (`GET`/`DELETE /servers/{id}/tasks/pkg:…?platform=host`) whose status adds `packages: {installed, kept_back[], warning}` and `code` once ended, and `code` in `task.finished` when the task ended with one.
 
-## 2. Authentication (single admin account, roles kept in the backend)
-
-| Method and path | Body / result |
-|---|---|
-| `GET /auth/state` | `{"setup_required": bool, "authenticated": bool, "user": {"name": "john", "role": "admin"} \| null, "passkeys": 0, "csrf_token": "..."}` |
-| `POST /auth/setup` | `{"setup_token", "username", "password"}` → 204 + session cookie. Only while `setup_required`; the setup token is printed in the hub log on first start. |
-| `POST /auth/login` | `{"username", "password"}` → 204 + session cookie; 401 `invalid_credentials` |
-| `POST /auth/passkey/login/begin` | → WebAuthn `PublicKeyCredentialRequestOptions` (JSON, base64url) |
-| `POST /auth/passkey/login/finish` | assertion JSON → 204 + session cookie |
-| `POST /auth/passkey/register/begin` / `finish` | (authenticated) add a passkey |
-| `GET /auth/passkeys` / `DELETE /auth/passkeys/{id}` | list / remove passkeys |
-| `POST /auth/password` | `{"current", "new"}` change password |
-| `POST /auth/logout` | 204 |
-
-- Session cookie `rackoon_session`: `HttpOnly; Secure (when the public URL is https); SameSite=Lax`, 30-day sliding lifetime.
-- **CSRF**: every non-GET request must send header `X-CSRF-Token` equal to `csrf_token` from `/auth/state` (bound to the session). Missing/invalid → 403 `csrf`.
-- Unauthenticated API calls → 401 `unauthenticated`; the UI shows the login page (or the setup page when `setup_required`).
-- Roles `viewer | operator | admin` exist in the backend and are enforced on every endpoint (console/power need operator; enrollment, server settings and audit need admin). Users are managed under Settings › Users; `docs/REST-API.md` documents every route, including users, single sign-on, tokens and `/metrics`.
-
-## 3. Servers, enrollment, agents (admin)
-
-| Method and path | Body / result |
-|---|---|
-| `POST /enrollments` | `{}` → 201 `{"id", "token", "expires_at", "install_command"}` (token single use, 1 h) |
-| `GET /enrollments?state=pending` | `[{"id", "hostname", "os", "address", "agent_version", "requested_at"}]` |
-| `POST /enrollments/{id}/approve` | `{"group": "Lab", "name": "thetitan"}` → 200 `{"server_id"}` |
-| `POST /enrollments/{id}/reject` | 204 |
-| `PATCH /servers/{id}` | `{"group"?, "location"?, "remote_control"?: {"console": bool, "power": bool}}` → 200 server settings (the hub also takes `host_shell`, `host_power` and `manage`, see `docs/REST-API.md`) |
-| `GET /servers/{id}/settings` | `{"id", "group", "location", "remote_control": {"console", "power"}, "agent_policy": {"console", "power"}}` (plus `host_shell`, `host_power`, `manage` in both) |
-| `DELETE /servers/{id}` | 204; revokes the certificate, closes live sessions |
-| `GET /agents` | `[{"server_id", "hostname", "version", "connected", "last_seen", "address", "clock_skew_s", "collectors": [...], "remote_control": {...}, "agent_policy": {...}}]` |
-| `GET /groups` | `["Production", "Lab", "Edge"]` (distinct labels in use) |
-| `GET /audit?limit=100&cursor=` | `{"items": [audit record], "next_cursor": null}` (fields per REMOTE-CONSOLE.md 8) |
-| `GET /audit/export` | `text/csv` |
-
-Remote control (console and power) is **off** on a newly approved server.
-
-## 4. Console
-
-`POST /servers/{id}/guests/{guestId}/console-sessions` exactly as API.md 3, response:
-
-```json
-{"session_id": "cs_…", "url": "/api/v1/console/cs_…", "token": "…", "protocol": "vnc",
- "expires_at": "…", "idle_timeout_s": 900}
-```
-
-`url` is relative to the UI origin; the browser converts it to `wss://` (or `ws://` on plain-HTTP dev).
-
-**WebSocket upgrade:** `new WebSocket(url, ["rackoon.console.v1", "rackoon.token." + token])`. The hub validates `Origin`, the token (30 s, single use, bound to user/server/guest/protocol), and answers with subprotocol `rackoon.console.v1`. `binaryType = "arraybuffer"`.
-
-**Frames** (see `internal/wire/wire.go`): every binary WebSocket message is one frame `kind (1 byte) | channel (uint16 BE) | payload`.
-
-- kind 0 = data for `channel` (PTY bytes, RFB bytes, SPICE bytes). Channel 0 is open from the start.
-- kind 1 = control; payload is JSON `ConsoleControl`:
-  - browser → agent: `{"type":"resize","cols","rows"}`, `{"type":"open","channel":N}` / `{"type":"close","channel":N}` (SPICE sub-channels), `{"type":"ping","id":N}`, `{"type":"activity"}` (user typed / moved the mouse; send at most every 30 s — drives the 15 min idle timeout)
-  - agent → browser: `{"type":"status","state":"connected","protocol":"vnc","resolution":"1024x768"}`, `{"type":"opened","channel":N}`, `{"type":"closed","channel":N}`, `{"type":"pong","id":N}`, `{"type":"error","code","message"}`
-  - hub → browser: `{"type":"closed","reason":"idle_timeout|max_age|revoked|remote_control_disabled|agent_disconnected|guest_stopped"}` then the socket closes.
-- Latency shown in the status line = round trip of `ping`/`pong` (send every 5 s).
-
-**Clients:**
-- `shell` / `tty` / `serial`: xterm.js. Data = terminal bytes (UTF-8). Send `resize` after open and on every fit.
-- `vnc`: noVNC `RFB` with a WebSocket-like adapter for channel 0 (the hub/agent already authenticated to the guest; the browser sees RFB security type None). Ctrl+Alt+Del = `rfb.sendCtrlAltDel()`. Paste = type the text as key events (cap 64 KB, strip control characters other than newline/tab).
-- `spice`: spice-html5 (vendored) with a WebSocket factory: each SPICE channel connection becomes one rackoon channel (`open` → wait for `opened`).
-
-**Actions:** `POST /servers/{id}/guests/{guestId}/actions` `{"action", "confirm": true}` → 202 `{"action_id", "audit_id"}`; result as SSE `action.finished` `{"action_id", "server", "guest", "action", "result": "ok"|"error", "message", "state"}`. `ctrl_alt_del` is sent through the console instead; `screenshot` returns `GET /servers/{id}/guests/{guestId}/screenshot` (`image/png`, needs console permission).
-
-**Thumbnails:** `GET /servers/{id}/guests/{guestId}/thumbnail` → `image/jpeg` ≤ 320 px wide, `Cache-Control: no-store`; 409 `guest_not_running`, 404 `no_screen` (containers: the tile shows a terminal placeholder), 403 when console permission is missing.
-
-## 5. Event stream
-
-`GET /events` (SSE) per API.md 5, plus `enrollment.pending` `{id, hostname}`, `server.settings_changed` `{id}`, `console.closed` `{session_id, reason}`. Event `retry: 5000`. The UI refetches the affected queries on events.
-
-## 6. Units and formats
-
-As API.md 1. Guest `cpu_pct`: VMs and Incus/LXC containers = percent of configured vCPUs (0–100); Docker = docker-stats convention (100 = one core; bars are capped at 100%).
-
-## 7. Hub implementation notes (additive; the hub as built)
-
-Everything here is an addition or a precision; nothing above changes. A UI
-built against the fixtures keeps working; the notes say what the real hub
-sends on top.
-
-### 7.1 Read responses
+## 2. How the hub fills them
 
 - **Never-reported server** (approved, agent not connected yet): `status: "offline"`, `status_note: "never connected"`; `os`, `cpu`, `memory_total_gb`, `storage_capacity_tb`, `last_seen`, `current`, `last_known` are `null`.
 - `GET /fleet`: `servers[]` add `hostname` (the id is the slug), `agent_connected`, `open_alerts`; `hypervisor.host_memory_gb`. `platform_summary` adds server counts: `docker.servers`, `incus.servers`, `qemu.libvirt_servers`, `qemu.proxmox_servers` (for "Engine on N servers", "libvirt on N · Proxmox VE on M"). Alerts add `state`, `resolved_at`, `link`. Alerts are ordered critical first, then oldest. Open alerts of offline servers count in `kpis.open_alerts`. A host with an open **critical** alert (other than the heartbeat) is `warning` too (status has no third value). Since 2026-10-22 (HS-190) only alerts that ask for attention (`attention: true`: not acknowledged, muted or suppressed) make a host `warning` and give its `status_note`; an acknowledged warning leaves it `online`.
-- `GET /fleet/series`: `kpi.timestamps` and `heatmap.timestamps` are the bucket ends (`servers.*` share `kpi`'s grid). `kpi.mem_pct` is weighted by host RAM (sum used / sum total, like the tile). Bucket boundaries are aligned to the step; when `as_of` is not on a boundary **the last bucket is the current, partial one and its timestamp is `as_of`** (so 1h/6h include the newest samples). Same for `GET /servers/{id}/metrics`: all `timestamps` are step-aligned except the last, which equals `as_of` (identical to API.md when `as_of` is aligned, e.g. the fixture).
-- `GET /servers`: a bare array of `{id, hostname, group, status, status_note, os, detail_view, os_family, last_seen, agent_connected, open_alerts}` in card order.
-- `GET /servers/{id}`: adds `range`; `server.hostname`, `server.open_alerts` (for "Warning · 1 alert"), `server.pve_version`, and `server.detail_view` always. `banner` adds `rule`, `alert_id`. `server.last_boot` is a full timestamp (`2026-08-31T07:12:00Z`; format the date in the viewer's zone). While the server is offline every section shows the **last report** (stale): `live.as_of` (added) is when that report was received, `server.uptime_s` is `null`; `live` is `null` only for a server that never reported. `live.mem_cache_gb` and `live.zfs_arc_gb` are both always present (`null` when unknown); the Proxmox page shows ZFS ARC, the standard page Cache. `sensors[].group` is always present. Standard `disks[]` add `pool`; `written_tb`/`rated_tbw` are present (null on HDDs and when unknown). Proxmox `disks[]` add `type`, `health`.
-- Workload blocks (`workloads.*`, `guests.vm|container`) add `stopped`, `unhealthy`, `version`, `error` (non-null: "Not reporting" with that error). `cpu_pct` = share of the **host** CPU used by the platform's running guests; `memory_gb` = their used memory. `guests_shown` is always present; `guests[]` is the first page: up to 50, running first by CPU. Incus `containers`/`vms` count running instances.
+- `GET /fleet/series`: `kpi.timestamps` and `heatmap.timestamps` are the bucket ends (`servers.*` share `kpi`'s grid). `kpi.mem_pct` is weighted by host RAM (sum used / sum total, like `kpis.memory_pct`). Bucket boundaries are aligned to the step; when `as_of` is not on a boundary **the last bucket is the current, partial one and its timestamp is `as_of`** (so 1h/6h include the newest samples). Same for `GET /servers/{id}/metrics`: all `timestamps` are step-aligned except the last, which equals `as_of` (all of them when `as_of` is on a boundary).
+- `GET /servers`: a bare array of `{id, hostname, group, status, status_note, os, detail_view, os_family, last_seen, agent_connected, open_alerts}` in the fleet's order.
+- `GET /servers/{id}`: adds `range`; `server.hostname`, `server.open_alerts`, `server.pve_version`, and `server.detail_view` always. `banner` adds `rule`, `alert_id`. `server.last_boot` is a full timestamp (`2026-08-31T07:12:00Z`). While the server is offline every section holds the **last report** (stale): `live.as_of` (added) is when that report was received, `server.uptime_s` is `null`; `live` is `null` only for a server that never reported. `live.mem_cache_gb` and `live.zfs_arc_gb` are both always present (`null` when unknown): the Proxmox view uses ZFS ARC, the standard view the cache. `sensors[].group` is always present. Standard `disks[]` add `pool`; `written_tb`/`rated_tbw` are present (null on HDDs and when unknown). Proxmox `disks[]` add `type`, `health`.
+- Workload blocks (`workloads.*`, `guests.vm|container`) add `stopped`, `unhealthy`, `version`, `error` (non-null: the platform isn't reporting, with that error). `cpu_pct` = share of the **host** CPU used by the platform's running guests; `memory_gb` = their used memory. `guests_shown` is always present; `guests[]` is the first page: up to 50, running first by CPU. Incus `containers`/`vms` count running instances.
 - `virtualization`: `capabilities.ksm.running`; `ballooning` has `state`, `vms_active`, `vms_total` in both views (`active` when any running VM has an active balloon); `allocation.guest_memory_assigned_pct`. All allocation values are derived from the guest lists (running VMs).
 - `cluster` is `null` for a standalone Proxmox node. `cluster.ha.resources_total`; `nodes[].server_id`; `nodes[].agent` may also be `"offline"` (enrolled, agent not connected). `note` is `null` when every node has an agent.
 - `storages[]` add `content_types` (raw Proxmox content list), `used_pct`, `shared`, `active`. `content` is built from the content list plus the storage's pool/path ("VM and container disks · rpool mirror").
-- Guest objects: `vcpu` is `null` when unknown; Docker `last_exit` is an ISO timestamp (the fixture's `"6 h ago"` is display text).
+- Guest objects: `vcpu` is `null` when unknown; Docker `last_exit` is an ISO timestamp (the fixture's `"6 h ago"` is a stand-in).
 - `GET /servers/{id}/guests?platform=&kind=&q=&sort=&limit=&cursor=` → `{"guests": [...], "total": N, "next_cursor": "..."|null}`. `platform` = `docker|incus|libvirt|pve` (or the Proxmox tab names `vm`/`ct`), `kind` = `vm|container`, `q` matches name/id/image, `sort` = `cpu` (default) `|memory|name|state` with optional `+`/`-` prefix, `limit` ≤ 500.
 - `GET /servers/{id}/metrics`: `summary.max_at` is exact for 1h/6h (raw samples) and the start of the 1 min / 15 min rollup bucket for longer ranges. Unknown series names come back as all-`null` arrays with a `null` summary. Without `series=` every stored series of the server is returned.
 - `GET /alerts?state=open|resolved|all&group=&server=&limit=` → array (default `open`).
 - `GET /groups` is readable by every role.
-
-### 7.2 Auth details
-
-- `GET /auth/state` adds `passkeys_available` (false unless `--public-url` is https with a host name, or `http://localhost`). Before sign-in it returns a pre-session `csrf_token` (double-submit cookie `rackoon_csrf`, path `/api/v1/auth`) that `setup`, `login` and `passkey/login/*` require in `X-CSRF-Token`; after sign-in fetch `/auth/state` again for the session-bound token.
-- Passkeys: `register/begin` (optional body `{"name"}`) and `login/begin` return go-webauthn's `{"publicKey": {...}}` (binary fields base64url): pass `.publicKey` to `PublicKeyCredential.parseCreationOptionsFromJSON` / `parseRequestOptionsFromJSON`. The `finish` bodies are the browser's `credential.toJSON()`. `register/finish` → 201 `{id, name}`; `login/finish` → 204 + session cookie. Begin and finish are tied by a 5-minute HttpOnly cookie. Sign-in uses discoverable credentials (no user name).
-- Login, setup and password change are rate-limited per client IP (10 failures / 5 min → 429 `rate_limited` with `Retry-After`). Changing the password signs out every other session.
-- Non-GET requests with an `Origin` header from another origin are refused (403 `bad_origin`) even with a valid CSRF token.
-
-### 7.3 Admin
-
-- `GET /enrollments?state=pending|issued|approved|rejected|expired|all` (default `pending`); items add `state`, `created_at`, `expires_at`, `server_id`. A claimed (pending) enrollment waits 1 h for approval.
-- `POST /enrollments/{id}/approve`: the server id is the slug of `name` (default: the reported hostname), e.g. "The Titan" → `the-titan`; `group` defaults to "Ungrouped" ("All" is reserved). 409 `server_exists`, 409 `not_pending`.
-- `DELETE /servers/{id}` also deletes the server's metrics and alerts (the audit log is kept) and publishes `server.deleted {id}`.
-- `GET /agents` items add `status`, `group`, `location`, `cert_expires_at`.
-- `GET /audit` filters: `server=`, `event=` (exact, or a prefix ending in `.` like `console.`); `next_cursor` is a string. Events: `console.requested|denied|opened|closed|switched|screenshot`, `action.requested` (outcome `denied` for refused requests) `|finished`, `remote_control.enabled|disabled` (`details.capability` = `console|power|host_shell|host_power|manage`), `manage.requested|finished|viewed|denied` (guest management, `docs/REST-API.md` "Manage"), `screens.viewed`, `enrollment.created|requested|approved|rejected`, `server.updated|deleted`, `auth.setup|login|logout|password_changed|passkey_added|passkey_removed`, `audit.exported`. Extra context is in `details` (`session_id`, `action`, `action_id`, `noop`, `state`, `from_guest`, ...).
-
-### 7.4 Console, actions, screens
-
-- `POST .../console-sessions` accepts `{"protocol"?, "switch_from"?: "cs_…"}`. With `switch_from` (side-list switch) the hub writes `console.switched` and closes the old session with reason `switched`. Error codes: 403 `insufficient_role`, 403 `console_disabled` (detail says whether the hub toggle or the agent's flag), 404 `server_not_found`/`guest_not_found`, 409 `agent_offline`, 409 `console_unavailable` (Docker), 409 `protocol_unavailable` (detail = the `unavailable` reason when known), 409 `guest_not_running`, 429 `session_limit` ("Too many open consoles…"; 5 per user, 10 per server, 20 per agent), 429 `rate_limited` (too many denied requests), 503 `audit_unavailable`. Every refusal is audited (`console.denied`).
-- WebSocket: refusals before the upgrade are problem+json: 403 `bad_origin`, 400 `subprotocol`, 403 `invalid_token` (wrong token, other user, other session), 403 `token_used`, 403 `token_expired`. After the upgrade the hub sends `{"type":"status","state":"connected","protocol","resolution"}` itself (the agent may send more); if the agent cannot open the guest: `{"type":"error","code","message"}` then close (codes from the agent, e.g. `unsupported`, `guest_not_running`, `remote_control_disabled`). Additional close reasons: `switched`, `ended` (the agent ended the stream, e.g. the shell exited). Per-session bandwidth caps: 4 MiB/s browser→agent, 32 MiB/s agent→browser. Frames > 1 MiB close the socket.
-- Re-authorization runs every 2 s: disabling remote control (hub or agent flag), deleting the server, signing out / changing the password, or a role below operator closes live sessions; a guest that stops closes its sessions (`guest_stopped`).
-- `DELETE /console-sessions/{id}`: the session's owner or an admin. `GET /console-sessions?server=` (admin): `[{session_id, server, guest, protocol, user, client_ip, opened_at, bytes_in, bytes_out}]`.
-- Actions: VMs `start|shutdown|reboot|force_stop|ctrl_alt_del`, containers `start|restart|stop`; `confirm: true` required for `shutdown|reboot|force_stop|stop` (400 `confirm_required`). Other codes: 400 `invalid_action`, 400 `use_screenshot_endpoint`, 403 `power_disabled`, 409 `action_in_progress` (one per guest), 503 `audit_unavailable`. `ctrl_alt_del` via actions needs the console permission. SSE `action.finished` adds `noop` and `code`.
-- `screens.viewed` is recorded on the **first thumbnail per user and server within 10 minutes** (no extra endpoint). Refused thumbnail requests are audited at most once per 10 minutes per user/server/code. Thumbnails are cached 2 s and captured once per guest at a time; 240 requests/min per user. The screenshot is audited as `console.screenshot`; it is served with `Content-Disposition: attachment`. Agent capture errors map to: `no_screen`/`unsupported` → 404 `no_screen`, `guest_not_running` → 409, `unknown_guest` → 404 `guest_not_found`, `busy` → 503 `busy` (a SPICE client holds the screen), anything else → 502 `agent_error`.
-
-### 7.5 Events
-
-Adds `task.finished {server, guest, task, op, result: ok|warning|error, message}` when a platform task the hub started ends (guest management), `server.deleted {id}` and `resync {}`: sent instead of a backlog when `Last-Event-ID` is older than the hub's buffer or from a previous hub run — refetch everything. `server.updated` adds `last_seen`, `agent_connected`. `console.closed` goes only to the session's user. Keep-alive comments every 20 s; the stream ends when the session is signed out.

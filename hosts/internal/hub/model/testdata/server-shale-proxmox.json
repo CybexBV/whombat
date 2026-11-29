@@ -1,5 +1,5 @@
 {
-  "_note": "Sample fixture matching the mockup (Proxmox host, shale). Fake data. Only 8 of 22 VMs are listed here (the mockup shows the top 8 by CPU).",
+  "_note": "Response body of GET /api/v1/servers/{id} for a Proxmox VE node (shale). Fake data. Only 8 of 22 VMs are listed. The hub's output must have every key of it (model_test.go).",
   "as_of": "2026-10-11T14:00:00Z",
   "server": {
     "id": "shale",

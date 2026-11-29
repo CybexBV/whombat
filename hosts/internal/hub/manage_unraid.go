@@ -94,7 +94,7 @@ func (h *Hub) unraidManageHandler(rt manageRoute) handlerFunc {
 		deny := func(e *apiError) error { return h.deny(r, p, "manage.requested", serverID, gid, "", e, details) }
 		if rt.admin {
 			// Starting and stopping the array, plugin and container
-			// updates: admins with a recent sign-in.
+			// updates: admins only.
 			if p.rank() < store.RoleRank(admin) {
 				return deny(apiErr(http.StatusForbidden, "insufficient_role", model.ReasonAdmin+"."))
 			}
