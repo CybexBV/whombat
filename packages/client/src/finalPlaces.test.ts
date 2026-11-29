@@ -119,7 +119,9 @@ describe('a Vault row', () => {
     const nl = vaultRowLine(entry as never, { ...ctx, locale: 'nl-NL' });
     expect(nl.text).not.toBe(vaultRowLine(entry as never, ctx).text);
     expect(nl.text).toContain('09:12');
-    expect(vaultRowLine({ ...entry, agentOn: false } as never, { ...ctx, locale: 'nl-NL' }).text).toContain('Neo');
+    expect(vaultRowLine({ ...entry, agentOn: false } as never, { ...ctx, locale: 'nl-NL' }).text).toContain(
+      'Neo',
+    );
   });
 });
 
