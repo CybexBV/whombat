@@ -30,7 +30,7 @@ describe('scenario isolation', () => {
 
   it('keeps selective, reused, live and public runs serial', () => {
     for (const override of [
-      { scenarios: 'licence' },
+      { scenarios: 'link' },
       { reuseEnv: true },
       { live: true },
       { public: true },
