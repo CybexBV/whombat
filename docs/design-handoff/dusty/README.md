@@ -25,7 +25,7 @@ picture of him in the apps is made from this folder. Decisions: `docs/decisions/
   `skateboard`, `carrot`, `baking`, `yoga`, `dancing`, `deckchair`, `bubbles`, `plane`, `unicycle`, `birdhouse`,
   `birdie`, `hoop`) and four for their season (`snowman`, `sandcastle`, `leaves`, `pumpkin`). Their props stand on
   the same line and are cut out with him.
-- `prompts/`: the briefs that made the approved pictures.
+- `prompts/`: the briefs that made the approved pictures, and the final prompts the model wrote from them.
 - `manifest.json`: every approved picture, what it was made from and what it is for.
 
 Only a picture the maintainers approved goes into `approved/`, and only an approved picture is a reference for new
@@ -51,10 +51,34 @@ exports together. Never edit an export by hand.
 
 ## How to make a picture
 
-Pictures are made with Codex's built-in image tool (`$imagegen`, the `image_gen` tool). Codex offers that tool only
-when it runs on its own OpenAI provider with a ChatGPT sign-in on a paid plan: run
-`codex exec -c model_provider=openai -m gpt-6.2-sol -c model_reasoning_effort=high` (or `xhigh`, `max`). Through another
-provider, a proxy or a host that shares its own ChatGPT token, Codex never offers the tool; don't try to get round that.
+Pictures are made with Codex's built-in image tool (`$imagegen`, the `image_gen` tool), on GPT-6.2 Sol at extra-high
+effort, one Codex run per picture. Codex offers that tool only when it runs on its own OpenAI provider with a ChatGPT
+sign-in on a paid plan. Through another provider, a proxy or a host that shares its own ChatGPT token, Codex never
+offers the tool; don't try to get round that.
+
+`packages/avatars/scripts/paint.sh` does it the way the approved figures and daily paintings were made:
+
+1. Write the brief in `prompts/<set>.md`, laid out like `prompts/daily.md`: a `## The shared brief` every picture
+   shares, naming its inputs by their path in this folder, then one `- <name>: <what he does>` line per picture. Start
+   from the nearest existing brief and change only what the new pictures need.
+2. `paint.sh run prompts/<set>.md <work folder> [name…]` (the work folder outside every repository, such as
+   `$TMPDIR/dusty-<set>`) copies the inputs there as PNG, writes each picture's prompt and runs six Codex runs at once:
+   `codex exec -c model_provider=openai -m gpt-6.2-sol -c model_reasoning_effort=xhigh -s workspace-write`, each with up
+   to three attempts. `--dry-run` writes the prompts without painting.
+3. It then checks each chosen picture (`paint.sh check` does it again): its size, how far it is from every edge, the
+   figures' floor line at y 1490, and a light and a dark preview at the size the app shows it. Judge the previews beside
+   `references/01-dusty-character.png`; paint a picture again, or change its line in the brief, until it is right.
+4. `paint.sh approve <work folder>/<name>/<name>.png approved/<folder>/<name>.webp` writes the master in the same format
+   as the others. Copy the final prompt from `<work folder>/<name>/codex-reply.md` (or the report it links) into the
+   brief's `## Final prompts`, add the picture to `manifest.json`, run `export-art.sh` and commit the masters, the
+   exports and the brief together.
+
+A new run never gives the same pixels twice: the model paints each picture afresh. What keeps Dusty the same is that
+every new picture is an edit of an approved master (a figure of `approved/figures/day.webp`, an avatar of
+`approved/avatar/idle.webp`, a card of `references/02-inspecting.png`), judged beside the identity and face
+references, on the same canvas and floor line, and that only approved pictures become references. When GPT-6.2 Sol is
+replaced, paint one picture of an existing set with the new model first (`DUSTY_MODEL`, `DUSTY_EFFORT`) and compare it
+with its approved one before painting a new set.
 
 Rules that made the approved cards work:
 
