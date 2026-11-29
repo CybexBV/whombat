@@ -49,6 +49,7 @@ import {
   AUTOMATIONS_WITHOUT_AI_MINOR,
   EXPOSURE_MINOR,
   LOCALE_MINOR,
+  MEMBERS_MINOR,
   OFFSITE_MINOR,
   OUTSIDE_CHANGES_MINOR,
   PROTECTED_MINOR,
@@ -89,7 +90,8 @@ describe('the edition (CT-1300, CT-1301)', () => {
   });
 
   it('counts the additions in the session minor: 1 is the local claim’s proof round, 2 the hello’s claim link, 3 mail automations, 4 Find My, 5 its timeline, 6 own names, 7 account pages, 8 the 1Password sync', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: UPDATE_WINDOW_MINOR });
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: MEMBERS_MINOR });
+    expect(MEMBERS_MINOR).toBe(24);
     expect(UPDATE_WINDOW_MINOR).toBe(23);
     expect(AUTOMATIONS_WITHOUT_AI_MINOR).toBe(22);
     expect(PROTECTED_MINOR).toBe(22);
@@ -179,13 +181,20 @@ describe('the claim on the box’s own page (CT-1302)', () => {
 
 describe('links the box makes (CT-1304, CT-1305)', () => {
   it('round-trips every kind on the box’s first way, with the PeerId and the ways in order', () => {
-    expect(LOCAL_LINK_KINDS).toEqual(['device']);
+    expect(LOCAL_LINK_KINDS).toEqual(['device', 'invite']);
     for (const kind of LOCAL_LINK_KINDS) {
       const link = localLinkFor({ kind, appliance: BOX, secret: SECRET, routes });
       expect(link.startsWith(`http://192.168.1.20:4480${LOCAL_LINK_PATHS[kind]}#`), kind).toBe(true);
       expect(parseLocalLink(link)).toEqual({ kind, appliance: BOX, secret: SECRET, routes, own: null });
       expect(LocalLink.safeParse(link).success).toBe(true);
     }
+  });
+
+  it('tells an invitation from a device link by its path alone (minor 24)', () => {
+    const invite = localLinkFor({ kind: 'invite', appliance: BOX, secret: SECRET, routes });
+    expect(invite.startsWith('http://192.168.1.20:4480/join#')).toBe(true);
+    expect(parseLocalLink(invite)?.kind).toBe('invite');
+    expect(parseLocalLink(invite.replace('/join#', '/add-device#'))?.kind).toBe('device');
   });
 
   it('reads a percent-encoded copy, a trailing slash and unknown keys', () => {
@@ -199,7 +208,7 @@ describe('links the box makes (CT-1304, CT-1305)', () => {
     const good = localLinkFor({ kind: 'device', appliance: BOX, secret: SECRET, routes });
     for (const bad of [
       good.replace('/add-device#', '/settings#'),
-      good.replace('/add-device#', '/join#'),
+      good.replace('/add-device#', '/invite#'),
       good.replace(`p=${BOX}`, 'p=QmNotAPeerId'),
       good.replace(`s=${SECRET}`, 's=short'),
       good.replace(`s=${SECRET}`, `s=${SECRET}&s=${SECRET}`),
@@ -245,14 +254,23 @@ describe('links the box makes (CT-1304, CT-1305)', () => {
     expect(parseLocalLink(link.replace(`o=${own}`, `o=${own}&o=${own}`))).toBeNull();
   });
 
-  it('makes device links only: invites and re-enrolments went (3.0, CT-1505)', () => {
+  it('makes device links, and since minor 24 the owner’s invitations; re-enrolments went (3.0, CT-1505)', () => {
     for (const op of ['enroll.invite.create', 'enroll.reenroll.create'])
       expect(SESSION_OPERATIONS.has(op)).toBe(false);
-    expect(ENDPOINT_ENROLLED_VIA).not.toContain('invite');
+    expect(ENDPOINT_ENROLLED_VIA).toContain('invite');
+    expect(SESSION_OPERATIONS.get('members.invite')).toMatchObject({ channel: 'app', secret: true });
     expect(SESSION_OPERATIONS.get('enroll.link.create')).toMatchObject({ channel: 'app', secret: true });
     expect(SESSION_OPERATIONS.get('enroll.link.accept')).toMatchObject({ channel: 'enroll', secret: true });
     expect(ENDPOINT_ENROLLED_VIA).toContain('link');
-    for (const code of ['link_unavailable', 'link_invalid', 'link_expired', 'link_used'])
+    for (const code of [
+      'link_unavailable',
+      'link_invalid',
+      'link_expired',
+      'link_used',
+      'invite_invalid',
+      'invite_used',
+      'invite_expired',
+    ])
       expect(APP_ERROR_CODES).toHaveProperty(code);
   });
 });

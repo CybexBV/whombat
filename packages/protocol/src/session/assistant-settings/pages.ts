@@ -32,6 +32,12 @@ export const SETTINGS_PAGES = {
     path: 'settings?part=devices',
     about: 'the phones and computers signed in, your passkeys, and signing in a phone',
   },
+  // Members and channels (Whombat members-channels.md): the owner's page.
+  'you.people': {
+    where: 'Settings → People',
+    path: 'settings?part=people',
+    about: 'who is on this Whombat, what each may do with {assistant}, invitations, and the channels',
+  },
   'you.prompts': {
     where: 'Settings → Skills and prompts',
     path: 'settings?part=prompts',
@@ -223,6 +229,10 @@ export const SETTINGS_PAGES_NL: Record<SettingsPageId, Pick<SettingsPage, 'where
   'you.devices': {
     where: 'Instellingen → Inloggen en beveiliging',
     about: 'de ingelogde telefoons en computers, je passkeys en een telefoon inloggen',
+  },
+  'you.people': {
+    where: 'Instellingen → Mensen',
+    about: 'wie er op deze Whombat zit, wat ieder met {assistant} mag doen, uitnodigingen en de kanalen',
   },
   'you.prompts': {
     where: 'Instellingen → Skills en prompts',

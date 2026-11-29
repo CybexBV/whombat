@@ -31,6 +31,7 @@ import {
   FIND_MY_MINOR,
   FIND_MY_TIMELINE_MINOR,
   LOCALE_MINOR,
+  MEMBERS_MINOR,
   negotiateCapabilities,
   negotiateVersion,
   OFFSITE_MINOR,
@@ -40,7 +41,6 @@ import {
   protocolAtLeast,
   SESSION_PROTOCOL,
   T3_REVIEW_MORE_ROUNDS_MINOR,
-  UPDATE_WINDOW_MINOR,
   VERSION_REFUSAL_COPY,
   WINDOWS_MINOR,
 } from './version.js';
@@ -107,7 +107,7 @@ describe('session codec', () => {
 
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: UPDATE_WINDOW_MINOR });
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: MEMBERS_MINOR });
     expect(AUTOMATIONS_WITHOUT_AI_MINOR).toBe(22);
     expect(PROTECTED_MINOR).toBe(22);
     expect(T3_REVIEW_MORE_ROUNDS_MINOR).toBe(20);
@@ -240,6 +240,8 @@ describe('operation allowlist', () => {
       'enroll.dev',
       'enroll.display.request',
       'enroll.display.status',
+      'enroll.invite.accept',
+      'enroll.invite.check',
       'enroll.link.accept',
       'enroll.pair.request',
       'enroll.pair.status',

@@ -62,6 +62,17 @@ export const WORK_SETTINGS = {
   'chats.unarchive': NONE,
   'chats.unread': NONE,
 
+  // Channels are rooms like Chat: the assistant has its own tools there. Making and setting one up is the owner's.
+  'channels.create': never('you.people', 'Make a channel'),
+  'channels.list': NONE,
+  'channels.markUnread': NONE,
+  'channels.people': NONE,
+  'channels.readThread': NONE,
+  'channels.settle': NONE,
+  'channels.threads': NONE,
+  'channels.unread': NONE,
+  'channels.update': never('you.people', 'Rename, set up or archive a channel'),
+
   // Links are the assistant's through `share_link`, on the person's yes; stopping them is the person's.
   'shares.create': NONE,
   'shares.list': NONE,

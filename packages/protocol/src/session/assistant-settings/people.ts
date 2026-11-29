@@ -104,6 +104,8 @@ export const PEOPLE_SETTINGS = {
   'enroll.dev': NONE,
   'enroll.display.request': NONE,
   'enroll.display.status': NONE,
+  'enroll.invite.accept': NONE,
+  'enroll.invite.check': NONE,
   'enroll.link.accept': NONE,
   'enroll.link.create': NONE,
   'enroll.pair.approve': NONE,
@@ -121,6 +123,13 @@ export const PEOPLE_SETTINGS = {
   'github.status': read('advanced.github', 'Read whether GitHub is connected'),
 
   'guides.act': NONE,
+
+  // Who is on the Whombat is the owner's alone: the assistant says where it is, never invites or removes anyone.
+  'members.invite': never('you.people', 'Invite someone to this Whombat'),
+  'members.list': never('you.people', 'See who is on this Whombat'),
+  'members.remove': never('you.people', 'Remove someone from this Whombat'),
+  'members.setAccess': never('you.people', 'Change what someone may do with the assistant'),
+  'members.withdrawInvite': never('you.people', 'Withdraw an invitation'),
 
   'me.get': read('you.profile', 'Read your name, title and settings'),
   'me.getPreferences': read('you.profile', 'Read your theme, language and time zone'),

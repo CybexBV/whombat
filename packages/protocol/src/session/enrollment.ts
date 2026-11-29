@@ -5,7 +5,8 @@
  * Unenrolled endpoints (channel `enroll`) may call only `enroll.claim.begin`, `enroll.claim`, `enroll.pair.request`,
  * `enroll.pair.status`, `recovery.enroll`, `enroll.passkey` (`passkeys.ts`), `enroll.screen.request`, `enroll.screen.begin`,
  * `enroll.screen` (0.106), `enroll.claim.local.start`, `enroll.claim.local.begin`, `enroll.claim.local.prove`,
- * `enroll.claim.local` and `enroll.link.accept` (1.1) and, on a development runtime only, `enroll.dev` (1.0; bounded rate and size). The
+ * `enroll.claim.local` and `enroll.link.accept` (1.1), `enroll.invite.check` and `enroll.invite.accept` (minor 24,
+ * `members.ts`) and, on a development runtime only, `enroll.dev` (1.0; bounded rate and size). The
  * claim/pairing binds the endpoint key that is the session's Noise static identity; nothing here carries the key itself.
  */
 import {
@@ -149,9 +150,10 @@ export type EnrolledOutput = z.infer<typeof EnrolledOutput>;
 /**
  * How an endpoint was let in: the `via` of `endpoint.enrolled` in the signed appliance log (the runtime's
  * `enrolled_via`). 0.106 (CT-627) adds `screen` (`enroll.screen`), 1.1 (CT-1305) `link` (`enroll.link.accept`); a claim
- * on the box's own page is `claim` too. `invite` and `reenroll` went in 3.0 (CT-1505); a signed event that names them
- * keeps its own words. Readers treat it as an open set: a newer runtime may add a way. 3.6 adds `display`: a tablet or
- * computer that became a screen (`desk.screen.add`), whose sessions see only the `screen` channel.
+ * on the box's own page is `claim` too. `reenroll` went in 3.0 (CT-1505); a signed event that names it keeps its own
+ * words. Readers treat it as an open set: a newer runtime may add a way. 3.6 adds `display`: a tablet or computer that
+ * became a screen (`desk.screen.add`), whose sessions see only the `screen` channel. Minor 24 brings `invite` back: a
+ * member's first device, let in by the owner's invitation (`enroll.invite.accept`; Whombat members-channels.md).
  */
 export const ENDPOINT_ENROLLED_VIA = [
   'claim',
@@ -162,6 +164,7 @@ export const ENDPOINT_ENROLLED_VIA = [
   'dev',
   'link',
   'display',
+  'invite',
 ] as const;
 export const EndpointEnrolledVia = z.enum(ENDPOINT_ENROLLED_VIA);
 export type EndpointEnrolledVia = z.infer<typeof EndpointEnrolledVia>;

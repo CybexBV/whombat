@@ -1,11 +1,13 @@
 /**
- * Links and QR codes the box makes (Whombat hermes-engine.md HE-60, CT-1304): a way to add a device of your own —
- * without control, the relay or the hosted app (since 3.0 the only kind: invites and re-enrolment went, CT-1505). A link is the box's own page on its best direct way, with what the new device needs in the fragment (never sent
- * to a server):
+ * Links and QR codes the box makes (Whombat hermes-engine.md HE-60, CT-1304): a way to add a device of your own, and
+ * (session minor 24; Whombat members-channels.md) an invitation to join the Whombat as a member — without control, the
+ * relay or the hosted app. A link is the box's own page on its best direct way, with what the new device needs in the
+ * fragment (never sent to a server):
  *
  *     http://192.168.1.20:4480/add-device#s=<secret>&p=<PeerId>&l=http://192.168.1.20:4480/&t=https://whombat-r7m4.tail1a2b3.ts.net:4480/
  *
- * - the path says what it is (`LOCAL_LINK_PATHS`): `/add-device` (`enroll.link.accept`);
+ * - the path says what it is (`LOCAL_LINK_PATHS`): `/add-device` (`enroll.link.accept`) or `/join` (an invitation,
+ *   `enroll.invite.check` and `enroll.invite.accept`; an app before minor 24 doesn't read it);
  * - `s`: the one-time secret (≥ 128 bits, base64url); the box keeps its hash only;
  * - `p`: the box's PeerId, which the new device pins for the Noise handshake. The link came from someone already let in
  *   over a session to this box, so it vouches for the box better than the page itself can;
@@ -26,13 +28,14 @@ import { OwnAddressHost } from '../own-address.js';
 import { PeerIdString } from './common.js';
 import { DIRECT_ROUTES_MAX, DirectRoute, type DirectWay, DirectWebUrl } from './direct.js';
 
-export const LOCAL_LINK_KINDS = ['device'] as const;
+export const LOCAL_LINK_KINDS = ['device', 'invite'] as const;
 export const LocalLinkKind = z.enum(LOCAL_LINK_KINDS);
 export type LocalLinkKind = z.infer<typeof LocalLinkKind>;
 
 /** The page's path for each kind. */
 export const LOCAL_LINK_PATHS: Readonly<Record<LocalLinkKind, string>> = Object.freeze({
   device: '/add-device',
+  invite: '/join',
 });
 
 /** The longest link (twelve routes fit with room to spare; a QR code of it is still readable on a screen). */
