@@ -92,9 +92,12 @@ export { aheadSettingsOf, cleanShortLabel, findingsSince, findingWords };
 
 /** A check whose turn never ran this long after it began failed (no runner took it). */
 export const CHECKING_MAX_MS = 2 * 3600_000;
-/** A finding's thread settles this long after its event ended (or 48 h after posting for a mail finding). */
+/**
+ * A finding's thread settles this long after its event ended (for a mail finding: after the day it is due, or 48 h after
+ * posting when it has no date).
+ */
 export const SETTLE_AFTER_MS = 2 * 3600_000;
-/** Mail findings settle this long after posting when the person didn't reply. */
+/** Mail findings without a date settle this long after posting when the person didn't reply. */
 export const MAIL_SETTLE_AFTER_MS = 48 * 3600_000;
 /** Checks are kept this long after their event, for the week's count and so a version isn't checked twice. */
 export const CHECKS_KEEP_MS = 30 * 24 * 3600_000;
@@ -769,9 +772,13 @@ export const reportAhead = defineCommand({
     } else if (change && !change.ref && !row.matterId) {
       matterId = await openMatterFromCheck(ctx, row, change, startedThread);
     }
+    // A told mail finding with a date (the one the report gives, else its matter's) stays until that day is over, then
+    // settles as an event's does; one without a date keeps the 48 hours it began with.
+    const dueEnd = told && fromMail ? findingDueEnd(report, about, timeZone, ctx.now) : null;
     await tx
       .update(aheadChecks)
       .set({
+        ...(dueEnd ? { endAt: dueEnd } : {}),
         // A mail check that got its turn at night could read nothing: it failed, and is tried once more in the morning.
         state: told ? 'told' : row.source === 'mail' && !daytime && !report.found ? 'failed' : 'quiet',
         kind: report.found ? (report.kind ?? null) : null,
@@ -805,6 +812,22 @@ export const reportAhead = defineCommand({
     return { told };
   },
 });
+
+/**
+ * When a mail finding's date is over: the end of the day it is due in the Whombat's zone, from the report's date (today
+ * to a year ahead) or the matter it is about. Null without one.
+ */
+export function findingDueEnd(
+  report: Pick<AheadReportInput, 'matter'>,
+  about: Pick<AheadMatterRow, 'dueAt'> | null,
+  timeZone: string,
+  now: Date,
+): Date | null {
+  const due = matterDueAt(report.matter?.due, timeZone, now) ?? about?.dueAt ?? null;
+  if (!due) return null;
+  // The due time is the day's noon: the next day's start is when the day is over.
+  return startOfLocalDay(new Date(due.getTime() + 24 * 3600_000), timeZone);
+}
 
 /** Finds an existing live finding thread root for the same event so multi-stage findings stay in one thread. */
 async function existingEventThreadRoot(tx: Tx, row: AheadCheckRow): Promise<string | null> {
