@@ -17,7 +17,7 @@
 #   appliance-harness  the appliance's integration harness, and its vendored contracts' checksums
 #   appliance-console  the console page
 #   hosts              the hosts service as the appliance ships it: `make ci-headless` (gofmt, Go tests with the race
-#                      detector, the headless hub); the hub's own web UI (hosts/web) is in no release
+#                      detector, the headless hub, every agent build); the hub's own web UI (hosts/web) is in no release
 #   fixed-hashes       the hashes of what the NixOS build downloads were taken for this change's lockfiles and Go
 #                      modules (appliance/nix/fixed-hashes.json); no Nix needed
 #   secrets            a secret scan of the new commits

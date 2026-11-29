@@ -97,9 +97,11 @@ visual-update:
 ci: lint test hub
 
 ## ci-headless: what the appliance ships, without the hub's own web UI (web/), which no release carries: gofmt, the
-## forbidden text, the Go tests and the headless hub. Public CI runs this; `make ci` still covers web/ when it changes.
-ci-headless: lint-go test-go headless
+## forbidden text, the Go tests, the headless hub and every agent build (unsigned: the macOS agents' own files build
+## nowhere else), with the artifact scan. Public CI runs this; `make ci` still covers web/ when it changes.
+ci-headless: lint-go test-go headless agents-unsigned
 	../scripts/check-forbidden.sh
+	../scripts/scan-artifacts.sh $(DIST)
 
 ## dev-hub: run the hub locally (UI from web/dist, agents from dist/agent)
 dev-hub:
