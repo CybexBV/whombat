@@ -14,7 +14,7 @@ import styles from './ReplyFold.module.css';
 import { RichText } from './RichText';
 
 export interface ReplyTextProps {
-  message: Pick<Message, 'id' | 'authorId' | 'detail' | 'deletedAt' | 'jobResult'>;
+  message: Pick<Message, 'id' | 'authorId' | 'detail' | 'deletedAt' | 'jobResult' | 'suggestions' | 'asks'>;
   /** What the row shows of the message's text. */
   text: string;
   author: Pick<Principal, 'kind'> | undefined;

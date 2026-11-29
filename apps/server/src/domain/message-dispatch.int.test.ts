@@ -324,6 +324,9 @@ describe('an agent’s question with quick replies (dusty-replies.md)', () => {
     const waits = await reply({ text: 'I need the clinic’s name first.', asks: true });
     expect(waits.row?.asks).toBe(true);
     expect(waits.out.asks).toBe(true);
+    // The apps read it, so they never fold a question away; a message that asks nothing doesn't carry it.
+    expect((await loadMessage(t.services.db, waits.out.messageId, IDS.mara))?.asks).toBe(true);
+    expect((await loadMessage(t.services.db, done.out.messageId, IDS.mara))?.asks).toBeUndefined();
   });
 
   it('reads end lines when the tool’s own buttons are empty, and on a card', async () => {
