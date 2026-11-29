@@ -48,6 +48,9 @@ exports together. Never edit an export by hand.
   same canvas, scale and line of his feet, a clean cut-out with no ground or shadow; only the pose, the face, a prop
   and the lamp change. Judge it at the size the app shows it (230 px tall for the new chat, 140–180 px for an empty page,
   about 300 px on the installer's dark screen, 240–280 px for a daily painting) on a light and a dark page.
+- **Which way he faces.** Every figure is turned to the viewer's right. Put him left of or above the words he goes
+  with, so he looks at them; where a layout must put him on their right, mirror him rather than paint a new pose
+  (`docs/decisions/painted-dusty.md` PD-43). Never mirror a card: its logos and screens would read backwards.
 - **A new daily painting** is a figure too, made with `prompts/daily.md`'s shared brief: something fun and a little
   funny, its props inside the canvas with 24 px to spare. The app also needs its name and its caption in English and
   Dutch (`packages/avatars/README.md`).

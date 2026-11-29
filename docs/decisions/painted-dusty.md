@@ -1,4 +1,4 @@
-# One painted Dusty, in still pictures (PD-01…PD-42)
+# One painted Dusty, in still pictures (PD-01…PD-43)
 
 John, 2026-11-28, after testing a painted illustration kit of Dusty (made with GPT-6.2 Astra) and image generation
 through Codex: “I want to remove the different vector faces and replace it with this new character”, “I want to get
@@ -109,3 +109,13 @@ John, after looking at whombat.com with the new character: “yes” to replacin
 | # | Decision | Why |
 |---|---|---|
 | PD-42 | **whombat.com draws the painted Dusty.** The site's own repository makes its files (`scripts/dusty-art.sh`) from this reference set: figures standing on its grass line, his bust and head in its Chat, Inbox and key room examples, and one Dusty with five ways of talking where it showed five faces. Pictures only the site shows are masters in `approved/site/` (`keys`, `letter`), painted with `paint.sh` from `prompts/site.md`; `export-art.sh` leaves them out of the apps. | The site showed the old drawings and five faces the app no longer has; one reference set keeps the site and the apps the same character. |
+
+## He faces the words beside him (2026-11-29)
+
+John, on whombat.com and its share picture: “the full body character is always positioning to the right side. Can we
+try to change the pose a little bit and sometimes, when it's appropriate, look on the other side?”, “yes” to the
+mockup with him mirrored, then “recheck the web UI and the mobile apps”.
+
+| # | Decision | Why |
+|---|---|---|
+| PD-43 | **He faces the words.** Every figure is painted turned to the viewer's right, so a screen puts him left of or above its words, and he looks at them: the web app, the phone apps and the box's screens all do. Where a layout must put him right of the words (whombat.com's sky and page heads on a wide screen, its share picture), he is mirrored (`transform: scaleX(-1)`; on the phone `transform: [{ scaleX: -1 }]`) in place of a new painting. Cards are never mirrored: their logos and screens would read backwards. | A figure on the right turned his back on the words beside him. A mirror keeps him the same Dusty, needs no new painting to approve, and only moves his pen and notebook to the other pocket. |
