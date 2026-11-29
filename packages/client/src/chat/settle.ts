@@ -10,7 +10,7 @@ import { ApiError } from '../http/errors';
 import { clientTree } from '../i18n/catalog';
 import { CHAT_AREA_WORDS } from '../i18n/messages/chatWork/chat';
 import { quietDaysWords } from './inbox';
-import type { ThreadListScope } from './threads';
+import type { ListedThread, ThreadListFilter, ThreadListScope } from './threads';
 
 /** The words of settling (AP-6150…AP-6156), in a locale (English when none). */
 export function settleWords(locale?: string | null) {
@@ -184,7 +184,10 @@ export function shownUnreadFrom(
 }
 
 /** Whether a thread belongs in a list asked by subject (any thread does in a list that isn't). */
-export function threadAbout(scope: ThreadListScope, t: Pick<ChatThread, 'subject'>): boolean {
+export function threadAbout(
+  scope: ThreadListFilter | ThreadListScope,
+  t: Pick<ChatThread, 'subject'>,
+): boolean {
   if (!scope.subjectKind && !scope.subjectId) return true;
   return (
     !!t.subject &&
@@ -202,12 +205,12 @@ export function sameThreadSettle(
 }
 
 /** Puts `t` among the loaded threads by `order` (newest first); past the last loaded one only when nothing is older. */
-function placed(
-  pages: readonly (readonly ChatThread[])[],
-  t: ChatThread,
-  order: (x: ChatThread) => number,
+function placed<T extends ListedThread>(
+  pages: readonly (readonly T[])[],
+  t: T,
+  order: (x: T) => number,
   complete: boolean,
-): ChatThread[][] {
+): T[][] {
   const out = pages.map((p) => [...p]);
   const value = order(t);
   for (const page of out) {
@@ -219,7 +222,7 @@ function placed(
   }
   if (complete || !out.some((p) => p.length)) {
     if (!out.length) out.push([]);
-    (out.at(-1) as ChatThread[]).push(t);
+    (out.at(-1) as T[]).push(t);
   }
   return out;
 }
@@ -231,28 +234,28 @@ function placed(
  * thread as known (from the server's answer or another list); `complete`: the list has no older page. The same
  * pages when nothing changes; null when the thread belongs in the list but isn't known (read the list again).
  */
-export function threadPagesSettled(
-  pages: readonly (readonly ChatThread[])[],
-  change: { rootId: string; settled: ThreadSettle | null; thread?: ChatThread | null },
-  scope: ThreadListScope,
+export function threadPagesSettled<T extends ListedThread>(
+  pages: readonly (readonly T[])[],
+  change: { rootId: string; settled: ThreadSettle | null; thread?: T | null },
+  scope: ThreadListFilter | ThreadListScope,
   complete: boolean,
-): ChatThread[][] | null {
+): T[][] | null {
   const { rootId, settled } = change;
   const listed = pages.flat().find((t) => t.rootId === rootId);
   const known = change.thread ?? listed ?? null;
   const without = () => pages.map((p) => p.filter((t) => t.rootId !== rootId));
   const state = scope.state ?? null;
   if (state === null) {
-    if (!listed || sameThreadSettle(listed.settled, settled)) return pages as ChatThread[][];
+    if (!listed || sameThreadSettle(listed.settled, settled)) return pages as T[][];
     return pages.map((p) => p.map((t) => (t.rootId === rootId ? { ...t, settled } : t)));
   }
   const belongs = state === 'settled' ? !!settled : !settled;
-  if (!belongs) return listed ? without() : (pages as ChatThread[][]);
-  if (listed && sameThreadSettle(listed.settled, settled)) return pages as ChatThread[][];
+  if (!belongs) return listed ? without() : (pages as T[][]);
+  if (listed && sameThreadSettle(listed.settled, settled)) return pages as T[][];
   if (!known) return null;
-  if (!threadAbout(scope, known)) return pages as ChatThread[][];
-  const row: ChatThread = { ...known, settled };
-  const order = (x: ChatThread) => Date.parse(state === 'settled' ? (x.settled?.at ?? x.lastAt) : x.lastAt);
+  if (!threadAbout(scope, known)) return pages as T[][];
+  const row: T = { ...known, settled };
+  const order = (x: T) => Date.parse(state === 'settled' ? (x.settled?.at ?? x.lastAt) : x.lastAt);
   return placed(listed ? without() : pages, row, order, complete);
 }
 

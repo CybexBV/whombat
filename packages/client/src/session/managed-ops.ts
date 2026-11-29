@@ -155,6 +155,8 @@ import {
   EnrollDisplayStatusInput,
   EnrollDisplayStatusOutput,
   EnrolledOutput as EnrolledOutputSchema,
+  EnrollInviteAcceptInput,
+  EnrollInviteCheckOutput,
   EnrollLinkAcceptInput,
   EnrollLinkCreateOutput,
   EnrollPairApproveInput,
@@ -197,6 +199,13 @@ import {
   HostWifiScanOutput,
   LicenceRefreshOutput,
   LicenceStatusOutput,
+  MembersInviteInput,
+  MembersInviteOutput,
+  MembersListOutput,
+  MembersRemoveOutput,
+  MembersSetAccessInput,
+  MembersSetAccessOutput,
+  MembersWithdrawInviteOutput,
   OkOutput,
   PasskeyRegisterBeginOutput,
   PasskeyRegisterInput,
@@ -1000,6 +1009,27 @@ export const sessionOps = {
   /** The new device, enrollment channel (a `secret` op). */
   linkAccept: (s: ApplianceSession, input: z.input<typeof EnrollLinkAcceptInput>, o?: CallOptions) =>
     run(s, 'enroll.link.accept', EnrollLinkAcceptInput.parse(input), EnrolledOutputSchema, o),
+  /*
+   * Joining a shared Whombat by the owner's invitation (minor 24; Whombat members-channels.md), enrollment channel: who
+   * invites them to what (nothing changes), then joining with their name, which lets this device in as a new member.
+   */
+  inviteCheck: (s: ApplianceSession, secret: string, o?: CallOptions) =>
+    run(s, 'enroll.invite.check', { secret }, EnrollInviteCheckOutput, { ...o, read: true }),
+  /** A `secret` op: the invitation is used up once it answers. */
+  inviteAccept: (s: ApplianceSession, input: z.input<typeof EnrollInviteAcceptInput>, o?: CallOptions) =>
+    run(s, 'enroll.invite.accept', EnrollInviteAcceptInput.parse(input), EnrolledOutputSchema, o),
+  /* Settings → People, the owner's (minor 24): the members, their invitations, what each may do, removing one. */
+  membersList: (s: ApplianceSession, o?: CallOptions) =>
+    run(s, 'members.list', {}, MembersListOutput, { ...o, read: true }),
+  /** A `secret` op: the link and its secret are shown once. */
+  membersInvite: (s: ApplianceSession, input: z.input<typeof MembersInviteInput>, o?: CallOptions) =>
+    run(s, 'members.invite', MembersInviteInput.parse(input), MembersInviteOutput, o),
+  membersWithdrawInvite: (s: ApplianceSession, inviteId: string, o?: CallOptions) =>
+    run(s, 'members.withdrawInvite', { inviteId }, MembersWithdrawInviteOutput, o),
+  membersSetAccess: (s: ApplianceSession, input: z.input<typeof MembersSetAccessInput>, o?: CallOptions) =>
+    run(s, 'members.setAccess', MembersSetAccessInput.parse(input), MembersSetAccessOutput, o),
+  membersRemove: (s: ApplianceSession, principalId: string, o?: CallOptions) =>
+    run(s, 'members.remove', { principalId }, MembersRemoveOutput, o),
   /* Diagnostic bundles (CT-52). Downloads are export streams (`downloadDiagnostics`). */
   diagnosticsCreate: (s: ApplianceSession, input: z.input<typeof DiagnosticsCreateInput>, o?: CallOptions) =>
     run(s, 'diagnostics.create', DiagnosticsCreateInput.parse(input), DiagnosticsCreateOutput, o),

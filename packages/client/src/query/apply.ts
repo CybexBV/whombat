@@ -76,6 +76,17 @@ import {
   sameBurrow,
 } from './cache';
 import { type CalmRefetches, createCalmRefetches, invalidateCalmly } from './calm';
+import {
+  applyChannelConversation,
+  applyChannelThreadSettle,
+  bumpChannel,
+  invalidateChannels,
+  invalidateChannelThreads,
+  invalidateChannelUnread,
+  patchChannelThreads,
+  removeFromChannelThreads,
+  setChannelUnread,
+} from './channels';
 import { markInboxReadAt } from './inboxRead';
 import { type AgentNowEntry, parseKey, QUERY_ROOT, queryKeys, type TypingEntry } from './keys';
 import {
@@ -326,6 +337,8 @@ const handlers: Handlers = {
 
   'principal.created': (ctx, { principal }) => {
     const { qc } = ctx;
+    // A member joined: the people a channel's messages come from read again.
+    void qc.invalidateQueries({ queryKey: queryKeys.scope('channels.people') });
     patchEndpoint<Bootstrap>(qc, 'conversations.bootstrap', (d) => {
       if (d.burrow.id !== principal.burrowId || d.principals.some((p) => p.id === principal.id)) return d;
       const principals = insertOldestFirst(d.principals, principal, (p) => p.createdAt);
@@ -337,6 +350,7 @@ const handlers: Handlers = {
   'person.updated': (ctx, { person }) => {
     if (!fresh(ctx, `person:${person.id}`)) return false;
     const { qc } = ctx;
+    void qc.invalidateQueries({ queryKey: queryKeys.scope('channels.people') });
     patchEndpoint<Bootstrap>(qc, 'conversations.bootstrap', (d) => {
       if (d.burrow.id !== person.burrowId) return d;
       const principals = mapList(d.principals, (p) => (p.id === person.id ? person : p));
@@ -358,6 +372,11 @@ const handlers: Handlers = {
           }
         : d;
     patchEndpoint(qc, 'conversations.get', patchDetail);
+    // A channel lives in `channels.list`, never in the sidebar of the owner's rooms.
+    if (c.kind === 'channel') {
+      applyChannelConversation(qc, c);
+      return true;
+    }
 
     // Every conversation is the person's (CT-1514): one new to the sidebar is added, never taken off.
     let needsRefetch = false;
@@ -406,6 +425,8 @@ const handlers: Handlers = {
     if (!fresh(ctx, `unread:${e.conversationId}`)) return false;
     setConversationUnread(ctx.qc, e.conversationId, e.unread, e.mentions);
     setChatRoomUnread(ctx.qc, e.conversationId, e.unread);
+    setChannelUnread(ctx.qc, e.conversationId, e.unread, e.mentions);
+    invalidateChannelUnread(ctx.qc, e.conversationId);
     // Read to the end (here or on another device): its mentions, direct messages and replies leave the inbox (AP-704).
     if (e.unread === 0) markInboxReadAt(ctx.qc, e.conversationId, null, ctx.atIso);
     // The room's badge moved: which of its threads have something new is asked again (Whombat thread-unread.md).
@@ -826,6 +847,25 @@ const handlers: Handlers = {
     void ctx.qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'voice.get'] });
     return true;
   },
+  // A channel was made, renamed, archived or set up (Whombat members-channels.md; topic `me`): the list reads again.
+  'channels.changed': (ctx) => {
+    invalidateChannels(ctx.qc);
+    return true;
+  },
+  // A channel's thread settled or opened again for everyone (topic `conv`), as `chat.settled` does for Chat.
+  'channel.settled': (ctx, e) => {
+    if (e.rootId === null) {
+      invalidateChannelThreads(ctx.qc, e.conversationId);
+      return true;
+    }
+    if (!fresh(ctx, `settled:${e.rootId}`)) return false;
+    applyChannelThreadSettle(ctx.qc, {
+      conversationId: e.conversationId,
+      rootId: e.rootId,
+      settled: e.settled,
+    });
+    return true;
+  },
 };
 
 /** Refetch the backup files' reads after a change (backup-file.md): the list, and the one file's or restore's view. */
@@ -902,7 +942,7 @@ function applyMessage(ctx: Ctx, m: Message, created: boolean): boolean {
  * reads them again.
  */
 function bumpChat(qc: QueryClient, m: Message): void {
-  if (m.threadRootId) return;
+  if (bumpChannel(qc, m) || m.threadRootId) return;
   let known = false;
   let cached = false;
   patchEndpoint<{ chats: ChatSummary[] }>(qc, 'chats.list', (d) => {
@@ -1208,6 +1248,7 @@ export function upsertMessageEverywhere(qc: QueryClient, m: Message): void {
   );
   if (m.id.startsWith('msg_local-')) return;
   patchChatThreads(qc, m);
+  patchChannelThreads(qc, m);
   patchEndpoint<{ messages: Message[] }>(qc, 'conversations.pins', (d, key) =>
     reducePins(d, m, key.params.conversationId),
   );
@@ -1243,6 +1284,7 @@ export function removeMessageEverywhere(qc: QueryClient, conversationId: string,
         }
       : d;
   });
+  removeFromChannelThreads(qc, conversationId, messageId);
   patchEndpoint<{ messages: Message[] }>(qc, 'conversations.pins', (d) => removeFromPins(d, messageId), {
     conversationId,
   });

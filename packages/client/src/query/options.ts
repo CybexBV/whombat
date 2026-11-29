@@ -1,7 +1,8 @@
 /**
  * `createQueries(client)` — `queryOptions`-style factories for every read endpoint:
  * `useQuery(queries.runs.get({ params: { burrow, number } }))`. Paged lists also have infinite variants
- * (`messages.listInfinite`, `audit.listInfinite`, `approvals.listInfinite`, `chats.threadsInfinite`) whose page param
+ * (`messages.listInfinite`, `audit.listInfinite`, `approvals.listInfinite`, `chats.threadsInfinite`,
+ * `channels.threadsInfinite`) whose page param
  * is the `before` cursor; page 0 is the newest page.
  */
 import type { DataTag, InfiniteData, QueryFunctionContext } from '@tanstack/query-core';
@@ -10,6 +11,7 @@ import {
   type Approval,
   type AuditPage,
   api,
+  type ChannelThreadsResponse,
   type ChatThreadsResponse,
   type MessagePage,
 } from '@whombat/core';
@@ -118,6 +120,16 @@ export function createQueries(client: WhombatClient) {
       threadsInfinite: (input: ListInput<typeof api.chats.threads>) =>
         infinite<typeof api.chats.threads, ChatThreadsResponse>(
           api.chats.threads,
+          input,
+          (p) => p.next ?? undefined,
+        ),
+    },
+    channels: {
+      ...typed.channels,
+      /** A channel's threads, newest activity first; `fetchNextPage()` loads older ones, as Chat's. */
+      threadsInfinite: (input: ListInput<typeof api.channels.threads>) =>
+        infinite<typeof api.channels.threads, ChannelThreadsResponse>(
+          api.channels.threads,
           input,
           (p) => p.next ?? undefined,
         ),

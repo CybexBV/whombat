@@ -1,0 +1,318 @@
+/**
+ * Channels in React (session minor 24; Whombat members-channels.md): the list, a channel's threads paged and live on
+ * its conversation's topic, which threads have something new, reading, marking unread and settling a thread, the
+ * people its messages come from, and the owner's making and setting up of one. The cache moves with the frames in
+ * `query/channels.ts`. Web and phone share them.
+ */
+import {
+  type InfiniteData,
+  type UseInfiniteQueryResult,
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+} from '@tanstack/react-query';
+import {
+  type ChannelThread,
+  type ChannelThreadsResponse,
+  type CreateChannelBody,
+  topics,
+  type UpdateChannelBody,
+} from '@whombat/core';
+import { api } from '@whombat/core/contracts';
+import { useCallback, useMemo } from 'react';
+import { threadUnreadCounts, withThreadRead } from '../chat/unread';
+import type { CommitResult, ResponseData } from '../http/types';
+import {
+  applyChannelThreadSettle,
+  invalidateChannels,
+  invalidateChannelUnread,
+  patchChannelUnread,
+  setChannelUnread,
+} from '../query/channels';
+import { invalidateSnapshot, restore, type Snapshot, snapshot } from '../query/optimistic';
+import { wentThrough } from '../session/types';
+import { useWhombat } from './context';
+import { useReadInboxAt } from './mutations';
+import { queryHook } from './queries';
+import { useSubscription } from './realtime';
+
+const useChannelsList = queryHook(api.channels.list);
+const useChannelUnreadQuery = queryHook(api.channels.unread);
+const useChannelPeopleQuery = queryHook(api.channels.people);
+
+/** The Whombat's channels by name (`channels.list`), or with `archived` the archived ones; null `burrow` asks nothing. */
+export function useChannels(burrow: string | null | undefined, options: { archived?: boolean } = {}) {
+  return useChannelsList(
+    burrow ? { params: { burrow }, query: options.archived ? { archived: true } : {} } : null,
+    { retry: false },
+  );
+}
+
+/** Everyone a channel's messages come from, with their names and faces (`channels.people`). */
+export function useChannelPeople(burrow: string | null | undefined) {
+  return useChannelPeopleQuery(burrow ? { params: { burrow } } : null, { retry: false, staleTime: 60_000 });
+}
+
+export interface ChannelThreadsOptions {
+  /** Only the open threads, or only the settled ones; absent: every thread. */
+  state?: 'open' | 'settled';
+  /** A page's size (the server's default, 30, when absent). */
+  limit?: number;
+  /** False: ask nothing. */
+  enabled?: boolean;
+}
+
+export interface ChannelThreadsView {
+  /** Every page loaded so far, newest activity first, each thread once. */
+  threads: ChannelThread[];
+  isLoading: boolean;
+  error: Error | null;
+  hasMore: boolean;
+  loadingMore: boolean;
+  loadMore: () => void;
+  refetch: () => void;
+  /** How many of the channel's threads are settled (the first page's `settledCount`). */
+  settledCount: number | undefined;
+  /** The list's read itself, for a line that says it is being updated and a pull to refresh. */
+  read: Pick<
+    UseInfiniteQueryResult<InfiniteData<ChannelThreadsResponse, string | undefined>, Error>,
+    'data' | 'status' | 'isFetching' | 'isPaused' | 'dataUpdatedAt' | 'isFetchingNextPage' | 'refetch'
+  >;
+  queryKey: readonly unknown[] | null;
+}
+
+const NO_THREADS: ChannelThread[] = [];
+
+/**
+ * A channel's threads (`channels.threads`): the first page at once, older ones with `loadMore`, live on the channel's
+ * conversation topic (a new message moves its thread, `channel.settled` settles one).
+ */
+export function useChannelThreads(
+  burrow: string | null | undefined,
+  conversationId: string | null | undefined,
+  options: ChannelThreadsOptions = {},
+): ChannelThreadsView {
+  const { queries } = useWhombat();
+  const { state, limit, enabled = true } = options;
+  const on = !!burrow && !!conversationId && enabled;
+  const factory = on
+    ? queries.channels.threadsInfinite({
+        params: { burrow, conversationId: conversationId as never },
+        query: { ...(state ? { state } : {}), ...(limit ? { limit } : {}) },
+      })
+    : null;
+  const q = useInfiniteQuery<
+    ChannelThreadsResponse,
+    Error,
+    InfiniteData<ChannelThreadsResponse, string | undefined>,
+    readonly unknown[],
+    string | undefined
+  >({
+    queryKey: factory?.queryKey ?? ['whombat', 'channels.threads', 'waiting'],
+    queryFn: factory?.queryFn ?? (() => Promise.resolve({ threads: [], next: null })),
+    initialPageParam: undefined,
+    getNextPageParam: (p) => p.next ?? undefined,
+    enabled: !!factory,
+    retry: false,
+  });
+  useSubscription(on ? topics.conversation(conversationId as string) : null);
+  const pages = q.data?.pages;
+  const threads = useMemo(() => {
+    if (!pages) return NO_THREADS;
+    const seen = new Set<string>();
+    return pages.flatMap((p) => p.threads).filter((t) => !seen.has(t.rootId) && !!seen.add(t.rootId));
+  }, [pages]);
+  return {
+    threads,
+    isLoading: !!factory && q.isLoading,
+    error: q.error ?? null,
+    hasMore: !!q.hasNextPage,
+    loadingMore: q.isFetchingNextPage,
+    loadMore: () => void q.fetchNextPage(),
+    refetch: () => void q.refetch(),
+    settledCount: pages?.[0]?.settledCount,
+    read: q,
+    queryKey: factory?.queryKey ?? null,
+  };
+}
+
+/**
+ * Which of a channel's open threads have something new for the viewer (`channels.unread`), by first message; empty
+ * while it loads.
+ */
+export function useChannelUnread(
+  burrow: string | null | undefined,
+  conversationId: string | null | undefined,
+  enabled = true,
+): ReadonlyMap<string, number> {
+  const { data } = useChannelUnreadQuery(
+    burrow && conversationId && enabled
+      ? { params: { burrow, conversationId: conversationId as never } }
+      : null,
+    { retry: false },
+  );
+  return useMemo(() => threadUnreadCounts(data), [data]);
+}
+
+export interface ChannelThreadRef {
+  conversationId: string;
+  /** The thread's first message. */
+  rootId: string;
+}
+
+/**
+ * Reads a channel's thread up to a message (`channels.readThread`), for the viewer only: it stops showing as new at
+ * once, its inbox rows are read, and the channel's badge takes the server's count. A failure asks again what is new.
+ */
+export function useReadChannelThread(burrow: string): (v: ChannelThreadRef & { messageId: string }) => void {
+  const { client } = useWhombat();
+  const qc = useQueryClient();
+  const readInbox = useReadInboxAt(burrow);
+  return useCallback(
+    ({ conversationId, rootId, messageId }) => {
+      patchChannelUnread(qc, conversationId, (d) => withThreadRead(d, rootId));
+      readInbox(conversationId, rootId);
+      client
+        .request(api.channels.readThread, {
+          params: { burrow, conversationId: conversationId as never, rootId: rootId as never },
+          body: { messageId: messageId as never },
+        })
+        .then(
+          (result) => {
+            if (result.status === 'ok') setChannelUnread(qc, conversationId, result.data.roomUnread);
+          },
+          () => invalidateChannelUnread(qc, conversationId),
+        );
+    },
+    [client, qc, burrow, readInbox],
+  );
+}
+
+/**
+ * Marks a channel's thread unread for the viewer (`channels.markUnread`): it shows as new at once, and the channel's
+ * badge takes the server's count; a failure asks again what is new.
+ */
+export function useMarkChannelThreadUnread(burrow: string): (v: ChannelThreadRef) => void {
+  const { client } = useWhombat();
+  const qc = useQueryClient();
+  return useCallback(
+    ({ conversationId, rootId }) => {
+      patchChannelUnread(qc, conversationId, (d) =>
+        d.threads.some((t) => t.rootId === rootId)
+          ? d
+          : { ...d, threads: [{ rootId: rootId as never, unread: 1 }, ...d.threads] },
+      );
+      client
+        .request(api.channels.markUnread, {
+          params: { burrow, conversationId: conversationId as never, rootId: rootId as never },
+        })
+        .then(
+          (result) => {
+            if (result.status !== 'ok') return;
+            setChannelUnread(qc, conversationId, result.data.roomUnread);
+            const { unread } = result.data;
+            patchChannelUnread(qc, conversationId, (d) =>
+              unread > 0
+                ? { ...d, threads: d.threads.map((t) => (t.rootId === rootId ? { ...t, unread } : t)) }
+                : withThreadRead(d, rootId),
+            );
+          },
+          () => invalidateChannelUnread(qc, conversationId),
+        );
+    },
+    [client, qc, burrow],
+  );
+}
+
+/** What a settle's mutation keeps to put things back. */
+const SETTLE_SNAPSHOT = ['messages.list', 'messages.thread', 'messages.get', 'channels.threads'] as const;
+
+/**
+ * Settle a channel's thread for everyone, or open it again (`channels.settle`): the lists move it before the Whombat
+ * answers, as its `channel.settled` frame does on everyone's devices; a refusal or a failure puts every read back and
+ * hands the error to `onRefused`.
+ */
+export function useSettleChannelThread(
+  burrow: string,
+  options: { onRefused?: (result: unknown, settled: boolean) => void } = {},
+) {
+  const { client } = useWhombat();
+  const qc = useQueryClient();
+  const putBack = (snap: Snapshot | undefined) => {
+    if (!snap) return;
+    restore(qc, snap);
+    invalidateSnapshot(qc, snap);
+  };
+  return useMutation<
+    CommitResult<ResponseData<typeof api.channels.settle>>,
+    Error,
+    ChannelThreadRef & { settled: boolean },
+    { snap: Snapshot }
+  >({
+    mutationFn: ({ conversationId, rootId, settled }) =>
+      client.request(api.channels.settle, {
+        params: { burrow, conversationId: conversationId as never, rootId: rootId as never },
+        body: { settled },
+      }),
+    onMutate: ({ conversationId, rootId, settled }) => {
+      const snap = snapshot(qc, SETTLE_SNAPSHOT);
+      applyChannelThreadSettle(qc, {
+        conversationId,
+        rootId,
+        settled: settled ? { at: new Date().toISOString(), how: 'person' } : null,
+      });
+      return { snap };
+    },
+    onSuccess: (result, input, context) => {
+      if (result.status === 'ok') {
+        const { thread } = result.data;
+        return applyChannelThreadSettle(qc, {
+          conversationId: thread.conversationId,
+          rootId: thread.rootId,
+          settled: thread.settled ?? null,
+          thread,
+        });
+      }
+      putBack(context?.snap);
+      options.onRefused?.(result, input.settled);
+    },
+    onError: (error, input, context) => {
+      if (wentThrough(error)) return;
+      putBack(context?.snap);
+      options.onRefused?.(error, input.settled);
+    },
+  });
+}
+
+/** Make a channel (the owner only, `channels.create`); the list reads again when it is made. */
+export function useCreateChannel(burrow: string) {
+  const { client } = useWhombat();
+  const qc = useQueryClient();
+  return useMutation<CommitResult<ResponseData<typeof api.channels.create>>, Error, CreateChannelBody>({
+    mutationFn: (body) => client.request(api.channels.create, { params: { burrow }, body }),
+    onSuccess: (result) => {
+      if (result.status === 'ok') invalidateChannels(qc);
+    },
+  });
+}
+
+/**
+ * Rename a channel, change its topic or when the assistant answers there, or archive it or bring it back (the owner
+ * only, `channels.update`); the list reads again after.
+ */
+export function useUpdateChannel(burrow: string) {
+  const { client } = useWhombat();
+  const qc = useQueryClient();
+  return useMutation<
+    CommitResult<ResponseData<typeof api.channels.update>>,
+    Error,
+    { conversationId: string } & UpdateChannelBody
+  >({
+    mutationFn: ({ conversationId, ...body }) =>
+      client.request(api.channels.update, {
+        params: { burrow, conversationId: conversationId as never },
+        body,
+      }),
+    onSettled: () => invalidateChannels(qc),
+  });
+}
