@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { WHOMBAT_MD_MAX } from '../hermes/config';
 import { mention, personal } from '../testing/contexts';
 import {
+  askedByLines,
   connectCardLine,
   notesMd,
   REPLY_STYLE_LINES,
@@ -352,5 +353,30 @@ describe('what a connect card tells the turn it wakes (connect-by-talking.md)', 
     expect(line).toContain('con_cf');
     expect(line).toContain('allowed');
     expect(line).not.toContain('connection_look');
+  });
+});
+
+describe('who asked for a turn in a channel (Whombat members-channels.md MC-22, MC-23)', () => {
+  const channel = { ...personal.conversation, kind: 'channel' as const, title: 'general' };
+  const asked = (access: 'ask' | 'work', capped: boolean) =>
+    ({
+      ...personal,
+      conversation: channel,
+      askedBy: { id: 'prn_noor', name: 'Noor', access, capped },
+    }) as DispatchContext;
+
+  it('names the member, the owner, and that changes wait for the owner when capped', () => {
+    const prompt = turnPrompt(asked('ask', true));
+    expect(prompt).toContain('#general');
+    const lines = askedByLines(asked('ask', true)).join('\n');
+    expect(lines).toContain('Noor');
+    expect(lines).toContain('Mara');
+    expect(lines).toContain('card');
+    expect(prompt).toContain(lines);
+  });
+
+  it('says nothing about a cap in a member’s turn that isn’t capped, nor in the owner’s own', () => {
+    expect(askedByLines(asked('work', false)).join('\n')).not.toContain('card');
+    expect(askedByLines(personal)).toEqual([]);
   });
 });

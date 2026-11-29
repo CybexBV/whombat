@@ -6,10 +6,11 @@ import { type DispatchTrigger, newId, quietTurn } from '@whombat/core';
 import { and, eq, inArray, isNull, notInArray } from 'drizzle-orm';
 import { dispatchRuntimeFor } from '../chats/thread-runtime';
 import type { ApplyContext } from '../commit/types';
-import { dispatches } from '../db/schema/index';
+import { approvals, dispatches } from '../db/schema/index';
 import { loadConversationRow } from '../read/conversations';
 import { accountInBurrow, loadPrincipalRow } from '../read/principals';
 import { publishDispatch } from '../runtime/activity';
+import { askedOf } from './dispatch';
 
 export interface QuietWake {
   agentId: string;
@@ -42,6 +43,24 @@ export interface QuietWake {
 }
 
 /**
+ * Whether the wake carries on a capped turn (members-channels.md MC-23), and who asked for it: the scope it is queued in,
+ * else the turn that asked for the approval it carries on after. A yes to one change opens nothing else.
+ */
+async function wakeAsked(
+  tx: ApplyContext['tx'],
+  approvalId: string | null | undefined,
+): Promise<{ capped: boolean; askedById: string | null }> {
+  const fromScope = askedOf({});
+  if (fromScope.capped || !approvalId) return fromScope;
+  const [origin] = await tx
+    .select({ capped: dispatches.capped, askedById: dispatches.askedById })
+    .from(approvals)
+    .innerJoin(dispatches, eq(dispatches.id, approvals.createdByDispatchId))
+    .where(eq(approvals.id, approvalId));
+  return origin ? { capped: origin.capped, askedById: fromScope.askedById ?? origin.askedById } : fromScope;
+}
+
+/**
  * Wakes an agent in a conversation for a person without a message (VT-32, EA-07): a queued dispatch for the same agent,
  * conversation, thread and person takes it over when `coalesce` (else a new one is queued); one in another thread never
  * does, as that thread's turn may run beside this one's (hermes-native.md HN-T04). Null when it can't be woken there
@@ -58,6 +77,7 @@ export async function wakeQuietly(
   if (args.person && !(await accountInBurrow(tx, ctx.burrow.id, args.person))) return null;
   const room = await loadConversationRow(tx, args.conversationId);
   if (!room || room.burrowId !== ctx.burrow.id) return null;
+  const asked = await wakeAsked(tx, args.approvalId);
   const [queued] = args.own
     ? []
     : await tx
@@ -83,6 +103,8 @@ export async function wakeQuietly(
             // A turn waiting for a usage limit's reset is its own (resourceful-agents.md RA-DS12): the wake gets a turn
             // now, instead of waiting for the reset or going with that turn when a newer one supersedes it.
             isNull(dispatches.requeuedFor),
+            // A capped wake never joins an uncapped turn, nor the other way round.
+            eq(dispatches.capped, asked.capped),
           ),
         )
         .limit(1);
@@ -107,6 +129,8 @@ export async function wakeQuietly(
       runId: args.runId ?? null,
       state: 'queued',
       onBehalfOfAccountId: args.person,
+      askedById: asked.askedById,
+      capped: asked.capped,
       approvalId: args.approvalId ?? null,
       // A wake in a thread of the person's Chat runs on the thread's choice (chat-runtime.md CR-02, CR-S04).
       runtime: await dispatchRuntimeFor(tx, {

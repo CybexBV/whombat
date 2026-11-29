@@ -308,10 +308,22 @@ const threadColumns = {
 };
 type ThreadRow = Pick<typeof messages.$inferSelect, keyof typeof threadColumns>;
 
-/** A room's thread for its person: what `chats.threads` and `chats.settle` answer. */
+/**
+ * A threaded conversation as its thread lists read it: the person's Chat or Feedback room, or a channel (whose person is
+ * the Whombat's owner, members-channels.md MC-11). `personId` is whose answers and questions count for waiting.
+ */
+export interface ThreadPlace {
+  id: string;
+  agentId: string;
+  burrowId: string;
+  personId: string;
+  room: ChatRoom | 'channel';
+}
+
+/** A room's thread for its person: what `chats.threads`, `chats.settle` and their `channels.*` answer. */
 async function threadsOf(
   db: Db,
-  room: { id: string; agentId: string; burrowId: string; personId: string; room: ChatRoom },
+  room: ThreadPlace,
   rows: readonly ThreadRow[],
   iconsDue?: (repos: string[]) => void,
 ): Promise<ChatThread[]> {
@@ -350,7 +362,8 @@ async function threadsOf(
     const subject = messageSubjectOf(r);
     const thread: ChatThread = {
       conversationId: room.id,
-      room: room.room,
+      // A channel's thread has no room of the person's; `channels.*` leave it out.
+      room: room.room === 'channel' ? 'chat' : room.room,
       rootId: r.id,
       authorId: r.authorId,
       text: threadText(r.text, r.attachmentIds.length, r.card),
@@ -395,6 +408,20 @@ export async function listThreads(
   if (!found || options.place === 'code') {
     return { threads: [], next: null, ...(options.before ? {} : { settledCount: 0 }) };
   }
+  return listThreadsIn(
+    db,
+    { id: found.id, agentId: found.agentId, burrowId: person.burrowId, personId: person.id, room },
+    options,
+  );
+}
+
+/** The threads of one threaded conversation (`listThreads`' paging and shelves): a room of the person's or a channel. */
+export async function listThreadsIn(
+  db: Db,
+  place: ThreadPlace,
+  options: Omit<ThreadListOptions, 'room' | 'place'> = {},
+): Promise<{ threads: ChatThread[]; next: string | null; settledCount?: number }> {
+  const found = place;
   const limit = Math.max(1, Math.min(options.limit ?? CHAT_THREADS_LIMIT_DEFAULT, CHAT_THREADS_LIMIT_MAX));
   const settledShelf = options.state === 'settled';
   const lastAt = sql<Date>`coalesce(${messages.lastReplyAt}, ${messages.createdAt})`;
@@ -432,12 +459,7 @@ export async function listThreads(
           .where(and(threadsHere, isNotNull(messages.settledAt))),
   ]);
   const page = rows.slice(0, limit);
-  const threads = await threadsOf(
-    db,
-    { id: found.id, agentId: found.agentId, burrowId: person.burrowId, personId: person.id, room },
-    page,
-    options.iconsDue,
-  );
+  const threads = await threadsOf(db, place, page, options.iconsDue);
   const last = threads.at(-1);
   const cursor = settledShelf ? last?.settled?.at : last?.lastAt;
   return {
@@ -456,21 +478,26 @@ export async function loadThread(
 ): Promise<ChatThread | null> {
   const found = await roomIdOf(db, person, room);
   if (!found) return null;
+  return loadThreadIn(
+    db,
+    { id: found.id, agentId: found.agentId, burrowId: person.burrowId, personId: person.id, room },
+    rootId,
+  );
+}
+
+/** One thread of a threaded conversation as its list shows it, or null when it isn't one. */
+export async function loadThreadIn(db: Db, place: ThreadPlace, rootId: string): Promise<ChatThread | null> {
   const rows = await db
     .select(threadColumns)
     .from(messages)
     .where(
       and(
         eq(messages.id, rootId),
-        eq(messages.conversationId, found.id),
+        eq(messages.conversationId, place.id),
         isNull(messages.threadRootId),
         isNull(messages.deletedAt),
       ),
     );
-  const [thread] = await threadsOf(
-    db,
-    { id: found.id, agentId: found.agentId, burrowId: person.burrowId, personId: person.id, room },
-    rows,
-  );
+  const [thread] = await threadsOf(db, place, rows);
   return thread ?? null;
 }

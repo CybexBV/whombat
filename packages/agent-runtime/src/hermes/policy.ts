@@ -17,6 +17,9 @@
  * - A Feedback assessment that may look at the reported website gets the browser's looking tools only (FB-28).
  * - Anything else is blocked: a Hermes tool no key covers (cron, kanban, messaging, connectors, the desktop)
  *   is Whombat's to do, or nobody's.
+ * - A capped turn (a member who may only ask, Whombat members-channels.md MC-23) writes nothing to the owner's memory
+ *   or skills (`memory`, `skill_manage`, file writes in the skills) and has no post-answer review (`review: false`);
+ *   its keys already ask (`DispatchContext.agent.keys`).
  *
  * Pure; the file is JSON (`hermesPolicyJson`).
  */
@@ -159,6 +162,21 @@ const HELPER_TOOLS = ['delegate_task', 'Agent', 'Task'];
 export const ASSESSOR_BROWSER_REFUSED =
   'While assessing a report the browser only looks: open, read, click, scroll and go back.';
 
+/**
+ * What the agent reads when a capped turn tries to write to the owner's memory or skills: the member's request is
+ * answered, nothing of it is kept.
+ */
+export const CAPPED_MEMORY_REFUSED =
+  'Someone who may only ask started this turn, so nothing is saved to memory or skills now. Answer them without it.';
+
+/** Hermes's tools that change the profile's memory or skills. */
+const MEMORY_WRITE_TOOLS = ['memory', 'skill_manage'];
+
+/** Whether the turn was asked by a member who may only ask: its changes wait for the owner, its memory stays shut. */
+export function cappedTurn(ctx: Pick<DispatchContext, 'askedBy'>): boolean {
+  return ctx.askedBy?.capped === true;
+}
+
 /** What the agent reads when a key is off for a tool. */
 export function keyOffText(keyId: ToolKeyId): string {
   return `“${KEY_CATALOG[keyId].label}” is off for you, so this didn’t run.`;
@@ -269,6 +287,19 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
         { tools: [...KEYED_TOOLS['browser.use']], action: 'allow' },
       ]
     : [];
+  const capped = cappedTurn(ctx);
+  // A capped turn keeps the owner's memory and skills as they are: Hermes's own writes, and file writes in the skills.
+  const cappedRules: HermesPolicyRule[] = capped
+    ? [
+        { tools: MEMORY_WRITE_TOOLS, action: 'block', message: CAPPED_MEMORY_REFUSED },
+        {
+          tools: ['write_file', 'patch', 'Edit', 'MultiEdit', 'Write', 'NotebookEdit'],
+          paths: ['$HERMES_HOME/skills'],
+          action: 'block',
+          message: CAPPED_MEMORY_REFUSED,
+        },
+      ]
+    : [];
   const pod = options.pod;
   const podRules: HermesPolicyRule[] = pod
     ? [
@@ -287,8 +318,10 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
       ]
     : [];
   return {
+    ...(capped ? { review: false } : {}),
     rules: [
       { tools: ['browser_exec'], action: 'block', message: BROWSER_EXEC_REFUSED },
+      ...cappedRules,
       ...podRules,
       { tools: [...WHOMBAT_TOOL_PATTERNS], action: 'allow' },
       // The skills are the agent's to read and change (Hermes's tools; Claude Code's read), but not Whombat's

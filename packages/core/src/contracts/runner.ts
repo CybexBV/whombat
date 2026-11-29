@@ -134,6 +134,7 @@ import { KeyId } from '../keys/catalog.js';
 import { HTML_PREVIEW_MAX } from '../text/html.js';
 import { PAGES_TITLE_MAX, PageSetPath } from '../text/pages.js';
 import { VAULT_SECRET_MAX, VAULT_TOOLS_MAX } from '../vault/schemas.js';
+import { AskedByContext } from './asked-by.js';
 import { AttachmentRef, MAX_ATTACHMENTS_PER_MESSAGE } from './attachments.js';
 import { endpoint, RUNNER_PREFIX } from './endpoint.js';
 import { OkResponse } from './errors.js';
@@ -1050,6 +1051,7 @@ export const DispatchContext = z.object({
   outside: z.boolean(),
   /** The person and the accounts of theirs the turn may use (OA-10); null exactly in an `outside` turn. */
   onBehalfOf: OnBehalfOfContext.nullable().default(null),
+  askedBy: AskedByContext.nullable().optional(),
   /** Attachments on messages the agent can read in this dispatch (Workstream A). */
   attachments: z.array(AttachmentRef).default([]),
   /**
@@ -1216,10 +1218,9 @@ export const ClaimBody = z.object({
 });
 
 /**
- * The lease the runner holds on a dispatch (its claim: `dispatch.runnerId` and `dispatch.attempts`). A
- * runner that lost it — the lease expired and the dispatch was requeued or claimed again — is answered
- * `cancel` on progress and 409 on complete / git credentials, and changes nothing. Optional so older
- * runners keep working; this runner always sends it.
+ * The lease the runner holds on a dispatch (its claim: `dispatch.runnerId` and `dispatch.attempts`). A runner that lost
+ * it — the lease expired and the dispatch was requeued or claimed again — is answered `cancel` on progress and 409 on
+ * complete / git credentials, and changes nothing. Optional so older runners keep working; this runner always sends it.
  */
 export const RunnerLease = z.object({
   runnerId: RunnerId.optional(),
@@ -2028,9 +2029,8 @@ export const runnerEndpoints = {
       branch: z.string(),
       operation: z.enum(['fetch', 'push']),
       /**
-       * Push only: the commit the runner is about to push. GitHub sees every push as the host's gh account;
-       * the server signs the push it later reads from GitHub as this agent only when the branch's head is
-       * this commit.
+       * Push only: the commit the runner is about to push. GitHub sees every push as the host's gh account; the server
+       * signs the push it later reads from GitHub as this agent only when the branch's head is this commit.
        */
       sha: GitSha.optional(),
     }),

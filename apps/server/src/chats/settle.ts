@@ -1,14 +1,16 @@
 /**
- * Settling threads of a person's Chat or Feedback room (docs/decisions/chat-settle.md): a finished thread is put away
+ * Settling threads of a person's Chat or Feedback room, and of a channel (docs/decisions/chat-settle.md,
+ * members-channels.md MC-11): a finished thread is put away
  * on its first message (`messages.settled_at`, `settled_how`), nothing is removed, and it opens again by hand or with
  * any new message (`postMessage` calls `threadOpenedByMessage`). Never while the agent works on it or something in it
  * waits for the person.
  *
- * - `settle_thread` (`chats.settle`): the person settles one thread, or opens a settled one again, which keeps it open
- *   until its next message (`kept_open_at`).
+ * - `settle_thread` (`chats.settle`, `channels.settle`): the person settles one thread, or opens a settled one again,
+ *   which keeps it open until its next message (`kept_open_at`). In a channel anyone on the Whombat does, for everyone.
  * - `settle_finished_threads` (`chats.settleFinished`): every open thread of the room that may settle.
  * - `settle_threads_by_themselves`: the automatic round's commit for one room, signed by its agent because nobody acted
- *   (as an old guide card expires). `settleRound` runs it for every room every 15 minutes.
+ *   (as an old guide card expires). `settleRound` runs it for every room and every channel every 15 minutes; a channel
+ *   follows its owner's Chat preferences.
  *
  * Settling leaves the thread's Hermes session alone: a turn holds its place in the person's Hermes only while it runs,
  * and the runtime can only delete a session, which would make the thread forget when it opens again.
@@ -29,13 +31,15 @@ import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Db, Tx } from '../db/client';
 import { accounts, conversations, messages, principals } from '../db/schema/index';
 import { publishUnread, unreadKey } from '../domain/messages';
+import { standingIn } from '../domain/people-on-whombat';
+import { thePerson } from '../domain/the-person';
 import { publishHomeChanged } from '../home/notify';
 import { conflict, forbidden, notFound } from '../lib/errors';
 import { type ConversationRow, loadConversationRow } from '../read/conversations';
 import { loadMessages } from '../read/messages';
 import { loadAgentRow, loadPrincipalRow } from '../read/principals';
 import type { Services } from '../services';
-import { chatRoomOf, FEEDBACK_ROOM_KEY, FEEDBACK_ROOM_TITLE } from './rooms';
+import { chatRoomOf, FEEDBACK_ROOM_KEY, FEEDBACK_ROOM_TITLE, isChannel } from './rooms';
 import {
   apartInTime,
   autoSettle,
@@ -66,9 +70,43 @@ const ROUND_BATCH = 500;
 
 const NOT_YOURS = 'Only you settle your threads.';
 
-/** “Chat” or “Feedback”: where the audit log says it happened. */
-function roomTitle(room: ChatRoom): string {
+/** A person's room, or a channel. */
+export type SettleRoom = ChatRoom | 'channel';
+
+/** “Chat”, “Feedback” or “#general”: where the audit log says it happened. */
+function roomTitle(room: SettleRoom, conv?: Pick<ConversationRow, 'title'>): string {
+  if (room === 'channel') return `#${conv?.title ?? ''}`;
   return room === 'chat' ? 'Chat' : FEEDBACK_ROOM_TITLE;
+}
+
+/**
+ * A threaded conversation's room and whose its threads are: a person's Chat or Feedback room is theirs with its agent;
+ * a channel's are the owner's with the Whombat's agent (what waits in it waits for the owner). Null for anything else,
+ * or a channel on a Whombat without its owner or agent yet.
+ */
+export async function settlePlaceOf(
+  db: Db,
+  conv: ConversationRow,
+): Promise<{ room: SettleRoom; where: ThreadRoom } | null> {
+  if (isChannel(conv)) {
+    const [agent, owner] = await Promise.all([loadAgentRow(db, conv.burrowId), thePerson(db, conv.burrowId)]);
+    if (!agent || !owner) return null;
+    return {
+      room: 'channel',
+      where: { burrowId: conv.burrowId, conversationId: conv.id, agentId: agent.id, personId: owner.id },
+    };
+  }
+  const room = chatRoomOf(conv);
+  if (!room) return null;
+  return {
+    room,
+    where: {
+      burrowId: conv.burrowId,
+      conversationId: conv.id,
+      agentId: conv.dmAgentId as string,
+      personId: conv.dmPersonId as string,
+    },
+  };
 }
 
 function threadRoomOf(conv: ConversationRow): ThreadRoom {
@@ -90,20 +128,30 @@ function openThreads(conversationId: string) {
   );
 }
 
-/** Tells the person's apps (topic `me`): one thread, or several at once (`rootId` null, they read the room again). */
+/**
+ * Tells the person's apps (topic `me`), or everyone who has a channel open (topic `conv`, `channel.settled`): one
+ * thread, or several at once (`rootId` null, they read the room again).
+ */
 function publishSettled(
   ctx: ApplyContext,
   conv: ConversationRow,
-  room: ChatRoom,
+  room: SettleRoom,
   rootId: string | null,
   settled: ThreadSettle | null,
   eventId: string,
 ): void {
-  ctx.publish(
-    topics.me(conv.dmPersonId as string),
-    { type: 'chat.settled', conversationId: conv.id, room, rootId, settled },
-    { eventId },
-  );
+  if (room === 'channel')
+    ctx.publish(
+      topics.conversation(conv.id),
+      { type: 'channel.settled', conversationId: conv.id, rootId, settled },
+      { eventId },
+    );
+  else
+    ctx.publish(
+      topics.me(conv.dmPersonId as string),
+      { type: 'chat.settled', conversationId: conv.id, room, rootId, settled },
+      { eventId },
+    );
   // A settled thread counts for nothing in the room's badge, and one opened again may count again (thread-unread.md).
   const services = ctx.services;
   ctx.background(
@@ -117,9 +165,15 @@ function publishSettled(
  * The person settled or opened threads by hand: a question in one of them leaves (or comes back to) the Inbox, and the
  * assistant waiting on it may not be waiting any more, as when the person answers it.
  */
-function publishSettledByPerson(ctx: ApplyContext, conv: ConversationRow, settled: boolean): void {
-  publishHomeChanged(ctx, [ctx.actor.id], ['needsYou', 'working']);
-  const agentId = conv.dmAgentId;
+function publishSettledByPerson(
+  ctx: ApplyContext,
+  conv: ConversationRow,
+  settled: boolean,
+  where: ThreadRoom = threadRoomOf(conv),
+): void {
+  // Home is the owner's: a channel's thread settled by a member changes theirs.
+  publishHomeChanged(ctx, [where.personId], ['needsYou', 'working']);
+  const agentId = where.agentId;
   if (!agentId) return;
   const services = ctx.services;
   const burrowId = conv.burrowId;
@@ -146,13 +200,13 @@ export async function threadOpenedByMessage(
   conv: ConversationRow,
   rootId: string,
 ): Promise<void> {
-  const room = chatRoomOf(conv);
-  if (!room || !conv.dmPersonId) return;
+  const room = isChannel(conv) ? 'channel' : chatRoomOf(conv);
+  if (!room || (room !== 'channel' && !conv.dmPersonId)) return;
   const event = await ctx.emit({
     type: CHAT_THREAD_OPENED_EVENT,
     kind: 'Messages',
     text: null,
-    where: roomTitle(room),
+    where: roomTitle(room, conv),
     payload: { conversationId: conv.id, rootId, by: 'message' },
   });
   publishSettled(ctx, conv, room, rootId, null, event.id);
@@ -206,14 +260,26 @@ export async function settleResolvedThreads(
 }
 
 /** What the agent is called in a refusal. */
-async function agentName(db: Db, conv: ConversationRow): Promise<string | null> {
-  const agent = conv.dmAgentId ? await loadPrincipalRow(db, conv.dmAgentId) : undefined;
+async function agentName(db: Db, agentId: string): Promise<string | null> {
+  const agent = await loadPrincipalRow(db, agentId);
   return agent?.name ?? null;
+}
+
+/**
+ * Whether the caller may settle threads of a conversation: the person of their own Chat or Feedback room, anyone on the
+ * Whombat in a channel that isn't archived (they settle it for everyone).
+ */
+async function maySettle(ctx: ApplyContext, conv: ConversationRow): Promise<boolean> {
+  if (conv.burrowId !== ctx.burrow.id) return false;
+  if (isChannel(conv))
+    return !conv.chatArchivedAt && (await standingIn(ctx.tx, ctx.burrow.id, ctx.actor.id)) !== null;
+  return conv.dmPersonId === ctx.actor.id;
 }
 
 export const settleThread = defineCommand({
   name: 'settle_thread',
-  schema: z.object({ rootId: MessageId, settled: z.boolean() }),
+  // `channel`: the thread is a channel's (`channels.settle`); else one of the caller's rooms (`chats.settle`).
+  schema: z.object({ rootId: MessageId, settled: z.boolean(), channel: z.boolean().default(false) }),
   async apply(tx, ctx, input) {
     // The agent has no way to settle: settling is the person's tidying, or the automatic round's.
     if (ctx.actor.kind !== 'person') throw forbidden(NOT_YOURS);
@@ -222,17 +288,16 @@ export const settleThread = defineCommand({
       root && !root.threadRootId && !root.deletedAt
         ? await loadConversationRow(tx, root.conversationId)
         : undefined;
-    // Only the caller's own room; someone else's thread is never named.
-    const room =
-      conv && conv.burrowId === ctx.burrow.id && conv.dmPersonId === ctx.actor.id ? chatRoomOf(conv) : null;
-    if (!root || !conv || !room) throw notFound('Thread');
+    // Only the caller's own room, or a channel; someone else's thread is never named.
+    const place = conv && (await maySettle(ctx, conv)) ? await settlePlaceOf(tx, conv) : null;
+    if (!root || !conv || !place || (place.room === 'channel') !== input.channel) throw notFound('Thread');
+    const { room, where } = place;
     const answer = { conversationId: conv.id, room, rootId: root.id };
     if (input.settled === (root.settledAt !== null)) return { ...answer, changed: false };
 
     let eventId: string;
     let settled: ThreadSettle | null = null;
     if (input.settled) {
-      const where = threadRoomOf(conv);
       // The agent's question doesn't hold the person's own hand: only a yes or no, a key or a guide card does.
       const [working, waiting] = await Promise.all([
         workingThreads(tx, where, [root.id], { handedOver: true }),
@@ -240,7 +305,7 @@ export const settleThread = defineCommand({
       ]);
       const refusal = settleRefusal(
         { working: working.has(root.id), waiting: waiting.has(root.id) },
-        await agentName(tx, conv),
+        await agentName(tx, where.agentId),
       );
       if (refusal) throw conflict(refusal);
       await tx
@@ -254,8 +319,8 @@ export const settleThread = defineCommand({
         await ctx.emit({
           type: CHAT_THREAD_SETTLED_EVENT,
           kind: 'Messages',
-          text: `Settled a thread in ${roomTitle(room)}`,
-          where: roomTitle(room),
+          text: `Settled a thread in ${roomTitle(room, conv)}`,
+          where: roomTitle(room, conv),
           payload: { conversationId: conv.id, rootId: root.id, how: 'person' },
         })
       ).id;
@@ -269,15 +334,15 @@ export const settleThread = defineCommand({
         await ctx.emit({
           type: CHAT_THREAD_OPENED_EVENT,
           kind: 'Messages',
-          text: `Opened a thread again in ${roomTitle(room)}`,
-          where: roomTitle(room),
+          text: `Opened a thread again in ${roomTitle(room, conv)}`,
+          where: roomTitle(room, conv),
           payload: { conversationId: conv.id, rootId: root.id, by: 'person' },
         })
       ).id;
     }
     publishSettled(ctx, conv, room, root.id, settled, eventId);
     await publishRoot(ctx, conv.id, root.id, eventId);
-    publishSettledByPerson(ctx, conv, input.settled);
+    publishSettledByPerson(ctx, conv, input.settled, where);
     return { ...answer, changed: true };
   },
 });
@@ -399,14 +464,15 @@ export const settleThreadsByThemselves = defineCommand({
   schema: z.object({ conversationId: ConversationId }),
   async apply(tx, ctx, input) {
     const conv = await loadConversationRow(tx, input.conversationId);
-    const room = conv && conv.burrowId === ctx.burrow.id ? chatRoomOf(conv) : null;
-    if (!conv || !room) throw notFound('Chat');
-    if (ctx.actor.kind !== 'agent' || conv.dmAgentId !== ctx.actor.id) throw forbidden(NOT_YOURS);
+    const place = conv && conv.burrowId === ctx.burrow.id ? await settlePlaceOf(tx, conv) : null;
+    if (!conv || !place) throw notFound('Chat');
+    const { room, where } = place;
+    if (ctx.actor.kind !== 'agent' || where.agentId !== ctx.actor.id) throw forbidden(NOT_YOURS);
     const nothing = { room, conversationId: conv.id, settled: 0 };
-    const prefs = await chatPreferencesOfPerson(tx, conv.dmPersonId as string);
+    // A channel settles by its owner's Chat preferences.
+    const prefs = await chatPreferencesOfPerson(tx, where.personId);
     if (prefs.settleQuietDays === null && !prefs.settleMerged) return nothing;
 
-    const where = threadRoomOf(conv);
     const lastAt = sql<Date>`coalesce(${messages.lastReplyAt}, ${messages.createdAt})`;
     const candidates = and(openThreads(conv.id), isNull(messages.keptOpenAt));
     const ended = prefs.settleMerged ? await endedThreads(tx, where, null) : new Map<string, Date>();
@@ -434,7 +500,7 @@ export const settleThreadsByThemselves = defineCommand({
       workingThreads(tx, where, null, { handedOver: true }),
       waitingThreads(tx, where, null, ctx.now),
       pinnedThreads(tx, where, null),
-      unreadRootIds(tx, conv.dmPersonId as string, conv.id),
+      unreadRootIds(tx, where.personId, conv.id),
       dueFindingThreads(tx, where, ctx.now),
     ]);
     const settles = rows.flatMap((r) => {
@@ -472,7 +538,7 @@ export const settleThreadsByThemselves = defineCommand({
           kind: 'Messages',
           // Nobody acted: kept out of what the audit log lists.
           text: null,
-          where: roomTitle(room),
+          where: roomTitle(room, conv),
           payload: { conversationId: conv.id, room, count: n, how },
         })
       ).id;
@@ -483,13 +549,13 @@ export const settleThreadsByThemselves = defineCommand({
 });
 
 /**
- * The automatic round: each person's Chat and Feedback room with their assistant, one commit each. Returns how many
- * threads settled.
+ * The automatic round: each person's Chat and Feedback room with their assistant, and every channel that isn't
+ * archived (signed by the burrow's agent), one commit each. Returns how many threads settled.
  */
 export async function settleRound(services: Services, now = services.clock()): Promise<number> {
   if (services.maintenance.held) return 0;
   // The rooms of the burrows' agents: one whose agent is gone has nobody to sign for it.
-  const rooms = await services.db
+  const dmRooms = await services.db
     .select({ id: conversations.id, burrowId: conversations.burrowId, agentId: principals.id })
     .from(conversations)
     .innerJoin(principals, and(eq(principals.id, conversations.dmAgentId), eq(principals.kind, 'agent')))
@@ -500,6 +566,16 @@ export async function settleRound(services: Services, now = services.clock()): P
         or(isNull(conversations.taskKey), eq(conversations.taskKey, FEEDBACK_ROOM_KEY)),
       ),
     );
+  const channelRows = await services.db
+    .select({ id: conversations.id, burrowId: conversations.burrowId })
+    .from(conversations)
+    .where(and(eq(conversations.kind, 'channel'), isNull(conversations.chatArchivedAt)));
+  const channels: typeof dmRooms = [];
+  for (const c of channelRows) {
+    const agent = await loadAgentRow(services.db, c.burrowId);
+    if (agent) channels.push({ ...c, agentId: agent.id });
+  }
+  const rooms = [...dmRooms, ...channels];
   let settled = 0;
   for (const room of rooms) {
     try {

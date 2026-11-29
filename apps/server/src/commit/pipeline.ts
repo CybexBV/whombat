@@ -39,6 +39,8 @@ import { forbidden, notFound, validationError } from '../lib/errors';
 import { iso } from '../lib/time';
 import { type ActorInfo, engineActor, loadGrants, loadPrincipalRow, toActor } from '../read/principals';
 import type { BusFrame } from '../realtime/bus';
+import { capGrants } from '../runtime/capped-keys';
+import { cappedNow } from '../runtime/dispatch-scope';
 import type { Services } from '../services';
 import { underBurrowLock } from './lock-scope';
 import { currentCommandScope } from './scope';
@@ -267,7 +269,9 @@ export class Pipeline {
         : null;
       let decision: Decision | null = null;
       if (requirement) {
-        const grants = actor.kind === 'agent' ? (requirement.grants ?? (await loadGrants(tx, actor.id))) : [];
+        // In a capped turn (members-channels.md MC-23) the grants a command hands in ask too, as the stored ones do.
+        const given = requirement.grants && cappedNow() ? capGrants(requirement.grants) : requirement.grants;
+        const grants = actor.kind === 'agent' ? (given ?? (await loadGrants(tx, actor.id))) : [];
         decision = decide(engineActor(actor), grants, requirement.keyId, requirement.scope);
 
         if (decision.outcome === 'deny') {

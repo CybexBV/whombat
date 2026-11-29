@@ -4,6 +4,8 @@ import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import { conversations } from '../db/schema/index';
+import { ownerOnlyError } from '../domain/people-on-whombat';
+import { isThePerson } from '../domain/the-person';
 import { forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
 
@@ -23,6 +25,12 @@ export const setConversationNotify = defineCommand({
     requirePerson(ctx);
     const row = await loadConversationRow(tx, input.conversationId);
     if (!row || row.burrowId !== ctx.burrow.id) throw notFound('Conversation');
+    // The level kept on a conversation is the owner's: a member's own bell has no place to be kept yet, and must never
+    // change the owner's (members-channels.md MC-13).
+    if (!(await isThePerson(tx, ctx.burrow.id, ctx.actor.id)))
+      throw ownerOnlyError(
+        'Your notifications here follow the default: mentions of you and threads you wrote in.',
+      );
     await tx.update(conversations).set({ notify: input.notify }).where(eq(conversations.id, row.id));
     const notify = notifyLevelOf({ kind: row.kind, notify: input.notify });
     ctx.publish(topics.me(ctx.actor.id), { type: 'conversation.notify', conversationId: row.id, notify });

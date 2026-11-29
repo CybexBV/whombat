@@ -110,7 +110,10 @@ export const chatRoutes: RouteDef[] = [
   // Settle a thread of the caller's Chat or Feedback room, or open it again (docs/decisions/chat-settle.md).
   route(api.chats.settle, async (ctx) => {
     const done = await commitAs(ctx, settleThread, { rootId: ctx.params.rootId, settled: ctx.body.settled });
-    const thread = await loadThread(ctx.services.db, ctx.access.principal, done.room, done.rootId);
+    const thread =
+      done.room === 'channel'
+        ? null
+        : await loadThread(ctx.services.db, ctx.access.principal, done.room, done.rootId);
     if (!thread) throw notFound('Thread');
     return { thread };
   }),

@@ -19,6 +19,8 @@ import { and, asc, eq, inArray, isNotNull } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { applianceState, grants, principals } from '../db/schema/index';
 import { iso } from '../lib/time';
+import { capGrants } from '../runtime/capped-keys';
+import { cappedNow } from '../runtime/dispatch-scope';
 
 export type PrincipalRow = typeof principals.$inferSelect;
 
@@ -210,8 +212,23 @@ export async function principalByHandle(
   return row;
 }
 
-/** An agent's grants in stored order. Unknown key ids (from a newer build) are skipped. */
-export async function loadGrants(db: Db, agentIds: string | readonly string[]): Promise<Grant[]> {
+/**
+ * An agent's grants in stored order, as they hold now: inside a capped turn (an `ask` member's, members-channels.md
+ * MC-23) every one at Go ahead but the looking keys counts as Ask me first (`capGrants`), so every decision made from
+ * them asks the owner. `capped` says so explicitly (a turn's claim, outside its scope); `asStored: true` reads them as
+ * they are kept, for code that writes them back. Unknown key ids (from a newer build) are skipped.
+ */
+export async function loadGrants(
+  db: Db,
+  agentIds: string | readonly string[],
+  opts: { capped?: boolean; asStored?: boolean } = {},
+): Promise<Grant[]> {
+  const stored = await storedGrants(db, agentIds);
+  const capped = !opts.asStored && (opts.capped ?? cappedNow());
+  return capped ? capGrants(stored) : stored;
+}
+
+async function storedGrants(db: Db, agentIds: string | readonly string[]): Promise<Grant[]> {
   const ids = typeof agentIds === 'string' ? [agentIds] : [...agentIds];
   if (ids.length === 0) return [];
   const rows = await db

@@ -43,7 +43,9 @@ import { defineCommand } from '../commit/types';
 import { approvals, dispatches, events, principals, runs } from '../db/schema/index';
 import { linkOfConversation } from '../domain/links';
 import { postMessage } from '../domain/messages';
+import { ownerOnlyError } from '../domain/people-on-whombat';
 import { followPlanWork } from '../domain/plan-follow';
+import { isThePerson } from '../domain/the-person';
 import { wakeQuietly } from '../domain/wake';
 import { actorManagesServers, setServerAsksIn } from '../hosts/asks';
 import { serverAsksOf } from '../hosts/asks-store';
@@ -81,6 +83,10 @@ async function requesterName(ctx: ApplyContext, approval: Approval): Promise<str
 }
 
 async function loadForDecision(ctx: ApplyContext, number: number) {
+  // Only the owner answers a card (members-channels.md MC-24): a member's session has no approval ops, and a person
+  // who isn't the owner is refused here too.
+  if (ctx.actor.kind === 'person' && !(await isThePerson(ctx.tx, ctx.burrow.id, ctx.actor.id)))
+    throw ownerOnlyError('Only the owner of this Whombat answers these.');
   const row = await approvalByNumber(ctx.tx, ctx.burrow.id, number);
   if (!row) throw notFound('Request');
   return toApproval(row);
@@ -409,7 +415,7 @@ async function alwaysAllowRowBack(ctx: ApplyContext, approval: Approval, row: Ke
     .limit(1);
   const before = decided?.payload.rowBefore;
   if (before !== 'ask' && before !== 'cannot') return;
-  if (keyRowTier(await loadGrants(ctx.tx, agent.id), row) !== 'can') return;
+  if (keyRowTier(await loadGrants(ctx.tx, agent.id, { asStored: true }), row) !== 'can') return;
   await setAgentKeyRow(ctx, agent, row, before, { approvalId: approval.id, scope: 'undo' });
 }
 
@@ -513,7 +519,7 @@ async function askForKey(
   if (!agent) throw badRequest('Only agents ask for keys.');
   const problem = keyRequestProblem(
     { id: agent.id, name: agent.name },
-    await loadGrants(ctx.tx, agent.id),
+    await loadGrants(ctx.tx, agent.id, { asStored: true }),
     keyId,
   );
   if (problem) throw badRequest(problem);

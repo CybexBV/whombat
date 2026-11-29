@@ -31,10 +31,11 @@ export function chatPart(
 
 /**
  * Route link of a conversation: a person's room names which (Chat or Feedback), branch rooms carry their repository (two
- * repos may both have a PR #1, docs/decisions/essentials-conversations.md EC-24), task chats their id.
+ * repos may both have a PR #1, docs/decisions/essentials-conversations.md EC-24), task chats and channels their id.
  */
 export async function linkOfConversation(db: Db, row: ConversationRow): Promise<ConversationLink> {
-  if (chatPart(row)) return { type: 'chat', id: row.id };
+  // A channel links to itself by its id, as a task chat does (members-channels.md MC-10).
+  if (chatPart(row) || row.kind === 'channel') return { type: 'chat', id: row.id };
   if (row.kind === 'branch') return conversationLink({ ...row, repo: await repoFullName(db, row.repoId) });
   return conversationLink({ ...row, room: roomByKey(row) ?? undefined });
 }

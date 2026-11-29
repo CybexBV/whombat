@@ -72,6 +72,7 @@ import {
 } from './work.js';
 
 export * from './agent.js';
+export * from './asked-by.js';
 export * from './attachments.js';
 export * from './audit.js';
 export * from './automations.js';

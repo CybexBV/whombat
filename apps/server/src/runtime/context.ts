@@ -67,6 +67,7 @@ import {
   loadPrincipalRow,
   loadPrincipalRows,
   type PrincipalRow,
+  shortName,
   toAgent,
 } from '../read/principals';
 import { searchResults } from '../read/search';
@@ -180,7 +181,8 @@ export async function buildDispatchContext(
       side(() => loadPrincipalRow(db, row.agentId)),
       side(() => loadPrincipalRows(db, row.burrowId)),
       side(() => loadBurrowRow(db, row.burrowId)),
-      side(() => loadGrants(db, row.agentId)),
+      // A capped turn's keys at Go ahead are Ask me first, but those that only look (members-channels.md MC-23).
+      side(() => loadGrants(db, row.agentId, { capped: row.capped })),
       side(() => loadConversationRow(db, row.conversationId)),
       // Who the turn is for: the person, or nobody in an outsiders' turn.
       side(() => dispatchPerson(db, row)),
@@ -411,6 +413,7 @@ export async function buildDispatchContext(
     topic,
     link,
     onBehalfOf,
+    askedBy,
     attachments,
     files,
     notes,
@@ -459,6 +462,8 @@ export async function buildDispatchContext(
       ? ({ type: 'chat', id: conversation.id } as const)
       : side(async () => linkOfConversation(db, conversation)),
     outside ? null : side(async () => onBehalfOfContext(db, person, principals)),
+    // Who asked for a turn in a channel, and what they may do with the assistant (MC-22).
+    outside ? null : side(async () => askedByContext(db, row, principalRows, person)),
     side(async () =>
       dispatchAttachments(db, row, WINDOW_SIZE, [
         ...(trigger ? [trigger] : []),
@@ -563,6 +568,7 @@ export async function buildDispatchContext(
     // An outsiders' turn (one-person.md OP-17): the runner gives it a profile of its own, without the person's things.
     outside,
     onBehalfOf,
+    ...(askedBy ? { askedBy } : {}),
     attachments,
     files,
     // The thread's Hermes session (HE-40).
@@ -912,6 +918,30 @@ async function connectionsPart(
  * The person and the accounts of theirs the turn may use (one-person.md OP-S51): their active connections, with their
  * address and services. Addresses only; tokens never leave the server. Null for an outsiders' turn.
  */
+/**
+ * Who asked for the turn (`dispatches.asked_by_id`): a member, by name with their access; the owner only when the turn
+ * is capped by what it carries on (a capped turn's follow-up). Null for the owner's own turns, which the prompt names as
+ * the person already.
+ */
+async function askedByContext(
+  db: Services['db'],
+  row: DispatchRow,
+  principalRows: readonly PrincipalRow[],
+  person: PrincipalRow | null,
+): Promise<DispatchContextType['askedBy']> {
+  if (!row.askedById) return row.capped ? { id: '', name: 'A member', access: 'ask', capped: true } : null;
+  const asker =
+    principalRows.find((p) => p.id === row.askedById) ?? (await loadPrincipalRow(db, row.askedById));
+  if (!asker || (asker.id === person?.id && !row.capped)) return null;
+  const owner = asker.id === person?.id;
+  return {
+    id: asker.id,
+    name: shortName(asker),
+    access: owner ? null : (asker.memberAccess ?? null),
+    capped: row.capped,
+  };
+}
+
 async function onBehalfOfContext(
   db: Services['db'],
   person: PrincipalRow | null,

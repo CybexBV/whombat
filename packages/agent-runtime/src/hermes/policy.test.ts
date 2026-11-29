@@ -222,3 +222,26 @@ describe('the turn’s tool policy from the agent’s keys (HE-44)', () => {
     });
   });
 });
+
+describe('a turn a member who may only ask started (Whombat members-channels.md MC-23)', () => {
+  const asked = (capped: boolean) => {
+    const b = turn({});
+    return DispatchContext.parse({ ...b, askedBy: { id: 'prn_noor', name: 'Noor', access: 'ask', capped } });
+  };
+
+  it('keeps the owner’s memory and skills as they are, with no review after the answer', () => {
+    const policy = hermesPolicy(asked(true));
+    expect(policy.review).toBe(false);
+    for (const tool of ['memory', 'skill_manage'])
+      expect(decide(policy, tool)).toMatchObject({ action: 'block' });
+    expect(decide(policy, 'write_file', '$HERMES_HOME/skills/notes/SKILL.md')).toMatchObject({
+      action: 'block',
+    });
+  });
+
+  it('leaves an uncapped member’s turn as the owner’s', () => {
+    const policy = hermesPolicy(asked(false));
+    expect(policy.review).not.toBe(false);
+    expect(decide(policy, 'memory')).toMatchObject({ action: 'allow' });
+  });
+});
