@@ -77,7 +77,7 @@ export function guestKindShort(g: Pick<HostGuest, 'platform' | 'kind' | 'vmid'>)
 
 /** The line under a name: a change waiting (amber), else the kind, an Incus project and a stopped or paused state. */
 export function guestSubline(g: HostGuest): { text: string; note: boolean } {
-  const note = guestNote(g);
+  const note = guestNote(g, currentLocale());
   if ('text' in note) return { text: note.text.charAt(0).toUpperCase() + note.text.slice(1), note: true };
   const parts = [guestKindShort(g)];
   if (g.platform === 'incus' && g.project && g.project !== 'default') parts.push(g.project);

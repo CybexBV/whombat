@@ -18,6 +18,7 @@ import { Icon } from '../../../components/Icon';
 import { Input } from '../../../components/Input';
 import { Modal, ModalTitle } from '../../../components/Modal';
 import { useToast } from '../../../components/Toast';
+import { liveT } from '../../../i18n/live';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import things from '../Things.module.css';
 import styles from './ThingPage.module.css';
@@ -50,7 +51,9 @@ export function RunsOnDialog({
     try {
       const result = await set.mutateAsync({ connectionId: page.connectionId, body });
       if (result.status !== 'ok') {
-        setProblem(result.status === 'pending_approval' ? 'That needs an approval first.' : result.message);
+        setProblem(
+          result.status === 'pending_approval' ? liveT('srv.thatNeedsAnApprovalFirst') : result.message,
+        );
         return;
       }
       toast.show(said(result.data.runsOn?.name ?? null));
@@ -77,7 +80,7 @@ export function RunsOnDialog({
       >
         <span className={styles.pickMain}>{main}</span>
         {note ? <span className={styles.pickNote}>{note}</span> : null}
-        {selected ? <Icon icon={Check} size={15} label="Chosen" /> : null}
+        {selected ? <Icon icon={Check} size={15} label={liveT('srv.chosen')} /> : null}
       </button>
     </li>
   );
@@ -104,13 +107,13 @@ export function RunsOnDialog({
           : row(
               'auto',
               now?.how === 'address',
-              'Let Whombat find it',
-              'by its address',
+              liveT('srv.letWhombatFindIt'),
+              liveT('srv.byItsAddress'),
               () =>
                 void choose({ mode: 'auto' }, (name) =>
                   name
-                    ? `Whombat found ${page.name} on ${name}.`
-                    : `Whombat looks for ${page.name} by its address.`,
+                    ? liveT('srv.whombatFoundNameOnName2', { name: page.name, name2: name })
+                    : liveT('srv.whombatLooksForNameByIts', { name: page.name }),
                 ),
             )}
         {query.trim()
@@ -118,9 +121,12 @@ export function RunsOnDialog({
           : row(
               'none',
               false,
-              'Not on a server Whombat watches',
+              liveT('srv.notOnAServerWhombatWatches'),
               null,
-              () => void choose({ mode: 'none' }, () => `${page.name} isn’t on a server Whombat watches.`),
+              () =>
+                void choose({ mode: 'none' }, () =>
+                  liveT('srv.nameIsntOnAServerWhombat', { name: page.name }),
+                ),
             )}
         {choices.flatMap((s) => [
           row(
@@ -129,9 +135,8 @@ export function RunsOnDialog({
             s.server.name,
             s.server.note,
             () =>
-              void choose(
-                { mode: 'chosen', serverId: s.server.serverId, guestId: null },
-                () => `${page.name} runs on ${s.server.label}.`,
+              void choose({ mode: 'chosen', serverId: s.server.serverId, guestId: null }, () =>
+                liveT('srv.pageRunsOn', { name: page.name, server: s.server.label }),
               ),
             styles.pickServer,
           ),
@@ -142,21 +147,25 @@ export function RunsOnDialog({
               g.name,
               g.note,
               () =>
-                void choose(
-                  { mode: 'chosen', serverId: g.serverId, guestId: g.guestId },
-                  () => `${page.name} runs on ${g.label}.`,
+                void choose({ mode: 'chosen', serverId: g.serverId, guestId: g.guestId }, () =>
+                  liveT('srv.pageRunsOn', { name: page.name, server: g.label }),
                 ),
               styles.pickGuest,
             ),
           ),
         ])}
         {query.trim() && !choices.length && !loading ? (
-          <li className={styles.pickNote}>No server or guest is called “{query.trim()}”.</li>
+          <li className={styles.pickNote}>
+            {liveT('srv.noServerOrGuestIsCalled')}
+            {query.trim()}”.
+          </li>
         ) : null}
       </ul>
       {now ? (
         <p className={styles.pickNote}>
-          Now {now.name}, {now.how === 'address' ? 'found by its address' : 'chosen by a person'}.
+          {now.how === 'address'
+            ? liveT('srv.nowFoundByAddress', { name: now.name })
+            : liveT('srv.nowChosenByPerson', { name: now.name })}
         </p>
       ) : null}
       {problem ? (
@@ -166,7 +175,7 @@ export function RunsOnDialog({
       ) : null}
       <div className={things.dialogActions}>
         <Button variant="secondary" onClick={onClose}>
-          Close
+          {liveT('srv.close')}
         </Button>
       </div>
     </Modal>

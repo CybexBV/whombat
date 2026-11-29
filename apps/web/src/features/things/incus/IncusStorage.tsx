@@ -27,7 +27,8 @@ import { useState } from 'react';
 import { Button } from '../../../components/Button';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
-import { useWebI18n } from '../../../i18n/provider';
+import { liveT, liveTranslator } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { FormDialog, SelectField, TextField } from '../manage/fields';
 import { useManage } from '../manage/useManage';
 import { Badge, Card, Empty, StateCell } from '../parts';
@@ -70,15 +71,15 @@ export function IncusStorage({ burrow, detail }: { burrow: string; detail: HostS
           <thead>
             <tr>
               <th scope="col" className={styles.cellMain}>
-                Pool
+                {liveT('srv.pool')}
               </th>
               <th scope="col">
-                <span className={styles.narrowSr}>State</span>
+                <span className={styles.narrowSr}>{liveT('srv.state')}</span>
               </th>
               <th scope="col" className={styles.dropM}>
-                Volumes
+                {liveT('srv.volumes')}
               </th>
-              <th scope="col">Used</th>
+              <th scope="col">{liveT('srv.used')}</th>
             </tr>
           </thead>
           <tbody>
@@ -94,7 +95,7 @@ export function IncusStorage({ burrow, detail }: { burrow: string; detail: HostS
                   <td>
                     <StateCell
                       tone={/created|ok/i.test(p.status) ? 'ok' : 'bad'}
-                      text={/created/i.test(p.status) ? 'Ready' : p.status.toLowerCase()}
+                      text={/created/i.test(p.status) ? liveT('srv.ready') : p.status.toLowerCase()}
                       compact
                     />
                   </td>
@@ -104,7 +105,7 @@ export function IncusStorage({ burrow, detail }: { burrow: string; detail: HostS
                     {pct != null && pct >= POOL_FULL_PCT ? (
                       <>
                         {' '}
-                        <Badge tone="warn">{Math.round(pct)}&nbsp;% full</Badge>
+                        <Badge tone="warn">{liveT('srv.pctFull', { pct: Math.round(pct) })}</Badge>
                       </>
                     ) : null}
                     <Bar pct={pct} />
@@ -136,13 +137,13 @@ export function IncusStorage({ burrow, detail }: { burrow: string; detail: HostS
             <thead>
               <tr>
                 <th scope="col" className={styles.cellMain}>
-                  Volume
+                  {liveT('srv.volume')}
                 </th>
                 <th scope="col" className={styles.dropL}>
-                  Pool
+                  {liveT('srv.pool')}
                 </th>
                 <th scope="col" className={styles.dropM}>
-                  Kind
+                  {liveT('srv.kind')}
                 </th>
                 <th scope="col" className={styles.dropS}>
                   {t('incus.size')}
@@ -151,7 +152,7 @@ export function IncusStorage({ burrow, detail }: { burrow: string; detail: HostS
                   {t('incus.usedBy')}
                 </th>
                 <th scope="col">
-                  <span className={styles.srOnly}>Actions</span>
+                  <span className={styles.srOnly}>{liveT('srv.actions')}</span>
                 </th>
               </tr>
             </thead>
@@ -168,11 +169,15 @@ export function IncusStorage({ burrow, detail }: { burrow: string; detail: HostS
                   <td className={styles.dropL}>
                     <span className={styles.mono}>{v.pool}</span>
                   </td>
-                  <td className={cx(styles.muted, styles.dropM)}>{volumeContentWord(v.contentType)}</td>
+                  <td className={cx(styles.muted, styles.dropM)}>
+                    {volumeContentWord(v.contentType, currentLocale())}
+                  </td>
                   <td className={cx(styles.num, styles.dropS)}>
                     {v.sizeBytes != null ? formatBytesBinary(v.sizeBytes) : DASH}
                     {v.usedBytes != null && v.sizeBytes ? (
-                      <span className={wi.wiSub}>{formatBytesBinary(v.usedBytes)} used</span>
+                      <span className={wi.wiSub}>
+                        {liveT('srv.sizeUsed', { size: formatBytesBinary(v.usedBytes) })}
+                      </span>
                     ) : null}
                   </td>
                   <td className={styles.dropS}>
@@ -203,7 +208,7 @@ export function IncusStorage({ burrow, detail }: { burrow: string; detail: HostS
                             style={{ marginLeft: 0 }}
                             onClick={() => setOpen({ kind: 'grow', vol: v })}
                           >
-                            Grow… <span className={styles.srOnly}>{v.name}</span>
+                            {liveT('srv.grow')} <span className={styles.srOnly}>{v.name}</span>
                           </button>
                         ) : null}
                         <button
@@ -212,7 +217,7 @@ export function IncusStorage({ burrow, detail }: { burrow: string; detail: HostS
                           style={{ marginLeft: 0 }}
                           onClick={() => setOpen({ kind: 'delete', vol: v })}
                         >
-                          Delete… <span className={styles.srOnly}>{v.name}</span>
+                          {liveT('srv.delete')} <span className={styles.srOnly}>{v.name}</span>
                         </button>
                       </span>
                     ) : null}
@@ -222,7 +227,7 @@ export function IncusStorage({ burrow, detail }: { burrow: string; detail: HostS
             </tbody>
           </table>
         ) : (
-          <Empty>No custom volumes yet: a volume keeps data apart from an instance’s own disk.</Empty>
+          <Empty>{liveT('srv.noCustomVolumesYetAVolume')}</Empty>
         )}
         {inc.volumes.length ? <p className={styles.cardNote}>{t('incus.attachFromDevices')}</p> : null}
       </Card>
@@ -259,8 +264,8 @@ function NewVolumeDialog({ burrow, serverId, detail, onClose }: Base & { detail:
   const [error, setError] = useState<string | null>(null);
   const [fields, setFields] = useState<Record<string, string>>({});
   const { send, busy } = useManage(burrow, serverId);
-  const nameErr = name.trim() ? incusObjectNameError(name) : null;
-  const sizeErr = gibError(size);
+  const nameErr = name.trim() ? incusObjectNameError(name, {}, currentLocale()) : null;
+  const sizeErr = gibError(size, undefined, currentLocale());
   return (
     <FormDialog
       title={t('incus.newVolume')}
@@ -285,7 +290,7 @@ function NewVolumeDialog({ burrow, serverId, detail, onClose }: Base & { detail:
               ...(description.trim() ? { description: description.trim() } : {}),
             },
             name: name.trim(),
-            done: incusDoneText('volume.create', name.trim()),
+            done: incusDoneText('volume.create', name.trim(), currentLocale()),
           });
           if (out.ok) onClose();
           else {
@@ -297,7 +302,7 @@ function NewVolumeDialog({ burrow, serverId, detail, onClose }: Base & { detail:
     >
       <div className={styles.formRow}>
         <TextField
-          label="Name"
+          label={liveT('srv.name')}
           mono
           value={name}
           autoFocus
@@ -306,7 +311,7 @@ function NewVolumeDialog({ burrow, serverId, detail, onClose }: Base & { detail:
           onChange={(e) => setName(e.target.value)}
         />
         <TextField
-          label="Size (GiB)"
+          label={liveT('srv.sizeGiB')}
           inputMode="numeric"
           value={size}
           error={sizeErr ?? fields.size}
@@ -315,10 +320,10 @@ function NewVolumeDialog({ burrow, serverId, detail, onClose }: Base & { detail:
       </div>
       <div className={styles.formRow}>
         <SelectField
-          label="Pool"
+          label={liveT('srv.pool')}
           options={pools.map((p) => ({
             value: p.name,
-            label: `${p.name}${p.totalBytes && p.usedBytes != null ? ` · ${formatBytesBinary(p.totalBytes - p.usedBytes)} free` : ''}`,
+            label: `${p.name}${p.totalBytes && p.usedBytes != null ? liveT('srv.sizeFree', { size: formatBytesBinary(p.totalBytes - p.usedBytes) }) : ''}`,
           }))}
           value={pool}
           error={fields.pool}
@@ -336,13 +341,17 @@ function NewVolumeDialog({ burrow, serverId, detail, onClose }: Base & { detail:
       </div>
       {projects.length > 1 ? (
         <SelectField
-          label="Project"
+          label={liveT('srv.project')}
           options={projects.map((p) => ({ value: p, label: p }))}
           value={project}
           onChange={(e) => setProject(e.target.value)}
         />
       ) : null}
-      <TextField label="Description" value={description} onChange={(e) => setDescription(e.target.value)} />
+      <TextField
+        label={liveT('srv.description')}
+        value={description}
+        onChange={(e) => setDescription(e.target.value)}
+      />
     </FormDialog>
   );
 }
@@ -351,14 +360,14 @@ function GrowVolumeDialog({ burrow, serverId, vol, onClose }: Base & { vol: Host
   const [add, setAdd] = useState('10');
   const [error, setError] = useState<string | null>(null);
   const { send, busy } = useManage(burrow, serverId);
-  const bad = gibError(add);
+  const bad = gibError(add, undefined, currentLocale());
   const now = vol.sizeBytes ?? 0;
   const next = now + Number(add) * 1024 ** 3;
   return (
     <FormDialog
-      title={`Grow ${vol.name}`}
-      description={`Volumes only grow. It’s ${formatBytesBinary(now)} now.`}
-      action={busy ? 'Growing…' : 'Grow'}
+      title={liveT('srv.growName', { name: vol.name })}
+      description={liveT('srv.volumesOnlyGrowItsSizeNow', { size: formatBytesBinary(now) })}
+      action={busy ? liveT('srv.growing') : liveT('srv.grow2')}
       busy={busy}
       disabled={!!bad}
       error={error}
@@ -375,7 +384,7 @@ function GrowVolumeDialog({ burrow, serverId, vol, onClose }: Base & { vol: Host
               ...(vol.project !== 'default' ? { project: vol.project } : {}),
             },
             name: vol.name,
-            done: incusDoneText('volume.resize', vol.name),
+            done: incusDoneText('volume.resize', vol.name, currentLocale()),
           });
           if (out.ok) onClose();
           else setError(out.fields.size ?? out.message);
@@ -383,7 +392,7 @@ function GrowVolumeDialog({ burrow, serverId, vol, onClose }: Base & { vol: Host
       }
     >
       <TextField
-        label="Add (GiB)"
+        label={liveT('srv.addGiB')}
         inputMode="numeric"
         value={add}
         autoFocus
@@ -401,13 +410,15 @@ function DeleteVolumeDialog({ burrow, serverId, vol, onClose }: Base & { vol: Ho
   const used = vol.usedBy.map((id) => incusRef(id).name);
   return (
     <FormDialog
-      title={`Delete ${vol.name}?`}
+      title={liveT('srv.deleteName', { name: vol.name })}
       description={
         used.length
-          ? `${used.join(' and ')} ${used.length === 1 ? 'uses' : 'use'} it. Detach it on their Devices tab first.`
-          : `The volume and everything on it are removed from ${vol.pool} for good.`
+          ? liveTranslator().tp('srv.volumeUsedBy', used.length, {
+              names: used.join(` ${liveT('srv.and')} `),
+            })
+          : liveT('srv.theVolumeAndEverythingOnIt', { pool: vol.pool })
       }
-      action={busy ? 'Deleting…' : 'Delete volume'}
+      action={busy ? liveT('srv.deleting') : liveT('srv.deleteVolume')}
       serious
       busy={busy}
       disabled={used.length > 0}
@@ -425,7 +436,7 @@ function DeleteVolumeDialog({ burrow, serverId, vol, onClose }: Base & { vol: Ho
             },
             confirm: true,
             name: vol.name,
-            done: incusDoneText('volume.delete', vol.name),
+            done: incusDoneText('volume.delete', vol.name, currentLocale()),
           });
           if (out.ok) onClose();
           else setError(out.message);

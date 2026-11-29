@@ -11,6 +11,7 @@ import {
   rowValue,
 } from '@whombat/client/hosts';
 import { type ReactNode, useState } from 'react';
+import { liveT } from '../../../i18n/live';
 import { useWebI18n } from '../../../i18n/provider';
 import { EditBtn, Row } from '../guest/editParts';
 import { SelectKeyDialog } from '../guest/hardwareDialogs';
@@ -53,7 +54,7 @@ export function LibvirtOptionsTab({
         {...p}
         k={key}
         title={`${title} (${name})`}
-        label="Then"
+        label={liveT('srv.then')}
         options={POWER_EVENT_ACTIONS}
         read={(x) => x ?? fallback}
         write={(x) => x}
@@ -64,23 +65,23 @@ export function LibvirtOptionsTab({
   const rows: Spec[] = [
     {
       key: 'name',
-      title: 'Name',
+      title: liveT('srv.name'),
       show: (x) => x ?? name,
       mono: true,
-      text: 'Rename…',
+      text: liveT('srv.rename2'),
       dialog: null,
     },
     {
       key: 'title',
-      title: 'Title',
-      show: (x) => x || 'None',
+      title: liveT('srv.title'),
+      show: (x) => x || liveT('srv.none'),
       muted: !v.title,
       dialog: (
         <TextKeyDialog
           {...p}
           k="title"
-          label="Title"
-          hint="A short line virt-manager and Unraid show next to its name."
+          label={liveT('srv.title')}
+          hint={liveT('srv.aShortLineVirtManagerAnd')}
         />
       ),
     },
@@ -92,11 +93,11 @@ export function LibvirtOptionsTab({
         <SelectKeyDialog
           {...p}
           k="autostart"
-          title={`Start ${name} with the server?`}
+          title={liveT('srv.startNameWithTheServer2', { name })}
           label={t('lv.startsWithServer')}
           options={[
-            { value: '0', label: 'No' },
-            { value: '1', label: 'Yes' },
+            { value: '0', label: liveT('srv.no') },
+            { value: '1', label: liveT('srv.yes') },
           ]}
           read={(x) => x ?? '0'}
           write={(x) => x}
@@ -105,25 +106,26 @@ export function LibvirtOptionsTab({
     },
     event(
       'on_poweroff',
-      'When it switches itself off',
+      liveT('srv.whenItSwitchesItselfOff'),
       'destroy',
-      'What libvirt does when the system inside shuts down.',
+      liveT('srv.whatLibvirtDoesWhenTheSystem'),
     ),
-    event('on_reboot', 'When it restarts', 'restart', 'What libvirt does when the system inside restarts.'),
-    event('on_crash', 'When it crashes', 'destroy', 'What libvirt does when the VM crashes.'),
+    event('on_reboot', liveT('srv.whenItRestarts'), 'restart', liveT('srv.whatLibvirtDoesWhenTheSystem2')),
+    event('on_crash', liveT('srv.whenItCrashes'), 'destroy', liveT('srv.whatLibvirtDoesWhenTheVM')),
     {
       key: 'description',
-      title: 'Notes',
-      show: (x) => (x ? (x.length > 60 ? `${x.slice(0, 60)}…` : x) : 'None'),
-      rich: (x) => (x ? <span style={{ fontWeight: 400, whiteSpace: 'pre-wrap' }}>{x}</span> : 'None'),
+      title: liveT('srv.notes'),
+      show: (x) => (x ? (x.length > 60 ? `${x.slice(0, 60)}…` : x) : liveT('srv.none')),
+      rich: (x) =>
+        x ? <span style={{ fontWeight: 400, whiteSpace: 'pre-wrap' }}>{x}</span> : liveT('srv.none'),
       muted: !v.description,
       dialog: (
         <TextKeyDialog
           {...p}
           k="description"
-          label="Notes"
+          label={liveT('srv.notes')}
           multiline
-          hint="Plain text; virt-manager and Unraid show it too."
+          hint={liveT('srv.plainTextVirtManagerAndUnraid')}
         />
       ),
     },
@@ -131,7 +133,7 @@ export function LibvirtOptionsTab({
   const shown = open ? rows.find((r) => r.key === open) : undefined;
   return (
     <>
-      <Card title="Options">
+      <Card title={liveT('srv.options')}>
         <div className={styles.rows}>
           {rows.map((r) => {
             const rv = rowValue(cfg, r.key);

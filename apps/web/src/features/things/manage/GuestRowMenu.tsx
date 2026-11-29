@@ -17,6 +17,8 @@ import { Ellipsis } from 'lucide-react';
 import { useState } from 'react';
 import type { ContextMenuItem } from '../../../app/shell/ContextMenu';
 import { Icon } from '../../../components/Icon';
+import { liveT } from '../../../i18n/live';
+import { currentLocale } from '../../../i18n/provider';
 import { ConfirmDialog, useChangeRunner } from '../parts';
 import styles from '../Things.module.css';
 import { GuestHistoryDialog } from './GuestHistoryDialog';
@@ -62,7 +64,7 @@ export function GuestRowMenu({
           params: { burrow, serverId, guestId: g.id },
           body: { action: a.action, ...(isDestructiveAction(a.action) ? { confirm: true } : {}) },
         }),
-      (data) => actionAcceptedText(a.action, g.name, data.noop),
+      (data) => actionAcceptedText(a.action, g.name, data.noop, currentLocale()),
       { inline },
     );
     if (out.ok || !out.error) setAsk(null);
@@ -70,10 +72,13 @@ export function GuestRowMenu({
   };
   const items: ContextMenuItem[] = [];
   if (consoleOk)
-    items.push({ label: g.kind === 'vm' ? 'Console' : 'Shell', onSelect: () => onGo({ console: g.id }) });
+    items.push({
+      label: g.kind === 'vm' ? liveT('srv.console') : liveT('srv.shell'),
+      onSelect: () => onGo({ console: g.id }),
+    });
   // The guest this Whombat runs in keeps only what doesn't stop it (IU-02).
   const powerItems: ContextMenuItem[] = power
-    ? powerActions(g)
+    ? powerActions(g, currentLocale())
         .filter((a) => selfAllowsAction(g, a.action))
         .map((a) => ({
           label: a.confirm ? `${a.label}…` : a.label,
@@ -83,18 +88,25 @@ export function GuestRowMenu({
     : [];
   const more: ContextMenuItem[] = [];
   if (power && g.platform !== 'docker')
-    more.push({ label: 'Snapshots…', onSelect: () => onGo({ guest: g.id, gtab: 'snapshots' }) });
-  more.push({ label: 'History…', onSelect: () => setHistory(true) });
-  more.push({ label: 'Open', onSelect: () => onGo({ guest: g.id }) });
+    more.push({
+      label: liveT('srv.snapshotsMenu'),
+      onSelect: () => onGo({ guest: g.id, gtab: 'snapshots' }),
+    });
+  more.push({ label: liveT('srv.historyMenu'), onSelect: () => setHistory(true) });
+  more.push({ label: liveT('srv.open'), onSelect: () => onGo({ guest: g.id }) });
   // A line between the groups (console, power, the rest).
   for (const group of [powerItems, more])
     for (const [i, item] of group.entries()) items.push({ ...item, separated: i === 0 && items.length > 0 });
   return (
     <>
       <MenuButton
-        label={withServer ? `Actions for ${g.name} on ${serverId}` : `Actions for ${g.name}`}
+        label={
+          withServer
+            ? liveT('srv.actionsForNameOnServerId', { name: g.name, serverId })
+            : liveT('srv.actionsForName', { name: g.name })
+        }
         className={styles.iconBtn}
-        title="More"
+        title={liveT('srv.more2')}
         disabled={busy}
         items={items}
       >

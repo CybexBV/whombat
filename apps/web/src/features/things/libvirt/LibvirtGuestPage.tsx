@@ -13,16 +13,15 @@ import {
   guestKindText,
   guestStateTone,
   isSelfGuest,
-  LIBVIRT_GUEST_TAB_WORDS,
   type LibvirtGuestTab,
   libvirtGuestTabs,
+  libvirtGuestTabWords,
   libvirtLockPlace,
   lvFileName,
   machineVerdict,
   mibText,
   parseLibvirtGuestTab,
   pendingKeys,
-  plural,
   readLvDisk,
   selfAllowsOp,
   shownValue,
@@ -39,7 +38,8 @@ import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { Tabs } from '../../../components/Tabs';
 import { GUEST_STATE_WORDS } from '../../../i18n/clientWords';
-import { useWebI18n } from '../../../i18n/provider';
+import { liveT, liveTranslator } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { AskButton } from '../AskPane';
 import { VerdictLine } from '../dashboard/Verdict';
 import type { EditCtx } from '../guest/EditDialog';
@@ -138,7 +138,7 @@ export function LibvirtGuestPage({
   const canChange = manage && access.can;
   const taken = libvirtGuests(detail).map((x) => x.name);
   const reason = !g.manageable
-    ? (g.remoteControl.manageReason ?? 'Changing guests is switched off for this server.')
+    ? (g.remoteControl.manageReason ?? liveT('srv.changingGuestsIsSwitchedOffFor'))
     : null;
   const close = () => setDialog(null);
   const tabProps = { burrow, serverId, guest: g, timeZone };
@@ -147,7 +147,7 @@ export function LibvirtGuestPage({
     <>
       {back}
       <Head guest={g} serverId={serverId} burrow={burrow} manage={canChange} onDialog={setDialog} />
-      <VerdictLine verdict={machineVerdict(g, detail.hints, Date.parse(detail.asOf))} />
+      <VerdictLine verdict={machineVerdict(g, detail.hints, Date.parse(detail.asOf), currentLocale())} />
       <Facts guest={g} />
       {self ? <SelfLine /> : null}
       {ctx && !self ? (
@@ -156,7 +156,7 @@ export function LibvirtGuestPage({
         </div>
       ) : null}
       <Tabs<LibvirtGuestTab>
-        tabs={tabs.map((key) => ({ key, label: LIBVIRT_GUEST_TAB_WORDS[key] }))}
+        tabs={tabs.map((key) => ({ key, label: libvirtGuestTabWords(currentLocale())[key] }))}
         value={tab}
         onChange={(next) => set({ gtab: next === 'summary' ? undefined : next }, { replace: true })}
         label={`${g.name} sections`}
@@ -191,8 +191,10 @@ export function LibvirtGuestPage({
               <p className={wb.wbNote}>
                 <Icon icon={Info} size={16} />
                 <span>
-                  Snapshots need every disk in qcow2: <span className={styles.mono}>{blocker}</span> is raw,
-                  so libvirt can’t take one of {g.name}. Back it up instead.
+                  {liveTranslator().tx('srv.snapshotsNeedQcow2', {
+                    blocker: <span className={styles.mono}>{blocker}</span>,
+                    name: g.name,
+                  })}
                 </span>
               </p>
             ) : null}
@@ -324,7 +326,7 @@ function Head({
             iconStart={<Icon icon={SquareTerminal} size={15} />}
             onClick={() => set({ console: g.id })}
           >
-            Console
+            {liveT('srv.console')}
           </Button>
         ) : null}
         {self ? null : (
@@ -341,9 +343,17 @@ function Head({
             type="button"
             className={styles.iconBtn}
             style={{ width: 38, height: 38, borderRadius: 'var(--radius-button)' }}
-            aria-label={`More for ${g.name}`}
+            aria-label={liveT('srv.moreForName', { name: g.name })}
             aria-haspopup="menu"
-            onClick={(e) => menu.openFrom(e.currentTarget, 'guest-more', `More for ${g.name}`, items, 'end')}
+            onClick={(e) =>
+              menu.openFrom(
+                e.currentTarget,
+                'guest-more',
+                liveT('srv.moreForName', { name: g.name }),
+                items,
+                'end',
+              )
+            }
           >
             <Icon icon={Ellipsis} size={16} />
           </button>
@@ -358,14 +368,15 @@ function Facts({ guest: g }: { guest: HostGuestDetail }) {
   const { tag: uiLocale } = useWebI18n();
   const on = g.state === 'running' || g.state === 'unhealthy';
   const parts: { pre: string; strong: string }[] = [{ pre: '', strong: guestKindText(g) }];
-  if (g.vcpu) parts.push({ pre: '', strong: plural(g.vcpu, 'vCPU') });
+  if (g.vcpu) parts.push({ pre: '', strong: liveTranslator().tp('srv.countVcpu', g.vcpu) });
   if (g.memoryLimitMb)
     parts.push({
-      pre: 'Memory ',
+      pre: liveT('srv.memoryPre'),
       // A switched-off VM shows what it gets, not a dash.
       strong: on ? formatMemPair(g.memoryUsedMb, g.memoryLimitMb) : mibText(g.memoryLimitMb),
     });
-  if (on && g.uptimeS != null) parts.push({ pre: 'Up ', strong: formatDuration(g.uptimeS, uiLocale) });
+  if (on && g.uptimeS != null)
+    parts.push({ pre: liveT('srv.upPre'), strong: formatDuration(g.uptimeS, uiLocale) });
   if (g.addresses?.length) parts.push({ pre: '', strong: g.addresses[0] ?? DASH });
   return (
     <div className={styles.facts}>
@@ -432,7 +443,7 @@ function PendingBanner({
                     disabled={busy}
                     onClick={() => revert([k])}
                   >
-                    Revert <span className={styles.srOnly}>{k}</span>
+                    {liveT('srv.revert')} <span className={styles.srOnly}>{k}</span>
                   </button>
                 ) : null}
               </li>
@@ -477,8 +488,8 @@ function ShutdownConfirm({
   return (
     <ConfirmDialog
       open
-      title={`Shut ${guest.name} down?`}
-      body="It closes its programs first. Start it again afterwards and it runs with the new settings."
+      title={liveT('srv.shutNameDown', { name: guest.name })}
+      body={liveT('srv.itClosesItsProgramsFirstStart')}
       confirm={t('lv.shutDownConfirm')}
       busy={busy}
       error={error}
@@ -491,7 +502,7 @@ function ShutdownConfirm({
                 params: { burrow, serverId, guestId: guest.id },
                 body: { action: 'shutdown', confirm: true },
               }),
-            `Shutting ${guest.name} down.`,
+            liveT('srv.shuttingNameDown', { name: guest.name }),
             { inline: true },
           );
           if (out.ok || !out.error) onClose();

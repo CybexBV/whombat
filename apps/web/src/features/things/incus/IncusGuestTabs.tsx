@@ -13,7 +13,6 @@ import {
   formatRelativeDay,
   hasSnapshotSchedule,
   isSelfGuest,
-  plural,
   scheduleWords,
 } from '@whombat/client/hosts';
 import { useHostManageRead } from '@whombat/client/hosts/react';
@@ -24,6 +23,7 @@ import { Button } from '../../../components/Button';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { SegmentedControl } from '../../../components/SegmentedControl';
+import { liveT, liveTranslator } from '../../../i18n/live';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import type { EditCtx } from '../guest/EditDialog';
 import { Row } from '../guest/editParts';
@@ -49,8 +49,8 @@ export function IncusScheduleCard({ ctx, guest }: { ctx: EditCtx | null; guest: 
   const on = hasSnapshotSchedule(v);
   return (
     <Card
-      title="Schedule"
-      meta={on ? 'Incus takes them on its own' : undefined}
+      title={liveT('srv.schedule')}
+      meta={on ? liveT('srv.incusTakesThemOnItsOwn') : undefined}
       link={
         self ? undefined : (
           <Button
@@ -60,21 +60,25 @@ export function IncusScheduleCard({ ctx, guest }: { ctx: EditCtx | null; guest: 
             iconStart={<Icon icon={CalendarClock} size={14} />}
             onClick={() => setOpen(true)}
           >
-            {on ? 'Change' : 'Set a schedule'}
+            {on ? liveT('srv.change') : liveT('srv.setASchedule')}
           </Button>
         )
       }
     >
       {on ? (
         <div className={styles.rows}>
-          <Row title={t('incus.takesOne')} value={scheduleWords(v['snapshots.schedule'])} />
+          <Row title={t('incus.takesOne')} value={scheduleWords(v['snapshots.schedule'], currentLocale())} />
           <Row
             title={t('incus.keepsEach')}
-            value={v['snapshots.expiry'] ? expiryWords(v['snapshots.expiry']) : t('incus.untilRemoved')}
+            value={
+              v['snapshots.expiry']
+                ? expiryWords(v['snapshots.expiry'], currentLocale())
+                : t('incus.untilRemoved')
+            }
             muted={!v['snapshots.expiry']}
           />
           <Row
-            title="Names"
+            title={liveT('srv.names')}
             value={v['snapshots.pattern'] || 'snap0, snap1, …'}
             mono={!!v['snapshots.pattern']}
             muted={!v['snapshots.pattern']}
@@ -82,8 +86,10 @@ export function IncusScheduleCard({ ctx, guest }: { ctx: EditCtx | null; guest: 
         </div>
       ) : (
         <p className={styles.cardNote} style={{ marginTop: 0 }}>
-          No snapshots on a schedule: {guest.name} only has the ones someone takes.
-          {v['snapshots.expiry'] ? ` Each is kept ${expiryWords(v['snapshots.expiry'])}.` : ''}
+          {liveT('srv.noScheduledSnapshots', { name: guest.name })}
+          {v['snapshots.expiry']
+            ? liveT('srv.eachIsKeptExpiry', { expiry: expiryWords(v['snapshots.expiry'], currentLocale()) })
+            : ''}
         </p>
       )}
       {open ? <ScheduleDialog ctx={ctx} onClose={() => setOpen(false)} /> : null}
@@ -119,10 +125,12 @@ export function IncusGuestBackups({
   const newest = items[0]?.created;
   return (
     <Card
-      title="Backups"
+      title={liveT('srv.backups')}
       meta={
         newest
-          ? `${plural(items.length, 'backup')}, newest ${formatRelativeDay(Date.parse(newest), Date.now(), timeZone, currentLocale())}`
+          ? liveTranslator().tp('srv.backupsNewest', items.length, {
+              when: formatRelativeDay(Date.parse(newest), Date.now(), timeZone, currentLocale()),
+            })
           : undefined
       }
       link={
@@ -143,7 +151,9 @@ export function IncusGuestBackups({
           onStarted={onStarted}
         />
       ) : (
-        <Empty>{list.isLoading ? 'Looking…' : `No backups of ${guest.name} yet.`}</Empty>
+        <Empty>
+          {list.isLoading ? liveT('srv.looking') : liveT('srv.noBackupsOfNameYet', { name: guest.name })}
+        </Empty>
       )}
       {backingUp ? (
         <IncusBackupDialog
@@ -188,23 +198,23 @@ export function IncusBackupTable({
           <tr>
             {showGuest ? (
               <th scope="col" className={styles.cellMain}>
-                Instance
+                {liveT('srv.instance')}
               </th>
             ) : null}
             <th scope="col" className={showGuest ? styles.dropS : styles.cellMain}>
-              Backup
+              {liveT('srv.backup')}
             </th>
             <th scope="col" className={styles.dropXs}>
-              Made
+              {liveT('srv.made')}
             </th>
             <th scope="col" className={styles.dropL}>
-              Kept
+              {liveT('srv.kept')}
             </th>
             <th scope="col" className={styles.dropXl}>
-              Size
+              {liveT('srv.size')}
             </th>
             <th scope="col">
-              <span className={styles.srOnly}>Actions</span>
+              <span className={styles.srOnly}>{liveT('srv.actions')}</span>
             </th>
           </tr>
         </thead>
@@ -222,7 +232,7 @@ export function IncusBackupTable({
                   <span className={styles.mono}>{b.volume}</span>
                   {b.format ? (
                     <span className={wi.wiSub}>
-                      {b.format === 'optimized' ? 'Optimized for its pool' : 'Portable'}
+                      {b.format === 'optimized' ? liveT('srv.optimizedForItsPool') : liveT('srv.portable')}
                     </span>
                   ) : null}
                 </td>
@@ -231,7 +241,9 @@ export function IncusBackupTable({
                     ? formatRelativeDay(Date.parse(b.created), now, timeZone, currentLocale())
                     : DASH}
                 </td>
-                <td className={cx(styles.muted, styles.dropL)}>{expiryText(backupExpiresAt(b), now)}</td>
+                <td className={cx(styles.muted, styles.dropL)}>
+                  {expiryText(backupExpiresAt(b), now, currentLocale())}
+                </td>
                 <td className={cx(styles.num, styles.dropXl)}>
                   {b.sizeBytes != null ? formatBytesBinary(b.sizeBytes) : DASH}
                 </td>
@@ -252,7 +264,7 @@ export function IncusBackupTable({
                         style={{ marginLeft: 0 }}
                         onClick={() => setOpen({ b, action: 'delete' })}
                       >
-                        Delete… <span className={styles.srOnly}>{b.volume}</span>
+                        {liveT('srv.delete')} <span className={styles.srOnly}>{b.volume}</span>
                       </button>
                     </span>
                   ) : null}
@@ -290,9 +302,24 @@ export function IncusBackupTable({
 /* Log ---------------------------------------------------------------------------------------------------- */
 
 const LINES = [
-  { value: '100', label: '100 lines' },
-  { value: String(HOST_LOG_LINES_DEFAULT), label: '500 lines' },
-  { value: '2000', label: '2,000 lines' },
+  {
+    value: '100',
+    get label() {
+      return liveT('srv.100Lines');
+    },
+  },
+  {
+    value: String(HOST_LOG_LINES_DEFAULT),
+    get label() {
+      return liveT('srv.500Lines');
+    },
+  },
+  {
+    value: '2000',
+    get label() {
+      return liveT('srv.2000Lines');
+    },
+  },
 ];
 
 export function IncusLogTab({
@@ -319,8 +346,10 @@ export function IncusLogTab({
   }, [data]);
   return (
     <Card
-      title="Log"
-      meta={data ? `${data.file} · the last ${plural(data.lines.length, 'line')}` : undefined}
+      title={liveT('srv.log2')}
+      meta={
+        data ? liveTranslator().tp('srv.logLastLines', data.lines.length, { file: data.file }) : undefined
+      }
       link={
         <span className={wi.wiToolbar}>
           <SegmentedControl
@@ -338,7 +367,7 @@ export function IncusLogTab({
             disabled={q.isFetching}
             aria-busy={q.isFetching || undefined}
           >
-            Refresh
+            {liveT('srv.refresh')}
           </Button>
         </span>
       }
@@ -354,12 +383,12 @@ export function IncusLogTab({
             aria-live="off"
             // biome-ignore lint/a11y/noNoninteractiveTabindex: the log scrolls; keyboard users need to reach it
             tabIndex={0}
-            aria-label={`${guest.name}’s log`}
+            aria-label={liveT('srv.nameSLog', { name: guest.name })}
           >
             {data.lines.join('\n')}
           </pre>
         ) : (
-          <Empty>The log is empty: Incus starts a new one each time {guest.name} starts.</Empty>
+          <Empty>{liveT('srv.logEmptyEachStart', { name: guest.name })}</Empty>
         )
       ) : (
         <Empty>{t('incus.readingLog')}</Empty>

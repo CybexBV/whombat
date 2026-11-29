@@ -22,7 +22,8 @@ import {
   sshKeysError,
 } from '@whombat/client/hosts';
 import { useState } from 'react';
-import { useWebI18n } from '../../../i18n/provider';
+import { liveT } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { Field, TextField } from '../manage/fields';
 import { Card } from '../parts';
 import styles from '../Things.module.css';
@@ -52,7 +53,7 @@ export function CloudInitTab({ ctx }: { ctx: EditCtx }) {
   const p = { ctx, onClose: close };
   return (
     <>
-      <Card title="Cloud-Init" meta={t('guest.cloudInitMeta')}>
+      <Card title={liveT('srv.cloudInit')} meta={t('guest.cloudInitMeta')}>
         <div className={styles.rows}>
           <Row
             title={t('guest.user')}
@@ -127,10 +128,10 @@ export function CloudInitTab({ ctx }: { ctx: EditCtx }) {
               <Row
                 key={k}
                 title={t('guest.addressesOf', { device: n })}
-                value={ipConfigWords(v[k])}
+                value={ipConfigWords(v[k], currentLocale())}
                 mono={!!v[k] && parseIpConfig(v[k]).v4 === 'static'}
                 muted={!v[k]}
-                next={next(k, ipConfigWords)}
+                next={next(k, (x) => ipConfigWords(x, currentLocale()))}
                 locked={lock(k)}
                 action={
                   <EditBtn label={t('guest.addressesOfLower', { device: n })} onClick={() => setOpen(k)} />
@@ -224,7 +225,7 @@ function SshKeysDialog({ ctx, onClose }: { ctx: EditCtx; onClose: () => void }) 
   const initial = decodeSshKeys(currentValue(ctx.config, 'sshkeys'));
   const [text, setText] = useState(initial);
   const lines = sshKeyLines(text);
-  const error = sshKeysError(text);
+  const error = sshKeysError(text, currentLocale());
   const same = text.trim() === initial.trim();
   return (
     <EditDialog
@@ -271,7 +272,7 @@ function IpDialog({ ctx, k, onClose }: { ctx: EditCtx; k: string; onClose: () =>
   const prev = currentValue(ctx.config, k) ?? '';
   const [initial] = useState(() => parseIpConfig(prev));
   const [c, setC] = useState<IpConfig>(initial);
-  const e = ipErrors(c);
+  const e = ipErrors(c, currentLocale());
   const changed = JSON.stringify(c) !== JSON.stringify(initial);
   const value = formatIpConfig(c, prev);
   return (

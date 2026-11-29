@@ -123,7 +123,7 @@ function FindMyRead({
             spots are, in one foot under the map. */}
         {tab.state ? (
           <div className={`${styles.cardNote} ${fm.foot}`}>
-            <p data-findmy-background="">{findMyBackgroundLine(tab.state.background)}</p>
+            <p data-findmy-background="">{findMyBackgroundLine(tab.state.background, currentLocale())}</p>
             {view.anyLocated ? <p>{FIND_MY_WORDS.note}</p> : null}
           </div>
         ) : null}
@@ -320,7 +320,7 @@ function ExactDialog({
   onClose: () => void;
 }) {
   const now = useNow(5_000);
-  const view = findMyExactView(state, person.id, server, now);
+  const view = findMyExactView(state, person.id, server, now, currentLocale());
   const picture = useFindMyPicture({ burrow, serverId, state, person: person.id });
   const shot = view.kind === 'ready' ? picture.data : undefined;
   const busy = view.kind === 'taking' || (view.kind === 'ready' && !shot && !picture.error);

@@ -10,6 +10,7 @@ import { type HostSeriesRange, thingPanelSpan } from '@whombat/core';
 import { X } from 'lucide-react';
 import { type CSSProperties, Fragment, useMemo } from 'react';
 import { Icon } from '../../../components/Icon';
+import { liveT } from '../../../i18n/live';
 import { ChartFoot, ChartLegend, ChartPlot } from './ChartCard';
 import { type ChartPanel, chartModel } from './chartModel';
 import styles from './Dashboard.module.css';
@@ -99,7 +100,13 @@ export function OpenCharts({
         })}
         <div className={styles.ocTools} style={at(one ? '2' : '1 / -1', 1, 1)}>
           <RangeSeg ranges={ranges} value={range} onChange={onRange} />
-          <button type="button" className={styles.ocClose} aria-label="Close" title="Close" onClick={onClose}>
+          <button
+            type="button"
+            className={styles.ocClose}
+            aria-label={liveT('srv.close')}
+            title={liveT('srv.close')}
+            onClick={onClose}
+          >
             <Icon icon={X} size={15} />
           </button>
         </div>

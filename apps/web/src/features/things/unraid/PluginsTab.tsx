@@ -7,7 +7,6 @@
 import {
   pluginRows,
   pluginUpdates,
-  plural,
   unraidDetail,
   unraidPageUrl,
   unraidVersionView,
@@ -17,7 +16,8 @@ import { useState } from 'react';
 import { Button, ButtonLink } from '../../../components/Button';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
-import { useWebI18n } from '../../../i18n/provider';
+import { liveT, liveTranslator } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { Badge, Card, Empty, StateCell } from '../parts';
 import styles from '../Things.module.css';
 import { AccessNote, type UnraidTabProps } from './ArrayTab';
@@ -31,14 +31,14 @@ export function PluginsTab({ burrow, serverId, detail }: UnraidTabProps) {
   const access = useUnraidAccess(burrow, detail);
   const { run, busy } = useUnraidChange(burrow, serverId);
   const [dialog, setDialog] = useState<UnraidDialog | null>(null);
-  if (!u) return <Empty>No word from {serverId} about its plugins yet.</Empty>;
-  const version = unraidVersionView(u);
+  if (!u) return <Empty>{liveT('srv.noWordAboutPlugins', { server: serverId })}</Empty>;
+  const version = unraidVersionView(u, currentLocale());
   const updateUrl = unraidPageUrl(detail, 'Tools/Update');
   const rows = pluginRows(u);
   const updates = pluginUpdates(u);
   return (
     <>
-      <Card title="Unraid">
+      <Card title={liveT('srv.unraid')}>
         <div className={styles.rows}>
           <div className={styles.row}>
             <div className={styles.rowMain}>
@@ -46,7 +46,7 @@ export function PluginsTab({ burrow, serverId, detail }: UnraidTabProps) {
               <small>
                 <StateCell
                   tone={version.update ? 'warn' : 'ok'}
-                  text={version.update ?? 'Up to date. Whombat tells you when a newer one is out.'}
+                  text={version.update ?? liveT('srv.upToDateWhombatTellsYou')}
                 />
               </small>
             </div>
@@ -66,14 +66,12 @@ export function PluginsTab({ burrow, serverId, detail }: UnraidTabProps) {
           </div>
         </div>
         {version.update ? (
-          <p className={styles.cardNote}>
-            Updating Unraid restarts {serverId}, so it’s done in Unraid’s own page, not from Whombat.
-          </p>
+          <p className={styles.cardNote}>{liveT('srv.updatingUnraidRestartsServer', { server: serverId })}</p>
         ) : null}
       </Card>
       <Card
-        title="Plugins"
-        meta={`${plural(rows.length, 'plugin')} · ${updates.length ? plural(updates.length, 'update') : 'all up to date'}`}
+        title={liveT('srv.plugins')}
+        meta={`${liveTranslator().tp('srv.countPlugins', rows.length)} · ${updates.length ? liveTranslator().tp('srv.countUpdates', updates.length) : liveT('srv.allUpToDate')}`}
         link={
           access.can ? (
             <span className={wu.wuHeadActs}>
@@ -99,16 +97,16 @@ export function PluginsTab({ burrow, serverId, detail }: UnraidTabProps) {
             <thead>
               <tr>
                 <th scope="col" className={styles.cellMain}>
-                  Plugin
+                  {liveT('srv.plugin')}
                 </th>
                 <th scope="col" className={styles.dropM}>
-                  Version
+                  {liveT('srv.version')}
                 </th>
                 <th scope="col" className={styles.dropS}>
-                  Update
+                  {liveT('srv.update')}
                 </th>
                 <th scope="col">
-                  <span className={styles.srOnly}>Actions</span>
+                  <span className={styles.srOnly}>{liveT('srv.actions')}</span>
                 </th>
               </tr>
             </thead>
@@ -119,7 +117,9 @@ export function PluginsTab({ burrow, serverId, detail }: UnraidTabProps) {
                     <span className={styles.mono} title={p.name}>
                       {p.name}
                     </span>
-                    {p.author ? <div className={wu.wuSub}>by {p.author}</div> : null}
+                    {p.author ? (
+                      <div className={wu.wuSub}>{liveT('srv.byAuthor', { author: p.author })}</div>
+                    ) : null}
                   </td>
                   <td className={cx(styles.num, styles.dropM)}>{p.version}</td>
                   <td className={styles.dropS}>
@@ -137,9 +137,9 @@ export function PluginsTab({ burrow, serverId, detail }: UnraidTabProps) {
                           href={p.supportUrl}
                           target="_blank"
                           rel="noreferrer"
-                          aria-label={`Support for ${p.name}`}
+                          aria-label={liveT('srv.supportForName', { name: p.name })}
                         >
-                          Support
+                          {liveT('srv.support')}
                           <Icon icon={ExternalLink} size={12} />
                         </a>
                       ) : null}
@@ -148,9 +148,9 @@ export function PluginsTab({ burrow, serverId, detail }: UnraidTabProps) {
                           size="sm"
                           disabled={busy}
                           onClick={() => setDialog({ kind: 'plugins', file: p.file })}
-                          aria-label={`Update ${p.name}`}
+                          aria-label={liveT('srv.updateName', { name: p.name })}
                         >
-                          Update
+                          {liveT('srv.update')}
                         </Button>
                       ) : null}
                     </span>

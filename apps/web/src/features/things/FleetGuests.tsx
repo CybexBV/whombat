@@ -28,6 +28,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { GUEST_STATE_WORDS } from '../../i18n/clientWords';
+import { liveT } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import { GuestName } from './GuestName';
 import wc from './HostFleet.module.css';
@@ -39,10 +40,34 @@ import styles from './Things.module.css';
 import { hasConsole } from './tabs/GuestsTab';
 
 const STATES = [
-  { value: '', label: 'All', count: 'all' },
-  { value: 'running', label: 'Running', count: 'running' },
-  { value: 'stopped', label: 'Stopped', count: 'stopped' },
-  { value: 'unhealthy', label: 'Unhealthy', count: 'unhealthy' },
+  {
+    value: '',
+    get label() {
+      return liveT('srv.all');
+    },
+    count: 'all',
+  },
+  {
+    value: 'running',
+    get label() {
+      return liveT('srv.running');
+    },
+    count: 'running',
+  },
+  {
+    value: 'stopped',
+    get label() {
+      return liveT('srv.stopped');
+    },
+    count: 'stopped',
+  },
+  {
+    value: 'unhealthy',
+    get label() {
+      return liveT('srv.unhealthy');
+    },
+    count: 'unhealthy',
+  },
 ] as const;
 
 const KEYS = ['q', 'state', 'server', 'tag', 'sort'] as const;
@@ -168,14 +193,14 @@ export function FleetGuests({ burrow, servers }: { burrow: string; servers: read
           }))}
           value={(STATES.find((s) => s.value === f.state)?.value ?? '') as string}
           onChange={(v) => set({ state: v })}
-          label="State"
+          label={liveT('srv.state')}
           variant="soft"
           className={styles.segWrap}
         />
         <label className={wc.wcSelect}>
-          Server
+          {liveT('srv.server')}
           <select value={f.server ?? ''} onChange={(e) => set({ server: e.target.value })}>
-            <option value="">All</option>
+            <option value="">{liveT('srv.all')}</option>
             {servers.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
@@ -185,9 +210,9 @@ export function FleetGuests({ burrow, servers }: { burrow: string; servers: read
         </label>
         {tags.length || f.tag ? (
           <label className={wc.wcSelect}>
-            Tag
+            {liveT('srv.tag')}
             <select value={tagValue} onChange={(e) => set({ tag: e.target.value })}>
-              <option value="">All</option>
+              <option value="">{liveT('srv.all')}</option>
               {tags.map((t) => (
                 <option key={t.tag} value={t.tag}>
                   {t.tag} ({t.count})
@@ -208,7 +233,9 @@ export function FleetGuests({ burrow, servers }: { burrow: string; servers: read
           <Skeleton height={200} />
         </div>
       ) : !guests.length ? (
-        <Empty>{filtered || page.length ? 'Nothing matches these filters.' : 'Nothing reported yet.'}</Empty>
+        <Empty>
+          {filtered || page.length ? liveT('srv.nothingMatchesFilters') : liveT('srv.nothingReportedYet')}
+        </Empty>
       ) : (
         <>
           <table className={styles.table}>
@@ -229,16 +256,16 @@ export function FleetGuests({ burrow, servers }: { burrow: string; servers: read
                     />
                   </th>
                 ) : null}
-                {head('name', 'Name', styles.cellMain)}
-                {head('server', 'Server', styles.dropS)}
-                {head('state', 'State')}
+                {head('name', liveT('srv.name'), styles.cellMain)}
+                {head('server', liveT('srv.server'), styles.dropS)}
+                {head('state', liveT('srv.state'))}
                 {head('cpu', 'CPU')}
-                {head('memory', 'Memory', styles.dropM)}
+                {head('memory', liveT('srv.memory'), styles.dropM)}
                 <th scope="col" className={styles.dropXl}>
-                  Up
+                  {liveT('srv.up')}
                 </th>
                 <th scope="col">
-                  <span className={styles.srOnly}>Actions</span>
+                  <span className={styles.srOnly}>{liveT('srv.actions')}</span>
                 </th>
               </tr>
             </thead>
@@ -254,7 +281,7 @@ export function FleetGuests({ burrow, servers }: { burrow: string; servers: read
                         {canPower(g) && !isSelfGuest(g) ? (
                           <input
                             type="checkbox"
-                            aria-label={`Select ${g.name} on ${g.serverId}`}
+                            aria-label={liveT('srv.selectNameOnServer', { name: g.name, server: g.serverId })}
                             checked={picked.has(keyOf(g))}
                             onChange={(e) =>
                               setPicked((s) => {
@@ -289,7 +316,7 @@ export function FleetGuests({ burrow, servers }: { burrow: string; servers: read
                       <AppLink
                         href={serverHref(g.serverId)}
                         className={cx(wc.wcHost, off && wc.wcOffline)}
-                        title={off ? 'Offline: from its last report' : undefined}
+                        title={off ? liveT('srv.offlineLastReport') : undefined}
                       >
                         {byId.get(g.serverId)?.name ?? g.serverId}
                       </AppLink>
@@ -306,8 +333,8 @@ export function FleetGuests({ burrow, servers }: { burrow: string; servers: read
                           <button
                             type="button"
                             className={cx(styles.iconBtn, styles.dropXxs)}
-                            aria-label={`Open the console of ${g.name} on ${g.serverId}`}
-                            title="Console"
+                            aria-label={liveT('srv.openConsoleOfOn', { name: g.name, server: g.serverId })}
+                            title={liveT('srv.console')}
                             onClick={() => go(g, { console: g.id })}
                           >
                             <Icon icon={SquareTerminal} size={15} />
@@ -353,7 +380,7 @@ export function FleetGuests({ burrow, servers }: { burrow: string; servers: read
                     className={styles.cardLink}
                     onClick={() => setCursors((c) => [...c, d.nextCursor as string])}
                   >
-                    Next ›
+                    {liveT('srv.nextPage')}
                   </button>
                 ) : null}
               </span>

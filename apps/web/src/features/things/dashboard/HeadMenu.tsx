@@ -7,6 +7,7 @@ import { Ellipsis } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
+import { liveT } from '../../../i18n/live';
 import styles from '../Things.module.css';
 
 export interface HeadMenuItem {
@@ -42,7 +43,7 @@ export function HeadMenu({ name, items }: { name: string; items: readonly HeadMe
       <button
         type="button"
         className={cx(styles.iconBtn, styles.headMore)}
-        aria-label={`More for ${name}`}
+        aria-label={liveT('srv.moreForName', { name })}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
@@ -50,7 +51,7 @@ export function HeadMenu({ name, items }: { name: string; items: readonly HeadMe
         <Icon icon={Ellipsis} size={16} />
       </button>
       {open ? (
-        <div className={styles.menu} role="menu" aria-label={`More for ${name}`}>
+        <div className={styles.menu} role="menu" aria-label={liveT('srv.moreForName', { name })}>
           {items.map((it) => (
             <button
               key={it.key}

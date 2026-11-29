@@ -13,6 +13,7 @@ import { Input } from '../../../components/Input';
 import { Modal, ModalTitle } from '../../../components/Modal';
 import { useToast } from '../../../components/Toast';
 import { LIMIT_WORDS } from '../../../i18n/clientWords';
+import { liveT } from '../../../i18n/live';
 import { Field } from '../../connectors/CatalogParts';
 import things from '../Things.module.css';
 import styles from './Hold.module.css';
@@ -28,7 +29,7 @@ export function useServerLimits(burrow: string, thing: string): WatchLimitAction
     assistantName: agent?.name ?? null,
     note: (message, o) => {
       if (!message) return;
-      if (o?.undo) toast.show(message, { action: { label: 'Undo', onAction: o.undo } });
+      if (o?.undo) toast.show(message, { action: { label: liveT('srv.undo'), onAction: o.undo } });
       else toast.show(message, o?.failed ? { duration: FAILED_TOAST_MS } : undefined);
     },
   });
@@ -136,7 +137,7 @@ export function ChangeLimitDialog({
             </Button>
           ) : null}
           <Button variant="secondary" onClick={onClose} disabled={actions.busy}>
-            Cancel
+            {liveT('srv.cancel')}
           </Button>
           <Button
             type="submit"

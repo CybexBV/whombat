@@ -25,6 +25,7 @@ import { useId } from 'react';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { Toggle } from '../../../components/Toggle';
+import { liveT } from '../../../i18n/live';
 import { Card } from '../parts';
 import things from '../Things.module.css';
 import { CONTROL_ICONS } from '../thingIcons';
@@ -247,7 +248,7 @@ function ControlStepper({
       <button
         type="button"
         className={styles.stepBtn}
-        aria-label={`Lower ${control.label}`}
+        aria-label={liveT('srv.lowerLabel', { label: control.label })}
         aria-disabled={off || !stepperCan(stepper, draft.shown, -1) || undefined}
         aria-describedby={described}
         title={view.reason ?? undefined}
@@ -261,7 +262,7 @@ function ControlStepper({
       <button
         type="button"
         className={styles.stepBtn}
-        aria-label={`Raise ${control.label}`}
+        aria-label={liveT('srv.raiseLabel', { label: control.label })}
         aria-disabled={off || !stepperCan(stepper, draft.shown, 1) || undefined}
         aria-describedby={described}
         title={view.reason ?? undefined}

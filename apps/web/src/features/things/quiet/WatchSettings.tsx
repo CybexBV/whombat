@@ -15,6 +15,7 @@ import { LoadErrorNote } from '../../../app/runtime';
 import { SkeletonRows } from '../../../components/ListState';
 import { Toggle } from '../../../components/Toggle';
 import { LIMIT_WORDS, QUIET_TOASTS } from '../../../i18n/clientWords';
+import { liveT } from '../../../i18n/live';
 import { useLocaleWords } from '../../../i18n/words';
 import { useBurrowContext, useNow } from '../../messaging/useRoom';
 import { Card } from '../parts';
@@ -35,7 +36,7 @@ export function WatchSettings({ burrow, thing }: { burrow: string; thing: string
     body = (
       <LoadErrorNote
         error={q.error}
-        message="This list couldn’t load. Try again."
+        message={liveT('srv.thisListCouldntLoadTryAgain')}
         onRetry={() => void q.refetch()}
       />
     );
@@ -114,7 +115,7 @@ function WatchRow({
                     aria-label={`${LIMIT_WORDS.menu}: ${i.subject.name}`}
                     onClick={() => onLimit(check, i.subject)}
                   >
-                    Change
+                    {liveT('srv.change')}
                   </button>
                 ) : null}
               </span>

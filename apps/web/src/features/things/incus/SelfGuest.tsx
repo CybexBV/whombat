@@ -8,6 +8,7 @@ import type { HostGuest } from '@whombat/core/domain';
 import { House } from 'lucide-react';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
+import { liveT } from '../../../i18n/live';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import wi from './Incus.module.css';
 
@@ -28,8 +29,7 @@ export function SelfLine({ detail }: { detail?: string }) {
     <p className={wi.wiSelfLine} style={{ margin: 0 }}>
       <Icon icon={House} size={16} />
       <span>
-        <b>{selfGuestLine(currentLocale())}</b>{' '}
-        {detail ?? 'Stopping it or changing its settings is left out here.'}
+        <b>{selfGuestLine(currentLocale())}</b> {detail ?? liveT('srv.stoppingItOrChangingItsSettings')}
       </span>
     </p>
   );

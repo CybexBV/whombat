@@ -27,7 +27,8 @@ import { useState } from 'react';
 import { TimeChart } from '../../../components/charts';
 import { cx } from '../../../components/cx';
 import { SegmentedControl } from '../../../components/SegmentedControl';
-import { useWebI18n } from '../../../i18n/provider';
+import { liveT } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { useLocaleWords } from '../../../i18n/words';
 import { Card, Empty, StateCell } from '../parts';
 import { useServerEndQuiet } from '../quiet/KeepQuiet';
@@ -72,10 +73,14 @@ export function SensorsTab({ burrow, serverId, detail, timeZone }: TabProps) {
     <>
       <WatchNotices burrow={burrow} rows={hints} quiet={sq.actions} onEnd={end.onEnd} ending={end.ending} />
       <Card
-        title="Temperatures"
+        title={liveT('srv.temperatures')}
         meta={
           sensors.length && hottest
-            ? `${HOST_RANGE_WORDS[range]} · dashed line: ${hottest.label} warm from ${warmFrom(hottest.limitC)} °C`
+            ? liveT('srv.rangeDashedLineLabelWarmFrom', {
+                range: HOST_RANGE_WORDS[range],
+                label: hottest.label,
+                warmFrom: warmFrom(hottest.limitC),
+              })
             : HOST_RANGE_WORDS[range]
         }
         link={
@@ -83,11 +88,11 @@ export function SensorsTab({ burrow, serverId, detail, timeZone }: TabProps) {
             <SegmentedControl
               options={RANGES.map((r) => ({
                 value: r,
-                label: r === '6h' ? '6 h' : r === '24h' ? '24 h' : '7 days',
+                label: r === '6h' ? '6 h' : r === '24h' ? '24 h' : liveT('srv.7Days'),
               }))}
               value={range}
               onChange={setRange}
-              label="Range"
+              label={liveT('srv.range')}
               size="sm"
               variant="soft"
             />
@@ -100,7 +105,7 @@ export function SensorsTab({ burrow, serverId, detail, timeZone }: TabProps) {
           <div className={styles.chart}>
             {data ? (
               <TimeChart
-                label={`Temperatures, ${HOST_RANGE_WORDS[range].toLowerCase()}`}
+                label={liveT('srv.temperaturesWhat', { what: HOST_RANGE_WORDS[range].toLowerCase() })}
                 height={190}
                 series={sensors.map((s, i) => ({
                   key: `temp_${s.id}_c`,
@@ -126,22 +131,22 @@ export function SensorsTab({ burrow, serverId, detail, timeZone }: TabProps) {
         )}
       </Card>
       {detail.sensors.length ? (
-        <Card title="Sensors" meta={`${detail.sensors.length} reporting`}>
+        <Card title={liveT('srv.sensors')} meta={liveT('srv.nReporting', { n: detail.sensors.length })}>
           <table className={styles.table}>
             <thead>
               <tr>
                 <th scope="col" className={styles.cellMain}>
-                  Sensor
+                  {liveT('srv.sensor')}
                 </th>
-                <th scope="col">Now</th>
+                <th scope="col">{liveT('srv.now')}</th>
                 <th scope="col" className={styles.dropS}>
-                  Peak
+                  {liveT('srv.peak')}
                 </th>
                 <th scope="col" className={styles.dropM}>
-                  Limit
+                  {liveT('srv.limit')}
                 </th>
                 <th scope="col" className={styles.dropL}>
-                  Source
+                  {liveT('srv.source')}
                 </th>
               </tr>
             </thead>
@@ -174,13 +179,13 @@ export function SensorsTab({ burrow, serverId, detail, timeZone }: TabProps) {
         </Card>
       ) : null}
       {fans.length ? (
-        <Card title="Fans">
+        <Card title={liveT('srv.fans')}>
           <table className={styles.table}>
             <tbody>
               {fans.map((f) => (
                 <tr key={`${f.source}${f.label}`}>
                   <td className={styles.cellMain}>{f.label}</td>
-                  <td className={styles.num}>{formatNum(f.rpm)} rpm</td>
+                  <td className={styles.num}>{formatNum(f.rpm, currentLocale())} rpm</td>
                   <td className={cx(styles.kind, styles.dropS)}>{f.source}</td>
                 </tr>
               ))}
@@ -189,16 +194,16 @@ export function SensorsTab({ burrow, serverId, detail, timeZone }: TabProps) {
         </Card>
       ) : null}
       {gpus.length ? (
-        <Card title="Graphics">
+        <Card title={liveT('srv.graphics')}>
           <table className={styles.table}>
             <tbody>
               {gpus.map((g) => (
                 <tr key={g.index}>
                   <td className={styles.cellMain}>{g.name}</td>
-                  <td className={styles.num}>{formatPct(g.utilPct)} busy</td>
+                  <td className={styles.num}>{liveT('srv.pctBusy', { pct: formatPct(g.utilPct) })}</td>
                   <td className={cx(styles.num, styles.dropXs)}>{formatTemp(g.tempC)}</td>
                   <td className={cx(styles.num, styles.dropS)}>
-                    {g.powerW != null ? `${formatNum(g.powerW)} W` : DASH}
+                    {g.powerW != null ? `${formatNum(g.powerW, currentLocale())} W` : DASH}
                   </td>
                 </tr>
               ))}
@@ -214,8 +219,10 @@ export function SensorsTab({ burrow, serverId, detail, timeZone }: TabProps) {
                 <tr key={u.name}>
                   <td className={styles.cellMain}>{u.model ?? u.name}</td>
                   <td className={styles.dropXs}>{u.status}</td>
-                  <td className={styles.num}>{formatPct(u.chargePct)} charged</td>
-                  <td className={cx(styles.num, styles.dropS)}>{formatPct(u.loadPct)} load</td>
+                  <td className={styles.num}>{liveT('srv.pctCharged', { pct: formatPct(u.chargePct) })}</td>
+                  <td className={cx(styles.num, styles.dropS)}>
+                    {formatPct(u.loadPct)} {liveT('srv.load')}
+                  </td>
                 </tr>
               ))}
             </tbody>

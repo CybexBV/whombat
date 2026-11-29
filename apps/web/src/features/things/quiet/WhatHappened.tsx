@@ -15,6 +15,7 @@ import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { SkeletonRows } from '../../../components/ListState';
 import { HISTORY_WORDS } from '../../../i18n/clientWords';
+import { liveT } from '../../../i18n/live';
 import { useBurrowContext, useNow } from '../../messaging/useRoom';
 import dash from '../dashboard/Dashboard.module.css';
 import { Card } from '../parts';
@@ -51,7 +52,7 @@ export function WhatHappened({ burrow, thing }: { burrow: string; thing: string 
             setOpen(false);
           }}
         >
-          {days === 30 ? 'Show 90 days' : 'Show 30 days'}
+          {days === 30 ? liveT('srv.show90Days') : liveT('srv.show30Days')}
         </button>
       }
     >
@@ -74,7 +75,7 @@ export function WhatHappened({ burrow, thing }: { burrow: string; thing: string 
               aria-expanded={open}
               onClick={() => setOpen((o) => !o)}
             >
-              {open ? HISTORY_WORDS.fewer : `Show ${more} more`}
+              {open ? HISTORY_WORDS.fewer : liveT('srv.showMoreMore', { more })}
             </button>
           ) : null}
           {/* A server's own alerts fold under its incidents, under their own small heading once open (so “Show N more”
@@ -125,7 +126,7 @@ function Row({ row, alert = false }: { row: HistoryRow; alert?: boolean }) {
       </span>
       <div className={dash.watchText}>
         <b>
-          {row.open ? <span className={things.srOnly}>Still going: </span> : null}
+          {row.open ? <span className={things.srOnly}>{liveT('srv.stillGoing')} </span> : null}
           {row.words}
         </b>
         <small>{[row.when, row.cause].filter(Boolean).join(' · ')}</small>

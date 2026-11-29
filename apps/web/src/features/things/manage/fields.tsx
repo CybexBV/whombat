@@ -13,6 +13,7 @@ import {
 import { Button } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
 import { Modal, ModalDescription, ModalTitle } from '../../../components/Modal';
+import { liveT } from '../../../i18n/live';
 import wc from '../HostFleet.module.css';
 import styles from '../Things.module.css';
 
@@ -153,7 +154,13 @@ export function Section({ title, children }: { title: string; children: ReactNod
 }
 
 /** What most people leave as it is, folded away until opened. */
-export function Advanced({ children, label = 'Advanced' }: { children: ReactNode; label?: string }) {
+export function Advanced({
+  children,
+  label = liveT('srv.advanced'),
+}: {
+  children: ReactNode;
+  label?: string;
+}) {
   return (
     <details className={wc.wcAdvanced}>
       <summary>
@@ -250,7 +257,7 @@ export function FormDialog({
       <div className={styles.dialogActions}>
         {extra}
         <Button onClick={onClose} disabled={busy}>
-          Cancel
+          {liveT('srv.cancel')}
         </Button>
         <Button
           type="submit"

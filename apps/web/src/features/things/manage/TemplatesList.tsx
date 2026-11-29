@@ -8,6 +8,7 @@ import { ChevronRight } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
+import { liveT } from '../../../i18n/live';
 import wc from '../HostFleet.module.css';
 import { CloneDialog, DeleteDialog } from './GuestDialogs';
 
@@ -30,21 +31,26 @@ export function TemplatesList({
     <details className={wc.wcTemplates}>
       <summary>
         <Icon icon={ChevronRight} size={15} />
-        Templates ({list.length})
+        {liveT('srv.templates2')}
+        {list.length})
       </summary>
-      <ul className={wc.wcTplList} aria-label="Templates">
+      <ul className={wc.wcTplList} aria-label={liveT('srv.templates')}>
         {list.map((t) => {
           const g = templateGuest(t);
           return (
             <li key={t.id} className={wc.wcTplRow}>
               <span>{g.vmid}</span>
               <span>
-                {t.name} <span className={wc.wcKind}>{t.kind === 'vm' ? 'VM' : 'CT'} template</span>
+                {t.name}{' '}
+                <span className={wc.wcKind}>
+                  {t.kind === 'vm' ? 'VM' : 'CT'} {liveT('srv.template2')}
+                </span>
               </span>
               {canChange ? (
                 <>
                   <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: 'clone', tpl: t })}>
-                    Clone…<span className={wc.wcSrOnly}> {t.name}</span>
+                    {liveT('srv.clone2')}
+                    <span className={wc.wcSrOnly}> {t.name}</span>
                   </Button>
                   <Button
                     size="sm"
@@ -52,7 +58,8 @@ export function TemplatesList({
                     style={{ color: 'var(--bad)' }}
                     onClick={() => setDialog({ kind: 'delete', tpl: t })}
                   >
-                    Delete…<span className={wc.wcSrOnly}> {t.name}</span>
+                    {liveT('srv.delete')}
+                    <span className={wc.wcSrOnly}> {t.name}</span>
                   </Button>
                 </>
               ) : null}

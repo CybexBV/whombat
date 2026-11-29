@@ -46,7 +46,8 @@ import { Plus } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { type ContextMenuItem, useRowMenu } from '../../../app/shell/ContextMenu';
 import { Icon } from '../../../components/Icon';
-import { useWebI18n } from '../../../i18n/provider';
+import { liveT, liveTranslator } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { Card } from '../parts';
 import styles from '../Things.module.css';
 import type { EditCtx } from './EditDialog';
@@ -123,9 +124,9 @@ function procWords(v: Record<string, string>): string {
   const sockets = Number(v.sockets ?? 1);
   const cores = Number(v.cores ?? 1);
   return [
-    `${sockets > 1 ? `${sockets} sockets × ` : ''}${cores} ${cores === 1 ? 'core' : 'cores'}`,
+    `${sockets > 1 ? liveTranslator().tp('srv.socketsTimes', sockets) : ''}${liveTranslator().tp('srv.countCores', cores)}`,
     cpuType(v.cpu) || 'kvm64',
-    v.vcpus ? `${v.vcpus} vCPUs` : '',
+    v.vcpus ? liveTranslator().tp('srv.countVcpu', Number(v.vcpus)) : '',
     v.cpulimit ? `limit ${v.cpulimit}` : '',
     v.cpuunits ? `weight ${v.cpuunits}` : '',
     v.numa === '1' ? 'NUMA' : '',
@@ -159,14 +160,10 @@ export function HardwareTab({ ctx }: { ctx: EditCtx; guest: HostGuestDetail }) {
           <SelectKeyDialog
             {...p}
             k="bios"
-            title={`Firmware of ${name}`}
+            title={liveT('srv.firmwareOfName', { name })}
             label="BIOS"
             options={BIOS_TYPES}
-            hint={(x) =>
-              x === 'ovmf' && !cfg.values.efidisk0
-                ? 'Add an EFI disk too, or its UEFI settings are lost at every start.'
-                : undefined
-            }
+            hint={(x) => (x === 'ovmf' && !cfg.values.efidisk0 ? liveT('srv.addAnEFIDiskTooOr') : undefined)}
           />
         );
         break;
@@ -175,7 +172,7 @@ export function HardwareTab({ ctx }: { ctx: EditCtx; guest: HostGuestDetail }) {
           <SelectKeyDialog
             {...p}
             k="vga"
-            title={`Display of ${name}`}
+            title={liveT('srv.displayOfName', { name })}
             label={t('hardware.graphicsCard')}
             options={VGA_TYPES}
             read={typeOf}
@@ -188,12 +185,12 @@ export function HardwareTab({ ctx }: { ctx: EditCtx; guest: HostGuestDetail }) {
           <SelectKeyDialog
             {...p}
             k="machine"
-            title={`Machine type of ${name}`}
-            label="Machine"
+            title={liveT('srv.machineTypeOfName', { name })}
+            label={liveT('srv.machine')}
             options={MACHINE_TYPES}
             read={machineType}
             write={(x, cur) => withMachineType(cur, x)}
-            hint={() => 'Changing it can rename devices inside the guest.'}
+            hint={() => liveT('srv.changingItCanRenameDevicesInside')}
           />
         );
         break;
@@ -202,10 +199,10 @@ export function HardwareTab({ ctx }: { ctx: EditCtx; guest: HostGuestDetail }) {
           <SelectKeyDialog
             {...p}
             k="scsihw"
-            title={`SCSI controller of ${name}`}
+            title={liveT('srv.scsiControllerOfName', { name })}
             label={t('hardware.scsiController')}
             options={SCSI_CONTROLLERS}
-            hint={(x) => (x === 'virtio-scsi-single' ? 'Lets each disk have its own IO thread.' : undefined)}
+            hint={(x) => (x === 'virtio-scsi-single' ? liveT('srv.letsEachDiskHaveItsOwn') : undefined)}
           />
         );
         break;
@@ -262,7 +259,7 @@ export function HardwareTab({ ctx }: { ctx: EditCtx; guest: HostGuestDetail }) {
           <RemoveDialog
             {...p}
             k={open.key}
-            title={`Detach ${open.key} from ${name}?`}
+            title={liveT('srv.detachKeyFromName', { key: open.key, name })}
             description={detachWords(cfg.kind, open.key, bootOrder(cfg.values.boot)[0] === open.key)}
           />
         );
@@ -272,7 +269,7 @@ export function HardwareTab({ ctx }: { ctx: EditCtx; guest: HostGuestDetail }) {
           <RemoveDialog
             {...p}
             k={open.key}
-            title={`Remove ${open.key} from ${name}?`}
+            title={liveT('srv.removeKeyFromName', { key: open.key, name })}
             description={removeWords(open.key, cfg.values[open.key])}
           />
         );
@@ -283,11 +280,11 @@ export function HardwareTab({ ctx }: { ctx: EditCtx; guest: HostGuestDetail }) {
             {...p}
             k={open.key}
             destructive
-            title={`Delete ${open.key}?`}
+            title={liveT('srv.deleteKey', { key: open.key })}
             description={
               <>
-                <span className={styles.mono}>{diskFile(cfg.values[open.key])}</span> is destroyed with
-                everything on it. This can’t be undone.
+                <span className={styles.mono}>{diskFile(cfg.values[open.key])}</span>{' '}
+                {liveT('srv.isDestroyedWithEverythingOnIt')}
               </>
             }
           />
@@ -305,16 +302,20 @@ export function HardwareTab({ ctx }: { ctx: EditCtx; guest: HostGuestDetail }) {
 }
 
 function detachWords(kind: string, key: string, boots: boolean): string {
-  const what = kind === 'vm' ? 'disk' : 'volume';
-  return `The ${what} stays on its storage as an unused disk; nothing is deleted.${boots ? ` It’s the first device ${kind === 'vm' ? 'the VM' : 'it'} starts from.` : ''}${key === 'efidisk0' ? ' Its UEFI settings go with it.' : ''}`;
+  const stays = kind === 'vm' ? liveT('srv.detachDiskStays') : liveT('srv.detachVolumeStays');
+  const first = boots
+    ? kind === 'vm'
+      ? liveT('srv.firstBootDeviceVm')
+      : liveT('srv.firstBootDeviceIt')
+    : '';
+  return `${stays}${first}${key === 'efidisk0' ? liveT('srv.itsUEFISettingsGoWithIt') : ''}`;
 }
 
 function removeWords(key: string, v: string | undefined): string {
-  if (NET_RE.test(key)) return 'The network device is taken out; the guest loses that connection.';
-  if (isCloudInitDrive(v))
-    return 'The cloud-init drive is taken out; Proxmox makes a new one if you add it again.';
-  if (isCdrom(v)) return 'The CD/DVD drive is taken out.';
-  return 'It stays on its storage as an unused disk; nothing is deleted.';
+  if (NET_RE.test(key)) return liveT('srv.theNetworkDeviceIsTakenOut');
+  if (isCloudInitDrive(v)) return liveT('srv.theCloudInitDriveIsTaken');
+  if (isCdrom(v)) return liveT('srv.theCDDVDDriveIsTaken');
+  return liveT('srv.itStaysOnItsStorageAs');
 }
 
 /** A row's values now and after the next restart, worded. */
@@ -333,7 +334,7 @@ function useRows(ctx: EditCtx) {
     later: (k: string, fmt: (v: string | undefined) => string): string => {
       const r = rowValue(cfg, k);
       if (r.next === undefined) return '';
-      return ` → ${r.removed ? fmt(undefined) : fmt(r.next)} (after restart)`;
+      return liveT('srv.valueAfterRestart', { value: r.removed ? fmt(undefined) : fmt(r.next) });
     },
   };
 }
@@ -350,7 +351,7 @@ function AddMenu({ label, items }: { label: string; items: ContextMenuItem[] }) 
         onClick={(e) => menu.openFrom(e.currentTarget, 'add', label, items, 'end')}
       >
         <Icon icon={Plus} size={14} />
-        Add
+        {liveT('srv.add')}
       </button>
       {menu.element}
     </>
@@ -391,13 +392,20 @@ function VmCards({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
     <MoreBtn label={k} items={items.filter((x): x is ContextMenuItem => !!x)} />
   );
   const balloon = (x: string | undefined) =>
-    x === '0' ? 'Fixed' : x ? `Can shrink to ${mib(x)}` : 'Can shrink';
+    x === '0'
+      ? liveT('srv.fixed')
+      : x
+        ? liveT('srv.canShrinkToSize', { size: mib(x) })
+        : liveT('srv.canShrink');
   return (
     <>
-      <Card title="Hardware" link={<AddMenu label={`Add hardware to ${ctx.guest.name}`} items={add} />}>
+      <Card
+        title={liveT('srv.hardware')}
+        link={<AddMenu label={liveT('srv.addHardwareToName', { name: ctx.guest.name })} items={add} />}
+      >
         <div className={styles.rows}>
           <Row
-            title="Memory"
+            title={liveT('srv.memory')}
             value={mib(v.memory)}
             next={next('memory', mib)}
             sub={
@@ -407,7 +415,7 @@ function VmCards({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
             action={<EditBtn label="memory" onClick={() => setOpen({ kind: 'memory' })} />}
           />
           <Row
-            title="Processors"
+            title={liveT('srv.processors')}
             value={procWords(v)}
             next={laterWords(cfg, PROC_KEYS, procWords)}
             locked={lock('cores') ?? lock('cpu')}
@@ -417,27 +425,23 @@ function VmCards({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
             title="BIOS"
             value={optionLabel(BIOS_TYPES, v.bios ?? 'seabios')}
             next={next('bios', (x) => optionLabel(BIOS_TYPES, x || 'seabios'))}
-            sub={
-              v.bios === 'ovmf' && !has('efidisk0')
-                ? 'Without an EFI disk its UEFI settings are lost at every start.'
-                : undefined
-            }
+            sub={v.bios === 'ovmf' && !has('efidisk0') ? liveT('srv.withoutAnEFIDiskItsUEFI') : undefined}
             locked={lock('bios')}
             action={<EditBtn label="BIOS" onClick={() => setOpen({ kind: 'bios' })} />}
           />
           <Row
-            title="Display"
+            title={liveT('srv.display')}
             value={vgaWords(v.vga)}
             next={next('vga', vgaWords)}
             locked={lock('vga')}
             action={<EditBtn label="display" onClick={() => setOpen({ kind: 'vga' })} />}
           />
           <Row
-            title="Machine"
+            title={liveT('srv.machine')}
             value={optionLabel(MACHINE_TYPES, machineType(v.machine))}
             next={next('machine', (x) => optionLabel(MACHINE_TYPES, machineType(x)))}
             locked={lock('machine')}
-            action={<EditBtn label="machine type" onClick={() => setOpen({ kind: 'machine' })} />}
+            action={<EditBtn label={liveT('srv.machineType')} onClick={() => setOpen({ kind: 'machine' })} />}
           />
           <Row
             title={t('hardware.scsiController')}
@@ -457,11 +461,15 @@ function VmCards({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
             return (
               <Row
                 key={k}
-                title={`Hard disk (${k})`}
-                value={now === undefined ? 'New' : sizeOf(now) || diskFile(now)}
+                title={liveT('srv.hardDiskK', { k })}
+                value={now === undefined ? liveT('srv.new') : sizeOf(now) || diskFile(now)}
                 muted={now === undefined}
                 next={next(k, diskLine)}
-                sub={[diskFile(now ?? pend[k]), boot[0] === k ? 'starts from it' : '', ...diskOptsWords(now)]
+                sub={[
+                  diskFile(now ?? pend[k]),
+                  boot[0] === k ? liveT('srv.startsFromIt') : '',
+                  ...diskOptsWords(now),
+                ]
                   .filter(Boolean)
                   .join(' · ')}
                 locked={lock(k)}
@@ -476,7 +484,7 @@ function VmCards({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
                           onSelect: () => setOpen({ kind: 'move', key: k }),
                         },
                         {
-                          label: 'Detach…',
+                          label: liveT('srv.detach'),
                           danger: true,
                           onSelect: () => setOpen({ kind: 'detach', key: k }),
                         },
@@ -493,15 +501,19 @@ function VmCards({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
             return (
               <Row
                 key={k}
-                title={cloud ? `Cloud-Init drive (${k})` : `CD/DVD drive (${k})`}
-                value={now === undefined ? 'New' : cloud ? diskFile(now) : discName(diskFile(now))}
+                title={cloud ? liveT('srv.cloudInitDriveK', { k }) : liveT('srv.cdDVDDriveK', { k })}
+                value={
+                  now === undefined
+                    ? liveT('srv.new')
+                    : cloud
+                      ? diskFile(now)
+                      : discName(diskFile(now), currentLocale())
+                }
                 mono={cloud && now !== undefined}
                 muted={now === undefined}
-                next={next(k, (x) => (cloud ? diskFile(x) : discName(diskFile(x))))}
+                next={next(k, (x) => (cloud ? diskFile(x) : discName(diskFile(x), currentLocale())))}
                 sub={
-                  cloud
-                    ? 'Its settings are on the Cloud-Init tab.'
-                    : volumeStorage(diskFile(now)) || undefined
+                  cloud ? liveT('srv.itsSettingsAreOnTheCloud') : volumeStorage(diskFile(now)) || undefined
                 }
                 locked={lock(k)}
                 action={
@@ -510,7 +522,7 @@ function VmCards({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
                       {cloud ? null : <EditBtn label={k} onClick={() => setOpen({ kind: 'cd', key: k })} />}
                       {more(k, [
                         {
-                          label: 'Remove…',
+                          label: liveT('srv.remove'),
                           danger: true,
                           onSelect: () => setOpen({ kind: 'remove', key: k }),
                         },
@@ -523,12 +535,12 @@ function VmCards({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
           })}
           {(['efidisk0', 'tpmstate0'] as const).filter(has).map((k) => {
             const now = v[k];
-            const blocked = moveBlocked(cfg, k);
+            const blocked = moveBlocked(cfg, k, currentLocale());
             return (
               <Row
                 key={k}
-                title={k === 'efidisk0' ? 'EFI disk' : 'TPM'}
-                value={now === undefined ? 'New' : diskFile(now)}
+                title={k === 'efidisk0' ? liveT('srv.efiDisk') : 'TPM'}
+                value={now === undefined ? liveT('srv.new') : diskFile(now)}
                 mono={now !== undefined}
                 muted={now === undefined}
                 next={next(k, diskFile)}
@@ -544,7 +556,7 @@ function VmCards({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
                           onSelect: () => setOpen({ kind: 'move', key: k }),
                         },
                         {
-                          label: 'Remove…',
+                          label: liveT('srv.remove'),
                           danger: true,
                           onSelect: () => setOpen({ kind: 'detach', key: k }),
                         },
@@ -557,7 +569,7 @@ function VmCards({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
           {!hds.length && !cds.length ? <Row title={t('hardware.noDisks')} value="" /> : null}
         </div>
       </Card>
-      <Card title="Network">
+      <Card title={liveT('srv.network')}>
         <div className={styles.rows}>
           <NicRows ctx={ctx} setOpen={setOpen} />
         </div>
@@ -570,7 +582,7 @@ function VmCards({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
             next={next('boot', (x) => bootOrder(x).join(' → ') || t('hardware.defaultOrderLower'))}
             mono
             locked={lock('boot')}
-            action={<EditBtn label="boot order" onClick={() => setOpen({ kind: 'boot' })} />}
+            action={<EditBtn label={liveT('srv.bootOrder')} onClick={() => setOpen({ kind: 'boot' })} />}
           />
         </div>
       </Card>
@@ -579,10 +591,12 @@ function VmCards({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
 }
 
 function vgaWords(x: string | undefined): string {
-  if (!x) return 'Default';
+  if (!x) return liveT('srv.default');
   const rest = parseProps(x, 'type')
     .filter((i) => i.key !== 'type')
-    .map((i) => (i.key === 'memory' ? `${i.value} MiB video memory` : `${i.key}=${i.value}`));
+    .map((i) =>
+      i.key === 'memory' ? liveT('srv.valueMiBVideoMemory', { value: i.value }) : `${i.key}=${i.value}`,
+    );
   return [optionLabel(VGA_TYPES, typeOf(x), typeOf(x)), ...rest].join(' · ');
 }
 
@@ -594,7 +608,7 @@ function efiWords(x: string | undefined): string {
   return parseProps(x ?? '', 'file')
     .flatMap((i) =>
       i.key === 'pre-enrolled-keys' && i.value === '1'
-        ? ['Secure Boot keys enrolled']
+        ? [liveT('srv.secureBootKeysEnrolled')]
         : i.key === 'version'
           ? [`version ${i.value.replace(/^v/, '')}`]
           : [],
@@ -610,17 +624,21 @@ function UnusedRows({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
       {keysOf(cfg, UNUSED_RE).map((k) => (
         <Row
           key={k}
-          title={`Unused disk (${k})`}
+          title={liveT('srv.unusedDiskK', { k })}
           value={diskFile(cfg.values[k])}
           mono
           next={next(k, diskFile)}
-          sub="Not attached: it still takes space on its storage."
+          sub={liveT('srv.notAttachedItStillTakesSpace')}
           action={
             <>
-              <EditBtn label={k} text="Attach…" onClick={() => setOpen({ kind: 'attach', key: k })} />
               <EditBtn
                 label={k}
-                text="Delete…"
+                text={liveT('srv.attach')}
+                onClick={() => setOpen({ kind: 'attach', key: k })}
+              />
+              <EditBtn
+                label={k}
+                text={liveT('srv.delete')}
                 serious
                 onClick={() => setOpen({ kind: 'deleteUnused', key: k })}
               />
@@ -644,8 +662,8 @@ function NicRows({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
         return (
           <Row
             key={k}
-            title={`Network device (${k})`}
-            value={now === undefined ? 'New' : nicWords(now, kind)}
+            title={liveT('srv.networkDeviceK', { k })}
+            value={now === undefined ? liveT('srv.new') : nicWords(now, kind)}
             muted={now === undefined}
             next={next(k, (x) => nicWords(x, kind))}
             sub={nicDetails(now ?? cfg.pending?.[k], kind) || undefined}
@@ -657,7 +675,11 @@ function NicRows({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
                   <MoreBtn
                     label={k}
                     items={[
-                      { label: 'Remove…', danger: true, onSelect: () => setOpen({ kind: 'remove', key: k }) },
+                      {
+                        label: liveT('srv.remove'),
+                        danger: true,
+                        onSelect: () => setOpen({ kind: 'remove', key: k }),
+                      },
                     ]}
                   />
                 </>
@@ -675,7 +697,7 @@ function CtCards({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
   const { t } = useWebI18n();
   const { cfg, lock, next, later } = useRows(ctx);
   const v = cfg.values;
-  const blocked = moveBlocked(cfg, 'rootfs');
+  const blocked = moveBlocked(cfg, 'rootfs', currentLocale());
   const moveItem = (k: string): ContextMenuItem => ({
     label: t('hardware.moveStorage'),
     description: blocked ? t('hardware.onlyStopped') : undefined,
@@ -686,28 +708,32 @@ function CtCards({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
     { label: t('hardware.networkDevice'), onSelect: () => setOpen({ kind: 'addNic' }) },
   ];
   const cores = (x: string | undefined) =>
-    x ? `${x} ${x === '1' ? 'core' : 'cores'}` : 'All the server’s cores';
+    x ? liveTranslator().tp('srv.countCores', Number(x)) : liveT('srv.allTheServersCores');
   const mps = keysOf(cfg, MP_RE);
   return (
     <>
-      <Card title="Resources" link={<AddMenu label={`Add to ${ctx.guest.name}`} items={add} />}>
+      <Card
+        title={liveT('srv.resources')}
+        link={<AddMenu label={liveT('srv.addToName', { name: ctx.guest.name })} items={add} />}
+      >
         <div className={styles.rows}>
           <Row
-            title="Memory"
+            title={liveT('srv.memory')}
             value={mib(v.memory)}
             next={next('memory', mib)}
-            sub={`Swap ${mib(v.swap)}${later('swap', mib)}`}
+            sub={liveT('srv.swapSizeLater', { size: mib(v.swap), later: later('swap', mib) })}
             locked={lock('memory')}
             action={<EditBtn label="memory" onClick={() => setOpen({ kind: 'memory' })} />}
           />
           <Row
-            title="Processors"
+            title={liveT('srv.processors')}
             value={cores(v.cores)}
             next={rowValue(cfg, 'cores').removed ? cores(undefined) : next('cores', cores)}
             sub={
               [v.cpulimit ? `limit ${v.cpulimit}` : '', v.cpuunits ? `weight ${v.cpuunits}` : '']
                 .filter(Boolean)
-                .join(' · ') + later('cpulimit', (x) => (x ? `limit ${x}` : 'no limit')) || undefined
+                .join(' · ') + later('cpulimit', (x) => (x ? `limit ${x}` : liveT('srv.noLimit'))) ||
+              undefined
             }
             locked={lock('cores')}
             action={<EditBtn label="processors" onClick={() => setOpen({ kind: 'cpu' })} />}
@@ -722,7 +748,7 @@ function CtCards({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
                 <MoreBtn
                   label="rootfs"
                   items={[
-                    { label: 'Grow…', onSelect: () => setOpen({ kind: 'resize', key: 'rootfs' }) },
+                    { label: liveT('srv.grow'), onSelect: () => setOpen({ kind: 'resize', key: 'rootfs' }) },
                     moveItem('rootfs'),
                   ]}
                 />
@@ -736,15 +762,15 @@ function CtCards({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
             return (
               <Row
                 key={k}
-                title={`Mount point (${k})`}
-                value={now === undefined ? 'New' : readMount(now).path || diskFile(now)}
+                title={liveT('srv.mountPointK', { k })}
+                value={now === undefined ? liveT('srv.new') : readMount(now).path || diskFile(now)}
                 mono={now !== undefined}
                 muted={now === undefined}
                 next={next(k, (x) => readMount(x).path)}
                 sub={[
-                  bind ? 'from the server' : sizeOf(val),
+                  bind ? liveT('srv.fromTheServer') : sizeOf(val),
                   diskFile(val),
-                  readMount(val).backup ? 'in backups' : 'left out of backups',
+                  readMount(val).backup ? liveT('srv.inBackups') : liveT('srv.leftOutOfBackups'),
                   ...diskOptsWords(val, ['mp', 'backup']),
                 ]
                   .filter(Boolean)
@@ -760,7 +786,7 @@ function CtCards({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
                           { label: t('hardware.grow'), onSelect: () => setOpen({ kind: 'resize', key: k }) },
                           moveItem(k),
                           {
-                            label: 'Detach…',
+                            label: liveT('srv.detach'),
                             danger: true,
                             onSelect: () => setOpen({ kind: 'detach', key: k }),
                           },
@@ -775,16 +801,16 @@ function CtCards({ ctx, setOpen }: { ctx: EditCtx; setOpen: SetOpen }) {
           <UnusedRows ctx={ctx} setOpen={setOpen} />
         </div>
       </Card>
-      <Card title="Network">
+      <Card title={liveT('srv.network')}>
         <div className={styles.rows}>
           <NicRows ctx={ctx} setOpen={setOpen} />
           <Row
             title="DNS"
-            value={v.searchdomain ?? (v.nameserver ? 'No domain' : 'The server’s settings')}
+            value={v.searchdomain ?? (v.nameserver ? liveT('srv.noDomain') : liveT('srv.theServersSettings'))}
             muted={!v.searchdomain && !v.nameserver}
             mono={!!v.searchdomain}
             next={next('searchdomain', (x) => x) ?? next('nameserver', (x) => `servers ${x}`)}
-            sub={v.nameserver ? `Servers ${v.nameserver}` : undefined}
+            sub={v.nameserver ? liveT('srv.serversNameserver', { nameserver: v.nameserver }) : undefined}
             locked={lock('searchdomain') ?? lock('nameserver')}
             action={<EditBtn label="DNS" onClick={() => setOpen({ kind: 'dns' })} />}
           />

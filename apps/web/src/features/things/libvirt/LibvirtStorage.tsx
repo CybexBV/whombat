@@ -17,7 +17,6 @@ import {
   isoTargets,
   type LibvirtVolume,
   libvirtVolumes,
-  plural,
   poolRows,
   storageWord,
   volumeNameError,
@@ -30,7 +29,8 @@ import { Button } from '../../../components/Button';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { SegmentedControl } from '../../../components/SegmentedControl';
-import { useWebI18n } from '../../../i18n/provider';
+import { liveT, liveTranslator } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { FormDialog, SelectField, TextField } from '../manage/fields';
 import { Card, Empty, ErrorLine, StateCell } from '../parts';
 import { useThingSearch } from '../search';
@@ -67,11 +67,11 @@ export function LibvirtStorage({ burrow, detail }: { burrow: string; detail: Hos
           <table className={styles.table}>
             <thead>
               <tr>
-                <th scope="col">Pool</th>
-                <th scope="col">State</th>
-                <th scope="col">Where</th>
-                <th scope="col">Used</th>
-                <th scope="col">Volumes</th>
+                <th scope="col">{liveT('srv.pool')}</th>
+                <th scope="col">{liveT('srv.state')}</th>
+                <th scope="col">{liveT('srv.where')}</th>
+                <th scope="col">{liveT('srv.used')}</th>
+                <th scope="col">{liveT('srv.volumes')}</th>
               </tr>
             </thead>
             <tbody>
@@ -97,7 +97,7 @@ export function LibvirtStorage({ burrow, detail }: { burrow: string; detail: Hos
             </tbody>
           </table>
         ) : (
-          <Empty>libvirt has no storage pools on this server.</Empty>
+          <Empty>{liveT('srv.libvirtHasNoStoragePoolsOn')}</Empty>
         )}
         <div className={styles.cardNote}>{t('lv.poolsByVirsh')}</div>
       </Card>
@@ -140,8 +140,8 @@ function VolumesCard({
   const guests = libvirtGuests(detail);
   return (
     <Card
-      title="Volumes"
-      meta={list.data ? `${plural(vols.length, 'volume')} on ${pool}` : undefined}
+      title={liveT('srv.volumes')}
+      meta={list.data ? liveTranslator().tp('srv.volumesOnPool', vols.length, { pool }) : undefined}
       link={
         canChange ? (
           <Button
@@ -161,7 +161,7 @@ function VolumesCard({
             options={pools.map((p) => ({ value: p.name, label: p.name }))}
             value={pool}
             onChange={setPicked}
-            label="Pool"
+            label={liveT('srv.pool')}
             variant="soft"
           />
         </div>
@@ -214,7 +214,7 @@ function VolumesCard({
                         );
                       })
                     ) : (
-                      <span className={styles.muted}>Nothing</span>
+                      <span className={styles.muted}>{liveT('srv.nothing')}</span>
                     )}
                   </td>
                   <td>
@@ -225,13 +225,18 @@ function VolumesCard({
                           className={styles.cardLink}
                           onClick={() => setDialog({ kind: 'grow', vol: v })}
                         >
-                          Grow…<span className={styles.srOnly}> {v.name}</span>
+                          {liveT('srv.grow')}
+                          <span className={styles.srOnly}> {v.name}</span>
                         </button>
                         <button
                           type="button"
                           className={`${styles.iconBtn} ${wq.wqOff}`}
-                          aria-label={`Delete ${v.name}`}
-                          title={v.usedBy.length ? `Used by ${users.join(', ')}` : 'Delete'}
+                          aria-label={liveT('srv.deleteName2', { name: v.name })}
+                          title={
+                            v.usedBy.length
+                              ? liveT('srv.usedByNames', { names: users.join(', ') })
+                              : liveT('srv.delete2')
+                          }
                           disabled={v.usedBy.length > 0}
                           onClick={() => setDialog({ kind: 'delete', vol: v })}
                         >
@@ -246,7 +251,7 @@ function VolumesCard({
           </tbody>
         </table>
       ) : (
-        <Empty>{list.isLoading ? 'Looking…' : `No volumes on ${pool} yet.`}</Empty>
+        <Empty>{list.isLoading ? liveT('srv.looking') : liveT('srv.noVolumesOnPoolYet', { pool })}</Empty>
       )}
       {dialog?.kind === 'new' ? (
         <NewVolumeDialog
@@ -300,13 +305,13 @@ function NewVolumeDialog({
     name.trim() && !/\.(qcow2|img|raw)$/i.test(name.trim())
       ? `${name.trim()}.${format === 'raw' ? 'img' : 'qcow2'}`
       : name.trim();
-  const bad = name ? volumeNameError(full) : undefined;
-  const sizeBad = /^\d+$/.test(size.trim()) && Number(size) >= 1 ? undefined : 'Whole GiB, at least 1.';
+  const bad = name ? volumeNameError(full, currentLocale()) : undefined;
+  const sizeBad = /^\d+$/.test(size.trim()) && Number(size) >= 1 ? undefined : liveT('srv.wholeGiBAtLeast1');
   return (
     <FormDialog
-      title={`New volume on ${pool}`}
+      title={liveT('srv.newVolumeOnPool', { pool })}
       description={t('lv.newVolumeBody')}
-      action={busy ? 'Making…' : 'Make it'}
+      action={busy ? liveT('srv.making') : liveT('srv.makeIt')}
       busy={busy}
       disabled={!name.trim() || !!bad || !!sizeBad}
       error={error}
@@ -319,7 +324,7 @@ function NewVolumeDialog({
             op: 'volume.create',
             params: { pool, name: full, size: `${size.trim()}GiB`, format },
             name: full,
-            done: `Made ${full} on ${pool}.`,
+            done: liveT('srv.madeFullOnPool', { name: full, pool }),
           });
           if (out.ok) onClose();
           else {
@@ -330,28 +335,28 @@ function NewVolumeDialog({
       }
     >
       <TextField
-        label="Name"
+        label={liveT('srv.name')}
         mono
         value={name}
         autoFocus
         placeholder="web-data"
         error={bad ?? fields.name}
-        hint={full && full !== name.trim() ? `Saved as ${full}.` : undefined}
+        hint={full && full !== name.trim() ? liveT('srv.savedAsFull', { full }) : undefined}
         onChange={(e) => setName(e.target.value)}
       />
       <div className={styles.formRow}>
         <TextField
-          label="Size (GiB)"
+          label={liveT('srv.sizeGiB')}
           inputMode="numeric"
           value={size}
           error={sizeBad ?? fields.size}
           onChange={(e) => setSize(e.target.value)}
         />
         <SelectField
-          label="Format"
+          label={liveT('srv.format')}
           options={[
-            { value: 'qcow2', label: 'qcow2 (snapshots, grows as it fills)' },
-            { value: 'raw', label: 'raw (takes its whole size now)' },
+            { value: 'qcow2', label: liveT('srv.qcow2SnapshotsGrowsAsItFills') },
+            { value: 'raw', label: liveT('srv.rawTakesItsWholeSizeNow') },
           ]}
           value={format}
           onChange={(e) => setFormat(e.target.value)}
@@ -380,15 +385,15 @@ function GrowVolumeDialog({
   const { send, busy } = useLibvirtManage(burrow, serverId);
   const n = Number(size);
   const bad = !/^\d+$/.test(size.trim())
-    ? 'Whole GiB.'
+    ? liveT('srv.wholeGiB')
     : n <= now
-      ? `More than ${now} GiB: volumes only grow.`
+      ? liveT('srv.moreThanNowGiBVolumesOnly', { now })
       : undefined;
   return (
     <FormDialog
-      title={`Grow ${vol.name}`}
-      description={`It’s ${formatBytesBinary(vol.sizeBytes)} now. The VM using it sees the new size; its system then extends its partition.`}
-      action={busy ? 'Growing…' : 'Grow'}
+      title={liveT('srv.growName', { name: vol.name })}
+      description={liveT('srv.itsSizeNowTheVMUsing', { size: formatBytesBinary(vol.sizeBytes) })}
+      action={busy ? liveT('srv.growing') : liveT('srv.grow2')}
       busy={busy}
       disabled={!!bad}
       error={error}
@@ -400,7 +405,7 @@ function GrowVolumeDialog({
             op: 'volume.resize',
             params: { pool, volume: vol.name, size: `${size.trim()}GiB` },
             name: vol.name,
-            done: `${vol.name} is ${size.trim()} GiB now.`,
+            done: liveT('srv.volIsSizeNow', { name: vol.name, size: size.trim() }),
           });
           if (out.ok) onClose();
           else setError(out.fields.size ?? out.message);
@@ -408,7 +413,7 @@ function GrowVolumeDialog({
       }
     >
       <TextField
-        label="New size (GiB)"
+        label={liveT('srv.newSizeGiB')}
         inputMode="numeric"
         value={size}
         autoFocus
@@ -436,9 +441,9 @@ function DeleteVolumeDialog({
   const { send, busy } = useLibvirtManage(burrow, serverId);
   return (
     <FormDialog
-      title={`Delete ${vol.name}?`}
-      description={`It’s removed from ${pool} with everything on it. This can’t be undone.`}
-      action={busy ? 'Deleting…' : 'Delete volume'}
+      title={liveT('srv.deleteName', { name: vol.name })}
+      description={liveT('srv.itsRemovedFromPoolWithEverything', { pool })}
+      action={busy ? liveT('srv.deleting') : liveT('srv.deleteVolume')}
       serious
       busy={busy}
       error={error}
@@ -451,7 +456,7 @@ function DeleteVolumeDialog({
             params: { pool, volume: vol.name },
             confirm: true,
             name: vol.name,
-            done: `Deleted ${vol.name}.`,
+            done: liveT('srv.deletedName', { name: vol.name }),
           });
           if (out.ok) onClose();
           else setError(out.message);
@@ -476,7 +481,7 @@ export function LvImagesCard({
   const { t } = useWebI18n();
   const [, set] = useThingSearch();
   const lv = detail.libvirt;
-  const places = isoTargets(lv);
+  const places = isoTargets(lv, currentLocale());
   const [download, setDownload] = useState(false);
   const [remove, setRemove] = useState<LibvirtVolume | null>(null);
   const guests = libvirtGuests(detail);
@@ -545,25 +550,25 @@ function ImagesTable({
   onDelete: (v: LibvirtVolume) => void;
 }) {
   const { t } = useWebI18n();
-  if (!places.length) return <Empty>libvirt has nowhere to keep ISO images on this server.</Empty>;
+  if (!places.length) return <Empty>{liveT('srv.libvirtHasNowhereToKeepISO')}</Empty>;
   return (
     <table className={styles.table}>
       <thead>
         <tr>
           <th scope="col" className={styles.cellMain}>
-            Image
+            {liveT('srv.image')}
           </th>
           <th scope="col" className={styles.dropM}>
-            Where
+            {liveT('srv.where')}
           </th>
           <th scope="col" className={styles.dropS}>
-            Size
+            {liveT('srv.size')}
           </th>
           <th scope="col" className={styles.dropXs}>
             {t('lv.inDriveOf')}
           </th>
           <th scope="col">
-            <span className={styles.srOnly}>Actions</span>
+            <span className={styles.srOnly}>{liveT('srv.actions')}</span>
           </th>
         </tr>
       </thead>
@@ -617,13 +622,13 @@ function ImageRows({
       ) : !list.data ? (
         <tr>
           <td colSpan={5} className={styles.muted}>
-            Looking on {storageWord(place)}…
+            {liveT('srv.lookingOnPlace', { place: storageWord(place, currentLocale()) })}
           </td>
         </tr>
       ) : !isos.length ? (
         <tr>
           <td colSpan={5} className={styles.muted}>
-            No ISO images on {storageWord(place)} yet.
+            {liveT('srv.noIsoImagesOnYet', { place: storageWord(place, currentLocale()) })}
           </td>
         </tr>
       ) : (
@@ -634,7 +639,7 @@ function ImageRows({
                 {v.name}
               </span>
             </td>
-            <td className={cx(styles.kind, styles.dropM)}>{storageWord(place)}</td>
+            <td className={cx(styles.kind, styles.dropM)}>{storageWord(place, currentLocale())}</td>
             <td className={cx(styles.num, styles.dropS)}>{formatBytesBinary(v.sizeBytes)}</td>
             <td className={styles.dropXs}>
               {v.usedBy.length ? (
@@ -662,8 +667,8 @@ function ImageRows({
                 <button
                   type="button"
                   className={`${styles.iconBtn} ${wq.wqOff}`}
-                  aria-label={`Delete ${v.name}`}
-                  title={v.usedBy.length ? 'Take it out of the drive first' : 'Delete'}
+                  aria-label={liveT('srv.deleteName2', { name: v.name })}
+                  title={v.usedBy.length ? liveT('srv.takeItOutOfTheDrive') : liveT('srv.delete2')}
                   disabled={v.usedBy.length > 0}
                   onClick={() => onDelete(v)}
                 >
@@ -691,7 +696,7 @@ export function IsoDownloadDialog({
   onClose: () => void;
 }) {
   const { t } = useWebI18n();
-  const places = isoTargets(detail.libvirt);
+  const places = isoTargets(detail.libvirt, currentLocale());
   const [url, setUrl] = useState('');
   const [name, setName] = useState('');
   const [named, setNamed] = useState(false);
@@ -701,8 +706,12 @@ export function IsoDownloadDialog({
   const { send, busy } = useLibvirtManage(burrow, serverId);
   const filename = named ? name : filenameFromUrl(url);
   const target = storage || places[0]?.value || '';
-  const urlBad = url ? downloadUrlError(url) : undefined;
-  const nameBad = filename ? isoNameError(filename) : url ? 'Give the file a name.' : undefined;
+  const urlBad = url ? downloadUrlError(url, currentLocale()) : undefined;
+  const nameBad = filename
+    ? isoNameError(filename, currentLocale())
+    : url
+      ? liveT('srv.giveTheFileAName')
+      : undefined;
   return (
     <FormDialog
       title={t('lv.downloadIso')}
@@ -730,7 +739,7 @@ export function IsoDownloadDialog({
       }
     >
       <TextField
-        label="Link"
+        label={liveT('srv.link')}
         mono
         value={url}
         autoFocus
@@ -776,9 +785,9 @@ function DeleteIsoDialog({
   const { send, busy } = useLibvirtManage(burrow, serverId);
   return (
     <FormDialog
-      title={`Delete ${iso.name}?`}
-      description="The image is removed from the server. Download it again if you need it later."
-      action={busy ? 'Deleting…' : 'Delete'}
+      title={liveT('srv.deleteName', { name: iso.name })}
+      description={liveT('srv.theImageIsRemovedFromThe')}
+      action={busy ? liveT('srv.deleting') : liveT('srv.delete2')}
       serious
       busy={busy}
       error={error}

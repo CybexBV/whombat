@@ -7,6 +7,7 @@
 import { useHostManageRead } from '@whombat/client/hosts/react';
 import type { HostChoices, HostServerDetail } from '@whombat/core/domain';
 import { useCallback } from 'react';
+import { liveT } from '../../../i18n/live';
 import { type ManageOutcome, type ManageSend, useManage } from '../manage/useManage';
 
 export interface LibvirtAccess {
@@ -21,7 +22,7 @@ export function useLibvirtAccess(_burrow: string, detail: Pick<HostServerDetail,
   const manage = rc.manage === true;
   const reason = manage
     ? null
-    : (rc.manageReason ?? `Changing ${detail.server.id} from Whombat is switched off.`);
+    : (rc.manageReason ?? liveT('srv.changingIdFromWhombatIsSwitched', { id: detail.server.id }));
   return { can: manage, reason };
 }
 

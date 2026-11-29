@@ -4,6 +4,7 @@
  */
 import type { MessageValue as MessageEntry } from '@whombat/core/i18n';
 import type { EN } from './en';
+import { NL_SERVERS } from './nl-servers';
 
 export const NL = {
   // Common words
@@ -2397,4 +2398,5 @@ export const NL = {
   'lv.saveAs': 'Opslaan als',
   'lv.shutDownConfirm': 'Afsluiten',
   // @end
+  ...NL_SERVERS,
 } as const satisfies Record<keyof typeof EN, MessageEntry>;

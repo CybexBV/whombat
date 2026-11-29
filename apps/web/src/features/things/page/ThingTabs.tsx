@@ -12,6 +12,7 @@ import { catalogEntry, isAccountPageId } from '@whombat/core/domain';
 import { useState } from 'react';
 import { LoadErrorNote } from '../../../app/runtime';
 import { SkeletonRows } from '../../../components/ListState';
+import { liveT } from '../../../i18n/live';
 import { useWebI18n } from '../../../i18n/provider';
 import { ConnectionPage } from '../../connectors/ConnectionPage';
 import { connectableEntry } from '../../connectors/catalog';
@@ -49,7 +50,7 @@ export function ActivityTab({
     return (
       <LoadErrorNote
         error={error}
-        message="This list couldn’t load. Try again."
+        message={liveT('srv.thisListCouldntLoadTryAgain')}
         onRetry={() => void refetch()}
       />
     );
@@ -61,7 +62,7 @@ export function ActivityTab({
         changes={data.changes}
         now={now}
         timeZone={timeZone}
-        empty={`Nothing yet. What you or ${words.name} change in ${page.name} shows up here.`}
+        empty={liveT('srv.nothingYetWhatYouOrName', { name: words.name, name2: page.name })}
         here={`/things/${encodeURIComponent(page.id)}`}
       />
       {data.before && limit < MOST ? (

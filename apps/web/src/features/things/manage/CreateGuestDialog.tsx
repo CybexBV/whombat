@@ -36,7 +36,7 @@ import { type ReactNode, useState } from 'react';
 import { Modal, ModalTitle } from '../../../components/Modal';
 import { SegmentedControl } from '../../../components/SegmentedControl';
 import { liveT } from '../../../i18n/live';
-import { useWebI18n } from '../../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import wc from '../HostFleet.module.css';
 import { ErrorLine, Skeleton } from '../parts';
 import styles from '../Things.module.css';
@@ -167,7 +167,7 @@ function VmCreate({ burrow, serverId, choices, onClose }: FormProps) {
   const isos = volumeChoices(choices.isos);
   const cpus = [...new Set([f.cpu, ...(choices.cpuTypes ?? [])])];
   const submit = () => {
-    const errs = vmErrors(f);
+    const errs = vmErrors(f, currentLocale());
     setErrors(errs);
     if (!hasErrors(errs)) void create(vmCreateParams(f), setErrors);
   };
@@ -251,21 +251,21 @@ function VmCreate({ burrow, serverId, choices, onClose }: FormProps) {
       <Section title="CPU">
         <Row>
           <TextField
-            label="Cores"
+            label={liveT('srv.cores')}
             inputMode="numeric"
             value={f.cores}
             error={errors.cores}
             onChange={(e) => set('cores', e.target.value)}
           />
           <TextField
-            label="Sockets"
+            label={liveT('srv.sockets')}
             inputMode="numeric"
             value={f.sockets}
             error={errors.sockets}
             onChange={(e) => set('sockets', e.target.value)}
           />
           <SelectField
-            label="Type"
+            label={liveT('srv.type')}
             value={f.cpu}
             error={errors.cpu}
             options={cpus.map((c) => ({ value: c, label: c }))}
@@ -303,7 +303,7 @@ function VmCreate({ burrow, serverId, choices, onClose }: FormProps) {
             onChange={(e) => set('vlan', e.target.value)}
           />
           <SelectField
-            label="Model"
+            label={liveT('srv.model')}
             value={f.model}
             options={CREATE_NIC_MODELS}
             onChange={(e) => set('model', e.target.value)}
@@ -320,11 +320,15 @@ function VmCreate({ burrow, serverId, choices, onClose }: FormProps) {
               { value: 'seabios', label: 'SeaBIOS' },
               { value: 'ovmf', label: 'UEFI (OVMF)' },
             ]}
-            hint={f.bios === 'ovmf' ? `Adds an EFI disk on ${f.storage || 'the storage'}.` : undefined}
+            hint={
+              f.bios === 'ovmf'
+                ? liveT('srv.addsAnEFIDiskOnValue', { value: f.storage || liveT('srv.theStorage') })
+                : undefined
+            }
             onChange={(e) => setF((x) => withBios(x, e.target.value as VmCreateForm['bios']))}
           />
           <SelectField
-            label="Machine"
+            label={liveT('srv.machine')}
             value={f.machine}
             options={[
               { value: 'i440fx', label: t('create.defaultMachine') },
@@ -382,7 +386,7 @@ function CtCreate({ burrow, serverId, choices, onClose }: FormProps) {
   const template = f.template || templates[0]?.volume || '';
   const submit = () => {
     const form = { ...f, template };
-    const errs = ctErrors(form);
+    const errs = ctErrors(form, currentLocale());
     setErrors(errs);
     if (!hasErrors(errs)) void create(ctCreateParams(form), setErrors);
   };
@@ -462,7 +466,7 @@ function CtCreate({ burrow, serverId, choices, onClose }: FormProps) {
         <Section title={t('lv.cpuAndMemory')}>
           <Row>
             <TextField
-              label="Cores"
+              label={liveT('srv.cores')}
               inputMode="numeric"
               value={f.cores}
               error={errors.cores}
@@ -477,7 +481,7 @@ function CtCreate({ burrow, serverId, choices, onClose }: FormProps) {
               onChange={(e) => set('memoryMb', e.target.value)}
             />
             <TextField
-              label="Swap (MiB)"
+              label={liveT('srv.swapMiB')}
               inputMode="numeric"
               value={f.swapMb}
               error={errors.swapMb}
@@ -524,7 +528,7 @@ function CtCreate({ burrow, serverId, choices, onClose }: FormProps) {
                 onChange={(e) => set('ip4', e.target.value)}
               />
               <TextField
-                label="Gateway"
+                label={liveT('srv.gateway')}
                 mono
                 value={f.gw4}
                 placeholder="10.0.0.1"
@@ -606,7 +610,7 @@ function CtCreate({ burrow, serverId, choices, onClose }: FormProps) {
           />
           <Checks>
             <Check
-              label="Nesting"
+              label={liveT('srv.nesting')}
               hint={t('create.nestingHint')}
               checked={f.nesting}
               onChange={(v) => set('nesting', v)}

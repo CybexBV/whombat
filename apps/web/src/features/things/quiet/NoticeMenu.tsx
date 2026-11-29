@@ -13,6 +13,7 @@ import type { ContextMenuItem } from '../../../app/shell/ContextMenu';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { KEEP_QUIET_WORDS } from '../../../i18n/clientWords';
+import { liveT } from '../../../i18n/live';
 import { MenuButton } from '../manage/MenuButton';
 import styles from './Quiet.module.css';
 
@@ -98,10 +99,10 @@ export function QuietUndo({
       type="button"
       className={cx(styles.undo, className)}
       disabled={actions.busy(ref)}
-      aria-label={`Undo: ${line.title}`}
+      aria-label={liveT('srv.undoTitle', { title: line.title })}
       onClick={() => actions.undo(ref)}
     >
-      Undo
+      {liveT('srv.undo')}
     </button>
   );
 }

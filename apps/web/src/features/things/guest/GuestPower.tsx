@@ -16,6 +16,8 @@ import { ChevronDown, Power } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
+import { liveT } from '../../../i18n/live';
+import { currentLocale } from '../../../i18n/provider';
 import { ConfirmDialog, useChangeRunner } from '../parts';
 import styles from '../Things.module.css';
 
@@ -40,7 +42,7 @@ export function GuestPower({
   const change = useHostsChange(api.hosts.guestAction);
   const { run, busy } = useChangeRunner();
   const wrap = useRef<HTMLDivElement>(null);
-  const actions = powerActions(guest);
+  const actions = powerActions(guest, currentLocale());
   useEffect(() => {
     if (!open) return;
     const close = (e: Event) => {
@@ -63,7 +65,7 @@ export function GuestPower({
           params: { burrow, serverId, guestId: guest.id },
           body: { action: a.action, ...(isDestructiveAction(a.action) ? { confirm: true } : {}) },
         }),
-      (data) => actionAcceptedText(a.action, guest.name, data.noop),
+      (data) => actionAcceptedText(a.action, guest.name, data.noop, currentLocale()),
       { inline },
     );
     if (out.ok || !out.error) setAsk(null);
@@ -84,9 +86,7 @@ export function GuestPower({
         className={size === 'md' ? styles.btn : undefined}
         iconStart={<Icon icon={Power} size={14} />}
         disabled={!allowed || busy}
-        title={
-          allowed ? undefined : (reason ?? 'Starting and stopping guests is switched off for this server.')
-        }
+        title={allowed ? undefined : (reason ?? liveT('srv.startingAndStoppingGuestsIsSwitched'))}
         onClick={() => pick(first)}
         aria-label={`${first.label} ${guest.name}`}
       >
@@ -103,17 +103,15 @@ export function GuestPower({
         iconEnd={<Icon icon={ChevronDown} size={14} />}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={`Power for ${guest.name}`}
+        aria-label={liveT('srv.powerForName', { name: guest.name })}
         disabled={!allowed || busy}
-        title={
-          allowed ? undefined : (reason ?? 'Starting and stopping guests is switched off for this server.')
-        }
+        title={allowed ? undefined : (reason ?? liveT('srv.startingAndStoppingGuestsIsSwitched'))}
         onClick={() => setOpen((o) => !o)}
       >
-        Power
+        {liveT('srv.power')}
       </Button>
       {open ? (
-        <div className={styles.menu} role="menu" aria-label={`Power for ${guest.name}`}>
+        <div className={styles.menu} role="menu" aria-label={liveT('srv.powerForName', { name: guest.name })}>
           {actions.map((a) => (
             <button
               key={a.action}

@@ -23,6 +23,7 @@ import { Button } from '../../../components/Button';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { Modal, ModalDescription, ModalTitle } from '../../../components/Modal';
+import { liveT } from '../../../i18n/live';
 import { useWebI18n } from '../../../i18n/provider';
 import { useManage } from '../manage/useManage';
 import styles from '../Things.module.css';
@@ -147,17 +148,19 @@ export function EditDialog({
         {step === 'edit' && children ? (
           <>
             {empty ? (
-              <span className={cx(styles.lbl, styles.spacer)}>{draft ? 'Nothing changed yet' : ''}</span>
+              <span className={cx(styles.lbl, styles.spacer)}>
+                {draft ? liveT('srv.nothingChangedYet') : ''}
+              </span>
             ) : null}
-            <Button onClick={onClose}>Cancel</Button>
+            <Button onClick={onClose}>{liveT('srv.cancel')}</Button>
             <Button type="submit" form={formId} variant="primary" disabled={empty}>
-              Review
+              {liveT('srv.review')}
             </Button>
           </>
         ) : (
           <>
             <Button disabled={busy} onClick={children ? () => setStep('edit') : onClose}>
-              {children ? 'Back' : 'Cancel'}
+              {children ? liveT('srv.back') : liveT('srv.cancel')}
             </Button>
             <Button
               variant="primary"
@@ -166,7 +169,7 @@ export function EditDialog({
               aria-busy={busy || undefined}
               onClick={() => void apply()}
             >
-              {busy ? 'Applying…' : 'Apply'}
+              {busy ? liveT('srv.applying') : liveT('srv.apply')}
             </Button>
           </>
         )}
@@ -187,26 +190,26 @@ export function ReviewList({
   startNote?: boolean;
 }) {
   const { t } = useWebI18n();
-  if (!rows.length) return <p className={styles.dialogBody}>Nothing to change: it already is like this.</p>;
+  if (!rows.length) return <p className={styles.dialogBody}>{liveT('srv.nothingToChangeItAlreadyIs')}</p>;
   return (
     <div>
       <h3 className={styles.lbl} style={{ margin: '0 0 6px' }}>
         {t('guest.reviewChange')}
       </h3>
-      <ul className={styles.review} aria-label="Changes">
+      <ul className={styles.review} aria-label={liveT('srv.changes')}>
         {rows.map((r) => (
           <li key={`${r.op}-${r.key}`}>
             <b>{r.key}</b>
             {r.op === 'delete' ? (
               <span>
-                <span className={styles.old}>{shownValue(r.key, r.old)}</span> → removed
+                <span className={styles.old}>{shownValue(r.key, r.old)}</span> {liveT('srv.removed')}
               </span>
             ) : (
               <span>
                 <span className={styles.old}>{shownValue(r.key, r.old)}</span>
                 {' → '}
-                <span>{SECRET_KEYS.has(r.key) ? '(new value)' : shownValue(r.key, r.new)}</span>
-                {r.op === 'revert' ? ' (back as it was)' : ''}
+                <span>{SECRET_KEYS.has(r.key) ? liveT('srv.newValue') : shownValue(r.key, r.new)}</span>
+                {r.op === 'revert' ? liveT('srv.backAsItWas') : ''}
               </span>
             )}
           </li>
@@ -214,9 +217,7 @@ export function ReviewList({
       </ul>
       {restartNote ? (
         <p className={styles.dialogBody} style={{ marginTop: 10, fontSize: 13.5 }}>
-          {startNote
-            ? 'It’s running: what it can’t take live applies when it next starts.'
-            : 'It’s running: what it can’t take live applies at the next restart.'}
+          {startNote ? liveT('srv.itsRunningWhatItCantTake') : liveT('srv.itsRunningWhatItCantTake2')}
         </p>
       ) : null}
     </div>
@@ -258,7 +259,7 @@ export function PendingBanner({ ctx, onRestart }: { ctx: EditCtx; onRestart: () 
                   {removed ? 'removed' : shownValue(k, ctx.config.pending?.[k])}
                 </span>
                 <button type="button" className={styles.cardLink} disabled={busy} onClick={() => revert([k])}>
-                  Revert <span className={styles.srOnly}>{k}</span>
+                  {liveT('srv.revert')} <span className={styles.srOnly}>{k}</span>
                 </button>
               </li>
             );

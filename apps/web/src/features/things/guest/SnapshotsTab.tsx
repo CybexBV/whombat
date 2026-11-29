@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { Button } from '../../../components/Button';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
+import { liveT } from '../../../i18n/live';
 import { useWebI18n } from '../../../i18n/provider';
 import { Check, FormDialog, TextField } from '../manage/fields';
 import { Card, ConfirmDialog, Empty, ErrorLine, useChangeRunner } from '../parts';
@@ -43,8 +44,8 @@ export function SnapshotsTab({ burrow, serverId, guest, timeZone }: GuestTabProp
           body: { action, snapshot: snap.name, confirm: true },
         }),
       action === 'snapshot_restore'
-        ? `Taking ${guest.name} back to “${snap.name}”.`
-        : `Removing “${snap.name}”.`,
+        ? liveT('srv.takingNameBackToName2', { name: guest.name, name2: snap.name })
+        : liveT('srv.removingName', { name: snap.name }),
       { inline: true },
     );
     if (out.ok) {
@@ -55,8 +56,8 @@ export function SnapshotsTab({ burrow, serverId, guest, timeZone }: GuestTabProp
   };
   return (
     <Card
-      title="Snapshots"
-      meta="A moment to go back to"
+      title={liveT('srv.snapshots')}
+      meta={liveT('srv.aMomentToGoBackTo')}
       link={
         <Button
           size="sm"
@@ -75,16 +76,16 @@ export function SnapshotsTab({ burrow, serverId, guest, timeZone }: GuestTabProp
           <thead>
             <tr>
               <th scope="col" className={styles.cellMain}>
-                Snapshot
+                {liveT('srv.snapshot')}
               </th>
               <th scope="col" className={styles.dropXs}>
-                Taken
+                {liveT('srv.taken')}
               </th>
               <th scope="col" className={styles.dropM}>
-                Note
+                {liveT('srv.note')}
               </th>
               <th scope="col">
-                <span className={styles.srOnly}>Actions</span>
+                <span className={styles.srOnly}>{liveT('srv.actions')}</span>
               </th>
             </tr>
           </thead>
@@ -93,7 +94,7 @@ export function SnapshotsTab({ burrow, serverId, guest, timeZone }: GuestTabProp
               <tr key={s.name}>
                 <td className={styles.cellMain}>
                   <span className={styles.mono}>{s.name}</span>{' '}
-                  {s.memory ? <span className={styles.kind}>with memory</span> : null}
+                  {s.memory ? <span className={styles.kind}>{liveT('srv.withMemory')}</span> : null}
                 </td>
                 <td className={cx(styles.num, styles.dropXs)}>
                   {s.created ? formatRelativeDay(Date.parse(s.created), now, timeZone, uiLocale) : DASH}
@@ -116,7 +117,7 @@ export function SnapshotsTab({ burrow, serverId, guest, timeZone }: GuestTabProp
                     <button
                       type="button"
                       className={styles.iconBtn}
-                      aria-label={`Remove ${s.name}`}
+                      aria-label={liveT('srv.removeName', { name: s.name })}
                       onClick={() => setAsk({ snap: s, action: 'snapshot_delete' })}
                     >
                       <Icon icon={Trash2} size={14} />
@@ -128,7 +129,7 @@ export function SnapshotsTab({ burrow, serverId, guest, timeZone }: GuestTabProp
           </tbody>
         </table>
       ) : (
-        <Empty>{list.isLoading ? 'Looking…' : 'No snapshots yet.'}</Empty>
+        <Empty>{list.isLoading ? liveT('srv.looking') : liveT('srv.noSnapshotsYet')}</Empty>
       )}
       {taking ? (
         <SnapshotDialog
@@ -143,15 +144,15 @@ export function SnapshotsTab({ burrow, serverId, guest, timeZone }: GuestTabProp
         open={ask !== null}
         title={
           ask?.action === 'snapshot_restore'
-            ? `Take ${guest.name} back to “${ask?.snap.name}”?`
-            : `Remove “${ask?.snap.name}”?`
+            ? liveT('srv.takeNameBackToName2', { name: guest.name, name2: ask?.snap.name })
+            : liveT('srv.removeName2', { name: String(ask?.snap.name) })
         }
         body={
           ask?.action === 'snapshot_restore'
-            ? `Everything that changed on ${guest.name} since then is lost.`
-            : 'The snapshot goes; the guest stays as it is now.'
+            ? liveT('srv.everythingThatChangedOnNameSince', { name: guest.name })
+            : liveT('srv.theSnapshotGoesTheGuestStays')
         }
-        confirm={ask?.action === 'snapshot_restore' ? 'Go back' : 'Remove'}
+        confirm={ask?.action === 'snapshot_restore' ? liveT('srv.goBack') : liveT('srv.remove2')}
         serious
         busy={busy}
         error={error}
@@ -172,14 +173,12 @@ function SnapshotDialog({ burrow, serverId, guest, onClose }: GuestTabProps & { 
   const [error, setError] = useState<string | null>(null);
   const change = useHostsChange(api.hosts.guestAction);
   const { run, busy } = useChangeRunner();
-  const bad = /^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(name)
-    ? null
-    : 'Starts with a letter; letters, digits, “-” and “_”.';
+  const bad = /^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(name) ? null : liveT('srv.startsWithALetterLettersDigits');
   return (
     <FormDialog
-      title={`Take a snapshot of ${guest.name}`}
-      description="You can go back to it later. It takes a few seconds."
-      action={busy ? 'Taking…' : 'Take it'}
+      title={liveT('srv.takeASnapshotOfName', { name: guest.name })}
+      description={liveT('srv.youCanGoBackToIt')}
+      action={busy ? liveT('srv.taking') : liveT('srv.takeIt')}
       busy={busy}
       disabled={!!bad}
       error={error}
@@ -197,7 +196,7 @@ function SnapshotDialog({ burrow, serverId, guest, onClose }: GuestTabProps & { 
                   ...(memory ? { memory: true } : {}),
                 },
               }),
-            `Taking a snapshot of ${guest.name}.`,
+            liveT('srv.takingSnapshotOf', { name: guest.name }),
             { inline: true },
           );
           if (out.ok) onClose();
@@ -206,20 +205,20 @@ function SnapshotDialog({ burrow, serverId, guest, onClose }: GuestTabProps & { 
       }
     >
       <TextField
-        label="Name"
+        label={liveT('srv.name')}
         mono
         value={name}
         autoFocus
         error={bad}
         onChange={(e) => setName(e.target.value)}
       />
-      <TextField label="Note" value={description} onChange={(e) => setDescription(e.target.value)} />
+      <TextField
+        label={liveT('srv.note')}
+        value={description}
+        onChange={(e) => setDescription(e.target.value)}
+      />
       {guest.kind === 'vm' && guest.state === 'running' ? (
-        <Check
-          label="Include what’s in memory (it resumes exactly where it was)"
-          checked={memory}
-          onChange={setMemory}
-        />
+        <Check label={liveT('srv.includeWhatsInMemoryItResumes')} checked={memory} onChange={setMemory} />
       ) : null}
     </FormDialog>
   );

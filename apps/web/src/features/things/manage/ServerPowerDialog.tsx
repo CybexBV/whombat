@@ -8,6 +8,8 @@ import { hostPowerBody } from '@whombat/client/hosts';
 import { useHostsChange } from '@whombat/client/hosts/react';
 import { api } from '@whombat/core/contracts';
 import { useState } from 'react';
+import { liveT } from '../../../i18n/live';
+import { currentLocale } from '../../../i18n/provider';
 import { ConfirmDialog, useChangeRunner } from '../parts';
 
 export type ServerPowerAction = 'host_reboot' | 'host_shutdown';
@@ -42,7 +44,9 @@ export function ServerPowerDialog({
     setError(null);
     const out = await run(
       () => change.mutateAsync({ params: { burrow, serverId }, body: { action, confirm: true } }),
-      action === 'host_reboot' ? `Restarting ${name}.` : `Shutting ${name} down.`,
+      action === 'host_reboot'
+        ? liveT('srv.restartingName', { name })
+        : liveT('srv.shuttingNameDown', { name }),
       { inline: true },
     );
     if (out.ok) {
@@ -54,9 +58,11 @@ export function ServerPowerDialog({
   return (
     <ConfirmDialog
       open={action !== null}
-      title={action === 'host_shutdown' ? `Shut ${name} down?` : `Restart ${name}?`}
-      body={hostPowerBody(action ?? 'host_reboot', thisWhombat)}
-      confirm={action === 'host_shutdown' ? 'Shut down' : 'Restart'}
+      title={
+        action === 'host_shutdown' ? liveT('srv.shutNameDown', { name }) : liveT('srv.restartName', { name })
+      }
+      body={hostPowerBody(action ?? 'host_reboot', thisWhombat, currentLocale())}
+      confirm={action === 'host_shutdown' ? liveT('srv.shutDown') : liveT('srv.restart')}
       serious
       busy={busy}
       error={error}

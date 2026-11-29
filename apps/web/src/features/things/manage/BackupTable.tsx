@@ -10,6 +10,7 @@ import { useState } from 'react';
 import { useRowMenu } from '../../../app/shell/ContextMenu';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
+import { liveT } from '../../../i18n/live';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { GuestKindIcon } from '../GuestName';
 import { Badge, StateCell } from '../parts';
@@ -53,8 +54,8 @@ export function BackupTable({
       {
         op: 'backup.update',
         params: { platform: 'pve', volume: b.volume, protected: !b.protected },
-        name: 'the backup',
-        done: b.protected ? 'The backup isn’t protected any more.' : 'The backup is protected.',
+        name: liveT('srv.theBackup'),
+        done: b.protected ? liveT('srv.backupNotProtected') : liveT('srv.backupProtected'),
       },
       { inline: false },
     );
@@ -65,26 +66,26 @@ export function BackupTable({
           <tr>
             {showGuest ? (
               <th scope="col" className={styles.cellMain}>
-                Guest
+                {liveT('srv.guest')}
               </th>
             ) : null}
             <th scope="col" className={showGuest ? styles.dropXs : styles.cellMain}>
-              Made
+              {liveT('srv.made')}
             </th>
             <th scope="col" className={styles.dropM}>
-              Storage
+              {liveT('srv.storage')}
             </th>
             <th scope="col" className={styles.dropS}>
-              Size
+              {liveT('srv.size')}
             </th>
             <th scope="col" className={styles.dropL}>
-              Format
+              {liveT('srv.format')}
             </th>
             <th scope="col" className={styles.dropXl}>
-              Notes
+              {liveT('srv.notes')}
             </th>
             <th scope="col">
-              <span className={styles.srOnly}>Actions</span>
+              <span className={styles.srOnly}>{liveT('srv.actions')}</span>
             </th>
           </tr>
         </thead>
@@ -106,11 +107,14 @@ export function BackupTable({
                   <td className={styles.cellMain}>
                     <span className={styles.cellLine}>
                       <GuestKindIcon
-                        kind={guestKind({
-                          platform: 'pve',
-                          kind: b.kind ?? 'vm',
-                          vmid: b.guest ? Number(b.guest) : undefined,
-                        })}
+                        kind={guestKind(
+                          {
+                            platform: 'pve',
+                            kind: b.kind ?? 'vm',
+                            vmid: b.guest ? Number(b.guest) : undefined,
+                          },
+                          currentLocale(),
+                        )}
                       />
                       <span className={cx(styles.mono, styles.ellipsis)}>{g?.name ?? b.guest ?? DASH}</span>
                       {b.guest ? <span className={styles.gId}>{b.guest}</span> : null}
@@ -126,7 +130,7 @@ export function BackupTable({
                   >
                     {backupMade(b, now, timeZone) || DASH}
                     {b.protected ? (
-                      <span role="img" aria-label="Protected" title="Protected">
+                      <span role="img" aria-label={liveT('srv.protected')} title={liveT('srv.protected')}>
                         <Icon icon={Shield} size={13} />
                       </span>
                     ) : null}
@@ -136,7 +140,7 @@ export function BackupTable({
                   <span className={wb.wbCell}>
                     <span className={styles.mono}>{b.storage}</span>
                     {b.verified === 'ok' ? <StateCell tone="ok" text="verified" /> : null}
-                    {b.verified === 'failed' ? <Badge tone="bad">check failed</Badge> : null}
+                    {b.verified === 'failed' ? <Badge tone="bad">{liveT('srv.checkFailed')}</Badge> : null}
                   </span>
                 </td>
                 <td className={cx(styles.num, styles.dropS)}>
@@ -146,7 +150,7 @@ export function BackupTable({
                   <span className={wb.wbCell}>
                     {b.format ?? DASH}
                     {b.encrypted ? (
-                      <span role="img" aria-label="Encrypted" title="Encrypted">
+                      <span role="img" aria-label={liveT('srv.encrypted')} title={liveT('srv.encrypted')}>
                         <Icon icon={Lock} size={12} />
                       </span>
                     ) : null}
@@ -160,19 +164,20 @@ export function BackupTable({
                       className={styles.cardLink}
                       onClick={() => setDialog({ kind: 'restore', backup: b, guest: target })}
                     >
-                      Restore…<span className={styles.srOnly}> the backup of {when}</span>
+                      {liveT('srv.restore2')}
+                      <span className={styles.srOnly}> {liveT('srv.theBackupOfWhen', { when })}</span>
                     </button>
                     <button
                       type="button"
                       className={styles.iconBtn}
-                      aria-label={`More for the backup of ${when}`}
+                      aria-label={liveT('srv.moreForTheBackupOfWhen', { when })}
                       aria-haspopup="menu"
                       disabled={busy}
                       onClick={(e) =>
                         menu.openFrom(
                           e.currentTarget,
                           `backup:${b.volume}`,
-                          `The backup of ${when}`,
+                          liveT('srv.theBackupOf2', { when }),
                           [
                             {
                               label: b.protected ? t('backups.unprotect') : t('backups.protect'),

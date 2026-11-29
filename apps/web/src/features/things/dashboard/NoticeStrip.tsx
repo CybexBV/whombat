@@ -17,6 +17,7 @@ import { Button } from '../../../components/Button';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { KEEP_QUIET_WORDS } from '../../../i18n/clientWords';
+import { liveT } from '../../../i18n/live';
 import { useNeedsYouWords } from '../../../i18n/words';
 import { NoticeMenu, QuietUndo } from '../quiet/NoticeMenu';
 import things from '../Things.module.css';
@@ -36,14 +37,18 @@ const TILE_TONES: Record<ThingPageNotice['tone'], string | undefined> = {
 
 /** What a screen reader hears before a line's title: how serious it is (the tile's colour says it to the eye). */
 const TONE_WORDS: Record<ThingPageNotice['tone'], string> = {
-  bad: 'Problem: ',
-  warn: 'Needs a look: ',
+  get bad() {
+    return liveT('srv.problem');
+  },
+  get warn() {
+    return liveT('srv.needsALook');
+  },
   info: '',
 };
 
 /** The words of a row's way forward: only “Ask {assistant}” or “Show”, whatever the line's own label. */
 function rowLink(link: ThingPageLink, ask: string): ThingPageLink {
-  return { ...link, label: link.kind === 'ask' ? ask : 'Show' };
+  return { ...link, label: link.kind === 'ask' ? ask : liveT('srv.show') };
 }
 
 export function NoticeStrip({ panel, ctx }: { panel: NoticesPanel; ctx: DashboardContext }) {
@@ -55,7 +60,7 @@ export function NoticeStrip({ panel, ctx }: { panel: NoticesPanel; ctx: Dashboar
   const strip = stripLines(panel.items);
   if (!strip.lines.length) return null;
   const all = handleTheseView(strip.asking, ctx.research, ctx.thing.name, words.name);
-  const title = panel.title || 'Worth a look';
+  const title = panel.title || liveT('srv.worthALook');
   const visible = new Set([
     ...(open ? [...strip.now, ...strip.quiet] : strip.shown),
     ...(headsUps ? strip.soon : []),
@@ -141,7 +146,7 @@ export function NoticeStrip({ panel, ctx }: { panel: NoticesPanel; ctx: Dashboar
               aria-expanded={open}
               onClick={() => setOpen((o) => !o)}
             >
-              {open ? 'Show fewer' : `Show ${strip.more} more`}
+              {open ? liveT('srv.showFewer') : liveT('srv.showMoreMore', { more: strip.more })}
             </button>
           ) : null}
           {all?.label ? (

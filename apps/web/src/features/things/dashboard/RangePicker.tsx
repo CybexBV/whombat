@@ -9,6 +9,7 @@ import type { HostSeriesRange } from '@whombat/core';
 import { cx } from '../../../components/cx';
 import { SegmentedControl } from '../../../components/SegmentedControl';
 import { DASHBOARD_RANGE_WORDS } from '../../../i18n/clientWords';
+import { liveT } from '../../../i18n/live';
 import { Dot } from '../parts';
 import styles from './Head.module.css';
 
@@ -30,7 +31,7 @@ export function RangeSeg({
       options={ranges.map((r) => ({ value: r, label: DASHBOARD_RANGE_WORDS[r] }))}
       value={value}
       onChange={onChange}
-      label="Range"
+      label={liveT('srv.range')}
       variant="soft"
       className={cx(styles.seg, className)}
     />

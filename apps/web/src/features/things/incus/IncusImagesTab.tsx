@@ -25,6 +25,7 @@ import { Button } from '../../../components/Button';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { SegmentedControl } from '../../../components/SegmentedControl';
+import { liveT } from '../../../i18n/live';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { GuestKindIcon } from '../GuestName';
 import { Check, FormDialog, SelectField, TextField } from '../manage/fields';
@@ -64,18 +65,21 @@ export function IncusImagesTab({
           ...(img.project !== 'default' ? { project: img.project } : {}),
         },
         name: imageName(img),
-        what: incusTaskWhat('image.refresh', imageName(img)),
-        done: incusDoneText('image.refresh', imageName(img)),
+        what: incusTaskWhat('image.refresh', imageName(img), currentLocale()),
+        done: incusDoneText('image.refresh', imageName(img), currentLocale()),
       },
       { inline: false },
     );
   return (
     <>
       <Card
-        title="Images"
+        title={liveT('srv.images')}
         meta={
           images.length
-            ? `${images.length} on this server · ${formatBytesBinary(images.reduce((a, i) => a + i.sizeBytes, 0))}`
+            ? liveT('srv.nOnThisServerValue', {
+                n: images.length,
+                value: formatBytesBinary(images.reduce((a, i) => a + i.sizeBytes, 0)),
+              })
             : undefined
         }
         link={
@@ -98,10 +102,10 @@ export function IncusImagesTab({
             <thead>
               <tr>
                 <th scope="col" className={styles.cellMain}>
-                  Image
+                  {liveT('srv.image')}
                 </th>
                 <th scope="col" className={styles.dropS}>
-                  Size
+                  {liveT('srv.size')}
                 </th>
                 <th scope="col" className={styles.dropL}>
                   {t('incus.added')}
@@ -110,7 +114,7 @@ export function IncusImagesTab({
                   {t('incus.lastUsed')}
                 </th>
                 <th scope="col">
-                  <span className={styles.srOnly}>Actions</span>
+                  <span className={styles.srOnly}>{liveT('srv.actions')}</span>
                 </th>
               </tr>
             </thead>
@@ -139,8 +143,8 @@ export function IncusImagesTab({
                       {[
                         i.aliases[0] ? i.description : null,
                         i.fingerprint.slice(0, 12),
-                        i.cached ? 'kept from images.linuxcontainers.org' : null,
-                        i.autoUpdate ? 'updates itself' : null,
+                        i.cached ? liveT('srv.keptFromLinuxContainers') : null,
+                        i.autoUpdate ? liveT('srv.updatesItself') : null,
                       ]
                         .filter(Boolean)
                         .join(' · ')}
@@ -155,7 +159,7 @@ export function IncusImagesTab({
                   <td className={cx(styles.num, styles.dropM)}>
                     {i.lastUsedAt
                       ? formatRelativeDay(Date.parse(i.lastUsedAt), now, timeZone, currentLocale())
-                      : 'Never'}
+                      : liveT('srv.never')}
                   </td>
                   <td>
                     {canChange ? (
@@ -168,7 +172,7 @@ export function IncusImagesTab({
                             disabled={busy}
                             onClick={() => refresh(i)}
                           >
-                            Refresh <span className={styles.srOnly}>{imageName(i)}</span>
+                            {liveT('srv.refresh')} <span className={styles.srOnly}>{imageName(i)}</span>
                           </button>
                         ) : null}
                         <button
@@ -177,7 +181,7 @@ export function IncusImagesTab({
                           style={{ marginLeft: 0 }}
                           onClick={() => setOpen({ kind: 'delete', img: i })}
                         >
-                          Delete… <span className={styles.srOnly}>{imageName(i)}</span>
+                          {liveT('srv.delete')} <span className={styles.srOnly}>{imageName(i)}</span>
                         </button>
                       </span>
                     ) : null}
@@ -187,7 +191,7 @@ export function IncusImagesTab({
             </tbody>
           </table>
         ) : (
-          <Empty>No images yet: download one, or make one from an instance’s More menu.</Empty>
+          <Empty>{liveT('srv.noImagesYetDownloadOneOr')}</Empty>
         )}
         {images.some((i) => i.cached) ? <p className={styles.cardNote}>{t('incus.cachedNote')}</p> : null}
       </Card>
@@ -233,7 +237,7 @@ function DownloadDialog({
       ...INCUS_COMMON_IMAGES,
     ]),
   ];
-  const bad = remoteAliasError(alias);
+  const bad = remoteAliasError(alias, currentLocale());
   const clean = alias.trim().replace(/^images:/, '');
   return (
     <FormDialog
@@ -252,7 +256,7 @@ function DownloadDialog({
             op: 'image.download',
             params: { alias: clean, type, ...(project !== 'default' ? { project } : {}), autoUpdate: auto },
             name: clean,
-            what: incusTaskWhat('image.download', clean),
+            what: incusTaskWhat('image.download', clean, currentLocale()),
           });
           if (out.ok) onClose();
           else {
@@ -263,13 +267,13 @@ function DownloadDialog({
       }
     >
       <TextField
-        label="Image"
+        label={liveT('srv.image')}
         mono
         list={listId}
         value={alias}
         autoFocus
         error={bad ?? fields.alias}
-        hint="Like debian/13, ubuntu/24.04 or alpine/3.22; add /cloud for one that reads cloud-init."
+        hint={liveT('srv.likeDebian13Ubuntu2404')}
         onChange={(e) => setAlias(e.target.value)}
       />
       <datalist id={listId}>
@@ -278,7 +282,7 @@ function DownloadDialog({
         ))}
       </datalist>
       <div className={styles.field}>
-        <span>Kind</span>
+        <span>{liveT('srv.kind')}</span>
         <SegmentedControl
           options={[
             { value: 'container', label: t('incus.container') },
@@ -286,13 +290,13 @@ function DownloadDialog({
           ]}
           value={type}
           onChange={setType}
-          label="Kind"
+          label={liveT('srv.kind')}
           variant="soft"
         />
       </div>
       {projects.length > 1 ? (
         <SelectField
-          label="Project"
+          label={liveT('srv.project')}
           options={projects.map((p) => ({ value: p, label: p }))}
           value={project}
           onChange={(e) => setProject(e.target.value)}
@@ -324,9 +328,9 @@ function DeleteImageDialog({
   const name = imageName(img);
   return (
     <FormDialog
-      title={`Delete ${name}?`}
-      description="Instances made from it keep running; new ones can’t start from it until it’s downloaded again."
-      action={busy ? 'Deleting…' : 'Delete image'}
+      title={liveT('srv.deleteName', { name })}
+      description={liveT('srv.instancesMadeFromItKeepRunning')}
+      action={busy ? liveT('srv.deleting') : liveT('srv.deleteImage')}
       serious
       busy={busy}
       error={error}
@@ -342,8 +346,8 @@ function DeleteImageDialog({
             },
             confirm: true,
             name,
-            what: incusTaskWhat('image.delete', name),
-            done: incusDoneText('image.delete', name),
+            what: incusTaskWhat('image.delete', name, currentLocale()),
+            done: incusDoneText('image.delete', name, currentLocale()),
           });
           if (out.ok) onClose();
           else setError(out.message);

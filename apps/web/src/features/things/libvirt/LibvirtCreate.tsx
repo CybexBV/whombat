@@ -30,7 +30,8 @@ import { type ReactNode, useState } from 'react';
 import { Button } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
 import { Modal, ModalTitle } from '../../../components/Modal';
-import { useWebI18n } from '../../../i18n/provider';
+import { liveT } from '../../../i18n/live';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import wc from '../HostFleet.module.css';
 import { Check, FormDialog, Section, SelectField, TextField } from '../manage/fields';
 import { ErrorLine, Skeleton } from '../parts';
@@ -120,11 +121,11 @@ function CreateForm({
   const variants = osVariantsOf(choices);
   const isos = libvirtIsos(choices.isos);
   const variant = variants.find((v) => v.id === f.osVariant);
-  const note = osVariantNote(variant, choices.firmware ?? detail.libvirt?.firmware);
+  const note = osVariantNote(variant, choices.firmware ?? detail.libvirt?.firmware, currentLocale());
   const links = lvLinkOptions(choices);
-  const canGetIso = isoTargets(detail.libvirt).length > 0;
+  const canGetIso = isoTargets(detail.libvirt, currentLocale()).length > 0;
   const submit = () => {
-    const errs = libvirtCreateErrors(f);
+    const errs = libvirtCreateErrors(f, currentLocale());
     setErrors(errs);
     if (hasErrors(errs) || note?.blocked) return;
     void (async () => {
@@ -137,7 +138,7 @@ function CreateForm({
         if (field) mapped[field] = v;
       }
       setErrors(mapped);
-      setError(Object.keys(mapped).length ? 'Some fields need a look.' : out.message);
+      setError(Object.keys(mapped).length ? liveT('srv.someFieldsNeedALook') : out.message);
     })();
   };
   return (
@@ -188,7 +189,7 @@ function CreateForm({
                 ...isos.map((i) => ({
                   value: i.volid,
                   label: `${i.name}${i.sizeBytes != null ? ` · ${formatBytesBinary(i.sizeBytes)}` : ''}`,
-                  group: storageWord(i.place),
+                  group: storageWord(i.place, currentLocale()),
                 })),
               ]}
               hint={
@@ -200,7 +201,7 @@ function CreateForm({
                     </button>
                   </>
                 ) : isos.length ? undefined : (
-                  'No ISO images on this server yet.'
+                  liveT('srv.noISOImagesOnThisServer')
                 )
               }
               onChange={(e) => set('iso', e.target.value)}
@@ -210,7 +211,7 @@ function CreateForm({
         <Section title={t('lv.cpuAndMemory')}>
           <Row>
             <TextField
-              label="vCPUs"
+              label={liveT('srv.vcpus')}
               inputMode="numeric"
               value={f.vcpus}
               error={errors.vcpus}
@@ -236,7 +237,7 @@ function CreateForm({
                 choices.storages.length
                   ? choices.storages.map((s) => ({
                       value: s.id,
-                      label: `${storageWord(s.id)}${s.availBytes != null ? ` · ${formatBytesBinary(s.availBytes)} free` : ''}`,
+                      label: `${storageWord(s.id, currentLocale())}${s.availBytes != null ? liveT('srv.sizeFree', { size: formatBytesBinary(s.availBytes) }) : ''}`,
                     }))
                   : [{ value: '', label: t('lv.nowhere') }]
               }
@@ -248,9 +249,7 @@ function CreateForm({
               value={f.diskGb}
               error={errors.diskGb}
               hint={
-                /^win/.test(f.osVariant)
-                  ? 'On SATA, so Windows sees it without drivers.'
-                  : 'On VirtIO, qcow2.'
+                /^win/.test(f.osVariant) ? liveT('srv.onSATASoWindowsSeesIt') : liveT('srv.onVirtIOQcow2')
               }
               onChange={(e) => set('diskGb', e.target.value)}
             />
@@ -265,8 +264,8 @@ function CreateForm({
               options={links.length ? links : [{ value: '', label: t('lv.noneFound') }]}
               hint={
                 f.link.startsWith('bridge:')
-                  ? 'It joins the host’s network and gets an address from your router.'
-                  : 'libvirt’s network: it reaches out through the host.'
+                  ? liveT('srv.itJoinsTheHostsNetworkAnd')
+                  : liveT('srv.libvirtsNetworkItReachesOutThrough')
               }
               onChange={(e) => set('link', e.target.value)}
             />
