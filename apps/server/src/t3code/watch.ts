@@ -296,8 +296,7 @@ export class T3Watcher {
       .from(t3Watches)
       .innerJoin(catalogConnections, eq(catalogConnections.id, t3Watches.connectionId))
       .where(and(eq(t3Watches.state, 'watching'), eq(catalogConnections.status, 'active')))
-      // The ones read longest ago first (new and re-armed ones have not been read), so every thread gets its turn
-      // however many are watched.
+      // Read longest ago first (new and re-armed ones never were): every thread gets its turn, however many there are.
       .orderBy(sql`${t3Watches.checkedAt} asc nulls first`, asc(t3Watches.armedAt))
       .limit(T3_WATCH_PER_PASS);
     let next = 0;
