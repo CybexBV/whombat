@@ -1,7 +1,7 @@
 # Full Proxmox support on Android (AP-1485…AP-1514)
 
 John, 2026-10-17: “Implement full support for Proxmox.” Whombat decides what that means in `docs/decisions/proxmox.md`
-(PX-01…PX-11); this is the phone's part, stream MA of `docs/implementation/proxmox/assignment.md`: PX-06 (a guest's own
+(PX-01…PX-11); this is the phone's part, stream MA of `docs/archive/implementation/proxmox/assignment.md`: PX-06 (a guest's own
 screen instead of the power-only sheet, and a server's Backups), with PX-03 (backup jobs), PX-05 (long work reports
 back) and PX-07 (hints with a way out). Contracts 0.81.0 (CT-353…CT-356). It narrows `one-whombat-mobile.md` AP-1367.
 

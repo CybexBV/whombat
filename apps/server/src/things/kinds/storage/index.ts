@@ -1,4 +1,4 @@
-/** The storage services' kinds (service-dashboards.md SD-50…SD-57; brief `docs/implementation/service-dashboards/assignment.md`). */
+/** The storage services' kinds (service-dashboards.md SD-50…SD-57; brief `docs/archive/implementation/service-dashboards/assignment.md`). */
 import { withPlaceLines } from '../../../backup-places/nas/watch';
 import type { KindModule } from '../registry';
 import { IMMICH_KIND } from './immich';

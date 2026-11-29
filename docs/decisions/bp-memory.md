@@ -1,6 +1,6 @@
 # Workstream B: durable memory and context continuity (`bp/memory`)
 
-Buzz-parity workstream B (docs/implementation/buzz-parity/PLAN.md). BP-01…12 (`buzz-parity.md`) bind it; in
+Buzz-parity workstream B (docs/archive/implementation/buzz-parity/PLAN.md). BP-01…12 (`buzz-parity.md`) bind it; in
 particular BP-06 (no bodies in signed events), BP-07 (retrieved data is data) and BP-10 (durable background
 work). Buzz (`block/buzz`) was a reference for patterns only; no code was copied.
 

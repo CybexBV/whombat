@@ -2,7 +2,7 @@
 
 John, 2026-10-19 (Whombat main checkout): “Implement group 1 and pi-hole + Nginx Proxy Manager + IMAP/SMTP + TrueNAS,
 ESPHome.” Whombat `docs/decisions/connections-more.md` CM-01…CM-30 (contracts 0.97.0, CT-470…CT-499); this is stream A
-of the build (Whombat `docs/implementation/connections-more/assignment.md`), mainly CM-19…CM-22, CM-28 and CM-29. The
+of the build (Whombat `docs/archive/implementation/connections-more/assignment.md`), mainly CM-19…CM-22, CM-28 and CM-29. The
 web, `@whombat/brand` and `@whombat/client` are `connections-more-web.md` (AP-2760…AP-2809). Not in the mocks (B-05):
 the phone shows the new connections the way it shows every connection.
 

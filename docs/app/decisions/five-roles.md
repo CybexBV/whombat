@@ -6,7 +6,7 @@ of sense, I like this new approach”, and “Implement this fully on a new bran
 Associate, Developer, Operator and Lead — each with an optional focus, five characters, the Associate in Pippa's look,
 Lead once there is a team, the legacy picker on older Whombats. The shapes are contracts 0.37.0 (CT-228…CT-233,
 vendored in `ab4cb25`). The role-level choices made here are RO-DA01…RO-DA13 (Whombat
-`docs/implementation/five-roles/app-decisions.md`). Not mocked (B-05): the role rows and the focus follow the role
+`docs/archive/implementation/five-roles/app-decisions.md`). Not mocked (B-05): the role rows and the focus follow the role
 cards and the audit log's filter chips; the focus select follows Configure's fields. All copy is core's unless listed
 as ours.
 
@@ -41,7 +41,7 @@ Also, we should make it more personal, so we need to show the names of the agent
 spec is Whombat `docs/decisions/role-consolidation.md` RO-40…RO-47; the shapes are contracts 0.38.0 (CT-234…CT-236:
 `ROLE_CAPABILITIES`, `rolePacks` without a focus, `HIRE_PACKS_MAX` 16 / `LEGACY_HIRE_PACKS_MAX` 8, feature
 `agents.role_skills`, “Software Developer”, Hazel and Ace). Role-level choices are RO-DA21…RO-DA30 (Whombat
-`docs/implementation/five-roles/app-decisions-0.27.md`). Supersedes AP-629's focus chips, job-line gating and rolled
+`docs/archive/implementation/five-roles/app-decisions-0.27.md`). Supersedes AP-629's focus chips, job-line gating and rolled
 names, AP-630 and AP-631's role-with-focus lines.
 
 **Gating.** The personal picker and the job line need `agents.role_skills` (`hasRoleSkills`); without it — a 0.37

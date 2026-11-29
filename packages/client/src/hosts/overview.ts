@@ -1,5 +1,5 @@
 /**
- * Overview's servers on one page (docs/decisions/overview-one-page.md): one row a server with the same five cells —
+ * Overview's servers on one page (docs/decisions/archive/overview-one-page.md): one row a server with the same five cells —
  * Processor over 24 hours, Memory, Storage, Temperature, Running — in the order a person reads trouble (worst first, a
  * server that runs on another under it), the section's summary line and the processor's small 24 hour line. The figures
  * come from `serverFigures` and the words from the tiles' bands, so the server's page and Overview say the same. Pure:

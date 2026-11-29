@@ -1,6 +1,6 @@
 # Server efficiency (SV-01…SV-13, SV-14…SV-23)
 
-Stream SP of the 2026-10-07 improvement-review build (`docs/implementation/improvement-review/assignment.md` §4.1,
+Stream SP of the 2026-10-07 improvement-review build (`docs/archive/implementation/improvement-review/assignment.md` §4.1,
 report A2-1, 2, 3, 5, 6, 9, 10, 11, 12 and the server half of A3-3). No contract change: `@whombat/core` stays as
 vendored; every response, realtime event and ordering a client sees is the same. Migration **`0084_read_indexes`**
 (expand, indexes only).

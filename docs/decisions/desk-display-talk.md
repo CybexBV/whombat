@@ -1,7 +1,7 @@
 # The desk display: talking to the assistant (stream T)
 
 Decisions the talk stream made building desk-display.md DK-06 and DK-07 (build brief
-`docs/implementation/desk-display/assignment.md` §2.3, §2.4, §3 T) on contracts 0.100.0 (`DeskTalk`, `DeskServer`, the
+`docs/archive/implementation/desk-display/assignment.md` §2.3, §2.4, §3 T) on contracts 0.100.0 (`DeskTalk`, `DeskServer`, the
 voice socket's `VoiceHealth`, `VoiceSttRequest`/`Answer`, `VoiceTtsRequest`/`Answer`, `DispatchContext.desk`; CT-527,
 CT-529, CT-532). No migration. Code: `apps/server/src/desk/talk.ts` (the talk, the reply watch, the words),
 `talk-mark.ts` (the question's mark, the turn's `desk`, who reads the screen now); `apps/server/src/voice/speech.ts`

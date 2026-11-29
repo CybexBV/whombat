@@ -1,6 +1,6 @@
 # Workstream: spend (SP)
 
-Workstream `agent-capabilities` (2026-09-28; assignment `docs/implementation/agent-capabilities/assignment.md` §6). A
+Workstream `agent-capabilities` (2026-09-28; assignment `docs/archive/implementation/agent-capabilities/assignment.md` §6). A
 read-only view of what agents' turns used, from the usage Whombat already stores (`dispatches.usage`:
 `{inputTokens, outputTokens, costUsd?}` per finished turn, as the provider reported it).
 

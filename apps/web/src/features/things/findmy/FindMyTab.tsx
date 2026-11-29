@@ -1,5 +1,5 @@
 /**
- * The Find My connection's Find My tab (docs/implementation/macos/findmy.md §5, findmy-connection.md §1.3): the people
+ * The Find My connection's Find My tab (docs/archive/implementation/macos/findmy.md §5, findmy-connection.md §1.3): the people
  * Find My shows on the Mac the connection reads, through Whombat Helper when the tab opens on an old read, every 15
  * minutes while it stays open and on “Read again”; a map the Mac draws in the page's theme with each person's avatar on
  * it, ＋ and − to zoom and “Fit everyone”; under it how the box reads while nobody looks; and for one person “Show

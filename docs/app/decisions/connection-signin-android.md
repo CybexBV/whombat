@@ -3,7 +3,7 @@
 John, 2026-10-21: “We have lots of connections, but some of them don't work correctly regarding the sign-in process. For
 example Plex auth is not working when it has 2FA.” The product decisions are Whombat's
 `docs/decisions/connection-signin.md` (SG-01…SG-22); this is stream A of
-`docs/implementation/connection-signin/assignment.md` there: the phone's side of SG-01 (signing in on the service's own
+`docs/archive/implementation/connection-signin/assignment.md` there: the phone's side of SG-01 (signing in on the service's own
 page), SG-06 (a code that belongs to a challenge) and SG-09 (a session's two-step code, asked once), on contracts 0.111.0
 (CT-730…CT-749). The rules and every word are the shared client's (`connection-signin-web.md`, AP-3900…AP-3916:
 `signInChoices(…, serviceLogin)`, `serviceLoginBody`, `reconnectServiceLoginBody`, `SERVICE_LOGIN_WAIT_TEXT`,

@@ -73,8 +73,8 @@ features/approvals/
 
 John: “I would like to be able to assign both merge and deploy to an agent when I want to. For both I would like to
 introduce 3 states: disable / enable / ask.” This **supersedes** the mock's “people only” for Merge into main and
-“always asks a person” for Deploy (John's call). Assignment: `docs/implementation/merge-deploy-keys/assignment.md`;
-contracts 0.34.0 / 0.34.1 (CT-211…CT-215, `docs/implementation/merge-deploy-keys/contracts-0.34.md`); the app's rows are
+“always asks a person” for Deploy (John's call). Assignment: `docs/archive/implementation/merge-deploy-keys/assignment.md`;
+contracts 0.34.0 / 0.34.1 (CT-211…CT-215, `docs/archive/implementation/merge-deploy-keys/contracts-0.34.md`); the app's rows are
 whombat-app's decision log.
 
 | # | Decision |

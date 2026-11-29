@@ -261,7 +261,7 @@ Left for later: `ssh_exec` output is decoded as UTF-8 (binary stdout comes back 
 John asked Banjo to reach `root@203.0.113.44` “using the private ssh key in the vault”. Banjo held no Vault key, so
 `vaultContextFor` returned null and its prompt said nothing about the Vault: not that his “Server Access Key” existed
 (no servers, no key for Banjo), not that SSH goes only through the Vault, not how to set it up. Built on contracts
-0.33.0 (CT-208); assignment `docs/implementation/agent-guidance/assignment.md` § B. Code: `apps/server/src/vault/context.ts`,
+0.33.0 (CT-208); assignment `docs/archive/implementation/agent-guidance/assignment.md` § B. Code: `apps/server/src/vault/context.ts`,
 `packages/agent-runtime/src/persona/vault.ts` (shared by the runner's `apps/runner/src/prompt.ts`).
 
 | # | Decision | Reason |

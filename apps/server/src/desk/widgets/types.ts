@@ -1,6 +1,6 @@
 /**
  * The seams of the screens of widgets in the runtime (docs/decisions/desk-display.md DK-126…DK-149;
- * docs/implementation/desk-display/widgets.md): what the screens' store answers (`ScreensApi`, stream R1), what a
+ * docs/archive/implementation/desk-display/widgets.md): what the screens' store answers (`ScreensApi`, stream R1), what a
  * connection's or device's widgets come from (`ThingWidgets`, stream R2) and what every resolved widget carries.
  */
 import type {

@@ -19,7 +19,7 @@ session, so it can't do this itself; the helper runs inside the session of whoev
   Helper. The agent in turn talks only to the installed app's own process (the file the kernel says it runs, and its
   code signature).
 
-The requests and answers are Whombat's `docs/implementation/macos/assignment.md` §2; what that left open is in this
+The requests and answers are Whombat's `docs/archive/implementation/macos/assignment.md` §2; what that left open is in this
 repository's `docs/decisions/hosts.md` (HS-340 on).
 
 ## Layout

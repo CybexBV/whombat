@@ -1,0 +1,210 @@
+# The box, the encrypted session and the desk
+
+Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
+
+## The box and the encrypted session (`apps/server/src/managed/`)
+
+`managed/boot.ts` starts the session endpoint: a relay client (tickets from the manager's socket, open only while
+Whombat Link runs; a relay that names a lease in its welcome gets a `renew` with a fresh ticket about 90 s before the lease
+would end, on the same connection, and a fresh ticket with another label is a renewal too, while a change of the door
+classes still opens the connection again), a direct listener (`managed/direct/`) and, for each connection, a Noise XX responder with the box's
+content identity (`@whombat/secure-channel`) carrying the session protocol (`@whombat/protocol`); a client of another
+protocol major is told to update the app. The direct listener takes the same Noise session over the local network and
+Tailscale (in the image, off until the person signs it in), which is how the apps connect at home. It serves the web
+app's page only over HTTPS (the Tailscale name; the own address has its own listener): a browser that comes over plain
+HTTP gets one sentence naming the box's HTTPS addresses and no app code, so no page keeps a software device key
+([direct-connection.md](../decisions/direct-connection.md), [whombat-link.md](../decisions/whombat-link.md)).
+A tablet becomes a screen only from such a page. On a tailnet the box
+is one of its devices: the agent reaches the others (and the networks their subnet routers share) as it reaches the
+local network and lists them with `tailnet_devices` (`managed/tailnet-tool.ts`), the box's own networks come before the
+tailnet's routes, and the person hears when Tailscale signed the box out (`managed/direct/tailscale.ts`).
+
+**Whombat Link** (`managed/link/`, [whombat-link.md](../decisions/whombat-link.md)): every box is the same image. The
+runtime reads Link's state (`off · starting · on · grace · ended`) from the manager at start, every five minutes and after
+the owner's own change; control is its authority. While Link runs (starting, on, grace) the relay connection is open and
+the own address, phone push through control, remote help's switches (on and grace only), website feedback and kit
+envelope copies work; nothing else depends on it. The owner turns Link on (`link.on`: the runtime signs its part of the
+box's registration from `device.json` with the content key, the manager adds its own and sends `link.begin`) or off
+(`link.off`), each a signed appliance event; a change control made is recorded as `link.state_changed`. While Link is
+on or in grace the runtime also gives the manager the box's name through `link.on` whenever it is named or renamed, so
+the account site shows it (`LinkService.tellName`; the manager sends only a name control lacks, once control says Link
+still runs). `reach.get`
+answers Link, the own address and Tailscale in one; `link.whombats` the account's other Whombats for the menu under the
+box's name (the manager forwards the device op while Link runs; the runtime keeps the answer a minute and answers none
+when it can't tell); `updates.channel.get/set` pass the update channel to and from the
+manager (the helper keeps it). Grace is one Inbox item and one push asking to turn on Tailscale and to check the backup
+details' paper copy; once ended, one Inbox item says what still works and how to come back
+(`link/notices.ts`). The screen shows Link's code while it starts and Tailscale's sign-in link (`ConsoleState.reach`). A
+phone gives its own push token to the box (`push.token.set`); the box keeps it on the device's endpoint and registers it
+at control while Link runs (`link/push-tokens.ts`), and pushes go to that handle. Email through Link
+(`link/mail.ts`, [link-email.md](../decisions/link-email.md)): the owner's two choices (told when the box goes offline,
+on; notification emails through Link, off) are kept on the box, signed (`link.mail_set`) and told to control whenever it
+knows the box (`link.mail.set`); control emails the Link account when it hasn't heard from the box for two hours, and,
+when the owner chose it, the digest sends a count of what waits (`mail.send`, kind `waiting`) unless a mail server of the
+owner's own sends it, and every fixed-word notice goes by email too (kind `notice`). The only recipient is the Link
+account's own email. A box control registered before Link
+(Home among them; `device.json` names an appliance route other than `local`) keeps its claim through control,
+its reports to control and links to the hosted app; every other box is claimed on and linked to its own pages (its own
+address, else an HTTPS way such as its Tailscale name, else its address on the local network; no address at all while
+nobody can reach it, and loopback only in development), even where the image names a hosted app. Whombat has no licence. The old edition switch,
+`WHOMBAT_EDITION`, is read only where there is no `device.json` (development, tests).
+
+**Own address** (`managed/own-address/`, [own-address.md](../decisions/own-address.md)): while Link runs a box also serves
+its page at `<name>.whombat.app` (a box that hasn't moved yet at `<name>.box.whombat.app`, the old zone), with TLS ending on the box. The name is three random words, or one the person chose when they confirmed the box
+on the account site (`link.name.check`, `label` on `link.confirm`); the rules for names are core's
+`ownAddressNameProblem`, enforced by control. Control gives the name when Link starts and the manager registers it (with
+a manager from before Link the runtime draws it), orders the certificate (ACME TLS-ALPN-01) and watches Certificate
+Transparency. The owner changes the name later (`ownAddress.rename` → the manager → control's `address.rename`), and a box
+whose host is under the old zone moves itself to control's zone the same way; either way the earlier host stays served
+for 30 days (`leaving`: tickets carry it as `plbl`; the manager keeps that host's certificate and orders none for it,
+and the certificate watch covers both hosts; the runtime serves it with that certificate beside the current host's,
+makes new box passkeys only at the current host, and when the manager's date comes the host stops and the box
+passkeys made for it are removed). The manager makes one address change at a time and takes control's current host
+whenever it differs from its own (a rename whose answer it missed), and its move carries `move`, so it never undoes a
+rename. Screens, device links (`o=`), the claim link and the HTTPS addresses name the current host only. A session below session minor 6 gets no address whose host isn't the older three-word
+`box.`/`dev.` shape (`own-address/older-apps.ts`).
+The runtime polls the manager (`own-address/state.ts`; every few seconds right after Link moves, so the address a
+person who just linked the box waits for is served soon), records each certificate before it serves it, keeps what the watch
+calls foreign and raises the notices. The relay's door hands the box raw TLS streams over the relay client
+(`session/relay-client.ts`, `accepts` in the control hello): `web` ones go to a direct listener made for the door (HTTP/2
+with HTTP/1.1 for the page's WebSocket, a certificate per served host chosen by the TLS name, `:authority`/Host and the
+WebSocket's Origin exactly the host the connection arrived at, the page's CSP as a header,
+`assetlinks.json`, limits per visitor address without lockouts), `acme` ones are piped into the manager's ACME socket. A
+box whose first start had the own address on is inside A3 (`appliance_state.shared_route_off`): it is claimed only on a
+page it served (the claim link on its screen at its address, the letters on its local network), never through control,
+code pairing is off, the hosted app's page doesn't open it, and the person links it to their account with a code
+(`account.link`). Box passkeys (`managed/box-passkeys.ts`) have the host a session arrived at as RP ID (the current
+host in the apps), are made only at the current host (`address_moved` at the leaving one) and are declared to control as
+a full set. The certificate watch judges every served host; Cloudflare's two certificates for `*.whombat.app`
+(`OWN_ADDRESS_ZONE_CERTIFICATES`) are known, not foreign, within their dates.
+
+- **Enrolment** (`managed/trust.ts`, the service in `managed/trust-*.ts`): a session's endpoint key is enrolled to the person's account, the one that
+  claimed the box. A device gets in through the claim (a CPace exchange bound to both Noise keys, with the console's
+  code; on a box without a secure address the phone app makes it at the box's address on its local network). On the
+  box's own pages the proofs come first (`enroll.claim.local.prove`): the box checks the device's and answers its own,
+  and only then the device names the person, once, on that session and that connection, within the time of the
+  exchange and for the letters it proved. The runtime gives one verdict at a time across all sessions; a wrong try
+  retires its letters in memory before it is counted, and no verdict waits on the database for more than ten seconds.
+  The person at the box can ask its screen for new letters that stay for ten minutes whatever others on the network
+  tried; asking also closes the sessions of devices nobody let in, at no cost to their addresses, and changes the
+  claim link. Such sessions are admitted apart by the way they came (the relay, the local network and Tailscale, the
+  box's own address, and there a few places for the visitor whose hello shows the claim link), so nobody on the
+  internet holds a place the person at home needs. Nothing a visitor does changes the claim link: a wrong one is a try
+  of the visitor's own address, ten different ones an hour (`own-address/claim-link.ts`). While nobody claimed the box
+  and its page works, the runtime hands the link to the manager, which sends it to control with `link.status`; control
+  shows it only to the account the box is linked to, so the account site's link page opens the claim by itself once
+  the box's page answers, showing step by step what it waits for meanwhile (`own-address/claim-handover.ts`). Under the
+  claim link the
+  screen names a second way in that nobody outside can keep busy, the Tailscale page or the address on the local
+  network (`ConsoleState.fallbackUrl`). While a browser has the claim link open (a session that showed it, kept for
+  10 s after its last one), the screen says only to type the letters on that page (`ConsoleState.pageOpen`). After
+  Link it the screen moves within seconds: the manager asks control every 2 s while a code shows (for the first half
+  hour of codes) and the runtime reads the manager every second while Link starts
+  ([whombat-link.md](../decisions/whombat-link.md) LNK-59…LNK-77, LNK-79…LNK-84, LNK-88, LNK-89, [own-address.md](../decisions/own-address.md)
+  OWA-34…OWA-37, OWA-39). Other ways in: six letters on the box's own screen (`managed/screen-signin.ts`), pairing from another of the person's
+  devices, a device link, a passkey the box verifies itself (`managed/passkeys.ts`) or the recovery kit. A passkey
+  uses an owner public key in its authenticator user handle and signs the list of Whombats it opens. Control stores
+  that list and the owner seed encrypted with the passkey PRF; the client verifies it before pinning any identity.
+  An enrolled session explicitly links the credential on each additional box with a fresh assertion bound to the box
+  and session. Each box verifies enrollment itself. Removing it on one box leaves the shared cloud credential and
+  other boxes intact. Legacy per-box credentials remain supported and stay available while a replacement is verified.
+  Every setup entry point reuses the newest shared credential. The default setup checks all the
+  account’s live boxes through this device’s existing pins and enrollments, independently verifies each configured
+  backup with that exact credential, and retires older access only for fully checked scopes. Control atomically
+  refuses retirement while any recovery envelope needs the old key or its signed scope changed. Pending boxes and
+  older recovery details retain their keys; the app names when old password-manager items are safe to delete.
+  A shared credential whose signed directory already includes the box unlocks its owner seed in the fresh linking
+  assertion itself. That same evaluation checks its backup envelope, saving the derived key and reading back the
+  envelope first when needed. The action names each box and check before a prompt; cancellation keeps existing access and explains how
+  to finish.
+  Retiring a box retains shared credentials; a legacy credential that locks its backup details remains for recovery.
+  Revoking
+  never leaves the person without a device; every change is a signed appliance event. There are no cookies, bearer
+  tokens or magic links. Signing out of the box's web page closes its session and deletes the browser's personal
+  endpoint key from IndexedDB; other box tabs close their sessions too. Its separately enrolled screen key stays.
+  A tablet or computer the person makes a screen (`managed/display.ts`: it shows six letters,
+  the person types them in Settings → Screens) is enrolled as a `display`: its sessions act for no account, resolve
+  only the `screen` channel (its own state, lock and pictures), follow no topics and open no streams but its pictures;
+  it is none of the person's devices, and removing it revokes its key and deletes its screen in one commit.
+- **Requests** go through an allowlisted dispatcher (`managed/dispatcher.ts`) into the handlers in-process (the
+  session's `api` operations), with application context only. Runner handlers that need HTTP use an explicit
+  request/reply context. Mutations are durable commands: the receipt (`command_receipts`) commits in the
+  command's own transaction, so a retried command never runs twice. Downloads, resumable uploads, voice typing
+  recordings, exports, canvas collaboration and server consoles are credit-paced streams (`managed/resources.ts`).
+  Pending opens count toward the stream limit and retain cancellation during permission and resource setup.
+  Each file has one upload owner until its active write or completion stops and its handle closes. Unexpected
+  session-task failures close that connection; commands recover through their durable receipts.
+- **The manager** (`appliance/manager`) drives health, drain and resume and the claim window through the admin socket; health also says when a periodic housekeeping job stopped finishing its runs (`lib/housekeeping.ts`:
+  each job runs on its own with a deadline, so a stuck one holds up nothing else). A drain holds back new turns, executions, automation steps and commands, never sessions or reads; a
+  command waits up to 5 s for one to end (`lib/maintenance.ts`), because while an update waits for running work the
+  manager drains only for the moment it asks whether the box is quiet (running work: turns, approved actions, automation
+  steps mid-call to GitHub, a tracker or a URL, session commands, writes); the server asks the manager's socket for host measurements, the hardware report and Wi-Fi.
+  There is no licence: the admin socket has no `POST /licence` (an older manager's push gets 404 and stops there),
+  `licence.status` answers none and `licence.refresh` is refused, for older apps that still ask. Every box has its own
+  Web Push key and the person's own SMTP.
+
+## The box on its network
+
+- **The box's network** (`managed/host-network.ts`, [network-move-server.md](../decisions/network-move-server.md)):
+  owners join Wi-Fi and choose Wi-Fi only or the cable again through the manager's guard (`host.wifi.*`,
+  `host.cable.set`), each change signed in the appliance's audit log. Before Wi-Fi only the hosts service is asked to
+  move every agent to the Wi-Fi's address, and after the cable is back to the cable's (`network-move-service.ts`); the
+  move is kept a day in `box_network`, follows the address the box uses once its change is over (none when the box is
+  back where it was), and `host.network` counts the servers that found the new address. A one-minute watch
+  (`network-watch.ts`) keeps what owners are told in the Inbox: a cable that stopped while Wi-Fi carries the box, the
+  cable back as the backup (the box tries it when Wi-Fi loses Whombat and keeps it only if it reaches Whombat), and
+  connections that refuse Whombat in the check after the box's address changed, made once no cable change runs.
+  While the hosts service reconnects to its servers after the box's address changed, the servers it covers show no dot
+  and raise nothing.
+
+## Push, remote help and the desk screen
+
+- **Push** goes through the manager to control as requests with opaque references and at most a short preview the
+  person can turn off (`managed/push.ts`). A `security` push (a new device, the recovery kit) says what happened in
+  fixed words and its tap opens the page it is about (`managed/security-push.ts`,
+  [push-words.md](../decisions/push-words.md)); a remote help visit pushes once per visitor per 12 hours. A quarantined box
+  sends nothing but one `backup` push that a restore is done and waits for the person.
+- **Remote help** (`managed/remote-help.ts`) is granted and enforced by the support service; the runtime gives the
+  person its switches and records each step ([remote-help.md](../decisions/remote-help.md)); while someone is
+  connected the Inbox has a heads-up for it (`managed/remote-help-inbox.ts`), never a line in the Chat. Turning it on is
+  confirmed with a passkey that works where the person is: a box passkey on the box's own address, the hosted app's
+  in the apps, the dialog where none of theirs works (`stepUpPasskeysHere`).
+- **The desk screen** (`apps/server/src/desk/`) is the box's own display: a glance, the person's asks, talking to the agent. The glance is
+  the calm glance: the runtime gathers what's true (Home's asks and looks, the work, the fleet, the connections'
+  activity, what's coming up: `desk/calm-sources.ts`) and core's planner (`deskCalmFor`, `domain/desk-calm.ts`) decides
+  what shows from the person's choices (`DeskSettings.show`, set in Settings → Screens, which previews it with
+  `desk.preview`); the console draws `DeskGlance.calm`. The glance reads each widget's newest point only, and it and
+  Home's overview read what their parts share once per request (`homeReads`, the registry sources' `SourceCtx.reads`). The box learns its own name from the app (`desk.setName`).
+  Every screen is a grid of widgets the person arranges ([desk-display.md](../decisions/desk-display.md)):
+  the box's own, each monitor the console reports through the desk socket's `size`, each tablet or
+  computer enrolled as a screen, each a row of `screens` (`desk/screens.ts`) with its layout, pages and pop-ups, the
+  calm glance being the default layout. A page may show only at set times (`DeskPage.show`, in the person's zone): the
+  screen (`@whombat/screen` `rotationNow`, the pager) turns only through the pages whose time it is, goes to a page when
+  its window opens and back to its home after a while; a screen elsewhere is told the zone with its state. The assistant
+  makes a page with `desk.screen.addPage` (`desk/screen-pages.ts`: widgets *Add a widget* offers, placed as the editor
+  would). When a UniFi Protect doorbell rings, its event follower tells the server at once
+  (`things/kinds/home/doorbell.ts`) and each screen whose `doorbell` choice is `big` carries the doorbell's camera for a
+  minute (`desk/spotlight.ts`, `DeskGrid.spotlight`), drawn big over the dashboard. The runtime resolves each placed
+  widget into a view (`desk/widgets/`: Whombat's own from the glance's read, servers from the fleet and the hosts
+  service — a server's overview or one part of it (`opts.show`: processor, memory, network, storage, guests, temperature, alerts; `server-parts.ts`, read as its own
+  screen reads it) — Home's widgets, the connections' and devices' through `ThingWidgets`), kept at each widget's pace
+  and read again in the background so the glance never
+  waits, trimmed by the lock; the console gets them in `DeskGlance.grid` and `outputs`, pictures through the socket's
+  `image`, and Settings edits them with `desk.screens`, `desk.screen.*` and `desk.widgets`.
+  Pairing and discovery read the person's eligible places in one relational query, choosing the claimer's person
+  before requiring their account, agent and default Chat.
+  *Done today* and *Welcome back* list the tasks the agent finished in its own words (`report_done`, one per thread in
+  `done_tasks`, [done-today.md](../decisions/done-today.md)), not Home's changes.
+  A screen's widgets of a connection or device come from its page: `desk/widgets/things.ts` reads `things.page` and
+  maps its figures and panels into views (`thing-views.ts`), with each kind's hints and what a locked screen leaves out
+  in `thing-kinds.ts` ([desk-display-server.md](../decisions/desk-display-server.md)). A hint can also make a
+  widget from what the page shows without being a panel of it (*All backed up*, *Ads kept out today*, *Tonight on TV*:
+  `screen-panels.ts`, [service-dashboards.md](../decisions/service-dashboards.md)).
+  The person's own accounts (`account:<connections.id>`, `account:github`) have widgets of their own
+  (`desk/widgets/accounts.ts`, views in `account-views.ts`; [desk-display-server.md](../decisions/desk-display-server.md)): *Today* and *Next
+  meeting* from today's calendar, *Unread mail* from the inbox's own unread count (`inboxUnread`), read with the screen's
+  person's own token, and *Pull requests* and *Waiting for review* from the GitHub mirror's tables.
+
+The web and phone share recovery orchestration in `packages/client/src/managed/recovery-ceremony.ts`: identity
+checks before secrets, enrollment over the pinned session, record creation, error mapping and session cleanup.
+Their platform screens and directory loading remain in each app.

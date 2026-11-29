@@ -1,5 +1,5 @@
 /**
- * Arranging the Overview (Whombat docs/decisions/overview-arranged.md): the tiles in their arranged order with what each
+ * Arranging the Overview (Whombat docs/decisions/archive/overview-arranged.md): the tiles in their arranged order with what each
  * shows and its size, the four figures at the top, the pinned charts' widths, the edits Arrange makes to them, the
  * desk-screen widgets `overview.views` reads for them, and the words. Pure; the web and the phone arrange the same.
  */

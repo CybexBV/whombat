@@ -71,7 +71,7 @@ scheduled 5 002 → 5 177 (+175); the user turn is unchanged.
 ## Runs (AE-DR…)
 
 Stream `ae-runs`: AE-05, AE-06 and the burrow facts. Contracts 0.44.2 (CT-260), vendored here
-(`docs/implementation/agent-efficiency/contracts-0.44.2.md`).
+(`docs/archive/implementation/agent-efficiency/contracts-0.44.2.md`).
 
 | ID | Decision | Why |
 | --- | --- | --- |

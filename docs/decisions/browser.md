@@ -1,7 +1,7 @@
 # Workstream: the browser (BT)
 
 Workstream `agent-capabilities` (2026-09-28, John: “give the agents a web browser, Playwright for example, headless”;
-assignment `docs/implementation/agent-capabilities/assignment.md` §3). Agents open pages, read them, click, type and
+assignment `docs/archive/implementation/agent-capabilities/assignment.md` §3). Agents open pages, read them, click, type and
 take screenshots in a headless Chromium that **Whombat** runs — never the agent's sandbox — and sign in to websites
 with logins kept in the Vault without ever seeing the password.
 

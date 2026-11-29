@@ -1,7 +1,7 @@
 # A Find My timeline in the apps (FMT-A01 … FMT-A11)
 
 John, 2026-11-23: a Find My connection can keep a timeline of where the people he ticks were, 30 days, only he sees it,
-and the assistant can read it, on by default (`docs/implementation/macos/findmy-timeline.md`, §1 is the apps' part; the
+and the assistant can read it, on by default (`docs/archive/implementation/macos/findmy-timeline.md`, §1 is the apps' part; the
 visual reference is `findmy-timeline-mockup.html` beside it). Web and phone alike. Names here are made up (Noor, Ruben
 and Ilse, a Mac called studio, towns Rietveen, Wilgendam and Oosterhaven).
 

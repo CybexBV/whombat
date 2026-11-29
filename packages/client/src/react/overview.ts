@@ -1,5 +1,5 @@
 /**
- * Arranging the Overview (Whombat docs/decisions/overview-arranged.md): what its tiles and figures show now
+ * Arranging the Overview (Whombat docs/decisions/archive/overview-arranged.md): what its tiles and figures show now
  * (`overview.views`, read again every minute), what a tile can show (`overview.figures`, read when its gear opens) and
  * saving the layout (`overview.arrange`), put in `home.overview` at once so every part of the page agrees before the
  * answer. Works in React DOM and React Native.

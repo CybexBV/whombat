@@ -1,4 +1,4 @@
-/** The media services' kinds (service-dashboards.md SD-20…SD-24, SD-10; brief `docs/implementation/service-dashboards/assignment.md`). */
+/** The media services' kinds (service-dashboards.md SD-20…SD-24, SD-10; brief `docs/archive/implementation/service-dashboards/assignment.md`). */
 import type { KindModule } from '../registry';
 import { RADARR_KIND, SONARR_KIND } from './arr';
 import { JELLYFIN_KIND } from './jellyfin';

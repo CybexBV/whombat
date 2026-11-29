@@ -1,26 +1,26 @@
 # The desk display: the server core
 
 Decisions the server core stream (S) made building desk-display.md (DK-01…DK-15) from the build brief
-(`docs/implementation/desk-display/assignment.md` §2, §3 “S”), on contracts 0.100.0 (CT-517…CT-534). Migration 0122.
+(`docs/archive/implementation/desk-display/assignment.md` §2, §3 “S”), on contracts 0.100.0 (CT-517…CT-534). Migration 0122.
 DK-S27… build “A screen that works at once” (DK-16…DK-25, brief `auto-pair.md` §3 “S”) on contracts 0.101.0
 (CT-538…CT-549), migration 0123; there `owners.ts` (whom it pairs with) and `box.ts` (the panel's last hour) join.
 DK-S34… build “A four-digit PIN, and staying unlocked while you're there” (DK-26…DK-35, brief `presence.md` §3 “S”) on
 contracts 0.103.0 (CT-590…CT-609), migration 0124; there `presence.ts` (the presence service's client and the watch
 loop) joins.
 DK-S40… build “One glance that fits what there is” (DK-37…DK-43) on contracts 0.104.0 (CT-601…); no migration.
-DK-S50… build “Choosing the screen's voice” (DK-50…DK-53, brief `docs/implementation/desk-voice/assignment.md`) on
+DK-S50… build “Choosing the screen's voice” (DK-50…DK-53, brief `docs/archive/implementation/desk-voice/assignment.md`) on
 contracts 0.105.0 (CT-610…CT-616), migration 0125; `managed/dispatcher.ts` and `managed/resources.ts` serve its sample
 through an export stream.
 DK-S70… build “Only the clock when nobody's there, the camera to see who is, and staying unlocked” (DK-70…DK-77, brief
-`docs/implementation/desk-display/idle-clock.md` §3 “S”) on contracts 0.107.0 (CT-640…CT-649), migration 0126.
+`docs/archive/implementation/desk-display/idle-clock.md` §3 “S”) on contracts 0.107.0 (CT-640…CT-649), migration 0126.
 DK-S80… build “Server cards three to a row, and a server's own screen” (DK-80…DK-89, brief
-`docs/implementation/desk-display/server-cards.md` §3 “S”) on contracts 0.115.0 (CT-860…CT-879); no migration;
+`docs/archive/implementation/desk-display/server-cards.md` §3 “S”) on contracts 0.115.0 (CT-860…CT-879); no migration;
 `server-page.ts` (a server's screen) joins.
 DK-S120… build “The calm glance and Settings → Screen” (DK-101…DK-125, brief
-`docs/implementation/desk-display/calm-glance.md` §3 “S1”) on contracts 3.2.0 (CT-1620…CT-1630), migration 0010;
+`docs/archive/implementation/desk-display/calm-glance.md` §3 “S1”) on contracts 3.2.0 (CT-1620…CT-1630), migration 0010;
 `calm.ts` (the planner's input), `welcome.ts` (*Welcome back*) and `options.ts` (Settings' list) join; the sources
 behind them are `calm-sources.ts` (DK-S140…).
-DK-S160… build “Screens of widgets” (DK-126…DK-149, brief `docs/implementation/desk-display/widgets.md` §3 “R1”) on
+DK-S160… build “Screens of widgets” (DK-126…DK-149, brief `docs/archive/implementation/desk-display/widgets.md` §3 “R1”) on
 contracts 3.6.0, migration 0013; `screens.ts` (the screens' store), `screen-grid.ts` and `widgets/` join.
 Code: `apps/server/src/desk/` — `service.ts` (the authority), `socket.ts` (the console server's socket), `ops.ts`
 (`desk.*`), `glance.ts`, `lock.ts`, `pin.ts`, `store.ts` (the table's commands), `power.ts`, `hardware.ts`, `tell.ts`,
@@ -176,7 +176,7 @@ here with T's signatures.
 ## The calm glance's sources (stream S2, 2026-10-27)
 
 Stream S2 of the calm glance (desk-display.md DK-110, DK-113…DK-118; brief
-`docs/implementation/desk-display/calm-glance.md` §3 “S2”) on contracts 3.2.0; no migration. Code:
+`docs/archive/implementation/desk-display/calm-glance.md` §3 “S2”) on contracts 3.2.0; no migration. Code:
 `apps/server/src/desk/calm-sources.ts` (`createDeskCalmSources`, behind the `DeskCalmSources` interface `calm.ts` reads),
 the media kinds' `activity` (`things/kinds/media/`), `ConnectionGlance.activity` (`home/types.ts`) and the health pass
 (`home/health.ts`).
@@ -194,7 +194,7 @@ the media kinds' `activity` (`things/kinds/media/`), `ConnectionGlance.activity`
 
 ## Screens of widgets (stream R1, 2026-10-27)
 
-Stream R1 of the screens of widgets (desk-display.md DK-126…DK-149; brief `docs/implementation/desk-display/widgets.md`
+Stream R1 of the screens of widgets (desk-display.md DK-126…DK-149; brief `docs/archive/implementation/desk-display/widgets.md`
 §3 “R1”) on contracts 3.6.0, migration 0013 (`screens`). Code: `apps/server/src/desk/screens.ts` (the store, its
 commands, `ScreenStore`, `revokeScreenDevice`), `screen-grid.ts` (Settings' summary, a screen's grid),
 `widgets/resolve.ts` (resolving, the cache, the lock's trimming), `widgets/own.ts`, `widgets/servers.ts`,
@@ -227,7 +227,7 @@ and `DeskService.screens` (`ScreensApi`).
 ## Every connection's widgets (stream R2, 2026-10-27)
 
 Stream R2 of the screens of widgets (desk-display.md DK-138, DK-139, DK-142, DK-148; brief
-`docs/implementation/desk-display/widgets.md` §3 “R2”) on contracts 3.6.0; no migration, no contract change. Code:
+`docs/archive/implementation/desk-display/widgets.md` §3 “R2”) on contracts 3.6.0; no migration, no contract change. Code:
 `apps/server/src/desk/widgets/things.ts` (`createThingWidgets(services)`, the runtime's `ThingWidgets`),
 `thing-views.ts` (the pure mapping of a page's panels), `thing-kinds.ts` (each kind's hints and what is private), and
 `things/images.ts` `isSnapshotRef`.
@@ -250,7 +250,7 @@ Stream R2 of the screens of widgets (desk-display.md DK-138, DK-139, DK-142, DK-
 
 ## The drawing (stream K, 2026-10-27)
 
-Stream K of the screens of widgets (desk-display.md DK-126…DK-149; brief `docs/implementation/desk-display/widgets.md`
+Stream K of the screens of widgets (desk-display.md DK-126…DK-149; brief `docs/archive/implementation/desk-display/widgets.md`
 §3 “K”): `@whombat/screen/react` draws a screen for the box's console, the web app's screen page and the editor. Code:
 `packages/screen/src/` (`Screen.tsx`, `WidgetView.tsx`, `AttentionModal.tsx`, `parts.tsx`, the pure `forms.ts`,
 `pager.ts`, `attention.ts`, `types.ts`, `words.ts`, `fixtures.ts`), `packages/screen/scripts/shots.ts`.
@@ -297,7 +297,7 @@ app and the phone. Code: `packages/screen/src/WidgetView.tsx` (`PhotoBody`, `Boa
 
 ## Screens elsewhere (stream R3, 2026-10-27)
 
-Stream R3 of the screens of widgets (desk-display.md DK-138, DK-146; brief `docs/implementation/desk-display/widgets.md`
+Stream R3 of the screens of widgets (desk-display.md DK-138, DK-146; brief `docs/archive/implementation/desk-display/widgets.md`
 §3 “R3”) on contracts 3.6.0; no migration (the `screens` table is 0013's). Code: `apps/server/src/managed/display.ts`
 (becoming a screen, `desk.screen.add`, the `screen.*` handlers, `revokeScreenKey`), `managed/display-requests.ts`
 (the letters, memory only), `desk/screen-sessions.ts` (each screen's lock, its state and pictures over R1's

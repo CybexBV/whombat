@@ -1,6 +1,6 @@
 # Feedback: navigation trail and reporter sign-in in the apps (AP-427…)
 
-Workstream `feedback-reporters` (2026-09-30), stream W of Whombat `docs/implementation/feedback-reporters/assignment.md`
+Workstream `feedback-reporters` (2026-09-30), stream W of Whombat `docs/archive/implementation/feedback-reporters/assignment.md`
 §5: the widget (loader and frame), the web app and the legal pages. The spec there is settled, as are the contracts
 `CT-160…CT-165` (`whombat-contracts/docs/decisions/contracts.md`, contracts 0.25.0) and the runtime's `FR-*`
 (`Whombat/docs/decisions/feedback-reporters.md`). For these two features they supersede, in this repository, FB-B06's

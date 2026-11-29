@@ -105,7 +105,7 @@ export const burrows = pgTable('burrows', {
    */
   agentNotes: jsonb('agent_notes').$type<StoredAgentNotes>(),
   /**
-   * How the Overview is arranged (docs/decisions/overview-arranged.md): one layout for the whole Whombat, written whole
+   * How the Overview is arranged (docs/decisions/archive/overview-arranged.md): one layout for the whole Whombat, written whole
    * by `overview.arrange`. Null: never arranged (the page draws its starting layout).
    */
   overviewLayout: jsonb('overview_layout').$type<OverviewLayout>(),

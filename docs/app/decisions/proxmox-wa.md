@@ -1,7 +1,7 @@
 # Full Proxmox support — guest editing on the web (stream WA, 2026-10-17)
 
 Stream WA of the Proxmox build (Whombat `docs/decisions/proxmox.md` PX-01, PX-08; brief
-`docs/implementation/proxmox/assignment.md`): everything Rackoon's Hardware, Options and Cloud-Init tabs edited, ported
+`docs/archive/implementation/proxmox/assignment.md`): everything Rackoon's Hardware, Options and Cloud-Init tabs edited, ported
 from `hosts/web/src/features/guest/` and restyled to Whombat's tokens. Builds on the one-Whombat port
 (`one-whombat-things.md` AP-1312, AP-1319). Contracts 0.80.3 are enough: `config.set`, `disk.resize`, `disk.move`,
 `ha.set` and `ha.remove` and the `HostGuestConfig` fields (`pending`, `pendingDelete`, `restricted`, `ha`) were there.

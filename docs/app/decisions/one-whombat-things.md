@@ -1,6 +1,6 @@
 # One Whombat — things and server pages (stream WT, 2026-10-17)
 
-Stream WT of the one-Whombat build (Whombat `docs/implementation/one-whombat/assignment.md` §7.2; product decisions
+Stream WT of the one-Whombat build (Whombat `docs/archive/implementation/one-whombat/assignment.md` §7.2; product decisions
 ONE-11…ONE-15 in Whombat `docs/decisions/one-whombat.md`). Servers in the web app: the server page (mock 2) with its six
 tabs, the guest page with editing, consoles, Add a server, “Ask about <server>”, Home's Servers card, and the hosts
 client models shared with Android. Ported from Rackoon's React UI (`hosts/web/src`), restyled to Whombat's

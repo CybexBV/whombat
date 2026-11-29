@@ -17,7 +17,7 @@ owner's RECENT USE (VT-S11).
 
 Spans contracts 0.112.0 (`docs/decisions/contracts.md` CT-780+), this runtime (VS-S01+ below, migration 0129),
 whombat-app 0.114.0 (`docs/decisions/vault-self-serve.md` there, AP-4000+). Assignment:
-`docs/implementation/vault-self-serve/assignment.md`.
+`docs/archive/implementation/vault-self-serve/assignment.md`.
 
 ## Keys come by themselves
 

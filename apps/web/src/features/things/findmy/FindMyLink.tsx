@@ -1,5 +1,5 @@
 /**
- * The Mac's one link to its Find My (docs/implementation/macos/findmy-connection.md §1.5): on a Mac's Summary, a row
+ * The Mac's one link to its Find My (docs/archive/implementation/macos/findmy-connection.md §1.5): on a Mac's Summary, a row
  * “Find My” to the page of the Find My connection that reads this Mac (its `mac` field), with that connection's line
  * from Overview (“4 people · read 5 min ago”); nothing when no Find My connection uses the Mac.
  */

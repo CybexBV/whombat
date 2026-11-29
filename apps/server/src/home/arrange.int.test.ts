@@ -1,5 +1,5 @@
 /**
- * Arranging the Overview (docs/decisions/overview-arranged.md): the layout is kept on the Whombat's row (a Postgres
+ * Arranging the Overview (docs/decisions/archive/overview-arranged.md): the layout is kept on the Whombat's row (a Postgres
  * column, written through the commit pipeline), `home.overview` carries it to every device, and a layout naming a
  * thing twice is refused. A tile that names nothing the runtime reads gets no view.
  */

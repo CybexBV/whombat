@@ -11,7 +11,7 @@ read what changed in Hermes against how Whombat uses it, change Whombat (the run
 it must change, and let the job test and ship it. Stop and ask John when the change needs his decision. You only ever
 ship to Beta, and only through the job.
 
-Read first: Whombat's `CLAUDE.md`, its `ARCHITECTURE.md` (Hermes Agent), `docs/decisions/hermes-engine.md` and
+Read first: Whombat's `CLAUDE.md`, its `docs/architecture/agent-and-turns.md` (Hermes Agent), `docs/decisions/hermes-engine.md` and
 `docs/decisions/hermes-updates.md`; here `docs/runbooks/hermes-latest-tested.md` and `docs/decisions/nixos.md` NX-430…435,
 NX-483…NX-492, and Whombat's `docs/decisions/one-repo.md` OR-66.
 
@@ -59,7 +59,7 @@ Confirm with `gh api repos/NousResearch/hermes-agent/releases` that
 - **Nothing to change** (the usual case): go to 4 without a branch.
 - **Whombat must change, and you can make the change yourself**: a worktree and branch `hermes-<version>`, based on
   `origin/main`, with every change in it (the runtime, the plugin and `appliance/` alike). Don't move the pin; the job
-  does that on top of your branch. Follow `CLAUDE.md`: decisions in their files, `ARCHITECTURE.md` in place, tests. Verify in Whombat
+  does that on top of your branch. Follow `CLAUDE.md`: decisions in their files, the architecture pages (`docs/architecture/`) in place, tests. Verify in Whombat
   `pnpm format`, `fast-test` where the maintainers have it (it runs what the change needs, `appliance/`'s steps
   included; else `pnpm check`), `pnpm hermes:test --hermes v<version>` and `--hermes pin`.
   Commit (`Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`), don't push.

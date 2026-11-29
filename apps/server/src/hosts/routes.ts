@@ -599,7 +599,7 @@ export const MANAGE_ROUTES: Record<HostManageRequest['op'], ManageRoute> = {
     path: (s, g, p) => `${G(s, g as string)}/replication/${need(p, 'job')}`,
     pathParams: ['job'],
   },
-  // Backup jobs (PX-03, docs/implementation/proxmox/assignment.md §2.1).
+  // Backup jobs (PX-03, docs/archive/implementation/proxmox/assignment.md §2.1).
   'backupjob.create': {
     method: 'POST',
     guest: false,

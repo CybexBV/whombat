@@ -902,7 +902,7 @@ func uiRequest(req proto.ScreenRequest) (map[string]any, error) {
 	return m, nil
 }
 
-// The map steps' limits (Whombat docs/implementation/macos/findmy.md).
+// The map steps' limits (Whombat docs/archive/implementation/macos/findmy.md).
 const (
 	mapQueriesMax = 8
 	mapQueryMax   = 300

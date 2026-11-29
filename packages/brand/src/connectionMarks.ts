@@ -29,7 +29,7 @@
  * GitHub Actions (Whombat service-dashboards.md “GitHub Actions”): Simple Icons 16.35.0 `githubactions` (CC0) in its blue.
  * T3 Code (Whombat t3code.md): the “T3” of its own logo (MIT, © 2026 T3 Tools Inc., `assets/prod/logo.svg`), white letters
  * on a black tile there; the letters alone in `currentColor` here, as GitHub's black mark, so they read on either theme.
- * Find My (docs/implementation/macos/findmy-connection.md) has a neutral mark of Whombat's own, drawn in Lucide's stroke:
+ * Find My (docs/archive/implementation/macos/findmy-connection.md) has a neutral mark of Whombat's own, drawn in Lucide's stroke:
  * a location pin over two people. Apple's Find My icon is never shown.
  * 1Password (Whombat onepassword-sync.md): Simple Icons 16.35.0 `1password` (CC0) in its blue.
  */

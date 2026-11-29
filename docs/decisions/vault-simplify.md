@@ -13,7 +13,7 @@ ChatGPT sign-in).
 Code: `apps/server/src/vault/`, `packages/core/src/vault/`, `packages/core/src/domain/guides.ts` (`GuideVaultAsk`),
 `packages/core/src/contracts/mcp-setup.ts` (`vault_ask`), `apps/runner/src/logins.ts`,
 `packages/hermes-whombat/whombat_hermes/logins.py`, `packages/commands` (the commands' SSH), the Vault and guide-card
-screens on web and phone. Implementation brief: `docs/implementation/vault-simplify/assignment.md`.
+screens on web and phone. Implementation brief: `docs/archive/implementation/vault-simplify/assignment.md`.
 
 ## The Vault stays
 
@@ -69,7 +69,7 @@ a site sends, and only in the Chat room; a server's password came only from a ch
 Contracts 3.14.0 (additive, a minor): the new `vault_ask` kinds and their inputs and answers, the card's `server`
 choices and file field, `totp` settable, a server's kept password, `vault_add_server`'s ignored `password`. Migrations:
 the server's kept password and the login's authenticator key (stream A), the switch on the entry (stream C). Built in
-four streams (`docs/implementation/vault-simplify/assignment.md`): contracts first, then the asks on the server, runner,
+four streams (`docs/archive/implementation/vault-simplify/assignment.md`): contracts first, then the asks on the server, runner,
 plugin and commands (with VLT-20); the app's cards and pages; the clean-up (VLT-10…12, VLT-30).
 
 ## Contracts (stream K)

@@ -1,5 +1,5 @@
 /**
- * A connection's settings that are choices, changed later from its page (docs/implementation/macos/findmy-connection.md
+ * A connection's settings that are choices, changed later from its page (docs/archive/implementation/macos/findmy-connection.md
  * §2.1): a `select` with its own options (Find My's Read in the background), and a choice the service gives when the
  * app knows the choices itself — the Mac of an entry checked through a Mac (Find My's), from the servers Whombat
  * watches. The rest of a `fromService` choice (Moneybird's administration) is only asked when connecting, and so are

@@ -1,4 +1,4 @@
-/** The infra services' kinds (service-dashboards.md; brief `docs/implementation/service-dashboards/assignment.md`). */
+/** The infra services' kinds (service-dashboards.md; brief `docs/archive/implementation/service-dashboards/assignment.md`). */
 import type { KindModule } from '../registry';
 import { CLOUDFLARE_KIND } from './cloudflare';
 import { GRAFANA_KIND } from './grafana';

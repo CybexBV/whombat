@@ -5,7 +5,7 @@ something happens on GitHub (a new issue or pull request, new commits, checks, a
 The tracker customer sends a report, or when you press Run now. Each automation is a list of steps — ask the agent, post a
 message, ask you to approve, wait, check a condition, open a pull request, comment on GitHub, merge, write back to
 The tracker, reply to the customer, call a URL — and every step shows on the run's page. You make and change automations by
-talking to the agent; there is no form or editor. How it is built: `ARCHITECTURE.md`, “Automations”; decisions:
+talking to the agent; there is no form or editor. How it is built: `docs/architecture/automations.md`; decisions:
 `docs/decisions/automation-chat.md`, `bp-automations.md`, `automation-recipes.md`, `report-trackers.md` and
 `automations-final.md`.
 

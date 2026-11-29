@@ -1,5 +1,5 @@
 /**
- * How the Overview is arranged (Whombat docs/decisions/overview-arranged.md): one layout for the whole Whombat, which
+ * How the Overview is arranged (Whombat docs/decisions/archive/overview-arranged.md): one layout for the whole Whombat, which
  * the person changes with the page's Arrange. It says what each connection's tile shows, how big it is and where it
  * sits, which four figures lead the page, and how wide each pinned chart is. A tile shows what a desk-screen widget
  * would (`DeskWidgetSpec` of type `figures` or `panel`), so the figures and panels a tile offers and the values it draws

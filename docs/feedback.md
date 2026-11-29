@@ -1,8 +1,8 @@
 # Whombat Feedback
 
 An optional form for **your website**: visitors report a problem or suggest an idea without leaving the page. Each
-report becomes a thread in your **Feedback** room, where the agent assesses it. How it is built: `ARCHITECTURE.md`,
-“Whombat Feedback”; decisions: [`decisions/feedback.md`](decisions/feedback.md),
+report becomes a thread in your **Feedback** room, where the agent assesses it. How it is built:
+`docs/architecture/server-features.md`, “Whombat Feedback”; decisions: [`decisions/feedback.md`](decisions/feedback.md),
 [`decisions/feedback-drop.md`](decisions/feedback-drop.md) and
 [`decisions/feedback-reporters.md`](decisions/feedback-reporters.md). Runnable examples:
 [`examples/feedback/`](../examples/feedback/README.md).

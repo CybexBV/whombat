@@ -1,5 +1,5 @@
 /**
- * Find My on a Mac's page in React (docs/implementation/macos/findmy.md §5), the same on the web and the phone: what
+ * Find My on a Mac's page in React (docs/archive/implementation/macos/findmy.md §5), the same on the web and the phone: what
  * Whombat read last, asked again every couple of seconds while a read or a picture is under way; a read when the tab
  * opens on an old read and every quarter of an hour while it stays open; the exact picture of one person; and the map,
  * drawn by the Mac at the card's size. The map and the pictures are larger than one session message, so the session

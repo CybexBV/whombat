@@ -1,6 +1,6 @@
 # One Whombat — servers inside Whombat (stream SH, 2026-10-17)
 
-Stream SH of `docs/implementation/one-whombat/assignment.md` §6.2, under `docs/decisions/one-whombat.md` (ONE-11…ONE-15)
+Stream SH of `docs/archive/implementation/one-whombat/assignment.md` §6.2, under `docs/decisions/one-whombat.md` (ONE-11…ONE-15)
 and contracts 0.80.0 (CT-339, CT-342). The hosts service is Rackoon's hub run headless (`whombat-hosts`, contract
 `hosts/docs/WHOMBAT.md`). Code: `apps/server/src/hosts/`.
 

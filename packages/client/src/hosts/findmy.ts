@@ -1,9 +1,9 @@
 /**
- * Find My through a Mac, in words and numbers both apps share (docs/implementation/macos/findmy.md §5): when the tab
+ * Find My through a Mac, in words and numbers both apps share (docs/archive/implementation/macos/findmy.md §5): when the tab
  * reads again, what its one line says (the screen's own reason first, then a read under way, then why the last read
  * didn't work), each person's line, the map's size and zoom, where each person's avatar sits on the picture, the
  * exact picture's words, and how the box reads it while nobody looks. The tab is the Find My connection's
- * (docs/implementation/macos/findmy-connection.md); the Mac's page links to it. Pure; the hooks are `findmy-react.ts`.
+ * (docs/archive/implementation/macos/findmy-connection.md); the Mac's page links to it. Pure; the hooks are `findmy-react.ts`.
  */
 import { thingHref } from '@whombat/core';
 import {

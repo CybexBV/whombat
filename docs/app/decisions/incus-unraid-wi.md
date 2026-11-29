@@ -1,7 +1,7 @@
 # Full Incus support and the self guest — the web (stream WI, 2026-10-17)
 
 Stream WI of the Incus and unRAID build (Whombat `docs/decisions/incus-unraid.md` IU-01…IU-12; brief
-`docs/implementation/incus-unraid/assignment.md` §3 WI): the Incus server page, the Incus instance page, the Incus
+`docs/archive/implementation/incus-unraid/assignment.md` §3 WI): the Incus server page, the Incus instance page, the Incus
 create dialog and the guest this Whombat runs in, everywhere on the web. Built to contracts 0.83.0 (merged 0.84.0 with
 WU). The Proxmox pages (`proxmox-wa.md` … `proxmox-wd.md`) are the pattern: cards, tables, the review step, toasts with
 Show progress.

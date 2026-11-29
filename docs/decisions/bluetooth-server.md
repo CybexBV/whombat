@@ -1,7 +1,7 @@
 # Bluetooth: the server
 
 Decisions the server stream (S) made building bluetooth.md (BT-01…BT-11) from the build brief
-(`docs/implementation/bluetooth/assignment.md` §2, §3 “S”). Code: `apps/server/src/managed/` — `bluetooth-client.ts`
+(`docs/archive/implementation/bluetooth/assignment.md` §2, §3 “S”). Code: `apps/server/src/managed/` — `bluetooth-client.ts`
 (the Bluetooth service's socket), `host-bluetooth.ts` (the service, the audit record, the session ops),
 `fake-bluetooth.ts` (the fake service); `apps/server/src/desk/bluetooth.ts` (the screen's routes).
 

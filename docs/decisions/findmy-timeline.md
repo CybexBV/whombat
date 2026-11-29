@@ -2,7 +2,7 @@
 
 John, 2026-11-23, after reading every 5 minutes: “we should be able to create a location timeline, right?” He answered
 the mockup's three questions: keep each day 30 days; only he sees it; Dusty can read it, on by default. The plan is
-`docs/implementation/macos/findmy-timeline.md`; Find My as a connection stays `findmy-connection.md`. Names here are made
+`docs/archive/implementation/macos/findmy-timeline.md`; Find My as a connection stays `findmy-connection.md`. Names here are made
 up (Noor, Ruben and Ilse Visser, a Mac called Studio, towns Rietveen and Wilgendam).
 
 ## What the box keeps (2026-11-23)

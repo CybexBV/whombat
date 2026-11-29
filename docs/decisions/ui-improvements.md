@@ -1,6 +1,6 @@
 # UI improvements (2026-09-29)
 
-John's eight items of 2026-09-29 (`docs/implementation/ui-improvements/assignment.md`). The runtime's part: item 1
+John's eight items of 2026-09-29 (`docs/archive/implementation/ui-improvements/assignment.md`). The runtime's part: item 1
 (no hire placeholder), item 7 (subscription usage: probes, storage, endpoints, realtime, assistant alerts). Lead
 decisions are `UI-01…`; workstream R's are `UI-R01…`. Contracts `@whombat/core` 0.23.0 (CT-148…).
 

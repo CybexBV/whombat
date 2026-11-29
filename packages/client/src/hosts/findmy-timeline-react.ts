@@ -1,5 +1,5 @@
 /**
- * A Find My timeline in React (docs/implementation/macos/findmy-timeline.md §1), the same on the web and the phone: a
+ * A Find My timeline in React (docs/archive/implementation/macos/findmy-timeline.md §1), the same on the web and the phone: a
  * day or the last seven, read again every minute while today is shown; whose days are kept and deleting them; whether
  * the assistant can read it (the `findmy_timeline` tool's tier on the connection's tools); and one person's day on a map
  * the Mac draws at the card's size. The timeline and the map can be larger than one session message, so the session

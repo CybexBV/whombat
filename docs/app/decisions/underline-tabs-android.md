@@ -30,7 +30,7 @@ just far enough to show it with 24dp of the next one peeking in; on opening it s
 
 ## AP-2633 Connections, a server and a guest
 
-**Superseded in part by docs/decisions/overview-one-page.md OVP-01, OVP-11**: Overview has no tabs; its sections have jump chips
+**Superseded in part by docs/decisions/archive/overview-one-page.md OVP-01, OVP-11**: Overview has no tabs; its sections have jump chips
 under the title. A server's and a guest's tabs stay.
 
 Connections' Servers · Services · Pinned keep their counts, dots and spoken words (`connectionsTabs`). A server's
@@ -52,7 +52,7 @@ five-or-more sizing for a value list that long.
 
 ## AP-2636 TalkBack and touch
 
-**Superseded in part by docs/decisions/overview-one-page.md OVP-01**: Overview has no tab row, so no “Connections: what to show”.
+**Superseded in part by docs/decisions/archive/overview-one-page.md OVP-01**: Overview has no tab row, so no “Connections: what to show”.
 
 The row is a `tablist` named for TalkBack (“pve-02: what to show”, “Connections: what to show”), each tab a `tab` with
 `selected`, read by its `spoken` words, else its name and count. Settings is a button with its hint. Every tab and

@@ -10,7 +10,7 @@
     "includes": [
       "**",
       "!docs/design-handoff",
-      "!docs/implementation/**/*.html",
+      "!docs/archive/implementation/**/*.html",
       "!packages/brand/assets",
       "!packages/hermes-whombat/vendor",
       "!**/migrations/meta",

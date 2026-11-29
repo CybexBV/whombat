@@ -14,7 +14,7 @@ import { HostMacHelper, HostMacScreen } from './hosts-platforms.js';
  * that is in front, never into anything else); the screen account (`account.set`,
  * `account.check`, `account.clear`); and by name through Whombat Helper (`ui.apps`, `ui.list`, `ui.press`, `ui.set`,
  * `ui.menu`, `ui.focus`, `ui.open`, `ui.action` (an element's own named action, “Play”), `ui.quit`), and the Mac's maps
- * (`map.geocode`: places for addresses, `map.snapshot`: a map picture; docs/implementation/macos/findmy.md).
+ * (`map.geocode`: places for addresses, `map.snapshot`: a map picture; docs/archive/implementation/macos/findmy.md).
  */
 export const HOST_SCREEN_OPS = [
   'status',
