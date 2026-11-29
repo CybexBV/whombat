@@ -1,7 +1,7 @@
 /**
  * A fake hosts service for tests and the fixture world (one-whombat-servers.md ONE-DH20): Rackoon's headless API on a
- * unix socket, answering from the hand-off sample data (`fixtures/`, copied from whombat-hosts
- * `docs/handoff/sample-data`, shapes filled in to what the hub serves) with state per instance. It checks the bearer
+ * unix socket, answering from its sample data (`fixtures/`, in the
+ * shapes the hub serves) with state per instance. It checks the bearer
  * token, records every request with its actor headers, streams events (`emit`), follows guest actions with
  * `action.finished`, keeps guest configurations with digests, and serves console WebSockets that echo. Its Proxmox
  * side — every manage route and read, tasks that end with `task.finished`, backup jobs — is `manage`

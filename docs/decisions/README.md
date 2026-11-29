@@ -302,7 +302,7 @@ them. How the split was made: `docs.md`.
 - `assistant-settings.md` — the assistant finds, reads and changes every setting for the person: the settings map, four tools, the `settings.change` key, the `whombat:settings` skill.
 - `brief-removed.md` — there is no morning or evening brief: what went with it and what stays for old data.
 - `tidy-dead-code.md` — dead code tidied: tables nothing in the field uses are dropped in an `expand` migration, the
-  rest once Production's runtime stops using them; public CI skips the hosts service's own web UI, `WHOMBAT_EDITION`
+  rest once Production's runtime stops using them; public CI checks the hosts service as it ships, `WHOMBAT_EDITION`
   stays as the development stand-in.
 - `first-day.md` — from the claim to a useful assistant: Connect your AI as a claim step (web and phone), the welcome built
   from what the network scan found, backups proposed from what is there, first screens with one step.

@@ -2,8 +2,8 @@
  * The servers of the one-Whombat mock as a fixture world (AP-1340): thetitan, pve-01, pve-02 (running hot),
  * blackbox (its disk array failed) and the-falcon, with pve-02's guests, sensors and 24 hours of history as mock 2
  * draws them, Proxmox configurations with a change waiting for a restart, snapshots, backups, firewall rules and tasks,
- * and a server waiting to be added. Shapes are the contracts' (`Host*`), built from Rackoon's sample data and web
- * fixtures (`hosts/docs/handoff/sample-data`, `web/dev/fixtures`) and checked against the schemas in the tests.
+ * and a server waiting to be added. Shapes are the contracts' (`Host*`), checked against the
+ * schemas in the tests.
  *
  * `createHostsFixtures(now)` answers the REST routes under `/burrows/:burrow/hosts` (reads and the changes, which
  * change the world: power, configuration with digests, snapshots, enrollments, alerts). Deterministic: no clock and
