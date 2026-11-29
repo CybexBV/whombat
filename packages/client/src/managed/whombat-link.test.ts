@@ -154,6 +154,9 @@ describe('linkRowView', () => {
     expect(linkRowView(grace, { offerLink: true, now: NOW }).keep).toBe(LINK_KEEP_URL);
     expect(linkRowView(trial, { offerLink: false, now: NOW }).keep).toBeNull();
     expect(linkRowView(grace, { offerLink: false, now: NOW }).keep).toBeNull();
+    // With Keep the main button, the row's words leave Tailscale to Tailscale's row; the iPhone still says to turn it on.
+    expect(linkRowView(grace, { offerLink: true, now: NOW }).meta).not.toContain('Turn on Tailscale');
+    expect(linkRowView(grace, { offerLink: false, now: NOW }).meta).toContain('Turn on Tailscale');
     // Paid for, or the free month over: nothing to keep.
     expect(linkRowView(link({ state: 'on' }), { offerLink: true, now: NOW }).keep).toBeNull();
     const over = link({ state: 'on', trialEndsAt: '2026-11-17T12:00:00Z' });

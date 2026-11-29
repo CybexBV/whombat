@@ -193,6 +193,10 @@ describe('shared links', () => {
       expect(res.statusCode).toBe(503);
       expect(res.json().error.message).toBe(SHARE_WORDS.noCloud);
     }
+    // A manager without the share routes, Link on or not: not Link's fault.
+    manager.shareFails = new ManagerCallError('/v1/runtime/shares/put', 404, 'not_found', 'no such route');
+    const old = await req('POST', '/shares', { rootId, pictures: true, expiry: '7d' });
+    expect(old.json().error.message).toBe(SHARE_WORDS.noServers);
     manager.shareFails = null;
   });
 

@@ -67,6 +67,7 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
         grace: 'Whombat Link ends on {date}',
         graceMeta:
           'After that, this Whombat works at home and on Tailscale. Turn on Tailscale now as a second way in.',
+        graceKeepMeta: 'After that, this Whombat works at home and on Tailscale.',
         keep: 'Keep Whombat Link',
         ended: 'Whombat Link ended',
         endedMeta:
@@ -226,6 +227,7 @@ export const WHOMBAT_LINK_WORDS = treeCatalogs(
         grace: 'Whombat Link stopt op {date}',
         graceMeta:
           'Daarna werkt deze Whombat thuis en via Tailscale. Zet Tailscale nu aan als tweede manier om binnen te komen.',
+        graceKeepMeta: 'Daarna werkt deze Whombat thuis en via Tailscale.',
         keep: 'Whombat Link houden',
         ended: 'Whombat Link is gestopt',
         endedMeta:

@@ -43,7 +43,7 @@ function label(action: TailscaleAction, locale?: string | null): string {
 
 /**
  * TAILSCALE, or nothing (no Whombat to ask, or one without Tailscale). `second`: another card's button leads (Keep
- * Whombat Link while Link ends), so this one's Turn on is the quieter second.
+ * Whombat Link in the free month and while Link ends), so this one's Turn on is the quieter second.
  */
 export function TailscaleSection({ here, second = false }: { here: TailscaleHere | null; second?: boolean }) {
   const { rawLocale } = useI18n();

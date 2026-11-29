@@ -301,7 +301,8 @@ export function linkRowView(
         ...base,
         tone: 'warn',
         title: link.graceEndsAt ? t.grace(day(link.graceEndsAt, locale)) : t.ended,
-        meta: t.graceMeta,
+        // With Keep Whombat Link the main button, the words leave Tailscale to its own row.
+        meta: offerLink ? t.graceKeepMeta : t.graceMeta,
         action: null,
         keep: offerLink ? LINK_KEEP_URL : null,
       };

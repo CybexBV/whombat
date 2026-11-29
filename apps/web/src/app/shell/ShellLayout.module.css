@@ -234,6 +234,12 @@
   flex-basis: 220px;
 }
 
+@media (max-width: 720px), (pointer: coarse) {
+  .noticeWraps :is(button, a[href]) {
+    min-height: 44px;
+  }
+}
+
 .noticeLink {
   color: var(--ink);
   font-weight: 600;
