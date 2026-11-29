@@ -118,11 +118,22 @@ export abstract class TrustClaim extends TrustBase {
   /**
    * When `enroll.claim.begin` is accepted again (CC-07): the failures in the rolling 24 h window give
    * `claimBackoffSeconds` after the latest one; null when a begin is accepted now. The screen sign-in's failures
-   * (method `screen`, BX-S02) are its own counter.
+   * (method `screen`, BX-S02) are its own counter. The wrong tries kept in memory are written alongside, never waited
+   * for: a write that hangs must not hold up every later begin, and the read counts them from memory meanwhile.
    */
   async claimBackoff(now: Date): Promise<Date | null> {
-    await this.writeUncounted(new Date(now.getTime() - CLAIM_FAILURE_WINDOW_S * 1000));
+    void this.keepUncounted(now);
     return this.readBackoff(now, this.db);
+  }
+
+  /**
+   * Writes the wrong tries kept in memory (`writeUncounted`); resolves once that write ended, and never fails (one that
+   * can't be written stays in memory and is logged). A write already under way goes first: it writes only the tries
+   * that were in memory when it started. The claim's backoff starts it without waiting; tests wait for it.
+   */
+  async keepUncounted(now: Date): Promise<void> {
+    if (this.uncountedWrite) await this.uncountedWrite;
+    await this.writeUncounted(new Date(now.getTime() - CLAIM_FAILURE_WINDOW_S * 1000));
   }
 
   /** The wait the database's wrong tries give, with the ones it didn't take yet (`backoffAfter`). */
@@ -154,21 +165,21 @@ export abstract class TrustClaim extends TrustBase {
   /**
    * Writes the wrong tries the database didn't take when they happened, on the pool and in a statement of its own (never
    * inside another transaction, which could still roll them back once they left memory). One that still can't be
-   * written stays in memory and keeps counting (`backoffAfter`). It doesn't wait for a backup's hold: the read before a
-   * verdict waits for it, and a count must never wait.
+   * written stays in memory and keeps counting (`backoffAfter`). It doesn't wait for a backup's hold: a count must
+   * never wait. Between this write's commit and memory forgetting its tries, a read may count them twice for a moment:
+   * the wait comes out longer, never shorter, and a try is never written twice.
    */
   private writeUncounted(since: Date): Promise<void> {
     if (this.uncountedWrite) return this.uncountedWrite;
     this.uncounted = this.uncounted.filter((f) => f.at > since);
-    if (!this.uncounted.length) return Promise.resolve();
+    // A try whose own write still runs (its verdict stopped waiting for it) isn't written here: it stays counted in
+    // memory, is forgotten once that write was kept, and is written by a later call once that write failed. Waiting for
+    // it would hold up every later write of tries, and with them the begins that start one, should it hang.
+    // A copy: a try counted in memory while this insert runs isn't written by it, and stays for the next write.
+    const rows = this.uncounted.filter((f) => !f.late);
+    if (!rows.length) return Promise.resolve();
     const write = (async () => {
       try {
-        // A try whose own write still ran when its verdict stopped waiting is written here only if that write wasn't
-        // kept: it waits for that write to end first.
-        await Promise.all(this.uncounted.map((f) => f.late));
-        // A copy: a try counted in memory while this insert runs isn't written by it, and stays for the next write.
-        const rows = this.uncounted.filter((f) => !f.late);
-        if (!rows.length) return;
         await dbWriteNow(this.db, (w) =>
           w
             .insert(applianceClaimFailures)
