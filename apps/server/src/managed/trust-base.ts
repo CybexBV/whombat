@@ -38,6 +38,18 @@ import {
 } from './trust';
 import type { TrustService } from './trust-service';
 
+/**
+ * A wrong try counted in memory. `late`: the try's own write still runs after its verdict stopped waiting for it; it
+ * settles once that write ended, and the try is then gone from memory when the write was kept, so it is never written
+ * twice.
+ */
+export interface UncountedTry {
+  method: ClaimMethod;
+  peerId: string;
+  at: Date;
+  late?: Promise<void>;
+}
+
 export const STATE_ID = 1;
 
 /** A trust error: the session error code, and the application code in `details.code` (CT-21, APP_ERROR_CODES). */
@@ -79,7 +91,7 @@ export abstract class TrustBase {
   /** How long a verdict waits for the database (`VERDICT_WAIT_MS`; tests shorten it). */
   verdictWaitMs = VERDICT_WAIT_MS;
   /** Wrong tries the database didn't take: they count toward the wait all the same, and are written when it works again. */
-  protected uncounted: { method: ClaimMethod; peerId: string; at: Date }[] = [];
+  protected uncounted: UncountedTry[] = [];
   /**
    * New letters were asked for at the box (the runtime closes the sessions of devices nobody let in, so what held
    * their places before the person came holds none).
