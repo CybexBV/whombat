@@ -206,13 +206,6 @@ export function conversationFilesPath(
   return s ? filesPath(linkOf(s)) : '/files';
 }
 
-/* Visibility (FS-07) ----------------------------------------------------------------------------- */
-
-/** “Files” is in the sidebar (or the phone's list) only while the viewer can see at least one file. */
-export function showsFiles(summary: Pick<FilesSummaryResponse, 'conversations'> | null | undefined): boolean {
-  return !!summary && summary.conversations.some((c) => c.count > 0);
-}
-
 /* Conversations ---------------------------------------------------------------------------------- */
 
 /** One conversation in `/files`: how it is named and drawn, where it opens. */

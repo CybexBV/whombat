@@ -1,12 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   advancedRows,
-  advancedRowsHere,
-  agentPartPlace,
   isMovedAdvancedPart,
   MOVED_ADVANCED_PARTS,
   SETTINGS_GROUPS,
-  youParts,
   settingsGroupText,
 } from './settingsGroups';
 
@@ -22,11 +19,6 @@ describe('Settings in six groups', () => {
       'Advanced',
     ]);
     expect(settingsGroupText().agent('neo').may).toBe('What Neo may do');
-  });
-
-  it('shows Devices and Shared links only on a box', () => {
-    expect(youParts({ managed: true })).toEqual(['profile', 'notifications', 'devices', 'links', 'prompts']);
-    expect(youParts({ managed: false })).toEqual(['profile', 'notifications', 'prompts']);
   });
 
   it('keeps every expert page in Advanced, in its fold', () => {
@@ -49,24 +41,5 @@ describe('Settings in six groups', () => {
     expect(isMovedAdvancedPart('keys')).toBe(true);
     expect(isMovedAdvancedPart('model')).toBe(false);
     expect(rows.find((r) => r.key === 'model')?.line).toContain('Dusty');
-  });
-
-  it('leaves out what a Whombat doesn’t have', () => {
-    const keys = advancedRowsHere('Dusty', { managed: false, services: false, spend: false }).map(
-      (r) => r.key,
-    );
-    expect(keys).not.toContain('running');
-    expect(keys).not.toContain('spend');
-    expect(keys).not.toContain('diagnostics');
-    expect(advancedRowsHere('Dusty', { managed: true }).map((r) => r.key)).toContain('diagnostics');
-  });
-
-  it('sends the old Agent parts and This Whombat parts to their new places', () => {
-    expect(agentPartPlace('notes')).toEqual({ group: 'agent', part: 'memory' });
-    expect(agentPartPlace('keys')).toEqual({ group: 'agent', part: 'may' });
-    expect(agentPartPlace('schedules')).toEqual({ group: 'advanced', part: 'schedules' });
-    expect(agentPartPlace('services')).toEqual({ group: 'advanced', part: 'running' });
-    expect(agentPartPlace('spend')).toEqual({ group: 'advanced', part: 'spend' });
-    expect(agentPartPlace(undefined)).toEqual({ group: 'agent' });
   });
 });

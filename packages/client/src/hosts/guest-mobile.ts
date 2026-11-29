@@ -387,25 +387,6 @@ export function guestHints(
   return out;
 }
 
-/** Where a server's Proxmox hint is fixed on the phone (PX-07): its Backups or its Guests; Storage is the web's. */
-export function serverHintWayOut(
-  kind: string,
-  locale?: string | null,
-): { label: string; to: 'backups' | 'guests' } | null {
-  const w = words(locale).hints;
-  switch (kind) {
-    case 'guest.no_backup_job':
-      return { label: w.backups, to: 'backups' };
-    case 'guest.backup_old':
-    case 'guest.pending_changes':
-    case 'guest.snapshot_old':
-    case 'guest.agent_down':
-      return { label: w.guests, to: 'guests' };
-    default:
-      return null;
-  }
-}
-
 /* Settings (read) ---------------------------------------------------------------------------------- */
 
 export type GuestEditKind = 'name' | 'memory' | 'cores' | 'onboot' | 'protection' | 'description' | 'tags';

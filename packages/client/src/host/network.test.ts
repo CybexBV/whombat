@@ -22,7 +22,6 @@ import {
   wifiNeedsPassword,
   wifiPasswordProblem,
   wifiRows,
-  wifiSignalText,
 } from './network';
 
 const NOW = Date.parse('2026-10-20T09:22:00Z');
@@ -216,16 +215,6 @@ describe('the Wi-Fi dialog', () => {
         hidden: true,
       },
     );
-  });
-
-  it('words the bars', () => {
-    expect([4, 3, 2, 1, 0].map((s) => wifiSignalText(s as 0))).toEqual([
-      'Strong signal',
-      'Good signal',
-      'Good signal',
-      'Weak signal',
-      'Weak signal',
-    ]);
   });
 });
 

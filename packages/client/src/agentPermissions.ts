@@ -17,12 +17,6 @@ import { clientTranslator } from './i18n/catalog';
 /** The three words. */
 export type PermissionWord = 'watch' | 'ask' | 'go';
 
-export const PERMISSION_WORDS: Readonly<Record<PermissionWord, string>> = {
-  watch: 'Just watch',
-  ask: 'Ask me first',
-  go: 'Go ahead',
-};
-
 export function permissionWords(locale?: string | null): Record<PermissionWord, string> {
   const tr = clientTranslator(locale);
   return {

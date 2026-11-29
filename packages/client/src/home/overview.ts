@@ -5,14 +5,12 @@
  * the web and the phone draw the same.
  */
 import type { ThingSummary } from '@whombat/core';
-import type { HostServer } from '@whombat/core/domain';
 import { agentWords } from '../agentName';
-import { overviewServersLine } from '../hosts/overview';
 import { clientTranslator } from '../i18n/catalog';
 import { thingStateWords } from './monitoring';
-import { type HomeSection, type HomeThingRow, thingFigurePhrase, usedPhrase } from './sections';
-import { sortByStatusLevel, statusSummary } from './statusLevel';
-import { type ConnectionsTab, type ConnectionsTabView, connectionsTabs, overviewWords } from './tabs';
+import { type HomeThingRow, thingFigurePhrase, usedPhrase } from './sections';
+import { sortByStatusLevel } from './statusLevel';
+import { type ConnectionsTabView } from './tabs';
 
 /* Sections and jump links ------------------------------------------------------------------------------------------ */
 
@@ -21,54 +19,6 @@ export interface OverviewSectionView extends ConnectionsTabView {
   anchor: string;
   /** The line beside the heading: the servers' line, the connections' levels, “From your chats”. */
   summary: string;
-}
-
-const ANCHORS: Record<ConnectionsTab, string> = {
-  servers: 'overview-servers',
-  services: 'overview-connections',
-  pinned: 'overview-pinned',
-};
-
-/**
- * Overview's sections in order, each with its jump link's name, count and dot (`connectionsTabs`' rules: Servers where
- * the hosts service runs, Connections, Pinned when something is). With the hosts fleet, Servers counts and colours from
- * it (what its rows show) and says `overviewServersLine`; an offline server is trouble here, a waiting one isn't.
- */
-export function overviewSections(
-  sections: readonly HomeSection[],
-  fleet?: readonly HostServer[] | null,
-  locale?: string | null,
-): OverviewSectionView[] {
-  const tr = clientTranslator(locale);
-  const words = overviewWords(locale);
-  return connectionsTabs(sections, locale).map((tab) => {
-    if (tab.key === 'servers') {
-      if (!fleet) return { ...tab, anchor: ANCHORS.servers, summary: '' };
-      const tone = fleet.some((s) => s.status === 'bad' || s.status === 'offline')
-        ? 'bad'
-        : fleet.some((s) => s.status === 'warn')
-          ? 'warn'
-          : null;
-      const count = fleet.length;
-      return {
-        ...tab,
-        count,
-        tone,
-        spoken: [tab.label, String(count), tone ? tr.t('overview.tab.spokenWarn') : null]
-          .filter(Boolean)
-          .join(', '),
-        anchor: ANCHORS.servers,
-        summary: overviewServersLine(fleet, locale),
-      };
-    }
-    if (tab.key === 'services') {
-      const rows = sections.find((s) => s.kind === 'things')?.rows ?? [];
-      const down = rows.filter((r) => r.notAnswering && r.level === 'connected');
-      const rest = rows.filter((r) => !down.includes(r)).map((r) => r.level);
-      return { ...tab, anchor: ANCHORS.services, summary: statusSummary(rest, down.length, locale) };
-    }
-    return { ...tab, anchor: ANCHORS.pinned, summary: words.fromYourChats };
-  });
 }
 
 /**
@@ -89,16 +39,6 @@ export function serverQuietWords(
     if (words) out.set(t.id, words);
   }
   return out;
-}
-
-/**
- * The section an old `?tab=` address scrolls to (`servers`, `services` or `connections`, `pinned`); null for anything
- * else (the page opens at its top).
- */
-export function overviewSectionForTab(tab: unknown): ConnectionsTab | null {
-  if (tab === 'servers' || tab === 'services' || tab === 'pinned') return tab;
-  if (tab === 'connections') return 'services';
-  return null;
 }
 
 /* Connection tiles ------------------------------------------------------------------------------------------------- */

@@ -16,7 +16,6 @@ import {
   type HostHint,
   type HostRemoteControl,
   type HostSensor,
-  type HostSeries,
   type HostServer,
   type HostServerDetail,
   type HostServerStatus,
@@ -27,18 +26,14 @@ import {
 import { interpolate } from '@whombat/core/i18n';
 import { clientTree } from '../i18n/catalog';
 import { HOSTS_MODEL_WORDS } from '../i18n/messages/connectionsHosts/servers';
-import { secondsAbove } from './chart';
 import {
   DASH,
   formatDuration,
-  formatGb,
   formatGbPair,
   formatMemPair,
-  formatNum,
   formatPct,
   formatPct1,
   formatTemp,
-  formatUptimeWords,
 } from './format';
 import {
   alertNoticeParts,
@@ -46,7 +41,7 @@ import {
   type ServerNoticeOptions,
   type ServerNoticeParts,
 } from './notices';
-import { type HostTone, hostTone, sensorLevel, serverTone, WARM_SHARE, warmFrom } from './thresholds';
+import { type HostTone, hostTone, sensorLevel, serverTone } from './thresholds';
 
 /**
  * The servers list's address before Connections took it in (Whombat connections-page.md CN-09; app AP-2523): it opens
@@ -181,31 +176,6 @@ export interface ServerHeaderView {
   facts: FactPart[][];
 }
 
-export function serverHeader(d: HostServerDetail, name?: string, locale?: string | null): ServerHeaderView {
-  const w = clientTree(locale, HOSTS_MODEL_WORDS);
-  const s = d.server;
-  const facts: FactPart[][] = [];
-  if (s.os) facts.push([{ text: `${s.os.name} ` }, { text: s.os.version, strong: true }]);
-  if (s.cpu) facts.push([{ text: `${s.cpu.model} · ` }, { text: w.threads(s.cpu.threads), strong: true }]);
-  if (s.uptimeS != null && s.status !== 'offline')
-    facts.push([{ text: w.header.up }, { text: formatUptimeWords(s.uptimeS, locale), strong: true }]);
-  if (s.status === 'offline' && s.agent.lastSyncSAgo != null)
-    facts.push([
-      { text: w.header.lastHeard },
-      {
-        text: interpolate(w.header.ago, { duration: formatDuration(s.agent.lastSyncSAgo, locale) }),
-        strong: true,
-      },
-    ]);
-  return {
-    name: name ?? s.name ?? s.id,
-    status: s.status,
-    tone: serverTone(s.status),
-    badge: statusText(s.status, s.statusNote, locale),
-    facts,
-  };
-}
-
 /** One of the five figures under a server's header (mock 2). */
 export interface KpiView {
   key: 'cpu' | 'memory' | 'hottest' | 'storage' | 'guests';
@@ -272,92 +242,9 @@ export interface TemperatureChartView {
   meta: string;
 }
 
-export function temperatureChart(
-  d: HostServerDetail,
-  rangeShort?: string,
-  locale?: string | null,
-): TemperatureChartView | null {
-  if (!d.sensors.length) return null;
-  const w = clientTree(locale, HOSTS_MODEL_WORDS).chart;
-  const sensor = chartSensor(d);
-  const isCpu =
-    !!sensor &&
-    (sensor.group === 'cpu' || /cpu|package|tctl|tdie|core/i.test(`${sensor.id} ${sensor.label}`));
-  const warm = warmFrom(sensor?.limitC);
-  return {
-    title: isCpu ? w.cpu : interpolate(w.sensor, { sensor: sensor?.label ?? w.hottest }),
-    key: sensorSeriesKey(sensor),
-    warm,
-    limit: sensor?.limitC ?? null,
-    meta: interpolate(w.meta, { range: rangeShort ?? w.lastDay, warm }),
-  };
-}
-
 /** The hottest sensor now. */
 export function hottestSensor(d: HostServerDetail): HostSensor | null {
   return [...d.sensors].sort((a, b) => (b.nowC ?? -1) - (a.nowC ?? -1))[0] ?? null;
-}
-
-/** The five figures: CPU, Memory, Hottest, Storage, Guests (mock 2). */
-export function serverKpis(d: HostServerDetail, history?: HostSeries, locale?: string | null): KpiView[] {
-  const words = clientTree(locale, HOSTS_MODEL_WORDS);
-  const w = words.kpi;
-  const s = d.server;
-  const live = d.live;
-  const out: KpiView[] = [];
-  out.push({
-    key: 'cpu',
-    label: w.cpu,
-    value: formatPct(live?.cpuPct),
-    sub: s.cpu ? words.threads(s.cpu.threads) : DASH,
-  });
-  const total = s.memory?.totalGb ?? null;
-  out.push({
-    key: 'memory',
-    label: w.memory,
-    value: formatNum(live?.memUsedGb, locale),
-    rest: total != null ? `/ ${formatGb(total)}` : undefined,
-    sub: live?.memPct != null ? interpolate(w.used, { pct: formatPct(live.memPct) }) : DASH,
-  });
-  const hot = hottestSensor(d);
-  if (hot) {
-    const level = sensorLevel(hot.nowC, hot.limitC);
-    const key = sensorSeriesKey(hot);
-    const warmS = level && level !== 'good' ? secondsAbove(history, key, (hot.limitC ?? 85) * WARM_SHARE) : 0;
-    out.push({
-      key: 'hottest',
-      label: w.hottest,
-      value: formatTemp(hot.nowC),
-      sub:
-        warmS > 0
-          ? interpolate(w.warmFor, { duration: formatDuration(warmS, locale).replace(/ \d+ min$/, '') })
-          : hot.label,
-      tone: level === 'good' ? undefined : hostTone(level),
-    });
-  }
-  const storage = storageTotals(d);
-  if (storage) {
-    out.push({
-      key: 'storage',
-      label: w.storage,
-      value: formatGb(storage.usedGb),
-      rest: `/ ${formatGb(storage.totalGb)}`,
-      sub: storage.totalGb
-        ? interpolate(w.used, { pct: formatPct((storage.usedGb / storage.totalGb) * 100) })
-        : DASH,
-    });
-  }
-  const g = guestTotals(d);
-  if (g.total) {
-    out.push({
-      key: 'guests',
-      label: w.guests,
-      value: String(g.running),
-      rest: w.running,
-      sub: guestMix(d, locale),
-    });
-  }
-  return out;
 }
 
 /** Storage used and in total: Proxmox's storages without duplicates (a shared one counts once), else the disks. */

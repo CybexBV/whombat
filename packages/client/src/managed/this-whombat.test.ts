@@ -3,13 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { LicenceView } from '../session/managed-ops';
 import { passkeySetupView, passkeySetupText } from './passkey-setup';
 import { MANAGED_TEXT } from './status-copy';
-import {
-  type WhombatOverviewInput,
-  whombatOverview,
-  whombatPart,
-  whombatParts,
-  thisWhombatText,
-} from './this-whombat';
+import { type WhombatOverviewInput, whombatOverview, whombatPart, thisWhombatText } from './this-whombat';
 
 const licence: LicenceView = {
   state: 'licensed',
@@ -52,26 +46,6 @@ const input = (over: Partial<WhombatOverviewInput> = {}): WhombatOverviewInput =
 });
 
 describe('the parts (AP-1221, AP-1222)', () => {
-  it('a managed Whombat has all five, in order', () => {
-    expect(whombatParts({ managed: true, backupFile: false })).toEqual([
-      'overview',
-      'backups',
-      'devices',
-      'access',
-      'about',
-    ]);
-  });
-
-  it('elsewhere Backups only with the backup file, never Devices', () => {
-    expect(whombatParts({ managed: false, backupFile: true })).toEqual([
-      'overview',
-      'backups',
-      'access',
-      'about',
-    ]);
-    expect(whombatParts({ managed: false, backupFile: false })).toEqual(['overview', 'access', 'about']);
-  });
-
   it('`section=` is a part, else the Overview', () => {
     expect(whombatPart('devices')).toBe('devices');
     expect(whombatPart('nope')).toBe('overview');

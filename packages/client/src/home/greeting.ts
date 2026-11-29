@@ -366,31 +366,3 @@ export type OverviewHeadline =
       busy: 'looking' | 'fixing' | null;
     }
   | { kind: 'status'; status: HomeStatus };
-
-export function overviewHeadline(
-  overview: Omit<StatusInput, 'needsYou'> & {
-    needsYou?: readonly (Pick<NeedsYouItem, 'kind' | 'severity' | 'title' | 'research' | 'body'> & {
-      id?: string;
-    })[];
-  },
-  options: { timeZone?: string; locale?: string | null } = {},
-): OverviewHeadline {
-  const status = homeStatus(overview, options);
-  const item = status.itemId ? overview.needsYou?.find((i) => i.id === status.itemId) : undefined;
-  if (!item || !status.itemId) return { kind: 'status', status };
-  const research = item.research;
-  const found =
-    research && (research.state === 'found' || research.state === 'fixing') && research.title
-      ? research
-      : null;
-  const title = (found?.title ?? item.title).trim().replace(/\.$/, '');
-  const detail = (found?.summary ?? item.body).trim();
-  return {
-    kind: 'broken',
-    title,
-    detail,
-    itemId: status.itemId,
-    others: Math.max(0, overview.summary.needsYou - 1),
-    busy: research?.state === 'looking' ? 'looking' : research?.state === 'fixing' ? 'fixing' : null,
-  };
-}

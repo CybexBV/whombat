@@ -146,26 +146,6 @@ export function canClaimMore(view: Pick<BillingView, 'whombats' | 'setupRequired
   return subscriptionShows(view) && view.whombats.claimed < view.whombats.paid;
 }
 
-/* Where a new organization goes (AP-126) ------------------------------------------------------------------- */
-
-/**
- * After creating an org: with Stripe billing and a plan still to choose, Billing first (BL-13), then the claim;
- * otherwise on to the claim (when the Whombat's screen sent them to `/claim`) or the list.
- */
-export function afterCreateOrgPath(input: {
-  billing: SignupInfo['billing'] | null;
-  view: Pick<BillingView, 'setupRequired'> | null;
-  from: string;
-}): string {
-  if (input.billing === 'stripe' && input.view?.setupRequired) return '/billing';
-  return input.from === '/claim' ? '/claim' : '/appliances';
-}
-
-/** The Whombats list says “Choose a plan to claim your first Whombat.” and doesn't look for one nearby (BL-13). */
-export function needsPlan(view: Pick<BillingView, 'setupRequired'> | null): boolean {
-  return !!view?.setupRequired;
-}
-
 /* Words of refusals ------------------------------------------------------------------------------------------ */
 
 export type CreateOrgErrorKey = keyof typeof COPY.org.errors;
@@ -248,47 +228,11 @@ export function claimRefusalOf(error: unknown): ClaimRefusal | null {
   return null;
 }
 
-/* Invite codes (BL-22) ----------------------------------------------------------------------------------------- */
-
-/**
- * The code a `/signup#code=XXXX-XXXX` link carries, as typed (at most 64 characters), or null. Only the fragment is
- * read, so the code never reaches a server log; the caller takes it out of the address bar at once.
- */
-export function readSignupFragment(loc: Pick<Location, 'pathname' | 'hash'>): string | null {
-  if (loc.pathname !== '/signup' || !loc.hash) return null;
-  let code: string | null;
-  try {
-    code = new URLSearchParams(loc.hash.slice(1)).get('code');
-  } catch {
-    return null;
-  }
-  const typed = code?.trim() ?? '';
-  return typed && typed.length <= 64 ? typed : null;
-}
-
 /** The one-time sign-in an emailed invitation's link carries next to its code, and the address it is for. */
 export interface InvitationSignIn {
   token: string;
   /** Only for the page to show and compare; the token alone decides who is signed in. */
   email: string | null;
-}
-
-/**
- * The invitation's sign-in from a `/signup#code=…&token=…&email=…` link, or null. Like the code, it is read from the
- * fragment only and taken out of the address bar at once.
- */
-export function readInvitationSignIn(loc: Pick<Location, 'pathname' | 'hash'>): InvitationSignIn | null {
-  if (loc.pathname !== '/signup' || !loc.hash) return null;
-  let params: URLSearchParams;
-  try {
-    params = new URLSearchParams(loc.hash.slice(1));
-  } catch {
-    return null;
-  }
-  const token = params.get('token') ?? '';
-  if (!/^[A-Za-z0-9_-]{16,128}$/.test(token)) return null;
-  const email = params.get('email')?.trim().toLowerCase() ?? '';
-  return { token, email: email.length <= 254 && /^[^\s@]+@[^\s@]+$/.test(email) ? email : null };
 }
 
 /** What the create-org screen shows for the signup mode (BL-21, AP-124). */

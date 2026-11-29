@@ -105,18 +105,6 @@ export function whombatPart(value: unknown): WhombatPart {
     : 'overview';
 }
 
-/** The parts a Whombat shows, in order (AP-1222). */
-export function whombatParts(here: { managed: boolean; backupFile: boolean }): WhombatPart[] {
-  const shown: Record<WhombatPart, boolean> = {
-    overview: true,
-    backups: here.managed || here.backupFile,
-    devices: here.managed,
-    access: true,
-    about: true,
-  };
-  return WHOMBAT_PARTS.filter((p) => shown[p]);
-}
-
 /** One row of NEEDS YOU or AT A GLANCE. */
 export interface WhombatItem {
   key: string;

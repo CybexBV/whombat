@@ -178,9 +178,3 @@ export function readingsMoment(at: Date | number | string, timeZone: string, loc
  * (`saved`, the readings stay with their own time). Kept apart so “Refreshing” never reads as a failure.
  */
 export type ReadState = 'loading' | 'failed' | 'ready' | 'refreshing' | 'saved';
-
-export function readState(q: { hasData: boolean; error: unknown; fetching?: boolean }): ReadState {
-  if (!q.hasData) return q.error ? 'failed' : 'loading';
-  if (q.error) return 'saved';
-  return q.fetching ? 'refreshing' : 'ready';
-}

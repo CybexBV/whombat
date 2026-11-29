@@ -2,23 +2,13 @@
 import type { Approval } from '@whombat/core';
 import { approval as deployApproval, dusty, mara } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
-import { approveToastFor, canAlwaysAllow, canManageAgent, stopAskingServer } from './agentManage';
+import { approveToastFor, canManageAgent, stopAskingServer } from './agentManage';
 
 describe('canManageAgent (one-agent.md AP-4902; one-person.md OP-01)', () => {
   it('lets the person change the agent, nobody a system actor', () => {
     expect(canManageAgent({ kind: 'agent' })).toBe(true);
     expect(canManageAgent({ kind: 'system' })).toBe(false);
     expect(canManageAgent(undefined)).toBe(false);
-  });
-});
-
-describe('canAlwaysAllow (RA-06, RA-DC08)', () => {
-  it('offers it on a risk-row action, for the agent', () => {
-    const agent = { kind: 'agent' };
-    expect(canAlwaysAllow(deployApproval.action, agent)).toBe(true);
-    expect(canAlwaysAllow(deployApproval.action, { kind: 'system' })).toBe(false);
-    const grant = { type: 'grant_key', params: { agentId: dusty.id, keyId: 'ci.run' } } as Approval['action'];
-    expect(canAlwaysAllow(grant, agent)).toBe(false);
   });
 });
 

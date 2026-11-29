@@ -15,7 +15,6 @@ import {
   ownClaimHere,
   ownClaimPrefillHash,
   ownClaimProbeOf,
-  ownSetupSteps,
   probeOwnClaim,
   readOwnClaimPrefill,
   ownAddressWords,
@@ -67,13 +66,6 @@ describe('which page this is', () => {
   it('dials the address as wss://<host>/v1/direct', () => {
     expect(ownAddressRoute(`https://${HOST}/`)).toMatchObject({ socket: `wss://${HOST}/v1/direct` });
     expect(ownAddressRoute('https://app.whombat.com/')).toBeNull();
-  });
-});
-
-describe('the setup’s order (design §7.1)', () => {
-  it('is claim, link, then the box’s passkey at the address; a LAN or Tailscale page has no passkey step', () => {
-    expect(ownSetupSteps({ atAddress: true })).toEqual(['claim', 'link', 'passkey']);
-    expect(ownSetupSteps({ atAddress: false })).toEqual(['claim', 'link']);
   });
 });
 

@@ -113,17 +113,6 @@ function connectedState(status: ThingStatus, locale?: string | null): string {
     : labels[status];
 }
 
-/**
- * One figure as a phrase of a one-line row (mock 4: “21.0 °C · alarm armed · door locked”, “38 devices · 1 new”): with
- * a unit its value and unit, a number its value and label, words its label and value.
- */
-export function factPhrase(fact: Pick<ThingSummary['facts'][number], 'label' | 'value' | 'unit'>): string {
-  const label = fact.label.trim().toLowerCase();
-  if (fact.unit) return `${fact.value} ${fact.unit}`;
-  if (/^[\d.,\s]+$/.test(fact.value)) return label ? `${fact.value} ${label}` : fact.value;
-  return label ? `${label} ${fact.value}` : fact.value;
-}
-
 /** A row's edge and status word colour, as the servers' (`ok`, `warn`, `bad`, `mut`) plus a device being learned. */
 export type HomeThingTone = 'ok' | 'warn' | 'bad' | 'learning' | 'mut';
 
@@ -269,24 +258,6 @@ export function homeThingRows(
   });
 }
 
-/**
- * The head of Your things (AP-2271), as the servers' “5 online · 66 of 133 guests running”: how many work and what
- * isn't fine — “4 working · 1 learning”, “3 working · 1 needs a look · 1 offline”. Empty without things.
- */
-export function thingsLine(rows: readonly Pick<HomeThingRow, 'status'>[]): string {
-  if (!rows.length) return '';
-  const count = (s: ThingStatus) => rows.filter((r) => r.status === s).length;
-  const working = count('ok') + count('unknown');
-  const parts = [
-    working ? `${working} working` : null,
-    count('warn') ? `${count('warn')} ${count('warn') === 1 ? 'needs' : 'need'} a look` : null,
-    count('bad') ? `${count('bad')} with a problem` : null,
-    count('offline') ? `${count('offline')} offline` : null,
-    count('learning') ? `${count('learning')} learning` : null,
-  ];
-  return parts.filter(Boolean).join(' · ');
-}
-
 /* The sections ---------------------------------------------------------------------------------------------------- */
 
 export type HomeSectionKind = 'needsYou' | 'servers' | 'things' | 'panels';
@@ -352,23 +323,3 @@ export type HomePlace = 'half' | 'full';
 export type HomeSlot =
   | { key: string; place: HomePlace; section: Exclude<HomeSection, { kind: 'panels' }> }
   | { key: string; place: HomePlace; panel: Widget; index: number; count: number };
-
-/**
- * The web's grid on a wide screen (HR-20, AP-2273): every section across the whole width, the pinned panels two by
- * two; a last panel without a partner takes the whole width. In the sections' order, so the page reads as the phone's.
- */
-export function homeWebSlots(sections: readonly HomeSection[]): HomeSlot[] {
-  const slots: HomeSlot[] = [];
-  for (const section of sections) {
-    if (section.kind !== 'panels') {
-      slots.push({ key: section.kind, place: 'full', section });
-      continue;
-    }
-    const count = section.widgets.length;
-    section.widgets.forEach((panel, index) => {
-      const lone = index % 2 === 0 && index === count - 1;
-      slots.push({ key: `panel:${panel.id}`, place: lone ? 'full' : 'half', panel, index, count });
-    });
-  }
-  return slots;
-}

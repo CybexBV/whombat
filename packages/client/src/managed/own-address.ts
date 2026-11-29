@@ -117,15 +117,6 @@ export function isOwnAddressHost(host: string): boolean {
 export type OwnSetupStep = 'claim' | 'link' | 'passkey';
 
 /**
- * The setup's steps, in order (design §7.1): claim, link, then the box's own passkey. The passkey step is only at the
- * address itself: a local-network or Tailscale page is another RP ID, so its browsers join by device link or screen
- * letters and make the box's passkey later at the address.
- */
-export function ownSetupSteps(page: { atAddress: boolean }): OwnSetupStep[] {
-  return page.atAddress ? ['claim', 'link', 'passkey'] : ['claim', 'link'];
-}
-
-/**
  * What an unclaimed commercial box says when asked to start a claim on this page:
  * - `claim`: it is claimed here (a box set up at its own address);
  * - `new_letters`: it is claimed here, but this device used its tries on the letters showing, or too many claims were

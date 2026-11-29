@@ -4,8 +4,6 @@
  * desk-screen widgets `overview.views` reads for them, and the words. Pure; the web and the phone arrange the same.
  */
 import {
-  type DeskWidgetView,
-  type HomeOverview,
   OVERVIEW_THING_RE,
   type OverviewLayout,
   type OverviewLayoutPin,
@@ -17,7 +15,6 @@ import {
   type OverviewTileSize,
   overviewShowId,
 } from '@whombat/core';
-import type { HostServer } from '@whombat/core/domain';
 import { clientTranslator, EN } from '../i18n/catalog';
 import type { HomeThingRow } from './sections';
 
@@ -202,70 +199,6 @@ export function layoutNow(
   };
 }
 
-/* Edits ----------------------------------------------------------------------------------------------------------- */
-
-function withTile(layout: OverviewLayout, thing: string, f: (t: OverviewLayoutTile) => OverviewLayoutTile) {
-  return { ...layout, tiles: layout.tiles.map((t) => (t.thing === thing ? f(t) : t)) };
-}
-
-/** What a tile shows: its main figures (no panel) or a panel, and its time span. */
-export function showOnTile(layout: OverviewLayout, thing: string, show: OverviewShow): OverviewLayout {
-  return withTile(layout, thing, ({ panel: _p, range: _r, ...t }) => ({
-    ...t,
-    ...(show.panel ? { panel: show.panel } : {}),
-    ...(show.range ? { range: show.range } : {}),
-  }));
-}
-
-export function sizeTile(layout: OverviewLayout, thing: string, size: OverviewTileSize): OverviewLayout {
-  return withTile(layout, thing, (t) => ({ ...t, size }));
-}
-
-/** Removed: it waits under *Add to Overview*. */
-export function removeTile(layout: OverviewLayout, thing: string): OverviewLayout {
-  return withTile(layout, thing, (t) => ({ ...t, hidden: true }));
-}
-
-/** Back on the Overview, after the last tile shown. */
-export function addTile(layout: OverviewLayout, thing: string): OverviewLayout {
-  const tile = layout.tiles.find((t) => t.thing === thing);
-  if (!tile) return layout;
-  const { hidden: _h, ...back } = tile;
-  const rest = layout.tiles.filter((t) => t.thing !== thing);
-  const at = rest.findIndex((t) => t.hidden);
-  rest.splice(at === -1 ? rest.length : at, 0, back);
-  return { ...layout, tiles: rest };
-}
-
-/** A tile dropped on another takes its place (the other and those after it move one on); on nothing, it goes last. */
-export function moveTileTo(layout: OverviewLayout, thing: string, onto: string | null): OverviewLayout {
-  if (thing === onto) return layout;
-  const tile = layout.tiles.find((t) => t.thing === thing);
-  if (!tile) return layout;
-  const rest = layout.tiles.filter((t) => t.thing !== thing);
-  let at = onto ? rest.findIndex((t) => t.thing === onto) : -1;
-  if (at === -1) {
-    at = rest.findIndex((t) => t.hidden);
-    if (at === -1) at = rest.length;
-  }
-  // Dropped on the one just after it: it goes after that one (else nothing would move).
-  const from = layout.tiles.indexOf(tile);
-  if (onto && layout.tiles[from + 1]?.thing === onto) at += 1;
-  rest.splice(at, 0, tile);
-  return { ...layout, tiles: rest };
-}
-
-/** *Move earlier* (−1) or *Move later* (+1) among the tiles shown. */
-export function moveTileBy(layout: OverviewLayout, thing: string, by: -1 | 1): OverviewLayout {
-  const shown = layout.tiles.filter((t) => !t.hidden);
-  const i = shown.findIndex((t) => t.thing === thing);
-  const j = i + by;
-  if (i === -1 || j < 0 || j >= shown.length) return layout;
-  const order = [...shown];
-  [order[i], order[j]] = [order[j] as OverviewLayoutTile, order[i] as OverviewLayoutTile];
-  return { ...layout, tiles: [...order, ...layout.tiles.filter((t) => t.hidden)] };
-}
-
 /** One of the four figures at the top. */
 export function setTopFigure(layout: OverviewLayout, index: number, top: OverviewLayoutTop): OverviewLayout {
   const next = [...layout.top];
@@ -339,182 +272,6 @@ export interface FigureFace {
   spark: number[] | null;
   /** A bar of parts (fine, needs a look, wrong, off), for Whombat's own counts. */
   parts: { tone: FigureTone; n: number }[] | null;
-}
-
-const face = (f: Partial<FigureFace> & Pick<FigureFace, 'value' | 'label'>): FigureFace => ({
-  unit: null,
-  line: null,
-  tone: null,
-  spark: null,
-  parts: null,
-  ...f,
-});
-
-/** The figure a view leads with: its first figure, a chart's figure, a list's count, a server's processor. */
-export function viewFace(view: DeskWidgetView): FigureFace | null {
-  if (view.problem) return face({ value: '', label: view.title, line: view.problem.text, tone: 'warn' });
-  switch (view.kind) {
-    case 'figures': {
-      const [first] = view.items;
-      if (!first) return null;
-      const rest = view.items
-        .slice(1, 3)
-        .map((i) => `${i.value}${i.unit ? ` ${i.unit}` : ''} ${i.label.toLowerCase()}`);
-      return face({
-        value: first.value,
-        unit: first.unit ?? null,
-        label: first.label,
-        line: view.line ?? (rest.length ? rest.join(' · ') : null),
-        tone: first.tone ?? view.tone ?? null,
-        spark: view.spark?.length ? [...view.spark] : null,
-      });
-    }
-    case 'chart': {
-      const points = (view.series[0]?.points ?? []).filter((p): p is number => p !== null);
-      return face({
-        value: view.figure?.value ?? (points.length ? String(points[points.length - 1]) : '—'),
-        unit: view.figure ? null : (view.unit ?? null),
-        label: view.title,
-        line: view.figure?.rest ?? view.stats?.[0] ?? null,
-        tone: view.figure?.tone ?? view.tone ?? null,
-        spark: points.length ? points : null,
-      });
-    }
-    case 'list':
-      return face({
-        value: String(view.count ?? view.rows.length),
-        label: view.title,
-        line: view.head ?? view.rows[0]?.title ?? view.empty ?? null,
-        tone: view.tone ?? null,
-      });
-    case 'board':
-      return face({
-        value: String(view.count ?? view.items.length),
-        label: view.title,
-        line: view.head ?? null,
-        tone: view.tone ?? null,
-      });
-    case 'posters':
-      return face({
-        value: String(view.items.length),
-        label: view.title,
-        line: view.head ?? view.items[0]?.title ?? view.empty ?? null,
-        tone: view.tone ?? null,
-      });
-    case 'server':
-      return face({
-        value: view.cpu !== undefined ? String(view.cpu) : '—',
-        unit: view.cpu !== undefined ? '%' : null,
-        label: view.title,
-        line: view.say ?? view.line ?? null,
-        tone: view.state,
-        spark: view.spark?.length ? [...view.spark] : null,
-      });
-    case 'text':
-      return face({ value: '', label: view.title, line: view.body, tone: view.tone ?? null });
-    case 'camera':
-      return face({ value: '', label: view.title, line: view.event ?? null, tone: view.tone ?? null });
-    case 'photo':
-      return face({
-        value: '',
-        label: view.title,
-        line: view.items[0]?.caption ?? null,
-        tone: view.tone ?? null,
-      });
-    default:
-      return null;
-  }
-}
-
-/** Whombat's own figures at the top, from Home and the servers. */
-export function ownFace(
-  own: OverviewOwnFigure,
-  data: Pick<HomeOverview, 'summary' | 'doneToday'>,
-  things: readonly Pick<HomeThingRow, 'id' | 'level' | 'notAnswering'>[],
-  fleet: readonly Pick<HostServer, 'status'>[] | null,
-  assistant: string | null,
-  locale?: string | null,
-): FigureFace {
-  const tr = clientTranslator(locale);
-  const label = arrangeWords(locale).ownNames[own];
-  const needsLook = (n: number) => tr.tp('overview.figure.needsLook', n);
-  switch (own) {
-    case 'servers': {
-      // Without the servers' list (no hosts service, or not read yet) there is nothing to count.
-      if (!fleet?.length) return face({ value: '—', label, line: null });
-      const all = fleet;
-      const bad = all.filter((s) => s.status === 'bad' || s.status === 'offline').length;
-      const warn = all.filter((s) => s.status === 'warn').length;
-      const ok = all.length - bad - warn;
-      return face({
-        value: String(all.length - bad),
-        unit: tr.t('overview.figure.total', { count: all.length }),
-        label,
-        line: bad
-          ? tr.t('overview.figure.serverDown', { count: bad })
-          : warn
-            ? needsLook(warn)
-            : tr.t('overview.figure.fine'),
-        tone: bad ? 'bad' : warn ? 'warn' : 'ok',
-        parts: all.length
-          ? [
-              { tone: 'ok', n: ok },
-              { tone: 'warn', n: warn },
-              { tone: 'bad', n: bad },
-            ]
-          : null,
-      });
-    }
-    case 'connections': {
-      const mine = things.filter((t) => isTileThing(t.id));
-      const bad = mine.filter((t) => t.level === 'notWorking').length;
-      const warn = mine.filter((t) => t.level === 'needsLook').length;
-      // Down because of something else: its tile stays grey (the problem is its cause's), but it doesn't work.
-      const off = mine.filter(
-        (t) => t.notAnswering && t.level !== 'notWorking' && t.level !== 'needsLook',
-      ).length;
-      const ok = mine.length - bad - warn - off;
-      return face({
-        value: String(ok),
-        unit: tr.t('overview.figure.total', { count: mine.length }),
-        label,
-        line: bad
-          ? tr.t('overview.figure.connectionDown', { count: bad })
-          : off
-            ? tr.t('overview.figure.noAnswer', { count: off })
-            : warn
-              ? needsLook(warn)
-              : tr.t('overview.figure.fine'),
-        tone: bad ? 'bad' : off ? 'off' : warn ? 'warn' : 'ok',
-        parts: mine.length
-          ? [
-              { tone: 'ok', n: ok },
-              { tone: 'warn', n: warn },
-              { tone: 'bad', n: bad },
-              { tone: 'off', n: off },
-            ]
-          : null,
-      });
-    }
-    case 'needsYou': {
-      const n = data.summary.needsYou;
-      return face({
-        value: String(n),
-        label,
-        line: n ? tr.tp('overview.figure.waiting', n) : tr.t('overview.figure.noneWaiting'),
-        tone: n ? 'warn' : 'ok',
-      });
-    }
-    case 'doneToday': {
-      const n = data.doneToday?.length ?? 0;
-      const who = assistant?.trim() || tr.t('overview.page.assistant');
-      return face({
-        value: String(n),
-        label,
-        line: tr.t(n ? 'overview.figure.finished' : 'overview.figure.noneFinished', { who }),
-      });
-    }
-  }
 }
 
 /* The summary card and Today -------------------------------------------------------------------------------------- */

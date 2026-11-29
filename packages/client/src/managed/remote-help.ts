@@ -427,41 +427,6 @@ function stepRow(
   };
 }
 
-/**
- * The visits as one list (AP-4444): the newest visit first, each visit's steps in the order they happened, an
- * “Earlier steps aren’t shown.” line first when the box left older ones out, and “Show” on the visit's first command
- * line or command (else its first step) when the box kept what the command line showed.
- */
-export function remoteHelpVisitRows(
-  visits: readonly RemoteHelpVisit[],
-  options: { now: Date; timeZone?: string; locale?: string | null },
-): RemoteHelpStepRow[] {
-  const rows: RemoteHelpStepRow[] = [];
-  const earlier = remoteHelpText(options.locale).earlier;
-  for (const visit of visits) {
-    const own = visit.steps.map((step, i) =>
-      stepRow(visit, step, i, options.now, options.timeZone, options.locale),
-    );
-    if (visit.transcriptBytes > 0 && own.length > 0) {
-      const at = visit.steps.findIndex((s) => s.kind === 'shell' || s.kind === 'exec');
-      const row = own[at >= 0 ? at : 0] as RemoteHelpStepRow;
-      row.transcript = visit.id;
-    }
-    if (visit.truncated)
-      rows.push({
-        key: `${visit.id}:earlier`,
-        time: '',
-        at: visit.startedAt,
-        text: earlier,
-        code: null,
-        transcript: null,
-        muted: true,
-      });
-    rows.push(...own);
-  }
-  return rows;
-}
-
 /** How much of What support did shows before Show all: the newest visits, and each visit's last steps. */
 export const REMOTE_HELP_FOLD = { visits: 3, steps: 3 } as const;
 

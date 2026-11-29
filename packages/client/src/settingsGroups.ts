@@ -278,21 +278,6 @@ export interface SettingsHere {
   /** The Whombat has Looks ahead's setting (`hasLooksAhead`); false leaves its part out. */
   looksAhead?: boolean;
 }
-
-/** You's parts that show: Devices and Shared links only on a box (a link needs Whombat's servers). */
-export function youParts(here: SettingsHere): YouPart[] {
-  return YOU_PARTS.filter((p) => (p !== 'devices' && p !== 'links') || here.managed);
-}
-
-/** Advanced's rows that show (Running where the host runs services, Spend where it answers, Diagnostics on a box). */
-export function advancedRowsHere(agent: string, here: SettingsHere, locale?: string | null): AdvancedRow[] {
-  return advancedRows(agent, locale).filter((row) => {
-    if (row.key === 'running') return here.services !== false;
-    if (row.key === 'spend') return here.spend !== false;
-    if (row.key === 'diagnostics') return here.managed;
-    return true;
-  });
-}
 export function isAgentGroupPart(value: unknown): value is AgentGroupPart {
   return typeof value === 'string' && (AGENT_GROUP_PARTS as readonly string[]).includes(value);
 }
@@ -306,32 +291,6 @@ export interface SettingsPlace {
   part?: string;
   /** A place on the part's page (`#spend`). */
   hash?: string;
-}
-
-/**
- * Where an old Agent part went: Name and character is the assistant's Name and face, Notes is in Memory, the keys in
- * What it may do, the model, what it runs, spend and skills are Advanced's, and its schedules (Advanced's old page, which
- * sends them on to Automations).
- */
-export function agentPartPlace(part: string | undefined): SettingsPlace {
-  switch (part) {
-    case 'notes':
-      return { group: 'agent', part: 'memory' };
-    case 'model':
-      return { group: 'advanced', part: 'model' };
-    case 'keys':
-      return { group: 'agent', part: 'may' };
-    case 'services':
-      return { group: 'advanced', part: 'running' };
-    case 'schedules':
-      return { group: 'advanced', part: 'schedules' };
-    case 'spend':
-      return { group: 'advanced', part: 'spend' };
-    case 'skills':
-      return { group: 'advanced', part: 'skills' };
-    default:
-      return isAgentGroupPart(part) ? { group: 'agent', part } : { group: 'agent' };
-  }
 }
 
 /** The keys' page, a part of What the assistant may do (the phone draws it as a page of its own, opened from there). */
