@@ -51,6 +51,8 @@ import type {
   RuntimeTeamReportsReplyResponse,
   RuntimeTicketResponse,
   UpdateApproveRequest,
+  UpdateWindowRequest,
+  UpdateWindowResponse,
   UpdateApproveResponse,
   UpdateAskRequest,
   UpdateAskResponse,
@@ -237,6 +239,11 @@ export interface ManagerPort extends TailscalePort {
    * before contracts 4.19.
    */
   updateCheck?(): Promise<z.output<typeof UpdateCheckResponse>>;
+  /**
+   * The owner's “When to update” (update-window.md): the manager keeps the hours and holds every update until they open;
+   * answers the setting it now keeps. 400 `bad_request` for the same hour twice; 404 from an older manager.
+   */
+  updateWindow?(request: z.input<typeof UpdateWindowRequest>): Promise<z.output<typeof UpdateWindowResponse>>;
   /**
    * Whombat Link (contracts 4.4; docs/decisions/whombat-link.md): the state the manager last heard from control, the
    * owner turning it on (the runtime signs its part of the box's registration, `contentProof`) or off. 404

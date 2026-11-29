@@ -56,7 +56,7 @@ function incompleteOf(gap: BackupIncomplete | undefined): Pick<BackupStatus, 'in
 
 /**
  * `appliance.status.update` from the manager's facts; the failure detail, waiting and last update pass through
- * (CT-138), their times as ISO timestamps.
+ * (CT-138), their times as ISO timestamps, and so does the owner's “When to update”.
  */
 export function summarizeUpdate(update: UpdateFacts | null): UpdateStatus | null {
   if (!update) return null;
@@ -65,7 +65,15 @@ export function summarizeUpdate(update: UpdateFacts | null): UpdateStatus | null
     ...rest,
     lastCheckedAt: update.lastCheckedAt ? iso(update.lastCheckedAt) : null,
     ...(failureDetail ? { failureDetail } : {}),
-    ...(waiting ? { waiting: { ...waiting, since: iso(waiting.since) } } : {}),
+    ...(waiting
+      ? {
+          waiting: {
+            ...waiting,
+            since: iso(waiting.since),
+            ...(waiting.until ? { until: iso(waiting.until) } : {}),
+          },
+        }
+      : {}),
     ...(lastUpdate ? { lastUpdate: { ...lastUpdate, at: iso(lastUpdate.at) } } : {}),
     ...(paused ? { paused } : {}),
   };

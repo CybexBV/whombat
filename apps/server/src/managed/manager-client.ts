@@ -32,6 +32,8 @@
  *   POST /v1/update/approve        {v, release}             → {v, release}  (409 not_waiting)
  *   POST /v1/update/check          {v}                      → {v, result, decision?, nextCheckS} (4.19;
  *                                                              check-for-updates.md; 404 from an older manager)
+ *   POST /v1/update/window         {v, anyTime, start, end, timeZone} → {v, window} (update-window.md; 404 from an older
+ *                                                              manager)
  *   POST /v1/own-address/state|register|cert|ct|check|rename {v, label?, host?}
  *                                                            → state, the pair, the CT watch, a name's verdict (4.3,
  *                                                              4.16; own-address.md; 404 own_address.off or an older
@@ -137,6 +139,8 @@ import {
   TailscaleStateRequest,
   TailscaleStateResponse,
   UpdateApproveRequest,
+  UpdateWindowRequest,
+  UpdateWindowResponse,
   UpdateApproveResponse,
   UpdateAskRequest,
   UpdateAskResponse,
@@ -624,6 +628,11 @@ export class ManagerSocketClient implements ManagerPort {
         UPDATE_CHECK_TIMEOUT_MS,
       ),
     );
+  }
+
+  /** The owner's “When to update” (update-window.md): the manager keeps the hours and holds updates for them. */
+  async updateWindow(body: z.input<typeof UpdateWindowRequest>) {
+    return UpdateWindowResponse.parse(await this.call(MANAGER_PATHS.updateWindow, UpdateWindowRequest.parse(body)));
   }
 
   /* Whombat Link (4.4; whombat-link.md): the state, the owner's on and off, the channel, push tokens. */

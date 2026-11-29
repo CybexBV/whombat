@@ -828,7 +828,7 @@ export type ApplianceUpdateAskOutput = z.infer<typeof ApplianceUpdateAskOutput>;
 
 /**
  * `appliance.update.window` (minor 23; Whombat update-window.md): the owner's “When to update”. The box takes the hours
- * in the Whombat's own time zone and answers the setting its manager now keeps. `invalid_input` when `start` and `end`
+ * in the Whombat's own time zone and answers the setting its manager now keeps. `bad_request` when `start` and `end`
  * are the same hour; `not_implemented` from a box whose manager can't keep it.
  */
 export const ApplianceUpdateWindowInput = z.strictObject({
