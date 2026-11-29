@@ -10,13 +10,13 @@ import { onePasswordAnsweredText, onePasswordPage, onePasswordSetChanged } from 
 import { useOnePassword, useOnePasswordWrite } from '@whombat/client/react';
 import { api } from '@whombat/core/contracts';
 import type { ConnectionView } from '@whombat/core/domain';
-import { ONEPASSWORD_WORDS, type OnePasswordRemovalAnswer } from '@whombat/core/vault';
+import type { OnePasswordRemovalAnswer } from '@whombat/core/vault';
 import { useState } from 'react';
 import { Button } from '../../components/Button';
 import { ErrorNote, SkeletonRows } from '../../components/ListState';
 import { SectionLabel } from '../../components/SectionLabel';
 import { useToast } from '../../components/Toast';
-import { ONEPASSWORD_APP_TEXT } from '../../i18n/clientWords';
+import { ONEPASSWORD_APP_TEXT, ONEPASSWORD_WORDS } from '../../i18n/clientWords';
 import styles from '../settings/SettingsScreen.module.css';
 import c from './Connectors.module.css';
 import { connectProblem } from './catalog';

@@ -3,7 +3,6 @@ import {
   type AutomationAsker,
   automationAskerWords,
   nextAt,
-  TEAM_REPORT_WORDS,
   teamReportDraftOf,
   teamReportDraftPath,
 } from '@whombat/client';
@@ -26,6 +25,7 @@ import { DustyCard } from '../../components/DustyCard';
 import { Icon } from '../../components/Icon';
 import { Skeleton } from '../../components/ListState';
 import { ModalClose, ModalTitle } from '../../components/Modal';
+import { TEAM_REPORT_WORDS } from '../../i18n/clientWords';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import { AutomationAvatar } from '../messaging/PrincipalAvatar';

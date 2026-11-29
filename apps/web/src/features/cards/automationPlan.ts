@@ -5,7 +5,6 @@
  */
 import type { SettledLine } from '@whombat/client';
 import {
-  AUTOMATION_PLAN_STATE_LABELS,
   type AutomationPlanChange,
   type AutomationPlanSection,
   type AutomationPlanState,
@@ -16,6 +15,7 @@ import {
   formatShortWeekday,
 } from '@whombat/core';
 import type { AutomationSample } from '@whombat/core/contracts';
+import { AUTOMATION_PLAN_STATE_LABELS } from '../../i18n/clientWords';
 import { currentLocale } from '../../i18n/provider';
 
 export interface PlanCardWords {

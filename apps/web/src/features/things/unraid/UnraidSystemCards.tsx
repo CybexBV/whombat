@@ -8,7 +8,6 @@ import {
   canUpdateContainer,
   detailGuests,
   formatAgoIso,
-  NOTIFICATION_WORDS,
   notificationTitle,
   notificationTone,
   pluginUpdates,
@@ -21,6 +20,7 @@ import { ExternalLink } from 'lucide-react';
 import { useState } from 'react';
 import { Button, ButtonLink } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
+import { NOTIFICATION_WORDS } from '../../../i18n/clientWords';
 import { liveT, liveTranslator } from '../../../i18n/live';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { Card, Dot, Empty, StateCell } from '../parts';

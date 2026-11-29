@@ -38,6 +38,7 @@ import {
   quietToasts,
   shareText,
   tailscaleText,
+  teamReportWords,
   threadStageWords,
   vaultAskKeyIn,
   vaultAuthLabels,
@@ -61,6 +62,7 @@ import {
   findMyWords,
   guestStateWords,
   macWords,
+  notificationWords,
   repointText,
   signInCopy,
   taskStatusWords,
@@ -103,10 +105,12 @@ import { skillHubText, skillLibraryText } from '@whombat/client/skill-library';
 import { voiceText } from '@whombat/client/voice';
 import {
   aheadWords,
+  automationPlanStateLabels,
   deploymentHowLabels,
   deskWords,
   deviceTierLabels,
   emojiGroupLabels,
+  newsKindWords,
   newsWords,
   placeSettingWords,
   prFileShownText,
@@ -117,15 +121,26 @@ import {
   trackerStatusLabels,
   turnFailureLabels,
 } from '@whombat/core';
+import { backupCopy, backupOnDifferentLabels } from '@whombat/core/backup';
 import { commandAllowancesCopy } from '@whombat/core/commands';
 import {
+  backupPlaceText,
   connectorProviderLabels,
+  feedbackAssessmentStateLabels,
   feedbackOutcomeLabels,
   feedbackStatusLabels,
   providerLabels,
 } from '@whombat/core/domain';
 import { engineProblemCopy, hostRangeLabels } from '@whombat/core/text';
-import { vaultKeysCopy, vaultSshCopy, vaultSshFieldText, vaultSshProductionCopy } from '@whombat/core/vault';
+import {
+  onePasswordWords,
+  vaultCopy,
+  vaultKeysCopy,
+  vaultSshCopy,
+  vaultSshFieldText,
+  vaultSshKeyTypeLabels,
+  vaultSshProductionCopy,
+} from '@whombat/core/vault';
 import { currentLocale } from './provider';
 
 type Path = readonly PropertyKey[];
@@ -286,3 +301,14 @@ export const FEEDBACK_STATUS_LABELS = liveText(feedbackStatusLabels);
 export const PROVIDER_LABELS = liveText(providerLabels);
 export const ENGINE_PROBLEM_COPY = liveText(engineProblemCopy);
 export const HOST_RANGE_LABELS = liveText(hostRangeLabels);
+export const BACKUP_COPY = liveText(backupCopy);
+export const BACKUP_ON_DIFFERENT_LABELS = liveText(backupOnDifferentLabels);
+export const BACKUP_PLACE_TEXT = liveText(backupPlaceText);
+export const ONEPASSWORD_WORDS = liveText(onePasswordWords);
+export const TEAM_REPORT_WORDS = liveText(teamReportWords);
+export const AUTOMATION_PLAN_STATE_LABELS = liveText(automationPlanStateLabels);
+export const FEEDBACK_ASSESSMENT_STATE_LABELS = liveText(feedbackAssessmentStateLabels);
+export const NEWS_KIND_WORDS = liveText(newsKindWords);
+export const VAULT_SSH_KEY_TYPE_LABELS = liveText(vaultSshKeyTypeLabels);
+export const VAULT_COPY = liveText(vaultCopy);
+export const NOTIFICATION_WORDS = liveText(notificationWords);
