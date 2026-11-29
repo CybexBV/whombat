@@ -72,6 +72,8 @@ import { NO_QUIET, type QuietBook, quietBook, type ThingQuiet } from '../things/
 import { activeWindow, thingCause } from '../things/quiet/windows';
 import { causeHref } from '../things/quiet/wire';
 import { featureRequestItems } from '../trackers/features';
+import { onePasswordRefLine } from '../vault/onepassword/inbox';
+import { ONEPASSWORD_CATALOG_ID } from '../vault/onepassword/store';
 import { arrangedOf } from './arrange';
 import { assistantCalled } from './assistant-name';
 import { doneRecently } from './changes';
@@ -468,6 +470,8 @@ export async function connectionNoticeRef(
     .from(catalogConnections)
     .where(eq(catalogConnections.id, connectionId));
   if (!row) return null;
+  // On 1Password's connection the only card with this ref is the guard's question.
+  if (row.catalogId === ONEPASSWORD_CATALOG_ID) return onePasswordRefLine(`${row.id}:removals`)?.notice ?? null;
   if (row.status === 'needs_reauth') return { check: 'conn.signin' };
   const book = await quietBook(services.db, [viewer.burrowId]);
   const v = connectionVerdict(row, book.of(thingId('connection', row.id)), now);

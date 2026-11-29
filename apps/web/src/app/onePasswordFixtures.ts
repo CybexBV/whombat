@@ -270,6 +270,7 @@ export function createOnePasswordFixtures({ kind }: { kind: OnePasswordFixtureKi
               detail: ONEPASSWORD_WORDS.readOnly,
               nature: 'you' as const,
               check: 'onepassword.paused',
+              subject: { id: 'read-only', name: 'A token that can only read' },
             },
           ]
         : []),
