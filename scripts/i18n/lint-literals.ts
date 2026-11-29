@@ -23,16 +23,28 @@ const SCAN_DIRS = ['apps/web/src', 'apps/mobile/src', 'apps/widget/src', 'applia
 const IGNORE_RE =
   /(\.test\.tsx?$|\.stories\.tsx?$|\.d\.ts$|\/i18n\/|\/locales\/|\/fixtures\/|\/mocks\/|\/vendor\/)/;
 /** Visible JSX text of two words or more (“Send keys”), starting with a capital letter; code and symbols don't match. */
-const JSX_TEXT_RE = />\s*([A-Z][A-Za-z’']+(?:\s+[A-Za-z’'-]+){1,}[.!?…]?)\s*</g;
+const JSX_TEXT_RE = />\s*([A-Z][A-Za-z’']*\s+[A-Za-z’'“][^<>{}\n]*?)\s*</g;
 /** Props a person reads: the visible ones (`label`, `hint`, `description`, `meta`…) and the ones a screen reader says. */
 const ATTR_TEXT_RE =
-  /\b(?:placeholder|aria-label|title|alt|accessibilityLabel|accessibilityHint|label|hint|description|meta|kicker|note|empty|message|text|copied|confirm|confirmLabel)="([A-Z][A-Za-z’']+(?:\s+[A-Za-z’'-]+){1,}[.!?…]?)"/g;
+  /\b(?:placeholder|aria-label|title|alt|accessibilityLabel|accessibilityHint|label|hint|description|meta|kicker|note|empty|message|text|copied|confirm|confirmLabel)="([A-Z][A-Za-z’']*\s+[A-Za-z’'“][^"\n{}]*)"/g;
 /**
  * UI copy kept in object literals (`label: 'Send keys'`, `title: "Moving faces"`): a quoted string of two words or
  * more starting with a capital letter. Identifiers (`'send_keys'`, `'API'`) and template strings don't match.
  */
 const PROP_TEXT_RE =
-  /\b(?:label|title|description|placeholder|heading|hint|subtitle|empty)\s*:\s*(['"])([A-Z][A-Za-z’']*\s+[A-Za-z’'“][^'"\n]*)\1/g;
+  /\b(?:label|title|description|placeholder|heading|hint|subtitle|empty|[a-z]\w*(?:Title|Label|Text))\s*:\s*(['"])([A-Z][A-Za-z’']*\s+[A-Za-z’'“][^'"\n]*)\1/g;
+/** The same copy kept under a prop named for it (`emptyTitle="Nothing here yet"`, `doneLabel="Got it"`). */
+const NAMED_ATTR_TEXT_RE =
+  /\b(?!confirmLabel=|accessibilityLabel=)[a-z]\w*(?:Title|Label|Text)="([A-Z][A-Za-z’']+(?:\s+[A-Za-z’'-]+){1,}[.!?…]?)"/g;
+/**
+ * Copy chosen in a condition (`open ? 'Hide details' : 'Show details'`, `name ?? 'No name yet'`). A ternary's `?` and
+ * `:` stand between spaces once formatted, which an object key's colon (`key: 'x'`) and optional chaining (`a?.b`)
+ * don't, so those aren't counted here.
+ */
+const TERNARY_TEXT_RE = /(?:\?|\s:)\s+(['"])([A-Z][A-Za-z’']*\s+[A-Za-z’'“][^'"\n]*)\1/g;
+/** Copy kept in a constant at the top of a screen's file (`const MESSAGE_DELETED = 'Message deleted.'`). */
+const CONST_TEXT_RE =
+  /^(?:export\s+)?const\s+\w+(?:\s*:\s*string)?\s*=\s*(['"])([A-Z][A-Za-z’']*\s+[A-Za-z’'“][^'"\n]*)\1/gm;
 
 function walk(root: string, dir: string, out: string[]): void {
   if (!existsSync(dir)) return;
@@ -59,21 +71,32 @@ function ignoredLines(src: string): Set<number> {
   return out;
 }
 
-/** How many hardcoded UI strings one file's source holds. */
-export function countLiterals(src: string, tsx: boolean): number {
-  if (IGNORE_FILE_RE.test(src)) return 0;
+/** The hardcoded UI strings one file's source holds, each with its line (1-based). */
+export function findLiterals(src: string, tsx: boolean): { line: number; text: string }[] {
+  if (IGNORE_FILE_RE.test(src)) return [];
   const ignored = ignoredLines(src);
   const lineOf = (index: number) => src.slice(0, index).split('\n').length - 1;
-  let n = 0;
-  const count = (re: RegExp) => {
-    for (const m of src.matchAll(re)) if (ignored.size === 0 || !ignored.has(lineOf(m.index))) n++;
+  const found: { line: number; text: string }[] = [];
+  const collect = (re: RegExp) => {
+    for (const m of src.matchAll(re)) {
+      const line = lineOf(m.index);
+      if (!ignored.has(line)) found.push({ line: line + 1, text: m[0].trim() });
+    }
   };
   if (tsx) {
-    count(JSX_TEXT_RE);
-    count(ATTR_TEXT_RE);
+    collect(JSX_TEXT_RE);
+    collect(ATTR_TEXT_RE);
+    collect(NAMED_ATTR_TEXT_RE);
+    collect(TERNARY_TEXT_RE);
+    collect(CONST_TEXT_RE);
   }
-  count(PROP_TEXT_RE);
-  return n;
+  collect(PROP_TEXT_RE);
+  return found.sort((a, b) => a.line - b.line);
+}
+
+/** How many hardcoded UI strings one file's source holds. */
+export function countLiterals(src: string, tsx: boolean): number {
+  return findLiterals(src, tsx).length;
 }
 
 export function scanLiteralCounts(
