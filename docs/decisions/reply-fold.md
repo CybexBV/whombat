@@ -1,4 +1,4 @@
-# Long replies fold in chat (RPF-01…RPF-09)
+# Long replies fold in chat (RPF-01…RPF-10)
 
 On Home a quarter of Dusty's Chat messages were over 500 characters; some were release reports with a Markdown table
 and “## What changed” with bullets. The prompts ask for short replies (`concise-replies.md`), but models drift past
@@ -15,14 +15,16 @@ asked for it to be built (2026-11-29). There is no mock; it follows the card's S
 | RPF-06 | **Opened stays opened for the session, per message**, in the room and its thread alike, and never reaches the server (`setReplyOpen`, `isReplyOpen` in `@whombat/client` `chat/fold.ts`). | A reply the person opened shouldn't fold again when they scroll or open its thread. |
 | RPF-07 | **Nothing is removed from the message.** Copy, search, notifications and the agent read `message.text` whole; folded, the app draws only the lead, and opened, the whole text with its links, code and figures. On the phone the words' screen-reader label is what shows, and the button is its own element after them. | The fold is how much shows first, not what the message says. |
 | RPF-08 | **Quick replies and “More detail” stay under a folded reply**, as before: they are under the message, not in its words. | Answering must not need an extra tap. |
-| RPF-09 | **A thread root with a subject chip doesn't fold** (its words and the chip share a line). Only the words of an agent's reply rows fold, which is where long replies are. | Folding there would split the chip from its words for a case that hardly happens. |
+| RPF-09 | **A thread's first message with a subject chip folds like any reply**, its chip beside the words of the lead (or of the whole text, once opened) and “Show more” under both, on the web as on the phone. | Long Looks ahead findings and looks start threads with a chip; folding only the other rows left exactly those long. |
+| RPF-10 | **A chart or a mockup never folds away.** A reply with a previewable `html`, `svg` or `mermaid` block (a page, a drawing, a diagram, which the prompt has Dusty send with a short caption) folds only when its words outside those blocks are over 600 characters on their own; then the lead runs at least to the end of the last such block, so every drawing shows. A reply that opens with one shows it as its lead. | The drawing is what such a reply is about; hiding it under “Show more” would hide the answer. |
 
 ## Verification
 
 - Unit: core `fold.test.ts` (short text, one long paragraph, paragraphs, a table, headings, lists, a nested item, code
-  blocks never cut, code-only, Dutch with an abbreviation, links, bold and code spans, Windows line endings),
-  `message.test.ts` (`mayFoldMessage`), client `chat/fold.test.ts`, web `ReplyFold.test.tsx` (folded, opened in
-  place with its link, never folded cases).
+  blocks never cut, code-only, Dutch with an abbreviation, links, bold and code spans, Windows line endings, a
+  diagram, page or drawing with its caption), `message.test.ts` (`mayFoldMessage`), client `chat/fold.test.ts`, web
+  `ReplyFold.test.tsx` (folded, opened in place with its link, a thread's first message with its subject chip, never
+  folded cases).
 - Server: `routes/more.int.test.ts` (what the More detail turn posts is `detail`, the short reply isn't).
 - Visual: the disk thread of the web's fixture world (`chatChannelFixtures.ts`) folded and opened at 1440×900 in light
   and dark; the phone's demo login-redirect thread has a long report with headings.
