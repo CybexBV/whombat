@@ -473,6 +473,36 @@ describe('a database that stalls or fails', () => {
     phone.close();
   });
 
+  it('counts a wrong try once during a backup’s hold longer than a verdict waits, and begins don’t wait for it', async () => {
+    const gate = m.t.services.maintenance;
+    const phone = await m.client();
+    trust().verdictWaitMs = 400;
+    try {
+      const begun = await pakeLocalClaim(phone, ctx(wrongLetters()), undefined, { stop: 'begin' });
+      expect(
+        gate.drain('backup', now(), { requestId: 'backup-claim', scope: 'writes', leaseMs: 60_000 }),
+      ).toBe('held');
+      const answer = await phone.request('enroll.claim.local.prove', {
+        claimId: claimIdOf(begun),
+        confirm: begun.tags?.client,
+      });
+      expect(codeOf(answer)).toBe('claim_invalid');
+      // Counted in the database during the hold, not left for later.
+      expect(await failures()).toBe(1);
+      // A new claim begun during the hold is counted too.
+      const attempts = (await db().select().from(applianceClaimAttempts)).length;
+      await pakeLocalClaim(phone, ctx(wrongLetters()), undefined, { stop: 'begin' });
+      expect((await db().select().from(applianceClaimAttempts)).length).toBe(attempts + 1);
+    } finally {
+      trust().verdictWaitMs = VERDICT_WAIT_MS;
+      gate.resume('backup-claim');
+    }
+    // Nothing waited to be written after the hold, so the try isn't counted a second time.
+    await trust().claimBackoff(now());
+    expect(await failures()).toBe(1);
+    phone.close();
+  });
+
   it('retires letters asked for at the box when a wrong try on them can’t be counted', async () => {
     await trust().openClaimWindow();
     const shown = letters();

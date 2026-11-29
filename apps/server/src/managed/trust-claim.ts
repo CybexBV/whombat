@@ -21,7 +21,7 @@ import {
   applianceState,
   type EndpointPlatform,
 } from '../db/schema/index';
-import { dbWrite } from '../db/writes';
+import { dbWrite, dbWriteNow } from '../db/writes';
 import { configuredBoxLocale, notifyLocaleChanged } from '../i18n/locale';
 import { errorForLog, withoutValues } from '../lib/db-errors';
 import { ApiError } from '../lib/errors';
@@ -120,9 +120,14 @@ export abstract class TrustClaim extends TrustBase {
    * `claimBackoffSeconds` after the latest one; null when a begin is accepted now. The screen sign-in's failures
    * (method `screen`, BX-S02) are its own counter.
    */
-  async claimBackoff(now: Date, db: Pick<Tx, 'select' | 'insert'> = this.db): Promise<Date | null> {
+  async claimBackoff(now: Date): Promise<Date | null> {
+    await this.writeUncounted(new Date(now.getTime() - CLAIM_FAILURE_WINDOW_S * 1000));
+    return this.readBackoff(now, this.db);
+  }
+
+  /** The wait the database's wrong tries give, with the ones it didn't take yet (`backoffAfter`). */
+  private async readBackoff(now: Date, db: Pick<Tx, 'select'>): Promise<Date | null> {
     const since = new Date(now.getTime() - CLAIM_FAILURE_WINDOW_S * 1000);
-    await this.writeUncounted(db, since);
     const [row] = await db
       .select({ n: count(), latest: max(applianceClaimFailures.at) })
       .from(applianceClaimFailures)
@@ -143,23 +148,35 @@ export abstract class TrustClaim extends TrustBase {
     return retryAt > now ? retryAt : null;
   }
 
+  /** The write of wrong tries kept in memory that is under way, so two reads never write the same tries twice. */
+  private uncountedWrite: Promise<void> | null = null;
+
   /**
-   * Writes the wrong tries the database didn't take when they happened. One that still can't be written stays in
-   * memory and keeps counting (`backoffAfter`).
+   * Writes the wrong tries the database didn't take when they happened, on the pool and in a statement of its own (never
+   * inside another transaction, which could still roll them back once they left memory). One that still can't be
+   * written stays in memory and keeps counting (`backoffAfter`). It doesn't wait for a backup's hold: the read before a
+   * verdict waits for it, and a count must never wait.
    */
-  private async writeUncounted(db: Pick<Tx, 'insert'>, since: Date): Promise<void> {
+  private writeUncounted(since: Date): Promise<void> {
+    if (this.uncountedWrite) return this.uncountedWrite;
     this.uncounted = this.uncounted.filter((f) => f.at > since);
-    if (!this.uncounted.length) return;
+    if (!this.uncounted.length) return Promise.resolve();
     const rows = this.uncounted;
-    try {
-      await dbWrite(db, (w) => w.insert(applianceClaimFailures).values(rows));
-      this.uncounted = this.uncounted.filter((f) => !rows.includes(f));
-    } catch (err) {
-      this.services.log.warn(
-        { ...errorForLog(err), kept: rows.length },
-        'claim: wrong tries are still counted in memory only',
-      );
-    }
+    const write = (async () => {
+      try {
+        await dbWriteNow(this.db, (w) => w.insert(applianceClaimFailures).values(rows));
+        this.uncounted = this.uncounted.filter((f) => !rows.includes(f));
+      } catch (err) {
+        this.services.log.warn(
+          { ...errorForLog(err), kept: rows.length },
+          'claim: wrong tries are still counted in memory only',
+        );
+      } finally {
+        this.uncountedWrite = null;
+      }
+    })();
+    this.uncountedWrite = write;
+    return write;
   }
 
   /**
@@ -551,8 +568,16 @@ export abstract class TrustClaim extends TrustBase {
     if (window !== 'open') this.ceremony.failed(method);
     let retryAt: Date | null;
     let counted = true;
+    // Once the wait gave up, the try is counted in memory: the write, should it still get through, must not count it too.
+    let gaveUp = false;
     try {
-      retryAt = await this.bounded(this.countClaimFailure(peerId, method, now), 'count a wrong try');
+      retryAt = await this.bounded(
+        this.countClaimFailure(peerId, method, now, () => gaveUp),
+        'count a wrong try',
+        () => {
+          gaveUp = true;
+        },
+      );
     } catch (err) {
       counted = false;
       this.uncounted.push({ method, peerId, at: now });
@@ -578,10 +603,17 @@ export abstract class TrustClaim extends TrustBase {
 
   /**
    * Counts one wrong try in the database and reads the wait it gives, in one short transaction with the verdict's own
-   * time limits. A claimed box counts none.
+   * time limits. A claimed box counts none. It doesn't wait for a backup's hold (a verdict never waits for the
+   * database; the row touches no files); `abandoned` is asked last, before the transaction ends: the verdict stopped
+   * waiting and counted the try in memory, so the row is not written as well.
    */
-  private countClaimFailure(peerId: string, method: ClaimMethod, now: Date): Promise<Date | null> {
-    return dbWrite(this.db, (w) =>
+  private countClaimFailure(
+    peerId: string,
+    method: ClaimMethod,
+    now: Date,
+    abandoned: () => boolean,
+  ): Promise<Date | null> {
+    return dbWriteNow(this.db, (w) =>
       w.transaction(async (tx) => {
         await this.verdictLimits(tx);
         const [state] = await tx
@@ -593,7 +625,9 @@ export abstract class TrustClaim extends TrustBase {
         await tx
           .delete(applianceClaimFailures)
           .where(lte(applianceClaimFailures.at, new Date(now.getTime() - CLAIM_FAILURE_WINDOW_S * 1000)));
-        return this.claimBackoff(now, tx);
+        const retryAt = await this.readBackoff(now, tx);
+        if (abandoned()) throw new VerdictWaitError('count a wrong try');
+        return retryAt;
       }),
     );
   }
@@ -605,7 +639,8 @@ export abstract class TrustClaim extends TrustBase {
    * throwaway keys can't lock out the person at the appliance: every device keeps its own count there. Checked and
    * recorded atomically (one transaction under an advisory lock). An exchange begun with letters asked for at the box
    * is counted on that `window` itself, in memory with it, not by the clock: what a device began before those letters
-   * doesn't count, and nothing begun with them is missed. Returns the attempt's id.
+   * doesn't count, and nothing begun with them is missed. It doesn't wait for a backup's hold: a begin must not hang on
+   * one, and the row touches no files. Returns the attempt's id.
    */
   protected async recordClaimAttempt(
     peerId: string,
@@ -619,7 +654,7 @@ export abstract class TrustClaim extends TrustBase {
       throw this.attemptsError('peer');
     let refused: number | 'peer' | 'total';
     try {
-      refused = await dbWrite(this.db, (w) =>
+      refused = await dbWriteNow(this.db, (w) =>
         w.transaction(async (tx) => {
           await tx.execute(sql`select pg_advisory_xact_lock(hashtext('whombat/claim-attempts'))`);
           if (!window) {

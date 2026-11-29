@@ -29,7 +29,12 @@ const READ_ONLY: Record<string, { count: number; why: string }> = {
  * Files that may write without waiting for a backup's hold (`dbWriteNow`), how many times, and why. Such a write
  * touches no files: a hold protects the match between rows and files, and a row alone is in the snapshot or not.
  */
-const NO_WAIT: Record<string, { count: number; why: string }> = {};
+const NO_WAIT: Record<string, { count: number; why: string }> = {
+  'managed/trust-claim.ts': {
+    count: 3,
+    why: 'the counts of wrong tries and begun claims: a verdict never waits for the database, so they must not wait for a hold',
+  },
+};
 
 /** Sources that never run on a box: tests and their helpers. */
 function isTestSource(path: string): boolean {
