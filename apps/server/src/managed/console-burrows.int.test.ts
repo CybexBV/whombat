@@ -106,7 +106,7 @@ describe('the claimed console names the burrows', () => {
   it('shows the owner’s language, never a member’s', async () => {
     await m.t.services.db
       .update(accounts)
-      .set({ preferences: { locale: 'nl-NL' } })
+      .set({ preferences: { theme: 'system', timeZone: null, locale: 'nl-NL' } })
       .where(eq(accounts.id, accountId));
     notifyLocaleChanged(m.t.services, accountId, 'nl-NL');
     await vi.waitFor(() => expect(readConsole().locale).toBe('nl-NL'), { timeout: 5_000 });
@@ -116,7 +116,7 @@ describe('the claimed console names the burrows', () => {
       id: member,
       email: `${member}@member.whombat.invalid`,
       name: 'Inès',
-      preferences: { locale: 'en-GB' },
+      preferences: { theme: 'system', timeZone: null, locale: 'en-GB' },
     });
     const told = vi.spyOn(m.runtime.trust.ceremony, 'setLocale');
     notifyLocaleChanged(m.t.services, member, 'en-GB');
