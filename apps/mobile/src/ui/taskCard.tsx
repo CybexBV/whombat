@@ -67,7 +67,8 @@ export function LiveTaskCardView({
   clock: () => number;
   /** The server's mark, when the app knows what it runs (Home's things); else the server glyph. */
   mark?: MarkLike | null;
-  onOpenServer: () => void;
+  /** Opens the server's page; without it (a member's card) the server is only named. */
+  onOpenServer?: () => void;
 }) {
   const { t: tMobile } = useMobileT();
   const theme = useTheme();
@@ -84,6 +85,26 @@ export function LiveTaskCardView({
       pulse.setValue(0);
     };
   }, [reduced, pulse]);
+  const server = (
+    <>
+      <ThingIcon glyph="server" mark={mark} size={14} />
+      <Text size={13.5} weight={500} color={theme.colors.ink2} numberOfLines={1}>
+        {task.server}
+      </Text>
+    </>
+  );
+  const serverRow = {
+    alignSelf: 'flex-start',
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    // The 44dp target reaches into the card's padding rather than spacing the card out.
+    marginLeft: -8,
+    marginTop: -4,
+    paddingHorizontal: 8,
+    borderRadius: 10,
+  } as const;
   return (
     <View
       style={{
@@ -125,30 +146,20 @@ export function LiveTaskCardView({
         </View>
         {reduced ? null : <TaskSweep />}
       </View>
-      <Touchable
-        onPress={onOpenServer}
-        feedback="wash"
-        accessibilityRole="link"
-        accessibilityLabel={tMobile('screens2.common.openName', { name: task.server })}
-        ringRadius={10}
-        style={{
-          alignSelf: 'flex-start',
-          minHeight: 44,
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 8,
-          // The 44dp target reaches into the card's padding rather than spacing the card out.
-          marginLeft: -8,
-          marginTop: -4,
-          paddingHorizontal: 8,
-          borderRadius: 10,
-        }}
-      >
-        <ThingIcon glyph="server" mark={mark} size={14} />
-        <Text size={13.5} weight={500} color={theme.colors.ink2} numberOfLines={1}>
-          {task.server}
-        </Text>
-      </Touchable>
+      {onOpenServer ? (
+        <Touchable
+          onPress={onOpenServer}
+          feedback="wash"
+          accessibilityRole="link"
+          accessibilityLabel={tMobile('screens2.common.openName', { name: task.server })}
+          ringRadius={10}
+          style={serverRow}
+        >
+          {server}
+        </Touchable>
+      ) : (
+        <View style={[serverRow, { marginLeft: 0, paddingHorizontal: 0 }]}>{server}</View>
+      )}
     </View>
   );
 }

@@ -276,8 +276,8 @@ export const MessageRow = memo(function MessageRow({
   const theme = useTheme();
   const { timeZone } = useBurrowBase();
   const { rawLocale } = useI18n();
-  // Only the owner answers an approval, tries a run or a turn again or cancels a watch: a member sees what happened and
-  // who it waits for, and no buttons.
+  // Only the owner answers an approval, opens a run, a plan, a server or the deploys, tries a run or a turn again or
+  // cancels a watch: a member sees what happened and who it waits for, and no buttons.
   const owner = useIsOwner();
   const ownerName = useOwnerName();
   const findMyWatchWordsHere = findMyWatchWords(rawLocale);
@@ -388,7 +388,7 @@ export const MessageRow = memo(function MessageRow({
     return {
       actions: [
         ...(url ? [{ label: tMobile('screens2.message.openSite'), onPress: () => on.openUrl(url) }] : []),
-        { label: tMobile('screens2.message.deploys'), onPress: on.openDeploys },
+        ...(owner ? [{ label: tMobile('screens2.message.deploys'), onPress: on.openDeploys }] : []),
       ],
     };
   };
@@ -396,7 +396,7 @@ export const MessageRow = memo(function MessageRow({
   // A server task (task-feedback.md AP-4305): its server's page, under the full words its line opens.
   const taskCardProps = (card: CardSummary) => {
     const task = card.task;
-    if (!task) return {};
+    if (!task || !owner) return {};
     return {
       actions: [
         {
@@ -441,7 +441,7 @@ export const MessageRow = memo(function MessageRow({
             : undefined
       }
       action={
-        card.planId
+        card.planId && owner
           ? {
               label: tMobile('screens2.message.openPlan'),
               onPress: () => on.openPlan(card.planId ?? ''),
@@ -487,7 +487,7 @@ export const MessageRow = memo(function MessageRow({
       shown = (
         <RunLineView
           line={card.runLine}
-          onPress={() => on.openRun(card.runLine?.runNumber ?? 0)}
+          onPress={owner ? () => on.openRun(card.runLine?.runNumber ?? 0) : undefined}
           onRetry={
             owner
               ? () => {
@@ -508,7 +508,7 @@ export const MessageRow = memo(function MessageRow({
           task={task}
           clock={env.clock}
           mark={env.serverMark(task.serverId)}
-          onOpenServer={() => on.openServer(task.serverId, task.server)}
+          onOpenServer={owner ? () => on.openServer(task.serverId, task.server) : undefined}
         />
       );
     } else if (item.display === 'live' && card.runSettled) {
@@ -517,7 +517,7 @@ export const MessageRow = memo(function MessageRow({
         <LiveRunCardView
           run={run}
           clock={env.clock}
-          onWatch={() => on.openRun(run.runNumber)}
+          onWatch={owner ? () => on.openRun(run.runNumber) : undefined}
           onOpen={collapse}
         />
       );
@@ -527,7 +527,7 @@ export const MessageRow = memo(function MessageRow({
         <SettledLineView
           line={run.line}
           chips={run.chips}
-          link={{ label: run.link, onPress: () => on.openRun(run.runNumber) }}
+          link={owner ? { label: run.link, onPress: () => on.openRun(run.runNumber) } : null}
           onOpen={collapse}
         />
       );

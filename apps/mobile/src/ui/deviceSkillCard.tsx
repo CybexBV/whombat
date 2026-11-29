@@ -21,6 +21,7 @@ import {
   initialTiers,
   tierLabel,
 } from '../data/deviceSkill';
+import { useIsOwner } from '../data/role';
 import { useAgentWords } from '../data/useAgent';
 import { useI18n } from '../i18n';
 import { showNotice, useDecisionFeedback } from '../screens/feedback';
@@ -45,6 +46,9 @@ export function DeviceSkillCardView({ card }: { card: DeviceSkillCard }) {
   const feedback = useDecisionFeedback();
   const assistant = useAgentWords();
   const view = useMemo(() => deviceSkillView(card, rawLocale), [card, rawLocale]);
+  // What the device may do is the owner's to choose: a member sees the card as it stands.
+  const owner = useIsOwner();
+  const open = view.open && owner;
   const [tiers, setTiers] = useState(() => initialTiers(card));
   const [busy, setBusy] = useState<'on' | 'decline' | null>(null);
   // The server's answer (or another device's decision) is the truth once it comes.
@@ -179,7 +183,7 @@ export function DeviceSkillCardView({ card }: { card: DeviceSkillCard }) {
                     {a.sub}
                   </Text>
                 </View>
-                {view.open ? (
+                {open ? (
                   <Tiers
                     name={a.label}
                     label={deviceCardCopyHere.tiersLabel(a.label, assistant)}
@@ -197,7 +201,7 @@ export function DeviceSkillCardView({ card }: { card: DeviceSkillCard }) {
           })}
         </>
       ) : null}
-      {view.open ? (
+      {open ? (
         <View style={{ borderTopWidth: 1, borderTopColor: theme.colors.line, padding: 14, gap: 12 }}>
           <Text size={13} lh={1.4} color={theme.colors.mut}>
             {deviceSkillCopyHere.nothingChanges}

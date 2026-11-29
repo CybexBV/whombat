@@ -1053,7 +1053,8 @@ export function RunLineView({
   retrying = false,
 }: {
   line: RunLineModel;
-  onPress: () => void;
+  /** Opens the run; without it (a member's line) the line opens nothing and says no “Open ›”. */
+  onPress?: () => void;
   /** Try again (`runs.retry`); shown only when the line offers it. */
   onRetry?: () => void;
   retrying?: boolean;
@@ -1081,43 +1082,55 @@ export function RunLineView({
         ? theme.colors.mut
         : toneColor(theme, line.tone);
   const retry = line.retry && onRetry;
-  return (
-    <View style={{ alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-      <Touchable
-        onPress={onPress}
-        feedback="wash"
-        accessibilityRole="link"
-        accessibilityLabel={[line.lead, line.detail].filter(Boolean).join(', ')}
-        accessibilityHint={tMobile('ui.opens-the-run')}
-        ringRadius={10}
-        style={{ flex: 1, minHeight: 44, justifyContent: 'center', gap: 6, paddingVertical: 6 }}
-      >
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          <Animated.View
-            style={{
-              width: 8,
-              height: 8,
-              borderRadius: 4,
-              backgroundColor: dot,
-              opacity: animate
-                ? pulse.interpolate({ inputRange: [0, 0.5, 1], outputRange: [1, 0.35, 1] })
-                : 1,
-            }}
-          />
-          <Text size={14} lh={1.4} color={theme.colors.ink2} numberOfLines={1} style={{ flexShrink: 1 }}>
-            <Text size={14} weight={600} color={line.tone === 'warn' ? theme.colors.warn : undefined}>
-              {line.lead}
-            </Text>
-            {line.detail ? ` · ${line.detail}` : ''}
+  const words = (
+    <>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <Animated.View
+          style={{
+            width: 8,
+            height: 8,
+            borderRadius: 4,
+            backgroundColor: dot,
+            opacity: animate ? pulse.interpolate({ inputRange: [0, 0.5, 1], outputRange: [1, 0.35, 1] }) : 1,
+          }}
+        />
+        <Text size={14} lh={1.4} color={theme.colors.ink2} numberOfLines={1} style={{ flexShrink: 1 }}>
+          <Text size={14} weight={600} color={line.tone === 'warn' ? theme.colors.warn : undefined}>
+            {line.lead}
           </Text>
+          {line.detail ? ` · ${line.detail}` : ''}
+        </Text>
+        {onPress ? (
           <Text size={13.5} weight={500} color={theme.colors.mut} style={{ marginLeft: 'auto' }}>
             {line.link}
           </Text>
-        </View>
-        {line.live ? (
-          <RunProgressBar progress={line.progress} still={line.tone !== 'live'} style={{ marginLeft: 18 }} />
         ) : null}
-      </Touchable>
+      </View>
+      {line.live ? (
+        <RunProgressBar progress={line.progress} still={line.tone !== 'live'} style={{ marginLeft: 18 }} />
+      ) : null}
+    </>
+  );
+  const box = { flex: 1, minHeight: 44, justifyContent: 'center', gap: 6, paddingVertical: 6 } as const;
+  return (
+    <View style={{ alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+      {onPress ? (
+        <Touchable
+          onPress={onPress}
+          feedback="wash"
+          accessibilityRole="link"
+          accessibilityLabel={[line.lead, line.detail].filter(Boolean).join(', ')}
+          accessibilityHint={tMobile('ui.opens-the-run')}
+          ringRadius={10}
+          style={box}
+        >
+          {words}
+        </Touchable>
+      ) : (
+        <View accessible accessibilityLabel={[line.lead, line.detail].filter(Boolean).join(', ')} style={box}>
+          {words}
+        </View>
+      )}
       {retry ? (
         <Touchable
           onPress={onRetry}
@@ -1455,7 +1468,8 @@ export function LiveRunCardView({
   run: RunSettledModel;
   /** The app clock (ms). */
   clock: () => number;
-  onWatch: () => void;
+  /** Opens the run; without it (a member's card) there is no “Watch ›”. */
+  onWatch?: () => void;
   onOpen: () => void;
 }) {
   const { rawLocale } = useI18n();
@@ -1516,18 +1530,20 @@ export function LiveRunCardView({
         <View style={{ flex: 1 }}>
           <RunChipsView chips={run.chips} />
         </View>
-        <Touchable
-          onPress={onWatch}
-          feedback="wash"
-          accessibilityRole="link"
-          accessibilityLabel={tMobile('screens2.chat.watchRun', { title: run.title })}
-          ringRadius={10}
-          style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }}
-        >
-          <Text size={13.5} weight={500} color={theme.colors.brand}>
-            {run.link}
-          </Text>
-        </Touchable>
+        {onWatch ? (
+          <Touchable
+            onPress={onWatch}
+            feedback="wash"
+            accessibilityRole="link"
+            accessibilityLabel={tMobile('screens2.chat.watchRun', { title: run.title })}
+            ringRadius={10}
+            style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }}
+          >
+            <Text size={13.5} weight={500} color={theme.colors.brand}>
+              {run.link}
+            </Text>
+          </Touchable>
+        ) : null}
         <Touchable
           onPress={onOpen}
           feedback="wash"

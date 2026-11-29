@@ -14,6 +14,7 @@ import { useState } from 'react';
 import { View } from 'react-native';
 import { automationPlanText, type PlanCardView, tryItLabel } from '../data/automationPlan';
 import { useBurrowBase } from '../data/BurrowProvider';
+import { useIsOwner } from '../data/role';
 import { useI18n, useMobileT } from '../i18n';
 import { useAppNavigation } from '../navigation/hooks';
 import { errorText, outcomeText, showNotice } from '../screens/feedback';
@@ -46,8 +47,11 @@ export function AutomationPlanCardView({
   const accept = useApiMutation(api.automations.acceptPlan);
   const decline = useApiMutation(api.automations.declinePlan);
   const { start } = useStartAutomation();
+  // Only the owner turns an automation on, tries it or says not now: a member sees the plan.
+  const owner = useIsOwner();
+  const asks = view.waiting && owner;
   const samples = useAutomationSamples(
-    view.waiting && view.tryIt === 'sample' ? { params: { burrow: slug, id: view.automationId } } : null,
+    asks && view.tryIt === 'sample' ? { params: { burrow: slug, id: view.automationId } } : null,
     { staleTime: SAMPLES_STALE_MS, retry: false },
   );
   const [busy, setBusy] = useState<Busy>(null);
@@ -282,7 +286,7 @@ export function AutomationPlanCardView({
         </View>
       ) : null}
 
-      {view.waiting ? (
+      {asks ? (
         <View style={{ marginTop: 12, gap: 8 }}>
           <Button
             label={view.accept}
