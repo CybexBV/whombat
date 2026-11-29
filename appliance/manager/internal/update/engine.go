@@ -196,6 +196,8 @@ type foreign struct {
 	ChannelVersions   map[string]int64
 	AskFirst          bool
 	Approved          string
+	Window            *Window
+	WindowSkip        string
 	Lock              *Lock
 	Pending           *PendingAssignment
 	LastAssignmentSeq int64
@@ -209,7 +211,7 @@ type foreign struct {
 
 func foreignOf(st *State) foreign {
 	f := foreign{Hold: st.Hold, ChannelPaused: st.ChannelPaused, ChannelVersions: maps.Clone(st.ChannelVersions),
-		AskFirst: st.AskFirst, Approved: st.Approved, Lock: st.Lock, Pending: st.Pending,
+		AskFirst: st.AskFirst, Approved: st.Approved, Window: st.Window, WindowSkip: st.WindowSkip, Lock: st.Lock, Pending: st.Pending,
 		LastAssignmentSeq: st.LastAssignmentSeq, LastOffer: st.LastOffer, TimeFloor: st.TimeFloor}
 	if c := st.Candidate; c != nil {
 		f.AssignmentSeq, f.NotBefore, f.AssignmentRaw = c.AssignmentSeq, c.NotBefore, c.AssignmentRaw
@@ -219,7 +221,7 @@ func foreignOf(st *State) foreign {
 
 func setForeign(st *State, f foreign) {
 	st.Hold, st.ChannelPaused, st.ChannelVersions = f.Hold, f.ChannelPaused, maps.Clone(f.ChannelVersions)
-	st.AskFirst, st.Approved = f.AskFirst, f.Approved
+	st.AskFirst, st.Approved, st.Window, st.WindowSkip = f.AskFirst, f.Approved, f.Window, f.WindowSkip
 	st.Lock, st.Pending, st.LastAssignmentSeq, st.TimeFloor = f.Lock, f.Pending, f.LastAssignmentSeq, f.TimeFloor
 	st.LastOffer = f.LastOffer
 	if c := st.Candidate; c != nil {
@@ -674,7 +676,7 @@ func (e *Engine) start(st *State, raw []byte, seq int64, rollout string, notBefo
 		// this release finishes) keeps its attempts and the owner's approval.
 		attempts = st.Candidate.Attempts
 	} else {
-		st.Approved = "" // another release: it waits for its own yes
+		st.Approved, st.WindowSkip = "", "" // another release: it waits for its own yes and the owner's hours
 	}
 	st.Candidate = &Candidate{Release: rel, Tuple: TupleOf(rel), Class: classOf(st.Current, rel), AssignmentSeq: seq,
 		RolloutID: rollout, NotBefore: notBefore, Attempts: attempts, PhaseSince: e.now(), AssignmentRaw: raw}
@@ -834,9 +836,7 @@ func (e *Engine) retireWithdrawn(ctx context.Context, repo *trust.Repo, offeredD
 			if st.Phase == Failed && c.Failure != nil && c.Failure.Blocked {
 				break // already retired; nothing retries it
 			}
-			if st.Approved == c.Tuple.ReleaseID {
-				st.Approved = ""
-			}
+			forgetYes(st, c.Tuple.ReleaseID)
 			if repo.Channel != "" && st.LastOffer == offerKey(repo.Channel, c.Tuple.Digest) {
 				st.LastOffer = ""
 			}
@@ -853,9 +853,7 @@ func (e *Engine) retireWithdrawn(ctx context.Context, repo *trust.Repo, offeredD
 			}
 			return true, e.fail(st, &Failure{Stage: st.Phase, Code: "not_assigned", Message: msg, Blocked: true, ResumeRequired: draining})
 		case RolledBack:
-			if st.Approved == c.Tuple.ReleaseID {
-				st.Approved = ""
-			}
+			forgetYes(st, c.Tuple.ReleaseID)
 			if repo.Channel != "" && st.LastOffer == offerKey(repo.Channel, c.Tuple.Digest) {
 				st.LastOffer = ""
 			}
@@ -896,12 +894,14 @@ func (e *Engine) setAskFirst(on bool) error {
 	return e.persist(st, st.Phase, fmt.Sprintf("ask before updating=%v", on))
 }
 
-// ErrNotWaiting: no update waits for the owner's approval, or another release does (409 not_waiting).
+// ErrNotWaiting: no update waits for the owner's approval or their window, or another release does (409 not_waiting).
 var ErrNotWaiting = errors.New("no update waits for the owner's approval")
 
-// Approve records the owner's approval of release, the candidate waiting for it (Waiting "owner"). It covers that
-// release only: the candidate then activates at the next safe moment like any update (running work, a checkpoint, the
-// maintenance window), and a newer release offered meanwhile waits for its own approval.
+// Approve records the owner's approval of release, the candidate waiting for it (Waiting "owner"), or their “Update
+// now” for a candidate waiting for their window (Waiting "window"). It covers that release only, and both at once: an
+// approved release doesn't wait for the window either. The candidate then activates at the next safe moment like any
+// update (running work, a checkpoint, the assignment's notBefore), and a newer release offered meanwhile waits for its
+// own approval and the window again.
 func (e *Engine) Approve(release string) error {
 	_, err := retry(func() (struct{}, error) { return struct{}{}, e.approve(release) })
 	return err
@@ -913,26 +913,42 @@ func (e *Engine) approve(id string) error {
 		return err
 	}
 	c := st.Candidate
-	if channelPaused(st, c) || c == nil || c.Deferral == nil || c.Deferral.Waiting != "owner" || (st.Phase != Staged && st.Phase != WaitingForSafeBoundary) {
+	if channelPaused(st, c) || c == nil || c.Deferral == nil || (c.Deferral.Waiting != "owner" && c.Deferral.Waiting != "window") || (st.Phase != Staged && st.Phase != WaitingForSafeBoundary) {
 		return ErrNotWaiting
 	}
 	if c.Tuple.ReleaseID != id {
 		return fmt.Errorf("%w: %s waits, not %s", ErrNotWaiting, c.Tuple.ReleaseID, id)
 	}
-	if st.Approved == id {
+	if st.WindowSkip == id && (!st.AskFirst || st.Approved == id) {
 		return nil // approved already; the next step takes it
 	}
-	st.Approved = id
-	return e.persist(st, st.Phase, "the owner approved "+id)
+	if st.AskFirst {
+		st.Approved = id
+	}
+	st.WindowSkip = id
+	return e.persist(st, st.Phase, "the owner said update now: "+id)
 }
 
-// endApproval ends the owner's approval with the candidate it was given for: once that candidate is gone (installed,
-// rolled back, quarantined, replaced or dropped), a later offer of the same release asks again. A retry of the same
-// candidate after a failure before anything changed keeps it.
+// endApproval ends the owner's approval and their “Update now” with the candidate they were given for: once that
+// candidate is gone (installed, rolled back, quarantined, replaced or dropped), a later offer of the same release asks
+// again. A retry of the same candidate after a failure before anything changed keeps them.
 func endApproval(st *State, to Phase) {
 	c := st.Candidate
 	if st.Approved != "" && (c == nil || c.Tuple.ReleaseID != st.Approved || to == Healthy || to == RolledBack) {
 		st.Approved = ""
+	}
+	if st.WindowSkip != "" && (c == nil || c.Tuple.ReleaseID != st.WindowSkip || to == Healthy || to == RolledBack) {
+		st.WindowSkip = ""
+	}
+}
+
+// forgetYes drops the owner's approval and “Update now” given for release id.
+func forgetYes(st *State, id string) {
+	if st.Approved == id {
+		st.Approved = ""
+	}
+	if st.WindowSkip == id {
+		st.WindowSkip = ""
 	}
 }
 
@@ -1465,15 +1481,15 @@ func (e *Engine) staged(ctx context.Context, st *State) (time.Duration, error) {
 		c.Deferral = &Deferral{Since: e.now()}
 	}
 	if why, wait := e.blocked(st); why != "" {
-		if c.Deferral.Waiting != why {
-			c.Deferral.Waiting, c.Deferral.Explanation = why, e.explainWait(st, why)
+		if until := e.untilOf(st, why); c.Deferral.Waiting != why || !c.Deferral.Until.Equal(until) {
+			c.Deferral.Waiting, c.Deferral.Until, c.Deferral.Explanation = why, until, e.explainWait(st, why)
 			return wait, e.persist(st, Staged, c.Deferral.Explanation)
 		}
 		return wait, nil
 	}
 	c.DrainRequestID = newID("drain-")
 	d := c.Deferral
-	d.Waiting, d.Explanation, d.NextCheck = "", "", time.Time{}
+	d.Waiting, d.Explanation, d.NextCheck, d.Until = "", "", time.Time{}, time.Time{}
 	return 0, e.persist(st, WaitingForSafeBoundary, "")
 }
 
@@ -1500,15 +1516,13 @@ func (e *Engine) retireOffChannel(st *State) (bool, error) {
 	}
 	draining := c.Deferral != nil && c.Deferral.Draining
 	msg := fmt.Sprintf("%s came from the %s channel; this Whombat follows %s now, so it isn't installed", c.Tuple.ReleaseID, c.Channel, now)
-	if st.Approved == c.Tuple.ReleaseID {
-		st.Approved = ""
-	}
+	forgetYes(st, c.Tuple.ReleaseID)
 	st.LastOffer = ""
 	return true, e.fail(st, &Failure{Stage: st.Phase, Code: "not_assigned", Message: msg, Blocked: true, ResumeRequired: draining})
 }
 
 // blocked reports a reason activation must not start now: hold, the owner's approval (Ask before updating), another
-// maintenance lock, or the assignment's notBefore (maintenance window). Only a candidate on its way to activation asks:
+// maintenance lock, or a window: the owner's “When to update” or the assignment's notBefore. Only a candidate on its way to activation asks:
 // a rollback to known-good and an activation already under way never come here.
 func (e *Engine) blocked(st *State) (string, time.Duration) {
 	if st.Hold || channelPaused(st, st.Candidate) {
@@ -1520,10 +1534,21 @@ func (e *Engine) blocked(st *State) (string, time.Duration) {
 	if e.lockedByOther(st) != nil {
 		return "lock", e.Policy.IdleInterval
 	}
+	if shut, next := e.ownerWindowShut(st); shut {
+		return "window", min(max(next.Sub(e.now()), time.Second), e.Policy.IdleInterval)
+	}
 	if nb := time.Unix(st.Candidate.NotBefore, 0); e.now().Before(nb) {
 		return "window", min(nb.Sub(e.now()), e.Policy.IdleInterval)
 	}
 	return "", 0
+}
+
+// untilOf is when a wait for why ends at the earliest, where that is known: the opening of a window.
+func (e *Engine) untilOf(st *State, why string) time.Time {
+	if why != "window" {
+		return time.Time{}
+	}
+	return e.windowUntil(st).UTC().Truncate(time.Second)
 }
 
 func (e *Engine) explainWait(st *State, why string) string {
@@ -1539,7 +1564,7 @@ func (e *Engine) explainWait(st *State, why string) string {
 		l := st.Lock
 		return fmt.Sprintf("Update staged; waiting because %s holds maintenance (%s) until %s.", l.Holder, l.Reason, l.Expires.UTC().Format(time.RFC3339))
 	case "window":
-		return fmt.Sprintf("Update staged; the maintenance window opens at %s.", time.Unix(st.Candidate.NotBefore, 0).UTC().Format(time.RFC3339))
+		return fmt.Sprintf("Update staged; the maintenance window opens at %s.", e.windowUntil(st).UTC().Format(time.RFC3339))
 	}
 	return ""
 }
@@ -1594,23 +1619,30 @@ func (e *Engine) waiting(ctx context.Context, st *State) (time.Duration, error) 
 			}
 			d.Draining = false
 		}
-		if d.Waiting != why {
-			d.Waiting, d.Explanation = why, e.explainWait(st, why)
+		if until := e.untilOf(st, why); d.Waiting != why || !d.Until.Equal(until) {
+			d.Waiting, d.Until, d.Explanation = why, until, e.explainWait(st, why)
+			if why == "window" && d.ShutSince.IsZero() {
+				d.ShutSince = now
+			}
 			return wait, e.persist(st, WaitingForSafeBoundary, d.Explanation)
 		}
 		return wait, nil
 	}
 	if d.Waiting != "" && d.Waiting != "boundary" && d.Waiting != "checkpoint" && d.Waiting != "metadata" {
-		// What held it is over (a hold lifted, the owner's yes, …): the journal says so now, so the owner's facts and
-		// control's reports don't show the old reason until the next change.
-		d.Waiting, d.Explanation = "", ""
+		// What held it is over (a hold lifted, the owner's yes, the window open, …): the journal says so now, so the
+		// owner's facts and control's reports don't show the old reason until the next change.
+		d.Waiting, d.Explanation, d.Until = "", "", time.Time{}
+		if !d.ShutSince.IsZero() {
+			// The hours the window was shut don't count towards holding new work back for a quiet moment.
+			d.ProbeFrom, d.ShutSince = probeFrom(c).Add(now.Sub(d.ShutSince)), time.Time{}
+		}
 		return 0, e.persist(st, WaitingForSafeBoundary, "")
 	}
 	if !d.Draining {
 		if wait := d.NextCheck.Sub(now); wait > 0 {
 			return min(wait, e.Policy.IdleInterval), nil
 		}
-		if now.Sub(c.PhaseSince) < e.Policy.DrainHoldAfter {
+		if now.Sub(probeFrom(c)) < e.Policy.DrainHoldAfter {
 			return e.probe(ctx, st)
 		}
 		d.Draining, d.WindowStart, d.Windows = true, now, d.Windows+1
@@ -1627,6 +1659,15 @@ func (e *Engine) waiting(ctx context.Context, st *State) (time.Duration, error) 
 	}
 	changed = e.noteBlockers(d, status) || changed
 	return e.endWindowIfDue(ctx, st, changed)
+}
+
+// probeFrom is where the wait for a quiet moment counts from: since the candidate began waiting for one, less the hours
+// the owner's window was shut.
+func probeFrom(c *Candidate) time.Time {
+	if d := c.Deferral; d != nil && !d.ProbeFrom.IsZero() {
+		return d.ProbeFrom
+	}
+	return c.PhaseSince
 }
 
 // probe asks whether the box is quiet without holding new work back (MG-137): the runtime is drained only until it

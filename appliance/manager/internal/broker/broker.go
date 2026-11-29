@@ -174,6 +174,7 @@ func (s *Server) Handler() http.Handler {
 	// Ask before updating: the owner's switch and approval, the runtime's only (ask.go).
 	mux.HandleFunc("POST "+local.ManagerPathUpdateAsk, s.onlyN(rt, askBodyMax, s.updateAsk))
 	mux.HandleFunc("POST "+local.ManagerPathUpdateApprove, s.onlyN(rt, askBodyMax, s.updateApprove))
+	mux.HandleFunc("POST "+local.ManagerPathUpdateWindow, s.onlyN(rt, windowBodyMax, s.updateWindow))          // window.go
 	mux.HandleFunc("POST "+local.ManagerPathUpdateChannel, s.onlyN(rt, channelBodyMax, s.updateChannel))       // channel.go
 	mux.HandleFunc("POST "+local.ManagerPathUpdateChannelSet, s.onlyN(rt, channelBodyMax, s.updateChannelSet)) // channel.go
 	// The owner's “Check for updates” through the runtime, and `whombat-manager check` (MG-67, MG-194).
@@ -470,11 +471,12 @@ func (s *Server) push(w http.ResponseWriter, r *http.Request) {
 // UpdateFactsOf is the local-contract UpdateFacts for the runtime UI (codes only; no free text).
 // ClientFloor is the current tuple's client security floor (CT-53), absent when that tuple has none: the
 // journal's current tuple is TUF-verified and persisted, so the floor survives restarts, follows a
-// rollback to known-good, and never ratchets. AskFirst is always there: this manager can hold updates for the owner,
-// so the app offers the switch (Whombat ask-before-updating.md).
+// rollback to known-good, and never ratchets. AskFirst and Window are always there: this manager can hold updates for
+// the owner and keep their hours, so the app offers both (Whombat ask-before-updating.md, update-window.md).
 func UpdateFactsOf(st *update.State, lastChecked time.Time) *local.UpdateFacts {
 	askFirst := st.AskFirst
-	f := &local.UpdateFacts{State: st.Phase, Failure: st.Record.Failure, AskFirst: &askFirst}
+	window := windowFacts(update.WindowOf(st))
+	f := &local.UpdateFacts{State: st.Phase, Failure: st.Record.Failure, AskFirst: &askFirst, Window: &window}
 	if st.ChannelPaused {
 		paused := true
 		f.Paused = &paused
@@ -509,6 +511,10 @@ func UpdateFactsOf(st *update.State, lastChecked time.Time) *local.UpdateFacts {
 		f.Waiting = &local.UpdateWaiting{Reason: w.Reason, Since: w.Since.UTC().Format(time.RFC3339), Blockers: []local.UpdateWaitingBlockersItem{}}
 		for _, b := range w.Blockers {
 			f.Waiting.Blockers = append(f.Waiting.Blockers, local.UpdateWaitingBlockersItem{Kind: b.Kind, Count: b.Count})
+		}
+		if !w.Until.IsZero() {
+			until := w.Until.UTC().Format(time.RFC3339)
+			f.Waiting.Until = &until
 		}
 	}
 	if lu := st.LastUpdate; lu != nil {
