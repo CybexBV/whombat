@@ -1,5 +1,5 @@
 /**
- * The people on a shared Whombat (docs/decisions/members-channels.md MC-01): its owner (`thePerson`) and the members the
+ * The people on a shared Whombat (docs/decisions/members-channels.md): its owner (`thePerson`) and the members the
  * owner invited — person principals with `member_access` set and not removed. A removed member, and a person who was on
  * the box before it was one person's, is history: their messages keep their name, nothing reaches them.
  */
@@ -61,12 +61,12 @@ export async function standingIn(
   return standingOf(row, owner?.id ?? null);
 }
 
-/** Whether a person's message may wake the assistant: the owner's, an `ask` or `work` member's (MC-21). */
+/** Whether a person's message may wake the assistant: the owner's, an `ask` or `work` member's. */
 export function standingWakes(standing: Standing | null): boolean {
   return standing !== null && memberWakesAssistant(standing.access);
 }
 
-/** Whether a turn the person asked for is capped: an `ask` member's (MC-23). */
+/** Whether a turn the person asked for is capped: an `ask` member's. */
 export function standingCaps(standing: Standing | null): boolean {
   return standing !== null && memberTurnCapped(standing.access);
 }

@@ -356,7 +356,7 @@ describe('what a connect card tells the turn it wakes (connect-by-talking.md)', 
   });
 });
 
-describe('who asked for a turn in a channel (Whombat members-channels.md MC-22, MC-23)', () => {
+describe('who asked for a turn in a channel', () => {
   const channel = { ...personal.conversation, kind: 'channel' as const, title: 'general' };
   const asked = (access: 'ask' | 'work', capped: boolean) =>
     ({

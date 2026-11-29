@@ -20,7 +20,7 @@ export async function thePerson(db: Db | Tx, burrowId: string): Promise<Principa
     .where(and(eq(principals.burrowId, burrowId), eq(principals.kind, 'person'), isNull(principals.system)))
     .orderBy(asc(principals.position), asc(principals.createdAt), asc(principals.id));
   if (people.length <= 1) return people[0] ?? null;
-  // A member the owner invited is never the person, whatever their position (members-channels.md MC-01).
+  // A member the owner invited is never the person, whatever their position.
   const owners = people.filter((p) => p.memberAccess === null);
   if (owners.length === 1) return owners[0] ?? null;
   const [state] = await db
