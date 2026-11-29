@@ -5,6 +5,10 @@ them once they have been tried on Beta.
 
 ## 29 November 2026
 
+- Invite people to your Whombat: under Settings → People you make a link for a colleague or someone at home, and
+  choose what they may do with your assistant: only chat, ask questions, or give it work. When someone who may only
+  ask wants something changed, it waits for your yes. Together you talk in channels you make, each with its threads,
+  and your own Chat stays yours, shown as Private.
 - Choose when your Whombat updates itself: under Settings → This Whombat → About → Updates, When to update is Any
   time, or hours you pick, like 03:00 to 06:00. An update then waits for those hours, and the Updates section says
   when it installs. Update now still installs it straight away. An update that started keeps going after the hours

@@ -15,7 +15,8 @@ How the split was made: `docs.md`.
 ## Foundations
 
 - `one-person.md` — a Whombat is one person's device; outsiders' turns; no computer, commands in wrappers, Podman.
-- `membership.md` — no conversation membership: every room is the person's with the agent; outsiders' turns stay in theirs.
+- `membership.md` — no conversation membership: every room is the person's with the agent; outsiders' turns stay in theirs (*in part*).
+- `members-channels.md` — the owner invites members; shared channels with threads; what the assistant does for each member.
 - `outsiders-turns.md` — outsiders' turns are deny by default: an allowlist of tools, their own thread, and every turn calls only what it is served; they run one at a time, queued at the claim.
 - `one-agent.md` — exactly one agent, made with the Whombat; no roles, hiring, delegation or channels (*in part*).
 - `hermes-engine.md` — every turn on Hermes Agent: profiles, ACP, tools, policy, memory, sessions (*in part*).
