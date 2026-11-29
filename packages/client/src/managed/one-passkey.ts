@@ -34,8 +34,6 @@ export function onePasskeyText(locale?: string | null) {
   };
 }
 
-export const ONE_PASSKEY_TEXT = onePasskeyText('en');
-
 /** Visible before every provider request, shared by the web and phone. */
 export function passkeySetupWords(step: PasskeySetupStep, locale?: string | null): string {
   const w = clientTree(locale, ONE_PASSKEY_WORDS).steps;

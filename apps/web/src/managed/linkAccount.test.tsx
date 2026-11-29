@@ -14,14 +14,16 @@ import {
   LINK_CLAIM_URL_GRACE_MS,
   LINK_OPEN_FALLBACK_MS,
   type LinkAccount,
-  OWN_NAME_TEXT as N,
   SUBSCRIPTION_TERMS_VERSION,
   WHOMBAT_LINK_TEXT as T,
+  ownNameText,
 } from '@whombat/client/managed';
 import { LINK_PRICE_YEAR_TEXT } from '@whombat/protocol';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AccountScreen, HomeScreen } from './Home';
 import { LinkCodeFlow, typedLinkCode } from './LinkAccount';
+
+const N = ownNameText('en');
 
 afterEach(() => window.history.replaceState(null, '', '/'));
 

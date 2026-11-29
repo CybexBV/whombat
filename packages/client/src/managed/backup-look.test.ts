@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BACKUP_LOOK_TEXT,
   lookCategoryRows,
   lookDoneLine,
   lookItemMeta,
   lookProblemText,
   lookStage,
   togglePick,
+  backupLookText,
 } from './backup-look';
 
 const bring = (over: Record<string, unknown>) =>
@@ -44,7 +44,7 @@ describe('bringing things back from a backup: the shared view', () => {
     expect(
       lookProblemText({ state: 'failed', problem: { code: 'no_room', message: 'There isn’t room…' } }),
     ).toBe('There isn’t room…');
-    expect(lookProblemText({ state: 'closed', problem: null })).toBe(BACKUP_LOOK_TEXT.closed);
+    expect(lookProblemText({ state: 'closed', problem: null })).toBe(backupLookText('en').closed);
     expect(lookProblemText({ state: 'ready', problem: null })).toBeNull();
   });
 
@@ -58,11 +58,11 @@ describe('bringing things back from a backup: the shared view', () => {
 
   it('says how the bring-back went', () => {
     expect(lookDoneLine(bring({ back: 3, already: 1 }))).toBe('3 things are back. 1 was already here.');
-    expect(lookDoneLine(bring({ state: 'bringing' }))).toBe(BACKUP_LOOK_TEXT.bringing);
+    expect(lookDoneLine(bring({ state: 'bringing' }))).toBe(backupLookText('en').bringing);
     expect(lookDoneLine(bring({ state: 'failed', error: 'It stopped.' }))).toBe('It stopped.');
     expect(lookDoneLine(null)).toBeNull();
-    expect(BACKUP_LOOK_TEXT.bring(1)).toBe('Bring back 1 thing');
-    expect(BACKUP_LOOK_TEXT.bring(3)).toBe('Bring back 3 things');
+    expect(backupLookText('en').bring(1)).toBe('Bring back 1 thing');
+    expect(backupLookText('en').bring(3)).toBe('Bring back 3 things');
   });
 
   it('picks and unpicks', () => {

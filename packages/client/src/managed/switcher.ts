@@ -33,9 +33,6 @@ export function switcherCopy(locale?: string | null) {
   } as const;
 }
 
-/** The switcher's words in English. */
-export const SWITCHER_COPY = switcherCopy('en');
-
 export interface SwitcherRow {
   device: string;
   /** The directory's name, else the card id (the list's `name ?? device`). */

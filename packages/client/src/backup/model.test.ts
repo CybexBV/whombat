@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import { ApiError, NetworkError } from '../http/errors';
 import { OutcomeUnknownError, StreamError } from '../session/types';
 import {
-  BACKUP_FILE_TEXT,
   backupChosenBytes,
   backupDownloadRows,
   backupFileFailure,
@@ -33,6 +32,7 @@ import {
   resumableBackupUpload,
   sameBackupCategories,
   toggleBackupCategory,
+  backupFileText,
 } from './model';
 
 const NOW = Date.parse('2026-10-11T12:00:00.000Z');
@@ -476,14 +476,16 @@ describe('backupProblem', () => {
   it('reads a missing stream by what was going on, and the network as the network', () => {
     expect(backupProblem(new StreamError('not_found', 'x'), 'download').code).toBe('expired');
     expect(backupProblem(new StreamError('not_found', 'x'), 'upload').code).toBe('upload_expired');
-    expect(backupProblem(new StreamError('lost', 'x')).message).toBe(BACKUP_FILE_TEXT.connection);
-    expect(backupProblem(new NetworkError('backups.list', null)).message).toBe(BACKUP_FILE_TEXT.connection);
+    expect(backupProblem(new StreamError('lost', 'x')).message).toBe(backupFileText('en').connection);
+    expect(backupProblem(new NetworkError('backups.list', null)).message).toBe(
+      backupFileText('en').connection,
+    );
     expect(backupProblem(new StreamError('cancelled', 'x')).cancelled).toBe(true);
     expect(backupProblem(new OutcomeUnknownError('backups.create', 'req_1')).message).toBe(
-      BACKUP_FILE_TEXT.noAnswer,
+      backupFileText('en').noAnswer,
     );
     expect(backupProblem(api(403, null)).code).toBe('people_only');
-    expect(backupProblem(api(500, null)).message).toBe(BACKUP_FILE_TEXT.failed);
-    expect(backupProblem(new Error('boom')).message).toBe(BACKUP_FILE_TEXT.failed);
+    expect(backupProblem(api(500, null)).message).toBe(backupFileText('en').failed);
+    expect(backupProblem(new Error('boom')).message).toBe(backupFileText('en').failed);
   });
 });

@@ -9,7 +9,6 @@ import {
   claimSecretOfTyped,
   linkCodeTimeLeft,
   normalizeLinkCode,
-  OWN_ADDRESS_TEXT,
   ownAddressOfPage,
   ownAddressRoute,
   ownAddressView,
@@ -19,6 +18,7 @@ import {
   ownSetupSteps,
   probeOwnClaim,
   readOwnClaimPrefill,
+  ownAddressWords,
 } from './own-address';
 
 const HOST = 'maple-otter-river.box.whombat.app';
@@ -122,7 +122,7 @@ describe('link codes', () => {
   });
 
   it('says why a code was refused', () => {
-    const t = OWN_ADDRESS_TEXT.link.errors;
+    const t = ownAddressWords('en').link.errors;
     const op = (code: string, detail: string) =>
       new OperationError('account.link', 409, code, 'no', { code: detail });
     expect(accountLinkErrorText(op('conflict', 'link_other_account'))).toBe(t.otherAccount);
@@ -194,7 +194,7 @@ describe('the address in Settings (design §6)', () => {
     expect(offline).toMatchObject({ tone: 'bad' });
     expect(offline.state).toContain(time);
     expect(offline.state).toContain('online');
-    expect(ownAddressView(failing, now).state).toBe(OWN_ADDRESS_TEXT.settings.failing);
+    expect(ownAddressView(failing, now).state).toBe(ownAddressWords('en').settings.failing);
   });
 
   it('says so when the switch is off or a certificate it didn’t ask for is still valid', () => {
@@ -220,9 +220,9 @@ describe('the address in Settings (design §6)', () => {
 
 describe('the words (design §7.5)', () => {
   it('keeps the two passkeys apart in their own words', () => {
-    expect(OWN_ADDRESS_TEXT.passkey.words).toContain('can’t use it to open your Whombat');
-    expect(OWN_ADDRESS_TEXT.hosted.accountPasskeyWords).toContain('which has a passkey of its own');
-    expect(OWN_ADDRESS_TEXT.onlyContinue(HOST)).toContain(HOST);
+    expect(ownAddressWords('en').passkey.words).toContain('can’t use it to open your Whombat');
+    expect(ownAddressWords('en').hosted.accountPasskeyWords).toContain('which has a passkey of its own');
+    expect(ownAddressWords('en').onlyContinue(HOST)).toContain(HOST);
   });
 });
 

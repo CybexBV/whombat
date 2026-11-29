@@ -1,5 +1,5 @@
 /** The phone's backup options, kit and bringing back (backup-options-android.md AP-6850…AP-6864): facts, not copy. */
-import { BACKUP_OPTIONS_TEXT, kitFromScan } from '@whombat/client/managed';
+import { kitFromScan, backupOptionsText } from '@whombat/client/managed';
 import {
   BACKUP_KEEP_90_DAYS,
   BACKUP_KEEP_YEAR,
@@ -104,8 +104,12 @@ describe('the recovery kit (AP-6854…AP-6858)', () => {
   it('ticks the passkey only with PRF, print always, the file never', () => {
     expect(initialKitWays(true)).toEqual({ passkey: true, print: true, file: false });
     expect(initialKitWays(false)).toEqual({ passkey: false, print: true, file: false });
-    expect(kitPrimary({ passkey: true, print: true, file: false })).toBe(BACKUP_OPTIONS_TEXT.kit.usePasskey);
-    expect(kitPrimary({ passkey: false, print: false, file: true })).toBe(BACKUP_OPTIONS_TEXT.dialog.save);
+    expect(kitPrimary({ passkey: true, print: true, file: false })).toBe(
+      backupOptionsText('en').kit.usePasskey,
+    );
+    expect(kitPrimary({ passkey: false, print: false, file: true })).toBe(
+      backupOptionsText('en').dialog.save,
+    );
     expect(kitPrimary({ passkey: false, print: false, file: false })).toBeNull();
   });
 
@@ -166,10 +170,10 @@ describe('bringing a Whombat back (AP-6860…AP-6863)', () => {
       name: 'Home',
       kitText: 'k',
       qrPayload: null,
-      words: BACKUP_OPTIONS_TEXT.paper,
+      words: backupOptionsText('en').paper,
     });
-    expect(html).toContain(BACKUP_OPTIONS_TEXT.paper.printTitle('Home'));
-    expect(html).not.toContain(BACKUP_OPTIONS_TEXT.kit.printTitle('Home'));
+    expect(html).toContain(backupOptionsText('en').paper.printTitle('Home'));
+    expect(html).not.toContain(backupOptionsText('en').kit.printTitle('Home'));
   });
 });
 

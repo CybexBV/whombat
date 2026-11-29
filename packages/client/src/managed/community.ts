@@ -369,6 +369,3 @@ export function linkText(locale?: string | null) {
     errors: w.errors,
   } as const;
 }
-
-/** The links' words in English. */
-export const LINK_TEXT = linkText('en');

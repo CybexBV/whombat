@@ -35,7 +35,6 @@ import {
   raiseNote,
   readPaste,
   recommended,
-  SETUP_STEP_TITLES,
   setupSteps,
   setupStepTitle,
   signInNote,
@@ -43,6 +42,7 @@ import {
   takesPaste,
   trustText,
   WHAT_TO_CHECK_STEP_TITLE,
+  setupStepTitles,
 } from './setup';
 
 const entry = (id: string) => {
@@ -82,7 +82,7 @@ describe('the connect form’s steps (CS-50, AP-843)', () => {
   it('asks Find My how to read, not how to sign in: it reads through a Mac', () => {
     expect(setupSteps(entry('findmy'))).toEqual(['access', 'signIn']);
     expect(setupStepTitle(entry('findmy'), 'signIn')).toBe(READ_THROUGH_MAC_STEP_TITLE);
-    expect(setupStepTitle(entry('proxmox'), 'signIn')).toBe(SETUP_STEP_TITLES.signIn);
+    expect(setupStepTitle(entry('proxmox'), 'signIn')).toBe(setupStepTitles('en').signIn);
     // Nothing to sign in to and no address: the step is what Whombat checks, and there is no level to choose.
     expect(setupStepTitle(entry('uptime'), 'signIn')).toBe(WHAT_TO_CHECK_STEP_TITLE);
     expect(setupSteps(entry('uptime'))).toEqual(['signIn']);

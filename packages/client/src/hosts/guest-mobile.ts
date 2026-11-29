@@ -99,8 +99,6 @@ export function phoneGuestTabWords(locale?: string | null): Record<PhoneGuestTab
   };
 }
 
-export const PHONE_GUEST_TAB_WORDS: Record<PhoneGuestTab, string> = phoneGuestTabWords('en');
-
 /**
  * The phone's tabs (PX-06): the web's (`guestTabs`) folded — Hardware and Options are one Settings, Cloud-Init and
  * Firewall stay on the web — and only while Manage is on (`manageable`); without it the Summary says why.
@@ -936,8 +934,6 @@ export function backupModes(locale?: string | null): readonly { value: BackupMod
     { value: 'stop', label: w.stopped },
   ];
 }
-
-export const BACKUP_MODES = backupModes('en');
 
 /* Tasks -------------------------------------------------------------------------------------------- */
 

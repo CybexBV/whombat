@@ -82,8 +82,6 @@ export function remoteHelpText(locale?: string | null) {
   };
 }
 
-export const REMOTE_HELP_TEXT = remoteHelpText('en');
-
 /** The viewer's time zone unless one is given (core's helpers say UTC without one). */
 function zone(timeZone?: string): string {
   return timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;

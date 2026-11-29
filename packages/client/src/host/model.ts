@@ -56,8 +56,6 @@ export function hostChartWords(locale?: string | null): { readonly now: string; 
   return { now: w.now, today: w.today };
 }
 
-export const HOST_CHART_WORDS = hostChartWords('en');
-
 /** “Other” on the disk is shown from half a gigabyte (smaller rests go unmentioned). */
 const OTHER_MIN_BYTES = 500_000_000;
 

@@ -130,9 +130,6 @@ export function bluetoothText(locale?: string | null) {
 
 export type BluetoothText = ReturnType<typeof bluetoothText>;
 
-/** BLUETOOTH's words in English. */
-export const BLUETOOTH_TEXT: BluetoothText = bluetoothText('en');
-
 /**
  * Each kind's icon by its Lucide name, the same on the web (`lucide-react`) and the phone (`lucide-react-native`):
  * `other` is the Bluetooth mark.

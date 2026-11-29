@@ -393,8 +393,6 @@ export function ownAddressWords(locale?: string | null) {
 
 export type OwnAddressWords = ReturnType<typeof ownAddressWords>;
 
-export const OWN_ADDRESS_TEXT: OwnAddressWords = ownAddressWords('en');
-
 /**
  * What the setup's passkey step says when the passkey wasn't made; null for a dismissed prompt. Each says the way on,
  * because the setup goes on without it (Later) and the passkey can be made in Settings → Devices.

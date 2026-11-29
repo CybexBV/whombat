@@ -6,7 +6,6 @@ import { createHttpControl } from './control';
 import { linkAccountErrorKey, linkBoxClaimUrl, linkBoxOpenUrl } from './link';
 import {
   createOwnNameChecker,
-  OWN_NAME_TEXT as N,
   type OwnNameCheck,
   ownAddressCloudflareLine,
   ownAddressLeavingView,
@@ -20,7 +19,10 @@ import {
   ownNameLine,
   ownNameLocal,
   ownNameZoneOf,
+  ownNameText,
 } from './own-name';
+
+const N = ownNameText('en');
 
 afterEach(() => vi.useRealTimers());
 

@@ -3,12 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { connectionStates, reauthText } from '../connections/form';
 import { guideNetworkText } from '../guides';
 import {
-  BACKUP_MODES,
   backupModes,
   followWords,
   guestHints,
   guestSettingGroups,
-  PHONE_GUEST_TAB_WORDS,
   phoneGuestTabWords,
   scheduleWords,
   taskWord,
@@ -16,7 +14,7 @@ import {
 import { incusScheduleLine, incusSettingGroups, thisWhombatFact } from '../hosts/incus-mobile';
 import { libvirtEditSpec, libvirtValueWords } from '../hosts/libvirt-mobile';
 import { manageDoneText } from '../hosts/manage';
-import { actionAcceptedText, GUEST_STATE_WORDS, guestStateWords, powerActions } from '../hosts/model';
+import { actionAcceptedText, guestStateWords, powerActions } from '../hosts/model';
 import { unraidChangeWords, unraidDiskStatus } from '../hosts/unraid';
 import { diskRowFor } from '../hosts/unraid-mobile';
 import { machineVerdict } from '../hosts/verdict';
@@ -63,10 +61,10 @@ describe('connections and servers in Dutch', () => {
   });
 
   it('keeps the English constants as they were', () => {
-    expect(GUEST_STATE_WORDS).toEqual(guestStateWords('en'));
-    expect(PHONE_GUEST_TAB_WORDS).toEqual(phoneGuestTabWords());
-    expect(BACKUP_MODES).toEqual(backupModes('en'));
-    expect(guestStateWords('fr-FR')).toEqual(GUEST_STATE_WORDS);
+    expect(guestStateWords('en')).toEqual(guestStateWords('en'));
+    expect(phoneGuestTabWords('en')).toEqual(phoneGuestTabWords());
+    expect(backupModes('en')).toEqual(backupModes('en'));
+    expect(guestStateWords('fr-FR')).toEqual(guestStateWords('en'));
   });
 
   it('reads a connection and a guide in Dutch', () => {

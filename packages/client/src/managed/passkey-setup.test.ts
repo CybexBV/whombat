@@ -3,7 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sessionOps } from '../session/managed-ops';
 import type { ApplianceSession } from '../session/types';
 import type { ControlApi } from './control';
-import { passkeySetupView, readPasskeySetup, PASSKEY_SETUP_TEXT as T } from './passkey-setup';
+import { passkeySetupView, readPasskeySetup, passkeySetupText } from './passkey-setup';
+
+const T = passkeySetupText('en');
 
 const backup = (state: BackupBringBack['state'], setup?: BackupBringBack['setup']): BackupBringBack => ({
   state,

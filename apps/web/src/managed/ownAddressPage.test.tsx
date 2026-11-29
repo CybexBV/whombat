@@ -7,10 +7,10 @@ import userEvent from '@testing-library/user-event';
 import { fakePeerId } from '@whombat/client/fake';
 import {
   type ApplianceSummary,
-  BOX_SETUP_TEXT,
   COMMUNITY_TEXT,
   COPY,
-  OWN_ADDRESS_TEXT,
+  ownAddressWords,
+  boxSetupText,
 } from '@whombat/client/managed';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BoxEnvironment } from './boxEnv';
@@ -33,7 +33,7 @@ const { createFakeWorld, FAKE_OWN_CLAIM_LINK, FAKE_OWN_HOST } = await import('./
 const { AppliancesScreen } = await import('./screens');
 const { LinkWhombatScreen } = await import('./LinkWhombat');
 
-const T = OWN_ADDRESS_TEXT;
+const T = ownAddressWords('en');
 
 afterEach(() => {
   keys.load.mockReset();
@@ -57,9 +57,9 @@ describe('an unclaimed box at its own address', () => {
     await ownBoxPage(`/c/${FAKE_OWN_CLAIM_LINK}`);
     expect(await screen.findByRole('heading', { name: T.claim.title })).toBeTruthy();
     // Claim, who you are, the passkey, Set up your AI: four steps at the address; no backups step.
-    expect(screen.getByText(BOX_SETUP_TEXT.stepLabel(0, 4))).toBeTruthy();
-    expect(screen.getByText(BOX_SETUP_TEXT.steps.passkey.t)).toBeTruthy();
-    expect(screen.getByText(BOX_SETUP_TEXT.steps.account.t)).toBeTruthy();
+    expect(screen.getByText(boxSetupText('en').stepLabel(0, 4))).toBeTruthy();
+    expect(screen.getByText(boxSetupText('en').steps.passkey.t)).toBeTruthy();
+    expect(screen.getByText(boxSetupText('en').steps.account.t)).toBeTruthy();
   });
 
   it('asks for the letters after /c/ when the page has no link, and claims with them', async () => {
@@ -86,14 +86,14 @@ describe('an unclaimed box at its own address', () => {
     expect(await screen.findByRole('heading', { name: T.claim.title })).toBeTruthy();
     expect(window.location.hash).toBe('');
     // Link your Whombat was the first step, on the account site; Who are you? isn't asked.
-    expect(screen.getByText(BOX_SETUP_TEXT.stepLabel(1, 4))).toBeTruthy();
-    expect(screen.getByText(BOX_SETUP_TEXT.steps.link.t)).toBeTruthy();
-    expect(screen.queryByText(BOX_SETUP_TEXT.steps.account.t)).toBeNull();
+    expect(screen.getByText(boxSetupText('en').stepLabel(1, 4))).toBeTruthy();
+    expect(screen.getByText(boxSetupText('en').steps.link.t)).toBeTruthy();
+    expect(screen.queryByText(boxSetupText('en').steps.account.t)).toBeNull();
     expect(screen.queryByLabelText(COMMUNITY_TEXT.account.name)).toBeNull();
     await user.type(screen.getByLabelText(COMMUNITY_TEXT.claim.letters), world.faults.ownLetters() as string);
     await user.click(screen.getByRole('button', { name: COMMUNITY_TEXT.claim.next }));
     expect(await screen.findByRole('heading', { name: T.passkey.title }, { timeout: 5_000 })).toBeTruthy();
-    expect(screen.getByText(BOX_SETUP_TEXT.stepLabel(2, 4))).toBeTruthy();
+    expect(screen.getByText(boxSetupText('en').stepLabel(2, 4))).toBeTruthy();
     // Made, it goes on by itself to Set up your AI in the app: no Continue, no backups step.
     await user.click(screen.getByRole('button', { name: T.passkey.make }));
     await vi.waitFor(() => expect(window.location.pathname).toBe('/connect-ai'), { timeout: 5_000 });

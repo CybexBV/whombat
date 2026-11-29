@@ -20,7 +20,6 @@ import {
   COMMUNITY_TEXT,
   isCommunity,
   joinWithLink,
-  LINK_TEXT,
   LocalClaimAccountError,
   LocalClaimLettersError,
   linkErrorText,
@@ -34,6 +33,7 @@ import {
   readLocalLink,
   runLocalClaim,
   sessionHas,
+  linkText,
 } from './community';
 
 const APPLIANCE = '12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH';
@@ -405,10 +405,10 @@ describe('links the box makes', () => {
         ),
       );
     };
-    expect(await refused('link_expired')).toBe(LINK_TEXT.errors.expired);
-    expect(await refused('link_used')).toBe(LINK_TEXT.errors.used);
-    expect(await refused('endpoint_enrolled')).toBe(LINK_TEXT.errors.enrolled);
-    expect(await refused('something_new')).toBe(LINK_TEXT.errors.failed);
+    expect(await refused('link_expired')).toBe(linkText('en').errors.expired);
+    expect(await refused('link_used')).toBe(linkText('en').errors.used);
+    expect(await refused('endpoint_enrolled')).toBe(linkText('en').errors.enrolled);
+    expect(await refused('something_new')).toBe(linkText('en').errors.failed);
   });
 
   it('counts down a five-minute link', () => {

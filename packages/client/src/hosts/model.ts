@@ -484,8 +484,6 @@ export function guestStateWords(locale?: string | null): Record<HostGuestState, 
   return { ...clientTree(locale, HOSTS_MODEL_WORDS).states };
 }
 
-export const GUEST_STATE_WORDS: Record<HostGuestState, string> = guestStateWords('en');
-
 export function guestStateTone(state: HostGuestState): HostTone {
   return state === 'running' ? 'ok' : state === 'unhealthy' ? 'bad' : state === 'paused' ? 'warn' : 'mut';
 }

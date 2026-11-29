@@ -108,5 +108,3 @@ export function accountsText(locale?: string | null) {
     states: { ...w.states } as Record<string, string>,
   };
 }
-
-export const ACCOUNTS_TEXT = accountsText('en');

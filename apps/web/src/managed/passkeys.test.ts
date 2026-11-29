@@ -1,11 +1,11 @@
 import {
   ControlError,
-  PASSKEY_COPY,
   PasskeyCancelled,
   PasskeyError,
   type PasskeyPlatform,
   passkeyErrorText,
   passkeySignIn,
+  passkeyCopy,
 } from '@whombat/client/managed';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { noteKitSaved, readKitSaved } from './kitRecord';
@@ -126,13 +126,13 @@ describe('a passkey kept for a retired Whombat’s kit (backup-options.md BKO-10
 
   it('says why and doesn’t tell the browser to forget it', async () => {
     const { error, forget } = await signIn('passkey_kept_for_kit');
-    expect(passkeyErrorText(error)).toBe(PASSKEY_COPY.errors.kept);
+    expect(passkeyErrorText(error)).toBe(passkeyCopy('en').errors.kept);
     expect(forget).not.toHaveBeenCalled();
   });
 
   it('forgets one whose Whombat is gone', async () => {
     const { error, forget } = await signIn('passkey_unknown');
-    expect(passkeyErrorText(error)).toBe(PASSKEY_COPY.errors.gone);
+    expect(passkeyErrorText(error)).toBe(passkeyCopy('en').errors.gone);
     expect(forget).toHaveBeenCalledWith('cred');
   });
 });

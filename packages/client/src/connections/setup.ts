@@ -38,8 +38,6 @@ export function setupStepTitles(locale?: string | null): Record<SetupStep, strin
   return { where: w.where, signIn: w.signIn, access: w.access };
 }
 
-export const SETUP_STEP_TITLES: Record<SetupStep, string> = setupStepTitles('en');
-
 /** The sign-in step of an entry read through a Mac (Find My): nothing to sign in to, only how it reads. */
 export const READ_THROUGH_MAC_STEP_TITLE: string = clientTree('en', CONN_SETUP_WORDS).steps.readThroughMac;
 

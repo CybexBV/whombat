@@ -11,7 +11,6 @@ import type { ApplianceSession } from '../session/types';
 import {
   accountKitsToBringBack,
   armBackupKey,
-  BACKUP_PASSKEY_TEXT,
   kitFromScan,
   kitQrPayload,
   kitsToBringBackFrom,
@@ -19,6 +18,7 @@ import {
   tapPasskeyForBackups,
   unlockKitWithPasskey,
   withLivePasskeys,
+  backupPasskeyText,
 } from './kit-passkey';
 import { passkeyPrfBytes } from './passkey-backup-key';
 import type { PasskeyPlatform } from './passkeys';
@@ -395,13 +395,13 @@ describe('verified backup protection', () => {
   };
   it('reports protection only after a fresh evaluation opens the stored envelope and its challenge', async () => {
     const w = make();
-    expect(await tapPasskeyForBackups(w.input)).toBe(BACKUP_PASSKEY_TEXT.armed);
+    expect(await tapPasskeyForBackups(w.input)).toBe(backupPasskeyText('en').armed);
     expect(w.touches()).toBe(2);
     expect(w.app.calls.at(-1)?.op).toBe('backup.passkeyKey.verifyConfirm');
   });
   it('checks an already saved shared key in one fresh touch without writing it again', async () => {
     const w = make(false, false, true);
-    expect(await tapPasskeyForBackups(w.input)).toBe(BACKUP_PASSKEY_TEXT.armed);
+    expect(await tapPasskeyForBackups(w.input)).toBe(backupPasskeyText('en').armed);
     expect(w.touches()).toBe(1);
     expect(w.app.calls.map((c) => c.op)).toEqual([
       'passkeys.list',
@@ -411,24 +411,24 @@ describe('verified backup protection', () => {
   });
   it('a failed saved-key check neither rewrites the key nor requests another passkey', async () => {
     const w = make(false, true, true);
-    expect(await tapPasskeyForBackups(w.input)).toBe(BACKUP_PASSKEY_TEXT.wrongKey);
+    expect(await tapPasskeyForBackups(w.input)).toBe(backupPasskeyText('en').wrongKey);
     expect(w.touches()).toBe(1);
     expect(w.app.calls.map((c) => c.op)).toEqual(['passkeys.list', 'backup.passkeyKey.verifyBegin']);
   });
   it('reports saving without claiming protection or asking for another touch immediately', async () => {
     const w = make(true);
-    expect(await tapPasskeyForBackups(w.input)).toBe(BACKUP_PASSKEY_TEXT.saving);
+    expect(await tapPasskeyForBackups(w.input)).toBe(backupPasskeyText('en').saving);
     expect(w.touches()).toBe(1);
   });
   it('never confirms a different key from the second touch', async () => {
     const w = make(false, true);
-    expect(await tapPasskeyForBackups(w.input)).toBe(BACKUP_PASSKEY_TEXT.wrongKey);
+    expect(await tapPasskeyForBackups(w.input)).toBe(backupPasskeyText('en').wrongKey);
     expect(w.app.calls.some((c) => c.op === 'backup.passkeyKey.verifyConfirm')).toBe(false);
   });
   it('offers an upgrade for an older credential that returns no PRF, without changing access', async () => {
     const w = make();
     w.platform.prf = async () => ({ credentialId: 'mine', output: null });
-    expect(await tapPasskeyForBackups(w.input)).toBe(BACKUP_PASSKEY_TEXT.upgrade);
+    expect(await tapPasskeyForBackups(w.input)).toBe(backupPasskeyText('en').upgrade);
     expect(w.app.calls.map((c) => c.op)).toEqual(['passkeys.list']);
   });
 });

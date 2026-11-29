@@ -40,8 +40,6 @@ export function ownNameText(locale?: string | null) {
   };
 }
 
-export const OWN_NAME_TEXT = ownNameText('en');
-
 /** A typed name as it is checked: trimmed and lower case (the field takes nothing else). */
 export function ownNameCandidate(typed: string): string {
   return typed.trim().toLowerCase();

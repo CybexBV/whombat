@@ -1,5 +1,5 @@
 /** How it's doing's lists on the phone, each row opening the Settings page that holds its part now. */
-import { PASSKEY_SETUP_TEXT, passkeySetupView, whombatOverview } from '@whombat/client/managed';
+import { passkeySetupView, whombatOverview, passkeySetupText } from '@whombat/client/managed';
 import type { ApplianceStatus } from '@whombat/client/session';
 import { describe, expect, it } from 'vitest';
 import {
@@ -61,7 +61,7 @@ describe('NEEDS YOU on the phone (AP-1242, AP-1243)', () => {
     const rows = needsRows(whombatOverview(overviewInput(facts())));
     expect(rows.map((r) => [r.title, r.button, r.step])).toEqual([
       ['Backups aren’t set up', 'Set up backups', { to: 'WhombatBackups', params: { setUp: true } }],
-      [PASSKEY_SETUP_TEXT.empty, PASSKEY_SETUP_TEXT.setup, { to: 'passkey' }],
+      [passkeySetupText('en').empty, passkeySetupText('en').setup, { to: 'passkey' }],
     ]);
   });
 

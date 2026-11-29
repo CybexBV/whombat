@@ -6,9 +6,11 @@
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { offsiteText, BACKUP_OPTIONS_TEXT as T } from '@whombat/client/managed';
+import { offsiteText, backupOptionsText } from '@whombat/client/managed';
 import { describe, expect, it } from 'vitest';
 import { fixtureServices, renderApp } from '../../test/renderApp';
+
+const T = backupOptionsText('en');
 
 const PATH = '/settings?tab=appliance&section=backups';
 const W = offsiteText();

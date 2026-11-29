@@ -39,8 +39,6 @@ export function hermesWords(locale?: string | null) {
   return clientTree(locale, HERMES_WORDS_TREE);
 }
 
-export const HERMES_WORDS = hermesWords('en');
-
 /** Settings → This Whombat's words in a locale (English when none is given). */
 export function thisWhombatText(locale?: string | null) {
   const {
@@ -89,8 +87,6 @@ export function thisWhombatText(locale?: string | null) {
     },
   };
 }
-
-export const THIS_WHOMBAT_TEXT = thisWhombatText('en');
 
 function capital(name: string): string {
   return name.charAt(0).toUpperCase() + name.slice(1);

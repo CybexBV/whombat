@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { OperationError } from '../session/managed-ops';
 import { backupErrorText, destinationInput, emptyBackupForm } from './backup-setup';
 import { buildNumberOfVersion } from './build';
-import { ACCOUNTS_TEXT } from './status-copy';
+import { accountsText } from './status-copy';
 import {
   askFirstView,
   backupBlocksText,
@@ -292,7 +292,7 @@ describe('a destination that fails says why, in the service’s words (BK-21, AP
       backupErrorText(
         new OperationError('backup.configureDestination', 409, 'backup_destination_failed', 'Failed.'),
       ),
-    ).toBe(ACCOUNTS_TEXT.errors.backup_destination_failed);
+    ).toBe(accountsText('en').errors.backup_destination_failed);
     expect(backupErrorText(new Error('offline'))).toBe('That didn’t work. Try again.');
   });
 

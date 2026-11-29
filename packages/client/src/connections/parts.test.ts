@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   minutesLeftText,
-  NEXTCLOUD_WAIT_TEXT,
   nextcloudEnds,
   nextcloudPollStep,
   probedSignIn,
   probeNote,
-  SERVICE_LOGIN_WAIT_TEXT,
   serviceLoginCode,
   serviceLoginEnds,
   serviceLoginPollStep,
+  nextcloudWaitText,
+  serviceLoginWaitText,
 } from './parts';
 
 describe('a Custom MCP server’s probe (CX-61)', () => {
@@ -49,11 +49,11 @@ describe('waiting for Nextcloud (CX-11)', () => {
     });
     expect(nextcloudPollStep({ state: 'expired' } as never)).toEqual({
       kind: 'failed',
-      message: NEXTCLOUD_WAIT_TEXT.tooLong,
+      message: nextcloudWaitText('en').tooLong,
     });
     expect(nextcloudPollStep({ state: 'failed', message: '' } as never)).toEqual({
       kind: 'failed',
-      message: NEXTCLOUD_WAIT_TEXT.failed,
+      message: nextcloudWaitText('en').failed,
     });
     expect(nextcloudPollStep({ state: 'pending' } as never)).toEqual({ kind: 'wait' });
   });
@@ -70,11 +70,11 @@ describe('waiting for the service’s own page (SG-01, SG-05, AP-3908)', () => {
   });
 
   it('reads a poll as Nextcloud’s, failing in the service’s name', () => {
-    expect(SERVICE_LOGIN_WAIT_TEXT.title('Plex')).toContain('Plex');
+    expect(serviceLoginWaitText('en').title('Plex')).toContain('Plex');
     expect(serviceLoginPollStep({ state: 'pending' }, 'Plex')).toEqual({ kind: 'wait' });
     expect(serviceLoginPollStep({ state: 'expired' }, 'Plex')).toEqual({
       kind: 'failed',
-      message: SERVICE_LOGIN_WAIT_TEXT.tooLong,
+      message: serviceLoginWaitText('en').tooLong,
     });
     const failed = serviceLoginPollStep({ state: 'failed', message: '' }, 'Plex');
     expect(failed.kind === 'failed' && failed.message).toContain('Plex');

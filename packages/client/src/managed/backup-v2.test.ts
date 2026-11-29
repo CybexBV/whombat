@@ -7,7 +7,6 @@ import type { BackupCheckpoint, BackupServiceStatus, BackupStatus } from '@whomb
 import { describe, expect, it } from 'vitest';
 import {
   ago,
-  BACKUP_OPTIONS_TEXT,
   backupContents,
   backupDetailLines,
   backupFixText,
@@ -26,10 +25,12 @@ import {
   oldWhombatMeta,
   paperCopyText,
   plainLeftOut,
-  BACKUP_OPTIONS_TEXT as T,
-  THIS_WHOMBAT_TEXT,
   whombatOverview,
+  backupOptionsText,
+  thisWhombatText,
 } from './index';
+
+const T = backupOptionsText('en');
 
 const now = new Date(2026, 10, 4, 17, 0);
 const hoursAgo = (h: number) => new Date(now.getTime() - h * 3_600_000).toISOString();
@@ -305,7 +306,7 @@ describe('the overview', () => {
 
   it('says “Can be brought back” with being backed up, and asks for the passkey in NEEDS YOU', () => {
     const ready = overview({ ...base, ...bringBack('ready') });
-    expect(ready.glance.find((g) => g.key === 'backups')?.meta).toContain(THIS_WHOMBAT_TEXT.broughtBack);
+    expect(ready.glance.find((g) => g.key === 'backups')?.meta).toContain(thisWhombatText('en').broughtBack);
     expect(ready.glance.some((g) => g.key === 'kit')).toBe(false);
     const asked = overview({ ...base, ...bringBack('needs_passkey') });
     expect(asked.needsYou.find((n) => n.key === 'passkey')?.action).toBe('setUpPasskey');
@@ -402,9 +403,9 @@ describe('after the rehearsal', () => {
 
   it('a Whombat to bring back goes by its name, else “your Whombat”, never its device id', () => {
     expect(bringBackName('Home')).toBe('Home');
-    expect(bringBackName('wb-2kd9-p4wz-7f30')).toBe(BACKUP_OPTIONS_TEXT.bringBack.yourWhombat);
-    expect(bringBackName(null)).toBe(BACKUP_OPTIONS_TEXT.bringBack.yourWhombat);
-    const B = BACKUP_OPTIONS_TEXT.bringBack;
+    expect(bringBackName('wb-2kd9-p4wz-7f30')).toBe(backupOptionsText('en').bringBack.yourWhombat);
+    expect(bringBackName(null)).toBe(backupOptionsText('en').bringBack.yourWhombat);
+    const B = backupOptionsText('en').bringBack;
     // At the start of a sentence it is capitalised.
     expect(B.doneTitle(bringBackName(null)).startsWith('Your Whombat')).toBe(true);
     expect(B.doneTitle('Home').startsWith('Home')).toBe(true);
@@ -427,7 +428,7 @@ describe('after the rehearsal', () => {
   });
 
   it('the question and the done screen promise a new password only where Whombat can give one', () => {
-    const B = BACKUP_OPTIONS_TEXT.bringBack;
+    const B = backupOptionsText('en').bringBack;
     expect(oldWhombatMeta('lost', { by: 'whombat', place: 'BlackBox' })).toBe(B.oldLostMeta);
     expect(oldWhombatMeta('lost', { by: 'you', place: '10.0.2.2:8747' })).toContain('10.0.2.2:8747');
     expect(oldWhombatMeta(null, { by: 'you', place: null })).toBe(B.oldGoneMetaYou);
