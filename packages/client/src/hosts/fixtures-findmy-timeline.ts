@@ -1,5 +1,5 @@
 /**
- * The Find My connection's timeline in the fixture worlds (docs/implementation/macos/findmy-timeline.md §1, shaped
+ * The Find My connection's timeline in the fixture worlds (docs/archive/implementation/macos/findmy-timeline.md §1, shaped
  * like its mockup): Noor and Ruben Visser kept for the last 30 days, Ilse de Wit and Sem Visser not. Noor goes from
  * Home in Rietveen to School and back, Ruben to Wilgendam by train, with a night without a location now and then, a
  * read that waited while someone used studio, and Oosterhaven on Saturdays. Each day is made from a plan in local

@@ -1,5 +1,5 @@
 /**
- * Arriving and leaving automations on a Find My connection (docs/implementation/macos/findmy-connection.md): the
+ * Arriving and leaving automations on a Find My connection (docs/archive/implementation/macos/findmy-connection.md): the
  * trigger, what its signed event tells triggers, whether it fires, and its words on rows, tiles and plan cards.
  */
 import { describe, expect, it } from 'vitest';

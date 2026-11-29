@@ -1,5 +1,5 @@
 /**
- * The Find My connection's Find My tab on the phone (docs/implementation/macos/findmy.md §5, findmy-connection.md §1.3):
+ * The Find My connection's Find My tab on the phone (docs/archive/implementation/macos/findmy.md §5, findmy-connection.md §1.3):
  * the people Find My shows on the Mac the connection reads, read when the tab opens on an old read, every 15 minutes
  * while it stays open and on “Read again”; the Mac's map in the app's theme with each person's avatar and first name on
  * it, ＋ and − to zoom and “Fit everyone”; under it how the box reads while nobody looks; and for one person “Show

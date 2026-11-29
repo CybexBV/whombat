@@ -1,6 +1,6 @@
 # Full Proxmox support — guest lifecycle, backups, tasks, firewall, replication (stream WB, 2026-10-17)
 
-Stream WB of the Proxmox build (Whombat `docs/implementation/proxmox/assignment.md` §3; product decisions PX-01…PX-11
+Stream WB of the Proxmox build (Whombat `docs/archive/implementation/proxmox/assignment.md` §3; product decisions PX-01…PX-11
 in Whombat `docs/decisions/proxmox.md`). The guest page's header, Summary, Backups, Firewall, Replication and Tasks
 tabs, the lifecycle dialogs, a server's Backups tab with its backup jobs, and the task tracker, ported from Rackoon's
 `features/guest` and `features/manage` (`hosts/web/src`, `docs/MANAGE.md` §4). Contracts 0.81.0.

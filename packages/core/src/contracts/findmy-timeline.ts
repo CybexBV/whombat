@@ -1,5 +1,5 @@
 /**
- * A Find My connection's timeline (docs/implementation/macos/findmy-timeline.md): where the people the person ticked
+ * A Find My connection's timeline (docs/archive/implementation/macos/findmy-timeline.md): where the people the person ticked
  * were, kept on the box for 30 days. Spread into `api.connections` (op names `connections.findMyTimeline…`): the
  * timeline belongs to the Find My connection, under its own path. Only the box's person (an owner's route, as
  * `hosts.findMy`); never on the desk display, an Overview tile, a share link or in outsiders' turns. Whether the

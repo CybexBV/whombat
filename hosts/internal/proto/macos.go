@@ -3,7 +3,7 @@ package proto
 import "time"
 
 // macOS agents (Whombat docs/decisions/macos-servers.md; the wire shapes are in
-// Whombat docs/implementation/macos/assignment.md §1). Everything is additive:
+// Whombat docs/archive/implementation/macos/assignment.md §1). Everything is additive:
 // Linux agents never send these, older hubs ignore them.
 
 // MacOS is Report.MacOS: the Mac's own facts, sent only by macOS agents.

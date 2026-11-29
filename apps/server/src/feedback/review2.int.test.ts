@@ -1,5 +1,5 @@
 /**
- * Regression tests for security review 2 (docs/implementation/feedback/review-2.md, “Resolution”): each finding's
+ * Regression tests for security review 2 (docs/archive/implementation/feedback/review-2.md, “Resolution”): each finding's
  * proof scenario, asserting the fixed behaviour — assessor output stays data (F1, F2), “reproduced” only with sandboxed
  * commands (F4), revalidation after the start (F5), the timeout from the claim and a queue deadline (F6), the worker
  * with WHOMBAT_FEEDBACK=off (F8) and the exported commit in the handoff (F9). No agent has a working directory any more

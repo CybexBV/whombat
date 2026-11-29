@@ -1,5 +1,5 @@
 /**
- * The Find My connection of the fixture worlds (docs/implementation/macos/findmy-connection.md): Find My on the fixture
+ * The Find My connection of the fixture worlds (docs/archive/implementation/macos/findmy-connection.md): Find My on the fixture
  * Mac, studio, read every 15 minutes in the background because an automation waits for Ruben to get home. Its row in
  * the connections list (its `mac` and `background` fields), its tile on Overview and its page as the server's kind
  * sends it — the Find My tab naming the Mac, which the apps draw themselves. The web's fixture world lists it beside the

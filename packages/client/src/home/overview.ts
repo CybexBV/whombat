@@ -1,5 +1,5 @@
 /**
- * Overview on one page (docs/decisions/overview-one-page.md): the sections it draws without tabs — Servers,
+ * Overview on one page (docs/decisions/archive/overview-one-page.md): the sections it draws without tabs — Servers,
  * Connections, Pinned — with their jump links' count, dot and summary line, where an old `?tab=` address scrolls to,
  * and what a connection's small tile says. The server rows are `overviewServerRows` in `@whombat/client/hosts`. Pure;
  * the web and the phone draw the same.

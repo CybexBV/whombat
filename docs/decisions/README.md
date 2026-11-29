@@ -167,8 +167,6 @@ How the split was made: `docs.md`.
   exact later time before equal answers; an answer that may have gone through; the Inbox's one way forward and read states.
 - `ui-refresh-status.md`, `ui-refresh-inbox.md`, `ui-refresh-chat.md` — the 2026-11-04 UI refresh from the design council: the status scale and its marks, the Settings row, the phone bar and drawer, Overview's pills and connection words (its cards are `overview-one-page.md`'s); Inbox rows, Settle's Undo, the Settled bar and approval cards; Chat's waiting chip, reply rows, thread header, the one composer and a service page's head.
 - `overview-server-connection-final.md` — the final Overview, server page and connection page: the broken thing first, the same words on Overview and a server's page, each reading's own time, read states, heads-ups folded (*in part*).
-- `overview-one-page.md` — Overview on one page: Servers, Connections and Pinned as sections with jump links; servers one list with the same columns (a card each on a narrow page and in the phone app), connections small tiles, Add in their headings.
-- `overview-arranged.md` — the Overview arranged by the person: one layout per Whombat, Arrange as a mode with a gear on each tile (what it shows, its time span, its size, its place, Remove), the summary card with four chosen figures, Today, tiles read as the desk's widgets.
 - `../app/decisions/phone-refresh-asks.md`, `../app/decisions/phone-refresh-status.md` — the 2026-11-05 phone refresh from the phone-app design council: approvals, screen readers, Inbox and Chat; status, Overview, headers, back and service page heads.
 - `handle-it.md` — the assistant looks into every line of a thing, offers one plan with Go ahead, and asks in plain words.
 - `app-updates.md` — Docker Compose app updates with automatic rollback, asked through the approval card, and the care
@@ -390,7 +388,7 @@ whombat-app's and whombat-contracts' own decision files, from before they moved 
 - `refactor-runtime-docs.md` — runtime documentation after the repository split (*in part*).
 - `one-repo.md` — whombat-app and whombat-contracts merged into this repository: layout, versions, releases, CI; and
   the appliance and the hosts service as the folders `appliance/` and `hosts/`: copies, the sync, the checks.
-- `build-deployment-speed.md` — DEV delivery: one runtime build, shared source preparation, parallel page builds and comparable timings.
+- `build-deployment-speed.md` — one runtime build, shared source preparation, parallel page builds and comparable timings (*in part*: DEV is gone).
 - `licence-notices.md` — `THIRD_PARTY_NOTICES.md`: what the generator must describe, what isn't open source, the check.
 - `docs.md` — how ARCHITECTURE.md, DECISIONS.md and this folder are kept.
 - `public-readme.md` — the README as the public front door, its pictures from the demo world (`pnpm readme:shots`), the developer guide in `docs/development.md`.

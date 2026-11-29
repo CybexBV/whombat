@@ -1,7 +1,7 @@
 # Full Incus and unRAID support — the Unraid server page on the web (stream WU, 2026-10-17)
 
 Stream WU of the Incus and unRAID build (Whombat `docs/decisions/incus-unraid.md` IU-01…IU-12; brief
-`docs/implementation/incus-unraid/assignment.md` §2.3, §2.4, §3 WU). An Unraid server's own page on the web: its tabs,
+`docs/archive/implementation/incus-unraid/assignment.md` §2.3, §2.4, §3 WU). An Unraid server's own page on the web: its tabs,
 the array with parity and disks the way Unraid's Main page lists them, pools, shares, plugins, Unraid's notifications,
 Docker the Unraid way and libvirt's autostart, with the Proxmox pages (PX-01…PX-11, `proxmox-w*.md`) as the pattern for
 cards, questions, tasks and hints. Contracts 0.83.0 (CT-363…CT-367). In the UI the vendor's name is written “Unraid”.

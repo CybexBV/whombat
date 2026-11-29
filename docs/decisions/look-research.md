@@ -10,7 +10,7 @@ itself** and say so.
 
 Contracts 3.5 (`LookResearch` in core `domain/look-research.ts`; `DeskLook.research`, `DeskHero.research`/`fix`,
 `NeedsYouItem.research`, `ThingPage.research`, `looks.fix`, the desk's `look/fix`). The brief is
-`docs/implementation/look-research/assignment.md`. Changes DK-96 (the desk's fix button), DK-113 (the hero's buttons)
+`docs/archive/implementation/look-research/assignment.md`. Changes DK-96 (the desk's fix button), DK-113 (the hero's buttons)
 and QN-20 (a look's buttons) for a look the assistant has looked into; without research a look stays as it was, but
 for its hero's *Ignore* (LR-10).
 

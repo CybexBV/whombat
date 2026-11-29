@@ -5,7 +5,7 @@ one `<script>` into their site. Visitors report bugs and request features withou
 each report durably, posts it as one thread in the configured channel and queues a bounded, read-only
 assessment by the configured agent. Development is only ever started by a person's approval.
 
-Checklist and status: `docs/implementation/feedback/CHECKLIST.md`. Operator guide: `docs/feedback.md`.
+Checklist and status: `docs/archive/implementation/feedback/CHECKLIST.md`. Operator guide: `docs/feedback.md`.
 
 ## Non-goals (firm)
 
@@ -164,7 +164,7 @@ automation editor's fields, the chat cards. Baselines: `apps/web/visual/feedback
 | FB-D12 | **Handoff** (`feedback/handoff.ts`): key `code.write`, action `custom` `feedback_handoff` with `{reportId, reference, handoffAgentId}`, approvers = every owner of the burrow (an owner who asked may decide it: the engine's rule), `involvedIds: []` so a decline wakes no agent, the card in the report's thread (`NewApproval.threadRootId`, new), binding `{reportId, repoId, commitSha, commitVerified, assessmentHash}` in the signed action hash (`commitSha` = the commit the assessor's runner exported, else `revision.inspected` with `commitVerified: false`, FB-F2-09), deferred `feedback.start_handoff` with the handoff agent and the person's note. An approvals guard and the command itself re-check: this approval is the report's handoff, content still there, assessment hash and bound commit unchanged, snapshot repo still on, the developer agent still the integration's, eligible and in the channel, the requester still in the channel; a refusal fails the execution with the reason. The message is the requester's, Whombat's fixed text only (shown word for word on the card; FB-F2-01), mentioning only the developer agent (a normal dispatch under its own keys, which gets the report and the assessment as data: `DispatchContext.feedbackHandoff`). Crash recovery: the signed `feedback.handoff_started` commits with the message, so its absence means “not done”. A declined handoff may be asked again; a pending or approved one can't. |
 | FB-D13 | **Migration**: workstream D regenerated `0027_feedback` (the only owner now), adding `feedback_reports.assessment_requested_by_id` and `feedback_assessments.can_execute`. Review-2 fixes (F2 worker) regenerated it again, adding `messages.provenance`, `feedback_assessments.claimed_at` and `feedback_assessments.workspace_commit` (FB-F2-10). |
 
-## Security review 1 fixes (`docs/implementation/feedback/review-1.md`)
+## Security review 1 fixes (`docs/archive/implementation/feedback/review-1.md`)
 
 | # | Decision |
 |---|---|
@@ -182,7 +182,7 @@ automation editor's fields, the chat cards. Baselines: `apps/web/visual/feedback
 
 ## Review 2 fixes (worker F2)
 
-Fixes for `docs/implementation/feedback/review-2.md` (assessment and handoff). Each row is settled; the tests named in
+Fixes for `docs/archive/implementation/feedback/review-2.md` (assessment and handoff). Each row is settled; the tests named in
 the review's “Resolution” prove it.
 
 | # | Decision |
@@ -201,7 +201,7 @@ the review's “Resolution” prove it.
 
 ## Review 3 fixes (worker F3)
 
-Fixes for the third review (`docs/implementation/feedback/review-3-fixes.md`, which names each commit and proving
+Fixes for the third review (`docs/archive/implementation/feedback/review-3-fixes.md`, which names each commit and proving
 test). No migration: none of these changes the schema.
 
 | # | Decision |
@@ -223,4 +223,4 @@ test). No migration: none of these changes the schema.
 
 | # | Decision |
 |---|---|
-| FB-R3-01 | **Stalled uploads can't hold intake** (`docs/implementation/feedback/review-3.md` N-S1). Besides the 4-per-process and 2-per-integration in-flight caps (FB-F03), one client address holds at most **one** slot per integration (the address as `TRUST_PROXY` resolves it), and a body must arrive within **15 s + 64 KB/s of its declared length (at most 120 s)** after its slot is taken, or the server drops the connection and frees the slot; once the body is in, the deadline stops (the handler's own work is bounded by the image worker's timeout). Attackers with many addresses are still limited only by these caps and the token buckets — an optional front-proxy rate limit is the documented hardening. |
+| FB-R3-01 | **Stalled uploads can't hold intake** (`docs/archive/implementation/feedback/review-3.md` N-S1). Besides the 4-per-process and 2-per-integration in-flight caps (FB-F03), one client address holds at most **one** slot per integration (the address as `TRUST_PROXY` resolves it), and a body must arrive within **15 s + 64 KB/s of its declared length (at most 120 s)** after its slot is taken, or the server drops the connection and frees the slot; once the body is in, the deadline stops (the handler's own work is bounded by the image worker's timeout). Attackers with many addresses are still limited only by these caps and the token buckets — an optional front-proxy rate limit is the documented hardening. |

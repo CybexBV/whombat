@@ -1,9 +1,9 @@
 /**
- * Find My through a Mac (docs/implementation/macos/findmy.md): Whombat reads the Find My app on a Mac through Whombat
+ * Find My through a Mac (docs/archive/implementation/macos/findmy.md): Whombat reads the Find My app on a Mac through Whombat
  * Helper, as a person reads it, finds each person's place with the Mac's own geocoder and draws the map on the Mac.
  * Find My gives no coordinates, so a person's spot on the map is their address's (about 100 m); “Show exactly” takes
  * Find My's own map of that person from the Mac's screen. What was read lives in the box's memory only. The Find My
- * connection (docs/implementation/macos/findmy-connection.md) reads it for its page, the assistant and automations.
+ * connection (docs/archive/implementation/macos/findmy-connection.md) reads it for its page, the assistant and automations.
  */
 import { z } from 'zod';
 import { ConnectionId } from '../ids.js';

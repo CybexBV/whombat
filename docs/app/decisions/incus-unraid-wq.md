@@ -1,7 +1,7 @@
 # Full QEMU support through libvirt on the web (stream WQ, 2026-10-17)
 
 Stream WQ of the Incus, unRAID and QEMU build (Whombat `docs/decisions/incus-unraid.md` IU-13, IU-02, IU-06, IU-07,
-IU-10; brief `docs/implementation/incus-unraid/assignment.md` §2.6 and “WQ — web QEMU”). The QEMU/KVM server page, the
+IU-10; brief `docs/archive/implementation/incus-unraid/assignment.md` §2.6 and “WQ — web QEMU”). The QEMU/KVM server page, the
 libvirt VM page (on any server that runs libvirt, BlackBox's VM Manager too), the new-VM dialog, pools, volumes, ISO
 images, networks with their leases and libvirt backups, built from the Proxmox pages' pieces (proxmox-wa.md…wd.md).
 Contracts 0.84.0 (CT-369…CT-372).

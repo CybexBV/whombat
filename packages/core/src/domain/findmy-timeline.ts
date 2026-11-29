@@ -1,5 +1,5 @@
 /**
- * A Find My timeline (docs/implementation/macos/findmy-timeline.md): where the people the person ticked were, kept on
+ * A Find My timeline (docs/archive/implementation/macos/findmy-timeline.md): where the people the person ticked were, kept on
  * the box for 30 days and only while the person keeps a timeline. The box keeps one row per stretch where Whombat's
  * reads of a person said the same (`FindMyStop`); the apps and the assistant get each day as segments built from those
  * rows (`findMyTimelineDay`), cut at the day's bounds in the viewer's time zone (`findMyDayBounds`).

@@ -1,5 +1,5 @@
 /**
- * Review 3 of Whombat Feedback (docs/implementation/feedback/review-3-fixes.md): removing a report's content removes
+ * Review 3 of Whombat Feedback (docs/archive/implementation/feedback/review-3-fixes.md): removing a report's content removes
  * the assessor's words too (N3); system principals can't be configured, added, DMed or mentioned (N4).
  */
 import {

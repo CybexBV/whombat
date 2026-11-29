@@ -1,6 +1,6 @@
 # Essentials (2026-09-30): conversations on the web — decisions (AP-460…AP-479)
 
-Stream W2 of the essentials build (Whombat `docs/implementation/essentials/assignment.md`): item 9 (direct messages
+Stream W2 of the essentials build (Whombat `docs/archive/implementation/essentials/assignment.md`): item 9 (direct messages
 between people and group DMs), item 11 (Browse, join, private, archive, leave, the members pane), item 12's
 per-conversation bell, muted look and do-not-disturb moon, and item 14's presence dots for people. Built on contracts
 0.26.0 (CT-171, CT-172, CT-175, CT-177, CT-179, CT-182, CT-183). Unmocked screens follow the nearest mocked pattern

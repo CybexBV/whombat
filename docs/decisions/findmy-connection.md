@@ -2,7 +2,7 @@
 
 John, 2026-11-23: “I would like to make this a separate connector which requires a Mac server to be configured.” Dusty
 may see where people are (on by default), reading in the background is optional, and arriving and leaving automations
-come with it. The plan is `docs/implementation/macos/findmy-connection.md`; how Find My is read on the Mac stays
+come with it. The plan is `docs/archive/implementation/macos/findmy-connection.md`; how Find My is read on the Mac stays
 `macos-servers.md` MAC-52…MAC-59. Names here are made up (Mara, Ruben and Noor Visser, a Mac called Studio).
 
 ## The box (2026-11-23)

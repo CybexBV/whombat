@@ -1,6 +1,6 @@
 # One Whombat: devices Whombat doesn't support yet (stream SD, 2026-10-17)
 
-Stream decisions for `docs/implementation/one-whombat/assignment.md` §6.3, under ONE-16…ONE-19
+Stream decisions for `docs/archive/implementation/one-whombat/assignment.md` §6.3, under ONE-16…ONE-19
 (`docs/decisions/one-whombat.md`). Decided by the implementer (feedback-decide-yourself).
 
 | # | Decision | Why |

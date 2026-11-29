@@ -1,6 +1,6 @@
 # Web shell, performance and navigation (WE)
 
-Improvement review 2026-10-07 (Whombat `docs/implementation/improvement-review/`, report A3 and C; stream WA). John:
+Improvement review 2026-10-07 (Whombat `docs/archive/implementation/improvement-review/`, report A3 and C; stream WA). John:
 “Implement this fully so everything you recommend”. Items WE-01…WE-17 are the decision ids; further decisions continue
 after WE-17.
 

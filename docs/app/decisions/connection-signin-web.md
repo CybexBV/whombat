@@ -3,7 +3,7 @@
 John, 2026-10-21: “We have lots of connections, but some of them don't work correctly regarding the sign-in process. For
 example Plex auth is not working when it has 2FA.” The product decisions are Whombat's
 `docs/decisions/connection-signin.md` (SG-01…SG-22); this is stream W of
-`docs/implementation/connection-signin/assignment.md` there: the client side of SG-01…SG-22 in `packages/client` (shared
+`docs/archive/implementation/connection-signin/assignment.md` there: the client side of SG-01…SG-22 in `packages/client` (shared
 with the phone, stream A, `AP-3950…`) and the web's connect form, connection page and Dropbox app setup. Contracts
 0.111.0 (CT-730…CT-749: `service_login`, `StartServiceLoginBody/Response`, `PollServiceLoginResponse`,
 `ConnectionErrorDetails.challenge`, `CreateConnectionBody.login.challenge`, `twoStep` with `code`, feature

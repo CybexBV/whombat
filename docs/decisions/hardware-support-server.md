@@ -1,7 +1,7 @@
 # Better hardware support: the server
 
 Decisions the server stream (S) made building hardware-support.md (HD-01…HD-11) from the build brief
-(`docs/implementation/hardware-support/assignment.md` §2, §3 “S”). Contracts: 0.102.0 (the lead, 2026-10-20: on top of
+(`docs/archive/implementation/hardware-support/assignment.md` §2, §3 “S”). Contracts: 0.102.0 (the lead, 2026-10-20: on top of
 desk-auto's 0.101.0). Code: `apps/server/src/managed/` — `host-hardware.ts`, `host-network.ts` (the services and the
 session ops), `host-calls.ts` (what they share), `manager-client.ts` and `ports.ts` (the calls), `fake-host.ts` (the
 fake box); `apps/server/src/desk/network.ts` (the screen's routes).

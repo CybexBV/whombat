@@ -1,5 +1,5 @@
 /**
- * The `desk.*` session ops (docs/implementation/desk-display/assignment.md §2.2; desk-display-server.md DK-S17): the
+ * The `desk.*` session ops (docs/archive/implementation/desk-display/assignment.md §2.2; desk-display-server.md DK-S17): the
  * person's, on a Whombat whose runtime runs the desk socket. Where it doesn't, they say there's no screen.
  */
 import type {

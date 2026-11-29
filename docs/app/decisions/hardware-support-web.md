@@ -3,7 +3,7 @@
 John, 2026-10-20: “I installed a whombat appliance and the mic is not working, also WiFi is not working by default. Is
 there a way to implement better hardware support, including WiFi? … we should support other devices as well.” The
 product decisions are Whombat's `docs/decisions/hardware-support.md` (HD-01…HD-11); this is stream W of
-`docs/implementation/hardware-support/assignment.md` there: the client's network and hardware models (shared with the
+`docs/archive/implementation/hardware-support/assignment.md` there: the client's network and hardware models (shared with the
 phone, stream M, `hardware-support-android.md`, AP-3250…) and the web's Settings → This Whombat → Overview → NETWORK
 with its Wi-Fi dialog and About → HARDWARE with Download report. Contracts 0.102.0 (CT-560…CT-576: `HostHardware`,
 `hardwareProblems`, `HostNetwork`, `NetworkChange`, `WifiScan`, `ssidValid`, the `host.hardware`, `host.network` and

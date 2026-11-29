@@ -1,6 +1,6 @@
 # Chat — the server's part (stream S, 2026-10-18)
 
-Stream S of `docs/implementation/chat-channel/assignment.md` under `chat-channel.md` (CHT-01…CHT-11): everything
+Stream S of `docs/archive/implementation/chat-channel/assignment.md` under `chat-channel.md` (CHT-01…CHT-11): everything
 server-side, in the assistant shell only (`WHOMBAT_SHELL=assistant`); the crew shell is unchanged. Contracts 0.93.0
 (CT-440…CT-448), migration 0116.
 

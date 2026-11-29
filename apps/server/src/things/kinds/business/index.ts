@@ -1,4 +1,4 @@
-/** The business services' kinds (service-dashboards.md SD-60…SD-65, GitHub Actions; brief `docs/implementation/service-dashboards/assignment.md`; T3 Code, t3code.md). */
+/** The business services' kinds (service-dashboards.md SD-60…SD-65, GitHub Actions; brief `docs/archive/implementation/service-dashboards/assignment.md`; T3 Code, t3code.md). */
 import type { KindModule } from '../registry';
 import { HUBSPOT_KIND, PIPEDRIVE_KIND } from './crm';
 import { FORGEJO_KIND, GITLAB_KIND } from './git';

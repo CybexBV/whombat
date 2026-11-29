@@ -1,5 +1,5 @@
 /**
- * A Find My timeline (docs/implementation/macos/findmy-timeline.md): the rows the box keeps, a day of segments built
+ * A Find My timeline (docs/archive/implementation/macos/findmy-timeline.md): the rows the box keeps, a day of segments built
  * from them, the day's bounds in a time zone, the map's pins, and what the apps and the assistant send and get.
  */
 import { describe, expect, it } from 'vitest';

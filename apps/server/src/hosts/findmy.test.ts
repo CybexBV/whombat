@@ -1,5 +1,5 @@
 /**
- * Find My on a Mac's page without Postgres (docs/implementation/macos/findmy.md §4): Find My's rows read as people,
+ * Find My on a Mac's page without Postgres (docs/archive/implementation/macos/findmy.md §4): Find My's rows read as people,
  * and the reads and exact pictures against a made-up Mac behind a stand-in hosts service, with the clock and the waits
  * injected (nothing sleeps).
  */

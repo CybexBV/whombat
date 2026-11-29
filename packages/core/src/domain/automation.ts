@@ -260,7 +260,7 @@ export type FindMyChange = z.infer<typeof FindMyChange>;
 
 /**
  * A person arriving at or leaving a place, as Find My on one of the person's Macs shows it
- * (docs/implementation/macos/findmy-connection.md): it fires on the signed `findmy.place_changed`, which the box records
+ * (docs/archive/implementation/macos/findmy-connection.md): it fires on the signed `findmy.place_changed`, which the box records
  * only while a live automation listens to that connection. `person` is Find My's stable id for the name
  * (`HostFindMyPerson.id`); `place` is Find My's own words (“Home”, “Lelystad”), compared without case or spaces.
  * `arrives`: the person is at the place now and wasn't; `leaves`: they were there and are at another place now. Someone

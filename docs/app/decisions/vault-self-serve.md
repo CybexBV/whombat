@@ -1,7 +1,7 @@
 # The assistant runs the Vault for its person (app)
 
 Whombat `docs/decisions/vault-self-serve.md` (VS-01…VS-14) and its assignment
-`docs/implementation/vault-self-serve/assignment.md`; contracts 0.112.0 (CT-780…). Web and shared client AP-4000…AP-4029,
+`docs/archive/implementation/vault-self-serve/assignment.md`; contracts 0.112.0 (CT-780…). Web and shared client AP-4000…AP-4029,
 phone AP-4030…AP-4059.
 
 ## Web and shared client (AP-4000…)

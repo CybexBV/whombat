@@ -4,7 +4,7 @@ Whombat `docs/decisions/assistant-name.md` AN-01…AN-09 (John, 2026-10-17: “I
 would be nice to have a name assigned automatically, for example Dusty which should be editable”) on whombat-app's web,
 the shared client and the one-Whombat mock. Contracts 0.82.0 (CT-357…CT-360: `ASSISTANT_NAMES`, `pickAssistantName`,
 `agentFace`, `ASSISTANT_FACES`, `agents.update` with `look`, feature `agents.look`). Build brief: Whombat
-`docs/implementation/assistant-name/assignment.md` §4. Amends one-whombat-shell.md AP-1256 (“Ask Whombat”) and AP-1260
+`docs/archive/implementation/assistant-name/assignment.md` §4. Amends one-whombat-shell.md AP-1256 (“Ask Whombat”) and AP-1260
 (Whombat's mark as its face). The phone's side is `assistant-name-mobile.md`.
 
 | # | Decision | Why |

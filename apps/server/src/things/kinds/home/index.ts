@@ -1,5 +1,5 @@
 /**
- * The home services' kinds (service-dashboards.md SD-30…SD-34; brief `docs/implementation/service-dashboards/
+ * The home services' kinds (service-dashboards.md SD-30…SD-34; brief `docs/archive/implementation/service-dashboards/
  * assignment.md`): Home Assistant's Controls on top of its first kind, ESPHome, UniFi Protect, UniFi Access, Pi-hole and
  * AdGuard Home.
  */

@@ -1,5 +1,5 @@
 /**
- * A Find My timeline in words and numbers both apps share (docs/implementation/macos/findmy-timeline.md §1): the day's
+ * A Find My timeline in words and numbers both apps share (docs/archive/implementation/macos/findmy-timeline.md §1): the day's
  * name and its bar, each strip's parts and its axis, a colour per place that stays while the tab is open (Home first),
  * one person's day as a list with its rail, the map's numbered markers and the lines between them, the week's totals,
  * and the words of the card before it's on and of its settings. The box answers each day already cut into segments

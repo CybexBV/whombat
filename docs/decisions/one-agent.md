@@ -6,8 +6,8 @@ appliance”. Whombat is not released and nobody uses it, so nothing is kept for
 John approved wiping his DEV data (HE-29). This is step 0 of the Hermes rebuild (hermes-engine.md): it removes what
 exists only because there could be more than one agent, before the engine changes.
 
-Inventory of what is removed, by repository and file: `docs/implementation/one-agent/inventory.md`. Work plan:
-`docs/implementation/one-agent/assignment.md`.
+Inventory of what is removed, by repository and file: `docs/archive/implementation/one-agent/inventory.md`. Work plan:
+`docs/archive/implementation/one-agent/assignment.md`.
 
 Supersedes: agent-handoffs.md (AH-01, AH-02), delegation.md, agent-responsibilities.md, agent-roles.md,
 role-consolidation.md, five-agents.md, crew.md, essentials-agents.md, agent-keys-handles.md, ask-agent.md, reply-to.md,

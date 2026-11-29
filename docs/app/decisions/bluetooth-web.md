@@ -2,7 +2,7 @@
 
 John, 2026-10-20: “Implement your original idea so we can pair keyboards, mice, speakers, etc”. The product decisions
 are Whombat's `docs/decisions/bluetooth.md` (BT-01…BT-11; BT-11 are the words); this is stream W of
-`docs/implementation/bluetooth/assignment.md` there: the client's Bluetooth model (shared with the phone, stream M,
+`docs/archive/implementation/bluetooth/assignment.md` there: the client's Bluetooth model (shared with the phone, stream M,
 `bluetooth-android.md`, AP-3750…) and the web's Settings → This Whombat → Overview → BLUETOOTH with its Add a device
 dialog. Contracts 0.109.0 (CT-670…CT-699: `BluetoothState`, `BluetoothScan`, `BluetoothPairing`, the `host.bluetooth*`
 session ops, feature `host.bluetooth`). No mockup: Settings' own rows and dialogs, as NETWORK and its Wi-Fi dialog

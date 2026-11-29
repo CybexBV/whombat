@@ -2,7 +2,7 @@
 
 John, 2026-10-17: Whombat becomes one Whombat you talk to, connected to your servers, home and services (Whombat
 `docs/decisions/one-whombat.md`, ONE-01…ONE-22). This is the phone's half, stream MA of the build
-(`docs/implementation/one-whombat/assignment.md` §7.3 in Whombat): in assistant mode the app's tabs are **Home, Things,
+(`docs/archive/implementation/one-whombat/assignment.md` §7.3 in Whombat): in assistant mode the app's tabs are **Home, Things,
 Chats, Watch** (mock 4, `docs/design-handoff/one-whombat/phones.png` and `index.html` §4), with the approval sheet, a
 server's page, task chats, Watch and the device skill card. Contracts 0.80.0 (CT-336…CT-343); no contract change. The
 web's half is `one-whombat-shell.md` (WS) and `one-whombat-things.md` (WT); the pure models shared with them are copied

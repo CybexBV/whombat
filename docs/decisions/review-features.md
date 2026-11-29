@@ -1,6 +1,6 @@
 # The improvement review's features, server side (RF-01…RF-15)
 
-Stream RF of the 2026-10-07 improvement-review build (`docs/implementation/improvement-review/assignment.md` §4.5): the
+Stream RF of the 2026-10-07 improvement-review build (`docs/archive/implementation/improvement-review/assignment.md` §4.5): the
 runtime half of new features 4 (Stop an agent's turn) and 5 (deploy record and environments board), and the server
 pieces of the review's UI items the web and Android streams build on — thread pages, thumbnails, read state across
 devices, the needs-you count, a canvas as Markdown and search answers reused. Contracts 0.55.0 (CT-295…CT-308,

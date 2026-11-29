@@ -2,7 +2,7 @@
 
 John, 2026-10-18: “We need an easy way to install a whombat agent to a server, for example by logging in once via ssh or a
 very simple command (one liner).” Whombat decides what that means in `docs/decisions/server-signin.md` (SI-01…SI-13); this
-is the phone's part, stream M of `docs/implementation/server-signin/assignment.md` (§2.5): SI-12 gives the phone **Add a
+is the phone's part, stream M of `docs/archive/implementation/server-signin/assignment.md` (§2.5): SI-12 gives the phone **Add a
 server** (reversing AP-1367 for it), with SI-01's two ways in, SI-06's level, SI-09's key and SI-10's card. Contracts 0.85.0
 (CT-373…); the rules and words shared with the web are `@whombat/client/hosts` `install.ts` (`server-signin-web.md`
 AP-1677…). The screen is `apps/mobile/src/screens/AddServerScreen.tsx`, the phone's own parts `data/addServer.ts`, the

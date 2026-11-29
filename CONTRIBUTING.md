@@ -78,7 +78,8 @@ A change in `appliance/` or `hosts/` also runs that folder's own tests (`applian
   is.
 - **How this project is built:** most changes are written by AI coding agents and directed and checked by the
   maintainers, with tests and reviews. `AGENTS.md` is the agents' guide (`CLAUDE.md` is the same file) and also the
-  shortest summary of the house rules. The notes in `docs/implementation/` are briefs written for those agents.
+  shortest summary of the house rules. `docs/START-HERE.md` says what to read for the part you change. The old build
+  briefs written for those agents are history in `docs/archive/implementation/`: don't follow them.
 - **Names you can't follow:** `whombat-ops`, `fast-test`, `ci-platform`, `agent-resource`, `beast-resource`,
   `candidate` and `promote` are the maintainers' private tools, and “The Titan” and “The Falcon” stand for their own
   machines. You don't need any of them: `pnpm check` and public CI cover a contribution. `.fast-test.json` and

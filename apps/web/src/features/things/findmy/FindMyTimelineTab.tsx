@@ -1,5 +1,5 @@
 /**
- * The Find My connection's Timeline tab (docs/implementation/macos/findmy-timeline.md §1, its mockup
+ * The Find My connection's Timeline tab (docs/archive/implementation/macos/findmy-timeline.md §1, its mockup
  * `findmy-timeline-mockup.html`): before it's on, one card to tick whose days to keep; when it's on, a bar to step
  * through the last 30 days or see the last seven, everyone's day as strips with the places' colours, one person's day on
  * a map the Mac draws with the stops numbered and as a list, a week of strips with its totals, and the timeline's

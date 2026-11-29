@@ -1045,7 +1045,7 @@ before 4.4 answers `unknown_op`, which a client reads as “no Link or channel h
 ## Session minor 4 of major 5: Find My as a connection
 
 `SESSION_PROTOCOL` is `{major: 5, minor: 4}` (`FIND_MY_MINOR`). No contracts release: control and the relay don't
-speak these, and everything here is TypeScript only (docs/implementation/macos/findmy-connection.md).
+speak these, and everything here is TypeScript only (docs/archive/implementation/macos/findmy-connection.md).
 
 - **Automations started by Find My**: the trigger `{kind: 'findmy', connectionId, person, name?, change: 'arrives' |
   'leaves', place}` (`person` is Find My's stable id for the name, `place` Find My's own words, compared without case
@@ -1065,7 +1065,7 @@ speak these, and everything here is TypeScript only (docs/implementation/macos/f
 ## Session minor 5 of major 5: a Find My timeline
 
 `SESSION_PROTOCOL` is `{major: 5, minor: 5}` (`FIND_MY_TIMELINE_MINOR`). No contracts release: control and the relay
-don't speak these, and everything here is TypeScript only (docs/implementation/macos/findmy-timeline.md).
+don't speak these, and everything here is TypeScript only (docs/archive/implementation/macos/findmy-timeline.md).
 
 - **`connections.findMyTimeline`** (GET `…/connections/:connectionId/find-my/timeline?date&tz&days`): one day, or up to
   seven ending on `date`, in the viewer's IANA time zone (`FindMyTimelineQuery`); each kept person's segments per day

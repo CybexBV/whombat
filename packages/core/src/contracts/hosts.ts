@@ -500,7 +500,7 @@ export const hostsEndpoints = {
     query: HostScreenLookQuery,
     response: HostScreenResult,
   }),
-  // Find My on a Mac's page (docs/implementation/macos/findmy.md): what Whombat read last, kept in the box's memory only.
+  // Find My on a Mac's page (docs/archive/implementation/macos/findmy.md): what Whombat read last, kept in the box's memory only.
   findMy: endpoint({
     id: 'hosts.findMy',
     method: 'GET',

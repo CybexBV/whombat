@@ -3,7 +3,7 @@
 John, 2026-10-21: “We need to have some kind of debug mode that I can enable so you do have access to it … How can we
 implement this in a way that customers can allow this also when they are in need of remote assistance, but still keep
 it safe?” After the proposal: “We need a "Forever" option for dev environments (so only works on
-https://dev.whombat.com). For the rest: Yes implement this fully”. Build brief: `docs/implementation/remote-help/assignment.md`.
+https://dev.whombat.com). For the rest: Yes implement this fully”. Build brief: `docs/archive/implementation/remote-help/assignment.md`.
 Server details: RH-S*, web/Android: app `docs/decisions/remote-help.md` (AP-4440…), control CL-121…, appliance NX-411…,
 MG-118…, CG-290…, contracts CT-930…
 

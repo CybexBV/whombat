@@ -46,9 +46,9 @@ repeated work while keeping the existing product, wire contracts, permissions an
 | OPT-35 | **Tests wait on what they test, not on fixed intervals.** The install/repoint and Bluetooth polls are settable for tests (20 ms in the web setup); the key-store race starts once every worker says it is ready; the commands sandbox test's background job no longer holds the command's output open; the sandbox probe's network wait is injectable (500 ms in tests); sandbox tests stop their slices and probe scopes after every describe. Flakes fixed: the fake package and unRAID tasks are held until checked, the admin toast's timer is cleared on unmount, the Home Assistant test reads at midday. The box build's precompression gets 16 libuv threads (`UV_THREADPOOL_SIZE`), its output byte-identical. | One case waited out 30 s, others 2 s polls and 1.5 s sleeps; leaked test units piled up in the user manager (hundreds of slices, two scopes running for days); precompression ran four files at a time. |
 
 Reproduction, raw paired samples, validation and deferred findings for OPT-15…OPT-18 are in
-[`docs/implementation/repository-optimization/report.md`](../implementation/repository-optimization/report.md).
+[`docs/archive/implementation/repository-optimization/report.md`](../archive/implementation/repository-optimization/report.md).
 Those for OPT-19 onwards are in
-[`docs/implementation/repository-optimization-2/report.md`](../implementation/repository-optimization-2/report.md).
+[`docs/archive/implementation/repository-optimization-2/report.md`](../archive/implementation/repository-optimization-2/report.md).
 
 ## Measurements
 

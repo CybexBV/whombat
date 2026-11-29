@@ -6,7 +6,7 @@ the agent over SSH after one sign-in, every command pre-approved with its contro
 in chat, the command stays as the fallback), then “Yes”. Before this, **Add a server** (ONE-15) showed a `curl … | sudo
 sh` command: you needed a terminal on the server, pressed “Add it” afterwards, and went back over SSH for `whombat-agent
 allow …` to give Whombat any control (The Titan and BlackBox both needed that second trip). The build brief is
-`docs/implementation/server-signin/assignment.md`.
+`docs/archive/implementation/server-signin/assignment.md`.
 
 | # | Decision | Why |
 |---|---|---|

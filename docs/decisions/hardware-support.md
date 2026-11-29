@@ -24,7 +24,7 @@ What was there (appliance main 3718f56, nixpkgs nixos-26.05 c508844):
 Numbering: HD-01… here; server HD-S01… (`hardware-support-server.md`); contracts CT-560… (0.102.0); app AP-3200…AP-3249
 web (`hardware-support-web.md`), AP-3250…AP-3299 Android (`hardware-support-android.md`); appliance NX-240…NX-254 and
 MG-100…MG-109 (network), NX-255…NX-269 and MG-110…MG-119 (sound and hardware), CG-100…CG-129 (console and installer).
-Build brief: `docs/implementation/hardware-support/assignment.md`.
+Build brief: `docs/archive/implementation/hardware-support/assignment.md`.
 
 ## Decided
 

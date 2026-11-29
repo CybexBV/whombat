@@ -1,5 +1,5 @@
 /**
- * Overview's sections as jump links (docs/decisions/overview-one-page.md): **Servers**, **Connections** (the `services`
+ * Overview's sections as jump links (docs/decisions/archive/overview-one-page.md): **Servers**, **Connections** (the `services`
  * key: everything connected that isn't a server) and **Pinned**, each with how many it holds and a dot in the worst tone
  * when something in it isn't fine. Pinned only when something is. `overviewSections` (`overview.ts`) builds the page's
  * sections from these; an old `?tab=` address names one of these keys and scrolls to its section. Also Overview's

@@ -1,6 +1,6 @@
 # Full Incus and unRAID support — Whombat's server (stream SV, 2026-10-17)
 
-Stream SV of `docs/implementation/incus-unraid/assignment.md` under `docs/decisions/incus-unraid.md` (IU-01…IU-13),
+Stream SV of `docs/archive/implementation/incus-unraid/assignment.md` under `docs/decisions/incus-unraid.md` (IU-01…IU-13),
 contracts 0.83.0 (CT-363…CT-368) and, for QEMU/KVM through libvirt, 0.84.0 (CT-369…CT-372). Code: `apps/server/src/hosts/`; how that directory works is `one-whombat-servers.md`
 (ONE-DH01…) and `proxmox-server.md` (PX-S01…PX-S13), whose rules hold here too.
 

@@ -1,6 +1,6 @@
 # Full Proxmox support — host and fleet pages (stream WC, 2026-10-17)
 
-Stream WC of the Proxmox build (Whombat `docs/implementation/proxmox/assignment.md`; product decisions PX-01…PX-11 in
+Stream WC of the Proxmox build (Whombat `docs/archive/implementation/proxmox/assignment.md`; product decisions PX-01…PX-11 in
 Whombat `docs/decisions/proxmox.md`). A server's Guests, Storage, Summary and System tabs and the fleet-wide guests
 list, ported from Rackoon's React UI (`hosts/web/src/features/{manage,server,guests}`), restyled to Whombat's
 tokens, English only. Contracts 0.80.3 (nothing here needs 0.81.0).

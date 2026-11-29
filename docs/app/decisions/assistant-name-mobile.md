@@ -2,7 +2,7 @@
 
 John, 2026-10-17: instead of “Whombat”, the assistant gets a person's name automatically (Dusty first), which its owner
 can change, and the old crew (Dusty, Pippa, Banjo…) goes out of sight (Whombat `docs/decisions/assistant-name.md`,
-AN-01…AN-09). This is the phone's part, stream M of `docs/implementation/assistant-name/assignment.md` §5 in Whombat;
+AN-01…AN-09). This is the phone's part, stream M of `docs/archive/implementation/assistant-name/assignment.md` §5 in Whombat;
 the web's is `assistant-name-web.md` (AP-1503…AP-1532). Contracts 0.82.0 (CT-357…CT-360); no contract change. Already on
 `an` and used here: `@whombat/client`'s `agentAvatarRole` drawing the face (`agentFace`) and `suggestAssistantName`; and,
 since the web stream merged (`an` 833ae560, merged into `an-mobile`), `myAssistantOf`, `assistantWords`,

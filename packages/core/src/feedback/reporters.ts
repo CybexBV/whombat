@@ -1,6 +1,6 @@
 /**
  * `@whombat/core/feedback/reporters` — reporter sign-in of Whombat Feedback (Whombat
- * `docs/implementation/feedback-reporters/assignment.md` §1, FR-*, CT-162, CT-163): a visitor signs in on a site with
+ * `docs/archive/implementation/feedback-reporters/assignment.md` §1, FR-*, CT-162, CT-163): a visitor signs in on a site with
  * their email address and a 6-digit code, their reports are marked verified, and “Your reports” shows how each is
  * going. The runtime (self-hosted), control (managed) and the widget frame use the same helpers.
  *

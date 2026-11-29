@@ -1,5 +1,5 @@
 /**
- * Arranging the Overview (docs/decisions/overview-arranged.md): one layout for the whole Whombat, kept on its burrow
+ * Arranging the Overview (docs/decisions/archive/overview-arranged.md): one layout for the whole Whombat, kept on its burrow
  * row and sent with `home.overview`; what its tiles and figures show, read the way the desk's screens read their
  * widgets (`WidgetResolver`, the things' and accounts' figures and panels); and what a tile can show, the screens'
  * *Add a widget* for things and accounts.

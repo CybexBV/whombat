@@ -593,7 +593,7 @@ prompt-computer.test.ts` (with the snapshot of a whole computer-turn prompt), `p
   copy and the agent instructions defaults: the lines added on 2026-10-01 that stop an agent at the first gap are
   VT-G01's `VAULT_ACCESS_RULES` (“… never try ssh, scp or rsync yourself.”, “When you need access you don’t have, don’t
   look for another way: … and stop.”), written into John's own agent-guidance assignment that day
-  (`docs/implementation/agent-guidance/assignment.md`, commit c2edebc2) — the line meant. Also from that day: RC-07's
+  (`docs/archive/implementation/agent-guidance/assignment.md`, commit c2edebc2) — the line meant. Also from that day: RC-07's
   “Never push …/don’t ask for “Browse the web”” (4915720b) and MDS-06's merge rule (338a0656). All are rewritten for
   computer turns in AC-DP08 and kept where they are still true (the sandbox can't reach SSH). Nothing was added on
   2026-10-02 besides the agent-computer streams' own copy, and no default agent instructions on the server carry such a

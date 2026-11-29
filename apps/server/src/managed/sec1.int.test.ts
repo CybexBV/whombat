@@ -1,6 +1,6 @@
 /**
  * Regression tests for the independent security review part 1 (the appliance
- * `docs/implementation/reviews/security-part1-trust.md`, fixes per MA-19; docs/decisions/managed-runtime.md MR-22…).
+ * `appliance/docs/implementation/reviews/security-part1-trust.md`, fixes per MA-19; docs/decisions/managed-runtime.md MR-22…).
  * They are the review's PoCs inverted: each asserts the fixed behaviour.
  */
 import { randomBytes } from 'node:crypto';

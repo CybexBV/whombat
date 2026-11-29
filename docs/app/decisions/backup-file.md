@@ -63,7 +63,7 @@ upload, wrong and right password, preview, restore, done).
 
 John, 2026-10-21: a backup file restored on the DEV box brought no servers back, and the box's new address left every
 agent dialling the old one (Whombat `docs/decisions/backup-file.md` BF-13…BF-23, build brief
-`docs/implementation/backup-servers/assignment.md` §3 “U”). Contracts 0.117.0 (CT-900…CT-929): the `servers` category
+`docs/archive/implementation/backup-servers/assignment.md` §3 “U”). Contracts 0.117.0 (CT-900…CT-929): the `servers` category
 with `offered`, the restore's servers part (preview, `servers.pointHere`, summary), `hosts.addressChange`,
 `hosts.repoint`, `hosts.getRepoint`, the `hosts.repoint` frame and feature. This is the app's side, web and Android. The
 reference mocks don't draw these screens: they follow the Backup file panels and Add a server's job, word for word from

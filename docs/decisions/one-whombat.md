@@ -8,7 +8,7 @@ keep Whombat only.” The visual reference is `whombat-app/docs/design-handoff/o
 Home, a server with Whombat beside it, the heat pump skill, the phone); John: “This sounds exactly how I would like it.”
 “Implement this fully.” Ship target is DEV (dev.whombat.com, the dev stack and John's DEV box); production untouched.
 
-Stream decisions are in the stream files listed in `docs/implementation/one-whombat/assignment.md`.
+Stream decisions are in the stream files listed in `docs/archive/implementation/one-whombat/assignment.md`.
 
 ## Product
 

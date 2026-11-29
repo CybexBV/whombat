@@ -4,7 +4,7 @@ John asked on 2026-09-30 (proposal reviewed, then “Implement this fully”) fo
 widget sends the visitor's last 10 page views on the site with a report (“Steps to reproduce” leaves the form), and a
 visitor may sign in with their email address and a 6-digit emailed code to follow the reports they sent on that site
 (“Email verified”, “Your reports”). Reporting without signing in stays. Spec:
-[`docs/implementation/feedback-reporters/assignment.md`](../implementation/feedback-reporters/assignment.md);
+[`docs/archive/implementation/feedback-reporters/assignment.md`](../archive/implementation/feedback-reporters/assignment.md);
 contracts 0.25.0 (CT-160 … CT-165). This file is the runtime's side (stream R); control's is control CL-98…, the
 widget's whombat-app AP-427…, the manager's appliance MG-58….
 

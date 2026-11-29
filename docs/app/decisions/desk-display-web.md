@@ -2,7 +2,7 @@
 
 John, 2026-10-20: “it would be awesome if we can actually do something with the screen when we have this on our
 desk … I love it, yes implement this fully as you designed it.” The product decisions are Whombat's
-`docs/decisions/desk-display.md` (DK-01…DK-15); this is stream W of `docs/implementation/desk-display/assignment.md`
+`docs/decisions/desk-display.md` (DK-01…DK-15); this is stream W of `docs/archive/implementation/desk-display/assignment.md`
 there: the client's desk model (shared with the phone, stream M, `desk-display-android.md`) and the web's Settings →
 This Whombat → SCREEN, the unlock request and the power line. Contracts 0.100.0 (CT-517…CT-534: `DeskScreen`,
 `DeskSettings`, `DESK_WORDS`, `hostPowerText`, the `desk.*` session ops with `DESK_ERROR_CODES`, `HostNow.power`,
@@ -40,7 +40,7 @@ screen `@whombat/client/desk/fake`; the web's parts are `apps/web/src/features/d
 
 John, 2026-10-20: “the default should be that the monitor works immediately … We should be able to disable the
 monitor in the settings” — “Yes, implement this fully.” Whombat's `docs/decisions/desk-display.md` DK-16…DK-25 and
-stream W of its `docs/implementation/desk-display/auto-pair.md`: the screen pairs itself with the owner who claimed the
+stream W of its `docs/archive/implementation/desk-display/auto-pair.md`: the screen pairs itself with the owner who claimed the
 box, without a PIN, and Settings gets one switch. Contracts 0.101.0 (CT-538…: `DeskDisplay`, `DeskScreen.display`,
 `on`, `onChosen`, `paired.hasPin`, `paired.self`, `desk.setScreen`, `no_screen`, `no_pin`, the new `DESK_WORDS`). Not
 in the mocks (the new mockup draws the screen itself): Settings' own rows, as the section already had them.
@@ -63,7 +63,7 @@ in the mocks (the new mockup draws the screen itself): Settings' own rows, as th
 
 John, 2026-10-20: “Allow a four-digit PIN at the appliance monitor. Also, can we detect if the user is present? … Use
 the camera for this.” — “Implement this fully”. Whombat's `docs/decisions/desk-display.md` DK-26…DK-35 and stream W of
-its `docs/implementation/desk-display/presence.md`. Contracts 0.103.0 (CT-590…: `DESK_PIN_MIN`/`MAX`, `DESK_PIN_RE` of
+its `docs/archive/implementation/desk-display/presence.md`. Contracts 0.103.0 (CT-590…: `DESK_PIN_MIN`/`MAX`, `DESK_PIN_RE` of
 4–6 digits, `deskPinTooEasy`, `DeskSettings.presence`, `DeskScreen.presenceAvailable`, `easy_pin`, the new
 `DESK_WORDS`). No mockup: Settings' own rows, as the section already had them.
 
@@ -100,7 +100,7 @@ export stream, `no_voice`, the `DESK_WORDS`). No mockup: Settings' own rows, as 
 
 John, 2026-10-20: “When the desk appliance is idle it should only show a big clock … it should use the camera to detect
 presence.” — “Build it. … I also want the option to keep the device unlocked after a single unlock.” Whombat's
-`docs/decisions/desk-display.md` DK-70…DK-77 and stream A of its `docs/implementation/desk-display/idle-clock.md`.
+`docs/decisions/desk-display.md` DK-70…DK-77 and stream A of its `docs/archive/implementation/desk-display/idle-clock.md`.
 Contracts 0.107.0 (CT-640…: `DeskSettings.stayUnlocked` and `cameraWake`, `DESK_LOCK_AGAIN`, `deskLockAgainOf`,
 `deskLockAgainPatch`, `DeskScreen.lockAgain` and `cameraWakeAvailable`, the new `DESK_WORDS`). The clock itself is the
 console's (no app part). No mockup: Settings' own rows, as the section already has them.
@@ -119,7 +119,7 @@ console's (no app part). No mockup: Settings' own rows, as the section already h
 
 John, 2026-10-27: the calm glance, “a Settings tab of its own” to decide what's important, and “use the Whombat's name
 on the left of the topbar”. Whombat's `docs/decisions/desk-display.md` DK-101…DK-125 and stream W of its
-`docs/implementation/desk-display/calm-glance.md`. Contracts 3.2 (`DeskSettings.show`, `DeskScreen.showOptions` and
+`docs/archive/implementation/desk-display/calm-glance.md`. Contracts 3.2 (`DeskSettings.show`, `DeskScreen.showOptions` and
 `whombatName`, `desk.preview`, `desk.tryOnScreen`, `desk.setName`, `DESK_WORDS.settings.tab`…). Mockup: the appliance's
 `desk-calm-glance/settings.html` (1240 and 728 px); the web's own tokens, fonts and components over its approximations.
 The parts are `apps/web/src/features/desk/` — `ScreenTab.tsx`, `ShowsPart.tsx`, `DeskPreviewScreen.tsx`, `DeskRows.tsx`
@@ -146,7 +146,7 @@ The parts are `apps/web/src/features/desk/` — `ScreenTab.tsx`, `ShowsPart.tsx`
 
 John, 2026-10-27: a screen made of widgets the person arranges in the web UI, on the box's own display, monitors and
 tablets — “Implement this fully, use your best judgement for the decisions.” Whombat's `docs/decisions/desk-display.md`
-DK-126…DK-149 and stream W of its `docs/implementation/desk-display/widgets.md`; contracts 3.6 (`desk-screens.ts`,
+DK-126…DK-149 and stream W of its `docs/archive/implementation/desk-display/widgets.md`; contracts 3.6 (`desk-screens.ts`,
 `desk.screens`, `desk.screen.*`, `desk.widgets`, `enroll.display.*`, `screen.*`). Mockups: `desk-widgets/` (`editor.html`,
 `f-screens`, `f-add`, `f-tablet`); the web's tokens, fonts and components over their approximations. The parts are
 `packages/client/src/desk/` (`api.ts`, `react.ts`, `editor.ts`, `screens.ts`, `fakeScreens.ts`) and

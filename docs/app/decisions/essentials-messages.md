@@ -1,6 +1,6 @@
 # Essentials, web messages (2026-09-30): decisions (AP-440…AP-459)
 
-Stream W1 of the essentials build (Whombat `docs/implementation/essentials/assignment.md`): item 8 (edit and delete),
+Stream W1 of the essentials build (Whombat `docs/archive/implementation/essentials/assignment.md`): item 8 (edit and delete),
 item 14's emoji picker, pinned messages, link previews, search filters and “New canvas”, and item 11's “Reply in thread”
 on every message, in the web app and `@whombat/client`. Contracts 0.26.0 (CT-166…CT-184) are settled; the runtime side
 is R2's. W2 (direct conversations, channels, the bell, presence), W3 (settings) and M (mobile) work beside this.

@@ -1,6 +1,6 @@
 # Full Proxmox support — Whombat's server (stream SV, 2026-10-17)
 
-Stream SV of `docs/implementation/proxmox/assignment.md` under `docs/decisions/proxmox.md` (PX-01…PX-11), contracts
+Stream SV of `docs/archive/implementation/proxmox/assignment.md` under `docs/decisions/proxmox.md` (PX-01…PX-11), contracts
 0.81.0 (CT-353…CT-356) and the hosts service `f7c3052` (HS-23…HS-32). Code: `apps/server/src/hosts/`; how that directory
 works is `one-whombat-servers.md` (ONE-DH01…ONE-DH23).
 

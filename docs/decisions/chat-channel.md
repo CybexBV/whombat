@@ -40,6 +40,6 @@ crew shell is unchanged. Versions: contracts **0.93.0** (CT-440…469), whombat-
 
 ## Delivery
 
-Streams in `docs/implementation/chat-channel/assignment.md`: C contracts 0.93.0 (and vendoring), S server, W web +
+Streams in `docs/archive/implementation/chat-channel/assignment.md`: C contracts 0.93.0 (and vendoring), S server, W web +
 `packages/client`, M Android, then candidate 0.102.0 to the dev stack and John's box (runtime-only, `--reuse-host`).
 DEV fast (IN-132): one quick check per repo, `test:server` once, no validate, VM gates or CI waits.

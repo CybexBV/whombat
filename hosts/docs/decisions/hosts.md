@@ -2,7 +2,7 @@
 
 Rackoon's hub becomes Whombat's headless hosts service (ONE-11…ONE-15 in
 Whombat's `docs/decisions/one-whombat.md`; the assignment is Whombat's
-`docs/implementation/one-whombat/assignment.md` §4). The contract Whombat
+`docs/archive/implementation/one-whombat/assignment.md` §4). The contract Whombat
 uses is `docs/WHOMBAT.md`. Decisions taken in this stream:
 
 | # | Decision | Why |
@@ -33,7 +33,7 @@ uses is `docs/WHOMBAT.md`. Decisions taken in this stream:
 ## Full Proxmox support (stream H, 2026-10-17)
 
 Whombat's `docs/decisions/proxmox.md` (PX-01…PX-11) and
-`docs/implementation/proxmox/assignment.md` §2.1 and §2.3.
+`docs/archive/implementation/proxmox/assignment.md` §2.1 and §2.3.
 
 | # | Decision | Why |
 |---|---|---|
@@ -51,7 +51,7 @@ Whombat's `docs/decisions/proxmox.md` (PX-01…PX-11) and
 ## Full Incus and the self guest (stream HI, 2026-10-17)
 
 Whombat's `docs/decisions/incus-unraid.md` (IU-01…IU-12) and
-`docs/implementation/incus-unraid/assignment.md` §2.1, §2.2, §2.4, §3 HI.
+`docs/archive/implementation/incus-unraid/assignment.md` §2.1, §2.2, §2.4, §3 HI.
 
 | # | Decision | Why |
 |---|---|---|
@@ -79,7 +79,7 @@ Whombat's `docs/decisions/incus-unraid.md` (IU-01…IU-12) and
 ## Full unRAID support (stream HU, 2026-10-17)
 
 Whombat's `docs/decisions/incus-unraid.md` (IU-01…IU-12) and
-`docs/implementation/incus-unraid/assignment.md` §2.3, §2.4 and §3 HU.
+`docs/archive/implementation/incus-unraid/assignment.md` §2.3, §2.4 and §3 HU.
 
 | # | Decision | Why |
 |---|---|---|
@@ -102,7 +102,7 @@ Whombat's `docs/decisions/incus-unraid.md` (IU-01…IU-12) and
 ## Full QEMU through libvirt (stream HQ, 2026-10-17)
 
 Whombat's `docs/decisions/incus-unraid.md` IU-13 (with IU-02, IU-06,
-IU-07, IU-10, IU-11) and `docs/implementation/incus-unraid/assignment.md`
+IU-07, IU-10, IU-11) and `docs/archive/implementation/incus-unraid/assignment.md`
 §2.6 and §3 HQ; contracts 0.84.0 (CT-369…CT-372).
 
 | # | Decision | Why |
@@ -131,7 +131,7 @@ IU-07, IU-10, IU-11) and `docs/implementation/incus-unraid/assignment.md`
 ## Add a server by signing in once (stream H, 2026-10-18)
 
 Whombat's `docs/decisions/server-signin.md` (SI-01…SI-13) and
-`docs/implementation/server-signin/assignment.md` §2.1, §2.2 and §3 H.
+`docs/archive/implementation/server-signin/assignment.md` §2.1, §2.2 and §3 H.
 
 | # | Decision | Why |
 |---|---|---|
@@ -176,7 +176,7 @@ cgroup (`constraint=CONSTRAINT_MEMCG`, `oom_memcg=/user.slice/…/wbtest159958.s
 ## Operating-system updates (stream H, 2026-10-19)
 
 Whombat's `docs/decisions/server-updates.md` (SWU-01…SWU-15) and its build
-brief `docs/implementation/server-updates/assignment.md` §2: check for and
+brief `docs/archive/implementation/server-updates/assignment.md` §2: check for and
 install a server's waiting package updates as a manage task. Details:
 `docs/MANAGE.md` 2.9, `docs/REST-API.md` "Manage", Operating-system updates.
 
@@ -204,7 +204,7 @@ install a server's waiting package updates as a manage task. Details:
 ## Server agents keep themselves up to date (stream H, 2026-10-20)
 
 Whombat's `docs/decisions/agent-updates.md` (AU-01…AU-10) and its build
-brief `docs/implementation/agent-updates/assignment.md` §2 "Agent and hub".
+brief `docs/archive/implementation/agent-updates/assignment.md` §2 "Agent and hub".
 Details: `docs/REST-API.md` "Agent updates", `docs/WHOMBAT.md` §3.
 
 | # | Decision | Why |
@@ -230,7 +230,7 @@ Details: `docs/REST-API.md` "Agent updates", `docs/WHOMBAT.md` §3.
 ## Servers in backups, agents that follow their Whombat (stream H, 2026-10-21)
 
 Whombat's `docs/decisions/backup-file.md` (BF-13…BF-23) and its build brief
-`docs/implementation/backup-servers/assignment.md` §2.1, §2.2. Details:
+`docs/archive/implementation/backup-servers/assignment.md` §2.1, §2.2. Details:
 `docs/REST-API.md` "Hub", `docs/WHOMBAT.md` "Status" and "Audit, backup",
 `docs/AGENT-PROTOCOL.md` "The hub's addresses and finding the hub".
 
@@ -252,7 +252,7 @@ Whombat's `docs/decisions/backup-file.md` (BF-13…BF-23) and its build brief
 ## Quiet notices: attention, watch settings, stable ids (stream H, 2026-10-22)
 
 Whombat's quiet notices (Whombat `docs/decisions/quiet-notices.md`, QN-23;
-the brief is Whombat's `docs/implementation/quiet-notices/assignment.md`
+the brief is Whombat's `docs/archive/implementation/quiet-notices/assignment.md`
 “Hosts (H) and servers (S4)”): Ignore on a server alert is the hub's
 acknowledge until it resolves, Remind me tomorrow its acknowledge until
 09:00, Stop watching a rule switched off here for one server or one of its
@@ -277,7 +277,7 @@ disks, guests, sensors … Hints are quieted in Whombat.
 ## Backup places (stream H, 2026-11-03)
 
 Whombat's `docs/decisions/backup-places.md` (BPL-01…BPL-12) and
-`docs/implementation/backup-places/assignment.md` §2.1. Details:
+`docs/archive/implementation/backup-places/assignment.md` §2.1. Details:
 `docs/MANAGE.md` 2.10, `docs/REST-API.md` "Backup places".
 
 | # | Decision | Why |
@@ -363,7 +363,7 @@ the NAS (its interface I3), and the servers' archive is a plain tar so restic ca
 ## Macs as servers: the agent (stream HA, 2026-11-17)
 
 Whombat's `docs/decisions/macos-servers.md` (MAC-01…MAC-11) and its assignment
-(`docs/implementation/macos/assignment.md` §1–§3). Details: `docs/AGENT-PROTOCOL.md`
+(`docs/archive/implementation/macos/assignment.md` §1–§3). Details: `docs/AGENT-PROTOCOL.md`
 “Additions (2026-11-17): Macs”, `docs/REST-API.md`, `docs/WHOMBAT.md` §6, `docs/ASSIST.md` §3.1.
 
 | # | Decision | Why |
@@ -388,7 +388,7 @@ Whombat's `docs/decisions/macos-servers.md` (MAC-01…MAC-11) and its assignment
 | HS-280 | **Tests**: the parsers on a Mac Studio's real outputs (`sw_vers`, `ioreg`, `system_profiler`, `sysctl`, the Software Update plist, `softwareupdate --list`, `diskutil list/info`, `launchctl list`, `ps`, `lsof`, `ifconfig`, `networksetup`, `route`) with names, addresses, serials and UUIDs replaced; the volume choice, disks with their use, temperatures, the screen hook's merge; softwareupdate's plan (the password only on stdin), the screen account file's checks and an install that leaves the restart marker; the Mac broker and diagnostics; the installer as a Mac in the sandbox (fresh, again, a wrong checksum, `--purge`, no helper, Rosetta, Intel, macOS 12); the hub's downloads, helper check, build choice, `macos` block, `os_family` and hints. On the Mac itself (not installed): `collect --once`, every diagnostics check, the inspect views, a package check task, the shell and log consoles. | What the fakes can't show (launchd itself, a signed helper, a real enrolment) is the lead's install on the Mac. |
 ## A Mac's screen (stream HS of Macs as servers, 2026-11-17)
 
-Whombat's `docs/decisions/macos-servers.md` (MAC-04…MAC-08) and `docs/implementation/macos/assignment.md` §1–§3 set
+Whombat's `docs/decisions/macos-servers.md` (MAC-04…MAC-08) and `docs/archive/implementation/macos/assignment.md` §1–§3 set
 the shapes; these are the hosts service's own choices. Tried on John's Mac Studio (macOS 27.2.1, Dutch input source).
 Details: `docs/AGENT-PROTOCOL.md` "Screen", `docs/WHOMBAT.md` "Inspect, diagnose, exec".
 
@@ -412,7 +412,7 @@ Details: `docs/AGENT-PROTOCOL.md` "Screen", `docs/WHOMBAT.md` "Inspect, diagnose
 | HS-315 | **Tests**: Apple's sign-in against a fake Mac in Go (a 128-bit and the 4096-bit RFC 3526 prime, generator 5 as the Mac sends, wrong password, choices, limits, trivial key); every step against a fake Screen Sharing (sign-in, kept connection, a restart, bells and clipboard, pixels, scaling, the size cap, input events, busy, unlock with and without a lock, the directory check and the pause, the console as a browser sees it) and a fake helper (every `ui.*` op, roles, points to pixels, other displays, `no_helper` for a missing socket, a file, a link and another user's socket); the runtime's switches; the hub's route, audit, codes and host console. On John's Mac Studio: sign-in, look, click, double-click, drag, scroll, type, keys, unlock from the lock screen, `account.set`/`check`, the directory check, the console as the browser sees it, `ui.*` answering `no_helper`. Not tried: a real helper, several displays, a Retina framebuffer, the login window after a restart. | The fakes cover what the Mac can't be made to do on demand. |
 ## Whombat Helper on a Mac (stream HH of Macs as servers, 2026-11-17)
 
-Whombat's `docs/decisions/macos-servers.md` MAC-06…MAC-08 and its assignment `docs/implementation/macos/assignment.md`
+Whombat's `docs/decisions/macos-servers.md` MAC-06…MAC-08 and its assignment `docs/archive/implementation/macos/assignment.md`
 §2 (the helper's socket and ops). The helper is `macos/helper/` (Swift 6, AppKit and ApplicationServices, no other
 dependencies); `macos/helper/README.md` says how to build, try and sign it. What §2 left open:
 
@@ -603,7 +603,7 @@ John made the team's Developer ID Application certificate (G2) from the waiting 
 
 ## Find My on a Mac's page: the helper, the agent and the hub (2026-11-22)
 
-What Whombat's `docs/implementation/macos/findmy.md` §1–§2 left open, and what the live test on John's Mac Studio
+What Whombat's `docs/archive/implementation/macos/findmy.md` §1–§2 left open, and what the live test on John's Mac Studio
 (macOS 27.2.1, Whombat Helper 1.1.0 signed with the team's Developer ID) showed.
 
 | # | Decision | Why |
