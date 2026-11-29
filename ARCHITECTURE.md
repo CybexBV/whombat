@@ -2361,7 +2361,8 @@ structured `code` and `params` to alerts, banners and hints without modifying th
   A change to a shared package's source (`packages/*/src/**`) runs the types of everything that depends on the package
   and every unit test that imports the changed files, on the build server; other shared files run the full check there.
   A failing test runs once more by itself (every Vitest config, through `scripts/vitest-project.ts`), not the step
-  around it. `appliance/` and `hosts/` have steps of their own, which run inside their folder
+  around it, and a test that passed only on that retry is named at the end of the run as likely flaky
+  (`scripts/vitest-retried/`). `appliance/` and `hosts/` have steps of their own, which run inside their folder
   (`scripts/ci/in-folder.sh`); the full check is `scripts/ci/full.sh`: `pnpm check`, the appliance's Go tests, harness
   and console page, and the hosts service's Go and web tests, and for a wide change only the parts that changed. The integration steps use the shared development Postgres when it answers and a throwaway one of the
   run's own otherwise; the whole integration suite always runs in its own.

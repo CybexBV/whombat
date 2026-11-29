@@ -6,7 +6,8 @@
  * is new every time, and transforming was up to a third of the suite's time.
  *
  * Under `fast-test` (`FAST_TEST=1`) a failing test runs once more by itself before it counts as failing, so the step
- * around it doesn't run the whole suite twice.
+ * around it doesn't run the whole suite twice. A test that passed only on that retry is named at the end of the run
+ * (`scripts/vitest-retried/retried.ts`), so a flaky test doesn't hide behind it.
  *
  * Vitest's own key is a module's path and content, `NODE_ENV`, the config files and the plugin names, and a change to
  * the installed lockfile clears the whole cache. It misses where an import resolves to (a workspace package's `exports`
@@ -18,6 +19,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Plugin } from 'vitest/config';
+import { RetriedTests } from './vitest-retried/retried.ts';
 
 /** A developer's machine: CI's machines set `CI=true`. */
 export const LOCAL_RUN = process.env.CI !== 'true';
@@ -84,13 +86,31 @@ const moduleCacheKey: Plugin = {
   },
 };
 
+// Reporters belong to the whole run, not to a project, so the first project adds the one that names retried tests.
+const RETRIED = Symbol.for('whombat.vitest.retriedTests');
+const sharedRetried = globalThis as { [RETRIED]?: WeakSet<object> };
+sharedRetried[RETRIED] ??= new WeakSet();
+const withRetriedReporter = sharedRetried[RETRIED];
+
+const retriedTests: Plugin = {
+  name: 'whombat-retried-tests',
+  configureVitest({ vitest }) {
+    if (withRetriedReporter.has(vitest)) return;
+    withRetriedReporter.add(vitest);
+    vitest.config.reporters.push(new RetriedTests());
+  },
+};
+
 /** `config`, keeping its transformed modules between runs, and retrying a failing test once under fast-test. */
 export function withModuleCache<T extends { plugins?: unknown[]; test?: object }>(config: T): T {
   const retry = UNDER_FAST_TEST ? { retry: 1 } : {};
-  if (!LOCAL_RUN && !KEPT_CACHE) return { ...config, test: { ...config.test, ...retry } };
+  const plugins = UNDER_FAST_TEST ? [...(config.plugins ?? []), retriedTests] : (config.plugins ?? []);
+  if (!LOCAL_RUN && !KEPT_CACHE) {
+    return { ...config, ...(UNDER_FAST_TEST ? { plugins } : {}), test: { ...config.test, ...retry } };
+  }
   return {
     ...config,
-    plugins: [...(config.plugins ?? []), moduleCacheKey],
+    plugins: [...plugins, moduleCacheKey],
     test: {
       ...config.test,
       ...retry,
