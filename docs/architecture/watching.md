@@ -39,9 +39,9 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   answer carries the change, and its Undo (`changes.undo`) puts the person's earlier window back, or ends the one it
   made, unless the window changed again since (its count of changes, `revision`, moved on). While a window holds, `applyQuiet` keeps every line of the
   thing quiet with it, so pages, dots, the desk's looks and the Inbox follow, and the health pass forgets the lines'
-  counts: what is still wrong when it ends counts again from the start. The page carries `keptQuiet` and a heads-up
-  first line (“Quiet until 23:00 · Moving the NAS”); Home's thing carries `quietUntil` (servers, devices and accounts
-  too). A server's window is also a maintenance window in the hosts service, made before the commit for its end and
+  counts: what is still wrong when it ends counts again from the start. The page carries `keptQuiet`, `badgeIsHold`
+  (its badge is the window's own words, so the phone doesn't say them twice) and a heads-up first line (“Quiet until
+  23:00 · Moving the NAS”); Home's thing carries `quietUntil` (servers, devices and accounts too). A server's window is also a maintenance window in the hosts service, made before the commit for its end and
   given back when it ends (End now, or the minute's sweep); one a window no longer names (it got a new end, with a new
   one or none when the hub couldn't make it) stays in `quiet_maintenance_left`,
   written with the change, until the hub confirms it is gone; whether or not the hub muted them, the server's open alerts are held with the window

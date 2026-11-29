@@ -1,4 +1,5 @@
 import type { ChatRoom } from '@whombat/core';
+import { liveT } from '../../i18n/live';
 import { CHAT_WORDS } from '../../i18n/shared';
 
 /**
@@ -7,21 +8,22 @@ import { CHAT_WORDS } from '../../i18n/shared';
  */
 export function clearChatWords(room: ChatRoom, assistantName?: string) {
   const name = CHAT_WORDS[room];
+  const agent = assistantName ?? liveT('actionText.clear.yourAgent');
   return room === 'chat'
     ? {
-        menu: 'Clear chats',
-        kicker: 'CLEAR CHAT',
-        title: `Clear ${name}?`,
-        body: `The messages leave ${name}, and ${assistantName ?? 'your agent'} starts fresh on your next question. Search still finds every thread.`,
-        done: `Cleared ${name}. Search still finds every thread.`,
-        empty: `${name} is already clear.`,
+        menu: liveT('actionText.clear.chatMenu'),
+        kicker: liveT('actionText.clear.chatKicker'),
+        title: liveT('actionText.clear.title', { name }),
+        body: liveT('actionText.clear.chatBody', { name, agent }),
+        done: liveT('actionText.clear.chatDone', { name }),
+        empty: liveT('actionText.clear.empty', { name }),
       }
     : {
-        menu: 'Clear feedback',
-        kicker: 'CLEAR FEEDBACK',
-        title: `Clear ${name}?`,
-        body: `The reports leave ${name}. Search still finds every report.`,
-        done: `Cleared ${name}. Search still finds every report.`,
-        empty: `${name} is already clear.`,
+        menu: liveT('actionText.clear.feedbackMenu'),
+        kicker: liveT('actionText.clear.feedbackKicker'),
+        title: liveT('actionText.clear.title', { name }),
+        body: liveT('actionText.clear.feedbackBody', { name }),
+        done: liveT('actionText.clear.feedbackDone', { name }),
+        empty: liveT('actionText.clear.empty', { name }),
       };
 }

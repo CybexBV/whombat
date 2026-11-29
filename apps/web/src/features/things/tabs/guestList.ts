@@ -7,6 +7,7 @@
 import { DASH, formatPct1, formatUptimeShort, guestNote } from '@whombat/client/hosts';
 import type { HostGuest } from '@whombat/core/domain';
 import { GUEST_STATE_WORDS } from '../../../i18n/clientWords';
+import { liveText } from '../../../i18n/live';
 import { currentLocale } from '../../../i18n/provider';
 
 const NBSP = '\u00a0';
@@ -22,12 +23,12 @@ export interface GuestSort {
 export const GUEST_SORT_DEFAULT: GuestSort = { key: 'name', dir: 'asc' };
 
 /** The column's word in “Sorted by <b>name</b>”. */
-export const GUEST_SORT_WORDS: Record<GuestSortKey, string> = {
-  name: 'name',
-  cpu: 'CPU',
-  memory: 'memory',
-  up: 'uptime',
-};
+export const GUEST_SORT_WORDS: Readonly<Record<GuestSortKey, string>> = liveText({
+  name: 'appText.guestSort.name',
+  cpu: 'appText.guestSort.cpu',
+  memory: 'appText.guestSort.memory',
+  up: 'appText.guestSort.up',
+});
 
 /** A head clicked: the same column reverses; another starts A–Z for the name, the biggest first for a number. */
 export function nextGuestSort(current: GuestSort, key: GuestSortKey): GuestSort {

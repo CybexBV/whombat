@@ -7,6 +7,7 @@
  * up they stay where they read. Further up than half a screen, or with something new below, “Scroll to the end” shows.
  */
 import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { liveText } from '../../i18n/live';
 
 /** Closer to the end than this counts as at the end, as in the room. */
 const NEAR_END = 120;
@@ -15,7 +16,7 @@ const AWAY_FROM_END = 240;
 /** How long after the reader's wheel, key or touch a scroll is still theirs (a smooth or flung scroll goes on). */
 const READER_SCROLL_MS = 250;
 
-export const SCROLL_TO_END = 'Scroll to the end';
+export const SCROLL_WORDS = liveText({ toEnd: 'actionText.thread.toEnd' });
 
 /** A card at the end that waits for the person and is taller than this share of the list opens at its top. */
 const TALL_CARD = 0.75;

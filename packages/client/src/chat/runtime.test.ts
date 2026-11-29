@@ -378,6 +378,11 @@ describe('the popover', () => {
     ).toBe('Codex isn’t ready.');
     expect(chatRuntimeRefusalText(new TypeError('offline'))).toBe(CHAT_RUNTIME_NOT_SAVED);
   });
+
+  it('says its own words in the page’s language', () => {
+    expect(chatRuntimeRefusalText(new TypeError('offline'), 'nl-NL')).not.toBe(CHAT_RUNTIME_NOT_SAVED);
+    expect(chatRuntimeScope(true, 'nl-NL')).not.toBe(chatRuntimeScope(true));
+  });
 });
 
 describe('Local, the model on the burrow’s network (CT-1174, AP-5002)', () => {

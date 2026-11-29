@@ -3,7 +3,7 @@
  * reader gets, and the feed's entries (core `collapseActivity`: routine reads fold into one group per turn). Pure.
  */
 import { type Activity, type ActivityEntry, type ActivityStatus, collapseActivity } from '@whombat/core';
-import { liveT } from '../../i18n/live';
+import { liveT, liveText } from '../../i18n/live';
 
 export type ActivityTone = 'ok' | 'warn' | 'bad' | 'mut' | 'live';
 
@@ -15,13 +15,13 @@ export const STATUS_TONE: Record<ActivityStatus, ActivityTone> = {
   interrupted: 'mut',
 };
 
-export const STATUS_LABEL: Record<ActivityStatus, string> = {
-  running: 'Running',
-  waiting: 'Waiting',
-  done: 'Done',
-  failed: 'Failed',
-  interrupted: 'Interrupted',
-};
+export const STATUS_LABEL: Readonly<Record<ActivityStatus, string>> = liveText({
+  running: 'appText.activity.running',
+  waiting: 'appText.activity.waiting',
+  done: 'appText.activity.done',
+  failed: 'appText.activity.failed',
+  interrupted: 'appText.activity.interrupted',
+});
 
 /** What the feed shows: its entries, or the one line that stands in for none. */
 export function activityFeed(activities: readonly Activity[]): {

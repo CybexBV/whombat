@@ -55,7 +55,7 @@ import { ReplyText } from './ReplyFold';
 import { CARD_BUTTON } from './replyFocus';
 import styles from './ThreadView.module.css';
 import { useFileDrop } from './useFileDrop';
-import { SCROLL_TO_END, useThreadScroll } from './useThreadScroll';
+import { SCROLL_WORDS, useThreadScroll } from './useThreadScroll';
 
 const NO_PRINCIPALS: readonly Principal[] = [];
 
@@ -170,7 +170,7 @@ function NewLine() {
 }
 
 export function threadBackLabel(where: string): string {
-  return `Back to ${where}`;
+  return liveT('actionText.backTo', { where });
 }
 
 export interface ThreadViewProps {
@@ -773,7 +773,7 @@ export function ThreadView({
         </div>
         {scroll.away && !status && (
           <button type="button" className={styles.toEnd} onClick={scroll.toEnd} data-thread-to-end="">
-            {SCROLL_TO_END}
+            {SCROLL_WORDS.toEnd}
             <Icon name="toEnd" size={14} />
           </button>
         )}

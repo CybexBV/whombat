@@ -129,6 +129,13 @@ describe('a held thing', () => {
     expect(holdSaysBadge({ badge: 'Running fine' })).toBe(false);
   });
 
+  it('takes the Whombat’s word for it when it says, whatever the words read', () => {
+    // A Dutch page: the badge and the window's words are translated apart, so only the flag can tell.
+    expect(holdSaysBadge({ badge: 'Stil tot 23:00', keptQuiet: kept, badgeIsHold: true })).toBe(true);
+    expect(holdSaysBadge({ badge: cause.words, causedBy: cause, badgeIsHold: false })).toBe(false);
+    expect(holdSaysBadge({ badge: 'Quiet until 23:00', badgeIsHold: true })).toBe(false);
+  });
+
   it('a kept window wins over a cause', () => {
     expect(holdView({ keptQuiet: kept, causedBy: cause })?.kind).toBe('window');
   });

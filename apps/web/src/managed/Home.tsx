@@ -21,7 +21,6 @@ import {
   linkNotice,
   linkSubscribed,
   pollLinkCheckout,
-  WHOMBAT_LINK_TEXT as T,
 } from '@whombat/client/managed';
 import { normalizeLinkCode } from '@whombat/protocol';
 import {
@@ -50,7 +49,8 @@ import { cx } from '../components/cx';
 import { Icon } from '../components/Icon';
 import { Input } from '../components/Input';
 import { StatusDot } from '../components/StatusDot';
-import { ACCOUNT_TEXT, HOME_TEXT } from '../i18n/clientWords';
+import { ACCOUNT_TEXT, HOME_TEXT, WHOMBAT_LINK_TEXT as T } from '../i18n/clientWords';
+import { currentLocale } from '../i18n/provider';
 import styles from './home.module.css';
 import {
   goToStripe,
@@ -227,10 +227,16 @@ export function HomeScreen(props: HomeScreenProps) {
         {HOME_TEXT.loading}
       </p>,
     );
-  const rows = homeRows({ account, hosted: hosted ?? null, lastOpened, ...(now !== undefined && { now }) });
+  const rows = homeRows({
+    account,
+    hosted: hosted ?? null,
+    lastOpened,
+    ...(now !== undefined && { now }),
+    locale: currentLocale(),
+  });
   if (rows.length === 0) return frame(<FirstWhombat onAdd={onAdd} />);
-  const notice = linkNotice(account);
-  const plan = homePlanLine(account);
+  const notice = linkNotice(account, undefined, currentLocale());
+  const plan = homePlanLine(account, undefined, currentLocale());
   return frame(
     <>
       <div className={styles.intro}>
@@ -604,7 +610,7 @@ export function HomeFlow({
           setAccount(await control.linkRemove(row.device));
           return null;
         } catch (e) {
-          return linkAccountErrorText(e);
+          return linkAccountErrorText(e, currentLocale());
         }
       }}
       onAdd={onAdd}
@@ -663,7 +669,10 @@ export function AccountScreen(props: AccountScreenProps) {
       </p>
     );
   else {
-    const notice = checkout === 'done' && linkSubscribed(account.plan) ? T.subscribed : linkNotice(account);
+    const notice =
+      checkout === 'done' && linkSubscribed(account.plan)
+        ? T.subscribed
+        : linkNotice(account, undefined, currentLocale());
     link = (
       <>
         {notice && (

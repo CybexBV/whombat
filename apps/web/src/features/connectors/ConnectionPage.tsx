@@ -1030,7 +1030,10 @@ function SignInSection({
                       : conn.signIn === 'none'
                         ? t('connections.noSignIn')
                         : askedAny
-                          ? t('connectionPage.needsOk', { Name: agent.Name, scopes: scopeListWords(asked) })
+                          ? t('connectionPage.needsOk', {
+                              Name: agent.Name,
+                              scopes: scopeListWords(asked, undefined, tag),
+                            })
                           : t('connectionPage.signedInWith', { name: entry.name })}
                 </span>
               </span>

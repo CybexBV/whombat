@@ -12,11 +12,12 @@ import { useApiMutation } from '@whombat/client/react';
 import { api, canStopTurn, type Principal, shortNameOf, TURN_STOP_RUN_REFUSAL } from '@whombat/core';
 import { useState } from 'react';
 import { useToast } from '../../components/Toast';
+import { liveT } from '../../i18n/live';
 import { currentLocale } from '../../i18n/provider';
 
 /** What a stop that went through says. */
 export function stoppedToast(name: string): string {
-  return `Stopped ${name}.`;
+  return liveT('actionText.stop.done', { name });
 }
 
 /** What a stop that didn't happen says: the server's words when it gave some. */
@@ -25,11 +26,11 @@ export function stopFailureText(error: unknown, name: string): string {
   if (licence) return licence;
   if (error instanceof ApiError) {
     if (error.status === 409) return error.message || TURN_STOP_RUN_REFUSAL;
-    if (error.status === 403) return `You can’t stop ${name} here.`;
-    if (error.status === 404 || error.status === 501) return 'That isn’t available here yet.';
+    if (error.status === 403) return liveT('actionText.stop.notHere', { name });
+    if (error.status === 404 || error.status === 501) return liveT('messages.notAvailable');
     return problemText(error, undefined, currentLocale());
   }
-  return 'Couldn’t reach Whombat. Nothing changed, try again.';
+  return liveT('actionText.unreachable');
 }
 
 /**
@@ -61,12 +62,12 @@ export function useStopTurn(burrow: string): StopTurn {
   const [pending, setPending] = useState<string | null>(null);
 
   const stop: StopTurn['stop'] = async (dispatchId, agent, where) => {
-    const name = agent ? shortNameOf(agent) : 'the agent';
+    const name = agent ? shortNameOf(agent) : liveT('actionText.theAgent');
     setPending(dispatchId);
     try {
       const result = await cancel.mutateAsync({ params: { burrow, dispatchId } });
       if (result.status !== 'ok') {
-        toast.show(result.status === 'blocked' ? result.message : 'That needs a person to approve it first.');
+        toast.show(result.status === 'blocked' ? result.message : liveT('cards.needsApprovalIt'));
         return false;
       }
       // The line goes now; the runtime's `typing` (inactive) says the same a moment later.

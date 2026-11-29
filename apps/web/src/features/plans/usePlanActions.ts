@@ -10,6 +10,7 @@ import { type Plan, type PlanStep, stepGoesAhead } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { useState } from 'react';
 import { useToast } from '../../components/Toast';
+import { liveT } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import { planErrorText } from './planModel';
 
@@ -58,7 +59,7 @@ export function usePlanActions(burrow: string): PlanActions {
         if (text) toast.show(text);
         return result.data;
       }
-      const text = result.status === 'blocked' ? result.message : 'That needs a person to approve first.';
+      const text = result.status === 'blocked' ? result.message : liveT('automations.run.needsApproval');
       if (onRefusal) onRefusal(text);
       else toast.show(text);
       return null;
@@ -83,28 +84,28 @@ export function usePlanActions(burrow: string): PlanActions {
         // The agent does every step (OA-14).
         () =>
           stepGoesAhead(step)
-            ? `Asked ${agentName} to go ahead with “${step.title}”.`
+            ? liveT('actionText.plan.askedGoAhead', { agent: agentName, step: step.title })
             : change === 'retry'
-              ? `Asked ${agentName} to try “${step.title}” again.`
-              : `Asked ${agentName} to take “${step.title}”.`,
+              ? liveT('actionText.plan.askedRetry', { agent: agentName, step: step.title })
+              : liveT('actionText.plan.askedTake', { agent: agentName, step: step.title }),
       )) !== null,
     markDone: async (plan, step) =>
       (await run(
         `mark_done:${step.id}`,
         () => updateStep.mutateAsync({ params: stepParams(plan, step), body: { state: 'done' } }),
-        `Marked “${step.title}” done.`,
+        liveT('actionText.plan.markedDone', { step: step.title }),
       )) !== null,
     cancel: async (plan, step) =>
       (await run(
         `cancel:${step.id}`,
         () => updateStep.mutateAsync({ params: stepParams(plan, step), body: { state: 'cancelled' } }),
-        `Cancelled “${step.title}”. It stays on the plan, crossed out.`,
+        liveT('actionText.plan.cancelled', { step: step.title }),
       )) !== null,
     remove: async (plan, step) =>
       (await run(
         `remove:${step.id}`,
         () => removeStep.mutateAsync({ params: stepParams(plan, step) }),
-        `Removed “${step.title}”.`,
+        liveT('actionText.plan.removed', { step: step.title }),
       )) !== null,
     editStep: async (plan, step, title) =>
       (await run(`edit:${step.id}`, () =>
@@ -139,7 +140,7 @@ export function usePlanActions(burrow: string): PlanActions {
         await run(
           `canvas:${plan.id}`,
           () => createCanvas.mutateAsync({ params: { burrow, planId: plan.id } }),
-          'Plan canvas created.',
+          liveT('actionText.plan.canvasCreated'),
         )
       )?.plan ?? null,
   };

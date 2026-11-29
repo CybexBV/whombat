@@ -7,6 +7,7 @@ import { DIAGNOSTICS_WORDS } from './diagnostics';
 import { HARDWARE_WORDS } from './hardware';
 import { HOME_WORDS } from './home';
 import { HOST_CHART_WORDS_TREE } from './hostCharts';
+import { LINK_ACCOUNT_WORDS } from './linkAccount';
 import { MAIL_WORDS } from './mail';
 import { MANAGED_COPY_WORDS } from './managedCopy';
 import { NETWORK_WORDS } from './network';
@@ -32,6 +33,7 @@ export const HOST_MANAGED_AREAS: readonly MessageArea[] = [
   HARDWARE_WORDS,
   HOME_WORDS,
   HOST_CHART_WORDS_TREE,
+  LINK_ACCOUNT_WORDS,
   MAIL_WORDS,
   MANAGED_COPY_WORDS,
   NETWORK_WORDS,

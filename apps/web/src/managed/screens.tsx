@@ -52,7 +52,6 @@ import {
   setUpOnePasskey,
   signInErrorText,
   type WaitlistInput,
-  WHOMBAT_LINK_TEXT,
   waitlistErrorText,
   whombatNameError,
 } from '@whombat/client/managed';
@@ -77,7 +76,13 @@ import { Input } from '../components/Input';
 import { SectionLabel } from '../components/SectionLabel';
 import { StatusDot } from '../components/StatusDot';
 import { SCREEN_MODE_TEXT } from '../features/screens/screenMode/model';
-import { BACKUP_OPTIONS_TEXT, KIT_GAP_TEXT, PASSKEY_COPY, SIGN_IN_NEW_TEXT } from '../i18n/clientWords';
+import {
+  BACKUP_OPTIONS_TEXT,
+  KIT_GAP_TEXT,
+  PASSKEY_COPY,
+  SIGN_IN_NEW_TEXT,
+  WHOMBAT_LINK_TEXT,
+} from '../i18n/clientWords';
 import { COPY, pairingOffText } from '../i18n/managed';
 import { currentLocale, useWebI18n } from '../i18n/provider';
 import { saveBlob } from '../lib/saveBlob';
@@ -1406,8 +1411,7 @@ export function RecoveryKitScreen({
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    // With backups set up, the kit also carries what restoring them needs (none yet is fine). What this
-    // app can't write whole is left out and said so (AP-265).
+    // The kit also carries what restoring backups needs; what can't be written whole is left out, and said.
     void loadKitBackup(session).then(setBackup);
     const register = () =>
       sessionOps

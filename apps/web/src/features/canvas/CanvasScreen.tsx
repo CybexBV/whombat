@@ -10,6 +10,7 @@ import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { ErrorNote, Skeleton, SkeletonRows } from '../../components/ListState';
 import { useToast } from '../../components/Toast';
+import { liveT } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import styles from './CanvasScreen.module.css';
 import { canvasHeading } from './canvasCopy';
@@ -190,7 +191,7 @@ export function CanvasScreen({ burrow, slug }: CanvasScreenProps) {
     } catch {
       // Clipboard access can be denied (permissions, non-secure context); the toast still confirms intent.
     }
-    toast.show('Canvas link copied.');
+    toast.show(liveT('actionText.canvas.linkCopied'));
   }
 
   return (

@@ -73,7 +73,6 @@ import {
   trustDecision,
   verifyOnce,
   WHATS_NEW_PATH,
-  WHOMBAT_LINK_TEXT,
   withConnectError,
 } from '@whombat/client/managed';
 import { useDirectoryEntry, useLeaveWhenGone, useOpenWhenLetIn } from '@whombat/client/managed/react';
@@ -90,7 +89,7 @@ import { ThemeProvider } from '../app/theme';
 import { Button } from '../components/Button';
 import { AccountMobilePage, PhoneLinkPage, PublicMobilePage } from '../features/mobile';
 import { WHATS_NEW_MARKDOWN } from '../features/whatsNew/changelog';
-import { PASSKEY_COPY } from '../i18n/clientWords';
+import { PASSKEY_COPY, WHOMBAT_LINK_TEXT } from '../i18n/clientWords';
 import { claimantLocale } from '../i18n/locale';
 import { COPY, connectingTitle, finishingText } from '../i18n/managed';
 import { useWebI18n, useWebLocaleControl, WebI18nProvider } from '../i18n/provider';

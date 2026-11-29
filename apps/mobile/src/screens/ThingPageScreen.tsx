@@ -709,8 +709,10 @@ function ServiceHead({
   const runsOn = page.runsOn;
   // Down because of something else is grey, not fine: the hollow ring and grey words of a thing not known yet.
   const level = page.causedBy && page.causedBy.kind !== 'quiet' ? 'learning' : thingStatusLevel(page.status);
-  // Kept quiet, the server's badge is the hold's own first words (“Quiet until 23:00”): the hold line says them.
-  const kept = !!hold && !!page.keptQuiet && page.badge === page.keptQuiet.words.split(' · ')[0];
+  // Kept quiet, the server's badge is the hold's own first words (“Quiet until 23:00”): the hold line says them. The
+  // Whombat says so; only an older one, which doesn't, has its words compared.
+  const kept =
+    !!hold && !!page.keptQuiet && (page.badgeIsHold ?? page.badge === page.keptQuiet.words.split(' · ')[0]);
   // A problem's pill says only its level (“Needs a look”): Worth a look tells what it is, once. Down because of
   // something else keeps its own words.
   const pillWord = level === 'learning' ? page.badge : headPillWord(page);

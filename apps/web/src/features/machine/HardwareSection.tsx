@@ -19,6 +19,7 @@ import { SkeletonRows } from '../../components/ListState';
 import { SectionLabel } from '../../components/SectionLabel';
 import { StatusDot } from '../../components/StatusDot';
 import { HARDWARE_TEXT } from '../../i18n/clientWords';
+import { liveText } from '../../i18n/live';
 import { saveBlob } from '../../lib/saveBlob';
 import styles from '../settings/SettingsScreen.module.css';
 import { useWhombatVersions, versionLine } from '../settings/version';
@@ -28,7 +29,10 @@ import { useMachineHere } from './useMachine';
 const T = HARDWARE_TEXT;
 
 /** The fold over every part and its driver. */
-export const HARDWARE_PARTS_TEXT = { show: 'Show every part', hide: 'Hide the parts' } as const;
+export const HARDWARE_PARTS_TEXT = liveText({
+  show: 'appText.hardwareParts.show',
+  hide: 'appText.hardwareParts.hide',
+});
 
 type Read = { hardware: HostHardware } | { failed: true } | null;
 

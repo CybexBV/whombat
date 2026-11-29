@@ -11,17 +11,18 @@ import { type ContextMenuItem, useRowMenu } from '../../app/shell/ContextMenu';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
+import { liveT, liveText } from '../../i18n/live';
 import { currentLocale } from '../../i18n/provider';
 import headerStyles from '../messaging/ConversationHeader.module.css';
 
 export const NOTIFY_LEVELS: readonly NotifyLevel[] = ['all', 'mentions', 'none'];
 
 /** The line under each choice in the bell's menu (AP-469). */
-export const NOTIFY_LEVEL_HINTS: Record<NotifyLevel, string> = {
-  all: 'Every new message',
-  mentions: '@you, @channel, @here and your threads',
-  none: 'Only what needs you',
-};
+export const NOTIFY_LEVEL_HINTS: Readonly<Record<NotifyLevel, string>> = liveText({
+  all: 'appText.notifyHint.all',
+  mentions: 'appText.notifyHint.mentions',
+  none: 'appText.notifyHint.none',
+});
 
 const NOTIFY_ICONS: Record<NotifyLevel, LucideIcon> = { all: BellRing, mentions: Bell, none: BellOff };
 
@@ -56,9 +57,9 @@ export function useNotifyChange(burrow: string, conversation: { id: string; kind
       { conversationId: conversation.id, kind: conversation.kind, notify },
       {
         onSuccess: (result) => {
-          if (result.status !== 'ok') toast.show('Couldn’t change notifications here. Try again.');
+          if (result.status !== 'ok') toast.show(liveT('actionText.notifyFailed'));
         },
-        onError: () => toast.show('Couldn’t change notifications here. Try again.'),
+        onError: () => toast.show(liveT('actionText.notifyFailed')),
       },
     );
 }

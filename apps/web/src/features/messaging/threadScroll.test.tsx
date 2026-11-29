@@ -8,7 +8,7 @@ import { useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PVE_THREAD } from '../../app/chatChannelFixtures';
 import { renderApp } from '../../test/renderApp';
-import { SCROLL_TO_END, useThreadScroll, waitingCardTop } from './useThreadScroll';
+import { SCROLL_WORDS, useThreadScroll, waitingCardTop } from './useThreadScroll';
 
 /** Chat's thread about pve-02's memory (`chatChannelFixtures.ts`). */
 const THREAD = `/chat?thread=${PVE_THREAD}`;
@@ -86,9 +86,9 @@ describe('opening a thread', () => {
     settle(6000);
     expect(list.scrollTop).toBe(1000);
 
-    fireEvent.click(await within(pane).findByRole('button', { name: SCROLL_TO_END }));
+    fireEvent.click(await within(pane).findByRole('button', { name: SCROLL_WORDS.toEnd }));
     expect(list.scrollTop).toBe(6000);
-    await waitFor(() => expect(within(pane).queryByRole('button', { name: SCROLL_TO_END })).toBeNull());
+    await waitFor(() => expect(within(pane).queryByRole('button', { name: SCROLL_WORDS.toEnd })).toBeNull());
     settle(6500);
     expect(list.scrollTop).toBe(6500);
   });
@@ -118,7 +118,7 @@ describe('something new while the reader reads further up', () => {
         <div ref={listRef} data-testid="list" onScroll={scroll.onScroll} />
         {scroll.away && (
           <button type="button" onClick={scroll.toEnd}>
-            {SCROLL_TO_END}
+            {SCROLL_WORDS.toEnd}
           </button>
         )}
       </>
@@ -133,7 +133,7 @@ describe('something new while the reader reads further up', () => {
     fireEvent.wheel(list, { deltaY: -200 });
     list.scrollTop = height - 200;
     fireEvent.scroll(list);
-    expect(screen.queryByRole('button', { name: SCROLL_TO_END })).toBeNull();
+    expect(screen.queryByRole('button', { name: SCROLL_WORDS.toEnd })).toBeNull();
     return { list, rerender: (shown: Shown) => view.rerender(<Thread {...shown} />) };
   }
 
@@ -142,7 +142,7 @@ describe('something new while the reader reads further up', () => {
     height += 300;
     rerender({ count: 4, newest: 'm4' });
     expect(list.scrollTop).toBe(4321 - 200);
-    expect(screen.getByRole('button', { name: SCROLL_TO_END })).toBeTruthy();
+    expect(screen.getByRole('button', { name: SCROLL_WORDS.toEnd })).toBeTruthy();
   });
 
   it('leaves them there when someone starts to work', () => {
@@ -150,7 +150,7 @@ describe('something new while the reader reads further up', () => {
     height += 40;
     rerender({ count: 3, newest: 'm3', typing: 1 });
     expect(list.scrollTop).toBe(4321 - 200);
-    expect(screen.getByRole('button', { name: SCROLL_TO_END })).toBeTruthy();
+    expect(screen.getByRole('button', { name: SCROLL_WORDS.toEnd })).toBeTruthy();
   });
 
   it('takes them to the end with their own reply', () => {
@@ -158,7 +158,7 @@ describe('something new while the reader reads further up', () => {
     height += 80;
     rerender({ count: 4, newest: 'm4', newestMine: true });
     expect(list.scrollTop).toBe(height);
-    expect(screen.queryByRole('button', { name: SCROLL_TO_END })).toBeNull();
+    expect(screen.queryByRole('button', { name: SCROLL_WORDS.toEnd })).toBeNull();
   });
 
   it('follows a reader at the end once their scroll is over, and the pill goes when they get there', () => {
@@ -168,7 +168,7 @@ describe('something new while the reader reads further up', () => {
     fireEvent.wheel(list, { deltaY: 400 });
     list.scrollTop = height;
     fireEvent.scroll(list);
-    expect(screen.queryByRole('button', { name: SCROLL_TO_END })).toBeNull();
+    expect(screen.queryByRole('button', { name: SCROLL_WORDS.toEnd })).toBeNull();
     // Still under their wheel: a reply doesn't move the list.
     height += 300;
     rerender({ count: 5, newest: 'm5' });

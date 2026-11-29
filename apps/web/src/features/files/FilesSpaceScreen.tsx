@@ -546,9 +546,9 @@ function Space(props: FilesSpaceScreenProps & { conversationId: string; row: Fil
         onRemove={async (file) => {
           await write(
             () => remove.mutateAsync({ params: { burrow, attachmentId: file.attachment.id } }),
-            'Couldn’t remove it. Try again.',
+            liveT('actionText.files.removeFailed'),
           );
-          toast.show('Removed from Files.');
+          toast.show(liveT('actionText.files.removed'));
         }}
       />
     </Shell>

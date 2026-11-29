@@ -7,6 +7,7 @@ import type { Run } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { useState } from 'react';
 import { useToast } from '../../components/Toast';
+import { liveT } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import type { RunAction } from './RunView';
 
@@ -51,7 +52,7 @@ export function useRunControl(burrow: string): RunControl {
           } else if (result.status === 'blocked') {
             toast.show(result.message);
           } else {
-            toast.show('That needs a person to approve first.');
+            toast.show(liveT('automations.run.needsApproval'));
           }
         },
         onError: (err) => {

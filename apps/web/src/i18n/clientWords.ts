@@ -100,6 +100,7 @@ import {
   signInNewText,
   switcherCopy,
   thisWhombatText,
+  whombatLinkText,
 } from '@whombat/client/managed';
 import { githubSignInText, refusalText, signinStates, signinText, sourceText } from '@whombat/client/signins';
 import { skillHubText, skillLibraryText } from '@whombat/client/skill-library';
@@ -252,6 +253,8 @@ export const CHANNEL_TEXT = liveText(channelText);
 export const COMMUNITY_TEXT = liveText(communityText);
 export const HOME_TEXT = liveText(homeText);
 export const LINK_TEXT = liveText(linkText);
+/** Whombat Link's words on the account site (`/link`, Your Whombats). */
+export const WHOMBAT_LINK_TEXT = liveText(whombatLinkText);
 export const REACH_CHOICE_TEXT = liveText(reachChoiceText);
 export const REACH_TEXT = liveText(reachText);
 export const SIGN_IN_NEW_TEXT = liveText(signInNewText);

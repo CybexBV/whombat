@@ -131,7 +131,9 @@ export function withoutHoldLines(page: ThingPage): ThingPage {
  * cause only when the state pill doesn't say it already. The pill's words are the cause's, cut to the badge's length,
  * so a long cause still counts as said.
  */
-export function holdLineShown(page: Pick<ThingPage, 'badge' | 'keptQuiet' | 'causedBy'>): boolean {
+export function holdLineShown(
+  page: Pick<ThingPage, 'badge' | 'keptQuiet' | 'causedBy' | 'badgeIsHold'>,
+): boolean {
   const hold = holdView(page);
   return !!hold && (hold.kind === 'window' || !holdSaysBadge(page));
 }

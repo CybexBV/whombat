@@ -1,5 +1,6 @@
 import { useRequestMore } from '@whombat/client/react';
 import { useToast } from '../../components/Toast';
+import { liveT } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import styles from './QuickReplies.module.css';
 
@@ -16,7 +17,7 @@ export interface MoreDetailProps {
 export function MoreDetail({ burrow, messageId }: MoreDetailProps) {
   const { t } = useWebI18n();
   const toast = useToast();
-  const failed = () => toast.show('Couldn’t ask for more detail. Try again.');
+  const failed = () => toast.show(liveT('actionText.moreDetailFailed'));
   const ask = useRequestMore(burrow, {
     onSuccess: (result) => {
       if (result.status !== 'ok') failed();

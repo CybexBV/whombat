@@ -189,20 +189,33 @@ function causeLine(cause: ThingCause): WireNotice {
 
 /**
  * A page's head and fields while the thing is held quiet: down because of something else
- * is grey with the cause's words as its badge; kept quiet, or quiet with its server, keeps its status. `keptQuiet` and `causedBy` for the page.
+ * is grey with the cause's words as its badge; kept quiet, or quiet with its server, keeps its status. `keptQuiet` and
+ * `causedBy` for the page, and `badgeIsHold` when the badge says what the hold's line says, decided here in English
+ * because the words are translated after.
  */
 export function heldPage(
   marked: Pick<MarkedLines, 'keptQuiet' | 'causedBy'>,
   head: { status: ThingStatus; badge: string },
 ): {
   head: { status: ThingStatus; badge: string };
-  fields: { keptQuiet?: KeptQuiet; causedBy?: ThingCause };
+  fields: { keptQuiet?: KeptQuiet; causedBy?: ThingCause; badgeIsHold: boolean };
 } {
+  const caused = !!marked.causedBy && !marked.keptQuiet && marked.causedBy.kind !== 'quiet';
+  const shown = caused
+    ? { status: 'unknown' as const, badge: (marked.causedBy as ThingCause).words.slice(0, 60) }
+    : head;
   const fields = {
     ...(marked.keptQuiet ? { keptQuiet: marked.keptQuiet } : {}),
     ...(marked.causedBy ? { causedBy: marked.causedBy } : {}),
+    badgeIsHold: badgeIsHold(marked, shown.badge),
   };
-  if (marked.causedBy && !marked.keptQuiet && marked.causedBy.kind !== 'quiet')
-    return { head: { status: 'unknown', badge: marked.causedBy.words.slice(0, 60) }, fields };
-  return { head, fields };
+  return { head: shown, fields };
+}
+
+/** Whether a head's badge is the hold's words: a kept-quiet window's first words, else the start of the cause's line. */
+function badgeIsHold(marked: Pick<MarkedLines, 'keptQuiet' | 'causedBy'>, badge: string): boolean {
+  const said = badge.trim();
+  if (!said) return false;
+  if (marked.keptQuiet) return marked.keptQuiet.words.split(' · ')[0] === said;
+  return !!marked.causedBy && marked.causedBy.words.startsWith(said);
 }

@@ -2,6 +2,7 @@ import { useRowMenu } from '../../app/shell/ContextMenu';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
+import { liveT } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import headerStyles from '../messaging/ConversationHeader.module.css';
 
@@ -18,9 +19,9 @@ export function BranchMenu({ conversationId, branch }: { conversationId: string;
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(branch);
-      toast.show(`Copied ${branch}.`);
+      toast.show(liveT('actionText.branch.copied', { branch }));
     } catch {
-      toast.show('Couldn’t copy the branch name.');
+      toast.show(liveT('actionText.branch.copyFailed'));
     }
   };
   return (
