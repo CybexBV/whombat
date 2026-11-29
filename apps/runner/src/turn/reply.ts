@@ -155,6 +155,8 @@ export class TurnReply {
    */
   readonly #quiet: boolean;
 
+  /** It made a schedule, whose card in the room says what the turn will do (and carries its buttons). */
+  #scheduled = false;
   constructor(ctx: DispatchContext) {
     this.#ctx = ctx;
     this.#quiet = quietTurn(ctx.dispatch.trigger);
@@ -215,6 +217,16 @@ export class TurnReply {
 
   /** One more message in front of people, unless the post joined one counted already. */
   #counted(delivery: Delivery): void {
+    // A schedule it made comes with its card (on the reply, or on its own after NO_REPLY): that card answers. A list or
+    // a cancel answers nothing.
+    if (ev.name === 'schedule') {
+      const made = structured?.schedule as { status?: unknown } | null | undefined;
+      if (ok && made && made.status !== 'ended') {
+        this.#scheduled = true;
+        this.#workedSincePost = false;
+      }
+      return;
+    }
     if (delivery.messageId) this.#messageIds.add(delivery.messageId);
     else this.#unnamedMessages++;
   }
@@ -245,7 +257,8 @@ export class TurnReply {
       dispatch.mode === 'reply' &&
       direct &&
       !this.#answeredByCard &&
-      ((!this.posted && !this.#handedToRun && !dispatch.postedAt) || this.#workedSincePost) &&
+      ((!this.posted && !this.#handedToRun && !this.#scheduled && !dispatch.postedAt) ||
+        this.#workedSincePost) &&
       noAnswer(this.#finalText)
     );
   }
@@ -289,6 +302,7 @@ export class TurnReply {
    * At the end of the turn: its answer, even when it sent a progress message earlier. When it answered only through a
    * posting tool, the shape of that answer is logged instead.
    */
+    this.#scheduled = false;
   async postFinal(deps: PostingDeps): Promise<void> {
     const text = this.#unposted();
     if (text) await this.#deliver(deps, text);

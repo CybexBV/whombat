@@ -320,6 +320,56 @@ describe('a Looks ahead check (Whombat looks-ahead.md)', () => {
     const calls: unknown[] = [];
     const mcp: WhombatMcp = {
       async call(name, args) {
+  it('takes a schedule it made as the answer, and still posts a final reply when there is one', async () => {
+    const made = (reply: TurnReply, status = 'active') => {
+      reply.toolCall({ type: 'tool_call', name: 'schedule', id: 'sch', input: { action: 'create' } });
+      reply.toolResult({
+        type: 'tool_result',
+        name: 'schedule',
+        id: 'sch',
+        ok: true,
+        outcome: {
+          structured: { status: 'ok', schedule: { id: 'sch_1', status }, schedules: [], others: 0 },
+        },
+      });
+    };
+    const quiet = setup();
+    made(quiet.reply);
+    quiet.reply.final({ type: 'final', text: 'NO_REPLY' });
+    expect(quiet.reply.needsCompletion).toBe(false);
+    await quiet.reply.postFinal(quiet.deps);
+    expect(quiet.calls).toEqual([]);
+
+    const said = setup();
+    made(said.reply);
+    said.reply.final({ type: 'final', text: 'I’ll check the deploy every hour.' });
+    expect(said.reply.needsCompletion).toBe(false);
+    await said.reply.postFinal(said.deps);
+    expect(said.calls).toHaveLength(1);
+
+    // Work after it, a refusal or a cancel answers nothing.
+    const after = setup();
+    made(after.reply);
+    after.reply.toolCall(worked);
+    after.reply.final({ type: 'final', text: 'NO_REPLY' });
+    expect(after.reply.needsCompletion).toBe(true);
+    const refused = setup();
+    refused.reply.toolCall({ type: 'tool_call', name: 'schedule', id: 'sch', input: {} });
+    refused.reply.toolResult({
+      type: 'tool_result',
+      name: 'schedule',
+      id: 'sch',
+      ok: true,
+      outcome: { structured: { status: 'invalid', problems: ['Say when.'] } },
+    });
+    refused.reply.final({ type: 'final', text: 'NO_REPLY' });
+    expect(refused.reply.needsCompletion).toBe(true);
+    const cancelled = setup();
+    made(cancelled.reply, 'ended');
+    cancelled.reply.final({ type: 'final', text: 'NO_REPLY' });
+    expect(cancelled.reply.needsCompletion).toBe(true);
+  });
+
         calls.push({ name, args });
         return { ok: true, isError: false, body: { status: 'ok' } };
       },
