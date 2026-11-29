@@ -5,6 +5,7 @@
 import type { MessageValue as MessageEntry } from '@whombat/core/i18n';
 import type { EN } from './en';
 import { NL_SERVERS } from './nl-servers';
+import { NL_VAULT } from './nl-vault';
 
 export const NL = {
   // Common words
@@ -3064,4 +3065,5 @@ export const NL = {
   'search.type.AUTOMATION': 'AUTOMATISERING',
   // @end
   ...NL_SERVERS,
+  ...NL_VAULT,
 } as const satisfies Record<keyof typeof EN, MessageEntry>;

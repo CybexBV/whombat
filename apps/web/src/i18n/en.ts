@@ -5,6 +5,7 @@
  */
 import type { MessageCatalog } from '@whombat/core/i18n';
 import { EN_SERVERS } from './en-servers';
+import { EN_VAULT } from './en-vault';
 
 export const EN = {
   // Common words
@@ -3015,4 +3016,5 @@ export const EN = {
   'search.type.AUTOMATION': 'AUTOMATION',
   // @end
   ...EN_SERVERS,
+  ...EN_VAULT,
 } as const satisfies MessageCatalog;
