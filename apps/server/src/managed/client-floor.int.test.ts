@@ -64,9 +64,16 @@ describe('which app build a device runs', () => {
           .from(applianceEndpoints)
           .where(eq(applianceEndpoints.peerId, mara.peerId))
       )[0];
-    gate.drain('backup', m.t.services.clock(), { requestId: 'backup-seen', scope: 'writes', leaseMs: 60_000 });
+    gate.drain('backup', m.t.services.clock(), {
+      requestId: 'backup-seen',
+      scope: 'writes',
+      leaseMs: 60_000,
+    });
     try {
-      const { first } = await hello({ platform: 'android', buildNumber: 393030, build: 'android 3.93.3 (393030)' }, mara);
+      const { first } = await hello(
+        { platform: 'android', buildNumber: 393030, build: 'android 3.93.3 (393030)' },
+        mara,
+      );
       expect(first).toMatchObject({ t: 'welcome' });
       // Still waiting at the barrier: not in flight, not written.
       expect(gate.activeWrites).toBe(0);

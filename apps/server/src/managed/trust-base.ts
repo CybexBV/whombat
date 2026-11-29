@@ -182,7 +182,8 @@ export abstract class TrustBase {
       )
       .then(
         () => undefined,
-        (err: unknown) => this.services.log.warn({ err, endpointId }, 'could not keep when a device was last seen'),
+        (err: unknown) =>
+          this.services.log.warn({ err, endpointId }, 'could not keep when a device was last seen'),
       )
       .finally(() => {
         if (this.seenWrites.get(endpointId) === write) this.seenWrites.delete(endpointId);

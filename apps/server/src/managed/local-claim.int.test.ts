@@ -609,7 +609,9 @@ describe('a database that stalls or fails', () => {
       fail = reject;
     });
     // The wrong try's write hangs on its connection: it neither commits nor fails.
-    const slow = vi.spyOn(pool, 'transaction').mockImplementationOnce((() => stuck) as typeof pool.transaction);
+    const slow = vi
+      .spyOn(pool, 'transaction')
+      .mockImplementationOnce((() => stuck) as typeof pool.transaction);
     trust().verdictWaitMs = 400;
     try {
       const answer = await phone.request('enroll.claim.local.prove', {
