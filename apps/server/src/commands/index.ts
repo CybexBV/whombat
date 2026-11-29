@@ -40,6 +40,7 @@ import { SHARE_COMMANDS } from '../shares/commands';
 import { recordSkillChange, recordSkillInstall } from '../skills/commands';
 import { TEAM_REPORT_COMMANDS } from '../team-reports/commands';
 import { TRACKER_COMMANDS } from '../trackers/index';
+import { UPDATE_NOTE_COMMANDS } from '../update-notes/commands';
 import { ASK_SERVER_COMMANDS } from '../vault/ask-server';
 import { VAULT_ENTRY_COMMANDS } from '../vault/commands';
 import { VAULT_SSH_COMMANDS } from '../vault/ssh-commands';
@@ -228,6 +229,8 @@ export const COMMANDS: CommandDef[] = [
   ...SMART_HOME_COMMANDS,
   // Outages and their push — monitoring.md.
   ...INCIDENT_COMMANDS,
+  // The note about an update the box installed — update-notes.md.
+  ...UPDATE_NOTE_COMMANDS,
   // Where the people the person ticked were, 30 days — findmy-timeline.md.
   ...FIND_MY_TIMELINE_COMMANDS,
   ...FIND_MY_WATCH_COMMANDS,

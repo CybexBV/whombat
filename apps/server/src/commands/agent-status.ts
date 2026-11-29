@@ -4,8 +4,8 @@
  * in that place, `idle` otherwise. The agent only writes its RIGHT NOW line (`set_status`); the runtime and a
  * person's answer settle the status. Both are signed `agent.status` events by the agent.
  */
-import { type AgentStatus, MCP_TOOLS, topics } from '@whombat/core';
-import { and, eq, inArray, ne, sql } from 'drizzle-orm';
+import { type AgentStatus, MCP_TOOLS, QUIET_TRIGGERS, topics } from '@whombat/core';
+import { and, eq, inArray, notInArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../commit/types';
 import { defineCommand } from '../commit/types';
@@ -43,7 +43,7 @@ export async function settledStatus(tx: Tx, agentId: string): Promise<AgentStatu
         eq(dispatches.agentId, agentId),
         inArray(dispatches.state, ['claimed', 'running']),
         // A Looks ahead check is quiet: it never makes the assistant look busy (looks-ahead.md).
-        ne(dispatches.trigger, 'ahead'),
+        notInArray(dispatches.trigger, [...QUIET_TRIGGERS]),
       ),
     )
     .limit(1);

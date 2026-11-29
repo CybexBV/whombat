@@ -2,7 +2,7 @@
  * Waking an agent without a message (a turn nobody typed): the person's yes or no to a Vault ask (vault.md VT-32) and
  * their yes to what the agent asked for (docs/decisions/essentials-agents.md EA-07, trigger `approval_granted`).
  */
-import { type DispatchTrigger, newId } from '@whombat/core';
+import { type DispatchTrigger, newId, quietTurn } from '@whombat/core';
 import { and, eq, inArray, isNull, notInArray } from 'drizzle-orm';
 import { dispatchRuntimeFor } from '../chats/thread-runtime';
 import type { ApplyContext } from '../commit/types';
@@ -139,7 +139,7 @@ export async function wakeQuietly(
   const services = ctx.services;
   ctx.after(async () => {
     // A Looks ahead check is quiet: nothing shows it at work, as nothing may come of it (looks-ahead.md).
-    if (args.trigger !== 'ahead')
+    if (!quietTurn(args.trigger))
       services.typing.start(
         { conversationId: args.conversationId, threadRootId: args.threadRootId, principalId: agent.id },
         id,

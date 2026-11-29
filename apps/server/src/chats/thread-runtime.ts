@@ -10,6 +10,7 @@ import {
   type LocalModelView,
   localProviderModels,
   type ProviderModel,
+  quietTurn,
 } from '@whombat/core';
 import { eq, inArray } from 'drizzle-orm';
 import type { Db } from '../db/client';
@@ -79,7 +80,7 @@ export async function isBackgroundDispatch(
     current = parent;
   }
   // A Looks ahead check is always the assistant's own background work (looks-ahead.md).
-  if (current.trigger === 'ahead') return true;
+  if (quietTurn(current.trigger)) return true;
   if (current.trigger === 'look') {
     const [research] = await db
       .select({ askedById: lookResearches.askedById })

@@ -14,7 +14,13 @@
  * Each dispatch records the person it is for (`onBehalfOfAccountId`, CT-69): the person (one-person.md OP-01), or nobody for
  * an outsiders' turn (OP-17, `runtime/person.ts`).
  * */
-import { conversationLabel, type DispatchMode, type DispatchTrigger, newId } from '@whombat/core';
+import {
+  conversationLabel,
+  type DispatchMode,
+  type DispatchTrigger,
+  newId,
+  QUIET_TRIGGERS,
+} from '@whombat/core';
 import { and, eq, inArray, isNull, notInArray, or } from 'drizzle-orm';
 import { dispatchRuntimeFor } from '../chats/thread-runtime';
 import { loadBurrowRow } from '../commit/pipeline';
@@ -82,7 +88,7 @@ export async function personBehind(
  * carries its own prompt (RA-30); a person's message never joins a Looks ahead check, which reads strangers' text
  * (looks-ahead.md).
  */
-const OWN_TURNS: readonly DispatchTrigger[] = ['expand', 'schedule', 'ahead'];
+const OWN_TURNS: readonly DispatchTrigger[] = ['expand', 'schedule', ...QUIET_TRIGGERS];
 
 export interface QueuedDispatch {
   dispatchId: string;

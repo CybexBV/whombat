@@ -73,6 +73,7 @@ import type { Services } from '../services';
 import { teamReportsOffered } from '../team-reports/tool';
 import { NOT_A_TRACKER_TURN, trackerToolsInTurn } from '../trackers/access';
 import { unlandedFixOf } from '../trackers/unlanded';
+import { NOT_AN_UPDATE_NOTE, UPDATE_NOTE_TOOL_REFUSED } from '../update-notes/commands';
 import { vaultToolList } from '../vault/context';
 import { imageOf } from './image';
 import {
@@ -128,6 +129,7 @@ async function turnShape(
     code: canCode || run,
     outside: outsidersTurn(dispatch),
     ...(dispatch.trigger === 'ahead' ? { ahead: true } : {}),
+    ...(dispatch.trigger === 'update_note' ? { updateNote: true } : {}),
     ...(dispatch.trigger === 'ahead' && (await aheadCheckOfTurn(services.db, dispatch))?.source === 'triage'
       ? { aheadTriage: true }
       : {}),
@@ -369,6 +371,8 @@ async function notServed(
     return errorResult('forbidden', NOT_AN_AHEAD_CHECK);
   if (name === 'ahead_feedback') return errorResult('forbidden', NOT_AN_AHEAD_THREAD);
   if (row?.trigger === 'ahead') return errorResult('forbidden', AHEAD_TOOL_REFUSED);
+  if (name === 'update_note') return errorResult('forbidden', NOT_AN_UPDATE_NOTE);
+  if (row?.trigger === 'update_note') return errorResult('forbidden', UPDATE_NOTE_TOOL_REFUSED);
   if (name === 'ahead_watch') return errorResult('forbidden', NOT_THE_PERSONS_ASK);
   const account = row?.onBehalfOfAccountId ?? null;
   const connector = mcpToolConnector(name);

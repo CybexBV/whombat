@@ -18,7 +18,13 @@ import {
   type TurnSteer,
   type TurnSteering,
 } from '@whombat/agent-runtime';
-import { type DispatchContext, type Message, TURN_INJECT_MAX, type TurnInjection } from '@whombat/core';
+import {
+  type DispatchContext,
+  type Message,
+  quietTurn,
+  TURN_INJECT_MAX,
+  type TurnInjection,
+} from '@whombat/core';
 import type { RunnerApi } from './api';
 import { prepareTurnFiles } from './attachments';
 import type { FilesCache } from './files-cache';
@@ -59,8 +65,9 @@ export function followUpPrompt(ctx: DispatchContext, m: Message): string {
 export function takesFollowUps(ctx: DispatchContext): boolean {
   const d = ctx.dispatch;
   if (d.mode === 'answer') return false;
-  // A Looks ahead check takes none: nobody's words may join a turn that reads strangers' text (looks-ahead.md).
-  return !['feedback', 'search', 'expand', 'automation', 'ahead'].includes(d.trigger);
+  // A Looks ahead check takes none: nobody's words may join a turn that reads strangers' text (looks-ahead.md); nor does
+  // an update note, which only writes its note.
+  return !['feedback', 'search', 'expand', 'automation'].includes(d.trigger) && !quietTurn(d.trigger);
 }
 
 /** The follow-ups of a turn whose provider can take them (`capabilities().steering`); null otherwise. */

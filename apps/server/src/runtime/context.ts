@@ -16,6 +16,7 @@ import {
   PLAN_MAX_STEPS,
   type Plan,
   type PrincipalLite,
+  quietTurn,
 } from '@whombat/core';
 import { DEFAULT_LOCALE, formatLocaleOf, LANGUAGE_DEFAULT_LOCALE, resolveLanguage } from '@whombat/core/i18n';
 import { and, asc, desc, eq, or, sql } from 'drizzle-orm';
@@ -76,6 +77,7 @@ import { personWordsFor, t3ThreadsOf } from '../t3code/follow';
 import { t3HandoffsOf } from '../t3code/handoffs';
 import { trackerDispatchContext } from '../trackers/access';
 import { unlandedFixOf } from '../trackers/unlanded';
+import { updateNoteContextOf } from '../update-notes/turn';
 import { vaultContextFor } from '../vault/context';
 import { webSearchDispatch } from '../web-search/store';
 import { contextThreadCandidates, contextWindowCandidates } from './context-selection';
@@ -233,7 +235,7 @@ export async function buildDispatchContext(
         ? contextWindowCandidates(db, conversation.id, WINDOW_SIZE, conversation.roomClearedAt)
         : ([] as MessageCandidate[]),
       // A Looks ahead check works in a thread that is there only once it found something (looks-ahead.md).
-      row.threadRootId && row.trigger !== 'ahead'
+      row.threadRootId && !quietTurn(row.trigger)
         ? contextThreadCandidates(db, agent.id, row.threadRootId, THREAD_REPLIES)
         : null,
     ]);
@@ -403,6 +405,7 @@ export async function buildDispatchContext(
     undoRequest,
     look,
     ahead,
+    updateNote,
     facts,
     topic,
     link,
@@ -445,6 +448,8 @@ export async function buildDispatchContext(
     outside ? null : side(async () => lookContextOf(db, row)),
     // Something on the person's calendar or inbox to check ahead, or what such a check told them (looks-ahead.md).
     outside ? null : side(async () => aheadContextOf(services, db, row)),
+    // What an update brought, for the note the assistant writes about it (update-notes.md).
+    outside ? null : side(async () => updateNoteContextOf(db, row)),
     outside ? [] : side(async () => burrowFacts(services, row.burrowId, principalRows)),
     // A task chat tells the turn its title and what it is about (“This chat is about the server pve-02.”), a person's
     // Chat whose it is and what the thread is about; for the agent only.
@@ -585,6 +590,7 @@ export async function buildDispatchContext(
     ...(undoRequest ? { undoRequest } : {}),
     ...(look ? { look } : {}),
     ...(ahead ? { ahead } : {}),
+    ...(updateNote ? { updateNote } : {}),
     // The quiet hours for changes (care-plan.md): when the person's changes that can wait happen. Not in outsiders' turns.
     ...(person ? { changeWindow: changeWindowOf(burrowRow) } : {}),
     // A question asked at the desk screen, spoken or typed there (desk-display-talk.md DK-T05): the runner asks for an

@@ -476,4 +476,20 @@ export const runtimeReleases = pgTable('runtime_releases', {
   /** The newest migration it has (`0015_runtime_releases`). */
   schema: text('schema'),
   firstStartedAt: ts('first_started_at').notNull(),
+  /**
+   * What the box ran with it (docs/decisions/update-notes.md): Whombat's version, the Hermes Agent's once a runner said,
+   * the operating system's and the kernel's, so the note about the next update can say what it changed. Null: a release
+   * from before it was kept.
+   */
+  runs: jsonb('runs').$type<BoxRuns>(),
 });
+
+/** What a box runs (`runtime_releases.runs`); each part absent while unknown. */
+export interface BoxRuns {
+  whombat?: string;
+  assistant?: string;
+  /** The operating system's version (`VERSION_ID`, “26.05”) and build (`BUILD_ID`, which moves with its packages). */
+  system?: string;
+  systemBuild?: string;
+  kernel?: string;
+}

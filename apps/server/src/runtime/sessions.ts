@@ -15,7 +15,14 @@
  */
 import { createHash } from 'node:crypto';
 import { promptCacheTtlMs } from '@whombat/agent-runtime/cache';
-import { conversationKeyFor, type DispatchSession, type HermesHome, type SpendUsage } from '@whombat/core';
+import {
+  conversationKeyFor,
+  type DispatchSession,
+  type DispatchTrigger,
+  type HermesHome,
+  quietTurn,
+  type SpendUsage,
+} from '@whombat/core';
 import { and, desc, eq, gte, inArray, isNotNull, isNull, like, ne, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../commit/types';
 import type { Db, Tx } from '../db/client';
@@ -36,14 +43,15 @@ export function usesSessions(
 ): boolean {
   // A Feedback assessment never resumes or records a session, nor does an automation's step: each is a fresh turn of
   // the agent. Nor does a Looks ahead check (looks-ahead.md): it read mail and web pages, and the person's reply in its
-  // thread starts fresh from what it posted, so what those said can't steer a turn that may act.
+  // thread starts fresh from what it posted, so what those said can't steer a turn that may act. An update note only
+  // writes its note.
   return (
     d.mode === 'reply' &&
     !d.runId &&
     !d.search &&
     d.trigger !== 'feedback' &&
     d.trigger !== 'automation' &&
-    d.trigger !== 'ahead'
+    !(d.trigger && quietTurn(d.trigger as DispatchTrigger))
   );
 }
 
@@ -66,7 +74,7 @@ const sessionTurn = and(
   eq(dispatches.mode, 'reply'),
   isNull(dispatches.runId),
   isNull(dispatches.search),
-  sql`${dispatches.trigger} not in ('feedback', 'automation', 'ahead')`,
+  sql`${dispatches.trigger} not in ('feedback', 'automation', 'ahead', 'update_note')`,
   like(dispatches.providerSessionId, `${HERMES_SESSION}%`),
 );
 

@@ -26,6 +26,7 @@ import {
   PERSONAL_ACTION_TYPES,
   type PersonalActionType,
   SHOW_PAGES_TOOL,
+  UPDATE_NOTE_TOOL_NAMES,
   VAULT_SELF_SERVE_TOOL_NAMES,
 } from '@whombat/core';
 import { servedToolDescription } from './descriptions';
@@ -367,6 +368,11 @@ export interface TurnShape {
    * is served `ahead_triage` alone, which no other check is served. Absent: no.
    */
   aheadTriage?: boolean;
+  /**
+   * An update note (trigger `update_note`; docs/decisions/update-notes.md): Whombat's quiet turn that writes the person
+   * a short note about an update the box installed. Served `update_note` alone, which no other turn is. Absent: no.
+   */
+  updateNote?: boolean;
 }
 
 /**
@@ -442,6 +448,9 @@ export const CODE_TOOLS = [
 
 /** Whether a turn of this shape is served the tool (PE-05); the other listing rules (keys, connectors) still apply. */
 export function toolFitsTurn(name: McpToolName, turn: TurnShape): boolean {
+  // An update note only writes its note.
+  if (turn.updateNote) return (UPDATE_NOTE_TOOL_NAMES as readonly string[]).includes(name);
+  if ((UPDATE_NOTE_TOOL_NAMES as readonly string[]).includes(name)) return false;
   // A triage pass reads nothing but what Whombat gave it: it only picks.
   if (turn.ahead)
     return turn.aheadTriage ? name === 'ahead_triage' : AHEAD_TOOLS.includes(name) && name !== 'ahead_triage';
@@ -667,8 +676,8 @@ function listedOwnTool(name: McpToolName, sel: ServedSelection): boolean {
  * none (`visibleConnections`, outsiders-turns.md OT-11).
  */
 function trailingTools(sel: ServedSelection): McpToolName[] {
-  // A Looks ahead check has neither (looks-ahead.md, `AHEAD_TOOLS`).
-  if (sel.turn.ahead) return [];
+  // A Looks ahead check has neither (looks-ahead.md, `AHEAD_TOOLS`), nor has an update note.
+  if (sel.turn.ahead || sel.turn.updateNote) return [];
   return [
     ...(sel.browser === 'none' || sel.turn.outside === true ? [] : BROWSER_TOOLS),
     ...(sel.connections ? CONNECTION_TOOL_NAMES : []),

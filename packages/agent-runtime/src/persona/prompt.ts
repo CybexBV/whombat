@@ -60,6 +60,7 @@ import { ghLines } from './gh';
 import { personalLines } from './personal';
 import { planStepLines } from './plans';
 import { trackerTurnLines } from './tracker';
+import { updateNoteTurnLines } from './update-note';
 import { AGENT_VOICES, voiceCueLines, voiceLimits } from './voices';
 import {
   councilTurnLines,
@@ -487,7 +488,7 @@ export function languageLines(
   const lang = resolveLanguage(ctx.locale);
   if (lang === 'nl') {
     return [
-      'Language: reply to the person in natural, plain informal Dutch (use je/jouw, never u). Keep familiar Dutch IT terms (server, back-up, container, VM, passkey, Tailscale, pull request, Wi-Fi, Bluetooth, DNS, SSH, GitHub) and use the Dutch UI names (Instellingen, Kluis, Overzicht, Koppelingen, Automatiseringen, Actie nodig, Meer details). Write report_done, look_report, ahead_report and post_answer summaries in Dutch too.',
+      'Language: reply to the person in natural, plain informal Dutch (use je/jouw, never u). Keep familiar Dutch IT terms (server, back-up, container, VM, passkey, Tailscale, pull request, Wi-Fi, Bluetooth, DNS, SSH, GitHub) and use the Dutch UI names (Instellingen, Kluis, Overzicht, Koppelingen, Automatiseringen, Actie nodig, Meer details). Write report_done, look_report, ahead_report, update_note and post_answer summaries in Dutch too.',
       `${MACHINE_WORDS} Words a tool shows the person (titles, summaries, messages, questions, card text) are in Dutch.`,
     ];
   }
@@ -682,7 +683,8 @@ function requestLines(ctx: DispatchContext): string[] {
     trigger === 'delegation' ||
     trigger === 'look' ||
     trigger === 'look_fix' ||
-    trigger === 'ahead'
+    trigger === 'ahead' ||
+    trigger === 'update_note'
   ) {
     // The schedule's, the job's, the tasks', the T3 Code threads' or the look's lines say what to do (RA-30, RA-31,
     // TF-12, t3code.md, look-research.md).
@@ -740,6 +742,8 @@ export function turnPrompt(ctx: DispatchContext, options: TurnPromptOptions = {}
   if (ctx.dispatch.mode === 'answer' && ctx.search) return joined([...preface, '', ...answerLines(ctx)]);
   // A Looks ahead check: no conversation, no reply; its lines are the whole request (looks-ahead.md).
   if (ctx.dispatch.trigger === 'ahead') return joined([...preface, '', ...aheadTurnLines(ctx)]);
+  // An update note: no conversation, no reply; what the update brought and how to end (update-notes.md).
+  if (ctx.dispatch.trigger === 'update_note') return joined([...preface, '', ...updateNoteTurnLines(ctx)]);
   return joined([
     ...preface,
     '',

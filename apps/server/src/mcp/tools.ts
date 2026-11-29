@@ -103,6 +103,7 @@ import { reportToWhombatTeamTool, whombatTeamReportsTool } from '../team-reports
 import { watchChecksTool } from '../things/quiet/agent';
 import { quietUntilTool } from '../things/quiet/window-service';
 import { trackerItemTool, trackerReadTool } from '../trackers/access';
+import { writeUpdateNote } from '../update-notes/commands';
 import { vaultAddServerTool } from '../vault/add-server';
 import { vaultAskTool } from '../vault/ask';
 import { vaultSaveTool } from '../vault/save';
@@ -734,6 +735,9 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
     forgetSeen(ctx.services, ctx.dispatch.id);
     return out;
   },
+  // An update note's one tool: the note, kept for the Inbox (update-notes.md).
+  update_note: (ctx, input) =>
+    run(ctx, writeUpdateNote, { dispatchId: ctx.dispatch.id, note: input.note }, (r) => ({ kept: r.kept })),
   // A triage pass's end: its picks by number, nothing else.
   ahead_triage: async (ctx, input) => {
     const out = await run(ctx, triageAhead, { dispatchId: ctx.dispatch.id, picks: input.picks }, (r) => ({
