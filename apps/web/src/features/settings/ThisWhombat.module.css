@@ -211,7 +211,8 @@
   border-radius: var(--radius-pill);
   background: var(--sf);
   color: var(--ink);
-  font: 600 13px var(--font-mono);
+  font: 600 13px var(--font-sans);
+  font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
 

@@ -312,7 +312,7 @@ test('updates: when to update, the hours, and Update now for one waiting for the
   const updates = page.getByRole('region', { name: 'UPDATES', exact: true });
   const row = updates.locator('[data-row="update-window"]');
   await expect(row.getByText('When to update')).toBeVisible();
-  await row.getByRole('radio', { name: 'Set hours' }).click();
+  await row.getByText('Set hours', { exact: true }).click();
   await expect(page.getByText(/install between 03:00 and 06:00/)).toBeVisible();
   await row.getByRole('combobox', { name: 'Until' }).selectOption('05:00');
   await expect(page.getByText(/install between 03:00 and 05:00/)).toBeVisible();
