@@ -14,7 +14,7 @@ import {
   homeStateTriggerMatches,
 } from '@whombat/core';
 import { and, asc, eq, gt, lte, sql } from 'drizzle-orm';
-import type { Db } from '../../db/client';
+import type { Db, Tx } from '../../db/client';
 import { automationRuns, automationWaits, events } from '../../db/schema/index';
 
 type Wait = typeof automationWaits.$inferSelect;
@@ -51,7 +51,7 @@ export async function dueHomeWaits(tx: Db, burrowId: string, now: Date) {
 }
 
 /** Ends a wait. */
-export async function dropHomeWait(tx: Db, automationId: string, key: string): Promise<void> {
+export async function dropHomeWait(tx: Tx, automationId: string, key: string): Promise<void> {
   await tx
     .delete(automationWaits)
     .where(and(eq(automationWaits.automationId, automationId), eq(automationWaits.key, key)));
@@ -63,7 +63,7 @@ export async function dropHomeWait(tx: Db, automationId: string, key: string): P
  * `forMinutes` starts now, one that matches only triggers with it waits the shortest of them.
  */
 export async function claimHomeChange(
-  tx: Db,
+  tx: Tx,
   automationId: string,
   version: number,
   definition: Pick<AutomationDefinition, 'triggers'>,
@@ -103,7 +103,7 @@ export async function claimHomeChange(
  * can't tell, the wait asks again each minute for an hour after its time.
  */
 export async function claimDueHomeWait(
-  tx: Db,
+  tx: Tx,
   wait: Wait,
   version: number,
   definition: Pick<AutomationDefinition, 'triggers'>,

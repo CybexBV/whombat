@@ -72,7 +72,7 @@ export function devicePoints(
 
 /** Stores one moment's values (inside the caller's transaction); a value of `undefined` is left out. */
 export async function recordPoints(
-  tx: Tx | Db,
+  tx: Tx,
   connectionId: string,
   at: Date,
   values: Record<string, number | null | undefined>,

@@ -5,7 +5,7 @@ import {
   thingTriggerDueAt,
 } from '@whombat/core';
 import { and, asc, eq, gt, isNotNull, lte } from 'drizzle-orm';
-import type { Db } from '../../db/client';
+import type { Db, Tx } from '../../db/client';
 import { events, incidents, incidentTriggers } from '../../db/schema/index';
 import { holdsIncident } from '../../incidents/holds';
 import { type LiveLooks, type LookNow, lookNow, observeThings, readLiveLooks } from '../../incidents/looks';
@@ -53,7 +53,7 @@ export async function dueIncidentTriggers(tx: Db, burrowId: string, now: Date) {
     .limit(500);
 }
 
-export async function dropIncidentTrigger(tx: Db, pending: Pick<Pending, 'automationId' | 'incidentId'>) {
+export async function dropIncidentTrigger(tx: Tx, pending: Pick<Pending, 'automationId' | 'incidentId'>) {
   await tx
     .delete(incidentTriggers)
     .where(
@@ -71,7 +71,7 @@ export async function dropIncidentTrigger(tx: Db, pending: Pick<Pending, 'automa
  * bad on the thing. An incident can stay open for another line after the one that started the wait cleared.
  */
 export async function claimIncidentTrigger(
-  tx: Db,
+  tx: Tx,
   automationId: string,
   version: number,
   triggers: readonly ThingTrigger[],

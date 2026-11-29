@@ -6,7 +6,7 @@
  * more leaves its entry a Whombat entry like any other.
  */
 import { and, eq, isNull, or } from 'drizzle-orm';
-import type { Db, Tx } from '../../db/client';
+import type { Tx } from '../../db/client';
 import { vaultOnePasswordLinks, vaultOnePasswordState } from '../../db/schema/index';
 import type { Services } from '../../services';
 import { onePasswordConnectionOf, onePasswordVaultId } from './store';
@@ -28,7 +28,7 @@ export function restoringVault<T>(services: Services, commit: () => Promise<T>):
  * the vault (a restore never calls 1Password).
  */
 export async function relinkOnePassword(
-  tx: Db | Tx,
+  tx: Tx,
   burrowId: string,
   entryId: string,
   itemId: string,
@@ -105,7 +105,7 @@ export async function relinkOnePassword(
  * A restored file replaced what an entry signs in with: when it is paired, the pair forgets its base, so the next pass
  * reads the item and 1Password's version wins (the file is the older side), whether or not the file named the item.
  */
-export async function forgetOnePasswordBase(tx: Db | Tx, entryId: string): Promise<void> {
+export async function forgetOnePasswordBase(tx: Tx, entryId: string): Promise<void> {
   await tx
     .update(vaultOnePasswordLinks)
     .set({ base: null, itemVersion: null, itemUpdatedAt: null, refused: null, updatedAt: new Date() })

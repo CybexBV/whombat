@@ -83,7 +83,7 @@ export async function recordForgottenSessions(
  * A home came back from a backup (HN-K03): every session forgotten in it is deleted again, as the archive may hold ones
  * forgotten since it was made.
  */
-export async function hermesHomeRestored(tx: Db, home: HermesHome): Promise<void> {
+export async function hermesHomeRestored(tx: Tx, home: HermesHome): Promise<void> {
   await tx.update(hermesSessionDrops).set({ handedAt: null }).where(eq(hermesSessionDrops.home, home));
 }
 

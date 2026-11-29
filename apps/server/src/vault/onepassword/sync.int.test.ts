@@ -795,7 +795,7 @@ describe('backups', () => {
       .update(vaultOnePasswordLinks)
       .set({ refused: (await linkOf(bank))?.base ?? null })
       .where(eq(vaultOnePasswordLinks.entryId, bank));
-    await relinkOnePassword(t.services.db, BURROW, bank, itemId);
+    await t.services.db.transaction((tx) => relinkOnePassword(tx, BURROW, bank, itemId));
     expect((await linkOf(bank))?.base).toBeNull();
     expect((await linkOf(bank))?.refused).toBeNull();
     await sync();
@@ -843,7 +843,7 @@ describe('backups', () => {
         updatedAt: new Date(),
       })
       .where(eq(vaultEntries.id, bank));
-    await forgetOnePasswordBase(t.services.db, bank);
+    await t.services.db.transaction((tx) => forgetOnePasswordBase(tx, bank));
     await sync();
     expect(await passwordOf(bank)).toBe('newest-in-1password');
     expect(fake.field(itemId, 'password')).toBe('newest-in-1password');
@@ -852,7 +852,9 @@ describe('backups', () => {
   it('a restored pair whose item is gone becomes a Whombat entry like any other', async () => {
     const lone = await addLogin('Lone', 'mara', 'lone-pass-1');
     await t.services.db.delete(vaultOnePasswordLinks).where(eq(vaultOnePasswordLinks.entryId, lone));
-    await relinkOnePassword(t.services.db, BURROW, lone, 'gonegonegonegonegonegone01');
+    await t.services.db.transaction((tx) =>
+      relinkOnePassword(tx, BURROW, lone, 'gonegonegonegonegonegone01'),
+    );
     await sync();
     // Not removed: put in as a new item instead.
     expect(await entry(lone)).toBeDefined();
@@ -946,7 +948,7 @@ describe('restoring while work waits', () => {
     // Brought back from a backup before the next pass archived its item.
     const back = await addLogin('Mail', 'mara', 'mail-pass-old');
     await t.services.db.delete(vaultOnePasswordLinks).where(eq(vaultOnePasswordLinks.entryId, back));
-    await relinkOnePassword(t.services.db, BURROW, back, mailItem);
+    await t.services.db.transaction((tx) => relinkOnePassword(tx, BURROW, back, mailItem));
     const link = await linkOf(back);
     expect(link).toMatchObject({ itemId: mailItem, state: 'synced', base: null });
     const before = fake.count('create');
@@ -1529,7 +1531,7 @@ describe('an archive and a restore at once', () => {
     await held.reached;
     // Brought back from a backup while the pass reads: it takes the pair whose item waits to be archived.
     const back = await addLogin('Mail', 'mara', 'mail-pass-1');
-    await relinkOnePassword(t.services.db, BURROW, back, mailItem);
+    await t.services.db.transaction((tx) => relinkOnePassword(tx, BURROW, back, mailItem));
     held.release();
     await running;
     expect(fake.isArchived(mailItem)).toBe(false);
@@ -1695,7 +1697,7 @@ describe('a restore while an archive is sent', () => {
     let writing: boolean | null = null;
     const restoring = restoringVault(t.services, async () => {
       writing = gate.writing;
-      await relinkOnePassword(t.services.db, BURROW, back, mailItem);
+      await t.services.db.transaction((tx) => relinkOnePassword(tx, BURROW, back, mailItem));
     });
     held.release();
     await Promise.all([running, restoring]);
@@ -1913,7 +1915,7 @@ describe('a lost create whose item was taken meanwhile', () => {
     await held.reached;
     // Restored meanwhile, another entry takes that item.
     const other = await addLogin('Other', 'mara', 'other-pass-1', 'https://public.example/other');
-    await relinkOnePassword(t.services.db, BURROW, other, made);
+    await t.services.db.transaction((tx) => relinkOnePassword(tx, BURROW, other, made));
     fake.calls = [];
     held.release();
     await running;
@@ -1941,7 +1943,7 @@ describe('a token that can only read', () => {
     await held.reached;
     // The archive this pass means to send is skipped (the entry came back); the new entry's create is its one try.
     const back = await addLogin('Mail', 'mara', 'mail-pass-1');
-    await relinkOnePassword(t.services.db, BURROW, back, mailItem);
+    await t.services.db.transaction((tx) => relinkOnePassword(tx, BURROW, back, mailItem));
     fake.calls = [];
     held.release();
     await running;

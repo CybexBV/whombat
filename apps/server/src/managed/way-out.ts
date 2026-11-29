@@ -30,6 +30,7 @@ import { and, desc, eq, gte, isNull, or } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { burrows, wayOutOutages } from '../db/schema/index';
 import type { WayOutOutageRow } from '../db/schema/quiet-windows';
+import { dbWrite } from '../db/writes';
 import { homeAudience, publishHomeChanged } from '../home/notify';
 import { registerNeedsYouSource, type SourceCtx } from '../home/registry';
 import { loadPrincipalRow } from '../read/principals';
@@ -354,7 +355,7 @@ export class WayOutWatch {
     if (!change.open && !change.close) return seen;
     const burrowIds = (await this.services.db.select({ id: burrows.id }).from(burrows)).map((b) => b.id);
     const [first] = burrowIds;
-    const write = async (tx: Db | Tx) => {
+    const write = async (tx: Tx) => {
       if (change.close && current)
         await tx.update(wayOutOutages).set({ endedAt: now }).where(eq(wayOutOutages.id, current.id));
       if (change.open)
@@ -365,7 +366,8 @@ export class WayOutWatch {
           endedAt: null,
         });
     };
-    if (!first) await write(this.services.db);
+    // With no Whombat to tell there is no commit to write it in; it still waits for a backup's hold like any write.
+    if (!first) await dbWrite(this.services.db, (w) => w.transaction(write));
     else
       await this.services.pipeline.transact(first, async (session) => {
         await write(session.tx);

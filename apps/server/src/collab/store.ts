@@ -7,7 +7,7 @@
  */
 import { and, asc, count, eq, lte } from 'drizzle-orm';
 import * as Y from 'yjs';
-import type { Database, Db } from '../db/client';
+import type { Database, Db, Tx } from '../db/client';
 import { canvases, canvasUpdates } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
 
@@ -42,7 +42,7 @@ export async function loadCanvasState(db: Db, canvasId: string): Promise<StoredC
 }
 
 export async function insertCanvasUpdate(
-  tx: Db,
+  tx: Tx,
   row: { canvasId: string; update: Uint8Array; authorId: string | null; createdAt: Date },
 ): Promise<number> {
   const [inserted] = await tx
