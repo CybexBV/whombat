@@ -1,10 +1,16 @@
 /**
- * Mentions. Segmentation is identical to the mock (`segs`): split on `@` followed by a capitalised word,
- * drop empty parts. Every `@Name` segment renders brand/600, whether or not it resolves to a principal.
+ * Mentions. Segmentation is the mock's (`segs`): split on `@` followed by a capitalised word, drop empty parts. Every
+ * `@Name` segment renders brand/600, whether or not it resolves to a principal.
  */
 
-/** Same pattern as the mock: `@` + one capital letter + lowercase letters. */
-export const MENTION_PATTERN = /@([A-Z][a-z]+)/g;
+/**
+ * The mock's pattern, `@` + one capital letter + lowercase letters, in any script, so `@Inès` and `@Øystein` are
+ * mentions as `@Mara` is.
+ */
+export const MENTION_PATTERN = /@(\p{Lu}[\p{Ll}\p{M}]+)/gu;
+const MENTION_SPLIT = /(@\p{Lu}[\p{Ll}\p{M}]+)/u;
+/** A whole word of that shape: a name that is mentioned by itself (`Inès`), not only in full. */
+const MENTION_WORD = /^\p{Lu}[\p{Ll}\p{M}]+$/u;
 
 export interface TextSegment {
   text: string;
@@ -14,7 +20,7 @@ export interface TextSegment {
 /** "Morning. @Toffee can you…" → [{text:'Morning. '}, {text:'@Toffee', mention:true}, {text:' can you…'}]. */
 export function segmentMentions(text: string): TextSegment[] {
   return String(text)
-    .split(/(@[A-Z][a-z]+)/)
+    .split(MENTION_SPLIT)
     .filter(Boolean)
     .map((part) => ({ text: part, mention: part[0] === '@' }));
 }
@@ -45,21 +51,66 @@ export function mentionNameOf(target: MentionTarget): string {
 }
 
 /**
- * Resolves `@Name` mentions to principal ids: the agent by name, people by short name or first name. The agent wins
- * over a person with the same first name. Unknown names are ignored.
+ * Resolves `@Name` mentions to principal ids, in the order they come: the agent by name, people by short name or first
+ * name. The agent wins over a person with the same first name. A person named in full (`@Noor Visser`) is that person,
+ * whoever else shares the first name, and so is one whose name isn't a single capitalised word (`@Jean-Luc`). Unknown
+ * names are ignored.
  *
  * Resolves on `canonicalizeMentions(text, principals)` (0.33, MS-C02), so `@dusty` and `@DUSTY` mention Dusty exactly
  * as `@Dusty` does.
  */
 export function resolveMentions(text: string, principals: readonly MentionTarget[]): string[] {
-  const ids: string[] = [];
-  for (const name of mentionNames(canonicalizeMentions(text, principals))) {
+  const source = canonicalizeMentions(text, principals);
+  const hits = new Map<string, number>();
+  const add = (id: string, at: number) => {
+    if (!hits.has(id) || (hits.get(id) as number) > at) hits.set(id, at);
+  };
+  const inFull = new Set<number>();
+  if (source.includes('@')) {
+    // Longest names first, so `@Ann Lee Smith` isn't also Ann Lee.
+    const named = principals
+      .filter((p) => p.kind === 'person' && !MENTION_WORD.test(p.name.trim()))
+      .sort((a, b) => b.name.length - a.name.length);
+    for (const p of named)
+      for (const at of namedAt(source, p.name.trim()))
+        if (!inFull.has(at)) {
+          inFull.add(at);
+          add(p.id, at);
+        }
+  }
+  for (const m of source.matchAll(MENTION_PATTERN)) {
+    const at = m.index as number;
+    if (inFull.has(at)) continue;
+    const name = m[1] as string;
     const agent = principals.find((p) => p.kind === 'agent' && p.name === name);
     const person = principals.find((p) => p.kind === 'person' && mentionNameOf(p) === name);
     const hit = agent ?? person;
-    if (hit && !ids.includes(hit.id)) ids.push(hit.id);
+    if (hit) add(hit.id, at);
   }
-  return ids;
+  return [...hits].sort((a, b) => a[1] - b[1]).map(([id]) => id);
+}
+
+/** Where `@name` stands in `text` as a whole: not followed by a letter, mark or digit. */
+function namedAt(text: string, name: string): number[] {
+  const out: number[] = [];
+  if (!name) return out;
+  const word = `@${name}`;
+  for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1)) {
+    const next = text.slice(at + word.length, at + word.length + 2);
+    if (!/^[\p{L}\p{M}\p{N}]/u.test(next)) out.push(at);
+  }
+  return out;
+}
+
+/**
+ * What a composer's `@` list puts after the `@` for a target: the word it is mentioned by (`Noor`) when that names
+ * them alone, else a person's full name (`Noor Visser`), which `resolveMentions` reads as them.
+ */
+export function mentionInsertName(target: MentionTarget, targets: readonly MentionTarget[]): string {
+  const word = mentionNameOf(target);
+  if (target.kind === 'agent') return word;
+  const shared = targets.some((t) => t.id !== target.id && mentionNameOf(t) === word);
+  return MENTION_WORD.test(word) && !shared ? word : target.name.trim();
 }
 
 /* Mentions in any letter case (0.33, Whombat messaging.md MS-C01…MS-C03) ------------------------------------------- */

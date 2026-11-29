@@ -54,4 +54,10 @@ describe('withMention', () => {
     expect(at && withMention('ask @du', at.start, DUSTY)).toBe('ask @Dusty ');
     expect(withMention('@S', 0, SAM)).toBe('@Sam ');
   });
+
+  it('puts the full name in when someone else is named by the same word', () => {
+    const other = { ...SAM, id: 'prn_sam2', name: 'Sam Okoro' };
+    expect(withMention('@S', 0, SAM, [SAM, other])).toBe(`@${SAM.name} `);
+    expect(withMention('@S', 0, SAM, [SAM, DUSTY])).toBe('@Sam ');
+  });
 });

@@ -3,7 +3,7 @@
  * start of a name lists the people of the channels who match (the assistant among them), and picking one puts `@Name `
  * in place of what was typed. Nobody is addressed unless named: the assistant answers when it is. Pure.
  */
-import type { ChannelPerson } from '@whombat/core';
+import { type ChannelPerson, mentionInsertName } from '@whombat/core';
 
 /** The most names the list shows at once. */
 export const MENTION_SUGGESTIONS_MAX = 5;
@@ -51,13 +51,17 @@ export function mentionSuggestions(
     .map((s) => s.p);
 }
 
-/** The text with the `@word` being typed replaced by the picked person's name and a space. */
+/**
+ * The text with the `@word` being typed replaced by the picked person's name and a space: their full name when someone
+ * else among `people` is named by the same word, so the mention names only them.
+ */
 export function withMention(
   text: string,
   start: number,
-  p: Pick<ChannelPerson, 'kind' | 'name' | 'shortName'>,
+  p: Pick<ChannelPerson, 'id' | 'kind' | 'name' | 'shortName'>,
+  people: readonly Pick<ChannelPerson, 'id' | 'kind' | 'name' | 'shortName'>[] = [],
 ) {
-  return `${text.slice(0, start)}@${mentionName(p)} `;
+  return `${text.slice(0, start)}@${mentionInsertName(p, people)} `;
 }
 
 function fold(s: string): string {

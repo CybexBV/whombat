@@ -40,6 +40,7 @@ import {
   githubConnectedToast,
   handleFrom,
   logLineTone,
+  mentionInsertName,
   mentionNames,
   mentionQueryAt,
   mergeToast,
@@ -116,6 +117,29 @@ describe('mentions', () => {
     // Names that aren't the agent's or a person's mention nobody.
     expect(resolveMentions('@Banjo', targets)).toEqual([]);
     expect(resolveMentions('@Mara and @Ivo, see @Nobody', targets)).toEqual(['prn_mara']);
+  });
+
+  it('reads names in any script, and a full name as that one person', () => {
+    const ines = { id: 'prn_ines', kind: 'person' as const, name: 'Inès Laurent' };
+    const noorV = { id: 'prn_noor_v', kind: 'person' as const, name: 'Noor Visser' };
+    const noorB = { id: 'prn_noor_b', kind: 'person' as const, name: 'Noor Bakker' };
+    const jean = { id: 'prn_jean', kind: 'person' as const, name: 'Jean-Luc' };
+    const dusty = { id: 'prn_dusty', kind: 'agent' as const, name: 'Dusty' };
+    const all = [ines, noorV, noorB, jean, dusty];
+    expect(mentionNames('hi @Inès and @Øystein')).toEqual(['Inès', 'Øystein']);
+    expect(segmentMentions('@Inès ok').map((s) => s.text)).toEqual(['@Inès', ' ok']);
+    expect(resolveMentions('@Inès can you look?', all)).toEqual(['prn_ines']);
+    expect(resolveMentions('@Noor Bakker and @Dusty', all)).toEqual(['prn_noor_b', 'prn_dusty']);
+    expect(resolveMentions('@Dusty, @Noor Visser, @Jean-Luc', all)).toEqual([
+      'prn_dusty',
+      'prn_noor_v',
+      'prn_jean',
+    ]);
+
+    expect(mentionInsertName(ines, all)).toBe('Inès');
+    expect(mentionInsertName(noorV, all)).toBe('Noor Visser');
+    expect(mentionInsertName(jean, all)).toBe('Jean-Luc');
+    expect(mentionInsertName(dusty, all)).toBe('Dusty');
   });
 
   it('finds the @query at the caret for autocomplete', () => {

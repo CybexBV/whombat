@@ -523,8 +523,8 @@ function leadingSpaces(line: string): number {
 
 const SAFE_HREF = /^(https?:\/\/|mailto:)/i;
 const BARE_URL = /^https?:\/\/[^\s<>"'`]+/i;
-/** `@Name`. */
-const MENTION = /^@[A-Z][a-z]+/u;
+/** `@Name`, as `MENTION_PATTERN` finds it. */
+const MENTION = /^@\p{Lu}[\p{Ll}\p{M}]+/u;
 const WORD = /[\p{L}\p{N}]/u;
 
 /** Parses one paragraph's text (newlines become breaks). */

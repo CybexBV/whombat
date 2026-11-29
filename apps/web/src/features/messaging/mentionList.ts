@@ -1,9 +1,10 @@
 /**
  * The `@` list of a channel's composer (docs/app/decisions/members-channels.md): while the word before the caret starts
  * with `@`, the people and the assistant whose names start with what follows it. Choosing one puts `@Name ` in its
- * place, the form a mention takes everywhere (`mentionNameOf`).
+ * place, the form a mention takes everywhere (`mentionNameOf`), or the person's full name when someone else there is
+ * mentioned by the same word (`mentionInsertName`).
  */
-import { mentionNameOf, type Principal } from '@whombat/core';
+import { mentionInsertName, mentionNameOf, type Principal } from '@whombat/core';
 
 /** The `@word` the caret is in: where its `@` is and what follows it, in lower case; null when it isn't in one. */
 export function activeMention(text: string, caret: number): { start: number; query: string } | null {
@@ -47,14 +48,19 @@ export function mentionMatches(
   return [...hits].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name)).slice(0, max);
 }
 
-/** The draft with the `@word` at `start` (up to the caret) replaced by `@Name `, and where the caret goes. */
+/**
+ * The draft with the `@word` at `start` (up to the caret) replaced by `@Name `, and where the caret goes. `among` is who
+ * else the `@` list offers, so a name two of them share goes in as the full name.
+ */
 export function insertMention(
   text: string,
   start: number,
   caret: number,
   target: Mentionable,
+  among: readonly Principal[] = [],
 ): { text: string; caret: number } {
-  const insert = `@${mentionNameOf(target)} `;
+  const targets = among.filter((p): p is Mentionable => p.kind !== 'system');
+  const insert = `@${mentionInsertName(target, targets)} `;
   const after = text.slice(caret).replace(/^\S*\s?/u, '');
   return { text: text.slice(0, start) + insert + after, caret: start + insert.length };
 }

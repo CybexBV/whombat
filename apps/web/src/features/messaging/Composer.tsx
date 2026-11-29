@@ -312,7 +312,7 @@ function ComposerView({
   const chooseMention = (index: number) => {
     const target = mentionOptions[index];
     if (!mention || !target) return;
-    update(insertMention(value, mention.start, caret, target));
+    update(insertMention(value, mention.start, caret, target, mentionList ?? []));
   };
 
   const closePicker = () => {

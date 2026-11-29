@@ -33,6 +33,13 @@ describe('the @ list', () => {
     expect(insertMention('ask @sa now', 4, 7, sam)).toEqual({ text: 'ask @Sam now', caret: 9 });
     expect(insertMention('@', 0, 1, sam)).toEqual({ text: '@Sam ', caret: 5 });
   });
+
+  it('puts the full name in when someone else there is named by the same word', () => {
+    const other = person('prn_sam2', 'Sam Okoro', 'Sam');
+    const sam = people[0] as Extract<Principal, { kind: 'person' }>;
+    expect(insertMention('@sa', 0, 3, sam, [...people, other]).text).toBe('@Sam Rivera ');
+    expect(insertMention('@sa', 0, 3, sam, people).text).toBe('@Sam ');
+  });
 });
 
 describe('channelMentionables', () => {

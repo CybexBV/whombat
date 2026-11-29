@@ -42,7 +42,7 @@ export function MentionSuggestions({
       {shown.map((p, i) => (
         <Touchable
           key={p.id}
-          onPress={() => onPick(withMention(text, at.start, p))}
+          onPress={() => onPick(withMention(text, at.start, p, people))}
           feedback="wash"
           accessibilityRole="button"
           accessibilityLabel={`@${mentionName(p)}`}
