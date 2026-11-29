@@ -2694,6 +2694,7 @@ export const NL = {
   'boxPage.notifications': 'Meldingen komen via de Whombat-app of app.whombat.com.',
   'plans.addStepButton': 'Stap toevoegen',
   'plans.titleNeeded': 'Geef het plan een titel.',
+  'common.steps': 'Stappen',
   // @end
   ...NL_SERVERS,
 } as const satisfies Record<keyof typeof EN, MessageEntry>;

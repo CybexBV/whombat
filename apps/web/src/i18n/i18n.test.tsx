@@ -13,10 +13,12 @@ import userEvent from '@testing-library/user-event';
 import {
   backupOptionsText,
   BACKUP_OPTIONS_TEXT as ENGLISH_BACKUP_OPTIONS,
+  ownAddressWords,
   pushText,
 } from '@whombat/client/managed';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LegalPage } from '../legal/LegalPage';
+import { ClaimLinkForm } from '../managed/BoxRoot';
 import { fixtureServices, renderApp } from '../test/renderApp';
 import { BACKUP_OPTIONS_TEXT } from './clientWords';
 import { EN } from './en';
@@ -216,6 +218,25 @@ describe('the language a new box is claimed in', () => {
   it('takes the tab’s test language, but never the pseudo-locale', () => {
     expect(claimantLocale(null, '?lang=nl', ['en'])).toBe('nl-NL');
     expect(claimantLocale(null, '?lang=pseudo', ['en'])).toBe('en-GB');
+  });
+});
+
+describe('a visitor’s claim screen', () => {
+  it('follows a language switch and keeps what was typed', async () => {
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['nl-BE', 'en']);
+    render(
+      <WebI18nProvider scope="visitor">
+        <ClaimLinkForm wrong={false} onLink={() => {}} />
+      </WebI18nProvider>,
+    );
+    const dutch = ownAddressWords('nl-NL').openOnScreen;
+    const english = ownAddressWords().openOnScreen;
+    expect(dutch.title).not.toBe(english.title);
+    await screen.findByRole('heading', { name: dutch.title });
+    await userEvent.type(screen.getByRole('textbox'), 'abc');
+    await userEvent.click(screen.getByRole('button', { name: 'English' }));
+    await screen.findByRole('heading', { name: english.title });
+    expect(screen.getByRole('textbox')).toHaveProperty('value', 'abc');
   });
 });
 

@@ -2652,6 +2652,7 @@ export const EN = {
   'boxPage.notifications': 'Notifications come through the Whombat app or app.whombat.com.',
   'plans.addStepButton': 'Add step',
   'plans.titleNeeded': 'Give the plan a title.',
+  'common.steps': 'Steps',
   // @end
   ...EN_SERVERS,
 } as const satisfies MessageCatalog;

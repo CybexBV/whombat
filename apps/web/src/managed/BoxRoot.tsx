@@ -744,14 +744,16 @@ function ClaimGate({
  * `/c/` on its screen are asked here, so nobody has to type the whole address again. A wrong one is the box's to count,
  * as a wrong link in the address is.
  */
-function ClaimLinkForm({ wrong, onLink }: { wrong: boolean; onLink: (secret: string) => void }) {
+export function ClaimLinkForm({ wrong, onLink }: { wrong: boolean; onLink: (secret: string) => void }) {
+  // Its words are read as it draws: it draws again when the visitor switches language.
+  useWebI18n();
   const t = OWN_ADDRESS_TEXT.openOnScreen;
   const [value, setValue] = useState('');
-  const [problem, setProblem] = useState<string | null>(wrong ? t.wrong : null);
+  const [problem, setProblem] = useState<'wrong' | 'notLetters' | null>(wrong ? 'wrong' : null);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const secret = claimSecretOfTyped(value);
-    if (!secret) return setProblem(t.notLetters);
+    if (!secret) return setProblem('notLetters');
     setProblem(null);
     onLink(secret);
   };
@@ -777,7 +779,7 @@ function ClaimLinkForm({ wrong, onLink }: { wrong: boolean; onLink: (secret: str
             />
           )}
         </Field>
-        <ErrorLine text={problem} />
+        <ErrorLine text={problem && t[problem]} />
         <div className={styles.actions}>
           <Button variant="primary" size="lg" type="submit" disabled={!value.trim()}>
             {t.next}

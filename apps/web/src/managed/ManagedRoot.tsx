@@ -1393,6 +1393,8 @@ function ClaimFlow({
   found: NearbyClaimStep | null;
   onClaimed: (device: string, name: string | null, peerId: string, accountId: string) => void;
 }) {
+  // Its words are read as it draws: it draws again when the visitor switches language.
+  useWebI18n();
   const localeControl = useWebLocaleControl();
   const [step, setStep] = useState<ClaimStep>(found ?? { kind: 'looking' });
   const handedOver = useRef(found);
