@@ -100,14 +100,12 @@ SOFTWARE.
 ### Fonts
 
 Every folder of font files in this repository holds only these fonts, each next to `OFL.txt` and its own licence
-file (a file that holds the whole licence stands alone). Served: the web app from `apps/web/src/app/fonts/`; the appliance’s console page from `appliance/console/ui/vendor/whombat-app/fonts/`.
+file. Served: the web app from `apps/web/src/app/fonts/`; the appliance’s console page from `appliance/console/ui/vendor/whombat-app/fonts/`.
 
 | Font | Copyright | Licence |
 |---|---|---|
 | Bricolage Grotesque | Copyright 2022 The Bricolage Grotesque Project Authors (<https://github.com/ateliertriay/bricolage>) | SIL Open Font License 1.1, `OFL-BricolageGrotesque.txt` |
 | DM Mono | Copyright 2020 The DM Mono Project Authors (<https://www.github.com/googlefonts/dm-mono>) | SIL Open Font License 1.1, `OFL-DMMono.txt` |
-| Geist Mono | Copyright 2024 The Geist Project Authors (<https://github.com/vercel/geist-font>) | SIL Open Font License 1.1, `LICENSE-Geist-Mono.txt` (the whole licence) |
-| Geist | Copyright 2024 The Geist Project Authors (<https://github.com/vercel/geist-font>) | SIL Open Font License 1.1, `LICENSE-Geist.txt` (the whole licence) |
 
 The mobile app loads its fonts from the `@expo-google-fonts` packages listed under Dependencies.
 
