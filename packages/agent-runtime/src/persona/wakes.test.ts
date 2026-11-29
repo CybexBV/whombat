@@ -238,6 +238,7 @@ describe('t3ThreadTurnLines (Whombat t3code.md)', () => {
     expect(text).toContain('question id colour');
     expect(text).toContain('Blue / Green (The brand colour)');
     expect(text).toContain('t3_pending_request');
+    expect(text).toContain('REPLIES:');
     expect(text).toContain('Write hello.txt');
     expect(text).toContain('http://192.168.1.20:3773/env-1/mcp%3Athread-7');
     // T3 Code's words can't close the block.
