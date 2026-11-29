@@ -44,6 +44,6 @@ test('a wrong guess goes back to the letters, which the box changed', async ({ p
   await page.getByLabel('Email').fill('mara@lumio.example.org');
   await page.getByRole('button', { name: 'Claim it' }).click();
   await expect(page.getByRole('heading', { name: 'Claim your Whombat' })).toBeVisible();
-  await expect(page.getByRole('alert')).toContainText('new one');
+  await expect(page.getByRole('alert')).toContainText('aren’t right');
   expect(await fake<string>(page, 'communityLetters')).not.toBe(before);
 });
