@@ -38,12 +38,28 @@ describe('the language a message is in', () => {
     ['Does Plex work?', 'en'],
     ['How come?', 'en'],
     ['Where’s the log?', 'en'],
+    ['Is alles ok?', 'nl'],
+    ['Waarom mislukt de back-up?', 'nl'],
+    ['Is de back-up gelukt?', 'nl'],
+    ['Is alles up-to-date?', 'nl'],
+    ['Draait Plex?', 'nl'],
+    ['Lukt het?', 'nl'],
+    ['Is Proxmox up?', 'en'],
+    ['Can you check the NAS?', 'en'],
+    ['Is Plex running?', 'en'],
+    ['Is Proxmox down?', 'en'],
+    ['What’s wrong with pve-02?', 'en'],
   ] as const)('reads a short technical question: %s', (text, language) =>
     expect(messageLanguage(text)).toBe(language),
   );
 
   it.each(['Call Dan', 'Run de-dupe now', 'Change it', 'Restart nginx', 'Why?', 'Waarom?'])(
     'can’t tell from one word that might be either: %s',
+    (text) => expect(messageLanguage(text)).toBeNull(),
+  );
+
+  it.each(['Is web-03 ok?', 'Proxmox?', 'Status pve-02', 'Is de server down?', 'Back-up?', 'Update Plex'])(
+    'can’t tell from a short question in words both use: %s',
     (text) => expect(messageLanguage(text)).toBeNull(),
   );
 
