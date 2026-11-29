@@ -91,6 +91,7 @@ import { doneToday } from './done';
 import { githubThing } from './github-thing';
 import { mailThings } from './mail-glance';
 import { NEEDS_YOU_LIST_MAX, needsYouListAll, thingNames, withResearch } from './needs-you-list';
+import { QUESTION_LEAVES_AFTER_MS } from './question-answer';
 import {
   collectNeedsYou,
   collectThings,
@@ -280,9 +281,6 @@ function approvalActions(later: Date | null, locale?: string): NeedsYouItem['act
  * counts comes first, so the cut only ever takes from what the person put off or what waited a week.
  */
 const QUESTIONS_MAX = NEEDS_YOU_LIST_MAX;
-
-/** How long an unanswered question stays in the Inbox at all: a month, the last three weeks of it in Later. */
-const QUESTION_LEAVES_AFTER_MS = 30 * 24 * 3600_000;
 
 /**
  * The assistant's questions in the viewer's chats they haven't answered yet, one per thread (Whombat inbox.md): in a
