@@ -37,11 +37,20 @@ import {
   type NativeStackNavigatorProps,
   NativeStackView,
 } from '@react-navigation/native-stack';
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { I18nManager, Keyboard, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Reanimated, { type SharedValue, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 import { listHiding, parseFullWidthTabs, withFullWidth, writeFullWidthTabs } from '../data/fullWidth';
 import { listPlaceOfScreen } from '../data/places';
@@ -51,6 +60,7 @@ import { useMobileT } from '../i18n';
 import { STORAGE_KEYS } from '../lib/kv';
 import { secureStore } from '../lib/storage';
 import { useTheme } from '../theme/theme';
+import { ScreenStripContext, StripAboveContext } from '../ui/headers';
 import { PageSideContext, pageLine, useScreenShape, useSideBarHere } from '../ui/screenShape';
 import { EmptyPage } from './EmptyPage';
 import {
@@ -302,6 +312,10 @@ function TwoPages({
   tab: Tab;
 }) {
   const theme = useTheme();
+  // The strip (connection trouble, the passkey nudge, “Whombat updated”) is the app's, not a page's: drawn once across
+  // both pages under the status bar, the pages starting under it.
+  const strip = useContext(ScreenStripContext);
+  const insets = useSafeAreaInsets();
   const headerLine = useHeaderLine();
   const composerLine = useHeaderLine();
   const listWidth = listWidthFor(shape, share);
@@ -376,57 +390,64 @@ function TwoPages({
         <HeaderLineContext.Provider value={headerLine}>
           <ComposerLineContext.Provider value={composerLine}>
             <ListToggleContext.Provider value={listToggle}>
-              <GestureDetector gesture={pan.gesture}>
-                <View style={{ flex: 1, flexDirection: 'row' }}>
-                  <Reanimated.View
-                    style={[listStyle, hideList ? { display: 'none' } : null]}
-                    accessibilityElementsHidden={hideList}
-                    importantForAccessibility={hideList ? 'no-hide-descendants' : 'auto'}
-                  >
-                    <PageSideContext.Provider value="list">
-                      <PaneRoleContext.Provider value="list">
-                        {/* The tabs keep their place in the tree whichever is the list, so they don't mount anew. */}
-                        <View
-                          style={at === 1 ? { display: 'none' } : { flex: 1 }}
-                          accessibilityElementsHidden={at === 1}
-                          importantForAccessibility={at === 1 ? 'no-hide-descendants' : 'auto'}
-                        >
-                          {/* Hidden under a place, the tabs are out of view: a page under another, their reads at rest. */}
-                          <PaneRoleContext.Provider value={at === 1 ? 'only' : 'list'}>
-                            {descriptors[tabs.key]?.render()}
+              <View style={{ flex: 1, paddingTop: insets.top }}>
+                {strip}
+                <StripAboveContext.Provider value={true}>
+                  <GestureDetector gesture={pan.gesture}>
+                    <View style={{ flex: 1, flexDirection: 'row' }}>
+                      <Reanimated.View
+                        style={[listStyle, hideList ? { display: 'none' } : null]}
+                        accessibilityElementsHidden={hideList}
+                        importantForAccessibility={hideList ? 'no-hide-descendants' : 'auto'}
+                      >
+                        <PageSideContext.Provider value="list">
+                          <PaneRoleContext.Provider value="list">
+                            {/* The tabs keep their place in the tree whichever is the list, so they don't mount anew. */}
+                            <View
+                              style={at === 1 ? { display: 'none' } : { flex: 1 }}
+                              accessibilityElementsHidden={at === 1}
+                              importantForAccessibility={at === 1 ? 'no-hide-descendants' : 'auto'}
+                            >
+                              {/* Hidden under a place, the tabs are out of view: a page under another, their reads at rest. */}
+                              <PaneRoleContext.Provider value={at === 1 ? 'only' : 'list'}>
+                                {descriptors[tabs.key]?.render()}
+                              </PaneRoleContext.Provider>
+                            </View>
+                            {at === 1 ? (
+                              <View style={{ flex: 1 }}>{descriptors[list.key]?.render()}</View>
+                            ) : null}
                           </PaneRoleContext.Provider>
-                        </View>
-                        {at === 1 ? <View style={{ flex: 1 }}>{descriptors[list.key]?.render()}</View> : null}
-                      </PaneRoleContext.Provider>
-                    </PageSideContext.Provider>
-                  </Reanimated.View>
-                  {hideList ? null : (
-                    <Divider
-                      shape={shape}
-                      at={listWidth}
-                      dragging={pan.dragging}
-                      onMoved={moved}
-                      color={theme.colors.line2}
-                      grip={theme.colors.mut}
-                    />
-                  )}
-                  {/* Clipped, so nothing sliding on the right page draws over the list (Android doesn't clip by itself). */}
-                  <View style={{ flex: 1, overflow: 'hidden' }}>
-                    <PageSideContext.Provider value="beside">
-                      {besideState ? (
-                        <NativeStackView
-                          state={besideState}
-                          navigation={navigation}
-                          descriptors={besideDescriptors}
-                          describe={describe}
+                        </PageSideContext.Provider>
+                      </Reanimated.View>
+                      {hideList ? null : (
+                        <Divider
+                          shape={shape}
+                          at={listWidth}
+                          dragging={pan.dragging}
+                          onMoved={moved}
+                          color={theme.colors.line2}
+                          grip={theme.colors.mut}
                         />
-                      ) : (
-                        <EmptyPage tab={tab} place={listPlace} waiting={placeWaiting} />
                       )}
-                    </PageSideContext.Provider>
-                  </View>
-                </View>
-              </GestureDetector>
+                      {/* Clipped, so nothing sliding on the right page draws over the list (Android doesn't clip by itself). */}
+                      <View style={{ flex: 1, overflow: 'hidden' }}>
+                        <PageSideContext.Provider value="beside">
+                          {besideState ? (
+                            <NativeStackView
+                              state={besideState}
+                              navigation={navigation}
+                              descriptors={besideDescriptors}
+                              describe={describe}
+                            />
+                          ) : (
+                            <EmptyPage tab={tab} place={listPlace} waiting={placeWaiting} />
+                          )}
+                        </PageSideContext.Provider>
+                      </View>
+                    </View>
+                  </GestureDetector>
+                </StripAboveContext.Provider>
+              </View>
             </ListToggleContext.Provider>
           </ComposerLineContext.Provider>
         </HeaderLineContext.Provider>
