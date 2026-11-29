@@ -19,9 +19,9 @@
    $('before-caption').textContent='No unrelated successful or blank page is passed off as this read state.';
   }else if(scene==='normal'){
    let file,kind;
-   if(platform==='desktop'){file=`../../01-groundwork/png/desktop-thread-${theme}.png`;kind='Groundwork fixture web capture, 1440×900; its earlier clock is retained.';}
-   else if(platform==='phoneweb'){file=`../../08-native-capture/png/phone-web-1405-thread-${theme}.png`;kind='Step 08 matching-moment fixture web capture, 390×844.';}
-   else{file=`../../08-native-capture/png/${platform}-thread-${theme}${text==='largest'?'-largest':''}.png`;kind=`Step 08 actual native ${text==='largest'?'largest-system-text ':''}capture, 390×844. Different from the HTML after drawing.`;}
+   if(platform==='desktop'){file=`../before/desktop-thread-${theme}.png`;kind='Groundwork fixture web capture, 1440×900; its earlier clock is retained.';}
+   else if(platform==='phoneweb'){file=`../before/phone-web-1405-thread-${theme}.png`;kind='Step 08 matching-moment fixture web capture, 390×844.';}
+   else{file=`../before/${platform}-thread-${theme}${text==='largest'?'-largest':''}.png`;kind=`Step 08 actual native ${text==='largest'?'largest-system-text ':''}capture, 390×844. Different from the HTML after drawing.`;}
    if(text==='largest'&&platform==='phoneweb'){$('before').innerHTML='<p class="gap">GAP: no matching 200% phone-web thread before PNG.</p>';}else $('before').innerHTML=`<img class="direct" src="${file}" alt="Earlier captured ${platform} pve-02 thread, ${theme}">`;
    $('before-caption').textContent=kind;
   }else if(scene.startsWith('plan')){

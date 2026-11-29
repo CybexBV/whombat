@@ -21,7 +21,6 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { LicenceKeySet } from '@whombat/protocol/licence';
 import type { ReleaseTuple } from '@whombat/release';
 import {
   type AgentsMode,
@@ -104,9 +103,6 @@ export async function startControl(state: EnvState, src: SourceState, log: Log):
   const local = join(dir, '.local');
   const tokens = join(dir, 'tokens');
   const devInit = readFileSync(join(src.path, 'src/scripts/dev-init.ts'), 'utf8');
-  // Contracts 0.10 (CL-39): control signs licences with a keyring from dev-init (`lic-local-…`, a DEV key).
-  const knowsLicence = devInit.includes('licence-keys.json');
-  const licenceKeys = join(local, 'licence-keys.json');
   if (!existsSync(join(local, 'admission-keys.json'))) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     log('control: generating local keys and credentials (control src/scripts/dev-init.ts)');
@@ -125,8 +121,6 @@ export async function startControl(state: EnvState, src: SourceState, log: Log):
   const discoveryKey = join(local, 'discovery.key');
   const missing = [
     ...(!existsSync(discoveryKey) && devInit.includes('discovery.key') ? ['the discovery key'] : []),
-    // Same for the licence keyring (CL-39: dev-init adds it to an existing `.local/`, IN-39).
-    ...(knowsLicence && !existsSync(licenceKeys) ? ['the licence keyring'] : []),
     // And the environment's support CA (remote help, control CL-129, IN-385): dev-init makes `support-ca.key` and its
     // public line, `support-ca.pub`, when they are missing.
     ...(devInit.includes('support-ca.key') && !existsSync(join(local, 'support-ca.key'))
@@ -200,7 +194,6 @@ export async function startControl(state: EnvState, src: SourceState, log: Log):
     throw e;
   });
   log(`control: ${url} (operator ${adminUrl})`);
-  if (knowsLicence) await pinLicenceKeys(state, url, log);
   if (state.panel) await checkPanel(state.panel, state.admin, log);
 }
 
@@ -224,7 +217,6 @@ export function accountSitePage(url: string): string {
 export function controlEnv(state: EnvState, local: string): Record<string, string | undefined> {
   const url = `http://127.0.0.1:${ports.control}`;
   const discoveryKey = join(local, 'discovery.key');
-  const licenceKeys = join(local, 'licence-keys.json');
   const supportCa = join(local, 'support-ca.key');
   const tufUrl = controlTufUrl(envPath('manager', 'tuf'), ports.tuf);
   return {
@@ -272,10 +264,6 @@ export function controlEnv(state: EnvState, local: string): Record<string, strin
     DEFAULT_DEVICES_ALLOWED: '1000',
     // Absolute: control's default is relative to its working directory (the source checkout).
     ...(existsSync(discoveryKey) ? { DISCOVERY_KEY_FILE: discoveryKey } : {}),
-    // The licence keyring (CL-39), absolute like the discovery key; shorter token lifetimes for scenarios and
-    // `dev/licence` (CL-41: local and dev only, at least 60 s).
-    ...(existsSync(licenceKeys) ? { LICENCE_KEYS_FILE: licenceKeys } : {}),
-    ...licenceControlEnv(state),
     // Remote help (IN-385, control CL-129): the environment's support CA signs support certificates of 8 hours
     // (control's default is 4), so a working day of support is one visit per Whombat. A control without the key file answers
     // support.open 503; one before remote help ignores both.
@@ -337,58 +325,6 @@ async function checkPanel(
   log(
     `panel: ${panel.url === panel.local ? panel.local : `${panel.url} → ${panel.local}`} ${how}; allow ${panel.allowed.join(',')}; users ${panel.users.join(', ') || 'none'}; admin app ${admin?.dist ? admin.dist : `none (${admin?.note ?? 'not built'})`}`,
   );
-}
-
-/** Control's licence overrides from env.json (IN-39). */
-function licenceControlEnv(state: EnvState): Record<string, string> {
-  const o = state.licence?.overrides ?? {};
-  return {
-    ...(o.ttlS !== undefined ? { LICENCE_TTL_S: String(o.ttlS) } : {}),
-    ...(o.renewAfterS !== undefined ? { LICENCE_RENEW_AFTER_S: String(o.renewAfterS) } : {}),
-  };
-}
-
-/** The runtime's licence settings (IN-39; runtime MR-55, MR-60): the pinned key set and the dev overrides. */
-export function licenceRuntimeEnv(state: EnvState): Record<string, string> {
-  if (!state.licence) return {};
-  const o = state.licence.overrides ?? {};
-  return {
-    // Checked as on a commercial box: the runtime's own default is off outside production (Whombat HE-49).
-    WHOMBAT_LICENCE: 'on',
-    WHOMBAT_LICENCE_KEYS_FILE: state.licence.keysFile,
-    ...(o.graceS !== undefined ? { WHOMBAT_LICENCE_GRACE_S: String(o.graceS) } : {}),
-    ...(o.clockOffsetS !== undefined ? { WHOMBAT_LICENCE_CLOCK_OFFSET_S: String(o.clockOffsetS) } : {}),
-  };
-}
-
-/** Where the dev image's pinned licence key set lives (the appliance's /etc/whombat/licence-keys.json). */
-export const licenceKeysPath = () => envPath('appliance', 'licence-keys.json');
-
-/**
- * Writes the dev image's pinned licence key set from control's public set (`GET /v1/licence/keys`, LC-03, IN-39): the
- * provisioning-time step that stands in for building the key set into the image. The boxes never fetch it; the
- * runtime (`WHOMBAT_LICENCE_KEYS_FILE`) and the managers (`licence.keysFile`) read this file. It changes only when
- * control's keyring does (a new image, logged).
- */
-export async function pinLicenceKeys(state: EnvState, controlUrl: string, log: Log): Promise<void> {
-  const r = await httpGet(`${controlUrl}/v1/licence/keys`);
-  if (!r.ok) {
-    log(`control: no licence key set (GET /v1/licence/keys: ${r.status}); the boxes get none`);
-    return;
-  }
-  const ks = LicenceKeySet.parse(await r.json());
-  const file = licenceKeysPath();
-  const text = `${JSON.stringify(ks, null, 2)}\n`;
-  const before = existsSync(file) ? readFileSync(file, 'utf8') : null;
-  if (before !== text) {
-    mkdirSync(envPath('appliance'), { recursive: true, mode: 0o700 });
-    rmSync(file, { force: true });
-    writeFileSync(file, text, { mode: 0o444 });
-    log(
-      `licence: ${before === null ? 'pinned' : 're-pinned (control’s keyring changed)'} the dev image’s key set (${ks.env}: ${ks.keys.map((k) => k.kid).join(', ')}) → ${file}`,
-    );
-  }
-  state.licence = { ...state.licence, keysFile: file, env: ks.env, kids: ks.keys.map((k) => k.kid) };
 }
 
 /**
@@ -902,7 +838,6 @@ export async function startRealManager(
       await seedClientChannel(tuf, bin, dir, mlog, log);
   }
   const croot = managesClients ? clientsRoot() : null;
-  const managesLicence = existsSync(join(src.path, 'manager', 'internal', 'licence'));
   if (managesClients && !croot)
     log(
       `manager: no AI client installs: ${join(persistLayout().root, 'whombat', 'clients')} has a dot-directory; set WB_MGD_CLIENTS_ROOT to a plain path`,
@@ -972,11 +907,6 @@ export async function startRealManager(
           ? { backupSocket: state.backup.socket }
           : {}),
         ...(croot ? { clients: { root: croot, stateDir: st('clients'), channelKeys, checkSec: 60 } } : {}),
-        // The licence (MG-34, IN-39): only for a manager source that renews it (an older one refuses unknown
-        // configuration) and with a pinned key set.
-        ...(managesLicence && state.licence
-          ? { licence: { keysFile: state.licence.keysFile, stateFile: st('licence.json') } }
-          : {}),
         // A fake tailscaled for the Tailscale way in (Whombat LNK-14); unset, the default path (none on this host).
         ...(process.env.WB_MGD_TAILSCALE_SOCKET
           ? { tailscaleSocket: process.env.WB_MGD_TAILSCALE_SOCKET }
@@ -1276,12 +1206,6 @@ export async function startManager(state: EnvState, log: Log): Promise<void> {
         adminSocket: a.adminSocket,
         env: 'local',
         statusFile: envPath('appliance', 'dev-manager.status.json'),
-        ...(state.licence
-          ? {
-              licenceKeysFile: state.licence.keysFile,
-              licenceStateFile: envPath('appliance', 'dev-manager.licence.json'),
-            }
-          : {}),
       },
       null,
       2,
@@ -1498,8 +1422,6 @@ export function runtimeEnv(state: EnvState): Record<string, string> {
     WHOMBAT_LOCAL_NETWORK: process.env.WB_MGD_LOCAL_NETWORK?.trim() || 'off',
     // No PUBLIC_URL: a managed runtime has no public origin (MR-04), and the appliance sets none (runtime.nix).
     LOG_LEVEL: 'info',
-    // The pinned licence key set and the dev overrides (IN-39; required by a managed runtime ≥ MR-55).
-    ...licenceRuntimeEnv(state),
   };
 }
 

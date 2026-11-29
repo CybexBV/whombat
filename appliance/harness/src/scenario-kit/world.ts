@@ -4,8 +4,8 @@
  */
 import { readFileSync } from 'node:fs';
 import type { CloudSession } from '@whombat/control-contracts';
+import { setEntitlement } from '../dev/entitlement.ts';
 import { type EnvState, loadEnv } from '../dev/env.ts';
-import { setEntitlement } from '../dev/licence.ts';
 import type { ClaimCard } from '../dev/provision.ts';
 import { unixJson } from '../dev/services.ts';
 import { contractsAtLeast } from '../manifest/version.ts';

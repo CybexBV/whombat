@@ -17,26 +17,17 @@
  * has the box's network tag of both (control CL-36); a family without a route or DNS record is skipped quietly (an IP
  * literal in `controlUrl` has only its own family).
  *
- * The licence (LC-06, LC-08) works like the real manager's (MG-34…MG-36): once claimed it renews with `licence.renew`
- * at once, then every `renewAfterS` (±10 %); failures back off 60 s → 1 h, `device_unclaimed` and
- * `devices_allowed_reached` wait an hour, `device_revoked` stops. Every token is verified against the pinned key set
- * (`licenceKeysFile`) for this device, an older `iat` is `stale`; `{v, token, highWater}` goes to `licenceStateFile`
- * (0600, atomic) with highWater = max(accepted iats, control's now); `POST /licence` after every change, whenever the
- * runtime comes (back) up and every 5 min; `POST /v1/licence/renew` renews now (once a minute, else 429 `busy`).
- *
  *   node dev-manager.ts --config <file>
- *   config: { controlUrl, deviceFile, managementKey, socket, adminSocket, env, statusFile,
- *             licenceKeysFile?, licenceStateFile? }
+ *   config: { controlUrl, deviceFile, managementKey, socket, adminSocket, env, statusFile }
  */
 import { createPrivateKey, randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, request, type ServerResponse } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { isIP } from 'node:net';
 import { DEVICE_OPS, type DeviceOp, signDeviceRequest } from '@whombat/control-contracts/device';
 import {
   ADMIN_PATHS,
-  LicenceRenewNowRequest,
   LocalOk,
   MANAGER_PATHS,
   RuntimeClaimedRequest,
@@ -46,7 +37,6 @@ import {
   type RuntimeTicketResponse,
   revocationRef,
 } from '@whombat/control-contracts/local';
-import { LicenceKeySet, verifyLicenceToken } from '@whombat/protocol/licence';
 
 interface Config {
   controlUrl: string;
@@ -56,9 +46,6 @@ interface Config {
   adminSocket: string;
   env: 'local';
   statusFile: string;
-  /** The pinned licence key set (the dev image's, IN-39); absent: no licence loop. */
-  licenceKeysFile?: string;
-  licenceStateFile?: string;
 }
 
 const cfg = JSON.parse(
@@ -88,20 +75,6 @@ const stats = {
     lastHealth: null as unknown,
   },
   lastError: null as string | null,
-  licence: {
-    held: false,
-    iat: null as number | null,
-    exp: null as number | null,
-    state: null as string | null,
-    plan: null as string | null,
-    highWater: null as string | null,
-    last: '' as string,
-    renewals: 0,
-    attempts: 0,
-    pushes: 0,
-    stopped: false,
-    runtime: null as unknown,
-  },
 };
 const saveStats = () => writeFileSync(cfg.statusFile, `${JSON.stringify(stats, null, 2)}\n`);
 const log = (msg: string, extra: Record<string, unknown> = {}) =>
@@ -278,8 +251,6 @@ const server = createServer(async (req, res) => {
         stats.claimed.push(input.data.claimedAt);
         lease.done = 'claimed';
         void pushLease();
-        // The claim reached control: renew the licence right away (LC-06).
-        if (lic.last === 'device_unclaimed' || !lic.token) lic.next = 0;
         saveStats();
         return send(res, 200, LocalOk.parse({ ok: true }));
       }
@@ -307,20 +278,6 @@ const server = createServer(async (req, res) => {
         stats.revocations.push(input.data.peerId);
         saveStats();
         return send(res, 200, { ok: true });
-      }
-      case MANAGER_PATHS.licenceRenew: {
-        if (!keySet)
-          return localError(res, 404, 'unavailable', 'this appliance has no licence configuration');
-        const input = LicenceRenewNowRequest.safeParse(raw);
-        if (!input.success) return localError(res, 400, 'bad_request', input.error.message);
-        if (Date.now() - lic.forcedAt < 60_000) {
-          res.setHeader('retry-after', '60');
-          return localError(res, 429, 'busy', 'a licence renewal was asked for less than a minute ago');
-        }
-        lic.forcedAt = Date.now();
-        if (lic.stopped) return send(res, 200, { v: 1, renewed: false, error: 'device_revoked' });
-        const r = await renewLicence();
-        return send(res, 200, { v: 1, renewed: r.renewed, ...(r.error ? { error: r.error } : {}) });
       }
       case MANAGER_PATHS.push: {
         const input = RuntimePushRequest.safeParse(raw);
@@ -490,177 +447,6 @@ async function lookupOverOtherFamily(used: Family | null): Promise<void> {
   }
 }
 
-/* The licence (LC-06, LC-08, MG-34…MG-36) ------------------------------------------------------------------------ */
-
-const keySet = cfg.licenceKeysFile
-  ? LicenceKeySet.parse(JSON.parse(readFileSync(cfg.licenceKeysFile, 'utf8')))
-  : null;
-const lic = {
-  token: null as string | null,
-  iat: 0,
-  highWater: 0,
-  next: 0,
-  failures: 0,
-  last: '',
-  stopped: false,
-  forcedAt: 0,
-  pushedAt: 0,
-  chain: Promise.resolve() as Promise<unknown>,
-};
-const nowS = () => Math.floor(Date.now() / 1000);
-const rfc = (s: number) => new Date(s * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
-const jitter10 = (ms: number) => ms * (0.9 + Math.random() * 0.2);
-
-function licenceStats(claims?: { iat: number; exp: number; state: string; plan: string }) {
-  stats.licence.held = !!lic.token;
-  stats.licence.highWater = lic.highWater ? rfc(lic.highWater) : null;
-  stats.licence.last = lic.last;
-  stats.licence.stopped = lic.stopped;
-  if (claims) {
-    stats.licence.iat = claims.iat;
-    stats.licence.exp = claims.exp;
-    stats.licence.state = claims.state;
-    stats.licence.plan = claims.plan;
-  }
-}
-
-function loadLicence(): void {
-  if (!keySet || !cfg.licenceStateFile || !existsSync(cfg.licenceStateFile)) return;
-  try {
-    const f = JSON.parse(readFileSync(cfg.licenceStateFile, 'utf8')) as {
-      token: string | null;
-      highWater?: string;
-      renewAt?: number;
-    };
-    lic.highWater = f.highWater ? Math.floor(Date.parse(f.highWater) / 1000) : 0;
-    if (f.token) {
-      const v = verifyLicenceToken(f.token, {
-        keySet,
-        device: device.deviceId,
-        now: Math.max(nowS(), lic.highWater),
-      });
-      if (v.ok) {
-        lic.token = f.token;
-        lic.iat = v.claims.iat;
-        lic.highWater = Math.max(lic.highWater, v.claims.iat);
-        // MG-38: a restart renews when the stored renewal is due (at most a day away).
-        if (f.renewAt)
-          lic.next = Date.now() + Math.min(Math.max(f.renewAt * 1000 - Date.now(), 0), 86_400_000);
-        licenceStats(v.claims);
-      } else log('the stored licence token no longer verifies; dropped', { error: v.error });
-    }
-  } catch (err) {
-    log('licence state unreadable; starting without a token', { err: String(err) });
-  }
-}
-
-function saveLicence(): void {
-  if (!cfg.licenceStateFile) return;
-  const tmp = `${cfg.licenceStateFile}.tmp`;
-  const renewAt = Math.floor(lic.next / 1000);
-  writeFileSync(
-    tmp,
-    `${JSON.stringify({ v: 1, token: lic.token, highWater: rfc(lic.highWater), renewAt })}\n`,
-    {
-      mode: 0o600,
-    },
-  );
-  renameSync(tmp, cfg.licenceStateFile);
-}
-
-/** `POST /licence` with what is held (nothing before the first renewal); 404 is a runtime before 0.10.0. */
-async function pushLicence(): Promise<void> {
-  if (!keySet || (!lic.token && !lic.highWater) || !existsSync(cfg.adminSocket)) return;
-  try {
-    const r = await admin('POST', ADMIN_PATHS.licence, {
-      v: 1,
-      token: lic.token,
-      highWater: rfc(lic.highWater),
-    });
-    lic.pushedAt = Date.now();
-    if (r.status === 200) {
-      stats.licence.pushes++;
-      stats.licence.runtime = (r.body as { licence?: unknown }).licence ?? null;
-    } else if (r.status !== 404) log('licence push refused', { status: r.status, body: r.body });
-  } catch (err) {
-    log('licence push failed', { err: String(err) });
-  }
-  saveStats();
-}
-
-/** One `licence.renew` (serialized); the outcome as `LicenceRenewNowResult` reports it. */
-function renewLicence(): Promise<{ renewed: boolean; error?: string }> {
-  const run = lic.chain.then(renewOnce);
-  lic.chain = run.catch(() => {});
-  return run;
-}
-
-async function renewOnce(): Promise<{ renewed: boolean; error?: string }> {
-  if (!keySet) return { renewed: false, error: 'not_configured' };
-  stats.licence.attempts++;
-  const fail = (error: string, retryMs?: number) => {
-    lic.last = error;
-    if (retryMs === undefined) {
-      lic.failures++;
-      retryMs = Math.min(60_000 * 2 ** (lic.failures - 1), 3_600_000);
-    }
-    lic.next = Date.now() + jitter10(retryMs);
-    licenceStats();
-    saveStats();
-    log('licence.renew failed', { error });
-    return { renewed: false, error };
-  };
-  let r: { token: string; expiresAt: number; renewAfterS: number; now: number };
-  try {
-    r = (await deviceOp('licence.renew', {})) as typeof r;
-  } catch (err) {
-    const c = err instanceof ControlError ? err.codes() : { code: '', detail: '' };
-    const status = err instanceof ControlError ? err.status : 503;
-    if (status === 403 && c.code === 'device_revoked') {
-      lic.stopped = true;
-      return fail('device_revoked', 3_600_000);
-    }
-    if (status === 429) return fail('rate_limited');
-    if (status >= 500) return fail('unreachable');
-    if (c.detail === 'device_unclaimed' || c.code === 'device_unclaimed')
-      return fail('device_unclaimed', 3_600_000);
-    if (c.detail === 'devices_allowed_reached') return fail('devices_allowed_reached', 3_600_000);
-    return fail('control_refused');
-  }
-  const v = verifyLicenceToken(r.token, {
-    keySet,
-    device: device.deviceId,
-    now: Math.max(nowS(), lic.highWater, r.now),
-  });
-  if (!v.ok) return fail('bad_token');
-  if (lic.token && v.claims.iat < lic.iat) return fail('stale');
-  lic.token = r.token;
-  lic.iat = v.claims.iat;
-  lic.highWater = Math.max(lic.highWater, v.claims.iat, r.now);
-  lic.failures = 0;
-  lic.last = '';
-  lic.next = Date.now() + jitter10(Math.max(r.renewAfterS, 60) * 1000);
-  saveLicence();
-  stats.licence.renewals++;
-  licenceStats(v.claims);
-  log('licence renewed', {
-    state: v.claims.state,
-    plan: v.claims.plan,
-    exp: v.claims.exp,
-    renewAfterS: r.renewAfterS,
-  });
-  await pushLicence();
-  return { renewed: true };
-}
-
-async function licenceTick(): Promise<void> {
-  if (!keySet || lic.stopped || lease.done !== 'claimed') return;
-  if (Date.now() >= lic.next) await renewLicence();
-  else if (Date.now() - lic.pushedAt > 300_000) await pushLicence();
-}
-
-loadLicence();
-
 let adminReady = false;
 let adminSocketId = '';
 async function adminLoop() {
@@ -682,16 +468,14 @@ async function adminLoop() {
           const facts = await admin('POST', ADMIN_PATHS.facts, { v: 1, backup: null, update: null });
           stats.adminSocket.facts = `${facts.status}`;
           adminReady = cw.status === 200 && facts.status === 200;
-          // A (re)started runtime has no lease: hand over the current one (or none) again; the licence too.
+          // A (re)started runtime has no lease: hand over the current one (or none) again.
           await pushLease();
-          await pushLicence();
           log('pushed claim window and facts to the runtime', {
             claimWindow: cw.status,
             facts: facts.status,
           });
         }
         await leaseTick();
-        await licenceTick();
         const h = await admin('GET', ADMIN_PATHS.health);
         stats.adminSocket.health = h.status === 200 ? 'ok' : `status ${h.status}`;
         stats.adminSocket.lastHealth = h.body;

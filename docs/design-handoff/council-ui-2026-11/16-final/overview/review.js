@@ -7,7 +7,7 @@ scene.value=q.get('scene')||'normal';
 function draw(){
  const p=platform.value,s=scene.value,w=p==='desktop'?1440:390,h=p==='desktop'?900:844;
  document.documentElement.dataset.theme=theme;document.getElementById('theme-toggle').textContent=`Use ${theme==='light'?'dark':'light'} theme`;
- const before=document.getElementById('before'),native=p==='ios'||p==='android';before.src=`../../${native?'08-native-capture':'01-groundwork'}/png/${p==='phoneweb'?'phone-web':p}-${screen}-${theme}.png`;before.hidden=s!=='normal';document.getElementById('before-note').hidden=s!=='normal';document.getElementById('no-before').hidden=s==='normal';
+ const before=document.getElementById('before'),native=p==='ios'||p==='android';before.src=`../before/${p==='phoneweb'?'phone-web':p}-${screen}-${theme}.png`;before.hidden=s!=='normal';document.getElementById('before-note').hidden=s!=='normal';document.getElementById('no-before').hidden=s==='normal';
  document.getElementById('before-caption').textContent=`Before · ${native?'step 08 native fixture runtime':'step 01 built web fixture'} · ${theme}`;
  const image=document.getElementById('after'),crop=document.getElementById('crop');let group,row,params={};
  if(screen!=='automations'){

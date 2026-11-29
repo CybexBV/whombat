@@ -1,7 +1,7 @@
 # Home redesign: one Home on web and phone (2026-10-18, stream W)
 
 The app's side of Whombat `docs/decisions/home-redesign.md` (HR-20…HR-24, and HR-05/HR-08 for Done recently) on
-contracts 0.91.0 (CT-403 `HomeChat`, CT-404 `ThingSummary.usedAt`). Wireframe: `docs/design-handoff/home-redesign/`
+contracts 0.91.0 (CT-403 `HomeChat`, CT-404 `ThingSummary.usedAt`). Wireframe: `docs/design-handoff/home-redesign/`, deleted with Home
 (order and content; drawn with mock 1's Home cards, no highlight outlines). The phone's side is
 `home-redesign-mobile.md` (AP-2250…).
 

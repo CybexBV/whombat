@@ -141,25 +141,6 @@ export interface EnvState {
    * `WHOMBAT_HOSTS_TOKEN_FILE`), its data directory, the agents' port and the agents it serves.
    */
   hosts?: { socket: string; tokenFile: string; data: string; agentPort: number; agentDist: string };
-  /**
-   * The appliance licence (IN-39): the dev image's pinned key set, written from control's `GET /v1/licence/keys` when
-   * control starts (a provisioning-time step; the boxes never fetch it), and the development overrides scenarios and
-   * `dev/licence` may set (control CL-41 `LICENCE_TTL_S`/`LICENCE_RENEW_AFTER_S`, runtime MR-60
-   * `WHOMBAT_LICENCE_GRACE_S`/`WHOMBAT_LICENCE_CLOCK_OFFSET_S`); they apply at the next start of that service.
-   */
-  licence?: {
-    keysFile: string;
-    env: string;
-    kids: string[];
-    overrides?: LicenceOverrides;
-  };
-}
-
-export interface LicenceOverrides {
-  ttlS?: number;
-  renewAfterS?: number;
-  graceS?: number;
-  clockOffsetS?: number;
 }
 
 export const ENV_DIR = paths.env;
