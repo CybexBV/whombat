@@ -3,7 +3,7 @@ import { type LinkRef, type Plan, type PlanStep, stepGoesAhead } from '@whombat/
 import { formatDue, plural } from '@whombat/core/text';
 import { cx } from '../../components/cx';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
-import { cardStepDetail, countedSteps, goAhead, MARKER_LABEL, stepLinks } from '../plans/planModel';
+import { cardStepDetail, countedSteps, goAheadText, MARKER_LABEL, stepLinks } from '../plans/planModel';
 import { CardFrame, FrameButton, frameStyles as f } from './CardFrame';
 import { planCanvasHref } from './links';
 import plan from './PlanCard.module.css';
@@ -93,10 +93,10 @@ export function PlanCard({
               <FrameButton
                 main
                 disabled={busy}
-                aria-label={`${goAhead()}: ${gate.title}`}
+                aria-label={`${goAheadText()}: ${gate.title}`}
                 onClick={() => onGoAhead?.(gate)}
               >
-                {busy ? `${goAhead()}…` : goAhead()}
+                {busy ? `${goAheadText()}…` : goAheadText()}
               </FrameButton>
             )}
             {open}
@@ -179,10 +179,10 @@ function StepRow({ step, focused, onNavigate, linkHref, onGoAhead, busy }: StepR
           {goAhead && (
             <FrameButton
               disabled={busy}
-              aria-label={`${goAhead()}: ${step.title}`}
+              aria-label={`${goAheadText()}: ${step.title}`}
               onClick={() => onGoAhead(step)}
             >
-              {busy ? `${goAhead()}…` : goAhead()}
+              {busy ? `${goAheadText()}…` : goAheadText()}
             </FrameButton>
           )}
         </span>

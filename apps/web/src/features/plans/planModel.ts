@@ -96,11 +96,11 @@ export const ACTION_LABEL: Readonly<Record<PlanStepAction, string>> = liveText({
 
 /** A step's action as its button says it: Retry reads “Go ahead” on a step that waits only for the person's word. */
 export function stepActionLabel(action: PlanStepAction, step: PlanStep): string {
-  return action === 'retry' && stepGoesAhead(step) ? goAhead() : ACTION_LABEL[action];
+  return action === 'retry' && stepGoesAhead(step) ? goAheadText() : ACTION_LABEL[action];
 }
 
 /** “Go ahead”, in the page's language. */
-export const goAhead = (): string => liveT('planText.goAhead');
+export const goAheadText = (): string => liveT('planText.goAhead');
 
 /**
  * The actions a step offers in the pane, before permissions (core `planStepActions`), plus Remove for a step that

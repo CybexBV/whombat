@@ -48,6 +48,7 @@ import {
   pollLinkAddress,
   pollLinkCheckout,
   WHOMBAT_LINK_TEXT as T,
+  whombatLinkText,
 } from './link';
 
 const TZ = 'Europe/Amsterdam';
@@ -157,6 +158,19 @@ describe('the plan in plain words', () => {
     expect(linkPlanTone(plan({ state: 'cancelled' }))).toBe('bad');
     expect(linkPlanRuns(plan({ state: 'comp' }))).toBe(true);
     expect(linkPlanRuns(plan({ state: 'cancelled' }))).toBe(false);
+  });
+});
+
+describe('in Dutch', () => {
+  it('says the plan, its price and a refusal in Dutch, with the Dutch price and date', () => {
+    expect(linkPlanLine(plan({ state: 'trialing', trialEndsAt: DEC18 }), TZ, 'nl-NL')).toBe(
+      'Gratis maand · tot 18 december 2026',
+    );
+    expect(linkPriceLine(plan({ state: 'active', interval: 'month' }), TZ, 'nl-NL')).toContain(
+      '€2,50 per maand',
+    );
+    expect(whombatLinkText('nl-NL').trialFull).toContain('2 Whombats');
+    expect(whombatLinkText('nl-NL').errors.failed).not.toBe(T.errors.failed);
   });
 });
 
