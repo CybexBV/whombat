@@ -2,6 +2,8 @@
  * Every card state as data, built from the fixture world (`@whombat/fixtures`) and the mock's own
  * states in `Whombat Desktop.dc.html`: stories, the visual harness and tests share it. Not exported
  * from the feature's index (dev and test only).
+ *
+ * i18n-ignore-file: test and story data, never shown to a person.
  */
 
 import {

@@ -184,7 +184,7 @@ type Phase =
 /** The box's page: `env` is where the box comes from (`loadBoxEnvironment`, once per page). */
 export function BoxRoot({ env }: { env: BoxEnvironment }) {
   // Reads the language so a change draws the sign-in and claim screens again without losing where they are.
-  useWebI18n();
+  const { t } = useWebI18n();
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
   const [attempt, setAttempt] = useState(0);
   // What the claim's letters screen says after the box was asked again in the middle of a claim.
@@ -289,8 +289,8 @@ export function BoxRoot({ env }: { env: BoxEnvironment }) {
   if (phase.kind === 'signout-failed')
     return (
       <ConnectionGate
-        title="Couldn’t sign out"
-        text="This browser couldn’t forget its sign-in. Try again, or clear this site’s stored data."
+        title={t('box.signOutFailedTitle')}
+        text={t('box.signOutFailedText')}
         actions={
           <Button variant="primary" size="lg" onClick={() => void signOut()}>
             {COPY.connection.retry}
