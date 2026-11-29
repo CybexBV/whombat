@@ -173,7 +173,7 @@ describe('durable command tracking', () => {
   });
 
   it('a secret op whose answer is not kept is never offered to send again (CT-44)', async () => {
-    const { isSecretOp } = await import('./secure');
+    const { isSecretOp } = await import('./secure-conn');
     expect(isSecretOp('enroll.pair.request')).toBe(true);
     expect(isSecretOp('signins.loginSubmit')).toBe(true);
     expect(isSecretOp('recovery.kit.rotate')).toBe(true);

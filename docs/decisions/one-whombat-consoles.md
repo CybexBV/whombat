@@ -4,7 +4,7 @@ Stream CS, a follow-up of `docs/implementation/one-whombat/assignment.md` under 
 consoles in the browser) and the servers stream's ONE-DH10 (the console WebSocket proxy). Contracts 0.80.1 and 0.80.2
 (CT-344…CT-351, `docs/implementation/one-whombat/contracts-0.80.1.md`). Code: `apps/server/src/hosts/console.ts`
 (both ways to a console), `managed/resources.ts` (`openConsole`), whombat-app `packages/client/src/session/console.ts`
-and `secure.ts` (`openConsole`), `apps/web/src/features/things/console/`.
+and `secure-channels.ts` (`openConsole`), `apps/web/src/features/things/console/`.
 
 | # | Decision | Why |
 |---|---|---|

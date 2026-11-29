@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../http/client';
 import { phaseForError } from './commands';
 import { createFakeAppliance, type FakeApplianceOptions } from './fake';
-import { createSecureSession, defaultIsDestructive, retryPolicy, type SecureSessionOptions } from './secure';
+import { createSecureSession } from './secure';
+import { defaultIsDestructive, retryPolicy, type SecureSessionOptions } from './secure-policy';
 import {
   type ApplianceSession,
   ConnectionLostError,
