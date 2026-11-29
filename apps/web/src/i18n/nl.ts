@@ -2695,6 +2695,22 @@ export const NL = {
   'plans.addStepButton': 'Stap toevoegen',
   'plans.titleNeeded': 'Geef het plan een titel.',
   'common.steps': 'Stappen',
+  // The device skill card
+  'deviceCard.newSkill': 'Nieuwe vaardigheid · alleen lezen, tot je meer toestaat',
+  'deviceCard.tested': 'Getest op jouw apparaat',
+  'deviceCard.mayChange': 'Wat ik mag veranderen',
+  'deviceCard.foot':
+    'Al het andere blijft uit. Ik heb dit vanaf je Whombat getest en niets naar het apparaat geschreven.',
+  'deviceCard.showSkill': 'Toon de vaardigheid',
+  'deviceCard.hideSkill': 'Verberg de vaardigheid',
+  'deviceCard.onFoot': 'Aangezet. Ik verander alleen wat je hebt toegestaan, binnen je grenzen.',
+  'deviceCard.declinedFoot':
+    'Niet aangezet. Er is niets gemaakt en ik heb niets naar het apparaat geschreven.',
+  'deviceCard.moreReadings': '+ {n} meer',
+  'deviceCard.useNumbers': 'Gebruik hier getallen.',
+  'deviceCard.lowAboveHigh': 'De laagste is hoger dan de hoogste.',
+  'deviceCard.unitTakes': 'Het apparaat neemt {min} tot {max}.',
+  'deviceCard.unitTakesIn': 'Het apparaat neemt {min} tot {max} {unit}.',
   // @end
   ...NL_SERVERS,
 } as const satisfies Record<keyof typeof EN, MessageEntry>;

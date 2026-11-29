@@ -2653,6 +2653,21 @@ export const EN = {
   'plans.addStepButton': 'Add step',
   'plans.titleNeeded': 'Give the plan a title.',
   'common.steps': 'Steps',
+  // The device skill card
+  'deviceCard.newSkill': 'New skill · reads only, until you allow more',
+  'deviceCard.tested': 'Tested on your unit',
+  'deviceCard.mayChange': 'What I may change',
+  'deviceCard.foot':
+    'Everything else stays off. I tested this from your Whombat and wrote nothing to the unit.',
+  'deviceCard.showSkill': 'Show the skill',
+  'deviceCard.hideSkill': 'Hide the skill',
+  'deviceCard.onFoot': 'Switched on. I change only what you allowed, within your limits.',
+  'deviceCard.declinedFoot': 'Not switched on. Nothing was made, and I wrote nothing to the unit.',
+  'deviceCard.moreReadings': '+ {n} more',
+  'deviceCard.useNumbers': 'Use numbers here.',
+  'deviceCard.lowAboveHigh': 'The lowest is above the highest.',
+  'deviceCard.unitTakes': 'The unit takes {min} to {max}.',
+  'deviceCard.unitTakesIn': 'The unit takes {min} to {max} {unit}.',
   // @end
   ...EN_SERVERS,
 } as const satisfies MessageCatalog;
