@@ -14,7 +14,7 @@ Automations. Code finds it by kind
 (`loadAgentRow`). See [one agent](../decisions/one-agent.md) and
 [one person](../decisions/one-person.md).
 
-- **What wakes it**: the person's message in their Chat (or one that mentions it in any room), a search
+- **What wakes it**: the person's message in their Chat (or one that mentions it in any room), a message in a channel (below), a search
   question, a yes or no on its approval, a schedule, Whombat's own signers (GitHub's checks, automations,
   Feedback, the report trackers), a server task or a T3 Code thread it handed work to that finished or asks something, a member of
   a council it started whose lead thread is done, a task of a delegation that needs a decision, a look
@@ -22,6 +22,20 @@ Automations. Code finds it by kind
   ahead (below). The agent never wakes itself.
 - **The person's turns** (everything except below) read every room of the burrow, the memory, the notes, every
   connection and the Vault entries switched on for the agent.
+- **A turn in a channel** works for the owner, with the owner's accounts, keys and memory, whoever asked
+  (`domain/messages.ts`, `domain/people-on-whombat.ts`). A person's message wakes the agent there when it mentions the
+  agent, when the owner set the channel to every message (`assistantListens: 'all'`), or when it replies in a thread
+  where the agent already wrote; a `talk` member's message never does. The turn records who asked
+  (`dispatches.asked_by_id`) and the context names a member who asked (`DispatchContext.askedBy`), so the prompt says
+  whose turn it is. A turn an `ask` member asked for is capped (`dispatches.capped`): every key the agent holds at Go
+  ahead asks the owner first, except the keys that only look (`runtime/capped-keys.ts`). The cap is applied where the
+  server reads the agent's grants, `loadGrants` in a capped dispatch scope (`read/principals.ts`; code that writes
+  grants back reads them `asStored`), in the grants a command hands the commit pipeline, and in the turn's keys in the
+  context. Its cards go into the channel thread it was asked in (`turnChannel`), and only the owner answers them
+  (`approvals.decide` is `owner_only` for a member). Hermes's policy blocks memory and skill writes in a capped turn
+  and turns the post-answer review off. Capped and uncapped requests never share a queued turn, and what a capped
+  turn queues (a follow-up, a run's turn, an approval's wake) stays capped and keeps who asked (`askedOf`,
+  `domain/dispatch.ts`). [members-channels.md](../decisions/members-channels.md)
 - **An outsiders' turn** — a Feedback assessment, what a tracker customer's report or reply starts, incoming mail —
   is queued for nobody (`runtime/person.ts`). Its room is usually the person's Chat or Feedback room, so it works in
   its own thread there: it gets its request and that thread but never the room's recent messages or Files, and its
@@ -175,7 +189,7 @@ Automations. Code finds it by kind
 ## Memory, skills and Hermes's homes
 
 - **Memory** is Hermes's own: `memories/MEMORY.md` and `USER.md` in the person's profile, written in the person's
-  turns. The person reads and edits it (`apps/server/src/memory/`; a version refuses a stale edit). The agent's notes
+  turns (never in a capped turn). The person reads and edits it (`apps/server/src/memory/`; a version refuses a stale edit). The agent's notes
   (`burrows.agent_notes`) are the person's to write and reach the person's turns as a prompt section of their own.
   An outsiders' turn remembers nothing.
 - **The Hermes-home service** (`apps/runner/src/hermes-home/`) is the only thing that touches the two homes

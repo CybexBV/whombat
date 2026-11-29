@@ -41,6 +41,20 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   the requested limit plus one; an unpaged thread reads every reply. Cursor timestamps retain database precision.
   Read models group ordered message reactions and work children by parent once per read, with maps for plan
   references, preserving each query's child order without repeatedly scanning the whole result.
+- **Channels** (`apps/server/src/channels/`): rooms everyone on the Whombat shares (`conversations.kind = 'channel'`),
+  threaded like Chat and using its thread machinery (`chats/read.ts` `listThreadsIn`, `chats/unread.ts`,
+  `chats/settle.ts`). Only the owner makes, renames, sets the topic of, sets whether the assistant answers every
+  message in, and archives a channel (`channels.create`, `channels.update`; a member gets `owner_only`); each change is
+  a signed event with ids only (`channel.created`, `channel.updated`) and everyone on the Whombat hears
+  `channels.changed` on their `me` topic. `channels.list` gives each viewer their own unread threads and mentions
+  (archived channels only with `archived=true`); an app before session minor 24 gets none, and the other lists
+  (`chats.list`, the conversations) never carry a channel. `channels.people` names the owner, every member (one the
+  owner removed too, so old messages keep a name) and the agent. Everyone reads, marks unread and settles threads with
+  their own markers (`chats/read-thread.ts` `readsThreads`); a settle sends `channel.settled` on the channel's topic,
+  and the settle round covers channels by the owner's preferences. A message in a channel notifies the people it
+  mentions and those who wrote in its thread, members included, each with their own badge
+  (`personUnreadCounts`); a member's own bell isn't kept yet, so `conversations.setNotify` is the owner's.
+  A channel's thread links as a Chat link. [members-channels.md](../decisions/members-channels.md)
 - **Search** (`read/search.ts`): Postgres full-text search over `search_documents` (English stems and the words as
   written), kept in sync by the pipeline and paged by a keyset cursor. What the asker may open is part of the query
   and every row is re-checked: the person sees every room, the agent every room but the branch rooms of switched-off
