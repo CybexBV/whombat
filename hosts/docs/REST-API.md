@@ -4,8 +4,8 @@ This is the HTTP API of the hosts service as the code implements it
 (`internal/hub`). The route table is `APIHandler` in `internal/hub/api.go`.
 Its only client is Whombat's server, over a Unix socket, authenticated by
 the service token with `X-Whombat-Actor`: `docs/WHOMBAT.md` is that
-contract. `docs/CONTRACT.md` is the older contract with Rackoon's web UI;
-where the two differ, this file follows the code.
+contract. `docs/CONTRACT.md` describes the JSON shapes of the read
+responses.
 
 ## Basics
 
