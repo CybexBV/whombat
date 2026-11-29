@@ -88,7 +88,8 @@ The Drizzle schema (`db/schema/`) is the source. Migrations are drizzle-kit SQL 
 `0000_baseline`; each has an entry in `migrations/compat.json` with its class (`expand`, `backfill`, `contract`,
 `incompatible`) and the oldest build that may still read and write the database after it. A migration's schema
 version is the folder's `schemaBase` (in `compat.json`, 0 when absent) plus its position. A new migration is
-`pnpm --filter @whombat/server db:generate` plus that entry. What only SQL says (the append-only triggers on `events` and `appliance_events`,
+`pnpm --filter @whombat/server db:generate` plus that entry. Dropping a table or column that no runtime still in the
+field reads or writes is `expand`; `contract` is for removing what older code still uses. What only SQL says (the append-only triggers on `events` and `appliance_events`,
 a few index details) lives in the migrations.
 
 The baseline stands for the 76 migrations of the chain before it, so `schemaBase` is 76 and the baseline is version 77:

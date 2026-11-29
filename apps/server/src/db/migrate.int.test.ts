@@ -3,7 +3,7 @@
  * exactly once; a held lock makes the next one wait and then give up with the holder named; a failing
  * migration changes nothing; drizzle's bookkeeping stays interchangeable with drizzle's own migrator; a history
  * that isn't a prefix of this build's is refused (a backup from before the baseline, or of the chain before it, with its
- * own reason).
+ * own reason); a backup from before the unused tables were dropped migrates on without a checkpoint.
  */
 import { randomBytes } from 'node:crypto';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -192,6 +192,58 @@ describe('runMigrations', () => {
     // And drizzle's migrator sees nothing left to do.
     await migrate(drizzle(sql), { migrationsFolder: more });
     expect(await appliedMigrations(sql)).toHaveLength(all.length + MORE.length);
+  });
+});
+
+describe('a backup from before the unused tables were dropped', () => {
+  const DROPPED = [
+    'check_server_computers',
+    'server_runner_facts',
+    'briefs',
+    'personal_schedules',
+    'thread_places',
+  ];
+
+  it('restored with rows in them, migrates on without a checkpoint: they go again, the rest stays', async () => {
+    const drop = all.findIndex((m) => m.tag === '0050_drop_unused_tables');
+    expect(drop).toBeGreaterThan(0);
+    const url = await freshDb();
+    const sql = pool(url, 2);
+    // A restore rebuilds the backup's schema first, then loads its rows. The SQL is the backup's schema as it was.
+    await runMigrations(sql, { upTo: drop });
+    await sql.unsafe(`
+      insert into accounts (id, email) values ('acc_old', 'old@example.com');
+      insert into burrows (id, name, slug) values ('bur_old', 'Old', 'old');
+      insert into principals (id, burrow_id, kind, name, handle, public_key, fingerprint, secret_key_enc, account_id)
+        values ('prn_old', 'bur_old', 'person', 'Old', 'old', 'pk', 'fp', 'sk', 'acc_old'),
+               ('prn_agent', 'bur_old', 'agent', 'Agent', 'agent', 'pk2', 'fp2', 'sk2', null);
+      insert into conversations (id, burrow_id, kind, slug, title) values ('cnv_old', 'bur_old', 'channel', 'old', 'Old');
+      insert into messages (id, burrow_id, conversation_id, author_id, created_at, text)
+        values ('msg_old', 'bur_old', 'cnv_old', 'prn_old', now(), 'Kept');
+      insert into briefs (id, burrow_id, person_id, kind, day, window_from, window_to, time_zone, content, facts, state)
+        values ('brf_old', 'bur_old', 'prn_old', 'morning', '2026-11-01', now(), now(), 'UTC', '{}', '{}', 'posted');
+      insert into personal_schedules (id, burrow_id, account_id, person_id, agent_id, kind, cron, time_zone)
+        values ('psc_old', 'bur_old', 'acc_old', 'prn_old', 'prn_agent', 'briefing', '0 8 * * 1-5', 'UTC');
+      insert into thread_places (root_id, burrow_id, conversation_id, place, title, placed_by, moved_at)
+        values ('msg_old', 'bur_old', 'cnv_old', 'code', 'Old work', 'work', now());
+      insert into check_servers (id, burrow_id, name, mode, state, command, created_at, updated_at)
+        values ('cks_old', 'bur_old', 'Old', 'own', 'ready', 'true', now(), now());
+      insert into check_server_computers (id, burrow_id, check_server_id, name, slug, created_at)
+        values ('csc_old', 'bur_old', 'cks_old', 'Laptop', 'laptop', now());
+    `);
+
+    // No checkpoint: dropping tables nothing in the field uses is an expand migration.
+    const result = await runMigrations(sql);
+    expect(result.applied).toEqual(all.slice(drop).map((m) => m.tag));
+    expect(result.check.verdict).toBe('current');
+    const left = await sql<{ name: string }[]>`
+      select table_name as name from information_schema.tables
+      where table_schema = 'public' and table_name in ${sql(DROPPED)}`;
+    expect(left).toEqual([]);
+    const [kept] = await sql<{ text: string }[]>`select text from messages where id = 'msg_old'`;
+    expect(kept?.text).toBe('Kept');
+    const [server] = await sql<{ n: number }[]>`select count(*)::int as n from check_servers`;
+    expect(server?.n).toBe(1);
   });
 });
 

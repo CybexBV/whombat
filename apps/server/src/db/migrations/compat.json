@@ -309,6 +309,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Dusty tells you what an update brought (docs/decisions/update-notes.md): one new table, update_notes (one row per update the person is told about), and one nullable jsonb column on runtime_releases (runs, what the box ran with each release). The release before it reads and writes past them; a note it left being written is told in plain words when this release runs again."
+    },
+    "0050_drop_unused_tables": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Drops five tables nothing has read or written for several releases (docs/decisions/tidy-dead-code.md): check_server_computers, server_runner_facts, briefs, personal_schedules and thread_places. It is expand, not contract: contract removes what older code uses, and no runtime still in the field (Production's included) reads or writes these tables, so older binaries keep reading and writing. Nothing points at them; a restored older backup brings them back and this migration drops them again."
     }
   }
 }
