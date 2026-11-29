@@ -744,7 +744,12 @@ Automations. Code finds it by kind
   Clear chats forget the sessions that saw them; sessions no turn names are pruned after a week idle.
 - **The answer**: a short answer is the agent's final message, posted by the runner in the thread. Hermes's memory and
   skill review carries on in the gateway after the answer. Successful posting results establish delivery; a distinct
-  final answer still goes out after a progress message. A direct Chat request ending without an answer after its
+  final answer still goes out after a progress message, and the same words again only add their buttons to the
+  message already posted. `MORE:` and `REPLIES:` end lines become “More detail” and quick replies on every posting path
+  (core's `splitEndLines`), and an agent's message with quick replies asks. A schedule made in a reply turn puts its
+  card on the reply, or posts it alone when the turn ends without one ([dusty-replies.md](docs/decisions/dusty-replies.md)).
+  The runner logs each answer's shape, never its words (`reply.shape`); `apps/server/scripts/reply-shape.sql` gives
+  a box's numbers per day. A direct Chat request ending without an answer after its
   work gets one same-session recovery with tools blocked and a 45-second deadline. Missing answers and failed final
   Chat posts complete as failures, with a Try again card. Runs and search answers use their own completion tools.
   Stop is `session/cancel`; a crashed turn is retried once,
@@ -2322,7 +2327,8 @@ mail settings (`link.mail.set`, `mail.send`). Public and visitor surfaces (insta
 threads and `apps/widget`) resolve from explicit choice, `data-lang`/`<html lang>` and browser preferences instead of
 the box owner's locale. The server renders `ThingPage` dashboards, Home/Inbox lines, emails, pushes and desk views in
 the owner's locale (keeping `ThingWidgets` caches keyed by locale and locked-screen privacy driven by explicit metadata
-rather than translated text), passes per-turn language cues to Hermes while keeping `SOUL.md`, tool schemas, signed
+rather than translated text), passes per-turn language cues to Hermes in the turn's reply language (a person's turn
+in the language of their message, `DispatchContext.replyLanguage`) while keeping `SOUL.md`, tool schemas, signed
 audit envelopes and stored automation definitions canonical, and filters Dutch search stopwords on Dutch burrows.
 The web app lazy-loads its Dutch catalog chunk; Android retains `["en", "nl"]` resources and localizes native
 notifications/widgets alongside iOS `InfoPlist.strings` and WidgetKit views; `hosts/internal/{rules,hub}` attaches
