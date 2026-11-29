@@ -18,6 +18,7 @@ import { type CommandsBox, CommandsPlace } from './place';
 import { hermesCommand } from './repeats';
 import {
   CAPPED_COMMAND_LINE,
+  COMMAND_TOO_LONG_LINE,
   commandText,
   limiter,
   ONCE_GRACE_MS,
@@ -272,6 +273,19 @@ describe('a turn’s commands: the guard, a person’s answer, the keys (AC-40�
     expect(server.authorized[0]).toMatchObject({ category: 'deploy_production', target: 'web-1' });
     expect(asked).toMatchObject({ outcome: 'run' });
     expect(asked.outcome === 'run' ? asked.env.DEPLOY_TOKEN : 'refused').toBeUndefined();
+    await turn.close();
+    await close();
+  });
+
+  it('asks about no command too long for its card: the person approves exactly what runs', async () => {
+    const server = new FakeServer();
+    server.reply = { outcome: 'pending', approvalId: 'apr_x', message: 'Waiting', open: [] };
+    server.waits = [{ outcome: 'run', scope: 'once', message: '', open: [] }];
+    const { turn, close } = await opened(server);
+    const long = `ssh deploy@web-1 ./ship ${'x'.repeat(9000)}`;
+    const d = await turn.decide(['bash', '-c', long], () => {}, gone);
+    expect(d).toMatchObject({ outcome: 'refuse', line: COMMAND_TOO_LONG_LINE });
+    expect(server.authorized).toEqual([]);
     await turn.close();
     await close();
   });

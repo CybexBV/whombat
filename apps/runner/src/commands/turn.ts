@@ -50,6 +50,11 @@ export const EXIT_REFUSED = COMMAND_EXIT_CODES.refused;
  */
 export const CAPPED_COMMAND_LINE =
   'whombat: someone who may only ask started this turn, so commands don’t run now. Look with your reading tools instead.';
+/**
+ * What a command too long to show whole on its card hears: the person approves exactly what runs, so it isn't asked
+ * about at all.
+ */
+export const COMMAND_TOO_LONG_LINE = `whombat: this command is longer than a card shows (${COMMAND_MAX} characters), so nobody can say yes to it and it didn’t run. Run it in shorter parts.`;
 export const EXIT_TIMED_OUT = COMMAND_EXIT_CODES.timedOut;
 /** A “once” opening stays this long after its command ended (AC-11, AC-DR16). */
 export const ONCE_GRACE_MS = 60_000;
@@ -418,12 +423,15 @@ export class TurnCommands {
         ? { outcome: 'stop', code: EXIT_REFUSED, line: CAPPED_COMMAND_LINE }
         : { outcome: 'run', open: [], scope: 'once' };
     const lease = t.lease;
+    const asked = command || text;
+    if (asked.length > COMMAND_MAX)
+      return { outcome: 'stop', code: EXIT_REFUSED, line: COMMAND_TOO_LONG_LINE };
     let reply: Awaited<ReturnType<RunnerCommandsApi['authorizeCommand']>>;
     try {
       reply = await this.#deps.api.authorizeCommand({
         dispatchId: t.dispatchId,
         ...lease,
-        command: command.slice(0, COMMAND_MAX) || text.slice(0, COMMAND_MAX),
+        command: asked,
         category: hit.category,
         target: hit.target,
         reason: why,
@@ -441,7 +449,9 @@ export class TurnCommands {
       `command ${commandLabel(command)} · ${hit.category}${hit.target ? ` → ${hit.target}` : ''}: ${reply.outcome}`,
       { dispatchId: t.dispatchId },
     );
-    if (reply.outcome === 'run') return { outcome: 'run', open: reply.open, scope: 'task' };
+    // A capped turn's yes is for one command: its openings close after it, as a `once` yes's do.
+    if (reply.outcome === 'run')
+      return { outcome: 'run', open: reply.open, scope: t.capped ? 'once' : 'task' };
     if (reply.outcome === 'blocked' || !reply.approvalId)
       return { outcome: 'stop', code: EXIT_REFUSED, line: reply.message };
     // The server's sentence (`commandWaitingText`), one line while the command waits.
