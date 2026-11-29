@@ -278,7 +278,7 @@ window.FINAL_APPROVAL = {
         }
       },
       "keyLabel": "Deploy to production",
-      "source": "03-approvals/fixture-world.json; separate payload specimen, not approval 33 or a new Inbox item"
+      "source": "inputs/approvals-world.json; separate payload specimen, not approval 33 or a new Inbox item"
     },
     "mail": {
       "approval": {
@@ -412,7 +412,7 @@ window.FINAL_APPROVAL = {
         }
       },
       "keyLabel": "Send emails",
-      "source": "03-approvals/fixture-world.json; separate payload specimen, not approval 33 or a new Inbox item"
+      "source": "inputs/approvals-world.json; separate payload specimen, not approval 33 or a new Inbox item"
     }
   }
 };

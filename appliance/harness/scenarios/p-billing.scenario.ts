@@ -38,7 +38,7 @@ import {
   SUBSCRIPTION_TERMS_VERSION,
 } from '@whombat/control-contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { setEntitlement } from '../src/dev/licence.ts';
+import { setEntitlement } from '../src/dev/entitlement.ts';
 import { restartService } from '../src/dev/restart.ts';
 import { contractsAtLeast } from '../src/manifest/version.ts';
 import {
