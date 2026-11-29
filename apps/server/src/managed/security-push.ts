@@ -21,6 +21,8 @@ export interface SecurityNotice {
 const THIS_WHOMBAT = '/settings?tab=appliance';
 const DEVICES = '/settings?tab=appliance&section=devices';
 const ABOUT = '/settings?tab=appliance&section=about';
+/** Settings' Help and about, where remote help is stopped (an older app reads it as This Whombat → About). */
+export const REMOTE_HELP_HREF = '/settings?tab=appliance&section=about#remote-help';
 
 type FixedNotice =
   | 'passkeyEnrolled'
@@ -55,7 +57,7 @@ export const SECURITY_NOTICES = {
   recoveryRegistered: fixed('recoveryRegistered', THIS_WHOMBAT),
   recoveryRotated: fixed('recoveryRotated', THIS_WHOMBAT),
   ownAddressForeign: fixed('ownAddressForeign', ABOUT),
-  remoteHelpLockedOut: fixed('remoteHelpLockedOut', ABOUT),
+  remoteHelpLockedOut: fixed('remoteHelpLockedOut', REMOTE_HELP_HREF),
 } as const satisfies Record<string, SecurityNotice>;
 
 /** A bring back is done and the box waits for the person's one answer (a `backup` push, sent in quarantine). */
@@ -65,14 +67,14 @@ export const RESTORE_DONE_NOTICE: SecurityNotice = fixed(
 );
 
 /**
- * A remote help visit, for a person without a Chat to say it in (`remoteHelpVisitText` is the body); `who` names the
- * visitor so the body can be said again in another language.
+ * A remote help visit (`remoteHelpVisitText` is the body), once per visitor per 12 hours; `who` names the visitor so the
+ * body can be said again in another language.
  */
 export function remoteHelpVisitNotice(body: string, who?: string): SecurityNotice {
   return {
     title: tServer(null, 'managed.security.remoteHelpVisit.title'),
     body,
-    path: ABOUT,
+    path: REMOTE_HELP_HREF,
     words: (locale) => ({
       title: tServer(locale, 'managed.security.remoteHelpVisit.title'),
       body:

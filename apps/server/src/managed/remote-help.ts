@@ -12,8 +12,9 @@
  * - **The follower** long-polls the service's events (`GET /v1/events`) and keeps the state it shows the person and the
  *   desk fresh. Each event is recorded once: its signed appliance event (`remote_help.on`, `.off`, `.visit`) and the
  *   cursor move in one transaction (`appliance_state.remote_help_seq`, migration 0134, RH-S05). Then, at most once and
- *   only for recent events, the person hears (one-person.md OP-S78): of a grant they didn't make themselves, of a
- *   visit's start (a message from the agent; a `security` push without a Chat) and of five wrong help codes (RH-08).
+ *   only for recent events, the person hears (one-person.md OP-S78): of a grant they didn't make themselves and of five
+ *   wrong help codes (a message from the agent), and of a visit's start (a `security` push, once per visitor per 12
+ *   hours; the visit itself is the Inbox's heads-up while it lasts, `remote-help-inbox.ts`).
  * - **The desk** (`deskView`, `stopAtDesk`): the line and its Stop, without unlocking (RH-04).
  */
 import { randomBytes } from 'node:crypto';
@@ -57,7 +58,7 @@ import type { z } from 'zod';
 import { externalEffect } from '../commit/scope';
 import type { Config } from '../config';
 import { accounts, applianceState, burrows } from '../db/schema/index';
-import { type TellOptions, tellPerson } from '../desk/tell';
+import { tellPerson } from '../desk/tell';
 import { thePersonAccountId } from '../domain/the-person';
 import { recentPlaces } from '../guides/place';
 import { ApiError, notFound } from '../lib/errors';
@@ -111,8 +112,8 @@ export const REMOTE_HELP_WAIT_S = 25;
 /** Events older than this when they are read are recorded but nobody is told any more (RH-S06). */
 export const REMOTE_HELP_STALE_MS = 3600_000;
 /**
- * A visit by the one who visited a while ago isn't announced in the Chat again for this long: support works in
- * many short visits, and a line for each buried the person's Chat.
+ * A visit by the one who visited a while ago doesn't buzz the person's phone again for this long: support works in many
+ * short visits, and a notification for each would go off all day.
  */
 export const REMOTE_HELP_VISIT_QUIET_MS = 12 * 3600_000;
 
@@ -289,17 +290,18 @@ function recordValid(record: RemoteHelpRecord): boolean {
   return schema.safeParse(record.payload).success;
 }
 
-/** Who hears of an event (RH-08): the person unless they are `except`, a `security` push when `push` names one, and the words. */
+/** Who hears of an event (RH-08): the person unless they are `except`, the assistant's words, and a `security` push. */
 export interface RemoteHelpNotice {
   except: string | null;
   /**
-   * The `security` push for someone without a Chat to say it in (`what` names the event); the Chat line is the notice
-   * otherwise, and it buzzes the phone as any message from the assistant does (push-words.md PW-01).
+   * The `security` push (`what` names the event): with `text`, only for someone without a Chat to say it in, since the
+   * Chat line buzzes the phone as any message from the assistant does (push-words.md PW-01); without, for everyone.
    */
   push: { what: string; notice: SecurityNotice } | null;
-  text: string;
-  /** The words aren't said in their Chat again within this long. */
-  unlessSaidWithinMs: number | null;
+  /** The assistant's line in the person's Chat; null when the Chat isn't the place (a visit is in the Inbox). */
+  text: string | null;
+  /** The push isn't sent again for the same key (the visitor) within `REMOTE_HELP_VISIT_QUIET_MS`; null: always. */
+  pushOnceAs: string | null;
 }
 
 export function noticeOf(event: SupportEvent): RemoteHelpNotice | null {
@@ -310,18 +312,20 @@ export function noticeOf(event: SupportEvent): RemoteHelpNotice | null {
         except: event.by?.accountId ?? null,
         push: null,
         text: remoteHelpTurnedOnText(event.level, event.duration),
-        unlessSaidWithinMs: null,
+        pushOnceAs: null,
       };
     case 'visit_start': {
-      const text = remoteHelpVisitText(remoteHelpWho(event.who ?? ''));
+      // The visit is the Inbox's heads-up while it lasts; the Chat is for conversations, and support's many short
+      // visits each left a line there.
+      const who = remoteHelpWho(event.who ?? '');
       return {
         except: null,
         push: {
           what: `remote-help-visit:${event.visitId ?? event.seq}`,
-          notice: remoteHelpVisitNotice(text, remoteHelpWho(event.who ?? '')),
+          notice: remoteHelpVisitNotice(remoteHelpVisitText(who), who),
         },
-        text,
-        unlessSaidWithinMs: REMOTE_HELP_VISIT_QUIET_MS,
+        text: null,
+        pushOnceAs: who,
       };
     }
     case 'locked_out':
@@ -329,7 +333,7 @@ export function noticeOf(event: SupportEvent): RemoteHelpNotice | null {
         except: null,
         push: { what: `remote-help-locked-out:${event.seq}`, notice: SECURITY_NOTICES.remoteHelpLockedOut },
         text: REMOTE_HELP_WORDS.messages.lockedOut,
-        unlessSaidWithinMs: null,
+        pushOnceAs: null,
       };
     default:
       return null;
@@ -418,13 +422,7 @@ export class DbRemoteHelpCursorStore implements RemoteHelpCursorStore {
 
 /* The service ------------------------------------------------------------------------------------------------------ */
 
-type Tell = (
-  services: Services,
-  burrowId: string,
-  personId: string,
-  text: string,
-  options?: TellOptions,
-) => Promise<boolean>;
+type Tell = (services: Services, burrowId: string, personId: string, text: string) => Promise<boolean>;
 
 export interface RemoteHelpOptions {
   /** Where the follower keeps its place (tests: in memory). */
@@ -472,6 +470,8 @@ export class RemoteHelpService {
   #loop: Promise<void> | null = null;
   #closed = false;
   #warnedAt = Number.NEGATIVE_INFINITY;
+  /** When each visitor's start was last pushed (`RemoteHelpNotice.pushOnceAs`); a restart may push once more. */
+  readonly #pushedAt = new Map<string, number>();
 
   constructor(
     private readonly services: Services,
@@ -672,9 +672,10 @@ export class RemoteHelpService {
   }
 
   /**
-   * The person hears of it (RH-08): the agent's message in their Chat, which buzzes their phone like any message; a
-   * `security` push only for someone without a Chat to say it in. Support works in many short visits, and a push for
-   * each said “Whombat needs you” all day (push-words.md PW-01).
+   * The person hears of it (RH-08). A grant or five wrong codes: the agent's message in their Chat, which buzzes their
+   * phone like any message, and a `security` push only for someone without a Chat to say it in (push-words.md PW-01).
+   * A visit: a `security` push once per visitor per 12 hours, and the Inbox's heads-up while it lasts; support works in
+   * many short visits, and a line or a push for each went off all day.
    */
   async #notify(event: SupportEvent): Promise<void> {
     const notice = noticeOf(event);
@@ -683,17 +684,18 @@ export class RemoteHelpService {
       notice.except,
     );
     if (!ids.length) return;
+    const text = notice.text;
+    if (text === null) {
+      if (notice.push && this.#pushDue(notice.pushOnceAs)) await this.#push(ids, notice.push);
+      return;
+    }
     const untold: string[] = [];
     for (const accountId of ids) {
       try {
         const place = this.options.placeOf
           ? await this.options.placeOf(accountId)
           : ((await recentPlaces(this.services, accountId))[0] ?? null);
-        const options = { unlessSaidWithinMs: notice.unlessSaidWithinMs };
-        if (
-          !place ||
-          !(await this.#tell(this.services, place.burrowId, place.personId, notice.text, options))
-        ) {
+        if (!place || !(await this.#tell(this.services, place.burrowId, place.personId, text))) {
           this.services.log.info({ kind: event.kind }, 'remote help: the person has no Chat to tell them');
           untold.push(accountId);
         }
@@ -702,10 +704,24 @@ export class RemoteHelpService {
         untold.push(accountId);
       }
     }
-    if (notice.push && untold.length)
-      await this.options.push
-        ?.security(untold, notice.push.what, notice.push.notice)
-        .catch((err) => this.services.log.warn({ err: String(err) }, 'remote help: the push failed'));
+    if (notice.push && untold.length) await this.#push(untold, notice.push);
+  }
+
+  /** Whether a push kept for `key` may go now (and marks it sent); null: always. */
+  #pushDue(key: string | null): boolean {
+    if (key === null) return true;
+    const now = this.services.clock().getTime();
+    for (const [k, at] of this.#pushedAt)
+      if (now - at >= REMOTE_HELP_VISIT_QUIET_MS) this.#pushedAt.delete(k);
+    if (this.#pushedAt.has(key)) return false;
+    this.#pushedAt.set(key, now);
+    return true;
+  }
+
+  async #push(ids: readonly string[], push: NonNullable<RemoteHelpNotice['push']>): Promise<void> {
+    await this.options.push
+      ?.security(ids, push.what, push.notice)
+      .catch((err) => this.services.log.warn({ err: String(err) }, 'remote help: the push failed'));
   }
 
   /* The ops (the person's devices only) ----------------------------------------------------------- */
