@@ -164,6 +164,41 @@ describe('delivering the answer after a progress message', () => {
     });
   });
 
+  it('logs the buttons and More detail the joined message holds, not only the final’s', async () => {
+    const stored = { status: 'ok', messageId: 'msg_q', asks: true };
+    const { reply, deps, logs } = setup(null, () => ({
+      ...stored,
+      suggestions: ['Another day', 'Yes'],
+      more: 'the note',
+    }));
+    posted(
+      reply,
+      'Shall I add it like this?',
+      { suggestions: ['Yes'], more: 'the note' },
+      { ...stored, suggestions: ['Yes'], more: 'the note' },
+    );
+    reply.final({ type: 'final', text: 'Shall I add it like this?\nREPLIES: Another day' });
+    await reply.postFinal(deps);
+    expect(logs.find((l) => l.msg === 'reply.shape')?.extra).toMatchObject({
+      messages: 1,
+      replies: 2,
+      more: true,
+    });
+  });
+
+  it('logs an answer given only through a tool before it takes a follow-up', async () => {
+    const { reply, deps, logs } = setup(null, () => ({ status: 'ok', messageId: 'msg_second' }));
+    posted(reply, 'The disk is 91% full.', {}, { status: 'ok', messageId: 'msg_first' });
+    await reply.steered(deps);
+    reply.final({ type: 'final', text: 'Old builds use 78 GB of it.' });
+    await reply.postFinal(deps);
+    const shapes = logs.filter((l) => l.msg === 'reply.shape');
+    expect(shapes.map((l) => [l.extra?.via, l.extra?.messages])).toEqual([
+      ['tool', 1],
+      ['final', 2],
+    ]);
+  });
+
   it('logs buttons under a statement as not asking when Whombat stored it so', async () => {
     const { reply, deps, logs } = setup(null, () => ({ status: 'ok', messageId: 'msg_done', asks: false }));
     reply.final({ type: 'final', text: 'I added the dentist to Tuesday.\nREPLIES: Undo | Change it' });
@@ -285,41 +320,6 @@ describe('delivering the answer after a progress message', () => {
     expect(calls).toEqual([]);
   });
 
-  it('still wants an answer when the run did not start, or the turn reports on it itself', () => {
-    const refused = setup().reply;
-    refused.toolCall({ type: 'tool_call', name: 'start_run', id: 'run', input: {} });
-    refused.toolResult({
-      type: 'tool_result',
-      name: 'start_run',
-      id: 'run',
-      ok: true,
-      outcome: { structured: { status: 'blocked' } },
-    });
-    refused.final({ type: 'final', text: 'NO_REPLY' });
-    expect(refused.needsCompletion).toBe(true);
-
-    const own = setup(commandsTurnContext().workspace).reply;
-    own.toolCall({ type: 'tool_call', name: 'start_run', id: 'run', input: {} });
-    own.toolResult({ type: 'tool_result', name: 'start_run', id: 'run', ok: true });
-    own.final({ type: 'final', text: 'NO_REPLY' });
-    expect(own.needsCompletion).toBe(true);
-  });
-});
-
-describe('a Looks ahead check (Whombat looks-ahead.md)', () => {
-  it('shows no thinking and never posts its final text: only ahead_report tells the person', async () => {
-    const ctx = testContext();
-    const reply = new TurnReply({
-      ...ctx,
-      conversation: { ...ctx.conversation, kind: 'dm' },
-      dispatch: { ...ctx.dispatch, trigger: 'ahead', threadRootId: root },
-    });
-    expect(reply.thinking).toBe(false);
-    expect(reply.toolCall(worked)).toBe(false);
-    expect(reply.thinking).toBe(false);
-    const calls: unknown[] = [];
-    const mcp: WhombatMcp = {
-      async call(name, args) {
   it('takes a schedule it made as the answer, and still posts a final reply when there is one', async () => {
     const made = (reply: TurnReply, status = 'active') => {
       reply.toolCall({ type: 'tool_call', name: 'schedule', id: 'sch', input: { action: 'create' } });
@@ -370,6 +370,41 @@ describe('a Looks ahead check (Whombat looks-ahead.md)', () => {
     expect(cancelled.reply.needsCompletion).toBe(true);
   });
 
+  it('still wants an answer when the run did not start, or the turn reports on it itself', () => {
+    const refused = setup().reply;
+    refused.toolCall({ type: 'tool_call', name: 'start_run', id: 'run', input: {} });
+    refused.toolResult({
+      type: 'tool_result',
+      name: 'start_run',
+      id: 'run',
+      ok: true,
+      outcome: { structured: { status: 'blocked' } },
+    });
+    refused.final({ type: 'final', text: 'NO_REPLY' });
+    expect(refused.needsCompletion).toBe(true);
+
+    const own = setup(commandsTurnContext().workspace).reply;
+    own.toolCall({ type: 'tool_call', name: 'start_run', id: 'run', input: {} });
+    own.toolResult({ type: 'tool_result', name: 'start_run', id: 'run', ok: true });
+    own.final({ type: 'final', text: 'NO_REPLY' });
+    expect(own.needsCompletion).toBe(true);
+  });
+});
+
+describe('a Looks ahead check (Whombat looks-ahead.md)', () => {
+  it('shows no thinking and never posts its final text: only ahead_report tells the person', async () => {
+    const ctx = testContext();
+    const reply = new TurnReply({
+      ...ctx,
+      conversation: { ...ctx.conversation, kind: 'dm' },
+      dispatch: { ...ctx.dispatch, trigger: 'ahead', threadRootId: root },
+    });
+    expect(reply.thinking).toBe(false);
+    expect(reply.toolCall(worked)).toBe(false);
+    expect(reply.thinking).toBe(false);
+    const calls: unknown[] = [];
+    const mcp: WhombatMcp = {
+      async call(name, args) {
         calls.push({ name, args });
         return { ok: true, isError: false, body: { status: 'ok' } };
       },

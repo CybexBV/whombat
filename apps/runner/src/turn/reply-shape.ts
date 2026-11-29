@@ -4,7 +4,7 @@
  * it shows. The runner logs it as `reply.shape` after each answer so the replies can be measured over time; the same
  * numbers per day come from `apps/server/scripts/reply-shape.sql`. Pure.
  */
-import type { DispatchContext } from '@whombat/core';
+import { type DispatchContext, endsWithQuestion } from '@whombat/core';
 import { messageLanguage } from '@whombat/core/i18n';
 
 /** What a reply says and the buttons under it; `asks` as Whombat stored the message, when known. */
@@ -39,7 +39,6 @@ export interface ReplyShape {
 const HEADING = /^(?:#{1,6}\s+\S|\*\*[^*\n]+\*\*:?[ \t]*$)/m;
 const LIST = /^[ \t]*(?:[-*+•]|\d+[.)])[ \t]+\S/m;
 const TABLE_RULE = /^[ \t]*\|?[ \t]*:?-{3,}:?[ \t]*\|/m;
-const QUESTION = /\?[\s"”’)\]]*$/;
 /** A commit hash or other hex id: seven or more hex digits with at least one digit and one letter. */
 const HEX_ID = /\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,}\b/gi;
 /**
@@ -107,7 +106,7 @@ export function replyShape(ctx: DispatchContext, answer: Answer, messages: numbe
     heading: HEADING.test(text),
     list: LIST.test(text),
     table: TABLE_RULE.test(text),
-    question: QUESTION.test(text),
+    question: endsWithQuestion(text),
     replies: answer.replies.length,
     more: answer.more !== null,
     asks: answer.asks ?? false,

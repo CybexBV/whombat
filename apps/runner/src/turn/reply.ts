@@ -50,16 +50,37 @@ function covers(posted: Answer, next: Answer): boolean {
   );
 }
 
-/** What a post put in front of people: the message (an earlier one, when the post joined it) and whether it asks. */
-type Delivery = { ok: boolean; messageId: string | null; asks: boolean };
+/**
+ * What a post put in front of people: the message (an earlier one, when the post joined it), whether it asks, and the
+ * quick replies and “More detail” it offers as Whombat stored it (null when the answer didn't say).
+ */
+type Delivery = {
+  ok: boolean;
+  messageId: string | null;
+  asks: boolean;
+  stored: Pick<Answer, 'replies' | 'more'> | null;
+};
 
 /** A posting tool's answer, as people see its message. */
 function deliveryOf(ok: boolean, body: Record<string, unknown> | undefined): Delivery {
+  const replies = body?.suggestions;
+  const more = body?.more;
   return {
     ok,
     messageId: typeof body?.messageId === 'string' ? body.messageId : null,
     asks: body?.asks === true,
+    stored: Array.isArray(replies)
+      ? {
+          replies: replies.filter((r): r is string => typeof r === 'string'),
+          more: typeof more === 'string' && more ? more : null,
+        }
+      : null,
   };
+}
+
+/** An answer as the person sees it: its words, with the buttons its message holds (an earlier one's too). */
+function shown(answer: Answer, delivery: Delivery): Answer {
+  return { ...answer, ...delivery.stored, asks: delivery.asks };
 }
 
 /** Posts the turn's final text where the agent was asked (in the thread when the trigger was a reply). */
@@ -134,6 +155,8 @@ export class TurnReply {
   #workedSincePost = false;
   /** It started a run without a checkout of its own, whose turn answers. */
   #handedToRun = false;
+  /** It made a schedule, whose card in the room says what the turn will do (and carries its buttons). */
+  #scheduled = false;
   /** A council's or a checklist's card says what the turn had to say. */
   #answeredByCard = false;
   #posts = new Map<string, unknown>();
@@ -155,8 +178,6 @@ export class TurnReply {
    */
   readonly #quiet: boolean;
 
-  /** It made a schedule, whose card in the room says what the turn will do (and carries its buttons). */
-  #scheduled = false;
   constructor(ctx: DispatchContext) {
     this.#ctx = ctx;
     this.#quiet = quietTurn(ctx.dispatch.trigger);
@@ -196,6 +217,16 @@ export class TurnReply {
       }
       return;
     }
+    // A schedule it made comes with its card (on the reply, or on its own after NO_REPLY): that card answers. A list or
+    // a cancel answers nothing.
+    if (ev.name === 'schedule') {
+      const made = structured?.schedule as { status?: unknown } | null | undefined;
+      if (ok && made && made.status !== 'ended') {
+        this.#scheduled = true;
+        this.#workedSincePost = false;
+      }
+      return;
+    }
     if (!card && !MCP_POSTING_TOOLS.has(ev.name as McpToolName)) return;
     const key = ev.id ?? ev.name;
     const input = this.#posts.get(key) as
@@ -211,22 +242,11 @@ export class TurnReply {
       this.#answeredByCard = true;
       return;
     }
-    if (typeof input?.text === 'string')
-      this.#answers.push({ ...answerOf(input.text, input), asks: delivery.asks });
+    if (typeof input?.text === 'string') this.#answers.push(shown(answerOf(input.text, input), delivery));
   }
 
   /** One more message in front of people, unless the post joined one counted already. */
   #counted(delivery: Delivery): void {
-    // A schedule it made comes with its card (on the reply, or on its own after NO_REPLY): that card answers. A list or
-    // a cancel answers nothing.
-    if (ev.name === 'schedule') {
-      const made = structured?.schedule as { status?: unknown } | null | undefined;
-      if (ok && made && made.status !== 'ended') {
-        this.#scheduled = true;
-        this.#workedSincePost = false;
-      }
-      return;
-    }
     if (delivery.messageId) this.#messageIds.add(delivery.messageId);
     else this.#unnamedMessages++;
   }
@@ -277,10 +297,12 @@ export class TurnReply {
   async steered(deps: PostingDeps): Promise<void> {
     const answered = this.#unposted();
     if (answered) await this.#deliver(deps, answered);
+    else this.#logToolAnswer(deps);
     this.#finalText = '';
     this.#answers = [];
     this.#workedSincePost = false;
     this.#handedToRun = false;
+    this.#scheduled = false;
     this.#answeredByCard = false;
     // The new request's answer is logged on its own, through a tool or as the final text.
     this.#deliveredFinal = false;
@@ -302,20 +324,23 @@ export class TurnReply {
    * At the end of the turn: its answer, even when it sent a progress message earlier. When it answered only through a
    * posting tool, the shape of that answer is logged instead.
    */
-    this.#scheduled = false;
   async postFinal(deps: PostingDeps): Promise<void> {
     const text = this.#unposted();
     if (text) await this.#deliver(deps, text);
-    else if (!this.#deliveredFinal && !this.#quiet && this.#ctx.dispatch.mode === 'reply') {
-      const last = this.#answers.at(-1);
-      if (last) this.#logShape(deps, last, 'tool');
-    }
+    else this.#logToolAnswer(deps);
+  }
+
+  /** The turn (or the request a follow-up ends) answered only through a posting tool: that answer's shape. */
+  #logToolAnswer(deps: PostingDeps): void {
+    if (this.#deliveredFinal || this.#quiet || this.#ctx.dispatch.mode !== 'reply') return;
+    const last = this.#answers.at(-1);
+    if (last) this.#logShape(deps, last, 'tool');
   }
 
   async #deliver(deps: PostingDeps, text: string): Promise<void> {
     const delivery = await postFinalText(this.#ctx, deps, text);
     this.posted = delivery.ok;
-    const answer = { ...answerOf(text), asks: delivery.asks };
+    const answer = shown(answerOf(text), delivery);
     this.#answers.push(answer);
     this.#workedSincePost = false;
     if (!this.posted) return;

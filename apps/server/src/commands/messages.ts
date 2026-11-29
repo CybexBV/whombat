@@ -111,7 +111,7 @@ export const sendMessage = defineCommand({
         asks,
         asksSaid: input.asks !== undefined,
       });
-      if (joined) return { id: joined.id, dispatches: [], asks: joined.asks };
+      if (joined) return { ...joined, dispatches: [] };
     }
     const scheduled = turnId
       ? await waitingScheduleCard(ctx, { turnId, conversationId: conversation.id, threadRootId })
