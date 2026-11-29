@@ -16,7 +16,6 @@ import {
   cloudInitDriveValue,
   cpuType,
   currentValue,
-  DISK_CACHES,
   DISK_RE,
   type DiskOpts,
   diskFile,
@@ -68,6 +67,7 @@ import type { HostChoices } from '@whombat/core/domain';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { Icon } from '../../../components/Icon';
+import { HOST_OPTIONS } from '../../../i18n/clientWords';
 import { liveT, liveTranslator } from '../../../i18n/live';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { Check, FormDialog, SelectField, TextField } from '../manage/fields';
@@ -416,7 +416,7 @@ function DiskOptFields({ o, set, bus }: { o: DiskOpts; set: (o: DiskOpts) => voi
     <>
       <SelectField
         label={liveT('srv.cache')}
-        options={DISK_CACHES}
+        options={HOST_OPTIONS.diskCaches}
         value={o.cache}
         onChange={(e) => set({ ...o, cache: e.target.value })}
       />

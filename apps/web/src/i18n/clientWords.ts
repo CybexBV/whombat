@@ -61,6 +61,7 @@ import {
   findMyTimelineWords,
   findMyWords,
   guestStateWords,
+  hostOptions,
   macWords,
   notificationWords,
   repointText,
@@ -313,3 +314,4 @@ export const NEWS_KIND_WORDS = liveText(newsKindWords);
 export const VAULT_SSH_KEY_TYPE_LABELS = liveText(vaultSshKeyTypeLabels);
 export const VAULT_COPY = liveText(vaultCopy);
 export const NOTIFICATION_WORDS = liveText(notificationWords);
+export const HOST_OPTIONS = liveText(hostOptions);

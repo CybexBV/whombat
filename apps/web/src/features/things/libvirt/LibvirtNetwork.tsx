@@ -11,7 +11,7 @@ import type { HostServerDetail } from '@whombat/core/domain';
 import { useState } from 'react';
 import { cx } from '../../../components/cx';
 import { liveT, liveTranslator } from '../../../i18n/live';
-import { useWebI18n } from '../../../i18n/provider';
+import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { Card, Empty, ErrorLine, StateCell } from '../parts';
 import { useThingSearch } from '../search';
 import styles from '../Things.module.css';
@@ -79,7 +79,7 @@ export function LibvirtNetwork({ burrow, detail }: { burrow: string; detail: Hos
                       compact
                     />
                   </td>
-                  <td className={cx(styles.muted, styles.dropM)}>{forwardWords(n)}</td>
+                  <td className={cx(styles.muted, styles.dropM)}>{forwardWords(n, currentLocale())}</td>
                   <td className={cx(styles.num, styles.dropS)}>
                     {n.ipv4 ?? DASH}
                     {n.dhcp ? <span className={styles.kind}> · DHCP</span> : null}

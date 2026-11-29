@@ -8,7 +8,6 @@
 import {
   type AgentOpts,
   addTags,
-  CONSOLE_MODES,
   type CtFeature,
   checkNumber,
   currentValue,
@@ -23,7 +22,6 @@ import {
   isRestricted,
   laterWords,
   localTimeDefault,
-  OS_TYPES,
   optionLabel,
   parseTags,
   readAgent,
@@ -39,6 +37,7 @@ import type { HostGuestDetail } from '@whombat/core/domain';
 import { X } from 'lucide-react';
 import { type KeyboardEvent, type ReactNode, useState } from 'react';
 import { Icon } from '../../../components/Icon';
+import { HOST_OPTIONS } from '../../../i18n/clientWords';
 import { liveT, liveTranslator } from '../../../i18n/live';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { Check, Field, SelectField, TextField } from '../manage/fields';
@@ -125,14 +124,14 @@ export function OptionsTab({ ctx }: { ctx: EditCtx; guest: HostGuestDetail }) {
       ? {
           key: 'ostype',
           title: t('options.osType'),
-          show: (x) => optionLabel(OS_TYPES, x ?? 'other'),
+          show: (x) => optionLabel(HOST_OPTIONS.osTypes, x ?? 'other'),
           dialog: (
             <SelectKeyDialog
               {...p}
               k="ostype"
               title={liveT('srv.osTypeOfName', { name })}
               label={t('options.osType')}
-              options={OS_TYPES}
+              options={HOST_OPTIONS.osTypes}
               read={(x) => x ?? 'other'}
               write={(x) => x}
               hint={() => liveT('srv.proxmoxTunesAFewSettingsFor')}
@@ -183,14 +182,14 @@ export function OptionsTab({ ctx }: { ctx: EditCtx; guest: HostGuestDetail }) {
       {
         key: 'cmode',
         title: t('options.consoleMode'),
-        show: (x) => optionLabel(CONSOLE_MODES, x ?? 'tty'),
+        show: (x) => optionLabel(HOST_OPTIONS.consoleModes, x ?? 'tty'),
         dialog: (
           <SelectKeyDialog
             {...p}
             k="cmode"
             title={liveT('srv.consoleModeOf', { name })}
             label={t('options.consoleMode')}
-            options={CONSOLE_MODES}
+            options={HOST_OPTIONS.consoleModes}
           />
         ),
       },
