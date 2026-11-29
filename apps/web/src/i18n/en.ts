@@ -2917,6 +2917,9 @@ export const EN = {
     'Someone changed this integration while you were editing. Their version is loaded now: check it and save again.',
   // A threaded room: the assistant at work on a thread
   'messages.lookingIntoIt': 'is looking into it',
+  // A connection’s tool: its marks
+  'connectionPage.toolNew': 'New',
+  'connectionPage.toolAlwaysAsks': 'Always asks',
   // @end
   ...EN_SERVERS,
 } as const satisfies MessageCatalog;

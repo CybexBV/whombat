@@ -41,7 +41,6 @@ import { holdGoogleConnect } from '@whombat/client/managed';
 import { useConnectionTools, useConnectionWrite, useTheAgent } from '@whombat/client/react';
 import { api, type StartNextcloudLoginResponse } from '@whombat/core/contracts';
 import {
-  ALWAYS_ASKS_LABEL,
   type CatalogCheckResult,
   type CatalogEntry,
   CONNECTION_TOOL_TIERS,
@@ -53,7 +52,6 @@ import {
   connectionAccessLabels,
   connectionHost,
   connectionToolTierLabels,
-  NEW_TOOL_LABEL,
   scopeListWords,
 } from '@whombat/core/domain';
 import { formatAgo } from '@whombat/core/text';
@@ -1368,10 +1366,10 @@ function ToolRow({
           </span>
           {tool.isNew && (
             <Tag tone="brand" aria-label={t('common.newTool')}>
-              {NEW_TOOL_LABEL}
+              {t('connectionPage.toolNew')}
             </Tag>
           )}
-          {tool.sensitive && <Tag tone="warn">{ALWAYS_ASKS_LABEL}</Tag>}
+          {tool.sensitive && <Tag tone="warn">{t('connectionPage.toolAlwaysAsks')}</Tag>}
         </span>
         <span className={`${c.meta} ${k.toolText}`} title={tool.description || undefined}>
           {accessText(tool)}

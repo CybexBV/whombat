@@ -2968,6 +2968,9 @@ export const NL = {
     'Iemand wijzigde deze integratie terwijl jij bezig was. Hun versie staat er nu: controleer die en sla opnieuw op.',
   // A threaded room: the assistant at work on a thread
   'messages.lookingIntoIt': 'kijkt ernaar',
+  // A connection’s tool: its marks
+  'connectionPage.toolNew': 'Nieuw',
+  'connectionPage.toolAlwaysAsks': 'Vraagt altijd',
   // @end
   ...NL_SERVERS,
 } as const satisfies Record<keyof typeof EN, MessageEntry>;
