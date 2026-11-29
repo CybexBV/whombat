@@ -1,4 +1,4 @@
-# Whombat Link (LNK-01…LNK-94)
+# Whombat Link (LNK-01…LNK-95)
 
 The Home Assistant model. The box (Whombat, the appliance, the hosts service) is open source and complete on its own;
 the cloud (control and the relay) stays closed and sells one thing, **Whombat Link**: remote access without port
@@ -139,6 +139,7 @@ Phase: **1** is built in phase 1; **1→2** is narrowed or made inert in phase 1
 | --- | --- | --- | --- |
 | LNK-93 | 2 | **The licence's code is gone** (2026-11-29) from the runtime, the manager and the image: no licence gate, no `LicenceService`, no `POST /licence` on the admin socket, no `/v1/licence/renew` on the manager socket, no licence loop, no pinned key set (`whombat.licence`, `manifest/prod/licence-keys.json`), no `WHOMBAT_LICENCE*` settings. An older image's `WHOMBAT_LICENCE*` variables and an older `manager.json`'s `licence` key are read past; an older manager's push gets 404, which it already took as “no licence here”. The ops `licence.status` (answers none) and `licence.refresh` (refused) stay for older apps. | Every release a box can roll back to already ran with the licence off, so nothing reads what went. |
 | LNK-94 | 2 | **What stays of the licence**: the contracts' licence shapes (`@whombat/protocol/licence`, the session ops and `appliance.status.licence`, the local `LicencePush…`/`LicenceRenewNow…` types; a contracts release decides when they go), the `appliance_state.licence_*` columns (dropped with the next contract migration, `tidy-dead-code.md`), the apps' Subscription words and the appliance harness's licence tools, which drive control's own licence code in whombat-cloud. | Removing a shape or a column now is a breaking change for control, older apps or an older backup; the harness goes with control's licence. |
+| LNK-95 | 2 | **Older releases' licence settings are read past where they still meet this code** (2026-11-29). The manager accepts an older image's environment that lists `licence-keys.json` among its trust documents and never links it, so as the recovery manager on such an image it keeps Whombat Link. The upgrade gates' box environment (`vm-tests/upgrade-gates/gate-env.nix`) pins no licence key set on releases that still have `whombat.licence`: their image refuses production's set in the gates' development image. | The previous releases are built from their own commits with this tree's gate environment, and this manager runs on older images; refusing what they still carry would break the gates and Link on those boxes. |
 
 Delete the licence, editions, hosted passkeys and directory, client tickets (if the measurement allows), the feedback
 drop, operator alerts and dormant columns (session major 6, control-contracts 5.0); the OAuth return protocol; phone
