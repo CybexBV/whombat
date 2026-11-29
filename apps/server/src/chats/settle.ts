@@ -117,13 +117,17 @@ function publishSettled(
  * The person settled or opened threads by hand: a question in one of them leaves (or comes back to) the Inbox, and the
  * assistant waiting on it may not be waiting any more, as when the person answers it.
  */
-function publishSettledByPerson(ctx: ApplyContext, conv: ConversationRow): void {
+function publishSettledByPerson(ctx: ApplyContext, conv: ConversationRow, settled: boolean): void {
   publishHomeChanged(ctx, [ctx.actor.id], ['needsYou', 'working']);
   const agentId = conv.dmAgentId;
   if (!agentId) return;
   const services = ctx.services;
   const burrowId = conv.burrowId;
+  // Only the move this can cause: settling ends a wait, opening again may start one. Any other status is the turn's.
+  const from = settled ? 'waiting' : 'idle';
   ctx.after(async () => {
+    const agent = await loadPrincipalRow(services.db, agentId);
+    if (agent?.status !== from) return;
     await services.pipeline.commit(settleAgentStatus, {}, { burrowId, actorId: agentId });
   });
 }
@@ -273,7 +277,7 @@ export const settleThread = defineCommand({
     }
     publishSettled(ctx, conv, room, root.id, settled, eventId);
     await publishRoot(ctx, conv.id, root.id, eventId);
-    publishSettledByPerson(ctx, conv);
+    publishSettledByPerson(ctx, conv, input.settled);
     return { ...answer, changed: true };
   },
 });
@@ -360,7 +364,7 @@ export async function settleRoomThreads(
     threadSettleOf({ settledAt: ctx.now, settledHow: 'person' }),
     event.id,
   );
-  publishSettledByPerson(ctx, conv);
+  publishSettledByPerson(ctx, conv, true);
   return done.length;
 }
 
