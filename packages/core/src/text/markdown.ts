@@ -155,11 +155,15 @@ export function parseMessage(text: string): Block[] {
   return parseBlocks(String(text).replace(/\r\n?/g, '\n').split('\n'));
 }
 
-/** A top-level block's kind and the lines it takes: from `from` up to, not including, `to`. */
+/**
+ * A top-level block's kind and the lines it takes: from `from` up to, not including, `to`; a code block a client
+ * previews (a page, a drawing, a diagram) says how.
+ */
 export interface BlockSpan {
   type: Block['type'];
   from: number;
   to: number;
+  preview?: CodePreview;
 }
 
 /**
@@ -180,7 +184,9 @@ function parseBlocks(lines: string[], spans?: BlockSpan[]): Block[] {
   // Each pass reads at most one block; the next pass (or the end) notes where the last one ended.
   const note = () => {
     if (spans && blocks.length > spans.length) {
-      spans.push({ type: (blocks[blocks.length - 1] as Block).type, from, to: i });
+      const block = blocks[blocks.length - 1] as Block;
+      const preview = block.type === 'code' ? block.preview : undefined;
+      spans.push({ type: block.type, from, to: i, ...(preview ? { preview } : {}) });
     }
     from = i;
   };

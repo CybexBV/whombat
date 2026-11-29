@@ -26,9 +26,31 @@ describe('the language a message is in', () => {
     'Not useful',
   ])('can’t tell from something this short: %s', (text) => expect(messageLanguage(text)).toBeNull());
 
+  it.each([
+    ['Waarom crasht PostgreSQL telkens?', 'nl'],
+    ['Kun je de back-up checken?', 'nl'],
+    ['Wat is er mis met pve-02?', 'nl'],
+    ['Draait pve-02 nog?', 'nl'],
+    ['Hoe laat?', 'nl'],
+    ['Werkt Plex weer?', 'nl'],
+    ['Is the NAS up?', 'en'],
+    ['Why is web-03 slow?', 'en'],
+    ['Does Plex work?', 'en'],
+    ['How come?', 'en'],
+    ['Where’s the log?', 'en'],
+  ] as const)('reads a short technical question: %s', (text, language) =>
+    expect(messageLanguage(text)).toBe(language),
+  );
+
+  it.each(['Call Dan', 'Run de-dupe now', 'Change it', 'Restart nginx', 'Why?', 'Waarom?'])(
+    'can’t tell from one word that might be either: %s',
+    (text) => expect(messageLanguage(text)).toBeNull(),
+  );
+
   it('can’t tell from a message that mixes both evenly', () => {
     expect(messageLanguage('ja, the build')).toBeNull();
     expect(messageLanguage('dank je, thanks for it')).toBeNull();
+    expect(messageLanguage('Waarom is the backup kapot?')).toBeNull();
   });
 
   it('leaves code, links and mentions out', () => {

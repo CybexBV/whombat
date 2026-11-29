@@ -16,7 +16,13 @@ const worked: Extract<TurnEvent, { type: 'tool_call' }> = {
   id: 'scan',
   input: { command: 'df -h' },
 };
-function setup(workspace: ReturnType<typeof testContext>['workspace'] = null) {
+/** What Whombat's posting tools answer: the message (an earlier one when the post joined it) and its `asks`. */
+type Answered = (args: Record<string, unknown>) => Record<string, unknown>;
+
+function setup(
+  workspace: ReturnType<typeof testContext>['workspace'] = null,
+  answered: Answered = () => ({ status: 'ok' }),
+) {
   const logs: { msg: string; extra: Record<string, unknown> | undefined }[] = [];
   const ctx = testContext();
   const reply = new TurnReply({
@@ -29,7 +35,7 @@ function setup(workspace: ReturnType<typeof testContext>['workspace'] = null) {
   const mcp: WhombatMcp = {
     async call(name, args) {
       calls.push({ name, args });
-      return { ok: true, isError: false, body: { status: 'ok' } };
+      return { ok: true, isError: false, body: answered(args as Record<string, unknown>) };
     },
     async close() {},
   };
@@ -40,9 +46,20 @@ function setup(workspace: ReturnType<typeof testContext>['workspace'] = null) {
   };
   return { reply, calls, deps, logs };
 }
-function posted(reply: TurnReply, text?: string, extra: Record<string, unknown> = {}) {
+function posted(
+  reply: TurnReply,
+  text?: string,
+  extra: Record<string, unknown> = {},
+  structured?: Record<string, unknown>,
+) {
   reply.toolCall(text ? { ...progress, input: { messageId: root, text, ...extra } } : progress);
-  reply.toolResult({ type: 'tool_result', name: progress.name, id: progress.id, ok: true });
+  reply.toolResult({
+    type: 'tool_result',
+    name: progress.name,
+    id: progress.id,
+    ok: true,
+    ...(structured ? { outcome: { structured } } : {}),
+  });
 }
 
 describe('delivering the answer after a progress message', () => {
@@ -116,8 +133,8 @@ describe('delivering the answer after a progress message', () => {
   });
 
   it('logs the shape of the answer it posted, without its words', async () => {
-    const { reply, deps, logs } = setup();
-    posted(reply);
+    const { reply, deps, logs } = setup(null, () => ({ status: 'ok', messageId: 'msg_answer', asks: true }));
+    posted(reply, undefined, {}, { status: 'ok', messageId: 'msg_progress' });
     reply.final({
       type: 'final',
       text: 'Old build files fill the disk. Shall I remove them?\nREPLIES: Yes | No',
@@ -133,6 +150,39 @@ describe('delivering the answer after a progress message', () => {
       messages: 2,
     });
     expect(JSON.stringify(shapes[0]?.extra)).not.toContain('disk');
+  });
+
+  it('counts a final that joined the answer already posted as that one message, asking as it was stored', async () => {
+    const { reply, deps, logs } = setup(null, () => ({ status: 'ok', messageId: 'msg_q', asks: true }));
+    posted(reply, 'Shall I add it like this?', {}, { status: 'ok', messageId: 'msg_q', asks: false });
+    reply.final({ type: 'final', text: 'Shall I add it like this?\nREPLIES: Yes, add it | Another day' });
+    await reply.postFinal(deps);
+    expect(logs.find((l) => l.msg === 'reply.shape')?.extra).toMatchObject({
+      messages: 1,
+      asks: true,
+      replies: 2,
+    });
+  });
+
+  it('logs buttons under a statement as not asking when Whombat stored it so', async () => {
+    const { reply, deps, logs } = setup(null, () => ({ status: 'ok', messageId: 'msg_done', asks: false }));
+    reply.final({ type: 'final', text: 'I added the dentist to Tuesday.\nREPLIES: Undo | Change it' });
+    await reply.postFinal(deps);
+    expect(logs.find((l) => l.msg === 'reply.shape')?.extra).toMatchObject({ asks: false, replies: 2 });
+  });
+
+  it('logs the answer to a follow-up it took, even after its first answer went out as a final', async () => {
+    const { reply, deps, logs } = setup(null, () => ({ status: 'ok', messageId: 'msg_first' }));
+    reply.final({ type: 'final', text: 'The disk is 91% full.' });
+    await reply.steered(deps);
+    posted(reply, 'Old builds use 78 GB of it.', {}, { status: 'ok', messageId: 'msg_second' });
+    reply.final({ type: 'final', text: 'NO_REPLY' });
+    await reply.postFinal(deps);
+    const shapes = logs.filter((l) => l.msg === 'reply.shape');
+    expect(shapes.map((l) => [l.extra?.via, l.extra?.messages])).toEqual([
+      ['final', 1],
+      ['tool', 2],
+    ]);
   });
 
   it('logs the shape of an answer given through a posting tool when nothing else follows', async () => {

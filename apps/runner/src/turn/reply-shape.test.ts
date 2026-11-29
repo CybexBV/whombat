@@ -3,13 +3,23 @@ import { testContext } from '../test-context';
 import { replyShape } from './reply-shape';
 
 const ctx = testContext({ replyLanguage: 'en' });
-const shape = (text: string, extra: { replies?: string[]; more?: string | null } = {}) =>
-  replyShape(ctx, { text, replies: extra.replies ?? [], more: extra.more ?? null }, 1);
+const shape = (text: string, extra: { replies?: string[]; more?: string | null; asks?: boolean } = {}) =>
+  replyShape(
+    ctx,
+    {
+      text,
+      replies: extra.replies ?? [],
+      more: extra.more ?? null,
+      ...(extra.asks !== undefined ? { asks: extra.asks } : {}),
+    },
+    1,
+  );
 
 describe('a reply’s shape', () => {
   it('counts its length and reads a short question with buttons as an ask', () => {
     const s = shape('Shall I add it to your calendar like this?', {
       replies: ['Yes, add it', 'Another day'],
+      asks: true,
     });
     expect(s).toMatchObject({
       words: 9,
@@ -31,6 +41,8 @@ describe('a reply’s shape', () => {
   it('counts hashes and entity ids, not plain numbers or words', () => {
     expect(shape('Fixed in 3d88d8a, see `sensor.living_room` and `light.hall`.').idTokens).toBe(3);
     expect(shape('It used 1234567 bytes, accepted by the faceted cabbage.').idTokens).toBe(0);
+    expect(shape('I changed `prompt.ts` and the page on `example.com`.').idTokens).toBe(0);
+    expect(shape('Undo it with `Undo`.', { replies: ['Undo'] }).asks).toBe(false);
   });
 
   it('names the language of the reply, of the person’s message and of the turn', () => {

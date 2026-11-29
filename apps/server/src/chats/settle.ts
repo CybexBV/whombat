@@ -147,7 +147,7 @@ export async function settleResolvedThreads(
   const where = threadRoomOf(conv);
   const [working, waiting, pinned] = await Promise.all([
     workingThreads(ctx.tx, where, ids, { handedOver: true }),
-    waitingThreads(ctx.tx, where, ids),
+    waitingThreads(ctx.tx, where, ids, ctx.now),
     pinnedThreads(ctx.tx, where, ids),
   ]);
   const free = ids.filter((id) => !working.has(id) && !waiting.has(id) && !pinned.has(id));
@@ -207,7 +207,7 @@ export const settleThread = defineCommand({
       const where = threadRoomOf(conv);
       const [working, waiting] = await Promise.all([
         workingThreads(tx, where, [root.id], { handedOver: true }),
-        waitingThreads(tx, where, [root.id]),
+        waitingThreads(tx, where, [root.id], ctx.now),
       ]);
       const refusal = settleRefusal(
         { working: working.has(root.id), waiting: waiting.has(root.id) },
@@ -294,7 +294,7 @@ export async function settleRoomThreads(
   // Pinned threads stay open: a pin is the person's way to keep something in view, and this tidies what is done.
   const [working, waiting, pinned, unread] = await Promise.all([
     workingThreads(tx, where, null, { handedOver: true }),
-    waitingThreads(tx, where, null),
+    waitingThreads(tx, where, null, ctx.now),
     pinnedThreads(tx, where, null),
     options.onlyRead ? unreadRootIds(tx, ctx.actor.id, conv.id) : new Set<string>(),
   ]);
@@ -398,7 +398,7 @@ export const settleThreadsByThemselves = defineCommand({
     // A thread with something the person hasn't read stays open (chat-inbox.md CIB-08).
     const [working, waiting, pinned, unread] = await Promise.all([
       workingThreads(tx, where, null, { handedOver: true }),
-      waitingThreads(tx, where, null),
+      waitingThreads(tx, where, null, ctx.now),
       pinnedThreads(tx, where, null),
       unreadRootIds(tx, conv.dmPersonId as string, conv.id),
     ]);

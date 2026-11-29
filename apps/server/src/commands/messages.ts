@@ -1,6 +1,7 @@
 /** Messages: send (with thread replies and mention dispatch), reactions and read markers. */
 import {
   AttachmentId,
+  agentPostAsks,
   ChatRuntime,
   ConversationId,
   MAX_ATTACHMENTS_PER_MESSAGE,
@@ -43,7 +44,10 @@ export const sendMessage = defineCommand({
     suggestions: z.array(Suggestion).max(SUGGESTIONS_MAX).optional(),
     /** Agents only: what a short reply left out (docs/decisions/concise-replies.md); dropped on a person's message. */
     more: MessageMore.shape.hint.optional(),
-    /** Agents only: the message asks a person something (docs/decisions/agent-status.md AS-03). */
+    /**
+     * Agents only: the message asks a person something. Left out, a question with quick replies asks
+     * (docs/decisions/dusty-replies.md).
+     */
     asks: z.boolean().optional(),
     /**
      * People only: what answers the thread this top-level message starts in their own Chat (contracts 0.96.1 CT-469,
@@ -88,9 +92,10 @@ export const sendMessage = defineCommand({
         ? dropSvgCopies(input.text, await svgFileTexts(ctx, files))
         : input.text;
     const suggestions = input.suggestions ?? [];
-    // An agent's message with quick replies asks the person something (dusty-replies.md): it waits for their answer
-    // in the Inbox and Chat's Waiting, and keeps its thread from settling by itself.
-    const asks = ctx.actor.kind === 'agent' && (input.asks === true || suggestions.length > 0);
+    // An agent's question with quick replies asks the person (dusty-replies.md): it waits for their answer in the
+    // Inbox and Chat's Waiting, and keeps its thread from settling by itself. Buttons under a statement (“Undo”) wait
+    // for nobody; the agent's own `asks` wins.
+    const asks = ctx.actor.kind === 'agent' && agentPostAsks({ text, suggestions, asks: input.asks });
     const threadRootId = input.threadRootId ?? null;
     // In a turn, one message where it can be: the same answer again joins the one posted, a schedule's card joins
     // the reply it waited for.
@@ -105,7 +110,7 @@ export const sendMessage = defineCommand({
         more: input.more ?? null,
         asks,
       });
-      if (joined) return { id: joined.id, dispatches: [] };
+      if (joined) return { id: joined.id, dispatches: [], asks: joined.asks };
     }
     const scheduled = turnId
       ? await waitingScheduleCard(ctx, { turnId, conversationId: conversation.id, threadRootId })

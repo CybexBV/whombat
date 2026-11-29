@@ -305,18 +305,20 @@ async function refuseThreadElsewhere(
 /**
  * A post's words with its last `MORE:` and `REPLIES:` lines read off, the way the runner reads a final text
  * (dusty-replies.md): they never show as text, whichever way the agent posts. The tool's own `suggestions` and `more`
- * win. A post that is only such a line, without files, stays as it is.
+ * win when they say something (an empty list or text says nothing). A post that would be left without words, files or
+ * a card stays as it is.
  */
 function postedWords(input: {
   text: string;
   attachmentIds?: readonly string[] | undefined;
   suggestions?: string[] | undefined;
   more?: string | undefined;
+  card?: unknown;
 }): { text: string; suggestions?: string[]; more?: string } {
   const said = splitEndLines(input.text);
-  const bare = !said.text && !input.attachmentIds?.length;
-  const suggestions = input.suggestions ?? (bare ? [] : said.replies);
-  const more = input.more ?? (bare ? null : said.more);
+  const bare = !said.text && !input.attachmentIds?.length && !input.card;
+  const suggestions = input.suggestions?.length ? input.suggestions : bare ? [] : said.replies;
+  const more = input.more?.trim() ? input.more : bare ? null : said.more;
   return {
     text: bare ? input.text : said.text,
     ...(suggestions.length ? { suggestions } : {}),
@@ -334,9 +336,9 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
         conversationId: input.conversationId,
         ...postedWords(input),
         ...(input.attachmentIds?.length ? { attachmentIds: input.attachmentIds } : {}),
-        ...(input.asks ? { asks: true } : {}),
+        ...(input.asks !== undefined ? { asks: input.asks } : {}),
       },
-      (r) => ({ messageId: r.id }),
+      (r) => ({ messageId: r.id, asks: r.asks ?? false }),
     );
   },
 
@@ -363,15 +365,19 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
         ...postedWords(input),
         threadRootId: root.threadRootId ?? root.id,
         ...(input.attachmentIds?.length ? { attachmentIds: input.attachmentIds } : {}),
-        ...(input.asks ? { asks: true } : {}),
+        ...(input.asks !== undefined ? { asks: input.asks } : {}),
       },
-      (r) => ({ messageId: r.id }),
+      (r) => ({ messageId: r.id, asks: r.asks ?? false }),
     );
   },
 
   post_card: async (ctx, input) => {
     keepInTurn(ctx, input.conversationId, input.threadRootId ?? null);
-    return run(ctx, postCard, input, (r) => ({ messageId: r.messageId }));
+    // Its words lose their end lines like any post's; the card keeps the message from being empty.
+    return run(ctx, postCard, { ...input, ...postedWords(input) }, (r) => ({
+      messageId: r.messageId,
+      asks: r.asks,
+    }));
   },
 
   read_conversation: async (ctx, input) => {

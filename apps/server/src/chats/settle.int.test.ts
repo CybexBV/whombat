@@ -10,6 +10,7 @@ import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { updatePreferences } from '../commands/account';
+import { hasOpenQuestion } from '../commands/agent-status';
 import { requestApproval } from '../commands/approvals';
 import { sendMessage } from '../commands/messages';
 import { defineCommand } from '../commit/types';
@@ -272,6 +273,37 @@ describe('a thread that waits for the person', () => {
     await finishTurns();
     expect((await threads('?state=open')).threads.find((th) => th.rootId === first)?.waiting).toBe(false);
     expect((await settle(first, true)).statusCode).toBe(200);
+  });
+
+  it('stops waiting on a question left a week, as the Inbox moves it to Later', async () => {
+    const first = await send(IDS.mara, 'Tidy the downloads?');
+    await finishTurns();
+    const question = await send(mine.agentId, 'Shall I remove the old installers?', {
+      threadRootId: first,
+      suggestions: ['Yes', 'Keep them'],
+    });
+    const [asked] = await t.services.db.select().from(messages).where(eq(messages.id, question));
+    expect(asked?.asks).toBe(true);
+    expect((await settle(first, true)).statusCode).toBe(409);
+    await t.services.db
+      .update(messages)
+      .set({ createdAt: new Date(Date.now() - 8 * DAY) })
+      .where(eq(messages.id, question));
+    expect((await threads('?state=open')).threads.find((th) => th.rootId === first)?.waiting).toBe(false);
+    expect(await hasOpenQuestion(t.services.db, mine.agentId, new Date())).toBe(false);
+    expect((await settle(first, true)).statusCode).toBe(200);
+  });
+
+  it('doesn’t keep the agent waiting on a question in a settled thread', async () => {
+    const first = await send(IDS.mara, 'Rename the printer?');
+    await finishTurns();
+    await send(mine.agentId, 'To “Office” or “Hall”?', { threadRootId: first, asks: true });
+    expect(await hasOpenQuestion(t.services.db, mine.agentId, new Date())).toBe(true);
+    await t.services.db
+      .update(messages)
+      .set({ settledAt: new Date(), settledHow: 'person' })
+      .where(eq(messages.id, first));
+    expect(await hasOpenQuestion(t.services.db, mine.agentId, new Date())).toBe(false);
   });
 
   it('waits while a key it asked for in the thread is pending', async () => {

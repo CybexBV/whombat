@@ -6,15 +6,17 @@
  *   replies, “More detail”) go onto it instead of a second message, since quick replies show only under the newest
  *   message.
  * - A schedule made in the turn (`agent_schedules.message_id` still null) waits for the reply: the reply carries its
- *   card. A turn that ends without one posts the card on its own (`postWaitingScheduleCards`).
+ *   card. When the turn ends, a card still waiting goes onto the turn's latest reply there without one, or on its own
+ *   when there is none (`postWaitingScheduleCards`).
  */
-import { type StoredCard, topics } from '@whombat/core';
+import { canonicalizeMentions, type StoredCard, SUGGESTIONS_MAX, topics } from '@whombat/core';
 import { and, asc, desc, eq, isNull, ne, or } from 'drizzle-orm';
 import type { ApplyContext } from '../commit/types';
 import { agentSchedules, messages } from '../db/schema/index';
 import { loadMessageRow, loadMessages, type MessageRow } from '../read/messages';
 import { currentDispatchScope } from '../runtime/dispatch-scope';
 import { unlinkLocalPaths } from './local-links';
+import { mentionTargets } from './messages';
 
 /** The turn the acting agent posts in, when it posts from one. */
 export function postingTurn(ctx: Pick<ApplyContext, 'actor'>): string | null {
@@ -30,9 +32,27 @@ async function rootOf(ctx: ApplyContext, threadRootId: string | null): Promise<s
   return named ? (named.threadRootId ?? named.id) : threadRootId;
 }
 
+/** Messages in one place: a thread, or the top of the conversation. */
+function inPlace(conversationId: string, root: string | null) {
+  return and(
+    eq(messages.conversationId, conversationId),
+    root ? eq(messages.threadRootId, root) : isNull(messages.threadRootId),
+  );
+}
+
+/** Quick replies of two posts as one list: the later post's first, then the earlier's it doesn't have, three at most. */
+export function mergedReplies(later: readonly string[], earlier: readonly string[]): string[] {
+  return [...new Set([...later, ...earlier])].slice(0, SUGGESTIONS_MAX);
+}
+
+function sameList(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((x, i) => x === b[i]);
+}
+
 /**
- * The turn's last message in that place when the post says the same words: it takes the post's buttons and is the
- * post. Null when the post is a message of its own (other words, a file, a card, someone wrote after it).
+ * The turn's last message in that place when the post says the same words: it takes the post's buttons (and a
+ * schedule's card still waiting for the reply) and is the post. Null when the post is a message of its own (other
+ * words, a file, a card, someone wrote after it). Its `asks` is what the message now holds.
  */
 export async function joinRepeatedPost(
   ctx: ApplyContext,
@@ -45,53 +65,62 @@ export async function joinRepeatedPost(
     more: string | null;
     asks: boolean;
   },
-): Promise<{ id: string } | null> {
+): Promise<{ id: string; asks: boolean } | null> {
   const root = await rootOf(ctx, post.threadRootId);
   const [last] = await ctx.tx
     .select()
     .from(messages)
-    .where(
-      and(
-        eq(messages.conversationId, post.conversationId),
-        root ? eq(messages.threadRootId, root) : isNull(messages.threadRootId),
-      ),
-    )
+    .where(inPlace(post.conversationId, root))
     .orderBy(desc(messages.ord))
     .limit(1);
-  if (!last || !sameTurnWords(last, post, ctx.actor.id)) return null;
-  const suggestions = last.suggestions.length ? last.suggestions : [...new Set(post.suggestions)];
+  if (!last || !(await sameTurnWords(ctx, last, post))) return null;
+  const suggestions = mergedReplies(post.suggestions, last.suggestions);
   const more =
     last.more ??
     (post.more?.trim()
       ? { hint: unlinkLocalPaths(post.more.trim()), requestedById: null, requestedAt: null }
       : null);
-  const asks = last.asks || post.asks || suggestions.length > 0;
-  const changed = suggestions !== last.suggestions || more !== last.more || asks !== last.asks;
+  const asks = last.asks || post.asks;
+  const scheduled = last.card
+    ? null
+    : await waitingScheduleCard(ctx, {
+        turnId: post.turnId,
+        conversationId: post.conversationId,
+        threadRootId: root,
+      });
+  const changed =
+    !sameList(suggestions, last.suggestions) || more !== last.more || asks !== last.asks || !!scheduled;
   if (changed) {
-    const [row] = await ctx.tx
+    await ctx.tx
       .update(messages)
-      .set({ suggestions, more, asks })
-      .where(eq(messages.id, last.id))
-      .returning();
-    const [loaded] = row ? await loadMessages(ctx.tx, [row], null) : [];
-    if (loaded)
-      ctx.publish(topics.conversation(post.conversationId), { type: 'message.updated', message: loaded });
+      .set({ suggestions, more, asks, ...(scheduled ? { card: scheduled.card } : {}) })
+      .where(eq(messages.id, last.id));
+    if (scheduled) await attachScheduleCard(ctx, scheduled.scheduleId, last.id);
+    await publishUpdated(ctx, last.id, post.conversationId);
   }
-  return { id: last.id };
+  return { id: last.id, asks };
 }
 
-function sameTurnWords(last: MessageRow, post: { turnId: string; text: string }, agentId: string): boolean {
-  return (
-    last.authorId === agentId &&
+/** The same words by the same turn's agent, on a message that may take more buttons. */
+async function sameTurnWords(
+  ctx: ApplyContext,
+  last: MessageRow,
+  post: { turnId: string; text: string },
+): Promise<boolean> {
+  const fits =
+    last.authorId === ctx.actor.id &&
     last.dispatchId === post.turnId &&
     !last.deletedAt &&
     // A schedule's card joined it; any other card is a message of its own.
     (!last.card || last.card.kind === 'schedule') &&
     !last.attachmentIds.length &&
     !last.outsidersRun &&
-    !last.provenance &&
-    last.text.trim() === unlinkLocalPaths(post.text.trim())
-  );
+    !last.provenance;
+  if (!fits) return false;
+  // The words as they would be stored (`postMessage`): local links unlinked, mentions written the canonical way.
+  const typed = unlinkLocalPaths(post.text.trim());
+  if (last.text === typed) return true;
+  return last.text === canonicalizeMentions(typed, await mentionTargets(ctx, ctx.burrow.id));
 }
 
 /**
@@ -129,4 +158,49 @@ export async function attachScheduleCard(
   messageId: string,
 ): Promise<void> {
   await ctx.tx.update(agentSchedules).set({ messageId }).where(eq(agentSchedules.id, scheduleId));
+}
+
+/**
+ * When the turn ends with a schedule's card still waiting: its latest message in the schedule's place that has no
+ * card, which takes the card; null when it posted none there (it answered `NO_REPLY`, or elsewhere).
+ */
+export async function turnReplyForCard(
+  ctx: ApplyContext,
+  place: { turnId: string; conversationId: string; threadRootId: string | null },
+): Promise<{ id: string } | null> {
+  const [reply] = await ctx.tx
+    .select({ id: messages.id })
+    .from(messages)
+    .where(
+      and(
+        inPlace(place.conversationId, place.threadRootId),
+        eq(messages.dispatchId, place.turnId),
+        eq(messages.authorId, ctx.actor.id),
+        isNull(messages.card),
+        isNull(messages.deletedAt),
+        eq(messages.outsidersRun, false),
+        isNull(messages.provenance),
+      ),
+    )
+    .orderBy(desc(messages.ord))
+    .limit(1);
+  return reply ?? null;
+}
+
+/** Puts a schedule's card on a reply already posted, and tells the screens showing it. */
+export async function putScheduleCardOn(
+  ctx: ApplyContext,
+  reply: { id: string },
+  schedule: { id: string; conversationId: string },
+): Promise<void> {
+  const card: StoredCard = { kind: 'schedule', scheduleId: schedule.id };
+  await ctx.tx.update(messages).set({ card }).where(eq(messages.id, reply.id));
+  await attachScheduleCard(ctx, schedule.id, reply.id);
+  await publishUpdated(ctx, reply.id, schedule.conversationId);
+}
+
+async function publishUpdated(ctx: ApplyContext, messageId: string, conversationId: string): Promise<void> {
+  const row = await loadMessageRow(ctx.tx, messageId);
+  const [loaded] = row ? await loadMessages(ctx.tx, [row], null) : [];
+  if (loaded) ctx.publish(topics.conversation(conversationId), { type: 'message.updated', message: loaded });
 }

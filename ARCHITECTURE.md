@@ -493,7 +493,8 @@ uses readable ids (`prn_dusty`, `prn_mara`, `cnv_pr482`). URLs use handles and s
 - **Message** — light Markdown parsed by core's `parseMessage()`, with mentions, an optional card (`plan`, `run`,
   `approval`, `answer`, `digest`…), quick replies, “More detail” (its answer marked `detail`), attachments, reactions, threads
   (`threadRootId`), edits, deletes and pins. In chat an agent's long reply shows its lead and “Show more”, which opens
-  it in place (core `foldLead`; [reply-fold.md](docs/decisions/reply-fold.md)). An HTML page (a fenced block, a raw page, an `.html` attachment) or a
+  it in place, and a chart or mockup it came with always shows (core `foldLead`;
+  [reply-fold.md](docs/decisions/reply-fold.md)). An HTML page (a fenced block, a raw page, an `.html` attachment) or a
   Mermaid diagram shows live in a sandboxed frame: an opaque origin under `PAGE_POLICY` (inline scripts and styles, bundled scripts and embedded assets;
   remote resource requests blocked), the app's theme as the page's first style (`withPageStyle`, `pageThemeCss`),
   as tall as the page up to 2000 px. The web writes it into `/sandbox/html-frame.html`, which the box's own page frames
@@ -747,8 +748,9 @@ Automations. Code finds it by kind
   skill review carries on in the gateway after the answer. Successful posting results establish delivery; a distinct
   final answer still goes out after a progress message, and the same words again only add their buttons to the
   message already posted. `MORE:` and `REPLIES:` end lines become “More detail” and quick replies on every posting path
-  (core's `splitEndLines`), and an agent's message with quick replies asks. A schedule made in a reply turn puts its
-  card on the reply, or posts it alone when the turn ends without one ([dusty-replies.md](docs/decisions/dusty-replies.md)).
+  (core's `splitEndLines`), and an agent's question with quick replies asks (`agentPostAsks`) until it is answered or
+  a week old. A schedule made in a reply turn puts its card on the reply, or posts it alone when the turn ends without
+  one ([dusty-replies.md](docs/decisions/dusty-replies.md)).
   The runner logs each answer's shape, never its words (`reply.shape`); `apps/server/scripts/reply-shape.sql` gives
   a box's numbers per day. A direct Chat request ending without an answer after its
   work gets one same-session recovery with tools blocked and a 45-second deadline. Missing answers and failed final

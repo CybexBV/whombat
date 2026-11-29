@@ -132,6 +132,31 @@ export const SUGGESTION_MAX = 80;
 /** One quick reply: the words the reader sends when they tap it (“Archive the two promos”). */
 export const Suggestion = z.string().trim().min(1).max(SUGGESTION_MAX);
 
+/**
+ * What may follow a question mark at the very end of a message: spaces, closing quotes and brackets, Markdown's
+ * emphasis marks and an emoji or two (by their code point ranges: older phone engines lack the emoji property).
+ */
+const AFTER_QUESTION = /[?？](?:[\s"”’'»)\]*_~`\u{2600}-\u{27BF}\u{1F300}-\u{1FAFF}]|\u{FE0F}|\u{200D})*$/u;
+
+/** Whether a message's words end by asking: their last sentence ends with a question mark. */
+export function endsWithQuestion(text: string): boolean {
+  return AFTER_QUESTION.test(text.trim());
+}
+
+/**
+ * Whether an agent's post asks the person something (docs/decisions/dusty-replies.md): its own `asks` when it says,
+ * else quick replies under words that end with a question. Buttons under a statement (“Undo”, “Stop checking”) offer
+ * a next step and wait for nobody.
+ */
+export function agentPostAsks(post: {
+  text: string;
+  suggestions: readonly string[];
+  asks?: boolean | undefined;
+}): boolean {
+  if (post.asks !== undefined) return post.asks;
+  return post.suggestions.length > 0 && endsWithQuestion(post.text);
+}
+
 /** Longest note an agent leaves about what its short reply left out (`MessageMore.hint`). */
 export const MORE_HINT_MAX = 200;
 
