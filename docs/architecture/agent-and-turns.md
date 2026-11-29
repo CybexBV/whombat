@@ -33,18 +33,22 @@ Automations. Code finds it by kind
   (`runtime/capped-keys.ts`). The cap is applied where the server reads the agent's grants, `loadGrants` in a capped
   dispatch scope (`read/principals.ts`; code that writes grants back reads them `asStored`), in the grants a command
   hands the commit pipeline, and in the turn's keys in the context. A capped turn is served only a reviewed list of
-  Whombat's tools (`CAPPED_TOOLS`, `mcp/served.ts`): those that look and read, a reply in its own conversation, and
+  Whombat's tools (`CAPPED_TOOLS`, `mcp/served.ts`): those that look and read, a reply in its own thread, and
   the keyed ones whose change becomes a card; a tool left out is refused when called. It holds no Vault entries,
-  sign-ins or Vault servers, and runs only commands the owner approves on a card: a pass given earlier counts only
-  when it was given for this turn, and a command that needs no key isn't run (`TurnCommands`, `apps/runner`). Its cards
+  sign-ins, Vault servers or browser (the agent's browser is signed in as the owner), and runs only commands the owner
+  approves on its own card: each yes lets that one command run once, whatever scope was picked, a command too long to
+  show whole on a card isn't asked about, and a command that needs no key isn't run (`TurnCommands`, `apps/runner`).
+  Its cards
   go into the channel thread it was asked in (`turnChannel`), and only the owner answers them (`approvals.decide` is
   `owner_only` for a member). Hermes's policy blocks memory and skill writes, file changes, the model's own code,
   helpers and the Vault's servers in a capped turn, and turns the post-answer review off; reading stays. Capped and
   uncapped requests never share a queued turn, a running turn, its follow-ups or a Hermes session, and what a capped
   turn leads to (a follow-up, a run's turn, an approval's yes or no, a job's or followed thread's news, a reminder, a
-  guide's wake) stays capped and keeps who asked (`askedOf`, `domain/dispatch.ts`; `askedFrom`, `domain/wake.ts`).
-  When a turn is claimed, who asked is read again: a member removed or now only talking cancels it quietly, one now
-  only asking caps it. [members-channels.md](../decisions/members-channels.md)
+  guide's wake, a retry, More detail on its reply) stays capped and keeps who asked (`askedOf`, `domain/dispatch.ts`;
+  `askedFrom`, `domain/wake.ts`). When a turn is claimed, who asked is read again: a member removed or now only talking
+  cancels it quietly, one now only asking caps it, and it then resumes no session of theirs from before. A follow-up
+  joins a running turn only while its asker still asks as that turn does, and a retry is refused for someone who can't
+  ask any more. [members-channels.md](../decisions/members-channels.md)
 - **An outsiders' turn** — a Feedback assessment, what a tracker customer's report or reply starts, incoming mail —
   is queued for nobody (`runtime/person.ts`). Its room is usually the person's Chat or Feedback room, so it works in
   its own thread there: it gets its request and that thread but never the room's recent messages or Files, and its
