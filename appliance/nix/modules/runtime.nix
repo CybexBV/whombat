@@ -50,7 +50,7 @@ let
     PORT = toString config.whombat.sandbox.serverPort;
     WHOMBAT_SERVER_URL = "http://127.0.0.1:${toString config.whombat.sandbox.serverPort}";
   }
-  # The community edition (Whombat HE-58, HE-S162; NX-445): no licence, control, relay or remote help in the runtime
+  # The community edition (Whombat HE-58, HE-S162; NX-445): no control, relay or remote help in the runtime
   # either. Unset on a commercial box (the runtime's default).
   // lib.optionalAttrs (config.whombat.edition == "community") { WHOMBAT_EDITION = "community"; }
   # Links the server writes point at the hosted UI at this appliance (runtime MR-45, NX-30); required on a commercial
@@ -439,8 +439,6 @@ in
         # Owner backup ops (runtime MR-19) on the backup service's local API; the server's user is in
         # whombat-backup-clients, the socket's group (NX-28, NX-30). The runner doesn't get it.
         ++ lib.optional config.whombat.backup.enable "WHOMBAT_BACKUP_SOCKET=/run/whombat-backup/api.sock"
-        # The licence key set pinned in the image (LC-03, runtime MR-55, NX-38); the runner doesn't verify licences.
-        ++ lib.optional (config.whombat.licence.keys != null) "WHOMBAT_LICENCE_KEYS_FILE=${config.whombat.licence.file}"
         # The desk display (Whombat DK-12, NX-160): the server opens this socket in the console's directory (0660, the
         # directory's setgid group whombat-console), and only the graphical console's server dials it. Only where
         # there is a graphical console to show it.

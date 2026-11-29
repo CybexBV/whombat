@@ -24,7 +24,6 @@ in
       # (Whombat AR-58) is looked up by the name the box holds for it, so it belongs on that box, not here.
       # For the record (the manager reads the image's, prod-instance.nix): the GitHub repository's env prod channel keys.
       clientChannelKeys = optional (prod + "/client-channel-keys.json");
-      licenceKeys = optional (prod + "/licence-keys.json");
     };
   };
   whombat.defaultEnvironment = lib.mkDefault "prod";

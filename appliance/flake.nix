@@ -228,10 +228,9 @@
       selfInstalledFor =
         system: extra: applianceFor system ([ ./nix/profiles/self-installed.nix ] ++ extra);
       # The Whombat image (ONE-02; PI-10, NX-61): one image for every box, production by default, with the real runtime
-      # bundle. Needs manifest/prod/'s licence keys, the GitHub repository's root and the client channel keys
-      # (prod-instance.nix).
+      # bundle. Needs the GitHub repository's root and the client channel keys in manifest/prod/ (prod-instance.nix).
       applianceSelfProd = selfInstalledFor "x86_64-linux" [ ./nix/profiles/prod-instance.nix ];
-      # The community edition (Whombat HE-58, NX-445): no control, relay, licence or remote help; its own TUF repository
+      # The community edition (Whombat HE-58, NX-445): no control, relay or remote help; its own TUF repository
       # (test keys only, manifest/community/) and the real runtime bundle.
       applianceSelfCommunity = selfInstalledFor "x86_64-linux" [ ./nix/profiles/community-instance.nix ];
 
@@ -1149,39 +1148,6 @@
               && lib.elem "AF_NETLINK" sv.RestrictAddressFamilies
               && lib.elem "WHOMBAT_HOME=/persist/whombat/home" sv.Environment;
             pkgs.runCommand "runner-sandbox-check" { } "touch $out";
-          # The licence key set (NX-38, LC-03, LC-04): installed 0444, handed to the server and the manager (not the
-          # runner); a prod image with a test key or with another environment's set fails its assertions. Since the
-          # licence is inert (LNK-04) a prod image without one builds.
-          licence =
-            let
-              testKeys = ./vm-tests/common/licence-keys.test.json;
-              withKeys = applianceFor system [ { whombat.licence.keys = testKeys; } ];
-              c = withKeys.config;
-              senv = c.systemd.services.whombat-server.serviceConfig.Environment;
-              renv = c.systemd.services.whombat-runner.serviceConfig.Environment;
-              failed =
-                extra:
-                map (a: a.message) (lib.filter (a: !a.assertion) (applianceFor system extra).config.assertions);
-              licenceFailures = extra: lib.filter (m: lib.hasInfix "licence" m) (failed extra);
-              prod = [ { whombat.environment = "prod"; } ];
-            in
-            assert c.environment.etc."whombat/licence-keys.json".mode == "0444";
-            assert lib.elem "WHOMBAT_LICENCE_KEYS_FILE=/etc/whombat/licence-keys.json" senv;
-            assert !(lib.any (lib.hasPrefix "WHOMBAT_LICENCE") renv);
-            assert licenceFailures [ ] == [ ];
-            assert licenceFailures [ { whombat.licence.keys = testKeys; } ] == [ ];
-            assert licenceFailures prod == [ ];
-            assert lib.length (licenceFailures (prod ++ [ { whombat.licence.keys = testKeys; } ])) == 2;
-            assert
-              !(self.nixosConfigurations.appliance-x86_64.config.environment.etc ? "whombat/licence-keys.json");
-            pkgs.runCommand "licence-check" { nativeBuildInputs = [ pkgs.jq ]; } ''
-              jq -e '.licence == {keysFile: "/etc/whombat/licence-keys.json", stateFile: "/persist/manager/licence.json"}' \
-                ${c.environment.etc."whombat/manager.json".source}
-              jq -e '.licence == {}' ${
-                self.nixosConfigurations.appliance-x86_64.config.environment.etc."whombat/manager.json".source
-              }
-              touch $out
-            '';
           # The tty1 console (CC-08, NX-32): its unit, getty@tty1 masked, the banner is the console's own default
           # footer, the starting screen without a file, and a crafted file can't put an escape on the terminal.
           # The graphical console (CG-01…CG-05, NX-78…NX-84): the server as whombat-console in its own network namespace,
@@ -2661,9 +2627,7 @@
                 hw
               ];
             assert
-              c.whombat.helper.tufRoot != null
-              && c.whombat.licence.keys != null
-              && c.whombat.clients.channelKeys != null;
+              c.whombat.helper.tufRoot != null && c.whombat.clients.channelKeys != null;
             assert failed [ pm ] == [ ];
             assert has "needs whombat.platform = \"self-installed\"" [
               { whombat.storage.mode = "host-encrypted"; }
@@ -2746,8 +2710,7 @@
             in
             assert c.whombat.edition == "community" && d.whombat.edition == "commercial";
             assert c.whombat.environment == "dev" && c.whombat.platform == "self-installed";
-            # No licence, remote help, Incus agent, console shell, hosts service or DEV serial line.
-            assert c.whombat.licence.keys == null && !(c.environment.etc ? "whombat/licence-keys.json");
+            # No remote help, Incus agent, console shell, hosts service or DEV serial line.
             assert
               !c.whombat.support.enable
               && !(c.systemd.services ? whombat-support)
@@ -2766,12 +2729,6 @@
               cp
               { whombat.environment = lib.mkForce "prod"; }
             ];
-            # The licence is inert (LNK-04): a key set is no longer refused or required anywhere.
-            assert
-              !(has "licence" [
-                cp
-                { whombat.licence.keys = ./manifest/prod/licence-keys.json; }
-              ]);
             # Remote help follows Whombat Link (LNK-07): an image whose boxes can't have it has none.
             assert !c.whombat.link.possible && d.whombat.link.possible;
             assert has "needs Whombat Link" [
@@ -2790,7 +2747,7 @@
               c.whombat.runtime.appUrl == null
               && !(lib.hasInfix "WHOMBAT_APP_URL" server)
               && !(lib.hasInfix "WHOMBAT_EMBED_URL" server);
-            # No claim card, licence or mail server set by the image; the console file and the master key as everywhere.
+            # No claim card or mail server set by the image; the console file and the master key as everywhere.
             assert !(lib.hasInfix "WHOMBAT_CLAIM_FILE" server) && !(c.whombat.runtime.credentials ? claim);
             assert !(lib.hasInfix "WHOMBAT_LICENCE" server) && !(lib.hasInfix "SMTP_URL" server);
             assert
@@ -2819,7 +2776,7 @@
             assert
               rel.appliance.config.whombat.provisioning.selfFactoryRelease == "whombat-community-20261024.1";
             pkgs.runCommand "community-config-check" { nativeBuildInputs = [ pkgs.jq ]; } ''
-              jq -e '.edition == "community" and .control.url == "" and .licence == {} and .reregisterRequest == ""
+              jq -e '.edition == "community" and .control.url == "" and (has("licence") | not) and .reregisterRequest == ""
                 and (.clients.channelKeys | length > 0)' ${etc c "manager.json"}
               jq -e '.edition == "community"' ${etc c "update-helper.json"}
               jq -e '.edition == "community" and .controlUrl == "" and .platform == "self-installed"' ${etc c "self-provision.json"}
