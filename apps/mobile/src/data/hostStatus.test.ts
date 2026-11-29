@@ -11,7 +11,9 @@ import {
   columnStack,
   cpuMeasured,
   dayReadout,
+  hostCharts,
   hostDiskTone,
+  hostRangeOptions,
   hostSectionKind,
   indexAtX,
   linePath,
@@ -21,8 +23,6 @@ import {
   readoutText,
   sparkline,
   stepMeasured,
-  hostCharts,
-  hostRangeOptions,
 } from './hostStatus';
 
 const n = (s: string) => s.replaceAll(NBSP, ' ');

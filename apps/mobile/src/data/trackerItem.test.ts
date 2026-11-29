@@ -13,9 +13,9 @@ import {
   statusProblem,
   trackerItemErrorText,
   trackerItemModel,
+  trackerReportText,
   trackerRequest,
   trackerSend,
-  trackerReportText,
 } from './trackerItem';
 
 const NOW = new Date('2026-10-09T10:00:00.000Z');

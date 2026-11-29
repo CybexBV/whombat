@@ -2,7 +2,7 @@
 import { createRegistry, ownAddressRoute, ownAddressToKeep, parseLocalLink } from '@whombat/client/managed';
 import { localLinkFor } from '@whombat/protocol/session';
 import { describe, expect, it, vi } from 'vitest';
-import { addressRecord, communityRecord, readBoxAddress, phoneCommunityText } from './community';
+import { addressRecord, communityRecord, phoneCommunityText, readBoxAddress } from './community';
 
 vi.mock('../../modules/whombat-passkeys', () => ({
   WhombatPasskeys: { supported: () => false },

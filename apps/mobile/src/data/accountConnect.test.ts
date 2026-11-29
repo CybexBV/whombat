@@ -5,12 +5,12 @@ import {
   accountErrorText,
   accountHead,
   accountLine,
+  builtinText,
   checkLine,
   isAccountProvider,
   providerConnectable,
   providerConnection,
   reconnectServices,
-  builtinText,
 } from './accountConnect';
 
 const status = (over: Partial<ConnectorsStatus> = {}): ConnectorsStatus =>

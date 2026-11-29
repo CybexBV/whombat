@@ -3,11 +3,11 @@ import { ApiError } from './http/errors';
 import {
   changeStarts,
   gutterDigits,
+  mergeBlockHints,
   mergeButton,
   mergeErrorText,
   mergeOutcomeText,
   neighbours,
-  mergeBlockHints,
 } from './pullRequests';
 
 const pr = (state: 'open' | 'merged' | 'closed') => ({ state }) as never;

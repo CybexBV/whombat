@@ -1,7 +1,7 @@
 import type { ClientStatus, ProviderSignIn, SubscriptionUsage } from '@whombat/core/domain';
 import { NBSP } from '@whombat/core/text';
 import { describe, expect, it } from 'vitest';
-import { aiProviderCards, meterLabel, planText, shownWindows, aiText } from './ai';
+import { aiProviderCards, aiText, meterLabel, planText, shownWindows } from './ai';
 
 const NOW = Date.parse('2026-09-23T09:22:00.000Z');
 const TZ = 'Europe/Amsterdam';

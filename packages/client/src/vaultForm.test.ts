@@ -1,7 +1,7 @@
 import { VAULT_SSH_KEY_PROBLEM_TEXT } from '@whombat/core/vault';
 import { describe, expect, it } from 'vitest';
 import { ApiError, InvalidRequestError } from './http/errors';
-import { vaultAuthOf, vaultFieldProblems, vaultProblemOf, vaultAuthLabels } from './vaultForm';
+import { vaultAuthLabels, vaultAuthOf, vaultFieldProblems, vaultProblemOf } from './vaultForm';
 
 const typed = { headerName: ' X-Key ', queryName: ' token ', username: ' admin ' };
 

@@ -12,8 +12,8 @@ import {
   gatewayRunsOn,
   gatewaySavedText,
   gatewaySwitches,
-  gatewayUsedBy,
   gatewayText,
+  gatewayUsedBy,
 } from './gateway';
 
 /** 11:22 in Amsterdam on Wednesday 23 September 2026. */

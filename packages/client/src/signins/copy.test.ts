@@ -1,7 +1,7 @@
 import { PROVIDER_LABELS } from '@whombat/core/domain';
 import { providerStateLabel } from '@whombat/core/text';
 import { describe, expect, it } from 'vitest';
-import { CLIENT_NAMES, SIGNIN_TEXT, anyProvider, sourceText } from './copy';
+import { anyProvider, CLIENT_NAMES, SIGNIN_TEXT, sourceText } from './copy';
 
 describe('ChatGPT is a provider people sign in to, not a client (chatgpt-no-client.md AP-5611…AP-5613)', () => {
   it('names it ChatGPT wherever the app shows a provider, and keeps Claude Code', () => {

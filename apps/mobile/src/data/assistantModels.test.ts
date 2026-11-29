@@ -8,7 +8,7 @@ import { at } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 import { heatPumpCard } from '../fixtures/assistant';
 import { askAboutLine, chatsCopy } from './chats';
-import { decideBody, deviceSkillView, initialTiers, deviceCardCopy } from './deviceSkill';
+import { decideBody, deviceCardCopy, deviceSkillView, initialTiers } from './deviceSkill';
 import { canPower, guestRows } from './servers';
 
 const _ZONE = 'Europe/Amsterdam';

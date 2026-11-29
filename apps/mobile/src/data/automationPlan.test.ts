@@ -14,13 +14,13 @@ import { DM_DUSTY_MESSAGES } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 import { worldContext } from '../test/world';
 import {
+  automationPlanText,
   newestSample,
   planCardView,
   planDisplay,
   planSettledLine,
   runNowBody,
   tryItLabel,
-  automationPlanText,
 } from './automationPlan';
 import { cardSummary, chatItems, settledLine } from './messages';
 

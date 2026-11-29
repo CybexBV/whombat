@@ -8,15 +8,15 @@ import {
   connectNote,
   connectStartProblem,
   connectWebUrl,
+  desktopClientError,
   formValues,
   guideAnswerText,
+  guideText,
   guideView,
   missingFields,
+  notAClientFile,
   parseClientSecretFile,
   toggleOption,
-  desktopClientError,
-  guideText,
-  notAClientFile,
 } from './guides';
 
 const AT = '2026-09-26T10:00:00.000Z';

@@ -11,9 +11,9 @@ import {
   communityRecord,
   linkAddresses,
   onLocalNetwork,
+  phoneCommunityText,
   readBoxAddress,
   scannedLocalLink,
-  phoneCommunityText,
 } from './community';
 
 describe('a community box on this phone', () => {

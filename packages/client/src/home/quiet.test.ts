@@ -15,12 +15,12 @@ import {
   quietMenu,
   quietUndo,
   stopName,
+  stopWatchingWords,
   thingWatchView,
   withNoticeQuiet,
   withoutQuietException,
   withoutWatchedLines,
   withWatched,
-  stopWatchingWords,
 } from './quiet';
 
 const TZ = 'Europe/Amsterdam';

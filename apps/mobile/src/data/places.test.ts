@@ -10,8 +10,8 @@ import {
   placeOfScreen,
   placeRoute,
   placesThings,
-  sheetPlaces,
   placeWords,
+  sheetPlaces,
 } from './places';
 import { TABS } from './shell';
 

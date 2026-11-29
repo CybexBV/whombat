@@ -1,6 +1,6 @@
 import type { LookPlanView, LookResearch } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { handingResearch, lookPlanCardView, researchPlanView, lookPlanWords } from './lookPlan';
+import { handingResearch, lookPlanCardView, lookPlanWords, researchPlanView } from './lookPlan';
 
 const at = '2026-10-30T09:00:00.000Z';
 const steps = ['Add the 6 machines to a nightly backup at 02:00, keeping a week', 'Restart nginx'];

@@ -1,9 +1,9 @@
 /** This Whombat's parts and the Overview's lists (this-whombat-sections.md AP-1221…AP-1226, AP-1234). */
 import { describe, expect, it } from 'vitest';
 import type { LicenceView } from '../session/managed-ops';
-import { passkeySetupView, passkeySetupText } from './passkey-setup';
+import { passkeySetupText, passkeySetupView } from './passkey-setup';
 import { MANAGED_TEXT } from './status-copy';
-import { type WhombatOverviewInput, whombatOverview, whombatPart, thisWhombatText } from './this-whombat';
+import { thisWhombatText, type WhombatOverviewInput, whombatOverview, whombatPart } from './this-whombat';
 
 const licence: LicenceView = {
   state: 'licensed',

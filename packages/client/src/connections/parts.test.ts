@@ -3,12 +3,12 @@ import {
   minutesLeftText,
   nextcloudEnds,
   nextcloudPollStep,
+  nextcloudWaitText,
   probedSignIn,
   probeNote,
   serviceLoginCode,
   serviceLoginEnds,
   serviceLoginPollStep,
-  nextcloudWaitText,
   serviceLoginWaitText,
 } from './parts';
 

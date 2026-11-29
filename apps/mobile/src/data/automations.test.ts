@@ -11,7 +11,9 @@ import {
 } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import {
+  automationDeleteText,
   automationGone,
+  automationListText,
   canDeleteAutomation,
   conditionStory,
   onlyTellsYouRows,
@@ -20,11 +22,9 @@ import {
   runStepsView,
   stepAssessment,
   stepOutcome,
-  waitingLine,
-  automationDeleteText,
-  automationListText,
   suggestsAChange,
   technicalDetails,
+  waitingLine,
 } from './automations';
 
 const _automation = (over: Partial<Automation> = {}): Automation => ({

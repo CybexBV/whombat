@@ -25,8 +25,8 @@ import {
   findMyStale,
   findMyTones,
   findMyView,
-  findMyZoom,
   findMyWords,
+  findMyZoom,
 } from './findmy';
 import { FIND_MY_PEOPLE } from './fixtures-findmy';
 

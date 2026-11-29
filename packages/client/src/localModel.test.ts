@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   localModelCheckLine,
   localModelDraft,
+  localModelFields,
   localModelKeyChoice,
   localModelOf,
   localModelProblems,
@@ -10,7 +11,6 @@ import {
   localModelSaved,
   localModelSetBody,
   localModelTestBody,
-  localModelFields,
 } from './localModel';
 
 const saved = (over: Partial<LocalModelView> = {}): LocalModelView => ({

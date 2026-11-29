@@ -7,10 +7,10 @@ import userEvent from '@testing-library/user-event';
 import { fakePeerId } from '@whombat/client/fake';
 import {
   type ApplianceSummary,
+  boxSetupText,
   COMMUNITY_TEXT,
   COPY,
   ownAddressWords,
-  boxSetupText,
 } from '@whombat/client/managed';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BoxEnvironment } from './boxEnv';

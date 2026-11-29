@@ -12,12 +12,12 @@ import {
   ownAddressOfPage,
   ownAddressRoute,
   ownAddressView,
+  ownAddressWords,
   ownClaimHere,
   ownClaimPrefillHash,
   ownClaimProbeOf,
   probeOwnClaim,
   readOwnClaimPrefill,
-  ownAddressWords,
 } from './own-address';
 
 const HOST = 'maple-otter-river.box.whombat.app';

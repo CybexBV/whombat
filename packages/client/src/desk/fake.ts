@@ -81,7 +81,7 @@ import {
 } from './fakeWorld';
 import { deskLetters, deskSampleWav } from './model';
 
-export { type FakeDeskWorld } from './fakeWorld';
+export type { FakeDeskWorld } from './fakeWorld';
 
 /** Who calls: the person whose Whombat it is (Whombat one-person.md OP-01). */
 export interface FakeDeskPerson {

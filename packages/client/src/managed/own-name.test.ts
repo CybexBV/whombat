@@ -18,8 +18,8 @@ import {
   ownNameChosen,
   ownNameLine,
   ownNameLocal,
-  ownNameZoneOf,
   ownNameText,
+  ownNameZoneOf,
 } from './own-name';
 
 const N = ownNameText('en');

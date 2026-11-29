@@ -8,7 +8,7 @@
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { earlierPlacesLine, backupOptionsText } from '@whombat/client/managed';
+import { backupOptionsText, earlierPlacesLine } from '@whombat/client/managed';
 import { describe, expect, it } from 'vitest';
 import { fixtureServices, renderApp } from '../../test/renderApp';
 

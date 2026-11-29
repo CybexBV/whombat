@@ -21,8 +21,8 @@ import {
   vaultEntryScreen,
   vaultEnvNameCheck,
   vaultNetworkRows,
-  vaultSavedIntroFor,
   vaultRemoveCopy,
+  vaultSavedIntroFor,
   vaultSshOnWeb,
 } from './vault';
 

@@ -4,13 +4,13 @@ import type { ChatSummary, ChatThread } from '@whombat/core';
 import { at } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 import {
+  chatCopy,
   chatTabCount,
   phoneThreadRows,
   roomStage,
   roomWork,
   startedChatRoute,
   threadRoute,
-  chatCopy,
 } from './chatRoom';
 
 const row = (id: string, extra: Partial<ChatSummary> = {}): ChatSummary => ({

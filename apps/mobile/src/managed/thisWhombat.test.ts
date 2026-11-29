@@ -1,5 +1,5 @@
 /** How it's doing's lists on the phone, each row opening the Settings page that holds its part now. */
-import { passkeySetupView, whombatOverview, passkeySetupText } from '@whombat/client/managed';
+import { passkeySetupText, passkeySetupView, whombatOverview } from '@whombat/client/managed';
 import type { ApplianceStatus } from '@whombat/client/session';
 import { describe, expect, it } from 'vitest';
 import {

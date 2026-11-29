@@ -6,8 +6,8 @@ import {
   CONNECT_AI_PROVIDERS,
   claimStepKicker,
   connectAiStep,
-  readyProviders,
   connectAiText,
+  readyProviders,
 } from './claim-steps';
 import { COPY } from './copy';
 

@@ -121,6 +121,7 @@ import {
   windowsFactsTitle,
   windowsSystemLine,
 } from './windows';
+
 export {
   dashboardNumber,
   seriesStats,

@@ -10,7 +10,7 @@ import { AGENT, mara, SEED_NOW, SEED_TIME_ZONE } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 import { allowanceRows, notesCount, notesEdit, notesMeta } from './agentParity';
 import { scheduleActionLabel, scheduleDoneText, scheduleRows } from './schedules';
-import { serviceRows, showsServices, servicesText } from './services';
+import { serviceRows, servicesText, showsServices } from './services';
 
 const service: AgentService = {
   id: 'a1b2c3d4e5f6',

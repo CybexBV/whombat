@@ -17,12 +17,12 @@ import { connectionState, usedByAgents, usedByAutomations, usedByVaultSync } fro
 import {
   disconnectQuery,
   onePasswordAnsweredText,
+  onePasswordAppText,
+  onePasswordDisconnectOptions,
   onePasswordPage,
   vaultEntryRemoveNote,
   vaultEntrySourceLine,
   vaultEntryTag,
-  onePasswordAppText,
-  onePasswordDisconnectOptions,
 } from './onePassword';
 
 const NOW = '2026-11-24T14:05:00.000Z';

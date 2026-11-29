@@ -29,6 +29,7 @@ import {
   PasskeyError,
   type PasskeyPlatform,
   type PasskeySignInDeps,
+  passkeyCopy,
   passkeyEnrolledDevices,
   passkeyErrorOf,
   passkeyErrorText,
@@ -37,7 +38,6 @@ import {
   passkeySignIn,
   preparePasskeySignIn,
   registrationOptionsFor,
-  passkeyCopy,
 } from './passkeys';
 import { createRegistry, type SyncStorage } from './registry';
 

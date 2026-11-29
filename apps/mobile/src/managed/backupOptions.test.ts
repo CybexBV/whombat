@@ -1,5 +1,5 @@
 /** The phone's backup options, kit and bringing back (backup-options-android.md AP-6850…AP-6864): facts, not copy. */
-import { kitFromScan, backupOptionsText } from '@whombat/client/managed';
+import { backupOptionsText, kitFromScan } from '@whombat/client/managed';
 import {
   BACKUP_KEEP_90_DAYS,
   BACKUP_KEEP_YEAR,

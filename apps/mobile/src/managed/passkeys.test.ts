@@ -2,9 +2,9 @@ import {
   ControlError,
   PasskeyCancelled,
   PasskeyError,
+  passkeyCopy,
   passkeyErrorOf,
   passkeyErrorText,
-  passkeyCopy,
 } from '@whombat/client/managed';
 import { toBase64url } from '@whombat/core/backup';
 import { describe, expect, it, vi } from 'vitest';

@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  backupLookText,
   lookCategoryRows,
   lookDoneLine,
   lookItemMeta,
   lookProblemText,
   lookStage,
   togglePick,
-  backupLookText,
 } from './backup-look';
 
 const bring = (over: Record<string, unknown>) =>

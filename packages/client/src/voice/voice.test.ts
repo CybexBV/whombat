@@ -19,8 +19,8 @@ import {
   voiceSectionShown,
   voiceSectionView,
   voiceSettingErrorText,
-  voiceTypingProblemOf,
   voiceText,
+  voiceTypingProblemOf,
 } from './model';
 import { encodeWav } from './wav';
 

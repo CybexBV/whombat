@@ -4,13 +4,13 @@ import type { HostInstall, HostPendingEnrollment, VaultEntry } from '@whombat/co
 import { FIXTURE_SSH_FINGERPRINT, vaultSshDeployKey } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 import {
+  addServerCopy,
   carriesOnText,
   keyRows,
   pendingRows,
   serverNameProblem,
   shortFingerprint,
   stepSpoken,
-  addServerCopy,
 } from './addServer';
 import { guideAppUrl } from './guides';
 

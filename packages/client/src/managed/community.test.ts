@@ -23,6 +23,7 @@ import {
   LocalClaimAccountError,
   LocalClaimLettersError,
   linkErrorText,
+  linkText,
   linkTimeLeft,
   localClaimAccountProblem,
   localClaimAlreadyClaimed,
@@ -33,7 +34,6 @@ import {
   readLocalLink,
   runLocalClaim,
   sessionHas,
-  linkText,
 } from './community';
 
 const APPLIANCE = '12D3KooW9w6DSVSH3c1ea57aKZvt1uACiQA5TDwyzeBXD9gjQstH';

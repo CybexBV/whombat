@@ -21,6 +21,7 @@ import {
   appMissing,
   catalogConnectErrorText,
   connectGate,
+  connectScreenText,
   elsewhereWay,
   fixButtons,
   keptChallenge,
@@ -36,7 +37,6 @@ import {
   waitStep,
   waitsHere,
   waitWords,
-  connectScreenText,
 } from './connectForm';
 import { entryOpens } from './connections';
 

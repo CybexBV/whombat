@@ -3,9 +3,9 @@ import {
   PasskeyCancelled,
   PasskeyError,
   type PasskeyPlatform,
+  passkeyCopy,
   passkeyErrorText,
   passkeySignIn,
-  passkeyCopy,
 } from '@whombat/client/managed';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { noteKitSaved, readKitSaved } from './kitRecord';

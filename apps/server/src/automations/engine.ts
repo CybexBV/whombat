@@ -30,7 +30,7 @@ import { eventBurrows, scanBurrow } from './engine/triggers';
 import { CONTINUE_STEP } from './steps';
 
 export { ENGINE_LOCK } from './engine/lock';
-export { type EngineOptions } from './engine/options';
+export type { EngineOptions } from './engine/options';
 
 export class AutomationEngine {
   readonly options: EngineOptions;

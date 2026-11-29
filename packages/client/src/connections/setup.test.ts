@@ -37,12 +37,12 @@ import {
   recommended,
   setupSteps,
   setupStepTitle,
+  setupStepTitles,
   signInNote,
   taglineOf,
   takesPaste,
   trustText,
   WHAT_TO_CHECK_STEP_TITLE,
-  setupStepTitles,
 } from './setup';
 
 const entry = (id: string) => {

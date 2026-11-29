@@ -19,6 +19,7 @@ import { chatItems } from './messages';
 import {
   chatPreferencesOf,
   messageWithSettle,
+  settleCopy,
   settledRowLine,
   settledShelf,
   settledWhen,
@@ -27,7 +28,6 @@ import {
   withMergedSwitch,
   withoutSettledItems,
   withQuietDays,
-  settleCopy,
 } from './threadSettle';
 
 const person = (when: string): ThreadSettle => ({ at: when, how: 'person' });

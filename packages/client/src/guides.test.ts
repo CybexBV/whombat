@@ -5,9 +5,9 @@ import { describe, expect, it } from 'vitest';
 import {
   answeredGuideCard,
   guideFailureText,
+  guideNetworkText,
   guideRefusalOf,
   optimisticGuideLabel,
-  guideNetworkText,
 } from './guides';
 import { ApiError, InvalidRequestError, NetworkError } from './http/errors';
 import { infiniteEndpointKey } from './query/keys';

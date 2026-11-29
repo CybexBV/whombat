@@ -8,7 +8,7 @@ import { CANVASES, DEPLOYMENTS, deploymentEnvironments, SEED_NOW } from '@whomba
 import { describe, expect, it } from 'vitest';
 import { worldContext } from '../test/world';
 import { canvasMeta, canvasProblem, canvasText } from './canvas';
-import { deployBoard, deployDetail, deployHistory, deployTone, deploysText } from './deploys';
+import { deployBoard, deployDetail, deployHistory, deploysText, deployTone } from './deploys';
 
 const ctx = worldContext();
 

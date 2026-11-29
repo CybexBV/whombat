@@ -11,6 +11,7 @@ import {
   conversationMenu,
   fileMenu,
   inboxMoreMenu,
+  moreReactions,
   nativeMenuSpec,
   parseConversationPick,
   parseNativeMenuPick,
@@ -18,7 +19,6 @@ import {
   parseSettledPick,
   quietLineMenu,
   settledThreadMenu,
-  moreReactions,
 } from './nativeMenu';
 import { notifyOptions } from './notify';
 import { quickReactions } from './reactions';

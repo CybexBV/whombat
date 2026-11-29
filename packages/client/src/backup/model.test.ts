@@ -9,6 +9,7 @@ import {
   backupFileFailure,
   backupFileProgress,
   backupFileReadyLine,
+  backupFileText,
   backupMakeLabel,
   backupMakeProblem,
   backupMakeStep,
@@ -32,7 +33,6 @@ import {
   resumableBackupUpload,
   sameBackupCategories,
   toggleBackupCategory,
-  backupFileText,
 } from './model';
 
 const NOW = Date.parse('2026-10-11T12:00:00.000Z');

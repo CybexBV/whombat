@@ -1,6 +1,6 @@
 import type { AgentRuntime, AgentSetupStatus, LocalModelView, ProviderModel } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { modelEffortView, runsOnModel, signInLine, localNotSetUp } from './runsOn';
+import { localNotSetUp, modelEffortView, runsOnModel, signInLine } from './runsOn';
 
 const status: AgentSetupStatus = {
   runner: { connected: true, seenAt: null },

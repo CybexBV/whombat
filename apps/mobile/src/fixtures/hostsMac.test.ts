@@ -2,7 +2,7 @@
  * studio, the demo world's Mac (macos-servers.md MAC-34…MAC-36): its page, a picture of its screen, its password, and
  * its Find My with made-up people.
  */
-import { findMyView, macScreenView, serverDashboardSeries, findMyWords } from '@whombat/client/hosts';
+import { findMyView, findMyWords, macScreenView, serverDashboardSeries } from '@whombat/client/hosts';
 import { api } from '@whombat/core';
 import { at } from '@whombat/fixtures';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';

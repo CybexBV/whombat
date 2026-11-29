@@ -11,6 +11,7 @@ import type { ApplianceSession } from '../session/types';
 import {
   accountKitsToBringBack,
   armBackupKey,
+  backupPasskeyText,
   kitFromScan,
   kitQrPayload,
   kitsToBringBackFrom,
@@ -18,7 +19,6 @@ import {
   tapPasskeyForBackups,
   unlockKitWithPasskey,
   withLivePasskeys,
-  backupPasskeyText,
 } from './kit-passkey';
 import { passkeyPrfBytes } from './passkey-backup-key';
 import type { PasskeyPlatform } from './passkeys';

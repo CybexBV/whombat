@@ -13,6 +13,7 @@ import {
   backupGroups,
   backupHero,
   backupHeroState,
+  backupOptionsText,
   backupPageShown,
   backupPasskeyAsked,
   backupToBringBack,
@@ -25,9 +26,8 @@ import {
   oldWhombatMeta,
   paperCopyText,
   plainLeftOut,
-  whombatOverview,
-  backupOptionsText,
   thisWhombatText,
+  whombatOverview,
 } from './index';
 
 const T = backupOptionsText('en');

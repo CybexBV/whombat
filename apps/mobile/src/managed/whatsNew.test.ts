@@ -11,9 +11,9 @@ import {
   stripNotices,
   WHATS_NEW_URL,
   watchStatusOnReopen,
+  whatsNewRow,
   whatsNewToShow,
   whatsNewWatcher,
-  whatsNewRow,
 } from './whatsNew';
 
 const WHOMBAT = 'wb-test-0001';

@@ -9,6 +9,7 @@ import {
   andList,
   backupGroups,
   backupHero,
+  backupOptionsText,
   estimateBytes,
   keepChoice,
   keepSpan,
@@ -17,7 +18,6 @@ import {
   nextBackupAt,
   reloginNames,
   restoreSteps,
-  backupOptionsText,
 } from './index';
 
 const cp = (over: Partial<BackupCheckpoint> & { createdAt: string; id: string }): BackupCheckpoint => ({

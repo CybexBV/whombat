@@ -12,6 +12,7 @@ import {
   addConnectionFooter,
   addConnectionGroups,
   addConnectionRows,
+  addConnectionText,
   addNoMatch,
   addSearchPlaceholder,
   connectedRows,
@@ -19,14 +20,13 @@ import {
   connectionLogo,
   connectionsLine,
   connectionsOverview,
+  connectionsText,
   connectionsWebPath,
   connectionToolRow,
   feedbackRow,
   githubRow,
   labelName,
   matchesConnectionSearch,
-  addConnectionText,
-  connectionsText,
 } from './connections';
 
 const minutesBefore = (m: number) => new Date(SEED_NOW.getTime() - m * 60_000).toISOString();

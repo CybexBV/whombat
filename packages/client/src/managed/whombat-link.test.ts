@@ -12,8 +12,10 @@ import {
   boxSetupAiKicker,
   boxSetupSteps,
   channelErrorText,
+  channelText,
   channelView,
   defaultWhombatName,
+  knownBoxesText,
   knownBoxRows,
   knownSummaries,
   LINK_JOURNEY_STEPS,
@@ -23,15 +25,13 @@ import {
   linkPageText,
   linkPollMs,
   linkRowView,
+  reachChoiceText,
+  reachText,
   readReach,
   tailscalePageName,
   tailscaleRowView,
   timeLeft,
   whombatLinkErrorText,
-  channelText,
-  knownBoxesText,
-  reachChoiceText,
-  reachText,
 } from './whombat-link';
 
 const NOW = Date.parse('2026-11-18T12:00:00Z');

@@ -8,12 +8,12 @@ import {
   looksAheadCheckMeta,
   looksAheadRecentLabel,
   looksAheadSavedText,
+  looksAheadText,
   matterLine,
   removeMatterLabel,
   withLooksAheadChange,
-  looksAheadText,
 } from './looksAhead';
-import { agentGroupParts, settingsHomeRows, settingsGroupText } from './settingsGroups';
+import { agentGroupParts, settingsGroupText, settingsHomeRows } from './settingsGroups';
 
 const view: LooksAheadView = {
   on: true,

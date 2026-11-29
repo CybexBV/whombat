@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sessionOps } from '../session/managed-ops';
 import type { ApplianceSession } from '../session/types';
 import type { ControlApi } from './control';
-import { passkeySetupView, readPasskeySetup, passkeySetupText } from './passkey-setup';
+import { passkeySetupText, passkeySetupView, readPasskeySetup } from './passkey-setup';
 
 const T = passkeySetupText('en');
 

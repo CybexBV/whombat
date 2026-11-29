@@ -6,8 +6,8 @@ import {
   loginServerHost,
   readLoginServer,
   tailscaleErrorText,
-  tailscaleView,
   tailscaleText,
+  tailscaleView,
 } from './tailscale';
 import { createFakeTailscale } from './tailscale-fake';
 
