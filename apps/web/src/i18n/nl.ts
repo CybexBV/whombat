@@ -2971,6 +2971,15 @@ export const NL = {
   // A connection’s tool: its marks
   'connectionPage.toolNew': 'Nieuw',
   'connectionPage.toolAlwaysAsks': 'Vraagt altijd',
+  // Search: the TYPE tag of a result row
+  'search.type.THREAD': 'THREAD',
+  'search.type.MESSAGE': 'BERICHT',
+  'search.type.PATCH': 'PATCH',
+  'search.type.RUN': 'UITVOERING',
+  'search.type.CANVAS': 'CANVAS',
+  'search.type.PLAN': 'PLAN',
+  'search.type.DECISION': 'BESLISSING',
+  'search.type.AUTOMATION': 'AUTOMATISERING',
   // @end
   ...NL_SERVERS,
 } as const satisfies Record<keyof typeof EN, MessageEntry>;

@@ -2920,6 +2920,15 @@ export const EN = {
   // A connection’s tool: its marks
   'connectionPage.toolNew': 'New',
   'connectionPage.toolAlwaysAsks': 'Always asks',
+  // Search: the TYPE tag of a result row
+  'search.type.THREAD': 'THREAD',
+  'search.type.MESSAGE': 'MESSAGE',
+  'search.type.PATCH': 'PATCH',
+  'search.type.RUN': 'RUN',
+  'search.type.CANVAS': 'CANVAS',
+  'search.type.PLAN': 'PLAN',
+  'search.type.DECISION': 'DECISION',
+  'search.type.AUTOMATION': 'AUTOMATION',
   // @end
   ...EN_SERVERS,
 } as const satisfies MessageCatalog;
