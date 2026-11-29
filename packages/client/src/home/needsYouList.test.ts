@@ -171,6 +171,37 @@ describe('needsYouListView', () => {
     expect(kinds('hosts.hint:s')).toEqual(['back', 'talk']);
   });
 
+  it('shows where a heads-up leads beside Settle (What’s new after an update)', () => {
+    const updated = base({
+      id: 'update_note:whombat-20261129.1',
+      kind: 'alert',
+      nature: 'fyi',
+      severity: 'info',
+      group: 'fyi',
+      actions: [
+        {
+          id: 'whats_new',
+          label: 'See what’s new',
+          style: 'secondary',
+          kind: 'open',
+          href: '/settings/whats-new',
+        },
+      ],
+    });
+    const row = needsYouListView(
+      { needsYou: [], needsYouList: [updated] },
+      { now: NOW, timeZone: TZ, assistant: 'Neo' },
+    ).groups[0]?.rows[0];
+    expect(row?.buttons.map((b) => [b.kind, b.more ?? false])).toEqual([
+      ['action', false],
+      ['settle', false],
+      ['handle', true],
+      ['talk', true],
+      ['snooze', true],
+    ]);
+    expect(row?.buttons[0]).toMatchObject({ label: 'See what’s new', look: 'secondary' });
+  });
+
   it('answers an approval in the one order and words, whatever the server called them', () => {
     const labels = (item: NeedsYouItem) =>
       needsYouListView({ needsYou: [], needsYouList: [item] }, { now: NOW, timeZone: TZ, assistant: 'Neo' })
