@@ -1,6 +1,8 @@
 /**
- * The tables of the removed repository manager (docs/decisions/fast-testing.md). Nothing reads or writes them; they
- * stay until a later migration drops them, so no data goes in the same release that removes the feature.
+ * The tables of the removed repository manager (docs/decisions/fast-testing.md). Nothing here reads or writes them.
+ * Production's runtime still renames repositories in `repo_rules`, which points at `repo_places` like
+ * `repo_night_runs` does, so they go in the first release after one without that code reaches Production
+ * (docs/decisions/tidy-dead-code.md).
  */
 import { boolean, index, jsonb, pgTable, text, uniqueIndex } from 'drizzle-orm/pg-core';
 import { ts } from './common';

@@ -114,8 +114,9 @@ export const applianceState = pgTable('appliance_state', {
    */
   clientFloor: jsonb('client_floor').$type<Record<string, number>>(),
   /**
-   * The old appliance licence's token and clock marks. Nothing reads or writes them: Whombat has no licence. They stay
-   * until one contract migration drops every unused column and table (docs/decisions/tidy-dead-code.md).
+   * The old appliance licence's token and clock marks. Nothing reads or writes them: Whombat has no licence. Production's
+   * runtime still reads them with the whole row, so they go in the first release after one without them reaches
+   * Production (docs/decisions/tidy-dead-code.md).
    */
   licenceToken: text('licence_token'),
   licenceHighWater: ts('licence_high_water'),
