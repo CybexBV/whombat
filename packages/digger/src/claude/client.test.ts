@@ -33,9 +33,15 @@ function writeFakeConfig(dir: string, name: string, cfg: Record<string, unknown>
 function isPidAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
-    return true;
   } catch (err) {
     return (err as NodeJS.ErrnoException).code === 'EPERM';
+  }
+  // A killed process whose new parent hasn't reaped it yet (a zombie, state Z) runs nothing any more; on a busy machine
+  // PID 1 can take a moment to reap the grandchildren it inherited.
+  try {
+    return readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1]?.[0] !== 'Z';
+  } catch {
+    return false;
   }
 }
 
