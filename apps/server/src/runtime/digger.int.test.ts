@@ -941,4 +941,207 @@ describe('Digger pilot server behavior', () => {
     const [autoRow] = await t.services.db.select().from(dispatches).where(eq(dispatches.id, autoId));
     expect(autoRow).toMatchObject({ state: 'failed', error: 'unrunnable:engine' });
   });
+
+  it('handles 529 retry backoff and limits, 429 usage_limit honest failure, provider.uncertain_write refusal, and multi-session Clear chats with late-report suppression', async () => {
+    await clearQueuedDispatches();
+    await setDiggerSwitch(true);
+    forgottenWarm.length = 0;
+
+    // Seed a Digger thread to verify retry backoff + maxAttempts + honest failure codes.
+    const root = await say(IDS.mara, IDS.dmDusty, 'Rate limit and overload handling');
+    const first = await mustClaim({
+      runnerId: 'rnr_rl',
+      providers: ['claude'],
+      engines: ['hermes', 'digger'],
+    });
+    expect(first.dispatch.engine).toBe('digger');
+    await complete(first, { outcome: 'done', providerSessionId: 'digger:rl-sess-1' });
+
+    // 1. Transient 529 overloaded: Attempt 1 requeues with notBefore > now keeping the Digger session;
+    // Attempt 2 hits maxAttempts and ends honestly with failure.code = 'provider' (no 3rd attempt).
+    await say(IDS.mara, IDS.dmDusty, 'Trigger 529 overload', root);
+    const over1 = await mustClaim({
+      runnerId: 'rnr_rl',
+      providers: ['claude'],
+      engines: ['hermes', 'digger'],
+    });
+    expect(over1.dispatch.providerSessionId).toBe('digger:rl-sess-1');
+    const beforeFail = t.services.clock().getTime();
+    await complete(over1, {
+      outcome: 'failed',
+      error: 'Anthropic API overloaded (529): Overloaded',
+      failure: { code: 'provider' },
+    });
+    const [afterOver1] = await t.services.db
+      .select()
+      .from(dispatches)
+      .where(eq(dispatches.id, over1.dispatch.id));
+    expect(afterOver1).toMatchObject({
+      state: 'queued',
+      attempts: 1,
+      engine: 'digger',
+      providerSessionId: 'digger:rl-sess-1',
+    });
+    expect(afterOver1?.notBefore && afterOver1.notBefore.getTime() > beforeFail).toBe(true);
+
+    await t.services.db
+      .update(dispatches)
+      .set({ notBefore: null })
+      .where(eq(dispatches.id, over1.dispatch.id));
+    const over2 = await mustClaim({
+      runnerId: 'rnr_rl',
+      providers: ['claude'],
+      engines: ['hermes', 'digger'],
+    });
+    expect(over2.dispatch.id).toBe(over1.dispatch.id);
+    expect(over2.dispatch.attempts).toBe(2);
+    expect(over2.dispatch.providerSessionId).toBe('digger:rl-sess-1');
+    await complete(over2, {
+      outcome: 'failed',
+      error: 'Anthropic API overloaded (529): Overloaded',
+      failure: { code: 'provider' },
+    });
+    const [afterOver2] = await t.services.db
+      .select()
+      .from(dispatches)
+      .where(eq(dispatches.id, over1.dispatch.id));
+    expect(afterOver2).toMatchObject({
+      state: 'failed',
+      attempts: 2,
+      failure: { code: 'provider' },
+    });
+    expect(afterOver2?.finishedAt).not.toBeNull();
+
+    // 2. Quota / Fusebox 429 (`usage_limit` with resetsAt beyond retryBackoffMs): does NOT retry immediately
+    // on the same dispatch, reports honest `usage_limit` + `resetsAt`.
+    await say(IDS.mara, IDS.dmDusty, 'Trigger 429 quota limit', root);
+    const limit1 = await mustClaim({
+      runnerId: 'rnr_rl',
+      providers: ['claude'],
+      engines: ['hermes', 'digger'],
+    });
+    const resetsAt = new Date(t.services.clock().getTime() + 15 * 60_000).toISOString();
+    await complete(limit1, {
+      outcome: 'failed',
+      error: `Claude plan limit reached until ${resetsAt}.`,
+      failure: { code: 'usage_limit', resetsAt },
+    });
+    const [afterLimit] = await t.services.db
+      .select()
+      .from(dispatches)
+      .where(eq(dispatches.id, limit1.dispatch.id));
+    expect(afterLimit).toMatchObject({
+      state: 'failed',
+      attempts: 1,
+      failure: { code: 'usage_limit', resetsAt },
+    });
+    expect(afterLimit?.finishedAt).not.toBeNull();
+
+    // 3. Real crash on Attempt 1 followed by `provider.uncertain_write` refusal on Attempt 2:
+    // ends as final refusal (`code: 'refused'`), never auto-retries, and blocks manual retry with 409.
+    await clearQueuedDispatches();
+    await say(IDS.mara, IDS.dmDusty, 'Crash then uncertain write refusal', root);
+    const crash1 = await mustClaim({
+      runnerId: 'rnr_rl',
+      providers: ['claude'],
+      engines: ['hermes', 'digger'],
+    });
+    await complete(crash1, { outcome: 'failed', error: 'SIGKILL mid-write' });
+    await t.services.db
+      .update(dispatches)
+      .set({ notBefore: null })
+      .where(eq(dispatches.id, crash1.dispatch.id));
+    const crash2 = await mustClaim({
+      runnerId: 'rnr_rl',
+      providers: ['claude'],
+      engines: ['hermes', 'digger'],
+    });
+    expect(crash2.dispatch.attempts).toBe(2);
+    const uncertainRefusal =
+      'I stopped before retrying because a change may or may not have completed before the crash.';
+    await complete(crash2, {
+      outcome: 'failed',
+      error: 'provider.uncertain_write',
+      refusal: uncertainRefusal,
+      failure: { code: 'refused' },
+    });
+    const [afterUncertain] = await t.services.db
+      .select()
+      .from(dispatches)
+      .where(eq(dispatches.id, crash1.dispatch.id));
+    expect(afterUncertain).toMatchObject({
+      state: 'failed',
+      error: 'provider.uncertain_write',
+      failure: { code: 'refused', reason: uncertainRefusal },
+    });
+    const manualRetry = await apiCall(
+      IDS.mara,
+      'POST',
+      buildPath(api.dispatches.retry.path, { ...B, dispatchId: crash1.dispatch.id }),
+    );
+    expect(manualRetry.status).toBe(409);
+
+    // 4. Clear chats forgets EVERY top-level Digger session (removing files & notifying warm-copy hook),
+    // ignores late progress & complete reports for a forgotten in-flight session, and preserves thread sessions.
+    await clearQueuedDispatches();
+    const threadKeepFiles = writeDiggerSessionFiles('rl-sess-1', [first.dispatch.id]);
+    const topMsgId = await say(IDS.mara, IDS.dmDusty, 'Top-level message before clear');
+    expect(topMsgId).toBeTruthy();
+    const inflightTurn = await mustClaim({
+      runnerId: 'rnr_rl',
+      providers: ['claude'],
+      engines: ['hermes', 'digger'],
+    });
+    // Mark this in-flight dispatch as top-level (no threadRootId) and report its Digger session.
+    await t.services.db
+      .update(dispatches)
+      .set({ threadRootId: null })
+      .where(eq(dispatches.id, inflightTurn.dispatch.id));
+    await beat(inflightTurn, 'digger:clear-inflight');
+    const inflightFiles = writeDiggerSessionFiles('clear-inflight', [inflightTurn.dispatch.id]);
+
+    const extraTopId = newId('dispatch');
+    await t.services.db.insert(dispatches).values({
+      id: extraTopId,
+      burrowId: t.burrowId,
+      agentId: IDS.dusty,
+      trigger: 'dm',
+      mode: 'reply',
+      engine: 'digger',
+      conversationId: IDS.dmDusty,
+      threadRootId: null,
+      state: 'done',
+      onBehalfOfAccountId: ownerAccountId,
+      providerSessionId: 'digger:clear-older',
+      claimedAt: t.services.clock(),
+      finishedAt: t.services.clock(),
+      createdAt: t.services.clock(),
+    });
+    const olderFiles = writeDiggerSessionFiles('clear-older', [extraTopId]);
+
+    expect((await t.commit(IDS.mara, clearChat, { room: 'chat' })).status).toBe('ok');
+
+    // Late progress beat AND late complete report for the forgotten top-level session must both be ignored!
+    await beat(inflightTurn, 'digger:clear-inflight');
+    await complete(inflightTurn, { outcome: 'done', providerSessionId: 'digger:clear-inflight' });
+    const [inflightRow] = await t.services.db
+      .select()
+      .from(dispatches)
+      .where(eq(dispatches.id, inflightTurn.dispatch.id));
+    expect(inflightRow?.providerSessionId).toBeNull();
+
+    await t.services.background.settle();
+    await home.idle();
+    await waitFor(
+      () => !existsSync(inflightFiles.sessionPath) && !existsSync(olderFiles.sessionPath),
+      5_000,
+      'all cleared top-level digger sessions deleted',
+    );
+    expect(existsSync(inflightFiles.writePaths[0] as string)).toBe(false);
+    expect(existsSync(olderFiles.writePaths[0] as string)).toBe(false);
+    expect(forgottenWarm).toContain('clear-inflight');
+    expect(forgottenWarm).toContain('clear-older');
+    // Thread session was NOT cleared by Clear chats.
+    expect(existsSync(threadKeepFiles.sessionPath)).toBe(true);
+  });
 });

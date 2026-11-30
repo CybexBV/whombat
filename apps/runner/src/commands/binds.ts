@@ -73,7 +73,7 @@ export function turnBinds(o: TurnBindsOptions): Bind[] {
   const covered = (o.covered ?? []).map(real);
   const ok = wanted.filter(
     (s) =>
-      !denied.some((d) => d !== s.path && within(d, s.path)) &&
+      !denied.some((d) => within(d, s.path)) &&
       !(credential && (within(s.path, credential) || within(credential, s.path))),
   );
   // Read-write wins on the same path; parents first; a nested path only when it opens writing.

@@ -551,11 +551,24 @@ export function mapModelErrorInfo(
       return mapModelFailure({ kind: 'network', detail, code });
 
     case 'rate_limit': {
-      if (
+      // Check Fusebox pool exhaustion before plan_limit so gateway 429s keep their exact wording and reset.
+      const gwMatch = detail ? GATEWAY_NO_ROOM_RE.exec(detail) : null;
+      if (gwMatch) {
+        const model = gwMatch[1] || options.model || 'claude';
+        const secs = gwMatch[2] ? Number.parseInt(gwMatch[2], 10) : null;
+        return mapModelFailure({
+          kind: 'gateway_no_room',
+          model,
+          retryAfterSeconds: secs,
+          code,
+          now: options.now,
+        });
+      }
+      const isQuotaLimit =
         error.credentialState === 'quota_exhausted' ||
-        error.credentialUntil ||
-        (detail && QUOTA_RE.test(detail))
-      ) {
+        !error.retryable ||
+        Boolean(detail && QUOTA_RE.test(detail));
+      if (isQuotaLimit) {
         return mapModelFailure({
           kind: 'plan_limit',
           resetsAt: error.credentialUntil ?? null,
@@ -563,15 +576,24 @@ export function mapModelErrorInfo(
           code,
         });
       }
-      return toTurnErrorEvent(
-        {
-          message: error.message,
-          status: error.statusCode ?? 429,
-          code,
-          model: options.model ?? null,
-        },
-        options,
-      );
+      // Transient retryable 429 (e.g. burst throttle with Retry-After): preserve retryable rate_limit.
+      let retryAfterSeconds: number | null =
+        typeof error.retryAfterMs === 'number' && error.retryAfterMs > 0
+          ? Math.ceil(error.retryAfterMs / 1000)
+          : null;
+      if (retryAfterSeconds === null && error.credentialUntil) {
+        const untilMs = Date.parse(error.credentialUntil);
+        const nowMs = (options.now ?? new Date()).getTime();
+        if (!Number.isNaN(untilMs) && untilMs > nowMs) {
+          retryAfterSeconds = Math.ceil((untilMs - nowMs) / 1000);
+        }
+      }
+      return mapModelFailure({
+        kind: 'rate_limit',
+        retryAfterSeconds,
+        detail,
+        code,
+      });
     }
 
     default: {

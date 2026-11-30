@@ -241,6 +241,11 @@ export interface DiggerTool {
   readonly parallelSafe?: boolean;
   /** True for tools that mutate files in the workspace and must refuse in a `read-only` sandbox. */
   readonly requiresWorkspaceWrite?: boolean;
+  /**
+   * Optional milliseconds the loop waits for this tool to finish tearing down child processes after
+   * `signal` aborts before returning cancelled. Omit for tools that should unblock immediately on Stop.
+   */
+  readonly abortGraceMs?: number;
   readonly category: ToolCategory;
   run(input: unknown, ctx: ToolContext): Promise<ToolResult>;
 }

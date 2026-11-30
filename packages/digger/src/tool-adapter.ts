@@ -266,6 +266,7 @@ export function adaptRegistryToLoopTools(registry: ToolRegistry, options: AdaptR
       managesWriteRecord: true,
       category: tool.category,
       ...(writeLabel ? { writeLabel } : {}),
+      ...(tool.abortGraceMs !== undefined ? { abortGraceMs: tool.abortGraceMs } : {}),
       paths: (input) => extractToolPaths(tool, input),
       async run(input: Record<string, unknown>, loopCtx: LoopToolContext): Promise<LoopToolResult> {
         const toolCtx: ToolContext = {

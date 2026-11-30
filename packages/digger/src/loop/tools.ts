@@ -155,37 +155,63 @@ type ToolRunOutcome =
   | { kind: 'aborted' };
 
 /**
- * Executes `fn` while racing against `signal` so Stop unblocks immediately even if a tool
- * forgets to settle its promise on abort. Any late rejection after abort is swallowed.
+ * Executes `fn` while racing against `signal` so Stop unblocks immediately even if a tool forgets
+ * to settle its promise on abort. Tools that own subprocesses can specify `abortGraceMs` so Stop
+ * waits up to that bound for process-tree teardown before unblocking.
  */
 async function runWithAbort<T>(
   fn: () => Promise<T> | T,
   signal: AbortSignal,
+  abortGraceMs = 0,
 ): Promise<{ aborted: true } | { aborted: false; value: T }> {
   if (signal.aborted) return { aborted: true };
   const promise = Promise.resolve(fn());
 
   return await new Promise((resolve, reject) => {
     let settled = false;
-    const onAbort = () => {
+    let graceTimer: ReturnType<typeof setTimeout> | null = null;
+    const finish = (outcome: { aborted: true } | { aborted: false; value: T }) => {
       if (settled) return;
       settled = true;
+      if (graceTimer) {
+        clearTimeout(graceTimer);
+        graceTimer = null;
+      }
+      signal.removeEventListener('abort', onAbort);
+      resolve(outcome);
+    };
+    const onAbort = () => {
+      if (settled) return;
       // Swallow any late rejection from an abandoned tool promise after abort.
       promise.catch(() => {});
-      resolve({ aborted: true });
+      if (abortGraceMs > 0) {
+        graceTimer = setTimeout(() => finish({ aborted: true }), abortGraceMs);
+        graceTimer.unref?.();
+        return;
+      }
+      finish({ aborted: true });
     };
     signal.addEventListener('abort', onAbort, { once: true });
     promise.then(
       (value) => {
-        signal.removeEventListener('abort', onAbort);
-        if (settled) return;
-        settled = true;
-        resolve({ aborted: false, value });
+        if (signal.aborted) {
+          finish({ aborted: true });
+          return;
+        }
+        finish({ aborted: false, value });
       },
       (err) => {
+        if (graceTimer) {
+          clearTimeout(graceTimer);
+          graceTimer = null;
+        }
         signal.removeEventListener('abort', onAbort);
         if (settled) return;
         settled = true;
+        if (signal.aborted) {
+          resolve({ aborted: true });
+          return;
+        }
         reject(err);
       },
     );
@@ -199,7 +225,7 @@ async function runToolSafely(
 ): Promise<ToolRunOutcome> {
   if (ctx.signal.aborted) return { kind: 'aborted' };
   try {
-    const raced = await runWithAbort(() => tool.run(input, ctx), ctx.signal);
+    const raced = await runWithAbort(() => tool.run(input, ctx), ctx.signal, tool.abortGraceMs ?? 0);
     if (raced.aborted || ctx.signal.aborted) return { kind: 'aborted' };
     return { kind: 'ok', result: raced.value };
   } catch (err) {

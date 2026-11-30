@@ -39,12 +39,93 @@ import {
   type DiggerLoopResult,
   LOOP_TIMING_PHASES,
   type LoopEventSink,
+  type LoopRetryOptions,
   type LoopTool,
   type QueuedMessage,
   type RunDiggerLoopOptions,
 } from './types.js';
 
 const MAX_MODEL_CALLS_ERROR_CODE = 'max_model_calls';
+const DEFAULT_STREAM_CANCEL_GRACE_MS = 3000;
+const DEFAULT_RETRY_BASE_MS = 1000;
+const DEFAULT_RETRY_MAX_MS = 30_000;
+
+async function closeIteratorWithGrace(
+  iterator: AsyncIterator<ModelEvent> | null,
+  graceMs = DEFAULT_STREAM_CANCEL_GRACE_MS,
+): Promise<void> {
+  if (!iterator?.return) return;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    const closing = Promise.resolve(iterator.return()).catch(() => {});
+    await Promise.race([
+      closing,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, graceMs);
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function abortableSleep(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted || ms <= 0) return;
+  await new Promise<void>((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    timer.unref?.();
+    signal.addEventListener('abort', done, { once: true });
+  });
+}
+
+function isRetryableTransientModelError(error: ModelErrorInfo): boolean {
+  if (!error.retryable) return false;
+  if (
+    error.credentialState === 'quota_exhausted' ||
+    error.credentialState === 'auth_revoked' ||
+    error.credentialState === 'auth_expired'
+  ) {
+    return false;
+  }
+  return (
+    error.code === 'overloaded' ||
+    error.code === 'rate_limit' ||
+    error.statusCode === 429 ||
+    error.statusCode === 529
+  );
+}
+
+function computeRetryDelayMs(
+  error: ModelErrorInfo,
+  retryIndex: number,
+  retryOpts: Required<Pick<LoopRetryOptions, 'baseDelayMs' | 'maxDelayMs'>>,
+  nowMs: number,
+): number {
+  const exp = Math.min(retryOpts.maxDelayMs, Math.round(retryOpts.baseDelayMs * 2 ** retryIndex));
+  let hintMs = 0;
+  if (
+    typeof error.retryAfterMs === 'number' &&
+    Number.isFinite(error.retryAfterMs) &&
+    error.retryAfterMs > 0
+  ) {
+    hintMs = Math.round(error.retryAfterMs);
+  } else if (error.credentialUntil) {
+    const until = Date.parse(error.credentialUntil);
+    if (!Number.isNaN(until) && until > nowMs) {
+      hintMs = Math.round(until - nowMs);
+    }
+  }
+  if (hintMs > 0) {
+    return Math.min(retryOpts.maxDelayMs, Math.max(exp, hintMs));
+  }
+  return exp;
+}
 
 function extractAssistantText(message: ModelAssistantMessage, fallback: string): string {
   if (typeof message.content === 'string') return message.content;
@@ -68,7 +149,7 @@ type StreamConsumeResult =
       refusal: string | null;
     }
   | { kind: 'cancelled' }
-  | { kind: 'error'; error: ModelErrorInfo };
+  | { kind: 'error'; error: ModelErrorInfo; emittedText: boolean };
 
 async function nextEventWithAbort(
   iterator: AsyncIterator<ModelEvent>,
@@ -125,7 +206,7 @@ async function consumeModelStream(
     while (true) {
       const step = await nextEventWithAbort(iterator, signal);
       if (step.aborted || signal.aborted) {
-        void iterator.return?.().catch(() => {});
+        await closeIteratorWithGrace(iterator);
         return { kind: 'cancelled' };
       }
       if (step.result.done) break;
@@ -160,19 +241,20 @@ async function consumeModelStream(
         case 'error':
           await emitResponseTiming();
           if (signal.aborted || ev.error.code === 'cancelled') {
+            await closeIteratorWithGrace(iterator);
             return { kind: 'cancelled' };
           }
-          return { kind: 'error', error: ev.error };
+          return { kind: 'error', error: ev.error, emittedText: streamedText.length > 0 };
         default:
           break;
       }
     }
   } catch (err) {
-    void iterator?.return?.().catch(() => {});
+    await closeIteratorWithGrace(iterator);
     if (signal.aborted) return { kind: 'cancelled' };
     await emitResponseTiming();
     if (err instanceof ModelTransportError) {
-      return { kind: 'error', error: err.toErrorInfo() };
+      return { kind: 'error', error: err.toErrorInfo(), emittedText: streamedText.length > 0 };
     }
     return {
       kind: 'error',
@@ -181,6 +263,7 @@ async function consumeModelStream(
         code: 'native_error',
         retryable: false,
       },
+      emittedText: streamedText.length > 0,
     };
   }
 
@@ -195,6 +278,7 @@ async function consumeModelStream(
         code: 'upstream_incomplete',
         retryable: true,
       },
+      emittedText: streamedText.length > 0,
     };
   }
 
@@ -625,6 +709,11 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
         signal,
       };
 
+      const maxRetries = Math.max(0, Math.floor(options.retry?.maxRetries ?? 0));
+      const baseDelayMs = Math.max(0, Math.floor(options.retry?.baseDelayMs ?? DEFAULT_RETRY_BASE_MS));
+      const maxDelayMs = Math.max(baseDelayMs, Math.floor(options.retry?.maxDelayMs ?? DEFAULT_RETRY_MAX_MS));
+      const retrySleep = options.retry?.sleep ?? abortableSleep;
+
       modelCalls += 1;
       await emit({
         type: 'timing',
@@ -632,7 +721,28 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
         atMs: now(),
       });
 
-      const streamResult = await consumeModelStream(transport, request, signal, emit, now);
+      let streamResult = await consumeModelStream(transport, request, signal, emit, now);
+      let retryIndex = 0;
+      while (
+        streamResult.kind === 'error' &&
+        !streamResult.emittedText &&
+        retryIndex < maxRetries &&
+        isRetryableTransientModelError(streamResult.error) &&
+        !signal.aborted
+      ) {
+        const delayMs = computeRetryDelayMs(
+          streamResult.error,
+          retryIndex,
+          { baseDelayMs, maxDelayMs },
+          now(),
+        );
+        await retrySleep(delayMs, signal);
+        if (signal.aborted) {
+          return finishCancelled();
+        }
+        retryIndex += 1;
+        streamResult = await consumeModelStream(transport, request, signal, emit, now);
+      }
 
       if (streamResult.kind === 'cancelled') {
         return finishCancelled();

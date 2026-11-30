@@ -203,6 +203,7 @@ export class AdmissionRelay {
   requestId: string | null = null;
   status: number | null = null;
   resetAt: number | null = null;
+  retryAfterMs: number | null = null;
   failure: string | null = null;
   unrestored: string | null = null;
   errorBody: Buffer = Buffer.alloc(0);
@@ -464,6 +465,7 @@ export class AdmissionRelay {
       this.requestId = this.#readRequestId(upstreamRes.headers);
       this.status = finalStatus;
       this.resetAt = rejectedWindowReset(finalStatus, upstreamRes.headers);
+      this.retryAfterMs = parseRetryAfterMs(finalStatus, upstreamRes.headers);
 
       const outHeaders: Record<string, string | string[]> = { Connection: 'close' };
       for (const [key, val] of Object.entries(upstreamRes.headers)) {
@@ -607,6 +609,32 @@ export class AdmissionRelay {
       upstreamReq.end(body);
     });
   }
+}
+
+function parseRetryAfterMs(status: number, headers: http.IncomingHttpHeaders): number | null {
+  if (status !== 429 && status !== 529 && status !== 503) return null;
+  const firstHeader = (val: string | string[] | undefined): string | undefined => {
+    if (typeof val === 'string') return val.trim();
+    if (Array.isArray(val) && typeof val[0] === 'string') return val[0].trim();
+    return undefined;
+  };
+  const msStr = firstHeader(headers['retry-after-ms']);
+  if (msStr) {
+    const val = Number(msStr);
+    if (Number.isFinite(val) && val > 0) return Math.round(val);
+  }
+  const str = firstHeader(headers['retry-after']);
+  if (!str) return null;
+  if (/^\d+(?:\.\d+)?$/.test(str)) {
+    const secs = Number(str);
+    return Number.isFinite(secs) && secs > 0 ? Math.round(secs * 1000) : null;
+  }
+  const atMs = Date.parse(str);
+  if (!Number.isNaN(atMs)) {
+    const delta = atMs - Date.now();
+    return delta > 0 ? Math.round(delta) : null;
+  }
+  return null;
 }
 
 function classifyRelayExceptionName(err: unknown): string {

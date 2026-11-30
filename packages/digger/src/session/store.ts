@@ -194,8 +194,8 @@ export class SessionCorruptError extends Error {
 interface WarmSessionState {
   readonly id: string;
   readonly createdAtMs: number;
-  readonly entries: SessionMessageEntry[];
-  readonly messages: ModelMessage[];
+  entries: SessionMessageEntry[];
+  messages: ModelMessage[];
   nextSeq: number;
   revision: number;
   lastResumeInfo: SessionResumeInfo;
@@ -432,16 +432,25 @@ export class SessionStore {
       }
     }
 
-    if (!sawValidEntry) {
-      // File had only empty bytes or a single torn header line: never durably created.
+    if (!sawValidEntry || this.#forgotten.has(sessionId)) {
+      // File had only empty bytes or a single torn header line, or was forgotten while reading.
       return null;
     }
 
-    if (recoveredTornLine) {
-      await truncate(filePath, lastValidEndByte);
-    } else if (!lastValidHadNewline) {
-      // Ensure the next append starts cleanly on a new line.
-      await appendFile(filePath, '\n', 'utf8');
+    if (recoveredTornLine || !lastValidHadNewline) {
+      await this.#enqueueFileOp(sessionId, async () => {
+        if (this.#forgotten.has(sessionId)) return;
+        if (recoveredTornLine) {
+          await truncate(filePath, lastValidEndByte);
+        } else {
+          // Ensure the next append starts cleanly on a new line.
+          await appendFile(filePath, '\n', 'utf8');
+        }
+      });
+    }
+
+    if (this.#forgotten.has(sessionId)) {
+      return null;
     }
 
     const state: WarmSessionState = {
