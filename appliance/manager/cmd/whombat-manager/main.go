@@ -68,7 +68,8 @@ const (
 )
 
 // provision records the release the box was installed with as current and known-good (MG-20), from whichever channel
-// lists it: a release only the other channel lists moves the box to that channel first (MG-182).
+// lists it: a release only the other channel lists moves the box to that channel while the release is checked there
+// (MG-182); the helper's seed-factory then puts it back on its default channel.
 func provision(ctx context.Context, d *daemon.Daemon, id string) error {
 	// The channel as the helper keeps it, asked once: a helper that doesn't answer must not look like a release no
 	// channel lists (the top level of a repository with channels lists none).
@@ -91,7 +92,7 @@ func provision(ctx context.Context, d *daemon.Daemon, id string) error {
 		return err
 	}
 	if found.Moved {
-		fmt.Printf("%s is listed in the %s channel only: this Whombat follows the %s channel\n", id, found.Channel, found.Channel)
+		fmt.Printf("%s is listed in the %s channel only: this Whombat checks it there, then follows its default channel\n", id, found.Channel)
 	}
 	return d.Engine.Provision(found.Release)
 }

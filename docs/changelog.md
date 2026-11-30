@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 30 November 2026
 
+- A new Whombat gets its updates from Production, whichever installer you used. Before, many new Whombats were on
+  Beta from the start. You can still choose Beta under Settings → This Whombat → About → Updates.
 - Right-click Chat in the side bar to make a new channel. Feedback's items left that menu: Feedback still opens from
   the top of Chat.
 - A chat where T3 Code works on a repository, like one you start with a prompt, shows that repository’s icon in your

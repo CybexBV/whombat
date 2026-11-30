@@ -10,7 +10,8 @@
 #   3. Self-provisioning makes the box's own identity (no Secure Boot; the fake control hears nothing until Link) and
 #      creates no disk recovery key. The box has update channels as every Whombat (production by default), and its
 #      release is first listed in no channel: the console says why it can't start (CG-409, NX-526). Then Beta
-#      (development) alone lists it, as for a Beta installer: the box starts and follows Beta (MG-182).
+#      (development) alone lists it, as for an installer Production hasn't listed: the box starts, its release
+#      checked in Beta, and then follows Production, its default (MG-182, MG-197).
 #   4. The graphical console goes straight to the claim code (OCR, and the API agrees with `whombat-console --once
 #      --json`), also after a reboot; a key an earlier image left unconfirmed for the console is removed at boot with
 #      its hash.
@@ -544,7 +545,7 @@ in
           # The box still reads its default channel.
           target.fail("test -e /var/lib/whombat-update-helper/channel.json")
 
-      with subtest("Beta alone lists the release: the box starts and follows Beta (MG-182)"):
+      with subtest("Beta alone lists the release: the box starts and then follows Production (MG-182, MG-197)"):
           control.succeed(
               f"tufrepo add-fake-release --dir {REPO} --channel development --id {RELEASE}"
               " --host-version 26.05.1 --runtime-version 1.0.0"
@@ -557,9 +558,9 @@ in
           plog = target.succeed("journalctl -u whombat-self-provision --no-pager")
           print(plog)
           assert f"{RELEASE} is listed in the development channel only" in plog, plog
-          channel = json.loads(sh(target, "cat /var/lib/whombat-update-helper/channel.json"))
-          print(channel)
-          assert "development" in json.dumps(channel), channel
+          # The move to Beta lasted only for the check of the release: nothing is recorded, so the box follows
+          # its default channel, Production.
+          target.fail("test -e /var/lib/whombat-update-helper/channel.json")
           target.fail(f"test -e {START}")
           status = json.loads(sh(target, "runuser -u whombat-manager -- ${nodes.target.whombat.manager.package}/bin/whombat-manager --config /etc/whombat/manager.json status"))
           print(status)

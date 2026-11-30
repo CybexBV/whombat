@@ -93,9 +93,10 @@ func hostOf(t *testing.T, id string) string {
 	return rel.Tuple.Host.StorePath
 }
 
-// A Beta installer's box: its release only in development. It follows development, and the helper then verifies the
-// release there (seed-factory) as on a real first start.
-func TestBetaOnlyReleaseFollowsDevelopment(t *testing.T) {
+// A box installed from a release only development lists (the installer on the download site is often one Production
+// hasn't listed yet): the manager moves it to development to find the release, the helper verifies it there
+// (seed-factory) as on a real first start, and the box then goes back to production, its image's default.
+func TestBetaOnlyReleaseVerifiedInDevelopmentThenProduction(t *testing.T) {
 	b := newBox(t, hostOf(t, beta))
 	var follows []string
 	got, err := b.finder(&follows).Find(context.Background(), beta)
@@ -116,6 +117,9 @@ func TestBetaOnlyReleaseFollowsDevelopment(t *testing.T) {
 	}
 	if err := b.helper.SeedFactory(beta); err != nil {
 		t.Fatalf("seed-factory after the move: %v", err)
+	}
+	if ch, err := b.ch.Load(context.Background()); err != nil || ch != trust.ChannelProduction {
+		t.Fatalf("after seed-factory the box follows %q (%v), not production", ch, err)
 	}
 }
 

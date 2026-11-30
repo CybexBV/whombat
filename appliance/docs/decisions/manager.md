@@ -2780,6 +2780,9 @@ manager stores nothing of its own” holds only once a box has signed in.
 
 ## MG-182 The first start finds its release in either channel and follows the one that lists it (2026-11-20; Whombat ONE-02, LNK-21; amends MG-20, UP-X34)
 
+*Superseded in part by MG-197: the box follows the other channel only while its release is checked there, then
+Production again.*
+
 - The same installer goes to Beta first and, unchanged, to Production when it is promoted. A box installed from a Beta
   installer (and from a Production one before its promotion reached the update repository) found its release only in
   the development channel, while the image's default channel is production. `whombat-manager provision` looked there
@@ -3060,3 +3063,22 @@ with the management key; control's answer checked against the contract and answe
   `TestUpdateNowForTheOwnerAndTheWindowAtOnce`, `TestAnyTimeAgainLetsTheWaitingUpdateGo`,
   `TestActivationOutlastsTheWindowAndRollbackNeverWaits`, `TestWindowClosingMidWaitWaitsForTheNextOne`; broker
   `TestWindowRoute`, `TestWindowRouteForTheRuntimeOnly`, `TestFactsCarryTheWindow`.
+
+## MG-197 A new box follows Production, even when only Beta lists the release it was installed from (2026-11-30; John; amends MG-182, UP-X49)
+
+- John installed a new Whombat from the download site and found it on Beta. The installer there (v0.7) was built from
+  whombat-20261129.15; Production lists .17, a later runtime release with the same image, and not .15. So the first
+  start found the release in development only and the box followed Beta for good (MG-182). That is the usual case:
+  the download site keeps one installer while Production moves on with runtime releases, so most new boxes went to
+  Beta.
+- The first start still looks in the other channel and has the helper record it, because the helper verifies the
+  factory release through the channel role it reads (`seed-factory`). Once `seed-factory` has saved the release, it
+  removes the recorded channel (`channel.json`): nobody owns the box yet, so the move was never a choice, and the box
+  follows its image's default, Production. A seed that fails leaves the move, so the retry finds the release again.
+- The box then takes Production's newest release when it is newer than the installed one; when the installer is
+  newer than everything Production lists (a Beta installer), it stays on its release until Production passes it, as
+  any box an owner moved from Beta to Production does (LNK-21). The owner can choose Beta in Settings → This Whombat
+  → Updates.
+- Checked: `manager/internal/factory` `TestBetaOnlyReleaseVerifiedInDevelopmentThenProduction` (the real helper:
+  moved to development, verified there, production after `seed-factory`) and `checks.install-vm` (no `channel.json`
+  after the first start).

@@ -1178,5 +1178,16 @@ func (h *Helper) SeedFactory(ctx context.Context, id string) error {
 	}
 	a := h.activated(rel)
 	st.Host.Current, st.Runtime.Current = a, a
-	return saveState(h.cfg.StateDir, st)
+	if err := saveState(h.cfg.StateDir, st); err != nil {
+		return err
+	}
+	// The manager may have moved the box to another channel only to find and verify the release its installer
+	// carried (the installer's release is often listed in Beta alone). Nobody owns the box yet, so that was never a
+	// choice: the box goes back to its image's default and takes that channel's updates once they pass this release.
+	if h.cfg.DefaultChannel != "" && loadChannel(h.cfg.StateDir) != "" {
+		if err := os.Remove(filepath.Join(h.cfg.StateDir, channelFile)); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("back to the %s channel: %w", h.cfg.DefaultChannel, err)
+		}
+	}
+	return nil
 }

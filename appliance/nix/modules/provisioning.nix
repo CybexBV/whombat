@@ -53,8 +53,8 @@ let
   '';
 
   # MG-20: record the factory tuple — the manager first (it refreshes TUF, finds the release in whichever channel lists
-  # it and has the helper follow that channel (MG-182), and fills the mirror the helper verifies from), then the helper
-  # (root), which also checks it is the booted host. $rel and $seed are shell variables of the caller; output goes to
+  # it and has the helper follow that channel for the check (MG-182), and fills the mirror the helper verifies from),
+  # then the helper (root), which also checks it is the booted host and puts the box back on its default channel. $rel and $seed are shell variables of the caller; output goes to
   # $log. A failure says why on the console (the manager's exit status: 3 no channel lists the release, 4 the update
   # repository can't be read) and fails the unit, which tries again.
   # The caller defines start_problem first (startProblemFn).
