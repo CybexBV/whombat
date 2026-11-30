@@ -51506,6 +51506,85 @@
       }
     },
     {
+      "schema": "SupportHeartbeatRequest",
+      "name": "with its updates",
+      "valid": true,
+      "value": {
+        "support": {
+          "state": "off",
+          "untilS": null,
+          "connected": 0,
+          "helpCode": false,
+          "hostKey": null
+        },
+        "updates": {
+          "channel": "development",
+          "release": "whombat-20261130.9",
+          "newest": "whombat-20261130.9",
+          "checkedAt": 1795000000
+        }
+      }
+    },
+    {
+      "schema": "SupportHeartbeatRequest",
+      "name": "updates before the first read",
+      "valid": true,
+      "value": {
+        "support": {
+          "state": "off",
+          "untilS": null,
+          "connected": 0,
+          "helpCode": false,
+          "hostKey": null
+        },
+        "updates": {
+          "channel": "production",
+          "release": "whombat-20261129.17",
+          "newest": null,
+          "checkedAt": null
+        }
+      }
+    },
+    {
+      "schema": "SupportHeartbeatRequest",
+      "name": "updates on an unknown channel",
+      "valid": false,
+      "value": {
+        "support": {
+          "state": "off",
+          "untilS": null,
+          "connected": 0,
+          "helpCode": false,
+          "hostKey": null
+        },
+        "updates": {
+          "channel": "nightly",
+          "release": "whombat-20261130.9",
+          "newest": null,
+          "checkedAt": null
+        }
+      }
+    },
+    {
+      "schema": "SupportHeartbeatRequest",
+      "name": "updates without the release",
+      "valid": false,
+      "value": {
+        "support": {
+          "state": "off",
+          "untilS": null,
+          "connected": 0,
+          "helpCode": false,
+          "hostKey": null
+        },
+        "updates": {
+          "channel": "production",
+          "newest": null,
+          "checkedAt": null
+        }
+      }
+    },
+    {
       "schema": "SupportHeartbeatResponse",
       "name": "base",
       "valid": true,
@@ -51530,6 +51609,16 @@
       "value": {
         "ok": true,
         "nextS": 3600
+      }
+    },
+    {
+      "schema": "SupportHeartbeatResponse",
+      "name": "check updates now",
+      "valid": true,
+      "value": {
+        "ok": true,
+        "nextS": 900,
+        "checkUpdates": true
       }
     },
     {

@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 30 November 2026
 
+- With Whombat Link, a new update reaches your Whombat within minutes of its release instead of within the hour.
 - On your Claude plan, your assistant stops at the plan's limit and never runs up paid extra usage. It picks up
   again when the plan resets.
 - Your assistant no longer asks for your OK just to check something again, like whether Claude and ChatGPT are

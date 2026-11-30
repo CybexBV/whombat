@@ -12,6 +12,9 @@
       "type": "integer",
       "minimum": 60,
       "maximum": 3600
+    },
+    "checkUpdates": {
+      "type": "boolean"
     }
   },
   "required": [

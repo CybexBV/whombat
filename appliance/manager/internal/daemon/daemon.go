@@ -141,6 +141,12 @@ type Daemon struct {
 	// supportTold is the support state (supportclient.Key) of the last status.report control took; nil before the
 	// first. The support watch compares its first look after that report with it.
 	supportTold atomic.Pointer[string]
+	// tufReadAt is when the box last read its update repository successfully (refreshTUF): what support.heartbeat tells
+	// control as the box's last update check, and what keeps control's nudges from reading it again too soon.
+	tufReadAt atomic.Pointer[time.Time]
+	// updatesRefusedAt is when control last refused support.heartbeat's updates (a control from before contracts 4.19):
+	// the box leaves them out for an hour.
+	updatesRefusedAt atomic.Pointer[time.Time]
 	// Waits are the loops' fixed waits; New sets DefaultWaits.
 	Waits Waits
 }
@@ -694,6 +700,8 @@ func (d *Daemon) refreshTUF(ctx context.Context) (*trust.Repo, error) {
 	if err != nil {
 		return nil, err
 	}
+	now := time.Now()
+	d.tufReadAt.Store(&now)
 	if repo.ChannelPaused {
 		_, _ = d.applyRepo(ctx, repo, false, false)
 	}
