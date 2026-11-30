@@ -7,7 +7,6 @@ import { useI18n } from '../i18n';
 import { useManaged } from './context';
 import { phoneLabel } from './env';
 import { PASSKEYS } from './passkeyEnv';
-import { personalPasskeyHere } from './yourPasskey';
 
 export function useBackupPasskeyTap(): BackupPasskeyTap | null {
   const { rawLocale } = useI18n();
@@ -26,10 +25,6 @@ export function useBackupPasskeyTap(): BackupPasskeyTap | null {
         }
       : null,
     rawLocale,
-    // Where your passkey works, the status asks for it until it is linked here.
-    {
-      personalHere: !!managed && personalPasskeyHere(managed.whombats.known(managed.applianceId)?.ownAddress),
-    },
   );
 }
 

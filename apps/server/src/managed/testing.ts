@@ -255,6 +255,15 @@ export class FakeFeedbackControl {
   }
 }
 
+/**
+ * A refusal exactly as `ManagerSocketClient` throws it: the manager's 502 `control_refused` JSON quoted after the path,
+ * its message starting with control's codes (`<code> <details.code>: …`).
+ */
+export function managerRefusal(path: string, message: string): ManagerCallError {
+  const body = JSON.stringify({ error: { code: 'control_refused', message } });
+  return new ManagerCallError(path, 502, 'control_refused', `manager ${path}: 502 ${body}`);
+}
+
 export class FakeManager implements ManagerPort {
   /** Control's feedback drop behind this manager. */
   readonly feedback = new FakeFeedbackControl();
@@ -464,12 +473,14 @@ export class FakeManager implements ManagerPort {
     this.linked.push(request.code);
     return { email, linkedAt: Math.floor(Date.now() / 1000) };
   }
-  /** The box-passkey sets declared; `declareFails` answers with that error instead. */
+  /** The box-passkey sets declared; `declareFails` answers with that error instead; `declareGate` holds each one. */
   declared: string[][] = [];
   declareFails: ManagerCallError | null = null;
+  declareGate: Promise<void> | null = null;
   async kitCredentials(request: { credentialIds: string[] }) {
     if (this.declareFails) throw this.declareFails;
     this.declared.push([...request.credentialIds]);
+    if (this.declareGate) await this.declareGate;
     return { declared: request.credentialIds.length };
   }
   /** The own-address label control signs into the tickets (`lbl`); null: none, as before contracts 4.3. */
@@ -679,11 +690,9 @@ export class FakeManager implements ManagerPort {
     this.passkeyRecordPuts.push({ list, byPerson: body.byPerson });
     const had = this.passkeyLists.get(list.record.credentialId);
     if (had && had.revision > list.record.revision)
-      throw new ManagerCallError(
+      throw managerRefusal(
         MANAGER_PATHS.passkeyRecordPut,
-        502,
-        'control_refused',
-        'refused stale: control has a newer list',
+        'conflict stale: control refused passkey.record.put',
       );
     this.passkeyLists.set(list.record.credentialId, { list: body.list, revision: list.record.revision });
     return { revision: list.record.revision };

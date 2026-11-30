@@ -30,7 +30,13 @@ import type { SessionTransport } from './direct/transport';
 import { FakeSupport } from './fake-support';
 import { ManagerCallError } from './ports';
 import { RemoteHelpService, remoteHelpPasskeys } from './remote-help';
-import { TEST_WAYS, type TestIdentity, type TestSessionClient, testIdentity } from './testing';
+import {
+  managerRefusal,
+  TEST_WAYS,
+  type TestIdentity,
+  type TestSessionClient,
+  testIdentity,
+} from './testing';
 
 const LABEL = 'quiet-otter-lamp';
 const HOST = `${LABEL}.whombat.app`;
@@ -348,6 +354,29 @@ describe('its list at control', () => {
     await linkOn(true);
   });
 
+  it('is unavailable while control is busy, and once an account asked ten times in an hour', async () => {
+    const ask = async () => {
+      const t = await linkTouch(app, mara.peerId, mine, { origin: PERSONAL_PASSKEY_IOS_ORIGIN });
+      return app.request('personalPasskey.record', { nonce: t.nonce, items: t.items, response: t.response });
+    };
+    const path = '/v1/link/passkey-record/get';
+    m.manager.passkeyRecordFail = managerRefusal(path, 'rate_limited: control refused passkey.record.get');
+    expect(codeOf(await ask())).toBe('unavailable');
+    m.manager.passkeyRecordFail = managerRefusal(path, 'unauthorized passkey_invalid: control refused it');
+    expect(codeOf(await ask())).toBe('passkey_invalid');
+    m.manager.passkeyRecordFail = null;
+    // An hour on, the earlier asks no longer count.
+    const realClock = m.t.services.clock;
+    m.t.services.clock = () => new Date(realClock().getTime() + 2 * 60 * 60_000);
+    try {
+      for (let i = 0; i < 10; i++)
+        expect(out(await ask())).toMatchObject({ record: { credentialId: mine.auth.id } });
+      expect(codeOf(await ask())).toBe('unavailable');
+    } finally {
+      m.t.services.clock = realClock;
+    }
+  });
+
   it('is sent again after control was away, and a newer list at control counts as taken', async () => {
     await m.runtime.trust.personalPasskeys.settled();
     const t = await linkTouch(owner, mara.peerId, mine);
@@ -371,10 +400,8 @@ describe('its list at control', () => {
     await m.runtime.trust.personalPasskeys.settled();
     expect(await m.runtime.trust.personalPasskeys.send()).toBe('later');
     // Control's budget for this box ran out: not a refusal of the list, it goes again later.
-    m.manager.passkeyRecordFail = new ManagerCallError(
+    m.manager.passkeyRecordFail = managerRefusal(
       '/v1/link/passkey-record',
-      502,
-      'control_refused',
       'rate_limited: control refused passkey.record.put: too many',
     );
     expect(await m.runtime.trust.personalPasskeys.send()).toBe('later');

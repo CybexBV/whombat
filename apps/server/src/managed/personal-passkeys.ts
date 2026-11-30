@@ -77,6 +77,11 @@ const SEND_RETRY_MS = 60_000;
 const SEND_RETRY_MAX_MS = 30 * 60_000;
 /** The largest list sent (the device op's own bound, `PASSKEY_PAYLOAD_MAX_BYTES`). */
 const PAYLOAD_MAX_BYTES = 40_960;
+/**
+ * How often one account may have this box ask control for a list (`record`): a person links a few times a day, and
+ * control's budget for the box (60 an hour) stays for everyone else, members and the person alike.
+ */
+const RECORD_ASKS_PER_ACCOUNT = { max: 10, windowMs: 60 * 60_000 };
 
 /** The live `personalPasskey.begin` of one session: its nonce, for this account and device. */
 export interface PersonalPasskeyBegin {
@@ -84,7 +89,7 @@ export interface PersonalPasskeyBegin {
   accountId: string;
   endpointId: string;
   expiresAt: Date;
-  /** Control was asked for the list with this begin's touch: once per begin, so a session can't spend the box's budget. */
+  /** Control was asked for the list with this begin's touch: once per begin (and a few times an hour per account). */
   recorded?: boolean;
 }
 
@@ -119,13 +124,18 @@ const recordUnavailable = () =>
 
 /** Control refused the call (the manager's 502 `control_refused`, control's code first in the message). */
 const refusedByControl = (err: ManagerCallError) => err.code === 'control_refused';
-/** The codes a manager's refusal starts with (`<code> <details.code>: …`). */
-const codesOf = (err: ManagerCallError) => err.message.split(':')[0] ?? '';
+/**
+ * The codes a manager's refusal starts with (`<code> <details.code>: …`). They come inside the manager's JSON answer,
+ * which the call's error quotes after the path and status.
+ */
+const codesOf = (err: ManagerCallError) =>
+  (/"message":"([^"]*)/.exec(err.message)?.[1] ?? err.message).split(':', 1)[0] ?? '';
 /** Control refused this list itself (`stale`, `invalid`) or it is too large: that revision is never sent again. */
 const listRefused = (err: ManagerCallError) =>
   err.status === 413 || (refusedByControl(err) && /\b(stale|invalid)\b/.test(codesOf(err)));
 /** Control's budget for the box ran out: not a refusal of the list, so it goes again later. */
-const busyAtControl = (err: ManagerCallError) => refusedByControl(err) && /^rate_limited\b/.test(err.message);
+const busyAtControl = (err: ManagerCallError) =>
+  refusedByControl(err) && /\brate_limited\b/.test(codesOf(err));
 
 const toPayload = (value: unknown) => Buffer.from(JSON.stringify(value), 'utf8').toString('base64url');
 const fromPayload = (payload: string): unknown =>
@@ -148,6 +158,8 @@ export class PersonalPasskeyService {
   private sendAgain = false;
   private retry: NodeJS.Timeout | null = null;
   private retryMs = SEND_RETRY_MS;
+  /** When each account last had control asked for a list, within the last hour (`RECORD_ASKS_PER_ACCOUNT`). */
+  private readonly asks = new Map<string, number[]>();
 
   constructor(
     private readonly services: Services,
@@ -461,7 +473,7 @@ export class PersonalPasskeyService {
     )
       throw passkeyInvalid();
     const get = this.manager.passkeyRecordGet?.bind(this.manager);
-    if (!get || !linkRuns(this.services)) throw recordUnavailable();
+    if (!get || !linkRuns(this.services) || !this.mayAsk(account.id)) throw recordUnavailable();
     begin.recorded = true;
     let answer: { list: string | null };
     try {
@@ -503,6 +515,19 @@ export class PersonalPasskeyService {
       return { record: null, places: [] };
     }
     return { record, places: parsed.places };
+  }
+
+  /** Counts one ask of control for `accountId`; false once it had its share this hour (the touch isn't checked here). */
+  private mayAsk(accountId: string): boolean {
+    const now = this.now().getTime();
+    const recent = (this.asks.get(accountId) ?? []).filter((t) => t > now - RECORD_ASKS_PER_ACCOUNT.windowMs);
+    if (recent.length >= RECORD_ASKS_PER_ACCOUNT.max) {
+      this.asks.set(accountId, recent);
+      return false;
+    }
+    recent.push(now);
+    this.asks.set(accountId, recent);
+    return true;
   }
 
   /** The touch's own words: a `webauthn.get` for this session's link challenge, from a page of this box or the apps. */

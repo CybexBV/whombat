@@ -108,6 +108,8 @@ const passkeyNotAllowed = () =>
 export class BoxPasskeyService {
   private readonly failures = new Map<string, number[]>();
   private declaring: Promise<void> | null = null;
+  /** The set may have changed while a declaration was on its way: one more goes once it is done. */
+  private declareAgain = false;
   private retry: NodeJS.Timeout | null = null;
   private retryMs = DECLARE_RETRY_MS;
 
@@ -645,11 +647,18 @@ export class BoxPasskeyService {
     return rows.map((r) => r.id).sort();
   }
 
-  /** Declares the set now (and again later while control can't take it). One at a time. */
+  /**
+   * Declares the set now (and again later while control can't take it). One at a time; a call while one is on its way
+   * sends again after it, so a passkey removed meanwhile never stays declared.
+   */
   declareSoon(): void {
     if (this.retry) clearTimeout(this.retry);
     this.retry = null;
-    this.declaring ??= this.declare()
+    if (this.declaring) {
+      this.declareAgain = true;
+      return;
+    }
+    this.declaring = this.declare()
       .then((outcome) => {
         if (outcome === 'done') {
           this.retryMs = DECLARE_RETRY_MS;
@@ -662,6 +671,9 @@ export class BoxPasskeyService {
       .catch((err) => this.services.log.warn({ err: String(err) }, 'box passkeys: not declared'))
       .finally(() => {
         this.declaring = null;
+        if (!this.declareAgain) return;
+        this.declareAgain = false;
+        this.declareSoon();
       });
   }
 
@@ -671,9 +683,9 @@ export class BoxPasskeyService {
     this.retry = null;
   }
 
-  /** Waits for a running declaration (tests). */
+  /** Waits for a running declaration and the one queued behind it (tests). */
   async settled(): Promise<void> {
-    await this.declaring;
+    while (this.declaring) await this.declaring;
   }
 
   /**
