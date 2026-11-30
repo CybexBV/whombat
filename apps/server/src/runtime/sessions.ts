@@ -215,6 +215,18 @@ export async function mayCarryOn(
 }
 
 /**
+ * A session a turn moves off (its retry starts fresh, or its claim may not carry it on) is carried on by no turn after.
+ * Which turns ran in a session is read from the turns that name it, and the turn moving off names another one (or none)
+ * from now on: what its attempt there read, and for whom, would no longer count against the session.
+ */
+export async function leaveSession(tx: Queryable, agentId: string, session: string): Promise<void> {
+  await tx
+    .update(dispatches)
+    .set({ providerSessionId: null })
+    .where(and(eq(dispatches.agentId, agentId), eq(dispatches.providerSessionId, session)));
+}
+
+/**
  * The session a turn carries on as it is claimed, before a chat reply's thread session is chosen (`chooseSession`): a
  * retry keeps the one it had, run control resumes the run's (`previousSessionForRun`). Never for a Whombat Feedback
  * assessment or a Looks ahead check, even on retry; never one a turn capped only now or moving to another engine had,

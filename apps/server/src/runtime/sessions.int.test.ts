@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { hermesPersonProfile, hermesPolicy } from '@whombat/agent-runtime';
 import { scriptedHermesLauncher } from '@whombat/agent-runtime/testing/hermes';
-import { type DispatchContext, MCP_TOOLS, newId, runnerApi } from '@whombat/core';
+import { type DispatchContext, MCP_TOOLS, newId, RUNNER_SHUTDOWN, runnerApi } from '@whombat/core';
 import { HermesHomeService } from '@whombat/runner';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -445,6 +445,43 @@ describe('a channel thread several people ask in (members-channels.md)', () => {
     const ownerAgain = await claim();
     expect(ownerAgain.askedBy ?? null).toBeNull();
     await complete(ownerAgain, { outcome: 'done' });
+  });
+
+  it('a turn that moves off a session it had starts fresh, and nobody carries that session on', async () => {
+    const made = await t.commit(IDS.mara, createChannel, {
+      name: 'later',
+      visibility: 'picked',
+      memberIds: [],
+    });
+    if (made.status !== 'ok') throw new Error('no channel');
+    const later = made.result.conversationId as string;
+    const root = await say(otto, lobby, '@Dusty what is new?');
+    const first = await claim();
+    await complete(first, { outcome: 'done', providerSessionId: 'hermes:moved-otto' });
+
+    // The owner opens the channel to Otto: his next turn carries the session on (and may read the channel there), and
+    // the runner stops mid-turn, so the turn is queued again with its session.
+    expect(
+      (await t.commit(IDS.mara, updateChannel, { conversationId: later, memberIds: [otto] })).status,
+    ).toBe('ok');
+    await say(otto, lobby, '@Dusty and in later?', root);
+    const second = await claim();
+    expect(second.dispatch.providerSessionId).toBe('hermes:moved-otto');
+    await complete(second, { outcome: 'failed', error: RUNNER_SHUTDOWN });
+
+    // The channel is taken from him before it runs again: the turn may not carry the session on, nor take it back
+    // through his first turn, which still named it.
+    expect((await t.commit(IDS.mara, updateChannel, { conversationId: later, memberIds: [] })).status).toBe(
+      'ok',
+    );
+    const again = await claim();
+    expect(again.dispatch.id).toBe(second.dispatch.id);
+    expect(again.dispatch.providerSessionId).toBeNull();
+    await complete(again, { outcome: 'done' });
+    await say(otto, lobby, '@Dusty thanks.', root);
+    const next = await claim();
+    expect(next.dispatch.providerSessionId).toBeNull();
+    await complete(next, { outcome: 'done' });
   });
 
   /** A channel only Otto is picked for (besides the owner and admins). */

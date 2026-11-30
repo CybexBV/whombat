@@ -110,6 +110,7 @@ import {
   chooseSession,
   claimedSession,
   forgetAheadSession,
+  leaveSession,
   resumedCacheResult,
   resumedEarlierSession,
   sessionReport,
@@ -661,6 +662,8 @@ export class RunnerRuntime {
         // A retry keeps its session and run control resumes the run's, as far as the turn may carry them on. A chat
         // reply's first claim chooses its thread's session once the claim lock is released (`chooseClaimedSession`).
         const session = await claimedSession(tx, d, { capped, engine, hidden });
+        if (d.providerSessionId && session !== d.providerSessionId)
+          await leaveSession(tx, d.agentId, d.providerSessionId);
         const [claimed] = await tx
           .update(dispatches)
           .set({
@@ -686,7 +689,8 @@ export class RunnerRuntime {
           return {
             claimed,
             queued: d,
-            choose: session === null && d.trigger !== 'feedback' && d.attempts === 0,
+            // A turn that moved off a session it had starts fresh rather than choosing another.
+            choose: session === null && !d.providerSessionId && d.trigger !== 'feedback' && d.attempts === 0,
           };
         }
       }
@@ -1122,6 +1126,7 @@ export class RunnerRuntime {
       ) {
         // Hermes retries a failed resumed session fresh because Hermes's store may have lost it; Digger keeps its session.
         const freshRetry = row.engine !== 'digger' && !uncounted && (await resumedEarlierSession(tx, row));
+        if (freshRetry && row.providerSessionId) await leaveSession(tx, row.agentId, row.providerSessionId);
         await tx
           .update(dispatches)
           .set({
