@@ -114,7 +114,15 @@ export function approvalForMember(approval: Approval): Approval {
     requesterId: approval.requesterId,
     keyId: approval.keyId,
     ...memberCopy(approval),
-    ...(approval.connection ? { connection: { ...approval.connection, argumentsPreview: null } } : {}),
+    ...(approval.connection
+      ? {
+          connection: {
+            label: approval.connection.label,
+            catalogId: approval.connection.catalogId,
+            argumentsPreview: null,
+          },
+        }
+      : {}),
     whatHappens: [],
     explainer: '',
     summary: '',
