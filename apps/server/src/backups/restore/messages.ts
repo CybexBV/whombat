@@ -4,7 +4,8 @@
  * into the burrow they came from, by their own id), so restoring a file again adds nothing. A restored message keeps its
  * author — mapped by handle or email; someone who isn't here keeps their name, as a person who left does — and its time,
  * thread, reactions, pin and link previews; its files come back when the file holds their bytes. A card about something
- * that didn't come back (a run, a plan) is left out. Canvases come back with their Yjs state.
+ * that didn't come back (a run, a plan) is left out. An approval never comes back, and its message's words name what it
+ * would run, so they go with its card. Canvases come back with their Yjs state.
  */
 import { createReadStream, readFileSync } from 'node:fs';
 import {
@@ -41,6 +42,8 @@ import { insertPerson, insertSystemPrincipal, uniqueHandle } from '../../domain/
 import { indexCanvas, indexMessage } from '../../domain/search-index';
 import { lockBlob } from '../../files/service';
 import { blobKey } from '../../files/store';
+import { tServer } from '../../i18n/catalog';
+import { burrowLocale } from '../../i18n/locale';
 import { loadAgentRow } from '../../read/principals';
 import type { RecordOutcome, RestoreRun } from './run';
 
@@ -271,10 +274,18 @@ async function message(run: RestoreRun, r: BackupMessageRecord): Promise<RecordO
   const threadRoot = r.threadRoot ? run.mapped(r.threadRoot) : null;
   const mentions = (await run.resolveAll(r.mentions)).ids.filter((m) => !run.isStandIn(m));
   let card: JsonObject | null = null;
+  let text = r.text;
+  let previews = r.previews;
   if (r.card) {
     const remapped = await run.remapJson(r.card);
     // A card about something that didn't come back (a run, a plan, an approval) is left out; the text stays.
     card = remapped.missing.length === 0 ? remapped.value : null;
+    // Except an approval's: its words (“I need your yes before I run …”) name the command, and without the card nothing
+    // keeps them from members or search. So they and the link previews made from them go with it.
+    if (!card && r.card.kind === 'approval' && !r.deleted) {
+      text = tServer(await burrowLocale(run.services), 'chat.restoredApproval');
+      previews = null;
+    }
   }
   const files: string[] = [];
   for (const a of r.attachments) {
@@ -315,7 +326,7 @@ async function message(run: RestoreRun, r: BackupMessageRecord): Promise<RecordO
     authorId: author,
     createdAt,
     editedAt: r.editedAt ? new Date(r.editedAt) : null,
-    text: r.text,
+    text,
     mentions,
     card: card as never,
     suggestions: r.suggestions,
@@ -326,7 +337,7 @@ async function message(run: RestoreRun, r: BackupMessageRecord): Promise<RecordO
     deletedAt: r.deleted ? createdAt : null,
     pinnedAt: r.pinned && pinnedBy && !run.isStandIn(pinnedBy) ? new Date(r.pinned.at) : null,
     pinnedById: r.pinned && pinnedBy && !run.isStandIn(pinnedBy) ? pinnedBy : null,
-    previews: (r.previews as never) ?? null,
+    previews: (previews as never) ?? null,
     // What the thread is about (BF-19, BF-S13).
     subjectKind: subject?.kind ?? null,
     subjectId: subject?.id ?? null,
