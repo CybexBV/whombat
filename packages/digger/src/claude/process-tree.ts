@@ -34,6 +34,24 @@ function isAlive(pid: number): boolean {
   }
 }
 
+/**
+ * Zombie-safe liveness check for a PID: returns false once the process has exited even if its
+ * parent has not yet reaped the zombie (state `Z` or `X` in `/proc/<pid>/stat` on Linux).
+ */
+export function isPidAlive(pid: number): boolean {
+  if (!isAlive(pid)) return false;
+  if (process.platform !== 'linux') return true;
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    const closeParen = stat.lastIndexOf(')');
+    if (closeParen === -1) return false;
+    const state = stat.slice(closeParen + 2, closeParen + 3);
+    return state !== 'Z' && state !== 'X';
+  } catch {
+    return false;
+  }
+}
+
 function sendSignal(target: number, sig: NodeJS.Signals): void {
   try {
     process.kill(target, sig);

@@ -183,6 +183,8 @@ export interface PodManagerDeps {
   cap?: number;
   /** Live Digger turns at once per pod (default 1, configurable up to `MAX_DIGGER_POD_TURNS` = 4). */
   diggerCap?: number;
+  /** Keep one prewarmed credential-free spare `claude` per pod in Digger (default true). */
+  diggerClaudeSpare?: boolean;
   /** How long an ended turn's egress and gateway token stay for Hermes's review after its answer (default 2 min). */
   lingerMs?: number;
   /** Stop a pod after this long with no live turn (default 15 minutes). */
@@ -423,6 +425,11 @@ export class PodManager {
     const configured =
       typeof raw === 'number' && Number.isFinite(raw) ? Math.floor(raw) : DEFAULT_DIGGER_POD_TURNS;
     return Math.min(this.cap, MAX_DIGGER_POD_TURNS, Math.max(1, configured));
+  }
+
+  /** Whether Digger inside the pod keeps a prewarmed credential-free spare `claude` process (default true). */
+  get diggerClaudeSpare(): boolean {
+    return this.#deps.diggerClaudeSpare ?? true;
   }
 
   #now(): number {
@@ -908,7 +915,12 @@ export class PodManager {
         ? {
             digger: {
               node,
-              args: [...digger.args, '--max-turns', String(this.diggerCap)],
+              args: [
+                ...digger.args,
+                '--max-turns',
+                String(this.diggerCap),
+                ...(this.diggerClaudeSpare ? [] : ['--no-claude-spare']),
+              ],
               socket: join(run, 'dg.sock'),
             },
           }

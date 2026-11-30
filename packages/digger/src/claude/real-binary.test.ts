@@ -4,7 +4,16 @@
  * Skipped when no pinned Claude binary is present or when mount-namespace isolation is unavailable.
  */
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,9 +21,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { collectCompletion } from '../model/index.js';
 import {
   bundledClaudeBinary,
+  type ClaudeCallMetrics,
   ClaudeModelTransport,
+  type ClaudeSparePool,
+  ExtraUsageStore,
+  isPidAlive,
   liveTreePids,
   probeClaudeUsage,
+  SPARE_PLACEHOLDER_TOKEN,
   TOOL_PREFIX,
 } from './index.js';
 
@@ -171,6 +185,7 @@ describe.skipIf(!hasBinary || !canIsolate)(
 
       try {
         const cmd = isolatedClaudeCommand(dir, pinnedBin as string);
+        const callMetrics: ClaudeCallMetrics[] = [];
         const client = new ClaudeModelTransport({
           mode: 'gateway',
           gatewayBaseUrl: `http://127.0.0.1:${port}/ai-gateway/claude`,
@@ -179,7 +194,9 @@ describe.skipIf(!hasBinary || !canIsolate)(
           env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: dir },
           tmpRoot: dir,
           timeoutMs: 30_000,
+          onMetrics: (m) => callMetrics.push(m),
         });
+        const pool = client.sparePool as ClaudeSparePool;
 
         const tools = [
           {
@@ -189,57 +206,222 @@ describe.skipIf(!hasBinary || !canIsolate)(
           },
         ];
 
-        // Turn 1: model responds with a tool call -> real Claude stops at --max-turns 1 and returns tool_use.
-        const turn1 = await collectCompletion(
-          client.stream({
-            model: 'sonnet',
-            effort: 'low',
-            system: 'You are an offline test assistant.',
-            tools,
-            messages: [{ role: 'user', content: 'Look up alpha.' }],
+        try {
+          // Turn 1: model responds with a tool call -> real Claude stops at --max-turns 1 and warms a spare.
+          const warmedPromise = pool.waitForEvent((ev) => ev.type === 'warmed', 15_000);
+          const turn1 = await collectCompletion(
+            client.stream({
+              model: 'sonnet',
+              effort: 'low',
+              system: 'You are an offline test assistant.',
+              tools,
+              messages: [{ role: 'user', content: 'Look up alpha.' }],
+            }),
+          );
+
+          expect(turn1.stopReason).toBe('tool_use');
+          expect(turn1.text).toBe('Checking code.');
+          expect(turn1.toolCalls).toEqual([
+            { id: 'toolu_real_01', name: 'lookup_code', input: { key: 'alpha' } },
+          ]);
+          expect(turn1.usage.inputTokens).toBe(190);
+          expect(turn1.usage.cacheReadTokens).toBe(120);
+          expect(turn1.usage.cacheWriteTokens).toBe(30);
+          expect(turn1.usage.admission?.upstreamRequests).toBe(1);
+          expect(turn1.usage.admission?.blockedRequests).toBe(0);
+          expect(turn1.usage.admission?.usedSpare).toBe(false);
+
+          // Wait for the prewarmed real Claude spare and verify it holds only the placeholder token while idle.
+          const warmed = await warmedPromise;
+          const sparePid = warmed.type === 'warmed' ? warmed.pid : -1;
+          const idleSnap = pool.inspect();
+          if (!idleSnap) throw new Error('expected prewarmed idle spare');
+          expect(idleSnap.bound).toBe(false);
+          expect(idleSnap.env.ANTHROPIC_AUTH_TOKEN).toBe(SPARE_PLACEHOLDER_TOKEN);
+
+          // Verify the advertised tool reached the fake Messages API with eager_input_streaming enabled.
+          const wireTools =
+            (receivedBodies[0]?.tools as { name: string; eager_input_streaming?: boolean }[]) ?? [];
+          const advertised = wireTools.find((t) => t.name === `${TOOL_PREFIX}lookup_code`);
+          expect(advertised).toBeDefined();
+          expect(advertised?.eager_input_streaming).toBe(true);
+
+          // Turn 2: takes the prewarmed real Claude Code spare, replays turn 1 + tool_result!
+          const turn2 = await collectCompletion(
+            client.stream({
+              model: 'sonnet',
+              effort: 'low',
+              system: 'You are an offline test assistant.',
+              tools,
+              messages: [
+                { role: 'user', content: 'Look up alpha.' },
+                turn1.message,
+                { role: 'tool', toolCallId: 'toolu_real_01', content: '{"code":"ALPHA-99"}' },
+              ],
+            }),
+          );
+
+          expect(turn2.stopReason).toBe('end_turn');
+          expect(turn2.text).toBe('REPLAY_VERIFIED');
+          expect(turn2.usage.admission?.upstreamRequests).toBe(1);
+          expect(turn2.usage.admission?.usedSpare).toBe(true);
+          expect(callMetrics[1]?.usedSpare).toBe(true);
+          expect(callMetrics[1]?.childPid).toBe(sparePid);
+          expect(receivedBodies).toHaveLength(2);
+          const replayedJson = JSON.stringify(receivedBodies[1]?.messages ?? []);
+          expect(replayedJson).toContain('toolu_real_01');
+          expect(replayedJson).toContain('ALPHA-99');
+        } finally {
+          const remainingSparePid = pool.inspect()?.pid ?? null;
+          await client.close();
+          if (remainingSparePid !== null) {
+            expect(isPidAlive(remainingSparePid)).toBe(false);
+            expect(liveTreePids(remainingSparePid).filter((p) => p !== process.pid)).toEqual([]);
+          }
+        }
+      } finally {
+        await new Promise<void>((r) => peer.close(() => r()));
+      }
+    }, 60_000);
+
+    it('prewarms a credential-free subscription spare on real Claude Code, binds login at use, and cleans up on close', async () => {
+      const dir = makeTemp('digger-real-sub-spare-');
+      const realLoginDir = join(dir, 'real-login');
+      mkdirSync(realLoginDir, { recursive: true, mode: 0o700 });
+      const credsFile = join(realLoginDir, '.credentials.json');
+      const fakeAccessToken = 'sk-ant-oat01-real-binary-offline-test';
+      const credsJson = JSON.stringify({
+        claudeAiOauth: {
+          accessToken: fakeAccessToken,
+          refreshToken: 'sk-ant-ort01-real-binary-offline-refresh',
+          expiresAt: Date.now() + 3_600_000,
+          scopes: ['user:inference', 'user:profile'],
+          subscriptionType: 'max',
+        },
+      });
+      writeFileSync(credsFile, credsJson, { mode: 0o600 });
+
+      const seenAuth: (string | undefined)[] = [];
+      const peer = http.createServer((req, res) => {
+        req.resume();
+        req.on('end', () => {
+          const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+          if (req.method !== 'POST' || !url.pathname.endsWith('/v1/messages')) {
+            res.writeHead(404);
+            res.end();
+            return;
+          }
+          const idx = seenAuth.length;
+          seenAuth.push(req.headers.authorization);
+          res.writeHead(200, {
+            'Content-Type': 'text/event-stream',
+            'request-id': `req_realsub_${idx}`,
+          });
+          const events = [
+            {
+              type: 'message_start',
+              message: {
+                id: `msg_sub_${idx}`,
+                type: 'message',
+                role: 'assistant',
+                model: 'claude-sonnet-5-5',
+                content: [],
+                stop_reason: null,
+                stop_sequence: null,
+                usage: { input_tokens: 10, output_tokens: 0 },
+              },
+            },
+            { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+            {
+              type: 'content_block_delta',
+              index: 0,
+              delta: { type: 'text_delta', text: `SUB_REAL_${idx}` },
+            },
+            { type: 'content_block_stop', index: 0 },
+            {
+              type: 'message_delta',
+              delta: { stop_reason: 'end_turn', stop_sequence: null },
+              usage: { output_tokens: 4 },
+            },
+            { type: 'message_stop' },
+          ];
+          for (const ev of events) res.write(`event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`);
+          res.end();
+        });
+      });
+      await new Promise<void>((r) => peer.listen(0, '127.0.0.1', r));
+      const port = (peer.address() as { port: number }).port;
+
+      try {
+        const cmd = isolatedClaudeCommand(dir, pinnedBin as string);
+        const client = new ClaudeModelTransport({
+          mode: 'subscription',
+          claudeConfigDir: realLoginDir,
+          upstreamUrl: `http://127.0.0.1:${port}`,
+          telemetry: false,
+          command: cmd,
+          env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: dir },
+          tmpRoot: dir,
+          timeoutMs: 30_000,
+          extraUsageStore: new ExtraUsageStore(),
+          usageProbe: async () => ({
+            limits: { extra_usage: { is_enabled: false }, limits: [] },
+            reason: null,
           }),
-        );
+        });
+        const pool = client.sparePool as ClaudeSparePool;
 
-        expect(turn1.stopReason).toBe('tool_use');
-        expect(turn1.text).toBe('Checking code.');
-        expect(turn1.toolCalls).toEqual([
-          { id: 'toolu_real_01', name: 'lookup_code', input: { key: 'alpha' } },
-        ]);
-        expect(turn1.usage.inputTokens).toBe(190);
-        expect(turn1.usage.cacheReadTokens).toBe(120);
-        expect(turn1.usage.cacheWriteTokens).toBe(30);
-        expect(turn1.usage.admission?.upstreamRequests).toBe(1);
-        expect(turn1.usage.admission?.blockedRequests).toBe(0);
+        try {
+          const warmed1Promise = pool.waitForEvent((ev) => ev.type === 'warmed', 15_000);
+          const turn1 = await collectCompletion(
+            client.stream({
+              model: 'sonnet',
+              effort: 'low',
+              system: 'Offline subscription spare test.',
+              messages: [{ role: 'user', content: 'First' }],
+            }),
+          );
+          expect(turn1.text).toBe('SUB_REAL_0');
+          expect(turn1.usage.admission?.usedSpare).toBe(false);
 
-        // Verify the advertised tool reached the fake Messages API with eager_input_streaming enabled.
-        const wireTools =
-          (receivedBodies[0]?.tools as { name: string; eager_input_streaming?: boolean }[]) ?? [];
-        const advertised = wireTools.find((t) => t.name === `${TOOL_PREFIX}lookup_code`);
-        expect(advertised).toBeDefined();
-        expect(advertised?.eager_input_streaming).toBe(true);
+          const warmed1 = await warmed1Promise;
+          const sparePid1 = warmed1.type === 'warmed' ? warmed1.pid : -1;
+          const snap = pool.inspect();
+          if (!snap) throw new Error('expected prewarmed idle subscription spare');
+          expect(snap.bound).toBe(false);
+          // Staging config dir holds zero credentials while waiting idle.
+          expect(readdirSync(snap.configDir)).not.toContain('.credentials.json');
+          expect(snap.env.ANTHROPIC_AUTH_TOKEN).toBeUndefined();
+          expect(snap.env.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
 
-        // Turn 2: replay turn 1 + tool_result through real Claude Code -> upstream receives full history!
-        const turn2 = await collectCompletion(
-          client.stream({
-            model: 'sonnet',
-            effort: 'low',
-            system: 'You are an offline test assistant.',
-            tools,
-            messages: [
-              { role: 'user', content: 'Look up alpha.' },
-              turn1.message,
-              { role: 'tool', toolCallId: 'toolu_real_01', content: '{"code":"ALPHA-99"}' },
-            ],
-          }),
-        );
+          const warmed2Promise = pool.waitForEvent((ev) => ev.type === 'warmed', 15_000);
+          const turn2 = await collectCompletion(
+            client.stream({
+              model: 'sonnet',
+              effort: 'low',
+              system: 'Offline subscription spare test.',
+              messages: [
+                { role: 'user', content: 'First' },
+                turn1.message,
+                { role: 'user', content: 'Second' },
+              ],
+            }),
+          );
+          expect(turn2.text).toBe('SUB_REAL_1');
+          expect(turn2.usage.admission?.usedSpare).toBe(true);
+          expect(seenAuth).toEqual([`Bearer ${fakeAccessToken}`, `Bearer ${fakeAccessToken}`]);
+          expect(sparePid1).toBeGreaterThan(0);
 
-        expect(turn2.stopReason).toBe('end_turn');
-        expect(turn2.text).toBe('REPLAY_VERIFIED');
-        expect(turn2.usage.admission?.upstreamRequests).toBe(1);
-        expect(receivedBodies).toHaveLength(2);
-        const replayedJson = JSON.stringify(receivedBodies[1]?.messages ?? []);
-        expect(replayedJson).toContain('toolu_real_01');
-        expect(replayedJson).toContain('ALPHA-99');
+          const warmed2 = await warmed2Promise;
+          const sparePid2 = warmed2.type === 'warmed' ? warmed2.pid : -1;
+          await client.close();
+          expect(isPidAlive(sparePid2)).toBe(false);
+          expect(liveTreePids(sparePid2).filter((p) => p !== process.pid)).toEqual([]);
+          // Owner's real login file is completely untouched after spare staging cleanup.
+          expect(readFileSync(credsFile, 'utf8')).toBe(credsJson);
+        } finally {
+          await client.close();
+        }
       } finally {
         await new Promise<void>((r) => peer.close(() => r()));
       }

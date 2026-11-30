@@ -123,4 +123,18 @@ describe('runner config', () => {
     expect(() => loadRunnerConfig({ WHOMBAT_POD_DIGGER_TURNS: '0' })).toThrow(/WHOMBAT_POD_DIGGER_TURNS/);
     expect(() => loadRunnerConfig({ WHOMBAT_POD_DIGGER_TURNS: '5' })).toThrow(/WHOMBAT_POD_DIGGER_TURNS/);
   });
+
+  it('defaults WHOMBAT_DIGGER_CLAUDE_SPARE to true and allows disabling it', () => {
+    expect(loadRunnerConfig({}).WHOMBAT_DIGGER_CLAUDE_SPARE).toBe(true);
+    expect(loadRunnerConfig({ WHOMBAT_DIGGER_CLAUDE_SPARE: '1' }).WHOMBAT_DIGGER_CLAUDE_SPARE).toBe(true);
+    expect(loadRunnerConfig({ WHOMBAT_DIGGER_CLAUDE_SPARE: 'true' }).WHOMBAT_DIGGER_CLAUDE_SPARE).toBe(true);
+    expect(loadRunnerConfig({ WHOMBAT_DIGGER_CLAUDE_SPARE: '0' }).WHOMBAT_DIGGER_CLAUDE_SPARE).toBe(false);
+    expect(loadRunnerConfig({ WHOMBAT_DIGGER_CLAUDE_SPARE: 'false' }).WHOMBAT_DIGGER_CLAUDE_SPARE).toBe(
+      false,
+    );
+    expect(loadRunnerConfig({ WHOMBAT_DIGGER_CLAUDE_SPARE: 'off' }).WHOMBAT_DIGGER_CLAUDE_SPARE).toBe(false);
+    expect(() => loadRunnerConfig({ WHOMBAT_DIGGER_CLAUDE_SPARE: 'maybe' })).toThrow(
+      /WHOMBAT_DIGGER_CLAUDE_SPARE/,
+    );
+  });
 });

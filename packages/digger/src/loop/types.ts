@@ -64,7 +64,7 @@ export type LoopTurnUsage = DiggerTurnUsage;
 /** Turn-level events emitted by the loop, structurally compatible with `@whombat/agent-runtime`'s `TurnEvent`. */
 export type LoopTurnEvent =
   | { type: 'session'; sessionId: string }
-  | { type: 'timing'; phase: string; atMs: number }
+  | { type: 'timing'; phase: string; atMs: number; usedSpare?: boolean }
   | { type: 'thinking' }
   | { type: 'text_delta'; text: string }
   | {

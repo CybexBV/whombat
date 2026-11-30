@@ -285,6 +285,9 @@ export function chooseRouteTransport(data: TurnRouteData): ChosenRoute {
         excludeTools: claude.excludeTools,
         tmpRoot: claude.tmpRoot,
         workdir: claude.workdir,
+        spare: claude.spare,
+        sparePool: claude.sparePool,
+        spareIdleMs: claude.spareIdleMs,
         onMetrics: claude.onMetrics,
       });
       return { ...descriptor, transport };
