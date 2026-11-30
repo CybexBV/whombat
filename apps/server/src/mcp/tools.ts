@@ -28,7 +28,7 @@ import { whatsProtectedTool } from '../backup-trust/tool';
 import { backupBringBackTool } from '../backups/look/tool';
 import { BROWSER_TOOL_HANDLERS } from '../browser/preview-tool';
 import { whatChangedTool } from '../changes/agent';
-import { channelsHiddenFromTurn } from '../channels/access';
+import { channelsHiddenInTurn } from '../channels/access';
 import { setChatTitle } from '../chats/commands';
 import { editCanvas } from '../collab/commands';
 import {
@@ -254,12 +254,13 @@ function keepCappedHere(ctx: ToolContext, conversationId: string): void {
 /**
  * The channels the person who asked for the turn doesn't see (none in the owner's own turns): a turn a member asked for
  * reads and finds nothing there, so asking the assistant never opens a channel they were kept out of. The turn's own
- * conversation stays readable: it answers there. A capped turn that can't name who asked keeps to its own channel.
+ * conversation stays readable: it answers there. A capped turn that can't name who asked keeps to its own channel. Those
+ * hidden when the turn was claimed stay hidden from it even when opened to them since (`channelsHiddenInTurn`).
  */
 export function hiddenFromAsker(ctx: ToolContext): Promise<string[]> {
   let hidden = hiddenPerCall.get(ctx);
   if (!hidden) {
-    hidden = channelsHiddenFromTurn(ctx.services.db, { ...ctx.dispatch, burrowId: ctx.burrowId });
+    hidden = channelsHiddenInTurn(ctx.services.db, { ...ctx.dispatch, burrowId: ctx.burrowId });
     hiddenPerCall.set(ctx, hidden);
   }
   return hidden;

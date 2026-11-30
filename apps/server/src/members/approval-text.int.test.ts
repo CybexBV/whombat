@@ -4,6 +4,7 @@
  * reads, its live frames, their notification, the channel's thread rows), nor in what the assistant reads in a turn the
  * member asked for. Needs Postgres and the fake hosts service: the card is made as a real Servers call makes it.
  */
+import { turnPrompt } from '@whombat/agent-runtime';
 import { MCP_TOOLS, newId, topics } from '@whombat/core';
 import { and, desc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -167,5 +168,69 @@ describe('a Servers command card a member’s turn asks for', () => {
       state: 'pending',
       action: { type: 'connection_call', params: { tool: 'server_command' } },
     });
+  });
+
+  it('after the owner’s yes, the turn that carries on for the member reads the call as the member’s card', async () => {
+    const asked = await m.t.commit(member, sendMessage, {
+      conversationId: channelId,
+      text: '@Dusty and the ledger on shale?',
+    });
+    if (asked.status !== 'ok') throw new Error('not posted');
+    const [turn] = await m.t.services.db
+      .select()
+      .from(dispatches)
+      .where(eq(dispatches.messageId, asked.result.id as string));
+    if (!turn) throw new Error('no turn');
+    const called = await runInDispatchScope(dispatchScopeOf(turn), async () =>
+      CONNECTION_TOOL_HANDLERS.connection_call(
+        await ctxOf(turn),
+        MCP_TOOLS.connection_call.input.parse({
+          connection: 'servers',
+          tool: 'server_command',
+          arguments: { server: 'shale', command: COMMAND, reason: 'Read the file' },
+        }),
+      ),
+    );
+    expect(called.status).toBe('pending_approval');
+    // The asking turn ended; the owner's yes runs the call and wakes the assistant for Noor again.
+    await m.t.services.db
+      .update(dispatches)
+      .set({ state: 'done', finishedAt: new Date() })
+      .where(eq(dispatches.id, turn.id));
+    await m.t.services.background.settle();
+    const [approval] = await m.t.services.db
+      .select()
+      .from(approvals)
+      .where(eq(approvals.createdByDispatchId, turn.id));
+    if (!approval) throw new Error('no card');
+    const approved = await m.t.commit(IDS.mara, decideApproval, {
+      number: approval.number,
+      decision: 'approve',
+    });
+    expect(approved.status).toBe('ok');
+    const woken = async () =>
+      (
+        await m.t.services.db
+          .select()
+          .from(dispatches)
+          .where(and(eq(dispatches.approvalId, approval.id), eq(dispatches.trigger, 'approval_granted')))
+      )[0];
+    await expect.poll(async () => (await woken())?.id ?? null, { timeout: 10_000 }).not.toBeNull();
+    const wake = await woken();
+    if (!wake) throw new Error('not woken');
+    expect(wake).toMatchObject({ askedById: member, capped: true });
+
+    const context = await buildDispatchContext(m.t.services, wake);
+    expect(context.grantedApproval).toMatchObject({
+      id: approval.id,
+      state: 'approved',
+      action: { type: 'connection_call', params: { tool: 'server_command' } },
+    });
+    // What the call returned stays: Noor asked for it and the owner said yes. Nothing else names the command.
+    expect(context.grantedResult).toMatchObject({ outcome: 'done' });
+    expect(JSON.stringify({ ...context, grantedResult: null })).not.toContain(SECRET);
+    const prompt = turnPrompt(context);
+    expect(prompt).toContain('[[/call result]]');
+    expect(prompt.replace(/\[\[call result[\s\S]*?\[\[\/call result\]\]/g, '')).not.toContain(SECRET);
   });
 });

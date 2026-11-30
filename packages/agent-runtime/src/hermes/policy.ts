@@ -22,8 +22,9 @@
  *   writes, no helpers, no Vault MCP servers, no browser (`browser_*`: it holds the owner's sign-ins), and no
  *   post-answer review (`review: false`, also when a missing answer is recovered); its keys already ask
  *   (`DispatchContext.agent.keys`) and its commands are the runner's to refuse or ask about.
- * - A turn asked by someone who doesn't see every channel (`AskedByContext.channelsHidden`) doesn't search past sessions
- *   (`session_search`): the owner's profile keeps every thread's, those channels' too.
+ * - A turn a member asked for (`askedByMember`: an admin and a member who sees every channel too) doesn't search past
+ *   sessions (`session_search`): the owner's profile keeps every thread's, with the approval cards the owner's turns
+ *   read in full and the channels the member may not see.
  *
  * Pure; the file is JSON (`hermesPolicyJson`).
  */
@@ -204,6 +205,13 @@ export const CAPPED_BROWSER_REFUSED =
 export const HIDDEN_CHANNELS_SESSIONS_REFUSED =
   'The person who asked doesn’t see every channel here, so your past conversations aren’t searched now. Answer from this conversation and Whombat’s tools.';
 
+/**
+ * What the agent reads when a turn a member asked for, who sees every channel, searches past sessions: they hold the
+ * owner's conversations, with what only the owner reads.
+ */
+export const MEMBER_SESSIONS_REFUSED =
+  'Someone other than the owner asked for this, so your past conversations aren’t searched now. Answer from this conversation and Whombat’s tools.';
+
 /** Hermes's tools that change the profile's memory or skills. */
 const MEMORY_WRITE_TOOLS = ['memory', 'skill_manage'];
 
@@ -232,9 +240,17 @@ export function cappedTurn(ctx: Pick<DispatchContext, 'askedBy'>): boolean {
   return ctx.askedBy?.capped === true;
 }
 
-/** Whether who asked for the turn doesn't see every channel: its search of past sessions is off. */
+/** Whether who asked for the turn doesn't see every channel (the prompt says so). */
 export function askerMissesChannels(ctx: Pick<DispatchContext, 'askedBy'>): boolean {
   return ctx.askedBy?.channelsHidden === true;
+}
+
+/**
+ * Whether a member asked for the turn, an admin too, or it is capped and can't tell who asked: the server sends `access`
+ * for them and null only for the owner. Such a turn reads as the member would, so its search of past sessions is off.
+ */
+export function askedByMember(ctx: Pick<DispatchContext, 'askedBy'>): boolean {
+  return askerMissesChannels(ctx) || (ctx.askedBy != null && ctx.askedBy.access !== null);
 }
 
 /** What the agent reads when a key is off for a tool. */
@@ -377,10 +393,16 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
         },
       ]
     : [];
-  // Past sessions hold every thread the owner's assistant talked in, channels this asker doesn't see among them; the
-  // tools that read conversations leave those out server side, the engine's own search can't tell them apart.
-  const askerRules: HermesPolicyRule[] = askerMissesChannels(ctx)
-    ? [{ tools: ['session_search'], action: 'block', message: HIDDEN_CHANNELS_SESSIONS_REFUSED }]
+  // Past sessions hold every thread the owner's assistant talked in, with approval cards read in full and channels this
+  // asker may not see; the tools that read conversations leave those out server side, the engine's own search can't.
+  const askerRules: HermesPolicyRule[] = askedByMember(ctx)
+    ? [
+        {
+          tools: ['session_search'],
+          action: 'block',
+          message: askerMissesChannels(ctx) ? HIDDEN_CHANNELS_SESSIONS_REFUSED : MEMBER_SESSIONS_REFUSED,
+        },
+      ]
     : [];
   // Turns started from outside input stay out of personal memory, sessions, skills, Vault servers and the owner's browser.
   const outsideRules: HermesPolicyRule[] = outside

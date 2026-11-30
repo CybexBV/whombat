@@ -202,6 +202,26 @@ export async function channelsHiddenFromTurn(
 }
 
 /**
+ * The channels a turn going on leaves out: those hidden from who asked now, and those its claim recorded as hidden
+ * (`hiddenChannels`). A channel opened to them during the turn stays shut for it, so the turn never reads more than its
+ * record says, and the record is what decides whether a later turn of theirs may carry on its session. A turn that
+ * recorded nothing goes by what is hidden now.
+ */
+export async function channelsHiddenInTurn(
+  db: Db | Tx,
+  turn: {
+    burrowId: string;
+    conversationId: string;
+    askedById: string | null;
+    capped: boolean;
+    hiddenChannels: readonly string[] | null;
+  },
+): Promise<string[]> {
+  const now = await channelsHiddenFromTurn(db, turn);
+  return turn.hiddenChannels?.length ? [...new Set([...turn.hiddenChannels, ...now])] : now;
+}
+
+/**
  * The channels hidden from a turn (`channelsHiddenFromTurn`), and whether the person who asked no longer sees the
  * channel the turn answers in: taken out of it, it was archived, or they left the Whombat since they asked.
  */
