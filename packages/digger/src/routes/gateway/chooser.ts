@@ -6,7 +6,13 @@
  * falls back from the gateway to another provider. At parity, gateway fallback decisions made by
  * the server (`apps/server/src/gateway/claim.ts`) are allowed and followed faithfully.
  */
-import type { GatewayKind, GatewayProvider, GatewayRefusalCode } from '@whombat/core';
+import type {
+  DiggerRoute,
+  DiggerRouteStage,
+  GatewayKind,
+  GatewayProvider,
+  GatewayRefusalCode,
+} from '@whombat/core';
 import {
   type ClaudeGatewayOptions,
   ClaudeModelTransport,
@@ -27,7 +33,7 @@ import {
 import { trimTrailingSlashes } from '../shared/transforms.js';
 import { ChatGptGatewayModelTransport } from './transport.js';
 
-export type DiggerRouteStage = 'pilot' | 'parity';
+export type { DiggerRouteStage };
 
 export type TurnRouteProvider = 'claude' | 'codex' | 'local';
 
@@ -394,5 +400,100 @@ export function chooseRouteTransport(data: TurnRouteData): ChosenRoute {
       });
       return { ...descriptor, transport };
     }
+  }
+}
+
+export interface DiggerRouteAdapterOptions {
+  /** Extra Claude Code transport options (command path, workdir, slot pool, etc.). */
+  claude?: TurnRouteData['claude'];
+  /** Optional `fetch` override forwarded to HTTP transports (tests). */
+  fetch?: typeof globalThis.fetch;
+  /** Optional clock override forwarded to HTTP transports (tests). */
+  now?: () => number;
+}
+
+/**
+ * Converts a wire-protocol `DiggerRoute` from `turn.start.route` into `TurnRouteData` for `chooseRouteTransport`.
+ * Defaults an omitted `stage` to `'pilot'` so older pilot-only callers stay inside the pilot boundary.
+ */
+export function turnRouteDataFromDiggerRoute(
+  route: DiggerRoute,
+  options: DiggerRouteAdapterOptions = {},
+): TurnRouteData {
+  const stage: DiggerRouteStage = route.stage ?? 'pilot';
+  const shared = {
+    stage,
+    ...(options.fetch ? { fetch: options.fetch } : {}),
+    ...(options.now ? { now: options.now } : {}),
+  };
+
+  switch (route.kind) {
+    case 'gateway': {
+      const provider: GatewayProvider = route.provider ?? 'claude';
+      return {
+        ...shared,
+        provider,
+        gateway: {
+          provider,
+          baseUrl: route.baseUrl,
+          token: route.credentialRef,
+          name: route.name,
+          ...(route.gatewayKind ? { kind: route.gatewayKind } : {}),
+        },
+        ...(provider === 'claude'
+          ? { claude: { ...(options.claude ?? {}), claudeConfigDir: route.home } }
+          : {}),
+      };
+    }
+
+    case 'own_plan': {
+      const provider = route.provider ?? 'claude';
+      return {
+        ...shared,
+        provider,
+        authMode: route.authMode ?? 'subscription_cli',
+        ...(route.gatewayFallback ? { gatewayFallback: route.gatewayFallback } : {}),
+        ...(provider === 'claude'
+          ? { claude: { ...(options.claude ?? {}), claudeConfigDir: route.credentialHome } }
+          : {}),
+      };
+    }
+
+    case 'chatgpt':
+      return {
+        ...shared,
+        provider: 'codex',
+        authMode: route.authMode ?? 'chatgpt',
+        ...(route.gatewayFallback ? { gatewayFallback: route.gatewayFallback } : {}),
+        chatgpt: { profileDir: route.profileDir },
+      };
+
+    case 'api_key':
+      return {
+        ...shared,
+        provider: route.provider,
+        authMode: 'api_key',
+        apiKey: {
+          apiKeyFile: route.apiKeyFile,
+          ...(route.baseUrl ? { baseUrl: route.baseUrl } : {}),
+        },
+      };
+
+    case 'local':
+      return {
+        ...shared,
+        provider: 'local',
+        localModel: {
+          baseUrl: route.baseUrl,
+          ...(route.apiKeyFile ? { apiKeyFile: route.apiKeyFile } : {}),
+        },
+      };
+
+    case 'none':
+      return {
+        ...shared,
+        provider: route.provider ?? 'claude',
+        ...(options.claude ? { claude: options.claude } : {}),
+      };
   }
 }

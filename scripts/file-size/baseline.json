@@ -40,7 +40,7 @@
   "hosts/internal/agent/diskusage/spundown.go": 1809,
   "packages/client/src/hosts/dashboard.ts": 2193,
   "packages/control-contracts/src/local/desk.ts": 1513,
-  "packages/core/src/automations/recipes.ts": 1755,
+  "packages/core/src/automations/recipes.ts": 1735,
   "packages/core/src/contracts/runner.ts": 2153,
   "packages/core/src/domain/automation.ts": 1634,
   "packages/core/src/domain/connections-catalog.ts": 2025,

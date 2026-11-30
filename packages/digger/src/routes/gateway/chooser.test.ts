@@ -4,7 +4,12 @@ import { AnthropicApiModelTransport } from '../anthropic/transport.js';
 import { ChatCompletionsModelTransport } from '../chat-completions/transport.js';
 import { ChatGptCodexModelTransport } from '../chatgpt/transport.js';
 import { OpenAiResponsesModelTransport } from '../openai/transport.js';
-import { chooseRouteTransport, describeTurnRoute, RouteSelectionError } from './chooser.js';
+import {
+  chooseRouteTransport,
+  describeTurnRoute,
+  RouteSelectionError,
+  turnRouteDataFromDiggerRoute,
+} from './chooser.js';
 import { ChatGptGatewayModelTransport } from './transport.js';
 
 describe('Digger route chooser (pilot vs parity)', () => {
@@ -200,5 +205,116 @@ describe('Digger route chooser (pilot vs parity)', () => {
       expect(err).toBeInstanceOf(RouteSelectionError);
       expect((err as RouteSelectionError).code).toBe('gateway_provider_mismatch');
     }
+  });
+
+  it('maps wire-protocol DiggerRoute into TurnRouteData and enforces stage (pilot default vs parity)', () => {
+    // Omitted stage defaults to pilot: Claude gateway works, parity-only routes are rejected.
+    expect(
+      describeTurnRoute(
+        turnRouteDataFromDiggerRoute({
+          kind: 'gateway',
+          name: 'Fusebox',
+          baseUrl: 'http://127.0.0.1:47104/ai-gateway/claude',
+          home: '/tmp/gw',
+          credentialRef: 'ref-1',
+        }),
+      ),
+    ).toMatchObject({ kind: 'claude-gateway', provider: 'claude', viaGateway: true });
+
+    expect(() =>
+      describeTurnRoute(
+        turnRouteDataFromDiggerRoute({
+          kind: 'chatgpt',
+          profileDir: '/tmp/profile',
+          authMode: 'chatgpt',
+        }),
+      ),
+    ).toThrowError(RouteSelectionError);
+
+    expect(() =>
+      describeTurnRoute(
+        turnRouteDataFromDiggerRoute({
+          kind: 'api_key',
+          provider: 'claude',
+          apiKeyFile: '/tmp/key',
+        }),
+      ),
+    ).toThrowError(RouteSelectionError);
+
+    expect(() =>
+      describeTurnRoute(
+        turnRouteDataFromDiggerRoute({
+          kind: 'local',
+          baseUrl: 'http://10.100.0.20:11434/v1',
+          model: 'llama3',
+        }),
+      ),
+    ).toThrowError(RouteSelectionError);
+
+    // With stage: 'parity', every route variant and cross-provider gateway fallback is allowed.
+    expect(
+      describeTurnRoute(
+        turnRouteDataFromDiggerRoute({
+          kind: 'gateway',
+          stage: 'parity',
+          provider: 'codex',
+          name: 'Fusebox',
+          gatewayKind: 'fusebox',
+          baseUrl: 'http://127.0.0.1:47104/ai-gateway/codex/v1',
+          home: '/tmp/gw-codex',
+          credentialRef: 'ref-2',
+        }),
+      ),
+    ).toMatchObject({ kind: 'chatgpt-gateway', provider: 'codex', viaGateway: true });
+
+    expect(
+      describeTurnRoute(
+        turnRouteDataFromDiggerRoute({
+          kind: 'chatgpt',
+          stage: 'parity',
+          profileDir: '/tmp/profile',
+          authMode: 'chatgpt',
+          gatewayFallback: { from: 'claude', code: 'gateway.unreachable', name: 'Fusebox' },
+        }),
+      ),
+    ).toMatchObject({
+      kind: 'chatgpt-subscription',
+      provider: 'codex',
+      viaGateway: false,
+      fallbackFrom: 'claude',
+    });
+
+    expect(
+      describeTurnRoute(
+        turnRouteDataFromDiggerRoute({
+          kind: 'api_key',
+          stage: 'parity',
+          provider: 'claude',
+          apiKeyFile: '/tmp/key',
+        }),
+      ),
+    ).toMatchObject({ kind: 'anthropic-api', provider: 'claude', viaGateway: false });
+
+    expect(
+      describeTurnRoute(
+        turnRouteDataFromDiggerRoute({
+          kind: 'api_key',
+          stage: 'parity',
+          provider: 'codex',
+          apiKeyFile: '/tmp/key',
+        }),
+      ),
+    ).toMatchObject({ kind: 'openai-responses', provider: 'codex', viaGateway: false });
+
+    expect(
+      describeTurnRoute(
+        turnRouteDataFromDiggerRoute({
+          kind: 'local',
+          stage: 'parity',
+          baseUrl: 'http://10.100.0.20:11434/v1',
+          model: 'llama3',
+        }),
+      ),
+    ).toMatchObject({ kind: 'chat-completions', provider: 'local', viaGateway: false });
   });
 });

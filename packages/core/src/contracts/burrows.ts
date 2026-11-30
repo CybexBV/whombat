@@ -96,6 +96,10 @@ export type SetAgentsReachLanBody = z.input<typeof SetAgentsReachLanBody>;
 export const SetDiggerNewChatsBody = z.object({ diggerNewChats: z.boolean() });
 export type SetDiggerNewChatsBody = z.input<typeof SetDiggerNewChatsBody>;
 
+/** Developer switch: every turn Digger can run starts on Digger (docs/digger/plan.md). */
+export const SetDiggerAllTurnsBody = z.object({ diggerAllTurns: z.boolean() });
+export type SetDiggerAllTurnsBody = z.input<typeof SetDiggerAllTurnsBody>;
+
 /**
  * “Send Claude Code through Fusebox” and “Send ChatGPT through Fusebox” (0.76, CT-332; Whombat ai-gateway.md AIG-05):
  * the switches to change, at least one; the other keeps its state.
@@ -195,6 +199,16 @@ export const burrowEndpoints = {
       'Turn “new private chats start on Digger” on or off (key burrow.manage): new private chats of the owner start on Digger while on; turning it off stops new Digger claims while existing Digger chats stay readable and deletable. Signs `burrow.digger_new_chats_changed` (System).',
     params: B,
     body: SetDiggerNewChatsBody,
+    response: z.object({ burrow: Burrow, eventId: EventId.nullable() }),
+  }),
+  setDiggerAllTurns: endpoint({
+    id: 'burrows.setDiggerAllTurns',
+    method: 'PUT',
+    path: '/burrows/:burrow/digger-all-turns',
+    summary:
+      'Turn “every turn Digger can run starts on Digger” on or off (key burrow.manage): new threads in every room, runs, automations, schedules, Feedback assessments, Looks ahead, update notes, search answers and every provider and route run on Digger while on (existing Hermes threads stay on Hermes); turning it off falls back to Hermes. Signs `burrow.digger_all_turns_changed` (System).',
+    params: B,
+    body: SetDiggerAllTurnsBody,
     response: z.object({ burrow: Burrow, eventId: EventId.nullable() }),
   }),
   setAiGateway: endpoint({

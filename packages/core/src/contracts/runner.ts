@@ -60,12 +60,11 @@ import {
   TurnFailureCode,
   TurnFailureReport,
 } from '../domain/dispatch.js';
-import { AgentEngine } from '../domain/engine.js';
+import { AgentEngine, DiggerRouteStage } from '../domain/engine.js';
 import { FeedbackAssessment, FeedbackContext } from '../domain/feedback.js';
 import { FeedbackReference, FeedbackReportType } from '../domain/feedback-card.js';
-import { AiGatewaySwitches, GatewayKind, GatewayName, GatewayProvider } from '../domain/gateway.js';
+import { AiGatewaySwitches } from '../domain/gateway.js';
 import { ConversationLink } from '../domain/links.js';
-import { LOCAL_MODEL_KEY_MAX, LOCAL_MODEL_URL_MAX } from '../domain/local-model.js';
 import {
   LOOK_FIX_LABEL_MAX,
   LOOK_FIX_STEP_MAX,
@@ -78,7 +77,7 @@ import {
 import { AheadDispatchContext } from '../domain/looks-ahead.js';
 import { AGENT_NOTES_MAX } from '../domain/memory.js';
 import { Message } from '../domain/message.js';
-import { ModelFallbackReport, ModelId, TurnRanReport } from '../domain/models.js';
+import { ModelFallbackReport, TurnRanReport } from '../domain/models.js';
 import { RunnerStatus } from '../domain/providers.js';
 import { Run } from '../domain/run.js';
 import { SCHEDULE_PROMPT_MAX, ScheduleWhen } from '../domain/schedules.js';
@@ -109,7 +108,6 @@ import {
   UsageProvider,
   UsageWindow,
 } from '../domain/usage.js';
-import { WEB_SEARCH_KEY_MAX, WebSearchProvider } from '../domain/web-search.js';
 import { LanguageCode, LocaleTag } from '../i18n/schema.js';
 import {
   AccountId,
@@ -117,7 +115,6 @@ import {
   AnswerId,
   ApprovalId,
   ChangeId,
-  ConnectionId,
   CouncilId,
   CouncilMemberId,
   DelegationId,
@@ -147,7 +144,20 @@ import {
   PAGE_PREVIEW_MAX_WIDTH,
   PAGE_PREVIEW_MIN_WIDTH,
 } from './mcp-preview.js';
+import {
+  GatewayDispatchContext,
+  GatewayFallbackContext,
+  LocalModelDispatchContext,
+  WebSearchDispatchContext,
+} from './runner-gateway.js';
 import { VaultDispatchContext } from './vault.js';
+
+export {
+  GatewayDispatchContext,
+  GatewayFallbackContext,
+  LocalModelDispatchContext,
+  WebSearchDispatchContext,
+};
 
 const KeyLabel = z.object({ id: KeyId, label: z.string() });
 
@@ -412,55 +422,6 @@ export const GhDispatchContext = z.object({
   defaultRepo: z.string().min(3).max(200).nullable(),
 });
 export type GhDispatchContext = z.infer<typeof GhDispatchContext>;
-
-/**
- * `DispatchContext.gateway` (0.76, CT-332; Whombat ai-gateway.md AIG-07, AIG-08, AIG-10, AIG-20): this turn's Claude
- * Code or Codex traffic goes through the burrow's AI gateway — the connection, its name and kind. Set at claim while
- * the burrow's switch for the agent's provider is on, and kept for the turn (a switch change applies to turns that
- * start after it). The runner then uses no sign-in for the provider (`credential` doesn't apply): it gives the CLI a home
- * of its own per connection and provider and points it at the relay (`aiGatewayRelayPath`; through the sandbox's
- * loopback bridge on a managed appliance) with the turn's agent token as its key, drops the provider's hosts from the
- * turn's egress, and skips sign-in bookkeeping, usage probes and rate-limit readings. Null: the turn runs on the
- * agent's own sign-in.
- */
-export const GatewayDispatchContext = z.object({
-  v: z.literal(1),
-  provider: GatewayProvider,
-  connectionId: ConnectionId,
-  name: GatewayName,
-  kind: GatewayKind,
-});
-export type GatewayDispatchContext = z.infer<typeof GatewayDispatchContext>;
-
-/**
- * `DispatchContext.localModel` (0.124, CT-1172; Whombat hermes-engine.md HE-32): the turn runs on the burrow's model on
- * its network, on Hermes's own loop — its base URL, the model this turn asks for (the thread's or the agent's, else the
- * burrow's own) and its API key (null: none). Set exactly when the turn's provider is `local`. The runner puts the key
- * only into Hermes's environment for the turn, never into its configuration file, the prompt or a log, and lets the
- * turn's egress reach the base URL's host. Null or absent: the turn isn't on `local`.
- */
-export const LocalModelDispatchContext = z.object({
-  v: z.literal(1),
-  baseUrl: z.string().min(1).max(LOCAL_MODEL_URL_MAX),
-  model: ModelId,
-  /** The burrow's configured Custom AI model default, kept apart from per-turn overrides for fallback retries. */
-  defaultModel: ModelId.optional(),
-  apiKey: z.string().min(1).max(LOCAL_MODEL_KEY_MAX).nullable(),
-});
-export type LocalModelDispatchContext = z.infer<typeof LocalModelDispatchContext>;
-
-/**
- * `DispatchContext.webSearch` (Whombat web-search.md): the person's Brave Search key, in their own turns only (never an
- * outsiders' turn or an assessment). The runner hands it to the turn's Hermes in a file of the profile, never in its
- * configuration file, the environment, the prompt or a log; Hermes's `web_search` runs on it under “Browse the web”.
- * Null or absent: no web search.
- */
-export const WebSearchDispatchContext = z.object({
-  v: z.literal(1),
-  provider: WebSearchProvider,
-  apiKey: z.string().min(1).max(WEB_SEARCH_KEY_MAX),
-});
-export type WebSearchDispatchContext = z.infer<typeof WebSearchDispatchContext>;
 
 /**
  * `DispatchContext.schedule` (trigger `schedule`, Whombat resourceful-agents.md RA-30, 0.44.0): the schedule this turn
@@ -1132,6 +1093,13 @@ export const DispatchContext = z.object({
    * sign-in.
    */
   gateway: GatewayDispatchContext.nullable(),
+  /** Present when the server fell back from the AI gateway onto the person's own subscription at claim time. */
+  gatewayFallback: GatewayFallbackContext.nullable().optional(),
+  /**
+   * Digger route stage decided by the server at claim time: `pilot` (Claude own plan/gateway only) or `parity` (every
+   * provider, route and cross-provider gateway fallback). Present on Digger turns; absent on Hermes turns.
+   */
+  diggerStage: DiggerRouteStage.optional(),
   /** This turn runs on the burrow's model on its network (0.124, CT-1172). Null: it doesn't. */
   localModel: LocalModelDispatchContext.nullable(),
   /** The person's web search (Whombat web-search.md). Null or absent: none. */

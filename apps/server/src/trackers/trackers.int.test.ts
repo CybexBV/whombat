@@ -648,6 +648,7 @@ describe('a recipe writes the assessment back (TA-09…TA-13, TA-17)', () => {
         importance: 'medium',
         summary: 'A compact list with the newest diagnostics first would be easier to read.',
         fixPlan: 'Sort the diagnostics by date, newest first.',
+        title: 'Show the newest diagnostics first',
       }),
       'A good idea: the newest first would make the page much easier to read.',
     );
@@ -661,10 +662,12 @@ describe('a recipe writes the assessment back (TA-09…TA-13, TA-17)', () => {
       .from(approvals)
       .where(eq(approvals.id, step(after, 'approve').approvalId as string));
     expect(card).toMatchObject({
-      title: `Suggested change for Acme dev #${report.number}: Diagnostics are hard to read`,
+      // Named by the change, not the customer's words (in their language, cut short).
+      title: `Suggested change for Acme dev #${report.number}: Show the newest diagnostics first`,
       question: 'Make this change?',
     });
-    expect(card?.whatHappens[0]).toBe(
+    expect(card?.whatHappens[0]).toBe('The change: Sort the diagnostics by date, newest first.');
+    expect(card?.whatHappens[1]).toContain(
       'A compact list with the newest diagnostics first would be easier to read.',
     );
     expect(card?.whatHappens.join(' ')).toContain('Nothing is merged and nothing is sent to the customer');

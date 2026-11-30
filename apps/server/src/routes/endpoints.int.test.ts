@@ -77,9 +77,13 @@ describe('every endpoint', () => {
       burrow: { agentsReachLan: true },
       eventId: null,
     });
-    // Digger pilot switch: off by default, so setting false signs nothing.
+    // Digger switches: off by default, so setting false signs nothing.
     expect(await call(api.burrows.setDiggerNewChats, b, { diggerNewChats: false })).toMatchObject({
       burrow: { diggerNewChats: false },
+      eventId: null,
+    });
+    expect(await call(api.burrows.setDiggerAllTurns, b, { diggerAllTurns: false })).toMatchObject({
+      burrow: { diggerAllTurns: false },
       eventId: null,
     });
     await call(api.onboarding.get, b);

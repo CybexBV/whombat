@@ -201,7 +201,8 @@ describe('what the agent suggests (AP-1050…AP-1056)', () => {
     expect(
       screen.getByText(`Yes: ${ASSISTANT_NAME} suggests fixing this bug of medium importance.`),
     ).toBeTruthy();
-    expect(screen.getByText('Fix Acme Desk dev #17: Diagnostics are hard to read')).toBeTruthy();
+    // The card is named by the change, not the customer's words.
+    expect(screen.getByText('Fix Acme Desk dev #17: Show Diagnostics newest first')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Review request #33' })).toBeTruthy();
   });
 });

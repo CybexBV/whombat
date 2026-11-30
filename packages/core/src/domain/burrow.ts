@@ -55,6 +55,13 @@ export const Burrow = z.object({
    * absent or false = off. Switched with `burrows.setDiggerNewChats`.
    */
   diggerNewChats: z.boolean().optional(),
+  /**
+   * Developer switch for Digger parity (docs/digger/plan.md): when true, every turn Digger can run starts on Digger
+   * (including new private chats, channels with members, runs, automations, schedules, Feedback assessments, Looks
+   * ahead, update notes, search answers, and every provider and route); absent or false = off. Switched with
+   * `burrows.setDiggerAllTurns`.
+   */
+  diggerAllTurns: z.boolean().optional(),
   createdAt: Timestamp,
 });
 export type Burrow = z.infer<typeof Burrow>;
@@ -67,4 +74,9 @@ export function agentsReachLanOn(burrow: { agentsReachLan?: boolean }): boolean 
 /** Whether new private chats of the owner start on Digger (default: off). */
 export function diggerNewChatsOn(burrow: { diggerNewChats?: boolean | null } | null | undefined): boolean {
   return burrow?.diggerNewChats === true;
+}
+
+/** Whether every turn Digger can run starts on Digger (default: off). */
+export function diggerAllTurnsOn(burrow: { diggerAllTurns?: boolean | null } | null | undefined): boolean {
+  return burrow?.diggerAllTurns === true;
 }

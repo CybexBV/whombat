@@ -3,6 +3,7 @@ import {
   AgentProvider,
   agentsReachLanOn,
   BurrowName,
+  diggerAllTurnsOn,
   diggerNewChatsOn,
   GATEWAY_PROVIDERS,
   gatewayKeysText,
@@ -18,6 +19,7 @@ import {
   RepoId,
   SetAgentsReachLanBody,
   SetAiGatewayBody,
+  SetDiggerAllTurnsBody,
   SetDiggerNewChatsBody,
   SetLocalModelBody,
   slugify,
@@ -377,6 +379,41 @@ export const setDiggerNewChats = defineCommand({
         : 'Stopped starting new private chats on Digger',
       where: burrowWhere(ctx.services, ctx.burrow.slug),
       payload: { diggerNewChats: input.diggerNewChats },
+    });
+    if (row) {
+      ctx.burrow = row;
+      await publishBurrow(ctx, row, event.id);
+    }
+    return { burrowId: ctx.burrow.id, eventId: event.id };
+  },
+});
+
+/**
+ * Developer switch for Digger parity: when on, every turn Digger can run starts on Digger (new threads in every room,
+ * runs, automations, schedules, Feedback assessments, Looks ahead, update notes, search answers, and all providers and
+ * routes; existing Hermes threads stay on Hermes). Turning it off falls back to Hermes. Nothing changes or is signed
+ * when the value already matches.
+ */
+export const setDiggerAllTurns = defineCommand({
+  name: 'set_digger_all_turns',
+  schema: SetDiggerAllTurnsBody,
+  requiredKey: () => manage('change whether every turn Digger can run starts on Digger'),
+  async apply(tx, ctx, input) {
+    if (input.diggerAllTurns === diggerAllTurnsOn(ctx.burrow))
+      return { burrowId: ctx.burrow.id, eventId: null as string | null };
+    const [row] = await tx
+      .update(burrows)
+      .set({ diggerAllTurns: input.diggerAllTurns })
+      .where(eq(burrows.id, ctx.burrow.id))
+      .returning();
+    const event = await ctx.emit({
+      type: 'burrow.digger_all_turns_changed',
+      kind: 'System',
+      text: input.diggerAllTurns
+        ? 'Started running every supported turn on Digger'
+        : 'Stopped running every supported turn on Digger',
+      where: burrowWhere(ctx.services, ctx.burrow.slug),
+      payload: { diggerAllTurns: input.diggerAllTurns },
     });
     if (row) {
       ctx.burrow = row;

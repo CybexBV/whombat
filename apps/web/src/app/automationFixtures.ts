@@ -55,8 +55,10 @@ import {
   type AutomationRunStatus,
   type AutomationRunStep,
   type AutomationRunSummary,
+  assessmentChange,
   assessmentLine,
   assessmentOffer,
+  assessmentPrTitle,
   assessmentQuestion,
   automationGlance,
   automationPlanView,
@@ -440,8 +442,8 @@ const WEB_SAMPLES: AutomationSample[] = [
 ];
 
 /**
- * An assessment as an agent step's output carries it: the fields, its `line`, and (0.71) the card's `question` and
- * `offer` the server adds.
+ * An assessment as an agent step's output carries it: the fields, its `line`, and the card's `question`, `offer`,
+ * `change` and `prTitle` the server adds.
  */
 function assessed(a: AutomationAssessmentInput): JsonObject {
   const full = {
@@ -464,6 +466,8 @@ function assessed(a: AutomationAssessmentInput): JsonObject {
     line: assessmentLine(full),
     question: assessmentQuestion(full),
     offer: assessmentOffer(full),
+    change: assessmentChange(full),
+    prTitle: assessmentPrTitle(full),
   };
 }
 

@@ -4,12 +4,16 @@
  * the workspace for coding work, a few burrow facts and a fresh per-dispatch agent token for `/mcp`.
  */
 import {
+  type AgentEngine,
   BrowserSite,
+  DEFAULT_AGENT_ENGINE,
+  type DiggerRouteStage,
   DispatchContext,
   type DispatchContext as DispatchContextType,
+  diggerAllTurnsOn,
   type GatewayDispatchContext,
+  type GatewayFallbackContext,
   type Grant,
-  isDiggerSessionId,
   type KEY_CATALOG,
   keyRows,
   MCP_PATH,
@@ -169,8 +173,12 @@ const CLAIM_READS_AT_ONCE = 4;
 export async function buildDispatchContext(
   services: Services,
   row: DispatchRow,
-  /** The AI gateway this turn goes through (ai-gateway.md AIG-07), decided at claim; null: its own sign-in. */
-  route: { gateway?: GatewayDispatchContext | null } = {},
+  /** The AI gateway route and Digger stage decided at claim; omitted/null for ordinary own sign-in Hermes turns. */
+  route: {
+    gateway?: GatewayDispatchContext | null;
+    gatewayFallback?: GatewayFallbackContext | null;
+    diggerStage?: DiggerRouteStage;
+  } = {},
 ): Promise<DispatchContextType> {
   const db = services.db;
   const outside = outsidersTurn(row);
@@ -585,8 +593,12 @@ export async function buildDispatchContext(
     ...connectionsOfTurn,
     commands,
     gh,
-    // The AI gateway this turn's Claude Code or Codex traffic goes through (ai-gateway.md AIG-07); null: its own sign-in.
+    // The AI gateway this turn's Claude Code or Codex traffic goes through; null: its own sign-in.
     gateway: route.gateway ?? null,
+    ...(route.gatewayFallback ? { gatewayFallback: route.gatewayFallback } : {}),
+    ...(runnerRow.engine === 'digger'
+      ? { diggerStage: route.diggerStage ?? (diggerAllTurnsOn(burrowRow) ? 'parity' : 'pilot') }
+      : {}),
     localModel,
     // The person's Brave Search key for Hermes's `web_search`: their own turns only, never an assessment's or an
     // outsiders' turn.
@@ -1029,6 +1041,7 @@ export async function previousSessionForRun(
   runId: string,
   exceptId: string,
   capped: boolean,
+  engine: AgentEngine = DEFAULT_AGENT_ENGINE,
 ): Promise<{ providerSessionId: string } | null> {
   const rows = await services.db
     .select({
@@ -1049,7 +1062,9 @@ export async function previousSessionForRun(
     (r) =>
       r.id !== exceptId &&
       r.session &&
-      !isDiggerSessionId(r.session) &&
+      (engine === 'digger'
+        ? sessionMatchesEngine(r.session, 'digger')
+        : !isEngineSessionId(r.session) || sessionMatchesEngine(r.session, 'hermes')) &&
       r.state !== 'claimed' &&
       r.state !== 'running' &&
       r.capped === capped,

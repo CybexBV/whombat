@@ -65,7 +65,9 @@ describe('WHAT HAPPENS of an automation’s approval', () => {
     expect(leadingQuestion(details({}))).toBe('Fix this bug?');
     expect(leadingQuestion(details({ kind: 'feature' }))).toBe('Make this change?');
     const bug = whatHappensOf(details({}));
-    expect(bug[0]).toBe('Fix this bug? Totals are rounded twice, so invoices can be a cent off.');
+    // What a yes changes first, then what the agent found.
+    expect(bug[0]).toBe('Fix this bug? The change: Round once, at the end.');
+    expect(bug[1]).toContain('Totals are rounded twice, so invoices can be a cent off.');
     // What a yes does follows, whole: every item fits, none is cut, and together they are the details' words.
     expect(bug.length).toBeGreaterThan(1);
     for (const item of bug) {
@@ -74,20 +76,21 @@ describe('WHAT HAPPENS of an automation’s approval', () => {
     }
     const words = (t: string) => t.replace(/\s+/g, ' ').trim();
     expect(words(bug.join(' '))).toBe(words(details({})));
-    expect(bug.slice(1).join(' ')).toMatch(/^If you say yes, /);
+    expect(bug.slice(2).join(' ')).toMatch(/^If you say yes, /);
     // A suggested change (AR-52): the same card, asking in its own words.
-    const change = whatHappensOf(
-      details({ kind: 'feature', importance: 'medium', summary: 'Show the newest diagnostics first.' }),
-    );
-    expect(change[0]).toBe('Make this change? Show the newest diagnostics first.');
-    expect(change.slice(1)).toEqual(bug.slice(1));
-    // The card asks the question once: as its question, not again at the start of WHAT HAPPENS. The question is the
-    // recipe's own (Whombat writes it into the assessment), so the step's details may ask it.
-    const suggested = details({
+    const feature = {
       kind: 'feature',
       importance: 'medium',
       summary: 'Show the newest diagnostics first.',
-    });
+      fixPlan: 'Sort the diagnostics, newest first.',
+    };
+    const change = whatHappensOf(details(feature));
+    expect(change[0]).toBe('Make this change? The change: Sort the diagnostics, newest first.');
+    expect(change[1]).toContain('Show the newest diagnostics first.');
+    expect(change.slice(2)).toEqual(bug.slice(2));
+    // The card asks the question once: as its question, not again at the start of WHAT HAPPENS. The question is the
+    // recipe's own (Whombat writes it into the assessment), so the step's details may ask it.
+    const suggested = details(feature);
     expect(ownQuestion(approve.details, suggested)).toBe('Make this change?');
     const card = approvalWords(
       'Suggested change for #212: Totals are off',
@@ -95,8 +98,9 @@ describe('WHAT HAPPENS of an automation’s approval', () => {
       ownQuestion(approve.details, suggested),
     );
     expect(card.question).toBe('Make this change?');
-    expect(card.whatHappens[0]).toBe('Show the newest diagnostics first.');
-    expect(card.whatHappens.slice(1)).toEqual(bug.slice(1));
+    expect(card.whatHappens[0]).toBe('The change: Sort the diagnostics, newest first.');
+    expect(card.whatHappens[1]).toContain('Show the newest diagnostics first.');
+    expect(card.whatHappens.slice(2)).toEqual(bug.slice(2));
     expect(approvalWords('Deploy the site', 'It goes to production.')).toEqual({
       question: 'Deploy the site?',
       whatHappens: ['It goes to production.'],
@@ -220,6 +224,7 @@ describe('an assessment step’s output', () => {
       line: 'Bug · high importance · sure · small fix',
       offer: 'Fix',
       question: 'Fix this bug?',
+      change: 'Round once, at the end.',
       heading: '**Bug · high importance · sure · small fix**\n\n',
       detailsBlock:
         '\n\n<details>\n<summary>Technical details</summary>\n\nSee `src/totals.ts` lines 40–52.\n\n</details>',
@@ -249,6 +254,7 @@ describe('an assessment step’s output', () => {
       line: 'Not assessed',
       offer: 'Suggested change for',
       question: 'Make this change?',
+      change: 'No assessment was reported',
       prTitle: 'No assessment was reported',
       heading: '',
       detailsBlock: '',

@@ -8,11 +8,15 @@
  * (`session.forget`), and Digger's stream of turn events, keyed asks, steer acknowledgements and completion.
  */
 import { z } from 'zod';
-import { DIGGER_SESSION_PREFIX } from '../domain/engine.js';
+import { AgentProvider } from '../domain/agent.js';
+import { DIGGER_SESSION_PREFIX, DiggerRouteStage } from '../domain/engine.js';
+import { GatewayKind, GatewayProvider, GatewayRefusalCode } from '../domain/gateway.js';
 import { AgentEffort, FastSkippedReason } from '../domain/models.js';
 import { KeyId } from '../keys/catalog.js';
 import { utf8ByteLength } from '../text/utf8.js';
 import { ProbeUsage } from './runner.js';
+
+export { DiggerRouteStage };
 
 /** Current wire protocol version negotiated in `hello` / `ready`. */
 export const DIGGER_PROTOCOL_VERSION = 1 as const;
@@ -145,27 +149,74 @@ export const DiggerPersona = z.object({
 export type DiggerPersona = z.infer<typeof DiggerPersona>;
 
 /**
- * How Digger's model client authenticates for this turn:
- * - `gateway`: the AI gateway (Fusebox) form with its sandbox bridge URL, empty config folder and per-attempt
- *   credential reference (swapped for the turn's agent token by the pod's forwarder, revoked on close);
- * - `own_plan`: the owner's own plan credential home mounted in the pod (`CLAUDE_CONFIG_DIR`);
+ * Server-decided AI gateway fallback metadata carried in `turn.start.route` when the server moved a gateway turn onto
+ * the person's own subscription.
+ */
+export const DiggerGatewayFallback = z.object({
+  from: GatewayProvider,
+  code: GatewayRefusalCode.optional(),
+  name: z.string().min(1).max(200).optional(),
+});
+export type DiggerGatewayFallback = z.infer<typeof DiggerGatewayFallback>;
+
+/**
+ * How Digger's model client authenticates and routes this turn:
+ * - `gateway`: the AI gateway (Fusebox or compatible) form with its sandbox bridge URL, empty config folder and
+ *   credential reference (in a pod, the per-attempt ref swapped by the forwarder; in a task sandbox, the agent token);
+ * - `own_plan`: the owner's own Claude plan credential home (`CLAUDE_CONFIG_DIR`);
+ * - `chatgpt`: the ChatGPT subscription route reading `auth.json` from the turn's profile folder (the person's own, or
+ *   the lent access token in `_feedback` for outsiders' turns);
+ * - `api_key`: an Anthropic or OpenAI API key stored in a mounted 0600 file;
+ * - `local`: a custom or local OpenAI-compatible Chat Completions model on the network;
  * - `none`: development / test turns without a sign-in.
+ *
+ * `stage` (`'pilot' | 'parity'`) tells Digger's route chooser whether pilot-only restrictions or full parity routes
+ * (and cross-provider gateway fallback) apply.
  */
 export const DiggerRoute = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('gateway'),
+    stage: DiggerRouteStage.optional(),
+    provider: GatewayProvider.optional(),
     name: z.string().min(1).max(200),
+    gatewayKind: GatewayKind.optional(),
     baseUrl: z.string().min(1).max(DIGGER_URL_MAX),
     home: z.string().min(1).max(DIGGER_PATH_MAX),
     credentialRef: z.string().min(1).max(DIGGER_TOKEN_MAX),
   }),
   z.object({
     kind: z.literal('own_plan'),
+    stage: DiggerRouteStage.optional(),
+    provider: z.enum(['claude', 'codex']).optional(),
     credentialHome: z.string().min(1).max(DIGGER_PATH_MAX),
     authMode: z.enum(['subscription_cli', 'api_key']).optional(),
+    gatewayFallback: DiggerGatewayFallback.optional(),
+  }),
+  z.object({
+    kind: z.literal('chatgpt'),
+    stage: DiggerRouteStage.optional(),
+    profileDir: z.string().min(1).max(DIGGER_PATH_MAX),
+    authMode: z.enum(['chatgpt', 'access_token']).optional(),
+    gatewayFallback: DiggerGatewayFallback.optional(),
+  }),
+  z.object({
+    kind: z.literal('api_key'),
+    stage: DiggerRouteStage.optional(),
+    provider: z.enum(['claude', 'codex']),
+    apiKeyFile: z.string().min(1).max(DIGGER_PATH_MAX),
+    baseUrl: z.string().min(1).max(DIGGER_URL_MAX).optional(),
+  }),
+  z.object({
+    kind: z.literal('local'),
+    stage: DiggerRouteStage.optional(),
+    baseUrl: z.string().min(1).max(DIGGER_URL_MAX),
+    model: z.string().min(1).max(200),
+    apiKeyFile: z.string().min(1).max(DIGGER_PATH_MAX).optional(),
   }),
   z.object({
     kind: z.literal('none'),
+    stage: DiggerRouteStage.optional(),
+    provider: AgentProvider.optional(),
   }),
 ]);
 export type DiggerRoute = z.infer<typeof DiggerRoute>;
@@ -300,6 +351,17 @@ export const DiggerTurnStart = z.object({
   braveApiKey: z.string().min(1).max(DIGGER_TOKEN_MAX).nullable().optional(),
   disabledSkills: z.array(z.string().min(1).max(200)).max(DIGGER_SKILLS_MAX),
   route: DiggerRoute,
+  /**
+   * True when outsiders' input started this turn (Feedback assessments, tracker customer reports, incoming mail).
+   * Digger disables memory reading/writing, post-answer review, owner skills and session search, and keeps all
+   * session and write records inside `profileDir` (never the owner's profile).
+   */
+  outside: z.boolean().optional(),
+  /**
+   * Profile folder Digger uses for `digger/sessions/`, `digger/writes/` and `memories/`: the owner's profile for the
+   * person's turns, or the outsiders' profile (`profiles/_feedback`) for outsiders' turns.
+   */
+  profileDir: z.string().min(1).max(DIGGER_PATH_MAX).optional(),
   /** Per-attempt token Digger passes to pod-routed commands and logins; revoked when this connection closes. */
   attemptRef: z.string().min(1).max(DIGGER_ID_MAX).optional(),
   /** Non-secret per-turn environment variables (such as git author identity). */
