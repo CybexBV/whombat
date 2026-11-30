@@ -201,6 +201,10 @@ export function hermesPlugins(directsdk: boolean, pod = false): Record<string, u
 export const HERMES_TURNS_DIR = 'whombat-turns';
 export const SESSION_POLICY_FILE = 'policy.json';
 export const SESSION_LOGINS_FILE = 'logins.json';
+/** Per-session timing events written by the Hermes plugin (`whombat_hermes/timing.py`) in a pod. */
+export const SESSION_TIMING_FILE = 'timing.jsonl';
+/** Per-profile timing events written by the Hermes plugin outside a pod. */
+export const HERMES_TIMING_FILE = 'whombat-timing.jsonl';
 
 /** A Hermes session id as a folder name (the plugin's own check, `settings.valid_session`). */
 const SESSION_ID = /^[A-Za-z0-9_.:-]{1,200}$/;
@@ -231,6 +235,7 @@ export async function writeSessionFiles(
     }));
     await writeAtomic(join(dir, SESSION_LOGINS_FILE), `${JSON.stringify({ logins: listed })}\n`, 0o600);
   } else await rm(join(dir, SESSION_LOGINS_FILE), { force: true });
+  await rm(join(dir, SESSION_TIMING_FILE), { force: true });
 }
 
 /**
@@ -344,5 +349,6 @@ export async function writeHermesProfile(
   } else await clearHermesLogins(profile);
   // No Hermes runs in the profile now (its lock is held): a marker left here is a killed Hermes's, not a review.
   await rm(join(profile, HERMES_REVIEW_DIR), { recursive: true, force: true });
+  await rm(join(profile, HERMES_TIMING_FILE), { force: true });
   return hermesRouteOf(config);
 }

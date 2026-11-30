@@ -82,6 +82,13 @@ def register(ctx: Any) -> None:
         # Without it the runner can't see a review: it doesn't wait for one, and the review ends with the turn.
         logger.warning("whombat: the review signal could not be installed", exc_info=True)
     try:
+        from .timing import register as register_timing
+
+        register_timing(ctx)
+    except Exception:
+        # Without it the runner still runs turns normally, only without model-request phase timestamps.
+        logger.warning("whombat: turn timing hooks could not be registered", exc_info=True)
+    try:
         from .logins import register_backend
 
         register_backend(ctx)
