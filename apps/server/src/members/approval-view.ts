@@ -205,14 +205,17 @@ export interface MemberActivityFacts {
  * number and state stay: they are what the member's card shows too. `facts`: null when the row can't be found.
  */
 export function activityForMember(activity: Activity, facts: MemberActivityFacts | null): Activity {
+  // The stored facts are the row's latest: a frame of it still running or waiting (one sent again to catch up) says
+  // nothing of how it ended.
+  const ended = activity.status !== 'running' && activity.status !== 'waiting' ? facts : null;
   const copy = activityCopy({
     kind: activity.kind,
     tool: activity.tool,
     status: activity.status,
     object: null,
-    exitCode: facts?.exitCode ?? null,
-    failure: facts?.failure ?? null,
-    keyNeeded: facts?.keyNeeded ?? null,
+    exitCode: ended?.exitCode ?? null,
+    failure: ended?.failure ?? null,
+    keyNeeded: ended?.keyNeeded ?? null,
   });
   const link = activity.link;
   const approvalDetail =

@@ -363,6 +363,10 @@ describe('what a member’s devices are sent of an approval card', () => {
     expect(shown.title).toContain('Blocked');
     expect(shown.title).toContain('Deploy to staging');
     expect(JSON.stringify(shown)).not.toContain('deploy.sh');
+    // An earlier frame of the same row, sent again to catch up, reads as it was then: the row's facts are its latest.
+    const earlier = memberRow({ ...blocked, activity: { ...blocked.activity, status: 'running' } });
+    expect(earlier.title).toMatch(/^Running/);
+    expect(earlier.title).not.toContain('Blocked');
 
     const waiting = storedActivity({
       kind: 'command',
