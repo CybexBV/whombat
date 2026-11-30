@@ -403,6 +403,7 @@ const SERVICE_OF: Partial<Record<keyof GoogleWorkspace, ConnectorService>> = {
   mailDraft: 'mail',
   mailGetDraft: 'mail',
   mailSendDraft: 'mail',
+  mailDeleteDraft: 'mail',
   mailOrganize: 'mail',
   mailTrash: 'mail',
   calendarEvents: 'calendar',
@@ -781,6 +782,12 @@ export class FakeGoogleWorkspace implements GoogleWorkspace {
       subject: d.subject,
       body: d.body,
     };
+  }
+
+  async mailDeleteDraft(accessToken: string, draftId: string): Promise<void> {
+    const state = this.use(accessToken, 'mailDeleteDraft');
+    if (!state.drafts.some((x) => x.id === draftId)) throw notFound('Draft');
+    state.drafts = state.drafts.filter((x) => x.id !== draftId);
   }
 
   async mailSendDraft(

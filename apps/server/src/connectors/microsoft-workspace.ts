@@ -669,6 +669,9 @@ export class MicrosoftWorkspace implements GoogleWorkspace {
     await this.call(token, `/me/messages/${id(draftId)}/send`, 'POST');
     return { messageId: draftId, threadId: draft.threadId ?? draftId };
   }
+  async mailDeleteDraft(token: string, draftId: string) {
+    await this.call(token, `/me/messages/${id(draftId)}`, 'DELETE');
+  }
   async mailOrganize(token: string, input: Parameters<GoogleWorkspace['mailOrganize']>[1]) {
     for (const messageId of input.messageIds) {
       const path = `/me/messages/${id(messageId)}`;

@@ -37,6 +37,35 @@ describe('what a member’s devices are sent of an approval card', () => {
     }
   });
 
+  it('says only what kind of change a card about the owner’s mail is', () => {
+    const mail = {
+      ...approval,
+      keyId: 'mail.send',
+      title: 'Send an email to priya@northwind.example',
+      question: 'Send an email to priya@northwind.example?',
+      target: 'Gmail · you@example.com',
+      whatHappens: ['Send “Invoice 1042” to priya@northwind.example'],
+      summary: 'Hi Priya, paid today.',
+      action: {
+        type: 'mail_send',
+        params: {
+          connectionEmail: 'you@example.com',
+          to: ['priya@northwind.example'],
+          cc: [],
+          bcc: [],
+          subject: 'Invoice 1042',
+          bodyPreview: 'Hi Priya, paid today.',
+          draftId: 'drf_1',
+        },
+      },
+    } as unknown as Approval;
+    const shown = eventForMember({ type: 'approval.updated', approval: mail } as RealtimeEvent);
+    const text = JSON.stringify(shown);
+    for (const word of ['priya', 'Invoice', 'paid today', 'drf_1', 'you@example.com'])
+      expect(text, word).not.toContain(word);
+    expect(shown).toMatchObject({ approval: { keyId: 'mail.send', action: { type: 'custom' } } });
+  });
+
   it('leaves every other frame as it is', () => {
     const typing = { type: 'typing', conversationId: 'cnv_1' } as unknown as RealtimeEvent;
     expect(eventForMember(typing)).toBe(typing);

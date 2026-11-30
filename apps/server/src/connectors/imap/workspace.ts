@@ -538,6 +538,14 @@ export class ImapWorkspace implements GoogleWorkspace {
     });
   }
 
+  async mailDeleteDraft(token: string, draftId: string): Promise<void> {
+    return this.withImap(token, async (s) => {
+      const folders = await s.list();
+      const d = await this.draft(s, folders, draftId, true);
+      await s.remove([d.ref.uid]);
+    });
+  }
+
   async mailSendDraft(token: string, draftId: string): Promise<{ messageId: string; threadId: string }> {
     return this.withImap(
       token,

@@ -122,6 +122,8 @@ export const MailSendAction = z.object({
      */
     body: z.string().max(MAIL_SEND_BODY_CAP).optional(),
     draftId: z.string().min(1).max(200),
+    /** Whombat drafted it for this card (the agent gave the words, not a draft): a no deletes the draft. */
+    draftMadeForCard: z.boolean().optional(),
   }),
 });
 

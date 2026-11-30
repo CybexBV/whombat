@@ -38,8 +38,10 @@ import { NO_ACTION_HASH, publishApproval, syncPlanSteps } from '../approvals/eng
 import { refuseUnavailable } from '../approvals/executors';
 import { approvalRun, approvalThread } from '../approvals/wake';
 import { isAutomationPrincipal } from '../automations/principal';
+import { isChannel } from '../chats/rooms';
 import type { ApplyContext } from '../commit/types';
 import { defineCommand } from '../commit/types';
+import { deleteDeclinedDraft } from '../connectors/executors';
 import { approvals, dispatches, events, principals, runs } from '../db/schema/index';
 import { linkOfConversation } from '../domain/links';
 import { postMessage } from '../domain/messages';
@@ -253,11 +255,16 @@ export const decideApproval = defineCommand({
       );
       const others = othersIds.map((id) => byId.get(id)).filter((p) => !!p);
       const at = (p: { name: string }) => `@${p.name.split(/\s+/)[0]}`;
-      // A key request's title already quotes the key (“Give Dusty “Browse the web””): say it plainly.
+      // A key request's title already quotes the key (“Give Dusty “Browse the web””): say it plainly. In a channel a
+      // card about the owner's own mail, calendar or files is named by its kind only, as members see it.
+      const subject =
+        isPersonalAction(approval.action) && isChannel(conversation)
+          ? describeActionForLog(approval.action).replace(/^./, (c) => c.toUpperCase())
+          : approval.title;
       const declined =
         approval.action.type === 'grant_key'
           ? `I didn’t give you “${KEY_CATALOG[approval.action.params.keyId].label}”.`
-          : `I declined “${approval.title}”.`;
+          : `I declined “${subject}”.`;
       const text = [
         `${requesterRow ? `${at(requesterRow)}, ` : ''}${declined}`,
         input.note?.trim() ?? '',
@@ -301,6 +308,9 @@ export const decideApproval = defineCommand({
     const services = ctx.services;
     // A runner waiting on the command hears it at once (`runner.authorizeWait`).
     if (command) ctx.after(async () => approvalChanged(services, approval.id));
+    // The person's no doesn't wait for the mailbox.
+    if (input.decision === 'decline')
+      ctx.background('declined draft', () => deleteDeclinedDraft(next.approval, services));
     ctx.after(() => services.approvals.reevaluate(approval.burrowId, { approvalIds: [approval.id] }));
     return { approvalId: approval.id, eventId: event.id };
   },

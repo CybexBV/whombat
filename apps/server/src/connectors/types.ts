@@ -384,6 +384,8 @@ export interface GoogleWorkspace {
   /** What a draft holds (the approval shows recipients, subject and the start of the body). */
   mailGetDraft(accessToken: string, draftId: string): Promise<MailDraftView>;
   mailSendDraft(accessToken: string, draftId: string): Promise<{ messageId: string; threadId: string }>;
+  /** Deletes a draft (one Whombat made for an approval the person declined). */
+  mailDeleteDraft(accessToken: string, draftId: string): Promise<void>;
   mailOrganize(accessToken: string, input: MailOrganizeInput): Promise<{ updated: number }>;
   /** Moves messages to the trash (the provider's own, where they can be taken back out); how many moved. */
   mailTrash(accessToken: string, input: { messageIds: string[] }): Promise<{ trashed: number }>;

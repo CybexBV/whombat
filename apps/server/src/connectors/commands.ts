@@ -23,6 +23,7 @@ import {
   calendarChangeKey,
   decide,
   describeAction,
+  describeActionForLog,
   describeAsk,
   formatClock,
   formatDate,
@@ -47,6 +48,7 @@ import { ensurePersonalDm, personalDmId } from '../domain/personal-dm';
 import { ApiError, badRequest, conflict } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
 import { engineActor, loadGrants } from '../read/principals';
+import { turnChannel } from '../runtime/dispatch-scope';
 import type { Services } from '../services';
 import { connectorError, type PersonalAccess, personalAccess, withAccessToken } from './access';
 import { providerWorkspace } from './providers';
@@ -99,7 +101,8 @@ function where(access: PersonalAccess, service: ConnectorService): string {
 
 /**
  * What a connector command needs from the keys engine. An approval the engine creates (a write key the person
- * set to ask) goes to the person only, in their DM, with no content in its Asks event.
+ * set to ask) goes to the person only, with no content in its Asks event: in their DM, or for a turn in a channel in
+ * the thread there it was asked in, where whoever asked sees it wait (a member sees no details of it).
  */
 async function requirementFor(
   ctx: RequirementContext,
@@ -114,8 +117,9 @@ async function requirementFor(
     keyId,
     attempt,
     where: where(access, service),
-    // The approval goes to the person's DM whatever is named here (createApproval, PA-09).
-    conversationId: await personalDmId(ctx.db, ctx.actor.id, access.person.id),
+    conversationId:
+      (await turnChannel(ctx.db, ctx.actor.id)) ??
+      (await personalDmId(ctx.db, ctx.actor.id, access.person.id)),
     onAsk,
     approval: {
       cardText: `I need your yes before I ${attempt}.`,
@@ -217,8 +221,9 @@ function changeAfterCommit<O extends object>(
 }
 
 /**
- * Asks the person to approve a personal action: the approval card in their DM with the agent, the person as
- * the only approver, and an Asks event without recipients, subjects or file names. The executor runs it.
+ * Asks the person to approve a personal action: the approval card in their DM with the agent (for a turn in a channel,
+ * in its thread there, its words naming no recipient, subject or file), the person as the only approver, and an Asks
+ * event without recipients, subjects or file names. The executor runs it.
  */
 async function askOwner(
   ctx: ApplyContext,
@@ -238,9 +243,10 @@ async function askOwner(
   });
   if (!parsed.success) throw badRequest('Some addresses or fields of this request are not valid.');
   const action = parsed.data as PersonalAction;
+  const channelId = await turnChannel(ctx.tx, ctx.actor.id);
   const conversation = await loadConversationRow(
     ctx.tx,
-    await ensurePersonalDm(ctx, access.agent, access.person),
+    channelId ?? (await ensurePersonalDm(ctx, access.agent, access.person)),
   );
   if (!conversation) throw conflict(`${access.personName} has no DM with ${ctx.actor.shortName} to ask in.`);
   const keyId = actionKey(action);
@@ -258,7 +264,9 @@ async function askOwner(
     conditions: [],
     involvedIds: [],
     conversation,
-    cardText: `I need your yes before I ${describeAction(action)}.`,
+    cardText: channelId
+      ? `I need a person to say yes before I ${describeActionForLog(action)}.`
+      : `I need your yes before I ${describeAction(action)}.`,
     askText: describeAsk(action),
     where: where(access, service),
     command: null,
@@ -494,6 +502,7 @@ export const connectorMailSend = defineCommand({
           bodyPreview,
           body: draft.body,
           draftId: draft.draftId,
+          ...(input.draftId ? {} : { draftMadeForCard: true }),
           attachments: draft.attachments ?? [],
         },
       },
