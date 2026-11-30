@@ -25,6 +25,7 @@ import { toAccount } from '../auth/service';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Tx } from '../db/client';
 import { type AccountAvatar, accounts, principals, uploadReservations } from '../db/schema/index';
+import { publishPeopleChanged } from '../domain/people-on-whombat';
 import { ensureChatWithAgent } from '../domain/the-agent';
 import { AVATAR_CHANGES_PER_HOUR, AVATAR_REFUSALS, checkAvatar, replaceAvatar } from '../files/avatars';
 import { UPLOAD_RATE_LOCK_CLASS } from '../files/commands';
@@ -37,12 +38,14 @@ import { burrowWhere } from './burrows';
 
 /**
  * `person.updated` for everyone who follows the burrow (the owner's devices), and for a member also on their own `me:`
- * topic: a member's session follows only that one, and their own name and photo are theirs to see change.
+ * topic: a member's session follows only that one, and their own name and photo are theirs to see change. The other
+ * members see the name and photo in the people of the channels, so they read those again.
  */
-function publishPerson(ctx: ApplyContext, row: PrincipalRow, eventId: string): void {
+async function publishPerson(ctx: ApplyContext, row: PrincipalRow, eventId: string): Promise<void> {
   const event = { type: 'person.updated' as const, person: toPerson(row) };
   ctx.publish(topics.burrow(ctx.burrow.id), event, { eventId });
   if (row.memberAccess) ctx.publish(topics.me(row.id), event, { eventId });
+  await publishPeopleChanged(ctx, ctx.burrow.id);
 }
 
 /** The actor's own person row in this burrow. No key: the person changes their own name. */
@@ -78,7 +81,7 @@ export const updateMemberProfile = defineCommand({
       aboutId: row.id,
       payload: { principalId: row.id, name: set.name ?? null, title: input.title ?? null },
     });
-    publishPerson(ctx, updated, event.id);
+    await publishPerson(ctx, updated, event.id);
     return { principalId: row.id, changed: true };
   },
 });
@@ -131,7 +134,7 @@ export const setMemberAvatar = defineCommand({
         previousAttachmentId: changed.previous?.id ?? null,
       },
     });
-    publishPerson(ctx, updated, event.id);
+    await publishPerson(ctx, updated, event.id);
     return { principalId: row.id, changed: true };
   },
 });

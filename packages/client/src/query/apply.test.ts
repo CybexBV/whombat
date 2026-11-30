@@ -1910,6 +1910,21 @@ describe('applyRealtimeEvent', () => {
       expect(qc.getQueryState(key)?.isInvalidated).toBe(true);
   });
 
+  it('person.updated about the viewer reads who they are again (what a member may do); about someone else, not', () => {
+    const qc = new QueryClient();
+    qc.setQueryData(k.me, {
+      account: { id: 'acc_mara', email: 'mara@burrowhq.example', name: 'Mara', title: '', createdAt: t(0) },
+      memberships: [
+        { burrowId: BURROW_ID, burrowSlug: BURROW, burrowName: 'Burrow HQ', principalId: 'prn_mara' },
+      ],
+      preferences: { theme: 'system', timeZone: null },
+    });
+    applyRealtimeEvent(qc, { type: 'person.updated', person: person('noor') }, { at: t(1) });
+    expect(qc.getQueryState(k.me)?.isInvalidated).toBe(false);
+    applyRealtimeEvent(qc, { type: 'person.updated', person: person('mara') }, { at: t(2) });
+    expect(qc.getQueryState(k.me)?.isInvalidated).toBe(true);
+  });
+
   it('widget.updated leaves the overview alone when it doesn’t show that widget', () => {
     const qc = new QueryClient();
     qc.setQueryData(k.widgets, { widgets: [] });

@@ -422,9 +422,14 @@ describe('a member’s session', () => {
   });
 
   it('an access the owner changes holds from the next request', async () => {
+    const frames: { topic: string; type: string }[] = [];
+    const off = m.t.services.bus.onFrame((f) => frames.push({ topic: f.topic, type: f.event.type }));
     expect(
       await owner.request('members.setAccess', { principalId: noor.principalId, access: 'work' }),
     ).toMatchObject({ t: 'result', output: { member: { principalId: noor.principalId, access: 'work' } } });
+    off();
+    // The member's own devices hear it, so their app reads who they are again.
+    expect(frames).toContainEqual({ topic: topics.me(noor.principalId), type: 'person.updated' });
     expect((await lastEvent('member.access_set'))?.payload).toEqual({
       principalId: noor.principalId,
       access: 'work',
@@ -546,9 +551,16 @@ describe('what a member may and may not ask for besides channels', () => {
   it('changes their own name without a Chat or a welcome of their own, and hears it on their own topic', async () => {
     bo.c.send({ t: 'subscribe', sub: 'mine', topics: [topics.me(bo.principalId)] });
     await bo.c.waitFor((x) => x.t === 'subscribed');
+    const told: string[] = [];
+    const off = m.t.services.bus.onFrame((f) => {
+      if (f.event.type === 'channels.changed') told.push(f.topic);
+    });
     expect(await bo.c.request('me.updateProfile', { body: { name: 'Bo Visser' } })).toMatchObject({
       t: 'result',
     });
+    off();
+    // Everyone else reads the people of the channels again, with the new name in them.
+    expect(told).toContain(topics.me(IDS.mara));
     await bo.c.waitFor(
       (x) =>
         x.t === 'event' &&

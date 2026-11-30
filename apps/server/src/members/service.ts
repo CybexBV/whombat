@@ -27,20 +27,18 @@ import {
   memberAccountEmail,
 } from '@whombat/core/domain';
 import { and, asc, count, eq, gt, inArray, isNotNull, isNull, max, ne, sql } from 'drizzle-orm';
-import type { TxSession } from '../commit/types';
 import type { Tx } from '../db/client';
 import {
   accounts,
   applianceEndpoints,
   burrows,
-  conversations,
   devices,
   type EndpointPlatform,
   memberInvites,
   principals,
 } from '../db/schema/index';
 import { insertPerson } from '../domain/members';
-import { peopleOnWhombat } from '../domain/people-on-whombat';
+import { publishPeopleChanged } from '../domain/people-on-whombat';
 import { thePerson } from '../domain/the-person';
 import { ApiError, notFound } from '../lib/errors';
 import { sha256 } from '../lib/secrets';
@@ -58,7 +56,7 @@ import {
 } from '../managed/trust';
 import { trustError } from '../managed/trust-base';
 import type { TrustService } from '../managed/trust-service';
-import { loadPrincipalRow, type PrincipalRow, toPrincipal } from '../read/principals';
+import { loadPrincipalRow, type PrincipalRow, toPerson, toPrincipal } from '../read/principals';
 import type { Services } from '../services';
 import { inviteState } from './invites';
 
@@ -71,29 +69,6 @@ export const INVITE_FAILURES_PER_HOUR = 10;
 const MEMBERS_LOCK = sql`select pg_advisory_xact_lock(hashtext('whombat/members'))`;
 /** The trust service's lock for revoking devices (`endpointsRevoke` holds it too). */
 const ENDPOINTS_LOCK = sql`select pg_advisory_xact_lock(hashtext('whombat/endpoints'))`;
-
-/**
- * Someone joined or was removed: everyone on the Whombat reads the people of the channels again (`channels.changed`,
- * which a member's device hears; it names the oldest channel because the frame names one). Nothing while there's no
- * channel: nobody shows the people then.
- */
-async function publishPeopleChanged(session: Pick<TxSession, 'tx' | 'publish'>, burrowId: string) {
-  const [channel] = await session.tx
-    .select({ id: conversations.id })
-    .from(conversations)
-    .where(
-      and(
-        eq(conversations.burrowId, burrowId),
-        eq(conversations.kind, 'channel'),
-        isNull(conversations.taskKey),
-      ),
-    )
-    .orderBy(asc(conversations.createdAt), asc(conversations.id))
-    .limit(1);
-  if (!channel) return;
-  for (const p of await peopleOnWhombat(session.tx, burrowId))
-    session.publish(topics.me(p.id), { type: 'channels.changed', conversationId: channel.id });
-}
 
 /** What the owner and an invited person are told while members wait for the next update. */
 export const MEMBERS_LATER = 'Inviting people comes with the next update of this Whombat.';
@@ -331,6 +306,8 @@ export class MembersService {
         payload: { principalId: row.id, access: input.access },
         at: now,
       });
+      // The member's own devices read who they are again, and with it what they may do now.
+      if (next) session.publish(topics.me(next.id), { type: 'person.updated', person: toPerson(next) });
       return next ?? row;
     });
     const s = updated.result.accountId

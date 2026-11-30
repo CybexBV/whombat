@@ -351,6 +351,13 @@ const handlers: Handlers = {
     if (!fresh(ctx, `person:${person.id}`)) return false;
     const { qc } = ctx;
     void qc.invalidateQueries({ queryKey: queryKeys.scope('channels.people') });
+    // A member's own person changes when the owner changes what they may do: who they are is read again.
+    if (
+      cachedData<MeResponse>(qc, 'me.get').some(({ data }) =>
+        data.memberships.some((m) => m.principalId === person.id),
+      )
+    )
+      void qc.invalidateQueries({ queryKey: queryKeys.scope('me.get') });
     patchEndpoint<Bootstrap>(qc, 'conversations.bootstrap', (d) => {
       if (d.burrow.id !== person.burrowId) return d;
       const principals = mapList(d.principals, (p) => (p.id === person.id ? person : p));

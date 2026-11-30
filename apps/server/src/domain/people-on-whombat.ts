@@ -3,10 +3,11 @@
  * owner invited — person principals with `member_access` set and not removed. A removed member, and a person who was on
  * the box before it was one person's, is history: their messages keep their name, nothing reaches them.
  */
-import { type MemberAccess, memberTurnCapped, memberWakesAssistant } from '@whombat/core';
-import { and, eq, isNotNull, isNull } from 'drizzle-orm';
+import { type MemberAccess, memberTurnCapped, memberWakesAssistant, topics } from '@whombat/core';
+import { and, asc, eq, isNotNull, isNull } from 'drizzle-orm';
+import type { TxSession } from '../commit/types';
 import type { Db, Tx } from '../db/client';
-import { principals } from '../db/schema/index';
+import { conversations, principals } from '../db/schema/index';
 import { ApiError } from '../lib/errors';
 import type { PrincipalRow } from '../read/principals';
 import { thePerson } from './the-person';
@@ -74,4 +75,30 @@ export function standingCaps(standing: Standing | null): boolean {
 /** A refusal of what only the owner does (`not_allowed`, application code `owner_only`). */
 export function ownerOnlyError(message: string): ApiError {
   return new ApiError('not_allowed', message, { details: { code: 'owner_only' } });
+}
+
+/**
+ * Someone joined, was removed or changed their name or photo: everyone on the Whombat reads the people of the channels
+ * again (`channels.changed`, which a member's device hears; it names the oldest channel because the frame names one).
+ * Nothing while there's no channel: nobody shows the people then.
+ */
+export async function publishPeopleChanged(
+  session: Pick<TxSession, 'tx' | 'publish'>,
+  burrowId: string,
+): Promise<void> {
+  const [channel] = await session.tx
+    .select({ id: conversations.id })
+    .from(conversations)
+    .where(
+      and(
+        eq(conversations.burrowId, burrowId),
+        eq(conversations.kind, 'channel'),
+        isNull(conversations.taskKey),
+      ),
+    )
+    .orderBy(asc(conversations.createdAt), asc(conversations.id))
+    .limit(1);
+  if (!channel) return;
+  for (const p of await peopleOnWhombat(session.tx, burrowId))
+    session.publish(topics.me(p.id), { type: 'channels.changed', conversationId: channel.id });
 }
