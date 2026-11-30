@@ -20,6 +20,7 @@ import {
   applianceClaimFailures,
   applianceEndpoints,
   applianceEvents,
+  applianceState,
 } from '../db/schema/index';
 import type { Services } from '../services';
 import { TEST_APP_URL } from '../test/harness';
@@ -478,6 +479,23 @@ describe('sign in at the box', () => {
     // No second endpoint.enrolled: nothing new was let in.
     expect((await m.t.services.db.select().from(applianceEvents)).length).toBe(events);
     expect(raw().signIn).toBeUndefined();
+  });
+
+  it('a box claimed on its own page has no device id from provisioning: the letters bind its PeerId', async () => {
+    await m.t.services.db.update(applianceState).set({ claimDeviceId: null });
+    const tablet = testIdentity();
+    const c = await m.client(tablet);
+    const asked = await c.request('enroll.screen.request', { endpoint: pixel });
+    expect(asked).toMatchObject({ t: 'result', output: { device: m.appliance.peerId } });
+    const id = (asked as unknown as { output: { signinId: string } }).output.signinId;
+    const signedIn = await pakeScreen(c, {
+      endpoint: pixel,
+      deviceId: m.appliance.peerId,
+      appliancePeerId: m.appliance.peerId,
+      letters: screenLetters,
+      signinId: id,
+    });
+    expect(signedIn.enroll).toMatchObject({ t: 'result', output: { name: 'Olive' } });
   });
 
   it('the letters never reach a log', () => {
