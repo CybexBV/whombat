@@ -2,7 +2,7 @@
  * Digger's tool layer: interfaces, fail-closed policy, keyed asks, built-in file and command tools,
  * turn-bound Whombat MCP client, write-recording hooks, and the per-turn tool registry.
  */
-export { createTurnAsker, type RaiseAsk, type TurnAsker } from './asks';
+export { createTurnAsker, type RaiseAsk, type TurnAsker, type TurnAskerOptions } from './asks';
 export {
   buildLauncherEnv,
   COMMAND_ID_ENV,

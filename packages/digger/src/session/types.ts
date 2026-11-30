@@ -28,6 +28,15 @@ export interface AppendMessageOptions {
   atMs?: number;
 }
 
+export interface CompactSessionOptions {
+  /** Optional optimistic-concurrency check: skip rewriting and return false if the session changed since. */
+  expectedRevision?: number;
+  /** Default `dispatchId` for synthesized messages (such as the compaction summary). */
+  dispatchId?: string;
+  /** Timestamp override for synthesized entries (defaults to the store's clock). */
+  atMs?: number;
+}
+
 export interface SessionStoreOptions {
   /** Maximum warm sessions retained in memory (LRU eviction drops only memory copies, never files). Default 64. */
   maxWarmSessions?: number;

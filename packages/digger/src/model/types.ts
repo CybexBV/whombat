@@ -259,6 +259,8 @@ export interface ModelErrorInfo {
   credentialState?: ModelCredentialState | null;
   /** ISO-8601 UTC reset time when a usage/rate limit applies. */
   credentialUntil?: string | null;
+  /** Suggested wait in milliseconds before retrying a transient 429/529 (from `Retry-After`). */
+  retryAfterMs?: number | null;
   requestId?: string | null;
 }
 
@@ -269,6 +271,7 @@ export class ModelTransportError extends Error {
   readonly statusCode: number | null;
   readonly credentialState: ModelCredentialState | null;
   readonly credentialUntil: string | null;
+  readonly retryAfterMs: number | null;
   readonly requestId: string | null;
 
   constructor(info: ModelErrorInfo, options?: { cause?: unknown }) {
@@ -279,6 +282,7 @@ export class ModelTransportError extends Error {
     this.statusCode = info.statusCode ?? null;
     this.credentialState = info.credentialState ?? null;
     this.credentialUntil = info.credentialUntil ?? null;
+    this.retryAfterMs = info.retryAfterMs ?? null;
     this.requestId = info.requestId ?? null;
   }
 
@@ -290,6 +294,7 @@ export class ModelTransportError extends Error {
       statusCode: this.statusCode,
       credentialState: this.credentialState,
       credentialUntil: this.credentialUntil,
+      ...(this.retryAfterMs !== null ? { retryAfterMs: this.retryAfterMs } : {}),
       requestId: this.requestId,
     };
   }

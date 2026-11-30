@@ -4,13 +4,24 @@
  * `<profile>/digger/sessions/<id>.jsonl`. Tolerates a torn last line after a crash and supports
  * durable forget (dropping the warm copy, removing the file, and ignoring late appends).
  */
-import { randomUUID } from 'node:crypto';
-import { appendFile, mkdir, readdir, readFile, rm, truncate, writeFile } from 'node:fs/promises';
+import { randomBytes, randomUUID } from 'node:crypto';
+import {
+  appendFile,
+  mkdir,
+  open,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  truncate,
+  writeFile,
+} from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { DIGGER_SESSION_PREFIX, isDiggerSessionId } from '@whombat/core';
 import type { ModelMessage } from '../model/types.js';
 import type {
   AppendMessageOptions,
+  CompactSessionOptions,
   SessionLogEntry,
   SessionMessageEntry,
   SessionMetaEntry,
@@ -134,9 +145,10 @@ export class SessionCorruptError extends Error {
 interface WarmSessionState {
   readonly id: string;
   readonly createdAtMs: number;
-  readonly entries: SessionMessageEntry[];
-  readonly messages: ModelMessage[];
+  entries: SessionMessageEntry[];
+  messages: ModelMessage[];
   nextSeq: number;
+  revision?: number;
   lastResumeInfo: SessionResumeInfo;
 }
 
@@ -156,6 +168,11 @@ export class DiggerSession {
 
   get createdAtMs(): number {
     return this.#state.createdAtMs;
+  }
+
+  /** Monotonic mutation counter incremented on every append or compaction. */
+  get revision(): number {
+    return this.#state.revision ?? 0;
   }
 
   /** Information about how this session was last opened/resumed. */
@@ -192,6 +209,15 @@ export class DiggerSession {
     options: AppendMessageOptions = {},
   ): Promise<readonly SessionMessageEntry[]> {
     return await this.#store._appendBatch(this.#state, messages, options);
+  }
+
+  /**
+   * Atomically replaces the session's history in memory and rewrites `<id>.jsonl` on disk so
+   * long-running sessions stay bounded in memory and log size across restarts. Returns false when
+   * skipped because the session was forgotten or its revision changed concurrently.
+   */
+  async compact(messages: readonly ModelMessage[], options: CompactSessionOptions = {}): Promise<boolean> {
+    return await this.#store._compact(this.#state, messages, options);
   }
 }
 
@@ -246,6 +272,7 @@ export class SessionStore {
       entries: [],
       messages: [],
       nextSeq: 1,
+      revision: 0,
       lastResumeInfo: { fromWarmCache: false, recoveredTornLine: false },
     };
 
@@ -346,16 +373,25 @@ export class SessionStore {
       }
     }
 
-    if (!sawValidEntry) {
-      // File had only empty bytes or a single torn header line: never durably created.
+    if (!sawValidEntry || this.#forgotten.has(sessionId)) {
+      // File had only empty bytes or a single torn header line, or was forgotten while reading.
       return null;
     }
 
-    if (recoveredTornLine) {
-      await truncate(filePath, lastValidEndByte);
-    } else if (!lastValidHadNewline) {
-      // Ensure the next append starts cleanly on a new line.
-      await appendFile(filePath, '\n', 'utf8');
+    if (recoveredTornLine || !lastValidHadNewline) {
+      await this.#enqueueFileOp(sessionId, async () => {
+        if (this.#forgotten.has(sessionId)) return;
+        if (recoveredTornLine) {
+          await truncate(filePath, lastValidEndByte);
+        } else {
+          // Ensure the next append starts cleanly on a new line.
+          await appendFile(filePath, '\n', 'utf8');
+        }
+      });
+    }
+
+    if (this.#forgotten.has(sessionId)) {
+      return null;
     }
 
     const state: WarmSessionState = {
@@ -364,6 +400,7 @@ export class SessionStore {
       entries,
       messages,
       nextSeq: maxSeq + 1,
+      revision: 0,
       lastResumeInfo: { fromWarmCache: false, recoveredTornLine },
     };
     this.#putWarm(state);
@@ -457,8 +494,94 @@ export class SessionStore {
       state.entries.push(entry);
       state.messages.push(entry.message);
     }
+    state.revision = (state.revision ?? 0) + 1;
     this.#putWarm(state);
     return added;
+  }
+
+  /** @internal Atomically replaces session history on disk and in warm memory while respecting `forget()`. */
+  async _compact(
+    state: WarmSessionState,
+    messages: readonly ModelMessage[],
+    options: CompactSessionOptions,
+  ): Promise<boolean> {
+    if (this.#forgotten.has(state.id)) return false;
+    const filePath = this.pathFor(state.id);
+    let committed = false;
+
+    await this.#enqueueFileOp(state.id, async () => {
+      if (this.#forgotten.has(state.id)) return;
+      if (options.expectedRevision !== undefined && (state.revision ?? 0) !== options.expectedRevision) {
+        return;
+      }
+
+      // Preserve dispatchId and timestamp for kept messages matched by identity from the live session.
+      const priorByMessage = new Map<ModelMessage, SessionMessageEntry>();
+      for (const entry of state.entries) priorByMessage.set(entry.message, entry);
+
+      const fallbackAtMs = options.atMs ?? this.#now();
+      const meta: SessionMetaEntry = {
+        v: 1,
+        type: 'meta',
+        sessionId: state.id,
+        createdAtMs: state.createdAtMs,
+      };
+      const newEntries: SessionMessageEntry[] = [];
+      const newMessages: ModelMessage[] = [];
+      let payload = `${JSON.stringify(meta)}\n`;
+
+      for (let i = 0; i < messages.length; i += 1) {
+        const msg = messages[i] as ModelMessage;
+        const prior = priorByMessage.get(msg);
+        const dispatchId = prior?.dispatchId ?? options.dispatchId;
+        const entry: SessionMessageEntry = {
+          v: 1,
+          type: 'message',
+          seq: i + 1,
+          message: msg,
+          ...(dispatchId !== undefined ? { dispatchId } : {}),
+          atMs: prior?.atMs ?? fallbackAtMs,
+        };
+        newEntries.push(entry);
+        newMessages.push(msg);
+        payload += `${JSON.stringify(entry)}\n`;
+      }
+
+      await this.#ensureDir(dirname(filePath));
+      const tmpPath = `${filePath}.compact-${randomBytes(6).toString('hex')}.tmp`;
+      let handle: Awaited<ReturnType<typeof open>> | null = null;
+      try {
+        handle = await open(tmpPath, 'wx', 0o600);
+        await handle.writeFile(payload, 'utf8');
+        await handle.datasync();
+        await handle.close();
+        handle = null;
+
+        if (this.#forgotten.has(state.id)) {
+          await rm(tmpPath, { force: true }).catch(() => {});
+          return;
+        }
+        await rename(tmpPath, filePath);
+      } catch (err) {
+        if (handle) await handle.close().catch(() => {});
+        await rm(tmpPath, { force: true }).catch(() => {});
+        throw err;
+      }
+
+      if (this.#forgotten.has(state.id)) {
+        await rm(filePath, { force: true }).catch(() => {});
+        return;
+      }
+
+      state.entries = newEntries;
+      state.messages = newMessages;
+      state.nextSeq = newEntries.length + 1;
+      state.revision = (state.revision ?? 0) + 1;
+      this.#putWarm(state);
+      committed = true;
+    });
+
+    return committed;
   }
 
   #putWarm(state: WarmSessionState): void {

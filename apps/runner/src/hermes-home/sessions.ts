@@ -201,8 +201,9 @@ export class SessionDeleter {
       }
       return { list: [...byId.values()], value: fresh };
     });
-    // Tell a running Digger engine to drop any warm in-memory copy straight away (best-effort; also called under lock).
-    if (this.ctx.digger) {
+    // Tell a running person-pod Digger engine to drop any warm in-memory copy straight away; outsider turns run
+    // ephemerally outside the pod, so an outsider delete never touches the person's pod.
+    if (home === 'person' && this.ctx.digger) {
       for (const id of unique) {
         if (!isDiggerSessionId(id)) continue;
         const bare = id.slice(DIGGER_SESSION_PREFIX.length);
@@ -239,7 +240,7 @@ export class SessionDeleter {
       try {
         // One session per hold of the lock, never waiting for a turn nor taking it while one waits: the sweep comes
         // back after the turn.
-        outcome = await this.ctx.withProfile((dir) => this.deleteOne(dir, next), {
+        outcome = await this.ctx.withProfile((dir) => this.deleteOne(home, dir, next), {
           waitMs: 0,
           polite: true,
           holder: 'hermes-home:sessions',
@@ -264,9 +265,14 @@ export class SessionDeleter {
   }
 
   /** `done` (deleted or not there), or `retry` (couldn't delete now: busy/timeout/I/O error). */
-  private deleteOne(home: string, entry: Pending): Promise<'done' | 'retry'> {
+  private deleteOne(which: HermesHome, home: string, entry: Pending): Promise<'done' | 'retry'> {
     if (isDiggerSessionId(entry.id)) {
-      return this.deleteDiggerOne(home, entry.id.slice(DIGGER_SESSION_PREFIX.length), entry.dispatches ?? []);
+      return this.deleteDiggerOne(
+        which,
+        home,
+        entry.id.slice(DIGGER_SESSION_PREFIX.length),
+        entry.dispatches ?? [],
+      );
     }
     return new Promise((resolve) => {
       execFile(
@@ -287,8 +293,9 @@ export class SessionDeleter {
     });
   }
 
-  /** Removes a Digger session log and its dispatches' write records, and asks Digger to drop any warm copy. */
+  /** Removes a Digger session log and its dispatches' write records, and asks the person pod to drop any warm copy. */
   private async deleteDiggerOne(
+    which: HermesHome,
     profileDir: string,
     bareId: string,
     knownDispatches: readonly string[],
@@ -298,7 +305,9 @@ export class SessionDeleter {
       return 'done';
     }
     try {
-      await this.ctx.digger?.forgetSession(bareId);
+      if (which === 'person') {
+        await this.ctx.digger?.forgetSession(bareId);
+      }
       const diggerDir = join(profileDir, 'digger');
       const sessionPath = join(diggerDir, 'sessions', `${bareId}.jsonl`);
       const writesDir = join(diggerDir, 'writes');

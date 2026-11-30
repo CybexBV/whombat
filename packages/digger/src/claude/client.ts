@@ -850,6 +850,7 @@ export class ClaudeModelTransport implements ModelTransport {
               statusCode: status,
               requestId: admission.requestId,
               resetAtEpochSec: admission.resetAt,
+              retryAfterMs: admission.retryAfterMs,
               failure: admission.failure,
             }),
           };

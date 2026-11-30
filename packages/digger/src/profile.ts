@@ -6,6 +6,7 @@
  * outsiders' own profile folder (`profiles/_feedback`) with memory, user profile, owner skills and post-answer review
  * turned off, and are refused if pointed at the owner's profile.
  */
+import { realpathSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { type DiggerTurnStart, HERMES_HOME_PROFILES } from '@whombat/core';
 import { MemoryStore } from './memory/store.ts';
@@ -47,10 +48,19 @@ function isOutsideProfilePath(profileDir: string): boolean {
   return normalized.endsWith(OUTSIDE_PROFILE_SUFFIX);
 }
 
+function canonicalOrResolved(dir: string): string {
+  const resolved = resolve(dir);
+  try {
+    return realpathSync(resolved);
+  } catch {
+    return resolved;
+  }
+}
+
 /**
  * Resolves the profile folder and feature flags for a Digger turn.
  * Fails closed (`OutsiderProfileError`) if an outsider turn is missing an isolated profile directory or targets the
- * owner's profile.
+ * owner's profile (including through a symlink).
  */
 export function resolveTurnProfile(
   start: Pick<DiggerTurnStart, 'outside' | 'profileDir' | 'policy'>,
@@ -65,13 +75,18 @@ export function resolveTurnProfile(
   const profileDir = resolve(rawProfile);
 
   if (outside) {
-    if (options.ownerProfileDir && profileDir === resolve(options.ownerProfileDir)) {
+    const realProfileDir = canonicalOrResolved(profileDir);
+    const realOwnerDir = options.ownerProfileDir ? canonicalOrResolved(options.ownerProfileDir) : null;
+    if (
+      options.ownerProfileDir &&
+      (profileDir === resolve(options.ownerProfileDir) || realProfileDir === realOwnerDir)
+    ) {
       throw new OutsiderProfileError('An outsider turn cannot run against the owner’s profile directory.');
     }
     if (!start.profileDir?.trim() && !isOutsideProfilePath(profileDir)) {
       throw new OutsiderProfileError('An outsider turn requires an isolated outsider profile directory.');
     }
-    if (!isOutsideProfilePath(profileDir)) {
+    if (!isOutsideProfilePath(profileDir) || !isOutsideProfilePath(realProfileDir)) {
       throw new OutsiderProfileError(
         `An outsider turn must use the ${HERMES_HOME_PROFILES.outside} profile directory.`,
       );
