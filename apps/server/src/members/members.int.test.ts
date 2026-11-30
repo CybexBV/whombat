@@ -18,6 +18,7 @@ import {
   messages,
   principals,
 } from '../db/schema/index';
+import { mentionTargets } from '../domain/messages';
 import { readableAttachment } from '../files/access';
 import { TEST_WAYS, TestSessionClient, testIdentity } from '../managed/testing';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
@@ -476,6 +477,9 @@ describe('a member’s session', () => {
         expect.not.objectContaining({ removed: true }),
       ]),
     );
+    const targets = await mentionTargets({ tx: m.t.services.db } as never, TEST_BURROW_ID);
+    expect(targets.map((t) => t.id)).toContain(IDS.mara);
+    expect(targets.map((t) => t.id)).not.toContain(noor.principalId);
     // The old key is refused at once: it can't come back, not even to open another invitation.
     const again = new TestSessionClient(m.runtime, noor.identity);
     expect(await again.hello()).toMatchObject({ t: 'error', code: 'revoked' });

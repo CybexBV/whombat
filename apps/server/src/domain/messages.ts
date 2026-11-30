@@ -121,7 +121,7 @@ export interface PostedMessage {
 /**
  * Principals of a burrow a message can mention: its person rows and its agent (one-agent.md OA-07: a mention is a
  * name, nothing is routed by it). System principals (GitHub, automations, Whombat Feedback) are never mentioned:
- * `@Feedback` stays text (FB-F3-10).
+ * `@Feedback` stays text (FB-F3-10). A member who was removed is no longer one.
  */
 export async function mentionTargets(
   ctx: Pick<ApplyContext, 'tx'>,
@@ -135,7 +135,14 @@ export async function mentionTargets(
       shortName: principals.shortName,
     })
     .from(principals)
-    .where(and(eq(principals.burrowId, burrowId), inArray(principals.kind, ['person', 'agent'])));
+    .where(
+      and(
+        eq(principals.burrowId, burrowId),
+        inArray(principals.kind, ['person', 'agent']),
+        // A removed member can't be asked anything any more; their name in older messages stays as written.
+        isNull(principals.memberRemovedAt),
+      ),
+    );
   return rows.map((r) => ({
     id: r.id,
     kind: r.kind === 'person' ? ('person' as const) : ('agent' as const),
