@@ -623,6 +623,57 @@ describe('members', () => {
     expect(declared).not.toContain(noorKey.auth.id);
   });
 
+  it('get control’s answer to a list noted only on the row that sent it, not on one saved again meanwhile', async () => {
+    await m.runtime.trust.personalPasskeys.settled();
+    const gone = owned();
+    // Another passkey under the same id, with an owner and a list of its own.
+    const again = owned();
+    (again.auth as { credentialId: Uint8Array }).credentialId = gone.auth.credentialId;
+    // Control takes each list of that id at once; its answer waits until the test lets it go.
+    const put = m.manager.passkeyRecordPut.bind(m.manager);
+    const answers: (() => void)[] = [];
+    const held = vi.spyOn(m.manager, 'passkeyRecordPut').mockImplementation(async (request) => {
+      const taken = await put(request);
+      const sent = JSON.parse(Buffer.from(request.list, 'base64url').toString('utf8'));
+      if (sent.record.credentialId === gone.auth.id) await new Promise<void>((go) => answers.push(go));
+      return taken;
+    });
+    try {
+      expect(await register(owner, mara.peerId, gone)).toMatchObject({ t: 'result' });
+      await vi.waitFor(() => expect(answers).toHaveLength(1));
+      // While control's answer to Mara's list is on its way, she removes the passkey and Noor saves one under its id.
+      expect(await owner.request('passkey.remove', { id: gone.auth.id })).toMatchObject({ t: 'result' });
+      const t = await linkTouch(noorClient, noor.peerId, again);
+      expect(
+        await noorClient.request('personalPasskey.link', {
+          nonce: t.nonce,
+          items: t.items,
+          response: t.response,
+          record: again.list({ appliances: [m.appliance.peerId] }),
+          name: 'Noor’s passkey',
+        }),
+      ).toMatchObject({ t: 'result', output: { id: gone.auth.id } });
+      answers[0]?.();
+      // Noor's row isn't noted as taken by that answer, and its own list goes with the next pass.
+      await vi.waitFor(() => expect(answers).toHaveLength(2));
+      expect(await rowOf(gone.auth.id)).toMatchObject({
+        ownerHandle: again.owner.userHandle,
+        ownerRecordAcked: null,
+      });
+      expect(m.manager.passkeyRecordPuts.at(-1)).toMatchObject({
+        byPerson: false,
+        list: { record: { credentialId: gone.auth.id, userHandle: again.owner.userHandle } },
+      });
+      answers[1]?.();
+      await m.runtime.trust.personalPasskeys.settled();
+      expect((await rowOf(gone.auth.id))?.ownerRecordAcked).toBe(1);
+    } finally {
+      for (const go of answers) go();
+      held.mockRestore();
+    }
+    expect(await noorClient.request('passkey.remove', { id: gone.auth.id })).toMatchObject({ t: 'result' });
+  });
+
   it('wait for their removal on its way, and save no passkey for them after it', async () => {
     const accountId = (await rowOf(noorKey.auth.id))?.accountId as string;
     const t = await linkTouch(noorClient, noor.peerId, noorKey);
