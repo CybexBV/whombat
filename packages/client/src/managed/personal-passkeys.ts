@@ -841,12 +841,19 @@ export function personalPasskeyOutcomeWords(
 export interface PersonalPasskeyListStore {
   /** The list this device kept, when it still reads as one signed by its own owner handle. */
   get(): PersonalPasskeyList | null;
-  /** Keeps a list: another credential's replaces it, the same credential's only at the same or a newer revision. */
-  put(list: PersonalPasskeyList): void;
+  /**
+   * Keeps a list: another credential's replaces it, the same credential's only at the same or a newer revision. With a
+   * link's outcomes, a Whombat the list names but whose link didn't go through stays to be linked (`unlinked`), and one
+   * that took it no longer does.
+   */
+  put(list: PersonalPasskeyList, outcomes?: readonly Pick<PersonalLinkOutcome, 'appliance' | 'kind'>[]): void;
+  /** Whombats the kept list names whose link didn't go through yet: still to be linked. */
+  unlinked(): string[];
   clear(): void;
 }
 
 const LIST_KEY = 'whombat:personal-passkey-list';
+const UNLINKED_KEY = 'whombat:personal-passkey-unlinked';
 
 /**
  * The list on this device (local storage on a Whombat's page, the phone's file): a convenience, so linking another
@@ -867,17 +874,31 @@ export function createPersonalPasskeyListStore(
       return null;
     }
   };
+  const unlinked = (): string[] => {
+    try {
+      const v = JSON.parse(reach()?.getItem(UNLINKED_KEY) ?? '[]') as unknown;
+      return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  };
   return {
     get,
-    put(list) {
+    unlinked,
+    put(list, outcomes) {
       try {
         const kept = get();
-        if (
-          kept?.record.credentialId === list.record.credentialId &&
-          kept.record.revision > list.record.revision
-        )
-          return;
+        const same = kept?.record.credentialId === list.record.credentialId;
+        if (same && kept.record.revision > list.record.revision) return;
         reach()?.setItem(LIST_KEY, JSON.stringify(PersonalPasskeyList.parse(list)));
+        // The signed list names every Whombat a link touched; the ones that didn't take it are linked again later.
+        const took = new Set(outcomes?.filter((o) => o.kind === 'linked').map((o) => o.appliance));
+        const missed = (outcomes ?? []).filter((o) => o.kind !== 'linked').map((o) => o.appliance);
+        const next = [...new Set([...(same ? unlinked() : []), ...missed])].filter(
+          (peer) => !took.has(peer) && list.record.appliances.includes(peer),
+        );
+        if (next.length > 0) reach()?.setItem(UNLINKED_KEY, JSON.stringify(next));
+        else reach()?.removeItem(UNLINKED_KEY);
       } catch {
         // Nothing kept: the next link asks control.
       }
@@ -885,6 +906,7 @@ export function createPersonalPasskeyListStore(
     clear() {
       try {
         reach()?.removeItem(LIST_KEY);
+        reach()?.removeItem(UNLINKED_KEY);
       } catch {
         // Nothing to clear.
       }

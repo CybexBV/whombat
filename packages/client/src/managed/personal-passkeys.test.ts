@@ -679,6 +679,35 @@ describe('the list this device keeps', () => {
     );
     expect(store.get()).toBeNull();
   });
+
+  it('keeps a Whombat whose link didn’t go through to be linked again, until it takes it', () => {
+    const data = new Map<string, string>();
+    const store = createPersonalPasskeyListStore({
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => void data.set(k, v),
+      removeItem: (k: string) => void data.delete(k),
+    });
+    const { owner, record } = listOf([HOME, CABIN], 2);
+    store.put({ record, places: [] }, [
+      { appliance: HOME, kind: 'linked' },
+      { appliance: CABIN, kind: 'offline' },
+    ]);
+    expect(store.unlinked()).toEqual([CABIN]);
+    // Signing in with it at HOME says nothing about CABIN.
+    store.put({ record, places: [] });
+    expect(store.unlinked()).toEqual([CABIN]);
+    const { signature: _, ...doc } = record;
+    store.put({ record: signOwnerPasskey({ ...doc, revision: 3 }, owner.seed), places: [] }, [
+      { appliance: CABIN, kind: 'linked' },
+    ]);
+    expect(store.unlinked()).toEqual([]);
+    store.put({ record: signOwnerPasskey({ ...doc, revision: 4 }, owner.seed), places: [] }, [
+      { appliance: CABIN, kind: 'failed' },
+    ]);
+    expect(store.unlinked()).toEqual([CABIN]);
+    store.clear();
+    expect(store.unlinked()).toEqual([]);
+  });
 });
 
 describe('the one setup status', () => {

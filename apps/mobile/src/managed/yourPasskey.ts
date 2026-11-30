@@ -153,16 +153,18 @@ export function phonePersonalProblem(error: unknown, locale?: string | null): st
 /* Which Whombats still lack it ---------------------------------------------------------------------------------- */
 
 /**
- * The Whombats this phone is let in at that the list it keeps doesn't name, besides the one open here: “Use your passkey
- * on all your Whombats” links them with one touch. None while the phone keeps no list (set it up here first).
+ * The Whombats this phone is let in at that the list it keeps doesn't name, or whose link didn't go through
+ * (`unlinked`), besides the one open here: “Use your passkey on all your Whombats” links them with one touch. None while
+ * the phone keeps no list (set it up here first).
  */
 export function missingPasskey<T extends Pick<KnownAppliance, 'device' | 'peerId' | 'enrolled'>>(
   known: readonly T[],
   list: PersonalPasskeyList | null,
   here: string,
+  unlinked: readonly string[] = [],
 ): T[] {
   if (!list) return [];
-  const has = new Set(list.record.appliances);
+  const has = new Set(list.record.appliances.filter((peer) => !unlinked.includes(peer)));
   const seen = new Set<string>();
   return known.filter((k) => {
     if (!k.enrolled || k.peerId === here || has.has(k.peerId) || seen.has(k.peerId)) return false;

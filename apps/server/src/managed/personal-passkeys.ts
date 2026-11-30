@@ -612,12 +612,21 @@ export class PersonalPasskeyService {
         ownerRecord: list,
         ownerRecordAcked: null,
       };
+      // Only a removed row is taken over. Another account's link of the same passkey can land between the check above
+      // and this insert (the lock is per account): its live row stays theirs and this link is refused.
       const [saved] = await tx
         .insert(appliancePasskeys)
         .values(values)
-        .onConflictDoUpdate({ target: appliancePasskeys.id, set: values })
+        .onConflictDoUpdate({
+          target: appliancePasskeys.id,
+          set: values,
+          setWhere: isNotNull(appliancePasskeys.removedAt),
+        })
         .returning();
-      if (!saved) throw passkeyInvalid();
+      if (!saved) {
+        this.services.log.info('your passkey: a link raced another account’s link of the same passkey');
+        throw passkeyInvalid();
+      }
       await appendApplianceEvent(tx, this.services.custody, {
         type: 'passkey.registered',
         actorAccountId: account.id,

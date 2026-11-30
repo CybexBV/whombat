@@ -113,7 +113,7 @@ export function usePhonePersonalSetup(input: {
         way,
         onPrompt: (step) => setPrompt(promptText(step, rawLocale)),
       });
-      PERSONAL_LIST.put(made.list);
+      PERSONAL_LIST.put(made.list, [{ appliance, kind: 'linked' }]);
       setWay('link');
       done.current?.(made.way);
       return true;
@@ -190,7 +190,7 @@ function useLinkEverywhere(input: {
           return k?.enrolled && k.peerId === a.contentPeerId ? [{ ...k, listedName: a.name ?? k.name }] : [];
         });
         setMissing(
-          missingPasskey(known, PERSONAL_LIST.get(), appliance).map((k) => ({
+          missingPasskey(known, PERSONAL_LIST.get(), appliance, PERSONAL_LIST.unlinked()).map((k) => ({
             known: k,
             name: k.listedName,
           })),
@@ -236,7 +236,7 @@ function useLinkEverywhere(input: {
         list: PERSONAL_LIST.get(),
         onPrompt: (step) => setPrompt(promptText(step, rawLocale)),
       });
-      PERSONAL_LIST.put(linked.list);
+      PERSONAL_LIST.put(linked.list, linked.outcomes);
       setSaid(personalPasskeyOutcomeWords(linked.outcomes, rawLocale));
       setEpoch((n) => n + 1);
     } catch (error) {

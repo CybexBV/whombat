@@ -242,6 +242,12 @@ describe('which Whombats still lack it', () => {
     expect(missingPasskey(known, listOf([HOME, CABIN]), HOME)).toEqual([]);
   });
 
+  it('include one the list names whose link didn’t go through', () => {
+    expect(missingPasskey(known, listOf([HOME, CABIN]), HOME, [CABIN]).map((k) => k.device)).toEqual([
+      'd-cabin',
+    ]);
+  });
+
   it('are none while the phone keeps no list: it is set up here first', () => {
     expect(missingPasskey(known, null, HOME)).toEqual([]);
   });

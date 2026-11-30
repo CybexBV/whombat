@@ -104,7 +104,7 @@ export function usePersonalPasskeySetup(input: {
         way,
         onPrompt: (step) => setPrompt(PROMPTS[step]()),
       });
-      PERSONAL_LIST.put(done.list);
+      PERSONAL_LIST.put(done.list, [{ appliance, kind: 'linked' }]);
       onDone?.(done.way);
       return true;
     } catch (error) {
