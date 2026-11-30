@@ -22,6 +22,8 @@ const FILES: Record<string, number> = {
   // result rows and its small buttons — each at least 44pt on iPhone and 48dp on Android (`SHELL_TARGET`).
   'src/ui/places.tsx': 3,
   'src/ui/topRow.tsx': 1,
+  // The open Whombat in a tab's top row (whombat-switcher.md): a `SHELL_TARGET` square at least, around its pill.
+  'src/ui/whombatButton.tsx': 1,
   'src/screens/SearchScreen.tsx': 3,
   // Servers and Connections (servers-connections-places.md): the `+` and the rows, at the shell's target, and Open to
   // the internet at the end of Servers.
@@ -230,10 +232,9 @@ const FILES: Record<string, number> = {
   'src/screens/NeedsYouSheet.tsx': 2,
   'src/screens/NewChatSheet.tsx': 0,
   'src/screens/ChatScreen.tsx': 0,
-  // Chat (chat-channel.md AP-2461): the 44dp Feedback beside its title; Settled's 44dp “Show more” and its rows (44dp
-  // min, chat-settle.md AP-6252); Chat's 44dp ⋯ on a narrow page; a channel's 44dp ⋯ to its settings (the owner's). A
-  // room's back is the header's back button.
-  'src/screens/ChatRoomScreen.tsx': 3,
+  // Chat (chat-channel.md AP-2461): a channel's 44dp ⋯ to its settings (the owner's). A room's back is the header's
+  // back button; Feedback is one of Places.
+  'src/screens/ChatRoomScreen.tsx': 1,
   // The Chat tab's rooms (app members-channels.md): each room a 44dp chip; the names after `@` in a channel, 44dp rows.
   'src/ui/roomStrip.tsx': 1,
   'src/ui/mentionSuggestions.tsx': 1,
