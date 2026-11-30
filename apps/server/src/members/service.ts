@@ -9,8 +9,8 @@
  * - Joining (`enroll.invite.accept`) makes, in one commit, a new account with a made-up address
  *   (`memberAccountEmail`), the person in the burrow with its own signing keys and the invitation's access, after the
  *   others, and enrolls the joining device (`via: 'invite'`); the owner's app hears `principal.created`.
- * - Removing a member revokes every device of theirs in the same commit (their sessions close as for any revocation)
- *   and marks them removed; their messages keep their name. Last-device protection is for the owner and doesn't apply.
+ * - Removing a member revokes every device of theirs and removes their passkeys in the same commit (their sessions
+ *   close as for any revocation) and marks them removed; their messages keep their name. Last-device protection is for the owner and doesn't apply.
  *   A removed member's keys stay refused. Only the owner invites, so a member has no invitations of their own.
  * - Inviting and joining wait while the release the box would go back to after a failed update doesn't know members
  *   (`NewerAutomationsGate.membersReady`): that release takes every enrolled device for the owner's, so a member must
@@ -387,6 +387,9 @@ export class MembersService {
       const row = await this.memberRow(tx, person.burrowId, input.principalId);
       const revocations: Revocation[] = [];
       if (row.accountId) {
+        // Their passkeys first: a join with one that is still checking waits for this, and its device is then among
+        // those revoked below.
+        await this.trust.passkeys.removeForAccount(tx, row.accountId, account.id, now);
         const live = await tx
           .select()
           .from(applianceEndpoints)
@@ -430,6 +433,7 @@ export class MembersService {
       return revocations;
     });
     for (const r of result) announceRevocation(this.services, r);
+    this.trust.boxPasskeys.declareSoon();
     return { removed: true as const, devices: result.length };
   }
 

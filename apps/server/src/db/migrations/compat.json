@@ -327,6 +327,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "The repository of a T3 Code thread's project (docs/decisions/chat-inbox.md): one nullable text column on t3_watches (repo), so a Chat thread handed to T3 Code shows its repository's icon before any pull request. The release before it reads and writes past it; a watch it makes is looked up by the next release's watcher."
+    },
+    "0053_personal_passkeys": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Your passkey opens every Whombat you're in (docs/decisions/one-passkey.md): two nullable columns on appliance_passkeys, owner_record (the newest owner-signed list of a passkey under whombat.app, kept so it reaches control later) and owner_record_acked (the revision control last took). The release before it reads and writes past them; it never accepts a passkey under whombat.app, and the list is sent again when this release runs again."
     }
   }
 }

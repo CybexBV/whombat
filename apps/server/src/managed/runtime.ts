@@ -367,6 +367,8 @@ export class ManagedRuntime {
     this.trust.ceremony.refresh();
     // Control keeps backup envelopes for the box passkeys it was told of: the set, at every start (own-address.md).
     this.trust.boxPasskeys.declareSoon();
+    // Your passkey's lists control hasn't taken yet (one-passkey.md): sent at every start.
+    this.trust.personalPasskeys.sendSoon();
     // The console's claim state (CC-08): claimed, waiting for a lookup lease, or in backoff from earlier failures.
     await this.trust.refreshClaimConsole();
     // Now that the claim state and the address are known: the claim link for control, while nobody claimed the box.
@@ -451,6 +453,8 @@ export class ManagedRuntime {
     void this.remoteHelp?.refresh();
     // Kit envelope copies at control follow Link (LNK-05): the set is declared again once Link runs.
     this.trust.boxPasskeys.declareSoon();
+    // So do your passkey's lists: what waited for Link goes now.
+    this.trust.personalPasskeys.sendSoon();
     if (this.link.active()) this.startDropOnce();
     this.trust.ceremony.refresh();
   }
@@ -494,6 +498,7 @@ export class ManagedRuntime {
     this.offLink?.();
     this.offLinkNotices?.();
     this.trust.boxPasskeys.stop();
+    this.trust.personalPasskeys.stop();
     this.diskAlerts.close();
     this.networkWatch.close();
     this.network.moves.close();
