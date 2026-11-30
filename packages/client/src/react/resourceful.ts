@@ -134,6 +134,18 @@ export function useSetAiGateway(burrow: string) {
   return useWrite(api.burrows.setAiGateway, (qc, data) => applyBurrow(qc, burrow, data.burrow));
 }
 
+/* Digger (docs/decisions/digger.md) ------------------------------------------------------------------------------- */
+
+/** Switch whether every supported turn runs on Digger; updates the burrow in bootstrap and `burrows.get`. */
+export function useSetDiggerAllTurns(burrow: string) {
+  return useWrite(api.burrows.setDiggerAllTurns, (qc, data) => applyBurrow(qc, burrow, data.burrow));
+}
+
+/** Switch whether new private chats start on Digger; updates the burrow in bootstrap and `burrows.get`. */
+export function useSetDiggerNewChats(burrow: string) {
+  return useWrite(api.burrows.setDiggerNewChats, (qc, data) => applyBurrow(qc, burrow, data.burrow));
+}
+
 /* A model on your network (Whombat hermes-engine.md HE-32; contracts 0.124 CT-1171; app AP-5008) ---------------------- */
 
 /**

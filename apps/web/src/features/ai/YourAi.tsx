@@ -73,6 +73,7 @@ import {
 import styles from './ai.module.css';
 import { foldSummary, signInsHelp, YOUR_AI_TEXT } from './aiSummary';
 import { ClientRow } from './ClientRow';
+import { DiggerSection } from './DiggerSection';
 import { LocalModelSection } from './LocalModelSection';
 import { SignInRow, type SignInRowProps } from './SignIn';
 import { useAiRefresh, useClientsStatus, useSignInsStatus } from './useAi';
@@ -173,6 +174,7 @@ export function YourAi({
   );
   const machine = (
     <>
+      {bootstrap ? <DiggerSection burrow={burrow} burrowView={bootstrap.burrow} /> : null}
       {pool ? <GatewayUsage pool={pool} now={now} timeZone={viewer.timeZone} /> : null}
       {bootstrap ? <LocalModelSection burrow={burrow} view={localModelOf(bootstrap.burrow)} /> : null}
       {bootstrap ? <WebSearchSection burrow={burrow} view={webSearchOf(bootstrap.burrow)} /> : null}

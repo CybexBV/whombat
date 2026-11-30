@@ -7,6 +7,7 @@
  * core's usage text. ChatGPT needs nothing installed: its card shows whatever the clients list says, and has no client
  * line (chatgpt-no-client.md AP-5618). Pure.
  */
+import { type DiggerSwitchCall, diggerSwitch, diggerSwitchText } from '@whombat/client';
 import {
   CLIENT_NAMES,
   clientOf,
@@ -229,4 +230,29 @@ export function aiProviderCards(input: {
 export function meterLabel(m: AiMeterView, locale?: string | null): string {
   const used = mobileTranslator(locale).t('settings2.ai.meterUsed', { label: m.label, pct: m.pctText });
   return [used, m.word, m.resets].filter(Boolean).join(', ');
+}
+
+export interface DiggerRowView {
+  on: boolean;
+  label: string;
+  hint: string;
+  calls: readonly DiggerSwitchCall[];
+}
+
+/** View model for the “Use Digger” switch on AI on this Whombat, or null when hidden. */
+export function diggerRowView(input: {
+  burrow: { diggerNewChats?: boolean | null; diggerAllTurns?: boolean | null } | null | undefined;
+  channel: 'production' | 'development' | null | undefined;
+  canManage?: boolean;
+  assistant: string;
+  locale?: string | null;
+}): DiggerRowView | null {
+  const state = diggerSwitch({
+    burrow: input.burrow,
+    channel: input.channel,
+    ...(input.canManage !== undefined ? { canManage: input.canManage } : {}),
+  });
+  if (!state.shown) return null;
+  const text = diggerSwitchText(input.assistant, input.locale);
+  return { on: state.on, label: text.label, hint: text.hint, calls: state.calls };
 }

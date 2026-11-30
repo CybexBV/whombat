@@ -130,6 +130,7 @@ describe('Search (phone-shell-final.md)', () => {
     // Tailscale is Network and access's; the keys a page under What it may do.
     expect(found('tailscale')).toContain('setting:network');
     expect(found('keys')).toEqual(expect.arrayContaining(['setting:may', 'setting:keys']));
+    expect(found('digger')).toEqual(expect.arrayContaining(['setting:ai', 'setting:machine']));
     expect(found('audit')).toContain('setting:audit');
     const keysRow = settings.find((s) => s.key === 'keys');
     expect(keysRow?.target).toEqual({ kind: 'page', name: 'SettingsAdvancedPart', params: { part: 'keys' } });

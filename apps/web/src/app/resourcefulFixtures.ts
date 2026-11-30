@@ -59,6 +59,8 @@ const ENDPOINTS = API_ENDPOINTS.filter((e) =>
     'schedules.resume',
     'schedules.remove',
     'burrows.setAgentsReachLan',
+    'burrows.setDiggerAllTurns',
+    'burrows.setDiggerNewChats',
     'connections.findMyWatchCancel',
     'things.cancelWatch',
   ].includes(e.id),
@@ -256,6 +258,8 @@ export function createResourcefulFixtures(options: { seed?: boolean } = {}): Res
       }
     : null;
   let reachLan = true;
+  let diggerNewChats = false;
+  let diggerAllTurns = false;
   /** Risk-row approvals decided with “Always allow” (RA-06): their scope reads `agent`. */
   const alwaysAllowed = new Set<number>();
   let seq = 0;
@@ -335,7 +339,38 @@ export function createResourcefulFixtures(options: { seed?: boolean } = {}): Res
         new Request(new URL(`${API_BASE}/burrows/${burrow.slug}/bootstrap`, url.origin)),
       );
       const data = (await res.json()) as { burrow: Burrow };
-      return json({ burrow: { ...data.burrow, agentsReachLan: reachLan }, eventId: `evt_lan_${++seq}` });
+      return json({
+        burrow: { ...data.burrow, agentsReachLan: reachLan, diggerNewChats, diggerAllTurns },
+        eventId: `evt_lan_${++seq}`,
+      });
+    },
+    'burrows.setDiggerAllTurns': async (_p, body, req, inner) => {
+      const next = body.diggerAllTurns === true;
+      const changed = next !== diggerAllTurns;
+      diggerAllTurns = next;
+      const url = new URL(req.url, 'http://fixtures.local');
+      const res = await inner(
+        new Request(new URL(`${API_BASE}/burrows/${burrow.slug}/bootstrap`, url.origin)),
+      );
+      const data = (await res.json()) as { burrow: Burrow };
+      return json({
+        burrow: { ...data.burrow, agentsReachLan: reachLan, diggerNewChats, diggerAllTurns },
+        eventId: changed ? `evt_digger_${++seq}` : null,
+      });
+    },
+    'burrows.setDiggerNewChats': async (_p, body, req, inner) => {
+      const next = body.diggerNewChats === true;
+      const changed = next !== diggerNewChats;
+      diggerNewChats = next;
+      const url = new URL(req.url, 'http://fixtures.local');
+      const res = await inner(
+        new Request(new URL(`${API_BASE}/burrows/${burrow.slug}/bootstrap`, url.origin)),
+      );
+      const data = (await res.json()) as { burrow: Burrow };
+      return json({
+        burrow: { ...data.burrow, agentsReachLan: reachLan, diggerNewChats, diggerAllTurns },
+        eventId: changed ? `evt_digger_${++seq}` : null,
+      });
     },
   };
 
@@ -428,7 +463,10 @@ export function createResourcefulFixtures(options: { seed?: boolean } = {}): Res
       const path = url.pathname.startsWith(API_BASE) ? url.pathname.slice(API_BASE.length) : url.pathname;
       if (path === `/burrows/${burrow.slug}/bootstrap` || path === `/burrows/${burrow.slug}`) {
         const data = (await response.json()) as { burrow: Burrow };
-        return json({ ...data, burrow: { ...data.burrow, agentsReachLan: reachLan } });
+        return json({
+          ...data,
+          burrow: { ...data.burrow, agentsReachLan: reachLan, diggerNewChats, diggerAllTurns },
+        });
       }
       if (/^\/burrows\/[^/]+\/approvals\/\d+$/.test(path)) {
         const data = (await response.json()) as { approval: Approval };

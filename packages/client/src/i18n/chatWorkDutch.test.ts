@@ -5,6 +5,7 @@ import { automationPageText } from '../automationView';
 import { AVATAR_COPY, AvatarImageError, avatarCopy, avatarErrorText } from '../avatarPhoto';
 import { CHAT_WORDS, chatWords } from '../chat/rooms';
 import { SETTLE_WORDS, settleFinishedToast, settleWords } from '../chat/settle';
+import { diggerSwitchText } from '../digger';
 import { filesCopy, filesCountText, folderNameProblem, movedText } from '../files';
 import { gatewayText } from '../gateway';
 import { handoffWords, OPEN_IN_T3_CODE } from '../handoff';
@@ -113,6 +114,8 @@ describe('English stays as it was', () => {
     expect(skillHubText().title).toBe(skillHubText().title);
     expect(voiceText().recordingNow).toBe(voiceText().recordingNow);
     expect(gatewayText().section).toBe(gatewayText().section);
+    expect(diggerSwitchText('Dusty').label).toBe('Use Digger');
+    expect(diggerSwitchText('Dusty', 'nl').label).toBe('Digger gebruiken');
     expect(looksAheadText().primary).toBe(looksAheadText().primary);
     expect(memoryText().add).toBe(memoryText().add);
     expect(words(lookPlanWords())).toEqual(words(lookPlanWords()));
