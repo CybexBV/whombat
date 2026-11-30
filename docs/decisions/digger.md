@@ -1,4 +1,4 @@
-# Digger: Whombat's own engine (DGR-01…DGR-38)
+# Digger: Whombat's own engine (DGR-01…DGR-39)
 
 Owner accepted [the Digger plan](../digger/plan.md) on 30 November 2026, with two choices settled at acceptance:
 the pilot supports both Claude forms (the owner's own plan and the AI gateway), and parity work may be built behind
@@ -45,3 +45,4 @@ decision.
 | DGR-36 | **Digger's post-answer review and `skill_manage` follow Hermes's**: the same cadence and unattended guards (memory add-only, no deletes, read before write, the skills scan) and Hermes's per-skill lock files; no hub tool for the agent, the hub stays in Settings → Skills. | Both engines keep the same memory and skills safely, and Dusty gets no tool under Digger it doesn't have under Hermes. |
 | DGR-37 | **An outsider's Digger turn never enters the person's pod**: a Digger started for that turn alone runs in the turn's task sandbox with only `profiles/_feedback` mounted, under that profile's lock, one at a time, with no memory, skills, review or Vault, and only a ChatGPT access token lent for the turn. | Matches what Hermes guarantees outsiders today: nothing of the owner's profile or sign-ins is reachable from their turns. |
 | DGR-38 | **`diggerAllTurns` widens Digger only to turns named on explicit lists** (triggers, modes, providers); anything unnamed stays on Hermes, and a route without a stage counts as the pilot's. | A new kind of turn reaches Digger only when someone decides it should, so the switch can't widen by accident. |
+| DGR-39 | **A session log is only ever appended to**: a compaction adds a checkpoint line (what it summarised, the summary, a revision) and the review's and compaction's model use add usage lines; old lines are never rewritten. | A crash mid-compaction can't lose a conversation, a cold resume replays exactly what the warm engine had, and search can still find what was summarised. |
