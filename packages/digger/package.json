@@ -18,7 +18,8 @@
     "./skills": "./src/skills/index.ts",
     "./usage": "./src/usage/index.ts",
     "./readiness": "./src/readiness.ts",
-    "./routes": "./src/routes/index.ts"
+    "./routes": "./src/routes/index.ts",
+    "./compress": "./src/compress/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
