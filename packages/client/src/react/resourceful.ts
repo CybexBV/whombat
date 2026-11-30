@@ -114,6 +114,16 @@ export function useSetAgentsReachLan(burrow: string) {
   return useWrite(api.burrows.setAgentsReachLan, (qc, data) => applyBurrow(qc, burrow, data.burrow));
 }
 
+/* The Whombat's name ---------------------------------------------------------------------------------------------- */
+
+/**
+ * Rename the burrow, which on a box is the Whombat's own name (`burrows.update`, owners): the side bar takes it at once,
+ * and the box gives it to its screen and its account.
+ */
+export function useRenameBurrow(burrow: string) {
+  return useWrite(api.burrows.update, (qc, data) => applyBurrow(qc, burrow, data.burrow));
+}
+
 /* The AI gateway's switches (Whombat ai-gateway.md AIG-05; app AP-1117) ------------------------------------------- */
 
 /**

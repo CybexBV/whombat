@@ -530,8 +530,9 @@ function createWorld() {
 
 type World = ReturnType<typeof createWorld>;
 
-function handleBootstrap(): Response {
-  return jsonResponse(bootstrap(), 200);
+function handleBootstrap(name: string | null): Response {
+  const b = bootstrap();
+  return jsonResponse(name ? { ...b, burrow: { ...b.burrow, name } } : b, 200);
 }
 
 function handleConversationDetail(world: World, conversationId: string): Response {
@@ -951,6 +952,8 @@ export function createFixtureFetch(options: FixtureFetchOptions = {}): typeof fe
   const memory = createMemoryWorld();
   const services = createServicesWorld();
   const skills = createSkillsWorld();
+  /** A rename in Settings (`burrows.update`); null keeps the mock world's name. */
+  let burrowName: string | null = null;
   const vaultContext = {
     append: (input: Parameters<World['appendWorldEvent']>[0]) => world.appendWorldEvent(input),
     agent: () => world.agent,
@@ -994,7 +997,12 @@ export function createFixtureFetch(options: FixtureFetchOptions = {}): typeof fe
 
     switch (ep.id) {
       case 'conversations.bootstrap':
-        return handleBootstrap();
+        return handleBootstrap(burrowName);
+      case 'burrows.update': {
+        const body = (await req.json()) as { name?: string };
+        if (body.name?.trim()) burrowName = body.name.trim();
+        return jsonResponse({ burrow: { ...burrow, name: burrowName ?? burrow.name } }, 200);
+      }
       case 'conversations.get':
         return handleConversationDetail(world, param(params, 'conversationId'));
       case 'conversations.list': {
@@ -1173,6 +1181,7 @@ const IMPLEMENTED = new Set([
   'onboarding.get',
   'canvases.list',
   'burrows.slugCheck',
+  'burrows.update',
   // 3.0 (CT-1533): the agent's services (`services.ts`).
   ...SERVICES_ENDPOINT_IDS,
   // 0.125 (CT-1200…CT-1206): Mara's memory and the agent's notes (`memory.ts`).

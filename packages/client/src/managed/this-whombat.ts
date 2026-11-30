@@ -6,7 +6,7 @@
  */
 import { interpolate } from '@whombat/core/i18n';
 import { clientTranslator, clientTree } from '../i18n/catalog';
-import { HERMES_WORDS_TREE, THIS_WHOMBAT_WORDS } from '../i18n/messages/thisWhombat';
+import { HERMES_WORDS_TREE, THIS_WHOMBAT_WORDS, WHOMBAT_NAME_WORDS } from '../i18n/messages/thisWhombat';
 import type { ApplianceStatus, LicenceView } from '../session/managed-ops';
 import { backupPasskeyAsked } from './backup-options';
 import { licenceSummary, licenceUsage } from './licence';
@@ -29,6 +29,19 @@ export type WhombatAction =
   | 'saveKit'
   | 'openDevices'
   | 'setUpPasskey';
+
+/**
+ * Help and about → NAME, on the web and the phone: the Whombat's own name, the one in the side bar, and Rename. The box
+ * gives the new name to its screen and its account itself.
+ */
+export function whombatNameText(locale?: string | null) {
+  const w = clientTree(locale, WHOMBAT_NAME_WORDS);
+  return {
+    ...w,
+    renameLabel: (name: string) => interpolate(w.renameLabel, { name }),
+    done: (name: string) => interpolate(w.done, { name }),
+  };
+}
 
 /**
  * About → VERSION's “Hermes Agent” row (contracts 3.8 `ApplianceInfo.hermes`; Whombat hermes-updates.md HU-02; app

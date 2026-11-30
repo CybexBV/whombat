@@ -212,7 +212,7 @@ a full set. The certificate watch judges every served host; Cloudflare's two cer
   activity, what's coming up: `desk/calm-sources.ts`) and core's planner (`deskCalmFor`, `domain/desk-calm.ts`) decides
   what shows from the person's choices (`DeskSettings.show`, set in Settings → Screens, which previews it with
   `desk.preview`); the console draws `DeskGlance.calm`. The glance reads each widget's newest point only, and it and
-  Home's overview read what their parts share once per request (`homeReads`, the registry sources' `SourceCtx.reads`). The box learns its own name from the app (`desk.setName`).
+  Home's overview read what their parts share once per request (`homeReads`, the registry sources' `SourceCtx.reads`). The box learns its own name from the app (`desk.setName`) until someone renames it in its own Settings (Help and about → NAME, `update_burrow`): from then on it keeps that name, and an app's copy of its account's name doesn't replace it (`namedInSettings`).
   Every screen is a grid of widgets the person arranges ([desk-display.md](../decisions/desk-display.md)):
   the box's own, each monitor the console reports through the desk socket's `size`, each tablet or
   computer enrolled as a screen, each a row of `screens` (`desk/screens.ts`) with its layout, pages and pop-ups, the

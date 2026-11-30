@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 30 November 2026
 
+- Rename your Whombat under Settings → Help and about. The new name shows in the side bar, on its screen and in
+  your Whombat Link account.
 - Once you make a channel, your chats with your assistant move under Channels as Private, at the top, with the same
   menu. Chat no longer shows twice in the side bar.
 - A new Whombat gets its updates from Production, whichever installer you used. Before, many new Whombats were on
