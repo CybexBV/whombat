@@ -26,6 +26,7 @@ import { deleteMessage, editMessage } from '../commands/message-edits';
 import { sendMessage } from '../commands/messages';
 import { dispatches, hermesSessionDrops, messages, principals, runs } from '../db/schema/index';
 import { indexMessage } from '../domain/search-index';
+import { recordGatewayRoute } from '../gateway/claim';
 import { hermesHomeRestored, hermesHousekeeping, kickHermesHousekeeping } from '../hermes-home/housekeeping';
 import { PRUNE_EVERY_MS } from '../hermes-home/prune';
 import { useHermesHome } from '../hermes-home/service';
@@ -488,6 +489,40 @@ describe('a channel thread several people ask in (members-channels.md)', () => {
     // as having seen everything, so no member's turn carries it on.
     const [kept] = await t.services.db.select().from(dispatches).where(eq(dispatches.id, first.dispatch.id));
     expect(kept).toMatchObject({ providerSessionId: 'hermes:moved-otto', hiddenChannels: null });
+  });
+
+  it('a turn that goes on in another session, or on another route, leaves the one it named to the owner', async () => {
+    const hiddenOf = async (id: string) => {
+      const [row] = await t.services.db.select().from(dispatches).where(eq(dispatches.id, id));
+      return row;
+    };
+    const root = await say(otto, lobby, '@Dusty start a list.');
+    const first = await claim();
+    await complete(first, { outcome: 'done', providerSessionId: 'hermes:otto-list' });
+    expect((await hiddenOf(first.dispatch.id))?.hiddenChannels).not.toBeNull();
+
+    // His next turn carries the session on, and the runner reports it went on in a new one.
+    await say(otto, lobby, '@Dusty add milk.', root);
+    const second = await claim();
+    expect(second.dispatch.providerSessionId).toBe('hermes:otto-list');
+    await beat(second, 'hermes:otto-list-2');
+    expect(await hiddenOf(first.dispatch.id)).toMatchObject({
+      providerSessionId: 'hermes:otto-list',
+      hiddenChannels: null,
+    });
+    await complete(second, { outcome: 'done' });
+
+    // The next one carries on the new session, then starts on another route: the new session is left the same way.
+    await say(otto, lobby, '@Dusty add bread.', root);
+    const third = await claim();
+    expect(third.dispatch.providerSessionId).toBe('hermes:otto-list-2');
+    await recordGatewayRoute(t.services, third.dispatch.id, null, { fresh: true });
+    expect(await hiddenOf(second.dispatch.id)).toMatchObject({
+      providerSessionId: 'hermes:otto-list-2',
+      hiddenChannels: null,
+    });
+    expect((await hiddenOf(third.dispatch.id))?.providerSessionId).toBeNull();
+    await complete(third, { outcome: 'done' });
   });
 
   it('a session only the turn moving off it named is forgotten', async () => {

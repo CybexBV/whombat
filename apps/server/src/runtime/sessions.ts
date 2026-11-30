@@ -228,6 +228,7 @@ export async function leaveSession(
   ctx: Pick<ApplyContext, 'tx' | 'services' | 'background' | 'now'>,
   d: Pick<DispatchRow, 'id' | 'agentId' | 'onBehalfOfAccountId'>,
   session: string,
+  forgetUnnamed = true,
 ): Promise<void> {
   const others = await ctx.tx
     .update(dispatches)
@@ -240,7 +241,7 @@ export async function leaveSession(
       ),
     )
     .returning({ id: dispatches.id });
-  if (others.length) return;
+  if (others.length || !forgetUnnamed) return;
   const key = sessionDropKey(session);
   if (key) await dropSessions(ctx, [{ home: homeOf(d.onBehalfOfAccountId), session: key }]);
 }
@@ -561,13 +562,18 @@ export async function dropSessions(
  * and ignores any session the server forgot meanwhile (an edited message, a deleted thread, or Clear chats).
  */
 export async function sessionReport(
-  tx: Tx,
-  row: Pick<DispatchRow, 'onBehalfOfAccountId' | 'engine'>,
+  ctx: Pick<ApplyContext, 'tx' | 'services' | 'background' | 'now'>,
+  row: Pick<DispatchRow, 'id' | 'agentId' | 'onBehalfOfAccountId' | 'engine' | 'providerSessionId'>,
   body: { providerSessionId?: string | undefined },
 ) {
   if (!body.providerSessionId) return {};
   if (isEngineSessionId(body.providerSessionId) && !sessionMatchesEngine(body.providerSessionId, row.engine))
     return {};
-  if (await sessionForgotten(tx, homeOf(row.onBehalfOfAccountId), body.providerSessionId)) return {};
+  if (await sessionForgotten(ctx.tx, homeOf(row.onBehalfOfAccountId), body.providerSessionId)) return {};
+  // The turn went on in another session than the one it named (the runner started afresh, or the engine carried on in
+  // a new one): the one it leaves may hold what it read, for whoever asked. Not forgotten when nothing else names it:
+  // the new one may have grown from it.
+  if (row.providerSessionId && row.providerSessionId !== body.providerSessionId)
+    await leaveSession(ctx, row, row.providerSessionId, false);
   return { providerSessionId: body.providerSessionId };
 }

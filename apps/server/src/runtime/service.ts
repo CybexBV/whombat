@@ -845,7 +845,11 @@ export class RunnerRuntime {
           leaseExpiresAt: new Date(now.getTime() + this.options.leaseMs),
           // A live turn keeps its Whombat tools however long it runs, within its wall time (EA-04).
           tokenExpiresAt: slidTokenExpiry(this.services, now),
-          ...(await sessionReport(tx, row, body)),
+          ...(await sessionReport(
+            { tx, services: this.services, background: session.background.bind(session), now },
+            row,
+            body,
+          )),
           ...(reason ? { cancelReason: reason } : {}),
         })
         .where(and(eq(dispatches.id, id), inArray(dispatches.state, [...LIVE]), ...holding(body)))
@@ -1015,6 +1019,7 @@ export class RunnerRuntime {
     {
       const [row] = await tx.select().from(dispatches).where(eq(dispatches.id, id)).for('update');
       if (!row) return null;
+      const ctx = { tx, services: this.services, background: session.background.bind(session), now };
       const renewed =
         guard.expiredBy &&
         (!LIVE.includes(row.state as (typeof LIVE)[number]) ||
@@ -1052,7 +1057,7 @@ export class RunnerRuntime {
           .update(dispatches)
           .set({
             leaseExpiresAt: null,
-            ...(body.outcome !== 'failed' ? await sessionReport(tx, row, body) : {}),
+            ...(body.outcome !== 'failed' ? await sessionReport(ctx, row, body) : {}),
             ...(body.usage ? { usage: body.usage } : {}),
           })
           .where(eq(dispatches.id, id));
@@ -1077,7 +1082,7 @@ export class RunnerRuntime {
         : undefined;
       const base = {
         leaseExpiresAt: null,
-        ...(await sessionReport(tx, row, body)),
+        ...(await sessionReport(ctx, row, body)),
         ...(usage ? { usage } : {}),
       };
       if (body.outcome === 'done') {
@@ -1132,12 +1137,10 @@ export class RunnerRuntime {
       ) {
         // Hermes retries a failed resumed session fresh because Hermes's store may have lost it; Digger keeps its session.
         const freshRetry = row.engine !== 'digger' && !uncounted && (await resumedEarlierSession(tx, row));
-        if (freshRetry && row.providerSessionId)
-          await leaveSession(
-            { tx, services: this.services, background: session.background.bind(session), now },
-            row,
-            row.providerSessionId,
-          );
+        // The session the attempt ran in: the one it named, or the one its last report named.
+        const ran =
+          ('providerSessionId' in base ? base.providerSessionId : undefined) ?? row.providerSessionId;
+        if (freshRetry && ran) await leaveSession(ctx, row, ran);
         await tx
           .update(dispatches)
           .set({
