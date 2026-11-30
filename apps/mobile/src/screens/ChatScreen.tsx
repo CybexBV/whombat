@@ -6,9 +6,9 @@
  * rooms load.
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { channelLabel, chatLinkTarget } from '@whombat/client';
+import { channelLabel, chatLinkTarget, chatLinkUnknown } from '@whombat/client';
 import { useChannels, useChatRooms } from '@whombat/client/react';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { useIsOwner } from '../data/role';
 import { useI18n } from '../i18n';
@@ -28,9 +28,21 @@ export function ChatScreen({ route, navigation }: Props) {
   const roomsKnown = !owner || rooms.known || !!rooms.error;
   const channelsKnown = !!channels.data || !!channels.error;
   const list = channels.data?.channels;
+  // A channel made a moment ago (a push for it) isn't in a list read just before: the channels are read once more
+  // before the link falls back to Chat.
+  const [reread, setReread] = useState<'no' | 'reading' | 'done'>('no');
+  const unknown =
+    roomsKnown && channelsKnown && chatLinkUnknown({ rooms, channels: list, id: conversationId });
+  const { refetch } = channels;
+  useEffect(() => {
+    if (!unknown || reread !== 'no') return;
+    setReread('reading');
+    void refetch().finally(() => setReread('done'));
+  }, [unknown, reread, refetch]);
+  const ready = roomsKnown && channelsKnown && (!unknown || reread === 'done');
   const target = useMemo(
     () =>
-      roomsKnown && channelsKnown
+      ready
         ? chatLinkTarget({
             rooms,
             channels: list ?? null,
@@ -40,7 +52,7 @@ export function ChatScreen({ route, navigation }: Props) {
             message: anchor ?? null,
           })
         : null,
-    [roomsKnown, channelsKnown, rooms, list, owner, conversationId, thread, anchor],
+    [ready, rooms, list, owner, conversationId, thread, anchor],
   );
   const channel = target?.place === 'channel' ? list?.find((c) => c.id === target.id) : undefined;
   const back = channel ? channelLabel(channel.name, rawLocale) : undefined;

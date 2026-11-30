@@ -671,8 +671,11 @@ async function chatsRedirect(
       ? await services.queryClient.ensureQueryData(services.queries.chats.list(params)).catch(() => null)
       : null;
   const rooms = chatRoomsOf(list?.chats);
+  // A channel made a moment ago (a push for it) isn't in a list read just before: read it again, even if still fresh.
   if (chatLinkUnknown({ rooms, channels: channels?.channels, id }))
-    channels = await services.queryClient.fetchQuery(channelsQuery).catch(() => channels);
+    channels = await services.queryClient
+      .fetchQuery({ ...channelsQuery, staleTime: 0 })
+      .catch(() => channels);
   const message = hash.replace(/^#/, '');
   const target = chatLinkTarget({
     rooms,
