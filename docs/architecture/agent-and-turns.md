@@ -36,19 +36,23 @@ Automations. Code finds it by kind
   Whombat's tools (`CAPPED_TOOLS`, `mcp/served.ts`): those that look and read, a reply in its own thread, and
   the keyed ones whose change becomes a card; a tool left out is refused when called. It holds no Vault entries,
   sign-ins, Vault servers or browser (the agent's browser is signed in as the owner), and runs only commands the owner
-  approves on its own card: each yes lets that one command run once, whatever scope was picked, a command too long to
-  show whole on a card isn't asked about, and a command that needs no key isn't run (`TurnCommands`, `apps/runner`).
-  Its cards
-  go into the channel thread it was asked in (`turnChannel`), and only the owner answers them (`approvals.decide` is
-  `owner_only` for a member). Hermes's policy blocks memory and skill writes, file changes, the model's own code,
-  helpers and the Vault's servers in a capped turn, and turns the post-answer review off; reading stays. Capped and
-  uncapped requests never share a queued turn, a running turn, its follow-ups or a Hermes session, and what a capped
-  turn leads to (a follow-up, a run's turn, an approval's yes or no, a job's or followed thread's news, a reminder, a
-  guide's wake, a retry, More detail on its reply) stays capped and keeps who asked (`askedOf`, `domain/dispatch.ts`;
-  `askedFrom`, `domain/wake.ts`). When a turn is claimed, who asked is read again: a member removed or now only talking
-  cancels it quietly, one now only asking caps it, and it then resumes no session of theirs from before. A follow-up
-  joins a running turn only while its asker still asks as that turn does, and a retry is refused for someone who can't
-  ask any more. [members-channels.md](../decisions/members-channels.md)
+  approves on its own card: the card offers only Allow once (its scope is `once` from the start), each yes lets that
+  exact command (quoted text, line breaks and here-documents as written, `normaliseCommand`) run once in that turn or
+  the one its yes wakes, a command too long to show whole on a card isn't asked about, and a command that needs no key
+  isn't run (`TurnCommands`, `apps/runner`). It asks and acts only in its own conversation. Its cards, those for the
+  owner's mail, calendar and files included, go into the channel thread it was asked in (`turnChannel`); a member sees
+  only what kind of change such a card is (`members/approval-view.ts`), and only the owner answers them
+  (`approvals.decide` is `owner_only` for a member). Hermes's policy blocks memory and skill writes, file changes, the
+  model's own code, its process tool, helpers and the Vault's servers in a capped turn, and turns the post-answer
+  review off; reading stays. Capped and uncapped requests never share a queued turn, a running turn, its follow-ups or a
+  Hermes session, and what a capped turn leads to (a follow-up, a run's turn, an approval's yes or no, a job's or
+  followed thread's news, a reminder, a guide's wake, a retry) stays capped and keeps who asked (`askedOf`,
+  `domain/dispatch.ts`; `askedFrom`, `domain/wake.ts`); More detail on its reply stays capped as the turn of whoever
+  asked for it. A wake joins a queued turn only of the same asker and cap, and a followed T3 Code thread wakes as the
+  turn that last handed it work (`t3_watches.origin_dispatch_id`). When a turn is claimed, who asked is read again: a
+  member removed or now only talking cancels it quietly, one now only asking caps it, and it then resumes no session of
+  theirs from before. A follow-up joins a running turn only while its asker still asks as that turn does, and a retry is
+  refused for someone who can't ask any more. [members-channels.md](../decisions/members-channels.md)
 - **An outsiders' turn** — a Feedback assessment, what a tracker customer's report or reply starts, incoming mail —
   is queued for nobody (`runtime/person.ts`). Its room is usually the person's Chat or Feedback room, so it works in
   its own thread there: it gets its request and that thread but never the room's recent messages or Files, and its
