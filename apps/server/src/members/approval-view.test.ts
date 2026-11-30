@@ -350,6 +350,42 @@ describe('what a member’s devices are sent of an approval card', () => {
     expect(memberRow(rows.permission).title).toContain('Bash');
   });
 
+  it('shows a member work handed over to T3 Code without its command lines or its question', () => {
+    const handoff = {
+      id: 't3-thread-1',
+      to: 't3code',
+      conversationId: 'cnv_1',
+      rootId: null,
+      agentId: 'prn_dusty',
+      title: 'Dusty - Fix the tests',
+      state: 'asked',
+      since: null,
+      endedAt: null,
+      outcome: null,
+      steps: [{ text: 'Running the tests', detail: 'DATABASE_URL=postgres://secret pnpm test', done: false }],
+      asks: 'Use the secret token from .env?',
+      pullRequests: [],
+      program: null,
+      url: null,
+      question: {
+        requestId: 'r1',
+        questionId: 'q1',
+        text: 'Use the secret token from .env?',
+        options: [],
+        multiSelect: false,
+      },
+    };
+    const event = eventForMember({
+      type: 'conversation.handoffs',
+      conversationId: 'cnv_1',
+      handoffs: [handoff],
+    } as unknown as RealtimeEvent);
+    expect(JSON.stringify(event)).not.toContain('secret');
+    if (event.type !== 'conversation.handoffs') throw new Error('not a hand-over frame');
+    expect(event.handoffs[0]?.steps[0]).toMatchObject({ text: 'Running the tests', done: false });
+    expect(event.handoffs[0]).toMatchObject({ title: 'Dusty - Fix the tests', state: 'asked' });
+  });
+
   it('keeps a blocked row blocked, with the key it needed, and an approval’s number', () => {
     const blocked = storedActivity({
       kind: 'command',
