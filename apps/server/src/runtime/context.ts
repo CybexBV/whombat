@@ -29,7 +29,7 @@ import { issueDispatchToken } from '../auth/agent-tokens';
 import { approvedPushFor, dispatchInstructions, dispatchWorkspace } from '../automations/workspace';
 import { browserContextFor, turnLoginsFor } from '../browser/context';
 import { changeWindowOf } from '../care/window';
-import { channelsHiddenFromTurn } from '../channels/access';
+import { channelsHiddenInTurn } from '../channels/access';
 import { turnTopic } from '../chats/read';
 import { readsRoom, threadedRoom } from '../chats/rooms';
 import { turnRuntimeOf } from '../chats/runtime-rules';
@@ -957,7 +957,7 @@ async function askedByContext(
   principalRows: readonly PrincipalRow[],
   person: PrincipalRow | null,
 ): Promise<DispatchContextType['askedBy']> {
-  const channelsHidden = async () => (await channelsHiddenFromTurn(db, row)).length > 0;
+  const channelsHidden = async () => (await channelsHiddenInTurn(db, row)).length > 0;
   // A capped turn stays capped on the runner even when who asked can't be read: the cap never depends on the asker.
   const cappedFallback = async () =>
     row.capped
@@ -1018,7 +1018,7 @@ async function askerChannelsFact(
   row: DispatchRow,
   principals: readonly PrincipalRow[],
 ): Promise<string[]> {
-  if (!(await channelsHiddenFromTurn(db, row)).length) return [];
+  if (!(await channelsHiddenInTurn(db, row)).length) return [];
   const asker = row.askedById
     ? (principals.find((p) => p.id === row.askedById) ?? (await loadPrincipalRow(db, row.askedById)))
     : null;

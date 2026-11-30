@@ -5,7 +5,8 @@
  * runner delete them from the person's Hermes profile (the runner's Hermes-home service in this process, the scripted
  * Hermes answering `hermes sessions delete`); in a channel thread several people ask in, a member who doesn't see every
  * channel carries on only a session of their own turns from while they saw no more than now: a chat turn, a retry and a
- * run's next turn alike; and a turn they asked in a channel taken from them before it ran doesn't run.
+ * run's next turn alike; a channel opened to them during their turn stays shut for it; and a turn they asked in a
+ * channel taken from them before it ran doesn't run.
  */
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';
@@ -13,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { hermesPersonProfile } from '@whombat/agent-runtime';
 import { scriptedHermesLauncher } from '@whombat/agent-runtime/testing/hermes';
-import { type DispatchContext, newId, runnerApi } from '@whombat/core';
+import { type DispatchContext, MCP_TOOLS, newId, runnerApi } from '@whombat/core';
 import { HermesHomeService } from '@whombat/runner';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -23,9 +24,11 @@ import { clearChat } from '../chats/clear';
 import { deleteMessage, editMessage } from '../commands/message-edits';
 import { sendMessage } from '../commands/messages';
 import { dispatches, hermesSessionDrops, messages, runs } from '../db/schema/index';
+import { indexMessage } from '../domain/search-index';
 import { hermesHomeRestored, hermesHousekeeping, kickHermesHousekeeping } from '../hermes-home/housekeeping';
 import { PRUNE_EVERY_MS } from '../hermes-home/prune';
 import { useHermesHome } from '../hermes-home/service';
+import { onBehalfOf, TOOL_HANDLERS, type ToolContext } from '../mcp/tools';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { waitFor } from '../test/runner';
@@ -594,5 +597,65 @@ describe('a channel thread several people ask in (members-channels.md)', () => {
       .from(messages)
       .where(and(eq(messages.conversationId, payroll), eq(messages.threadRootId, root)));
     expect(said).toEqual([]);
+  });
+
+  /** A turn's tools, as its MCP calls run them. */
+  async function toolsOf(ctx: DispatchContext) {
+    const [row] = await t.services.db.select().from(dispatches).where(eq(dispatches.id, ctx.dispatch.id));
+    if (!row) throw new Error('no turn');
+    const tools: ToolContext = {
+      services: t.services,
+      agentId: IDS.dusty,
+      burrowId: t.burrowId,
+      dispatch: row,
+      onBehalfOf: await onBehalfOf(t.services, row),
+    };
+    return {
+      read: (conversationId: string) =>
+        TOOL_HANDLERS.read_conversation(
+          tools,
+          MCP_TOOLS.read_conversation.input.parse({ conversationId, limit: 20 }),
+        ),
+      find: async (query: string) => {
+        const out = await TOOL_HANDLERS.search(tools, MCP_TOOLS.search.input.parse({ query }));
+        return out.status === 'ok' ? out.results : [];
+      },
+    };
+  }
+
+  it('a channel opened to a member during their turn stays shut for that turn', async () => {
+    const WORD = 'marigoldledger';
+    const made = await t.commit(IDS.mara, createChannel, { name: 'finance', visibility: 'picked' });
+    if (made.status !== 'ok') throw new Error('no channel');
+    const finance = made.result.conversationId as string;
+    await indexMessage(t.services.db, await say(IDS.mara, finance, `The budget is ${WORD}.`));
+
+    const root = await say(otto, lobby, '@Dusty what is the budget?');
+    const first = await claim();
+    expect(first.askedBy).toMatchObject({ id: otto, channelsHidden: true });
+    // The owner opens Finance to Otto while the turn runs: it was hidden when the turn began, so the turn reads and
+    // finds nothing there, as its record says.
+    const opened = await t.commit(IDS.mara, updateChannel, { conversationId: finance, memberIds: [otto] });
+    expect(opened.status).toBe('ok');
+    const during = await toolsOf(first);
+    await expect(during.read(finance)).rejects.toMatchObject({ code: 'not_found' });
+    expect(await during.find(WORD)).toEqual([]);
+    await complete(first, { outcome: 'done', providerSessionId: 'hermes:otto-budget' });
+
+    // His next turn begins while he sees Finance: it carries that session on and reads there.
+    await say(otto, lobby, '@Dusty and now?', root);
+    const next = await claim();
+    expect(next.dispatch.providerSessionId).toBe('hermes:otto-budget');
+    const after = await toolsOf(next);
+    await expect(after.read(finance)).resolves.toMatchObject({ status: 'ok' });
+    expect((await after.find(WORD)).length).toBeGreaterThan(0);
+    await complete(next, { outcome: 'done', providerSessionId: 'hermes:otto-budget' });
+
+    // Finance is taken from him again: the session read it, so his next turn starts fresh.
+    await takeFromOtto(finance);
+    await say(otto, lobby, '@Dusty one more?', root);
+    const fresh = await claim();
+    expect(fresh.dispatch.providerSessionId).toBeNull();
+    await complete(fresh, { outcome: 'done' });
   });
 });
