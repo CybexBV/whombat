@@ -9,7 +9,10 @@
     "./model": "./src/model/index.ts",
     "./claude": "./src/claude/index.ts",
     "./gate": "./src/gate/index.ts",
-    "./tools": "./src/tools/index.ts"
+    "./tools": "./src/tools/index.ts",
+    "./loop": "./src/loop/index.ts",
+    "./session": "./src/session/index.ts",
+    "./writes": "./src/writes/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

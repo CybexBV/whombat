@@ -1,0 +1,824 @@
+/**
+ * Tool-call validation, segmented batch scheduling (parallel read-only allowlist vs sequential
+ * writes/asks/edits), per-dispatch write recording, repeat-guard enforcement, and ordered result assembly.
+ */
+import type {
+  ModelContentBlock,
+  ModelStopReason,
+  ModelTextBlock,
+  ModelToolCall,
+  ModelToolResultMessage,
+} from '../model/types.js';
+import { digestToolInput } from '../writes/digest.js';
+import type { WriteRecordStore } from '../writes/store.js';
+import type { CompletedWrite } from '../writes/types.js';
+import {
+  appendRepeatRedirectNote,
+  formatRepeatBlockedToolResult,
+  observeToolRepeat,
+  type RepeatGuardState,
+  type RepeatVerdict,
+  type ResolvedRepeatGuardConfig,
+} from './repeat-guard.js';
+import {
+  type BeforeToolCallHook,
+  type LoopEventSink,
+  type LoopTool,
+  type LoopToolContext,
+  type LoopToolOutcome,
+  type LoopToolResult,
+  TOOL_OUTPUT_TAIL,
+} from './types.js';
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Fail-closed read-only check: only explicitly read-only, non-edit, allowlisted tools count as read-only. */
+export function isToolReadOnly(tool: LoopTool | undefined, readOnlyAllowlist?: ReadonlySet<string>): boolean {
+  if (!tool) return false;
+  if (tool.readOnly !== true) return false;
+  if (tool.category === 'edit') return false;
+  if (readOnlyAllowlist !== undefined && !readOnlyAllowlist.has(tool.name)) return false;
+  return true;
+}
+
+/** True only when a tool is read-only, allowlisted, and does not pause to ask the person. */
+export function canRunToolInParallel(
+  tool: LoopTool | undefined,
+  readOnlyAllowlist?: ReadonlySet<string>,
+): boolean {
+  return isToolReadOnly(tool, readOnlyAllowlist) && tool?.asks !== true;
+}
+
+/** Anything not explicitly read-only fails closed as write-capable and is recorded per dispatch. */
+export function isWriteTool(tool: LoopTool | undefined, readOnlyAllowlist?: ReadonlySet<string>): boolean {
+  return !isToolReadOnly(tool, readOnlyAllowlist);
+}
+
+export interface IndexedToolCall {
+  index: number;
+  call: ModelToolCall;
+  tool: LoopTool | undefined;
+}
+
+export interface ToolSegment {
+  mode: 'parallel' | 'sequential';
+  items: IndexedToolCall[];
+}
+
+/**
+ * Partitions an assistant turn's tool calls into ordered contiguous segments so consecutive
+ * read-only allowlisted calls execute in parallel while writes, asks, edits and non-allowlisted
+ * calls act as strict sequential barriers that never overlap earlier or later work.
+ */
+export function planToolSegments(
+  toolCalls: readonly ModelToolCall[],
+  toolMap: ReadonlyMap<string, LoopTool>,
+  readOnlyAllowlist?: ReadonlySet<string>,
+): ToolSegment[] {
+  const segments: ToolSegment[] = [];
+  let parallelRun: IndexedToolCall[] = [];
+
+  const pushSequential = (items: IndexedToolCall[]) => {
+    const last = segments[segments.length - 1];
+    if (last && last.mode === 'sequential') {
+      last.items.push(...items);
+    } else {
+      segments.push({ mode: 'sequential', items: [...items] });
+    }
+  };
+
+  const flushParallel = () => {
+    if (parallelRun.length >= 2) {
+      segments.push({ mode: 'parallel', items: parallelRun });
+    } else if (parallelRun.length === 1) {
+      pushSequential(parallelRun);
+    }
+    parallelRun = [];
+  };
+
+  for (let index = 0; index < toolCalls.length; index++) {
+    const call = toolCalls[index];
+    if (!call) continue;
+    const tool = toolMap.get(call.name);
+    const item: IndexedToolCall = { index, call, tool };
+    if (!call.unparsed && canRunToolInParallel(tool, readOnlyAllowlist)) {
+      parallelRun.push(item);
+    } else {
+      flushParallel();
+      pushSequential([item]);
+    }
+  }
+  flushParallel();
+  return segments;
+}
+
+function contentToOutputTail(content: string | readonly ModelContentBlock[]): string | undefined {
+  let text: string;
+  if (typeof content === 'string') {
+    text = content;
+  } else {
+    text = content
+      .filter((b): b is ModelTextBlock => b.type === 'text')
+      .map((b) => b.text)
+      .join('\n');
+  }
+  if (!text) return undefined;
+  return text.length > TOOL_OUTPUT_TAIL ? text.slice(-TOOL_OUTPUT_TAIL) : text;
+}
+
+function validateSchemaInput(tool: LoopTool, input: Record<string, unknown>): string | null {
+  const required = tool.inputSchema.required;
+  if (Array.isArray(required)) {
+    const missing: string[] = [];
+    for (const key of required) {
+      if (typeof key === 'string' && (!Object.hasOwn(input, key) || input[key] === undefined)) {
+        missing.push(key);
+      }
+    }
+    if (missing.length > 0) {
+      return `Missing required argument${missing.length > 1 ? 's' : ''} for ${tool.name}: ${missing.join(', ')}.`;
+    }
+  }
+  if (tool.validate) {
+    const err = tool.validate(input);
+    if (typeof err === 'string' && err.trim().length > 0) return err.trim();
+  }
+  return null;
+}
+
+type ToolRunOutcome =
+  | { kind: 'ok'; result: LoopToolResult }
+  | { kind: 'error'; message: string }
+  | { kind: 'aborted' };
+
+/**
+ * Executes `fn` while racing against `signal` so Stop unblocks immediately even if a tool
+ * forgets to settle its promise on abort. Any late rejection after abort is swallowed.
+ */
+async function runWithAbort<T>(
+  fn: () => Promise<T> | T,
+  signal: AbortSignal,
+): Promise<{ aborted: true } | { aborted: false; value: T }> {
+  if (signal.aborted) return { aborted: true };
+  const promise = Promise.resolve(fn());
+
+  return await new Promise((resolve, reject) => {
+    let settled = false;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      // Swallow any late rejection from an abandoned tool promise after abort.
+      promise.catch(() => {});
+      resolve({ aborted: true });
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        if (settled) return;
+        settled = true;
+        resolve({ aborted: false, value });
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort);
+        if (settled) return;
+        settled = true;
+        reject(err);
+      },
+    );
+  });
+}
+
+async function runToolSafely(
+  tool: LoopTool,
+  input: Record<string, unknown>,
+  ctx: LoopToolContext,
+): Promise<ToolRunOutcome> {
+  if (ctx.signal.aborted) return { kind: 'aborted' };
+  try {
+    const raced = await runWithAbort(() => tool.run(input, ctx), ctx.signal);
+    if (raced.aborted || ctx.signal.aborted) return { kind: 'aborted' };
+    return { kind: 'ok', result: raced.value };
+  } catch (err) {
+    if (ctx.signal.aborted) return { kind: 'aborted' };
+    return { kind: 'error', message: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+export interface ExecuteToolBatchOptions {
+  toolCalls: readonly ModelToolCall[];
+  stopReason: ModelStopReason;
+  tools: readonly LoopTool[];
+  readOnlyAllowlist?: ReadonlySet<string>;
+  beforeToolCall?: BeforeToolCallHook;
+  repeatState: RepeatGuardState;
+  repeatConfig: ResolvedRepeatGuardConfig;
+  writeStore: WriteRecordStore;
+  /** Succeeded writes from earlier attempts of this dispatch, keyed by `${tool}\0${inputDigest}`. */
+  priorSucceededWrites: ReadonlyMap<string, CompletedWrite>;
+  dispatchId: string;
+  sessionId: string;
+  attempt: number;
+  signal: AbortSignal;
+  emit: LoopEventSink;
+}
+
+export interface ExecutedToolBatch {
+  /** Tool result messages in the exact order the model requested. */
+  messages: ModelToolResultMessage[];
+  aborted: boolean;
+  /** Set when every call in the batch was blocked by the repeated-call guard. */
+  repeatHalted: RepeatVerdict | null;
+  /** True when every call in the batch asked to terminate the tool loop early. */
+  terminate: boolean;
+}
+
+interface SlotOutcome {
+  message: ModelToolResultMessage;
+  repeatBlocked: boolean;
+  repeatStopVerdict: RepeatVerdict | null;
+  terminate: boolean;
+  aborted: boolean;
+}
+
+interface PreparedCall {
+  kind: 'prepared';
+  item: IndexedToolCall;
+  tool: LoopTool;
+  input: Record<string, unknown>;
+  ctx: LoopToolContext;
+  repeatVerdict: RepeatVerdict | undefined;
+  isWrite: boolean;
+}
+
+interface ImmediateCall {
+  kind: 'immediate';
+  item: IndexedToolCall;
+  outcome: SlotOutcome;
+}
+
+function cancelledMessage(callId: string): ModelToolResultMessage {
+  return {
+    role: 'tool',
+    toolCallId: callId,
+    content: 'Cancelled.',
+    isError: true,
+  };
+}
+
+/**
+ * Checks tool calls in model order, runs read-only allowlisted segments in parallel and writes/asks/edits
+ * sequentially, records writes before/after execution, and returns tool result messages in exact model order.
+ */
+export async function executeToolBatch(options: ExecuteToolBatchOptions): Promise<ExecutedToolBatch> {
+  const {
+    toolCalls,
+    stopReason,
+    tools,
+    readOnlyAllowlist,
+    beforeToolCall,
+    repeatState,
+    repeatConfig,
+    writeStore,
+    priorSucceededWrites,
+    dispatchId,
+    sessionId,
+    attempt,
+    signal,
+    emit,
+  } = options;
+
+  const toolMap = new Map<string, LoopTool>();
+  for (const tool of tools) toolMap.set(tool.name, tool);
+
+  // If the model hit the output token cap, arguments may be truncated even if salvageable:
+  // fail every call cleanly without executing any of them.
+  if (stopReason === 'max_tokens') {
+    const messages: ModelToolResultMessage[] = [];
+    for (const call of toolCalls) {
+      const tool = toolMap.get(call.name);
+      await emit({
+        type: 'tool_call',
+        id: call.id,
+        name: call.name,
+        input: call.input,
+        ...(tool?.category ? { category: tool.category } : {}),
+      });
+      const text = `Tool call "${call.name}" was not executed because the response hit the output token limit and its arguments may be truncated. Re-issue the call with complete arguments.`;
+      await emit({
+        type: 'tool_result',
+        id: call.id,
+        name: call.name,
+        ok: false,
+        outcome: { error: 'error', output: text },
+      });
+      messages.push({ role: 'tool', toolCallId: call.id, content: text, isError: true });
+    }
+    return { messages, aborted: signal.aborted, repeatHalted: null, terminate: false };
+  }
+
+  const slots = new Array<SlotOutcome | undefined>(toolCalls.length);
+  const segments = planToolSegments(toolCalls, toolMap, readOnlyAllowlist);
+
+  const checkOne = async (item: IndexedToolCall): Promise<PreparedCall | ImmediateCall> => {
+    const { call, tool } = item;
+    if (signal.aborted) {
+      return {
+        kind: 'immediate',
+        item,
+        outcome: {
+          message: cancelledMessage(call.id),
+          repeatBlocked: false,
+          repeatStopVerdict: null,
+          terminate: false,
+          aborted: true,
+        },
+      };
+    }
+
+    const inputObj = isPlainObject(call.input) ? call.input : null;
+    const paths = tool?.paths && inputObj ? tool.paths(inputObj) : undefined;
+    await emit({
+      type: 'tool_call',
+      id: call.id,
+      name: call.name,
+      input: call.input,
+      ...(tool?.category ? { category: tool.category } : {}),
+      ...(paths && paths.length > 0 ? { paths } : {}),
+    });
+
+    if (call.unparsed) {
+      const text = `Tool call "${call.name}" was not executed: arguments were malformed JSON.`;
+      await emit({
+        type: 'tool_result',
+        id: call.id,
+        name: call.name,
+        ok: false,
+        outcome: { error: 'error', output: text },
+      });
+      return {
+        kind: 'immediate',
+        item,
+        outcome: {
+          message: { role: 'tool', toolCallId: call.id, content: text, isError: true },
+          repeatBlocked: false,
+          repeatStopVerdict: null,
+          terminate: false,
+          aborted: false,
+        },
+      };
+    }
+
+    // Observe the repeat guard in exact assistant order before executing.
+    const repeatVerdict = observeToolRepeat(repeatState, call, tool, repeatConfig);
+    if (repeatVerdict?.kind === 'stop') {
+      const text = formatRepeatBlockedToolResult(repeatVerdict);
+      await emit({
+        type: 'tool_result',
+        id: call.id,
+        name: call.name,
+        ok: false,
+        outcome: { error: 'denied', output: text },
+      });
+      return {
+        kind: 'immediate',
+        item,
+        outcome: {
+          message: { role: 'tool', toolCallId: call.id, content: text, isError: true },
+          repeatBlocked: true,
+          repeatStopVerdict: repeatVerdict,
+          terminate: true,
+          aborted: false,
+        },
+      };
+    }
+
+    if (!tool) {
+      const text = `Tool "${call.name}" is not available.`;
+      await emit({
+        type: 'tool_result',
+        id: call.id,
+        name: call.name,
+        ok: false,
+        outcome: { error: 'error', output: text },
+      });
+      return {
+        kind: 'immediate',
+        item,
+        outcome: {
+          message: { role: 'tool', toolCallId: call.id, content: text, isError: true },
+          repeatBlocked: false,
+          repeatStopVerdict: null,
+          terminate: false,
+          aborted: false,
+        },
+      };
+    }
+
+    if (!inputObj) {
+      const text = `Tool "${call.name}" requires a JSON object of arguments.`;
+      await emit({
+        type: 'tool_result',
+        id: call.id,
+        name: call.name,
+        ok: false,
+        outcome: { error: 'error', output: text },
+      });
+      return {
+        kind: 'immediate',
+        item,
+        outcome: {
+          message: { role: 'tool', toolCallId: call.id, content: text, isError: true },
+          repeatBlocked: false,
+          repeatStopVerdict: null,
+          terminate: false,
+          aborted: false,
+        },
+      };
+    }
+
+    const validationError = validateSchemaInput(tool, inputObj);
+    if (validationError) {
+      await emit({
+        type: 'tool_result',
+        id: call.id,
+        name: call.name,
+        ok: false,
+        outcome: { error: 'error', output: validationError },
+      });
+      return {
+        kind: 'immediate',
+        item,
+        outcome: {
+          message: { role: 'tool', toolCallId: call.id, content: validationError, isError: true },
+          repeatBlocked: false,
+          repeatStopVerdict: null,
+          terminate: false,
+          aborted: false,
+        },
+      };
+    }
+
+    const ctx: LoopToolContext = {
+      callId: call.id,
+      signal,
+      dispatchId,
+      sessionId,
+      attempt,
+    };
+
+    let effectiveInput = inputObj;
+    if (beforeToolCall) {
+      let raced: { aborted: true } | { aborted: false; value: Awaited<ReturnType<BeforeToolCallHook>> };
+      try {
+        raced = await runWithAbort(() => beforeToolCall(call, tool, ctx), signal);
+      } catch (err) {
+        if (signal.aborted) {
+          await emit({
+            type: 'tool_result',
+            id: call.id,
+            name: call.name,
+            ok: false,
+            outcome: { error: 'cancelled' },
+          });
+          return {
+            kind: 'immediate',
+            item,
+            outcome: {
+              message: cancelledMessage(call.id),
+              repeatBlocked: false,
+              repeatStopVerdict: null,
+              terminate: false,
+              aborted: true,
+            },
+          };
+        }
+        const text = err instanceof Error ? err.message : String(err);
+        await emit({
+          type: 'tool_result',
+          id: call.id,
+          name: call.name,
+          ok: false,
+          outcome: { error: 'error', output: text },
+        });
+        return {
+          kind: 'immediate',
+          item,
+          outcome: {
+            message: { role: 'tool', toolCallId: call.id, content: text, isError: true },
+            repeatBlocked: false,
+            repeatStopVerdict: null,
+            terminate: false,
+            aborted: false,
+          },
+        };
+      }
+
+      if (raced.aborted || signal.aborted) {
+        await emit({
+          type: 'tool_result',
+          id: call.id,
+          name: call.name,
+          ok: false,
+          outcome: { error: 'cancelled' },
+        });
+        return {
+          kind: 'immediate',
+          item,
+          outcome: {
+            message: cancelledMessage(call.id),
+            repeatBlocked: false,
+            repeatStopVerdict: null,
+            terminate: false,
+            aborted: true,
+          },
+        };
+      }
+
+      const decision = raced.value;
+      if (!decision.allow) {
+        await emit({
+          type: 'permission',
+          id: call.id,
+          tool: call.name,
+          allowed: false,
+          reason: decision.reason,
+          ...(decision.target !== undefined ? { target: decision.target } : {}),
+        });
+        const errorKind = decision.errorKind ?? 'denied';
+        await emit({
+          type: 'tool_result',
+          id: call.id,
+          name: call.name,
+          ok: false,
+          outcome: { error: errorKind, output: contentToOutputTail(decision.reason) },
+        });
+        return {
+          kind: 'immediate',
+          item,
+          outcome: {
+            message: { role: 'tool', toolCallId: call.id, content: decision.reason, isError: true },
+            repeatBlocked: false,
+            repeatStopVerdict: null,
+            terminate: decision.terminate === true,
+            aborted: false,
+          },
+        };
+      }
+
+      if (decision.permission) {
+        await emit({
+          type: 'permission',
+          id: call.id,
+          tool: call.name,
+          allowed: true,
+          ...(decision.permission.reason !== undefined ? { reason: decision.permission.reason } : {}),
+          ...(decision.permission.target !== undefined ? { target: decision.permission.target } : {}),
+        });
+      }
+      if (decision.input) effectiveInput = decision.input;
+    }
+
+    return {
+      kind: 'prepared',
+      item,
+      tool,
+      input: effectiveInput,
+      ctx,
+      repeatVerdict,
+      isWrite: isWriteTool(tool, readOnlyAllowlist),
+    };
+  };
+
+  const executePrepared = async (prepared: PreparedCall): Promise<SlotOutcome> => {
+    const { item, tool, input, ctx, repeatVerdict, isWrite } = prepared;
+    const { call } = item;
+
+    if (signal.aborted) {
+      await emit({
+        type: 'tool_result',
+        id: call.id,
+        name: call.name,
+        ok: false,
+        outcome: { error: 'cancelled' },
+      });
+      return {
+        message: cancelledMessage(call.id),
+        repeatBlocked: false,
+        repeatStopVerdict: null,
+        terminate: false,
+        aborted: true,
+      };
+    }
+
+    let inputDigest: string | undefined;
+    if (isWrite) {
+      inputDigest = digestToolInput(input);
+      // On retry, never re-run a write that already succeeded in an earlier attempt of this dispatch.
+      const dedupeKey = `${tool.name}\0${inputDigest}`;
+      const prior = priorSucceededWrites.get(dedupeKey);
+      if (prior) {
+        const content =
+          repeatVerdict?.kind === 'warn'
+            ? appendRepeatRedirectNote(prior.content, repeatVerdict, repeatConfig.stopAt)
+            : prior.content;
+        const output = contentToOutputTail(content);
+        await emit({
+          type: 'tool_result',
+          id: call.id,
+          name: call.name,
+          ok: !prior.isError,
+          ...(output ? { outcome: { output } } : {}),
+        });
+        return {
+          message: {
+            role: 'tool',
+            toolCallId: call.id,
+            content,
+            ...(prior.isError ? { isError: true } : {}),
+          },
+          repeatBlocked: false,
+          repeatStopVerdict: null,
+          terminate: false,
+          aborted: false,
+        };
+      }
+
+      // Durably record intent BEFORE executing the write side effect.
+      await writeStore.recordStart(dispatchId, {
+        callId: call.id,
+        tool: tool.name,
+        input,
+        inputDigest,
+        ...(tool.writeLabel ? { label: tool.writeLabel } : {}),
+        attempt,
+      });
+    }
+
+    const ran = await runToolSafely(tool, input, ctx);
+    if (ran.kind === 'aborted') {
+      // If aborted while a write tool was in flight, leave the write record without a result so any
+      // server retry fails closed as uncertain rather than risking a duplicate side effect.
+      await emit({
+        type: 'tool_result',
+        id: call.id,
+        name: call.name,
+        ok: false,
+        outcome: { error: 'cancelled' },
+      });
+      return {
+        message: cancelledMessage(call.id),
+        repeatBlocked: false,
+        repeatStopVerdict: null,
+        terminate: false,
+        aborted: true,
+      };
+    }
+
+    if (ran.kind === 'error') {
+      if (isWrite) {
+        await writeStore.recordResult(dispatchId, {
+          callId: call.id,
+          tool: tool.name,
+          attempt,
+          ok: false,
+          isError: true,
+          content: ran.message,
+        });
+      }
+      await emit({
+        type: 'tool_result',
+        id: call.id,
+        name: call.name,
+        ok: false,
+        outcome: { error: 'error', output: contentToOutputTail(ran.message) },
+      });
+      return {
+        message: { role: 'tool', toolCallId: call.id, content: ran.message, isError: true },
+        repeatBlocked: false,
+        repeatStopVerdict: null,
+        terminate: false,
+        aborted: false,
+      };
+    }
+
+    const toolResult = ran.result;
+    const isError = toolResult.isError === true;
+    const rawContent = toolResult.content;
+
+    if (isWrite) {
+      await writeStore.recordResult(dispatchId, {
+        callId: call.id,
+        tool: tool.name,
+        attempt,
+        ok: !isError,
+        isError,
+        content: rawContent,
+      });
+    }
+
+    const finalContent =
+      repeatVerdict?.kind === 'warn'
+        ? appendRepeatRedirectNote(rawContent, repeatVerdict, repeatConfig.stopAt)
+        : rawContent;
+
+    const outputTail = contentToOutputTail(finalContent);
+    const outcome: LoopToolOutcome | undefined =
+      toolResult.outcome || isError || outputTail !== undefined
+        ? {
+            ...(toolResult.outcome ?? {}),
+            ...(isError && !toolResult.outcome?.error ? { error: 'error' as const } : {}),
+            ...(toolResult.outcome?.output === undefined && outputTail !== undefined
+              ? { output: outputTail }
+              : {}),
+          }
+        : undefined;
+
+    await emit({
+      type: 'tool_result',
+      id: call.id,
+      name: call.name,
+      ok: !isError,
+      ...(outcome ? { outcome } : {}),
+    });
+
+    return {
+      message: {
+        role: 'tool',
+        toolCallId: call.id,
+        content: finalContent,
+        ...(isError ? { isError: true } : {}),
+      },
+      repeatBlocked: false,
+      repeatStopVerdict: null,
+      terminate: toolResult.terminate === true,
+      aborted: false,
+    };
+  };
+
+  for (const segment of segments) {
+    if (segment.mode === 'parallel') {
+      // Check every call in this parallel segment strictly in model order before launching concurrently.
+      const pending: PreparedCall[] = [];
+      for (const item of segment.items) {
+        const checked = await checkOne(item);
+        if (checked.kind === 'immediate') {
+          slots[item.index] = checked.outcome;
+        } else {
+          pending.push(checked);
+        }
+      }
+      if (pending.length > 0) {
+        const settled = await Promise.all(pending.map((p) => executePrepared(p)));
+        for (let i = 0; i < pending.length; i++) {
+          const item = pending[i];
+          const outcome = settled[i];
+          if (item && outcome) slots[item.item.index] = outcome;
+        }
+      }
+    } else {
+      for (const item of segment.items) {
+        const checked = await checkOne(item);
+        if (checked.kind === 'immediate') {
+          slots[item.index] = checked.outcome;
+        } else {
+          slots[item.index] = await executePrepared(checked);
+        }
+      }
+    }
+  }
+
+  // Assemble results in the exact order the model requested.
+  const messages: ModelToolResultMessage[] = [];
+  let aborted = signal.aborted;
+  let allRepeatBlocked = toolCalls.length > 0;
+  let lastRepeatStop: RepeatVerdict | null = null;
+  let allTerminate = toolCalls.length > 0;
+
+  for (let i = 0; i < toolCalls.length; i++) {
+    const call = toolCalls[i];
+    if (!call) continue;
+    const slot = slots[i];
+    if (!slot) {
+      messages.push(cancelledMessage(call.id));
+      aborted = true;
+      allRepeatBlocked = false;
+      allTerminate = false;
+      continue;
+    }
+    messages.push(slot.message);
+    if (slot.aborted) aborted = true;
+    if (!slot.repeatBlocked) allRepeatBlocked = false;
+    if (slot.repeatStopVerdict) lastRepeatStop = slot.repeatStopVerdict;
+    if (!slot.terminate) allTerminate = false;
+  }
+
+  return {
+    messages,
+    aborted,
+    repeatHalted: allRepeatBlocked ? lastRepeatStop : null,
+    terminate: allTerminate,
+  };
+}
