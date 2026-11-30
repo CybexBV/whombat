@@ -23,10 +23,15 @@ import type { InboxRow } from './chat/inbox';
 import { clientTree } from './i18n/catalog';
 import { MEMBERS_WORDS } from './i18n/messages/members';
 
-/** Who the viewer is on a Whombat: its owner, or a member with what they may do with the assistant. */
-export type MyRole = { role: 'owner'; access: null } | { role: 'member'; access: MemberAccess };
+/**
+ * Who the viewer is on a Whombat: its owner, or a member with what they may do with the assistant and whether the owner
+ * made them an admin (minor 26: every channel, making channels, inviting members).
+ */
+export type MyRole =
+  | { role: 'owner'; access: null; admin: false }
+  | { role: 'member'; access: MemberAccess; admin: boolean };
 
-const OWNER: MyRole = { role: 'owner', access: null };
+const OWNER: MyRole = { role: 'owner', access: null, admin: false };
 
 /**
  * The viewer's role on the Whombat with this slug, from `me.get`'s memberships. A Whombat from before members says no
@@ -35,7 +40,7 @@ const OWNER: MyRole = { role: 'owner', access: null };
 export function myRoleIn(me: Pick<MeResponse, 'memberships'> | null | undefined, burrow: string): MyRole {
   const m = me?.memberships.find((x) => x.burrowSlug === burrow || x.burrowId === burrow);
   const role: PersonRole = m?.role ?? 'owner';
-  return role === 'owner' ? OWNER : { role: 'member', access: m?.access ?? 'ask' };
+  return role === 'owner' ? OWNER : { role: 'member', access: m?.access ?? 'ask', admin: m?.admin === true };
 }
 
 /** The words of members and channels, in a locale (English when none). */

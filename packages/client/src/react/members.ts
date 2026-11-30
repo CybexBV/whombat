@@ -5,7 +5,7 @@
  * them.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { MemberAccess } from '@whombat/core';
+import type { MemberAccess, MemberRole } from '@whombat/core';
 import { useMemo } from 'react';
 import { type MyRole, myRoleIn } from '../members';
 import { QUERY_ROOT } from '../query/keys';
@@ -39,8 +39,39 @@ function useMembersChange<I, O>(run: (input: I) => Promise<O>) {
 /** Invite someone: the answer holds the link to share (show it as a QR code) and is shown once. */
 export function useInviteMember() {
   const { client } = useWhombat();
-  return useMembersChange((input: { name: string; access: MemberAccess }) =>
-    sessionOps.membersInvite(client.session, input),
+  // `role` and `channelIds` go only to a box at `CHANNEL_ACCESS_MINOR` or later, which knows them.
+  return useMembersChange(
+    (input: { name: string; access: MemberAccess; role?: MemberRole; channelIds?: string[] }) =>
+      sessionOps.membersInvite(client.session, input),
+  );
+}
+
+/** The channels list and its people read again after a change of who sees what. */
+function useAccessChange<I, O>(run: (input: I) => Promise<O>) {
+  const qc = useQueryClient();
+  return useMutation<O, Error, I>({
+    mutationFn: run,
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: MEMBERS_QUERY_KEY });
+      void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'channels.list'] });
+      void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'channels.people'] });
+    },
+  });
+}
+
+/** Make a member an admin or an admin a member again (the owner only, minor 26). */
+export function useSetMemberRole() {
+  const { client } = useWhombat();
+  return useAccessChange((input: { principalId: string; role: MemberRole }) =>
+    sessionOps.membersSetRole(client.session, input),
+  );
+}
+
+/** The `picked` channels a member sees, the whole list (the owner or an admin, minor 26). */
+export function useSetMemberChannels() {
+  const { client } = useWhombat();
+  return useAccessChange((input: { principalId: string; channelIds: string[] }) =>
+    sessionOps.membersSetChannels(client.session, input),
   );
 }
 

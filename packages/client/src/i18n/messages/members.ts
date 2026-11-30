@@ -27,6 +27,28 @@ export const MEMBERS_WORDS = treeCatalogs(
       },
     },
     devices: { one: '{count} device', other: '{count} devices' },
+    /** A member's role (minor 26), as the owner picks it. */
+    roles: {
+      member: { label: 'Member', hint: 'Sees the channels you give them.' },
+      admin: { label: 'Admin', hint: 'Sees every channel, makes channels and invites people.' },
+    },
+    /** Who sees a channel (minor 26). */
+    visibility: {
+      everyone: { label: 'Everyone', hint: 'Everyone you invite, also later.' },
+      picked: { label: 'People you pick', hint: 'Only those switched on below.' },
+    },
+    /** A channel's head: who sees it. */
+    pickedCount: { one: '{count} person you picked', other: '{count} people you picked' },
+    /** A person's place in a channel's people list: they see it whatever the switches say. */
+    always: 'Always',
+    /** A channel open to everyone, in a checklist of channels. */
+    openToEveryone: 'Open to everyone',
+    /** The sign of a `picked` channel, said. */
+    onlyPicked: 'Only the people you picked',
+    /** The assistant has a turn going in a room, said. */
+    working: '{assistant} is working',
+    /** Someone named the viewer in a room, said. */
+    mentioned: { one: 'mentioned you once', other: 'mentioned you {count} times' },
     invited: 'Invited · until {date}',
     full: 'You can invite up to {max} people.',
     /** A member's row of a thread with a card only the owner answers. */
@@ -77,6 +99,20 @@ export const MEMBERS_WORDS = treeCatalogs(
       },
     },
     devices: { one: '{count} apparaat', other: '{count} apparaten' },
+    roles: {
+      member: { label: 'Lid', hint: 'Ziet de kanalen die je diegene geeft.' },
+      admin: { label: 'Beheerder', hint: 'Ziet elk kanaal, maakt kanalen en nodigt mensen uit.' },
+    },
+    visibility: {
+      everyone: { label: 'Iedereen', hint: 'Iedereen die je uitnodigt, ook later.' },
+      picked: { label: 'Mensen die je kiest', hint: 'Alleen wie hieronder aanstaat.' },
+    },
+    pickedCount: { one: '{count} persoon die je koos', other: '{count} mensen die je koos' },
+    always: 'Altijd',
+    openToEveryone: 'Open voor iedereen',
+    onlyPicked: 'Alleen de mensen die je koos',
+    working: '{assistant} is bezig',
+    mentioned: { one: 'noemde je één keer', other: 'noemde je {count} keer' },
     invited: 'Uitgenodigd · tot {date}',
     full: 'Je kunt tot {max} mensen uitnodigen.',
     waitingFor: 'Wacht op {owner}',
