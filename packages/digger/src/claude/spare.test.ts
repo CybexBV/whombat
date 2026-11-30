@@ -1,10 +1,14 @@
 import {
+  chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import http from 'node:http';
@@ -23,12 +27,14 @@ import {
   ClaudeModelTransport,
   ClaudeSparePool,
   ExtraUsageStore,
+  hasSubscriptionSpareExpiryMargin,
   isClaudeSpareEnabled,
   isPidAlive,
   liveTreePids,
   RECHECK_MS,
   resetBufferedToolInputSessions,
   SPARE_PLACEHOLDER_TOKEN,
+  SUBSCRIPTION_SPARE_EXPIRY_MARGIN_MS,
 } from './index.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -43,6 +49,16 @@ function makeTemp(prefix: string): string {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   temps.push(dir);
   return dir;
+}
+
+function makeCredsJson(accessToken: string, expiresAtMs: number = Date.now() + 2 * 3_600_000): string {
+  return JSON.stringify({
+    claudeAiOauth: {
+      accessToken,
+      refreshToken: 'sk-ant-ort01-test-refresh',
+      expiresAt: expiresAtMs,
+    },
+  });
 }
 
 function writeFakeConfig(dir: string, name: string, cfg: Record<string, unknown>): string {
@@ -83,6 +99,37 @@ function readProcEnviron(pid: number): Record<string, string> | null {
     if (eq > 0) out[entry.slice(0, eq)] = entry.slice(eq + 1);
   }
   return out;
+}
+
+/** Waits for `targetPath` to disappear using event-driven fs.watch (no blind sleep). */
+async function waitForPathAbsent(targetPath: string, timeoutMs = 5000): Promise<void> {
+  const isGone = (): boolean => {
+    try {
+      lstatSync(targetPath);
+      return false;
+    } catch {
+      return true;
+    }
+  };
+  if (isGone()) return;
+  const { watch } = await import('node:fs');
+  await new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const done = (err?: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      watcher.close();
+      if (err) reject(err);
+      else resolve();
+    };
+    const watcher = watch(dirname(targetPath), () => {
+      if (isGone()) done();
+    });
+    const timer = setTimeout(() => done(new Error(`Timed out waiting for ${targetPath} removal`)), timeoutMs);
+    timer.unref?.();
+    if (isGone()) done();
+  });
 }
 
 /** Waits for a JSON file satisfying `predicate` using event-driven fs.watch (no blind sleep). */
@@ -282,14 +329,12 @@ describe('ClaudeModelTransport prewarmed spare lifecycle and isolation', () => {
     }
   });
 
-  it('binds subscription credentials only at use without modifying the real login directory', async () => {
+  it('binds subscription credentials via an atomic folder symlink swap without symlinking individual files or touching real login files on cleanup', async () => {
     const dir = makeTemp('digger-spare-match-sub-');
     const realLoginDir = join(dir, 'real-claude-login');
     mkdirSync(realLoginDir, { recursive: true, mode: 0o700 });
     const credsPath = join(realLoginDir, '.credentials.json');
-    const credsContent = JSON.stringify({
-      claudeAiOauth: { accessToken: 'sk-ant-oat01-sub-spare-test' },
-    });
+    const credsContent = makeCredsJson('sk-ant-oat01-sub-spare-test');
     writeFileSync(credsPath, credsContent, { mode: 0o600 });
 
     const upstream = await startUpstream((i) => `SUB_${i}`);
@@ -297,6 +342,7 @@ describe('ClaudeModelTransport prewarmed spare lifecycle and isolation', () => {
       const cfg = writeFakeConfig(dir, 'cfg.json', {
         mode: 'relay',
         readCredentialsAtQuery: true,
+        refuseSymlinkCredentials: true,
       });
       const store = new ExtraUsageStore();
       const client = trackTransport(
@@ -330,8 +376,11 @@ describe('ClaudeModelTransport prewarmed spare lifecycle and isolation', () => {
       const warmed = await warmedPromise;
       expect(warmed.type).toBe('warmed');
       const snap = requireSnap(pool);
-      // While idle, the staging config dir is completely empty (zero login files or symlinks).
-      expect(readdirSync(snap.configDir)).toEqual([]);
+      // While idle, CLAUDE_CONFIG_DIR is an owned symlink pointing at an empty 0700 idle folder.
+      expect(lstatSync(snap.configDir).isSymbolicLink()).toBe(true);
+      expect(realpathSync(snap.configDir)).toBe(realpathSync(snap.idleConfigDir));
+      expect(statSync(snap.idleConfigDir).mode & 0o777).toBe(0o700);
+      expect(readdirSync(snap.idleConfigDir)).toEqual([]);
       expect(snap.configDir).not.toBe(realLoginDir);
       expect(snap.bound).toBe(false);
 
@@ -347,8 +396,98 @@ describe('ClaudeModelTransport prewarmed spare lifecycle and isolation', () => {
       expect(upstream.headers[1]?.authorization).toBe('Bearer sk-ant-oat01-sub-spare-test');
 
       await client.close();
-      // Cleanup removed only staging symlinks; the owner's real credentials file is untouched.
+      // Cleanup removed only our symlink and idle folder; the owner's real credentials file is untouched and regular.
+      expect(lstatSync(credsPath).isFile()).toBe(true);
+      expect(lstatSync(credsPath).isSymbolicLink()).toBe(false);
       expect(readFileSync(credsPath, 'utf8')).toBe(credsContent);
+    } finally {
+      await upstream.close();
+    }
+  });
+
+  it('routes atomic credential writes and lock dirs through the swapped symlink into the real login folder', async () => {
+    const dir = makeTemp('digger-spare-atomic-write-');
+    const realLoginDir = join(dir, 'real-claude-login');
+    mkdirSync(realLoginDir, { recursive: true, mode: 0o700 });
+    const credsPath = join(realLoginDir, '.credentials.json');
+    const initialCreds = makeCredsJson('sk-ant-oat01-initial');
+    const rotatedCreds = {
+      claudeAiOauth: {
+        accessToken: 'sk-ant-oat01-rotated',
+        refreshToken: 'sk-ant-ort01-rotated-refresh',
+        expiresAt: Date.now() + 4 * 3_600_000,
+      },
+    };
+    writeFileSync(credsPath, initialCreds, { mode: 0o600 });
+
+    const upstream = await startUpstream((i) => `ROT_${i}`);
+    try {
+      const cfg = writeFakeConfig(dir, 'cfg.json', {
+        mode: 'relay',
+        readCredentialsAtQuery: true,
+        refuseSymlinkCredentials: true,
+      });
+      const client = trackTransport(
+        new ClaudeModelTransport({
+          mode: 'subscription',
+          claudeConfigDir: realLoginDir,
+          upstreamUrl: upstream.url,
+          command: [process.execPath, FAKE_CLAUDE, '--fake-config', cfg],
+          env: { PATH: process.env.PATH, HOME: dir },
+          tmpRoot: dir,
+          extraUsageStore: new ExtraUsageStore(),
+          usageProbe: async () => ({
+            limits: { extra_usage: { is_enabled: false }, limits: [] },
+            reason: null,
+          }),
+        }),
+      );
+      const pool = client.sparePool as ClaudeSparePool;
+
+      const warmedPromise = pool.waitForEvent((ev) => ev.type === 'warmed');
+      const turn1 = await collectCompletion(
+        client.stream({
+          model: 'sonnet',
+          system: 'System.',
+          messages: [{ role: 'user', content: 'First' }],
+        }),
+      );
+      await warmedPromise;
+      const snap = requireSnap(pool);
+      const idleDir = snap.idleConfigDir;
+      const configLink = snap.configDir;
+
+      // Now configure fake-claude so the bound spare performs an atomic temp+rename write + .storage-write.lock.
+      writeFileSync(
+        cfg,
+        JSON.stringify({
+          mode: 'relay',
+          readCredentialsAtQuery: true,
+          refuseSymlinkCredentials: true,
+          atomicWriteCredentialsAtQuery: rotatedCreds,
+        }),
+        'utf8',
+      );
+
+      const turn2 = await collectCompletion(
+        client.stream({
+          model: 'sonnet',
+          system: 'System.',
+          messages: [{ role: 'user', content: 'First' }, turn1.message, { role: 'user', content: 'Second' }],
+        }),
+      );
+      expect(turn2.usage.admission?.usedSpare).toBe(true);
+      // Wait for fast-return background drain to finish cleanup of the used spare's symlink & idle dir.
+      await waitForPathAbsent(dirname(configLink));
+      await client.close();
+
+      // The atomic rename landed in realLoginDir as a regular file and survived spare cleanup.
+      expect(lstatSync(credsPath).isFile()).toBe(true);
+      expect(lstatSync(credsPath).isSymbolicLink()).toBe(false);
+      expect(JSON.parse(readFileSync(credsPath, 'utf8'))).toEqual(rotatedCreds);
+      expect(existsSync(configLink)).toBe(false);
+      expect(existsSync(idleDir)).toBe(false);
+      expect(readdirSync(dir).filter((f) => f.startsWith('digger-claude-spare-'))).toEqual([]);
     } finally {
       await upstream.close();
     }
@@ -405,11 +544,11 @@ describe('ClaudeModelTransport prewarmed spare lifecycle and isolation', () => {
 
     const loginADir = join(dir, 'login-a');
     mkdirSync(loginADir, { recursive: true });
-    writeFileSync(
-      join(loginADir, '.credentials.json'),
-      JSON.stringify({ claudeAiOauth: { accessToken: 'acct-a-v1' } }),
-      'utf8',
-    );
+    writeFileSync(join(loginADir, '.credentials.json'), makeCredsJson('acct-a-v1'), 'utf8');
+
+    const loginBDir = join(dir, 'login-b');
+    mkdirSync(loginBDir, { recursive: true });
+    writeFileSync(join(loginBDir, '.credentials.json'), makeCredsJson('acct-b-v1'), 'utf8');
 
     const cases: {
       name: string;
@@ -431,17 +570,13 @@ describe('ClaudeModelTransport prewarmed spare lifecycle and isolation', () => {
       {
         name: 'subscription credentials rotated in same dir',
         before: () => {
-          writeFileSync(
-            join(loginADir, '.credentials.json'),
-            JSON.stringify({ claudeAiOauth: { accessToken: 'acct-a-v2' } }),
-            'utf8',
-          );
+          writeFileSync(join(loginADir, '.credentials.json'), makeCredsJson('acct-a-v2'), 'utf8');
         },
         req: baseReq,
       },
       {
         name: 'credential dir changed',
-        client: () => makeClient({ claudeConfigDir: join(dir, 'login-b') }),
+        client: () => makeClient({ claudeConfigDir: loginBDir }),
         req: baseReq,
       },
       { name: 'route switched to gateway', client: () => makeClient({ mode: 'gateway' }), req: baseReq },
@@ -618,11 +753,9 @@ describe('ClaudeModelTransport prewarmed spare lifecycle and isolation', () => {
     const dir = makeTemp('digger-spare-nologin-');
     const personalLogin = join(dir, 'personal-claude');
     mkdirSync(personalLogin, { recursive: true, mode: 0o700 });
-    writeFileSync(
-      join(personalLogin, '.credentials.json'),
-      JSON.stringify({ claudeAiOauth: { accessToken: 'sk-ant-oat01-SECRET-NEVER-IDLE' } }),
-      { mode: 0o600 },
-    );
+    writeFileSync(join(personalLogin, '.credentials.json'), makeCredsJson('sk-ant-oat01-SECRET-NEVER-IDLE'), {
+      mode: 0o600,
+    });
 
     const upstream = await startUpstream(() => 'ok');
     try {
@@ -718,6 +851,9 @@ describe('ClaudeModelTransport prewarmed spare lifecycle and isolation', () => {
       const subSnap = requireSnap(subPool);
       expect(subSnap.bound).toBe(false);
       expect(subSnap.configDir).not.toBe(personalLogin);
+      expect(lstatSync(subSnap.configDir).isSymbolicLink()).toBe(true);
+      expect(realpathSync(subSnap.configDir)).toBe(realpathSync(subSnap.idleConfigDir));
+      expect(statSync(subSnap.idleConfigDir).mode & 0o777).toBe(0o700);
       expect(readdirSync(subSnap.configDir)).toEqual([]);
       expect(subSnap.env.ANTHROPIC_AUTH_TOKEN).toBeUndefined();
       expect(subSnap.env.ANTHROPIC_API_KEY).toBeUndefined();
@@ -732,6 +868,11 @@ describe('ClaudeModelTransport prewarmed spare lifecycle and isolation', () => {
         expect(subProcEnv.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
         expect(JSON.stringify(subProcEnv)).not.toContain('sk-ant-oat01-SECRET-NEVER-IDLE');
       }
+
+      await subClient.close();
+      expect(() => lstatSync(subSnap.configDir)).toThrow();
+      expect(existsSync(subSnap.idleConfigDir)).toBe(false);
+      expect(existsSync(join(personalLogin, '.credentials.json'))).toBe(true);
 
       // 3. AdmissionRelay with overrideAuthToken returning null fails closed with 401 (never forwards placeholder).
       const emptyTokenRelay = await AdmissionRelay.start({
@@ -768,11 +909,9 @@ describe('ClaudeModelTransport prewarmed spare lifecycle and isolation', () => {
     const dir = makeTemp('digger-spare-extra-usage-');
     const realLoginDir = join(dir, 'login');
     mkdirSync(realLoginDir, { recursive: true, mode: 0o700 });
-    writeFileSync(
-      join(realLoginDir, '.credentials.json'),
-      JSON.stringify({ claudeAiOauth: { accessToken: 'sk-ant-oat01-never-bound' } }),
-      { mode: 0o600 },
-    );
+    writeFileSync(join(realLoginDir, '.credentials.json'), makeCredsJson('sk-ant-oat01-never-bound'), {
+      mode: 0o600,
+    });
 
     const upstream = await startUpstream(() => 'ok');
     try {
@@ -821,6 +960,7 @@ describe('ClaudeModelTransport prewarmed spare lifecycle and isolation', () => {
 
       const snapBefore = requireSnap(pool);
       expect(readdirSync(snapBefore.configDir)).toEqual([]);
+      expect(realpathSync(snapBefore.configDir)).toBe(realpathSync(snapBefore.idleConfigDir));
       expect(snapBefore.bound).toBe(false);
       expect(upstream.bodies).toHaveLength(1);
 
@@ -831,10 +971,11 @@ describe('ClaudeModelTransport prewarmed spare lifecycle and isolation', () => {
         code: 'extra_usage_unknown',
       });
 
-      // Spare was NEVER taken, NEVER bound, staging dir STILL empty, zero upstream calls.
+      // Spare was NEVER taken, NEVER bound, symlink STILL points at idle dir, zero upstream calls.
       const snapAfterUnknown = pool.inspect();
       expect(snapAfterUnknown?.pid).toBe(snapBefore.pid);
       expect(snapAfterUnknown?.bound).toBe(false);
+      expect(realpathSync(snapBefore.configDir)).toBe(realpathSync(snapBefore.idleConfigDir));
       expect(readdirSync(snapBefore.configDir)).toEqual([]);
       expect(upstream.bodies).toHaveLength(1);
 
@@ -849,8 +990,154 @@ describe('ClaudeModelTransport prewarmed spare lifecycle and isolation', () => {
       const snapAfterSpilling = pool.inspect();
       expect(snapAfterSpilling?.pid).toBe(snapBefore.pid);
       expect(snapAfterSpilling?.bound).toBe(false);
+      expect(realpathSync(snapBefore.configDir)).toBe(realpathSync(snapBefore.idleConfigDir));
       expect(readdirSync(snapBefore.configDir)).toEqual([]);
       expect(upstream.bodies).toHaveLength(1);
+    } finally {
+      await upstream.close();
+    }
+  });
+
+  it('refuses own-plan spares and spawns fresh when expiresAt is within 30 minutes, missing, or unreadable', async () => {
+    const dir = makeTemp('digger-spare-expiry-margin-');
+    const loginDir = join(dir, 'login');
+    mkdirSync(loginDir, { recursive: true, mode: 0o700 });
+    const credsPath = join(loginDir, '.credentials.json');
+
+    let nowMs = Date.parse('2026-11-30T12:00:00Z');
+    const margin = SUBSCRIPTION_SPARE_EXPIRY_MARGIN_MS;
+    expect(margin).toBe(30 * 60_000);
+
+    // Direct helper boundary checks.
+    expect(hasSubscriptionSpareExpiryMargin(null, nowMs)).toBe(false);
+    expect(hasSubscriptionSpareExpiryMargin(loginDir, nowMs)).toBe(false);
+
+    writeFileSync(credsPath, makeCredsJson('tok', nowMs + margin + 1), { mode: 0o600 });
+    expect(hasSubscriptionSpareExpiryMargin(loginDir, nowMs)).toBe(true);
+
+    writeFileSync(credsPath, makeCredsJson('tok', nowMs + margin), { mode: 0o600 });
+    expect(hasSubscriptionSpareExpiryMargin(loginDir, nowMs)).toBe(false);
+
+    writeFileSync(credsPath, makeCredsJson('tok', nowMs + margin - 60_000), { mode: 0o600 });
+    expect(hasSubscriptionSpareExpiryMargin(loginDir, nowMs)).toBe(false);
+
+    writeFileSync(credsPath, makeCredsJson('tok', nowMs - 1000), { mode: 0o600 });
+    expect(hasSubscriptionSpareExpiryMargin(loginDir, nowMs)).toBe(false);
+
+    writeFileSync(credsPath, JSON.stringify({ claudeAiOauth: { accessToken: 'tok' } }), { mode: 0o600 });
+    expect(hasSubscriptionSpareExpiryMargin(loginDir, nowMs)).toBe(false);
+
+    writeFileSync(credsPath, JSON.stringify({ claudeAiOauth: { accessToken: 'tok', expiresAt: 'later' } }), {
+      mode: 0o600,
+    });
+    expect(hasSubscriptionSpareExpiryMargin(loginDir, nowMs)).toBe(false);
+
+    writeFileSync(credsPath, '{not-json', { mode: 0o600 });
+    expect(hasSubscriptionSpareExpiryMargin(loginDir, nowMs)).toBe(false);
+
+    if (process.getuid?.() !== 0) {
+      writeFileSync(credsPath, makeCredsJson('tok', nowMs + 2 * 3_600_000), { mode: 0o600 });
+      chmodSync(credsPath, 0o000);
+      try {
+        expect(hasSubscriptionSpareExpiryMargin(loginDir, nowMs)).toBe(false);
+      } finally {
+        chmodSync(credsPath, 0o600);
+      }
+    }
+
+    // End-to-end with ClaudeModelTransport: warm when >30 min left, then advance clock inside margin -> kill & spawn fresh.
+    const upstream = await startUpstream((i) => `EXP_${i}`);
+    try {
+      writeFileSync(credsPath, makeCredsJson('sk-ant-oat01-expiring', nowMs + 45 * 60_000), { mode: 0o600 });
+      const cfg = writeFakeConfig(dir, 'cfg.json', { mode: 'relay', readCredentialsAtQuery: true });
+      const pool = trackPool(new ClaudeSparePool({ now: () => nowMs }));
+      const metrics: ClaudeCallMetrics[] = [];
+      const client = trackTransport(
+        new ClaudeModelTransport({
+          mode: 'subscription',
+          claudeConfigDir: loginDir,
+          upstreamUrl: upstream.url,
+          command: [process.execPath, FAKE_CLAUDE, '--fake-config', cfg],
+          env: { PATH: process.env.PATH, HOME: dir },
+          tmpRoot: dir,
+          sparePool: pool,
+          extraUsageStore: new ExtraUsageStore({ now: () => nowMs }),
+          usageProbe: async () => ({
+            limits: { extra_usage: { is_enabled: false }, limits: [] },
+            reason: null,
+          }),
+          onMetrics: (m) => metrics.push(m),
+        }),
+      );
+
+      const req: ModelRequest = {
+        model: 'sonnet',
+        system: 'Margin test.',
+        messages: [{ role: 'user', content: 'Hello' }],
+      };
+
+      // Turn 1: 45 min remaining (> 30 min) -> fresh spawn, warms spare.
+      const warmed1Promise = pool.waitForEvent((ev) => ev.type === 'warmed');
+      const t1 = await collectCompletion(client.stream(req));
+      expect(t1.usage.admission?.usedSpare).toBe(false);
+      const warmed1 = await warmed1Promise;
+      const sparePid1 = warmed1.type === 'warmed' ? warmed1.pid : -1;
+      expect(isPidAlive(sparePid1)).toBe(true);
+
+      // Advance clock by 20 min (now 25 min remaining <= 30 min); file bytes unchanged so credentialDigest matches!
+      nowMs += 20 * 60_000;
+      const discardedNear = pool.waitForEvent((ev) => ev.type === 'discarded');
+      const t2 = await collectCompletion(client.stream(req));
+      const evNear = await discardedNear;
+      expect(evNear.type === 'discarded' ? evNear.reason : null).toBe('token_near_expiry');
+      expect(evNear.type === 'discarded' ? evNear.pid : null).toBe(sparePid1);
+      expect(isPidAlive(sparePid1)).toBe(false);
+      expect(t2.usage.admission?.usedSpare).toBe(false);
+      expect(metrics[1]?.usedSpare).toBe(false);
+      expect(metrics[1]?.childPid).not.toBe(sparePid1);
+      // Still within 30-min margin -> no useless spare warmed.
+      expect(pool.inspect()).toBeNull();
+
+      // Token renewed far into the future -> Turn 3 warms a spare again.
+      writeFileSync(credsPath, makeCredsJson('sk-ant-oat01-renewed', nowMs + 3 * 3_600_000), { mode: 0o600 });
+      const warmed3Promise = pool.waitForEvent((ev) => ev.type === 'warmed');
+      await collectCompletion(client.stream(req));
+      const warmed3 = await warmed3Promise;
+      const sparePid3 = warmed3.type === 'warmed' ? warmed3.pid : -1;
+      expect(isPidAlive(sparePid3)).toBe(true);
+
+      // Missing expiresAt field -> kills waiting spare and spawns fresh.
+      writeFileSync(credsPath, JSON.stringify({ claudeAiOauth: { accessToken: 'sk-ant-oat01-no-exp' } }), {
+        mode: 0o600,
+      });
+      const discardedMissing = pool.waitForEvent((ev) => ev.type === 'discarded');
+      const t4 = await collectCompletion(client.stream(req));
+      const evMissing = await discardedMissing;
+      expect(evMissing.type === 'discarded' ? evMissing.reason : null).toBe('token_near_expiry');
+      expect(evMissing.type === 'discarded' ? evMissing.pid : null).toBe(sparePid3);
+      expect(isPidAlive(sparePid3)).toBe(false);
+      expect(t4.usage.admission?.usedSpare).toBe(false);
+      expect(pool.inspect()).toBeNull();
+
+      // Re-warm with valid token, then make credentials unreadable/corrupt -> kills waiting spare and spawns fresh.
+      writeFileSync(credsPath, makeCredsJson('sk-ant-oat01-renewed-2', nowMs + 3 * 3_600_000), {
+        mode: 0o600,
+      });
+      const warmed5Promise = pool.waitForEvent((ev) => ev.type === 'warmed');
+      await collectCompletion(client.stream(req));
+      const warmed5 = await warmed5Promise;
+      const sparePid5 = warmed5.type === 'warmed' ? warmed5.pid : -1;
+      expect(isPidAlive(sparePid5)).toBe(true);
+
+      writeFileSync(credsPath, '{corrupt', { mode: 0o600 });
+      const discardedCorrupt = pool.waitForEvent((ev) => ev.type === 'discarded');
+      const t6 = await collectCompletion(client.stream(req));
+      const evCorrupt = await discardedCorrupt;
+      expect(evCorrupt.type === 'discarded' ? evCorrupt.reason : null).toBe('token_near_expiry');
+      expect(evCorrupt.type === 'discarded' ? evCorrupt.pid : null).toBe(sparePid5);
+      expect(isPidAlive(sparePid5)).toBe(false);
+      expect(t6.usage.admission?.usedSpare).toBe(false);
+      expect(pool.inspect()).toBeNull();
     } finally {
       await upstream.close();
     }

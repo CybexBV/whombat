@@ -5,24 +5,31 @@
  * A spare starts after a clean Claude call finishes, keyed on every flag and environment input
  * fixed at spawn (`--model`, `--effort`, `--system-prompt-file`, `--settings`, `--mcp-config`,
  * `--session-id`, command, cwd, route identity, and non-credential env). While waiting idle it
- * holds zero login state: an empty 0700 staging `CLAUDE_CONFIG_DIR`, an unbound loopback
- * `AdmissionRelay`, and (on gateway routes) a placeholder auth token only. Credentials are bound
- * only at use (after any fail-closed extra-usage check succeeds).
+ * holds zero login state: an empty 0700 idle config directory (reached through an owned symlink on
+ * own-plan routes), an unbound loopback `AdmissionRelay`, and (on gateway routes) a placeholder
+ * auth token only. Credentials are bound only at use (after any fail-closed extra-usage check and
+ * own-plan expiry margin check succeed): on gateway routes the relay substitutes the turn token,
+ * and on own-plan routes the `CLAUDE_CONFIG_DIR` symlink is atomically swapped onto the person's
+ * real config folder so reads, atomic writes, and locks land directly in the real folder.
  */
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import {
-  existsSync,
+  chmodSync,
   lstatSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
+  statSync,
   symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { AdmissionRelay } from './admission.js';
 import type { ConnectProxyConfig } from './admission-transforms.js';
 import { dropApiCredentials, VAULT_MCP_PREFIX } from './env.js';
@@ -49,6 +56,13 @@ export const DEFAULT_SPARE_IDLE_MS = 5 * 60_000;
 
 /** Placeholder bearer token placed in a waiting gateway spare's environment; never forwarded upstream. */
 export const SPARE_PLACEHOLDER_TOKEN = 'digger-spare-unbound-placeholder';
+
+/**
+ * Minimum remaining access-token lifetime required to use an own-plan spare (30 minutes).
+ * When expiry is within this margin or unreadable, the spare is killed and the call spawns fresh
+ * so token renewal happens in an ordinary process on the real config folder.
+ */
+export const SUBSCRIPTION_SPARE_EXPIRY_MARGIN_MS = 30 * 60_000;
 
 const STDERR_TAIL_LIMIT = 40;
 const RELAY_IDLE_MIN_TIMEOUT_MS = 180_000;
@@ -94,7 +108,10 @@ export interface SpareSnapshot {
   readonly key: string;
   readonly pid: number;
   readonly mode: 'subscription' | 'gateway';
+  /** `CLAUDE_CONFIG_DIR` given to the spare (a symlink on subscription spares, empty dir on gateway). */
   readonly configDir: string;
+  /** Underlying empty 0700 idle folder owned by the spare pool. */
+  readonly idleConfigDir: string;
   readonly relayUrl: string;
   readonly bound: boolean;
   readonly env: Readonly<Record<string, string>>;
@@ -117,12 +134,16 @@ export interface ClaimedSpare {
   readonly queue: StdoutEventQueue;
   readonly stderrLines: string[];
   readonly spawnErrorPromise: Promise<Error | null>;
+  /** `CLAUDE_CONFIG_DIR` given to the spare (owned symlink on subscription spares). */
   readonly stagingConfigDir: string;
+  /** Underlying empty 0700 idle folder owned by the spare pool. */
+  readonly idleConfigDir: string;
   readonly cleanupReqDir: () => void;
   readonly cleanupStagingDir: () => void;
   /**
-   * Links the person's sign-in files from `realConfigDir` into the spare's staging config directory
-   * right at use (own-plan route only). Never copies credentials; cleanup unlinks symlinks only.
+   * Atomically re-points the spare's owned `CLAUDE_CONFIG_DIR` symlink from its empty idle folder
+   * onto `realConfigDir` right at use (own-plan route only). Never symlinks, copies, or hard-links
+   * individual credential files; cleanup removes only the owned symlink and idle folder.
    */
   bindSubscriptionConfig(realConfigDir: string | null): void;
 }
@@ -232,6 +253,32 @@ export function hashSubscriptionCredentials(realConfigDir: string | null): strin
   }
 }
 
+/**
+ * Returns `true` only when `<realConfigDir>/.credentials.json` is readable and its
+ * `claudeAiOauth.expiresAt` timestamp is strictly more than `marginMs` (default 30 minutes)
+ * after `nowMs`. Never logs any value from the file; missing, unreadable, or malformed fields
+ * return `false` so the caller spawns fresh instead of using a spare.
+ */
+export function hasSubscriptionSpareExpiryMargin(
+  realConfigDir: string | null,
+  nowMs: number = Date.now(),
+  marginMs: number = SUBSCRIPTION_SPARE_EXPIRY_MARGIN_MS,
+): boolean {
+  if (!realConfigDir) return false;
+  try {
+    const raw = readFileSync(join(realConfigDir, '.credentials.json'), 'utf8');
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return false;
+    const oauth = (parsed as Record<string, unknown>).claudeAiOauth;
+    if (typeof oauth !== 'object' || oauth === null || Array.isArray(oauth)) return false;
+    const expiresAt = (oauth as Record<string, unknown>).expiresAt;
+    if (typeof expiresAt !== 'number' || !Number.isFinite(expiresAt)) return false;
+    return expiresAt - nowMs > marginMs;
+  } catch {
+    return false;
+  }
+}
+
 /** Deterministic SHA-256 key over every flag, route identity, and non-credential env input fixed at spawn. */
 export function computeSpareKey(spec: SpareSpawnSpec): string {
   const sortedEnv = Object.entries(spec.sanitizedEnv).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
@@ -290,32 +337,34 @@ function safeRmDir(dirPath: string): void {
   }
 }
 
-function linkSubscriptionEntries(realConfigDir: string | null, stagingConfigDir: string): void {
-  if (!realConfigDir || !existsSync(realConfigDir)) return;
-  let entries: string[];
-  try {
-    entries = readdirSync(realConfigDir);
-  } catch {
-    return;
+/**
+ * Atomically re-points the spare's owned `CLAUDE_CONFIG_DIR` symlink onto `realConfigDir` by
+ * creating a sibling symlink in the same directory and renaming it over `configLink`.
+ * After the rename, every read, temp-file+rename write, and lock directory Claude Code performs
+ * under `CLAUDE_CONFIG_DIR` resolves directly inside `realConfigDir`.
+ */
+function swapConfigDirSymlink(configLink: string, realConfigDir: string | null): void {
+  if (!realConfigDir?.trim()) {
+    throw new Error('Subscription spare requires a real Claude config directory');
   }
-  for (const entry of entries) {
-    const dest = join(stagingConfigDir, entry);
-    // Always point `.credentials.json` at the real sign-in; keep non-credential warmup dirs intact.
-    if (entry === '.credentials.json') {
-      try {
-        lstatSync(dest);
-        rmSync(dest, { force: true });
-      } catch {
-        // Not present yet (normal case).
-      }
+  const target = resolve(realConfigDir);
+  if (!statSync(target).isDirectory()) {
+    throw new Error('Subscription spare target is not a directory');
+  }
+  if (!lstatSync(configLink).isSymbolicLink()) {
+    throw new Error('Subscription spare config path is not a symlink');
+  }
+  const nextLink = join(dirname(configLink), `.config-bind-${randomBytes(8).toString('hex')}`);
+  symlinkSync(target, nextLink);
+  try {
+    renameSync(nextLink, configLink);
+  } catch (err) {
+    try {
+      unlinkSync(nextLink);
+    } catch {
+      // ignore
     }
-    if (!existsSync(dest)) {
-      try {
-        symlinkSync(join(realConfigDir, entry), dest);
-      } catch {
-        // Ignore race or unlinked entry.
-      }
-    }
+    throw err;
   }
 }
 
@@ -328,6 +377,8 @@ interface IdleSpare {
   readonly stderrLines: string[];
   readonly spawnErrorPromise: Promise<Error | null>;
   readonly stagingConfigDir: string;
+  readonly idleConfigDir: string;
+  readonly configLink: string | null;
   readonly env: Readonly<Record<string, string>>;
   readonly createdAtMs: number;
   readonly cleanupReqDir: () => void;
@@ -380,6 +431,11 @@ export class ClaudeSparePool {
     return this.#closed;
   }
 
+  /** Returns the current wall-clock timestamp in milliseconds from this pool's clock. */
+  now(): number {
+    return this.#now();
+  }
+
   /** Subscribes to pool lifecycle events; returns an unsubscribe function. */
   onEvent(listener: (event: SparePoolEvent) => void): () => void {
     this.#listeners.add(listener);
@@ -419,6 +475,7 @@ export class ClaudeSparePool {
       pid: spare.child.pid as number,
       mode: spare.mode,
       configDir: spare.stagingConfigDir,
+      idleConfigDir: spare.idleConfigDir,
       relayUrl: spare.relay.url,
       bound: spare.relay.bound,
       env: { ...spare.env },
@@ -537,7 +594,9 @@ export class ClaudeSparePool {
 
     const runWarm = (async () => {
       let reqDir: string | null = null;
-      let stagingDir: string | null = null;
+      let stagingRoot: string | null = null;
+      let idleDir: string | null = null;
+      let configLink: string | null = null;
       let relay: AdmissionRelay | null = null;
 
       const cleanupReqDir = () => {
@@ -547,19 +606,75 @@ export class ClaudeSparePool {
         safeRmDir(dir);
       };
       const cleanupStagingDir = () => {
-        if (!stagingDir) return;
-        const dir = stagingDir;
-        stagingDir = null;
-        safeRmDir(dir);
+        if (!stagingRoot) return;
+        const root = stagingRoot;
+        const link = configLink;
+        const idle = idleDir;
+        stagingRoot = null;
+        configLink = null;
+        idleDir = null;
+
+        // Always unlink our config symlink first without traversing it, so cleanup removes only
+        // our symlink and idle folder and can never touch anything in the person's real folder.
+        let linkStillPresent = false;
+        if (link) {
+          try {
+            unlinkSync(link);
+          } catch (err) {
+            if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+              linkStillPresent = true;
+            }
+          }
+        }
+        if (idle && idle !== root) {
+          safeRmDir(idle);
+        }
+        if (!linkStillPresent) {
+          let straySymlinkRemaining = false;
+          try {
+            for (const entry of readdirSync(root)) {
+              const entryPath = join(root, entry);
+              try {
+                if (lstatSync(entryPath).isSymbolicLink()) {
+                  unlinkSync(entryPath);
+                }
+              } catch (err) {
+                if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+                  straySymlinkRemaining = true;
+                }
+              }
+            }
+          } catch {
+            // Root already removed.
+          }
+          if (!straySymlinkRemaining) {
+            safeRmDir(root);
+          }
+        }
       };
 
       try {
         const baseTmp = spec.tmpRoot || tmpdir();
         reqDir = mkdtempSync(join(baseTmp, 'digger-claude-spare-req-'));
-        stagingDir = mkdtempSync(join(baseTmp, 'digger-claude-spare-cfg-'));
+        stagingRoot = mkdtempSync(join(baseTmp, 'digger-claude-spare-cfg-'));
+        chmodSync(stagingRoot, 0o700);
+
+        let spareConfigDir: string;
+        if (spec.mode === 'subscription') {
+          idleDir = join(stagingRoot, 'idle');
+          mkdirSync(idleDir, { mode: 0o700 });
+          chmodSync(idleDir, 0o700);
+          configLink = join(stagingRoot, 'config');
+          symlinkSync(idleDir, configLink);
+          spareConfigDir = configLink;
+        } else {
+          idleDir = stagingRoot;
+          configLink = null;
+          spareConfigDir = stagingRoot;
+        }
 
         const spareEnv: Record<string, string> = buildSanitizedEnvForSpare(spec.sanitizedEnv);
-        spareEnv.CLAUDE_CONFIG_DIR = stagingDir;
+        spareEnv.CLAUDE_CONFIG_DIR = spareConfigDir;
         if (spec.mode === 'gateway') {
           spareEnv.ANTHROPIC_AUTH_TOKEN = SPARE_PLACEHOLDER_TOKEN;
         }
@@ -640,7 +755,9 @@ export class ClaudeSparePool {
           queue,
           stderrLines,
           spawnErrorPromise,
-          stagingConfigDir: stagingDir,
+          stagingConfigDir: spareConfigDir,
+          idleConfigDir: idleDir,
+          configLink,
           env: Object.freeze({ ...spareEnv }),
           createdAtMs: this.#now(),
           cleanupReqDir,
@@ -827,6 +944,7 @@ export class ClaudeSparePool {
     const pid = spare.child.pid as number;
     this.#emit({ type: 'taken', key: spare.key, pid });
 
+    let configBound = false;
     return {
       key: spare.key,
       child: spare.child,
@@ -835,10 +953,19 @@ export class ClaudeSparePool {
       stderrLines: spare.stderrLines,
       spawnErrorPromise: spare.spawnErrorPromise,
       stagingConfigDir: spare.stagingConfigDir,
+      idleConfigDir: spare.idleConfigDir,
       cleanupReqDir: spare.cleanupReqDir,
       cleanupStagingDir: spare.cleanupStagingDir,
-      bindSubscriptionConfig: (realConfigDir) =>
-        linkSubscriptionEntries(realConfigDir, spare.stagingConfigDir),
+      bindSubscriptionConfig: (realConfigDir) => {
+        if (spare.mode !== 'subscription' || !spare.configLink) {
+          throw new Error('Cannot bind a subscription config directory onto a non-subscription spare');
+        }
+        if (configBound) {
+          throw new Error('Subscription spare config directory is already bound');
+        }
+        swapConfigDirSymlink(spare.configLink, realConfigDir);
+        configBound = true;
+      },
     };
   }
 

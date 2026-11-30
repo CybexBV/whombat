@@ -5,7 +5,15 @@
  * untouched) and records argv, filtered env, stdin frames, settings body, and system prompt.
  */
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmdirSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 
@@ -236,6 +244,10 @@ async function runThroughRelay(frames) {
   if (!auth && config.readCredentialsAtQuery && process.env.CLAUDE_CONFIG_DIR) {
     const credsPath = join(process.env.CLAUDE_CONFIG_DIR, '.credentials.json');
     if (existsSync(credsPath)) {
+      if (config.refuseSymlinkCredentials && lstatSync(credsPath).isSymbolicLink()) {
+        process.stderr.write('refused-symlink\n');
+        process.exit(1);
+      }
       try {
         const parsed = JSON.parse(readFileSync(credsPath, 'utf8'));
         if (typeof parsed?.claudeAiOauth?.accessToken === 'string') {
@@ -243,6 +255,17 @@ async function runThroughRelay(frames) {
         }
       } catch {
         // ignore malformed fixture
+      }
+    }
+    if (config.atomicWriteCredentialsAtQuery && existsSync(credsPath)) {
+      const lockDir = join(process.env.CLAUDE_CONFIG_DIR, '.storage-write.lock');
+      mkdirSync(lockDir, { mode: 0o700 });
+      try {
+        const tmpFile = join(process.env.CLAUDE_CONFIG_DIR, `.credentials.json.tmp.${process.pid}`);
+        writeFileSync(tmpFile, JSON.stringify(config.atomicWriteCredentialsAtQuery), { mode: 0o600 });
+        renameSync(tmpFile, credsPath);
+      } finally {
+        rmdirSync(lockDir);
       }
     }
   }

@@ -7,30 +7,44 @@ import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
+  statSync,
+  watch,
   writeFileSync,
 } from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { collectCompletion } from '../model/index.js';
 import {
+  applyTrafficPolicy,
+  buildSanitizedEnvForSpare,
   bundledClaudeBinary,
   type ClaudeCallMetrics,
   ClaudeModelTransport,
-  type ClaudeSparePool,
+  ClaudeSparePool,
+  cliEnv,
+  computeSpareKey,
   ExtraUsageStore,
+  hashSubscriptionCredentials,
   isPidAlive,
+  killProcessTree,
   liveTreePids,
+  nativeModel,
   probeClaudeUsage,
   SPARE_PLACEHOLDER_TOKEN,
+  type SpareSpawnSpec,
   TOOL_PREFIX,
+  withLoginIdentity,
 } from './index.js';
+import { waitForExit } from './process-io.js';
 
 const pinnedBin = process.env.WHOMBAT_CLAUDE_PATH?.trim() || bundledClaudeBinary();
 const hasBinary = Boolean(pinnedBin && existsSync(pinnedBin));
@@ -55,6 +69,42 @@ function isolatedClaudeCommand(dir: string, binary: string): string[] {
   );
   chmodSync(wrapper, 0o755);
   return ['unshare', '-rm', wrapper, binary];
+}
+
+/** Waits for a JSON file to appear and parse cleanly using event-driven fs.watch (no blind sleep). */
+async function waitForJsonFile<T>(filePath: string, timeoutMs = 15_000): Promise<T> {
+  const tryRead = (): T | null => {
+    if (!existsSync(filePath)) return null;
+    try {
+      const raw = readFileSync(filePath, 'utf8');
+      if (!raw.trim()) return null;
+      return JSON.parse(raw) as T;
+    } catch {
+      return null;
+    }
+  };
+  const immediate = tryRead();
+  if (immediate !== null) return immediate;
+
+  return await new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const done = (val: T | Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      watcher.close();
+      if (val instanceof Error) reject(val);
+      else resolve(val);
+    };
+    const watcher = watch(dirname(filePath), () => {
+      const parsed = tryRead();
+      if (parsed !== null) done(parsed);
+    });
+    const timer = setTimeout(() => done(new Error(`Timed out waiting for ${filePath}`)), timeoutMs);
+    timer.unref?.();
+    const afterWatch = tryRead();
+    if (afterWatch !== null) done(afterWatch);
+  });
 }
 
 afterEach(() => {
@@ -389,8 +439,11 @@ describe.skipIf(!hasBinary || !canIsolate)(
           const snap = pool.inspect();
           if (!snap) throw new Error('expected prewarmed idle subscription spare');
           expect(snap.bound).toBe(false);
-          // Staging config dir holds zero credentials while waiting idle.
-          expect(readdirSync(snap.configDir)).not.toContain('.credentials.json');
+          // While idle, CLAUDE_CONFIG_DIR is an owned symlink pointing at an empty 0700 idle folder (no credentials).
+          expect(lstatSync(snap.configDir).isSymbolicLink()).toBe(true);
+          expect(realpathSync(snap.configDir)).toBe(realpathSync(snap.idleConfigDir));
+          expect(statSync(snap.idleConfigDir).mode & 0o777).toBe(0o700);
+          expect(readdirSync(snap.idleConfigDir)).not.toContain('.credentials.json');
           expect(snap.env.ANTHROPIC_AUTH_TOKEN).toBeUndefined();
           expect(snap.env.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
 
@@ -417,12 +470,194 @@ describe.skipIf(!hasBinary || !canIsolate)(
           await client.close();
           expect(isPidAlive(sparePid2)).toBe(false);
           expect(liveTreePids(sparePid2).filter((p) => p !== process.pid)).toEqual([]);
-          // Owner's real login file is completely untouched after spare staging cleanup.
+          // Owner's real login file remains a regular file and completely untouched after spare cleanup.
+          expect(lstatSync(credsFile).isFile()).toBe(true);
+          expect(lstatSync(credsFile).isSymbolicLink()).toBe(false);
           expect(readFileSync(credsFile, 'utf8')).toBe(credsJson);
         } finally {
           await client.close();
         }
       } finally {
+        await new Promise<void>((r) => peer.close(() => r()));
+      }
+    }, 60_000);
+
+    it('swaps an idle real Claude Code spare onto a test login folder: sends the swapped token through the relay and writes .claude.json into the swapped folder, not the idle folder', async () => {
+      const dir = makeTemp('digger-real-sub-swap-');
+      const swappedLoginDir = join(dir, 'swapped-login');
+      mkdirSync(swappedLoginDir, { recursive: true, mode: 0o700 });
+      const credsFile = join(swappedLoginDir, '.credentials.json');
+      const fakeAccessToken = 'sk-ant-oat01-real-binary-folder-swap-proof';
+      const credsJson = JSON.stringify({
+        claudeAiOauth: {
+          accessToken: fakeAccessToken,
+          refreshToken: 'sk-ant-ort01-real-binary-folder-swap-refresh',
+          expiresAt: Date.now() + 2 * 3_600_000,
+          scopes: ['user:inference', 'user:profile'],
+          subscriptionType: 'max',
+        },
+      });
+      writeFileSync(credsFile, credsJson, { mode: 0o600 });
+      expect(readdirSync(swappedLoginDir)).toEqual(['.credentials.json']);
+
+      const seenAuth: (string | undefined)[] = [];
+      const peer = http.createServer((req, res) => {
+        req.resume();
+        req.on('end', () => {
+          const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+          if (req.method !== 'POST' || !url.pathname.endsWith('/v1/messages')) {
+            res.writeHead(404);
+            res.end();
+            return;
+          }
+          seenAuth.push(req.headers.authorization);
+          res.writeHead(200, {
+            'Content-Type': 'text/event-stream',
+            'request-id': 'req_realsub_swap_proof',
+          });
+          const events = [
+            {
+              type: 'message_start',
+              message: {
+                id: 'msg_sub_swap_0',
+                type: 'message',
+                role: 'assistant',
+                model: 'claude-sonnet-5-5',
+                content: [],
+                stop_reason: null,
+                stop_sequence: null,
+                usage: { input_tokens: 10, output_tokens: 0 },
+              },
+            },
+            { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+            { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'SWAP_PROOF_OK' } },
+            { type: 'content_block_stop', index: 0 },
+            {
+              type: 'message_delta',
+              delta: { stop_reason: 'end_turn', stop_sequence: null },
+              usage: { output_tokens: 4 },
+            },
+            { type: 'message_stop' },
+          ];
+          for (const ev of events) res.write(`event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`);
+          res.end();
+        });
+      });
+      await new Promise<void>((r) => peer.listen(0, '127.0.0.1', r));
+      const port = (peer.address() as { port: number }).port;
+
+      const pool = new ClaudeSparePool();
+      try {
+        const baseEnv = withLoginIdentity(
+          cliEnv({ PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: dir }),
+          process.env,
+        );
+        applyTrafficPolicy(baseEnv, { telemetry: false });
+        baseEnv.ENABLE_TOOL_SEARCH = 'false';
+        baseEnv.CLAUDE_CODE_MAX_RETRIES = '0';
+        baseEnv.DISABLE_AUTO_COMPACT = '1';
+        baseEnv.DISABLE_COMPACT = '1';
+        baseEnv.CLAUDE_CODE_TOTAL_TOKENS_REMINDER = 'off';
+        baseEnv.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '1';
+        baseEnv.CLAUDE_CODE_DISABLE_CLAUDE_MDS = '1';
+
+        const spec: SpareSpawnSpec = {
+          mode: 'subscription',
+          upstreamUrl: `http://127.0.0.1:${port}`,
+          realConfigDir: swappedLoginDir,
+          credentialDigest: hashSubscriptionCredentials(swappedLoginDir),
+          telemetry: false,
+          proxy: null,
+          ca: undefined,
+          resolvedCmd: isolatedClaudeCommand(dir, pinnedBin as string),
+          cwd: dir,
+          tmpRoot: dir,
+          resolvedNativeModel: nativeModel('sonnet'),
+          effort: 'low',
+          sessionId: '11111111-1111-4111-8111-111111111111',
+          systemPrompt: 'Offline folder swap proof.',
+          extraBodyEncoded: '{}',
+          manifest: [],
+          sanitizedEnv: buildSanitizedEnvForSpare(baseEnv),
+        };
+        const key = computeSpareKey(spec);
+
+        await pool.warm(spec);
+        const snap = pool.inspect();
+        if (!snap) throw new Error('expected idle subscription spare');
+        expect(snap.bound).toBe(false);
+        expect(lstatSync(snap.configDir).isSymbolicLink()).toBe(true);
+        expect(realpathSync(snap.configDir)).toBe(realpathSync(snap.idleConfigDir));
+        expect(statSync(snap.idleConfigDir).mode & 0o777).toBe(0o700);
+        expect(readdirSync(snap.idleConfigDir)).not.toContain('.credentials.json');
+
+        // Wait until the idle Claude Code process has booted and initialized its idle config folder.
+        const idleClaudeJsonPath = join(snap.idleConfigDir, '.claude.json');
+        await waitForJsonFile<Record<string, unknown>>(idleClaudeJsonPath);
+
+        const claimed = await pool.take(key);
+        if (!claimed) throw new Error('expected to claim the idle subscription spare');
+
+        try {
+          // Atomically swap CLAUDE_CONFIG_DIR symlink from idleConfigDir -> swappedLoginDir.
+          claimed.bindSubscriptionConfig(swappedLoginDir);
+          expect(lstatSync(claimed.stagingConfigDir).isSymbolicLink()).toBe(true);
+          expect(realpathSync(claimed.stagingConfigDir)).toBe(realpathSync(swappedLoginDir));
+
+          claimed.relay.bind({ timeoutMs: 30_000 });
+          claimed.child.stdin.write(
+            `${JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: 'Ping' }] } })}\n`,
+          );
+          claimed.child.stdin.end();
+
+          const exitCode = await waitForExit(claimed.child, 30_000);
+          expect(exitCode).toBe(0);
+
+          // Proof 1: the request reaching the relay/fake upstream carries the swapped-in fake token.
+          expect(claimed.relay.used).toBe(true);
+          expect(claimed.relay.status).toBe(200);
+          expect(seenAuth).toEqual([`Bearer ${fakeAccessToken}`]);
+
+          // Proof 2: `.claude.json` written during the call lands in the swapped-in folder, not the idle folder.
+          const swappedClaudeJsonPath = join(swappedLoginDir, '.claude.json');
+          expect(existsSync(swappedClaudeJsonPath)).toBe(true);
+          expect(lstatSync(swappedClaudeJsonPath).isFile()).toBe(true);
+          expect(lstatSync(swappedClaudeJsonPath).isSymbolicLink()).toBe(false);
+          const swappedClaudeJson = JSON.parse(readFileSync(swappedClaudeJsonPath, 'utf8')) as Record<
+            string,
+            unknown
+          >;
+          const idleClaudeJson = JSON.parse(readFileSync(idleClaudeJsonPath, 'utf8')) as Record<
+            string,
+            unknown
+          >;
+          expect(swappedClaudeJson).toHaveProperty('pluginUsage');
+          expect(swappedClaudeJson).toHaveProperty('cachedExtraUsageDisabledReason');
+          expect(idleClaudeJson).not.toHaveProperty('pluginUsage');
+          expect(idleClaudeJson).not.toHaveProperty('cachedExtraUsageDisabledReason');
+          expect(readdirSync(claimed.idleConfigDir)).not.toContain('.credentials.json');
+
+          // `.credentials.json` in the swapped-in folder stayed a regular file and untouched.
+          expect(lstatSync(credsFile).isFile()).toBe(true);
+          expect(lstatSync(credsFile).isSymbolicLink()).toBe(false);
+          expect(readFileSync(credsFile, 'utf8')).toBe(credsJson);
+        } finally {
+          if (claimed.child.exitCode === null && claimed.child.signalCode === null) {
+            await killProcessTree(claimed.child, { graceMs: 0, hardWaitMs: 2000 });
+          }
+          await claimed.relay.close();
+          claimed.cleanupReqDir();
+          claimed.cleanupStagingDir();
+        }
+
+        // Cleanup removed our symlink and empty/idle folder without touching anything in swappedLoginDir.
+        expect(() => lstatSync(claimed.stagingConfigDir)).toThrow();
+        expect(existsSync(claimed.idleConfigDir)).toBe(false);
+        expect(existsSync(swappedLoginDir)).toBe(true);
+        expect(readFileSync(credsFile, 'utf8')).toBe(credsJson);
+        expect(existsSync(join(swappedLoginDir, '.claude.json'))).toBe(true);
+      } finally {
+        await pool.close();
         await new Promise<void>((r) => peer.close(() => r()));
       }
     }, 60_000);
