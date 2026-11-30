@@ -430,6 +430,7 @@ export async function linkPersonalPasskey(input: {
     (t, i) => input.targets.findIndex((u) => u.appliance === t.appliance) === i,
   );
   const outcomes = new Array<PersonalLinkOutcome>(targets.length);
+  const failed: unknown[] = [];
   const begun = (
     await eachLimited(targets, PERSONAL_PASSKEY_PARALLEL, async (target, index) => {
       try {
@@ -438,12 +439,18 @@ export async function linkPersonalPasskey(input: {
           throw new PasskeyError('options_mismatch');
         return { target, index, begin };
       } catch (error) {
+        failed.push(error);
         outcomes[index] = { appliance: target.appliance, name: target.name ?? null, ...outcomeOf(error) };
         return null;
       }
     })
   ).filter((b) => b !== null);
-  if (begun.length === 0) throw new PasskeyError('unreachable');
+  if (begun.length === 0) {
+    // One reason everywhere (a Whombat without its own address, say) is said as itself, not as “not reached”.
+    const reasons = new Set(failed.map((e) => (e instanceof OperationError ? operationReason(e) : null)));
+    if (failed[0] instanceof OperationError && reasons.size === 1) throw failed[0];
+    throw new PasskeyError('unreachable');
+  }
   const items = begun.map((b) => ({ appliance: b.target.appliance, nonce: b.begin.nonce }));
   const known = input.list ? PersonalPasskeyList.safeParse(input.list) : null;
   input.onPrompt?.('find');
@@ -451,7 +458,8 @@ export async function linkPersonalPasskey(input: {
     personalPasskeyLinkOptions({
       items,
       endpoint: input.endpoint,
-      credentialId: known?.success ? known.data.record.credentialId : null,
+      // Discoverable: the person picks it, so a passkey this device kept from before never hides a newer one.
+      credentialId: null,
       timeoutMs: Math.max(...begun.map((b) => b.begin.timeoutMs)),
     }),
   );

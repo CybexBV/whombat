@@ -22,6 +22,7 @@ import {
   type BackupPasskeyKeyOutput,
   type BackupRecoveryMaterial,
   kitMaterialOf,
+  PERSONAL_PASSKEY_RP_ID,
   parsePasskeyUserHandle,
 } from '@whombat/protocol/session';
 import type { z } from 'zod';
@@ -239,6 +240,9 @@ export async function kitsFromNetwork(
 
 /* Arming: the Whombat's backup key from one touch -------------------------------------------------------------------- */
 
+/** Whether a passkey of `passkeys.list` is your own passkey (under `whombat.app`). */
+const isPersonal = (p: { rpId?: string | undefined } | undefined) => p?.rpId === PERSONAL_PASSKEY_RP_ID;
+
 export type ArmBackupKeyResult =
   | { kind: 'armed'; bringBack: BackupPasskeyKeyOutput['bringBack'] }
   /** The person has no passkey for this Whombat yet: add one (that touch may arm it too, `passkeyRegister`). */
@@ -274,6 +278,9 @@ export async function armBackupKey(input: {
         : mine
   ).map((p) => p.id);
   if (ids.length === 0) return { kind: 'no_passkey' };
+  // Your own passkey is asked under its RP ID (whombat.app), never the page's or the app's own.
+  const rpId =
+    ids.length === 1 && isPersonal(mine.find((p) => p.id === ids[0])) ? PERSONAL_PASSKEY_RP_ID : null;
   const check =
     ids.length === 1 && shared.some((p) => p.id === ids[0])
       ? await preparePasskeyBackupCheck(input.session, ids[0] as string)
@@ -281,7 +288,7 @@ export async function armBackupKey(input: {
   const salt = check ? fromBase64url(check.salt) : KIT_PRF_SALT_V2;
   if (!salt) throw new PasskeyError('failed');
   input.onPrompt?.(check ? 'verify' : 'unlock');
-  const got = await input.platform.prf({ credentialIds: ids, salt });
+  const got = await input.platform.prf({ credentialIds: ids, salt, ...(rpId && { rpId }) });
   if (!got) throw new PasskeyError('unsupported');
   if (!ids.includes(got.credentialId)) {
     got.output?.fill(0);
@@ -318,7 +325,7 @@ export async function armBackupKey(input: {
       out.bringBack.setup === 'verify' ||
       (out.bringBack.state === 'ready' && out.bringBack.setup !== 'saving')
     )
-      return { kind: 'armed', bringBack: await verifyPasskeyBackups(input, got.credentialId) };
+      return { kind: 'armed', bringBack: await verifyPasskeyBackups(input, got.credentialId, rpId) };
     return { kind: 'armed', bringBack: out.bringBack };
   } finally {
     got.output.fill(0);
@@ -539,12 +546,14 @@ export async function verifyPasskeyBackups(
     onPrompt?: (step: PasskeySetupStep) => void;
   },
   credentialId: string,
+  /** The passkey's RP ID when it isn't the page's or the app's own (your passkey's, `whombat.app`). */
+  rpId?: string | null,
 ): Promise<BackupPasskeyKeyOutput['bringBack']> {
   const begin = await sessionOps.backupPasskeyVerifyBegin(input.session, credentialId);
   const salt = fromBase64url(begin.salt);
   if (!salt) throw new PasskeyError('failed');
   input.onPrompt?.('verify');
-  const got = await input.platform.prf?.({ credentialIds: [credentialId], salt });
+  const got = await input.platform.prf?.({ credentialIds: [credentialId], salt, ...(rpId && { rpId }) });
   if (!got?.output || got.credentialId !== credentialId) {
     got?.output?.fill(0);
     throw new PasskeyError('unsupported');

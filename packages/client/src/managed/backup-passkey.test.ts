@@ -85,6 +85,35 @@ describe('Touch my passkey', () => {
     expect(JSON.stringify(app.calls)).not.toContain(toBase64url(PRF()));
   });
 
+  it('asks your own passkey under its RP ID', async () => {
+    const owner = newPasskeyOwner();
+    owner.seed.fill(0);
+    const asked: { rpId?: string }[] = [];
+    const app = session({
+      'passkeys.list': () => ({
+        passkeys: [{ ...passkey('yours', 'acc_mara'), ownerHandle: owner.userHandle, rpId: 'whombat.app' }],
+        policy: { deviceBoundOnly: false },
+      }),
+      'backup.passkeyKey.verifyBegin': () => {
+        throw new OperationError('backup.passkeyKey.verifyBegin', 409, 'conflict', 'Saving', {
+          code: 'backup_passkey_saving',
+        });
+      },
+    });
+    await armBackupKey({
+      session: app.s,
+      appliance: WHOMBAT,
+      me: 'acc_mara',
+      platform: {
+        prf: async (input) => {
+          asked.push(input);
+          return { credentialId: 'yours', output: PRF() };
+        },
+      },
+    }).catch(() => null);
+    expect(asked[0]?.rpId).toBe('whombat.app');
+  });
+
   it('a passkey made for the Whombat this one came back from isn’t used: a new one is needed', async () => {
     const app = session({
       'passkeys.list': () => ({ passkeys: [passkey('old', 'acc_mara')], policy: { deviceBoundOnly: false } }),

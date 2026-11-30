@@ -15,9 +15,10 @@ import {
 } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { fakePeerId } from '../session/fake';
+import { OperationError } from '../session/managed-ops';
 import { type ApplianceSession, NotDeliveredError } from '../session/types';
 import { passkeySetupView } from './passkey-setup';
-import { PasskeyCancelled, PasskeyError, type PasskeyPlatform } from './passkeys';
+import { operationReason, PasskeyCancelled, PasskeyError, type PasskeyPlatform } from './passkeys';
 import {
   createPersonalPasskeyListStore,
   joinWithPersonalPasskey,
@@ -429,8 +430,29 @@ describe('linking your passkey', () => {
       name: 'Chrome',
       list: { record: mine, places: [] },
     });
-    expect(seen.get[0]).toMatchObject({ allowCredentials: [{ id: CRED, type: 'public-key' }] });
+    // The person picks the passkey: the one this device kept never hides a newer one.
+    expect(seen.get[0]).not.toHaveProperty('allowCredentials');
     expect(done.list.record).toMatchObject({ revision: 4, appliances: [HOME, SHED, CABIN] });
+  });
+
+  it('says a Whombat without its own address as that, not as “not reached”', async () => {
+    const cabin = whombat(CABIN, 'cabin.whombat.app', {
+      'personalPasskey.begin': () => ({
+        status: 409,
+        body: {
+          error: { code: 'conflict', message: 'No address', details: { code: 'own_address_unavailable' } },
+        },
+      }),
+    });
+    const { platform } = authenticator({ handle: newPasskeyOwner().userHandle });
+    const error = await linkPersonalPasskey({
+      targets: [{ appliance: CABIN, session: cabin.session }],
+      platform,
+      endpoint: ME,
+      name: 'Chrome',
+    }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(OperationError);
+    expect(operationReason(error as OperationError)).toBe('own_address_unavailable');
   });
 
   it('can’t add a Whombat without a list, and says so', async () => {

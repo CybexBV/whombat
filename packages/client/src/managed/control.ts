@@ -960,9 +960,12 @@ export function createHttpControl(
       return { list: r.data.list, session: toSession(r.data.session) };
     },
     async personalPasskeyPut(list) {
-      return call<{ revision: number }>(authApi.personalPasskeyPut, {
-        body: PersonalPasskeyList.parse(list),
-      });
+      // No session: the owner key's signature is the proof, and a session's token must not go with it.
+      const r = authApi.personalPasskeyPut.response.safeParse(
+        await call(authApi.personalPasskeyPut, { body: PersonalPasskeyList.parse(list), anonymous: true }),
+      );
+      if (!r.success) throw new ControlError('unavailable', 'Whombat’s service didn’t answer.');
+      return r.data;
     },
     async passkeyRegisterOptions(input) {
       const r = PasskeyRegisterOptions.safeParse(await call(authApi.passkeyRegisterOptions, { body: input }));
