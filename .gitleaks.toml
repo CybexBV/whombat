@@ -117,11 +117,12 @@ paths = [
 ]
 
 [[allowlists]]
-description = "appliance/: Reviewed tests: made-up tokens, a made-up commit id and a key file's name"
+description = "appliance/: Reviewed tests: made-up tokens, a made-up commit id, a key file's name and base64url of made-up JSON"
 paths = [
   '''^appliance/backup/internal/quarantine/undo_test\.go$''',
   '''^appliance/console/internal/web/web_test\.go$''',
   '''^appliance/harness/src/dev/candidate-plan\.test\.ts$''',
+  '''^appliance/manager/internal/broker/passkey_test\.go$''',
 ]
 
 [[allowlists]]
