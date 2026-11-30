@@ -36,7 +36,7 @@ import {
   featureRequests,
   trackerItems,
 } from '../db/schema/index';
-import { linkOfMessage } from '../domain/links';
+import { channelHref, linkOfMessage } from '../domain/links';
 import { postMessage } from '../domain/messages';
 import { notify } from '../domain/notify';
 import { threadPushGroup } from '../domain/push-preview';
@@ -666,7 +666,12 @@ export async function featureRequestItems(
             label: 'Decide',
             style: 'primary',
             kind: 'open',
-            href: room && root ? chatThreadHref(room, root) : chatHref(conversation.id),
+            href:
+              room && root
+                ? chatThreadHref(room, root)
+                : conversation.kind === 'channel'
+                  ? channelHref(conversation.id, root)
+                  : chatHref(conversation.id),
           },
         ],
       },
