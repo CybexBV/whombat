@@ -327,6 +327,126 @@ export function updatePollMs(update: UpdateStatus | null | undefined): number | 
   return null;
 }
 
+/* Update progress ---------------------------------------------------------------------------------------- */
+
+/** The steps an update goes through, as the person sees them under its progress. */
+export const UPDATE_STEPS = ['download', 'prepare', 'install', 'check'] as const;
+export type UpdateStep = (typeof UPDATE_STEPS)[number];
+
+/** Waits that end by themselves in a little while: the update still counts as on its way. */
+const SHORT_WAITS: ReadonlySet<string> = new Set(['boundary', 'lock']);
+
+/**
+ * The step an update is at, from the manager's journal state, or null when none is on its way: also while it waits for
+ * something that can take long (the owner's yes, their hours, a backup, a hold), which the update rows say instead.
+ */
+export function updateStep(update: UpdateStatus | null | undefined): UpdateStep | null {
+  if (!update) return null;
+  const late = update.state === 'Activating' || update.state === 'Verifying';
+  if (update.paused && !late) return null;
+  if (update.waiting && !SHORT_WAITS.has(update.waiting.reason) && !late) return null;
+  switch (update.state) {
+    case 'Assigned':
+    case 'Downloading':
+      return 'download';
+    case 'Verified':
+    case 'Staged':
+    case 'WaitingForSafeBoundary':
+      return 'prepare';
+    case 'Activating':
+      return 'install';
+    case 'Verifying':
+      return 'check';
+    default:
+      return null;
+  }
+}
+
+/**
+ * An update the screen follows: its step, `restart` while the box is away during the install (an update restarts it),
+ * then `done` once it runs the release it followed.
+ */
+export interface UpdateFollow {
+  release: string;
+  step: UpdateStep | 'restart' | 'done';
+}
+
+/**
+ * The next state of the update a screen follows, from the box's latest status and whether its session is open now.
+ * Starts when an update is on its way; ends (null) when it failed, stopped to wait for something long, or ended
+ * without the release it followed: the update rows say why. `done` stays for as long as the screen is open.
+ */
+export function followUpdate(
+  prev: UpdateFollow | null,
+  update: UpdateStatus | null | undefined,
+  reachable: boolean,
+): UpdateFollow | null {
+  if (prev?.step === 'done') return prev;
+  if (!reachable) {
+    // Away while installing or checking: the restart. Away before that: a blip, nothing to say about it.
+    if (prev && (prev.step === 'install' || prev.step === 'check' || prev.step === 'restart'))
+      return prev.step === 'restart' ? prev : { ...prev, step: 'restart' };
+    return prev;
+  }
+  if (!update) return prev;
+  const step = updateStep(update);
+  if (step) {
+    const release = update.candidate ?? prev?.release ?? null;
+    if (!release) return prev;
+    return prev?.release === release && prev.step === step ? prev : { release, step };
+  }
+  if (!prev) return null;
+  if (NOT_THROUGH.has(update.state)) return null;
+  if (
+    update.state === 'Healthy' &&
+    (update.current === prev.release || update.lastUpdate?.release === prev.release)
+  )
+    return { release: prev.release, step: 'done' };
+  // Back from the restart but the box hasn't said it runs the new release yet: still restarting.
+  if (prev.step === 'restart' && update.state !== 'Healthy') return prev;
+  return null;
+}
+
+/** How often a screen asks after the owner started an update (Check found one, Install) until it shows it moving. */
+export const UPDATE_EXPECT_POLL_MS = 3_000;
+/** How long a screen keeps asking for an update the owner started that hasn't shown up yet. */
+export const UPDATE_EXPECT_MS = 60_000;
+
+/** What the progress card says for each step, the stepper's labels and how it is read out. */
+export interface UpdateProgressView {
+  title: string;
+  meta: string;
+  /** The stepper's dots: done, at, or still to come. */
+  steps: { label: string; state: 'done' | 'at' | 'todo' }[];
+  /** “Step 2 of 4”, for screen readers; empty once done. */
+  stepLabel: string;
+  done: boolean;
+}
+
+export function updateProgressView(follow: UpdateFollow, locale?: string | null): UpdateProgressView {
+  const tr = clientTranslator(locale);
+  const at =
+    follow.step === 'done'
+      ? UPDATE_STEPS.length
+      : follow.step === 'restart'
+        ? UPDATE_STEPS.indexOf('install')
+        : UPDATE_STEPS.indexOf(follow.step);
+  const key = follow.step;
+  return {
+    title: tr.t(`update.progress.${key}.title`),
+    meta: tr.t(`update.progress.${key}.meta`),
+    steps: UPDATE_STEPS.map((s, i) => ({
+      label: tr.t(`update.progress.step.${s}`),
+      state: i < at ? 'done' : i === at ? 'at' : 'todo',
+    })),
+    stepLabel:
+      follow.step === 'done'
+        ? ''
+        : tr.t('update.progress.stepOf', { n: String(at + 1), total: String(UPDATE_STEPS.length) }),
+    done: follow.step === 'done',
+  };
+}
+
 /** “14:02” today, else “27 September”, in the device's time zone. */
 export function sinceText(
   iso: string,

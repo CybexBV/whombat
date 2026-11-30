@@ -5,7 +5,7 @@
  * leaves it there.
  */
 import { queryOptions, useQuery } from '@tanstack/react-query';
-import { updatePollMs } from '@whombat/client/managed';
+import { UPDATE_EXPECT_POLL_MS, updatePollMs } from '@whombat/client/managed';
 import { sessionOps } from '@whombat/client/session';
 import { useCallback, useEffect, useState } from 'react';
 import { type ManagedContextValue, useManagedOrThrow } from './context';
@@ -13,17 +13,27 @@ import { type ManagedContextValue, useManagedOrThrow } from './context';
 export function useApplianceStatus({
   follow = true,
   enabled = true,
+  expectUntil = 0,
 }: {
   follow?: boolean;
   /** False asks nothing (a member's screen: the box's status is the owner's). */
   enabled?: boolean;
+  /**
+   * Until when (epoch ms) an update the owner just started (Check found one, Install) is expected to show up: asked
+   * every few seconds until then, since the box says it moves only a moment later.
+   */
+  expectUntil?: number;
 } = {}) {
   const managed = useManagedOrThrow();
   const { data, isError, isFetching, refetch } = useQuery({
     ...applianceStatusQuery(managed),
     enabled,
     refetchOnMount: 'always',
-    refetchInterval: (query) => (follow ? (updatePollMs(query.state.data?.update) ?? false) : false),
+    refetchInterval: (query) =>
+      follow
+        ? (updatePollMs(query.state.data?.update) ??
+          (Date.now() < expectUntil ? UPDATE_EXPECT_POLL_MS : false))
+        : false,
   });
   const reload = useCallback(() => void refetch(), [refetch]);
   return { status: data ?? null, error: !data && isError && !isFetching, reload };

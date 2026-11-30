@@ -50,7 +50,6 @@ import {
   scopeLabels,
   UPDATE_WINDOW_HOURS,
   updateCheckNotice,
-  updatePollMs,
   updateText,
   updateView,
   updateWindowView,
@@ -114,45 +113,10 @@ import { LinkQr } from './LinkQr';
 import { BackupActions } from './ManagedAccounts';
 import styles from './SettingsScreen.module.css';
 import tw from './ThisWhombat.module.css';
+import { UpdateProgressRow, useUpdateFollow } from './UpdateProgress';
 
+export { useApplianceStatus } from './applianceStatus';
 export { MANAGED_TEXT };
-
-/**
- * A managed Whombat's `appliance.status` for This Whombat's parts (one ask for all of them; nothing elsewhere), with
- * `reload` for after a change.
- */
-export function useApplianceStatus(enabled = true) {
-  const { session, managed: box } = useAppServices();
-  // A member's session has no box status (members-channels.md): nothing is asked for them.
-  const managed = enabled ? box : null;
-  const [status, setStatus] = useState<ApplianceStatus | null>(null);
-  const [error, setError] = useState(false);
-  const load = useCallback(() => {
-    if (!managed) return;
-    setError(false);
-    sessionOps.applianceStatus(session).then(setStatus, () => setError(true));
-  }, [session, managed]);
-  useEffect(load, [load]);
-  // While an update moves or waits, the section follows it (AP-258): asked again every few seconds, quietly (a
-  // failed ask keeps what is shown).
-  const pollMs = updatePollMs(status?.update);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: each new status arms the next ask
-  useEffect(() => {
-    if (!pollMs) return;
-    let live = true;
-    const timer = setTimeout(() => {
-      sessionOps.applianceStatus(session).then(
-        (s) => live && setStatus(s),
-        () => {},
-      );
-    }, pollMs);
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
-  }, [session, status, pollMs]);
-  return { status, error, reload: load };
-}
 
 /** What control says a release brought (`rollout.releaseSummary`), for “Updated to … on …”; null while unknown. */
 function useReleaseSummary(release: string | null): string | null {
@@ -427,11 +391,14 @@ export function ManagedAbout({
   status,
   onSetUpBackups,
   onChanged,
+  onUpdateStarted,
   connection = true,
 }: {
   burrow: string;
   status: ApplianceStatus;
   onSetUpBackups: () => void;
+  /** An update the owner just started (Check found one, Install): the page asks until it shows it moving. */
+  onUpdateStarted?: () => void;
   /** The status changed here (Update now, Ask before updating): asks for it again. */
   onChanged?: () => void;
   /** CONNECTION with the box's fingerprint; false where it is Advanced's (the signing keys). */
@@ -443,6 +410,7 @@ export function ManagedAbout({
   const { tag: uiLocale } = useWebI18n();
   const updates = updateView(status, { locale: uiLocale });
   const summary = useReleaseSummary(updates.summaryOf);
+  const follow = useUpdateFollow(status.update);
   const [installing, setInstalling] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const canCheck = hasUpdateCheck(useSessionProtocol());
@@ -453,7 +421,10 @@ export function ManagedAbout({
     sessionOps
       .applianceUpdateCheck(session)
       .then(
-        ({ outcome }) => toast.show(updateCheckNotice(outcome, status.update?.askFirst, uiLocale)),
+        ({ outcome }) => {
+          toast.show(updateCheckNotice(outcome, status.update?.askFirst, uiLocale));
+          if (outcome === 'found') onUpdateStarted?.();
+        },
         (e) => toast.show(e instanceof OperationError ? e.message : updateWords.failed),
       )
       .finally(() => {
@@ -467,6 +438,7 @@ export function ManagedAbout({
     sessionOps.applianceUpdateInstall(session, release).then(
       () => {
         toast.show(updateWords.installing);
+        onUpdateStarted?.();
         onChanged?.();
       },
       (e) => {
@@ -480,35 +452,39 @@ export function ManagedAbout({
     <>
       {status.update && (
         <Section label={MANAGED_TEXT.updates}>
-          {updates.rows.map((row, i) => (
-            <Row
-              key={row.title}
-              dot={row.dot}
-              title={row.title}
-              meta={row.lastUpdate && summary ? [row.meta, summary].filter(Boolean).join(' · ') : row.meta}
-              action={
-                row.action === 'backup' ? (
-                  <Button variant="secondary" size="sm" onClick={onSetUpBackups}>
-                    {updateWords.setUpBackups}
-                  </Button>
-                ) : row.action === 'install' && row.release ? (
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    disabled={installing === row.release}
-                    onClick={() => row.release && install(row.release)}
-                  >
-                    {updateWords.install}
-                  </Button>
-                ) : i === 0 && canCheck ? (
-                  // The label says it is checking: a spinner would change the button’s width under the pointer.
-                  <Button variant="secondary" size="sm" disabled={checking} onClick={check}>
-                    {checking ? updateWords.checking : updateWords.check}
-                  </Button>
-                ) : undefined
-              }
-            />
-          ))}
+          {follow ? <UpdateProgressRow follow={follow} /> : null}
+          {updates.rows.map((row, i) =>
+            // While it moves the progress says what the first row would, step by step; once done “Up to date” is back.
+            follow && follow.step !== 'done' && i === 0 ? null : (
+              <Row
+                key={row.title}
+                dot={row.dot}
+                title={row.title}
+                meta={row.lastUpdate && summary ? [row.meta, summary].filter(Boolean).join(' · ') : row.meta}
+                action={
+                  row.action === 'backup' ? (
+                    <Button variant="secondary" size="sm" onClick={onSetUpBackups}>
+                      {updateWords.setUpBackups}
+                    </Button>
+                  ) : row.action === 'install' && row.release ? (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      disabled={installing === row.release}
+                      onClick={() => row.release && install(row.release)}
+                    >
+                      {updateWords.install}
+                    </Button>
+                  ) : i === 0 && canCheck ? (
+                    // The label says it is checking: a spinner would change the button’s width under the pointer.
+                    <Button variant="secondary" size="sm" disabled={checking} onClick={check}>
+                      {checking ? updateWords.checking : updateWords.check}
+                    </Button>
+                  ) : undefined
+                }
+              />
+            ),
+          )}
           <AskFirstRow status={status} {...(onChanged ? { onChanged } : {})} />
           <UpdateWindowRow status={status} {...(onChanged ? { onChanged } : {})} />
           <ChannelRow />
