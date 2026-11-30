@@ -662,13 +662,8 @@ export class RunnerRuntime {
         if (!engine) continue;
         // A retry keeps its session and run control resumes the run's, as far as the turn may carry them on. A chat
         // reply's first claim chooses its thread's session once the claim lock is released (`chooseClaimedSession`).
-        const session = await claimedSession(tx, d, { capped, engine, hidden });
-        if (d.providerSessionId && session !== d.providerSessionId)
-          await leaveSession(
-            { tx, services: this.services, background: txSession.background.bind(txSession), now },
-            d,
-            d.providerSessionId,
-          );
+        const ctx = { tx, services: this.services, background: txSession.background.bind(txSession), now };
+        const session = await claimedSession(ctx, d, { capped, engine, hidden });
         const [claimed] = await tx
           .update(dispatches)
           .set({
@@ -827,6 +822,7 @@ export class RunnerRuntime {
     const now = this.services.clock();
     let began = false;
     const renewed = await this.services.pipeline.transactAccount(async (tx, session) => {
+      const ctx = { tx, services: this.services, background: session.background.bind(session), now };
       // Two first beats can both have loaded "claimed" before either commits.
       // Read the transition under the same row lock the update/finish paths use,
       // so only its owner publishes "running"; every beat still renews the lease
@@ -845,11 +841,7 @@ export class RunnerRuntime {
           leaseExpiresAt: new Date(now.getTime() + this.options.leaseMs),
           // A live turn keeps its Whombat tools however long it runs, within its wall time (EA-04).
           tokenExpiresAt: slidTokenExpiry(this.services, now),
-          ...(await sessionReport(
-            { tx, services: this.services, background: session.background.bind(session), now },
-            row,
-            body,
-          )),
+          ...(await sessionReport(ctx, row, body)),
           ...(reason ? { cancelReason: reason } : {}),
         })
         .where(and(eq(dispatches.id, id), inArray(dispatches.state, [...LIVE]), ...holding(body)))
@@ -1138,8 +1130,7 @@ export class RunnerRuntime {
         // Hermes retries a failed resumed session fresh because Hermes's store may have lost it; Digger keeps its session.
         const freshRetry = row.engine !== 'digger' && !uncounted && (await resumedEarlierSession(tx, row));
         // The session the attempt ran in: the one it named, or the one its last report named.
-        const ran =
-          ('providerSessionId' in base ? base.providerSessionId : undefined) ?? row.providerSessionId;
+        const ran = base.providerSessionId ?? row.providerSessionId;
         if (freshRetry && ran) await leaveSession(ctx, row, ran);
         await tx
           .update(dispatches)

@@ -253,6 +253,17 @@ export async function leaveSession(
  * nor one `mayCarryOn` refuses for who asked and the channels hidden from them now. Null: a fresh one.
  */
 export async function claimedSession(
+  ctx: Pick<ApplyContext, 'tx' | 'services' | 'background' | 'now'>,
+  d: DispatchRow,
+  claim: { capped: boolean; engine: AgentEngine; hidden: readonly string[] },
+): Promise<string | null> {
+  const session = await carriedSession(ctx.tx, d, claim);
+  // A session it had and doesn't carry on is left (`leaveSession`): it may hold what its last attempt read.
+  if (d.providerSessionId && session !== d.providerSessionId) await leaveSession(ctx, d, d.providerSessionId);
+  return session;
+}
+
+async function carriedSession(
   tx: Queryable,
   d: DispatchRow,
   claim: { capped: boolean; engine: AgentEngine; hidden: readonly string[] },
@@ -565,7 +576,7 @@ export async function sessionReport(
   ctx: Pick<ApplyContext, 'tx' | 'services' | 'background' | 'now'>,
   row: Pick<DispatchRow, 'id' | 'agentId' | 'onBehalfOfAccountId' | 'engine' | 'providerSessionId'>,
   body: { providerSessionId?: string | undefined },
-) {
+): Promise<{ providerSessionId?: string }> {
   if (!body.providerSessionId) return {};
   if (isEngineSessionId(body.providerSessionId) && !sessionMatchesEngine(body.providerSessionId, row.engine))
     return {};
