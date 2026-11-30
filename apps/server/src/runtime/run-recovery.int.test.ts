@@ -27,11 +27,11 @@ import { createRunnerApi, type ProviderRegistry, Runner, testPolicy } from '@who
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { wakeForApproval } from '../approvals/wake';
+import { addTestMember } from '../channels/testing';
 import { finishRun, startRun } from '../commands/agent-runs';
 import { decideApproval, requestApproval } from '../commands/approvals';
 import { sendMessage } from '../commands/messages';
-import { addTestMember } from '../channels/testing';
-import { retryRun, stallRun, stalledText } from '../commands/run-recovery';
+import { retryRun, stalledText, stallRun } from '../commands/run-recovery';
 import {
   approvals,
   dispatches,
