@@ -6,7 +6,8 @@
  *   person — the session lives in that person's Hermes profile — that ended (done or stopped), unless this turn is
  *   served a tool that turn wasn't (`dispatches.served_tools`): Hermes keeps the tools a session began with, so only a
  *   fresh session sees a new one; and, for a turn asked by someone who doesn't see every channel, only a session all
- *   of whose turns they asked for;
+ *   of whose turns they asked for while they saw no more than now (`mayCarryOn`, which a retry's and a run's session
+ *   pass too);
  * - what a resumed session is sent: only the messages since its last turn (`sessionSince`);
  * - which sessions to forget with an edited or deleted message, a deleted thread or Clear chats (`dropSessions`);
  * - a resumed turn's prompt cache result (PE-12), from the session's last turn's usage.
@@ -19,6 +20,7 @@ import { promptCacheTtlMs } from '@whombat/agent-runtime/cache';
 import {
   type AgentEngine,
   conversationKeyFor,
+  DEFAULT_AGENT_ENGINE,
   DIGGER_SESSION_PREFIX,
   type DispatchSession,
   type DispatchTrigger,
@@ -27,11 +29,25 @@ import {
   quietTurn,
   type SpendUsage,
 } from '@whombat/core';
-import { and, desc, eq, gte, inArray, isNotNull, isNull, like, ne, or, sql } from 'drizzle-orm';
+import {
+  and,
+  arrayContains,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  like,
+  ne,
+  not,
+  or,
+  sql,
+} from 'drizzle-orm';
 import { channelsHiddenFromTurn } from '../channels/access';
 import type { ApplyContext } from '../commit/types';
 import type { Db, Tx } from '../db/client';
-import { dispatches, principals } from '../db/schema/index';
+import { dispatches, principals, runs } from '../db/schema/index';
 import { type CacheJudgement, judgeCache, type StoredUsage } from '../domain/cache-result';
 import {
   homeOf,
@@ -155,23 +171,27 @@ export async function chooseSession(
     .limit(1);
   if (!last?.session) return null;
   if (!sessionMatchesEngine(last.session, d.engine)) return null;
-  if (!(await askerMayResume(tx, d, last.session))) return null;
+  const hidden = d.hiddenChannels ?? (await channelsHiddenFromTurn(tx, d));
+  if (!(await mayCarryOn(tx, d, last.session, hidden))) return null;
   if (d.engine === 'digger') return last.session;
   return !served || servesNoMore(last.servedTools, served) ? last.session : null;
 }
 
 /**
- * Whether a turn may carry on `session`: always, but a turn asked by someone who doesn't see every channel carries on
- * only a session every turn of which they asked for. Another person's turn there (the owner's, an admin's, a member's
- * who sees more) may have read a channel this one doesn't see, and the session remembers it. A fresh session still gets
- * the thread's recent messages.
+ * Whether a turn may carry on `session` (its thread's, a retry's own, a run's) given the channels hidden from it now
+ * (`hidden`, as recorded at its claim): always when none are; otherwise only when every turn the session ran, this
+ * one's earlier attempts too, was asked by the same person while at least those channels were hidden from them
+ * (`dispatches.hidden_channels`). Another person's turn there, or theirs from before a channel was taken from them, may
+ * have read what this one mustn't, and the session remembers it. A turn that recorded nothing counts as having seen
+ * everything. A fresh session still gets the thread's recent messages.
  */
-async function askerMayResume(
+export async function mayCarryOn(
   tx: Queryable,
-  d: Pick<DispatchRow, 'id' | 'agentId' | 'burrowId' | 'conversationId' | 'askedById' | 'capped'>,
+  d: Pick<DispatchRow, 'agentId' | 'askedById'>,
   session: string,
+  hidden: readonly string[],
 ): Promise<boolean> {
-  if (!(await channelsHiddenFromTurn(tx, d)).length) return true;
+  if (!hidden.length) return true;
   if (!d.askedById) return false;
   const [other] = await tx
     .select({ id: dispatches.id })
@@ -180,12 +200,82 @@ async function askerMayResume(
       and(
         eq(dispatches.agentId, d.agentId),
         eq(dispatches.providerSessionId, session),
-        ne(dispatches.id, d.id),
-        or(isNull(dispatches.askedById), ne(dispatches.askedById, d.askedById)),
+        or(
+          isNull(dispatches.askedById),
+          ne(dispatches.askedById, d.askedById),
+          isNull(dispatches.hiddenChannels),
+          not(arrayContains(dispatches.hiddenChannels, [...hidden])),
+        ),
       ),
     )
     .limit(1);
   return !other;
+}
+
+/**
+ * The session a turn carries on as it is claimed, before a chat reply's thread session is chosen (`chooseSession`): a
+ * retry keeps the one it had, run control resumes the run's (`previousSessionForRun`). Never for a Whombat Feedback
+ * assessment or a Looks ahead check, even on retry; never one a turn capped only now or moving to another engine had,
+ * nor one `mayCarryOn` refuses for the channels hidden from it now. Null: a fresh one.
+ */
+export async function claimedSession(
+  tx: Queryable,
+  d: DispatchRow,
+  claim: { capped: boolean; engine: AgentEngine; hidden: readonly string[] },
+): Promise<string | null> {
+  if (d.trigger === 'feedback' || quietTurn(d.trigger)) return null;
+  const kept =
+    d.providerSessionId &&
+    claim.capped === d.capped &&
+    (!isEngineSessionId(d.providerSessionId) || sessionMatchesEngine(d.providerSessionId, claim.engine))
+      ? d.providerSessionId
+      : null;
+  const carried =
+    kept ?? (d.runId ? await previousSessionForRun(tx, d.runId, d.id, claim.capped, claim.engine) : null);
+  return carried && (await mayCarryOn(tx, d, carried, claim.hidden)) ? carried : null;
+}
+
+/**
+ * The provider session to resume a run on (after a pause): the latest session of earlier dispatches that
+ * worked on it — run-control dispatches for the run, or the turn that started it (`runs.dispatch_id`). Never one a turn
+ * still runs in: the run's turn may be claimed while the turn
+ * that started it is at work (health-run-start.md HRS-03), nor one of a turn capped otherwise than this one (`capped`):
+ * a session keeps what it began with. Null: none.
+ */
+export async function previousSessionForRun(
+  db: Queryable,
+  runId: string,
+  exceptId: string,
+  capped: boolean,
+  engine: AgentEngine = DEFAULT_AGENT_ENGINE,
+): Promise<string | null> {
+  const rows = await db
+    .select({
+      id: dispatches.id,
+      state: dispatches.state,
+      session: dispatches.providerSessionId,
+      capped: dispatches.capped,
+    })
+    .from(dispatches)
+    .where(
+      or(
+        eq(dispatches.runId, runId),
+        sql`${dispatches.id} = (select ${runs.dispatchId} from ${runs} where ${runs.id} = ${runId})`,
+      ),
+    )
+    .orderBy(desc(dispatches.createdAt));
+  const found = rows.find(
+    (r) =>
+      r.id !== exceptId &&
+      r.session &&
+      (engine === 'digger'
+        ? sessionMatchesEngine(r.session, 'digger')
+        : !isEngineSessionId(r.session) || sessionMatchesEngine(r.session, 'hermes')) &&
+      r.state !== 'claimed' &&
+      r.state !== 'running' &&
+      r.capped === capped,
+  );
+  return found?.session ?? null;
 }
 
 /** Whether `served` holds no tool `before` didn't (null `before`: nobody recorded them). */
