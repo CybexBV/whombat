@@ -24,15 +24,25 @@ export function useApplianceStatus(enabled = true) {
     sessionOps.applianceStatus(session).then(setStatus, () => setError(true));
   }, [session, managed]);
   useEffect(load, [load]);
-  // The box comes back after a drop (an update restarts it): ask again at once.
-  useEffect(() => (managed ? onSessionReopen(session, load) : undefined), [session, managed, load]);
   // An update the owner just started (Check found one, Install) shows up a moment later: asked until then.
   const [expectUntil, setExpectUntil] = useState(0);
   const expect = useCallback(() => setExpectUntil(Date.now() + UPDATE_EXPECT_MS), []);
+  // The box comes back after a drop (an update restarts it): ask again at once, and for a while, since a box that just
+  // started says how its update went only once its manager tells it (within seconds).
+  useEffect(
+    () =>
+      managed
+        ? onSessionReopen(session, () => {
+            load();
+            expect();
+          })
+        : undefined,
+    [session, managed, load, expect],
+  );
   // A failed ask arms the next one too: the box is away while an update restarts it.
   const [misses, setMisses] = useState(0);
-  // While an update moves or waits, the section follows it (AP-258): asked again every few seconds, quietly (a
-  // failed ask keeps what is shown).
+  // While an update moves or waits, the section follows it: asked again every few seconds, quietly (a failed ask keeps
+  // what is shown).
   const pollMs = updatePollMs(status?.update) ?? (Date.now() < expectUntil ? UPDATE_EXPECT_POLL_MS : null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: each new status or failed ask arms the next ask
   useEffect(() => {
@@ -40,7 +50,11 @@ export function useApplianceStatus(enabled = true) {
     let live = true;
     const timer = setTimeout(() => {
       sessionOps.applianceStatus(session).then(
-        (s) => live && setStatus(s),
+        (s) => {
+          if (!live) return;
+          setStatus(s);
+          setError(false);
+        },
         () => live && setMisses((n) => n + 1),
       );
     }, pollMs);

@@ -37,7 +37,6 @@ import {
   defaultAgentProvider,
   LIVE_PROVIDERS,
   type ProviderSetup,
-  quietTurn,
   RUNNER_SHUTDOWN,
   type RunnerLease,
   type RunnerStatus,
@@ -89,8 +88,8 @@ import {
   publishDispatches,
   recordActivity,
 } from './activity';
-import { cappedAtClaim } from './asker';
-import { buildDispatchContext, type DispatchRow, previousSessionForRun } from './context';
+import { cappedAtClaim, hiddenAtClaim } from './asker';
+import { buildDispatchContext, type DispatchRow } from './context';
 import { dispatchScopeOf, runInDispatchScope } from './dispatch-scope';
 import {
   anyBurrowDiggerOn,
@@ -109,11 +108,10 @@ import { holdsItsPlace, outsidersTurnsInFlight, placeKey } from './places';
 import { afterRunTurn, reconcileLiveRuns } from './run-recovery';
 import {
   chooseSession,
+  claimedSession,
   forgetAheadSession,
-  isEngineSessionId,
   resumedCacheResult,
   resumedEarlierSession,
-  sessionMatchesEngine,
   sessionReport,
   usesSessions,
 } from './sessions';
@@ -639,6 +637,11 @@ export class RunnerRuntime {
           taken.delete(pair);
           continue;
         }
+        const hidden = await hiddenAtClaim(tx, d, capped, now, (row) => publishDispatch(txSession, row));
+        if (hidden === null) {
+          taken.delete(pair);
+          continue;
+        }
         const eligible = await candidateDiggerEligible(tx, {
           d,
           capped,
@@ -655,24 +658,9 @@ export class RunnerRuntime {
           connectedRunners,
         });
         if (!engine) continue;
-        // Run control resumes the run's session; a retry keeps the one it had (or, without one, starts fresh). A chat
+        // A retry keeps its session and run control resumes the run's, as far as the turn may carry them on. A chat
         // reply's first claim chooses its thread's session once the claim lock is released (`chooseClaimedSession`).
-        // A Whombat Feedback assessment and a Looks ahead check always start a fresh session, even on retry.
-        // A turn capped only now, or moving to another engine, never resumes its prior session.
-        const keptSession =
-          d.providerSessionId &&
-          capped === d.capped &&
-          (!isEngineSessionId(d.providerSessionId) || sessionMatchesEngine(d.providerSessionId, engine))
-            ? d.providerSessionId
-            : null;
-        const session =
-          d.trigger === 'feedback' || quietTurn(d.trigger)
-            ? null
-            : keptSession
-              ? { providerSessionId: keptSession }
-              : d.runId
-                ? await previousSessionForRun(this.services, d.runId, d.id, capped, engine)
-                : null;
+        const session = await claimedSession(tx, d, { capped, engine, hidden });
         const [claimed] = await tx
           .update(dispatches)
           .set({
@@ -685,8 +673,9 @@ export class RunnerRuntime {
             attempts: d.attempts + 1,
             cancelReason: null,
             notBefore: null,
-            providerSessionId: session?.providerSessionId ?? null,
+            providerSessionId: session,
             capped,
+            hiddenChannels: hidden,
             // An assessment counts only the access its runner reports for this claim (feedback.md, review-2 F4).
             ...(d.trigger === 'feedback' ? { access: null } : {}),
           })
@@ -722,10 +711,11 @@ export class RunnerRuntime {
       () => null,
     );
     return this.services.pipeline.transactAccount(async (tx) => {
-      // Capped and engine as claimed: who asked or the engine may have changed since the turn was queued.
+      // Capped, engine and hidden channels as claimed: who asked, what they see or the engine may have changed since the
+      // turn was queued.
       const session = await chooseSession(
         tx,
-        { ...queued, capped: claimed.capped, engine: claimed.engine },
+        { ...queued, capped: claimed.capped, engine: claimed.engine, hiddenChannels: claimed.hiddenChannels },
         served,
       );
       if (!session && !served) return claimed;

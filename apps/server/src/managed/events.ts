@@ -24,6 +24,7 @@ import { and, asc, eq, gt, inArray, lte, max } from 'drizzle-orm';
 import { knowsChannels } from '../channels/view';
 import { canvases, conversations, principals, runs, sessionEvents } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
+import { configuredAccountLocale } from '../i18n/locale';
 import { eventForMember } from '../members/approval-view';
 import { isMemberRow } from '../members/session';
 import { loadPrincipalRow, type PrincipalRow } from '../read/principals';
@@ -276,8 +277,10 @@ export class SessionEventLog {
     )
       return;
     const filled = await fillFrame(this.services.db, row.event, viewer);
-    // A member sees an approval card's state, not what it would run.
-    const event = isMemberRow(t.principal) ? eventForMember(filled) : filled;
+    // A member sees an approval card's state, not what it would run, nor the words it was posted with.
+    const event = isMemberRow(t.principal)
+      ? eventForMember(filled, await memberLocale(this.services, t.principal, filled))
+      : filled;
     // Enrichment can wait on a read while the replay overflows or the subscription closes.
     if (sub.closed || !sub.topics.has(row.topic)) return;
     sub.subscriber.send({
@@ -462,6 +465,18 @@ export class SessionEventLog {
     if (removed > 0) this.floor = Math.max(this.floor, top);
     return removed;
   }
+}
+
+/** A member's language, read only for a frame whose message carries an approval card: its words are said again. */
+async function memberLocale(
+  services: Services,
+  principal: PrincipalRow,
+  event: RealtimeEvent,
+): Promise<string | null> {
+  if (event.type !== 'message.created' && event.type !== 'message.updated') return null;
+  const { card, earlierCard } = event.message;
+  if (card?.kind !== 'approval' && earlierCard?.kind !== 'approval') return null;
+  return principal.accountId ? configuredAccountLocale(services, principal.accountId) : null;
 }
 
 function frameRow(frame: BusFrame): Omit<Row, 'id'> {

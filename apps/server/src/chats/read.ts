@@ -14,14 +14,16 @@ import {
   type StoredCard,
   threadPreview,
 } from '@whombat/core';
-import { and, count, desc, eq, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
-import { conversations, messages } from '../db/schema/index';
+import { approvals, conversations, messages } from '../db/schema/index';
 import { personalDmId } from '../domain/personal-dm';
 import { repoIconKey, storedRepoIcons } from '../github/repo-icons';
 import { iso } from '../lib/time';
+import { memberCardText } from '../members/approval-view';
 import { type ConversationRow, unreadCounts } from '../read/conversations';
 import { loadAgentRow, loadPrincipalRow, type PrincipalRow, shortName } from '../read/principals';
+import { toApproval } from '../read/work';
 import {
   type ChatRoom,
   chatRoomOf,
@@ -247,7 +249,10 @@ type LastReply = { authorId: string; text: string; at: string };
  * The newest reply with words or files of each thread (one lateral query over `messages_thread_idx`): a reply that is
  * only a card is passed over, the row's status says what it waits for.
  */
-async function lastReplies(db: Db, rootIds: readonly string[]): Promise<Map<string, LastReply>> {
+async function lastReplies(
+  db: Db,
+  rootIds: readonly string[],
+): Promise<Map<string, { last: LastReply; approvalId: string | null }>> {
   if (!rootIds.length) return new Map();
   const rows = await db.execute<{
     root_id: string;
@@ -255,24 +260,44 @@ async function lastReplies(db: Db, rootIds: readonly string[]): Promise<Map<stri
     text: string;
     files: number;
     created_at: Date | string;
+    approval_id: string | null;
   }>(sql`
-    select r.id as root_id, m.author_id, m.text, cardinality(m.attachment_ids)::int as files, m.created_at
+    select r.id as root_id, m.author_id, m.text, cardinality(m.attachment_ids)::int as files, m.created_at,
+           case when m.card->>'kind' = 'approval' then m.card->>'approvalId' end as approval_id
       from unnest(array[${sql.join(
         rootIds.map((i) => sql`${i}`),
         sql`, `,
       )}]::text[]) as r(id)
       join lateral (
-        select author_id, text, attachment_ids, created_at from messages
+        select author_id, text, attachment_ids, created_at, card from messages
          where thread_root_id = r.id and deleted_at is null
            and (btrim(text) <> '' or cardinality(attachment_ids) > 0)
          order by ord desc limit 1) m on true`);
-  const out = new Map<string, LastReply>();
+  const out = new Map<string, { last: LastReply; approvalId: string | null }>();
   for (const r of rows) {
     const text = replyText(r.text, r.files);
     if (!text) continue;
-    out.set(r.root_id, { authorId: r.author_id, text, at: iso(new Date(r.created_at)) });
+    out.set(r.root_id, {
+      last: { authorId: r.author_id, text, at: iso(new Date(r.created_at)) },
+      approvalId: r.approval_id,
+    });
   }
   return out;
+}
+
+/**
+ * What a member reads on a row in place of an approval card's words (they name what it would run): the words their
+ * card says, by approval id. Empty for everyone else.
+ */
+async function memberCardTexts(
+  db: Db,
+  member: ThreadPlace['member'],
+  ids: readonly (string | null)[],
+): Promise<Map<string, string>> {
+  const wanted = [...new Set(ids.filter((id): id is string => !!id))];
+  if (!member || !wanted.length) return new Map();
+  const rows = await db.select().from(approvals).where(inArray(approvals.id, wanted));
+  return new Map(rows.map((row) => [row.id, memberCardText(toApproval(row), member.locale)]));
 }
 
 /** The person's room with their assistant: their Chat (the default DM) or their Feedback room; null when it isn't there. */
@@ -318,7 +343,12 @@ export interface ThreadPlace {
   burrowId: string;
   personId: string;
   room: ChatRoom | 'channel';
+  /** A member reads the list: an approval card's words read as their card says (`members/approval-view.ts`). */
+  member?: { locale: string | null } | null;
 }
+
+const memberWordsOf = (words: ReadonlyMap<string, string>, approvalId: string | null) =>
+  approvalId ? words.get(approvalId) : undefined;
 
 /** A room's thread for its person: what `chats.threads`, `chats.settle` and their `channels.*` answer. */
 async function threadsOf(
@@ -355,6 +385,11 @@ async function threadsOf(
     // How the latest job handed to T3 Code from it ended, for its row's Done (chat-inbox-web.md).
     endedJobs(db, where, ids),
   ]);
+  const approvalOf = (card: StoredCard | null) => (card?.kind === 'approval' ? card.approvalId : null);
+  const memberWords = await memberCardTexts(db, room.member, [
+    ...rows.map((r) => approvalOf(r.card)),
+    ...[...lasts.values()].map((l) => l.approvalId),
+  ]);
   const icons = await storedRepoIcons(db, room.burrowId, [...repoOf.values()]);
   const due = [...new Set(repoOf.values())].filter((name) => icons.get(repoIconKey(name))?.due);
   if (due.length && iconsDue) iconsDue(due);
@@ -366,7 +401,11 @@ async function threadsOf(
       room: room.room === 'channel' ? 'chat' : room.room,
       rootId: r.id,
       authorId: r.authorId,
-      text: threadText(r.text, r.attachmentIds.length, r.card),
+      text: threadText(
+        memberWordsOf(memberWords, approvalOf(r.card)) ?? r.text,
+        r.attachmentIds.length,
+        r.card,
+      ),
       ...(subject ? { subject } : {}),
       createdAt: iso(r.createdAt),
       replyCount: r.replyCount,
@@ -378,8 +417,11 @@ async function threadsOf(
       ...(waiting.has(r.id) && !answerDue.has(r.id) ? { questionOnly: true } : {}),
       ...(held.has(r.id) && !working.has(r.id) ? { handedOver: true } : {}),
     };
-    const last = lasts.get(r.id);
-    if (last) thread.last = last;
+    const reply = lasts.get(r.id);
+    if (reply) {
+      const words = memberWordsOf(memberWords, reply.approvalId);
+      thread.last = words ? { ...reply.last, text: replyText(words, 0) } : reply.last;
+    }
     const job = jobs.get(r.id);
     if (job) thread.job = job;
     const repo = repoOf.get(r.id);

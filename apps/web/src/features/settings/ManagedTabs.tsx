@@ -450,7 +450,8 @@ export function ManagedAbout({
   };
   return (
     <>
-      {status.update && (
+      {/* Kept while an update is followed: a box just back from its restart says how it went a moment later. */}
+      {(status.update || follow) && (
         <Section label={MANAGED_TEXT.updates}>
           {follow ? <UpdateProgressRow follow={follow} /> : null}
           {updates.rows.map((row, i) =>
@@ -499,7 +500,7 @@ export function ManagedAbout({
           <AgentUpdatesSwitch burrow={burrow} last={false} />
         </Section>
       )}
-      {status.update ? null : <AgentUpdatesSection burrow={burrow} />}
+      {status.update || follow ? null : <AgentUpdatesSection burrow={burrow} />}
 
       {connection ? (
         <Section label={MANAGED_TEXT.connection}>

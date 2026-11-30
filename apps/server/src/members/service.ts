@@ -506,6 +506,23 @@ export class MembersService {
       // again, theirs with more or fewer channels in it.
       if (next) session.publish(topics.me(next.id), { type: 'person.updated', person: toPerson(next) });
       await publishPeopleChanged(session, person.burrowId);
+      // An admin made a member again may see no channel now, and so be told nothing above: their devices still hear
+      // about one they saw until now (nothing new to them), so the list they keep loses the others at once.
+      if (role === null) {
+        const [seen] = await session.tx
+          .select({ id: conversations.id })
+          .from(conversations)
+          .where(
+            and(
+              eq(conversations.burrowId, person.burrowId),
+              eq(conversations.kind, 'channel'),
+              isNull(conversations.taskKey),
+            ),
+          )
+          .orderBy(asc(conversations.createdAt), asc(conversations.id))
+          .limit(1);
+        if (seen) session.publish(topics.me(row.id), { type: 'channels.changed', conversationId: seen.id });
+      }
       return next ?? row;
     });
     return { member: await this.memberOf(updated.result) };

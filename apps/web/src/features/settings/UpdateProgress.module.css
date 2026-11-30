@@ -78,7 +78,7 @@
 
 .bar {
   height: 4px;
-  border-radius: 2px;
+  border-radius: var(--radius-pill);
   background: var(--sf2);
 }
 

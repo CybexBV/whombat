@@ -182,4 +182,15 @@ describe('a note about an update', () => {
     expect(await noteRow(R2)).toBeDefined();
     expect(await noteRow(R3)).toBeDefined();
   });
+
+  it('never starts a note again for an update that was let go a month later', async () => {
+    const turns = (await noteTurns()).length;
+    now = new Date(Date.parse(update?.lastUpdate?.at ?? '') + UPDATE_NOTE_KEPT_MS + 3600_000);
+    const options = { update: () => update, ready: async () => true, runsNow, releaseId: R3, since: now };
+    await updateNotePass(t.services, TEST_BURROW_ID, options);
+    expect(await noteRow(R3)).toBeUndefined();
+    expect(await updateNotePass(t.services, TEST_BURROW_ID, options)).toBeNull();
+    expect(await noteRow(R3)).toBeUndefined();
+    expect((await noteTurns()).length).toBe(turns);
+  });
 });

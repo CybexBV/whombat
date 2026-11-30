@@ -155,7 +155,7 @@ type Waiting struct {
 	Blockers []WaitBlocker
 	// Until is when a wait for a window ends (zero: unknown, or another reason).
 	Until time.Time
-	// Rollout: the window is the rollout's start, not the owner's hours, so “Update now” can't skip it.
+	// Rollout: only the rollout's start holds it, not the owner's hours, so “Update now” couldn't help.
 	Rollout bool
 }
 

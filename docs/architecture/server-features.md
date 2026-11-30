@@ -70,7 +70,9 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   for leaves the channels that member doesn't see out of what the assistant reads and finds (`mcp/tools.ts`
   `hiddenFromAsker`, `read_conversation`, `search`), and its prompt says so; when there are such channels the
   engine's own search of past sessions is off (`AskedByContext.channelsHidden`, `hermes/policy.ts`) and the turn
-  carries on only a session all of whose turns that member asked for (`runtime/sessions.ts`). A member's own bell isn't kept,
+  carries on only a session all of whose turns that member asked for while no fewer channels were hidden from them
+  (`dispatches.hidden_channels`, `mayCarryOn` in `runtime/sessions.ts`); a turn whose asker lost its own channel before
+  its claim is cancelled there. A member's own bell isn't kept,
   so `conversations.setNotify` isn't on their session. A connection approval's arguments are filled in for the owner
   and the agent that asked only; a member sees an approval card's state, never its command or how its run went
   (`members/approval-view.ts`, on reads and live frames). A member never gets a Chat of their own or the welcome. A

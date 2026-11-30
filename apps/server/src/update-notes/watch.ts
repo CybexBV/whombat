@@ -124,6 +124,9 @@ export async function updateNotePass(
   if (!checkStartsOn(UPDATE_NOTE_CHECK)) return null;
   const last = options.update()?.lastUpdate;
   if (!last?.from || last.release !== options.releaseId || last.from === last.release) return null;
+  // An update from longer ago than a note shows gets none: it would never be read, and a note a month old is let go
+  // above, which must not start it again on the next pass.
+  if (now.getTime() - Date.parse(last.at) >= UPDATE_NOTE_SHOWS_MS) return null;
   const [done] = await services.db
     .select({ id: updateNotes.releaseId })
     .from(updateNotes)

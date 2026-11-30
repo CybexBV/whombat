@@ -425,7 +425,8 @@ export function ManagedUpdates() {
         const floor = floors(s);
         return (
           <>
-            {s.update ? (
+            {/* Kept while an update is followed: a box just back from its restart says how it went a moment later. */}
+            {s.update || follow ? (
               <Card label={T.updates}>
                 {follow ? <UpdateProgressRow follow={follow} /> : null}
                 {updates.rows.map((row, i) =>

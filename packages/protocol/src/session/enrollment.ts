@@ -805,7 +805,7 @@ export const UpdateStatus = z.object({
         .max(16),
       /** For a `window` wait: when it installs at the earliest (minor 23). */
       until: Timestamp.optional(),
-      /** A `window` wait held by the rollout's start, not the owner's hours: “Update now” can't skip it. */
+      /** A `window` wait only the rollout's start holds, not the owner's hours: “Update now” can't help (minor 26). */
       rollout: z.boolean().optional(),
     })
     .optional(),

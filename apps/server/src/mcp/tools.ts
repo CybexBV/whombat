@@ -84,6 +84,7 @@ import {
 } from '../looks-ahead/turn';
 import { whombatBackupTool } from '../managed/backup-tool';
 import { tailnetDevicesTool } from '../managed/tailnet-tool';
+import { messageForMember, turnReadsAsMember } from '../members/approval-view';
 import { newsHeadlinesTool } from '../news/tool';
 import { PAGES_TOOL_HANDLERS } from '../pages/tool';
 import { loadConversationRow } from '../read/conversations';
@@ -480,6 +481,9 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
         reportRootId: ctx.dispatch.trigger === 'feedback' ? ctx.dispatch.threadRootId : null,
       });
     else messages = await forPersonTurn(ctx.services.db, messages, true);
+    // In a member's turn an approval card reads as the member's card, so the answer can't repeat what it would run.
+    if (await turnReadsAsMember(ctx.services.db, ctx.dispatch))
+      messages = messages.map((m) => messageForMember(m));
     return {
       status: 'ok',
       conversation: {
@@ -496,10 +500,16 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
     // What an outsiders' turn finds could end up in its answer to them: it searches nothing (OP-S71).
     if (outsidersTurn(ctx.dispatch)) throw forbidden(outsideToolText('search'));
     const hidden = await hiddenFromAsker(ctx);
+    // An approval is found by what its card says in full (the command, the call's words): not in a member's turn.
+    const member = await turnReadsAsMember(ctx.services.db, ctx.dispatch);
     return run(
       ctx,
       agentSearch,
-      { ...input, ...(hidden.length ? { hiddenChannelIds: hidden } : {}) },
+      {
+        ...input,
+        ...(hidden.length ? { hiddenChannelIds: hidden } : {}),
+        ...(member ? { withoutDecisions: true } : {}),
+      },
       (r) => ({
         results: r.results,
       }),
