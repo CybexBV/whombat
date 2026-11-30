@@ -17,7 +17,63 @@ export {
   WHOMBAT_OWN_SKILLS,
   WHOMBAT_SKILLS_NAMESPACE,
 } from './catalog.ts';
+export {
+  type FuzzyMatchStrategy,
+  type FuzzyReplaceResult,
+  fuzzyFindAndReplace,
+  IDENTICAL_STRINGS_ERROR,
+  type MatchSpan,
+} from './fuzzy-match.ts';
+export {
+  buildSkillManageSchema,
+  createSkillManageTool,
+  type SkillManageToolOptions,
+} from './manage-tool.ts';
+export {
+  ALLOWED_SUPPORT_SUBDIRS,
+  HERMES_MANUAL_SKILL,
+  MAX_SKILL_BATCH_OPS,
+  MAX_SKILL_CONTENT_CHARS,
+  MAX_SKILL_FILE_BYTES,
+  MAX_SKILL_MD_BYTES,
+  type SkillManageAction,
+  type SkillManageCallOptions,
+  type SkillManageInput,
+  type SkillManageOperation,
+  type SkillManageResult,
+  SkillManager,
+  type SkillManagerOptions,
+  SkillReadTracker,
+  type SkillWriteOrigin,
+  skillLockPath,
+  VALID_SKILL_NAME_RE,
+  validateSkillCategory,
+  validateSkillFilePath,
+  validateSkillFrontmatter,
+  validateSkillName,
+  withSkillLocks,
+} from './manager.ts';
 export { type RenderSkillsIndexOptions, renderSkillsIndex } from './prompt.ts';
+export {
+  captureSkillScanBaseline,
+  determineSkillVerdict,
+  evaluateSkillInstallPolicy,
+  filterIntroducedFindings,
+  formatSkillScanReport,
+  MAX_SCAN_FILE_COUNT,
+  MAX_SCAN_SINGLE_FILE_KB,
+  MAX_SCAN_TOTAL_SIZE_KB,
+  type ScanSkillOptions,
+  type SkillInstallDecision,
+  type SkillScanFinding,
+  type SkillScanPolicyEvaluation,
+  type SkillScanResult,
+  type SkillScanSeverity,
+  type SkillScanVerdict,
+  type SkillTrustLevel,
+  scanSkillDirectory,
+  scanSkillFile,
+} from './scan.ts';
 export {
   createSkillsListTool,
   createSkillViewTool,

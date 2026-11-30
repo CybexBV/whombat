@@ -16,6 +16,7 @@
     "./context": "./src/context/index.ts",
     "./memory": "./src/memory/index.ts",
     "./skills": "./src/skills/index.ts",
+    "./review": "./src/review/index.ts",
     "./usage": "./src/usage/index.ts",
     "./readiness": "./src/readiness.ts",
     "./routes": "./src/routes/index.ts"
