@@ -6,6 +6,11 @@
  * (`useChatRooms`), the threads and the words are shared with the web. Each person has only these rooms with the agent
  * (Whombat one-agent.md OA-04; app one-agent.md AP-4980).
  *
+ * Once the Whombat has a channel (members-channels.md) Chat opens on the list of its rooms — Private, the channels, New
+ * channel — and a room opens over the list in the same tab, with a back to it; a held room has its menu (Mark all as
+ * read, Copy link, Channel settings). Without a channel Chat opens straight into Private, with New channel beside
+ * the title for the owner and admins.
+ *
  * A new thread starts in the new chat (`NewChatPage`): the room's box alone, with the cursor in it, and what is sent
  * opens as its thread. The button opens it as a page of its own (`NewChatScreen`); with two pages Chat's new chat is
  * the right page while nothing is open there (iphone-duo.md AP-6301), and the button brings it back.
@@ -14,15 +19,15 @@
  * to need the person, is done or failed (`useJobToasts`).
  */
 
-import { type RouteProp, StackActions, useRoute } from '@react-navigation/native';
+import { type RouteProp, StackActions, useFocusEffect, useRoute } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
 import { figurePoseAt } from '@whombat/avatars/figures';
 import { channelLabel, chatWords, membersWords } from '@whombat/client';
 import { queryKeys } from '@whombat/client/query';
 import { useChannelPeople, useChannels, useChatRooms, useHandoffs } from '@whombat/client/react';
 import type { Channel, ChatRoom } from '@whombat/core';
-import { type ReactNode, useContext, useEffect, useMemo, useState } from 'react';
-import { View } from 'react-native';
+import { type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { BackHandler, View } from 'react-native';
 import { WhombatAvatar } from '../avatars/Avatars';
 import { DustyFigure } from '../avatars/DustyFigure';
 import { useBurrowBase } from '../data/BurrowProvider';
@@ -30,15 +35,29 @@ import { channelPeopleCount } from '../data/channelAccess';
 import { chatCopy } from '../data/chatRoom';
 import { HEADER_GAP } from '../data/headerFit';
 import { ownerNameOf } from '../data/memberApp';
+import { copiedText } from '../data/messageActions';
 import { useManagesChannels, useRole } from '../data/role';
-import { channelHint, type RoomEntry, roomEntries, shownRoom, showsRooms } from '../data/rooms';
+import {
+  channelHint,
+  chatPlace,
+  listsRooms,
+  parseRoomPick,
+  type RoomEntry,
+  roomEntries,
+  roomLinkPath,
+  roomMenu,
+} from '../data/rooms';
 import { useAgentWords, useTheAgentHere } from '../data/useAgent';
+import { useMarkRoomRead } from '../data/useMarkRoomRead';
+import { useWebUrl } from '../data/useWebUrl';
 import { useI18n, useMobileT } from '../i18n';
 import { useAppNavigation } from '../navigation/hooks';
 import { ListToggleContext, RestingPageContext, useBeside, usePaneRole } from '../navigation/panes';
 import type { RootStackParamList, TabParamList } from '../navigation/routes';
+import { useTabPressedAgain } from '../navigation/tabAgain';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
+import { copyToClipboard } from '../ui/clipboard';
 import {
   BackButton,
   ChatHeader,
@@ -48,10 +67,10 @@ import {
   ROOM_HEADER_HEIGHT,
   Screen,
 } from '../ui/headers';
-import { Ellipsis, Lock } from '../ui/icons';
+import { Ellipsis, Lock, Plus } from '../ui/icons';
 import { useJobToasts } from '../ui/job';
-import { ErrorState, QuietText, SkeletonRows } from '../ui/primitives';
-import { RoomStrip } from '../ui/roomStrip';
+import { Button, ErrorState, QuietText, SkeletonRows } from '../ui/primitives';
+import { RoomList } from '../ui/roomList';
 import { Touchable } from '../ui/Touchable';
 import { TabTop } from '../ui/topRow';
 import { ChannelSettingsSheet, NewChannelSheet } from './ChannelSheets';
@@ -60,17 +79,19 @@ import { ChatView } from './ChatView';
 
 /**
  * The Chat tab; Files is one of Places (phone-shell-final.md), what needs the person the Inbox tab's alone. On a
- * Whombat that takes members (members-channels.md) the rooms run under the title: the owner's own Chat as
- * Private first, then the channels, then New channel for the owner and admins; a member has only the channels they were
- * given. A channel opens in the same room body as Chat, with its topic and how many people see it under the rooms, and
- * for the owner and admins a button to its settings.
+ * Whombat that takes members (members-channels.md), once there is a channel, Chat opens on the list of its rooms
+ * (`RoomList`): the owner's own Chat as Private first, then the channels, then New channel for the owner and admins; a
+ * member has only the channels they were given. A room opens in the same tab, in the same room body as Chat, under a
+ * header whose back goes to the list (so do Android's back and pressing the Chat tab again); a channel has its topic
+ * and how many people see it under that, and for the owner and admins a button to its settings. A link to a room opens
+ * it directly. Without a channel Chat opens straight into the owner's chat, with New channel beside the title.
  */
 export function ChatRoomScreen() {
   const { t: tMobile } = useMobileT();
   const { rawLocale } = useI18n();
   const chatWordsHere = chatWords(rawLocale);
   const navigation = useAppNavigation();
-  const { slug } = useBurrowBase();
+  const { slug, mode } = useBurrowBase();
   const role = useRole();
   const owner = role.role === 'owner';
   const manages = useManagesChannels();
@@ -89,8 +110,9 @@ export function ChatRoomScreen() {
       }),
     [role.role, role.admin, rooms.chat?.unread, channels, rawLocale],
   );
+  // The room open over the list; null shows the list (or, without a channel, the owner's chat).
   const [chosen, setChosen] = useState<string | null>(null);
-  // A link to a channel (a push, a notification, a search hit) shows it; the room chosen by hand after it stays.
+  // A link to a room (a push, a notification, a search hit) opens it; the room chosen by hand after it stays.
   const route = useRoute<RouteProp<TabParamList, 'ChatRoom'>>();
   const asked = route.params?.room;
   useEffect(() => {
@@ -98,44 +120,107 @@ export function ChatRoomScreen() {
     setChosen(asked);
     navigation.setParams({ room: undefined } as never);
   }, [asked, navigation]);
-  const shown = shownRoom(entries, chosen);
-  const channel = shown?.kind === 'channel' ? shown.channel : null;
+  const place = chatPlace(entries, chosen);
+  const open = place.kind === 'room' ? place.room : null;
+  const listed = listsRooms(entries);
+  // Over the list a room has a way back to it: the header's back, Android's back and the Chat tab pressed again.
+  const inRoom = listed && open !== null;
+  const toList = useCallback(() => setChosen(null), []);
+  useFocusEffect(
+    useCallback(() => {
+      if (!inRoom) return undefined;
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        toList();
+        return true;
+      });
+      return () => sub.remove();
+    }, [inRoom, toList]),
+  );
+  useTabPressedAgain('ChatRoom', toList);
+  const channel = open?.kind === 'channel' ? open.channel : null;
+  const canMake = manages && entries.some((r) => r.kind === 'new');
   const [making, setMaking] = useState(false);
   // The channel whose settings are open, read from the list each time so a change shows as soon as the box has it.
   const [settingUpId, setSettingUp] = useState<string | null>(null);
   const settingUp = channels?.find((c) => c.id === settingUpId) ?? null;
-  const title = channel ? channelLabel(channel.name, rawLocale) : chatWordsHere.chat;
+  // A room's menu: Copy link where the Whombat has a web address (not in the demo world).
+  const webUrl = useWebUrl();
+  const canLink = mode !== 'fixtures' && webUrl('/') !== null;
+  const markRead = useMarkRoomRead(rawLocale);
+  const menuOf = useCallback(
+    (room: RoomEntry) => roomMenu(room, { manages, canLink }, rawLocale),
+    [manages, canLink, rawLocale],
+  );
+  const pickInMenu = (room: RoomEntry, id: string) => {
+    if (room.kind === 'new') return;
+    switch (parseRoomPick(id)) {
+      case 'read': {
+        const conversationId = room.kind === 'channel' ? room.channel.id : rooms.chat?.id;
+        if (conversationId) markRead({ conversationId, channel: room.kind === 'channel' });
+        return;
+      }
+      case 'link': {
+        const url = webUrl(roomLinkPath(room, slug));
+        if (url) void copyToClipboard(url, copiedText(rawLocale).link, rawLocale);
+        return;
+      }
+      case 'settings':
+        if (room.kind === 'channel') setSettingUp(room.channel.id);
+        return;
+      case null:
+        return;
+    }
+  };
   const pick = (room: RoomEntry) => {
     if (room.kind === 'new') setMaking(true);
     else setChosen(room.key);
   };
+  const settingsButton =
+    channel && manages ? (
+      <ChannelSettingsButton label={tMobile('channel.settings')} onPress={() => setSettingUp(channel.id)} />
+    ) : null;
+  // The owner's chat: while the channels are first read, a moment, so Chat doesn't show it and then the list.
+  const firstRead = owner && channels === null && channelsRead.isLoading;
   return (
     <Screen>
-      <TabTop
-        title={title}
-        lined={false}
-        right={
-          channel && manages ? (
-            <ChannelSettingsButton
-              label={tMobile('channel.settings')}
-              onPress={() => setSettingUp(channel.id)}
-            />
-          ) : null
-        }
-      />
-      {showsRooms(entries) ? <RoomStrip rooms={entries} shown={shown?.key ?? null} onPick={pick} /> : null}
+      {inRoom ? (
+        <RoomHeader
+          title={open.label}
+          back={{ label: chatWordsHere.chat, onPress: toList }}
+          right={settingsButton}
+        />
+      ) : (
+        <TabTop
+          title={chatWordsHere.chat}
+          lined={place.kind === 'list'}
+          right={
+            !listed && canMake ? (
+              <Button
+                label={tMobile('rooms.newChannel')}
+                icon={Plus}
+                variant="secondary"
+                onPress={() => setMaking(true)}
+              />
+            ) : null
+          }
+        />
+      )}
       {channel ? (
         <ChannelHead channel={channel} people={channelPeopleCount(channel, people)} locked={manages} />
       ) : null}
-      {channel ? (
+      {place.kind === 'list' ? (
+        <RoomList rooms={entries} onOpen={pick} menuOf={menuOf} onPick={pickInMenu} />
+      ) : channel ? (
         <ChannelBody key={channel.id} channel={channel} />
-      ) : owner ? (
+      ) : firstRead ? (
+        <SkeletonRows count={6} lines={2} label={tMobile('screens.loading-the-threads')} />
+      ) : open?.kind === 'private' ? (
         <RoomBody
           room="chat"
           conversationId={rooms.chat?.id ?? null}
           known={rooms.known}
           failed={!!rooms.error}
-          back={chatWordsHere.chat}
+          back={inRoom ? open.label : chatWordsHere.chat}
         />
       ) : channelsRead.error ? (
         <ErrorState text={tMobile('rooms.failed')} onRetry={() => void channelsRead.refetch()} />
@@ -177,7 +262,7 @@ export function ChatRoomScreen() {
 }
 
 /**
- * Under the rooms in a channel: its topic (two lines at most) and how many people see it, quiet, with the hairline the
+ * Under a channel's header: its topic (two lines at most) and how many people see it, quiet, with the hairline the
  * list's filters would draw; for the owner and admins a lock before the count when only the people picked see it.
  */
 function ChannelHead({ channel, people, locked }: { channel: Channel; people: number; locked: boolean }) {
@@ -606,10 +691,19 @@ function RoomEmpty({ avatar, text }: { avatar: ReactNode; text: string }) {
 }
 
 /**
- * Feedback's header: the back button (the chevron or the arrow) back to where it was opened from, then the room's name
- * (24/700). No hairline: the list's filters under it draw one.
+ * A room's header, Feedback's and a room opened from Chat's list: the back button (the chevron or the arrow) back to
+ * where it was opened from, then the room's name (24/700), and `right` at the end (a channel's ⋯). No hairline: the
+ * list's filters under it draw one.
  */
-function RoomHeader({ title, back }: { title: string; back: { label: string; onPress: () => void } }) {
+function RoomHeader({
+  title,
+  back,
+  right,
+}: {
+  title: string;
+  back: { label: string; onPress: () => void };
+  right?: ReactNode;
+}) {
   return (
     <View
       style={{
@@ -633,6 +727,7 @@ function RoomHeader({ title, back }: { title: string; back: { label: string; onP
       >
         {title}
       </Text>
+      {right}
     </View>
   );
 }

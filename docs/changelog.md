@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 30 November 2026
 
+- In the phone app, Chat opens on a list of your rooms when you have channels, each with its signs, instead of a row
+  you had to scroll sideways. Press and hold a room to mark it all as read, copy its link or open its settings.
 - Chat stays in the menu when you have channels: your channels sit under it, each with how many threads have
   something new, an @ when someone named you, and a dot while your assistant is working there.
 - A channel can be for everyone or only for the people you pick. Choose the channels when you invite someone, or

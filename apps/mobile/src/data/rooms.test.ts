@@ -1,15 +1,22 @@
-/** The Chat tab's rooms on the phone (members-channels.md): their order, which shows, the tab's count, the hint. */
+/**
+ * The Chat tab's rooms on the phone (members-channels.md): their order, when Chat opens on their list, which room shows,
+ * a room's menu, the tab's count, the hint.
+ */
 import type { Channel } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import {
   channelHint,
+  chatPlace,
   chatTabTotal,
+  listsRooms,
   NEW_CHANNEL,
   PRIVATE_ROOM,
+  parseRoomPick,
+  type RoomEntry,
   roomEntries,
   roomLabel,
-  shownRoom,
-  showsRooms,
+  roomLinkPath,
+  roomMenu,
 } from './rooms';
 
 const channel = (name: string, extra: Partial<Channel> = {}): Channel => ({
@@ -69,8 +76,10 @@ describe('roomEntries', () => {
   it('offers no New channel on a Whombat that doesn’t answer its channels', () => {
     const rooms = roomEntries({ role: 'owner', privateUnread: 0, channels: null });
     expect(rooms.map((r) => r.kind)).toEqual(['private']);
-    expect(showsRooms(rooms)).toBe(false);
-    expect(showsRooms(roomEntries({ role: 'owner', privateUnread: 0, channels: [] }))).toBe(true);
+    expect(roomEntries({ role: 'owner', privateUnread: 0, channels: [] }).map((r) => r.kind)).toEqual([
+      'private',
+      'new',
+    ]);
   });
 
   it('speaks Dutch', () => {
@@ -79,17 +88,90 @@ describe('roomEntries', () => {
   });
 });
 
-describe('shownRoom', () => {
-  const rooms = roomEntries({ role: 'owner', privateUnread: 0, channels: [channel('shop')] });
+describe('chatPlace', () => {
+  const owner = (channels: Channel[] | null) => roomEntries({ role: 'owner', privateUnread: 0, channels });
 
-  it('keeps the chosen room while it is there, else the first', () => {
-    expect(shownRoom(rooms, 'cnv_shop')?.key).toBe('cnv_shop');
-    expect(shownRoom(rooms, 'cnv_gone')?.key).toBe(PRIVATE_ROOM);
-    expect(shownRoom(rooms, NEW_CHANNEL)?.key).toBe(PRIVATE_ROOM);
+  it('opens on the list once there is a channel, and on the room chosen while it is there', () => {
+    const rooms = owner([channel('shop')]);
+    expect(listsRooms(rooms)).toBe(true);
+    expect(chatPlace(rooms, null)).toEqual({ kind: 'list' });
+    expect(chatPlace(rooms, 'cnv_gone')).toEqual({ kind: 'list' });
+    expect(chatPlace(rooms, NEW_CHANNEL)).toEqual({ kind: 'list' });
+    const shop = chatPlace(rooms, 'cnv_shop');
+    expect(shop.kind === 'room' && shop.room.key).toBe('cnv_shop');
+    const mine = chatPlace(rooms, PRIVATE_ROOM);
+    expect(mine.kind === 'room' && mine.room.key).toBe(PRIVATE_ROOM);
   });
 
-  it('is none for a member without channels', () => {
-    expect(shownRoom(roomEntries({ role: 'member', privateUnread: 0, channels: [] }), null)).toBeNull();
+  it('opens straight into Private without a channel, New channel or not, and an archived one doesn’t count', () => {
+    for (const channels of [null, [], [channel('old', { archived: true })]]) {
+      const rooms = owner(channels);
+      expect(listsRooms(rooms)).toBe(false);
+      const place = chatPlace(rooms, null);
+      expect(place.kind === 'room' && place.room.key).toBe(PRIVATE_ROOM);
+    }
+  });
+
+  it('shows a member their list, and nothing without channels', () => {
+    const member = (channels: Channel[]) => roomEntries({ role: 'member', privateUnread: 0, channels });
+    expect(chatPlace(member([channel('shop')]), null)).toEqual({ kind: 'list' });
+    expect(chatPlace(member([]), null)).toEqual({ kind: 'none' });
+    expect(
+      chatPlace(roomEntries({ role: 'member', admin: true, privateUnread: 0, channels: [] }), null),
+    ).toEqual({
+      kind: 'none',
+    });
+  });
+});
+
+describe('roomMenu', () => {
+  const ids = (room: RoomEntry | undefined, input: { manages: boolean; canLink: boolean }) =>
+    room
+      ? (roomMenu(room, input)
+          ?.sections.flat()
+          .map((i) => i.id) ?? null)
+      : undefined;
+  const channels = [channel('quiet'), channel('shop', { unread: 2 }), channel('talk', { mentions: 1 })];
+  const owner = roomEntries({ role: 'owner', privateUnread: 3, channels });
+  const member = roomEntries({ role: 'member', privateUnread: 0, channels });
+  const find = (rooms: RoomEntry[], key: string) => rooms.find((r) => r.key === key);
+  const all = { manages: true, canLink: true };
+
+  it('offers Mark all as read only where something is new, a mention too', () => {
+    expect(ids(find(owner, 'cnv_shop'), all)).toEqual(['read', 'link', 'settings']);
+    expect(ids(find(owner, 'cnv_talk'), all)).toEqual(['read', 'link', 'settings']);
+    expect(ids(find(owner, 'cnv_quiet'), all)).toEqual(['link', 'settings']);
+    expect(ids(find(owner, PRIVATE_ROOM), all)).toEqual(['read', 'link']);
+  });
+
+  it('keeps Channel settings for the owner and admins, and Copy link where there is a web address', () => {
+    const asMember = { manages: false, canLink: true };
+    expect(ids(find(member, 'cnv_shop'), asMember)).toEqual(['read', 'link']);
+    expect(ids(find(member, 'cnv_quiet'), { manages: false, canLink: false })).toBeNull();
+    expect(ids(find(owner, 'cnv_quiet'), { manages: true, canLink: false })).toEqual(['settings']);
+  });
+
+  it('gives New channel no menu, and names the room on top', () => {
+    expect(ids(find(owner, NEW_CHANNEL), all)).toBeNull();
+    const shop = find(owner, 'cnv_shop');
+    expect(shop && roomMenu(shop, all)?.title).toBe('# shop');
+    expect(shop && roomMenu(shop, all, 'nl')?.sections[0]?.[0]?.title).not.toBe(
+      shop && roomMenu(shop, all)?.sections[0]?.[0]?.title,
+    );
+  });
+
+  it('reads back only the ids it sent', () => {
+    expect(['read', 'link', 'settings'].map(parseRoomPick)).toEqual(['read', 'link', 'settings']);
+    expect(parseRoomPick('delete')).toBeNull();
+  });
+
+  it('links the owner’s Chat and a channel on this Whombat', () => {
+    const shop = find(owner, 'cnv_shop');
+    const mine = find(owner, PRIVATE_ROOM);
+    if (shop?.kind !== 'channel' || mine?.kind !== 'private') throw new Error('rooms');
+    expect(roomLinkPath(shop, 'home')).toContain('/channels/cnv_shop');
+    expect(roomLinkPath(shop, 'home')).toContain('burrow=home');
+    expect(roomLinkPath(mine, 'home')).toContain('/chat');
   });
 });
 

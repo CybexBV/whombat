@@ -1,12 +1,21 @@
 /**
  * The Chat tab's rooms on the phone (Whombat members-channels.md; app members-channels.md): the owner's own
  * Chat as “Private” first, then the channels by name, then New channel for the owner and admins; a member sees only the
- * channels they were given. Which room shows, the Chat tab's count and what a room's row says to a screen reader. Pure.
+ * channels they were given. Whether Chat opens on their list, which room shows, a room's menu, the Chat tab's count and
+ * what a room's row says to a screen reader. Pure.
  */
-import { channelLabel, channelsUnread, membersWords, sortChannels } from '@whombat/client';
+import {
+  channelLabel,
+  channelsUnread,
+  chatLinkPath,
+  membersWords,
+  sortChannels,
+  withBurrow,
+} from '@whombat/client';
 import type { Channel } from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
 import { mobileTranslator } from '../i18n/translate';
+import { type NativeMenuSpec, plainMenu } from './nativeMenu';
 
 /** The owner's Chat in the list of rooms. */
 export const PRIVATE_ROOM = 'private';
@@ -82,18 +91,76 @@ export function roomEntries(input: RoomListInput): RoomEntry[] {
   return rooms;
 }
 
+/** A room that opens: Private or a channel (not New channel). */
+export type OpenableRoom = Exclude<RoomEntry, { kind: 'new' }>;
+
 /**
- * The room that shows: the one chosen while it is still there, else the first (Private for the owner, the first channel
- * for a member); null when there is none (a member on a Whombat without channels).
+ * Whether Chat opens on the list of its rooms: once there is a channel. Without one there is nothing to choose
+ * between, so Chat opens straight into the owner's own chat.
  */
-export function shownRoom(rooms: readonly RoomEntry[], chosen: string | null): RoomEntry | null {
-  const open = rooms.filter((r) => r.kind !== 'new');
-  return open.find((r) => r.key === chosen) ?? open[0] ?? null;
+export function listsRooms(rooms: readonly RoomEntry[]): boolean {
+  return rooms.some((r) => r.kind === 'channel');
 }
 
-/** Whether the switcher shows at all: only with a channel or the owner's New channel besides Private. */
-export function showsRooms(rooms: readonly RoomEntry[]): boolean {
-  return rooms.some((r) => r.kind !== 'private');
+/**
+ * What the Chat tab shows: with a channel the list of rooms until one is chosen, then that room while it is still there;
+ * without one the owner's Private, or nothing for a member (a Whombat without channels, or none given to them yet).
+ */
+export type ChatPlace = { kind: 'list' } | { kind: 'room'; room: OpenableRoom } | { kind: 'none' };
+
+export function chatPlace(rooms: readonly RoomEntry[], chosen: string | null): ChatPlace {
+  const open = rooms.filter((r): r is OpenableRoom => r.kind !== 'new');
+  if (listsRooms(rooms)) {
+    const room = open.find((r) => r.key === chosen);
+    return room ? { kind: 'room', room } : { kind: 'list' };
+  }
+  const first = open[0];
+  return first ? { kind: 'room', room: first } : { kind: 'none' };
+}
+
+/** What a room's menu offers: reading all of it, copying its link, its settings. */
+export type RoomMenuAction = 'read' | 'link' | 'settings';
+
+const ROOM_MENU_SYMBOLS: Record<RoomMenuAction, string> = {
+  read: 'envelope.open',
+  link: 'link',
+  settings: 'gearshape',
+};
+
+/**
+ * A room's menu, from a long press on its row: Mark all as read while something in it is new, Copy link where the
+ * Whombat has a web address (not in the demo world), and a channel's settings for the owner and admins. Null when it
+ * would be empty, so the row has no menu then.
+ */
+export function roomMenu(
+  room: RoomEntry,
+  input: { manages: boolean; canLink: boolean },
+  locale?: string | null,
+): NativeMenuSpec | null {
+  if (room.kind === 'new') return null;
+  const { t } = mobileTranslator(locale);
+  const item = (id: RoomMenuAction, title: string) => ({ id, title, icon: ROOM_MENU_SYMBOLS[id] });
+  const sections = [
+    room.unread > 0 || room.mentions > 0 ? [item('read', t('rooms.markAllRead'))] : [],
+    input.canLink ? [item('link', t('data.common.copyLink'))] : [],
+    room.kind === 'channel' && input.manages ? [item('settings', t('channel.settings'))] : [],
+  ];
+  const menu = plainMenu(sections, room.label);
+  return menu.sections.length ? menu : null;
+}
+
+/** A room menu's pick, or null for an id it never sent. */
+export function parseRoomPick(id: string): RoomMenuAction | null {
+  return id === 'read' || id === 'link' || id === 'settings' ? id : null;
+}
+
+/** Where a room's link goes on the web: the owner's Chat, or the channel. */
+export function roomLinkPath(room: OpenableRoom, burrow: string): string {
+  const path =
+    room.kind === 'channel'
+      ? chatLinkPath({ place: 'channel', id: room.channel.id, thread: null, message: null })
+      : chatLinkPath({ place: 'room', room: 'chat', thread: null, message: null });
+  return withBurrow(path, burrow);
 }
 
 /** The Chat tab's count: the owner's Chat and Feedback, then every channel with something new for the viewer. */
@@ -107,7 +174,7 @@ export function chatTabTotal(
 }
 
 /**
- * What a screen reader hears for a room's chip: its name, then what is new or how often the viewer was mentioned, that
+ * What a screen reader hears for a room's row: its name, then what is new or how often the viewer was mentioned, that
  * the assistant works there, and that only the people picked see it.
  */
 export function roomLabel(room: RoomEntry, locale?: string | null, assistant = ''): string {
