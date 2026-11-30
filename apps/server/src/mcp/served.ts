@@ -628,6 +628,12 @@ export interface ServedSelection {
    */
   automationStep?: boolean;
   /**
+   * A member asked for the turn in a channel (`dispatches.asked_by_id`, members-channels.md): it is never served
+   * `draft_automation`, `automation_read` or `automation_continue_run`, so making, reading or carrying on an automation
+   * stays the owner's, whatever the member may do with the assistant. Absent: no.
+   */
+  memberAsked?: boolean;
+  /**
    * A T3 Code connection manages and works (council.md CNL-03): the council's tools, whose members run there, and the
    * delegation's (delegate.md), whose tasks do. Absent: no.
    */
@@ -716,8 +722,10 @@ function listedOwnTool(name: McpToolName, sel: ServedSelection): boolean {
   if (name === 'ahead_watch' && (!sel.aheadWatch || sel.automationStep)) return false;
   // Automations change only when the person asks in Chat, never from inside an automation's own step, and a step
   // finishes its work in its own turn.
-  if ((AUTOMATION_CHAT_TOOLS as readonly string[]).includes(name) && sel.automationStep) return false;
-  if (name === 'automation_continue_run' && (!sel.unlandedFix || sel.automationStep)) return false;
+  if ((AUTOMATION_CHAT_TOOLS as readonly string[]).includes(name) && (sel.automationStep || sel.memberAsked))
+    return false;
+  if (name === 'automation_continue_run' && (!sel.unlandedFix || sel.automationStep || sel.memberAsked))
+    return false;
   if (name === 'schedule' && sel.automationStep) return false;
   // What Whombat watches is the person's to change: never from an automation's own step (on-purpose.md).
   if ((name === 'watch_checks' || name === 'quiet_until' || name === 'thing_watch') && sel.automationStep)

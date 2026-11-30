@@ -14,7 +14,7 @@ decision gets a row in the section it belongs to.
 | # | Decision |
 |---|---|
 | OP-01…OP-03 | A Whombat has one owner; others sign in only as members the owner invited, and outsiders only send things in. (`one-person.md`, `members-channels.md`) |
-| MC-01…MC-33 | Invited members share channels (threaded rooms) with the owner; the assistant works for them by what the owner allows. (`members-channels.md`) |
+| MC-01…MC-43 | Invited members share channels (threaded rooms) with the owner; the assistant works for them by what the owner allows; automations may run in a channel. (`members-channels.md`) |
 | OA-01…OA-07 | Exactly one agent, made with the Whombat and never hired or removed; it never wakes itself. (`one-agent.md`) |
 | OA-08, AV-01…AV-13 | The person chooses the agent's name and way of talking; the picture is always Dusty. (`one-agent.md`, `agent-voices.md`, `painted-dusty.md`) |
 | OP-17 | Outsiders' turns run apart in Hermes's `_feedback` profile and never reach the person's things. (`one-person.md`) |
@@ -247,7 +247,7 @@ decision gets a row in the section it belongs to.
 | # | Decision |
 |---|---|
 | BP-C*, BP-09, BP-10 | Supervised automations: each signs as its own principal, and approvals bind to an action. (`bp-automations.md`) |
-| AT-01…AT-25 | Automations are made and changed only by talking to the agent, through a plan card. (`automation-chat.md`) |
+| AT-01…AT-26 | Automations are made and changed only by talking to the agent, through a plan card. (`automation-chat.md`) |
 | BRR-01…BRR-05 | There is no morning or evening brief; every automation run tells as it posts. (`brief-removed.md`) |
 | AR-01…AR-22 (recipes) | **Recipes make ordinary definitions** (the agent writes them now), GitHub issues as triggers, one thread per item, Delete keeps the history. (`automation-recipes.md`) |
 | AR-59, AR-60 | An automation takes Whombat's new wording by itself; words the person changed stay. (`automation-recipes.md`) |

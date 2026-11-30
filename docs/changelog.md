@@ -7,6 +7,8 @@ them once they have been tried on Beta.
 
 - Add a connection no longer jumps while Whombat looks around your network: what it finds sits in one line at the
   top, and See all shows the full list.
+- An automation can post in a channel: ask your assistant to put it there, and each run becomes a thread in that
+  channel that everyone on your Whombat can follow. Only you answer its approvals.
 - Connecting Google or Microsoft from your Whombat’s own address now finishes signing in instead of landing on Not
   found.
 - Connecting Google now uses Google’s Personal mode by default: three steps in about two minutes, with no

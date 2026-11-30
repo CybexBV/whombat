@@ -3,9 +3,10 @@
  * waits: the owner may take it back, or remove them.
  */
 import { and, eq } from 'drizzle-orm';
-import type { Tx } from '../db/client';
+import type { Db, Tx } from '../db/client';
 import { dispatches } from '../db/schema/index';
 import { standingCaps, standingIn, standingWakes } from '../domain/people-on-whombat';
+import { thePerson } from '../domain/the-person';
 import type { DispatchRow } from './context';
 
 /**
@@ -35,4 +36,18 @@ export async function cappedAtClaim(
     .returning();
   if (row) cancelled(row);
   return null;
+}
+
+/**
+ * Whether a turn was asked for by a member rather than the owner: a capped turn always is, and a channel turn names
+ * who asked. The owner's turns (none named, or the owner) aren't. What only the owner may tell the assistant, such as
+ * changing an automation or carrying a run on, checks this.
+ */
+export async function askedByMember(
+  db: Db | Tx,
+  d: Pick<DispatchRow, 'burrowId' | 'askedById' | 'capped'>,
+): Promise<boolean> {
+  if (d.capped) return true;
+  if (!d.askedById) return false;
+  return (await thePerson(db, d.burrowId))?.id !== d.askedById;
 }

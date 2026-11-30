@@ -16,7 +16,6 @@ import {
   type AutomationRunDetail,
   type AutomationRunStep,
   assessmentLine,
-  chatThreadHref,
   formatClock,
   formatRecent,
   missingAttachmentsText,
@@ -42,7 +41,13 @@ import { MessageText } from '../messaging/MessageRow';
 import { useBurrowViewer } from '../runs/useBurrowViewer';
 import styles from './Automations.module.css';
 import { RUN_STATUS, runActive, STEP_STATE } from './automationModel';
-import { automationPaths, useAutomationRooms, useAutomationRun } from './hooks';
+import {
+  automationPaths,
+  automationThreadHref,
+  useAutomationChannels,
+  useAutomationRooms,
+  useAutomationRun,
+} from './hooks';
 import { TrackerItemSection } from './TrackerItemSection';
 import { fromTrackerItem, trackerDecisionOutcome, trackerReplySent } from './trackerItem';
 
@@ -256,6 +261,7 @@ export function AutomationRunScreen({ burrow, number }: AutomationRunScreenProps
   const params = { burrow, number };
   const { data, error, isPending, refetch } = useAutomationRun({ params });
   const { rooms } = useAutomationRooms(burrow);
+  const channels = useAutomationChannels(burrow);
   const viewer = useBurrowViewer(burrow);
   const prHref = usePrHref(burrow);
   const navigate = useNavigateHref();
@@ -296,9 +302,10 @@ export function AutomationRunScreen({ burrow, number }: AutomationRunScreenProps
 
   const { run, automation } = data;
   const status = RUN_STATUS[run.status];
-  // The run's thread in the room it answered in: Chat or Feedback (one-agent.md AP-4931).
-  const room = rooms.find((r) => r.id === run.conversationId);
-  const threadHref = room && run.threadRootId ? chatThreadHref(room.room, run.threadRootId) : null;
+  // The run's thread in the room it answered in: Chat, Feedback or a channel (one-agent.md AP-4931).
+  const threadHref = run.threadRootId
+    ? automationThreadHref(rooms, channels, run.conversationId, run.threadRootId)
+    : null;
   const now = new Date();
   const { shown, skipped } = foldSkipped(run);
   // The tracker's words the automation keeps, for its report and its tracker steps.

@@ -58,8 +58,8 @@ export async function linkOfMessage(
 
 /**
  * Where the app opens a place in a person's chats with their assistant (docs/decisions/chat-channel.md CHT-08): in their
- * Chat or Feedback room the thread of `at` (`/chat?thread=<root>`, its first message's id), else the room itself; a
- * task chat from before Chat its page (`/chats/<id>`). `at` is the thread's first message or any message in it.
+ * Chat or Feedback room the thread of `at` (`/chat?thread=<root>`, its first message's id), else the room itself; in a
+ * channel its thread too (`/chats/<id>?thread=<root>`); a task chat from before Chat its page (`/chats/<id>`). `at` is the thread's first message or any message in it.
  */
 export async function chatPlaceHref(
   db: Db | Tx,
@@ -68,7 +68,8 @@ export async function chatPlaceHref(
 ): Promise<string> {
   const [row] = await db.select().from(conversations).where(eq(conversations.id, conversationId));
   const room = row ? chatRoomOf(row) : null;
-  if (!room) return chatHref(conversationId);
+  const channel = row?.kind === 'channel';
+  if (!room && !channel) return chatHref(conversationId);
   let root = at.threadRootId ?? null;
   if (!root && at.messageId) {
     const [m] = await db
@@ -81,5 +82,11 @@ export async function chatPlaceHref(
       .where(eq(messages.id, at.messageId));
     if (m?.conversationId === conversationId) root = m.threadRootId ?? m.id;
   }
+  if (!room) return channelHref(conversationId, root);
   return root ? chatThreadHref(room, root) : chatRoomHref(room);
+}
+
+/** A channel's link (`/chats/<id>`, which the apps open as that channel), at a thread when there is one. */
+export function channelHref(conversationId: string, root: string | null): string {
+  return root ? `${chatHref(conversationId)}?thread=${encodeURIComponent(root)}` : chatHref(conversationId);
 }

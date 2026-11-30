@@ -31,6 +31,7 @@ import { postMessage } from '../domain/messages';
 import { ApiError, badRequest, conflict, forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
 import { loadPrincipalRow } from '../read/principals';
+import { askedByMember } from '../runtime/asker';
 import { outsidersTurn } from '../runtime/person';
 import {
   cap,
@@ -105,6 +106,8 @@ export const proposeAutomationPlan = defineCommand({
     if (!turn || turn.agentId !== ctx.actor.id || turn.burrowId !== ctx.burrow.id) throw notFound('Turn');
     if (turn.trigger === 'automation' || turn.trigger === 'feedback' || outsidersTurn(turn))
       throw forbidden(AUTOMATION_PLAN_NOT_HERE);
+    // A member's turn in a channel: automations are the owner's to change.
+    if (await askedByMember(tx, turn)) throw forbidden(AUTOMATION_PLAN_NOT_HERE);
     const conversation = await loadConversationRow(tx, turn.conversationId);
     if (!conversation || conversation.burrowId !== ctx.burrow.id) throw notFound('Conversation');
     const existing = input.automationId
