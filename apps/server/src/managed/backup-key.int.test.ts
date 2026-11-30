@@ -11,13 +11,19 @@ import {
   openKitWithKey,
   toBase64url,
 } from '@whombat/core/backup';
-import { PERSONAL_PASSKEY_RP_ID } from '@whombat/protocol/session';
+import {
+  newPasskeyOwner,
+  PERSONAL_PASSKEY_RP_ID,
+  sealPasskeyOwner,
+  signOwnerPasskey,
+} from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
 import { afterEach, assert, beforeAll, describe, expect, it, vi } from 'vitest';
 import { appliancePasskeys, backupPasskeyKeys } from '../db/schema/index';
 import { loadOwnName } from '../desk/store';
 import { IDS } from '../seed/test-world';
 import { useManagedRuntime } from '../test/managed';
+import { SoftwareAuthenticator } from '../test/webauthn';
 import type { BackupPort } from './backup';
 import { noteBroughtBack, relock, startBackupKeys, useBackupKeys } from './backup-key';
 import { backupPasskeyNeedsYou } from './backup-key-inbox';
@@ -469,5 +475,80 @@ describe('a passkey’s backup key', () => {
       .where(eq(appliancePasskeys.id, yours));
     expect(await relock(m.t.services)).not.toBe('later');
     expect(sent(before)).toContain(yours);
+  });
+
+  it('of your own passkey goes once control takes its list or the declared set, without waiting for the job', async () => {
+    m.manager.setLink('on', { label: 'quiet-otter-lamp' });
+    await m.runtime.link.refresh();
+    await m.runtime.link.refresh();
+    await m.runtime.trust.personalPasskeys.settled();
+    await m.runtime.trust.boxPasskeys.settled();
+    const auth = new SoftwareAuthenticator({ synced: true });
+    const passkeyOwner = newPasskeyOwner();
+    const record = signOwnerPasskey(
+      {
+        kind: 'whombat.owner-passkey/1',
+        credentialId: auth.id,
+        userHandle: passkeyOwner.userHandle,
+        publicKey: auth.publicKey,
+        revision: 1,
+        appliances: [m.appliance.peerId],
+        sealedSeed: sealPasskeyOwner(passkeyOwner.seed, new Uint8Array(32).fill(9), auth.id),
+      },
+      passkeyOwner.seed,
+    );
+    await m.t.services.db.insert(appliancePasskeys).values({
+      id: auth.id,
+      accountId: owner.accountId,
+      name: 'Your passkey',
+      publicKey: Buffer.from(auth.publicKey, 'base64url'),
+      backupEligible: true,
+      backedUp: true,
+      rpId: PERSONAL_PASSKEY_RP_ID,
+      ownerHandle: passkeyOwner.userHandle,
+      userHandle: passkeyOwner.userHandle,
+      ownerRecord: { record, places: [] },
+    });
+    const sent = (from: number) =>
+      m.manager.kitPushes.slice(from).flatMap((p) => p.envelopes.map((e) => e.credentialId));
+    const before = m.manager.kitPushes.length;
+    // Control away when the key is set: the list doesn't go, so the kit waits.
+    m.manager.passkeyRecordFail = new ManagerCallError(
+      '/v1/link/passkey-record',
+      503,
+      'control_unreachable',
+      'away',
+    );
+    const c = await m.client(owner);
+    try {
+      expect(
+        await c.request('backup.passkeyKey.set', {
+          credentialId: auth.id,
+          salt: KIT_PRF_SALT_V2_B64,
+          key: toBase64url(key),
+        }),
+      ).toMatchObject({ t: 'result' });
+      expect(sent(before)).not.toContain(auth.id);
+    } finally {
+      m.manager.passkeyRecordFail = null;
+    }
+    // The list's retry gets through: the kit follows at once (no job runs in this test).
+    expect(await m.runtime.trust.personalPasskeys.send()).toBe('done');
+    await vi.waitFor(() => expect(sent(before)).toContain(auth.id), { timeout: 5_000, interval: 20 });
+
+    // New details whose push failed: a declaration control takes sends them at once too.
+    material = { ...material, head: { seq: 14, manifestSha256: 'f'.repeat(64), at: '2026-11-05T12:00:00Z' } };
+    m.manager.kitFails = new ManagerCallError('/v1/backup/kit-envelopes', 503, 'control_unreachable', 'away');
+    expect(await relock(m.t.services)).toBe('later');
+    m.manager.kitFails = null;
+    const after = m.manager.kitPushes.length;
+    expect(await m.runtime.trust.boxPasskeys.declare()).toBe('done');
+    await vi.waitFor(
+      () => {
+        const last = m.manager.kitPushes.slice(after).at(-1);
+        expect(opened(last?.envelopes[0]?.envelope ?? '')).toMatchObject({ head: { seq: 14 } });
+      },
+      { timeout: 5_000, interval: 20 },
+    );
   });
 });

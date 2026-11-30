@@ -54,7 +54,7 @@ import { dbWrite } from '../db/writes';
 import { ApiError } from '../lib/errors';
 import type { Services } from '../services';
 import { appendApplianceEvent } from './audit';
-import { ownNameOf } from './backup-key';
+import { ownNameOf, relockSoon } from './backup-key';
 import { removeBackupKeysOf } from './backup-key-store';
 import type { SessionScope } from './claim';
 import { arrivalHost, type SessionTransport } from './direct/transport';
@@ -719,6 +719,9 @@ export class BoxPasskeyService {
         .set({ kitDeclaredIds: ids, kitDeclaredAt: this.now() })
         .where(eq(applianceState.id, STATE_ID)),
     );
+    // Control keeps a passkey's backup kit only once it was declared: one that waited for this goes now, not with the
+    // job's next retry minutes later.
+    relockSoon(this.services);
     return 'done';
   }
 }

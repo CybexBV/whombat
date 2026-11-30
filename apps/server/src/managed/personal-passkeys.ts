@@ -63,6 +63,7 @@ import { dbWrite } from '../db/writes';
 import { ApiError } from '../lib/errors';
 import type { Services } from '../services';
 import { appendApplianceEvent } from './audit';
+import { relockSoon } from './backup-key';
 import type { SessionScope } from './claim';
 import { type PasskeyRow, passkeyInvalid } from './passkeys';
 import { linkRuns } from './policy';
@@ -813,6 +814,8 @@ export class PersonalPasskeyService {
     );
     if (!pending.length) return 'done';
     const person = await this.trust.personAccountId(this.db);
+    // A list control now counts this box as a sender of: the backup kits that waited for it may go at once.
+    let kitsMayGo = false;
     for (const row of pending) {
       const list = row.list as PersonalPasskeyList;
       const payload = toPayload(list);
@@ -832,6 +835,7 @@ export class PersonalPasskeyService {
                 { status: err.status, code: err.code, said: err.message.slice(0, 120) },
                 'your passkey: a list wasn’t taken; it goes again later',
               );
+            if (kitsMayGo) relockSoon(this.services);
             return 'later';
           }
           answer = listStale(err) ? 'stale' : 'refused';
@@ -848,7 +852,8 @@ export class PersonalPasskeyService {
         }
       }
       if (answer !== 'taken') this.refused.set(row.id, list.record.signature);
-      // Not taken, and control doesn't count this box as a sender: nothing to note.
+      // Refused: control doesn't count this box as a sender, so nothing to note. Stale with a revision noted already:
+      // nothing new.
       if (answer === 'refused' || (answer === 'stale' && row.acked !== null)) continue;
       const acked =
         answer === 'taken'
@@ -857,7 +862,9 @@ export class PersonalPasskeyService {
       await dbWrite(this.db, (w) =>
         w.update(appliancePasskeys).set({ ownerRecordAcked: acked }).where(eq(appliancePasskeys.id, row.id)),
       );
+      if (row.acked === null) kitsMayGo = true;
     }
+    if (kitsMayGo) relockSoon(this.services);
     return 'done';
   }
 }
