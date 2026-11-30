@@ -253,7 +253,6 @@ describe('Claude API key', () => {
     expect(await credentialEnv(home, 'claude', 'api_key')).toEqual({
       CLAUDE_CONFIG_DIR: join(home, 'config'),
       DISABLE_AUTOUPDATER: '1',
-      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
     });
     expect(claudeManagedSettings(home)).toEqual({
       apiKeyHelper: `cat '${join(home, 'api-key')}'`,
@@ -272,7 +271,6 @@ describe('Claude subscription home (SUB-03)', () => {
     expect(await credentialEnv(home, 'claude', 'subscription_cli')).toEqual({
       CLAUDE_CONFIG_DIR: join(home, 'config'),
       DISABLE_AUTOUPDATER: '1',
-      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
     });
     // No key helper: the CLI uses its own login in CLAUDE_CONFIG_DIR.
     expect(claudeManagedSettings(home, 'subscription_cli')).toEqual({ env: { DISABLE_UPDATES: '1' } });

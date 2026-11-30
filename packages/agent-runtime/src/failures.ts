@@ -110,6 +110,17 @@ export function claudeExtraUsageRequired(text: string): boolean {
   return /\bthird[- ]party apps (?:now )?draw from (?:your )?extra usage\b/i.test(text);
 }
 
+/**
+ * When the Claude plan resets as DirectSDK's refusal says (“Claude plan limit reached: … The plan limit resets at
+ * 2026-11-30T15:00:00Z.”), ISO; null when it doesn't. Whombat stops a Claude plan at its limit rather than run up paid
+ * extra usage, so the turn carries on by itself at that time.
+ */
+export function claudePlanResetAt(text: string): string | null {
+  const at = /\bplan limit resets at (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)/i.exec(text)?.[1];
+  const time = at ? Date.parse(at) : Number.NaN;
+  return Number.isNaN(time) ? null : new Date(time).toISOString();
+}
+
 /** When the AI gateway has room again as its answer says (`GATEWAY_NO_ROOM`), from `now`, ISO; null when it doesn't. */
 export function gatewayRoomAt(text: string, now: Date): string | null {
   const seconds = GATEWAY_NO_ROOM.exec(text)?.[1];
@@ -149,6 +160,9 @@ const TEXT_RULES: [TurnFailureCode, RegExp][] = [
     /\bgit (clone|fetch|push|checkout|worktree|switch|merge)\b|worktree|not a git repository|uncommitted changes|could not read from remote|repository not found|non-fast-forward|working directory/i,
   ],
   ['timeout', /wall[_ ]time|ran longer than a turn may/i],
+  // DirectSDK sends nothing when it can't tell whether the Claude plan is past its limit: a passing hiccup, and the
+  // turn's retry asks again.
+  ['provider', /could not check whether this Claude account is drawing paid extra usage/i],
   // A Fusebox that is restarting: its 503 before an answer, and the error ending an answer it cut short (Fusebox
   // 0.17). A hiccup of the gateway's, like an outage; the turn's retry goes through once it is back.
   [

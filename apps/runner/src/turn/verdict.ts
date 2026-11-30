@@ -7,6 +7,7 @@
 import {
   classifyProviderFailure,
   classifyTurnFailure,
+  claudePlanResetAt,
   FINAL_OUTCOMES,
   gatewayRoomAt,
   type ManagedOutcome,
@@ -100,7 +101,7 @@ export class TurnVerdict {
    * Why a failed turn failed, for the server's `turn_failed` card (essentials-agents.md EA-08): everything this runner
    * knows — the managed outcome, the refusal's code, the provider's credential signal, its message — as one code. A usage
    * limit resets when the provider said, else when the AI gateway said it has room again (ai-gateway.md AIG-D31), else
-   * when its limited window does (`limitedUntil`).
+   * when DirectSDK said the Claude plan resets, else when its limited window does (`limitedUntil`).
    */
   failureOf(error: string, limitedUntil: string | null, now = new Date()): TurnFailureReport {
     return classifyTurnFailure({
@@ -109,7 +110,8 @@ export class TurnVerdict {
       managedOutcome:
         this.managedOutcome && this.managedOutcome !== 'lease_lost' ? this.managedOutcome : null,
       credentialState: this.credentialState,
-      credentialUntil: this.credentialUntil ?? gatewayRoomAt(error, now) ?? limitedUntil,
+      credentialUntil:
+        this.credentialUntil ?? gatewayRoomAt(error, now) ?? claudePlanResetAt(error) ?? limitedUntil,
     });
   }
 }
