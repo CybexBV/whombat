@@ -372,6 +372,71 @@ describe('timing-report aggregation', () => {
     expect(report.groups).toHaveLength(1);
     expect(report.groups[0]?.engine).toBe('digger');
   });
+
+  it('separates spare vs fresh Claude calls in Digger timing logs while keeping Hermes logs valid', () => {
+    const records = [
+      entry({
+        dispatchId: 'h-1',
+        engine: 'hermes',
+        pod: 'warm',
+        fromSend: { claim: 50, ready: 150, firstModelRequest: 550, firstVisibleText: 2000, final: 2400 },
+      }),
+      entry({
+        dispatchId: 'd-fresh',
+        engine: 'digger',
+        pod: 'warm',
+        fromSend: { claim: 40, ready: 60, firstModelRequest: 440, firstVisibleText: 1230, final: 1500 },
+        modelCalls: [
+          {
+            startFromSendMs: 440,
+            startFromClaimMs: 400,
+            endFromSendMs: 1230,
+            endFromClaimMs: 1190,
+            overheadMs: null,
+            usedSpare: false,
+          },
+          {
+            startFromSendMs: 1260,
+            startFromClaimMs: 1220,
+            endFromSendMs: 1480,
+            endFromClaimMs: 1440,
+            overheadMs: 30,
+            usedSpare: true,
+          },
+        ],
+      }),
+      entry({
+        dispatchId: 'd-spare',
+        engine: 'digger',
+        pod: 'warm',
+        fromSend: { claim: 40, ready: 60, firstModelRequest: 100, firstVisibleText: 900, final: 1100 },
+        modelCalls: [
+          {
+            startFromSendMs: 100,
+            startFromClaimMs: 60,
+            endFromSendMs: 900,
+            endFromClaimMs: 860,
+            overheadMs: null,
+            usedSpare: true,
+          },
+        ],
+      }),
+    ];
+
+    const report = summarizeTimings(records);
+    const hermes = report.groups.find((g) => g.engine === 'hermes');
+    const digger = report.groups.find((g) => g.engine === 'digger');
+    expect(hermes?.spareCalls).toBeUndefined();
+    expect(digger?.spareCalls).toEqual({
+      used: 2,
+      fresh: 1,
+      sendToFirstVisibleTextSpareMs: { count: 1, p50: 900, p90: 900 },
+      sendToFirstVisibleTextFreshMs: { count: 1, p50: 1230, p90: 1230 },
+    });
+    const table = formatTimingTable(report);
+    expect(table).toContain('Spare calls');
+    expect(table).toContain('2/3 (67%)');
+  });
 });
 
 describe('timing-report CLI', () => {

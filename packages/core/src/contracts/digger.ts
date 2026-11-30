@@ -335,6 +335,8 @@ export const DiggerTurnEvent = z.discriminatedUnion('type', [
     type: z.literal('timing'),
     phase: z.string().min(1).max(64),
     atMs: z.number().min(0),
+    /** Optional per-call indicator of whether Digger's Claude client used a prewarmed spare process. */
+    usedSpare: z.boolean().optional(),
   }),
 ]);
 export type DiggerTurnEvent = z.infer<typeof DiggerTurnEvent>;

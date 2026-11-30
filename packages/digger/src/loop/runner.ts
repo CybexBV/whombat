@@ -194,10 +194,15 @@ async function consumeModelStream(
   let completion: Extract<ModelEvent, { type: 'message_complete' }> | null = null;
   let responseTimingEmitted = false;
 
-  const emitResponseTiming = async () => {
+  const emitResponseTiming = async (usedSpare?: boolean) => {
     if (responseTimingEmitted) return;
     responseTimingEmitted = true;
-    await emit({ type: 'timing', phase: LOOP_TIMING_PHASES.modelResponse, atMs: now() });
+    await emit({
+      type: 'timing',
+      phase: LOOP_TIMING_PHASES.modelResponse,
+      atMs: now(),
+      ...(usedSpare !== undefined ? { usedSpare } : {}),
+    });
   };
 
   let iterator: AsyncIterator<ModelEvent> | null = null;
@@ -236,7 +241,7 @@ async function consumeModelStream(
           break;
         case 'message_complete':
           completion = ev;
-          await emitResponseTiming();
+          await emitResponseTiming(ev.usage.admission?.usedSpare);
           break;
         case 'error':
           await emitResponseTiming();

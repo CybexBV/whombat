@@ -7,5 +7,6 @@ export * from './env.js';
 export * from './extra-usage.js';
 export * from './process-tree.js';
 export * from './request.js';
+export * from './spare.js';
 export * from './stream.js';
 export * from './workdir.js';

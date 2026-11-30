@@ -25,6 +25,7 @@ export interface ModelCallEntry {
   endFromSendMs: number | null;
   endFromClaimMs: number | null;
   overheadMs: number | null;
+  usedSpare?: boolean;
 }
 
 export interface MemoryEntry {
@@ -75,6 +76,13 @@ export interface MetricStats {
   p90: number | null;
 }
 
+export interface SpareCallsSummary {
+  used: number;
+  fresh: number;
+  sendToFirstVisibleTextSpareMs: MetricStats;
+  sendToFirstVisibleTextFreshMs: MetricStats;
+}
+
 export interface GroupSummary {
   engine: string;
   pod: 'warm' | 'opened';
@@ -84,6 +92,7 @@ export interface GroupSummary {
   overheadPerFurtherModelCallMs: MetricStats;
   peakPodMemoryBytes: MetricStats;
   cacheReadShare: MetricStats;
+  spareCalls?: SpareCallsSummary;
 }
 
 export interface SummarizeOptions {
@@ -280,15 +289,28 @@ export function summarizeTimings(
   const groups: GroupSummary[] = [];
   for (const bucket of buckets.values()) {
     const sendToFirst: number[] = [];
+    const sendToFirstSpare: number[] = [];
+    const sendToFirstFresh: number[] = [];
     const preFirstReq: number[] = [];
     const furtherOverheads: number[] = [];
     const peakMem: number[] = [];
     const cacheShares: number[] = [];
+    let spareUsed = 0;
+    let spareFresh = 0;
 
     for (const item of bucket.items) {
-      if (isFiniteNumber(item.fromSend.firstVisibleText)) sendToFirst.push(item.fromSend.firstVisibleText);
+      if (isFiniteNumber(item.fromSend.firstVisibleText)) {
+        sendToFirst.push(item.fromSend.firstVisibleText);
+        const firstCall = item.modelCalls[0];
+        if (firstCall?.usedSpare === true) sendToFirstSpare.push(item.fromSend.firstVisibleText);
+        else if (firstCall?.usedSpare === false) sendToFirstFresh.push(item.fromSend.firstVisibleText);
+      }
       if (isFiniteNumber(item.fromClaim.firstModelRequest))
         preFirstReq.push(item.fromClaim.firstModelRequest);
+      for (const call of item.modelCalls) {
+        if (call?.usedSpare === true) spareUsed += 1;
+        else if (call?.usedSpare === false) spareFresh += 1;
+      }
       for (const call of item.modelCalls.slice(1)) {
         if (isFiniteNumber(call?.overheadMs)) furtherOverheads.push(call.overheadMs);
       }
@@ -297,6 +319,7 @@ export function summarizeTimings(
       if (ratio !== null) cacheShares.push(ratio);
     }
 
+    const hasSpareData = spareUsed + spareFresh > 0;
     groups.push({
       engine: bucket.engine,
       pod: bucket.pod,
@@ -306,6 +329,16 @@ export function summarizeTimings(
       overheadPerFurtherModelCallMs: summarizeMetric(furtherOverheads, roundInt),
       peakPodMemoryBytes: summarizeMetric(peakMem, roundInt),
       cacheReadShare: summarizeMetric(cacheShares, roundRatio),
+      ...(hasSpareData
+        ? {
+            spareCalls: {
+              used: spareUsed,
+              fresh: spareFresh,
+              sendToFirstVisibleTextSpareMs: summarizeMetric(sendToFirstSpare, roundInt),
+              sendToFirstVisibleTextFreshMs: summarizeMetric(sendToFirstFresh, roundInt),
+            },
+          }
+        : {}),
     });
   }
   groups.sort(compareGroup);
@@ -367,6 +400,7 @@ export function formatTimingTable(report: TimingReport): string {
     return `${headerLine}\n\nNo matching pod turns found.`;
   }
 
+  const showSpare = report.groups.some((g) => g.spareCalls !== undefined);
   const headers = [
     'Engine',
     'Pod',
@@ -376,8 +410,15 @@ export function formatTimingTable(report: TimingReport): string {
     'Further call ovh (p50/p90)',
     'Peak pod mem (p50/p90)',
     'Cache read (p50/p90)',
+    ...(showSpare ? ['Spare calls'] : []),
   ];
   const rightAlign = new Set([2]);
+  const formatSpare = (s: SpareCallsSummary | undefined): string => {
+    if (!s) return '-';
+    const total = s.used + s.fresh;
+    if (total === 0) return '-';
+    return `${s.used}/${total} (${Math.round((s.used / total) * 100)}%)`;
+  };
   const rows = report.groups.map((g) => [
     g.engine,
     g.pod,
@@ -387,6 +428,7 @@ export function formatTimingTable(report: TimingReport): string {
     formatPair(g.overheadPerFurtherModelCallMs, formatMs, true),
     formatPair(g.peakPodMemoryBytes, formatBytes),
     formatPair(g.cacheReadShare, formatPct),
+    ...(showSpare ? [formatSpare(g.spareCalls)] : []),
   ]);
 
   const widths = headers.map((h, i) => Math.max(h.length, ...rows.map((r) => (r[i] ?? '').length)));

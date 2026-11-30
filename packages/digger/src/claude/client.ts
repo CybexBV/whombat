@@ -3,7 +3,7 @@
  * Whombat pilot routes — the owner's own plan (`subscription`) and the AI gateway (`gateway`).
  */
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type {
@@ -39,6 +39,7 @@ import {
   GatewayConfigError,
   INSTALL_HINT,
   LOGGED_OUT_HINT,
+  OAUTH_TOKEN_ENV,
   QUIET_TRAFFIC,
   reapOrphanedRefreshLock,
   resolveClaudeBinary,
@@ -67,11 +68,21 @@ import {
   buildRequestBody,
   CARRIER_TYPE,
   conversationSessionId,
-  INERT_MCP_SCRIPT,
   prepareHistory,
   projectionOf,
   RequestRejectedError,
 } from './request.js';
+import {
+  buildSanitizedEnvForSpare,
+  type ClaimedSpare,
+  ClaudeSparePool,
+  computeSpareKey,
+  hashSubscriptionCredentials,
+  hasSubscriptionSpareExpiryMargin,
+  isClaudeSpareEnabled,
+  prepareClaudeSpawnArgs,
+  type SpareSpawnSpec,
+} from './spare.js';
 import {
   classifyExtraUsageError,
   classifyNativeError,
@@ -99,6 +110,7 @@ export interface ClaudeCallMetrics {
   completedAtMs: number | null;
   childPid: number | null;
   sessionId: string;
+  usedSpare: boolean;
 }
 
 interface CommonClaudeOptions {
@@ -122,6 +134,12 @@ interface CommonClaudeOptions {
   tmpRoot?: string;
   /** Optional stable cwd override (defaults to `stableWorkdir(tmpRoot)`). */
   workdir?: string;
+  /** Keep one credential-free prewarmed spare `claude` process for the next matching call (default true; overridden by `WHOMBAT_DIGGER_CLAUDE_SPARE=0`). */
+  spare?: boolean;
+  /** Optional pod/engine-scoped spare pool (never shared across people or profiles). */
+  sparePool?: ClaudeSparePool;
+  /** Idle timeout in milliseconds for an instance-owned spare pool (default 5 minutes). */
+  spareIdleMs?: number;
   /** Optional per-call timing callback. */
   onMetrics?: (metrics: ClaudeCallMetrics) => void;
 }
@@ -200,6 +218,8 @@ export class ClaudeModelTransport implements ModelTransport {
   readonly #gatewayValidated: { baseUrl: string; token: string } | null;
   readonly #slotPool: SlotPool;
   readonly #extraUsageStore: ExtraUsageStore;
+  readonly #sparePool: ClaudeSparePool | null;
+  readonly #ownsSparePool: boolean;
   readonly #activeCalls = new Set<ActiveCall>();
 
   constructor(options: ClaudeClientOptions) {
@@ -211,6 +231,18 @@ export class ClaudeModelTransport implements ModelTransport {
       options.mode === 'subscription' && options.extraUsageStore
         ? options.extraUsageStore
         : defaultExtraUsageStore;
+
+    const spareEnabled = isClaudeSpareEnabled(options.spare, options.env);
+    if (!spareEnabled) {
+      this.#sparePool = null;
+      this.#ownsSparePool = false;
+    } else if (options.sparePool) {
+      this.#sparePool = options.sparePool.enabled ? options.sparePool : null;
+      this.#ownsSparePool = false;
+    } else {
+      this.#sparePool = new ClaudeSparePool({ enabled: true, idleMs: options.spareIdleMs });
+      this.#ownsSparePool = true;
+    }
 
     if (options.mode === 'gateway') {
       this.#gatewayValidated = validateGatewayOptions({
@@ -224,17 +256,26 @@ export class ClaudeModelTransport implements ModelTransport {
     }
   }
 
-  /** Cancels every currently running request and kills its subprocess tree immediately. */
+  /** Spare pool backing this transport, or `null` when spares are switched off. */
+  get sparePool(): ClaudeSparePool | null {
+    return this.#sparePool;
+  }
+
+  /** Cancels every currently running request and kills its subprocess tree and any waiting spare immediately. */
   cancelAll(): void {
     for (const call of [...this.#activeCalls]) call.cancel();
+    void this.#sparePool?.discard('cancelled');
   }
 
   /**
-   * Non-destructive close matching DirectSDK's contract: in-flight requests own and reap their own
-   * subprocesses; use each request's `AbortSignal` (or `cancelAll()`) to interrupt active calls.
+   * Non-destructive to in-flight requests (which own and reap their own subprocesses) while killing
+   * any idle spare owned directly by this transport; shared pod pools are closed by the engine.
    */
-  close(): void {
-    return;
+  close(): Promise<void> {
+    if (this.#ownsSparePool && this.#sparePool) {
+      return this.#sparePool.discard('closed');
+    }
+    return Promise.resolve();
   }
 
   async *stream(request: ModelRequest): AsyncIterable<ModelEvent> {
@@ -272,6 +313,7 @@ export class ClaudeModelTransport implements ModelTransport {
     }
 
     if (request.signal?.aborted) {
+      await this.#sparePool?.discard('cancelled');
       yield {
         type: 'error',
         error: { message: 'Claude request cancelled', code: 'cancelled', retryable: false },
@@ -288,14 +330,15 @@ export class ClaudeModelTransport implements ModelTransport {
     let child: ChildProcessWithoutNullStreams | null = null;
     let slot: Slot | null = null;
     let handedOff = false;
-    let reqTmpDir: string | null = null;
-    let gatewayConfigCleanup: (() => void) | null = null;
+    let cleanupReqDirFn: (() => void) | null = null;
+    let cleanupStagingDirFn: (() => void) | null = null;
 
     const activeCall: ActiveCall = {
       cancel: () => {
         localAbort.abort();
         relay?.abort();
         if (child) killProcessTreeSync(child);
+        void this.#sparePool?.discard('cancelled');
       },
     };
     this.#activeCalls.add(activeCall);
@@ -303,37 +346,53 @@ export class ClaudeModelTransport implements ModelTransport {
     const onLocalAbort = () => {
       relay?.abort();
       if (child) killProcessTreeSync(child);
+      void this.#sparePool?.discard('cancelled');
     };
     localAbort.signal.addEventListener('abort', onLocalAbort, { once: true });
 
     const cleanupReqDir = () => {
-      if (reqTmpDir) {
-        const d = reqTmpDir;
-        reqTmpDir = null;
+      const fn = cleanupReqDirFn;
+      cleanupReqDirFn = null;
+      fn?.();
+    };
+
+    const cleanupStagingDir = () => {
+      const fn = cleanupStagingDirFn;
+      cleanupStagingDirFn = null;
+      fn?.();
+    };
+
+    const cleanupActiveAttempt = async () => {
+      const activeChild = child;
+      const activeRelay = relay;
+      child = null;
+      relay = null;
+      if (activeChild) {
+        await killProcessTree(activeChild, { graceMs: 0, hardWaitMs: 2000 });
         try {
-          rmSync(d, { recursive: true, force: true });
+          activeChild.stdin.on('error', () => {});
+          activeChild.stdin.destroy();
+          activeChild.stdout.destroy();
+          activeChild.stderr.destroy();
         } catch {
           // ignore
         }
       }
-    };
-
-    const cleanupGatewayDir = () => {
-      if (gatewayConfigCleanup) {
-        const fn = gatewayConfigCleanup;
-        gatewayConfigCleanup = null;
-        fn();
+      if (activeRelay) {
+        await activeRelay.close();
       }
+      cleanupReqDir();
+      cleanupStagingDir();
     };
 
     try {
       const preparedEnv = this.#buildChildEnv();
       if ('error' in preparedEnv) {
+        await this.#sparePool?.discard('credential_error');
         yield { type: 'error', error: preparedEnv.error };
         return;
       }
-      const { env, exportedEnv, upstreamUrl, proxy, ca, cleanupGateway } = preparedEnv;
-      gatewayConfigCleanup = cleanupGateway;
+      const { env, exportedEnv, upstreamUrl, proxy, ca } = preparedEnv;
 
       // Look for the program in the engine's own environment: the child's is filtered down to what Claude Code may
       // see, and that drops the variables that say where Whombat installed it.
@@ -446,6 +505,43 @@ export class ClaudeModelTransport implements ModelTransport {
       const queried = history.frames[history.frames.length - 1]?.message.content ?? null;
       const oneShot =
         Boolean(request.cache?.oneShot) && built.manifest.length === 0 && history.frames.length === 1;
+      const baseTmpRoot = this.#options.tmpRoot ?? tmpdir();
+      const cwd = this.#options.workdir ?? stableWorkdir(this.#options.tmpRoot);
+      const realSubConfigDir = this.#options.mode === 'subscription' ? configDirForEnv(env) : null;
+      const telemetry = this.#options.mode === 'gateway' ? false : (this.#options.telemetry ?? true);
+      const hasOAuthEnvToken = this.#options.mode === 'subscription' && Boolean(env[OAUTH_TOKEN_ENV]);
+      const canUseSpare = !hasOAuthEnvToken;
+      if (hasOAuthEnvToken) {
+        await this.#sparePool?.discard('oauth_env_token');
+      }
+      const hasExpiryMargin =
+        !this.#sparePool ||
+        this.#options.mode !== 'subscription' ||
+        hasSubscriptionSpareExpiryMargin(realSubConfigDir, this.#sparePool.now());
+      if (canUseSpare && !hasExpiryMargin) {
+        await this.#sparePool?.discard('token_near_expiry');
+      }
+
+      const spareSpec: SpareSpawnSpec = {
+        mode: this.#options.mode,
+        upstreamUrl,
+        realConfigDir: realSubConfigDir,
+        credentialDigest: hashSubscriptionCredentials(realSubConfigDir),
+        telemetry,
+        proxy,
+        ca,
+        resolvedCmd,
+        cwd,
+        tmpRoot: baseTmpRoot,
+        resolvedNativeModel,
+        effort: built.effort,
+        sessionId,
+        systemPrompt: history.system,
+        extraBodyEncoded: built.encoded,
+        manifest: built.manifest,
+        sanitizedEnv: buildSanitizedEnvForSpare(env),
+      };
+      const spareKey = computeSpareKey(spareSpec);
 
       const metrics: ClaudeCallMetrics = {
         spawnedAtMs: 0,
@@ -455,77 +551,22 @@ export class ClaudeModelTransport implements ModelTransport {
         completedAtMs: null,
         childPid: null,
         sessionId,
+        usedSpare: false,
       };
 
-      relay = await AdmissionRelay.start({
-        upstreamUrl,
-        timeoutMs,
-        queried,
-        proxy,
-        ca,
-        oneShot,
-        eager: !bufferedToolInputSessions.has(sessionId),
-        env,
-        onFirstRequest: () => {
-          if (metrics.firstRequestAtMs === null) metrics.firstRequestAtMs = performance.now();
-        },
-      });
-      env.ANTHROPIC_BASE_URL = relay.url;
-
-      // Write per-request files (system prompt, extra-body settings, and inert MCP helper when tools exist).
-      reqTmpDir = mkdtempSync(join(this.#options.tmpRoot ?? tmpdir(), 'digger-claude-req-'));
-      const systemPath = join(reqTmpDir, 'system.md');
-      const settingsPath = join(reqTmpDir, 'settings.json');
-      writeFileSync(systemPath, history.system, 'utf8');
-      writeFileSync(settingsPath, JSON.stringify({ env: { CLAUDE_CODE_EXTRA_BODY: built.encoded } }), 'utf8');
-
-      let mcpConfig: Obj = { mcpServers: {} };
-      if (built.manifest.length > 0) {
-        const toolsPath = join(reqTmpDir, 'tools.json');
-        const inertPath = join(reqTmpDir, 'inert-mcp.mjs');
-        writeFileSync(toolsPath, JSON.stringify(built.manifest), 'utf8');
-        writeFileSync(inertPath, INERT_MCP_SCRIPT, 'utf8');
-        mcpConfig = {
-          mcpServers: {
-            digger: { command: process.execPath, args: [inertPath, toolsPath] },
-          },
-        };
-      }
-
-      const cliArgs = [
-        ...resolvedCmd.slice(1),
-        '-p',
-        '--model',
-        resolvedNativeModel,
-        '--input-format',
-        'stream-json',
-        '--output-format',
-        'stream-json',
-        '--verbose',
-        '--include-partial-messages',
-        '--tools',
-        '',
-        '--system-prompt-file',
-        systemPath,
-        '--settings',
-        settingsPath,
-        '--setting-sources',
-        '',
-        '--strict-mcp-config',
-        '--disable-slash-commands',
-        '--max-turns',
-        '1',
-        '--permission-mode',
-        'dontAsk',
-        '--no-session-persistence',
-        '--mcp-config',
-        JSON.stringify(mcpConfig),
-        ...(built.effort ? ['--effort', built.effort] : []),
-        '--session-id',
-        sessionId,
-      ];
-
+      // Claim a matching credential-free spare only after extra-usage admission and expiry margin succeed.
+      let pendingClaimed: ClaimedSpare | null =
+        canUseSpare && hasExpiryMargin && this.#sparePool
+          ? await this.#sparePool.take(spareKey, localAbort.signal)
+          : null;
       if (localAbort.signal.aborted) {
+        if (pendingClaimed) {
+          child = pendingClaimed.child;
+          relay = pendingClaimed.relay;
+          cleanupReqDirFn = pendingClaimed.cleanupReqDir;
+          cleanupStagingDirFn = pendingClaimed.cleanupStagingDir;
+          pendingClaimed = null;
+        }
         yield {
           type: 'error',
           error: { message: 'Claude request cancelled', code: 'cancelled', retryable: false },
@@ -533,289 +574,469 @@ export class ClaudeModelTransport implements ModelTransport {
         return;
       }
 
-      const cwd = this.#options.workdir ?? stableWorkdir(this.#options.tmpRoot);
-      metrics.spawnedAtMs = performance.now();
-      child = spawnProcessGroup(resolvedCmd[0] as string, cliArgs, { cwd, env });
-      metrics.childPid = child.pid ?? null;
-
-      const proc = child;
-      const stderrLines: string[] = [];
-      proc.stderr.setEncoding('utf8');
-      let stderrBuf = '';
-      proc.stderr.on('data', (chunk: string) => {
-        stderrBuf += chunk;
-        let nl = stderrBuf.indexOf('\n');
-        while (nl !== -1) {
-          const line = stderrBuf.slice(0, nl);
-          stderrBuf = stderrBuf.slice(nl + 1);
-          stderrLines.push(line);
-          if (stderrLines.length > STDERR_TAIL_LIMIT) stderrLines.shift();
-          nl = stderrBuf.indexOf('\n');
-        }
-      });
-      proc.stderr.on('end', () => {
-        if (stderrBuf) {
-          stderrLines.push(stderrBuf);
-          if (stderrLines.length > STDERR_TAIL_LIMIT) stderrLines.shift();
-          stderrBuf = '';
-        }
-      });
-
-      const spawnErrorPromise = new Promise<Error | null>((resolve) => {
-        proc.once('error', (err) => resolve(err));
-        proc.once('spawn', () => resolve(null));
-      });
-      const spawnErr = await spawnErrorPromise;
-      if (spawnErr) {
-        yield {
-          type: 'error',
-          error: {
-            message: `Failed to start Claude Code: ${spawnErr.message}`,
-            code: 'cli_missing',
-            statusCode: 503,
-            retryable: false,
-            credentialState: 'outage',
-          },
-        };
-        return;
-      }
-
-      const queue = new StdoutEventQueue();
-      queue.attach(proc);
-
+      let proc!: ChildProcessWithoutNullStreams;
+      let admission!: AdmissionRelay;
+      let stderrLines: string[] = [];
+      let assistants: Obj[] = [];
+      let results: Obj[] = [];
+      let stopped = false;
+      let emittedText = '';
+      let toolStream = new ToolStreamTracker(built.reverseNames);
+      let nativeError: string | null = null;
+      let nativeErrorCode: string | null = null;
+      let fast = false;
+      let usedSpare = false;
       let deadline = performance.now() + timeoutMs;
-      const receive = async (): Promise<
-        { ok: true; event: Obj | null } | { ok: false; error: ModelErrorInfo }
-      > => {
-        if (localAbort.signal.aborted) {
-          return {
-            ok: false,
-            error: { message: 'Claude request cancelled', code: 'cancelled', retryable: false },
-          };
-        }
-        const remaining = deadline - performance.now();
-        if (remaining <= 0) {
-          return {
-            ok: false,
-            error: { message: 'Claude request timed out', code: 'timeout', retryable: true },
-          };
-        }
-        const item = await queue.next(remaining, localAbort.signal);
-        if (item === 'aborted' || localAbort.signal.aborted) {
-          return {
-            ok: false,
-            error: { message: 'Claude request cancelled', code: 'cancelled', retryable: false },
-          };
-        }
-        if (item === 'timeout') {
-          return {
-            ok: false,
-            error: { message: 'Claude request timed out', code: 'timeout', retryable: true },
-          };
-        }
-        if (item.kind === 'parse_error') {
-          return {
-            ok: false,
-            error: {
-              message: `Invalid native stream-json output: ${JSON.stringify(item.error?.message ?? '')}${stderrTail(stderrLines)}`,
-              code: 'native_error',
-              retryable: false,
-            },
-          };
-        }
-        deadline = performance.now() + timeoutMs;
-        return { ok: true, event: item.kind === 'eof' ? null : (item.event ?? null) };
-      };
 
-      // Replay history frames to stdin, waiting for zero-turn acks on non-final user frames.
-      for (let i = 0; i < history.frames.length; i++) {
-        const frame = structuredClone(history.frames[i] as (typeof history.frames)[number]);
-        const isReplayUser = frame.type === 'user' && i < history.frames.length - 1;
-        if (isReplayUser) frame.shouldQuery = false;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const claimed = attempt === 0 ? pendingClaimed : null;
+        pendingClaimed = null;
+        usedSpare = claimed !== null;
+        metrics.usedSpare = usedSpare;
+        metrics.firstRequestAtMs = null;
+        metrics.firstTokenAtMs = null;
+        metrics.firstTextAtMs = null;
+        assistants = [];
+        results = [];
+        stopped = false;
+        emittedText = '';
+        toolStream = new ToolStreamTracker(built.reverseNames);
+        nativeError = null;
+        nativeErrorCode = null;
+        fast = false;
 
-        const writeStatus = await writeStdinWithTimeout(
-          proc,
-          `${JSON.stringify(frame)}\n`,
-          timeoutMs,
-          localAbort.signal,
-          () => activeCall.cancel(),
-        );
-        if (writeStatus === 'aborted') {
-          yield {
-            type: 'error',
-            error: { message: 'Claude request cancelled', code: 'cancelled', retryable: false },
-          };
-          return;
-        }
-        if (writeStatus === 'timeout') {
-          yield {
-            type: 'error',
-            error: { message: 'Claude request timed out', code: 'timeout', retryable: true },
-          };
-          return;
-        }
+        let queue: StdoutEventQueue;
+        let spawnErrorPromise: Promise<Error | null>;
 
-        if (isReplayUser) {
-          while (true) {
-            const ack = await receive();
-            if (!ack.ok) {
-              yield { type: 'error', error: ack.error };
-              return;
+        if (claimed) {
+          relay = claimed.relay;
+          child = claimed.child;
+          cleanupReqDirFn = claimed.cleanupReqDir;
+          cleanupStagingDirFn = claimed.cleanupStagingDir;
+          stderrLines = claimed.stderrLines;
+          queue = claimed.queue;
+          spawnErrorPromise = claimed.spawnErrorPromise;
+
+          // Bind credentials and per-call relay settings right at use.
+          try {
+            if (this.#options.mode === 'subscription') {
+              claimed.bindSubscriptionConfig(realSubConfigDir);
             }
-            if (ack.event === null) {
-              if (localAbort.signal.aborted) {
-                yield {
-                  type: 'error',
-                  error: { message: 'Claude request cancelled', code: 'cancelled', retryable: false },
-                };
+            relay.bind({
+              timeoutMs,
+              queried,
+              proxy,
+              ca,
+              oneShot,
+              eager: !bufferedToolInputSessions.has(sessionId),
+              onFirstRequest: () => {
+                if (metrics.firstRequestAtMs === null) metrics.firstRequestAtMs = performance.now();
+              },
+              ...(this.#options.mode === 'gateway'
+                ? { overrideAuthToken: () => this.#gatewayValidated?.token ?? null }
+                : {}),
+            });
+          } catch {
+            await cleanupActiveAttempt();
+            continue;
+          }
+
+          if (localAbort.signal.aborted) {
+            yield {
+              type: 'error',
+              error: { message: 'Claude request cancelled', code: 'cancelled', retryable: false },
+            };
+            return;
+          }
+
+          metrics.spawnedAtMs = performance.now();
+          metrics.childPid = child.pid ?? null;
+          proc = child;
+          admission = relay;
+
+          const spawnErr = await spawnErrorPromise;
+          if (spawnErr) {
+            await cleanupActiveAttempt();
+            continue;
+          }
+        } else {
+          const freshEnv: Record<string, string> = { ...env };
+          if (this.#options.mode === 'gateway') {
+            const privateHome = createGatewayConfigDir(baseTmpRoot);
+            cleanupStagingDirFn = privateHome.cleanup;
+            freshEnv.CLAUDE_CONFIG_DIR = privateHome.path;
+          }
+
+          relay = await AdmissionRelay.start({
+            upstreamUrl,
+            timeoutMs,
+            queried,
+            proxy,
+            ca,
+            oneShot,
+            eager: !bufferedToolInputSessions.has(sessionId),
+            env: freshEnv,
+            onFirstRequest: () => {
+              if (metrics.firstRequestAtMs === null) metrics.firstRequestAtMs = performance.now();
+            },
+          });
+          freshEnv.ANTHROPIC_BASE_URL = relay.url;
+
+          // Write per-request files (system prompt, extra-body settings, and inert MCP helper when tools exist).
+          const reqTmpDir = mkdtempSync(join(baseTmpRoot, 'digger-claude-req-'));
+          cleanupReqDirFn = () => {
+            try {
+              rmSync(reqTmpDir, { recursive: true, force: true });
+            } catch {
+              // ignore
+            }
+          };
+          const cliArgs = prepareClaudeSpawnArgs({
+            reqDir: reqTmpDir,
+            resolvedCmd,
+            resolvedNativeModel,
+            effort: built.effort,
+            sessionId,
+            systemPrompt: history.system,
+            extraBodyEncoded: built.encoded,
+            manifest: built.manifest,
+          });
+
+          if (localAbort.signal.aborted) {
+            yield {
+              type: 'error',
+              error: { message: 'Claude request cancelled', code: 'cancelled', retryable: false },
+            };
+            return;
+          }
+
+          metrics.spawnedAtMs = performance.now();
+          child = spawnProcessGroup(resolvedCmd[0] as string, cliArgs, { cwd, env: freshEnv });
+          metrics.childPid = child.pid ?? null;
+          proc = child;
+          admission = relay;
+
+          const lines: string[] = [];
+          stderrLines = lines;
+          proc.stderr.setEncoding('utf8');
+          let stderrBuf = '';
+          proc.stderr.on('data', (chunk: string) => {
+            stderrBuf += chunk;
+            let nl = stderrBuf.indexOf('\n');
+            while (nl !== -1) {
+              const line = stderrBuf.slice(0, nl);
+              stderrBuf = stderrBuf.slice(nl + 1);
+              lines.push(line);
+              if (lines.length > STDERR_TAIL_LIMIT) lines.shift();
+              nl = stderrBuf.indexOf('\n');
+            }
+          });
+          proc.stderr.on('end', () => {
+            if (stderrBuf) {
+              lines.push(stderrBuf);
+              if (lines.length > STDERR_TAIL_LIMIT) lines.shift();
+              stderrBuf = '';
+            }
+          });
+
+          spawnErrorPromise = new Promise<Error | null>((resolve) => {
+            proc.once('error', (err) => resolve(err));
+            proc.once('spawn', () => resolve(null));
+          });
+          const spawnErr = await spawnErrorPromise;
+          if (spawnErr) {
+            yield {
+              type: 'error',
+              error: {
+                message: `Failed to start Claude Code: ${spawnErr.message}`,
+                code: 'cli_missing',
+                statusCode: 503,
+                retryable: false,
+                credentialState: 'outage',
+              },
+            };
+            return;
+          }
+
+          queue = new StdoutEventQueue();
+          queue.attach(proc);
+        }
+
+        deadline = performance.now() + timeoutMs;
+        const receive = async (): Promise<
+          { ok: true; event: Obj | null } | { ok: false; error: ModelErrorInfo }
+        > => {
+          if (localAbort.signal.aborted) {
+            return {
+              ok: false,
+              error: { message: 'Claude request cancelled', code: 'cancelled', retryable: false },
+            };
+          }
+          const remaining = deadline - performance.now();
+          if (remaining <= 0) {
+            return {
+              ok: false,
+              error: { message: 'Claude request timed out', code: 'timeout', retryable: true },
+            };
+          }
+          const item = await queue.next(remaining, localAbort.signal);
+          if (item === 'aborted' || localAbort.signal.aborted) {
+            return {
+              ok: false,
+              error: { message: 'Claude request cancelled', code: 'cancelled', retryable: false },
+            };
+          }
+          if (item === 'timeout') {
+            return {
+              ok: false,
+              error: { message: 'Claude request timed out', code: 'timeout', retryable: true },
+            };
+          }
+          if (item.kind === 'parse_error') {
+            return {
+              ok: false,
+              error: {
+                message: `Invalid native stream-json output: ${JSON.stringify(item.error?.message ?? '')}${stderrTail(stderrLines)}`,
+                code: 'native_error',
+                retryable: false,
+              },
+            };
+          }
+          deadline = performance.now() + timeoutMs;
+          return { ok: true, event: item.kind === 'eof' ? null : (item.event ?? null) };
+        };
+
+        let sawAnyStdoutEvent = false;
+        let yieldedAny = false;
+        let spareDiedEarly = false;
+
+        // Replay history frames to stdin, waiting for zero-turn acks on non-final user frames.
+        for (let i = 0; i < history.frames.length; i++) {
+          const frame = structuredClone(history.frames[i] as (typeof history.frames)[number]);
+          const isReplayUser = frame.type === 'user' && i < history.frames.length - 1;
+          if (isReplayUser) frame.shouldQuery = false;
+
+          let writeStatus: 'ok' | 'timeout' | 'aborted';
+          try {
+            writeStatus = await writeStdinWithTimeout(
+              proc,
+              `${JSON.stringify(frame)}\n`,
+              timeoutMs,
+              localAbort.signal,
+              () => activeCall.cancel(),
+            );
+          } catch (writeErr) {
+            if (usedSpare && !admission.used && !sawAnyStdoutEvent && !localAbort.signal.aborted) {
+              spareDiedEarly = true;
+              break;
+            }
+            throw writeErr;
+          }
+          if (writeStatus === 'aborted') {
+            yield {
+              type: 'error',
+              error: { message: 'Claude request cancelled', code: 'cancelled', retryable: false },
+            };
+            return;
+          }
+          if (writeStatus === 'timeout') {
+            yield {
+              type: 'error',
+              error: { message: 'Claude request timed out', code: 'timeout', retryable: true },
+            };
+            return;
+          }
+
+          if (isReplayUser) {
+            while (true) {
+              const ack = await receive();
+              if (!ack.ok) {
+                yield { type: 'error', error: ack.error };
                 return;
               }
-              const exitCode = await waitForExit(proc, 1000);
-              yield {
-                type: 'error',
-                error: {
-                  message: `Native exited before replay acknowledgment (exit=${String(exitCode)})${stderrTail(stderrLines)}`,
-                  code: 'native_error',
-                  retryable: false,
-                },
-              };
-              return;
-            }
-            if (ack.event.type === 'result') {
-              if (ack.event.num_turns !== 0 || ack.event.is_error) {
+              if (ack.event === null) {
+                if (localAbort.signal.aborted) {
+                  yield {
+                    type: 'error',
+                    error: { message: 'Claude request cancelled', code: 'cancelled', retryable: false },
+                  };
+                  return;
+                }
+                if (usedSpare && !admission.used && !sawAnyStdoutEvent) {
+                  spareDiedEarly = true;
+                  break;
+                }
+                const exitCode = await waitForExit(proc, 1000);
                 yield {
                   type: 'error',
                   error: {
-                    message: `Native history replay not supported: expected zero-turn acknowledgment${stderrTail(stderrLines)}`,
+                    message: `Native exited before replay acknowledgment (exit=${String(exitCode)})${stderrTail(stderrLines)}`,
                     code: 'native_error',
                     retryable: false,
                   },
                 };
                 return;
               }
-              break;
+              sawAnyStdoutEvent = true;
+              if (ack.event.type === 'result') {
+                if (ack.event.num_turns !== 0 || ack.event.is_error) {
+                  yield {
+                    type: 'error',
+                    error: {
+                      message: `Native history replay not supported: expected zero-turn acknowledgment${stderrTail(stderrLines)}`,
+                      code: 'native_error',
+                      retryable: false,
+                    },
+                  };
+                  return;
+                }
+                break;
+              }
             }
+            if (spareDiedEarly) break;
           }
         }
-      }
 
-      const endStatus = await writeStdinWithTimeout(proc, null, timeoutMs, localAbort.signal, () =>
-        activeCall.cancel(),
-      );
-      if (endStatus === 'aborted') {
-        yield {
-          type: 'error',
-          error: { message: 'Claude request cancelled', code: 'cancelled', retryable: false },
-        };
-        return;
-      }
-      if (endStatus === 'timeout') {
-        yield {
-          type: 'error',
-          error: { message: 'Claude request timed out', code: 'timeout', retryable: true },
-        };
-        return;
-      }
+        if (spareDiedEarly) {
+          await cleanupActiveAttempt();
+          continue;
+        }
 
-      // Stream stdout events until result (fast return) or EOF.
-      let assistants: Obj[] = [];
-      const results: Obj[] = [];
-      let stopped = false;
-      let emittedText = '';
-      const toolStream = new ToolStreamTracker(built.reverseNames);
-      let nativeError: string | null = null;
-      let nativeErrorCode: string | null = null;
-      let fast = false;
-
-      while (true) {
-        const next = await receive();
-        if (!next.ok) {
-          yield { type: 'error', error: next.error };
+        let endStatus: 'ok' | 'timeout' | 'aborted';
+        try {
+          endStatus = await writeStdinWithTimeout(proc, null, timeoutMs, localAbort.signal, () =>
+            activeCall.cancel(),
+          );
+        } catch (endErr) {
+          if (usedSpare && !admission.used && !sawAnyStdoutEvent && !localAbort.signal.aborted) {
+            await cleanupActiveAttempt();
+            continue;
+          }
+          throw endErr;
+        }
+        if (endStatus === 'aborted') {
+          yield {
+            type: 'error',
+            error: { message: 'Claude request cancelled', code: 'cancelled', retryable: false },
+          };
           return;
         }
-        const event = next.event;
-        if (event === null) break;
+        if (endStatus === 'timeout') {
+          yield {
+            type: 'error',
+            error: { message: 'Claude request timed out', code: 'timeout', retryable: true },
+          };
+          return;
+        }
 
-        const kind = event.type;
-        if (kind === 'assistant') {
-          const msg = isObj(event.message) ? event.message : null;
-          if (event.error || msg?.error) {
-            const content = Array.isArray(msg?.content) ? msg.content : [];
-            const detail = content
-              .filter((b): b is Obj => isObj(b) && b.type === 'text' && typeof b.text === 'string')
-              .map((b) => b.text as string)
-              .join('\n');
-            nativeError = detail;
-            nativeErrorCode = typeof event.error === 'string' ? event.error : null;
-          } else if (msg) {
-            assistants.push(msg);
+        // Stream stdout events until result (fast return) or EOF.
+        while (true) {
+          const next = await receive();
+          if (!next.ok) {
+            yield { type: 'error', error: next.error };
+            return;
           }
-        } else if (kind === 'result') {
-          results.push(event);
-          if (isFastEligible(event, relay, stopped, nativeError)) {
-            fast = true;
-            break;
-          }
-        } else if (kind === 'rate_limit_event') {
-          const parsed = parseRateLimitEvent(event);
-          if (parsed) {
-            if (this.#options.mode === 'subscription' && acctKey !== null) {
-              this.#extraUsageStore.observeRateLimit(
-                acctKey,
-                {
-                  usingOverage: parsed.reading.usingOverage,
-                  overageStatus: parsed.reading.overageStatus,
-                  resetsAt: parsed.resetsAtEpochSec,
-                  utilization: parsed.reading.utilization,
-                },
-                this.#options.extraUsage ?? { mode: 'stop' },
-              );
+          const event = next.event;
+          if (event === null) break;
+          sawAnyStdoutEvent = true;
+
+          const kind = event.type;
+          if (kind === 'assistant') {
+            const msg = isObj(event.message) ? event.message : null;
+            if (event.error || msg?.error) {
+              const content = Array.isArray(msg?.content) ? msg.content : [];
+              const detail = content
+                .filter((b): b is Obj => isObj(b) && b.type === 'text' && typeof b.text === 'string')
+                .map((b) => b.text as string)
+                .join('\n');
+              nativeError = detail;
+              nativeErrorCode = typeof event.error === 'string' ? event.error : null;
+            } else if (msg) {
+              assistants.push(msg);
             }
-            yield { type: 'rate_limit', reading: parsed.reading };
-          }
-        } else if (kind === 'stream_event' && isObj(event.event)) {
-          const nativeEv = event.event;
-          if (metrics.firstTokenAtMs === null && nativeEv.type !== 'ping') {
-            metrics.firstTokenAtMs = performance.now();
-          }
-          if (nativeEv.type === 'message_stop') {
-            stopped = true;
-          }
-          const delta = isObj(nativeEv.delta) ? nativeEv.delta : null;
-          const toolEvents = toolStream.eventsFor(nativeEv);
-          if (toolEvents !== null) {
-            if (toolEvents.length > 0) {
-              for (const ev of toolEvents) yield ev;
-            } else {
+          } else if (kind === 'result') {
+            results.push(event);
+            if (isFastEligible(event, admission, stopped, nativeError)) {
+              fast = true;
+              break;
+            }
+          } else if (kind === 'rate_limit_event') {
+            const parsed = parseRateLimitEvent(event);
+            if (parsed) {
+              if (this.#options.mode === 'subscription' && acctKey !== null) {
+                this.#extraUsageStore.observeRateLimit(
+                  acctKey,
+                  {
+                    usingOverage: parsed.reading.usingOverage,
+                    overageStatus: parsed.reading.overageStatus,
+                    resetsAt: parsed.resetsAtEpochSec,
+                    utilization: parsed.reading.utilization,
+                  },
+                  this.#options.extraUsage ?? { mode: 'stop' },
+                );
+              }
+              yieldedAny = true;
+              yield { type: 'rate_limit', reading: parsed.reading };
+            }
+          } else if (kind === 'stream_event' && isObj(event.event)) {
+            const nativeEv = event.event;
+            if (metrics.firstTokenAtMs === null && nativeEv.type !== 'ping') {
+              metrics.firstTokenAtMs = performance.now();
+            }
+            if (nativeEv.type === 'message_stop') {
+              stopped = true;
+            }
+            const delta = isObj(nativeEv.delta) ? nativeEv.delta : null;
+            const toolEvents = toolStream.eventsFor(nativeEv);
+            if (toolEvents !== null) {
+              if (toolEvents.length > 0) {
+                yieldedAny = true;
+                for (const ev of toolEvents) yield ev;
+              } else {
+                yieldedAny = true;
+                yield { type: 'progress' };
+              }
+            } else if (delta?.type === 'text_delta' && typeof delta.text === 'string') {
+              if (metrics.firstTextAtMs === null && delta.text.length > 0) {
+                metrics.firstTextAtMs = performance.now();
+              }
+              emittedText += delta.text;
+              yieldedAny = true;
+              yield { type: 'text_delta', text: delta.text };
+            } else if (delta?.type === 'thinking_delta' && typeof delta.thinking === 'string') {
+              yieldedAny = true;
+              yield { type: 'thinking_delta', text: delta.thinking };
+            } else if (nativeEv.type !== 'message_stop' && nativeEv.type !== 'ping') {
+              yieldedAny = true;
               yield { type: 'progress' };
             }
-          } else if (delta?.type === 'text_delta' && typeof delta.text === 'string') {
-            if (metrics.firstTextAtMs === null && delta.text.length > 0) {
-              metrics.firstTextAtMs = performance.now();
-            }
-            emittedText += delta.text;
-            yield { type: 'text_delta', text: delta.text };
-          } else if (delta?.type === 'thinking_delta' && typeof delta.thinking === 'string') {
-            yield { type: 'thinking_delta', text: delta.thinking };
-          } else if (nativeEv.type !== 'message_stop' && nativeEv.type !== 'ping') {
-            yield { type: 'progress' };
           }
         }
+
+        // If a claimed spare exited silently before emitting anything or reaching the relay,
+        // fall back transparently to a fresh spawn without the turn noticing.
+        if (usedSpare && !admission.used && !sawAnyStdoutEvent && !yieldedAny && !localAbort.signal.aborted) {
+          await cleanupActiveAttempt();
+          continue;
+        }
+        break;
       }
 
-      const admission = relay;
       let procExitCode: number | null = null;
       if (fast) {
         const drainGrace = this.#options.drainGraceMs ?? DEFAULT_DRAIN_GRACE_MS;
         const handedSlot = slot as Slot;
-        const handedRelay = relay;
+        const handedRelay = admission;
         const handedProc = proc;
-        const dirs = [cleanupReqDir, cleanupGatewayDir];
+        const reqCloser = cleanupReqDirFn ?? (() => {});
+        const stagingCloser = cleanupStagingDirFn ?? (() => {});
+        cleanupReqDirFn = null;
+        cleanupStagingDirFn = null;
         child = null;
         relay = null;
         slot = null;
         handedOff = true;
-        handOffToBackgroundDrain(handedProc, handedRelay, handedSlot, drainGrace, dirs);
+        handOffToBackgroundDrain(handedProc, handedRelay, handedSlot, drainGrace, [reqCloser, stagingCloser]);
       } else {
         procExitCode = await waitForExit(proc, Math.max(100, deadline - performance.now()));
         if (procExitCode === null && proc.exitCode === null && proc.signalCode === null) {
@@ -1058,6 +1279,7 @@ export class ClaudeModelTransport implements ModelTransport {
           blockedRequests: admission.denied,
           requestId: cleanReqId,
           ...(admission.unrestored ? { unrestored: admission.unrestored } : {}),
+          usedSpare,
         },
       };
 
@@ -1085,6 +1307,20 @@ export class ClaudeModelTransport implements ModelTransport {
 
       metrics.completedAtMs = performance.now();
       this.#options.onMetrics?.(metrics);
+
+      // Warm at most one credential-free spare for the next matching call on this Claude route.
+      if (canUseSpare && this.#sparePool && !localAbort.signal.aborted && !oneShot && !refused) {
+        const canWarm =
+          this.#options.mode !== 'subscription' ||
+          hasSubscriptionSpareExpiryMargin(realSubConfigDir, this.#sparePool.now());
+        if (canWarm) {
+          const postCallSpec: SpareSpawnSpec =
+            this.#options.mode === 'subscription'
+              ? { ...spareSpec, credentialDigest: hashSubscriptionCredentials(realSubConfigDir) }
+              : spareSpec;
+          void this.#sparePool.warm(postCallSpec);
+        }
+      }
 
       yield {
         type: 'message_complete',
@@ -1135,22 +1371,11 @@ export class ClaudeModelTransport implements ModelTransport {
       this.#activeCalls.delete(activeCall);
       request.signal?.removeEventListener('abort', onOuterAbort);
       localAbort.signal.removeEventListener('abort', onLocalAbort);
+      if (localAbort.signal.aborted && this.#sparePool) {
+        await this.#sparePool.discard('cancelled');
+      }
       if (!handedOff) {
-        if (child) {
-          await killProcessTree(child, { graceMs: 0, hardWaitMs: 2000 });
-          try {
-            child.stdin.destroy();
-            child.stdout.destroy();
-            child.stderr.destroy();
-          } catch {
-            // ignore
-          }
-        }
-        if (relay) {
-          await relay.close();
-        }
-        cleanupReqDir();
-        cleanupGatewayDir();
+        await cleanupActiveAttempt();
         slot?.release();
       }
     }
@@ -1163,7 +1388,6 @@ export class ClaudeModelTransport implements ModelTransport {
         upstreamUrl: string;
         proxy: ConnectProxyConfig | null | undefined;
         ca: Buffer | undefined;
-        cleanupGateway: (() => void) | null;
       }
     | { error: ModelErrorInfo } {
     const rawBase = this.#options.env ?? process.env;
@@ -1194,8 +1418,7 @@ export class ClaudeModelTransport implements ModelTransport {
       }
       dropApiCredentials(env);
       delete env.CLAUDE_CODE_OAUTH_TOKEN;
-      const privateHome = createGatewayConfigDir(this.#options.tmpRoot);
-      env.CLAUDE_CONFIG_DIR = privateHome.path;
+      delete env.CLAUDE_CONFIG_DIR;
       env.ANTHROPIC_BASE_URL = gw.baseUrl;
       env.ANTHROPIC_AUTH_TOKEN = gw.token;
       Object.assign(env, QUIET_TRAFFIC);
@@ -1205,7 +1428,6 @@ export class ClaudeModelTransport implements ModelTransport {
         upstreamUrl: gw.baseUrl,
         proxy: null,
         ca: undefined,
-        cleanupGateway: privateHome.cleanup,
       };
     }
 
@@ -1255,7 +1477,6 @@ export class ClaudeModelTransport implements ModelTransport {
       upstreamUrl,
       proxy: this.#options.upstreamProxy,
       ca,
-      cleanupGateway: null,
     };
   }
 }

@@ -151,6 +151,24 @@ other turn. Reasons and rules: [digger.md](../decisions/digger.md), [plan](../di
       refreshed at most every 15 minutes, failing closed when billing state is unknown or extra usage would apply.
     - **AI gateway (Fusebox)** ([claude-native-gateway.md](../decisions/claude-native-gateway.md)): uses a private empty
       config directory with quiet traffic and no extra-usage check.
+    - **Prewarmed spare** (`packages/digger/src/claude/spare.ts`, `ClaudeSparePool`): after a clean non-one-shot Claude
+      call finishes, `DiggerTurnRunner` keeps at most one prewarmed `claude` process for the owner's pod (never shared
+      across people or profiles), keyed on everything fixed at spawn (`--model`, `--effort`, `--system-prompt-file`,
+      `--settings`, `--mcp-config`, `--session-id`, command, cwd, route identity and non-credential env). While waiting
+      idle it holds no login state — an empty 0700 idle directory (pointed to by an owned `CLAUDE_CONFIG_DIR` symlink on
+      own-plan routes), an unbound loopback `AdmissionRelay` that refuses requests until bound, and on gateway routes a
+      placeholder auth token only. Credentials are bound only at use (after the fail-closed extra-usage check succeeds
+      on own-plan routes): the real turn token is substituted onto the relay on gateway routes, and on own-plan routes
+      the `CLAUDE_CONFIG_DIR` symlink is atomically replaced (sibling symlink + rename) to point at the person's real
+      config directory, without symlinking, copying or hard-linking individual credential files, so Claude Code's reads,
+      atomic `.credentials.json` writes and `.storage-write.lock` land directly in the real folder and cleanup removes
+      only the owned symlink and idle directory. As a second line of defence, an own-plan spare is used (and warmed)
+      only when `claudeAiOauth.expiresAt` in the real `.credentials.json` is more than 30 minutes away; otherwise any
+      waiting spare is killed and the call spawns fresh so renewal runs in an ordinary process. Any spawn-flag mismatch,
+      route or credential change, Stop/cancel, session forget, engine shutdown, or 5-minute idle timeout kills the
+      spare's entire process tree; a spare that dies on its own falls back transparently to a fresh spawn. On by
+      default; `WHOMBAT_DIGGER_CLAUDE_SPARE=0` (wired through the runner's `PodManager` via `--no-claude-spare`)
+      disables it.
   - **ChatGPT subscription** (`packages/digger/src/routes/chatgpt/`): calls `chatgpt.com/backend-api/codex` using the
     profile's `auth.json` and serializing single-use OAuth refresh-token rotation under `<profile>/auth.lock` beside
     Hermes.
@@ -169,7 +187,9 @@ other turn. Reasons and rules: [digger.md](../decisions/digger.md), [plan](../di
 
 - **Turn phase timing**: both Hermes and Digger log the same turn phases (`claim`, `ready`, `first request`, `first
   visible text`, `tools`, `final`) alongside total pod memory, comparing warm and post-idle Send to first visible text
-  on the same box.
+  on the same box. Digger's Claude calls also carry an optional `usedSpare` flag on `model_response` timing events
+  (`ModelCallTiming.usedSpare` in `turn.timing` and `scripts/digger/timing-report.ts`) so the report distinguishes
+  prewarmed spare calls from fresh spawns while keeping Hermes logs unchanged.
 - **Yardstick**: task quality is tested against a fixed set of public seed-world tasks plus held-back tasks
   ([yardstick.md](../digger/yardstick.md)), scored with pre-written pass/fail checks over repeated runs and blind A/B
   reading by the owner.

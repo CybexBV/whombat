@@ -1020,4 +1020,24 @@ describe('PodManager', () => {
     await d3.release();
     await d2b.release();
   });
+
+  it('defaults diggerClaudeSpare to true and lets the runner disable it with --no-claude-spare', async () => {
+    expect(manager().diggerClaudeSpare).toBe(true);
+    expect(manager({ diggerClaudeSpare: false }).diggerClaudeSpare).toBe(false);
+
+    const pods = manager({
+      diggerClaudeSpare: false,
+      digger: () => resolveDiggerPodConfig(process.env),
+    });
+    const turn = await pods.admit(shape(root), routes('d-nospare'), undefined, {
+      threads: ['c/nospare'],
+      engine: 'digger',
+    });
+    mkdirSync(join(root, 'workspaces', 'repo'), { recursive: true });
+    const conn = await turn.connect(join(root, 'workspaces', 'repo'));
+    const ready = await diggerHandshake(conn.socket);
+    expect(ready).toMatchObject({ type: 'ready', v: DIGGER_PROTOCOL_VERSION });
+    conn.close();
+    await turn.release();
+  });
 });

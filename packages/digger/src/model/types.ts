@@ -190,6 +190,8 @@ export interface ModelAdmissionMetadata {
   blockedRequests: number;
   requestId: string | null;
   unrestored?: string | null;
+  /** True when this call used a prewarmed spare `claude` process, false when spawned fresh. */
+  usedSpare?: boolean;
 }
 
 /** Token usage reported for a single model call, including prompt-cache breakdown. */
