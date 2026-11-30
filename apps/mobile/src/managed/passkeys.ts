@@ -102,20 +102,22 @@ export function phonePasskeys(
     async keepOnly(userId, credentialIds) {
       if (rpId) await native.keepOnly({ rpId, userId, allAcceptedCredentialIds: [...credentialIds] });
     },
-    // Only where a prompt can carry PRF: without it the kit's “Your passkey” isn't offered (BKO-09).
-    ...((native.prfSupported?.() ?? false) &&
-      rpId && {
-        async prf({ credentialIds, salt }) {
-          const challenge = crypto.getRandomValues(new Uint8Array(32));
-          let raw: unknown;
-          try {
-            raw = await native.get(prfRequest({ rpId, credentialIds, salt, challenge }));
-          } catch (error) {
-            throw phonePasskeyFailure(error);
-          }
-          return prfOfAssertion(raw);
-        },
-      }),
+    // Only where a prompt can carry PRF: without it the kit's “Your passkey” isn't offered. A passkey under
+    // another RP ID (your passkey's `whombat.app`, a kit of it) is asked under its own; the others under the app's.
+    ...((native.prfSupported?.() ?? false) && {
+      async prf({ credentialIds, salt, rpId: own }) {
+        const under = own ?? rpId;
+        if (!under) return null;
+        const challenge = crypto.getRandomValues(new Uint8Array(32));
+        let raw: unknown;
+        try {
+          raw = await native.get(prfRequest({ rpId: under, credentialIds, salt, challenge }));
+        } catch (error) {
+          throw phonePasskeyFailure(error);
+        }
+        return prfOfAssertion(raw);
+      },
+    }),
   };
 }
 

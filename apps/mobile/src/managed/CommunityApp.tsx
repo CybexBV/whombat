@@ -56,6 +56,7 @@ import { ScreenSignInSteps } from './ScreenSignInScreens';
 import { PairScreen } from './screens';
 import { Card, ErrorLine, Field, Frame, Note, Row } from './ui';
 import { useAppUpdate } from './useAppUpdate';
+import { YourPasskeyButton } from './YourPasskey';
 
 export type CommunityRoute =
   | { name: 'join'; note?: string | null }
@@ -193,6 +194,25 @@ export function CommunityApp(props: CommunityAppProps) {
       whombats={{
         list: async () => knownSummaries(registry.list()),
         known: (device) => registry.get(device),
+        // Another Whombat this phone joined, on its own ways only: your passkey links them all with one touch.
+        connect: (device) => {
+          const known = registry.get(device);
+          if (!known?.enrolled) return null;
+          return createSecureSession({
+            connector: env.connector({
+              orgId: COMMUNITY_ORG,
+              device,
+              peerId: known.peerId,
+              channel: 'app',
+              key: keyPair,
+              direct: () => registry.get(device)?.direct,
+              own: () => registry.get(device)?.ownAddress,
+              directOnly: true,
+            }),
+            client: phoneClient(APP_BUILD),
+            expect: 'app',
+          });
+        },
         open: (a) => {
           switchActiveAppliance(registry, WhombatLive, a.device);
           bump((n) => n + 1);
@@ -491,6 +511,7 @@ export function JoinStartScreen({
   onAddress,
   onSignIn,
   onLookAround,
+  onYourPasskey,
 }: {
   /** Above everything else: a newer build of this app is out (`FirstScreenUpdate`). */
   notice?: ReactNode;
@@ -500,6 +521,11 @@ export function JoinStartScreen({
   onAddress: (address: BoxAddress) => void;
   onSignIn: () => void;
   onLookAround?: () => void;
+  /**
+   * Sign in with your passkey (Whombat one-passkey.md): one touch opens every Whombat you're in. Absent where this
+   * phone has no passkeys. Rejects with the failure.
+   */
+  onYourPasskey?: () => Promise<void>;
 }) {
   const { rawLocale } = useI18n();
   const P = phoneCommunityText(rawLocale);
@@ -508,6 +534,7 @@ export function JoinStartScreen({
   const [scanning, setScanning] = useState(false);
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [passkeyError, setPasskeyError] = useState<string | null>(null);
   const go = () => {
     const address = readBoxAddress(text);
     if (address) onAddress(address);
@@ -538,8 +565,16 @@ export function JoinStartScreen({
           ))}
         </Card>
       ) : null}
+      {/* Someone with their passkey is in with one touch; scanning stays right under it for everyone else. */}
+      {onYourPasskey ? (
+        <>
+          <YourPasskeyButton onPress={onYourPasskey} onError={setPasskeyError} variant="primary" />
+          <ErrorLine text={passkeyError} />
+        </>
+      ) : null}
       <Button
         label={t.scan}
+        variant={onYourPasskey ? 'secondary' : 'primary'}
         size="lg"
         onPress={() => {
           setError(null);
