@@ -17,7 +17,7 @@
  *   never exist on a database it may run on again. The schema's floors stay where they are, so going back still works.
  */
 import { randomBytes } from 'node:crypto';
-import { initialsOf, newId, toneFor, topics } from '@whombat/core';
+import { conversationLabel, initialsOf, newId, toneFor, topics } from '@whombat/core';
 import {
   INVITE_TTL_DAYS,
   MEMBERS_MAX,
@@ -27,12 +27,18 @@ import {
   memberAccountEmail,
 } from '@whombat/core/domain';
 import { and, asc, count, eq, gt, inArray, isNotNull, isNull, max, ne, sql } from 'drizzle-orm';
+import { approvalChanged } from '../agent-commands/waiters';
+import { publishApproval, syncPlanSteps } from '../approvals/engine';
+import { applyContext, loadBurrowRow } from '../commit/pipeline';
+import type { ApplyContext } from '../commit/types';
 import type { Tx } from '../db/client';
 import {
   accounts,
   applianceEndpoints,
+  approvals,
   burrows,
   devices,
+  dispatches,
   type EndpointPlatform,
   memberInvites,
   principals,
@@ -42,6 +48,7 @@ import { publishPeopleChanged } from '../domain/people-on-whombat';
 import { thePerson } from '../domain/the-person';
 import { ApiError, notFound } from '../lib/errors';
 import { sha256 } from '../lib/secrets';
+import { iso } from '../lib/time';
 import { appendApplianceEvent } from '../managed/audit';
 import { SessionOpError } from '../managed/session-error';
 import {
@@ -56,7 +63,9 @@ import {
 } from '../managed/trust';
 import { trustError } from '../managed/trust-base';
 import type { TrustService } from '../managed/trust-service';
-import { loadPrincipalRow, type PrincipalRow, toPerson, toPrincipal } from '../read/principals';
+import { loadConversationRow } from '../read/conversations';
+import { loadPrincipalRow, type PrincipalRow, toActor, toPerson, toPrincipal } from '../read/principals';
+import { toApproval } from '../read/work';
 import type { Services } from '../services';
 import { inviteState } from './invites';
 
@@ -88,6 +97,53 @@ function toInvite(row: InviteRow): MemberInvite {
     createdAt: row.createdAt.toISOString(),
     expiresAt: row.expiresAt.toISOString(),
   };
+}
+
+/**
+ * The requests still waiting for the owner's yes that came from turns a removed member asked: they wait no more, so a
+ * yes later can't carry out something for someone who is gone. Each reads as declined by the owner, with a signed
+ * `approval.declined` saying why; nobody is woken.
+ */
+async function withdrawMemberApprovals(ctx: ApplyContext, memberId: string): Promise<void> {
+  const rows = await ctx.tx
+    .select()
+    .from(approvals)
+    .where(
+      and(
+        eq(approvals.burrowId, ctx.burrow.id),
+        eq(approvals.state, 'pending'),
+        inArray(
+          approvals.createdByDispatchId,
+          ctx.tx.select({ id: dispatches.id }).from(dispatches).where(eq(dispatches.askedById, memberId)),
+        ),
+      ),
+    )
+    .for('update');
+  for (const row of rows) {
+    const [fresh] = await ctx.tx
+      .update(approvals)
+      .set({ state: 'declined', decidedById: ctx.actor.id, decidedAt: ctx.now, updatedAt: ctx.now })
+      .where(eq(approvals.id, row.id))
+      .returning();
+    const conversation = await loadConversationRow(ctx.tx, row.conversationId);
+    const event = await ctx.emit({
+      type: 'approval.declined',
+      kind: 'Asks',
+      text: `Withdrew request #${row.number}: the member who asked was removed`,
+      where: conversation ? conversationLabel(conversation) : null,
+      aboutId: row.requesterId,
+      approvalId: row.id,
+      ref: { type: 'approval', number: row.number },
+      payload: { approvalId: row.id, decision: 'decline', withdrawn: true, note: null },
+    });
+    if (fresh) {
+      const approval = toApproval(fresh);
+      publishApproval(ctx, approval, event.id);
+      await syncPlanSteps(ctx, approval);
+    }
+    // A command waiting for this answer hears the no at once.
+    if (row.action.type === 'run_command') ctx.after(async () => approvalChanged(ctx.services, row.id));
+  }
 }
 
 /** The owner's device and person: refused for a member, the assistant or anyone who isn't the burrow's owner. */
@@ -348,6 +404,21 @@ export class MembersService {
         await tx.delete(devices).where(eq(devices.accountId, row.accountId));
       }
       await tx.update(principals).set({ memberRemovedAt: now }).where(eq(principals.id, row.id));
+      const burrow = await loadBurrowRow(tx, person.burrowId);
+      if (burrow)
+        await withdrawMemberApprovals(
+          applyContext(session, {
+            burrow,
+            actor: toActor(person),
+            now,
+            at: iso(now),
+            decision: null,
+            requirement: null,
+            approvalId: null,
+            onBehalfOf: {},
+          }),
+          row.id,
+        );
       await appendApplianceEvent(tx, this.services.custody, {
         type: 'member.removed',
         actorAccountId: account.id,

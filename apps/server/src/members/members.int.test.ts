@@ -12,8 +12,11 @@ import {
   accounts,
   applianceEndpoints,
   applianceEvents,
+  approvals,
   attachments,
   conversations,
+  dispatches,
+  events,
   memberInvites,
   messages,
   principals,
@@ -507,6 +510,64 @@ describe('a member’s session', () => {
     // The old key is refused at once: it can't come back, not even to open another invitation.
     const again = new TestSessionClient(m.runtime, noor.identity);
     expect(await again.hello()).toMatchObject({ t: 'error', code: 'revoked' });
+  });
+});
+
+describe('removing a member', () => {
+  /** A turn asked by `askedById` and a request of it still waiting for the owner's yes: the request's id. */
+  async function waitingRequest(askedById: string | null, number: number): Promise<string> {
+    const dispatchId = newId('dispatch');
+    await m.t.services.db.insert(dispatches).values({
+      id: dispatchId,
+      burrowId: TEST_BURROW_ID,
+      agentId: IDS.dusty,
+      trigger: 'mention',
+      conversationId: channelId,
+      state: 'running',
+      attempts: 1,
+      createdAt: new Date(),
+      askedById,
+      capped: askedById !== null,
+    });
+    const [seed] = await m.t.services.db.select().from(approvals).where(eq(approvals.id, 'apr_staging-482'));
+    if (!seed) throw new Error('seed');
+    const id = newId('approval');
+    await m.t.services.db.insert(approvals).values({
+      ...seed,
+      id,
+      number,
+      state: 'pending',
+      decidedById: null,
+      decidedAt: null,
+      conversationId: channelId,
+      createdByDispatchId: dispatchId,
+    });
+    return id;
+  }
+
+  it('withdraws the requests their turns left waiting, and only those', async () => {
+    const joined = await join(await invite('Kim'), 'Kim');
+    const accountId = (joined.answer as Ok).output.accountId as string;
+    const [row] = await m.t.services.db.select().from(principals).where(eq(principals.accountId, accountId));
+    const kim = row?.id as string;
+    const theirs = await waitingRequest(kim, 9101);
+    const owners = await waitingRequest(null, 9102);
+    expect(await owner.request('members.remove', { principalId: kim })).toMatchObject({ t: 'result' });
+    const state = async (id: string) =>
+      (await m.t.services.db.select().from(approvals).where(eq(approvals.id, id)))[0]?.state;
+    expect(await state(theirs)).toBe('declined');
+    expect(await state(owners)).toBe('pending');
+    const [said] = await m.t.services.db
+      .select()
+      .from(events)
+      .where(and(eq(events.approvalId, theirs), eq(events.type, 'approval.declined')));
+    expect(said?.payload).toMatchObject({ withdrawn: true });
+    // A yes now finds nothing to approve.
+    const decided = (await owner.request('approvals.decide', {
+      params: { burrow: 'burrow-hq', number: 9101 },
+      body: { decision: 'approve' },
+    })) as unknown as Ok | Err;
+    expect(decided).toMatchObject({ t: 'error', code: 'conflict' });
   });
 });
 
