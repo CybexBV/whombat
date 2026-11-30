@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 30 November 2026
 
+- On a Whombat you installed yourself, Use its screen now shows the code on its screen instead of saying it has
+  none. It’s the way in at a new address before you have a passkey there.
 - Add a connection no longer jumps while Whombat looks around your network: what it finds sits in one line at the
   top, and See all shows the full list.
 - An automation can post in a channel: ask your assistant to put it there, and each run becomes a thread in that
