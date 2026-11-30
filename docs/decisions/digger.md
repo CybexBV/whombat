@@ -1,4 +1,4 @@
-# Digger: Whombat's own engine (DGR-01…DGR-36)
+# Digger: Whombat's own engine (DGR-01…DGR-38)
 
 Owner accepted [the Digger plan](../digger/plan.md) on 30 November 2026, with two choices settled at acceptance:
 the pilot supports both Claude forms (the owner's own plan and the AI gateway), and parity work may be built behind
@@ -43,3 +43,5 @@ decision.
 | DGR-34 | **The runner reports Digger's readiness beside Hermes's** (files, Node, Claude Code, storage) and advertises `digger` in its claim only while Digger is ready; a not-ready Digger keeps its turns on Hermes. | A box where Digger can't start must never take a Digger turn it would fail. |
 | DGR-35 | **A development box runs Digger on the scripted model, or on the machine's own Claude sign-in when one is there**, and only with the scripted Hermes outside production; `WHOMBAT_DIGGER_SCRIPTED=1` forces the scripted model. | Developers try real Digger turns without a managed sign-in, while a live Whombat never uses a host login or the fake model. |
 | DGR-36 | **Digger's post-answer review and `skill_manage` follow Hermes's**: the same cadence and unattended guards (memory add-only, no deletes, read before write, the skills scan) and Hermes's per-skill lock files; no hub tool for the agent, the hub stays in Settings → Skills. | Both engines keep the same memory and skills safely, and Dusty gets no tool under Digger it doesn't have under Hermes. |
+| DGR-37 | **An outsider's Digger turn never enters the person's pod**: a Digger started for that turn alone runs in the turn's task sandbox with only `profiles/_feedback` mounted, under that profile's lock, one at a time, with no memory, skills, review or Vault, and only a ChatGPT access token lent for the turn. | Matches what Hermes guarantees outsiders today: nothing of the owner's profile or sign-ins is reachable from their turns. |
+| DGR-38 | **`diggerAllTurns` widens Digger only to turns named on explicit lists** (triggers, modes, providers); anything unnamed stays on Hermes, and a route without a stage counts as the pilot's. | A new kind of turn reaches Digger only when someone decides it should, so the switch can't widen by accident. |
