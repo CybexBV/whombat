@@ -2,14 +2,20 @@
  * What a member sees on the cards only the owner answers (members-channels.md): the card as it stands, with nothing
  * that opens the owner's pages or acts for them.
  */
+import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
 import { render, screen } from '@testing-library/react';
-import type { DeviceSkillCard as DeviceSkillCardData, TaskCard as TaskCardData } from '@whombat/core';
+import type {
+  DeviceSkillCard as DeviceSkillCardData,
+  LookPlanCard as LookPlanCardData,
+  TaskCard as TaskCardData,
+} from '@whombat/core';
 import { run as fixtureRun, PRINCIPALS } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 import { Providers } from '../../app/providers';
 import { fixtureServices } from '../../test/renderApp';
 import { planAllMarkers, runLineDone } from './cardStates';
 import { DeviceSkillCard, initialChoices } from './DeviceSkillCard';
+import { LookPlanCardContainer } from './LookPlanCard';
 import { PlanCard } from './PlanCard';
 import { principalLookup } from './parts';
 import { RunCard } from './RunCard';
@@ -116,5 +122,45 @@ describe('a member’s server task card', () => {
     );
     expect(screen.getByText('Home Assistant')).toBeTruthy();
     expect(screen.queryAllByRole('link')).toHaveLength(0);
+  });
+});
+
+describe('a member’s look plan card', () => {
+  const at = '2026-11-30T10:00:00.000Z';
+  const card: LookPlanCardData = {
+    kind: 'look_plan',
+    researchId: 'lrs_member01',
+    plan: {
+      name: 'pve-01',
+      state: 'waiting',
+      steps: ['Restart nginx'],
+      title: 'nginx stopped',
+      summary: null,
+      research: { key: 'server:pve-01', state: 'found', plan: ['Restart nginx'], at },
+      at,
+    },
+  };
+
+  function renderPlan(member: boolean) {
+    const router = createRouter({
+      routeTree: createRootRoute({
+        component: () => <LookPlanCardContainer burrow="burrow-hq" card={card} size="md" member={member} />,
+      }),
+      history: createMemoryHistory({ initialEntries: ['/channels'] }),
+    });
+    return render(
+      <Providers services={fixtureServices()}>
+        <RouterProvider router={router} />
+      </Providers>,
+    );
+  }
+
+  it('shows the steps, and only the owner gives it Go ahead', async () => {
+    const owner = renderPlan(false);
+    expect(await screen.findByRole('button', { name: /go ahead/i })).toBeTruthy();
+    owner.unmount();
+    renderPlan(true);
+    expect(await screen.findByText('Restart nginx')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /go ahead/i })).toBeNull();
   });
 });

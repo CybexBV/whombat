@@ -276,8 +276,9 @@ export const MessageRow = memo(function MessageRow({
   const theme = useTheme();
   const { timeZone } = useBurrowBase();
   const { rawLocale } = useI18n();
-  // Only the owner answers an approval, opens a run, a plan, a server or the deploys, tries a run or a turn again or
-  // cancels a watch: a member sees what happened and who it waits for, and no buttons.
+  // Only the owner answers an approval, opens a run, a plan, a server or the deploys, tries a run or a turn again,
+  // gives a thing's plan its Go ahead or cancels a watch: a member sees what happened and who it waits for, and no
+  // buttons.
   const owner = useIsOwner();
   const ownerName = useOwnerName();
   // “More detail” wakes the assistant: a member who may only talk can't ask it.
@@ -643,7 +644,7 @@ export const MessageRow = memo(function MessageRow({
         ) : (
           <LookPlanCard
             view={item.lookPlan.view}
-            research={item.lookPlan.research}
+            research={owner ? item.lookPlan.research : null}
             variant="thread"
             onChange={() => {
               if (item.lookPlan?.thread) openHref(item.lookPlan.thread);

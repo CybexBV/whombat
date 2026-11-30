@@ -291,7 +291,9 @@ function MessageCardBody({
     );
   // A thing's plan (handle-it.md): the card while it waits, is taken or says what was done; a line once not needed.
   if (card.kind === 'look_plan')
-    return <LookPlanCardContainer burrow={burrow} card={card} size={size} anchorId={anchorId} />;
+    return (
+      <LookPlanCardContainer burrow={burrow} card={card} size={size} anchorId={anchorId} member={member} />
+    );
   const full = fullCard(card);
   if (cardDisplay(card) !== 'line') return full;
   // In its thread a report is the whole card: that is where the report is read (RR-07).

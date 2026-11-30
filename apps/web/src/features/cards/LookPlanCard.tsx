@@ -123,14 +123,17 @@ export function LookPlanCardContainer({
   card,
   size,
   anchorId,
+  member = false,
 }: {
   burrow: string;
   card: LookPlanCardData;
   size: 'md' | 'sm';
   anchorId?: string;
+  /** The viewer is a member: the yes for the steps and the thing they are about are the owner's. */
+  member?: boolean;
 }) {
   const navigateHref = useNavigateHref();
-  const thingCard = useThingCard(burrow);
+  const thingCard = useThingCard(member ? null : burrow);
   const view = lookPlanCardView(card.plan);
   if (!view || !card.plan) return null;
   if (view.state === 'gone') {
@@ -151,7 +154,7 @@ export function LookPlanCardContainer({
     <LookPlanBody
       burrow={burrow}
       view={view}
-      research={research}
+      research={member ? null : research}
       variant="thread"
       thing={thingCard(research?.key)}
       onChange={(from) => {
