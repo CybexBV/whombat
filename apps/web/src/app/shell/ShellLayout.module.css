@@ -253,6 +253,59 @@
   border-radius: 4px;
 }
 
+/* “Whombat updated”: a spark in the brand colour, “What’s new ›” and a small close button. */
+.noticeSpark {
+  flex: none;
+  color: var(--brand);
+}
+
+.noticeNext {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--brand);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.noticeNext:hover {
+  text-decoration: underline;
+}
+
+.noticeClose {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-right: -6px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--mut);
+  cursor: pointer;
+}
+
+.noticeClose:hover {
+  background: var(--sel);
+  color: var(--ink);
+}
+
+.noticeClose:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+@media (max-width: 720px), (pointer: coarse) {
+  .noticeClose {
+    width: 44px;
+    height: 44px;
+    margin-right: -14px;
+  }
+}
+
 /* An action in a notice that isn't a link (“Add a passkey”, AP-794): the link's look on a real button. */
 .noticeButton {
   padding: 0;

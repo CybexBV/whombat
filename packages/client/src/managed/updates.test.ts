@@ -6,6 +6,7 @@ import { accountsText } from './status-copy';
 import {
   askFirstView,
   backupBlocksText,
+  followUpdate,
   hasUpdateCheck,
   hasUpdateWindow,
   installsAtText,
@@ -14,7 +15,9 @@ import {
   type UpdateStatus,
   updateCheckNotice,
   updatePollMs,
+  updateProgressView,
   updateReady,
+  updateStep,
   updateText,
   updateView,
   updateWindowView,
@@ -644,5 +647,74 @@ describe('the one-time “Whombat updated” notice', () => {
 
   it('keeps one seen release per Whombat, in letters a secure store takes', () => {
     expect(whatsNewSeenKey('wb-abcd/efgh:1')).toBe('whombat.whatsNew.seen.wb-abcd_efgh_1');
+  });
+});
+
+describe('an update’s progress', () => {
+  const moving = (state: UpdateStatus['state'], more: Partial<UpdateStatus> = {}): UpdateStatus => ({
+    ...base,
+    state,
+    candidate: 'pve-20260929.1',
+    ...more,
+  });
+
+  it('names the step from the journal state', () => {
+    expect(updateStep(moving('Assigned'))).toBe('download');
+    expect(updateStep(moving('Downloading'))).toBe('download');
+    expect(updateStep(moving('Verified'))).toBe('prepare');
+    expect(updateStep(moving('WaitingForSafeBoundary'))).toBe('prepare');
+    expect(updateStep(moving('Activating'))).toBe('install');
+    expect(updateStep(moving('Verifying'))).toBe('check');
+    expect(updateStep(base)).toBeNull();
+    expect(updateStep(moving('Failed'))).toBeNull();
+  });
+
+  it('shows no progress while the update waits for something that can take long', () => {
+    const since = '2026-09-29T11:00:00Z';
+    expect(updateStep(moving('Staged', { waiting: { reason: 'owner', since, blockers: [] } }))).toBeNull();
+    expect(updateStep(moving('Staged', { waiting: { reason: 'window', since, blockers: [] } }))).toBeNull();
+    expect(updateStep(moving('Downloading', { paused: true }))).toBeNull();
+    // Running work finishes by itself: still on its way.
+    expect(
+      updateStep(moving('WaitingForSafeBoundary', { waiting: { reason: 'boundary', since, blockers: [] } })),
+    ).toBe('prepare');
+    // Once installing, a pause doesn't stop it.
+    expect(updateStep(moving('Activating', { paused: true }))).toBe('install');
+  });
+
+  it('follows one update through the restart to done', () => {
+    let f = followUpdate(null, moving('Downloading'), true);
+    expect(f).toEqual({ release: 'pve-20260929.1', step: 'download' });
+    f = followUpdate(f, moving('Activating'), true);
+    expect(f?.step).toBe('install');
+    // The box goes away while it installs: that is the restart, the last status still says Activating.
+    f = followUpdate(f, moving('Activating'), false);
+    expect(f?.step).toBe('restart');
+    f = followUpdate(f, moving('Verifying'), true);
+    expect(f?.step).toBe('check');
+    f = followUpdate(f, { ...base, current: 'pve-20260929.1' }, true);
+    expect(f).toEqual({ release: 'pve-20260929.1', step: 'done' });
+    // Done stays while the screen is open.
+    expect(followUpdate(f, base, true)).toBe(f);
+  });
+
+  it('a blip while downloading says nothing; a failed update ends the progress', () => {
+    const f = followUpdate(null, moving('Downloading'), true);
+    expect(followUpdate(f, moving('Downloading'), false)).toBe(f);
+    expect(followUpdate(f, moving('Failed'), true)).toBeNull();
+    expect(followUpdate(null, base, true)).toBeNull();
+  });
+
+  it('the card says the step, the stepper and how far along it is, in Dutch too', () => {
+    const v = updateProgressView({ release: 'r', step: 'install' });
+    expect(v.steps.map((s) => s.state)).toEqual(['done', 'done', 'at', 'todo']);
+    expect(v.stepLabel).toContain('3');
+    expect(v.done).toBe(false);
+    const restart = updateProgressView({ release: 'r', step: 'restart' }, 'nl');
+    expect(restart.steps[2]?.state).toBe('at');
+    expect(restart.title).not.toBe(updateProgressView({ release: 'r', step: 'restart' }).title);
+    const done = updateProgressView({ release: 'r', step: 'done' });
+    expect(done.steps.every((s) => s.state === 'done')).toBe(true);
+    expect(done.done).toBe(true);
   });
 });

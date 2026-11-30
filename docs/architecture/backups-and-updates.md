@@ -28,6 +28,10 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   manager looks for a newer release once an hour by itself; `appliance.update.check` has it look now (the manager's
   `/v1/update/check`, also `whombat-manager check`), which offers what it finds as its hourly look does. A check within
   30 s of the last answers that one.
+- **Progress in the apps** ([update-progress.md](../app/decisions/update-progress.md)): Updates shows an update on its
+  way as four steps from the manager's journal state (`updateStep`, `followUpdate` in `@whombat/client/managed`),
+  “Whombat is restarting” while the session is down during the install, and “Update installed” once the box runs that
+  release.
 - **Nudged through Link** ([link-update-nudge.md](../decisions/link-update-nudge.md)): a Link box's manager sends its
   channel, its release, the newest release its channel listed and when it last read it with every `support.heartbeat`
   (`appliance/manager/internal/daemon/heartbeat_updates.go`). When control sees a newer release in that channel it

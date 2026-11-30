@@ -11,6 +11,10 @@ them once they have been tried on Beta.
   from the edge to go back.
 - In the phone app, you make channels in Settings → People, where they are all listed with their settings. The
   button beside Chat’s title is gone.
+- After an update, the “Whombat updated” notice is one slim line: tap it to see what’s new, or close it with the
+  small cross.
+- Updates shows an update while it installs, step by step: downloading, getting ready, installing and checking. It
+  says when Whombat restarts and is back, and ends with “Update installed” and a link to what’s new.
 - In the phone app, Chat opens on a list of your rooms when you have channels, each with its signs, instead of a row
   you had to scroll sideways. Press and hold a room to mark it all as read, copy its link or open its settings.
 - Chat stays in the menu when you have channels: your channels sit under it, each with how many threads have
