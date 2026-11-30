@@ -351,6 +351,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Digger parity boundary switch (docs/digger/plan.md): a defaulted boolean burrows.digger_all_turns (default false). Older releases read and write past it and keep their existing pilot or Hermes behavior."
+    },
+    "0057_turn_hidden_channels": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "The channels hidden from a turn at its claim (docs/decisions/members-channels.md): one nullable text[] column dispatches.hidden_channels. The release before it reads and writes past it; a turn it claims keeps no new record (null, or the one from an earlier claim), and a member's turn that would carry on a session with a null record starts fresh. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

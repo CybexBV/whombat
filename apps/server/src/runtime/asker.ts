@@ -3,6 +3,7 @@
  * waits: the owner may take it back, or remove them.
  */
 import { and, eq } from 'drizzle-orm';
+import { turnChannelAccess } from '../channels/access';
 import type { Db, Tx } from '../db/client';
 import { dispatches } from '../db/schema/index';
 import { standingCaps, standingIn, standingWakes } from '../domain/people-on-whombat';
@@ -14,6 +15,12 @@ import type { DispatchRow } from './context';
  * the Whombat, or allowed only to talk now. Nothing is posted about it.
  */
 export const ASKER_GONE = 'asker_gone';
+
+/**
+ * `dispatches.error` of a turn cancelled at its claim because the person who asked no longer sees the channel it would
+ * answer in. Nothing is posted about it.
+ */
+export const CHANNEL_GONE = 'channel_gone';
 
 /**
  * Whether the turn runs capped, or null when it doesn't run at all: someone removed since, or who may now only talk,
@@ -32,6 +39,29 @@ export async function cappedAtClaim(
   const [row] = await tx
     .update(dispatches)
     .set({ state: 'cancelled', finishedAt: now, error: ASKER_GONE })
+    .where(and(eq(dispatches.id, d.id), eq(dispatches.state, 'queued')))
+    .returning();
+  if (row) cancelled(row);
+  return null;
+}
+
+/**
+ * The channels hidden from the turn as it is claimed (none in the owner's turns), or null when it doesn't run at all:
+ * the person who asked no longer sees the channel it would answer in, so it is cancelled quietly before it reads
+ * anything there, and nothing is posted.
+ */
+export async function hiddenAtClaim(
+  tx: Tx,
+  d: Pick<DispatchRow, 'id' | 'burrowId' | 'conversationId' | 'askedById'>,
+  capped: boolean,
+  now: Date,
+  cancelled: (row: DispatchRow) => void,
+): Promise<string[] | null> {
+  const access = await turnChannelAccess(tx, { ...d, capped });
+  if (!access.lostOwn) return access.hidden.sort();
+  const [row] = await tx
+    .update(dispatches)
+    .set({ state: 'cancelled', finishedAt: now, error: CHANNEL_GONE })
     .where(and(eq(dispatches.id, d.id), eq(dispatches.state, 'queued')))
     .returning();
   if (row) cancelled(row);

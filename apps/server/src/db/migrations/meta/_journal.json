@@ -400,6 +400,13 @@
       "when": 1796068047207,
       "tag": "0056_digger_all_turns",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1796077313314,
+      "tag": "0057_turn_hidden_channels",
+      "breakpoints": true
     }
   ]
 }

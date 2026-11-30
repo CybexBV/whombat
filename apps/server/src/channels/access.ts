@@ -198,7 +198,22 @@ export async function channelsHiddenFromTurn(
   db: Db | Tx,
   turn: { burrowId: string; conversationId: string; askedById: string | null; capped: boolean },
 ): Promise<string[]> {
-  if (!turn.askedById && !turn.capped) return [];
+  return (await turnChannelAccess(db, turn)).hidden;
+}
+
+/**
+ * The channels hidden from a turn (`channelsHiddenFromTurn`), and whether the person who asked no longer sees the
+ * channel the turn answers in: taken out of it, it was archived, or they left the Whombat since they asked.
+ */
+export async function turnChannelAccess(
+  db: Db | Tx,
+  turn: { burrowId: string; conversationId: string; askedById: string | null; capped: boolean },
+): Promise<{ hidden: string[]; lostOwn: boolean }> {
+  if (!turn.askedById && !turn.capped) return { hidden: [], lostOwn: false };
   const hidden = await channelsHiddenFrom(db, turn.burrowId, turn.askedById ?? '');
-  return hidden.filter((id) => id !== turn.conversationId);
+  return {
+    hidden: hidden.filter((id) => id !== turn.conversationId),
+    // A capped turn that can't name who asked still answers where it was asked.
+    lostOwn: !!turn.askedById && hidden.includes(turn.conversationId),
+  };
 }

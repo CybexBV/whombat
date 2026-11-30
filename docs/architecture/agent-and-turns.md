@@ -50,8 +50,9 @@ Automations. Code finds it by kind
   `domain/dispatch.ts`; `askedFrom`, `domain/wake.ts`); More detail on its reply stays capped as the turn of whoever
   asked for it. A wake joins a queued turn only of the same asker and cap, and a followed T3 Code thread wakes as the
   turn that last handed it work (`t3_watches.origin_dispatch_id`). When a turn is claimed, who asked is read again: a
-  member removed or now only talking cancels it quietly, one now only asking caps it, and it then resumes no session of
-  theirs from before. A follow-up joins a running turn only while its asker still asks as that turn does, and a retry is
+  member removed or now only talking cancels it quietly, as does one who no longer sees the channel it was asked in, one
+  now only asking caps it, and it then resumes no session of theirs from before. The claim records the channels hidden
+  from the turn (`dispatches.hidden_channels`). A follow-up joins a running turn only while its asker still asks as that turn does, and a retry is
   refused for someone who can't ask any more. [members-channels.md](../decisions/members-channels.md)
 - **An outsiders' turn** — a Feedback assessment, what a tracker customer's report or reply starts, incoming mail —
   is queued for nobody (`runtime/person.ts`). Its room is usually the person's Chat or Feedback room, so it works in
@@ -166,7 +167,8 @@ Automations. Code finds it by kind
   in a channel after the room's last 30 top-level messages; a flat room's last 30 messages), and a failed resume is
   retried on a fresh session. Hermes keeps the tools a session began with, so a turn served a tool its session's last
   turn wasn't (`dispatches.served_tools`, recorded at the claim) starts a fresh session too, and so does a turn asked by
-  a member who doesn't see every channel when someone else's turn ran in the thread's session. In the person's Chat and Feedback a turn never reads the room's other threads: a new
+  a member who doesn't see every channel when someone else's turn ran in the thread's session, or one of theirs from
+  before a channel was taken from them (`mayCarryOn`, which a retry's kept session and a run's session pass too). In the person's Chat and Feedback a turn never reads the room's other threads: a new
   thread starts fresh. Edits, deletes and
   Clear chats forget the sessions that saw them; sessions no turn names are pruned after a week idle.
 - **The answer**: a short answer is the agent's final message, posted by the runner in the thread. Hermes's memory and

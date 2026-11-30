@@ -4,7 +4,8 @@
  * new since its last turn), and how a deleted thread, an edited message and Clear chats forget the sessions and have the
  * runner delete them from the person's Hermes profile (the runner's Hermes-home service in this process, the scripted
  * Hermes answering `hermes sessions delete`); in a channel thread several people ask in, a member who doesn't see every
- * channel carries on only a session of their own turns.
+ * channel carries on only a session of their own turns from while they saw no more than now: a chat turn, a retry and a
+ * run's next turn alike; and a turn they asked in a channel taken from them before it ran doesn't run.
  */
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';
@@ -12,22 +13,23 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { hermesPersonProfile } from '@whombat/agent-runtime';
 import { scriptedHermesLauncher } from '@whombat/agent-runtime/testing/hermes';
-import { type DispatchContext, runnerApi } from '@whombat/core';
+import { type DispatchContext, newId, runnerApi } from '@whombat/core';
 import { HermesHomeService } from '@whombat/runner';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { createChannel } from '../channels/commands';
+import { createChannel, updateChannel } from '../channels/commands';
 import { addTestMember } from '../channels/testing';
 import { clearChat } from '../chats/clear';
 import { deleteMessage, editMessage } from '../commands/message-edits';
 import { sendMessage } from '../commands/messages';
-import { dispatches, hermesSessionDrops } from '../db/schema/index';
+import { dispatches, hermesSessionDrops, messages, runs } from '../db/schema/index';
 import { hermesHomeRestored, hermesHousekeeping, kickHermesHousekeeping } from '../hermes-home/housekeeping';
 import { PRUNE_EVERY_MS } from '../hermes-home/prune';
 import { useHermesHome } from '../hermes-home/service';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { waitFor } from '../test/runner';
+import { CHANNEL_GONE } from './asker';
 
 const t = useTestServer({ seed: true, app: true });
 const RUNNER = { authorization: 'Bearer dev-runner-token' };
@@ -439,5 +441,158 @@ describe('a channel thread several people ask in (members-channels.md)', () => {
     const ownerAgain = await claim();
     expect(ownerAgain.askedBy ?? null).toBeNull();
     await complete(ownerAgain, { outcome: 'done' });
+  });
+
+  /** A channel only Otto is picked for (besides the owner and admins). */
+  async function ottosChannel(name: string): Promise<string> {
+    const made = await t.commit(IDS.mara, createChannel, { name, visibility: 'picked', memberIds: [otto] });
+    if (made.status !== 'ok') throw new Error('no channel');
+    return made.result.conversationId as string;
+  }
+
+  async function takeFromOtto(channelId: string) {
+    const res = await t.commit(IDS.mara, updateChannel, { conversationId: channelId, memberIds: [] });
+    expect(res.status).toBe('ok');
+  }
+
+  it('a member’s own session is carried on while they see what they saw, and not after a channel was taken away', async () => {
+    const plans = await ottosChannel('plans');
+    const root = await say(otto, lobby, '@Dusty what is in plans this week?');
+    const first = await claim();
+    expect(first.askedBy).toMatchObject({ id: otto, channelsHidden: true });
+    await complete(first, { outcome: 'done', providerSessionId: 'hermes:otto-plans' });
+
+    // Nothing changed: he carries on his session.
+    await say(otto, lobby, '@Dusty and next week?', root);
+    const same = await claim();
+    expect(same.dispatch.providerSessionId).toBe('hermes:otto-plans');
+    await complete(same, { outcome: 'done', providerSessionId: 'hermes:otto-plans' });
+
+    // The owner takes the channel from him: the session may remember what was said there. He starts fresh.
+    await takeFromOtto(plans);
+    await say(otto, lobby, '@Dusty anything else?', root);
+    const fresh = await claim();
+    expect(fresh.dispatch.providerSessionId).toBeNull();
+    expect(fresh.session).toMatchObject({ resumed: false });
+    await complete(fresh, { outcome: 'done', providerSessionId: 'hermes:otto-plans-2' });
+
+    // The fresh one began with what he sees now: he carries it on.
+    await say(otto, lobby, '@Dusty thanks.', root);
+    const again = await claim();
+    expect(again.dispatch.providerSessionId).toBe('hermes:otto-plans-2');
+    await complete(again, { outcome: 'done' });
+  });
+
+  it('a retry keeps its session only while the member still sees what its first attempt saw', async () => {
+    const drafts = await ottosChannel('drafts');
+    const requeued = async (id: string) => {
+      const [row] = await t.services.db
+        .update(dispatches)
+        .set({ notBefore: null })
+        .where(and(eq(dispatches.id, id), eq(dispatches.state, 'queued')))
+        .returning();
+      expect(row?.providerSessionId).toBeTruthy();
+    };
+
+    await say(otto, lobby, '@Dusty draft the agenda.');
+    const kept = await claim();
+    await beat(kept, 'hermes:otto-agenda');
+    await complete(kept, { outcome: 'failed', error: 'the provider broke' });
+    await requeued(kept.dispatch.id);
+    const keptAgain = await claim();
+    expect(keptAgain.dispatch).toMatchObject({
+      id: kept.dispatch.id,
+      providerSessionId: 'hermes:otto-agenda',
+    });
+    await complete(keptAgain, { outcome: 'done' });
+
+    await say(otto, lobby, '@Dusty draft the minutes.');
+    const lost = await claim();
+    await beat(lost, 'hermes:otto-minutes');
+    await takeFromOtto(drafts);
+    await complete(lost, { outcome: 'failed', error: 'the provider broke' });
+    await requeued(lost.dispatch.id);
+    const retry = await claim();
+    expect(retry.dispatch.id).toBe(lost.dispatch.id);
+    expect(retry.dispatch.providerSessionId).toBeNull();
+    expect(retry.session).toMatchObject({ resumed: false });
+    await complete(retry, { outcome: 'done' });
+  });
+
+  it('a run’s next turn carries on the run’s session only while the member still sees what it saw', async () => {
+    const ops = await ottosChannel('ops');
+    const root = await say(otto, lobby, '@Dusty tidy up the notes.');
+    const started = await claim();
+    await complete(started, { outcome: 'done', providerSessionId: 'hermes:otto-run' });
+    const [origin] = await t.services.db
+      .select()
+      .from(dispatches)
+      .where(eq(dispatches.id, started.dispatch.id));
+    if (!origin) throw new Error('no turn');
+    const runId = newId('run');
+    await t.services.db.insert(runs).values({
+      id: runId,
+      burrowId: t.burrowId,
+      number: 9101,
+      agentId: IDS.dusty,
+      title: 'tidy the notes',
+      branch: 'feat/tidy-notes',
+      status: 'live',
+      askedById: otto,
+      conversationId: lobby,
+      dispatchId: origin.id,
+      startedAt: t.services.clock(),
+    });
+    const runTurn = async () => {
+      const id = newId('dispatch');
+      await t.services.db.insert(dispatches).values({
+        id,
+        burrowId: t.burrowId,
+        agentId: IDS.dusty,
+        trigger: 'run_control',
+        mode: 'run',
+        conversationId: lobby,
+        threadRootId: root,
+        runId,
+        state: 'queued',
+        onBehalfOfAccountId: origin.onBehalfOfAccountId,
+        askedById: otto,
+        createdAt: t.services.clock(),
+      });
+      const claimed = await t.services.runtime.claimOne('rnr_sessions', ['claude']);
+      expect(claimed?.id).toBe(id);
+      await t.services.db
+        .update(dispatches)
+        .set({ state: 'done', finishedAt: t.services.clock() })
+        .where(eq(dispatches.id, id));
+      return claimed?.providerSessionId ?? null;
+    };
+
+    expect(await runTurn()).toBe('hermes:otto-run');
+    await takeFromOtto(ops);
+    expect(await runTurn()).toBeNull();
+    await t.services.db.update(runs).set({ status: 'done' }).where(eq(runs.id, runId));
+  });
+
+  it('a turn queued in a channel its asker no longer sees is cancelled at its claim, before it reads anything', async () => {
+    const payroll = await ottosChannel('payroll');
+    const root = await say(otto, payroll, '@Dusty sum up payroll.');
+    const [queued] = await t.services.db.select().from(dispatches).where(eq(dispatches.messageId, root));
+    expect(queued).toMatchObject({ state: 'queued', askedById: otto });
+
+    // The owner takes the channel from him while the turn waits.
+    await takeFromOtto(payroll);
+    expect(await t.services.runtime.claimOne('rnr_sessions', ['claude'])).toBeNull();
+    const [cancelled] = await t.services.db
+      .select()
+      .from(dispatches)
+      .where(eq(dispatches.id, queued?.id ?? ''));
+    expect(cancelled).toMatchObject({ state: 'cancelled', error: CHANNEL_GONE, claimedAt: null });
+    // Quietly: nothing was posted about it.
+    const said = await t.services.db
+      .select()
+      .from(messages)
+      .where(and(eq(messages.conversationId, payroll), eq(messages.threadRootId, root)));
+    expect(said).toEqual([]);
   });
 });

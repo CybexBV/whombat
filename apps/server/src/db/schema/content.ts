@@ -178,6 +178,12 @@ export const dispatches = pgTable(
      * the owner's yes. What such a turn queues stays capped.
      */
     capped: boolean('capped').notNull().default(false),
+    /**
+     * The channels hidden from the turn when it was last claimed (empty for the owner's turns): a session carries on
+     * only while every turn it ran had at least the channels hidden that the next one has (runtime/sessions.ts
+     * `mayCarryOn`). Null: claimed by a release that didn't record it, so what it saw is unknown.
+     */
+    hiddenChannels: text('hidden_channels').array(),
     /** The plan step this turn was asked to do (work-supervision WS-04); a run it starts is linked to the step. */
     planId: text('plan_id'),
     planStepId: text('plan_step_id'),

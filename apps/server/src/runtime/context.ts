@@ -4,9 +4,7 @@
  * the workspace for coding work, a few burrow facts and a fresh per-dispatch agent token for `/mcp`.
  */
 import {
-  type AgentEngine,
   BrowserSite,
-  DEFAULT_AGENT_ENGINE,
   type DiggerRouteStage,
   DispatchContext,
   type DispatchContext as DispatchContextType,
@@ -24,7 +22,7 @@ import {
   quietTurn,
 } from '@whombat/core';
 import { DEFAULT_LOCALE, formatLocaleOf, LANGUAGE_DEFAULT_LOCALE, resolveLanguage } from '@whombat/core/i18n';
-import { and, asc, desc, eq, or, sql } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { commandsContextFor, commandsTurn } from '../agent-commands/context';
 import { grantedResultOf } from '../approvals/granted-result';
 import { issueDispatchToken } from '../auth/agent-tokens';
@@ -1064,47 +1062,4 @@ async function burrowFacts(
       `${local.join(', ')} ${local.length === 1 ? 'is a repository' : 'are repositories'} kept on this Whombat, not on GitHub: start a run on a branch to work on it, and your pushes go to this Whombat. Pull requests work as on GitHub (open_pull_request, review_pull_request, merge_pull_request); Whombat merges them in its own copy.`,
     );
   return facts;
-}
-
-/**
- * The provider session to resume a run on (after a pause): the latest session of earlier dispatches that
- * worked on it — run-control dispatches for the run, or the turn that started it (`runs.dispatch_id`). Never one a turn
- * still runs in: the run's turn may be claimed while the turn
- * that started it is at work (health-run-start.md HRS-03), nor one of a turn capped otherwise than this one (`capped`):
- * a session keeps what it began with. Null: none.
- */
-export async function previousSessionForRun(
-  services: Services,
-  runId: string,
-  exceptId: string,
-  capped: boolean,
-  engine: AgentEngine = DEFAULT_AGENT_ENGINE,
-): Promise<{ providerSessionId: string } | null> {
-  const rows = await services.db
-    .select({
-      id: dispatches.id,
-      state: dispatches.state,
-      session: dispatches.providerSessionId,
-      capped: dispatches.capped,
-    })
-    .from(dispatches)
-    .where(
-      or(
-        eq(dispatches.runId, runId),
-        sql`${dispatches.id} = (select ${runs.dispatchId} from ${runs} where ${runs.id} = ${runId})`,
-      ),
-    )
-    .orderBy(desc(dispatches.createdAt));
-  const found = rows.find(
-    (r) =>
-      r.id !== exceptId &&
-      r.session &&
-      (engine === 'digger'
-        ? sessionMatchesEngine(r.session, 'digger')
-        : !isEngineSessionId(r.session) || sessionMatchesEngine(r.session, 'hermes')) &&
-      r.state !== 'claimed' &&
-      r.state !== 'running' &&
-      r.capped === capped,
-  );
-  return found?.session ? { providerSessionId: found.session } : null;
 }
