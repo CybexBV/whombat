@@ -393,6 +393,8 @@ export function followUpdate(
   if (step) {
     const release = update.candidate ?? prev?.release ?? null;
     if (!release) return prev;
+    // Back after the restart, the status from before it (still installing) may come in once more: not a step back.
+    if (prev?.release === release && prev.step === 'restart' && step === 'install') return prev;
     return prev?.release === release && prev.step === step ? prev : { release, step };
   }
   if (!prev) return null;

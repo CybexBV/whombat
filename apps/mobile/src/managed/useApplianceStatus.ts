@@ -5,7 +5,12 @@
  * leaves it there.
  */
 import { queryOptions, useQuery } from '@tanstack/react-query';
-import { UPDATE_EXPECT_POLL_MS, updatePollMs } from '@whombat/client/managed';
+import {
+  onSessionReopen,
+  UPDATE_EXPECT_MS,
+  UPDATE_EXPECT_POLL_MS,
+  updatePollMs,
+} from '@whombat/client/managed';
 import { sessionOps } from '@whombat/client/session';
 import { useCallback, useEffect, useState } from 'react';
 import { type ManagedContextValue, useManagedOrThrow } from './context';
@@ -25,16 +30,26 @@ export function useApplianceStatus({
   expectUntil?: number;
 } = {}) {
   const managed = useManagedOrThrow();
+  // Back after a drop (an update restarts the box): asked again at once and for a while, since a box that just started
+  // says how its update went only once its manager tells it (within seconds).
+  const [reopenedUntil, setReopenedUntil] = useState(0);
+  const asksUntil = Math.max(expectUntil, reopenedUntil);
   const { data, isError, isFetching, refetch } = useQuery({
     ...applianceStatusQuery(managed),
     enabled,
     refetchOnMount: 'always',
     refetchInterval: (query) =>
       follow
-        ? (updatePollMs(query.state.data?.update) ??
-          (Date.now() < expectUntil ? UPDATE_EXPECT_POLL_MS : false))
+        ? (updatePollMs(query.state.data?.update) ?? (Date.now() < asksUntil ? UPDATE_EXPECT_POLL_MS : false))
         : false,
   });
+  useEffect(() => {
+    if (!enabled || !follow) return;
+    return onSessionReopen(managed.session, () => {
+      setReopenedUntil(Date.now() + UPDATE_EXPECT_MS);
+      void refetch();
+    });
+  }, [enabled, follow, managed.session, refetch]);
   const reload = useCallback(() => void refetch(), [refetch]);
   return { status: data ?? null, error: !data && isError && !isFetching, reload };
 }

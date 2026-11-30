@@ -731,6 +731,15 @@ describe('an update’s progress', () => {
     expect(followUpdate(f, moving('ForwardRepairRequired'), true)).toBeNull();
   });
 
+  it('back from the restart, it never steps back to installing, and waits while the box hasn’t said yet', () => {
+    let f = followUpdate(null, moving('Activating'), true);
+    f = followUpdate(f, moving('Activating'), false);
+    // The session opens again before a new status came in: the one from before the restart.
+    expect(followUpdate(f, moving('Activating'), true)).toBe(f);
+    // A box just started has no update facts yet: still restarting.
+    expect(followUpdate(f, null, true)).toBe(f);
+  });
+
   it('the card says the step, the stepper and how far along it is, in Dutch too', () => {
     const v = updateProgressView({ release: 'r', step: 'install' });
     expect(v.steps.map((s) => s.state)).toEqual(['done', 'done', 'at', 'todo']);
