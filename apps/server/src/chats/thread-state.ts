@@ -35,6 +35,28 @@ const among = (root: SQL, rootIds: Roots): SQL =>
       )})`
     : sql`true`;
 
+/** The states of a turn that count as the assistant working in its thread. */
+const WORKING_STATES = ['queued', 'claimed', 'running'] as const;
+
+/**
+ * The conversations among `conversationIds` where a turn is queued, claimed or running in one of their threads, as a
+ * thread's `working` counts it: a channel's sign that the assistant works there.
+ */
+export async function workingRooms(db: Db, conversationIds: readonly string[]): Promise<Set<string>> {
+  if (!conversationIds.length) return new Set();
+  const rows = await db
+    .selectDistinct({ conversationId: dispatches.conversationId })
+    .from(dispatches)
+    .where(
+      and(
+        inArray(dispatches.conversationId, [...new Set(conversationIds)]),
+        inArray(dispatches.state, [...WORKING_STATES]),
+        isNotNull(dispatches.threadRootId),
+      ),
+    );
+  return new Set(rows.map((r) => r.conversationId));
+}
+
 /**
  * The threads a turn of the agent is queued, claimed or running in; with `handedOver`, also those it handed work to T3
  * Code from that still goes on there (t3code.md T3-27) and those with a council or a delegation at work: settling
@@ -65,7 +87,7 @@ export async function workingThreads(
       and(
         eq(dispatches.agentId, room.agentId),
         eq(dispatches.conversationId, room.conversationId),
-        inArray(dispatches.state, ['queued', 'claimed', 'running']),
+        inArray(dispatches.state, [...WORKING_STATES]),
         rootIds ? inArray(dispatches.threadRootId, [...rootIds]) : isNotNull(dispatches.threadRootId),
       ),
     );

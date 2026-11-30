@@ -11,7 +11,12 @@
  *   others, and enrolls the joining device (`via: 'invite'`); the owner's app hears `principal.created`.
  * - Removing a member revokes every device of theirs and removes their passkeys in the same commit (their sessions
  *   close as for any revocation) and marks them removed; their messages keep their name. Last-device protection is for the owner and doesn't apply.
- *   A removed member's keys stay refused. Only the owner invites, so a member has no invitations of their own.
+ *   A removed member's keys stay refused. Only the owner and admins invite.
+ * - Admins (`principals.member_role`): the owner makes one (`setRole`). An admin lists the people, invites members at
+ *   `talk` or `ask` (never `work`, never an admin), withdraws the invitations they made and sets which channels a member
+ *   sees (`setChannels`); only the owner changes what someone may do with the assistant, makes admins and removes people.
+ * - An invitation carries a role and the `picked` channels the person will see; joining adds them to those that still
+ *   exist.
  * - Inviting and joining wait while the release the box would go back to after a failed update doesn't know members
  *   (`NewerAutomationsGate.membersReady`): that release takes every enrolled device for the owner's, so a member must
  *   never exist on a database it may run on again. The schema's floors stay where they are, so going back still works.
@@ -19,16 +24,21 @@
 import { randomBytes } from 'node:crypto';
 import { conversationLabel, initialsOf, newId, toneFor, topics } from '@whombat/core';
 import {
+  ADMIN_INVITE_ACCESS,
+  CHANNEL_PICKS_MAX,
   INVITE_TTL_DAYS,
   MEMBERS_MAX,
   type Member,
   type MemberAccess,
   type MemberInvite,
+  type MemberRole,
   memberAccountEmail,
 } from '@whombat/core/domain';
 import { and, asc, count, eq, gt, inArray, isNotNull, isNull, max, ne, sql } from 'drizzle-orm';
 import { approvalChanged } from '../agent-commands/waiters';
 import { publishApproval, syncPlanSteps } from '../approvals/engine';
+import { channelAudience } from '../channels/access';
+import { CHANNEL_UPDATED_EVENT, publishChannelsChanged } from '../channels/commands';
 import { applyContext, loadBurrowRow } from '../commit/pipeline';
 import type { ApplyContext } from '../commit/types';
 import type { Tx } from '../db/client';
@@ -37,6 +47,8 @@ import {
   applianceEndpoints,
   approvals,
   burrows,
+  channelMembers,
+  conversations,
   devices,
   dispatches,
   type EndpointPlatform,
@@ -90,13 +102,43 @@ const ownerOnly = () =>
   });
 
 function toInvite(row: InviteRow): MemberInvite {
+  const role = row.role === 'admin' ? 'admin' : 'member';
   return {
     id: row.id,
     name: row.name,
     access: row.access,
     createdAt: row.createdAt.toISOString(),
     expiresAt: row.expiresAt.toISOString(),
+    role,
+    channelIds: role === 'admin' ? [] : (row.channelIds ?? []).slice(0, CHANNEL_PICKS_MAX),
   };
+}
+
+/**
+ * The channels named for an invitation or a member, all of this Whombat's (else `not_found`, as for one that doesn't
+ * exist), with their visibility and archive: only `picked` ones need a row, the others are open to everyone anyway.
+ */
+async function namedChannels(tx: Tx | Services['db'], burrowId: string, ids: readonly string[]) {
+  const wanted = [...new Set(ids)];
+  if (!wanted.length) return [];
+  const rows = await tx
+    .select({
+      id: conversations.id,
+      burrowId: conversations.burrowId,
+      kind: conversations.kind,
+      chatArchivedAt: conversations.chatArchivedAt,
+      channelVisibility: conversations.channelVisibility,
+    })
+    .from(conversations)
+    .where(inArray(conversations.id, wanted));
+  const found = new Map(
+    rows.filter((r) => r.burrowId === burrowId && r.kind === 'channel').map((r) => [r.id, r]),
+  );
+  if (wanted.some((id) => !found.has(id))) throw notFound('Channel');
+  return wanted.flatMap((id) => {
+    const row = found.get(id);
+    return row ? [row] : [];
+  });
 }
 
 /**
@@ -161,6 +203,27 @@ async function requireOwner(services: Services, viewer: SessionPrincipal) {
   return { account, endpoint, person };
 }
 
+/**
+ * The owner's or an admin's device and person (`admin` true for an admin): refused for a plain member, the assistant or
+ * anyone who isn't on the Whombat.
+ */
+async function requireManager(services: Services, viewer: SessionPrincipal) {
+  if (!isMemberSession(viewer)) return { ...(await requireOwner(services, viewer)), admin: false };
+  if (!viewer.member.admin) throw ownerOnly();
+  const { account, endpoint } = requireEnrolled(viewer);
+  const person = await loadPrincipalRow(services.db, viewer.member.principalId);
+  // Read again, not taken from the session: the owner may have just made them a member again or removed them.
+  if (
+    !person ||
+    person.accountId !== account.id ||
+    !person.memberAccess ||
+    person.memberRemovedAt ||
+    person.memberRole !== 'admin'
+  )
+    throw ownerOnly();
+  return { account, endpoint, person, admin: true };
+}
+
 export class MembersService {
   /** Failed invitation tries per device key (memory only: one server per box). */
   private readonly failures = new Map<string, number[]>();
@@ -177,7 +240,7 @@ export class MembersService {
   /* Settings → People --------------------------------------------------------------------------- */
 
   async list(viewer: SessionPrincipal) {
-    const { person } = await requireOwner(this.services, viewer);
+    const { person } = await requireManager(this.services, viewer);
     const now = this.now();
     const db = this.services.db;
     const rows = await db
@@ -211,9 +274,13 @@ export class MembersService {
           .groupBy(applianceEndpoints.accountId)
       : [];
     const byAccount = new Map(seen.map((s) => [s.accountId, s]));
+    const picks = await memberChannelIds(
+      db,
+      rows.map((r) => r.id),
+    );
     const members: Member[] = rows.slice(0, MEMBERS_MAX).map((r) => {
       const s = r.accountId ? byAccount.get(r.accountId) : undefined;
-      return toMember(r, Number(s?.n ?? 0), s?.last ?? null);
+      return toMember(r, Number(s?.n ?? 0), s?.last ?? null, picks.get(r.id) ?? []);
     });
     const invites = await db
       .select()
@@ -231,10 +298,23 @@ export class MembersService {
     return { members, invites: invites.map(toInvite), max: MEMBERS_MAX };
   }
 
-  /** `members.invite {name, access}`: a new invitation and its link; refused at `MEMBERS_MAX` or without a way in. */
-  async invite(viewer: SessionPrincipal, input: { name: string; access: MemberAccess }) {
-    const { account, endpoint, person } = await requireOwner(this.services, viewer);
+  /**
+   * `members.invite {name, access, role?, channelIds?}`: a new invitation and its link; refused at `MEMBERS_MAX` or
+   * without a way in. An admin invites only members, at `talk` or `ask` (`owner_only` otherwise). The channels must be
+   * this Whombat's; an admin's invitation carries none (an admin sees every channel).
+   */
+  async invite(
+    viewer: SessionPrincipal,
+    input: { name: string; access: MemberAccess; role?: MemberRole; channelIds?: string[] },
+  ) {
+    const { account, endpoint, person, admin } = await requireManager(this.services, viewer);
+    const role: MemberRole = input.role ?? 'member';
+    if (admin && (role !== 'member' || !ADMIN_INVITE_ACCESS.includes(input.access))) throw ownerOnly();
     if (!(await this.services.newerAutomations.membersReady())) throw membersLater();
+    const channelIds =
+      role === 'admin'
+        ? []
+        : (await namedChannels(this.services.db, person.burrowId, input.channelIds ?? [])).map((c) => c.id);
     const now = this.now();
     const secret = randomBytes(24).toString('base64url');
     const link = this.trust.localLink('invite', secret);
@@ -264,6 +344,8 @@ export class MembersService {
           createdById: person.id,
           createdAt: now,
           expiresAt,
+          role: role === 'admin' ? 'admin' : null,
+          channelIds: channelIds.length ? channelIds : null,
         })
         .returning();
       if (!inserted) throw new Error('invitation not stored');
@@ -271,7 +353,13 @@ export class MembersService {
         type: 'invite.created',
         actorAccountId: account.id,
         endpointId: endpoint.id,
-        payload: { inviteId: inserted.id, access: input.access, expiresAt: expiresAt.toISOString() },
+        payload: {
+          inviteId: inserted.id,
+          access: input.access,
+          role,
+          channelIds,
+          expiresAt: expiresAt.toISOString(),
+        },
         at: now,
       });
       return inserted;
@@ -306,8 +394,9 @@ export class MembersService {
     return Number(m?.n ?? 0) + Number(i?.n ?? 0);
   }
 
+  /** `members.withdrawInvite`: the owner withdraws any open invitation, an admin only one they made. */
   async withdrawInvite(viewer: SessionPrincipal, input: { inviteId: string }) {
-    const { account, endpoint, person } = await requireOwner(this.services, viewer);
+    const { account, endpoint, person, admin } = await requireManager(this.services, viewer);
     const now = this.now();
     await this.services.pipeline.transactAccount(async (tx) => {
       const [row] = await tx
@@ -316,6 +405,7 @@ export class MembersService {
         .where(eq(memberInvites.id, input.inviteId))
         .for('update');
       if (!row || row.burrowId !== person.burrowId) throw notFound('Invitation');
+      if (admin && row.createdById !== person.id) throw ownerOnly();
       if (row.withdrawnAt) return;
       if (row.usedAt) throw trustError('conflict', 'That invitation was used already.', 'invite_used');
       await tx.update(memberInvites).set({ withdrawnAt: now }).where(eq(memberInvites.id, row.id));
@@ -366,10 +456,142 @@ export class MembersService {
       if (next) session.publish(topics.me(next.id), { type: 'person.updated', person: toPerson(next) });
       return next ?? row;
     });
-    const s = updated.result.accountId
-      ? await liveDevices(this.services.db, updated.result.accountId)
-      : { n: 0, last: null };
-    return { member: toMember(updated.result, s.n, s.last) };
+    return { member: await this.memberOf(updated.result) };
+  }
+
+  /** A member as Settings → People shows them, read now. */
+  private async memberOf(row: PrincipalRow): Promise<Member> {
+    const s = row.accountId ? await liveDevices(this.services.db, row.accountId) : { n: 0, last: null };
+    const picks = await memberChannelIds(this.services.db, [row.id]);
+    return toMember(row, s.n, s.last, picks.get(row.id) ?? []);
+  }
+
+  /**
+   * `members.setRole` (the owner only): makes a member an admin, or an admin a member again; it holds from their next
+   * request. An admin sees every channel, so their picked channels are cleared: made a member again, they see the
+   * channels open to everyone until someone picks them for more.
+   */
+  async setRole(viewer: SessionPrincipal, input: { principalId: string; role: MemberRole }) {
+    const { account, endpoint, person } = await requireOwner(this.services, viewer);
+    const now = this.now();
+    const updated = await this.services.pipeline.transact(person.burrowId, async (session) => {
+      const row = await this.memberRow(session.tx, person.burrowId, input.principalId);
+      const role = input.role === 'admin' ? 'admin' : null;
+      if ((row.memberRole ?? null) === role) return row;
+      const [next] = await session.tx
+        .update(principals)
+        .set({ memberRole: role })
+        .where(eq(principals.id, row.id))
+        .returning();
+      if (role === 'admin')
+        await session.tx.delete(channelMembers).where(eq(channelMembers.principalId, row.id));
+      // A role is part of what someone may do on the Whombat: logged as an access change, with the role.
+      await appendApplianceEvent(session.tx, this.services.custody, {
+        type: 'member.access_set',
+        actorAccountId: account.id,
+        endpointId: endpoint.id,
+        payload: { principalId: row.id, access: row.memberAccess, role: input.role },
+        at: now,
+      });
+      // Their own devices read who they are again; everyone reads the people (an admin is marked) and the channels list
+      // again, theirs with more or fewer channels in it.
+      if (next) session.publish(topics.me(next.id), { type: 'person.updated', person: toPerson(next) });
+      await publishPeopleChanged(session, person.burrowId);
+      return next ?? row;
+    });
+    return { member: await this.memberOf(updated.result) };
+  }
+
+  /**
+   * `members.setChannels` (the owner or an admin): the `picked` channels a live member who isn't an admin sees, the
+   * whole list. Channels open to everyone need no row and are left alone, as are archived ones (they come back with
+   * their people); a channel taken off the list disappears for them at once.
+   */
+  async setChannels(viewer: SessionPrincipal, input: { principalId: string; channelIds: string[] }) {
+    const { person } = await requireManager(this.services, viewer);
+    const now = this.now();
+    const updated = await this.services.pipeline.transact(person.burrowId, async (session) => {
+      const tx = session.tx;
+      const row = await this.memberRow(tx, person.burrowId, input.principalId);
+      if (row.memberRole === 'admin')
+        throw new ApiError('bad_request', 'An admin sees every channel already.', {
+          details: { code: 'admin' },
+        });
+      const named = await namedChannels(tx, person.burrowId, input.channelIds);
+      const wanted = new Set(
+        named.filter((c) => c.channelVisibility === 'picked' && !c.chatArchivedAt).map((c) => c.id),
+      );
+      const current = await tx
+        .select({ id: conversations.id })
+        .from(channelMembers)
+        .innerJoin(conversations, eq(conversations.id, channelMembers.conversationId))
+        .where(
+          and(
+            eq(channelMembers.principalId, row.id),
+            eq(conversations.channelVisibility, 'picked'),
+            isNull(conversations.chatArchivedAt),
+          ),
+        );
+      const had = new Set(current.map((c) => c.id));
+      const gone = [...had].filter((id) => !wanted.has(id));
+      const added = [...wanted].filter((id) => !had.has(id));
+      if (gone.length)
+        await tx
+          .delete(channelMembers)
+          .where(and(eq(channelMembers.principalId, row.id), inArray(channelMembers.conversationId, gone)));
+      if (added.length)
+        await tx.insert(channelMembers).values(
+          added.map((conversationId) => ({
+            conversationId,
+            principalId: row.id,
+            burrowId: person.burrowId,
+            addedAt: now,
+            addedById: person.id,
+          })),
+        );
+      if (gone.length || added.length) {
+        const burrow = await loadBurrowRow(tx, person.burrowId);
+        if (!burrow) throw notFound('Whombat');
+        const ctx = applyContext(session, {
+          burrow,
+          actor: toActor(person),
+          now,
+          at: iso(now),
+          decision: null,
+          requirement: null,
+          approvalId: null,
+          onBehalfOf: {},
+        });
+        // Each channel's people changed, as when its own settings pick them: the same signed event (ids only), and
+        // the member and everyone who sees it read the list again.
+        const changed = await tx
+          .select()
+          .from(conversations)
+          .where(inArray(conversations.id, [...gone, ...added]));
+        for (const c of changed) {
+          const event = await ctx.emit({
+            type: CHANNEL_UPDATED_EVENT,
+            kind: 'Messages',
+            text: null,
+            where: null,
+            payload: {
+              conversationId: c.id,
+              changed: ['memberIds'],
+              principalId: row.id,
+              added: wanted.has(c.id),
+            },
+          });
+          publishChannelsChanged(
+            session,
+            [row.id, ...(await channelAudience(tx, c)).map((p) => p.id)],
+            c.id,
+            event.id,
+          );
+        }
+      }
+      return row;
+    });
+    return { member: await this.memberOf(updated.result) };
   }
 
   /**
@@ -556,10 +778,39 @@ export class MembersService {
       });
       const [person] = await tx
         .update(principals)
-        .set({ memberAccess: row.access, invitedById: row.createdById })
+        .set({
+          memberAccess: row.access,
+          invitedById: row.createdById,
+          memberRole: row.role === 'admin' ? 'admin' : null,
+        })
         .where(eq(principals.id, principalId))
         .returning();
       if (!person) throw new Error('member not stored');
+      // The channels the invitation picked that are still picked channels here: the others are gone or open to
+      // everyone. An admin sees every channel and needs none.
+      if (row.role !== 'admin' && row.channelIds?.length) {
+        const still = await tx
+          .select({ id: conversations.id })
+          .from(conversations)
+          .where(
+            and(
+              inArray(conversations.id, row.channelIds),
+              eq(conversations.burrowId, row.burrowId),
+              eq(conversations.kind, 'channel'),
+              eq(conversations.channelVisibility, 'picked'),
+            ),
+          );
+        if (still.length)
+          await tx.insert(channelMembers).values(
+            still.map((c) => ({
+              conversationId: c.id,
+              principalId,
+              burrowId: row.burrowId,
+              addedAt: now,
+              addedById: row.createdById,
+            })),
+          );
+      }
       // Refuses a key that is enrolled already or was revoked: nothing of this commit stays.
       const id = await this.trust.insertEndpoint(tx, {
         identity,
@@ -577,7 +828,7 @@ export class MembersService {
         type: 'member.joined',
         actorAccountId: accountId,
         endpointId: id,
-        payload: { principalId, accountId, inviteId: row.id, access: row.access },
+        payload: { principalId, accountId, inviteId: row.id, access: row.access, role: row.role ?? 'member' },
         at: now,
       });
       // The owner's app learns the new person as it learns any; the members' through their channels.
@@ -618,7 +869,39 @@ async function liveDevices(db: Services['db'], accountId: string): Promise<{ n: 
   return { n: Number(row?.n ?? 0), last: row?.last ?? null };
 }
 
-function toMember(r: PrincipalRow, devicesCount: number, lastSeen: Date | null): Member {
+/**
+ * The `picked` channels each member sees that aren't archived, for Settings → People (the channels open to everyone
+ * aren't listed).
+ */
+async function memberChannelIds(
+  db: Services['db'],
+  principalIds: readonly string[],
+): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (!principalIds.length) return out;
+  const rows = await db
+    .select({ principalId: channelMembers.principalId, conversationId: channelMembers.conversationId })
+    .from(channelMembers)
+    .innerJoin(conversations, eq(conversations.id, channelMembers.conversationId))
+    .where(
+      and(
+        inArray(channelMembers.principalId, [...principalIds]),
+        eq(conversations.channelVisibility, 'picked'),
+        isNull(conversations.chatArchivedAt),
+      ),
+    )
+    .orderBy(asc(conversations.title), asc(conversations.id));
+  for (const r of rows) out.set(r.principalId, [...(out.get(r.principalId) ?? []), r.conversationId]);
+  return out;
+}
+
+function toMember(
+  r: PrincipalRow,
+  devicesCount: number,
+  lastSeen: Date | null,
+  channelIds: readonly string[],
+): Member {
+  const admin = r.memberRole === 'admin';
   return {
     principalId: r.id,
     name: r.name.slice(0, 80),
@@ -629,6 +912,8 @@ function toMember(r: PrincipalRow, devicesCount: number, lastSeen: Date | null):
     joinedAt: r.createdAt.toISOString(),
     devices: devicesCount,
     lastSeenAt: lastSeen ? lastSeen.toISOString() : null,
+    role: admin ? 'admin' : 'member',
+    channelIds: admin ? [] : channelIds.slice(0, CHANNEL_PICKS_MAX),
   };
 }
 

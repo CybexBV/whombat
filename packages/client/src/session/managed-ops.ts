@@ -210,6 +210,10 @@ import {
   MembersRemoveOutput,
   MembersSetAccessInput,
   MembersSetAccessOutput,
+  MembersSetChannelsInput,
+  MembersSetChannelsOutput,
+  MembersSetRoleInput,
+  MembersSetRoleOutput,
   MembersWithdrawInviteOutput,
   OkOutput,
   PasskeyRegisterBeginOutput,
@@ -1037,6 +1041,14 @@ export const sessionOps = {
     run(s, 'members.setAccess', MembersSetAccessInput.parse(input), MembersSetAccessOutput, o),
   membersRemove: (s: ApplianceSession, principalId: string, o?: CallOptions) =>
     run(s, 'members.remove', { principalId }, MembersRemoveOutput, o),
+  /* Admins and who sees which channel (minor 26): only for a box at `CHANNEL_ACCESS_MINOR` or later. */
+  membersSetRole: (s: ApplianceSession, input: z.input<typeof MembersSetRoleInput>, o?: CallOptions) =>
+    run(s, 'members.setRole', MembersSetRoleInput.parse(input), MembersSetRoleOutput, o),
+  membersSetChannels: (
+    s: ApplianceSession,
+    input: z.input<typeof MembersSetChannelsInput>,
+    o?: CallOptions,
+  ) => run(s, 'members.setChannels', MembersSetChannelsInput.parse(input), MembersSetChannelsOutput, o),
   /* Diagnostic bundles (CT-52). Downloads are export streams (`downloadDiagnostics`). */
   diagnosticsCreate: (s: ApplianceSession, input: z.input<typeof DiagnosticsCreateInput>, o?: CallOptions) =>
     run(s, 'diagnostics.create', DiagnosticsCreateInput.parse(input), DiagnosticsCreateOutput, o),

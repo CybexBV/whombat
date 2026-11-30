@@ -47,6 +47,7 @@ import {
 import {
   APP_UPDATES_MINOR,
   AUTOMATIONS_WITHOUT_AI_MINOR,
+  CHANNEL_ACCESS_MINOR,
   EXPOSURE_MINOR,
   LOCALE_MINOR,
   MEMBERS_MINOR,
@@ -91,7 +92,8 @@ describe('the edition (CT-1300, CT-1301)', () => {
   });
 
   it('counts the additions in the session minor: 1 is the local claim’s proof round, 2 the hello’s claim link, 3 mail automations, 4 Find My, 5 its timeline, 6 own names, 7 account pages, 8 the 1Password sync', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: PERSONAL_PASSKEY_MINOR });
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: CHANNEL_ACCESS_MINOR });
+    expect(CHANNEL_ACCESS_MINOR).toBe(26);
     expect(PERSONAL_PASSKEY_MINOR).toBe(25);
     expect(MEMBERS_MINOR).toBe(24);
     expect(UPDATE_WINDOW_MINOR).toBe(23);

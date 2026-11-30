@@ -88,7 +88,10 @@ export class CategoryOut {
       const parsed = parseBackupRecord(this.id, value);
       if (!parsed.ok) throw new Error(`backup ${this.id}.${value.type}: ${parsed.problem}`);
     }
-    if (value.type === 'conversation' && value.kind === 'channel') this.out.channels = true;
+    if (value.type === 'conversation' && value.kind === 'channel') {
+      this.out.channels = true;
+      if (value.visibility === 'picked') this.out.channelAccess = true;
+    }
     const line = encodeBackupLine(value);
     await this.spool.write(line);
     this.bytes += line.length;
@@ -136,6 +139,8 @@ export class CollectOut {
   hostsBackup: { spool: Spool; size: number; sha256: string } | null = null;
   /** Whether a channel went into a category's records. */
   channels = false;
+  /** Whether a channel open only to the members picked went into a category's records. */
+  channelAccess = false;
 
   constructor(
     readonly services: Services,
@@ -143,15 +148,17 @@ export class CollectOut {
   ) {}
 
   /**
-   * The schema version the file is written as: the newest only when it holds a channel or a member, so a file without
-   * them stays readable by the release before them. A channel counts in the directory too: a backup of files alone
-   * names the channel its files are in there, with no channel record of its own.
+   * The schema version the file is written as: the newest only when it holds a picked channel or an admin, the one
+   * before when it holds a channel or a member, so a file without them stays readable by the releases before them. A
+   * channel counts in the directory too: a backup of files alone names the channel its files are in there, with no
+   * channel record of its own.
    */
   schemaVersion(): number {
     const entries = [...this.directory.values()];
     const members = entries.some((e) => e.type === 'person' && e.member !== null);
+    const admins = entries.some((e) => e.type === 'person' && e.member?.role === 'admin');
     const channels = this.channels || entries.some((e) => e.type === 'conversation' && e.kind === 'channel');
-    return backupSchemaVersionFor({ channels, members });
+    return backupSchemaVersionFor({ channels, members, access: this.channelAccess || admins });
   }
 }
 
@@ -364,7 +371,11 @@ export function principalEntry(r: PrincipalRow): BackupDirectoryEntry {
       handle: r.handle,
       // A member keeps what they could do; their devices never travel, so a restore brings them back removed.
       member: r.memberAccess
-        ? { access: r.memberAccess, removedAt: r.memberRemovedAt ? r.memberRemovedAt.toISOString() : null }
+        ? {
+            access: r.memberAccess,
+            removedAt: r.memberRemovedAt ? r.memberRemovedAt.toISOString() : null,
+            role: r.memberRole === 'admin' ? ('admin' as const) : ('member' as const),
+          }
         : null,
     };
   if (r.system)

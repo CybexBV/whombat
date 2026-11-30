@@ -45,7 +45,11 @@ export async function memberships(
       principalId: principal.id,
       ...(withRole
         ? principal.memberAccess
-          ? { role: 'member' as const, access: principal.memberAccess }
+          ? {
+              role: 'member' as const,
+              access: principal.memberAccess,
+              ...(principal.memberRole === 'admin' ? { admin: true } : {}),
+            }
           : { role: 'owner' as const }
         : {}),
     }));

@@ -1,11 +1,12 @@
 /**
  * Conversations (a person's rooms with the agent, pull requests' branch rooms and the channels everyone on the Whombat
  * shares; one-agent.md OA-04, members-channels.md), read state, messages, reactions and the link-preview cache
- * (attachments: ./attachments). Nobody is a member of a conversation: a room is its person's, a channel everyone's.
+ * (attachments: ./attachments). A room is its person's; a channel is everyone's or, when `picked`, its members' (`channel_members`).
  */
 import type {
   AgentEngine,
   AssistantListens,
+  ChannelVisibility,
   ChatRuntime,
   ConversationAction,
   ConversationKind,
@@ -34,6 +35,7 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
 import { ts } from './common';
+import { principals } from './principals';
 import { burrows } from './tenancy';
 
 export const conversations = pgTable(
@@ -85,6 +87,11 @@ export const conversations = pgTable(
      * its archive in `chat_archived_at`.
      */
     assistantListens: text('assistant_listens').$type<AssistantListens>(),
+    /**
+     * Who sees a channel: null is everyone on the Whombat, `picked` only the members in `channel_members` (the owner
+     * and admins see every channel either way). A release that doesn't know the column shows the channel to everyone.
+     */
+    channelVisibility: text('channel_visibility').$type<Exclude<ChannelVisibility, 'everyone'>>(),
   },
   (t) => [
     uniqueIndex('conversations_slug_idx').on(t.burrowId, t.kind, t.slug).where(sql`${t.taskKey} IS NULL`),
@@ -262,6 +269,31 @@ export const threadReads = pgTable(
     updatedAt: ts('updated_at').notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.rootId, t.principalId] })],
+);
+
+/**
+ * The members picked for a `picked` channel (Whombat members-channels.md): one row per member who sees it. Rows of a
+ * channel open to everyone are cleared when it opens, so the list is never a stale one that comes back. Removing the
+ * channel or the person removes the row; written only through the commit pipeline.
+ */
+export const channelMembers = pgTable(
+  'channel_members',
+  {
+    conversationId: text('conversation_id')
+      .notNull()
+      .references(() => conversations.id, { onDelete: 'cascade' }),
+    principalId: text('principal_id')
+      .notNull()
+      .references(() => principals.id, { onDelete: 'cascade' }),
+    burrowId: text('burrow_id').notNull(),
+    addedAt: ts('added_at').notNull(),
+    /** The owner or admin who picked them (or the inviter, when they joined by an invitation that named it). */
+    addedById: text('added_by_id'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.conversationId, t.principalId] }),
+    index('channel_members_principal_idx').on(t.principalId),
+  ],
 );
 
 /**

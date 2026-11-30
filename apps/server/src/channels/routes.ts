@@ -1,8 +1,9 @@
 /**
  * The channels' endpoints (`api.channels.*`, session minor 24; docs/decisions/members-channels.md): the
  * same thread machinery as Chat's rooms (`chats/read.ts`, `chats/unread.ts`, `chats/settle.ts`), over a channel row.
- * Everyone on the Whombat lists and reads them and keeps their own read markers; settling is for everyone; making and
- * changing one is the owner's (`owner_only` for a member). Writes are commands in the commit pipeline.
+ * Everyone on the Whombat lists and reads the channels they see (`./access.ts`; one they don't see is `not_found`) and
+ * keeps their own read markers; settling is for everyone who sees it; making and changing one is the owner's and the
+ * admins' (`owner_only` for a member). Writes are commands in the commit pipeline.
  */
 import { type AnyEndpoint, api } from '@whombat/core';
 import { markThreadUnread } from '../chats/mark-unread';
@@ -15,6 +16,7 @@ import { notFound } from '../lib/errors';
 import { loadMessageRow } from '../read/messages';
 import { commitAs } from '../routes/burrows';
 import { type Handler, type RouteDef, route } from '../routes/define';
+import { type ChannelViewer, seesEveryChannel } from './access';
 import { createChannel, ownerOnly, updateChannel } from './commands';
 import {
   channelFor,
@@ -42,28 +44,23 @@ export const channelRoutes = [
   route(api.channels.list, async ({ services, access, query, protocolMinor }) => {
     // An app from before channels is never sent one.
     if (!knowsChannels(protocolMinor)) return { channels: [] };
-    await channelReader(services.db, access.burrow.id, access.principal.id);
+    const { viewer } = await channelReader(services.db, access.burrow.id, access.principal.id);
     return {
-      channels: await listChannels(
-        services.db,
-        access.burrow.id,
-        access.principal.id,
-        query.archived ?? false,
-      ),
+      channels: await listChannels(services.db, access.burrow.id, viewer, query.archived ?? false),
     };
   }),
 
   channelRoute(api.channels.create, async (ctx) => {
-    const standing = await channelReader(ctx.services.db, ctx.access.burrow.id, ctx.access.principal.id);
-    if (standing.role !== 'owner') throw ownerOnly();
+    const { viewer } = await channelReader(ctx.services.db, ctx.access.burrow.id, ctx.access.principal.id);
+    if (!seesEveryChannel(viewer)) throw ownerOnly();
     const done = await commitAs(ctx, createChannel, ctx.body);
     const row = await channelRow(ctx.services.db, ctx.access.burrow.id, done.conversationId);
     return { channel: await channelFor(ctx.services.db, ctx.access.principal.id, row) };
   }),
 
   channelRoute(api.channels.update, async (ctx) => {
-    const standing = await channelReader(ctx.services.db, ctx.access.burrow.id, ctx.access.principal.id);
-    if (standing.role !== 'owner') throw ownerOnly();
+    const { viewer } = await channelReader(ctx.services.db, ctx.access.burrow.id, ctx.access.principal.id);
+    if (!seesEveryChannel(viewer)) throw ownerOnly();
     await commitAs(ctx, updateChannel, { conversationId: ctx.params.conversationId, ...ctx.body });
     const row = await channelRow(ctx.services.db, ctx.access.burrow.id, ctx.params.conversationId);
     return { channel: await channelFor(ctx.services.db, ctx.access.principal.id, row) };
@@ -76,7 +73,7 @@ export const channelRoutes = [
 
   channelRoute(api.channels.threads, async ({ services, access, params, query }) => {
     const viewer = await channelReader(services.db, access.burrow.id, access.principal.id);
-    const row = await channelRow(services.db, access.burrow.id, params.conversationId);
+    const row = await channelRow(services.db, access.burrow.id, params.conversationId, viewer.viewer);
     const page = await listThreadsIn(services.db, await channelPlace(services.db, row), {
       ...(query.state ? { state: query.state } : {}),
       ...(query.subjectKind
@@ -90,29 +87,24 @@ export const channelRoutes = [
   }),
 
   channelRoute(api.channels.unread, async ({ services, access, params }) => {
-    await channelReader(services.db, access.burrow.id, access.principal.id);
-    const row = await channelRow(services.db, access.burrow.id, params.conversationId);
+    const { viewer } = await channelReader(services.db, access.burrow.id, access.principal.id);
+    const row = await channelRow(services.db, access.burrow.id, params.conversationId, viewer);
     return { conversationId: row.id, threads: await unreadThreads(services.db, access.principal.id, row.id) };
   }),
 
   channelRoute(api.channels.readThread, async (ctx) => {
-    await channelThread(ctx.services.db, ctx.access.burrow.id, ctx.params.conversationId, ctx.params.rootId);
+    await channelThread(ctx, ctx.params.conversationId, ctx.params.rootId);
     return commitAs(ctx, readThread, { rootId: ctx.params.rootId, messageId: ctx.body.messageId });
   }),
 
   channelRoute(api.channels.markUnread, async (ctx) => {
-    await channelThread(ctx.services.db, ctx.access.burrow.id, ctx.params.conversationId, ctx.params.rootId);
+    await channelThread(ctx, ctx.params.conversationId, ctx.params.rootId);
     return commitAs(ctx, markThreadUnread, { rootId: ctx.params.rootId });
   }),
 
   channelRoute(api.channels.settle, async (ctx) => {
     const viewer = await channelReader(ctx.services.db, ctx.access.burrow.id, ctx.access.principal.id);
-    const row = await channelThread(
-      ctx.services.db,
-      ctx.access.burrow.id,
-      ctx.params.conversationId,
-      ctx.params.rootId,
-    );
+    const row = await channelThread(ctx, ctx.params.conversationId, ctx.params.rootId, viewer.viewer);
     const done = await commitAs(ctx, settleThread, {
       rootId: ctx.params.rootId,
       settled: ctx.body.settled,
@@ -124,9 +116,18 @@ export const channelRoutes = [
   }),
 ];
 
-/** The channel, when `rootId` is a thread of it; else `not_found`, before anything is written. */
-async function channelThread(db: Db, burrowId: string, conversationId: string, rootId: string) {
-  const row = await channelRow(db, burrowId, conversationId);
+/**
+ * The channel, when the caller sees it and `rootId` is a thread of it; else `not_found`, before anything is written.
+ */
+async function channelThread(
+  ctx: { services: { db: Db }; access: { burrow: { id: string }; principal: { id: string } } },
+  conversationId: string,
+  rootId: string,
+  known?: ChannelViewer,
+) {
+  const db = ctx.services.db;
+  const viewer = known ?? (await channelReader(db, ctx.access.burrow.id, ctx.access.principal.id)).viewer;
+  const row = await channelRow(db, ctx.access.burrow.id, conversationId, viewer);
   const root = await loadMessageRow(db, rootId);
   if (!root || root.conversationId !== row.id || root.threadRootId) throw notFound('Thread');
   return row;

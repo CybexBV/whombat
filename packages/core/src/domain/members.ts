@@ -46,6 +46,30 @@ export const PersonRole = z.enum(['owner', 'member']);
 export type PersonRole = z.infer<typeof PersonRole>;
 
 /**
+ * A member's role on the Whombat (session minor 26): a `member` sees the channels open to everyone and those they were
+ * picked for; an `admin` sees every channel, makes and changes channels, and invites members. Only the owner makes an
+ * admin. Sent as its own field (`admin`, `role` on a member or invitation), never in `PersonRole`, so an older app still
+ * reads every answer.
+ */
+export const MEMBER_ROLES = ['member', 'admin'] as const;
+export const MemberRole = z.enum(MEMBER_ROLES);
+export type MemberRole = z.infer<typeof MemberRole>;
+
+/** What an admin may give someone they invite: never `work`, which only the owner gives. */
+export const ADMIN_INVITE_ACCESS: readonly MemberAccess[] = ['talk', 'ask'];
+
+/**
+ * Who sees a channel (session minor 26): `everyone` on the Whombat, also people invited later; or only the members the
+ * owner or an admin `picked`. The owner and admins see every channel either way.
+ */
+export const CHANNEL_VISIBILITY = ['everyone', 'picked'] as const;
+export const ChannelVisibility = z.enum(CHANNEL_VISIBILITY);
+export type ChannelVisibility = z.infer<typeof ChannelVisibility>;
+
+/** The most channels one member or invitation is picked for in one request. */
+export const CHANNEL_PICKS_MAX = 200;
+
+/**
  * When the assistant answers in a channel: `mentions` — a message that names it, or a reply in a thread whose previous
  * message is its own; `all` — every message (the channel's “answers everything here”).
  */
@@ -82,8 +106,26 @@ export const Channel = z.object({
   lastMessageAt: Timestamp.nullable(),
   unread: Count,
   mentions: Count,
+  /** Who sees it (minor 26); an older box sends none: everyone. */
+  visibility: ChannelVisibility.default('everyone'),
+  /** The members picked for a `picked` channel (admins and the owner see it anyway); empty for `everyone`. */
+  memberIds: z.array(PrincipalId).max(MEMBERS_MAX).default([]),
+  /** The assistant has a turn going in one of its threads (minor 26). */
+  working: z.boolean().default(false),
 });
 export type Channel = z.infer<typeof Channel>;
+
+/**
+ * Whether someone sees a channel: the owner and admins every one, a member one open to everyone or one they were picked
+ * for. The box decides this for every read; apps use it only to draw what the box already sent.
+ */
+export function seesChannel(
+  channel: Pick<Channel, 'visibility' | 'memberIds'>,
+  viewer: { principalId: string; role: 'owner' | MemberRole },
+): boolean {
+  if (viewer.role !== 'member') return true;
+  return channel.visibility === 'everyone' || channel.memberIds.includes(viewer.principalId);
+}
 
 /**
  * Someone a channel's messages can come from, with their name and face (`channels.people`): the owner, every member
@@ -105,6 +147,8 @@ export const ChannelPerson = z.object({
    * a channel or offered as a mention. Absent: still on the Whombat.
    */
   removed: z.boolean().optional(),
+  /** An admin (minor 26): sees every channel. Absent for a member, the owner and the assistant. */
+  admin: z.boolean().optional(),
 });
 export type ChannelPerson = z.infer<typeof ChannelPerson>;
 
@@ -119,6 +163,10 @@ export const Member = z.object({
   joinedAt: Timestamp,
   devices: Count,
   lastSeenAt: Timestamp.nullable(),
+  /** Member or admin (minor 26); an older box sends none: a member. */
+  role: MemberRole.default('member'),
+  /** The `picked` channels they see (not archived); the channels open to everyone aren't listed. Empty for an admin. */
+  channelIds: z.array(ConversationId).max(CHANNEL_PICKS_MAX).default([]),
 });
 export type Member = z.infer<typeof Member>;
 
@@ -129,6 +177,10 @@ export const MemberInvite = z.object({
   access: MemberAccess,
   createdAt: Timestamp,
   expiresAt: Timestamp,
+  /** The role the invited person gets (minor 26). */
+  role: MemberRole.default('member'),
+  /** The `picked` channels they will see once they join (minor 26); empty for an admin. */
+  channelIds: z.array(ConversationId).max(CHANNEL_PICKS_MAX).default([]),
 });
 export type MemberInvite = z.infer<typeof MemberInvite>;
 

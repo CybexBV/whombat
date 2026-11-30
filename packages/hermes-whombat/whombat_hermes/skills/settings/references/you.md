@@ -47,6 +47,8 @@ Who is on this Whombat, what each may do with (your name), invitations, and the 
 - See who is on this Whombat — `members.list` · theirs: send them there
 - Remove someone from this Whombat — `members.remove` · theirs: send them there
 - Change what someone may do with the assistant — `members.setAccess` · theirs: send them there
+- Change which channels someone sees — `members.setChannels` · theirs: send them there
+- Make someone an admin or a member — `members.setRole` · theirs: send them there
 - Withdraw an invitation — `members.withdrawInvite` · theirs: send them there
 
 ## Settings → Skills and prompts (`you.prompts`)

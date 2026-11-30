@@ -51,7 +51,23 @@ export const MEMBER_PAGES = [
   { id: 'notifications', route: 'SettingsNotifications' },
   { id: 'devices', route: 'Devices' },
 ] as const;
-export type MemberPageId = (typeof MEMBER_PAGES)[number]['id'];
+
+/** An admin's page besides a member's: People, to invite members and set their channels. */
+export const ADMIN_PAGE = { id: 'people', route: 'SettingsPeople' } as const;
+
+export type MemberPageId = (typeof MEMBER_PAGES)[number]['id'] | typeof ADMIN_PAGE.id;
+
+/**
+ * The Settings pages of a member, and an admin's People after their profile, once the Whombat knows admins (an older one
+ * refuses the ops People needs).
+ */
+export function memberPages(
+  admin: boolean,
+): readonly { id: MemberPageId; route: (typeof MEMBER_PAGES)[number]['route'] | typeof ADMIN_PAGE.route }[] {
+  if (!admin) return MEMBER_PAGES;
+  const [profile, ...rest] = MEMBER_PAGES;
+  return [profile, ADMIN_PAGE, ...rest];
+}
 
 /** A made-up key: the phone never signs with a principal's, and the shared schema wants 64 hex characters. */
 const NO_KEY = '0'.repeat(64);

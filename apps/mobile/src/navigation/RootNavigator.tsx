@@ -947,7 +947,7 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
               .SettingsLookScreen
           }
         />
-        {/* Settings → People, the owner's: invitations and members (members-channels.md). */}
+        {/* Settings → People, the owner's and admins': invitations and members (members-channels.md). */}
         <Stack.Screen
           name="SettingsPeople"
           getComponent={() =>

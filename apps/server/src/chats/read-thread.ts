@@ -7,12 +7,12 @@
 import { MessageId, topics } from '@whombat/core';
 import { and, eq, inArray, isNull, lte, or } from 'drizzle-orm';
 import { z } from 'zod';
+import { channelViewer, seesChannel } from '../channels/access';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import { messages, notifications } from '../db/schema/index';
 import { unreadKey } from '../domain/messages';
 import { publishNotificationsRead } from '../domain/notification-read';
 import { clearReadThreads } from '../domain/notify';
-import { standingIn } from '../domain/people-on-whombat';
 import { notFound } from '../lib/errors';
 import { type ConversationRow, loadConversationRow, unreadCounts } from '../read/conversations';
 import { loadMessageRow } from '../read/messages';
@@ -21,15 +21,18 @@ import { chatRoomOf, isChannel } from './rooms';
 import { moveThreadReadMark, unreadInThread } from './unread';
 
 /**
- * Whether the caller keeps read markers in a conversation's threads: their own Chat or Feedback room, or a channel when
- * they are on the Whombat (the owner, or a member not removed).
+ * Whether the caller keeps read markers in a conversation's threads: their own Chat or Feedback room, or a channel they
+ * see on the Whombat (`channels/access.ts`).
  */
 export async function readsThreads(
   ctx: Pick<ApplyContext, 'tx' | 'actor' | 'burrow'>,
   conv: ConversationRow,
 ): Promise<boolean> {
   if (conv.burrowId !== ctx.burrow.id) return false;
-  if (isChannel(conv)) return (await standingIn(ctx.tx, ctx.burrow.id, ctx.actor.id)) !== null;
+  if (isChannel(conv)) {
+    const viewer = await channelViewer(ctx.tx, ctx.burrow.id, ctx.actor.id);
+    return viewer !== null && (await seesChannel(ctx.tx, viewer, conv));
+  }
   return conv.dmPersonId === ctx.actor.id && chatRoomOf(conv) !== null;
 }
 

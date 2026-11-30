@@ -22,7 +22,7 @@ import {
   Sun,
   Zap,
 } from 'lucide-react';
-import { type KeyboardEvent, type MouseEvent, memo, useId, useState } from 'react';
+import { Fragment, type KeyboardEvent, type MouseEvent, memo, useId, useState } from 'react';
 import { cx, variantClass } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { isApplePlatform, Kbd } from '../../components/Kbd';
@@ -48,6 +48,7 @@ import {
   navMenu,
 } from './assistantSidebarModel';
 import { type ContextMenuItem, useRowMenu } from './ContextMenu';
+import type { ChannelsSidebarSection } from './channelsSidebar';
 import { WhombatSwitcher } from './WhombatSwitcher';
 
 const NAV_ICONS: Record<AssistantNavId, LucideIcon> = {
@@ -88,7 +89,7 @@ export const AssistantSidebar = memo(function AssistantSidebar({ model, onSignOu
   const navigate = useNavigateHref();
   const clear = useClearChat(model.burrowSlug);
   const settleFinished = useSettleFinishedThreads(model.burrowSlug);
-  // New channel's dialog: opened from the CHANNELS row and from Chat's right-click menu.
+  // New channel's dialog: opened from the row under Chat and from Chat's right-click menu.
   const [newChannel, setNewChannel] = useState(false);
   const onMenu = (row: Pick<AssistantNavRow, 'id' | 'href' | 'label'>) => {
     const entries = navMenu(row, model, uiLocale);
@@ -120,68 +121,100 @@ export const AssistantSidebar = memo(function AssistantSidebar({ model, onSignOu
 
       <div className={styles.lists}>
         <nav className={styles.nav} aria-label="Whombat">
-          {model.nav.map((row) => (
-            <AppLink
-              key={row.id}
-              href={row.href}
-              className={cx(
-                styles.navRow,
-                row.selected && styles.on,
-                menu.openKey === `nav:${row.id}` && styles.menuOpen,
-              )}
-              aria-current={row.selected ? 'page' : undefined}
-              aria-label={row.ariaLabel}
-              data-nav={row.id}
-              onContextMenu={onMenu(row)}
-              onClick={
-                row.pageOpen && split
-                  ? (event: MouseEvent<HTMLAnchorElement>) => {
-                      // Its list is beside the open page already: nothing to open again.
-                      if (!event.metaKey && !event.ctrlKey && !event.shiftKey) event.preventDefault();
-                    }
-                  : undefined
-              }
-            >
-              <Icon icon={NAV_ICONS[row.id]} size={20} />
-              <span className={styles.navLabel}>{row.label}</span>
-              {/* The number is in the row's name already: drawn, not said again. */}
-              {row.mark ? (
-                <StatusMark
-                  className={styles.navMark}
-                  level={row.mark === 'bad' ? 'notWorking' : 'needsLook'}
-                  label={null}
-                />
-              ) : row.badge !== null ? (
-                <span
+          {model.nav.map((row) => {
+            // With rooms under it, Chat shows their sum as a quiet count, and the open room is the current page.
+            const rooms = row.id === 'chat' && model.channels?.nested ? model.channels : null;
+            const roomOpen = rooms?.rows.some((r) => r.selected) ?? false;
+            const total = rooms ? rooms.total : null;
+            return (
+              <Fragment key={row.id}>
+                <AppLink
+                  href={row.href}
                   className={cx(
-                    styles.count,
-                    styles.badge,
-                    row.badgeTone && variantClass(styles, 'badge', row.badgeTone),
+                    styles.navRow,
+                    row.selected && styles.on,
+                    menu.openKey === `nav:${row.id}` && styles.menuOpen,
                   )}
-                  aria-hidden="true"
+                  aria-current={row.selected && !roomOpen ? 'page' : undefined}
+                  aria-label={
+                    rooms
+                      ? total
+                        ? `${row.label}, ${total} ${t('sidebar.unread')}`
+                        : row.label
+                      : row.ariaLabel
+                  }
+                  data-nav={row.id}
+                  // A member's Chat has nothing of the owner's to offer on a right-click.
+                  onContextMenu={model.member ? undefined : onMenu(row)}
+                  onClick={
+                    row.pageOpen && split
+                      ? (event: MouseEvent<HTMLAnchorElement>) => {
+                          // Its list is beside the open page already: nothing to open again.
+                          if (!event.metaKey && !event.ctrlKey && !event.shiftKey) event.preventDefault();
+                        }
+                      : undefined
+                  }
                 >
-                  {row.badge}
-                </span>
-              ) : row.unread !== null ? (
-                <span className={styles.unread} aria-hidden="true">
-                  {row.unread}
-                </span>
-              ) : null}
-            </AppLink>
-          ))}
+                  <Icon icon={NAV_ICONS[row.id]} size={20} />
+                  <span className={styles.navLabel}>{row.label}</span>
+                  {/* The number is in the row's name already: drawn, not said again. */}
+                  {rooms ? (
+                    total ? (
+                      <span className={styles.count} aria-hidden="true" data-chat-total="">
+                        {total}
+                      </span>
+                    ) : null
+                  ) : row.mark ? (
+                    <StatusMark
+                      className={styles.navMark}
+                      level={row.mark === 'bad' ? 'notWorking' : 'needsLook'}
+                      label={null}
+                    />
+                  ) : row.badge !== null ? (
+                    <span
+                      className={cx(
+                        styles.count,
+                        styles.badge,
+                        row.badgeTone && variantClass(styles, 'badge', row.badgeTone),
+                      )}
+                      aria-hidden="true"
+                    >
+                      {row.badge}
+                    </span>
+                  ) : row.unread !== null ? (
+                    <span className={styles.unread} aria-hidden="true">
+                      {row.unread}
+                    </span>
+                  ) : null}
+                </AppLink>
+                {rooms ? (
+                  <ChatRooms
+                    burrow={model.burrowSlug}
+                    section={rooms}
+                    open={newChannel}
+                    onOpenChange={setNewChannel}
+                    // Private is Chat: it has Chat's right-click menu.
+                    privateMenu={onMenu({ id: 'chat', href: '/chat', label: rooms.rows[0]?.label ?? '' })}
+                    menuOpen={menu.openKey === 'nav:chat'}
+                    onCreated={(id) => navigate(`/channels/${id}`)}
+                  />
+                ) : null}
+              </Fragment>
+            );
+          })}
         </nav>
 
-        {model.channels ? (
-          <ChannelsSection
-            ids={ids}
+        {/* Without a channel the owner makes the first from Chat's right-click menu: its dialog lives here. */}
+        {model.channels && !model.channels.nested && model.channels.create ? (
+          <NewChannelDialog
             burrow={model.burrowSlug}
-            section={model.channels}
             open={newChannel}
             onOpenChange={setNewChannel}
-            // Private is Chat: it has Chat's right-click menu.
-            privateMenu={onMenu({ id: 'chat', href: '/chat', label: model.channels.rows[0]?.label ?? '' })}
-            menuOpen={menu.openKey === 'nav:chat'}
-            onCreated={(id) => navigate(`/channels/${id}`)}
+            first
+            onCreated={(c) => {
+              setNewChannel(false);
+              navigate(`/channels/${c.id}`);
+            }}
           />
         ) : null}
 
@@ -230,11 +263,11 @@ export const AssistantSidebar = memo(function AssistantSidebar({ model, onSignOu
 }, sameSidebar);
 
 /**
- * CHANNELS (members-channels.md): Private with its lock, each `# name` with its unread pill, and for the owner New
- * channel, which opens its dialog here.
+ * The rooms under Chat (members-channels.md), one step in on a quiet rail: Private with its lock, each `# name` with
+ * its signs (a pulsing dot while the assistant works there, a lock on a channel only the people picked see, `@n` or the
+ * count), and for the owner and admins New channel, which opens its dialog here.
  */
-function ChannelsSection({
-  ids,
+function ChatRooms({
   burrow,
   section,
   open,
@@ -243,9 +276,8 @@ function ChannelsSection({
   menuOpen,
   onCreated,
 }: {
-  ids: string;
   burrow: string;
-  section: NonNullable<AssistantSidebarModel['channels']>;
+  section: ChannelsSidebarSection;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   privateMenu: ((event: MouseEvent<HTMLAnchorElement>) => void) | undefined;
@@ -254,10 +286,7 @@ function ChannelsSection({
 }) {
   const firstChannel = !section.rows.some((r) => r.kind === 'channel');
   return (
-    <section aria-labelledby={`${ids}-channels`} className={styles.channels} data-channels="">
-      <h2 id={`${ids}-channels`} className={styles.channelsHeading}>
-        {section.heading}
-      </h2>
+    <div className={styles.rooms} data-channels="">
       {section.rows.map((r) => (
         <AppLink
           key={r.id}
@@ -265,7 +294,7 @@ function ChannelsSection({
           className={cx(
             styles.channelRow,
             r.selected && styles.channelOn,
-            r.unread !== null && styles.channelNew,
+            r.fresh && styles.channelNew,
             r.kind === 'private' && menuOpen && styles.menuOpen,
           )}
           aria-current={r.selected ? 'page' : undefined}
@@ -277,9 +306,21 @@ function ChannelsSection({
             {r.kind === 'private' ? <Icon icon={Lock} size={14} /> : '#'}
           </span>
           <span className={styles.channelName}>{r.label}</span>
-          {r.unread !== null ? (
-            <span className={styles.unread} aria-hidden="true">
-              {r.unread}
+          {r.picked ? (
+            <span className={styles.channelLock} aria-hidden="true" data-channel-picked="">
+              <Icon icon={Lock} size={14} />
+            </span>
+          ) : null}
+          {r.working || r.mentions !== null || r.unread !== null ? (
+            <span className={styles.channelTail} aria-hidden="true">
+              {r.working ? <span className={styles.working} data-channel-working="" /> : null}
+              {r.mentions !== null ? (
+                <span className={cx(styles.unread, styles.mention)} data-channel-mentions="">
+                  @{r.mentions}
+                </span>
+              ) : r.unread !== null ? (
+                <span className={styles.unread}>{r.unread}</span>
+              ) : null}
             </span>
           ) : null}
         </AppLink>
@@ -309,7 +350,7 @@ function ChannelsSection({
           />
         </>
       ) : null}
-    </section>
+    </div>
   );
 }
 

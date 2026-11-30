@@ -439,7 +439,10 @@ export class SessionUploads {
     // A member uploads only into a channel that is still there for them.
     if (
       isMemberSession(principal) &&
-      !(row.conversationId && (await liveChannel(services, person.burrowId, row.conversationId)))
+      !(
+        row.conversationId &&
+        (await liveChannel(services, { id: person.id, burrowId: person.burrowId }, row.conversationId))
+      )
     )
       throw notFound('Upload');
     if (row.state !== 'reserved') throw conflict('That file is already uploaded.');

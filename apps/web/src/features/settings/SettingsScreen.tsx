@@ -16,7 +16,7 @@ import {
   useSessionProtocol,
   useTheAgent,
 } from '@whombat/client/react';
-import { MEMBERS_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import { CHANNEL_ACCESS_MINOR, MEMBERS_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useAppServices } from '../../app/providers';
 import { cx } from '../../components/cx';
@@ -108,7 +108,10 @@ export function useSettingsHere(burrow: string, asked: SettingsPageId | null) {
   // A member has their own pages only; the owner has People on a Whombat with members.
   const role = useMyRole(burrow);
   const member = role.role === 'member';
-  const people = role.known && !member && managed !== null && protocolAtLeast(protocol, MEMBERS_MINOR);
+  // People: the owner's on a Whombat with members; an admin's too where the Whombat knows admins.
+  const admin = member && role.admin && protocolAtLeast(protocol, CHANNEL_ACCESS_MINOR);
+  const people =
+    role.known && (!member || admin) && managed !== null && protocolAtLeast(protocol, MEMBERS_MINOR);
   const screens = useScreenPart(burrow, asked === 'screens', !member);
   const host = useHostInfo(member ? null : { params: { burrow } });
   const news = placeNewsShown(protocol);
@@ -116,12 +119,19 @@ export function useSettingsHere(burrow: string, asked: SettingsPageId | null) {
   const services = host.data ? !!host.data.services : undefined;
   return useMemo(
     () => ({
-      pages: settingsPagesHere({ managed: managed !== null, news, screens: screens.shown, people, member }),
+      pages: settingsPagesHere({
+        managed: managed !== null,
+        news,
+        screens: screens.shown,
+        people,
+        member,
+        admin,
+      }),
       details: (page: SettingsPageId) => settingsDetailsHere(page, { looksAhead, services, member }),
       screens: screens.screens,
       member,
     }),
-    [managed, news, screens.shown, screens.screens, looksAhead, services, people, member],
+    [managed, news, screens.shown, screens.screens, looksAhead, services, people, member, admin],
   );
 }
 

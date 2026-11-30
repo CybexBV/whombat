@@ -1,9 +1,12 @@
 /**
  * People and channels in fixture mode (Whombat members-channels.md; app members-channels.md): a Whombat Mara shares with
- * Sam and Inès, with two channels, `# general` and `# launch`. `owner` shows it as Mara sees it (Privé and the channels,
- * Settings → People with an open invitation); `member` as Sam does, whose session resolves only the members' ops
- * (`MEMBER_SESSION_OPS`: anything else is `unknown_op`, as on a box). Default `VITE_FIXTURE_CHANNELS`; off, the world
- * answers neither `channels.*` nor `members.*`, so every other screen stays as the mocks draw it.
+ * Sam, a member, and Inès, an admin, with four channels: `# general` and `# launch` open to everyone, `# ops` only for
+ * Sam (picked; Neo works there and Sam named Mara) and `# money` for nobody picked (Mara and Inès see it as owner and
+ * admin). `owner` shows it as Mara sees it (Privé and the channels, Settings → People with an open invitation);
+ * `member` as Sam does, whose session resolves only the members' ops (`MEMBER_SESSION_OPS`: anything else is
+ * `unknown_op`, as on a box); `admin` as Inès does, whose session also resolves the admin's (`ADMIN_SESSION_OPS`).
+ * Default `VITE_FIXTURE_CHANNELS`; off, the world answers neither `channels.*` nor `members.*`, so every other screen
+ * stays as the mocks draw it.
  *
  * In `# general`: Sam asks Neo why the checkout was slow (Neo answers, Inès thanks him), Inès asks Neo to restart the
  * shop's search, which waits for Mara's yes (an approval card), and Mara asks who comes to Friday's lunch. `# launch`
@@ -21,19 +24,21 @@ import {
   type Member,
   type MemberAccess,
   type MemberInvite,
+  type MemberRole,
   type Message,
   type MessageCard,
   memberAccountEmail,
+  seesChannel,
 } from '@whombat/core';
 import { burrow, COMMUNITY_APPLIANCE, DIRECT_ADDRESSES, deployApproval, mara } from '@whombat/fixtures';
-import { localLinkFor, memberSessionOp } from '@whombat/protocol/session';
+import { adminSessionOp, localLinkFor, memberSessionOp } from '@whombat/protocol/session';
 import { ASSISTANT_NAME, WHOMBAT_ID } from './oneFixtures';
 
-export type ChannelsFixtureKind = 'owner' | 'member';
+export type ChannelsFixtureKind = 'owner' | 'member' | 'admin';
 
 /** `VITE_FIXTURE_CHANNELS`' world, null when unset or unknown. */
 export function channelsFixtureOf(value: unknown): ChannelsFixtureKind | null {
-  return value === 'owner' || value === 'member' ? value : null;
+  return value === 'owner' || value === 'member' || value === 'admin' ? value : null;
 }
 
 /** The world in force: the option, else `VITE_FIXTURE_CHANNELS`, else the visual suite's `whombat:fixture-channels`. */
@@ -62,7 +67,7 @@ export const SAM = {
   tone: '#b8d4c9',
   access: 'ask' as MemberAccess,
 };
-/** Inès, a member the assistant works for. */
+/** Inès, an admin the assistant works for (the admin world's viewer). */
 export const INES = {
   id: 'prn_ines-laurent',
   accountId: 'acc_ines-laurent',
@@ -75,6 +80,12 @@ export const INES = {
 
 export const GENERAL_ID = 'cnv_ch-general';
 export const LAUNCH_ID = 'cnv_ch-launch';
+/** Only for the people picked: Sam. Neo works there, and Sam named Mara. */
+export const OPS_ID = 'cnv_ch-ops';
+/** Only for the people picked, and nobody is: Mara and Inès see it as owner and admin. */
+export const MONEY_ID = 'cnv_ch-money';
+export const OPS_DISK_THREAD = 'msg_ch-ops-disk';
+export const OPS_SLOW_THREAD = 'msg_ch-ops-slow';
 export const SLOW_THREAD = 'msg_ch-slow';
 export const SEARCH_THREAD = 'msg_ch-search';
 export const LUNCH_THREAD = 'msg_ch-lunch';
@@ -132,12 +143,14 @@ export function createChannelsFixtures(
 ): ChannelsFixtures {
   const made = now();
   const at = (day: number, hhmm: string) => localAt(made, TZ, hhmm, day);
-  const viewer = kind === 'member' ? SAM.id : mara.id;
+  const viewer = kind === 'member' ? SAM.id : kind === 'admin' ? INES.id : mara.id;
+  const viewerRole: 'owner' | MemberRole = kind === 'owner' ? 'owner' : kind;
+  const sees = (c: Channel) => seesChannel(c, { principalId: viewer, role: viewerRole });
   const bot = WHOMBAT_ID as Message['authorId'];
   let seq = 0;
   const newId = (prefix: string) => `${prefix}_ch-${++seq}`;
 
-  const people: ChannelPerson[] = [
+  let people: ChannelPerson[] = [
     {
       id: mara.id,
       kind: 'person',
@@ -161,6 +174,7 @@ export function createChannelsFixtures(
           avatarUrl: null,
           role: 'member',
           access: p.access,
+          ...(p.id === INES.id ? { admin: true } : {}),
         }) as ChannelPerson,
     ),
     {
@@ -224,6 +238,9 @@ export function createChannelsFixtures(
       lastMessageAt: at(0, '11:05'),
       unread: 2,
       mentions: 0,
+      visibility: 'everyone',
+      memberIds: [],
+      working: false,
     },
     {
       id: LAUNCH_ID,
@@ -236,6 +253,39 @@ export function createChannelsFixtures(
       lastMessageAt: at(-1, '16:20'),
       unread: 0,
       mentions: 0,
+      visibility: 'everyone',
+      memberIds: [],
+      working: false,
+    },
+    {
+      id: OPS_ID,
+      slug: 'ops',
+      name: 'ops',
+      topic: 'Servers, backups and the odd fire',
+      assistantListens: 'mentions',
+      archived: false,
+      createdAt: at(-8, '09:00'),
+      lastMessageAt: at(0, '09:58'),
+      unread: 0,
+      mentions: 0,
+      visibility: 'picked',
+      memberIds: [SAM.id],
+      working: true,
+    },
+    {
+      id: MONEY_ID,
+      slug: 'money',
+      name: 'money',
+      topic: 'Invoices, prices and the bank',
+      assistantListens: 'mentions',
+      archived: false,
+      createdAt: at(-5, '09:00'),
+      lastMessageAt: at(-2, '15:10'),
+      unread: 0,
+      mentions: 0,
+      visibility: 'picked',
+      memberIds: [],
+      working: false,
     },
   ] as Channel[];
 
@@ -305,6 +355,28 @@ export function createChannelsFixtures(
       text: 'Me too 🙌',
     }),
     message({
+      id: OPS_DISK_THREAD as Message['id'],
+      conversationId: OPS_ID as Message['conversationId'],
+      authorId: SAM.id as Message['authorId'],
+      createdAt: at(0, '09:58'),
+      text: `@Mara the backup server is at 91% disk. Shall I ask ${ASSISTANT_NAME} to clean up old snapshots?`,
+      mentions: [mara.id] as Message['mentions'],
+    }),
+    message({
+      id: OPS_SLOW_THREAD as Message['id'],
+      conversationId: OPS_ID as Message['conversationId'],
+      authorId: bot,
+      createdAt: at(0, '09:31'),
+      text: 'Looking at the web server’s slow pages now. I’ll post what I find here.',
+    }),
+    message({
+      id: 'msg_ch-money-1' as Message['id'],
+      conversationId: MONEY_ID as Message['conversationId'],
+      authorId: INES.id as Message['authorId'],
+      createdAt: at(-2, '15:10'),
+      text: 'The new supplier prices are in. I’ll update the shop on Monday.',
+    }),
+    message({
       id: LAUNCH_THREAD as Message['id'],
       conversationId: LAUNCH_ID as Message['conversationId'],
       authorId: INES.id as Message['authorId'],
@@ -334,15 +406,21 @@ export function createChannelsFixtures(
       ? [
           [SEARCH_THREAD, 1],
           [LUNCH_THREAD, 2],
+          [OPS_SLOW_THREAD, 1],
         ]
       : [
           [SLOW_THREAD, 2],
           [LUNCH_THREAD, 2],
+          [OPS_DISK_THREAD, 1],
+          [OPS_SLOW_THREAD, 1],
         ],
   );
+  /** The threads where the assistant has a turn going: the channel's `working`. */
+  const workingThreads = new Set<string>([OPS_SLOW_THREAD]);
   const settled = new Map<string, { at: string; how: 'person' | 'quiet' }>();
 
-  let members: Member[] = [SAM, INES].map((p, i) => ({
+  /** Who is a member and who an admin; the picked channels a member sees come from the channels themselves. */
+  let members: Omit<Member, 'channelIds'>[] = [SAM, INES].map((p, i) => ({
     principalId: p.id as Member['principalId'],
     name: p.name,
     initials: p.initials,
@@ -352,7 +430,17 @@ export function createChannelsFixtures(
     joinedAt: at(-20 + i * 6, '10:00'),
     devices: i === 0 ? 2 : 1,
     lastSeenAt: i === 0 ? at(0, '11:03') : at(-1, '18:40'),
+    role: p.id === INES.id ? 'admin' : 'member',
   }));
+  const withChannels = (m: Omit<Member, 'channelIds'>): Member => ({
+    ...m,
+    channelIds:
+      m.role === 'admin'
+        ? []
+        : channels
+            .filter((c) => !c.archived && c.visibility === 'picked' && c.memberIds.includes(m.principalId))
+            .map((c) => c.id as Member['channelIds'][number]),
+  });
   let invites: (MemberInvite & { secret: string })[] = [
     {
       id: 'inv_pieter' as MemberInvite['id'],
@@ -360,6 +448,8 @@ export function createChannelsFixtures(
       access: 'talk',
       createdAt: at(-2, '14:00'),
       expiresAt: at(5, '14:00'),
+      role: 'member',
+      channelIds: [],
       secret: 'Inv7pieterQ7rT2vW9yB8nC6',
     },
   ];
@@ -399,7 +489,7 @@ export function createChannelsFixtures(
       createdAt: m.createdAt,
       replyCount: replies.length,
       lastAt: last?.createdAt ?? m.createdAt,
-      working: false,
+      working: workingThreads.has(m.id),
       settled: settled.get(m.id) ?? null,
       waiting: waits(m.id),
       ...(last
@@ -409,9 +499,21 @@ export function createChannelsFixtures(
   }
   const roomUnread = (conversationId: string) =>
     tops(conversationId).filter((m) => (unread.get(m.id) ?? 0) > 0 && !settled.has(m.id)).length;
+  /** Unread threads where a message names the viewer. */
+  const roomMentions = (conversationId: string) =>
+    tops(conversationId).filter(
+      (m) =>
+        (unread.get(m.id) ?? 0) > 0 &&
+        !settled.has(m.id) &&
+        [m, ...messages.filter((r) => r.threadRootId === m.id)].some((x) =>
+          (x.mentions as readonly string[]).includes(viewer),
+        ),
+    ).length;
   const listed = (c: Channel): Channel => ({
     ...c,
     unread: roomUnread(c.id),
+    mentions: roomMentions(c.id),
+    working: tops(c.id).some((m) => workingThreads.has(m.id)),
     lastMessageAt:
       messages
         .filter((m) => m.conversationId === c.id)
@@ -467,12 +569,18 @@ export function createChannelsFixtures(
 
     if (route === 'GET /channels') {
       const archived = url.searchParams.get('archived') === 'true';
-      return json({ channels: channels.filter((c) => c.archived === archived).map(listed) });
+      return json({ channels: channels.filter((c) => c.archived === archived && sees(c)).map(listed) });
     }
     if (route === 'POST /channels') {
       if (kind === 'member') return refused(403, 'owner_only', 'Only the owner of this Whombat can do that.');
-      const input = await body<{ name: string; topic?: string }>(req);
+      const input = await body<{
+        name: string;
+        topic?: string;
+        visibility?: Channel['visibility'];
+        memberIds?: string[];
+      }>(req);
       const name = input.name.trim();
+      const visibility = input.visibility ?? 'everyone';
       const c: Channel = {
         id: newId('cnv') as Channel['id'],
         slug: channelSlug(name),
@@ -484,6 +592,9 @@ export function createChannelsFixtures(
         lastMessageAt: null,
         unread: 0,
         mentions: 0,
+        visibility,
+        memberIds: visibility === 'picked' ? ((input.memberIds ?? []) as Channel['memberIds']) : [],
+        working: false,
       };
       channels = [...channels, c];
       return json({ channel: c }, 201);
@@ -492,14 +603,20 @@ export function createChannelsFixtures(
 
     const one = /^\/channels\/(cnv_[A-Za-z0-9_-]+)(\/threads|\/unread)?$/.exec(rest);
     if (one) {
-      const c = channels.find((x) => x.id === one[1]);
+      const c = channels.find((x) => x.id === one[1] && sees(x));
       if (!c) return refused(404, 'not_found', 'That channel isn’t here.');
       if (req.method === 'PATCH' && !one[2]) {
         if (kind === 'member')
           return refused(403, 'owner_only', 'Only the owner of this Whombat can do that.');
         const input =
-          await body<Partial<Pick<Channel, 'name' | 'topic' | 'assistantListens' | 'archived'>>>(req);
+          await body<
+            Partial<
+              Pick<Channel, 'name' | 'topic' | 'assistantListens' | 'archived' | 'visibility' | 'memberIds'>
+            >
+          >(req);
         const next = { ...c, ...input, ...(input.name ? { slug: channelSlug(input.name) } : {}) };
+        // A channel open to everyone has no list of its own.
+        if (next.visibility === 'everyone') next.memberIds = [];
         channels = channels.map((x) => (x.id === c.id ? next : x));
         return json({ channel: listed(next) });
       }
@@ -545,7 +662,7 @@ export function createChannelsFixtures(
     }
 
     const conv = /^\/conversations\/(cnv_[A-Za-z0-9_-]+)(\/messages|\/read|\/notify)?$/.exec(rest);
-    const c = conv ? channels.find((x) => x.id === conv[1]) : undefined;
+    const c = conv ? channels.find((x) => x.id === conv[1] && sees(x)) : undefined;
     if (conv && c) {
       if (req.method === 'GET' && !conv[2]) return json(detail(c));
       if (req.method === 'GET' && conv[2] === '/messages')
@@ -613,29 +730,37 @@ export function createChannelsFixtures(
     body: { error: { code, message } },
   });
   const list = () => ({
-    members,
+    members: members.map(withChannels),
     invites: invites.filter((i) => Date.parse(i.expiresAt) > now()).map(({ secret: _, ...i }) => i),
     max: 20,
   });
 
   function call(op: string, raw: unknown): FakeAnswer | null {
     const input = (raw ?? {}) as Record<string, unknown>;
-    // A member's session resolves only the members' ops; the enrollment channel's stay open as on any session.
-    if (kind === 'member' && !memberSessionOp(op) && !op.startsWith('enroll.'))
-      return no(404, 'unknown_op', `No operation ${op}.`);
+    // A member's session resolves only the members' ops, an admin's the admin's too; the enrollment channel's stay open
+    // as on any session.
+    const resolves = kind === 'admin' ? adminSessionOp(op) : kind === 'member' ? memberSessionOp(op) : true;
+    if (!resolves && !op.startsWith('enroll.')) return no(404, 'unknown_op', `No operation ${op}.`);
+    const ownerOnly = () => no(403, 'owner_only', 'Only the owner of this Whombat can do that.');
     switch (op) {
       case 'members.list':
         return ok(list());
       case 'members.invite': {
         if (members.length + invites.length >= 20)
           return no(409, 'members_full', 'This Whombat has 20 people already.');
+        const role = (input.role as MemberRole | undefined) ?? 'member';
+        const access = (input.access as MemberAccess) ?? 'ask';
+        // An admin invites members only, who may talk or ask.
+        if (kind === 'admin' && (role !== 'member' || access === 'work')) return ownerOnly();
         const secret = `Inv${Math.random().toString(36).slice(2, 12)}Q7rT2vW9yB8n`;
-        const invite = {
+        const invite: MemberInvite = {
           id: newId('inv') as MemberInvite['id'],
           name: String(input.name).trim(),
-          access: (input.access as MemberAccess) ?? 'ask',
+          access,
           createdAt: new Date(now()).toISOString(),
           expiresAt: new Date(now() + 7 * 86_400_000).toISOString(),
+          role,
+          channelIds: role === 'admin' ? [] : ((input.channelIds ?? []) as MemberInvite['channelIds']),
         };
         invites = [...invites, { ...invite, secret }];
         const link = localLinkFor({
@@ -654,9 +779,40 @@ export function createChannelsFixtures(
         if (!member) return no(404, 'not_found', 'That person isn’t on this Whombat.');
         const next = { ...member, access: input.access as MemberAccess };
         members = members.map((m) => (m.principalId === member.principalId ? next : m));
-        return ok({ member: next });
+        return ok({ member: withChannels(next) });
+      }
+      case 'members.setRole': {
+        if (kind !== 'owner') return ownerOnly();
+        const member = members.find((m) => m.principalId === input.principalId);
+        if (!member) return no(404, 'not_found', 'That person isn’t on this Whombat.');
+        const next = { ...member, role: input.role as MemberRole };
+        members = members.map((m) => (m.principalId === member.principalId ? next : m));
+        people = people.map((p) =>
+          p.id === member.principalId ? { ...p, admin: next.role === 'admin' ? true : undefined } : p,
+        );
+        return ok({ member: withChannels(next) });
+      }
+      case 'members.setChannels': {
+        const member = members.find((m) => m.principalId === input.principalId);
+        if (!member) return no(404, 'not_found', 'That person isn’t on this Whombat.');
+        const picked = new Set((input.channelIds as string[] | undefined) ?? []);
+        const id = member.principalId;
+        // The channels hold who was picked, so a member's list and a channel's switches always agree.
+        channels = channels.map((c) => {
+          if (c.visibility !== 'picked') return c;
+          const has = c.memberIds.includes(id);
+          if (picked.has(c.id) === has) return c;
+          return {
+            ...c,
+            memberIds: (picked.has(c.id)
+              ? [...c.memberIds, id]
+              : c.memberIds.filter((x) => x !== id)) as Channel['memberIds'],
+          };
+        });
+        return ok({ member: withChannels(member) });
       }
       case 'members.remove': {
+        if (kind !== 'owner') return ownerOnly();
         const member = members.find((m) => m.principalId === input.principalId);
         if (!member) return no(404, 'not_found', 'That person isn’t on this Whombat.');
         members = members.filter((m) => m.principalId !== member.principalId);
@@ -682,13 +838,14 @@ export function createChannelsFixtures(
   return { kind, handle, call };
 }
 
-/** The member world's account and membership, for `GET /me` (`me.get`). */
-export function memberMe(preferences: unknown) {
+/** The member world's account and membership (Sam's, or Inès's as an admin), for `GET /me` (`me.get`). */
+export function memberMe(preferences: unknown, kind: Exclude<ChannelsFixtureKind, 'owner'> = 'member') {
+  const who = kind === 'admin' ? INES : SAM;
   return {
     account: {
-      id: SAM.accountId,
-      email: memberAccountEmail(SAM.accountId),
-      name: SAM.name,
+      id: who.accountId,
+      email: memberAccountEmail(who.accountId),
+      name: who.name,
       title: '',
       createdAt: '2026-09-03T10:00:00.000Z',
     },
@@ -697,9 +854,10 @@ export function memberMe(preferences: unknown) {
         burrowId: burrow.id,
         burrowSlug: burrow.slug,
         burrowName: burrow.name,
-        principalId: SAM.id,
+        principalId: who.id,
         role: 'member',
-        access: SAM.access,
+        access: who.access,
+        ...(kind === 'admin' ? { admin: true } : {}),
       },
     ],
     preferences,

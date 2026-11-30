@@ -1,5 +1,5 @@
 {
-  "id": "fe51a11e-e677-4d47-8b00-b5a55a7ef9d7",
+  "id": "98e7de19-b016-4002-aac8-0f7bf2d98256",
   "prevId": "a9304cb7-3406-4e6b-80fb-67efd0708ae1",
   "version": "7",
   "dialect": "postgresql",
@@ -7614,6 +7614,100 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.channel_members": {
+      "name": "channel_members",
+      "schema": "",
+      "columns": {
+        "conversation_id": {
+          "name": "conversation_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "principal_id": {
+          "name": "principal_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "burrow_id": {
+          "name": "burrow_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "added_at": {
+          "name": "added_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "added_by_id": {
+          "name": "added_by_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "channel_members_principal_idx": {
+          "name": "channel_members_principal_idx",
+          "columns": [
+            {
+              "expression": "principal_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "channel_members_conversation_id_conversations_id_fk": {
+          "name": "channel_members_conversation_id_conversations_id_fk",
+          "tableFrom": "channel_members",
+          "tableTo": "conversations",
+          "columnsFrom": [
+            "conversation_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "channel_members_principal_id_principals_id_fk": {
+          "name": "channel_members_principal_id_principals_id_fk",
+          "tableFrom": "channel_members",
+          "tableTo": "principals",
+          "columnsFrom": [
+            "principal_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "channel_members_conversation_id_principal_id_pk": {
+          "name": "channel_members_conversation_id_principal_id_pk",
+          "columns": [
+            "conversation_id",
+            "principal_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.chat_thread_engines": {
       "name": "chat_thread_engines",
       "schema": "",
@@ -7937,6 +8031,12 @@
         },
         "assistant_listens": {
           "name": "assistant_listens",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "channel_visibility": {
+          "name": "channel_visibility",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -20122,6 +20222,18 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "role": {
+          "name": "role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "channel_ids": {
+          "name": "channel_ids",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -20291,6 +20403,12 @@
         },
         "invited_by_id": {
           "name": "invited_by_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "member_role": {
+          "name": "member_role",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -23957,13 +24075,6 @@
         },
         "digger_new_chats": {
           "name": "digger_new_chats",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "digger_all_turns": {
-          "name": "digger_all_turns",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,

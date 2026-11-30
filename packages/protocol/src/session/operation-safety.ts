@@ -712,6 +712,8 @@ const TABLE = {
   'members.invite': NEVER,
   'members.withdrawInvite': RECEIPT,
   'members.setAccess': RECEIPT,
+  'members.setRole': RECEIPT,
+  'members.setChannels': RECEIPT,
   'members.remove': DESTRUCTIVE,
   // Passkeys (0.50, CT-281). Never: its receipt moves from the device to the passkey's account, as `recovery.enroll`.
   'enroll.passkey': NEVER,

@@ -1,6 +1,6 @@
 /**
  * Digger parity boundary integration tests against real Postgres (throwaway database):
- * needs Postgres for the `0055_digger_all_turns` migration (`burrows.digger_all_turns`), `chat_thread_engines`
+ * needs Postgres for the `0056_digger_all_turns` migration (`burrows.digger_all_turns`), `chat_thread_engines`
  * stickiness across rooms, transactional claim locking and `outsidersTurnsInFlight` serialization,
  * `previousSessionForRun` engine matching, stalled-run wake-ups, and AI gateway cross-provider fallback.
  */

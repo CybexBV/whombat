@@ -20,6 +20,9 @@ const channel = (id: string, o: Record<string, unknown> = {}) => ({
   lastMessageAt: t(-10),
   unread: 0,
   mentions: 0,
+  visibility: 'everyone' as const,
+  memberIds: [] as string[],
+  working: false,
   ...o,
 });
 

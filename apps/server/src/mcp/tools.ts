@@ -28,6 +28,7 @@ import { whatsProtectedTool } from '../backup-trust/tool';
 import { backupBringBackTool } from '../backups/look/tool';
 import { BROWSER_TOOL_HANDLERS } from '../browser/preview-tool';
 import { whatChangedTool } from '../changes/agent';
+import { channelsHiddenFrom } from '../channels/access';
 import { setChatTitle } from '../chats/commands';
 import { editCanvas } from '../collab/commands';
 import {
@@ -249,18 +250,40 @@ function keepCappedHere(ctx: ToolContext, conversationId: string): void {
     throw forbidden('This turn asks where it was asked: use its own conversation.');
 }
 
+/**
+ * The channels the person who asked for the turn doesn't see (none in the owner's own turns): a turn a member asked for
+ * reads and finds nothing there, so asking the assistant never opens a channel they were kept out of. The turn's own
+ * conversation stays readable: it answers there. A capped turn that can't name who asked keeps to its own channel.
+ */
+export async function hiddenFromAsker(ctx: ToolContext): Promise<string[]> {
+  const askedById = ctx.dispatch.askedById;
+  if (!askedById && !ctx.dispatch.capped) return [];
+  const hidden = await channelsHiddenFrom(ctx.services.db, ctx.burrowId, askedById ?? '');
+  return hidden.filter((id) => id !== ctx.dispatch.conversationId);
+}
+
+/** “Not found” for a conversation in a channel the person who asked doesn't see, as for one that doesn't exist. */
+async function keepToAsker(ctx: ToolContext, conversationId: string, what: string): Promise<void> {
+  if ((await hiddenFromAsker(ctx)).includes(conversationId)) throw notFound(what);
+}
+
 /** A plan of the burrow the turn may read (BP-C35, OP-S71). */
 async function planForAgent(ctx: ToolContext, planId: string) {
   const plan = await loadPlan(ctx.services.db, planId);
   if (!plan || plan.burrowId !== ctx.burrowId) throw notFound('Plan');
+  await keepToAsker(ctx, plan.conversationId, 'Plan');
   keepInTurn(ctx, plan.conversationId);
   return plan;
 }
 
-/** A conversation of the burrow the turn may read and post in, at the top level or in the thread named. */
+/**
+ * A conversation of the burrow the turn may read and post in, at the top level or in the thread named: not a channel
+ * the member who asked doesn't see.
+ */
 async function readableBy(ctx: ToolContext, conversationId: string, threadRootId: string | null = null) {
   const conversation = await loadConversationRow(ctx.services.db, conversationId);
   if (!conversation || conversation.burrowId !== ctx.burrowId) throw notFound('Conversation');
+  if (conversation.kind === 'channel') await keepToAsker(ctx, conversation.id, 'Conversation');
   keepInTurn(ctx, conversation.id, threadRootId);
   return conversation;
 }
@@ -268,6 +291,7 @@ async function readableBy(ctx: ToolContext, conversationId: string, threadRootId
 /** A canvas of the burrow the turn may read: one without a room is the burrow's, so never an outsiders' turn's. */
 async function canvasForAgent(ctx: ToolContext, slug: string) {
   const row = await readableCanvas(ctx.services.db, ctx.burrowId, slug);
+  if (row.conversationId) await keepToAsker(ctx, row.conversationId, 'Canvas');
   if (row.conversationId) keepInTurn(ctx, row.conversationId);
   else if (outsidersTurn(ctx.dispatch)) throw forbidden(outsideTurnText(ctx.dispatch));
   return row;
@@ -309,6 +333,8 @@ async function refuseThreadElsewhere(
   const root = await loadMessageRow(ctx.services.db, rootId);
   if (!root || root.burrowId !== ctx.burrowId || root.conversationId === conversationId) return;
   if (withinTurn(ctx, root.conversationId, root.threadRootId ?? root.id) !== true) return;
+  // Never names a channel the member who asked doesn't see.
+  if ((await hiddenFromAsker(ctx)).includes(root.conversationId)) return;
   throw badRequest(
     `That thread is in another conversation: call read_conversation with conversationId ${root.conversationId} and threadRootId ${root.id}.`,
   );
@@ -346,6 +372,8 @@ function storedOffer(r: { asks?: boolean; suggestions?: string[]; more?: string 
 export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
   post_message: async (ctx, input) => {
     keepInTurn(ctx, input.conversationId);
+    // Nor does it write into one: what it posts there could carry what the asker said to people kept apart from them.
+    await keepToAsker(ctx, input.conversationId, 'Conversation');
     return run(
       ctx,
       sendMessage,
@@ -373,6 +401,7 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
       );
     if (!root || root.burrowId !== ctx.burrowId) throw notFound('Message');
     keepInTurn(ctx, root.conversationId, root.threadRootId ?? root.id);
+    await keepToAsker(ctx, root.conversationId, 'Message');
     // A member who may only ask hears the answer where they asked: the turn writes in its own thread and nowhere else.
     if (
       ctx.dispatch.capped &&
@@ -399,6 +428,7 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
 
   post_card: async (ctx, input) => {
     keepInTurn(ctx, input.conversationId, input.threadRootId ?? null);
+    await keepToAsker(ctx, input.conversationId, 'Conversation');
     // Its words lose their end lines like any post's; the card keeps the message from being empty.
     return run(ctx, postCard, { ...input, ...postedWords(input) }, (r) => ({
       messageId: r.messageId,
@@ -455,7 +485,15 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
   search: async (ctx, input) => {
     // What an outsiders' turn finds could end up in its answer to them: it searches nothing (OP-S71).
     if (outsidersTurn(ctx.dispatch)) throw forbidden(outsideToolText('search'));
-    return run(ctx, agentSearch, input, (r) => ({ results: r.results }));
+    const hidden = await hiddenFromAsker(ctx);
+    return run(
+      ctx,
+      agentSearch,
+      { ...input, ...(hidden.length ? { hiddenChannelIds: hidden } : {}) },
+      (r) => ({
+        results: r.results,
+      }),
+    );
   },
 
   start_run: async (ctx, input) => {
@@ -646,6 +684,7 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
   ...ATTACHMENT_TOOL_HANDLERS,
   upload_file: async (ctx, input) => {
     keepInTurn(ctx, input.conversationId);
+    await keepToAsker(ctx, input.conversationId, 'Conversation');
     return ATTACHMENT_TOOL_HANDLERS.upload_file(ctx, input);
   },
   // The person's mail, calendar and files, in their turns (connectors/tools.ts).

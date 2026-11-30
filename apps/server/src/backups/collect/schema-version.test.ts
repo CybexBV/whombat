@@ -15,7 +15,7 @@ const conversation = (kind: string) => ({
   title: kind,
   createdAt: '2026-11-01T10:00:00.000Z',
 });
-const person = (member: { access: 'ask'; removedAt: string | null } | null) => ({
+const person = (member: { access: 'ask'; removedAt: string | null; role: 'member' | 'admin' } | null) => ({
   type: 'person' as const,
   id: 'prn_noor',
   accountId: null,
@@ -49,8 +49,24 @@ describe('the schema version a new backup file is written as', () => {
 
   it('is 7 with a member in its directory, also one the owner removed', () => {
     const all = new CollectOut(services, () => {});
-    all.directory.set('prn_noor', person({ access: 'ask', removedAt: '2026-11-20T10:00:00.000Z' }));
+    all.directory.set(
+      'prn_noor',
+      person({ access: 'ask', removedAt: '2026-11-20T10:00:00.000Z', role: 'member' }),
+    );
     expect(all.schemaVersion()).toBe(7);
+  });
+
+  it('is 8 with a picked channel or an admin, so a release that would open the channel to everyone refuses it', async () => {
+    const all = new CollectOut(services, () => {});
+    await new CategoryOut('messages', spool, all).record({
+      ...conversation('channel'),
+      visibility: 'picked',
+      memberIds: ['prn_noor'],
+    });
+    expect(all.schemaVersion()).toBe(8);
+    const admins = new CollectOut(services, () => {});
+    admins.directory.set('prn_noor', person({ access: 'ask', removedAt: null, role: 'admin' }));
+    expect(admins.schemaVersion()).toBe(8);
   });
 
   it('counts only the channels a category kept (a backup look brings back what was picked)', async () => {

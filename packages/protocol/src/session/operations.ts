@@ -247,6 +247,7 @@ import {
   HostMailTestOutput,
 } from './mail.js';
 import {
+  adminSessionOp,
   EnrollInviteAcceptInput,
   EnrollInviteCheckInput,
   EnrollInviteCheckOutput,
@@ -258,6 +259,10 @@ import {
   MembersRemoveOutput,
   MembersSetAccessInput,
   MembersSetAccessOutput,
+  MembersSetChannelsInput,
+  MembersSetChannelsOutput,
+  MembersSetRoleInput,
+  MembersSetRoleOutput,
   MembersWithdrawInviteInput,
   MembersWithdrawInviteOutput,
   memberSessionOp,
@@ -676,6 +681,9 @@ const SESSION_SPECS = [
   session('members.withdrawInvite', MembersWithdrawInviteInput, MembersWithdrawInviteOutput, 'app'),
   session('members.setAccess', MembersSetAccessInput, MembersSetAccessOutput, 'app'),
   session('members.remove', MembersRemoveInput, MembersRemoveOutput, 'app'),
+  // Admins and who sees which channel (minor 26; Whombat members-channels.md).
+  session('members.setRole', MembersSetRoleInput, MembersSetRoleOutput, 'app'),
+  session('members.setChannels', MembersSetChannelsInput, MembersSetChannelsOutput, 'app'),
   // Passkeys that open the Whombat (0.50, CT-281): the Whombat verifies them itself. `begin` is ephemeral (session
   // state only, like `enroll.claim.begin`).
   session('enroll.passkey', EnrollPasskeyInput, EnrolledOutput, 'enroll'),
@@ -997,11 +1005,12 @@ export class OperationAllowlist {
   /**
    * Resolves a request's `op` for a session: `unknown_op` when not allowlisted, `enrollment_required` when an
    * unenrolled endpoint asks for an `app` operation. A screen's endpoint (`screen`) resolves only `screen` operations,
-   * and nobody else does. A member's session (`member`, minor 24) resolves only `MEMBER_SESSION_OPS`.
+   * and nobody else does. A member's session (`member`, minor 24) resolves only `MEMBER_SESSION_OPS`, an admin's
+   * (`member` and `admin`, minor 26) also `ADMIN_SESSION_OPS`.
    */
   resolve(
     op: string,
-    session: { enrolled: boolean; screen?: boolean; member?: boolean },
+    session: { enrolled: boolean; screen?: boolean; member?: boolean; admin?: boolean },
   ): { ok: true; spec: OperationSpec } | { ok: false; code: 'unknown_op' | 'enrollment_required' } {
     const spec = this.specs.get(op);
     if (!spec) return { ok: false, code: 'unknown_op' };
@@ -1011,7 +1020,8 @@ export class OperationAllowlist {
     if (spec.channel === 'screen') return { ok: false, code: 'unknown_op' };
     // A member's session is deny by default: what isn't on its list doesn't exist for it, so the owner's rooms,
     // settings and approvals can't be reached by an op someone forgot to guard.
-    if (session.member === true && !memberSessionOp(op)) return { ok: false, code: 'unknown_op' };
+    if (session.member === true && !(session.admin === true ? adminSessionOp(op) : memberSessionOp(op)))
+      return { ok: false, code: 'unknown_op' };
     if (!session.enrolled && spec.channel !== 'enroll') return { ok: false, code: 'enrollment_required' };
     return { ok: true, spec };
   }

@@ -17,7 +17,7 @@
 import { type RouteProp, StackActions, useRoute } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
 import { figurePoseAt } from '@whombat/avatars/figures';
-import { channelLabel, chatWords } from '@whombat/client';
+import { channelLabel, chatWords, membersWords } from '@whombat/client';
 import { queryKeys } from '@whombat/client/query';
 import { useChannelPeople, useChannels, useChatRooms, useHandoffs } from '@whombat/client/react';
 import type { Channel, ChatRoom } from '@whombat/core';
@@ -26,10 +26,11 @@ import { View } from 'react-native';
 import { WhombatAvatar } from '../avatars/Avatars';
 import { DustyFigure } from '../avatars/DustyFigure';
 import { useBurrowBase } from '../data/BurrowProvider';
+import { channelPeopleCount } from '../data/channelAccess';
 import { chatCopy } from '../data/chatRoom';
 import { HEADER_GAP } from '../data/headerFit';
 import { ownerNameOf } from '../data/memberApp';
-import { useRole } from '../data/role';
+import { useManagesChannels, useRole } from '../data/role';
 import { channelHint, type RoomEntry, roomEntries, shownRoom, showsRooms } from '../data/rooms';
 import { useAgentWords, useTheAgentHere } from '../data/useAgent';
 import { useI18n, useMobileT } from '../i18n';
@@ -47,7 +48,7 @@ import {
   ROOM_HEADER_HEIGHT,
   Screen,
 } from '../ui/headers';
-import { Ellipsis } from '../ui/icons';
+import { Ellipsis, Lock } from '../ui/icons';
 import { useJobToasts } from '../ui/job';
 import { ErrorState, QuietText, SkeletonRows } from '../ui/primitives';
 import { RoomStrip } from '../ui/roomStrip';
@@ -60,9 +61,9 @@ import { ChatView } from './ChatView';
 /**
  * The Chat tab; Files is one of Places (phone-shell-final.md), what needs the person the Inbox tab's alone. On a
  * Whombat that takes members (members-channels.md) the rooms run under the title: the owner's own Chat as
- * Private first, then the channels, then New channel for the owner; a member has only the channels. A channel opens in
- * the same room body as Chat, with its topic and how many people are on the Whombat under the rooms, and for the owner a
- * button to its settings.
+ * Private first, then the channels, then New channel for the owner and admins; a member has only the channels they were
+ * given. A channel opens in the same room body as Chat, with its topic and how many people see it under the rooms, and
+ * for the owner and admins a button to its settings.
  */
 export function ChatRoomScreen() {
   const { t: tMobile } = useMobileT();
@@ -72,14 +73,21 @@ export function ChatRoomScreen() {
   const { slug } = useBurrowBase();
   const role = useRole();
   const owner = role.role === 'owner';
+  const manages = useManagesChannels();
   const rooms = useChatRooms(owner ? slug : null);
   const channelsRead = useChannels(slug);
   const channels = channelsRead.data?.channels ?? null;
   const people = useChannelPeople(channels ? slug : null).data?.people;
   const entries = useMemo(
     () =>
-      roomEntries({ role: role.role, privateUnread: rooms.chat?.unread ?? 0, channels, locale: rawLocale }),
-    [role.role, rooms.chat?.unread, channels, rawLocale],
+      roomEntries({
+        role: role.role,
+        admin: role.admin,
+        privateUnread: rooms.chat?.unread ?? 0,
+        channels,
+        locale: rawLocale,
+      }),
+    [role.role, role.admin, rooms.chat?.unread, channels, rawLocale],
   );
   const [chosen, setChosen] = useState<string | null>(null);
   // A link to a channel (a push, a notification, a search hit) shows it; the room chosen by hand after it stays.
@@ -93,7 +101,9 @@ export function ChatRoomScreen() {
   const shown = shownRoom(entries, chosen);
   const channel = shown?.kind === 'channel' ? shown.channel : null;
   const [making, setMaking] = useState(false);
-  const [settingUp, setSettingUp] = useState<Channel | null>(null);
+  // The channel whose settings are open, read from the list each time so a change shows as soon as the box has it.
+  const [settingUpId, setSettingUp] = useState<string | null>(null);
+  const settingUp = channels?.find((c) => c.id === settingUpId) ?? null;
   const title = channel ? channelLabel(channel.name, rawLocale) : chatWordsHere.chat;
   const pick = (room: RoomEntry) => {
     if (room.kind === 'new') setMaking(true);
@@ -105,20 +115,17 @@ export function ChatRoomScreen() {
         title={title}
         lined={false}
         right={
-          channel && owner ? (
+          channel && manages ? (
             <ChannelSettingsButton
               label={tMobile('channel.settings')}
-              onPress={() => setSettingUp(channel)}
+              onPress={() => setSettingUp(channel.id)}
             />
           ) : null
         }
       />
       {showsRooms(entries) ? <RoomStrip rooms={entries} shown={shown?.key ?? null} onPick={pick} /> : null}
       {channel ? (
-        <ChannelHead
-          channel={channel}
-          people={people?.filter((p) => p.kind === 'person' && !p.removed).length ?? 0}
-        />
+        <ChannelHead channel={channel} people={channelPeopleCount(channel, people)} locked={manages} />
       ) : null}
       {channel ? (
         <ChannelBody key={channel.id} channel={channel} />
@@ -137,10 +144,14 @@ export function ChatRoomScreen() {
       ) : (
         <RoomEmpty
           avatar={<WhombatAvatar size={44} silhouette />}
-          text={tMobile('rooms.noChannels', { owner: ownerNameOf(people) ?? '…' })}
+          text={
+            manages
+              ? tMobile('rooms.noChannelsAdmin')
+              : tMobile('rooms.noChannels', { owner: ownerNameOf(people) ?? '…' })
+          }
         />
       )}
-      {owner ? (
+      {manages ? (
         <NewChannelSheet
           visible={making}
           first={!channels?.length}
@@ -151,7 +162,7 @@ export function ChatRoomScreen() {
           }}
         />
       ) : null}
-      {owner ? (
+      {manages ? (
         <ChannelSettingsSheet
           channel={settingUp}
           onClose={() => setSettingUp(null)}
@@ -166,13 +177,15 @@ export function ChatRoomScreen() {
 }
 
 /**
- * Under the rooms in a channel: its topic (two lines at most) and how many people are on the Whombat, quiet, with the
- * hairline the list's filters would draw.
+ * Under the rooms in a channel: its topic (two lines at most) and how many people see it, quiet, with the hairline the
+ * list's filters would draw; for the owner and admins a lock before the count when only the people picked see it.
  */
-function ChannelHead({ channel, people }: { channel: Channel; people: number }) {
+function ChannelHead({ channel, people, locked }: { channel: Channel; people: number; locked: boolean }) {
   const { t: tMobile } = useMobileT();
   const theme = useTheme();
   const count = people > 0 ? tMobile('channel.people', { count: people }) : null;
+  const { rawLocale } = useI18n();
+  const lock = locked && channel.visibility === 'picked';
   if (!channel.topic && !count) return null;
   return (
     <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: LARGE_TITLE_LEFT, paddingBottom: 6 }}>
@@ -184,9 +197,16 @@ function ChannelHead({ channel, people }: { channel: Channel; people: number }) 
         <View style={{ flex: 1 }} />
       )}
       {count ? (
-        <Text size={12} mono color={theme.colors.mut} style={{ paddingTop: 1 }}>
-          {count}
-        </Text>
+        <View
+          accessible
+          accessibilityLabel={lock ? `${count}, ${membersWords(rawLocale).onlyPicked}` : count}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingTop: 1 }}
+        >
+          {lock ? <Lock size={12} color={theme.colors.mut} strokeWidth={1.9} /> : null}
+          <Text size={12} mono color={theme.colors.mut}>
+            {count}
+          </Text>
+        </View>
       ) : null}
     </View>
   );

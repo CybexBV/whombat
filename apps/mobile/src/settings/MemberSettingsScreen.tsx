@@ -1,14 +1,14 @@
 /**
  * A member's Settings tab (Whombat members-channels.md; app members-channels.md): only their own pages —
  * Profile, Look and language, Notifications and their devices — under a line saying whose Whombat it is, and Sign out.
- * Nothing of the owner's is listed or read here.
+ * An admin also has People, to invite members and choose their channels. Nothing else of the owner's is listed or read.
  */
 import { settingsListWords } from '@whombat/client';
 import { ScrollView } from 'react-native';
 import { PersonAvatar } from '../avatars/Avatars';
 import { useBurrow } from '../data/BurrowProvider';
-import { MEMBER_PAGES, type MemberPageId } from '../data/memberApp';
-import { useOwnerName } from '../data/role';
+import { type MemberPageId, memberPages } from '../data/memberApp';
+import { useChannelAccess, useOwnerName, useRole } from '../data/role';
 import { useI18n, useMobileT } from '../i18n';
 import { useManaged } from '../managed/context';
 import { useAppNavigation } from '../navigation/hooks';
@@ -33,19 +33,23 @@ export function MemberSettingsScreen() {
   const owner = useOwnerName();
   const bottomRoom = useBottomRoom();
   const pages = usePageWords();
+  const { admin } = useRole();
+  const channelAccess = useChannelAccess();
   const row = (id: MemberPageId): { title: string; line: string } =>
     id === 'devices'
       ? { title: t('memberApp.devices'), line: t('memberApp.devicesLine') }
-      : {
-          title: pages[id].title,
-          line: t(
-            id === 'profile'
-              ? 'memberApp.profileLine'
-              : id === 'look'
-                ? 'memberApp.lookLine'
-                : 'memberApp.notificationsLine',
-          ),
-        };
+      : id === 'people'
+        ? { title: t('people.title'), line: t('memberApp.peopleLine') }
+        : {
+            title: pages[id].title,
+            line: t(
+              id === 'profile'
+                ? 'memberApp.profileLine'
+                : id === 'look'
+                  ? 'memberApp.lookLine'
+                  : 'memberApp.notificationsLine',
+            ),
+          };
   return (
     <Screen>
       <TabTop title={settingsListWords(rawLocale).title} />
@@ -63,7 +67,7 @@ export function MemberSettingsScreen() {
           {t('memberApp.about', { whombat: bootstrap.burrow.name, owner: owner ?? '…' })}
         </Text>
         <PlaceCard>
-          {MEMBER_PAGES.map((page, i) => {
+          {memberPages(admin && channelAccess).map((page, i) => {
             const words = row(page.id);
             return (
               <PlaceRow

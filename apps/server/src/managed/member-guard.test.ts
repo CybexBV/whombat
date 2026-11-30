@@ -1,15 +1,30 @@
-import { MEMBER_SESSION_OPS } from '@whombat/protocol/session';
+import { ADMIN_SESSION_OPS, MEMBER_SESSION_OPS } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import type { Services } from '../services';
-import { guardMemberOp, MEMBER_GUARD_RULES } from './member-guard';
+import { ADMIN_GUARD_RULES, guardMemberOp, MEMBER_GUARD_RULES } from './member-guard';
 
-const member = { principalId: 'prn_noor', burrowId: 'bur_burrow-hq', access: 'ask' as const };
+const member = { principalId: 'prn_noor', burrowId: 'bur_burrow-hq', access: 'ask' as const, admin: false };
+const admin = { ...member, admin: true };
 /** Nothing here reaches the database: a rule that tried would fail the test. */
 const services = {} as Services;
 
 describe('the member guard', () => {
   it('has a rule for every op a member may run, and none for anything else', () => {
     expect(Object.keys(MEMBER_GUARD_RULES).sort()).toEqual([...MEMBER_SESSION_OPS].sort());
+    expect(Object.keys(ADMIN_GUARD_RULES).sort()).toEqual([...ADMIN_SESSION_OPS].sort());
+  });
+
+  it('lets an admin’s ops past only for an admin, and never what only the owner does', async () => {
+    await expect(
+      guardMemberOp(services, member, { op: 'members.list', channel: 'app' }, {}),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    await expect(
+      guardMemberOp(services, admin, { op: 'members.list', channel: 'app' }, {}),
+    ).resolves.toBeUndefined();
+    for (const op of ['members.setRole', 'members.remove', 'members.setAccess'])
+      await expect(guardMemberOp(services, admin, { op, channel: 'app' }, {}), op).rejects.toMatchObject({
+        code: 'not_found',
+      });
   });
 
   it('refuses an op that isn’t a member’s, whatever its input', async () => {
@@ -40,10 +55,13 @@ describe('the member guard', () => {
     ).rejects.toMatchObject({ code: 'not_found' });
   });
 
-  it('shows a member only the live channels', async () => {
+  it('shows a member only the live channels, and an admin the archived ones too', async () => {
     await expect(
       guardMemberOp(services, member, { op: 'channels.list', channel: 'app' }, { query: { archived: true } }),
     ).rejects.toMatchObject({ code: 'not_allowed' });
+    await expect(
+      guardMemberOp(services, admin, { op: 'channels.list', channel: 'app' }, { query: { archived: true } }),
+    ).resolves.toBeUndefined();
     await expect(
       guardMemberOp(services, member, { op: 'channels.list', channel: 'app' }, { query: {} }),
     ).resolves.toBeUndefined();

@@ -45,7 +45,13 @@ import { DeviceActionChoice } from '../domain/devices.js';
 import { FeedbackAssessmentMode, FeedbackIntake } from '../domain/feedback.js';
 import { HostAsksFirst } from '../domain/hosts.js';
 import { LOCAL_MODEL_KEY_MAX, LOCAL_MODEL_LABEL_MAX, LOCAL_MODEL_URL_MAX } from '../domain/local-model.js';
-import { AssistantListens, MemberAccess } from '../domain/members.js';
+import {
+  AssistantListens,
+  ChannelVisibility,
+  MEMBERS_MAX,
+  MemberAccess,
+  MemberRole,
+} from '../domain/members.js';
 import { AGENT_NOTES_MAX } from '../domain/memory.js';
 import { AttachmentKind, MessageProvenance } from '../domain/message.js';
 import { AgentEffort, ModelId } from '../domain/models.js';
@@ -107,15 +113,28 @@ import { BackupFileError } from './errors.js';
  * members-channels.md): channels (a `conversation` of kind `channel`, with `assistantListens`) and members (a `person`
  * entry's `member`); an older reader refuses the file rather than drop every channel's messages. A file that holds
  * neither is written as 6 (`backupSchemaVersionFor`): the release before them, and every box still on it, reads it as
- * it always did, and nothing in it is lost on the way.
+ * it always did, and nothing in it is lost on the way. 8 since session minor 26 (Whombat members-channels.md): who sees
+ * a channel (a channel's `visibility` and `memberIds`) and admins (a member's `role`); a reader of 7 refuses the file
+ * rather than open every picked channel to everyone or make an admin a member. A file with no picked channel and no
+ * admin is still written as 7 (or 6).
  */
-export const BACKUP_SCHEMA_VERSION = 7;
+export const BACKUP_SCHEMA_VERSION = 8;
 /** The schema version before members and channels, what a file without either is still written as. */
 export const BACKUP_SCHEMA_BEFORE_MEMBERS = 6;
+/** The schema version before who sees which channel, what a file without a picked channel or an admin is written as. */
+export const BACKUP_SCHEMA_BEFORE_CHANNEL_ACCESS = 7;
 
-/** The schema version a new file is written as: 7 only when it holds a channel or a member, else 6. */
-export function backupSchemaVersionFor(holds: { channels: boolean; members: boolean }): number {
-  return holds.channels || holds.members ? BACKUP_SCHEMA_VERSION : BACKUP_SCHEMA_BEFORE_MEMBERS;
+/**
+ * The schema version a new file is written as: 8 only when it holds a picked channel or an admin, 7 when it holds a
+ * channel or a member, else 6.
+ */
+export function backupSchemaVersionFor(holds: {
+  channels: boolean;
+  members: boolean;
+  access?: boolean;
+}): number {
+  if (holds.access) return BACKUP_SCHEMA_VERSION;
+  return holds.channels || holds.members ? BACKUP_SCHEMA_BEFORE_CHANNEL_ACCESS : BACKUP_SCHEMA_BEFORE_MEMBERS;
 }
 /** Longest line of a `.jsonl` entry, bytes (a message with a big card, an automation definition). */
 export const BACKUP_RECORD_MAX_BYTES = 4 * 1024 * 1024;
@@ -163,10 +182,14 @@ const chatFields = {
 export const BackupBlobRef = z.object({ sha256: Sha256Hex, size: Count });
 export type BackupBlobRef = z.infer<typeof BackupBlobRef>;
 
-/** A member as a backup names them (schema 7): what they may do with the assistant, and whether they were removed. */
+/**
+ * A member as a backup names them (schema 7): what they may do with the assistant, and whether they were removed; from
+ * schema 8 whether the owner made them an admin.
+ */
 export const BackupMember = z.object({
   access: MemberAccess,
   removedAt: Timestamp.nullable().default(null),
+  role: MemberRole.default('member'),
 });
 export type BackupMember = z.infer<typeof BackupMember>;
 
@@ -782,6 +805,10 @@ export const BackupConversationRecord = rec('conversation', {
   ...chatFields,
   /** A channel's “answers everything here” (schema 7); null: `mentions`, and every other conversation. */
   assistantListens: AssistantListens.nullable().default(null),
+  /** Who sees a channel (schema 8); an older file's channels are open to everyone. */
+  visibility: ChannelVisibility.default('everyone'),
+  /** The members a `picked` channel shows to (schema 8): people in the directory. */
+  memberIds: z.array(PrincipalId).max(MEMBERS_MAX).default([]),
   createdAt: Timestamp,
 });
 export type BackupConversationRecord = z.infer<typeof BackupConversationRecord>;
