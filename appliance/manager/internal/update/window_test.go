@@ -273,9 +273,10 @@ func offerFrom(t *testing.T, w *testworld.World, id string, notBefore time.Time)
 	}
 }
 
-// A rollout that starts later is a window to control and to older apps, marked as the rollout's so the apps don't offer
-// “Update now” for it (it can't skip it). Its time is the first both the rollout and the owner's hours allow.
-func TestRolloutStartIsAWindowUpdateNowCantSkip(t *testing.T) {
+// A rollout that starts later is a window to control and to older apps. Its time is the first both the rollout and the
+// owner's hours allow; when the hours are shut at the rollout's start, Update now installs it at that start instead, so
+// the button shows until it is pressed. After that only the rollout holds it (no button).
+func TestRolloutStartOutsideTheHoursUpdateNowInstallsAtTheStart(t *testing.T) {
 	t.Parallel()
 	w := testworld.NewAt(t, night)
 	fast(w)
@@ -288,17 +289,21 @@ func TestRolloutStartIsAWindowUpdateNowCantSkip(t *testing.T) {
 	if wt := update.WaitingOf(w.State()); wt == nil || wt.Rollout || !wt.Until.Equal(tomorrow) {
 		t.Fatalf("before the hours: %+v", wt)
 	}
-	// 04:00: the hours are open, the rollout holds it.
+	// 04:00: the hours are open, but they close before the rollout starts: still the hours' wait, which the button skips.
 	w.Clock.Set(night.Add(3 * time.Hour))
-	run(t, w, 20, func(st *update.State) bool { return st.Candidate.Deferral.Rollout })
+	for i := 0; i < 5; i++ {
+		if _, err := w.Engine.Step(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
 	st := w.State()
-	if wt := update.WaitingOf(st); wt == nil || wt.Reason != release.UpdateWaitReasonWindow || !wt.Until.Equal(tomorrow) {
+	if wt := update.WaitingOf(st); wt == nil || wt.Rollout || wt.Reason != release.UpdateWaitReasonWindow || !wt.Until.Equal(tomorrow) {
 		t.Fatalf("in the hours: %+v", wt)
 	}
 	if r := update.WaitingReport(st); r == nil || r.Reason != release.UpdateWaitReasonWindow {
 		t.Fatalf("control hears %+v", r)
 	}
-	// An older app may still press Update now: it lets the release through the owner's hours, never the rollout's start.
+	// Update now lets the release through the owner's hours, never the rollout's start.
 	approve(t, w, testworld.RuntimeGood)
 	run(t, w, 20, func(st *update.State) bool { return update.WaitingOf(st).Until.Equal(ten) })
 	if wt := update.WaitingOf(w.State()); !wt.Rollout {

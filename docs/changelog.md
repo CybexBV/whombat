@@ -10,8 +10,8 @@ them once they have been tried on Beta.
 - With your own update hours set, an update no longer starts installing just after they end, and Update now only
   shows when pressing it really installs the update sooner.
 - Setting up your backups with your passkey no longer sits on “Saving…” for minutes after Whombat Link took it.
-- Digger answers about a third of a second sooner: it keeps Claude ready between your messages.
-- Use Digger works: it no longer says Claude isn’t installed when it is.
+- On Beta, Digger answers about a third of a second sooner: it keeps Claude ready between your messages.
+- On Beta, Use Digger works: it no longer says Claude isn’t installed when it is.
 - On Beta you can try Digger, Whombat’s own quicker way to run your assistant: switch on Use Digger in Settings → AI
   and model → AI on this Whombat. Chats you already have stay as they are.
 - In the phone app, a room slides in from the side when you open it from Chat, as a thread does, and you can swipe

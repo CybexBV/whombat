@@ -124,13 +124,13 @@ func (e *Engine) setWindow(w Window) error {
 	return e.persist(st, st.Phase, note)
 }
 
-// ownerWindowShut reports whether the owner's window keeps the candidate waiting now, and when it opens. “Update now”
-// (WindowSkip) lets the one release it was given for through.
-func (e *Engine) ownerWindowShut(st *State) (bool, time.Time) {
+// ownerWindowShut reports whether the owner's window keeps the candidate waiting at `at`, and when it opens. “Update
+// now” (WindowSkip) lets the one release it was given for through.
+func (e *Engine) ownerWindowShut(st *State, at time.Time) (bool, time.Time) {
 	if st.WindowSkip != "" && st.Candidate != nil && st.WindowSkip == st.Candidate.Tuple.ReleaseID {
 		return false, time.Time{}
 	}
-	open, next := WindowOf(st).openAt(e.now())
+	open, next := WindowOf(st).openAt(at)
 	return !open, next
 }
 

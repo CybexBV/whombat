@@ -57,18 +57,19 @@ func (e *Engine) blocked(st *State) (string, time.Duration) {
 	if e.lockedByOther(st) != nil {
 		return "lock", e.Policy.IdleInterval
 	}
-	nb := time.Unix(st.Candidate.NotBefore, 0)
-	rollout := e.now().Before(nb)
-	if shut, next := e.ownerWindowShut(st); shut {
-		// The rollout reaches this box only later, inside the owner's hours: letting the release through the hours
-		// (Update now) wouldn't make it any earlier, so it is the rollout that holds it.
-		if open, _ := WindowOf(st).openAt(nb); rollout && open {
-			return "rollout", min(nb.Sub(e.now()), e.Policy.IdleInterval)
+	now := e.now()
+	// Before the rollout's start the release waits for it, and then for the owner's hours when they are shut by then.
+	// Update now lets it through the hours, never the rollout's start: it is the rollout's wait (no button) only when the
+	// hours are open at that moment, or skipped already, so pressing it couldn't make the install any earlier.
+	if nb := time.Unix(st.Candidate.NotBefore, 0); now.Before(nb) {
+		recheck := min(nb.Sub(now), e.Policy.IdleInterval)
+		if shut, _ := e.ownerWindowShut(st, nb); shut {
+			return "window", recheck
 		}
-		return "window", min(max(next.Sub(e.now()), time.Second), e.Policy.IdleInterval)
+		return "rollout", recheck
 	}
-	if rollout {
-		return "rollout", min(nb.Sub(e.now()), e.Policy.IdleInterval)
+	if shut, next := e.ownerWindowShut(st, now); shut {
+		return "window", min(max(next.Sub(now), time.Second), e.Policy.IdleInterval)
 	}
 	return "", 0
 }

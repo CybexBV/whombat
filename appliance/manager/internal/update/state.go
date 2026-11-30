@@ -180,9 +180,9 @@ type Deferral struct {
 	// Until is when a wait for a window ends: the first moment the owner's hours and the rollout's start both allow.
 	Until     time.Time `json:"until,omitempty"`
 	ProbeFrom time.Time `json:"probeFrom,omitempty"`
-	// Rollout marks a window wait held by the rollout's start (the assignment's notBefore) rather than the owner's
-	// hours. Everyone who reads the journal still sees a window; the apps use this to leave out “Update now”, which
-	// can't skip it.
+	// Rollout marks a window wait only the rollout's start (the assignment's notBefore) holds: the owner's hours are
+	// open by then, or skipped already. Everyone who reads the journal still sees a window; the apps use this to leave
+	// out “Update now”, which couldn't make the install any earlier.
 	Rollout bool `json:"rollout,omitempty"`
 }
 

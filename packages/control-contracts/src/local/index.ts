@@ -1073,8 +1073,9 @@ export const UpdateWaiting = z.object({
    */
   until: Rfc3339.optional(),
   /**
-   * True for a `window` wait held by the rollout's start (the assignment's notBefore) rather than the owner's hours:
-   * “Update now” can't skip it, so the app doesn't offer it. Absent otherwise, and from an older manager.
+   * True for a `window` wait only the rollout's start (the assignment's notBefore) holds, the owner's hours being open
+   * by then or skipped: “Update now” couldn't help, so the app doesn't offer it. Absent otherwise, and from an older
+   * manager.
    */
   rollout: z.boolean().optional(),
 });
