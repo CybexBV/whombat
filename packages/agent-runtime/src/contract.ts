@@ -5,6 +5,7 @@
  * stream is for progress, the final reply text and failures.
  */
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
+import type { Duplex } from 'node:stream';
 import type { AgentEffort, FastSkippedReason, ProviderModel } from '@whombat/core';
 import type { DispatchContext } from '@whombat/core/contracts';
 import type { Confinement } from './access';
@@ -370,7 +371,9 @@ export type TurnEvent =
        * `rate_limit`, …), Codex's `codexErrorInfo` (`badRequest`, `other`, …). Read with the message (`modelRefused`).
        */
       code?: string;
-    };
+    }
+  /** Engine-reported phase timestamp for turn latency measurements. */
+  | { type: 'timing'; phase: string; atMs: number };
 
 /**
  * What a turn's model calls used, as the provider bills them (docs/decisions/prompt-efficiency.md PE-04). Every call
@@ -416,12 +419,24 @@ export const BASIC_CAPABILITIES: ProviderCapabilities = Object.freeze({
  * What a provider adds to its turn's managed task sandbox besides what the runner gives every turn (a Hermes profile,
  * the CLI Hermes starts, the MCP bridge): hermes-engine.md HE-S18.
  */
+/** One JSON-lines connection to Digger in the person's pod, bound to a single dispatch attempt and revoked on close. */
+export interface PodDiggerConnection {
+  /** Connected JSON-lines socket to Digger inside the pod. */
+  readonly socket: Duplex;
+  /** Per-attempt routing reference for commands, logins and gateway requests; revoked when closed. */
+  readonly attemptRef: string;
+  /** Closes the socket and revokes the per-attempt bindings immediately. */
+  close(): void;
+}
+
 /** A turn's place in its person's pod (hermes-native.md HN-W01…HN-W04; the runner's `PodManager`). */
 export interface TurnPod {
   /** Whombat's MCP endpoint as Hermes reaches it inside the pod (each session's bridge gets the turn's token). */
   readonly mcpUrl: string | undefined;
   /** The pod's spare `hermes acp`, the session's folder `cwd` made as an empty placeholder there (HN-W02, HN-W03). */
   spawnAcp(cwd: string): ChildProcessWithoutNullStreams;
+  /** Opens a per-attempt JSON-lines connection to Digger in the pod, revoking its bindings when closed. */
+  connect?(cwd: string, signal?: AbortSignal): Promise<PodDiggerConnection>;
   /** The Hermes session the turn runs in: its commands, logins, browser and model requests reach this turn (HN-W04). */
   bind(session: string): void;
 }

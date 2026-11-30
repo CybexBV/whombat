@@ -88,6 +88,7 @@ export * from './conversations.js';
 export * from './councils.js';
 export * from './delegations.js';
 export * from './deployments.js';
+export * from './digger.js';
 export * from './dispatches.js';
 export * from './distribution.js';
 export * from './endpoint.js';

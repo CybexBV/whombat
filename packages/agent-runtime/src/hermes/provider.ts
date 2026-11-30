@@ -43,7 +43,6 @@
 import { constants } from 'node:fs';
 import { access, lstat, mkdir, readdir, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type {
   LoadSessionResponse,
   McpServer,
@@ -54,7 +53,7 @@ import type {
 } from '@agentclientprotocol/sdk';
 import { MCP_SERVER_NAME } from '@whombat/core/contracts';
 import { agentEnv } from '../access';
-import { commandInstall, resolveCommand } from '../access/managed/sandbox';
+import { commandInstall } from '../access/managed/sandbox';
 import type { AcpNegotiated } from '../acp/capabilities';
 import { ACP_PROTOCOL_VERSION, negotiatedFrom } from '../acp/capabilities';
 import {
@@ -110,6 +109,7 @@ import {
   writeSessionFiles,
 } from './config';
 import type { HermesLoopSource } from './own-loop';
+import { HERMES_MCP_BRIDGE, personPodNeeds } from './pod-needs';
 import { ASK_ANSWERS_DIR, hermesPolicy, pluginApproval } from './policy';
 import {
   clearLentLogin,
@@ -131,8 +131,7 @@ import { vaultMcpConfig, vaultMcpEnv } from './vault-mcp';
 export const HERMES_LABEL = 'Hermes';
 /** How Whombat stores a Hermes session id (`providerSessionId`): never mistaken for a Claude or Codex one. */
 export const HERMES_SESSION_PREFIX = 'hermes:';
-/** The bridge Hermes starts for Whombat's MCP tools (`node mcp-bridge.mjs <url>`). */
-export const HERMES_MCP_BRIDGE = fileURLToPath(new URL('./mcp-bridge.mjs', import.meta.url));
+export { HERMES_MCP_BRIDGE };
 
 export function isHermesSessionId(id: string | null | undefined): id is string {
   return (
@@ -535,28 +534,7 @@ export class HermesProvider implements AgentProvider {
    * sandbox of its own in their profile (HN-W14, OP-17): null.
    */
   async podNeeds(input: TurnInput): Promise<PodNeeds | null> {
-    if (isOutsideTurn(input.context)) return null;
-    const profile = this.profileOf(input);
-    await prepareHermesProfile(this.root(), profile);
-    const env = this.#env();
-    const bin = realCommand(this.bin(), env);
-    // Claude Code for DirectSDK, whichever provider this turn's is: the pod serves the person's Claude sessions too.
-    const claude = resolveCommand(providerExecutable('claude', env), env.PATH)
-      ? realCommand(providerExecutable('claude', env), env)
-      : null;
-    return {
-      profile,
-      bin,
-      installs: [...(claude ? commandInstall(claude, env.PATH) : []), ...hermesInstalls(bin)],
-      readable: [dirname(HERMES_MCP_BRIDGE)],
-      denied: this.#privateDirs(profile),
-      path: [dirname(bin)],
-      env: {
-        HERMES_HOME: profile,
-        ...(claude ? { CLAUDE_SUBSCRIPTION_DIRECTSDK_COMMAND: claude } : {}),
-      },
-      credentialEnv: { ...(input.credential?.env ?? {}) },
-    };
+    return personPodNeeds({ root: this.root(), bin: this.bin(), env: this.#env() }, input);
   }
 
   /** Whombat's MCP server for a session: the stdio bridge to the dispatch's MCP endpoint, its token in its env. */

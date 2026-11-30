@@ -27,6 +27,8 @@ import {
   type CliKind,
   checkHermes,
   cliAvailability,
+  DiggerProvider,
+  type DiggerProviderOptions,
   HermesProvider,
   type HermesProviderOptions,
   hermesBin,
@@ -34,12 +36,15 @@ import {
   hermesRoot,
   isScriptedHermes,
   listCliModels,
+  resolveDiggerPodConfig,
   unavailableKind,
 } from '@whombat/agent-runtime';
 import { chatgptModels, chatgptSteps } from '@whombat/agent-runtime/providers';
 import {
+  type AgentEngine,
   type AgentProvider as AgentProviderKind,
   AiGatewaySwitches,
+  DEFAULT_AGENT_ENGINE,
   type HermesCheck,
   type ProviderCheck,
   type ProviderModel,
@@ -56,10 +61,19 @@ export interface ProviderRegistry {
   /** Providers this runner claims dispatches for (the claim body's `providers`); empty while Hermes isn't ready. */
   claims(): AgentProviderKind[];
   /**
-   * The provider that runs an agent configured for `configured`, or null when this runner can't run it now. A turn
-   * through the AI gateway (`gateway`) keeps its route even when the switch went off since its claim (AIG-07).
+   * Agent engines this runner can claim dispatches for (the claim body's `engines`).
+   * Reports `['hermes', 'digger']` when Digger can run here, `['hermes']` otherwise, or `[]` when nothing is ready.
    */
-  for(configured: AgentProviderKind, options?: { gateway?: boolean }): AgentProvider | null;
+  engines?(): AgentEngine[];
+  /**
+   * The provider that runs an agent configured for `configured`, or null when this runner can't run it now. A turn
+   * through the AI gateway (`gateway`) keeps its route even when the switch went off since its claim; `engine` picks
+   * between Hermes (default) and Digger.
+   */
+  for(
+    configured: AgentProviderKind,
+    options?: { gateway?: boolean; engine?: AgentEngine },
+  ): AgentProvider | null;
   /**
    * The burrow's AI gateway switches from the latest heartbeat (AIG-16; null: none, or a server without them). Returns
    * whether what this runner claims for changed, so a waiting claim can end (SUB-53).
@@ -147,6 +161,11 @@ export interface RegistryOptions {
    * an answer (`settleMs`), the environment its turns are built from (`env`).
    */
   hermes?: Partial<Omit<HermesProviderOptions, 'kind'>>;
+  /**
+   * Digger's options (`DiggerProviderOptions` minus `kind`), or `false` to disable Digger on this runner.
+   * Enabled automatically when Digger's bundle or dev entry is resolvable (or `connect` is provided in tests).
+   */
+  digger?: Partial<Omit<DiggerProviderOptions, 'kind'>> | false;
   /** How Hermes is checked instead of `checkHermes` (unit tests). */
   hermesCheck?: () => Promise<HermesCheck>;
   /** How a CLI is checked instead of `cliAvailability` (unit tests). */
@@ -195,8 +214,8 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
       new HermesProvider({
         ...options.hermes,
         kind,
-        // A ChatGPT turn naming no model tells Hermes the default of Hermes's own list (HE-67); the scripted Hermes
-        // (HE-46) takes any name.
+        // A ChatGPT turn naming no model tells Hermes the default of Hermes's own list; the scripted Hermes
+        // takes any name.
         defaultModel: () =>
           kind !== 'codex'
             ? null
@@ -205,6 +224,23 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
       }),
     ]),
   );
+  const diggerOptions = options.digger === false ? null : (options.digger ?? {});
+  const diggerReady = diggerOptions !== null && Boolean(diggerOptions.connect || resolveDiggerPodConfig(env));
+  const diggerProviders = diggerReady
+    ? new Map<AgentProviderKind, DiggerProvider>(
+        (['claude', 'codex', 'local'] as const).map((kind) => [
+          kind,
+          new DiggerProvider({
+            ...diggerOptions,
+            kind,
+            env,
+            hermesBin: bin,
+            root: options.hermes?.root ?? hermesRoot(env),
+            ...(options.hermes?.log ? { log: options.hermes.log } : {}),
+          }),
+        ]),
+      )
+    : null;
   const clis = new Map<CliKind, CliEntry>();
   let hermes: HermesCheck = { ready: false, version: null, problem: 'broken', detail: 'Not checked yet.' };
   let hermesAt = 0;
@@ -342,14 +378,22 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
     if (scripted()) return [...LIVE_PROVIDERS, 'local'];
     return [...LIVE_PROVIDERS.filter((k) => installed(k) || gateway[k]), 'local'];
   };
+  const engines = (): AgentEngine[] => {
+    if (!hermes.ready) return [];
+    return diggerProviders ? ['hermes', 'digger'] : ['hermes'];
+  };
   return {
     claims,
+    engines,
     for(configured, route) {
       if (!hermes.ready) return null;
-      const provider = providers.get(configured) ?? null;
+      const engine: AgentEngine = route?.engine ?? DEFAULT_AGENT_ENGINE;
+      const map = engine === 'digger' ? diggerProviders : providers;
+      const provider = map?.get(configured) ?? null;
+      if (!provider) return null;
       if (configured === 'local') return provider;
-      // A turn through the AI gateway runs on Hermes's own loop and needs no CLI here (HE-S50); the scripted Hermes
-      // runs none (HE-46).
+      // A turn through the AI gateway runs on the engine's own loop and needs no CLI here; the scripted Hermes
+      // runs none.
       return installed(configured) || route?.gateway || scripted() ? provider : null;
     },
     setGateway(switches) {

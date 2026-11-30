@@ -88,6 +88,8 @@ export const ENTRIES = {
   'onepassword-worker': 'apps/server/src/vault/onepassword/worker.ts',
   /** The commands' network (docs/decisions/one-person.md OP-S106): `whombat-agent-net`, under its own uid. */
   'agent-net': 'apps/agent-net/src/index.ts',
+  /** Digger: Whombat's warm agent engine run inside the person's pod (`packages/digger/src/main.ts`). */
+  digger: 'packages/digger/src/main.ts',
 } as const;
 /**
  * Files a bundle opens next to itself (`new URL('./<name>', import.meta.url)`), shipped as they are in `app/` (MR-77):
