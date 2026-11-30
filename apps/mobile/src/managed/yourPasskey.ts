@@ -5,6 +5,7 @@
  * here too” was put off, and the phone's own words. The steps themselves are the shared client's
  * (`signInWithPersonalPasskey`, `setUpPersonalPasskeyHere`, `linkPersonalPasskey`). Pure: no React Native here.
  */
+import { createClient } from '@whombat/client';
 import {
   type ApplianceRegistry,
   type KnownAppliance,
@@ -17,7 +18,7 @@ import {
   personalPasskeyWords,
   type SyncStorage,
 } from '@whombat/client/managed';
-import { OperationError } from '@whombat/client/session';
+import { type ApplianceSession, OperationError } from '@whombat/client/session';
 import { type PersonalPasskeyList, personalPasskeyRpIdFor } from '@whombat/protocol/session';
 import { mobileTranslator } from '../i18n/translate';
 import { COMMUNITY_ORG } from './community';
@@ -97,6 +98,47 @@ export function keepSignedIn(
   }
   const last = registry.lastUsed();
   return { opened, open: last && opened.includes(last) ? last : (opened[0] ?? null) };
+}
+
+/* Their names ------------------------------------------------------------------------------------------------- */
+
+/** The Whombat's own name, from its answer to who this phone is there (`me.get`); null when it doesn't say. */
+async function nameThere(session: ApplianceSession): Promise<string | null> {
+  const me = await createClient({ session }).me.get({ deadlineMs: 8_000 });
+  return me.memberships[0]?.burrowName?.trim() || null;
+}
+
+/**
+ * Names the Whombats this phone is let in at but never saw named (a sign-in with your passkey keeps them all before any
+ * is opened): each is asked its own name, one at a time, and keeps it, so the switcher says it instead of a key. One
+ * that doesn't answer stays unnamed and is asked again next time. Answers the devices named.
+ */
+export async function nameUnnamedWhombats(
+  registry: ApplianceRegistry,
+  connect: (device: string) => ApplianceSession | null,
+  options: { except?: string | null; read?: (session: ApplianceSession) => Promise<string | null> } = {},
+): Promise<string[]> {
+  const read = options.read ?? nameThere;
+  const named: string[] = [];
+  const unnamed = registry.list().filter((k) => k.enrolled && !k.name && k.device !== options.except);
+  for (const k of unnamed) {
+    const session = connect(k.device);
+    if (!session) continue;
+    try {
+      session.connect();
+      const name = await read(session);
+      const now = registry.get(k.device);
+      if (name && now && !now.name) {
+        registry.put({ ...now, name });
+        named.push(k.device);
+      }
+    } catch {
+      // Not reached now: asked again at the next start.
+    } finally {
+      session.close();
+    }
+  }
+  return named;
 }
 
 /* How it went, per Whombat --------------------------------------------------------------------------------------- */

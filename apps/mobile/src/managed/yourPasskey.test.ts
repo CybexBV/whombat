@@ -20,6 +20,7 @@ import {
   enrollWaysFor,
   keepSignedIn,
   missingPasskey,
+  nameUnnamedWhombats,
   ownAddressOf,
   personalNeedsResult,
   personalOutcomeRows,
@@ -147,6 +148,37 @@ describe('what a sign-in with your passkey keeps', () => {
       direct: known.direct,
     });
     expect(record.ownAddress).toBeUndefined();
+  });
+
+  it('asks each Whombat a sign-in kept without a name for it, once, and leaves one that doesn’t answer for later', async () => {
+    const registry = createRegistry('community', memoryStorage());
+    for (const [p, host] of [
+      [HOME, 'home.whombat.app'],
+      [CABIN, 'cabin.whombat.app'],
+      [SHED, 'shed.whombat.app'],
+    ] as const)
+      registry.put(signedInRecord(open(p, host) as never, undefined));
+    const asked: string[] = [];
+    const closed: string[] = [];
+    const session = (device: string) =>
+      ({ connect: () => asked.push(device), close: () => closed.push(device) }) as never;
+    const named = await nameUnnamedWhombats(registry, session, {
+      except: HOME,
+      read: async () => {
+        const device = asked[asked.length - 1];
+        if (device === SHED) throw new Error('not reached');
+        return device === CABIN ? 'Cabin' : null;
+      },
+    });
+    expect(named).toEqual([CABIN]);
+    expect(registry.get(CABIN)?.name).toBe('Cabin');
+    expect(registry.get(SHED)?.name).toBeNull();
+    expect(asked).not.toContain(HOME);
+    expect(closed.sort()).toEqual([CABIN, SHED].sort());
+    // Named once: not asked again.
+    asked.length = 0;
+    await nameUnnamedWhombats(registry, session, { except: HOME, read: async () => null });
+    expect(asked).toEqual([SHED]);
   });
 
   it('writes only the Whombats that opened, and opens the one used last among them', () => {
