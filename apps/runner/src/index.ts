@@ -202,6 +202,10 @@ const hermesHomeService = new HermesHomeService({
   root: hermesRootDir,
   // A step quiesces the person's pod first (HN-W11).
   ...(pods ? { pods } : {}),
+  // Forgetting a Digger session also drops the engine's warm copy when the person's pod runs; it never wakes the pod.
+  ...(pods
+    ? { digger: { forgetSession: (id: string) => pods.forgetDiggerSession('person', id).then(() => {}) } }
+    : {}),
   bin: hermesBin(process.env),
   // Hermes's skills steps run in the runner's own state, outside the Hermes root (hermes-skills.md HSK-S03).
   skillsState: join(config.WHOMBAT_RUNNER_STATE ?? join(config.WHOMBAT_HOME, 'runner'), 'hermes-skills'),

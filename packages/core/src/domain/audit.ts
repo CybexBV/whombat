@@ -190,6 +190,8 @@ export const EVENT_TYPES = {
   // RA-20); an agent's notes changed by it or a person (ids and counts, never the text, RA-21); a schedule made, paused,
   // resumed or ended (ids, `when` and status, never the prompt, RA-30).
   'burrow.agents_lan_changed': 'Keys',
+  // Developer switch: whether new private chats start on Digger (docs/digger/plan.md).
+  'burrow.digger_new_chats_changed': 'System',
   'profile.changed': 'System',
   'notes.changed': 'Keys',
   'schedule.created': 'System',

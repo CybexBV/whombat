@@ -50,6 +50,11 @@ export const Burrow = z.object({
    * person or the assistant changes it with `place.set`.
    */
   place: Place.nullable().default(null),
+  /**
+   * Developer switch for Digger (docs/digger/plan.md): when true, new private chats of the owner start on Digger;
+   * absent or false = off. Switched with `burrows.setDiggerNewChats`.
+   */
+  diggerNewChats: z.boolean().optional(),
   createdAt: Timestamp,
 });
 export type Burrow = z.infer<typeof Burrow>;
@@ -57,4 +62,9 @@ export type Burrow = z.infer<typeof Burrow>;
 /** Whether agents may reach the local network (RA-41, LN-01; the default: yes). */
 export function agentsReachLanOn(burrow: { agentsReachLan?: boolean }): boolean {
   return burrow.agentsReachLan !== false;
+}
+
+/** Whether new private chats of the owner start on Digger (default: off). */
+export function diggerNewChatsOn(burrow: { diggerNewChats?: boolean | null } | null | undefined): boolean {
+  return burrow?.diggerNewChats === true;
 }

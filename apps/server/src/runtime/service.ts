@@ -29,9 +29,10 @@ import {
   providerDeclinedContent,
 } from '@whombat/agent-runtime/failures';
 import {
+  type AgentEngine,
   type AgentProvider,
   type AgentSetupStatus,
-  type ChatRuntime,
+  DEFAULT_AGENT_ENGINE,
   type DispatchContext,
   defaultAgentProvider,
   LIVE_PROVIDERS,
@@ -43,7 +44,6 @@ import {
   type runnerApi,
   type TurnFailureReport,
   topics,
-  type UnrunnableCause,
   unrunnableReply,
 } from '@whombat/core';
 import { and, asc, eq, gt, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
@@ -54,12 +54,13 @@ import { HANDED_OVER_ERROR } from '../automations/handed-over';
 import { forgetLateMailSession } from '../automations/mail-text';
 import { previewsFor } from '../browser/previews';
 import { correctRanOn } from '../chats/ran-on';
-import { clientJustInstalled } from '../clients/service';
 import { failDispatchRuns } from '../commands/agent-runs';
 import { settleAgentStatus } from '../commands/agent-status';
 import type { Tx } from '../db/client';
 import {
   agentSchedules,
+  burrows,
+  chatThreadEngines,
   dispatches,
   feedbackAssessments,
   principals,
@@ -72,13 +73,12 @@ import { personOfAccountIn } from '../domain/turn-person';
 import { stoppableTurn } from '../domain/turn-stop';
 import { AssessmentRefused, parseRefusedError, refusedError } from '../feedback/assessment';
 import { AssessmentAlreadyRecorded } from '../feedback/dispatch';
-import { gatewayRoute, recordGatewayRoute, sessionOnOtherRoute } from '../gateway/claim';
+import { ownSignIns } from '../gateway/claim';
 import { gatewaySwitchesAnywhere } from '../gateway/store';
 import { ApiError, notFound } from '../lib/errors';
 import { DEFAULT_MCP_LIMITS, type McpLimits, McpRateLimiter } from '../mcp/rate-limit';
 import { mcpToolList } from '../mcp/server';
 import { loadMessageRow } from '../read/messages';
-import { loadPrincipalRow } from '../read/principals';
 import { toSearchAnswer } from '../read/search';
 import { postWaitingScheduleCards } from '../schedules/commands';
 import type { Services } from '../services';
@@ -92,6 +92,15 @@ import {
 import { cappedAtClaim } from './asker';
 import { buildDispatchContext, type DispatchRow, previousSessionForRun } from './context';
 import { dispatchScopeOf, runInDispatchScope } from './dispatch-scope';
+import {
+  anyBurrowDiggerOn,
+  candidateDiggerEligible,
+  decideClaimEngine,
+  diggerCandidateSql,
+  findUnrunnableDispatches,
+  resolveClaimRouteAndEngine,
+  runnerEnginesOf,
+} from './engine-claim';
 import { failureReportOf, publicRefusal, recordTurnFailure, requeueSuperseded } from './failure';
 import { noteModelFallback } from './model-fallback';
 import { outsidersWrote } from './outsiders-marks';
@@ -101,13 +110,15 @@ import { afterRunTurn, reconcileLiveRuns } from './run-recovery';
 import {
   chooseSession,
   forgetAheadSession,
+  isEngineSessionId,
   resumedCacheResult,
   resumedEarlierSession,
+  sessionMatchesEngine,
   sessionReport,
   usesSessions,
 } from './sessions';
 import { FollowUps } from './steering';
-import { turnProvider, turnProviderSql } from './turn-runtime';
+import { turnProviderSql } from './turn-runtime';
 
 export type ClaimBody = z.output<typeof runnerApi.claim.body>;
 export type ProgressBody = z.output<typeof runnerApi.progress.body>;
@@ -187,6 +198,7 @@ interface RunnerInfo {
   runnerId: string;
   name: string | null;
   providers: AgentProvider[];
+  engines: AgentEngine[];
   lastSeen: number;
   /** What it last reported about the host (heartbeat `status`); null from runners that don't say. */
   status: RunnerStatus | null;
@@ -296,6 +308,7 @@ export class RunnerRuntime {
       runnerId,
       name: info.name ?? prev?.name ?? null,
       providers: info.providers ?? prev?.providers ?? [],
+      engines: info.engines ?? prev?.engines ?? [DEFAULT_AGENT_ENGINE],
       lastSeen: Date.now(),
       status: info.status ?? prev?.status ?? null,
     });
@@ -416,57 +429,29 @@ export class RunnerRuntime {
   /* Claim ---------------------------------------------------------------------------------------- */
 
   async claim(body: ClaimBody, signal?: AbortSignal): Promise<DispatchContext | null> {
+    const engines = runnerEnginesOf(body.engines);
     this.claimers.add(body.runnerId);
     this.seen(body.runnerId, {
       providers: body.providers,
+      engines,
       ...(body.name ? { name: body.name } : {}),
     });
     const deadline = Date.now() + body.waitMs;
     for (;;) {
       if (this.closed || signal?.aborted) return null;
-      const row = await this.claimOne(body.runnerId, body.providers);
+      const row = await this.claimOne(body.runnerId, body.providers, engines);
       if (row) {
-        // The AI gateway (ai-gateway.md AIG-07, AIG-12, AIG-22): with the switch on for the agent's provider the turn
-        // goes through the gateway and no sign-in is used. When the gateway is gone or doesn't answer, the person's own
-        // Claude or ChatGPT subscription takes it; with neither, or a used-up pool, it doesn't start.
-        const route = await gatewayRoute(this.services, this.services.db, row, body.providers);
-        if (route.kind === 'refused') {
-          // A provider failure, as the runner classifies a gateway it can't use (AIG-D06): Try again, no requeue.
+        const outcome = await resolveClaimRouteAndEngine(this.services, row, body.providers, engines);
+        if (outcome.kind === 'refused') {
           await this.finalize(row.id, {
             outcome: 'failed',
-            error: route.code,
-            refusal: route.text,
+            error: outcome.code,
+            refusal: outcome.text,
             failure: { code: 'provider' },
           });
           continue;
         }
-        const gateway = route.kind === 'gateway' ? route.context : null;
-        const fallback = route.kind === 'fallback' ? route : null;
-        if (fallback)
-          this.services.log.info(
-            { dispatchId: row.id, from: fallback.from, to: fallback.provider, code: fallback.code },
-            'ai gateway: it can’t take this turn, so it runs on the person’s own sign-in',
-          );
-        if (gateway || fallback || row.gatewayProvider) {
-          // A turn tried again on another route than its last attempt can't resume that attempt's session: it lives in
-          // the other CLI home (AIG-10); nor can one whose thread's session last ran on another route.
-          const runtime: ChatRuntime | undefined =
-            fallback && fallback.provider !== fallback.from ? { provider: fallback.provider } : undefined;
-          const provider =
-            runtime?.provider ??
-            gateway?.provider ??
-            turnProvider((await loadPrincipalRow(this.services.db, row.agentId))?.runtime, row);
-          const fresh =
-            (row.attempts > 1 && (row.gatewayProvider ?? null) !== (gateway?.provider ?? null)) ||
-            (await sessionOnOtherRoute(this.services.db, row, {
-              provider,
-              gatewayProvider: gateway?.provider ?? null,
-            }));
-          await recordGatewayRoute(this.services, row.id, gateway?.provider ?? null, { fresh, runtime });
-          if (fresh) row.providerSessionId = null;
-          if (runtime) row.runtime = runtime;
-          row.gatewayProvider = gateway?.provider ?? null;
-        }
+        const gateway = outcome.gateway;
         await this.settleStatus(row);
         try {
           return await buildDispatchContext(this.services, row, { gateway });
@@ -505,7 +490,11 @@ export class RunnerRuntime {
   }
 
   /** Leases the oldest claimable dispatch, or returns null. */
-  async claimOne(runnerId: string, providers: readonly AgentProvider[]): Promise<DispatchRow | null> {
+  async claimOne(
+    runnerId: string,
+    providers: readonly AgentProvider[],
+    engines: readonly AgentEngine[] = [DEFAULT_AGENT_ENGINE],
+  ): Promise<DispatchRow | null> {
     // Draining for an update (MR-15): no new turns start; queued dispatches wait, durable, for the resume.
     if (this.services.maintenance.paused) return null;
     // Nothing queued that is due: no transaction and no claim lock (an idle long-poll costs one indexed read, SV-03).
@@ -518,7 +507,10 @@ export class RunnerRuntime {
       )
       .limit(1);
     if (!due) return null;
-    const claimed = await this.claimInTx(runnerId, providers);
+    const claimingEngines = runnerEnginesOf(engines);
+    const diggerOn = await anyBurrowDiggerOn(this.services.db);
+    const claudeOwnAuthMode = diggerOn ? (await ownSignIns(this.services)).claude?.authMode : undefined;
+    const claimed = await this.claimInTx(runnerId, providers, claimingEngines, claudeOwnAuthMode);
     // A turn asked to do a plan step: the step says “Working” (work-supervision WS-05).
     if (claimed?.planId) await followDispatch(this.services, claimed);
     return claimed;
@@ -527,20 +519,31 @@ export class RunnerRuntime {
   private async claimInTx(
     runnerId: string,
     providers: readonly AgentProvider[],
+    claimingEngines: readonly AgentEngine[],
+    claudeOwnAuthMode: string | null | undefined,
   ): Promise<DispatchRow | null> {
+    const connectedRunners = this.connectedRunners();
     const picked = await this.services.pipeline.transactAccount(async (tx, txSession) => {
       await tx.execute(sql`select pg_advisory_xact_lock(${CLAIM_LOCK})`);
       const now = this.services.clock();
       const candidates = await tx
-        .select({ d: dispatches })
+        .select({
+          d: dispatches,
+          provider: turnProviderSql,
+          diggerNewChats: burrows.diggerNewChats,
+          threadEngine: chatThreadEngines.engine,
+        })
         .from(dispatches)
         .innerJoin(principals, eq(principals.id, dispatches.agentId))
+        .innerJoin(burrows, eq(burrows.id, dispatches.burrowId))
+        .leftJoin(chatThreadEngines, eq(chatThreadEngines.rootId, dispatches.threadRootId))
         .where(
           and(
             eq(dispatches.state, 'queued'),
             or(isNull(dispatches.notBefore), lte(dispatches.notBefore, now)),
             // The provider the turn runs on: its Chat thread's choice, else its agent's (chat-runtime-server.md CR-S03).
             inArray(turnProviderSql, [...providers]),
+            ...(claimingEngines.includes('hermes') ? [] : [diggerCandidateSql()]),
             // One turn in flight per (agent, conversation, thread) (hermes-native.md HN-T01): turns in different threads
             // of a conversation run side by side. A turn at the top level (no thread) runs alone in the conversation, as
             // every turn there reads the top level as its window (HN-T02), and two turns of one run never run at once,
@@ -579,7 +582,7 @@ export class RunnerRuntime {
         .limit(20);
       // Oldest first within a place (agent, conversation, thread): a pass considers only its oldest candidate.
       const taken = new Set<string>();
-      for (const { d } of candidates) {
+      for (const { d, provider, diggerNewChats, threadEngine } of candidates) {
         const pair = placeKey(d);
         if (taken.has(pair)) continue;
         taken.add(pair);
@@ -629,13 +632,31 @@ export class RunnerRuntime {
           taken.delete(pair);
           continue;
         }
+        const eligible = await candidateDiggerEligible(tx, {
+          d,
+          capped,
+          provider: provider as AgentProvider,
+          diggerNewChats,
+          threadEngine: threadEngine ?? DEFAULT_AGENT_ENGINE,
+          claudeOwnAuthMode,
+        });
+        const engine = decideClaimEngine({
+          eligible,
+          provider: provider as AgentProvider,
+          claimingEngines,
+          connectedRunners,
+        });
+        if (!engine) continue;
         // Run control resumes the run's session; a retry keeps the one it had (or, without one, starts fresh). A chat
-        // reply's first claim chooses its thread's session once the claim lock is released (`chooseClaimedSession`,
-        // TE-12).
-        // A Whombat Feedback assessment always starts a fresh session (feedback.md FB-21), even on its retry.
-        // A Looks ahead check never resumes an earlier attempt's session either (looks-ahead.md).
-        // A turn capped only now never resumes the session it had before: that one began with more than it may do.
-        const keptSession = d.providerSessionId && capped === d.capped ? d.providerSessionId : null;
+        // reply's first claim chooses its thread's session once the claim lock is released (`chooseClaimedSession`).
+        // A Whombat Feedback assessment and a Looks ahead check always start a fresh session, even on retry.
+        // A turn capped only now, or moving to another engine, never resumes its prior session.
+        const keptSession =
+          d.providerSessionId &&
+          capped === d.capped &&
+          (!isEngineSessionId(d.providerSessionId) || sessionMatchesEngine(d.providerSessionId, engine))
+            ? d.providerSessionId
+            : null;
         const session =
           d.trigger === 'feedback' || quietTurn(d.trigger)
             ? null
@@ -649,6 +670,7 @@ export class RunnerRuntime {
           .set({
             state: 'claimed',
             runnerId,
+            engine,
             claimedAt: now,
             heartbeatAt: now,
             leaseExpiresAt: new Date(now.getTime() + this.options.leaseMs),
@@ -692,8 +714,12 @@ export class RunnerRuntime {
       () => null,
     );
     return this.services.pipeline.transactAccount(async (tx) => {
-      // Capped as it was claimed: who asked may have been allowed less since it was queued.
-      const session = await chooseSession(tx, { ...queued, capped: claimed.capped }, served);
+      // Capped and engine as claimed: who asked or the engine may have changed since the turn was queued.
+      const session = await chooseSession(
+        tx,
+        { ...queued, capped: claimed.capped, engine: claimed.engine },
+        served,
+      );
       if (!session && !served) return claimed;
       const [updated] = await tx
         .update(dispatches)
@@ -1096,8 +1122,8 @@ export class RunnerRuntime {
         !row.waitsOn &&
         (uncounted || row.attempts < this.options.maxAttempts)
       ) {
-        // A resumed session that failed may be gone from Hermes: the retry starts fresh with the whole window (BP-B17).
-        const freshRetry = !uncounted && (await resumedEarlierSession(tx, row));
+        // Hermes retries a failed resumed session fresh because Hermes's store may have lost it; Digger keeps its session.
+        const freshRetry = row.engine !== 'digger' && !uncounted && (await resumedEarlierSession(tx, row));
         await tx
           .update(dispatches)
           .set({
@@ -1413,44 +1439,14 @@ export class RunnerRuntime {
     // Right after a start a runner's heartbeat may come before its first claim, which is what tells the server the
     // providers it runs: until it claimed, its turns aren't refused as ones nothing here can run.
     if (justStarted && runners.some((r) => !this.claimers.has(r.runnerId))) return 0;
-    const claimable = new Set(runners.flatMap((r) => r.providers));
-    // Hermes, which runs every turn (CT-1160): why not, when no connected runner that reported has it ready.
-    const reported = runners.flatMap((r) => (r.status ? [r.status.hermes] : []));
-    const engine = reported.length && !reported.some((h) => h.ready) ? reported[0] : null;
     const cutoff = new Date(
       now.getTime() - (runners.length ? this.options.unrunnableMs : this.options.noRunnerMs),
     );
-    // A turn on its Chat thread's choice waits for that provider (chat-runtime.md CR-04, CR-S03).
-    const provider = turnProviderSql;
-    const rows = await this.services.db
-      .select({ id: dispatches.id, provider, name: principals.name })
-      .from(dispatches)
-      .innerJoin(principals, eq(principals.id, dispatches.agentId))
-      .where(
-        and(
-          eq(dispatches.state, 'queued'),
-          or(isNull(dispatches.notBefore), lte(dispatches.notBefore, now)),
-          lte(dispatches.createdAt, cutoff),
-        ),
-      )
-      .limit(50);
+    const unrunnable = await findUnrunnableDispatches(this.services, { runners, now, cutoff });
     let answered = 0;
-    for (const row of rows) {
-      if (claimable.has(row.provider as AgentProvider)) continue;
-      // The manager has just installed its client: the runners find it at their next re-check and claim it then.
-      if (runners.length > 0 && !engine && clientJustInstalled(this.services, row.provider)) continue;
-      const cause: UnrunnableCause =
-        runners.length === 0
-          ? { kind: 'no_runner' }
-          : engine
-            ? { kind: 'engine', problem: engine.problem ?? 'broken' }
-            : row.provider === 'claude' || row.provider === 'codex'
-              ? { kind: 'provider', provider: row.provider }
-              : row.provider === 'local'
-                ? { kind: 'local' }
-                : { kind: 'no_provider' };
+    for (const { id, cause } of unrunnable) {
       const state = await this.finalize(
-        row.id,
+        id,
         { outcome: 'failed', error: `unrunnable:${cause.kind}`, refusal: unrunnableReply(cause) },
         { queuedOnly: true },
       );

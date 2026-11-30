@@ -61,8 +61,14 @@ export const HERMES_HOME_PROFILES: Readonly<Record<HermesHome, string>> = {
 /** An account id, as `by` names the person who made a change (null there: Whombat itself). */
 export const HermesAccountId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/);
 
-/** A Hermes session id as Whombat stores it after `hermes:` (`HERMES_SESSION_PREFIX`). */
-export const HermesSessionId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/);
+/**
+ * A session id in the home service: a bare Hermes session id (after `hermes:`), or a Digger session id carrying its
+ * `digger:` prefix so both engines share the durable forget path without colliding.
+ */
+export const HermesSessionId = z.string().regex(/^(?:digger:)?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/);
+
+/** A safe dispatch id segment for deleting per-dispatch write records (`digger/writes/<dispatchId>.jsonl`). */
+export const HermesDispatchId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/);
 
 /** Why a step failed, for the server to act on (the message is the runner's, never shown as is). */
 export const HermesHomeErrorCode = z.enum([
@@ -186,7 +192,15 @@ export const SESSION_METHODS = {
    * `queued` is how many it took. A session Hermes doesn't know is already gone.
    */
   'sessions.delete': {
-    params: z.object({ home: HermesHome, sessions: z.array(HermesSessionId).min(1).max(500) }),
+    params: z.object({
+      home: HermesHome,
+      sessions: z.array(HermesSessionId).min(1).max(500),
+      /** Optional dispatch ids per forgotten Digger session, so their per-dispatch write records are removed too. */
+      dispatches: z
+        .record(HermesSessionId, z.array(HermesDispatchId).max(1_000))
+        .refine((m) => Object.keys(m).length <= 500, 'too many sessions')
+        .optional(),
+    }),
     result: z.object({ queued: z.number().int().min(0) }),
   },
   /** The sessions still waiting to be deleted in a home (tests, and what a restore waits for). */

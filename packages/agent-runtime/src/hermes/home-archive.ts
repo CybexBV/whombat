@@ -22,8 +22,8 @@ export interface HermesHomeManifest {
 
 /**
  * What a profile's archive holds, by top-level name: the person's own data in their home. `scripted-hermes` is the
- * scripted stand-in's session store (HE-33), Hermes's `state.db` for tests and the demo. Never Hermes's own login store
- * (`auth.json`, a ChatGPT sign-in: HN-03).
+ * scripted stand-in's session store for tests and the demo. `digger` holds Digger's append-only session logs and
+ * per-dispatch write records. Never Hermes's own login store (`auth.json`, a ChatGPT sign-in).
  */
 export const HERMES_HOME_ENTRIES: readonly string[] = [
   'memories',
@@ -32,6 +32,7 @@ export const HERMES_HOME_ENTRIES: readonly string[] = [
   'sessions',
   'projects.db',
   'scripted-hermes',
+  'digger',
 ];
 
 /** Files no archive takes, wherever they are: locks, temporary files, backups Hermes made of a memory file. */

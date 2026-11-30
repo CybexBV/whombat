@@ -166,9 +166,11 @@ export const recordTurnFailure = defineCommand({
         )
       : null;
     const resetsAt = extraUsage ? null : (input.resetsAt ?? null);
-    // A workspace refusal the room may read names the repository, what is missing and where it's fixed (RA-DS54): the
-    // card says that, not the general “check the repository in Settings” beside it.
-    const said = input.code === 'workspace' ? publicRefusal(input.refusal) : null;
+    // A workspace refusal or a Digger write-uncertainty refusal carries its safe plain-English sentence on the card too.
+    const said =
+      input.code === 'workspace' || (input.code === 'refused' && row.engine === 'digger')
+        ? publicRefusal(input.refusal)
+        : null;
     const reason =
       extraUsage?.reason ??
       (said && said.length <= TURN_FAILURE_REASON_MAX ? said : null) ??

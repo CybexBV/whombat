@@ -3,6 +3,7 @@ import {
   AgentProvider,
   agentsReachLanOn,
   BurrowName,
+  diggerNewChatsOn,
   GATEWAY_PROVIDERS,
   gatewayKeysText,
   isValidBurrowSlug,
@@ -17,6 +18,7 @@ import {
   RepoId,
   SetAgentsReachLanBody,
   SetAiGatewayBody,
+  SetDiggerNewChatsBody,
   SetLocalModelBody,
   slugify,
   TestLocalModelBody,
@@ -347,6 +349,40 @@ export const setAiGateway = defineCommand({
       { eventId },
     );
     return { burrowId: ctx.burrow.id, eventId };
+  },
+});
+
+/**
+ * Developer switch for the Digger pilot: when on, the owner's new private Chat threads start on Digger; turning it
+ * off stops new Digger claims while existing Digger chats stay readable and deletable. Nothing changes or is signed
+ * when the value already matches.
+ */
+export const setDiggerNewChats = defineCommand({
+  name: 'set_digger_new_chats',
+  schema: SetDiggerNewChatsBody,
+  requiredKey: () => manage('change whether new private chats start on Digger'),
+  async apply(tx, ctx, input) {
+    if (input.diggerNewChats === diggerNewChatsOn(ctx.burrow))
+      return { burrowId: ctx.burrow.id, eventId: null as string | null };
+    const [row] = await tx
+      .update(burrows)
+      .set({ diggerNewChats: input.diggerNewChats })
+      .where(eq(burrows.id, ctx.burrow.id))
+      .returning();
+    const event = await ctx.emit({
+      type: 'burrow.digger_new_chats_changed',
+      kind: 'System',
+      text: input.diggerNewChats
+        ? 'Started new private chats on Digger'
+        : 'Stopped starting new private chats on Digger',
+      where: burrowWhere(ctx.services, ctx.burrow.slug),
+      payload: { diggerNewChats: input.diggerNewChats },
+    });
+    if (row) {
+      ctx.burrow = row;
+      await publishBurrow(ctx, row, event.id);
+    }
+    return { burrowId: ctx.burrow.id, eventId: event.id };
   },
 });
 

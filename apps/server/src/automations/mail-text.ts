@@ -13,7 +13,7 @@ import type { TxSession } from '../commit/types';
 import { automationRunSteps, automationRuns, dispatches } from '../db/schema/index';
 import { homeOf } from '../hermes-home/housekeeping';
 import { stripMailScopeContent } from '../mail-triggers/index';
-import { dropSessions, finishedAutomationSessions, HERMES_SESSION } from '../runtime/sessions';
+import { dropSessions, finishedAutomationSessions, sessionDropKey } from '../runtime/sessions';
 import { type AutomationRunRow, loadRunRow, loadStepRows } from './store';
 
 const ENDED: readonly string[] = ['succeeded', 'failed', 'cancelled', 'skipped'];
@@ -125,7 +125,8 @@ export async function forgetLateMailSession(
   dispatchId: string,
   providerSessionId: string | undefined,
 ): Promise<void> {
-  if (!providerSessionId?.startsWith(HERMES_SESSION)) return;
+  const dropKey = providerSessionId ? sessionDropKey(providerSessionId) : null;
+  if (!dropKey) return;
   const tx = session.tx;
   const [turn] = await tx.select().from(dispatches).where(eq(dispatches.id, dispatchId));
   if (turn?.trigger !== 'automation') return;
@@ -159,7 +160,7 @@ export async function forgetLateMailSession(
     const now = session.services.clock();
     await dropSessions(
       { tx, services: session.services, background: session.background.bind(session), now },
-      [{ home: homeOf(turn.onBehalfOfAccountId), session: providerSessionId.slice(HERMES_SESSION.length) }],
+      [{ home: homeOf(turn.onBehalfOfAccountId), session: dropKey }],
     );
     return;
   }

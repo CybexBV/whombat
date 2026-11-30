@@ -9,7 +9,14 @@
  * already. The person's Chat (`personalDmId`) is the one without a key; approval cards and Vault asks land in the chat
  * they come from (chat-asks.md CA-01).
  */
-import { ChatRuntime, ChatSubject, ConversationId, MessageTextInput, RenameChatBody } from '@whombat/core';
+import {
+  ChatRuntime,
+  ChatSubject,
+  ConversationId,
+  diggerNewChatsOn,
+  MessageTextInput,
+  RenameChatBody,
+} from '@whombat/core';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { applyContext } from '../commit/pipeline';
@@ -19,14 +26,16 @@ import type { Db } from '../db/client';
 import { catalogConnections, conversations, messages } from '../db/schema/index';
 import { publishConversation } from '../domain/members';
 import { postMessage } from '../domain/messages';
+import { standingIn } from '../domain/people-on-whombat';
 import { ensurePersonalDm } from '../domain/personal-dm';
 import { subjectResolverFor } from '../home/registry';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors';
 import { type ConversationRow, loadConversationRow } from '../read/conversations';
 import { loadAgentRow, loadPrincipalRow, type PrincipalRow, toActor } from '../read/principals';
 import { clearChat } from './clear';
-import { isFeedbackRoom } from './rooms';
+import { chatRoomOf, isFeedbackRoom } from './rooms';
 import { firstMessageChoice, setChatThreadRuntime, storeFirstMessageChoice } from './runtime';
+import { recordThreadEngine } from './thread-engine';
 import { CHAT_SUBJECT_NAME_MAX, clipTitle } from './title';
 
 /** A subject as sent: `ChatSubject` (CT-337); the name is checked or replaced below. */
@@ -160,6 +169,19 @@ export const discussNeedsYou = defineCommand({
       mentions: [],
       dispatch: false,
     });
+    if (
+      diggerNewChatsOn(ctx.burrow) &&
+      chatRoomOf(chat) === 'chat' &&
+      (await standingIn(tx, ctx.burrow.id, person.id))?.role === 'owner'
+    ) {
+      await recordThreadEngine(tx, {
+        rootId: posted.id,
+        burrowId: ctx.burrow.id,
+        conversationId: chat.id,
+        engine: 'digger',
+        now: ctx.now,
+      });
+    }
     return { conversationId: chat.id, messageId: posted.id };
   },
 });

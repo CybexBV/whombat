@@ -131,6 +131,11 @@ export const burrows = pgTable('burrows', {
    * order (`news.setSources`, `news.addSite`). Null: none on, so nothing is read.
    */
   news: jsonb('news').$type<NewsSettings>(),
+  /**
+   * Developer switch for the Digger pilot: when true, the owner's new private Chat threads start on Digger.
+   * Default false. Turning it off stops new Digger claims while existing Digger chats stay readable and deletable.
+   */
+  diggerNewChats: boolean('digger_new_chats').notNull().default(false),
 });
 
 /** `burrows.agent_notes` (HE-S120): the text, when it last changed and by whom (a principal id). */
