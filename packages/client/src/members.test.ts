@@ -1,5 +1,6 @@
 import type { Channel } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
+import { toApiError } from './http/client';
 import {
   accessChoices,
   channelLabel,
@@ -10,6 +11,7 @@ import {
   presentPeople,
   sortChannels,
 } from './members';
+import { OperationError } from './session/managed-ops';
 
 const membership = (o: Record<string, unknown>) =>
   ({ burrowId: 'bur_home', burrowSlug: 'home', ...o }) as never;
@@ -60,6 +62,19 @@ describe('members on the client', () => {
     // What any link can be refused for, in the members' own words.
     for (const code of ['link_unavailable', 'rate_limited', 'endpoint_enrolled', 'members_later'])
       expect(membersErrorText({ code })).not.toBe(other);
+  });
+
+  it('reads the precise reason the box puts in details.code, over HTTP and on the session', () => {
+    const later = membersErrorText({ code: 'members_later' });
+    const body = { error: { code: 'conflict', message: 'Later.', details: { code: 'members_later' } } };
+    expect(membersErrorText(toApiError('channels.create', 409, body))).toBe(later);
+    const session = new OperationError('members.invite', 409, 'conflict', 'Later.', {
+      code: 'members_later',
+    });
+    expect(membersErrorText(session)).toBe(later);
+    expect(membersErrorText(new OperationError('members.invite', 409, 'conflict', 'x'))).toBe(
+      membersErrorText(new Error('x')),
+    );
   });
 
   it('leaves removed members out of the people a channel shows', () => {

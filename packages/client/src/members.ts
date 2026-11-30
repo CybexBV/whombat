@@ -125,13 +125,20 @@ export function memberInboxRows<R extends Pick<InboxRow, 'waiting' | 'status'>>(
   );
 }
 
-/** What a refused invitation or People change says, from the error's code; anything else is a plain “didn’t work”. */
+/**
+ * What a refused invitation, People or channel change says, from the error's code; anything else is a plain “didn’t
+ * work”. The box sends the precise reason in `details.code` under a generic code (`conflict` + `members_later`), on the
+ * session and over HTTP alike, so that is read first.
+ */
 export function membersErrorText(error: unknown, locale?: string | null): string {
   const w = membersWords(locale).errors;
-  const code = error && typeof error === 'object' ? (error as { code?: unknown }).code : null;
-  return typeof code === 'string' && (ERROR_CODES as readonly string[]).includes(code)
-    ? w[code as MembersErrorCode]
-    : w.failed;
+  const known = (code: unknown): code is MembersErrorCode =>
+    typeof code === 'string' && (ERROR_CODES as readonly string[]).includes(code);
+  if (!error || typeof error !== 'object') return w.failed;
+  const { code, details } = error as { code?: unknown; details?: unknown };
+  const precise = details && typeof details === 'object' ? (details as { code?: unknown }).code : null;
+  if (known(precise)) return w[precise];
+  return known(code) ? w[code] : w.failed;
 }
 
 /** A principal's handle from its name, within the handle's shape (`sam-rivera`). */
