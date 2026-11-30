@@ -89,7 +89,8 @@ other turn. Reasons and rules: [digger.md](../decisions/digger.md), [plan](../di
   - Brave web search (`web_search`) when `turn.start.braveApiKey` is valid and the turn is not an outsider or
     assessment turn;
   - `vision_analyze`, `todo_list` (persisted per session and re-injected after compaction), `session_search` (reading
-    both Digger JSONL logs and Hermes `state.db` read-only, off for outsiders), and `delegate_task` (isolated child
+    both Digger JSONL logs and Hermes `state.db` read-only, off for outsiders, and refused by the turn's policy when
+    the member who asked doesn't see every channel), and `delegate_task` (isolated child
     loops at max depth 1 sharing the parent policy, write store, Stop signal and usage totals);
   - `memory`, `skills_list`, `skill_view` and `skill_manage` (off for outsiders and assessments), all gated by
     `disabledToolsets`, `outside`/`assessment` flags, sandbox posture and the fail-closed tool policy;

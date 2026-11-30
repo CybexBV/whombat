@@ -5,7 +5,8 @@
  * - which session a chat turn resumes: the latest of an earlier turn in the same thread (or conversation) for the same
  *   person — the session lives in that person's Hermes profile — that ended (done or stopped), unless this turn is
  *   served a tool that turn wasn't (`dispatches.served_tools`): Hermes keeps the tools a session began with, so only a
- *   fresh session sees a new one;
+ *   fresh session sees a new one; and, for a turn asked by someone who doesn't see every channel, only a session all
+ *   of whose turns they asked for;
  * - what a resumed session is sent: only the messages since its last turn (`sessionSince`);
  * - which sessions to forget with an edited or deleted message, a deleted thread or Clear chats (`dropSessions`);
  * - a resumed turn's prompt cache result (PE-12), from the session's last turn's usage.
@@ -27,6 +28,7 @@ import {
   type SpendUsage,
 } from '@whombat/core';
 import { and, desc, eq, gte, inArray, isNotNull, isNull, like, ne, or, sql } from 'drizzle-orm';
+import { channelsHiddenFromTurn } from '../channels/access';
 import type { ApplyContext } from '../commit/types';
 import type { Db, Tx } from '../db/client';
 import { dispatches, principals } from '../db/schema/index';
@@ -153,8 +155,37 @@ export async function chooseSession(
     .limit(1);
   if (!last?.session) return null;
   if (!sessionMatchesEngine(last.session, d.engine)) return null;
+  if (!(await askerMayResume(tx, d, last.session))) return null;
   if (d.engine === 'digger') return last.session;
   return !served || servesNoMore(last.servedTools, served) ? last.session : null;
+}
+
+/**
+ * Whether a turn may carry on `session`: always, but a turn asked by someone who doesn't see every channel carries on
+ * only a session every turn of which they asked for. Another person's turn there (the owner's, an admin's, a member's
+ * who sees more) may have read a channel this one doesn't see, and the session remembers it. A fresh session still gets
+ * the thread's recent messages.
+ */
+async function askerMayResume(
+  tx: Queryable,
+  d: Pick<DispatchRow, 'id' | 'agentId' | 'burrowId' | 'conversationId' | 'askedById' | 'capped'>,
+  session: string,
+): Promise<boolean> {
+  if (!(await channelsHiddenFromTurn(tx, d)).length) return true;
+  if (!d.askedById) return false;
+  const [other] = await tx
+    .select({ id: dispatches.id })
+    .from(dispatches)
+    .where(
+      and(
+        eq(dispatches.agentId, d.agentId),
+        eq(dispatches.providerSessionId, session),
+        ne(dispatches.id, d.id),
+        or(isNull(dispatches.askedById), ne(dispatches.askedById, d.askedById)),
+      ),
+    )
+    .limit(1);
+  return !other;
 }
 
 /** Whether `served` holds no tool `before` didn't (null `before`: nobody recorded them). */
