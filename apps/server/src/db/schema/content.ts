@@ -1,5 +1,6 @@
 /** Canvases (+ comments, Yjs snapshot), dispatches, notifications, devices, search documents and answers. */
 import type {
+  AgentEngine,
   AnswerAction,
   AnswerStatus,
   CanvasProvenance,
@@ -17,7 +18,17 @@ import type {
   TurnFailureCode,
 } from '@whombat/core';
 import { sql } from 'drizzle-orm';
-import { boolean, index, integer, jsonb, pgTable, serial, text, uniqueIndex } from 'drizzle-orm/pg-core';
+import {
+  boolean,
+  check,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  serial,
+  text,
+  uniqueIndex,
+} from 'drizzle-orm/pg-core';
 import type { StoredUsage } from '../../domain/cache-result';
 import { bytea, ts, tsvector } from './common';
 import { accounts, burrows } from './tenancy';
@@ -214,8 +225,14 @@ export const dispatches = pgTable(
      * engine waits for in its place before the step's next turn. Null for every other turn.
      */
     waitsOn: jsonb('waits_on').$type<DispatchWaitsOn>(),
+    /**
+     * The agent engine this dispatch was claimed for (`hermes` or `digger`). Decided at claim time; defaults to
+     * `hermes` while queued and for every non-Digger turn.
+     */
+    engine: text('engine').$type<AgentEngine>().notNull().default('hermes'),
   },
   (t) => [
+    check('dispatches_engine', sql`${t.engine} IN ('hermes', 'digger')`),
     index('dispatches_queue_idx').on(t.state, t.createdAt),
     index('dispatches_agent_idx').on(t.agentId, t.conversationId, t.state),
     index('dispatches_run_idx').on(t.runId),

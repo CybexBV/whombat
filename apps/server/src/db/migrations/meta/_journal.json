@@ -379,6 +379,13 @@
       "when": 1796031276315,
       "tag": "0053_personal_passkeys",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1796057215893,
+      "tag": "0054_digger_pilot",
+      "breakpoints": true
     }
   ]
 }
