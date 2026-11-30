@@ -281,10 +281,13 @@ async function standingYes(
     .select({ approvalId: commandPasses.approvalId })
     .from(commandPasses)
     .innerJoin(approvals, eq(approvals.id, commandPasses.approvalId))
+    .innerJoin(dispatches, eq(dispatches.id, commandPasses.dispatchId))
     .where(
       and(
         same,
         eq(commandPasses.scope, 'once'),
+        // The owner said yes to a capped turn's command for that turn alone: no other turn spends it.
+        eq(dispatches.capped, false),
         isNull(commandPasses.usedAt),
         gte(commandPasses.createdAt, new Date(ctx.now.getTime() - ONCE_PASS_MS)),
         or(eq(commandPasses.dispatchId, dispatch.id), eq(approvals.conversationId, dispatch.conversationId)),

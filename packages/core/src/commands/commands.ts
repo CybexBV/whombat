@@ -92,12 +92,37 @@ export const COMMAND_TARGET_MAX = 253;
 export const COMMAND_REASON_MAX = 500;
 
 /**
- * A command as allowances compare it (AC-42): runs of whitespace (spaces, tabs, line breaks) become one space, and the
- * ends are trimmed. Quoting is kept as written, so `rm -rf "a b"` and `rm -rf a b` differ; whitespace inside quotes is
- * collapsed too (a command that differs only there is the same command).
+ * A command as allowances and passes compare it (AC-42): outside quotes, runs of spaces and tabs become one space and
+ * runs of whitespace with a line break one line break (the shell runs each line on its own); the ends are trimmed.
+ * Quoted text, an escaped character and a here-document are kept exactly as written, so `echo "a  b"` and
+ * `echo "a b"`, or `a\nb` and `a b`, are different commands that never share a yes.
  */
 export function normaliseCommand(command: string): string {
-  return command.replace(/\s+/g, ' ').trim();
+  // A here-document's body is the command's own text: kept as written.
+  if (command.includes('<<')) return command.trim();
+  let out = '';
+  let quote: '"' | "'" | null = null;
+  let gap = '';
+  for (let i = 0; i < command.length; i += 1) {
+    const ch = command[i] as string;
+    if (quote === null && /\s/.test(ch)) {
+      gap += ch;
+      continue;
+    }
+    if (gap) {
+      out += /[\n\r]/.test(gap) ? '\n' : ' ';
+      gap = '';
+    }
+    if (ch === '\\' && quote !== "'") {
+      out += ch + (command[i + 1] ?? '');
+      i += 1;
+      continue;
+    }
+    if (quote === null && (ch === '"' || ch === "'")) quote = ch;
+    else if (ch === quote) quote = null;
+    out += ch;
+  }
+  return out.trim();
 }
 
 /** A comment line of the shell (`# why: …`); `#!` names an interpreter and is none. */

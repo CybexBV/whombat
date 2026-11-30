@@ -535,6 +535,64 @@ describe('a capped turn’s commands', () => {
     expect((await authorize(first.id)).body).toMatchObject({ outcome: 'pending' });
     expect((await wait(first.id, asked.approvalId)).body).toMatchObject({ outcome: 'declined' });
   });
+
+  it('keeps a late yes for the turn it wakes and the exact command, quoted words included', async () => {
+    await grantKey(t, IDS.dusty, 'deploy', 'ask');
+    const command = 'npm publish --tag "next one"';
+    const authorize = (dispatchId: string, text = command) =>
+      runnerCall(
+        t,
+        'POST',
+        '/commands/authorize',
+        {},
+        {
+          dispatchId,
+          attempt: 1,
+          runnerId: RUNNER,
+          command: text,
+          category: 'deploy',
+          target: null,
+          reason: 'Ship the fix',
+        },
+      );
+    await settleQueued();
+    const asking = await turnFor(await post(ask, '@Dusty publish the next one'));
+    await hold(asking.id);
+    const asked = (await authorize(asking.id)).body as { outcome: string; approvalId: string };
+    expect(asked).toMatchObject({ outcome: 'pending' });
+    // The turn ends before the owner answers: the yes wakes a turn of its own.
+    await settleQueued();
+    const [card] = await t.services.db.select().from(approvals).where(eq(approvals.id, asked.approvalId));
+    const decided = await t.commit(IDS.mara, decideApproval, {
+      number: card?.number,
+      decision: 'approve',
+    } as never);
+    expect(decided.status).toBe('ok');
+    const [woken] = await t.services.db
+      .select()
+      .from(dispatches)
+      .where(eq(dispatches.approvalId, asked.approvalId));
+    expect(woken).toMatchObject({ capped: true, askedById: ask });
+
+    // The owner's turn in another thread of the channel doesn't spend it.
+    const own = await turnFor(await post(IDS.mara, '@Dusty publish the next one'));
+    await hold(own.id);
+    expect((await authorize(own.id)).body).toMatchObject({ outcome: 'pending' });
+    await t.services.db
+      .update(dispatches)
+      .set({ state: 'done', finishedAt: t.services.clock() })
+      .where(eq(dispatches.id, own.id));
+
+    // The woken turn runs only the command the owner saw: other spaces inside the quotes are another command.
+    await hold(woken?.id ?? '');
+    expect((await authorize(woken?.id ?? '', 'npm publish --tag "next  one"')).body).toMatchObject({
+      outcome: 'pending',
+    });
+    expect((await authorize(woken?.id ?? '', 'npm  publish --tag "next one"')).body).toMatchObject({
+      outcome: 'run',
+      approvalId: asked.approvalId,
+    });
+  });
 });
 
 describe('a member’s word on what Whombat watches', () => {
