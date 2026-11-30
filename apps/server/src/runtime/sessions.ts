@@ -217,33 +217,25 @@ export async function mayCarryOn(
 }
 
 /**
- * A session a turn moves off (its retry starts fresh, its claim may not carry it on, it starts on another route) is
- * carried on by no member's turn after. Who a session's turns were for is read from the turns that name it, and the
- * turn moving off names another one (or none) from now on, so what its attempt there read, and for whom, would no
- * longer count: the session's other turns count as having seen everything instead (`hidden_channels` null). They still
- * name it, so the owner's turns carry it on and an edited or deleted message finds it. A session no other turn names
- * is forgotten and deleted from its home: nobody could carry it on, and nothing could find it to forget it later.
+ * A session a turn moves off (its retry starts fresh, its claim may not carry it on, it starts on another route, the
+ * runner went on in another one because it was gone) is forgotten and deleted from its home (`dropSessions`). What the
+ * turn's attempt read there, and for whom, is recorded only by the turn naming it, and that turn names another one (or
+ * none) from now on: kept, the session could be carried on by a member it doesn't belong to, and an edited or deleted
+ * message written before that attempt would no longer find it. Nothing is lost: a thread carries on only its latest
+ * turn's session, which is now the moving turn's. A session of another kind (no engine's home to delete it from) is
+ * only kept from members' turns: its other turns count as having seen everything.
  */
 export async function leaveSession(
   ctx: Pick<ApplyContext, 'tx' | 'services' | 'background' | 'now'>,
-  d: Pick<DispatchRow, 'id' | 'agentId' | 'onBehalfOfAccountId'>,
+  d: Pick<DispatchRow, 'agentId' | 'onBehalfOfAccountId'>,
   session: string,
-  forgetUnnamed = true,
 ): Promise<void> {
-  const others = await ctx.tx
+  const key = sessionDropKey(session);
+  if (key) return await dropSessions(ctx, [{ home: homeOf(d.onBehalfOfAccountId), session: key }]);
+  await ctx.tx
     .update(dispatches)
     .set({ hiddenChannels: null })
-    .where(
-      and(
-        eq(dispatches.agentId, d.agentId),
-        eq(dispatches.providerSessionId, session),
-        ne(dispatches.id, d.id),
-      ),
-    )
-    .returning({ id: dispatches.id });
-  if (others.length || !forgetUnnamed) return;
-  const key = sessionDropKey(session);
-  if (key) await dropSessions(ctx, [{ home: homeOf(d.onBehalfOfAccountId), session: key }]);
+    .where(and(eq(dispatches.agentId, d.agentId), eq(dispatches.providerSessionId, session)));
 }
 
 /**
@@ -258,7 +250,7 @@ export async function claimedSession(
   claim: { capped: boolean; engine: AgentEngine; hidden: readonly string[] },
 ): Promise<string | null> {
   const session = await carriedSession(ctx.tx, d, claim);
-  // A session it had and doesn't carry on is left (`leaveSession`): it may hold what its last attempt read.
+  // A session it had and doesn't carry on is forgotten (`leaveSession`): it may hold what its last attempt read.
   if (d.providerSessionId && session !== d.providerSessionId) await leaveSession(ctx, d, d.providerSessionId);
   return session;
 }
@@ -581,10 +573,9 @@ export async function sessionReport(
   if (isEngineSessionId(body.providerSessionId) && !sessionMatchesEngine(body.providerSessionId, row.engine))
     return {};
   if (await sessionForgotten(ctx.tx, homeOf(row.onBehalfOfAccountId), body.providerSessionId)) return {};
-  // The turn went on in another session than the one it named (the runner started afresh, or the engine carried on in
-  // a new one): the one it leaves may hold what it read, for whoever asked. Not forgotten when nothing else names it:
-  // the new one may have grown from it.
+  // The turn went on in another session than the one it named (the runner started afresh: it was gone, or another
+  // provider's): the one it leaves may hold what it read, for whoever asked.
   if (row.providerSessionId && row.providerSessionId !== body.providerSessionId)
-    await leaveSession(ctx, row, row.providerSessionId, false);
+    await leaveSession(ctx, row, row.providerSessionId);
   return { providerSessionId: body.providerSessionId };
 }
