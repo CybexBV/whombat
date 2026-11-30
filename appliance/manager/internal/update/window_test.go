@@ -309,3 +309,22 @@ func TestRolloutStartIsAWindowUpdateNowCantSkip(t *testing.T) {
 		t.Fatalf("installed at %s", now)
 	}
 }
+
+// A rollout that reaches the box inside the owner's next hours: Update now couldn't make it any earlier, so the wait is
+// the rollout's (no button) even while the hours are still shut.
+func TestRolloutInsideTheNextHoursIsTheRolloutsWait(t *testing.T) {
+	t.Parallel()
+	w := testworld.NewAt(t, night)
+	fast(w)
+	setWindow(t, w, 3, 6)
+	four := night.Add(3 * time.Hour) // 04:00, inside the owner's hours that night
+	offerFrom(t, w, testworld.RuntimeGood, four)
+	run(t, w, 200, waitsForWindow(testworld.RuntimeGood))
+	if wt := update.WaitingOf(w.State()); wt == nil || !wt.Rollout || !wt.Until.Equal(four) {
+		t.Fatalf("before the hours: %+v", wt)
+	}
+	run(t, w, 600, testworld.PhaseIs(update.Healthy))
+	if now := w.Clock.Now(); now.Before(four) || !now.Before(night.Add(5*time.Hour)) {
+		t.Fatalf("installed at %s", now)
+	}
+}

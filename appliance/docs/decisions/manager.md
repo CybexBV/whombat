@@ -3048,8 +3048,9 @@ with the management key; control's answer checked against the contract and answe
   cross midnight; on a day the clocks skip its first hour it opens when the clocks go on, if that is still inside it.
 - `waiting.until` (`Deferral.Until`) is when it installs at the earliest: the first moment both notBefore and the
   owner's hours allow. A notBefore wait is recorded as `window` with `Deferral.Rollout` (`blocked` says `rollout`,
-  `noteWait` records it), and the facts add `waiting.rollout: true` so the apps offer no Update now for it. Control's
-  reports say `window`, as they did for notBefore.
+  `noteWait` records it), and the facts add `waiting.rollout: true` so the apps offer no Update now for it. While the
+  owner's hours are shut, a notBefore that falls inside them is the rollout's wait too: skipping the hours wouldn't
+  make the install any earlier. Control's reports say `window`, as they did for notBefore.
 - **What doesn't wait**: an activation under way (`Activating`, `Verifying`) finishes after the window closes; going
   back to known-good never asks the gate. A candidate waiting for a quiet moment when the window closes gives the
   runtime back (`Resume`) and waits for the next opening; `atBoundary` asks `blocked` again right before it records

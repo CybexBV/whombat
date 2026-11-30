@@ -57,10 +57,17 @@ func (e *Engine) blocked(st *State) (string, time.Duration) {
 	if e.lockedByOther(st) != nil {
 		return "lock", e.Policy.IdleInterval
 	}
+	nb := time.Unix(st.Candidate.NotBefore, 0)
+	rollout := e.now().Before(nb)
 	if shut, next := e.ownerWindowShut(st); shut {
+		// The rollout reaches this box only later, inside the owner's hours: letting the release through the hours
+		// (Update now) wouldn't make it any earlier, so it is the rollout that holds it.
+		if open, _ := WindowOf(st).openAt(nb); rollout && open {
+			return "rollout", min(nb.Sub(e.now()), e.Policy.IdleInterval)
+		}
 		return "window", min(max(next.Sub(e.now()), time.Second), e.Policy.IdleInterval)
 	}
-	if nb := time.Unix(st.Candidate.NotBefore, 0); e.now().Before(nb) {
+	if rollout {
 		return "rollout", min(nb.Sub(e.now()), e.Policy.IdleInterval)
 	}
 	return "", 0
