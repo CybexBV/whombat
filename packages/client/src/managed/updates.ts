@@ -396,7 +396,9 @@ export function followUpdate(
     return prev?.release === release && prev.step === step ? prev : { release, step };
   }
   if (!prev) return null;
-  if (NOT_THROUGH.has(update.state)) return null;
+  // A failed update, and one that installed but can't go back to the release before it: the update rows say what
+  // happened and what to do, so the progress makes way for them.
+  if (NOT_THROUGH.has(update.state) || update.state === 'ForwardRepairRequired') return null;
   if (
     update.state === 'Healthy' &&
     (update.current === prev.release || update.lastUpdate?.release === prev.release)

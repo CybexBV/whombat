@@ -93,7 +93,7 @@ export function UpdateProgressRow({ follow }: { follow: UpdateFollow }) {
             <View
               style={{
                 height: 4,
-                borderRadius: 2,
+                borderRadius: theme.radii.pill,
                 backgroundColor:
                   s.state === 'done'
                     ? theme.colors.ok

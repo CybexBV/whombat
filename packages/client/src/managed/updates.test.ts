@@ -724,6 +724,13 @@ describe('an update’s progress', () => {
     expect(followUpdate(null, base, true)).toBeNull();
   });
 
+  it('an update that installed but needs a repair ends the progress, also after the restart', () => {
+    let f = followUpdate(null, moving('Activating'), true);
+    f = followUpdate(f, moving('Activating'), false);
+    expect(f?.step).toBe('restart');
+    expect(followUpdate(f, moving('ForwardRepairRequired'), true)).toBeNull();
+  });
+
   it('the card says the step, the stepper and how far along it is, in Dutch too', () => {
     const v = updateProgressView({ release: 'r', step: 'install' });
     expect(v.steps.map((s) => s.state)).toEqual(['done', 'done', 'at', 'todo']);
