@@ -1,0 +1,283 @@
+/** Your passkey on the phone (docs/app/decisions/one-passkey.md): what a sign-in keeps and says, what still lacks it. */
+import {
+  createRegistry,
+  PasskeyCancelled,
+  PasskeyError,
+  PersonalPasskeyListMissing,
+  type PersonalSignInOutcome,
+  personalPasskeyWords,
+  type SyncStorage,
+} from '@whombat/client/managed';
+import { OperationError } from '@whombat/client/session';
+import { base64urlEncode } from '@whombat/protocol';
+import { newPasskeyOwner, sealPasskeyOwner, signOwnerPasskey } from '@whombat/protocol/session';
+import { describe, expect, it } from 'vitest';
+import { EN } from '../i18n/en';
+import { NL } from '../i18n/nl';
+import { COMMUNITY_ORG } from './community';
+import {
+  createPersonalNudgeMemory,
+  enrollWaysFor,
+  keepSignedIn,
+  missingPasskey,
+  ownAddressOf,
+  personalNeedsResult,
+  personalOutcomeRows,
+  personalSignInSummary,
+  phonePersonalProblem,
+  signedInRecord,
+  yourPasskeyText,
+} from './yourPasskey';
+
+/** A PeerId of the right form for a name (as the client's fake sessions make them). */
+function peer(name: string): string {
+  const base58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+  let body = '';
+  for (let i = 0; body.length < 44; i++) body += base58[(name.charCodeAt(i % name.length) * (i + 7)) % 58];
+  return `12D3KooW${body}`;
+}
+
+const HOME = peer('home');
+const CABIN = peer('cabin');
+const SHED = peer('shed');
+
+function memoryStorage(): SyncStorage {
+  const data = new Map<string, string>();
+  return {
+    getItem: (k) => data.get(k) ?? null,
+    setItem: (k, v) => void data.set(k, v),
+    removeItem: (k) => void data.delete(k),
+  };
+}
+
+const open = (appliance: string, host: string | null, accountId = 'acc_mara'): PersonalSignInOutcome => ({
+  appliance,
+  host,
+  kind: 'open',
+  enrolled: {
+    accountId,
+    name: 'Mara',
+    endpoint: {} as never,
+    authzGeneration: 1,
+  } as never,
+  backupKey: null,
+});
+
+function listOf(appliances: string[]) {
+  const owner = newPasskeyOwner();
+  const prf = new Uint8Array(32).fill(7);
+  const credentialId = 'Y3JlZGVudGlhbC1wZXJzb25hbA';
+  const record = signOwnerPasskey(
+    {
+      kind: 'whombat.owner-passkey/1',
+      credentialId,
+      userHandle: owner.userHandle,
+      publicKey: base64urlEncode(new Uint8Array([1, 2, 3])),
+      revision: 1,
+      appliances,
+      sealedSeed: sealPasskeyOwner(owner.seed, prf, credentialId),
+    },
+    owner.seed,
+  );
+  return { record, places: [] };
+}
+
+describe('where a Whombat of the list answers', () => {
+  it('is its own address only: your passkey works nowhere else', () => {
+    expect(ownAddressOf('home.whombat.app')).toBe('https://home.whombat.app/');
+    expect(ownAddressOf('Cabin.Box.Whombat.App')).toBe('https://cabin.box.whombat.app/');
+    expect(ownAddressOf('home.tail1234.ts.net')).toBeNull();
+    expect(ownAddressOf('192.168.1.20')).toBeNull();
+    expect(ownAddressOf(null)).toBeNull();
+  });
+
+  it('takes control’s hint first, then what this phone kept; none at all is not reached', () => {
+    const kept = { ownAddress: 'https://old.whombat.app/', direct: null };
+    expect(enrollWaysFor('home.whombat.app', kept)).toEqual({
+      own: 'https://home.whombat.app/',
+      direct: null,
+    });
+    expect(enrollWaysFor(null, kept)).toEqual({ own: 'https://old.whombat.app/', direct: null });
+    // A hint that isn't an own address is no way in (the PeerId is the list's whatever it says).
+    expect(enrollWaysFor('evil.example.com', undefined)).toBeNull();
+    expect(enrollWaysFor(null, undefined)).toBeNull();
+  });
+});
+
+describe('what a sign-in with your passkey keeps', () => {
+  it('keeps each Whombat it opened as one this phone joined, pinned from the list, at its own address', () => {
+    expect(signedInRecord(open(HOME, 'home.whombat.app') as never, undefined)).toEqual({
+      device: HOME,
+      orgId: COMMUNITY_ORG,
+      name: null,
+      peerId: HOME,
+      pinSource: 'passkey',
+      enrolled: true,
+      kitPending: false,
+      accountId: 'acc_mara',
+      ownAddress: 'https://home.whombat.app/',
+    });
+  });
+
+  it('keeps what the phone knew (its name, its ways, an earlier pin’s source)', () => {
+    const known = {
+      device: CABIN,
+      orgId: COMMUNITY_ORG,
+      name: 'Cabin',
+      peerId: CABIN,
+      pinSource: 'add-link' as const,
+      enrolled: false,
+      kitPending: false,
+      direct: { port: 4480, lan: ['10.100.0.7'], tailscale: null, routes: [] },
+    };
+    const record = signedInRecord({ ...(open(CABIN, null) as object), enrolled: null } as never, known);
+    expect(record).toMatchObject({
+      name: 'Cabin',
+      pinSource: 'add-link',
+      enrolled: true,
+      direct: known.direct,
+    });
+    expect(record.ownAddress).toBeUndefined();
+  });
+
+  it('writes only the Whombats that opened, and opens the one used last among them', () => {
+    const registry = createRegistry('community', memoryStorage());
+    registry.put(signedInRecord(open(CABIN, 'cabin.whombat.app') as never, undefined));
+    registry.setLastUsed(CABIN);
+    const kept = keepSignedIn(registry, {
+      outcomes: [
+        open(HOME, 'home.whombat.app'),
+        open(CABIN, 'cabin.whombat.app'),
+        { appliance: SHED, host: 'shed.whombat.app', kind: 'offline', reason: 'unreachable' },
+      ],
+    });
+    expect(kept).toEqual({ opened: [HOME, CABIN], open: CABIN });
+    expect(registry.get(SHED)).toBeUndefined();
+    expect(registry.get(HOME)?.enrolled).toBe(true);
+  });
+
+  it('opens the list’s first when the last used isn’t among them, and none when nothing opened', () => {
+    const registry = createRegistry('community', memoryStorage());
+    expect(keepSignedIn(registry, { outcomes: [open(SHED, null), open(HOME, null)] }).open).toBe(SHED);
+    const none = createRegistry('community', memoryStorage());
+    expect(
+      keepSignedIn(none, {
+        outcomes: [{ appliance: HOME, host: null, kind: 'refused', reason: 'invalid' }],
+      }),
+    ).toEqual({ opened: [], open: null });
+  });
+
+  it('never changes a pin: a record of that id pinned to another identity stays as it was', () => {
+    const registry = createRegistry('community', memoryStorage());
+    registry.put({ ...signedInRecord(open(HOME, null) as never, undefined), peerId: CABIN, enrolled: false });
+    expect(keepSignedIn(registry, { outcomes: [open(HOME, 'home.whombat.app')] })).toEqual({
+      opened: [],
+      open: null,
+    });
+    expect(registry.get(HOME)).toMatchObject({ peerId: CABIN, enrolled: false });
+  });
+});
+
+describe('how it went, per Whombat', () => {
+  const outcomes: PersonalSignInOutcome[] = [
+    open(HOME, 'home.whombat.app'),
+    { appliance: CABIN, host: 'cabin.whombat.app', kind: 'offline', reason: 'unreachable' },
+    { appliance: SHED, host: null, kind: 'refused', reason: 'invalid' },
+  ];
+
+  it('names each one (the phone’s name, its address, or “A Whombat”) and says what happened', () => {
+    const w = yourPasskeyText('en');
+    const rows = personalOutcomeRows(outcomes, (a) => (a === HOME ? 'Home' : null), 'en');
+    expect(rows.map((r) => [r.name, r.state, r.text])).toEqual([
+      ['Home', 'open', w.state.open],
+      ['cabin.whombat.app', 'offline', w.state.offline],
+      [w.unnamed, 'refused', w.state.refused],
+    ]);
+  });
+
+  it('says how many opened; all open goes straight in, anything else shows the rows', () => {
+    expect(personalSignInSummary(outcomes, 'en')).toEqual({
+      title: yourPasskeyText('en').doneTitle,
+      text: personalPasskeyWords('en').done.opened(1),
+      opened: 1,
+    });
+    expect(personalSignInSummary([outcomes[1] as PersonalSignInOutcome], 'en')).toMatchObject({
+      title: yourPasskeyText('en').noneTitle,
+      opened: 0,
+    });
+    expect(personalNeedsResult(outcomes)).toBe(true);
+    expect(personalNeedsResult([open(HOME, null)])).toBe(false);
+    expect(personalNeedsResult([])).toBe(true);
+  });
+});
+
+describe('what failed, in the phone’s words', () => {
+  it('says a Whombat without its own address, a phone that can’t, and nothing for a dismissed prompt', () => {
+    const w = yourPasskeyText('en');
+    const noAddress = new OperationError(
+      'personalPasskey.begin',
+      409,
+      'own_address_unavailable',
+      'No own address.',
+    );
+    expect(phonePersonalProblem(noAddress, 'en')).toBe(w.noAddress);
+    expect(phonePersonalProblem(new PasskeyError('unsupported'), 'en')).toBe(w.unsupported);
+    expect(phonePersonalProblem(new PasskeyCancelled(), 'en')).toBeNull();
+    expect(phonePersonalProblem(new PersonalPasskeyListMissing(), 'en')).toBe(
+      personalPasskeyWords('en').errors.noList,
+    );
+  });
+});
+
+describe('which Whombats still lack it', () => {
+  const known = [
+    { device: 'd-home', peerId: HOME, enrolled: true },
+    { device: 'd-cabin', peerId: CABIN, enrolled: true },
+    { device: 'd-shed', peerId: SHED, enrolled: false },
+    { device: 'd-cabin-2', peerId: CABIN, enrolled: true },
+  ];
+
+  it('are those this phone is in that the list doesn’t name, besides this one, each once', () => {
+    expect(missingPasskey(known, listOf([HOME]), HOME).map((k) => k.device)).toEqual(['d-cabin']);
+    expect(missingPasskey(known, listOf([HOME, CABIN]), HOME)).toEqual([]);
+  });
+
+  it('are none while the phone keeps no list: it is set up here first', () => {
+    expect(missingPasskey(known, null, HOME)).toEqual([]);
+  });
+});
+
+describe('“Use your passkey here too”, put off', () => {
+  it('stays off for that Whombat and phone key only', () => {
+    const memory = createPersonalNudgeMemory(memoryStorage());
+    expect(memory.shows(HOME, 'key-1')).toBe(true);
+    memory.later(HOME, 'key-1');
+    expect(memory.shows(HOME, 'key-1')).toBe(false);
+    expect(memory.shows(HOME, 'key-2')).toBe(true);
+    expect(memory.shows(CABIN, 'key-1')).toBe(true);
+  });
+
+  it('shows the line when storage fails, and a write that fails changes nothing', () => {
+    const broken: SyncStorage = {
+      getItem: () => {
+        throw new Error('locked');
+      },
+      setItem: () => {
+        throw new Error('locked');
+      },
+      removeItem: () => {},
+    };
+    const memory = createPersonalNudgeMemory(broken);
+    memory.later(HOME, 'key-1');
+    expect(memory.shows(HOME, 'key-1')).toBe(true);
+  });
+});
+
+describe('the phone’s words', () => {
+  it('are in English and Dutch alike', () => {
+    const keys = Object.keys(EN).filter((k) => k.startsWith('yourPasskey.'));
+    expect(keys.length).toBeGreaterThan(10);
+    for (const k of keys) expect(NL[k as keyof typeof NL], k).toBeTruthy();
+    expect(yourPasskeyText('nl').linkAllMeta(['Home', 'Cabin'])).toContain('Home, Cabin');
+  });
+});

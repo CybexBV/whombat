@@ -18,6 +18,7 @@ import {
   addDeviceLink,
   ago,
   formatPairingCodeInput,
+  isPersonalPasskey,
   keepOnlyLivePasskeys,
   orderPasskeys,
   PAIRING_CODE,
@@ -61,6 +62,7 @@ import { PASSKEYS } from './passkeyEnv';
 import type { DevicesAt } from './thisWhombat';
 import { Card, Field, LinkRow, Note, Row } from './ui';
 import { useApplianceStatus } from './useApplianceStatus';
+import { myPersonalPasskeys, YourPasskeyCard, YourPasskeyRows } from './YourPasskey';
 
 /**
  * Opening at a section (`at`, AP-1247): the screen scrolls to it and follows it while what is above it loads
@@ -279,8 +281,13 @@ export function DevicesScreen() {
               ))}
             </Card>
           ) : null}
-          {/* A community box's passkeys work only on its secure Tailscale page, not through control (HE-60, AP-5470). */}
-          {community || !owner ? null : (
+          {/* The account's passkeys don't reach a community box or a member's account; your passkey, the one for every
+              Whombat you're in, does: there it is PASSKEYS on its own. */}
+          {community || !owner ? (
+            <View onLayout={place.section('passkeys')}>
+              <YourPasskeyCard />
+            </View>
+          ) : (
             <View onLayout={place.section('passkeys')}>
               <PasskeysCard bringBack={status?.backup.bringBack ?? null} onChanged={reloadStatus} />
             </View>
@@ -471,11 +478,36 @@ function PasskeysCard({
         (e: unknown) => setNote(passkeyErrorText(e, rawLocale)),
       )
       .finally(load);
-  const rows = list ? orderPasskeys(list.passkeys, me) : [];
+  // Your passkey has its own rows above; the details are the account's passkeys.
+  const rows = list
+    ? orderPasskeys(
+        list.passkeys.filter((p) => !isPersonalPasskey(p)),
+        me,
+      )
+    : [];
+  // Shown where this phone can set it up, or where one of yours is linked here (Remove).
+  const yours =
+    list && (PASSKEYS || myPersonalPasskeys(list, me).length > 0) ? (
+      <YourPasskeyRows
+        list={list}
+        onChanged={() => {
+          load();
+          onChanged();
+        }}
+      />
+    ) : null;
   return (
     <Card label={t.section}>
       {error ? <Row first title={t.loadError} /> : null}
-      <View style={{ padding: 16, gap: 12 }} testID="passkey-set">
+      {yours}
+      <View
+        style={{
+          padding: 16,
+          gap: 12,
+          ...(yours && { borderTopWidth: 1, borderTopColor: theme.colors.line }),
+        }}
+        testID="passkey-set"
+      >
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           {view?.phase === 'ready' ? (
             <CircleCheck size={20} color={theme.colors.ok} strokeWidth={1.8} />

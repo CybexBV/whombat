@@ -61,6 +61,7 @@ import { OrDivider, PhoneHero, PhoneScanner, ScanButton } from './PhoneSignInScr
 import { QrScanner } from './QrScanner';
 import { ScreenWayRow } from './ScreenSignInScreens';
 import { Card, ErrorLine, Field, Frame, Note, Row } from './ui';
+import { YourPasskeyButton } from './YourPasskey';
 
 /* Sign in ------------------------------------------------------------------------------------------------ */
 
@@ -115,7 +116,10 @@ export function SignInScreen({
   onSend: (email: string) => Promise<void>;
   onPhoneLink: (link: PhoneSignInLink) => void;
   initialMode?: 'scan' | 'email';
-  /** Sign in with a passkey; absent without Credential Manager. Rejects with the failure. */
+  /**
+   * Sign in with your passkey (Whombat one-passkey.md; the account's older passkey next when none was picked);
+   * absent without passkeys on this phone. Rejects with the failure.
+   */
   onPasskey?: () => Promise<void>;
   /**
    * Community Whombats, without a cloud account (AP-5471): the ones this phone was added to (each opens with one tap),
@@ -247,7 +251,7 @@ export function SignInScreen({
           disabled={!email.trim()}
           onPress={() => void send()}
         />
-        {onPasskey ? <PasskeyButton onPasskey={onPasskey} onError={setError} /> : null}
+        {onPasskey ? <YourPasskeyButton onPress={onPasskey} onError={setError} variant="secondary" /> : null}
         <Button
           label={managedCopyHere.signIn.withScan}
           variant="quiet"
@@ -277,7 +281,9 @@ export function SignInScreen({
           setScanning(true);
         }}
       />
-      {onPasskey ? <PasskeyButton onPasskey={onPasskey} onError={setScanError} /> : null}
+      {onPasskey ? (
+        <YourPasskeyButton onPress={onPasskey} onError={setScanError} variant="secondary" />
+      ) : null}
       <ErrorLine text={scanError} />
       <Button label={managedCopyHere.signIn.withEmail} variant="quiet" onPress={toEmail} />
       {communityPart}

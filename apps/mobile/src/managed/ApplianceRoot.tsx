@@ -127,6 +127,7 @@ import { useTailscaleTurnOn } from './useReach';
 import { VersionGate } from './VersionGate';
 import { useWhatsNewNotice, WhatsNewNoticeView } from './WhatsNewNotice';
 import { stripNotices } from './whatsNew';
+import { usePersonalNudge } from './YourPasskey';
 
 const REAL_CLOCK = () => new Date();
 
@@ -649,15 +650,27 @@ function Shell({
   // The strip, the passkey nudge and the update notice are asked for here, once for the app; every screen shows the
   // same view of them (AP-931).
   const line = useStrip({ state, session: setup.raw, updates: props.env.control, note });
-  const nudge = usePasskeyNudge({
+  const me = state.status === 'open' ? (state.info.account?.id ?? null) : null;
+  const accountNudge = usePasskeyNudge({
     session: setup.raw,
     control: community ? null : props.env.control,
     appliance,
     whombats: actions.whombats,
     endpoint: keyPair.peerId,
     open: state.status === 'open',
-    me: state.status === 'open' ? (state.info.account?.id ?? null) : null,
+    me,
   });
+  // Your passkey first, for the person and members alike; the account's passkey nudge after it.
+  const personalNudge = usePersonalNudge({
+    session: setup.raw,
+    appliance,
+    endpoint: keyPair.peerId,
+    open: state.status === 'open',
+    me,
+    // Until `me.get` says, the session's gate holds the backup key back from a member by itself.
+    owner: () => setup.gate.role() !== 'member',
+  });
+  const nudge = personalNudge ?? accountNudge;
   const open = state.status === 'open';
   // “Whombat updated” once after each update of this Whombat (its device id keeps what this phone saw).
   const whatsNew = useWhatsNewNotice({ session: setup.raw, cacheScope, whombat: appliance.device, open });
@@ -854,6 +867,9 @@ interface PasskeyNudgeState {
   label: string;
   disabled: boolean;
   said: string | null;
+  /** The line's words when it isn't the account passkey's nudge (your passkey's “Use your passkey here too”). */
+  text?: string;
+  laterLabel?: string;
   add: () => void;
   later: () => void;
 }
@@ -962,7 +978,7 @@ function PasskeyNudgeView({ nudge }: { nudge: PasskeyNudgeState }) {
       }}
     >
       <Text size={13.5} lh={1.35} color={theme.colors.ink2} style={{ paddingVertical: 8 }}>
-        {said ?? passkeyCopyHere.nudge}
+        {said ?? nudge.text ?? passkeyCopyHere.nudge}
       </Text>
       <View style={{ flexDirection: 'row', gap: 4, justifyContent: 'flex-end' }}>
         <Button
@@ -972,7 +988,12 @@ function PasskeyNudgeView({ nudge }: { nudge: PasskeyNudgeState }) {
           disabled={nudge.disabled}
           onPress={nudge.add}
         />
-        <Button label={passkeyCopyHere.nudgeLater} variant="quiet" disabled={busy} onPress={nudge.later} />
+        <Button
+          label={nudge.laterLabel ?? passkeyCopyHere.nudgeLater}
+          variant="quiet"
+          disabled={busy}
+          onPress={nudge.later}
+        />
       </View>
     </View>
   );
