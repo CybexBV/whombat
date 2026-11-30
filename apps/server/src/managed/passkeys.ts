@@ -392,7 +392,10 @@ export class PasskeyService {
     if (!row || row.removedAt) throw new PasskeyRefused('unknown or removed credential');
     if (options.personal && isPersonalPasskey(row))
       try {
-        return await this.trust.personalPasskeys.verifyAssertion(row, response, challenge);
+        // A phone's join: the apps' origins only, so a page's touch never gets round the page's own join checks.
+        return await this.trust.personalPasskeys.verifyAssertion(row, response, challenge, {
+          appsOnly: true,
+        });
       } catch (err) {
         if (err instanceof PersonalPasskeyRefused) throw new PasskeyRefused(`your passkey: ${err.message}`);
         throw err;

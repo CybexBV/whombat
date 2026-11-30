@@ -34,6 +34,7 @@ import {
   PASSKEY_REGISTER_BEGIN_TTL_S,
   PASSKEYS_PER_ACCOUNT_MAX,
   type PasskeySummary,
+  PERSONAL_PASSKEY_APP_ORIGINS,
   PERSONAL_PASSKEY_PLACES_MAX,
   PERSONAL_PASSKEY_RP_ID,
   PERSONAL_PASSKEY_TIMEOUT_MS,
@@ -118,6 +119,11 @@ const recordUnavailable = () =>
 
 /** Control refused the call (the manager's 502 `control_refused`, control's code first in the message). */
 const refusedByControl = (err: ManagerCallError) => err.code === 'control_refused';
+/** The codes a manager's refusal starts with (`<code> <details.code>: …`). */
+const codesOf = (err: ManagerCallError) => err.message.split(':')[0] ?? '';
+/** Control refused this list itself (`stale`, `invalid`) or it is too large: that revision is never sent again. */
+const listRefused = (err: ManagerCallError) =>
+  err.status === 413 || (refusedByControl(err) && /\b(stale|invalid)\b/.test(codesOf(err)));
 /** Control's budget for the box ran out: not a refusal of the list, so it goes again later. */
 const busyAtControl = (err: ManagerCallError) => refusedByControl(err) && /^rate_limited\b/.test(err.message);
 
@@ -219,10 +225,13 @@ export class PersonalPasskeyService {
     row: PasskeyRow,
     response: WebAuthnAuthenticationResponse,
     challenge: () => string,
+    /** Only the apps' origins (a phone's join, which never comes from a page). */
+    options: { appsOnly?: boolean } = {},
   ): Promise<{ row: PasskeyRow; newCounter: number; synced: boolean }> {
     if (!isPersonalPasskey(row) || row.removedAt) throw new PersonalPasskeyRefused('not your passkey here');
-    const origins = this.origins();
-    if (!origins.length) throw new PersonalPasskeyRefused('no own address');
+    const here = this.origins();
+    if (!here.length) throw new PersonalPasskeyRefused('no own address');
+    const origins = options.appsOnly ? [...PERSONAL_PASSKEY_APP_ORIGINS] : here;
     if (response.id !== response.rawId || response.id !== row.id)
       throw new PersonalPasskeyRefused('id and rawId differ');
     const handle = response.response.userHandle;
@@ -750,19 +759,20 @@ export class PersonalPasskeyService {
           await put({ list: payload, byPerson: row.accountId === person });
         } catch (err) {
           if (!(err instanceof ManagerCallError)) throw err;
-          if (busyAtControl(err)) return 'later';
-          if (refusedByControl(err) || err.status === 413) {
-            // Older than control's: control has the newer one. Not valid or not placeable: this revision never will be.
-            if (!/\bstale\b/.test(err.message))
+          // Older than control's (control has the newer one), not valid, or too large: this revision never will be.
+          // Anything else (control busy, Link changing, the manager away) goes again later.
+          if (!listRefused(err)) {
+            if (!busyAtControl(err) && !(err.status === 404 || err.status === 501 || managerUnreachable(err)))
               this.services.log.warn(
                 { status: err.status, code: err.code, said: err.message.slice(0, 120) },
-                'your passkey: control refused a list; it isn’t sent again',
+                'your passkey: a list wasn’t taken; it goes again later',
               );
-          } else if (err.status === 404 || err.status === 501 || managerUnreachable(err)) return 'later';
-          else
+            return 'later';
+          }
+          if (!/\bstale\b/.test(codesOf(err)))
             this.services.log.warn(
-              { status: err.status, code: err.code },
-              'your passkey: the manager refused a list; it isn’t sent again',
+              { status: err.status, code: err.code, said: err.message.slice(0, 120) },
+              'your passkey: control refused a list; it isn’t sent again',
             );
         }
       }

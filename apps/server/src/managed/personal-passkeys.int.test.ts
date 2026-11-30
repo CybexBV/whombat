@@ -272,6 +272,8 @@ describe('signing in with it', () => {
     expect(codeOf(await join(mine, { origin: OTHER_BOX_ORIGIN }))).toBe('passkey_invalid');
     expect(codeOf(await join(mine, { origin: 'https://app.whombat.com' }))).toBe('passkey_invalid');
     expect(codeOf(await appSignIn(mine, OTHER_BOX_ORIGIN))).toBe('passkey_invalid');
+    // This box's own page joins through its own checks (`boxPasskey.enroll`), never as a phone.
+    expect(codeOf(await appSignIn(mine, ORIGIN))).toBe('passkey_invalid');
     expect(codeOf(await appSignIn(mine, PERSONAL_PASSKEY_IOS_ORIGIN, 'app.whombat.test'))).toBe(
       'passkey_invalid',
     );
