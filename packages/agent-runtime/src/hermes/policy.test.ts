@@ -6,6 +6,7 @@ import { base } from '../testing/contexts';
 import {
   HERMES_POLICY_FILE,
   type HermesPolicy,
+  HIDDEN_CHANNELS_SESSIONS_REFUSED,
   hermesPolicy,
   hermesPolicyJson,
   keyOffText,
@@ -301,6 +302,38 @@ describe('a turn a member who may only ask started (Whombat members-channels.md)
     expect(decide(policy, 'memory')).toMatchObject({ action: 'allow' });
     expect(decide(policy, 'write_file', '/work/repo/file.ts')).toMatchObject({ action: 'allow' });
     expect(decide(policy, 'mcp__vault_github__create_issue')).toMatchObject({ action: 'allow' });
+  });
+});
+
+describe('a turn asked by someone who doesn’t see every channel (Whombat members-channels.md)', () => {
+  const asked = (over: { channelsHidden?: boolean; capped?: boolean; access?: 'ask' | 'work' | null }) =>
+    DispatchContext.parse({
+      ...turn({}),
+      askedBy: { id: 'prn_noor', name: 'Noor', access: over.access ?? 'work', capped: false, ...over },
+    });
+
+  it('doesn’t search past sessions, capped or not; the conversation’s own tools stay', () => {
+    for (const capped of [false, true]) {
+      const policy = hermesPolicy(asked({ channelsHidden: true, capped }));
+      expect(decide(policy, 'session_search')).toMatchObject({
+        action: 'block',
+        message: HIDDEN_CHANNELS_SESSIONS_REFUSED,
+      });
+      expect(decide(policy, 'mcp__whombat__read_conversation')).toMatchObject({ action: 'allow' });
+      expect(decide(policy, 'skills_list')).toMatchObject({ action: 'allow' });
+    }
+  });
+
+  it('keeps it in the owner’s turns and for an admin or member who sees every channel', () => {
+    expect(decide(hermesPolicy(turn({})), 'session_search')).toMatchObject({ action: 'allow' });
+    expect(decide(hermesPolicy(asked({ channelsHidden: false })), 'session_search')).toMatchObject({
+      action: 'allow',
+    });
+    // An earlier server that doesn't say: as before.
+    expect(decide(hermesPolicy(asked({})), 'session_search')).toMatchObject({ action: 'allow' });
+    expect(decide(hermesPolicy(asked({ access: null, capped: true })), 'session_search')).toMatchObject({
+      action: 'allow',
+    });
   });
 });
 

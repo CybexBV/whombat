@@ -8,10 +8,11 @@
  *    what the earlier release ran against what this one runs, and the changelog's days in between. It waits up to
  *    `ASSISTANT_WAIT_MS` for the runner to say its Hermes, so a new assistant is told too. When the earlier note is
  *    still unread and about the release this update came from, the new note covers both (`several`).
- * 3. Notes whose turn ended without one, or took too long, are told plainly (`update_note.tidy`).
+ * 3. Notes whose turn ended without one, or took too long, are told plainly, and notes go a month after their update
+ *    (`update_note.tidy`).
  */
 import type { UpdateFacts } from '@whombat/control-contracts/local';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, lt, or } from 'drizzle-orm';
 import { burrows, needsYouSnoozes, runtimeReleases, updateNotes } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
 import { thePerson } from '../domain/the-person';
@@ -21,7 +22,7 @@ import type { Services } from '../services';
 import { checkStartsOn } from '../things/quiet/defaults';
 import { buildInfo } from '../version';
 import { changelogBetween, changelogDays } from './changelog';
-import { startUpdateNote, tidyUpdateNotes } from './commands';
+import { startUpdateNote, tidyUpdateNotes, UPDATE_NOTE_KEPT_MS } from './commands';
 import {
   boxChanges,
   mergedRuns,
@@ -104,12 +105,22 @@ export async function updateNotePass(
   if (!agent || !person?.accountId) return null;
   const as = { burrowId, actorId: agent.id };
   const now = services.clock();
-  const [writing] = await services.db
+  // Tidy only when there is something to tidy: a note still being written, or one older than a month, whatever its
+  // state (a box whose notes are all written or plain still lets old ones go).
+  const [due] = await services.db
     .select({ id: updateNotes.releaseId })
     .from(updateNotes)
-    .where(and(eq(updateNotes.burrowId, burrowId), eq(updateNotes.state, 'writing')))
+    .where(
+      and(
+        eq(updateNotes.burrowId, burrowId),
+        or(
+          eq(updateNotes.state, 'writing'),
+          lt(updateNotes.installedAt, new Date(now.getTime() - UPDATE_NOTE_KEPT_MS)),
+        ),
+      ),
+    )
     .limit(1);
-  if (writing) await services.pipeline.commit(tidyUpdateNotes, {}, as);
+  if (due) await services.pipeline.commit(tidyUpdateNotes, {}, as);
   if (!checkStartsOn(UPDATE_NOTE_CHECK)) return null;
   const last = options.update()?.lastUpdate;
   if (!last?.from || last.release !== options.releaseId || last.from === last.release) return null;

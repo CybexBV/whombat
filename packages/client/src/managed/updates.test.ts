@@ -422,6 +422,25 @@ describe('When to update (Whombat update-window.md)', () => {
     expect(v.rows[1]?.meta).toContain('pve-20261129.1');
   });
 
+  it('an update waiting for its rollout to start says when, without Update now', () => {
+    const v = view({
+      ...base,
+      state: 'Staged',
+      candidate: 'pve-20261129.1',
+      window: hours,
+      waiting: {
+        reason: 'window',
+        since: '2026-09-29T11:02:00Z',
+        blockers: [],
+        until: '2026-09-29T20:00:00Z',
+        rollout: true,
+      },
+    });
+    expect(v.rows[1]).toMatchObject({ dot: 'warn' });
+    expect(v.rows[1]?.title).toMatch(/tonight.*22:00/);
+    expect(v.rows[1]).not.toHaveProperty('action');
+  });
+
   it('the saved hours are told back', () => {
     const w = updateText();
     expect(w.windowSaved({ anyTime: false, start: '03:00', end: '06:00' })).toContain('03:00');

@@ -69,6 +69,12 @@ export const CARE_STEPS_SCHEMA = '0048_restore_tests';
  */
 export const MEMBERS_SCHEMA = '0051_members_channels';
 
+/**
+ * The first schema of a release that knows who sees which channel: the release before it shows every channel to
+ * everyone, so a channel for only some people would be open to all on the way back.
+ */
+export const CHANNEL_ACCESS_SCHEMA = '0055_channel_access';
+
 type Json = unknown;
 
 const kindOf = (value: Json): unknown =>
@@ -219,6 +225,10 @@ export const schemaKnowsDirect = (schema: string | null): boolean =>
 export const schemaKnowsMembers = (schema: string | null): boolean =>
   schema !== null && schema >= MEMBERS_SCHEMA;
 
+/** Whether a recorded schema is `CHANNEL_ACCESS_SCHEMA` or later. */
+export const schemaKnowsChannelAccess = (schema: string | null): boolean =>
+  schema !== null && schema >= CHANNEL_ACCESS_SCHEMA;
+
 /** Whether a recorded schema is `CARE_STEPS_SCHEMA` or later. */
 export const schemaKnowsCareSteps = (schema: string | null): boolean =>
   schema !== null && schema >= CARE_STEPS_SCHEMA;
@@ -241,6 +251,8 @@ export class NewerAutomationsGate {
   readonly #knowsCareSteps = new Set<string>();
   /** Releases found there with a schema that knows members. */
   readonly #knowsMembers = new Set<string>();
+  /** Releases found there with a schema that knows who sees which channel. */
+  readonly #knowsChannelAccess = new Set<string>();
 
   constructor(
     private readonly config: Pick<Config, 'NODE_ENV' | 'WHOMBAT_RELEASE_ID'>,
@@ -306,6 +318,15 @@ export class NewerAutomationsGate {
    */
   async membersReady(): Promise<boolean> {
     return this.#schemaReady(schemaKnowsMembers, this.#knowsMembers);
+  }
+
+  /**
+   * Whether a channel may be for only some people (made or changed to that, who sees it set, an invitation naming such
+   * a channel): only while the release the box would go back to knows who sees which channel
+   * (`CHANNEL_ACCESS_SCHEMA`), as that release shows every channel to everyone.
+   */
+  async channelAccessReady(): Promise<boolean> {
+    return this.#schemaReady(schemaKnowsChannelAccess, this.#knowsChannelAccess);
   }
 
   async #schemaReady(knows: (schema: string | null) => boolean, found: Set<string>): Promise<boolean> {

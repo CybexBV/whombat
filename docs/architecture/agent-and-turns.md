@@ -165,7 +165,8 @@ Automations. Code finds it by kind
   is new since the session's last turn, a new session gets the window (the thread's first message and last 60 replies,
   in a channel after the room's last 30 top-level messages; a flat room's last 30 messages), and a failed resume is
   retried on a fresh session. Hermes keeps the tools a session began with, so a turn served a tool its session's last
-  turn wasn't (`dispatches.served_tools`, recorded at the claim) starts a fresh session too. In the person's Chat and Feedback a turn never reads the room's other threads: a new
+  turn wasn't (`dispatches.served_tools`, recorded at the claim) starts a fresh session too, and so does a turn asked by
+  a member who doesn't see every channel when someone else's turn ran in the thread's session. In the person's Chat and Feedback a turn never reads the room's other threads: a new
   thread starts fresh. Edits, deletes and
   Clear chats forget the sessions that saw them; sessions no turn names are pruned after a week idle.
 - **The answer**: a short answer is the agent's final message, posted by the runner in the thread. Hermes's memory and

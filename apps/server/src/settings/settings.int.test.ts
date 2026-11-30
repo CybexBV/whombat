@@ -9,6 +9,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { decideApproval } from '../commands/approvals';
 import { accounts, approvals, burrows, events, grants, messages } from '../db/schema/index';
 import { sessionDispatcherOf } from '../managed/dispatcher-ref';
+import { useUpdateChannel } from '../managed/update-channel';
 import type { DispatchRow } from '../runtime/context';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useManagedRuntime } from '../test/managed';
@@ -293,6 +294,30 @@ describe('the assistant’s settings tools', () => {
       op: 'burrows.setDiggerAllTurns',
       value: { burrow: { diggerAllTurns: false } },
     });
+  });
+
+  it('keeps Digger off on a Whombat that follows Production, and still lets it be switched off', async () => {
+    const follow = (channel: 'development' | 'production') =>
+      useUpdateChannel(m.t.services, { updateChannel: async () => ({ v: 1, channel }) });
+    follow('production');
+    try {
+      for (const [op, body] of [
+        ['burrows.setDiggerAllTurns', { diggerAllTurns: true }],
+        ['burrows.setDiggerNewChats', { diggerNewChats: true }],
+      ] as const) {
+        const on = await settingsChangeTool(ctx(), { op, input: { body } });
+        expect(on.status).toBe('failed');
+      }
+      const [row] = await m.t.services.db.select().from(burrows).where(eq(burrows.id, TEST_BURROW_ID));
+      expect(row).toMatchObject({ diggerAllTurns: false, diggerNewChats: false });
+      const off = await settingsChangeTool(ctx(), {
+        op: 'burrows.setDiggerAllTurns',
+        input: { body: { diggerAllTurns: false } },
+      });
+      expect(off.status).toBe('done');
+    } finally {
+      follow('development');
+    }
   });
 
   it('is refused at Just watch, with where to go', async () => {

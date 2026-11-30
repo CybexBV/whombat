@@ -3,9 +3,15 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { type AddressInfo, connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DIGGER_SESSION_PREFIX, type DiggerTurnStart, isDiggerSessionId } from '@whombat/core';
+import {
+  DIGGER_SESSION_PREFIX,
+  type DiggerTurnStart,
+  type DispatchContext,
+  isDiggerSessionId,
+} from '@whombat/core';
 import { DIGGER_SKELETON_REPLY, DiggerServer, type TurnRunner } from '@whombat/digger';
 import { describeTurnRoute, RouteSelectionError, turnRouteDataFromDiggerRoute } from '@whombat/digger/routes';
+import { parseToolPolicy } from '@whombat/digger/tools';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type {
   PodDiggerConnection,
@@ -627,6 +633,26 @@ describe('DiggerProvider against DiggerServer in-process', () => {
     );
     expect(cappedStart.vaultMcpServers).toBeUndefined();
     expect(cappedStart.policy.review).toBe(false);
+
+    // A member who doesn't see every channel: Digger neither offers nor runs its search of past sessions, which holds
+    // every thread's; the owner's turn keeps it.
+    const searchable = async (askedBy: DispatchContext['askedBy']) => {
+      const ctx = makeCtx();
+      ctx.diggerStage = 'parity';
+      ctx.askedBy = askedBy;
+      const turn = await provider.buildTurnStart(makeInput(dir, { context: ctx }), 'digger-att-sessions');
+      return parseToolPolicy(turn.policy, { hermesHome: ownerProfile }).canAllowTool('session_search');
+    };
+    expect(
+      await searchable({
+        id: 'prn_member',
+        name: 'Noor',
+        access: 'work',
+        capped: false,
+        channelsHidden: true,
+      }),
+    ).toBe(false);
+    expect(await searchable(null)).toBe(true);
   });
 
   it('runs an outsider turn via an ephemeral Digger in profiles/_feedback without touching owner memory or sessions, and cleans up lent ChatGPT logins', async () => {

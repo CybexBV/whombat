@@ -61,6 +61,7 @@ import { SessionEndpoint } from './session/endpoint';
 import { secureResponder } from './session/secure';
 import { tellThePerson } from './tell-person';
 import { bestWayPage } from './trust';
+import { useUpdateChannel } from './update-channel';
 import { registerUpdateOwnerSource } from './update-inbox';
 
 /**
@@ -152,6 +153,8 @@ export async function startManaged(
     await recordRuntimeRelease(services.db, config, services.clock()).catch((err) =>
       services.log.warn({ err: String(err) }, 'this release could not be recorded'),
     );
+  // What only a box on Beta may switch on (Digger) asks the manager which channel the box follows.
+  useUpdateChannel(services, manager);
   // Shared links (share-links.md): the manager's share routes, and the round that keeps the links right.
   useShares(services, manager);
   startShareRound(services);

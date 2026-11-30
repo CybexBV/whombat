@@ -3,7 +3,8 @@
  * turn resumes (the thread's, the same person's, never after it failed), what a resumed session is sent (only what is
  * new since its last turn), and how a deleted thread, an edited message and Clear chats forget the sessions and have the
  * runner delete them from the person's Hermes profile (the runner's Hermes-home service in this process, the scripted
- * Hermes answering `hermes sessions delete`).
+ * Hermes answering `hermes sessions delete`); in a channel thread several people ask in, a member who doesn't see every
+ * channel carries on only a session of their own turns.
  */
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';
@@ -15,6 +16,8 @@ import { type DispatchContext, runnerApi } from '@whombat/core';
 import { HermesHomeService } from '@whombat/runner';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { createChannel } from '../channels/commands';
+import { addTestMember } from '../channels/testing';
 import { clearChat } from '../chats/clear';
 import { deleteMessage, editMessage } from '../commands/message-edits';
 import { sendMessage } from '../commands/messages';
@@ -372,5 +375,69 @@ describe('Hermes housekeeping (hermes-native.md HN-K02, HN-K03, HN-K10, HN-K11)'
       useHermesHome(t.services, home);
       await complete(running, { outcome: 'done', providerSessionId: 'hermes:local-train' });
     }
+  });
+});
+
+describe('a channel thread several people ask in (members-channels.md)', () => {
+  let lobby = '';
+  /** Picked for the private channel: sees every channel. */
+  let lina = '';
+  /** Not picked: misses the private channel. */
+  let otto = '';
+
+  beforeAll(async () => {
+    t.services.push.control = async () => {};
+    lina = await addTestMember(t, 'Lina', 'work', IDS.mara);
+    otto = await addTestMember(t, 'Otto', 'work', IDS.mara);
+    const open = await t.commit(IDS.mara, createChannel, { name: 'lobby' });
+    if (open.status !== 'ok') throw new Error('no channel');
+    lobby = open.result.conversationId;
+    const board = await t.commit(IDS.mara, createChannel, {
+      name: 'board',
+      visibility: 'picked',
+      memberIds: [lina],
+    });
+    if (board.status !== 'ok') throw new Error('no private channel');
+  });
+
+  it('a member who misses a channel carries on only a session all of whose turns they asked for', async () => {
+    const root = await say(IDS.mara, lobby, '@Dusty what is on the board this week?');
+    const owner = await claim();
+    expect(owner.dispatch.threadRootId).toBe(root);
+    await complete(owner, { outcome: 'done', providerSessionId: 'hermes:mixed-owner' });
+
+    // The owner's turn may have read the private channel into its session: Otto's starts fresh, with the thread.
+    await say(otto, lobby, '@Dusty what should I pick up?', root);
+    const first = await claim();
+    expect(first.askedBy).toMatchObject({ id: otto, channelsHidden: true });
+    expect(first.dispatch.providerSessionId).toBeNull();
+    expect(first.session).toMatchObject({ resumed: false });
+    expect(shown(first)).toContain('@Dusty what is on the board this week?');
+    await complete(first, { outcome: 'done', providerSessionId: 'hermes:mixed-otto' });
+
+    // His own session he carries on.
+    await say(otto, lobby, '@Dusty anything else?', root);
+    const again = await claim();
+    expect(again.dispatch.providerSessionId).toBe('hermes:mixed-otto');
+    await complete(again, { outcome: 'done', providerSessionId: 'hermes:mixed-otto' });
+
+    // Lina sees every channel: her turn carries on the thread's session as before.
+    await say(lina, lobby, '@Dusty and for me?', root);
+    const seesAll = await claim();
+    expect(seesAll.askedBy).toMatchObject({ id: lina, channelsHidden: false });
+    expect(seesAll.dispatch.providerSessionId).toBe('hermes:mixed-otto');
+    await complete(seesAll, { outcome: 'done', providerSessionId: 'hermes:mixed-otto' });
+
+    // Now the session holds a turn of hers, who sees the private channel: Otto's next turn starts fresh again.
+    await say(otto, lobby, '@Dusty one more thing.', root);
+    const fresh = await claim();
+    expect(fresh.dispatch.providerSessionId).toBeNull();
+    await complete(fresh, { outcome: 'done', providerSessionId: 'hermes:mixed-otto-2' });
+
+    // The owner carries on whatever session the thread has.
+    await say(IDS.mara, lobby, '@Dusty thanks all.', root);
+    const ownerAgain = await claim();
+    expect(ownerAgain.askedBy ?? null).toBeNull();
+    await complete(ownerAgain, { outcome: 'done' });
   });
 });

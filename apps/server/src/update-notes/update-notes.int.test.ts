@@ -16,7 +16,7 @@ import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { mcpClient } from '../test/mcp';
 import { addPersonalAgent } from '../test/personal';
-import { UPDATE_NOTE_WRITING_MAX_MS } from './commands';
+import { UPDATE_NOTE_KEPT_MS, UPDATE_NOTE_WRITING_MAX_MS } from './commands';
 import { plainNote } from './facts';
 import { updateNoteNeedsYou } from './inbox';
 import { UpdateNoteWatcher, updateNotePass } from './watch';
@@ -171,5 +171,15 @@ describe('a note about an update', () => {
       .where(eq(dispatches.id, row?.dispatchId ?? ''));
     expect(turn?.state).toBe('cancelled');
     expect((await inbox())[0]?.ref.id).toBe(R3);
+  });
+
+  it('lets a note go a month after its update when none is being written', async () => {
+    expect(await noteRow(R1)).toMatchObject({ state: 'written' });
+    now = new Date(new Date('2026-11-29T03:00:00Z').getTime() + UPDATE_NOTE_KEPT_MS + 3600_000);
+    const options = { update: () => update, ready: async () => true, runsNow, releaseId: R3, since: now };
+    await updateNotePass(t.services, TEST_BURROW_ID, options);
+    expect(await noteRow(R1)).toBeUndefined();
+    expect(await noteRow(R2)).toBeDefined();
+    expect(await noteRow(R3)).toBeDefined();
   });
 });

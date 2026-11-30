@@ -13,5 +13,11 @@ export const AskedByContext = z.object({
   name: z.string(),
   access: MemberAccess.nullable(),
   capped: z.boolean(),
+  /**
+   * Who asked doesn't see every channel here besides this one. The turn's tools leave those channels out, and its
+   * engine's own search of past sessions is off: the owner's profile keeps every thread's sessions, those channels'
+   * too. Absent or false: they see every channel (the owner, an admin, a member open to all of them).
+   */
+  channelsHidden: z.boolean().optional(),
 });
 export type AskedByContext = z.infer<typeof AskedByContext>;

@@ -107,9 +107,9 @@ const nameRefused = new WeakSet<Services>();
 const NAME_MAX = 80;
 
 /**
- * Your own passkeys whose list control hasn't taken from this Whombat yet: their kits wait for it. Control names a kit
- * as your passkey's only once this Whombat sent that list, so a kit there before it would be offered to nobody if this
- * Whombat were lost meanwhile.
+ * Your own passkeys whose list control doesn't count this Whombat a sender of yet: their kits wait for it. Control names
+ * a kit as your passkey's only once this Whombat sent that list and control took it (or kept a newer one), so a kit
+ * there before it would be offered to nobody if this Whombat were lost meanwhile. A list control refused leaves it so.
  */
 async function listNotAtControl(services: Services): Promise<Set<string>> {
   const rows = await services.db

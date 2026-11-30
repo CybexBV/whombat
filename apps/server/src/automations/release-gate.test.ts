@@ -4,6 +4,7 @@ import {
   ACTION_AUTOMATIONS_LATER,
   BEFORE_FIRST_RELEASE,
   CARE_STEPS_SCHEMA,
+  CHANNEL_ACCESS_SCHEMA,
   DIRECT_AUTOMATIONS_LATER,
   DIRECT_SCHEMA,
   FIND_MY_AUTOMATIONS_LATER,
@@ -15,6 +16,7 @@ import {
   newerRun,
   rollbackTarget,
   schemaKnowsCareSteps,
+  schemaKnowsChannelAccess,
   schemaKnowsDirect,
   schemaKnowsFindMy,
   schemaKnowsThings,
@@ -336,5 +338,30 @@ describe('a care plan’s app updates and restore tests', () => {
     expect(await new NewerAutomationsGate({ NODE_ENV: 'test' }, releases([]).lookup).careStepsReady()).toBe(
       true,
     );
+  });
+});
+
+describe('channels for only some people', () => {
+  const production = { NODE_ENV: 'production' as const, WHOMBAT_RELEASE_ID: NEXT };
+  const update = facts({
+    current: NEXT,
+    lastUpdate: { release: NEXT, from: ME, at: '2026-11-30T06:00:00Z' },
+  });
+  const gate = (schema: string | null) => {
+    const g = new NewerAutomationsGate(production, releases([ME]).lookup, async () => schema);
+    g.follow(() => update);
+    return g;
+  };
+
+  it('are made only when the release a box would go back to knows who sees which channel', async () => {
+    expect(await gate('0052_t3_watch_repo').channelAccessReady()).toBe(false);
+    expect(await gate('0052_t3_watch_repo').membersReady()).toBe(true);
+    expect(await gate(null).channelAccessReady()).toBe(false);
+    expect(await gate(CHANNEL_ACCESS_SCHEMA).channelAccessReady()).toBe(true);
+    expect(await gate('0056_later').channelAccessReady()).toBe(true);
+    expect(schemaKnowsChannelAccess('0054_digger_pilot')).toBe(false);
+    expect(
+      await new NewerAutomationsGate({ NODE_ENV: 'test' }, releases([]).lookup).channelAccessReady(),
+    ).toBe(true);
   });
 });
