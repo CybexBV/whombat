@@ -179,7 +179,7 @@ decision gets a row in the section it belongs to.
 | FMW-01…FMW-16 | A one-time Find My watch tells the person once when someone leaves or arrives. (`findmy-watch.md`) |
 | WIN-01…WIN-20 | A Windows PC is a server like any other, through a Windows build of the agent. (`windows-servers.md`) |
 | BKO-01…BKO-14 | The person sees and tunes their backups and can bring a Whombat back from the app. (`backup-options.md`) |
-| BKO-15…BKO-32, BPL-17, BF-24 | Backups keep themselves right and fail closed. (`backup-options.md`, `backup-places.md`, `backup-file.md`) |
+| BKO-15…BKO-32, BPL-17, BF-24, BF-25 | Backups keep themselves right and fail closed. (`backup-options.md`, `backup-places.md`, `backup-file.md`) |
 | BKO-33…BKO-36 | One backup item in the Inbox at a time, in plain words. (`backup-options.md`) |
 | BPK-01…BPK-14, BPK-21 | The passkey is the key to the backups: one touch gives the box a key derived from it. (`backup-passkey.md`) |
 | OFS-01…OFS-15 | A second copy of the backups can go to an S3 bucket the person owns. (`offsite-copy.md`) |
