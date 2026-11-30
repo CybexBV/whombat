@@ -28,12 +28,12 @@ import {
   messages,
   principals,
 } from '../db/schema/index';
+import { wakeQuietly } from '../domain/wake';
 import { callTool, mcpToolList } from '../mcp/server';
 import { IDS } from '../seed/test-world';
+import { followT3Thread, t3ThreadMoved } from '../t3code/follow';
 import { grantKey } from '../test/grants';
 import { useTestServer } from '../test/harness';
-import { wakeQuietly } from '../domain/wake';
-import { followT3Thread, t3ThreadMoved } from '../t3code/follow';
 import { personsWord } from '../things/quiet/agent';
 import { createVaultEntry } from '../vault/commands';
 import { ASKER_GONE } from './asker';
