@@ -87,7 +87,8 @@ function diggerRouteOf(input: TurnInput, attemptRef: string): DiggerRoute {
       credentialRef: attemptRef,
     };
   }
-  const home = input.credential?.home ?? input.host?.credentialHome;
+  const home =
+    input.credential?.env?.CLAUDE_CONFIG_DIR ?? input.credential?.home ?? input.host?.credentialHome;
   if (home) {
     const mode = input.credential?.authMode;
     return {

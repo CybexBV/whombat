@@ -20,10 +20,10 @@ import type {
   LoopTurnEvent,
   LoopTurnUsage,
 } from '../loop/types.js';
-import { addTurnUsage, createUsageAccumulator, snapshotUsage } from '../loop/usage.js';
 import type { ModelEffort, ModelMessage, ModelReasoningOptions, ModelTransport } from '../model/types.js';
 import { createDiggerSessionId, DiggerSession, SessionStore } from '../session/store.js';
 import type { AppendMessageOptions, SessionMessageEntry } from '../session/types.js';
+import { TurnUsageAccumulator } from '../usage/index.js';
 import {
   type RecordWriteResultInput,
   type RecordWriteStartInput,
@@ -822,7 +822,7 @@ export function createDelegateTool(options: DelegateToolOptions): LoopTool {
       ctx.signal.addEventListener('abort', onParentAbort, { once: true });
       if (ctx.signal.aborted) onParentAbort();
 
-      const usageAcc = createUsageAccumulator();
+      const usageAcc = new TurnUsageAccumulator();
       let anyUsage = false;
 
       const runOne = async (task: DelegateTaskSpec, taskIndex: number): Promise<DelegateTaskEntry> => {
@@ -915,7 +915,7 @@ export function createDelegateTool(options: DelegateToolOptions): LoopTool {
           (childResult.usage.costUsd ?? 0) > 0
         ) {
           anyUsage = true;
-          addTurnUsage(usageAcc, childResult.usage);
+          usageAcc.recordSubRun(childResult.usage);
           options.onUsage?.(childResult.usage);
         }
 
@@ -928,7 +928,7 @@ export function createDelegateTool(options: DelegateToolOptions): LoopTool {
           childController.signal.aborted || results.some((r) => r.status === 'interrupted');
         const allFailed = results.every((r) => r.status !== 'completed');
         const content = JSON.stringify({ results });
-        const usage = anyUsage ? snapshotUsage(usageAcc) : undefined;
+        const usage = anyUsage ? usageAcc.snapshotOrZero() : undefined;
 
         return {
           content,

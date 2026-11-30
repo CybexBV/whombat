@@ -11,7 +11,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { access, chmod, constants, mkdir, open, readFile, stat, unlink } from 'node:fs/promises';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defaultWhombatSkillsDir, WHOMBAT_OWN_SKILL_NAMES } from './skills/catalog.ts';
+import { defaultWhombatSkillsDir, WHOMBAT_OWN_SKILL_NAMES } from './skills/catalog.js';
 
 export const DIGGER_MIN_NODE_MAJOR = 24;
 const DEFAULT_PROBE_TIMEOUT_MS = 15_000;

@@ -147,6 +147,8 @@ export interface CompiledToolPolicy {
   evaluate(toolName: string, input: unknown, context: PolicyEvalContext): Promise<PolicyDecision>;
   /** Static check: whether any call to `toolName` could be allowed or asked under this policy. */
   canAllowTool(toolName: string): boolean;
+  /** Static check: whether any rule could require a keyed ask (`approve`) for `toolName`. */
+  canAskTool?(toolName: string): boolean;
 }
 
 /** Contextual paths needed to evaluate path-scoped policy rules. */

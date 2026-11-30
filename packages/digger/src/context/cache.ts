@@ -12,6 +12,15 @@
  * - One-shot requests (no tools, no assistant/tool turns, <= 1 user turn) skip cache markers to avoid paying
  *   cache-write overhead that nothing will ever read back.
  */
+import type {
+  CacheControl,
+  ModelCacheBreakpoint,
+  ModelCacheBreakpoints,
+  ModelContentBlock,
+  ModelMessage,
+  ModelTextBlock,
+  ModelToolDefinition,
+} from '../model/types.js';
 import type { BuiltSystemPrompt } from './prompt.ts';
 
 export const MAX_CACHE_BREAKPOINTS = 4;
@@ -471,4 +480,151 @@ export function planAnthropicCache(input: AnthropicCachePlanInput): AnthropicCac
     breakpointsUsed: used,
     skippedOneShot: false,
   };
+}
+
+/* Unified ModelRequest cache planning ----------------------------------------------------------- */
+
+export interface ModelRequestCacheInput {
+  system?: string | readonly ModelTextBlock[];
+  tools?: readonly ModelToolDefinition[];
+  messages: readonly ModelMessage[];
+  ttl?: CacheTtl;
+  oneShot?: boolean;
+  /** Optional late `<turn-context>` block attached to the current turn's human user message. */
+  lateBlock?: string;
+}
+
+export interface PlannedModelRequestCache {
+  messages: readonly ModelMessage[];
+  cache: ModelCacheBreakpoints;
+}
+
+function isModelToolResultOnlyUserMessage(msg: ModelMessage): boolean {
+  if (msg.role !== 'user' || !Array.isArray(msg.content) || msg.content.length === 0) return false;
+  return msg.content.every((block) => block.type === 'tool_result');
+}
+
+/**
+ * Non-mutating helper attaching `lateBlock` to the latest human user message in `ModelMessage[]`
+ * so `system` stays byte-identical across turns and follow-up calls within a turn. Idempotent.
+ */
+export function attachLateBlockToModelMessages(
+  messages: readonly ModelMessage[],
+  lateBlock: string,
+): ModelMessage[] {
+  const trimmed = lateBlock.trim();
+  if (!trimmed || messages.length === 0) return [...messages];
+
+  let targetIndex = -1;
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const msg = messages[i];
+    if (msg && msg.role === 'user' && !isModelToolResultOnlyUserMessage(msg)) {
+      targetIndex = i;
+      break;
+    }
+  }
+  if (targetIndex === -1) return [...messages];
+
+  return messages.map((msg, idx) => {
+    if (idx !== targetIndex || msg.role !== 'user') return msg;
+    if (typeof msg.content === 'string') {
+      if (msg.content.includes(trimmed)) return msg;
+      const parts: ModelContentBlock[] = [];
+      if (msg.content.length > 0) parts.push({ type: 'text', text: msg.content });
+      parts.push({ type: 'text', text: trimmed });
+      return { role: 'user', content: parts };
+    }
+    const alreadyAttached = msg.content.some(
+      (block) => block.type === 'text' && block.text.trim() === trimmed,
+    );
+    if (alreadyAttached) return msg;
+    return {
+      role: 'user',
+      content: [...msg.content, { type: 'text', text: trimmed }],
+    };
+  });
+}
+
+function makeModelCacheControl(ttl?: CacheTtl): CacheControl {
+  return ttl ? { type: 'ephemeral', ttl } : { type: 'ephemeral' };
+}
+
+/**
+ * Plans prompt-cache breakpoints (`ModelCacheBreakpoints`, max 4) for a transport-agnostic
+ * `ModelRequest`, optionally attaching a late `<turn-context>` block to the current turn's user
+ * message without mutating caller inputs.
+ *
+ * Layout (max 4 breakpoints):
+ * 1. Static system prefix (`system` index 0, or single string; honours up to 2 explicit caller marks).
+ * 2. Tool definitions (`tools`) when present, else the session-stable end of a multi-block system prompt.
+ * 3. Remaining budget (up to 2) on the trailing messages in history, skipped when `oneShot` is true.
+ */
+export function planModelRequestCache(input: ModelRequestCacheInput): PlannedModelRequestCache {
+  const messages = input.lateBlock?.trim()
+    ? attachLateBlockToModelMessages(input.messages, input.lateBlock)
+    : input.messages;
+  const cacheControl = makeModelCacheControl(input.ttl);
+  const positions: ModelCacheBreakpoint[] = [];
+
+  const hasSystem =
+    typeof input.system === 'string'
+      ? input.system.length > 0
+      : Array.isArray(input.system) && input.system.length > 0;
+  const hasTools = Boolean(input.tools && input.tools.length > 0);
+
+  if (hasSystem) {
+    if (Array.isArray(input.system)) {
+      const explicitIndices: number[] = [];
+      for (let i = 0; i < input.system.length; i += 1) {
+        if (input.system[i]?.cacheControl) explicitIndices.push(i);
+      }
+      if (explicitIndices.length > 0) {
+        for (const index of explicitIndices.slice(0, 2)) {
+          const block = input.system[index];
+          positions.push({ target: 'system', index, cacheControl: block?.cacheControl });
+        }
+      } else {
+        positions.push({ target: 'system', index: 0, cacheControl });
+      }
+    } else {
+      positions.push({ target: 'system', cacheControl });
+    }
+  }
+
+  if (hasTools && positions.length < MAX_CACHE_BREAKPOINTS) {
+    positions.push({ target: 'tools', cacheControl });
+  } else if (
+    Array.isArray(input.system) &&
+    input.system.length > 1 &&
+    positions.length < 2 &&
+    !input.system[input.system.length - 1]?.cacheControl
+  ) {
+    const idx = input.system.length > 2 ? input.system.length - 2 : input.system.length - 1;
+    if (idx > 0) {
+      positions.push({ target: 'system', index: idx, cacheControl });
+    }
+  }
+
+  if (!input.oneShot && messages.length > 0) {
+    const remaining = MAX_CACHE_BREAKPOINTS - positions.length;
+    const msgBreakpoints = Math.min(remaining, 2, messages.length);
+    const startIdx = messages.length - msgBreakpoints;
+    for (let i = startIdx; i < messages.length; i += 1) {
+      positions.push({ target: 'message', messageIndex: i, cacheControl });
+    }
+  }
+
+  return {
+    messages,
+    cache: {
+      ...(input.ttl !== undefined ? { ttl: input.ttl } : {}),
+      ...(input.oneShot !== undefined ? { oneShot: input.oneShot } : {}),
+      positions,
+    },
+  };
+}
+
+/** Convenience wrapper returning only `ModelCacheBreakpoints` from `planModelRequestCache`. */
+export function buildCacheBreakpoints(input: ModelRequestCacheInput): ModelCacheBreakpoints {
+  return planModelRequestCache(input).cache;
 }

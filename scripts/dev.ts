@@ -13,7 +13,8 @@
  * `http://localhost:<PORT + 80>/`, with the claim code the server logs; a stand-in Tailscale that signs itself in.
  */
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseEnv } from 'node:util';
 
@@ -23,13 +24,31 @@ const SCRIPTED_HERMES = join(root, 'packages/agent-runtime/src/hermes/testing/sc
 const dotEnv = existsSync(join(root, '.env')) ? parseEnv(readFileSync(join(root, '.env'), 'utf8')) : {};
 const isSet = (key: string) => Boolean(process.env[key]?.trim() || dotEnv[key]?.trim());
 
+function findLocalClaudeSignIn(env: NodeJS.ProcessEnv): string | null {
+  const candidate = env.CLAUDE_CONFIG_DIR?.trim() || join(homedir(), '.claude');
+  try {
+    const resolved = realpathSync(candidate);
+    return existsSync(join(resolved, '.credentials.json')) ? resolved : null;
+  } catch {
+    return null;
+  }
+}
+
 const env: NodeJS.ProcessEnv = { ...process.env };
 if (!isSet('WHOMBAT_HERMES_BIN')) {
   env.WHOMBAT_HERMES_BIN = SCRIPTED_HERMES;
   if (!isSet('WHOMBAT_ALLOW_SCRIPTED')) env.WHOMBAT_ALLOW_SCRIPTED = '1';
 }
+const forceScriptedDigger = env.WHOMBAT_DIGGER_SCRIPTED === '1' || dotEnv.WHOMBAT_DIGGER_SCRIPTED === '1';
+if (!forceScriptedDigger && !isSet('WHOMBAT_DEV_CLAUDE_CONFIG_DIR') && env.NODE_ENV !== 'production') {
+  const localClaude = findLocalClaudeSignIn(env);
+  if (localClaude) env.WHOMBAT_DEV_CLAUDE_CONFIG_DIR = localClaude;
+}
 console.log(
   `[dev] engine: ${env.WHOMBAT_HERMES_BIN === SCRIPTED_HERMES ? 'the scripted Hermes' : (env.WHOMBAT_HERMES_BIN ?? dotEnv.WHOMBAT_HERMES_BIN)}`,
+);
+console.log(
+  `[dev] digger: ${env.WHOMBAT_DEV_CLAUDE_CONFIG_DIR ? 'Claude Code (local sign-in)' : 'scripted fake model'}`,
 );
 
 const child = spawn(

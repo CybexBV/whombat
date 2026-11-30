@@ -9,13 +9,16 @@ import type {
   ModelCredentialState,
   ModelEffort,
   ModelErrorInfo,
+  ModelMessage,
   ModelReasoningOptions,
   ModelResponseFormat,
   ModelTextBlock,
   ModelToolCall,
+  ModelToolDefinition,
   ModelTransport,
 } from '../model/types.js';
-import type { SessionStore } from '../session/store.js';
+import type { DiggerSession, SessionStore } from '../session/store.js';
+import type { DiggerTurnErrorEvent, DiggerTurnUsage } from '../usage/index.js';
 import type { WriteRecordStore } from '../writes/store.js';
 import type { UncertainWrite } from '../writes/types.js';
 import type { LoopMessageQueue } from './queues.js';
@@ -55,15 +58,8 @@ export interface LoopToolOutcome {
   structured?: Record<string, unknown>;
 }
 
-/** Cumulative token usage for a turn, matching `@whombat/agent-runtime`'s `TurnUsage`. */
-export interface LoopTurnUsage {
-  inputTokens: number;
-  outputTokens: number;
-  cacheReadTokens?: number;
-  cacheWriteTokens?: number;
-  largestCallInputTokens?: number;
-  costUsd?: number;
-}
+/** Cumulative token usage for a turn, unified with `usage/usage.ts` (`DiggerTurnUsage`). */
+export type LoopTurnUsage = DiggerTurnUsage;
 
 /** Turn-level events emitted by the loop, structurally compatible with `@whombat/agent-runtime`'s `TurnEvent`. */
 export type LoopTurnEvent =
@@ -138,6 +134,8 @@ export interface LoopToolResult {
 /** Minimal tool contract consumed by Digger's agent loop. */
 export interface LoopTool {
   readonly name: string;
+  /** Optional bare name reported on `tool_call`/`tool_result`/`permission` events (e.g. `post_message` for Whombat MCP). */
+  readonly eventName?: string;
   readonly description: string;
   readonly inputSchema: Record<string, unknown>;
   /**
@@ -150,6 +148,12 @@ export interface LoopTool {
    * Always runs sequentially even when `readOnly` is true so interactive asks never overlap.
    */
   readonly asks?: boolean;
+  /**
+   * True when the tool wrapper itself records start/result in `WriteRecordStore` (for example via
+   * `executeToolCall` after policy and keyed-ask checks). The loop still runs retry deduplication
+   * against `priorSucceededWrites` but skips duplicate `recordStart`/`recordResult` writes.
+   */
+  readonly managesWriteRecord?: boolean;
   readonly category?: LoopToolCategory;
   /** Optional plain-English action phrase used in uncertain-write refusals (e.g. "saving a file"). */
   readonly writeLabel?: string;
@@ -208,7 +212,33 @@ export interface RepeatGuardConfig {
 export interface LoopCacheOptions {
   ttl?: '5m' | '1h';
   oneShot?: boolean;
+  /** Optional late `<turn-context>` block attached via the unified cache planner. */
+  lateBlock?: string;
 }
+
+/** Snapshot passed to `beforeModelCall` right before each model request (compression seam). */
+export interface BeforeModelCallContext {
+  readonly session: DiggerSession;
+  readonly messages: readonly ModelMessage[];
+  readonly system: string | readonly ModelTextBlock[] | undefined;
+  readonly tools: readonly ModelToolDefinition[];
+  readonly model: string;
+  readonly modelCalls: number;
+  readonly usage: LoopTurnUsage;
+  readonly signal: AbortSignal;
+}
+
+/** Optional overrides returned by `beforeModelCall` for the upcoming model request. */
+export interface BeforeModelCallPatch {
+  messages?: readonly ModelMessage[];
+  system?: string | readonly ModelTextBlock[];
+  tools?: readonly ModelToolDefinition[];
+}
+
+/** Hook invoked before each model call (for context compression or request shaping). */
+export type BeforeModelCallHook = (
+  ctx: BeforeModelCallContext,
+) => Promise<BeforeModelCallPatch | undefined> | BeforeModelCallPatch | undefined;
 
 /** Configuration for a single `runDiggerLoop` turn execution. */
 export interface RunDiggerLoopOptions {
@@ -251,6 +281,10 @@ export interface RunDiggerLoopOptions {
   /** How many queued messages to drain at each drain point (default `'all'`). */
   queueMode?: QueueDrainMode;
   beforeToolCall?: BeforeToolCallHook;
+  /** Optional seam run right before each model call (for example context compression). */
+  beforeModelCall?: BeforeModelCallHook;
+  /** Optional custom model error mapper (defaults to `mapModelErrorInfo` from `usage/failures.ts`). */
+  mapModelError?: (error: ModelErrorInfo) => DiggerTurnErrorEvent;
   /** Cancels the turn immediately, aborting any in-flight model request and running tools. */
   signal?: AbortSignal;
   /** Injectable epoch-ms clock for timing events (default `Date.now`). */

@@ -50,11 +50,16 @@ export class TurnVerdict {
   credentialState: RunSignalState | null = null;
   credentialUntil: string | null = null;
 
-  /** The provider's error: the turn's failure, and what it says about the credential. */
+  /** The provider's error: the turn's failure, what it says about the credential, and any final engine refusal. */
   providerFailed(ev: Extract<TurnEvent, { type: 'error' }>): void {
     this.failure = ev.message;
     this.credentialState = ev.credentialState ?? this.credentialState;
     this.credentialUntil = ev.credentialUntil ?? this.credentialUntil;
+    if (ev.code === 'provider.uncertain_write' && !ev.retryable) {
+      this.refusal = ev.message;
+      this.refusalReason = ev.code;
+      this.refusalCode = ev.code;
+    }
   }
 
   /** What broke the turn while it was prepared or ran; a stopped turn's error is the stop's (it completes as such). */

@@ -28,6 +28,7 @@ describe('classifyTurnFailure (essentials-agents.md EA-08)', () => {
     ['provider.requester_not_signed_in', 'signin'],
     ['provider.not_configured', 'signin'],
     ['provider.trusted_personal_source', 'signin'],
+    ['provider.uncertain_write', 'refused'],
     ['managed.provider_gated', 'signin'],
     ['client.not_installed', 'provider'],
     ['lease_expired', 'runner'],

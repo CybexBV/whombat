@@ -200,8 +200,8 @@ export async function executeToolCall(
     });
   }
 
-  // 7. Record write completion AFTER the tool returns.
-  if (isWrite) {
+  // 7. Record write completion AFTER the tool returns (skip when aborted in flight so retries fail closed).
+  if (isWrite && !ctx.signal.aborted) {
     await ctx.recordWrite.after({
       callId,
       dispatchId: ctx.dispatchId,

@@ -373,11 +373,13 @@ export class RunnerRuntime {
       this.recheckAskedAt !== null &&
       runners.length > 0 &&
       !reported.some((r) => Date.parse(r.status.checkedAt) >= (this.recheckAskedAt ?? 0));
-    // Hermes as the latest report says (CT-1160); a ready one wins, as for the CLIs.
+    // Hermes and Digger as the latest report says (CT-1160); a ready one wins, as for the CLIs.
     const hermes = reported.find((r) => r.status.hermes.ready)?.status.hermes ?? latest?.hermes ?? null;
+    const digger = reported.find((r) => r.status.digger?.ready)?.status.digger ?? latest?.digger ?? null;
     return {
       runner: { connected: runners.length > 0, seenAt },
       hermes,
+      ...(digger ? { digger } : {}),
       providers,
       defaultProvider: defaultAgentProvider(providers),
       checkedAt: latest?.checkedAt ?? null,

@@ -303,10 +303,11 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
     const messages: ModelToolResultMessage[] = [];
     for (const call of toolCalls) {
       const tool = toolMap.get(call.name);
+      const eventName = tool?.eventName ?? call.name;
       await emit({
         type: 'tool_call',
         id: call.id,
-        name: call.name,
+        name: eventName,
         input: call.input,
         ...(tool?.category ? { category: tool.category } : {}),
       });
@@ -314,7 +315,7 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
       await emit({
         type: 'tool_result',
         id: call.id,
-        name: call.name,
+        name: eventName,
         ok: false,
         outcome: { error: 'error', output: text },
       });
@@ -328,6 +329,7 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
 
   const checkOne = async (item: IndexedToolCall): Promise<PreparedCall | ImmediateCall> => {
     const { call, tool } = item;
+    const eventName = tool?.eventName ?? call.name;
     if (signal.aborted) {
       return {
         kind: 'immediate',
@@ -347,7 +349,7 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
     await emit({
       type: 'tool_call',
       id: call.id,
-      name: call.name,
+      name: eventName,
       input: call.input,
       ...(tool?.category ? { category: tool.category } : {}),
       ...(paths && paths.length > 0 ? { paths } : {}),
@@ -358,7 +360,7 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
       await emit({
         type: 'tool_result',
         id: call.id,
-        name: call.name,
+        name: eventName,
         ok: false,
         outcome: { error: 'error', output: text },
       });
@@ -382,7 +384,7 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
       await emit({
         type: 'tool_result',
         id: call.id,
-        name: call.name,
+        name: eventName,
         ok: false,
         outcome: { error: 'denied', output: text },
       });
@@ -404,7 +406,7 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
       await emit({
         type: 'tool_result',
         id: call.id,
-        name: call.name,
+        name: eventName,
         ok: false,
         outcome: { error: 'error', output: text },
       });
@@ -426,7 +428,7 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
       await emit({
         type: 'tool_result',
         id: call.id,
-        name: call.name,
+        name: eventName,
         ok: false,
         outcome: { error: 'error', output: text },
       });
@@ -448,7 +450,7 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
       await emit({
         type: 'tool_result',
         id: call.id,
-        name: call.name,
+        name: eventName,
         ok: false,
         outcome: { error: 'error', output: validationError },
       });
@@ -483,7 +485,7 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
           await emit({
             type: 'tool_result',
             id: call.id,
-            name: call.name,
+            name: eventName,
             ok: false,
             outcome: { error: 'cancelled' },
           });
@@ -503,7 +505,7 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
         await emit({
           type: 'tool_result',
           id: call.id,
-          name: call.name,
+          name: eventName,
           ok: false,
           outcome: { error: 'error', output: text },
         });
@@ -524,7 +526,7 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
         await emit({
           type: 'tool_result',
           id: call.id,
-          name: call.name,
+          name: eventName,
           ok: false,
           outcome: { error: 'cancelled' },
         });
@@ -546,7 +548,7 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
         await emit({
           type: 'permission',
           id: call.id,
-          tool: call.name,
+          tool: eventName,
           allowed: false,
           reason: decision.reason,
           ...(decision.target !== undefined ? { target: decision.target } : {}),
@@ -555,7 +557,7 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
         await emit({
           type: 'tool_result',
           id: call.id,
-          name: call.name,
+          name: eventName,
           ok: false,
           outcome: { error: errorKind, output: contentToOutputTail(decision.reason) },
         });
@@ -576,7 +578,7 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
         await emit({
           type: 'permission',
           id: call.id,
-          tool: call.name,
+          tool: eventName,
           allowed: true,
           ...(decision.permission.reason !== undefined ? { reason: decision.permission.reason } : {}),
           ...(decision.permission.target !== undefined ? { target: decision.permission.target } : {}),
@@ -599,12 +601,14 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
   const executePrepared = async (prepared: PreparedCall): Promise<SlotOutcome> => {
     const { item, tool, input, ctx, repeatVerdict, isWrite } = prepared;
     const { call } = item;
+    const eventName = tool.eventName ?? call.name;
+    const loopOwnsWriteRecord = isWrite && tool.managesWriteRecord !== true;
 
     if (signal.aborted) {
       await emit({
         type: 'tool_result',
         id: call.id,
-        name: call.name,
+        name: eventName,
         ok: false,
         outcome: { error: 'cancelled' },
       });
@@ -632,7 +636,7 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
         await emit({
           type: 'tool_result',
           id: call.id,
-          name: call.name,
+          name: eventName,
           ok: !prior.isError,
           ...(output ? { outcome: { output } } : {}),
         });
@@ -650,15 +654,17 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
         };
       }
 
-      // Durably record intent BEFORE executing the write side effect.
-      await writeStore.recordStart(dispatchId, {
-        callId: call.id,
-        tool: tool.name,
-        input,
-        inputDigest,
-        ...(tool.writeLabel ? { label: tool.writeLabel } : {}),
-        attempt,
-      });
+      if (loopOwnsWriteRecord) {
+        // Durably record intent BEFORE executing the write side effect.
+        await writeStore.recordStart(dispatchId, {
+          callId: call.id,
+          tool: tool.name,
+          input,
+          inputDigest,
+          ...(tool.writeLabel ? { label: tool.writeLabel } : {}),
+          attempt,
+        });
+      }
     }
 
     const ran = await runToolSafely(tool, input, ctx);
@@ -668,7 +674,7 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
       await emit({
         type: 'tool_result',
         id: call.id,
-        name: call.name,
+        name: eventName,
         ok: false,
         outcome: { error: 'cancelled' },
       });
@@ -682,7 +688,7 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
     }
 
     if (ran.kind === 'error') {
-      if (isWrite) {
+      if (loopOwnsWriteRecord) {
         await writeStore.recordResult(dispatchId, {
           callId: call.id,
           tool: tool.name,
@@ -695,7 +701,7 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
       await emit({
         type: 'tool_result',
         id: call.id,
-        name: call.name,
+        name: eventName,
         ok: false,
         outcome: { error: 'error', output: contentToOutputTail(ran.message) },
       });
@@ -712,7 +718,7 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
     const isError = toolResult.isError === true;
     const rawContent = toolResult.content;
 
-    if (isWrite) {
+    if (loopOwnsWriteRecord) {
       await writeStore.recordResult(dispatchId, {
         callId: call.id,
         tool: tool.name,
@@ -743,7 +749,7 @@ export async function executeToolBatch(options: ExecuteToolBatchOptions): Promis
     await emit({
       type: 'tool_result',
       id: call.id,
-      name: call.name,
+      name: eventName,
       ok: !isError,
       ...(outcome ? { outcome } : {}),
     });

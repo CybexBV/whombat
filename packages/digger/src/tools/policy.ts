@@ -348,6 +348,19 @@ export function parseToolPolicy(raw: unknown, options: CompilePolicyOptions = {}
       }
       return false;
     },
+
+    canAskTool(toolName: string): boolean {
+      if (typeof toolName !== 'string' || !toolName.trim()) return false;
+      for (const rule of rules) {
+        if (!rule.patterns.some((p) => fnmatch(toolName, p))) continue;
+        if (rule.paths.length > 0) {
+          if (rule.action === 'approve' && isToolAskKeyId(rule.key)) return true;
+          continue;
+        }
+        return rule.action === 'approve' && isToolAskKeyId(rule.key);
+      }
+      return false;
+    },
   };
 }
 

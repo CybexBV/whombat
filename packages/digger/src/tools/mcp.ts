@@ -16,7 +16,8 @@ const DEFAULT_CALL_TIMEOUT_MS = 120_000;
 
 export interface TurnMcpTarget {
   url: string;
-  token: string;
+  /** Bearer token (required for Whombat's `/mcp`; optional for header-authenticated Vault MCP servers). */
+  token?: string;
   /** Dispatch id for traceability (never shared across turns). */
   dispatchId?: string;
   /** Lease attempt number for this turn. */
@@ -83,7 +84,10 @@ export async function connectTurnMcp(
   options: ConnectTurnMcpOptions = {},
 ): Promise<TurnMcpClient> {
   if (!target.url?.trim()) throw new Error('Turn MCP target requires a URL.');
-  if (!target.token?.trim()) throw new Error('Turn MCP target requires a bearer token.');
+  const hasHeaders = Boolean(target.headers && Object.keys(target.headers).length > 0);
+  if (!target.token?.trim() && !hasHeaders) {
+    throw new Error('Turn MCP target requires a bearer token.');
+  }
 
   const serverName = options.serverName ?? MCP_SERVER_NAME;
   const callTimeoutMs = options.callTimeoutMs ?? DEFAULT_CALL_TIMEOUT_MS;
@@ -91,13 +95,12 @@ export async function connectTurnMcp(
     name: options.clientName ?? 'whombat-digger',
     version: options.clientVersion ?? '0.0.0',
   });
+  const headers: Record<string, string> = {
+    ...(target.headers ?? {}),
+    ...(target.token?.trim() ? { Authorization: `Bearer ${target.token}` } : {}),
+  };
   const transport = new StreamableHTTPClientTransport(new URL(target.url), {
-    requestInit: {
-      headers: {
-        ...(target.headers ?? {}),
-        Authorization: `Bearer ${target.token}`,
-      },
-    },
+    requestInit: { headers },
   });
 
   await client.connect(transport, options.signal ? { signal: options.signal } : undefined);
