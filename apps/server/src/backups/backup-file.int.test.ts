@@ -30,6 +30,8 @@ import { createAutomation, publishAutomationDraft, saveAutomationDraft } from '.
 import { automationGrants } from '../automations/store';
 import { createChannel } from '../channels/commands';
 import { addTestMember } from '../channels/testing';
+import { postCard } from '../commands/agent-tools';
+import { requestApproval } from '../commands/approvals';
 import { createBurrow } from '../commands/burrows';
 import { sendMessage } from '../commands/messages';
 import { openConnectionSecret } from '../connections/crypto';
@@ -44,11 +46,14 @@ import {
   messages,
   principals,
   repos,
+  searchDocuments,
   vaultEntries,
 } from '../db/schema/index';
 import { saveFile } from '../files/space-commands';
 import { createLocalRepo } from '../github/local-repo-command';
 import { hermesHome, useHermesHome } from '../hermes-home/service';
+import { tServer } from '../i18n/catalog';
+import { burrowLocale } from '../i18n/locale';
 import { agentNotesOf, setAgentNotes } from '../memory/notes';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { downloadBackup, uploadBackup } from '../test/backups';
@@ -85,6 +90,8 @@ let hermes: HermesHomeService;
 afterAll(() => rmSync(workspaces, { recursive: true, force: true }));
 
 const PASSWORD = 'correct horse battery';
+/** A word of what an approval in the channel would do: its card's words say it, and a restore must not keep them. */
+const SECRET = 'zebra-ledger';
 // Servers need the hosts service (stream V's tests, BF-13).
 const ALL = BACKUP_CATEGORY_IDS.filter((id) => id !== 'servers') as BackupCategoryId[];
 let maraCookie = '';
@@ -92,6 +99,9 @@ let target = { burrowId: '', principalId: '', slug: '' };
 let fileBytes: Buffer = Buffer.alloc(0);
 let made: BackupFileView;
 let sharedConnectionId = '';
+/** The approval card's message in the channel, and a message whose card comes back. */
+let askedAt = new Date(0);
+let pillAt = new Date(0);
 
 const url = (path: string, params: Record<string, string>) => `/api/v1${buildPath(path, params)}`;
 
@@ -264,6 +274,32 @@ beforeAll(async () => {
       })
     ).status,
   ).toBe('ok');
+  // There the assistant asks the owner's yes for something its words name, and posts a card that comes back.
+  const asked = await t.commit(IDS.dusty, requestApproval, {
+    conversationId: design.result.conversationId,
+    action: {
+      type: 'custom',
+      params: { name: `copy ${SECRET}.csv to the shared drive`, keyId: 'ci.run', data: {} },
+    },
+    whatHappens: ['Copy it.'],
+    explainer: '',
+    summary: '',
+  });
+  if (asked.status !== 'ok') throw new Error(`no approval: ${asked.status}`);
+  const [askedRow] = await s.db
+    .select()
+    .from(messages)
+    .where(eq(messages.id, asked.result.messageId as string));
+  expect(askedRow?.text).toContain(SECRET);
+  askedAt = askedRow?.createdAt as Date;
+  const pill = await t.commit(IDS.dusty, postCard, {
+    conversationId: design.result.conversationId,
+    text: 'The sketches are signed off.',
+    card: { kind: 'pill', text: 'Signed off', tone: 'ok' },
+  });
+  if (pill.status !== 'ok') throw new Error('no card');
+  const [pillRow] = await s.db.select().from(messages).where(eq(messages.id, pill.result.messageId));
+  pillAt = pillRow?.createdAt as Date;
   const second = await createBurrow(t.services, mara?.accountId as string, 'Restored Place', {
     besideOwn: true,
   });
@@ -500,6 +536,34 @@ describe('restoring it', () => {
     expect((await readFile(join(repo?.originPath as string, 'HEAD'), 'utf8')).trim()).toBe(
       'ref: refs/heads/main',
     );
+  });
+
+  it('brings an approval card’s message back without what it would do; a card that comes back keeps its words', async () => {
+    const db = t.services.db;
+    const [design] = await db
+      .select()
+      .from(conversations)
+      .where(and(eq(conversations.burrowId, target.burrowId), eq(conversations.slug, 'design')));
+    const restored = await db
+      .select()
+      .from(messages)
+      .where(eq(messages.conversationId, design?.id as string));
+    // Approvals never come back from a file, so the card is gone and its words with it.
+    const asked = restored.find((m) => m.createdAt.getTime() === askedAt.getTime());
+    expect(asked?.card).toBeNull();
+    expect(asked?.text).toBe(tServer(await burrowLocale(t.services), 'chat.restoredApproval'));
+    const pill = restored.find((m) => m.createdAt.getTime() === pillAt.getTime());
+    expect(pill?.card).toMatchObject({ kind: 'pill' });
+    expect(pill?.text).toBe('The sketches are signed off.');
+    expect(JSON.stringify(restored)).not.toContain(SECRET);
+    // Search finds the restored messages, and nothing there names it.
+    await t.services.background.settle();
+    const found = await db
+      .select()
+      .from(searchDocuments)
+      .where(eq(searchDocuments.burrowId, target.burrowId));
+    expect(found.map((d) => d.id)).toEqual(expect.arrayContaining([asked?.id, pill?.id]));
+    expect(JSON.stringify(found)).not.toContain(SECRET);
   });
 
   it('restoring the same file again adds nothing', async () => {

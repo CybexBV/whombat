@@ -29,6 +29,12 @@ export const CHAT = splitPairs({
     'I need the owner’s yes for this: {title}.',
     'Hiervoor heb ik een ja van de eigenaar nodig: {title}.',
   ],
+  // In place of an approval card's words when a backup is restored without the approval (`backups/restore/messages.ts`):
+  // the words named what it would run, and with the card gone nothing kept them from members.
+  'chat.restoredApproval': [
+    'A request for the owner’s yes was here. It didn’t come back with the backup.',
+    'Hier stond een verzoek om een ja van de eigenaar. Dat is niet teruggezet uit de back-up.',
+  ],
   'chat.sshHostKeyChanged': [
     'Whombat refused to connect an agent to one of the servers of your SSH keys: its host key changed. In the Vault the server shows “This server’s host key changed.” Check it there before agents use it again.',
     'Whombat liet een agent niet verbinden met een van de servers van je SSH-sleutels: de hostsleutel is veranderd. In de Kluis staat bij die server “De hostsleutel van deze server is veranderd.” Controleer hem daar voordat agents hem weer gebruiken.',

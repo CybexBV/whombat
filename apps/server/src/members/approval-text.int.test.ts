@@ -49,10 +49,8 @@ const ctxOf = async (dispatch: DispatchRow): Promise<ToolContext> => ({
 beforeAll(async () => {
   await fake.start();
   startHosts(m.t.services);
-  for (let i = 0; !(await ensureServersConnection(m.t.services).catch(() => null)); i++) {
-    if (i > 100) throw new Error('no Servers connection');
-    await new Promise((r) => setTimeout(r, 50));
-  }
+  // Made here as the server's start makes it (both share one tool sync): it is there with its tools once this returns.
+  if (!(await ensureServersConnection(m.t.services))) throw new Error('no Servers connection');
   await setConnectionKeys(m.t.services, IDS.dusty, { read: 'can', write: 'can' });
   // The owner set this server to ask before risky actions: a command there waits for their yes.
   await m.t.services.db.insert(serverAsks).values({
