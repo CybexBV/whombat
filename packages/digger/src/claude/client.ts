@@ -335,7 +335,9 @@ export class ClaudeModelTransport implements ModelTransport {
       const { env, exportedEnv, upstreamUrl, proxy, ca, cleanupGateway } = preparedEnv;
       gatewayConfigCleanup = cleanupGateway;
 
-      const resolvedCmd = resolveClaudeBinary(this.#options.command, env);
+      // Look for the program in the engine's own environment: the child's is filtered down to what Claude Code may
+      // see, and that drops the variables that say where Whombat installed it.
+      const resolvedCmd = resolveClaudeBinary(this.#options.command, exportedEnv);
       if (!resolvedCmd) {
         yield {
           type: 'error',

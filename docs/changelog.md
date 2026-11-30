@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 30 November 2026
 
+- Use Digger works: it no longer says Claude isn’t installed when it is.
 - On Beta you can try Digger, Whombat’s own quicker way to run your assistant: switch on Use Digger in Settings → AI
   and model → AI on this Whombat. Chats you already have stay as they are.
 - In the phone app, a room slides in from the side when you open it from Chat, as a thread does, and you can swipe
