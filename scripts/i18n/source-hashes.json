@@ -12299,6 +12299,7 @@
   "mobile:readLine.readStateText.updating": "fbe57d274ec75f23",
   "mobile:rooms.failed": "c41884df39afa3c0",
   "mobile:rooms.label": "3084e43a96b7a36b",
+  "mobile:rooms.markAllRead": "9d0cdba60269a60f",
   "mobile:rooms.newChannel": "ad983cca2ec7ac18",
   "mobile:rooms.noChannels": "2a66d207ec3fd246",
   "mobile:rooms.noChannelsAdmin": "aa5a456d4152fe2c",

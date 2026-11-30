@@ -233,10 +233,10 @@ const FILES: Record<string, number> = {
   'src/screens/NewChatSheet.tsx': 0,
   'src/screens/ChatScreen.tsx': 0,
   // Chat (chat-channel.md AP-2461): a channel's 44dp ⋯ to its settings (the owner's). A room's back is the header's
-  // back button; Feedback is one of Places.
+  // back button, New channel beside the title a Button; Feedback is one of Places.
   'src/screens/ChatRoomScreen.tsx': 1,
-  // The Chat tab's rooms (app members-channels.md): each room a 44dp chip; the names after `@` in a channel, 44dp rows.
-  'src/ui/roomStrip.tsx': 1,
+  // The Chat tab's rooms (app members-channels.md): each room a 52dp row; the names after `@` in a channel, 44dp rows.
+  'src/ui/roomList.tsx': 1,
   'src/ui/mentionSuggestions.tsx': 1,
   // Settings → People, a member's Settings, joining by an invitation and the channel sheets: rows, fields and buttons.
   'src/settings/PeopleScreen.tsx': 0,

@@ -77,6 +77,7 @@ import {
 } from './panes';
 import { besideOptions, LIST_ROUTE, listIndex, promotedList, splitRouter } from './splitRouter';
 import { SideBar } from './TabBar';
+import { tabPressedAgain } from './tabAgain';
 
 type State = StackNavigationState<ParamListBase>;
 type Helpers = Parameters<typeof NativeStackView>[0]['navigation'];
@@ -159,6 +160,7 @@ function SplitStackNavigator({
     // had focus), raising the keyboard nobody asked for: the keyboard goes with the tab.
     Keyboard.dismiss();
     navigation.dispatch(CommonActions.navigate({ name: LIST_ROUTE, params: { screen: next }, pop: true }));
+    if (next === tab) tabPressedAgain(next);
   };
   const stack = (
     <NativeStackView

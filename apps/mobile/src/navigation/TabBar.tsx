@@ -43,6 +43,7 @@ import { useScreenShape } from '../ui/screenShape';
 import { Touchable } from '../ui/Touchable';
 import type { TabParamList } from './routes';
 import type { TabBadge } from './systemTabs';
+import { tabPressedAgain } from './tabAgain';
 import { tabBarFit } from './tabBarFit';
 
 type TabSpec = { name: keyof TabParamList; icon: LucideIcon };
@@ -337,6 +338,7 @@ function Bar({
                 target: route?.key ?? '',
                 canPreventDefault: true,
               });
+              if (selected) tabPressedAgain(tab.name);
               if (selected || event.defaultPrevented) return;
               // The box with the cursor would get it back when its tab shows again: the keyboard goes with the tab.
               Keyboard.dismiss();

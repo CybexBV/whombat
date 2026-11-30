@@ -2,8 +2,8 @@
  * A chat's address (`/chats/<id>`, a `chat` link from a notification, a push, a search hit, a restored place; Whombat
  * chat-channel.md CHT-21; chat-channel.md AP-2457, one-layout-android.md AP-2640): a channel's id opens that channel in
  * Chat, at its thread and message when the link names them; for the owner the Feedback room's id opens Feedback and
- * anything else Chat, with the thread over it; a member only ever lands in the channels. Nothing is drawn while the
- * rooms load.
+ * anything else Chat's Private, with the thread over it; a member only ever lands in the channels. Nothing is drawn
+ * while the rooms load.
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { channelLabel, chatLinkTarget, chatLinkUnknown } from '@whombat/client';
@@ -11,6 +11,7 @@ import { useChannels, useChatRooms } from '@whombat/client/react';
 import { useEffect, useMemo, useState } from 'react';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { useIsOwner } from '../data/role';
+import { PRIVATE_ROOM } from '../data/rooms';
 import { useI18n } from '../i18n';
 import { anchorParam, type RootStackParamList } from '../navigation/routes';
 import { Screen } from '../ui/headers';
@@ -61,6 +62,8 @@ export function ChatScreen({ route, navigation }: Props) {
     if (target.place === 'channel')
       navigation.popTo('Tabs', { screen: 'ChatRoom', params: { room: target.id } });
     else if (target.place === 'room' && target.room === 'feedback') navigation.replace('Feedback');
+    else if (target.place === 'room')
+      navigation.popTo('Tabs', { screen: 'ChatRoom', params: { room: PRIVATE_ROOM } });
     else navigation.popTo('Tabs', { screen: 'ChatRoom' });
     if (target.place !== 'channels' && target.thread)
       navigation.navigate('Thread', {
