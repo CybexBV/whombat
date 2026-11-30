@@ -322,8 +322,8 @@ export const MANAGER_PATHS = {
    * Runtime (4.19; Whombat one-passkey.md OPK-07): the device ops `passkey.record.put` and `passkey.record.get`, bodies
    * and answers exactly theirs (`RuntimePasskeyRecordPut*`, `RuntimePasskeyRecordGet*`): the list of a personal passkey
    * carried to control and fetched back. 404 `unavailable` while Link doesn't run (or from an older manager); 503
-   * `control_unreachable`; 502 `control_refused` with control's code first in the message (`stale`, `invalid`,
-   * `no_account`); 413 `too_large`. The manager gives up after 25 s: wait at least 35 s.
+   * `control_unreachable`; 502 `control_refused` with control's code first in the message (`stale`, `invalid`); 413
+   * `too_large`. The manager gives up after 25 s: wait at least 35 s.
    */
   passkeyRecordPut: '/v1/link/passkey-record',
   passkeyRecordGet: '/v1/link/passkey-record/get',

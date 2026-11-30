@@ -295,6 +295,11 @@ export const KitEnvelope = KitEnvelopeInput.extend({
   whombatName: z.string().max(80).nullable(),
   retired: z.boolean(),
   createdAt: z.iso.datetime({ offset: true }),
+  /**
+   * The RP ID of the passkey that opens it when that is your own passkey (4.19, `whombat.app`; Whombat one-passkey.md):
+   * the touch asks under it. Absent for a passkey under control's RP ID or a box's own host.
+   */
+  rpId: z.string().min(1).max(253).optional(),
 });
 export type KitEnvelope = z.infer<typeof KitEnvelope>;
 

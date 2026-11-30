@@ -184,11 +184,15 @@ export async function accountKitsToBringBack(
     control.kitEnvelopes().catch(() => [] as KitEnvelope[]),
     accountPasskeys(control),
   ]);
+  // A kit of your own passkey is the account's while control keeps it: that passkey isn't one of the account's
+  // passkeys at control, and control names its RP ID with the kit.
+  const live = passkeys?.live ?? null;
   return kitsToBringBack(
     withRpIds(
-      withLivePasskeys(envelopes, passkeys?.live ?? null).map(
-        (e): BringBackKit => ({ ...e, from: 'account' }),
-      ),
+      withLivePasskeys(
+        envelopes,
+        live && new Set([...live, ...envelopes.flatMap((e) => (e.rpId ? [e.credentialId] : []))]),
+      ).map((e): BringBackKit => ({ ...e, from: 'account' })),
       passkeys?.rpIds,
     ),
     thisAppliance,

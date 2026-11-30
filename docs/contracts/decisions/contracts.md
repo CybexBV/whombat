@@ -12534,10 +12534,11 @@ minor: new session operations, device ops, manager paths and control endpoints; 
 - **CT-1807** Device ops `passkey.record.put` (`{list, byPerson}` → `{revision}`) and `passkey.record.get`
   (`{touch}` → `{list | null}`): the list and the touch as base64url JSON (`PasskeyListPayload`,
   `PasskeyTouchPayload`, at most `PASSKEY_PAYLOAD_MAX_BYTES` = 40 KiB), so the cross-language schemas stay ASCII and
-  the manager forwards them unread. Refusals in control's `details.code`: `stale`, `invalid`, `no_account`.
+  the manager forwards them unread. Refusals in control's `details.code`: `stale`, `invalid`.
 - **CT-1808** Manager paths `/v1/link/passkey-record` and `/v1/link/passkey-record/get`
   (`MANAGER_PATHS.passkeyRecordPut`, `.passkeyRecordGet`): the device ops' bodies and answers exactly. An older manager
   answers 404.
 - **CT-1809** Control: `auth.personalPasskeyOptions`, `auth.personalPasskeyVerify` (a phone's sign-in: the list, its
   places and a session when the list belongs to an account) and `auth.personalPasskeyPut` (a newer revision, no
-  session); `Passkey.rpId` optional.
+  session); `Passkey.rpId` and `KitEnvelope.rpId` optional (`whombat.app` on a kit your own passkey locks, so the
+  touch that brings it back asks under that RP ID).

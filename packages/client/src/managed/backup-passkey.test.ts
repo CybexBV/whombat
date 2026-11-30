@@ -251,6 +251,36 @@ describe('what a new Whombat brings back from', () => {
     ).toMatchObject([{ from: 'network', credentialId: 'old-cred' }]);
   });
 
+  it('a kit of your own passkey is offered with its RP ID, though control lists no such passkey', async () => {
+    const control = {
+      kitEnvelopes: async () => [
+        {
+          ...found,
+          credentialId: 'yours',
+          id: 'k1',
+          whombatName: 'Home',
+          retired: true,
+          createdAt: '2026-11-04T10:00:00Z',
+          rpId: 'whombat.app',
+        },
+      ],
+      passkeys: async () => [{ id: 'old-cred' }] as never,
+    };
+    const kits = await accountKitsToBringBack(control, WHOMBAT);
+    expect(kits).toMatchObject([{ credentialId: 'yours', rpId: 'whombat.app' }]);
+    let asked: unknown;
+    await unlockKitWithPasskey(
+      {
+        prf: async (input) => {
+          asked = input;
+          return { credentialId: 'yours', output: PRF() };
+        },
+      },
+      kits[0] as NonNullable<(typeof kits)[0]>,
+    ).catch(() => null);
+    expect(asked).toMatchObject({ rpId: 'whombat.app' });
+  });
+
   it('on the network, a live passkey’s kit wins over a removed one’s of the same Whombat', () => {
     const live = new Set(['live']);
     const a = { appliance: OLD, credentialId: 'removed' };
