@@ -165,6 +165,14 @@ export function setHermesPackage(nix: string, version: string, rev: string): str
   return nix.replace(PKG_VERSION, `$1${version}$3`).replace(PKG_REV, `$1${rev}$3`);
 }
 
+/** The vendored DirectSDK's `UPSTREAM.json`: the version and commit the pinned Hermes's plugin catalog named. */
+export function readDirectsdk(upstreamJson: string): { version: string; commit: string; hermesTag: string } {
+  const u = JSON.parse(upstreamJson) as { version?: unknown; commit?: unknown; hermes?: { tag?: unknown } };
+  if (typeof u.version !== 'string' || typeof u.commit !== 'string' || typeof u.hermes?.tag !== 'string')
+    throw new Error("DirectSDK's UPSTREAM.json has no version, commit or Hermes tag");
+  return { version: u.version, commit: u.commit, hermesTag: u.hermes.tag };
+}
+
 /** What the candidate's `--what` and `--why` say (HU-06: the box's “Updated to …” names Hermes). */
 export function candidateWords(version: string): { what: string; why: string } {
   return {
