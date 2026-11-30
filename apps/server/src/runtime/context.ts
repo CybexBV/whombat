@@ -317,15 +317,17 @@ export async function buildDispatchContext(
     ...window,
     ...(thread ? [thread.root, ...thread.replies] : []),
   ];
-  const forTurn = outside
+  // A member's turn reads approval cards as the member's card, so its answer can't repeat what they would run: before
+  // anything else, since quoting an outsiders' automation's message as a line drops its card and keeps its words.
+  const projected = outside
     ? await forOutsiders(db, shown, {
         files: await outsidersFileIds(db, row),
         reportRootId: assessing ? row.threadRootId : null,
       })
-    : await forPersonTurn(db, shown);
-  // A member's turn reads approval cards as the member's card, so its answer can't repeat what they would run.
-  const projected =
-    !outside && (await turnReadsAsMember(db, row)) ? forTurn.map((m) => messageForMember(m)) : forTurn;
+    : await forPersonTurn(
+        db,
+        (await turnReadsAsMember(db, row)) ? shown.map((m) => messageForMember(m)) : shown,
+      );
   let at = 0;
   if (trigger) trigger = projected[at++] as Message;
   window = projected.slice(at, at + window.length);

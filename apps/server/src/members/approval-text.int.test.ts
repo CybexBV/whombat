@@ -12,7 +12,14 @@ import { addTestMember } from '../channels/testing';
 import { decideApproval } from '../commands/approvals';
 import { sendMessage } from '../commands/messages';
 import { CONNECTION_TOOL_HANDLERS } from '../connections/tools';
-import { approvals, conversations, dispatches, notifications, serverAsks } from '../db/schema/index';
+import {
+  approvals,
+  conversations,
+  dispatches,
+  messages,
+  notifications,
+  serverAsks,
+} from '../db/schema/index';
 import { startHosts } from '../hosts/index';
 import { ensureServersConnection } from '../hosts/provision';
 import { FakeHostsService } from '../hosts/testing/fake';
@@ -147,6 +154,14 @@ describe('a Servers command card a member’s turn asks for', () => {
       MCP_TOOLS.read_conversation.input.parse({ conversationId: channelId, threadRootId: rootId, limit: 20 }),
     );
     const context = await buildDispatchContext(m.t.services, turn);
+    // A card an outsiders' automation posted: a turn reads its message as a quoted line, still in the member's words.
+    await m.t.services.db.update(messages).set({ outsidersRun: true }).where(eq(messages.id, cardId));
+    const readQuoted = await TOOL_HANDLERS.read_conversation(
+      ctx,
+      MCP_TOOLS.read_conversation.input.parse({ conversationId: channelId, threadRootId: rootId, limit: 20 }),
+    );
+    const contextQuoted = await buildDispatchContext(m.t.services, turn);
+    await m.t.services.db.update(messages).set({ outsidersRun: false }).where(eq(messages.id, cardId));
     // The approval's search document holds the card in full; the server's name finds it.
     const found = await TOOL_HANDLERS.search(ctx, MCP_TOOLS.search.input.parse({ query: 'shale' }));
     // The owner says no: the reply under the card names it as the member's card does.
@@ -157,7 +172,7 @@ describe('a Servers command card a member’s turn asks for', () => {
     expect(declined.status).toBe('ok');
     const after = await noor.request('messages.thread', { params, query: {} });
 
-    const shown = { frame, thread, one, rows, told, read, context, found, after };
+    const shown = { frame, thread, one, rows, told, read, context, readQuoted, contextQuoted, found, after };
     const leaks = Object.entries(shown).filter(([, value]) => JSON.stringify(value).includes(SECRET));
     expect(leaks.map(([what]) => what)).toEqual([]);
     // What the member reads still says what the card is about and that it waits for the owner.

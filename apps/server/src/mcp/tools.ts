@@ -474,6 +474,10 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
         })
       ).messages;
     }
+    // In a member's turn an approval card reads as the member's card, so the answer can't repeat what it would run:
+    // first, since reading a message as a line below (an outsiders' automation's) drops its card and keeps its words.
+    if (await turnReadsAsMember(ctx.services.db, ctx.dispatch))
+      messages = messages.map((m) => messageForMember(m));
     // An automation run's outsiders' turn is told only of the files handed over from what started its run, and reads an
     // approval card, and what a step told the person of the calls they approved, only as a line.
     if (outside)
@@ -482,9 +486,6 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
         reportRootId: ctx.dispatch.trigger === 'feedback' ? ctx.dispatch.threadRootId : null,
       });
     else messages = await forPersonTurn(ctx.services.db, messages, true);
-    // In a member's turn an approval card reads as the member's card, so the answer can't repeat what it would run.
-    if (await turnReadsAsMember(ctx.services.db, ctx.dispatch))
-      messages = messages.map((m) => messageForMember(m));
     return {
       status: 'ok',
       conversation: {
