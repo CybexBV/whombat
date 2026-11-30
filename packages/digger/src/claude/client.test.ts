@@ -425,6 +425,41 @@ describe('ClaudeModelTransport end-to-end with fake claude executable', () => {
     expect(probes).toBe(2);
   });
 
+  it('finds Claude Code through CLAUDE_SUBSCRIPTION_DIRECTSDK_COMMAND when it is not on PATH (as in a pod)', async () => {
+    const dir = makeTemp('digger-claude-path-');
+    const record = join(dir, 'rec.json');
+    const cfg = writeFakeConfig(dir, 'cfg.json', { recordPath: record, text: 'Found it.' });
+    // The pod's Claude Code is an executable at an absolute path the runner names; nothing called `claude` is on PATH.
+    const bin = join(dir, 'installed-claude');
+    writeFileSync(
+      bin,
+      `#!/bin/sh\nexec "${process.execPath}" "${FAKE_CLAUDE}" --fake-config "${cfg}" "$@"\n`,
+      { mode: 0o755 },
+    );
+    const client = new ClaudeModelTransport({
+      mode: 'subscription',
+      env: {
+        PATH: dirname(process.execPath),
+        HOME: dir,
+        CLAUDE_CONFIG_DIR: join(dir, 'login'),
+        CLAUDE_SUBSCRIPTION_DIRECTSDK_COMMAND: bin,
+      },
+      extraUsageStore: new ExtraUsageStore(),
+      usageProbe: async () => ({ limits: { extra_usage: { is_enabled: false }, limits: [] }, reason: null }),
+    });
+    const result = await collectCompletion(
+      client.stream({
+        model: 'sonnet',
+        effort: 'low',
+        system: 'Be brief.',
+        tools: [],
+        messages: [{ role: 'user', content: 'Hello' }],
+      }),
+    );
+    expect(result.text).toBe('Found it.');
+    expect(existsSync(record)).toBe(true);
+  });
+
   it('gateway form creates a private empty CLAUDE_CONFIG_DIR, sets quiet traffic, skips extra usage, and cleans up', async () => {
     const dir = makeTemp('digger-gw-');
     const record = join(dir, 'gw-rec.json');
