@@ -9,6 +9,7 @@ import {
   type DispatchContext as DispatchContextType,
   type GatewayDispatchContext,
   type Grant,
+  isDiggerSessionId,
   type KEY_CATALOG,
   keyRows,
   MCP_PATH,
@@ -87,7 +88,7 @@ import { notifyContextOf } from './job-notify';
 import { forOutsiders, forPersonTurn, hasOutsidersMessages } from './outsiders-view';
 import { dispatchPerson, outsidersTurn } from './person';
 import { dispatchReplyLanguage } from './reply-language';
-import { sessionSince, turnSession } from './sessions';
+import { isEngineSessionId, sessionMatchesEngine, sessionSince, turnSession } from './sessions';
 
 export type DispatchRow = typeof dispatches.$inferSelect;
 
@@ -150,6 +151,7 @@ export function toDispatch(row: DispatchRow): DispatchContextType['dispatch'] {
     threadRootId: row.threadRootId,
     runId: row.runId,
     state: row.state,
+    engine: row.engine,
     providerSessionId: row.providerSessionId,
     runnerId: row.runnerId,
     attempts: row.attempts,
@@ -250,7 +252,11 @@ export async function buildDispatchContext(
       !outside &&
       (row.threadRootId || roomWindow) &&
       (await hasOutsidersMessages(db, row.conversationId, row.threadRootId));
-    if (fresh) runnerRow = { ...row, providerSessionId: null };
+    const wrongEngineSession =
+      row.providerSessionId !== null &&
+      isEngineSessionId(row.providerSessionId) &&
+      !sessionMatchesEngine(row.providerSessionId, row.engine);
+    if (fresh || wrongEngineSession) runnerRow = { ...row, providerSessionId: null };
     const since = await sessionSince(db, runnerRow, trigger ? new Date(trigger.createdAt) : null);
     const shown = (m: MessageCandidate) =>
       m.id === trigger?.id ||
@@ -1041,7 +1047,12 @@ export async function previousSessionForRun(
     .orderBy(desc(dispatches.createdAt));
   const found = rows.find(
     (r) =>
-      r.id !== exceptId && r.session && r.state !== 'claimed' && r.state !== 'running' && r.capped === capped,
+      r.id !== exceptId &&
+      r.session &&
+      !isDiggerSessionId(r.session) &&
+      r.state !== 'claimed' &&
+      r.state !== 'running' &&
+      r.capped === capped,
   );
   return found?.session ? { providerSessionId: found.session } : null;
 }
