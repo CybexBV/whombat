@@ -462,9 +462,10 @@ describe('a passkey’s backup key', () => {
     ).toMatchObject({ t: 'result' });
     expect(await relock(m.t.services)).toBe('later');
     expect(sent(before)).not.toContain(yours);
+    // Control counts this Whombat among the list's senders (here it kept another list of its own): the kit may go.
     await m.t.services.db
       .update(appliancePasskeys)
-      .set({ ownerRecordAcked: 1 })
+      .set({ ownerRecordAcked: 0 })
       .where(eq(appliancePasskeys.id, yours));
     expect(await relock(m.t.services)).not.toBe('later');
     expect(sent(before)).toContain(yours);

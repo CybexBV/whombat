@@ -130,9 +130,11 @@ const refusedByControl = (err: ManagerCallError) => err.code === 'control_refuse
  */
 const codesOf = (err: ManagerCallError) =>
   (/"message":"([^"]*)/.exec(err.message)?.[1] ?? err.message).split(':', 1)[0] ?? '';
-/** Control refused this list itself (`stale`, `invalid`) or it is too large: that revision is never sent again. */
+/** Control refused this list itself (`stale`, `invalid`) or it is too large: it isn't sent again while the box runs. */
 const listRefused = (err: ManagerCallError) =>
   err.status === 413 || (refusedByControl(err) && /\b(stale|invalid)\b/.test(codesOf(err)));
+/** Control keeps another list of the passkey, of the same or a newer revision (it still counts the box as a sender). */
+const listStale = (err: ManagerCallError) => refusedByControl(err) && /\bstale\b/.test(codesOf(err));
 /** Control's budget for the box ran out: not a refusal of the list, so it goes again later. */
 const busyAtControl = (err: ManagerCallError) =>
   refusedByControl(err) && /\brate_limited\b/.test(codesOf(err));
@@ -160,6 +162,11 @@ export class PersonalPasskeyService {
   private retryMs = SEND_RETRY_MS;
   /** When each account last had control asked for a list, within the last hour (`RECORD_ASKS_PER_ACCOUNT`). */
   private readonly asks = new Map<string, number[]>();
+  /**
+   * The signature of each passkey's list control refused, by credential: that exact list isn't sent again until the box
+   * starts again (it would be refused again), and a newer one the device signs goes as any.
+   */
+  private readonly refused = new Map<string, string>();
 
   constructor(
     private readonly services: Services,
@@ -772,9 +779,11 @@ export class PersonalPasskeyService {
   /**
    * Gives control every live list it hasn't taken yet, oldest first. `later` while control is away or the manager
    * doesn't carry lists (an older one, or Link stopping meanwhile); `done` once each went or was refused, and while Link
-   * doesn't run (the lists stay here and go when Link starts or the box starts again). A list control refuses (older
-   * than its own, not valid, or one it can't place) isn't sent again: its revision counts as taken, and the next one the
-   * device makes goes as any.
+   * doesn't run (the lists stay here and go when Link starts or the box starts again). Only a list control took counts as
+   * taken. One it refuses (not valid, too large, or older than its own) isn't sent again until the box starts again, and
+   * the next one the device makes goes as any. Not newer than its own (`stale`): control keeps another list, which may not
+   * name this Whombat (two devices linking at once), so this one stays to be sent; control counts the box among the
+   * list's senders all the same, which is what the backup kits wait for (`0` until a revision of its own is taken).
    */
   async send(): Promise<'done' | 'later'> {
     const put = this.manager.passkeyRecordPut?.bind(this.manager);
@@ -796,21 +805,27 @@ export class PersonalPasskeyService {
       )
       .orderBy(appliancePasskeys.createdAt)
       .limit(1_000);
-    const pending = rows.filter((r) => r.list && (r.acked ?? 0) < r.list.record.revision);
+    const pending = rows.filter(
+      (r) =>
+        r.list &&
+        (r.acked ?? 0) < r.list.record.revision &&
+        this.refused.get(r.id) !== r.list.record.signature,
+    );
     if (!pending.length) return 'done';
     const person = await this.trust.personAccountId(this.db);
     for (const row of pending) {
       const list = row.list as PersonalPasskeyList;
       const payload = toPayload(list);
+      let answer: 'taken' | 'stale' | 'refused' = 'taken';
       if (Buffer.byteLength(payload) > Math.ceil((PAYLOAD_MAX_BYTES * 4) / 3)) {
         this.services.log.warn({ credential: row.id.slice(0, 8) }, 'your passkey: a list too large to send');
+        answer = 'refused';
       } else {
         try {
           await put({ list: payload, byPerson: row.accountId === person });
         } catch (err) {
           if (!(err instanceof ManagerCallError)) throw err;
-          // Older than control's (control has the newer one), not valid, or too large: this revision never will be.
-          // Anything else (control busy, Link changing, the manager away) goes again later.
+          // Anything but a refusal of the list itself (control busy, Link changing, the manager away) goes again later.
           if (!listRefused(err)) {
             if (!busyAtControl(err) && !(err.status === 404 || err.status === 501 || managerUnreachable(err)))
               this.services.log.warn(
@@ -819,20 +834,28 @@ export class PersonalPasskeyService {
               );
             return 'later';
           }
-          if (!/\bstale\b/.test(codesOf(err)))
+          answer = listStale(err) ? 'stale' : 'refused';
+          if (answer === 'stale')
+            this.services.log.info(
+              { credential: row.id.slice(0, 8), revision: list.record.revision },
+              'your passkey: control keeps another list of it; this one goes in with the next link here',
+            );
+          else
             this.services.log.warn(
               { status: err.status, code: err.code, said: err.message.slice(0, 120) },
               'your passkey: control refused a list; it isn’t sent again',
             );
         }
       }
+      if (answer !== 'taken') this.refused.set(row.id, list.record.signature);
+      // Not taken, and control doesn't count this box as a sender: nothing to note.
+      if (answer === 'refused' || (answer === 'stale' && row.acked !== null)) continue;
+      const acked =
+        answer === 'taken'
+          ? sql`greatest(coalesce(${appliancePasskeys.ownerRecordAcked}, 0), ${list.record.revision})`
+          : sql`coalesce(${appliancePasskeys.ownerRecordAcked}, 0)`;
       await dbWrite(this.db, (w) =>
-        w
-          .update(appliancePasskeys)
-          .set({
-            ownerRecordAcked: sql`greatest(coalesce(${appliancePasskeys.ownerRecordAcked}, 0), ${list.record.revision})`,
-          })
-          .where(eq(appliancePasskeys.id, row.id)),
+        w.update(appliancePasskeys).set({ ownerRecordAcked: acked }).where(eq(appliancePasskeys.id, row.id)),
       );
     }
     return 'done';

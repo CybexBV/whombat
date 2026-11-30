@@ -272,7 +272,10 @@ export const appliancePasskeys = pgTable(
      * hints of where they answer, kept here so it reaches control even when control was away when it was made or linked.
      */
     ownerRecord: jsonb('owner_record').$type<PersonalPasskeyList>(),
-    /** The list's revision control last took (null: none yet); below the kept list's, the box sends it again. */
+    /**
+     * The list's revision control last took from this box; below the kept list's, the box sends it again. Null: control
+     * doesn't count this box among the list's senders yet; 0: it does, but kept another list of its own (`stale`).
+     */
     ownerRecordAcked: bigint('owner_record_acked', { mode: 'number' }),
   },
   (t) => [index('appliance_passkeys_account_idx').on(t.accountId)],

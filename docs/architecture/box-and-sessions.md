@@ -115,7 +115,9 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   help's step-up on the page, which asks for it before the address's box passkeys. The list stays on the row
   (`owner_record`) and goes to control through the manager (`passkey.record.put`) until control took its revision
   (`owner_record_acked`), tried again with doubling waits while control is away and at every start and Link change; a
-  revision control refuses isn't sent again. `personalPasskey.record` fetches control's list for a touch whose
+  list control refuses isn't sent again until the next start, and one it answers `stale` (it keeps another list,
+  which may not name this box) doesn't count as taken. Your passkey's backup kit waits until control counts this box
+  among its list's senders, and goes as soon as control takes the list or the declared set. `personalPasskey.record` fetches control's list for a touch whose
   challenge names this session's nonce (`unavailable` without Link). A passkey in its authenticator user handle and signs the list of Whombats it opens. Control stores
   that list and the owner seed encrypted with the passkey PRF; the client verifies it before pinning any identity.
   An enrolled session explicitly links the credential on each additional box with a fresh assertion bound to the box

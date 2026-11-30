@@ -411,7 +411,8 @@ describe('its list at control', () => {
     expect(await m.runtime.trust.personalPasskeys.send()).toBe('done');
     expect((await rowOf(mine.auth.id))?.ownerRecordAcked).toBe(2);
 
-    // Control already has revision 5: the box's 3 is refused as stale and not sent again.
+    // Control already has revision 5: the box's 3 is stale. Control keeps its own, so 3 doesn't count as taken (2, which
+    // control took, still does), and it isn't sent again while the box runs.
     m.manager.passkeyLists.set(mine.auth.id, { list: 'x', revision: 5 });
     const t2 = await linkTouch(owner, mara.peerId, mine);
     await owner.request('personalPasskey.link', {
@@ -422,10 +423,62 @@ describe('its list at control', () => {
       name: 'iCloud Keychain',
     });
     await m.runtime.trust.personalPasskeys.settled();
-    expect((await rowOf(mine.auth.id))?.ownerRecordAcked).toBe(3);
+    expect((await rowOf(mine.auth.id))?.ownerRecordAcked).toBe(2);
     const puts = m.manager.passkeyRecordPuts.length;
     expect(await m.runtime.trust.personalPasskeys.send()).toBe('done');
     expect(m.manager.passkeyRecordPuts).toHaveLength(puts);
+  });
+
+  it('counts only a list control took: a refused one leaves the backup kit waiting and isn’t sent again', async () => {
+    const path = '/v1/link/passkey-record';
+    const refusals = [
+      managerRefusal(path, 'bad_request invalid: control refused passkey.record.put'),
+      new ManagerCallError(path, 413, 'too_large', `manager ${path}: 413`),
+    ];
+    for (const refusal of refusals) {
+      const key = owned();
+      m.manager.passkeyRecordFail = refusal;
+      expect(await register(owner, mara.peerId, key)).toMatchObject({ t: 'result' });
+      await m.runtime.trust.personalPasskeys.settled();
+      m.manager.passkeyRecordFail = null;
+      // Null: control doesn't count this Whombat a sender of the list, so the passkey's backup kit is held back.
+      expect((await rowOf(key.auth.id))?.ownerRecordAcked).toBeNull();
+      const puts = m.manager.passkeyRecordPuts.length;
+      expect(await m.runtime.trust.personalPasskeys.send()).toBe('done');
+      expect(m.manager.passkeyRecordPuts).toHaveLength(puts);
+      // The next list the device signs goes as any.
+      const t = await linkTouch(owner, mara.peerId, key);
+      await owner.request('personalPasskey.link', {
+        nonce: t.nonce,
+        items: t.items,
+        response: t.response,
+        record: key.list({ appliances: [m.appliance.peerId, OTHER_BOX], revision: 2 }),
+        name: 'iCloud Keychain',
+      });
+      await m.runtime.trust.personalPasskeys.settled();
+      expect((await rowOf(key.auth.id))?.ownerRecordAcked).toBe(2);
+    }
+  });
+
+  it('doesn’t count a list as taken when control kept another one, which may not name this Whombat', async () => {
+    // Two devices linked at once and control kept the other one's list, of the same or a newer revision.
+    const raced = owned();
+    m.manager.passkeyLists.set(raced.auth.id, { list: 'x', revision: 2 });
+    expect(await register(owner, mara.peerId, raced)).toMatchObject({ t: 'result' });
+    await m.runtime.trust.personalPasskeys.settled();
+    // 0: no revision of this box's is at control, but control counts the box among the list's senders (the kit may go).
+    expect((await rowOf(raced.auth.id))?.ownerRecordAcked).toBe(0);
+    // The next link here signs a newer list with this Whombat in it, and that one is taken.
+    const t = await linkTouch(owner, mara.peerId, raced);
+    await owner.request('personalPasskey.link', {
+      nonce: t.nonce,
+      items: t.items,
+      response: t.response,
+      record: raced.list({ appliances: [m.appliance.peerId, OTHER_BOX], revision: 3 }),
+      name: 'iCloud Keychain',
+    });
+    await m.runtime.trust.personalPasskeys.settled();
+    expect((await rowOf(raced.auth.id))?.ownerRecordAcked).toBe(3);
   });
 });
 
