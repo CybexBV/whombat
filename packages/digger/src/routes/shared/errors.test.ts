@@ -1,0 +1,278 @@
+import { describe, expect, it } from 'vitest';
+import { ModelTransportError } from '../../model/types.js';
+import { classifyRouteException, classifyRouteHttpError } from './errors.js';
+import {
+  parseAnthropicRateLimitHeaders,
+  parseCodexRateLimitEvent,
+  parseCodexRateLimitHeaders,
+  parseOpenAiRateLimitHeaders,
+  parseResetValue,
+} from './rate-limits.js';
+import { resolveApiKey } from './transforms.js';
+
+const NOW_MS = Date.parse('2026-11-30T18:00:00Z');
+
+// Mirrors the key classification patterns in `packages/agent-runtime/src/failures.ts` so every
+// mapped route error is verified to classify the same way Hermes errors do.
+const GATEWAY_NO_ROOM = /all accounts for \S+ are rate limited(?:; next available in (\d+)s)?/i;
+const PROVIDER_DECLINED =
+  /safety filter refused|content[_ ]polic(?:y|ies)|safeguards? flagged|flagged (?:this|your) (?:message|request|prompt)|refused (?:this|the|your) (?:request|prompt)|declined to (?:answer|respond)|won['’]t answer this/i;
+const USAGE_LIMIT_TEXT =
+  /usage[_ ]limit|hit your (usage )?limit|limit (has been )?reached|insufficient[_ ]quota|quota (exceeded|exhausted)|credit balance is too low|usageLimitExceeded/i;
+const SIGNIN_TEXT =
+  /not logged in|please run \/login|log ?in again|sign in again|oauth token (has )?(expired|been revoked)|token[_ ]expired|invalid[_ ]grant|refresh token|could not be refreshed|token refresh failed|no codex credentials|re-?authenticate|invalid (api|x-api-)key|authentication[_ ](error|failed)|\b401\b|unauthori[sz]ed|not signed in/i;
+const PROVIDER_TEXT =
+  /Fusebox is restarting|Fusebox stopped before the answer was complete|overloaded|\b5\d\d\b|internal server error|bad gateway|service unavailable|gateway time-?out|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|socket hang up|fetch failed|connection (error|refused|reset)|stream disconnected|error sending request|timed out|rate[_ ]limit|\b429\b|too many requests|flex capacity|upstream for \S+ stalled/i;
+
+function classifyLikeWhombat(info: {
+  message: string;
+  credentialState?: string | null;
+  credentialUntil?: string | null;
+}): { code: string; resetsAt?: string | null } {
+  if (info.credentialState === 'quota_exhausted') {
+    return { code: 'usage_limit', resetsAt: info.credentialUntil ?? null };
+  }
+  if (info.credentialState === 'auth_revoked' || info.credentialState === 'auth_expired') {
+    return { code: 'signin' };
+  }
+  if (info.credentialState === 'outage') {
+    return { code: 'provider' };
+  }
+  if (PROVIDER_DECLINED.test(info.message)) return { code: 'refused' };
+  if (GATEWAY_NO_ROOM.test(info.message)) {
+    return { code: 'usage_limit', resetsAt: info.credentialUntil ?? null };
+  }
+  if (USAGE_LIMIT_TEXT.test(info.message)) {
+    return { code: 'usage_limit', resetsAt: info.credentialUntil ?? null };
+  }
+  if (SIGNIN_TEXT.test(info.message)) return { code: 'signin' };
+  if (PROVIDER_TEXT.test(info.message)) return { code: 'provider' };
+  return { code: 'internal' };
+}
+
+describe('shared route error classification and rate-limit parsing', () => {
+  it('maps 401, 402, 429 (quota vs transient), 529, Fusebox, and refusals to failures.ts parity', () => {
+    const auth401 = classifyRouteHttpError({
+      providerLabel: 'Anthropic API',
+      routeKind: 'anthropic-api',
+      status: 401,
+      bodyText: JSON.stringify({ error: { type: 'authentication_error', message: 'invalid x-api-key' } }),
+      nowMs: NOW_MS,
+    });
+    expect(auth401.code).toBe('authentication_failed');
+    expect(auth401.credentialState).toBe('auth_revoked');
+    expect(auth401.retryable).toBe(false);
+    expect(classifyLikeWhombat(auth401)).toEqual({ code: 'signin' });
+
+    const billing402 = classifyRouteHttpError({
+      providerLabel: 'OpenAI API',
+      routeKind: 'openai-api',
+      status: 400,
+      bodyText: JSON.stringify({ error: { code: 'billing', message: 'Your credit balance is too low.' } }),
+      nowMs: NOW_MS,
+    });
+    expect(billing402.code).toBe('billing_error');
+    expect(billing402.credentialState).toBe('quota_exhausted');
+    expect(classifyLikeWhombat(billing402)).toEqual({ code: 'usage_limit', resetsAt: null });
+
+    const transient429 = classifyRouteHttpError({
+      providerLabel: 'Anthropic API',
+      routeKind: 'anthropic-api',
+      status: 429,
+      headers: { 'retry-after': '30' },
+      bodyText: JSON.stringify({
+        error: { type: 'rate_limit_error', message: 'Number of requests exceeded' },
+      }),
+      nowMs: NOW_MS,
+    });
+    expect(transient429.code).toBe('rate_limit');
+    expect(transient429.retryable).toBe(true);
+    expect(transient429.credentialState).toBeNull();
+    expect(transient429.credentialUntil).toBe('2026-11-30T18:00:30Z');
+    expect(classifyLikeWhombat(transient429)).toEqual({ code: 'provider' });
+
+    const codexQuota429 = classifyRouteHttpError({
+      providerLabel: 'ChatGPT',
+      routeKind: 'chatgpt-subscription',
+      status: 429,
+      bodyText: JSON.stringify({
+        error: {
+          code: 'usage_limit_reached',
+          message: 'The usage limit has been reached',
+          resets_at: Math.floor(Date.parse('2026-11-30T21:00:00Z') / 1000),
+        },
+      }),
+      nowMs: NOW_MS,
+    });
+    expect(codexQuota429.code).toBe('rate_limit');
+    expect(codexQuota429.retryable).toBe(false);
+    expect(codexQuota429.credentialState).toBe('quota_exhausted');
+    expect(codexQuota429.credentialUntil).toBe('2026-11-30T21:00:00Z');
+    expect(classifyLikeWhombat(codexQuota429)).toEqual({
+      code: 'usage_limit',
+      resetsAt: '2026-11-30T21:00:00Z',
+    });
+
+    const fusebox429 = classifyRouteHttpError({
+      providerLabel: 'Fusebox',
+      routeKind: 'chatgpt-gateway',
+      status: 429,
+      bodyText: JSON.stringify({
+        error: { message: 'all accounts for gpt-6-sol are rate limited; next available in 600s' },
+      }),
+      nowMs: NOW_MS,
+    });
+    expect(fusebox429.credentialState).toBe('quota_exhausted');
+    expect(fusebox429.credentialUntil).toBe('2026-11-30T18:10:00Z');
+    expect(classifyLikeWhombat(fusebox429)).toEqual({
+      code: 'usage_limit',
+      resetsAt: '2026-11-30T18:10:00Z',
+    });
+
+    const overloaded529 = classifyRouteHttpError({
+      providerLabel: 'Anthropic API',
+      routeKind: 'anthropic-api',
+      status: 529,
+      bodyText: JSON.stringify({ error: { type: 'overloaded_error', message: 'Overloaded' } }),
+      nowMs: NOW_MS,
+    });
+    expect(overloaded529.code).toBe('overloaded');
+    expect(overloaded529.retryable).toBe(true);
+    expect(overloaded529.credentialState).toBe('outage');
+    expect(classifyLikeWhombat(overloaded529)).toEqual({ code: 'provider' });
+
+    const policyRefusal = classifyRouteHttpError({
+      providerLabel: 'OpenAI API',
+      routeKind: 'openai-api',
+      status: 400,
+      bodyText: JSON.stringify({
+        error: {
+          code: 'content_policy_violation',
+          message: 'Your request was rejected by our safety system.',
+        },
+      }),
+      nowMs: NOW_MS,
+    });
+    expect(policyRefusal.code).toBe('request_rejected');
+    expect(policyRefusal.retryable).toBe(false);
+    expect(classifyLikeWhombat(policyRefusal)).toEqual({ code: 'refused' });
+
+    const fuseboxRestart = classifyRouteHttpError({
+      providerLabel: 'Fusebox',
+      routeKind: 'chatgpt-gateway',
+      status: 503,
+      bodyText: JSON.stringify({ error: { message: 'Fusebox is restarting; try again' } }),
+      nowMs: NOW_MS,
+    });
+    expect(fuseboxRestart.code).toBe('server_error');
+    expect(fuseboxRestart.retryable).toBe(true);
+    expect(classifyLikeWhombat(fuseboxRestart)).toEqual({ code: 'provider' });
+  });
+
+  it('classifies aborts, timeouts, mid-stream SDK errors, and missing API keys cleanly', async () => {
+    const ac = new AbortController();
+    ac.abort();
+    const cancelled = classifyRouteException(new Error('aborted'), {
+      providerLabel: 'OpenAI API',
+      routeKind: 'openai-api',
+      signal: ac.signal,
+    });
+    expect(cancelled.code).toBe('cancelled');
+    expect(cancelled.retryable).toBe(false);
+
+    const timedOut = classifyRouteException(new Error('timeout'), {
+      providerLabel: 'Anthropic API',
+      routeKind: 'anthropic-api',
+      timedOut: true,
+    });
+    expect(timedOut.code).toBe('timeout');
+    expect(timedOut.retryable).toBe(true);
+    expect(classifyLikeWhombat(timedOut)).toEqual({ code: 'provider' });
+
+    const streamErr = classifyRouteException(
+      Object.assign(new Error('Fusebox stopped before the answer was complete'), {
+        name: 'APIError',
+        error: { message: 'Fusebox stopped before the answer was complete' },
+      }),
+      { providerLabel: 'Fusebox', routeKind: 'chatgpt-gateway', nowMs: NOW_MS },
+    );
+    expect(streamErr.code).toBe('server_error');
+    expect(streamErr.credentialState).toBe('outage');
+    expect(streamErr.retryable).toBe(true);
+    expect(classifyLikeWhombat(streamErr)).toEqual({ code: 'provider' });
+
+    await expect(resolveApiKey({ required: true, providerLabel: 'Anthropic API' })).rejects.toSatisfy(
+      (err: unknown) => {
+        if (!(err instanceof ModelTransportError)) return false;
+        expect(err.code).toBe('authentication_failed');
+        expect(err.credentialState).toBe('auth_revoked');
+        expect(classifyLikeWhombat(err.toErrorInfo())).toEqual({ code: 'signin' });
+        return true;
+      },
+    );
+  });
+
+  it('parses duration, epoch, and ISO reset headers and provider rate-limit readings', () => {
+    expect(parseResetValue('1m30s', { nowMs: NOW_MS })).toBe('2026-11-30T18:01:30Z');
+    expect(parseResetValue('250ms', { nowMs: NOW_MS })).toBe('2026-11-30T18:00:00Z');
+    expect(parseResetValue('45', { nowMs: NOW_MS, numericIsDelta: true })).toBe('2026-11-30T18:00:45Z');
+    expect(parseResetValue('2026-11-30T19:00:00Z', { nowMs: NOW_MS })).toBe('2026-11-30T19:00:00Z');
+
+    const codex = parseCodexRateLimitHeaders(
+      {
+        'x-codex-primary-used-percent': '42.5',
+        'x-codex-primary-window-minutes': '300',
+        'x-codex-primary-reset-at': String(Math.floor(Date.parse('2026-11-30T23:00:00Z') / 1000)),
+        'x-codex-secondary-used-percent': '18',
+        'x-codex-secondary-window-minutes': '10080',
+        'x-codex-secondary-reset-at': String(Math.floor(Date.parse('2026-12-07T00:00:00Z') / 1000)),
+      },
+      { nowMs: NOW_MS },
+    );
+    expect(codex?.window).toBe('five_hour');
+    expect(codex?.resetsAt).toBe('2026-11-30T23:00:00Z');
+    expect(codex?.observation?.provider).toBe('codex');
+    expect(codex?.observation?.windows).toHaveLength(2);
+    expect(codex?.observation?.windows[0]).toMatchObject({ kind: 'five_hour', usedPct: 42.5 });
+    expect(codex?.observation?.windows[1]).toMatchObject({ kind: 'seven_day', usedPct: 18 });
+
+    const codexEvent = parseCodexRateLimitEvent(
+      {
+        type: 'codex.rate_limits',
+        plan_type: 'plus',
+        rate_limits: {
+          primary: {
+            used_percent: 85,
+            window_minutes: 300,
+            reset_at: Math.floor(Date.parse('2026-11-30T22:00:00Z') / 1000),
+          },
+        },
+      },
+      { nowMs: NOW_MS },
+    );
+    expect(codexEvent?.status).toBe('allowed_warning');
+    expect(codexEvent?.observation?.plan).toBe('plus');
+
+    const anthropic = parseAnthropicRateLimitHeaders(
+      {
+        'anthropic-ratelimit-requests-limit': '100',
+        'anthropic-ratelimit-requests-remaining': '20',
+        'anthropic-ratelimit-requests-reset': '2026-11-30T18:01:00Z',
+      },
+      { nowMs: NOW_MS },
+    );
+    expect(anthropic?.utilization).toBeCloseTo(0.8);
+    expect(anthropic?.resetsAt).toBe('2026-11-30T18:01:00Z');
+
+    const openai = parseOpenAiRateLimitHeaders(
+      {
+        'x-ratelimit-limit-tokens': '100000',
+        'x-ratelimit-remaining-tokens': '90000',
+        'x-ratelimit-reset-tokens': '12s',
+      },
+      { nowMs: NOW_MS },
+    );
+    expect(openai?.utilization).toBeCloseTo(0.1);
+    expect(openai?.resetsAt).toBe('2026-11-30T18:00:12Z');
+  });
+});

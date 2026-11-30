@@ -108,6 +108,23 @@ test keeps an unchanged copy (\`contracts/conformance/src/eff_short_wordlist_2_0
     licence:
       'Creative Commons Attribution 4.0 International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/',
   },
+  {
+    file: 'packages/digger/src/routes/shared/transforms.ts',
+    title: 'pi-ai message and provider transforms (`packages/digger/src/routes/`)',
+    body: `Digger’s message normalization, Anthropic Messages conversion, OpenAI Responses conversion and stream handling, and
+Chat Completions conversion (\`packages/digger/src/routes/shared/transforms.ts\`, \`anthropic/convert.ts\`,
+\`openai/responses-shared.ts\`, \`chat-completions/convert.ts\`) adapt transforms from \`@earendil-works/pi-ai\`
+(<https://github.com/earendil-works/pi>, \`packages/ai\`), licensed as follows:`,
+    licence: mitLicence('Copyright (c) 2026 Earendil Inc.'),
+  },
+  {
+    file: 'packages/digger/src/routes/shared/sse.ts',
+    title: '@openclaw/ai SSE framing and Chat Completions helpers (`packages/digger/src/routes/`)',
+    body: `Digger’s byte-bounded Server-Sent Events parser and Chat Completions message helpers
+(\`packages/digger/src/routes/shared/sse.ts\`, \`chat-completions/convert.ts\`) adapt code from \`@openclaw/ai\`
+(<https://github.com/openclaw/openclaw>, \`packages/ai\`), licensed as follows:`,
+    licence: mitLicence('Copyright (c) 2026 OpenClaw Foundation'),
+  },
 ];
 
 /** Every file in `patches/` (pnpm-workspace.yaml `patchedDependencies`) must be listed. */
