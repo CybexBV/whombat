@@ -57,7 +57,7 @@ export const EN_ACTIONS = {
   'actionText.google.desktopClient': 'This is a Desktop app client. Create one of type Web application.',
   'actionText.google.notAClientFile': 'That isn’t the client_secret JSON file Google lets you download.',
   'actionText.google.redirectMismatch':
-    'This client doesn’t list {uri} as an authorized redirect URI. Add it in Google Cloud (step 4), or Google will answer redirect_uri_mismatch.',
+    'This client doesn’t list {uri} as an authorized redirect URI. Add it to your OAuth client in Google Cloud, or Google will answer redirect_uri_mismatch.',
   'actionText.googleStartFailed': 'Couldn’t start connecting Google. Try again in a moment.',
   'actionText.guide.chose': 'You chose {choice}',
   'actionText.guide.expired': 'This expired. Ask me any time.',

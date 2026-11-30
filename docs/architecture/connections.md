@@ -178,10 +178,15 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   or added as a server already is left out. The burrow's own scans run at start and daily, and right after the claim;
   what they find is named in the assistant's welcome, or in one reply in its thread after it, with a button that connects or adds
   each ([first-day.md](../decisions/first-day.md)).
-- **Accounts** (`apps/server/src/connectors/`): Google through an OAuth client the person stores, with tokens sealed
-  per connection and refreshed on the server (`WHOMBAT_GOOGLE=real|fake|off`); the connector tools are pipeline
-  commands, and sending, invites and sharing always ask; trashing mail and files goes to the provider's trash and asks
-  unless the person allowed it. `mail_attachment_open` reads a mailed file from its bytes for the model: a PDF's text,
+- **Accounts** (`apps/server/src/connectors/`): Google through an OAuth client the person stores — defaulting to
+  Google Auth Platform Personal mode (3 steps, one Google account, no verification warning or 7-day sign-out, with
+  `client_user_mismatch` handled directly) with a switch to the 6-step External or Workspace Internal flow — plus
+  Microsoft 365 and Email (IMAP/SMTP) with native Gmail `X-GM-EXT-1` search, threading, multi-labels and `\Inbox`-removal
+  archiving. Tokens and passwords stay sealed per connection and refresh on the server (`WHOMBAT_GOOGLE=real|fake|off`);
+  the connector tools are pipeline commands, and sending, invites and sharing always ask; trashing mail and files goes to
+  the provider's trash and asks unless the person allowed it. When Google mail and Email (IMAP) share the same address,
+  mail calls prefer Google and Settings offers to remove the duplicate IMAP connection. `mail_attachment_open` reads a
+  mailed file from its bytes for the model: a PDF's text,
   read by PDF.js in a `worker_threads` worker of its own per file (`pdf-worker`, its own bundle, with a heap and a time
   limit), a text or HTML file's words, a PNG or JPEG as image content beside the answer. Each account (and GitHub) is a thing on Home and in the sidebar's Connections by its
   name ([accounts.md](../decisions/accounts.md)).

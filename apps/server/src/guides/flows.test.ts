@@ -2,7 +2,7 @@
  * The guides as state machines (docs/decisions/assistant-guides.md AG-04…AG-13): which steps a topic starts with
  * for the state of this Whombat, what each action means, and that every card fits the contract.
  */
-import { GuideCard } from '@whombat/core';
+import { GOOGLE_PERSONAL_SETUP_URL, GuideCard } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { parseAppForm } from './app-form';
 import * as copy from './copy';
@@ -31,6 +31,7 @@ function facts(over: Partial<GuideFacts> = {}): GuideFacts {
       redirectUri: 'https://whombat.example.com/api/v1/connectors/google/callback',
       enableApisUrl: 'https://console.cloud.google.com/flows/enableapi?apiid=gmail.googleapis.com',
       links: {
+        personalSetup: GOOGLE_PERSONAL_SETUP_URL,
         createProject: 'https://console.cloud.google.com/projectcreate',
         consentScreen: 'https://console.cloud.google.com/auth/branding',
         audience: 'https://console.cloud.google.com/auth/audience',
@@ -133,15 +134,73 @@ describe('connect topics (AG-05)', () => {
   });
 });
 
-describe('the person’s Google app setup (AG-06)', () => {
+describe('the person’s Google app setup', () => {
   const noApp = facts({
     google: { mode: 'real', enabled: true, appReady: false, appInConfig: false },
   });
 
-  it('walks steps 1 to 6 with CN-03’s links and values', () => {
-    const intro = cardOf(only(startSteps('google_app', noApp), noApp));
-    expect(intro.node).toBe('intro.none');
-    let t = transition(intro, { actionId: 'audience', optionIds: ['external'] }, noApp);
+  it('starts in Personal mode (3 steps) with the Personal setup URL and redirect URI', () => {
+    const onePost = only(startSteps('google_app', noApp), noApp);
+    const one = cardOf(onePost);
+    expect(one).toMatchObject({
+      node: 'step_1.personal.none',
+      step: { index: 1, total: 3 },
+      title: copy.PERSONAL_STEP_TITLES[0],
+    });
+    expect(blocksOf(onePost, 'copy')).toEqual([
+      { type: 'copy', rows: [{ label: 'Redirect URI', value: noApp.setup.redirectUri }] },
+    ]);
+    expect(blocksOf(onePost, 'links')).toEqual([
+      { type: 'links', links: [{ label: copy.STEP_LINKS.personalSetup, url: GOOGLE_PERSONAL_SETUP_URL }] },
+    ]);
+
+    const t1 = transition(one, { actionId: 'next' }, noApp);
+    const two = cardOf(only(t1.next, noApp));
+    expect(two).toMatchObject({ node: 'step_2.personal.none', step: { index: 2, total: 3 } });
+    expect(two.blocks[0]).toMatchObject({ type: 'form', id: 'app', submitLabel: 'Save' });
+    expect(() => transition(two, { actionId: 'app' }, noApp)).toThrow(GuideRefusal);
+
+    const saved = transition(two, { actionId: 'app' }, noApp, {
+      clientIdHint: '1234567890ab…',
+      redirectListed: true,
+    });
+    expect(saved.label).toBe('Client ID 1234567890ab… saved');
+    const three = only(saved.next, noApp);
+    expect(three.text).toBe(copy.SAVED_TEXT);
+    expect(cardOf(three)).toMatchObject({
+      node: 'step_3.personal.none',
+      step: { index: 3, total: 3 },
+      title: copy.PERSONAL_STEP_TITLES[2],
+    });
+    expect(blocksOf(three, 'connect')).toHaveLength(1);
+  });
+
+  it('offers Personal mode, Gmail app password and Workspace/multi-user when starting from email', () => {
+    const emailCard = cardOf(only(startSteps('email', noApp), noApp));
+    const afterGoogle = transition(emailCard, { actionId: 'provider', optionIds: ['google'] }, noApp);
+    const intro = cardOf(only(afterGoogle.next, noApp));
+    expect(intro.node).toBe('intro.email');
+
+    // App password shortcut links to Google App passwords + Email (IMAP) and can fall back to Personal mode.
+    const ap = transition(intro, { actionId: 'audience', optionIds: ['app_password'] }, noApp);
+    const apPost = only(ap.next, noApp);
+    const apCard = cardOf(apPost);
+    expect(apCard.node).toBe('app_password.email');
+    expect(blocksOf(apPost, 'links')).toEqual([
+      { type: 'links', links: [{ label: copy.APP_PASSWORD_LINK, url: copy.GMAIL_APP_PASSWORD_URL }] },
+    ]);
+    const fallback = transition(apCard, { actionId: 'use_google' }, noApp);
+    expect(cardOf(only(fallback.next, noApp))).toMatchObject({
+      node: 'step_1.personal.email',
+      step: { index: 1, total: 3 },
+    });
+  });
+
+  it('reaches the 6-step External and Workspace Internal setup through Workspace or multiple accounts', () => {
+    const one = cardOf(only(startSteps('google_app', noApp), noApp));
+    const adv = cardOf(only(transition(one, { actionId: 'other_way' }, noApp).next, noApp));
+    expect(adv.node).toBe('advanced.none');
+    let t = transition(adv, { actionId: 'audience', optionIds: ['external'] }, noApp);
     expect(t.label).toBe('A personal Gmail account');
     for (let step = 1; step <= 4; step++) {
       const p = only(t.next, noApp);
@@ -153,27 +212,24 @@ describe('the person’s Google app setup (AG-06)', () => {
     }
     const five = cardOf(only(t.next, noApp));
     expect(five).toMatchObject({ node: 'step_5.external.none', step: { index: 5, total: 6 } });
-    const [form] = five.blocks;
-    expect(form).toMatchObject({ type: 'form', id: 'app', submitLabel: 'Save' });
-    // The form can't be answered without the route's save.
-    expect(() => transition(five, { actionId: 'app' }, noApp)).toThrow(GuideRefusal);
     const saved = transition(five, { actionId: 'app' }, noApp, {
       clientIdHint: '1234567890ab…',
       redirectListed: true,
     });
-    expect(saved.label).toBe('Client ID 1234567890ab… saved');
     const six = only(saved.next, noApp);
-    expect(six.text).toBe('Saved. Now connect your own Google account to test it.');
     expect(cardOf(six)).toMatchObject({ step: { index: 6, total: 6 }, title: 'Test it' });
     expect(blocksOf(six, 'connect')).toHaveLength(1);
   });
 });
 
-describe('coming back from Google (AG-08)', () => {
+describe('coming back from Google', () => {
   it('a failure explains itself with a new connect card (none without an app)', () => {
     const p = only(retrySteps('email', 'access_denied', ['mail']));
     expect(p.text).toBe(copy.CONNECT_ERROR_TEXT.access_denied);
     expect(cardOf(p).blocks[0]).toMatchObject({ type: 'connect', services: ['mail'] });
+    const mismatch = only(retrySteps('email', 'client_user_mismatch', ['mail']));
+    expect(mismatch.text).toBe(copy.CONNECT_ERROR_TEXT.client_user_mismatch);
+    expect(cardOf(mismatch).body).toBe(copy.CONNECT_ERROR_FIX.client_user_mismatch);
     expect(only(retrySteps('email', 'no_app', ['mail'])).card).toBeNull();
   });
 });

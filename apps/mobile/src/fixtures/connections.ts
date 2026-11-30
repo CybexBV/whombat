@@ -94,6 +94,8 @@ export function demoConnectorsStatus(): ConnectorsStatus {
         redirectUri: 'https://whombat.example/api/v1/connectors/google/callback',
         enableApisUrl: 'https://console.cloud.google.com/apis/library',
         links: {
+          personalSetup:
+            'https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=web&isAgent=true',
           createProject: 'https://console.cloud.google.com/projectcreate',
           consentScreen: 'https://console.cloud.google.com/auth/branding',
           audience: 'https://console.cloud.google.com/auth/audience',

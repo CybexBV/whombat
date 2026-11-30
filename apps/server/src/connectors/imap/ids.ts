@@ -26,7 +26,8 @@ export interface ImapMessageRef {
 
 export type ImapThreadRef =
   | { kind: 'root'; mailbox: string; root: string }
-  | { kind: 'message'; message: ImapMessageRef };
+  | { kind: 'message'; message: ImapMessageRef }
+  | { kind: 'gmail'; threadId: string };
 
 const HASHED = '\x01';
 const SEP = '\0';
@@ -111,9 +112,19 @@ export function threadIdOf(message: ImapMessageRef, root: string | null, home = 
   ]);
 }
 
+/** Encodes Gmail's X-GM-THRID as a compact thread id when the server advertises X-GM-EXT-1. */
+export function gmailThreadIdOf(gmThreadId: string): string | null {
+  const trimmed = gmThreadId.trim();
+  if (!/^[0-9a-fA-F]{1,64}$/.test(trimmed)) return null;
+  const id = encode(['G', trimmed]);
+  return id.length <= MAIL_ID_MAX ? id : null;
+}
+
 export function parseThreadId(id: string): ImapThreadRef | null {
   const parts = decode(id);
   if (!parts) return null;
+  if (parts[0] === 'G' && parts.length === 2 && parts[1] && /^[0-9a-fA-F]{1,64}$/.test(parts[1]))
+    return { kind: 'gmail', threadId: parts[1] };
   if (parts[0] === 'R' && parts.length === 3 && parts[1] && parts[2] && isMessageIdText(parts[2]))
     return { kind: 'root', mailbox: parts[1], root: parts[2] };
   if (parts[0] === 'M' && parts.length === 4) {

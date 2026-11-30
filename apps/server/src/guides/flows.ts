@@ -15,6 +15,7 @@ import {
   type ConnectorProvider,
   type ConnectorService,
   connectHereLocked,
+  GOOGLE_PERSONAL_SETUP_URL,
   type GoogleMode,
   type GoogleSetupFacts,
   type GoogleUserType,
@@ -287,7 +288,7 @@ export function googleSteps(origin: Origin, f: GuideFacts): Step[] {
   return appIntroSteps(origin, f);
 }
 
-/* The Google app setup (AG-06) ------------------------------------------------------------------ */
+/* The Google app setup -------------------------------------------------------------------------- */
 
 export function appIntroSteps(origin: Origin, f: GuideFacts): Step[] {
   if (!f.google.enabled) return [plain(copy.GOOGLE_OFF_TEXT)];
@@ -297,48 +298,173 @@ export function appIntroSteps(origin: Origin, f: GuideFacts): Step[] {
       ? [lead]
       : [lead, connectStep('google_app', 'connect', servicesFor(origin))];
   }
-  return [
-    (_f, id) => ({
-      id,
-      text: copy.APP_INTRO_TEXT,
-      card: makeCard({
-        guide: 'google_app',
-        node: `intro.${origin}`,
-        title: copy.APP_AUDIENCE_TITLE,
-        blocks: [
-          {
-            type: 'choices',
-            id: 'audience',
-            options: [
-              { id: 'external', ...copy.AUDIENCE_OPTIONS.external },
-              { id: 'internal', ...copy.AUDIENCE_OPTIONS.internal },
-            ],
-          },
-        ],
+  // When starting from email, offer Personal mode (full Google) alongside Gmail app password (mail only) and Workspace/multi-user.
+  if (origin === 'email') {
+    return [
+      (_f, id) => ({
+        id,
+        text: copy.APP_INTRO_TEXT,
+        card: makeCard({
+          guide: 'google_app',
+          node: 'intro.email',
+          title: copy.APP_EMAIL_CHOICE_TITLE,
+          blocks: [
+            {
+              type: 'choices',
+              id: 'audience',
+              options: [
+                { id: 'personal', ...copy.APP_EMAIL_OPTIONS.personal, icon: { brand: 'google' } },
+                { id: 'app_password', ...copy.APP_EMAIL_OPTIONS.app_password, icon: { brand: 'mail' } },
+                { id: 'advanced', ...copy.APP_EMAIL_OPTIONS.advanced },
+              ],
+            },
+          ],
+        }),
       }),
-    }),
-  ];
+    ];
+  }
+  // For calendar, Drive or standalone Google setup, start straight on Personal mode step 1 of 3.
+  return [appStep(1, 'personal', origin, copy.APP_INTRO_TEXT)];
 }
 
+function advancedAudienceStep(origin: Origin): Step {
+  return (_f, id) => ({
+    id,
+    text: '',
+    card: makeCard({
+      guide: 'google_app',
+      node: `advanced.${origin}`,
+      title: copy.APP_AUDIENCE_TITLE,
+      blocks: [
+        {
+          type: 'choices',
+          id: 'audience',
+          options: [
+            { id: 'external', ...copy.AUDIENCE_OPTIONS.external },
+            { id: 'internal', ...copy.AUDIENCE_OPTIONS.internal },
+          ],
+        },
+      ],
+    }),
+  });
+}
+
+function appPasswordStep(): Step {
+  return (_f, id) => ({
+    id,
+    text: '',
+    card: makeCard({
+      guide: 'google_app',
+      node: 'app_password.email',
+      title: copy.APP_PASSWORD_TITLE,
+      body: copy.APP_PASSWORD_BODY,
+      blocks: [
+        {
+          type: 'links',
+          links: [{ label: copy.APP_PASSWORD_LINK, url: copy.GMAIL_APP_PASSWORD_URL }],
+        },
+        {
+          type: 'actions',
+          actions: [
+            {
+              id: 'open_imap',
+              label: copy.APP_PASSWORD_OPEN_IMAP,
+              style: 'primary',
+              href: copy.IMAP_SETTINGS_HREF,
+            },
+            { id: 'use_google', label: copy.APP_PASSWORD_USE_GOOGLE, style: 'secondary' },
+          ],
+        },
+      ],
+    }),
+  });
+}
+
+const PERSONAL_STEP_TOTAL = 3;
 const STEP_TOTAL = 6;
 const stuckAction = { id: 'stuck', label: copy.STUCK, style: 'quiet' } as const;
 const stepActions = {
   type: 'actions',
   actions: [{ id: 'next', label: copy.DONE_NEXT, style: 'primary' }, stuckAction],
 };
+const personalStepOneActions = {
+  type: 'actions',
+  actions: [
+    { id: 'next', label: copy.DONE_NEXT, style: 'primary' },
+    { id: 'other_way', label: copy.OTHER_WAY, style: 'secondary' },
+    stuckAction,
+  ],
+};
+const appFormBlock = {
+  type: 'form',
+  id: 'app',
+  fields: [
+    { id: 'clientId', kind: 'text', optional: true, ...copy.FORM_FIELDS.clientId },
+    { id: 'clientSecret', kind: 'secret', optional: true, ...copy.FORM_FIELDS.clientSecret },
+    { id: 'clientJson', kind: 'json_file', optional: true, ...copy.FORM_FIELDS.clientJson },
+  ],
+  submitLabel: copy.FORM_SUBMIT,
+};
 
-/** Step `n` (1…6) of the app setup (CN-03's six steps). */
+/** Step `n` of the Google app setup: 3 steps for Personal mode, 6 steps for External or Workspace Internal. */
 export function appStep(n: number, audience: GoogleUserType, origin: Origin, text = ''): Step {
   return (f, id) => {
     const s = f.setup;
     const node = `step_${n}.${audience}.${origin}`;
+    const link = (label: string, url: string) => ({ label, url });
+    if (audience === 'personal') {
+      const base = {
+        guide: 'google_app',
+        node,
+        step: { index: n, total: PERSONAL_STEP_TOTAL },
+        title: copy.PERSONAL_STEP_TITLES[n - 1] ?? '',
+      };
+      if (n === 1) {
+        return {
+          id,
+          text,
+          card: makeCard({
+            ...base,
+            body: copy.PERSONAL_STEP_BODIES.create,
+            blocks: [
+              { type: 'copy', rows: [{ label: 'Redirect URI', value: s.redirectUri }] },
+              {
+                type: 'links',
+                links: [
+                  link(copy.STEP_LINKS.personalSetup, s.links.personalSetup ?? GOOGLE_PERSONAL_SETUP_URL),
+                ],
+              },
+              personalStepOneActions,
+            ],
+          }),
+        };
+      }
+      if (n === 2) {
+        return {
+          id,
+          text,
+          card: makeCard({
+            ...base,
+            body: copy.PERSONAL_STEP_BODIES.paste,
+            blocks: [appFormBlock, { type: 'actions', actions: [stuckAction] }],
+          }),
+        };
+      }
+      return connectStep('google_app', node, servicesFor(origin), {
+        text,
+        title: copy.PERSONAL_STEP_TITLES[2],
+        body: copy.PERSONAL_STEP_BODIES.test,
+        step: { index: 3, total: PERSONAL_STEP_TOTAL },
+        extra: [{ type: 'actions', actions: [stuckAction] }],
+      })(f, id);
+    }
+
     const base = {
       guide: 'google_app',
       node,
       step: { index: n, total: STEP_TOTAL },
       title: copy.STEP_TITLES[n - 1] ?? '',
     };
-    const link = (label: string, url: string) => ({ label, url });
     switch (n) {
       case 1:
         return {
@@ -416,19 +542,7 @@ export function appStep(n: number, audience: GoogleUserType, origin: Origin, tex
           card: makeCard({
             ...base,
             body: copy.STEP_BODIES.paste,
-            blocks: [
-              {
-                type: 'form',
-                id: 'app',
-                fields: [
-                  { id: 'clientId', kind: 'text', optional: true, ...copy.FORM_FIELDS.clientId },
-                  { id: 'clientSecret', kind: 'secret', optional: true, ...copy.FORM_FIELDS.clientSecret },
-                  { id: 'clientJson', kind: 'json_file', optional: true, ...copy.FORM_FIELDS.clientJson },
-                ],
-                submitLabel: copy.FORM_SUBMIT,
-              },
-              { type: 'actions', actions: [stuckAction] },
-            ],
+            blocks: [appFormBlock, { type: 'actions', actions: [stuckAction] }],
           }),
         };
       default:
@@ -721,23 +835,28 @@ export function transition(
       break;
     }
     case 'google_app': {
-      if (
-        node === 'intro' &&
-        act.actionId === 'audience' &&
-        (option === 'external' || option === 'internal')
-      ) {
-        return { label, effects: [], next: [appStep(1, option, isOrigin(a) ? a : 'none')] };
+      if ((node === 'intro' || node === 'advanced') && act.actionId === 'audience') {
+        const origin = isOrigin(a) ? a : 'none';
+        if (option === 'personal' || option === 'external' || option === 'internal')
+          return { label, effects: [], next: [appStep(1, option, origin)] };
+        if (option === 'app_password') return { label, effects: [], next: [appPasswordStep()] };
+        if (option === 'advanced') return { label, effects: [], next: [advancedAudienceStep(origin)] };
+      }
+      if (node === 'app_password' && act.actionId === 'use_google') {
+        return { label, effects: [], next: [appStep(1, 'personal', 'email')] };
       }
       const step = /^step_([1-6])$/.exec(node);
       const stuck = /^stuck_([1-6])$/.exec(node);
-      const audience = a === 'internal' ? 'internal' : 'external';
+      const audience: GoogleUserType = a === 'personal' || a === 'internal' ? a : 'external';
       const origin = isOrigin(b) ? b : 'none';
       if (step) {
         const n = Number(step[1]);
         if (act.actionId === 'stuck') return { label, effects: [], next: [troubleStep(n, audience, origin)] };
-        if (act.actionId === 'next' && n < 5)
+        if (act.actionId === 'other_way') return { label, effects: [], next: [advancedAudienceStep(origin)] };
+        const formStep = audience === 'personal' ? 2 : 5;
+        if (act.actionId === 'next' && n < formStep)
           return { label, effects: [], next: [appStep(n + 1, audience, origin)] };
-        if (act.actionId === 'app' && n === 5) {
+        if (act.actionId === 'app' && n === formStep) {
           if (!saved)
             throw new GuideRefusal('invalid_values', copy.CLIENT_ID_MISSING, {
               clientId: [copy.CLIENT_ID_MISSING],
@@ -748,7 +867,7 @@ export function transition(
           return {
             label: copy.savedLabel(saved.clientIdHint),
             effects: [{ kind: 'save_google_app' }],
-            next: [appStep(6, audience, origin, text)],
+            next: [appStep(formStep + 1, audience, origin, text)],
           };
         }
       }

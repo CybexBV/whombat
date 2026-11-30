@@ -3,7 +3,7 @@ import { ApiError } from '../../lib/errors';
 import { type FakeSmtp, startFakeSmtp } from '../../test/mail';
 import { MAIL_CERT } from '../../test/self-signed';
 import { ConnectionUnavailableError } from '../types';
-import { parseMessageId } from './ids';
+import { gmailThreadIdOf, parseMessageId, parseThreadId } from './ids';
 import { MemoryMailServer } from './memory';
 import { MAIL_IDLE_REFRESH_MS, MAIL_IDLE_SOCKET_TIMEOUT_MS, MAIL_TIMEOUTS } from './session';
 import { nodemailerSmtp, type SmtpConnectOptions } from './smtp';
@@ -685,5 +685,165 @@ describe('Email (IMAP) behind the mail tools', () => {
     const p2 = await ws.mailChanges(TOKEN, p1.cursor, { since: activation });
     expect(p2.more).toBeUndefined();
     expect(p2.headers.map((h) => h.messageId)).toEqual(['<fresh-after-55@example.com>']);
+  });
+});
+
+describe('Gmail IMAP extensions (X-GM-EXT-1)', () => {
+  function gmailSetup() {
+    const gmailServer = new MemoryMailServer({
+      user,
+      pass,
+      capabilities: ['IMAP4REV1', 'IDLE', 'MOVE', 'UIDPLUS', 'SPECIAL-USE', 'X-GM-EXT-1'],
+      folders: [
+        { path: '[Gmail]/All Mail', specialUse: '\\All' },
+        { path: '[Gmail]/Sent Mail', specialUse: '\\Sent' },
+        { path: '[Gmail]/Drafts', specialUse: '\\Drafts' },
+        { path: '[Gmail]/Trash', specialUse: '\\Trash' },
+        { path: '[Gmail]/Spam', specialUse: '\\Junk' },
+      ],
+    });
+    const gmailWs = new ImapWorkspace({
+      account: async () => ({
+        email: user,
+        name: 'Jo Smith',
+        user,
+        password: pass,
+        imap: { host: 'imap.gmail.com', port: 993, security: 'tls' },
+        smtp: { host: 'smtp.gmail.com', port: 465, security: 'tls' },
+        savesSent: true,
+      }),
+      refused: async () => {},
+      connector: {
+        imap: (a) =>
+          gmailServer.connect({ user: a.user, pass: a.password, host: a.imap.host, port: a.imap.port }),
+        smtpVerify: async () => {},
+        smtpSend: async () => ({ rejected: 0 }),
+      },
+      now: () => now,
+    });
+    return { gmailServer, gmailWs };
+  }
+
+  it('searches All Mail via X-GM-RAW, returns X-GM-LABELS and reads threads via X-GM-THRID', async () => {
+    const { gmailServer, gmailWs } = gmailSetup();
+    const first = mail({
+      from: 'Mara <mara@example.com>',
+      subject: 'Trip plan',
+      body: 'Original message',
+      id: '<trip-1@example.com>',
+      date: 'Sun, 18 Oct 2026 09:00:00 +0000',
+    });
+    // Second reply intentionally omits References/In-Reply-To to prove X-GM-THRID links the thread.
+    const second = mail({
+      from: 'Jo <jo@home.test>',
+      subject: 'Re: Trip plan',
+      body: 'Sounds good',
+      id: '<trip-2@example.com>',
+      date: 'Mon, 19 Oct 2026 09:00:00 +0000',
+    });
+    gmailServer.add('[Gmail]/All Mail', first, {
+      flags: ['\\Seen'],
+      date: new Date('2026-10-18T09:00:00Z'),
+      gmailThreadId: '17890001',
+      gmailLabels: ['\\All', 'Travel'],
+    });
+    gmailServer.add('[Gmail]/All Mail', second, {
+      flags: ['\\Seen'],
+      date: new Date('2026-10-19T09:00:00Z'),
+      gmailThreadId: '17890001',
+      gmailLabels: ['\\All', '\\Inbox', '\\Sent', 'Travel'],
+    });
+    gmailServer.add(
+      '[Gmail]/Trash',
+      mail({ from: 'Spam <x@example.com>', subject: 'Deleted', body: 'bin', id: '<bin@example.com>' }),
+      {
+        gmailThreadId: '17890002',
+        gmailLabels: ['\\Trash'],
+      },
+    );
+
+    const found = await gmailWs.mailSearch(TOKEN, { query: 'label:Travel', limit: 10 });
+    expect(found).toHaveLength(2);
+    expect(found[0]?.labels).toContain('INBOX');
+    expect(found[0]?.labels).toContain('Travel');
+    expect(found[0]?.labels).not.toContain('\\All');
+    const expectedThreadId = gmailThreadIdOf('17890001');
+    expect(found[0]?.threadId).toBe(expectedThreadId);
+    expect(parseThreadId(found[0]?.threadId ?? '')).toEqual({ kind: 'gmail', threadId: '17890001' });
+
+    const thread = await gmailWs.mailRead(TOKEN, { threadId: expectedThreadId ?? '' });
+    expect(thread.map((m) => m.subject)).toEqual(['Trip plan', 'Re: Trip plan']);
+
+    // `in:trash` opens Trash directly because Gmail's All Mail excludes Trash.
+    const trashed = await gmailWs.mailSearch(TOKEN, { query: 'in:trash Deleted', limit: 5 });
+    expect(trashed.map((m) => m.subject)).toEqual(['Deleted']);
+  });
+
+  it('archives by removing \\Inbox without creating an Archive folder and supports multiple Gmail labels', async () => {
+    const { gmailServer, gmailWs } = gmailSetup();
+    const raw = mail({
+      from: 'Billing <billing@example.com>',
+      subject: 'Invoice',
+      body: 'Amount due',
+      id: '<inv-gm@example.com>',
+    });
+    gmailServer.add('INBOX', raw, {
+      gmailThreadId: '17890003',
+      gmailLabels: ['\\Inbox'],
+    });
+    gmailServer.add('[Gmail]/All Mail', raw, {
+      gmailThreadId: '17890003',
+      gmailLabels: ['\\All', '\\Inbox'],
+    });
+
+    const [inboxMsg] = await gmailWs.mailSearch(TOKEN, { query: '', limit: 5 });
+    expect(inboxMsg).toBeDefined();
+
+    await gmailWs.mailOrganize(TOKEN, {
+      messageIds: [inboxMsg?.id ?? ''],
+      addLabels: ['Receipts', 'Taxes', 'IMPORTANT'],
+      removeLabels: [],
+      archive: true,
+    });
+
+    // Archiving on Gmail removes the message from INBOX without creating a stray Archive label/folder.
+    expect(gmailServer.folders.has('Archive')).toBe(false);
+    expect(gmailServer.folder('INBOX').messages).toHaveLength(0);
+    expect(gmailServer.folders.has('Receipts')).toBe(true);
+    expect(gmailServer.folders.has('Taxes')).toBe(true);
+    expect(gmailServer.folder('[Gmail]/All Mail').messages).toHaveLength(1);
+
+    const catErr = await gmailWs
+      .mailOrganize(TOKEN, {
+        messageIds: [(await gmailWs.mailSearch(TOKEN, { query: 'Invoice', limit: 5 }))[0]?.id ?? ''],
+        addLabels: ['CATEGORY_PROMOTIONS'],
+        removeLabels: [],
+      })
+      .catch((e) => e);
+    expect(catErr).toBeInstanceOf(ApiError);
+  });
+
+  it('archives by removing from INBOX on an All-Mail server without X-GM-EXT-1 instead of creating Archive', async () => {
+    const { gmailServer, gmailWs } = gmailSetup();
+    gmailServer.capabilities = new Set(['IMAP4REV1', 'MOVE', 'UIDPLUS', 'SPECIAL-USE']);
+    const raw = mail({
+      from: 'News <news@example.com>',
+      subject: 'Weekly',
+      body: 'Hello',
+      id: '<weekly@example.com>',
+    });
+    gmailServer.add('INBOX', raw);
+    gmailServer.add('[Gmail]/All Mail', raw);
+
+    const [inboxMsg] = await gmailWs.mailSearch(TOKEN, { query: '', limit: 5 });
+    await gmailWs.mailOrganize(TOKEN, {
+      messageIds: [inboxMsg?.id ?? ''],
+      addLabels: [],
+      removeLabels: [],
+      archive: true,
+    });
+    expect(gmailServer.folders.has('Archive')).toBe(false);
+    expect(gmailServer.folder('INBOX').messages).toHaveLength(0);
+    expect(gmailServer.folder('[Gmail]/All Mail').messages).toHaveLength(1);
   });
 });

@@ -1,6 +1,6 @@
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { Connection, ConnectorsStatus } from '@whombat/core';
+import { type Connection, type ConnectorsStatus, GOOGLE_PERSONAL_SETUP_URL } from '@whombat/core';
 import { burrow } from '@whombat/fixtures';
 import { describe, expect, it, vi } from 'vitest';
 import { createWebFixtureFetch } from '../../app/fixtureFetch';
@@ -27,6 +27,7 @@ function baseStatus(patch: Partial<ConnectorsStatus> = {}): ConnectorsStatus {
         enableApisUrl:
           'https://console.cloud.google.com/flows/enableapi?apiid=gmail.googleapis.com,calendar-json.googleapis.com,drive.googleapis.com,docs.googleapis.com,sheets.googleapis.com,people.googleapis.com',
         links: {
+          personalSetup: GOOGLE_PERSONAL_SETUP_URL,
           createProject: 'https://console.cloud.google.com/projectcreate',
           consentScreen: 'https://console.cloud.google.com/auth/branding',
           audience: 'https://console.cloud.google.com/auth/audience',
@@ -169,33 +170,19 @@ async function openTab(status: ConnectorsStatus, options: { path?: string } = {}
 }
 
 describe('Connections → Google', () => {
-  it('guides you through the six steps, and saves the pasted client', async () => {
+  it('defaults to the 3-step Personal mode and saves the pasted client as personal', async () => {
     const user = userEvent.setup();
     const { calls } = await openTab(baseStatus());
-    expect(screen.getByText(/^Set up Google once, then you can connect your account\./)).toBeTruthy();
+    expect(screen.getByText(/^Set up Google once, then connect your account\./)).toBeTruthy();
     const steps = screen.getByRole('list', { name: 'Set up Google' });
     const titles = within(steps)
       .getAllByRole('heading', { level: 3 })
       .map((h) => h.textContent?.replace(/^Step \d: /, '').replace(/(Done|To do|Not yet)$/, ''));
-    expect(titles).toEqual([
-      'Create a project',
-      'Turn on the APIs',
-      'Configure the consent screen',
-      'Create the OAuth client',
-      'Paste the Client ID and secret',
-      'Test it',
-    ]);
-    expect(screen.getByRole('link', { name: /Turn on the APIs/ }).getAttribute('href')).toContain(
-      'apiid=gmail.googleapis.com,calendar-json.googleapis.com',
+    expect(titles).toEqual(['Create your Google client', 'Paste the Client ID and secret', 'Test it']);
+    expect(screen.getByRole('link', { name: /Open Google/ }).getAttribute('href')).toBe(
+      GOOGLE_PERSONAL_SETUP_URL,
     );
     expect(screen.getAllByText(REDIRECT).length).toBeGreaterThan(0);
-    expect(screen.getByText('whombat.example')).toBeTruthy();
-
-    // Step 3's choice changes the path.
-    expect(screen.getByText(/in Testing, Google signs you out after 7 days/)).toBeTruthy();
-    await user.click(screen.getByRole('radio', { name: 'A Google Workspace domain' }));
-    expect(screen.getByText(/there’s no warning screen and nothing to publish/)).toBeTruthy();
-    expect(screen.queryByText(/in Testing, Google signs you out/)).toBeNull();
 
     // Nothing connects before the app is saved.
     const connect = screen.getByRole('button', { name: 'Connect Google' }) as HTMLButtonElement;
@@ -211,16 +198,58 @@ describe('Connections → Google', () => {
     expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({
       clientId: '1234567890-abc.apps.googleusercontent.com',
       clientSecret: 'GOCSPX-secret',
-      userType: 'internal',
+      userType: 'personal',
     });
-    expect(
-      await screen.findByText(/Set up · Client ID 1234567890-a… · Workspace domain \(Internal\)/),
-    ).toBeTruthy();
+    expect(await screen.findByText(/Set up · Client ID 1234567890-a… · Personal mode/)).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Connect Google' }) as HTMLButtonElement).disabled).toBe(
       false,
     );
     expect(screen.getByText('TROUBLESHOOTING')).toBeTruthy();
     expect(screen.getByText('redirect_uri_mismatch')).toBeTruthy();
+    expect(screen.getByText('client_user_mismatch')).toBeTruthy();
+  });
+
+  it('switches to the 6-step setup for Workspace Internal or External clients', async () => {
+    const user = userEvent.setup();
+    const { calls } = await openTab(baseStatus());
+    await user.click(screen.getByRole('button', { name: /Using a Workspace team or multiple accounts/ }));
+    const steps = screen.getByRole('list', { name: 'Set up Google' });
+    const titles = within(steps)
+      .getAllByRole('heading', { level: 3 })
+      .map((h) => h.textContent?.replace(/^Step \d: /, '').replace(/(Done|To do|Not yet)$/, ''));
+    expect(titles).toEqual([
+      'Create a project',
+      'Turn on the APIs',
+      'Configure the consent screen',
+      'Create the OAuth client',
+      'Paste the Client ID and secret',
+      'Test it',
+    ]);
+    expect(
+      within(steps)
+        .getByRole('link', { name: /Turn on the APIs/ })
+        .getAttribute('href'),
+    ).toContain('apiid=gmail.googleapis.com,calendar-json.googleapis.com');
+    expect(screen.getByText('whombat.example')).toBeTruthy();
+
+    // Step 3's choice changes the path.
+    expect(screen.getByText(/in Testing, Google signs you out after 7 days/)).toBeTruthy();
+    await user.click(screen.getByRole('radio', { name: 'A Google Workspace domain' }));
+    expect(screen.getByText(/there’s no warning screen and nothing to publish/)).toBeTruthy();
+    expect(screen.queryByText(/in Testing, Google signs you out/)).toBeNull();
+
+    await user.type(screen.getByLabelText('CLIENT ID'), '1234567890-abc.apps.googleusercontent.com');
+    await user.type(screen.getByLabelText('CLIENT SECRET'), 'GOCSPX-secret');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Google app saved. Connect your own account to test it.');
+    expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({
+      clientId: '1234567890-abc.apps.googleusercontent.com',
+      clientSecret: 'GOCSPX-secret',
+      userType: 'internal',
+    });
+    expect(
+      await screen.findByText(/Set up · Client ID 1234567890-a… · Workspace domain \(Internal\)/),
+    ).toBeTruthy();
   });
 
   it('reads a dropped client_secret JSON in the browser and refuses a Desktop client', async () => {
@@ -371,7 +400,7 @@ describe('Connections → Google', () => {
     });
   });
 
-  it('explains a failed connection in the card', async () => {
+  it('explains a failed connection in the card, including client_user_mismatch', async () => {
     // Google comes back to the address the connect started with (its `returnTo`), redirected to the Connections page.
     const { app } = await openTab(baseStatus({ google: { ...baseStatus().google, app: CONFIGURED } }), {
       path: '/settings?tab=connections&connection=google&connect_error=access_denied',
@@ -384,6 +413,44 @@ describe('Connections → Google', () => {
     expect(
       screen.getByText('Google didn’t connect: access wasn’t allowed. Try again and choose Allow.'),
     ).toBeTruthy();
+    cleanup();
+
+    await openTab(
+      baseStatus({ google: { ...baseStatus().google, app: { ...CONFIGURED, userType: 'personal' } } }),
+      {
+        path: '/settings?tab=connections&connection=google&connect_error=client_user_mismatch',
+      },
+    );
+    expect(
+      await screen.findByText(
+        'Google didn’t connect: sign in with the same Google account that created this Whombat’s Google client.',
+      ),
+    ).toBeTruthy();
+  });
+
+  it('offers to disconnect a duplicate IMAP connection for the same Gmail address', async () => {
+    const user = userEvent.setup();
+    const { calls } = await openTab(
+      baseStatus({
+        google: { ...baseStatus().google, app: { ...CONFIGURED, userType: 'personal' }, tested: true },
+        connections: [
+          connection(),
+          connection({
+            id: 'con_imap_dup',
+            provider: 'imap',
+            services: ['mail'],
+            checks: [{ service: 'mail', state: 'ok' }],
+          }),
+        ],
+      }),
+    );
+    expect(screen.getByText(/also connected over Email \(IMAP\)/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Disconnect Email (IMAP)' }));
+    await waitFor(() =>
+      expect(calls.some((c) => c.method === 'DELETE' && c.path === '/me/connections/con_imap_dup')).toBe(
+        true,
+      ),
+    );
   });
 });
 

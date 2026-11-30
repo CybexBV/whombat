@@ -930,6 +930,7 @@ export const NL = {
   'settings.notifications.browserBusy': 'Een moment…',
   'settings.notifications.browserUnknown': 'Deze browser controleren…',
   'settings.notifications.browserLabel': 'DEZE BROWSER',
+  'settings.google.audiencePersonal': 'Persoonlijke modus',
   'settings.google.audienceExternal': 'Persoonlijke Gmail (External)',
   'settings.google.audienceInternal': 'Workspace-domein (Internal)',
   'settings.google.label': 'GOOGLE-APP',
@@ -942,7 +943,7 @@ export const NL = {
   'settings.google.off': 'Google staat uit op deze Whombat.',
   'settings.google.inConfig': 'Ingesteld in de configuratie van deze Whombat',
   'settings.google.intro':
-    'Stel Google één keer in, daarna kun je je account koppelen. Zes stappen, ongeveer tien minuten.',
+    'Stel Google één keer in en koppel daarna je account. Drie stappen, ongeveer twee minuten.',
   'settings.google.forThisWhombat': 'Voor deze Whombat',
   'settings.google.hideSteps': 'Stappen verbergen',
   'settings.google.showSteps': 'Stappen tonen',
@@ -958,6 +959,24 @@ export const NL = {
   'settings.google.stepToDo': 'Te doen',
   'settings.google.audienceSaved': 'Doelgroep bewaard.',
   'settings.google.stepsLabel': 'Google instellen',
+  'settings.google.personalStep1': 'Maak je Google-client',
+  'settings.google.personalStep1Text':
+    'Kopieer deze redirect-URI en open Google hieronder. Plak hem onder {uris}, vink de vakjes aan en kies {cont}.',
+  'settings.google.personalStep1Secret':
+    'Kopieer de Client ID en het geheim — of download de JSON — voordat je het venster van Google sluit. Google laat het geheim maar één keer zien.',
+  'settings.google.openPersonal': 'Open Google',
+  'settings.google.personalTestIt':
+    'Koppel onder JE ACCOUNTS hetzelfde Google-account als in stap 1. De persoonlijke modus staat alleen dat account toe.',
+  'settings.google.switchAdvanced':
+    'Gebruik je een Workspace-team of meerdere accounts? Gebruik het 6-stappenplan',
+  'settings.google.switchPersonal':
+    'Stel je Google in voor één account? Gebruik de persoonlijke modus in 3 stappen',
+  'settings.google.gmailOnlyHint':
+    'Alleen e-mail nodig? Je kunt persoonlijke Gmail ook koppelen met een Google-app-wachtwoord bij {link}.',
+  'settings.google.gmailOnlyLink': 'E-mail (IMAP)',
+  'settings.google.duplicateImap':
+    '{email} is ook gekoppeld via E-mail (IMAP). Nu Gmail is gekoppeld, kun je die dubbele IMAP-koppeling verwijderen.',
+  'settings.google.disconnectImap': 'E-mail (IMAP) ontkoppelen',
   'settings.google.step1': 'Maak een project',
   'settings.google.step1Text':
     'Maak een Google Cloud-project voor deze Whombat, of kies er een die je al gebruikt. Daarin staat de app die mensen zien als ze koppelen.',
@@ -1011,10 +1030,12 @@ export const NL = {
   'settings.google.troubleLabel': 'PROBLEMEN OPLOSSEN',
   'settings.google.troubleRedirect':
     'Google toont dit op een eigen pagina als de client de redirect-URI van deze Whombat niet noemt. Voeg in de OAuth-client precies {uri} toe',
+  'settings.google.troubleMismatch':
+    'Een client in de persoonlijke modus werkt alleen met het Google-account waarmee hij is gemaakt. Log in met dat account, of vervang de client door een client van het account dat je wilt koppelen.',
   'settings.google.troubleTesting':
     'De app staat nog in Testing. Publiceer hem onder Audience, of voeg jezelf daar toe als testgebruiker.',
   'settings.google.troubleApi':
-    'Er staat een API uit in je project. De controle onder JE ACCOUNTS linkt naar de juiste pagina, of zet ze allemaal aan met de link in stap 2.',
+    'Er staat een API uit in je project. De controle onder JE ACCOUNTS linkt naar de juiste pagina, of zet ze allemaal aan in Google Cloud.',
   'settings.google.troubleSignedOut': 'Na 7 dagen afgemeld',
   'settings.google.troubleSignedOutFix':
     'De app staat nog in Testing, dus Google beëindigt elke aanmelding na een week. Publiceer hem onder Audience zodat koppelingen blijven werken.',

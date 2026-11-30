@@ -26,6 +26,7 @@ import {
   type MailServer,
   MailSummary,
 } from '@whombat/core';
+import type { SearchObject } from 'imapflow';
 import type { ParsedMail } from 'mailparser';
 import { ApiError, badRequest } from '../../lib/errors';
 import { attachmentDigest, checkAttachmentTotal } from '../binary';
@@ -63,11 +64,14 @@ import {
   folderByName,
   folderByRole,
   folderLabel,
+  gmailLabelsOf,
   labelsOf,
   pickFolder,
   roleOf,
+  toGmailLabel,
 } from './folders';
 import {
+  gmailThreadIdOf,
   type ImapMessageRef,
   messageIdOf,
   parseMessageId,
@@ -301,16 +305,22 @@ export class ImapWorkspace implements GoogleWorkspace {
     snippet: string,
   ): MailSummary {
     const ref = { mailbox: path, uidValidity, uid: m.uid };
+    const threadId =
+      (m.gmailThreadId ? gmailThreadIdOf(m.gmailThreadId) : null) ??
+      threadIdOf(ref, threadRoot(m), threadHome(folders, path));
+    const labels = m.gmailLabels
+      ? gmailLabelsOf(m.gmailLabels, m.flags)
+      : labelsOf(folderLabel(folders, path), m.flags);
     return MailSummary.parse({
       id: messageIdOf(ref),
-      threadId: threadIdOf(ref, threadRoot(m), threadHome(folders, path)),
+      threadId,
       from: m.from[0] ? shownAddress(m.from[0]) : '',
       to: m.to.map(shownAddress),
       subject: m.subject.slice(0, 1000),
       snippet: snippet.slice(0, 500),
       date: this.safeDate(m.internalDate ?? m.date),
       unread: !has(m.flags, '\\Seen'),
-      labels: labelsOf(folderLabel(folders, path), m.flags).map((l) => l.slice(0, 200)),
+      labels: labels.map((l) => l.slice(0, 200)),
     });
   }
 
@@ -360,11 +370,27 @@ export class ImapWorkspace implements GoogleWorkspace {
   async mailSearch(token: string, input: { query: string; limit: number }): Promise<MailSummary[]> {
     return this.withImap(token, async (s) => {
       const folders = await s.list();
-      const q = parseMailQuery(input.query, this.deps.now());
-      const folder = pickFolder(folders, q.folder);
-      if (!folder) throw noFolder(q.folder, folders);
+      const trimmed = input.query.trim().slice(0, 500);
+      let folder: MailboxInfo | null;
+      let criteria: SearchObject;
+      if (s.capabilities.has('X-GM-EXT-1') && trimmed) {
+        // Gmail's All Mail excludes Spam and Trash, so open those directly when the query asks for them.
+        const parsed = parseMailQuery(trimmed, this.deps.now());
+        const role = 'role' in parsed.folder ? parsed.folder.role : null;
+        folder =
+          role === 'trash' || role === 'junk'
+            ? folderByRole(folders, role)
+            : (folderByRole(folders, 'all') ?? folderByRole(folders, 'inbox'));
+        if (!folder) throw noFolder(parsed.folder, folders);
+        criteria = { gmraw: trimmed };
+      } else {
+        const q = parseMailQuery(trimmed, this.deps.now());
+        folder = pickFolder(folders, q.folder);
+        if (!folder) throw noFolder(q.folder, folders);
+        criteria = q.criteria;
+      }
       const opened = await s.open(folder.path, { write: false });
-      const uids = (await s.search(q.criteria)).slice(-Math.max(1, input.limit));
+      const uids = (await s.search(criteria)).slice(-Math.max(1, input.limit));
       const metas = await s.meta(uids, { prefixBytes: SNIPPET_PREFIX });
       const found = await Promise.all(
         metas.map(async (m) => {
@@ -393,6 +419,36 @@ export class ImapWorkspace implements GoogleWorkspace {
         const one = await this.readOne(s, folders, path, thread.message.uidValidity, thread.message.uid);
         if (!one) throw gone();
         return [one.message];
+      }
+      if (thread.kind === 'gmail') {
+        if (!s.capabilities.has('X-GM-EXT-1')) throw gone();
+        const all = folderByRole(folders, 'all');
+        const places = all
+          ? [all.path]
+          : [
+              ...new Set(
+                [folderByRole(folders, 'inbox')?.path, folderByRole(folders, 'sent')?.path].filter(
+                  (p): p is string => !!p,
+                ),
+              ),
+            ];
+        const found: MailMessage[] = [];
+        const seen = new Set<string>();
+        for (const path of places) {
+          if (!folders.some((f) => f.path === path && !f.noSelect)) continue;
+          const opened = await s.open(path, { write: false });
+          const uids = await s.search({ threadId: thread.threadId });
+          for (const uid of uids.slice(-THREAD_MAX)) {
+            const one = await this.readOne(s, folders, path, opened.uidValidity, uid);
+            if (!one) continue;
+            const key = one.parsed.messageId ?? one.message.id;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            found.push(one.message);
+          }
+        }
+        if (found.length === 0) throw gone();
+        return found.sort((a, b) => Date.parse(a.date) - Date.parse(b.date)).slice(-THREAD_MAX);
       }
       // The thread's folder, the inbox and Sent (the person's replies), each once.
       const home = resolveMailbox(
@@ -630,16 +686,6 @@ export class ImapWorkspace implements GoogleWorkspace {
   async mailOrganize(token: string, input: MailOrganizeInput): Promise<{ updated: number }> {
     const named = (labels: readonly string[], name: string) =>
       labels.some((l) => l.trim().toUpperCase() === name);
-    for (const label of [...input.addLabels, ...input.removeLabels]) {
-      const upper = label.trim().toUpperCase();
-      if (upper === 'IMPORTANT' || upper.startsWith('CATEGORY_'))
-        throw badRequest(`Email (IMAP) has no ${upper} label: on IMAP, labels are folders.`);
-    }
-    const special = new Set(['STARRED', 'UNREAD', 'INBOX']);
-    const folderLabels = input.addLabels.filter((l) => !special.has(l.trim().toUpperCase()));
-    const toInbox = named(input.addLabels, 'INBOX') || input.archive === false;
-    const moves = (folderLabels.length ? 1 : 0) + (toInbox ? 1 : 0) + (input.archive === true ? 1 : 0);
-    if (folderLabels.length > 1 || moves > 1) throw badRequest(ONE_FOLDER_TEXT);
     const markRead = input.read === true || named(input.removeLabels, 'UNREAD');
     const markUnread = input.read === false || named(input.addLabels, 'UNREAD');
     if (markRead && markUnread) throw badRequest('Mark it read or unread, not both.');
@@ -662,12 +708,76 @@ export class ImapWorkspace implements GoogleWorkspace {
         if (!path) throw gone();
         byFolder.set(path, [...(byFolder.get(path) ?? []), ref]);
       }
+
+      const gmail = s.capabilities.has('X-GM-EXT-1') && typeof s.labels === 'function';
+      if (gmail) {
+        const addGmail: string[] = [];
+        const removeGmail: string[] = [];
+        const pushUnique = (list: string[], value: string) => {
+          if (value && !list.includes(value)) list.push(value);
+        };
+        const flagOnly = new Set(['STARRED', 'UNREAD', 'INBOX']);
+        for (const label of [...input.addLabels, ...input.removeLabels]) {
+          const upper = label.trim().toUpperCase();
+          if (upper.startsWith('CATEGORY_')) throw badRequest(`Email (IMAP) can’t change ${upper} labels.`);
+        }
+        if (input.archive === true || named(input.removeLabels, 'INBOX')) pushUnique(removeGmail, '\\Inbox');
+        if (input.archive === false || named(input.addLabels, 'INBOX')) pushUnique(addGmail, '\\Inbox');
+        if (addGmail.includes('\\Inbox') && removeGmail.includes('\\Inbox'))
+          throw badRequest('Archive it or move it to Inbox, not both.');
+        for (const label of input.addLabels) {
+          const upper = label.trim().toUpperCase();
+          if (flagOnly.has(upper)) continue;
+          const tokenLabel = toGmailLabel(label);
+          if (!tokenLabel.startsWith('\\') && !folderByName(folders, tokenLabel)) {
+            await s.create(tokenLabel);
+            folders.push({
+              path: tokenLabel,
+              specialUse: null,
+              delimiter: folders[0]?.delimiter ?? '/',
+              noSelect: false,
+            });
+          }
+          pushUnique(addGmail, tokenLabel);
+        }
+        for (const label of input.removeLabels) {
+          const upper = label.trim().toUpperCase();
+          if (flagOnly.has(upper)) continue;
+          pushUnique(removeGmail, toGmailLabel(label));
+        }
+        let updated = 0;
+        for (const [, list] of byFolder) {
+          await this.openRef(s, folders, list[0] as ImapMessageRef, true);
+          for (const ref of list)
+            if (ref.uidValidity !== (list[0] as ImapMessageRef).uidValidity) throw gone();
+          const uids = list.map((r) => r.uid);
+          const present = new Set((await s.meta(uids)).map((m) => m.uid));
+          if (uids.some((u) => !present.has(u))) throw gone();
+          await s.flags(uids, add, remove);
+          await s.labels?.(uids, addGmail, removeGmail);
+          updated += uids.length;
+        }
+        return { updated };
+      }
+
+      for (const label of [...input.addLabels, ...input.removeLabels]) {
+        const upper = label.trim().toUpperCase();
+        if (upper === 'IMPORTANT' || upper.startsWith('CATEGORY_'))
+          throw badRequest(`Email (IMAP) has no ${upper} label: on IMAP, labels are folders.`);
+      }
+      const special = new Set(['STARRED', 'UNREAD', 'INBOX']);
+      const folderLabels = input.addLabels.filter((l) => !special.has(l.trim().toUpperCase()));
+      const toInbox = named(input.addLabels, 'INBOX') || input.archive === false;
+      const moves = (folderLabels.length ? 1 : 0) + (toInbox ? 1 : 0) + (input.archive === true ? 1 : 0);
+      if (folderLabels.length > 1 || moves > 1) throw badRequest(ONE_FOLDER_TEXT);
+      // On All-Mail servers without a separate Archive folder, archiving removes the message from INBOX instead of
+      // creating a stray Archive folder.
+      const archiveByRemoval = !folderByRole(folders, 'archive') && Boolean(folderByRole(folders, 'all'));
       let destination: MailboxInfo | null = null;
       if (folderLabels[0]) {
         const name = folderLabels[0].trim();
         destination = folderByName(folders, name);
         if (!destination) {
-          // Gmail makes a label that isn't there yet; on IMAP that is a folder.
           await s.create(name);
           destination = {
             path: name,
@@ -678,7 +788,8 @@ export class ImapWorkspace implements GoogleWorkspace {
           folders.push(destination);
         }
       } else if (toInbox) destination = folderByRole(folders, 'inbox');
-      else if (input.archive === true) destination = await this.ensureFolder(s, folders, 'archive');
+      else if (input.archive === true && !archiveByRemoval)
+        destination = await this.ensureFolder(s, folders, 'archive');
       let updated = 0;
       for (const [path, list] of byFolder) {
         await this.openRef(s, folders, list[0] as ImapMessageRef, true);
@@ -688,14 +799,17 @@ export class ImapWorkspace implements GoogleWorkspace {
         const present = new Set((await s.meta(uids)).map((m) => m.uid));
         if (uids.some((u) => !present.has(u))) throw gone();
         await s.flags(uids, add, remove);
-        // Taking away the label of the folder a message is in (INBOX included) archives it, as on Gmail.
-        let target = destination;
-        if (
-          !target &&
-          input.removeLabels.some((l) => l.trim().toLowerCase() === folderLabel(folders, path).toLowerCase())
-        )
-          target = await this.ensureFolder(s, folders, 'archive');
-        if (target && target.path !== path) await s.move(uids, target.path);
+        const removingFolder = input.removeLabels.some(
+          (l) => l.trim().toLowerCase() === folderLabel(folders, path).toLowerCase(),
+        );
+        const archivingHere = input.archive === true || (!destination && removingFolder);
+        if (archivingHere && archiveByRemoval) {
+          if (roleOf(folders, path) === 'inbox') await s.remove(uids);
+        } else {
+          let target = destination;
+          if (!target && removingFolder) target = await this.ensureFolder(s, folders, 'archive');
+          if (target && target.path !== path) await s.move(uids, target.path);
+        }
         updated += uids.length;
       }
       return { updated };
@@ -776,7 +890,9 @@ export class ImapWorkspace implements GoogleWorkspace {
       const attachments = m.attachments ?? [];
       headers.push({
         id: messageIdOf(ref),
-        threadId: threadIdOf(ref, threadRoot(m), threadHome(folders, opened.path)),
+        threadId:
+          (m.gmailThreadId ? gmailThreadIdOf(m.gmailThreadId) : null) ??
+          threadIdOf(ref, threadRoot(m), threadHome(folders, opened.path)),
         messageId: normalizeRfcMessageId(m.messageId),
         from: m.from[0] ? shownAddress(m.from[0]) : '',
         to: m.to.map(shownAddress),

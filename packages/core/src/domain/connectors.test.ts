@@ -8,9 +8,14 @@ import { agentDefaultGrants } from '../keys/grants.js';
 import { ApprovalAction } from './approval.js';
 import {
   CONNECTOR_SERVICES,
+  ConnectErrorCode,
   clientIdHint,
   connectorMissingText,
+  GOOGLE_CONSOLE_LINKS,
+  GOOGLE_PERSONAL_SETUP_URL,
   GOOGLE_SCOPES,
+  GoogleSetupFacts,
+  GoogleUserType,
   googleEnableApisUrl,
   googleRedirectPath,
   googleRedirectUri,
@@ -64,6 +69,33 @@ describe('connectors vocabulary (CN-01)', () => {
     expect(googleEnableApisUrl()).toBe(
       'https://console.cloud.google.com/flows/enableapi?apiid=gmail.googleapis.com,calendar-json.googleapis.com,drive.googleapis.com,docs.googleapis.com,sheets.googleapis.com,people.googleapis.com',
     );
+    expect(GOOGLE_CONSOLE_LINKS.personalSetup).toBe(GOOGLE_PERSONAL_SETUP_URL);
+    expect(GOOGLE_PERSONAL_SETUP_URL).toContain('/auth/overview/personal?');
+    expect(GOOGLE_PERSONAL_SETUP_URL).toContain('clientType=web');
+    expect(GOOGLE_PERSONAL_SETUP_URL).toContain('isAgent=true');
+    expect(GoogleUserType.options).toEqual(['personal', 'external', 'internal']);
+    expect(ConnectErrorCode.safeParse('client_user_mismatch').success).toBe(true);
+    const setupBase = {
+      redirectUri: 'https://dev.whombat.com/connect/google',
+      enableApisUrl: googleEnableApisUrl(),
+      links: {
+        createProject: GOOGLE_CONSOLE_LINKS.createProject,
+        consentScreen: GOOGLE_CONSOLE_LINKS.consentScreen,
+        audience: GOOGLE_CONSOLE_LINKS.audience,
+        createClient: GOOGLE_CONSOLE_LINKS.createClient,
+      },
+      scopes: [],
+      appName: 'Whombat',
+      supportEmail: null,
+      authorizedDomain: 'whombat.com',
+    };
+    expect(GoogleSetupFacts.safeParse(setupBase).success).toBe(true);
+    expect(
+      GoogleSetupFacts.parse({
+        ...setupBase,
+        links: { ...setupBase.links, personalSetup: GOOGLE_PERSONAL_SETUP_URL },
+      }).links.personalSetup,
+    ).toBe(GOOGLE_PERSONAL_SETUP_URL);
     expect(googleRedirectPath).toBe('/api/v1/connectors/google/callback');
     expect(googleRedirectUri('https://dev.whombat.com/')).toBe(
       'https://dev.whombat.com/api/v1/connectors/google/callback',

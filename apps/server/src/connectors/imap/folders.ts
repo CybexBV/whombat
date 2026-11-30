@@ -118,3 +118,51 @@ export function folderLabel(list: readonly MailboxInfo[], path: string): string 
   const role = roleOf(list, path);
   return (role && ROLE_LABELS[role]) || path;
 }
+
+const GMAIL_SYSTEM_LABELS: Readonly<Record<string, string>> = {
+  '\\inbox': 'INBOX',
+  '\\sent': 'SENT',
+  '\\draft': 'DRAFT',
+  '\\drafts': 'DRAFT',
+  '\\trash': 'TRASH',
+  '\\junk': 'SPAM',
+  '\\spam': 'SPAM',
+  '\\starred': 'STARRED',
+  '\\flagged': 'STARRED',
+  '\\important': 'IMPORTANT',
+};
+
+/** Maps Gmail's X-GM-LABELS plus IMAP flags into Whombat's Gmail-style label list. */
+export function gmailLabelsOf(rawLabels: readonly string[], flags: readonly string[]): string[] {
+  const out: string[] = [];
+  const push = (label: string) => {
+    const clipped = label.slice(0, 200);
+    if (clipped && !out.includes(clipped)) out.push(clipped);
+  };
+  for (const raw of rawLabels) {
+    const lower = raw.toLowerCase();
+    if (lower === '\\all' || lower === '\\allmail') continue;
+    const mapped = GMAIL_SYSTEM_LABELS[lower];
+    if (mapped) push(mapped);
+    else if (!raw.startsWith('\\')) push(raw);
+  }
+  const hasFlag = (f: string) => flags.some((x) => x.toLowerCase() === f.toLowerCase());
+  if (hasFlag('\\Flagged')) push('STARRED');
+  if (!hasFlag('\\Seen')) push('UNREAD');
+  if (hasFlag('\\Draft')) push('DRAFT');
+  return out;
+}
+
+/** Maps a Whombat label name back to a Gmail X-GM-LABELS token. */
+export function toGmailLabel(name: string): string {
+  switch (name.trim().toUpperCase()) {
+    case 'INBOX':
+      return '\\Inbox';
+    case 'IMPORTANT':
+      return '\\Important';
+    case 'STARRED':
+      return '\\Starred';
+    default:
+      return name.trim();
+  }
+}
