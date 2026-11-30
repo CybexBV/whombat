@@ -194,11 +194,6 @@ export type NetworkText = ReturnType<typeof networkText>;
 /** NETWORK's words in English. */
 export const NETWORK_TEXT: NetworkText = networkText('en');
 
-/** “Strong signal”, “Good signal”, “Weak signal” (4 bars; 3–2; 1–0). */
-export function wifiSignalText(signal: WifiSignal, locale?: string | null): string {
-  return networkText(locale).signal(signal);
-}
-
 /* The section ----------------------------------------------------------------------------------------------------- */
 
 /** A connection row: a cable, or the Wi-Fi (with its bars), or why there is no Wi-Fi. */

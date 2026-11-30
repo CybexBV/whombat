@@ -110,36 +110,3 @@ export function parseProviderVersion(output: string): string | null {
 export type VersionCheck =
   | { ok: true; version: string; pinned: string | null }
   | { ok: false; outcome: 'provider_missing' | 'version_drift'; detail: string };
-
-/**
- * The installed provider against its pin (the pinning is the release's, `WHOMBAT_PROVIDER_PINS`): no output →
- * missing; another version → drift. Unpinned passes (and says so).
- */
-export function checkProviderVersion(output: string | null, pinned: string | undefined): VersionCheck {
-  if (output === null) return { ok: false, outcome: 'provider_missing', detail: 'not installed' };
-  const version = parseProviderVersion(output);
-  if (!version)
-    return {
-      ok: false,
-      outcome: 'provider_missing',
-      detail: `unrecognised version “${output.trim().slice(0, 80)}”`,
-    };
-  if (pinned && version !== pinned)
-    return { ok: false, outcome: 'version_drift', detail: `${version} instead of ${pinned}` };
-  return { ok: true, version, pinned: pinned ?? null };
-}
-
-/**
- * Environment that keeps a provider CLI from updating itself under a managed release (its version is the
- * release's): Claude Code's auto-updater and other non-essential traffic off.
- */
-export function noSelfUpdateEnv(provider: string): Record<string, string> {
-  if (provider === 'claude')
-    return {
-      DISABLE_AUTOUPDATER: '1',
-      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-      DISABLE_TELEMETRY: '1',
-      DISABLE_ERROR_REPORTING: '1',
-    };
-  return {};
-}

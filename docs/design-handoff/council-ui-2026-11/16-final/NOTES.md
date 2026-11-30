@@ -2,7 +2,7 @@
 
 Round-four changes and their sources are recorded below. The retained round-three evidence follows.
 
-Mockups only. Round three, part 1, on `delegate/final-shell-story-and-chat`, created directly from fetched `origin/main` **d5f14d2bc**. Earlier rounds are retained. This task changes only `16-final/` and the explicitly requested top-level gallery links for 08–16. No app code, contracts, tokens, tests, decision documents, SCORING or TODO changes. No council, subagents, native build, real account or running appliance was used.
+Mockups only. Round three, part 1, on `delegate/final-shell-story-and-chat`, created directly from fetched `origin/main` **d5f14d2bc**. The earlier rounds were removed once this design was built; the pictures and fixtures it still uses are in `before/` and `inputs/`. This task changes only `16-final/` and the explicitly requested top-level gallery links for 08–16. No app code, contracts, tokens, tests, decision documents, SCORING or TODO changes. No council, subagents, native build, real account or running appliance was used.
 
 **John’s updated instruction is NO CI:** no lint, typecheck, notices, test suite, `pnpm check`, build gate, CI request or PR-check wait. Chromium renders and the requested WCAG colour calculations are design evidence, not an application test run. No service changed; no rebuild/restart or temporary server is needed. The drawings open directly from local files.
 

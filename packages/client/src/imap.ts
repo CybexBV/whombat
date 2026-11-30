@@ -196,8 +196,6 @@ export function imapCopy(locale?: string | null) {
   return words(locale);
 }
 
-export const IMAP_COPY = imapCopy();
-
 /** The toast after connecting: “Email connected: mara@fastmail.com.” */
 export function imapConnectedText(email: string, locale?: string | null): string {
   return interpolate(words(locale).connectedText, { email });
@@ -207,8 +205,6 @@ export function imapConnectedText(email: string, locale?: string | null): string
 export function imapDisconnectedText(locale?: string | null): string {
   return words(locale).disconnected;
 }
-
-export const IMAP_DISCONNECTED_TEXT = imapDisconnectedText();
 
 /** The connected account's line: “Connected · imap.fastmail.com and smtp.fastmail.com”, or why it needs you. */
 export function mailAccountLine(

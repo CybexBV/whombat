@@ -53,7 +53,6 @@ import {
   FOLLOWED_NOTE,
   follow,
   incusDevices,
-  isOutput,
   opt,
   optStrList,
   output,
@@ -1047,8 +1046,6 @@ export function addServerCard(ask: AddServerAsk): GuideCard {
 
 /** What an outsiders' turn is told when it asks to add a server: a Whombat has one person, and only they add one. */
 export const ONLY_PERSON_ADDS_SERVERS = 'Only the person this Whombat belongs to adds servers.';
-
-export { isOutput };
 
 /** The adapter the Servers connection runs: each tool after its arguments were checked. */
 export const SERVERS_ADAPTER: Adapter = Object.fromEntries(

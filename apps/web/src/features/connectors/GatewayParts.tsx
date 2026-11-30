@@ -31,6 +31,7 @@ import { SectionLabel } from '../../components/SectionLabel';
 import { useToast } from '../../components/Toast';
 import { Toggle } from '../../components/Toggle';
 import { GATEWAY_TEXT } from '../../i18n/clientWords';
+import { liveText } from '../../i18n/live';
 import { ConfirmDialog } from '../conversations/ConfirmDialog';
 import styles from '../settings/SettingsScreen.module.css';
 import { useUsageList } from '../usage/useUsage';
@@ -39,10 +40,10 @@ import c from './Connectors.module.css';
 const LOCAL_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** Ours (AP-1117): the dialog's kicker and what a failed save says. */
-export const GATEWAY_PAGE_TEXT = {
-  kicker: 'AI GATEWAY',
-  failed: 'That didn’t save. Try again in a moment.',
-} as const;
+export const GATEWAY_PAGE_TEXT = liveText({
+  kicker: 'appText.gatewayPage.kicker',
+  failed: 'appText.gatewayPage.failed',
+});
 
 /** This connection's part of the burrow's gateway: its switches when it is the burrow's gateway, else both off. */
 export function useGatewayOf(burrow: string, conn: Pick<ConnectionView, 'id'>): BurrowAiGateway | null {

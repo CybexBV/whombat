@@ -16,7 +16,6 @@ import {
   type HostHint,
   type HostRemoteControl,
   type HostSensor,
-  type HostSeries,
   type HostServer,
   type HostServerDetail,
   type HostServerStatus,
@@ -27,18 +26,14 @@ import {
 import { interpolate } from '@whombat/core/i18n';
 import { clientTree } from '../i18n/catalog';
 import { HOSTS_MODEL_WORDS } from '../i18n/messages/connectionsHosts/servers';
-import { lastValue, secondsAbove } from './chart';
 import {
   DASH,
   formatDuration,
-  formatGb,
   formatGbPair,
   formatMemPair,
-  formatNum,
   formatPct,
   formatPct1,
   formatTemp,
-  formatUptimeWords,
 } from './format';
 import {
   alertNoticeParts,
@@ -46,24 +41,13 @@ import {
   type ServerNoticeOptions,
   type ServerNoticeParts,
 } from './notices';
-import {
-  type HostLevel,
-  type HostTone,
-  hostTone,
-  sensorLevel,
-  serverTone,
-  WARM_SHARE,
-  warmFrom,
-} from './thresholds';
+import { type HostTone, hostTone, sensorLevel, serverTone } from './thresholds';
 
 /**
  * The servers list's address before Connections took it in (Whombat connections-page.md CN-09; app AP-2523): it opens
  * Connections now, with Add a server (`?add=1`) and its sign-in fields; `?view=guests` is every guest of every server.
  */
 export const SERVERS_HREF = '/things/servers';
-
-/** Every guest of every server (`?view=guests` of the servers' address; the Servers group's “All guests”, CN-09). */
-export const ALL_GUESTS_HREF = `${SERVERS_HREF}?view=guests`;
 
 /** A server's page. */
 export function serverHref(serverId: string): string {
@@ -176,58 +160,6 @@ export function fleetLine(servers: readonly HostServer[], locale?: string | null
   return parts.join(' · ');
 }
 
-/* A server's page ----------------------------------------------------------------------------------- */
-
-/** A run of words in a fact line, some bold (“Proxmox VE **9.2.11**”). */
-export interface FactPart {
-  text: string;
-  strong?: boolean;
-}
-
-export interface ServerHeaderView {
-  name: string;
-  status: HostServerStatus;
-  tone: HostTone;
-  badge: string;
-  facts: FactPart[][];
-}
-
-export function serverHeader(d: HostServerDetail, name?: string, locale?: string | null): ServerHeaderView {
-  const w = clientTree(locale, HOSTS_MODEL_WORDS);
-  const s = d.server;
-  const facts: FactPart[][] = [];
-  if (s.os) facts.push([{ text: `${s.os.name} ` }, { text: s.os.version, strong: true }]);
-  if (s.cpu) facts.push([{ text: `${s.cpu.model} · ` }, { text: w.threads(s.cpu.threads), strong: true }]);
-  if (s.uptimeS != null && s.status !== 'offline')
-    facts.push([{ text: w.header.up }, { text: formatUptimeWords(s.uptimeS, locale), strong: true }]);
-  if (s.status === 'offline' && s.agent.lastSyncSAgo != null)
-    facts.push([
-      { text: w.header.lastHeard },
-      {
-        text: interpolate(w.header.ago, { duration: formatDuration(s.agent.lastSyncSAgo, locale) }),
-        strong: true,
-      },
-    ]);
-  return {
-    name: name ?? s.name ?? s.id,
-    status: s.status,
-    tone: serverTone(s.status),
-    badge: statusText(s.status, s.statusNote, locale),
-    facts,
-  };
-}
-
-/** One of the five figures under a server's header (mock 2). */
-export interface KpiView {
-  key: 'cpu' | 'memory' | 'hottest' | 'storage' | 'guests';
-  label: string;
-  value: string;
-  /** After the value, smaller: “/ 118 GB”, “running”. */
-  rest?: string;
-  sub: string;
-  tone?: HostTone;
-}
-
 /** Every guest a server's page lists (Proxmox VMs and containers, Docker, Incus, libvirt). */
 export function detailGuests(d: HostServerDetail): HostGuest[] {
   const p = d.proxmox?.guests;
@@ -241,134 +173,9 @@ export function detailGuests(d: HostServerDetail): HostGuest[] {
   ];
 }
 
-/** Running and total guests of a server's page. */
-export function guestTotals(d: HostServerDetail): { running: number; total: number } {
-  const ws = [
-    d.proxmox?.guests.vm,
-    d.proxmox?.guests.container,
-    d.workloads?.docker,
-    d.workloads?.incus,
-    d.workloads?.libvirt,
-  ];
-  let running = 0;
-  let total = 0;
-  for (const w of ws) {
-    if (!w) continue;
-    running += w.running;
-    total += w.total;
-  }
-  return { running, total };
-}
-
-/** The sensor the server page charts: the CPU's when there is one, else the hottest. */
-export function chartSensor(d: HostServerDetail): HostSensor | null {
-  const cpu = d.sensors.find(
-    (s) => s.group === 'cpu' || /cpu|package|tctl|tdie|core/i.test(`${s.id} ${s.label}`),
-  );
-  if (cpu) return cpu;
-  return [...d.sensors].sort((a, b) => (b.nowC ?? -1) - (a.nowC ?? -1))[0] ?? null;
-}
-
-/** The chart's series key for a sensor (`temp_<id>_c`), or the hottest overall. */
-export function sensorSeriesKey(sensor: HostSensor | null): string {
-  return sensor ? `temp_${sensor.id}_c` : 'temp_max_c';
-}
-
-export interface TemperatureChartView {
-  title: string;
-  key: string;
-  /** Where “warm” starts (the dashed line). */
-  warm: number;
-  limit: number | null;
-  meta: string;
-}
-
-export function temperatureChart(
-  d: HostServerDetail,
-  rangeShort?: string,
-  locale?: string | null,
-): TemperatureChartView | null {
-  if (!d.sensors.length) return null;
-  const w = clientTree(locale, HOSTS_MODEL_WORDS).chart;
-  const sensor = chartSensor(d);
-  const isCpu =
-    !!sensor &&
-    (sensor.group === 'cpu' || /cpu|package|tctl|tdie|core/i.test(`${sensor.id} ${sensor.label}`));
-  const warm = warmFrom(sensor?.limitC);
-  return {
-    title: isCpu ? w.cpu : interpolate(w.sensor, { sensor: sensor?.label ?? w.hottest }),
-    key: sensorSeriesKey(sensor),
-    warm,
-    limit: sensor?.limitC ?? null,
-    meta: interpolate(w.meta, { range: rangeShort ?? w.lastDay, warm }),
-  };
-}
-
 /** The hottest sensor now. */
 export function hottestSensor(d: HostServerDetail): HostSensor | null {
   return [...d.sensors].sort((a, b) => (b.nowC ?? -1) - (a.nowC ?? -1))[0] ?? null;
-}
-
-/** The five figures: CPU, Memory, Hottest, Storage, Guests (mock 2). */
-export function serverKpis(d: HostServerDetail, history?: HostSeries, locale?: string | null): KpiView[] {
-  const words = clientTree(locale, HOSTS_MODEL_WORDS);
-  const w = words.kpi;
-  const s = d.server;
-  const live = d.live;
-  const out: KpiView[] = [];
-  out.push({
-    key: 'cpu',
-    label: w.cpu,
-    value: formatPct(live?.cpuPct),
-    sub: s.cpu ? words.threads(s.cpu.threads) : DASH,
-  });
-  const total = s.memory?.totalGb ?? null;
-  out.push({
-    key: 'memory',
-    label: w.memory,
-    value: formatNum(live?.memUsedGb, locale),
-    rest: total != null ? `/ ${formatGb(total)}` : undefined,
-    sub: live?.memPct != null ? interpolate(w.used, { pct: formatPct(live.memPct) }) : DASH,
-  });
-  const hot = hottestSensor(d);
-  if (hot) {
-    const level = sensorLevel(hot.nowC, hot.limitC);
-    const key = sensorSeriesKey(hot);
-    const warmS = level && level !== 'good' ? secondsAbove(history, key, (hot.limitC ?? 85) * WARM_SHARE) : 0;
-    out.push({
-      key: 'hottest',
-      label: w.hottest,
-      value: formatTemp(hot.nowC),
-      sub:
-        warmS > 0
-          ? interpolate(w.warmFor, { duration: formatDuration(warmS, locale).replace(/ \d+ min$/, '') })
-          : hot.label,
-      tone: level === 'good' ? undefined : hostTone(level),
-    });
-  }
-  const storage = storageTotals(d);
-  if (storage) {
-    out.push({
-      key: 'storage',
-      label: w.storage,
-      value: formatGb(storage.usedGb),
-      rest: `/ ${formatGb(storage.totalGb)}`,
-      sub: storage.totalGb
-        ? interpolate(w.used, { pct: formatPct((storage.usedGb / storage.totalGb) * 100) })
-        : DASH,
-    });
-  }
-  const g = guestTotals(d);
-  if (g.total) {
-    out.push({
-      key: 'guests',
-      label: w.guests,
-      value: String(g.running),
-      rest: w.running,
-      sub: guestMix(d, locale),
-    });
-  }
-  return out;
 }
 
 /** Storage used and in total: Proxmox's storages without duplicates (a shared one counts once), else the disks. */
@@ -396,23 +203,6 @@ export function storageTotals(d: HostServerDetail): { usedGb: number; totalGb: n
     usedGb: disks.reduce((a, x) => a + (x.usedGb ?? 0), 0),
     totalGb: disks.reduce((a, x) => a + (x.capacityGb ?? 0), 0),
   };
-}
-
-/** “6 VMs · 13 CTs”, “14 containers · 2 VMs”: the running guests by kind. */
-export function guestMix(d: HostServerDetail, locale?: string | null): string {
-  const words = clientTree(locale, HOSTS_MODEL_WORDS);
-  const m = words.mix;
-  const p = d.proxmox?.guests;
-  if (p) {
-    const parts = [];
-    if (p.vm) parts.push(m.vms(p.vm.running));
-    if (p.container) parts.push(m.cts(p.container.running));
-    return parts.join(' · ');
-  }
-  const running = detailGuests(d).filter((g) => g.state === 'running' || g.state === 'unhealthy');
-  const ct = running.filter((g) => g.kind === 'container').length;
-  const vm = running.filter((g) => g.kind === 'vm').length;
-  return [ct ? m.containers(ct) : null, vm ? m.vms(vm) : null].filter(Boolean).join(' · ') || words.none;
 }
 
 /* Guests -------------------------------------------------------------------------------------------- */
@@ -494,8 +284,6 @@ export function guestKindMatches(g: Pick<HostGuest, 'platform' | 'kind' | 'vmid'
 export function guestStateWords(locale?: string | null): Record<HostGuestState, string> {
   return { ...clientTree(locale, HOSTS_MODEL_WORDS).states };
 }
-
-export const GUEST_STATE_WORDS: Record<HostGuestState, string> = guestStateWords('en');
 
 export function guestStateTone(state: HostGuestState): HostTone {
   return state === 'running' ? 'ok' : state === 'unhealthy' ? 'bad' : state === 'paused' ? 'warn' : 'mut';
@@ -598,8 +386,6 @@ export function serverTabWords(locale?: string | null): Record<ServerTab, string
   return { ...clientTree(locale, HOSTS_MODEL_WORDS).serverTabs };
 }
 
-export const SERVER_TAB_WORDS: Record<ServerTab, string> = serverTabWords('en');
-
 /** A server's tabs (mock 2: Summary · Guests · Storage · Sensors · Backups · System); every server gets all six. */
 export const SERVER_TABS: readonly ServerTab[] = [
   'summary',
@@ -632,8 +418,6 @@ export function guestTabWords(locale?: string | null): Record<GuestTab, string> 
   const { resources: _resources, ...words } = clientTree(locale, HOSTS_MODEL_WORDS).guestTabs;
   return words;
 }
-
-export const GUEST_TAB_WORDS: Record<GuestTab, string> = guestTabWords('en');
 
 /** A tab's word for this guest: a container's Hardware is its Resources (Proxmox's word, Rackoon's `tabs.ts`). */
 export function guestTabWord(tab: GuestTab, kind: HostGuest['kind'], locale?: string | null): string {
@@ -807,14 +591,4 @@ export function serverWatch(
     });
   }
   return [...rows.filter((r) => !r.quiet), ...rows.filter((r) => r.quiet)];
-}
-
-/** The level's tone, exported for screens that colour a figure. */
-export function levelTone(level: HostLevel | null): HostTone {
-  return hostTone(level);
-}
-
-/** A metric's latest value from a history. */
-export function latest(series: HostSeries | undefined, key: string): number | null {
-  return lastValue(series?.series[key]);
 }

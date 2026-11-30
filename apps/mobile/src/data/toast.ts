@@ -143,4 +143,3 @@ export function toastCopy(locale?: string) {
     undoHint: (text: string) => t('data.toast.undoHint', { text }),
   } as const;
 }
-export const TOAST_COPY = toastCopy();

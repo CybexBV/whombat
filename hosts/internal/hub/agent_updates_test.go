@@ -183,7 +183,7 @@ func newUpdFixture(t *testing.T, headless bool, tweak func(*Config)) *updFixture
 	}
 	f := &updFixture{t: t, agents: map[string]*fakeAgent{}}
 	if headless {
-		f.e = headlessEnv(t, cfgTweak)
+		f.e = newEnv(t, cfgTweak)
 		f.c = f.e.service("pe_1|John")
 	} else {
 		f.e, f.c = adminEnv(t, cfgTweak)

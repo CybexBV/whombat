@@ -110,12 +110,12 @@ describe('where this app stands (AP-2972)', () => {
 
 describe('Update available (SS-71)', () => {
   it('names the version and its size in MB, at least 1', async () => {
-    const { COPY } = await import('./copy');
-    expect(COPY.update.available).toBe('Update available');
-    expect(COPY.update.availableMeta('0.37.0', 58_405_289)).toBe(
+    const { managedCopy } = await import('./copy');
+    expect(managedCopy().update.available).toBe('Update available');
+    expect(managedCopy().update.availableMeta('0.37.0', 58_405_289)).toBe(
       '0.37.0 · 58 MB · Download and install it over this app.',
     );
-    expect(COPY.update.availableMeta('0.37.1', 1)).toBe(
+    expect(managedCopy().update.availableMeta('0.37.1', 1)).toBe(
       '0.37.1 · 1 MB · Download and install it over this app.',
     );
   });

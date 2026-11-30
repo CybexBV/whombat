@@ -7,9 +7,9 @@ import {
 import { describe, expect, it } from 'vitest';
 import {
   andList,
-  BACKUP_OPTIONS_TEXT,
   backupGroups,
   backupHero,
+  backupOptionsText,
   estimateBytes,
   keepChoice,
   keepSpan,
@@ -60,7 +60,7 @@ describe('backup options', () => {
     expect(groups[0]?.rows[1]?.check).toBe('ok');
     expect(groups[1]?.rows.map((r) => r.label)).toEqual([
       'Before the update to 0.198.3',
-      BACKUP_OPTIONS_TEXT.list.first,
+      backupOptionsText('en').list.first,
     ]);
     expect(groups[0]?.rows[0]?.size).toMatch(/^\+41\sMB$/u);
     expect(groups[2]?.note).toContain('one a day for 2 weeks');
@@ -82,7 +82,7 @@ describe('backup options', () => {
       placeName: 'BlackBox',
       now,
     });
-    expect(hero.title).toBe(BACKUP_OPTIONS_TEXT.notYet);
+    expect(hero.title).toBe(backupOptionsText('en').notYet);
     expect(hero.sub).toContain('On BlackBox');
     expect(hero.sub).toContain('25 October');
     expect(hero.chips.map((c) => c.text)).toContain('Every 6 hours');
@@ -117,13 +117,13 @@ describe('backup options', () => {
       reason: "The destination didn't answer",
     };
     const failing = hero(status({ state: 'failing', lastAttemptOk: false, lastFailure: failure }));
-    expect(failing.title).toBe(BACKUP_OPTIONS_TEXT.failing);
+    expect(failing.title).toBe(backupOptionsText('en').failing);
     expect(failing.tone).toBe('bad');
     expect(failing.problem).toContain("The destination didn't answer.");
     // When, in `ago`'s words (it reads the real clock).
     expect(failing.problem).toMatch(/The last one finished .+\.$/);
     const never = hero(status({ state: 'failing', lastSuccess: null, lastFailure: failure }));
-    expect(never.problem).toContain(BACKUP_OPTIONS_TEXT.noneFinished);
+    expect(never.problem).toContain(backupOptionsText('en').noneFinished);
   });
 
   it('the next backup is on a slot in the person’s zone', () => {

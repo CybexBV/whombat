@@ -332,7 +332,7 @@ decision gets a row in the section it belongs to.
 | BR-01…BR-11 | The maintainer's logo package replaces the mocks' placeholder, the only place a mock is overridden. | Maintainer's choice (`brand.md`). |
 | PD-01…PD-43 | One painted Dusty, in still pictures, one per state. (`painted-dusty.md`) | John, 2026-11-28, after testing a painted kit of Dusty; 2026-11-29 for the cards' place and the day off. |
 | B-03…B-05 | ⌘K on macOS, Ctrl K elsewhere; mobile shows the same live state as desktop; screens that are not mocked follow the nearest mocked pattern, quietly. | Agreed at kickoff. |
-| I18N-01…I18N-12 | English and Dutch through one catalog-free engine and one stored language preference. (`i18n.md`) | Multi-language support across every Whombat surface without breaking contracts, Nix caching or privacy. |
+| I18N-01…I18N-17 | English and Dutch through one catalog-free engine and one stored language preference. (`i18n.md`) | Multi-language support across every Whombat surface without breaking contracts, Nix caching or privacy. |
 
 ## Maintainer decisions and how we work
 
@@ -346,12 +346,12 @@ decision gets a row in the section it belongs to.
 | PUB-01…PUB-27 | Working in public: one root commit, everything that helps work on the code is public. (`public-copy.md`) |
 | LGL-01…LGL-05 | The legal texts name the seller and every third party a Whombat talks to. (`legal-texts.md`) |
 | AP-10060…AP-10065 | What's new in the apps is `docs/changelog.md`, and the apps say when Whombat updated. (`docs/app/decisions/whats-new.md`) |
-| DOC-01…DOC-12 | The docs describe the present: one architecture page per area, one short row each here, history archived. (`docs.md`) |
+| DOC-01…DOC-14 | The docs describe the present: one architecture page per area, one short row each here, history archived. (`docs.md`) |
 | RDM-01…RDM-06 | The README is the public front door; developers get `docs/development.md`. (`public-readme.md`) |
 | DID-01…DID-04 | Decision ids stay findable: one file defines each id, and ids cited in code are in the docs. (`decision-ids.md`) |
 | TSF-01…TSF-09 | Big code files may only shrink: no code file passes 1,500 lines unless listed. (`tidy-split.md`) |
 | TCI-01…TCI-09 | `pnpm check` fits 16 GB; CI runs the tests a change can break, and a change of words only the text checks. (`tidy-ci.md`) |
-| TDC-01…TDC-05 | Unused tables wait for one planned drop; CI checks the hosts service as shipped; `WHOMBAT_EDITION` stays for development. (`tidy-dead-code.md`) |
+| TDC-01…TDC-07 | Unused tables drop in an `expand` migration; CI checks the hosts service as shipped; `WHOMBAT_EDITION` stays; code, words and dependencies nothing uses go. (`tidy-dead-code.md`) |
 | BDT-01…BDT-04 | Each release artifact is built once, and independent preparation overlaps. (`build-deployment-speed.md`) |
 ## Durable work and shared implementation
 

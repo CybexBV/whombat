@@ -157,6 +157,12 @@ export const CARDS_AREA_WORDS = treeCatalogs(
       aimingFor: 'aiming for {score}',
       answered: '{answered} of {of} answered',
       doneNoAnswer: '{done}, {n} didn’t answer',
+      steps: {
+        improve: { research: 'Look', agree: 'Plan', approve: 'Go-ahead', build: 'Build', check: 'Check' },
+        research: { research: 'Research', agree: 'Agree' },
+      },
+      track: 'Council steps',
+      stepOf: '{step}, step {n} of {total}',
     },
     councilSetup: {
       title: 'Council',
@@ -444,6 +450,12 @@ export const CARDS_AREA_WORDS = treeCatalogs(
       aimingFor: 'mikt op {score}',
       answered: '{answered} van {of} beantwoord',
       doneNoAnswer: '{done}, {n} gaf geen antwoord',
+      steps: {
+        improve: { research: 'Bekijk', agree: 'Plan', approve: 'Akkoord', build: 'Bouw', check: 'Controle' },
+        research: { research: 'Onderzoek', agree: 'Eens' },
+      },
+      track: 'Stappen van de raad',
+      stepOf: '{step}, stap {n} van {total}',
     },
     councilSetup: {
       title: 'Raad',

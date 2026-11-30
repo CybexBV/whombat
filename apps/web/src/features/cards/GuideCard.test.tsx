@@ -21,7 +21,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Providers } from '../../app/providers';
 import type { AppServices } from '../../app/services';
 import { fixtureServices } from '../../test/renderApp';
-import { DESKTOP_CLIENT_ERROR } from '../connectors/copy';
+import { CLIENT_FILE_ERRORS } from '../connectors/copy';
 import {
   guideAppForm,
   guideAppFormDone,
@@ -362,7 +362,7 @@ describe('GuideCard form', () => {
     const file = card.querySelector('input[type="file"]') as HTMLInputElement;
     const desktop = JSON.stringify({ installed: { client_id: 'x', client_secret: 'y' } });
     fireEvent.change(file, { target: { files: [new File([desktop], 'client_secret_1.json')] } });
-    expect(await within(card).findByText(DESKTOP_CLIENT_ERROR)).toBeTruthy();
+    expect(await within(card).findByText(CLIENT_FILE_ERRORS.desktop)).toBeTruthy();
 
     const web = JSON.stringify({
       web: { client_id: '42-web.apps.googleusercontent.com', client_secret: 'GOCSPX-web', redirect_uris: [] },

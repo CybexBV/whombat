@@ -26,7 +26,6 @@ export function settingsText(locale?: string) {
     demo: t('list.settingsText.demo'),
   } as const;
 }
-export const SETTINGS_TEXT = settingsText();
 
 /** What the tab's dot reads; a part's facts are undefined while they load and null where they can't be read. */
 export interface SettingsFacts {

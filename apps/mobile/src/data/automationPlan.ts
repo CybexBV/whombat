@@ -77,7 +77,6 @@ export function automationPlanText(locale?: string) {
     },
   } as const;
 }
-export const AUTOMATION_PLAN_TEXT = automationPlanText();
 
 /** `+` added, `−` (U+2212) removed, `~` changed, as a diff reads. */
 const CHANGE_SIGNS: Record<AutomationPlanChange['change'], '+' | '−' | '~'> = {

@@ -45,7 +45,6 @@ import {
   pollLinkAddress,
   SUBSCRIPTION_TERMS_VERSION,
   signInErrorText,
-  WHOMBAT_LINK_TEXT as T,
 } from '@whombat/client/managed';
 import { useOwnNameCheck } from '@whombat/client/managed/react';
 import type { OwnAddressNameVerdict } from '@whombat/protocol';
@@ -58,7 +57,8 @@ import { Icon } from '../components/Icon';
 import { Input } from '../components/Input';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { StatusDot } from '../components/StatusDot';
-import { ADD_TEXT, BOX_SETUP_TEXT, OWN_NAME_TEXT } from '../i18n/clientWords';
+import { ADD_TEXT, BOX_SETUP_TEXT, OWN_NAME_TEXT, WHOMBAT_LINK_TEXT as T } from '../i18n/clientWords';
+import { currentLocale } from '../i18n/provider';
 import styles from './managed.module.css';
 import { OwnNameField } from './OwnNameField';
 import nameStyles from './OwnNameField.module.css';
@@ -330,7 +330,7 @@ export function LinkCodeScreen(props: LinkCodeScreenProps) {
   if (step.kind === 'found') {
     const { lookup, plan } = step;
     const runs = plan ? linkPlanRuns(plan) : false;
-    const price = plan ? linkPriceLine(plan) : T.priceMonth;
+    const price = plan ? linkPriceLine(plan, undefined, currentLocale()) : T.priceMonth;
     const after = lookup.trial ? T.trial : runs ? `${T.joins} ${price}` : `${T.needsPlan} ${price}`;
     // A control that asks for the terms names their version; an older one takes none.
     const askTerms = !lookup.linked && lookup.termsVersion !== undefined;
@@ -645,7 +645,7 @@ export function LinkCodeFlow({
       ]);
       setStep({ kind: 'found', lookup, plan: account?.plan ?? null });
     } catch (e) {
-      setError(linkAccountErrorText(e));
+      setError(linkAccountErrorText(e, currentLocale()));
     } finally {
       setBusy(false);
     }
@@ -674,7 +674,7 @@ export function LinkCodeFlow({
     } catch (e) {
       // Another Whombat took the name meanwhile: back to the field, which says so; nothing was added.
       if (label && e instanceof ControlError && e.code === 'label_taken') return setNameTaken(label);
-      setError(linkAccountErrorText(e));
+      setError(linkAccountErrorText(e, currentLocale()));
       setNeedsCard(e instanceof ControlError ? (CARD_BUTTON[e.code] ?? null) : null);
     } finally {
       setBusy(false);
@@ -701,7 +701,7 @@ export function LinkCodeFlow({
                     country,
                   },
                   () => keepOpenPage('month'),
-                ).catch((e: unknown) => setError(linkAccountErrorText(e))),
+                ).catch((e: unknown) => setError(linkAccountErrorText(e, currentLocale()))),
             }
           : null
       }
@@ -840,9 +840,9 @@ export function PlanCard({
   const { plan } = account;
   const planAction = linkPlanAction(plan);
   const action = noSubscription && planAction === 'manage' ? 'subscribe' : planAction;
-  const line = linkPlanLine(plan);
-  const discount = linkDiscountLine(plan);
-  const price = plan.state === 'comp' ? null : linkPriceLine(plan);
+  const line = linkPlanLine(plan, undefined, currentLocale());
+  const discount = linkDiscountLine(plan, undefined, currentLocale());
+  const price = plan.state === 'comp' ? null : linkPriceLine(plan, undefined, currentLocale());
   // Nothing to pay for without a linked Whombat: no Subscribe, one line to link one (the free month starts then).
   const needsBox = linkNeedsBox(plan, action);
   // Paying starts on Stripe's page, by the month or the year chosen here, with Stripe's own field for a code; once
@@ -868,9 +868,9 @@ export function PlanCard({
       if (key === 'no_subscription') setNoSubscription(true);
       if (key === 'checkout_busy') {
         // A page for the other interval is open until the time control names: only that interval gets it back.
-        setError(linkCheckoutBusyText(e));
+        setError(linkCheckoutBusyText(e, currentLocale()));
         if (openPage && openPage !== interval) setBackTo(openPage);
-      } else setError(linkAccountErrorText(e));
+      } else setError(linkAccountErrorText(e, currentLocale()));
       setBusy(false);
     }
   };
@@ -901,7 +901,7 @@ export function PlanCard({
               disabled={busy || (askTerms && !agreed) || (toCheckout && !linkCountryReady(country))}
               onClick={() => void go()}
             >
-              {busy ? T.opening : linkPlanActionText(action)}
+              {busy ? T.opening : linkPlanActionText(action, currentLocale())}
             </Button>
           )}
         </li>

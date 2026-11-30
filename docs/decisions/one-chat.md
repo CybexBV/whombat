@@ -11,7 +11,7 @@ a phone tab again.
 |---|---|---|
 | CODE-40 | **Every thread of the person's Chat is listed in Chat.** Nothing moves a thread elsewhere: a hand-over to T3 Code, a council on a project and a checklist of tasks leave it where it is. There is no Code list, page, tab, box, Settled, pointer, moved line or Move to Code / Move to Chat. Threads that were in Code show in Chat again, with their messages, cards and links as they were. | John: one place for conversations; the split hid threads and added a second list to keep up with. |
 | CODE-41 | **An app from before one Chat keeps working**: `chats.threads` and `chats.unread` with `place: code` answer nothing (its Code list stays empty instead of showing every thread twice), with `place: chat` or none every thread; `chats.place` changes nothing and answers the thread as it is; `chat.placed` is never sent and a thread never carries `place` or `code`. The contract keeps these 3.20 shapes until the next major removes them; no contracts release and no session minor now. | The apps from 3.78 to 3.81 ask for both lists; nothing else reads them. Removing a field or an op is a major, which isn't worth a release on its own. |
-| CODE-42 | **`thread_places` stays, unused, until a later release drops it** with `t3_watches.branch` and `project_id` (a `contract` migration, managed-db.md MD-03, MD-06). Nothing reads or writes them. | A box rolled back to the release before finds its table as it left it. |
+| CODE-42 | **Superseded by tidy-dead-code.md TDC-01, TDC-02.** **`thread_places` stays, unused, until a later release drops it** with `t3_watches.branch` and `project_id` (a `contract` migration, managed-db.md MD-03, MD-06). Nothing reads or writes them. | A box rolled back to the release before finds its table as it left it. |
 | CODE-43 | **Old addresses lead to Chat**: the web's `/code` goes to `/chat` with its query (`?thread=`, `?settled=`), and the phone's `whombat://code` opens Chat. | Bookmarks, open tabs and saved pages still land somewhere sensible. |
 | CODE-44 | **T3 Code's job view is in the thread** (app job-view.md): any thread with work handed to T3 Code, in Chat or Feedback, shows the stage track under its head and the job's plan, changes, checks, question, message box and receipt at its end, while the box lists the hand-over (an ended one with its receipt for up to 7 days). There is no repository, branch and pull request head: the changes and the receipt carry the pull request. | The job view was the useful part of a Code job; it needs the hand-over, not a separate list. |
 | CODE-45 | **Settings is a phone tab again**: Chat · Inbox · Overview · Automations · Settings, with Settings' dot on its tab; Places keeps the other pages. Places at the top left and Search at the top right of a tab's screen stay (CODE-32). | Settings left the tabs only to make room for Code. |
@@ -78,6 +78,6 @@ currently active.”).
 
 ## Not now
 
-- Dropping `thread_places`, `t3_watches.branch` and `project_id` (CODE-42), and the 3.20 shapes with the next major
+- Dropping `t3_watches.branch` and `project_id` (tidy-dead-code.md TDC-02), and the 3.20 shapes with the next major
   (CODE-41).
 - A repository and branch line on a thread with a T3 Code job.

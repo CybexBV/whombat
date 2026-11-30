@@ -5,7 +5,7 @@ import { burrow } from '@whombat/fixtures';
 import { describe, expect, it, vi } from 'vitest';
 import { createWebFixtureFetch } from '../../app/fixtureFetch';
 import { mockedServices, renderApp } from '../../test/renderApp';
-import { DESKTOP_CLIENT_ERROR, parseClientSecretFile, redirectMismatchText } from '../connectors/copy';
+import { CLIENT_FILE_ERRORS, parseClientSecretFile, redirectMismatchText } from '../connectors/copy';
 
 const REDIRECT = 'https://whombat.example/api/v1/connectors/google/callback';
 
@@ -235,7 +235,7 @@ describe('Connections → Google', () => {
       },
     );
     await user.upload(input, desktop);
-    expect((await screen.findByRole('alert')).textContent).toBe(DESKTOP_CLIENT_ERROR);
+    expect((await screen.findByRole('alert')).textContent).toBe(CLIENT_FILE_ERRORS.desktop);
 
     const web = new File(
       [
@@ -705,7 +705,7 @@ describe('connections copy', () => {
     });
     expect(parseClientSecretFile('{"installed":{"client_id":"a","client_secret":"s"}}')).toEqual({
       ok: false,
-      error: DESKTOP_CLIENT_ERROR,
+      error: CLIENT_FILE_ERRORS.desktop,
     });
     expect(parseClientSecretFile('not json').ok).toBe(false);
     expect(parseClientSecretFile('{"web":{}}').ok).toBe(false);

@@ -49,8 +49,6 @@ export function backupPhoneText(locale?: string | null) {
   } as const;
 }
 
-export const BACKUP_PHONE_TEXT = backupPhoneText();
-
 /* The options dialog ------------------------------------------------------------------------------------------ */
 
 export type KeepChoice = 'year' | 'days90' | 'custom';

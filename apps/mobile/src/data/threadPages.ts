@@ -15,7 +15,6 @@ export const THREAD_PAGE_SIZE = 50;
 export function loadEarlierReplies(locale?: string): string {
   return mobileTranslator(locale).t('data.threadPages.loadEarlier');
 }
-export const LOAD_EARLIER_REPLIES = loadEarlierReplies();
 
 /** `messages.thread`'s query: the newest page, or the page before `before`. */
 export function threadQuery(before?: string): { limit: number; before?: string } {

@@ -25,6 +25,7 @@ export * from './macos';
 export * from './manage';
 export * from './model';
 export * from './notices';
+export * from './options';
 export * from './overview';
 export * from './repoint';
 export * from './space';

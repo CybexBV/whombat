@@ -93,15 +93,12 @@ func b01(b bool) float64 {
 	return 0
 }
 
-// serveMetrics is GET /metrics (API token only).
+// serveMetrics is GET /metrics (the service token).
 func (h *Hub) serveMetrics(w http.ResponseWriter, r *http.Request) {
 	p, _ := h.authenticateService(r)
-	if p == nil && !h.cfg.Headless {
-		p = h.authenticateToken(r)
-	}
 	if p == nil {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="rackoon"`)
-		writeProblem(w, apiErr(http.StatusUnauthorized, "unauthenticated", "Send an API token: Authorization: Bearer rk_…"))
+		writeProblem(w, apiErr(http.StatusUnauthorized, "unauthenticated", "Send the service token: Authorization: Bearer …"))
 		return
 	}
 	var buf bytes.Buffer

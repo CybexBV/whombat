@@ -4,7 +4,7 @@ John (main checkout): “remove Search CTRL-K from the sidebar. Move Ask Dusty t
 profile area). On the Home page remove Ask Dusty and Chats with Dusty. Consider a new UI for the Things (perhaps similar
 view as Servers) and remove ‘Done recently’”, on the web and on Android where it applies. This replaces parts of
 `home-redesign.md` (AP-2206, AP-2207, AP-2210…AP-2212, AP-2214) and `home-redesign-mobile.md`; the wireframe in
-`docs/design-handoff/home-redesign/` no longer decides Home's order. Whombat side: `docs/decisions/home-redesign.md`
+`docs/design-handoff/home-redesign/` (since deleted with Home) no longer decides Home's order. Whombat side: `docs/decisions/home-redesign.md`
 HR-47. No contracts change.
 
 | # | Decision | Why |

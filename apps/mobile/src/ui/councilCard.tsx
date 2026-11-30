@@ -626,7 +626,7 @@ function Plaque({
               <Text
                 size={small}
                 weight={600}
-                color={m.verdict === councilWordsHere.verdicts.agree ? room.plaqueOk : room.plaqueWarn}
+                color={m.verdictKind === 'agree' ? room.plaqueOk : room.plaqueWarn}
               >
                 {m.verdict}
               </Text>
@@ -764,7 +764,9 @@ const STEP_DOT = 10;
  */
 export function CouncilStepsTrack({ kind, stage }: { kind: CouncilKind; stage: CouncilStage }) {
   const theme = useTheme();
-  const steps = councilSteps(kind);
+  const { rawLocale } = useI18n();
+  const words = councilWords(rawLocale);
+  const steps = councilSteps(kind, rawLocale);
   const at = councilStepIndex(stage, kind);
   if (at < 0 || !steps.length) return null;
   const waiting = stage === 'approve';
@@ -773,7 +775,7 @@ export function CouncilStepsTrack({ kind, stage }: { kind: CouncilKind; stage: C
     <View
       accessible
       accessibilityLabel={
-        at < steps.length ? `${steps[at]}, step ${at + 1} of ${steps.length}` : steps.join(', ')
+        at < steps.length ? words.stepOf(steps[at] ?? '', at + 1, steps.length) : steps.join(', ')
       }
       style={{ flexDirection: 'row', alignItems: 'flex-start', paddingTop: 4 }}
     >

@@ -18,6 +18,7 @@
       "!contracts/vectors",
       "!contracts/go",
       "!pnpm-lock.yaml",
+      "!scripts/i18n/source-hashes.json",
       "!appliance",
       "!hosts"
     ]

@@ -7,9 +7,8 @@
 // changing the simulated guest state, and (--allow-manage) guest management
 // on shale from an in-memory state.
 //
-//	rackoon-sim --ui http://127.0.0.1:8080 --admin-user john --admin-pass '...'
-//	rackoon-sim --ui http://127.0.0.1:8080 --tokens TOKEN1,TOKEN2,...   # approve in the UI
-//	rackoon-sim --ui unix:/run/whombat-hosts/api.sock --service-token-file TOKEN_FILE   # a headless hub
+//	rackoon-sim --ui unix:/run/whombat-hosts/api.sock --service-token-file TOKEN_FILE
+//	rackoon-sim --agent-url wss://10.100.0.6:8443 --ca-sha256 PIN --tokens TOKEN1,TOKEN2,...   # approve in Whombat
 package main
 
 import (
@@ -32,12 +31,10 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"net/http/cookiejar"
 	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"syscall"
@@ -52,9 +49,7 @@ type options struct {
 	ui           string
 	agentURL     string
 	pin          string
-	adminUser    string
-	adminPass    string
-	serviceToken string // headless hub: the service token (file contents)
+	serviceToken string // the hub's service token (file contents)
 	tokens       []string
 	stateDir     string
 	n            int
@@ -84,13 +79,11 @@ var log *slog.Logger
 func main() {
 	var o options
 	var tokens, only string
-	flag.StringVar(&o.ui, "ui", "http://127.0.0.1:8080", "hub UI/API origin")
-	flag.StringVar(&o.agentURL, "agent-url", "", "hub agent URL (default: read from <ui>/install.sh)")
-	flag.StringVar(&o.pin, "ca-sha256", "", "hub CA pin (default: read from <ui>/install.sh)")
-	flag.StringVar(&o.adminUser, "admin-user", os.Getenv("RACKOON_SIM_ADMIN_USER"), "admin user: create enrollment tokens and approve via the API")
-	flag.StringVar(&o.adminPass, "admin-pass", os.Getenv("RACKOON_SIM_ADMIN_PASS"), "admin password [RACKOON_SIM_ADMIN_PASS]")
-	flag.StringVar(&tokens, "tokens", "", "comma-separated enrollment tokens (without admin credentials; approve in the UI)")
-	tokenFile := flag.String("service-token-file", "", "a headless hub's service token: create and approve enrollments with it (--ui may be unix:/path)")
+	flag.StringVar(&o.ui, "ui", "http://127.0.0.1:8080", "the hub's API: unix:/path, or an http origin")
+	flag.StringVar(&o.agentURL, "agent-url", "", "hub agent URL (default: GET /api/v1/hub with the service token)")
+	flag.StringVar(&o.pin, "ca-sha256", "", "hub CA pin (default: GET /api/v1/hub with the service token)")
+	flag.StringVar(&tokens, "tokens", "", "comma-separated enrollment tokens (without the service token; approve in Whombat)")
+	tokenFile := flag.String("service-token-file", "", "the hub's service token: create and approve enrollments with it")
 	flag.StringVar(&o.stateDir, "state", "./rackoon-sim-state", "directory for the simulated agents' keys and certificates")
 	flag.IntVar(&o.n, "n", 8, "number of hosts (the 8 fixture hosts, then sim-09, sim-10, ...)")
 	flag.StringVar(&only, "hosts", "", "only these hosts (comma separated)")
@@ -111,7 +104,7 @@ func main() {
 	flag.StringVar(&o.agentVersion, "agent-version", simVersion, "the agents' version (with --update-key, e.g. 0.0.0-20261018094703.5394c53: older than the hub's build, so they are updated)")
 	flag.BoolVar(&o.unraid, "unraid", false, "also simulate blackbox, an unRAID server that answers unRAID operations with --allow-manage")
 	flag.BoolVar(&o.libvirt, "libvirt", false, "also simulate kvm-lab, a libvirt (QEMU/KVM) host that answers libvirt operations with --allow-manage")
-	flag.BoolVar(&o.enableRC, "enable-remote-control", false, "with --admin-user: also turn on the hub's console and power toggles of new servers (and manage with --allow-manage)")
+	flag.BoolVar(&o.enableRC, "enable-remote-control", false, "with --service-token-file: also turn on the hub's console and power toggles of new servers (and manage with --allow-manage)")
 	level := flag.String("log-level", "info", "log level")
 	flag.Parse()
 	var lvl slog.Level
@@ -160,16 +153,10 @@ func hostSet(list string) map[string]bool {
 
 func run(ctx context.Context, o options) error {
 	var api *apiClient
-	switch {
-	case o.serviceToken != "":
+	if o.serviceToken != "" {
 		api = newServiceClient(o.ui, o.serviceToken)
-	case o.adminUser != "":
-		api = &apiClient{base: o.ui}
-		if err := api.login(ctx, o.adminUser, o.adminPass); err != nil {
-			return fmt.Errorf("admin login: %w", err)
-		}
 	}
-	if (o.agentURL == "" || o.pin == "") && o.serviceToken != "" {
+	if (o.agentURL == "" || o.pin == "") && api != nil {
 		var hub struct {
 			AgentsURL string `json:"agents_url"`
 			Pin       string `json:"ca_sha256"`
@@ -188,16 +175,7 @@ func run(ctx context.Context, o options) error {
 		}
 	}
 	if o.agentURL == "" || o.pin == "" {
-		u, p, err := fromInstallScript(ctx, o.ui)
-		if err != nil {
-			return fmt.Errorf("reading %s/install.sh (or pass --agent-url and --ca-sha256): %w", o.ui, err)
-		}
-		if o.agentURL == "" {
-			o.agentURL = u
-		}
-		if o.pin == "" {
-			o.pin = p
-		}
+		return errors.New("pass --service-token-file, or --agent-url and --ca-sha256")
 	}
 	log.Info("hub", "agent_url", o.agentURL, "ca_sha256", o.pin)
 	hosts := fakefleet.Fleet()
@@ -252,44 +230,16 @@ func run(ctx context.Context, o options) error {
 	return ctx.Err()
 }
 
-var installVar = regexp.MustCompile(`(?m)^(HUB_URL|CA_SHA256)='([^']*)'`)
-
-func fromInstallScript(ctx context.Context, ui string) (agentURL, pin string, err error) {
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, ui+"/install.sh", nil)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return "", "", err
-	}
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode != 200 {
-		return "", "", fmt.Errorf("status %d", resp.StatusCode)
-	}
-	for _, m := range installVar.FindAllStringSubmatch(string(b), -1) {
-		switch m[1] {
-		case "HUB_URL":
-			agentURL = m[2]
-		case "CA_SHA256":
-			pin = m[2]
-		}
-	}
-	if agentURL == "" || pin == "" {
-		return "", "", errors.New("HUB_URL / CA_SHA256 not found")
-	}
-	return agentURL, pin, nil
-}
-
-// ---- admin API client -----------------------------------------------------------
+// ---- hub API client -------------------------------------------------------------
 
 type apiClient struct {
 	base  string
 	c     *http.Client
-	csrf  string
-	token string // the service token of a headless hub
+	token string // the hub's service token
 }
 
-// newServiceClient talks to a headless hub with its service token, over
-// its Unix socket when ui is "unix:/path".
+// newServiceClient talks to the hub with its service token, over its Unix
+// socket when ui is "unix:/path".
 func newServiceClient(ui, token string) *apiClient {
 	a := &apiClient{base: ui, token: token, c: &http.Client{Timeout: 30 * time.Second}}
 	if path, ok := strings.CutPrefix(ui, "unix:"); ok {
@@ -312,15 +262,8 @@ func (a *apiClient) do(ctx context.Context, method, path string, body, out any) 
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if a.token != "" {
-		req.Header.Set("Authorization", "Bearer "+a.token)
-		req.Header.Set("X-Whombat-Actor", "rackoon-sim|Simulator")
-	} else {
-		req.Header.Set("Origin", a.base)
-	}
-	if a.csrf != "" {
-		req.Header.Set("X-CSRF-Token", a.csrf)
-	}
+	req.Header.Set("Authorization", "Bearer "+a.token)
+	req.Header.Set("X-Whombat-Actor", "rackoon-sim|Simulator")
 	resp, err := a.c.Do(req)
 	if err != nil {
 		return err
@@ -334,29 +277,6 @@ func (a *apiClient) do(ctx context.Context, method, path string, body, out any) 
 		return json.Unmarshal(b, out)
 	}
 	return nil
-}
-
-func (a *apiClient) refreshCSRF(ctx context.Context) error {
-	var st struct {
-		CSRF string `json:"csrf_token"`
-	}
-	if err := a.do(ctx, http.MethodGet, "/api/v1/auth/state", nil, &st); err != nil {
-		return err
-	}
-	a.csrf = st.CSRF
-	return nil
-}
-
-func (a *apiClient) login(ctx context.Context, user, pass string) error {
-	jar, _ := cookiejar.New(nil)
-	a.c = &http.Client{Jar: jar, Timeout: 30 * time.Second}
-	if err := a.refreshCSRF(ctx); err != nil {
-		return err
-	}
-	if err := a.do(ctx, http.MethodPost, "/api/v1/auth/login", map[string]string{"username": user, "password": pass}, nil); err != nil {
-		return err
-	}
-	return a.refreshCSRF(ctx)
 }
 
 // ---- identity / enrollment ---------------------------------------------------
@@ -453,7 +373,7 @@ func ensureIdentity(ctx context.Context, o options, api *apiClient, h *fakefleet
 	case i < len(o.tokens):
 		token = strings.TrimSpace(o.tokens[i])
 	default:
-		return nil, errors.New("no enrollment token: pass --admin-user/--admin-pass or one --tokens entry per host")
+		return nil, errors.New("no enrollment token: pass --service-token-file or one --tokens entry per host")
 	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -506,7 +426,7 @@ func ensureIdentity(ctx context.Context, o options, api *apiClient, h *fakefleet
 		}
 		log.Info("enrolled and approved", "host", h.ID, "enrollment", er.ID)
 	} else {
-		log.Info("enrollment pending: approve it in the UI", "host", h.ID, "enrollment", er.ID, "group", h.Group)
+		log.Info("enrollment pending: approve it in Whombat", "host", h.ID, "enrollment", er.ID, "group", h.Group)
 	}
 	for {
 		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, base+"/agent/v1/enroll/"+er.ID, nil)

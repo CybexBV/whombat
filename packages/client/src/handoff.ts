@@ -21,8 +21,6 @@ export function handoffWords(locale?: string | null) {
 }
 
 export const OPEN_IN_T3_CODE = handoffWords().openInT3Code;
-export const SHOW_STEPS = handoffWords().showSteps;
-export const HIDE_STEPS = handoffWords().hideSteps;
 
 const ms = (iso: string | null): number | null => {
   if (!iso) return null;

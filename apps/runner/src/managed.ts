@@ -77,17 +77,6 @@ export const MANAGED_REFUSALS = {
   sandbox: outcomeCopy('sandbox_unavailable', 'claude'),
 } as const;
 
-/** A turn that can't run for one of the managed outcomes: what the agent says, and the code the server keeps. */
-export class ManagedRefusal extends Error {
-  constructor(
-    readonly outcome: ManagedOutcome,
-    readonly refusal: string,
-  ) {
-    super(refusal);
-    this.name = 'ManagedRefusal';
-  }
-}
-
 /**
  * Where each provider's model requests and sign-in refresh go; GitHub for git over https. ChatGPT: Hermes itself calls
  * `chatgpt.com/backend-api/codex` and refreshes the login at `auth.openai.com` (HN-02); an OpenAI key goes to

@@ -38,7 +38,7 @@ import { roomTopic } from './title';
 import { chatContextTopic, chatSubjectOf, messageSubjectOf } from './view';
 import { threadWorks, withWork } from './work';
 
-export { chatContextTopic, chatOf, chatSubjectOf, messageSubjectOf } from './view';
+export { chatOf } from './view';
 
 /** What a thread is about: its first message's subject, or null. */
 export async function threadSubject(db: Db, rootId: string | null): Promise<ChatSubject | null> {

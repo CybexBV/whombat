@@ -146,5 +146,3 @@ export function builtinText(locale?: string) {
     },
   };
 }
-
-export const BUILTIN_TEXT = builtinText();

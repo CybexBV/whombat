@@ -24,9 +24,6 @@ export function featureCardText(locale?: string | null) {
   return { reads: words(locale).reads };
 }
 
-/** The apps' own words on the card, beside core's. */
-export const FEATURE_CARD_TEXT = featureCardText();
-
 /** The longest reason or question a person sends (the contract's limit). */
 export const FEATURE_NOTE_MAX = FEATURE_DECLINE_REASON_MAX;
 

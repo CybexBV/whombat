@@ -1,4 +1,4 @@
-import { ANSWERING_T3_CODE, type WorkLine } from '@whombat/client';
+import type { WorkLine } from '@whombat/client';
 import type { Message } from '@whombat/core';
 import { MESSAGES_BY_CONVERSATION, PRINCIPALS } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
@@ -58,22 +58,24 @@ describe('work lines', () => {
 });
 
 describe('the assistant’s live face in a chat', () => {
-  const live = (text: string) => ({ text, tone: 'live' as const });
+  const live = (thinking?: 'own' | 'answering') => ({
+    tone: 'live' as const,
+    ...(thinking ? { thinking } : {}),
+  });
 
   it('thinks or works while it is on the reply, waits when a run needs the person', () => {
-    expect(replyFaceState(live('is thinking'), false)).toBe('thinking');
-    expect(replyFaceState(live('is looking into it'), false)).toBe('thinking');
-    expect(replyFaceState(live(ANSWERING_T3_CODE), false)).toBe('thinking');
-    expect(replyFaceState(live('is working · 38%'), false)).toBe('working');
-    expect(replyFaceState({ text: 'needs you', tone: 'warn' }, false)).toBe('needs');
+    expect(replyFaceState(live('own'), false)).toBe('thinking');
+    expect(replyFaceState(live('answering'), false)).toBe('thinking');
+    expect(replyFaceState(live(), false)).toBe('working');
+    expect(replyFaceState({ tone: 'warn' }, false)).toBe('needs');
   });
 
   it('is sorry for a failed turn until it works on it again, and rests otherwise', () => {
     expect(replyFaceState(null, true)).toBe('sorry');
-    expect(replyFaceState(live('is thinking'), true)).toBe('thinking');
+    expect(replyFaceState(live('own'), true)).toBe('thinking');
     expect(replyFaceState(null, false)).toBe('idle');
     // Work handed to T3 Code is T3 Code's, not the assistant's own turn.
-    expect(replyFaceState({ text: 'is working', tone: 'live', by: 't3code' }, false)).toBe('idle');
+    expect(replyFaceState({ tone: 'live', by: 't3code' }, false)).toBe('idle');
   });
 
   it('knows a failed turn nobody tried again', () => {

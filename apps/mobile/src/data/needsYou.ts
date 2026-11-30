@@ -59,7 +59,6 @@ export function needsYouTab(locale?: string) {
     opensPlace: t('needsYou.needsYouTab.opensPlace'),
   } as const;
 }
-export const NEEDS_YOU_TAB = needsYouTab();
 
 /** Where a row goes when tapped: its sheet, an address (its thread, its place), or nowhere. */
 export type PhoneRowOpens = { to: 'sheet' } | { to: 'href'; href: string } | null;

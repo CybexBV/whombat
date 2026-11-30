@@ -9,6 +9,7 @@ import {
 import { api } from '@whombat/core';
 import { useCallback } from 'react';
 import { useToast } from '../../components/Toast';
+import { liveT } from '../../i18n/live';
 import { INBOX_WORDS } from '../../i18n/shared';
 import { THREAD_PAGE } from '../messaging/useThreadPages';
 
@@ -54,7 +55,7 @@ export function useThreadMarks(burrow: string, options: { channel?: boolean } = 
             const newest = thread.replies.at(-1)?.id ?? thread.root.id;
             read({ conversationId, rootId, messageId: newest });
           },
-          () => toast.show('Couldn’t mark it as read. Try again.'),
+          () => toast.show(liveT('actionText.markReadFailed')),
         );
     },
     [burrow, qc, queries, read, toast],

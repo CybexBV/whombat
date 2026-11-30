@@ -49,7 +49,7 @@ func TestRealAgentMovesToTheOtherAddress(t *testing.T) {
 	}
 	cable, wifi := fmt.Sprintf("wss://10.100.1.81:%d", port), fmt.Sprintf("wss://10.100.1.97:%d", port)
 	pfx := netip.MustParsePrefix
-	e := headlessEnv(t, func(c *Config) {
+	e := newEnv(t, func(c *Config) {
 		c.AgentURL, c.AgentListen = cable, fmt.Sprintf(":%d", port)
 		c.Interfaces = func() ([]netaddrs.Interface, error) {
 			return []netaddrs.Interface{

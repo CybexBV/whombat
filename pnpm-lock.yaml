@@ -522,9 +522,6 @@ importers:
       '@types/pngjs':
         specifier: ^6.0.5
         version: 6.0.5
-      '@types/smtp-server':
-        specifier: ^3.5.13
-        version: 3.5.13
       '@types/ssh2':
         specifier: 1.15.6
         version: 1.15.6
@@ -1061,9 +1058,6 @@ importers:
       '@whombat/core':
         specifier: workspace:*
         version: link:../core
-      '@whombat/tokens':
-        specifier: workspace:*
-        version: link:../tokens
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
@@ -3765,9 +3759,6 @@ packages:
 
   '@types/resolve@1.20.6':
     resolution: {integrity: sha512-A4STmOXPhMUtHH+S6ymgE2GiBSMqf4oTvcQZMcHzokuTLVYzXTB8ttjcgxOVaAp2lGwEdzZ0J+cRbbeevQj1UQ==}
-
-  '@types/smtp-server@3.5.13':
-    resolution: {integrity: sha512-S3rGl2KbViH+98/CgHipPIWgtAFnjxLsppxIRbgJHNuZL7Y+py+7kZjT7xS+wOmCxYTn4O7IqLqkvekg99MDVQ==}
 
   '@types/ssh2@1.15.6':
     resolution: {integrity: sha512-oGdxhBqcRTwSTKFm+9EiKzkNVYRLEFkcW44lhguvBalGJbWfGnDt/ezwSUZc+SF9m9bMc3VyklNAtp7zICjS5w==}
@@ -10391,11 +10382,6 @@ snapshots:
       csstype: 3.2.3
 
   '@types/resolve@1.20.6': {}
-
-  '@types/smtp-server@3.5.13':
-    dependencies:
-      '@types/node': 26.6.2
-      '@types/nodemailer': 8.0.2
 
   '@types/ssh2@1.15.6':
     dependencies:

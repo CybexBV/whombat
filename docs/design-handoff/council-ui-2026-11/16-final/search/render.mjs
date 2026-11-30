@@ -7,7 +7,7 @@ const {chromium}=createRequire(resolve('apps/web/package.json'))('@playwright/te
 const {PNG}=createRequire(resolve('tools/visual/package.json'))('pngjs');
 const root=resolve('docs/design-handoff/council-ui-2026-11/16-final'),dir=resolve(root,'search');
 const shots=resolve('.whombat/shots/round-four');await mkdir(shots,{recursive:true});
-const contrast=await readFile(resolve(root,'../01-groundwork/contrast.js'),'utf8');
+const contrast=await readFile(resolve(root,'inputs/contrast.js'),'utf8');
 const browser=await chromium.launch({args:['--allow-file-access-from-files','--disable-lcd-text']});
 const record={kind:'Static mockup renders, not application tests',browser:browser.version(),renders:[],errors:[]};
 const ready=async page=>{await page.evaluate(()=>document.fonts.ready);await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));};

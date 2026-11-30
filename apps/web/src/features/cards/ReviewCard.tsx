@@ -1,11 +1,12 @@
 import { diffLinePrefix, type ReviewCard as ReviewCardData } from '@whombat/core/domain';
 import { formatReviewLabel, segmentInlineCode } from '@whombat/core/text';
 import { cx } from '../../components/cx';
+import { liveText } from '../../i18n/live';
 import { useWebI18n } from '../../i18n/provider';
 import styles from './Card.module.css';
 import review from './ReviewCard.module.css';
 
-const LINE_LABEL = { add: 'Added', del: 'Removed', context: '' } as const;
+const LINE_LABEL = liveText({ add: 'appText.diff.added', del: 'appText.diff.removed' }, { context: '' });
 
 export interface ReviewCardProps {
   card: ReviewCardData;

@@ -968,17 +968,6 @@ function bumpChat(qc: QueryClient, m: Message): void {
     void qc.invalidateQueries({ queryKey: queryKeys.scope('chats.list') });
 }
 
-/**
- * What needs the viewer changed (a decision leaves no frame that says so): read the count again — `work.needsYou`
- * where it is read (contracts CT-302; web-efficiency.md WE-07), not the whole bootstrap; the bootstrap only for a client
- * that reads the count from it (a Whombat without `work.needs_you_count`).
- */
-export function invalidateNeedsYouCount(qc: QueryClient): void {
-  const scope = queryKeys.scope('work.needsYou');
-  if (endpointQueries(qc, 'work.needsYou').length > 0) void qc.invalidateQueries({ queryKey: scope });
-  else void qc.invalidateQueries({ queryKey: queryKeys.scope('conversations.bootstrap') });
-}
-
 /** An approval, a plan step or a new needs-you notification may change the count: only the count reads again. */
 function refreshNeedsYouCount(qc: QueryClient): void {
   void qc.invalidateQueries({ queryKey: queryKeys.scope('work.needsYou') });

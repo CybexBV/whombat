@@ -65,8 +65,6 @@ export function guideNetworkText(locale?: string | null): string {
   return clientTree(locale, GUIDES_WORDS).network;
 }
 
-export const GUIDE_NETWORK_TEXT = guideNetworkText('en');
-
 /** Reads a `guides.act` failure: the refusal code, the server's words and, for a form, the field errors by id. */
 export function guideRefusalOf(error: unknown, locale?: string | null): GuideRefusal | null {
   // The body didn't pass the contract here (a value too long): nothing was sent.

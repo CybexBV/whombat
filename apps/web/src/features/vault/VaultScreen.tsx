@@ -1,10 +1,10 @@
 import { Link } from '@tanstack/react-router';
-import { VAULT_ROW_TEXT } from '@whombat/client';
 import { useTheAgent, useVault } from '@whombat/client/react';
 import { VAULT_LIMIT_MESSAGES } from '@whombat/core/contracts';
 import { vaultCopy } from '@whombat/core/vault';
 import { LOCAL_NETWORK_ANCHOR } from '../../app/routing/search';
 import { Button } from '../../components/Button';
+import { VAULT_ROW_TEXT } from '../../i18n/clientWords';
 import { useLocaleWords } from '../../i18n/words';
 import { PlacePage, placeStyles as place } from '../settings/Place';
 import { VAULT_TEXT } from './copy';

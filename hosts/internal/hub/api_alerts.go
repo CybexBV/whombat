@@ -217,7 +217,7 @@ func (h *Hub) expireAcks(ctx context.Context) {
 }
 
 // RuleDeniedRequests is the hub-level alert for a user whose console or
-// power requests keep being refused (REMOTE-CONSOLE.md 6.13).
+// power requests keep being refused, so repeated refusals don't go unseen.
 const RuleDeniedRequests = rules.HubRuleDeniedRequests
 
 // deniedAlertThreshold is how many authorization denials in the throttle

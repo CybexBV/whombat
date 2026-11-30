@@ -4,12 +4,12 @@
  * cancels.
  */
 import {
-  BLUETOOTH_TEXT,
   type BluetoothDevice,
   type BluetoothPairing,
   type BluetoothScan,
   type BluetoothState,
   bluetoothPairingView,
+  bluetoothText,
 } from '@whombat/client';
 import { describe, expect, it } from 'vitest';
 import {
@@ -102,7 +102,7 @@ describe('the Add a device list', () => {
     expect(after).toMatchObject({ looking: false, note: null, canLookAgain: true });
     expect(after.rows.map((r) => r.address)).toEqual([mouse.address]);
     const empty = bluetoothListView({ at: 'asked' }, state(), scan([], NOW - 1_000), NOW);
-    expect(empty.note).toBe(BLUETOOTH_TEXT.dialog.none);
+    expect(empty.note).toBe(bluetoothText('en').dialog.none);
   });
 
   it('says why it couldn’t look', () => {

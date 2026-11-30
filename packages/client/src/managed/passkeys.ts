@@ -454,10 +454,6 @@ export function passkeyCopy(locale?: string | null) {
   } as const;
 }
 
-export type PasskeyCopy = ReturnType<typeof passkeyCopy>;
-
-export const PASSKEY_COPY: PasskeyCopy = passkeyCopy('en');
-
 /* Sign-in on a new device (PK-04) -------------------------------------------------------------------------------- */
 
 /** Control's options for this device's key, with the challenge checked (`preparePasskeySignIn`). */

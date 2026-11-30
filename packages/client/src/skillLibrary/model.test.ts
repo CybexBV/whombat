@@ -147,7 +147,11 @@ describe('the open skill (CT-1410…CT-1415; AP-5522)', () => {
     const canvas = w.skill('canvas');
     if (!canvas) throw new Error('no canvas');
     expect(skillPanel(canvas, ctx(w)).lines[0]).toBe('Needs CANVAS_API_TOKEN and CANVAS_BASE_URL');
-    expect(skillPanel(canvas, ctx(w, { updates: new Set(['canvas']) })).canUpdate).toBe(true);
+    expect(skillPanel(canvas, ctx(w)).updateLineAt).toBeNull();
+    const updated = skillPanel(canvas, ctx(w, { updates: new Set(['canvas']) }));
+    expect(updated.canUpdate).toBe(true);
+    expect(updated.updateLineAt).toBe(1);
+    expect(updated.lines[1]).toBe('A newer version is available.');
   });
 
   it('brings back a removed built-in, nothing to compare', () => {

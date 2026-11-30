@@ -219,22 +219,6 @@ export function CardNote({ children }: { children: string }) {
   );
 }
 
-/* Status line ---------------------------------------------------------------------------------------- */
-
-/** `● Approved · deploying` — 7dp dot + mono 500 12px in the tone color. */
-export function StatusLine({ text, tone }: { text: string; tone: Tone | null }) {
-  const theme = useTheme();
-  const color = toneColor(theme, tone);
-  return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingTop: 4 }} accessible>
-      <View style={{ width: 7, height: 7, borderRadius: 3.5, backgroundColor: color }} />
-      <Text size={12} weight={500} mono color={color}>
-        {text}
-      </Text>
-    </View>
-  );
-}
-
 /** Agent status dot (working / waiting / idle) with an accessible label. */
 export function StatusDot({ color, label, size = 8 }: { color: string; label: string; size?: number }) {
   return (

@@ -149,8 +149,8 @@ export function ChatRuntimeControl({ choice }: { choice: ChatRuntimeChoice }) {
 
   const [open, setOpen] = useState(false);
   const navigation = useAppNavigation();
-  const button = chatRuntimeButton(choice.view, choice.runtime);
-  const scope = chatRuntimeScope(choice.inThread);
+  const button = chatRuntimeButton(choice.view, choice.runtime, rawLocale);
+  const scope = chatRuntimeScope(choice.inThread, rawLocale);
   // No AI signed in yet: the icon names none and goes where one is signed in, not to a sheet of models nobody chose.
   if (button.noAi)
     return (
@@ -169,7 +169,7 @@ export function ChatRuntimeControl({ choice }: { choice: ChatRuntimeChoice }) {
         effort={button.effort}
         fast={button.fast}
         label={button.ariaLabel}
-        line={chatRuntimeLine(button, scope)}
+        line={chatRuntimeLine(button, scope, rawLocale)}
         scope={scope}
         onPress={() => setOpen(true)}
       />
@@ -211,11 +211,11 @@ export function ChatRuntimeSheet({
   const [defaultRefusal, setDefaultRefusal] = useState<string | null>(null);
   const models = chatModelsOf(view, runtime.provider);
   // A started thread keeps its provider (Whombat HN-06; AP-5600): its own segment only, its own words.
-  const segments = chatProviderSegments(view, runtime, choice.inThread);
-  const hints = chatProviderHints(view, choice.inThread ? runtime.provider : undefined);
-  const rows = chatModelRows(models, runtime.model, moreOpen);
-  const efforts = chatEffortChoices(models, runtime);
-  const fast = chatFastRow(chatProviderOf(view, runtime.provider), runtime, choice.thread);
+  const segments = chatProviderSegments(view, runtime, choice.inThread, rawLocale);
+  const hints = chatProviderHints(view, choice.inThread ? runtime.provider : undefined, rawLocale);
+  const rows = chatModelRows(models, runtime.model, moreOpen, rawLocale);
+  const efforts = chatEffortChoices(models, runtime, rawLocale);
+  const fast = chatFastRow(chatProviderOf(view, runtime.provider), runtime, choice.thread, rawLocale);
   const canMakeDefault = !!agent && chatMakeDefaultShown(view, runtime);
   const close = () => {
     setMoreOpen(false);
@@ -246,14 +246,14 @@ export function ChatRuntimeSheet({
     makeDefault
       .make(runtime)
       .then((result) => {
-        if (result.status !== 'ok') return setDefaultRefusal(chatRuntimeRefusalText(result));
+        if (result.status !== 'ok') return setDefaultRefusal(chatRuntimeRefusalText(result, rawLocale));
         const saved = result.data.agent.runtime;
         if (!modelRuntimeSaved(body, saved, models)) return setDefaultRefusal(modelEffortCopyHere.notSaved);
-        showNotice(chatMadeDefaultText(view, saved));
+        showNotice(chatMadeDefaultText(view, saved, rawLocale));
         choice.madeDefault();
         close();
       })
-      .catch((error: unknown) => setDefaultRefusal(chatRuntimeRefusalText(error)));
+      .catch((error: unknown) => setDefaultRefusal(chatRuntimeRefusalText(error, rawLocale)));
   };
   const refusal = defaultRefusal ?? choice.refusal;
   const title = chatRuntimeCopyHere.answersWith(name);
@@ -261,7 +261,7 @@ export function ChatRuntimeSheet({
     <Sheet
       visible={visible}
       onClose={close}
-      label={`${title}, ${chatRuntimeScope(choice.inThread).toLowerCase()}`}
+      label={`${title}, ${chatRuntimeScope(choice.inThread, rawLocale).toLowerCase()}`}
       surface="sf"
       maxHeight="90%"
     >

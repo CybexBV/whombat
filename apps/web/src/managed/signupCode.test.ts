@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { heldSignupCode, holdSignupCode, SIGNUP_CODE_HELD_MS } from './ManagedRoot';
+import { heldSignupCode, holdSignupCode, SIGNUP_CODE_HELD_MS } from './held';
 
 const KEY = 'whombat:signup-code';
 

@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  checkProviderVersion,
   classifyProviderFailure,
   FINAL_OUTCOMES,
   type ManagedOutcome,
-  noSelfUpdateEnv,
   outcomeCode,
   outcomeCopy,
 } from './outcomes';
@@ -62,31 +60,6 @@ describe('classifyProviderFailure', () => {
     expect(states).toEqual(
       new Set(['auth_expired', 'quota_exhausted', 'provider_outage', 'provider_missing']),
     );
-  });
-});
-
-describe('versions', () => {
-  it('detects a missing binary and drift from the pin', () => {
-    expect(checkProviderVersion('2.1.282 (Claude Code)\n', '2.1.282')).toEqual({
-      ok: true,
-      version: '2.1.282',
-      pinned: '2.1.282',
-    });
-    expect(checkProviderVersion('codex-cli 0.157.0', '0.156.1')).toMatchObject({
-      ok: false,
-      outcome: 'version_drift',
-      detail: '0.157.0 instead of 0.156.1',
-    });
-    expect(checkProviderVersion(null, '0.156.1')).toMatchObject({ ok: false, outcome: 'provider_missing' });
-    expect(checkProviderVersion('codex-cli 0.157.0', undefined)).toEqual({
-      ok: true,
-      version: '0.157.0',
-      pinned: null,
-    });
-  });
-
-  it('switches Claude Code’s self-updater off', () => {
-    expect(noSelfUpdateEnv('claude')).toMatchObject({ DISABLE_AUTOUPDATER: '1' });
   });
 });
 

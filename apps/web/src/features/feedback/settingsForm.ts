@@ -18,7 +18,7 @@ import {
   type FeedbackTheme,
 } from '@whombat/core/domain';
 import { normalizeOrigin } from '@whombat/core/feedback';
-import { liveText } from '../../i18n/live';
+import { liveT, liveText } from '../../i18n/live';
 
 export type LimitKey = keyof FeedbackLimits;
 
@@ -246,7 +246,7 @@ function keyOf(path: readonly PropertyKey[]): FieldKey | null {
 function plainOf(key: FieldKey): string | undefined {
   if (key.startsWith('limits.')) {
     const { min, max } = limitBounds(key.slice('limits.'.length) as LimitKey);
-    return `Between ${min} and ${max}.`;
+    return liveT('feedbackCopy.between', { min: String(min), max: String(max) });
   }
   return PLAIN[key];
 }

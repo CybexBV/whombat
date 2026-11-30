@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-  learningLine,
-  overviewSectionForTab,
-  overviewSections,
-  overviewTiles,
-  serverQuietWords,
-} from './overview';
-import type { HomeSection, HomeThingRow } from './sections';
+import { learningLine, overviewTiles, serverQuietWords } from './overview';
+import type { HomeThingRow } from './sections';
 
 const NOW = Date.parse('2026-10-19T10:00:00.000Z');
 const TZ = 'Europe/Amsterdam';
@@ -34,45 +28,6 @@ const row = (patch: Partial<HomeThingRow> = {}): HomeThingRow => ({
 });
 
 describe('Overview’s sections (OVP-01)', () => {
-  const sections: HomeSection[] = [
-    { kind: 'servers', servers: [{ status: 'ok' } as never] },
-    {
-      kind: 'things',
-      rows: [row({ level: 'needsLook', tone: 'warn' }), row(), row({ level: 'learning', tone: 'learning' })],
-      add: true,
-    },
-    { kind: 'panels', widgets: [{} as never] },
-  ];
-
-  it('gives each section its count, dot, anchor and line', () => {
-    const fleet = [
-      { status: 'ok', guests: [] },
-      { status: 'offline', guests: [] },
-    ] as never;
-    const views = overviewSections(sections, fleet);
-    expect(views.map((v) => [v.key, v.count, v.tone, v.anchor])).toEqual([
-      ['servers', 2, 'bad', 'overview-servers'],
-      ['services', 3, 'warn', 'overview-connections'],
-      ['pinned', 1, null, 'overview-pinned'],
-    ]);
-    expect(views[0]?.summary).toContain('1 offline');
-    expect(views[1]?.summary).toContain('1 needs a look');
-    expect(views[2]?.summary).toBe('From your chats');
-  });
-
-  it('says a connection down because of something else isn’t answering, not that it is connected', () => {
-    const down: HomeSection[] = [
-      {
-        kind: 'things',
-        rows: [row(), row({ status: 'unknown', notAnswering: true }), row({ level: 'learning' })],
-        add: true,
-      },
-    ];
-    expect(overviewSections(down).find((v) => v.key === 'services')?.summary).toBe(
-      '1 not answering · 1 connected · 1 learning',
-    );
-  });
-
   it('says until when each server kept quiet is quiet, for its row on the web and its card on the phone', () => {
     const at = (min: number) => new Date(NOW + min * 60_000).toISOString();
     const words = serverQuietWords(
@@ -88,18 +43,6 @@ describe('Overview’s sections (OVP-01)', () => {
     );
     expect([...words]).toEqual([['server:pve-02', 'Quiet until 23:00']]);
     expect(serverQuietWords(undefined, NOW, TZ).size).toBe(0);
-  });
-
-  it('keeps the servers’ section from Home’s without the fleet', () => {
-    expect(overviewSections(sections)[0]).toMatchObject({ key: 'servers', count: 1, summary: '' });
-  });
-
-  it('maps an old ?tab= to the section to scroll to', () => {
-    expect(overviewSectionForTab('services')).toBe('services');
-    expect(overviewSectionForTab('connections')).toBe('services');
-    expect(overviewSectionForTab('pinned')).toBe('pinned');
-    expect(overviewSectionForTab('nope')).toBeNull();
-    expect(overviewSectionForTab(undefined)).toBeNull();
   });
 });
 

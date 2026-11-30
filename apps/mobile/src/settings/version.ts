@@ -13,8 +13,6 @@ export function versionText(locale?: string | null) {
   const { t } = mobileTranslator(locale);
   return {
     label: t('settings2.version.label'),
-    /** On This Whombat → About the card holds the updates too: what runs, how its updates stand and their settings. */
-    labelWithUpdates: t('settings2.version.labelWithUpdates'),
     app: t('settings2.version.app'),
     whombat: 'Whombat',
     unknown: t('settings2.version.unknown'),
@@ -40,8 +38,6 @@ export function versionText(locale?: string | null) {
     } satisfies Record<AppUpdateStatus, string | null>,
   } as const;
 }
-
-export const VERSION_TEXT = versionText();
 
 /** “0.36.0 · build 36000”; the version alone without a build number; null when the app doesn't know its own. */
 export function appVersionText(

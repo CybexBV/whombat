@@ -14,7 +14,6 @@ export function teamReportsPhoneWords(locale?: string) {
     more: (title: string) => t('data.teamReports.more', { title }),
   } as const;
 }
-export const TEAM_REPORTS_PHONE_WORDS = teamReportsPhoneWords();
 
 /**
  * The device and its system in a few words (“Pixel 9 · Android 16”, “iPhone 16 Pro · iOS 26.1”), from what the phone

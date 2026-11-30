@@ -1,7 +1,7 @@
 # Overview, a server's page and a connection's page: the final design (OSC)
 
-From the accepted final design (`docs/design-handoff/council-ui-2026-11/16-final/overview/`, `server/`, `connection/`
-and their NOTES.md; John accepted it, 2026-11-06). The same on the web (desktop and phone width) and the phone app
+From the accepted final design (`docs/design-handoff/council-ui-2026-11/16-final/`: `server/`, `connection/`, the
+`pages/` they share, and their NOTES.md; John accepted it, 2026-11-06). The same on the web (desktop and phone width) and the phone app
 (iOS, Android). Code: `packages/client` (`hosts/tiles.ts`, `hosts/dashboard.ts`, `home/greeting.ts`
 `overviewHeadline`, `home/time.ts` `readingTime`/`readState`, `home/tabs.ts` `OVERVIEW_WORDS`, `home/widgets.ts`),
 `apps/web/src/features/home/` (`HomeScreen`, `ReadState`, `WidgetCard`),
@@ -10,9 +10,12 @@ and their NOTES.md; John accepted it, 2026-11-06). The same on the web (desktop 
 `thing/Panels`) and `apps/mobile/src/data/` (`homeServers.ts`, `thingPage.ts`). No contract, server or migration
 change.
 
+There is no Overview (servers-connections-places.md SCP-18), so what these rows say about it no longer holds; what they
+say about a server's page and card, a connection's page, pinned charts and the read states does.
+
 | Id | Decision | Why |
 | --- | --- | --- |
-| OSC-01 | **Overview's first line is the broken thing** when something serious is open (`overviewHeadline`): a card with its title as a heading in `--bad` (a link to its Inbox row), its consequence under it, and one **Look into it** (the Inbox's own handle action). Under it **“N other things need you ›”** opens the Inbox. While the assistant is already looking into it or fixing it, its words replace the button. With nothing serious open, the status sentence stays as before. Supersedes ui-refresh-status.md UIR-14 (the red sentence and its “Ask {assistant} to handle it”). | The person sees what is broken and what to do about it before anything else; one button, not a sentence and a second action. |
+| OSC-01 | *Superseded by servers-connections-places.md SCP-18: there is no Overview.* **Overview's first line is the broken thing** when something serious is open (`overviewHeadline`): a card with its title as a heading in `--bad` (a link to its Inbox row), its consequence under it, and one **Look into it** (the Inbox's own handle action). Under it **“N other things need you ›”** opens the Inbox. While the assistant is already looking into it or fixing it, its words replace the button. With nothing serious open, the status sentence stays as before. Supersedes ui-refresh-status.md UIR-14 (the red sentence and its “Ask {assistant} to handle it”). | The person sees what is broken and what to do about it before anything else; one button, not a sentence and a second action. |
 | OSC-02 | **A server's tiles say words with their figures**, the same on its Overview card and its page (`serverTiles`, the server Summary's figures): Processor (Quiet, Busy, Very busy, Flat out) · Memory (Plenty free, Getting full, Nearly full, Full) · Storage (Plenty free, Filling up, Nearly full, Full) with “10 % in use · 24 h avg 7 %”, “42 GB free · 76 of 118 GB in use (64 %)”, “1.6 of 3.6 TB · 44 % in use” under them. **Temperature is always its figure** (“71 °C”, its limit or its sensor under it), never “Normal” or “Warm”. A server that **isn't working** shows its bare figures (“4 %”, “31 %”), never a reassuring word beside “Disk array failed”. The Summary's “Space” is “Storage”, as on the card. Supersedes connections-page.md AP-2568 in part (labels and numbers) and dashboards.md's temperature word. | One set of words everywhere; a word that contradicts the pill, or calls a failed array's space “plenty free”, misleads. |
 | OSC-03 | **A tile is amber at most.** Red is only for what isn't working: the pill (“Disk array failed”, via `LevelPill`) and the broken thing's heading. A full disk, a hot sensor or broken parity colour their tile amber. | John: red only for Not working. |
 | OSC-04 | **Superseded in part by overview-one-page.md OVP-52** (Overview draws 20 blocks on the phone too; the phone's server page keeps 10). **Today's block bars stay**: 20 segments on the web, 10 on the phone, under all four tiles on the card and, on the server's page, under the four figures instead of the sparkline (`Blocks`; the history is one tap away behind the figure and **See reading history**, which opens the first figure's charts). The bars are decorative copies of the numbers, hidden from screen readers. | John's wish; the page and its card look the same. |

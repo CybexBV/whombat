@@ -3,12 +3,15 @@
 New things and fixes you can notice, newest first. Every Whombat on Beta gets them within the hour; Production gets
 them once they have been tried on Beta.
 
-## 29 November 2026
+## 30 November 2026
 
 - Invite people to your Whombat: under Settings → People you make a link for a colleague or someone at home, and
   choose what they may do with your assistant: only chat, ask questions, or give it work. When someone who may only
   ask wants something changed, it waits for your yes. Together you talk in channels you make, each with its threads,
   and your own Chat stays yours, shown as Private.
+
+## 29 November 2026
+
 - Choose when your Whombat updates itself: under Settings → This Whombat → About → Updates, When to update is Any
   time, or hours you pick, like 03:00 to 06:00. An update then waits for those hours, and the Updates section says
   when it installs. Update now still installs it straight away. An update that started keeps going after the hours
@@ -16,6 +19,24 @@ them once they have been tried on Beta.
 - After your Whombat updates itself, your assistant writes you a short note in your Inbox: what changed that you can
   notice and why, like a newer assistant or the system’s security fixes. When no AI is set up, Whombat says it in its
   own words. See what’s new takes you to the whole list.
+- Whombat in Dutch is complete: the Vault, usage, Whombat Link, plans, connections, the feedback form, the server
+  pages and the set-up screens now follow your language too, and switching language while you set up changes the
+  screen at once.
+- With Whombat in Dutch, you now see when your assistant is thinking, like you do in English.
+- Right after Whombat makes a container or virtual machine, you can back it up or act on it straight away, instead
+  of seeing “There’s no guest” for a moment.
+- Opening the app while your Whombat makes a backup no longer times out.
+- Your assistant’s questions come with answer buttons that wait until you answer, also when it asks in its final words.
+  It answers in the language you write in, and your Inbox shows the questions waiting for you, with their buttons.
+- Settings → Way of talking shows four ways to talk, each with Dusty dressed for it and an example answer.
+- Dusty now stands in the installer, on your Whombat’s set-up screens and beside its start menu. His cards go with
+  things in your Inbox and chats, and an empty Inbox shows his day off.
+- Keep Whombat Link is one press away in your free month and in the grace days after it, and checkout shows the year
+  first: €25 a year, two months free. When your Whombat goes offline, your phones get a notification too, not only an
+  email.
+- When support visits your Whombat with remote help, you get a heads-up in your Inbox instead of a line in your Chat.
+- When a T3 Code job asks you something, your answer goes to the job as its answer instead of as a new message.
+- On a phone with two pages side by side, “Whombat updated” shows once.
 
 ## 28 November 2026
 
@@ -79,6 +100,13 @@ them once they have been tried on Beta.
 - Restore tests check the room and memory a backup really needs before they restore it, and a restore that is only
   slow no longer counts as a backup that failed. Your own Whombat counts as copied only once a backup worked at the
   place you chose for it.
+- Meet the painted Dusty: one painted assistant replaces the five faces. He stands in empty places and in a new chat, in
+  a pose for the time of day, and server and connection pages get his cards.
+- Settings is one list of pages, with each setting in one place.
+- There is no Overview any more, and the phone’s Places no longer list Search and Usage.
+- Chat’s list shows where each thread stands, waiting, working or done, and you can filter by it.
+- Messages no longer show link cards under them, and scrollbars follow the light or dark look.
+- On the phone, Stop on the thinking line is quieter, and report choices written without bullets get answer buttons too.
 
 ## 27 November 2026
 
@@ -106,6 +134,7 @@ them once they have been tried on Beta.
 - In a repository that runs no checks, a reviewed fix merges after four minutes instead of ten.
 - When GitHub fails for a moment while a pull request is opened, Whombat tries again by itself.
 - Three report fixes can be worked on at the same time instead of two.
+- Servers and Connections are places: a list beside the page, on the web and the phone.
 
 ## 22 November 2026
 

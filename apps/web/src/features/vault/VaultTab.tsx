@@ -5,13 +5,14 @@
  * failing entry is drawn loud; a secret's value is never shown, only replaced. Loading, empty and failed reads each have
  * a card of their own. Only the viewer's own entries are ever here: another person's entry is a plain 404.
  */
-import { VAULT_ROW_TEXT, vaultEntrySourceLine, vaultEntryTag, vaultRowLine } from '@whombat/client';
+import { vaultEntrySourceLine, vaultEntryTag, vaultRowLine } from '@whombat/client';
 import { useTheAgent, useVault, useVaultNetworks } from '@whombat/client/react';
 import { VAULT_LIMIT_MESSAGES } from '@whombat/core/contracts';
 import { type VaultEntry, type VaultNetwork, vaultCopy, vaultEntryWhere } from '@whombat/core/vault';
 import { Lock } from 'lucide-react';
 import { useId, useState } from 'react';
 import { Tag } from '../../components/Tag';
+import { VAULT_ROW_TEXT } from '../../i18n/clientWords';
 import { currentLocale } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import { useBurrowViewer } from '../runs/useBurrowViewer';
@@ -111,7 +112,12 @@ function EntryRow({
   const words = useVaultWords(burrow);
   const { words: agent } = useTheAgent(burrow);
   const detailId = useId();
-  const line = vaultRowLine(entry, { now: Date.now(), timeZone: viewer.timeZone, agent: agent.name });
+  const line = vaultRowLine(entry, {
+    now: Date.now(),
+    timeZone: viewer.timeZone,
+    agent: agent.name,
+    locale: currentLocale(),
+  });
   const where = vaultEntryWhere(entry, currentLocale());
   const tag = vaultEntryTag(entry);
   const source = vaultEntrySourceLine(entry, Date.now(), viewer.timeZone);

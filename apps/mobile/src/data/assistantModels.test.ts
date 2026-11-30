@@ -7,8 +7,8 @@ import type { HostGuest, WatchItem } from '@whombat/core';
 import { at } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 import { heatPumpCard } from '../fixtures/assistant';
-import { askAboutLine, CHATS_COPY } from './chats';
-import { DEVICE_CARD_COPY, decideBody, deviceSkillView, initialTiers } from './deviceSkill';
+import { askAboutLine, chatsCopy } from './chats';
+import { decideBody, deviceCardCopy, deviceSkillView, initialTiers } from './deviceSkill';
 import { canPower, guestRows } from './servers';
 
 const _ZONE = 'Europe/Amsterdam';
@@ -34,7 +34,7 @@ describe('Ask about (AP-1358)', () => {
     expect(askAboutLine({ kind: 'device', id: 'd', name: 'Heat pump' }, agentWords(null))).toContain(
       'Your agent sees',
     );
-    expect(CHATS_COPY.newChatPlaceholder(neo)).toContain('Ask Neo');
+    expect(chatsCopy().newChatPlaceholder(neo)).toContain('Ask Neo');
   });
 });
 
@@ -194,7 +194,7 @@ describe('the device skill card (AP-1368…AP-1371)', () => {
       switchOn: true,
     });
     const neo = agentWords('Neo');
-    expect(DEVICE_CARD_COPY.tiersLabel('Room temperature', neo)).toBe(
+    expect(deviceCardCopy().tiersLabel('Room temperature', neo)).toBe(
       'What Neo may do with Room temperature',
     );
   });

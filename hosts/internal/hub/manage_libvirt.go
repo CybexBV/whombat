@@ -198,12 +198,9 @@ func (h *Hub) libvirtManage(w http.ResponseWriter, r *http.Request, p *principal
 	deny := func(e *apiError) error { return h.deny(r, p, event, serverID, gid, "", e, details) }
 	if rt.admin {
 		// Creating, cloning, renaming, deleting and restoring VMs, deleting
-		// backups and volumes, downloads: admins with a recent sign-in.
+		// backups and volumes, downloads: admins only.
 		if p.rank() < store.RoleRank(admin) {
 			return deny(apiErr(http.StatusForbidden, "insufficient_role", model.ReasonAdmin+"."))
-		}
-		if err := h.requireReauth(p); err != nil {
-			return err
 		}
 	}
 	if h.throttled(p) {

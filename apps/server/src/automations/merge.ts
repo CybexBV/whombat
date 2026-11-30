@@ -228,21 +228,6 @@ export interface MergeHistory {
   quiet: boolean;
 }
 
-/**
- * The checks a repository runs on its merges into `base` (TA-58): the names that passed on at least two of its last
- * five merged pull requests there (on its only one, when it merged one) and passed on the newest of them it reported
- * on, as the mirror has them. One merge the mirror saw only part of, or a check a change didn't run, doesn't change
- * it. Empty when it merged none, or none with checks.
- */
-export async function expectedChecks(
-  db: Db,
-  repoId: string,
-  base: string,
-  exceptPrId: string,
-): Promise<string[]> {
-  return (await mergeHistory(db, repoId, base, exceptPrId)).expected;
-}
-
 /** `expectedChecks` and whether the same merges show the repository runs no checks at all (`MergeHistory`). */
 export async function mergeHistory(
   db: Db,

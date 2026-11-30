@@ -1,12 +1,12 @@
-// Package hub is the Rackoon hub: agent listener (mTLS WebSocket + yamux),
-// ingest, metrics, alerts, the REST API and SSE, auth, the console gateway,
-// and the static UI.
+// Package hub is Whombat's hosts service (formerly the Rackoon hub): the
+// agent listener (mTLS WebSocket + yamux), ingest, metrics, alerts, and the
+// REST API, SSE and console gateway the Whombat server uses with its
+// service token (docs/WHOMBAT.md).
 package hub
 
 import (
 	"errors"
 	"fmt"
-	"io/fs"
 	"net"
 	"net/url"
 	"os"
@@ -23,44 +23,26 @@ var Version = "0.1.0-dev"
 // Config is the hub configuration (flags / environment of `whombat-hosts serve`).
 type Config struct {
 	DataDir string // --data
-	// Listen is the UI and API listen address (--listen): host:port, or
+	// Listen is the API's listen address (--listen): host:port, or
 	// "unix:/path" for a Unix socket (mode SocketMode).
 	Listen      string
 	AgentListen string // --agent-listen (agents, always TLS)
 	// SocketMode is the file mode of the Unix socket (--socket-mode,
 	// default 0660).
 	SocketMode os.FileMode
-	// Headless serves only the data routes for the Whombat server
-	// (docs/WHOMBAT.md): no web UI, no own users, sign-in, passkeys, single
-	// sign-on, kiosk links or API tokens, and no assistant. Requests
-	// authenticate with the service token.
-	Headless bool
 	// ServiceTokenFile holds the Whombat server's service token
-	// (--service-token-file); the hub creates it (0640) when missing and
-	// keeps only its hash. Empty: no service token.
+	// (--service-token-file), the only credential the API takes; the hub
+	// creates it (0640) when missing and keeps only its hash.
 	ServiceTokenFile string
-	// PublicURL is the UI origin as browsers see it ("http://10.100.0.6:8080",
-	// "https://hub.example.ts.net"). Used for the Origin check, cookies,
-	// WebAuthn and the install command. Empty: derived from each request.
-	PublicURL string
 	// AgentURL is the agents' hub URL ("wss://10.100.0.6:8443"), baked into
 	// install.sh. Empty: derived from the request host and AgentListen port.
 	// "auto" (AgentURLAuto): wss://<LAN address of the default route's
 	// interface>:<agent port>, looked up when it is used.
 	AgentURL     string
 	AgentURLAuto bool
-	TLSCert      string // UI HTTPS (optional)
+	TLSCert      string // HTTPS for the API on a TCP --listen (optional)
 	TLSKey       string
-	WebDir       string // serve the UI from this directory instead of the embedded build
-	// WebFS is the embedded UI (nil when built without -tags embedweb).
-	WebFS     fs.FS
-	AgentDist string // directory with whombat-agent-{linux,darwin}-{amd64,arm64} and whombat-helper-macos.{zip,json}
-	// AssistSocket is the assistant runner's Unix socket
-	// (rackoon-assist.socket); empty: the hub runs it as a child process
-	// with its state in DataDir/assist (docs/ASSIST.md).
-	AssistSocket string
-	// AllowedOrigins are extra browser origins accepted besides PublicURL.
-	AllowedOrigins []string
+	AgentDist    string // directory with whombat-agent-{linux,darwin}-{amd64,arm64} and whombat-helper-macos.{zip,json}
 	// TrustedProxies are the peers whose X-Forwarded-For / -Proto headers
 	// are believed (CIDRs; default loopback only, e.g. `tailscale serve`).
 	TrustedProxies []*net.IPNet
@@ -71,15 +53,9 @@ type Config struct {
 	// connections from loopback peers, so agents behind a local TCP proxy
 	// (an Incus proxy device) are seen with their real address. Default on.
 	AgentProxyProtocol *bool
-	// OIDC is single sign-on with an OpenID Connect provider (off when
-	// OIDC.Issuer is empty).
-	OIDC OIDCConfig
 
 	// Tunables (defaults in Defaults).
 	HeartbeatTimeout    time.Duration
-	SessionLifetime     time.Duration // sliding: inactivity ends the session
-	SessionMaxLifetime  time.Duration // absolute: sign in again after this
-	ReauthWindow        time.Duration // sensitive actions need a sign-in this recent
 	ConsoleTokenTTL     time.Duration
 	ConsoleIdleTimeout  time.Duration
 	ConsoleMaxAge       time.Duration
@@ -145,9 +121,6 @@ func (c *Config) Defaults() {
 		c.SocketMode = 0o660
 	}
 	set(&c.HeartbeatTimeout, 60*time.Second)
-	set(&c.SessionLifetime, 30*24*time.Hour)
-	set(&c.SessionMaxLifetime, 90*24*time.Hour)
-	set(&c.ReauthWindow, 10*time.Minute)
 	if len(c.TrustedProxies) == 0 {
 		for _, cidr := range []string{"127.0.0.0/8", "::1/128"} {
 			_, n, _ := net.ParseCIDR(cidr)
@@ -187,12 +160,8 @@ func (c *Config) Validate() error {
 	if (c.TLSCert == "") != (c.TLSKey == "") {
 		return errors.New("--tls-cert and --tls-key must be given together")
 	}
-	if c.PublicURL != "" {
-		u, err := url.Parse(c.PublicURL)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return fmt.Errorf("--public-url must be an http(s) URL, got %q", c.PublicURL)
-		}
-		c.PublicURL = strings.TrimRight(u.Scheme+"://"+u.Host, "/")
+	if c.ServiceTokenFile == "" {
+		return errors.New("--service-token-file is required (the only way to authenticate)")
 	}
 	if c.AgentURL == "auto" {
 		c.AgentURL, c.AgentURLAuto = "", true
@@ -208,14 +177,6 @@ func (c *Config) Validate() error {
 	if c.SocketMode&^0o777 != 0 {
 		return fmt.Errorf("--socket-mode must be a permission mode such as 0660, got %o", c.SocketMode)
 	}
-	if c.Headless {
-		if c.ServiceTokenFile == "" {
-			return errors.New("--headless needs --service-token-file (the only way to authenticate)")
-		}
-		if c.OIDC.Enabled() {
-			return errors.New("--headless has no sign-in: drop the --oidc-* settings")
-		}
-	}
 	if c.AgentURL != "" {
 		u, err := url.Parse(c.AgentURL)
 		if err != nil || u.Scheme != "wss" || u.Host == "" {
@@ -223,87 +184,7 @@ func (c *Config) Validate() error {
 		}
 		c.AgentURL = strings.TrimRight(u.Scheme+"://"+u.Host, "/")
 	}
-	for i, o := range c.AllowedOrigins {
-		u, err := url.Parse(o)
-		if err != nil || u.Host == "" {
-			return fmt.Errorf("bad allowed origin %q", o)
-		}
-		c.AllowedOrigins[i] = u.Scheme + "://" + u.Host
-	}
-	return c.OIDC.validate()
-}
-
-// OIDCConfig configures sign-in with an OpenID Connect provider
-// (authorization code flow with PKCE). The client secret is read from a
-// file (never a flag value: argv is visible to every local user).
-type OIDCConfig struct {
-	Issuer           string // --oidc-issuer, e.g. https://auth.example.com/application/o/rackoon/
-	ClientID         string // --oidc-client-id
-	ClientSecretFile string // --oidc-client-secret-file ("" = public client, PKCE only)
-	Name             string // --oidc-name: the button says "Sign in with <Name>"
-	Scopes           []string
-	UsernameClaim    string // --oidc-username-claim (default preferred_username)
-	// RoleClaim is the claim whose values map to roles (e.g. "groups"); ""
-	// leaves roles to Rackoon's admins.
-	RoleClaim string
-	// RoleMap maps claim values to roles; "*" matches every user. The
-	// highest matching role wins; no match refuses the sign-in.
-	RoleMap []OIDCRole
-	// AutoCreate creates unknown users at their first sign-in; otherwise an
-	// admin adds them first (Settings › Users, sign-in "single sign-on").
-	AutoCreate bool
-}
-
-// OIDCRole maps a claim value to a role.
-type OIDCRole struct{ Value, Role string }
-
-// Enabled reports whether single sign-on is configured.
-func (o *OIDCConfig) Enabled() bool { return o.Issuer != "" }
-
-func (o *OIDCConfig) validate() error {
-	if !o.Enabled() {
-		return nil
-	}
-	u, err := url.Parse(o.Issuer)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-		return fmt.Errorf("--oidc-issuer must be an http(s) URL, got %q", o.Issuer)
-	}
-	if o.ClientID == "" {
-		return errors.New("--oidc-issuer needs --oidc-client-id")
-	}
-	if o.Name == "" {
-		o.Name = "single sign-on"
-	}
-	if o.UsernameClaim == "" {
-		o.UsernameClaim = "preferred_username"
-	}
-	if o.RoleClaim != "" && len(o.RoleMap) == 0 {
-		return errors.New("--oidc-role-claim needs --oidc-role-map")
-	}
 	return nil
-}
-
-// ParseOIDCRoleMap parses "value=role,value=role" ("*" = everyone).
-func ParseOIDCRoleMap(s string) ([]OIDCRole, error) {
-	var out []OIDCRole
-	for _, part := range strings.Split(s, ",") {
-		part = strings.TrimSpace(part)
-		if part == "" {
-			continue
-		}
-		i := strings.LastIndex(part, "=")
-		if i <= 0 {
-			return nil, fmt.Errorf("bad role mapping %q (want value=role)", part)
-		}
-		v, role := strings.TrimSpace(part[:i]), strings.TrimSpace(part[i+1:])
-		switch role {
-		case "viewer", "operator", "admin":
-		default:
-			return nil, fmt.Errorf("bad role %q in %q (viewer, operator or admin)", role, part)
-		}
-		out = append(out, OIDCRole{Value: v, Role: role})
-	}
-	return out, nil
 }
 
 // unixSocket returns the socket path of a "unix:/path" listen address.
@@ -335,11 +216,6 @@ func dedupe(s []string) []string {
 		}
 	}
 	return out
-}
-
-// secureCookies reports whether cookies get the Secure attribute.
-func (c *Config) secureCookies() bool {
-	return strings.HasPrefix(c.PublicURL, "https://") || c.TLSCert != ""
 }
 
 // ParseCIDRs parses a comma-separated list of CIDRs or addresses.

@@ -16,13 +16,7 @@ import {
   roomOfConversation,
   startedChatPath,
 } from './rooms';
-import {
-  newestThreadAbout,
-  threadPagesWithMessage,
-  threadPagesWithout,
-  threadRows,
-  threadTitle,
-} from './threads';
+import { threadPagesWithMessage, threadPagesWithout, threadRows, threadTitle } from './threads';
 
 const TZ = 'Europe/Amsterdam';
 
@@ -167,15 +161,6 @@ describe('the Threads list (AP-2407)', () => {
     expect(replied?.when).toMatch(/^Last reply/);
     expect([fresh?.replies, fresh?.when, fresh?.working]).toEqual([null, '11:25', true]);
     expect(threadTitle('\n# Title\nrest')).toBe('Title');
-  });
-
-  it('finds the newest thread about a thing', () => {
-    const list = [
-      thread('msg_a'),
-      thread('msg_b', { subject: { kind: 'server', id: 'pve-02', name: 'pve-02' } }),
-    ];
-    expect(newestThreadAbout(list, { kind: 'server', id: 'pve-02' })?.rootId).toBe('msg_b');
-    expect(newestThreadAbout(list, { kind: 'device', id: 'x' })).toBeNull();
   });
 });
 

@@ -88,27 +88,6 @@ export function licenceUsage(
   });
 }
 
-/** The strip over the app (LC-14): grace and lapsed. */
-export function licenceBanner(
-  v: LicenceView | null | undefined,
-  timeZone?: string,
-  locale?: string | null,
-): { tone: 'warn' | 'bad'; text: string } | null {
-  if (!v) return null;
-  const tr = clientTranslator(locale);
-  if (v.state === 'lapsed') return { tone: 'bad', text: tr.t('managed.licence.lapsedBanner') };
-  if (v.state !== 'grace') return null;
-  const date = v.graceEndsAt ? licenceDay(v.graceEndsAt, timeZone, locale) : null;
-  if (!date) return null;
-  return {
-    tone: 'warn',
-    text:
-      v.reason === 'payment'
-        ? tr.t('managed.licence.paymentBanner', { date })
-        : tr.t('managed.licence.graceBanner', { date }),
-  };
-}
-
 /**
  * The words for an action the licence refused (LC-10, LC-14): `licence.lapsed` and `licence.limit` on any transport
  * (REST puts the code in `details.code`, the session lifts it into `error.code`). Null for any other error.
@@ -120,19 +99,4 @@ export function licenceRefusalText(error: unknown, locale?: string | null): stri
   if (e.code !== 'licence.limit') return null;
   const d = LicenceLimitDetails.safeParse({ ...e.details, code: 'licence.limit' });
   return d.success ? tr.tp('managed.licence.limit', d.data.allowed) : tr.t('managed.licence.limitReached');
-}
-
-/** Why “Check again” didn't give a new answer. */
-export function licenceRefreshErrorText(error: unknown, locale?: string | null): string {
-  const tr = clientTranslator(locale);
-  const code = appErrorOf(error).code;
-  if (code === 'licence.renew_failed') return tr.t('managed.licence.renewFailed');
-  if (code === 'rate_limited' || code === 'too_many') return tr.t('managed.licence.tooSoon');
-  return tr.t('managed.licence.failed');
-}
-
-/** `licence.status` isn't known to this runtime (older than contracts 0.10): show nothing. */
-export function isUnknownOp(error: unknown): boolean {
-  const code = appErrorOf(error).code;
-  return code === 'unknown_op' || code === 'not_found';
 }

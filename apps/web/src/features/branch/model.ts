@@ -77,7 +77,7 @@ export function reviewerRows(reviewers: readonly Reviewer[], lookup: PrincipalLo
     const p = lookup(r.principalId);
     return {
       principal: p,
-      name: p?.name ?? 'Someone',
+      name: p?.name ?? liveT('chat.message.someone'),
       state: REVIEW_STATE_LABELS[r.state],
       tone: toneToDot(REVIEW_STATE_TONES[r.state]),
     };
@@ -115,7 +115,11 @@ export function stagingView(
     summary: view.short,
     number: approval.number,
     showReview: view.phase === 'needs_person',
-    reviewLabel: approval.action.type === 'deploy' ? 'Review deploy' : 'Review request',
+    reviewLabel: liveT(
+      approval.action.type === 'deploy'
+        ? 'actionText.branch.reviewDeploy'
+        : 'actionText.branch.reviewRequest',
+    ),
   };
 }
 
@@ -123,11 +127,11 @@ export function stagingView(
 
 /** Merge into main: shared with the phone's pull request screen (`@whombat/client`, AP-712). */
 export {
-  MERGE_BLOCK_HINTS,
   MERGE_NOTE_WITH_KEYS,
-  type MergeButtonView,
   mergeButton,
 } from '@whombat/client';
+
+import { liveT } from '../../i18n/live';
 
 /* FILES ------------------------------------------------------------------------------------------- */
 

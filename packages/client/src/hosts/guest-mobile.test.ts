@@ -26,7 +26,6 @@ import {
   phoneGuestTabs,
   reviewLines,
   scheduleWords,
-  serverHintWayOut,
   snapshotNameError,
   snapshotRows,
   taskRows,
@@ -139,12 +138,6 @@ describe('the header and the Summary (AP-1486, AP-1492)', () => {
     expect(stale.map((h) => [h.title, h.detail, h.action?.to])).toEqual([
       ['No recent backup', 'The last one is 12 days old.', 'back_up'],
     ]);
-  });
-
-  it('opens a server’s hint where it is fixed', () => {
-    expect(serverHintWayOut('guest.no_backup_job')).toEqual({ label: 'Backups', to: 'backups' });
-    expect(serverHintWayOut('guest.pending_changes')?.to).toBe('guests');
-    expect(serverHintWayOut('storage.overcommit')).toBeNull();
   });
 
   it('lists what waits for a restart, now → after', () => {

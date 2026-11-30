@@ -40,13 +40,8 @@ import type { SessionOpContext } from './dispatcher';
 import { requirePerson } from './trust';
 
 export {
-  BACKUP_ANSWER_MAX_BYTES,
   BACKUP_CALL_TIMEOUT_MS,
   BACKUP_DOWN_TEXT,
-  BACKUP_LIST_DEADLINE_MS,
-  BACKUP_LIST_MAX_BYTES,
-  BACKUP_READ_DEADLINE_MS,
-  type BackupCallOptions,
   type BackupPort,
   BackupServiceDown,
   BackupSocketClient,

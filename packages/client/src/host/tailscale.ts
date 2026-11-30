@@ -64,11 +64,6 @@ export function tailscaleText(locale?: string | null) {
   } as const;
 }
 
-export type TailscaleText = ReturnType<typeof tailscaleText>;
-
-/** TAILSCALE's words in English. */
-export const TAILSCALE_TEXT: TailscaleText = tailscaleText('en');
-
 /**
  * A typed login server (AP-5404): `null` for Tailscale's own (empty), its normal form, or why not in words. Plain
  * `http://` is allowed (a server on the person's network); `plainHttp` says so beside the field.

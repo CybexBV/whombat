@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { connectionPermission, keysSummary, PERMISSION_WORDS, serverPermission } from './agentPermissions';
+import { connectionPermission, keysSummary, serverPermission } from './agentPermissions';
 
 describe('What the assistant may do, in three words', () => {
-  it('has one vocabulary', () => {
-    expect(Object.values(PERMISSION_WORDS)).toEqual(['Just watch', 'Ask me first', 'Go ahead']);
-  });
-
   it('reads a server from its switches and its choice', () => {
     const on = { console: true, power: true, manage: true, hostShell: true };
     expect(

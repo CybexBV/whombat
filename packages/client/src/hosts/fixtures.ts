@@ -2,8 +2,8 @@
  * The servers of the one-Whombat mock as a fixture world (AP-1340): thetitan, pve-01, pve-02 (running hot),
  * blackbox (its disk array failed) and the-falcon, with pve-02's guests, sensors and 24 hours of history as mock 2
  * draws them, Proxmox configurations with a change waiting for a restart, snapshots, backups, firewall rules and tasks,
- * and a server waiting to be added. Shapes are the contracts' (`Host*`), built from Rackoon's sample data and web
- * fixtures (`hosts/docs/handoff/sample-data`, `web/dev/fixtures`) and checked against the schemas in the tests.
+ * and a server waiting to be added. Shapes are the contracts' (`Host*`), checked against the
+ * schemas in the tests.
  *
  * `createHostsFixtures(now)` answers the REST routes under `/burrows/:burrow/hosts` (reads and the changes, which
  * change the world: power, configuration with digests, snapshots, enrollments, alerts). Deterministic: no clock and
@@ -51,24 +51,15 @@ export {
   DASHBOARD_FIXTURE_IDS,
   type DashboardFixture,
   type DashboardFixtureId,
-  type DashboardFixtures,
   dashboardFixtureAnswer,
   dashboardFixtures,
   withDashboardFixtures,
 } from './dashboard-fixtures';
 export {
-  type AgentUpdatesFixtureWorld,
   createAgentUpdatesFixtureWorld,
-  FIXTURE_AGENT_NEW,
-  FIXTURE_AGENT_OLD,
   withAgentUpdatesFixtures,
 } from './fixtures-au';
-export {
-  FIND_MY_FIXTURE_BACKGROUND,
-  FIND_MY_FIXTURE_READ_MS,
-  FIND_MY_PEOPLE,
-  type FindMyFixture,
-} from './fixtures-findmy';
+export { FIND_MY_FIXTURE_READ_MS } from './fixtures-findmy';
 export {
   FIND_MY_CONNECTION_FIELDS,
   FIND_MY_CONNECTION_ID,
@@ -77,23 +68,14 @@ export {
   findMyConnectionThing,
   findMyConnectionView,
 } from './fixtures-findmy-connection';
-export {
-  createFindMyTimelineFixture,
-  FIND_MY_TIMELINE_FIXTURE_PACE,
-  FIND_MY_TIMELINE_FIXTURE_PEOPLE,
-  type FindMyTimelineFixture,
-} from './fixtures-findmy-timeline';
+export { createFindMyTimelineFixture } from './fixtures-findmy-timeline';
 export {
   createMacFixture,
-  MAC_LOOK_PNG_B64,
   MAC_SERVER,
-  type MacFixture,
-  type MacScenario,
   macFixtureListed,
-  macScenario,
 } from './fixtures-mac';
-export { type HostsQuietFixtures, withQuietFixtures } from './fixtures-qn';
-export { createUpdatesFixtureWorld, type UpdatesFixtureWorld, withUpdatesFixtures } from './fixtures-swu';
+export { withQuietFixtures } from './fixtures-qn';
+export { createUpdatesFixtureWorld, withUpdatesFixtures } from './fixtures-swu';
 export { fixtureConsoleTarget } from './fixtures-wd';
 
 const H = 3600_000;

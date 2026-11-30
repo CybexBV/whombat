@@ -66,9 +66,7 @@ func TestManageBackupJobs(t *testing.T) {
 		fin.Details["job"] != "backup-feedc0de-0042" || fin.Details["changes"] != "schedule:  → 04:00" || fin.Guest != "" {
 		t.Errorf("audit = %s / %s", fmtRecs([]store.AuditRecord{rq}), fmtRecs([]store.AuditRecord{fin}))
 	}
-	e.addUser("olive", store.RoleOperator, "operator password 1")
-	op := e.client()
-	op.login("olive", "operator password 1")
+	op := e.as("olive", store.RoleOperator)
 	if p := op.problem(http.MethodPost, jobs, job, 403); p.Code != "insufficient_role" {
 		t.Errorf("operator create: %+v", p)
 	}

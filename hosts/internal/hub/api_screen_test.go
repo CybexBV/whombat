@@ -54,7 +54,7 @@ func macReport(fa *fakeAgent, host string, sharing bool, account string) *proto.
 }
 
 func TestScreenRoute(t *testing.T) {
-	e := headlessEnv(t, nil)
+	e := newEnv(t, nil)
 	svc := e.service("ag_1|Whombat")
 	fa := e.enroll(svc, "basalt", "Lab")
 	fa.policy = proto.Policy{Console: true, Diagnose: true}
@@ -305,7 +305,7 @@ func TestScreenRoute(t *testing.T) {
 }
 
 func TestMacHostConsole(t *testing.T) {
-	e := headlessEnv(t, nil)
+	e := newEnv(t, nil)
 	svc := e.service("ag_1|Whombat")
 	fa := e.enroll(svc, "basalt", "Lab")
 	fa.policy = proto.Policy{Console: true, HostShell: true}

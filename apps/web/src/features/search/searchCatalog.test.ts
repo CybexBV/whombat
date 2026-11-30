@@ -1,8 +1,6 @@
-/** What Search finds without asking the Whombat: things, settings and places (final-shell-web.md). */
-import { APP_PLACES } from '@whombat/client';
 import type { ThingSummary } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { matchCatalog, placeHref, searchCatalog, searchSuggestions } from './searchCatalog';
+import { matchCatalog, searchCatalog, searchSuggestions } from './searchCatalog';
 
 const things: ThingSummary[] = [
   {
@@ -76,17 +74,6 @@ describe('the Search catalogue', () => {
       href: '/settings?tab=news',
     });
     expect(keys('weather', true)).not.toContain('setting:news');
-  });
-
-  it('lists the places but Search itself and Usage, in the sidebar’s order, each at its one address', () => {
-    const places = catalog().filter((e) => e.group === 'places');
-    const order = APP_PLACES.filter((p) => p !== 'search' && p !== 'usage').flatMap((p) =>
-      p === 'inbox' ? [p, 'servers', 'connections'] : [p],
-    );
-    expect(places.map((e) => e.key)).toEqual(order.map((p) => `place:${p}`));
-    expect(places.find((e) => e.key === 'place:connections')?.href).toBe('/connected');
-    expect(placeHref('inbox')).toBe('/inbox');
-    expect(keys('files')).toContain('place:files');
   });
 
   it('suggests a real thing, a setting and a place under an empty query', () => {

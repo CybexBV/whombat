@@ -888,16 +888,14 @@ export function ChatView({
         { work: t?.work ?? null },
         threadHandoffs(handoffsHere, rootId, t?.lastAt ?? null, nowMs),
         nowMs,
+        rawLocale,
       );
       // The clock and the words a screen reader hears follow the app's clock in the row: the rest decides a redraw.
-      const kept = replaceEqualDeep(
-        jobShown.current.get(rootId) ?? null,
-        line ? { ...line, spoken: '' } : null,
-      );
+      const kept = replaceEqualDeep(jobShown.current.get(rootId) ?? null, line && { ...line, spoken: '' });
       jobShown.current.set(rootId, kept);
       return kept;
     };
-  }, [roomThreads, handoffsHere]);
+  }, [roomThreads, handoffsHere, rawLocale]);
   // A room's thread first message offers Settle thread or Open again; nothing while the agent works on it (the server
   // says so, or something happens in it now), it waits for the person or work handed over from it goes on.
   const roomMenuOptions = useMemo(

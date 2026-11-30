@@ -21,12 +21,9 @@ import {
   linkAccountErrorText,
   linkBoxClaimUrl,
   linkBoxesInOrder,
-  linkBoxLine,
   linkBoxOpenUrl,
-  linkBoxTone,
   linkCheckoutBusyText,
   linkCheckoutInput,
-  linkCheckoutInterval,
   linkCodeOf,
   linkCountryGuess,
   linkCountryOptions,
@@ -48,6 +45,7 @@ import {
   pollLinkAddress,
   pollLinkCheckout,
   WHOMBAT_LINK_TEXT as T,
+  whombatLinkText,
 } from './link';
 
 const TZ = 'Europe/Amsterdam';
@@ -160,12 +158,23 @@ describe('the plan in plain words', () => {
   });
 });
 
+describe('in Dutch', () => {
+  it('says the plan, its price and a refusal in Dutch, with the Dutch price and date', () => {
+    expect(linkPlanLine(plan({ state: 'trialing', trialEndsAt: DEC18 }), TZ, 'nl-NL')).toBe(
+      'Gratis maand · tot 18 december 2026',
+    );
+    expect(linkPriceLine(plan({ state: 'active', interval: 'month' }), TZ, 'nl-NL')).toContain(
+      '€2,50 per maand',
+    );
+    expect(whombatLinkText('nl-NL').trialFull).toContain('2 Whombats');
+    expect(whombatLinkText('nl-NL').errors.failed).not.toBe(T.errors.failed);
+  });
+});
+
 describe('the price, the year and free time (one-environment.md)', () => {
   it('a control on 4.6 says the discount, and only then takes the year', () => {
     expect(linkYearly(plan())).toBe(false);
     expect(linkYearly(plan({ discount: null }))).toBe(true);
-    expect(linkCheckoutInterval(plan(), 'year')).toBeUndefined();
-    expect(linkCheckoutInterval(plan({ discount: null }), 'year')).toBe('year');
   });
   it('the price line: what the subscription pays, else both ways where control takes both', () => {
     expect(linkPriceLine(plan())).toBe(T.priceMonth);
@@ -216,7 +225,6 @@ describe('the price, the year and free time (one-environment.md)', () => {
     expect(linkPlanLine({ ...trialing, discount: grant }, TZ)).toBe(T.freeUntil('17 May 2027'));
     expect(linkPlanLine(trialing, TZ)).toBe(T.planTrial('18 December 2026'));
     expect(linkPlanLine(plan({ state: 'active', discount: { ...grant, endsAt: null } }))).toBe(T.freeForGood);
-    expect(linkBoxLine(box(), { ...trialing, discount: grant }, TZ)).toBe(T.freeUntil('17 May 2027'));
 
     // With a card on file: what follows, from when. Without one: what Link costs (it ends unless a card is added).
     const yearly = { ...trialing, discount: grant, interval: 'year' as const, cardOnFile: true };
@@ -238,13 +246,11 @@ describe('the price, the year and free time (one-environment.md)', () => {
     });
     expect(linkFreeTime(live)).toEqual({ until: grantEnd, grant: true });
     expect(linkPlanLine(live, TZ)).toBe(T.freeUntil('18 June 2027'));
-    expect(linkBoxLine(box(), live, TZ)).toBe(T.freeUntil('18 June 2027'));
     expect(linkPlanLine(live, TZ)).not.toMatch(/Free month/);
     // What control answers from CL-218: the free month's own end in `trialEndsAt`, the grant's in the discount (and the
     // stretched Stripe trial in `currentPeriodEnd`); also once the free month itself is over.
     const split = { ...live, trialEndsAt: DEC18 };
     expect(linkPlanLine(split, TZ)).toBe(T.freeUntil('18 June 2027'));
-    expect(linkBoxLine(box(), split, TZ)).toBe(T.freeUntil('18 June 2027'));
     expect(linkPriceLine({ ...split, cardOnFile: true, interval: 'year' }, TZ)).toBe(
       T.thenFrom(LINK_PRICE_YEAR_TEXT, '18 June 2027'),
     );
@@ -255,7 +261,6 @@ describe('the price, the year and free time (one-environment.md)', () => {
     // The plain free month carries no discount, and still reads as the free month.
     const month = { ...live, trialEndsAt: DEC18, currentPeriodEnd: DEC18, discount: null };
     expect(linkPlanLine(month, TZ)).toBe(T.planTrial('18 December 2026'));
-    expect(linkBoxLine(box(), month, TZ)).toBe(T.boxTrial('18 December 2026'));
   });
   it('control’s billing refusals in plain words', () => {
     for (const code of [
@@ -383,27 +388,6 @@ describe('opening a Whombat from here', () => {
     expect(linkBoxesInOrder(boxes, 'c').map((b) => b.device)).toEqual(['c', 'a', 'b']);
     expect(linkBoxesInOrder(boxes, null).map((b) => b.device)).toEqual(['a', 'b', 'c']);
     expect(linkBoxesInOrder(boxes, 'gone').map((b) => b.device)).toEqual(['a', 'b', 'c']);
-  });
-});
-
-describe('each Whombat’s Link', () => {
-  it('on, free month, ending, ended, waiting for its address, off', () => {
-    expect(linkBoxLine(box(), plan({ state: 'active' }), TZ)).toBe('On');
-    expect(linkBoxLine(box(), plan({ state: 'comp' }), TZ)).toBe(T.boxIncluded);
-    expect(linkBoxLine(box(), plan({ state: 'trialing', trialEndsAt: DEC18 }), TZ)).toMatch(
-      /^Free month · until 18 December/,
-    );
-    expect(
-      linkBoxLine(box(), plan({ state: 'active', cancelAtPeriodEnd: true, currentPeriodEnd: DEC18 }), TZ),
-    ).toMatch(/^Ends 18 December/);
-    expect(
-      linkBoxLine(box({ state: 'grace', graceEndsAt: DEC18 }), plan({ state: 'cancelled' }), TZ),
-    ).toMatch(/^Ends 18 December/);
-    expect(linkBoxLine(box({ state: 'ended' }), plan({ state: 'cancelled' }), TZ)).toBe('Ended');
-    expect(linkBoxLine(box({ state: 'starting' }), plan({ state: 'active' }), TZ)).toBe(T.boxStarting);
-    expect(linkBoxLine(box({ state: 'off' }), plan(), TZ)).toBe('Off');
-    expect(linkBoxTone(box({ state: 'grace' }))).toBe('warn');
-    expect(linkBoxTone(box({ state: 'ended' }))).toBe('bad');
   });
 });
 

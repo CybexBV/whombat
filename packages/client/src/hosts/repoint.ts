@@ -37,8 +37,6 @@ export function repointText(locale?: string | null) {
   return { ...clientTree(locale, HOSTS_REPOINT_WORDS) };
 }
 
-export const REPOINT_TEXT = repointText('en');
-
 export type RepointTone = 'ok' | 'warn' | 'bad' | 'mut';
 
 /** One server in the dialog: its name and address, then how pointing it went. */

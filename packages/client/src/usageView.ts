@@ -55,8 +55,6 @@ export function usageText(locale?: string | null) {
   };
 }
 
-export const USAGE_TEXT = usageText();
-
 /** “$0.37”, “$1,204.00”, “under $0.01”; null when nothing reported a cost. */
 export function usageCost(usd: number | null, locale?: string | null): string | null {
   if (usd === null || !Number.isFinite(usd)) return null;

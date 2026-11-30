@@ -1215,4 +1215,3 @@ export type BackupDestinationInput = z.input<typeof BackupConfigureDestinationIn
 export type BackupPlacesList = z.output<typeof BackupPlacesOutput>;
 export type BackupPlaceByHand = z.output<typeof BackupPlaceByHandOutput>;
 export type BackupDestinationResult = z.output<typeof BackupConfigureDestinationOutput>;
-export type BackupStatus = ApplianceStatus['backup'];

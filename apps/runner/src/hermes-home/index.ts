@@ -19,11 +19,10 @@ import { memoryHandlers } from './memory';
 import { sessionDeleter, sessionHandlers } from './sessions';
 import { skillsHandlers } from './skills';
 
-export { HermesHomeContext, HermesHomeError, type HermesHomeOptions } from './context';
-export { syncSkills, withSkills } from './skills';
-export { type FakeBuiltin, type FakeHermesSkills, type FakeHubSkill, fakeHermesSkills } from './skills-fake';
-export type { HermesSkillsStep, HermesSkillsSteps } from './skills-plugin';
-export { HermesHomeWorker, type HermesHomeWorkerOptions } from './worker';
+export { HermesHomeContext, type HermesHomeOptions } from './context';
+export { syncSkills } from './skills';
+export { type FakeHermesSkills, fakeHermesSkills } from './skills-fake';
+export { HermesHomeWorker } from './worker';
 
 /** Every step, by method: what the protocol lists and nothing else. */
 const HANDLERS: { [M in HermesHomeMethod]: HermesHomeHandler<M> } = {

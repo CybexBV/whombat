@@ -5,7 +5,6 @@
 export {
   type DeviceAction,
   type DeviceChoice,
-  type DeviceDriver,
   type DeviceProfile,
   type DeviceReading,
   MODBUS_DEFAULT_PORT,

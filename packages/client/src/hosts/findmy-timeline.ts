@@ -110,8 +110,6 @@ export function findMyTimelineWords(locale?: string | null) {
   };
 }
 
-export const FIND_MY_TIMELINE_WORDS = findMyTimelineWords('en');
-
 /** A weekday's name as a title (“Saturday”, “Zaterdag”). */
 function weekdayTitle(weekday: number, locale?: string | null): string {
   const name = weekdayName(weekday, locale);

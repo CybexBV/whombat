@@ -254,6 +254,20 @@ describe('useBackupMaker', () => {
     expect(s.defaults.categories).toEqual(['agents', 'memories', 'automations', 'vault']);
     expect(result.current.defaults).toMatchObject({ differ: false, saved: true });
   });
+
+  it('marks a short password as data and says it in the page’s language', async () => {
+    const { s, wrapper } = server();
+    const { result } = renderHook(() => useBackupMaker('lumio', { now: NOW, locale: 'nl' }), { wrapper });
+    await waitFor(() => expect(result.current.rows[0]?.size).toBeTruthy());
+    expect(result.current.passwordShort).toBe(true);
+    expect(result.current.problem).not.toBe('Use at least 10 characters.');
+    await act(() => result.current.make());
+    expect(s.created).toEqual([]);
+    expect(result.current.passwordError).toBe(true);
+    expect(result.current.error).toBe(result.current.problem);
+    act(() => result.current.setPassword('correct horse battery'));
+    expect(result.current).toMatchObject({ passwordShort: false, passwordError: false, error: null });
+  });
 });
 
 function backupSource(size: number): ChunkSource {

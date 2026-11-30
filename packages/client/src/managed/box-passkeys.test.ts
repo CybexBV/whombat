@@ -19,8 +19,8 @@ import {
   createBoxPasskey,
   joinWithBoxPasskey,
 } from './box-passkeys';
-import { boxPasskeyOutcome, boxPasskeySetupProblem, OWN_ADDRESS_TEXT } from './own-address';
-import { PASSKEY_COPY, PasskeyCancelled, PasskeyError, type PasskeyPlatform } from './passkeys';
+import { boxPasskeyOutcome, boxPasskeySetupProblem, ownAddressWords } from './own-address';
+import { PasskeyCancelled, PasskeyError, type PasskeyPlatform, passkeyCopy } from './passkeys';
 
 const BOX = fakePeerId('box');
 const ME = fakePeerId('new-browser');
@@ -280,7 +280,7 @@ describe('making the box’s passkey (two touches, design §7.5)', () => {
       name: 'Chrome',
     });
     expect(made).toEqual({ id: CRED, backups: 'no_backups' });
-    expect(boxPasskeyOutcome(made)).toBe(OWN_ADDRESS_TEXT.passkey.noBackups);
+    expect(boxPasskeyOutcome(made)).toBe(ownAddressWords('en').passkey.noBackups);
   });
 
   it('keeps the passkey made when the backup key’s touch is dismissed', async () => {
@@ -320,8 +320,8 @@ describe('when making it fails', () => {
     expect((await reported(b)) as { detail: string }).toMatchObject({
       detail: expect.stringContaining('authenticator had a problem'),
     });
-    expect(boxPasskeySetupProblem(error)).toBe(OWN_ADDRESS_TEXT.passkey.failed);
-    expect(OWN_ADDRESS_TEXT.passkey.failed).toContain('Later');
+    expect(boxPasskeySetupProblem(error)).toBe(ownAddressWords('en').passkey.failed);
+    expect(ownAddressWords('en').passkey.failed).toContain('Later');
   });
 
   it('names the box’s refusal, and sends the person to the new address after a move', async () => {
@@ -341,7 +341,7 @@ describe('when making it fails', () => {
       name: 'Chrome',
     }).catch((e: unknown) => e);
     expect(await reported(b)).toMatchObject({ stage: 'begin', code: 'failed', name: 'address_moved' });
-    expect(boxPasskeySetupProblem(error)).toBe(OWN_ADDRESS_TEXT.passkey.moved);
+    expect(boxPasskeySetupProblem(error)).toBe(ownAddressWords('en').passkey.moved);
   });
 
   it('says to check the connection when the Whombat stops answering on the way', async () => {
@@ -356,7 +356,7 @@ describe('when making it fails', () => {
       appliance: BOX,
       name: 'Chrome',
     }).catch((e: unknown) => e);
-    expect(boxPasskeySetupProblem(error)).toBe(PASSKEY_COPY.errors.unreachable);
+    expect(boxPasskeySetupProblem(error)).toBe(passkeyCopy('en').errors.unreachable);
   });
 
   it('tells the box of a dismissed prompt too, and says nothing to the person', async () => {

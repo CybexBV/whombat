@@ -20,7 +20,6 @@ export const SETTINGS_EN = {
   'settings2.list.signedIn': '{names} signed in',
   'settings2.list.allFine': 'All fine',
   'settings2.version.label': 'VERSION',
-  'settings2.version.labelWithUpdates': 'VERSION & UPDATES',
   'settings2.version.app': 'This app',
   'settings2.version.unknown': 'Not known',
   'settings2.version.hermesWhat': 'What your assistant runs on',
@@ -41,8 +40,6 @@ export const SETTINGS_EN = {
   'settings2.screens.lettersIo':
     'There’s never an I or an O in a screen’s letters. Check them on the screen.',
   'settings2.screens.demoLetters': 'In the demo world the tablet shows {letters}.',
-  'settings2.screens.open': 'Open {name}',
-  'settings2.screens.editLayoutLine': 'Pages, widgets and their sizes',
   'settings2.screens.tapHint': 'Touch a widget to move it, size it or change what it shows.',
   'settings2.screens.emptyPage': 'Nothing on this page yet. Add a widget to start.',
   'settings2.screens.didntFit': {
@@ -66,7 +63,6 @@ export const SETTINGS_EN = {
   'settings2.screens.newPage': 'A new page. Add widgets to it.',
   'settings2.screens.pairFirst':
     'Pair this Whombat’s screen first, on its page. Then you can choose what shows here.',
-  'settings2.screens.pageMore': 'More for {name}',
   'settings2.settle.chat': 'CHAT',
   'settings2.settle.merged': 'Settle when its code is merged',
   'settings2.settle.mergedHint': 'When the pull request a thread asked for is merged on GitHub',
@@ -164,7 +160,6 @@ export const SETTINGS_NL: Record<keyof typeof SETTINGS_EN, MessageValue> = {
   'settings2.list.signedIn': '{names} ingelogd',
   'settings2.list.allFine': 'Alles in orde',
   'settings2.version.label': 'VERSIE',
-  'settings2.version.labelWithUpdates': 'VERSIE & UPDATES',
   'settings2.version.app': 'Deze app',
   'settings2.version.unknown': 'Niet bekend',
   'settings2.version.hermesWhat': 'Waar je assistent op draait',
@@ -186,8 +181,6 @@ export const SETTINGS_NL: Record<keyof typeof SETTINGS_EN, MessageValue> = {
   'settings2.screens.lettersIo':
     'Er zit nooit een I of een O in de letters van een scherm. Controleer ze op het scherm.',
   'settings2.screens.demoLetters': 'In de demowereld toont de tablet {letters}.',
-  'settings2.screens.open': '{name} openen',
-  'settings2.screens.editLayoutLine': 'Pagina’s, widgets en hun formaat',
   'settings2.screens.tapHint':
     'Tik op een widget om hem te verplaatsen, van formaat te veranderen of te kiezen wat hij toont.',
   'settings2.screens.emptyPage': 'Nog niets op deze pagina. Voeg een widget toe om te beginnen.',
@@ -212,7 +205,6 @@ export const SETTINGS_NL: Record<keyof typeof SETTINGS_EN, MessageValue> = {
   'settings2.screens.newPage': 'Een nieuwe pagina. Voeg er widgets aan toe.',
   'settings2.screens.pairFirst':
     'Koppel eerst het scherm van deze Whombat, op zijn pagina. Dan kun je kiezen wat hier verschijnt.',
-  'settings2.screens.pageMore': 'Meer voor {name}',
   'settings2.settle.chat': 'CHAT',
   'settings2.settle.merged': 'Afhandelen zodra de code is samengevoegd',
   'settings2.settle.mergedHint': 'Als de pull request waar een thread om vroeg op GitHub is samengevoegd',

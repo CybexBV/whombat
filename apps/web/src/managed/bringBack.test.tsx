@@ -8,7 +8,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createFakeSession, type FakeHandler } from '@whombat/client/fake';
-import { BACKUP_OPTIONS_TEXT } from '@whombat/client/managed';
+import { backupOptionsText } from '@whombat/client/managed';
 import type { KitEnvelope } from '@whombat/control-contracts';
 import type { BackupCheckpoint } from '@whombat/protocol/session';
 import { describe, expect, it, vi } from 'vitest';
@@ -17,7 +17,7 @@ import { ThemeProvider } from '../app/theme';
 import { awayState, BringBackFlow, type BringBackProps } from './BringBack';
 import { chooseRows, kitWhombatName, stepOfRestore, stepOfRestoreLater } from './bringBackModel';
 
-const B = BACKUP_OPTIONS_TEXT.bringBack;
+const B = backupOptionsText('en').bringBack;
 
 const KIT = [
   'WHOMBAT BACKUP DETAILS',
@@ -186,7 +186,7 @@ describe('Bring back a Whombat you had, later', () => {
   it('says first what is replaced, then joins with replace', async () => {
     const user = userEvent.setup();
     const { onList } = setup([], { protectedAtStart: true }, { later: 'replace', thisName: 'Attic' });
-    const L = BACKUP_OPTIONS_TEXT.later;
+    const L = backupOptionsText('en').later;
     await screen.findByRole('heading', { name: L.confirmTitle });
     expect(screen.getByText(L.confirmLead('Attic'))).toBeTruthy();
     await user.click(screen.getByRole('button', { name: L.confirm }));

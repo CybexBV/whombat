@@ -103,9 +103,17 @@ export type ScreenSignInStep =
   | { kind: 'start'; error: string | null }
   /**
    * The box shows letters for `signinId` until `expiresAt`: type them, or “Show a new code”. `device`: the box's device
-   * id as it answered, used only where `ScreenSignInDeps.device` is null.
+   * id as it answered, used only where `ScreenSignInDeps.device` is null. `wrongLetters` while `error` says the
+   * letters weren't the box's (it shows new ones then), so a screen decides without reading the words.
    */
-  | { kind: 'letters'; signinId: string; expiresAt: string; device?: string; error: string | null }
+  | {
+      kind: 'letters';
+      signinId: string;
+      expiresAt: string;
+      device?: string;
+      error: string | null;
+      wrongLetters?: true;
+    }
   /** Let in: the box's tag matched. Pin (when new) and open it like a pairing approval. */
   | { kind: 'enrolled'; output: ScreenEnrolledOutput }
   /** This device's key is let in there already (`endpoint_enrolled`): nothing was checked, nothing to pin. */
@@ -155,6 +163,13 @@ export async function screenSignInRequest(
   }
 }
 
+/** The step without an earlier wrong guess's mark, for a step that says something else now. */
+function withoutWrongLetters<T extends ScreenSignInAsking>(at: T): T {
+  if (at.kind !== 'letters' || !at.wrongLetters) return at;
+  const { wrongLetters: _wrong, ...rest } = at;
+  return rest as T;
+}
+
 /** “Let this device in” with what was typed: the letters through CPace, then the box's tag. */
 export async function screenSignInSubmit(
   deps: ScreenSignInDeps,
@@ -163,7 +178,7 @@ export async function screenSignInSubmit(
 ): Promise<ScreenSignInStep> {
   const copy = managedCopyText(deps.locale ?? 'en');
   const letters = normalizeScreenSignInLetters(typed);
-  if (!letters) return { ...at, error: copy.screen.errors.letters };
+  if (!letters) return { ...withoutWrongLetters(at), error: copy.screen.errors.letters };
   const device = deps.device ?? at.device;
   // A box that doesn't say which device it is can't be signed in to from its own page.
   if (!device) return { kind: 'stopped', error: copy.screen.errors.old };
@@ -204,7 +219,11 @@ export function screenSignInFailed(
 ): ScreenSignInStep {
   const copy = managedCopyText(locale ?? 'en');
   const e = copy.screen.errors;
-  const stay = (text: string): ScreenSignInStep => ({ ...at, error: text });
+  const stay = (text: string, wrongLetters = false): ScreenSignInStep => ({
+    ...withoutWrongLetters(at),
+    error: text,
+    ...(wrongLetters && at.kind === 'letters' ? { wrongLetters: true as const } : {}),
+  });
   if (error instanceof ScreenSignInMismatchError) return { kind: 'stopped', error: e.notThisOne };
   if (error instanceof OperationError)
     switch (error.code) {
@@ -215,7 +234,7 @@ export function screenSignInFailed(
       case 'endpoint_enrolled':
         return { kind: 'already' };
       case 'screen_code_invalid':
-        return stay(at.kind === 'letters' ? e.screen_code_invalid : copy.claim.errors.failed);
+        return stay(at.kind === 'letters' ? e.screen_code_invalid : copy.claim.errors.failed, true);
       case 'screen_signin_missing':
         return stay(at.kind === 'letters' ? e.screen_signin_missing : copy.claim.errors.failed);
       case 'screen_backoff':

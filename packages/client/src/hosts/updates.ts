@@ -78,8 +78,6 @@ export function updatesWords(locale?: string | null) {
   };
 }
 
-export const UPDATES_WORDS = updatesWords('en');
-
 /** Anything but Install reads as a check. */
 function opOf(op: PackageOp): PackageOp {
   return op === 'install' ? 'install' : 'check';

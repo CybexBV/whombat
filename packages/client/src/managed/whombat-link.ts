@@ -92,9 +92,6 @@ export function reachChoiceText(locale?: string | null) {
   } as const;
 }
 
-/** Easy or Expert in English. */
-export const REACH_CHOICE_TEXT = reachChoiceText('en');
-
 /** Reach's words, in a locale (English when none is given). */
 export function reachText(locale?: string | null) {
   const w = clientTree(locale, WHOMBAT_LINK_WORDS).reach;
@@ -139,9 +136,6 @@ export function reachText(locale?: string | null) {
   } as const;
 }
 
-/** Reach's words in English. */
-export const REACH_TEXT = reachText('en');
-
 /** The update channel's words, in a locale (English when none is given). */
 export function channelText(locale?: string | null) {
   const w = clientTree(locale, WHOMBAT_LINK_WORDS).channel;
@@ -161,9 +155,6 @@ export function channelText(locale?: string | null) {
     failed: w.failed,
   } as const;
 }
-
-/** The update channel's words in English. */
-export const CHANNEL_TEXT = channelText('en');
 
 /** What a refused `link.on` or `link.off` says. */
 export function whombatLinkErrorText(error: unknown, locale?: string | null): string {
@@ -509,9 +500,6 @@ export function boxSetupText(locale?: string | null) {
   } as const;
 }
 
-/** The setup on the box's page in English. */
-export const BOX_SETUP_TEXT = boxSetupText('en');
-
 /** The Tailscale page (`<name>.<tailnet>.ts.net`) this setup runs on, or null. */
 export function tailscalePageName(hostname: string): string | null {
   const host = hostname.toLowerCase().replace(/\.$/, '');
@@ -540,9 +528,6 @@ export function knownBoxesText(locale?: string | null) {
     noAddress: w.noAddress,
   } as const;
 }
-
-/** The boxes this device knows in English. */
-export const KNOWN_BOXES_TEXT = knownBoxesText('en');
 
 /**
  * The switcher's rows from the boxes this device remembers (its registry), not an account's list: the open one first,

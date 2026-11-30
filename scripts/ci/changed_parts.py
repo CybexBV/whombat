@@ -59,11 +59,8 @@ def jobs_for(paths):
         # Words alone: lint, the notices and the decision ids; `check` covers them otherwise.
         'docs': not check and len(code) < len(paths),
         'server_int': any(not p.startswith(('appliance/', 'hosts/') + NOT_THE_SERVER) for p in code),
-        # The hub and the simulator these suites build, or the server code they test; the hub's own web UI (hosts/web)
-        # isn't in the headless hub.
-        'hosts_real': any(
-            p.startswith(('hosts/', *SERVER_HOSTS)) and not p.startswith('hosts/web/') for p in code
-        ),
+        # The hub and the simulator these suites build, or the server code they test.
+        'hosts_real': any(p.startswith(('hosts/', *SERVER_HOSTS)) for p in code),
         'hermes': any(p.startswith(HERMES) for p in paths),
         'contracts': any(p.startswith(contracts) for p in paths),
         # The appliance's Go module builds against contracts/go (its go.mod's replace).

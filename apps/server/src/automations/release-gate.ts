@@ -67,7 +67,7 @@ export const CARE_STEPS_SCHEMA = '0048_restore_tests';
  * The first schema of a release that knows members: the release before it takes every device enrolled on the box for
  * the owner's, so a member would be let in as the owner.
  */
-export const MEMBERS_SCHEMA = '0050_members_channels';
+export const MEMBERS_SCHEMA = '0051_members_channels';
 
 type Json = unknown;
 

@@ -29,11 +29,8 @@ import {
   incusNameError,
   isSelfGuest,
   memoryWords,
-  SELF_GUEST_CHIP,
-  SELF_GUEST_LINE,
   scheduleWords,
   selfGuestChip,
-  selfGuestLine,
 } from './incus';
 import { type UnraidOp, unraidChangeWords } from './unraid';
 
@@ -53,15 +50,6 @@ const UNRAID_TASK_OPS: readonly UnraidOp[] = [
   'container.update',
   'containers.check',
 ];
-
-/* The guest this Whombat runs in (IU-02) -------------------------------------------------------------------------- */
-
-/** The chip on its row and its screen, and the line where its changing actions would be (the web's, `incus.ts`). */
-export const THIS_WHOMBAT = SELF_GUEST_CHIP;
-export const SELF_LINE = SELF_GUEST_LINE;
-/** `THIS_WHOMBAT` and `SELF_LINE` in a locale (English when none is given). */
-export const thisWhombatLabel = selfGuestChip;
-export const selfLine = selfGuestLine;
 
 const words = (locale?: string | null) => clientTree(locale, HOSTS_INCUS_WORDS);
 
@@ -194,17 +182,10 @@ export interface IncusSettingGroup {
   title: string;
   rows: IncusSettingRow[];
 }
-
-/** Under a locked key, on the phone and the web. */
-export const INCUS_LOCKED = incusLockWords('en');
-/** Under a key set in a profile rather than on the instance. */
-export const FROM_PROFILE = words('en').fromProfile;
 /** The line and link at the bottom of an Incus instance's Settings, in a locale (English when none is given). */
 export function incusWebOnly(locale?: string | null): string {
   return words(locale).webOnly;
 }
-/** The line and link at the bottom of an Incus instance's Settings (IU-09). */
-export const INCUS_WEB_ONLY = incusWebOnly('en');
 
 /** An Incus key in words (“Memory”, “Snapshot schedule”); unknown keys as they are. */
 export function incusKeyLabel(key: string, locale?: string | null): string {
@@ -387,9 +368,6 @@ export function incusSchedules(locale?: string | null): readonly { value: string
   ];
 }
 
-/** The schedules the phone offers (Incus cron or its `@` words). */
-export const INCUS_SCHEDULES: readonly { value: string; label: string }[] = incusSchedules('en');
-
 /** How long scheduled snapshots are kept, in a locale (English when none is given). */
 export function incusExpiries(locale?: string | null): readonly { value: string; label: string }[] {
   const w = words(locale).choices;
@@ -401,9 +379,6 @@ export function incusExpiries(locale?: string | null): readonly { value: string;
     { value: '', label: w.untilRemoved },
   ];
 }
-
-/** How long scheduled snapshots are kept. */
-export const INCUS_EXPIRIES: readonly { value: string; label: string }[] = incusExpiries('en');
 
 /**
  * The schedule choices for this instance: the phone's, its own schedule first when it is another one (so it can be

@@ -10,7 +10,7 @@ import { HOME_WORDS } from '../i18n/messages/hostManaged/home';
 import type { ApplianceSummary, LinkAccount, LinkedBox } from './control';
 import { agoText, managedCopyText } from './copy';
 import { licenceDay } from './licence';
-import { linkBoxesInOrder, linkPlanLine, linkPlanTone, WHOMBAT_LINK_TEXT } from './link';
+import { linkBoxesInOrder, linkPlanLine, linkPlanTone, whombatLinkText } from './link';
 import { isRetired } from './retired';
 import { SWITCHER_ONLINE_S } from './switcher';
 
@@ -54,17 +54,11 @@ export function homeText(locale?: string | null) {
   } as const;
 }
 
-/** The account site's home in English. */
-export const HOME_TEXT = homeText('en');
-
 /** The account page, in a locale (English when none is given). */
 export function accountText(locale?: string | null) {
   const w = clientTree(locale, HOME_WORDS).account;
   return { ...w, delete: managedCopyText(locale).account.deleteEntry } as const;
 }
-
-/** The account page in English. */
-export const ACCOUNT_TEXT = accountText('en');
 
 /**
  * The sign-in page's way for someone new, in a locale (English when none is given): the code on the Whombat's screen
@@ -73,9 +67,6 @@ export const ACCOUNT_TEXT = accountText('en');
 export function signInNewText(locale?: string | null) {
   return clientTree(locale, HOME_WORDS).signInNew;
 }
-
-/** The sign-in page's way for someone new in English. */
-export const SIGN_IN_NEW_TEXT = signInNewText('en');
 
 /**
  * The `/add` page's words where they differ from `/link`'s, in a locale (English when none is given): one name for
@@ -91,9 +82,6 @@ export function addText(locale?: string | null) {
   } as const;
 }
 
-/** The `/add` page's words in English. */
-export const ADD_TEXT = addText('en');
-
 /** The menu under a box's name on its own page, in a locale (English when none is given). */
 export function boxMenuText(locale?: string | null) {
   const w = clientTree(locale, HOME_WORDS).boxMenu;
@@ -103,9 +91,6 @@ export function boxMenuText(locale?: string | null) {
     opensElsewhere: (name: string) => interpolate(w.opensElsewhere, { name }),
   } as const;
 }
-
-/** The menu under a box's name in English. */
-export const BOX_MENU_TEXT = boxMenuText('en');
 
 export type HomeTone = 'ok' | 'warn' | 'bad' | 'mut';
 
@@ -134,14 +119,15 @@ export function linkWhombatLine(
   timeZone?: string,
   locale?: string | null,
 ): WhombatLine {
+  const words = whombatLinkText(locale);
   const reachable = box.host !== null;
   switch (box.state) {
     case 'starting':
-      return { tone: 'warn', text: WHOMBAT_LINK_TEXT.boxStarting, opens: false };
+      return { tone: 'warn', text: words.boxStarting, opens: false };
     case 'off':
-      return { tone: 'mut', text: WHOMBAT_LINK_TEXT.boxOff, opens: false };
+      return { tone: 'mut', text: words.boxOff, opens: false };
     case 'ended':
-      return { tone: 'bad', text: WHOMBAT_LINK_TEXT.boxEnded, opens: false };
+      return { tone: 'bad', text: words.boxEnded, opens: false };
     case 'grace':
       return {
         tone: 'warn',
@@ -149,14 +135,12 @@ export function linkWhombatLine(
           box.graceEndsAt === undefined
             ? null
             : box.graceEndsAt === null
-              ? WHOMBAT_LINK_TEXT.boxEnded
-              : WHOMBAT_LINK_TEXT.boxEnds(
-                  licenceDay(new Date(box.graceEndsAt * 1000).toISOString(), timeZone, locale),
-                ),
+              ? words.boxEnded
+              : words.boxEnds(licenceDay(new Date(box.graceEndsAt * 1000).toISOString(), timeZone, locale)),
         opens: reachable,
       };
     case 'on': {
-      if (!reachable) return { tone: 'warn', text: WHOMBAT_LINK_TEXT.boxStarting, opens: false };
+      if (!reachable) return { tone: 'warn', text: words.boxStarting, opens: false };
       const quiet = box.lastSeenAt !== null && now / 1000 - box.lastSeenAt > LINK_QUIET_S;
       return quiet
         ? {
@@ -216,7 +200,7 @@ export function homeRows(input: {
     const url = line.opens ? whombatUrl(box.host) : null;
     return {
       device: box.device,
-      name: box.name ?? WHOMBAT_LINK_TEXT.yourWhombatTitle,
+      name: box.name ?? whombatLinkText(locale).yourWhombatTitle,
       tone: line.tone,
       text: line.text,
       host: box.state === 'ended' || box.state === 'off' ? null : box.host,
@@ -263,7 +247,7 @@ export function homePlanLine(
   return {
     tone: linkPlanTone(account.plan),
     text: homeText(locale).plan(
-      linkPlanLine(account.plan, timeZone),
+      linkPlanLine(account.plan, timeZone, locale),
       account.plan.boxes || account.boxes.length,
     ),
   };
@@ -300,7 +284,7 @@ export function boxMenuRows(
       const line = linkWhombatLine({ state: w.state, host: w.host, lastSeenAt }, now, undefined, locale);
       return {
         device: w.device,
-        name: w.name ?? WHOMBAT_LINK_TEXT.yourWhombatTitle,
+        name: w.name ?? whombatLinkText(locale).yourWhombatTitle,
         tone: line.tone,
         text: line.text ?? w.host ?? '',
         url: line.opens ? whombatUrl(w.host) : null,

@@ -1,13 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { backupLookText, lookDoneLine } from '../managed/backup-look';
-import { andList, BACKUP_OPTIONS_TEXT, backupLabel, backupOptionsText } from '../managed/backup-options';
-import {
-  BACKUP_SETUP_TEXT,
-  backupErrorText,
-  backupSetupText,
-  destinationInput,
-  emptyBackupForm,
-} from '../managed/backup-setup';
+import { andList, backupLabel, backupOptionsText } from '../managed/backup-options';
+import { backupErrorText, backupSetupText, destinationInput, emptyBackupForm } from '../managed/backup-setup';
 import { accountsText, managedText } from '../managed/status-copy';
 import { OperationError } from '../session/managed-ops';
 import { EN, NL } from './catalog';
@@ -61,8 +55,10 @@ describe('backup screens in Dutch', () => {
   });
 
   it('falls back to English for a language it doesn’t have', () => {
-    expect(backupSetupText('fr').title).toBe(BACKUP_SETUP_TEXT.title);
-    expect(backupLabel({ reason: 'scheduled' } as never, true, 'de')).toBe(BACKUP_OPTIONS_TEXT.list.first);
+    expect(backupSetupText('fr').title).toBe(backupSetupText('en').title);
+    expect(backupLabel({ reason: 'scheduled' } as never, true, 'de')).toBe(
+      backupOptionsText('en').list.first,
+    );
   });
 });
 

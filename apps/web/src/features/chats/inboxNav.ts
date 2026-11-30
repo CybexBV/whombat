@@ -14,9 +14,6 @@ import { useEffect, useState } from 'react';
  */
 export const INBOX_SPLIT_MEDIA = '(min-width: 1240px)';
 
-/** The list column's width beside the open thread. Keep in sync with ChatRoomScreen.module.css and ShellLayout's. */
-export const INBOX_LIST_WIDTH = 392;
-
 const splitQuery = () =>
   typeof window !== 'undefined' && typeof window.matchMedia === 'function'
     ? window.matchMedia(INBOX_SPLIT_MEDIA)

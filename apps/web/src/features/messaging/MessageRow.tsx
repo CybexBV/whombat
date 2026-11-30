@@ -46,7 +46,6 @@ import {
   VaultSavedLines,
 } from './MessageParts';
 import styles from './MessageRow.module.css';
-import { THINKING_WORK } from './model';
 import { PersonAvatar } from './PersonAvatar';
 import { PrincipalAvatar } from './PrincipalAvatar';
 import { ReplyText } from './ReplyFold';
@@ -243,7 +242,7 @@ export function ThreadWorkLine({
           <span className={styles.workBar} style={{ width: `${Math.max(progress, 8)}%` }} />
         </span>
       )}
-      {THINKING_WORK.has(work.text) && (
+      {work.thinking && (
         <span className={listStyles.dots} aria-hidden="true">
           <span className={listStyles.dot} />
           <span className={listStyles.dot} />

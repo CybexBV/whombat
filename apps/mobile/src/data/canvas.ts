@@ -19,7 +19,6 @@ export function canvasText(locale?: string) {
     empty: t('data.canvas.empty'),
   } as const;
 }
-export const CANVAS_TEXT = canvasText();
 
 /** “Started by Toffee · updated 2 h ago”. */
 export function canvasMeta(

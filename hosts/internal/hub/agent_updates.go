@@ -785,9 +785,6 @@ func cmpOr(a, b string) string {
 // whose agent can take it only once updated). Pressing it clears the
 // server's failed marks and the halts (AU-05).
 func (h *Hub) apiUpdateAgents(w http.ResponseWriter, r *http.Request, p *principal) error {
-	if err := h.requireReauth(p); err != nil {
-		return err
-	}
 	var req struct {
 		Servers []string `json:"servers"`
 	}

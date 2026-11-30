@@ -16,6 +16,7 @@ import {
 } from '@whombat/core';
 import type { AutomationSample } from '@whombat/core/contracts';
 import { AUTOMATION_PLAN_STATE_LABELS } from '../../i18n/clientWords';
+import { liveT, liveText } from '../../i18n/live';
 import { currentLocale } from '../../i18n/provider';
 
 export interface PlanCardWords {
@@ -47,17 +48,17 @@ export function planCardWords(
   plan: Pick<AutomationPlanView, 'state' | 'change'>,
   agentName: string,
 ): PlanCardWords {
-  const kind = plan.change ? 'CHANGE' : 'NEW AUTOMATION';
+  const kind = plan.change ? liveT('planCard.kindChange') : liveT('planCard.kindNew');
   return {
     status: `${kind} · ${AUTOMATION_PLAN_STATE_LABELS[plan.state].toUpperCase()}`,
     tone: STATE_TONE[plan.state],
-    accept: plan.change ? 'Use this version' : 'Turn it on',
-    decline: plan.change ? 'Keep the old one' : 'Not now',
-    hint: 'or reply to change it',
-    thinking: 'How I thought about it',
-    whole: 'The whole automation',
-    prompts: `What ${agentName} is asked`,
-    changes: 'WHAT CHANGES',
+    accept: plan.change ? liveT('planCard.acceptChange') : liveT('planCard.accept'),
+    decline: plan.change ? liveT('planCard.declineChange') : liveT('planCard.decline'),
+    hint: liveT('planCard.hint'),
+    thinking: liveT('planCard.thinking'),
+    whole: liveT('planCard.whole'),
+    prompts: liveT('planCard.prompts', { agent: agentName }),
+    changes: liveT('planCard.changes'),
   };
 }
 
@@ -73,11 +74,27 @@ export function cardSections<S extends { id: AutomationPlanSection['id'] }>(plan
 }
 
 /** The mark before a line of WHAT CHANGES (a minus sign, not a hyphen), and what a screen reader hears instead. */
-export const CHANGE_MARKS: Record<AutomationPlanChange['change'], { mark: string; said: string }> = {
-  added: { mark: '+', said: 'Adds:' },
-  removed: { mark: '−', said: 'Drops:' },
-  changed: { mark: '~', said: 'Changes:' },
-};
+export const CHANGE_MARKS: Readonly<Record<AutomationPlanChange['change'], { mark: string; said: string }>> =
+  {
+    added: {
+      mark: '+',
+      get said() {
+        return liveT('planCard.said.added');
+      },
+    },
+    removed: {
+      mark: '−',
+      get said() {
+        return liveT('planCard.said.removed');
+      },
+    },
+    changed: {
+      mark: '~',
+      get said() {
+        return liveT('planCard.said.changed');
+      },
+    },
+  };
 
 /** When something was decided: the clock today, “Mon 14:02” this week, else the date. */
 export function planWhen(at: string, now: Date | number, timeZone: string): string {
@@ -99,19 +116,23 @@ export function planSettledLine(
   const name = `“${plan.name}”`;
   switch (plan.state) {
     case 'accepted': {
-      const who = options.decider ?? 'You';
+      const who = options.decider;
+      // “You” and a name take a different verb in Dutch, so each is its own sentence.
+      const lead = who
+        ? liveT(plan.change ? 'planCard.settled.whoOnChange' : 'planCard.settled.whoOn', { who, name })
+        : liveT(plan.change ? 'planCard.settled.youOnChange' : 'planCard.settled.youOn', { name });
       return {
-        lead: plan.change ? `${who} turned on this change to ${name}` : `${who} turned on ${name}`,
+        lead,
         detail: plan.decidedAt ? planWhen(plan.decidedAt, options.now, options.timeZone) : null,
         tone: 'ok',
       };
     }
     case 'declined':
-      return { lead: `Not now: ${name}`, detail: null, tone: 'mut' };
+      return { lead: liveT('planCard.settled.declined', { name }), detail: null, tone: 'mut' };
     case 'replaced':
       return { lead: AUTOMATION_PLAN_STATE_LABELS.replaced, detail: plan.name, tone: 'mut' };
     case 'gone':
-      return { lead: `${name} was deleted`, detail: null, tone: 'mut' };
+      return { lead: liveT('planCard.settled.gone', { name }), detail: null, tone: 'mut' };
     case 'waiting':
       return { lead: AUTOMATION_PLAN_STATE_LABELS.waiting, detail: plan.name, tone: 'warn' };
   }
@@ -137,17 +158,19 @@ export function tryItLabel(
   tryIt: AutomationPlanView['tryIt'],
   sample: AutomationSample | null,
 ): string | null {
-  if (tryIt === 'now') return 'Try it now';
-  return sample ? `Try it on #${sample.number}` : null;
+  if (tryIt === 'now') return liveT('planCard.tryNow');
+  return sample ? liveT('planCard.tryOn', { n: sample.number }) : null;
 }
 
 /** What the toasts say. */
-export const PLAN_TOASTS = {
-  accepted: (name: string) => `“${name}” is on.`,
-  declined: 'Set aside. Nothing was turned on.',
-  kept: 'The old version keeps running.',
-  tried: 'Test run started.',
-  open: 'Open',
-  failed: 'Couldn’t reach Whombat. Nothing changed, try again.',
-  needsYes: 'That needs a person to approve first.',
-} as const;
+export const PLAN_TOASTS = liveText(
+  {
+    declined: 'planCard.toast.declined',
+    kept: 'planCard.toast.kept',
+    tried: 'planCard.toast.tried',
+    open: 'planCard.toast.open',
+    failed: 'planCard.toast.failed',
+    needsYes: 'automations.run.needsApproval',
+  },
+  { accepted: (name: string) => liveT('planCard.toast.accepted', { name }) },
+);

@@ -39,8 +39,6 @@ export function lookPlanWords(locale?: string | null) {
   };
 }
 
-export const LOOK_PLAN_WORDS = lookPlanWords();
-
 export interface LookPlanCardView {
   state: LookPlanState;
   /** “Here’s what I’ll do on pve-01:”; once done, “Here’s what I did on pve-01:”. */

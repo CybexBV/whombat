@@ -16,12 +16,12 @@ export const SERVICE_STATE_TONES: Readonly<Record<AgentServiceState, DotTone>> =
   failed: 'bad',
 };
 
-export const SERVICE_STATE_LABELS: Readonly<Record<AgentServiceState, string>> = {
-  starting: 'Starting',
-  running: 'Running',
-  stopped: 'Stopped',
-  failed: 'Stopped working',
-};
+export const SERVICE_STATE_LABELS: Readonly<Record<AgentServiceState, string>> = liveText({
+  starting: 'appText.serviceState.starting',
+  running: 'appText.serviceState.running',
+  stopped: 'appText.serviceState.stopped',
+  failed: 'appText.serviceState.failed',
+});
 
 /** The part's words; the agent by its name. */
 export const SERVICES_TEXT = liveText(

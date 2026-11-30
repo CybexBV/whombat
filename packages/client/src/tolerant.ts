@@ -23,21 +23,9 @@ import type { z } from 'zod';
 /** What a screen shows for something only a newer app can show. */
 export const NEEDS_NEWER_APP = 'This needs a newer version of the app.';
 
-export function needsNewerAppText(locale?: string | null): string {
-  return resolveLanguage(locale) === 'nl'
-    ? 'Hiervoor heb je een nieuwere versie van de app nodig.'
-    : NEEDS_NEWER_APP;
-}
-
 /** A screen whose answer a security view reads strictly didn't match (AP-266): the way out. */
 export const SCREEN_NEEDS_NEWER_APP =
   'This needs a newer version of the app. Reload to get the newest version.';
-
-export function screenNeedsNewerAppText(locale?: string | null): string {
-  return resolveLanguage(locale) === 'nl'
-    ? 'Hiervoor heb je een nieuwere versie van de app nodig. Herlaad om de nieuwste versie te openen.'
-    : SCREEN_NEEDS_NEWER_APP;
-}
 
 /** “1 item needs a newer version of the app.”, “3 items need …” (AP-266). */
 export function itemsNeedNewerApp(n: number, locale?: string | null): string {
@@ -51,12 +39,6 @@ export function itemsNeedNewerApp(n: number, locale?: string | null): string {
 
 /** Part of what's on screen didn't match strictly (AP-266). */
 export const PART_NEEDS_NEWER_APP = 'Part of this page needs a newer version of the app.';
-
-export function partNeedsNewerAppText(locale?: string | null): string {
-  return resolveLanguage(locale) === 'nl'
-    ? 'Voor een deel van deze pagina heb je een nieuwere versie van de app nodig.'
-    : PART_NEEDS_NEWER_APP;
-}
 
 /** The card a message gets in place of one of a kind this app doesn't know. */
 export const UNSUPPORTED_CARD = {

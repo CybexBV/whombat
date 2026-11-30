@@ -16,7 +16,6 @@ import type { KindCtx } from '../types';
 export type { ThingControl, ThingControlIcon, ThingGalleryItem, ThingImage, ThingPageButton };
 
 export type ThingControlsPanel = Extract<ThingPagePanel, { kind: 'controls' }>;
-export type ThingGalleryPanel = Extract<ThingPagePanel, { kind: 'gallery' }>;
 
 /** What a pure builder needs to word its buttons: the connection (Look only). */
 export type ButtonCtx = Pick<KindCtx, 'row'>;

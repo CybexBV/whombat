@@ -8,7 +8,6 @@
  */
 import {
   addToBackupJobParams,
-  BACKUP_SCHEDULE_PRESETS,
   backupJobCovers,
   backupJobName,
   backupKeepText,
@@ -28,6 +27,7 @@ import { Button } from '../../../components/Button';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { SegmentedControl } from '../../../components/SegmentedControl';
+import { HOST_OPTIONS } from '../../../i18n/clientWords';
 import { liveT, liveText } from '../../../i18n/live';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { GuestKindIcon } from '../GuestName';
@@ -305,7 +305,7 @@ export function JobDialog({
   const stores = storagesFor(choices, 'backup');
   const nodes = choices?.cluster ? [choices.node, ...(choices.nodes ?? [])].filter(Boolean) : [];
   const preset = job
-    ? BACKUP_SCHEDULE_PRESETS.some((p) => p.value === job.schedule)
+    ? HOST_OPTIONS.backupSchedulePresets.some((p) => p.value === job.schedule)
       ? job.schedule
       : 'custom'
     : '02:00';
@@ -437,7 +437,7 @@ export function JobDialog({
       <div className={styles.formRow}>
         <SelectField
           label={liveT('srv.runs')}
-          options={[...BACKUP_SCHEDULE_PRESETS, { value: 'custom', label: liveT('srv.custom') }]}
+          options={[...HOST_OPTIONS.backupSchedulePresets, { value: 'custom', label: liveT('srv.custom') }]}
           value={when}
           error={when === 'custom' ? null : fields.schedule}
           onChange={(e) => setWhen(e.target.value)}

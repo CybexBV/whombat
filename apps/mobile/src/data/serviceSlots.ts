@@ -22,7 +22,6 @@ export function slotCopy(locale?: string) {
     pageOf: (n: number, of: number) => t('data.serviceSlots.pageOf', { n, of }),
   } as const;
 }
-export const SLOT_COPY = slotCopy();
 
 /* Whether a page is in slots ------------------------------------------------------------------------------------- */
 

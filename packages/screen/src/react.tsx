@@ -7,14 +7,10 @@
 export {
   type AskButton,
   type AskView,
-  type AttentionActions,
   AttentionModal,
-  type AttentionModalProps,
-  LockIcon,
 } from './AttentionModal';
-export { EnvProvider, Face, Mark, type ScreenEnv, useImage } from './parts';
+export { EnvProvider, Face, Mark } from './parts';
 export {
-  Cells,
   ChipIcon,
   FittedScreen,
   Screen,
@@ -23,5 +19,4 @@ export {
   WidgetBox,
   WidgetPreview,
 } from './Screen';
-export { WeatherIcon } from './WeatherIcon';
-export { WidgetView, type WidgetViewProps, widgetLabel } from './WidgetView';
+export { WidgetView } from './WidgetView';

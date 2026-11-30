@@ -8,19 +8,19 @@ import {
 import { SEED_NOW, SEED_TIME_ZONE } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 import {
-  ADD_CONNECTION_TEXT,
   addConnectionChips,
   addConnectionFooter,
   addConnectionGroups,
   addConnectionRows,
+  addConnectionText,
   addNoMatch,
   addSearchPlaceholder,
-  CONNECTIONS_TEXT,
   connectedRows,
   connectionDetail,
   connectionLogo,
   connectionsLine,
   connectionsOverview,
+  connectionsText,
   connectionsWebPath,
   connectionToolRow,
   feedbackRow,
@@ -320,7 +320,7 @@ describe('Add a connection (AP-1173…AP-1175)', () => {
     expect(byId.get('google')?.tag).toEqual({ text: 'Connected', tone: 'ok' });
     expect(byId.get('homeassistant')?.tag).toEqual({ text: 'Connected', tone: 'ok' });
     expect(byId.get('dropbox')?.tag).toEqual({ text: 'Set up', tone: 'neutral' });
-    expect(byId.get('dropbox')?.note).toBe(CONNECTIONS_TEXT.notSetUp);
+    expect(byId.get('dropbox')?.note).toBe(connectionsText().notSetUp);
     expect(byId.get('dropbox')?.accessibilityLabel).toBe(
       'Dropbox, Set up. Files and folders in your Dropbox. Not set up on this Whombat yet',
     );
@@ -467,7 +467,7 @@ describe('Add a connection (AP-1173…AP-1175)', () => {
     expect(footer.api?.webPath).toBe('/settings?tab=connections&connection=custom_api&burrow=hq');
     const off = addConnectionRows(allStatuses({ custom_api: { available: false, reason: 'off' } }), [], 'hq');
     expect(addConnectionFooter(off).api).toBeNull();
-    expect(ADD_CONNECTION_TEXT.mcp).toBe('any MCP server');
+    expect(addConnectionText().mcp).toBe('any MCP server');
   });
 });
 
@@ -544,7 +544,7 @@ describe('one connection (CX-72)', () => {
     expect(reauth).toMatchObject({
       checked: 'Not checked yet',
       guide: 'Use the REST API.',
-      truncated: CONNECTIONS_TEXT.truncated,
+      truncated: connectionsText().truncated,
     });
     const looks = connectionDetail(
       { ...base, connection: connection({ access: 'read' }) },

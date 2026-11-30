@@ -25,7 +25,7 @@ export interface AgentCharacter {
   accentDeep: string;
 }
 
-/** The faces to choose from, in the picker's order (the handoff's `agents.json`, Whombat crew.md CRW-01…CRW-03). */
+/** The faces to choose from, in the picker's order (the crew handoff's names, docs/decisions/archive/crew.md). */
 export const AGENT_CHARACTERS: readonly AgentCharacter[] = [
   { face: 'dusty', name: 'Dusty', accent: '#8f7fc9', accentDeep: '#6a5aa3' },
   { face: 'banjo', name: 'Banjo', accent: '#5aa37a', accentDeep: '#3e7b58' },

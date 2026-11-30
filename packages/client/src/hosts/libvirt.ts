@@ -27,6 +27,7 @@ import { interpolate } from '@whombat/core/i18n';
 import { clientTree } from '../i18n/catalog';
 import { HOSTS_CHECKS_WORDS } from '../i18n/messages/connectionsHosts/hostChecks';
 import { HOSTS_LIBVIRT_WORDS } from '../i18n/messages/connectionsHosts/libvirt';
+import { HOST_OPTION_WORDS } from '../i18n/messages/hostOptions';
 import { currentValue, keyOrder, keysOf } from './config';
 import { formatBytesBinary, plural } from './format';
 import { isIncusServer } from './incus';
@@ -95,8 +96,6 @@ export type LibvirtGuestTab = 'summary' | 'hardware' | 'options' | 'snapshots' |
 export function libvirtGuestTabWords(locale?: string | null): Record<LibvirtGuestTab, string> {
   return clientTree(locale, HOSTS_CHECKS_WORDS).tabs.libvirtGuest;
 }
-
-export const LIBVIRT_GUEST_TAB_WORDS: Record<LibvirtGuestTab, string> = libvirtGuestTabWords('en');
 
 /**
  * A libvirt VM's tabs: Hardware, Options, Backups, Tasks and Log need Manage on both sides (and a runtime with
@@ -855,22 +854,26 @@ export function isoTargets(
 
 /* Networks and leases -------------------------------------------------------------------------------- */
 
-/** “NAT”, “Routed”, “Bridge to br0”, “Isolated”. */
-export function forwardWords(n: Pick<HostLibvirtNetwork, 'forward' | 'bridge'>): string {
+/** “NAT”, “Routed”, “Bridged to br0”, “Isolated”, in a locale (English when none is given). */
+export function forwardWords(
+  n: Pick<HostLibvirtNetwork, 'forward' | 'bridge'>,
+  locale?: string | null,
+): string {
+  const w = clientTree(locale, HOST_OPTION_WORDS).forward;
   switch (n.forward) {
     case 'nat':
-      return 'NAT to the host’s network';
+      return w.nat;
     case 'route':
-      return 'Routed';
+      return w.route;
     case 'bridge':
-      return n.bridge ? `Bridged to ${n.bridge}` : 'Bridged';
+      return n.bridge ? interpolate(w.bridgedTo, { bridge: n.bridge }) : w.bridged;
     case 'open':
-      return 'Open';
+      return w.open;
     case 'none':
     case null:
-      return 'Isolated (only between VMs)';
+      return w.isolated;
     default:
-      return n.forward ?? 'Isolated (only between VMs)';
+      return n.forward ?? w.isolated;
   }
 }
 

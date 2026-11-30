@@ -6,7 +6,6 @@ import {
   agentWords,
   needsYouWords,
   overviewWords,
-  settingsGroupText,
   settingsHomeText,
   themeWords,
   usageText,
@@ -25,7 +24,6 @@ export function useLocaleWords<T>(make: (tag?: string) => T): T {
 
 export const useNeedsYouWords = () => useLocaleWords(needsYouWords);
 export const useOverviewWords = () => useLocaleWords(overviewWords);
-export const useSettingsGroupText = () => useLocaleWords(settingsGroupText);
 export const useSettingsHomeText = () => useLocaleWords(settingsHomeText);
 export const useThemeWords = () => useLocaleWords(themeWords);
 export const useUsageText = () => useLocaleWords(usageText);

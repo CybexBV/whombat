@@ -113,7 +113,7 @@ describe('third-party notices', () => {
   });
 
   it('take a font whose own file holds the whole licence without OFL.txt beside it', () => {
-    const fonts = 'hosts/web/public/fonts/';
+    const fonts = 'appliance/console/ui/vendor/whombat-app/fonts/';
     const geist = {
       [`${fonts}geist-mono-latin-400-normal.woff2`]: '',
       [`${fonts}geist-latin-400-normal.woff2`]: '',

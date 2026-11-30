@@ -21,8 +21,6 @@ export function vaultAuthLabels(locale?: string | null): Record<VaultAuthType, s
   return { ...words(locale).auth };
 }
 
-export const VAULT_AUTH_LABELS: Record<VaultAuthType, string> = vaultAuthLabels();
-
 /** The form's sign-in fields, as typed. */
 export interface VaultAuthFields {
   auth: VaultAuthType;

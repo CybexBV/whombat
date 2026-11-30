@@ -12,30 +12,18 @@ import { api } from '@whombat/core/contracts';
 
 export {
   LibrarySkillResponse as SkillLibrarySkill,
-  SKILL_FILE_CHANGES,
   SkillCan,
   SkillFileChange,
   SkillFileSize as SkillLibraryFile,
-  SkillHubInfo,
   SkillHubPreview,
   SkillHubResult,
-  SkillHubSearchResponse,
-  SkillHubUpdatesResponse,
   SkillLibraryItem,
   SkillLibraryResponse as SkillLibrary,
-  SkillScan,
   SkillStatus,
 } from '@whombat/core/contracts';
 export {
-  ScanFinding,
-  ScanVerdict,
-  SKILL_HUB_SOURCES,
-  SKILL_TRUST_TEXT,
   SkillCategoryInfo,
-  SkillHubSource,
-  SkillNeeds,
   SkillOrigin,
-  SkillTrust,
 } from '@whombat/core/skills';
 
 /** The library's endpoints under the client's short names. */

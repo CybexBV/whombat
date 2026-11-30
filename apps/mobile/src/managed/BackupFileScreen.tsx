@@ -83,8 +83,8 @@ function BackupFilePanels({
   const T = managedCopy(rawLocale).backupFile;
   const backupFileTextHere = backupFileText(rawLocale);
   const bottomRoom = useBottomRoom();
-  const maker = useBackupMaker(slug);
-  const restorer = useBackupRestorer(slug, { dismissed: dismissedRestores() });
+  const maker = useBackupMaker(slug, { locale: rawLocale });
+  const restorer = useBackupRestorer(slug, { dismissed: dismissedRestores(), locale: rawLocale });
   const [saveError, setSaveError] = useState<string | null>(null);
   const [pickError, setPickError] = useState<string | null>(null);
 

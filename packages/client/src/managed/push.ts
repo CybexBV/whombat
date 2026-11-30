@@ -158,8 +158,6 @@ export function pushText(locale?: string | null): Record<PushKind, string> {
   };
 }
 
-export const PUSH_TEXT: Record<PushKind, string> = pushText();
-
 /**
  * What a tapped push opens (CT-49): the appliance maps the push's opaque ref back to the item (`push.resolve`), if
  * this person may still see it.

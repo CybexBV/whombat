@@ -21,15 +21,13 @@ browser ─HTTPS─▶ Whombat server ─unix socket + service token─▶ whomb
 ## What this folder is
 
 This is the source of Whombat's hosts service and its server agent, where its maintainers work in the open. It was
-first built as a standalone product, Rackoon, whose own web UI and sign-in still build and work without `--headless`;
-the Go module is still called `rackoon`. You can read it, build it, run its tests, run the agent on your servers and
-run a hosts service with its own UI from it (below). It is the folder `hosts/` of the Whombat repository; paths below
-start at this folder.
+first built as a standalone product, Rackoon; the Go module is still called `rackoon`. The service has no screens or
+accounts of its own: Whombat's server is its only client. You can read it, build it, run its tests and run the agent
+on your servers. It is the folder `hosts/` of the Whombat repository; paths below start at this folder.
 
-The Whombat appliance, which runs this service headless, is the folder beside it (`../appliance`), and Whombat's
+The Whombat appliance, which runs this service, is the folder beside it (`../appliance`), and Whombat's
 server and apps are `../apps` and `../packages`. The decisions behind this code are in
-`docs/decisions/hosts.md` and `NOTES.md`, the design hand-off its UI was built from in `docs/handoff/`, the guide for
-coding agents in `AGENTS.md`. The maintainers' own test environment (nested Proxmox and libvirt on their servers,
+`docs/decisions/hosts.md` and `NOTES.md`, the guide for coding agents in `AGENTS.md`. The maintainers' own test environment (nested Proxmox and libvirt on their servers,
 which some live tests name) isn't part of this repository. Older notes were written when this was a repository of
 its own: where they say “this repository”, read this folder.
 
@@ -39,16 +37,15 @@ its logos aren't covered by the licence: see `../TRADEMARKS.md`.
 
 ## Build
 
-Tools come from [mise](https://mise.jdx.dev) (`mise.toml`: Go, Node, pnpm).
+Tools come from [mise](https://mise.jdx.dev) (`mise.toml`: Go).
 
 ```sh
-make headless         # dist/whombat-hosts without the UI (what the Whombat appliance runs)
-make agents-unsigned  # dist/agent/whombat-agent-linux-{amd64,arm64}, self-update off
-make hub              # web/dist, signed static agents and dist/whombat-hosts with the UI embedded
-make test             # go vet + go test -race + web unit tests
+make hub              # dist/whombat-hosts (what the Whombat appliance runs)
+make agents-unsigned  # dist/agent/whombat-agent-{linux,darwin,windows}-{amd64,arm64}, self-update off
+make agents           # the same agents, signed for self-update
+make test             # go vet + go test -race
 make lint-go          # gofmt
-make ci-headless      # what the pull request check runs: gofmt, the Go tests, the headless hub, every agent build
-make ci               # lint (gofmt, type check), tests and a full build, the web UI's too
+make ci               # what the pull request check runs: gofmt, the forbidden text, the Go tests, the hub, every agent build
 make deb              # Debian packages of the agent (needs nfpm)
 ```
 
@@ -58,83 +55,26 @@ first use by `cmd/rackoon-sign`); agents carry its public key and accept
 updates from the hub only when they verify. Unsigned builds never update
 themselves.
 
-## Run it headless (inside Whombat)
+## Run it (inside Whombat)
 
 ```sh
-whombat-hosts serve --headless \
+whombat-hosts serve \
   --data /persist/hosts --listen unix:/run/whombat-hosts/api.sock \
   --agent-listen :8443 --agent-url auto \
   --agent-dist /path/to/agent-builds --service-token-file /persist/hosts/service-token
 ```
 
-The Whombat appliance runs exactly this (`../appliance/nix/modules/hosts.nix`). Flags, headers, routes, events, the console proxy
-and the install flow: `docs/WHOMBAT.md`.
+The Whombat appliance runs exactly this (`../appliance/nix/modules/hosts.nix`). Every flag has an environment
+variable (`whombat-hosts serve -h`; `WHOMBAT_HOSTS_*`, Rackoon's `RACKOON_*` still work). Flags, headers, routes,
+events, the console proxy and the install flow: `docs/WHOMBAT.md`.
 
-## Run it with its own UI (not headless)
-
-```sh
-sudo install -m 0755 dist/whombat-hosts /usr/local/bin/
-sudo mkdir -p /var/lib/whombat-hosts/agent-dist && sudo cp dist/agent/* /var/lib/whombat-hosts/agent-dist/
-whombat-hosts serve \
-  --data /var/lib/whombat-hosts \
-  --listen :8080 --agent-listen :8443 \
-  --public-url https://hosts.example.ts.net \
-  --agent-url wss://hosts.example.ts.net:8443 \
-  --agent-dist /var/lib/whombat-hosts/agent-dist
-```
-
-Every flag has an environment variable (`whombat-hosts serve -h`;
-`WHOMBAT_HOSTS_*`, Rackoon's `RACKOON_*` still work);
-`packaging/hub/whombat-hosts.service` is a systemd unit for it.
-
-- **HTTPS on a tailnet**: either put the UI behind `tailscale serve --bg 8080`
-  (keep `--listen 127.0.0.1:8080`, set `--public-url https://<host>.<tailnet>.ts.net`),
-  or use `tailscale cert <host>.<tailnet>.ts.net` and pass `--tls-cert/--tls-key`.
-  Passkeys need HTTPS with a host name.
-- **Firewall**: agents must reach the agent listener (default 8443/tcp); browsers the UI port.
-- **First start**: the hub logs a one-time setup URL. Open it to create the admin account, then add a passkey under Settings.
-- **More users**: Settings › Users. A new password account gets a temporary password to hand over; the user picks their own at the first sign-in.
-- **Backups**: `whombat-hosts backup --data /var/lib/whombat-hosts --out hub.tar` writes a consistent snapshot of the database and the CA while the hub runs, as a plain tar (`--out -` too; gzipped only for a `.tar.gz` name), so the box's restic dedups it (admins can also download one: `GET /api/v1/hub/backup`); `whombat-hosts restore --from <file>` puts one back while the hub is stopped, and `POST /api/v1/hub/restore` stages one that the hub applies when it starts again (it stops on its own; `docs/REST-API.md` "Hub"). Schema upgrades keep a copy of the previous database next to it.
-- **Behind a proxy**: `X-Forwarded-*` is trusted from `--trusted-proxies` (default loopback). Consoles need HTTPS (`--insecure-consoles` allows plain HTTP).
-- **Assistant** (optional): install `packaging/hub/rackoon-assist.socket` and `rackoon-assist@.service` next to the hub's unit, `systemctl enable --now rackoon-assist.socket`, and set `RACKOON_ASSIST_SOCKET=/run/rackoon-assist.sock` for the hub. The AI tools then run under their own user and sandbox (state in `/var/lib/rackoon-assist`), away from the hub's database and CA. Without it the hub runs them itself, unsandboxed (development). The CLIs need outbound HTTPS to Anthropic / OpenAI and their download sites.
-
-### Single sign-on (optional)
-
-Any OpenID Connect provider (Authentik, Keycloak, Entra ID, …). Register
-the redirect URL `<public URL>/api/v1/auth/oidc/callback`, put the client
-secret in a file readable by the hub only (with the systemd unit:
-`LoadCredential=oidc-secret:/etc/whombat-hosts/oidc-secret` and
-`WHOMBAT_HOSTS_OIDC_CLIENT_SECRET_FILE=${CREDENTIALS_DIRECTORY}/oidc-secret`; the
-hub expands variables in that path), and add:
-
-```sh
-  --oidc-issuer https://auth.example.com/application/o/rackoon/ \
-  --oidc-client-id rackoon --oidc-client-secret-file /etc/whombat-hosts/oidc-secret \
-  --oidc-name Authentik
-```
-
-The login page then offers "Sign in with Authentik". Add users for it under
-Settings › Users (sign-in: Authentik; the name must match the provider's
-`preferred_username`, see `--oidc-username-claim`), or let unknown users in
-with `--oidc-auto-create`. `--oidc-role-claim groups --oidc-role-map
-'rackoon-admins=admin,rackoon-ops=operator,*=viewer'` takes roles from the
-provider. Every flag has a `WHOMBAT_HOSTS_OIDC_*` variable (`whombat-hosts serve -h`).
-
-### Scripts, Prometheus and wall displays
-
-Settings › Notifications sends alerts to ntfy, webhooks (also in the
-Alertmanager format) and any Shoutrrr URL (Discord, Slack, Telegram, email,
-Gotify, Pushover, Matrix, …), and can ping a Healthchecks-style URL so an
-outside monitor notices when the hub stops. Settings › Checks adds HTTP,
-TCP, ping and DNS checks (from the hub or from an agent's network) and
-heartbeat checks that a cron job pings: `curl -fsS <hub>/ping/<token>`
-(`/start`, `/fail`, or `/<exit code>`).
-
-Account › API tokens creates a bearer token (`Authorization: Bearer rk_…`)
-for the API (`docs/REST-API.md`). Prometheus scrapes `GET /metrics` with a
-read-only token (`authorization: {credentials_file: …}` in the scrape
-config). Account › Kiosk links makes a link that opens a read-only
-overview on a wall display without signing in.
+- **Backups**: `whombat-hosts backup --data /persist/hosts --out hub.tar` writes a consistent snapshot of the database
+  and the CA while the hub runs, as a plain tar (`--out -` too; gzipped only for a `.tar.gz` name), so the box's
+  restic dedups it (`GET /api/v1/hub/backup` gives one too); `whombat-hosts restore --from <file>` puts one back while
+  the hub is stopped, and `POST /api/v1/hub/restore` stages one that the hub applies when it starts again (it stops on
+  its own; `docs/REST-API.md` "Hub"). Schema upgrades keep a copy of the previous database next to it.
+- **Prometheus** scrapes `GET /metrics` with the service token. Heartbeat checks that a cron job pings use
+  `curl -fsS <agent listener>/ping/<token>` (`/start`, `/fail`, or `/<exit code>`).
 
 ## Add a server
 
@@ -147,8 +87,7 @@ curl -fsSL --insecure --pinnedpubkey 'sha256//…' https://<box LAN address>:844
 ```
 
 It installs the agent and its service and enrolls the server; approve it in
-Whombat. (Not headless, the command fetches from the UI origin instead.)
-To allow consoles / power actions on that server, set on the server
+Whombat. To allow consoles / power actions on that server, set on the server
 
 ```toml
 # /etc/whombat-agent/agent.toml
@@ -196,8 +135,8 @@ running: the two share no paths, users or ports.
 ## Develop
 
 ```sh
-# A headless hub on a socket, and the simulated fleet through it:
-go run ./cmd/whombat-hosts serve --headless --data ./tmp/hub --listen unix:$PWD/tmp/api.sock \
+# A hub on a socket, and the simulated fleet through it:
+go run ./cmd/whombat-hosts serve --data ./tmp/hub --listen unix:$PWD/tmp/api.sock \
   --agent-listen 127.0.0.1:24432 --agent-url wss://127.0.0.1:24432 --service-token-file ./tmp/token
 go run ./cmd/rackoon-sim --ui unix:$PWD/tmp/api.sock --service-token-file ./tmp/token \
   --allow-manage --enable-remote-control      # 8 simulated hosts through real enrollment
@@ -212,12 +151,6 @@ curl --unix-socket tmp/api.sock -H "Authorization: Bearer $(cat tmp/token)" \
 go run ./cmd/rackoon-sim … --update-key <manifest key> --allow-host-shell \
   --agent-version 0.0.0-20261018094703.5394c53
 
-# With the Rackoon UI instead:
-make dev-fixtures                 # UI against docs/handoff/sample-data, no hub needed (Playwright suite: web/README.md)
-go run ./cmd/whombat-hosts serve --data ./tmp/hub --listen 127.0.0.1:8080 \
-  --agent-listen 127.0.0.1:8443 --public-url http://localhost:8080 --web-dir web/dist
-go run ./cmd/rackoon-sim --ui http://127.0.0.1:8080 --admin-user admin --admin-pass '…'
-make dev-web                      # Vite dev server proxying /api to the hub (RACKOON_HUB to override)
 go run ./cmd/whombat-agent collect --once --json   # one report from this host (as root)
 ```
 
@@ -225,25 +158,24 @@ go run ./cmd/whombat-agent collect --once --json   # one report from this host (
 
 | Path | What |
 |---|---|
-| `cmd/whombat-hosts`, `internal/hub/...` | hosts service (hub): store, CA, agent listener, API, alerts, console gateway, headless mode and the service token |
+| `cmd/whombat-hosts`, `internal/hub/...` | hosts service (hub): store, CA, agent listener, API, alerts, console gateway and the service token |
 | `cmd/whombat-agent`, `internal/agent/...` | agent runtime, `collect/` collectors, `broker/` consoles and actions, `diagnose/` read-only checks |
 | `internal/proto`, `internal/wire` | agent ↔ hub messages and framing |
 | `internal/rules` | thresholds, status rules, derived values, alert rules and hints, forecast |
 | `internal/checks` | HTTP / TCP / ping / DNS checks and their scheduler (hub and agents) |
 | `cmd/rackoon-sign` | signing key and manifest for agent self-updates |
 | `cmd/rackoon-sim` | simulated fleet for development |
-| `web/` | the UI (`web/README.md`) |
-| `packaging/` | systemd units, .deb config |
-| `docs/` | `WHOMBAT.md` (the contract with the Whombat server), `REST-API.md` (every HTTP route), `CONTRACT.md` (UI contract), `AGENT-PROTOCOL.md`, `MANAGE.md`, `ASSIST.md`, `decisions/hosts.md`, `TESTENV.md`, `handoff/` (design + spec) |
+| `packaging/agent` | the agent's service files and .deb config |
+| `docs/` | `WHOMBAT.md` (the contract with the Whombat server), `REST-API.md` (every HTTP route), `CONTRACT.md` (the JSON shapes), `AGENT-PROTOCOL.md`, `MANAGE.md`, `decisions/hosts.md` |
 
-`NOTES.md` lists decisions, deviations from the hand-off and what is not verified.
+`NOTES.md` lists the lasting decisions, how the service works where the code doesn't show it, and what is verified.
 
 ## Licence
 
 Copyright 2026 Cybex BV. The hosts service and the agent are free software under the GNU Affero General Public
 License, version 3 only (`LICENSE`, `AGPL-3.0-only`): you may use, study, change and share them, and if you let people
-use a changed version over a network, you must offer them its source code too. The Go module is still named `rackoon`
-(and the web UI `rackoon-web`), names kept from Rackoon; the licence covers them all the same. Third-party code keeps
+use a changed version over a network, you must offer them its source code too. The Go module is still named `rackoon`,
+a name kept from Rackoon; the licence covers them all the same. Third-party code keeps
 its own licence (`THIRD_PARTY_NOTICES.md`). The licence gives no rights in the name “Whombat” or its logos: a fork needs
 its own (`../TRADEMARKS.md`). Issues and pull requests are welcome, under the contributor agreement
 (`../CONTRIBUTING.md`); security reports: `../SECURITY.md`.

@@ -12,6 +12,7 @@ import {
   accounts,
   applianceEndpoints,
   applianceState,
+  applianceStateColumns,
   type EndpointPlatform,
   principals,
 } from '../db/schema/index';
@@ -305,7 +306,7 @@ export abstract class TrustBase {
 
   protected async state(tx: Tx | Services['db'] = this.db) {
     const read = async () =>
-      (await tx.select().from(applianceState).where(eq(applianceState.id, STATE_ID)))[0];
+      (await tx.select(applianceStateColumns).from(applianceState).where(eq(applianceState.id, STATE_ID)))[0];
     // The row is made once, on a box's first start; every other call only reads it. A claim's verdict reads it and
     // never waits for the database, so making it doesn't wait for a backup's hold either: it touches no files.
     let row = await read();

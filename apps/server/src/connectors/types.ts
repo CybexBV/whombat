@@ -491,11 +491,3 @@ export interface GoogleServices {
   workspace: GoogleWorkspace;
   tokens: ConnectionTokens;
 }
-
-/** Thrown by the foundation's stubs until a stream implements the adapter. */
-export class ConnectorNotImplementedError extends Error {
-  constructor(what: string) {
-    super(`Not implemented yet: ${what}`);
-    this.name = 'ConnectorNotImplementedError';
-  }
-}

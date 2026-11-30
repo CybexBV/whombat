@@ -4,9 +4,9 @@ import type { ClientsList, SignInsList } from '../signins/model';
 import {
   CLAIM_STEPS,
   CONNECT_AI_PROVIDERS,
-  CONNECT_AI_TEXT,
   claimStepKicker,
   connectAiStep,
+  connectAiText,
   readyProviders,
 } from './claim-steps';
 import { COPY } from './copy';
@@ -43,7 +43,7 @@ describe('the claim’s steps (first-day.md)', () => {
   it('are two, numbered on each step: where backups go isn’t one of them', () => {
     expect(CLAIM_STEPS).toEqual(['claim', 'ai']);
     expect(COPY.claim.kicker).toBe('CLAIM · STEP 1 OF 2');
-    expect(CONNECT_AI_TEXT.kicker).toBe(claimStepKicker('ai'));
+    expect(connectAiText().kicker).toBe(claimStepKicker('ai'));
     expect(claimStepKicker('ai')).toBe('CLAIM · STEP 2 OF 2');
   });
 
@@ -78,7 +78,7 @@ describe('Connect your AI (first-day.md)', () => {
 
   it('says who is ready, by name', () => {
     expect(readyProviders(clients(), signIns('claude', 'codex'))).toEqual(['codex', 'claude']);
-    expect(CONNECT_AI_TEXT.ready(['codex'], 'Dusty')).toContain('ChatGPT');
-    expect(CONNECT_AI_TEXT.ready(['codex', 'claude'], 'Dusty')).toContain('ChatGPT and Claude Code');
+    expect(connectAiText().ready(['codex'], 'Dusty')).toContain('ChatGPT');
+    expect(connectAiText().ready(['codex', 'claude'], 'Dusty')).toContain('ChatGPT and Claude Code');
   });
 });

@@ -88,8 +88,6 @@ export function thingPageCopy(locale?: string) {
     review: t('thingPage.thingPageCopy.review'),
     undoAsked: t('thingPage.thingPageCopy.undoAsked'),
     undoDone: t('thingPage.thingPageCopy.undoDone'),
-    remove: t('thingPage.thingPageCopy.remove'),
-    removeHint: (title: string) => t('thingPage.thingPageCopy.removeHint', { title }),
     activityEmpty: (name: string) => t('thingPage.thingPageCopy.activityEmpty', { name }),
     activityFailed: t('thingPage.thingPageCopy.activityFailed'),
     cancel: t('thingPage.thingPageCopy.cancel'),
@@ -99,7 +97,6 @@ export function thingPageCopy(locale?: string) {
     figuresFrom: (when: string) => t('thingPage.thingPageCopy.figuresFrom', { when }),
   } as const;
 }
-export const THING_PAGE_COPY = thingPageCopy();
 
 /** How many rows a table or list shows before “Show all” (a long Integrations table stays quick). */
 export const PANEL_ROWS_FIRST = 25;
@@ -418,7 +415,6 @@ export function quietLineCopy(locale?: string) {
     menuHint: t('thingPage.quietLineCopy.menuHint'),
   } as const;
 }
-export const QUIET_LINE_COPY = quietLineCopy();
 
 /**
  * Worth a look's lines on the phone (QN-01…QN-14; quiet-notices-mobile.md AP-4860…AP-4862): each line's way out by its
@@ -533,7 +529,6 @@ export function accessTierWords(locale?: string): Record<ThingPageAccessItem['ti
     mixed: t('data.thingPage.tier.mixed'),
   };
 }
-export const ACCESS_TIER_WORDS = accessTierWords();
 
 export interface AccessRowView {
   label: string;

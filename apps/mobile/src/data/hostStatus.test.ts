@@ -11,9 +11,9 @@ import {
   columnStack,
   cpuMeasured,
   dayReadout,
-  HOST_CHARTS,
-  HOST_RANGE_OPTIONS,
+  hostCharts,
   hostDiskTone,
+  hostRangeOptions,
   hostSectionKind,
   indexAtX,
   linePath,
@@ -37,8 +37,8 @@ describe('the section (BS-01, BS-06)', () => {
   });
 
   it('names the charts and the ranges with the contracts’ words, in the web’s order', () => {
-    expect(HOST_CHARTS.map((c) => c.label)).toEqual(['Processor', 'Network speed', 'Data per day', 'Disk']);
-    expect(HOST_RANGE_OPTIONS.map((o) => [o.value, o.label])).toEqual([
+    expect(hostCharts().map((c) => c.label)).toEqual(['Processor', 'Network speed', 'Data per day', 'Disk']);
+    expect(hostRangeOptions().map((o) => [o.value, o.label])).toEqual([
       ['hour', 'Last hour'],
       ['day', '24 hours'],
       ['week', '7 days'],

@@ -143,6 +143,7 @@ const maker = (over: Partial<Maker> = {}): Maker => ({
   label: backupDownloadLabel(1_833_000),
   starting: false,
   error: null,
+  passwordError: false,
   defaults: { differ: false, saving: false, saved: false, save: async () => {} },
   file: null,
   step: 'choose',
@@ -205,7 +206,9 @@ describe('download panel (AP-1212, AP-1213)', () => {
     expect(p.make).toEqual({ label: 'Download · 1.8 MB', busy: false });
     expect(p.defaults).toEqual({ offer: true, saving: false, saved: null });
 
-    const short = backupDownloadPanel(maker({ error: BACKUP_COPY.download.passwordShort }));
+    const short = backupDownloadPanel(
+      maker({ error: BACKUP_COPY.download.passwordShort, passwordError: true }),
+    );
     expect(short.step === 'choose' && short.passwordError).toBe('Use at least 10 characters.');
     expect(short.step === 'choose' && short.notes).toEqual([]);
 

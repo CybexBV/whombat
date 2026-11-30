@@ -20,9 +20,6 @@ import type {
 import { DESK_PAGE_WIDGETS_MAX, parseDeskShapeKey } from '@whombat/core';
 import { WEATHER_NEWS_MINOR } from '@whombat/protocol/session';
 
-/** The protocol minor that reads `photo`, `board` and accounts' widgets. */
-export const PHOTO_BOARD_ACCOUNTS_MINOR = 2;
-
 const NEW_VIEWS: ReadonlySet<string> = new Set(['photo', 'board']);
 /** The widget types and views an app below `WEATHER_NEWS_MINOR` doesn't know. */
 const WEATHER_NEWS_TYPES: ReadonlySet<string> = new Set(['weather', 'news']);

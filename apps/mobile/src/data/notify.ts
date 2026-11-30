@@ -88,12 +88,6 @@ export function dndPresets(locale?: string): readonly { preset: DndPreset; label
   const labels = dndPresetLabels(locale);
   return (['30m', '1h', 'tomorrow'] as const).map((preset) => ({ preset, label: labels[preset] }));
 }
-export const DND_PRESETS = dndPresets();
-
-export function dndHint(locale?: string): string {
-  return mobileTranslator(locale).t('data.notify.dndHint');
-}
-export const DND_HINT = dndHint();
 
 /** `7:30`, `0730`, `07:30` → `07:30`; null for anything that isn't a time of day. */
 export function parseClock(value: string): string | null {
@@ -129,22 +123,3 @@ export function dndUntilClock(
 export function nextWholeHour(now: DateInput, timeZone: string): string {
   return `${formatClock(toDate(now).getTime() + 3_600_000, timeZone).slice(0, 2)}:00`;
 }
-
-/* Quiet hours --------------------------------------------------------------------------------------------------------- */
-
-export function quietHoursHint(locale?: string): string {
-  return mobileTranslator(locale).t('data.notify.quietHoursHint');
-}
-export const QUIET_HOURS_HINT = quietHoursHint();
-
-/* Previews ------------------------------------------------------------------------------------------------------------ */
-
-/** Settings → Notifications' message-text switch (CT-286, AP-809), the web's words. */
-export function previewsTitle(locale?: string): string {
-  return mobileTranslator(locale).t('data.notify.previewsTitle');
-}
-export function previewsHint(locale?: string): string {
-  return mobileTranslator(locale).t('data.notify.previewsHint');
-}
-export const PREVIEWS_TITLE = previewsTitle();
-export const PREVIEWS_HINT = previewsHint();

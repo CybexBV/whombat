@@ -8,7 +8,7 @@ import (
 	"rackoon/internal/proto"
 )
 
-// Vectors from docs/handoff/docs/ACCEPTANCE.md section 7.
+// Format and threshold vectors: the texts alerts and banners must show.
 
 func TestTempLevel(t *testing.T) {
 	cases := []struct {

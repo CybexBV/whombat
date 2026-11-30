@@ -137,7 +137,7 @@ a full set. The certificate watch judges every served host; Cloudflare's two cer
   owner's app hears `principal.created`. A wrong, used, withdrawn or expired invitation is refused (`invite_invalid`,
   `invite_used`, `invite_expired`) and counts toward ten failed tries per device an hour; it is judged under the members'
   lock. Inviting and joining wait (`members_later`) while the release the box would go back to after a failed update
-  doesn't know members (`NewerAutomationsGate.membersReady`, `runtime_releases` from `0050_members_channels`): that
+  doesn't know members (`NewerAutomationsGate.membersReady`, `runtime_releases` from `0051_members_channels`): that
   release takes every enrolled device for the owner's, so no member exists on a database it may run on again. The owner lists members and
   open invitations (`members.list`), withdraws an invitation, changes a member's access (`members.setAccess`, held from
   the member's next request) or removes them (`members.remove`): every device of theirs is revoked in that commit

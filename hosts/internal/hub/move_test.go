@@ -18,7 +18,7 @@ func TestMoveAgents(t *testing.T) {
 		{Name: "enp1s0", Up: true, Prefixes: []netip.Prefix{pfx("10.100.1.81/24")}},
 		{Name: "wlan0", Up: true, Prefixes: []netip.Prefix{pfx("10.100.1.97/24")}},
 	}
-	e := headlessEnv(t, func(c *Config) {
+	e := newEnv(t, func(c *Config) {
 		c.AgentURL, c.AgentListen = "wss://10.100.1.81:8443", ":8443"
 		c.Interfaces = func() ([]netaddrs.Interface, error) {
 			mu.Lock()

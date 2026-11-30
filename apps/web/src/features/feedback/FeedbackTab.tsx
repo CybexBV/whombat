@@ -5,6 +5,7 @@ import { ButtonLink } from '../../components/Button';
 import { EmptyNote, ErrorNote, SkeletonRows } from '../../components/ListState';
 import { SectionLabel } from '../../components/SectionLabel';
 import { Tag } from '../../components/Tag';
+import { liveT } from '../../i18n/live';
 import settings from '../settings/SettingsScreen.module.css';
 import { assessmentLabel, FEEDBACK_TEXT, intakeLabel, reportsLine, warningsLine } from './copy';
 import styles from './Feedback.module.css';
@@ -84,7 +85,7 @@ export function FeedbackTab({ burrow }: { burrow: string }) {
                   <RouterButtonLink
                     variant="secondary"
                     size="md"
-                    aria-label={`Open ${i.name}`}
+                    aria-label={liveT('feedbackCopy.openName', { name: i.name })}
                     to="/settings/feedback/$id"
                     params={{ id: i.id }}
                   >

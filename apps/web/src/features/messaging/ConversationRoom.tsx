@@ -154,9 +154,6 @@ export interface RoomSettle {
   onOpenAgain: (message: Message) => void;
 }
 
-/** What “is thinking” says under a thread's first message in a threaded room (the mock's words, AP-2405). */
-export const LOOKING_INTO_IT = 'is looking into it';
-
 /**
  * A conversation: header, optional tabs, the scrolling message column and the composer. Live through
  * `conv:<id>`; opens with the newest message in view and follows new ones while the reader is at the
@@ -216,12 +213,19 @@ export function ConversationRoom({
     (rootId: string): ThreadWork | null => {
       const work = liveWork(rootId);
       if (!working) return work;
-      if (work?.text === 'is thinking') return { ...work, text: LOOKING_INTO_IT };
+      // What “is thinking” says under a thread's first message in a threaded room (the mock's words).
+      if (work?.thinking === 'own') return { ...work, text: t('messages.lookingIntoIt') };
       // Its own turn there comes before what it handed to T3 Code (t3code-handoff.md AP-6612).
       if ((work && !work.by) || !assistantId || !working(rootId)) return work;
-      return { agentId: assistantId, text: LOOKING_INTO_IT, progress: null, tone: 'live' };
+      return {
+        agentId: assistantId,
+        text: t('messages.lookingIntoIt'),
+        progress: null,
+        tone: 'live',
+        thinking: 'own',
+      };
     },
-    [liveWork, working, assistantId],
+    [liveWork, working, assistantId, t],
   );
   // `/` offers the agent's skills (SL-09): asked for once a draft starts with `/`; in the person's own rooms at once,
   // since `/ command` shows only when there is something behind it (WX-08). There the agent is addressed without a

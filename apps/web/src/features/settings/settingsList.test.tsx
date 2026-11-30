@@ -7,7 +7,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { settingsDetailWords, settingsListWords, settingsPageWords } from '@whombat/client';
 import { DESK_TEXT, type DeskUnlockRequest } from '@whombat/client/desk';
-import { THIS_WHOMBAT_TEXT } from '@whombat/client/managed';
+import { thisWhombatText } from '@whombat/client/managed';
 import { type ApplianceStatus, sessionOps } from '@whombat/client/session';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppServices } from '../../app/services';
@@ -146,7 +146,7 @@ describe('What needs you, above the list', () => {
     vi.spyOn(sessionOps, 'applianceStatus').mockResolvedValue(status);
     vi.spyOn(sessionOps, 'endpointsList').mockResolvedValue({ endpoints: [] });
     renderApp('/settings', managed());
-    const backups = await screen.findByText(THIS_WHOMBAT_TEXT.backupsOff);
+    const backups = await screen.findByText(thisWhombatText('en').backupsOff);
     const needs = document.querySelectorAll('[data-settings-need]');
     expect(needs[0]?.textContent).toContain(DESK_TEXT.unlock.title);
     expect(backups.closest('a')?.getAttribute('href')).toContain('tab=backups');
@@ -159,7 +159,7 @@ describe('What needs you, above the list', () => {
     vi.spyOn(sessionOps, 'applianceStatus').mockResolvedValue(status);
     vi.spyOn(sessionOps, 'endpointsList').mockResolvedValue({ endpoints: [] });
     renderApp('/settings', managed());
-    await screen.findByText(THIS_WHOMBAT_TEXT.backupsOff);
+    await screen.findByText(thisWhombatText('en').backupsOff);
     await user.type(screen.getByRole('searchbox', { name: LIST.search }), 'backups');
     await waitFor(() => expect(document.querySelector('[data-settings-needs]')).toBeNull());
   });

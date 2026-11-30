@@ -1,8 +1,8 @@
 import {
   ControlError,
-  PASSKEY_COPY,
   PasskeyCancelled,
   PasskeyError,
+  passkeyCopy,
   passkeyErrorOf,
   passkeyErrorText,
 } from '@whombat/client/managed';
@@ -43,7 +43,7 @@ describe('passkeys through Credential Manager (AP-798)', () => {
   it('a passkey kept for a retired Whombat’s kit says so (and is no `gone`, which alone is forgotten)', () => {
     const kept = new ControlError('passkey_invalid', 'Kept.', {}, 'passkey_kept_for_kit');
     expect(passkeyErrorOf(kept)).toBe('kept');
-    expect(passkeyErrorText(kept)).toBe(PASSKEY_COPY.errors.kept);
+    expect(passkeyErrorText(kept)).toBe(passkeyCopy('en').errors.kept);
   });
 });
 

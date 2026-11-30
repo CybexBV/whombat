@@ -9,14 +9,10 @@ import {
   accountOf,
   agoText,
   appliancesEmptyText,
-  type ClaimCard,
   type ClaimRequest,
   type ControlApi,
   type ControlSession,
-  type CreateOrgInput,
   confirmationSignature,
-  createOrgErrorKey,
-  createOrgForm,
   formatScreenLettersInput,
   isKitBackupGap,
   isRetired,
@@ -34,7 +30,6 @@ import {
   PasskeyCancelled,
   PasskeyError,
   type PasskeyPlatform,
-  parseClaimQr,
   passkeyErrorText,
   passkeyName,
   type RecoveryKit,
@@ -45,30 +40,17 @@ import {
   type ScreenSignInAsking,
   type ScreenSignInDeps,
   type ScreenSignInStep,
-  type SignupInfo,
   screenSignInRequest,
   screenSignInStart,
   screenSignInSubmit,
   setUpOnePasskey,
   signInErrorText,
-  type WaitlistInput,
-  WHOMBAT_LINK_TEXT,
-  waitlistErrorText,
   whombatNameError,
 } from '@whombat/client/managed';
 import { type ApplianceSession, OperationError, sessionOps } from '@whombat/client/session';
-import { formatSignupCode, normaliseSignupCode, type SignupMode } from '@whombat/control-contracts';
-import { normalizeClaimSecret } from '@whombat/protocol/session';
+import type { SignupMode } from '@whombat/control-contracts';
 import { ArrowRight } from 'lucide-react';
-import {
-  type FormEvent,
-  type ReactNode,
-  type TextareaHTMLAttributes,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-} from 'react';
+import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { AuthLayout } from '../app/auth/AuthLayout';
 import { Button } from '../components/Button';
 import { cx } from '../components/cx';
@@ -77,7 +59,13 @@ import { Input } from '../components/Input';
 import { SectionLabel } from '../components/SectionLabel';
 import { StatusDot } from '../components/StatusDot';
 import { SCREEN_MODE_TEXT } from '../features/screens/screenMode/model';
-import { BACKUP_OPTIONS_TEXT, KIT_GAP_TEXT, PASSKEY_COPY, SIGN_IN_NEW_TEXT } from '../i18n/clientWords';
+import {
+  BACKUP_OPTIONS_TEXT,
+  KIT_GAP_TEXT,
+  PASSKEY_COPY,
+  SIGN_IN_NEW_TEXT,
+  WHOMBAT_LINK_TEXT,
+} from '../i18n/clientWords';
 import { COPY, pairingOffText } from '../i18n/managed';
 import { currentLocale, useWebI18n } from '../i18n/provider';
 import { saveBlob } from '../lib/saveBlob';
@@ -379,341 +367,6 @@ export function VerifyScreen({
   );
 }
 
-/**
- * An emailed invitation's link, signed out: one tap signs the invited address in. A tap rather than on
- * opening, so a mail scanner that opens links doesn't use the one-time link up. `onContinue` rejects only when control
- * couldn't be reached; a link control refuses goes back to the email sign-in.
- */
-export function InvitationScreen({
-  email,
-  onContinue,
-}: {
-  email: string | null;
-  onContinue: () => Promise<void>;
-}) {
-  const t = COPY.invite;
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const go = () => {
-    setBusy(true);
-    setError(null);
-    onContinue().catch(() => {
-      setBusy(false);
-      setError(COPY.signIn.unreachable);
-    });
-  };
-  return (
-    <AuthLayout kicker={t.kicker} title={t.title} sub={t.sub} tip={COPY.signIn.tip}>
-      <div className={styles.form}>
-        <ErrorLine text={error} />
-        <div className={styles.actions}>
-          <Button variant="primary" size="lg" disabled={busy} onClick={go}>
-            {busy ? COPY.signIn.verifying : email ? t.continueAs(email) : t.continue}
-          </Button>
-        </div>
-      </div>
-    </AuthLayout>
-  );
-}
-
-/** The invitation's link opened while someone else is signed in here: whose account to carry on with. */
-export function InvitationOtherAccountScreen({
-  invited,
-  current,
-  onSwitch,
-  onStay,
-}: {
-  invited: string;
-  current: string;
-  onSwitch: () => Promise<void>;
-  onStay: () => void;
-}) {
-  const t = COPY.invite;
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const go = () => {
-    setBusy(true);
-    setError(null);
-    onSwitch().catch(() => {
-      setBusy(false);
-      setError(COPY.signIn.unreachable);
-    });
-  };
-  return (
-    <AuthLayout kicker={t.kicker} title={t.otherTitle} sub={t.other(invited, current)} tip={COPY.signIn.tip}>
-      <div className={styles.form}>
-        <ErrorLine text={error} />
-        <div className={styles.actions}>
-          <Button variant="primary" size="lg" disabled={busy} onClick={go}>
-            {busy ? COPY.signIn.verifying : t.continueAs(invited)}
-          </Button>
-          <Button variant="secondary" size="lg" disabled={busy} onClick={onStay}>
-            {t.stayAs(current)}
-          </Button>
-        </div>
-      </div>
-    </AuthLayout>
-  );
-}
-
-/* First run: the organization (BL-21, AP-124) ------------------------------------------------------------------ */
-
-/** A textarea in the inputs' language (`Input size="lg"`). */
-function TextArea(props: TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea {...props} className={cx(styles.textarea, props.className)} />;
-}
-
-/** The invite code as it's typed (BL-22): upper case, any spacing; normalised only when sent. */
-function CodeField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  return (
-    <Field label={COPY.org.code} hint={COPY.org.codeHint}>
-      {(id) => (
-        <Input
-          id={id}
-          size="lg"
-          className={cx(styles.mono, styles.codeInput)}
-          placeholder={COPY.org.codePlaceholder}
-          autoComplete="off"
-          autoCapitalize="characters"
-          autoCorrect="off"
-          spellCheck={false}
-          maxLength={64}
-          value={value}
-          onChange={(e) => onChange(e.target.value.toUpperCase())}
-        />
-      )}
-    </Field>
-  );
-}
-
-/**
- * The organization, created by its account (BL-21): “Company name”, the unticked “I agree to the Whombat Subscription
- * Terms”, and the invite code when the signup mode needs one (prefilled from a `/signup#code=` link). In `waitlist`
- * mode without a code it is the waitlist, with “I have an invite code”; in `invite` mode it says so.
- */
-export function CreateOrgScreen({
-  info,
-  heldCode,
-  email,
-  onCreate,
-  onWaitlist,
-}: {
-  /** `signup.info`; null when this control has none (the plain form). */
-  info: SignupInfo | null;
-  /** The code a `/signup#code=` link brought, held since. */
-  heldCode: string | null;
-  /** The signed-in account's email (the waitlist uses it). */
-  email: string;
-  onCreate: (input: Omit<CreateOrgInput, 'terms'>) => Promise<void>;
-  onWaitlist: (input: WaitlistInput) => Promise<void>;
-}) {
-  const t = COPY.org;
-  const [name, setName] = useState('');
-  const [code, setCode] = useState(() => (heldCode ? (formatSignupCode(heldCode) ?? heldCode) : ''));
-  const [agreed, setAgreed] = useState(false);
-  const [wantsCode, setWantsCode] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const form = createOrgForm(info, { heldCode: heldCode !== null, wantsCode });
-  if (form.waitlist)
-    return (
-      <WaitlistScreen
-        info={info}
-        email={email}
-        onJoin={onWaitlist}
-        onHaveCode={() => {
-          setError(null);
-          setWantsCode(true);
-        }}
-      />
-    );
-  const typedCode = form.showCode ? code.trim() : '';
-  const ready = agreed && !!name.trim() && (!form.codeRequired || !!typedCode);
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    const value = name.trim();
-    if (!value || !ready) return;
-    // Not a code at all (BL-22's alphabet): said here, without a try at control.
-    if (typedCode && normaliseSignupCode(typedCode) === null) {
-      setError(t.errors.signup_code_invalid);
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      await onCreate({ name: value, code: typedCode ? formatSignupCode(typedCode) : null });
-    } catch (err) {
-      setError(t.errors[createOrgErrorKey(err)]);
-      setBusy(false);
-    }
-  };
-  return (
-    <AuthLayout kicker={t.kicker} title={t.title} sub={form.inviteOnly ? t.inviteOnly : t.sub} tip={t.tip}>
-      <form className={styles.form} onSubmit={(e) => void submit(e)}>
-        <Field label={t.name}>
-          {(id) => (
-            <Input
-              id={id}
-              size="lg"
-              required
-              maxLength={80}
-              autoComplete="organization"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-          )}
-        </Field>
-        {form.showCode && <CodeField value={code} onChange={setCode} />}
-        <TermsCheck
-          checked={agreed}
-          onChange={setAgreed}
-          agree={t.termsAgree}
-          link={t.termsLink}
-          href="/legal/subscription-terms"
-        />
-        <ErrorLine text={error} />
-        <div className={styles.actions}>
-          <Button variant="primary" size="lg" type="submit" disabled={busy || !ready}>
-            {busy ? t.creating : t.create}
-          </Button>
-          {info?.mode === 'waitlist' && wantsCode && heldCode === null && (
-            <Button
-              variant="link"
-              onClick={() => {
-                setError(null);
-                setWantsCode(false);
-              }}
-            >
-              {t.noCode}
-            </Button>
-          )}
-        </div>
-      </form>
-    </AuthLayout>
-  );
-}
-
-/**
- * The waitlist (BL-23, AP-127): on the create-org screen in `waitlist` mode, and public at `/waitlist`. Signed in, the
- * account's email is used; signed out, it's asked. Outside `waitlist` mode `/waitlist` says how to get in instead.
- */
-export function WaitlistScreen({
-  info,
-  email,
-  onJoin,
-  onHaveCode,
-  onStart,
-}: {
-  info: SignupInfo | null;
-  /** The signed-in account's email; null asks for one. */
-  email: string | null;
-  onJoin: (input: WaitlistInput) => Promise<void>;
-  /** “I have an invite code”. */
-  onHaveCode?: () => void;
-  /** “Get started” (to `/signup`) when there's no waitlist. */
-  onStart?: () => void;
-}) {
-  const t = COPY.waitlist;
-  const [typed, setTyped] = useState('');
-  const [company, setCompany] = useState('');
-  const [note, setNote] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [joined, setJoined] = useState<string | null>(null);
-  if (info && info.mode !== 'waitlist' && !joined)
-    return (
-      <AuthLayout
-        kicker={t.kicker}
-        title={info.mode === 'open' ? t.openTitle : t.inviteTitle}
-        sub={info.mode === 'open' ? t.open : t.invite}
-        tip={t.tip}
-      >
-        {onStart && (
-          <div className={styles.actions}>
-            <Button variant="primary" size="lg" onClick={onStart}>
-              {t.start}
-            </Button>
-          </div>
-        )}
-      </AuthLayout>
-    );
-  if (joined) return <AuthLayout kicker={t.kicker} title={t.doneTitle} sub={t.done(joined)} tip={t.tip} />;
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    const address = (email ?? typed).trim();
-    if (!address) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await onJoin({ email: address, company, note });
-      setJoined(address);
-    } catch (err) {
-      setError(waitlistErrorText(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <AuthLayout kicker={t.kicker} title={t.title} sub={t.sub} tip={t.tip}>
-      <form className={styles.form} onSubmit={(e) => void submit(e)}>
-        {email === null ? (
-          <Field label={t.email}>
-            {(id) => (
-              <Input
-                id={id}
-                type="email"
-                size="lg"
-                autoComplete="email"
-                required
-                value={typed}
-                onChange={(e) => setTyped(e.target.value)}
-              />
-            )}
-          </Field>
-        ) : (
-          <Field label={t.email}>
-            {(id) => <Input id={id} type="email" size="lg" readOnly value={email} />}
-          </Field>
-        )}
-        <Field label={t.company} hint={t.optional}>
-          {(id) => (
-            <Input
-              id={id}
-              size="lg"
-              autoComplete="organization"
-              maxLength={120}
-              value={company}
-              onChange={(e) => setCompany(e.target.value)}
-            />
-          )}
-        </Field>
-        <Field label={t.note} hint={t.optional}>
-          {(id) => (
-            <TextArea
-              id={id}
-              rows={3}
-              maxLength={500}
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-            />
-          )}
-        </Field>
-        <ErrorLine text={error} />
-        <div className={styles.actions}>
-          <Button variant="primary" size="lg" type="submit" disabled={busy}>
-            {busy ? t.joining : t.join}
-          </Button>
-          {onHaveCode && (
-            <Button variant="link" onClick={onHaveCode}>
-              {COPY.org.haveCode}
-            </Button>
-          )}
-        </div>
-      </form>
-    </AuthLayout>
-  );
-}
-
 /* Appliance list ------------------------------------------------------------------------------------------ */
 
 export function AppliancesScreen({
@@ -992,12 +645,7 @@ function NameEditor({
 
 /* Claim (CC-09, AP-47) ---------------------------------------------------------------------------------- */
 
-export {
-  type ClaimCard,
-  type ClaimRequest,
-  claimErrorKey,
-  parseClaimQr,
-} from '@whombat/client/managed';
+export type { ClaimRequest } from '@whombat/client/managed';
 
 /** The person's name on the Whombat, asked only when the cloud account has none. */
 function NameField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
@@ -1128,8 +776,7 @@ export function ClaimFoundScreen({
   notice,
   onClaim,
   onNotThisOne,
-  onCard,
-}: ClaimScreenProps & { box: NearbyAppliance; onNotThisOne: () => void; onCard?: () => void }) {
+}: ClaimScreenProps & { box: NearbyAppliance; onNotThisOne: () => void }) {
   const { t } = useWebI18n();
   const [typed, setTyped] = useState('');
   const [name, setName] = useState('');
@@ -1182,13 +829,6 @@ export function ClaimFoundScreen({
           </Button>
         </div>
       </form>
-      <div className={styles.actions}>
-        {onCard && (
-          <Button variant="link" onClick={onCard}>
-            {COPY.claim.withCard}
-          </Button>
-        )}
-      </div>
     </AuthLayout>
   );
 }
@@ -1198,13 +838,10 @@ export function ClaimPickScreen({
   boxes,
   onPick,
   onNone,
-  onCard,
 }: {
   boxes: NearbyAppliance[];
   onPick: (box: NearbyAppliance) => void;
   onNone: () => void;
-  /** The card's claim, where it is still offered (gone from the hosted flow with Whombat Link). */
-  onCard?: () => void;
 }) {
   const { t } = useWebI18n();
   return (
@@ -1237,11 +874,6 @@ export function ClaimPickScreen({
         <Button variant="link" onClick={onNone}>
           {COPY.claim.noneOfThese}
         </Button>
-        {onCard && (
-          <Button variant="link" onClick={onCard}>
-            {COPY.claim.withCard}
-          </Button>
-        )}
       </div>
     </AuthLayout>
   );
@@ -1251,7 +883,7 @@ export function ClaimPickScreen({
  * No box found on this network, or not this one (CC-13): the phone or computer has to be on the Whombat's network.
  * “Look again” asks `claims.nearby` again; the card stays the way for a box without a screen.
  */
-export function ClaimNoneScreen({ onLookAgain, onCard }: { onLookAgain: () => void; onCard?: () => void }) {
+export function ClaimNoneScreen({ onLookAgain }: { onLookAgain: () => void }) {
   return (
     <AuthLayout
       kicker={COPY.claim.kicker}
@@ -1262,99 +894,6 @@ export function ClaimNoneScreen({ onLookAgain, onCard }: { onLookAgain: () => vo
       <div className={styles.actions}>
         <Button variant="primary" size="lg" onClick={onLookAgain}>
           {COPY.claim.lookAgain}
-        </Button>
-      </div>
-      <div className={styles.actions}>
-        {onCard && (
-          <Button variant="link" onClick={onCard}>
-            {COPY.claim.withCard}
-          </Button>
-        )}
-      </div>
-    </AuthLayout>
-  );
-}
-
-/** The factory card, for a box without a screen (CC-02): typed, or the text of its QR code. */
-export function ClaimCardScreen({
-  initial,
-  askName,
-  busy,
-  error,
-  notice,
-  onClaim,
-  onCode,
-}: ClaimScreenProps & { initial?: ClaimCard | null; onCode: () => void }) {
-  const [device, setDevice] = useState(initial?.device ?? '');
-  const [secret, setSecret] = useState(initial?.secret ?? '');
-  const [qr, setQr] = useState('');
-  const [name, setName] = useState('');
-  const [agreed, setAgreed] = useState(false);
-  const onQr = (text: string) => {
-    setQr(text);
-    const card = parseClaimQr(text);
-    if (card) {
-      setDevice(card.device);
-      setSecret(card.secret);
-    }
-  };
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!agreed) return;
-    onClaim({ method: 'card', device: device.trim(), secret: normalizeClaimSecret(secret) }, name.trim());
-  };
-  return (
-    <AuthLayout
-      kicker={COPY.claim.kicker}
-      title={COPY.claim.cardTitle}
-      sub={COPY.claim.cardSub}
-      tip={COPY.claim.cardTip}
-    >
-      <form className={styles.form} onSubmit={submit}>
-        <Field label={COPY.claim.device}>
-          {(id) => (
-            <Input
-              id={id}
-              size="lg"
-              className={styles.mono}
-              placeholder={COPY.claim.devicePlaceholder}
-              required
-              value={device}
-              onChange={(e) => setDevice(e.target.value)}
-            />
-          )}
-        </Field>
-        <Field label={COPY.claim.secret}>
-          {(id) => (
-            <Input
-              id={id}
-              size="lg"
-              className={styles.mono}
-              placeholder={COPY.claim.secretPlaceholder}
-              required
-              autoComplete="off"
-              value={secret}
-              onChange={(e) => setSecret(e.target.value)}
-            />
-          )}
-        </Field>
-        <Field label={COPY.claim.paste}>
-          {(id) => (
-            <Input id={id} className={styles.mono} value={qr} onChange={(e) => onQr(e.target.value)} />
-          )}
-        </Field>
-        {askName && <NameField value={name} onChange={setName} />}
-        <TermsCheck checked={agreed} onChange={setAgreed} />
-        {notice ?? <ErrorLine text={error} />}
-        <div className={styles.actions}>
-          <Button variant="primary" size="lg" type="submit" disabled={busy || !agreed}>
-            {busy ? COPY.claim.claiming : COPY.claim.claim}
-          </Button>
-        </div>
-      </form>
-      <div className={styles.actions}>
-        <Button variant="link" onClick={onCode}>
-          {COPY.claim.withCode}
         </Button>
       </div>
     </AuthLayout>
@@ -1406,8 +945,7 @@ export function RecoveryKitScreen({
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    // With backups set up, the kit also carries what restoring them needs (none yet is fine). What this
-    // app can't write whole is left out and said so (AP-265).
+    // The kit also carries what restoring backups needs; what can't be written whole is left out, and said.
     void loadKitBackup(session).then(setBackup);
     const register = () =>
       sessionOps
@@ -1893,10 +1431,10 @@ export function SetupScreen({
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const ways = [
-    ...(onPasskey ? [PASSKEY_COPY.setupWay] : []),
-    ...(onScreen ? [COPY.screen.way] : []),
-    ...t.ways,
+  const ways: { id: 'passkey' | 'screen' | 'other'; words: string }[] = [
+    ...(onPasskey ? [{ id: 'passkey' as const, words: PASSKEY_COPY.setupWay }] : []),
+    ...(onScreen ? [{ id: 'screen' as const, words: COPY.screen.way }] : []),
+    ...t.ways.map((words) => ({ id: 'other' as const, words })),
   ];
   const withPasskey = async () => {
     if (!onPasskey) return;
@@ -1914,9 +1452,9 @@ export function SetupScreen({
     <AuthLayout kicker={t.kicker} title={t.title} sub={t.sub} tip={t.tip}>
       <ul className={styles.card} aria-label={t.title}>
         {ways.map((way) => (
-          <li key={way} className={styles.row}>
-            <span className={styles.rowMain}>{way}</span>
-            {way === PASSKEY_COPY.setupWay && (
+          <li key={way.words} className={styles.row}>
+            <span className={styles.rowMain}>{way.words}</span>
+            {way.id === 'passkey' && (
               <Button
                 variant="secondary"
                 size="sm"
@@ -1927,7 +1465,7 @@ export function SetupScreen({
                 {PASSKEY_COPY.setupUse}
               </Button>
             )}
-            {way === COPY.screen.way && onScreen && (
+            {way.id === 'screen' && onScreen && (
               <Button
                 variant="secondary"
                 size="sm"

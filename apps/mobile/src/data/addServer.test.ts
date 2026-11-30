@@ -4,7 +4,7 @@ import type { HostInstall, HostPendingEnrollment, VaultEntry } from '@whombat/co
 import { FIXTURE_SSH_FINGERPRINT, vaultSshDeployKey } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 import {
-  ADD_SERVER_COPY,
+  addServerCopy,
   carriesOnText,
   keyRows,
   pendingRows,
@@ -115,8 +115,8 @@ describe('Add a server on the phone', () => {
 
   it('takes a server name as the web does', () => {
     expect(serverNameProblem('pve-03')).toBeNull();
-    expect(serverNameProblem('-bad')).toBe(ADD_SERVER_COPY.nameRule);
-    expect(serverNameProblem('a b')).toBe(ADD_SERVER_COPY.nameRule);
+    expect(serverNameProblem('-bad')).toBe(addServerCopy().nameRule);
+    expect(serverNameProblem('a b')).toBe(addServerCopy().nameRule);
   });
 });
 

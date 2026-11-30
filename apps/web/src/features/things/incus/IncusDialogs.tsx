@@ -7,8 +7,6 @@
  * task tracker follows (toast with Show progress), and `onStarted` gets the task to act when it ends.
  */
 import {
-  BACKUP_COMPRESSION,
-  BACKUP_KEEP_DAYS,
   backupNameError,
   formatBytesBinary,
   formatDayTime,
@@ -24,6 +22,7 @@ import {
 import { useHostManageRead } from '@whombat/client/hosts/react';
 import type { HostBackupVolume, HostChoices, HostGuest } from '@whombat/core/domain';
 import { useState } from 'react';
+import { HOST_OPTIONS } from '../../../i18n/clientWords';
 import { liveT } from '../../../i18n/live';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { Check, FormDialog, SelectField, TextField } from '../manage/fields';
@@ -119,7 +118,7 @@ export function IncusBackupDialog({ burrow, serverId, guest, onClose }: Base) {
         />
         <SelectField
           label={t('incus.keepFor')}
-          options={BACKUP_KEEP_DAYS}
+          options={HOST_OPTIONS.backupKeepDays}
           value={days}
           error={fields.expiresAt ?? fields.expires_at}
           onChange={(e) => setDays(e.target.value)}
@@ -127,7 +126,7 @@ export function IncusBackupDialog({ burrow, serverId, guest, onClose }: Base) {
       </div>
       <SelectField
         label={liveT('srv.compression')}
-        options={BACKUP_COMPRESSION}
+        options={HOST_OPTIONS.backupCompression}
         value={compression}
         onChange={(e) => setCompression(e.target.value)}
       />

@@ -25,7 +25,6 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
 
 /** You: Profile by default. */
 export type YouPart = 'profile' | 'notifications' | 'devices' | 'links' | 'prompts';
-export const YOU_PARTS: readonly YouPart[] = ['profile', 'notifications', 'devices', 'links', 'prompts'];
 
 /** The assistant's group: its name and face by default. */
 export type AgentGroupPart = 'profile' | 'ai' | 'memory' | 'may' | 'ahead' | 'council';
@@ -91,8 +90,6 @@ export function isMovedAdvancedPart(value: unknown): value is MovedAdvancedPart 
 export function settingsGroupText(locale?: string | null) {
   const tr = clientTranslator(locale);
   return {
-    title: tr.t('settings.title'),
-    subtitle: (agent: string) => tr.t('settings.subtitle', { Name: agentWords(agent, locale).Name }),
     groups: (agent: string): Record<SettingsGroup, string> => ({
       you: tr.t('settings.group.you'),
       agent: agentWords(agent, locale).Name,
@@ -117,22 +114,8 @@ export function settingsGroupText(locale?: string | null) {
       council: tr.t('settings.agent.council'),
     }),
     partsLabel: (group: string) => tr.t('settings.partsLabel', { group }),
-    advanced: {
-      intro: tr.t('settings.advanced.intro'),
-      sections: (agent: string): Record<AdvancedSection, string> => {
-        const NAME = agentWords(agent, locale).Name.toUpperCase();
-        return {
-          ai: tr.t('settings.advanced.section.ai', { NAME }),
-          work: tr.t('settings.advanced.section.work', { NAME }),
-          whombat: tr.t('settings.advanced.section.whombat'),
-        };
-      },
-      back: tr.t('settings.group.advanced'),
-    },
   };
 }
-
-export const SETTINGS_GROUP_TEXT = settingsGroupText();
 
 /**
  * The Settings home (the final design, docs/decisions/final-settings-vault-files-usage.md; settings-phone-link.md):
@@ -162,35 +145,8 @@ export function settingsHomeText(locale?: string | null) {
   const tr = clientTranslator(locale);
   return {
     title: tr.t('settings.title'),
-    subtitle: (agent: string) => tr.t('settings.homeSubtitle', { Name: agentWords(agent, locale).Name }),
-    oftenUsed: tr.t('settings.oftenUsed'),
-    allSettings: tr.t('settings.allSettings'),
-    notifications: { title: tr.t('settings.notifications.title'), line: tr.t('settings.notifications.line') },
-    theme: { title: tr.t('settings.theme.title'), line: tr.t('settings.theme.line') },
-    themeNow: (name: string) => tr.t('settings.theme.now', { name }),
-    language: { title: tr.t('settings.language.title'), line: tr.t('settings.language.line') },
-    phoneApp: {
-      title: tr.t('settings.phoneApp.title'),
-      line: (qr: boolean) => tr.t(qr ? 'settings.phoneApp.lineQr' : 'settings.phoneApp.lineDownload'),
-      lineHere: tr.t('settings.phoneApp.lineHere'),
-      signedIn: (phones: readonly string[]) =>
-        phones.length === 1
-          ? tr.t('settings.phoneApp.signedInOne', { phone: phones[0] ?? '' })
-          : tr.tp('settings.phoneApp.signedInMany', phones.length),
-      terms: tr.t('settings.phoneApp.terms'),
-    },
-    needsYou: (first: string, more: number) =>
-      more > 0 ? tr.t('settings.needsYouMore', { first, more }) : first,
-    back: tr.t('settings.back'),
-    screensTitle: tr.t('settings.group.screens'),
-    loading: tr.t('settings.loading'),
-    failedTitle: tr.t('settings.failedTitle'),
-    failedLine: tr.t('settings.failedLine'),
-    retry: tr.t('settings.retry'),
   };
 }
-
-export const SETTINGS_HOME_TEXT = settingsHomeText();
 
 /** A group's row on the home: its name and what it holds, in one line. */
 export interface SettingsHomeRow {
@@ -282,64 +238,11 @@ export interface SettingsHere {
   /** The Whombat has Looks ahead's setting (`hasLooksAhead`); false leaves its part out. */
   looksAhead?: boolean;
 }
-
-/** You's parts that show: Devices and Shared links only on a box (a link needs Whombat's servers). */
-export function youParts(here: SettingsHere): YouPart[] {
-  return YOU_PARTS.filter((p) => (p !== 'devices' && p !== 'links') || here.managed);
-}
-
-/** Advanced's rows that show (Running where the host runs services, Spend where it answers, Diagnostics on a box). */
-export function advancedRowsHere(agent: string, here: SettingsHere, locale?: string | null): AdvancedRow[] {
-  return advancedRows(agent, locale).filter((row) => {
-    if (row.key === 'running') return here.services !== false;
-    if (row.key === 'spend') return here.spend !== false;
-    if (row.key === 'diagnostics') return here.managed;
-    return true;
-  });
-}
-
-export function isYouPart(value: unknown): value is YouPart {
-  return typeof value === 'string' && (YOU_PARTS as readonly string[]).includes(value);
-}
 export function isAgentGroupPart(value: unknown): value is AgentGroupPart {
   return typeof value === 'string' && (AGENT_GROUP_PARTS as readonly string[]).includes(value);
 }
 export function isAdvancedPart(value: unknown): value is AdvancedPart {
   return typeof value === 'string' && (ADVANCED_PARTS as readonly string[]).includes(value);
-}
-
-/** Where a place in Settings is: its group and, inside it, its part (absent: the group's first). */
-export interface SettingsPlace {
-  group: SettingsGroup;
-  part?: string;
-  /** A place on the part's page (`#spend`). */
-  hash?: string;
-}
-
-/**
- * Where an old Agent part went: Name and character is the assistant's Name and face, Notes is in Memory, the keys in
- * What it may do, the model, what it runs, spend and skills are Advanced's, and its schedules (Advanced's old page, which
- * sends them on to Automations).
- */
-export function agentPartPlace(part: string | undefined): SettingsPlace {
-  switch (part) {
-    case 'notes':
-      return { group: 'agent', part: 'memory' };
-    case 'model':
-      return { group: 'advanced', part: 'model' };
-    case 'keys':
-      return { group: 'agent', part: 'may' };
-    case 'services':
-      return { group: 'advanced', part: 'running' };
-    case 'schedules':
-      return { group: 'advanced', part: 'schedules' };
-    case 'spend':
-      return { group: 'advanced', part: 'spend' };
-    case 'skills':
-      return { group: 'advanced', part: 'skills' };
-    default:
-      return isAgentGroupPart(part) ? { group: 'agent', part } : { group: 'agent' };
-  }
 }
 
 /** The keys' page, a part of What the assistant may do (the phone draws it as a page of its own, opened from there). */
@@ -369,4 +272,3 @@ export function themeWords(locale?: string | null) {
     } satisfies Record<ThemeChoice, string>,
   };
 }
-export const THEME_WORDS = themeWords();

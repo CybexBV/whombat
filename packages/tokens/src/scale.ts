@@ -95,13 +95,6 @@ export const breakpoints = {
   canvasComments: 1200,
 } as const;
 
-/** `@media` query strings for the breakpoints (CSS variables cannot be used in media queries). */
-export const media = {
-  paneInline: `(min-width: ${breakpoints.pane}px)`,
-  paneOverlay: `(max-width: ${breakpoints.pane - 0.02}px)`,
-  canvasComments: `(min-width: ${breakpoints.canvasComments}px)`,
-} as const;
-
 /** Durations in ms. */
 export const durations = {
   /** Toggle knob translate. */

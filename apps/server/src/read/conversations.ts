@@ -1,10 +1,4 @@
-import {
-  type Conversation,
-  type ConversationSummary,
-  conversationLabel,
-  conversationLink,
-  notifyLevelOf,
-} from '@whombat/core';
+import { type Conversation, type ConversationSummary, conversationLink, notifyLevelOf } from '@whombat/core';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { roomByKey } from '../chats/rooms';
 import { unreadThreadCounts } from '../chats/unread';
@@ -45,11 +39,6 @@ export async function repoNames(db: Db, repoIds: readonly (string | null)[]): Pr
     .from(repos)
     .where(inArray(repos.id, ids));
   return new Map(rows.map((r) => [r.id, r.fullName]));
-}
-
-/** "feat/invoice-pdf", "Dusty". */
-export function whereOf(row: Pick<ConversationRow, 'kind' | 'title'>): string {
-  return conversationLabel(row);
 }
 
 export async function loadConversationRow(db: Db, id: string): Promise<ConversationRow | undefined> {

@@ -21,7 +21,7 @@ function draw() {
   document.documentElement.dataset.theme = theme;
   document.getElementById('theme-toggle').textContent = `Use ${theme === 'light' ? 'dark' : 'light'} theme`;
   const before = document.getElementById('before');
-  before.src = `../../${native ? '08-native-capture' : '01-groundwork'}/png/${p === 'phoneweb' ? 'phone-web' : p}-automations-${theme}.png`;
+  before.src = `../before/${p === 'phoneweb' ? 'phone-web' : p}-automations-${theme}.png`;
   before.hidden = s !== 'normal';
   document.getElementById('before-note').hidden = s !== 'normal';
   document.getElementById('no-before').hidden = s === 'normal';

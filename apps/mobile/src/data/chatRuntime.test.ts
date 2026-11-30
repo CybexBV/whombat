@@ -7,7 +7,7 @@ import type { ChatRuntimeView, Message, RanOn } from '@whombat/core';
 import { dusty, mara, PR482_MESSAGES, SEED_NOW } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 import { worldContext } from '../test/world';
-import { ranOnView, switchedParts } from './chatRuntime';
+import { ranOnView } from './chatRuntime';
 import { chatItems } from './messages';
 
 const base = PR482_MESSAGES[0] as Message;
@@ -70,8 +70,13 @@ describe('a reply’s ranOn (AP-2726…AP-2728)', () => {
     const messages = [reply(dusty.id, opus), reply(mara.id), reply(dusty.id, sol), reply(dusty.id, sol)];
     const ctx = worldContext();
     const inThread = chatItems(messages, ctx, { authors: true, threads: false, ranOn: { switches: true } });
-    expect(inThread.map((i) => i.ranOn?.switched ?? null)).toEqual([null, null, expect.any(String), null]);
-    expect(inThread[2]?.ranOn?.switched).toContain('ChatGPT');
+    expect(inThread.map((i) => i.ranOn?.switched?.text ?? null)).toEqual([
+      null,
+      null,
+      expect.any(String),
+      null,
+    ]);
+    expect(inThread[2]?.ranOn?.switched?.text).toContain('ChatGPT');
     // The mark only where the model changed (with two AIs ready): not on the first reply, nor on the one after.
     const twoReady = { providers: [...view.providers, { ...view.providers[0], provider: 'codex' as const }] };
     const marked = chatItems(messages, ctx, {
@@ -89,13 +94,14 @@ describe('a reply’s ranOn (AP-2726…AP-2728)', () => {
     expect(elsewhere.every((i) => i.ranOn === null)).toBe(true);
   });
 
-  it('puts what it switched to in bold', () => {
-    expect(switchedParts('Switched to ChatGPT · High effort')).toEqual({
-      lead: 'Switched to ',
-      bold: 'ChatGPT',
-      rest: ' · High effort',
+  it('puts what it switched to in bold, as a piece of its own', () => {
+    const messages = [reply(dusty.id, opus), reply(dusty.id, sol)];
+    const [, item] = chatItems(messages, worldContext(), {
+      authors: true,
+      threads: false,
+      ranOn: { switches: true },
     });
-    expect(switchedParts('Switched to Sonnet')).toEqual({ lead: 'Switched to ', bold: 'Sonnet', rest: '' });
-    expect(switchedParts('Fast replies on')).toEqual({ lead: 'Fast replies on', bold: '', rest: '' });
+    expect(item?.ranOn?.switched?.parts.filter((p) => p.strong).map((p) => p.text)).toEqual(['ChatGPT']);
+    expect(item?.ranOn?.switched?.parts.map((p) => p.text).join('')).toBe(item?.ranOn?.switched?.text);
   });
 });

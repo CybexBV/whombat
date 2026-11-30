@@ -18,9 +18,6 @@ export function theAgentOf<P extends { kind: string }>(
 
 import { clientTranslator } from './i18n/catalog';
 
-/** What the agent is called where its name isn't known yet (nothing loaded): never “Whombat”, the box. */
-export const AGENT_FALLBACK_NAME = 'your agent';
-
 export function agentFallbackName(locale?: string | null): string {
   return clientTranslator(locale).t('agent.fallbackName');
 }

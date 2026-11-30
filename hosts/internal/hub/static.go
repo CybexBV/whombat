@@ -8,8 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"io/fs"
-	"mime"
 	"net"
 	"net/http"
 	"net/url"
@@ -17,98 +15,12 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"text/template"
 
 	agentpkg "rackoon/packaging/agent"
 )
-
-func init() {
-	// Not in Go's built-in table; /etc/mime.types may lack it too.
-	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
-}
-
-// staticHandler serves the single-page UI: files from --web-dir or the
-// embedded build, index.html for client routes.
-func (h *Hub) staticHandler() http.Handler {
-	var fsys fs.FS
-	switch {
-	case h.cfg.WebDir != "":
-		fsys = os.DirFS(h.cfg.WebDir)
-	case h.cfg.WebFS != nil:
-		fsys = h.cfg.WebFS
-	}
-	gz := &gzipCache{m: map[string][]byte{}}
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		if fsys == nil {
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			w.Header().Set("Cache-Control", "no-store")
-			if r.URL.Path != "/" {
-				w.WriteHeader(http.StatusNotFound)
-			}
-			io.WriteString(w, noUIPage)
-			return
-		}
-		p := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
-		if p != "" && p != "index.html" {
-			if st, err := fs.Stat(fsys, p); err == nil && !st.IsDir() {
-				if strings.HasPrefix(p, "assets/") {
-					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-					// Hashed, immutable bundles: served gzipped from memory.
-					if acceptsGzip(r) && compressible(p) && r.Header.Get("Range") == "" {
-						if z, ok := gz.get(fsys, p); ok {
-							ct := mime.TypeByExtension(path.Ext(p))
-							if ct == "" {
-								ct = "application/octet-stream"
-							}
-							w.Header().Set("Content-Type", ct)
-							w.Header().Set("Content-Encoding", "gzip")
-							w.Header().Add("Vary", "Accept-Encoding")
-							w.Header().Set("Content-Length", strconv.Itoa(len(z)))
-							if r.Method != http.MethodHead {
-								_, _ = w.Write(z)
-							}
-							return
-						}
-					}
-				} else {
-					w.Header().Set("Cache-Control", "no-cache")
-				}
-				http.ServeFileFS(w, r, fsys, p)
-				return
-			}
-			if strings.Contains(path.Base(p), ".") && !strings.Contains(p, ":") {
-				http.NotFound(w, r)
-				return
-			}
-		}
-		// Client route: index.html.
-		b, err := fs.ReadFile(fsys, "index.html")
-		if err != nil {
-			http.Error(w, "index.html missing from the UI build", http.StatusInternalServerError)
-			return
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-cache")
-		_, _ = w.Write(b)
-	})
-}
-
-const noUIPage = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Whombat hosts service</title></head>
-<body style="font-family: system-ui, sans-serif; background: #0e0f12; color: #e8e9ec; padding: 48px">
-<h1>Whombat hosts service</h1>
-<p>The hub is running, but this build has no web UI. Build the UI and either start the hub with
-<code>--web-dir web/dist</code> or build the hub with <code>-tags embedweb</code>.</p>
-<p>The API is at <code>/api/v1</code>.</p>
-</body></html>
-`
 
 // agentArchs are the downloadable agent builds' architectures, for Linux,
 // macOS and Windows.
@@ -277,8 +189,8 @@ func (h *Hub) agentPort() string {
 
 // agentURL is the agents' hub URL: --agent-url, the LAN address of the
 // default route (--agent-url auto), else derived from the request: the host
-// it was sent to (the agent listener) or the public URL's host with the
-// agent port (the UI). r nil and nothing configured: "".
+// it was sent to (the agent listener), or the request's host with the agent
+// port. r nil and nothing configured: "".
 func (h *Hub) agentURL(r *http.Request) (string, error) {
 	switch {
 	case h.cfg.AgentURL != "":
@@ -297,15 +209,8 @@ func (h *Hub) agentURL(r *http.Request) (string, error) {
 		if hh, pp, err := net.SplitHostPort(r.Host); err == nil {
 			host, port = hh, pp
 		}
-	} else {
-		if h.cfg.PublicURL != "" {
-			if u, err := url.Parse(h.cfg.PublicURL); err == nil {
-				host = u.Host
-			}
-		}
-		if hh, _, err := net.SplitHostPort(host); err == nil {
-			host = hh
-		}
+	} else if hh, _, err := net.SplitHostPort(host); err == nil {
+		host = hh
 	}
 	host = strings.Trim(host, "[]")
 	if host == "" || !safeHost.MatchString(host) {
@@ -332,9 +237,9 @@ func (h *Hub) listenerPin() string {
 	return "sha256//" + base64.StdEncoding.EncodeToString(sum[:])
 }
 
-// fetchCommand is how a host downloads from the hub: plain curl from the UI
-// origin, or with the agent listener's key pinned (its certificate comes
-// from the hub's private CA, so curl cannot verify it otherwise).
+// fetchCommand is how a host downloads from the hub: with the agent
+// listener's key pinned (its certificate comes from the hub's private CA,
+// so curl cannot verify it otherwise), or plain curl without a pin.
 func fetchCommand(pin string) string {
 	if pin == "" {
 		return "curl -fsSL"
@@ -342,25 +247,21 @@ func fetchCommand(pin string) string {
 	return "curl -fsSL --insecure --pinnedpubkey '" + pin + "'"
 }
 
-// installScript serves install.sh: from the UI origin (UI listener), or
-// from the agent listener with its key pinned for the downloads.
-func (h *Hub) installScript(viaAgent bool) http.HandlerFunc {
+// installScript serves install.sh on the agent listener, with its key
+// pinned for the downloads.
+func (h *Hub) installScript() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		agentURL, err := h.agentURL(r)
 		if err != nil {
 			http.Error(w, "bad host", http.StatusBadRequest)
 			return
 		}
-		origin, pin := h.requestOrigin(r), ""
-		if viaAgent {
-			// Downloads come from the address the script was fetched from.
-			hostport := r.Host
-			if _, _, err := net.SplitHostPort(hostport); err != nil {
-				hostport = net.JoinHostPort(strings.Trim(hostport, "[]"), "443")
-			}
-			origin, pin = "https://"+hostport, h.listenerPin()
+		// Downloads come from the address the script was fetched from.
+		hostport := r.Host
+		if _, _, err := net.SplitHostPort(hostport); err != nil {
+			hostport = net.JoinHostPort(strings.Trim(hostport, "[]"), "443")
 		}
-		if !h.writeInstallScript(w, origin, agentURL, pin) {
+		if !h.writeInstallScript(w, "https://"+hostport, agentURL, h.listenerPin()) {
 			http.Error(w, "bad host", http.StatusBadRequest)
 		}
 	}
@@ -1039,37 +940,3 @@ else
 	echo "whombat-agent: kept $SERVER_ID"
 fi
 `))
-
-// compressible reports whether an asset is text worth gzipping.
-func compressible(p string) bool {
-	switch path.Ext(p) {
-	case ".js", ".css", ".svg", ".json", ".html", ".txt", ".map", ".webmanifest":
-		return true
-	}
-	return false
-}
-
-// gzipCache keeps gzipped copies of immutable assets.
-type gzipCache struct {
-	mu sync.Mutex
-	m  map[string][]byte
-}
-
-func (c *gzipCache) get(fsys fs.FS, p string) ([]byte, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if z, ok := c.m[p]; ok {
-		return z, z != nil
-	}
-	b, err := fs.ReadFile(fsys, p)
-	if err != nil || len(b) < gzipMinSize {
-		c.m[p] = nil
-		return nil, false
-	}
-	z := gzipBytes(b)
-	if len(c.m) > 512 {
-		c.m = map[string][]byte{}
-	}
-	c.m[p] = z
-	return z, z != nil
-}

@@ -48,7 +48,7 @@ export function exemption(path: string, head = ''): string | null {
   )
     return 'test';
   if (/fixture|(^|\/)fakes?(\/|\.[a-z]+$)|(^|\/)fake-/i.test(path)) return 'fixture or fake';
-  if (/(^|\/)(i18n|locales)\/(en|nl|catalog)[^/]*$/.test(path)) return 'translation catalog';
+  if (/(^|\/)i18n\/(en|nl|catalog)[^/]*$/.test(path)) return 'translation catalog';
   return null;
 }
 

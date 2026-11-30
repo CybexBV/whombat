@@ -92,9 +92,7 @@ func TestAppsRoutes(t *testing.T) {
 	}
 
 	// Refusals before the agent.
-	e.addUser("olive", store.RoleOperator, "operator password 1")
-	op := e.client()
-	op.login("olive", "operator password 1")
+	op := e.as("olive", store.RoleOperator)
 	for _, c := range []struct {
 		who    *client
 		body   map[string]any

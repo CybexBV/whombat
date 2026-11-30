@@ -45,15 +45,12 @@ func Slug(s string) string {
 // expires after an hour; a token that is not pre-approved still needs an
 // admin's approval. control ("" = none) is passed on as --control.
 //
-// Headless, the script comes from the agent listener (the address agents
-// dial), with its key pinned; otherwise from the UI origin.
-func (h *Hub) installCommand(r *http.Request, token, control string) (string, error) {
+// The script comes from the agent listener (the address agents dial), with
+// its key pinned.
+func (h *Hub) installCommand(token, control string) (string, error) {
 	tail := " | sudo sh -s -- --token " + token
 	if control != "" {
 		tail += " --control " + control
-	}
-	if !h.cfg.Headless {
-		return " curl -fsSL " + h.requestOrigin(r) + "/install.sh" + tail, nil
 	}
 	base, err := h.agentInstallBase()
 	if err != nil {
@@ -108,12 +105,6 @@ func (b enrollmentBody) settings() (store.EnrollSettings, error) {
 	return set, nil
 }
 
-// grantsAccess reports whether a control level turns on more than the
-// defaults (read-only checks).
-func grantsAccess(control string) bool {
-	return control == proto.ControlOperate || control == proto.ControlFull
-}
-
 // decodeOptionalJSON decodes a body that may be absent or empty.
 func decodeOptionalJSON(r *http.Request, v any) error {
 	if r.Body == nil || r.ContentLength == 0 {
@@ -143,19 +134,12 @@ func (h *Hub) apiCreateEnrollment(w http.ResponseWriter, r *http.Request, p *pri
 	if err != nil {
 		return err
 	}
-	if grantsAccess(set.Control) {
-		// The server is added with consoles and power on: like turning a
-		// switch on (apiPatchServer), confirm the user first.
-		if err := h.requireReauth(p); err != nil {
-			return err
-		}
-	}
 	token := randToken(32)
-	cmd, err := h.installCommand(r, token, set.Control)
+	cmd, err := h.installCommand(token, set.Control)
 	if err != nil {
 		return apiErr(http.StatusServiceUnavailable, "no_agent_url", "The hub does not know the address agents reach it at: "+err.Error()+".")
 	}
-	winCmd, err := h.installCommandWindows(r, token, set.Control)
+	winCmd, err := h.installCommandWindows(token, set.Control)
 	if err != nil {
 		return apiErr(http.StatusServiceUnavailable, "no_agent_url", "The hub does not know the address agents reach it at: "+err.Error()+".")
 	}
@@ -191,10 +175,8 @@ func (h *Hub) apiCreateEnrollment(w http.ResponseWriter, r *http.Request, p *pri
 	if au, err := h.agentURL(r); err == nil && au != "" {
 		out["agent_url"] = au
 	}
-	if h.cfg.Headless {
-		base, _ := h.agentInstallBase()
-		out["install_url"], out["tls_pin"] = base+"/install.sh", h.listenerPin()
-	}
+	base, _ := h.agentInstallBase()
+	out["install_url"], out["tls_pin"] = base+"/install.sh", h.listenerPin()
 	writeJSON(w, r, http.StatusCreated, out)
 	return nil
 }
@@ -390,11 +372,6 @@ func (h *Hub) apiApproveEnrollment(w http.ResponseWriter, r *http.Request, p *pr
 	if strings.EqualFold(group, model.AllGroup) {
 		return apiErr(http.StatusBadRequest, "invalid_group", `"All" is reserved.`)
 	}
-	if grantsAccess(e.Control) {
-		if err := h.requireReauth(p); err != nil {
-			return err
-		}
-	}
 	switch err := h.approveAs(r.Context(), e, id, group, p.user.Username); {
 	case errors.Is(err, errInvalidCSR):
 		return apiErr(http.StatusBadRequest, "invalid_csr", err.Error())
@@ -486,18 +463,6 @@ func (h *Hub) apiPatchServer(w http.ResponseWriter, r *http.Request, p *principa
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		return err
-	}
-	if rc := req.RemoteControl; rc != nil {
-		turnsOn := func(v *bool, was bool) bool { return v != nil && *v && !was }
-		if turnsOn(rc.Console, before.RCConsole) || turnsOn(rc.Power, before.RCPower) ||
-			turnsOn(rc.HostShell, before.RCHostShell) || turnsOn(rc.HostPower, before.RCHostPower) ||
-			turnsOn(rc.Manage, before.RCManage) || turnsOn(rc.Diagnose, before.RCDiagnose) {
-			// Granting remote access is the action an attacker with a
-			// stolen session wants: confirm the user first.
-			if err := h.requireReauth(p); err != nil {
-				return err
-			}
-		}
 	}
 	if req.Parent != nil {
 		v := strings.TrimSpace(*req.Parent)

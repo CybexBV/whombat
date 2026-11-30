@@ -199,12 +199,6 @@ export function teamReportDraftOfHref(href: string | null | undefined): string |
   }
 }
 
-/** A report's kind in one word, for its row and page. */
-export const TEAM_REPORT_KIND_WORDS: Readonly<Record<TeamReportKind, string>> = {
-  bug: EN['reports.kindWord.bug'],
-  idea: EN['reports.kindWord.idea'],
-};
-
 export function teamReportKindWords(locale?: string | null): Readonly<Record<TeamReportKind, string>> {
   const tr = clientTranslator(locale);
   return { bug: tr.t('reports.kindWord.bug'), idea: tr.t('reports.kindWord.idea') };

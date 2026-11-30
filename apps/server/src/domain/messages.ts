@@ -34,7 +34,7 @@ import { loadAgentRow } from '../read/principals';
 import { currentDispatchScope } from '../runtime/dispatch-scope';
 import type { Services } from '../services';
 import { type DispatchRequest, enqueueInSession } from './dispatch';
-import { linkOfConversation, linkOfMessage } from './links';
+import { linkOfMessage } from './links';
 import { unlinkLocalPaths } from './local-links';
 import { notifyForMessage } from './message-notify';
 import { indexMessage } from './search-index';
@@ -502,5 +502,3 @@ export async function publishUnread(
     });
   }
 }
-
-export { linkOfConversation };

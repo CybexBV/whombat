@@ -47,8 +47,3 @@ export function startOfLocalDay(now: Date, timeZone: string): Date {
   const midnight = Date.UTC(p.year, p.month - 1, p.day);
   return new Date(midnight - offsetAt(midnight - DAY_MS, timeZone));
 }
-
-/** “03:00”: a time as the button says it. */
-export function hhmm(hour: number, minute = 0): string {
-  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
-}

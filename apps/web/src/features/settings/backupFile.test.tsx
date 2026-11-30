@@ -5,7 +5,7 @@
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { BACKUP_FILE_TEXT } from '@whombat/client';
+import { backupFileText } from '@whombat/client';
 import { burrow } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 import { createWebFixtureFetch } from '../../app/fixtureFetch';
@@ -13,7 +13,7 @@ import { fixtureServices, mockedServices, renderApp } from '../../test/renderApp
 import { backupSaveMethod } from './backupSave';
 
 const section = async () => {
-  const label = await screen.findByRole('heading', { name: BACKUP_FILE_TEXT.section }, { timeout: 5000 });
+  const label = await screen.findByRole('heading', { name: backupFileText('en').section }, { timeout: 5000 });
   return label.closest('section') as HTMLElement;
 };
 
@@ -102,7 +102,9 @@ describe('BACKUP FILE', () => {
     };
     renderApp('/settings?tab=appliance&section=backups', mockedServices(fetch as typeof globalThis.fetch));
     await waitFor(() => expect(asked).toBe(true), { timeout: 5000 });
-    await waitFor(() => expect(screen.queryByRole('heading', { name: BACKUP_FILE_TEXT.section })).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', { name: backupFileText('en').section })).toBeNull(),
+    );
     // The part says there is nothing in it (AP-1230's line), rather than staying blank.
     expect(
       await screen.findByText('Nothing to set here on this Whombat.', undefined, { timeout: 3000 }),

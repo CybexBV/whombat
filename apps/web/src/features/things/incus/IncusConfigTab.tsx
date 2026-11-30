@@ -9,7 +9,6 @@
 import {
   type ConfigDraft,
   currentValue,
-  EXPIRY_PRESETS,
   expiryError,
   fieldError,
   fieldWords,
@@ -23,7 +22,6 @@ import {
   isRestricted,
   isSelfGuest,
   presetOf,
-  SCHEDULE_PRESETS,
   scheduleError,
   scheduleWords,
   userKeyError,
@@ -34,6 +32,7 @@ import { Lock, Plus } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { Button } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
+import { HOST_OPTIONS } from '../../../i18n/clientWords';
 import { liveT } from '../../../i18n/live';
 import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { type EditCtx, EditDialog, ReviewList } from '../guest/EditDialog';
@@ -264,10 +263,12 @@ export function ScheduleDialog({ ctx, onClose }: DialogProps) {
   const cur = (k: string) => currentValue(ctx.config, k) ?? '';
   const [sched, setSched] = useState(cur('snapshots.schedule'));
   const [schedPreset, setSchedPreset] = useState(() =>
-    presetOf(SCHEDULE_PRESETS, cur('snapshots.schedule') || ''),
+    presetOf(HOST_OPTIONS.schedulePresets, cur('snapshots.schedule') || ''),
   );
   const [expiry, setExpiry] = useState(cur('snapshots.expiry'));
-  const [expPreset, setExpPreset] = useState(() => presetOf(EXPIRY_PRESETS, cur('snapshots.expiry') || ''));
+  const [expPreset, setExpPreset] = useState(() =>
+    presetOf(HOST_OPTIONS.expiryPresets, cur('snapshots.expiry') || ''),
+  );
   const [pattern, setPattern] = useState(cur('snapshots.pattern'));
   const sErr =
     schedPreset === 'custom'
@@ -311,7 +312,7 @@ export function ScheduleDialog({ ctx, onClose }: DialogProps) {
           <div className={wi.wiPreset}>
             <SelectField
               label={t('incus.takeOne')}
-              options={SCHEDULE_PRESETS}
+              options={HOST_OPTIONS.schedulePresets}
               value={schedPreset}
               autoFocus
               onChange={(e) => {
@@ -339,7 +340,7 @@ export function ScheduleDialog({ ctx, onClose }: DialogProps) {
           <div className={wi.wiPreset}>
             <SelectField
               label={t('incus.keepEach')}
-              options={EXPIRY_PRESETS}
+              options={HOST_OPTIONS.expiryPresets}
               value={expPreset}
               onChange={(e) => {
                 setExpPreset(e.target.value);

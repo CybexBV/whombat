@@ -11,7 +11,7 @@ import {
   communityRecord,
   linkAddresses,
   onLocalNetwork,
-  PHONE_COMMUNITY_TEXT,
+  phoneCommunityText,
   readBoxAddress,
   scannedLocalLink,
 } from './community';
@@ -46,7 +46,7 @@ describe('a community box on this phone', () => {
     const read = scannedLocalLink(DEVICE_LINK.link);
     expect('link' in read && read.link.kind).toBe('device');
     expect(scannedLocalLink('https://app.whombat.com/auth/verify#token=x')).toEqual({
-      problem: PHONE_COMMUNITY_TEXT.join.bad,
+      problem: phoneCommunityText().join.bad,
     });
   });
 
@@ -134,7 +134,7 @@ describe('joining at a typed address (LNK-08)', () => {
   });
 
   it('has no price and nothing to buy on the first screen', () => {
-    const words = JSON.stringify(PHONE_COMMUNITY_TEXT);
+    const words = JSON.stringify(phoneCommunityText());
     expect(words).not.toMatch(/€|price|subscri|buy|sign up/i);
   });
 });

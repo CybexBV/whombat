@@ -11,8 +11,6 @@ export function settingsConnectionsText(locale?: string | null) {
   return { ...clientTree(locale, CONN_SETTINGS_WORDS) };
 }
 
-export const SETTINGS_CONNECTIONS_TEXT = settingsConnectionsText('en');
-
 /** The pages that are someone's account rather than an app or service. */
 const ACCOUNT_PAGES: ReadonlySet<string> = new Set(['google', 'microsoft', 'imap', 'github']);
 

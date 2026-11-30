@@ -39,7 +39,6 @@ export * from './http/problem';
 export type * from './http/types';
 export * from './i18n';
 export * from './imap';
-export * from './inbox';
 export * from './job';
 export * from './jobResult';
 export * from './keptSites';
@@ -60,30 +59,23 @@ export * from './realtime/realtime';
 export * from './runs';
 export * from './schedules';
 export {
-  type ApplianceSession,
   OutcomeRedactedError,
   OutcomeUnknownError,
   phaseForError,
-  SessionClosedError,
   wentThrough,
 } from './session';
 export * from './settingsGroups';
 export * from './settingsPages';
 export * from './shares';
-export { isStrictEndpoint, isStrictSessionOp } from './strict';
 export * from './svg';
 export * from './teamReports';
 export * from './threads';
 export {
-  isUnsupportedCard,
   itemsNeedNewerApp,
-  type LeftOut,
   leftOut,
-  NEEDS_NEWER_APP,
   PART_NEEDS_NEWER_APP,
   SCREEN_NEEDS_NEWER_APP,
   UNSUPPORTED_CARD,
-  unsupportedItems,
 } from './tolerant';
 export * from './trackerItem';
 export * from './uploads';

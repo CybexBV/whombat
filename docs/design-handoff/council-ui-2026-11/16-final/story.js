@@ -1502,7 +1502,7 @@ window.FINAL_STORY = {
     "id": "con_ha",
     "name": "Home Assistant",
     "state": "Needs a look",
-    "source": "packages/fixtures/src/servicePages.ts; 15-native-cards",
+    "source": "packages/fixtures/src/servicePages.ts",
     "checkedAt": null
   },
   "automations": [
@@ -3724,7 +3724,7 @@ window.FINAL_STORY = {
     }
   ],
   "files": {
-    "source": "apps/web/src/app/filesFixtures.ts; 14-find-files",
+    "source": "apps/web/src/app/filesFixtures.ts",
     "spaces": [
       {
         "name": "feat/invoice-pdf",

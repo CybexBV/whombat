@@ -1139,9 +1139,9 @@ export function decisionFailureText(
   result: { status: 'blocked'; message: string } | { status: 'pending_approval' } | Error,
 ): string {
   if (result instanceof ApiError) return result.message;
-  if (result instanceof Error) return 'Couldn’t reach Whombat. Nothing changed, try again.';
+  if (result instanceof Error) return liveT('actionText.unreachable');
   if (result.status === 'blocked') return result.message;
-  return 'That needs a person to approve it first.';
+  return liveT('cards.needsApprovalIt');
 }
 
 interface ApprovalCardContainerProps {

@@ -58,8 +58,12 @@ describe('the reply row', () => {
     expect(threadWork('msg_root00000001', [], typing, [h({ state: 'asked' })])).toMatchObject({
       agentId: 'prn_dusty',
       text: 'is answering T3 Code',
+      thinking: 'answering',
     });
-    expect(threadWork('msg_root00000001', [], typing, [h()])?.text).toBe('is thinking');
+    expect(threadWork('msg_root00000001', [], typing, [h()])).toMatchObject({
+      text: 'is thinking',
+      thinking: 'own',
+    });
     expect(threadWork('msg_root00000001', [], [], [h()])).toMatchObject({
       by: 't3code',
       text: 'is working on it',

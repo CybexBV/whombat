@@ -16,7 +16,6 @@ licences below, and uses some that is not open source (“Not open source”).
 | One release of this repository’s own contracts, as the archives `pnpm contracts:release` writes (its `RELEASE.json` names the release and its commit): the appliance’s test harness installs them | `appliance/harness/vendor/whombat-contracts/` | AGPL-3.0-only (ours) |
 | A copy of this repository’s `packages/avatars`, `packages/brand` and `packages/tokens` and of the web app’s fonts; its `PIN` names the app’s version and each copied folder’s git object id: the appliance’s console page is built from them | `appliance/console/ui/vendor/whombat-app/` | AGPL-3.0-only (ours); the fonts and the marks as described under Fonts and Service and system marks below, and in the copy’s own `THIRD_PARTY_NOTICES.md` |
 | A copy of some files of this repository’s contracts (`packages/core`, `packages/protocol`); its `PIN` names the contracts’ version and each copied file’s git object id: the console page reads the desk’s wire types from them | `appliance/console/ui/vendor/whombat-contracts/` | AGPL-3.0-only (ours) |
-| spice-html5 (<https://gitlab.freedesktop.org/spice/spice-html5>), the SPICE console of the hosts service’s own web UI, at the upstream commit and with the changes its `README.rackoon` lists | `hosts/web/src/vendor/spice-html5/` | LGPL-3.0-or-later (`COPYING.LESSER`, with the GPL’s text in `COPYING`); its `thirdparty/` files keep their own BSD- and MIT-style notices |
 
 ### T3 Code’s voice input (`packages/client/src/voice/controller.ts`) and logo (`packages/brand`, `t3code.svg`)
 
@@ -101,14 +100,12 @@ SOFTWARE.
 ### Fonts
 
 Every folder of font files in this repository holds only these fonts, each next to `OFL.txt` and its own licence
-file (a file that holds the whole licence stands alone). Served: the web app from `apps/web/src/app/fonts/`; the appliance’s console page from `appliance/console/ui/vendor/whombat-app/fonts/`; the hosts service’s own web UI from `hosts/web/public/fonts/`.
+file. Served: the web app from `apps/web/src/app/fonts/`; the appliance’s console page from `appliance/console/ui/vendor/whombat-app/fonts/`.
 
 | Font | Copyright | Licence |
 |---|---|---|
 | Bricolage Grotesque | Copyright 2022 The Bricolage Grotesque Project Authors (<https://github.com/ateliertriay/bricolage>) | SIL Open Font License 1.1, `OFL-BricolageGrotesque.txt` |
 | DM Mono | Copyright 2020 The DM Mono Project Authors (<https://www.github.com/googlefonts/dm-mono>) | SIL Open Font License 1.1, `OFL-DMMono.txt` |
-| Geist Mono | Copyright 2024 The Geist Project Authors (<https://github.com/vercel/geist-font>) | SIL Open Font License 1.1, `LICENSE-Geist-Mono.txt` (the whole licence) |
-| Geist | Copyright 2024 The Geist Project Authors (<https://github.com/vercel/geist-font>) | SIL Open Font License 1.1, `LICENSE-Geist.txt` (the whole licence) |
 
 The mobile app loads its fonts from the `@expo-google-fonts` packages listed under Dependencies.
 
@@ -238,7 +235,6 @@ Fetched by the Go toolchain; each module's own licence applies.
 | github.com/coder/websocket | v1.8.15 | ISC |
 | github.com/containerd/log | v0.1.0 | Apache-2.0 |
 | github.com/containerd/platforms | v0.2.1 | Apache-2.0 |
-| github.com/coreos/go-oidc/v3 | v3.21.0 | Apache-2.0 |
 | github.com/cpuguy83/go-md2man/v2 | v2.0.7 | MIT |
 | github.com/creack/pty | v1.1.24 | MIT |
 | github.com/cyphar/filepath-securejoin | v0.6.1 | BSD-3-Clause AND MPL-2.0 |
@@ -246,17 +242,12 @@ Fetched by the Go toolchain; each module's own licence applies.
 | github.com/docker/go-units | v0.5.0 | Apache-2.0 |
 | github.com/dustin/go-humanize | v1.0.1 | MIT |
 | github.com/ebitengine/purego | v0.11.2 | Apache-2.0 |
-| github.com/eclipse/paho.golang | v0.23.0 | EPL-2.0 OR BSD-3-Clause |
 | github.com/fxamacker/cbor/v2 | v2.9.6 | MIT |
 | github.com/go-jose/go-jose/v4 | v4.1.4 | Apache-2.0 |
 | github.com/go-logr/logr | v1.4.4 | Apache-2.0 |
 | github.com/go-logr/stdr | v1.2.2 | Apache-2.0 |
 | github.com/go-ole/go-ole | v1.3.0 | MIT |
-| github.com/go-viper/mapstructure/v2 | v2.5.0 | MIT |
-| github.com/go-webauthn/webauthn | v0.18.2 | BSD-3-Clause |
-| github.com/go-webauthn/x | v0.3.1 | BSD-3-Clause |
-| github.com/golang-jwt/jwt/v5 | v5.3.1 | MIT |
-| github.com/google/go-tpm | v0.9.8 | Apache-2.0 |
+| github.com/google/pprof | v0.0.0-20261012231050-2af12c3f4d87 | Apache-2.0 |
 | github.com/google/uuid | v1.6.0 | BSD-3-Clause |
 | github.com/gorilla/securecookie | v1.1.2 | BSD-3-Clause |
 | github.com/gorilla/websocket | v1.5.3 | BSD-2-Clause |
@@ -266,19 +257,16 @@ Fetched by the Go toolchain; each module's own licence applies.
 | github.com/kr/fs | v0.1.0 | BSD-3-Clause |
 | github.com/lufia/plan9stats | v0.0.0-20260324052639-156f7da3f749 | BSD-3-Clause |
 | github.com/lxc/incus/v6 | v6.23.0 | Apache-2.0 |
-| github.com/mattn/go-colorable | v0.1.16 | MIT |
 | github.com/mattn/go-isatty | v0.0.24 | MIT |
 | github.com/moby/sys/user | v0.4.0 | Apache-2.0 |
 | github.com/moby/sys/userns | v0.1.0 | Apache-2.0 |
 | github.com/muhlemmer/gu | v0.3.1 | Unlicense |
 | github.com/ncruces/go-strftime | v1.0.0 | MIT |
-| github.com/nicholas-fedor/shoutrrr | v0.22.0 | MIT |
 | github.com/opencontainers/go-digest | v1.0.0 | Apache-2.0 |
 | github.com/opencontainers/image-spec | v1.1.1 | Apache-2.0 |
 | github.com/opencontainers/runtime-spec | v1.3.0 | Apache-2.0 |
 | github.com/opencontainers/umoci | v0.6.1-0.20251213054154-70fc5ee1f4df | Apache-2.0 |
 | github.com/pelletier/go-toml/v2 | v2.4.3 | MIT |
-| github.com/philhofer/fwd | v1.2.0 | MIT |
 | github.com/pkg/errors | v0.9.1 | BSD-2-Clause |
 | github.com/pkg/sftp | v1.13.10 | BSD-2-Clause |
 | github.com/power-devops/perfstat | v0.0.0-20260805114148-88456608a4f6 | MIT |
@@ -287,7 +275,6 @@ Fetched by the Go toolchain; each module's own licence applies.
 | github.com/russross/blackfriday/v2 | v2.1.0 | BSD-2-Clause |
 | github.com/shirou/gopsutil/v4 | v4.26.10 | BSD-3-Clause |
 | github.com/sirupsen/logrus | v1.9.4 | MIT |
-| github.com/tinylib/msgp | v1.6.4 | MIT |
 | github.com/tklauser/go-sysconf | v0.4.0 | BSD-3-Clause |
 | github.com/tklauser/numcpus | v0.12.0 | Apache-2.0 |
 | github.com/urfave/cli | v1.22.17 | MIT |
@@ -303,20 +290,14 @@ Fetched by the Go toolchain; each module's own licence applies.
 | go.opentelemetry.io/otel/trace | v1.42.0 | Apache-2.0 AND BSD-3-Clause |
 | golang.org/x/crypto | v0.58.0 | BSD-3-Clause |
 | golang.org/x/image | v0.47.0 | BSD-3-Clause |
-| golang.org/x/mod | v0.42.0 | BSD-3-Clause |
 | golang.org/x/net | v0.61.0 | BSD-3-Clause |
 | golang.org/x/oauth2 | v0.37.0 | BSD-3-Clause |
-| golang.org/x/sync | v0.24.0 | BSD-3-Clause |
 | golang.org/x/sys | v0.49.0 | BSD-3-Clause |
 | golang.org/x/term | v0.47.0 | BSD-3-Clause |
 | golang.org/x/text | v0.43.0 | BSD-3-Clause |
 | golang.org/x/tools | v0.52.0 | BSD-3-Clause |
 | google.golang.org/protobuf | v1.36.12 | BSD-3-Clause |
 | gopkg.in/yaml.v2 | v2.4.0 | Apache-2.0 AND MIT |
-| mellium.im/reader | v0.1.0 | BSD-2-Clause |
-| mellium.im/sasl | v0.3.2 | BSD-2-Clause |
-| mellium.im/xmlstream | v0.15.4 | BSD-2-Clause AND BSD-3-Clause |
-| mellium.im/xmpp | v0.23.0 | BSD-2-Clause AND BSD-3-Clause |
 | modernc.org/libc | v1.77.1 | BSD-3-Clause AND MIT |
 | modernc.org/mathutil | v1.7.1 | BSD-3-Clause |
 | modernc.org/memory | v1.12.1 | BSD-3-Clause |

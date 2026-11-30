@@ -83,13 +83,6 @@ function runScript(args: string[], env: NodeJS.ProcessEnv): Promise<string> {
   });
 }
 
-export interface ServerOptions {
-  port: number;
-  db: Database;
-  /** Extra environment (`WHOMBAT_FEEDBACK=off`). */
-  env?: Record<string, string>;
-}
-
 /** The production configuration every run uses (only secrets and the database differ between runs). */
 export function productionEnv(
   port: number,

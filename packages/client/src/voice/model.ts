@@ -61,8 +61,6 @@ export function voiceText(locale?: string | null) {
   };
 }
 
-export const VOICE_TEXT = voiceText();
-
 /* The composer's mic --------------------------------------------------------------------------------------------------- */
 
 /**

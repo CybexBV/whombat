@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
-import { PUSH_TEXT, pushText } from '@whombat/client/managed';
+import { pushText } from '@whombat/client/managed';
 import { describe, expect, it, vi } from 'vitest';
 
 /** `public/sw.js` in a fake worker scope: what it shows and closes for a push (AP-808). */
@@ -42,7 +42,7 @@ describe('the web push worker', () => {
     const words = Object.fromEntries(
       [...block.matchAll(/(\w+): '([^']+)'/g)].map((m) => [m[1] as string, m[2] as string]),
     );
-    expect(words).toEqual(PUSH_TEXT);
+    expect(words).toEqual(pushText());
   });
 
   it('has exactly the shared Dutch words per kind', () => {
@@ -109,7 +109,7 @@ describe('a push without a preview', () => {
     ['/sw.js', 'en'],
     ['/sw.js?lang=nl', 'nl'],
   ] as const) {
-    const lines = language === 'nl' ? pushText('nl-NL') : PUSH_TEXT;
+    const lines = language === 'nl' ? pushText('nl-NL') : pushText();
 
     it(`never shows the managed push’s preview (${language})`, async () => {
       const w = worker(url);
@@ -161,21 +161,21 @@ describe('a push without a preview', () => {
       await w.push({ ...secret, kind, path: '/inbox', notificationId: kind, burrow: 'b', preview: false });
     }
     expect(w.shown.map((s) => s.options.body)).toEqual([
-      PUSH_TEXT.approval,
-      PUSH_TEXT.approval,
-      PUSH_TEXT.mention,
-      PUSH_TEXT.message,
-      PUSH_TEXT.message,
-      PUSH_TEXT.message,
-      PUSH_TEXT.run,
-      PUSH_TEXT.generic,
+      pushText().approval,
+      pushText().approval,
+      pushText().mention,
+      pushText().message,
+      pushText().message,
+      pushText().message,
+      pushText().run,
+      pushText().generic,
     ]);
   });
 
   it('falls back to English for a language it has no lines for', async () => {
     const w = worker('/sw.js?lang=fr');
     await w.push({ ...secret, kind: 'message', ref: 'r1', preview: false });
-    expect(w.shown.map((s) => s.options.body)).toEqual([PUSH_TEXT.message]);
+    expect(w.shown.map((s) => s.options.body)).toEqual([pushText().message]);
   });
 
   it('shows the box’s own push as it came when previews are on', async () => {

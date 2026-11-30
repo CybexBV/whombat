@@ -63,6 +63,32 @@ describe('threadWorkLine', () => {
     expect(line?.spoken).toContain('12 minutes');
   });
 
+  it('says it in Dutch for a Dutch page', () => {
+    const council = threadWorkLine(
+      thread({
+        work: { kind: 'council', stage: 'research', answered: 2, of: 3, members: [], since: at(12) },
+      }),
+      [],
+      NOW,
+      'nl-NL',
+    );
+    expect(council).toMatchObject({ who: 'Raad', text: '2 van 3 geantwoord' });
+    expect(council?.spoken).toContain('12 minuten');
+    const tasks = threadWorkLine(
+      thread({
+        work: { kind: 'tasks', offered: true, total: 1, done: 0, working: 0, needsYou: false } as never,
+      }),
+      [],
+      NOW,
+      'nl-NL',
+    );
+    expect(tasks).toMatchObject({ who: 'Taken' });
+    expect(tasks?.text).toContain('1 taak');
+    expect(threadWorkLine(thread(), [handoff({ state: 'needs_ok' })], NOW, 'nl-NL')?.text).toBe(
+      'wacht op jouw akkoord',
+    );
+  });
+
   it('a council at its go-ahead waits for the person and has no clock', () => {
     const line = threadWorkLine(
       thread({ work: { kind: 'council', stage: 'approve', answered: 3, of: 3, members: [], since: at(40) } }),
@@ -111,6 +137,9 @@ describe('council steps', () => {
     expect(councilStepIndex('done', 'research')).toBe(2);
     // A review is one round: nothing to show.
     expect(councilSteps('review')).toEqual([]);
+    // In the page's language: the same steps, its own words.
+    expect(councilSteps('improve', 'nl-NL')).toHaveLength(5);
+    expect(councilSteps('improve', 'nl-NL')).not.toEqual(councilSteps('improve'));
     expect(councilStepIndex('stopped', 'improve')).toBe(-1);
   });
 });

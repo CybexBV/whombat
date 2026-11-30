@@ -20,4 +20,3 @@ export function doneCopy(locale?: string) {
     openChat: t('data.done.openChat'),
   } as const;
 }
-export const DONE_COPY = doneCopy();

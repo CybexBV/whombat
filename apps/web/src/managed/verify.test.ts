@@ -1,5 +1,6 @@
+import { verifyOnce } from '@whombat/client/managed';
 import { describe, expect, it } from 'vitest';
-import { readVerifyFragment, verifyOnce } from './ManagedRoot';
+import { readVerifyFragment } from './ManagedRoot';
 
 describe('the magic link fragment', () => {
   it('reads control’s #token=…&next=… on /auth/verify only', () => {

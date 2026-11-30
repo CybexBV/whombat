@@ -1,7 +1,6 @@
 import { SUBSCRIPTION_TERMS_VERSION } from '@whombat/control-contracts';
 import { describe, expect, it } from 'vitest';
 import {
-  afterCreateOrgPath,
   type BillingPage,
   billingErrorText,
   billingPageOf,
@@ -17,12 +16,9 @@ import {
   createOrgErrorKey,
   createOrgForm,
   formatEuro,
-  needsPlan,
   planCardText,
   planTotalText,
   pollCheckout,
-  readInvitationSignIn,
-  readSignupFragment,
   waitlistErrorText,
 } from './billing';
 import { claimErrorText } from './claim';
@@ -195,28 +191,6 @@ describe('the checkout poll', () => {
   });
 });
 
-describe('where a new organization goes', () => {
-  const waiting = { setupRequired: true };
-  it('goes to Billing first with Stripe billing', () => {
-    expect(afterCreateOrgPath({ billing: 'stripe', view: waiting, from: '/' })).toBe('/billing');
-    expect(afterCreateOrgPath({ billing: 'stripe', view: waiting, from: '/claim' })).toBe('/billing');
-  });
-  it('goes on otherwise', () => {
-    expect(afterCreateOrgPath({ billing: 'manual', view: waiting, from: '/claim' })).toBe('/claim');
-    expect(
-      afterCreateOrgPath({ billing: 'stripe', view: { ...waiting, setupRequired: false }, from: '/' }),
-    ).toBe('/appliances');
-    // A code with a plan (BL-22), or control without signups (404): straight on.
-    expect(afterCreateOrgPath({ billing: 'stripe', view: null, from: '/signup' })).toBe('/appliances');
-    expect(afterCreateOrgPath({ billing: null, view: null, from: '/claim' })).toBe('/claim');
-  });
-  it('the list asks for a plan while the org waits for one', () => {
-    expect(needsPlan({ setupRequired: true })).toBe(true);
-    expect(needsPlan({ setupRequired: false })).toBe(false);
-    expect(needsPlan(null)).toBe(false);
-  });
-});
-
 describe('signup modes and codes', () => {
   it('shows the form each mode needs', () => {
     expect(createOrgForm({ mode: 'open' }, { heldCode: false, wantsCode: false })).toEqual({
@@ -241,30 +215,6 @@ describe('signup modes and codes', () => {
     });
     expect(createOrgForm({ mode: 'waitlist' }, { heldCode: false, wantsCode: true }).waitlist).toBe(false);
     expect(createOrgForm({ mode: 'waitlist' }, { heldCode: true, wantsCode: false }).codeRequired).toBe(true);
-  });
-
-  it('reads the code from the fragment of /signup only', () => {
-    expect(readSignupFragment({ pathname: '/signup', hash: '#code=7KQ2-M4XD' })).toBe('7KQ2-M4XD');
-    expect(readSignupFragment({ pathname: '/signup', hash: '#code=%207kq2m4xd%20' })).toBe('7kq2m4xd');
-    expect(readSignupFragment({ pathname: '/signup', hash: '' })).toBeNull();
-    expect(readSignupFragment({ pathname: '/signup', hash: '#other=1' })).toBeNull();
-    expect(readSignupFragment({ pathname: '/signup', hash: `#code=${'A'.repeat(65)}` })).toBeNull();
-    expect(readSignupFragment({ pathname: '/appliances', hash: '#code=7KQ2-M4XD' })).toBeNull();
-  });
-
-  it('reads an invitation’s sign-in token and address from the fragment of /signup only', () => {
-    const token = 'a'.repeat(43);
-    const hash = `#code=7KQ2-M4XD&token=${token}&email=Ada%40Example.com`;
-    expect(readInvitationSignIn({ pathname: '/signup', hash })).toEqual({ token, email: 'ada@example.com' });
-    expect(readSignupFragment({ pathname: '/signup', hash })).toBe('7KQ2-M4XD');
-    expect(readInvitationSignIn({ pathname: '/signup', hash: `#token=${token}&email=nope` })).toEqual({
-      token,
-      email: null,
-    });
-    expect(readInvitationSignIn({ pathname: '/signup', hash: '#code=7KQ2-M4XD' })).toBeNull();
-    expect(readInvitationSignIn({ pathname: '/signup', hash: '#token=short' })).toBeNull();
-    expect(readInvitationSignIn({ pathname: '/signup', hash: `#token=${token}%3Cx` })).toBeNull();
-    expect(readInvitationSignIn({ pathname: '/appliances', hash: `#token=${token}` })).toBeNull();
   });
 });
 

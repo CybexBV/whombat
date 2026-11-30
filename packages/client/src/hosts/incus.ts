@@ -47,8 +47,6 @@ export type {
   HostIncusPool,
   HostIncusProfile,
   HostIncusProfileSummary,
-  HostIncusProject,
-  HostNetworkLease,
   HostStorageVolume,
 } from '@whombat/core/domain';
 
@@ -123,8 +121,6 @@ export function selfGuestChip(locale?: string | null): string {
 export function selfGuestLine(locale?: string | null): string {
   return clientTree(locale, HOSTS_INCUS_WORDS).selfLine;
 }
-/** The one line where its changing actions would be. */
-export const SELF_GUEST_LINE = selfGuestLine('en');
 /** The hub's and the server's refusal (`self_guest`). */
 export const SELF_GUEST_REFUSED = HOST_ERROR_WORDS.self_guest;
 
@@ -192,8 +188,6 @@ export type IncusGuestTab = 'summary' | 'config' | 'devices' | 'snapshots' | 'ba
 export function incusGuestTabWords(locale?: string | null): Record<IncusGuestTab, string> {
   return clientTree(locale, HOSTS_CHECKS_WORDS).tabs.incusGuest;
 }
-
-export const INCUS_GUEST_TAB_WORDS: Record<IncusGuestTab, string> = incusGuestTabWords('en');
 
 /**
  * An Incus instance's tabs (IU-04): Summary always; Configuration, Devices, Backups, Tasks and Log with Manage on;
@@ -575,9 +569,6 @@ export function isInherited(cfg: Pick<HostGuestConfig, 'inherited'> | undefined,
 export function incusLockWords(locale?: string | null): string {
   return clientTree(locale, HOSTS_INCUS_WORDS).lockWords;
 }
-
-/** The words a locked Incus key shows, in English. */
-export const INCUS_LOCK_WORDS = incusLockWords('en');
 
 /* Devices ------------------------------------------------------------------------------------------------ */
 

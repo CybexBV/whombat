@@ -37,7 +37,7 @@ import {
 import { outsidersTurn } from '../runtime/person';
 import { isBurrowAvatar } from './avatars';
 import type { AttachmentRow } from './service';
-import { type FileRow, fileRow, listFileRows } from './space';
+import { fileRow } from './space';
 
 type DispatchLike = {
   id: string;
@@ -287,16 +287,6 @@ export async function dispatchAttachmentRows(
  */
 export function dispatchSeesFiles(row: DispatchLike): boolean {
   return !row.search && row.trigger !== 'feedback' && !outsidersTurn(row);
-}
-
-/** The newest files of the dispatch's conversation's Files the agent may use (FS-08), at most `limit`. */
-export async function dispatchFileRows(
-  db: Db,
-  row: DispatchLike,
-  limit: number,
-): Promise<{ rows: FileRow[]; more: boolean }> {
-  if (!dispatchSeesFiles(row)) return { rows: [], more: false };
-  return listFileRows(db, row.conversationId, { limit, forAgents: true });
 }
 
 /**

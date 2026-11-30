@@ -21,9 +21,6 @@ export const PUSH_RELAY = process.env.EXPO_PUBLIC_WHOMBAT_PUSH_RELAY === '1';
 /** The app build reported to appliances in `hello` (their compatibility checks). */
 export const APP_BUILD = 'mobile-0.1.0';
 
-/** The Play Store listing (AP-261), once there is one. Not linked while it doesn't exist (AP-537). */
-export const STORE_URL = 'https://play.google.com/store/apps/details?id=com.whombat.mobile';
-
 /**
  * Where a newer build of this app comes from, opened by the “Update the app” gates and the skew notice: the hosted UI's
  * Mobile app page with the Android download (CT-191), until the store listing exists (AP-537).

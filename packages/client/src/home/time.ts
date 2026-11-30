@@ -171,16 +171,3 @@ export function readingsMoment(at: Date | number | string, timeZone: string, loc
     .replace(/\.$/, '');
   return clientTranslator(locale).t('home.time.clockOnDay', { clock: formatClock(at, timeZone), day });
 }
-
-/**
- * What a page shows while it reads (`loading`, nothing yet), after its first read failed (`failed`, nothing saved), once
- * it has readings (`ready`), while it reads them again (`refreshing`, the readings stay), and after a refresh failed
- * (`saved`, the readings stay with their own time). Kept apart so “Refreshing” never reads as a failure.
- */
-export type ReadState = 'loading' | 'failed' | 'ready' | 'refreshing' | 'saved';
-
-export function readState(q: { hasData: boolean; error: unknown; fetching?: boolean }): ReadState {
-  if (!q.hasData) return q.error ? 'failed' : 'loading';
-  if (q.error) return 'saved';
-  return q.fetching ? 'refreshing' : 'ready';
-}

@@ -7,7 +7,7 @@
 import type { HandoffStep, T3ThreadUpdate } from '@whombat/core';
 import { sql } from 'drizzle-orm';
 import { boolean, index, integer, jsonb, pgTable, primaryKey, text } from 'drizzle-orm/pg-core';
-import { ts } from './common';
+import { ts, withoutLeftovers } from './common';
 import { catalogConnections } from './connections-catalog';
 import { conversations } from './conversations';
 import { councils } from './councils';
@@ -95,7 +95,11 @@ export const t3Watches = pgTable(
     program: text('program'),
     url: text('url'),
     prs: jsonb('prs').$type<string[]>(),
-    /** Unused since every thread is Chat's (docs/decisions/one-chat.md); dropped with `thread_places` later. */
+    /**
+     * Unused since every thread is Chat's (docs/decisions/one-chat.md). Production's runtime still reads them with the
+     * whole row, so they go in the first release after one without them reaches Production
+     * (docs/decisions/tidy-dead-code.md).
+     */
     branch: text('branch'),
     projectId: text('project_id'),
     runStartedAt: ts('run_started_at'),
@@ -139,4 +143,10 @@ export const t3Watches = pgTable(
   ],
 );
 
-export type T3WatchRow = typeof t3Watches.$inferSelect;
+type T3WatchLeftover = 'branch' | 'projectId';
+/** Every column of `t3_watches` but the leftovers: read and return whole rows with these. */
+export const t3WatchColumns = withoutLeftovers(t3Watches, [
+  'branch',
+  'projectId',
+] satisfies T3WatchLeftover[]);
+export type T3WatchRow = Omit<typeof t3Watches.$inferSelect, T3WatchLeftover>;

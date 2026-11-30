@@ -82,8 +82,6 @@ export const VIEW_SIZES: Readonly<Record<ViewKind, WidgetSize>> = {
   weather: size([1, 1], [8, 4], [2, 2]),
 };
 
-export const SERVER_SIZE = VIEW_SIZES.server;
-
 /**
  * What a server widget shows (`opts.show`; Whombat desk-display.md DK-153): its overview (processor, memory and disk) unless
  * chosen, or one part of it — its processor, memory or network over the widget's range, its storage, its virtual machines

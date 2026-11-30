@@ -24,14 +24,11 @@ import {
   parityRunWhen,
   parityRunWords,
   pluginRows,
-  pluginUpdates,
   poolWords,
   spinningDisks,
-  UNRAID_POOL_FULL_PCT,
   unraidDiskRowFor,
   unraidDiskStatus,
   unraidSize,
-  unraidVersionView,
 } from './unraid';
 
 const phone = (locale?: string | null) => clientTree(locale, HOSTS_UNRAID_WORDS).phone;
@@ -151,35 +148,6 @@ export function spinnable(u: Pick<HostUnraidDetail, 'array' | 'pools'>): { up: b
   return { up: all.some((d) => d.spunDown), down: all.some((d) => !d.spunDown) };
 }
 
-/* Pools ------------------------------------------------------------------------------------------------------------ */
-
-export interface UnraidPoolRow {
-  name: string;
-  /** “zfs mirror · 2 disks”. */
-  line: string;
-  /** “412 GB of 1 TB used”. */
-  usedText: string;
-  pct: number | null;
-  tone: 'warn' | 'bad' | null;
-  label: string;
-}
-
-/** The pools with their use: warn from 90 % (IU-08), a problem from 97 %. */
-export function unraidPoolRows(u: Pick<HostUnraidDetail, 'pools'>, locale?: string | null): UnraidPoolRow[] {
-  const w = phone(locale);
-  return u.pools.map((p) => {
-    const pct = p.sizeBytes > 0 ? (p.usedBytes / p.sizeBytes) * 100 : null;
-    const line = poolWords(p, locale);
-    const usedText = interpolate(w.poolUsed, {
-      used: unraidSize(p.usedBytes),
-      size: unraidSize(p.sizeBytes),
-    });
-    const tone = pct == null ? null : pct >= 97 ? 'bad' : pct >= UNRAID_POOL_FULL_PCT ? 'warn' : null;
-    const title = interpolate(w.pool, { name: p.name });
-    return { name: p.name, line, usedText, pct, tone, label: `${title}, ${line}, ${usedText}` };
-  });
-}
-
 /* Parity history --------------------------------------------------------------------------------------------------- */
 
 export interface ParityRunRow {
@@ -243,48 +211,6 @@ export function pluginPhoneRows(u: Pick<HostUnraidDetail, 'plugins'>, locale?: s
       label: [p.name, line, p.update ? w.updateReady : null].filter(Boolean).join(', '),
     };
   });
-}
-
-export interface UpdateLine {
-  id: 'os' | 'plugins' | 'containers';
-  title: string;
-  value: string;
-  tone: HostTone;
-}
-
-/** The Summary's UPDATES: Unraid itself (updated in Unraid, IU-10), its plugins and its containers. */
-export function unraidUpdates(
-  u: Pick<HostUnraidDetail, 'version' | 'license' | 'osUpdate' | 'plugins'>,
-  guests: readonly Pick<HostGuest, 'platform' | 'updateAvailable'>[],
-  locale?: string | null,
-): UpdateLine[] {
-  const w = phone(locale);
-  const plugins = pluginUpdates(u).length;
-  const containers = guests.filter((g) => g.platform === 'docker' && g.updateAvailable).length;
-  const os = unraidVersionView(u, locale);
-  return [
-    {
-      id: 'os',
-      title: 'Unraid',
-      value:
-        os.update && u.osUpdate
-          ? `${u.version} → ${u.osUpdate.version}`
-          : interpolate(w.upToDate, { version: u.version }),
-      tone: os.update ? 'warn' : 'ok',
-    },
-    {
-      id: 'plugins',
-      title: w.plugins,
-      value: plugins ? w.updatesReady(plugins) : w.allUpToDate,
-      tone: plugins ? 'warn' : 'ok',
-    },
-    {
-      id: 'containers',
-      title: w.containers,
-      value: containers ? w.updatesReady(containers) : w.allUpToDate,
-      tone: containers ? 'warn' : 'ok',
-    },
-  ];
 }
 
 /* Notifications ---------------------------------------------------------------------------------------------------- */

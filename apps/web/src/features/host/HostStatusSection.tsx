@@ -41,13 +41,14 @@ import { SectionLabel } from '../../components/SectionLabel';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { StatusDot } from '../../components/StatusDot';
 import { HOST_RANGE_LABELS, THIS_WHOMBAT_TEXT } from '../../i18n/clientWords';
+import { liveText } from '../../i18n/live';
 import { currentLocale, useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import styles from './HostStatus.module.css';
 import { useHostStatus } from './useHostStatus';
 
 /** The tables' first column (not in the mock; AP-1141). */
-export const HOST_TABLE_WORDS = { time: 'Time', day: 'Day' } as const;
+export const HOST_TABLE_WORDS = liveText({ time: 'appText.hostTable.time', day: 'appText.hostTable.day' });
 
 const C1 = 'var(--chart1)';
 const C2 = 'var(--chart2)';

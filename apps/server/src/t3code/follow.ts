@@ -53,6 +53,7 @@ import {
   catalogConnections,
   dispatches,
   type T3WatchRow,
+  t3WatchColumns,
   t3Watches,
 } from '../db/schema/index';
 import { SUBAGENT_MARK, subagentRules } from '../delegate/briefs';
@@ -357,7 +358,7 @@ export const t3ThreadMoved = defineCommand({
   }),
   async apply(tx, ctx, input): Promise<T3Moved> {
     const [row] = await tx
-      .select()
+      .select(t3WatchColumns)
       .from(t3Watches)
       .where(
         and(

@@ -10,7 +10,7 @@ import { AGENT, mara, SEED_NOW, SEED_TIME_ZONE } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 import { allowanceRows, notesCount, notesEdit, notesMeta } from './agentParity';
 import { scheduleActionLabel, scheduleDoneText, scheduleRows } from './schedules';
-import { SERVICES_TEXT, serviceRows, showsServices } from './services';
+import { serviceRows, servicesText } from './services';
 
 const service: AgentService = {
   id: 'a1b2c3d4e5f6',
@@ -23,12 +23,6 @@ const service: AgentService = {
 };
 
 describe('the Services part (OP-19, AP-5760)', () => {
-  it('shows once the host answers, also where it can’t run containers (it says why)', () => {
-    expect(showsServices({ services: { available: true, reason: null } })).toBe(true);
-    expect(showsServices({ services: { available: false, reason: 'No engine.' } })).toBe(true);
-    expect(showsServices(undefined)).toBe(false);
-  });
-
   it('reads each service with its state, when it started and its link, and Stop while it runs', () => {
     const [row] = serviceRows([service], { now: SEED_NOW, timeZone: SEED_TIME_ZONE });
     expect(row).toMatchObject({
@@ -58,7 +52,7 @@ describe('the Services part (OP-19, AP-5760)', () => {
       ['http://192.168.1.20:20001', true, 'warn'],
     ]);
     expect(rows[2]?.line).toBe('Starting');
-    expect(SERVICES_TEXT.empty('Neo')).toContain('Neo');
+    expect(servicesText().empty('Neo')).toContain('Neo');
   });
 });
 

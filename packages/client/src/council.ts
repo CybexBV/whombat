@@ -80,6 +80,9 @@ export function councilWords(locale?: string | null) {
     } satisfies Record<CouncilKind, string>,
     /** A research council's members agree on one answer, not on a plan to build. */
     agreeOnAnswer: w.agreeOnAnswer,
+    /** The card's steps for a screen reader: the list's name, and the current one with where it is. */
+    track: w.track,
+    stepOf: (step: string, n: number, total: number) => interpolate(w.stepOf, { step, n, total }),
   };
 }
 

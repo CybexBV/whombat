@@ -1,7 +1,7 @@
 /**
  * Servers from the hosts service (Rackoon folded in; Whombat one-whombat.md ONE-11…ONE-15, contracts 0.80.0, CT-339).
- * The hosts service (`whombat-hosts`, headless) speaks snake_case JSON over its Unix socket
- * (`hosts/web/src/api/types.ts`, `docs/CONTRACT.md`, `docs/REST-API.md`, `docs/MANAGE.md`); the Whombat server
+ * The hosts service (`whombat-hosts`) speaks snake_case JSON over its Unix socket
+ * (`hosts/docs/CONTRACT.md`, `REST-API.md`, `MANAGE.md`); the Whombat server
  * maps it to these camelCase `Host*` shapes for its REST API, Home and the Servers tools. Rarely used nested parts are
  * typed but optional, so a hub that leaves them out still parses. Ids are the hub's: a server id (`pve-02`), a guest id
  * `<platform>:<id>` (`pve:101`, `docker:pihole`, `incus:web`), an alert id (`al_…`), a Proxmox UPID for tasks.

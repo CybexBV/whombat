@@ -1,7 +1,7 @@
 import type { DispatchFiles, FileRef } from '@whombat/core/contracts';
 import { describe, expect, it } from 'vitest';
 import { attachmentSection, type PlannedAttachment } from './attachments';
-import { FILES_HOME_LINE, filesTurnLines, planTurnFiles } from './files';
+import { filesTurnLines, planTurnFiles } from './files';
 
 const MB = 1024 * 1024;
 
@@ -127,12 +127,6 @@ describe('filesTurnLines (FS-10)', () => {
     expect(filesTurnLines(many, 'home', null)[0]).toBe(
       'This conversation’s Files: 20 files, 5.9 GB; none of them is at ~/files.',
     );
-  });
-
-  it('the system prompt’s lines are static: no count, size or name', () => {
-    expect(FILES_HOME_LINE).toContain('~/files, read-only');
-    expect(FILES_HOME_LINE).toContain('upload_file');
-    expect(FILES_HOME_LINE).not.toMatch(/\d|computer/);
   });
 });
 

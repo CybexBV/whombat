@@ -86,8 +86,6 @@ export type ConnectionState =
     }
   | { status: 'closed'; reason: DisconnectReason; detail?: string };
 
-export type ConnectionStatus = ConnectionState['status'];
-
 /** What the appliance said about this session in `welcome` (`@whombat/protocol` `Welcome`). */
 export interface SessionInfo {
   /** Negotiated session protocol version. */

@@ -171,8 +171,6 @@ export function vaultAskKeyIn(locale?: string | null) {
   };
 }
 
-export const VAULT_ASK_KEY_IN = vaultAskKeyIn();
-
 /* The entry page ------------------------------------------------------------------------------------------------ */
 
 /**
@@ -194,8 +192,6 @@ export function vaultTotpText(locale?: string | null) {
     removed: w.removed,
   };
 }
-
-export const VAULT_TOTP_TEXT = vaultTotpText();
 
 /** “Set · added 2 days ago”, or null when none is set. */
 export function vaultTotpLine(
@@ -236,5 +232,3 @@ export function vaultEntryStaysMcp(entry: { moveToConnections?: boolean }): bool
 export function vaultMcpMoveText(locale?: string | null) {
   return words(locale).mcp;
 }
-
-export const VAULT_MCP_MOVE_TEXT = vaultMcpMoveText();

@@ -89,13 +89,6 @@ export function descendantsOf(root: number): number[] {
   return out;
 }
 
-/** Members of process group `pgid` still alive (Linux; elsewhere just the leader check). */
-export function groupMembers(pgid: number): number[] {
-  const table = processTable();
-  if (!table.size) return alive(pgid) ? [pgid] : [];
-  return [...table].filter(([, info]) => info.pgid === pgid).map(([pid]) => pid);
-}
-
 export interface KillOptions {
   /** Time between SIGTERM and SIGKILL. */
   graceMs?: number;

@@ -1,5 +1,5 @@
 /** A pull request on the phone (AP-712): the screen's model, Merge into main by the web's rules, the file view. */
-import { MERGE_BLOCK_HINTS, MERGE_NOTE_WITH_KEYS } from '@whombat/client';
+import { MERGE_NOTE_WITH_KEYS, mergeBlockHints } from '@whombat/client';
 import { mergeNote, type PullRequestDetail } from '@whombat/core';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import { describe, expect, it } from 'vitest';
@@ -32,7 +32,7 @@ describe('the pull request screen (AP-712)', () => {
   it('Merge into main follows the server’s block, and the note says how the agent merges', async () => {
     const detail = await pr482();
     const blocked = pullRequestModel(detail, { lookup, agentsMayMerge: false, agent: 'Dusty' });
-    expect(blocked.merge).toMatchObject({ canMerge: false, hint: MERGE_BLOCK_HINTS.checks });
+    expect(blocked.merge).toMatchObject({ canMerge: false, hint: mergeBlockHints().checks });
     expect(blocked.mergeNote).toBe(mergeNote('Dusty'));
     const ready = pullRequestModel(
       { ...detail, mergeBlock: null },

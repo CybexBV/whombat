@@ -16,8 +16,6 @@ export function passkeySetupText(locale?: string | null) {
   };
 }
 
-export const PASSKEY_SETUP_TEXT = passkeySetupText('en');
-
 export interface PasskeySetupView {
   phase: 'empty' | 'incomplete' | 'ready';
   title: string;

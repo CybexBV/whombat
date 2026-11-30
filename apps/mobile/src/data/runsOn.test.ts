@@ -1,6 +1,6 @@
 import type { AgentRuntime, AgentSetupStatus, LocalModelView, ProviderModel } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { LOCAL_NOT_SET_UP, modelEffortView, runsOnModel, signInLine } from './runsOn';
+import { localNotSetUp, modelEffortView, runsOnModel, signInLine } from './runsOn';
 
 const status: AgentSetupStatus = {
   runner: { connected: true, seenAt: null },
@@ -73,7 +73,7 @@ describe('runs on', () => {
       localModel: null,
     });
     expect(removed.options.find((o) => o.selected)).toMatchObject({ key: 'local', selectable: false });
-    expect(removed.note).toBe(LOCAL_NOT_SET_UP);
+    expect(removed.note).toBe(localNotSetUp());
   });
 
   it('says why the agent can’t reply when part of the Whombat isn’t ready, never naming the engine', () => {

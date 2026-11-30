@@ -6,13 +6,13 @@
  * a thread and the agent answers in it. A task chat (any other key, from before Chat) stays flat. The owner's turns read
  * them; an outsiders' turn never does (OP-17).
  */
-import { CHAT_ROOMS, type ChatRoom } from '@whombat/core';
+import type { ChatRoom } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { conversations } from '../db/schema/index';
 import type { ConversationRow } from '../read/conversations';
 
-export { CHAT_ROOMS, type ChatRoom };
+export type { ChatRoom };
 
 /** The Feedback room's task key (`conversations_task_idx`). */
 export const FEEDBACK_ROOM_KEY = 'feedback';

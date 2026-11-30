@@ -52,7 +52,6 @@ export function serverCopy(locale?: string) {
     cancel: t('servers.serverCopy.cancel'),
   } as const;
 }
-export const SERVER_COPY = serverCopy();
 
 const DASH = '—';
 

@@ -27,7 +27,6 @@ export function pagesCopy(locale?: string) {
     openHint: t('data.pageSets.openHint'),
   } as const;
 }
-export const PAGES_COPY = pagesCopy();
 
 /** The card's quiet line: “Pages · 30 MB”. */
 export function pageSetMeta(a: Pick<Attachment, 'size'>, locale?: string): string {

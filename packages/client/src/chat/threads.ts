@@ -288,11 +288,3 @@ export function threadPagesWithout<T extends ListedThread>(
   }
   return next;
 }
-
-/** The newest thread about a subject in a list, or null (a thing page's Ask pane, CHT-23). */
-export function newestThreadAbout(
-  threads: readonly ChatThread[],
-  subject: Pick<ChatSubject, 'kind' | 'id'>,
-): ChatThread | null {
-  return threads.find((t) => t.subject?.kind === subject.kind && t.subject.id === subject.id) ?? null;
-}

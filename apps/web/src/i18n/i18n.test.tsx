@@ -10,12 +10,7 @@ import { runInNewContext } from 'node:vm';
 import { QueryClient } from '@tanstack/react-query';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import {
-  backupOptionsText,
-  BACKUP_OPTIONS_TEXT as ENGLISH_BACKUP_OPTIONS,
-  ownAddressWords,
-  pushText,
-} from '@whombat/client/managed';
+import { backupOptionsText, ownAddressWords, pushText } from '@whombat/client/managed';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LegalPage } from '../legal/LegalPage';
 import { ClaimLinkForm } from '../managed/BoxRoot';
@@ -252,7 +247,7 @@ describe('the shared packages’ words', () => {
     const dutch = backupOptionsText('nl-NL');
     expect(JSON.stringify(BACKUP_OPTIONS_TEXT.dialog)).toBe(JSON.stringify(dutch.dialog));
     expect(JSON.stringify(detail)).toBe(JSON.stringify(dutch.detail));
-    expect(JSON.stringify(dutch.detail)).not.toBe(JSON.stringify(ENGLISH_BACKUP_OPTIONS.detail));
+    expect(JSON.stringify(dutch.detail)).not.toBe(JSON.stringify(backupOptionsText('en').detail));
   });
 });
 

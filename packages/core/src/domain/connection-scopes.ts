@@ -3,32 +3,35 @@
  * (“change DNS”, “see tunnels”). Services name scopes `<thing>.<action>` or `<thing>:<action>` (Cloudflare's
  * `dns.write`, `argotunnel.read`, `cache.purge`); what isn't known reads as its own words.
  */
+import { tCore } from '../i18n/catalog.js';
 
-/** Words for the thing a scope is about, where its own name isn't plain. */
-const THINGS: Record<string, string> = {
-  argotunnel: 'tunnels',
-  'teams-connector-cloudflared': 'tunnel connectors',
-  'teams-networks': 'private networks',
-  teams: 'Zero Trust',
-  access: 'Access apps and policies',
-  'access-acct': 'Access groups and sign-in methods',
-  zone: 'domains',
-  'zone-settings': 'domain settings',
-  'zone-dns-settings': 'DNS settings',
-  page: 'Pages',
-  'workers-scripts': 'Workers',
-  'workers-tail': 'Workers logs',
-  'workers-r2': 'R2 storage',
-  'registrar-domains': 'domain registrations',
-  memberships: 'account members',
-  'account-api-tokens': 'API tokens',
-};
+/** The things a scope is about whose own name isn't plain: each has its words in the catalog (`scope.thing.…`). */
+const THINGS = [
+  'argotunnel',
+  'teams-connector-cloudflared',
+  'teams-networks',
+  'teams',
+  'access',
+  'access-acct',
+  'zone',
+  'zone-settings',
+  'zone-dns-settings',
+  'page',
+  'workers-scripts',
+  'workers-tail',
+  'workers-r2',
+  'registrar-domains',
+  'memberships',
+  'account-api-tokens',
+] as const;
+type Thing = (typeof THINGS)[number];
+const KNOWN_THINGS: ReadonlySet<string> = new Set(THINGS);
 
 /** Short words written in capitals. */
 const CAPITALS = new Set(['dns', 'ssl', 'r2', 'd1', 'kv', 'waf', 'api', 'ai', 'ip', 'bgp', 'dex', 'url']);
 
-/** Words for what the scope lets Whombat do. */
-const ACTIONS: Record<string, string> = {
+/** What each scope action lets Whombat do, by its words in the catalog (`scope.action.…`). */
+const ACTIONS: Readonly<Record<string, 'see' | 'change' | 'manage'>> = {
   read: 'see',
   metadata_read: 'see',
   content_read: 'see',
@@ -39,9 +42,8 @@ const ACTIONS: Record<string, string> = {
   admin: 'manage',
 };
 
-function thingWords(thing: string): string {
-  const known = THINGS[thing];
-  if (known) return known;
+function thingWords(thing: string, locale?: string | null): string {
+  if (KNOWN_THINGS.has(thing)) return tCore(locale, `scope.thing.${thing as Thing}`);
   return thing
     .split(/[-_]+/)
     .filter(Boolean)
@@ -49,21 +51,31 @@ function thingWords(thing: string): string {
     .join(' ');
 }
 
-/** One scope in words: `dns.write` → “change DNS”, `cache.purge` → “purge cache”. */
-export function scopeWords(scope: string): string {
+/** One scope in words, in a locale (English when none is given): `dns.write` → “change DNS”, `cache.purge` → “purge cache”. */
+export function scopeWords(scope: string, locale?: string | null): string {
   const cut = Math.max(scope.lastIndexOf('.'), scope.lastIndexOf(':'));
-  if (cut <= 0) return thingWords(scope);
-  const thing = thingWords(scope.slice(0, cut));
+  if (cut <= 0) return thingWords(scope, locale);
+  const thing = thingWords(scope.slice(0, cut), locale);
   const action = scope.slice(cut + 1);
-  return `${ACTIONS[action] ?? action.replace(/_/g, ' ')} ${thing}`;
+  const known = ACTIONS[action];
+  return tCore(locale, 'scope.phrase', {
+    action: known ? tCore(locale, `scope.action.${known}`) : action.replace(/_/g, ' '),
+    thing,
+  });
 }
 
-/** Several scopes in one line: “change DNS, see tunnels and change tunnels”; at most `max` named, then “and 3 more”. */
-export function scopeListWords(scopes: readonly string[], max = 4): string {
-  const words = [...new Set(scopes.map(scopeWords))];
+/**
+ * Several scopes in one line, in a locale (English when none is given): “change DNS, see tunnels and change tunnels”;
+ * at most `max` named, then “and 3 more”.
+ */
+export function scopeListWords(scopes: readonly string[], max = 4, locale?: string | null): string {
+  const words = [...new Set(scopes.map((s) => scopeWords(s, locale)))];
   const named = words.slice(0, max);
   const rest = words.length - named.length;
-  if (rest > 0) return `${named.join(', ')} and ${rest} more`;
+  if (rest > 0) return tCore(locale, 'scope.more', { list: named.join(', '), n: rest });
   if (named.length <= 1) return named[0] ?? '';
-  return `${named.slice(0, -1).join(', ')} and ${named[named.length - 1]}`;
+  return tCore(locale, 'format.list.conjunction', {
+    head: named.slice(0, -1).join(', '),
+    last: named[named.length - 1] ?? '',
+  });
 }

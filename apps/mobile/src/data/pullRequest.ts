@@ -131,8 +131,6 @@ export function lineKindLabels(locale?: string): Record<PrFileLine['kind'], stri
   return { context: null, add: t('data.pullRequest.added'), del: t('data.pullRequest.removed') };
 }
 
-export const LINE_KIND_LABELS: Record<PrFileLine['kind'], string | null> = lineKindLabels();
-
 /** The pull request a link that knows only its number (a run) opens: with its repository when one room has it. */
 export function pullRequestTarget(
   rooms: readonly { prNumber: number | null; repo?: string }[],

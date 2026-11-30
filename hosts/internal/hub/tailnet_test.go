@@ -23,7 +23,7 @@ func TestTailnetAddressForAgents(t *testing.T) {
 	lanAddress = func() (string, error) { return "10.100.1.5", nil }
 	t.Cleanup(func() { lanAddress = defaultRouteAddr })
 	pfx := netip.MustParsePrefix
-	e := headlessEnv(t, func(c *Config) {
+	e := newEnv(t, func(c *Config) {
 		c.AgentURLAuto, c.AgentListen = true, "0.0.0.0:4744"
 		c.Interfaces = func() ([]netaddrs.Interface, error) {
 			return []netaddrs.Interface{
@@ -87,7 +87,7 @@ func TestTailnetInstallerOnlyOnTheTailscaleListener(t *testing.T) {
 		{"wss://hosts.example", "0.0.0.0:443", "wss://100.64.0.3:443"},
 	} {
 		t.Run(c.listen, func(t *testing.T) {
-			e := headlessEnv(t, func(cfg *Config) {
+			e := newEnv(t, func(cfg *Config) {
 				cfg.AgentURL, cfg.AgentListen = c.agentURL, c.listen
 				cfg.Interfaces = func() ([]netaddrs.Interface, error) { return ifs, nil }
 			})
@@ -141,7 +141,7 @@ func TestTailnetAddressSurvivesTheLimit(t *testing.T) {
 		ifs = append(ifs, netaddrs.Interface{Name: fmt.Sprintf("enp%ds0", i), Up: true,
 			Prefixes: []netip.Prefix{pfx(fmt.Sprintf("10.100.%d.5/24", i))}})
 	}
-	e := headlessEnv(t, func(c *Config) {
+	e := newEnv(t, func(c *Config) {
 		c.AgentURL, c.AgentListen = "wss://hosts.example:8443", ":8443"
 		c.Interfaces = func() ([]netaddrs.Interface, error) { return ifs, nil }
 	})
@@ -156,7 +156,7 @@ func TestTailnetAddressSurvivesTheLimit(t *testing.T) {
 
 	// The agents' URL already the tailnet address: it takes no second place.
 	ifs = ifs[:16] // tailscale0 and 15 LAN addresses
-	e2 := headlessEnv(t, func(c *Config) {
+	e2 := newEnv(t, func(c *Config) {
 		c.AgentURL, c.AgentListen = "wss://100.64.0.3:8443", ":8443"
 		c.Interfaces = func() ([]netaddrs.Interface, error) { return ifs, nil }
 	})

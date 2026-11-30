@@ -60,8 +60,6 @@ export function keepQuietWords(locale?: string | null) {
   };
 }
 
-export const KEEP_QUIET_WORDS = keepQuietWords();
-
 export type KeepQuietChoice = 'hour' | 'tonight' | 'morning' | 'pick';
 
 /** Tonight ends at 23:00; offered from 05:00 until half an hour before it. */
@@ -245,16 +243,20 @@ export function holdView(
 /**
  * Whether the head's state pill would say what the hold's line under it says: kept quiet, the server's badge is the
  * window's first words (“Quiet until 23:00”); down because of something else, the cause's words (cut to the badge's
- * length). A page that draws the line leaves the pill out then, so the words are said once.
+ * length). A page that draws the line leaves the pill out then, so the words are said once. The Whombat says so in
+ * `badgeIsHold`; only an older one, which doesn't, has its words compared here.
  */
 export function holdSaysBadge(page: {
   badge: string;
   keptQuiet?: KeptQuiet | null;
   causedBy?: ThingCause | null;
+  badgeIsHold?: boolean;
 }): boolean {
   const hold = holdView(page);
+  if (!hold) return false;
+  if (page.badgeIsHold !== undefined) return page.badgeIsHold;
   const badge = page.badge.trim();
-  if (!hold || !badge) return false;
+  if (!badge) return false;
   return hold.kind === 'window' ? hold.words.split(' · ')[0] === badge : hold.words.startsWith(badge);
 }
 
@@ -311,7 +313,6 @@ export function historyWords(locale?: string | null) {
   const tr = clientTranslator(locale);
   return {
     title: tr.raw('history.title'),
-    empty: (days: number) => tr.t('history.empty', { days }),
     still: tr.raw('history.still'),
     /** The fold under the incidents with a server's own alerts. */
     alerts: (n: number) => tr.tp('history.alerts', n),
@@ -322,8 +323,6 @@ export function historyWords(locale?: string | null) {
     failed: tr.raw('history.failed'),
   };
 }
-
-export const HISTORY_WORDS = historyWords();
 
 /** A service's settings copy card's own words (its title and line come from the page), in a locale. */
 export function settingsCopyWords(locale?: string | null) {
@@ -522,7 +521,6 @@ export function limitWords(locale?: string | null) {
     useDefault: tr.raw('limit.useDefault'),
     save: tr.raw('limit.save'),
     label: tr.raw('limit.label'),
-    range: (min: number, max: number, unit: string) => tr.t('limit.range', { min, max, unit }),
     problem: (min: number, max: number, unit: string) => tr.t('limit.problem', { min, max, unit }),
     /** The toasts, with Undo. */
     set: (name: string, value: string) => tr.t('limit.set', { name, value }),

@@ -58,8 +58,6 @@ export function connectFormText(locale?: string | null) {
   };
 }
 
-export const CONNECT_FORM_TEXT = connectFormText('en');
-
 /** What the person has typed and picked. Secrets live here only while the form is open. */
 export interface ConnectDraft {
   fields: Record<string, string>;

@@ -5,13 +5,13 @@
  */
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { CONNECT_FORM_TEXT } from '@whombat/client/connections';
+import { connectFormText } from '@whombat/client/connections';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { expectNotALogin } from '../../test/notALogin';
 import { fixtureServices, renderApp } from '../../test/renderApp';
 
 /** The code field's label, as the form shows it (upper case). */
-const CODE_LABEL = CONNECT_FORM_TEXT.code.toUpperCase();
+const CODE_LABEL = connectFormText('en').code.toUpperCase();
 
 /** A tab `window.open` hands back: where the form points it, and whether it closed it. */
 function fakeTab() {

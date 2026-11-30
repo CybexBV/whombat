@@ -121,15 +121,10 @@ export interface LibvirtSettingGroup {
   title: string;
   rows: LibvirtSettingRow[];
 }
-
-/** Under a key only virt-manager or the VM's XML changes. */
-export const LIBVIRT_LOCKED = words('en').locked;
 /** The line and link at the bottom of a VM's Settings, in a locale (English when none is given). */
 export function libvirtWebOnly(locale?: string | null): string {
   return words(locale).webOnly;
 }
-/** The line and link at the bottom of a VM's Settings (IU-13). */
-export const LIBVIRT_WEB_ONLY = libvirtWebOnly('en');
 
 /**
  * A libvirt VM's configuration in the phone's groups, read as it is (a change waiting for the next start after an

@@ -94,8 +94,6 @@ export function stopWatchingWords(locale?: string | null): string {
   return clientTranslator(locale).raw('quiet.stopWords');
 }
 
-export const STOP_WATCHING_WORDS = stopWatchingWords();
-
 /** The ⋯ menu's last line: “Stop watching Hallway AP”, or “Stop watching this” for a line about the whole thing. */
 function stopWatchingLabel(subject: { name: string } | undefined, locale?: string | null): string {
   const w = quietWords(locale);
