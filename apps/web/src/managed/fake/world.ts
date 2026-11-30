@@ -367,6 +367,8 @@ interface ApplianceState {
     finishes: { code: string | null; state: string; error: string | null }[];
     connected: boolean;
   };
+  /** Microsoft sign-in returns finished over the session (`connections.finishMicrosoft`), in order. */
+  microsoftFinishes?: { code: string | null; state: string; error: string | null }[];
   /** A service's sign-in finished over the session (`connections.finishOAuth`): what came back, in order. */
   oauthFinishes?: { code: string | null; state: string; iss: string | null }[];
   /** Accounts a development box let in (`enroll.dev`); Mara's own otherwise. */
@@ -1070,6 +1072,8 @@ export interface FakeFaults {
   connects(): { device: string; peerId: string; channel: string }[];
   /** What `connections.finishGoogle` received on this Whombat (AG-14). */
   googleFinishes(device: string): { code: string | null; state: string; error: string | null }[];
+  /** What `connections.finishMicrosoft` received on this Whombat. */
+  microsoftFinishes(device: string): { code: string | null; state: string; error: string | null }[];
   /** What `connections.finishOAuth` received on this Whombat (a service's sign-in). */
   oauthFinishes(device: string): { code: string | null; state: string; iss: string | null }[];
   /** Website feedback through the drop: available, unsupported by the cloud, or a runtime without it (FD-25). */
@@ -3405,6 +3409,19 @@ export async function createFakeWorld(): Promise<FakeWorld> {
           const back = pending?.returnTo ?? '/';
           return json(200, { returnPath: `${back}${back.includes('?') ? '&' : '?'}${result}` });
         }
+        case 'connections.finishMicrosoft': {
+          const body = input.body as { code?: string; state: string; error?: string };
+          a.microsoftFinishes = [
+            ...(a.microsoftFinishes ?? []),
+            { code: body.code ?? null, state: body.state, error: body.error ?? null },
+          ];
+          save();
+          return json(200, {
+            returnPath: body.state.startsWith('oas_')
+              ? '/settings?tab=connections&connection=microsoft&connected=microsoft'
+              : '/settings?tab=connections&connect_error=invalid_state',
+          });
+        }
         case 'connections.finishOAuth': {
           const body = input.body as { code?: string; state: string; iss?: string };
           a.oauthFinishes = [
@@ -5013,6 +5030,7 @@ export async function createFakeWorld(): Promise<FakeWorld> {
       impostorPeer: () => impostorPeer,
       connects: () => [...connects],
       googleFinishes: (device) => state.appliances[device]?.google?.finishes ?? [],
+      microsoftFinishes: (device) => state.appliances[device]?.microsoftFinishes ?? [],
       oauthFinishes: (device) => state.appliances[device]?.oauthFinishes ?? [],
       feedbackDrop(device, value) {
         const a = state.appliances[device];

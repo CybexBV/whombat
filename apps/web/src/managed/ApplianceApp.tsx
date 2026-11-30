@@ -99,8 +99,9 @@ export interface ApplianceAppProps {
    */
   edition?: Edition;
   /**
-   * A service's sign-in that came back to the box's own page (`/connect/<service>` at its own address): finished over
-   * this session before the app shows, then `onConnectReturned` with the address set to where the box answered.
+   * A sign-in that came back to the box's own page (`/connect/google`, `/connect/microsoft` or `/connect/<service>`):
+   * finished over this session before the app shows, then `onConnectReturned` with the address set to where the box
+   * answered.
    */
   connectReturn?: GoogleReturn | null;
   onConnectReturned?: () => void;
@@ -253,14 +254,21 @@ export function ApplianceApp({
   returnedCb.current = onConnectReturned;
   useEffect(() => {
     if (!connectReturn || !setup) return;
-    const fallback = heldGoogleConnect(tabStorage)?.returnTo ?? '/connected';
+    const held = heldGoogleConnect(tabStorage);
+    // A catalog connection's sign-in that came back to Google's route: the held connect says which it was.
+    const back =
+      held?.flow === 'connection' && !connectReturn.provider
+        ? { ...connectReturn, provider: 'connection' as const }
+        : connectReturn;
+    const fallback = held?.returnTo ?? '/connected';
     const done = (to: string) => {
       holdGoogleConnect(tabStorage, null);
       window.history.replaceState(null, '', to);
       returnedCb.current?.();
     };
-    if (!connectReturn.state) {
-      if (!returnSent.current) done(withConnectError(fallback, 'invalid_state'));
+    if (!back.state) {
+      if (!returnSent.current)
+        done(back.code || back.error ? withConnectError(fallback, 'invalid_state') : fallback);
       returnSent.current = true;
       return;
     }
@@ -270,7 +278,7 @@ export function ApplianceApp({
       returnSent.current = true;
       if (next === 'give_up') done(withConnectError(fallback, 'exchange_failed'));
       else
-        finishGoogleConnection(setup.raw, connectReturn).then(done, () =>
+        finishGoogleConnection(setup.raw, back).then(done, () =>
           done(withConnectError(fallback, 'exchange_failed')),
         );
     };
