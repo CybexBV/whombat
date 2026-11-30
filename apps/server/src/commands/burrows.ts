@@ -49,6 +49,7 @@ import { replaceAvatar } from '../files/avatars';
 import { gatewayConnectionOf, gatewayName, isGatewayCatalogId, switchesOf } from '../gateway/store';
 import { ApiError, conflict, notFound } from '../lib/errors';
 import { iso } from '../lib/time';
+import { betaOnlyAllowed, updateChannelOf } from '../managed/update-channel';
 import {
   KEY_ORIGIN_TEXT,
   keyFor,
@@ -354,6 +355,20 @@ export const setAiGateway = defineCommand({
   },
 });
 
+/** What the person and the assistant hear when Digger is switched on for a box that doesn't follow Beta. */
+export const DIGGER_BETA_ONLY_TEXT =
+  'Digger can only be switched on while this Whombat gets Beta updates (Settings → This Whombat → About → Updates).';
+
+/**
+ * Digger is still being built: it may be switched on only on a box that follows Beta, whoever asks (the apps hide the
+ * switch elsewhere, but the assistant's settings and the API reach the same command). Switching it off is always
+ * allowed, so a box that moved to Production can still turn it off.
+ */
+async function refuseDiggerOffBeta(ctx: ApplyContext): Promise<void> {
+  if (betaOnlyAllowed(await updateChannelOf(ctx.services), ctx.services.config.NODE_ENV)) return;
+  throw new ApiError('conflict', DIGGER_BETA_ONLY_TEXT, { details: { code: 'beta_only' } });
+}
+
 /**
  * Developer switch for the Digger pilot: when on, the owner's new private Chat threads start on Digger; turning it
  * off stops new Digger claims while existing Digger chats stay readable and deletable. Nothing changes or is signed
@@ -366,6 +381,7 @@ export const setDiggerNewChats = defineCommand({
   async apply(tx, ctx, input) {
     if (input.diggerNewChats === diggerNewChatsOn(ctx.burrow))
       return { burrowId: ctx.burrow.id, eventId: null as string | null };
+    if (input.diggerNewChats) await refuseDiggerOffBeta(ctx);
     const [row] = await tx
       .update(burrows)
       .set({ diggerNewChats: input.diggerNewChats })
@@ -401,6 +417,7 @@ export const setDiggerAllTurns = defineCommand({
   async apply(tx, ctx, input) {
     if (input.diggerAllTurns === diggerAllTurnsOn(ctx.burrow))
       return { burrowId: ctx.burrow.id, eventId: null as string | null };
+    if (input.diggerAllTurns) await refuseDiggerOffBeta(ctx);
     const [row] = await tx
       .update(burrows)
       .set({ diggerAllTurns: input.diggerAllTurns })
