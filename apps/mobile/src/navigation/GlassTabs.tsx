@@ -40,6 +40,7 @@ import { useTheme } from '../theme/theme';
 import { GlassBarRoomContext } from './panes';
 import { systemBadgeValue, systemTabLabel, TAB_SYMBOLS } from './systemTabs';
 import { useBadges } from './TabBar';
+import { tabPressedAgain } from './tabAgain';
 
 type State = TabNavigationState<ParamListBase>;
 
@@ -146,6 +147,11 @@ function GlassBar({
   const onSelected = ({ nativeEvent }: NativeSyntheticEvent<TabSelectedEvent>) => {
     setProvenance(nativeEvent.provenance);
     if (nativeEvent.actionOrigin !== 'programmatic-js') follow(nativeEvent.selectedScreenKey);
+    // The open tab tapped again: it goes back to where it starts (Chat to its rooms).
+    if (nativeEvent.isRepeated && nativeEvent.actionOrigin === 'user') {
+      const again = routes.find((r) => r.key === nativeEvent.selectedScreenKey);
+      if (again) tabPressedAgain(again.name as Tab);
+    }
   };
   // iOS turned a request down (a tap came first): the app follows iOS.
   const onRejected = ({ nativeEvent }: NativeSyntheticEvent<TabSelectionRejectedEvent>) => {
@@ -178,7 +184,8 @@ function GlassBar({
             badgeValue={systemBadgeValue(badge)}
             tabBarItemAccessibilityLabel={systemTabLabel(labels[name], badge, rawLocale)}
             nativeContainerStyle={{ backgroundColor: theme.colors.bg }}
-            // Tapping the open tab again does nothing, as with our bar: Chat would jump to its first message.
+            // Tapping the open tab again does nothing of iOS's own (Chat would jump to its first message): the tab
+            // decides, as with our bar (`tabPressedAgain`).
             specialEffects={{ repeatedTabSelection: { popToRoot: false, scrollToTop: false } }}
             ios={{
               icon: { type: 'sfSymbol', name: TAB_SYMBOLS[name] },
