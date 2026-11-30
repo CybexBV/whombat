@@ -6,7 +6,7 @@ them once they have been tried on Beta.
 ## 30 November 2026
 
 - People you invite see only what a request for your OK is about and whether it was answered, never the command or
-  message it would send.
+  message it would send: not on the card, in the message above it, in their notifications or from your assistant.
 - With your own update hours set, an update no longer starts installing just after they end, and Update now only
   shows when pressing it really installs the update sooner.
 - Setting up your backups with your passkey no longer sits on “Saving…” for minutes after Whombat Link took it.
@@ -33,7 +33,8 @@ them once they have been tried on Beta.
 - You can make someone an admin: they see every channel, make channels and invite people, and see the invitations
   they sent. Your own chat and settings stay yours.
 - Your assistant doesn’t tell anyone what was said in a channel they can’t see, not even from its earlier
-  conversations.
+  conversations. When you take a channel away from someone, a question they asked there that wasn’t answered yet
+  stays unanswered.
 - When an automation asks your OK to fix something, its card now says what will change, and a customer's report is
   named by that change instead of the customer's own title. Automations you already have get the new card by
   themselves.
