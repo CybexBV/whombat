@@ -169,7 +169,10 @@ export function runsInPod(
  * refused, never run outside. What the task brings in is opened first, and kept by the turn as it opens.
  */
 export async function openSandbox(
-  turn: Pick<TurnScope, 'ctx' | 'deps' | 'id' | 'lease' | 'verdict' | 'progress' | 'resources' | 'stop'>,
+  turn: Pick<
+    TurnScope,
+    'ctx' | 'deps' | 'id' | 'lease' | 'verdict' | 'progress' | 'resources' | 'stop' | 'timing'
+  >,
   plan: SandboxPlan,
 ): Promise<void> {
   const { ctx, deps, id, lease, verdict, resources } = turn;
@@ -324,6 +327,7 @@ export async function openSandbox(
   }
   try {
     resources.sandbox = await sandboxes.open(task);
+    turn.timing.attachSandbox(resources.sandbox);
   } catch (err) {
     if (!(err instanceof SandboxUnavailable)) throw err;
     deps.log('error', `${ctx.agent.name} · ${err.message}`, { dispatchId: id });
@@ -430,7 +434,7 @@ export function podThreads(ctx: TurnScope['ctx']): string[] {
  * Hermes's viewer from the pod (`TurnPod.spawnAcp`). The pod holds nothing of the turn (HN-W03).
  */
 async function admitToPod(
-  turn: Pick<TurnScope, 'ctx' | 'deps' | 'id' | 'resources' | 'stop'>,
+  turn: Pick<TurnScope, 'ctx' | 'deps' | 'id' | 'resources' | 'stop' | 'timing'>,
   plan: SandboxPlan,
   task: SandboxTask,
   needs: PodNeeds,
@@ -474,6 +478,7 @@ async function admitToPod(
     { threads: podThreads(ctx) },
   );
   resources.pod = podTurn;
+  turn.timing.attachPod(podTurn);
   if (Date.now() - waited > 1000)
     deps.log('info', `${ctx.agent.name} · waited ${Date.now() - waited} ms for its pod`, { dispatchId: id });
   step('pod');

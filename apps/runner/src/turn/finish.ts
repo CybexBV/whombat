@@ -71,7 +71,9 @@ export async function finishTurn(turn: TurnScope): Promise<TurnOutcome> {
   }
   await checkout.afterTurn();
   try {
+    const postedBefore = reply.posted;
     await reply.postFinal(deps);
+    if (!postedBefore && reply.posted) turn.timing.markVisibleText();
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     await complete(turn, { outcome: 'failed', error: detail.slice(0, 2000), ...reported });

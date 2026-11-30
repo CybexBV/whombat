@@ -15,6 +15,7 @@ import { TurnReply } from './reply';
 import { TurnResources } from './resources';
 import { TurnSession } from './session';
 import { TurnStop } from './stop';
+import { TurnTiming } from './timing';
 import { TurnVerdict } from './verdict';
 
 export interface TurnScope {
@@ -34,14 +35,16 @@ export interface TurnScope {
   resources: TurnResources;
   progress: TurnProgress;
   checkout: TurnCheckout;
+  timing: TurnTiming;
 }
 
 export function openTurn(ctx: DispatchContext, deps: TurnDeps): TurnScope {
+  const lease = leaseOf(ctx);
   const parts = {
     ctx,
     deps,
     id: ctx.dispatch.id,
-    lease: leaseOf(ctx),
+    lease,
     stop: new TurnStop(),
     session: new TurnSession(ctx.dispatch.providerSessionId ?? undefined),
     reply: new TurnReply(ctx),
@@ -49,6 +52,12 @@ export function openTurn(ctx: DispatchContext, deps: TurnDeps): TurnScope {
     readings: new RateLimitReadings(),
     ran: new TurnRan(),
     resources: new TurnResources(),
+    timing: new TurnTiming(ctx, {
+      lease,
+      log: deps.log,
+      ...(deps.now ? { now: deps.now } : {}),
+      ...(deps.memorySampleMs !== undefined ? { memorySampleMs: deps.memorySampleMs } : {}),
+    }),
   };
   return { ...parts, progress: new TurnProgress(parts), checkout: new TurnCheckout(parts) };
 }

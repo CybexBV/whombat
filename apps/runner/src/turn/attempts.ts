@@ -36,11 +36,12 @@ export async function runProvider(
     | 'ran'
     | 'progress'
     | 'checkout'
+    | 'timing'
   >,
   ready: ReadyTurn,
   signal: AbortSignal = turn.stop.signal,
 ): Promise<void> {
-  const { ctx, deps, id, stop, session, reply, verdict, readings, ran, progress, checkout } = turn;
+  const { ctx, deps, id, stop, session, reply, verdict, readings, ran, progress, checkout, timing } = turn;
   const { input, live, model, credential, activity } = ready;
   // The model a refused one falls back to: none named (the CLI's own default), or on Hermes's own loop the list's
   // default or the configured Custom default, which has to be named (HE-S48); null: no other model to run on.
@@ -61,13 +62,16 @@ export async function runProvider(
     if (live) ran.facts = model.ran(input);
     for await (const ev of ready.provider.runTurn(input, signal) as AsyncIterable<TurnEvent>) {
       // Until the provider's first event: the CLI's own start (TE-12).
-      if (!started) {
+      if (!started && ev.type !== 'timing') {
         started = true;
         ready.step('provider');
       }
+      timing.observe(ev);
       if (activity.observe(ev)) progress.flushSoon();
       if (ACTING_EVENTS.has(ev.type)) acted = true;
       switch (ev.type) {
+        case 'timing':
+          break;
         case 'session':
           session.id = ev.sessionId;
           if (input.freshIfSessionGone && ev.sessionId !== input.resumeSessionId)
@@ -91,9 +95,12 @@ export async function runProvider(
           // (the server waits a moment for it before asking GitHub).
           if (ev.name === 'open_pull_request') await checkout.push('before opening the pull request');
           break;
-        case 'tool_result':
+        case 'tool_result': {
+          const postedBefore = reply.posted;
           reply.toolResult(ev);
+          if (!postedBefore && reply.posted) timing.markVisibleText();
           break;
+        }
         case 'steered':
           if (progress.followUps?.steered(ev.id)) {
             await reply.steered(deps);
@@ -104,11 +111,14 @@ export async function runProvider(
           reply.final(ev);
           if (credential) await recordCredentialOutcome(credential, { ok: true });
           break;
-        case 'answered':
+        case 'answered': {
           // The answer is complete while the provider still does its own upkeep (HE-S20): out now.
+          const postedBefore = reply.posted;
           await reply.answered(deps);
+          if (!postedBefore && reply.posted) timing.markVisibleText();
           progress.flushSoon();
           break;
+        }
         case 'error':
           if (
             attempt === 1 &&
@@ -150,6 +160,7 @@ export async function runProvider(
     const fallback = fallbackModel();
     delete input.model;
     if (fallback) input.model = fallback;
+    timing.setModel(input.model ?? null);
     if (live) model.apply(input);
     delete input.steering;
     session.id = sessionBefore;
