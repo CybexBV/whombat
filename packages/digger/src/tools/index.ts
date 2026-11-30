@@ -51,6 +51,7 @@ export {
   SIGN_IN_ENV,
   VAULT_MCP_PREFIX,
 } from './env';
+export * from './execute-code';
 export {
   createEditTool,
   createFileTools,
@@ -128,6 +129,8 @@ export {
   ToolRegistry,
   type ToolRegistryOptions,
 } from './registry';
+export * from './session-search';
+export * from './todo';
 export {
   type CompiledToolPolicy,
   type DiggerTool,
@@ -153,5 +156,6 @@ export {
   type WriteRecorder,
   type WriteStartRecord,
 } from './types';
+export * from './vision';
 export * from './web-search';
 export { MemoryWriteRecorder, noopWriteRecorder, type WriteLogEntry } from './writes';

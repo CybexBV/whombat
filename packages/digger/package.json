@@ -20,7 +20,8 @@
     "./readiness": "./src/readiness.ts",
     "./routes": "./src/routes/index.ts",
     "./compress": "./src/compress/index.ts",
-    "./browser": "./src/browser/index.ts"
+    "./browser": "./src/browser/index.ts",
+    "./attachments": "./src/attachments/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
