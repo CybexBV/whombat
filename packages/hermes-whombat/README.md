@@ -6,7 +6,9 @@ while Hermes’s memory and skill review runs, and ChatGPT’s sign-in steps. Ch
 `openai-codex` provider (`docs/decisions/hermes-native.md` HN-02); no Codex CLI is involved. API keys, the AI gateway
 and local models use Hermes’s API clients.
 
-Claude subscriptions use Nous’s **Claude Subscription DirectSDK (Experimental)** provider 0.3.3. Hermes owns the
+Claude subscriptions use Nous’s **Claude Subscription DirectSDK (Experimental)** provider, at the version the pinned
+Hermes release’s plugin catalog names (`vendor/claude-subscription-directsdk/UPSTREAM.json`; `pnpm hermes:directsdk`
+vendors it again, the latest-tested Hermes job does so with every new Hermes). Hermes owns the
 conversation, tool execution, approvals, context compression, memory and skill reviews. The unmodified Claude Code
 executable handles one model response at a time, with native tool execution disabled. Whombat’s former whole-turn
 Claude runtime and Hermes source patch are removed.
