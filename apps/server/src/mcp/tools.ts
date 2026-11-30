@@ -28,7 +28,7 @@ import { whatsProtectedTool } from '../backup-trust/tool';
 import { backupBringBackTool } from '../backups/look/tool';
 import { BROWSER_TOOL_HANDLERS } from '../browser/preview-tool';
 import { whatChangedTool } from '../changes/agent';
-import { channelsHiddenFrom } from '../channels/access';
+import { channelsHiddenFromTurn } from '../channels/access';
 import { setChatTitle } from '../chats/commands';
 import { editCanvas } from '../collab/commands';
 import {
@@ -256,10 +256,7 @@ function keepCappedHere(ctx: ToolContext, conversationId: string): void {
  * conversation stays readable: it answers there. A capped turn that can't name who asked keeps to its own channel.
  */
 export async function hiddenFromAsker(ctx: ToolContext): Promise<string[]> {
-  const askedById = ctx.dispatch.askedById;
-  if (!askedById && !ctx.dispatch.capped) return [];
-  const hidden = await channelsHiddenFrom(ctx.services.db, ctx.burrowId, askedById ?? '');
-  return hidden.filter((id) => id !== ctx.dispatch.conversationId);
+  return channelsHiddenFromTurn(ctx.services.db, { ...ctx.dispatch, burrowId: ctx.burrowId });
 }
 
 /** “Not found” for a conversation in a channel the person who asked doesn't see, as for one that doesn't exist. */

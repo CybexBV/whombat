@@ -187,3 +187,18 @@ export async function channelsHiddenFrom(
   const picked = viewer ? await pickedChannelIds(db, principalId) : new Set<string>();
   return rows.filter((r) => !viewer || !seesChannelRow(r, viewer, picked.has(r.id))).map((r) => r.id);
 }
+
+/**
+ * The channels besides its own that the person who asked for a turn doesn't see (none in the owner's own turns): a turn
+ * a member asked for reads and finds nothing there, and never carries on a session someone else's turn may have read
+ * them in. The turn's own conversation stays readable: it answers there. A capped turn that can't name who asked sees
+ * none of the others.
+ */
+export async function channelsHiddenFromTurn(
+  db: Db | Tx,
+  turn: { burrowId: string; conversationId: string; askedById: string | null; capped: boolean },
+): Promise<string[]> {
+  if (!turn.askedById && !turn.capped) return [];
+  const hidden = await channelsHiddenFrom(db, turn.burrowId, turn.askedById ?? '');
+  return hidden.filter((id) => id !== turn.conversationId);
+}

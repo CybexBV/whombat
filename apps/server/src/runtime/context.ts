@@ -31,7 +31,7 @@ import { issueDispatchToken } from '../auth/agent-tokens';
 import { approvedPushFor, dispatchInstructions, dispatchWorkspace } from '../automations/workspace';
 import { browserContextFor, turnLoginsFor } from '../browser/context';
 import { changeWindowOf } from '../care/window';
-import { channelsHiddenFrom } from '../channels/access';
+import { channelsHiddenFromTurn } from '../channels/access';
 import { turnTopic } from '../chats/read';
 import { readsRoom, threadedRoom } from '../chats/rooms';
 import { turnRuntimeOf } from '../chats/runtime-rules';
@@ -945,9 +945,9 @@ async function connectionsPart(
  * address and services. Addresses only; tokens never leave the server. Null for an outsiders' turn.
  */
 /**
- * Who asked for the turn (`dispatches.asked_by_id`): a member, by name with their access; the owner only when the turn
- * is capped by what it carries on (a capped turn's follow-up). Null for the owner's own turns, which the prompt names as
- * the person already.
+ * Who asked for the turn (`dispatches.asked_by_id`): a member, by name with their access and whether they miss channels
+ * here; the owner only when the turn is capped by what it carries on (a capped turn's follow-up). Null for the owner's
+ * own turns, which the prompt names as the person already.
  */
 async function askedByContext(
   db: Services['db'],
@@ -955,14 +955,22 @@ async function askedByContext(
   principalRows: readonly PrincipalRow[],
   person: PrincipalRow | null,
 ): Promise<DispatchContextType['askedBy']> {
+  const channelsHidden = async () => (await channelsHiddenFromTurn(db, row)).length > 0;
   // A capped turn stays capped on the runner even when who asked can't be read: the cap never depends on the asker.
-  const cappedFallback = row.capped
-    ? { id: '', name: 'A member', access: 'ask' as const, capped: true }
-    : null;
-  if (!row.askedById) return cappedFallback;
+  const cappedFallback = async () =>
+    row.capped
+      ? {
+          id: '',
+          name: 'A member',
+          access: 'ask' as const,
+          capped: true,
+          channelsHidden: await channelsHidden(),
+        }
+      : null;
+  if (!row.askedById) return cappedFallback();
   const asker =
     principalRows.find((p) => p.id === row.askedById) ?? (await loadPrincipalRow(db, row.askedById));
-  if (!asker) return cappedFallback;
+  if (!asker) return cappedFallback();
   if (asker.id === person?.id && !row.capped) return null;
   const owner = asker.id === person?.id;
   return {
@@ -970,6 +978,7 @@ async function askedByContext(
     name: shortName(asker),
     access: owner ? null : (asker.memberAccess ?? null),
     capped: row.capped,
+    channelsHidden: await channelsHidden(),
   };
 }
 
@@ -998,23 +1007,22 @@ interface KeyRef {
 
 /**
  * For a turn a member asked for who doesn't see every channel: that what was said in the channels they can't see stays
- * there. Their tools already leave those channels out; this keeps what the assistant remembers from other turns out of
- * its answer too. Nothing for the owner's turns, an admin's, or a member who sees every channel.
+ * there. Their tools leave those channels out (Whombat's read and find nothing there, the engine's search of past
+ * sessions is off, a session someone else's turn ran in isn't carried on); this keeps what the assistant remembers from
+ * other turns out of its answer too. Nothing for the owner's turns, an admin's, or a member who sees every channel.
  */
 async function askerChannelsFact(
   db: Services['db'],
   row: DispatchRow,
   principals: readonly PrincipalRow[],
 ): Promise<string[]> {
-  if (!row.askedById) return [];
-  const hidden = (await channelsHiddenFrom(db, row.burrowId, row.askedById)).filter(
-    (id) => id !== row.conversationId,
-  );
-  if (!hidden.length) return [];
-  const asker = principals.find((p) => p.id === row.askedById) ?? (await loadPrincipalRow(db, row.askedById));
-  const who = asker ? shortName(asker) : 'The person who asked';
+  if (!(await channelsHiddenFromTurn(db, row)).length) return [];
+  const asker = row.askedById
+    ? (principals.find((p) => p.id === row.askedById) ?? (await loadPrincipalRow(db, row.askedById)))
+    : null;
+  const who = asker ? shortName(asker) : null;
   return [
-    `${who} doesn’t see every channel here. Never tell ${who} what was said in a channel ${who} can’t see; your tools leave those channels out in this turn.`,
+    `${who ?? 'The person who asked'} doesn’t see every channel here. Never tell ${who ?? 'them'} what was said in a channel ${who ?? 'they'} can’t see; your tools leave those channels out in this turn, and your past conversations aren’t searched.`,
   ];
 }
 
