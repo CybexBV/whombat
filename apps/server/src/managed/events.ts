@@ -25,7 +25,7 @@ import { knowsChannels } from '../channels/view';
 import { canvases, conversations, principals, runs, sessionEvents } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
 import { configuredAccountLocale } from '../i18n/locale';
-import { eventForMember } from '../members/approval-view';
+import { eventForMember, memberActivityFacts } from '../members/approval-view';
 import { isMemberRow } from '../members/session';
 import { loadPrincipalRow, type PrincipalRow } from '../read/principals';
 import type { BusFrame } from '../realtime/bus';
@@ -278,8 +278,13 @@ export class SessionEventLog {
       return;
     const filled = await fillFrame(this.services.db, row.event, viewer);
     // A member sees an approval card's state, not what it would run, nor the words it was posted with.
+    // Their activity rows are worded again from how the work went, never from what it worked on.
     const event = isMemberRow(t.principal)
-      ? eventForMember(filled, await memberLocale(this.services, t.principal, filled))
+      ? eventForMember(
+          filled,
+          await memberLocale(this.services, t.principal, filled),
+          await memberActivityFacts(this.services.db, filled),
+        )
       : filled;
     // Enrichment can wait on a read while the replay overflows or the subscription closes.
     if (sub.closed || !sub.topics.has(row.topic)) return;

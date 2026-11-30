@@ -14,10 +14,13 @@
  * The message the card sits on says the same in the requester's words (“I need your yes before I run …”), so a member's
  * copy of it says only that the owner's yes is needed, for the member's card's title.
  * Applied to reads, live frames, notifications, thread rows and the assistant's reads in a member's turn alike, so no
- * path shows more than another. The assistant's activity rows reach a member without what they worked on (the command
- * line, path or query) and what came back.
+ * path shows more than another. The assistant's activity rows reach a member worded anew from the kind of work and how
+ * it went (exit code, failure, the key it needed), never from what it worked on: the stored title and detail quote the
+ * command line, path, query, address or a tool's failure words, and the object and what came back are left out too.
  */
 import {
+  type Activity,
+  type ActivityFailure,
   type Approval,
   type ApprovalAction,
   actionCopy,
@@ -33,8 +36,9 @@ import {
 import { safeLocaleOrNull } from '@whombat/core/i18n';
 import { eq } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
-import { accounts, principals } from '../db/schema/index';
+import { accounts, activities, principals } from '../db/schema/index';
 import { tServer } from '../i18n/catalog';
+import { activityCopy } from '../runtime/activity-copy';
 
 /** Stands in for a command a member may not read (the contract wants some text there). */
 export const MEMBER_HIDDEN_COMMAND = '…';
@@ -187,15 +191,73 @@ export function messageForMember(message: Message, locale?: string | null): Mess
   };
 }
 
-export function eventForMember(event: RealtimeEvent, locale?: string | null): RealtimeEvent {
+/** How a stored activity went, without what it worked on: what a member's row is worded from. */
+export interface MemberActivityFacts {
+  exitCode: number | null;
+  failure: ActivityFailure | null;
+  keyNeeded: string | null;
+}
+
+/**
+ * An activity row as a member sees it: its title and detail worded again from the kind of work and how it went, as if
+ * it had worked on nothing (“Running a command”, “Command failed · exit 1”, “Blocked · needs …”). The stored words
+ * quote what it worked on (“Running ssh web-1 …”, “Searched for …”, a URL, a tool's failure words). An approval's
+ * number and state stay: they are what the member's card shows too. `facts`: null when the row can't be found.
+ */
+export function activityForMember(activity: Activity, facts: MemberActivityFacts | null): Activity {
+  const copy = activityCopy({
+    kind: activity.kind,
+    tool: activity.tool,
+    status: activity.status,
+    object: null,
+    exitCode: facts?.exitCode ?? null,
+    failure: facts?.failure ?? null,
+    keyNeeded: facts?.keyNeeded ?? null,
+  });
+  const link = activity.link;
+  const approvalDetail =
+    link?.type === 'approval' && activity.detail && /^approval #\d+( · [a-z]+)?$/.test(activity.detail)
+      ? activity.detail
+      : null;
+  return {
+    ...activity,
+    title: copy.title.slice(0, 200),
+    detail: approvalDetail ?? (copy.detail ? copy.detail.slice(0, 160) : null),
+    object: null,
+    evidence: null,
+  };
+}
+
+/**
+ * `activity`: how the row of an `activity.updated` frame went (`memberActivityFacts`); without it the member's row
+ * says only what kind of thing ran.
+ */
+export function eventForMember(
+  event: RealtimeEvent,
+  locale?: string | null,
+  activity?: MemberActivityFacts | null,
+): RealtimeEvent {
   if (event.type === 'message.created' || event.type === 'message.updated')
     return { ...event, message: messageForMember(event.message, locale) };
   if (event.type === 'approval.updated') return { ...event, approval: approvalForMember(event.approval) };
-  // The assistant's work as it goes says what it did (“Running ssh”, “Waiting for approval”), never the command line,
-  // path or query it worked on, nor what came back: a command waiting for the owner's yes is among them.
+  // The assistant's work as it goes says what it did (“Running a command”, “Waiting for approval”), never the command
+  // line, path or query it worked on, nor what came back: a command waiting for the owner's yes is among them.
   if (event.type === 'activity.updated')
-    return { ...event, activity: { ...event.activity, object: null, evidence: null } };
+    return { ...event, activity: activityForMember(event.activity, activity ?? null) };
   return event;
+}
+
+/** How the row of an `activity.updated` frame went, for a member's copy of it; null for any other frame. */
+export async function memberActivityFacts(
+  db: Db | Tx,
+  event: RealtimeEvent,
+): Promise<MemberActivityFacts | null> {
+  if (event.type !== 'activity.updated') return null;
+  const [row] = await db
+    .select({ exitCode: activities.exitCode, failure: activities.failure, keyNeeded: activities.keyNeeded })
+    .from(activities)
+    .where(eq(activities.id, event.activity.id));
+  return row ?? null;
 }
 
 /**
