@@ -17,9 +17,10 @@ export function claudeGatewayPlugins(
       ...entries,
       [CLAUDE_DIRECTSDK_PROVIDER]: {
         ...entry,
+        // Only where the relay is: the gateway's client keeps Claude Code's reporting off by itself, and in a pod the
+        // person's own sessions keep their settings beside it.
         settings: {
           ...((entry.settings ?? {}) as Record<string, unknown>),
-          claude_code_telemetry: false,
           whombat_gateway: { base_url: baseUrl, pod },
         },
       },

@@ -48,6 +48,11 @@ Confirm with `gh api repos/NousResearch/hermes-agent/releases` that
     `browser_dialog`; a new tool that runs model-written code in Hermes's process must stay off);
   - skills (`tools/skills_sync.py`, `skills_hub*`, `agent/skill_utils.py`; `whombat_hermes/hermes_skills.py`);
   - model providers and clients (`plugins/model-providers/`, `agent/anthropic_adapter.py`; the Claude and Codex routes);
+  - the DirectSDK version the release's `plugin-catalog/claude-subscription-directsdk.yaml` names, which the job
+    vendors with it: its `CHANGELOG.md` against `packages/hermes-whombat/whombat_hermes/directsdk.py` (what Whombat
+    changes at load: the caller name, the gateway's extra-usage check and reporting) and the settings Whombat writes
+    (`CLAUDE_SUBSCRIPTION_SETTINGS`, `agent-runtime/src/hermes/config.ts`); `pnpm hermes:directsdk --hermes v<version>`
+    in the review's worktree vendors it there;
   - sessions and memory (`hermes_state`, session store migrations: they are one-way);
   - packaging: `pyproject.toml`, `uv.lock`, `flake.lock`, `pm/lock.json` (`appliance/nix/packages/hermes`),
     and whether Whombat's patches (`packages/hermes-whombat/patches/`) still apply;

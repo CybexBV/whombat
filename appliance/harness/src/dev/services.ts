@@ -1595,7 +1595,6 @@ export function runnerSandboxEnv(): Record<string, string> {
     WHOMBAT_SANDBOX_RO_PATHS: [...new Set([real, ...(clients ? [clients] : [])])].join(':'),
     WHOMBAT_SANDBOX_EGRESS_ALLOW: [...new Set([...SIGN_IN_HOSTS, ...extra])].join(','),
     DISABLE_AUTOUPDATER: '1',
-    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
   };
 }
 

@@ -117,6 +117,18 @@ describe('shipping it', () => {
     expect(plan.candidateWords('0.23.0').why).toContain('0.23.0');
   });
 
+  it('reads the DirectSDK the pinned Hermes named, and refuses an UPSTREAM.json without it', () => {
+    const upstream = { version: '0.4.1', commit: 'a'.repeat(40), hermes: { tag: 'v0.23.5' }, files: {} };
+    expect(plan.readDirectsdk(JSON.stringify(upstream))).toEqual({
+      version: '0.4.1',
+      commit: 'a'.repeat(40),
+      hermesTag: 'v0.23.5',
+    });
+    expect(() => plan.readDirectsdk(JSON.stringify({ ...upstream, hermes: undefined }))).toThrow(
+      /Hermes tag/,
+    );
+  });
+
   it('takes a main that moved only outside what the test covered', () => {
     const outside = (changed: string[]) => plan.movedOutsideTest(changed, plan.COVERED);
     expect(outside(['apps/web/src/x.tsx', 'packages/core/a.ts'])).toBe(true);

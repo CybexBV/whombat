@@ -49,8 +49,8 @@ export interface ProviderBundle {
 export const CLAUDE_BUNDLE: ProviderBundle = {
   provider: 'claude',
   name: 'Claude Code (the official native binary, run directly)',
-  // The newest Claude Code Nous's DirectSDK 0.3.3 handles (its relay knows 2.1.302's requests; the `haiku` alias needs
-  // 2.1.293 or newer, claude-directsdk.md CDS-01; hermes-native.md HN-K08).
+  // A Claude Code Nous's DirectSDK handles: its relay knows 2.1.302's requests and its plan-limit check asks 2.1.302's
+  // `get_usage`; the `haiku` alias needs 2.1.293 or newer (claude-directsdk.md CDS-01; hermes-native.md HN-K08).
   version: '2.1.302',
   versionOutput: '2.1.302 (Claude Code)',
   // No library: Whombat runs the binary as a subprocess (stream-JSON), never the Agent SDK (SUB-02, SUB-10).
@@ -98,8 +98,9 @@ export const CLAUDE_BUNDLE: ProviderBundle = {
   selfUpdate: {
     // `DISABLE_UPDATES` refuses even `claude update` (“Updates are disabled by your administrator”) and rides in
     // the flag settings' `env` (the managed sandbox passes no unknown variable, MSB-18); `DISABLE_AUTOUPDATER` stops
-    // the background updater. Both read by 2.1.302 (verified offline, PV-01; bundles.test.ts runs it again).
-    env: { DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' },
+    // the background updater. Both read by 2.1.302 (verified offline, PV-01; bundles.test.ts runs it again). Claude
+    // Code's other traffic stays on, as on anyone's computer: it reads the plan's usage with it (claude-directsdk.md).
+    env: { DISABLE_AUTOUPDATER: '1' },
     config: { env: { DISABLE_UPDATES: '1' } },
     verified:
       '2026-10-25: 2.1.302 `claude --settings {"env":{"DISABLE_UPDATES":"1"}} update` refused, offline network namespace',

@@ -14,8 +14,9 @@ from urllib.parse import urlsplit
 
 from providers import register_provider
 from whombat_claude_directsdk import ClaudeOAuthDirectSDKProfile, model_catalog, profile as upstream, usage_windows
+from whombat_claude_directsdk import directsdk as native, directsdk_setup
 from whombat_claude_directsdk.directsdk import Client as NativeClient
-from whombat_claude_directsdk.directsdk_setup import discover_models, fetch_usage, setup_status
+from whombat_claude_directsdk.directsdk_setup import QUIET_TRAFFIC, discover_models, fetch_usage, setup_status
 
 from .env import cli_env
 
@@ -46,6 +47,23 @@ def _add_newer_models():
 
 
 _add_newer_models()
+
+# Claude Code names its own caller, as OpenClaw leaves it: the plugin's `hermes-agent` name drew Anthropic's
+# “third-party apps draw from extra usage” refusal on Team and Enterprise plans (hermes-official-plugins#296).
+# The plugin's other caller setting (no artifact tool) stays. Changed in place: the plugin reads this dict per spawn.
+directsdk_setup.CALLER_IDENTITY.pop("CLAUDE_CODE_ENTRYPOINT", None)
+
+_native_check_extra_usage = native.check_extra_usage
+
+
+def _check_extra_usage(resolved, env, upstream, *args, **kwargs):
+    """The person's own plan is checked before a request; a gateway's account and its billing are the gateway's."""
+    if env.get("ANTHROPIC_BASE_URL"):
+        return None
+    return _native_check_extra_usage(resolved, env, upstream, *args, **kwargs)
+
+
+native.check_extra_usage = _check_extra_usage
 
 
 class Client(NativeClient):
@@ -105,6 +123,8 @@ class GatewayClient(Client):
         self._gateway_home = tempfile.TemporaryDirectory(prefix="whombat-claude-gateway-")
         env = cli_env(os.environ)
         env.update(CLAUDE_CONFIG_DIR=self._gateway_home.name, ANTHROPIC_BASE_URL=base, ANTHROPIC_AUTH_TOKEN=token)
+        # No Anthropic account here, so nothing for Claude Code to report to Anthropic: the plugin never removes these.
+        env.update(QUIET_TRAFFIC)
         kwargs["env"] = env
         kwargs["command"] = os.environ.get("CLAUDE_SUBSCRIPTION_DIRECTSDK_COMMAND") or "claude"
         try:

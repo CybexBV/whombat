@@ -29,7 +29,9 @@ Script: `appliance/release-tools/hermes/latest-tested` (implementation `applianc
 2. **Move the pin** in a scratch worktree of `origin/main`, or of `--whombat-ref` (a review's branch), under
    `work/<version>/`: `pin.ts` (version, tag, commit); `flake.nix`'s `hermes` input and the three uv2nix inputs at the
    revisions Hermes's own `flake.lock` names for that release; `version` and `pinnedRev`; `nix flake update` of those
-   four inputs. One commit.
+   four inputs; and Nous's DirectSDK provider (Claude's model client) at the version that release's plugin catalog
+   names (`pnpm hermes:directsdk --hermes <tag>`, Whombat claude-directsdk.md), so the two move and are tested
+   together. One commit.
 3. **Test: install it and use it** (NX-490). The appliance's flake of that commit: `.#whombat-hermes` (the build, and its
    install check: the activation's check, which starts that Hermes with Whombat's plugin and providers and opens an
    ACP session), `checks.hermes` (the pin agreement) and the `runtime-live-turn` VM test (the runtime on a box, one
