@@ -50,6 +50,7 @@ describe('the Search catalogue', () => {
   it('finds Settings’ pages and their detail pages, by their older names too', () => {
     expect(keys('notifications')).toContain('setting:notifications');
     expect(keys('model')).toContain('setting:ai');
+    expect(keys('digger')).toContain('setting:ai:machine');
     expect(keys('tailscale')).toContain('setting:network');
     expect(keys('advanced')).toContain('setting:skills');
     expect(keys('council')).toContain('setting:assistant:council');
