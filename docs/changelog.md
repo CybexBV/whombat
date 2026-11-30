@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 30 November 2026
 
+- Digger answers about a third of a second sooner: it keeps Claude ready between your messages.
 - Use Digger works: it no longer says Claude isn’t installed when it is.
 - On Beta you can try Digger, Whombat’s own quicker way to run your assistant: switch on Use Digger in Settings → AI
   and model → AI on this Whombat. Chats you already have stay as they are.
