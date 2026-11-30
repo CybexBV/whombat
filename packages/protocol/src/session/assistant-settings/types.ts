@@ -10,7 +10,7 @@ import type { SettingsPageId } from './pages.js';
  * - `none`: not a setting (messages, chats, runs, sign-in flows…): the assistant has its own tools for those, or none.
  * - `never`: a setting that stays the person's: the assistant can say where it is, never read or change it through
  *   the settings tools (its own permissions, approvals, devices and passkeys, remote help, secrets).
- * - `read`: the assistant may read it (a read op).
+ * - `read`: the assistant may read it (a read op), or run a check that only looks again (`check`).
  * - `change`: the assistant may change it as the person asks, as its settings key says (Go ahead · Ask me first · Just
  *   watch).
  * - `ask`: the assistant may change it only after the person's yes on a card, every time, whatever the key says
@@ -34,6 +34,11 @@ export interface AssistantSetting {
    * stay the person's, because a new address is where its stored secret is sent next.
    */
   readonly guard?: Readonly<Record<string, GuardedAccess>>;
+  /**
+   * A `read` that runs an op which only looks again (“Check again”): it changes nothing the person set and does sooner
+   * what Whombat does by itself, so the assistant runs it as it reads, with no card and whatever the key says.
+   */
+  readonly looksAgain?: true;
 }
 
 /** What a guarded part of an input makes the change: it always asks, or it stays the person's. */
@@ -48,6 +53,12 @@ export const NONE: AssistantSetting = entry('none');
 export const never = (page: SettingsPageId, words: string) => entry('never', page, words);
 /** The assistant may read it. */
 export const read = (page: SettingsPageId, words: string) => entry('read', page, words);
+/**
+ * A check that only looks again (whether Claude is ready, a connection, how much of a plan is used): a `read` of an op
+ * that commits only what it found, so asking first would only hold up the answer the person asked for.
+ */
+export const check = (page: SettingsPageId, words: string): AssistantSetting =>
+  Object.freeze({ ...entry('read', page, words), looksAgain: true as const });
 /** The assistant may change it, as its settings key says. */
 export const change = (page: SettingsPageId, words: string) => entry('change', page, words);
 /** The assistant may change it only after the person's yes, every time. */

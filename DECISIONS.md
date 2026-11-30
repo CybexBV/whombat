@@ -50,7 +50,7 @@ decision gets a row in the section it belongs to.
 | OP-09, SUB-01 | Every turn runs on the person's own Claude or ChatGPT sign-in, or an API key they added. (`one-person.md`) |
 | AIG-22 | When the AI gateway doesn't answer, turns fall back to the person's own subscription, never an API key. (`ai-gateway.md`) |
 | HSK-01 | The agent's skills are Hermes's own; Whombat ships only `whombat:settings`. (`hermes-skills.md`, `assistant-settings.md`) |
-| ASG-01…ASG-18 | The assistant finds, reads and changes every setting for the person, through the settings map. (`assistant-settings.md`) |
+| ASG-01…ASG-19 | The assistant finds, reads and changes every setting for the person, through the settings map. (`assistant-settings.md`) |
 | HE-39 | **Hermes remembers**: the memory is Hermes's own `MEMORY.md` and `USER.md`, which the person reads and edits; Whombat keeps no memory of its own. (`hermes-engine.md`) |
 | HE-38 | **Only the runner's Hermes-home service touches Hermes's homes**; the server queues steps for it. (`hermes-engine.md`) |
 | HE-44 | **Hermes's own tools that a key holds back** (the web, the browser) ask through the turn's policy file. (`hermes-engine.md`) |

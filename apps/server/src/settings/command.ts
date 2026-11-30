@@ -158,7 +158,10 @@ export const changeSetting = defineCommand({
   },
   async apply(_tx, ctx, input) {
     const access = assistantAccessFor(input.op, input.input);
-    if (access !== 'change' && access !== 'ask') throw conflict(`${input.op} isn’t a setting to change.`);
+    // A check that asked on a card before checks stopped asking still runs once said yes to.
+    const check = assistantSetting(input.op).looksAgain === true;
+    if (access !== 'change' && access !== 'ask' && !check)
+      throw conflict(`${input.op} isn’t a setting to change.`);
     if (ctx.approvalId && !input.targets && thingActionConnectionId(input.op, input.input)) {
       // Said yes to on a card the previous release saved without binding it to its connection: nothing runs; a fresh
       // card asks again, and this approval ends saying so.

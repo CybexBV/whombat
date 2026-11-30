@@ -10,7 +10,7 @@ The AI programs, the AI gateway and a custom AI model (an OpenAI-compatible serv
 - Set a custom AI model (https service or network server; may need a key) — `burrows.setLocalModel` · theirs: send them there
 - Turn on web search with a Brave Search key — `burrows.setWebSearch` · theirs: send them there
 - Test the custom AI model — `burrows.testLocalModel` · theirs: send them there
-- Check the web search key again — `burrows.testWebSearch` · change
+- Check the web search key again — `burrows.testWebSearch` · read, checks again now
 - Install an AI program on this Whombat — `clients.install` · change, always asks
 - Read which AI programs are installed — `clients.list` · read
 - Remove an AI program from this Whombat — `clients.remove` · change, always asks

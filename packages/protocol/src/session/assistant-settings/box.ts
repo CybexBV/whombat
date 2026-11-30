@@ -4,7 +4,7 @@
  */
 import type { OperationName } from '../operations.js';
 import type { AssistantSetting } from './types.js';
-import { ask, change, NONE, never, read } from './types.js';
+import { ask, change, check, NONE, never, read } from './types.js';
 
 export const BOX_SETTINGS = {
   'appliance.status': read('appliance.overview', 'Read how this Whombat is doing'),
@@ -131,7 +131,7 @@ export const BOX_SETTINGS = {
   'burrows.setWebSearch': never('advanced.ai', 'Turn on web search with a Brave Search key'),
   'burrows.slugCheck': NONE,
   'burrows.testLocalModel': never('advanced.ai', 'Test the custom AI model'),
-  'burrows.testWebSearch': change('advanced.ai', 'Check the web search key again'),
+  'burrows.testWebSearch': check('advanced.ai', 'Check the web search key again'),
   'burrows.update': change('appliance.overview', 'Rename this Whombat, set its time zone or link previews'),
 
   // Where this Whombat is, for the weather and the news it suggests: the person may say it in Chat (“we live in Breda”).
@@ -187,7 +187,8 @@ export const BOX_SETTINGS = {
   // The manager's, through the admin socket; never over a session.
   'health.get': NONE,
 
-  'host.agents': read('appliance.overview', 'Read whether the assistant can reply'),
+  // The page with Claude's and ChatGPT's state on this machine and its “Check again”.
+  'host.agents': read('agent.ai', 'Read whether Claude and ChatGPT are ready to answer'),
   'host.bluetooth': read('appliance.hardware', 'Read the box’s Bluetooth and its devices'),
   'host.bluetooth.cancel': change('appliance.hardware', 'Cancel pairing a Bluetooth device'),
   // The person checks the code on the device, so only they confirm.
@@ -207,7 +208,7 @@ export const BOX_SETTINGS = {
   'host.mail.test': never('appliance.network', 'Test your mail server (it needs a password)'),
   'host.metrics': read('appliance.overview', 'Read how busy the box is'),
   'host.network': read('appliance.network', 'Read how the box connects to the network'),
-  'host.recheckAgents': change('appliance.overview', 'Check again whether the assistant can reply'),
+  'host.recheckAgents': check('agent.ai', 'Check again whether Claude and ChatGPT are ready'),
   'host.tailscale': read('appliance.network', 'Read whether Tailscale is on'),
   'host.tailscale.off': ask('appliance.network', 'Turn Tailscale off'),
   'host.tailscale.on': ask('appliance.network', 'Turn Tailscale on'),

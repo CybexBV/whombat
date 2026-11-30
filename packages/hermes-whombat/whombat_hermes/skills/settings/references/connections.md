@@ -5,7 +5,7 @@
 Your accounts (Google, Microsoft, mail), apps and services, and what needs you there.
 
 - Read which services can be connected — `connections.catalog` · read
-- Check a connection again — `connections.check` · change
+- Check a connection again — `connections.check` · read, checks again now
 - Connect a service with a token — `connections.create` · theirs: send them there
 - Remove a connection and its tools — `connections.disconnect` · change, always asks
 - Read the connected accounts and services — `connections.list` · read

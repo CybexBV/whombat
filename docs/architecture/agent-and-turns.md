@@ -110,7 +110,9 @@ Automations. Code finds it by kind
   default): Go ahead runs it, Ask me first puts an approval card in the thread whose yes runs it once as the person and
   wakes the agent there, Just watch refuses; destructive changes and the map's `ask` entries always ask. An entry may
   guard parts of its input: a connection's address and access level stay the person's, a check's address and switching
-  it off always ask, checked on the input by the tool, the command and the dispatcher.
+  it off always ask, checked on the input by the tool, the command and the dispatcher. A check that only looks again
+  (`check`, `looksAgain`: whether Claude and ChatGPT are ready, a connection, a plan's usage, the web search key) is a
+  read: it runs at once with no card, whatever the key says.
   [assistant-settings.md](../decisions/assistant-settings.md)
 
 ## Turns (`apps/runner`, `packages/agent-runtime`)
