@@ -5,11 +5,15 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./model": "./src/model/index.ts",
+    "./claude": "./src/claude/index.ts",
+    "./gate": "./src/gate/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "gate": "tsx src/gate/cli.ts"
   },
   "dependencies": {
     "@whombat/core": "workspace:*",
