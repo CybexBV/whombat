@@ -43,7 +43,7 @@ import {
   or,
   sql,
 } from 'drizzle-orm';
-import { channelsHiddenFromTurn } from '../channels/access';
+import { channelsHiddenInTurn } from '../channels/access';
 import type { ApplyContext } from '../commit/types';
 import type { Db, Tx } from '../db/client';
 import { dispatches, principals, runs } from '../db/schema/index';
@@ -171,7 +171,9 @@ export async function chooseSession(
     .limit(1);
   if (!last?.session) return null;
   if (!sessionMatchesEngine(last.session, d.engine)) return null;
-  const hidden = d.hiddenChannels ?? (await channelsHiddenFromTurn(tx, d));
+  // What its claim recorded and what is hidden now: a channel taken from them since the claim (while its tools were
+  // listed) keeps a session that read it from them too.
+  const hidden = await channelsHiddenInTurn(tx, d);
   if (!(await mayCarryOn(tx, d, last.session, hidden))) return null;
   if (d.engine === 'digger') return last.session;
   return !served || servesNoMore(last.servedTools, served) ? last.session : null;
@@ -215,15 +217,33 @@ export async function mayCarryOn(
 }
 
 /**
- * A session a turn moves off (its retry starts fresh, or its claim may not carry it on) is carried on by no turn after.
- * Which turns ran in a session is read from the turns that name it, and the turn moving off names another one (or none)
- * from now on: what its attempt there read, and for whom, would no longer count against the session.
+ * A session a turn moves off (its retry starts fresh, its claim may not carry it on, it starts on another route) is
+ * carried on by no member's turn after. Who a session's turns were for is read from the turns that name it, and the
+ * turn moving off names another one (or none) from now on, so what its attempt there read, and for whom, would no
+ * longer count: the session's other turns count as having seen everything instead (`hidden_channels` null). They still
+ * name it, so the owner's turns carry it on and an edited or deleted message finds it. A session no other turn names
+ * is forgotten and deleted from its home: nobody could carry it on, and nothing could find it to forget it later.
  */
-export async function leaveSession(tx: Queryable, agentId: string, session: string): Promise<void> {
-  await tx
+export async function leaveSession(
+  ctx: Pick<ApplyContext, 'tx' | 'services' | 'background' | 'now'>,
+  d: Pick<DispatchRow, 'id' | 'agentId' | 'onBehalfOfAccountId'>,
+  session: string,
+  forgetUnnamed = true,
+): Promise<void> {
+  const others = await ctx.tx
     .update(dispatches)
-    .set({ providerSessionId: null })
-    .where(and(eq(dispatches.agentId, agentId), eq(dispatches.providerSessionId, session)));
+    .set({ hiddenChannels: null })
+    .where(
+      and(
+        eq(dispatches.agentId, d.agentId),
+        eq(dispatches.providerSessionId, session),
+        ne(dispatches.id, d.id),
+      ),
+    )
+    .returning({ id: dispatches.id });
+  if (others.length || !forgetUnnamed) return;
+  const key = sessionDropKey(session);
+  if (key) await dropSessions(ctx, [{ home: homeOf(d.onBehalfOfAccountId), session: key }]);
 }
 
 /**
@@ -233,6 +253,17 @@ export async function leaveSession(tx: Queryable, agentId: string, session: stri
  * nor one `mayCarryOn` refuses for who asked and the channels hidden from them now. Null: a fresh one.
  */
 export async function claimedSession(
+  ctx: Pick<ApplyContext, 'tx' | 'services' | 'background' | 'now'>,
+  d: DispatchRow,
+  claim: { capped: boolean; engine: AgentEngine; hidden: readonly string[] },
+): Promise<string | null> {
+  const session = await carriedSession(ctx.tx, d, claim);
+  // A session it had and doesn't carry on is left (`leaveSession`): it may hold what its last attempt read.
+  if (d.providerSessionId && session !== d.providerSessionId) await leaveSession(ctx, d, d.providerSessionId);
+  return session;
+}
+
+async function carriedSession(
   tx: Queryable,
   d: DispatchRow,
   claim: { capped: boolean; engine: AgentEngine; hidden: readonly string[] },
@@ -542,13 +573,18 @@ export async function dropSessions(
  * and ignores any session the server forgot meanwhile (an edited message, a deleted thread, or Clear chats).
  */
 export async function sessionReport(
-  tx: Tx,
-  row: Pick<DispatchRow, 'onBehalfOfAccountId' | 'engine'>,
+  ctx: Pick<ApplyContext, 'tx' | 'services' | 'background' | 'now'>,
+  row: Pick<DispatchRow, 'id' | 'agentId' | 'onBehalfOfAccountId' | 'engine' | 'providerSessionId'>,
   body: { providerSessionId?: string | undefined },
-) {
+): Promise<{ providerSessionId?: string }> {
   if (!body.providerSessionId) return {};
   if (isEngineSessionId(body.providerSessionId) && !sessionMatchesEngine(body.providerSessionId, row.engine))
     return {};
-  if (await sessionForgotten(tx, homeOf(row.onBehalfOfAccountId), body.providerSessionId)) return {};
+  if (await sessionForgotten(ctx.tx, homeOf(row.onBehalfOfAccountId), body.providerSessionId)) return {};
+  // The turn went on in another session than the one it named (the runner started afresh, or the engine carried on in
+  // a new one): the one it leaves may hold what it read, for whoever asked. Not forgotten when nothing else names it:
+  // the new one may have grown from it.
+  if (row.providerSessionId && row.providerSessionId !== body.providerSessionId)
+    await leaveSession(ctx, row, row.providerSessionId, false);
   return { providerSessionId: body.providerSessionId };
 }

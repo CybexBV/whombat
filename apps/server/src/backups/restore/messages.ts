@@ -5,7 +5,8 @@
  * author — mapped by handle or email; someone who isn't here keeps their name, as a person who left does — and its time,
  * thread, reactions, pin and link previews; its files come back when the file holds their bytes. A card about something
  * that didn't come back (a run, a plan) is left out. An approval never comes back, and its message's words name what it
- * would run, so they go with its card. Canvases come back with their Yjs state.
+ * would run, so they go with its card, also from a message an earlier restore kept them in. Canvases come back with
+ * their Yjs state.
  */
 import { createReadStream, readFileSync } from 'node:fs';
 import {
@@ -243,7 +244,8 @@ async function authorHere(run: RestoreRun, sourceId: string): Promise<string | n
 }
 
 async function message(run: RestoreRun, r: BackupMessageRecord): Promise<RecordOutcome> {
-  if (run.mapped(r.id)) return 'unchanged';
+  const restored = run.mapped(r.id);
+  if (restored) return (await approvalWordsDropped(run, r, restored)) ? 'updated' : 'unchanged';
   if (run.sameBurrow) {
     const [same] = await run.db
       .select({ id: messages.id })
@@ -383,6 +385,28 @@ async function message(run: RestoreRun, r: BackupMessageRecord): Promise<RecordO
     if (threadRoot) await indexMessage(db, threadRoot);
   });
   return 'added';
+}
+
+/**
+ * A message an earlier restore made from an approval card's record but whose words it kept (releases before they went
+ * with the card): restoring the file again takes them out as a new restore would. Only while the message is still
+ * exactly as that restore left it (no card, the record's own text), so nothing anyone wrote since is touched; the
+ * burrow's own message (restoring where it came from) still has its card and stays.
+ */
+async function approvalWordsDropped(run: RestoreRun, r: BackupMessageRecord, id: string): Promise<boolean> {
+  if (run.dry || run.isStandIn(id) || id === r.id || r.card?.kind !== 'approval' || r.deleted) return false;
+  const [here] = await run.tx
+    .select({ text: messages.text, card: messages.card, deletedAt: messages.deletedAt })
+    .from(messages)
+    .where(and(eq(messages.id, id), eq(messages.burrowId, run.burrow.id)));
+  if (!here || here.card !== null || here.deletedAt !== null || here.text !== r.text) return false;
+  await run.tx
+    .update(messages)
+    .set({ text: tServer(await burrowLocale(run.services), 'chat.restoredApproval'), previews: null })
+    .where(eq(messages.id, id));
+  const db = run.services.db;
+  run.ctx.after(async () => indexMessage(db, id));
+  return true;
 }
 
 /** Puts a blob from the job's scratch into the file store (once: the store keeps one copy per sha256). */

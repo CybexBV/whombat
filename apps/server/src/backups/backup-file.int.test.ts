@@ -49,6 +49,7 @@ import {
   searchDocuments,
   vaultEntries,
 } from '../db/schema/index';
+import { indexMessage } from '../domain/search-index';
 import { saveFile } from '../files/space-commands';
 import { createLocalRepo } from '../github/local-repo-command';
 import { hermesHome, useHermesHome } from '../hermes-home/service';
@@ -101,6 +102,8 @@ let made: BackupFileView;
 let sharedConnectionId = '';
 /** The approval card's message in the channel, and a message whose card comes back. */
 let askedAt = new Date(0);
+/** The approval card's message's own words, as the file holds them. */
+let askedText = '';
 let pillAt = new Date(0);
 
 const url = (path: string, params: Record<string, string>) => `/api/v1${buildPath(path, params)}`;
@@ -292,6 +295,7 @@ beforeAll(async () => {
     .where(eq(messages.id, asked.result.messageId as string));
   expect(askedRow?.text).toContain(SECRET);
   askedAt = askedRow?.createdAt as Date;
+  askedText = askedRow?.text as string;
   const pill = await t.commit(IDS.dusty, postCard, {
     conversationId: design.result.conversationId,
     text: 'The sketches are signed off.',
@@ -563,6 +567,49 @@ describe('restoring it', () => {
       .from(searchDocuments)
       .where(eq(searchDocuments.burrowId, target.burrowId));
     expect(found.map((d) => d.id)).toEqual(expect.arrayContaining([asked?.id, pill?.id]));
+    expect(JSON.stringify(found)).not.toContain(SECRET);
+  });
+
+  it('restoring the file again takes an approval’s words out of a message an older restore kept them in, unless someone changed it', async () => {
+    const db = t.services.db;
+    const [asked] = await db
+      .select()
+      .from(messages)
+      .where(and(eq(messages.burrowId, target.burrowId), eq(messages.createdAt, askedAt)));
+    const id = asked?.id as string;
+    const restoreMessages = async () =>
+      restore(target.slug, (await uploadFile(target.slug, maraCookie, fileBytes)).id, ['messages']);
+    const previews = [
+      { url: `https://example.com/${SECRET}`, title: SECRET, description: null, siteName: null },
+    ];
+    // Someone changed it since: it stays theirs.
+    await db
+      .update(messages)
+      .set({ text: `${askedText} (changed)`, previews })
+      .where(eq(messages.id, id));
+    const changed = await restoreMessages();
+    expect(changed.summary?.categories.find((c) => c.id === 'messages')?.updated).toBe(0);
+    const [kept] = await db.select().from(messages).where(eq(messages.id, id));
+    expect(kept?.text).toBe(`${askedText} (changed)`);
+    // As an older release left it: no card, the record's words and a preview made from them, and search finds them.
+    await db.update(messages).set({ text: askedText }).where(eq(messages.id, id));
+    await indexMessage(db, id);
+    const [indexed] = await db.select().from(searchDocuments).where(eq(searchDocuments.id, id));
+    expect(indexed?.text).toContain(SECRET);
+    const again = await restoreMessages();
+    expect(again.summary?.categories.find((c) => c.id === 'messages')).toMatchObject({
+      added: 0,
+      updated: 1,
+    });
+    const [repaired] = await db.select().from(messages).where(eq(messages.id, id));
+    expect(repaired?.text).toBe(tServer(await burrowLocale(t.services), 'chat.restoredApproval'));
+    expect(repaired?.previews).toBeNull();
+    await t.services.background.settle();
+    const found = await db
+      .select()
+      .from(searchDocuments)
+      .where(eq(searchDocuments.burrowId, target.burrowId));
+    expect(found.map((d) => d.id)).toContain(id);
     expect(JSON.stringify(found)).not.toContain(SECRET);
   });
 

@@ -55,6 +55,7 @@ import { previewsFor } from '../browser/previews';
 import { correctRanOn } from '../chats/ran-on';
 import { failDispatchRuns } from '../commands/agent-runs';
 import { settleAgentStatus } from '../commands/agent-status';
+import type { TxSession } from '../commit/types';
 import type { Tx } from '../db/client';
 import {
   agentSchedules,
@@ -661,9 +662,8 @@ export class RunnerRuntime {
         if (!engine) continue;
         // A retry keeps its session and run control resumes the run's, as far as the turn may carry them on. A chat
         // reply's first claim chooses its thread's session once the claim lock is released (`chooseClaimedSession`).
-        const session = await claimedSession(tx, d, { capped, engine, hidden });
-        if (d.providerSessionId && session !== d.providerSessionId)
-          await leaveSession(tx, d.agentId, d.providerSessionId);
+        const ctx = { tx, services: this.services, background: txSession.background.bind(txSession), now };
+        const session = await claimedSession(ctx, d, { capped, engine, hidden });
         const [claimed] = await tx
           .update(dispatches)
           .set({
@@ -822,6 +822,7 @@ export class RunnerRuntime {
     const now = this.services.clock();
     let began = false;
     const renewed = await this.services.pipeline.transactAccount(async (tx, session) => {
+      const ctx = { tx, services: this.services, background: session.background.bind(session), now };
       // Two first beats can both have loaded "claimed" before either commits.
       // Read the transition under the same row lock the update/finish paths use,
       // so only its owner publishes "running"; every beat still renews the lease
@@ -840,7 +841,7 @@ export class RunnerRuntime {
           leaseExpiresAt: new Date(now.getTime() + this.options.leaseMs),
           // A live turn keeps its Whombat tools however long it runs, within its wall time (EA-04).
           tokenExpiresAt: slidTokenExpiry(this.services, now),
-          ...(await sessionReport(tx, row, body)),
+          ...(await sessionReport(ctx, row, body)),
           ...(reason ? { cancelReason: reason } : {}),
         })
         .where(and(eq(dispatches.id, id), inArray(dispatches.state, [...LIVE]), ...holding(body)))
@@ -944,7 +945,7 @@ export class RunnerRuntime {
     const now = this.services.clock();
     this.followUps.forget(id);
     const result = await this.services.pipeline.transactAccount(async (tx, session) => {
-      const outcome = await this.finalizeIn(tx, id, body, guard, now);
+      const outcome = await this.finalizeIn(tx, session, id, body, guard, now);
       // A mail run's turn may tell its session only now, after Whombat ended it: forgotten with the email.
       await forgetLateMailSession(session, id, body.providerSessionId);
       // A Looks ahead check's session goes as soon as the check ended (looks-ahead.md).
@@ -990,6 +991,7 @@ export class RunnerRuntime {
   /** `finalize`'s transaction body: the new state of the dispatch, or why nothing changed. */
   private async finalizeIn(
     tx: Tx,
+    session: TxSession,
     id: string,
     body: CompleteBody,
     guard: { lease?: RunnerLease; expiredBy?: Date; queuedOnly?: boolean },
@@ -1009,6 +1011,7 @@ export class RunnerRuntime {
     {
       const [row] = await tx.select().from(dispatches).where(eq(dispatches.id, id)).for('update');
       if (!row) return null;
+      const ctx = { tx, services: this.services, background: session.background.bind(session), now };
       const renewed =
         guard.expiredBy &&
         (!LIVE.includes(row.state as (typeof LIVE)[number]) ||
@@ -1046,7 +1049,7 @@ export class RunnerRuntime {
           .update(dispatches)
           .set({
             leaseExpiresAt: null,
-            ...(body.outcome !== 'failed' ? await sessionReport(tx, row, body) : {}),
+            ...(body.outcome !== 'failed' ? await sessionReport(ctx, row, body) : {}),
             ...(body.usage ? { usage: body.usage } : {}),
           })
           .where(eq(dispatches.id, id));
@@ -1071,7 +1074,7 @@ export class RunnerRuntime {
         : undefined;
       const base = {
         leaseExpiresAt: null,
-        ...(await sessionReport(tx, row, body)),
+        ...(await sessionReport(ctx, row, body)),
         ...(usage ? { usage } : {}),
       };
       if (body.outcome === 'done') {
@@ -1126,7 +1129,9 @@ export class RunnerRuntime {
       ) {
         // Hermes retries a failed resumed session fresh because Hermes's store may have lost it; Digger keeps its session.
         const freshRetry = row.engine !== 'digger' && !uncounted && (await resumedEarlierSession(tx, row));
-        if (freshRetry && row.providerSessionId) await leaveSession(tx, row.agentId, row.providerSessionId);
+        // The session the attempt ran in: the one it named, or the one its last report named.
+        const ran = base.providerSessionId ?? row.providerSessionId;
+        if (freshRetry && ran) await leaveSession(ctx, row, ran);
         await tx
           .update(dispatches)
           .set({

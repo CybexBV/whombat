@@ -407,6 +407,13 @@
       "when": 1796077313314,
       "tag": "0057_turn_hidden_channels",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1796081843587,
+      "tag": "0058_turn_hidden_channels_again",
+      "breakpoints": true
     }
   ]
 }
