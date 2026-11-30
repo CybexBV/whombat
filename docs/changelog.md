@@ -5,6 +5,10 @@ them once they have been tried on Beta.
 
 ## 30 November 2026
 
+- In the phone app, a room slides in from the side when you open it from Chat, as a thread does, and you can swipe
+  from the edge to go back.
+- In the phone app, you make channels in Settings → People, where they are all listed with their settings. The
+  button beside Chat’s title is gone.
 - In the phone app, Chat opens on a list of your rooms when you have channels, each with its signs, instead of a row
   you had to scroll sideways. Press and hold a room to mark it all as read, copy its link or open its settings.
 - Chat stays in the menu when you have channels: your channels sit under it, each with how many threads have

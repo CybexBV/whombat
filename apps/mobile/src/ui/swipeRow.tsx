@@ -18,8 +18,8 @@
  * Reanimated), so a busy JavaScript thread — the list redrawing as a thread leaves it — doesn't make them stutter;
  * JavaScript only hears when an action runs, a row opens or closes, and the ticks.
  */
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { I18nManager, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
@@ -39,6 +39,7 @@ import { haptic } from './haptics';
 import type { LucideIcon } from './icons';
 import { NativeMenu } from './nativeMenu';
 import { SwipeGestureContext } from './sideways';
+import { BACK_EDGE, EdgeGoesBack } from './slideOver';
 
 /** A drag this far sideways is a swipe; this far up or down first, it is the list's scroll. */
 const SWIPE_SLOP = 10;
@@ -112,6 +113,9 @@ export function SwipeRow({
 }) {
   const theme = useTheme();
   const reduced = useReducedMotion();
+  // In a page a swipe from the edge takes back, a drag that starts at that edge is the way back, not this row's.
+  const edgeGoesBack = useContext(EdgeGoesBack);
+  const screenWidth = useWindowDimensions().width;
   const x = useSharedValue(0);
   /** Where the row was when the finger took it. */
   const start = useSharedValue(0);
@@ -217,6 +221,12 @@ export function SwipeRow({
           leading.length || open ? SWIPE_SLOP : 1e6,
         ])
         .failOffsetY([-SWIPE_SLOP, SWIPE_SLOP])
+        .onTouchesDown((e, manager) => {
+          const touch = e.allTouches[0];
+          if (!edgeGoesBack || open || !touch) return;
+          const fromEdge = I18nManager.isRTL ? screenWidth - touch.absoluteX : touch.absoluteX;
+          if (fromEdge <= BACK_EDGE) manager.fail();
+        })
         .onBegin((e) => {
           faceAt.value = Math.min(Math.max(e.y - FACE_MOST / 2, 0), Math.max(0, height.value - FACE_MOST));
           scheduleOnRN(touched);
@@ -259,7 +269,7 @@ export function SwipeRow({
           x.value = s.reduced ? to : withSpring(to, SPRING);
           scheduleOnRN(setOpenRow, to !== 0);
         }),
-    [any, open, leading.length, trailing.length],
+    [any, open, leading.length, trailing.length, edgeGoesBack, screenWidth],
   );
 
   // A row that goes away while open isn't the open one any more.

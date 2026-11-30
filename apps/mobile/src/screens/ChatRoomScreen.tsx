@@ -8,8 +8,8 @@
  *
  * Once the Whombat has a channel (members-channels.md) Chat opens on the list of its rooms — Private, the channels, New
  * channel — and a room opens over the list in the same tab, with a back to it; a held room has its menu (Mark all as
- * read, Copy link, Channel settings). Without a channel Chat opens straight into Private, with New channel beside
- * the title for the owner and admins.
+ * read, Copy link, Channel settings). Without a channel Chat opens straight into Private; the owner and admins make
+ * channels in Settings → People (and, once there is one, from the list's last row).
  *
  * A new thread starts in the new chat (`NewChatPage`): the room's box alone, with the cursor in it, and what is sent
  * opens as its thread. The button opens it as a page of its own (`NewChatScreen`); with two pages Chat's new chat is
@@ -66,11 +66,13 @@ import {
   ListToggleButton,
   ROOM_HEADER_HEIGHT,
   Screen,
+  useScreenReach,
 } from '../ui/headers';
 import { Ellipsis, Lock, Plus } from '../ui/icons';
 import { useJobToasts } from '../ui/job';
 import { Button, ErrorState, QuietText, SkeletonRows } from '../ui/primitives';
 import { RoomList } from '../ui/roomList';
+import { SlideOver } from '../ui/slideOver';
 import { Touchable } from '../ui/Touchable';
 import { TabTop } from '../ui/topRow';
 import { ChannelSettingsSheet, NewChannelSheet } from './ChannelSheets';
@@ -84,7 +86,7 @@ import { ChatView } from './ChatView';
  * member has only the channels they were given. A room opens in the same tab, in the same room body as Chat, under a
  * header whose back goes to the list (so do Android's back and pressing the Chat tab again); a channel has its topic
  * and how many people see it under that, and for the owner and admins a button to its settings. A link to a room opens
- * it directly. Without a channel Chat opens straight into the owner's chat, with New channel beside the title.
+ * it directly. Without a channel Chat opens straight into the owner's chat; channels are made in Settings → People.
  */
 export function ChatRoomScreen() {
   const { t: tMobile } = useMobileT();
@@ -138,7 +140,6 @@ export function ChatRoomScreen() {
   );
   useTabPressedAgain('ChatRoom', toList);
   const channel = open?.kind === 'channel' ? open.channel : null;
-  const canMake = manages && entries.some((r) => r.kind === 'new');
   const [making, setMaking] = useState(false);
   // The channel whose settings are open, read from the list each time so a change shows as soon as the box has it.
   const [settingUpId, setSettingUp] = useState<string | null>(null);
@@ -181,60 +182,81 @@ export function ChatRoomScreen() {
     ) : null;
   // The owner's chat: while the channels are first read, a moment, so Chat doesn't show it and then the list.
   const firstRead = owner && channels === null && channelsRead.isLoading;
+  const reach = useScreenReach();
+  const roomPage =
+    open === null ? null : (
+      <>
+        {listed ? (
+          <RoomHeader
+            title={open.label}
+            back={{ label: chatWordsHere.chat, onPress: toList }}
+            right={settingsButton}
+          />
+        ) : null}
+        {channel ? (
+          <ChannelHead channel={channel} people={channelPeopleCount(channel, people)} locked={manages} />
+        ) : null}
+        {channel ? (
+          <ChannelBody key={channel.id} channel={channel} />
+        ) : (
+          <RoomBody
+            room="chat"
+            conversationId={rooms.chat?.id ?? null}
+            known={rooms.known}
+            failed={!!rooms.error}
+            back={listed ? open.label : chatWordsHere.chat}
+          />
+        )}
+      </>
+    );
   return (
     <Screen>
-      {inRoom ? (
-        <RoomHeader
-          title={open.label}
-          back={{ label: chatWordsHere.chat, onPress: toList }}
-          right={settingsButton}
+      {listed ? (
+        // With a channel, a room slides in over the list as a pushed page does, and goes back the same way.
+        <SlideOver
+          under={
+            <>
+              <TabTop title={chatWordsHere.chat} lined />
+              <RoomList rooms={entries} onOpen={pick} menuOf={menuOf} onPick={pickInMenu} />
+            </>
+          }
+          over={inRoom ? roomPage : null}
+          overKey={inRoom ? open.key : null}
+          onBack={toList}
+          reach={reach}
         />
       ) : (
-        <TabTop
-          title={chatWordsHere.chat}
-          lined={place.kind === 'list'}
-          right={
-            !listed && canMake ? (
-              <Button
-                label={tMobile('rooms.newChannel')}
-                icon={Plus}
-                variant="secondary"
-                onPress={() => setMaking(true)}
-              />
-            ) : null
-          }
-        />
-      )}
-      {channel ? (
-        <ChannelHead channel={channel} people={channelPeopleCount(channel, people)} locked={manages} />
-      ) : null}
-      {place.kind === 'list' ? (
-        <RoomList rooms={entries} onOpen={pick} menuOf={menuOf} onPick={pickInMenu} />
-      ) : channel ? (
-        <ChannelBody key={channel.id} channel={channel} />
-      ) : firstRead ? (
-        <SkeletonRows count={6} lines={2} label={tMobile('screens.loading-the-threads')} />
-      ) : open?.kind === 'private' ? (
-        <RoomBody
-          room="chat"
-          conversationId={rooms.chat?.id ?? null}
-          known={rooms.known}
-          failed={!!rooms.error}
-          back={inRoom ? open.label : chatWordsHere.chat}
-        />
-      ) : channelsRead.error ? (
-        <ErrorState text={tMobile('rooms.failed')} onRetry={() => void channelsRead.refetch()} />
-      ) : !channels ? (
-        <SkeletonRows count={6} lines={2} label={tMobile('screens.loading-the-threads')} />
-      ) : (
-        <RoomEmpty
-          avatar={<WhombatAvatar size={44} silhouette />}
-          text={
-            manages
-              ? tMobile('rooms.noChannelsAdmin')
-              : tMobile('rooms.noChannels', { owner: ownerNameOf(people) ?? '…' })
-          }
-        />
+        <>
+          <TabTop title={chatWordsHere.chat} lined={false} />
+          {firstRead ? (
+            <SkeletonRows count={6} lines={2} label={tMobile('screens.loading-the-threads')} />
+          ) : open !== null ? (
+            roomPage
+          ) : channelsRead.error ? (
+            <ErrorState text={tMobile('rooms.failed')} onRetry={() => void channelsRead.refetch()} />
+          ) : !channels ? (
+            <SkeletonRows count={6} lines={2} label={tMobile('screens.loading-the-threads')} />
+          ) : (
+            <RoomEmpty
+              avatar={<WhombatAvatar size={44} silhouette />}
+              text={
+                manages
+                  ? tMobile('rooms.noChannelsAdmin')
+                  : tMobile('rooms.noChannels', { owner: ownerNameOf(people) ?? '…' })
+              }
+              action={
+                manages ? (
+                  <Button
+                    label={tMobile('rooms.newChannel')}
+                    icon={Plus}
+                    variant="secondary"
+                    onPress={() => setMaking(true)}
+                  />
+                ) : null
+              }
+            />
+          )}
+        </>
       )}
       {manages ? (
         <NewChannelSheet
@@ -681,11 +703,12 @@ function DustyGreeting({ text }: { text: string }) {
 }
 
 /** An empty room: the agent's face and one line, in the middle. */
-function RoomEmpty({ avatar, text }: { avatar: ReactNode; text: string }) {
+function RoomEmpty({ avatar, text, action }: { avatar: ReactNode; text: string; action?: ReactNode }) {
   return (
     <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14, paddingHorizontal: 28 }}>
       {avatar}
       <QuietText>{text}</QuietText>
+      {action}
     </View>
   );
 }
