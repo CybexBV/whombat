@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 30 November 2026
 
+- Right-click Chat in the side bar to make a new channel. Feedback's items left that menu: Feedback still opens from
+  the top of Chat.
 - Invite people to your Whombat: under Settings → People you make a link for a colleague or someone at home, and
   choose what they may do with your assistant: only chat, ask questions, or give it work. When someone who may only
   ask wants something changed, it waits for your yes. Together you talk in channels you make, each with its threads,

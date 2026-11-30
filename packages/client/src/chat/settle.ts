@@ -33,12 +33,8 @@ export function settleWords(locale?: string | null) {
     merged: w.merged,
     /** A thread where the assistant looked into a problem by itself, once the problem went away. */
     resolved: w.resolved,
-    /** The sidebar's right-click menu of Chat and Feedback (AP-6155). */
+    /** The sidebar's right-click menu of Chat (AP-6155). */
     settleFinished: w.settleFinished,
-    /** Feedback's entries in Chat's right-click menu (Feedback has no sidebar row of its own). */
-    openFeedback: w.openFeedback,
-    feedbackSettled: w.feedbackSettled,
-    settleFinishedFeedback: w.settleFinishedFeedback,
     /** Settings → Profile → CHAT (AP-6156). */
     chat: w.chat,
     quiet: w.quiet,

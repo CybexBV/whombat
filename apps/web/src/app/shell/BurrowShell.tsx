@@ -272,7 +272,6 @@ function MemberShell({ burrow }: { burrow: string }) {
             ask: null,
             nav: [],
             roomPaths: [],
-            feedback: false,
             servers: null,
             things: [],
             thingsKnown: true,
