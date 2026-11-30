@@ -1,39 +1,66 @@
 /**
  * Entry point for the warm Digger engine process started inside the person's pod by `pod-init.mjs`.
  *
- *   node digger.mjs --socket /path/to/digger.sock
+ *   node digger.mjs --socket /path/to/digger.sock [--profile /path/to/profile]
  *
  * Prints one JSON readiness line on stdout (`{"ready":true,...}`) once the unix socket is listening; diagnostics go
  * to stderr. Shuts down gracefully on SIGTERM, SIGINT or SIGHUP.
  */
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { DIGGER_VERSION, DiggerServer } from './server';
+import { DIGGER_VERSION, DiggerServer } from './server.js';
+import { DiggerTurnRunner } from './turn-runner.js';
 
-function parseSocketPath(argv: string[]): string | null {
+interface ParsedCli {
+  socketPath: string | null;
+  profileDir: string;
+}
+
+function parseCli(argv: string[]): ParsedCli | null {
   try {
     const { values } = parseArgs({
       args: argv,
       options: {
         socket: { type: 'string' },
+        profile: { type: 'string' },
       },
       allowPositionals: true,
     });
-    return values.socket?.trim() || process.env.DIGGER_SOCKET?.trim() || null;
+    const socketPath = values.socket?.trim() || process.env.DIGGER_SOCKET?.trim() || null;
+    const profileDir =
+      values.profile?.trim() ||
+      process.env.HERMES_HOME?.trim() ||
+      process.env.DIGGER_PROFILE_DIR?.trim() ||
+      join(homedir(), '.hermes');
+    return { socketPath, profileDir };
   } catch {
     return null;
   }
 }
 
 async function main(): Promise<void> {
-  const socketPath = parseSocketPath(process.argv.slice(2));
-  if (!socketPath) {
+  const parsed = parseCli(process.argv.slice(2));
+  if (!parsed?.socketPath) {
     process.stderr.write('digger: --socket <path> (or DIGGER_SOCKET) is required\n');
     process.exit(2);
   }
+  const { socketPath, profileDir } = parsed;
+  const log = (msg: string) => process.stderr.write(`digger: ${msg}\n`);
+  const allowScriptedFake =
+    process.env.NODE_ENV !== 'production' && process.env.WHOMBAT_DIGGER_ALLOW_SCRIPTED === '1';
+
+  const runner = new DiggerTurnRunner({
+    profileDir,
+    allowScriptedFake,
+    log,
+  });
   const server = new DiggerServer({
     socketPath,
-    log: (msg) => process.stderr.write(`digger: ${msg}\n`),
+    runner,
+    log,
   });
+
   let stopping = false;
   const shutdown = (code: number) => {
     if (stopping) return;

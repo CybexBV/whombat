@@ -146,7 +146,8 @@ export function sandboxTask(
   // file is readable (Claude's and OpenAI's). Whombat's own record next to them stays outside the task. ChatGPT: nothing
   // of its home — Hermes's login is in the person's profile, the task's state directory (HN-03).
   const claude = provider === 'claude';
-  const credentialHome = owner && claude ? claudeConfigDir(owner.home) : null;
+  const credentialHome =
+    owner && claude ? (input.credential?.env?.CLAUDE_CONFIG_DIR ?? claudeConfigDir(owner.home)) : null;
   const keyFile = owner && owner.authMode === 'api_key' ? [join(owner.home, CLAUDE_KEY_FILE)] : [];
   return {
     id,

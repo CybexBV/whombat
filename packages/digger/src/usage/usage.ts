@@ -27,7 +27,7 @@ export interface ModelCallUsage {
   outputTokens: number;
   cacheReadTokens?: number;
   cacheWriteTokens?: number;
-  costUsd?: number;
+  costUsd?: number | null;
 }
 
 /** Raw usage payload as returned by Anthropic's Messages API, Claude Code stream JSON, or camelCase adapters. */
@@ -59,6 +59,20 @@ function nonNegativeInt(value: unknown): number | undefined {
 function nonNegativeFloat(value: unknown): number | undefined {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return undefined;
   return value;
+}
+
+function roundUsd(value: number): number {
+  return Math.round(value * 1e10) / 1e10;
+}
+
+/** Zero-initialized turn usage when a turn ends before completing any model call. */
+export function emptyTurnUsage(): DiggerTurnUsage {
+  return {
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+  };
 }
 
 /**
@@ -121,7 +135,7 @@ export function foldTurnUsage(calls: readonly ModelCallUsage[]): DiggerTurnUsage
     ...(cacheReadTokens !== undefined ? { cacheReadTokens } : {}),
     ...(cacheWriteTokens !== undefined ? { cacheWriteTokens } : {}),
     largestCallInputTokens,
-    ...(costUsd !== undefined ? { costUsd } : {}),
+    ...(costUsd !== undefined ? { costUsd: roundUsd(costUsd) } : {}),
   };
 }
 
@@ -148,7 +162,9 @@ export function addTurnUsage(
       ? Math.max(a.largestCallInputTokens ?? 0, b.largestCallInputTokens ?? 0)
       : undefined;
   const costUsd =
-    a.costUsd !== undefined || b.costUsd !== undefined ? (a.costUsd ?? 0) + (b.costUsd ?? 0) : undefined;
+    a.costUsd !== undefined || b.costUsd !== undefined
+      ? roundUsd((a.costUsd ?? 0) + (b.costUsd ?? 0))
+      : undefined;
 
   return {
     inputTokens: a.inputTokens + b.inputTokens,
@@ -202,6 +218,11 @@ export class TurnUsageAccumulator {
 
   snapshot(): DiggerTurnUsage | null {
     return foldTurnUsage(this.#calls);
+  }
+
+  /** Returns the folded turn usage, or zeroed counts when no model call completed. */
+  snapshotOrZero(): DiggerTurnUsage {
+    return this.snapshot() ?? emptyTurnUsage();
   }
 
   reset(): void {

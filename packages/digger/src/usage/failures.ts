@@ -5,6 +5,8 @@
  * identically to Hermes and DirectSDK.
  */
 
+import type { ModelErrorInfo } from '../model/types.js';
+
 /** Matches `RunSignalState` from `@whombat/agent-runtime`. */
 export type DiggerCredentialState = 'quota_exhausted' | 'auth_expired' | 'auth_revoked' | 'outage';
 
@@ -495,4 +497,103 @@ export function toTurnErrorEvent(raw: RawModelError, options: { now?: Date } = {
     retryable: false,
     code,
   });
+}
+
+/**
+ * Maps a structured `ModelErrorInfo` emitted by `ModelTransport` through `mapModelFailure` /
+ * `toTurnErrorEvent` so every Digger model error carries the exact wording, retryability, and
+ * credential signals expected by `@whombat/agent-runtime`'s failure classifier.
+ */
+export function mapModelErrorInfo(
+  error: ModelErrorInfo,
+  options: { model?: string; now?: Date } = {},
+): DiggerTurnErrorEvent {
+  const detail = error.message.trim() || undefined;
+  const code = error.code;
+
+  switch (error.code) {
+    case 'extra_usage_blocked':
+      return mapModelFailure({ kind: 'extra_usage_required', detail, code });
+
+    case 'extra_usage_unknown':
+      return mapModelFailure({ kind: 'extra_usage_check_failed', detail, code });
+
+    case 'billing_error':
+      return mapModelFailure({
+        kind: 'plan_limit',
+        resetsAt: error.credentialUntil ?? null,
+        detail,
+        code,
+      });
+
+    case 'authentication_failed':
+    case 'logged_out':
+      return mapModelFailure({
+        kind: 'signin',
+        revoked: error.credentialState === 'auth_revoked' || (detail ? /\brevoked\b/i.test(detail) : false),
+        detail,
+        code,
+      });
+
+    case 'overloaded':
+    case 'server_error':
+      return mapModelFailure({
+        kind: 'outage',
+        status: error.statusCode ?? undefined,
+        detail,
+        code,
+      });
+
+    case 'cli_missing':
+      return mapModelFailure({ kind: 'client_missing', detail, code });
+
+    case 'timeout':
+      return mapModelFailure({ kind: 'network', detail, code });
+
+    case 'rate_limit': {
+      if (
+        error.credentialState === 'quota_exhausted' ||
+        error.credentialUntil ||
+        (detail && QUOTA_RE.test(detail))
+      ) {
+        return mapModelFailure({
+          kind: 'plan_limit',
+          resetsAt: error.credentialUntil ?? null,
+          detail,
+          code,
+        });
+      }
+      return toTurnErrorEvent(
+        {
+          message: error.message,
+          status: error.statusCode ?? 429,
+          code,
+          model: options.model ?? null,
+        },
+        options,
+      );
+    }
+
+    default: {
+      const mapped = toTurnErrorEvent(
+        {
+          message: error.message,
+          status: error.statusCode ?? null,
+          code,
+          resetsAt: error.credentialUntil ?? null,
+          model: options.model ?? null,
+        },
+        options,
+      );
+      const retryable = mapped.credentialState ? mapped.retryable : mapped.retryable || error.retryable;
+      const credentialState = mapped.credentialState ?? error.credentialState ?? undefined;
+      const credentialUntil = mapped.credentialUntil ?? error.credentialUntil ?? undefined;
+      return {
+        ...mapped,
+        retryable,
+        ...(credentialState ? { credentialState } : {}),
+        ...(credentialUntil ? { credentialUntil } : {}),
+      };
+    }
+  }
 }

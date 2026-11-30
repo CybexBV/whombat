@@ -383,9 +383,15 @@ describe('DiggerServer over a unix socket', () => {
 
   it('starts via main.ts subprocess, prints ready, serves a turn and stops cleanly on SIGTERM', async () => {
     const socketPath = join(dir, 'main.sock');
-    const child = spawn(process.execPath, ['--import', 'tsx', MAIN_TS, '--socket', socketPath], {
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    const profileDir = join(dir, 'profile');
+    const child = spawn(
+      process.execPath,
+      ['--import', 'tsx', MAIN_TS, '--socket', socketPath, '--profile', profileDir],
+      {
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: { ...process.env, WHOMBAT_DIGGER_ALLOW_SCRIPTED: '1' },
+      },
+    );
     try {
       const readyLine = await new Promise<string>((resolve, reject) => {
         let buf = '';
