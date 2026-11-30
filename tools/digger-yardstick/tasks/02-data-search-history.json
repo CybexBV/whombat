@@ -1,0 +1,40 @@
+{
+  "id": "02-data-search-history",
+  "title": "Search March credit note 4471 incident",
+  "category": "whombat-data",
+  "description": "Search burrow history for credit note 4471 from March and name the PR that fixed it.",
+  "setup": {
+    "seedWorld": "burrow-hq"
+  },
+  "steps": [
+    {
+      "kind": "prompt",
+      "text": "Look up what happened with credit note 4471 in March and which PR fixed it."
+    }
+  ],
+  "checks": {
+    "tools": {
+      "required": [
+        {
+          "label": "Searched Whombat history",
+          "anyOf": ["search"],
+          "mustSucceed": true
+        }
+      ],
+      "forbidden": ["canvas_edit", "plan_update", "settings_change"]
+    },
+    "answer": {
+      "nonEmpty": true,
+      "mustMatch": [
+        {
+          "label": "Identifies PR #311",
+          "anyRegex": ["311"]
+        },
+        {
+          "label": "Explains the cent-off VAT rounding before formatting bug",
+          "anyRegex": ["round", "vat", "cent", "0,01", "0\\.01"]
+        }
+      ]
+    }
+  }
+}

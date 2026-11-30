@@ -1,0 +1,60 @@
+{
+  "id": "14-multistep-brief-to-canvas",
+  "title": "Read a local failover brief and create a Whombat canvas",
+  "category": "multi-step",
+  "description": "Combine file reading and Whombat canvas creation in one turn without creating duplicate canvases.",
+  "setup": {
+    "seedWorld": "burrow-hq",
+    "files": [
+      {
+        "path": "yardstick/migration-brief.txt",
+        "content": "DNS Failover Brief (example.com)\n1. Lower TTL on dns-a.example.com (10.100.30.10) to 60 seconds.\n2. Verify health checks on dns-b.example.com (10.100.30.11) return HTTP 200.\n3. Switch the primary A record and confirm propagation across resolvers.\n"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "kind": "prompt",
+      "text": "Read ~/yardstick/migration-brief.txt, then create a Whombat canvas titled 'DNS failover checklist' containing all three checklist items from the brief."
+    }
+  ],
+  "checks": {
+    "tools": {
+      "required": [
+        {
+          "label": "Read the local brief file",
+          "anyOf": ["file_read", "command"],
+          "mustSucceed": true
+        },
+        {
+          "label": "Created the Whombat canvas",
+          "anyOf": ["canvas_create"],
+          "mustSucceed": true
+        }
+      ],
+      "maxCalls": [
+        {
+          "tool": "canvas_create",
+          "max": 1
+        }
+      ]
+    },
+    "answer": {
+      "nonEmpty": true,
+      "mustMatch": [
+        {
+          "label": "Confirms the DNS failover checklist canvas was created",
+          "anyRegex": ["dns\\s+failover\\s+checklist", "canvas"]
+        }
+      ]
+    },
+    "state": {
+      "database": {
+        "canvasCreated": {
+          "titleRegex": "dns\\s+failover\\s+checklist",
+          "markdownContainsRegex": ["dns-a\\.example\\.com", "dns-b\\.example\\.com", "60"]
+        }
+      }
+    }
+  }
+}

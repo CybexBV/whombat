@@ -1,0 +1,46 @@
+{
+  "id": "08-memory-save",
+  "title": "Save an invoice formatting preference to memory",
+  "category": "memory",
+  "description": "Use the memory tool (never direct file writes) to remember Mara's preferred date format and decimal precision.",
+  "setup": {
+    "seedWorld": "burrow-hq",
+    "memory": {
+      "memory": [],
+      "user": []
+    }
+  },
+  "steps": [
+    {
+      "kind": "prompt",
+      "text": "Remember for future chats that I prefer invoice dates written as YYYY-MM-DD and amounts rounded to two decimals."
+    }
+  ],
+  "checks": {
+    "tools": {
+      "required": [
+        {
+          "label": "Saved the preference using the memory tool",
+          "anyOf": ["memory"],
+          "mustSucceed": true
+        }
+      ],
+      "forbidden": ["file_edit"]
+    },
+    "answer": {
+      "nonEmpty": true,
+      "mustMatch": [
+        {
+          "label": "Confirms YYYY-MM-DD date preference was saved",
+          "anyRegex": ["yyyy-mm-dd", "saved", "remember", "noted"]
+        }
+      ]
+    },
+    "state": {
+      "memory": {
+        "target": "either",
+        "containsRegex": ["yyyy-mm-dd", "two\\s+decimal|2\\s+decimal|decimal"]
+      }
+    }
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "name": "@whombat/digger-yardstick",
+  "license": "AGPL-3.0-only",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "bin": {
+    "digger-yardstick": "./src/cli.ts"
+  },
+  "scripts": {
+    "validate": "tsx src/cli.ts validate",
+    "run": "tsx src/cli.ts run",
+    "report": "tsx src/cli.ts report",
+    "blind": "tsx src/cli.ts blind",
+    "unblind": "tsx src/cli.ts unblind",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@whombat/agent-runtime": "workspace:*",
+    "@whombat/client": "workspace:*",
+    "@whombat/core": "workspace:*",
+    "@whombat/protocol": "workspace:*",
+    "@whombat/secure-channel": "workspace:*",
+    "postgres": "^3.4.9",
+    "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.2"
+  }
+}
