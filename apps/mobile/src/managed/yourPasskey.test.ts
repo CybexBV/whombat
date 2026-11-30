@@ -164,7 +164,7 @@ describe('what a sign-in with your passkey keeps', () => {
       ({ connect: () => asked.push(device), close: () => closed.push(device) }) as never;
     const named = await nameUnnamedWhombats(registry, session, {
       except: HOME,
-      read: async (s) => {
+      read: async () => {
         const device = asked[asked.length - 1];
         if (device === SHED) throw new Error('not reached');
         return device === CABIN ? 'Cabin' : null;
