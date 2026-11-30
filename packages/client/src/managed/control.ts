@@ -399,13 +399,10 @@ export interface ControlApi {
    */
   personalPasskeyOptions?(endpoint: string): Promise<PersonalPasskeyOptions>;
   /**
-   * Your passkey, step 2: control checks the touch against the list's public key and answers the list and its places,
-   * and a cloud session (kept like `verifySignIn`'s) when the list belongs to an account.
+   * Your passkey, step 2: control checks the touch against the list's public key and answers the list and its places.
+   * No account session: the Whombats of the list let the device in themselves.
    */
-  personalPasskeyVerify?(
-    challengeId: string,
-    response: unknown,
-  ): Promise<{ list: PersonalPasskeyList; session: ControlSession | null }>;
+  personalPasskeyVerify?(challengeId: string, response: unknown): Promise<{ list: PersonalPasskeyList }>;
   /** A newer revision of a list control keeps (the owner key's signature is the proof). */
   personalPasskeyPut?(list: PersonalPasskeyList): Promise<{ revision: number }>;
   /** A Whombat passkey's registration options (PK-06): the PK-01 user and the PK-03 challenge with control's nonce. */
@@ -955,9 +952,7 @@ export function createHttpControl(
         await call(authApi.personalPasskeyVerify, { body: { challengeId, response }, anonymous: true }),
       );
       if (!r.success) throw new ControlError('unavailable', 'Whombat’s service didn’t answer.');
-      if (!r.data.session) return { list: r.data.list, session: null };
-      await tokens.set(r.data.session.token);
-      return { list: r.data.list, session: toSession(r.data.session) };
+      return { list: r.data.list };
     },
     async personalPasskeyPut(list) {
       // No session: the owner key's signature is the proof, and a session's token must not go with it.

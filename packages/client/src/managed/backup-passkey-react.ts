@@ -152,10 +152,7 @@ export function useBackupPasskeyAction(
 export function useOnePasskeySetup(
   input: Parameters<typeof setUpOnePasskey>[0] | null,
   locale?: string | null,
-  /** Where your passkey can be used (the apps, a Whombat's own page): the status asks for it until it is linked. */
-  options: { personalHere?: boolean } = {},
 ): BackupPasskeyTap | null {
-  const personalHere = options.personalHere === true;
   const session = input?.session;
   const control = input?.control;
   const platform = input?.platform;
@@ -165,8 +162,8 @@ export function useOnePasskeySetup(
   const whombats = input?.whombats;
   const load = useCallback(async () => {
     if (!session || !control) throw new Error('No account');
-    return readPasskeySetup({ session, control, appliance, me, locale, personalHere });
-  }, [session, control, appliance, me, locale, personalHere]);
+    return readPasskeySetup({ session, control, appliance, me, locale });
+  }, [session, control, appliance, me, locale]);
   const invoke = useCallback(
     async (onProgress?: BackupPasskeyProgress): Promise<PasskeySetupFeedback> => {
       if (!session || !control || !platform) return { note: null, complete: false };

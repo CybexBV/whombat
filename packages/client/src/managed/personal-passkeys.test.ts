@@ -17,6 +17,7 @@ import { describe, expect, it } from 'vitest';
 import { fakePeerId } from '../session/fake';
 import { OperationError } from '../session/managed-ops';
 import { type ApplianceSession, NotDeliveredError } from '../session/types';
+import { ControlError } from './control';
 import { passkeySetupView } from './passkey-setup';
 import { operationReason, PasskeyCancelled, PasskeyError, type PasskeyPlatform } from './passkeys';
 import {
@@ -26,6 +27,7 @@ import {
   makePersonalPasskey,
   PersonalPasskeyListMissing,
   personalPasskeyCreationOptions,
+  personalPasskeyNoneHere,
   personalPasskeyOutcomeWords,
   personalPasskeyProblem,
   preparePersonalSignIn,
@@ -435,6 +437,33 @@ describe('linking your passkey', () => {
     expect(done.list.record).toMatchObject({ revision: 4, appliances: [HOME, SHED, CABIN] });
   });
 
+  it('asks the next Whombat for control’s list when one can’t, though this device keeps one', async () => {
+    const { owner, record: mine } = listOf([HOME]);
+    const { signature: _, ...doc } = mine;
+    const newer = signOwnerPasskey({ ...doc, revision: 3, appliances: [HOME, SHED] }, owner.seed);
+    const unavailable = () => ({
+      status: 503,
+      body: { error: { code: 'unavailable', message: 'No Link', details: { code: 'unavailable' } } },
+    });
+    const cabin = whombat(CABIN, 'cabin.whombat.app', { 'personalPasskey.record': unavailable });
+    const shed = whombat(SHED, 'shed.whombat.app', {
+      'personalPasskey.record': () => ok({ record: newer, places: [] }),
+    });
+    const { platform } = authenticator({ handle: owner.userHandle });
+    const done = await linkPersonalPasskey({
+      targets: [
+        { appliance: CABIN, session: cabin.session },
+        { appliance: SHED, session: shed.session },
+      ],
+      platform,
+      endpoint: ME,
+      name: 'Chrome',
+      list: { record: mine, places: [] },
+    });
+    expect(shed.of('personalPasskey.record')).toHaveLength(1);
+    expect(done.list.record).toMatchObject({ revision: 4, appliances: [HOME, SHED, CABIN] });
+  });
+
   it('says a Whombat without its own address as that, not as “not reached”', async () => {
     const cabin = whombat(CABIN, 'cabin.whombat.app', {
       'personalPasskey.begin': () => ({
@@ -636,7 +665,6 @@ describe('signing in on a phone through control', () => {
               { appliance: fakePeerId('not-on-the-list'), host: 'other.whombat.app' },
             ],
           },
-          session: null,
         }),
       },
       platform,
@@ -669,13 +697,62 @@ describe('signing in on a phone through control', () => {
       signInWithPersonalPasskey({
         control: {
           personalPasskeyOptions: async () => options(),
-          personalPasskeyVerify: async () => ({ list: { record, places: [] }, session: null }),
+          personalPasskeyVerify: async () => ({ list: { record, places: [] } }),
         },
         platform,
         endpoint: ENDPOINT,
         openEnroll: async () => null,
       }),
     ).rejects.toMatchObject({ code: 'options_mismatch' });
+  });
+
+  it('hands over to the account’s older passkey when yours can’t sign in here yet', async () => {
+    const { record, owner } = listOf([HOME]);
+    const { platform } = authenticator({ handle: owner.userHandle });
+    const failing: PasskeyPlatform = {
+      ...platform,
+      get: async () => Promise.reject(new PasskeyError('failed')),
+    };
+    const attempt = (control: Parameters<typeof signInWithPersonalPasskey>[0]['control'], p = platform) =>
+      signInWithPersonalPasskey({
+        control,
+        platform: p,
+        endpoint: ENDPOINT,
+        openEnroll: async () => null,
+      }).then(
+        () => null,
+        (error: unknown) => error,
+      );
+    const verify = async () => ({ list: { record, places: [] } });
+    // An older control, a platform that can't ask under whombat.app, a passkey control keeps no list of.
+    const older = async () => Promise.reject(new ControlError('not_found', 'no'));
+    expect(
+      personalPasskeyNoneHere(
+        await attempt({ personalPasskeyOptions: older, personalPasskeyVerify: verify }),
+      ),
+    ).toBe(true);
+    expect(
+      personalPasskeyNoneHere(
+        await attempt(
+          { personalPasskeyOptions: async () => options(), personalPasskeyVerify: verify },
+          failing,
+        ),
+      ),
+    ).toBe(true);
+    const unknown = async () =>
+      Promise.reject(new ControlError('passkey_invalid', 'no', {}, 'passkey_unknown'));
+    expect(
+      personalPasskeyNoneHere(
+        await attempt({ personalPasskeyOptions: async () => options(), personalPasskeyVerify: unknown }),
+      ),
+    ).toBe(true);
+    // A touch control refused is said, not handed over.
+    const refused = async () => Promise.reject(new ControlError('passkey_invalid', 'no'));
+    expect(
+      personalPasskeyNoneHere(
+        await attempt({ personalPasskeyOptions: async () => options(), personalPasskeyVerify: refused }),
+      ),
+    ).toBe(false);
   });
 });
 
@@ -733,9 +810,8 @@ describe('the list this device keeps', () => {
 });
 
 describe('the one setup status', () => {
-  it('reads “Set up your passkey” until your passkey is linked here', () => {
+  it('counts your passkey linked here as set up, whatever older passkeys there are', () => {
     const base = { hasPasskey: true, linked: true, allLinked: true, bringBack: null };
-    expect(passkeySetupView({ ...base, personal: 'missing' }).phase).toBe('empty');
     expect(
       passkeySetupView({ ...base, hasPasskey: false, linked: false, allLinked: false, personal: 'linked' })
         .phase,

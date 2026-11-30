@@ -12540,8 +12540,8 @@ minor: new session operations, device ops, manager paths and control endpoints; 
 - **CT-1808** Manager paths `/v1/link/passkey-record` and `/v1/link/passkey-record/get`
   (`MANAGER_PATHS.passkeyRecordPut`, `.passkeyRecordGet`): the device ops' bodies and answers exactly. An older manager
   answers 404.
-- **CT-1809** Control: `auth.personalPasskeyOptions`, `auth.personalPasskeyVerify` (a phone's sign-in: the list, its
-  places and a session when the list belongs to an account) and `auth.personalPasskeyPut` (a newer revision, no
+- **CT-1809** Control: `auth.personalPasskeyOptions`, `auth.personalPasskeyVerify` (a phone's sign-in: the list and
+  its places, no account session) and `auth.personalPasskeyPut` (a newer revision, no
   session); `Passkey.rpId` and `KitEnvelope.rpId` optional (`whombat.app` on a kit your own passkey locks, so the
   touch that brings it back asks under that RP ID), and so are `PlaceKitRecord.rpId` (`@whombat/core/backup`, last in
   the file so other files keep their bytes) and `BackupFoundKit.rpId`.

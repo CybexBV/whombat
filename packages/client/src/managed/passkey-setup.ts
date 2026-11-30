@@ -26,19 +26,18 @@ export interface PasskeySetupView {
 
 /**
  * Display facts only. Access and recovery are checked by the setup ceremony, never by this status. `personal`: your
- * passkey (Whombat one-passkey.md OPK-13) is linked here (`linked`), or could be and isn't yet (`missing`: the status
- * reads “Set up your passkey” whatever older passkeys there are); left out where it can't be had here.
+ * passkey (Whombat one-passkey.md OPK-13) is linked here, which counts as set up whatever older passkeys there are.
  */
 export function passkeySetupView(input: {
   hasPasskey: boolean;
   linked: boolean;
   allLinked: boolean;
   bringBack: BackupBringBack | null | undefined;
-  personal?: 'linked' | 'missing';
+  personal?: 'linked';
   locale?: string | null;
 }): PasskeySetupView {
   const T = passkeySetupText(input.locale);
-  if (input.personal === 'missing' || (!input.hasPasskey && input.personal !== 'linked'))
+  if (!input.hasPasskey && input.personal !== 'linked')
     return { phase: 'empty', title: T.empty, meta: T.intro, action: T.setup };
   const b = input.bringBack;
   const backupsReady =
@@ -65,8 +64,6 @@ export async function readPasskeySetup(input: {
   control: Pick<ControlApi, 'session' | 'passkeys' | 'appliances'>;
   appliance: string;
   me: string | null;
-  /** Your passkey can be set up here (a Whombat with its own address, from its page or the apps). */
-  personalHere?: boolean;
   locale?: string | null;
 }): Promise<PasskeySetupView> {
   if (!input.me) throw new PasskeyError('invalid');
@@ -88,9 +85,8 @@ export async function readPasskeySetup(input: {
     mine.some(
       (key) => key.id === shared.id && !!key.ownerHandle && key.ownerHandle === shared.owner?.userHandle,
     );
-  const personal = mine.some(isPersonalPasskey) ? 'linked' : input.personalHere ? 'missing' : undefined;
   return passkeySetupView({
-    ...(personal && { personal }),
+    ...(mine.some(isPersonalPasskey) && { personal: 'linked' as const }),
     hasPasskey: mine.length > 0 || cloud.length > 0,
     linked,
     allLinked:

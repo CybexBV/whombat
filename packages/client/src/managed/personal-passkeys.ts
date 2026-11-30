@@ -46,7 +46,7 @@ import {
 } from '../session/managed-ops';
 import type { ApplianceSession } from '../session/types';
 import { type BoxPasskeyEnrolled, boxPasskeyRequestOptions } from './box-passkeys';
-import type { ControlApi, ControlSession } from './control';
+import { type ControlApi, ControlError } from './control';
 import {
   type BackupKeyInput,
   backupKeyInput,
@@ -124,9 +124,25 @@ export function personalPasskeyProblem(error: unknown, locale?: string | null): 
   return passkeyErrorText(error, locale) ?? w.failed;
 }
 
-/** Whether a failure means the person has no passkey to pick here: then making one is the way on. */
+/**
+ * Your passkey can't sign in on this device yet, before any Whombat saw a touch: the platform can't use it (its
+ * association with `whombat.app` not there yet), an older control has no sign-in for it, or control keeps no list of the
+ * one picked. The account's older passkey is the way on, as when none was picked.
+ */
+export class PersonalPasskeyUnusable extends Error {
+  override name = 'PersonalPasskeyUnusable';
+}
+
+/**
+ * Whether a failure means the person has no passkey of theirs to use here: then making one (on a page) or the
+ * account's older passkey (on a phone) is the way on.
+ */
 export function personalPasskeyNoneHere(error: unknown): boolean {
-  return error instanceof PasskeyCancelled || (error instanceof PasskeyError && error.code === 'none');
+  return (
+    error instanceof PasskeyCancelled ||
+    error instanceof PersonalPasskeyUnusable ||
+    (error instanceof PasskeyError && error.code === 'none')
+  );
 }
 
 /* Small helpers ------------------------------------------------------------------------------------------------ */
@@ -486,8 +502,8 @@ export async function linkPersonalPasskey(input: {
         // Control keeps no list for it (yet): another Whombat won't know more.
         break;
       } catch (error) {
-        // Without Link or control out of reach: the next one may reach it, unless this device's list is enough.
-        if (known?.success) break;
+        // Without Link or control out of reach: the next one may reach it (this device's list may be older, or another
+        // passkey's).
         if (error instanceof OperationError && operationReason(error) === 'passkey_invalid') break;
       }
     }
@@ -726,8 +742,6 @@ export type PersonalSignInOutcome =
     };
 
 export interface PersonalSignIn {
-  /** The account's cloud session when the list belongs to one (its token is stored already); else null. */
-  session: ControlSession | null;
   credentialId: string;
   /** The checked list and its places: keep it (`PersonalPasskeyListStore`). */
   list: PersonalPasskeyList;
@@ -759,17 +773,42 @@ export async function signInWithPersonalPasskey(
   deps: PersonalSignInDeps,
   request: { prepared?: PreparedPersonalSignIn | null; signal?: AbortSignal } = {},
 ): Promise<PersonalSignIn> {
-  if (!deps.control.personalPasskeyVerify) throw new PasskeyError('unsupported');
-  const prepared =
-    request.prepared?.endpoint === deps.endpoint.peerId
-      ? request.prepared
-      : await preparePersonalSignIn(deps.control, deps.endpoint.peerId);
-  const raw = await deps.platform.get(prepared.options, request.signal ? { signal: request.signal } : {});
+  const verify = deps.control.personalPasskeyVerify;
+  if (!verify) throw new PasskeyError('unsupported');
+  const unusable = (cause: unknown) =>
+    new PersonalPasskeyUnusable('your passkey can’t sign in here yet', { cause });
+  let prepared: PreparedPersonalSignIn;
+  try {
+    prepared =
+      request.prepared?.endpoint === deps.endpoint.peerId
+        ? request.prepared
+        : await preparePersonalSignIn(deps.control, deps.endpoint.peerId);
+  } catch (error) {
+    // An older control has no sign-in for your passkey.
+    if (error instanceof ControlError && error.code === 'not_found') throw unusable(error);
+    throw error;
+  }
+  let raw: Awaited<ReturnType<PersonalSignInDeps['platform']['get']>>;
+  try {
+    raw = await deps.platform.get(prepared.options, request.signal ? { signal: request.signal } : {});
+  } catch (error) {
+    // The platform can't ask under `whombat.app` (its association files not reachable yet, say).
+    if (error instanceof PasskeyError && (error.code === 'failed' || error.code === 'unsupported'))
+      throw unusable(error);
+    throw error;
+  }
   const prf = prfOutputOf(raw);
   const response = canonicalAssertion(raw);
   try {
     deps.onStep?.('signing_in');
-    const verified = await deps.control.personalPasskeyVerify(prepared.challengeId, response);
+    let verified: { list: PersonalPasskeyList };
+    try {
+      verified = await verify(prepared.challengeId, response);
+    } catch (error) {
+      // Control keeps no list of the passkey picked (its Whombat hasn't sent it yet): nothing opens with it today.
+      if (error instanceof ControlError && error.reason === 'passkey_unknown') throw unusable(error);
+      throw error;
+    }
     const handle = response.response.userHandle;
     // The list is trusted only through the authenticator's own user handle, never control's word alone.
     const record = handle ? verifyOwnerPasskey(verified.list.record, handle) : null;
@@ -805,7 +844,7 @@ export async function signInWithPersonalPasskey(
         }
       },
     );
-    return { session: verified.session, credentialId: response.id, list: { record, places }, outcomes };
+    return { credentialId: response.id, list: { record, places }, outcomes };
   } finally {
     prf?.fill(0);
   }

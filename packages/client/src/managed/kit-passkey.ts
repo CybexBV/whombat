@@ -229,9 +229,18 @@ export async function kitsFromNetwork(
     sessionOps.backupFindKits(session, { deadlineMs: 150_000 }).catch(() => null),
     accountPasskeys(control ?? null),
   ]);
+  const kits = (found?.kits ?? []).map(foundKit);
+  // A kit of your own passkey names its RP ID; that passkey isn't one of the account's at control, so it counts as live.
+  const live = passkeys?.live ?? null;
   return kitsToBringBack(
     withRpIds(
-      withLivePasskeys((found?.kits ?? []).map(foundKit), passkeys?.live ?? null, { prefer: true }),
+      withLivePasskeys(
+        kits,
+        live && new Set([...live, ...kits.flatMap((k) => (k.rpId ? [k.credentialId] : []))]),
+        {
+          prefer: true,
+        },
+      ),
       passkeys?.rpIds,
     ),
     thisAppliance,

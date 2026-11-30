@@ -159,11 +159,11 @@ export const PersonalPasskeyVerify = z.strictObject({
 });
 /**
  * A touch control checked against the list's public key (the apps' origins, the RP ID, user verification, the
- * challenge): the list and its places, and a cloud session when the list belongs to an account (null otherwise).
+ * challenge): the list and its places. It signs nobody in to an account: each Whombat of the list lets the device in
+ * with the same touch (Whombat one-passkey.md OPK-16).
  */
 export const PersonalPasskeyVerified = z.object({
   list: PersonalPasskeyList,
-  session: CloudSession.nullable(),
 });
 export type PersonalPasskeyVerified = z.infer<typeof PersonalPasskeyVerified>;
 
@@ -403,7 +403,7 @@ export const authApi = {
     path: '/auth/personal-passkey/verify',
     auth: 'none',
     summary:
-      'Check a touch of your passkey against its list’s public key (the apps’ origins only) and answer the list, its places and, when the list belongs to an account, a cloud session. `passkey_unknown` (404) for a passkey control keeps no list of.',
+      'Check a touch of your passkey against its list’s public key (the apps’ origins only) and answer the list and its places (no account session). `passkey_unknown` (404) for a passkey control keeps no list of.',
     body: PersonalPasskeyVerify,
     response: PersonalPasskeyVerified,
   }),

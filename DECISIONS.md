@@ -102,7 +102,7 @@ decision gets a row in the section it belongs to.
 | PK-* | **Passkeys** open a Whombat on a new device, verified by the Whombat itself. (`passkeys.md`) |
 | OWA-* | **Own address**: each Whombat's page at its own address, TLS on the box. (`own-address.md`) |
 | SPK-01…SPK-08 | One shared passkey signs in, opens every Whombat of the person and unlocks the backups. (`shared-passkey.md`) |
-| OPK-01…OPK-15 | Your own passkey under whombat.app opens every Whombat you own or joined; each checks it itself, and it holds the backup key. (`one-passkey.md`) |
+| OPK-01…OPK-16 | Your own passkey under whombat.app opens every Whombat you own or joined; each checks it itself, and it holds the backup key. (`one-passkey.md`) |
 | RH-* | **Remote help** is the person's to grant and stop; every step lands in their record. (`remote-help.md`) |
 | DK-101…DK-125 | The desk screen is a calm glance the person shapes. (`desk-display.md`) |
 | DK-126…DK-150 | Every screen is a grid of widgets the person arranges. (`desk-display.md`) |

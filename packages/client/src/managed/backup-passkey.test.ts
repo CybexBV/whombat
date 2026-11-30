@@ -318,6 +318,19 @@ describe('what a new Whombat brings back from', () => {
     expect(kits).toMatchObject([{ from: 'network', rpId: 'whombat.app' }]);
   });
 
+  it('on the network, your own passkey’s newer kit isn’t dropped for an account passkey’s', async () => {
+    const yours = {
+      ...found,
+      credentialId: 'yours',
+      createdAt: '2026-11-05T10:00:00.000Z',
+      rpId: 'whombat.app',
+    };
+    const app = session({ 'backup.findKits': () => ({ kits: [found, yours], places: 1 }) });
+    const control = { kitEnvelopes: async () => [], passkeys: async () => [{ id: 'old-cred' }] as never };
+    const kits = await kitsToBringBackFrom({ control, session: app.s, thisAppliance: WHOMBAT });
+    expect(kits).toMatchObject([{ from: 'network', credentialId: 'yours', rpId: 'whombat.app' }]);
+  });
+
   it('on the network, a live passkey’s kit wins over a removed one’s of the same Whombat', () => {
     const live = new Set(['live']);
     const a = { appliance: OLD, credentialId: 'removed' };
