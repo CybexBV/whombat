@@ -101,6 +101,7 @@ import {
   switcherCopy,
   thisWhombatText,
   whombatLinkText,
+  whombatNameText,
 } from '@whombat/client/managed';
 import { githubSignInText, refusalText, signinStates, signinText, sourceText } from '@whombat/client/signins';
 import { skillHubText, skillLibraryText } from '@whombat/client/skill-library';
@@ -192,6 +193,7 @@ export const BACKUP_OPTIONS_TEXT = liveText(backupOptionsText);
 export const BACKUP_PLACES_TEXT = liveText(backupPlacesText);
 export const THIS_WHOMBAT_TEXT = liveText(thisWhombatText);
 export const HERMES_WORDS = liveText(hermesWords);
+export const WHOMBAT_NAME_TEXT = liveText(whombatNameText);
 export const PASSKEY_SETUP_TEXT = liveText(passkeySetupText);
 export const REMOTE_HELP_TEXT = liveText(remoteHelpText);
 export const REMOTE_HELP_WORDS = liveText(remoteHelpWords);

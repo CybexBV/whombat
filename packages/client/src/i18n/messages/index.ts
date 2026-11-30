@@ -23,7 +23,7 @@ import { OWN_NAME_WORDS } from './ownName';
 import { PASSKEY_SETUP_WORDS } from './passkeySetup';
 import { KIT_BACKUP_WORDS } from './recovery';
 import { REMOTE_HELP_CLIENT_WORDS } from './remoteHelp';
-import { HERMES_WORDS_TREE, THIS_WHOMBAT_WORDS } from './thisWhombat';
+import { HERMES_WORDS_TREE, THIS_WHOMBAT_WORDS, WHOMBAT_NAME_WORDS } from './thisWhombat';
 import { VAULT_ROW_WORDS } from './vaultRow';
 
 const AREAS = [
@@ -31,6 +31,7 @@ const AREAS = [
   DESK_SCREENS_WORDS,
   THIS_WHOMBAT_WORDS,
   HERMES_WORDS_TREE,
+  WHOMBAT_NAME_WORDS,
   PASSKEY_SETUP_WORDS,
   KIT_BACKUP_WORDS,
   BACKUP_LOOK_WORDS,

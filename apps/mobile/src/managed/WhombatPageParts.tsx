@@ -76,6 +76,7 @@ import { OFFER_LINK, usePhoneReach } from './useReach';
 import { useRemoteHelpHere } from './useRemoteHelpHere';
 import { useTailscaleHere } from './useTailscale';
 import { VoiceSection } from './VoiceSection';
+import { WhombatNameCard } from './WhombatNameCard';
 import { WHATS_NEW_URL, whatsNewRow } from './whatsNew';
 
 /** While the status is read, or when it can't be, the page says so in its place. */
@@ -531,6 +532,7 @@ export function ManagedHelp() {
         ).glance.find((g) => g.key === 'plan');
         return (
           <>
+            <WhombatNameCard />
             {remoteHelpShown ? (
               <RemoteHelpSummary here={remoteHelp} onOpen={() => navigation.navigate('WhombatRemoteHelp')} />
             ) : null}

@@ -23,13 +23,22 @@ import {
   toneFor,
   topics,
 } from '@whombat/core';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { applyContext } from '../commit/pipeline';
 import type { ApplyContext } from '../commit/types';
 import { defineCommand } from '../commit/types';
 import { managedAppOrigin } from '../config';
-import { accounts, burrows, ONBOARDING_LAST_STEP, onboardingStepOf, repos } from '../db/schema/index';
+import type { Tx } from '../db/client';
+import {
+  accounts,
+  burrows,
+  deskDisplay,
+  ONBOARDING_LAST_STEP,
+  onboardingStepOf,
+  repos,
+} from '../db/schema/index';
+import { DESK_ID, deskNameOf } from '../desk/store';
 import { insertPerson } from '../domain/members';
 import { createTheAgent, ensureChatWithAgent } from '../domain/the-agent';
 import { replaceAvatar } from '../files/avatars';
@@ -220,11 +229,32 @@ export const updateBurrow = defineCommand({
   name: 'update_burrow',
   schema: renameOrZone,
   requiredKey: () => manage('change this Whombat’s settings'),
-  async apply(_tx, ctx, input) {
+  async apply(tx, ctx, input) {
+    const renamed = input.name !== undefined && input.name !== ctx.burrow.name;
     await rename(ctx, input);
+    if (renamed && input.name) await nameTheBox(tx, ctx.burrow.id, input.name, ctx.now);
     return { burrowId: ctx.burrow.id };
   },
 });
+
+/**
+ * Renaming a box's Whombat in Settings names the Whombat itself: its screen keeps the new name in place of the one an
+ * app gave it from its account, and its backups and its account's list take it from there. Only for the box's first
+ * burrow, the one its own name comes from.
+ */
+async function nameTheBox(tx: Tx, burrowId: string, name: string, now: Date) {
+  const [first] = await tx
+    .select({ id: burrows.id })
+    .from(burrows)
+    .orderBy(asc(burrows.createdAt), asc(burrows.id))
+    .limit(1);
+  const screen = deskNameOf(name);
+  if (first?.id !== burrowId || !screen) return;
+  await tx
+    .insert(deskDisplay)
+    .values({ id: DESK_ID, screenOn: null, whombatName: screen, updatedAt: now })
+    .onConflictDoUpdate({ target: deskDisplay.id, set: { whombatName: screen, updatedAt: now } });
+}
 
 /**
  * “Agents may reach your local network” (resourceful-agents.md RA-41, RA-DC17): the person (`burrow.manage`) opens or

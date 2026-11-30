@@ -55,6 +55,7 @@ import { and, asc, desc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { approvalActionHash } from '../approvals/create';
 import { threadedRoom } from '../chats/rooms';
+import { updateBurrow } from '../commands/burrows';
 import { sendMessage } from '../commands/messages';
 import { callArgsAad, newCallId } from '../connections/call';
 import { burrowFound, DISCOVERY_PORTS } from '../connections/discover';
@@ -102,7 +103,14 @@ import { CONSOLE_ASKED_MS, PRESENCE_CHECK_MS, setPresenceFor } from './presence'
 import { unlockPushWhat } from './push-link';
 import { DeskRefused, DeskService } from './service';
 import type { DeskPower } from './shapes';
-import { loadDeskRow, loadScreenChoice, loadWhombatName, pairDesk, pairDeskItself } from './store';
+import {
+  loadDeskRow,
+  loadOwnName,
+  loadScreenChoice,
+  loadWhombatName,
+  pairDesk,
+  pairDeskItself,
+} from './store';
 import { createDeskTalk, deskClientId, deskTurnOf } from './talk';
 import { tellPerson } from './tell';
 import { FakePresence } from './testing/fake-presence';
@@ -1785,6 +1793,29 @@ describe('what the screen shows and the Whombat’s name (DK-102, DK-119, DK-124
     expect(changed).toEqual([]);
     expect(await m.t.services.db.select().from(events).where(eq(events.type, 'desk.named'))).toHaveLength(1);
     await expect(desk.setName(mara, { name: '   ' })).rejects.toMatchObject({ code: 'validation_failed' });
+  });
+
+  it('a rename in Settings becomes the Whombat’s own name, and an app’s copy doesn’t replace it', async () => {
+    const [row] = await m.t.services.db
+      .select({ name: burrows.name })
+      .from(burrows)
+      .where(eq(burrows.id, TEST_BURROW_ID));
+    const was = row?.name ?? 'Whombat';
+    await desk.setName(mara, { name: 'Home' });
+    await m.t.commit(IDS.mara, updateBurrow, { name: 'Attic' });
+    expect(await loadWhombatName(m.t.services.db)).toBe('Attic');
+    expect(await loadOwnName(m.t.services.db)).toBe('Attic');
+    // An app that read the account's older name gives it again: the box keeps its own.
+    expect((await desk.setName(mara, { name: 'Home' })).whombatName).toBe('Attic');
+    expect(await loadWhombatName(m.t.services.db)).toBe('Attic');
+    // A long name: the screen keeps 40 characters of it, the account gets all of it.
+    const long = `The ${'very '.repeat(12)}long attic`;
+    await m.t.commit(IDS.mara, updateBurrow, { name: long });
+    expect(await loadWhombatName(m.t.services.db)).toMatch(/^The very .{1,34}…$/u);
+    expect(await loadOwnName(m.t.services.db)).toBe(long);
+    // As the tests after this one expect it: the old name, and the screen's name the app gave.
+    await m.t.commit(IDS.mara, updateBurrow, { name: was });
+    await m.t.services.db.update(deskDisplay).set({ whombatName: 'Home' });
   });
 
   it('tries a scenario on the screen for a minute, trimmed by the lock; a touch ends it', async () => {

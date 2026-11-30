@@ -145,9 +145,9 @@ const CLIENT_EN = {
   'settings.page.news.line': 'Your place and the news it reads',
   'settings.page.news.terms': 'news weather place location sources headlines',
   'settings.page.help.title': 'Help and about',
-  'settings.page.help.line': 'Remote help, report a problem, version',
+  'settings.page.help.line': 'Name, remote help, report a problem, version',
   'settings.page.help.terms':
-    'support remote help report problem idea team diagnostics version licence what’s new device id about',
+    'name rename support remote help report problem idea team diagnostics version licence what’s new device id about',
   'settings.detail.phone.title': 'Phone app',
   'settings.detail.phone.line': 'Sign a phone in, or get the app',
   'settings.detail.audit.title': 'Audit log and signing keys',
@@ -1489,9 +1489,9 @@ const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
   'settings.page.news.line': 'Je locatie en het nieuws dat Whombat leest',
   'settings.page.news.terms': 'nieuws weer locatie plaats bronnen koppen',
   'settings.page.help.title': 'Hulp en info',
-  'settings.page.help.line': 'Hulp op afstand, probleem melden, versie',
+  'settings.page.help.line': 'Naam, hulp op afstand, probleem melden, versie',
   'settings.page.help.terms':
-    'ondersteuning hulp op afstand probleem melden idee team diagnose versie licentie wat is er nieuw apparaat-id over',
+    'naam hernoemen ondersteuning hulp op afstand probleem melden idee team diagnose versie licentie wat is er nieuw apparaat-id over',
   'settings.detail.phone.title': 'Telefoonapp',
   'settings.detail.phone.line': 'Log een telefoon in of download de app',
   'settings.detail.audit.title': 'Logboek en ondertekeningssleutels',

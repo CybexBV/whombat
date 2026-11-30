@@ -15,6 +15,39 @@ export const HERMES_WORDS_TREE = treeCatalogs(
   },
 );
 
+/** Help and about → NAME: the Whombat's own name and Rename (`managed/this-whombat.ts`). */
+export const WHOMBAT_NAME_WORDS = treeCatalogs(
+  'whombatName',
+  {
+    section: 'NAME',
+    meta: 'In the side bar, on its screen and in your account',
+    rename: 'Rename',
+    renameLabel: 'Rename {name}',
+    title: 'Rename this Whombat',
+    field: 'Name',
+    placeholder: 'Like Office or Home',
+    save: 'Save',
+    saving: 'Saving…',
+    cancel: 'Cancel',
+    failed: 'That didn’t work. Try again.',
+    done: 'Renamed to {name}.',
+  },
+  {
+    section: 'NAAM',
+    meta: 'In de zijbalk, op het scherm en in je account',
+    rename: 'Hernoemen',
+    renameLabel: '{name} hernoemen',
+    title: 'Deze Whombat hernoemen',
+    field: 'Naam',
+    placeholder: 'Zoals Kantoor of Thuis',
+    save: 'Opslaan',
+    saving: 'Opslaan…',
+    cancel: 'Annuleren',
+    failed: 'Dat lukte niet. Probeer het opnieuw.',
+    done: 'Hernoemd naar {name}.',
+  },
+);
+
 /** Settings → This Whombat's parts and Overview (`managed/this-whombat.ts`). */
 export const THIS_WHOMBAT_WORDS = treeCatalogs(
   'thisWhombat',
