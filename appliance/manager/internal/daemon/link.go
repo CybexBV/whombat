@@ -421,8 +421,27 @@ func (d *Daemon) heartbeat(ctx context.Context, every time.Duration) time.Durati
 	if sup == nil {
 		return every // no support service: nothing to tell
 	}
+	req := device.SupportHeartbeatRequest{Support: *sup}
+	if d.sendHeartbeatUpdates() {
+		req.Updates = d.heartbeatUpdates()
+	}
+	if req.Updates != nil {
+		if err := req.Validate(); err != nil {
+			// What the box says about its updates must not cost remote help's heartbeat.
+			d.warnOnce("support.heartbeat's updates do not validate (sent without them)", err)
+			req.Updates = nil
+		}
+	}
 	var out device.SupportHeartbeatResponse
-	err := d.Control.Do(ctx, device.DeviceOpNameSupportHeartbeat, device.SupportHeartbeatRequest{Support: *sup}, &out)
+	err := d.Control.Do(ctx, device.DeviceOpNameSupportHeartbeat, req, &out)
+	if err != nil && req.Updates != nil && refusedBody(err) {
+		// A control from before contracts 4.19 refuses the field: remote help's state goes without it.
+		now := time.Now()
+		d.updatesRefusedAt.Store(&now)
+		req.Updates = nil
+		out = device.SupportHeartbeatResponse{}
+		err = d.Control.Do(ctx, device.DeviceOpNameSupportHeartbeat, req, &out)
+	}
 	if err != nil {
 		if errors.Is(err, controlapi.ErrUnavailable) {
 			if ctx.Err() == nil {
@@ -437,6 +456,9 @@ func (d *Daemon) heartbeat(ctx context.Context, every time.Duration) time.Durati
 	d.clearErr("support.heartbeat failed")
 	if key != "" {
 		d.supportTold.Store(&key)
+	}
+	if out.CheckUpdates != nil && *out.CheckUpdates && req.Updates != nil {
+		d.checkUpdatesSoon()
 	}
 	if out.NextS > 0 {
 		return jitter(time.Duration(out.NextS) * time.Second)

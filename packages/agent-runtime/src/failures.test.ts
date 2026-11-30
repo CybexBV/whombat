@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   classifyTurnFailure,
   claudeExtraUsageRequired,
+  claudePlanResetAt,
   gatewayRoomAt,
   HERMES_PROFILE_BUSY,
   hermesProfileBusy,
@@ -125,6 +126,26 @@ describe('classifyTurnFailure (essentials-agents.md EA-08)', () => {
     'HTTP 429: all accounts for claude-opus-5-5 are rate limited; next available in 60s',
   ])('does not confuse other refusals with the third-party billing gate: %s', (error) => {
     expect(claudeExtraUsageRequired(error)).toBe(false);
+  });
+
+  it('a Claude plan stopped at its limit is a usage limit that resets when DirectSDK says', () => {
+    const error =
+      "HTTP 429: Claude plan limit reached: this account is now drawing paid extra usage, and the extra_usage setting is 'stop', so the request was not sent. " +
+      'The plan limit resets at 2026-11-30T15:00:00Z. To continue on extra usage, run `hermes config set …`.';
+    const resetsAt = claudePlanResetAt(error);
+    expect(resetsAt).toBe('2026-11-30T15:00:00.000Z');
+    expect(claudeExtraUsageRequired(error)).toBe(false);
+    expect(classifyTurnFailure({ error, credentialUntil: resetsAt })).toEqual({
+      code: 'usage_limit',
+      resetsAt,
+    });
+    expect(claudePlanResetAt('Claude plan limit reached: no reset named.')).toBeNull();
+  });
+
+  it('DirectSDK unable to check the Claude plan is a passing provider hiccup', () => {
+    const error =
+      "Could not check whether this Claude account is drawing paid extra usage (Claude Code did not answer in time), and the extra_usage setting is 'stop', so the request was not sent.";
+    expect(classifyTurnFailure({ error })).toEqual({ code: 'provider' });
   });
 });
 

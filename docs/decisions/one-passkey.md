@@ -6,7 +6,7 @@ you own or joined as a member, each Whombat checks it itself, and the same passk
 chose this over keeping backup keys on each address's own passkey and accepts that Cybex could in theory reach the
 backups (“B”). Builds on [shared-passkey.md](shared-passkey.md) (the owner key and its signed list) and
 [own-address.md](own-address.md) (box passkeys, which keep working). Apps: `docs/app/decisions/one-passkey.md`
-(AP-10080…). Contracts 4.19 (CT-1805…), session minor 25. Control: whombat-cloud CL-295…. Manager: MG-198….
+(AP-10080…). Contracts 4.20 (CT-1806…), session minor 25. Control: whombat-cloud CL-295…. Manager: MG-199….
 
 | ID | Decision | Why |
 |---|---|---|

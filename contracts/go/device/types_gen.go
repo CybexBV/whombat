@@ -453,12 +453,14 @@ type PushUnregisterRequest struct {
 }
 
 type SupportHeartbeatRequest struct {
-	Support SupportReport `json:"support"`
+	Support SupportReport     `json:"support"`
+	Updates *HeartbeatUpdates `json:"updates,omitempty"`
 }
 
 type SupportHeartbeatResponse struct {
-	Ok    bool  `json:"ok"` // always true
-	NextS int64 `json:"nextS"`
+	Ok           bool  `json:"ok"` // always true
+	NextS        int64 `json:"nextS"`
+	CheckUpdates *bool `json:"checkUpdates,omitempty"`
 }
 
 type PasskeyRecordPutRequest struct {
@@ -735,6 +737,13 @@ type LinkWhombat struct {
 	State      protocol.LinkState `json:"state"`
 	Host       *string            `json:"host"`
 	LastSeenAt *int64             `json:"lastSeenAt"`
+}
+
+type HeartbeatUpdates struct {
+	Channel   release.UpdateChannel `json:"channel"`
+	Release   string                `json:"release"`
+	Newest    *string               `json:"newest"`
+	CheckedAt *int64                `json:"checkedAt"`
 }
 
 type WebPushRegistrationSubscriptionKeys struct {

@@ -16,12 +16,26 @@ import {
   OwnAddressZone,
 } from '@whombat/protocol';
 import { hostTextSchema, PushHandle } from '@whombat/protocol/session';
-import { EpochSeconds } from '@whombat/release';
+import { EpochSeconds, ReleaseId, UpdateChannel } from '@whombat/release';
 import { z } from 'zod';
 import { DeviceId } from '../common.js';
 import { AccountEmail, AddressLeaving } from './address.js';
 import { DeviceRegistration } from './provisioning.js';
 import { SupportReport } from './status.js';
+
+/**
+ * What a box on an update channel tells control about its updates with each `support.heartbeat` (4.19): its channel,
+ * the release it runs, the newest release its channel listed when the box last read it (null before its first read),
+ * and when that read was (null before the first since the manager started). Control shows it to its operators and
+ * answers `checkUpdates` from it. A box that takes control's assignments has no channel and sends none.
+ */
+export const HeartbeatUpdates = z.strictObject({
+  channel: UpdateChannel,
+  release: ReleaseId,
+  newest: ReleaseId.nullable(),
+  checkedAt: EpochSeconds.nullable(),
+});
+export type HeartbeatUpdates = z.infer<typeof HeartbeatUpdates>;
 
 /** The code the box shows while Link starts, and where the person types it (`https://app.whombat.com/link`). */
 export const LinkPending = z.object({
@@ -238,10 +252,17 @@ export const LINK_DEVICE_OPS = {
   },
   /**
    * Remote help's state for control, apart from `status.report`: what an operator's `support.open` reads (a heartbeat
-   * of the last 15 minutes that isn't `off`). Send it every `nextS`, and at once when remote help changes.
+   * of the last 15 minutes that isn't `off`). Send it every `nextS`, and at once when remote help changes. Since 4.19 a
+   * box on an update channel adds `updates` (`HeartbeatUpdates`), and control answers `checkUpdates: true` when that
+   * channel lists a newer release than the box saw: the box then reads its channel at once instead of at its next
+   * hourly look. Control sends `checkUpdates` only to a box that sent `updates`.
    */
   'support.heartbeat': {
-    body: z.strictObject({ support: SupportReport }),
-    response: z.object({ ok: z.literal(true), nextS: z.number().int().min(60).max(3_600) }),
+    body: z.strictObject({ support: SupportReport, updates: HeartbeatUpdates.optional() }),
+    response: z.object({
+      ok: z.literal(true),
+      nextS: z.number().int().min(60).max(3_600),
+      checkUpdates: z.boolean().optional(),
+    }),
   },
 } as const;

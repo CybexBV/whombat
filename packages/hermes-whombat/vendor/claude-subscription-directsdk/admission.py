@@ -8,10 +8,13 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import ipaddress
 import json
 import logging
+import math
 import os
 import re
 import secrets
+import selectors
 import socket
+import socketserver
 import ssl
 import sys
 import threading
@@ -80,6 +83,21 @@ def _rejection_kind(response, body):
     return None
 
 
+def rejected_window_reset(response):
+    """Epoch seconds a used-up plan window reopens, from the 429 that rejected it; None for any other answer.
+
+    Every answer carries the window's reset, so only a rejected window makes it this 429's reset: a throttle
+    while the window is open must not bench the route for hours.
+    """
+    if response.status != 429 or (response.getheader('anthropic-ratelimit-unified-status') or '').strip() != 'rejected':
+        return None
+    try:
+        reset = float(response.getheader('anthropic-ratelimit-unified-reset') or '')
+    except ValueError:
+        return None
+    return round(reset) if math.isfinite(reset) and reset > 0 else None
+
+
 class UpstreamIdle(OSError):
     """The upstream sent headers, then nothing for UPSTREAM_IDLE_SECONDS."""
 
@@ -125,19 +143,21 @@ def _breakpoints(value):
 
 
 def _frame_first(messages, queried):
-    """Put Hermes' first user turn ahead of the context native prepends to it (#77).
+    """Send Hermes' first user turn without the context native prepends to it (#77, #195).
 
-    On the opening request native puts its per-request context block (the account-email
-    reminder) *before* the frame Hermes queried; on every later request that turn is replayed
-    without it. Nothing of the first turn therefore recurs, and call #2 re-writes the whole of
-    it, which is most of a cron run whose first turn carries a source pack. On later turns
-    native already appends its context after the host content. Moving the prepended text
-    blocks behind the frame uses that same order for the first turn: no block is added,
-    dropped or edited, and the frame becomes a prefix the next request replays byte-identically.
+    On the opening request native puts its per-request context (the account-email reminder,
+    and any CLAUDE.md or auto-memory contents it loaded) *before* the frame Hermes queried; on
+    every later request that turn is replayed without it, and later turns' prepended context
+    is already dropped by ``stable_request_context``. Kept, that text sat in the user's turn,
+    where Claude read Claude Code's own notes as an injection attempt by the user (#195), and
+    nothing of the first turn recurred, so call #2 re-wrote all of it, which is most of a cron
+    run whose first turn carries a source pack. Dropping the prepended text blocks sends the
+    first turn exactly as every later request replays it. A cache marker on a dropped block
+    moves onto the frame with setdefault, never multiplying.
 
     Only the conversation's first turn is touched (no assistant message yet), only when the
     queried frame occurs exactly once, and only when everything before it is plain text.
-    Returns whether the order changed."""
+    Returns whether the turn changed."""
     if any(m.get('role') == 'assistant' for m in messages):
         return False
     first = next((m for m in messages if m.get('role') == 'user'), {})
@@ -150,16 +170,21 @@ def _frame_first(messages, queried):
     if len(starts) != 1 or starts[0] == 0:
         return False
     k = starts[0]
-    if not all(isinstance(b, dict) and b.get('type') == 'text' for b in content[:k]):
+    if not all(isinstance(b, dict) and b.get('type') == 'text' and set(b) <= {'type', 'text', 'cache_control'}
+               for b in content[:k]):
         return False
-    first['content'] = content[k:k + len(queried)] + content[:k] + content[k + len(queried):]
+    mark = next((b['cache_control'] for b in content[:k] if 'cache_control' in b), None)
+    del content[:k]
+    if mark is not None:
+        content[0].setdefault('cache_control', mark)
     return True
 
 
-# The only trailing system text the relay moves: native 2.1.299's date line, exactly as its opening request ends the
-# environment message. Any other trailing text stays put, since moving text that varies per request into the
-# environment message would change the prefix from message 1 on every request.
-_DATE_LINE = re.compile(r"Today's date is \d{4}-\d{2}-\d{2}\.")
+# The only trailing system text the relay moves: native's date line, exactly as its opening request ends the
+# environment message (bare on 2.1.299, wrapped in a system-reminder on 2.1.292 and 2.1.319). Any other trailing
+# text stays put, since moving text that varies per request into the environment message would change the prefix
+# from message 1 on every request.
+_DATE_LINE = re.compile(r"(?:<system-reminder>\n)?Today's date is \d{4}-\d{2}-\d{2}\.(?:\n</system-reminder>)?")
 
 
 def stable_request_context(payload, queried):
@@ -206,6 +231,27 @@ def stable_request_context(payload, queried):
                 mark = tail.get('cache_control', last.get('cache_control'))
                 messages.pop()
                 previous = messages[-1]['content']
+                if mark is not None and isinstance(previous, list) and previous:
+                    previous[-1].setdefault('cache_control', mark)
+                changed = True
+        elif last.get('role') == 'system' and env is not None and isinstance(content, list) and len(content) > 1 \
+                and content[0].get('type') == 'text' and _DATE_LINE.fullmatch(content[0].get('text', '')):
+            # Native 2.1.311 on Fable sends the date line first in the same
+            # trailing system message as a per-step reminder. Moving only
+            # the date into the environment message keeps messages[1]
+            # identical on user turns and tool-result steps alike; the
+            # reminder stays trailing, where later requests never replay it.
+            date_block = content[0]
+            original = env['content']
+            target = {'type': 'text', 'text': original} if isinstance(original, str) else (original[-1] if original else {})
+            if target.get('type') == 'text' and not target['text'].endswith(date_block['text']):
+                if isinstance(original, str):
+                    env['content'] = original + '\n\n' + date_block['text']
+                else:
+                    target['text'] += '\n\n' + date_block['text']
+                del content[0]
+                mark = date_block.get('cache_control')
+                previous = messages[-2]['content'] if len(messages) > 1 else None
                 if mark is not None and isinstance(previous, list) and previous:
                     previous[-1].setdefault('cache_control', mark)
                 changed = True
@@ -312,8 +358,8 @@ def pin_message_breakpoint(payload, queried):
     The count grows by at most that one mark and only within Anthropic's four across tools,
     system and messages; system and tools marks are never touched, and a moved or added
     marker keeps native's own order of TTLs.
-    The breakpoint never moves later, content never changes, and any payload that does not
-    parse forwards as is."""
+    The breakpoint never moves later, content changes only where ``_frame_first`` drops native's
+    context from the opening request, and any payload that does not parse forwards as is."""
     if not queried:
         return payload
     try:
@@ -323,7 +369,7 @@ def pin_message_breakpoint(payload, queried):
         blocks = [(i, j, b) for i, m in enumerate(messages) if isinstance(m.get('content'), list)
                   for j, b in enumerate(m['content'])]
         marked = [(i, j, b) for i, j, b in blocks if isinstance(b, dict) and 'cache_control' in b]
-        if not marked:
+        if not marked and not reordered:
             return payload
         last = max((i for i, m in enumerate(messages) if m.get('role') == 'assistant'), default=-1)
         stable = [(i, j, b) for i, j, b in blocks if i <= last]
@@ -525,6 +571,8 @@ class Capture:
         self.decoder = codecs.getincrementaldecoder('utf-8')()
         self.arguments = {}
         self.unparsed = []
+        # (id, native name, raw arguments) of each call whose streamed arguments did not parse.
+        self.unparsed_calls = []
 
     def feed(self, chunk):
         self.pending += self.decoder.decode(chunk)
@@ -572,10 +620,12 @@ class Capture:
             try:
                 self.message['content'][index]['input'] = json.loads(raw) if raw.strip() else {}
             except ValueError:
-                # Streamed tool input is not validated (``eager_input_streaming``): a reply cut off at
-                # max_tokens ends mid-argument. The call is dropped at message_stop, never run with guessed
-                # arguments, and the stop reason (finish ``length``) tells Hermes the reply was cut short.
+                # Streamed tool input is not validated (``eager_input_streaming``): a reply cut at max_tokens ends
+                # mid-argument, and the API can stream invalid JSON. Dropped from native's turn at message_stop; the
+                # client hands it to Hermes with finish ``length``, so it is never run.
+                block = self.message['content'][index]
                 self.unparsed.append(index)
+                self.unparsed_calls.append((block.get('id'), block.get('name'), raw))
 
     def _delta(self, event):
         self.message.update(event.get('delta', {}))
@@ -642,9 +692,18 @@ class _Server(HTTPServer):
             return
         super().handle_error(request, client_address)
 
+    def server_bind(self):
+        # HTTPServer.server_bind also asks DNS for the bound address's name (socket.getfqdn) only to fill
+        # server_name, which nothing here reads. Every call starts a relay, and on a host whose resolver stalls on
+        # 127.0.0.1 the first call of each process waited out that lookup (35 s on one macOS host).
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[0], self.server_address[1]
+
 
 class Admission:
-    def __init__(self, upstream, timeout, queried=None):
+    def __init__(self, upstream, timeout, queried=None, *, proxy=None, context=None):
+        """``proxy`` (``(host, port, tunnel_headers)``) replaces the proxy-variable lookup and ``context`` the
+        default TLS context; both come from the plugin's upstream settings (``directsdk_setup.resolve_upstream``)."""
         self.upstream = urlsplit(upstream)
         self.queried = queried
         host = self.upstream.hostname
@@ -655,14 +714,19 @@ class Admission:
         if (self.upstream.scheme != 'https' and not (self.upstream.scheme == 'http' and local)) or not host or self.upstream.username or self.upstream.password or self.upstream.query or self.upstream.fragment:
             raise ValueError('Native upstream must be HTTPS or a loopback HTTP fixture')
         self.timeout = timeout
-        self.proxy = upstream_proxy(self.upstream)
+        self.proxy = proxy if proxy is not None else upstream_proxy(self.upstream)
+        self.context = context
         self.lock = threading.Lock()
         self.sockets = set()
         self.cancelled = False
         self.used = False
         self.denied = 0
+        # Ask the API to stream tool arguments; off for a conversation whose streamed arguments came back invalid.
+        self.eager = True
+        self.auth_retry_used = False
         self.request_id = None
         self.status = None
+        self.reset_at = None
         self.failure = None
         self.unrestored = None
         self.capture = Capture()
@@ -670,9 +734,36 @@ class Admission:
         self.prefix = '/admit/' + secrets.token_urlsafe(32)
         self.server = _Server(('127.0.0.1', 0), Handler)
         self.server.admission = self
+        # _serve() calls handle_request() once the listener is readable; it selects again before accepting, and must
+        # not wait there: a connection gone in between would hold the loop, and close() with it.
+        self.server.timeout = 0
         self.url = f'http://127.0.0.1:{self.server.server_port}' + self.prefix
-        self.thread = threading.Thread(target=self.server.serve_forever, kwargs={'poll_interval':.05}, daemon=True)
-        self.thread.start()
+        # close() wakes the loop through this pair at once; serve_forever() noticed a shutdown only at its next poll,
+        # up to 50 ms after close() asked, on every step.
+        selector = None
+        try:
+            self._wake, self._waker = socket.socketpair()
+            # Made here, not in the thread: an epoll that cannot be had (out of descriptors) fails the relay's start.
+            selector = selectors.DefaultSelector()
+            selector.register(self.server, selectors.EVENT_READ)
+            selector.register(self._wake, selectors.EVENT_READ)
+            self.thread = threading.Thread(target=self._serve, args=(selector,), daemon=True)
+            self.thread.start()
+        except BaseException:
+            # Out of descriptors or threads: the listener must not outlive the relay that could not start.
+            self.server.server_close()
+            for each in (selector, getattr(self, '_wake', None), getattr(self, '_waker', None)):
+                if each is not None:
+                    each.close()
+            raise
+
+    def _serve(self, selector):
+        with selector:
+            while True:
+                ready = [key.fileobj for key, _ in selector.select()]
+                if self._wake in ready:
+                    return
+                self.server.handle_request()
 
     def error_text(self):
         """The upstream's own message for a non-200 answer, '' when none was captured."""
@@ -702,9 +793,14 @@ class Admission:
 
     def close(self):
         self.abort()
-        self.server.shutdown()
+        try:
+            self._waker.send(b'\0')
+        except OSError:
+            pass  # Already closed: a second close().
         self.thread.join()
         self.server.server_close()
+        self._wake.close()
+        self._waker.close()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -738,10 +834,10 @@ class Handler(BaseHTTPRequestHandler):
         if target.scheme == 'https':
             if gate.proxy:
                 proxy_host, proxy_port, tunnel_headers = gate.proxy
-                conn = http.client.HTTPSConnection(proxy_host, proxy_port, timeout=gate.timeout, context=ssl.create_default_context())
+                conn = http.client.HTTPSConnection(proxy_host, proxy_port, timeout=gate.timeout, context=gate.context or ssl.create_default_context())
                 conn.set_tunnel(target.hostname, target.port or 443, headers=tunnel_headers)
             else:
-                conn = http.client.HTTPSConnection(target.hostname, target.port, timeout=gate.timeout, context=ssl.create_default_context())
+                conn = http.client.HTTPSConnection(target.hostname, target.port, timeout=gate.timeout, context=gate.context or ssl.create_default_context())
         else:
             conn = http.client.HTTPConnection(target.hostname, target.port, timeout=gate.timeout)
         try:
@@ -758,6 +854,29 @@ class Handler(BaseHTTPRequestHandler):
             conn.close()
             raise
 
+    def _allows_auth_retry(self):
+        """One extra upstream round for native to refresh a revoked OAuth login and re-issue (#162).
+
+        Claude Code refreshes the shared login and re-issues the whole request when Anthropic
+        rejects its token with 401; the one-per-call gate denied that retry and the refreshed
+        token never reached upstream, so every later request failed the same way. Only a first
+        attempt that was itself an auth error buys the retry: a retried 401, any other status
+        (rate limit, 5xx, stall) and any other body shape stay denied as before.
+        """
+        gate = self.server.admission
+        if gate.auth_retry_used or gate.status != 401:
+            return False
+        try:
+            answer = json.loads(gate.error_body.decode('utf-8', errors='replace').strip())
+        except ValueError:
+            return False
+        error = answer.get('error') if isinstance(answer, dict) else None
+        if not isinstance(error, dict) or error.get('type') != 'authentication_error':
+            return False
+        gate.auth_retry_used = True
+        gate.error_body = b''  # The retry's own answer is the one Hermes reports.
+        return True
+
     def do_POST(self):
         global _gzip_latched
         gate = self.server.admission
@@ -766,7 +885,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         with gate.lock:
-            if gate.cancelled or gate.used:
+            if gate.cancelled or (gate.used and not self._allows_auth_retry()):
                 gate.denied += 1
                 body = b'{"type":"error","error":{"type":"invalid_request_error","message":"HERMES_MODEL_ADMISSION_CONSUMED"}}'
                 self.send_response(400)
@@ -792,7 +911,8 @@ class Handler(BaseHTTPRequestHandler):
                 gate.unrestored = str(exc)
             payload = stable_request_context(payload, gate.queried)
             payload = pin_message_breakpoint(payload, gate.queried)
-            payload = stream_tool_input(payload)
+            if gate.eager:
+                payload = stream_tool_input(payload)
             target = gate.upstream
             conn, upstream_socket = self._connect_upstream()
             if conn is None:
@@ -836,6 +956,7 @@ class Handler(BaseHTTPRequestHandler):
             del headers, payload, wire
             gate.request_id = response.getheader('request-id') or response.getheader('x-request-id')
             gate.status = response.status
+            gate.reset_at = rejected_window_reset(response)
             self.send_response(response.status)
             for key, value in response.getheaders():
                 if key.lower() not in ('connection','transfer-encoding','server','date'):

@@ -145,7 +145,11 @@ Automations. Code finds it by kind
   that is a turn's own (its commands, logins, MCP token, gateway token, tool policy) is routed by the Hermes session
   its tool calls run in. An outsiders' turn gets a sandbox and a Hermes of its own instead.
 - **Where the model runs**, always on Hermes's own loop: Claude subscriptions through Nous's DirectSDK provider (the
-  unmodified Claude Code as its model client, [claude-directsdk.md](../decisions/claude-directsdk.md)); ChatGPT
+  unmodified Claude Code as its model client, under its own caller name and with its reporting on; the version the
+  pinned Hermes release's plugin catalog names, vendored by `pnpm hermes:directsdk` and moved by the Hermes job; a
+  request that would draw paid extra usage is never sent, [claude-directsdk.md](../decisions/claude-directsdk.md));
+  how a subscription is used follows OpenClaw and Hermes ([provider-subscriptions.md](../decisions/provider-subscriptions.md)
+  SUB-60); ChatGPT
   through Hermes's `openai-codex` on Hermes's own login; an API key, the burrow's AI gateway or a custom OpenAI-compatible AI model (an internet service over HTTPS or a server on the person's network) through Hermes's API clients.
   When the agent has an optional `backgroundModel` set ([model-effort.md](../decisions/model-effort.md)), automatic
   Looks, care plans and scheduled automation steps resolve their dispatch runtime to that model of the same provider

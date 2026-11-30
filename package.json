@@ -24,6 +24,7 @@
     "test:cli": "pnpm --filter @whombat/cli test:int",
     "test:coverage": "vitest run --config vitest.coverage.config.ts --coverage",
     "hermes:test": "python3 packages/hermes-whombat/scripts/test.py",
+    "hermes:directsdk": "python3 packages/hermes-whombat/scripts/vendor_directsdk.py",
     "whombat": "node --import tsx apps/cli/src/bin.ts",
     "soak:managed": "pnpm --filter @whombat/server soak:managed",
     "db:migrate": "pnpm --filter @whombat/server db:migrate",

@@ -173,7 +173,7 @@ export const PEOPLE_SETTINGS = {
   'boxPasskey.register': never('you.devices', 'Add a passkey for this Whombat’s own address'),
   'boxPasskey.register.begin': NONE,
 
-  // Your passkey (4.19): the person's own touch, never the assistant's.
+  // Your passkey (4.20): the person's own touch, never the assistant's.
   'personalPasskey.begin': NONE,
   'personalPasskey.record': NONE,
   'personalPasskey.register': never('you.devices', 'Set up your passkey'),

@@ -1114,7 +1114,7 @@ export const sessionOps = {
   boxPasskeyFailed: (s: ApplianceSession, input: z.input<typeof BoxPasskeyFailedInput>, o?: CallOptions) =>
     run(s, 'boxPasskey.failed', BoxPasskeyFailedInput.parse(input), OkOutput, o),
   /*
-   * Your passkey (4.19; Whombat one-passkey.md): one passkey under the own-address zone for every Whombat of the
+   * Your passkey (4.20; Whombat one-passkey.md): one passkey under the own-address zone for every Whombat of the
    * person's. Use the ceremonies (`managed/personal-passkeys.ts`), not these directly.
    */
   /** Making or linking, step 1 (enrolled; ephemeral): the box's nonce, RP ID, PeerId, own address and the user's name. */

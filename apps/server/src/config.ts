@@ -293,6 +293,14 @@ export const ConfigSchema = z
     SMTP_URL: z.string().optional(),
     /** Sender of every email (must be a domain the SMTP provider may send for). */
     MAIL_FROM: z.string().min(3).default('Whombat <hello@whombat.com>'),
+    /**
+     * The name the box greets the mail server with (EHLO). Unset, it is `MAIL_FROM`'s domain: spam filters count a
+     * greeting of `[127.0.0.1]` against the mail, and the machine's own name would leave the box.
+     */
+    SMTP_HELO_NAME: z
+      .string()
+      .regex(/^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/, 'a host name such as mail.example.com')
+      .optional(),
     /** SMTP connection timeout, ms: generous for a remote provider (Mailgun), short for the local Mailpit in tests. */
     SMTP_TIMEOUT_MS: z.coerce.number().int().min(500).max(120_000).default(15_000),
     /** Comma-separated runner tokens (`dev-runner-token` outside production when unset). */

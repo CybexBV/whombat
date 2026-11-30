@@ -1,5 +1,5 @@
 /**
- * Your passkey (docs/decisions/one-passkey.md; contracts 4.19 `session/personal-passkey.ts`): one passkey of a person's
+ * Your passkey (docs/decisions/one-passkey.md; contracts 4.20 `session/personal-passkey.ts`): one passkey of a person's
  * own whose RP ID is the own-address zone, `whombat.app`, so the same credential opens every Whombat they own or joined
  * as a member. This box checks it itself: a row of `appliance_passkeys` with `rp_id = 'whombat.app'` and the owner
  * handle (`wo1:`) as both `owner_handle` and `user_handle`, for the account that made or linked it here.

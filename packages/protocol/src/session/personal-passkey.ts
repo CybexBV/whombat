@@ -1,5 +1,5 @@
 /**
- * Your passkey (4.19, session minor 25; Whombat docs/decisions/one-passkey.md): one passkey of the person's own whose RP
+ * Your passkey (4.20, session minor 25; Whombat docs/decisions/one-passkey.md): one passkey of the person's own whose RP
  * ID is the own-address zone, so it opens every Whombat they own or joined, at every address and in the apps. Each box
  * checks it itself: the RP ID's hash, user verification, and an origin that is one of its own addresses or the apps'.
  * Its user handle is the owner handle (`wo1:`, owner-passkey.ts) and its list of Whombats is the owner-signed record

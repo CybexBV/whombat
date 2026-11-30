@@ -16,8 +16,9 @@
  *      waits for a review.
  *   2. Move the pin in a scratch worktree of origin/main (or of `--whombat-ref`, a review's branch): pin.ts (version,
  *      tag, commit); in `appliance/` the `hermes` flake input, the uv2nix inputs at the revisions that release's own
- *      flake.lock names, and the package's `version`/`pinnedRev`, then `nix flake update` of those four (NX-433). One
- *      commit.
+ *      flake.lock names, and the package's `version`/`pinnedRev`, then `nix flake update` of those four (NX-433); and
+ *      Nous's DirectSDK provider at the version that release's plugin catalog names (`pnpm hermes:directsdk --hermes
+ *      <tag>`, claude-directsdk.md), so Claude's model client moves with Hermes and is tested with it. One commit.
  *   3. Test, simply (NX-490): install it and see it still works. The appliance's flake of that commit:
  *      `.#whombat-hermes` (the build, and its install check: the activation's Hermes check, which starts it with
  *      Whombat's plugin and providers and opens an ACP session), `checks.hermes` (the pin agreement) and the
@@ -55,6 +56,8 @@ const UPSTREAM = process.env.WB_HERMES_UPSTREAM ?? 'NousResearch/hermes-agent';
 /** The appliance's folder in the repository, where its flake is. */
 const FOLDER = 'appliance';
 const PIN_TS = 'packages/agent-runtime/src/hermes/pin.ts';
+const DIRECTSDK_VENDOR = 'packages/hermes-whombat/scripts/vendor_directsdk.py';
+const DIRECTSDK_UPSTREAM = 'packages/hermes-whombat/vendor/claude-subscription-directsdk/UPSTREAM.json';
 const FLAKE_NIX = `${FOLDER}/flake.nix`;
 const HERMES_NIX = `${FOLDER}/nix/packages/hermes/default.nix`;
 const RUNTIME_NIX = `${FOLDER}/nix/packages/runtime/default.nix`;
@@ -318,12 +321,20 @@ async function main(): Promise<number> {
     );
     const pkgFile = join(wt, HERMES_NIX);
     writeFileSync(pkgFile, plan.setHermesPackage(readFileSync(pkgFile, 'utf8'), version, commit));
+    // Claude's model client: the DirectSDK this Hermes release's own plugin catalog names, unchanged.
+    await sh('python3', [DIRECTSDK_VENDOR, '--hermes', tag], wt);
+    const directsdk = plan.readDirectsdk(readFileSync(join(wt, DIRECTSDK_UPSTREAM), 'utf8'));
+    say(
+      `DirectSDK ${directsdk.version} (${directsdk.commit.slice(0, 10)}), as Hermes ${tag}'s catalog names it`,
+    );
     await sh('nix', ['flake', 'update', 'hermes', ...Object.keys(plan.UV2NIX_INPUTS)], join(wt, FOLDER), {
       env: NIX,
     });
     const pinned =
-      (await commitAll(wt, `hermes: Hermes Agent ${version}, tested by the latest-tested Hermes job`)) ??
-      base;
+      (await commitAll(
+        wt,
+        `hermes: Hermes Agent ${version} with DirectSDK ${directsdk.version}, tested by the latest-tested Hermes job`,
+      )) ?? base;
 
     // 3. The tests, on the appliance's flake of that worktree.
     const flake = `git+file://${wt}?dir=${FOLDER}`;

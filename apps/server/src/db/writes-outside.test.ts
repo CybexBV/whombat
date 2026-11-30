@@ -670,6 +670,7 @@ describe('writes outside the commit pipeline wait at the write barrier', () => {
     expect(directWrites(text).map((f) => f.readOnly)).toEqual([false, true, true, false, false, false]);
   });
 
+  // It parses every server source file: about 2 s here, four times that on a slow CI runner.
   it('refuses a direct write outside the lists', () => {
     const offenders: string[] = [];
     const transactions = new Map<string, number>();
@@ -706,5 +707,5 @@ describe('writes outside the commit pipeline wait at the write barrier', () => {
     expect(unlisted).toEqual([]);
     for (const [file, { count }] of Object.entries(NO_WAIT))
       expect([file, noWait.get(file) ?? 0]).toEqual([file, count]);
-  });
+  }, 30_000);
 });

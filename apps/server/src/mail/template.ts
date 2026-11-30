@@ -129,7 +129,7 @@ export function renderEmailHtml(t: EmailTemplate): string {
 <meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark">
 <title>${esc(t.title)}</title><style>${DARK_CSS}</style></head>
 <body class="wb-ground" style="margin:0;padding:0;background:${C.ground};">
-${t.preheader ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">${esc(t.preheader)}${'&#847;&zwnj;&nbsp;'.repeat(40)}</div>` : ''}
+${t.preheader ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">${esc(t.preheader)}</div>` : ''}
 <table role="presentation" class="wb-ground" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.ground}" style="background:${C.ground};"><tr><td align="center" style="padding:32px 16px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">
 <tr><td bgcolor="${C.band}" style="background:${C.band};border-radius:16px 16px 0 0;padding:22px 28px;">

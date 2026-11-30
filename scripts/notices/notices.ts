@@ -65,9 +65,9 @@ const T3_COPYRIGHT = 'Copyright (c) 2026 T3 Tools Inc.';
 const VENDORED: { dir: string; what: string; licence: string }[] = [
   {
     dir: 'packages/hermes-whombat/vendor/claude-subscription-directsdk',
-    what: 'Nous Research’s Claude Subscription DirectSDK 0.3.3, the Hermes model provider of NousResearch/hermes-official-plugins (<https://github.com/NousResearch/hermes-official-plugins>), installed with Whombat’s Hermes plugin',
+    what: 'Nous Research’s Claude Subscription DirectSDK, the Hermes model provider of NousResearch/hermes-official-plugins (<https://github.com/NousResearch/hermes-official-plugins>), installed with Whombat’s Hermes plugin',
     licence:
-      'MIT; the included `LICENSE` and `UPSTREAM.json` record the licence, exact upstream revision and file checksums.',
+      'MIT; the included `LICENSE` and `UPSTREAM.json` record the licence, the version and exact upstream revision (the one the pinned Hermes release names) and file checksums.',
   },
   {
     dir: 'appliance/harness/vendor/whombat-contracts',

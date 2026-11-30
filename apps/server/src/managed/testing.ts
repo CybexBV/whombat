@@ -668,7 +668,7 @@ export class FakeManager implements ManagerPort {
     this.mails.push(RuntimeMailSendRequest.parse(request));
   }
   /**
-   * Your passkey's lists as control keeps them (4.19): by credential id, the newest revision, put and read only while
+   * Your passkey's lists as control keeps them (4.20): by credential id, the newest revision, put and read only while
    * Link runs (404 otherwise, as the manager). Control's own checks of a touch are left out: a read answers the list of
    * the touch's credential. `passkeyRecordFail` answers with that error instead; `passkeyRecordPuts` keeps every put.
    */

@@ -319,7 +319,7 @@ export const MANAGER_PATHS = {
    */
   mailSend: '/v1/runtime/mail',
   /**
-   * Runtime (4.19; Whombat one-passkey.md OPK-07): the device ops `passkey.record.put` and `passkey.record.get`, bodies
+   * Runtime (4.20; Whombat one-passkey.md OPK-07): the device ops `passkey.record.put` and `passkey.record.get`, bodies
    * and answers exactly theirs (`RuntimePasskeyRecordPut*`, `RuntimePasskeyRecordGet*`): the list of a personal passkey
    * carried to control and fetched back. 404 `unavailable` while Link doesn't run (or from an older manager); 503
    * `control_unreachable`; 502 `control_refused` with control's code first in the message (`stale`, `invalid`); 413

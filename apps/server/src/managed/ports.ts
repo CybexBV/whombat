@@ -269,7 +269,7 @@ export interface ManagerPort extends TailscalePort {
   linkMailSet?(request: z.input<typeof RuntimeLinkMailSetRequest>): Promise<void>;
   mailSend?(request: z.input<typeof RuntimeMailSendRequest>): Promise<void>;
   /**
-   * Your passkey's list (4.19; one-passkey.md): the device ops `passkey.record.put` and `passkey.record.get`, the list
+   * Your passkey's list (4.20; one-passkey.md): the device ops `passkey.record.put` and `passkey.record.get`, the list
    * and the touch as base64url JSON the manager doesn't read. 404 `unavailable` while Link doesn't run (an older manager
    * answers 404 too); 503 `control_unreachable`; 502 `control_refused` with control's code first in the message
    * (`stale`, `invalid`); 413 `too_large`. Absent on a manager stand-in without them.

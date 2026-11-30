@@ -3083,7 +3083,21 @@ with the management key; control's answer checked against the contract and answe
   moved to development, verified there, production after `seed-factory`) and `checks.install-vm` (no `channel.json`
   after the first start).
 
-## MG-198 Your passkey's list goes to control and back through the manager, unread (2026-11-30; Whombat one-passkey.md, contracts 4.19)
+## MG-198 The heartbeat carries the box's updates, and control's nudge reads the channel now (2026-11-30; John; Whombat link-update-nudge.md, contracts 4.19)
+
+- A box on a channel adds `updates` to every `support.heartbeat`: its channel, the installed release, the greatest
+  release id its channel's verified view lists (`newestListedID`, the order control uses for the same list) and when
+  it last read its repository successfully (`tufReadAt`, set by `refreshTUF`). Nil without a channel, so a box on
+  control's assignments sends the old body. Updates that don't validate go without them, as status.report's parts do.
+- `checkUpdates: true` in the answer wakes the TUF loop (`tufNow`), which refreshes and offers the newest release as at
+  its hourly read; the engine's ask-before-updating and update window still decide. A nudge within 2 minutes of the
+  last read (`nudgeGap`) is skipped: control nudges again at the next heartbeat while the box hasn't seen the release.
+- A control before 4.19 refuses the body (400 `validation_failed`, `bad_body`): the heartbeat goes again at once
+  without `updates`, and `updates` stay out for an hour (`updatesRetry`), as `ownNames` does at link.begin.
+- Checked: `internal/daemon` `TestHeartbeatUpdatesSayChannelReleaseAndNewest`, `TestHeartbeatUpdatesNoneWithoutChannel`,
+  `TestCheckUpdatesSoonWakesTheTUFLoop`, `TestHeartbeatCarriesUpdatesAndFallsBack` (fake control, both answers).
+
+## MG-199 Your passkey's list goes to control and back through the manager, unread (2026-11-30; Whombat one-passkey.md, contracts 4.20)
 
 - A page at the box's own address has no account session, yet a new Whombat needs the owner-signed list of the
   person's passkey to link it (the list holds the sealed owner key). So the runtime carries the list to control after

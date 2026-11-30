@@ -101,8 +101,7 @@ describe('turns on Hermes’s own loop (HE-08, HE-32)', () => {
     expect(a.providers).toEqual({});
     const plugins = a.plugins as Conf;
     expect(plugins.enabled).toContain(CLAUDE_DIRECTSDK_PROVIDER);
-    expect((plugins.entries as Conf)[CLAUDE_DIRECTSDK_PROVIDER]?.settings).toMatchObject({
-      claude_code_telemetry: false,
+    expect((plugins.entries as Conf)[CLAUDE_DIRECTSDK_PROVIDER]?.settings).toEqual({
       whombat_gateway: { base_url: `${origin}/ai-gateway/claude`, pod: false },
     });
     expect((a.auxiliary as Conf).compression).toEqual({

@@ -70,7 +70,7 @@ export const BoxPasskeyEnrollBeginOutput = z.object({
   rpId: OwnAddressHost,
   timeoutMs: z.number().int().min(1_000).max(600_000),
   /**
-   * Your passkey's RP ID (4.19, `PERSONAL_PASSKEY_RP_ID`; Whombat one-passkey.md): the same nonce joins with it too.
+   * Your passkey's RP ID (4.20, `PERSONAL_PASSKEY_RP_ID`; Whombat one-passkey.md): the same nonce joins with it too.
    * Absent from an older box.
    */
   personalRpId: PasskeyRpId.optional(),

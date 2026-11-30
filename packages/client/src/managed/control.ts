@@ -393,7 +393,7 @@ export interface ControlApi {
   /** Passkey sign-in, step 2: control checks the assertion and answers a cloud session (kept like `verifySignIn`'s). */
   passkeyAuthenticateVerify(challengeId: string, response: unknown): Promise<ControlSession>;
   /**
-   * Your passkey (4.19; Whombat one-passkey.md OPK-09; public): sign-in options under `whombat.app` bound to this
+   * Your passkey (4.20; Whombat one-passkey.md OPK-09; public): sign-in options under `whombat.app` bound to this
    * device's key, checked before the touch (`preparePersonalSignIn`). Optional: an older control and test doubles leave
    * the three out.
    */

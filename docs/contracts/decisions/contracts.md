@@ -12517,30 +12517,40 @@ answer there (Whombat team-reports.md). A minor: new device ops, manager paths a
   one send; an answer with a whole report says how many of its oldest messages it left out (`earlier`), so it fits one
   CONTROL message. People only; the assistant reaches none of them.
 
-## CT-1805…CT-1809 Your passkey under whombat.app — contracts 4.19.0 (2026-11-30)
+## CT-1805 A Link box's updates in its heartbeat — contracts 4.19.0 (2026-11-30)
+
+The admin panel shows each Whombat's channel and last check-in, and control nudges a Link box to read its channel when
+a newer release is out (Whombat link-update-nudge.md). A minor: an optional field each way.
+
+- **CT-1805** `support.heartbeat`'s body takes an optional `updates` (`HeartbeatUpdates`: `channel`, `release`,
+  `newest` and `checkedAt`, the last two null before the box's first read of its channel); its answer an optional
+  `checkUpdates`, which control sends only to a box that sent `updates`. A control before 4.19 refuses the body with
+  `updates` (strict: 400 `validation_failed`, `bad_body`), and the manager sends it again without.
+
+## CT-1806…CT-1810 Your passkey under whombat.app — contracts 4.20.0 (2026-11-30)
 
 One passkey of the person's own opens every Whombat they own or joined (Whombat one-passkey.md OPK-01 … OPK-14). A
 minor: new session operations, device ops, manager paths and control endpoints; nothing taken away.
 
-- **CT-1805** `@whombat/protocol/session` `personal-passkey.ts`: the RP ID (`PERSONAL_PASSKEY_RP_ID`, the own-address
+- **CT-1806** `@whombat/protocol/session` `personal-passkey.ts`: the RP ID (`PERSONAL_PASSKEY_RP_ID`, the own-address
   zone), the origins a box accepts (`personalPasskeyOrigins`: its own addresses and `PERSONAL_PASSKEY_APP_ORIGINS`),
   the challenges of a new passkey (`personalPasskeyRegisterChallenge`: box nonce, box PeerId, device PeerId) and of one
   touch that links several Whombats (`personalPasskeyLinkChallenge`: sorted (Whombat, nonce) pairs and the device's
   PeerId), the list (`PersonalPasskeyList`: the owner-signed record and its places) and the zone's three association
   files as constants. A begin's nonce keeps PK-03's form with the box's clock in its first 8 bytes
   (`personalPasskeyNonce`, `personalPasskeyNonceTime`, `PERSONAL_PASSKEY_TOUCH_FRESH_MS`).
-- **CT-1806** The session, minor 25 (`PERSONAL_PASSKEY_MINOR`): `personalPasskey.begin`, `.register`, `.record`,
+- **CT-1807** The session, minor 25 (`PERSONAL_PASSKEY_MINOR`): `personalPasskey.begin`, `.register`, `.record`,
   `.link`; `boxPasskey.enroll.begin` names `personalRpId`. Members may use them and `passkeys.list`/`passkey.remove`
   for their own passkeys (`MEMBER_SESSION_OPS`). All four are never resent and never the assistant's.
-- **CT-1807** Device ops `passkey.record.put` (`{list, byPerson}` → `{revision}`) and `passkey.record.get`
+- **CT-1808** Device ops `passkey.record.put` (`{list, byPerson}` → `{revision}`) and `passkey.record.get`
   (`{touch}` → `{list | null}`; the touch is `{credentialId, response, items, endpoint}`, a link touch naming the
   asking box): the list and the touch as base64url JSON (`PasskeyListPayload`,
   `PasskeyTouchPayload`, at most `PASSKEY_PAYLOAD_MAX_BYTES` = 40 KiB), so the cross-language schemas stay ASCII and
   the manager forwards them unread. Refusals in control's `details.code`: `stale`, `invalid`.
-- **CT-1808** Manager paths `/v1/link/passkey-record` and `/v1/link/passkey-record/get`
+- **CT-1809** Manager paths `/v1/link/passkey-record` and `/v1/link/passkey-record/get`
   (`MANAGER_PATHS.passkeyRecordPut`, `.passkeyRecordGet`): the device ops' bodies and answers exactly. An older manager
   answers 404.
-- **CT-1809** Control: `auth.personalPasskeyOptions`, `auth.personalPasskeyVerify` (a phone's sign-in: the list and
+- **CT-1810** Control: `auth.personalPasskeyOptions`, `auth.personalPasskeyVerify` (a phone's sign-in: the list and
   its places, no account session) and `auth.personalPasskeyPut` (a newer revision, no
   session); `Passkey.rpId` and `KitEnvelope.rpId` optional (`whombat.app` on a kit your own passkey locks, so the
   touch that brings it back asks under that RP ID), and so are `PlaceKitRecord.rpId` (`@whombat/core/backup`, last in

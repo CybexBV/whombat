@@ -728,7 +728,7 @@ const TABLE = {
   'boxPasskey.register': NEVER,
   // Only a line in the box's log: one lost on the way is a line less.
   'boxPasskey.failed': NEVER,
-  // Your passkey (4.19), as the box passkeys: the begin and the list's fetch are ephemeral, registering and linking
+  // Your passkey (4.20), as the box passkeys: the begin and the list's fetch are ephemeral, registering and linking
   // consume the begin's one-time nonce.
   'personalPasskey.begin': NEVER,
   'personalPasskey.register': NEVER,

@@ -45,7 +45,7 @@
  *   POST /v1/link/mail {offline, notifications} → {ok}; POST /v1/runtime/mail LinkMail → {ok} (4.15; email through Link)
  *   POST /v1/runtime/team-reports/list|get|create|reply|act  the device ops' bodies → their answers (4.18;
  *                                                              team-reports.md; 404 without Link)
- *   POST /v1/link/passkey-record[/get] {list, byPerson} | {touch} → {revision} | {list} (4.19; one-passkey.md; 404
+ *   POST /v1/link/passkey-record[/get] {list, byPerson} | {touch} → {revision} | {list} (4.20; one-passkey.md; 404
  *                                                              without Link)
  *
  * The manager answers 503 `unavailable` while control is unreachable; the runtime keeps claims and revocations

@@ -100,6 +100,7 @@ export function mailConnector(services: Services): MailConnector {
     ...(await mailEndpoint(services, 'smtp', account.smtp)),
     user: account.user,
     pass: account.password,
+    ...(services.config.SMTP_HELO_NAME ? { helo: services.config.SMTP_HELO_NAME } : {}),
     ...extra(),
   });
   return {

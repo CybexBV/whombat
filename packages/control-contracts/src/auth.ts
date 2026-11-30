@@ -137,7 +137,7 @@ export const PasskeyAuthenticateOptions = z.object({
 export type PasskeyAuthenticateOptions = z.infer<typeof PasskeyAuthenticateOptions>;
 
 /**
- * Your passkey (4.19; Whombat one-passkey.md OPK-09): sign-in options for this device's key under `whombat.app`.
+ * Your passkey (4.20; Whombat one-passkey.md OPK-09): sign-in options for this device's key under `whombat.app`.
  * `options.challenge` = `passkeyEnrollChallengeBase64url({nonce, endpoint})`, user verification required, no
  * `allowCredentials` (a discoverable credential), so the same touch then lets this device in at every Whombat of the list.
  */
@@ -291,7 +291,7 @@ export const KitEnvelope = KitEnvelopeInput.extend({
   retired: z.boolean(),
   createdAt: z.iso.datetime({ offset: true }),
   /**
-   * The RP ID of the passkey that opens it when that is your own passkey (4.19, `whombat.app`; Whombat one-passkey.md):
+   * The RP ID of the passkey that opens it when that is your own passkey (4.20, `whombat.app`; Whombat one-passkey.md):
    * the touch asks under it. Absent for a passkey under control's RP ID or a box's own host.
    */
   rpId: z.string().min(1).max(253).optional(),
@@ -388,7 +388,7 @@ export const authApi = {
     path: '/auth/personal-passkey/options',
     auth: 'none',
     summary:
-      'Sign-in options for your passkey (4.19, RP ID `whombat.app`), bound to the new device’s key (`PersonalPasskeyOptionsBody`).',
+      'Sign-in options for your passkey (4.20, RP ID `whombat.app`), bound to the new device’s key (`PersonalPasskeyOptionsBody`).',
     body: PersonalPasskeyOptionsBody,
     response: PersonalPasskeyOptions,
   }),

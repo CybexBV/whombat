@@ -121,7 +121,7 @@ export type RuntimeMailSendRequest = z.infer<typeof RuntimeMailSendRequest>;
 export const RuntimeMailSendResponse = DEVICE_OPS['mail.send'].response;
 
 /**
- * `POST /v1/link/passkey-record` and `POST /v1/link/passkey-record/get` (4.19; Whombat one-passkey.md OPK-07): the
+ * `POST /v1/link/passkey-record` and `POST /v1/link/passkey-record/get` (4.20; Whombat one-passkey.md OPK-07): the
  * device ops `passkey.record.put` and `passkey.record.get`, bodies and answers exactly their own, forwarded while Link
  * runs.
  */

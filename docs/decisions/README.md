@@ -103,6 +103,7 @@ them. How the split was made: `docs.md`.
 - `ask-before-updating.md` — the owner's switch: every update waits for their yes, enforced by the box's manager.
 - `update-notes.md` — after an update the assistant tells the person in the Inbox what it brought and why.
 - `check-for-updates.md` — Check for updates: the box looks for a newer release now; by itself it still looks hourly.
+- `link-update-nudge.md` — a Link box sends its channel with its check-in; control nudges it to read a newer release at once.
 - `update-window.md` — When to update: the owner's hours for the box's own updates, kept and enforced by its manager.
 - `weather-news.md` — where this Whombat is, MET Norway's forecast, the news sites the person chooses, their widgets and tools.
 - `agent-efficiency.md` — checks that match the change, runs on a pull request's branch (*in part*).

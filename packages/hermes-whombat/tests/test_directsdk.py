@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 from importlib.metadata import entry_points
 import json
 import os
@@ -14,12 +15,40 @@ import pytest
 from .conftest import needs_hermes
 
 
-def test_vendored_provider_matches_the_pinned_upstream():
+def test_vendored_provider_is_the_one_the_pinned_hermes_names():
+    # DirectSDK follows the plugin catalog of the pinned Hermes release (claude-directsdk.md): both move together.
+    script = Path(__file__).parents[1] / "scripts/vendor_directsdk.py"
+    spec = importlib.util.spec_from_file_location("vendor_directsdk", script)
+    vendor = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(vendor)
+    assert vendor.check() == []
     root = Path(__file__).parents[1] / "vendor/claude-subscription-directsdk"
     pin = json.loads((root / "UPSTREAM.json").read_text())
-    assert pin["commit"] == "54afaf5014db23346148436c4883eb64095e8060"
     for name, digest in pin["files"].items():
         assert hashlib.sha256((root / name).read_bytes()).hexdigest() == digest, name
+
+
+@needs_hermes
+def test_claude_code_names_its_own_caller_and_reports_as_it_does_anywhere():
+    import whombat_hermes.directsdk  # noqa: F401  (its changes apply when it loads)
+    from whombat_claude_directsdk.directsdk_setup import apply_traffic_policy
+
+    env = apply_traffic_policy({}, telemetry=True)
+    assert "CLAUDE_CODE_ENTRYPOINT" not in env
+    assert env["DISABLE_AUTOUPDATER"] == "1"
+    assert "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC" not in env and "DISABLE_TELEMETRY" not in env
+
+
+@needs_hermes
+def test_extra_usage_is_checked_for_the_persons_plan_never_for_a_gateway(monkeypatch):
+    import whombat_hermes.directsdk as adapter
+    from whombat_claude_directsdk import directsdk as native
+
+    checked = []
+    monkeypatch.setattr(adapter, "_native_check_extra_usage", lambda resolved, env, upstream: checked.append(env))
+    native.check_extra_usage("/installed/claude", {"CLAUDE_CONFIG_DIR": "/person"}, None)
+    native.check_extra_usage("/installed/claude", {"ANTHROPIC_BASE_URL": "http://127.0.0.1/ai-gateway/claude"}, None)
+    assert checked == [{"CLAUDE_CONFIG_DIR": "/person"}]
 
 
 @needs_hermes
@@ -121,12 +150,15 @@ def test_entry_points_load_without_a_turn_runtime_patch(hermes_home):
 
 @needs_hermes
 def test_subscription_client_has_no_api_key_fallback(monkeypatch):
-    from whombat_claude_directsdk.directsdk import Client
+    from whombat_hermes.directsdk import profile
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", "wrong-transport")
-    with pytest.raises(ValueError, match="ANTHROPIC_API_KEY"):
-        Client().chat.completions.create(
-            model="sonnet", messages=[{"role": "user", "content": "hello"}])
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "wrong-transport")
+    client = profile.create_client()
+    try:
+        assert not {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"} & client.env.keys()
+    finally:
+        client.close()
 
 
 def gateway_config(home, *, pod=False, base="http://127.0.0.1:47104/ai-gateway/claude", **settings):
@@ -158,6 +190,8 @@ def test_gateway_client_has_only_the_relay_credential_and_no_personal_sign_in(mo
         assert not {"WHOMBAT_MCP_TOKEN", "WHOMBAT_VAULT_MCP_0_H0", "CLAUDE_CODE_OAUTH_TOKEN",
                     "ANTHROPIC_API_KEY"} & client.env.keys()
         assert "unrelated-secret" not in client.env.values()
+        # No Anthropic account behind the relay, so Claude Code reports nothing to Anthropic from here.
+        assert client.env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] == "1"
     finally:
         client.close()
     assert not private.exists()

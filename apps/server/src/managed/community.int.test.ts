@@ -335,6 +335,9 @@ describe('a community box from its first start', () => {
     const tested = await d.request('host.mail.test', {});
     expect(tested).toMatchObject({ t: 'result', output: { test: { state: 'sent', to: 'mara@home.test' } } });
     expect(smtp.messages.map((m) => m.to)).toEqual([['mara@home.test']]);
+    // It greets the server by the sender's domain, not as a loopback address.
+    expect(smtp.messages.at(-1)?.greeting).toBe('home.test');
+    expect(smtp.messages.at(-1)?.raw).toMatch(/^X-Mailgun-Track: no\r?$/m);
     expect(smtp.logins.at(-1)).toEqual({ user: MAIL.username, ok: true });
     expect(await d.request('host.mail', {})).toMatchObject({
       output: { mail: { lastTest: { state: 'sent' } } },

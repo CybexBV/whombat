@@ -2,9 +2,10 @@
  * Every schema conformance case: the hand-written ones of `schema-cases.ts` and those added since it reached its size
  * limit, kept here so that file only shrinks.
  */
-import { BASE_SCHEMA_CASES, type Case, cases } from './schema-cases.ts';
+import { type Case, cases } from './cases.ts';
+import { BASE_SCHEMA_CASES } from './schema-cases.ts';
 
-/** Your passkey's list through the box (4.19; Whombat one-passkey.md): the manager paths' bodies and answers. */
+/** Your passkey's list through the box (4.20; Whombat one-passkey.md): the manager paths' bodies and answers. */
 const PERSONAL_PASSKEY_CASES: Case[] = [
   ...cases('RuntimePasskeyRecordPutRequest', { list: 'eyJyZWNvcmQiOnt9fQ', byPerson: true }, [
     ['a list not in base64url', { list: 'not base64url!', byPerson: true }, false],

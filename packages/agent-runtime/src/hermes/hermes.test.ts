@@ -200,7 +200,7 @@ describe('Hermes profile config (HE-04, HE-10; the plugin’s config/*.yaml)', (
       model: { provider, default: 'opus' },
       plugins: {
         enabled: ['whombat', provider],
-        entries: { [provider]: { settings: { claude_code_telemetry: false } } },
+        entries: { [provider]: { settings: { claude_code_telemetry: true, extra_usage: 'stop' } } },
       },
       terminal: { backend: 'whombat_commands' },
       compression: { enabled: true },
@@ -208,6 +208,16 @@ describe('Hermes profile config (HE-04, HE-10; the plugin’s config/*.yaml)', (
     });
     expect(c.agent).toEqual({ disabled_toolsets: ['browser-use', 'browser'] });
     expect(JSON.stringify(c)).not.toMatch(/claude_bin|claude-cli|turn_timeout/);
+  });
+
+  it('in a pod the person’s Claude settings stay beside the gateway’s relay', () => {
+    const provider = 'claude-subscription-directsdk-experimental';
+    const c = hermesConfig({ runtime: 'openai_codex', model: 'gpt-5.5', effort: null, pod: true });
+    const settings = (
+      (c.plugins as Record<string, unknown>).entries as Record<string, { settings: unknown }>
+    )[provider]?.settings;
+    expect(settings).toMatchObject({ claude_code_telemetry: true, extra_usage: 'stop' });
+    expect(settings).toHaveProperty('whombat_gateway.pod', true);
   });
 
   it('every profile lets Whombat’s plugin wrap browser_vault, in both of Hermes’s grant keys', () => {
