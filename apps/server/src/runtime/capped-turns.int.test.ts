@@ -219,6 +219,8 @@ describe('what a member’s turn leads to, asked again', () => {
         finishedAt: t.services.clock(),
         providerSessionId: 'hermes:wes-work',
         servedTools: served,
+        // As its claim would have recorded: Wes sees every channel.
+        hiddenChannels: [],
       })
       .where(eq(dispatches.id, first.id));
     // While Wes may work, the next turn in the thread resumes the session.

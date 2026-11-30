@@ -29,7 +29,7 @@ import { issueDispatchToken } from '../auth/agent-tokens';
 import { approvedPushFor, dispatchInstructions, dispatchWorkspace } from '../automations/workspace';
 import { browserContextFor, turnLoginsFor } from '../browser/context';
 import { changeWindowOf } from '../care/window';
-import { channelsHiddenFromTurn } from '../channels/access';
+import { channelsHiddenInTurn } from '../channels/access';
 import { turnTopic } from '../chats/read';
 import { readsRoom, threadedRoom } from '../chats/rooms';
 import { turnRuntimeOf } from '../chats/runtime-rules';
@@ -63,7 +63,7 @@ import { localModelDispatch } from '../local-model/check';
 import { localModelKeyOf } from '../local-model/store';
 import { lookContextOf } from '../looks/research';
 import { aheadContextOf } from '../looks-ahead/turn';
-import { messageForMember, turnReadsAsMember } from '../members/approval-view';
+import { approvalForMember, messageForMember, turnReadsAsMember } from '../members/approval-view';
 import { agentNotesText } from '../memory/notes';
 import { loadConversationRow } from '../read/conversations';
 import { hydrateMessageCandidates, loadMessage, type MessageCandidate } from '../read/messages';
@@ -317,15 +317,17 @@ export async function buildDispatchContext(
     ...window,
     ...(thread ? [thread.root, ...thread.replies] : []),
   ];
-  const forTurn = outside
+  // A member's turn reads approval cards as the member's card, so its answer can't repeat what they would run: before
+  // anything else, since quoting an outsiders' automation's message as a line drops its card and keeps its words.
+  const projected = outside
     ? await forOutsiders(db, shown, {
         files: await outsidersFileIds(db, row),
         reportRootId: assessing ? row.threadRootId : null,
       })
-    : await forPersonTurn(db, shown);
-  // A member's turn reads approval cards as the member's card, so its answer can't repeat what they would run.
-  const projected =
-    !outside && (await turnReadsAsMember(db, row)) ? forTurn.map((m) => messageForMember(m)) : forTurn;
+    : await forPersonTurn(
+        db,
+        (await turnReadsAsMember(db, row)) ? shown.map((m) => messageForMember(m)) : shown,
+      );
   let at = 0;
   if (trigger) trigger = projected[at++] as Message;
   window = projected.slice(at, at + window.length);
@@ -364,7 +366,13 @@ export async function buildDispatchContext(
     // What the approved call returned, for the agent to tell in its own words.
     const grantedResult =
       grantedApproval && row.approvalId ? await grantedResultOf(db, services.custody, row.approvalId) : null;
-    return { grantedApproval, grantedResult };
+    // A member who asked reads the approval as their card, so the agent can't quote what it ran (a Servers call's
+    // command) in the shared thread. The checkout a push needs comes from it in full (`turnWorkspace`).
+    const grantedShown =
+      grantedApproval && (await turnReadsAsMember(db, row))
+        ? approvalForMember(grantedApproval)
+        : grantedApproval;
+    return { grantedApproval, grantedShown, grantedResult };
   });
   // Coding work: an assessment's read-only checkout (or none), else `turnWorkspace`; the agent's gh goes through
   // Whombat: its repositories and the one a command names by default.
@@ -411,7 +419,7 @@ export async function buildDispatchContext(
 
   const [
     { run, stalledRun },
-    { grantedApproval, grantedResult },
+    { grantedShown, grantedResult },
     { workspace, gh },
     { browser, logins },
     feedbackHandoff,
@@ -620,7 +628,7 @@ export async function buildDispatchContext(
     ...(feedbackHandoff ? { feedbackHandoff } : {}),
     ...tracker,
     ...(unlandedFix ? { unlandedFix } : {}),
-    ...(grantedApproval ? { grantedApproval } : {}),
+    ...(grantedShown ? { grantedApproval: grantedShown } : {}),
     ...(grantedResult ? { grantedResult } : {}),
     ...(retry ? { retry } : {}),
     ...(notify ? { notify } : {}),
@@ -957,7 +965,7 @@ async function askedByContext(
   principalRows: readonly PrincipalRow[],
   person: PrincipalRow | null,
 ): Promise<DispatchContextType['askedBy']> {
-  const channelsHidden = async () => (await channelsHiddenFromTurn(db, row)).length > 0;
+  const channelsHidden = async () => (await channelsHiddenInTurn(db, row)).length > 0;
   // A capped turn stays capped on the runner even when who asked can't be read: the cap never depends on the asker.
   const cappedFallback = async () =>
     row.capped
@@ -1018,7 +1026,7 @@ async function askerChannelsFact(
   row: DispatchRow,
   principals: readonly PrincipalRow[],
 ): Promise<string[]> {
-  if (!(await channelsHiddenFromTurn(db, row)).length) return [];
+  if (!(await channelsHiddenInTurn(db, row)).length) return [];
   const asker = row.askedById
     ? (principals.find((p) => p.id === row.askedById) ?? (await loadPrincipalRow(db, row.askedById)))
     : null;

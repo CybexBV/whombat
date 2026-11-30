@@ -235,6 +235,24 @@ describe('what a member’s devices are sent of an approval card', () => {
     expect(messageForMember(plain)).toBe(plain);
   });
 
+  it('sends the assistant’s activity without the command it ran or what came back', () => {
+    const activity = {
+      id: 'act_1',
+      kind: 'command',
+      tool: 'Bash',
+      status: 'waiting',
+      title: 'Waiting for approval',
+      object: 'ssh web-1 rm -rf /srv/payroll',
+      detail: null,
+      evidence: { input: 'ssh web-1 rm -rf /srv/payroll', output: 'payroll.csv', truncated: false },
+    };
+    const sent = JSON.stringify(
+      eventForMember({ type: 'activity.updated', activity } as unknown as RealtimeEvent),
+    );
+    expect(sent).not.toContain('payroll');
+    expect(sent).toContain('Waiting for approval');
+  });
+
   it('leaves every other frame as it is', () => {
     const typing = { type: 'typing', conversationId: 'cnv_1' } as unknown as RealtimeEvent;
     expect(eventForMember(typing)).toBe(typing);
