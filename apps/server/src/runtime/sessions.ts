@@ -16,14 +16,17 @@
 import { createHash } from 'node:crypto';
 import { promptCacheTtlMs } from '@whombat/agent-runtime/cache';
 import {
+  type AgentEngine,
   conversationKeyFor,
+  DIGGER_SESSION_PREFIX,
   type DispatchSession,
   type DispatchTrigger,
   type HermesHome,
+  isDiggerSessionId,
   quietTurn,
   type SpendUsage,
 } from '@whombat/core';
-import { and, desc, eq, gte, inArray, isNotNull, isNull, like, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, isNull, like, ne, or, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../commit/types';
 import type { Db, Tx } from '../db/client';
 import { dispatches, principals } from '../db/schema/index';
@@ -39,6 +42,37 @@ import { turnProviderSql } from './turn-runtime';
 
 /** How Whombat stores a Hermes session id (the runner's `HERMES_SESSION_PREFIX`). */
 export const HERMES_SESSION = 'hermes:';
+
+/** Whether a provider session id names a Hermes session. */
+export function isHermesSessionId(id: string | null | undefined): boolean {
+  return typeof id === 'string' && id.startsWith(HERMES_SESSION) && id.length > HERMES_SESSION.length;
+}
+
+/** Whether a provider session id carries an engine prefix (`hermes:` or `digger:`). */
+export function isEngineSessionId(id: string | null | undefined): boolean {
+  return isHermesSessionId(id) || isDiggerSessionId(id);
+}
+
+/** Whether a stored provider session id belongs to `engine` (engines never resume each other's sessions). */
+export function sessionMatchesEngine(id: string | null | undefined, engine: AgentEngine): boolean {
+  return engine === 'digger' ? isDiggerSessionId(id) : isHermesSessionId(id);
+}
+
+/**
+ * Storage key for `hermes_session_drops.session_id` and `sessions.delete`:
+ * Hermes sessions store bare `<id>` (matching `sessions.list`), while Digger sessions keep `digger:<id>` so they
+ * never collide and the runner deletes Digger's files and drops any warm copy.
+ */
+export function sessionDropKey(providerSessionId: string): string | null {
+  if (isHermesSessionId(providerSessionId)) return providerSessionId.slice(HERMES_SESSION.length);
+  if (isDiggerSessionId(providerSessionId)) return providerSessionId;
+  return null;
+}
+
+/** Converts a `hermes_session_drops.session_id` key back to the `dispatches.provider_session_id` value. */
+export function providerSessionIdOfDropKey(dropKey: string): string {
+  return isDiggerSessionId(dropKey) ? dropKey : `${HERMES_SESSION}${dropKey}`;
+}
 
 type Queryable = Db | Tx;
 
@@ -78,21 +112,24 @@ function sameScope(
   );
 }
 
-/** Turns whose session counts: chat replies that ended with a Hermes session. */
+/** Turns whose session counts: chat replies that ended with an engine session (`hermes:` or `digger:`). */
 const sessionTurn = and(
   eq(dispatches.mode, 'reply'),
   isNull(dispatches.runId),
   isNull(dispatches.search),
   sql`${dispatches.trigger} not in ('feedback', 'automation', 'ahead', 'update_note')`,
-  like(dispatches.providerSessionId, `${HERMES_SESSION}%`),
+  or(
+    like(dispatches.providerSessionId, `${HERMES_SESSION}%`),
+    like(dispatches.providerSessionId, `${DIGGER_SESSION_PREFIX}%`),
+  ),
 );
 
 /**
  * The session a chat turn resumes (null: a fresh one): the latest session of an earlier turn here, for the same person,
- * that ended done or stopped. A failed turn's session isn't picked up again (it may be what failed). Nor is one whose
- * last turn wasn't served every tool this turn is (`served`, the names; null when unknown): Hermes freezes a session's tools when it begins
- * and drops those no longer served, but never adds one, so the model wouldn't see it. The fresh session gets the
- * conversation's window. A turn from before Whombat recorded its tools counts as one that lacked them.
+ * that ended done or stopped, provided it belongs to the same engine. A failed turn's session isn't picked up again
+ * (it may be what failed). For Hermes, a session whose last turn wasn't served every tool this turn is (`served`) is
+ * not resumed because Hermes freezes tools at session start; Digger sends the current tool list on every request, so
+ * a changed tool list does not force a fresh Digger session.
  */
 export async function chooseSession(
   tx: Queryable,
@@ -115,6 +152,8 @@ export async function chooseSession(
     .orderBy(desc(dispatches.finishedAt))
     .limit(1);
   if (!last?.session) return null;
+  if (!sessionMatchesEngine(last.session, d.engine)) return null;
+  if (d.engine === 'digger') return last.session;
   return !served || servesNoMore(last.servedTools, served) ? last.session : null;
 }
 
@@ -162,7 +201,7 @@ export async function sessionSince(
   row: DispatchRow,
   triggerAt: Date | null,
 ): Promise<{ before: Date; ownUntil: Date | null } | null> {
-  if (!row.providerSessionId?.startsWith(HERMES_SESSION)) return null;
+  if (!sessionMatchesEngine(row.providerSessionId, row.engine)) return null;
   const last = await lastTurnOf(db, row);
   if (last?.claimedAt) return { before: last.claimedAt, ownUntil: last.finishedAt };
   return { before: triggerAt ?? row.createdAt, ownUntil: null };
@@ -222,21 +261,32 @@ export async function resumedCacheResult(
   });
 }
 
-/** A Hermes session and the home it lives in (the person's, or the outsiders' for a turn queued for nobody). */
+/** An engine session and the home it lives in (the person's, or the outsiders' for a turn queued for nobody). */
 export interface HermesSession {
   home: HermesHome;
-  /** Hermes's id, without `hermes:`. */
+  /** Bare id for Hermes sessions; `digger:<id>` for Digger sessions. */
   session: string;
+  /** Dispatch ids that used this session (collected for Digger sessions so their write records are removed too). */
+  dispatchIds?: readonly string[];
 }
 
 async function sessionsWhere(db: Queryable, where: ReturnType<typeof and>): Promise<HermesSession[]> {
   const rows = await db
     .selectDistinct({ account: dispatches.onBehalfOfAccountId, session: dispatches.providerSessionId })
     .from(dispatches)
-    .where(and(where, like(dispatches.providerSessionId, `${HERMES_SESSION}%`)));
-  return rows.flatMap((r) =>
-    r.session ? [{ home: homeOf(r.account), session: r.session.slice(HERMES_SESSION.length) }] : [],
-  );
+    .where(
+      and(
+        where,
+        or(
+          like(dispatches.providerSessionId, `${HERMES_SESSION}%`),
+          like(dispatches.providerSessionId, `${DIGGER_SESSION_PREFIX}%`),
+        ),
+      ),
+    );
+  return rows.flatMap((r) => {
+    const key = r.session ? sessionDropKey(r.session) : null;
+    return key ? [{ home: homeOf(r.account), session: key }] : [];
+  });
 }
 
 /**
@@ -251,7 +301,7 @@ export function sessionsSince(db: Queryable, conversationId: string, since: Date
 }
 
 /**
- * A Looks ahead check's Hermes session, once its turn ended for good (looks-ahead.md): forgotten and deleted from the
+ * A Looks ahead check's session, once its turn ended for good (looks-ahead.md): forgotten and deleted from the
  * person's home at once, so no later turn of theirs finds what it read in its past sessions; an attempt queued again
  * loses it too (the next starts fresh). The watcher's pass forgets any this missed (`endedAheadSessions`).
  */
@@ -264,12 +314,12 @@ export async function forgetAheadSession(
   // Ended, or queued again after a failed attempt: that attempt's session (it read mail and pages) goes too, and the
   // next attempt starts a fresh one.
   if (turn?.trigger !== 'ahead' || !['done', 'failed', 'cancelled', 'queued'].includes(turn.state)) return;
-  const ids = [...new Set([turn.providerSessionId, providerSessionId])].filter(
-    (s): s is string => !!s?.startsWith(HERMES_SESSION),
-  );
+  const keys = [...new Set([turn.providerSessionId, providerSessionId])]
+    .map((s) => (s ? sessionDropKey(s) : null))
+    .filter((k): k is string => k !== null);
   await dropSessions(
     ctx,
-    ids.map((s) => ({ home: homeOf(turn.onBehalfOfAccountId), session: s.slice(HERMES_SESSION.length) })),
+    keys.map((session) => ({ home: homeOf(turn.onBehalfOfAccountId), session })),
   );
 }
 
@@ -313,39 +363,55 @@ export function topLevelSessions(db: Queryable, conversationId: string) {
 }
 
 /**
- * Forgets Hermes sessions (HE-40): no turn resumes them again — the turns that ran in them no longer name them — and,
- * after the commit, the runner deletes them from their Hermes home (`sessions.delete`, HE-S113). The commit
- * records them (`hermes_session_drops`), so a runner that isn't there, or a call that fails, only delays the delete
- * (hermes-native.md HN-K02, `hermes-home/housekeeping.ts`).
+ * Forgets engine sessions (Hermes and Digger): no turn resumes them again — the turns that ran in them no longer name
+ * them — and, after the commit, the runner deletes them from their profile home (`sessions.delete`). The commit
+ * records them (`hermes_session_drops`), so a runner that isn't there, or a call that fails, only delays the delete.
  */
 export async function dropSessions(
   ctx: Pick<ApplyContext, 'tx' | 'services' | 'background' | 'now'>,
   sessions: readonly HermesSession[],
 ): Promise<void> {
   if (sessions.length === 0) return;
+  const providerIds = sessions.map((s) => providerSessionIdOfDropKey(s.session));
+  const diggerProviderIds = providerIds.filter(isDiggerSessionId);
+  const dispatchesByKey = new Map<string, string[]>();
+  if (diggerProviderIds.length > 0) {
+    const linked = await ctx.tx
+      .select({ id: dispatches.id, session: dispatches.providerSessionId })
+      .from(dispatches)
+      .where(inArray(dispatches.providerSessionId, diggerProviderIds));
+    for (const r of linked) {
+      if (!r.session) continue;
+      const list = dispatchesByKey.get(r.session) ?? [];
+      list.push(r.id);
+      dispatchesByKey.set(r.session, list);
+    }
+  }
   await ctx.tx
     .update(dispatches)
     .set({ providerSessionId: null })
-    .where(
-      inArray(
-        dispatches.providerSessionId,
-        sessions.map((s) => `${HERMES_SESSION}${s.session}`),
-      ),
-    );
-  await recordForgottenSessions(ctx.tx, sessions, ctx.now);
+    .where(inArray(dispatches.providerSessionId, providerIds));
+  const enriched: HermesSession[] = sessions.map((s) => {
+    const extra = dispatchesByKey.get(s.session);
+    if (!extra?.length && !s.dispatchIds?.length) return s;
+    return { ...s, dispatchIds: [...new Set([...(s.dispatchIds ?? []), ...(extra ?? [])])] };
+  });
+  await recordForgottenSessions(ctx.tx, enriched, ctx.now);
   kickHermesHousekeeping(ctx);
 }
 
 /**
- * What a beat or the completion says about the turn's session (HE-18). A session the server forgot meanwhile (an edited
- * message, a deleted thread) isn't named again: no later turn resumes it (hermes-native.md HN-K02).
+ * What a beat or the completion says about the turn's session. Rejects a prefixed id belonging to the other engine,
+ * and ignores any session the server forgot meanwhile (an edited message, a deleted thread, or Clear chats).
  */
 export async function sessionReport(
   tx: Tx,
-  row: Pick<DispatchRow, 'onBehalfOfAccountId'>,
+  row: Pick<DispatchRow, 'onBehalfOfAccountId' | 'engine'>,
   body: { providerSessionId?: string | undefined },
 ) {
   if (!body.providerSessionId) return {};
+  if (isEngineSessionId(body.providerSessionId) && !sessionMatchesEngine(body.providerSessionId, row.engine))
+    return {};
   if (await sessionForgotten(tx, homeOf(row.onBehalfOfAccountId), body.providerSessionId)) return {};
   return { providerSessionId: body.providerSessionId };
 }

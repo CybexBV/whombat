@@ -54,6 +54,11 @@ export interface HermesHomeOptions {
    * stops and lets go of the profile's lock — and a `polite` one is refused while a turn runs there.
    */
   pods?: ProfilePods;
+  /**
+   * Optional hook wired to the Digger engine so forgetting a `digger:` session also drops any warm in-memory copy
+   * (`id` is the bare session id without the `digger:` prefix).
+   */
+  digger?: DiggerSessionForgetter;
   log?: (level: 'info' | 'warn', msg: string) => void;
 }
 
@@ -61,6 +66,11 @@ export interface HermesHomeOptions {
 export interface ProfilePods {
   quiesce(signal?: AbortSignal): Promise<() => void>;
   busy(): boolean;
+}
+
+/** Hook for the Digger engine to drop any warm in-memory copy of a forgotten session. */
+export interface DiggerSessionForgetter {
+  forgetSession(id: string): Promise<void> | void;
 }
 
 export class HermesHomeContext {
@@ -75,6 +85,7 @@ export class HermesHomeContext {
   readonly python: string | null;
   readonly skillsSteps: HermesSkillsSteps | null;
   readonly pods: ProfilePods | null;
+  readonly digger: DiggerSessionForgetter | null;
   readonly log: (level: 'info' | 'warn', msg: string) => void;
 
   constructor(options: HermesHomeOptions) {
@@ -88,6 +99,7 @@ export class HermesHomeContext {
     this.python = options.python !== undefined ? options.python : hermesPythonBeside(options.bin, this.env);
     this.skillsSteps = options.skillsSteps ?? null;
     this.pods = options.pods ?? null;
+    this.digger = options.digger ?? null;
     this.log = options.log ?? (() => {});
   }
 
