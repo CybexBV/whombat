@@ -760,7 +760,7 @@ function ManagedBurrow({
     );
   // Who the viewer is there (members-channels.md): a member's app is Chat with the channels and their Settings.
   const role = roleOfMe(me.data, membership?.burrowSlug);
-  gate.set(role.role);
+  gate.set(role.role, role.admin);
   if (!membership) return <FirstBurrow suggestedName={orgName} onCreated={() => void me.refetch()} />;
   const renderState = ({ error, retry }: { error: Error | null; retry: () => void }) => (
     <Screen>
@@ -775,7 +775,7 @@ function ManagedBurrow({
   );
   return (
     <BurrowSwitchContext.Provider value={switchTo}>
-      <RoleProvider role={role.role} access={role.access}>
+      <RoleProvider role={role.role} access={role.access} admin={role.admin}>
         {role.role === 'member' ? (
           <MemberBurrow
             key={membership.burrowSlug}
@@ -805,8 +805,8 @@ function ManagedBurrow({
 }
 
 /** The viewer's role for the screens, the same object while it stays. */
-function RoleProvider({ role, access, children }: RoleView & { children: ReactNode }) {
-  const value = useMemo<RoleView>(() => ({ role, access }), [role, access]);
+function RoleProvider({ role, access, admin, children }: RoleView & { children: ReactNode }) {
+  const value = useMemo<RoleView>(() => ({ role, access, admin }), [role, access, admin]);
   return <RoleContext.Provider value={value}>{children}</RoleContext.Provider>;
 }
 

@@ -1,25 +1,39 @@
 /**
- * Settings → People on the phone, the owner's (Whombat members-channels.md; app members-channels.md): who
- * is on this Whombat and who is invited. Invite someone asks their name and what they may do with the assistant (Ask
- * first), then shows the link once — its QR code to scan, Share and Copy. An open invitation can be withdrawn; a member
- * opens a sheet with what they may do, their devices and when they were last seen, and Remove with a confirmation.
+ * Settings → People on the phone, the owner's and admins' (Whombat members-channels.md; app members-channels.md): who
+ * is on this Whombat and who is invited. Invite someone asks their name, their role (Member or Admin, the owner only),
+ * what they may do with the assistant (Ask first; an admin offers Talk only and Ask) and the channels they will see,
+ * then shows the link once — its QR code to scan, Share and Copy. An open invitation can be withdrawn; a member opens a
+ * sheet with their devices and when they were last seen, and for the owner their role, channels, what they may do and
+ * Remove with a confirmation; for an admin only their channels. Role and channels show only for a box that knows them.
  */
-import { accessChoices, membersErrorText, membersWords } from '@whombat/client';
+import { accessChoices, channelLabel, membersErrorText, membersWords } from '@whombat/client';
 import {
+  useChannels,
   useInviteMember,
   useMembers,
   useRemoveMember,
   useSetMemberAccess,
+  useSetMemberChannels,
+  useSetMemberRole,
   useWithdrawInvite,
 } from '@whombat/client/react';
-import { DEFAULT_MEMBER_ACCESS, type Member, type MemberAccess, type MemberInvite } from '@whombat/core';
+import {
+  type Channel,
+  DEFAULT_MEMBER_ACCESS,
+  type Member,
+  type MemberAccess,
+  type MemberInvite,
+  type MemberRole,
+} from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
 import { formatAgo, formatDate } from '@whombat/core/text';
 import { useEffect, useState } from 'react';
 import { Alert, Share, View } from 'react-native';
 import { PersonAvatar } from '../avatars/Avatars';
 import { useBurrowBase } from '../data/BurrowProvider';
+import { channelCheckRows, inviteAccessOptions, inviteInput, withMemberPicked } from '../data/channelAccess';
 import { joinName } from '../data/invite';
+import { useChannelAccess, useRole } from '../data/role';
 import { showToast } from '../data/toast';
 import { useTheAgentHere } from '../data/useAgent';
 import { useI18n, useMobileT } from '../i18n';
@@ -27,9 +41,10 @@ import { LinkPanel } from '../managed/CommunityLinks';
 import { ErrorLine, Field, Note } from '../managed/ui';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
+import { AccessGroup, AccessRow, HashMark } from '../ui/accessRows';
 import { copyToClipboard } from '../ui/clipboard';
 import { PlaceCard, PlaceRow, PlaceSection } from '../ui/place';
-import { Button, ErrorState, Loading } from '../ui/primitives';
+import { Button, ErrorState, Loading, SectionLabel } from '../ui/primitives';
 import { RadioCards } from '../ui/radioCards';
 import { Sheet } from '../ui/sheet';
 import { SettingsPage } from './SettingsPages';
@@ -37,10 +52,15 @@ import { SettingsPage } from './SettingsPages';
 export function PeopleScreen() {
   const { t } = useMobileT();
   const { rawLocale } = useI18n();
-  const { timeZone } = useBurrowBase();
+  const { timeZone, slug } = useBurrowBase();
   const words = membersWords(rawLocale);
   const assistant = useTheAgentHere()?.name ?? '';
   const choices = accessChoices(assistant, rawLocale);
+  const role = useRole();
+  // An admin manages members' channels and invites; the owner everything.
+  const viewerAdmin = role.role === 'member' && role.admin;
+  const channelAccess = useChannelAccess();
+  const channels = useChannels(channelAccess ? slug : null).data?.channels ?? [];
   const list = useMembers();
   const withdraw = useWithdrawInvite();
   const [inviting, setInviting] = useState(false);
@@ -62,8 +82,10 @@ export function PeopleScreen() {
   const { members, invites, max } = list.data;
   const full = members.length + invites.length >= max;
   const now = new Date();
+  // An admin says so first: they see every channel.
+  const roleWord = (r: MemberRole) => (r === 'admin' ? `${words.roles.admin.label} · ` : '');
   const inviteLine = (i: MemberInvite) =>
-    `${accessLabel(i.access)} · ${interpolate(words.invited, { date: formatDate(i.expiresAt, timeZone, { now }, rawLocale) })}`;
+    `${roleWord(i.role)}${accessLabel(i.access)} · ${interpolate(words.invited, { date: formatDate(i.expiresAt, timeZone, { now }, rawLocale) })}`;
   const askWithdraw = (i: MemberInvite) =>
     Alert.alert(t('people.withdrawAsk', { name: i.name }), t('people.withdrawBody'), [
       { text: t('screens2.common.cancel'), style: 'cancel' },
@@ -75,7 +97,7 @@ export function PeopleScreen() {
     ]);
   return (
     <SettingsPage title={title} refreshing={list.isRefetching} onRefresh={() => void list.refetch()}>
-      <Note text={t('people.note')} />
+      <Note text={viewerAdmin ? t('people.noteAdmin') : t('people.note')} />
       <Button label={t('people.invite')} size="lg" disabled={full} onPress={() => setInviting(true)} />
       {full ? <Note text={interpolate(words.full, { max })} /> : null}
       {invites.length ? (
@@ -103,7 +125,7 @@ export function PeopleScreen() {
                 first={n === 0}
                 mark={<PersonAvatar person={m} size={28} />}
                 title={m.name}
-                line={`${accessLabel(m.access)} · ${seenLine(m, now, timeZone, rawLocale, t)}`}
+                line={`${roleWord(m.role)}${accessLabel(m.access)} · ${seenLine(m, now, timeZone, rawLocale, t)}`}
                 label={t('people.manageFor', { name: m.name })}
                 onPress={() => setManaging(m)}
               />
@@ -113,10 +135,19 @@ export function PeopleScreen() {
           <Note text={t('people.none')} />
         )}
       </PlaceSection>
-      <InviteSheet visible={inviting} onClose={() => setInviting(false)} />
+      <InviteSheet
+        visible={inviting}
+        onClose={() => setInviting(false)}
+        viewerAdmin={viewerAdmin}
+        channelAccess={channelAccess}
+        channels={channels}
+      />
       <MemberSheet
         member={managing ? (members.find((m) => m.principalId === managing.principalId) ?? managing) : null}
         onClose={() => setManaging(null)}
+        viewerAdmin={viewerAdmin}
+        channelAccess={channelAccess}
+        channels={channels}
       />
     </SettingsPage>
   );
@@ -131,20 +162,40 @@ function seenLine(m: Member, now: Date, timeZone: string, locale: string | null 
     : t('people.notSeen');
 }
 
-/** Invite someone: their name and what they may do; then the link, once. */
-function InviteSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+/** What the viewer may do in People, and the channels to pick from. */
+interface Managing {
+  /** The viewer is an admin: invites members at Talk only or Ask, and sets members' channels; nothing else. */
+  viewerAdmin: boolean;
+  /** The box knows roles and picked channels. */
+  channelAccess: boolean;
+  channels: readonly Channel[];
+}
+
+/** Invite someone: their name, role, what they may do and their channels; then the link, once. */
+function InviteSheet({
+  visible,
+  onClose,
+  viewerAdmin,
+  channelAccess,
+  channels,
+}: { visible: boolean; onClose: () => void } & Managing) {
   const { t } = useMobileT();
   const { rawLocale } = useI18n();
+  const words = membersWords(rawLocale);
   const assistant = useTheAgentHere()?.name ?? '';
   const invite = useInviteMember();
   const [name, setName] = useState('');
   const [access, setAccess] = useState<MemberAccess>(DEFAULT_MEMBER_ACCESS);
+  const [role, setRole] = useState<MemberRole>('member');
+  const [picked, setPicked] = useState<string[]>([]);
   const [made, setMade] = useState<{ name: string; link: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     if (!visible) return;
     setName('');
     setAccess(DEFAULT_MEMBER_ACCESS);
+    setRole('member');
+    setPicked([]);
     setMade(null);
     setError(null);
   }, [visible]);
@@ -152,13 +203,10 @@ function InviteSheet({ visible, onClose }: { visible: boolean; onClose: () => vo
   const make = () => {
     if (!valid || invite.isPending) return;
     setError(null);
-    invite.mutate(
-      { name: valid, access },
-      {
-        onSuccess: (out) => setMade({ name: out.invite.name, link: out.link }),
-        onError: (e) => setError(membersErrorText(e, rawLocale)),
-      },
-    );
+    invite.mutate(inviteInput({ name: valid, access, role, channelIds: picked, channelAccess }), {
+      onSuccess: (out) => setMade({ name: out.invite.name, link: out.link }),
+      onError: (e) => setError(membersErrorText(e, rawLocale)),
+    });
   };
   const title = made ? t('people.linkTitle', { name: made.name }) : t('people.invite');
   return (
@@ -195,9 +243,12 @@ function InviteSheet({ visible, onClose }: { visible: boolean; onClose: () => vo
             autoCapitalize="words"
             returnKeyType="done"
           />
+          {channelAccess && !viewerAdmin ? (
+            <RoleChoice label={t('people.role')} value={role} onChange={setRole} />
+          ) : null}
           <RadioCards
             label={t('people.access', { assistant })}
-            options={accessChoices(assistant, rawLocale).map((c) => ({
+            options={inviteAccessOptions(accessChoices(assistant, rawLocale), viewerAdmin).map((c) => ({
               value: c.access,
               title: c.label,
               line: c.hint,
@@ -205,6 +256,17 @@ function InviteSheet({ visible, onClose }: { visible: boolean; onClose: () => vo
             value={access}
             onChange={setAccess}
           />
+          {channelAccess && channels.length ? (
+            <ChannelChecklist
+              label={words.channels}
+              note={role === 'admin' ? t('people.channelsAdminNote') : t('people.channelsNote')}
+              channels={channels}
+              role={role}
+              picked={picked}
+              onPick={(id, on) => setPicked((ids) => withMemberPicked(ids, id, on))}
+              switchLabel={(channel) => channelLabel(channel, rawLocale)}
+            />
+          ) : null}
           <ErrorLine text={error} />
           <Button
             label={invite.isPending ? t('people.making') : t('people.makeLink')}
@@ -219,18 +281,31 @@ function InviteSheet({ visible, onClose }: { visible: boolean; onClose: () => vo
   );
 }
 
-/** A member: what they may do, their devices and when last seen, and Remove with a confirmation. */
-function MemberSheet({ member, onClose }: { member: Member | null; onClose: () => void }) {
+/**
+ * A member: their devices and when last seen; for the owner their role, channels, what they may do and Remove with a
+ * confirmation; for an admin only a member's channels.
+ */
+function MemberSheet({
+  member,
+  onClose,
+  ...managing
+}: { member: Member | null; onClose: () => void } & Managing) {
   const { t } = useMobileT();
   const title = member ? t('people.manageFor', { name: member.name }) : t('people.manage');
   return (
     <Sheet visible={member !== null} onClose={onClose} label={title} title={member?.name ?? title}>
-      {member ? <MemberForm member={member} onClose={onClose} /> : null}
+      {member ? <MemberForm member={member} onClose={onClose} {...managing} /> : null}
     </Sheet>
   );
 }
 
-function MemberForm({ member, onClose }: { member: Member; onClose: () => void }) {
+function MemberForm({
+  member,
+  onClose,
+  viewerAdmin,
+  channelAccess,
+  channels,
+}: { member: Member; onClose: () => void } & Managing) {
   const { t } = useMobileT();
   const { rawLocale } = useI18n();
   const theme = useTheme();
@@ -238,15 +313,30 @@ function MemberForm({ member, onClose }: { member: Member; onClose: () => void }
   const words = membersWords(rawLocale);
   const assistant = useTheAgentHere()?.name ?? '';
   const setAccess = useSetMemberAccess();
+  const setRole = useSetMemberRole();
+  const setChannels = useSetMemberChannels();
   const remove = useRemoveMember();
   const [error, setError] = useState<string | null>(null);
   const devices = words.devices(member.devices);
+  const failed = (e: unknown) => setError(membersErrorText(e, rawLocale));
   const change = (access: MemberAccess) => {
     if (access === member.access) return;
     setError(null);
-    setAccess.mutate(
-      { principalId: member.principalId, access },
-      { onError: (e) => setError(membersErrorText(e, rawLocale)) },
+    setAccess.mutate({ principalId: member.principalId, access }, { onError: failed });
+  };
+  const changeRole = (role: MemberRole) => {
+    if (role === member.role) return;
+    setError(null);
+    setRole.mutate({ principalId: member.principalId, role }, { onError: failed });
+  };
+  const shownRole = setRole.isPending && setRole.variables ? setRole.variables.role : member.role;
+  const shownChannels =
+    setChannels.isPending && setChannels.variables ? setChannels.variables.channelIds : member.channelIds;
+  const pick = (id: string, on: boolean) => {
+    setError(null);
+    setChannels.mutate(
+      { principalId: member.principalId, channelIds: withMemberPicked(shownChannels, id, on) },
+      { onError: failed },
     );
   };
   const askRemove = () =>
@@ -261,35 +351,139 @@ function MemberForm({ member, onClose }: { member: Member; onClose: () => void }
               showToast(t('people.removed', { name: member.name }));
               onClose();
             },
-            onError: (e) => setError(membersErrorText(e, rawLocale)),
+            onError: failed,
           }),
       },
     ]);
   const shown = setAccess.isPending && setAccess.variables ? setAccess.variables.access : member.access;
+  const owner = !viewerAdmin;
+  const busy = setAccess.isPending || setRole.isPending || remove.isPending;
   return (
     <View style={{ gap: 14, paddingHorizontal: 16, paddingBottom: 12 }}>
       <Text size={13.5} lh={1.45} color={theme.colors.ink2}>
         {`${devices} · ${seenLine(member, new Date(), timeZone, rawLocale, t)}`}
       </Text>
-      <RadioCards
-        label={t('people.accessFor', { name: member.name })}
-        options={accessChoices(assistant, rawLocale).map((c) => ({
-          value: c.access,
-          title: c.label,
-          line: c.hint,
-        }))}
-        value={shown}
-        disabled={setAccess.isPending || remove.isPending}
-        onChange={change}
-      />
+      {owner && channelAccess ? (
+        <RoleChoice
+          label={t('people.roleFor', { name: member.name })}
+          value={shownRole}
+          disabled={busy}
+          onChange={changeRole}
+        />
+      ) : null}
+      {channelAccess && channels.length ? (
+        <ChannelChecklist
+          label={t('people.channelsFor', { name: member.name })}
+          note={shownRole === 'admin' ? t('people.channelsAdminNote') : t('channel.switchOffNote')}
+          channels={channels}
+          role={shownRole}
+          picked={shownChannels}
+          onPick={pick}
+          disabled={setChannels.isPending || shownRole === 'admin'}
+          switchLabel={(channel) => t('channel.seesIt', { name: member.name, channel })}
+        />
+      ) : null}
+      {owner ? (
+        <RadioCards
+          label={t('people.accessFor', { name: member.name })}
+          options={accessChoices(assistant, rawLocale).map((c) => ({
+            value: c.access,
+            title: c.label,
+            line: c.hint,
+          }))}
+          value={shown}
+          disabled={busy}
+          onChange={change}
+        />
+      ) : null}
       <ErrorLine text={error} />
-      <Button
-        label={t('people.remove', { name: member.name })}
-        variant="secondary"
-        size="lg"
-        busy={remove.isPending}
-        onPress={askRemove}
+      {owner ? (
+        <Button
+          label={t('people.remove', { name: member.name })}
+          variant="secondary"
+          size="lg"
+          busy={remove.isPending}
+          onPress={askRemove}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+/** Member or Admin, each with what it means. */
+function RoleChoice({
+  label,
+  value,
+  onChange,
+  disabled = false,
+}: {
+  label: string;
+  value: MemberRole;
+  onChange: (role: MemberRole) => void;
+  disabled?: boolean;
+}) {
+  const { rawLocale } = useI18n();
+  const roles = membersWords(rawLocale).roles;
+  return (
+    <View style={{ gap: 2 }}>
+      <SectionLabel>{label.toUpperCase()}</SectionLabel>
+      <RadioCards
+        label={label}
+        options={(['member', 'admin'] as const).map((r) => ({
+          value: r,
+          title: roles[r].label,
+          line: roles[r].hint,
+        }))}
+        value={value}
+        disabled={disabled}
+        onChange={onChange}
       />
     </View>
+  );
+}
+
+/**
+ * The channels someone sees, by name: a switch for each channel only the people picked see; one open to everyone says
+ * so, and for an admin every one says “Always”.
+ */
+function ChannelChecklist({
+  label,
+  note,
+  channels,
+  role,
+  picked,
+  onPick,
+  switchLabel,
+  disabled = false,
+}: {
+  label: string;
+  note: string;
+  channels: readonly Channel[];
+  role: MemberRole;
+  picked: readonly string[];
+  onPick: (channelId: string, on: boolean) => void;
+  /** What a screen reader hears for a channel's switch, from its name. */
+  switchLabel: (channelName: string) => string;
+  disabled?: boolean;
+}) {
+  const { rawLocale } = useI18n();
+  const words = membersWords(rawLocale);
+  return (
+    <AccessGroup label={label} note={note}>
+      {channelCheckRows(channels, role, picked).map((row, i) => (
+        <AccessRow
+          key={row.channel.id}
+          first={i === 0}
+          mark={<HashMark />}
+          title={row.channel.name}
+          line={row.channel.topic || null}
+          fixed={row.fixed ? (role === 'admin' ? words.always : words.openToEveryone) : null}
+          on={row.on}
+          disabled={disabled}
+          onChange={(on) => onPick(row.channel.id, on)}
+          label={switchLabel(row.channel.name)}
+        />
+      ))}
+    </AccessGroup>
   );
 }

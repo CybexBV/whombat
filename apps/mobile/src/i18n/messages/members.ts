@@ -9,8 +9,8 @@ export const MEMBERS_EN = {
   'rooms.label': 'Rooms',
   'rooms.newChannel': 'New channel',
   'rooms.unread': { one: '{label}, {count} new thread', other: '{label}, {count} new threads' },
-  'rooms.mentioned': '{label}, you were mentioned',
   'rooms.noChannels': 'There are no channels here yet. {owner} makes them.',
+  'rooms.noChannelsAdmin': 'There are no channels here yet. Make the first one with New channel.',
   'rooms.failed': 'The channels didn’t load.',
 
   'channel.people': { one: '{count} person', other: '{count} people' },
@@ -34,12 +34,24 @@ export const MEMBERS_EN = {
   'channel.everyone': 'Everyone on this Whombat sees it.',
   'channel.make': 'Make channel',
   'channel.making': 'Making…',
+  'channel.gone': 'This channel isn’t there any more.',
+  'channel.whoSees': 'Who can see it',
+  'channel.peopleLabel': 'People',
+  'channel.switchOffNote':
+    'Switching someone off hides the channel and its threads from them at once. What they wrote stays.',
+  'channel.seesIt': '{name} sees # {channel}',
 
   'approval.waitingFor': 'Waiting for {owner}',
 
   'people.title': 'People',
   'people.line': 'Invite people to chat in channels',
   'people.note': 'People you invite chat with you in channels. Only you see Private.',
+  'people.noteAdmin': 'People you invite chat in the channels you give them.',
+  'people.role': 'Role',
+  'people.roleFor': 'Role of {name}',
+  'people.channelsFor': 'Channels {name} sees',
+  'people.channelsNote': 'Channels open to everyone are always in. You can change this later.',
+  'people.channelsAdminNote': 'Admins see every channel, also the ones made later.',
   'people.invite': 'Invite someone',
   'people.name': 'Their name',
   'people.access': 'What they may do with {assistant}',
@@ -75,6 +87,7 @@ export const MEMBERS_EN = {
   'memberApp.lookLine': 'Theme and language',
   'memberApp.notificationsLine': 'Mentions and replies to you',
   'memberApp.about': 'You’re a member of {whombat}. {owner} is its owner.',
+  'memberApp.peopleLine': 'Invite people and choose their channels',
 
   'join.kicker': 'INVITATION',
   'join.title': '{owner} invites you to {whombat}',
@@ -91,8 +104,8 @@ export const MEMBERS_NL: Record<keyof typeof MEMBERS_EN, MessageValue> = {
   'rooms.label': 'Ruimtes',
   'rooms.newChannel': 'Nieuw kanaal',
   'rooms.unread': { one: '{label}, {count} nieuw gesprek', other: '{label}, {count} nieuwe gesprekken' },
-  'rooms.mentioned': '{label}, je bent genoemd',
   'rooms.noChannels': 'Er zijn hier nog geen kanalen. {owner} maakt ze.',
+  'rooms.noChannelsAdmin': 'Er zijn hier nog geen kanalen. Maak het eerste met Nieuw kanaal.',
   'rooms.failed': 'De kanalen zijn niet geladen.',
 
   'channel.people': { one: '{count} persoon', other: '{count} mensen' },
@@ -116,12 +129,25 @@ export const MEMBERS_NL: Record<keyof typeof MEMBERS_EN, MessageValue> = {
   'channel.everyone': 'Iedereen op deze Whombat ziet het.',
   'channel.make': 'Kanaal maken',
   'channel.making': 'Bezig…',
+  'channel.gone': 'Dit kanaal is er niet meer.',
+  'channel.whoSees': 'Wie het kan zien',
+  'channel.peopleLabel': 'Mensen',
+  'channel.switchOffNote':
+    'Zet je iemand uit, dan verdwijnen het kanaal en de gesprekken erin meteen voor diegene. Wat diegene schreef, blijft staan.',
+  'channel.seesIt': '{name} ziet # {channel}',
 
   'approval.waitingFor': 'Wacht op {owner}',
 
   'people.title': 'Mensen',
   'people.line': 'Nodig mensen uit om in kanalen te chatten',
   'people.note': 'Wie je uitnodigt, chat met je in kanalen. Alleen jij ziet Privé.',
+  'people.noteAdmin': 'Wie je uitnodigt, chat in de kanalen die je diegene geeft.',
+  'people.role': 'Rol',
+  'people.roleFor': 'Rol van {name}',
+  'people.channelsFor': 'Kanalen die {name} ziet',
+  'people.channelsNote':
+    'Kanalen die open zijn voor iedereen zitten er altijd bij. Je kunt dit later aanpassen.',
+  'people.channelsAdminNote': 'Beheerders zien elk kanaal, ook de kanalen die later komen.',
   'people.invite': 'Iemand uitnodigen',
   'people.name': 'Naam',
   'people.access': 'Wat ze met {assistant} mogen',
@@ -157,6 +183,7 @@ export const MEMBERS_NL: Record<keyof typeof MEMBERS_EN, MessageValue> = {
   'memberApp.lookLine': 'Thema en taal',
   'memberApp.notificationsLine': 'Vermeldingen en antwoorden aan jou',
   'memberApp.about': 'Je bent lid van {whombat}. {owner} is de eigenaar.',
+  'memberApp.peopleLine': 'Nodig mensen uit en kies hun kanalen',
 
   'join.kicker': 'UITNODIGING',
   'join.title': '{owner} nodigt je uit voor {whombat}',

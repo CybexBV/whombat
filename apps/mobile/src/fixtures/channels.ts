@@ -1,7 +1,8 @@
 /**
  * The demo world's channels (Whombat members-channels.md; app members-channels.md): Mara's Whombat shares `# general`
- * and `# shop` with Sam, whom she invited (Ask). The Chat tab shows its rooms with them; making, renaming and archiving
- * one works in memory. Their threads start empty: what is said in a channel is the live world's.
+ * with everyone, `# shop` (where the assistant is at work) with Sam, whom she invited (Ask), and `# ops` only with
+ * Noor, her admin, and herself. The Chat tab shows its rooms with them; making, renaming, archiving and choosing who
+ * sees one works in memory. Their threads start empty: what is said in a channel is the live world's.
  */
 import type { Channel, ChannelPerson } from '@whombat/core';
 import { AGENT, mara } from '@whombat/fixtures';
@@ -23,6 +24,9 @@ function channel(slug: string, name: string, topic: string, extra: Partial<Chann
     lastMessageAt: null,
     unread: 0,
     mentions: 0,
+    visibility: 'everyone',
+    memberIds: [],
+    working: false,
     ...extra,
   };
 }
@@ -51,6 +55,18 @@ export const FIXTURE_CHANNEL_PEOPLE: ChannelPerson[] = [
     access: 'ask',
   },
   {
+    id: 'prn_noor',
+    kind: 'person',
+    name: 'Noor Haddad',
+    shortName: 'Noor',
+    initials: 'NH',
+    tone: '#c9b48f',
+    avatarUrl: null,
+    role: 'member',
+    access: 'ask',
+    admin: true,
+  },
+  {
     id: AGENT.id,
     kind: 'agent',
     name: AGENT.name,
@@ -75,7 +91,12 @@ export interface ChannelFixtures {
 export function createChannelFixtures(now: () => Date): ChannelFixtures {
   let list: Channel[] = [
     channel('general', 'general', 'Anything for everyone here', { unread: 1 }),
-    channel('shop', 'shop', 'Orders, stock and the webshop'),
+    channel('shop', 'shop', 'Orders, stock and the webshop', {
+      visibility: 'picked',
+      memberIds: ['prn_sam'],
+      working: true,
+    }),
+    channel('ops', 'ops', 'Servers, backups and the odd fire', { visibility: 'picked' }),
   ];
   const find = (id: string | undefined) => list.find((c) => c.id === id);
   const missing = () => json({ error: { code: 'not_found', message: 'No such channel' } }, 404);
@@ -91,7 +112,8 @@ export function createChannelFixtures(now: () => Date): ChannelFixtures {
         case 'channels.people':
           return json({ people: FIXTURE_CHANNEL_PEOPLE });
         case 'channels.create': {
-          const b = body() as { name: string; topic?: string };
+          const b = body() as Pick<Channel, 'name'> &
+            Partial<Pick<Channel, 'topic' | 'visibility' | 'memberIds'>>;
           const slug =
             b.name
               .toLowerCase()
@@ -99,6 +121,8 @@ export function createChannelFixtures(now: () => Date): ChannelFixtures {
               .replace(/^-|-$/g, '') || 'channel';
           const made = channel(`${slug}_${list.length}`, b.name, b.topic ?? '', {
             createdAt: now().toISOString(),
+            visibility: b.visibility ?? 'everyone',
+            memberIds: b.visibility === 'picked' ? (b.memberIds ?? []) : [],
           });
           list = [...list, made];
           return json({ channel: made }, 201);

@@ -58,6 +58,22 @@ describe('withMemberGate', () => {
     expect(gate.role()).toBe('member');
   });
 
+  it('lets an admin’s own ops through, and still nothing else of the owner’s', async () => {
+    const { session, invoke } = fakeSession();
+    const { session: gated, gate } = withMemberGate(session);
+    gate.set('member', true);
+    expect(gate.admin()).toBe(true);
+    await expect(gated.invoke('members.invite', {})).resolves.toMatchObject({ status: 200 });
+    await expect(gated.invoke('channels.create', {})).resolves.toMatchObject({ status: 200 });
+    await expect(gated.invoke('members.setRole', {})).resolves.toMatchObject({ status: 404 });
+    await expect(gated.invoke('members.remove', {})).resolves.toMatchObject({ status: 404 });
+    expect(invoke).toHaveBeenCalledTimes(2);
+    // Made a member again: the admin's ops close at once.
+    gate.set('member', false);
+    await expect(gated.invoke('members.invite', {})).resolves.toMatchObject({ status: 404 });
+    expect(gate.role()).toBe('member');
+  });
+
   it('keeps the session’s own fields', () => {
     const { session } = fakeSession();
     const { session: gated } = withMemberGate(session);
