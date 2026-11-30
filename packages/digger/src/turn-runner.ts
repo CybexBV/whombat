@@ -1,15 +1,26 @@
 /**
  * Real `TurnRunner` implementation (`DiggerTurnRunner`) wired into the warm Digger engine process.
  *
- * Per `turn.start`: resolves the model transport (with a chooser seam for future routes), opens the
- * turn's Whombat and Vault MCP clients, assembles the cached system prompt from `SOUL.md`, persona,
- * reply language, frozen memory snapshot and skills index, builds the policy-checked tool registry
- * (built-ins + memory + skills + MCP + extra-tools seam), bridges keyed asks to `turn.ask` and write
- * hooks to `WriteRecordStore`, and runs `runDiggerLoop` with steering, Stop, compression seam, and
- * unified usage & failure mapping.
+ * Per `turn.start`: resolves the model transport from `turn.start.route` (Claude subscription,
+ * Claude & ChatGPT AI gateway, Anthropic & OpenAI API keys, ChatGPT subscription with `auth.lock`,
+ * local Chat Completions, or dev scripted fake), connects Whombat and Vault MCP clients, prepares
+ * prompt & steer attachments, assembles the cached system prompt and full parity toolset (built-ins,
+ * browser over CDP, Brave web search, memory, read & write skills, vision, session-scoped todo list,
+ * cross-engine session search, sandboxed `execute_code`, and `delegate_task`), runs `runDiggerLoop`
+ * with in-turn context compaction and Stop cancellation, and starts non-blocking post-answer review
+ * and between-turn background compression after `answered`.
  */
-import { join } from 'node:path';
-import type { AgentEffort, DiggerTurnEvent, DiggerTurnStart } from '@whombat/core';
+import { dirname, join, resolve, sep } from 'node:path';
+import {
+  type AgentEffort,
+  type DiggerRoute,
+  type DiggerTurnEvent,
+  type DiggerTurnStart,
+  HERMES_HOME_PROFILES,
+} from '@whombat/core';
+import { buildSteerUserMessage, buildTurnUserMessage, capabilitiesForRoute } from './attachments/index.js';
+import type { BrowserDriver, BrowserTurnAccess, HostResolver } from './browser/index.js';
+import { BackgroundCompressor } from './compress/index.js';
 import { buildSystemPrompt, loadSoulMd } from './context/index.js';
 import {
   type BeforeModelCallHook,
@@ -17,33 +28,50 @@ import {
   type LoopTurnEvent,
   runDiggerLoop,
 } from './loop/index.js';
-import { createMemoryTool, MemoryStore } from './memory/index.js';
+import { MemoryStore } from './memory/index.js';
 import {
   type ModelContentBlock,
   type ModelEffort,
   type ModelTextBlock,
+  type ModelToolDefinition,
   type ModelTransport,
   ModelTransportError,
 } from './model/types.js';
+import {
+  createTurnStores,
+  OutsiderProfileError,
+  type ResolvedTurnProfile,
+  resolveTurnProfile,
+  type TurnProfileOptions,
+} from './profile.js';
+import {
+  createPostTurnReviewer,
+  type PostTurnReviewer,
+  type ReviewCoordinatorOptions,
+  type ReviewUsageReport,
+} from './review/index.js';
 import type { TurnContext, TurnResult, TurnRunner } from './runner.js';
 import { SessionStore } from './session/index.js';
+import { defaultWhombatSkillsDir, renderSkillsIndex, SkillCatalog, SkillManager } from './skills/index.js';
+import { adaptRegistryToLoopTools, createWriteRecorderBridge } from './tool-adapter.js';
 import {
-  createSkillsListTool,
-  createSkillViewTool,
-  defaultWhombatSkillsDir,
-  renderSkillsIndex,
-  SkillCatalog,
-} from './skills/index.js';
-import { adaptRegistryToLoopTools, adaptSimpleTool, createWriteRecorderBridge } from './tool-adapter.js';
-import {
+  type CommandLauncher,
   connectTurnMcp,
   createTurnAsker,
-  createTurnRegistry,
   mcpToolsFromClient,
+  TodoStore,
   type TurnMcpClient,
+  VisionRepeatTracker,
+  type WebSearchToolOptions,
 } from './tools/index.js';
 import type { DiggerTool, PermissionEvent } from './tools/types.js';
 import { chooseModelTransport, DEFAULT_DIGGER_MODEL, type TransportChooser } from './transport.js';
+import {
+  createCompactionBeforeModelCall,
+  scheduleSessionBackgroundCompression,
+  type TurnCompressionOptions,
+} from './turn-compression.js';
+import { buildTurnTools } from './turn-tools.js';
 import { mapModelErrorInfo } from './usage/index.js';
 import { WriteRecordStore } from './writes/index.js';
 
@@ -59,7 +87,7 @@ export interface ExtraToolsBundle {
   close?(): Promise<void> | void;
 }
 
-/** Seam for plugging additional turn tools (browser, web search, todo, session_search, delegate_task). */
+/** Seam for plugging or overriding turn tools in tests or custom hosts. */
 export type ExtraToolsProvider = (
   ctx: ExtraToolsContext,
 ) => Promise<readonly DiggerTool[] | ExtraToolsBundle> | readonly DiggerTool[] | ExtraToolsBundle;
@@ -77,12 +105,30 @@ export interface DiggerTurnRunnerOptions {
   sessionStore?: SessionStore;
   /** Optional injectable `WriteRecordStore` (defaults to `new WriteRecordStore(profileDir)`). */
   writeStore?: WriteRecordStore;
-  /** Seam for choosing model transports beyond the Claude pilot (for example API keys, ChatGPT, local models). */
+  /** Seam for overriding model transport selection (tests or custom hosts). */
   resolveTransport?: TransportChooser;
-  /** Seam for supplying additional tools per turn (browser, web search, todo, session_search, delegate_task). */
+  /** Optional HTTP fetch override forwarded to built-in HTTP parity routes (tests). */
+  routeFetch?: typeof globalThis.fetch;
+  /** Seam for supplying additional tools or overriding wired tools per turn. */
   extraTools?: ExtraToolsProvider;
-  /** Seam invoked before each model call (for example context compression). */
+  /** Optional browser driver override for browser tools (tests without live Chromium). */
+  browserDriver?: BrowserDriver | ((access: BrowserTurnAccess) => BrowserDriver);
+  /** Optional DNS resolver override for browser URL safety checks (offline tests). */
+  browserResolveHost?: HostResolver;
+  /** Optional Brave web-search overrides (endpoint/fetchImpl for tests). */
+  webSearch?: Omit<WebSearchToolOptions, 'braveApiKey'>;
+  /** Optional commands launcher override for `execute_code` (tests). */
+  executeCodeLauncher?: CommandLauncher | null;
+  /** Optional directory allowlist for attachment file reads (defaults to runner-prepared paths). */
+  attachmentAllowedRoots?: readonly string[];
+  /** Seam invoked before each model call (chained after built-in context compaction). */
   beforeModelCall?: BeforeModelCallHook;
+  /** Context compression settings (in-turn `compactIfNeeded` and between-turn `BackgroundCompressor`). */
+  compression?: TurnCompressionOptions;
+  /** Post-answer memory/skill review settings (`createPostTurnReviewer`). */
+  review?: Omit<ReviewCoordinatorOptions, 'profileDir' | 'signal' | 'log'>;
+  /** Observer called whenever a post-answer review consumes tokens (in addition to `review.onUsage`). */
+  onReviewUsage?: (report: ReviewUsageReport) => void | Promise<void>;
   /** Optional MCP connector override (for tests). */
   connectMcp?: typeof connectTurnMcp;
   /** Maximum model calls per turn (defaults to loop default). */
@@ -108,13 +154,17 @@ function systemBlocksOf(stablePrefix: string, sessionSuffix: string): readonly M
   return blocks.length > 0 ? blocks : undefined;
 }
 
-function turnPromptWithLateBlock(prompt: string, lateBlock: string): string | readonly ModelContentBlock[] {
+function combinePromptAndLateBlock(
+  builtBlocks: readonly ModelContentBlock[],
+  plainPrompt: string,
+  lateBlock: string,
+): string | readonly ModelContentBlock[] {
   const trimmed = lateBlock.trim();
-  if (!trimmed) return prompt;
-  return [
-    { type: 'text', text: prompt },
-    { type: 'text', text: trimmed },
-  ];
+  const isSinglePlainText =
+    builtBlocks.length === 1 && builtBlocks[0]?.type === 'text' && builtBlocks[0].text === plainPrompt;
+  if (isSinglePlainText && !trimmed) return plainPrompt;
+  if (!trimmed) return builtBlocks;
+  return [...builtBlocks, { type: 'text', text: trimmed }];
 }
 
 function toWireEvent(event: LoopTurnEvent): DiggerTurnEvent | null {
@@ -122,10 +172,30 @@ function toWireEvent(event: LoopTurnEvent): DiggerTurnEvent | null {
   return event;
 }
 
+const OUTSIDE_PROFILE_SUFFIX = `${sep}profiles${sep}${HERMES_HOME_PROFILES.outside}`;
+
+function forbiddenPathsForRoute(route: DiggerRoute): string[] {
+  switch (route.kind) {
+    case 'own_plan':
+      return [route.credentialHome];
+    case 'gateway':
+      return [route.home];
+    case 'api_key':
+      return [route.apiKeyFile, dirname(route.apiKeyFile)];
+    case 'chatgpt':
+      return [join(route.profileDir, 'auth.json'), join(route.profileDir, 'auth.lock')];
+    case 'local':
+      return route.apiKeyFile ? [route.apiKeyFile] : [];
+    default:
+      return [];
+  }
+}
+
 /**
- * Full Phase 1 `TurnRunner` backing the warm Digger engine process.
- * Keeps `SessionStore`, `WriteRecordStore`, and per-session frozen memory snapshots warm across
- * turns, and tears down per-turn MCP connections, steering listeners and transports when each turn ends.
+ * Full parity `TurnRunner` backing the warm Digger engine process.
+ * Keeps `SessionStore`, `WriteRecordStore`, per-session frozen memory and todo snapshots,
+ * `PostTurnReviewer`, and `BackgroundCompressor` warm across turns while tearing down per-turn MCP
+ * connections, browser sessions, steering listeners, and idle transports cleanly.
  */
 export class DiggerTurnRunner implements TurnRunner {
   readonly #profileDir: string;
@@ -135,14 +205,27 @@ export class DiggerTurnRunner implements TurnRunner {
   readonly #sessionStore: SessionStore;
   readonly #writeStore: WriteRecordStore;
   readonly #sessionMemories = new Map<string, MemoryStore>();
+  readonly #sessionTodos = new Map<string, TodoStore>();
+  readonly #visionRepeats = new VisionRepeatTracker();
+  readonly #engineAbort = new AbortController();
+  readonly #reviewer: PostTurnReviewer;
+  readonly #backgroundCompressor: BackgroundCompressor;
   readonly #resolveTransport?: TransportChooser;
+  readonly #routeFetch?: typeof globalThis.fetch;
   readonly #extraTools?: ExtraToolsProvider;
+  readonly #browserDriver?: BrowserDriver | ((access: BrowserTurnAccess) => BrowserDriver);
+  readonly #browserResolveHost?: HostResolver;
+  readonly #webSearchOptions?: Omit<WebSearchToolOptions, 'braveApiKey'>;
+  readonly #executeCodeLauncher?: CommandLauncher | null;
+  readonly #attachmentAllowedRoots?: readonly string[];
   readonly #beforeModelCall?: BeforeModelCallHook;
+  readonly #compressionOptions?: TurnCompressionOptions;
   readonly #connectMcp: typeof connectTurnMcp;
   readonly #maxModelCalls?: number;
   readonly #cacheTtl?: '5m' | '1h';
   readonly #now: () => number;
   readonly #log: (message: string) => void;
+  #closing: Promise<void> | null = null;
 
   constructor(options: DiggerTurnRunnerOptions) {
     this.#profileDir = options.profileDir;
@@ -152,13 +235,66 @@ export class DiggerTurnRunner implements TurnRunner {
     this.#sessionStore = options.sessionStore ?? new SessionStore(options.profileDir);
     this.#writeStore = options.writeStore ?? new WriteRecordStore(options.profileDir);
     if (options.resolveTransport) this.#resolveTransport = options.resolveTransport;
+    if (options.routeFetch) this.#routeFetch = options.routeFetch;
     if (options.extraTools) this.#extraTools = options.extraTools;
+    if (options.browserDriver) this.#browserDriver = options.browserDriver;
+    if (options.browserResolveHost) this.#browserResolveHost = options.browserResolveHost;
+    if (options.webSearch) this.#webSearchOptions = options.webSearch;
+    if (options.executeCodeLauncher !== undefined) {
+      this.#executeCodeLauncher = options.executeCodeLauncher;
+    }
+    if (options.attachmentAllowedRoots) this.#attachmentAllowedRoots = options.attachmentAllowedRoots;
     if (options.beforeModelCall) this.#beforeModelCall = options.beforeModelCall;
+    if (options.compression) this.#compressionOptions = options.compression;
     this.#connectMcp = options.connectMcp ?? connectTurnMcp;
     if (options.maxModelCalls !== undefined) this.#maxModelCalls = options.maxModelCalls;
     if (options.cacheTtl !== undefined) this.#cacheTtl = options.cacheTtl;
     this.#now = options.now ?? Date.now;
     this.#log = options.log ?? (() => {});
+
+    const reviewOpts = options.review ?? {};
+    const reviewOnUsage = async (report: ReviewUsageReport) => {
+      this.#log(
+        `review ${report.sessionId}: ${report.status}/${report.resultKind} (${report.modelCalls} calls, in=${report.usage.inputTokens}, out=${report.usage.outputTokens})`,
+      );
+      await this.#sessionStore
+        .recordAuxUsage(report.sessionId, {
+          task: 'background_review',
+          model: report.model,
+          usage: report.usage,
+          ...(report.dispatchId ? { dispatchId: report.dispatchId } : {}),
+          atMs: this.#now(),
+        })
+        .catch(() => {});
+      await reviewOpts.onUsage?.(report);
+      await options.onReviewUsage?.(report);
+    };
+
+    this.#reviewer = createPostTurnReviewer({
+      ...reviewOpts,
+      profileDir: this.#profileDir,
+      signal: this.#engineAbort.signal,
+      onUsage: reviewOnUsage,
+      log: this.#log,
+    });
+
+    const comp = options.compression;
+    this.#backgroundCompressor = new BackgroundCompressor({
+      enabled: comp?.backgroundEnabled ?? true,
+      ...(comp?.backgroundThresholdRatio !== undefined
+        ? { thresholdRatio: comp.backgroundThresholdRatio }
+        : {}),
+      ...(comp?.reserveTokens !== undefined ? { reserveTokens: comp.reserveTokens } : {}),
+      ...(comp?.keepRecentTokens !== undefined ? { keepRecentTokens: comp.keepRecentTokens } : {}),
+      ...(comp?.summaryEffort ? { summaryEffort: comp.summaryEffort } : {}),
+      ...(comp?.timeoutMs !== undefined ? { timeoutMs: comp.timeoutMs } : {}),
+      ...(comp?.backgroundMaxConcurrent !== undefined ? { maxConcurrent: comp.backgroundMaxConcurrent } : {}),
+      ...(comp?.backgroundFailureCooldownMs !== undefined
+        ? { failureCooldownMs: comp.backgroundFailureCooldownMs }
+        : {}),
+      now: this.#now,
+      ...(comp?.onBackgroundResult ? { onResult: comp.onBackgroundResult } : {}),
+    });
   }
 
   get sessionStore(): SessionStore {
@@ -169,61 +305,171 @@ export class DiggerTurnRunner implements TurnRunner {
     return this.#writeStore;
   }
 
-  /** Drops a session's warm & on-disk history and its cached memory snapshot. */
+  get reviewer(): PostTurnReviewer {
+    return this.#reviewer;
+  }
+
+  get backgroundCompressor(): BackgroundCompressor {
+    return this.#backgroundCompressor;
+  }
+
+  /** Stops all running reviews and background compression passes when the engine shuts down. */
+  close(): Promise<void> {
+    this.#closing ??= (async () => {
+      if (!this.#engineAbort.signal.aborted) {
+        this.#engineAbort.abort('engine_stopped');
+      }
+      await Promise.allSettled([this.#reviewer.stop(), this.#backgroundCompressor.close()]);
+    })();
+    return this.#closing;
+  }
+
+  /** Drops a session's warm & on-disk history, cached memory/todo state, and cancels background work. */
   async forgetSession(sessionId: string): Promise<boolean> {
+    await Promise.allSettled([
+      this.#reviewer.forgetSession(sessionId),
+      this.#backgroundCompressor.forgetSession(sessionId),
+    ]);
     const hadMemory = this.#sessionMemories.delete(sessionId);
+    const hadTodos = this.#sessionTodos.delete(sessionId);
     const hadWarm = this.#sessionStore.hasWarm(sessionId);
     const ids = hadWarm ? [] : await this.#sessionStore.listIds().catch(() => [] as string[]);
     const hadDisk = ids.includes(sessionId);
     await this.#sessionStore.forget(sessionId);
-    return hadMemory || hadWarm || hadDisk;
+    return hadMemory || hadTodos || hadWarm || hadDisk;
   }
 
-  async #memoryStoreFor(resumeSessionId: string | null | undefined): Promise<{
+  async #memoryStoreFor(
+    resumeSessionId: string | null | undefined,
+    profileDir: string,
+    useWarmCache: boolean,
+  ): Promise<{
     store: MemoryStore;
     bindToSession: (sessionId: string) => void;
   }> {
-    if (resumeSessionId) {
+    if (useWarmCache && resumeSessionId) {
       const existing = this.#sessionMemories.get(resumeSessionId);
       if (existing) {
         existing.resetConsolidationFailures();
         return { store: existing, bindToSession: () => {} };
       }
     }
-    const store = new MemoryStore({ profileDir: this.#profileDir });
+    const store = new MemoryStore({ profileDir });
     await store.loadFromDisk();
     return {
       store,
       bindToSession: (sessionId) => {
-        if (!this.#sessionMemories.has(sessionId)) {
+        if (useWarmCache && !this.#sessionMemories.has(sessionId)) {
           this.#sessionMemories.set(sessionId, store);
         }
       },
     };
   }
 
+  async #todoStoreFor(
+    resumeSessionId: string | null | undefined,
+    sessionStore: SessionStore,
+    useWarmCache: boolean,
+  ): Promise<{
+    store: TodoStore;
+    bindToSession: (sessionId: string) => void;
+  }> {
+    if (resumeSessionId) {
+      if (useWarmCache) {
+        const existing = this.#sessionTodos.get(resumeSessionId);
+        if (existing) {
+          return { store: existing, bindToSession: () => {} };
+        }
+      }
+      const store = new TodoStore();
+      const resumed = await sessionStore.resume(resumeSessionId).catch(() => null);
+      if (resumed) {
+        const historyForTodos =
+          resumed.entries.length > 0 ? resumed.entries.map((e) => e.message) : resumed.messages;
+        store.hydrateFromMessages(historyForTodos);
+        if (useWarmCache) {
+          this.#sessionTodos.set(resumed.id, store);
+        }
+      }
+      return {
+        store,
+        bindToSession: (sessionId) => {
+          if (useWarmCache && !this.#sessionTodos.has(sessionId)) {
+            this.#sessionTodos.set(sessionId, store);
+          }
+        },
+      };
+    }
+    const store = new TodoStore();
+    return {
+      store,
+      bindToSession: (sessionId) => {
+        if (useWarmCache && !this.#sessionTodos.has(sessionId)) {
+          this.#sessionTodos.set(sessionId, store);
+        }
+      },
+    };
+  }
+
   async run(start: DiggerTurnStart, ctx: TurnContext): Promise<TurnResult> {
-    if (ctx.signal.aborted) {
+    if (ctx.signal.aborted || this.#engineAbort.signal.aborted) {
       return { stopReason: 'cancelled' };
     }
 
-    const turnEnv: NodeJS.ProcessEnv = {
+    // 0. Resolve per-turn profile and enforce outsider isolation (fail closed if an outsider turn targets the owner).
+    const defaultProfileAbs = resolve(this.#profileDir);
+    const ownerProfileDir = defaultProfileAbs.endsWith(OUTSIDE_PROFILE_SUFFIX)
+      ? undefined
+      : defaultProfileAbs;
+    const baseTurnEnv: NodeJS.ProcessEnv = {
       ...this.#baseEnv,
       ...(start.env ?? {}),
-      HERMES_HOME: this.#profileDir,
     };
-    const model = start.model?.trim() || DEFAULT_DIGGER_MODEL;
+    const profileOptions: TurnProfileOptions = {
+      defaultProfileDir: defaultProfileAbs,
+      ...(ownerProfileDir ? { ownerProfileDir } : {}),
+      env: baseTurnEnv,
+    };
+    let resolvedProfile: ResolvedTurnProfile;
+    try {
+      resolvedProfile = resolveTurnProfile(start, profileOptions);
+    } catch (err) {
+      const message =
+        err instanceof OutsiderProfileError
+          ? err.message
+          : `Could not resolve this turn’s profile: ${err instanceof Error ? err.message : String(err)}`;
+      ctx.emit({ type: 'error', message, retryable: false, code: 'outsider_profile_refused' });
+      return { stopReason: 'error', error: message };
+    }
 
-    // 1. Choose the model transport for this turn's route (own_plan, gateway, custom seam, or dev scripted fake).
+    const turnProfileDir = resolvedProfile.profileDir;
+    const sameProfile = turnProfileDir === defaultProfileAbs;
+    const outside = resolvedProfile.outside;
+    const isolatedStores = sameProfile ? null : createTurnStores(start, profileOptions);
+    const turnSessionStore = isolatedStores?.sessions ?? this.#sessionStore;
+    const turnWriteStore = isolatedStores?.writes ?? this.#writeStore;
+
+    const turnEnv: NodeJS.ProcessEnv = {
+      ...baseTurnEnv,
+      HERMES_HOME: turnProfileDir,
+    };
+    const model =
+      start.model?.trim() ||
+      (start.route.kind === 'local' ? start.route.model.trim() : '') ||
+      DEFAULT_DIGGER_MODEL;
+
+    // 1. Choose the model transport for this turn's route (all parity routes, custom seam, or dev scripted fake).
     let transport: ModelTransport;
     try {
       transport = await chooseModelTransport(
         {
           route: start.route,
           start,
-          profileDir: this.#profileDir,
+          profileDir: turnProfileDir,
           env: turnEnv,
           allowScriptedFake: this.#allowScriptedFake,
+          ...(this.#routeFetch ? { fetch: this.#routeFetch } : {}),
+          now: this.#now,
         },
         this.#resolveTransport,
       );
@@ -241,6 +487,28 @@ export class DiggerTurnRunner implements TurnRunner {
       return { stopReason: 'error', error: mapped.message };
     }
 
+    // Ref-count transport closing so post-answer review & between-turn compression can finish safely
+    // after `run()` returns without keeping the transport open when no background work runs.
+    let transportRefs = 1;
+    let transportClosed = false;
+    const closeTransport = async () => {
+      if (transportClosed) return;
+      transportClosed = true;
+      await transport.close?.();
+    };
+    const retainTransport = (): (() => void) => {
+      transportRefs += 1;
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        transportRefs -= 1;
+        if (transportRefs <= 0) {
+          void closeTransport().catch(() => {});
+        }
+      };
+    };
+
     const closers: (() => Promise<void> | void)[] = [];
     const closeAll = async () => {
       for (let i = closers.length - 1; i >= 0; i -= 1) {
@@ -250,14 +518,49 @@ export class DiggerTurnRunner implements TurnRunner {
           // Best-effort cleanup on turn teardown.
         }
       }
+      transportRefs -= 1;
+      if (transportRefs <= 0) {
+        try {
+          await closeTransport();
+        } catch {
+          // Best-effort transport close.
+        }
+      }
     };
 
-    if (transport.close) {
-      closers.push(() => transport.close?.());
-    }
+    // Track sessions whose background review & compression locks this turn holds (owner profile only).
+    const acquiredSessions = new Set<string>();
+    const bgTurnReleased = new Set<string>();
+    const acquireSessionTurn = async (sessionId: string) => {
+      if (!sameProfile || outside || !sessionId || acquiredSessions.has(sessionId)) return;
+      acquiredSessions.add(sessionId);
+      await Promise.all([
+        this.#reviewer.beginTurn(sessionId, start.dispatchId),
+        this.#backgroundCompressor.beginTurn(sessionId),
+      ]);
+    };
+    closers.push(() => {
+      for (const sid of acquiredSessions) {
+        this.#reviewer.endTurn(sid, start.dispatchId);
+        if (!bgTurnReleased.has(sid)) {
+          bgTurnReleased.add(sid);
+          this.#backgroundCompressor.endTurn(sid);
+        }
+      }
+    });
 
     try {
-      // 2. Connect per-turn MCP client(s): Whombat's `/mcp` and any turn-scoped Vault MCP servers.
+      // 2. Cancel any running review or between-turn compression on the resumed session before starting.
+      if (start.resumeSessionId) {
+        await acquireSessionTurn(start.resumeSessionId);
+      }
+      if (ctx.signal.aborted) return { stopReason: 'cancelled' };
+
+      // 3. Connect per-turn MCP client(s): Whombat's `/mcp` and (for non-outsider turns) Vault MCP servers.
+      const assessment = Boolean(start.assessment);
+      const disabledToolsets = new Set(
+        (start.disabledToolsets ?? []).map((t) => t.trim().toLowerCase()).filter(Boolean),
+      );
       let whombatMcp: TurnMcpClient | null = null;
       const mcpTools: DiggerTool[] = [];
       const isScriptedDevRoute = start.route.kind === 'none' && this.#allowScriptedFake;
@@ -288,36 +591,38 @@ export class DiggerTurnRunner implements TurnRunner {
         }
       }
 
-      for (const vaultServer of start.vaultMcpServers ?? []) {
-        if (ctx.signal.aborted) return { stopReason: 'cancelled' };
-        try {
-          const headers = Object.fromEntries(vaultServer.headers.map((h) => [h.name, h.value]));
-          const vaultClient = await this.#connectMcp(
-            {
-              url: vaultServer.url,
-              ...(Object.keys(headers).length > 0 ? { headers } : { token: start.mcp.token }),
-              dispatchId: start.dispatchId,
-              attempt: start.attempt,
-            },
-            {
-              serverName: vaultServer.name,
-              signal: ctx.signal,
-            },
-          );
-          closers.push(() => vaultClient.close());
-          const allowedSet = new Set(vaultServer.tools);
-          const wrapped = mcpToolsFromClient(vaultClient, {
-            namePrefix: `mcp__${vaultServer.name}__`,
-            trustReadOnlyHints: false,
-          }).filter((tool) => {
-            const bare = tool.name.slice(`mcp__${vaultServer.name}__`.length);
-            return allowedSet.size === 0 || allowedSet.has(bare);
-          });
-          mcpTools.push(...wrapped);
-        } catch (err) {
-          this.#log(
-            `turn ${start.dispatchId}: Vault MCP server ${vaultServer.name} unavailable (${err instanceof Error ? err.message : String(err)})`,
-          );
+      if (!outside) {
+        for (const vaultServer of start.vaultMcpServers ?? []) {
+          if (ctx.signal.aborted) return { stopReason: 'cancelled' };
+          try {
+            const headers = Object.fromEntries(vaultServer.headers.map((h) => [h.name, h.value]));
+            const vaultClient = await this.#connectMcp(
+              {
+                url: vaultServer.url,
+                ...(Object.keys(headers).length > 0 ? { headers } : { token: start.mcp.token }),
+                dispatchId: start.dispatchId,
+                attempt: start.attempt,
+              },
+              {
+                serverName: vaultServer.name,
+                signal: ctx.signal,
+              },
+            );
+            closers.push(() => vaultClient.close());
+            const allowedSet = new Set(vaultServer.tools);
+            const wrapped = mcpToolsFromClient(vaultClient, {
+              namePrefix: `mcp__${vaultServer.name}__`,
+              trustReadOnlyHints: false,
+            }).filter((tool) => {
+              const bare = tool.name.slice(`mcp__${vaultServer.name}__`.length);
+              return allowedSet.size === 0 || allowedSet.has(bare);
+            });
+            mcpTools.push(...wrapped);
+          } catch (err) {
+            this.#log(
+              `turn ${start.dispatchId}: Vault MCP server ${vaultServer.name} unavailable (${err instanceof Error ? err.message : String(err)})`,
+            );
+          }
         }
       }
 
@@ -325,35 +630,64 @@ export class DiggerTurnRunner implements TurnRunner {
         return { stopReason: 'cancelled' };
       }
 
-      // 3. Load profile context: SOUL.md, frozen memory snapshot, and skills catalog.
-      const skillCatalog = new SkillCatalog({
-        whombatSkillsDir: this.#whombatSkillsDir,
-        profileSkillsDir: join(this.#profileDir, 'skills'),
-        disabledSkills: start.disabledSkills,
-      });
-      const [diskSoul, memoryHandle, skillEntries] = await Promise.all([
-        loadSoulMd(this.#profileDir).catch(() => null),
-        this.#memoryStoreFor(start.resumeSessionId),
-        skillCatalog.list().catch(() => []),
-      ]);
+      // 4. Load profile context, prepare turn attachments, and inspect prior message count for reviews.
+      const attachmentCapabilities = capabilitiesForRoute(start.route);
+      const attachmentOpts = {
+        capabilities: attachmentCapabilities,
+        ...(this.#attachmentAllowedRoots ? { allowedRoots: this.#attachmentAllowedRoots } : {}),
+      };
+      const skillsDisabled = !resolvedProfile.skillsEnabled || disabledToolsets.has('skills');
+      const skillCatalog = skillsDisabled
+        ? null
+        : new SkillCatalog({
+            whombatSkillsDir: this.#whombatSkillsDir,
+            profileSkillsDir: join(turnProfileDir, 'skills'),
+            disabledSkills: start.disabledSkills,
+          });
+      const skillManager =
+        !resolvedProfile.skillsEnabled || outside || assessment || skillsDisabled
+          ? null
+          : new SkillManager({
+              profileSkillsDir: join(turnProfileDir, 'skills'),
+              whombatSkillsDir: this.#whombatSkillsDir,
+              disabledSkills: start.disabledSkills,
+              origin: 'foreground',
+            });
+
+      const memoryDisabled = !resolvedProfile.memoryEnabled || assessment || disabledToolsets.has('memory');
+      const todoDisabled = disabledToolsets.has('todo');
+
+      const [diskSoul, memoryHandle, todoHandle, skillEntries, builtUserMessage, resumedBeforeTurn] =
+        await Promise.all([
+          outside ? Promise.resolve(null) : loadSoulMd(turnProfileDir).catch(() => null),
+          memoryDisabled
+            ? Promise.resolve(null)
+            : this.#memoryStoreFor(start.resumeSessionId, turnProfileDir, sameProfile),
+          todoDisabled
+            ? Promise.resolve(null)
+            : this.#todoStoreFor(start.resumeSessionId, turnSessionStore, sameProfile && !outside),
+          skillCatalog ? skillCatalog.list().catch(() => []) : Promise.resolve([]),
+          buildTurnUserMessage(start, attachmentOpts),
+          start.resumeSessionId
+            ? turnSessionStore.resume(start.resumeSessionId).catch(() => null)
+            : Promise.resolve(null),
+        ]);
 
       if (ctx.signal.aborted) {
         return { stopReason: 'cancelled' };
       }
 
-      const memoryStore = memoryHandle.store;
-      const profileTools: DiggerTool[] = [
-        adaptSimpleTool(createMemoryTool(memoryStore), { category: 'other' }),
-        adaptSimpleTool(createSkillsListTool(skillCatalog), { category: 'read', parallelSafe: true }),
-        adaptSimpleTool(createSkillViewTool(skillCatalog), { category: 'read', parallelSafe: true }),
-      ];
+      const turnMessageStartIndex = resumedBeforeTurn?.length ?? 0;
+      const nativeTurnImages = new Set<string>(builtUserMessage.nativeImagePaths);
+      const memoryStore = memoryHandle?.store ?? null;
+      const todoStore = todoHandle?.store ?? null;
 
-      // Optional extra tools seam (browser, web search, todo, session_search, delegate_task).
+      // Optional caller-provided extra tools seam (additions or test overrides).
       const extraFromSeam: DiggerTool[] = [];
       if (this.#extraTools) {
         const provided = await this.#extraTools({
           start,
-          profileDir: this.#profileDir,
+          profileDir: turnProfileDir,
           env: turnEnv,
           signal: ctx.signal,
         });
@@ -366,21 +700,50 @@ export class DiggerTurnRunner implements TurnRunner {
         }
       }
 
-      // 4. Build the per-turn tool registry filtered by policy and sandbox.
-      const registry = createTurnRegistry({
-        policy: start.policy,
-        sandbox: start.sandbox,
-        mcp: mcpTools,
-        extra: [...profileTools, ...extraFromSeam],
-        env: turnEnv,
-        hermesHome: this.#profileDir,
+      // 5. Assemble the full parity toolset filtered by turn posture, policy, and sandbox.
+      let activeSessionId: string | null = start.resumeSessionId ?? null;
+      const effort = toModelEffort(start.effort);
+      const builtTools = buildTurnTools({
+        start,
+        profileDir: turnProfileDir,
+        turnEnv,
+        signal: ctx.signal,
+        transport,
+        writeStore: turnWriteStore,
+        model,
+        ...(effort ? { effort } : {}),
+        memoryStore,
+        skillCatalog,
+        skillManager,
+        todoStore,
+        visionRepeats: this.#visionRepeats,
+        nativeTurnImages,
+        getSessionId: () => activeSessionId,
+        mcpTools,
+        extraFromSeam,
+        ...(this.#browserDriver ? { browserDriver: this.#browserDriver } : {}),
+        ...(this.#browserResolveHost ? { browserResolveHost: this.#browserResolveHost } : {}),
+        ...(this.#webSearchOptions ? { webSearchOptions: this.#webSearchOptions } : {}),
+        ...(this.#executeCodeLauncher !== undefined
+          ? { executeCodeLauncher: this.#executeCodeLauncher }
+          : {}),
+        now: this.#now,
       });
+      closers.push(() => builtTools.close());
+      const { registry } = builtTools;
 
-      // 5. Assemble the cached system prompt (`stablePrefix` + `sessionSuffix`) and per-turn `lateBlock`.
+      // 6. Assemble the cached system prompt (`stablePrefix` + `sessionSuffix`) and per-turn `lateBlock`.
       const availableToolNames = registry.availableTools().map((t) => t.name);
-      const skillsIndex = renderSkillsIndex(skillEntries, { availableTools: availableToolNames });
-      const memoryBlock = memoryStore.formatForSystemPrompt('memory');
-      const userBlock = memoryStore.formatForSystemPrompt('user');
+      const skillsIndex =
+        skillCatalog && !skillsDisabled
+          ? renderSkillsIndex(skillEntries, { availableTools: availableToolNames })
+          : null;
+      const memorySnapshot = memoryStore
+        ? {
+            memory: memoryStore.formatForSystemPrompt('memory'),
+            user: memoryStore.formatForSystemPrompt('user'),
+          }
+        : null;
 
       const builtPrompt = buildSystemPrompt({
         soul: diskSoul?.content ?? start.persona.soul,
@@ -389,7 +752,9 @@ export class DiggerTurnRunner implements TurnRunner {
         replyLanguage: start.replyLanguage ?? null,
         tools: availableToolNames,
         skillsIndex,
-        memorySnapshot: { memory: memoryBlock, user: userBlock },
+        memorySnapshot,
+        memoryEnabled: Boolean(memoryStore),
+        userProfileEnabled: Boolean(memoryStore),
         model,
         steeringEnabled: true,
         turnContext: {
@@ -398,9 +763,13 @@ export class DiggerTurnRunner implements TurnRunner {
       });
 
       const systemBlocks = systemBlocksOf(builtPrompt.stablePrefix, builtPrompt.sessionSuffix);
-      const turnPrompt = turnPromptWithLateBlock(start.prompt, builtPrompt.lateBlock);
+      const turnPrompt = combinePromptAndLateBlock(
+        builtUserMessage.blocks,
+        start.prompt,
+        builtPrompt.lateBlock,
+      );
 
-      // 6. Bridge keyed asks (`turn.ask` / `turn.ask_answer`) and durable write recording (`WriteRecordStore`).
+      // 7. Bridge keyed asks (`turn.ask` / `turn.ask_answer`) and durable write recording (`WriteRecordStore`).
       const wireAskedCalls = new Set<string>();
       let activeAskCallId: string | undefined;
       const turnAsker = createTurnAsker(async (ask) => {
@@ -419,13 +788,13 @@ export class DiggerTurnRunner implements TurnRunner {
         };
       });
 
-      const recordWrite = createWriteRecorderBridge(this.#writeStore);
+      const recordWrite = createWriteRecorderBridge(turnWriteStore);
       const commandsHome = turnEnv.WHOMBAT_COMMANDS_HOME?.trim() || undefined;
       const allowedRoots = [start.cwd, ...(commandsHome ? [commandsHome] : [])];
-      const readOnlyRoots = [join(this.#profileDir, 'skills'), this.#whombatSkillsDir];
+      const readOnlyRoots = outside ? [] : [join(turnProfileDir, 'skills'), this.#whombatSkillsDir];
       const forbiddenPaths = [
-        ...(start.route.kind === 'own_plan' ? [start.route.credentialHome] : []),
-        ...(start.route.kind === 'gateway' ? [start.route.home] : []),
+        ...forbiddenPathsForRoute(start.route),
+        ...(outside && ownerProfileDir ? [ownerProfileDir] : []),
       ];
 
       const onPermissionEvent = (event: PermissionEvent): void => {
@@ -448,7 +817,7 @@ export class DiggerTurnRunner implements TurnRunner {
           allowedRoots,
           readOnlyRoots,
           forbiddenPaths,
-          hermesHome: this.#profileDir,
+          hermesHome: turnProfileDir,
           ...(commandsHome ? { commandsHome } : {}),
           env: turnEnv,
           onEvent: onPermissionEvent,
@@ -464,21 +833,66 @@ export class DiggerTurnRunner implements TurnRunner {
         },
       });
 
-      // 7. Wire steering queue (`turn.steer` → `LoopMessageQueue` → `turn.steered`) and run the loop.
+      const advertisedModelTools: readonly ModelToolDefinition[] = loopTools.map((t) => ({
+        name: t.name,
+        description: t.description,
+        inputSchema: t.inputSchema,
+      }));
+
+      // 8. Wire steering queue (`turn.steer` with optional attachments → `LoopMessageQueue` → `turn.steered`).
       const queue = new LoopMessageQueue();
+      let pendingAttachmentSteers = 0;
+      let steerChain: Promise<void> = Promise.resolve();
       const unsubSteer = ctx.onSteer((steer) => {
-        queue.steer({ id: steer.id, content: steer.prompt });
+        const hasAttachments = Boolean(steer.attachments && steer.attachments.length > 0);
+        if (!hasAttachments && pendingAttachmentSteers === 0) {
+          queue.steer({ id: steer.id, content: steer.prompt });
+          return;
+        }
+        pendingAttachmentSteers += 1;
+        steerChain = steerChain
+          .then(async () => {
+            if (ctx.signal.aborted) return;
+            if (!hasAttachments) {
+              queue.steer({ id: steer.id, content: steer.prompt });
+              return;
+            }
+            const built = await buildSteerUserMessage(steer, attachmentOpts);
+            for (const p of built.nativeImagePaths) nativeTurnImages.add(p);
+            if (!ctx.signal.aborted) {
+              queue.steer({ id: steer.id, content: built.content });
+            }
+          })
+          .catch(() => {
+            if (!ctx.signal.aborted) {
+              queue.steer({ id: steer.id, content: steer.prompt });
+            }
+          })
+          .finally(() => {
+            pendingAttachmentSteers = Math.max(0, pendingAttachmentSteers - 1);
+          });
       });
       closers.push(() => {
         unsubSteer();
         queue.close();
       });
 
-      const effort = toModelEffort(start.effort);
+      // 9. Wire automatic in-turn context compression (`compactIfNeeded`) + optional caller `beforeModelCall`.
+      const beforeModelCall = createCompactionBeforeModelCall({
+        transport,
+        dispatchId: start.dispatchId,
+        todoStore,
+        ...(this.#compressionOptions ? { options: this.#compressionOptions } : {}),
+        ...(this.#cacheTtl ? { cacheTtl: this.#cacheTtl } : {}),
+        ...(this.#beforeModelCall ? { callerHook: this.#beforeModelCall } : {}),
+        now: this.#now,
+        log: this.#log,
+      });
+
       const loopResult = await runDiggerLoop({
         transport,
-        sessionStore: this.#sessionStore,
-        writeStore: this.#writeStore,
+        sessionStore: turnSessionStore,
+        writeStore: turnWriteStore,
         dispatchId: start.dispatchId,
         attempt: start.attempt,
         ...(start.resumeSessionId ? { resumeSessionId: start.resumeSessionId } : {}),
@@ -491,12 +905,31 @@ export class DiggerTurnRunner implements TurnRunner {
         ...(this.#cacheTtl ? { cache: { ttl: this.#cacheTtl } } : {}),
         ...(this.#maxModelCalls !== undefined ? { maxModelCalls: this.#maxModelCalls } : {}),
         queue,
-        ...(this.#beforeModelCall ? { beforeModelCall: this.#beforeModelCall } : {}),
+        beforeModelCall,
+        beforeToolCall: async (call, tool) => {
+          if (tool) return { allow: true };
+          const decision = await registry.policy.evaluate(call.name, call.input, {
+            cwd: start.cwd,
+            ...(commandsHome ? { commandsHome } : {}),
+          });
+          if (decision.action === 'block') {
+            return {
+              allow: false,
+              reason: decision.message,
+              errorKind: 'denied',
+              ...(decision.target ? { target: decision.target } : {}),
+            };
+          }
+          return { allow: true };
+        },
         signal: ctx.signal,
         now: this.#now,
-        emit: (ev) => {
+        emit: async (ev) => {
           if (ev.type === 'session') {
-            memoryHandle.bindToSession(ev.sessionId);
+            activeSessionId = ev.sessionId;
+            memoryHandle?.bindToSession(ev.sessionId);
+            todoHandle?.bindToSession(ev.sessionId);
+            await acquireSessionTurn(ev.sessionId);
           }
           if (ev.type === 'steered') {
             ctx.steered(ev.id);
@@ -506,6 +939,71 @@ export class DiggerTurnRunner implements TurnRunner {
           if (wire) ctx.emit(wire);
         },
       });
+
+      // 10. Post-answer review & between-turn background compression (owner profile only; never delays the answer).
+      if (
+        sameProfile &&
+        !outside &&
+        loopResult.status === 'done' &&
+        !ctx.signal.aborted &&
+        !this.#engineAbort.signal.aborted &&
+        activeSessionId
+      ) {
+        const finishedSession = await turnSessionStore.resume(activeSessionId).catch(() => null);
+        const sessionMessages = finishedSession?.messages ?? [];
+
+        const scheduledReview = this.#reviewer({
+          turnResult: loopResult,
+          sessionId: activeSessionId,
+          dispatchId: start.dispatchId,
+          transport,
+          model,
+          messages: sessionMessages,
+          turnMessageStartIndex: Math.min(turnMessageStartIndex, sessionMessages.length),
+          ...(systemBlocks ? { systemPrompt: systemBlocks } : {}),
+          advertisedTools: advertisedModelTools,
+          memoryStore,
+          skillCatalog,
+          skillManager,
+          policy: registry.policy,
+          outside,
+          skipBackgroundReview: !resolvedProfile.reviewEnabled || assessment || Boolean(start.replyOnly),
+          cwd: start.cwd,
+          ...(commandsHome ? { commandsHome } : {}),
+          ...(effort ? { effort } : {}),
+          ...(this.#cacheTtl ? { cacheTtl: this.#cacheTtl } : {}),
+        });
+        if (scheduledReview.scheduled) {
+          const releaseReviewTransport = retainTransport();
+          void scheduledReview.done.finally(releaseReviewTransport);
+        }
+
+        // Release the session's active turn lock on `BackgroundCompressor`, then schedule idle compaction.
+        if (!bgTurnReleased.has(activeSessionId)) {
+          bgTurnReleased.add(activeSessionId);
+          this.#backgroundCompressor.endTurn(activeSessionId);
+        }
+        if ((this.#compressionOptions?.backgroundEnabled ?? true) && !this.#engineAbort.signal.aborted) {
+          void scheduleSessionBackgroundCompression({
+            compressor: this.#backgroundCompressor,
+            sessionStore: turnSessionStore,
+            sessionId: activeSessionId,
+            dispatchId: start.dispatchId,
+            transport,
+            model,
+            ...(systemBlocks ? { system: systemBlocks } : {}),
+            tools: advertisedModelTools,
+            ...(this.#cacheTtl ? { cacheTtl: this.#cacheTtl } : {}),
+            ...(this.#compressionOptions?.contextWindow !== undefined
+              ? { contextWindow: this.#compressionOptions.contextWindow }
+              : {}),
+            todoStore,
+            now: this.#now,
+            log: this.#log,
+            retainTransport,
+          });
+        }
+      }
 
       switch (loopResult.status) {
         case 'done':

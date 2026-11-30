@@ -731,7 +731,8 @@ describe('PodManager', () => {
     await hermes.release();
   });
 
-  it('binds commands, logins and gateway tokens per Digger attempt and revokes them immediately on close', async () => {
+  it('binds commands, logins and gateway tokens per Digger attempt; on close commands and logins go, the gateway token stays a while for the review', async () => {
+    let clock = 1_000;
     const seenGateway: IncomingHttpHeaders[] = [];
     const upstream = createHttpServer((req, res) => {
       seenGateway.push(req.headers);
@@ -757,6 +758,7 @@ describe('PodManager', () => {
       cap: 4,
       serverUrl: `http://127.0.0.1:${port}`,
       lingerMs: 60_000,
+      now: () => clock,
       commands: commandsBox,
       chromium: false,
       digger: () => resolveDiggerPodConfig(process.env),
@@ -841,19 +843,28 @@ describe('PodManager', () => {
       ((await command(commandsSock, conn.attemptRef)).run as { env: Record<string, string> }).env.TURN_TAG,
     ).toBe('digger-turn');
 
-    // Closing the connection revokes all three immediately even before `diggerTurn.release()` and while Hermes is live.
+    // Closing the connection revokes logins and commands at once, even before `diggerTurn.release()`; the gateway
+    // token stays behind the attempt reference only, for the review after the answer.
     conn.close();
-    expect(await postGateway({ 'x-api-key': conn.attemptRef })).toBe(503);
     expect((await askLogin(loginsSock, { entry: 'vlt_d', session: conn.attemptRef })).error).toBeTruthy();
     expect(
       ((await command(commandsSock, conn.attemptRef)).run as { env: Record<string, string> }).env.TURN_TAG,
     ).toBeUndefined();
+    expect(await postGateway({ 'x-api-key': conn.attemptRef })).toBe(200);
+    expect(seenGateway.at(-1)?.['x-api-key']).toBe('tok-digger');
 
-    // Releasing Hermes leaves Digger live, yet Hermes's placeholder still cannot steal Digger's gateway token.
+    // Releasing both turns: Hermes's placeholder gets Hermes's lingering token, never Digger's.
     await hermesTurn.release();
-    // Releasing Digger leaves no lingering Digger gateway token even with lingerMs > 0.
     await diggerTurn.release();
+    expect(await postGateway({ 'x-api-key': 'hermes-placeholder' })).toBe(200);
+    expect(seenGateway.at(-1)?.['x-api-key']).toBe('tok-hermes');
+    expect(await postGateway({ 'x-api-key': conn.attemptRef })).toBe(200);
+    expect(seenGateway.at(-1)?.['x-api-key']).toBe('tok-digger');
+
+    // Once the review's time is over, the attempt reference opens nothing.
+    clock += 60_001;
     expect(await postGateway({ 'x-api-key': conn.attemptRef })).toBe(503);
+    expect(await postGateway({ 'x-api-key': 'digger-att-unknown' })).toBe(503);
   });
 
   it('quiesce stops Digger and restarts it afterwards; forgetDiggerSession evicts warm copies without waking cold Digger', async () => {

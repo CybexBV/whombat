@@ -136,6 +136,12 @@ export const burrows = pgTable('burrows', {
    * Default false. Turning it off stops new Digger claims while existing Digger chats stay readable and deletable.
    */
   diggerNewChats: boolean('digger_new_chats').notNull().default(false),
+  /**
+   * Developer switch for Digger parity: when true, every turn Digger can run starts on Digger (new threads in every
+   * room, runs, automations, schedules, Feedback assessments, Looks ahead, update notes, search answers, and every
+   * provider and route; existing Hermes threads stay on Hermes). Default false.
+   */
+  diggerAllTurns: boolean('digger_all_turns').notNull().default(false),
 });
 
 /** `burrows.agent_notes` (HE-S120): the text, when it last changed and by whom (a principal id). */

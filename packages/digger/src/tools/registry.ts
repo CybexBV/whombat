@@ -185,6 +185,25 @@ export async function executeToolCall(
       });
       return permission ? { ...res, permission } : res;
     }
+    // If Stop arrived while recording intent before the tool started, close the record cleanly so an
+    // unexecuted write is not mistakenly flagged as uncertain.
+    if (ctx.signal.aborted) {
+      const res = makeToolResult({
+        ok: false,
+        output: 'Tool call cancelled before starting.',
+        error: 'cancelled',
+      });
+      await ctx.recordWrite.after({
+        callId,
+        dispatchId: ctx.dispatchId,
+        attempt: ctx.attempt,
+        tool: tool.name,
+        ok: false,
+        outcome: res.outcome,
+        finishedAt: nowIso(),
+      });
+      return permission ? { ...res, permission } : res;
+    }
   }
 
   // 6. Execute the tool and normalize its result.

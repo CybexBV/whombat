@@ -159,6 +159,11 @@ export interface LoopTool {
   readonly writeLabel?: string;
   /** True for intentional polling tools that are exempt from the repeated-call guard. */
   readonly repeatable?: boolean;
+  /**
+   * Optional milliseconds to wait for this tool to tear down child processes after `signal` aborts
+   * before unblocking Stop. Omit for tools that should unblock immediately on Stop.
+   */
+  readonly abortGraceMs?: number;
   /** Optional argument validator returning an error message when invalid, or null/undefined when valid. */
   validate?(input: Record<string, unknown>): string | null | undefined;
   /** Optional helper extracting file/target paths for `tool_call` TurnEvents. */
@@ -209,11 +214,30 @@ export interface RepeatGuardConfig {
   stopAt?: number;
 }
 
+/** Backoff and retry limits for transient retryable 429/529 model responses inside one turn. */
+export interface LoopRetryOptions {
+  /** Maximum retries per model call after the initial attempt (default 0). */
+  maxRetries?: number;
+  /** Initial exponential backoff delay in milliseconds (default 1000). */
+  baseDelayMs?: number;
+  /** Upper bound on any single backoff delay in milliseconds (default 30_000). */
+  maxDelayMs?: number;
+  /** Injectable abortable sleep for deterministic backoff testing without real timers. */
+  sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+}
+
 export interface LoopCacheOptions {
   ttl?: '5m' | '1h';
   oneShot?: boolean;
   /** Optional late `<turn-context>` block attached via the unified cache planner. */
   lateBlock?: string;
+}
+
+/** Snapshot of the previous model call's reported token usage (anchor for compaction checks). */
+export interface BeforeModelCallUsageAnchor {
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly measuredMessageCount: number;
 }
 
 /** Snapshot passed to `beforeModelCall` right before each model request (compression seam). */
@@ -225,6 +249,7 @@ export interface BeforeModelCallContext {
   readonly model: string;
   readonly modelCalls: number;
   readonly usage: LoopTurnUsage;
+  readonly lastCallUsage?: BeforeModelCallUsageAnchor | null;
   readonly signal: AbortSignal;
 }
 
@@ -233,6 +258,8 @@ export interface BeforeModelCallPatch {
   messages?: readonly ModelMessage[];
   system?: string | readonly ModelTextBlock[];
   tools?: readonly ModelToolDefinition[];
+  /** Optional auxiliary model usage spent inside `beforeModelCall` (such as in-turn compaction). */
+  usage?: LoopTurnUsage;
 }
 
 /** Hook invoked before each model call (for context compression or request shaping). */
@@ -285,6 +312,8 @@ export interface RunDiggerLoopOptions {
   beforeModelCall?: BeforeModelCallHook;
   /** Optional custom model error mapper (defaults to `mapModelErrorInfo` from `usage/failures.ts`). */
   mapModelError?: (error: ModelErrorInfo) => DiggerTurnErrorEvent;
+  /** Optional retry/backoff policy for transient retryable 429 and 529 model errors (default: no retries). */
+  retry?: LoopRetryOptions;
   /** Cancels the turn immediately, aborting any in-flight model request and running tools. */
   signal?: AbortSignal;
   /** Injectable epoch-ms clock for timing events (default `Date.now`). */

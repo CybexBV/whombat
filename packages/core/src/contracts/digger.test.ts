@@ -86,15 +86,66 @@ describe('digger wire protocol', () => {
       braveApiKey: null,
       route: {
         kind: 'own_plan',
+        stage: 'pilot',
+        provider: 'claude',
         credentialHome: '/var/lib/whombat/credentials/claude',
         authMode: 'subscription_cli',
+      },
+    };
+    const chatgptStart: DiggerClientMessage = {
+      ...sampleTurnStart(),
+      outside: true,
+      assessment: true,
+      profileDir: '/var/lib/whombat/hermes/profiles/_feedback',
+      browser: {
+        cdpUrl: 'http://127.0.0.1:47103',
+        sites: ['example.com'],
+        logins: [
+          {
+            entryId: 'vlt_1',
+            name: 'Example login',
+            origin: 'https://example.com',
+            username: 'alice',
+            otp: true,
+          },
+        ],
+      },
+      disabledToolsets: ['file', 'terminal', 'memory', 'skills'],
+      route: {
+        kind: 'chatgpt',
+        stage: 'parity',
+        profileDir: '/var/lib/whombat/hermes/profiles/_feedback',
+        authMode: 'access_token',
+        gatewayFallback: { from: 'claude', code: 'gateway.unreachable', name: 'Fusebox' },
+      },
+    };
+    const apiKeyStart: DiggerClientMessage = {
+      ...sampleTurnStart(),
+      route: {
+        kind: 'api_key',
+        stage: 'parity',
+        provider: 'codex',
+        apiKeyFile: '/var/lib/whombat/credentials/codex/key',
+      },
+    };
+    const localStart: DiggerClientMessage = {
+      ...sampleTurnStart(),
+      route: {
+        kind: 'local',
+        stage: 'parity',
+        baseUrl: 'http://10.100.0.20:11434/v1',
+        model: 'qwen2.5-coder:32b',
+        apiKeyFile: '/var/lib/whombat/hermes/whombat-local-model.key',
       },
     };
     const messages: DiggerClientMessage[] = [
       { type: 'hello', v: DIGGER_PROTOCOL_VERSION },
       sampleTurnStart(),
       ownPlanStart,
-      { ...sampleTurnStart(), route: { kind: 'none' } },
+      chatgptStart,
+      apiKeyStart,
+      localStart,
+      { ...sampleTurnStart(), route: { kind: 'none', stage: 'parity', provider: 'claude' } },
       { type: 'turn.steer', dispatchId: 'dsp_01', id: 'msg_2', prompt: 'Also check the shed.' },
       { type: 'turn.cancel', dispatchId: 'dsp_01', reason: 'cancelled' },
       {

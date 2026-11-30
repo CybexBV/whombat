@@ -878,6 +878,10 @@ async function measureSingleSpareRun(
                 gotError = `Spare native error: ${String(ev.error)}`;
               } else if (ev.type === 'result') {
                 gotResult = true;
+                // Claude Code ends with a result even when it never reached the model ("Not logged in"…).
+                if (ev.is_error === true && gotError === null) {
+                  gotError = `Spare result error: ${String(ev.result ?? ev.subtype ?? 'unknown')}`;
+                }
                 completedAt = performance.now();
                 clearTimeout(timer);
                 resolve();
@@ -901,8 +905,8 @@ async function measureSingleSpareRun(
     proc.stdin.end();
     await donePromise;
 
-    const ok =
-      gotResult && gotError === null && (!relay.used || (relay.status === 200 && relay.capture.complete));
+    // A spare run counts only when its request reached the model through the relay and came back whole.
+    const ok = gotResult && gotError === null && relay.used && relay.status === 200 && relay.capture.complete;
     const rawUsage = (relay.used ? relay.capture.message?.usage : null) as Record<string, unknown> | null;
     const uncached = typeof rawUsage?.input_tokens === 'number' ? rawUsage.input_tokens : undefined;
     const cacheRead =

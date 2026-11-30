@@ -2,6 +2,7 @@
  * Bridges between Digger's tool layer (`tools/`), profile tools (`memory/`, `skills/`), durable
  * write records (`writes/`), and the agent loop (`loop/`).
  */
+import type { BrowserSession, BrowserTool, BrowserTurnAccess } from './browser/index.js';
 import type { LoopTool, LoopToolContext, LoopToolResult } from './loop/types.js';
 import { makeToolResult } from './tools/output.js';
 import { executeToolCall, type ToolRegistry } from './tools/registry.js';
@@ -14,6 +15,7 @@ import type {
   ToolContext,
   WriteRecorder,
 } from './tools/types.js';
+import { type MultimodalToolResult, toolResultModelContent } from './tools/vision.js';
 import { digestToolInput } from './writes/digest.js';
 import type { WriteRecordStore } from './writes/store.js';
 
@@ -86,6 +88,70 @@ export function adaptSimpleTool<TInput = Record<string, unknown>>(
   };
 }
 
+export interface AdaptBrowserToolOptions {
+  readonly access: BrowserTurnAccess;
+  readonly attemptRef?: string;
+  readonly turnSecrets?: readonly string[];
+}
+
+/**
+ * Adapts a `BrowserTool` bound to a turn's `BrowserSession` into a `DiggerTool` for `ToolRegistry`.
+ * Policy and keyed asks are enforced by `executeToolCall`, while URL safety, redaction, CDP calls
+ * and screenshot blocks stay inside the browser tool.
+ */
+export function adaptBrowserTool(
+  tool: BrowserTool,
+  session: BrowserSession,
+  options: AdaptBrowserToolOptions,
+): DiggerTool {
+  return {
+    name: tool.name,
+    description: tool.description,
+    inputSchema: toJsonSchema(tool.inputSchema),
+    readOnly: tool.readOnly,
+    parallelSafe: false,
+    category: tool.category,
+    async run(input, ctx) {
+      if (ctx.signal.aborted || session.closed) {
+        return makeToolResult({ ok: false, output: 'Tool call cancelled.', error: 'cancelled' });
+      }
+      const args =
+        typeof input === 'object' && input !== null && !Array.isArray(input)
+          ? (input as Record<string, unknown>)
+          : {};
+      try {
+        const res = await tool.run(args, {
+          signal: ctx.signal,
+          browser: options.access,
+          ...(options.attemptRef ? { attemptRef: options.attemptRef } : {}),
+          ...(options.turnSecrets?.length ? { turnSecrets: options.turnSecrets } : {}),
+        });
+        const base = makeToolResult({
+          ok: !res.isError,
+          output: res.text,
+          ...(res.isError ? { error: ctx.signal.aborted ? 'cancelled' : 'error' } : {}),
+          ...(res.meta ? { structured: res.meta } : {}),
+        });
+        if (res.content && res.content.length > 0) {
+          const multimodal: MultimodalToolResult = {
+            ...base,
+            contentBlocks: res.content,
+          };
+          return multimodal;
+        }
+        return base;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        return makeToolResult({
+          ok: false,
+          output: msg || `Tool '${tool.name}' failed.`,
+          error: ctx.signal.aborted ? 'cancelled' : 'error',
+        });
+      }
+    },
+  };
+}
+
 /** Short plain-English action phrase for uncertain-write refusals when a write crashes mid-flight. */
 export function writeLabelForTool(toolName: string): string | undefined {
   switch (toolName) {
@@ -95,8 +161,22 @@ export function writeLabelForTool(toolName: string): string | undefined {
       return 'editing a file';
     case 'Bash':
       return 'running a command';
+    case 'execute_code':
+      return 'running a script';
     case 'memory':
       return 'updating memory';
+    case 'skill_manage':
+      return 'updating a skill';
+    case 'browser_navigate':
+      return 'opening a web page';
+    case 'browser_click':
+    case 'browser_type':
+    case 'browser_press':
+      return 'interacting with a web page';
+    case 'browser_vault':
+      return 'filling a login';
+    case 'browser_keep_site':
+      return 'saving a browser site';
     case 'mcp__whombat__post_message':
     case 'mcp__whombat__reply_in_thread':
       return 'posting a message';
@@ -186,6 +266,7 @@ export function adaptRegistryToLoopTools(registry: ToolRegistry, options: AdaptR
       managesWriteRecord: true,
       category: tool.category,
       ...(writeLabel ? { writeLabel } : {}),
+      ...(tool.abortGraceMs !== undefined ? { abortGraceMs: tool.abortGraceMs } : {}),
       paths: (input) => extractToolPaths(tool, input),
       async run(input: Record<string, unknown>, loopCtx: LoopToolContext): Promise<LoopToolResult> {
         const toolCtx: ToolContext = {
@@ -195,9 +276,10 @@ export function adaptRegistryToLoopTools(registry: ToolRegistry, options: AdaptR
         };
         const res = await executeToolCall(registry, { id: loopCtx.callId, name: tool.name, input }, toolCtx);
         return {
-          content: res.output,
+          content: toolResultModelContent(res),
           isError: !res.ok,
           outcome: res.outcome,
+          ...(res.usage ? { usage: res.usage } : {}),
         };
       },
     };

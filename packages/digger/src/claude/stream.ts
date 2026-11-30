@@ -26,6 +26,7 @@ type Obj = Record<string, unknown>;
 
 const REQUEST_ID_PATTERN = /^req_[A-Za-z0-9_-]{1,124}$/;
 const THIRD_PARTY_EXTRA_USAGE = /\bthird[- ]party apps (?:now )?draw from (?:your )?extra usage\b/i;
+const GATEWAY_NO_ROOM = /all accounts for \S+ are rate limited(?:; next available in (\d+)s)?/i;
 
 const LIMIT_WINDOW_MINUTES: Readonly<
   Record<'five_hour' | 'seven_day' | 'seven_day_opus' | 'seven_day_sonnet', number>
@@ -366,7 +367,9 @@ export function classifyUpstreamError(options: {
   statusCode: number | null;
   requestId?: string | null;
   resetAtEpochSec?: number | null;
+  retryAfterMs?: number | null;
   failure?: string | null;
+  nowMs?: number;
 }): ModelErrorInfo {
   const reqId = sanitizeRequestId(options.requestId);
   let message = options.message;
@@ -386,6 +389,27 @@ export function classifyUpstreamError(options: {
       retryable: false,
       credentialState: 'quota_exhausted',
       credentialUntil: null,
+      requestId: reqId,
+    };
+  }
+
+  const gwNoRoom = GATEWAY_NO_ROOM.exec(message);
+  if (gwNoRoom) {
+    const waitSec = gwNoRoom[1] ? Number.parseInt(gwNoRoom[1], 10) : null;
+    const nowMs = options.nowMs ?? Date.now();
+    const until =
+      waitSec !== null && Number.isFinite(waitSec) && waitSec >= 0
+        ? formatResetIso(nowMs + waitSec * 1000)
+        : options.resetAtEpochSec
+          ? formatResetIso(options.resetAtEpochSec * 1000)
+          : null;
+    return {
+      message,
+      code: 'rate_limit',
+      statusCode: options.statusCode ?? 429,
+      retryable: false,
+      credentialState: 'quota_exhausted',
+      credentialUntil: until,
       requestId: reqId,
     };
   }
@@ -433,12 +457,19 @@ export function classifyUpstreamError(options: {
     retryable,
     credentialState,
     credentialUntil,
+    ...(typeof options.retryAfterMs === 'number' && options.retryAfterMs > 0
+      ? { retryAfterMs: options.retryAfterMs }
+      : {}),
     requestId: reqId,
   };
 }
 
 /** Classifies a native CLI error (reported via an `assistant` event without a relayed HTTP status). */
-export function classifyNativeError(nativeError: string, nativeErrorCode: string | null): ModelErrorInfo {
+export function classifyNativeError(
+  nativeError: string,
+  nativeErrorCode: string | null,
+  nowMs: number = Date.now(),
+): ModelErrorInfo {
   const status = nativeErrorCode ? (NATIVE_ERROR_STATUS[nativeErrorCode] ?? null) : null;
   const fullMessage = `Native API error: ${nativeError}`;
   if (THIRD_PARTY_EXTRA_USAGE.test(nativeError)) {
@@ -449,6 +480,22 @@ export function classifyNativeError(nativeError: string, nativeErrorCode: string
       retryable: false,
       credentialState: 'quota_exhausted',
       credentialUntil: null,
+    };
+  }
+  const gwNoRoom = GATEWAY_NO_ROOM.exec(nativeError);
+  if (gwNoRoom) {
+    const waitSec = gwNoRoom[1] ? Number.parseInt(gwNoRoom[1], 10) : null;
+    const until =
+      waitSec !== null && Number.isFinite(waitSec) && waitSec >= 0
+        ? formatResetIso(nowMs + waitSec * 1000)
+        : null;
+    return {
+      message: fullMessage,
+      code: 'rate_limit',
+      statusCode: 429,
+      retryable: false,
+      credentialState: 'quota_exhausted',
+      credentialUntil: until,
     };
   }
   if (nativeErrorCode === 'rate_limit') {

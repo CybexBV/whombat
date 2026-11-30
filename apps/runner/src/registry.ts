@@ -259,11 +259,19 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
         (['claude', 'codex', 'local'] as const).map((kind) => [
           kind,
           new DiggerProvider({
+            ...(options.hermes?.node !== undefined ? { node: options.hermes.node } : {}),
+            ...(options.hermes?.chatgptSteps !== undefined
+              ? { chatgptSteps: options.hermes.chatgptSteps }
+              : {}),
             ...diggerOptions,
             kind,
             env,
             hermesBin: bin,
             root,
+            allowScriptedFake: () =>
+              process.env.NODE_ENV !== 'production' &&
+              env.NODE_ENV !== 'production' &&
+              isScriptedHermes(hermes.version),
             ...(options.hermes?.log ? { log: options.hermes.log } : {}),
           }),
         ]),

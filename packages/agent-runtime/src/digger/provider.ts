@@ -7,46 +7,84 @@
  * to `input.askPerson` → `turn.ask_answer`. Always closes the connection on exit so the pod immediately revokes the
  * attempt's commands, logins and AI-gateway bindings.
  */
+import { type ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
+import { lstat, rm, writeFile } from 'node:fs/promises';
+import { connect } from 'node:net';
+import { dirname, join } from 'node:path';
 import {
   DIGGER_ENV_KEY_MAX,
   DIGGER_ENV_MAX,
   DIGGER_ENV_VALUE_MAX,
   DIGGER_PROTOCOL_VERSION,
+  type DiggerBrowserAccess,
   type DiggerRoute,
+  type DiggerRouteStage,
   type DiggerServerMessage,
   type DiggerTurnStart,
   isDiggerSessionId,
   parseDiggerServerLine,
 } from '@whombat/core';
+import { agentEnv } from '../access';
+import { commandInstall, resolveCommand } from '../access/managed/sandbox';
 import type {
   AgentProvider,
   Availability,
   PodDiggerConnection,
   PodNeeds,
   ProviderCapabilities,
+  SandboxNeeds,
   ToolAsk,
   ToolAskAnswer,
+  TurnBrowserAccess,
   TurnEvent,
   TurnInput,
   TurnSteer,
 } from '../contract';
-import { personPodNeeds } from '../hermes/pod-needs';
-import { hermesPolicy } from '../hermes/policy';
-import { hermesBin, hermesPersonProfile, hermesRoot } from '../hermes/profile';
-import { turnSearchKey } from '../hermes/provider';
+import { HERMES_PROFILE_BUSY } from '../failures';
+import { HERMES_TOOLSETS } from '../hermes/assessment';
+import { clearHermesLogins } from '../hermes/config';
+import { HERMES_MCP_BRIDGE, personPodNeeds } from '../hermes/pod-needs';
+import { cappedTurn, hermesPolicy } from '../hermes/policy';
+import {
+  clearLentLogin,
+  HERMES_PRIVATE_DIRS,
+  hermesBin,
+  hermesFeedbackProfile,
+  hermesPersonProfile,
+  hermesPythonBeside,
+  hermesRoot,
+  lockHermesProfile,
+  prepareHermesProfile,
+  realCommand,
+} from '../hermes/profile';
+import {
+  CHATGPT_LEND_RETRY,
+  CHATGPT_LEND_UNAVAILABLE,
+  CHATGPT_SIGN_IN_AGAIN,
+  LEND_MIN_MS,
+  LOCAL_MODEL_KEY_FILE,
+  turnSearchKey,
+} from '../hermes/provider';
 import { disabledSkills, hermesSkillsDir } from '../hermes/skills';
 import type { ProviderKind } from '../index';
 import { turnEffortOf } from '../models/effort';
 import { isOutsideTurn } from '../outside';
 import { notesMd, soulMd, whombatMd } from '../persona/prompt';
 import { replyLanguageOf } from '../persona/voices';
+import { CLAUDE_KEY_FILE } from '../providers/credential-home';
+import { providerExecutable } from '../providers/drift';
+import { type ChatgptSteps, chatgptLend, chatgptSteps } from '../providers/login/chatgpt';
+import { CHATGPT_STAGING_DIR } from '../providers/signin-executor';
 import { AsyncQueue } from '../support/async-queue';
-import { errorMessage } from '../support/errors';
+import { listedProviderEnv, managedPassEnv } from '../support/env';
+import { errorMessage, trimMessage } from '../support/errors';
 import { resolveDiggerPodConfig } from './entry';
 import { attachDiggerLineReader, sendDiggerClientMessage } from './framing';
 
 export const DIGGER_LABEL = 'Digger';
 const NOBODY_ASKED = 'Nobody could be asked about this here, so it didn’t happen.';
+const EPHEMERAL_SOCKET_NAME = '.dg.sock';
+const STARTUP_LINE_MAX = 64 * 1024;
 
 export interface DiggerProviderOptions {
   kind: ProviderKind;
@@ -55,13 +93,51 @@ export interface DiggerProviderOptions {
   hermesBin?: string;
   /** Profile root (`WHOMBAT_HERMES_ROOT`), shared with `HermesProvider`. */
   root?: string;
+  /** Node binary used to launch ephemeral task-sandbox Digger processes (defaults to current Node). */
+  node?: string;
+  /** ChatGPT sign-in steps used to lend the owner's access token to isolated outsider turns. */
+  chatgptSteps?: ChatgptSteps | null;
   /** Direct connection override for tests running against `DiggerServer` in-process. */
   connect?: (cwd: string, signal?: AbortSignal) => Promise<PodDiggerConnection>;
   /** Maximum time to wait for `ready` after sending `hello` (default 15 s). */
   handshakeTimeoutMs?: number;
+  /** Maximum time to wait for an ephemeral task-sandbox Digger process to start listening (default 15 s). */
+  startTimeoutMs?: number;
   /** Maximum time to wait for `turn.done` after sending `turn.cancel` before closing the socket (default 5 s). */
   cancelGraceMs?: number;
+  /** How long a task-sandbox turn waits for the outsider profile lock (default 10 min). */
+  lockWaitMs?: number;
+  /** Turn time budget used to ensure a lent ChatGPT access token covers the turn (default 8 h). */
+  turnTimeoutMs?: number;
+  /**
+   * Whether an engine this provider starts itself (outsiders' turns) may use the development fake model: only beside
+   * the scripted Hermes, never in production. The pod's Digger gets the same answer through the pod's environment.
+   */
+  allowScriptedFake?: () => boolean;
   log?: (message: string) => void;
+}
+
+async function hasChatgptLogin(profile: string): Promise<boolean> {
+  const info = await lstat(join(profile, 'auth.json')).catch(() => null);
+  return Boolean(info?.isFile());
+}
+
+async function stopChild(child: ChildProcessWithoutNullStreams, detached: boolean): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const exited = new Promise<void>((resolve) => {
+    child.once('exit', () => resolve());
+  });
+  const send = (sig: NodeJS.Signals) => {
+    try {
+      if (detached && child.pid) process.kill(-child.pid, sig);
+      else child.kill(sig);
+    } catch {}
+  };
+  send('SIGTERM');
+  const timer = setTimeout(() => send('SIGKILL'), 2_000);
+  timer.unref?.();
+  await exited;
+  clearTimeout(timer);
 }
 
 function boundedTurnEnv(raw: Record<string, string> | undefined): Record<string, string> | undefined {
@@ -77,27 +153,110 @@ function boundedTurnEnv(raw: Record<string, string> | undefined): Record<string,
   return count > 0 ? out : undefined;
 }
 
-function diggerRouteOf(input: TurnInput, attemptRef: string): DiggerRoute {
+function diggerBrowserOf(
+  browser: TurnBrowserAccess | undefined,
+  includeLogins: boolean,
+): DiggerBrowserAccess | undefined {
+  if (!browser) return undefined;
+  const logins =
+    includeLogins && browser.logins?.length
+      ? browser.logins.map((l) => ({
+          entryId: l.entryId,
+          name: l.name,
+          origin: l.origin,
+          username: l.username,
+          otp: l.otp,
+        }))
+      : undefined;
+  return {
+    cdpUrl: browser.cdpUrl,
+    sites: browser.sites ? [...browser.sites] : null,
+    ...(logins ? { logins } : {}),
+  };
+}
+
+function diggerRouteOf(
+  kind: ProviderKind,
+  input: TurnInput,
+  profile: string,
+  attemptRef: string,
+  useAttemptRef: boolean,
+): DiggerRoute {
+  const ctx = input.context;
+  const stage: DiggerRouteStage = ctx.diggerStage ?? 'pilot';
+  const fallback = ctx.gatewayFallback;
+  const gatewayFallback = fallback
+    ? {
+        from: fallback.from,
+        ...(fallback.code ? { code: fallback.code } : {}),
+        ...(fallback.name ? { name: fallback.name } : {}),
+      }
+    : undefined;
+
   if (input.gateway) {
+    const provider = ctx.gateway?.provider ?? (kind === 'codex' ? 'codex' : 'claude');
     return {
       kind: 'gateway',
+      stage,
+      provider,
       name: input.gateway.name,
       baseUrl: input.gateway.baseUrl,
       home: input.gateway.home,
-      credentialRef: attemptRef,
+      // Inside a pod the forwarder resolves `digger-att-*` to the live attempt token; in a task sandbox it forwards
+      // the dispatch token directly.
+      credentialRef: useAttemptRef ? attemptRef : input.mcp.token,
+      ...(ctx.gateway?.kind ? { gatewayKind: ctx.gateway.kind } : {}),
     };
   }
+
+  if (kind === 'local') {
+    const local = ctx.localModel;
+    if (!local) return { kind: 'none', stage, provider: 'local' };
+    const model = input.model?.trim() || local.defaultModel?.trim() || local.model;
+    return {
+      kind: 'local',
+      stage,
+      baseUrl: input.modelEndpoint ?? local.baseUrl,
+      model,
+      ...(local.apiKey ? { apiKeyFile: join(profile, LOCAL_MODEL_KEY_FILE) } : {}),
+    };
+  }
+
+  if (input.credential?.authMode === 'api_key') {
+    return {
+      kind: 'api_key',
+      stage,
+      provider: kind === 'codex' ? 'codex' : 'claude',
+      apiKeyFile: join(input.credential.home, CLAUDE_KEY_FILE),
+    };
+  }
+
+  if (kind === 'codex') {
+    const mode = input.credential?.authMode;
+    return {
+      kind: 'chatgpt',
+      stage,
+      profileDir: profile,
+      ...(mode === 'chatgpt' || mode === 'access_token' ? { authMode: mode } : {}),
+      ...(gatewayFallback ? { gatewayFallback } : {}),
+    };
+  }
+
   const home =
     input.credential?.env?.CLAUDE_CONFIG_DIR ?? input.credential?.home ?? input.host?.credentialHome;
   if (home) {
     const mode = input.credential?.authMode;
     return {
       kind: 'own_plan',
+      stage,
+      provider: 'claude',
       credentialHome: home,
       ...(mode === 'subscription_cli' || mode === 'api_key' ? { authMode: mode } : {}),
+      ...(gatewayFallback ? { gatewayFallback } : {}),
     };
   }
-  return { kind: 'none' };
+
+  return { kind: 'none', stage, provider: kind };
 }
 
 export class DiggerProvider implements AgentProvider {
@@ -125,8 +284,8 @@ export class DiggerProvider implements AgentProvider {
 
   capabilities(): ProviderCapabilities {
     return {
-      images: false,
-      documents: false,
+      images: true,
+      documents: this.kind === 'claude',
       sessionResume: true,
       cancel: true,
       usage: true,
@@ -143,6 +302,87 @@ export class DiggerProvider implements AgentProvider {
     return { ok: true, version: `Digger (${cfg.entry})` };
   }
 
+  /**
+   * Profile folder (`HERMES_HOME`) for a turn: the person's own profile, or the isolated outsiders' profile
+   * (`profiles/_feedback`) for turns started by outside input.
+   */
+  profileOf(input: Pick<TurnInput, 'context'>): string {
+    return isOutsideTurn(input.context)
+      ? hermesFeedbackProfile(this.#root())
+      : hermesPersonProfile(this.#root());
+  }
+
+  #privateDirs(profile: string): string[] {
+    return profile === hermesPersonProfile(this.#root())
+      ? HERMES_PRIVATE_DIRS.map((d) => join(profile, d))
+      : [];
+  }
+
+  #cli(): string | null {
+    if (this.kind !== 'claude') return null;
+    const env = this.#env();
+    const cmd = providerExecutable('claude', env);
+    return resolveCommand(cmd, env.PATH) ? realCommand(cmd, env) : null;
+  }
+
+  #needsClaudeCli(input: TurnInput): boolean {
+    return this.kind === 'claude' && input.credential?.authMode !== 'api_key';
+  }
+
+  #processEnv(input: TurnInput, profile: string): NodeJS.ProcessEnv {
+    const base = this.#env();
+    const cli = this.#needsClaudeCli(input) ? this.#cli() : null;
+    const home =
+      input.host?.credentialHome && !input.credential && this.kind === 'claude'
+        ? { CLAUDE_CONFIG_DIR: input.host.credentialHome }
+        : {};
+    const env = agentEnv({
+      env: base,
+      login: () => false,
+      pass: managedPassEnv(listedProviderEnv(base)),
+      extra: { ...(input.host?.env ?? {}), ...home, ...(input.credential?.env ?? {}) },
+      mcpToken: input.mcp.token,
+    });
+    return {
+      ...env,
+      HERMES_HOME: profile,
+      ...(cli ? { CLAUDE_SUBSCRIPTION_DIRECTSDK_COMMAND: cli } : {}),
+      // Set on the engine itself, after the agent's allowlist: `WHOMBAT_` variables never reach an agent's commands.
+      ...(this.#options.allowScriptedFake?.() ? { WHOMBAT_DIGGER_ALLOW_SCRIPTED: '1' } : {}),
+    };
+  }
+
+  /**
+   * Task-sandbox mounts for turns that run outside the person's pod (outsiders' turns in `profiles/_feedback`).
+   * Never mounts the owner's profile into an outsider's task sandbox.
+   */
+  async sandboxNeeds(input: TurnInput): Promise<SandboxNeeds> {
+    const profile = this.profileOf(input);
+    await prepareHermesProfile(this.#root(), profile);
+    const env = this.#env();
+    const cfg = resolveDiggerPodConfig(env);
+    const cli = this.#needsClaudeCli(input) ? this.#cli() : null;
+    const bin = realCommand(this.#hermesBin(), env);
+    const node = this.#options.node ?? cfg?.node ?? process.execPath;
+    return {
+      stateDirs: [profile],
+      denied: this.#privateDirs(profile),
+      installs: [
+        ...new Set([
+          ...commandInstall(node, env.PATH),
+          ...(cli ? commandInstall(cli, env.PATH) : []),
+          ...(cfg?.installs ?? []),
+        ]),
+      ],
+      readable: [...new Set([dirname(HERMES_MCP_BRIDGE), ...(cfg?.readable ?? [])])],
+      env: {
+        HERMES_HOME: profile,
+        ...(cli ? { CLAUDE_SUBSCRIPTION_DIRECTSDK_COMMAND: cli } : {}),
+      },
+      ...(input.browser ? { path: [dirname(bin)] } : {}),
+    };
+  }
+
   /** Shares the exact same person pod shape as `HermesProvider` so switching engines never restarts the pod. */
   async podNeeds(input: TurnInput): Promise<PodNeeds | null> {
     return personPodNeeds({ root: this.#root(), bin: this.#hermesBin(), env: this.#env() }, input);
@@ -152,24 +392,42 @@ export class DiggerProvider implements AgentProvider {
   async buildTurnStart(input: TurnInput, attemptRef: string): Promise<DiggerTurnStart> {
     const ctx = input.context;
     const outside = isOutsideTurn(ctx);
-    const profile = hermesPersonProfile(this.#root());
-    const vaultServers = outside ? [] : (input.vaultMcpServers ?? []);
+    const assessment = ctx.dispatch.trigger === 'feedback';
+    const profile = this.profileOf(input);
+    const ownerProfile = hermesPersonProfile(this.#root());
+    const vaultServers = outside || cappedTurn(ctx) ? [] : (input.vaultMcpServers ?? []);
     const privateDirs = [
       ...(input.credential?.home ? [input.credential.home] : []),
       ...(input.host?.credentialHome ? [input.host.credentialHome] : []),
       ...(input.gateway?.home ? [input.gateway.home] : []),
+      // Defense in depth: an outsider turn's file tools can never touch the owner's profile path.
+      ...(outside ? [ownerProfile] : []),
     ];
     const policy = hermesPolicy(ctx, {
       ...(input.replyOnly ? { replyOnly: true } : {}),
       ...(privateDirs.length ? { privateDirs } : {}),
-      pod: {
-        browser: Boolean(input.browser),
-        vault: vaultServers.map((s) => ({ name: s.name, tools: s.tools })),
-      },
+      ...(assessment && input.browser
+        ? { assessorBrowser: { logins: (input.browser.logins?.length ?? 0) > 0 } }
+        : {}),
+      ...(input.pod
+        ? {
+            pod: {
+              browser: Boolean(input.browser),
+              vault: vaultServers.map((s) => ({ name: s.name, tools: s.tools })),
+            },
+          }
+        : {}),
     });
     const notes = notesMd(ctx);
-    const disabled = await disabledSkills(hermesSkillsDir(profile)).catch(() => [] as string[]);
+    const disabled = outside
+      ? []
+      : await disabledSkills(hermesSkillsDir(profile)).catch(() => [] as string[]);
+    const browser = diggerBrowserOf(input.browser, !outside || assessment);
+    const disabledToolsets = assessment
+      ? HERMES_TOOLSETS.filter((t) => !(Boolean(browser) && t === 'browser'))
+      : undefined;
     const env = boundedTurnEnv(input.host?.env);
+    const useAttemptRef = Boolean(input.pod || this.#options.connect);
     return {
       type: 'turn.start',
       dispatchId: ctx.dispatch.id,
@@ -177,6 +435,9 @@ export class DiggerProvider implements AgentProvider {
       resumeSessionId: isDiggerSessionId(input.resumeSessionId) ? input.resumeSessionId : null,
       ...(input.freshIfSessionGone !== undefined ? { freshIfSessionGone: input.freshIfSessionGone } : {}),
       ...(input.replyOnly !== undefined ? { replyOnly: input.replyOnly } : {}),
+      ...(outside ? { outside: true } : {}),
+      ...(assessment ? { assessment: true } : {}),
+      profileDir: profile,
       prompt: input.prompt,
       attachments: (input.attachments ?? []).map((a) => ({
         id: a.id,
@@ -202,42 +463,301 @@ export class DiggerProvider implements AgentProvider {
       },
       replyLanguage: replyLanguageOf(ctx),
       braveApiKey: turnSearchKey(input, { outside, pod: Boolean(input.pod) }),
+      ...(browser ? { browser } : {}),
       disabledSkills: disabled,
-      route: diggerRouteOf(input, attemptRef),
+      ...(disabledToolsets ? { disabledToolsets } : {}),
+      route: diggerRouteOf(this.kind, input, profile, attemptRef, useAttemptRef),
       attemptRef,
       ...(env ? { env } : {}),
     };
   }
 
+  async #lendChatgpt(to: string, signal: AbortSignal): Promise<Extract<TurnEvent, { type: 'error' }> | null> {
+    const env = this.#env();
+    const steps =
+      this.#options.chatgptSteps !== undefined
+        ? this.#options.chatgptSteps
+        : chatgptSteps(hermesPythonBeside(this.#hermesBin(), env), env);
+    if (!steps) return { type: 'error', message: CHATGPT_LEND_UNAVAILABLE, retryable: false };
+    const root = this.#root();
+    const lent = await chatgptLend(steps, {
+      profile: hermesPersonProfile(root),
+      to,
+      minSeconds: Math.max(LEND_MIN_MS, this.#options.turnTimeoutMs ?? 8 * 3_600_000) / 1000,
+      scratchParent: join(root, CHATGPT_STAGING_DIR),
+      signal,
+    });
+    if (lent.ok) {
+      this.#options.log?.(
+        `lent the ChatGPT access token to the outsiders' profile${lent.expiresAt ? ` until ${lent.expiresAt}` : ''}`,
+      );
+      return null;
+    }
+    this.#options.log?.(`no ChatGPT token lent (${lent.refusal}): ${lent.detail}`);
+    if (lent.refusal === 'sign_in') {
+      return {
+        type: 'error',
+        message: CHATGPT_SIGN_IN_AGAIN,
+        retryable: false,
+        credentialState: 'auth_revoked',
+      };
+    }
+    if (lent.refusal === 'unavailable') {
+      return { type: 'error', message: CHATGPT_LEND_UNAVAILABLE, retryable: false };
+    }
+    return { type: 'error', message: CHATGPT_LEND_RETRY, retryable: true };
+  }
+
+  /**
+   * Starts a per-turn Digger process inside the turn's task sandbox (used for outsider turns so they never share the
+   * person's pod or profile) and returns the connected socket plus an async cleanup handle.
+   */
+  async #openEphemeral(
+    input: TurnInput,
+    profile: string,
+    signal: AbortSignal,
+  ): Promise<{ conn: PodDiggerConnection; cleanup: () => Promise<void> }> {
+    const cfg = resolveDiggerPodConfig(this.#env());
+    if (!cfg) {
+      throw new Error('Digger isn’t installed on this Whombat.');
+    }
+    const socketPath = join(profile, EPHEMERAL_SOCKET_NAME);
+    await rm(socketPath, { force: true });
+    const node = this.#options.node ?? cfg.node ?? process.execPath;
+    const args = [...cfg.args, '--socket', socketPath];
+    const env = this.#processEnv(input, profile);
+    const detached = !input.host?.spawn;
+    const child = input.host?.spawn
+      ? input.host.spawn(node, args, { cwd: input.cwd, env })
+      : spawn(node, args, { cwd: input.cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
+    child.stdin.on('error', () => {});
+    child.stdout.on('error', () => {});
+    const stderrLines: string[] = [];
+    child.stderr.on('data', (chunk: Buffer | string) => {
+      const text = chunk.toString('utf8').trim();
+      if (!text) return;
+      for (const line of text.split('\n')) {
+        stderrLines.push(line);
+        if (stderrLines.length > 20) stderrLines.shift();
+      }
+    });
+
+    const cleanup = async () => {
+      await stopChild(child, detached);
+      await rm(socketPath, { force: true }).catch(() => {});
+    };
+
+    try {
+      await new Promise<void>((resolve, reject) => {
+        let buf = '';
+        let settled = false;
+        const finish = (err?: Error) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          signal.removeEventListener('abort', onAbort);
+          child.stdout.off('data', onData);
+          child.off('exit', onExit);
+          child.off('error', onError);
+          if (err) reject(err);
+          else resolve();
+        };
+        const timer = setTimeout(() => {
+          finish(new Error('Digger didn’t become ready in time'));
+        }, this.#options.startTimeoutMs ?? 15_000);
+        timer.unref?.();
+        const onAbort = () => finish(new Error('Turn aborted while starting Digger'));
+        if (signal.aborted) {
+          onAbort();
+          return;
+        }
+        signal.addEventListener('abort', onAbort, { once: true });
+        const onData = (chunk: Buffer | string) => {
+          buf += chunk.toString('utf8');
+          const nl = buf.indexOf('\n');
+          if (nl < 0) {
+            if (buf.length > STARTUP_LINE_MAX) finish(new Error('Digger’s startup line was too long'));
+            return;
+          }
+          const line = buf.slice(0, nl);
+          if (!line.startsWith('{"ready":true')) {
+            finish(new Error(`Digger said ${line.slice(0, 200)}`));
+            return;
+          }
+          finish();
+        };
+        const onExit = (code: number | null, sig: NodeJS.Signals | null) => {
+          const tail = stderrLines.slice(-2).join(' ');
+          finish(new Error(`Digger exited before ready (${code ?? sig}${tail ? `: ${tail}` : ''})`));
+        };
+        const onError = (err: Error) => finish(new Error(`Digger couldn’t start (${err.message})`));
+        child.stdout.on('data', onData);
+        child.once('exit', onExit);
+        child.once('error', onError);
+      });
+
+      const socket = connect(socketPath);
+      await new Promise<void>((resolve, reject) => {
+        socket.once('connect', resolve);
+        socket.once('error', reject);
+      });
+      let closed = false;
+      const attemptRef = `digger-att-${input.context.dispatch.id}-${Math.max(1, input.context.dispatch.attempts ?? 1)}`;
+      return {
+        conn: {
+          socket,
+          attemptRef,
+          close: () => {
+            if (closed) return;
+            closed = true;
+            socket.destroy();
+          },
+        },
+        cleanup,
+      };
+    } catch (err) {
+      await cleanup();
+      throw err;
+    }
+  }
+
   async *runTurn(input: TurnInput, signal: AbortSignal): AsyncGenerator<TurnEvent> {
     if (signal.aborted) return;
-    const podConnect = input.pod?.connect;
-    const connectFn = podConnect
-      ? (cwd: string, sig?: AbortSignal) => podConnect(cwd, sig)
-      : this.#options.connect;
-    if (!connectFn) {
+    const outside = isOutsideTurn(input.context);
+    const profile = this.profileOf(input);
+
+    if (this.kind === 'local' && !input.context.localModel) {
       yield {
         type: 'error',
-        message: 'Digger needs a pod connection to run this turn.',
+        message:
+          'I can’t reply yet: the custom AI model isn’t set up. Set it up in Settings → AI, then ask me again.',
         retryable: false,
       };
       return;
     }
 
-    let conn: PodDiggerConnection | null = null;
-    try {
-      conn = await connectFn(input.cwd, signal);
-    } catch (err) {
-      if (signal.aborted) return;
+    const chatgpt =
+      this.kind === 'codex' &&
+      !input.gateway &&
+      (input.credential?.authMode === 'chatgpt' || input.credential?.authMode === 'access_token');
+    const lend = chatgpt && outside;
+    if (chatgpt && !lend && !(await hasChatgptLogin(profile))) {
       yield {
         type: 'error',
-        message: `Couldn’t connect to Digger (${errorMessage(err)}).`,
-        retryable: true,
+        message: CHATGPT_SIGN_IN_AGAIN,
+        retryable: false,
+        credentialState: 'auth_revoked',
       };
       return;
     }
 
-    const activeConn = conn;
+    const writeLocalKey = async (): Promise<boolean> => {
+      if (this.kind !== 'local' || !input.context.localModel?.apiKey) return false;
+      await prepareHermesProfile(this.#root(), profile);
+      await writeFile(join(profile, LOCAL_MODEL_KEY_FILE), `${input.context.localModel.apiKey}\n`, {
+        mode: 0o600,
+      });
+      return true;
+    };
+
+    const podConnect = input.pod?.connect;
+    const directConnect = podConnect
+      ? (cwd: string, sig?: AbortSignal) => podConnect(cwd, sig)
+      : this.#options.connect;
+
+    if (directConnect) {
+      let wroteKey = false;
+      try {
+        wroteKey = await writeLocalKey();
+      } catch (err) {
+        yield { type: 'error', message: trimMessage(errorMessage(err)), retryable: false };
+        return;
+      }
+      let conn: PodDiggerConnection | null = null;
+      try {
+        conn = await directConnect(input.cwd, signal);
+      } catch (err) {
+        if (wroteKey && outside)
+          await rm(join(profile, LOCAL_MODEL_KEY_FILE), { force: true }).catch(() => {});
+        if (signal.aborted) return;
+        yield {
+          type: 'error',
+          message: `Couldn’t connect to Digger (${errorMessage(err)}).`,
+          retryable: true,
+        };
+        return;
+      }
+      try {
+        yield* this.#runConnected(input, conn, signal);
+      } finally {
+        if (wroteKey && outside)
+          await rm(join(profile, LOCAL_MODEL_KEY_FILE), { force: true }).catch(() => {});
+      }
+      return;
+    }
+
+    // No pod connection: run an ephemeral Digger engine inside the turn's own task sandbox (outsiders' turns).
+    try {
+      await prepareHermesProfile(this.#root(), profile);
+    } catch (err) {
+      yield { type: 'error', message: trimMessage(errorMessage(err)), retryable: false };
+      return;
+    }
+
+    let lock: Awaited<ReturnType<typeof lockHermesProfile>>;
+    try {
+      lock = await lockHermesProfile(this.#root(), profile, {
+        holder: input.context.dispatch.id,
+        waitMs: this.#options.lockWaitMs ?? 10 * 60_000,
+        signal,
+      });
+    } catch (err) {
+      if (signal.aborted) return;
+      this.#options.log?.(`profile busy: ${errorMessage(err)}`);
+      yield { type: 'error', message: HERMES_PROFILE_BUSY, retryable: true };
+      return;
+    }
+
+    let wroteKey = false;
+    let ephemeralCleanup: (() => Promise<void>) | null = null;
+    try {
+      if (lend) {
+        const refused = await this.#lendChatgpt(profile, signal);
+        if (refused) {
+          yield refused;
+          return;
+        }
+      }
+      wroteKey = await writeLocalKey();
+      let opened: { conn: PodDiggerConnection; cleanup: () => Promise<void> };
+      try {
+        opened = await this.#openEphemeral(input, profile, signal);
+        ephemeralCleanup = opened.cleanup;
+      } catch (err) {
+        if (signal.aborted) return;
+        const msg = errorMessage(err);
+        yield {
+          type: 'error',
+          message: `Couldn’t start Digger (${msg}).`,
+          retryable: !msg.includes('isn’t installed'),
+        };
+        return;
+      }
+      yield* this.#runConnected(input, opened.conn, signal);
+    } finally {
+      await ephemeralCleanup?.();
+      if (wroteKey && outside) await rm(join(profile, LOCAL_MODEL_KEY_FILE), { force: true }).catch(() => {});
+      await clearHermesLogins(profile).catch(() => {});
+      if (lend) await clearLentLogin(this.#root()).catch(() => {});
+      await lock.release();
+    }
+  }
+
+  async *#runConnected(
+    input: TurnInput,
+    activeConn: PodDiggerConnection,
+    signal: AbortSignal,
+  ): AsyncGenerator<TurnEvent> {
     const dispatchId = input.context.dispatch.id;
     const events = new AsyncQueue<TurnEvent>();
     const asking = new Set<AbortController>();

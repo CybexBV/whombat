@@ -1,12 +1,21 @@
 /**
- * Model transport chooser for Digger turns: selects Claude Code (personal plan or AI gateway)
- * from `turn.start.route`, falls back to the development-only scripted fake when explicitly allowed
- * outside production, and exposes a chooser seam so additional routes plug in without changing
- * `DiggerTurnRunner`.
+ * Model transport chooser for Digger turns: translates `turn.start.route` via
+ * `turnRouteDataFromDiggerRoute` and constructs the concrete `ModelTransport` through
+ * `chooseRouteTransport` (Claude subscription, Claude & ChatGPT AI gateway, Anthropic & OpenAI API
+ * keys, ChatGPT subscription with `auth.lock`, and local Chat Completions endpoints), keeps the
+ * development-only scripted fake when explicitly allowed outside production, and fails closed with
+ * a plain-English refusal on any unknown or disallowed route.
  */
+import { join } from 'node:path';
 import type { DiggerRoute, DiggerTurnStart } from '@whombat/core';
-import { CLAUDE_DEFAULT_MODEL, ClaudeModelTransport } from './claude/index.js';
+import { CLAUDE_DEFAULT_MODEL } from './claude/index.js';
 import { type ModelTransport, ModelTransportError } from './model/types.js';
+import {
+  chooseRouteTransport,
+  RouteSelectionError,
+  type TurnRouteData,
+  turnRouteDataFromDiggerRoute,
+} from './routes/index.js';
 import { createScriptedDevTransport } from './scripted.js';
 
 export const DEFAULT_DIGGER_MODEL = CLAUDE_DEFAULT_MODEL;
@@ -18,19 +27,103 @@ export interface TransportChooserContext {
   readonly env: Readonly<NodeJS.ProcessEnv>;
   /** True only on a development box when scripted stand-in turns are explicitly allowed (never production). */
   readonly allowScriptedFake: boolean;
+  /** Optional HTTP fetch override forwarded to HTTP-based parity transports (tests). */
+  readonly fetch?: typeof globalThis.fetch;
+  /** Optional clock override forwarded to parity transports (tests). */
+  readonly now?: () => number;
 }
 
 /**
- * Seam for routing additional model providers (for example API keys, ChatGPT, or local models).
- * Returning `null` or `undefined` falls back to Digger's built-in Claude pilot chooser.
+ * Seam for overriding model transport selection in tests or custom hosts.
+ * Returning `null` or `undefined` falls back to Digger's built-in route chooser.
  */
 export type TransportChooser = (
   ctx: TransportChooserContext,
 ) => Promise<ModelTransport | null | undefined> | ModelTransport | null | undefined;
 
+function routeSelectionToPlainError(err: RouteSelectionError): ModelTransportError {
+  const detail = err.message.trim();
+  const message = detail
+    ? `Digger can’t run this turn’s AI route: ${detail}`
+    : 'Digger can’t run this turn’s AI route. Check Settings → AI and try again.';
+  return new ModelTransportError({
+    message,
+    code: 'request_rejected',
+    retryable: false,
+  });
+}
+
+function enrichRouteData(base: TurnRouteData, ctx: TransportChooserContext): TurnRouteData {
+  const { route, start, profileDir } = ctx;
+  const sessionId = start.resumeSessionId ?? undefined;
+  let result: TurnRouteData = base;
+
+  if (result.chatgpt) {
+    result = {
+      ...result,
+      chatgpt: {
+        ...result.chatgpt,
+        profileDir: result.chatgpt.profileDir.trim() || profileDir,
+        fast: Boolean(start.fast),
+        ...(sessionId ? { sessionId } : {}),
+      },
+    };
+  }
+
+  if (result.apiKey && sessionId && !result.apiKey.promptCacheKey) {
+    result = {
+      ...result,
+      apiKey: {
+        ...result.apiKey,
+        promptCacheKey: sessionId,
+      },
+    };
+  }
+
+  if (route.kind === 'own_plan' && result.stage === 'parity') {
+    if (route.authMode === 'api_key' && !result.apiKey) {
+      result = {
+        ...result,
+        apiKey: {
+          apiKeyFile: join(route.credentialHome, 'api-key'),
+          ...(sessionId ? { promptCacheKey: sessionId } : {}),
+        },
+      };
+    } else if (route.provider === 'codex' && route.authMode !== 'api_key' && !result.chatgpt) {
+      result = {
+        ...result,
+        chatgpt: {
+          profileDir: route.credentialHome || profileDir,
+          fast: Boolean(start.fast),
+          ...(sessionId ? { sessionId } : {}),
+        },
+      };
+    }
+  }
+
+  return result;
+}
+
+/** True when the turn's route uses a model family with native image input support. */
+export function routeSupportsNativeVision(route: DiggerRoute): boolean {
+  switch (route.kind) {
+    case 'gateway':
+    case 'own_plan':
+    case 'api_key':
+    case 'chatgpt':
+    case 'none':
+      return true;
+    case 'local':
+      return false;
+    default:
+      return false;
+  }
+}
+
 /**
  * Resolves the `ModelTransport` for one `turn.start`. Throws `ModelTransportError` when no usable
- * route exists (failing closed on `route.kind === 'none'` outside development stand-in mode).
+ * route exists (failing closed on `route.kind === 'none'` outside development stand-in mode, and on
+ * any unknown, pilot-disallowed, or incomplete route configuration).
  */
 export async function chooseModelTransport(
   ctx: TransportChooserContext,
@@ -41,43 +134,52 @@ export async function chooseModelTransport(
     if (custom) return custom;
   }
 
-  const { route, env } = ctx;
+  const { route, env, fetch, now } = ctx;
+
   switch (route.kind) {
-    case 'own_plan': {
-      if (route.authMode === 'api_key') {
-        throw new ModelTransportError({
-          message:
-            'API-key Claude routes are not enabled on Digger yet. Switch back to Hermes or use your Claude sign-in.',
-          code: 'request_rejected',
-          retryable: false,
-        });
-      }
-      return new ClaudeModelTransport({
-        mode: 'subscription',
-        claudeConfigDir: route.credentialHome,
-        env,
-      });
-    }
-
-    case 'gateway': {
-      return new ClaudeModelTransport({
-        mode: 'gateway',
-        gatewayBaseUrl: route.baseUrl,
-        gatewayToken: route.credentialRef,
-        env,
-      });
-    }
-
     case 'none': {
       const isProd = process.env.NODE_ENV === 'production' || env.NODE_ENV === 'production';
       if (ctx.allowScriptedFake && !isProd) {
         return createScriptedDevTransport();
       }
       throw new ModelTransportError({
-        message: 'Claude isn’t signed in on this Whombat yet. Sign in under Settings → AI, then try again.',
+        message: 'No AI account is signed in for this turn. Check Settings → AI, then try again.',
         code: 'logged_out',
         retryable: false,
         credentialState: 'auth_expired',
+      });
+    }
+
+    case 'gateway':
+    case 'own_plan':
+    case 'chatgpt':
+    case 'api_key':
+    case 'local': {
+      const base = turnRouteDataFromDiggerRoute(route, {
+        claude: { env },
+        ...(fetch ? { fetch } : {}),
+        ...(now ? { now } : {}),
+      });
+      const routeData = enrichRouteData(base, ctx);
+      try {
+        return chooseRouteTransport(routeData).transport;
+      } catch (err) {
+        if (err instanceof ModelTransportError) throw err;
+        if (err instanceof RouteSelectionError) throw routeSelectionToPlainError(err);
+        throw new ModelTransportError({
+          message: `Digger couldn’t set up the AI route for this turn: ${err instanceof Error ? err.message : String(err)}`,
+          code: 'request_rejected',
+          retryable: false,
+        });
+      }
+    }
+
+    default: {
+      const unknownKind = (route as { kind?: unknown })?.kind;
+      throw new ModelTransportError({
+        message: `Digger can’t run this turn because the AI route "${String(unknownKind ?? 'unknown')}" isn’t supported.`,
+        code: 'request_rejected',
+        retryable: false,
       });
     }
   }

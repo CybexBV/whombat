@@ -453,10 +453,14 @@ export class RunnerRuntime {
           });
           continue;
         }
-        const gateway = outcome.gateway;
+        const { gateway, gatewayFallback, diggerStage } = outcome;
         await this.settleStatus(row);
         try {
-          return await buildDispatchContext(this.services, row, { gateway });
+          return await buildDispatchContext(this.services, row, {
+            gateway,
+            gatewayFallback,
+            ...(diggerStage ? { diggerStage } : {}),
+          });
         } catch (err) {
           // A retried assessment turn whose assessment is already recorded: done, without a turn or a message.
           if (err instanceof AssessmentAlreadyRecorded) {
@@ -533,6 +537,7 @@ export class RunnerRuntime {
           d: dispatches,
           provider: turnProviderSql,
           diggerNewChats: burrows.diggerNewChats,
+          diggerAllTurns: burrows.diggerAllTurns,
           threadEngine: chatThreadEngines.engine,
         })
         .from(dispatches)
@@ -584,7 +589,7 @@ export class RunnerRuntime {
         .limit(20);
       // Oldest first within a place (agent, conversation, thread): a pass considers only its oldest candidate.
       const taken = new Set<string>();
-      for (const { d, provider, diggerNewChats, threadEngine } of candidates) {
+      for (const { d, provider, diggerNewChats, diggerAllTurns, threadEngine } of candidates) {
         const pair = placeKey(d);
         if (taken.has(pair)) continue;
         taken.add(pair);
@@ -639,6 +644,7 @@ export class RunnerRuntime {
           capped,
           provider: provider as AgentProvider,
           diggerNewChats,
+          diggerAllTurns,
           threadEngine: threadEngine ?? DEFAULT_AGENT_ENGINE,
           claudeOwnAuthMode,
         });
@@ -665,7 +671,7 @@ export class RunnerRuntime {
             : keptSession
               ? { providerSessionId: keptSession }
               : d.runId
-                ? await previousSessionForRun(this.services, d.runId, d.id, capped)
+                ? await previousSessionForRun(this.services, d.runId, d.id, capped, engine)
                 : null;
         const [claimed] = await tx
           .update(dispatches)

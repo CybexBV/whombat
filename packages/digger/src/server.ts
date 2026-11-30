@@ -141,6 +141,13 @@ export class DiggerServer {
       for (const queued of this.#queue.splice(0)) this.#cancelTurn(queued, 'shutdown');
       for (const active of [...this.#active]) this.#cancelTurn(active, 'shutdown');
       await Promise.allSettled([...this.#activeDone]);
+      if (this.#runner.close) {
+        try {
+          await this.#runner.close();
+        } catch (err) {
+          this.#log(`runner close failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
       for (const client of [...this.#clients]) {
         client.closed = true;
         client.socket.destroy();
@@ -379,6 +386,9 @@ export class DiggerServer {
 
   async #execute(turn: ManagedTurn): Promise<void> {
     const dispatchId = turn.start.dispatchId;
+    let emittedSessionKey: string | null = null;
+    const isTurnSessionForgotten = (): boolean =>
+      emittedSessionKey !== null && this.sessions.isForgotten(emittedSessionKey);
     const ctx: TurnContext = {
       sessions: this.sessions,
       signal: turn.controller.signal,
@@ -386,15 +396,21 @@ export class DiggerServer {
         if (turn.state !== 'running' || turn.conn.closed) return;
         if (event.type === 'session') {
           const key = sessionKeyOf(event.sessionId);
-          if (key && !this.#activeSessions.has(key)) {
-            turn.sessionKeys.add(key);
-            this.#activeSessions.add(key);
+          if (key) {
+            emittedSessionKey = key;
+            if (this.sessions.isForgotten(key)) return;
+            if (!this.#activeSessions.has(key)) {
+              turn.sessionKeys.add(key);
+              this.#activeSessions.add(key);
+            }
           }
+        } else if (isTurnSessionForgotten()) {
+          return;
         }
         this.#send(turn.conn, { type: 'turn.event', dispatchId, event });
       },
       steered: (id) => {
-        if (turn.state !== 'running' || turn.conn.closed) return;
+        if (turn.state !== 'running' || turn.conn.closed || isTurnSessionForgotten()) return;
         this.#send(turn.conn, { type: 'turn.steered', dispatchId, id });
       },
       onSteer: (listener) => {

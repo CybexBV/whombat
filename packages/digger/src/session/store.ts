@@ -11,6 +11,10 @@ import { DIGGER_SESSION_PREFIX, isDiggerSessionId } from '@whombat/core';
 import type { ModelMessage } from '../model/types.js';
 import type {
   AppendMessageOptions,
+  CompactSessionOptions,
+  RecordAuxUsageOptions,
+  SessionAuxUsageEntry,
+  SessionCompactionEntry,
   SessionLogEntry,
   SessionMessageEntry,
   SessionMetaEntry,
@@ -115,6 +119,62 @@ function parseSessionLine(raw: string): SessionLogEntry | null {
     };
   }
 
+  if (parsed.type === 'compaction') {
+    if (
+      typeof parsed.seq !== 'number' ||
+      !Number.isInteger(parsed.seq) ||
+      parsed.seq < 1 ||
+      typeof parsed.atMs !== 'number' ||
+      !Number.isFinite(parsed.atMs) ||
+      !Array.isArray(parsed.messages) ||
+      !parsed.messages.every((m) => isValidModelMessage(m))
+    ) {
+      return null;
+    }
+    if (parsed.summary !== undefined && typeof parsed.summary !== 'string') return null;
+    if (parsed.dispatchId !== undefined && typeof parsed.dispatchId !== 'string') return null;
+    if (
+      parsed.compactedBeforeSeq !== undefined &&
+      (typeof parsed.compactedBeforeSeq !== 'number' || !Number.isInteger(parsed.compactedBeforeSeq))
+    ) {
+      return null;
+    }
+    return {
+      v: 1,
+      type: 'compaction',
+      seq: parsed.seq,
+      messages: parsed.messages as ModelMessage[],
+      ...(parsed.summary !== undefined ? { summary: parsed.summary } : {}),
+      ...(parsed.compactedBeforeSeq !== undefined ? { compactedBeforeSeq: parsed.compactedBeforeSeq } : {}),
+      ...(parsed.dispatchId !== undefined ? { dispatchId: parsed.dispatchId } : {}),
+      atMs: parsed.atMs,
+    };
+  }
+
+  if (parsed.type === 'aux_usage') {
+    if (
+      (parsed.task !== 'background_review' && parsed.task !== 'background_compression') ||
+      typeof parsed.model !== 'string' ||
+      typeof parsed.atMs !== 'number' ||
+      !Number.isFinite(parsed.atMs) ||
+      !isPlainObject(parsed.usage) ||
+      typeof parsed.usage.inputTokens !== 'number' ||
+      typeof parsed.usage.outputTokens !== 'number'
+    ) {
+      return null;
+    }
+    if (parsed.dispatchId !== undefined && typeof parsed.dispatchId !== 'string') return null;
+    return {
+      v: 1,
+      type: 'aux_usage',
+      task: parsed.task,
+      model: parsed.model,
+      usage: parsed.usage as unknown as SessionAuxUsageEntry['usage'],
+      ...(parsed.dispatchId !== undefined ? { dispatchId: parsed.dispatchId } : {}),
+      atMs: parsed.atMs,
+    };
+  }
+
   return null;
 }
 
@@ -134,9 +194,10 @@ export class SessionCorruptError extends Error {
 interface WarmSessionState {
   readonly id: string;
   readonly createdAtMs: number;
-  readonly entries: SessionMessageEntry[];
-  readonly messages: ModelMessage[];
+  entries: SessionMessageEntry[];
+  messages: ModelMessage[];
   nextSeq: number;
+  revision: number;
   lastResumeInfo: SessionResumeInfo;
 }
 
@@ -156,6 +217,11 @@ export class DiggerSession {
 
   get createdAtMs(): number {
     return this.#state.createdAtMs;
+  }
+
+  /** Monotonic revision incremented on every append or compaction (for optimistic concurrency). */
+  get revision(): number {
+    return this.#state.revision;
   }
 
   /** Information about how this session was last opened/resumed. */
@@ -192,6 +258,18 @@ export class DiggerSession {
     options: AppendMessageOptions = {},
   ): Promise<readonly SessionMessageEntry[]> {
     return await this.#store._appendBatch(this.#state, messages, options);
+  }
+
+  /**
+   * Commits a compacted message history as an append-only compaction checkpoint so cold resumes use
+   * the compacted history while earlier raw messages stay searchable. Returns false if forgotten or
+   * if `expectedRevision` no longer matches.
+   */
+  async replaceCompacted(
+    messages: readonly ModelMessage[],
+    options: CompactSessionOptions = {},
+  ): Promise<boolean> {
+    return await this.#store._compact(this.#state, messages, options);
   }
 }
 
@@ -246,6 +324,7 @@ export class SessionStore {
       entries: [],
       messages: [],
       nextSeq: 1,
+      revision: 0,
       lastResumeInfo: { fromWarmCache: false, recoveredTornLine: false },
     };
 
@@ -318,6 +397,7 @@ export class SessionStore {
     let lastValidEndByte = 0;
     let lastValidHadNewline = true;
     let maxSeq = 0;
+    let revision = 0;
     const entries: SessionMessageEntry[] = [];
     const messages: ModelMessage[] = [];
 
@@ -339,23 +419,38 @@ export class SessionStore {
 
       if (parsed.type === 'meta') {
         createdAtMs = parsed.createdAtMs;
-      } else {
+      } else if (parsed.type === 'message') {
         entries.push(parsed);
         messages.push(parsed.message);
         if (parsed.seq > maxSeq) maxSeq = parsed.seq;
+        revision += 1;
+      } else if (parsed.type === 'compaction') {
+        messages.length = 0;
+        messages.push(...parsed.messages);
+        if (parsed.seq > maxSeq) maxSeq = parsed.seq;
+        revision += 1;
       }
     }
 
-    if (!sawValidEntry) {
-      // File had only empty bytes or a single torn header line: never durably created.
+    if (!sawValidEntry || this.#forgotten.has(sessionId)) {
+      // File had only empty bytes or a single torn header line, or was forgotten while reading.
       return null;
     }
 
-    if (recoveredTornLine) {
-      await truncate(filePath, lastValidEndByte);
-    } else if (!lastValidHadNewline) {
-      // Ensure the next append starts cleanly on a new line.
-      await appendFile(filePath, '\n', 'utf8');
+    if (recoveredTornLine || !lastValidHadNewline) {
+      await this.#enqueueFileOp(sessionId, async () => {
+        if (this.#forgotten.has(sessionId)) return;
+        if (recoveredTornLine) {
+          await truncate(filePath, lastValidEndByte);
+        } else {
+          // Ensure the next append starts cleanly on a new line.
+          await appendFile(filePath, '\n', 'utf8');
+        }
+      });
+    }
+
+    if (this.#forgotten.has(sessionId)) {
+      return null;
     }
 
     const state: WarmSessionState = {
@@ -364,6 +459,7 @@ export class SessionStore {
       entries,
       messages,
       nextSeq: maxSeq + 1,
+      revision,
       lastResumeInfo: { fromWarmCache: false, recoveredTornLine },
     };
     this.#putWarm(state);
@@ -457,8 +553,77 @@ export class SessionStore {
       state.entries.push(entry);
       state.messages.push(entry.message);
     }
+    state.revision += 1;
     this.#putWarm(state);
     return added;
+  }
+
+  /** @internal Appends a compaction checkpoint and replaces the active warm message list. */
+  async _compact(
+    state: WarmSessionState,
+    messages: readonly ModelMessage[],
+    options: CompactSessionOptions,
+  ): Promise<boolean> {
+    if (this.#forgotten.has(state.id)) return false;
+    if (options.expectedRevision !== undefined && state.revision !== options.expectedRevision) {
+      return false;
+    }
+
+    const atMs = options.atMs ?? this.#now();
+    const compactedBeforeSeq = Math.max(0, state.nextSeq - 1);
+    const entry: SessionCompactionEntry = {
+      v: 1,
+      type: 'compaction',
+      seq: state.nextSeq++,
+      messages: messages.slice(),
+      ...(options.summary !== undefined ? { summary: options.summary } : {}),
+      ...(compactedBeforeSeq > 0 ? { compactedBeforeSeq } : {}),
+      ...(options.dispatchId !== undefined ? { dispatchId: options.dispatchId } : {}),
+      atMs,
+    };
+    const payload = `${JSON.stringify(entry)}\n`;
+
+    const filePath = this.pathFor(state.id);
+    let applied = false;
+    await this.#enqueueFileOp(state.id, async () => {
+      if (this.#forgotten.has(state.id)) return;
+      if (options.expectedRevision !== undefined && state.revision !== options.expectedRevision) {
+        return;
+      }
+      await this.#ensureDir(dirname(filePath));
+      await appendFile(filePath, payload, { encoding: 'utf8', mode: 0o600 });
+      state.messages.length = 0;
+      state.messages.push(...entry.messages);
+      state.revision += 1;
+      applied = true;
+    });
+
+    if (!applied || this.#forgotten.has(state.id)) {
+      return false;
+    }
+    this.#putWarm(state);
+    return true;
+  }
+
+  /** Appends an auxiliary usage entry (post-answer review or background compression) to a session log. */
+  async recordAuxUsage(sessionId: string, options: RecordAuxUsageOptions): Promise<void> {
+    if (!isDiggerSessionId(sessionId) || this.#forgotten.has(sessionId)) return;
+    const filePath = this.pathFor(sessionId);
+    const entry: SessionAuxUsageEntry = {
+      v: 1,
+      type: 'aux_usage',
+      task: options.task,
+      model: options.model,
+      usage: options.usage,
+      ...(options.dispatchId !== undefined ? { dispatchId: options.dispatchId } : {}),
+      atMs: options.atMs ?? this.#now(),
+    };
+    const payload = `${JSON.stringify(entry)}\n`;
+    await this.#enqueueFileOp(sessionId, async () => {
+      if (this.#forgotten.has(sessionId)) return;
+      await this.#ensureDir(dirname(filePath));
+      await appendFile(filePath, payload, { encoding: 'utf8', mode: 0o600 });
+    });
   }
 
   #putWarm(state: WarmSessionState): void {

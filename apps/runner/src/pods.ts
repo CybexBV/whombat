@@ -271,7 +271,13 @@ interface LiveTurn {
   readonly connections: Set<PodDiggerConnection>;
 }
 
-/** What a turn leaves for Hermes's review after its answer: its egress and gateway token, for a while. */
+/** A closed Digger attempt's gateway token, kept for its review after the answer (model calls only), for a while. */
+interface LingeringAttempt {
+  token: string;
+  until: number;
+}
+
+/** What a turn leaves for the review after its answer: its egress and (Hermes's) gateway token, for a while. */
 interface Lingering {
   egress: EgressPolicy;
   gatewayToken: string | null;
@@ -290,6 +296,8 @@ class Pod {
   readonly sessions = new Map<string, LiveTurn>();
   /** Per-connection Digger attempt bindings, removed immediately when the connection closes. */
   readonly attemptBindings = new Map<string, AttemptBinding>();
+  /** Closed attempts' gateway tokens, by attempt reference, until their review after the answer has had its time. */
+  readonly lingeringAttempts = new Map<string, LingeringAttempt>();
   lingering: Lingering[] = [];
   /** A sign-in of the person changed (`retire`): no new turn here, the pod stops once idle. */
   retiring = false;
@@ -320,14 +328,16 @@ class Pod {
 
   /**
    * Resolves the gateway agent token for a pod request:
-   * - A Digger attempt reference (`digger-att-*`) resolves strictly to that live attempt binding and never falls back.
+   * - A Digger attempt reference (`digger-att-*`) resolves strictly to that attempt: live, or closed while its review
+   *   after the answer may still run. It never falls back to another turn's token.
    * - Otherwise (Hermes's placeholder key), returns the newest live Hermes turn's token or a lingering Hermes turn's.
    */
   gatewayToken(now: number, presented: string | null = null): string | null {
     if (presented?.startsWith(DIGGER_ATTEMPT_REF_PREFIX)) {
       const binding = this.attemptBindings.get(presented);
-      if (!binding || binding.revoked) return null;
-      return binding.turn.routes.gatewayToken;
+      if (binding && !binding.revoked) return binding.turn.routes.gatewayToken;
+      const left = this.lingeringAttempts.get(presented);
+      return left && left.until > now ? left.token : null;
     }
     let best: LiveTurn | null = null;
     for (const t of this.turns) {
@@ -554,6 +564,7 @@ export class PodManager {
           if (binding.revoked) return;
           binding.revoked = true;
           pod.attemptBindings.delete(ref);
+          this.#lingerAttempt(pod, binding);
           live.bindings.delete(binding);
           if (live.routes.commands) pod.commands?.unbind(ref, live.routes.commands);
           live.connections.delete(conn);
@@ -598,6 +609,7 @@ export class PodManager {
         for (const binding of [...live.bindings]) {
           binding.revoked = true;
           pod.attemptBindings.delete(binding.ref);
+          this.#lingerAttempt(pod, binding);
           if (live.routes.commands) pod.commands?.unbind(binding.ref, live.routes.commands);
         }
         live.bindings.clear();
@@ -646,18 +658,37 @@ export class PodManager {
     return pod.keptWork;
   }
 
-  /** Keeps an ended Hermes turn's egress and gateway token for the review after its answer, then drops them. */
+  /**
+   * Keeps an ended turn's egress for the review after its answer, then drops it. Hermes's gateway token stays with it
+   * (Hermes's review presents the placeholder key); Digger's lingers only behind its own attempt reference.
+   */
   #linger(pod: Pod, live: LiveTurn): void {
-    // Digger turns never run a post-answer Hermes review and must not keep gateway credentials lingering.
-    if (live.engine === 'digger') return;
     const ms = this.#deps.lingerMs ?? 2 * 60_000;
     if (ms <= 0) return;
     const until = this.#now() + ms;
+    const gatewayToken = live.engine === 'digger' ? null : live.routes.gatewayToken;
     pod.lingering = pod.lingering.filter((l) => l.until > this.#now());
-    pod.lingering.push({ egress: live.routes.egress, gatewayToken: live.routes.gatewayToken, until });
+    pod.lingering.push({ egress: live.routes.egress, gatewayToken, until });
     const timer = setTimeout(() => {
       pod.lingering = pod.lingering.filter((l) => l.until > this.#now());
       if (pod.state === 'running') pod.session?.setEgress(pod.egress(this.#now()));
+    }, ms + 1);
+    timer.unref?.();
+  }
+
+  /**
+   * Keeps a closed Digger attempt's gateway token for its review after the answer, and nothing else: its commands and
+   * logins went with the connection. The review is capped well inside this time.
+   */
+  #lingerAttempt(pod: Pod, binding: AttemptBinding): void {
+    const ms = this.#deps.lingerMs ?? 2 * 60_000;
+    const token = binding.turn.routes.gatewayToken;
+    if (ms <= 0 || !token) return;
+    const until = this.#now() + ms;
+    pod.lingeringAttempts.set(binding.ref, { token, until });
+    const timer = setTimeout(() => {
+      const left = pod.lingeringAttempts.get(binding.ref);
+      if (left && left.until <= this.#now()) pod.lingeringAttempts.delete(binding.ref);
     }, ms + 1);
     timer.unref?.();
   }

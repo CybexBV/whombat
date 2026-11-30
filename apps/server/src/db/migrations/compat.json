@@ -345,6 +345,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Who sees which channel, and admins (docs/decisions/members-channels.md): a new table channel_members (the members picked for a channel), one nullable column on conversations (channel_visibility, null is everyone), one on principals (member_role, null is a member) and two on member_invites (role, channel_ids). The release before it reads and writes past them: it shows every channel to everyone and treats an admin as a member until this release runs again, which was accepted as short and rare. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0056_digger_all_turns": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Digger parity boundary switch (docs/digger/plan.md): a defaulted boolean burrows.digger_all_turns (default false). Older releases read and write past it and keep their existing pilot or Hermes behavior."
     }
   }
 }

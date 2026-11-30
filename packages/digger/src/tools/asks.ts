@@ -13,6 +13,13 @@ const DETAIL_MAX = 300;
 
 export type RaiseAsk = (ask: ToolAsk, signal: AbortSignal) => Promise<ToolAskAnswer>;
 
+export interface TurnAskerOptions {
+  /** Optional upper bound in milliseconds for waiting on a keyed ask before failing closed. */
+  timeoutMs?: number;
+  /** Optional injectable timer wait used for deterministic timeout tests. */
+  waitTimeout?: (ms: number, signal: AbortSignal) => Promise<void>;
+}
+
 export interface TurnAsker {
   /** Asks the person (or returns a remembered answer for this turn). Never throws. */
   ask(ask: ToolAsk, signal: AbortSignal): Promise<ToolAskAnswer>;
@@ -38,8 +45,13 @@ function normalizeDetail(detail: string): string {
  * Creates a per-turn keyed-ask coordinator. Keep one instance per turn so remembered answers
  * stay scoped strictly to that turn and never leak across turns.
  */
-export function createTurnAsker(raiseAsk?: RaiseAsk): TurnAsker {
+export function createTurnAsker(raiseAsk?: RaiseAsk, options: TurnAskerOptions = {}): TurnAsker {
   const rememberedAnswers = new Map<string, ToolAskAnswer>();
+  const timeoutMs =
+    typeof options.timeoutMs === 'number' && Number.isFinite(options.timeoutMs) && options.timeoutMs > 0
+      ? options.timeoutMs
+      : null;
+  const waitTimeout = options.waitTimeout;
 
   const lookup = (keyId: ToolAskKeyId, tool?: string): ToolAskAnswer | undefined => {
     if (tool) {
@@ -84,16 +96,49 @@ export function createTurnAsker(raiseAsk?: RaiseAsk): TurnAsker {
         id: rawAsk.id || randomBytes(16).toString('hex'),
       };
 
-      // Race the underlying transport against `signal` so Stop always unblocks promptly.
+      // Race the underlying transport against `signal` (and optional `timeoutMs`) so Stop and ask
+      // timeouts always unblock promptly and fail closed.
+      const askAbort = new AbortController();
       let onAbort: (() => void) | null = null;
       const aborted = new Promise<ToolAskAnswer>((resolve) => {
-        onAbort = () => resolve({ allow: false, reason: 'the turn stopped' });
+        onAbort = () => {
+          askAbort.abort();
+          resolve({ allow: false, reason: 'the turn stopped' });
+        };
         signal.addEventListener('abort', onAbort, { once: true });
       });
 
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const timedOut: Promise<ToolAskAnswer> | null =
+        timeoutMs === null
+          ? null
+          : waitTimeout
+            ? waitTimeout(timeoutMs, askAbort.signal).then(
+                () => {
+                  askAbort.abort();
+                  return {
+                    allow: false,
+                    reason: 'nobody answered in time',
+                    message: NOT_ASKED,
+                  };
+                },
+                () => new Promise<ToolAskAnswer>(() => {}),
+              )
+            : new Promise<ToolAskAnswer>((resolve) => {
+                timer = setTimeout(() => {
+                  askAbort.abort();
+                  resolve({
+                    allow: false,
+                    reason: 'nobody answered in time',
+                    message: NOT_ASKED,
+                  });
+                }, timeoutMs);
+                timer.unref?.();
+              });
+
       const pending = (async (): Promise<ToolAskAnswer> => {
         try {
-          const answer = await raiseAsk(normalizedAsk, signal);
+          const answer = await raiseAsk(normalizedAsk, askAbort.signal);
           if (signal.aborted) {
             return { allow: false, reason: 'the turn stopped' };
           }
@@ -120,9 +165,11 @@ export function createTurnAsker(raiseAsk?: RaiseAsk): TurnAsker {
 
       let answer: ToolAskAnswer;
       try {
-        answer = await Promise.race([pending, aborted]);
+        answer = await Promise.race(timedOut ? [pending, aborted, timedOut] : [pending, aborted]);
       } finally {
+        if (timer) clearTimeout(timer);
         if (onAbort) signal.removeEventListener('abort', onAbort);
+        if (!askAbort.signal.aborted) askAbort.abort();
       }
 
       if (signal.aborted) {

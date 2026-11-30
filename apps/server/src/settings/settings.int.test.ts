@@ -259,6 +259,42 @@ describe('the assistant’s settings tools', () => {
     });
   });
 
+  it('finds, reads and switches diggerAllTurns on and off at Go ahead', async () => {
+    const found = await settingsFindTool(ctx(), { query: 'digger' });
+    expect(found.status).toBe('ok');
+    const hit =
+      found.status === 'ok' ? found.settings.find((s) => s.op === 'burrows.setDiggerAllTurns') : null;
+    expect(hit).toMatchObject({ access: 'change', page: 'advanced.ai' });
+    expect(hit?.input).toBeTruthy();
+
+    const before = await settingsReadTool(ctx(), { op: 'burrows.get', input: {} });
+    expect(before).toMatchObject({
+      status: 'ok',
+      op: 'burrows.get',
+      value: { burrow: { diggerAllTurns: false } },
+    });
+
+    const on = await settingsChangeTool(ctx(), {
+      op: 'burrows.setDiggerAllTurns',
+      input: { body: { diggerAllTurns: true } },
+    });
+    expect(on).toMatchObject({
+      status: 'done',
+      op: 'burrows.setDiggerAllTurns',
+      value: { burrow: { diggerAllTurns: true } },
+    });
+
+    const off = await settingsChangeTool(ctx(), {
+      op: 'burrows.setDiggerAllTurns',
+      input: { body: { diggerAllTurns: false } },
+    });
+    expect(off).toMatchObject({
+      status: 'done',
+      op: 'burrows.setDiggerAllTurns',
+      value: { burrow: { diggerAllTurns: false } },
+    });
+  });
+
   it('is refused at Just watch, with where to go', async () => {
     await setTier('cannot');
     const out = await settingsChangeTool(ctx(), { op: 'me.updateProfile', input: { body: { title: 'x' } } });

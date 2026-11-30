@@ -9,10 +9,16 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { accessSync, constants, statSync, writeFileSync } from 'node:fs';
-import { isAbsolute, join, resolve } from 'node:path';
+import { join } from 'node:path';
+import {
+  descendantsOf,
+  killProcessTreeSync,
+  liveTreePids,
+  readProcessTable,
+} from '../claude/process-tree.js';
 import { commandEnv } from './env';
 import { COMMAND_OUTPUT_MAX, makeToolResult, TailBuffer } from './output';
-import { canonicalizeExistingPrefixSync, expandHome, isInsideDir, PathGuardError } from './paths';
+import { checkToolPath, type PathGuardConfig, PathGuardError } from './paths';
 import type { DiggerTool, ToolContext, ToolResult } from './types';
 
 export const COMMANDS_NODE_ENV = 'WHOMBAT_COMMANDS_NODE';
@@ -107,40 +113,23 @@ function killCommandCgroup(cgroupRoot: string | undefined, commandId: string): v
   }
 }
 
-function resolveWorkdir(rawWorkdir: unknown, ctx: ToolContext): string {
-  const env = ctx.env ?? process.env;
-  const commandsHome = ctx.commandsHome ?? env[COMMANDS_HOME_ENV]?.trim();
+async function resolveWorkdir(rawWorkdir: unknown, ctx: ToolContext): Promise<string> {
   if (typeof rawWorkdir !== 'string' || !rawWorkdir.trim()) {
     return ctx.cwd;
   }
-  const expanded = expandHome(rawWorkdir.trim(), commandsHome);
-  const abs = isAbsolute(expanded) ? resolve(expanded) : resolve(ctx.cwd, expanded);
-  const canonical = canonicalizeExistingPrefixSync(abs);
-
-  // Refuse setting a command's workdir inside `$HERMES_HOME` (except `skills/`) or explicit forbidden paths.
-  const hermesHomeRaw = ctx.hermesHome ?? env.HERMES_HOME?.trim();
-  if (hermesHomeRaw && isAbsolute(hermesHomeRaw)) {
-    const hermesHome = canonicalizeExistingPrefixSync(hermesHomeRaw);
-    const skillsDir = join(hermesHome, 'skills');
-    if (isInsideDir(canonical, hermesHome) && !isInsideDir(canonical, skillsDir)) {
-      throw new PathGuardError(
-        'forbidden',
-        'Commands cannot run with a working directory inside Whombat’s profile.',
-      );
-    }
-  }
-  if (ctx.forbiddenPaths?.length) {
-    for (const rawForbidden of ctx.forbiddenPaths) {
-      if (!rawForbidden || !isAbsolute(rawForbidden)) continue;
-      if (isInsideDir(canonical, canonicalizeExistingPrefixSync(rawForbidden))) {
-        throw new PathGuardError(
-          'forbidden',
-          'Commands cannot run with a working directory inside a private runtime folder.',
-        );
-      }
-    }
-  }
-  return canonical;
+  const env = ctx.env ?? process.env;
+  const commandsHome = ctx.commandsHome ?? env[COMMANDS_HOME_ENV]?.trim();
+  const guardConfig: PathGuardConfig = {
+    cwd: ctx.cwd,
+    ...(ctx.allowedRoots ? { allowedRoots: ctx.allowedRoots } : {}),
+    ...(ctx.readOnlyRoots ? { readOnlyRoots: ctx.readOnlyRoots } : {}),
+    ...(ctx.forbiddenPaths ? { forbiddenPaths: ctx.forbiddenPaths } : {}),
+    ...(ctx.hermesHome ? { hermesHome: ctx.hermesHome } : {}),
+    ...(commandsHome ? { commandsHome } : {}),
+    env,
+  };
+  const checked = await checkToolPath(rawWorkdir.trim(), 'read', guardConfig);
+  return checked.resolved;
 }
 
 /** Runs a single shell command through the given launcher with bounded output streaming and Stop/timeout kill. */
@@ -186,15 +175,33 @@ export async function runLaunchedCommand(params: {
   let exited = false;
   let forceKillTimer: ReturnType<typeof setTimeout> | null = null;
   let timeoutTimer: ReturnType<typeof setTimeout> | null = null;
+  const knownDescendants = new Set<number>();
+
+  const snapshotDescendants = () => {
+    const pid = child.pid;
+    if (!pid) return;
+    const table = readProcessTable();
+    for (const d of descendantsOf(pid, table)) knownDescendants.add(d);
+    for (const [p, info] of table) {
+      if (info.pgid === pid && p !== process.pid && p !== pid) knownDescendants.add(p);
+    }
+  };
 
   const stopChild = () => {
     if (killing || exited) return;
     killing = true;
+    // Snapshot descendants before SIGTERM so grandchildren that called setsid are still tracked after reparenting.
+    snapshotDescendants();
     signalProcessGroup(child.pid, 'SIGTERM');
+    for (const d of knownDescendants) {
+      if (d !== process.pid) signalProcessGroup(d, 'SIGTERM');
+    }
     forceKillTimer = setTimeout(() => {
       if (exited) return;
+      snapshotDescendants();
       killCommandCgroup(cgroupRoot, commandId);
       signalProcessGroup(child.pid, 'SIGKILL');
+      killProcessTreeSync(child, knownDescendants);
     }, killGraceMs);
     forceKillTimer.unref?.();
   };
@@ -248,6 +255,21 @@ export async function runLaunchedCommand(params: {
       error: 'error',
       maxModelChars: maxOutputChars,
     });
+  }
+
+  // Reap any detached/setsid grandchildren left alive after the shell exited on Stop or timeout.
+  if ((cancelled || timedOut || ctx.signal.aborted) && child.pid) {
+    snapshotDescendants();
+    const stillAlive = () =>
+      liveTreePids(child.pid as number, knownDescendants).filter((p) => p !== process.pid);
+    if (stillAlive().length > 0) {
+      killCommandCgroup(cgroupRoot, commandId);
+      killProcessTreeSync(child, knownDescendants);
+      const deadline = Date.now() + 1000;
+      while (stillAlive().length > 0 && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 15));
+      }
+    }
   }
 
   const text = buffer.toString();
@@ -310,6 +332,7 @@ export function createCommandTool(options: CommandToolOptions = {}): DiggerTool 
     category: 'command',
     readOnly: false,
     parallelSafe: false,
+    abortGraceMs: killGraceMs + 1000,
     inputSchema: {
       type: 'object',
       properties: {
@@ -349,7 +372,7 @@ export function createCommandTool(options: CommandToolOptions = {}): DiggerTool 
 
       let workdir: string;
       try {
-        workdir = resolveWorkdir(args.workdir, ctx);
+        workdir = await resolveWorkdir(args.workdir, ctx);
       } catch (err) {
         return makeToolResult({
           ok: false,
