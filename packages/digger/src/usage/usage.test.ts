@@ -1,0 +1,270 @@
+import { describe, expect, it } from 'vitest';
+import {
+  classifyTurnFailure,
+  claudeExtraUsageRequired,
+  claudePlanResetAt,
+  gatewayRoomAt,
+  providerDeclinedContent,
+} from '../../../agent-runtime/src/failures.ts';
+import {
+  addTurnUsage,
+  cacheHitRate,
+  foldTurnUsage,
+  formatResetTimestampUtc,
+  mapModelFailure,
+  normalizeAnthropicUsage,
+  TurnUsageAccumulator,
+  toTurnErrorEvent,
+} from './index.ts';
+
+describe('TurnUsage accounting', () => {
+  it('sums uncached, cache read, and cache write tokens per call and tracks largest single call', () => {
+    const acc = new TurnUsageAccumulator();
+    expect(acc.snapshot()).toBeNull();
+
+    // Call 1: cold write (500 uncached + 0 cache read + 8000 cache write = 8500 total input)
+    const call1 = acc.recordAnthropicRaw({
+      input_tokens: 500,
+      output_tokens: 120,
+      cache_read_input_tokens: 0,
+      cache_creation_input_tokens: 8000,
+      cost_usd: 0.03,
+    });
+    expect(call1).toEqual({
+      inputTokens: 8500,
+      outputTokens: 120,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 8000,
+      costUsd: 0.03,
+    });
+
+    // Call 2: warm hit (300 uncached + 8500 cache read + 400 cache write = 9200 total input)
+    acc.recordAnthropicRaw({
+      input_tokens: 300,
+      output_tokens: 240,
+      cache_read_input_tokens: 8500,
+      cache_creation_input_tokens: 400,
+      cost_usd: 0.01,
+    });
+
+    const summary = acc.snapshot();
+    expect(acc.callCount).toBe(2);
+    expect(summary).toEqual({
+      inputTokens: 17_700,
+      outputTokens: 360,
+      cacheReadTokens: 8500,
+      cacheWriteTokens: 8400,
+      largestCallInputTokens: 9200,
+      costUsd: 0.04,
+    });
+    expect(summary).not.toBeNull();
+    if (summary) expect(cacheHitRate(summary)).toBeCloseTo(8500 / 17_700, 6);
+  });
+
+  it('omits cache fields when provider reports none and supports inputTokensIncludesCache', () => {
+    const plain = normalizeAnthropicUsage({ input_tokens: 1200, output_tokens: 300 });
+    expect(plain).toEqual({ inputTokens: 1200, outputTokens: 300 });
+    expect('cacheReadTokens' in plain).toBe(false);
+    expect('cacheWriteTokens' in plain).toBe(false);
+    expect(cacheHitRate(plain)).toBeNull();
+
+    const openaiStyle = normalizeAnthropicUsage({
+      inputTokens: 5000,
+      outputTokens: 100,
+      cacheReadTokens: 4000,
+      inputTokensIncludesCache: true,
+    });
+    expect(openaiStyle.inputTokens).toBe(5000);
+    expect(openaiStyle.cacheReadTokens).toBe(4000);
+
+    const folded = foldTurnUsage([plain, openaiStyle]);
+    expect(folded).toEqual({
+      inputTokens: 6200,
+      outputTokens: 400,
+      cacheReadTokens: 4000,
+      largestCallInputTokens: 5000,
+    });
+
+    const merged = addTurnUsage(folded, {
+      inputTokens: 8000,
+      outputTokens: 50,
+      cacheReadTokens: 7000,
+      largestCallInputTokens: 8000,
+    });
+    expect(merged?.inputTokens).toBe(14_200);
+    expect(merged?.cacheReadTokens).toBe(11_000);
+    expect(merged?.largestCallInputTokens).toBe(8000);
+  });
+});
+
+describe('Model failure mapping compatibility with classifyTurnFailure', () => {
+  it('formats Claude plan limit with reset timestamp parsed identically by claudePlanResetAt and classifyTurnFailure', () => {
+    const reset = new Date('2026-11-30T15:00:00.000Z');
+    expect(formatResetTimestampUtc(reset)).toBe('2026-11-30T15:00:00Z');
+
+    const ev = mapModelFailure({
+      kind: 'plan_limit',
+      resetsAt: reset,
+      detail: '5-hour window is at 100%',
+      code: 'rate_limit',
+    });
+
+    expect(ev.type).toBe('error');
+    expect(ev.retryable).toBe(false);
+    expect(ev.credentialState).toBe('quota_exhausted');
+    expect(ev.credentialUntil).toBe('2026-11-30T15:00:00.000Z');
+    expect(claudePlanResetAt(ev.message)).toBe('2026-11-30T15:00:00.000Z');
+
+    const classified = classifyTurnFailure({
+      error: ev.message,
+      credentialState: ev.credentialState,
+      credentialUntil: ev.credentialUntil,
+    });
+    expect(classified).toEqual({ code: 'usage_limit', resetsAt: '2026-11-30T15:00:00.000Z' });
+  });
+
+  it('maps extra-usage billing refusal to usage_limit with resetsAt: null', () => {
+    const ev = mapModelFailure({ kind: 'extra_usage_required', code: 'billing_error' });
+    expect(ev.retryable).toBe(false);
+    expect(ev.credentialState).toBe('quota_exhausted');
+    expect(ev.credentialUntil).toBeUndefined();
+    expect(claudeExtraUsageRequired(ev.message)).toBe(true);
+
+    const classified = classifyTurnFailure({
+      error: ev.message,
+      credentialState: ev.credentialState,
+      credentialUntil: ev.credentialUntil,
+    });
+    expect(classified).toEqual({ code: 'usage_limit', resetsAt: null });
+
+    // Even when coming through raw HTTP 400 error text:
+    const fromRaw = toTurnErrorEvent({
+      status: 400,
+      message: 'Third-party apps now draw from your extra usage.',
+    });
+    expect(claudeExtraUsageRequired(fromRaw.message)).toBe(true);
+    expect(classifyTurnFailure({ error: fromRaw.message, credentialState: fromRaw.credentialState })).toEqual(
+      { code: 'usage_limit', resetsAt: null },
+    );
+  });
+
+  it('maps fail-closed extra-usage probe error to retryable provider hiccup', () => {
+    const ev = mapModelFailure({ kind: 'extra_usage_check_failed', detail: 'timeout' });
+    expect(ev.retryable).toBe(true);
+    expect(ev.credentialState).toBeUndefined();
+    expect(classifyTurnFailure({ error: ev.message })).toEqual({ code: 'provider' });
+  });
+
+  it('maps AI gateway pool exhaustion so gatewayRoomAt and classifyTurnFailure agree', () => {
+    const now = new Date('2026-11-30T12:00:00.000Z');
+    const ev = mapModelFailure({
+      kind: 'gateway_no_room',
+      model: 'claude-sonnet-4-6',
+      retryAfterSeconds: 600,
+      now,
+    });
+
+    expect(ev.credentialState).toBe('quota_exhausted');
+    expect(ev.credentialUntil).toBe('2026-11-30T12:10:00.000Z');
+    expect(gatewayRoomAt(ev.message, now)).toBe('2026-11-30T12:10:00.000Z');
+    expect(
+      classifyTurnFailure({
+        error: ev.message,
+        credentialState: ev.credentialState,
+        credentialUntil: ev.credentialUntil,
+      }),
+    ).toEqual({ code: 'usage_limit', resetsAt: '2026-11-30T12:10:00.000Z' });
+  });
+
+  it('maps sign-in (expired and revoked), content refusal, outage, transient 429, Fusebox restart, and missing CLI', () => {
+    const expired = mapModelFailure({ kind: 'signin', revoked: false });
+    expect(expired.retryable).toBe(false);
+    expect(expired.credentialState).toBe('auth_expired');
+    expect(classifyTurnFailure({ error: expired.message, credentialState: expired.credentialState })).toEqual(
+      {
+        code: 'signin',
+      },
+    );
+    // Also classifies as signin from message alone (even without credentialState).
+    expect(classifyTurnFailure({ error: expired.message })).toEqual({ code: 'signin' });
+
+    const revoked = mapModelFailure({ kind: 'signin', revoked: true });
+    expect(revoked.credentialState).toBe('auth_revoked');
+    expect(classifyTurnFailure({ error: revoked.message, credentialState: revoked.credentialState })).toEqual(
+      {
+        code: 'signin',
+      },
+    );
+
+    const refused = mapModelFailure({ kind: 'refused', detail: 'Blocked by output classifier' });
+    expect(refused.retryable).toBe(false);
+    expect(refused.credentialState).toBeUndefined();
+    expect(providerDeclinedContent(refused.message)).toBe(true);
+    expect(classifyTurnFailure({ error: refused.message })).toEqual({ code: 'refused' });
+
+    const outage = mapModelFailure({ kind: 'outage', status: 529 });
+    expect(outage.retryable).toBe(true);
+    expect(outage.credentialState).toBe('outage');
+    expect(classifyTurnFailure({ error: outage.message, credentialState: outage.credentialState })).toEqual({
+      code: 'provider',
+    });
+
+    const blip = mapModelFailure({ kind: 'rate_limit', retryAfterSeconds: 15 });
+    expect(blip.retryable).toBe(true);
+    expect(blip.credentialState).toBeUndefined();
+    expect(classifyTurnFailure({ error: blip.message })).toEqual({ code: 'provider' });
+
+    const restarting = mapModelFailure({ kind: 'gateway_restarting', cutShort: true });
+    expect(restarting.retryable).toBe(true);
+    expect(classifyTurnFailure({ error: restarting.message })).toEqual({ code: 'provider' });
+
+    const missingBin = mapModelFailure({ kind: 'client_missing', binary: '/opt/claude/bin/claude' });
+    expect(missingBin.retryable).toBe(false);
+    expect(classifyTurnFailure({ error: missingBin.message })).toEqual({ code: 'provider' });
+
+    const wall = mapModelFailure({ kind: 'wall_time' });
+    expect(wall.retryable).toBe(false);
+    expect(classifyTurnFailure({ error: wall.message })).toEqual({ code: 'timeout' });
+  });
+
+  it('normalizes raw model/CLI errors through toTurnErrorEvent', () => {
+    const auth401 = toTurnErrorEvent({
+      status: 401,
+      code: 'authentication_failed',
+      message: 'Invalid token',
+    });
+    expect(auth401.credentialState).toBe('auth_expired');
+    expect(classifyTurnFailure({ error: auth401.message, credentialState: auth401.credentialState })).toEqual(
+      {
+        code: 'signin',
+      },
+    );
+
+    const overload529 = toTurnErrorEvent({ status: 529, message: 'Overloaded' });
+    expect(overload529.credentialState).toBe('outage');
+    expect(overload529.retryable).toBe(true);
+    expect(
+      classifyTurnFailure({ error: overload529.message, credentialState: overload529.credentialState }),
+    ).toEqual({
+      code: 'provider',
+    });
+
+    const safety = toTurnErrorEvent({ status: 400, message: 'Output blocked by content policy' });
+    expect(safety.retryable).toBe(false);
+    expect(classifyTurnFailure({ error: safety.message })).toEqual({ code: 'refused' });
+
+    const planWithReset = toTurnErrorEvent({
+      message: 'Claude plan limit reached: weekly cap. The plan limit resets at 2026-12-01T08:00:00Z.',
+    });
+    expect(planWithReset.credentialState).toBe('quota_exhausted');
+    expect(planWithReset.credentialUntil).toBe('2026-12-01T08:00:00.000Z');
+    expect(claudePlanResetAt(planWithReset.message)).toBe('2026-12-01T08:00:00.000Z');
+    expect(
+      classifyTurnFailure({
+        error: planWithReset.message,
+        credentialState: planWithReset.credentialState,
+        credentialUntil: planWithReset.credentialUntil,
+      }),
+    ).toEqual({ code: 'usage_limit', resetsAt: '2026-12-01T08:00:00.000Z' });
+  });
+});

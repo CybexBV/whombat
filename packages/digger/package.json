@@ -12,7 +12,12 @@
     "./tools": "./src/tools/index.ts",
     "./loop": "./src/loop/index.ts",
     "./session": "./src/session/index.ts",
-    "./writes": "./src/writes/index.ts"
+    "./writes": "./src/writes/index.ts",
+    "./context": "./src/context/index.ts",
+    "./memory": "./src/memory/index.ts",
+    "./skills": "./src/skills/index.ts",
+    "./usage": "./src/usage/index.ts",
+    "./readiness": "./src/readiness.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
