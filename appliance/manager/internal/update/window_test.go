@@ -1,6 +1,7 @@
 package update_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -205,6 +206,50 @@ func TestWindowClosingMidWaitWaitsForTheNextOne(t *testing.T) {
 		t.Fatalf("first drain window at %s", now)
 	}
 	w.Runtime.SetBlockers(nil, 0)
+	run(t, w, 600, testworld.PhaseIs(update.Healthy))
+}
+
+// A quiet moment just before closing time, and the metadata refresh before the switch runs past it: the update gives the
+// box back and waits for the next opening instead of starting outside the owner's hours.
+func TestWindowClosingDuringTheRefreshWaitsForTheNextOne(t *testing.T) {
+	t.Parallel()
+	w := testworld.NewAt(t, night)
+	fast(w)
+	setWindow(t, w, 1, 2)
+	closes := night.Add(time.Hour)
+	refresh, slow := w.Engine.Refresh, true
+	w.Engine.Refresh = func(ctx context.Context) error {
+		if slow {
+			slow = false
+			if now := w.Clock.Now(); !now.Before(closes) {
+				t.Errorf("first refresh at %s, after the window closed", now)
+			}
+			w.Clock.Set(closes.Add(time.Minute))
+		}
+		return refresh(ctx)
+	}
+	mustOffer(t, w, testworld.RuntimeGood, update.DecisionStarted)
+	run(t, w, 200, waitsForWindow(testworld.RuntimeGood))
+	st := w.State()
+	if st.Phase != update.WaitingForSafeBoundary || st.Current.ReleaseID != testworld.Factory {
+		t.Fatalf("phase %s current %s", st.Phase, st.Current.ReleaseID)
+	}
+	factoryRunning(t, w)
+	opens := night.Add(24 * time.Hour)
+	if wt := update.WaitingOf(st); wt == nil || !wt.Until.Equal(opens) || wt.Rollout {
+		t.Fatalf("waiting %+v", wt)
+	}
+	for i := 0; i < 5; i++ {
+		if _, err := w.Engine.Step(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		w.Clock.Advance(10 * time.Minute)
+	}
+	if st := w.State(); st.Phase != update.WaitingForSafeBoundary {
+		t.Fatalf("phase %s outside the hours", st.Phase)
+	}
+	w.Clock.Set(opens)
+	w.Repo.PublishTimestamp()
 	run(t, w, 600, testworld.PhaseIs(update.Healthy))
 }
 

@@ -278,6 +278,15 @@ func (e *Engine) atBoundary(ctx context.Context, st *State) (time.Duration, erro
 		}
 		return e.takeCheckpoint(ctx, st)
 	}
+	// The drain probe and the metadata refresh take time, and the owner's hours may have closed meanwhile: give the
+	// runtime back and let the next step record the wait. Once recorded as Activating, the update finishes whatever
+	// the hour.
+	if why, _ := e.blocked(st); why != "" {
+		if err := e.Runtime.Resume(ctx, c.DrainRequestID); err != nil {
+			e.log().Warn("resume after the window closed failed; the runtime's drain lease will expire", "err", err)
+		}
+		return 0, nil
+	}
 	d.Blockers, d.Explanation, d.Waiting = nil, "", ""
 	c.ActivateBootID, _ = e.Host.BootID()
 	return 0, e.persist(st, Activating, "safe boundary reached")

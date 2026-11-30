@@ -3052,7 +3052,8 @@ with the management key; control's answer checked against the contract and answe
   reports say `window`, as they did for notBefore.
 - **What doesn't wait**: an activation under way (`Activating`, `Verifying`) finishes after the window closes; going
   back to known-good never asks the gate. A candidate waiting for a quiet moment when the window closes gives the
-  runtime back (`Resume`) and waits for the next opening.
+  runtime back (`Resume`) and waits for the next opening; `atBoundary` asks `blocked` again right before it records
+  `Activating`, since the drain probe and the metadata refresh take time.
 - **MG-137's six hours count only open hours**: when the window closes on a candidate in `WaitingForSafeBoundary`
   (`Deferral.ShutSince`), the hours until it opens again move the probe's start forward (`Deferral.ProbeFrom`), so
   the drain windows after DrainHoldAfter come after six hours of probing inside windows, never right at an opening.
@@ -3064,7 +3065,7 @@ with the management key; control's answer checked against the contract and answe
   days), `TestWindowHoldsEveryUpdateUntilItOpens`, `TestUpdateNowSkipsTheWindowOnce`,
   `TestUpdateNowForTheOwnerAndTheWindowAtOnce`, `TestAnyTimeAgainLetsTheWaitingUpdateGo`,
   `TestActivationOutlastsTheWindowAndRollbackNeverWaits`, `TestWindowClosingMidWaitWaitsForTheNextOne`,
-  `TestRolloutStartIsAWindowUpdateNowCantSkip`; broker
+  `TestWindowClosingDuringTheRefreshWaitsForTheNextOne`, `TestRolloutStartIsAWindowUpdateNowCantSkip`; broker
   `TestWindowRoute`, `TestWindowRouteForTheRuntimeOnly`, `TestFactsCarryTheWindow`.
 
 ## MG-197 A new box follows Production, even when only Beta lists the release it was installed from (2026-11-30; John; amends MG-182, UP-X49)
