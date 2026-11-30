@@ -5,8 +5,17 @@ them once they have been tried on Beta.
 
 ## 30 November 2026
 
+- Use Digger works: it no longer says Claude isn’t installed when it is.
 - On Beta you can try Digger, Whombat’s own quicker way to run your assistant: switch on Use Digger in Settings → AI
   and model → AI on this Whombat. Chats you already have stay as they are.
+- In the phone app, a room slides in from the side when you open it from Chat, as a thread does, and you can swipe
+  from the edge to go back.
+- In the phone app, you make channels in Settings → People, where they are all listed with their settings. The
+  button beside Chat’s title is gone.
+- After an update, the “Whombat updated” notice is one slim line: tap it to see what’s new, or close it with the
+  small cross.
+- Updates shows an update while it installs, step by step: downloading, getting ready, installing and checking. It
+  says when Whombat restarts and is back, and ends with “Update installed” and a link to what’s new.
 - In the phone app, Chat opens on a list of your rooms when you have channels, each with its signs, instead of a row
   you had to scroll sideways. Press and hold a room to mark it all as read, copy its link or open its settings.
 - Chat stays in the menu when you have channels: your channels sit under it, each with how many threads have

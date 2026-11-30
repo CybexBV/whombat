@@ -19,6 +19,7 @@ import {
   hasUpdateCheck,
   linkRowView,
   thisWhombatText,
+  UPDATE_EXPECT_MS,
   updateCheckNotice,
   updateText,
   updateView,
@@ -67,6 +68,7 @@ import {
   overviewInput,
   type WhombatStep,
 } from './thisWhombat';
+import { UpdateProgressRow, useUpdateFollow } from './UpdateProgress';
 import { UpdateWindowRow } from './UpdateWindowRow';
 import { Card, dotColor, LinkRow, Row } from './ui';
 import { useApplianceStatus, useReleaseSummary } from './useApplianceStatus';
@@ -368,7 +370,10 @@ export function ManagedUpdates() {
   const { t: tMobile } = useMobileT();
   const updateTextHere = updateText(rawLocale);
   const managed = useManagedOrThrow();
-  const { status, error, reload } = useApplianceStatus();
+  // An update the owner just started shows up a moment later: asked every few seconds until it does.
+  const [expectUntil, setExpectUntil] = useState(0);
+  const { status, error, reload } = useApplianceStatus({ expectUntil });
+  const follow = useUpdateFollow(status?.update, managed.session);
   const { timeZone } = useBurrowBase();
   const updates = status
     ? updateView(status, { timeZone, locale: rawLocale })
@@ -381,6 +386,7 @@ export function ManagedUpdates() {
     sessionOps.applianceUpdateInstall(managed.session, release).then(
       () => {
         showNotice(updateTextHere.installing);
+        setExpectUntil(Date.now() + UPDATE_EXPECT_MS);
         reload();
       },
       (e) => {
@@ -401,7 +407,10 @@ export function ManagedUpdates() {
     sessionOps
       .applianceUpdateCheck(managed.session)
       .then(
-        ({ outcome }) => showNotice(updateCheckNotice(outcome, status?.update?.askFirst, rawLocale)),
+        ({ outcome }) => {
+          showNotice(updateCheckNotice(outcome, status?.update?.askFirst, rawLocale));
+          if (outcome === 'found') setExpectUntil(Date.now() + UPDATE_EXPECT_MS);
+        },
         (e) => showNotice(e instanceof OperationError ? e.message : updateTextHere.failed),
       )
       .finally(() => {
@@ -418,35 +427,39 @@ export function ManagedUpdates() {
           <>
             {s.update ? (
               <Card label={T.updates}>
-                {updates.rows.map((row, i) => (
-                  <Row
-                    key={row.title}
-                    first={i === 0}
-                    {...(row.dot ? { dot: row.dot } : {})}
-                    title={row.title}
-                    meta={
-                      row.lastUpdate && summary ? [row.meta, summary].filter(Boolean).join(' · ') : row.meta
-                    }
-                    action={
-                      row.action === 'install' && row.release ? (
-                        <Button
-                          label={updateTextHere.install}
-                          busy={installing === row.release}
-                          onPress={() => row.release && install(row.release)}
-                        />
-                      ) : i === 0 && canCheck ? (
-                        <Button
-                          label={versionText(rawLocale).check}
-                          accessibilityLabel={updateTextHere.check}
-                          variant="secondary"
-                          // Not `busy`: a spinner for the label would narrow the button under the finger.
-                          disabled={checking}
-                          onPress={check}
-                        />
-                      ) : undefined
-                    }
-                  />
-                ))}
+                {follow ? <UpdateProgressRow follow={follow} /> : null}
+                {updates.rows.map((row, i) =>
+                  // While it moves the progress says what the first row would, step by step; once done “Up to date” is back.
+                  follow && follow.step !== 'done' && i === 0 ? null : (
+                    <Row
+                      key={row.title}
+                      first={i === 0}
+                      {...(row.dot ? { dot: row.dot } : {})}
+                      title={row.title}
+                      meta={
+                        row.lastUpdate && summary ? [row.meta, summary].filter(Boolean).join(' · ') : row.meta
+                      }
+                      action={
+                        row.action === 'install' && row.release ? (
+                          <Button
+                            label={updateTextHere.install}
+                            busy={installing === row.release}
+                            onPress={() => row.release && install(row.release)}
+                          />
+                        ) : i === 0 && canCheck ? (
+                          <Button
+                            label={versionText(rawLocale).check}
+                            accessibilityLabel={updateTextHere.check}
+                            variant="secondary"
+                            // Not `busy`: a spinner for the label would narrow the button under the finger.
+                            disabled={checking}
+                            onPress={check}
+                          />
+                        ) : undefined
+                      }
+                    />
+                  ),
+                )}
                 {/* “Ask before updating”. */}
                 <AskFirstRow status={s} onChanged={reload} />
                 {/* “When to update”: any time, or the hours. */}

@@ -1,6 +1,7 @@
 /**
  * The one-time “Whombat updated” notice in the strip under the status bar, under the passkey nudge when that shows
- * too: once per update of this Whombat, with See what’s new (the web app's page in the in-app browser) and Dismiss.
+ * too: once per update of this Whombat, one slim line that opens What's new (the web app's page in the in-app browser)
+ * with a small close button.
  * The release is kept as seen once the notice is drawn with the app in front; it stays until one of the two is tapped. It reads the status
  * the Settings list already asks for (same query), again whenever the session opens after a drop and every few
  * seconds while an update is being installed; no poll of its own otherwise.
@@ -9,12 +10,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { whatsNewRefetchInterval, whatsNewText } from '@whombat/client/managed';
 import type { ApplianceSession } from '@whombat/client/session';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, View } from 'react-native';
+import { AppState, Pressable, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { secureStore } from '../lib/storage';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
-import { Button } from '../ui/primitives';
+import { ChevronRight, Sparkles, X } from '../ui/icons';
 import { openSignInPage } from './openSignInPage';
 import { applianceStatusQuery } from './useApplianceStatus';
 import {
@@ -95,7 +96,10 @@ export function useWhatsNewNotice({
   }, [release, whombat]);
 }
 
-/** Drawn as the passkey nudge is: a calm card with its sentence and the two buttons under it. */
+/**
+ * One slim line under the status bar: a spark, “Whombat updated”, “What’s new ›” and a small close button. The whole
+ * line opens What's new; the close button only closes it.
+ */
 export function WhatsNewNoticeView({ notice }: { notice: WhatsNewNoticeState }) {
   const { rawLocale } = useI18n();
   const whatsNewTextHere = whatsNewText(rawLocale);
@@ -109,22 +113,65 @@ export function WhatsNewNoticeView({ notice }: { notice: WhatsNewNoticeState }) 
       style={{
         marginTop: 4,
         marginHorizontal: 12,
-        paddingLeft: 14,
-        paddingRight: 4,
-        paddingVertical: 4,
-        borderRadius: 14,
+        flexDirection: 'row',
+        alignItems: 'center',
+        minHeight: 44,
+        borderRadius: 12,
         borderWidth: 1,
-        borderColor: theme.colors.line2,
+        borderColor: theme.colors.line,
         backgroundColor: theme.colors.sf,
+        overflow: 'hidden',
       }}
     >
-      <Text size={13.5} lh={1.35} color={theme.colors.ink2} style={{ paddingVertical: 8 }}>
-        {whatsNewTextHere.notice}
-      </Text>
-      <View style={{ flexDirection: 'row', gap: 4, justifyContent: 'flex-end' }}>
-        <Button label={whatsNewTextHere.see} variant="secondary" onPress={notice.see} />
-        <Button label={whatsNewTextHere.dismiss} variant="quiet" onPress={notice.dismiss} />
-      </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${whatsNewTextHere.notice}. ${whatsNewTextHere.see}`}
+        onPress={notice.see}
+        style={({ pressed }) => ({
+          flex: 1,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 10,
+          minHeight: 44,
+          paddingLeft: 14,
+          paddingRight: 6,
+          backgroundColor: pressed ? theme.colors.sel : 'transparent',
+        })}
+      >
+        <Sparkles size={16} color={theme.colors.brand} strokeWidth={1.75} />
+        <Text
+          size={14}
+          weight={500}
+          lh={1.3}
+          color={theme.colors.ink}
+          numberOfLines={1}
+          style={{ flexShrink: 1 }}
+        >
+          {whatsNewTextHere.notice}
+        </Text>
+        <View style={{ flex: 1 }} />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+          <Text size={14} weight={500} lh={1.3} color={theme.colors.brand} numberOfLines={1}>
+            {whatsNewTextHere.link}
+          </Text>
+          <ChevronRight size={16} color={theme.colors.brand} strokeWidth={1.75} />
+        </View>
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={whatsNewTextHere.dismiss}
+        hitSlop={4}
+        onPress={notice.dismiss}
+        style={({ pressed }) => ({
+          width: 44,
+          height: 44,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: pressed ? theme.colors.sel : 'transparent',
+        })}
+      >
+        <X size={16} color={theme.colors.mut} strokeWidth={1.75} />
+      </Pressable>
     </View>
   );
 }

@@ -59,7 +59,7 @@ link to a channel's id opens that channel at its thread (`chatLinkTarget`). A me
 `conversations.bootstrap` from `me.get` and `channels.people` (`withMemberBootstrap`), an invitation opens `/join` on
 the box (`managed/InviteJoin.tsx`), and the owner's Settings → People is `settings/PeoplePage.tsx`. The phone's Chat tab opens on a list of its rooms once there is a channel: the owner's Private, the channels, New
 channel (`ui/roomList.tsx`, `data/rooms.ts` `chatPlace`); a room opens in the same tab with a back to the list, a long
-press opens its menu (`roomMenu`), and without a channel Chat opens straight into Private. A member's phone reads `me.get`, makes
+press opens its menu (`roomMenu`), and without a channel Chat opens straight into Private. A room slides in over the list as a pushed screen does (`ui/slideOver.tsx`); the owner and admins make channels in Settings → People. A member's phone reads `me.get`, makes
 its bootstrap from `me.get` and `channels.people` (`data/MemberBurrow.tsx`), shows only Chat with the channels and its
 own Settings, and its session answers the owner's ops itself (`managed/memberGate.ts`); an invitation link opens where
 a device link does (`managed/InviteJoin.tsx`); the owner's Settings → People is `settings/PeopleScreen.tsx`

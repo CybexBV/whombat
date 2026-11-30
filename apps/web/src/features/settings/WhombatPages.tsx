@@ -367,6 +367,7 @@ export function UpdatesPage({ burrow }: { burrow: string }) {
             status={appliance.status}
             onSetUpBackups={() => go('backups', 'set-up')}
             onChanged={appliance.reload}
+            onUpdateStarted={appliance.expect}
             connection={false}
           />
         ) : null

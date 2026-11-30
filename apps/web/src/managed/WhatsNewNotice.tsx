@@ -1,8 +1,9 @@
 /**
- * “Whombat updated · See what’s new”, once per update, in the shell's notice slot: a managed Whombat's last update
+ * “Whombat updated · What’s new ›”, once per update, in the shell's notice slot (a spark, the line, the link and a
+ * small close button): a managed Whombat's last update
  * (`appliance.status` → `update.lastUpdate`) compared with the release this browser saw last (`whatsNewNotice`). The
  * first look only remembers, since there is nothing to compare with. The release is kept as seen as soon as the notice
- * shows (and when What's new is open), so it shows once; it stays on this page until See what’s new or Dismiss. An
+ * shows (and when What's new is open), so it shows once; it stays on this page until What’s new or the close button. An
  * open page asks for the status again when the box comes back after a drop, and every few seconds while an update is
  * being installed (and for a short while after it is back, until it says how its updates stand), which is how an
  * update reaches it. Kept in this browser's storage with when the update was installed, so an older answer never goes
@@ -20,11 +21,11 @@ import {
   whatsNewText,
 } from '@whombat/client/managed';
 import { sessionOps } from '@whombat/client/session';
+import { ChevronRight, Sparkles, X } from 'lucide-react';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { useAppServices } from '../app/providers';
 import styles from '../app/shell/ShellLayout.module.css';
 import { cx } from '../components/cx';
-import { StatusDot } from '../components/StatusDot';
 import { APPLIANCE_STATUS_KEY } from '../features/settings/version';
 import { whatsNewOpensFresh } from '../features/whatsNew/freshPage';
 import { useLocaleWords } from '../i18n/words';
@@ -155,18 +156,26 @@ export function WhatsNewNotice({ onWhatsNew }: { onWhatsNew: boolean }) {
   const close = () => setWon(key, null);
   return (
     <div className={styles.notice} role="status" data-testid="whats-new-notice">
-      <StatusDot tone="ok" size={7} label={null} />
+      <Sparkles size={15} strokeWidth={1.75} className={styles.noticeSpark} aria-hidden />
       <span className={styles.noticeText}>{newsWords.notice}</span>
       <Link
         to={WHATS_NEW_PATH as never}
         reloadDocument={whatsNewOpensFresh()}
-        className={styles.noticeLink}
+        className={cx(styles.noticeLink, styles.noticeNext)}
+        aria-label={newsWords.see}
         onClick={close}
       >
-        {newsWords.see}
+        {newsWords.link}
+        <ChevronRight size={15} strokeWidth={1.75} aria-hidden />
       </Link>
-      <button type="button" className={cx(styles.noticeButton, styles.noticeQuiet)} onClick={close}>
-        {newsWords.dismiss}
+      <button
+        type="button"
+        className={styles.noticeClose}
+        aria-label={newsWords.dismiss}
+        title={newsWords.dismiss}
+        onClick={close}
+      >
+        <X size={15} strokeWidth={1.75} aria-hidden />
       </button>
     </div>
   );

@@ -42,7 +42,8 @@ test('updates: waiting for work, since when; then it moves and the page follows'
   });
   await page.goto(`${B}/settings?tab=updates`);
   const updates = page.getByRole('region', { name: 'UPDATES', exact: true });
-  await expect(updates.getByText('Update ready · waiting for work to finish')).toBeVisible();
+  // On its way: the progress shows its step, the row under it what it waits for.
+  await expect(updates.getByText('Getting the update ready')).toBeVisible();
   await expect(updates.getByText('It waits for work in progress to finish.')).toBeVisible();
   // 40 minutes ago is yesterday before 00:40 in the browser's time zone: the line then says the day (“5 November”).
   await expect(
@@ -295,7 +296,7 @@ test('ask before updating: the owner turns it on, an update waits for their yes,
   await page.reload();
   await expect(updates.getByText('It waits for your yes before it installs.')).toBeVisible();
   await updates.getByRole('button', { name: 'Update now' }).click();
-  await expect(updates.getByText('Updating now')).toBeVisible({ timeout: 20_000 });
+  await expect(updates.getByText('Installing the update')).toBeVisible({ timeout: 20_000 });
   await expect(updates.getByRole('button', { name: 'Update now' })).toHaveCount(0);
 });
 
@@ -329,5 +330,5 @@ test('updates: when to update, the hours, and Update now for one waiting for the
   await page.reload();
   await expect(updates.getByText(/^It installs /)).toBeVisible();
   await updates.getByRole('button', { name: 'Update now' }).click();
-  await expect(updates.getByText('Updating now')).toBeVisible({ timeout: 20_000 });
+  await expect(updates.getByText('Installing the update')).toBeVisible({ timeout: 20_000 });
 });
