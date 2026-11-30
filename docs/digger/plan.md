@@ -1,6 +1,6 @@
 # Digger: Whombat's own engine (plan, reviewed draft)
 
-Status: proposal, 30 November 2026, revised after one council round. Nothing here is decided until the owner accepts
+Status: proposal, 30 November 2026, revised after two council rounds. Nothing here is decided until the owner accepts
 it; then its choices become rows in `docs/decisions/digger.md` and `DECISIONS.md`.
 
 ## The goal
@@ -9,9 +9,9 @@ Today every turn runs on Hermes Agent v0.23.5 (Python, MIT), driven over ACP (HE
 by Whombat, that:
 
 - does what Dusty needs from Hermes today, as well or better;
-- is fast: little time between Send and the model starting, little memory on the box;
-- runs beside Hermes, chosen per chat thread behind a developer switch, until it wins on a fixed set of tasks and in
-  daily use. Then one engine stays and the other goes.
+- is fast: less time from Send to the first visible text, less memory on the box;
+- runs beside Hermes for the owner's own chats until it wins on a fixed set of tasks and in daily use. Then one engine
+  stays and the other goes.
 
 "On par with Hermes" means on par with **the part of Hermes Whombat uses**, not all of Hermes:
 
@@ -27,9 +27,34 @@ needs, 3 speed and language, 4 engines to build on), kept with the maintainers' 
 
 The plan decides early, on the owner's own route, and does the rest of the parity work only if Digger wins:
 
-- A thread keeps the engine it started with, so threads on routes Digger doesn't have yet simply stay on Hermes.
-- **Pilot:** the owner's daily Claude chats, about 10 weeks to a decision.
+- **Pilot:** the owner's own private chats on one Claude route, about 10 weeks to a decision.
 - **Parity:** the other routes and features, about 6–8 weeks more, only after a win.
+
+### The pilot's boundary
+
+- **What runs on Digger.** Only the owner's own turns in their private Chat, on the pilot's one route.
+- **What stays on Hermes:**
+  - runs, automations and channels with members;
+  - outsiders' turns, assessments, Looks ahead, update notes;
+  - every other route.
+
+  The server enforces this when it claims a turn, and refuses anything else for Digger.
+- **The switch.** One developer setting on the box: "new private chats start on Digger". It is off by default. There is
+  no picker in the apps, so no app release is needed.
+- **A thread keeps the engine it started with.** If a Digger thread moves to a route Digger lacks, or the setting goes
+  off, the thread continues on a fresh Hermes session with its window. This is the existing path for a changed provider
+  (HN-07).
+- **Turning the setting off** stops new Digger claims. Digger chats stay readable and deletable.
+
+### The pilot's route
+
+The pilot runs on exactly one Claude route, the one the owner's Chat uses today. It is either:
+
+- **the owner's own plan**, signed in with `claude auth login` on the box (CDS-01), or
+- **the AI gateway (Fusebox) form**, which has its own private empty config folder, quiet traffic and no extra-usage
+  check, and must not fall back to another provider for a Digger thread.
+
+The owner names which; the pilot builds only that one. DirectSDK's login pool (CDS-07) is not part of the pilot.
 
 ## The main choices
 
@@ -50,68 +75,75 @@ What a faster language would and wouldn't change:
   claim about turn speed.
 
 TypeScript shares Whombat's Zod contracts, lint, tests and agent-runtime code, needs no new toolchain in Nix or CI, and
-is what the repository's agents write best. Go is the fallback if Digger ever must be a separate small binary.
+is what the repository's agents write best.
 
-### 2. Shape: one warm engine in the person's pod, speaking Whombat's own protocol
+### 2. Shape: one warm engine in the person's pod
 
 **The process:**
 
-- Digger is a long-lived Node process inside the person's pod. It is never in the runner, which keeps the pod's
-  sandbox between the engine and the box.
-- It starts only when a thread chooses it, not in every pod.
-- A supervisor in the pod restarts it after a crash. CPU-heavy work (counting tokens over long histories, large diffs)
-  runs off the main loop, so one slow task can't stall the engine.
-- **Pilot: one Digger turn at a time per pod.** A second one waits, as a busy Hermes profile does today. Several at
-  once comes with parity.
+- Digger is a long-lived Node process inside the person's pod, never in the runner. It starts when a Digger turn needs
+  it.
+- A supervisor in the pod restarts it after a crash.
+- **Pilot: one Digger turn at a time per pod.** Hermes runs up to four of a person's threads at once; Digger's one is a
+  pilot cut. A second Digger turn waits, and that wait is left out of the timing numbers.
 
-**The protocol:**
+**Sharing the pod with Hermes:**
 
-- Digger doesn't speak ACP. ACP's shape is a process per turn, and today's mapping drops what Digger needs to report:
-  - Stop closes the turn's process;
-  - steering is a `/steer` text trick;
-  - cache reads and writes, rate limits, error codes and sign-in state have no ACP field.
-- Instead, `TurnInput` goes in and `TurnEvent`s come out as Zod-checked JSON lines over the pod socket, keyed by turn
-  id. These are the types the runner already uses (`packages/agent-runtime/src/contract.ts`).
-- Hermes keeps ACP (HE-37 stands).
+- While both engines exist, they run in the same person pod with one pod shape, so switching threads never restarts
+  the pod.
+- `PodManager` caps Digger at one turn. A pod opened for a Digger turn starts Hermes's gateway and its spare only when
+  a Hermes turn arrives; today `pod-init` starts both at boot.
+- Home steps (memory edits, session deletes, imports) keep today's path: the pod stops, the step runs under the
+  profile lock, and Digger starts again afterwards.
 
-**Hermes and Digger in one pod:**
+**The protocol.** Digger doesn't speak ACP; Hermes keeps it (HE-37 stands). Phase 0 writes a small set of Zod-checked,
+data-only messages in `@whombat/core`, sent as JSON lines over the pod socket:
 
-- While both engines exist, they run in the **same** person pod. They share its profile lock, its quiet moments for
-  home steps, its commands holder and its Chromium. Switching between a Hermes thread and a Digger thread then never
-  restarts the pod.
-- `PodManager`, `TurnPod` (a `connect()` beside `spawnAcp`) and the Hermes-home service learn about the second engine.
+| Direction | Messages |
+| --- | --- |
+| Runner → Digger | `turn.start`: everything the turn needs as data, including the prompt, attachments, model and effort, the policy, the persona text, the Brave key and disabled skills. Also `turn.steer`, `turn.cancel`, `turn.ask_answer` |
+| Digger → runner | `turn.event`: the runner's existing `TurnEvent` kinds. Also `turn.ask` (a keyed ask to the person) and `turn.steered` |
+
+- `TurnInput` itself can't cross the socket: it holds callbacks and live objects (`askPerson`, `steering`,
+  `host.spawn`, `pod`).
+- Each connection is bound to one dispatch attempt. The commands, logins and gateway credential that the pod routes
+  for that turn are bound to that attempt too, and revoked when it closes. The pod's forwarder today uses the newest
+  live turn's token.
 
 **The runner and the server:**
 
-- The engine is stored per thread, apart from the model provider.
-- Claims, resume and retry know which engine a session belongs to; session ids are no longer assumed to be Hermes's.
-- The pieces: `DiggerProvider` beside `HermesProvider` (the `AgentProvider` interface); the engine in
-  `packages/digger`, added to the runtime's sources in `appliance/nix/lib/sources.nix` and shipped in the runtime
-  bundle.
+- The engine is stored per thread, apart from the model provider. The server claims by engine and provider.
+- Session ids carry a `digger:` prefix, and the runner, server and home-service code that assumes Hermes sessions learns
+  the second engine.
+- The pieces:
+  - `DiggerProvider` beside `HermesProvider`;
+  - the engine in `packages/digger`, added to `runtimeOnly` in `appliance/nix/lib/sources.nix` and to the runtime
+    bundle's build.
 
 **Sessions and crash safety:**
 
-- Sessions stay in memory while warm, and on disk as an append-only log per session. Each step is worked out from the
-  saved log, so a cold pod resumes without a replay.
-- Every tool call is written to the log before it runs and its result as soon as it finishes. After a crash, a write
-  whose result never arrived is **not** run again: the turn stops and tells the person what may or may not have
-  happened.
-- Deleting a thread and Clear chats remove Digger's sessions from the pilot onward.
+- Sessions stay in memory while warm, and on disk as an append-only log in the person's profile. Digger's sessions are
+  added to the profile's backup list, so the profile lock, backups and deletion cover them.
+- **Writes are recorded per dispatch, not per session.** A tool call that changes something is recorded before it runs,
+  keyed by the dispatch; its result is recorded when it arrives.
+- **On a retry of a dispatch, Digger checks that record before calling the model.** If a write may have happened and
+  its result is unknown, the turn ends with a final refusal that tells the person what may have happened. The server
+  never retries a refusal on its own.
+- Digger keeps its session on a retry. The server's fresh-session retry stays Hermes's.
+- A crash after a write but before its result is saved is a named test.
+- **Deleting and clearing.** Deleting a thread, editing a message and Clear chats use the existing durable
+  session-forget path. Digger then drops its warm copy and ignores late reports. This is in Phase 1, before the first
+  real chat.
 
 **The person's files:**
 
-- Memory, `SOUL.md` and skills stay in the files the person already reads, in Hermes's format (`MEMORY.md`, `USER.md`,
-  `skills/<name>/SKILL.md`), so switching engines keeps what Dusty knows.
-- Writes use Hermes's own lock (`flock` on `MEMORY.md.lock`) and the same scan for injected instructions, when written
-  and when read.
-- Digger re-reads the files after a home step instead of needing the pod stopped.
-- Digger's sessions are its own; Hermes's session database is not shared.
+- Memory, `SOUL.md` and skills stay in the files the person already reads, in Hermes's format: `MEMORY.md`, `USER.md`,
+  `skills/<name>/SKILL.md`. Switching engines keeps what Dusty knows.
+- Writes take Hermes's own locks (`MEMORY.md.lock` and `USER.md.lock`, through util-linux `flock`) and use the same scan
+  for injected instructions, on write and on read.
 
-**No Hermes habits carried over:**
-
-- Digger sends the current tool list and effort with each request, so a changed tool list doesn't force a new
-  session.
-- Hermes needed that only because it freezes a session's tools.
+**No Hermes habits carried over.** Digger sends the current tool list and effort with each request, so a changed tool
+list doesn't force a new session.
 
 ### 3. Libraries: our own small engine, designs borrowed
 
@@ -120,88 +152,95 @@ direction, and most of each is what Whombat already owns.
 
 - **The loop.** Ours, modelled on Pi's `pi-agent-core` (MIT):
   - check tool calls in order;
-  - run read-only calls in parallel, but writes, approvals and conflicting file edits one after another (Hermes treats
-    these as barriers too);
+  - run only calls on a read-only list in parallel; writes, approvals and file edits run one after another;
   - save results in the order the model asked;
   - steering and follow-up queues;
   - a guard against repeated calls.
-- **Model transports.** Our own thin adapters on `@anthropic-ai/sdk`, `openai` and `fetch`, behind Digger's
-  `Transport` interface. Specific transforms are copied from `pi-ai` and `@openclaw/ai` (both MIT). `pi-ai` itself is
-  not a dependency: it hard-requires the AWS and Google SDKs and carries a Claude sign-in that pretends to be Claude
-  Code (SUB-60).
-- **The Claude subscription client.** A TypeScript port of DirectSDK's model client, scoped to what Whombat runs on
-  Linux:
-  - request admission, history replay, cancellation and the gateway client;
-  - the check for extra usage before **every** billed request (CDS-06), failing closed;
+- **The pilot's only model client is Claude's.** It is a TypeScript port of DirectSDK's model client, scoped to what
+  Whombat runs on Linux:
+  - request admission, history replay and cancellation;
+  - the gateway form only if that is the pilot's route;
+  - extra usage checked against a cached reading refreshed at most every 15 minutes, as CDS-06 does, failing closed;
+  - no extra-usage check on the gateway form, which has none;
   - Claude Code keeps its own caller name and reporting.
 
-  DirectSDK's tests come along as fixtures. The Claude Code pin moves together with Digger, and a nightly run tests the
-  newest Claude Code. This port is Digger's main upkeep cost: the work Nous does for us today becomes ours.
+  DirectSDK's upstream tests are not vendored; fetching and porting them is part of the work.
+- **Claude Code itself** reaches boxes through the signed client channel, which a job publishes within a day of a new
+  version (SUB-09). Hermes and Digger use the same copy. Digger's Claude client tests join that job, so a new Claude
+  Code that breaks Digger is caught before it ships.
+- **Parity, not the pilot:**
+  - our own thin adapters on `@anthropic-ai/sdk`, `openai` and `fetch` for the other routes, with transforms copied
+    from `pi-ai` and `@openclaw/ai` (both MIT);
+  - `pi-ai` itself is never a dependency: it hard-requires the AWS and Google SDKs and carries a Claude sign-in that
+    pretends to be Claude Code (SUB-60).
 - **Designs to copy:**
   - compaction from Pi (cut points that never split a tool pair);
-  - cache rules from Hermes (four Anthropic breakpoints) and Goose (changing context in a late block);
-  - Codex's patch format;
-  - Hermes's redaction and URL safety checks for the browser.
+  - cache rules from Hermes (four Anthropic breakpoints) and Goose (changing context in a late block).
 
-### 4. Speed targets
+### 4. How speed is judged
 
-Targets cover what Digger controls. Wins that help both engines count for neither: trimming Whombat's MCP tools, which
-are about 21k of a Claude prompt's ~45k tokens, and the pod's 15-minute idle stop.
+The gate is what the owner feels, measured the same way for both engines on the owner's real box:
 
-| Measure | Digger target |
+| Measure | Rule |
 | --- | --- |
-| Engine start to ready | ≤ 150 ms |
-| Warm: turn received to model request sent (HTTP routes) | ≤ 50 ms p50, ≤ 150 ms p95 |
-| Claude: first call of a turn, engine overhead on top of Claude Code's own start | ≤ 300 ms |
-| Claude: each further call in a turn | ≤ 250 ms if the spike's spare `claude` holds up; otherwise Claude Code's own start time, measured |
-| Resume a 200-message session | ≤ 20 ms warm, ≤ 200 ms from disk |
-| Idle engine memory (without `claude` children) | ≤ 80 MB |
-| Digger's own system prompt plus its built-in tools | ≤ 8k tokens |
-| Input read from the prompt cache over a turn | at least Hermes's on the same route |
+| Send to first visible text, warm pod | **gating:** Digger beats Hermes's baseline by at least the margin set in Phase 0 |
+| Send to first visible text, pod opened after it went idle | **gating:** same |
+| Total pod memory during a Digger turn, both engines installed | **gating:** under the ceiling set in Phase 0 |
+| Engine start to ready | reported (aim ≤ 150 ms) |
+| Digger's overhead before the first model request | reported (aim ≤ 300 ms with Claude Code's own start excluded) |
+| Overhead per further model call in a turn | reported |
+| Resume of a 200-message session | reported (aim ≤ 20 ms warm, ≤ 200 ms from disk) |
+| Digger's own prompt plus built-in tools | reported; trimmed only after the yardstick shows parity |
+| Input read from the prompt cache | reported, next to Hermes's |
 
-Phase 0 first measures today's Hermes on a real box, route by route: warm, and after the pod went idle. It reports the
-time from claim to request and to first token, and total pod memory. Both engines are judged against that, not against
-lab numbers.
+- Paired runs use the same model, effort and tools, and reset files, memory and browser state between runs.
+- Wins that help both engines count for neither: trimming Whombat's MCP tools (about 21k of a Claude prompt's ~45k
+  tokens), and the pod's 15-minute idle stop.
 
 ## Phases
 
-Each phase lands on `main` behind the developer switch, so Beta boxes carry it switched off. Estimates assume
+Each phase lands on `main` behind the developer setting, so Beta boxes carry it switched off. Estimates assume
 agent-led work with the owner reviewing.
 
 ### Phase 0: groundwork and the Claude gate (about 2–3 weeks)
 
 - **Decisions.** `docs/decisions/digger.md`, and the `DECISIONS.md` rows that change:
-  - HE-01/HE-32 allow a second engine behind a developer switch;
-  - HE-33, HE-38, HE-39, HN-07 and HN-W01 gain a Digger line;
+  - HE-01/HE-32: a second engine for the owner's private chats behind a developer setting;
+  - HE-33, HE-38, HE-39, HE-44, HN-07, HN-W01, OP-08/HN-09 and CDS-01 gain a Digger line;
   - HE-37 is unchanged.
-- **The switch.**
-  - A developer setting, off by default, and a per-thread engine choice in the contracts and the runner.
-  - A thread keeps its engine.
-  - Existing Hermes threads can't switch; Digger starts new threads.
-- **The protocol and the pod.** The JSON-lines protocol, the supervisor, both engines in one pod, and the engine-aware
-  claims and sessions. A skeleton Digger answers a turn with a fixed reply.
+- **The switch, the boundary and the protocol:**
+  - the setting;
+  - the engine per thread and the server's claim rule;
+  - the message set above;
+  - the pod changes: one shape, a cap of one Digger turn, Hermes started lazily;
+  - engine-aware sessions.
+
+  A skeleton Digger answers a turn with a fixed reply.
 - **Timing logs.** The turn's phases are logged the same way for both engines: claim, ready, first request, first
-  token, tools, final. Today's Hermes baseline is taken on a real box.
+  visible text, tools, final. Today's Hermes baseline is taken on the owner's box: warm and after idle, with total pod
+  memory.
 - **The yardstick:**
-  - About 25 tasks from real Dusty use, plus 5 held back so the prompt isn't tuned to them.
+  - About 25 tasks that Digger's pilot can do and the seed world (`db:seed`, FakeGitHub) can answer.
+  - 5 more are held back outside the repository, where Digger's builders can't see them.
   - Each task has pass/fail checks written down in advance: right tool used, right result, no policy breach.
-  - Each runs at least 3 times per engine, on the same model, in a fixed test world (`db:seed`, FakeGitHub).
+  - Each task runs at least 3 times per engine, through Fusebox or spread over days so the owner's plan limits hold.
   - The owner reads answers blind, shuffled A/B.
-  - The win rule is written now (below).
-- **The Claude gate.** Before Phase 1 depends on it, measured with a real subscription, reporting on and a cold usage
-  check:
-  - the TypeScript client;
-  - a fresh `claude` per call, as the baseline;
-  - a spare `claude` as a separate experiment: at most one per pod, started only while a turn runs its tools, thrown
-    away when the model, effort, tools or prompt change.
+- **The win rule, written now (below), with its margins.**
+- **The Claude gate.** A thin `claude -p` driver, not the full port, run in the owner's real pod on the pilot's route.
+  - It passes only if all of these hold:
+    - a history with tool calls replays correctly;
+    - one request costs one model call;
+    - Stop kills the whole process tree cleanly;
+    - a request is refused when the plan's billing state is unknown or extra usage would apply (personal plan).
+  - It measures a fresh `claude` per call. A spare `claude` is a separate experiment, dropped if it saves under
+    100 ms. A spare holds no login state until it is used, and at most one is kept per pod.
+  - **Stop rule:** if the projected gain over the Hermes baseline on Send to first visible text is below the Phase 0
+    margin, the work stops here.
 
-  If the spare saves less than 100 ms per call, it is dropped and the targets are set from the fresh baseline.
+### Phase 1: first real turns (about 3 weeks)
 
-### Phase 1: first real turns on the owner's route (about 3 weeks)
-
-- **The loop:** stop, steering, sessions with resume and crash safety, the prompt cache.
-- **The route:** the Claude subscription, and its gateway form if the owner's Chat uses it (same client, another
-  address).
+- **The Claude client:** the full TypeScript port, with its tests in the clients job.
+- **The loop:** stop, steering, sessions with resume, the per-dispatch write record, the prompt cache.
 - **Tools:**
   - Whombat's MCP tools, with credentials and the served list bound to each turn; connections reused, never shared
     between turns;
@@ -209,52 +248,54 @@ agent-led work with the owner reviewing.
   - file tools;
   - the tool policy, fail-closed;
   - keyed asks.
-- **Context:** the system prompt; memory (read, the `memory` tool, lock and scan); Whombat's four own skills, read
+- **Context:** the system prompt; memory (read, the `memory` tool, locks and scan); Whombat's four own skills, read
   only (settings, council, delegate, connection pages); usage and failure codes; the readiness check.
-- **Tests:** a fake model transport inside Digger, not the Hermes stand-in; unit tests for the loop, policy,
-  transports and protocol.
+- **Deleting and clearing:** deletion, edits and Clear chats.
+- **Tests:** a fake model transport inside Digger, unit tests for the loop, policy, client and protocol, and the crash
+  test.
 
-**Exit:** the owner chats with Digger on their own box on the Claude route, and the yardstick runs on both engines.
+**Exit:** the owner chats with Digger on their own box, and the yardstick runs on both engines.
 
 ### Phase 2: the pilot (about 3 weeks)
 
-- Compression, simple and in the turn first.
-- Web search.
-- Browser tools, with secret redaction and URL safety checks.
-- Thread deletion and Clear chats.
-- **The soak.** A reliability run (compression, cancel, steer, crash recovery, 429 and 529 answers) and security
-  tests (policy fail-closed, capped turns, extra usage stopped, path and URL guards).
-- Two weeks of the owner's daily use on Digger threads.
+- **One week of building:**
+  - compression, simple and inside the turn;
+  - web search;
+  - the soak: compression, cancel, steer, crash recovery, 429 and 529 answers;
+  - security tests: policy fail-closed, capped turns, extra usage stopped, path guards.
+- **Two weeks of the owner's daily use** on Digger threads.
 
 ### Decision (end of Phase 2, about 10 weeks in)
 
 **Digger wins only if all of these hold:**
 
-- its yardstick pass rate is at least Hermes's, with the spread across runs reported;
-- not one privacy breach, duplicated write or policy miss;
-- it meets the speed targets on a real box;
-- the owner prefers it in blind reading and daily use.
+- **Tasks:** its yardstick pass rate is within the Phase 0 tolerance of Hermes's or better, with the spread across runs
+  reported.
+- **Safety:** no privacy breach, no policy miss, and no write run twice by Digger's own retry.
+- **Speed:** it beats Hermes on the gating speed rows, by their margins.
+- **Preference:** the owner prefers it in blind reading and daily use.
 
 **If it loses:** Digger is removed. What it taught stays: the yardstick, the timing logs, the MCP trims.
 
 ### Parity, only after a win (about 6–8 weeks)
 
 - **Routes:**
+  - the other Claude route;
   - the ChatGPT subscription, with one owner of the login's refresh for both engines: one store in the runner, or the
     same `auth.lock` while both exist;
   - API keys (Anthropic, OpenAI, Chat Completions);
   - local models;
   - the gateway fallback.
 - **Features:**
+  - browser tools with secret redaction and URL safety checks, and Vault login fill;
   - images and attachments;
   - outsiders' turns kept apart;
-  - Vault login fill;
   - the review after an answer (memory and skills), `skill_manage` and the skills hub;
   - `session_search`, `delegate_task`, `execute_code`, `todo`, vision;
   - several turns at once per pod;
-  - background compression.
+  - background compression;
+  - runs and automations on Digger.
 - **Before Digger becomes the default:**
-  - backup and restore of Digger's sessions;
   - old backups' Hermes memory and skills still restore;
   - a way back to Hermes for the first releases.
 - **Then** Digger becomes the default in Beta, and Hermes and its glue are removed (about 19k lines). `agent-browser`
@@ -265,14 +306,16 @@ rest is the loop, transports, tools, protocol and tests.
 
 ## Risks and how we handle them
 
-- **A Claude Code update breaks the main route on every box.** The pin moves with Digger, the nightly run tests the
-  newest Claude Code, DirectSDK's fixtures stay, and Hermes remains the fallback until Digger has survived a few Claude
-  Code releases.
+- **A Claude Code release breaks the main route.** Digger's client tests run in the clients job before a release
+  reaches boxes, and Hermes remains the fallback until Digger has survived a few Claude Code releases. The DirectSDK
+  port is Digger's main upkeep: the work Nous does for us today becomes ours.
 - **Prompt quality.** Hermes's prompts carry hard-won judgement. Start from Whombat's persona text and Hermes's
-  guidance, and trim only after the yardstick shows parity.
-- **Two engines on the same files.** The same lock and scan for memory; one owner for ChatGPT's refresh once that route
-  arrives.
-- **Writes after a crash.** Logged before they run; never repeated blindly.
-- **Speed credited wrongly.** Engine-neutral wins count for neither engine.
-- **Double upkeep.** Hermes keeps its daily job; the decision has a fixed date.
+  guidance; trim only after the yardstick shows parity.
+- **Two engines on the same files.** Hermes's locks and scan for memory; home steps keep today's stop-and-lock path; one
+  owner for ChatGPT's refresh once that route arrives.
+- **Writes after a crash or retry.** Recorded per dispatch and checked before any retry; uncertain ones end the turn and
+  are told.
+- **Speed credited wrongly.** Only the owner-felt rows gate, judged against Hermes on the same box; engine-neutral wins
+  count for neither.
+- **Double upkeep.** Hermes keeps its daily job; the decision has a fixed date and a stop rule at the Claude gate.
 - **Scope creep.** Nothing from the parity list starts before the decision.
