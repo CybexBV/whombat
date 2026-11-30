@@ -45,6 +45,7 @@ import {
   pollLinkAddress,
   SUBSCRIPTION_TERMS_VERSION,
   signInErrorText,
+  withPasskeyAsk,
 } from '@whombat/client/managed';
 import { useOwnNameCheck } from '@whombat/client/managed/react';
 import type { OwnAddressNameVerdict } from '@whombat/protocol';
@@ -588,7 +589,9 @@ function useLinkAddress(
     void pollLinkAddress({ device, load: () => load(), onStage, live: () => live }).then((out) => {
       if (!live || out === 'stopped') return;
       if (out === 'timeout') return setAddress({ kind: 'slow' });
-      if (!out.claim) return setAddress({ kind: 'ready', url: out.url, claim: false, button: true });
+      // A Whombat set up already opens asking for your passkey at once (one-passkey.md OPK-08).
+      if (!out.claim)
+        return setAddress({ kind: 'ready', url: withPasskeyAsk(out.url), claim: false, button: true });
       const url = `${out.url}${ownClaimPrefillHash({ name, email, fromLink: true })}`;
       setAddress({ kind: 'ready', url, claim: true, button: false });
       fallback = setTimeout(

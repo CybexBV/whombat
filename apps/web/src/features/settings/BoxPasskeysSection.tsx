@@ -3,7 +3,8 @@
  * own passkeys, under its host. Add one on this device (at the address only: another page is another RP ID), see them
  * and remove them. The hosted app's shared passkey isn't offered here: inside the own address it can't open the box.
  * After the address changed, the new address asks for a passkey of its own while the person's are all for the old one;
- * at the old address the box makes none (`address_moved`) and offers the way to the new one.
+ * at the old address the box makes none (`address_moved`) and offers the way to the new one. Your passkey, the one for
+ * every Whombat you're in, comes first (`YourPasskeyRows`); the box's own are then the passkeys for this address only.
  */
 import {
   ago,
@@ -27,11 +28,15 @@ import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { SectionLabel } from '../../components/SectionLabel';
 import { useToast } from '../../components/Toast';
-import { OWN_ADDRESS_TEXT, OWN_NAME_TEXT, PASSKEY_COPY } from '../../i18n/clientWords';
+import { OWN_ADDRESS_TEXT, OWN_NAME_TEXT, PASSKEY_COPY, PERSONAL_PASSKEY_TEXT } from '../../i18n/clientWords';
 import { browserLabel } from '../../managed/keys';
 import { goToNewAddress } from '../../managed/MovedBanner';
 import { PASSKEYS, webAuthnExists } from '../../managed/passkeyEnv';
 import styles from './SettingsScreen.module.css';
+import { myPersonalPasskeys, usePersonalPasskeyPage, YourPasskeyRows } from './YourPasskeySection';
+
+/** A member's PASSKEYS on the box's own page, beside the Whombat's own person's. */
+export { YourPasskeySection } from './YourPasskeySection';
 
 const T = OWN_ADDRESS_TEXT.settings;
 
@@ -85,17 +90,31 @@ export function BoxPasskeysSection({ own, onChanged }: { own: OwnAddressSummary;
     onChanged?.();
   };
   const canAdd = atAddress && webAuthnExists();
+  const personal = usePersonalPasskeyPage() || myPersonalPasskeys(session, list).length > 0;
   return (
     <section className={styles.section} aria-label={T.passkeys} id="passkeys" data-box-passkeys="">
       <SectionLabel as="h2">{T.passkeys}</SectionLabel>
       <div className={styles.card}>
+        <YourPasskeyRows
+          list={list}
+          onChanged={() => {
+            load();
+            onChanged?.();
+          }}
+        />
         <div className={styles.row}>
           <span className={styles.passkeySet} aria-hidden="true">
             <Icon name="key" size={18} />
           </span>
           <span className={styles.rowMain}>
             <span className={styles.rowTitle}>
-              {forOld ? OWN_NAME_TEXT.passkeyNew : mine.length ? T.passkeyReady : T.passkeyNone}
+              {forOld
+                ? OWN_NAME_TEXT.passkeyNew
+                : personal
+                  ? PERSONAL_PASSKEY_TEXT.settings.addressOnly
+                  : mine.length
+                    ? T.passkeyReady
+                    : T.passkeyNone}
             </span>
             <span className={styles.rowMeta}>
               <span>

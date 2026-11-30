@@ -102,6 +102,11 @@ export type BringBackKit = Pick<
   from: 'account' | 'network';
   /** Control's id of an account envelope. */
   id?: string;
+  /**
+   * The RP ID its passkey is under when control names one (your passkey's, `whombat.app`; Whombat one-passkey.md
+   * OPK-11): the touch that opens it asks under that RP ID, which app.whombat.com may use through the related origins.
+   */
+  rpId?: string;
 };
 
 /** A found envelope as `unlockKitWithPasskey` takes it. */
@@ -139,9 +144,31 @@ export function withLivePasskeys<K extends Pick<KitEnvelope, 'appliance' | 'cred
 export async function livePasskeys(
   control: Partial<Pick<ControlApi, 'passkeys'>> | null,
 ): Promise<Set<string> | null> {
+  return (await accountPasskeys(control))?.live ?? null;
+}
+
+/** The account's passkeys at control: their ids, and the RP ID of each that names one; null when control doesn't say. */
+async function accountPasskeys(
+  control: Partial<Pick<ControlApi, 'passkeys'>> | null,
+): Promise<{ live: Set<string>; rpIds: Map<string, string> } | null> {
   if (!control?.passkeys) return null;
   const list = await control.passkeys().catch(() => null);
-  return list ? new Set(list.map((p) => p.id)) : null;
+  if (!list) return null;
+  return {
+    live: new Set(list.map((p) => p.id)),
+    rpIds: new Map(list.flatMap((p) => (p.rpId ? [[p.id, p.rpId] as const] : []))),
+  };
+}
+
+/** Kits with the RP ID of their passkey, where control names one. */
+function withRpIds<K extends BringBackKit>(
+  kits: readonly K[],
+  rpIds: ReadonlyMap<string, string> | undefined,
+): K[] {
+  return kits.map((k) => {
+    const rpId = rpIds?.get(k.credentialId);
+    return rpId ? { ...k, rpId } : k;
+  });
 }
 
 /**
@@ -153,12 +180,17 @@ export async function accountKitsToBringBack(
   thisAppliance: string | null,
 ): Promise<BringBackKit[]> {
   if (!control) return [];
-  const [envelopes, live] = await Promise.all([
+  const [envelopes, passkeys] = await Promise.all([
     control.kitEnvelopes().catch(() => [] as KitEnvelope[]),
-    livePasskeys(control),
+    accountPasskeys(control),
   ]);
   return kitsToBringBack(
-    withLivePasskeys(envelopes, live).map((e): BringBackKit => ({ ...e, from: 'account' })),
+    withRpIds(
+      withLivePasskeys(envelopes, passkeys?.live ?? null).map(
+        (e): BringBackKit => ({ ...e, from: 'account' }),
+      ),
+      passkeys?.rpIds,
+    ),
     thisAppliance,
   );
 }
@@ -187,12 +219,15 @@ export async function kitsFromNetwork(
   thisAppliance: string | null,
   control?: Partial<Pick<ControlApi, 'passkeys'>> | null,
 ): Promise<BringBackKit[]> {
-  const [found, live] = await Promise.all([
+  const [found, passkeys] = await Promise.all([
     sessionOps.backupFindKits(session, { deadlineMs: 150_000 }).catch(() => null),
-    livePasskeys(control ?? null),
+    accountPasskeys(control ?? null),
   ]);
   return kitsToBringBack(
-    withLivePasskeys((found?.kits ?? []).map(foundKit), live, { prefer: true }),
+    withRpIds(
+      withLivePasskeys((found?.kits ?? []).map(foundKit), passkeys?.live ?? null, { prefer: true }),
+      passkeys?.rpIds,
+    ),
     thisAppliance,
   );
 }
@@ -288,12 +323,17 @@ export async function armBackupKey(input: {
 /** Opens an envelope with the passkey; null when this passkey's output doesn't open it. */
 export async function unlockKitWithPasskey(
   platform: Pick<PasskeyPlatform, 'prf'>,
-  envelope: Pick<KitEnvelope, 'credentialId' | 'salt' | 'envelope' | 'appliance'>,
+  envelope: Pick<KitEnvelope, 'credentialId' | 'salt' | 'envelope' | 'appliance'> & { rpId?: string },
 ): Promise<string | null> {
   if (!platform.prf) throw new PasskeyError('unsupported');
   const salt = fromBase64url(envelope.salt);
   if (!salt) return null;
-  const got = await platform.prf({ credentialIds: [envelope.credentialId], salt });
+  const got = await platform.prf({
+    credentialIds: [envelope.credentialId],
+    salt,
+    // Your passkey's kit opens under its own RP ID (the zone), wherever this runs.
+    ...(envelope.rpId && { rpId: envelope.rpId }),
+  });
   if (!got?.output || got.credentialId !== envelope.credentialId) {
     got?.output?.fill(0);
     throw new PasskeyError('unsupported');

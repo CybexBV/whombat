@@ -40,6 +40,8 @@ them. How the split was made: `docs.md`.
 - `shared-passkey.md` — one shared passkey across appliances, authenticated discovery, one default setup and shared status, finishing existing setup with one authorization, safe retirement and verified recovery.
 - `one-passkey.md` — your own passkey (RP ID `whombat.app`) for every Whombat you own or joined: making and linking it with one touch, the list control keeps, sign-in on a Whombat's page and on a phone, members, backups, the zone's association files.
 - `passkeys.md` — one-touch sign-in on a new device, verified by the Whombat itself.
+- `../app/decisions/one-passkey.md` — your passkey in the shared client and the web app: making and linking it, signing in
+  on a page and on a phone, `#passkey`, the setup step, the line after joining, Settings and bringing back.
 - `whombat-link.md` — Whombat Link, the one paid service: one image, the Link state, HTTPS only and the installer's choice, updates from GitHub Releases on two channels, control as the Link service, push through the box, the DEV move.
 - `link-email.md` — email through Whombat Link: the owner's two choices, the offline warning, notification emails as a count, notices by email.
 - `legal-texts.md` — the legal texts: the seller's details, the Privacy Policy's third parties, when the accepted terms get a new version, the Dutch voice's restrictions, the What's new page.

@@ -445,7 +445,7 @@ describe('/link once it is linked: its own page', () => {
     );
     await user.click(await screen.findByRole('button', { name: T.confirm }));
     const open = await screen.findByRole('link', { name: T.openName('Home') });
-    expect(open.getAttribute('href')).toBe('https://calm-otter-reef.box.whombat.app/');
+    expect(open.getAttribute('href')).toBe('https://calm-otter-reef.box.whombat.app/#passkey');
     expect(openPage).not.toHaveBeenCalled();
     // Not a new Whombat's setup: no step count here.
     expect(screen.queryByText('STEP 1 OF 4')).toBeNull();
@@ -552,7 +552,7 @@ describe('Your Whombats', () => {
     render(<HomeScreen {...home} onOpen={onOpen} account={account({ state: 'active' })} />);
     expect(screen.getByRole('heading', { name: HOME_TEXT.title(1) })).toBeTruthy();
     const open = screen.getByRole('link', { name: HOME_TEXT.openName('Home') });
-    expect(open.getAttribute('href')).toBe('https://calm-otter-reef.box.whombat.app/');
+    expect(open.getAttribute('href')).toBe('https://calm-otter-reef.box.whombat.app/#passkey');
     expect(open.getAttribute('target')).toBeNull();
     expect(screen.getAllByRole('link', { name: /^Open / })).toHaveLength(1);
     expect(screen.getByText('calm-otter-reef.box.whombat.app')).toBeTruthy();
@@ -573,7 +573,7 @@ describe('Your Whombats', () => {
       within(boxes)
         .getByRole('link', { name: HOME_TEXT.openName('Office') })
         .getAttribute('href'),
-    ).toBe('https://quiet-heron-dune.box.whombat.app/');
+    ).toBe('https://quiet-heron-dune.box.whombat.app/#passkey');
     expect(within(boxes).queryByRole('link', { name: HOME_TEXT.openName('Cabin') })).toBeNull();
     // The plan in one line at the foot, with how many Whombats.
     expect(screen.getByText(/^Whombat Link · .+ · 2 Whombats$/)).toBeTruthy();

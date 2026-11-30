@@ -5,11 +5,14 @@
  * - PK-09 (AP-795): “New device signed in with a passkey: Pixel 9 · Android app” with Review (Settings · Devices,
  *   where it has Remove) and OK, once per new device;
  * - One passkey setup, with Not now, once per device key and Whombat after this browser was let in another way.
+ * - On a Whombat's own page, “Use your passkey here too” for the person or a member who has none of theirs linked here
+ *   (one-passkey.md OPK-10): their passkey first, “Make my passkey” when they picked none; Not now, once per device key
+ *   and Whombat.
  *
  * Hidden on Settings (Devices shows both there). Nothing outside a managed Whombat or on a runtime without passkeys.
  */
 import { Link } from '@tanstack/react-router';
-import { createSeenDevices, passkeyEnrolledDevices } from '@whombat/client/managed';
+import { createSeenDevices, isPersonalPasskey, passkeyEnrolledDevices } from '@whombat/client/managed';
 import { type ApplianceSession, sessionOps } from '@whombat/client/session';
 import { useEffect, useState } from 'react';
 import { useAppServices } from '../app/providers';
@@ -17,22 +20,32 @@ import type { ManagedContext } from '../app/services';
 import styles from '../app/shell/ShellLayout.module.css';
 import { cx } from '../components/cx';
 import { StatusDot } from '../components/StatusDot';
-import { PASSKEY_COPY } from '../i18n/clientWords';
+import { PASSKEY_COPY, PERSONAL_PASSKEY_TEXT } from '../i18n/clientWords';
 import { useBackupPasskeyTap, useDeliverBackupKey } from './backupPasskey';
 import { PASSKEY_NUDGE, PASSKEYS } from './passkeyEnv';
+import { personalPasskeyHere, usePersonalPasskeySetup } from './personalPasskey';
 
 const SEEN_DEVICES = createSeenDevices(() => window.localStorage);
 
-export function PasskeyNotices({ onSettings }: { onSettings: boolean }) {
+export function PasskeyNotices({ onSettings, member = false }: { onSettings: boolean; member?: boolean }) {
   const { session, managed } = useAppServices();
   if (!managed) return null;
   return (
     <>
-      <BackupKeyDelivery session={session} device={managed.applianceId} />
+      {/* Backups are the Whombat's person's: a member's touch arms none. */}
+      {member ? null : <BackupKeyDelivery session={session} device={managed.applianceId} />}
       {onSettings ? null : (
         <>
-          <PasskeyNewDevice session={session} device={managed.applianceId} />
-          <PasskeyNudge session={session} managed={managed} />
+          {/* A member's shell has none of the owner's: they can't review the Whombat's devices. */}
+          {member ? null : (
+            <>
+              <PasskeyNewDevice session={session} device={managed.applianceId} />
+              <PasskeyNudge session={session} managed={managed} />
+            </>
+          )}
+          {personalPasskeyHere(managed.page?.atAddress ? managed.page.host : null) ? (
+            <PersonalPasskeyNudge session={session} managed={managed} member={member} />
+          ) : null}
         </>
       )}
     </>
@@ -150,6 +163,97 @@ function PasskeyNudge({ session, managed }: { session: ApplianceSession; managed
         }}
       >
         {PASSKEY_COPY.nudgeLater}
+      </button>
+    </div>
+  );
+}
+
+/** Where “Not now” on “Use your passkey here too” is remembered: per device key and Whombat. */
+const PERSONAL_NUDGE_KEY = 'whombat:personal-passkey-nudge';
+
+function personalNudgeDone(key: string): boolean {
+  try {
+    const v = JSON.parse(window.localStorage.getItem(PERSONAL_NUDGE_KEY) ?? '[]') as unknown;
+    return Array.isArray(v) && v.includes(key);
+  } catch {
+    // Storage off: shown, and Not now hides it for this page.
+    return false;
+  }
+}
+
+function personalNudgeDismiss(key: string): void {
+  try {
+    const v = JSON.parse(window.localStorage.getItem(PERSONAL_NUDGE_KEY) ?? '[]') as unknown;
+    const kept = Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+    window.localStorage.setItem(PERSONAL_NUDGE_KEY, JSON.stringify([...kept, key].slice(-100)));
+  } catch {
+    // Not remembered: offered again next time.
+  }
+}
+
+/**
+ * “Use your passkey here too” (one-passkey.md OPK-10): on a Whombat's own page, once the person or a member is in and
+ * has none of theirs linked here. Their passkey first; “Make my passkey” when they picked none. A member's arms nothing.
+ */
+function PersonalPasskeyNudge({
+  session,
+  managed,
+  member,
+}: {
+  session: ApplianceSession;
+  managed: ManagedContext;
+  member: boolean;
+}) {
+  const endpoint = managed.devicePeerId ?? null;
+  const key = `${managed.applianceId}|${endpoint ?? ''}`;
+  const [shown, setShown] = useState(false);
+  const hide = () => {
+    personalNudgeDismiss(key);
+    setShown(false);
+  };
+  const ps = usePersonalPasskeySetup({
+    session,
+    appliance: managed.appliancePeerId,
+    endpoint,
+    armBackups: !member,
+    onDone: () => setShown(false),
+  });
+  useEffect(() => {
+    if (!endpoint || personalNudgeDone(key)) return;
+    let live = true;
+    void sessionOps.passkeysList(session).then(
+      (list) => {
+        const me = accountOf(session);
+        if (live) setShown(!list.passkeys.some((p) => p.accountId === me && isPersonalPasskey(p)));
+      },
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [session, endpoint, key]);
+  if (!shown) return null;
+  const T = PERSONAL_PASSKEY_TEXT.here;
+  const make = ps.way === 'make';
+  return (
+    <div className={styles.notice} role="status" data-testid="personal-passkey-nudge">
+      <StatusDot tone="mut" size={7} label={null} />
+      <span className={styles.noticeText}>{ps.problem ?? ps.prompt ?? (make ? T.noneText : T.text)}</span>
+      <button
+        type="button"
+        className={cx(styles.noticeButton, styles.noticeLink)}
+        disabled={ps.busy}
+        onClick={() => void ps.run()}
+      >
+        {make ? T.make : T.use}
+      </button>
+      <button
+        type="button"
+        className={cx(styles.noticeButton, styles.noticeQuiet)}
+        disabled={ps.busy}
+        onClick={hide}
+      >
+        {T.later}
       </button>
     </div>
   );

@@ -17,8 +17,10 @@ import {
   claimSecretOfTyped,
   createRegistry,
   type GoogleReturn,
+  holdBackupKey,
   isCommunity,
   joinWithBoxPasskey,
+  joinWithPersonalPasskey,
   type KnownAppliance,
   type LocalLinkParts,
   linkErrorText,
@@ -49,7 +51,7 @@ import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from
 import { AuthLayout } from '../app/auth/AuthLayout';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
-import { COMMUNITY_TEXT, LINK_TEXT, OWN_ADDRESS_TEXT } from '../i18n/clientWords';
+import { COMMUNITY_TEXT, LINK_TEXT, OWN_ADDRESS_TEXT, PERSONAL_PASSKEY_TEXT } from '../i18n/clientWords';
 import { liveT, liveText } from '../i18n/live';
 import { COPY } from '../i18n/managed';
 import { useWebI18n, WebI18nProvider } from '../i18n/provider';
@@ -69,6 +71,7 @@ import {
 } from './keys';
 import styles from './managed.module.css';
 import { PASSKEYS } from './passkeyEnv';
+import { personalPasskeyHere, spendPasskeyAsk, takePasskeyAsk } from './personalPasskey';
 import { ScreenModeRoot, screenModeOn, startScreenMode } from './ScreenModeRoot';
 import {
   ConnectionGate,
@@ -189,6 +192,8 @@ export function BoxRoot({ env }: { env: BoxEnvironment }) {
   const [claimNotice, setClaimNotice] = useState<string | null>(null);
   // Out of the address before anything else reads it, whether or not the box still needs claiming.
   useState(takeClaimPrefill);
+  // `#passkey` (“Open” on the account site or in the Whombats menu) leaves the address at once too; the sign-in uses it.
+  useState(takePasskeyAsk);
   const [connectReturn, setConnectReturn] = useState(connectReturnOnThisPage);
   // The code and state leave the address bar and its history at once: they go only to this box, over its session.
   useEffect(() => {
@@ -517,6 +522,8 @@ function BoxEnrol({
       <BoxPasskeyJoin
         session={session}
         keyPair={keyPair}
+        known={known}
+        personal={personalPasskeyHere(ownHost)}
         onEnrolled={onEnrolled}
         onPair={() => setWay('pair')}
         onScreen={() => setWay('screen')}
@@ -795,12 +802,16 @@ export function ClaimLinkForm({ wrong, onLink }: { wrong: boolean; onLink: (secr
 }
 
 /**
- * At the box's own address, a browser it doesn't know (design §7.3): its own passkey lets this browser in
- * (`boxPasskey.enroll`, bound to this browser's key). Pairing stays a click away.
+ * At the box's own address, a browser it doesn't know (design §7.3): your passkey first where the page may use it
+ * (one-passkey.md OPK-08; the address's own passkey after it, when the person has none of theirs), else its own passkey
+ * lets this browser in (`boxPasskey.enroll`, bound to this browser's key). A page opened with `#passkey` asks at once,
+ * once; a browser that wants a tap first leaves the button. The other ways stay a click away.
  */
 function BoxPasskeyJoin({
   session,
   keyPair,
+  known,
+  personal,
   onEnrolled,
   onPair,
   onScreen,
@@ -808,6 +819,9 @@ function BoxPasskeyJoin({
 }: {
   session: ApplianceSession;
   keyPair: EndpointKey;
+  known: KnownAppliance;
+  /** Your passkey can be used on this page (a Whombat's own address). */
+  personal: boolean;
   onEnrolled: (accountId: string | null) => void;
   onPair: () => void;
   /** The letters on the box's own screen: the way in when this address has none of the person's passkeys yet. */
@@ -815,33 +829,65 @@ function BoxPasskeyJoin({
   onRecover: () => void;
 }) {
   const t = OWN_ADDRESS_TEXT.join;
-  const [busy, setBusy] = useState(false);
+  const P = PERSONAL_PASSKEY_TEXT.signIn;
+  const [busy, setBusy] = useState<'personal' | 'own' | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const join = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const done = await joinWithBoxPasskey({
-        session,
-        platform: PASSKEYS,
-        endpointPeerId: keyPair.peerId,
-        endpoint: { label: label(), platform: 'web' },
-      });
-      onEnrolled(done.accountId);
-    } catch (e) {
-      if (!(e instanceof PasskeyCancelled)) setError(passkeyErrorOf(e) === 'unsupported' ? t.none : t.failed);
-      setBusy(false);
-    }
-  };
+  const join = useCallback(
+    async (way: 'personal' | 'own', auto = false) => {
+      setBusy(way);
+      setError(null);
+      const endpoint = { label: label(), platform: 'web' as const };
+      try {
+        if (way === 'own' || !personal) {
+          const done = await joinWithBoxPasskey({
+            session,
+            platform: PASSKEYS,
+            endpointPeerId: keyPair.peerId,
+            endpoint,
+          });
+          return onEnrolled(done.accountId);
+        }
+        const done = await joinWithPersonalPasskey({
+          session,
+          platform: PASSKEYS,
+          endpointPeerId: keyPair.peerId,
+          endpoint,
+          appliance: known.peerId,
+          // Asked by itself: only your passkey, never a second prompt the person didn't ask for.
+          fallback: !auto,
+        });
+        // The Whombat gets its backup key from the same touch once its app opens (a member's is refused, quietly).
+        if (done.backupKey) holdBackupKey(known.device, done.backupKey);
+        onEnrolled(done.enrolled.accountId);
+      } catch (e) {
+        if (!(e instanceof PasskeyCancelled) && !auto) {
+          // The words as they are now (the language may have changed since the page opened).
+          const words = personal ? PERSONAL_PASSKEY_TEXT.signIn : OWN_ADDRESS_TEXT.join;
+          setError(passkeyErrorOf(e) === 'unsupported' ? words.none : words.failed);
+        }
+        setBusy(null);
+      }
+    },
+    [session, keyPair.peerId, known, personal, onEnrolled],
+  );
+  // Opened with `#passkey`: ask at once, once.
+  useEffect(() => {
+    if (personal && spendPasskeyAsk()) void join('personal', true);
+  }, [personal, join]);
   const w = COMMUNITY_TEXT.welcome;
   return (
     <AuthLayout kicker={w.kicker} title={w.title} sub={w.sub} tip={w.tip}>
-      <div className={styles.form}>
+      <div className={styles.form} data-personal-passkey={personal || undefined}>
         <ErrorLine text={error} />
         <div className={styles.actions}>
-          <Button variant="primary" size="lg" disabled={busy} onClick={() => void join()}>
-            {busy ? t.signingIn : t.use}
+          <Button variant="primary" size="lg" disabled={busy !== null} onClick={() => void join('personal')}>
+            {busy === 'personal' || (busy && !personal) ? t.signingIn : personal ? P.use : t.use}
           </Button>
+          {personal ? (
+            <Button variant="link" disabled={busy !== null} onClick={() => void join('own')}>
+              {P.addressOwn}
+            </Button>
+          ) : null}
           <Button variant="link" onClick={onScreen}>
             {COPY.screen.use}
           </Button>
