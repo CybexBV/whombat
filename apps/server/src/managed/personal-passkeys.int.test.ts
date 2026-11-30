@@ -354,7 +354,7 @@ describe('its list at control', () => {
     await linkOn(true);
   });
 
-  it('is unavailable while control is busy, and once an account asked ten times in an hour', async () => {
+  it('is unavailable while control is busy or refuses, and once an account asked ten times in an hour', async () => {
     const ask = async () => {
       const t = await linkTouch(app, mara.peerId, mine, { origin: PERSONAL_PASSKEY_IOS_ORIGIN });
       return app.request('personalPasskey.record', { nonce: t.nonce, items: t.items, response: t.response });
@@ -362,8 +362,9 @@ describe('its list at control', () => {
     const path = '/v1/link/passkey-record/get';
     m.manager.passkeyRecordFail = managerRefusal(path, 'rate_limited: control refused passkey.record.get');
     expect(codeOf(await ask())).toBe('unavailable');
-    m.manager.passkeyRecordFail = managerRefusal(path, 'unauthorized passkey_invalid: control refused it');
-    expect(codeOf(await ask())).toBe('passkey_invalid');
+    // A refusal is about this Whombat (its Link ended at control, say): the device asks another one.
+    m.manager.passkeyRecordFail = managerRefusal(path, 'forbidden link_ended: control refused it');
+    expect(codeOf(await ask())).toBe('unavailable');
     m.manager.passkeyRecordFail = null;
     // An hour on, the earlier asks no longer count.
     const realClock = m.t.services.clock;

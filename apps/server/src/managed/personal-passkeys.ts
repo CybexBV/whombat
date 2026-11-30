@@ -488,13 +488,14 @@ export class PersonalPasskeyService {
       });
     } catch (err) {
       if (!(err instanceof ManagerCallError)) throw err;
-      if (busyAtControl(err)) throw recordUnavailable();
+      // Control answers a touch it doesn't accept with no list; a refusal is about this Whombat (its Link ended, say),
+      // so the device asks another one.
       if (refusedByControl(err) || err.status === 413) {
         this.services.log.info(
           { status: err.status, code: err.code },
-          'your passkey: control refused the touch',
+          'your passkey: control refused the ask',
         );
-        throw passkeyInvalid();
+        throw recordUnavailable();
       }
       if (err.status === 404 || err.status === 501 || managerUnreachable(err)) throw recordUnavailable();
       this.services.log.warn({ status: err.status, code: err.code }, 'your passkey: the list wasn’t read');

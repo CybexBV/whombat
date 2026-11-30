@@ -7,6 +7,7 @@
 import {
   type ApplianceRegistry,
   holdBackupKey,
+  PasskeyCancelled,
   PasskeyError,
   type PersonalSignIn,
   personalPasskeyNoneHere,
@@ -96,27 +97,35 @@ export function useYourPasskeySignIn(input: {
     setDone(null);
     if (device) latest.current.onOpen(device);
   }, []);
-  const run = useCallback(async () => {
-    const { env, keyPair, registry, fallback } = latest.current;
-    if (!keyPair || keyPair === 'error') return;
-    let result: PersonalSignIn;
-    try {
-      result = await phonePersonalSignIn(env, keyPair, registry, setStep, rawLocale);
-    } catch (error) {
-      if (personalPasskeyNoneHere(error)) return fallback().then(() => setDone(null));
-      throw error;
-    } finally {
-      setStep(null);
-    }
-    PERSONAL_LIST.put(result.list);
-    const kept = keepSignedIn(registry, result);
-    // Each Whombat gets its backup key from the touch once it opens; a member's session never sends it.
-    for (const o of result.outcomes)
-      if (o.kind === 'open' && o.backupKey && kept.opened.includes(o.appliance))
-        holdBackupKey(o.appliance, o.backupKey);
-    if (personalNeedsResult(result.outcomes)) setDone({ result, open: kept.open });
-    else enter(kept.open);
-  }, [rawLocale, enter]);
+  // `again`: Try again on the result screen. The person used their passkey already, so a dismissed prompt keeps
+  // them there instead of asking for the account's older passkey.
+  const attempt = useCallback(
+    async (again: boolean) => {
+      const { env, keyPair, registry, fallback } = latest.current;
+      if (!keyPair || keyPair === 'error') return;
+      let result: PersonalSignIn;
+      try {
+        result = await phonePersonalSignIn(env, keyPair, registry, setStep, rawLocale);
+      } catch (error) {
+        if (again && error instanceof PasskeyCancelled) return;
+        if (!again && personalPasskeyNoneHere(error)) return fallback().then(() => setDone(null));
+        throw error;
+      } finally {
+        setStep(null);
+      }
+      PERSONAL_LIST.put(result.list);
+      const kept = keepSignedIn(registry, result);
+      // Each Whombat gets its backup key from the touch once it opens; a member's session never sends it.
+      for (const o of result.outcomes)
+        if (o.kind === 'open' && o.backupKey && kept.opened.includes(o.appliance))
+          holdBackupKey(o.appliance, o.backupKey);
+      if (personalNeedsResult(result.outcomes)) setDone({ result, open: kept.open });
+      else enter(kept.open);
+    },
+    [rawLocale, enter],
+  );
+  const run = useCallback(() => attempt(false), [attempt]);
+  const runAgain = useCallback(() => attempt(true), [attempt]);
   // Try again keeps the result on screen, its button busy, so a failure is said there.
   if (done) {
     const { result, open } = done;
@@ -130,7 +139,7 @@ export function useYourPasskeySignIn(input: {
           text={summary.text}
           rows={personalOutcomeRows(result.outcomes, nameOf, rawLocale)}
           onContinue={open ? () => enter(open) : null}
-          onAgain={run}
+          onAgain={runAgain}
           onOtherWay={() => setDone(null)}
         />
       ),

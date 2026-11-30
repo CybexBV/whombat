@@ -13,7 +13,7 @@ package broker
 // The same way and the same answers as the shared links (share.go): a Link feature, so 404 unavailable while Link
 // doesn't run (the list then stays on the box and the device until the next link); 503 control_unreachable with
 // Retry-After while control is out of reach; 502 control_refused with control's code first in the message (stale,
-// invalid, no_account); 413 too_large above the device request's 64 KiB.
+// invalid, rate_limited); 413 too_large above the device request's 64 KiB.
 
 import (
 	"time"

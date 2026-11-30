@@ -89,7 +89,7 @@ func TestPasskeyRecordControlErrors(t *testing.T) {
 	t.Parallel()
 	fc, sock, _ := start(t, uint32(os.Getuid()), nil)
 	c := client(sock)
-	for _, code := range []string{"stale", "invalid", "no_account"} {
+	for _, code := range []string{"stale", "invalid", "rate_limited"} {
 		fc.Set(func(c *fakecontrol.Control) { c.PasskeyRefuse = code })
 		for path, body := range passkeyBodies {
 			resp, m := post(t, c, path, body)

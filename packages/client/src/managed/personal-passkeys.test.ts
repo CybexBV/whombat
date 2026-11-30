@@ -1,5 +1,5 @@
 /** Your passkey (one-passkey.md): made, linked on several Whombats with one touch, and signing in on a page and a phone. */
-import { kitKeyFromPrf, toBase64url } from '@whombat/core/backup';
+import { KIT_PRF_SALT_V2_B64, kitKeyFromPrf, sealKitWithKey, toBase64url } from '@whombat/core/backup';
 import { base64urlEncode } from '@whombat/protocol';
 import {
   newPasskeyOwner,
@@ -333,6 +333,52 @@ describe('making your passkey', () => {
     const key = box.of('backup.passkeyKey.set')[0] as { key: string };
     expect(key.key).toBe(toBase64url(kitKeyFromPrf(new Uint8Array(PRF), HOME)));
     expect(made.backups).toBe('armed');
+  });
+
+  const BRING_BACK = {
+    state: 'ready',
+    passkeys: 1,
+    lockedAt: null,
+    nasCopyAt: null,
+    paperAt: null,
+  };
+  it('checks the backup the Whombat saved with the same touch, so it counts as checked', async () => {
+    const key = kitKeyFromPrf(new Uint8Array(PRF), HOME);
+    const material = JSON.stringify({
+      kind: 'whombat.backup-recovery-material/1',
+      applianceId: 'wb-home',
+      generation: 3,
+      createdAt: '2026-11-04T10:00:00Z',
+      repository: 'rest:http://192.0.2.40:8747/home/',
+      restUser: 'home',
+      restPassword: 'rest-secret',
+      repositoryPassword: 'repo-secret',
+      repositoryId: 'repo-1',
+      manifestKey: 'ed25519:AAAA',
+    });
+    const proof = 'p'.repeat(43);
+    const box = whombat(HOME, 'home.whombat.app', {
+      'backup.passkeyKey.set': () => ok({ bringBack: { ...BRING_BACK, setup: 'verify' } }),
+      'backup.passkeyKey.verifyBegin': () =>
+        ok({
+          salt: KIT_PRF_SALT_V2_B64,
+          envelope: sealKitWithKey(material, key, HOME),
+          challenge: sealKitWithKey(proof, key, `verification:${HOME}`),
+        }),
+      'backup.passkeyKey.verifyConfirm': () => ok({ bringBack: { ...BRING_BACK, setup: 'verified' } }),
+    });
+    const { platform, seen } = authenticator({ prfAtCreate: true });
+    const made = await makePersonalPasskey({
+      session: box.session,
+      platform,
+      appliance: HOME,
+      endpoint: ME,
+      name: 'Chrome on Linux',
+      armBackups: true,
+    });
+    expect(made.backups).toBe('armed');
+    expect(box.of('backup.passkeyKey.verifyConfirm')).toEqual([{ proof }]);
+    expect(seen.prf).toHaveLength(0);
   });
 
   it('asks once more under whombat.app where the platform gives the PRF only on use; a member’s arms nothing', async () => {

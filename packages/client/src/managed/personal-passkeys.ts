@@ -14,7 +14,7 @@
  * Shared by web and phone: nothing here reads a browser or a phone API (the platform is `PasskeyPlatform`). The PRF
  * output and the owner seed never leave the device; each Whombat of the person's own gets only its own backup key.
  */
-import { KIT_PRF_SALT_V2 } from '@whombat/core/backup';
+import { KIT_PRF_SALT_V2, KIT_PRF_SALT_V2_B64 } from '@whombat/core/backup';
 import { interpolate } from '@whombat/core/i18n';
 import {
   type EndpointPlatform,
@@ -51,6 +51,7 @@ import { type ControlApi, ControlError } from './control';
 import {
   type BackupKeyInput,
   backupKeyInput,
+  confirmPasskeyBackupCheck,
   prfOutputOf,
   prfRefused,
   withBackupPrf,
@@ -203,13 +204,20 @@ async function armHere(
   prf: Uint8Array,
   appliance: string,
 ): Promise<PersonalBackups> {
+  let out: Awaited<ReturnType<typeof sessionOps.backupPasskeyKeySet>>;
   try {
-    await sessionOps.backupPasskeyKeySet(session, backupKeyInput(credentialId, prf.slice(), appliance));
-    return 'armed';
+    out = await sessionOps.backupPasskeyKeySet(session, backupKeyInput(credentialId, prf.slice(), appliance));
   } catch {
     // No backup service yet, a member's session, an older box: the next touch of the person's own gives it.
     return 'not_armed';
   }
+  // Saved where the account keeps it: checked now with the same touch, so the Whombat counts it as checked.
+  if (out.bringBack.setup === 'verify') {
+    const check = await sessionOps.backupPasskeyVerifyBegin(session, credentialId).catch(() => null);
+    if (check?.salt === KIT_PRF_SALT_V2_B64)
+      await confirmPasskeyBackupCheck({ session, appliance }, check, prf).catch(() => null);
+  }
+  return 'armed';
 }
 
 /** Places by Whombat, the later ones winning, only for Whombats the list names, at most the contract's count. */

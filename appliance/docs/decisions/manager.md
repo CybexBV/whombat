@@ -3109,7 +3109,7 @@ with the management key; control's answer checked against the contract and answe
   manager never reads them; control checks the list's signature and the touch.
 - A Link feature: 404 `unavailable` while Link doesn't run, and the list then stays on the box and the device until
   the next link. 503 `control_unreachable` with Retry-After; 502 `control_refused` with control's code first
-  (`stale`, `invalid`, `no_account`); 413 above a device request's 64 KiB. The manager gives up after 25 s, before
+  (`stale`, `invalid`, `rate_limited`); 413 above a device request's 64 KiB. The manager gives up after 25 s, before
   the runtime does, because a person waits on the page.
 - Checked: `manager/internal/broker` `TestPasskeyRecordForwarded`, `TestPasskeyRecordSizes`,
   `TestPasskeyRecordControlErrors`, `TestPasskeyRecordNeedsLink`.

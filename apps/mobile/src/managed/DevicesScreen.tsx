@@ -492,6 +492,7 @@ function PasskeysCard({
         list={list}
         onChanged={() => {
           load();
+          void tap?.refresh();
           onChanged();
         }}
       />

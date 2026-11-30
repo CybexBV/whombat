@@ -207,6 +207,8 @@ export function BoxRoot({ env }: { env: BoxEnvironment }) {
   }, []);
 
   const signOut = useCallback(async () => {
+    // Signing out never asks for a passkey by itself: the sign-in screen waits for the person's tap.
+    spendPasskeyAsk();
     clearEnrollment();
     try {
       await deleteEndpointKey();
@@ -251,8 +253,11 @@ export function BoxRoot({ env }: { env: BoxEnvironment }) {
       if (!live) return;
       // A browser left showing the box's screen shows it again (its own key, not the person's).
       if (screenModeOn(peerId) && !linkOnThisPage()) return setPhase({ kind: 'screen', known });
-      // An enrolled browser that opens a link goes on into the app: the link isn't for it.
-      if (known.enrolled) leaveLinkPage();
+      // An enrolled browser that opens a link goes on into the app: the link isn't for it, nor is `#passkey`.
+      if (known.enrolled) {
+        leaveLinkPage();
+        spendPasskeyAsk();
+      }
       setPhase({ kind: known.enrolled ? 'open' : 'enrol', key, known, box });
     })();
     return () => {

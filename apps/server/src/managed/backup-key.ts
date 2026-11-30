@@ -810,10 +810,15 @@ export const BACKUP_KEY_HANDLERS: Readonly<Record<string, Handler>> = {
     } finally {
       key.fill(0);
     }
-    // Locked at once (the answer waits a little for it); what doesn't go now the job tries again.
-    const locking = relock(c.services).catch((err: unknown) => {
-      c.services.log.warn({ err: String(err) }, 'backup passkey: locking after a new key failed');
-    });
+    // Locked at once (the answer waits a little for it); what doesn't go now the job tries again. Your passkey's list
+    // goes to control first: its kit waits for it.
+    const locking = c.trust.personalPasskeys
+      .send()
+      .catch(() => 'later')
+      .then(() => relock(c.services))
+      .catch((err: unknown) => {
+        c.services.log.warn({ err: String(err) }, 'backup passkey: locking after a new key failed');
+      });
     await Promise.race([locking, new Promise((resolve) => setTimeout(resolve, SET_WAITS_MS).unref?.())]);
     return answer(c);
   },
