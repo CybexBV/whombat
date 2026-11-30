@@ -731,10 +731,8 @@ function UpdateWindowRow({ status, onChanged }: { status: ApplianceStatus; onCha
 function ChannelRow() {
   const ids = useId();
   const toast = useToast();
-  const { session } = useAppServices();
-  const [channel, setChannel] = useState<Awaited<ReturnType<typeof readUpdatesChannel>> | undefined>(
-    undefined,
-  );
+  const { session, queryClient } = useAppServices();
+  const [channel, setChannel] = useState<Awaited<ReturnType<typeof readUpdatesChannel>>>();
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let live = true;
@@ -756,6 +754,7 @@ function ChannelRow() {
       .then(
         (c) => {
           setChannel(c);
+          queryClient.setQueryData(['whombat', 'updates.channel'], c);
           toast.show(CHANNEL_TEXT.switched(c.channel));
         },
         (e) => toast.show(channelErrorText(e)),

@@ -8,13 +8,22 @@
  * “AI on this Whombat”, a page under its More options.
  */
 
-import { applianceLink } from '@whombat/client/managed';
-import { queryHook, useClients, useSignIns, useWhombat } from '@whombat/client/react';
+import { useQuery } from '@tanstack/react-query';
+import { applianceLink, readUpdatesChannel } from '@whombat/client/managed';
+import {
+  queryHook,
+  useClients,
+  useSetDiggerAllTurns,
+  useSetDiggerNewChats,
+  useSignIns,
+  useWhombat,
+} from '@whombat/client/react';
 import { aiAccountsPath, clientInstalled, clientOf, needsClient } from '@whombat/client/signins';
 import { api } from '@whombat/core/contracts';
-import { Fragment, useMemo } from 'react';
-import { Linking, View } from 'react-native';
+import { Fragment, useMemo, useState } from 'react';
+import { Linking, Switch, View } from 'react-native';
 import { useBurrow, useBurrowBase, useNow } from '../data/BurrowProvider';
+import { useIsOwner } from '../data/role';
 import { useAgentWords } from '../data/useAgent';
 import { useI18n, useMobileT } from '../i18n';
 import { AiProviders } from '../managed/AiProviders';
@@ -22,11 +31,21 @@ import { AiSignInCard } from '../managed/AiSignIn';
 import { UI_ORIGINS } from '../managed/config';
 import { useManaged } from '../managed/context';
 import { Meter } from '../managed/HostCharts';
+import { Card } from '../managed/ui';
+import { errorText, outcomeText, showFailure, showHeldBack } from '../screens/feedback';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { FoldText, MoreFold } from '../ui/fold';
 import { Button, StatusDot } from '../ui/primitives';
-import { type AiProviderCardView, type AiTone, aiProviderCards, aiText, meterLabel } from './ai';
+import { switchColors } from '../ui/switchColors';
+import {
+  type AiProviderCardView,
+  type AiTone,
+  aiProviderCards,
+  aiText,
+  diggerRowView,
+  meterLabel,
+} from './ai';
 import { LocalModelCard } from './LocalModelCard';
 
 const useUsageList = queryHook(api.usage.list);
@@ -127,14 +146,105 @@ export function AiSignIns() {
   );
 }
 
-/** AI and model → AI on this Whombat: a model on your network and, on a Whombat, the AI it has itself. */
+/** AI and model → AI on this Whombat: Digger (on Beta), a model on your network and, on a Whombat, the AI it has itself. */
 export function AiOnThisWhombat() {
   const managed = useManaged();
   return (
     <>
+      <DiggerCard />
       <LocalModelCard />
       {managed ? <AiProviders /> : null}
     </>
+  );
+}
+
+/** “Use Digger” switch on AI on this Whombat: shown while following Beta or while Digger is on. */
+function DiggerCard() {
+  const theme = useTheme();
+  const managed = useManaged();
+  const canManage = useIsOwner();
+  const { slug, bootstrap } = useBurrow();
+  const words = useAgentWords();
+  const { rawLocale } = useI18n();
+  const session = managed?.session ?? null;
+  const channel = useQuery({
+    queryKey: ['whombat', 'updates.channel'],
+    queryFn: () => (session ? readUpdatesChannel(session) : Promise.resolve(null)),
+    enabled: session !== null && canManage,
+    refetchOnMount: 'always',
+    retry: false,
+  });
+  const setAllTurns = useSetDiggerAllTurns(slug);
+  const setNewChats = useSetDiggerNewChats(slug);
+  const [wanted, setWanted] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const view = diggerRowView({
+    burrow: bootstrap.burrow,
+    channel: channel.data?.channel ?? null,
+    canManage,
+    assistant: words.name,
+    locale: rawLocale,
+  });
+  if (!view) return null;
+
+  const on = wanted ?? view.on;
+  const toggle = async (next: boolean) => {
+    if (busy || next === view.on) return;
+    setBusy(true);
+    setWanted(next);
+    try {
+      for (const call of view.calls) {
+        const result =
+          call.endpoint === 'burrows.setDiggerAllTurns'
+            ? await setAllTurns.mutateAsync({ params: { burrow: slug }, body: call.body })
+            : await setNewChats.mutateAsync({ params: { burrow: slug }, body: call.body });
+        const held = outcomeText(result, rawLocale);
+        if (held) {
+          showHeldBack(held);
+          return;
+        }
+      }
+    } catch (error) {
+      showFailure(errorText(error, rawLocale), rawLocale);
+    } finally {
+      setWanted(null);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 12,
+          minHeight: 56,
+          paddingVertical: 12,
+          paddingHorizontal: 16,
+        }}
+      >
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <Text size={15} weight={600}>
+            {view.label}
+          </Text>
+          <Text size={13} lh={1.4} color={theme.colors.mut}>
+            {view.hint}
+          </Text>
+        </View>
+        <Switch
+          value={on}
+          disabled={busy}
+          onValueChange={(next) => void toggle(next)}
+          accessibilityLabel={view.label}
+          accessibilityHint={view.hint}
+          accessibilityRole="switch"
+          {...switchColors(theme, on)}
+          style={{ minHeight: 44 }}
+        />
+      </View>
+    </Card>
   );
 }
 

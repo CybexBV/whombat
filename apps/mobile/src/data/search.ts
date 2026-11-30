@@ -285,7 +285,15 @@ export function searchSettings(input: {
     title: string,
     line: string,
     target: SettingTarget,
-  ): SearchSetting => ({ key, title, line, terms: words[page].title, icon: 'part', target });
+    extraTerms = '',
+  ): SearchSetting => ({
+    key,
+    title,
+    line,
+    terms: extraTerms ? `${words[page].title} ${extraTerms}` : words[page].title,
+    icon: 'part',
+    target,
+  });
   rows.push(
     under('usage', 'ai', usage.title, usage.line, { kind: 'page', name: 'Spend' }),
     under('keys', 'may', keys.title, keys.line, {
@@ -293,11 +301,18 @@ export function searchSettings(input: {
       name: 'SettingsAdvancedPart',
       params: { part: 'keys' },
     }),
-    under('machine', 'ai', details.machine.title, details.machine.line, {
-      kind: 'page',
-      name: 'SettingsAdvancedPart',
-      params: { part: 'ai' },
-    }),
+    under(
+      'machine',
+      'ai',
+      details.machine.title,
+      details.machine.line,
+      {
+        kind: 'page',
+        name: 'SettingsAdvancedPart',
+        params: { part: 'ai' },
+      },
+      'digger',
+    ),
     ...(input.services
       ? [
           under('running', 'status', details.running.title, details.running.line, {

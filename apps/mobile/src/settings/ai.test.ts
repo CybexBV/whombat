@@ -1,7 +1,7 @@
 import type { ClientStatus, ProviderSignIn, SubscriptionUsage } from '@whombat/core/domain';
 import { NBSP } from '@whombat/core/text';
 import { describe, expect, it } from 'vitest';
-import { aiProviderCards, aiText, meterLabel, planText, shownWindows } from './ai';
+import { aiProviderCards, aiText, diggerRowView, meterLabel, planText, shownWindows } from './ai';
 
 const NOW = Date.parse('2026-09-23T09:22:00.000Z');
 const TZ = 'Europe/Amsterdam';
@@ -176,5 +176,50 @@ describe('Settings → AI: a card per provider (less-is-more.md AP-1814)', () =>
     expect(aiText().help('Neo')).toContain('Neo');
     expect(aiText().help('Neo')).toContain('Claude and ChatGPT sign-ins');
     expect(shownWindows([])).toEqual([]);
+  });
+});
+
+describe('AI on this Whombat: Digger switch', () => {
+  it('shows off on Beta and turns on diggerAllTurns', () => {
+    const row = diggerRowView({
+      burrow: { diggerNewChats: false, diggerAllTurns: false },
+      channel: 'development',
+      assistant: 'Neo',
+    });
+    expect(row).toMatchObject({
+      on: false,
+      label: 'Use Digger',
+      calls: [{ endpoint: 'burrows.setDiggerAllTurns', body: { diggerAllTurns: true } }],
+    });
+    expect(row?.hint).toContain('Neo');
+    expect(row?.hint).toContain('Beta');
+  });
+
+  it('hides on Production or unknown channel while off, and shows while on to turn both settings off', () => {
+    expect(diggerRowView({ burrow: {}, channel: 'production', assistant: 'Neo' })).toBeNull();
+    expect(diggerRowView({ burrow: {}, channel: null, assistant: 'Neo' })).toBeNull();
+    expect(
+      diggerRowView({
+        burrow: { diggerNewChats: true, diggerAllTurns: true },
+        channel: 'development',
+        canManage: false,
+        assistant: 'Neo',
+      }),
+    ).toBeNull();
+    const row = diggerRowView({
+      burrow: { diggerNewChats: true, diggerAllTurns: true },
+      channel: 'production',
+      assistant: 'Neo',
+      locale: 'nl-NL',
+    });
+    expect(row).toMatchObject({
+      on: true,
+      label: 'Digger gebruiken',
+      calls: [
+        { endpoint: 'burrows.setDiggerAllTurns', body: { diggerAllTurns: false } },
+        { endpoint: 'burrows.setDiggerNewChats', body: { diggerNewChats: false } },
+      ],
+    });
+    expect(row?.hint).toContain('Neo');
   });
 });
