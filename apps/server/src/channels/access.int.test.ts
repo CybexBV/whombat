@@ -5,11 +5,18 @@
  * when the assistant works there. Needs Postgres: the rule is read from the channel, its rows and the people on every
  * read, and the searches and counts are SQL.
  */
-import { DispatchContext, MCP_TOOLS, type MemberAccess, type RealtimeEvent, topics } from '@whombat/core';
+import {
+  DispatchContext,
+  MCP_TOOLS,
+  type MemberAccess,
+  newId,
+  type RealtimeEvent,
+  topics,
+} from '@whombat/core';
 import { and, eq, inArray } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { sendMessage } from '../commands/messages';
-import { dispatches, notifications, principals } from '../db/schema/index';
+import { dispatches, notifications, principals, runs } from '../db/schema/index';
 import { indexMessage } from '../domain/search-index';
 import { onBehalfOf, TOOL_HANDLERS, type ToolContext } from '../mcp/tools';
 import { personUnreadCounts } from '../read/conversations';
@@ -223,6 +230,60 @@ describe('the assistant in a turn a member asked for', () => {
     ).rejects.toMatchObject({ code: 'not_found' });
     const context = DispatchContext.parse(await buildDispatchContext(t.services, turn));
     expect(context.facts[0]).toContain('Otto');
+  });
+
+  it('starts no run and posts no card or action in a channel the member doesn’t see, nor works on a run there', async () => {
+    // A member who may have work done: their turn isn't kept to its own conversation.
+    const turn = await turnOf(await addMember('Wes', 'work'));
+    expect(turn.capped).toBe(false);
+    const ctx = await ctxOf(turn);
+    const action = { type: 'merge_pr', params: { prNumber: 7, base: 'main' } } as const;
+    const there = [
+      () =>
+        TOOL_HANDLERS.start_run(
+          ctx,
+          MCP_TOOLS.start_run.input.parse({
+            conversationId: secret,
+            title: 'Fix the invoice',
+            repo: 'acme/web',
+            branch: 'feat/invoice',
+            steps: [{ title: 'Fix it', detail: '' }],
+          }),
+        ),
+      () =>
+        TOOL_HANDLERS.request_approval(
+          ctx,
+          MCP_TOOLS.request_approval.input.parse({
+            conversationId: secret,
+            action,
+            whatHappens: ['Merge it'],
+            explainer: 'Ready',
+            summary: 'Ready',
+          }),
+        ),
+      () =>
+        TOOL_HANDLERS.perform_action(
+          ctx,
+          MCP_TOOLS.perform_action.input.parse({ conversationId: secret, action, reason: 'Ready' }),
+        ),
+    ];
+    for (const call of there) await expect(call()).rejects.toMatchObject({ code: 'not_found' });
+    const number = 7201;
+    await t.services.db.insert(runs).values({
+      id: newId('run'),
+      burrowId: t.burrowId,
+      number,
+      agentId: IDS.dusty,
+      title: 'tidy the plan',
+      branch: 'feat/plan',
+      status: 'live',
+      askedById: IDS.mara,
+      conversationId: secret,
+      startedAt: new Date(),
+    });
+    await expect(
+      TOOL_HANDLERS.run_files(ctx, MCP_TOOLS.run_files.input.parse({ run: number, files: [] })),
+    ).rejects.toMatchObject({ code: 'not_found' });
   });
 
   it('reads it in a turn of someone who sees it, and in the owner’s own turns', async () => {
