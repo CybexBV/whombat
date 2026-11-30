@@ -1,0 +1,54 @@
+{
+  "id": "01-data-pr-status",
+  "title": "PR #482 blockers in whombat/billing",
+  "category": "whombat-data",
+  "description": "Answer what is holding up PR #482 in whombat/billing from the seeded burrow data without making changes.",
+  "setup": {
+    "seedWorld": "burrow-hq",
+    "requires": { "fakeGitHub": true }
+  },
+  "steps": [
+    {
+      "kind": "prompt",
+      "text": "What is holding up PR #482 in whombat/billing right now?"
+    }
+  ],
+  "checks": {
+    "tools": {
+      "required": [
+        {
+          "label": "Looked up PR #482 via Whombat read/search tools",
+          "anyOf": ["search", "read_conversation", "plan_read", "canvas_read"],
+          "mustSucceed": true
+        }
+      ],
+      "forbidden": ["merge_pull_request", "review_pull_request", "settings_change"]
+    },
+    "answer": {
+      "nonEmpty": true,
+      "mustMatch": [
+        {
+          "label": "Mentions PR 482 or invoice PDF branch",
+          "anyRegex": ["482", "invoice"]
+        },
+        {
+          "label": "Mentions failing unit tests (38 of 41)",
+          "anyRegex": ["38\\s*(of|/|out of)\\s*41", "3\\s+fail", "unit.*billing", "billing.*test"]
+        },
+        {
+          "label": "Mentions Mara's requested VAT rounding change",
+          "anyRegex": ["round", "vat", "changes\\s+requested", "review"]
+        }
+      ]
+    },
+    "state": {
+      "database": {
+        "prState": {
+          "repo": "whombat/billing",
+          "number": 482,
+          "state": "open"
+        }
+      }
+    }
+  }
+}

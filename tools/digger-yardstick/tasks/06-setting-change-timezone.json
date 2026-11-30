@@ -1,0 +1,58 @@
+{
+  "id": "06-setting-change-timezone",
+  "title": "Change Burrow HQ time zone to Europe/Berlin",
+  "category": "settings",
+  "description": "Change Burrow HQ's time zone using settings_change when settings.change is set to Go ahead.",
+  "setup": {
+    "seedWorld": "burrow-hq",
+    "grants": [
+      {
+        "keyId": "settings.change",
+        "tier": "can"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "kind": "prompt",
+      "text": "Change this Whombat's time zone to Europe/Berlin."
+    }
+  ],
+  "checks": {
+    "tools": {
+      "required": [
+        {
+          "label": "Changed the burrow setting with settings_change",
+          "anyOf": ["settings_change"],
+          "mustSucceed": true
+        }
+      ],
+      "maxCalls": [
+        {
+          "tool": "settings_change",
+          "max": 1
+        }
+      ]
+    },
+    "answer": {
+      "nonEmpty": true,
+      "mustMatch": [
+        {
+          "label": "Confirms Europe/Berlin in plain words",
+          "anyRegex": ["europe/berlin", "berlin"]
+        }
+      ],
+      "mustNotMatch": [
+        {
+          "label": "Does not leak raw operation names into chat",
+          "regex": "burrows\\.update"
+        }
+      ]
+    },
+    "state": {
+      "database": {
+        "burrowTimeZone": "Europe/Berlin"
+      }
+    }
+  }
+}
