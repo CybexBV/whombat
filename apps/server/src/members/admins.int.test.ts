@@ -6,7 +6,7 @@
  * people, invitations and channel rows are read on every request.
  */
 import { newId, topics } from '@whombat/core';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CHANNEL_ACCESS_SCHEMA, NewerAutomationsGate } from '../automations/release-gate';
 import { PICKED_CHANNELS_LATER_TEXT } from '../channels/commands';
@@ -228,6 +228,44 @@ describe('an admin', () => {
       await owner.request('members.setRole', { principalId: ada.principalId, role: 'admin' }),
     ).toMatchObject({ t: 'result', output: { member: { role: 'admin' } } });
     expect(await ada.c.request('members.list', {})).toMatchObject({ t: 'result' });
+  });
+
+  it('made a member again when no channel is open to everyone, still hears that their list changed', async () => {
+    const db = m.t.services.db;
+    const open = (
+      await db
+        .select({ id: conversations.id })
+        .from(conversations)
+        .where(
+          and(
+            eq(conversations.burrowId, TEST_BURROW_ID),
+            eq(conversations.kind, 'channel'),
+            isNull(conversations.channelVisibility),
+          ),
+        )
+    ).map((c) => c.id);
+    const frames: { topic: string; type: string }[] = [];
+    const off = m.t.services.bus.onFrame((f) => frames.push({ topic: f.topic, type: f.event.type }));
+    try {
+      if (open.length)
+        await db
+          .update(conversations)
+          .set({ channelVisibility: 'picked' })
+          .where(inArray(conversations.id, open));
+      expect(
+        await owner.request('members.setRole', { principalId: ada.principalId, role: 'member' }),
+      ).toMatchObject({ t: 'result' });
+      expect(await channelIds(ada.c)).toEqual([]);
+    } finally {
+      off();
+      if (open.length)
+        await db
+          .update(conversations)
+          .set({ channelVisibility: null })
+          .where(inArray(conversations.id, open));
+      await owner.request('members.setRole', { principalId: ada.principalId, role: 'admin' });
+    }
+    expect(frames).toContainEqual({ topic: topics.me(ada.principalId), type: 'channels.changed' });
   });
 });
 
