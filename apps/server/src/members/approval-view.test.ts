@@ -8,7 +8,7 @@ import {
 } from '@whombat/core';
 import { deployApproval } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
-import { approvalForMember, eventForMember } from './approval-view';
+import { approvalForMember, eventForMember, messageForMember } from './approval-view';
 
 /**
  * A card with its copy written as the server writes it (`approvals/create.ts`): title, question and target from the
@@ -166,6 +166,73 @@ describe('what a member’s devices are sent of an approval card', () => {
     for (const word of ['priya', 'Invoice', 'paid today', 'drf_1', 'you@example.com'])
       expect(text, word).not.toContain(word);
     expect(shown).toMatchObject({ approval: { keyId: 'mail.send', action: { type: 'custom' } } });
+  });
+
+  it('names a Servers command card by its connection and tool only, never the command or the server', () => {
+    const servers = card('connections.write', {
+      type: 'connection_call',
+      params: {
+        connectionId: 'con_servers',
+        handle: 'servers',
+        tool: 'server_command',
+        toolHash: 'c'.repeat(64),
+        words: 'run “cat /srv/payroll.csv” on shale',
+        server: { id: 'shale', name: 'shale' },
+      },
+    });
+    // The owner's card says the command in its title, question and what happens.
+    expect(servers.title).toContain('payroll');
+    const member = approvalForMember(servers);
+    expect(() => Approval.parse(member)).not.toThrow();
+    for (const shown of [JSON.stringify(member), ...shownToMember(servers)])
+      for (const word of ['payroll', 'shale']) expect(shown, word).not.toContain(word);
+    expect(member.action).toEqual({
+      type: 'connection_call',
+      params: {
+        connectionId: 'con_servers',
+        handle: 'servers',
+        tool: 'server_command',
+        toolHash: 'c'.repeat(64),
+      },
+    });
+    // Its words are the ones the apps make from that action, so they show no note that the card says more.
+    const copy = actionCopy(member.action);
+    expect(member).toMatchObject({ title: copy.title, question: copy.question, target: copy.target });
+    expect(member.title).toContain('server_command');
+  });
+
+  it('says only that the owner’s yes is needed in the words the card was posted with', () => {
+    const servers = card('connections.write', {
+      type: 'connection_call',
+      params: {
+        connectionId: 'con_servers',
+        handle: 'servers',
+        tool: 'server_command',
+        toolHash: 'c'.repeat(64),
+        words: 'run “cat /srv/payroll.csv” on shale',
+      },
+    });
+    const message = {
+      id: 'msg_1',
+      text: 'I need your yes before I run “cat /srv/payroll.csv” on shale.',
+      more: 'It reads /srv/payroll.csv.',
+      card: { kind: 'approval', approval: servers },
+    } as unknown as Message;
+    const shown = messageForMember(message);
+    expect(JSON.stringify(shown)).not.toContain('payroll');
+    expect(shown.text).toContain(approvalForMember(servers).title);
+    expect(shown.more).toBeNull();
+    // In the member's language, and the same on a live frame.
+    const dutch = messageForMember(message, 'nl-NL');
+    expect(dutch.text).not.toBe(shown.text);
+    expect(dutch.text).toContain('server_command');
+    const live = eventForMember({ type: 'message.created', message } as RealtimeEvent, 'nl-NL');
+    expect(live).toMatchObject({ message: { text: dutch.text } });
+    // A deleted card keeps its empty words; a message without a card is left as it is.
+    const gone = { ...message, text: '', deletedAt: '2026-11-30T10:00:00.000Z' } as Message;
+    expect(messageForMember(gone).text).toBe('');
+    const plain = { id: 'msg_2', text: 'Run “cat /srv/payroll.csv”', card: null } as unknown as Message;
+    expect(messageForMember(plain)).toBe(plain);
   });
 
   it('leaves every other frame as it is', () => {

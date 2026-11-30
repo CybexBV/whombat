@@ -23,6 +23,12 @@ export const CHAT = splitPairs({
   ],
   // A turn the assistant scheduled for itself, on its card when no reply carries it (`schedules/commands.ts`).
   'chat.scheduleCard': ['I’ll come back to this {when}.', 'Ik kom hierop terug: {when}.'],
+  // What a member reads in place of the words an approval card was posted with (`members/approval-view.ts`): {title} is
+  // the member's card's title, which never says what it would run.
+  'chat.memberApproval': [
+    'I need the owner’s yes for this: {title}.',
+    'Hiervoor heb ik een ja van de eigenaar nodig: {title}.',
+  ],
   'chat.sshHostKeyChanged': [
     'Whombat refused to connect an agent to one of the servers of your SSH keys: its host key changed. In the Vault the server shows “This server’s host key changed.” Check it there before agents use it again.',
     'Whombat liet een agent niet verbinden met een van de servers van je SSH-sleutels: de hostsleutel is veranderd. In de Kluis staat bij die server “De hostsleutel van deze server is veranderd.” Controleer hem daar voordat agents hem weer gebruiken.',
