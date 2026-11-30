@@ -262,6 +262,11 @@ const LOCAL_SCHEMAS = [
   'RuntimeLinkMailSetResponse',
   'RuntimeMailSendRequest',
   'RuntimeMailSendResponse',
+  // Your passkey's list through the box (4.19; Whombat one-passkey.md).
+  'RuntimePasskeyRecordPutRequest',
+  'RuntimePasskeyRecordPutResponse',
+  'RuntimePasskeyRecordGetRequest',
+  'RuntimePasskeyRecordGetResponse',
   'UpdateChannelRequest',
   'UpdateChannelSetRequest',
   'UpdateChannelResponse',

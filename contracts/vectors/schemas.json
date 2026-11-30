@@ -51863,6 +51863,86 @@
       }
     },
     {
+      "schema": "RuntimePasskeyRecordPutRequest",
+      "name": "base",
+      "valid": true,
+      "value": {
+        "list": "eyJyZWNvcmQiOnt9fQ",
+        "byPerson": true
+      }
+    },
+    {
+      "schema": "RuntimePasskeyRecordPutRequest",
+      "name": "a list not in base64url",
+      "valid": false,
+      "value": {
+        "list": "not base64url!",
+        "byPerson": true
+      }
+    },
+    {
+      "schema": "RuntimePasskeyRecordPutRequest",
+      "name": "without byPerson",
+      "valid": false,
+      "value": {
+        "list": "eyJyZWNvcmQiOnt9fQ"
+      }
+    },
+    {
+      "schema": "RuntimePasskeyRecordPutResponse",
+      "name": "base",
+      "valid": true,
+      "value": {
+        "revision": 2
+      }
+    },
+    {
+      "schema": "RuntimePasskeyRecordPutResponse",
+      "name": "revision 0",
+      "valid": false,
+      "value": {
+        "revision": 0
+      }
+    },
+    {
+      "schema": "RuntimePasskeyRecordGetRequest",
+      "name": "base",
+      "valid": true,
+      "value": {
+        "touch": "eyJjcmVkZW50aWFsSWQiOiJhIn0"
+      }
+    },
+    {
+      "schema": "RuntimePasskeyRecordGetRequest",
+      "name": "an empty touch",
+      "valid": false,
+      "value": {
+        "touch": ""
+      }
+    },
+    {
+      "schema": "RuntimePasskeyRecordGetResponse",
+      "name": "base",
+      "valid": true,
+      "value": {
+        "list": null
+      }
+    },
+    {
+      "schema": "RuntimePasskeyRecordGetResponse",
+      "name": "a list",
+      "valid": true,
+      "value": {
+        "list": "eyJyZWNvcmQiOnt9fQ"
+      }
+    },
+    {
+      "schema": "RuntimePasskeyRecordGetResponse",
+      "name": "no list member",
+      "valid": false,
+      "value": {}
+    },
+    {
       "schema": "ConsoleState",
       "name": "base",
       "valid": true,

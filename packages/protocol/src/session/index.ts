@@ -59,6 +59,7 @@ export * from './operations.js';
 export * from './own-address.js';
 export * from './owner-passkey.js';
 export * from './passkeys.js';
+export * from './personal-passkey.js';
 export * from './providers.js';
 export * from './reach.js';
 export * from './remote-help.js';

@@ -131,6 +131,18 @@ type RuntimeMailSendRequest = device.MailSendRequest
 // RuntimeMailSendResponse is the same schema as device.LinkMailSetResponse.
 type RuntimeMailSendResponse = device.LinkMailSetResponse
 
+// RuntimePasskeyRecordPutRequest is the same schema as device.PasskeyRecordPutRequest.
+type RuntimePasskeyRecordPutRequest = device.PasskeyRecordPutRequest
+
+// RuntimePasskeyRecordPutResponse is the same schema as device.PasskeyRecordPutResponse.
+type RuntimePasskeyRecordPutResponse = device.PasskeyRecordPutResponse
+
+// RuntimePasskeyRecordGetRequest is the same schema as device.PasskeyRecordGetRequest.
+type RuntimePasskeyRecordGetRequest = device.PasskeyRecordGetRequest
+
+// RuntimePasskeyRecordGetResponse is the same schema as device.PasskeyRecordGetResponse.
+type RuntimePasskeyRecordGetResponse = device.PasskeyRecordGetResponse
+
 // RuntimePushRegisterRequest is the same schema as device.PushRegisterRequest.
 type RuntimePushRegisterRequest = device.PushRegisterRequest
 
@@ -4643,6 +4655,50 @@ func ParseRuntimeMailSendResponse(data []byte) (*RuntimeMailSendResponse, error)
 }
 
 var _ = register("RuntimeMailSendResponse", func(data []byte) (any, error) { return ParseRuntimeMailSendResponse(data) })
+
+// ParseRuntimePasskeyRecordPutRequest validates data against the RuntimePasskeyRecordPutRequest JSON Schema and decodes it.
+func ParseRuntimePasskeyRecordPutRequest(data []byte) (*RuntimePasskeyRecordPutRequest, error) {
+	v := new(RuntimePasskeyRecordPutRequest)
+	if err := schemas.Decode("RuntimePasskeyRecordPutRequest", data, v); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+var _ = register("RuntimePasskeyRecordPutRequest", func(data []byte) (any, error) { return ParseRuntimePasskeyRecordPutRequest(data) })
+
+// ParseRuntimePasskeyRecordPutResponse validates data against the RuntimePasskeyRecordPutResponse JSON Schema and decodes it.
+func ParseRuntimePasskeyRecordPutResponse(data []byte) (*RuntimePasskeyRecordPutResponse, error) {
+	v := new(RuntimePasskeyRecordPutResponse)
+	if err := schemas.Decode("RuntimePasskeyRecordPutResponse", data, v); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+var _ = register("RuntimePasskeyRecordPutResponse", func(data []byte) (any, error) { return ParseRuntimePasskeyRecordPutResponse(data) })
+
+// ParseRuntimePasskeyRecordGetRequest validates data against the RuntimePasskeyRecordGetRequest JSON Schema and decodes it.
+func ParseRuntimePasskeyRecordGetRequest(data []byte) (*RuntimePasskeyRecordGetRequest, error) {
+	v := new(RuntimePasskeyRecordGetRequest)
+	if err := schemas.Decode("RuntimePasskeyRecordGetRequest", data, v); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+var _ = register("RuntimePasskeyRecordGetRequest", func(data []byte) (any, error) { return ParseRuntimePasskeyRecordGetRequest(data) })
+
+// ParseRuntimePasskeyRecordGetResponse validates data against the RuntimePasskeyRecordGetResponse JSON Schema and decodes it.
+func ParseRuntimePasskeyRecordGetResponse(data []byte) (*RuntimePasskeyRecordGetResponse, error) {
+	v := new(RuntimePasskeyRecordGetResponse)
+	if err := schemas.Decode("RuntimePasskeyRecordGetResponse", data, v); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+var _ = register("RuntimePasskeyRecordGetResponse", func(data []byte) (any, error) { return ParseRuntimePasskeyRecordGetResponse(data) })
 
 // ParseUpdateChannelRequest validates data against the UpdateChannelRequest JSON Schema and decodes it.
 func ParseUpdateChannelRequest(data []byte) (*UpdateChannelRequest, error) {

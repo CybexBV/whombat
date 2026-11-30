@@ -111,15 +111,19 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * `members.*`, `enroll.invite.check` and `enroll.invite.accept`, the `invite` link (`/join`) and `enrolled_via`
  * `invite`, the conversation kind `channel`, the `channels.changed` and `channel.settled` events and a membership's
  * `role` and `access`, which a box sends only to a session at minor 24 or later (an older app gets no channel and no
- * member session; Whombat members-channels.md).
+ * member session; Whombat members-channels.md); minor 25 is your passkey: `personalPasskey.begin`, `.register`,
+ * `.record` and `.link`, `boxPasskey.enroll.begin`'s `personalRpId`, and the passkey ops a member may use (Whombat
+ * one-passkey.md).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 24 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 25 };
 
 /**
  * Session protocol minor (major 5) with members and channels (Whombat members-channels.md): a box sends a channel, a
  * member's role and its frames only to a session at this minor or later, and lets a member in only on one.
  */
 export const MEMBERS_MINOR = 24;
+/** Your passkey (Whombat one-passkey.md): `personalPasskey.*`, `personalRpId`, and the member's passkey ops. */
+export const PERSONAL_PASSKEY_MINOR = 25;
 
 /**
  * Session protocol minor (major 5) with the owner's “When to update” (`appliance.update.window`): an app offers the

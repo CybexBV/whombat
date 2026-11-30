@@ -34,7 +34,7 @@ type TeamReportsCreateResponse = TeamReportsGetResponse
 // TeamReportsReplyResponse is the same schema as TeamReportsGetResponse.
 type TeamReportsReplyResponse = TeamReportsGetResponse
 
-// DeviceOpName is one of "ticket.issue", "claim.claimed", "claim.lookup", "status.report", "revocations.report", "push.send", "update.assignment", "update.progress", "licence.renew", "feedback.cards.sync", "feedback.drops.pull", "feedback.drops.ack", "feedback.reporters.publish", "support.ticket", "kit.envelopes.put", "share.put", "share.delete", "share.views", "address.register", "address.check", "address.rename", "account.link.lookup", "account.link", "kit.credentials.declare", "link.begin", "link.status", "link.leave", "link.whombats", "link.mail.set", "mail.send", "push.register", "push.unregister", "support.heartbeat", "team.reports.list", "team.reports.get", "team.reports.create", "team.reports.reply", "team.reports.act".
+// DeviceOpName is one of "ticket.issue", "claim.claimed", "claim.lookup", "status.report", "revocations.report", "push.send", "update.assignment", "update.progress", "licence.renew", "feedback.cards.sync", "feedback.drops.pull", "feedback.drops.ack", "feedback.reporters.publish", "support.ticket", "kit.envelopes.put", "share.put", "share.delete", "share.views", "address.register", "address.check", "address.rename", "account.link.lookup", "account.link", "kit.credentials.declare", "link.begin", "link.status", "link.leave", "link.whombats", "link.mail.set", "mail.send", "push.register", "push.unregister", "support.heartbeat", "passkey.record.put", "passkey.record.get", "team.reports.list", "team.reports.get", "team.reports.create", "team.reports.reply", "team.reports.act".
 type DeviceOpName string
 
 const (
@@ -71,6 +71,8 @@ const (
 	DeviceOpNamePushRegister             DeviceOpName = "push.register"
 	DeviceOpNamePushUnregister           DeviceOpName = "push.unregister"
 	DeviceOpNameSupportHeartbeat         DeviceOpName = "support.heartbeat"
+	DeviceOpNamePasskeyRecordPut         DeviceOpName = "passkey.record.put"
+	DeviceOpNamePasskeyRecordGet         DeviceOpName = "passkey.record.get"
 	DeviceOpNameTeamReportsList          DeviceOpName = "team.reports.list"
 	DeviceOpNameTeamReportsGet           DeviceOpName = "team.reports.get"
 	DeviceOpNameTeamReportsCreate        DeviceOpName = "team.reports.create"
@@ -79,7 +81,7 @@ const (
 )
 
 // DeviceOpNameValues lists every DeviceOpName.
-var DeviceOpNameValues = []DeviceOpName{DeviceOpNameTicketIssue, DeviceOpNameClaimClaimed, DeviceOpNameClaimLookup, DeviceOpNameStatusReport, DeviceOpNameRevocationsReport, DeviceOpNamePushSend, DeviceOpNameUpdateAssignment, DeviceOpNameUpdateProgress, DeviceOpNameLicenceRenew, DeviceOpNameFeedbackCardsSync, DeviceOpNameFeedbackDropsPull, DeviceOpNameFeedbackDropsAck, DeviceOpNameFeedbackReportersPublish, DeviceOpNameSupportTicket, DeviceOpNameKitEnvelopesPut, DeviceOpNameSharePut, DeviceOpNameShareDelete, DeviceOpNameShareViews, DeviceOpNameAddressRegister, DeviceOpNameAddressCheck, DeviceOpNameAddressRename, DeviceOpNameAccountLinkLookup, DeviceOpNameAccountLink, DeviceOpNameKitCredentialsDeclare, DeviceOpNameLinkBegin, DeviceOpNameLinkStatus, DeviceOpNameLinkLeave, DeviceOpNameLinkWhombats, DeviceOpNameLinkMailSet, DeviceOpNameMailSend, DeviceOpNamePushRegister, DeviceOpNamePushUnregister, DeviceOpNameSupportHeartbeat, DeviceOpNameTeamReportsList, DeviceOpNameTeamReportsGet, DeviceOpNameTeamReportsCreate, DeviceOpNameTeamReportsReply, DeviceOpNameTeamReportsAct}
+var DeviceOpNameValues = []DeviceOpName{DeviceOpNameTicketIssue, DeviceOpNameClaimClaimed, DeviceOpNameClaimLookup, DeviceOpNameStatusReport, DeviceOpNameRevocationsReport, DeviceOpNamePushSend, DeviceOpNameUpdateAssignment, DeviceOpNameUpdateProgress, DeviceOpNameLicenceRenew, DeviceOpNameFeedbackCardsSync, DeviceOpNameFeedbackDropsPull, DeviceOpNameFeedbackDropsAck, DeviceOpNameFeedbackReportersPublish, DeviceOpNameSupportTicket, DeviceOpNameKitEnvelopesPut, DeviceOpNameSharePut, DeviceOpNameShareDelete, DeviceOpNameShareViews, DeviceOpNameAddressRegister, DeviceOpNameAddressCheck, DeviceOpNameAddressRename, DeviceOpNameAccountLinkLookup, DeviceOpNameAccountLink, DeviceOpNameKitCredentialsDeclare, DeviceOpNameLinkBegin, DeviceOpNameLinkStatus, DeviceOpNameLinkLeave, DeviceOpNameLinkWhombats, DeviceOpNameLinkMailSet, DeviceOpNameMailSend, DeviceOpNamePushRegister, DeviceOpNamePushUnregister, DeviceOpNameSupportHeartbeat, DeviceOpNamePasskeyRecordPut, DeviceOpNamePasskeyRecordGet, DeviceOpNameTeamReportsList, DeviceOpNameTeamReportsGet, DeviceOpNameTeamReportsCreate, DeviceOpNameTeamReportsReply, DeviceOpNameTeamReportsAct}
 
 type DeviceRequestEnvelope struct {
 	V      int64           `json:"v"` // always 1
@@ -457,6 +459,23 @@ type SupportHeartbeatRequest struct {
 type SupportHeartbeatResponse struct {
 	Ok    bool  `json:"ok"` // always true
 	NextS int64 `json:"nextS"`
+}
+
+type PasskeyRecordPutRequest struct {
+	List     string `json:"list"`
+	ByPerson bool   `json:"byPerson"`
+}
+
+type PasskeyRecordPutResponse struct {
+	Revision int64 `json:"revision"`
+}
+
+type PasskeyRecordGetRequest struct {
+	Touch string `json:"touch"`
+}
+
+type PasskeyRecordGetResponse struct {
+	List *string `json:"list"`
 }
 
 type TeamReportsListRequest struct {
@@ -1833,6 +1852,70 @@ func (v *SupportHeartbeatResponse) Validate() error {
 }
 
 var _ = register("SupportHeartbeatResponse", func(data []byte) (any, error) { return ParseSupportHeartbeatResponse(data) })
+
+// ParsePasskeyRecordPutRequest validates data against the PasskeyRecordPutRequest JSON Schema and decodes it.
+func ParsePasskeyRecordPutRequest(data []byte) (*PasskeyRecordPutRequest, error) {
+	v := new(PasskeyRecordPutRequest)
+	if err := schemas.Decode("PasskeyRecordPutRequest", data, v); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+// Validate checks v against the PasskeyRecordPutRequest JSON Schema (as it would be sent).
+func (v *PasskeyRecordPutRequest) Validate() error {
+	return schemas.ValidateValue("PasskeyRecordPutRequest", v)
+}
+
+var _ = register("PasskeyRecordPutRequest", func(data []byte) (any, error) { return ParsePasskeyRecordPutRequest(data) })
+
+// ParsePasskeyRecordPutResponse validates data against the PasskeyRecordPutResponse JSON Schema and decodes it.
+func ParsePasskeyRecordPutResponse(data []byte) (*PasskeyRecordPutResponse, error) {
+	v := new(PasskeyRecordPutResponse)
+	if err := schemas.Decode("PasskeyRecordPutResponse", data, v); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+// Validate checks v against the PasskeyRecordPutResponse JSON Schema (as it would be sent).
+func (v *PasskeyRecordPutResponse) Validate() error {
+	return schemas.ValidateValue("PasskeyRecordPutResponse", v)
+}
+
+var _ = register("PasskeyRecordPutResponse", func(data []byte) (any, error) { return ParsePasskeyRecordPutResponse(data) })
+
+// ParsePasskeyRecordGetRequest validates data against the PasskeyRecordGetRequest JSON Schema and decodes it.
+func ParsePasskeyRecordGetRequest(data []byte) (*PasskeyRecordGetRequest, error) {
+	v := new(PasskeyRecordGetRequest)
+	if err := schemas.Decode("PasskeyRecordGetRequest", data, v); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+// Validate checks v against the PasskeyRecordGetRequest JSON Schema (as it would be sent).
+func (v *PasskeyRecordGetRequest) Validate() error {
+	return schemas.ValidateValue("PasskeyRecordGetRequest", v)
+}
+
+var _ = register("PasskeyRecordGetRequest", func(data []byte) (any, error) { return ParsePasskeyRecordGetRequest(data) })
+
+// ParsePasskeyRecordGetResponse validates data against the PasskeyRecordGetResponse JSON Schema and decodes it.
+func ParsePasskeyRecordGetResponse(data []byte) (*PasskeyRecordGetResponse, error) {
+	v := new(PasskeyRecordGetResponse)
+	if err := schemas.Decode("PasskeyRecordGetResponse", data, v); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+// Validate checks v against the PasskeyRecordGetResponse JSON Schema (as it would be sent).
+func (v *PasskeyRecordGetResponse) Validate() error {
+	return schemas.ValidateValue("PasskeyRecordGetResponse", v)
+}
+
+var _ = register("PasskeyRecordGetResponse", func(data []byte) (any, error) { return ParsePasskeyRecordGetResponse(data) })
 
 // ParseTeamReportsListRequest validates data against the TeamReportsListRequest JSON Schema and decodes it.
 func ParseTeamReportsListRequest(data []byte) (*TeamReportsListRequest, error) {

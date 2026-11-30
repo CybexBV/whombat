@@ -8,6 +8,7 @@ export * from './feedback.js';
 export * from './kit.js';
 export * from './link.js';
 export * from './ops.js';
+export * from './passkey.js';
 export * from './provisioning.js';
 export * from './push.js';
 export * from './share.js';

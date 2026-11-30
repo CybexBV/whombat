@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest';
+import { PASSKEY_ANDROID_ORIGINS } from './passkeys.js';
+import {
+  PERSONAL_PASSKEY_IOS_ORIGIN,
+  PERSONAL_PASSKEY_RP_ID,
+  PersonalPasskeyLinkItems,
+  personalPasskeyLinkChallengeBase64url,
+  personalPasskeyOrigins,
+  personalPasskeyRegisterChallengeBase64url,
+  personalPasskeyRpIdFor,
+} from './personal-passkey.js';
+
+const NOT_A_PEER = 'dev_1';
+const peer = (c: string) => `12D3KooW${c.repeat(44)}`;
+const nonce = (c: string) => c.repeat(64);
+
+describe('your passkey (one-passkey.md)', () => {
+  it('lives under the own-address zone, on every own address and nowhere else', () => {
+    expect(PERSONAL_PASSKEY_RP_ID).toBe('whombat.app');
+    expect(personalPasskeyRpIdFor('gusto-sphinx.whombat.app')).toBe('whombat.app');
+    expect(personalPasskeyRpIdFor('home.box.whombat.app')).toBe('whombat.app');
+    expect(personalPasskeyRpIdFor('Home.Whombat.App')).toBe('whombat.app');
+    expect(personalPasskeyRpIdFor('whombat.app')).toBeNull();
+    expect(personalPasskeyRpIdFor('box.whombat.app')).toBeNull();
+    expect(personalPasskeyRpIdFor('home.tail1234.ts.net')).toBeNull();
+    expect(personalPasskeyRpIdFor('localhost')).toBeNull();
+    expect(personalPasskeyRpIdFor(null)).toBeNull();
+  });
+
+  it('is accepted from the box’s own addresses and the apps, never another box’s page', () => {
+    const origins = personalPasskeyOrigins(['home.whombat.app', 'old-home.box.whombat.app']);
+    expect(origins).toContain('https://home.whombat.app');
+    expect(origins).toContain('https://old-home.box.whombat.app');
+    expect(origins).toContain(PERSONAL_PASSKEY_IOS_ORIGIN);
+    for (const o of PASSKEY_ANDROID_ORIGINS) expect(origins).toContain(o);
+    expect(origins).not.toContain('https://other.whombat.app');
+    expect(origins).not.toContain('https://app.whombat.com');
+    expect(() => personalPasskeyOrigins(['app.whombat.com'])).toThrow();
+  });
+
+  it('links several Whombats with one challenge, whatever order the device sends them in', () => {
+    const items = [
+      { appliance: peer('b'), nonce: nonce('2') },
+      { appliance: peer('a'), nonce: nonce('1') },
+    ];
+    const endpoint = peer('e');
+    const one = personalPasskeyLinkChallengeBase64url({ items, endpoint });
+    expect(personalPasskeyLinkChallengeBase64url({ items: [...items].reverse(), endpoint })).toBe(one);
+    expect(personalPasskeyLinkChallengeBase64url({ items, endpoint: peer('f') })).not.toBe(one);
+    expect(
+      personalPasskeyLinkChallengeBase64url({
+        items: [items[0]!, { appliance: peer('a'), nonce: nonce('3') }],
+        endpoint,
+      }),
+    ).not.toBe(one);
+    expect(PersonalPasskeyLinkItems.safeParse([items[0], items[0]]).success).toBe(false);
+    expect(PersonalPasskeyLinkItems.safeParse([]).success).toBe(false);
+  });
+
+  it('binds a new passkey to the box, its nonce and the device', () => {
+    const base = { nonce: nonce('1'), appliance: peer('a'), endpoint: peer('e') };
+    const one = personalPasskeyRegisterChallengeBase64url(base);
+    expect(one).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(personalPasskeyRegisterChallengeBase64url({ ...base, endpoint: peer('f') })).not.toBe(one);
+    expect(personalPasskeyRegisterChallengeBase64url({ ...base, appliance: peer('b') })).not.toBe(one);
+    expect(() => personalPasskeyRegisterChallengeBase64url({ ...base, appliance: NOT_A_PEER })).toThrow();
+  });
+});

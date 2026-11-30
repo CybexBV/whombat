@@ -4,6 +4,7 @@ import {
   OwnerPasskeyRecord,
   PasskeyNonce,
   PeerIdString,
+  PersonalPasskeyList,
 } from '@whombat/protocol/session';
 import { z } from 'zod';
 import { AccountId, DisplayName, Email, OrgId } from './common.js';
@@ -82,6 +83,11 @@ export const Passkey = z.object({
    */
   appliance: PeerIdString.nullable(),
   owner: OwnerPasskeyRecord.nullable().optional(),
+  /**
+   * The RP ID of a personal passkey (4.19, `whombat.app`; Whombat one-passkey.md): its kits are opened under that RP ID.
+   * Absent for one under control's own RP ID.
+   */
+  rpId: z.string().min(1).max(253).optional(),
   createdAt: z.iso.datetime({ offset: true }),
   lastUsedAt: z.iso.datetime({ offset: true }).nullable(),
 });
@@ -134,6 +140,32 @@ export const PasskeyAuthenticateOptions = z.object({
   options: WebAuthnJson,
 });
 export type PasskeyAuthenticateOptions = z.infer<typeof PasskeyAuthenticateOptions>;
+
+/**
+ * Your passkey (4.19; Whombat one-passkey.md OPK-09): sign-in options for this device's key under `whombat.app`.
+ * `options.challenge` = `passkeyEnrollChallengeBase64url({nonce, endpoint})`, user verification required, no
+ * `allowCredentials` (a discoverable credential), so the same touch then lets this device in at every Whombat of the list.
+ */
+export const PersonalPasskeyOptionsBody = z.strictObject({ endpoint: PeerIdString });
+export const PersonalPasskeyOptions = z.object({
+  challengeId: z.string().min(1).max(64),
+  nonce: PasskeyNonce,
+  options: WebAuthnJson,
+});
+export type PersonalPasskeyOptions = z.infer<typeof PersonalPasskeyOptions>;
+export const PersonalPasskeyVerify = z.strictObject({
+  challengeId: z.string().min(1).max(64),
+  response: WebAuthnJson,
+});
+/**
+ * A touch control checked against the list's public key (the apps' origins, the RP ID, user verification, the
+ * challenge): the list and its places, and a cloud session when the list belongs to an account (null otherwise).
+ */
+export const PersonalPasskeyVerified = z.object({
+  list: PersonalPasskeyList,
+  session: CloudSession.nullable(),
+});
+export type PersonalPasskeyVerified = z.infer<typeof PersonalPasskeyVerified>;
 
 export const PasskeyRegisterVerify = z.strictObject({
   ownerRecord: OwnerPasskeyRecord.optional(),
@@ -349,6 +381,36 @@ export const authApi = {
     summary: 'Sign in with a passkey: a cloud session like `auth.verify`.',
     body: PasskeyAuthenticateVerify,
     response: CloudSession,
+  }),
+  personalPasskeyOptions: controlEndpoint({
+    id: 'auth.personalPasskeyOptions',
+    method: 'POST',
+    path: '/auth/personal-passkey/options',
+    auth: 'none',
+    summary:
+      'Sign-in options for your passkey (4.19, RP ID `whombat.app`), bound to the new device’s key (`PersonalPasskeyOptionsBody`).',
+    body: PersonalPasskeyOptionsBody,
+    response: PersonalPasskeyOptions,
+  }),
+  personalPasskeyVerify: controlEndpoint({
+    id: 'auth.personalPasskeyVerify',
+    method: 'POST',
+    path: '/auth/personal-passkey/verify',
+    auth: 'none',
+    summary:
+      'Check a touch of your passkey against its list’s public key (the apps’ origins only) and answer the list, its places and, when the list belongs to an account, a cloud session. `passkey_unknown` (404) for a passkey control keeps no list of.',
+    body: PersonalPasskeyVerify,
+    response: PersonalPasskeyVerified,
+  }),
+  personalPasskeyPut: controlEndpoint({
+    id: 'auth.personalPasskeyPut',
+    method: 'PUT',
+    path: '/auth/personal-passkey',
+    auth: 'none',
+    summary:
+      'A newer revision of a list control keeps, signed by its owner key (the signature is the proof; no session). A list control doesn’t know comes only from a box (`passkey.record.put`). `stale` (409), `invalid` (400), `passkey_unknown` (404).',
+    body: PersonalPasskeyList,
+    response: z.object({ revision: z.number().int().min(1) }),
   }),
   passkeys: controlEndpoint({
     id: 'auth.passkeys',

@@ -119,3 +119,14 @@ export const RuntimeLinkMailSetResponse = DEVICE_OPS['link.mail.set'].response;
 export const RuntimeMailSendRequest = DEVICE_OPS['mail.send'].body;
 export type RuntimeMailSendRequest = z.infer<typeof RuntimeMailSendRequest>;
 export const RuntimeMailSendResponse = DEVICE_OPS['mail.send'].response;
+
+/**
+ * `POST /v1/link/passkey-record` and `POST /v1/link/passkey-record/get` (4.19; Whombat one-passkey.md OPK-07): the
+ * device ops `passkey.record.put` and `passkey.record.get`, bodies and answers exactly their own, forwarded while Link
+ * runs.
+ */
+export const RuntimePasskeyRecordPutRequest = DEVICE_OPS['passkey.record.put'].body;
+export const RuntimePasskeyRecordPutResponse = DEVICE_OPS['passkey.record.put'].response;
+export const RuntimePasskeyRecordGetRequest = DEVICE_OPS['passkey.record.get'].body;
+export const RuntimePasskeyRecordGetResponse = DEVICE_OPS['passkey.record.get'].response;
+export type RuntimePasskeyRecordGetResponse = z.infer<typeof RuntimePasskeyRecordGetResponse>;

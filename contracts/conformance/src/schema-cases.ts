@@ -4972,6 +4972,18 @@ export const SCHEMA_CASES: Case[] = [
     [],
   ),
   ...cases('RuntimeMailSendResponse', { ok: true }, []),
+  ...cases('RuntimePasskeyRecordPutRequest', { list: 'eyJyZWNvcmQiOnt9fQ', byPerson: true }, [
+    ['a list not in base64url', { list: 'not base64url!', byPerson: true }, false],
+    ['without byPerson', { list: 'eyJyZWNvcmQiOnt9fQ' }, false],
+  ]),
+  ...cases('RuntimePasskeyRecordPutResponse', { revision: 2 }, [['revision 0', { revision: 0 }, false]]),
+  ...cases('RuntimePasskeyRecordGetRequest', { touch: 'eyJjcmVkZW50aWFsSWQiOiJhIn0' }, [
+    ['an empty touch', { touch: '' }, false],
+  ]),
+  ...cases('RuntimePasskeyRecordGetResponse', { list: null }, [
+    ['a list', { list: 'eyJyZWNvcmQiOnt9fQ' }, true],
+    ['no list member', {}, false],
+  ]),
   ...cases(
     'ConsoleState',
     {
