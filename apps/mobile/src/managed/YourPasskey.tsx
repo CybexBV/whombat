@@ -505,7 +505,7 @@ function hostOfUrl(url: string | null | undefined): string | null {
 export function YourPasskeyButton({
   onPress,
   onError,
-  variant = 'primary',
+  variant = 'secondary',
 }: {
   onPress: () => Promise<void>;
   onError: (text: string | null) => void;

@@ -568,7 +568,7 @@ export function JoinStartScreen({
       {/* Someone with their passkey is in with one touch; scanning stays right under it for everyone else. */}
       {onYourPasskey ? (
         <>
-          <YourPasskeyButton onPress={onYourPasskey} onError={setPasskeyError} />
+          <YourPasskeyButton onPress={onYourPasskey} onError={setPasskeyError} variant="primary" />
           <ErrorLine text={passkeyError} />
         </>
       ) : null}

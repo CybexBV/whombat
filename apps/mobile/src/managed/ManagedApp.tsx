@@ -24,7 +24,6 @@ import {
   forgetEnrollments,
   type GoneReason,
   goneNotice,
-  holdBackupKey,
   isNotNearby,
   isRetired,
   type KnownAppliance,
@@ -35,30 +34,22 @@ import {
   openDecision,
   PasskeyError,
   type PasskeySignInOutcome,
-  type PersonalSignIn,
   type PhoneSignInLink,
   pairingFingerprint,
   passkeyCopy,
   passkeyErrorOf,
   passkeySignIn,
-  personalPasskeyNoneHere,
   pinnedRecord,
   recoverAppliance,
   renameErrorText,
   type SetupLink,
   screenSignedInRecord,
   screenSignInPeer,
-  signInWithPersonalPasskey,
   trustDecision,
   verifyOnce,
 } from '@whombat/client/managed';
 import { useDirectoryEntry, useLeaveWhenGone, useOpenWhenLetIn } from '@whombat/client/managed/react';
-import {
-  type ApplianceSession,
-  ConnectError,
-  createSecureSession,
-  sessionOps,
-} from '@whombat/client/session';
+import { type ApplianceSession, createSecureSession, sessionOps } from '@whombat/client/session';
 import * as DocumentPicker from 'expo-document-picker';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
@@ -94,13 +85,13 @@ import {
 } from './CommunityApp';
 import { ConnectAiScreen } from './ConnectAi';
 import { awaitSession, type CloudSessionStore, cloudSessionStore } from './cloudSession';
-import { COMMUNITY_ORG, COMMUNITY_REGISTRY, phoneCommunityText } from './community';
+import { COMMUNITY_REGISTRY, phoneCommunityText } from './community';
 import { APP_BUILD, CONTROL_URL, UI_ORIGINS } from './config';
 import { asStarted, finishingDevice, pushConnectReturn, takeHeldConnect } from './connectReturn';
 import { createLinkBus, createPushTaps, sendLink } from './context';
 import { managedCopy } from './copy';
+import { openEnrollSession } from './enrollSession';
 import {
-  type ConnectTarget,
   createMobileEnvironment,
   type EndpointKey,
   loadEndpointKey,
@@ -114,7 +105,7 @@ import { documentTextFile } from './expoStores';
 import { appUrl, type IncomingLink } from './incoming';
 import type { KitPrinter } from './KitWays';
 import { PhoneProgressScreen } from './PhoneSignInScreens';
-import { PASSKEY_NUDGE, PASSKEYS, PERSONAL_LIST } from './passkeyEnv';
+import { PASSKEY_NUDGE, PASSKEYS } from './passkeyEnv';
 import {
   type HandoffDeps,
   type PhoneHandoff,
@@ -152,14 +143,7 @@ import {
 import { secureStore } from './secureStore';
 import { preloadedStorage } from './stores';
 import { pushStore } from './usePush';
-import { YourPasskeyProgressScreen, YourPasskeyResultScreen } from './YourPasskey';
-import {
-  enrollWaysFor,
-  keepSignedIn,
-  personalNeedsResult,
-  personalOutcomeRows,
-  personalSignInSummary,
-} from './yourPasskey';
+import { useYourPasskeySignIn } from './YourPasskeySignIn';
 
 type Route =
   | { name: 'appliances' }
@@ -384,9 +368,6 @@ export function ManagedApp() {
   const [passkeyNote, setPasskeyNote] = useState<string | null>(null);
   /** Bumped after a passkey sign-in: the signed-in tree starts again on the route it chose. */
   const [passkeyEpoch, setPasskeyEpoch] = useState(0);
-  /** A sign-in with your passkey: its step once touched, and how it went when something didn't open. */
-  const [yours, setYours] = useState<'signing_in' | 'opening' | null>(null);
-  const [yoursDone, setYoursDone] = useState<{ result: PersonalSignIn; open: string | null } | null>(null);
   const signOutTasks = useRef(new Set<(s: ApplianceSession | null) => Promise<void>>());
 
   /** Bumped when a sign-in (a scanned code, a passkey, a link) sets the session: an older answer mustn't undo that. */
@@ -604,48 +585,24 @@ export function ManagedApp() {
     setCloud(outcome.session);
     setPasskeyEpoch((n) => n + 1);
   }, [env, key, rawLocale]);
-  /** Into the Whombats a sign-in with your passkey opened: `device` opens now, as a Whombat joined without an account. */
-  const enterSignedIn = useCallback(
-    (device: string | null) => {
-      setYoursDone(null);
-      if (!device) return;
-      switchActiveAppliance(communityRegistry, WhombatLive, device);
-      void clearCloudStatusWidget(WhombatLive);
-      setCommunity({ name: 'open' });
-    },
-    [communityRegistry],
-  );
-  /**
-   * “Sign in with your passkey”: one touch through control lets this phone in at every Whombat of the list and
-   * opens one; the account's session is kept when control gives one. When the person picked none of theirs, the
-   * account's older passkey is asked next, as on a Whombat's page.
-   */
-  const runYourPasskey = useCallback(async () => {
-    if (!key || key === 'error') return;
-    let result: PersonalSignIn;
-    try {
-      result = await phonePersonalSignIn(env, key, communityRegistry, setYours, rawLocale);
-    } catch (error) {
-      if (personalPasskeyNoneHere(error) && PASSKEYS) return runPasskey();
-      throw error;
-    } finally {
-      setYours(null);
-    }
-    PERSONAL_LIST.put(result.list);
-    const kept = keepSignedIn(communityRegistry, result);
-    // Each Whombat gets its backup key from the touch once it opens; a member's session never sends it.
-    for (const o of result.outcomes)
-      if (o.kind === 'open' && o.backupKey && kept.opened.includes(o.appliance))
-        holdBackupKey(o.appliance, o.backupKey);
-    if (result.session) {
+  const openCommunity = (device: string) => {
+    switchActiveAppliance(communityRegistry, WhombatLive, device);
+    void clearCloudStatusWidget(WhombatLive);
+    setCommunity({ name: 'open' });
+  };
+  const yourPasskey = useYourPasskeySignIn({
+    env,
+    keyPair: key,
+    registry: communityRegistry,
+    fallback: runPasskey,
+    onSession: (session) => {
       cloudEpoch.current++;
       noAnswer.current = false;
       setVerifying(null);
-      setCloud(result.session);
-    }
-    if (personalNeedsResult(result.outcomes)) setYoursDone({ result, open: kept.open });
-    else enterSignedIn(kept.open);
-  }, [env, key, communityRegistry, rawLocale, runPasskey, enterSignedIn]);
+      setCloud(session);
+    },
+    onOpen: openCommunity,
+  });
   const restartSignedIn = (route: Route) => {
     pendingRoute.set(route);
     setPasskeyStop(null);
@@ -690,21 +647,7 @@ export function ManagedApp() {
       />
     );
   if (passkeyOpening) return <PasskeyProgressScreen name={passkeyOpening.name} />;
-  if (yours) return <YourPasskeyProgressScreen step={yours} />;
-  if (yoursDone) {
-    const { result, open } = yoursDone;
-    const summary = personalSignInSummary(result.outcomes, rawLocale);
-    return (
-      <YourPasskeyResultScreen
-        title={summary.title}
-        text={summary.text}
-        rows={personalOutcomeRows(result.outcomes, (a) => communityRegistry.get(a)?.name, rawLocale)}
-        onContinue={open ? () => enterSignedIn(open) : result.session ? () => enterSignedIn(null) : null}
-        onAgain={runYourPasskey}
-        onOtherWay={() => setYoursDone(null)}
-      />
-    );
-  }
+  if (yourPasskey.screen) return yourPasskey.screen;
   if (passkeyStop && signedIn) {
     const stop = passkeyStop;
     return (
@@ -741,11 +684,7 @@ export function ManagedApp() {
   // Community boxes need no cloud account (AP-5471): offered on the first screen, and beside “Couldn’t reach Whombat”.
   const communityEntry = {
     boxes: knownCommunityBoxes(communityRegistry),
-    onOpen: (device: string) => {
-      switchActiveAppliance(communityRegistry, WhombatLive, device);
-      void clearCloudStatusWidget(WhombatLive);
-      setCommunity({ name: 'open' });
-    },
+    onOpen: openCommunity,
     onJoin: () => setCommunity({ name: 'join' }),
     onLink: (link: Extract<CommunityRoute, { name: 'link' }>['link']) => setCommunity({ name: 'link', link }),
     onAddress: (address: Extract<CommunityRoute, { name: 'address' }>['address']) =>
@@ -790,7 +729,7 @@ export function ManagedApp() {
         onAddress={communityEntry.onAddress}
         onSignIn={() => setCloudSignIn(true)}
         onLookAround={() => setLookAround(true)}
-        {...(PASSKEYS && { onYourPasskey: runYourPasskey })}
+        {...(PASSKEYS && { onYourPasskey: yourPasskey.run })}
       />
     );
   if (!cloud)
@@ -800,7 +739,7 @@ export function ManagedApp() {
         initialMode={emailFirst ? 'email' : 'scan'}
         onSend={(email) => env.control.requestSignInLink(email)}
         onPhoneLink={startPhone}
-        {...(PASSKEYS && { onPasskey: runYourPasskey })}
+        {...(PASSKEYS && { onPasskey: yourPasskey.run })}
         community={communityEntry}
       />
     );
@@ -2241,85 +2180,3 @@ function RecoverFlow({
     />
   );
 }
-
-/** An enrollment-channel session, resolved once its handshake is done (the pinned identity answered). */
-function openEnrollSession(
-  env: ManagedEnvironment,
-  keyPair: EndpointKey,
-  target: Omit<ConnectTarget, 'channel' | 'key'>,
-  /** Given up after this long (a Whombat that never answers mustn't hold anything up); none by default. */
-  deadlineMs?: number,
-): Promise<ApplianceSession> {
-  const session = createSecureSession({
-    connector: env.connector({ ...target, channel: 'enroll', key: keyPair }),
-    client: phoneClient(APP_BUILD),
-    expect: 'any',
-    backoff: { initialMs: 500, maxMs: 5000 },
-  });
-  return new Promise<ApplianceSession>((resolve, reject) => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const off = session.onState((s) => {
-      if (s.status === 'open') {
-        off();
-        clearTimeout(timer);
-        resolve(session);
-      } else if (s.status === 'closed' || (s.status === 'reconnecting' && s.attempt >= 2)) {
-        off();
-        clearTimeout(timer);
-        session.close();
-        reject(new ConnectError(s.reason));
-      }
-    });
-    if (deadlineMs)
-      timer = setTimeout(() => {
-        off();
-        session.close();
-        reject(new PasskeyError('unreachable'));
-      }, deadlineMs);
-    session.connect();
-  });
-}
-
-/**
- * Signing in with your passkey (Whombat docs/decisions/one-passkey.md): the shared flow with this phone's key and label, each
- * Whombat of the signed list reached at its own address (control's hint, else the one this phone kept) over an
- * enrollment session pinned to the list's PeerId, straight to the box as for a Whombat joined without an account. One
- * this phone is let in at already isn't asked again.
- */
-function phonePersonalSignIn(
-  env: ManagedEnvironment,
-  keyPair: EndpointKey,
-  registry: ApplianceRegistry,
-  onStep: (step: 'signing_in' | 'opening') => void,
-  locale?: string | null,
-): Promise<PersonalSignIn> {
-  if (!PASSKEYS) return Promise.reject(new PasskeyError('unsupported'));
-  return signInWithPersonalPasskey({
-    control: env.control,
-    platform: PASSKEYS,
-    endpoint: { peerId: keyPair.peerId, label: phoneLabel(locale), platform: PHONE_PLATFORM },
-    openEnroll: async ({ appliance, host }) => {
-      const known = registry.get(appliance);
-      if (known?.enrolled && known.peerId === appliance) return null;
-      const ways = enrollWaysFor(host, known);
-      if (!ways) throw new PasskeyError('unreachable');
-      return openEnrollSession(
-        env,
-        keyPair,
-        {
-          orgId: COMMUNITY_ORG,
-          device: appliance,
-          peerId: appliance,
-          own: () => ways.own,
-          direct: () => ways.direct,
-          directOnly: true,
-        },
-        PERSONAL_OPEN_DEADLINE_MS,
-      );
-    },
-    onStep: (step) => onStep(step),
-  });
-}
-
-/** How long one Whombat of the list may take to answer before it reads as not reached. */
-const PERSONAL_OPEN_DEADLINE_MS = 15_000;

@@ -74,19 +74,18 @@ function passkeyFailureText(error: unknown, locale?: string | null): string | nu
   return error instanceof PasskeyCancelled ? null : passkeyErrorText(error, locale);
 }
 
-/** “Sign in with a passkey” (PK-04, passkeys.md AP-799): one touch signs in and opens the Whombat the passkey names. */
+/** A button that asks for the account's passkey: one touch, and what went wrong said in the screen's error line. */
 function PasskeyButton({
   onPasskey,
   onError,
-  label: labelGiven,
+  label,
 }: {
   onPasskey: () => Promise<void>;
   onError: (text: string | null) => void;
-  label?: string;
+  label: string;
 }) {
   const { rawLocale } = useI18n();
   const passkeyCopyHere = passkeyCopy(rawLocale);
-  const label = labelGiven ?? passkeyCopyHere.signIn;
   const [busy, setBusy] = useState(false);
   return (
     <Button
@@ -116,10 +115,7 @@ export function SignInScreen({
   onSend: (email: string) => Promise<void>;
   onPhoneLink: (link: PhoneSignInLink) => void;
   initialMode?: 'scan' | 'email';
-  /**
-   * Sign in with your passkey (Whombat one-passkey.md; the account's older passkey next when none was picked);
-   * absent without passkeys on this phone. Rejects with the failure.
-   */
+  /** Sign in with your passkey, the account's older one next when none was picked; absent without passkeys here. */
   onPasskey?: () => Promise<void>;
   /**
    * Community Whombats, without a cloud account (AP-5471): the ones this phone was added to (each opens with one tap),
@@ -251,7 +247,7 @@ export function SignInScreen({
           disabled={!email.trim()}
           onPress={() => void send()}
         />
-        {onPasskey ? <YourPasskeyButton onPress={onPasskey} onError={setError} variant="secondary" /> : null}
+        {onPasskey ? <YourPasskeyButton onPress={onPasskey} onError={setError} /> : null}
         <Button
           label={managedCopyHere.signIn.withScan}
           variant="quiet"
@@ -281,9 +277,7 @@ export function SignInScreen({
           setScanning(true);
         }}
       />
-      {onPasskey ? (
-        <YourPasskeyButton onPress={onPasskey} onError={setScanError} variant="secondary" />
-      ) : null}
+      {onPasskey ? <YourPasskeyButton onPress={onPasskey} onError={setScanError} /> : null}
       <ErrorLine text={scanError} />
       <Button label={managedCopyHere.signIn.withEmail} variant="quiet" onPress={toEmail} />
       {communityPart}
