@@ -4,6 +4,7 @@
  * never blocks or fails the request. Only in development is the whole message also logged; elsewhere the log line
  * names the recipient only.
  */
+import { domainToASCII } from 'node:url';
 import nodemailer from 'nodemailer';
 import { externalEffect } from '../commit/scope';
 import type { Config } from '../config';
@@ -43,8 +44,20 @@ export interface MailAttachment {
 }
 
 export interface MailTransport {
-  sendMail(message: MailMessage & { from: string; attachments?: MailAttachment[] }): Promise<unknown>;
+  sendMail(
+    message: MailMessage & { from: string; attachments?: MailAttachment[]; headers?: Record<string, string> },
+  ): Promise<unknown>;
 }
+
+/**
+ * Asks a sending service (Mailgun reads these; others ignore them) not to rewrite links or add an open pixel: a rewritten
+ * link points at the service's domain, which spam filters count against the mail, and nobody learns when mail is read.
+ */
+export const NO_TRACKING_HEADERS: Record<string, string> = {
+  'X-Mailgun-Track': 'no',
+  'X-Mailgun-Track-Clicks': 'no',
+  'X-Mailgun-Track-Opens': 'no',
+};
 
 /** The logo the HTML template shows (`cid:`), attached inline when the HTML uses it (email-templates.md ET-02). */
 export function inlineParts(message: MailMessage): MailAttachment[] {
@@ -60,11 +73,30 @@ export function inlineParts(message: MailMessage): MailAttachment[] {
     : [];
 }
 
+/**
+ * The EHLO name: `SMTP_HELO_NAME`, else the sender's domain (`hello@whombat.com` greets as `whombat.com`; an
+ * internationalized domain in its ASCII form). Undefined when the sender has no domain to take.
+ */
+export function smtpHeloName(config: {
+  SMTP_HELO_NAME?: string | undefined;
+  MAIL_FROM: string;
+}): string | undefined {
+  if (config.SMTP_HELO_NAME) return config.SMTP_HELO_NAME;
+  // The address is the last `<…>` (a quoted display name may hold brackets of its own), else the whole value.
+  const address = /<([^<>]+)>\s*$/.exec(config.MAIL_FROM)?.[1] ?? config.MAIL_FROM;
+  const at = address.lastIndexOf('@');
+  if (at < 0) return undefined;
+  const domain = domainToASCII(address.slice(at + 1).trim()).toLowerCase();
+  return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain) ? domain : undefined;
+}
+
 function smtpTransport(config: Config): MailTransport | null {
+  const name = smtpHeloName(config) ?? '[127.0.0.1]';
   return config.NODE_ENV !== 'test' && config.SMTP_URL
     ? nodemailer.createTransport(
         {
           url: config.SMTP_URL,
+          name,
           connectionTimeout: config.SMTP_TIMEOUT_MS,
           greetingTimeout: config.SMTP_TIMEOUT_MS,
           socketTimeout: config.SMTP_TIMEOUT_MS * 2,
@@ -101,6 +133,7 @@ export function createMailer(
           .sendMail({
             from: own?.from ?? config.MAIL_FROM,
             ...message,
+            headers: NO_TRACKING_HEADERS,
             ...(attachments.length ? { attachments } : {}),
           })
           .catch((err: unknown) => {

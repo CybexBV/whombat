@@ -10,6 +10,8 @@ export interface TakenMessage {
   from: string;
   to: string[];
   raw: string;
+  /** The name the client greeted the server with (EHLO/HELO). */
+  greeting: string;
 }
 
 export interface FakeSmtp {
@@ -57,6 +59,7 @@ export async function startFakeSmtp(options: {
           from: session.envelope.mailFrom ? session.envelope.mailFrom.address : '',
           to: session.envelope.rcptTo.map((r) => r.address),
           raw: Buffer.concat(chunks).toString('utf8'),
+          greeting: session.hostNameAppearsAs,
         });
         callback();
       });

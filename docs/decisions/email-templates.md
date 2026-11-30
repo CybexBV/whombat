@@ -1,4 +1,4 @@
-# Email templates (ET-01 … ET-06)
+# Email templates (ET-01 … ET-09)
 
 John, 2026-10-04: “Can you make some nice email templates that we are sending based on the email that's being sent?
 Make them identifiable with Whombat and create them for the different types of email we send, for example, forgotten
@@ -14,3 +14,6 @@ got the same layout there (control `docs/decisions/email.md`).
 | ET-04 | **Inline styles, table layout, colours copied from @whombat/tokens** (light theme, solid lines instead of rgba) — an exception to “colours only through tokens”, as CSS variables don't work in mail. Dark mode through `prefers-color-scheme` where the client supports it (Apple Mail, iOS); elsewhere the ink band and paper card read well under a client's own dark mode. | What mail clients render reliably. |
 | ET-05 | **No web fonts**: Bricolage Grotesque / DM Mono first in the stack, then the system fonts. | Loading Google Fonts from an email tells a third party when it is opened. |
 | ET-06 | **Everything put into the HTML is escaped** (names, burrow names, quotes from messages, links). | Names and message text come from people; the notification email quotes them. |
+| ET-07 | **The hidden preview line is the preview text alone**, with no padding of invisible characters after it. | Spam filters count hidden runs of zero-width and blank characters against a mail (a sign-in mail landed in iCloud's Junk). |
+| ET-08 | **The box greets an SMTP server (EHLO) with `SMTP_HELO_NAME`, else its sender's domain** (`MAIL_FROM`'s, the sender set in Settings for the person's own server, or a connected mail account's address), in its ASCII form; `[127.0.0.1]` only when there is no domain to take, never the machine's own name. | A loopback greeting counts against the mail; the sender's domain names nothing about the box. |
+| ET-09 | **Every mail the box sends asks its sending service not to track it** (`X-Mailgun-Track`, `-Clicks`, `-Opens`: `no`): the notification email and the Settings test email. Mail a connected account sends as the person is theirs and left as it is. | A tracked link points at the service's domain, which spam filters count against the mail; no third party learns when mail is opened. |

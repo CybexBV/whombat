@@ -33,7 +33,7 @@ import { burrowLocale } from '../i18n/locale';
 import { ApiError } from '../lib/errors';
 import { appendApplianceEvent } from '../managed/audit';
 import type { Services } from '../services';
-import type { MailTransport } from './mailer';
+import { type MailTransport, NO_TRACKING_HEADERS, smtpHeloName } from './mailer';
 
 const STATE_ID = 1;
 /** The sealed password's binding (`custody.seal`). */
@@ -339,6 +339,7 @@ export class BoxMail {
         to,
         subject: english ? MAIL_TEST_MESSAGE.subject : tServer(locale, 'mail.test.subject'),
         text: `${english ? MAIL_TEST_MESSAGE.text : tServer(locale, 'mail.test.text')}\n`,
+        headers: NO_TRACKING_HEADERS,
       });
       return { state: 'sent', at: at(), to, detail: null };
     } catch (err) {
@@ -360,7 +361,10 @@ export class BoxMail {
       requireTLS: server.security === 'starttls',
       ignoreTLS: server.security === 'none',
       ...(servername ? { servername } : {}),
-      name: '[127.0.0.1]',
+      // The sender's domain: a loopback greeting counts against the mail, and the box's own name stays on the box.
+      name:
+        smtpHeloName({ SMTP_HELO_NAME: this.services.config.SMTP_HELO_NAME, MAIL_FROM: server.from }) ??
+        '[127.0.0.1]',
       ...(server.username ? { auth: { user: server.username, pass: server.password ?? '' } } : {}),
       tls: {
         ...(servername ? { servername } : {}),

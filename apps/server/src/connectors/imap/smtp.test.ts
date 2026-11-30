@@ -69,6 +69,18 @@ describe('SMTP over nodemailer (CM-22, CM-26)', () => {
     expect(taken?.raw).toContain('Subject: Hi');
   });
 
+  it('greets the server by the sender’s domain, or by the name it is given, never as a loopback address', async () => {
+    const raw = Buffer.from('From: jo@home.test\r\nSubject: Hi\r\n\r\nHello\r\n');
+    await nodemailerSmtp.send(options(tls), { from: user, to: ['mara@example.com'] }, raw);
+    expect(tls.messages.at(-1)?.greeting).toBe('home.test');
+    await nodemailerSmtp.send(
+      options(tls, { helo: 'mx1.example.com' }),
+      { from: user, to: ['mara@example.com'] },
+      raw,
+    );
+    expect(tls.messages.at(-1)?.greeting).toBe('mx1.example.com');
+  });
+
   it('counts recipients the server refused while taking it for the others', async () => {
     const raw = Buffer.from('From: jo@home.test\r\nSubject: Two\r\n\r\nx\r\n');
     const res = await nodemailerSmtp.send(
