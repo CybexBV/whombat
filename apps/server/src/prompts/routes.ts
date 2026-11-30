@@ -4,18 +4,15 @@
  */
 import { api, type PromptProjectsResponse, type UsePromptResponse } from '@whombat/core';
 import { chosenAi } from '../council/members';
-import { councilConnection, t3Projects } from '../council/run';
+import { councilConnection } from '../council/run';
 import { t3Providers } from '../council/setups';
 import { forbidden } from '../lib/errors';
 import { commitAs } from '../routes/burrows';
 import { type RouteDef, route } from '../routes/define';
 import type { Services } from '../services';
-import { cachedRead } from '../things/kinds/read';
+import { knownProjects } from '../t3code/project-repo';
 import type { PromptLaunchAi } from './brief';
 import { createPrompt, listPrompts, removePrompt, restorePrompts, savePrompt, usePrompt } from './commands';
-
-/** T3 Code's projects change when the person adds one: kept a minute, so the picker opens at once but stays current. */
-const PROJECTS_KEEP_MS = 60_000;
 
 const personOnly = (kind: string) => {
   if (kind !== 'person') throw forbidden('Only you keep your prompts.');
@@ -26,13 +23,8 @@ export async function promptProjects(services: Services, burrowId: string): Prom
   const connection = await councilConnection(services.db, burrowId);
   if (!connection) return { projects: null, t3: 'not_connected' };
   try {
-    const found = await cachedRead(
-      services,
-      `t3code-projects:${connection.id}`,
-      connection,
-      () => t3Projects(services, connection),
-      PROJECTS_KEEP_MS,
-    );
+    // Kept a minute: the picker opens at once but stays current.
+    const found = await knownProjects(services, connection);
     const projects = found
       .map((p) => ({
         id: p.id.slice(0, 200),

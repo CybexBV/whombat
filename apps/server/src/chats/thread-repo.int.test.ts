@@ -9,7 +9,7 @@ import { newId } from '@whombat/core';
 import { and, eq, sql } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { sendMessage } from '../commands/messages';
-import { automationRuns, automations, repoIcons } from '../db/schema/index';
+import { automationRuns, automations, catalogConnections, repoIcons, t3Watches } from '../db/schema/index';
 import { GitHubError } from '../github/adapter';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
@@ -99,6 +99,37 @@ async function automationRun(rootId: string, repo: string) {
   });
 }
 
+/** Work handed to T3 Code from `rootId`, in a project of `repo`, with the pull request it opened (if any). */
+async function handedOver(rootId: string, threadId: string, repo: string, pullRequestRepo?: string) {
+  await t.services.db
+    .insert(catalogConnections)
+    .values({
+      id: 'cnc_t3_thread_repo',
+      burrowId: t.burrowId,
+      catalogId: 't3code',
+      label: 'T3 Code',
+      handle: 't3',
+      transport: 'mcp',
+      signIn: 'password',
+      baseUrl: 'http://t3.invalid',
+    })
+    .onConflictDoNothing();
+  await t.services.db.insert(t3Watches).values({
+    burrowId: t.burrowId,
+    connectionId: 'cnc_t3_thread_repo',
+    threadId,
+    title: 'Dusty - Find what’s broken',
+    conversationId: mine.dmId,
+    threadRootId: rootId,
+    agentId: mine.agentId,
+    armedAt: new Date(),
+    repo,
+    ...(pullRequestRepo
+      ? { progress: { pullRequest: { number: 7, url: 'https://github.com/x', repo: pullRequestRepo } } }
+      : {}),
+  });
+}
+
 async function kept(repo: string) {
   const [row] = await t.services.db
     .select()
@@ -159,6 +190,22 @@ describe('a thread’s repository and its icon', () => {
     expect(fake.treeReads.length).toBe(reads + 2);
     expect(fake.blobReads.length).toBe(blobs);
     expect(later.find((x) => x.rootId === root)?.repo?.iconUrl).toBe(icon);
+  });
+
+  it('gives a thread handed to T3 Code its project’s repository before any pull request, and the pull request’s after', async () => {
+    const root = await send('Find what’s broken · shop');
+    await handedOver(root, 'mcp:thread-shop', 'whombat/shop');
+    const none = await send('Find what’s broken · notes');
+    await handedOver(none, 'mcp:thread-notes', '');
+    const moved = await send('Find what’s broken · fork');
+    await handedOver(moved, 'mcp:thread-fork', 'whombat/fork', 'whombat/upstream');
+    const rows = await threads();
+    expect(rows.find((x) => x.rootId === root)?.repo).toMatchObject({
+      fullName: 'whombat/shop',
+      name: 'shop',
+    });
+    expect(rows.find((x) => x.rootId === none)?.repo).toBeUndefined();
+    expect(rows.find((x) => x.rootId === moved)?.repo).toMatchObject({ fullName: 'whombat/upstream' });
   });
 
   it('keeps a repository without a fitting icon without one, and doesn’t ask again within the day', async () => {

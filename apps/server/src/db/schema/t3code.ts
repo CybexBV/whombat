@@ -133,6 +133,13 @@ export const t3Watches = pgTable(
      * why) after. Null for every other thread.
      */
     merge: jsonb('merge').$type<T3WatchMerge>(),
+    /**
+     * The GitHub repository (`owner/name`) of the T3 Code project the thread works in, as T3 Code knows it from the
+     * checkout's origin: its Whombat thread shows that repository's icon before, or without, a pull request
+     * (`chats/thread-repo.ts`). Empty once looked for when the project has none; null before it was looked for
+     * (`t3code/project-repo.ts`).
+     */
+    repo: text('repo'),
   },
   (t) => [
     primaryKey({ name: 't3_watches_pk', columns: [t.connectionId, t.threadId] }),

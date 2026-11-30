@@ -47,6 +47,7 @@ import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import { readsRoom } from '../chats/rooms';
 import { type ApplyContext, defineCommand } from '../commit/types';
+import type { CatalogConnectionRow } from '../connections/types';
 import type { Db, Tx } from '../db/client';
 import {
   automationRunSteps,
@@ -68,6 +69,7 @@ import { outsidersTurn } from '../runtime/person';
 import type { Services } from '../services';
 import { publishHandoffs } from './handoffs';
 import { PERSON_WORDS_MARK, personWordsOfTurn, withPersonWords } from './person-words';
+import { projectIdOf, repoOfProject } from './project-repo';
 import { postJobResult } from './result';
 import { launchTitle, seenOfCall } from './threads';
 
@@ -106,6 +108,8 @@ export const followT3Thread = defineCommand({
       report: z.boolean().optional(),
       /** The turn that hands it work: its asker and cap are the watch's wakes'. */
       originDispatchId: Id.nullable().optional(),
+      /** The repository of the project it starts in (`project-repo.ts`; '' for none); absent: not looked up. */
+      repo: z.string().max(200).optional(),
     }),
     z.object({
       how: z.literal('seen'),
@@ -212,6 +216,7 @@ export const followT3Thread = defineCommand({
         ...place,
         ...reports,
         ...(input.merge ? { merge: { state: 'wanted' as const } } : {}),
+        ...(input.repo !== undefined ? { repo: input.repo } : {}),
       })
       .onConflictDoUpdate({
         target: [t3Watches.connectionId, t3Watches.threadId],
@@ -220,6 +225,7 @@ export const followT3Thread = defineCommand({
           ...keptReports,
           ...(input.title ? { title: input.title } : {}),
           ...(input.merge ? { merge: { state: 'wanted' as const } } : {}),
+          ...(input.repo !== undefined ? { repo: input.repo } : {}),
           // The job's track goes on through answers and messages; work on a thread whose job was over starts it anew.
           progress: sql`case when ${t3Watches.state} = 'idle' then null else ${t3Watches.progress} end`,
         },
@@ -607,6 +613,32 @@ async function mergeAsked(
 }
 
 /**
+ * The repository of the project a thread the agent starts works in, so its Whombat thread shows that repository's icon
+ * at once. Nothing when it can't be looked up now: the watcher looks again (`fillWatchRepos`).
+ */
+async function launchRepo(
+  services: Services,
+  call: { burrowId: string; connectionId: string; args: Record<string, unknown> },
+  body: unknown,
+): Promise<{ repo?: string }> {
+  const projectId =
+    projectIdOf(body) ?? (typeof call.args.projectId === 'string' ? call.args.projectId : null);
+  if (!projectId) return {};
+  try {
+    const [connection] = await services.db
+      .select()
+      .from(catalogConnections)
+      .where(
+        and(eq(catalogConnections.id, call.connectionId), eq(catalogConnections.burrowId, call.burrowId)),
+      );
+    if (!connection) return {};
+    return { repo: await repoOfProject(services, connection as CatalogConnectionRow, projectId) };
+  } catch {
+    return {};
+  }
+}
+
+/**
  * What one of the agent's calls to T3 Code means for the threads Whombat watches for it: committed as
  * the agent, after the call. A failure here never fails the call: the watch is a convenience.
  */
@@ -661,6 +693,7 @@ export async function followT3Call(
           originDispatchId: call.dispatch.id,
           ...(call.reportTurn ? { report: true } : {}),
           ...((await mergeAsked(services.db, call)) ? { merge: true } : {}),
+          ...(call.tool === 't3_thread_launch' ? await launchRepo(services, call, body) : {}),
         },
         opts,
       );

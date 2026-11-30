@@ -1,8 +1,8 @@
 /**
  * Which repository a thread's work is in, for its row's icon (docs/decisions/chat-inbox.md): the repository of the
- * automation runs the thread belongs to; without one, of the work handed over from it (a T3 Code job's pull request, a
- * run of the agent's own). One repository or none: when the thread's runs or jobs name different repositories, it
- * can't be told and the row shows no repository.
+ * automation runs the thread belongs to; without one, of the work handed over from it (a T3 Code job's pull request,
+ * else the repository of the T3 Code project it works in; a run of the agent's own). One repository or none: when the
+ * thread's runs or jobs name different repositories, it can't be told and the row shows no repository.
  */
 import { sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
@@ -20,6 +20,18 @@ export function repoFullName(v: unknown): string | null {
 const rec = (v: unknown): Record<string, unknown> =>
   v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+
+/**
+ * The GitHub repository of a T3 Code project (`t3_project_list`'s `repositoryIdentity`, read from its checkout's
+ * origin): `owner/name`, else its display name; null for none, or for a repository somewhere other than GitHub.
+ */
+export function projectRepoOf(project: unknown): string | null {
+  const r = rec(rec(project).repositoryIdentity);
+  if (typeof r.provider === 'string' && r.provider.toLowerCase() !== 'github') return null;
+  const owner = typeof r.owner === 'string' ? r.owner : null;
+  const name = typeof r.name === 'string' ? r.name : null;
+  return (owner && name ? repoFullName(`${owner}/${name}`) : null) ?? repoFullName(r.displayName);
+}
 
 /**
  * The repositories an automation's definition works in: its recipe's (the GitHub trigger's, else the checkout it reads),
@@ -85,7 +97,8 @@ export async function threadRepos(
        where thread_root_id in (${inList(rootIds)})
          and burrow_id = ${room.burrowId} and conversation_id = ${room.conversationId}`),
     db.execute<{ root_id: string; repo: string | null }>(sql`
-      select w.thread_root_id as root_id, w.progress #>> '{pullRequest,repo}' as repo
+      select w.thread_root_id as root_id,
+             coalesce(nullif(w.progress #>> '{pullRequest,repo}', ''), nullif(w.repo, '')) as repo
         from t3_watches w
        where w.conversation_id = ${room.conversationId} and w.thread_root_id in (${inList(rootIds)})
       union all
