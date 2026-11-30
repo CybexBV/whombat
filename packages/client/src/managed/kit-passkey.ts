@@ -146,31 +146,9 @@ export function withLivePasskeys<K extends Pick<KitEnvelope, 'appliance' | 'cred
 export async function livePasskeys(
   control: Partial<Pick<ControlApi, 'passkeys'>> | null,
 ): Promise<Set<string> | null> {
-  return (await accountPasskeys(control))?.live ?? null;
-}
-
-/** The account's passkeys at control: their ids, and the RP ID of each that names one; null when control doesn't say. */
-async function accountPasskeys(
-  control: Partial<Pick<ControlApi, 'passkeys'>> | null,
-): Promise<{ live: Set<string>; rpIds: Map<string, string> } | null> {
   if (!control?.passkeys) return null;
   const list = await control.passkeys().catch(() => null);
-  if (!list) return null;
-  return {
-    live: new Set(list.map((p) => p.id)),
-    rpIds: new Map(list.flatMap((p) => (p.rpId ? [[p.id, p.rpId] as const] : []))),
-  };
-}
-
-/** Kits with the RP ID of their passkey, where control names one. */
-function withRpIds<K extends BringBackKit>(
-  kits: readonly K[],
-  rpIds: ReadonlyMap<string, string> | undefined,
-): K[] {
-  return kits.map((k) => {
-    const rpId = rpIds?.get(k.credentialId);
-    return rpId ? { ...k, rpId } : k;
-  });
+  return list ? new Set(list.map((p) => p.id)) : null;
 }
 
 /**
@@ -182,21 +160,17 @@ export async function accountKitsToBringBack(
   thisAppliance: string | null,
 ): Promise<BringBackKit[]> {
   if (!control) return [];
-  const [envelopes, passkeys] = await Promise.all([
+  const [envelopes, live] = await Promise.all([
     control.kitEnvelopes().catch(() => [] as KitEnvelope[]),
-    accountPasskeys(control),
+    livePasskeys(control),
   ]);
   // A kit of your own passkey is the account's while control keeps it: that passkey isn't one of the account's
   // passkeys at control, and control names its RP ID with the kit.
-  const live = passkeys?.live ?? null;
   return kitsToBringBack(
-    withRpIds(
-      withLivePasskeys(
-        envelopes,
-        live && new Set([...live, ...envelopes.flatMap((e) => (e.rpId ? [e.credentialId] : []))]),
-      ).map((e): BringBackKit => ({ ...e, from: 'account' })),
-      passkeys?.rpIds,
-    ),
+    withLivePasskeys(
+      envelopes,
+      live && new Set([...live, ...envelopes.flatMap((e) => (e.rpId ? [e.credentialId] : []))]),
+    ).map((e): BringBackKit => ({ ...e, from: 'account' })),
     thisAppliance,
   );
 }
@@ -225,23 +199,19 @@ export async function kitsFromNetwork(
   thisAppliance: string | null,
   control?: Partial<Pick<ControlApi, 'passkeys'>> | null,
 ): Promise<BringBackKit[]> {
-  const [found, passkeys] = await Promise.all([
+  const [found, live] = await Promise.all([
     sessionOps.backupFindKits(session, { deadlineMs: 150_000 }).catch(() => null),
-    accountPasskeys(control ?? null),
+    livePasskeys(control ?? null),
   ]);
   const kits = (found?.kits ?? []).map(foundKit);
   // A kit of your own passkey names its RP ID; that passkey isn't one of the account's at control, so it counts as live.
-  const live = passkeys?.live ?? null;
   return kitsToBringBack(
-    withRpIds(
-      withLivePasskeys(
-        kits,
-        live && new Set([...live, ...kits.flatMap((k) => (k.rpId ? [k.credentialId] : []))]),
-        {
-          prefer: true,
-        },
-      ),
-      passkeys?.rpIds,
+    withLivePasskeys(
+      kits,
+      live && new Set([...live, ...kits.flatMap((k) => (k.rpId ? [k.credentialId] : []))]),
+      {
+        prefer: true,
+      },
     ),
     thisAppliance,
   );

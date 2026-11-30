@@ -83,6 +83,10 @@ const passkeyLimit = () =>
     { details: { code: 'passkey_limit' } },
   );
 
+/** One account's passkeys lock: saving a passkey for it and removing its passkeys take it in turn. */
+const passkeysLock = (accountId: string) =>
+  sql`select pg_advisory_xact_lock(hashtext(${`whombat/passkeys/${accountId}`}))`;
+
 /** Thrown inside verification: answered as `passkey_invalid` and counted (the reason stays in the log). */
 class PasskeyRefused extends Error {}
 
@@ -236,7 +240,7 @@ export class PasskeyService {
     const backupEligible = info.credentialDeviceType === 'multiDevice';
     const row = await this.services.pipeline.transactAccount(async (tx) => {
       // One registration per account at a time: the limit is counted under the lock.
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`whombat/passkeys/${account.id}`}))`);
+      await this.lockForNew(tx, account.id);
       if (backupEligible && (await this.deviceBoundOnly(tx))) throw passkeyNotAllowed();
       if ((await this.liveIds(account.id, tx)).length >= PASSKEYS_PER_ACCOUNT_MAX) throw passkeyLimit();
       const [inserted] = await tx
@@ -299,6 +303,15 @@ export class PasskeyService {
    * account that claimed the box (one-person.md OP-S02), or a member's the owner hasn't removed (their own passkeys,
    * one-passkey.md). The screen sign-in asks the same for the person's account (signin-at-box BX-S06).
    */
+  /**
+   * Takes the account's passkeys lock before a passkey is saved for it, and refuses a member removed meanwhile: removing
+   * a member takes the same lock, so a passkey saved just after it would otherwise stay live with nobody behind it.
+   */
+  async lockForNew(tx: Tx, accountId: string): Promise<void> {
+    await tx.execute(passkeysLock(accountId));
+    if ((await memberSessionOf(tx, accountId)) === 'removed') throw passkeyInvalid();
+  }
+
   async accountActive(tx: Tx | Services['db'], accountId: string): Promise<boolean> {
     if (accountId === (await this.trust.personAccountId(tx))) return true;
     const member = await memberSessionOf(tx, accountId);
@@ -742,6 +755,7 @@ export class PasskeyService {
     actorAccountId: string | null,
     at: Date,
   ): Promise<number> {
+    await tx.execute(passkeysLock(accountId));
     const rows = await tx
       .update(appliancePasskeys)
       .set({ removedAt: at, removedByAccountId: actorAccountId })

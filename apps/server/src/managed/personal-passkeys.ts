@@ -403,7 +403,7 @@ export class PersonalPasskeyService {
     const list = { record, places: this.placesFor(record, input.places) };
     const now = this.now();
     const row = await this.services.pipeline.transactAccount(async (tx) => {
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`whombat/passkeys/${account.id}`}))`);
+      await this.trust.passkeys.lockForNew(tx, account.id);
       if (backupEligible && (await this.deviceBoundOnly(tx))) throw passkeyNotAllowed();
       if ((await this.liveIds(account.id, tx)).length >= PASSKEYS_PER_ACCOUNT_MAX) throw passkeyLimit();
       const [inserted] = await tx
@@ -614,7 +614,7 @@ export class PersonalPasskeyService {
     const list = { record, places: this.placesFor(record, input.places) };
     const now = this.now();
     const row = await this.services.pipeline.transactAccount(async (tx) => {
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`whombat/passkeys/${account.id}`}))`);
+      await this.trust.passkeys.lockForNew(tx, account.id);
       if (synced && (await this.deviceBoundOnly(tx))) throw passkeyNotAllowed();
       const [existing] = await tx
         .select()
@@ -623,10 +623,11 @@ export class PersonalPasskeyService {
         .for('update');
       if (
         existing &&
+        !existing.removedAt &&
         (!isPersonalPasskey(existing) ||
           existing.ownerHandle !== record.userHandle ||
           !sameKey(record.publicKey, existing.publicKey) ||
-          (existing.accountId !== account.id && !existing.removedAt))
+          existing.accountId !== account.id)
       ) {
         this.services.log.info('your passkey: a link named a credential kept here for someone else');
         throw passkeyInvalid();
@@ -643,8 +644,8 @@ export class PersonalPasskeyService {
           .returning();
         return kept ?? existing;
       }
-      // Not here yet, removed from the caller, or removed from an account that is gone from it (a member who left
-      // and came back): the caller's now.
+      // Not here yet, or removed (whoever had it, whatever key it named: a removed passkey opens nothing, and this
+      // touch proved the key in the list, so one forged under someone else's id holds it no longer): the caller's now.
       if ((await this.liveIds(account.id, tx)).length >= PASSKEYS_PER_ACCOUNT_MAX) throw passkeyLimit();
       const values = {
         id: record.credentialId,

@@ -28,8 +28,8 @@ export const PASSKEY_DEVICE_OPS = {
   /**
    * The newest list of a personal passkey (4.19). Control keeps it when its revision is newer than the one it has (and
    * not far beyond it) and the owner key in its user handle signed it; the same revision again answers the same. The
-   * list must name this box. A list control doesn't know yet belongs to this box's account when `byPerson` (the box's
-   * own person made it here), else to no account. Places are control's own. Refusals: `stale` (409, an older revision),
+   * list must name this box, which control then counts among the list's senders; the list belongs to no account
+   * (`byPerson`, whether the box's own person made it here, is only recorded). Places are control's own. Refusals: `stale` (409, an older revision),
    * `invalid` (400, a list that doesn't verify or jumps too far).
    */
   'passkey.record.put': {

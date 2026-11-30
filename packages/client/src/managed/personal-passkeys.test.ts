@@ -464,6 +464,60 @@ describe('linking your passkey', () => {
     expect(done.list.record).toMatchObject({ revision: 4, appliances: [HOME, SHED, CABIN] });
   });
 
+  it('asks the next Whombat when control’s answer through one is empty, three at most', async () => {
+    const { owner, record } = listOf([HOME]);
+    const cabin = whombat(CABIN, 'cabin.whombat.app');
+    const shed = whombat(SHED, 'shed.whombat.app', {
+      'personalPasskey.record': () => ok({ record, places: [] }),
+    });
+    const { platform } = authenticator({ handle: owner.userHandle });
+    const done = await linkPersonalPasskey({
+      targets: [
+        { appliance: CABIN, session: cabin.session },
+        { appliance: SHED, session: shed.session },
+      ],
+      platform,
+      endpoint: ME,
+      name: 'Chrome',
+    });
+    expect(done.list.record).toMatchObject({ revision: 2, appliances: [HOME, CABIN, SHED] });
+
+    const empty = ['one', 'two', 'three', 'four'].map((n) => ({
+      appliance: fakePeerId(n),
+      ...whombat(fakePeerId(n), `${n}.whombat.app`),
+    }));
+    const missing = linkPersonalPasskey({
+      targets: empty.map(({ appliance, session }) => ({ appliance, session })),
+      platform: authenticator({ handle: owner.userHandle }).platform,
+      endpoint: ME,
+      name: 'Chrome',
+    });
+    await expect(missing).rejects.toBeInstanceOf(PersonalPasskeyListMissing);
+    expect(empty.map((w) => w.of('personalPasskey.record').length)).toEqual([1, 1, 1, 0]);
+  });
+
+  it('links at most 32 Whombats with one touch and leaves the others for the next', async () => {
+    const { owner, record } = listOf([HOME]);
+    const peers = Array.from({ length: 33 }, (_, i) => fakePeerId(`box-${i}`));
+    const boxes = peers.map((peer, i) =>
+      whombat(peer, `box-${i}.whombat.app`, { 'personalPasskey.record': () => ok({ record, places: [] }) }),
+    );
+    const { platform, seen } = authenticator({ handle: owner.userHandle });
+    const done = await linkPersonalPasskey({
+      targets: peers.map((appliance, i) => ({
+        appliance,
+        session: (boxes[i] as (typeof boxes)[number]).session,
+      })),
+      platform,
+      endpoint: ME,
+      name: 'Chrome',
+    });
+    expect(seen.get).toHaveLength(1);
+    expect(done.outcomes.filter((o) => o.kind === 'linked')).toHaveLength(32);
+    expect(done.outcomes[32]).toMatchObject({ kind: 'failed' });
+    expect(boxes[32]?.of('personalPasskey.link')).toHaveLength(0);
+  });
+
   it('says a Whombat without its own address as that, not as “not reached”', async () => {
     const cabin = whombat(CABIN, 'cabin.whombat.app', {
       'personalPasskey.begin': () => ({

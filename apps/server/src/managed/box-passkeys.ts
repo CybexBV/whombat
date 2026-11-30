@@ -47,7 +47,7 @@ import {
   type WebAuthnRegistrationResponse,
   type WebAuthnRequestOptions,
 } from '@whombat/protocol/session';
-import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { appliancePasskeys, applianceState, boxPasskeyUsers } from '../db/schema/index';
 import type { EndpointPlatform } from '../db/schema/managed';
 import { dbWrite } from '../db/writes';
@@ -252,7 +252,7 @@ export class BoxPasskeyService {
     const backupEligible = info.credentialDeviceType === 'multiDevice';
     const handle = await this.userHandle(account.id);
     const row = await this.services.pipeline.transactAccount(async (tx) => {
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`whombat/passkeys/${account.id}`}))`);
+      await this.trust.passkeys.lockForNew(tx, account.id);
       if (backupEligible && (await this.deviceBoundOnly())) throw passkeyNotAllowed();
       const live = await tx
         .select({ id: appliancePasskeys.id })

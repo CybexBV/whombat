@@ -23,6 +23,7 @@ import {
   openPasskeyOwner,
   ownerPublicKey,
   type PasskeySummary,
+  PERSONAL_PASSKEY_LINK_MAX,
   PERSONAL_PASSKEY_RP_ID,
   PERSONAL_PASSKEY_TIMEOUT_MS,
   type PersonalPasskeyLinkItem,
@@ -420,6 +421,9 @@ function newestList(
   };
 }
 
+/** Empty answers from control after which a link stops asking other Whombats for its list. */
+const RECORD_EMPTY_ANSWERS = 3;
+
 /**
  * Links your passkey on one or several Whombats with one touch (OPK-05): begins at each (at most four at a time; one
  * that doesn't answer is reported, never waited on), one assertion over every (Whombat, nonce) pair and this device's
@@ -447,7 +451,7 @@ export async function linkPersonalPasskey(input: {
   );
   const outcomes = new Array<PersonalLinkOutcome>(targets.length);
   const failed: unknown[] = [];
-  const begun = (
+  const answered = (
     await eachLimited(targets, PERSONAL_PASSKEY_PARALLEL, async (target, index) => {
       try {
         const begin = await sessionOps.personalPasskeyBegin(target.session, { deadlineMs });
@@ -461,6 +465,15 @@ export async function linkPersonalPasskey(input: {
       }
     })
   ).filter((b) => b !== null);
+  // One touch covers at most `PERSONAL_PASSKEY_LINK_MAX` Whombats; the others are left for the next one.
+  const begun = answered.slice(0, PERSONAL_PASSKEY_LINK_MAX);
+  for (const b of answered.slice(PERSONAL_PASSKEY_LINK_MAX))
+    outcomes[b.index] = {
+      appliance: b.target.appliance,
+      name: b.target.name ?? null,
+      kind: 'failed',
+      reason: 'failed',
+    };
   if (begun.length === 0) {
     // One reason everywhere (a Whombat without its own address, say) is said as itself, not as “not reached”.
     const reasons = new Set(failed.map((e) => (e instanceof OperationError ? operationReason(e) : null)));
@@ -486,8 +499,10 @@ export async function linkPersonalPasskey(input: {
     const handle = response.response.userHandle;
     // Only a passkey made for this (an owner handle) has a list; anything else isn't your passkey.
     if (!handle || !ownerPublicKey(handle)) throw new PasskeyError('invalid');
-    // Control's list too (the same touch, through the first Whombat that can ask): it may know a newer revision.
+    // Control's list too (the same touch, through the first Whombat that can ask): it may know a newer revision. An
+    // empty answer may be that Whombat's alone (its clock off, say), so a few more are asked before giving up.
     let fetched: { record: unknown; places: PersonalPasskeyPlace[] } | null = null;
+    let empty = 0;
     for (const b of begun) {
       try {
         const got = await sessionOps.personalPasskeyRecord(
@@ -499,8 +514,7 @@ export async function linkPersonalPasskey(input: {
           fetched = got;
           break;
         }
-        // Control keeps no list for it (yet): another Whombat won't know more.
-        break;
+        if (++empty >= RECORD_EMPTY_ANSWERS) break;
       } catch (error) {
         // Without Link or control out of reach: the next one may reach it (this device's list may be older, or another
         // passkey's).
@@ -764,8 +778,7 @@ export interface PersonalSignInDeps {
 
 /**
  * Signs in on a phone with your passkey (OPK-09): one touch answers control's challenge for this device's key, control
- * checks it against the list's public key and answers the list (and the account's session when the list belongs to
- * one). The device checks the list with the touch's user handle, pins each Whombat from it, and lets the same answer in
+ * checks it against the list's public key and answers the list, signing nobody in to an account. The device checks the list with the touch's user handle, pins each Whombat from it, and lets the same answer in
  * at every one (`enroll.passkey`, at most four at a time; one that doesn't answer is reported, never waited on).
  * Throws (`PasskeyCancelled`, `PasskeyError`, `ControlError`) only before anything was let in.
  */

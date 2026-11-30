@@ -83,11 +83,6 @@ export const Passkey = z.object({
    */
   appliance: PeerIdString.nullable(),
   owner: OwnerPasskeyRecord.nullable().optional(),
-  /**
-   * The RP ID of a personal passkey (4.19, `whombat.app`; Whombat one-passkey.md): its kits are opened under that RP ID.
-   * Absent for one under control's own RP ID.
-   */
-  rpId: z.string().min(1).max(253).optional(),
   createdAt: z.iso.datetime({ offset: true }),
   lastUsedAt: z.iso.datetime({ offset: true }).nullable(),
 });

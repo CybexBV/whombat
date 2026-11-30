@@ -106,6 +106,21 @@ const nameRefused = new WeakSet<Services>();
 /** Names go to control and the backups at most this long (control's and the kit file's bound). */
 const NAME_MAX = 80;
 
+/**
+ * Your own passkeys whose list control hasn't taken from this Whombat yet: their kits wait for it. Control names a kit
+ * as your passkey's only once this Whombat sent that list, so a kit there before it would be offered to nobody if this
+ * Whombat were lost meanwhile.
+ */
+async function listNotAtControl(services: Services): Promise<Set<string>> {
+  const rows = await services.db
+    .select({ id: appliancePasskeys.id })
+    .from(appliancePasskeys)
+    .where(
+      and(eq(appliancePasskeys.rpId, PERSONAL_PASSKEY_RP_ID), isNull(appliancePasskeys.ownerRecordAcked)),
+    );
+  return new Set(rows.map((r) => r.id));
+}
+
 /** Which of `ids` are your own passkeys (under `whombat.app`), so their kits say where to ask them. */
 async function personalCredentials(services: Services, ids: readonly string[]): Promise<Set<string>> {
   if (ids.length === 0) return new Set();
@@ -403,9 +418,11 @@ async function pushEnvelopes(services: Services, world: BackupKeyWorld): Promise
   const adoptedFrom = state?.adoptedFrom && !state.adoptedReportedAt ? state.adoptedFrom : null;
   const name = nameRefused.has(services) ? null : await ownNameOf(services);
   const renamed = name !== null && namesTold.get(services) !== name;
-  const locked = keys.filter((k) => k.envelope && k.generation !== null);
+  const waiting = await listNotAtControl(services);
+  const locked = keys.filter((k) => k.envelope && k.generation !== null && !waiting.has(k.credentialId));
+  const held = keys.some((k) => k.envelope && waiting.has(k.credentialId));
   const due = adoptedFrom || renamed ? locked : locked.filter((k) => !k.storedAt);
-  if (due.length === 0 && !adoptedFrom) return 'done';
+  if (due.length === 0 && !adoptedFrom) return held ? 'later' : 'done';
   const push = world.manager?.kitEnvelopes?.bind(world.manager);
   if (!push) return 'later';
   const batches = pushBatches(
@@ -454,7 +471,7 @@ async function pushEnvelopes(services: Services, world: BackupKeyWorld): Promise
     if (adoptedFrom) await updateBackupKeyState(services, world.appliance, { adoptedReportedAt: at });
   }
   if (named) namesTold.set(services, named);
-  return 'done';
+  return held ? 'later' : 'done';
 }
 
 /**

@@ -20,9 +20,9 @@ import {
   sealPasskeyOwner,
   signOwnerPasskey,
 } from '@whombat/protocol/session';
-import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { appliancePasskeys } from '../db/schema/index';
+import { eq, sql } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { appliancePasskeys, principals } from '../db/schema/index';
 import { IDS } from '../seed/test-world';
 import { useManagedRuntime } from '../test/managed';
 import { SoftwareAuthenticator } from '../test/webauthn';
@@ -467,6 +467,8 @@ describe('remote help on the box’s page', () => {
 
 describe('members', () => {
   const noorKey = owned();
+  /** One of Mara's passkeys whose id Noor learns. */
+  const squatted = owned();
   let noor: TestIdentity;
   let noorClient: TestSessionClient;
 
@@ -567,6 +569,69 @@ describe('members', () => {
     expect(declared).not.toContain(noorKey.auth.id);
   });
 
+  it('wait for their removal on its way, and save no passkey for them after it', async () => {
+    const accountId = (await rowOf(noorKey.auth.id))?.accountId as string;
+    const t = await linkTouch(noorClient, noor.peerId, noorKey);
+    let commit = () => {};
+    let held = () => {};
+    const holding = new Promise<void>((r) => {
+      held = r;
+    });
+    // A removal half done: it holds the account's passkeys lock and has marked the member removed.
+    const removal = m.t.services.db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`whombat/passkeys/${accountId}`}))`);
+      await tx
+        .update(principals)
+        .set({ memberRemovedAt: new Date() })
+        .where(eq(principals.accountId, accountId));
+      held();
+      await new Promise<void>((r) => {
+        commit = r;
+      });
+    });
+    await holding;
+    const linking = noorClient.request('personalPasskey.link', {
+      nonce: t.nonce,
+      items: t.items,
+      response: t.response,
+      record: noorKey.list({ appliances: [OTHER_BOX, m.appliance.peerId], revision: 2 }),
+      name: 'Noor’s passkey',
+    });
+    try {
+      await vi.waitFor(async () => {
+        const [waiting] = await m.t.services.db.execute<{ n: number }>(
+          sql`select count(*)::int as n from pg_locks
+              where locktype = 'advisory' and not granted
+                and database = (select oid from pg_database where datname = current_database())`,
+        );
+        expect(waiting?.n).toBeGreaterThan(0);
+      });
+    } finally {
+      commit();
+      await removal;
+    }
+    expect(codeOf(await linking)).toBe('passkey_invalid');
+    await m.t.services.db
+      .update(principals)
+      .set({ memberRemovedAt: null })
+      .where(eq(principals.accountId, accountId));
+  });
+
+  it('may link a forged passkey under someone else’s id, only until they are removed', async () => {
+    const forged = owned();
+    (forged.auth as { credentialId: Uint8Array }).credentialId = squatted.auth.credentialId;
+    const t = await linkTouch(noorClient, noor.peerId, forged);
+    expect(
+      await noorClient.request('personalPasskey.link', {
+        nonce: t.nonce,
+        items: t.items,
+        response: t.response,
+        record: forged.list({ appliances: [m.appliance.peerId] }),
+        name: 'Not theirs',
+      }),
+    ).toMatchObject({ t: 'result', output: { id: squatted.auth.id } });
+  });
+
   it('go with a removed member: their passkey signs nobody in any more', async () => {
     const [noorRow] = await m.t.services.db
       .select({ accountId: appliancePasskeys.accountId })
@@ -582,5 +647,23 @@ describe('members', () => {
     });
     expect((await rowOf(noorKey.auth.id))?.removedAt).not.toBeNull();
     expect(codeOf(await join(noorKey))).toBe('passkey_invalid');
+  });
+
+  it('give the passkey a removed member forged back to its owner', async () => {
+    const t = await linkTouch(owner, mara.peerId, squatted);
+    expect(
+      await owner.request('personalPasskey.link', {
+        nonce: t.nonce,
+        items: t.items,
+        response: t.response,
+        record: squatted.list({ appliances: [m.appliance.peerId] }),
+        name: 'Mara’s other passkey',
+      }),
+    ).toMatchObject({ t: 'result', output: { id: squatted.auth.id } });
+    expect(await rowOf(squatted.auth.id)).toMatchObject({
+      accountId: mara.accountId,
+      ownerHandle: squatted.owner.userHandle,
+      removedAt: null,
+    });
   });
 });
