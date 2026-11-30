@@ -114,7 +114,7 @@ for (const theme of ['light', 'dark'] as const)
     await page.getByLabel('Your name').fill('Mara Visser');
     await page.getByLabel('Email').fill('mara@lumio.example.org');
     await page.getByRole('button', { name: 'Claim it' }).click();
-    await expect(page.getByRole('heading', { name: 'Make a passkey for this Whombat' })).toBeVisible({
+    await expect(page.getByRole('heading', { name: 'Set up your passkey' })).toBeVisible({
       timeout: 20_000,
     });
     await shot('setup-3-passkey-at-address');

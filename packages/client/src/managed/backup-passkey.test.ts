@@ -85,6 +85,35 @@ describe('Touch my passkey', () => {
     expect(JSON.stringify(app.calls)).not.toContain(toBase64url(PRF()));
   });
 
+  it('asks your own passkey under its RP ID', async () => {
+    const owner = newPasskeyOwner();
+    owner.seed.fill(0);
+    const asked: { rpId?: string }[] = [];
+    const app = session({
+      'passkeys.list': () => ({
+        passkeys: [{ ...passkey('yours', 'acc_mara'), ownerHandle: owner.userHandle, rpId: 'whombat.app' }],
+        policy: { deviceBoundOnly: false },
+      }),
+      'backup.passkeyKey.verifyBegin': () => {
+        throw new OperationError('backup.passkeyKey.verifyBegin', 409, 'conflict', 'Saving', {
+          code: 'backup_passkey_saving',
+        });
+      },
+    });
+    await armBackupKey({
+      session: app.s,
+      appliance: WHOMBAT,
+      me: 'acc_mara',
+      platform: {
+        prf: async (input) => {
+          asked.push(input);
+          return { credentialId: 'yours', output: PRF() };
+        },
+      },
+    }).catch(() => null);
+    expect(asked[0]?.rpId).toBe('whombat.app');
+  });
+
   it('a passkey made for the Whombat this one came back from isn’t used: a new one is needed', async () => {
     const app = session({
       'passkeys.list': () => ({ passkeys: [passkey('old', 'acc_mara')], policy: { deviceBoundOnly: false } }),
@@ -249,6 +278,57 @@ describe('what a new Whombat brings back from', () => {
     expect(
       await kitsToBringBackFrom({ control: onlyRemoved, session: app.s, thisAppliance: WHOMBAT }),
     ).toMatchObject([{ from: 'network', credentialId: 'old-cred' }]);
+  });
+
+  it('a kit of your own passkey is offered with its RP ID, though control lists no such passkey', async () => {
+    const control = {
+      kitEnvelopes: async () => [
+        {
+          ...found,
+          credentialId: 'yours',
+          id: 'k1',
+          whombatName: 'Home',
+          retired: true,
+          createdAt: '2026-11-04T10:00:00Z',
+          rpId: 'whombat.app',
+        },
+      ],
+      passkeys: async () => [{ id: 'old-cred' }] as never,
+    };
+    const kits = await accountKitsToBringBack(control, WHOMBAT);
+    expect(kits).toMatchObject([{ credentialId: 'yours', rpId: 'whombat.app' }]);
+    let asked: unknown;
+    await unlockKitWithPasskey(
+      {
+        prf: async (input) => {
+          asked = input;
+          return { credentialId: 'yours', output: PRF() };
+        },
+      },
+      kits[0] as NonNullable<(typeof kits)[0]>,
+    ).catch(() => null);
+    expect(asked).toMatchObject({ rpId: 'whombat.app' });
+  });
+
+  it('a kit of your own passkey found on the network is asked under its RP ID', async () => {
+    const app = session({
+      'backup.findKits': () => ({ kits: [{ ...found, rpId: 'whombat.app' }], places: 1 }),
+    });
+    const kits = await kitsToBringBackFrom({ control: null, session: app.s, thisAppliance: WHOMBAT });
+    expect(kits).toMatchObject([{ from: 'network', rpId: 'whombat.app' }]);
+  });
+
+  it('on the network, your own passkey’s newer kit isn’t dropped for an account passkey’s', async () => {
+    const yours = {
+      ...found,
+      credentialId: 'yours',
+      createdAt: '2026-11-05T10:00:00.000Z',
+      rpId: 'whombat.app',
+    };
+    const app = session({ 'backup.findKits': () => ({ kits: [found, yours], places: 1 }) });
+    const control = { kitEnvelopes: async () => [], passkeys: async () => [{ id: 'old-cred' }] as never };
+    const kits = await kitsToBringBackFrom({ control, session: app.s, thisAppliance: WHOMBAT });
+    expect(kits).toMatchObject([{ from: 'network', credentialId: 'yours', rpId: 'whombat.app' }]);
   });
 
   it('on the network, a live passkey’s kit wins over a removed one’s of the same Whombat', () => {

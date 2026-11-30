@@ -55,6 +55,8 @@
         "push.register",
         "push.unregister",
         "support.heartbeat",
+        "passkey.record.put",
+        "passkey.record.get",
         "team.reports.list",
         "team.reports.get",
         "team.reports.create",

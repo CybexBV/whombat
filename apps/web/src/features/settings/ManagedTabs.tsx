@@ -108,7 +108,7 @@ import { AgentUpdatesSection, AgentUpdatesSwitch } from './AgentUpdatesSwitch';
 import { BackupOffsiteSection } from './BackupOffsite';
 import { BackupOverview, useBackupOptionsShown } from './BackupOverview';
 import { BackupPlacesSection, CurrentPlaceRow } from './BackupPlaces';
-import { BoxPasskeysSection } from './BoxPasskeysSection';
+import { BoxPasskeysSection, YourPasskeySection } from './BoxPasskeysSection';
 import dv from './Devices.module.css';
 import { LinkQr } from './LinkQr';
 import { BackupActions } from './ManagedAccounts';
@@ -1335,8 +1335,10 @@ export function DevicesTab({
           </div>
         )}
       </Section>
-      {/* On the box's own pages, a box with its own address has passkeys of its own (own-address.md). */}
-      {member ? null : own && managed?.page ? (
+      {/* On the box's own pages, a box with its own address has passkeys of its own; a member sees only theirs. */}
+      {member ? (
+        managed?.page && <YourPasskeySection />
+      ) : own && managed?.page ? (
         <BoxPasskeysSection own={own} {...(onChanged && { onChanged })} />
       ) : (
         <PasskeysSection bringBack={bringBack} onChanged={onChanged} />

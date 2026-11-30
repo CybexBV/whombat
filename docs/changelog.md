@@ -9,6 +9,11 @@ them once they have been tried on Beta.
 - On your Claude plan, your assistant stops at the plan's limit and never runs up paid extra usage. It picks up
   again when the plan resets.
 - Emails your Whombat sends are less likely to land in Junk.
+- One passkey of your own now opens every Whombat you’re in, as the person or as a member, and unlocks your backups.
+  Set it up once; on another Whombat’s page tap Sign in with your passkey, or Use your passkey here too after you
+  join. Open on your account page asks for it straight away.
+- In the phone apps, Sign in with your passkey opens every Whombat you’re in with one touch, and Settings → Sign-in
+  and security sets it up or puts it on all your Whombats at once.
 - Your assistant no longer asks for your OK just to check something again, like whether Claude and ChatGPT are
   ready: it checks straight away and tells you what it found.
 - In the phone app, the name of your Whombat sits at the top of every tab. Tap it to switch to another Whombat. A red

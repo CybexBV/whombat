@@ -24,6 +24,11 @@ import {
   OwnAddressStatusOutput,
   PasskeyLinkInput,
   PasskeyRegisterBeginInput,
+  PersonalPasskeyBeginOutput,
+  PersonalPasskeyLinkInput,
+  PersonalPasskeyRecordInput,
+  PersonalPasskeyRecordOutput,
+  PersonalPasskeyRegisterInput,
   PushTokenSetInput,
   PushTokenSetOutput,
   ReachGetOutput,
@@ -1108,6 +1113,33 @@ export const sessionOps = {
   /** Why making one failed, for the box's log; a box before this answers `unknown_op`. */
   boxPasskeyFailed: (s: ApplianceSession, input: z.input<typeof BoxPasskeyFailedInput>, o?: CallOptions) =>
     run(s, 'boxPasskey.failed', BoxPasskeyFailedInput.parse(input), OkOutput, o),
+  /*
+   * Your passkey (4.20; Whombat one-passkey.md): one passkey under the own-address zone for every Whombat of the
+   * person's. Use the ceremonies (`managed/personal-passkeys.ts`), not these directly.
+   */
+  /** Making or linking, step 1 (enrolled; ephemeral): the box's nonce, RP ID, PeerId, own address and the user's name. */
+  personalPasskeyBegin: (s: ApplianceSession, o?: CallOptions) =>
+    run(s, 'personalPasskey.begin', {}, PersonalPasskeyBeginOutput, o),
+  /** Making one: the box checks the registration and the signed list, keeps it and gives control the list. */
+  personalPasskeyRegister: (
+    s: ApplianceSession,
+    input: z.input<typeof PersonalPasskeyRegisterInput>,
+    o?: CallOptions,
+  ) =>
+    run(s, 'personalPasskey.register', PersonalPasskeyRegisterInput.parse(input), PasskeyRegisterOutput, o),
+  /** Linking without the list on this device: the touch, which the box passes to control for the list it keeps. */
+  personalPasskeyRecord: (
+    s: ApplianceSession,
+    input: z.input<typeof PersonalPasskeyRecordInput>,
+    o?: CallOptions,
+  ) =>
+    run(s, 'personalPasskey.record', PersonalPasskeyRecordInput.parse(input), PersonalPasskeyRecordOutput, o),
+  /** Linking: the same touch and the list with this Whombat in it; the box keeps the credential for the caller. */
+  personalPasskeyLink: (
+    s: ApplianceSession,
+    input: z.input<typeof PersonalPasskeyLinkInput>,
+    o?: CallOptions,
+  ) => run(s, 'personalPasskey.link', PersonalPasskeyLinkInput.parse(input), PasskeyRegisterOutput, o),
   /* The box's own address (4.3): a box before 4.3 answers `unknown_op` (no own address yet). */
   /** Its address, certificate and certificate watch; null when it has none. */
   ownAddressStatus: (s: ApplianceSession, o?: CallOptions) =>
@@ -1209,6 +1241,8 @@ export type RemoteHelpConfirmBegin = z.output<typeof RemoteHelpConfirmBeginOutpu
 export type PasskeysList = z.output<typeof PasskeysListOutput>;
 export type OwnAddressSummary = NonNullable<z.output<typeof OwnAddressStatusOutput>['ownAddress']>;
 export type BoxPasskeyRegisterBegin = z.output<typeof BoxPasskeyRegisterBeginOutput>;
+export type BoxPasskeyEnrollBegin = z.output<typeof BoxPasskeyEnrollBeginOutput>;
+export type PersonalPasskeyBegin = z.output<typeof PersonalPasskeyBeginOutput>;
 
 export type ProviderStatus = ApplianceStatus['providers'][number];
 export type BackupDestinationInput = z.input<typeof BackupConfigureDestinationInput>;

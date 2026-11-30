@@ -21,6 +21,7 @@ import { MEMBERS_WORDS } from './members';
 import { ONE_PASSKEY_WORDS } from './onePasskey';
 import { OWN_NAME_WORDS } from './ownName';
 import { PASSKEY_SETUP_WORDS } from './passkeySetup';
+import { PERSONAL_PASSKEY_WORDS } from './personalPasskey';
 import { KIT_BACKUP_WORDS } from './recovery';
 import { REMOTE_HELP_CLIENT_WORDS } from './remoteHelp';
 import { HERMES_WORDS_TREE, THIS_WHOMBAT_WORDS, WHOMBAT_NAME_WORDS } from './thisWhombat';
@@ -43,6 +44,7 @@ const AREAS = [
   ACCOUNTS_WORDS,
   REMOTE_HELP_CLIENT_WORDS,
   ONE_PASSKEY_WORDS,
+  PERSONAL_PASSKEY_WORDS,
   OWN_NAME_WORDS,
   EXPOSURE_PAGE_WORDS,
   MEMBERS_WORDS,

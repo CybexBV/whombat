@@ -3,7 +3,7 @@
  * claim, pairing and device links, the recovery authority, the appliance's own signed audit log, durable command
  * receipts, the session event log and resumable session uploads. Empty (and unused) in the self-hosted mode.
  */
-import type { EndpointEnrolledVia } from '@whombat/protocol/session';
+import type { EndpointEnrolledVia, PersonalPasskeyList } from '@whombat/protocol/session';
 import { sql } from 'drizzle-orm';
 import {
   bigint,
@@ -267,6 +267,13 @@ export const appliancePasskeys = pgTable(
      */
     rpId: text('rp_id'),
     userHandle: text('user_handle'),
+    /**
+     * Your passkey (`rp_id` = `whombat.app`, one-passkey.md): the newest owner-signed list of Whombats it opens, with the
+     * hints of where they answer, kept here so it reaches control even when control was away when it was made or linked.
+     */
+    ownerRecord: jsonb('owner_record').$type<PersonalPasskeyList>(),
+    /** The list's revision control last took (null: none yet); below the kept list's, the box sends it again. */
+    ownerRecordAcked: bigint('owner_record_acked', { mode: 'number' }),
   },
   (t) => [index('appliance_passkeys_account_idx').on(t.accountId)],
 );

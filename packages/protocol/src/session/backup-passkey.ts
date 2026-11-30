@@ -107,6 +107,8 @@ export const BackupFoundKit = z.object({
   createdAt: Timestamp,
   /** The backup app it was found at (`192.168.1.40:8747`), for the screen to name the place. */
   at: z.string().min(1).max(80),
+  /** The RP ID to ask the passkey under when it is your own passkey (`whombat.app`); absent otherwise. */
+  rpId: z.string().min(1).max(253).optional(),
 });
 export type BackupFoundKit = z.infer<typeof BackupFoundKit>;
 

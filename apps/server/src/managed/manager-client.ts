@@ -45,6 +45,8 @@
  *   POST /v1/link/mail {offline, notifications} → {ok}; POST /v1/runtime/mail LinkMail → {ok} (4.15; email through Link)
  *   POST /v1/runtime/team-reports/list|get|create|reply|act  the device ops' bodies → their answers (4.18;
  *                                                              team-reports.md; 404 without Link)
+ *   POST /v1/link/passkey-record[/get] {list, byPerson} | {touch} → {revision} | {list} (4.20; one-passkey.md; 404
+ *                                                              without Link)
  *
  * The manager answers 503 `unavailable` while control is unreachable; the runtime keeps claims and revocations
  * pending and retries them.
@@ -102,6 +104,10 @@ import {
   RuntimeLinkWhombatsRequest,
   RuntimeLinkWhombatsResponse,
   RuntimeMailSendRequest,
+  RuntimePasskeyRecordGetRequest,
+  RuntimePasskeyRecordGetResponse,
+  RuntimePasskeyRecordPutRequest,
+  RuntimePasskeyRecordPutResponse,
   RuntimePushRegisterRequest,
   RuntimePushRegisterResponse,
   RuntimePushRequest,
@@ -187,6 +193,8 @@ const SHARE_TIMEOUT_MS = 60_000;
  * around it).
  */
 const TEAM_REPORTS_TIMEOUT_MS = 30_000;
+/** Your passkey's list: one exchange with control through the manager, which gives up after 25 s. */
+const PASSKEY_RECORD_TIMEOUT_MS = 35_000;
 const TEAM_REPORTS_ANSWER_MAX_BYTES = Math.ceil((TEAM_PAYLOAD_ANSWER_MAX_BYTES * 4) / 3) + 8 * 1024;
 /** Tailscale's changes answer once tailscaled took them. */
 const TAILSCALE_TIMEOUT_MS = 30_000;
@@ -699,6 +707,26 @@ export class ManagerSocketClient implements ManagerPort {
   /** One email for the Link account's own address: a count or a notice in fixed words, never content. */
   async mailSend(body: z.input<typeof RuntimeMailSendRequest>) {
     await this.call(MANAGER_PATHS.mailSend, RuntimeMailSendRequest.parse(body), KIT_ENVELOPES_TIMEOUT_MS);
+  }
+
+  async passkeyRecordPut(body: z.input<typeof RuntimePasskeyRecordPutRequest>) {
+    return RuntimePasskeyRecordPutResponse.parse(
+      await this.call(
+        MANAGER_PATHS.passkeyRecordPut,
+        RuntimePasskeyRecordPutRequest.parse(body),
+        PASSKEY_RECORD_TIMEOUT_MS,
+      ),
+    );
+  }
+
+  async passkeyRecordGet(body: z.input<typeof RuntimePasskeyRecordGetRequest>) {
+    return RuntimePasskeyRecordGetResponse.parse(
+      await this.call(
+        MANAGER_PATHS.passkeyRecordGet,
+        RuntimePasskeyRecordGetRequest.parse(body),
+        PASSKEY_RECORD_TIMEOUT_MS,
+      ),
+    );
   }
 
   async pushUnregister(body: z.input<typeof RuntimePushUnregisterRequest>) {

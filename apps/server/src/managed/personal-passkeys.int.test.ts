@@ -1,0 +1,670 @@
+/**
+ * Your passkey (one-passkey.md): one passkey under `whombat.app` that each box checks itself. Made on the box's page
+ * (the registration and the owner-signed list), linked with one touch for several Whombats, its list carried to control
+ * and fetched back through a fake manager, signing in on the box's page and in the apps with only this box's origins
+ * and the apps', members with passkeys of their own, backups and the declared set only the owner's, and remote help's
+ * step-up on the page. Postgres holds the passkeys, their lists, the members and the signed events.
+ */
+import { randomBytes } from 'node:crypto';
+import { KIT_PRF_SALT_V2_B64 } from '@whombat/core/backup';
+import {
+  newPasskeyOwner,
+  type OwnerPasskeyRecord,
+  PASSKEY_ANDROID_ORIGINS,
+  PERSONAL_PASSKEY_IOS_ORIGIN,
+  PERSONAL_PASSKEY_RP_ID,
+  type PersonalPasskeyLinkItem,
+  passkeyEnrollChallengeBase64url,
+  personalPasskeyLinkChallengeBase64url,
+  personalPasskeyRegisterChallengeBase64url,
+  sealPasskeyOwner,
+  signOwnerPasskey,
+} from '@whombat/protocol/session';
+import { eq, sql } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { appliancePasskeys, principals } from '../db/schema/index';
+import { IDS } from '../seed/test-world';
+import { useManagedRuntime } from '../test/managed';
+import { SoftwareAuthenticator } from '../test/webauthn';
+import type { SessionTransport } from './direct/transport';
+import { FakeSupport } from './fake-support';
+import { ManagerCallError } from './ports';
+import { RemoteHelpService, remoteHelpPasskeys } from './remote-help';
+import {
+  managerRefusal,
+  TEST_WAYS,
+  type TestIdentity,
+  type TestSessionClient,
+  testIdentity,
+} from './testing';
+
+const LABEL = 'quiet-otter-lamp';
+const HOST = `${LABEL}.whombat.app`;
+const ORIGIN = `https://${HOST}`;
+const OTHER_BOX_ORIGIN = 'https://bright-heron-field.whombat.app';
+const OTHER_BOX = testIdentity().peerId;
+
+const DOOR: SessionTransport = {
+  via: 'direct',
+  network: 'door',
+  tls: true,
+  page: { origin: ORIGIN, secureContext: true },
+};
+
+const m = useManagedRuntime({
+  seed: true,
+  // Link starts off: the lists wait on the box until it runs.
+  prepare: (manager) => manager.setLink('off'),
+  sessions: { maxUnenrolled: 64, maxUnenrolledDirect: 64, maxUnenrolledDoor: 64, unenrolledDoorPerPeer: 64 },
+});
+m.manager.ownAddress = { v: 1, enabled: true, label: LABEL, host: HOST, acme: { state: 'idle' } };
+
+type Answer = { t: string; code?: string; output?: Record<string, unknown>; details?: { code?: string } };
+const out = <T = Record<string, unknown>>(r: unknown) => (r as { output: T }).output;
+const codeOf = (r: unknown) => (r as Answer).details?.code ?? (r as Answer).code;
+const hex32 = () => randomBytes(32).toString('hex');
+
+/** A person's passkey with its owner key, as a device holds them. */
+function owned() {
+  const auth = new SoftwareAuthenticator({ synced: true });
+  const owner = newPasskeyOwner();
+  const prf = new Uint8Array(randomBytes(32));
+  const list = (o: { appliances: string[]; revision?: number; publicKey?: string; credentialId?: string }) =>
+    signOwnerPasskey(
+      {
+        kind: 'whombat.owner-passkey/1',
+        credentialId: o.credentialId ?? auth.id,
+        userHandle: owner.userHandle,
+        publicKey: o.publicKey ?? auth.publicKey,
+        revision: o.revision ?? 1,
+        appliances: o.appliances,
+        sealedSeed: sealPasskeyOwner(owner.seed, prf, o.credentialId ?? auth.id),
+      },
+      owner.seed,
+    );
+  return { auth, owner, list };
+}
+
+type Begin = { nonce: string; rpId: string; appliance: string; host: string; user: { name: string } };
+const begin = async (client: TestSessionClient) =>
+  out<Begin>(await client.request('personalPasskey.begin', {}));
+
+/** `personalPasskey.begin` → `create` → `personalPasskey.register`, as the device does on the box's page. */
+async function register(
+  client: TestSessionClient,
+  peerId: string,
+  key: ReturnType<typeof owned>,
+  o: { record?: (k: ReturnType<typeof owned>) => OwnerPasskeyRecord; origin?: string } = {},
+) {
+  const b = await begin(client);
+  const response = key.auth.create({
+    rpId: PERSONAL_PASSKEY_RP_ID,
+    origin: o.origin ?? ORIGIN,
+    challenge: personalPasskeyRegisterChallengeBase64url({
+      nonce: b.nonce,
+      appliance: m.appliance.peerId,
+      endpoint: peerId,
+    }),
+    userId: key.owner.userHandle,
+  });
+  const record = o.record ? o.record(key) : key.list({ appliances: [m.appliance.peerId, OTHER_BOX] });
+  return (await client.request('personalPasskey.register', {
+    nonce: b.nonce,
+    response,
+    record,
+    name: 'iCloud Keychain',
+    places: [{ appliance: OTHER_BOX, host: 'bright-heron-field.whombat.app' }],
+  })) as Answer;
+}
+
+/** One link touch for this box and another one, from `client`'s device. */
+async function linkTouch(
+  client: TestSessionClient,
+  peerId: string,
+  key: ReturnType<typeof owned>,
+  o: { nonce?: string; origin?: string } = {},
+) {
+  const b = await begin(client);
+  const items: PersonalPasskeyLinkItem[] = [
+    { appliance: OTHER_BOX, nonce: hex32() },
+    { appliance: m.appliance.peerId, nonce: o.nonce ?? b.nonce },
+  ];
+  const response = key.auth.get({
+    rpId: PERSONAL_PASSKEY_RP_ID,
+    origin: o.origin ?? ORIGIN,
+    challenge: personalPasskeyLinkChallengeBase64url({ items, endpoint: peerId }),
+    userHandle: key.owner.userHandle,
+  });
+  return { nonce: b.nonce, items, response };
+}
+
+/** A new device joining on the box's page (or the Android app) with a passkey. */
+async function join(
+  key: ReturnType<typeof owned>,
+  o: { origin?: string; transport?: SessionTransport } = {},
+) {
+  const me = testIdentity();
+  const client = await m.client(me, { transport: o.transport ?? DOOR });
+  const b = out<{ nonce: string; rpId: string; personalRpId?: string }>(
+    await client.request('boxPasskey.enroll.begin', {}),
+  );
+  const response = key.auth.get({
+    rpId: b.personalRpId ?? 'missing',
+    origin: o.origin ?? ORIGIN,
+    challenge: passkeyEnrollChallengeBase64url({ nonce: b.nonce, endpoint: me.peerId }),
+    userHandle: key.owner.userHandle,
+  });
+  const answer = await client.request('boxPasskey.enroll', {
+    nonce: b.nonce,
+    response,
+    endpoint: { label: 'New laptop', platform: 'web' },
+  });
+  client.close();
+  return answer as Answer;
+}
+
+/** A device signing in from the apps (`enroll.passkey`), the nonce its own. */
+async function appSignIn(
+  key: ReturnType<typeof owned>,
+  origin = PERSONAL_PASSKEY_IOS_ORIGIN,
+  rpId: string = PERSONAL_PASSKEY_RP_ID,
+) {
+  const me = testIdentity();
+  const client = await m.client(me);
+  const nonce = hex32();
+  const response = key.auth.get({
+    rpId,
+    origin,
+    challenge: passkeyEnrollChallengeBase64url({ nonce, endpoint: me.peerId }),
+    userHandle: key.owner.userHandle,
+  });
+  const answer = await client.request('enroll.passkey', {
+    nonce,
+    response,
+    endpoint: { label: 'iPhone', platform: 'ios' },
+  });
+  client.close();
+  return answer as Answer;
+}
+
+const rowOf = async (id: string) =>
+  (await m.t.services.db.select().from(appliancePasskeys).where(eq(appliancePasskeys.id, id)))[0];
+
+async function linkOn(on: boolean) {
+  m.manager.setLink(on ? 'on' : 'off', on ? { label: LABEL } : {});
+  // A read already on its way may have started before the change: the second one starts after it.
+  await m.runtime.link.refresh();
+  await m.runtime.link.refresh();
+}
+
+let mara: TestIdentity & { accountId: string };
+let owner: TestSessionClient;
+let app: TestSessionClient;
+const mine = owned();
+
+beforeAll(async () => {
+  mara = await m.enroll(IDS.mara);
+  owner = await m.client(mara, { transport: DOOR });
+  app = await m.client(mara);
+  m.runtime.trust.ways = () => TEST_WAYS;
+});
+
+describe('making your passkey on the box’s page', () => {
+  it('begins with this box, its address and the person’s email, and is refused without an own address', async () => {
+    const b = await begin(owner);
+    expect(b).toMatchObject({ rpId: PERSONAL_PASSKEY_RP_ID, appliance: m.appliance.peerId, host: HOST });
+    expect(b.user.name).toMatch(/@/);
+    const own = m.runtime.trust.ownAddress;
+    m.runtime.trust.ownAddress = null;
+    try {
+      expect(codeOf(await owner.request('personalPasskey.begin', {}))).toBe('own_address_unavailable');
+    } finally {
+      m.runtime.trust.ownAddress = own;
+    }
+  });
+
+  it('refuses a list signed by another key, one without this box, or naming another public key', async () => {
+    const stranger = owned();
+    const cases: ((k: ReturnType<typeof owned>) => OwnerPasskeyRecord)[] = [
+      // Signed by another owner key, then claimed for this one's handle.
+      (k) => ({ ...stranger.list({ appliances: [m.appliance.peerId] }), userHandle: k.owner.userHandle }),
+      (k) => k.list({ appliances: [OTHER_BOX] }),
+      (k) => k.list({ appliances: [m.appliance.peerId], publicKey: stranger.auth.publicKey }),
+    ];
+    for (const record of cases) {
+      const key = owned();
+      expect(codeOf(await register(owner, mara.peerId, key, { record }))).toBe('passkey_invalid');
+      expect(await rowOf(key.auth.id)).toBeUndefined();
+    }
+  });
+
+  it('refuses a registration from another box’s page', async () => {
+    const key = owned();
+    expect(codeOf(await register(owner, mara.peerId, key, { origin: OTHER_BOX_ORIGIN }))).toBe(
+      'passkey_invalid',
+    );
+  });
+
+  it('keeps the credential with its list and this box’s address among the places', async () => {
+    const made = await register(owner, mara.peerId, mine);
+    expect(made).toMatchObject({
+      t: 'result',
+      output: { id: mine.auth.id, rpId: PERSONAL_PASSKEY_RP_ID, ownerHandle: mine.owner.userHandle },
+    });
+    const row = await rowOf(mine.auth.id);
+    expect(row).toMatchObject({ rpId: PERSONAL_PASSKEY_RP_ID, userHandle: mine.owner.userHandle });
+    expect(row?.ownerRecord?.record.revision).toBe(1);
+    expect(row?.ownerRecord?.places).toEqual(
+      expect.arrayContaining([
+        { appliance: m.appliance.peerId, host: HOST },
+        { appliance: OTHER_BOX, host: 'bright-heron-field.whombat.app' },
+      ]),
+    );
+    // Link is off: the list waits on the box.
+    await m.runtime.trust.personalPasskeys.settled();
+    expect(m.manager.passkeyRecordPuts).toHaveLength(0);
+  });
+});
+
+describe('signing in with it', () => {
+  it('lets a new device in on the box’s own page and from the apps', async () => {
+    expect(await join(mine)).toMatchObject({ t: 'result', output: { accountId: mara.accountId } });
+    expect(await join(mine, { origin: PASSKEY_ANDROID_ORIGINS[0] })).toMatchObject({ t: 'result' });
+    expect(await appSignIn(mine)).toMatchObject({ t: 'result', output: { accountId: mara.accountId } });
+    expect(await appSignIn(mine, PASSKEY_ANDROID_ORIGINS[0])).toMatchObject({ t: 'result' });
+  });
+
+  it('refuses a touch made on another Whombat’s page, under another RP ID, or with another user handle', async () => {
+    expect(codeOf(await join(mine, { origin: OTHER_BOX_ORIGIN }))).toBe('passkey_invalid');
+    expect(codeOf(await join(mine, { origin: 'https://app.whombat.com' }))).toBe('passkey_invalid');
+    expect(codeOf(await appSignIn(mine, OTHER_BOX_ORIGIN))).toBe('passkey_invalid');
+    // This box's own page joins through its own checks (`boxPasskey.enroll`), never as a phone.
+    expect(codeOf(await appSignIn(mine, ORIGIN))).toBe('passkey_invalid');
+    expect(codeOf(await appSignIn(mine, PERSONAL_PASSKEY_IOS_ORIGIN, 'app.whombat.test'))).toBe(
+      'passkey_invalid',
+    );
+    const other = owned();
+    const swapped = { ...mine, owner: other.owner };
+    expect(codeOf(await join(swapped))).toBe('passkey_invalid');
+  });
+});
+
+describe('its list at control', () => {
+  it('goes to control once Link runs, as the person’s, and is taken once', async () => {
+    await linkOn(true);
+    await m.runtime.trust.personalPasskeys.settled();
+    expect(m.manager.passkeyRecordPuts.at(-1)).toMatchObject({
+      byPerson: true,
+      list: { record: { credentialId: mine.auth.id, revision: 1 } },
+    });
+    expect((await rowOf(mine.auth.id))?.ownerRecordAcked).toBe(1);
+    const puts = m.manager.passkeyRecordPuts.length;
+    expect(await m.runtime.trust.personalPasskeys.send()).toBe('done');
+    expect(m.manager.passkeyRecordPuts).toHaveLength(puts);
+  });
+
+  it('is fetched back for a touch of this session’s begin, and none when control has none', async () => {
+    const t = await linkTouch(app, mara.peerId, mine, { origin: PERSONAL_PASSKEY_IOS_ORIGIN });
+    const got = out<{ record: OwnerPasskeyRecord | null; places: unknown[] }>(
+      await app.request('personalPasskey.record', { nonce: t.nonce, items: t.items, response: t.response }),
+    );
+    expect(got.record?.credentialId).toBe(mine.auth.id);
+    expect(got.places).toEqual(expect.arrayContaining([{ appliance: m.appliance.peerId, host: HOST }]));
+    // Control is asked once per begin: the same touch again is refused here.
+    expect(
+      codeOf(
+        await app.request('personalPasskey.record', { nonce: t.nonce, items: t.items, response: t.response }),
+      ),
+    ).toBe('passkey_invalid');
+
+    const fresh = owned();
+    const t2 = await linkTouch(app, mara.peerId, fresh, { origin: PERSONAL_PASSKEY_IOS_ORIGIN });
+    expect(
+      out(
+        await app.request('personalPasskey.record', {
+          nonce: t2.nonce,
+          items: t2.items,
+          response: t2.response,
+        }),
+      ),
+    ).toEqual({ record: null, places: [] });
+  });
+
+  it('refuses a touch for another nonce, and is unavailable while Link doesn’t run', async () => {
+    const t = await linkTouch(app, mara.peerId, mine, {
+      nonce: hex32(),
+      origin: PERSONAL_PASSKEY_IOS_ORIGIN,
+    });
+    expect(
+      codeOf(
+        await app.request('personalPasskey.record', { nonce: t.nonce, items: t.items, response: t.response }),
+      ),
+    ).toBe('passkey_invalid');
+    await linkOn(false);
+    const t2 = await linkTouch(app, mara.peerId, mine, { origin: PERSONAL_PASSKEY_IOS_ORIGIN });
+    expect(
+      codeOf(
+        await app.request('personalPasskey.record', {
+          nonce: t2.nonce,
+          items: t2.items,
+          response: t2.response,
+        }),
+      ),
+    ).toBe('unavailable');
+    await linkOn(true);
+  });
+
+  it('is unavailable while control is busy or refuses, and once an account asked ten times in an hour', async () => {
+    const ask = async () => {
+      const t = await linkTouch(app, mara.peerId, mine, { origin: PERSONAL_PASSKEY_IOS_ORIGIN });
+      return app.request('personalPasskey.record', { nonce: t.nonce, items: t.items, response: t.response });
+    };
+    const path = '/v1/link/passkey-record/get';
+    m.manager.passkeyRecordFail = managerRefusal(path, 'rate_limited: control refused passkey.record.get');
+    expect(codeOf(await ask())).toBe('unavailable');
+    // A refusal is about this Whombat (its Link ended at control, say): the device asks another one.
+    m.manager.passkeyRecordFail = managerRefusal(path, 'forbidden link_ended: control refused it');
+    expect(codeOf(await ask())).toBe('unavailable');
+    m.manager.passkeyRecordFail = null;
+    // An hour on, the earlier asks no longer count.
+    const realClock = m.t.services.clock;
+    m.t.services.clock = () => new Date(realClock().getTime() + 2 * 60 * 60_000);
+    try {
+      for (let i = 0; i < 10; i++)
+        expect(out(await ask())).toMatchObject({ record: { credentialId: mine.auth.id } });
+      expect(codeOf(await ask())).toBe('unavailable');
+    } finally {
+      m.t.services.clock = realClock;
+    }
+  });
+
+  it('is sent again after control was away, and a newer list at control counts as taken', async () => {
+    await m.runtime.trust.personalPasskeys.settled();
+    const t = await linkTouch(owner, mara.peerId, mine);
+    m.manager.passkeyRecordFail = new ManagerCallError(
+      '/v1/link/passkey-record',
+      503,
+      'control_unreachable',
+      'away',
+    );
+    const newer = mine.list({ appliances: [m.appliance.peerId, OTHER_BOX], revision: 2 });
+    expect(
+      await owner.request('personalPasskey.link', {
+        nonce: t.nonce,
+        items: t.items,
+        response: t.response,
+        record: newer,
+        name: 'iCloud Keychain',
+      }),
+    ).toMatchObject({ t: 'result', output: { id: mine.auth.id } });
+    expect((await rowOf(mine.auth.id))?.ownerRecord?.record.revision).toBe(2);
+    await m.runtime.trust.personalPasskeys.settled();
+    expect(await m.runtime.trust.personalPasskeys.send()).toBe('later');
+    // Control's budget for this box ran out: not a refusal of the list, it goes again later.
+    m.manager.passkeyRecordFail = managerRefusal(
+      '/v1/link/passkey-record',
+      'rate_limited: control refused passkey.record.put: too many',
+    );
+    expect(await m.runtime.trust.personalPasskeys.send()).toBe('later');
+    expect((await rowOf(mine.auth.id))?.ownerRecordAcked ?? 0).toBeLessThan(2);
+    m.manager.passkeyRecordFail = null;
+    expect(await m.runtime.trust.personalPasskeys.send()).toBe('done');
+    expect((await rowOf(mine.auth.id))?.ownerRecordAcked).toBe(2);
+
+    // Control already has revision 5: the box's 3 is refused as stale and not sent again.
+    m.manager.passkeyLists.set(mine.auth.id, { list: 'x', revision: 5 });
+    const t2 = await linkTouch(owner, mara.peerId, mine);
+    await owner.request('personalPasskey.link', {
+      nonce: t2.nonce,
+      items: t2.items,
+      response: t2.response,
+      record: mine.list({ appliances: [m.appliance.peerId], revision: 3 }),
+      name: 'iCloud Keychain',
+    });
+    await m.runtime.trust.personalPasskeys.settled();
+    expect((await rowOf(mine.auth.id))?.ownerRecordAcked).toBe(3);
+    const puts = m.manager.passkeyRecordPuts.length;
+    expect(await m.runtime.trust.personalPasskeys.send()).toBe('done');
+    expect(m.manager.passkeyRecordPuts).toHaveLength(puts);
+  });
+});
+
+describe('remote help on the box’s page', () => {
+  const choice = { level: 'look', duration: 'hour' } as const;
+
+  beforeAll(() => {
+    m.runtime.dispatcher.remoteHelp = new RemoteHelpService(
+      m.t.services,
+      new FakeSupport(() => m.t.services.clock().getTime(), { visitAfterMs: null }),
+      { ...remoteHelpPasskeys(m.runtime.trust), waitS: 0 },
+    );
+  });
+
+  afterAll(() => {
+    m.runtime.dispatcher.remoteHelp = undefined;
+  });
+
+  it('asks for your passkey there and takes it for exactly the choice begun', async () => {
+    expect(codeOf(await owner.request('remoteHelp.start', choice))).toBe('passkey_required');
+    const begun = out<{
+      nonce: string;
+      options: { rpId: string; challenge: string; allowCredentials: { id: string }[] };
+    }>(await owner.request('remoteHelp.confirmBegin', choice));
+    expect(begun.options.rpId).toBe(PERSONAL_PASSKEY_RP_ID);
+    expect(begun.options.allowCredentials.map((c) => c.id)).toContain(mine.auth.id);
+    const signed = mine.auth.get({
+      rpId: PERSONAL_PASSKEY_RP_ID,
+      origin: ORIGIN,
+      challenge: begun.options.challenge,
+      userHandle: mine.owner.userHandle,
+    });
+    expect(await owner.request('remoteHelp.start', { ...choice, passkey: signed })).toMatchObject({
+      t: 'result',
+      output: { grant: { level: 'look' } },
+    });
+    await owner.request('remoteHelp.stop', {});
+  });
+});
+
+describe('members', () => {
+  const noorKey = owned();
+  /** One of Mara's passkeys whose id Noor learns. */
+  const squatted = owned();
+  let noor: TestIdentity;
+  let noorClient: TestSessionClient;
+
+  beforeAll(async () => {
+    const made = out<{ secret: string }>(
+      await owner.request('members.invite', { name: 'Noor', access: 'ask' }),
+    );
+    noor = testIdentity();
+    const c = await m.client(noor);
+    expect(
+      await c.request('enroll.invite.accept', {
+        secret: made.secret,
+        name: 'Noor',
+        endpoint: { label: 'Noor’s phone', platform: 'web' },
+      }),
+    ).toMatchObject({ t: 'result' });
+    c.close();
+    noorClient = await m.client(noor, { transport: DOOR });
+  });
+
+  it('link their own passkey, with their name for it and never their made-up address', async () => {
+    const b = await begin(noorClient);
+    expect(b.user.name).toBe('Noor');
+    const t = await linkTouch(noorClient, noor.peerId, noorKey);
+    const linked = await noorClient.request('personalPasskey.link', {
+      nonce: t.nonce,
+      items: t.items,
+      response: t.response,
+      record: noorKey.list({ appliances: [OTHER_BOX, m.appliance.peerId] }),
+      name: 'Noor’s passkey',
+    });
+    expect(linked).toMatchObject({
+      t: 'result',
+      output: { id: noorKey.auth.id, rpId: PERSONAL_PASSKEY_RP_ID },
+    });
+    await m.runtime.trust.personalPasskeys.settled();
+    expect(m.manager.passkeyRecordPuts.at(-1)).toMatchObject({
+      byPerson: false,
+      list: { record: { credentialId: noorKey.auth.id } },
+    });
+  });
+
+  it('refuse linking someone else’s credential, and a link touch for another nonce', async () => {
+    // The owner's credential, presented with a list of its own by Noor: kept for Mara here.
+    const t = await linkTouch(noorClient, noor.peerId, mine);
+    expect(
+      codeOf(
+        await noorClient.request('personalPasskey.link', {
+          nonce: t.nonce,
+          items: t.items,
+          response: t.response,
+          record: mine.list({ appliances: [m.appliance.peerId], revision: 9 }),
+          name: 'Not mine',
+        }),
+      ),
+    ).toBe('passkey_invalid');
+    const wrong = await linkTouch(noorClient, noor.peerId, noorKey, { nonce: hex32() });
+    expect(
+      codeOf(
+        await noorClient.request('personalPasskey.link', {
+          nonce: wrong.nonce,
+          items: wrong.items,
+          response: wrong.response,
+          record: noorKey.list({ appliances: [m.appliance.peerId] }),
+          name: 'Again',
+        }),
+      ),
+    ).toBe('passkey_invalid');
+  });
+
+  it('make one of their own on the box’s page', async () => {
+    const made = owned();
+    expect(await register(noorClient, noor.peerId, made)).toMatchObject({
+      t: 'result',
+      output: { id: made.auth.id, rpId: PERSONAL_PASSKEY_RP_ID },
+    });
+    expect(await noorClient.request('passkey.remove', { id: made.auth.id })).toMatchObject({ t: 'result' });
+  });
+
+  it('sign a member’s new device in as the member, and list only their own', async () => {
+    const joined = await join(noorKey);
+    expect(joined).toMatchObject({ t: 'result' });
+    expect((joined.output as { accountId: string }).accountId).not.toBe(mara.accountId);
+    const listed = out<{ passkeys: { id: string }[] }>(await noorClient.request('passkeys.list', {}));
+    expect(listed.passkeys.map((p) => p.id)).toEqual([noorKey.auth.id]);
+    expect(codeOf(await noorClient.request('passkey.remove', { id: mine.auth.id }))).toBe('not_found');
+  });
+
+  it('never arm the backups nor reach control’s declared set', async () => {
+    const armed = await noorClient.request('backup.passkeyKey.set', {
+      credentialId: noorKey.auth.id,
+      salt: KIT_PRF_SALT_V2_B64,
+      key: Buffer.alloc(32, 7).toString('base64url'),
+    });
+    expect((armed as Answer).t).toBe('error');
+    const declared = await m.runtime.trust.boxPasskeys.declaredSet();
+    expect(declared).toContain(mine.auth.id);
+    expect(declared).not.toContain(noorKey.auth.id);
+  });
+
+  it('wait for their removal on its way, and save no passkey for them after it', async () => {
+    const accountId = (await rowOf(noorKey.auth.id))?.accountId as string;
+    const t = await linkTouch(noorClient, noor.peerId, noorKey);
+    let commit = () => {};
+    let held = () => {};
+    const holding = new Promise<void>((r) => {
+      held = r;
+    });
+    // A removal half done: it holds the account's passkeys lock and has marked the member removed.
+    const removal = m.t.services.db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`whombat/passkeys/${accountId}`}))`);
+      await tx
+        .update(principals)
+        .set({ memberRemovedAt: new Date() })
+        .where(eq(principals.accountId, accountId));
+      held();
+      await new Promise<void>((r) => {
+        commit = r;
+      });
+    });
+    await holding;
+    const linking = noorClient.request('personalPasskey.link', {
+      nonce: t.nonce,
+      items: t.items,
+      response: t.response,
+      record: noorKey.list({ appliances: [OTHER_BOX, m.appliance.peerId], revision: 2 }),
+      name: 'Noor’s passkey',
+    });
+    try {
+      await vi.waitFor(async () => {
+        const [waiting] = await m.t.services.db.execute<{ n: number }>(
+          sql`select count(*)::int as n from pg_locks
+              where locktype = 'advisory' and not granted
+                and database = (select oid from pg_database where datname = current_database())`,
+        );
+        expect(waiting?.n).toBeGreaterThan(0);
+      });
+    } finally {
+      commit();
+      await removal;
+    }
+    expect(codeOf(await linking)).toBe('passkey_invalid');
+    await m.t.services.db
+      .update(principals)
+      .set({ memberRemovedAt: null })
+      .where(eq(principals.accountId, accountId));
+  });
+
+  it('may link a forged passkey under someone else’s id, only until they are removed', async () => {
+    const forged = owned();
+    (forged.auth as { credentialId: Uint8Array }).credentialId = squatted.auth.credentialId;
+    const t = await linkTouch(noorClient, noor.peerId, forged);
+    expect(
+      await noorClient.request('personalPasskey.link', {
+        nonce: t.nonce,
+        items: t.items,
+        response: t.response,
+        record: forged.list({ appliances: [m.appliance.peerId] }),
+        name: 'Not theirs',
+      }),
+    ).toMatchObject({ t: 'result', output: { id: squatted.auth.id } });
+  });
+
+  it('go with a removed member: their passkey signs nobody in any more', async () => {
+    const [noorRow] = await m.t.services.db
+      .select({ accountId: appliancePasskeys.accountId })
+      .from(appliancePasskeys)
+      .where(eq(appliancePasskeys.id, noorKey.auth.id));
+    const people = out<{ members: { principalId: string; name: string }[] }>(
+      await app.request('members.list', {}),
+    );
+    const member = people.members.find((p) => p.name === 'Noor');
+    expect(member && noorRow).toBeTruthy();
+    expect(await app.request('members.remove', { principalId: member?.principalId })).toMatchObject({
+      t: 'result',
+    });
+    expect((await rowOf(noorKey.auth.id))?.removedAt).not.toBeNull();
+    expect(codeOf(await join(noorKey))).toBe('passkey_invalid');
+  });
+
+  it('give the passkey a removed member forged back to its owner', async () => {
+    const t = await linkTouch(owner, mara.peerId, squatted);
+    expect(
+      await owner.request('personalPasskey.link', {
+        nonce: t.nonce,
+        items: t.items,
+        response: t.response,
+        record: squatted.list({ appliances: [m.appliance.peerId] }),
+        name: 'Mara’s other passkey',
+      }),
+    ).toMatchObject({ t: 'result', output: { id: squatted.auth.id } });
+    expect(await rowOf(squatted.auth.id)).toMatchObject({
+      accountId: mara.accountId,
+      ownerHandle: squatted.owner.userHandle,
+      removedAt: null,
+    });
+  });
+});

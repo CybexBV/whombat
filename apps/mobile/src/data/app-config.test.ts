@@ -78,6 +78,7 @@ describe('the hosted UI’s apple-app-site-association (ios-parity.md AP-6320, A
       expect(dev.ios.associatedDomains).toEqual([
         'applinks:dev.whombat.com',
         'webcredentials:dev.whombat.com',
+        'webcredentials:whombat.app',
       ]);
     } finally {
       delete process.env.EXPO_PUBLIC_WHOMBAT_UI_URL;
@@ -183,6 +184,25 @@ describe('the iPhone app’s associated domains (own-address.md)', () => {
       expect(entry).not.toContain('*');
       expect(entry).not.toMatch(/(box|dev)\.whombat\.app$/);
     }
+  });
+});
+
+describe('your passkey’s ties to the apps', () => {
+  it('the iPhone app claims its RP ID for passkeys only, and the zone’s files name this app', async () => {
+    const { PERSONAL_PASSKEY_APPLE_ASSOCIATION, PERSONAL_PASSKEY_ASSET_LINKS, PERSONAL_PASSKEY_RP_ID } =
+      await import('@whombat/protocol/session');
+    expect(config.ios.associatedDomains).toContain(`webcredentials:${PERSONAL_PASSKEY_RP_ID}`);
+    expect(config.ios.associatedDomains).not.toContain(`applinks:${PERSONAL_PASSKEY_RP_ID}`);
+    expect(PERSONAL_PASSKEY_APPLE_ASSOCIATION.webcredentials.apps).toEqual([
+      `4R8P9MTF9T.${config.ios.bundleIdentifier}`,
+    ]);
+    // Android: Credential Manager reads the zone's assetlinks.json; the same app and release key as the hosted UI's.
+    const hosted = assetLinks[0]?.target;
+    expect(PERSONAL_PASSKEY_ASSET_LINKS[0]?.target).toMatchObject({
+      package_name: hosted?.package_name,
+      sha256_cert_fingerprints: hosted?.sha256_cert_fingerprints,
+    });
+    expect(PERSONAL_PASSKEY_ASSET_LINKS[0]?.relation).toEqual(['delegate_permission/common.get_login_creds']);
   });
 });
 

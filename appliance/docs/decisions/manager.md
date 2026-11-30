@@ -3096,3 +3096,20 @@ with the management key; control's answer checked against the contract and answe
   without `updates`, and `updates` stay out for an hour (`updatesRetry`), as `ownNames` does at link.begin.
 - Checked: `internal/daemon` `TestHeartbeatUpdatesSayChannelReleaseAndNewest`, `TestHeartbeatUpdatesNoneWithoutChannel`,
   `TestCheckUpdatesSoonWakesTheTUFLoop`, `TestHeartbeatCarriesUpdatesAndFallsBack` (fake control, both answers).
+
+## MG-199 Your passkey's list goes to control and back through the manager, unread (2026-11-30; Whombat one-passkey.md, contracts 4.20)
+
+- A page at the box's own address has no account session, yet a new Whombat needs the owner-signed list of the
+  person's passkey to link it (the list holds the sealed owner key). So the runtime carries the list to control after
+  making or linking a passkey, and fetches it when the person touches their passkey on the page:
+  `POST /v1/link/passkey-record` forwards the device op `passkey.record.put`, `POST /v1/link/passkey-record/get`
+  forwards `passkey.record.get`.
+- They work like the shared links (`share.go`): the body is checked against the contract, signed and sent; control's
+  answer comes back as control sent it, after a check of its shape. The list and the touch are base64url JSON, so the
+  manager never reads them; control checks the list's signature and the touch.
+- A Link feature: 404 `unavailable` while Link doesn't run, and the list then stays on the box and the device until
+  the next link. 503 `control_unreachable` with Retry-After; 502 `control_refused` with control's code first
+  (`stale`, `invalid`, `rate_limited`); 413 above a device request's 64 KiB. The manager gives up after 25 s, before
+  the runtime does, because a person waits on the page.
+- Checked: `manager/internal/broker` `TestPasskeyRecordForwarded`, `TestPasskeyRecordSizes`,
+  `TestPasskeyRecordControlErrors`, `TestPasskeyRecordNeedsLink`.

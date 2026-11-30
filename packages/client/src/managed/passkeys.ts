@@ -213,7 +213,15 @@ export interface PasskeyPlatform {
    * kit), with which passkey answered. Null where the passkey or its manager doesn't offer PRF; `PasskeyCancelled`
    * when the person dismissed the prompt.
    */
-  prf?(input: { credentialIds: readonly string[]; salt: Uint8Array }): Promise<{
+  prf?(input: {
+    credentialIds: readonly string[];
+    salt: Uint8Array;
+    /**
+     * The RP ID the passkey is under, when it isn't the page's or the app's own: your passkey's (`whombat.app`), for a
+     * box's page and for a kit of it opened on app.whombat.com (Whombat one-passkey.md OPK-11).
+     */
+    rpId?: string;
+  }): Promise<{
     credentialId: string;
     output: Uint8Array | null;
     /** The passkey's user handle (base64url), where the platform says it: it names the Whombat it was made for. */

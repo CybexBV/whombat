@@ -22,6 +22,7 @@ import {
   type BackupPasskeyKeyOutput,
   type BackupRecoveryMaterial,
   kitMaterialOf,
+  PERSONAL_PASSKEY_RP_ID,
   parsePasskeyUserHandle,
 } from '@whombat/protocol/session';
 import type { z } from 'zod';
@@ -102,6 +103,11 @@ export type BringBackKit = Pick<
   from: 'account' | 'network';
   /** Control's id of an account envelope. */
   id?: string;
+  /**
+   * The RP ID its passkey is under when control names one (your passkey's, `whombat.app`; Whombat one-passkey.md
+   * OPK-11): the touch that opens it asks under that RP ID, which app.whombat.com may use through the related origins.
+   */
+  rpId?: string;
 };
 
 /** A found envelope as `unlockKitWithPasskey` takes it. */
@@ -115,6 +121,7 @@ export function foundKit(k: BackupFoundKit): BringBackKit {
     createdAt: k.createdAt,
     whombatName: k.applianceName,
     from: 'network',
+    ...(k.rpId && { rpId: k.rpId }),
   };
 }
 
@@ -157,8 +164,13 @@ export async function accountKitsToBringBack(
     control.kitEnvelopes().catch(() => [] as KitEnvelope[]),
     livePasskeys(control),
   ]);
+  // A kit of your own passkey is the account's while control keeps it: that passkey isn't one of the account's
+  // passkeys at control, and control names its RP ID with the kit.
   return kitsToBringBack(
-    withLivePasskeys(envelopes, live).map((e): BringBackKit => ({ ...e, from: 'account' })),
+    withLivePasskeys(
+      envelopes,
+      live && new Set([...live, ...envelopes.flatMap((e) => (e.rpId ? [e.credentialId] : []))]),
+    ).map((e): BringBackKit => ({ ...e, from: 'account' })),
     thisAppliance,
   );
 }
@@ -191,13 +203,24 @@ export async function kitsFromNetwork(
     sessionOps.backupFindKits(session, { deadlineMs: 150_000 }).catch(() => null),
     livePasskeys(control ?? null),
   ]);
+  const kits = (found?.kits ?? []).map(foundKit);
+  // A kit of your own passkey names its RP ID; that passkey isn't one of the account's at control, so it counts as live.
   return kitsToBringBack(
-    withLivePasskeys((found?.kits ?? []).map(foundKit), live, { prefer: true }),
+    withLivePasskeys(
+      kits,
+      live && new Set([...live, ...kits.flatMap((k) => (k.rpId ? [k.credentialId] : []))]),
+      {
+        prefer: true,
+      },
+    ),
     thisAppliance,
   );
 }
 
 /* Arming: the Whombat's backup key from one touch -------------------------------------------------------------------- */
+
+/** Whether a passkey of `passkeys.list` is your own passkey (under `whombat.app`). */
+const isPersonal = (p: { rpId?: string | undefined } | undefined) => p?.rpId === PERSONAL_PASSKEY_RP_ID;
 
 export type ArmBackupKeyResult =
   | { kind: 'armed'; bringBack: BackupPasskeyKeyOutput['bringBack'] }
@@ -234,6 +257,9 @@ export async function armBackupKey(input: {
         : mine
   ).map((p) => p.id);
   if (ids.length === 0) return { kind: 'no_passkey' };
+  // Your own passkey is asked under its RP ID (whombat.app), never the page's or the app's own.
+  const rpId =
+    ids.length === 1 && isPersonal(mine.find((p) => p.id === ids[0])) ? PERSONAL_PASSKEY_RP_ID : null;
   const check =
     ids.length === 1 && shared.some((p) => p.id === ids[0])
       ? await preparePasskeyBackupCheck(input.session, ids[0] as string)
@@ -241,7 +267,7 @@ export async function armBackupKey(input: {
   const salt = check ? fromBase64url(check.salt) : KIT_PRF_SALT_V2;
   if (!salt) throw new PasskeyError('failed');
   input.onPrompt?.(check ? 'verify' : 'unlock');
-  const got = await input.platform.prf({ credentialIds: ids, salt });
+  const got = await input.platform.prf({ credentialIds: ids, salt, ...(rpId && { rpId }) });
   if (!got) throw new PasskeyError('unsupported');
   if (!ids.includes(got.credentialId)) {
     got.output?.fill(0);
@@ -278,7 +304,7 @@ export async function armBackupKey(input: {
       out.bringBack.setup === 'verify' ||
       (out.bringBack.state === 'ready' && out.bringBack.setup !== 'saving')
     )
-      return { kind: 'armed', bringBack: await verifyPasskeyBackups(input, got.credentialId) };
+      return { kind: 'armed', bringBack: await verifyPasskeyBackups(input, got.credentialId, rpId) };
     return { kind: 'armed', bringBack: out.bringBack };
   } finally {
     got.output.fill(0);
@@ -288,12 +314,17 @@ export async function armBackupKey(input: {
 /** Opens an envelope with the passkey; null when this passkey's output doesn't open it. */
 export async function unlockKitWithPasskey(
   platform: Pick<PasskeyPlatform, 'prf'>,
-  envelope: Pick<KitEnvelope, 'credentialId' | 'salt' | 'envelope' | 'appliance'>,
+  envelope: Pick<KitEnvelope, 'credentialId' | 'salt' | 'envelope' | 'appliance'> & { rpId?: string },
 ): Promise<string | null> {
   if (!platform.prf) throw new PasskeyError('unsupported');
   const salt = fromBase64url(envelope.salt);
   if (!salt) return null;
-  const got = await platform.prf({ credentialIds: [envelope.credentialId], salt });
+  const got = await platform.prf({
+    credentialIds: [envelope.credentialId],
+    salt,
+    // Your passkey's kit opens under its own RP ID (the zone), wherever this runs.
+    ...(envelope.rpId && { rpId: envelope.rpId }),
+  });
   if (!got?.output || got.credentialId !== envelope.credentialId) {
     got?.output?.fill(0);
     throw new PasskeyError('unsupported');
@@ -494,12 +525,14 @@ export async function verifyPasskeyBackups(
     onPrompt?: (step: PasskeySetupStep) => void;
   },
   credentialId: string,
+  /** The passkey's RP ID when it isn't the page's or the app's own (your passkey's, `whombat.app`). */
+  rpId?: string | null,
 ): Promise<BackupPasskeyKeyOutput['bringBack']> {
   const begin = await sessionOps.backupPasskeyVerifyBegin(input.session, credentialId);
   const salt = fromBase64url(begin.salt);
   if (!salt) throw new PasskeyError('failed');
   input.onPrompt?.('verify');
-  const got = await input.platform.prf?.({ credentialIds: [credentialId], salt });
+  const got = await input.platform.prf?.({ credentialIds: [credentialId], salt, ...(rpId && { rpId }) });
   if (!got?.output || got.credentialId !== credentialId) {
     got?.output?.fill(0);
     throw new PasskeyError('unsupported');

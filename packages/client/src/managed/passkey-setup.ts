@@ -5,6 +5,7 @@ import { sessionOps } from '../session/managed-ops';
 import type { ApplianceSession } from '../session/types';
 import type { ControlApi } from './control';
 import { PasskeyError } from './passkeys';
+import { isPersonalPasskey } from './personal-passkeys';
 
 /** The one passkey's setup words in a locale (English when none is given). */
 export function passkeySetupText(locale?: string | null) {
@@ -23,20 +24,26 @@ export interface PasskeySetupView {
   action: string | null;
 }
 
-/** Display facts only. Access and recovery are checked by the setup ceremony, never by this status. */
+/**
+ * Display facts only. Access and recovery are checked by the setup ceremony, never by this status. `personal`: your
+ * passkey (Whombat one-passkey.md OPK-13) is linked here, which counts as set up whatever older passkeys there are.
+ */
 export function passkeySetupView(input: {
   hasPasskey: boolean;
   linked: boolean;
   allLinked: boolean;
   bringBack: BackupBringBack | null | undefined;
+  personal?: 'linked';
   locale?: string | null;
 }): PasskeySetupView {
   const T = passkeySetupText(input.locale);
-  if (!input.hasPasskey) return { phase: 'empty', title: T.empty, meta: T.intro, action: T.setup };
+  if (!input.hasPasskey && input.personal !== 'linked')
+    return { phase: 'empty', title: T.empty, meta: T.intro, action: T.setup };
   const b = input.bringBack;
   const backupsReady =
     !b || b.state === 'none' || (b.state === 'ready' && b.passkeys > 0 && b.setup === 'verified');
-  if (!input.linked || !input.allLinked || !backupsReady)
+  const linked = input.personal === 'linked' || (input.linked && input.allLinked);
+  if (!linked || !backupsReady)
     return {
       phase: 'incomplete',
       title: T.incomplete,
@@ -79,6 +86,7 @@ export async function readPasskeySetup(input: {
       (key) => key.id === shared.id && !!key.ownerHandle && key.ownerHandle === shared.owner?.userHandle,
     );
   return passkeySetupView({
+    ...(mine.some(isPersonalPasskey) && { personal: 'linked' as const }),
     hasPasskey: mine.length > 0 || cloud.length > 0,
     linked,
     allLinked:

@@ -28,10 +28,21 @@ const {
 // automations and the Vault, the audit log, and Work's old address, which opens the Inbox. Search stays in the browser.
 const BURROW_SECTIONS = ['pr', 'runs', 'automations', 'automation-runs'];
 const BURROW_ROOT_PAGES = ['chat', 'feedback', 'work', 'automations', 'vault', 'log'];
-/** The iPhone's ties to the hosted UI (AP-6321): Universal Links and passkeys for each `https` origin without a port. */
-const APPLE_DOMAINS = uiOrigins
-  .filter((u) => u.protocol === 'https:' && !u.port)
-  .flatMap((u) => [`applinks:${u.hostname}`, `webcredentials:${u.hostname}`]);
+/**
+ * Your passkey's RP ID (Whombat docs/decisions/one-passkey.md): the own-address zone, whose
+ * `/.well-known/apple-app-site-association` names this app under `webcredentials` only (no links). Every build, any UI.
+ */
+const PERSONAL_PASSKEY_RP_ID = 'whombat.app';
+/**
+ * The iPhone's ties to the hosted UI: Universal Links and passkeys for each `https` origin without a port; and
+ * your passkey's, which opens every Whombat you're in.
+ */
+const APPLE_DOMAINS = [
+  ...uiOrigins
+    .filter((u) => u.protocol === 'https:' && !u.port)
+    .flatMap((u) => [`applinks:${u.hostname}`, `webcredentials:${u.hostname}`]),
+  `webcredentials:${PERSONAL_PASSKEY_RP_ID}`,
+];
 const BURROW_PAGES = [
   ...BURROW_SECTIONS.map((s) => ({ pathPrefix: `/${s}/` })),
   ...BURROW_ROOT_PAGES.map((s) => ({ path: `/${s}` })),

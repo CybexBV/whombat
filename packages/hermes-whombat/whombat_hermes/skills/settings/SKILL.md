@@ -80,7 +80,7 @@ Your own keys and approvals are theirs: `settings_open` `agent.may` and say what
 
 ## Where everything is
 
-### You — `references/you.md` (32 settings)
+### You — `references/you.md` (34 settings)
 - `you.profile` Settings → Profile: your name, title and photo, and how Chat settles finished threads
 - `you.notifications` Settings → Notifications: what Whombat tells you about, by push and by email, and your quiet hours
 - `you.devices` Settings → Sign-in and security: the phones and computers signed in, your passkeys, and signing in a phone

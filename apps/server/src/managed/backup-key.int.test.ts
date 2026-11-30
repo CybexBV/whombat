@@ -11,6 +11,7 @@ import {
   openKitWithKey,
   toBase64url,
 } from '@whombat/core/backup';
+import { PERSONAL_PASSKEY_RP_ID } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
 import { afterEach, assert, beforeAll, describe, expect, it, vi } from 'vitest';
 import { appliancePasskeys, backupPasskeyKeys } from '../db/schema/index';
@@ -435,5 +436,37 @@ describe('a passkey’s backup key', () => {
     const pushed = m.manager.kitPushes.slice(before);
     expect(pushed).toHaveLength(1);
     expect(pushed[0]?.applianceName).toBeUndefined();
+  });
+
+  it('of your own passkey goes to control only after its list did', async () => {
+    const yours = 'eW91ci1wYXNza2V5';
+    await m.t.services.db.insert(appliancePasskeys).values({
+      id: yours,
+      accountId: owner.accountId,
+      name: 'Your passkey',
+      publicKey: Buffer.from([4, 5, 6]),
+      backupEligible: true,
+      backedUp: true,
+      rpId: PERSONAL_PASSKEY_RP_ID,
+    });
+    const sent = (from: number) =>
+      m.manager.kitPushes.slice(from).flatMap((p) => p.envelopes.map((e) => e.credentialId));
+    const before = m.manager.kitPushes.length;
+    const c = await m.client(owner);
+    expect(
+      await c.request('backup.passkeyKey.set', {
+        credentialId: yours,
+        salt: KIT_PRF_SALT_V2_B64,
+        key: toBase64url(key),
+      }),
+    ).toMatchObject({ t: 'result' });
+    expect(await relock(m.t.services)).toBe('later');
+    expect(sent(before)).not.toContain(yours);
+    await m.t.services.db
+      .update(appliancePasskeys)
+      .set({ ownerRecordAcked: 1 })
+      .where(eq(appliancePasskeys.id, yours));
+    expect(await relock(m.t.services)).not.toBe('later');
+    expect(sent(before)).toContain(yours);
   });
 });

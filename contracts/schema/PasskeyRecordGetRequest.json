@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.whombat.com/contracts/PasskeyRecordGetRequest.json",
+  "title": "PasskeyRecordGetRequest",
+  "type": "object",
+  "properties": {
+    "touch": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 54614,
+      "pattern": "^[A-Za-z0-9_-]+$"
+    }
+  },
+  "required": [
+    "touch"
+  ],
+  "additionalProperties": false
+}

@@ -14,7 +14,7 @@ import { isOwnAddressLabel } from '@whombat/core/own-address';
 import { localClaimPakeInitiator } from '@whombat/protocol/claim';
 import { PASSKEY_ANDROID_ORIGINS, passkeyEnrollChallengeBase64url } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { appliancePasskeys, applianceState, ownAddressCerts } from '../db/schema/index';
 import { useManagedRuntime } from '../test/managed';
 import { SoftwareAuthenticator } from '../test/webauthn';
@@ -539,6 +539,26 @@ describe('linking the box to an account', () => {
     expect(m.manager.declared.at(-1)).toEqual([]);
     expect(await m.runtime.trust.boxPasskeys.declare()).toBe('done');
     expect(m.manager.declared.at(-1)).toEqual([]);
+  });
+
+  it('declares again when a passkey is removed while a declaration is on its way', async () => {
+    const box = eq(appliancePasskeys.rpId, HOST);
+    let open = () => {};
+    m.manager.declareGate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    await m.t.services.db.update(appliancePasskeys).set({ removedAt: null }).where(box);
+    const ids = await m.runtime.trust.boxPasskeys.declaredSet();
+    expect(ids.length).toBeGreaterThan(0);
+    m.runtime.trust.boxPasskeys.declareSoon();
+    // The first declaration is on its way (control hasn't answered) when the passkeys are removed.
+    await vi.waitFor(() => expect(m.manager.declared.at(-1)).toEqual(ids));
+    await m.t.services.db.update(appliancePasskeys).set({ removedAt: new Date() }).where(box);
+    m.runtime.trust.boxPasskeys.declareSoon();
+    m.manager.declareGate = null;
+    open();
+    await m.runtime.trust.boxPasskeys.settled();
+    expect(m.manager.declared.slice(-2)).toEqual([ids, []]);
   });
 });
 

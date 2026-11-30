@@ -728,6 +728,12 @@ const TABLE = {
   'boxPasskey.register': NEVER,
   // Only a line in the box's log: one lost on the way is a line less.
   'boxPasskey.failed': NEVER,
+  // Your passkey (4.20), as the box passkeys: the begin and the list's fetch are ephemeral, registering and linking
+  // consume the begin's one-time nonce.
+  'personalPasskey.begin': NEVER,
+  'personalPasskey.register': NEVER,
+  'personalPasskey.record': NEVER,
+  'personalPasskey.link': NEVER,
   // The own address (4.3). The switch is one commit. Looking up a link code only reads; linking acts at control before
   // anything commits here (the same code again for the same account is fine there, but a person checks).
   'ownAddress.status': READ,

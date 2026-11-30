@@ -116,6 +116,19 @@ describe('writing and reading the envelope files', () => {
     expect(await hasKitUser('http://192.168.1.40:8747', net.fetch)).toBe(true);
   });
 
+  it('names your own passkey’s RP ID in its file, and leaves every other file’s bytes as they were', async () => {
+    const plain = kitFileBody(record());
+    expect(plain).not.toContain('rpId');
+    const yours = kitFileBody(record({ rpId: 'whombat.app' }));
+    expect(yours.startsWith(plain.slice(0, -1))).toBe(true);
+    const nas = app(KIT_USERS);
+    const net = network({ '192.168.1.40:8747': nas });
+    await writeKitFiles('http://192.168.1.40:8747', [yours], net.fetch);
+    expect(await readKitFiles('http://192.168.1.40:8747', net.fetch)).toEqual([
+      record({ rpId: 'whombat.app' }),
+    ]);
+  });
+
   it('says when the app has no kit user, or doesn’t answer', async () => {
     const net = network({ '192.168.1.40:8747': app({ 'home-3fkq': 'client-secret' }) });
     const body = kitFileBody(record());

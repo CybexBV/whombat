@@ -301,6 +301,14 @@ import {
   PasskeysPolicyInput,
 } from './passkeys.js';
 import {
+  PersonalPasskeyBeginInput,
+  PersonalPasskeyBeginOutput,
+  PersonalPasskeyLinkInput,
+  PersonalPasskeyRecordInput,
+  PersonalPasskeyRecordOutput,
+  PersonalPasskeyRegisterInput,
+} from './personal-passkey.js';
+import {
   LinkMailSetInput,
   LinkOffInput,
   LinkOnInput,
@@ -699,6 +707,19 @@ const SESSION_SPECS = [
   session('boxPasskey.register', BoxPasskeyRegisterInput, PasskeyRegisterOutput, 'app'),
   // Why making one failed, for the box's log (nothing is stored).
   session('boxPasskey.failed', BoxPasskeyFailedInput, OkOutput, 'app', true, true),
+  // Your passkey (4.20, session minor 25; Whombat one-passkey.md): one passkey under the own-address zone for every
+  // Whombat of yours. `begin` is ephemeral; `record` asks control for the passkey's list and changes nothing here.
+  session('personalPasskey.begin', PersonalPasskeyBeginInput, PersonalPasskeyBeginOutput, 'app', true, true),
+  session('personalPasskey.register', PersonalPasskeyRegisterInput, PasskeyRegisterOutput, 'app'),
+  session(
+    'personalPasskey.record',
+    PersonalPasskeyRecordInput,
+    PersonalPasskeyRecordOutput,
+    'app',
+    true,
+    true,
+  ),
+  session('personalPasskey.link', PersonalPasskeyLinkInput, PasskeyRegisterOutput, 'app'),
   // The box's own address (4.3): its state, the owner's switch, and linking the box to the person's account by a code.
   session('ownAddress.status', OwnAddressStatusInput, OwnAddressStatusOutput, 'app', false),
   session('ownAddress.reach.set', OwnAddressReachSetInput, OwnAddressReachSetOutput, 'app'),

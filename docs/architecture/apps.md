@@ -87,7 +87,14 @@ compact menu (`modules/whombat-menu`, `ui/nativeMenu.tsx`), a message's words ar
 ([ios-message-menu.md](../app/decisions/ios-message-menu.md), [ios-native.md](../app/decisions/ios-native.md)).
 Both phones open the hosted UI's links and use its passkeys: Android through App Links and Credential Manager
 (`apps/web/public/.well-known/assetlinks.json`), the iPhone through Universal Links and AuthenticationServices
-(`apple-app-site-association` beside it). Android takes shares from other apps and offers a small home-screen status widget (`modules/whombat-live`, RemoteViews) showing the box's name, its last calm status (`homeWidgetStatus` in `packages/client/src/home/greeting.ts`, never naming threads or services) and its saved timestamp formatted at draw time (“as of 14:05” today, “as of yesterday 23:50”, or “as of 21 Nov” older, rolling at midnight without background fetches), updated by the app (`StatusWidgetBridge`) and cleared on sign-out or box removal; the iPhone's share extension and matching WidgetKit home-screen widget both use the app group `group.com.whombat.mobile` and stay gated behind one flag in `apps/mobile/app.config.cjs` until Apple has that group
+(`apple-app-site-association` beside it). Your passkey, under `whombat.app`, works in both apps through the zone's own
+association files (the iPhone's `webcredentials:whombat.app`). The phone's first screen offers “Sign in with your
+passkey” first: one touch through control lets the phone in at every Whombat of the passkey's signed list, each reached
+at its own address and kept with the Whombats the phone joined, and opens one; a Whombat that didn't answer or refused
+is said per Whombat. It signs in to no account; the account sign-in keeps its own ways. Sign-in and security
+shows it as one row with Remove, and “Use your passkey on all your Whombats” while others the phone is in lack it; a
+line in the strip offers “Use your passkey here too” (`managed/YourPasskey.tsx`, `managed/yourPasskey.ts`,
+[one-passkey.md](../app/decisions/one-passkey.md)). Android takes shares from other apps and offers a small home-screen status widget (`modules/whombat-live`, RemoteViews) showing the box's name, its last calm status (`homeWidgetStatus` in `packages/client/src/home/greeting.ts`, never naming threads or services) and its saved timestamp formatted at draw time (“as of 14:05” today, “as of yesterday 23:50”, or “as of 21 Nov” older, rolling at midnight without background fetches), updated by the app (`StatusWidgetBridge`) and cleared on sign-out or box removal; the iPhone's share extension and matching WidgetKit home-screen widget both use the app group `group.com.whombat.mobile` and stay gated behind one flag in `apps/mobile/app.config.cjs` until Apple has that group
 ([ios-parity.md](../app/decisions/ios-parity.md), [mobile-live.md](../decisions/mobile-live.md)).
 Connections' title is one status sentence true to the worst state (`homeStatus` in
 `packages/client/src/home/greeting.ts`, with what the assistant fixed from Home's `doneToday`). What needs the person is
@@ -98,13 +105,17 @@ Whombat (the hosted app's `ManagedRoot`, the phone's `ManagedApp`) is two steps 
 providers' pages in the in-app browser). Where backups go isn't a step: Needs you proposes a place. On a box's own page
 the setup is one count of four from the account site's link page to Chat: Link your Whombat (on the link page, shown
 done), Claim your Whombat (the four letters; the name and email come from the account site, or Who are you? asks for
-them when the page was opened another way), Make its passkey (it goes on by itself once made; elsewhere Reach it from
-anywhere) (`BoxSetup`, `boxSetupSteps`), then onboarding's Set up your AI (Continue once an AI is signed in, or Skip for
-now). The Whombat is made by itself as “Mara’s Whombat” with Dusty as its agent, both changed in Settings; onboarding
+them when the page was opened another way), Set up your passkey (the person's own under `whombat.app`, one for every
+Whombat they're in: an existing one first, a new one when they pick none; it goes on by itself once set up; elsewhere
+Reach it from anywhere) (`BoxSetup`, `boxSetupSteps`), then onboarding's Set up your AI (Continue once an AI is signed
+in, or Skip for now). A browser the box doesn't know signs in there with that passkey first, the address's own passkey
+under it; a page opened from “Open” (`#passkey`) asks for it at once. After joining, a line above the screen offers “Use
+your passkey here too”, and Settings → Devices shows it as one row
+([one-passkey.md](../app/decisions/one-passkey.md)). The Whombat is made by itself as “Mara’s Whombat” with Dusty as its agent, both changed in Settings; onboarding
 elsewhere keeps Name your Whombat and Meet your agent. Empty first screens show one step, not empty sections
 ([first-day.md](../decisions/first-day.md)). The hosted app is
 also the account site for Whombat Link: open sign-up by magic link; the home (`/`) with the person's Whombats, each
-opening at its own address (the one this browser opened last first), and Add a Whombat; `/add` (also `/link`, what a
+opening at its own address with `#passkey` (the one this browser opened last first), and Add a Whombat; `/add` (also `/link`, what a
 box's screen shows) where a person enters the code their Whombat's screen shows, may choose the name of its address
 (checked as they type) and ticks the Subscription Terms; and
 the account (`/account`, `/billing`) with the Link subscription by the month or the year with a promotion code on

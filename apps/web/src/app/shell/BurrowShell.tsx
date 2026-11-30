@@ -343,7 +343,13 @@ function MemberShell({ burrow }: { burrow: string }) {
         navKey={href}
         barEnd={null}
         modals={null}
-        notice={<DemoNotice />}
+        notice={
+          <>
+            <DemoNotice />
+            {/* On a Whombat's own page: “Use your passkey here too”, the member's own passkey only. */}
+            <PasskeyNotices onSettings={location.kind === 'settings'} member />
+          </>
+        }
       >
         <Outlet key={burrow} />
       </ShellLayout>

@@ -12,9 +12,13 @@
  * - The step-up on the box's own page (`stepUpOptions`, `confirm`): remote help asks for one of these there, as it asks
  *   for a hosted passkey in the apps (docs/decisions/remote-help.md).
  *
+ * Your passkey (`personal-passkeys.ts`, RP ID `whombat.app`) opens the box at these same places: the join's begin names
+ * its RP ID beside the host's, a join takes either, and a step-up asks for your passkey when the person has one here.
+ *
  * Origins: the box's own address and the Android release app's. Once a box passkey is added or removed, and at start,
- * the box declares the full set to control (`kit.credentials.declare`), retried until control acknowledges it, so control
- * keeps the backup envelopes of exactly these.
+ * the box declares the person's full set (their box passkeys and their own passkeys, never a member's) to control
+ * (`kit.credentials.declare`), retried until control acknowledges it, so control keeps the backup envelopes of exactly
+ * these.
  *
  * After a rename or a move the box answers at two hosts for a while (the current one and the one it is leaving). A
  * session's RP is the host it arrived at: sign-in, joins and step-ups work at either with that host's passkeys, new
@@ -37,12 +41,13 @@ import {
   PASSKEY_ENROLL_FAILURES_PER_HOUR,
   PASSKEYS_PER_ACCOUNT_MAX,
   type PasskeySummary,
+  PERSONAL_PASSKEY_RP_ID,
   passkeyEnrollChallengeBase64url,
   type WebAuthnAuthenticationResponse,
   type WebAuthnRegistrationResponse,
   type WebAuthnRequestOptions,
 } from '@whombat/protocol/session';
-import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { appliancePasskeys, applianceState, boxPasskeyUsers } from '../db/schema/index';
 import type { EndpointPlatform } from '../db/schema/managed';
 import { dbWrite } from '../db/writes';
@@ -54,6 +59,7 @@ import { removeBackupKeysOf } from './backup-key-store';
 import type { SessionScope } from './claim';
 import { arrivalHost, type SessionTransport } from './direct/transport';
 import { type PasskeyRow, passkeyInvalid } from './passkeys';
+import { isPersonalPasskey, PersonalPasskeyRefused } from './personal-passkeys';
 import { linkRuns } from './policy';
 import { ManagerCallError, type ManagerPort, managerUnreachable } from './ports';
 import type { StepUpPasskeys } from './remote-help';
@@ -102,6 +108,8 @@ const passkeyNotAllowed = () =>
 export class BoxPasskeyService {
   private readonly failures = new Map<string, number[]>();
   private declaring: Promise<void> | null = null;
+  /** The set may have changed while a declaration was on its way: one more goes once it is done. */
+  private declareAgain = false;
   private retry: NodeJS.Timeout | null = null;
   private retryMs = DECLARE_RETRY_MS;
 
@@ -244,7 +252,7 @@ export class BoxPasskeyService {
     const backupEligible = info.credentialDeviceType === 'multiDevice';
     const handle = await this.userHandle(account.id);
     const row = await this.services.pipeline.transactAccount(async (tx) => {
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`whombat/passkeys/${account.id}`}))`);
+      await this.trust.passkeys.lockForNew(tx, account.id);
       if (backupEligible && (await this.deviceBoundOnly())) throw passkeyNotAllowed();
       const live = await tx
         .select({ id: appliancePasskeys.id })
@@ -294,13 +302,17 @@ export class BoxPasskeyService {
 
   /* Joining ------------------------------------------------------------------------------------------------------ */
 
-  /** `boxPasskey.enroll.begin {}`: the box's nonce for this session's join, and the RP ID. */
+  /**
+   * `boxPasskey.enroll.begin {}`: the box's nonce for this session's join, the host's RP ID, and your passkey's: the
+   * same nonce joins with either.
+   */
   async enrollBegin(session: SessionScope | null) {
     if (!session) throw new ApiError('bad_request', 'Sign in over a session.');
     const { rpId } = this.rp(session.transport);
     const nonce = randomBytes(32).toString('hex');
     session.boxPasskeyEnroll = { nonce, rpId, expiresAt: new Date(this.now().getTime() + BEGIN_TTL_MS) };
-    return { nonce, rpId, timeoutMs: BOX_PASSKEY_TIMEOUT_MS };
+    const personalRpId = this.trust.personalPasskeys.rpIdHere();
+    return { nonce, rpId, timeoutMs: BOX_PASSKEY_TIMEOUT_MS, ...(personalRpId ? { personalRpId } : {}) };
   }
 
   private recentFailures(peerId: string): number[] {
@@ -320,8 +332,9 @@ export class BoxPasskeyService {
 
   /**
    * `boxPasskey.enroll {nonce, response, endpoint}`: this session's nonce, the box's RP and origins, user verification,
-   * the challenge bound to this session's key, a live box passkey of this host with its user handle, a counter that
-   * moves, the person's policy, and joins open (`joinsAllowed`). Then this device joins the passkey's account.
+   * the challenge bound to this session's key, a live box passkey of this host with its user handle (or your passkey,
+   * with its own RP ID and origins), a counter that moves, the person's policy, and joins open (`joinsAllowed`). Then
+   * this device joins the passkey's account.
    */
   async enroll(
     identity: Identity,
@@ -407,6 +420,13 @@ export class BoxPasskeyService {
     if (!handle) throw new Refused('no user handle');
     const [row] = await this.db.select().from(appliancePasskeys).where(eq(appliancePasskeys.id, response.id));
     if (!row || row.removedAt) throw new Refused('unknown or removed credential');
+    if (isPersonalPasskey(row))
+      try {
+        return await this.trust.personalPasskeys.verifyAssertion(row, response, challenge);
+      } catch (err) {
+        if (err instanceof PersonalPasskeyRefused) throw new Refused(`your passkey: ${err.message}`);
+        throw err;
+      }
     // Only a passkey made for this box's own host: one under the hosted app's RP never joins here.
     if (row.rpId !== rpId || !row.userHandle || handle !== row.userHandle)
       throw new Refused('not a box passkey of this host');
@@ -455,12 +475,15 @@ export class BoxPasskeyService {
   }
 
   /**
-   * The account's live box passkeys of `host` (the current one when absent); none while the box has no address of its
-   * own or doesn't answer at that host.
+   * What a step-up at `host` (the current one when absent) asks for: the account's own passkeys when it has one here
+   * (one RP ID per request, so the box's own ones aren't offered beside them), else its live box passkeys of that host.
+   * None while the box has no address of its own or doesn't answer at that host.
    */
   private async stepUpRows(accountId: string, at?: string) {
     const host = at ?? this.trust.ownAddress?.host();
-    if (!host || !this.trust.ownAddress?.servesHost(host)) return { host: null, rows: [] };
+    if (!host || !this.trust.ownAddress?.servesHost(host)) return { rpId: null, rows: [] };
+    const personal = await this.trust.personalPasskeys.liveRows(accountId);
+    if (personal.length) return { rpId: PERSONAL_PASSKEY_RP_ID, rows: personal };
     const rows = await this.db
       .select({ id: appliancePasskeys.id, transports: appliancePasskeys.transports })
       .from(appliancePasskeys)
@@ -473,10 +496,10 @@ export class BoxPasskeyService {
       )
       .orderBy(desc(appliancePasskeys.createdAt))
       .limit(PASSKEYS_PER_ACCOUNT_MAX);
-    return { host, rows };
+    return { rpId: host, rows };
   }
 
-  /** Whether the account has a live box passkey of this host (then a step-up on the address needs one). */
+  /** Whether the account has a live box passkey of this host or its own passkey (then a step-up there needs one). */
   async hasPasskey(accountId: string, host?: string): Promise<boolean> {
     return (await this.stepUpRows(accountId, host)).rows.length > 0;
   }
@@ -487,11 +510,11 @@ export class BoxPasskeyService {
     challenge: string,
     at?: string,
   ): Promise<WebAuthnRequestOptions | null> {
-    const { host, rows } = await this.stepUpRows(accountId, at);
-    if (!host || !rows.length) return null;
+    const { rpId, rows } = await this.stepUpRows(accountId, at);
+    if (!rpId || !rows.length) return null;
     return {
       challenge,
-      rpId: host,
+      rpId,
       allowCredentials: rows.map((r) => ({
         type: 'public-key' as const,
         id: r.id,
@@ -503,10 +526,10 @@ export class BoxPasskeyService {
   }
 
   /**
-   * A step-up with a box passkey: the assertion confirms `challenge` with a live box passkey of `accountId` itself, with
-   * every check of a join (this host, its origins, user verification, the account's box user handle), the person's
-   * policy, and a counter that moves; the counter and the last use are kept. False for every failure (the reason is
-   * logged), never an oracle.
+   * A step-up with a box passkey or the person's own: the assertion confirms `challenge` with a live passkey of
+   * `accountId` itself, with every check of a join (this host or your passkey's RP, their origins, user verification,
+   * the user handle), the person's policy, and a counter that moves; the counter and the last use are kept. False for
+   * every failure (the reason is logged), never an oracle.
    */
   async confirm(
     accountId: string,
@@ -604,20 +627,38 @@ export class BoxPasskeyService {
 
   /* Declaring them to control ------------------------------------------------------------------------------------ */
 
-  /** The live box passkeys' credential ids, sorted. */
+  /**
+   * The person's live box passkeys and own passkeys, credential ids sorted: the ones whose touch can give this box its
+   * backup key. A member's are never in it (their passkeys arm nothing here).
+   */
   async declaredSet(): Promise<string[]> {
+    const person = await this.trust.personAccountId(this.db);
+    if (!person) return [];
     const rows = await this.db
       .select({ id: appliancePasskeys.id })
       .from(appliancePasskeys)
-      .where(and(isNotNull(appliancePasskeys.rpId), isNull(appliancePasskeys.removedAt)));
+      .where(
+        and(
+          isNotNull(appliancePasskeys.rpId),
+          isNull(appliancePasskeys.removedAt),
+          eq(appliancePasskeys.accountId, person),
+        ),
+      );
     return rows.map((r) => r.id).sort();
   }
 
-  /** Declares the set now (and again later while control can't take it). One at a time. */
+  /**
+   * Declares the set now (and again later while control can't take it). One at a time; a call while one is on its way
+   * sends again after it, so a passkey removed meanwhile never stays declared.
+   */
   declareSoon(): void {
     if (this.retry) clearTimeout(this.retry);
     this.retry = null;
-    this.declaring ??= this.declare()
+    if (this.declaring) {
+      this.declareAgain = true;
+      return;
+    }
+    this.declaring = this.declare()
       .then((outcome) => {
         if (outcome === 'done') {
           this.retryMs = DECLARE_RETRY_MS;
@@ -630,6 +671,9 @@ export class BoxPasskeyService {
       .catch((err) => this.services.log.warn({ err: String(err) }, 'box passkeys: not declared'))
       .finally(() => {
         this.declaring = null;
+        if (!this.declareAgain) return;
+        this.declareAgain = false;
+        this.declareSoon();
       });
   }
 
@@ -639,9 +683,9 @@ export class BoxPasskeyService {
     this.retry = null;
   }
 
-  /** Waits for a running declaration (tests). */
+  /** Waits for a running declaration and the one queued behind it (tests). */
   async settled(): Promise<void> {
-    await this.declaring;
+    while (this.declaring) await this.declaring;
   }
 
   /**

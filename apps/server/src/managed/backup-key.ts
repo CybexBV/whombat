@@ -25,15 +25,16 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { KIT_APPLIANCE_NAME_RE } from '@whombat/control-contracts/device';
 import type { BackupServiceStatus } from '@whombat/control-contracts/local';
 import { fromBase64url, KIT_KEY_BYTES, PLACE_KIT_RECORD_KIND, sealKitWithKey } from '@whombat/core/backup';
-import type {
-  BackupBringBack,
-  BackupFoundKit,
-  BackupPaperCopyConfirmInput,
-  BackupPasskeyKeySetInput,
-  BackupRecoveryMaterial,
-  BackupStatus,
+import {
+  type BackupBringBack,
+  type BackupFoundKit,
+  type BackupPaperCopyConfirmInput,
+  type BackupPasskeyKeySetInput,
+  type BackupRecoveryMaterial,
+  type BackupStatus,
+  PERSONAL_PASSKEY_RP_ID,
 } from '@whombat/protocol/session';
-import { and, eq, isNull, lte } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lte } from 'drizzle-orm';
 import type { z } from 'zod';
 import {
   addKeepRightStep,
@@ -75,7 +76,7 @@ import {
 import { boxBackupOf, boxBackupStatus } from './box-backup';
 import type { SessionOpContext } from './dispatcher';
 import { dropUnsupported, ManagerCallError, type ManagerPort, managerUnreachable } from './ports';
-import { requireEnrolled } from './trust';
+import { isMemberSession, requireEnrolled } from './trust';
 
 type Material = z.output<typeof BackupRecoveryMaterial>;
 
@@ -104,6 +105,31 @@ const namesTold = new WeakMap<Services, string>();
 const nameRefused = new WeakSet<Services>();
 /** Names go to control and the backups at most this long (control's and the kit file's bound). */
 const NAME_MAX = 80;
+
+/**
+ * Your own passkeys whose list control hasn't taken from this Whombat yet: their kits wait for it. Control names a kit
+ * as your passkey's only once this Whombat sent that list, so a kit there before it would be offered to nobody if this
+ * Whombat were lost meanwhile.
+ */
+async function listNotAtControl(services: Services): Promise<Set<string>> {
+  const rows = await services.db
+    .select({ id: appliancePasskeys.id })
+    .from(appliancePasskeys)
+    .where(
+      and(eq(appliancePasskeys.rpId, PERSONAL_PASSKEY_RP_ID), isNull(appliancePasskeys.ownerRecordAcked)),
+    );
+  return new Set(rows.map((r) => r.id));
+}
+
+/** Which of `ids` are your own passkeys (under `whombat.app`), so their kits say where to ask them. */
+async function personalCredentials(services: Services, ids: readonly string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const rows = await services.db
+    .select({ id: appliancePasskeys.id })
+    .from(appliancePasskeys)
+    .where(and(inArray(appliancePasskeys.id, [...ids]), eq(appliancePasskeys.rpId, PERSONAL_PASSKEY_RP_ID)));
+  return new Set(rows.map((r) => r.id));
+}
 
 /**
  * The Whombat's name as control and the copy next to the backups take it: one line, at most 80 characters, nothing
@@ -392,9 +418,11 @@ async function pushEnvelopes(services: Services, world: BackupKeyWorld): Promise
   const adoptedFrom = state?.adoptedFrom && !state.adoptedReportedAt ? state.adoptedFrom : null;
   const name = nameRefused.has(services) ? null : await ownNameOf(services);
   const renamed = name !== null && namesTold.get(services) !== name;
-  const locked = keys.filter((k) => k.envelope && k.generation !== null);
+  const waiting = await listNotAtControl(services);
+  const locked = keys.filter((k) => k.envelope && k.generation !== null && !waiting.has(k.credentialId));
+  const held = keys.some((k) => k.envelope && waiting.has(k.credentialId));
   const due = adoptedFrom || renamed ? locked : locked.filter((k) => !k.storedAt);
-  if (due.length === 0 && !adoptedFrom) return 'done';
+  if (due.length === 0 && !adoptedFrom) return held ? 'later' : 'done';
   const push = world.manager?.kitEnvelopes?.bind(world.manager);
   if (!push) return 'later';
   const batches = pushBatches(
@@ -443,7 +471,7 @@ async function pushEnvelopes(services: Services, world: BackupKeyWorld): Promise
     if (adoptedFrom) await updateBackupKeyState(services, world.appliance, { adoptedReportedAt: at });
   }
   if (named) namesTold.set(services, named);
-  return 'done';
+  return held ? 'later' : 'done';
 }
 
 /**
@@ -486,6 +514,10 @@ async function writeNasCopy(services: Services, world: BackupKeyWorld, material:
     now.getTime() - state.nasTriedAt.getTime() < NAS_COPY_RETRY_MS;
   if (failedLately && state?.nasDigest === digest) return;
   const name = await ownNameOf(services);
+  const personal = await personalCredentials(
+    services,
+    keys.map((k) => k.credentialId),
+  );
   // The file's name is the SHA-256 of its bytes, so they come from the one place that writes them.
   const bodies = keys.map((k) =>
     kitFileBody({
@@ -497,6 +529,8 @@ async function writeNasCopy(services: Services, world: BackupKeyWorld, material:
       envelope: k.envelope,
       generation: k.generation,
       createdAt: now.toISOString(),
+      // A new Whombat's page asks your own passkey under its RP ID, not its own address.
+      ...(personal.has(k.credentialId) ? { rpId: PERSONAL_PASSKEY_RP_ID } : {}),
     }),
   );
   const written = await writeKitFiles(target.origin, bodies, kitNetOf(services).fetch);
@@ -701,6 +735,11 @@ type Handler = (c: SessionOpContext, input: any) => Promise<unknown>;
 export const BACKUP_KEY_HANDLERS: Readonly<Record<string, Handler>> = {
   'backup.passkeyKey.set': async (c, input: z.output<typeof BackupPasskeyKeySetInput>) => {
     const { account, endpoint } = requireEnrolled(c.principal);
+    // The backups are the owner's: a member's passkey never opens them (one-passkey.md).
+    if (isMemberSession(c.principal))
+      throw new ApiError('forbidden', 'Only the owner’s passkeys keep this Whombat’s backup key.', {
+        details: { code: 'backup_passkey_unknown' },
+      });
     const world = worldOf(c);
     const key = fromBase64url(input.key);
     if (!key || key.length !== KIT_KEY_BYTES)
@@ -771,10 +810,15 @@ export const BACKUP_KEY_HANDLERS: Readonly<Record<string, Handler>> = {
     } finally {
       key.fill(0);
     }
-    // Locked at once (the answer waits a little for it); what doesn't go now the job tries again.
-    const locking = relock(c.services).catch((err: unknown) => {
-      c.services.log.warn({ err: String(err) }, 'backup passkey: locking after a new key failed');
-    });
+    // Locked at once (the answer waits a little for it); what doesn't go now the job tries again. Your passkey's list
+    // goes to control first: its kit waits for it.
+    const locking = c.trust.personalPasskeys
+      .send()
+      .catch(() => 'later')
+      .then(() => relock(c.services))
+      .catch((err: unknown) => {
+        c.services.log.warn({ err: String(err) }, 'backup passkey: locking after a new key failed');
+      });
     await Promise.race([locking, new Promise((resolve) => setTimeout(resolve, SET_WAITS_MS).unref?.())]);
     return answer(c);
   },
@@ -942,6 +986,7 @@ export const BACKUP_KEY_HANDLERS: Readonly<Record<string, Handler>> = {
         generation: k.generation,
         createdAt: k.createdAt,
         at: k.at,
+        ...(k.rpId ? { rpId: k.rpId } : {}),
       }));
     return { kits, places: Math.min(found.places, 1_000) };
   },

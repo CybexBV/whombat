@@ -37,6 +37,7 @@ import {
   OFFSITE_MINOR,
   ONEPASSWORD_SYNC_MINOR,
   OUTSIDE_CHANGES_MINOR,
+  PERSONAL_PASSKEY_MINOR,
   PROTECTED_MINOR,
   protocolAtLeast,
   SESSION_PROTOCOL,
@@ -107,7 +108,9 @@ describe('session codec', () => {
 
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: MEMBERS_MINOR });
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: PERSONAL_PASSKEY_MINOR });
+    expect(PERSONAL_PASSKEY_MINOR).toBe(25);
+    expect(MEMBERS_MINOR).toBe(24);
     expect(AUTOMATIONS_WITHOUT_AI_MINOR).toBe(22);
     expect(PROTECTED_MINOR).toBe(22);
     expect(T3_REVIEW_MORE_ROUNDS_MINOR).toBe(20);

@@ -146,6 +146,13 @@ export const MEMBER_SESSION_OPS = [
   'health.get',
   'devices.vapidKey',
   'devices.reportErrors',
+  // Their own passkey (one-passkey.md OPK-10): made, linked, listed and removed for their own account only.
+  'personalPasskey.begin',
+  'personalPasskey.register',
+  'personalPasskey.record',
+  'personalPasskey.link',
+  'passkeys.list',
+  'passkey.remove',
 ] as const satisfies readonly OperationName[];
 export type MemberSessionOp = (typeof MEMBER_SESSION_OPS)[number];
 

@@ -139,7 +139,7 @@ import {
 } from '@whombat/release';
 import { backupFileVectors } from './backup-file-vectors.ts';
 import { feedbackDropVectors, VECTOR_SIGNING, vectorCard } from './feedback-drop-vectors.ts';
-import { SCHEMA_CASES } from './schema-cases.ts';
+import { SCHEMA_CASES } from './schema-cases-more.ts';
 import {
   DIAGNOSTIC_BUNDLES,
   PAIRING_FINGERPRINTS,

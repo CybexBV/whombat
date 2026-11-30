@@ -10,6 +10,7 @@ import { ADDRESS_DEVICE_OPS } from './address.js';
 import { FEEDBACK_DEVICE_OPS } from './feedback.js';
 import { KitEnvelopesPush, KitEnvelopesStored } from './kit.js';
 import { DeviceLinkStatus, LINK_DEVICE_OPS } from './link.js';
+import { PASSKEY_DEVICE_OPS } from './passkey.js';
 import { PushRequest, PushResult } from './push.js';
 import { SHARE_DEVICE_OPS } from './share.js';
 import { DeviceStatusReport, RevocationReport, UpdateProgressReport } from './status.js';
@@ -185,6 +186,8 @@ export const DEVICE_OPS = {
    * Reports to the Whombat Team (4.18; Whombat team-reports.md): the person's reports and the team's answers, kept at
    * control: `team.reports.list`, `.get`, `.create`, `.reply`, `.act`.
    */
+  'passkey.record.put': PASSKEY_DEVICE_OPS['passkey.record.put'],
+  'passkey.record.get': PASSKEY_DEVICE_OPS['passkey.record.get'],
   'team.reports.list': TEAM_REPORTS_DEVICE_OPS['team.reports.list'],
   'team.reports.get': TEAM_REPORTS_DEVICE_OPS['team.reports.get'],
   'team.reports.create': TEAM_REPORTS_DEVICE_OPS['team.reports.create'],

@@ -61,7 +61,7 @@ describe('the home’s rows', () => {
     const rows = homeRows({ account: a, lastOpened: 'dev_studio', now });
     expect(rows.map((r) => r.device)).toEqual(['dev_studio', 'dev_home']);
     expect(rows.map((r) => r.openedLast)).toEqual([true, false]);
-    expect(rows[0]?.open).toEqual({ kind: 'url', url: 'https://cedar-lark-meadow.box.whombat.app/' });
+    expect(rows[0]?.open).toEqual({ kind: 'url', url: 'https://cedar-lark-meadow.box.whombat.app/#passkey' });
     const one = homeRows({ account: account([box()]), lastOpened: 'dev_home', now });
     expect(one[0]?.openedLast).toBe(false);
   });
@@ -118,7 +118,7 @@ describe('the menu under a box’s name', () => {
     expect(rows.map((r) => r.name)).toEqual(['Cabin', 'Studio']);
     expect(rows[0]).toMatchObject({ url: null, text: 'Getting its address…', tone: 'warn' });
     expect(rows[1]).toMatchObject({
-      url: 'https://cedar-lark-meadow.box.whombat.app/',
+      url: 'https://cedar-lark-meadow.box.whombat.app/#passkey',
       text: 'cedar-lark-meadow.box.whombat.app',
     });
   });

@@ -288,6 +288,7 @@ function constants(pkg: GoPackage): string {
     num('ShareMaxEnvelopeBytes', device.SHARE_MAX_ENVELOPE_BYTES);
     num('SharePutMaxBytes', device.SHARE_PUT_MAX_BYTES);
     num('TeamPayloadAnswerMaxBytes', device.TEAM_PAYLOAD_ANSWER_MAX_BYTES);
+    num('PasskeyPayloadMaxBytes', device.PASSKEY_PAYLOAD_MAX_BYTES);
     num('ShareMaxLifetimeS', device.SHARE_MAX_LIFETIME_S);
     num('SharesPerDeviceMax', device.SHARES_PER_DEVICE_MAX);
     num('ShareIdsMax', device.SHARE_IDS_MAX);

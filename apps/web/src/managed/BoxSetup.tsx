@@ -9,8 +9,9 @@
  *    here, with the new letters the box shows. With the name and email the account site sent along, Continue claims it
  *    at once (only the name is asked here when the account site had none).
  * 2. **Who are you?** — name and email, kept on the box, only when nothing was sent along; Claim it runs the claim.
- * 3. At the box's own address, **Make its passkey** (two touches; the passkey is that address's), which goes on by
- *    itself once made. Elsewhere (its Tailscale page, a developer's machine) **Reach it from anywhere**: Tailscale on,
+ * 3. At the box's own address, **Set up your passkey** (one-passkey.md OPK-04): the person's own passkey first, one
+ *    touch; a new one only when they picked none. It goes on by itself once set up. A page that can't use your passkey
+ *    makes the address's own passkey instead (two touches). Elsewhere (its Tailscale page, a developer's machine) **Reach it from anywhere**: Tailscale on,
  *    with the advice to turn off key expiry for the box (LNK-14), and Whombat Link offered once as a card, never as a
  *    gate.
  * 4. **Set up your AI** — the app's own setup (onboarding), which opens next and carries on this count
@@ -56,6 +57,7 @@ import {
   BOX_SETUP_TEXT,
   COMMUNITY_TEXT,
   OWN_ADDRESS_TEXT,
+  PERSONAL_PASSKEY_TEXT,
   REACH_CHOICE_TEXT,
   REACH_TEXT,
   TAILSCALE_TEXT,
@@ -68,6 +70,7 @@ import { WEB_CLIENT } from './connect';
 import { type EndpointKey, browserLabel as label } from './keys';
 import { LettersInput } from './LettersInput';
 import { PASSKEYS } from './passkeyEnv';
+import { personalPasskeyHere, usePersonalPasskeySetup } from './personalPasskey';
 
 const T = BOX_SETUP_TEXT;
 
@@ -118,6 +121,10 @@ export function BoxSetup({
   // The email came along from the account site: Who are you? isn't asked (the name is, on the claim, if it didn't).
   const knowsAccount = Boolean(prefill?.email);
   const steps = boxSetupSteps({ atAddress, fromLink: prefill?.fromLink ?? false, knowsAccount });
+  // At a Whombat's own address the passkey step is your passkey, one for every Whombat you're in.
+  const personal = atAddress && personalPasskeyHere(env.ownAddress?.() ?? null);
+  const stepWords = (s: (typeof steps)[number]) =>
+    s === 'passkey' && personal ? PERSONAL_PASSKEY_TEXT.setup.step : T.steps[s];
   const [stage, setStage] = useState<Stage>('letters');
   const localeControl = useWebLocaleControl();
   const [letters, setLetters] = useState('');
@@ -240,8 +247,8 @@ export function BoxSetup({
                 {i < at ? '✓' : i + 1}
               </span>
               <span className={ob.stepText}>
-                <span className={ob.stepTitle}>{T.steps[s].t}</span>
-                <span className={ob.stepDesc}>{T.steps[s].d}</span>
+                <span className={ob.stepTitle}>{stepWords(s).t}</span>
+                <span className={ob.stepDesc}>{stepWords(s).d}</span>
               </span>
             </button>
           ))}
@@ -258,7 +265,15 @@ export function BoxSetup({
 
       <main className={ob.main}>
         {claimed ? (
-          !app ? null : stage === 'passkey' ? (
+          !app ? null : stage === 'passkey' && personal ? (
+            <PersonalPasskeyStep
+              session={app}
+              appliance={known.peerId}
+              endpoint={keyPair.peerId}
+              kicker={kicker}
+              onDone={onDone}
+            />
+          ) : stage === 'passkey' ? (
             <PasskeyStep session={app} appliance={known.peerId} kicker={kicker} onDone={onDone} />
           ) : (
             <ReachStep session={app} kicker={kicker} tailscaleName={tailscaleName} onDone={onDone} />
@@ -503,6 +518,67 @@ function PasskeyStep({
         </Button>
         <Button variant="primary" size="xl" padX={22} padY={12} disabled={busy} onClick={() => void make()}>
           {busy ? t.making : t.make}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Your passkey (one-passkey.md OPK-04): the person's own passkey first, linked here with one touch; when they picked
+ * none, “Make my passkey” makes one (the same touch gives this Whombat its backup key). Once it opens this Whombat the
+ * setup goes on by itself.
+ */
+function PersonalPasskeyStep({
+  session,
+  appliance,
+  endpoint,
+  kicker,
+  onDone,
+}: {
+  session: ApplianceSession;
+  appliance: string;
+  endpoint: string;
+  kicker: string;
+  onDone: () => void;
+}) {
+  const P = PERSONAL_PASSKEY_TEXT.setup;
+  const ps = usePersonalPasskeySetup({ session, appliance, endpoint, armBackups: true, onDone });
+  const make = ps.way === 'make';
+  return (
+    <div className={ob.content} data-step="passkey" data-personal-passkey={ps.way}>
+      <Header kicker={kicker} title={make ? P.makeTitle : P.title} sub={make ? P.makeSub : P.sub} />
+      <p className={setup.note}>{P.words}</p>
+      {ps.prompt ? (
+        <p className={setup.hint} role="status">
+          {ps.prompt}
+        </p>
+      ) : null}
+      {ps.problem && (
+        <p className={ob.finishProblem} role="alert">
+          {ps.problem}
+        </p>
+      )}
+      {make ? (
+        <div className={setup.actions}>
+          <Button variant="link" disabled={ps.busy} onClick={ps.again}>
+            {P.again}
+          </Button>
+        </div>
+      ) : null}
+      <div className={ob.footer}>
+        <Button variant="secondary" size="xl" padY={12} disabled={ps.busy} onClick={onDone}>
+          {P.later}
+        </Button>
+        <Button
+          variant="primary"
+          size="xl"
+          padX={22}
+          padY={12}
+          disabled={ps.busy}
+          onClick={() => void ps.run()}
+        >
+          {ps.busy ? (make ? P.making : P.finding) : make ? P.make : P.use}
         </Button>
       </div>
     </div>

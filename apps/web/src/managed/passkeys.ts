@@ -302,6 +302,7 @@ const signals = (): SignalAware | null =>
 export async function webPrf(input: {
   credentialIds: readonly string[];
   salt: Uint8Array;
+  rpId?: string;
 }): Promise<{ credentialId: string; output: Uint8Array | null; userHandle?: string } | null> {
   if (!webAuthnExists()) throw new PasskeyError('unsupported');
   const challenge = new Uint8Array(32);
@@ -315,6 +316,8 @@ export async function webPrf(input: {
     credential = (await navigator.credentials.get({
       publicKey: {
         challenge,
+        // Your passkey's RP ID (the zone) on a box's page and for its kits on app.whombat.com; else the page's.
+        ...(input.rpId && { rpId: input.rpId }),
         allowCredentials: input.credentialIds.map((id) => ({ id: buffer(id), type: 'public-key' as const })),
         userVerification: 'required',
         extensions: { prf: { eval: { first } } } as AuthenticationExtensionsClientInputs,

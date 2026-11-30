@@ -49,6 +49,7 @@ import type { SessionTransport } from './direct/transport';
 import { groupId } from './groups';
 import { registeredAtControl } from './link/origin';
 import type { PasskeyBegin } from './passkeys';
+import type { PersonalPasskeyBegin } from './personal-passkeys';
 import type { RemoteHelpBegin } from './remote-help';
 import type { ScreenBegin } from './screen-signin';
 
@@ -145,6 +146,8 @@ export interface SessionScope {
   /** The live box-passkey begins (own-address.md): each nonce used once. */
   boxPasskeyRegister?: BoxPasskeyBegin | null;
   boxPasskeyEnroll?: BoxPasskeyBegin | null;
+  /** The live `personalPasskey.begin` (one-passkey.md): its nonce, used once by a register or a link. */
+  personalPasskeyBegin?: PersonalPasskeyBegin | null;
 }
 
 export const CLAIM_BEGIN_TTL_MS = ENROLL_CLAIM_BEGIN_TTL_S * 1000;

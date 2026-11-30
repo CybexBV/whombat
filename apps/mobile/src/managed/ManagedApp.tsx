@@ -49,12 +49,7 @@ import {
   verifyOnce,
 } from '@whombat/client/managed';
 import { useDirectoryEntry, useLeaveWhenGone, useOpenWhenLetIn } from '@whombat/client/managed/react';
-import {
-  type ApplianceSession,
-  ConnectError,
-  createSecureSession,
-  sessionOps,
-} from '@whombat/client/session';
+import { type ApplianceSession, createSecureSession, sessionOps } from '@whombat/client/session';
 import * as DocumentPicker from 'expo-document-picker';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
@@ -95,6 +90,7 @@ import { APP_BUILD, CONTROL_URL, UI_ORIGINS } from './config';
 import { asStarted, finishingDevice, pushConnectReturn, takeHeldConnect } from './connectReturn';
 import { createLinkBus, createPushTaps, sendLink } from './context';
 import { managedCopy } from './copy';
+import { openEnrollSession } from './enrollSession';
 import {
   createMobileEnvironment,
   type EndpointKey,
@@ -147,6 +143,7 @@ import {
 import { secureStore } from './secureStore';
 import { preloadedStorage } from './stores';
 import { pushStore } from './usePush';
+import { useYourPasskeySignIn } from './YourPasskeySignIn';
 
 type Route =
   | { name: 'appliances' }
@@ -588,6 +585,18 @@ export function ManagedApp() {
     setCloud(outcome.session);
     setPasskeyEpoch((n) => n + 1);
   }, [env, key, rawLocale]);
+  const openCommunity = (device: string) => {
+    switchActiveAppliance(communityRegistry, WhombatLive, device);
+    void clearCloudStatusWidget(WhombatLive);
+    setCommunity({ name: 'open' });
+  };
+  const yourPasskey = useYourPasskeySignIn({
+    env,
+    keyPair: key,
+    registry: communityRegistry,
+    fallback: runPasskey,
+    onOpen: openCommunity,
+  });
   const restartSignedIn = (route: Route) => {
     pendingRoute.set(route);
     setPasskeyStop(null);
@@ -632,6 +641,7 @@ export function ManagedApp() {
       />
     );
   if (passkeyOpening) return <PasskeyProgressScreen name={passkeyOpening.name} />;
+  if (yourPasskey.screen) return yourPasskey.screen;
   if (passkeyStop && signedIn) {
     const stop = passkeyStop;
     return (
@@ -668,11 +678,7 @@ export function ManagedApp() {
   // Community boxes need no cloud account (AP-5471): offered on the first screen, and beside “Couldn’t reach Whombat”.
   const communityEntry = {
     boxes: knownCommunityBoxes(communityRegistry),
-    onOpen: (device: string) => {
-      switchActiveAppliance(communityRegistry, WhombatLive, device);
-      void clearCloudStatusWidget(WhombatLive);
-      setCommunity({ name: 'open' });
-    },
+    onOpen: openCommunity,
     onJoin: () => setCommunity({ name: 'join' }),
     onLink: (link: Extract<CommunityRoute, { name: 'link' }>['link']) => setCommunity({ name: 'link', link }),
     onAddress: (address: Extract<CommunityRoute, { name: 'address' }>['address']) =>
@@ -717,6 +723,7 @@ export function ManagedApp() {
         onAddress={communityEntry.onAddress}
         onSignIn={() => setCloudSignIn(true)}
         onLookAround={() => setLookAround(true)}
+        {...(PASSKEYS && { onYourPasskey: yourPasskey.run })}
       />
     );
   if (!cloud)
@@ -2166,31 +2173,4 @@ function RecoverFlow({
       onBack={onBack}
     />
   );
-}
-
-/** An enrollment-channel session, resolved once its handshake is done (the pinned identity answered). */
-function openEnrollSession(
-  env: ManagedEnvironment,
-  keyPair: EndpointKey,
-  target: { orgId: string; device: string; peerId: string },
-): Promise<ApplianceSession> {
-  const session = createSecureSession({
-    connector: env.connector({ ...target, channel: 'enroll', key: keyPair }),
-    client: phoneClient(APP_BUILD),
-    expect: 'any',
-    backoff: { initialMs: 500, maxMs: 5000 },
-  });
-  return new Promise<ApplianceSession>((resolve, reject) => {
-    const off = session.onState((s) => {
-      if (s.status === 'open') {
-        off();
-        resolve(session);
-      } else if (s.status === 'closed' || (s.status === 'reconnecting' && s.attempt >= 2)) {
-        off();
-        session.close();
-        reject(new ConnectError(s.reason));
-      }
-    });
-    session.connect();
-  });
 }

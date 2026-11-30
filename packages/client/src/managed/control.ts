@@ -30,6 +30,8 @@ import {
   type Passkey,
   PasskeyAuthenticateOptions,
   PasskeyRegisterOptions,
+  PersonalPasskeyOptions,
+  PersonalPasskeyVerified,
   type PhoneHandoffReport,
   PhoneHandoffView,
   pushApi,
@@ -39,7 +41,11 @@ import {
   signupApi,
   WhombatLink,
 } from '@whombat/control-contracts';
-import { type OwnerPasskeyRecord, OwnerPasskeyRecord as OwnerRecordSchema } from '@whombat/protocol/session';
+import {
+  type OwnerPasskeyRecord,
+  OwnerPasskeyRecord as OwnerRecordSchema,
+  PersonalPasskeyList,
+} from '@whombat/protocol/session';
 
 export { APPLIANCE_TERMS_VERSION, SUBSCRIPTION_TERMS_VERSION } from '@whombat/control-contracts';
 export type {
@@ -53,6 +59,7 @@ export type {
   Passkey,
   PasskeyAuthenticateOptions,
   PasskeyRegisterOptions,
+  PersonalPasskeyOptions,
   PhoneHandoffReport,
   PhoneHandoffView,
   ReleaseSummary,
@@ -385,6 +392,19 @@ export interface ControlApi {
   passkeyAuthenticateOptions(endpoint: string): Promise<PasskeyAuthenticateOptions>;
   /** Passkey sign-in, step 2: control checks the assertion and answers a cloud session (kept like `verifySignIn`'s). */
   passkeyAuthenticateVerify(challengeId: string, response: unknown): Promise<ControlSession>;
+  /**
+   * Your passkey (4.20; Whombat one-passkey.md OPK-09; public): sign-in options under `whombat.app` bound to this
+   * device's key, checked before the touch (`preparePersonalSignIn`). Optional: an older control and test doubles leave
+   * the three out.
+   */
+  personalPasskeyOptions?(endpoint: string): Promise<PersonalPasskeyOptions>;
+  /**
+   * Your passkey, step 2: control checks the touch against the list's public key and answers the list and its places.
+   * No account session: the Whombats of the list let the device in themselves.
+   */
+  personalPasskeyVerify?(challengeId: string, response: unknown): Promise<{ list: PersonalPasskeyList }>;
+  /** A newer revision of a list control keeps (the owner key's signature is the proof). */
+  personalPasskeyPut?(list: PersonalPasskeyList): Promise<{ revision: number }>;
   /** A Whombat passkey's registration options (PK-06): the PK-01 user and the PK-03 challenge with control's nonce. */
   passkeyRegisterOptions(input: {
     /** Left out (with `applianceNonce`) for an account passkey, one that opens no Whombat (own-address.md). */
@@ -919,6 +939,28 @@ export function createHttpControl(
       });
       await tokens.set(s.token);
       return toSession(s);
+    },
+    async personalPasskeyOptions(endpoint) {
+      const r = PersonalPasskeyOptions.safeParse(
+        await call(authApi.personalPasskeyOptions, { body: { endpoint }, anonymous: true }),
+      );
+      if (!r.success) throw new ControlError('unavailable', 'Whombat’s service didn’t answer.');
+      return r.data;
+    },
+    async personalPasskeyVerify(challengeId, response) {
+      const r = PersonalPasskeyVerified.safeParse(
+        await call(authApi.personalPasskeyVerify, { body: { challengeId, response }, anonymous: true }),
+      );
+      if (!r.success) throw new ControlError('unavailable', 'Whombat’s service didn’t answer.');
+      return { list: r.data.list };
+    },
+    async personalPasskeyPut(list) {
+      // No session: the owner key's signature is the proof, and a session's token must not go with it.
+      const r = authApi.personalPasskeyPut.response.safeParse(
+        await call(authApi.personalPasskeyPut, { body: PersonalPasskeyList.parse(list), anonymous: true }),
+      );
+      if (!r.success) throw new ControlError('unavailable', 'Whombat’s service didn’t answer.');
+      return r.data;
     },
     async passkeyRegisterOptions(input) {
       const r = PasskeyRegisterOptions.safeParse(await call(authApi.passkeyRegisterOptions, { body: input }));

@@ -94,4 +94,21 @@ describe('PRF through the passkey prompt (backup-options-android.md AP-6855)', (
     expect(phonePasskeys({ ...native, prfSupported: () => false } as never, 'x').prf).toBeUndefined();
     expect(phonePasskeys({ supported: () => true } as never, 'x').prf).toBeUndefined();
   });
+
+  it('asks your passkey under its own RP ID, the others under the app’s', async () => {
+    const native = {
+      supported: () => true,
+      prfSupported: () => true,
+      get: vi.fn(async (_options: { rpId: string }) => ({ id: 'k1', clientExtensionResults: {} })),
+    };
+    const p = phonePasskeys(native as never, 'app.whombat.com');
+    await p.prf?.({ credentialIds: ['k1'], salt: new Uint8Array([9]), rpId: 'whombat.app' });
+    await p.prf?.({ credentialIds: ['k1'], salt: new Uint8Array([9]) });
+    expect(native.get.mock.calls.map(([o]) => o.rpId)).toEqual(['whombat.app', 'app.whombat.com']);
+    // No hosted UI to fall back on: a passkey with its own RP ID still answers.
+    const bare = phonePasskeys(native as never, null);
+    await bare.prf?.({ credentialIds: ['k1'], salt: new Uint8Array([9]), rpId: 'whombat.app' });
+    expect(await bare.prf?.({ credentialIds: ['k1'], salt: new Uint8Array([9]) })).toBeNull();
+    expect(native.get).toHaveBeenCalledTimes(3);
+  });
 });

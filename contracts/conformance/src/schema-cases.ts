@@ -1038,7 +1038,7 @@ const localLinkStarting = {
 };
 const pushToken = { platform: 'apns', token: 'f'.repeat(64), appId: 'com.whombat.mobile' };
 
-export const SCHEMA_CASES: Case[] = [
+export const BASE_SCHEMA_CASES: Case[] = [
   ...cases('RelayHello', hello, [
     ['bulk with session', set(hello, { class: 'bulk', session: 'ses_12345678' }), true],
     ['version 2', set(hello, { v: 2 }), false],

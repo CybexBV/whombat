@@ -118,6 +118,8 @@ export function kitFileBody(record: PlaceKitRecord): string {
     envelope: record.envelope,
     generation: record.generation,
     createdAt: record.createdAt,
+    // Last and only when there is one, so a file of any other passkey keeps its bytes and its name.
+    ...(record.rpId ? { rpId: record.rpId } : {}),
   });
 }
 
