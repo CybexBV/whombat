@@ -595,12 +595,6 @@ export function ManagedApp() {
     keyPair: key,
     registry: communityRegistry,
     fallback: runPasskey,
-    onSession: (session) => {
-      cloudEpoch.current++;
-      noAnswer.current = false;
-      setVerifying(null);
-      setCloud(session);
-    },
     onOpen: openCommunity,
   });
   const restartSignedIn = (route: Route) => {
@@ -667,7 +661,6 @@ export function ManagedApp() {
         registry={communityRegistry}
         start={community}
         onLeave={() => setCommunity(null)}
-        {...(signedIn && { onSignOut: signOut })}
         rekey={rekey}
         taps={taps}
         links={links}
@@ -740,7 +733,7 @@ export function ManagedApp() {
         initialMode={emailFirst ? 'email' : 'scan'}
         onSend={(email) => env.control.requestSignInLink(email)}
         onPhoneLink={startPhone}
-        {...(PASSKEYS && { onPasskey: yourPasskey.run })}
+        {...(PASSKEYS && { onPasskey: runPasskey })}
         community={communityEntry}
       />
     );

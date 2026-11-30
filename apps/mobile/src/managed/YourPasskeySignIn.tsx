@@ -1,12 +1,11 @@
 /**
  * “Sign in with your passkey” on the phone (Whombat docs/decisions/one-passkey.md): one touch through control lets this
- * phone in at every Whombat of the person's list and opens one, keeps the account's session when control gives one, and
- * says per Whombat what didn't open. When the person picked none of theirs, the account's older passkey is asked next,
- * as on a Whombat's page.
+ * phone in at every Whombat of the person's list, kept with the Whombats it joined, and opens one; it says per Whombat
+ * what didn't open. It signs in to no account. When the person picked none of theirs, or theirs can't sign in here yet,
+ * the account's older passkey is asked next.
  */
 import {
   type ApplianceRegistry,
-  type ControlSession,
   holdBackupKey,
   PasskeyError,
   type PersonalSignIn,
@@ -83,10 +82,8 @@ export function useYourPasskeySignIn(input: {
   keyPair: EndpointKey | null | 'error';
   /** The Whombats this phone joined without an account: the ones it opens are kept there. */
   registry: ApplianceRegistry;
-  /** The account's older passkey, asked when the person picked none of theirs. */
+  /** The account's older passkey, asked when the person picked none of theirs or theirs can't sign in here yet. */
   fallback: () => Promise<void>;
-  /** Control gave the account's session with the same touch. */
-  onSession: (session: ControlSession) => void;
   /** Opens a Whombat it let this phone in at. */
   onOpen: (device: string) => void;
 }): YourPasskeySignIn {
@@ -100,7 +97,7 @@ export function useYourPasskeySignIn(input: {
     if (device) latest.current.onOpen(device);
   }, []);
   const run = useCallback(async () => {
-    const { env, keyPair, registry, fallback, onSession } = latest.current;
+    const { env, keyPair, registry, fallback } = latest.current;
     if (!keyPair || keyPair === 'error') return;
     let result: PersonalSignIn;
     try {
@@ -117,7 +114,6 @@ export function useYourPasskeySignIn(input: {
     for (const o of result.outcomes)
       if (o.kind === 'open' && o.backupKey && kept.opened.includes(o.appliance))
         holdBackupKey(o.appliance, o.backupKey);
-    if (result.session) onSession(result.session);
     if (personalNeedsResult(result.outcomes)) setDone({ result, open: kept.open });
     else enter(kept.open);
   }, [rawLocale, enter]);
@@ -133,7 +129,7 @@ export function useYourPasskeySignIn(input: {
           title={summary.title}
           text={summary.text}
           rows={personalOutcomeRows(result.outcomes, nameOf, rawLocale)}
-          onContinue={open ? () => enter(open) : result.session ? () => enter(null) : null}
+          onContinue={open ? () => enter(open) : null}
           onAgain={run}
           onOtherWay={() => setDone(null)}
         />

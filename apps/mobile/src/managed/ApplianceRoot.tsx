@@ -627,6 +627,7 @@ function Shell({
       links: props.links,
       ...(!community && { control: props.env.control }),
       updates: props.env.control,
+      personalPasskeys: props.env.control,
       orgId: props.orgId,
       community,
       ...actions,

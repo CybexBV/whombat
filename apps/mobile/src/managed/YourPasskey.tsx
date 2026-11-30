@@ -312,7 +312,7 @@ export function YourPasskeyRows({
     endpoint: devicePeerId,
     owner,
     linkedHere: mine.length > 0,
-    ...(managed.control && { control: managed.control }),
+    ...(managed.personalPasskeys && { control: managed.personalPasskeys }),
   });
   const remove = (id: string) =>
     Alert.alert(C.remove, W.settings.removeConfirm, [

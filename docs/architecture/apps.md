@@ -88,10 +88,10 @@ compact menu (`modules/whombat-menu`, `ui/nativeMenu.tsx`), a message's words ar
 Both phones open the hosted UI's links and use its passkeys: Android through App Links and Credential Manager
 (`apps/web/public/.well-known/assetlinks.json`), the iPhone through Universal Links and AuthenticationServices
 (`apple-app-site-association` beside it). Your passkey, under `whombat.app`, works in both apps through the zone's own
-association files (the iPhone's `webcredentials:whombat.app`). The phone's first screen and its account sign-in offer
-“Sign in with your passkey” first: one touch through control lets the phone in at every Whombat of the passkey's signed
-list, each reached at its own address and kept with the Whombats the phone joined, and opens one; a Whombat that didn't
-answer or refused is said per Whombat, and the account's session is kept when control gives one. Sign-in and security
+association files (the iPhone's `webcredentials:whombat.app`). The phone's first screen offers “Sign in with your
+passkey” first: one touch through control lets the phone in at every Whombat of the passkey's signed list, each reached
+at its own address and kept with the Whombats the phone joined, and opens one; a Whombat that didn't answer or refused
+is said per Whombat. It signs in to no account; the account sign-in keeps its own ways. Sign-in and security
 shows it as one row with Remove, and “Use your passkey on all your Whombats” while others the phone is in lack it; a
 line in the strip offers “Use your passkey here too” (`managed/YourPasskey.tsx`, `managed/yourPasskey.ts`,
 [one-passkey.md](../app/decisions/one-passkey.md)). Android takes shares from other apps and offers a small home-screen status widget (`modules/whombat-live`, RemoteViews) showing the box's name, its last calm status (`homeWidgetStatus` in `packages/client/src/home/greeting.ts`, never naming threads or services) and its saved timestamp formatted at draw time (“as of 14:05” today, “as of yesterday 23:50”, or “as of 21 Nov” older, rolling at midnight without background fetches), updated by the app (`StatusWidgetBridge`) and cleared on sign-out or box removal; the iPhone's share extension and matching WidgetKit home-screen widget both use the app group `group.com.whombat.mobile` and stay gated behind one flag in `apps/mobile/app.config.cjs` until Apple has that group
