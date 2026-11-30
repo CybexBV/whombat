@@ -7,6 +7,8 @@
  * Who sees a channel: `everyone` (no rows) or `picked` (one `channel_members` row per member picked). Opening a channel
  * to everyone clears its rows, so a later `picked` starts from the list sent then, never from a forgotten one; the
  * members sent with `everyone` are ignored. The owner and admins see every channel, so they are never on a list.
+ * Narrowing who sees a channel waits while the release the box would go back to after a failed update doesn't know
+ * who sees which channel (`refusePickedChannelsLater`); opening one to everyone never waits.
  */
 import {
   AssistantListens,
@@ -20,15 +22,24 @@ import {
   type RealtimeEvent,
   topics,
 } from '@whombat/core';
-import { and, eq, inArray, isNull, like, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, like, or } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext, TxSession } from '../commit/types';
 import { defineCommand } from '../commit/types';
 import type { Tx } from '../db/client';
 import { channelMembers, conversations, principals } from '../db/schema/index';
-import { ownerOnlyError } from '../domain/people-on-whombat';
+import { ownerOnlyError, peopleOnWhombat } from '../domain/people-on-whombat';
 import { ApiError, badRequest } from '../lib/errors';
-import { type ChannelAccessRow, channelAudience, channelViewer, seesEveryChannel } from './access';
+import type { Services } from '../services';
+import {
+  type ChannelAccessRow,
+  channelAudience,
+  channelMemberIds,
+  channelRoleOf,
+  channelViewer,
+  seesChannelRow,
+  seesEveryChannel,
+} from './access';
 import { channelRow } from './view';
 
 /** The signed events (ids only, never names or topics). */
@@ -37,6 +48,20 @@ export const CHANNEL_UPDATED_EVENT = 'channel.updated';
 
 /** What the owner hears while channels wait for the next update. */
 export const CHANNELS_LATER_TEXT = 'Channels come with the next update of this Whombat.';
+
+/** What the owner or an admin hears while channels for only some people wait for the next update. */
+export const PICKED_CHANNELS_LATER_TEXT =
+  'Channels for only some people come with the next update of this Whombat.';
+
+/**
+ * Refuses a channel for only some people while the release the box would go back to after a failed update doesn't know
+ * who sees which channel: that release would show it to everyone. The apps word it by the members' code, “that comes
+ * with the next update”, which they know already.
+ */
+export async function refusePickedChannelsLater(services: Pick<Services, 'newerAutomations'>): Promise<void> {
+  if (!(await services.newerAutomations.channelAccessReady()))
+    throw new ApiError('conflict', PICKED_CHANNELS_LATER_TEXT, { details: { code: 'members_later' } });
+}
 
 /** What a member hears when they try what only the owner and admins do. */
 export const OWNER_ONLY_TEXT = 'Only the owner and admins of this Whombat make and change channels.';
@@ -70,6 +95,44 @@ export function publishChannelsChanged(
 ) {
   const event: RealtimeEvent = { type: 'channels.changed', conversationId };
   for (const id of new Set(people)) ctx.publish(topics.me(id), event, eventId ? { eventId } : undefined);
+}
+
+/**
+ * Someone joined, was removed or changed their name or photo: everyone on the Whombat reads the people of the channels
+ * again (`channels.changed`, which a member's device hears). The frame names a channel, so each person is told about
+ * the oldest one they see, never one kept from them; someone who sees none is told nothing, as nothing shows them the
+ * people then.
+ */
+export async function publishPeopleChanged(
+  session: Pick<TxSession, 'tx' | 'publish'>,
+  burrowId: string,
+): Promise<void> {
+  const channels = await session.tx
+    .select({
+      id: conversations.id,
+      kind: conversations.kind,
+      chatArchivedAt: conversations.chatArchivedAt,
+      channelVisibility: conversations.channelVisibility,
+    })
+    .from(conversations)
+    .where(
+      and(
+        eq(conversations.burrowId, burrowId),
+        eq(conversations.kind, 'channel'),
+        isNull(conversations.taskKey),
+      ),
+    )
+    .orderBy(asc(conversations.createdAt), asc(conversations.id));
+  if (!channels.length) return;
+  const picked = await channelMemberIds(
+    session.tx,
+    channels.filter((c) => c.channelVisibility === 'picked').map((c) => c.id),
+  );
+  for (const p of await peopleOnWhombat(session.tx, burrowId)) {
+    const viewer = { role: channelRoleOf(p) };
+    const seen = channels.find((c) => seesChannelRow(c, viewer, picked.get(c.id)?.includes(p.id) ?? false));
+    if (seen) session.publish(topics.me(p.id), { type: 'channels.changed', conversationId: seen.id });
+  }
 }
 
 /** The ids of everyone who sees the channel as it is in `tx` now. */
@@ -173,6 +236,7 @@ export const createChannel = defineCommand({
     if (!(await ctx.services.newerAutomations.membersReady()))
       throw new ApiError('conflict', CHANNELS_LATER_TEXT, { details: { code: 'members_later' } });
     const picked = input.visibility === 'picked';
+    if (picked) await refusePickedChannelsLater(ctx.services);
     const memberIds = picked ? await pickableMembers(tx, ctx.burrow.id, input.memberIds ?? []) : [];
     const id = newId('conversation');
     const [row] = await tx
@@ -258,6 +322,9 @@ export const updateChannel = defineCommand({
       if (now.size !== memberIds.length || memberIds.some((id) => !now.has(id))) changed.push('memberIds');
     }
     if (!changed.length) return { conversationId: row.id, changed };
+    // Narrowing who sees it waits like making it for only some people; opening it to everyone never does.
+    if ((picked && changed.includes('visibility')) || changed.includes('memberIds'))
+      await refusePickedChannelsLater(ctx.services);
     if (Object.keys(set).length) await tx.update(conversations).set(set).where(eq(conversations.id, row.id));
     if (!picked) await tx.delete(channelMembers).where(eq(channelMembers.conversationId, row.id));
     else if (memberIds) await setChannelMembers(ctx, row.id, memberIds);

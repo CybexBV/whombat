@@ -61,7 +61,10 @@ export type EnrollInviteAcceptInput = z.infer<typeof EnrollInviteAcceptInput>;
 /* Settings → People (the owner's) ---------------------------------------------------------------------------- */
 
 export const MembersListInput = z.strictObject({});
-/** The members (not the removed ones), newest last; the invitations not used, withdrawn or expired; the most there may be. */
+/**
+ * The members (not the removed ones), newest last; the invitations not used, withdrawn or expired (an admin's list: only
+ * those the admin made, the ones they may withdraw); the most there may be.
+ */
 export const MembersListOutput = z.object({
   members: z.array(Member).max(MEMBERS_MAX),
   invites: z.array(MemberInvite).max(MEMBERS_MAX),

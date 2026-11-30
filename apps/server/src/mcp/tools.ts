@@ -255,9 +255,20 @@ function keepCappedHere(ctx: ToolContext, conversationId: string): void {
  * reads and finds nothing there, so asking the assistant never opens a channel they were kept out of. The turn's own
  * conversation stays readable: it answers there. A capped turn that can't name who asked keeps to its own channel.
  */
-export async function hiddenFromAsker(ctx: ToolContext): Promise<string[]> {
-  return channelsHiddenFromTurn(ctx.services.db, { ...ctx.dispatch, burrowId: ctx.burrowId });
+export function hiddenFromAsker(ctx: ToolContext): Promise<string[]> {
+  let hidden = hiddenPerCall.get(ctx);
+  if (!hidden) {
+    hidden = channelsHiddenFromTurn(ctx.services.db, { ...ctx.dispatch, burrowId: ctx.burrowId });
+    hiddenPerCall.set(ctx, hidden);
+  }
+  return hidden;
 }
+
+/**
+ * `hiddenFromAsker` read once per tool call, which may check several conversations it names. Read again on the next
+ * call, not kept for the turn: someone taken out of a channel loses it at once, also in a turn already going.
+ */
+const hiddenPerCall = new WeakMap<ToolContext, Promise<string[]>>();
 
 /** “Not found” for a conversation in a channel the person who asked doesn't see, as for one that doesn't exist. */
 async function keepToAsker(ctx: ToolContext, conversationId: string, what: string): Promise<void> {
@@ -309,13 +320,15 @@ async function keepToOwnBranch(ctx: ToolContext, repo: string, branch: string): 
   );
 }
 
-/** A run of the burrow, by number, whose room the turn may act in. */
+/** A run of the burrow, by number, whose room the turn may act in: not a channel the member who asked doesn't see. */
 async function runInTurn(ctx: ToolContext, number: number): Promise<void> {
   const [row] = await ctx.services.db
     .select({ conversationId: runs.conversationId })
     .from(runs)
     .where(and(eq(runs.burrowId, ctx.burrowId), eq(runs.number, number)));
-  if (row) keepInTurn(ctx, row.conversationId);
+  if (!row) return;
+  keepInTurn(ctx, row.conversationId);
+  await keepToAsker(ctx, row.conversationId, 'Run');
 }
 
 /**
@@ -495,6 +508,8 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
 
   start_run: async (ctx, input) => {
     keepInTurn(ctx, input.conversationId);
+    // A run and its card go where it says: never into a channel the member who asked doesn't see.
+    await keepToAsker(ctx, input.conversationId, 'Conversation');
     // A named plan step keeps to the same rules as reading the plan (WS-03, BP-C35).
     if (input.planStep) await planForAgent(ctx, input.planStep.planId);
     // A run whose checkout can't be made here could only fail: refused now, with what is missing and where a person fixes
@@ -554,6 +569,7 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
   request_approval: async (ctx, input) => {
     if (input.conversationId) keepInTurn(ctx, input.conversationId);
     keepCappedHere(ctx, input.conversationId);
+    await keepToAsker(ctx, input.conversationId, 'Conversation');
     if (await asksNetworkForGit(ctx, input)) throw conflict(NO_NETWORK_FOR_GIT);
     return run(ctx, requestApproval, { ...input, dispatchId: ctx.dispatch.id }, (r) => ({
       approvalId: r.approvalId,
@@ -565,6 +581,8 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
   perform_action: async (ctx, input) => {
     keepInTurn(ctx, input.conversationId);
     keepCappedHere(ctx, input.conversationId);
+    // Its card, when it asks first, goes where it says.
+    await keepToAsker(ctx, input.conversationId, 'Conversation');
     return run(ctx, performAction, input, (r) => ({ result: r.result }));
   },
 
