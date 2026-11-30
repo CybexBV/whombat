@@ -1,7 +1,8 @@
-# Digger: Whombat's own engine (plan, reviewed draft)
+# Digger: Whombat's own engine (plan)
 
-Status: proposal, 30 November 2026, revised after two council rounds. Nothing here is decided until the owner accepts
-it; then its choices become rows in `docs/decisions/digger.md` and `DECISIONS.md`.
+Status: accepted 30 November 2026, built behind the `diggerNewChats` developer setting. Its choices — including both
+Claude forms in the pilot and building parity behind the setting before the decision — are recorded in
+`docs/decisions/digger.md` and `DECISIONS.md`.
 
 ## The goal
 
