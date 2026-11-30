@@ -1,4 +1,4 @@
-# Digger: Whombat's own engine (DGR-01…DGR-33)
+# Digger: Whombat's own engine (DGR-01…DGR-36)
 
 Owner accepted [the Digger plan](../digger/plan.md) on 30 November 2026, with two choices settled at acceptance:
 the pilot supports both Claude forms (the owner's own plan and the AI gateway), and parity work may be built behind
@@ -40,3 +40,6 @@ decision.
 | DGR-31 | **A thread's engine has its own table (`chat_thread_engines`), apart from its model choice**; no row means Hermes. | Changing or clearing a thread's model must never move it to another engine. |
 | DGR-32 | **Digger's built-in tools carry the names Whombat's policy and activity already know** (`Read`, `Write`, `Edit`, `Glob`, `Grep`, `Bash`, `mcp__whombat__…`). | The turn's policy, the profile's read-only skills and the activity view work for both engines without a second copy. |
 | DGR-33 | **Both engines report the same turn phases** (`timing` events, one `turn.timing` line per turn with peak pod memory); Hermes's first model request comes from the Whombat plugin's hooks. | Speed is judged by the same clock for both engines on the same box. |
+| DGR-34 | **The runner reports Digger's readiness beside Hermes's** (files, Node, Claude Code, storage) and advertises `digger` in its claim only while Digger is ready; a not-ready Digger keeps its turns on Hermes. | A box where Digger can't start must never take a Digger turn it would fail. |
+| DGR-35 | **A development box runs Digger on the scripted model, or on the machine's own Claude sign-in when one is there**, and only with the scripted Hermes outside production; `WHOMBAT_DIGGER_SCRIPTED=1` forces the scripted model. | Developers try real Digger turns without a managed sign-in, while a live Whombat never uses a host login or the fake model. |
+| DGR-36 | **Digger's post-answer review and `skill_manage` follow Hermes's**: the same cadence and unattended guards (memory add-only, no deletes, read before write, the skills scan) and Hermes's per-skill lock files; no hub tool for the agent, the hub stays in Settings → Skills. | Both engines keep the same memory and skills safely, and Dusty gets no tool under Digger it doesn't have under Hermes. |

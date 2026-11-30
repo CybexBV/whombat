@@ -79,10 +79,38 @@ export const HermesCheck = z.object({
 });
 export type HermesCheck = z.infer<typeof HermesCheck>;
 
+/** Why Digger isn't ready on this Whombat. */
+export const DIGGER_PROBLEMS = [
+  'missing_files',
+  'node_version',
+  'claude_missing',
+  'claude_version',
+  'claude_broken',
+  'storage',
+] as const;
+export const DiggerProblem = z.enum(DIGGER_PROBLEMS);
+export type DiggerProblem = z.infer<typeof DiggerProblem>;
+
+/** Digger as the runner found it, beside Hermes and the CLIs: ready or not, and why not. */
+export const DiggerCheck = z.object({
+  ready: z.boolean(),
+  /** Why it isn't ready; null when it is. */
+  problem: DiggerProblem.nullable(),
+  /** Plain-English reason when not ready; null when ready. */
+  detail: z.string().max(500).nullable(),
+  /** Detected Node version string when checked. */
+  nodeVersion: z.string().max(120).nullable().optional(),
+  /** Detected Claude Code version string when checked. */
+  claudeVersion: z.string().max(120).nullable().optional(),
+});
+export type DiggerCheck = z.infer<typeof DiggerCheck>;
+
 /** What a runner reports about its host in its heartbeats. */
 export const RunnerStatus = z.object({
   /** Hermes, which runs every turn (CT-1160). */
   hermes: HermesCheck,
+  /** Digger as the runner found it, when enabled; absent on older runners or when disabled. */
+  digger: DiggerCheck.optional(),
   /** One check per CLI. */
   providers: z.array(ProviderCheck).max(LIVE_PROVIDERS.length),
   sandbox: z.object({ claude: SandboxCheck.optional(), codex: SandboxCheck.optional() }).optional(),
@@ -115,6 +143,8 @@ export const AgentSetupStatus = z.object({
   }),
   /** Hermes as the connected runner last reported it (CT-1160); null until one has. */
   hermes: HermesCheck.nullable(),
+  /** Digger as the connected runner last reported it; absent or null when not reported. */
+  digger: DiggerCheck.nullable().optional(),
   /** Claude Code, then ChatGPT. */
   providers: z.array(ProviderSetup),
   /** What a new agent uses when nobody picks (`defaultAgentProvider`). */

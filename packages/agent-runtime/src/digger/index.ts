@@ -1,4 +1,12 @@
 export {
+  type ClaudeReadinessResult,
+  checkDiggerReadiness,
+  type DiggerReadiness,
+  type DiggerReadinessOptions,
+  type DiggerReadinessProblem,
+  defaultDiggerEngineFiles,
+} from '@whombat/digger/readiness';
+export {
   DIGGER_BUNDLE_PATH,
   DIGGER_ENTRY_ENV,
   type PodDiggerConfig,

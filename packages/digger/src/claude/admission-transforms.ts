@@ -1,16 +1,18 @@
 /**
- * Pure request/response transforms for the request-scoped admission relay:
- * prompt-cache stability, queried tool-result restoration, breakpoint pinning,
- * eager tool-argument streaming, gzip eligibility/rejection detection, SSE capture,
- * and HTTP CONNECT proxy resolution.
+ * Pure request/response transforms for the request-scoped admission relay around Claude Code (`claude -p`).
+ *
+ * Digger's single prompt-cache plan lives in `context/cache.ts`; these transforms only stabilize the raw
+ * wire body emitted by Claude Code itself (restoring host tool results, moving trailing date reminders,
+ * keeping native breakpoints within `MAX_CACHE_BREAKPOINTS`, and honoring `oneShot` from the cache plan).
  */
 import { isIP } from 'node:net';
+import { MAX_CACHE_BREAKPOINTS } from '../context/cache.js';
 
 type Obj = Record<string, unknown>;
 
 export const UNCACHEABLE_TYPES: ReadonlySet<string> = new Set(['thinking', 'redacted_thinking']);
 export const CACHE_LOOKBACK = 20;
-export const MAX_BREAKPOINTS = 4;
+export const MAX_BREAKPOINTS = MAX_CACHE_BREAKPOINTS;
 export const GZIP_HOSTS: ReadonlySet<string> = new Set(['api.anthropic.com']);
 export const GZIP_MIN_BYTES = 4096;
 

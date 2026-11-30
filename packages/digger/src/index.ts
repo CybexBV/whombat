@@ -15,6 +15,7 @@ export {
   type WarmSession,
   WarmSessionStore,
 } from './runner.js';
+export { createScriptedDevTransport, type ScriptedDevTransportOptions } from './scripted.js';
 export {
   DEFAULT_MAX_CONCURRENT_TURNS,
   DIGGER_VERSION,
@@ -23,3 +24,25 @@ export {
   MAX_CONCURRENT_TURNS,
 } from './server.js';
 export { DIGGER_SKELETON_REPLY, SkeletonTurnRunner, type SkeletonTurnRunnerOptions } from './skeleton.js';
+export {
+  type AdaptRegistryOptions,
+  type AdaptSimpleToolOptions,
+  adaptRegistryToLoopTools,
+  adaptSimpleTool,
+  createWriteRecorderBridge,
+  type SimpleToolShape,
+  writeLabelForTool,
+} from './tool-adapter.js';
+export {
+  chooseModelTransport,
+  DEFAULT_DIGGER_MODEL,
+  type TransportChooser,
+  type TransportChooserContext,
+} from './transport.js';
+export {
+  DiggerTurnRunner,
+  type DiggerTurnRunnerOptions,
+  type ExtraToolsBundle,
+  type ExtraToolsContext,
+  type ExtraToolsProvider,
+} from './turn-runner.js';

@@ -2,6 +2,7 @@
  * Digger's agent turn loop, modelled on Pi's `pi-agent-core` with Whombat's crash-safety,
  * timing, prompt-cache, steering, and per-request tool/effort semantics.
  */
+import { planModelRequestCache } from '../context/cache.js';
 import {
   type ModelAssistantMessage,
   type ModelContentBlock,
@@ -19,12 +20,12 @@ import {
   type ModelUsage,
 } from '../model/types.js';
 import type { DiggerSession } from '../session/store.js';
+import { mapModelErrorInfo, mapModelFailure, TurnUsageAccumulator } from '../usage/index.js';
 import {
   type CompletedWrite,
   formatUncertainWriteRefusal,
   UNCERTAIN_WRITE_ERROR_CODE,
 } from '../writes/types.js';
-import { buildCacheBreakpoints } from './cache.js';
 import {
   createRepeatGuardState,
   formatRepeatStopMessage,
@@ -42,7 +43,6 @@ import {
   type QueuedMessage,
   type RunDiggerLoopOptions,
 } from './types.js';
-import { addModelUsage, addTurnUsage, createUsageAccumulator, snapshotUsage } from './usage.js';
 
 const MAX_MODEL_CALLS_ERROR_CODE = 'max_model_calls';
 
@@ -377,7 +377,7 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
   const now = options.now ?? Date.now;
   const signal = options.signal ?? new AbortController().signal;
 
-  const usageAcc = createUsageAccumulator();
+  const usageAcc = new TurnUsageAccumulator();
   let modelCalls = 0;
   let lastFinalText = '';
   let activeSessionId: string | null = resumeSessionId ?? null;
@@ -389,12 +389,20 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
       sessionId: activeSessionId,
       finalText: lastFinalText,
       modelCalls,
-      usage: snapshotUsage(usageAcc),
+      usage: usageAcc.snapshotOrZero(),
     };
   };
 
   const finishError = async (
-    error: ModelErrorInfo | { message: string; code: string; retryable: boolean },
+    error:
+      | ModelErrorInfo
+      | {
+          message: string;
+          code?: string;
+          retryable: boolean;
+          credentialState?: 'quota_exhausted' | 'auth_expired' | 'auth_revoked' | 'outage';
+          credentialUntil?: string;
+        },
     status: DiggerLoopResult['status'] = 'error',
   ): Promise<DiggerLoopResult> => {
     queue?.close();
@@ -413,8 +421,12 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
       sessionId: activeSessionId,
       finalText: lastFinalText,
       modelCalls,
-      usage: snapshotUsage(usageAcc),
-      error,
+      usage: usageAcc.snapshotOrZero(),
+      error: {
+        message: error.message,
+        code: error.code ?? 'error',
+        retryable: error.retryable,
+      },
     };
   };
 
@@ -474,7 +486,7 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
         sessionId: session.id,
         finalText: '',
         modelCalls: 0,
-        usage: snapshotUsage(usageAcc),
+        usage: usageAcc.snapshotOrZero(),
         error: err,
         uncertainWrites: inspection.uncertain,
       };
@@ -551,25 +563,46 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
       }
 
       const currentTools = resolveTools();
-      const currentSystem = resolveSystem();
-      const toolDefs: ModelToolDefinition[] = currentTools.map((t) => ({
+      let currentSystem = resolveSystem();
+      let toolDefs: readonly ModelToolDefinition[] = currentTools.map((t) => ({
         name: t.name,
         description: t.description,
         inputSchema: t.inputSchema,
       }));
-      const messagesSnapshot = session.messages;
-      const cache = buildCacheBreakpoints({
+      let messagesSnapshot: readonly ModelMessage[] = session.messages;
+
+      if (options.beforeModelCall) {
+        const patch = await options.beforeModelCall({
+          session,
+          messages: messagesSnapshot,
+          system: currentSystem,
+          tools: toolDefs,
+          model: options.model,
+          modelCalls,
+          usage: usageAcc.snapshotOrZero(),
+          signal,
+        });
+        if (signal.aborted) {
+          return finishCancelled();
+        }
+        if (patch?.messages) messagesSnapshot = patch.messages;
+        if (patch?.system !== undefined) currentSystem = patch.system;
+        if (patch?.tools) toolDefs = patch.tools;
+      }
+
+      const plannedCache = planModelRequestCache({
         system: currentSystem,
         tools: toolDefs,
         messages: messagesSnapshot,
         ttl: options.cache?.ttl,
         oneShot: options.cache?.oneShot,
+        lateBlock: options.cache?.lateBlock,
       });
 
       const request: ModelRequest = {
         model: options.model,
         ...(currentSystem !== undefined ? { system: currentSystem } : {}),
-        messages: messagesSnapshot,
+        messages: plannedCache.messages,
         ...(toolDefs.length > 0 ? { tools: toolDefs } : {}),
         ...(options.effort !== undefined ? { effort: options.effort } : {}),
         ...(options.reasoning !== undefined ? { reasoning: options.reasoning } : {}),
@@ -578,7 +611,7 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
         ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
         ...(options.topP !== undefined ? { topP: options.topP } : {}),
         ...(options.responseFormat !== undefined ? { responseFormat: options.responseFormat } : {}),
-        cache,
+        cache: plannedCache.cache,
         ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
         signal,
       };
@@ -596,24 +629,21 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
         return finishCancelled();
       }
       if (streamResult.kind === 'error') {
-        return await finishError(streamResult.error, 'error');
+        const mapped = options.mapModelError
+          ? options.mapModelError(streamResult.error)
+          : mapModelErrorInfo(streamResult.error, { model: options.model, now: new Date(now()) });
+        return await finishError(mapped, 'error');
       }
 
-      addModelUsage(usageAcc, streamResult.usage);
+      usageAcc.recordCall(streamResult.usage);
 
       if (streamResult.stopReason === 'refusal') {
         const refusalText =
           streamResult.refusal?.trim() ||
           streamResult.text.trim() ||
           'The model declined to answer this request.';
-        return await finishError(
-          {
-            message: refusalText,
-            code: 'refusal',
-            retryable: false,
-          },
-          'error',
-        );
+        const mapped = mapModelFailure({ kind: 'refused', detail: refusalText, code: 'refusal' });
+        return await finishError(mapped, 'error');
       }
 
       // Persist the assistant message BEFORE executing any tool (crash durability invariant).
@@ -659,7 +689,7 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
 
         // Fold any nested model usage reported by tools (such as delegated children) into this turn.
         for (const childUsage of batch.usages) {
-          addTurnUsage(usageAcc, childUsage);
+          usageAcc.recordSubRun(childUsage);
         }
 
         // Save results strictly in the order the model asked.
@@ -682,7 +712,7 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
 
         if (batch.terminate) {
           lastFinalText = streamResult.text;
-          await emit({ type: 'final', text: lastFinalText, usage: snapshotUsage(usageAcc) });
+          await emit({ type: 'final', text: lastFinalText, usage: usageAcc.snapshotOrZero() });
           continueInner = false;
         } else {
           // Inject any steers that arrived during tool execution before the next model call.
@@ -697,7 +727,7 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
       } else {
         // Model answered without tool calls: emit `final` with the answer so far and cumulative usage.
         lastFinalText = streamResult.text;
-        await emit({ type: 'final', text: lastFinalText, usage: snapshotUsage(usageAcc) });
+        await emit({ type: 'final', text: lastFinalText, usage: usageAcc.snapshotOrZero() });
 
         // Only absorb a steer after `final` if another model call fits inside the turn's call cap;
         // otherwise close and let the answer stand so the steer runs as its own turn.
@@ -734,7 +764,7 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
       sessionId: session.id,
       finalText: lastFinalText,
       modelCalls,
-      usage: snapshotUsage(usageAcc),
+      usage: usageAcc.snapshotOrZero(),
     };
   }
 }

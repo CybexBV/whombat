@@ -448,13 +448,20 @@ async function admitToPod(
   const { managed, input, step } = plan;
   const pods = deps.pods;
   if (!pods) throw new Error('no pods here');
+  const allowScriptedDigger =
+    process.env.NODE_ENV !== 'production' &&
+    (deps.host?.env?.NODE_ENV ?? process.env.NODE_ENV) !== 'production' &&
+    deps.registry.hermesScripted?.() === true;
   const shape: PodShape = {
     profile: needs.profile,
     bin: needs.bin,
     installs: needs.installs,
     readable: needs.readable,
     path: needs.path,
-    env: needs.env,
+    env: {
+      ...needs.env,
+      ...(allowScriptedDigger ? { WHOMBAT_DIGGER_ALLOW_SCRIPTED: '1' } : {}),
+    },
     credential: podCredential(plan, task, needs),
     denied: [...(managed.sandbox?.config.deniedPaths ?? []), ...(needs.denied ?? [])],
     mcpUrl: input.mcp.url,

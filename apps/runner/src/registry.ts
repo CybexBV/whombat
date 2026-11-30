@@ -21,14 +21,18 @@
  * claimed, and the server decides whether such a turn may run without a sign-in (`WHOMBAT_ALLOW_SCRIPTED`).
  */
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   type AgentProvider,
   type Availability,
   type CliKind,
+  checkDiggerReadiness,
   checkHermes,
   cliAvailability,
   DiggerProvider,
   type DiggerProviderOptions,
+  type DiggerReadiness,
+  defaultDiggerEngineFiles,
   HermesProvider,
   type HermesProviderOptions,
   hermesBin,
@@ -45,6 +49,7 @@ import {
   type AgentProvider as AgentProviderKind,
   AiGatewaySwitches,
   DEFAULT_AGENT_ENGINE,
+  type DiggerCheck,
   type HermesCheck,
   type ProviderCheck,
   type ProviderModel,
@@ -153,6 +158,27 @@ function describeHermes(check: HermesCheck): string {
   return `hermes: not ready (${check.problem}: ${check.detail ?? ''})`;
 }
 
+function describeDigger(check: DiggerCheck): string {
+  if (check.ready) {
+    const parts = [
+      check.nodeVersion ? `node ${check.nodeVersion}` : null,
+      check.claudeVersion ? `claude ${check.claudeVersion}` : null,
+    ].filter(Boolean);
+    return parts.length ? `digger: ready (${parts.join(', ')})` : 'digger: ready';
+  }
+  return `digger: not ready (${check.problem ?? 'missing_files'}: ${check.detail ?? ''})`;
+}
+
+function toDiggerCheck(readiness: DiggerReadiness): DiggerCheck {
+  return {
+    ready: readiness.ready,
+    problem: readiness.problem,
+    detail: readiness.reason ? readiness.reason.slice(0, 500) : null,
+    nodeVersion: readiness.nodeVersion ? readiness.nodeVersion.slice(0, 120) : null,
+    claudeVersion: readiness.claudeVersion ? readiness.claudeVersion.slice(0, 120) : null,
+  };
+}
+
 export interface RegistryOptions {
   log?: (msg: string) => void;
   /**
@@ -163,11 +189,13 @@ export interface RegistryOptions {
   hermes?: Partial<Omit<HermesProviderOptions, 'kind'>>;
   /**
    * Digger's options (`DiggerProviderOptions` minus `kind`), or `false` to disable Digger on this runner.
-   * Enabled automatically when Digger's bundle or dev entry is resolvable (or `connect` is provided in tests).
+   * Enabled automatically when `checkDiggerReadiness` reports ready (or `connect` is provided in tests).
    */
   digger?: Partial<Omit<DiggerProviderOptions, 'kind'>> | false;
   /** How Hermes is checked instead of `checkHermes` (unit tests). */
   hermesCheck?: () => Promise<HermesCheck>;
+  /** How Digger is checked instead of `checkDiggerReadiness` (unit tests). */
+  diggerCheck?: () => Promise<DiggerReadiness>;
   /** How a CLI is checked instead of `cliAvailability` (unit tests). */
   cliCheck?: (kind: CliKind) => Promise<Availability>;
   /**
@@ -224,9 +252,9 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
       }),
     ]),
   );
+  const root = options.hermes?.root ?? hermesRoot(env);
   const diggerOptions = options.digger === false ? null : (options.digger ?? {});
-  const diggerReady = diggerOptions !== null && Boolean(diggerOptions.connect || resolveDiggerPodConfig(env));
-  const diggerProviders = diggerReady
+  const diggerProviders = diggerOptions
     ? new Map<AgentProviderKind, DiggerProvider>(
         (['claude', 'codex', 'local'] as const).map((kind) => [
           kind,
@@ -235,7 +263,7 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
             kind,
             env,
             hermesBin: bin,
-            root: options.hermes?.root ?? hermesRoot(env),
+            root,
             ...(options.hermes?.log ? { log: options.hermes.log } : {}),
           }),
         ]),
@@ -244,6 +272,16 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
   const clis = new Map<CliKind, CliEntry>();
   let hermes: HermesCheck = { ready: false, version: null, problem: 'broken', detail: 'Not checked yet.' };
   let hermesAt = 0;
+  let digger: DiggerCheck | null = diggerOptions
+    ? {
+        ready: false,
+        problem: 'missing_files',
+        detail: 'Not checked yet.',
+        nodeVersion: null,
+        claudeVersion: null,
+      }
+    : null;
+  let diggerAt = 0;
   let checkedAt = new Date(now()).toISOString();
   let watched = options.watch?.() ?? null;
 
@@ -331,7 +369,7 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
       (() =>
         checkHermes({
           bin,
-          root: options.hermes?.root ?? hermesRoot(env),
+          root,
           env,
         }))
     )().catch(
@@ -350,6 +388,76 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
     return changed ? describeHermes(next) : null;
   }
 
+  async function checkDiggerEngine(): Promise<string | null> {
+    if (!diggerOptions) return null;
+    const next = await (async (): Promise<DiggerCheck> => {
+      if (options.diggerCheck) {
+        return toDiggerCheck(await options.diggerCheck());
+      }
+      const cfg = diggerOptions.connect ? null : resolveDiggerPodConfig(env);
+      if (!diggerOptions.connect && !cfg) {
+        return {
+          ready: false,
+          problem: 'missing_files',
+          detail: 'Digger isn’t installed on this Whombat.',
+          nodeVersion: process.versions.node,
+          claudeVersion: null,
+        };
+      }
+      const engineFiles = diggerOptions.connect
+        ? []
+        : cfg?.bundled
+          ? [cfg.entry]
+          : [...new Set([...(cfg ? [cfg.entry] : []), ...defaultDiggerEngineFiles({ env })])];
+      const requireClaude = !diggerOptions.connect && !isScriptedHermes(hermes.version);
+      const readiness = await checkDiggerReadiness({
+        profileDir: join(root, 'check'),
+        engineFiles,
+        env,
+        requireClaude,
+        claudeCheck: async () => {
+          const c = clis.get('claude')?.check;
+          if (!c) {
+            return { ok: false, problem: 'claude_missing', reason: 'Claude Code hasn’t been checked yet.' };
+          }
+          if (c.state === 'ready' || c.state === 'logged_out') {
+            return { ok: true, version: c.version };
+          }
+          if (c.state === 'missing') {
+            return {
+              ok: false,
+              problem: 'claude_missing',
+              reason: c.detail ?? 'Claude Code isn’t installed on this Whombat.',
+            };
+          }
+          return {
+            ok: false,
+            problem: 'claude_broken',
+            reason: c.detail ?? 'Claude Code couldn’t start on this Whombat.',
+          };
+        },
+      });
+      return toDiggerCheck(readiness);
+    })().catch(
+      (err: unknown): DiggerCheck => ({
+        ready: false,
+        problem: 'missing_files',
+        detail: (err instanceof Error ? err.message : String(err)).slice(0, 500),
+        nodeVersion: process.versions.node,
+        claudeVersion: null,
+      }),
+    );
+    const before = digger;
+    digger = next;
+    diggerAt = now();
+    const changed =
+      !before ||
+      before.ready !== next.ready ||
+      before.problem !== next.problem ||
+      before.detail !== next.detail;
+    return changed ? describeDigger(next) : null;
+  }
+
   await checkEngine();
   notes.push(describeHermes(hermes));
   for (const kind of CLIS) {
@@ -362,6 +470,10 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
     notes.push(describe(entry.check));
   }
   notes.push(describe(chatgptCheck()));
+  if (diggerOptions) {
+    await checkDiggerEngine();
+    if (digger) notes.push(describeDigger(digger));
+  }
   for (const n of notes) options.log?.(n);
 
   /** Ready to run here, signed in or not (a turn signs in with the person's sign-in, or goes another way). */
@@ -373,6 +485,7 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
   /** The AI gateway's switches (AIG-16), from the heartbeats. */
   let gateway: GatewaySwitches = { claude: false, codex: false };
   const scripted = () => isScriptedHermes(hermes.version);
+  const diggerIsReady = () => Boolean(diggerProviders && digger?.ready);
   const claims = (): AgentProviderKind[] => {
     if (!hermes.ready) return [];
     if (scripted()) return [...LIVE_PROVIDERS, 'local'];
@@ -380,7 +493,7 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
   };
   const engines = (): AgentEngine[] => {
     if (!hermes.ready) return [];
-    return diggerProviders ? ['hermes', 'digger'] : ['hermes'];
+    return diggerIsReady() ? ['hermes', 'digger'] : ['hermes'];
   };
   return {
     claims,
@@ -388,6 +501,7 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
     for(configured, route) {
       if (!hermes.ready) return null;
       const engine: AgentEngine = route?.engine ?? DEFAULT_AGENT_ENGINE;
+      if (engine === 'digger' && !diggerIsReady()) return null;
       const map = engine === 'digger' ? diggerProviders : providers;
       const provider = map?.get(configured) ?? null;
       if (!provider) return null;
@@ -410,6 +524,7 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
       };
       return {
         hermes,
+        ...(digger ? { digger } : {}),
         // With the models each lists (ME-04).
         providers: [
           ...[...clis.entries()].map(([kind, e]) => withModels(kind, e.check)),
@@ -435,11 +550,13 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
         ([, e]) => changedInputs || isDue(e.check.state === 'ready', e.checkedAt),
       );
       const engineDue = isDue(hermes.ready, hermesAt);
-      if (due.length === 0 && !engineDue) return [];
+      const diggerDue = digger !== null && (changedInputs || due.length > 0 || isDue(digger.ready, diggerAt));
+      if (due.length === 0 && !engineDue && !diggerDue) return [];
       const changed = [
         ...(engineDue ? [await checkEngine()] : []),
         ...(await Promise.all(due.map(([kind, e]) => check(kind, e)))),
       ];
+      if (diggerDue) changed.push(await checkDiggerEngine());
       checkedAt = new Date(now()).toISOString();
       const lines = changed.filter((l): l is string => l !== null);
       for (const l of lines) options.log?.(l);

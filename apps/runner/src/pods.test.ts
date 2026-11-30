@@ -858,8 +858,10 @@ describe('PodManager', () => {
 
   it('quiesce stops Digger and restarts it afterwards; forgetDiggerSession evicts warm copies without waking cold Digger', async () => {
     const pods = manager({ digger: () => resolveDiggerPodConfig(process.env) });
-    const profile = shape(root).profile;
-    const turn1 = await pods.admit(shape(root), routes('d1'), undefined, { engine: 'digger' });
+    // The real engine refuses a turn without a model; this one runs on the development fake model.
+    const diggerShape = shape(root, { env: { ...shape(root).env, WHOMBAT_DIGGER_ALLOW_SCRIPTED: '1' } });
+    const profile = diggerShape.profile;
+    const turn1 = await pods.admit(diggerShape, routes('d1'), undefined, { engine: 'digger' });
     const podSocket1 = join(tasks[0]?.cwd as string, 'pod.sock');
     // Before Digger starts, forgetDiggerSession returns false without booting Digger.
     expect(await forgetDiggerSession(profile, 'digger:11111111-1111-4111-8111-111111111111')).toBe(false);
@@ -928,7 +930,7 @@ describe('PodManager', () => {
     lift();
 
     // A subsequent Digger turn starts a fresh pod and starts Digger again on connect.
-    const turn2 = await pods.admit(shape(root), routes('d2'), undefined, { engine: 'digger' });
+    const turn2 = await pods.admit(diggerShape, routes('d2'), undefined, { engine: 'digger' });
     expect(tasks).toHaveLength(2);
     const conn2 = await turn2.connect(join(root, 'workspaces', 'repo'));
     expect(await diggerHandshake(conn2.socket)).toMatchObject({ type: 'ready' });

@@ -229,8 +229,7 @@ export class DiggerServer {
         this.#protocolError(conn, 'Duplicate hello handshake.', { close: true });
         return;
       case 'session.forget': {
-        const dropped = this.sessions.forget(msg.sessionId);
-        this.#send(conn, { type: 'session.forgotten', sessionId: msg.sessionId, dropped });
+        void this.#forgetSession(conn, msg.sessionId);
         return;
       }
       case 'turn.start': {
@@ -288,6 +287,25 @@ export class DiggerServer {
         return;
       }
     }
+  }
+
+  async #forgetSession(conn: ClientConn, sessionId: string): Promise<void> {
+    const warmDropped = this.sessions.forget(sessionId);
+    let storeDropped = false;
+    if (this.#runner.forgetSession) {
+      try {
+        storeDropped = await this.#runner.forgetSession(sessionId);
+      } catch (err) {
+        this.#log(
+          `session.forget failed for ${sessionId}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+    this.#send(conn, {
+      type: 'session.forgotten',
+      sessionId,
+      dropped: warmDropped || storeDropped,
+    });
   }
 
   #resolvePendingAsks(turn: ManagedTurn, reason: string): void {

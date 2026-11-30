@@ -5,9 +5,12 @@
  * turn's at once (`TurnResources`), so a step that fails leaves nothing behind.
  */
 
+import { existsSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { join } from 'node:path';
 import {
   type AgentProvider,
+  type CredentialOwner,
   type EgressAllowance,
   endpointAllowance,
   type TurnInput,
@@ -61,6 +64,53 @@ function setupSteps({ ctx, deps, id }: Pick<TurnScope, 'ctx' | 'deps' | 'id'>): 
   };
 }
 
+/**
+ * Development-only local Claude Code sign-in for Digger when `pnpm dev` runs on a machine where
+ * Claude Code is signed in and the burrow has no managed credential yet. Ignored in production or
+ * outside scripted development mode so a live Whombat never falls back to a host login.
+ */
+function devLocalClaudeOwner(
+  turn: Pick<TurnScope, 'ctx' | 'deps' | 'id'>,
+  provider: AgentProvider,
+  viaGateway: GatewayDispatchContext | null,
+  input: TurnInput,
+): { owner: CredentialOwner; credential: TurnCredential } | null {
+  const { ctx, deps, id } = turn;
+  const hostEnv = deps.host?.env ?? process.env;
+  if (process.env.NODE_ENV === 'production' || hostEnv.NODE_ENV === 'production') return null;
+  if (!deps.registry.hermesScripted?.()) return null;
+  if (ctx.dispatch.engine !== 'digger' || provider.kind !== 'claude') return null;
+  if (ctx.credential || viaGateway || hostEnv.WHOMBAT_DIGGER_SCRIPTED === '1') return null;
+  const raw = hostEnv.WHOMBAT_DEV_CLAUDE_CONFIG_DIR?.trim();
+  if (!raw) return null;
+  let dir: string;
+  try {
+    dir = realpathSync(raw);
+    if (!existsSync(join(dir, '.credentials.json'))) return null;
+  } catch {
+    return null;
+  }
+  const credential: TurnCredential = {
+    workflow: 'PI',
+    provider: 'claude',
+    authMode: 'subscription_cli',
+    home: dir,
+    env: { CLAUDE_CONFIG_DIR: dir },
+  };
+  input.credential = credential;
+  const confinement = input.host?.confinement;
+  input.host = {
+    ...input.host,
+    credentialHome: dir,
+    ...(confinement ? { confinement: { ...confinement, denyRead: [...confinement.denyRead, dir] } } : {}),
+  };
+  deps.log('info', `${ctx.agent.name} · development Claude sign-in (local)`, { dispatchId: id });
+  return {
+    owner: { account: 'dev/local', provider: 'claude', authMode: 'subscription', home: dir },
+    credential,
+  };
+}
+
 export async function prepareTurn(
   turn: TurnScope,
   start: {
@@ -89,12 +139,17 @@ export async function prepareTurn(
   const model = provider.kind === 'local' ? await localModelEndpoint(turn, input) : null;
   const vault = shape.commandsTurn ? await vaultMcpServers(turn, input) : null;
   const allowance = joinAllowances(model, vault?.allowance ?? null);
-  // A turn on `local` signs in to nothing: no credential home in its sandbox. Nor does one on the scripted Hermes the
-  // server sent without a sign-in (HE-46: only a server with WHOMBAT_ALLOW_SCRIPTED does).
+  // A turn on `local` signs in to nothing: no credential home in its sandbox. In scripted development mode without a
+  // managed credential, Digger uses the machine's local Claude sign-in when present, else the scripted fake model.
+  const devLocal = devLocalClaudeOwner(turn, provider, viaGateway, input);
   const owned =
-    provider.kind === 'local' || (deps.registry.hermesScripted?.() && !ctx.credential)
+    provider.kind === 'local'
       ? { owner: null, credential: null }
-      : await managedOwner(turn, { managed: deps.managed, provider, signIn, viaGateway, input, step });
+      : devLocal
+        ? devLocal
+        : deps.registry.hermesScripted?.() && !ctx.credential
+          ? { owner: null, credential: null }
+          : await managedOwner(turn, { managed: deps.managed, provider, signIn, viaGateway, input, step });
   const credential: TurnCredential | null = owned.credential;
   await openSandbox(turn, {
     managed: deps.managed,
