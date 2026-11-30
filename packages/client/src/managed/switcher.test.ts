@@ -65,6 +65,24 @@ describe('switcherRows', () => {
     expect(by.get('dev_lab')).toMatchObject({ online: true, setUp: true, meta: 'Set up this device' });
     expect(by.get('dev_new')).toMatchObject({ name: 'dev_new', setUp: true });
   });
+
+  it('names a Whombat this phone knows by its address, never its key, until it says its name', () => {
+    const peer = `12D3KooW${'B'.repeat(44)}`;
+    const work: KnownAppliance = {
+      ...known(peer, true),
+      peerId: peer,
+      ownAddress: 'https://work.whombat.app/',
+    };
+    const local = switcherRows([summary('dev_lumio', 'Lumio', null), summary(peer, null, null)], {
+      current: 'dev_lumio',
+      known: (d) => (d === peer ? work : KNOWN.get(d)),
+      local: true,
+      now: NOW,
+    });
+    const row = local.find((r) => r.device === peer);
+    expect(row?.name).not.toContain(peer);
+    expect(row?.meta).toBe('work.whombat.app');
+  });
 });
 
 describe('showsSwitcher', () => {

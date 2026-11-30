@@ -57,6 +57,7 @@ import { PairScreen } from './screens';
 import { Card, ErrorLine, Field, Frame, Note, Row } from './ui';
 import { useAppUpdate } from './useAppUpdate';
 import { YourPasskeyButton } from './YourPasskey';
+import { nameUnnamedWhombats } from './yourPasskey';
 
 export type CommunityRoute =
   | { name: 'join'; note?: string | null }
@@ -85,6 +86,41 @@ export function CommunityApp(props: CommunityAppProps) {
   const [route, setRoute] = useState<CommunityRoute>(props.start);
   const [, bump] = useState(0);
   const join = useCallback((note?: string | null) => setRoute({ name: 'join', note: note ?? null }), []);
+  // Another Whombat this phone joined, on its own ways only: your passkey links them all with one touch.
+  const connectTo = useCallback(
+    (device: string): ApplianceSession | null => {
+      const known = registry.get(device);
+      if (!known?.enrolled) return null;
+      return createSecureSession({
+        connector: env.connector({
+          orgId: COMMUNITY_ORG,
+          device,
+          peerId: known.peerId,
+          channel: 'app',
+          key: keyPair,
+          direct: () => registry.get(device)?.direct,
+          own: () => registry.get(device)?.ownAddress,
+          directOnly: true,
+        }),
+        client: phoneClient(APP_BUILD),
+        expect: 'app',
+      });
+    },
+    [env, keyPair, registry],
+  );
+  // Whombats kept without their name (a sign-in with your passkey keeps them all at once) are asked for it, so the
+  // switcher names them before they are opened.
+  const opened = route.name === 'open' ? registry.lastUsed() : null;
+  useEffect(() => {
+    if (!opened) return;
+    let live = true;
+    void nameUnnamedWhombats(registry, connectTo, { except: opened }).then((named) => {
+      if (live && named.length > 0) bump((n) => n + 1);
+    });
+    return () => {
+      live = false;
+    };
+  }, [opened, registry, connectTo]);
 
   // Android back: out of a link to the scanner, out of the scanner to the first screen.
   useEffect(() => {
@@ -194,25 +230,7 @@ export function CommunityApp(props: CommunityAppProps) {
       whombats={{
         list: async () => knownSummaries(registry.list()),
         known: (device) => registry.get(device),
-        // Another Whombat this phone joined, on its own ways only: your passkey links them all with one touch.
-        connect: (device) => {
-          const known = registry.get(device);
-          if (!known?.enrolled) return null;
-          return createSecureSession({
-            connector: env.connector({
-              orgId: COMMUNITY_ORG,
-              device,
-              peerId: known.peerId,
-              channel: 'app',
-              key: keyPair,
-              direct: () => registry.get(device)?.direct,
-              own: () => registry.get(device)?.ownAddress,
-              directOnly: true,
-            }),
-            client: phoneClient(APP_BUILD),
-            expect: 'app',
-          });
-        },
+        connect: connectTo,
         open: (a) => {
           switchActiveAppliance(registry, WhombatLive, a.device);
           bump((n) => n + 1);

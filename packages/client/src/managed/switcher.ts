@@ -83,7 +83,9 @@ export function switcherRows(
               : a.lastSeenAt !== null
                 ? copy.appliances.offline(agoText(a.lastSeenAt, now, locale))
                 : copy.appliances.neverSeen;
-      return { device: a.device, name: a.name ?? a.device, here, online, setUp, meta, appliance: a };
+      // A Whombat this phone hasn't seen named yet says “Your Whombat” with its address, never its key.
+      const name = a.name ?? local?.name ?? a.device;
+      return { device: a.device, name, here, online, setUp, meta, appliance: a };
     });
   return rows.sort((a, b) => Number(b.here) - Number(a.here) || a.name.localeCompare(b.name));
 }
