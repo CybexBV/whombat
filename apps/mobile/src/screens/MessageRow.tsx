@@ -646,9 +646,14 @@ export const MessageRow = memo(function MessageRow({
             view={item.lookPlan.view}
             research={owner ? item.lookPlan.research : null}
             variant="thread"
-            onChange={() => {
-              if (item.lookPlan?.thread) openHref(item.lookPlan.thread);
-            }}
+            // The plan's thread is in the owner's Chat: a member replies in the channel they are in.
+            {...(owner
+              ? {
+                  onChange: () => {
+                    if (item.lookPlan?.thread) openHref(item.lookPlan.thread);
+                  },
+                }
+              : {})}
           />
         )
       ) : null}
