@@ -86,6 +86,10 @@ class RecordingMcp implements WhombatMcp {
   async close() {}
 }
 
+// These tests are about the engines, not Hermes's own readiness check (it has its own tests): the check says what the
+// scripted Hermes says, so the runner's engines don't depend on how fast the test machine starts it.
+const SCRIPTED_READY = { ready: true, version: '0.22.5 (scripted)', problem: null, detail: null };
+
 describe('Runner end-to-end with Digger and scripted Hermes', () => {
   let root: string;
   let pods: PodManager | null = null;
@@ -113,6 +117,7 @@ describe('Runner end-to-end with Digger and scripted Hermes', () => {
     const hermesRoot = join(root, 'hermes');
     const registry = await createRegistry({
       hermes: { bin: hermesBin, root: hermesRoot, settleMs: 0 },
+      hermesCheck: async () => SCRIPTED_READY,
       cliCheck: async () => ({ ok: true, version: '2.1.0 (Claude Code)' }),
       listModels: async () => [
         { id: 'claude-sonnet-4-6', label: 'Sonnet', description: null, efforts: [], isDefault: true },
@@ -238,6 +243,7 @@ describe('Runner end-to-end with Digger and scripted Hermes', () => {
     const hermesBin = await scriptedHermesLauncher(join(root, 'bin'), { thinkMs: 0 });
     const registry = await createRegistry({
       hermes: { bin: hermesBin, root: join(root, 'hermes'), settleMs: 0 },
+      hermesCheck: async () => SCRIPTED_READY,
       digger: false,
       cliCheck: async () => ({ ok: true, version: '2.1.0 (Claude Code)' }),
       listModels: async () => [
