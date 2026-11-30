@@ -1,3 +1,4 @@
+import { createServer } from 'node:net';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../config';
 import type { Logger } from '../services';
@@ -38,5 +39,49 @@ describe('createMailer', () => {
       expect(log.text()).not.toContain('ml_secret');
       if (NODE_ENV === 'production') expect(sent).toHaveLength(1);
     }
+  });
+});
+
+/** A mail server that only listens: the name the mailer greets it with (EHLO), then it hangs up. */
+async function greetingOf(env: Record<string, string>): Promise<string> {
+  let resolve: (name: string) => void = () => {};
+  const greeted = new Promise<string>((r) => {
+    resolve = r;
+  });
+  const server = createServer((socket) => {
+    socket.write('220 mail.example.com ESMTP\r\n');
+    let buffered = '';
+    socket.on('data', (chunk) => {
+      buffered += chunk.toString();
+      const hello = /^(?:EHLO|HELO) (\S+)\r\n/m.exec(buffered);
+      if (hello?.[1]) {
+        resolve(hello[1]);
+        socket.destroy();
+      }
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address() as { port: number };
+  try {
+    const quiet: Logger = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} };
+    const mailer = createMailer(
+      loadConfig(productionTestEnv({ SMTP_URL: `smtp://127.0.0.1:${port}`, ...env })),
+      () => quiet,
+    );
+    await mailer.send({ to: 'person@example.com', subject: 's', text: 't' });
+    return await greeted;
+  } finally {
+    server.close();
+  }
+}
+
+describe('the SMTP greeting', () => {
+  it('names the sender’s domain, never a loopback address or the machine’s own name', async () => {
+    expect(await greetingOf({})).toBe('whombat.com');
+    expect(await greetingOf({ MAIL_FROM: 'Our box <mail@box.example.com>' })).toBe('box.example.com');
+  });
+
+  it('takes the name it is given', async () => {
+    expect(await greetingOf({ SMTP_HELO_NAME: 'mx1.example.com' })).toBe('mx1.example.com');
   });
 });

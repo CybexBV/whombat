@@ -1,4 +1,4 @@
-# Email templates (ET-01 … ET-06)
+# Email templates (ET-01 … ET-08)
 
 John, 2026-10-04: “Can you make some nice email templates that we are sending based on the email that's being sent?
 Make them identifiable with Whombat and create them for the different types of email we send, for example, forgotten
@@ -14,3 +14,5 @@ got the same layout there (control `docs/decisions/email.md`).
 | ET-04 | **Inline styles, table layout, colours copied from @whombat/tokens** (light theme, solid lines instead of rgba) — an exception to “colours only through tokens”, as CSS variables don't work in mail. Dark mode through `prefers-color-scheme` where the client supports it (Apple Mail, iOS); elsewhere the ink band and paper card read well under a client's own dark mode. | What mail clients render reliably. |
 | ET-05 | **No web fonts**: Bricolage Grotesque / DM Mono first in the stack, then the system fonts. | Loading Google Fonts from an email tells a third party when it is opened. |
 | ET-06 | **Everything put into the HTML is escaped** (names, burrow names, quotes from messages, links). | Names and message text come from people; the notification email quotes them. |
+| ET-07 | **The hidden preview line is the preview text alone**, with no padding of invisible characters after it. | Spam filters count hidden runs of zero-width and blank characters against a mail (a sign-in mail landed in iCloud's Junk). |
+| ET-08 | **The mailer greets its SMTP server (EHLO) with `SMTP_HELO_NAME`, else `MAIL_FROM`'s domain**, never `[127.0.0.1]` or the machine's own name. The person's own mail server keeps `[127.0.0.1]`, as Thunderbird does. | A loopback greeting counts against the mail; the sender's domain names nothing about the box. |

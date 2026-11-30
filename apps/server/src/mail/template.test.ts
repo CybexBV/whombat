@@ -35,6 +35,19 @@ describe('renderEmailHtml', () => {
     expect(html).not.toContain('<Whombat>');
   });
 
+  it('hides the preview line without padding it with invisible characters', () => {
+    const html = renderEmailHtml({
+      label: 'x',
+      preheader: 'Three things wait for you.',
+      title: 'x',
+      blocks: [],
+    });
+    expect(html).toContain('Three things wait for you.');
+    // Spam filters score hidden runs of zero-width and blank characters.
+    for (const filler of ['&zwnj;', '&#847;', '&nbsp;', '\u200c', '\u034f', '\u200b', '\u00a0', '\ufeff'])
+      expect(html).not.toContain(filler);
+  });
+
   it('gives the notification email its items as links, quotes escaped', () => {
     const { html } = renderDigest({
       name: 'Priya',

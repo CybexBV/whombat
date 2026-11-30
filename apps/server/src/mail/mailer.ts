@@ -60,11 +60,21 @@ export function inlineParts(message: MailMessage): MailAttachment[] {
     : [];
 }
 
+/** The EHLO name: `SMTP_HELO_NAME`, else the sender's domain (`hello@whombat.com` greets as `whombat.com`). */
+export function smtpHeloName(config: Pick<Config, 'SMTP_HELO_NAME' | 'MAIL_FROM'>): string | undefined {
+  if (config.SMTP_HELO_NAME) return config.SMTP_HELO_NAME;
+  const address = /<([^>]+)>/.exec(config.MAIL_FROM)?.[1] ?? config.MAIL_FROM;
+  const domain = /@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)\s*$/.exec(address)?.[1];
+  return domain?.toLowerCase();
+}
+
 function smtpTransport(config: Config): MailTransport | null {
+  const name = smtpHeloName(config);
   return config.NODE_ENV !== 'test' && config.SMTP_URL
     ? nodemailer.createTransport(
         {
           url: config.SMTP_URL,
+          ...(name ? { name } : {}),
           connectionTimeout: config.SMTP_TIMEOUT_MS,
           greetingTimeout: config.SMTP_TIMEOUT_MS,
           socketTimeout: config.SMTP_TIMEOUT_MS * 2,
