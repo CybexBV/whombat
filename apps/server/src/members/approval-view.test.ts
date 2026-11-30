@@ -1,4 +1,5 @@
 import {
+  type Activity,
   Approval,
   type ApprovalAction,
   actionCopy,
@@ -8,7 +9,49 @@ import {
 } from '@whombat/core';
 import { deployApproval } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
-import { approvalForMember, eventForMember, messageForMember } from './approval-view';
+import { activityCopy } from '../runtime/activity-copy';
+import {
+  approvalForMember,
+  eventForMember,
+  type MemberActivityFacts,
+  messageForMember,
+} from './approval-view';
+
+/** A row as the server stores and sends it: its title and detail written from what it worked on. */
+function storedActivity(
+  row: Pick<Activity, 'kind' | 'tool' | 'status' | 'object'> &
+    Partial<MemberActivityFacts> & { detail?: string | null; link?: Activity['link'] },
+): { activity: Activity; facts: MemberActivityFacts } {
+  const facts = {
+    exitCode: row.exitCode ?? null,
+    failure: row.failure ?? null,
+    keyNeeded: row.keyNeeded ?? null,
+  };
+  const copy = activityCopy({ ...row, ...facts });
+  const activity = {
+    id: 'act_1',
+    kind: row.kind,
+    tool: row.tool,
+    status: row.status,
+    title: copy.title,
+    object: row.object,
+    detail: row.detail !== undefined ? row.detail : copy.detail,
+    important: copy.important,
+    link: row.link ?? null,
+    evidence: { input: row.object, output: 'secret output', truncated: false },
+  } as unknown as Activity;
+  return { activity, facts };
+}
+
+function memberRow(stored: { activity: Activity; facts: MemberActivityFacts | null }): Activity {
+  const event = eventForMember(
+    { type: 'activity.updated', activity: stored.activity } as RealtimeEvent,
+    null,
+    stored.facts,
+  );
+  if (event.type !== 'activity.updated') throw new Error('not an activity frame');
+  return event.activity;
+}
 
 /**
  * A card with its copy written as the server writes it (`approvals/create.ts`): title, question and target from the
@@ -251,6 +294,108 @@ describe('what a member’s devices are sent of an approval card', () => {
     );
     expect(sent).not.toContain('payroll');
     expect(sent).toContain('Waiting for approval');
+  });
+
+  it('words a member’s activity rows from how the work went, never from what it worked on', () => {
+    const command = 'ssh web-1 cat /srv/payroll.csv';
+    const rows = {
+      running: storedActivity({ kind: 'command', tool: 'Bash', status: 'running', object: command }),
+      finished: storedActivity({
+        kind: 'command',
+        tool: 'Bash',
+        status: 'done',
+        object: command,
+        exitCode: 0,
+      }),
+      failed: storedActivity({
+        kind: 'command',
+        tool: 'Bash',
+        status: 'failed',
+        object: command,
+        exitCode: 2,
+      }),
+      failedNoExit: storedActivity({ kind: 'command', tool: 'Bash', status: 'failed', object: command }),
+      search: storedActivity({ kind: 'search', tool: 'Grep', status: 'done', object: 'payroll salaries' }),
+      web: storedActivity({
+        kind: 'web',
+        tool: 'WebFetch',
+        status: 'done',
+        object: 'https://example.com/payroll',
+      }),
+      permission: storedActivity({ kind: 'permission', tool: 'Bash', status: 'done', object: command }),
+      whombat: storedActivity({
+        kind: 'whombat',
+        tool: 'whombat.servers',
+        status: 'failed',
+        object: command,
+        failure: 'error',
+        detail: 'payroll.csv: permission denied',
+      }),
+    };
+    // The stored rows do quote it: that is what the member's copy must leave out.
+    expect(rows.running.activity.title).toContain('payroll');
+    expect(rows.failedNoExit.activity.detail).toContain('payroll');
+    for (const [name, stored] of Object.entries(rows)) {
+      const shown = memberRow(stored);
+      const text = JSON.stringify(shown);
+      for (const word of ['payroll', 'salaries', 'example.com', 'web-1', 'secret output'])
+        expect(text, `${name}: ${word}`).not.toContain(word);
+      expect(shown.important, name).toBe(stored.activity.important);
+    }
+    expect(memberRow(rows.running).title).toMatch(/^Running/);
+    expect(memberRow(rows.finished).title).toMatch(/^Ran/);
+    expect(memberRow(rows.failed)).toMatchObject({ title: 'Command failed', detail: 'exit 2' });
+    expect(memberRow(rows.search).title).toMatch(/^Searched/);
+    expect(memberRow(rows.web).title).toMatch(/web/);
+    expect(memberRow(rows.permission).title).toContain('Bash');
+  });
+
+  it('keeps a blocked row blocked, with the key it needed, and an approval’s number', () => {
+    const blocked = storedActivity({
+      kind: 'command',
+      tool: 'Bash',
+      status: 'failed',
+      object: 'ssh web-1 ./deploy.sh',
+      failure: 'blocked',
+      keyNeeded: 'Deploy to staging',
+    });
+    const shown = memberRow(blocked);
+    expect(shown.title).toContain('Blocked');
+    expect(shown.title).toContain('Deploy to staging');
+    expect(JSON.stringify(shown)).not.toContain('deploy.sh');
+
+    const waiting = storedActivity({
+      kind: 'command',
+      tool: 'Bash',
+      status: 'waiting',
+      object: 'ssh web-1 ./deploy.sh',
+      detail: 'approval #12 · approved',
+      link: { type: 'approval', number: 12 },
+    });
+    expect(memberRow(waiting)).toMatchObject({ detail: 'approval #12 · approved', link: { number: 12 } });
+    // A row of another kind under an approval link keeps its own words out all the same.
+    const running = storedActivity({
+      kind: 'command',
+      tool: 'Bash',
+      status: 'running',
+      object: 'ssh web-1 ./deploy.sh',
+      link: { type: 'approval', number: 12 },
+      detail: 'ssh web-1 ./deploy.sh',
+    });
+    expect(JSON.stringify(memberRow(running))).not.toContain('deploy.sh');
+  });
+
+  it('says only what kind of thing ran when the stored row is gone', () => {
+    const { activity } = storedActivity({
+      kind: 'command',
+      tool: 'Bash',
+      status: 'failed',
+      object: 'cat /srv/payroll.csv',
+      exitCode: 1,
+    });
+    const shown = memberRow({ activity, facts: null });
+    expect(shown.title).toBe('Command failed');
+    expect(JSON.stringify(shown)).not.toContain('payroll');
   });
 
   it('leaves every other frame as it is', () => {
