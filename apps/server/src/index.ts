@@ -23,7 +23,8 @@ import { withStandIns } from './managed/dev-standins';
 import { reconcileOutsidersMarks } from './runtime/outsiders-marks';
 import { schedulesFor } from './schedules/ticker';
 import { consoleLogger, createServices } from './services';
-import { t3WatcherFor } from './t3code/watch';
+import { fillWatchRepos } from './t3code/project-repo';
+import { T3_WATCH_EVERY_MS, t3WatcherFor } from './t3code/watch';
 import { protectEventsFor } from './things/kinds/home/protect-events';
 import { moveMcpEntries } from './vault/move-mcp';
 import { writeNetworksFile } from './vault/networks';
@@ -209,6 +210,8 @@ if (!readOnly) {
   startSettleRound(services);
   // T3 Code threads the agent handed work to wake it when they finish or ask something (docs/decisions/t3code.md).
   t3WatcherFor(services).start();
+  // The repository each T3 Code thread works in, for its Whombat thread's icon, where it isn't known yet.
+  services.housekeeping.add('t3 code repositories', T3_WATCH_EVERY_MS, () => fillWatchRepos(services));
   // Subscription usage (docs/decisions/ui-improvements.md UI-R10): probes on schedule, snapshots and alerts.
   services.usage.start();
   // Notification email (docs/decisions/essentials-people.md EP-15): with SMTP only (HE-56).

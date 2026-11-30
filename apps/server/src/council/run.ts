@@ -9,6 +9,7 @@
 import { createHash } from 'node:crypto';
 import { COUNCIL_ANSWER_MAX, COUNCIL_ROUNDS_DEFAULT, newId } from '@whombat/core';
 import { and, eq, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
+import { projectRepoOf } from '../chats/thread-repo';
 import type { CommitOptions } from '../commit/types';
 import type { CatalogConnectionRow } from '../connections/types';
 import type { Db, Tx } from '../db/client';
@@ -70,9 +71,11 @@ export interface T3ProjectFound {
   id: string;
   title: string;
   root: string;
+  /** The GitHub repository (`owner/name`) its checkout's origin is, as T3 Code knows it; null when none. */
+  repo: string | null;
 }
 
-/** The person's projects in T3 Code (title and folder). */
+/** The person's projects in T3 Code (title, folder and repository). */
 export async function t3Projects(
   services: Services,
   connection: CatalogConnectionRow,
@@ -83,7 +86,7 @@ export async function t3Projects(
     .flatMap((p) => {
       const id = str(p.id);
       if (!id || p.deletedAt) return [];
-      return [{ id, title: str(p.title) ?? '', root: str(p.workspaceRoot) ?? '' }];
+      return [{ id, title: str(p.title) ?? '', root: str(p.workspaceRoot) ?? '', repo: projectRepoOf(p) }];
     });
 }
 

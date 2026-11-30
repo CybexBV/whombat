@@ -19,6 +19,7 @@ import { accountOf, agentTokenFor, sessionFor } from '../test/tokens';
 import { useVaultNetForTests } from '../vault/net';
 import { PERSON_WORDS_MARK } from './person-words';
 import { progressOf } from './progress';
+import { fillWatchRepos } from './project-repo';
 import { NO_REPORT_WORDS } from './result';
 import { T3_WATCH_PER_PASS, T3Watcher } from './watch';
 
@@ -1034,5 +1035,37 @@ describe('the person’s own words reach T3 Code', () => {
     for (const brief of sentTo('t3_thread_launch').slice(-2)) expect(brief).not.toContain(PERSON_WORDS_MARK);
     await step.end();
     await wake.end();
+  });
+});
+
+describe('the repository a thread works in', () => {
+  it('is its project’s: at once for a thread the agent starts, and looked up later for one without it', async () => {
+    t3.knobs.projects = [
+      { id: 'mcp:project-1', title: 'Demo site', workspaceRoot: '/srv/demo' },
+      {
+        id: 'mcp:project-shop',
+        title: 'Shop',
+        workspaceRoot: '/srv/shop',
+        repositoryIdentity: { displayName: 'acme/shop' },
+      },
+    ];
+    const a = await turn();
+    const res = await a.call('t3_thread_launch', {
+      projectId: 'mcp:project-shop',
+      title: 'Find what’s broken',
+      message: 'Do it.',
+    });
+    await a.end();
+    const threadId = JSON.parse(res.content).threadId as string;
+    expect((await watchOf(threadId))?.repo).toBe('acme/shop');
+
+    // A hand-over from before repositories were kept: it is looked up from the thread's project.
+    await db().update(t3Watches).set({ repo: null }).where(eq(t3Watches.threadId, threadId));
+    await fillWatchRepos(t.services);
+    expect((await watchOf(threadId))?.repo).toBe('acme/shop');
+
+    // A project without a repository is marked as having none, so it isn't asked again.
+    const plain = await launch('No repository here');
+    expect((await watchOf(plain))?.repo).toBe('');
   });
 });
