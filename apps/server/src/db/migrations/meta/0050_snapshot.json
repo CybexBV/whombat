@@ -23640,6 +23640,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "origin_dispatch_id": {
+          "name": "origin_dispatch_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "armed_at": {
           "name": "armed_at",
           "type": "timestamp with time zone",

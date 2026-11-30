@@ -103,6 +103,8 @@ export const followT3Thread = defineCommand({
       merge: z.boolean().optional(),
       /** A turn on a customer's report hands it work: the thread is that report's, where its turns work. */
       report: z.boolean().optional(),
+      /** The turn that hands it work: its asker and cap are the watch's wakes'. */
+      originDispatchId: Id.nullable().optional(),
     }),
     z.object({
       how: z.literal('seen'),
@@ -161,6 +163,7 @@ export const followT3Thread = defineCommand({
       agentId: ctx.actor.id,
       personId: input.personId,
       wakes: input.wakes,
+      originDispatchId: input.originDispatchId ?? null,
       state: 'watching' as const,
       armedAt: ctx.now,
       // New work: what the person saw of the last run is read again.
@@ -191,6 +194,7 @@ export const followT3Thread = defineCommand({
           // The person who still waits for it keeps their wake: the report's turn waits for the thread itself.
           personId: sql`case when ${personWaits} then ${t3Watches.personId} else ${input.personId}::text end`,
           wakes: sql`case when ${personWaits} then true else ${input.wakes}::boolean end`,
+          originDispatchId: sql`case when ${personWaits} then ${t3Watches.originDispatchId} else ${input.originDispatchId ?? null}::text end`,
         }
       : {
           reportConversationId: sql`case when ${staysReports} then ${conversation.id}::text else null end`,
@@ -264,9 +268,9 @@ async function wakeFor(ctx: ApplyContext, row: T3WatchRow): Promise<string | nul
   const person = personRow?.accountId ?? null;
   const room = await loadConversationRow(ctx.tx, row.conversationId);
   if (!person || !room || !readsRoom(room, personRow ?? null)) return null;
-  // The watch keeps no origin of its own: the agent's last turn there before the work was handed over says who asked
-  // and whether it was capped, so a thread a member who may only ask started wakes a capped turn.
-  const asked = await lastTurnAsked(ctx.tx, row);
+  // The turn that handed the work over says who asked and whether it was capped, so a thread a member who may only ask
+  // started wakes a capped turn for them.
+  const asked = await originAsked(ctx.tx, row);
   const queued = await ctx.tx
     .select({ id: dispatches.id })
     .from(dispatches)
@@ -279,6 +283,7 @@ async function wakeFor(ctx: ApplyContext, row: T3WatchRow): Promise<string | nul
         inThread(row),
         eq(dispatches.onBehalfOfAccountId, person),
         eq(dispatches.capped, asked.capped),
+        asked.askedById ? eq(dispatches.askedById, asked.askedById) : isNull(dispatches.askedById),
       ),
     )
     .orderBy(asc(dispatches.createdAt));
@@ -302,8 +307,12 @@ async function wakeFor(ctx: ApplyContext, row: T3WatchRow): Promise<string | nul
   return woken?.dispatchId ?? null;
 }
 
-/** Who asked for the agent's latest turn in the watch's place up to when it was handed work, capped or not. */
-async function lastTurnAsked(tx: ApplyContext['tx'], row: T3WatchRow): Promise<Asked> {
+/**
+ * Who asked for the turn that handed the thread work, capped or not. A watch that doesn't name it (armed before members,
+ * or by a council or a delegation) goes by the agent's latest turn in its place up to then.
+ */
+async function originAsked(tx: ApplyContext['tx'], row: T3WatchRow): Promise<Asked> {
+  if (row.originDispatchId) return askedFrom(tx, { dispatchId: row.originDispatchId });
   const [last] = await tx
     .select({ id: dispatches.id })
     .from(dispatches)
@@ -648,6 +657,7 @@ export async function followT3Call(
           threadRootId: call.dispatch.threadRootId ?? null,
           personId: call.personId,
           wakes: handsOver(call.dispatch),
+          originDispatchId: call.dispatch.id,
           ...(call.reportTurn ? { report: true } : {}),
           ...((await mergeAsked(services.db, call)) ? { merge: true } : {}),
         },

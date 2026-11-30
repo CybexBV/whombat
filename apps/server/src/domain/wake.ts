@@ -180,8 +180,10 @@ export async function wakeQuietly(
             // A turn waiting for a usage limit's reset is its own (resourceful-agents.md RA-DS12): the wake gets a turn
             // now, instead of waiting for the reset or going with that turn when a newer one supersedes it.
             isNull(dispatches.requeuedFor),
-            // A capped wake never joins an uncapped turn, nor the other way round.
+            // A capped wake never joins an uncapped turn, nor the other way round, nor a turn someone else asked for:
+            // who asked decides what the turn may do and whether it still runs.
             eq(dispatches.capped, asked.capped),
+            asked.askedById ? eq(dispatches.askedById, asked.askedById) : isNull(dispatches.askedById),
           ),
         )
         .limit(1);

@@ -72,6 +72,11 @@ export const t3Watches = pgTable(
     told: jsonb('told').$type<T3ThreadUpdate>(),
     /** The `t3_thread` turn that tells it; null before one. */
     dispatchId: text('dispatch_id'),
+    /**
+     * The turn that last handed it work: who asked for that turn, and whether it was capped, is who the watch's wakes
+     * are for. Null on a watch from before members (its last turn in the thread says).
+     */
+    originDispatchId: text('origin_dispatch_id'),
     /** When the agent last handed it work (started, messaged or answered it). */
     armedAt: ts('armed_at').notNull(),
     /** When the watcher last read it, and the length of its timeline then (to read its latest items). */

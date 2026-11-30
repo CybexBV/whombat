@@ -6,7 +6,7 @@
  * entries and claims are read and written in the database, and the rules run where they hold in production.
  */
 import { hermesPolicy } from '@whombat/agent-runtime';
-import { DispatchContext, MCP_TOOLS, newId } from '@whombat/core';
+import { DispatchContext, MCP_TOOLS, newId, T3ThreadUpdate } from '@whombat/core';
 import { and, eq, inArray } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -21,6 +21,7 @@ import { requestMore, sendMessage } from '../commands/messages';
 import { defineCommand } from '../commit/types';
 import {
   approvals,
+  catalogConnections,
   commandAllowances,
   commandPasses,
   dispatches,
@@ -31,6 +32,8 @@ import { callTool, mcpToolList } from '../mcp/server';
 import { IDS } from '../seed/test-world';
 import { grantKey } from '../test/grants';
 import { useTestServer } from '../test/harness';
+import { wakeQuietly } from '../domain/wake';
+import { followT3Thread, t3ThreadMoved } from '../t3code/follow';
 import { personsWord } from '../things/quiet/agent';
 import { createVaultEntry } from '../vault/commands';
 import { ASKER_GONE } from './asker';
@@ -307,6 +310,91 @@ describe('a running turn takes only its own asker’s follow-ups', () => {
     const owners = await post(IDS.mara, '@Dusty only the paid ones', root);
     const offered = await followUps.beat(running, []);
     expect(offered.map((o) => o.messageId)).toEqual([owners]);
+  });
+});
+
+describe('a wake without a message', () => {
+  it('joins a queued turn only when the same person asked for it', async () => {
+    const lia = await addTestMember(t, 'Lia', 'work', IDS.mara);
+    await settleQueued();
+    const queued = await turnFor(await post(lia, '@Dusty sort the receipts'));
+    const wake = defineCommand({
+      name: 'test_capped_quiet_wake',
+      schema: z.object({ askedById: z.string() }),
+      apply: (_tx, ctx, input) =>
+        wakeQuietly(ctx, {
+          agentId: queued.agentId,
+          conversationId: queued.conversationId as string,
+          threadRootId: queued.threadRootId,
+          person: queued.onBehalfOfAccountId,
+          trigger: 'approval_granted',
+          coalesce: true,
+          asked: { askedById: input.askedById, capped: false },
+        }),
+    });
+    const theirs = await t.commit(IDS.mara, wake, { askedById: lia });
+    expect(theirs.status === 'ok' && theirs.result).toMatchObject({ dispatchId: queued.id, created: false });
+    const owners = await t.commit(IDS.mara, wake, { askedById: IDS.mara });
+    expect(owners.status === 'ok' && owners.result).toMatchObject({ created: true });
+  });
+});
+
+describe('a T3 Code thread a capped turn handed work to', () => {
+  it('wakes a capped turn for the member when it moves on, whoever spoke there after', async () => {
+    await t.services.db.insert(catalogConnections).values({
+      id: 'cnc_t3_capped',
+      burrowId: t.burrowId,
+      catalogId: 't3code',
+      label: 'thetitan',
+      handle: 't3',
+      transport: 'mcp',
+      signIn: 'password',
+      baseUrl: 'http://t3.invalid',
+    });
+    await settleQueued();
+    const root = await post(ask, '@Dusty have the page fixed');
+    const asking = await turnFor(root);
+    // The owner speaks in the thread before the work is handed over.
+    await post(IDS.mara, '@Dusty the blue one', root);
+    const armed = await t.commit(IDS.dusty, followT3Thread, {
+      how: 'arm',
+      connectionId: 'cnc_t3_capped',
+      threadId: 'mcp:capped-1',
+      title: 'Fix the page',
+      conversationId: channelId,
+      threadRootId: asking.threadRootId,
+      personId: IDS.mara,
+      wakes: true,
+      originDispatchId: asking.id,
+    });
+    expect(armed.status).toBe('ok');
+    await settleQueued();
+    const at = t.services.clock().toISOString();
+    const moved = await t.commit(IDS.dusty, t3ThreadMoved, {
+      connectionId: 'cnc_t3_capped',
+      threadId: 'mcp:capped-1',
+      key: 'done:1',
+      ends: true,
+      update: T3ThreadUpdate.parse({
+        connection: 't3',
+        threadId: 'mcp:capped-1',
+        title: 'Fix the page',
+        event: 'finished',
+        status: 'completed',
+        answer: null,
+        requestId: null,
+        questions: [],
+        approval: null,
+        url: null,
+        at,
+      }),
+    });
+    const dispatchId = moved.status === 'ok' ? moved.result.dispatchId : null;
+    const [woken] = await t.services.db
+      .select()
+      .from(dispatches)
+      .where(eq(dispatches.id, dispatchId ?? ''));
+    expect(woken).toMatchObject({ trigger: 't3_thread', capped: true, askedById: ask });
   });
 });
 

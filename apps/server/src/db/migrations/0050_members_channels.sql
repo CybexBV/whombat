@@ -15,6 +15,7 @@ CREATE TABLE "member_invites" (
 --> statement-breakpoint
 ALTER TABLE "dispatches" ADD COLUMN "asked_by_id" text;--> statement-breakpoint
 ALTER TABLE "dispatches" ADD COLUMN "capped" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "t3_watches" ADD COLUMN "origin_dispatch_id" text;--> statement-breakpoint
 ALTER TABLE "conversations" ADD COLUMN "assistant_listens" text;--> statement-breakpoint
 ALTER TABLE "principals" ADD COLUMN "member_access" text;--> statement-breakpoint
 ALTER TABLE "principals" ADD COLUMN "member_removed_at" timestamp with time zone;--> statement-breakpoint
