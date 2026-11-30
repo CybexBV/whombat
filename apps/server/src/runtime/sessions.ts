@@ -43,7 +43,7 @@ import {
   or,
   sql,
 } from 'drizzle-orm';
-import { channelsHiddenFromTurn } from '../channels/access';
+import { channelsHiddenInTurn } from '../channels/access';
 import type { ApplyContext } from '../commit/types';
 import type { Db, Tx } from '../db/client';
 import { dispatches, principals, runs } from '../db/schema/index';
@@ -171,7 +171,9 @@ export async function chooseSession(
     .limit(1);
   if (!last?.session) return null;
   if (!sessionMatchesEngine(last.session, d.engine)) return null;
-  const hidden = d.hiddenChannels ?? (await channelsHiddenFromTurn(tx, d));
+  // What its claim recorded and what is hidden now: a channel taken from them since the claim (while its tools were
+  // listed) keeps a session that read it from them too.
+  const hidden = await channelsHiddenInTurn(tx, d);
   if (!(await mayCarryOn(tx, d, last.session, hidden))) return null;
   if (d.engine === 'digger') return last.session;
   return !served || servesNoMore(last.servedTools, served) ? last.session : null;
@@ -215,15 +217,32 @@ export async function mayCarryOn(
 }
 
 /**
- * A session a turn moves off (its retry starts fresh, or its claim may not carry it on) is carried on by no turn after.
- * Which turns ran in a session is read from the turns that name it, and the turn moving off names another one (or none)
- * from now on: what its attempt there read, and for whom, would no longer count against the session.
+ * A session a turn moves off (its retry starts fresh, its claim may not carry it on, it starts on another route) is
+ * carried on by no member's turn after. Who a session's turns were for is read from the turns that name it, and the
+ * turn moving off names another one (or none) from now on, so what its attempt there read, and for whom, would no
+ * longer count: the session's other turns count as having seen everything instead (`hidden_channels` null). They still
+ * name it, so the owner's turns carry it on and an edited or deleted message finds it. A session no other turn names
+ * is forgotten and deleted from its home: nobody could carry it on, and nothing could find it to forget it later.
  */
-export async function leaveSession(tx: Queryable, agentId: string, session: string): Promise<void> {
-  await tx
+export async function leaveSession(
+  ctx: Pick<ApplyContext, 'tx' | 'services' | 'background' | 'now'>,
+  d: Pick<DispatchRow, 'id' | 'agentId' | 'onBehalfOfAccountId'>,
+  session: string,
+): Promise<void> {
+  const others = await ctx.tx
     .update(dispatches)
-    .set({ providerSessionId: null })
-    .where(and(eq(dispatches.agentId, agentId), eq(dispatches.providerSessionId, session)));
+    .set({ hiddenChannels: null })
+    .where(
+      and(
+        eq(dispatches.agentId, d.agentId),
+        eq(dispatches.providerSessionId, session),
+        ne(dispatches.id, d.id),
+      ),
+    )
+    .returning({ id: dispatches.id });
+  if (others.length) return;
+  const key = sessionDropKey(session);
+  if (key) await dropSessions(ctx, [{ home: homeOf(d.onBehalfOfAccountId), session: key }]);
 }
 
 /**

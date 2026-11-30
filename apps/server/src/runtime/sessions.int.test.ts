@@ -34,6 +34,7 @@ import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { waitFor } from '../test/runner';
 import { CHANNEL_GONE } from './asker';
+import { chooseSession } from './sessions';
 
 const t = useTestServer({ seed: true, app: true });
 const RUNNER = { authorization: 'Bearer dev-runner-token' };
@@ -482,6 +483,52 @@ describe('a channel thread several people ask in (members-channels.md)', () => {
     const next = await claim();
     expect(next.dispatch.providerSessionId).toBeNull();
     await complete(next, { outcome: 'done' });
+
+    // His first turn still names the session (an edited message still finds it, the owner may carry it on), and counts
+    // as having seen everything, so no member's turn carries it on.
+    const [kept] = await t.services.db.select().from(dispatches).where(eq(dispatches.id, first.dispatch.id));
+    expect(kept).toMatchObject({ providerSessionId: 'hermes:moved-otto', hiddenChannels: null });
+  });
+
+  it('a session only the turn moving off it named is forgotten', async () => {
+    const notes = await ottosChannel('notes');
+    await say(otto, lobby, '@Dusty draft the notes.');
+    const lost = await claim();
+    await beat(lost, 'hermes:otto-only-notes');
+    await takeFromOtto(notes);
+    await complete(lost, { outcome: 'failed', error: RUNNER_SHUTDOWN });
+    const retry = await claim();
+    expect(retry.dispatch).toMatchObject({ id: lost.dispatch.id, providerSessionId: null });
+    const drops = await t.services.db
+      .select()
+      .from(hermesSessionDrops)
+      .where(eq(hermesSessionDrops.sessionId, 'otto-only-notes'));
+    expect(drops).toHaveLength(1);
+    await complete(retry, { outcome: 'done' });
+  });
+
+  it('a turn’s session is chosen by what is hidden from the member now too, not only at its claim', async () => {
+    const ledger = await ottosChannel('ledger');
+    const root = await say(otto, lobby, '@Dusty what is in ledger?');
+    const first = await claim();
+    await complete(first, { outcome: 'done', providerSessionId: 'hermes:otto-ledger' });
+    await say(otto, lobby, '@Dusty and next month?', root);
+    const [queued] = await t.services.db
+      .select()
+      .from(dispatches)
+      .where(and(eq(dispatches.threadRootId, root), eq(dispatches.state, 'queued')));
+    if (!queued) throw new Error('no turn');
+    // As claimed while he still saw the channel: what the first turn recorded.
+    const [recorded] = await t.services.db
+      .select({ hidden: dispatches.hiddenChannels })
+      .from(dispatches)
+      .where(eq(dispatches.id, first.dispatch.id));
+    const claimed = { ...queued, hiddenChannels: recorded?.hidden ?? [] };
+    expect(await chooseSession(t.services.db, claimed, null)).toBe('hermes:otto-ledger');
+    // The channel is taken from him before the session is chosen: he starts fresh.
+    await takeFromOtto(ledger);
+    expect(await chooseSession(t.services.db, claimed, null)).toBeNull();
+    await complete(await claim(), { outcome: 'done' });
   });
 
   /** A channel only Otto is picked for (besides the owner and admins). */

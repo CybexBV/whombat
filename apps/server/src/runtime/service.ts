@@ -55,6 +55,7 @@ import { previewsFor } from '../browser/previews';
 import { correctRanOn } from '../chats/ran-on';
 import { failDispatchRuns } from '../commands/agent-runs';
 import { settleAgentStatus } from '../commands/agent-status';
+import type { TxSession } from '../commit/types';
 import type { Tx } from '../db/client';
 import {
   agentSchedules,
@@ -663,7 +664,11 @@ export class RunnerRuntime {
         // reply's first claim chooses its thread's session once the claim lock is released (`chooseClaimedSession`).
         const session = await claimedSession(tx, d, { capped, engine, hidden });
         if (d.providerSessionId && session !== d.providerSessionId)
-          await leaveSession(tx, d.agentId, d.providerSessionId);
+          await leaveSession(
+            { tx, services: this.services, background: txSession.background.bind(txSession), now },
+            d,
+            d.providerSessionId,
+          );
         const [claimed] = await tx
           .update(dispatches)
           .set({
@@ -944,7 +949,7 @@ export class RunnerRuntime {
     const now = this.services.clock();
     this.followUps.forget(id);
     const result = await this.services.pipeline.transactAccount(async (tx, session) => {
-      const outcome = await this.finalizeIn(tx, id, body, guard, now);
+      const outcome = await this.finalizeIn(tx, session, id, body, guard, now);
       // A mail run's turn may tell its session only now, after Whombat ended it: forgotten with the email.
       await forgetLateMailSession(session, id, body.providerSessionId);
       // A Looks ahead check's session goes as soon as the check ended (looks-ahead.md).
@@ -990,6 +995,7 @@ export class RunnerRuntime {
   /** `finalize`'s transaction body: the new state of the dispatch, or why nothing changed. */
   private async finalizeIn(
     tx: Tx,
+    session: TxSession,
     id: string,
     body: CompleteBody,
     guard: { lease?: RunnerLease; expiredBy?: Date; queuedOnly?: boolean },
@@ -1126,7 +1132,12 @@ export class RunnerRuntime {
       ) {
         // Hermes retries a failed resumed session fresh because Hermes's store may have lost it; Digger keeps its session.
         const freshRetry = row.engine !== 'digger' && !uncounted && (await resumedEarlierSession(tx, row));
-        if (freshRetry && row.providerSessionId) await leaveSession(tx, row.agentId, row.providerSessionId);
+        if (freshRetry && row.providerSessionId)
+          await leaveSession(
+            { tx, services: this.services, background: session.background.bind(session), now },
+            row,
+            row.providerSessionId,
+          );
         await tx
           .update(dispatches)
           .set({

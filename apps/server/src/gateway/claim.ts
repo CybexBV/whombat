@@ -21,6 +21,7 @@ import { burrows, dispatches, principals } from '../db/schema/index';
 import { providerLogins } from '../managed/providers/service';
 import { loadPrincipalRow } from '../read/principals';
 import type { DispatchRow } from '../runtime/context';
+import { leaveSession } from '../runtime/sessions';
 import { turnProvider, turnProviderSql } from '../runtime/turn-runtime';
 import type { Services } from '../services';
 import { fallbackProvider, fallsBack, gatewayRefusal, type OwnSignIn } from './logic';
@@ -174,8 +175,18 @@ export async function recordGatewayRoute(
   provider: GatewayDispatchContext['provider'] | null,
   options: { fresh?: boolean; runtime?: ChatRuntime; engine?: AgentEngine } = {},
 ): Promise<void> {
-  await services.pipeline.transactAccount((tx) =>
-    tx
+  await services.pipeline.transactAccount(async (tx, session) => {
+    if (options.fresh) {
+      const [row] = await tx.select().from(dispatches).where(eq(dispatches.id, dispatchId));
+      // The session it leaves may hold what its last attempt read, for whoever asked then.
+      if (row?.providerSessionId)
+        await leaveSession(
+          { tx, services, background: session.background.bind(session), now: services.clock() },
+          row,
+          row.providerSessionId,
+        );
+    }
+    await tx
       .update(dispatches)
       .set({
         gatewayProvider: provider,
@@ -184,6 +195,6 @@ export async function recordGatewayRoute(
         ...(options.runtime ? { runtime: options.runtime } : {}),
         ...(options.engine ? { engine: options.engine } : {}),
       })
-      .where(eq(dispatches.id, dispatchId)),
-  );
+      .where(eq(dispatches.id, dispatchId));
+  });
 }
