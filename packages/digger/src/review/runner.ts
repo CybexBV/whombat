@@ -8,7 +8,7 @@
  * returning accumulated usage.
  */
 import { join } from 'node:path';
-import { buildCacheBreakpoints } from '../loop/cache.js';
+import { planModelRequestCache } from '../context/cache.js';
 import type { MemoryStore } from '../memory/store.ts';
 import { createMemoryTool, type DiggerTool, type MemoryToolInput } from '../memory/tool.ts';
 import {
@@ -504,7 +504,7 @@ export async function runPostTurnReview(options: RunPostTurnReviewOptions): Prom
         return makeOutcome('budget_exhausted');
       }
 
-      const cache = buildCacheBreakpoints({
+      const planned = planModelRequestCache({
         system: options.systemPrompt,
         tools: advertisedTools,
         messages,
@@ -515,12 +515,12 @@ export async function runPostTurnReview(options: RunPostTurnReviewOptions): Prom
       const request: ModelRequest = {
         model: options.model,
         ...(options.systemPrompt !== undefined ? { system: options.systemPrompt } : {}),
-        messages,
+        messages: [...planned.messages],
         tools: advertisedTools,
         ...(options.effort !== undefined ? { effort: options.effort } : {}),
         ...(options.reasoning !== undefined ? { reasoning: options.reasoning } : {}),
         ...(options.maxTokens !== undefined ? { maxTokens: options.maxTokens } : {}),
-        cache,
+        cache: planned.cache,
         ...(timeoutMs > 0 ? { timeoutMs } : {}),
         signal: controller.signal,
       };
