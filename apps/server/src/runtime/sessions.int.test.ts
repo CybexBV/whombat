@@ -3,16 +3,17 @@
  * turn resumes (the thread's, the same person's, never after it failed), what a resumed session is sent (only what is
  * new since its last turn), and how a deleted thread, an edited message and Clear chats forget the sessions and have the
  * runner delete them from the person's Hermes profile (the runner's Hermes-home service in this process, the scripted
- * Hermes answering `hermes sessions delete`); in a channel thread several people ask in, a member who doesn't see every
- * channel carries on only a session of their own turns from while they saw no more than now: a chat turn, a retry and a
- * run's next turn alike; a channel opened to them during their turn stays shut for it; and a turn they asked in a
- * channel taken from them before it ran doesn't run.
+ * Hermes answering `hermes sessions delete`); in a channel thread several people ask in, a member carries on only a
+ * session of their own turns from while they saw no more than now: a chat turn, a retry and a run's next turn alike, an
+ * admin's and one who sees every channel too, whose engine doesn't search past sessions either; a channel opened to a
+ * member during their turn stays shut for it; and a turn they asked in a channel taken from them before it ran doesn't
+ * run.
  */
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { hermesPersonProfile } from '@whombat/agent-runtime';
+import { hermesPersonProfile, hermesPolicy } from '@whombat/agent-runtime';
 import { scriptedHermesLauncher } from '@whombat/agent-runtime/testing/hermes';
 import { type DispatchContext, MCP_TOOLS, newId, runnerApi } from '@whombat/core';
 import { HermesHomeService } from '@whombat/runner';
@@ -23,7 +24,7 @@ import { addTestMember } from '../channels/testing';
 import { clearChat } from '../chats/clear';
 import { deleteMessage, editMessage } from '../commands/message-edits';
 import { sendMessage } from '../commands/messages';
-import { dispatches, hermesSessionDrops, messages, runs } from '../db/schema/index';
+import { dispatches, hermesSessionDrops, messages, principals, runs } from '../db/schema/index';
 import { indexMessage } from '../domain/search-index';
 import { hermesHomeRestored, hermesHousekeeping, kickHermesHousekeeping } from '../hermes-home/housekeeping';
 import { PRUNE_EVERY_MS } from '../hermes-home/prune';
@@ -426,14 +427,14 @@ describe('a channel thread several people ask in (members-channels.md)', () => {
     expect(again.dispatch.providerSessionId).toBe('hermes:mixed-otto');
     await complete(again, { outcome: 'done', providerSessionId: 'hermes:mixed-otto' });
 
-    // Lina sees every channel: her turn carries on the thread's session as before.
+    // Lina sees every channel, but the session is Otto's: hers starts fresh too.
     await say(lina, lobby, '@Dusty and for me?', root);
     const seesAll = await claim();
     expect(seesAll.askedBy).toMatchObject({ id: lina, channelsHidden: false });
-    expect(seesAll.dispatch.providerSessionId).toBe('hermes:mixed-otto');
-    await complete(seesAll, { outcome: 'done', providerSessionId: 'hermes:mixed-otto' });
+    expect(seesAll.dispatch.providerSessionId).toBeNull();
+    await complete(seesAll, { outcome: 'done', providerSessionId: 'hermes:mixed-lina' });
 
-    // Now the session holds a turn of hers, who sees the private channel: Otto's next turn starts fresh again.
+    // The thread's latest session is hers, who sees the private channel: Otto's next turn starts fresh again.
     await say(otto, lobby, '@Dusty one more thing.', root);
     const fresh = await claim();
     expect(fresh.dispatch.providerSessionId).toBeNull();
@@ -657,5 +658,31 @@ describe('a channel thread several people ask in (members-channels.md)', () => {
     const fresh = await claim();
     expect(fresh.dispatch.providerSessionId).toBeNull();
     await complete(fresh, { outcome: 'done' });
+  });
+
+  it('an admin, who sees every channel, carries on only their own session and doesn’t search past sessions', async () => {
+    const pia = await addTestMember(t, 'Pia', 'work', IDS.mara);
+    await t.services.db.update(principals).set({ memberRole: 'admin' }).where(eq(principals.id, pia));
+    const root = await say(IDS.mara, lobby, '@Dusty how did the payroll run go?');
+    const owner = await claim();
+    expect(owner.askedBy ?? null).toBeNull();
+    await complete(owner, { outcome: 'done', providerSessionId: 'hermes:owner-payroll' });
+
+    // The owner's turn may have read an approval card in full: Pia's starts fresh, with the thread.
+    await say(pia, lobby, '@Dusty and what comes next?', root);
+    const first = await claim();
+    expect(first.askedBy).toMatchObject({ id: pia, access: 'work', channelsHidden: false });
+    expect(first.dispatch.providerSessionId).toBeNull();
+    expect(shown(first)).toContain('@Dusty how did the payroll run go?');
+    // Nor does her turn's engine search the owner's past sessions.
+    const search = hermesPolicy(first).rules.find((r) => r.tools.includes('session_search'));
+    expect(search?.action).toBe('block');
+    await complete(first, { outcome: 'done', providerSessionId: 'hermes:pia-payroll' });
+
+    // Her own session she carries on.
+    await say(pia, lobby, '@Dusty thanks.', root);
+    const again = await claim();
+    expect(again.dispatch.providerSessionId).toBe('hermes:pia-payroll');
+    await complete(again, { outcome: 'done' });
   });
 });

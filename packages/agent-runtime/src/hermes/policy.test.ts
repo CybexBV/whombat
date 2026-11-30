@@ -10,6 +10,7 @@ import {
   hermesPolicy,
   hermesPolicyJson,
   keyOffText,
+  MEMBER_SESSIONS_REFUSED,
   WEB_EXTRACT_REFUSED,
 } from './policy';
 
@@ -305,7 +306,7 @@ describe('a turn a member who may only ask started (Whombat members-channels.md)
   });
 });
 
-describe('a turn asked by someone who doesn’t see every channel (Whombat members-channels.md)', () => {
+describe('a turn a member asked for (Whombat members-channels.md)', () => {
   const asked = (over: { channelsHidden?: boolean; capped?: boolean; access?: 'ask' | 'work' | null }) =>
     DispatchContext.parse({
       ...turn({}),
@@ -324,13 +325,19 @@ describe('a turn asked by someone who doesn’t see every channel (Whombat membe
     }
   });
 
-  it('keeps it in the owner’s turns and for an admin or member who sees every channel', () => {
+  it('doesn’t search past sessions for an admin or a member who sees every channel either', () => {
+    // The owner's sessions hold approval cards read in full: any member's turn, or a capped one that can't tell who
+    // asked (the server sends it as 'ask'), leaves them alone.
+    for (const over of [{ channelsHidden: false }, {}, { access: 'ask' as const, capped: true }]) {
+      expect(decide(hermesPolicy(asked(over)), 'session_search')).toMatchObject({
+        action: 'block',
+        message: MEMBER_SESSIONS_REFUSED,
+      });
+    }
+  });
+
+  it('keeps it in the owner’s turns, capped by what they carry on too', () => {
     expect(decide(hermesPolicy(turn({})), 'session_search')).toMatchObject({ action: 'allow' });
-    expect(decide(hermesPolicy(asked({ channelsHidden: false })), 'session_search')).toMatchObject({
-      action: 'allow',
-    });
-    // An earlier server that doesn't say: as before.
-    expect(decide(hermesPolicy(asked({})), 'session_search')).toMatchObject({ action: 'allow' });
     expect(decide(hermesPolicy(asked({ access: null, capped: true })), 'session_search')).toMatchObject({
       action: 'allow',
     });
