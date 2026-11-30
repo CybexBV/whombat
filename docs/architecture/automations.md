@@ -178,7 +178,9 @@ published automation details read their definition and publisher from one versio
   the tracker and gives its words. Reports are mirrored by a poller for connections a live automation listens to and
   become runs like GitHub issues; the agent reads them with the tracker tools (`tracker_item`, `tracker_read`), sorts them and, for a plausible bug,
   looks into the code through T3 Code where it is connected (a look runs in a worktree of its own at full access, so
-  nothing waits for an approval nobody gives); their turns are outsiders'. With T3 Code a recipe's fix goes to the
+  nothing waits for an approval nobody gives); their turns are outsiders'. A fix that needs a person's yes asks on a card
+  titled by the change, never the customer's words, that says first what will change (the agent's fix plan), then what
+  the agent found and what a yes does. With T3 Code a recipe's fix goes to the
   thread that looked into the report, which makes the fix branch in its own worktree from origin's default branch (a
   new thread on its own worktree and branch when no thread looked), and has another model review it once (`delegate_task`,
   the recipe's `t3Review` or another provider's; up to ten rounds with `t3Review.maxRounds`). The reviewer marks each

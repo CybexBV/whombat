@@ -553,7 +553,7 @@ export type AutomationAssessmentInput = z.input<typeof AutomationAssessment>;
  */
 export const ReportAssessmentInput = AutomationAssessment.extend({
   recommends: AssessmentRecommends.describe(
-    'change: you recommend changing the code — a fix, an improvement or a feature — and fixPlan says what. nothing: a question, a duplicate, something unclear or a report that needs no change.',
+    'change: you recommend changing the code — a fix, an improvement or a feature — and fixPlan says plainly what will be different: whoever says yes to it reads it first. nothing: a question, a duplicate, something unclear or a report that needs no change.',
   ),
   title: AutomationAssessment.shape.title.describe(
     'When you recommend a change: what the change does, in a few English words, as a pull request title (under 70 characters, no ending period). Empty otherwise.',

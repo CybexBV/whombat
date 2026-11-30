@@ -261,6 +261,7 @@ decision gets a row in the section it belongs to.
 | BRR-01…BRR-05 | There is no morning or evening brief; every automation run tells as it posts. (`brief-removed.md`) |
 | AR-01…AR-22 (recipes) | **Recipes make ordinary definitions** (the agent writes them now), GitHub issues as triggers, one thread per item, Delete keeps the history. (`automation-recipes.md`) |
 | AR-59, AR-60 | An automation takes Whombat's new wording by itself; words the person changed stay. (`automation-recipes.md`) |
+| AR-77 | A fix's approval card is titled by the change and says first what changes, then what the agent found. (`automation-recipes.md`) |
 | AR-61…AR-63, AR-65, AR-67…AR-76, BP-C44 | Automations can start on incoming mail in a connected mailbox. (`automation-recipes.md`, `bp-automations.md`) |
 | TA-* | Customers' reports in a report tracker come in through automations and tracker plugins. (`report-trackers.md`) |
 | DAU-01…DAU-19 | Automations can act without AI through a `run_action` step from a short list. (`direct-automations.md`) |

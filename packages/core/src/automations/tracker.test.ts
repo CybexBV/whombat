@@ -203,7 +203,8 @@ describe('fixing a Acme Desk report (TA-18)', () => {
     ]);
     expect(d.steps.find((s) => s.id === 'approve')).toMatchObject({
       // Since 0.71 (AR-52) “Fix …” for a bug, “Suggested change for …” otherwise (`assessmentOffer`).
-      title: '{{steps.ask.assessment.offer}} {{trigger.connection}} #{{trigger.number}}: {{trigger.title}}',
+      title:
+        '{{steps.ask.assessment.offer}} {{trigger.connection}} #{{trigger.number}}: {{steps.ask.assessment.prTitle}}',
       details: expect.stringContaining('nothing is sent to the customer'),
     });
     expect(d.steps.find((s) => s.id === 'fix')).toMatchObject({
@@ -798,6 +799,56 @@ describe('an automation with an earlier version’s own words', () => {
         expect(prompt(today, 'review'), `${maxRounds}`).toContain(fact);
       expect(prompt(before, 'fix')).not.toContain('Blocking');
       expect(prompt(before, 'review')).not.toContain('Later');
+      // An automation made before is still its recipe, known by those words, and takes today's.
+      expect(recipeOf(before)).toEqual(before.recipe);
+      expect(recipeIsCurrent(before)).toBe(false);
+      expect(recipeHasEarlierWords(before)).toBe(true);
+      const updated = recipeWithTodaysWords(before);
+      expect(updated && recipeIsCurrent(updated)).toBe(true);
+      expect(updated).toEqual(today);
+    }
+  });
+
+  it('had a fix’s approval card that didn’t say what changes before it named the change', () => {
+    const GH = { kind: 'github' as const, repo: 'acme/web', events: ['issue_opened' as const] };
+    const recipes: AutomationRecipeInput[] = [
+      // T3 Code, fixes on its own, merges, answers the customer, features decided.
+      tracker({
+        repo: 'lumio/tracker',
+        t3: 't3',
+        fix: { mode: 'auto', minImportance: 'low', merge: 'checks' },
+        replyToCustomer: true,
+        decideFeatures: true,
+      }),
+      tracker({ repo: 'lumio/tracker', fix: { mode: 'ask' }, replyToCustomer: true, decideFeatures: true }),
+      {
+        when: GH,
+        job: 'assess',
+        instructions: recipeInstructions('assess', GH),
+        conversationId: ROOM,
+        fix: { mode: 'ask' },
+      },
+    ];
+    const approve = (d: ReturnType<typeof def>) =>
+      d.steps.find((s) => s.id === 'approve') as { title: string; details: string };
+    for (const r of recipes) {
+      const today = def(r);
+      const before = AutomationDefinition.parse(recipeDefinition(r, 'card-without-the-change'));
+      const tracked = r.when.kind === 'tracker';
+      // Today's card names the change and says first what changes, then what the agent found.
+      expect(approve(today).title).toContain(
+        tracked ? '{{steps.ask.assessment.prTitle}}' : '{{trigger.title}}',
+      );
+      expect(approve(today).details).toMatch(
+        /^\{\{steps\.ask\.assessment\.question\}\} The change: \{\{steps\.ask\.assessment\.change\}\}\n\n\{\{steps\.ask\.assessment\.line\}\}/,
+      );
+      expect(approve(before).details).not.toContain('{{steps.ask.assessment.change}}');
+      if (tracked) expect(approve(before).title).toContain('{{trigger.title}}');
+      // Only the card differs.
+      expect({ ...before, steps: before.steps.filter((s) => s.id !== 'approve') }).toEqual({
+        ...today,
+        steps: today.steps.filter((s) => s.id !== 'approve'),
+      });
       // An automation made before is still its recipe, known by those words, and takes today's.
       expect(recipeOf(before)).toEqual(before.recipe);
       expect(recipeIsCurrent(before)).toBe(false);
