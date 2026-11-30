@@ -247,6 +247,7 @@ import {
   HostMailTestOutput,
 } from './mail.js';
 import {
+  adminSessionOp,
   EnrollInviteAcceptInput,
   EnrollInviteCheckInput,
   EnrollInviteCheckOutput,
@@ -264,7 +265,6 @@ import {
   MembersSetRoleOutput,
   MembersWithdrawInviteInput,
   MembersWithdrawInviteOutput,
-  adminSessionOp,
   memberSessionOp,
 } from './members.js';
 import {
