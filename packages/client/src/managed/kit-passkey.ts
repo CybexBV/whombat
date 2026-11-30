@@ -120,6 +120,7 @@ export function foundKit(k: BackupFoundKit): BringBackKit {
     createdAt: k.createdAt,
     whombatName: k.applianceName,
     from: 'network',
+    ...(k.rpId && { rpId: k.rpId }),
   };
 }
 

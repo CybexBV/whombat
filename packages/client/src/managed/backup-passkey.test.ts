@@ -281,6 +281,14 @@ describe('what a new Whombat brings back from', () => {
     expect(asked).toMatchObject({ rpId: 'whombat.app' });
   });
 
+  it('a kit of your own passkey found on the network is asked under its RP ID', async () => {
+    const app = session({
+      'backup.findKits': () => ({ kits: [{ ...found, rpId: 'whombat.app' }], places: 1 }),
+    });
+    const kits = await kitsToBringBackFrom({ control: null, session: app.s, thisAppliance: WHOMBAT });
+    expect(kits).toMatchObject([{ from: 'network', rpId: 'whombat.app' }]);
+  });
+
   it('on the network, a live passkey’s kit wins over a removed one’s of the same Whombat', () => {
     const live = new Set(['live']);
     const a = { appliance: OLD, credentialId: 'removed' };

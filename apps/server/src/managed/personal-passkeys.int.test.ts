@@ -302,6 +302,12 @@ describe('its list at control', () => {
     );
     expect(got.record?.credentialId).toBe(mine.auth.id);
     expect(got.places).toEqual(expect.arrayContaining([{ appliance: m.appliance.peerId, host: HOST }]));
+    // Control is asked once per begin: the same touch again is refused here.
+    expect(
+      codeOf(
+        await app.request('personalPasskey.record', { nonce: t.nonce, items: t.items, response: t.response }),
+      ),
+    ).toBe('passkey_invalid');
 
     const fresh = owned();
     const t2 = await linkTouch(app, mara.peerId, fresh, { origin: PERSONAL_PASSKEY_IOS_ORIGIN });
@@ -362,6 +368,15 @@ describe('its list at control', () => {
     expect((await rowOf(mine.auth.id))?.ownerRecord?.record.revision).toBe(2);
     await m.runtime.trust.personalPasskeys.settled();
     expect(await m.runtime.trust.personalPasskeys.send()).toBe('later');
+    // Control's budget for this box ran out: not a refusal of the list, it goes again later.
+    m.manager.passkeyRecordFail = new ManagerCallError(
+      '/v1/link/passkey-record',
+      502,
+      'control_refused',
+      'rate_limited: control refused passkey.record.put: too many',
+    );
+    expect(await m.runtime.trust.personalPasskeys.send()).toBe('later');
+    expect((await rowOf(mine.auth.id))?.ownerRecordAcked ?? 0).toBeLessThan(2);
     m.manager.passkeyRecordFail = null;
     expect(await m.runtime.trust.personalPasskeys.send()).toBe('done');
     expect((await rowOf(mine.auth.id))?.ownerRecordAcked).toBe(2);

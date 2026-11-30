@@ -5,6 +5,8 @@ import {
   PERSONAL_PASSKEY_RP_ID,
   PersonalPasskeyLinkItems,
   personalPasskeyLinkChallengeBase64url,
+  personalPasskeyNonce,
+  personalPasskeyNonceTime,
   personalPasskeyOrigins,
   personalPasskeyRegisterChallengeBase64url,
   personalPasskeyRpIdFor,
@@ -67,5 +69,14 @@ describe('your passkey (one-passkey.md)', () => {
     expect(personalPasskeyRegisterChallengeBase64url({ ...base, endpoint: peer('f') })).not.toBe(one);
     expect(personalPasskeyRegisterChallengeBase64url({ ...base, appliance: peer('b') })).not.toBe(one);
     expect(() => personalPasskeyRegisterChallengeBase64url({ ...base, appliance: NOT_A_PEER })).toThrow();
+  });
+
+  it('a begin’s nonce carries its time, in the form every passkey nonce has', () => {
+    const at = Date.parse('2026-11-30T11:00:00Z');
+    const nonce = personalPasskeyNonce(at, new Uint8Array(24).fill(171));
+    expect(nonce).toMatch(/^[0-9a-f]{64}$/);
+    expect(personalPasskeyNonceTime(nonce)).toBe(at);
+    expect(personalPasskeyNonceTime('zz')).toBeNull();
+    expect(() => personalPasskeyNonce(at, new Uint8Array(8))).toThrow();
   });
 });

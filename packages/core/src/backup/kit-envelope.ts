@@ -175,5 +175,10 @@ export const PlaceKitRecord = z.object({
     .regex(/^wbkit1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/),
   generation: z.number().int().min(0).max(1_000_000),
   createdAt: z.iso.datetime({ offset: true }),
+  /**
+   * The RP ID of the passkey that opens it when that isn't the page's own: your own passkey's (`whombat.app`). Absent
+   * otherwise, and in files written before it was named.
+   */
+  rpId: z.string().min(1).max(253).optional(),
 });
 export type PlaceKitRecord = z.infer<typeof PlaceKitRecord>;

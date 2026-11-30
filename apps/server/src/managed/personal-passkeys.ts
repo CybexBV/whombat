@@ -46,6 +46,7 @@ import {
   type PersonalPasskeyRecordOutput,
   type PersonalPasskeyRegisterInput,
   personalPasskeyLinkChallengeBase64url,
+  personalPasskeyNonce,
   personalPasskeyOrigins,
   personalPasskeyRegisterChallengeBase64url,
   personalPasskeyRpIdFor,
@@ -82,6 +83,8 @@ export interface PersonalPasskeyBegin {
   accountId: string;
   endpointId: string;
   expiresAt: Date;
+  /** Control was asked for the list with this begin's touch: once per begin, so a session can't spend the box's budget. */
+  recorded?: boolean;
 }
 
 /** A check of your passkey that failed: answered as `passkey_invalid` by the caller (the reason stays in the log). */
@@ -115,6 +118,8 @@ const recordUnavailable = () =>
 
 /** Control refused the call (the manager's 502 `control_refused`, control's code first in the message). */
 const refusedByControl = (err: ManagerCallError) => err.code === 'control_refused';
+/** Control's budget for the box ran out: not a refusal of the list, so it goes again later. */
+const busyAtControl = (err: ManagerCallError) => refusedByControl(err) && /^rate_limited\b/.test(err.message);
 
 const toPayload = (value: unknown) => Buffer.from(JSON.stringify(value), 'utf8').toString('base64url');
 const fromPayload = (payload: string): unknown =>
@@ -261,7 +266,8 @@ export class PersonalPasskeyService {
     if (!session) throw new ApiError('bad_request', 'Set up your passkey over a session.');
     const host = this.trust.ownAddress?.host();
     if (!host || !this.rpIdHere()) throw ownAddressUnavailable();
-    const nonce = randomBytes(32).toString('hex');
+    // Its time lets control take a link touch for the list only while it is fresh.
+    const nonce = personalPasskeyNonce(this.now().getTime(), randomBytes(24));
     session.personalPasskeyBegin = {
       nonce,
       accountId: account.id,
@@ -438,15 +444,30 @@ export class PersonalPasskeyService {
   ): Promise<PersonalPasskeyRecordOutput> {
     const { account, endpoint } = requireEnrolled(viewer);
     const begin = this.beginOf(session, input.nonce, account.id, endpoint.id, false);
-    if (!begin || !this.itemsNameThisBox(input.items, begin.nonce) || !this.touchIsFor(viewer, input))
+    if (
+      !begin ||
+      begin.recorded ||
+      !this.itemsNameThisBox(input.items, begin.nonce) ||
+      !this.touchIsFor(viewer, input)
+    )
       throw passkeyInvalid();
     const get = this.manager.passkeyRecordGet?.bind(this.manager);
     if (!get || !linkRuns(this.services)) throw recordUnavailable();
+    begin.recorded = true;
     let answer: { list: string | null };
     try {
-      answer = await get({ touch: toPayload({ credentialId: input.response.id, response: input.response }) });
+      // The items and this device's PeerId let control check the touch was made for exactly this link.
+      answer = await get({
+        touch: toPayload({
+          credentialId: input.response.id,
+          response: input.response,
+          items: input.items,
+          endpoint: viewer.peerId,
+        }),
+      });
     } catch (err) {
       if (!(err instanceof ManagerCallError)) throw err;
+      if (busyAtControl(err)) throw recordUnavailable();
       if (refusedByControl(err) || err.status === 413) {
         this.services.log.info(
           { status: err.status, code: err.code },
@@ -729,6 +750,7 @@ export class PersonalPasskeyService {
           await put({ list: payload, byPerson: row.accountId === person });
         } catch (err) {
           if (!(err instanceof ManagerCallError)) throw err;
+          if (busyAtControl(err)) return 'later';
           if (refusedByControl(err) || err.status === 413) {
             // Older than control's: control has the newer one. Not valid or not placeable: this revision never will be.
             if (!/\bstale\b/.test(err.message))

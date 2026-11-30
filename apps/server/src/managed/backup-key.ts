@@ -25,15 +25,16 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { KIT_APPLIANCE_NAME_RE } from '@whombat/control-contracts/device';
 import type { BackupServiceStatus } from '@whombat/control-contracts/local';
 import { fromBase64url, KIT_KEY_BYTES, PLACE_KIT_RECORD_KIND, sealKitWithKey } from '@whombat/core/backup';
-import type {
-  BackupBringBack,
-  BackupFoundKit,
-  BackupPaperCopyConfirmInput,
-  BackupPasskeyKeySetInput,
-  BackupRecoveryMaterial,
-  BackupStatus,
+import {
+  type BackupBringBack,
+  type BackupFoundKit,
+  type BackupPaperCopyConfirmInput,
+  type BackupPasskeyKeySetInput,
+  type BackupRecoveryMaterial,
+  type BackupStatus,
+  PERSONAL_PASSKEY_RP_ID,
 } from '@whombat/protocol/session';
-import { and, eq, isNull, lte } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lte } from 'drizzle-orm';
 import type { z } from 'zod';
 import {
   addKeepRightStep,
@@ -104,6 +105,16 @@ const namesTold = new WeakMap<Services, string>();
 const nameRefused = new WeakSet<Services>();
 /** Names go to control and the backups at most this long (control's and the kit file's bound). */
 const NAME_MAX = 80;
+
+/** Which of `ids` are your own passkeys (under `whombat.app`), so their kits say where to ask them. */
+async function personalCredentials(services: Services, ids: readonly string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const rows = await services.db
+    .select({ id: appliancePasskeys.id })
+    .from(appliancePasskeys)
+    .where(and(inArray(appliancePasskeys.id, [...ids]), eq(appliancePasskeys.rpId, PERSONAL_PASSKEY_RP_ID)));
+  return new Set(rows.map((r) => r.id));
+}
 
 /**
  * The Whombat's name as control and the copy next to the backups take it: one line, at most 80 characters, nothing
@@ -486,6 +497,10 @@ async function writeNasCopy(services: Services, world: BackupKeyWorld, material:
     now.getTime() - state.nasTriedAt.getTime() < NAS_COPY_RETRY_MS;
   if (failedLately && state?.nasDigest === digest) return;
   const name = await ownNameOf(services);
+  const personal = await personalCredentials(
+    services,
+    keys.map((k) => k.credentialId),
+  );
   // The file's name is the SHA-256 of its bytes, so they come from the one place that writes them.
   const bodies = keys.map((k) =>
     kitFileBody({
@@ -497,6 +512,8 @@ async function writeNasCopy(services: Services, world: BackupKeyWorld, material:
       envelope: k.envelope,
       generation: k.generation,
       createdAt: now.toISOString(),
+      // A new Whombat's page asks your own passkey under its RP ID, not its own address.
+      ...(personal.has(k.credentialId) ? { rpId: PERSONAL_PASSKEY_RP_ID } : {}),
     }),
   );
   const written = await writeKitFiles(target.origin, bodies, kitNetOf(services).fetch);
@@ -947,6 +964,7 @@ export const BACKUP_KEY_HANDLERS: Readonly<Record<string, Handler>> = {
         generation: k.generation,
         createdAt: k.createdAt,
         at: k.at,
+        ...(k.rpId ? { rpId: k.rpId } : {}),
       }));
     return { kits, places: Math.min(found.places, 1_000) };
   },

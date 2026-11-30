@@ -104,6 +104,29 @@ export function personalPasskeyRegisterChallengeBase64url(input: {
   return base64urlEncode(personalPasskeyRegisterChallenge(input));
 }
 
+/** How long control takes a link touch for the list after the box made its nonce (and remembers it was used). */
+export const PERSONAL_PASSKEY_TOUCH_FRESH_MS = 10 * 60_000;
+
+/**
+ * A `personalPasskey.begin` nonce: PK-03's form (32 bytes, lowercase hex), its first 8 bytes the box's clock in
+ * milliseconds (big-endian) and the other 24 random, so control can tell a fresh link touch from an old one replayed.
+ */
+export function personalPasskeyNonce(nowMs: number, random: Uint8Array): string {
+  if (random.length < 24 || !Number.isSafeInteger(nowMs) || nowMs < 0)
+    throw new Error('personalPasskeyNonce');
+  const time = nowMs.toString(16).padStart(16, '0');
+  let rest = '';
+  for (const b of random.subarray(0, 24)) rest += b.toString(16).padStart(2, '0');
+  return PasskeyNonce.parse(time + rest);
+}
+
+/** The time in a `personalPasskeyNonce` (ms), or null when it isn't one. */
+export function personalPasskeyNonceTime(nonce: string): number | null {
+  if (!PasskeyNonce.safeParse(nonce).success) return null;
+  const ms = Number.parseInt(nonce.slice(0, 16), 16);
+  return Number.isSafeInteger(ms) ? ms : null;
+}
+
 /** One Whombat a link touch is for: its PeerId and the nonce its session gave (`personalPasskey.begin`). */
 export const PersonalPasskeyLinkItem = z.strictObject({ appliance: PeerIdString, nonce: PasskeyNonce });
 export type PersonalPasskeyLinkItem = z.infer<typeof PersonalPasskeyLinkItem>;
