@@ -41,6 +41,12 @@ describe('the schema version a new backup file is written as', () => {
     expect(all.schemaVersion()).toBe(7);
   });
 
+  it('is 7 with a channel only in its directory, as a backup of files alone names it', () => {
+    const all = new CollectOut(services, () => {});
+    all.directory.set('cnv_channel', conversation('channel') as never);
+    expect(all.schemaVersion()).toBe(7);
+  });
+
   it('is 7 with a member in its directory, also one the owner removed', () => {
     const all = new CollectOut(services, () => {});
     all.directory.set('prn_noor', person({ access: 'ask', removedAt: '2026-11-20T10:00:00.000Z' }));

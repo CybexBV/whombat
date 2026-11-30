@@ -144,11 +144,14 @@ export class CollectOut {
 
   /**
    * The schema version the file is written as: the newest only when it holds a channel or a member, so a file without
-   * them stays readable by the release before them.
+   * them stays readable by the release before them. A channel counts in the directory too: a backup of files alone
+   * names the channel its files are in there, with no channel record of its own.
    */
   schemaVersion(): number {
-    const members = [...this.directory.values()].some((e) => e.type === 'person' && e.member !== null);
-    return backupSchemaVersionFor({ channels: this.channels, members });
+    const entries = [...this.directory.values()];
+    const members = entries.some((e) => e.type === 'person' && e.member !== null);
+    const channels = this.channels || entries.some((e) => e.type === 'conversation' && e.kind === 'channel');
+    return backupSchemaVersionFor({ channels, members });
   }
 }
 
