@@ -397,7 +397,7 @@ function MessageCardBody({
         return <DeviceSkillCardContainer burrow={burrow} card={card} member={member} />;
       case 'task':
         // A server task Whombat follows (task-feedback.md AP-4300): live while it runs, what its line opens once ended.
-        return <TaskCard burrow={burrow} card={card} onNavigate={onNavigate} />;
+        return <TaskCard burrow={burrow} card={card} onNavigate={onNavigate} member={member} />;
       case 'council':
         // A council the agent leads (council.md CNL-40, CNL-42): live while it works, final under its conclusion; the
         // final card shows its pictures from the message's files.
@@ -459,7 +459,9 @@ function RunCardContainer({
         retrying: control.pending === 'retry',
         onRetry: () => control.act('retry', run, principals(run.agentId)?.name ?? liveT('common.theAgent')),
       };
-  const card = <RunCard run={run} onNavigate={onNavigate} branchHref={branchHref} {...retry} />;
+  const card = (
+    <RunCard run={run} onNavigate={onNavigate} branchHref={branchHref} member={member} {...retry} />
+  );
   switch (runDisplay(run)) {
     case 'full':
       return card;
@@ -472,6 +474,7 @@ function RunCardContainer({
             prHref={branchHref}
             expanded={expanded}
             onToggle={onToggle}
+            member={member}
           />
           {expanded && card}
         </div>
@@ -487,7 +490,7 @@ function RunCardContainer({
           }
         : null;
       if (runShowsAsLine(run))
-        return <RunLine run={run} onNavigate={onNavigate} {...retry} toggle={toggle} />;
+        return <RunLine run={run} onNavigate={onNavigate} {...retry} toggle={toggle} member={member} />;
       return (
         <RunLine
           run={run}
@@ -497,6 +500,7 @@ function RunCardContainer({
           prHref={branchHref}
           expanded={expanded}
           onToggle={onToggle}
+          member={member}
         >
           {expanded && <div className={lineStyles.opened}>{card}</div>}
         </RunLine>
@@ -654,9 +658,12 @@ function DeployLine({
               {host} ↗
             </a>
           )}
-          <CardLink className={lineStyles.link} href={DEPLOYS_PATH} onNavigate={ctx.onNavigate}>
-            Deploys
-          </CardLink>
+          {/* The Deploys board is the owner's. */}
+          {!ctx.member && (
+            <CardLink className={lineStyles.link} href={DEPLOYS_PATH} onNavigate={ctx.onNavigate}>
+              Deploys
+            </CardLink>
+          )}
         </>
       }
     />

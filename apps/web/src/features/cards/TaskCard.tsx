@@ -19,6 +19,8 @@ export interface TaskCardProps {
   burrow: string;
   card: TaskCardData;
   onNavigate?: NavigateHandler;
+  /** The viewer is a member: the server and its page are the owner's, so the card neither reads nor links to them. */
+  member?: boolean;
 }
 
 /** How it went, in the state's colour; a lost task stays muted. */
@@ -37,14 +39,20 @@ const STATE_TONE: Record<TaskCardData['state'], string | undefined> = {
  * its mark, a link to its page. Once it ended the message shows its line (`taskLine`), which opens this card with the
  * runtime's full words, the time it took and how it went in the state's colour.
  */
-export function TaskCard({ burrow, card, onNavigate }: TaskCardProps) {
+export function TaskCard({ burrow, card, onNavigate, member = false }: TaskCardProps) {
   const running = card.state === 'running';
   const now = useTicker(running);
   const view = taskCardView(card, now);
   const server = thingId('server', card.serverId);
   const head = useCachedThingHead(burrow, server);
   const mark = head ? thingMark(head) : null;
-  const thing = useThingCard(burrow)(server);
+  const serverName = (
+    <>
+      {mark ? <BrandMark mark={mark} size={14} /> : <Icon icon={Server} size={14} className={task.glyph} />}
+      <span className={task.name}>{card.server}</span>
+    </>
+  );
+  const thing = useThingCard(member ? null : burrow)(server);
   return (
     <section
       className={cx(styles.card, live.card, LINE_TONE[TASK_TONES[card.state]])}
@@ -64,19 +72,18 @@ export function TaskCard({ burrow, card, onNavigate }: TaskCardProps) {
       {running && <div className={task.track} aria-hidden="true" />}
       {!running && card.result && <p className={task.result}>{card.result}</p>}
       <div className={live.foot}>
-        <CardLink
-          className={task.server}
-          href={thingHref('server', card.serverId)}
-          onNavigate={onNavigate}
-          title={`Open ${card.server}`}
-        >
-          {mark ? (
-            <BrandMark mark={mark} size={14} />
-          ) : (
-            <Icon icon={Server} size={14} className={task.glyph} />
-          )}
-          <span className={task.name}>{card.server}</span>
-        </CardLink>
+        {member ? (
+          <span className={task.server}>{serverName}</span>
+        ) : (
+          <CardLink
+            className={task.server}
+            href={thingHref('server', card.serverId)}
+            onNavigate={onNavigate}
+            title={`Open ${card.server}`}
+          >
+            {serverName}
+          </CardLink>
+        )}
         {!running && <span className={cx(task.state, STATE_TONE[card.state])}>{view.state}</span>}
       </div>
     </section>

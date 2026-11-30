@@ -3,13 +3,19 @@
  * that opens the owner's pages or acts for them.
  */
 import { render, screen } from '@testing-library/react';
-import type { DeviceSkillCard as DeviceSkillCardData } from '@whombat/core';
-import { PRINCIPALS } from '@whombat/fixtures';
+import type { DeviceSkillCard as DeviceSkillCardData, TaskCard as TaskCardData } from '@whombat/core';
+import { run as fixtureRun, PRINCIPALS } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
-import { planAllMarkers } from './cardStates';
+import { Providers } from '../../app/providers';
+import { fixtureServices } from '../../test/renderApp';
+import { planAllMarkers, runLineDone } from './cardStates';
 import { DeviceSkillCard, initialChoices } from './DeviceSkillCard';
 import { PlanCard } from './PlanCard';
 import { principalLookup } from './parts';
+import { RunCard } from './RunCard';
+import { RunLine } from './RunLine';
+import { RunLiveCard } from './RunLiveCard';
+import { TaskCard } from './TaskCard';
 
 const principals = principalLookup(PRINCIPALS);
 
@@ -62,5 +68,53 @@ describe('a member’s device skill card', () => {
     const radios = screen.getAllByRole('radio');
     expect(radios.length).toBeGreaterThan(0);
     for (const radio of radios) expect(radio.matches(':disabled')).toBe(true);
+  });
+});
+
+describe('a member’s run cards', () => {
+  const pr = { ...fixtureRun, prNumber: 3 };
+
+  it('show the run without Watch run, Branch room or the pull request’s link', () => {
+    const { rerender } = render(<RunCard run={pr} branchHref="/rooms/pr-3" />);
+    expect(screen.queryAllByRole('link').length).toBeGreaterThan(0);
+    rerender(<RunCard run={pr} branchHref="/rooms/pr-3" member />);
+    expect(screen.queryAllByRole('link')).toHaveLength(0);
+    rerender(<RunLiveCard run={{ ...pr, status: 'live' }} prHref="/rooms/pr-3" member />);
+    expect(screen.getByText('PR #3')).toBeTruthy();
+    expect(screen.queryAllByRole('link')).toHaveLength(0);
+    rerender(
+      <RunLine
+        run={runLineDone}
+        chips={{ prNumber: 3, diff: null, files: null }}
+        prHref="/rooms/pr-3"
+        member
+      />,
+    );
+    expect(screen.getByText('PR #3')).toBeTruthy();
+    expect(screen.queryAllByRole('link')).toHaveLength(0);
+  });
+});
+
+describe('a member’s server task card', () => {
+  const task: TaskCardData = {
+    kind: 'task',
+    followedTaskId: 'ftk_member01' as TaskCardData['followedTaskId'],
+    serverId: 'home-assistant',
+    server: 'Home Assistant',
+    title: 'Installing 23 updates on Home Assistant',
+    state: 'ok',
+    startedAt: '2026-10-21T10:00:00.000Z',
+    endedAt: '2026-10-21T10:04:12.000Z',
+    result: null,
+  };
+
+  it('names the server without a link to its page', () => {
+    render(
+      <Providers services={fixtureServices()}>
+        <TaskCard burrow="burrow-hq" card={task} member />
+      </Providers>,
+    );
+    expect(screen.getByText('Home Assistant')).toBeTruthy();
+    expect(screen.queryAllByRole('link')).toHaveLength(0);
   });
 });

@@ -336,7 +336,7 @@ function Me({ model, onSignOut }: { model: AssistantSidebarModel; onSignOut: () 
   const { me } = model;
   // Asked with the sidebar, not when the menu opens, so the line is there at once (and nothing moves under the
   // pointer).
-  // A member's menu has only what is theirs (members-channels.md): no reports, no versions of the box.
+  // A member's menu has only what is theirs (members-channels.md): no phone pairing, reports or versions of the box.
   const member = model.member === true;
   const teamReports = useTeamReportsEntry(member ? null : model.burrowSlug);
   // The versions are read once the pointer or the focus comes to the person's row, so opening a Whombat asks one
@@ -392,15 +392,18 @@ function Me({ model, onSignOut }: { model: AssistantSidebarModel; onSignOut: () 
             </Kbd>
           </Link>
           <hr className={styles.menuDivider} />
-          <Link
-            to="/settings"
-            search={{ tab: 'security', part: 'phone' } as never}
-            className={styles.menuItem}
-            onClick={close}
-          >
-            <Icon icon={Smartphone} size={16} className={styles.menuIcon} />
-            {t('account.phoneApp')}
-          </Link>
+          {/* Pairing the phone app is the owner's; a member joins on a phone by their own invitation. */}
+          {member ? null : (
+            <Link
+              to="/settings"
+              search={{ tab: 'security', part: 'phone' } as never}
+              className={styles.menuItem}
+              onClick={close}
+            >
+              <Icon icon={Smartphone} size={16} className={styles.menuIcon} />
+              {t('account.phoneApp')}
+            </Link>
+          )}
           {/* Reports to the Whombat Team: only where one can be sent or some exist. */}
           {teamReports ? (
             <Link to="/reports" className={styles.menuItem} onClick={close} data-account-reports="">
