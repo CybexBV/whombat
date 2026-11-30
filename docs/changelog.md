@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 30 November 2026
 
+- Once you make a channel, your chats with your assistant move under Channels as Private, at the top, with the same
+  menu. Chat no longer shows twice in the side bar.
 - Right-click Chat in the side bar to make a new channel. Feedback's items left that menu: Feedback still opens from
   the top of Chat.
 - A chat where T3 Code works on a repository, like one you start with a prompt, shows that repository’s icon in your
