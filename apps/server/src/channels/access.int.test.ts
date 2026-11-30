@@ -16,7 +16,7 @@ import {
 import { and, eq, inArray } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { sendMessage } from '../commands/messages';
-import { dispatches, notifications, principals, runs } from '../db/schema/index';
+import { conversations, dispatches, notifications, principals, runs } from '../db/schema/index';
 import { indexMessage } from '../domain/search-index';
 import { onBehalfOf, TOOL_HANDLERS, type ToolContext } from '../mcp/tools';
 import { personUnreadCounts } from '../read/conversations';
@@ -26,6 +26,7 @@ import { buildDispatchContext, type DispatchRow } from '../runtime/context';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { sessionFor } from '../test/tokens';
+import { publishPeopleChanged } from './commands';
 import { addTestMember } from './testing';
 
 const t = useTestServer({ seed: true, app: true });
@@ -170,6 +171,38 @@ describe('a channel open only to the members picked', () => {
     );
     expect(closed.channel.memberIds).toEqual([]);
     await ok(call(IDS.mara, 'PATCH', `/channels/${secret}`, { memberIds: [lina] }));
+  });
+
+  it('names to each person only a channel they see when the people on the Whombat change', async () => {
+    // The channel kept from Otto is the oldest one, which everyone used to be told about.
+    const [was] = await t.services.db
+      .select({ createdAt: conversations.createdAt })
+      .from(conversations)
+      .where(eq(conversations.id, secret));
+    await t.services.db
+      .update(conversations)
+      .set({ createdAt: new Date('2000-01-01T00:00:00Z') })
+      .where(eq(conversations.id, secret));
+    try {
+      const named = new Map<string, string>();
+      await t.services.db.transaction((tx) =>
+        publishPeopleChanged(
+          {
+            tx,
+            publish: (topic, event) => {
+              if (event.type === 'channels.changed') named.set(topic, event.conversationId);
+            },
+          },
+          t.burrowId,
+        ),
+      );
+      expect(named.get(topics.me(IDS.mara))).toBe(secret);
+      expect(named.get(topics.me(lina))).toBe(secret);
+      expect(named.get(topics.me(otto))).toEqual(expect.any(String));
+      expect(named.get(topics.me(otto))).not.toBe(secret);
+    } finally {
+      if (was) await t.services.db.update(conversations).set(was).where(eq(conversations.id, secret));
+    }
   });
 
   it('shows the owner and admins archived channels, never a member', async () => {

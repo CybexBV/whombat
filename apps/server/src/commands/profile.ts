@@ -22,11 +22,11 @@ import {
 import { and, asc, eq, gt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { toAccount } from '../auth/service';
+import { publishPeopleChanged } from '../channels/commands';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Tx } from '../db/client';
 import { type AccountAvatar, accounts, principals, uploadReservations } from '../db/schema/index';
 import { refuseTakenName } from '../domain/members';
-import { publishPeopleChanged } from '../domain/people-on-whombat';
 import { ensureChatWithAgent } from '../domain/the-agent';
 import { AVATAR_CHANGES_PER_HOUR, AVATAR_REFUSALS, checkAvatar, replaceAvatar } from '../files/avatars';
 import { UPLOAD_RATE_LOCK_CLASS } from '../files/commands';

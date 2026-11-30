@@ -43,6 +43,7 @@ import { channelAudience } from '../channels/access';
 import {
   CHANNEL_UPDATED_EVENT,
   publishChannelsChanged,
+  publishPeopleChanged,
   refusePickedChannelsLater,
 } from '../channels/commands';
 import { applyContext, loadBurrowRow } from '../commit/pipeline';
@@ -62,7 +63,6 @@ import {
   principals,
 } from '../db/schema/index';
 import { insertPerson, refuseTakenName } from '../domain/members';
-import { publishPeopleChanged } from '../domain/people-on-whombat';
 import { thePerson } from '../domain/the-person';
 import { ApiError, notFound } from '../lib/errors';
 import { sha256 } from '../lib/secrets';

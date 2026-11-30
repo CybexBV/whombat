@@ -22,16 +22,24 @@ import {
   type RealtimeEvent,
   topics,
 } from '@whombat/core';
-import { and, eq, inArray, isNull, like, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, like, or } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext, TxSession } from '../commit/types';
 import { defineCommand } from '../commit/types';
 import type { Tx } from '../db/client';
 import { channelMembers, conversations, principals } from '../db/schema/index';
-import { ownerOnlyError } from '../domain/people-on-whombat';
+import { ownerOnlyError, peopleOnWhombat } from '../domain/people-on-whombat';
 import { ApiError, badRequest } from '../lib/errors';
 import type { Services } from '../services';
-import { type ChannelAccessRow, channelAudience, channelViewer, seesEveryChannel } from './access';
+import {
+  type ChannelAccessRow,
+  channelAudience,
+  channelMemberIds,
+  channelRoleOf,
+  channelViewer,
+  seesChannelRow,
+  seesEveryChannel,
+} from './access';
 import { channelRow } from './view';
 
 /** The signed events (ids only, never names or topics). */
@@ -87,6 +95,44 @@ export function publishChannelsChanged(
 ) {
   const event: RealtimeEvent = { type: 'channels.changed', conversationId };
   for (const id of new Set(people)) ctx.publish(topics.me(id), event, eventId ? { eventId } : undefined);
+}
+
+/**
+ * Someone joined, was removed or changed their name or photo: everyone on the Whombat reads the people of the channels
+ * again (`channels.changed`, which a member's device hears). The frame names a channel, so each person is told about
+ * the oldest one they see, never one kept from them; someone who sees none is told nothing, as nothing shows them the
+ * people then.
+ */
+export async function publishPeopleChanged(
+  session: Pick<TxSession, 'tx' | 'publish'>,
+  burrowId: string,
+): Promise<void> {
+  const channels = await session.tx
+    .select({
+      id: conversations.id,
+      kind: conversations.kind,
+      chatArchivedAt: conversations.chatArchivedAt,
+      channelVisibility: conversations.channelVisibility,
+    })
+    .from(conversations)
+    .where(
+      and(
+        eq(conversations.burrowId, burrowId),
+        eq(conversations.kind, 'channel'),
+        isNull(conversations.taskKey),
+      ),
+    )
+    .orderBy(asc(conversations.createdAt), asc(conversations.id));
+  if (!channels.length) return;
+  const picked = await channelMemberIds(
+    session.tx,
+    channels.filter((c) => c.channelVisibility === 'picked').map((c) => c.id),
+  );
+  for (const p of await peopleOnWhombat(session.tx, burrowId)) {
+    const viewer = { role: channelRoleOf(p) };
+    const seen = channels.find((c) => seesChannelRow(c, viewer, picked.get(c.id)?.includes(p.id) ?? false));
+    if (seen) session.publish(topics.me(p.id), { type: 'channels.changed', conversationId: seen.id });
+  }
 }
 
 /** The ids of everyone who sees the channel as it is in `tx` now. */
