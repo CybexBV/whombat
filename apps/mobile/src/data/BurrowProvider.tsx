@@ -149,6 +149,11 @@ export function useBurrow(): BurrowContextValue {
   return useMemo(() => ({ ...base, bootstrap }), [base, bootstrap]);
 }
 
+/** The Whombat's own name (its burrow's), or null outside a burrow. */
+export function useBurrowName(): string | null {
+  return useContext(BootstrapContext)?.burrow.name ?? null;
+}
+
 /**
  * The app clock for time labels: the same `Date` until it moves, every 15 seconds, for every reader at once
  * (`lib/now`, AP-900).
