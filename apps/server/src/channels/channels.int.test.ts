@@ -15,9 +15,11 @@ import {
 } from '@whombat/core';
 import { and, eq, inArray } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { liveDispatch, RUNNER, runnerCall } from '../agent-commands/testing';
 import { sendMessage } from '../commands/messages';
-import { approvals, dispatches, events, messages, notifications, principals, runs } from '../db/schema/index';
+import { approvals, dispatches, events, notifications, principals, runs } from '../db/schema/index';
 import { onBehalfOf } from '../mcp/tools';
+import { eventForMember } from '../members/approval-view';
 import { personUnreadCounts } from '../read/conversations';
 import { loadMessageRow, loadMessages } from '../read/messages';
 import { aboutChannel } from '../realtime/hub';
@@ -388,29 +390,37 @@ describe('reading a channel’s thread', () => {
 describe('a command card in a channel', () => {
   it('shows a member where it stands, never the command or how its run went wrong', async () => {
     const id = await newChannel('commands');
-    const messageId = await post(IDS.dusty, id, 'I need a person to say yes first.');
-    const [seed] = await t.services.db.select().from(approvals).where(eq(approvals.id, 'apr_staging-482'));
-    if (!seed) throw new Error('seed');
-    const approvalId = newId('approval');
-    await t.services.db.insert(approvals).values({
-      ...seed,
-      id: approvalId,
-      number: 7001,
-      conversationId: id,
-      messageId,
-      eventId: null,
-      actionHash: 'a'.repeat(64),
-      action: {
-        type: 'run_command',
-        params: { command: 'ssh web-1 ./deploy.sh', category: 'deploy', target: 'web-1', reason: 'Ship it' },
-      },
-      execution: { ...seed.execution, state: 'failed', error: 'permission denied on web-1' },
-    });
+    const asked = await post(ask, id, '@Dusty please deploy web-1');
+    // The member's own turn asks to run the command: its card is made as the server makes every command card.
+    const turn = await liveDispatch(t, { conversationId: id, threadRootId: asked });
     await t.services.db
-      .update(messages)
-      .set({ card: { kind: 'approval', approvalId } })
-      .where(eq(messages.id, messageId));
-    const row = await loadMessageRow(t.services.db, messageId);
+      .update(dispatches)
+      .set({ askedById: ask, capped: true })
+      .where(eq(dispatches.id, turn.id));
+    const authorized = await runnerCall(
+      t,
+      'POST',
+      '/commands/authorize',
+      {},
+      {
+        dispatchId: turn.id,
+        attempt: 1,
+        runnerId: RUNNER,
+        command: 'ssh web-1 ./deploy.sh',
+        category: 'deploy_production',
+        target: 'web-1',
+        reason: 'Ship it',
+      },
+    );
+    expect(authorized.body).toMatchObject({ outcome: 'pending' });
+    const approvalId = authorized.body.approvalId as string;
+    const [made] = await t.services.db.select().from(approvals).where(eq(approvals.id, approvalId));
+    if (!made?.messageId) throw new Error('no card');
+    await t.services.db
+      .update(approvals)
+      .set({ execution: { ...made.execution, state: 'failed', error: 'permission denied on web-1' } })
+      .where(eq(approvals.id, approvalId));
+    const row = await loadMessageRow(t.services.db, made.messageId);
     if (!row) throw new Error('row');
     const cardOf = async (viewer: string) => {
       const [m] = await loadMessages(t.services.db, [row], viewer);
@@ -418,15 +428,21 @@ describe('a command card in a channel', () => {
     };
     const owner = await cardOf(IDS.mara);
     expect(owner?.action).toMatchObject({ params: { command: 'ssh web-1 ./deploy.sh', reason: 'Ship it' } });
+    // The command is in more of the card than its action.
+    expect(JSON.stringify([owner?.whatHappens, owner?.summary])).toContain('deploy.sh');
     expect(owner?.execution.error).toBe('permission denied on web-1');
     const member = await cardOf(ask);
     expect(member).toMatchObject({
       id: approvalId,
-      state: seed.state,
+      state: 'pending',
       execution: { state: 'failed', error: null },
     });
-    expect(JSON.stringify(member)).not.toContain('deploy.sh');
-    expect(JSON.stringify(member)).not.toContain('Ship it');
+    // Live, as on a read.
+    const live = owner && eventForMember({ type: 'approval.updated', approval: owner });
+    for (const shown of [JSON.stringify(member), JSON.stringify(live)]) {
+      for (const word of ['deploy.sh', 'Ship it', 'permission denied'])
+        expect(shown, word).not.toContain(word);
+    }
     expect(member?.actionHash).toBeUndefined();
   });
 });

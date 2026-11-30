@@ -1,12 +1,22 @@
 /**
  * What a member sees of an approval card in a channel (docs/decisions/members-channels.md): only the owner answers
- * one, so a member sees what it is about and where it stands, never what it would run. A command card leaves out the
- * exact command and the agent's note about it, a card about the owner's own mail, calendar or files says only what
- * kind of change it is (no recipient, subject, file or message), and every card leaves out how its run went wrong and
- * where its result is. Applied to reads and to live frames alike, so neither path shows more than the other.
+ * one, so a member sees what it is about and where it stands, never what it would run. The member's card is built anew
+ * from the fields known to say no more than that, so a field approvals gain later stays out until someone decides a
+ * member may see it:
+ * - every card keeps its title, question and target, its conditions and its state, and leaves out what happens, the
+ *   summary and the explainer (they spell out the exact command, message or change, partly in the requester's own
+ *   words), how its run went wrong, where its result is and a connection call's arguments;
+ * - a command card leaves out the command and the agent's note about it;
+ * - a card about the owner's own mail, calendar or files says only what kind of change it is (no recipient, subject,
+ *   file or message);
+ * - a message to someone outside leaves out its words, a refund its reason, any other action the data it carries.
+ * Applied to reads and to live frames alike, so neither path shows more than the other.
  */
 import {
   type Approval,
+  type ApprovalAction,
+  actionCopy,
+  actionKey,
   describeActionForLog,
   isPersonalAction,
   KEY_CATALOG,
@@ -24,34 +34,103 @@ export const MEMBER_HIDDEN_COMMAND = '…';
 /** “send an email” as a card's title: “Send an email”. */
 const titled = (what: string) => `${what.charAt(0).toUpperCase()}${what.slice(1)}`;
 
-export function approvalForMember(approval: Approval): Approval {
-  const { actionHash: _hash, ...rest } = approval;
-  const execution = { ...approval.execution, error: null, resultUrl: null };
-  if (approval.keyId && KEY_CATALOG[approval.keyId]?.group === 'personal') {
-    const what = isPersonalAction(approval.action) ? describeActionForLog(approval.action) : null;
-    return {
-      ...rest,
-      execution,
-      ...(what
-        ? {
-            action: { type: 'custom', params: { name: what.slice(0, 80), keyId: approval.keyId, data: {} } },
-            title: titled(what),
-            question: `${titled(what)}?`,
-            target: '',
-          }
-        : {}),
-      whatHappens: [],
-      summary: '',
-    };
+/** The action as a member may see it: what it is about, without what it would run or say. */
+function actionForMember(action: ApprovalAction): ApprovalAction {
+  switch (action.type) {
+    case 'run_command': {
+      const { category, target } = action.params;
+      return {
+        type: 'run_command',
+        params: { command: MEMBER_HIDDEN_COMMAND, category, target, reason: null },
+      };
+    }
+    case 'message_external':
+      return { type: 'message_external', params: { to: action.params.to, body: '' } };
+    case 'refund': {
+      const { reason: _reason, ...params } = action.params;
+      return { type: 'refund', params };
+    }
+    case 'custom': {
+      // Which automation asks stays (an id, for the automation's mark on the card); what else it carries is the owner's.
+      const { automationId } = action.params.data;
+      const data: Record<string, string> = typeof automationId === 'string' ? { automationId } : {};
+      return { type: 'custom', params: { name: action.params.name, keyId: action.params.keyId, data } };
+    }
+    // Named by what they are about only: a connection call's arguments stay with the deferred call.
+    case 'deploy':
+    case 'push_shared_branch':
+    case 'merge_pr':
+    case 'grant_key':
+    case 'connection_call':
+      return action;
+    // The owner's mail, calendar and files: only what kind of change it is (`personalCopy` words the card).
+    case 'mail_send':
+    case 'calendar_invite':
+    case 'files_share':
+    case 'files_trash':
+      return {
+        type: 'custom',
+        params: { name: describeActionForLog(action).slice(0, 80), keyId: actionKey(action), data: {} },
+      };
   }
-  if (approval.action.type !== 'run_command') return { ...rest, execution };
+}
+
+type MemberCopy = Pick<Approval, 'action' | 'title' | 'question' | 'target'>;
+
+/** A card about the owner's own mail, calendar or files: only what kind of change it is. */
+function personalCopy(approval: Approval): MemberCopy | null {
+  if (!isPersonalAction(approval.action) && KEY_CATALOG[approval.keyId]?.group !== 'personal') return null;
+  // A connector's own ask under such a key is named by what it does (“create a file”), never by its input.
+  const what = (
+    approval.action.type === 'custom' ? approval.action.params.name : describeActionForLog(approval.action)
+  ).slice(0, 80);
   return {
-    ...rest,
-    execution,
-    action: {
-      ...approval.action,
-      params: { ...approval.action.params, command: MEMBER_HIDDEN_COMMAND, reason: null },
-    },
+    action: { type: 'custom', params: { name: what, keyId: approval.keyId, data: {} } },
+    title: titled(what),
+    question: `${titled(what)}?`,
+    target: '',
+  };
+}
+
+/** What a member's card says it is about. */
+function memberCopy(approval: Approval): MemberCopy {
+  const personal = personalCopy(approval);
+  if (personal) return personal;
+  const action = actionForMember(approval.action);
+  // A command card's words come from the action without its command, whatever the stored copy says.
+  if (action.type === 'run_command') {
+    const { title, question, target } = actionCopy(action);
+    return { action, title, question, target };
+  }
+  return { action, title: approval.title, question: approval.question, target: approval.target };
+}
+
+export function approvalForMember(approval: Approval): Approval {
+  const { state, startedAt, finishedAt, durationMs } = approval.execution;
+  return {
+    id: approval.id,
+    number: approval.number,
+    burrowId: approval.burrowId,
+    requesterId: approval.requesterId,
+    keyId: approval.keyId,
+    ...memberCopy(approval),
+    ...(approval.connection ? { connection: { ...approval.connection, argumentsPreview: null } } : {}),
+    whatHappens: [],
+    explainer: '',
+    summary: '',
+    conditions: approval.conditions,
+    state: approval.state,
+    decidedById: approval.decidedById,
+    decidedAt: approval.decidedAt,
+    execution: { state, startedAt, finishedAt, durationMs, resultUrl: null, error: null },
+    executedAt: approval.executedAt,
+    ...(approval.executeAt !== undefined ? { executeAt: approval.executeAt } : {}),
+    conversationId: approval.conversationId,
+    messageId: approval.messageId,
+    involvedIds: approval.involvedIds,
+    eventId: approval.eventId,
+    ...(approval.scope !== undefined ? { scope: approval.scope } : {}),
+    createdAt: approval.createdAt,
   };
 }
 
