@@ -53,6 +53,7 @@ import { actorManagesServers, setServerAsksIn } from '../hosts/asks';
 import { serverAsksOf } from '../hosts/asks-store';
 import { ONLY_YOU_CHANGE_SERVERS_TEXT } from '../hosts/person';
 import { ApiError, badRequest, conflict, forbidden, notFound } from '../lib/errors';
+import { approvalForMember } from '../members/approval-view';
 import { type ConversationRow, loadConversationRow } from '../read/conversations';
 import {
   engineActor,
@@ -255,12 +256,9 @@ export const decideApproval = defineCommand({
       );
       const others = othersIds.map((id) => byId.get(id)).filter((p) => !!p);
       const at = (p: { name: string }) => `@${p.name.split(/\s+/)[0]}`;
-      // A key request's title already quotes the key (“Give Dusty “Browse the web””): say it plainly. In a channel a
-      // card about the owner's own mail, calendar or files is named by its kind only, as members see it.
-      const subject =
-        isPersonalAction(approval.action) && isChannel(conversation)
-          ? describeActionForLog(approval.action).replace(/^./, (c) => c.toUpperCase())
-          : approval.title;
+      // A key request's title already quotes the key (“Give Dusty “Browse the web””): say it plainly. In a channel the
+      // card is named as members see it (a command or the owner's own mail, calendar or files only by its kind).
+      const subject = isChannel(conversation) ? approvalForMember(approval).title : approval.title;
       const declined =
         approval.action.type === 'grant_key'
           ? `I didn’t give you “${KEY_CATALOG[approval.action.params.keyId].label}”.`

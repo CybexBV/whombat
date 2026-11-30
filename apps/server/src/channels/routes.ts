@@ -74,7 +74,8 @@ export const channelRoutes = [
   channelRoute(api.channels.threads, async ({ services, access, params, query }) => {
     const viewer = await channelReader(services.db, access.burrow.id, access.principal.id);
     const row = await channelRow(services.db, access.burrow.id, params.conversationId, viewer.viewer);
-    const page = await listThreadsIn(services.db, await channelPlace(services.db, row), {
+    const place = await channelPlace(services.db, row, access.principal.id);
+    const page = await listThreadsIn(services.db, place, {
       ...(query.state ? { state: query.state } : {}),
       ...(query.subjectKind
         ? { subject: { kind: query.subjectKind, ...(query.subjectId ? { id: query.subjectId } : {}) } }
@@ -110,7 +111,8 @@ export const channelRoutes = [
       settled: ctx.body.settled,
       channel: true,
     });
-    const thread = await loadThreadIn(ctx.services.db, await channelPlace(ctx.services.db, row), done.rootId);
+    const place = await channelPlace(ctx.services.db, row, ctx.access.principal.id);
+    const thread = await loadThreadIn(ctx.services.db, place, done.rootId);
     if (!thread) throw notFound('Thread');
     return { thread: toChannelThread(thread, viewer) };
   }),

@@ -20,6 +20,7 @@ import { type Standing, standingIn } from '../domain/people-on-whombat';
 import { thePerson } from '../domain/the-person';
 import { notFound } from '../lib/errors';
 import { iso, isoOrNull } from '../lib/time';
+import { memberReader } from '../members/approval-view';
 import { type ConversationRow, loadConversationRow, unreadCounts } from '../read/conversations';
 import { loadAgentRow, type PrincipalRow, shortName } from '../read/principals';
 import {
@@ -162,10 +163,21 @@ export async function channelReader(
 }
 
 /** A channel's threads are its owner's with the Whombat's agent: what waits in them waits for the owner. */
-export async function channelPlace(db: Db, row: ConversationRow): Promise<ThreadPlace> {
-  const [agent, owner] = await Promise.all([loadAgentRow(db, row.burrowId), thePerson(db, row.burrowId)]);
+export async function channelPlace(db: Db, row: ConversationRow, readerId?: string): Promise<ThreadPlace> {
+  const [agent, owner, member] = await Promise.all([
+    loadAgentRow(db, row.burrowId),
+    thePerson(db, row.burrowId),
+    readerId ? memberReader(db, readerId) : null,
+  ]);
   if (!agent || !owner) throw notFound('Channel');
-  return { id: row.id, agentId: agent.id, burrowId: row.burrowId, personId: owner.id, room: 'channel' };
+  return {
+    id: row.id,
+    agentId: agent.id,
+    burrowId: row.burrowId,
+    personId: owner.id,
+    room: 'channel',
+    member,
+  };
 }
 
 /**

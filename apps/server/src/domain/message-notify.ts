@@ -15,15 +15,18 @@ import {
   notificationPreferencesOf,
   type Preferences,
   plainMessageText,
+  type StoredCard,
 } from '@whombat/core';
 import { eq, inArray, or } from 'drizzle-orm';
 import { channelAudience } from '../channels/access';
-import { accounts, messages, principals } from '../db/schema/index';
+import { accounts, approvals, messages, principals } from '../db/schema/index';
 import { deskReaderOf } from '../desk/talk-mark';
 import { isLookThread } from '../looks/threads';
+import { memberCardText, memberReader } from '../members/approval-view';
 import { loadConversationRow } from '../read/conversations';
 import { loadMessageRow } from '../read/messages';
 import type { PrincipalRow } from '../read/principals';
+import { toApproval } from '../read/work';
 import type { Services } from '../services';
 import { linkOfMessage } from './links';
 import {
@@ -187,6 +190,9 @@ export async function notifyForMessage(services: Services, input: NotifyForMessa
     ? 'There’s an update in your conversation.'
     : (input.again?.text ?? (plainMessageText(withoutCodeBlocks(said)) || text));
   const group = threadPushGroup(conversation.id, rootId);
+  // A member hears about an approval card in the words their card says, never the ones it was posted with (they name
+  // what it would run), in their own language.
+  const memberWords = await memberCardWords(services, message, person.id, planned);
   const drafts: NotificationDraft[] = planned.map((p) => ({
     burrowId: input.burrow.id,
     burrowSlug: input.burrow.slug,
@@ -202,8 +208,8 @@ export async function notifyForMessage(services: Services, input: NotifyForMessa
           ? `#${conversation.title}`
           : conversationLabel(conversation),
     ...(conversation.kind === 'dm' && p.kind === 'agent_update' ? { direct: true } : {}),
-    text,
-    previewText,
+    text: memberWords.get(p.principalId) ?? text,
+    previewText: memberWords.get(p.principalId) ?? previewText,
     group,
     link,
     createdAt: input.again?.at ?? message.createdAt,
@@ -212,6 +218,27 @@ export async function notifyForMessage(services: Services, input: NotifyForMessa
     ...(p.principalId === deskReader ? { pushHeld: true } : {}),
   }));
   await notify(services, drafts);
+}
+
+/** What each member told about a message with an approval card reads instead of its words; empty otherwise. */
+async function memberCardWords(
+  services: Services,
+  message: { card: StoredCard | null; earlierCard?: StoredCard | null },
+  ownerId: string,
+  planned: readonly { principalId: string }[],
+): Promise<Map<string, string>> {
+  const card = message.card?.kind === 'approval' ? message.card : message.earlierCard;
+  const others = planned.filter((p) => p.principalId !== ownerId).map((p) => p.principalId);
+  if (card?.kind !== 'approval' || !others.length) return new Map();
+  const [row] = await services.db.select().from(approvals).where(eq(approvals.id, card.approvalId));
+  if (!row) return new Map();
+  const approval = toApproval(row);
+  const out = new Map<string, string>();
+  for (const id of others) {
+    const member = await memberReader(services.db, id);
+    if (member) out.set(id, memberCardText(approval, member.locale));
+  }
+  return out;
 }
 
 function prefsOf(preferences: Preferences | null | undefined) {
