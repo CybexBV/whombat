@@ -60,6 +60,7 @@ import {
   TurnFailureCode,
   TurnFailureReport,
 } from '../domain/dispatch.js';
+import { AgentEngine } from '../domain/engine.js';
 import { FeedbackAssessment, FeedbackContext } from '../domain/feedback.js';
 import { FeedbackReference, FeedbackReportType } from '../domain/feedback-card.js';
 import { AiGatewaySwitches, GatewayKind, GatewayName, GatewayProvider } from '../domain/gateway.js';
@@ -1208,11 +1209,10 @@ export type DispatchContext = z.infer<typeof DispatchContext>;
 export const ClaimBody = z.object({
   runnerId: RunnerId,
   name: z.string().max(120).optional(),
-  /**
-   * The providers this runner takes turns of: the CLIs ready here (or switched onto the AI gateway), and `local` (needs
-   * no CLI) — all of them only while Hermes is ready here (CT-1160).
-   */
+  /** The providers this runner takes turns of: its ready CLIs (or the AI gateway) and `local`, while Hermes is ready. */
   providers: z.array(AgentProvider).min(1),
+  /** The engines this runner runs turns on (docs/digger/plan.md); absent from runners before Digger, which run Hermes only. */
+  engines: z.array(AgentEngine).min(1).optional(),
   /** Long-poll wait, ms. */
   waitMs: z.number().int().min(0).max(30_000).default(25_000),
 });

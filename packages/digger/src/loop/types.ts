@@ -1,0 +1,277 @@
+/**
+ * Local interfaces for Digger's agent loop (`packages/digger/src/loop/`).
+ * Event shapes and timing phase names match `@whombat/agent-runtime`'s `TurnEvent` and `TIMING_PHASES`
+ * structurally so the engine/runner can wire them directly without extra translation.
+ */
+import type { ProbeUsage } from '@whombat/core';
+import type {
+  ModelContentBlock,
+  ModelCredentialState,
+  ModelEffort,
+  ModelErrorInfo,
+  ModelReasoningOptions,
+  ModelResponseFormat,
+  ModelTextBlock,
+  ModelToolCall,
+  ModelTransport,
+} from '../model/types.js';
+import type { SessionStore } from '../session/store.js';
+import type { WriteRecordStore } from '../writes/store.js';
+import type { UncertainWrite } from '../writes/types.js';
+import type { LoopMessageQueue } from './queues.js';
+
+/** Standard turn timing phase names matching `@whombat/agent-runtime`'s `TIMING_PHASES`. */
+export const LOOP_TIMING_PHASES = {
+  ready: 'ready',
+  firstModelRequest: 'first_model_request',
+  modelRequest: 'model_request',
+  modelResponse: 'model_response',
+  waitedSetup: 'waited_setup',
+} as const;
+
+export type LoopTimingPhase = (typeof LOOP_TIMING_PHASES)[keyof typeof LOOP_TIMING_PHASES];
+
+/** Default cap on model calls in a single turn. */
+export const DEFAULT_MAX_MODEL_CALLS = 50;
+
+/** Longest tool output tail attached to a `tool_result` event outcome. */
+export const TOOL_OUTPUT_TAIL = 8000;
+
+/** Built-in pure read-only tool names eligible for parallel execution by default. */
+export const DEFAULT_READ_ONLY_ALLOWLIST: ReadonlySet<string> = new Set([
+  'read_file',
+  'search_files',
+  'skills_list',
+  'skill_view',
+  'session_search',
+]);
+
+export type LoopToolCategory = 'read' | 'edit' | 'command' | 'search' | 'web' | 'delegate' | 'mcp' | 'other';
+
+export interface LoopToolOutcome {
+  exitCode?: number;
+  error?: 'error' | 'denied' | 'cancelled';
+  output?: string;
+  structured?: Record<string, unknown>;
+}
+
+/** Cumulative token usage for a turn, matching `@whombat/agent-runtime`'s `TurnUsage`. */
+export interface LoopTurnUsage {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  largestCallInputTokens?: number;
+  costUsd?: number;
+}
+
+/** Turn-level events emitted by the loop, structurally compatible with `@whombat/agent-runtime`'s `TurnEvent`. */
+export type LoopTurnEvent =
+  | { type: 'session'; sessionId: string }
+  | { type: 'timing'; phase: string; atMs: number }
+  | { type: 'thinking' }
+  | { type: 'text_delta'; text: string }
+  | {
+      type: 'tool_call';
+      name: string;
+      input: unknown;
+      category?: LoopToolCategory;
+      paths?: string[];
+      id?: string;
+      parentId?: string;
+    }
+  | {
+      type: 'tool_result';
+      name: string;
+      ok: boolean;
+      outcome?: LoopToolOutcome;
+      id?: string;
+      parentId?: string;
+    }
+  | {
+      type: 'permission';
+      tool: string;
+      allowed: boolean;
+      reason?: string;
+      target?: string;
+      id?: string;
+      parentId?: string;
+    }
+  | { type: 'rate_limits'; usage: ProbeUsage }
+  | { type: 'final'; text: string; usage?: LoopTurnUsage }
+  | { type: 'answered' }
+  | { type: 'steered'; id: string }
+  | {
+      type: 'error';
+      message: string;
+      retryable: boolean;
+      credentialState?: ModelCredentialState;
+      credentialUntil?: string;
+      code?: string;
+    };
+
+export type LoopEventSink = (event: LoopTurnEvent) => void | Promise<void>;
+
+/** Per-invocation context passed to `LoopTool.run`. */
+export interface LoopToolContext {
+  callId: string;
+  signal: AbortSignal;
+  dispatchId: string;
+  sessionId: string;
+  attempt: number;
+}
+
+/** Result returned by `LoopTool.run`. */
+export interface LoopToolResult {
+  /** Content returned to the model in the `tool_result` message. */
+  content: string | readonly ModelContentBlock[];
+  /** True when the tool failed (reported to the model with `isError: true` and to the UI with `ok: false`). */
+  isError?: boolean;
+  /** Optional structured metadata forwarded on the `tool_result` TurnEvent. */
+  outcome?: LoopToolOutcome;
+  /** Hint to end the tool loop after the current batch (honored when every result in the batch sets it). */
+  terminate?: boolean;
+  /** Optional nested model usage (for example from a delegated child run) folded into the parent turn total. */
+  usage?: LoopTurnUsage;
+}
+
+/** Minimal tool contract consumed by Digger's agent loop. */
+export interface LoopTool {
+  readonly name: string;
+  readonly description: string;
+  readonly inputSchema: Record<string, unknown>;
+  /**
+   * True only for pure read-only tools safe to execute in parallel and skip the per-dispatch write record.
+   * Absent or false fails closed: runs sequentially and is logged in the per-dispatch write record.
+   */
+  readonly readOnly?: boolean;
+  /**
+   * True when this tool may pause to ask the person for permission.
+   * Always runs sequentially even when `readOnly` is true so interactive asks never overlap.
+   */
+  readonly asks?: boolean;
+  readonly category?: LoopToolCategory;
+  /** Optional plain-English action phrase used in uncertain-write refusals (e.g. "saving a file"). */
+  readonly writeLabel?: string;
+  /** True for intentional polling tools that are exempt from the repeated-call guard. */
+  readonly repeatable?: boolean;
+  /** Optional argument validator returning an error message when invalid, or null/undefined when valid. */
+  validate?(input: Record<string, unknown>): string | null | undefined;
+  /** Optional helper extracting file/target paths for `tool_call` TurnEvents. */
+  paths?(input: Record<string, unknown>): string[] | undefined;
+  /** Executes the tool call. Must respect `ctx.signal`. */
+  run(input: Record<string, unknown>, ctx: LoopToolContext): Promise<LoopToolResult> | LoopToolResult;
+}
+
+export type BeforeToolCallDecision =
+  | {
+      allow: true;
+      input?: Record<string, unknown>;
+      permission?: { reason?: string; target?: string };
+    }
+  | {
+      allow: false;
+      reason: string;
+      errorKind?: 'denied' | 'error' | 'cancelled';
+      target?: string;
+      terminate?: boolean;
+    };
+
+/** Hook invoked in model order before each tool executes (for policy checks, keyed asks, or input transforms). */
+export type BeforeToolCallHook = (
+  call: ModelToolCall,
+  tool: LoopTool | undefined,
+  ctx: LoopToolContext,
+) => Promise<BeforeToolCallDecision> | BeforeToolCallDecision;
+
+/** A steering message injected between model calls; carries an id reported back via `{ type: 'steered', id }`. */
+export interface SteerMessage {
+  id: string;
+  content: string | readonly ModelContentBlock[];
+}
+
+/** A follow-up message run after the agent would otherwise stop with its answer. */
+export interface QueuedMessage {
+  id?: string;
+  content: string | readonly ModelContentBlock[];
+}
+
+export type QueueDrainMode = 'all' | 'one-at-a-time';
+
+export interface RepeatGuardConfig {
+  /** Consecutive identical calls before appending a redirect note (default 3). */
+  warnAt?: number;
+  /** Consecutive identical calls before blocking the call and stopping a stuck batch (default 5). */
+  stopAt?: number;
+}
+
+export interface LoopCacheOptions {
+  ttl?: '5m' | '1h';
+  oneShot?: boolean;
+}
+
+/** Configuration for a single `runDiggerLoop` turn execution. */
+export interface RunDiggerLoopOptions {
+  transport: ModelTransport;
+  sessionStore: SessionStore;
+  writeStore: WriteRecordStore;
+  dispatchId: string;
+  /** 1-based dispatch attempt number (default 1). Attempts > 1 check the write record before calling the model. */
+  attempt?: number;
+  /** Existing `digger:<uuid>` session id to resume; omit to create a fresh session. */
+  resumeSessionId?: string;
+  /** When true and `resumeSessionId` is missing or forgotten, start a fresh session instead of failing. */
+  freshIfSessionGone?: boolean;
+  model: string;
+  /** Static system prompt or getter called on every model request. */
+  system?: string | readonly ModelTextBlock[] | (() => string | readonly ModelTextBlock[] | undefined);
+  /** Trigger user message for this turn. */
+  prompt: string | readonly ModelContentBlock[];
+  /** Current tools available for this turn (or getter called on every model request). */
+  tools?: readonly LoopTool[] | (() => readonly LoopTool[]);
+  /**
+   * Optional explicit allowlist of tool names permitted to run in parallel (in addition to `tool.readOnly === true`).
+   * When omitted, any tool declaring `readOnly: true` (and not `asks` or `category: 'edit'`) may run in parallel.
+   */
+  readOnlyAllowlist?: ReadonlySet<string>;
+  effort?: ModelEffort;
+  reasoning?: ModelReasoningOptions;
+  maxTokens?: number;
+  stopSequences?: readonly string[];
+  temperature?: number;
+  topP?: number;
+  responseFormat?: ModelResponseFormat;
+  cache?: LoopCacheOptions;
+  timeoutMs?: number;
+  /** Maximum model calls allowed in this turn (default 50). */
+  maxModelCalls?: number;
+  repeatGuard?: RepeatGuardConfig;
+  /** Live steering and follow-up queue for this turn. */
+  queue?: LoopMessageQueue;
+  /** How many queued messages to drain at each drain point (default `'all'`). */
+  queueMode?: QueueDrainMode;
+  beforeToolCall?: BeforeToolCallHook;
+  /** Cancels the turn immediately, aborting any in-flight model request and running tools. */
+  signal?: AbortSignal;
+  /** Injectable epoch-ms clock for timing events (default `Date.now`). */
+  now?: () => number;
+  emit: LoopEventSink;
+}
+
+export type DiggerLoopStatus =
+  | 'done'
+  | 'cancelled'
+  | 'error'
+  | 'uncertain_write'
+  | 'max_model_calls'
+  | 'repeat_limit';
+
+export interface DiggerLoopResult {
+  status: DiggerLoopStatus;
+  sessionId: string | null;
+  finalText: string;
+  modelCalls: number;
+  usage: LoopTurnUsage;
+  error?: ModelErrorInfo | { message: string; code: string; retryable: boolean };
+  uncertainWrites?: readonly UncertainWrite[];
+}

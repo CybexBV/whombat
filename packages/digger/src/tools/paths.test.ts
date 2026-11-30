@@ -1,0 +1,210 @@
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  checkToolPath,
+  compileGlob,
+  expandHome,
+  isBlockedDevicePath,
+  isBlockedEnvFile,
+  isInsideDir,
+  isNtNamespacePath,
+  PathGuardError,
+  resolveWithSymlinks,
+} from './paths';
+
+let root = '';
+let work = '';
+let outside = '';
+let hermesHome = '';
+let claudeCreds = '';
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'digger-paths-'));
+  work = join(root, 'work');
+  outside = join(root, 'outside');
+  hermesHome = join(root, 'hermes');
+  claudeCreds = join(root, 'claude-creds');
+  await mkdir(work, { recursive: true });
+  await mkdir(outside, { recursive: true });
+  await mkdir(join(hermesHome, 'memories'), { recursive: true });
+  await mkdir(join(hermesHome, 'skills', 'deploy'), { recursive: true });
+  await mkdir(join(hermesHome, 'skills', '.whombat'), { recursive: true });
+  await mkdir(join(hermesHome, 'skills', '.hub'), { recursive: true });
+  await mkdir(claudeCreds, { recursive: true });
+  await writeFile(join(work, 'ok.txt'), 'hello\n');
+  await writeFile(join(work, '.env'), 'SECRET=1\n');
+  await writeFile(join(work, '.env.example'), 'SECRET=\n');
+  await writeFile(join(outside, 'secret.txt'), 'top-secret\n');
+  await writeFile(join(hermesHome, 'auth.json'), '{"token":"x"}\n');
+  await writeFile(join(hermesHome, 'memories', 'MEMORY.md'), 'note\n');
+  await writeFile(join(hermesHome, 'skills', 'deploy', 'SKILL.md'), '# deploy\n');
+  await writeFile(join(hermesHome, 'skills', '.whombat', 'skills.json'), '{}\n');
+  await writeFile(join(hermesHome, 'skills', '.hub', 'cache.json'), '{}\n');
+  await writeFile(join(claudeCreds, '.credentials.json'), '{"key":"k"}\n');
+});
+
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+describe('expandHome and basic path predicates', () => {
+  it('expands ~ against commandsHome and rejects ~user forms', () => {
+    expect(expandHome('~', '/var/agent')).toBe('/var/agent');
+    expect(expandHome('~/work/a.txt', '/var/agent/')).toBe('/var/agent/work/a.txt');
+    expect(expandHome('/abs/path', '/var/agent')).toBe('/abs/path');
+    expect(() => expandHome('~root/.ssh/id_rsa', '/var/agent')).toThrow(PathGuardError);
+  });
+
+  it('checks directory containment strictly on path boundaries', () => {
+    expect(isInsideDir('/a/b', '/a/b')).toBe(true);
+    expect(isInsideDir('/a/b/c.txt', '/a/b')).toBe(true);
+    expect(isInsideDir('/a/b-other/c.txt', '/a/b')).toBe(false);
+  });
+
+  it('detects blocked devices, /proc paths, NT namespaces and .env files', () => {
+    expect(isBlockedDevicePath('/dev/zero')).toBe(true);
+    expect(isBlockedDevicePath('/dev/stdin')).toBe(true);
+    expect(isBlockedDevicePath('/proc/self/environ')).toBe(true);
+    expect(isBlockedDevicePath('/proc/123/maps')).toBe(true);
+    expect(isBlockedDevicePath('/tmp/safe.txt')).toBe(false);
+
+    expect(isNtNamespacePath('\\??\\UNC\\host\\share')).toBe(true);
+    expect(isNtNamespacePath('\\\\.\\PhysicalDrive0')).toBe(true);
+    expect(isNtNamespacePath('\\\\?\\GLOBALROOT\\x')).toBe(true);
+    expect(isNtNamespacePath('/work/file.txt')).toBe(false);
+
+    expect(isBlockedEnvFile('/work/.env')).toBe(true);
+    expect(isBlockedEnvFile('/work/.ENV.local')).toBe(true);
+    expect(isBlockedEnvFile('/work/.envrc')).toBe(true);
+    expect(isBlockedEnvFile('/work/.env.example')).toBe(false);
+  });
+});
+
+describe('resolveWithSymlinks', () => {
+  it('follows existing and dangling symlinks to their true target', async () => {
+    await symlink(join(outside, 'secret.txt'), join(work, 'link-existing'));
+    await symlink(join(outside, 'not-yet-created.txt'), join(work, 'link-dangling'));
+
+    const existing = await resolveWithSymlinks('link-existing', work);
+    expect(existing.followedSymlink).toBe(true);
+    expect(existing.resolved).toContain('/outside/secret.txt');
+
+    const dangling = await resolveWithSymlinks('link-dangling', work);
+    expect(dangling.followedSymlink).toBe(true);
+    expect(dangling.resolved).toContain('/outside/not-yet-created.txt');
+  });
+
+  it('fails closed on symlink loops and null bytes', async () => {
+    await symlink(join(work, 'b'), join(work, 'a'));
+    await symlink(join(work, 'a'), join(work, 'b'));
+    await expect(resolveWithSymlinks('a', work)).rejects.toMatchObject({ code: 'symlink_loop' });
+    await expect(resolveWithSymlinks('bad\0name', work)).rejects.toMatchObject({ code: 'invalid' });
+  });
+});
+
+describe('checkToolPath guards', () => {
+  const cfg = () => ({
+    cwd: work,
+    allowedRoots: [work],
+    hermesHome,
+    forbiddenPaths: [claudeCreds],
+    commandsHome: work,
+  });
+
+  it('allows normal files inside allowed roots and rejects parent traversal and outside paths', async () => {
+    const ok = await checkToolPath('ok.txt', 'read', cfg());
+    expect(ok.resolved).toBe(join(work, 'ok.txt'));
+
+    const okHome = await checkToolPath('~/ok.txt', 'read', cfg());
+    expect(okHome.resolved).toBe(join(work, 'ok.txt'));
+
+    await expect(checkToolPath('../outside/secret.txt', 'read', cfg())).rejects.toMatchObject({
+      code: 'outside',
+    });
+    await expect(checkToolPath(join(outside, 'secret.txt'), 'write', cfg())).rejects.toMatchObject({
+      code: 'outside',
+    });
+  });
+
+  it('blocks symlink escapes on both reads and dangling-symlink writes', async () => {
+    await symlink(join(outside, 'secret.txt'), join(work, 'peek.txt'));
+    await symlink(outside, join(work, 'escape-dir'));
+    await symlink(join(outside, 'new.txt'), join(work, 'dangling.txt'));
+
+    await expect(checkToolPath('peek.txt', 'read', cfg())).rejects.toMatchObject({ code: 'outside' });
+    await expect(checkToolPath('escape-dir/new.txt', 'write', cfg())).rejects.toMatchObject({
+      code: 'outside',
+    });
+    await expect(checkToolPath('dangling.txt', 'write', cfg())).rejects.toMatchObject({ code: 'outside' });
+  });
+
+  it('blocks $HERMES_HOME except read-only skills/, and always blocks .whombat and .hub', async () => {
+    await expect(checkToolPath(join(hermesHome, 'auth.json'), 'read', cfg())).rejects.toMatchObject({
+      code: 'forbidden',
+    });
+    await expect(
+      checkToolPath(join(hermesHome, 'memories', 'MEMORY.md'), 'read', cfg()),
+    ).rejects.toMatchObject({ code: 'forbidden' });
+
+    // Read-only access to skills/ is allowed; writing skills/ is forbidden in pilot.
+    const skillPath = join(hermesHome, 'skills', 'deploy', 'SKILL.md');
+    const readSkill = await checkToolPath(skillPath, 'read', cfg());
+    expect(readSkill.resolved).toBe(skillPath);
+    await expect(checkToolPath(skillPath, 'write', cfg())).rejects.toMatchObject({ code: 'forbidden' });
+
+    // Bookkeeping and hub cache inside skills/ are always forbidden.
+    await expect(
+      checkToolPath(join(hermesHome, 'skills', '.whombat', 'skills.json'), 'read', cfg()),
+    ).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(
+      checkToolPath(join(hermesHome, 'skills', '.hub', 'cache.json'), 'read', cfg()),
+    ).rejects.toMatchObject({ code: 'forbidden' });
+
+    // Symlink from skills/ to auth.json cannot escape into the profile.
+    await symlink(join(hermesHome, 'auth.json'), join(hermesHome, 'skills', 'deploy', 'leak.json'));
+    await expect(
+      checkToolPath(join(hermesHome, 'skills', 'deploy', 'leak.json'), 'read', cfg()),
+    ).rejects.toMatchObject({ code: 'forbidden' });
+  });
+
+  it('blocks explicit forbiddenPaths, .env files, home credential stores and blocked devices', async () => {
+    await expect(checkToolPath(join(claudeCreds, '.credentials.json'), 'read', cfg())).rejects.toMatchObject({
+      code: 'forbidden',
+    });
+    await expect(checkToolPath('.env', 'read', cfg())).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(checkToolPath('.env', 'write', cfg())).rejects.toMatchObject({ code: 'forbidden' });
+    const envExample = await checkToolPath('.env.example', 'read', cfg());
+    expect(envExample.resolved).toBe(join(work, '.env.example'));
+
+    // Home credential dirs inside commandsHome are blocked even when commandsHome is in allowedRoots.
+    await mkdir(join(work, '.ssh'), { recursive: true });
+    await writeFile(join(work, '.ssh', 'id_ed25519'), 'key\n');
+    await expect(checkToolPath('.ssh/id_ed25519', 'read', cfg())).rejects.toMatchObject({
+      code: 'forbidden',
+    });
+
+    await expect(checkToolPath('/dev/zero', 'read', cfg())).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(checkToolPath('/proc/self/environ', 'read', cfg())).rejects.toMatchObject({
+      code: 'forbidden',
+    });
+  });
+});
+
+describe('compileGlob', () => {
+  it('matches *, **, ?, character classes and brace groups', () => {
+    const ts = compileGlob('**/*.ts');
+    expect(ts.test('a.ts')).toBe(true);
+    expect(ts.test('src/nested/b.ts')).toBe(true);
+    expect(ts.test('src/nested/b.js')).toBe(false);
+
+    const rootOnly = compileGlob('*.ts');
+    expect(rootOnly.test('a.ts')).toBe(true);
+    expect(rootOnly.test('src/a.ts')).toBe(false);
+
+    const brace = compileGlob('src/*.{ts,tsx}');
+    expect(brace.test('src/app.tsx')).toBe(true);
+    expect(brace.test('src/app.css')).toBe(false);
+  });
+});

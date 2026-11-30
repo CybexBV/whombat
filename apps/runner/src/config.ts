@@ -113,6 +113,8 @@ const RunnerConfigShape = z.object({
    * their turns run at once in their pod, its memory, and when an idle pod stops.
    */
   WHOMBAT_POD_TURNS: z.coerce.number().int().min(1).max(16).default(4),
+  /** Live Digger turns at once in the person's pod (pilot default 1, up to 4). */
+  WHOMBAT_POD_DIGGER_TURNS: z.coerce.number().int().min(1).max(4).default(1),
   WHOMBAT_POD_MEMORY_MB: z.coerce.number().int().min(512).default(6144),
   WHOMBAT_POD_IDLE_MINUTES: z.coerce.number().int().min(1).default(15),
   WHOMBAT_POD_MAX_HOURS: z.coerce.number().int().min(1).default(12),

@@ -367,12 +367,19 @@ export class CommandsPlace {
     return dir;
   }
 
-  /** A pod's turn names its Hermes session: its commands are this turn's from now on (HN-W04). */
+  /** A pod's turn names its session or attempt reference: its commands are this turn's from now on. */
   bind(session: string, turn: TurnCommands): void {
     this.#turns.set(turn.dispatchId, turn.turn.lease);
     const other = this.#sessions.get(session);
     if (other && other !== turn) return;
     this.#sessions.set(session, turn);
+  }
+
+  /** Revokes one session or attempt reference binding immediately (for example when a Digger connection closes). */
+  unbind(session: string, turn?: TurnCommands): void {
+    const current = this.#sessions.get(session);
+    if (!current || (turn && current !== turn)) return;
+    this.#sessions.delete(session);
   }
 
   /** A task sandbox's one turn: every command is its. */

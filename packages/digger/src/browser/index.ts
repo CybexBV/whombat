@@ -1,0 +1,122 @@
+/**
+ * Digger's browser tools package: direct CDP driver, URL safety checks, secret redaction,
+ * keyed-ask policy gate, Vault login autofill over the per-attempt logins socket, and kept sites.
+ */
+export {
+  type CdpAxNode,
+  CdpBrowserDriver,
+  CdpCancelledError,
+  CdpClient,
+  type CdpEvent,
+  type FormattedSnapshot,
+  formatAxTree,
+  type KeyChord,
+  parseKeyChord,
+} from './cdp.js';
+export {
+  KEEP_SITE_DEFAULT_HOURS,
+  KEEP_SITE_MAX_HOURS,
+  KEEP_SITE_MAX_ORIGINS,
+  keptHoursOf,
+  keptOriginsOf,
+  normalizeKeptOrigin,
+  runKeepSite,
+} from './kept-sites.js';
+export {
+  buildDeepProbeJs,
+  buildFillJs,
+  buildFocusJs,
+  buildInspectionJs,
+  buildOriginCheckJs,
+  buildOtpFills,
+  buildUnstampJs,
+  buildVerifyJs,
+  type ClassifiedControl,
+  classifyLoginControl,
+  classifyOtpControls,
+  type FillTarget,
+  INSPECTION_STAMP_ATTR,
+  isExcludedLoginControl,
+  LOGIN_AUTOFILL_TOKENS,
+  type LoginControl,
+  type LoginToken,
+  looksLikePhone,
+  parseLoginControl,
+  selectIdentifierFill,
+  selectPasswordFill,
+} from './login-classifier.js';
+export {
+  askPersonForCode,
+  askPersonForLogin,
+  CODE_ASK_TIMEOUT_MS,
+  exchangeLoginsSocket,
+  type FetchedLoginSecret,
+  fetchLoginSecret,
+  KEPT_SITES_TIMEOUT_MS,
+  LOGIN_ASK_TIMEOUT_MS,
+  LOGIN_FETCH_TIMEOUT_MS,
+  LOGINS_SOCKET_ENV,
+  type LoginsSocketOptions,
+  LoginUnavailableError,
+  type PersonCodeAskResult,
+  type PersonLoginAskResult,
+  resolveLoginsSocket,
+} from './logins-client.js';
+export {
+  type AuthorizeKeyedToolOptions,
+  authorizeKeyedTool,
+  decideToolPolicy,
+  extractAskDetail,
+  matchesToolPattern,
+  POLICY_CANCELLED,
+  POLICY_NOBODY_ASKED,
+  POLICY_NOT_ASKED,
+  POLICY_REFUSED,
+  type PolicyDecision,
+  type ToolAuthorization,
+} from './policy.js';
+export {
+  BrowserRedactor,
+  hasSecretInUrl,
+  REDACTED_MARKER,
+  REDACTION_UNAVAILABLE,
+} from './redaction.js';
+export { BrowserSession, type BrowserSessionOptions, type VaultVerifyTiming } from './session.js';
+export {
+  COMMAND_TIMEOUT_MS,
+  createBrowserTools,
+  OPEN_TIMEOUT_MS,
+  SCROLL_PIXELS,
+  SNAPSHOT_MAX_CHARS,
+  TEXT_MAX_CHARS,
+} from './tools.js';
+export type {
+  BrowserDriver,
+  BrowserTool,
+  BrowserToolContext,
+  BrowserToolResult,
+  BrowserTurnAccess,
+  BrowserTurnLogin,
+  ConsoleMessage,
+  ConsoleResult,
+  DriverCallOptions,
+  EvalResult,
+  JsError,
+  NavigateOptions,
+  NavigateResult,
+  ScreenshotResult,
+  SnapshotResult,
+} from './types.js';
+export {
+  checkExpressionUrlLiterals,
+  checkUrlSafety,
+  defaultResolveHost,
+  extractUrlLiterals,
+  type HostResolver,
+  isAlwaysBlockedIp,
+  isNonPublicIp,
+  normalizeOrigin,
+  siteAllows,
+  type UrlSafetyOptions,
+} from './url-safety.js';
+export { runBrowserVault, type VaultRunResult } from './vault.js';

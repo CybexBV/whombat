@@ -18,6 +18,7 @@ export default defineConfig({
       'scripts/vitest-retried',
       'scripts/file-size',
       'scripts/decision-rows',
+      'scripts/digger',
       'scripts/i18n',
       'apps/web/css-modules',
     ],

@@ -22,6 +22,7 @@ behind the code around it. `docs/decisions/README.md` says which decision file c
 | Writes: the commit pipeline, keys, approvals, the audit log | [commit-pipeline.md](architecture/commit-pipeline.md), `server-core.md`, `write-lock.md`, `tidy-writes.md` |
 | The database and migrations | [processes.md](architecture/processes.md), `managed-db.md` |
 | The agent, its turns and Hermes | [agent-and-turns.md](architecture/agent-and-turns.md), `hermes-engine.md`, `hermes-native.md`, `turn-completion.md`, `concise-replies.md` |
+| Digger (Whombat's own engine) | [digger.md](architecture/digger.md), [agent-and-turns.md](architecture/agent-and-turns.md), `digger.md`, `claude-directsdk.md`, `hermes-native.md`, plan [digger/plan.md](digger/plan.md), yardstick [digger/yardstick.md](digger/yardstick.md) |
 | The agent's commands, the sandbox, the browser, the network | [sandbox-and-network.md](architecture/sandbox-and-network.md), `managed-sandbox.md`, `net-openings.md`, `agent-computer.md`, guide [browser.md](browser.md) |
 | Automations | [automations.md](architecture/automations.md), `bp-automations.md`, `automation-chat.md`, `automation-recipes.md` (AR-59: automations follow an update), guide [automations.md](automations.md) |
 | GitHub, prompts, T3 Code, the council, delegations | [software-work.md](architecture/software-work.md), `t3code.md`, `council.md`, `delegate.md`, `github-gh.md`, guide [github.md](github.md) |

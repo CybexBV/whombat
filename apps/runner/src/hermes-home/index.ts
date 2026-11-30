@@ -19,7 +19,11 @@ import { memoryHandlers } from './memory';
 import { sessionDeleter, sessionHandlers } from './sessions';
 import { skillsHandlers } from './skills';
 
-export { HermesHomeContext, type HermesHomeOptions } from './context';
+export {
+  type DiggerSessionForgetter,
+  HermesHomeContext,
+  type HermesHomeOptions,
+} from './context';
 export { syncSkills } from './skills';
 export { type FakeHermesSkills, fakeHermesSkills } from './skills-fake';
 export { HermesHomeWorker } from './worker';

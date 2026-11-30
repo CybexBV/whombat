@@ -24,7 +24,7 @@
 // modules only: it runs on the pinned Node, inside the sandbox.
 import { spawn } from 'node:child_process';
 import { chmodSync, rmSync, statSync } from 'node:fs';
-import { createServer } from 'node:net';
+import { connect, createServer } from 'node:net';
 import { isAbsolute, normalize } from 'node:path';
 
 const config = JSON.parse(process.argv[2] ?? '{}');
@@ -106,9 +106,17 @@ function end(child) {
   });
 }
 
-// --- 1. The gateway -------------------------------------------------------------------------------------------------
+// --- 1. The gateway & lazy Hermes start -----------------------------------------------------------------------------
 
 const gateway = { child: null, starts: 0, quick: 0, gaveUp: false };
+let hermesStarted = false;
+
+function ensureHermes() {
+  if (hermesStarted || stopping) return;
+  hermesStarted = true;
+  startGateway();
+  fillSpares();
+}
 
 function startGateway() {
   if (!config.gateway || stopping) return;
@@ -172,6 +180,129 @@ function takeSpare() {
   return start(config.acp, 'acp');
 }
 
+// --- 2b. Digger engine ----------------------------------------------------------------------------------------------
+
+const digger = {
+  wanted: false,
+  child: null,
+  starts: 0,
+  quick: 0,
+  gaveUp: false,
+  ready: false,
+  readyPromise: null,
+  timer: null,
+};
+const diggerConns = new Set();
+
+function startDigger() {
+  if (!config.digger || stopping) {
+    return Promise.reject(new Error('Digger isn’t configured in this pod'));
+  }
+  if (digger.child && alive(digger.child) && digger.readyPromise) return digger.readyPromise;
+  if (digger.timer) {
+    clearTimeout(digger.timer);
+    digger.timer = null;
+  }
+  digger.wanted = true;
+  digger.ready = false;
+  digger.gaveUp = false;
+  const began = Date.now();
+  digger.starts += 1;
+  try {
+    rmSync(config.digger.socket, { force: true });
+  } catch {}
+  const bin = config.digger.node || process.execPath;
+  const args = [...(config.digger.args ?? []), '--socket', config.digger.socket];
+  const child = spawn(bin, args, {
+    cwd: config.cwd,
+    env: process.env,
+    stdio: ['pipe', 'pipe', 'pipe'],
+    detached: true,
+  });
+  child.stdin.on('error', () => {});
+  child.stdout.on('error', () => {});
+  relay(child.stderr, `digger ${child.pid ?? '?'}`);
+  child.on('error', (err) => log(`digger couldn’t start (${err.code ?? err.message})`));
+  digger.child = child;
+
+  const startMs = config.digger.startMs ?? 15_000;
+  const readyPromise = new Promise((resolve, reject) => {
+    let buf = '';
+    let settled = false;
+    const finish = (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      child.stdout.off('data', onData);
+      child.off('exit', onExit);
+      child.off('error', onError);
+      if (err) reject(err);
+      else resolve();
+    };
+    const timer = setTimeout(() => {
+      void end(child);
+      finish(new Error('Digger didn’t become ready in time'));
+    }, startMs);
+    timer.unref();
+    const onData = (chunk) => {
+      buf += chunk.toString('utf8');
+      const nl = buf.indexOf('\n');
+      if (nl < 0) {
+        if (buf.length > LINE_MAX) finish(new Error('Digger’s startup line was too long'));
+        return;
+      }
+      const line = buf.slice(0, nl);
+      if (!line.startsWith('{"ready":true')) {
+        finish(new Error(`Digger said ${line.slice(0, 200)}`));
+        return;
+      }
+      digger.ready = true;
+      relay(child.stdout, `digger ${child.pid ?? '?'}`);
+      finish(null);
+    };
+    const onExit = (code, signal) => finish(new Error(`Digger exited before ready (${code ?? signal})`));
+    const onError = (err) => finish(new Error(`Digger couldn’t start (${err.code ?? err.message})`));
+    child.stdout.on('data', onData);
+    child.once('exit', onExit);
+    child.once('error', onError);
+  });
+  readyPromise.catch(() => {});
+  digger.readyPromise = readyPromise;
+
+  child.once('exit', (code, signal) => {
+    if (digger.child === child) {
+      digger.child = null;
+      digger.ready = false;
+      digger.readyPromise = null;
+    }
+    if (stopping) return;
+    digger.quick = Date.now() - began < QUICK_MS ? digger.quick + 1 : 0;
+    const maxQuick = config.digger.maxQuick ?? 5;
+    if (digger.quick >= maxQuick) {
+      digger.gaveUp = true;
+      log(`digger exited (${code ?? signal}) ${maxQuick} times in a row; the next turn starts it`);
+      return;
+    }
+    const wait = BACKOFF[Math.min(Math.max(0, digger.quick - 1), BACKOFF.length - 1)];
+    log(`digger exited (${code ?? signal}); starting it again in ${wait} ms`);
+    digger.timer = setTimeout(() => {
+      digger.timer = null;
+      if (!stopping && digger.wanted) void startDigger();
+    }, wait);
+    digger.timer.unref();
+  });
+
+  return readyPromise;
+}
+
+function ensureDigger() {
+  if (digger.gaveUp) {
+    digger.quick = 0;
+    digger.gaveUp = false;
+  }
+  return startDigger();
+}
+
 // --- 3. The runner's socket -----------------------------------------------------------------------------------------
 
 /** Whether the turn's working directory is there as Hermes needs it; else why not. */
@@ -192,6 +323,14 @@ function status() {
       : null,
     spares: spares.filter(alive).length,
     viewers: live.size,
+    digger: config.digger
+      ? {
+          up: Boolean(digger.child && alive(digger.child)),
+          ready: digger.ready,
+          starts: digger.starts,
+          gaveUp: digger.gaveUp,
+        }
+      : null,
   };
 }
 
@@ -200,6 +339,10 @@ function handOver(conn, cwd, rest) {
   if (why) {
     conn.end(`${JSON.stringify({ ok: false, error: `the turn’s folder: ${why}` })}\n`);
     return;
+  }
+  if (!hermesStarted) {
+    hermesStarted = true;
+    startGateway();
   }
   const child = takeSpare();
   live.add(child);
@@ -218,6 +361,83 @@ function handOver(conn, cwd, rest) {
     // Its last output first (`pipe` ends the connection when stdout ends).
     setTimeout(() => conn.destroy(), 1000).unref();
   });
+}
+
+async function handOverDigger(conn, request, rest) {
+  if (!config.digger) {
+    conn.end(`${JSON.stringify({ ok: false, error: 'Digger isn’t configured in this pod' })}\n`);
+    return;
+  }
+  if (request.cwd !== undefined) {
+    const why = folder(request.cwd);
+    if (why) {
+      conn.end(`${JSON.stringify({ ok: false, error: `the turn’s folder: ${why}` })}\n`);
+      return;
+    }
+  }
+  if (request.ifRunning && !(digger.child && alive(digger.child) && digger.ready)) {
+    conn.end(
+      `${JSON.stringify({ ok: false, notRunning: true, error: 'Digger is not running in this pod' })}\n`,
+    );
+    return;
+  }
+  try {
+    await ensureDigger();
+  } catch (err) {
+    if (!conn.destroyed) {
+      conn.end(`${JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err) })}\n`);
+    }
+    return;
+  }
+  if (stopping || conn.destroyed) {
+    conn.destroy();
+    return;
+  }
+  const upstream = connect(config.digger.socket);
+  upstream.on('error', () => {});
+  const connected = await new Promise((resolve) => {
+    const onConnect = () => {
+      upstream.off('error', onErr);
+      resolve({ ok: true });
+    };
+    const onErr = (err) => {
+      upstream.off('connect', onConnect);
+      resolve({ ok: false, error: err.code ?? err.message });
+    };
+    upstream.once('connect', onConnect);
+    upstream.once('error', onErr);
+  });
+  if (!connected.ok || stopping || conn.destroyed) {
+    upstream.destroy();
+    if (!conn.destroyed) {
+      conn.end(
+        `${JSON.stringify({ ok: false, error: `couldn’t reach Digger (${connected.error ?? 'closed'})` })}\n`,
+      );
+    }
+    return;
+  }
+  diggerConns.add(conn);
+  diggerConns.add(upstream);
+  const cleanup = () => {
+    diggerConns.delete(conn);
+    diggerConns.delete(upstream);
+    if (!upstream.destroyed) upstream.destroy();
+    if (!conn.destroyed) conn.destroy();
+  };
+  conn.once('close', cleanup);
+  conn.on('error', cleanup);
+  upstream.once('close', () => {
+    diggerConns.delete(conn);
+    diggerConns.delete(upstream);
+    if (!conn.writableEnded) conn.end();
+    setTimeout(() => conn.destroy(), 1000).unref();
+  });
+  upstream.on('error', cleanup);
+  conn.write(`${JSON.stringify({ ok: true, pid: digger.child?.pid ?? null })}\n`);
+  if (rest.length) upstream.write(rest);
+  conn.pipe(upstream);
+  upstream.pipe(conn);
+  conn.resume();
 }
 
 const server = createServer((conn) => {
@@ -241,6 +461,7 @@ const server = createServer((conn) => {
     const rest = buf.subarray(nl + 1);
     if (stopping) conn.end(`${JSON.stringify({ ok: false, error: 'the pod is stopping' })}\n`);
     else if (request?.op === 'acp') handOver(conn, request.cwd, rest);
+    else if (request?.op === 'digger') void handOverDigger(conn, request, rest);
     else if (request?.op === 'status') conn.end(`${JSON.stringify(status())}\n`);
     else if (request?.op === 'own' && wrapper) commandsHost.serveOwn(conn, rest, request, wrapper);
     else if (request?.op === 'stop') {
@@ -256,12 +477,25 @@ async function shutdown(code) {
   if (stopping) return;
   stopping = true;
   if (spareTimer) clearTimeout(spareTimer);
+  if (digger.timer) clearTimeout(digger.timer);
+  for (const s of diggerConns) s.destroy();
+  diggerConns.clear();
   server.close();
-  const children = [...spares.splice(0), ...live, ...(gateway.child ? [gateway.child] : [])];
+  const children = [
+    ...spares.splice(0),
+    ...live,
+    ...(gateway.child ? [gateway.child] : []),
+    ...(digger.child ? [digger.child] : []),
+  ];
   await Promise.all(children.map(end));
   try {
     rmSync(config.socket, { force: true });
   } catch {}
+  if (config.digger?.socket) {
+    try {
+      rmSync(config.digger.socket, { force: true });
+    } catch {}
+  }
   process.exit(code);
 }
 
@@ -299,6 +533,5 @@ if (config.commands) {
     process.exit(124);
   }
 }
-startGateway();
-fillSpares();
+if (!config.lazyHermes) ensureHermes();
 process.stdout.write(`${JSON.stringify({ ready: true })}\n`);

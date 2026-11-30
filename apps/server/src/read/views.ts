@@ -54,6 +54,8 @@ export function toBurrow(row: BurrowRow, aiGateway: BurrowAiGateway | null = nul
     webSearch: webSearchView(row),
     // Where the Whombat is (weather-news.md): the person's place, else the time zone's guess.
     place: placeOfBurrow(row),
+    // Developer switch: new private Chat threads start on Digger (default false).
+    diggerNewChats: row.diggerNewChats === true,
   };
 }
 

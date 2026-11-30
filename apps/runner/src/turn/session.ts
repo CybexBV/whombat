@@ -4,7 +4,7 @@
  */
 
 import { type AgentProvider, isHermesSessionId } from '@whombat/agent-runtime';
-import type { DispatchContext } from '@whombat/core';
+import { DEFAULT_AGENT_ENGINE, type DispatchContext, isDiggerSessionId } from '@whombat/core';
 import type { BuiltTurn } from './input';
 import type { TurnScope } from './scope';
 
@@ -43,11 +43,14 @@ interface SessionPlan {
 /** The session the built turn runs in, set on its input. */
 export function planSession(turn: Pick<TurnScope, 'ctx' | 'session'>, plan: SessionPlan): void {
   const { built } = plan;
-  // Only Hermes's own sessions are resumed (HE-18).
-  if (built.input.resumeSessionId && !isHermesSessionId(built.input.resumeSessionId)) {
+  const engine = turn.ctx.dispatch.engine ?? DEFAULT_AGENT_ENGINE;
+  const resumeId = built.input.resumeSessionId;
+  // Each engine only resumes its own session format (`hermes:<id>` for Hermes, `digger:<id>` for Digger).
+  const matchesEngine = engine === 'digger' ? isDiggerSessionId(resumeId) : isHermesSessionId(resumeId);
+  if (resumeId && !matchesEngine) {
     delete built.input.resumeSessionId;
     turn.session.id = undefined;
   }
-  // A resumed session carries only what is new since its last turn (HE-40): one Hermes lost fails, and the server tries
-  // the turn again on a fresh session with the whole window (BP-B17).
+  // A resumed session carries only what is new since its last turn: one the engine lost fails, and the server tries
+  // the turn again on a fresh session with the whole window.
 }

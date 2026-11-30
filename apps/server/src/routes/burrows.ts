@@ -13,6 +13,7 @@ import {
   recordLocalModelCheck,
   setAgentsReachLan,
   setAiGateway,
+  setDiggerNewChats,
   setLocalModel,
   setRepoEnabled,
   updateBurrow,
@@ -113,6 +114,12 @@ export const burrowRoutes = [
   // The AI gateway's switches (ai-gateway.md AIG-05, AIG-06).
   route(api.burrows.setAiGateway, async (ctx) => {
     const { eventId } = await commitAs(ctx, setAiGateway, ctx.body);
+    return { burrow: await burrowView(ctx.services.db, await reloadBurrow(ctx)), eventId };
+  }),
+
+  // Developer switch: start new private Chat threads on Digger.
+  route(api.burrows.setDiggerNewChats, async (ctx) => {
+    const { eventId } = await commitAs(ctx, setDiggerNewChats, ctx.body);
     return { burrow: await burrowView(ctx.services.db, await reloadBurrow(ctx)), eventId };
   }),
 

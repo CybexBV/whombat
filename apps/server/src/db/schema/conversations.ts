@@ -4,6 +4,7 @@
  * (attachments: ./attachments). Nobody is a member of a conversation: a room is its person's, a channel everyone's.
  */
 import type {
+  AgentEngine,
   AssistantListens,
   ChatRuntime,
   ConversationAction,
@@ -281,6 +282,29 @@ export const chatThreadRuntimes = pgTable('chat_thread_runtimes', {
   setById: text('set_by_id').notNull(),
   setAt: ts('set_at').notNull(),
 });
+
+/**
+ * The agent engine a private Chat thread started on, stored apart from its model choice (`chat_thread_runtimes`).
+ * No row means Hermes. A thread keeps the engine it started with; removing its root message removes the row.
+ */
+export const chatThreadEngines = pgTable(
+  'chat_thread_engines',
+  {
+    rootId: text('root_id')
+      .primaryKey()
+      .references(() => messages.id, { onDelete: 'cascade' }),
+    burrowId: text('burrow_id')
+      .notNull()
+      .references(() => burrows.id, { onDelete: 'cascade' }),
+    conversationId: text('conversation_id').notNull(),
+    engine: text('engine').$type<AgentEngine>().notNull().default('hermes'),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    check('chat_thread_engines_engine', sql`${t.engine} IN ('hermes', 'digger')`),
+    index('chat_thread_engines_conv_idx').on(t.conversationId),
+  ],
+);
 
 export const reactions = pgTable(
   'reactions',

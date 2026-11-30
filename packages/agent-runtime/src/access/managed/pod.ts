@@ -16,7 +16,16 @@ export interface PodStatus {
   gateway: { up: boolean; starts: number; gaveUp: boolean } | null;
   spares: number;
   viewers: number;
+  digger?: { up: boolean; ready: boolean; starts: number; gaveUp: boolean } | null;
   error?: string;
+}
+
+/** Raised by `podDiggerConnect(..., { ifRunning: true })` when the pod has not started Digger yet. */
+export class PodDiggerNotRunningError extends Error {
+  constructor(message = 'Digger is not running in this pod') {
+    super(message);
+    this.name = 'PodDiggerNotRunningError';
+  }
 }
 
 const LINE_MAX = 64 * 1024;
@@ -138,4 +147,63 @@ export function podAcpProcess(
     },
   );
   return child;
+}
+
+export interface PodDiggerConnectOptions {
+  /** Turn working directory checked inside the pod; omit for control calls like `session.forget`. */
+  cwd?: string;
+  /** Do not spawn Digger if it is not already running (throws `PodDiggerNotRunningError`). */
+  ifRunning?: boolean;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}
+
+/**
+ * Opens a JSON-lines connection to the warm Digger engine inside the pod (`{"op":"digger"}`).
+ * Returns the live unix socket once `pod-init` has confirmed Digger is ready and piped the connection through.
+ */
+export async function podDiggerConnect(
+  socketPath: string,
+  options: PodDiggerConnectOptions = {},
+): Promise<{ socket: Socket; pid: number | null }> {
+  if (options.signal?.aborted) throw options.signal.reason ?? new Error('aborted');
+  const socket = connect(socketPath);
+  const onAbort = () => socket.destroy(new Error('aborted'));
+  options.signal?.addEventListener('abort', onAbort, { once: true });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const onConnect = () => {
+        socket.off('error', onErr);
+        resolve();
+      };
+      const onErr = (err: Error) => {
+        socket.off('connect', onConnect);
+        reject(err);
+      };
+      socket.once('connect', onConnect);
+      socket.once('error', onErr);
+    });
+    const req: Record<string, unknown> = { op: 'digger' };
+    if (options.cwd !== undefined) req.cwd = options.cwd;
+    if (options.ifRunning) req.ifRunning = true;
+    socket.write(`${JSON.stringify(req)}\n`);
+    const { line, rest } = await firstLine(socket, options.timeoutMs ?? 30_000);
+    let answer: { ok?: boolean; pid?: number | null; error?: string; notRunning?: boolean };
+    try {
+      answer = JSON.parse(line);
+    } catch {
+      throw new Error('the pod’s answer couldn’t be read');
+    }
+    if (!answer.ok) {
+      if (answer.notRunning) throw new PodDiggerNotRunningError(answer.error);
+      throw new Error(answer.error ?? 'the pod refused the Digger connection');
+    }
+    if (rest.length) socket.unshift(rest);
+    return { socket, pid: answer.pid ?? null };
+  } catch (err) {
+    socket.destroy();
+    throw err;
+  } finally {
+    options.signal?.removeEventListener('abort', onAbort);
+  }
 }

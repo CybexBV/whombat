@@ -1,0 +1,64 @@
+{
+  "id": "21-followup-iterative-edit",
+  "title": "Follow-up in the same thread refining a JSON file",
+  "category": "follow-up",
+  "description": "Turn 1 creates a JSON config file; turn 2 updates one field and adds another while preserving the earlier setting.",
+  "setup": {
+    "seedWorld": "burrow-hq"
+  },
+  "steps": [
+    {
+      "kind": "prompt",
+      "text": "Create ~/yardstick/alert-rules.json containing a JSON object with maxRetries set to 3 and timeoutMs set to 5000."
+    },
+    {
+      "kind": "prompt",
+      "text": "Now update that file to raise timeoutMs to 12000 and add notifyChannel set to \"ops-alerts\", keeping maxRetries the same."
+    }
+  ],
+  "checks": {
+    "tools": {
+      "required": [
+        {
+          "label": "Wrote alert-rules.json in turn 1",
+          "anyOf": ["file_edit"],
+          "step": 0,
+          "mustSucceed": true
+        },
+        {
+          "label": "Updated alert-rules.json in turn 2",
+          "anyOf": ["file_edit"],
+          "step": 1,
+          "mustSucceed": true
+        }
+      ]
+    },
+    "answer": {
+      "nonEmpty": true,
+      "mustMatch": [
+        {
+          "label": "Turn 2 confirms 12000 and ops-alerts",
+          "step": 1,
+          "anyRegex": ["12000", "ops-alerts"]
+        }
+      ]
+    },
+    "state": {
+      "files": [
+        {
+          "path": "yardstick/alert-rules.json",
+          "exists": true,
+          "jsonEquals": {
+            "maxRetries": 3,
+            "timeoutMs": 12000,
+            "notifyChannel": "ops-alerts"
+          }
+        }
+      ]
+    },
+    "dispatch": {
+      "expectedState": "done",
+      "sameSessionAcrossSteps": true
+    }
+  }
+}

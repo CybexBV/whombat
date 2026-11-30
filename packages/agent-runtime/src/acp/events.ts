@@ -247,10 +247,16 @@ export class AcpEventMapper {
   usage(reported: Usage | null | undefined): TurnUsage | undefined {
     const costUsd = this.#context?.costUsd;
     if (reported) {
+      const cacheReadTokens =
+        typeof reported.cachedReadTokens === 'number' ? reported.cachedReadTokens : undefined;
+      const cacheWriteTokens =
+        typeof reported.cachedWriteTokens === 'number' ? reported.cachedWriteTokens : undefined;
       return {
         inputTokens:
           reported.inputTokens + (reported.cachedReadTokens ?? 0) + (reported.cachedWriteTokens ?? 0),
         outputTokens: reported.outputTokens,
+        ...(cacheReadTokens !== undefined ? { cacheReadTokens } : {}),
+        ...(cacheWriteTokens !== undefined ? { cacheWriteTokens } : {}),
         ...(costUsd !== undefined ? { costUsd } : {}),
       };
     }

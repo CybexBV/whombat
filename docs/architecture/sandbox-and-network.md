@@ -10,8 +10,8 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   endpoint, public hosts with the web key; never private, loopback, link-local or metadata addresses). No sandbox, no
   turn. The runner's generation fences stale workers: the server refuses their lease, workspaces refuse their writes,
   and a restarted runner kills their cgroups before claiming. [managed-sandbox.md](../decisions/managed-sandbox.md)
-- **The agent's commands** run in the pod beside Hermes, each in a bubblewrap wrapper of its own
-  (`apps/runner/src/commands/`, `packages/commands`): Hermes's terminal asks the runner before each one (the command
+- **The agent's commands** run in the pod beside Hermes or Digger, each in a bubblewrap wrapper of its own
+  (`apps/runner/src/commands/`, `packages/commands`): the engine asks the runner before each one (the command
   guard, the person's yes for consequential commands — Allow once, for this task, or always, on a card that says why
   the agent runs it, from the `# why:` line the command starts with — and the turn's keys),
   then runs it with the agent's home as `$HOME` (Hermes's file tools read `~` as that home too), the turn's checkout

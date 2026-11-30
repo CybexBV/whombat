@@ -13,6 +13,7 @@
   "dependencies": {
     "@whombat/cli": "workspace:*",
     "@whombat/core": "workspace:*",
+    "@whombat/digger": "workspace:*",
     "@whombat/server": "workspace:*"
   },
   "devDependencies": {

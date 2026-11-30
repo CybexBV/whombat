@@ -600,3 +600,154 @@ describe('the Hermes-home service with the person’s pod (hermes-native.md HN-W
     expect(events).not.toContain('never');
   });
 });
+
+describe('the Hermes-home service: Digger sessions and backups', () => {
+  function diggerFiles(
+    profile: string,
+    sessionId: string,
+    dispatches: { id: string; inLog?: boolean; withSession?: boolean }[],
+  ) {
+    const sessionsDir = join(profile, 'digger', 'sessions');
+    const writesDir = join(profile, 'digger', 'writes');
+    mkdirSync(sessionsDir, { recursive: true, mode: 0o700 });
+    mkdirSync(writesDir, { recursive: true, mode: 0o700 });
+    const sessionPath = join(sessionsDir, `${sessionId}.jsonl`);
+    const logLines = dispatches
+      .filter((d) => d.inLog)
+      .map((d) => JSON.stringify({ type: 'turn', dispatchId: d.id }));
+    writeFileSync(sessionPath, `${logLines.join('\n')}\n`);
+    const writePaths: Record<string, string> = {};
+    for (const d of dispatches) {
+      const p = join(writesDir, `${d.id}.jsonl`);
+      writeFileSync(p, `${JSON.stringify({ dispatchId: d.id, ...(d.withSession ? { sessionId } : {}) })}\n`);
+      writePaths[d.id] = p;
+    }
+    return { sessionPath, writePaths };
+  }
+
+  it('forgets Digger sessions: removes session log + dispatch writes, notifies warm-copy hook, respects profile lock', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wb-hermes-home-digger-'));
+    const root = join(dir, 'root');
+    mkdirSync(root, { mode: 0o700 });
+    const forgotten: string[] = [];
+    const service = new HermesHomeService({
+      root,
+      bin: await scriptedHermesLauncher(dir),
+      lockWaitMs: 50,
+      digger: {
+        forgetSession(id) {
+          forgotten.push(id);
+        },
+      },
+    });
+    const ok = async <T = Record<string, unknown>>(method: string, params: unknown): Promise<T> => {
+      const a = await service.handle({ id: 'd', method: method as never, params });
+      if (!a.ok) throw new Error(`${method}: ${a.code} ${a.error}`);
+      return a.result as T;
+    };
+
+    const victim = diggerFiles(root, 'sess-alpha', [
+      { id: 'dsp_server' },
+      { id: 'dsp_from_log', inLog: true },
+      { id: 'dsp_from_scan', withSession: true },
+    ]);
+    const survivor = diggerFiles(root, 'sess-keep', [{ id: 'dsp_keep', inLog: true, withSession: true }]);
+
+    // While a turn holds the profile, the warm-copy hook is notified right away and files stay until lock release.
+    const lock = await lockHermesProfile(root, root, { holder: 'turn' });
+    expect(
+      await ok('sessions.delete', {
+        home: 'person',
+        sessions: ['digger:sess-alpha', 'digger:sess-missing'],
+        dispatches: { 'digger:sess-alpha': ['dsp_server'] },
+      }),
+    ).toEqual({ queued: 2 });
+    await service.idle();
+    expect(forgotten).toContain('sess-alpha');
+    expect(existsSync(victim.sessionPath)).toBe(true);
+    expect((await ok<{ sessions: string[] }>('sessions.pending', { home: 'person' })).sessions).toEqual([
+      'digger:sess-alpha',
+      'digger:sess-missing',
+    ]);
+    await lock.release();
+
+    await service.sweep();
+    await service.idle();
+    expect(existsSync(victim.sessionPath)).toBe(false);
+    expect(existsSync(victim.writePaths.dsp_server as string)).toBe(false);
+    expect(existsSync(victim.writePaths.dsp_from_log as string)).toBe(false);
+    expect(existsSync(victim.writePaths.dsp_from_scan as string)).toBe(false);
+    expect(existsSync(survivor.sessionPath)).toBe(true);
+    expect(existsSync(survivor.writePaths.dsp_keep as string)).toBe(true);
+    expect((await ok<{ sessions: string[] }>('sessions.pending', { home: 'person' })).sessions).toEqual([]);
+  });
+
+  it('includes digger/ in profile backups and merges it file by file on fill and clears on empty replace', async () => {
+    const exportAll = async (ok: Awaited<ReturnType<typeof setup>>['ok']) => {
+      const begun = await ok<{ transfer: string; bytes: number; sha256: string; files: number }>(
+        'home.exportBegin',
+        { home: { kind: 'profile', home: 'person' } },
+      );
+      const parts: Buffer[] = [];
+      for (let offset = 0; offset < begun.bytes; ) {
+        const { data } = await ok<{ data: string }>('home.exportChunk', {
+          transfer: begun.transfer,
+          offset,
+          length: Math.min(64 * 1024, begun.bytes - offset),
+        });
+        const chunk = Buffer.from(data, 'base64');
+        parts.push(chunk);
+        offset += chunk.length;
+      }
+      await ok('home.discard', { transfer: begun.transfer });
+      return { ...begun, archive: Buffer.concat(parts) };
+    };
+    const importAll = async (
+      ok: Awaited<ReturnType<typeof setup>>['ok'],
+      archive: Buffer,
+      sha256: string,
+      mode: 'replace' | 'fill',
+    ) => {
+      const { transfer } = await ok<{ transfer: string }>('home.importBegin', {
+        home: { kind: 'profile', home: 'person' },
+        bytes: archive.length,
+        sha256,
+      });
+      for (let offset = 0; offset < archive.length; offset += 50_000)
+        await ok('home.importChunk', {
+          transfer,
+          offset,
+          data: archive.subarray(offset, offset + 50_000).toString('base64'),
+        });
+      return ok<{ files: number; kept: number }>('home.importCommit', { transfer, mode });
+    };
+
+    const a = await setup();
+    diggerFiles(a.root, 'sess-1', [{ id: 'dsp_1', inLog: true }]);
+    // Transient lock/tmp files inside digger/ stay out of backups.
+    writeFileSync(join(a.root, 'digger', 'sessions', 'sess-1.jsonl.tmp'), 'tmp');
+    writeFileSync(join(a.root, 'digger', 'writes', 'dsp_1.lock'), 'lock');
+
+    const exported = await exportAll(a.ok);
+    expect(exported.files).toBe(2);
+
+    // Fill merges into an existing digger/ folder without overwriting existing files.
+    const b = await setup();
+    diggerFiles(b.root, 'sess-existing', [{ id: 'dsp_existing', inLog: true }]);
+    writeFileSync(join(b.root, 'digger', 'sessions', 'sess-1.jsonl'), '{"keep":"local"}\n');
+    const filled = await importAll(b.ok, exported.archive, exported.sha256, 'fill');
+    expect(filled).toEqual({ files: 2, kept: 1 });
+    expect(readFileSync(join(b.root, 'digger', 'sessions', 'sess-1.jsonl'), 'utf8')).toBe(
+      '{"keep":"local"}\n',
+    );
+    expect(existsSync(join(b.root, 'digger', 'sessions', 'sess-existing.jsonl'))).toBe(true);
+    expect(existsSync(join(b.root, 'digger', 'writes', 'dsp_1.jsonl'))).toBe(true);
+
+    // Replace with an empty profile archive clears digger/.
+    const empty = await setup();
+    const emptyArchive = await exportAll(empty.ok);
+    expect(emptyArchive.files).toBe(0);
+    await importAll(b.ok, emptyArchive.archive, emptyArchive.sha256, 'replace');
+    expect(existsSync(join(b.root, 'digger'))).toBe(false);
+  });
+});

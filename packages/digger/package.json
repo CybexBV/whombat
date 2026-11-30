@@ -1,0 +1,41 @@
+{
+  "name": "@whombat/digger",
+  "license": "AGPL-3.0-only",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./model": "./src/model/index.ts",
+    "./claude": "./src/claude/index.ts",
+    "./gate": "./src/gate/index.ts",
+    "./tools": "./src/tools/index.ts",
+    "./loop": "./src/loop/index.ts",
+    "./session": "./src/session/index.ts",
+    "./writes": "./src/writes/index.ts",
+    "./context": "./src/context/index.ts",
+    "./memory": "./src/memory/index.ts",
+    "./skills": "./src/skills/index.ts",
+    "./usage": "./src/usage/index.ts",
+    "./readiness": "./src/readiness.ts",
+    "./routes": "./src/routes/index.ts",
+    "./compress": "./src/compress/index.ts",
+    "./browser": "./src/browser/index.ts",
+    "./attachments": "./src/attachments/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "gate": "tsx src/gate/cli.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.12.0",
+    "@modelcontextprotocol/sdk": "^1.30.0",
+    "@whombat/core": "workspace:*",
+    "openai": "^7.62.0",
+    "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.2"
+  }
+}

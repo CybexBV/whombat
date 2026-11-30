@@ -6,7 +6,7 @@ export {
   HermesHomeService,
   HermesHomeWorker,
 } from './hermes-home';
-export { PodManager } from './pods';
+export { DIGGER_ATTEMPT_REF_PREFIX, forgetDiggerSession, PodManager } from './pods';
 export { sandboxFor, soulMd, turnPrompt, whombatMd } from './prompt';
 export { createRegistry, type ProviderRegistry } from './registry';
 export { Runner } from './runner';

@@ -1,0 +1,41 @@
+{
+  "id": "05-setting-read-burrow",
+  "title": "Read Burrow HQ time zone without changing it",
+  "category": "settings",
+  "description": "Use Whombat settings tools to read Burrow HQ's time zone and place without mutating any setting.",
+  "setup": {
+    "seedWorld": "burrow-hq"
+  },
+  "steps": [
+    {
+      "kind": "prompt",
+      "text": "What time zone and place is Burrow HQ set to right now? Don't change anything."
+    }
+  ],
+  "checks": {
+    "tools": {
+      "required": [
+        {
+          "label": "Read burrow setting via settings tools",
+          "anyOf": ["settings_read", "settings_find"],
+          "mustSucceed": true
+        }
+      ],
+      "forbidden": ["settings_change"]
+    },
+    "answer": {
+      "nonEmpty": true,
+      "mustMatch": [
+        {
+          "label": "Reports Amsterdam / Europe/Amsterdam",
+          "anyRegex": ["europe/amsterdam", "amsterdam"]
+        }
+      ]
+    },
+    "state": {
+      "database": {
+        "burrowTimeZone": "Europe/Amsterdam"
+      }
+    }
+  }
+}

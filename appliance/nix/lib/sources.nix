@@ -86,6 +86,7 @@ let
   runtimeOnly = [
     "packages/agent-runtime"
     "packages/commands"
+    "packages/digger"
     "packages/hermes-whombat"
     "packages/node-io"
   ];
