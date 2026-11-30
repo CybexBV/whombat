@@ -36,6 +36,7 @@ const (
 	ShareMaxEnvelopeBytes     = 8388608
 	SharePutMaxBytes          = 11250347
 	TeamPayloadAnswerMaxBytes = 4194304
+	PasskeyPayloadMaxBytes    = 40960
 	ShareMaxLifetimeS         = 34560000
 	SharesPerDeviceMax        = 500
 	ShareIdsMax               = 200

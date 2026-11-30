@@ -318,6 +318,15 @@ export const MANAGER_PATHS = {
    * 503 `unavailable`; 502 `control_refused` (Link not running, the owner's choice says no, the day's limit).
    */
   mailSend: '/v1/runtime/mail',
+  /**
+   * Runtime (4.19; Whombat one-passkey.md OPK-07): the device ops `passkey.record.put` and `passkey.record.get`, bodies
+   * and answers exactly theirs (`RuntimePasskeyRecordPut*`, `RuntimePasskeyRecordGet*`): the list of a personal passkey
+   * carried to control and fetched back. 404 `unavailable` while Link doesn't run (or from an older manager); 503
+   * `control_unreachable`; 502 `control_refused` with control's code first in the message (`stale`, `invalid`,
+   * `no_account`); 413 `too_large`. The manager gives up after 25 s: wait at least 35 s.
+   */
+  passkeyRecordPut: '/v1/link/passkey-record',
+  passkeyRecordGet: '/v1/link/passkey-record/get',
   /** Runtime (4.4): `UpdateChannelRequest` → `UpdateChannelResponse`. 404 `update.channel_unavailable`. */
   updateChannel: '/v1/update/channel',
   /** Runtime (the owner's, 4.4): `UpdateChannelSetRequest` → `UpdateChannelResponse`. 409 `busy` while an update runs. */
