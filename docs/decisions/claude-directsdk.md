@@ -8,6 +8,9 @@ Codex, API-key, gateway and local-model transports retain their existing choices
 
 **Superseded in part by CDS-05 and CDS-06**: the version follows the pinned Hermes's plugin catalog, and Claude Code's
 reporting is on for the person's own sign-in.
+**Superseded in part by digger.md DGR-21 and DGR-22**: behind `diggerNewChats`, Digger runs the owner's private Claude
+chats on its own TypeScript port of DirectSDK's model client for both Claude forms (personal plan and AI gateway),
+sharing the signed Claude Code binary and CDS-06's extra-usage rules; Hermes keeps DirectSDK for every other Claude turn.
 
 Bundle the official `claude-subscription-directsdk` plugin 0.3.3 from
 `NousResearch/hermes-official-plugins@54afaf5014db23346148436c4883eb64095e8060`, with licence and file checksums,

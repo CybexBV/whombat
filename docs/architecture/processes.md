@@ -7,7 +7,7 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
 - **server** (`apps/server`) is the only writer to the database: every change goes through the commit pipeline. Its
   HTTP listener is loopback-only; the person's devices reach it only through the encrypted session, and nothing from
   GitHub comes in (a poller reads).
-- **runner** (`apps/runner`) turns queued dispatches into Hermes turns, runs the person's sign-ins to Claude and
+- **runner** (`apps/runner`) turns queued dispatches into Hermes or Digger turns, runs the person's sign-ins to Claude and
   ChatGPT, and is the only process that touches Hermes's homes. The agent acts on Whombat only through the server's
   MCP tools, authenticated as the agent, so the keys engine and signing apply to it as to the person.
 - **agent-net** (`apps/agent-net`, `whombat-agent-net`) is the proxy for every command of the agent: any public
@@ -51,7 +51,7 @@ release's commit carries the release's id as a tag.
 | path | package | contents |
 |---|---|---|
 | `apps/server` | `@whombat/server` | Session endpoint, Fastify 5 on loopback, Drizzle + postgres.js, migrations, seed, commit pipeline, handlers, MCP, GitHub, approvals, automations, search, notifications. `@whombat/server/host` is what the CLI and the bundle builder take from it. |
-| `apps/runner` | `@whombat/runner` | Claims dispatches, prepares a turn's workspace, runs Hermes turns in the sandbox and the pod, streams progress; the sign-in executor, the Hermes-home service, the agent's gh and git relay. |
+| `apps/runner` | `@whombat/runner` | Claims dispatches, prepares a turn's workspace, runs Hermes and Digger turns in the sandbox and the pod, streams progress; the sign-in executor, the Hermes-home service, the agent's gh and git relay. |
 | `apps/agent-net` | `@whombat/agent-net` | The commands' network proxy and its control socket. |
 | `apps/cli` | `@whombat/cli` | The bundle's `whombat` binary (`schema-check`, `migrate`, `version`) and the release library (`@whombat/cli/release`). |
 | `apps/web` | `@whombat/web` | The web app: the box's own page, the hosted UI (app.whombat.com), the visual harness's journeys. Its `package.json` carries the app's version (the APK's too). |
@@ -63,8 +63,9 @@ release's commit carries the release's id as a tag.
 | `packages/canvas-schema`, `packages/fixtures` | | The canvas document schema; the mock world shared by tests, the seed and the apps. |
 | `packages/client` | `@whombat/client` | The apps' session client and the reducers that apply realtime frames to the query cache. |
 | `packages/tokens`, `packages/avatars`, `packages/brand` | | Design tokens (CSS variables on web), the agent's pictures (the painted Dusty: one still per state, as a small head, a head and a bust, WebP files in `packages/avatars/art/` that the web serves, the phones bundle and the box's console vendors; `avatarVariant` picks the file by size; cards of a server or connection on the Inbox items and chat cards about it, and above an everyday ask; Dusty standing in an empty new chat and on his settings page, in the pose of the time of day, and in the quiet places (empty pages, problems, the first screen, the first server); the empty Inbox's daily painting of his day off, one a day for everyone (`daily.ts`); four of him digging his burrow for the box's installer and claim screens; [painted-dusty.md](../decisions/painted-dusty.md)), logos and marks. |
-| `packages/agent-runtime` | `@whombat/agent-runtime` | The provider-neutral turn contract; `HermesProvider` over ACP and the scripted stand-in (`hermes/`); Claude Code's checks, model lists and sign-ins; the turn's words (`persona/`); the managed sandbox (`access/managed/`); the workspace manager; host paths. |
+| `packages/agent-runtime` | `@whombat/agent-runtime` | The provider-neutral turn contract; `HermesProvider` over ACP and the scripted stand-in (`hermes/`); `DiggerProvider`; Claude Code's checks, model lists and sign-ins; the turn's words (`persona/`); the managed sandbox (`access/managed/`); the workspace manager; host paths. |
 | `packages/commands` | `@whombat/commands` | What runs inside a command's wrapper: `whombat-command` (Hermes's terminal prefix), the holder and its network, the `gh`, `git` and `whombat` helpers. |
+| `packages/digger` | `@whombat/digger` | Whombat's own agent engine: warm pod process, agent loop, DirectSDK Claude client port, session and per-dispatch write logs, tool policy. |
 | `packages/hermes-whombat` | (Python) | Whombat's Hermes plugin: the pinned DirectSDK provider, the commands terminal backend, the tool-policy hook, the logins vault, the skills steps, the `whombat:settings` skill. |
 | `packages/node-io` | `@whombat/node-io` | Node-only HTTP-over-socket and tar mechanics; policy stays with the callers. |
 | `packages/screen` | `@whombat/screen` | The screens of widgets: the grid, the widgets' sizes and forms, page turning, the screen's words and fixtures, as pure TypeScript with no zod; `@whombat/screen/react` draws them for the box's console and the web app's screen page and editor. |
