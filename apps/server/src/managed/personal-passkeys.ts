@@ -145,6 +145,8 @@ const fromPayload = (payload: string): unknown =>
   JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
 const sameKey = (encoded: string, key: Uint8Array) =>
   Buffer.from(encoded, 'base64url').equals(Buffer.from(key));
+/** Which list went out, and for whom: the list's signature (it covers the owner handle) and the row's account. */
+const sentAs = (accountId: string, list: PersonalPasskeyList) => `${accountId} ${list.record.signature}`;
 
 /**
  * The name a new credential gets in the password manager: the person's email where this box knows a real one, else
@@ -164,8 +166,9 @@ export class PersonalPasskeyService {
   /** When each account last had control asked for a list, within the last hour (`RECORD_ASKS_PER_ACCOUNT`). */
   private readonly asks = new Map<string, number[]>();
   /**
-   * The signature of each passkey's list control refused, by credential: that exact list isn't sent again until the box
-   * starts again (it would be refused again), and a newer one the device signs goes as any.
+   * Each passkey's list control refused, by credential (`sentAs`): that exact list from that account isn't sent again
+   * until the box starts again (it would be refused again); a newer one the device signs, or the same credential saved
+   * for another account meanwhile, goes as any.
    */
   private readonly refused = new Map<string, string>();
 
@@ -781,7 +784,8 @@ export class PersonalPasskeyService {
    * Gives control every live list it hasn't taken yet, oldest first. `later` while control is away or the manager
    * doesn't carry lists (an older one, or Link stopping meanwhile); `done` once each went or was refused, and while Link
    * doesn't run (the lists stay here and go when Link starts or the box starts again). Only a list control took counts as
-   * taken. One it refuses (not valid, too large, or older than its own) isn't sent again until the box starts again, and
+   * taken, and only on the row that sent it: a passkey removed and saved again while control answered goes again. One it
+   * refuses (not valid, too large, or older than its own) isn't sent again until the box starts again, and
    * the next one the device makes goes as any. Not newer than its own (`stale`): control keeps another list, which may not
    * name this Whombat (two devices linking at once), so this one stays to be sent; control counts the box among the
    * list's senders all the same, which is what the backup kits wait for (`0` until a revision of its own is taken).
@@ -793,6 +797,7 @@ export class PersonalPasskeyService {
       .select({
         id: appliancePasskeys.id,
         accountId: appliancePasskeys.accountId,
+        ownerHandle: appliancePasskeys.ownerHandle,
         list: appliancePasskeys.ownerRecord,
         acked: appliancePasskeys.ownerRecordAcked,
       })
@@ -810,7 +815,7 @@ export class PersonalPasskeyService {
       (r) =>
         r.list &&
         (r.acked ?? 0) < r.list.record.revision &&
-        this.refused.get(r.id) !== r.list.record.signature,
+        this.refused.get(r.id) !== sentAs(r.accountId, r.list),
     );
     if (!pending.length) return 'done';
     const person = await this.trust.personAccountId(this.db);
@@ -851,7 +856,7 @@ export class PersonalPasskeyService {
             );
         }
       }
-      if (answer !== 'taken') this.refused.set(row.id, list.record.signature);
+      if (answer !== 'taken') this.refused.set(row.id, sentAs(row.accountId, list));
       // Refused: control doesn't count this box as a sender, so nothing to note. Stale with a revision noted already:
       // nothing new.
       if (answer === 'refused' || (answer === 'stale' && row.acked !== null)) continue;
@@ -859,10 +864,27 @@ export class PersonalPasskeyService {
         answer === 'taken'
           ? sql`greatest(coalesce(${appliancePasskeys.ownerRecordAcked}, 0), ${list.record.revision})`
           : sql`coalesce(${appliancePasskeys.ownerRecordAcked}, 0)`;
-      await dbWrite(this.db, (w) =>
-        w.update(appliancePasskeys).set({ ownerRecordAcked: acked }).where(eq(appliancePasskeys.id, row.id)),
+      // Only onto the row that sent this list. While control answered, the passkey may have been removed and saved
+      // again under the same id (for another account, or with another owner or list): that row's own list hasn't
+      // reached control, so it is left to be sent with the next pass, and its backup kit keeps waiting for it.
+      const noted = await dbWrite(this.db, (w) =>
+        w
+          .update(appliancePasskeys)
+          .set({ ownerRecordAcked: acked })
+          .where(
+            and(
+              eq(appliancePasskeys.id, row.id),
+              isNull(appliancePasskeys.removedAt),
+              eq(appliancePasskeys.accountId, row.accountId),
+              row.ownerHandle === null
+                ? isNull(appliancePasskeys.ownerHandle)
+                : eq(appliancePasskeys.ownerHandle, row.ownerHandle),
+              sql`${appliancePasskeys.ownerRecord}->'record'->>'signature' = ${list.record.signature}`,
+            ),
+          )
+          .returning({ id: appliancePasskeys.id }),
       );
-      if (row.acked === null) kitsMayGo = true;
+      if (noted.length && row.acked === null) kitsMayGo = true;
     }
     if (kitsMayGo) relockSoon(this.services);
     return 'done';
