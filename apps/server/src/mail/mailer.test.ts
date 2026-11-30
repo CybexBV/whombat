@@ -79,6 +79,8 @@ describe('the SMTP greeting', () => {
   it('names the sender’s domain, never a loopback address or the machine’s own name', async () => {
     expect(await greetingOf({})).toBe('whombat.com');
     expect(await greetingOf({ MAIL_FROM: 'Our box <mail@box.example.com>' })).toBe('box.example.com');
+    expect(await greetingOf({ MAIL_FROM: '"Ops <team>" <mail@box.example.com>' })).toBe('box.example.com');
+    expect(await greetingOf({ MAIL_FROM: 'Box <post@bücher.example>' })).toBe('xn--bcher-kva.example');
   });
 
   it('takes the name it is given', async () => {
