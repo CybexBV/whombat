@@ -3046,11 +3046,14 @@ with the management key; control's answer checked against the contract and answe
   owner's hours closed make the candidate wait with reason `window`, as notBefore does; it wakes at the next opening.
   The time zone is read with the binary's own tzdata (`time/tzdata`); one it doesn't know counts in UTC. A window may
   cross midnight; on a day the clocks skip its first hour it opens when the clocks go on, if that is still inside it.
-- `waiting.until` (`Deferral.Until`) is when it opens: the owner's next opening, or notBefore when later. Control's
+- `waiting.until` (`Deferral.Until`) is when it installs at the earliest: the first moment both notBefore and the
+  owner's hours allow. A notBefore wait is recorded as `window` with `Deferral.Rollout` (`blocked` says `rollout`,
+  `noteWait` records it), and the facts add `waiting.rollout: true` so the apps offer no Update now for it. Control's
   reports say `window`, as they did for notBefore.
 - **What doesn't wait**: an activation under way (`Activating`, `Verifying`) finishes after the window closes; going
   back to known-good never asks the gate. A candidate waiting for a quiet moment when the window closes gives the
-  runtime back (`Resume`) and waits for the next opening.
+  runtime back (`Resume`) and waits for the next opening; `atBoundary` asks `blocked` again right before it records
+  `Activating`, since the drain probe and the metadata refresh take time.
 - **MG-137's six hours count only open hours**: when the window closes on a candidate in `WaitingForSafeBoundary`
   (`Deferral.ShutSince`), the hours until it opens again move the probe's start forward (`Deferral.ProbeFrom`), so
   the drain windows after DrainHoldAfter come after six hours of probing inside windows, never right at an opening.
@@ -3061,7 +3064,8 @@ with the management key; control's answer checked against the contract and answe
 - Tests: update `TestWindowOpenAt` (inside, its end, across midnight, the Whombat's zone, an unknown zone, both DST
   days), `TestWindowHoldsEveryUpdateUntilItOpens`, `TestUpdateNowSkipsTheWindowOnce`,
   `TestUpdateNowForTheOwnerAndTheWindowAtOnce`, `TestAnyTimeAgainLetsTheWaitingUpdateGo`,
-  `TestActivationOutlastsTheWindowAndRollbackNeverWaits`, `TestWindowClosingMidWaitWaitsForTheNextOne`; broker
+  `TestActivationOutlastsTheWindowAndRollbackNeverWaits`, `TestWindowClosingMidWaitWaitsForTheNextOne`,
+  `TestWindowClosingDuringTheRefreshWaitsForTheNextOne`, `TestRolloutStartIsAWindowUpdateNowCantSkip`; broker
   `TestWindowRoute`, `TestWindowRouteForTheRuntimeOnly`, `TestFactsCarryTheWindow`.
 
 ## MG-197 A new box follows Production, even when only Beta lists the release it was installed from (2026-11-30; John; amends MG-182, UP-X49)

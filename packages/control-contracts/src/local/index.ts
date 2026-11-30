@@ -1068,10 +1068,15 @@ export const UpdateWaiting = z.object({
   since: Rfc3339,
   blockers: z.array(z.object({ kind: ident(), count: z.number().int().min(0).max(1_000_000) })).max(16),
   /**
-   * When it installs at the earliest, for a `window` wait: the next opening of the owner's “When to update” or the
-   * assignment's notBefore (Whombat update-window.md). Absent otherwise, and from an older manager.
+   * When it installs at the earliest, for a `window` wait: the first moment the owner's “When to update” and the
+   * assignment's notBefore both allow (Whombat update-window.md). Absent otherwise, and from an older manager.
    */
   until: Rfc3339.optional(),
+  /**
+   * True for a `window` wait held by the rollout's start (the assignment's notBefore) rather than the owner's hours:
+   * “Update now” can't skip it, so the app doesn't offer it. Absent otherwise, and from an older manager.
+   */
+  rollout: z.boolean().optional(),
 });
 export type UpdateWaiting = z.infer<typeof UpdateWaiting>;
 

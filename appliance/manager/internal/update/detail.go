@@ -155,6 +155,8 @@ type Waiting struct {
 	Blockers []WaitBlocker
 	// Until is when a wait for a window ends (zero: unknown, or another reason).
 	Until time.Time
+	// Rollout: the window is the rollout's start, not the owner's hours, so “Update now” can't skip it.
+	Rollout bool
 }
 
 // WaitBlocker counts the running items of one kind the safe boundary waits for.
@@ -196,7 +198,7 @@ func WaitingOf(st *State) *Waiting {
 	}
 	w := &Waiting{Reason: reason, Since: d.Since, Blockers: []WaitBlocker{}}
 	if reason == release.UpdateWaitReasonWindow {
-		w.Until = d.Until
+		w.Until, w.Rollout = d.Until, d.Rollout
 	}
 	counts := map[string]int64{}
 	for _, b := range d.Blockers {

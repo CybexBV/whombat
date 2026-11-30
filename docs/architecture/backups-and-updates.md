@@ -13,8 +13,10 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
 - **When to update** (`managed/update-window.ts`, [update-window.md](../decisions/update-window.md)): the manager
   keeps the owner's hours for the box's own updates (`appliance.update.window`, a signed appliance event; the manager's
   `/v1/update/window`), in the Whombat's time zone, and holds every update until they open (`waiting.reason` `window`
-  with `waiting.until`). An install under way finishes after they close, and going back never waits. Update now
-  (`appliance.update.install`) lets the one release waiting for them through. Its facts always carry the setting
+  with `waiting.until`, the first moment the hours and the rollout's start both allow). It checks the hours again
+  right before an install starts; an install under way finishes after they close, and going back never waits. Update
+  now (`appliance.update.install`) lets the one release waiting for them through; a wait for the rollout's start is a
+  `window` too, marked `waiting.rollout`, and offers no Update now. Its facts always carry the setting
   (`update.window`) where the manager keeps it.
 - **The note about an update** (`update-notes/`, [update-notes.md](../decisions/update-notes.md)): a one-minute job
   keeps what the box runs with its release (`runtime_releases.runs`: Whombat, the assistant's Hermes once a runner says

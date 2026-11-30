@@ -503,6 +503,10 @@ func UpdateFactsOf(st *update.State, lastChecked time.Time) *local.UpdateFacts {
 			until := w.Until.UTC().Format(time.RFC3339)
 			f.Waiting.Until = &until
 		}
+		if w.Rollout {
+			rollout := true
+			f.Waiting.Rollout = &rollout
+		}
 	}
 	if lu := st.LastUpdate; lu != nil {
 		f.LastUpdate = &local.LastUpdate{Release: lu.Release, At: lu.At.UTC().Format(time.RFC3339)}

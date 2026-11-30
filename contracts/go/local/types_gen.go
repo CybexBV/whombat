@@ -1449,6 +1449,7 @@ type UpdateWaiting struct {
 	Since    string                      `json:"since"`
 	Blockers []UpdateWaitingBlockersItem `json:"blockers"`
 	Until    *string                     `json:"until,omitempty"`
+	Rollout  *bool                       `json:"rollout,omitempty"`
 }
 
 type LastUpdate struct {

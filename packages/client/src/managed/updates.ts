@@ -569,8 +569,10 @@ export function updateView(
       .map((b) => words.blocker(b.count, b.kind));
     // Waiting for the owner's yes is the update being ready, whatever step the manager is at.
     const forOwner = waiting?.reason === 'owner' && u.candidate ? u.candidate : null;
-    // Waiting for the owner's hours: it says when it installs, and Update now installs it sooner.
-    const forWindow = waiting?.reason === 'window' && u.window && u.candidate ? u.candidate : null;
+    // Waiting for the owner's hours: it says when it installs, and Update now installs it sooner. Not for the
+    // rollout's start, which Update now can't skip.
+    const forWindow =
+      waiting?.reason === 'window' && !waiting.rollout && u.window && u.candidate ? u.candidate : null;
     rows.push({
       dot: u.state === 'Healthy' && !waiting ? 'ok' : waiting ? 'warn' : 'mut',
       title: stateText(forOwner ? 'Staged' : u.state),

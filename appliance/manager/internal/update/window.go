@@ -134,22 +134,25 @@ func (e *Engine) ownerWindowShut(st *State) (bool, time.Time) {
 	return !open, next
 }
 
-// windowUntil is when a candidate waiting for a window installs at the earliest: the owner's next opening, or the
-// assignment's notBefore.
+// windowUntil is when a candidate waiting for a window installs at the earliest: the first moment both the
+// assignment's notBefore and the owner's hours allow (a rollout starting at noon waits for hours that open at night).
 func (e *Engine) windowUntil(st *State) time.Time {
 	c := st.Candidate
 	if c == nil {
 		return time.Time{}
 	}
-	nb := time.Unix(c.NotBefore, 0)
-	if shut, next := e.ownerWindowShut(st); shut {
-		if nb.After(next) {
-			return nb
+	now := e.now()
+	at := now
+	if nb := time.Unix(c.NotBefore, 0); now.Before(nb) {
+		at = nb
+	}
+	if skip := st.WindowSkip != "" && st.WindowSkip == c.Tuple.ReleaseID; !skip {
+		if open, next := WindowOf(st).openAt(at); !open {
+			return next
 		}
-		return next
 	}
-	if e.now().Before(nb) {
-		return nb
+	if at.Equal(now) {
+		return time.Time{}
 	}
-	return time.Time{}
+	return at
 }

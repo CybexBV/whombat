@@ -462,14 +462,13 @@ func (e *Engine) staged(ctx context.Context, st *State) (time.Duration, error) {
 		c.Deferral = &Deferral{Since: e.now()}
 	}
 	if why, wait := e.blocked(st); why != "" {
-		if until := e.untilOf(st, why); c.Deferral.Waiting != why || !c.Deferral.Until.Equal(until) {
-			c.Deferral.Waiting, c.Deferral.Until, c.Deferral.Explanation = why, until, e.explainWait(st, why)
+		if e.noteWait(st, why) {
 			return wait, e.persist(st, Staged, c.Deferral.Explanation)
 		}
 		return wait, nil
 	}
 	c.DrainRequestID = newID("drain-")
 	d := c.Deferral
-	d.Waiting, d.Explanation, d.NextCheck, d.Until = "", "", time.Time{}, time.Time{}
+	d.Waiting, d.Explanation, d.NextCheck, d.Until, d.Rollout = "", "", time.Time{}, time.Time{}, false
 	return 0, e.persist(st, WaitingForSafeBoundary, "")
 }
