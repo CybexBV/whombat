@@ -1,7 +1,7 @@
 /** Hand-written schema conformance cases: a valid base value per schema and targeted mutations. */
 
-/** `output`: what a valid value parses to when it differs from `value` (unknown members stripped, CT-14). */
-type Case = { schema: string; name: string; valid: boolean; value: unknown; output?: unknown };
+import { type Case, cases } from './cases.ts';
+import { HEARTBEAT_CASES } from './heartbeat-cases.ts';
 
 const now = 1_790_000_000;
 /** The 2026-09-28 production failure as a structured detail (CT-137). */
@@ -19,23 +19,6 @@ const without = (v: Record<string, unknown>, key: string) => {
   const { [key]: _drop, ...rest } = v;
   return rest;
 };
-
-function cases(
-  schema: string,
-  base: Record<string, unknown>,
-  variants: ([string, unknown, boolean] | [string, unknown, boolean, unknown])[],
-): Case[] {
-  return [
-    { schema, name: 'base', valid: true, value: base },
-    ...variants.map(([name, value, valid, output]) => ({
-      schema,
-      name,
-      valid,
-      value,
-      ...(output === undefined ? {} : { output }),
-    })),
-  ];
-}
 
 /** A claimed console file with a screen sign-in showing (0.106, CT-626), with `signIn` members replaced. */
 const signedIn = (signIn: Record<string, unknown> = {}) => ({
@@ -1054,7 +1037,6 @@ const localLinkStarting = {
   pending: { code: 'KXQM-TRVW', url: 'https://app.whombat.com/link', expiresAt: '2026-11-18T12:15:00Z' },
 };
 const pushToken = { platform: 'apns', token: 'f'.repeat(64), appId: 'com.whombat.mobile' };
-const supportOff = { state: 'off', untilS: null, connected: 0, helpCode: false, hostKey: null };
 
 export const SCHEMA_CASES: Case[] = [
   ...cases('RelayHello', hello, [
@@ -4898,56 +4880,7 @@ export const SCHEMA_CASES: Case[] = [
     ['an unknown member', { handle: 'hNd1e_0123456789abcdefgh', all: true }, false],
   ]),
   ...cases('PushUnregisterResponse', { ok: true }, [['false', { ok: false }, false]]),
-  ...cases('SupportHeartbeatRequest', { support: supportOff }, [
-    [
-      'on at fix',
-      {
-        support: { state: 'fix', untilS: 3_600, connected: 1, helpCode: true, hostKey: rhHostKey },
-      },
-      true,
-    ],
-    ['no support', {}, false],
-    ['a whole status report', { support: supportOff, uptimeS: 10 }, false],
-    [
-      'with its updates',
-      {
-        support: supportOff,
-        updates: {
-          channel: 'development',
-          release: 'whombat-20261130.9',
-          newest: 'whombat-20261130.9',
-          checkedAt: 1_795_000_000,
-        },
-      },
-      true,
-    ],
-    [
-      'updates before the first read',
-      {
-        support: supportOff,
-        updates: { channel: 'production', release: 'whombat-20261129.17', newest: null, checkedAt: null },
-      },
-      true,
-    ],
-    [
-      'updates on an unknown channel',
-      {
-        support: supportOff,
-        updates: { channel: 'nightly', release: 'whombat-20261130.9', newest: null, checkedAt: null },
-      },
-      false,
-    ],
-    [
-      'updates without the release',
-      { support: supportOff, updates: { channel: 'production', newest: null, checkedAt: null } },
-      false,
-    ],
-  ]),
-  ...cases('SupportHeartbeatResponse', { ok: true, nextS: 300 }, [
-    ['too often', { ok: true, nextS: 30 }, false],
-    ['an hour', { ok: true, nextS: 3_600 }, true],
-    ['check updates now', { ok: true, nextS: 900, checkUpdates: true }, true],
-  ]),
+  ...HEARTBEAT_CASES,
   ...cases('LinkStateRequest', { v: 1 }, [['a member', { v: 1, refresh: true }, false]]),
   ...cases('LinkStateResponse', { v: 1, enabled: true, link: localLinkStarting }, [
     [
