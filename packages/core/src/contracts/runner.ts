@@ -60,6 +60,7 @@ import {
   TurnFailureCode,
   TurnFailureReport,
 } from '../domain/dispatch.js';
+import { AgentEngine } from '../domain/engine.js';
 import { FeedbackAssessment, FeedbackContext } from '../domain/feedback.js';
 import { FeedbackReference, FeedbackReportType } from '../domain/feedback-card.js';
 import { AiGatewaySwitches, GatewayKind, GatewayName, GatewayProvider } from '../domain/gateway.js';
@@ -1213,6 +1214,8 @@ export const ClaimBody = z.object({
    * no CLI) — all of them only while Hermes is ready here (CT-1160).
    */
   providers: z.array(AgentProvider).min(1),
+  /** The engines this runner runs turns on (docs/digger/plan.md); absent from runners before Digger, which run Hermes only. */
+  engines: z.array(AgentEngine).min(1).optional(),
   /** Long-poll wait, ms. */
   waitMs: z.number().int().min(0).max(30_000).default(25_000),
 });
