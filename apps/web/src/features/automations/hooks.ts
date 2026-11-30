@@ -2,11 +2,12 @@
 import {
   queryHook,
   useCatalogConnections,
+  useChannels,
   useChatRooms,
   useConnectors,
   useTheAgent,
 } from '@whombat/client/react';
-import type { ChatRoom, PlanNames } from '@whombat/core';
+import { type ChatRoom, chatThreadHref, type PlanNames } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { useMemo } from 'react';
 import { CHAT_WORDS } from '../../i18n/shared';
@@ -61,8 +62,8 @@ export const automationPaths = {
 };
 
 /**
- * The rooms an automation answers in (Whombat one-agent.md OA-04; app one-agent.md AP-4931): the person's Chat and,
- * once it exists, their Feedback room — there are no channels. `known` once `chats.list` has answered.
+ * The person's own rooms an automation answers in (Whombat one-agent.md OA-04; app one-agent.md AP-4931): their Chat
+ * and, once it exists, their Feedback room. Channels are `useAutomationChannels`. `known` once `chats.list` has answered.
  */
 export function useAutomationRooms(
   burrow: string,
@@ -77,22 +78,55 @@ export function useAutomationRooms(
 }
 
 /**
- * The names an automation's words need (core `PlanNames`, automation-page.md): the agent's, the rooms' and the tracker
- * connections' labels, from what this app already reads. Unknown ones read as core's stand-ins.
+ * The channels an automation can post in (Whombat members-channels.md), archived ones too: a run that was there still
+ * names it. Each as its list shows it (“# reports”).
+ */
+export function useAutomationChannels(burrow: string): { id: string; title: string }[] {
+  const open = useChannels(burrow);
+  const archived = useChannels(burrow, { archived: true });
+  return useMemo(
+    () =>
+      [...(open.data?.channels ?? []), ...(archived.data?.channels ?? [])].map((c) => ({
+        id: c.id,
+        title: `# ${c.name}`,
+      })),
+    [open.data, archived.data],
+  );
+}
+
+/** The link to a thread of an automation's room: Chat, Feedback or a channel; null for a room this app doesn't show. */
+export function automationThreadHref(
+  rooms: readonly AutomationRoom[],
+  channels: readonly { id: string }[],
+  conversationId: string,
+  rootId: string,
+): string | null {
+  const room = rooms.find((r) => r.id === conversationId);
+  if (room) return chatThreadHref(room.room, rootId);
+  if (channels.some((c) => c.id === conversationId))
+    return `/channels/${encodeURIComponent(conversationId)}?thread=${encodeURIComponent(rootId)}`;
+  return null;
+}
+
+/**
+ * The names an automation's words need (core `PlanNames`, automation-page.md): the agent's, the rooms' and channels'
+ * titles and the tracker connections' labels, from what this app already reads. Unknown ones read as core's stand-ins.
  */
 export function useAutomationNames(burrow: string): PlanNames {
   const { words } = useTheAgent(burrow);
   const { rooms } = useAutomationRooms(burrow);
+  const channels = useAutomationChannels(burrow);
   const { connections } = useTrackerConnections(burrow);
   const connectors = useConnectors({}, { retry: false });
   return useMemo(
     () => ({
       agent: words.name,
-      conversationTitle: (id: string) => rooms.find((r) => r.id === id)?.title,
+      conversationTitle: (id: string) =>
+        rooms.find((r) => r.id === id)?.title ?? channels.find((c) => c.id === id)?.title,
       connectionLabel: (id: string) =>
         connections.find((c) => c.id === id)?.label ??
         connectors.data?.connections.find((c) => c.id === id)?.email,
     }),
-    [words.name, rooms, connections, connectors.data],
+    [words.name, rooms, channels, connections, connectors.data],
   );
 }
