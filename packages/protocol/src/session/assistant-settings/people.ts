@@ -129,6 +129,8 @@ export const PEOPLE_SETTINGS = {
   'members.list': never('you.people', 'See who is on this Whombat'),
   'members.remove': never('you.people', 'Remove someone from this Whombat'),
   'members.setAccess': never('you.people', 'Change what someone may do with the assistant'),
+  'members.setRole': never('you.people', 'Make someone an admin or a member'),
+  'members.setChannels': never('you.people', 'Change which channels someone sees'),
   'members.withdrawInvite': never('you.people', 'Withdraw an invitation'),
 
   'me.get': read('you.profile', 'Read your name, title and settings'),

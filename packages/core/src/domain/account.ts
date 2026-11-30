@@ -33,6 +33,8 @@ export const Membership = z.object({
   principalId: PrincipalId,
   role: PersonRole.optional(),
   access: MemberAccess.optional(),
+  /** A member the owner made an admin (minor 26): sees every channel, makes channels, invites members. */
+  admin: z.boolean().optional(),
 });
 export type Membership = z.infer<typeof Membership>;
 

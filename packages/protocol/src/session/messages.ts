@@ -111,6 +111,8 @@ export const BurrowPrincipal = z.object({
   burrowId: BurrowId,
   principalId: PrincipalId,
   role: PersonRole.optional(),
+  /** A member the owner made an admin (minor 26): their session also resolves `ADMIN_SESSION_OPS`. */
+  admin: z.boolean().optional(),
 });
 export type BurrowPrincipal = z.infer<typeof BurrowPrincipal>;
 

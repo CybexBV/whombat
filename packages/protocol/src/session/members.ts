@@ -17,8 +17,17 @@
  * Refusals of both: `invite_invalid`, `invite_used` (used or withdrawn), `invite_expired`, and the unenrolled budget
  * (`rate_limited`, failed attempts count). The secret is a bearer secret: whoever opens the link first joins.
  */
-import { MEMBERS_MAX, Member, MemberAccess, MemberInvite, PersonName, Timestamp } from '@whombat/core/domain';
-import { InviteId, PrincipalId } from '@whombat/core/ids';
+import {
+  CHANNEL_PICKS_MAX,
+  MEMBERS_MAX,
+  Member,
+  MemberAccess,
+  MemberInvite,
+  MemberRole,
+  PersonName,
+  Timestamp,
+} from '@whombat/core/domain';
+import { ConversationId, InviteId, PrincipalId } from '@whombat/core/ids';
 import { z } from 'zod';
 import { NewEndpoint } from './enrollment.js';
 import { LocalLink, LocalLinkSecret } from './local-links.js';
@@ -60,7 +69,17 @@ export const MembersListOutput = z.object({
 });
 export type MembersListOutput = z.infer<typeof MembersListOutput>;
 
-export const MembersInviteInput = z.strictObject({ name: PersonName, access: MemberAccess });
+/**
+ * A new invitation: the name and what they may do with the assistant; from minor 26 their role and the `picked`
+ * channels they will see (an app sends `role` and `channelIds` only to a box at minor 26 or later, which an older one
+ * refuses). An admin invites only members, at `talk` or `ask` (`ADMIN_INVITE_ACCESS`); else `owner_only`.
+ */
+export const MembersInviteInput = z.strictObject({
+  name: PersonName,
+  access: MemberAccess,
+  role: MemberRole.optional(),
+  channelIds: z.array(ConversationId).max(CHANNEL_PICKS_MAX).optional(),
+});
 export type MembersInviteInput = z.input<typeof MembersInviteInput>;
 /** The invitation, its link to share (`parseLocalLink` kind `invite`; show it as a QR code) and its secret. */
 export const MembersInviteOutput = z.object({ invite: MemberInvite, link: LocalLink, secret: InviteSecret });
@@ -73,6 +92,22 @@ export const MembersWithdrawInviteOutput = z.object({ ok: z.literal(true) });
 export const MembersSetAccessInput = z.strictObject({ principalId: PrincipalId, access: MemberAccess });
 export const MembersSetAccessOutput = z.object({ member: Member });
 export type MembersSetAccessOutput = z.infer<typeof MembersSetAccessOutput>;
+
+/** Make a member an admin or an admin a member again (the owner only, minor 26); it holds at once. */
+export const MembersSetRoleInput = z.strictObject({ principalId: PrincipalId, role: MemberRole });
+export const MembersSetRoleOutput = z.object({ member: Member });
+export type MembersSetRoleOutput = z.infer<typeof MembersSetRoleOutput>;
+
+/**
+ * The `picked` channels a member sees (the owner or an admin, minor 26): the whole list, replacing the one before. A
+ * channel taken off the list disappears for them at once; an admin sees every channel and has no list.
+ */
+export const MembersSetChannelsInput = z.strictObject({
+  principalId: PrincipalId,
+  channelIds: z.array(ConversationId).max(CHANNEL_PICKS_MAX),
+});
+export const MembersSetChannelsOutput = z.object({ member: Member });
+export type MembersSetChannelsOutput = z.infer<typeof MembersSetChannelsOutput>;
 
 /** Remove a member: every device of theirs is signed out in the same commit; their messages stay with their name. */
 export const MembersRemoveInput = z.strictObject({ principalId: PrincipalId });
@@ -161,4 +196,28 @@ const MEMBER_OPS: ReadonlySet<string> = new Set(MEMBER_SESSION_OPS);
 /** Whether a member's session may ask for this op. */
 export function memberSessionOp(op: string): boolean {
   return MEMBER_OPS.has(op);
+}
+
+/**
+ * What an admin's session resolves besides `MEMBER_SESSION_OPS` (minor 26): making and changing channels, and the
+ * people they may manage in Settings → People: the list, inviting members, withdrawing an invitation they made and the
+ * channels a member sees. Only the owner removes someone, makes an admin or changes what someone may do with the
+ * assistant. Each op is checked again on its input on the box (an admin's invitation gives `talk` or `ask` and never
+ * `admin`).
+ */
+export const ADMIN_SESSION_OPS = [
+  'channels.create',
+  'channels.update',
+  'members.list',
+  'members.invite',
+  'members.withdrawInvite',
+  'members.setChannels',
+] as const satisfies readonly OperationName[];
+export type AdminSessionOp = (typeof ADMIN_SESSION_OPS)[number];
+
+const ADMIN_OPS: ReadonlySet<string> = new Set(ADMIN_SESSION_OPS);
+
+/** Whether an admin's session may ask for this op: a member's, or one of the admin's own. */
+export function adminSessionOp(op: string): boolean {
+  return MEMBER_OPS.has(op) || ADMIN_OPS.has(op);
 }
