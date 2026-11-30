@@ -4908,10 +4908,45 @@ export const SCHEMA_CASES: Case[] = [
     ],
     ['no support', {}, false],
     ['a whole status report', { support: supportOff, uptimeS: 10 }, false],
+    [
+      'with its updates',
+      {
+        support: supportOff,
+        updates: {
+          channel: 'development',
+          release: 'whombat-20261130.9',
+          newest: 'whombat-20261130.9',
+          checkedAt: 1_795_000_000,
+        },
+      },
+      true,
+    ],
+    [
+      'updates before the first read',
+      {
+        support: supportOff,
+        updates: { channel: 'production', release: 'whombat-20261129.17', newest: null, checkedAt: null },
+      },
+      true,
+    ],
+    [
+      'updates on an unknown channel',
+      {
+        support: supportOff,
+        updates: { channel: 'nightly', release: 'whombat-20261130.9', newest: null, checkedAt: null },
+      },
+      false,
+    ],
+    [
+      'updates without the release',
+      { support: supportOff, updates: { channel: 'production', newest: null, checkedAt: null } },
+      false,
+    ],
   ]),
   ...cases('SupportHeartbeatResponse', { ok: true, nextS: 300 }, [
     ['too often', { ok: true, nextS: 30 }, false],
     ['an hour', { ok: true, nextS: 3_600 }, true],
+    ['check updates now', { ok: true, nextS: 900, checkUpdates: true }, true],
   ]),
   ...cases('LinkStateRequest', { v: 1 }, [['a member', { v: 1, refresh: true }, false]]),
   ...cases('LinkStateResponse', { v: 1, enabled: true, link: localLinkStarting }, [

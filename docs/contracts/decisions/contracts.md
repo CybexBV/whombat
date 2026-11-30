@@ -12516,3 +12516,13 @@ answer there (Whombat team-reports.md). A minor: new device ops, manager paths a
   out of receipts and logs. Their bodies take an optional `requestId` (`TeamRequestId`) the app keeps for every try of
   one send; an answer with a whole report says how many of its oldest messages it left out (`earlier`), so it fits one
   CONTROL message. People only; the assistant reaches none of them.
+
+## CT-1805 A Link box's updates in its heartbeat — contracts 4.19.0 (2026-11-30)
+
+The admin panel shows each Whombat's channel and last check-in, and control nudges a Link box to read its channel when
+a newer release is out (Whombat link-update-nudge.md). A minor: an optional field each way.
+
+- **CT-1805** `support.heartbeat`'s body takes an optional `updates` (`HeartbeatUpdates`: `channel`, `release`,
+  `newest` and `checkedAt`, the last two null before the box's first read of its channel); its answer an optional
+  `checkUpdates`, which control sends only to a box that sent `updates`. A control before 4.19 refuses the body with
+  `updates` (strict: 400 `validation_failed`, `bad_body`), and the manager sends it again without.
