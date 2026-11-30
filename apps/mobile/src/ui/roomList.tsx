@@ -2,7 +2,7 @@
  * The Chat tab's rooms as a list (Whombat members-channels.md; app members-channels.md), as the web's sidebar lists
  * them under Chat: Private with its lock first for the owner, then each channel — the `#` in mono, the name, a small lock
  * on a channel only the people picked see (for the owner and admins, who pick them), a breathing dot while the assistant
- * works there, a count pill (`btn` on `btnfg`, mono) when something is new or `@n` when the viewer was mentioned — and
+ * works there, a count pill (`btn` on `btnfg`, mono) when something is new or `@n` on `brand` when the viewer was mentioned — and
  * New channel last for the owner and admins. The name is bold while something is new. A row is the list's row (52dp,
  * the hairline from where the words start, the chevron of a row that opens a page); held, it opens the room's menu:
  * iOS's own on an iPhone, a sheet elsewhere.
@@ -179,7 +179,8 @@ function CountPill({ room }: { room: RoomEntry }) {
         paddingVertical: 1,
         borderRadius: 999,
         alignItems: 'center',
-        backgroundColor: theme.colors.btn,
+        // A mention in the brand colour, as on the web, so it stands out from a plain count.
+        backgroundColor: room.mentions > 0 ? theme.colors.brand : theme.colors.btn,
       }}
     >
       <Text size={11} mono weight={500} color={theme.colors.btnfg}>
