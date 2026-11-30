@@ -45,6 +45,7 @@ import { noteRoute } from '../errors/nativeErrorNotes';
 import { useI18n } from '../i18n';
 import { useBurrowSwitch, useManaged } from '../managed/context';
 import { managedCopy } from '../managed/copy';
+import { expoNativePush } from '../managed/usePush';
 import { knownPushRefs } from '../push/knownRefs';
 import { PushAskSheet } from '../push/PushAskSheet';
 import { NotificationShadeBridge } from '../push/ShadeBridge';
@@ -401,7 +402,8 @@ function usePushTaps(navRef: typeof navigationRef) {
   const elsewhere = useCallback(
     async (tap: PushTap): Promise<boolean> => {
       if (!tap.from || !whombats || !current || !taps) return false;
-      const address = pushAddress.get();
+      // A tap that started the app can come before notifications registered: the address is the phone's token.
+      const address = pushAddress.get() ?? (await expoNativePush.token().catch(() => null));
       const here = codeFor(address, current);
       if (!here || tap.from === here) return false;
       const list = await whombats.list().catch(() => []);
