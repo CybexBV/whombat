@@ -13,8 +13,9 @@ import {
   triggerSummary,
 } from '@whombat/core';
 import { inArray } from 'drizzle-orm';
-import type { Db } from '../db/client';
+import type { Db, Tx } from '../db/client';
 import { conversations } from '../db/schema/index';
+import { loadConversationRow } from '../read/conversations';
 import { loadAgentRow } from '../read/principals';
 
 /** Trigger rooms of a definition. */
@@ -84,12 +85,57 @@ export function glanceAs(
   });
 }
 
-/** Titles (“#billing-v2”) of these conversations. */
+/** How an automation's words name a room: a channel as everyone sees it in the list (“# reports”), else its title. */
+export function automationRoomLabel(c: { kind: string; title: string }): string {
+  return c.kind === 'channel'
+    ? `# ${c.title}`
+    : conversationLabel(c as Parameters<typeof conversationLabel>[0]);
+}
+
+/** Every conversation a definition names (triggers, steps, its own room). */
+export function definitionConversations(def: AutomationDefinition): string[] {
+  const ids = new Set<string>([def.conversationId]);
+  for (const t of def.triggers) if ('conversationId' in t) ids.add(t.conversationId);
+  for (const s of def.steps)
+    if ((s.kind === 'dispatch_agent' || s.kind === 'post_message') && s.conversation !== 'run')
+      ids.add(s.conversation);
+  return [...ids];
+}
+
+/** Why an automation can't post in this room, or null: an archived channel, which nobody reads any more. */
+export function archivedRoomText(room: {
+  kind: string;
+  title: string;
+  chatArchivedAt: Date | null;
+}): string | null {
+  if (room.kind !== 'channel' || room.chatArchivedAt === null) return null;
+  return `The channel # ${room.title} is archived: pick the person’s Chat or a channel that isn’t archived.`;
+}
+
+/** What is wrong with the rooms a definition names: one that isn't this burrow's, or an archived channel. */
+export async function roomProblems(
+  db: Db | Tx,
+  burrowId: string,
+  def: AutomationDefinition,
+): Promise<string[]> {
+  const problems: string[] = [];
+  for (const id of definitionConversations(def)) {
+    const room = await loadConversationRow(db as Db, id);
+    const problem =
+      room?.burrowId === burrowId
+        ? archivedRoomText(room)
+        : `There is no conversation ${id} on this Whombat.`;
+    if (problem) problems.push(problem);
+  }
+  return problems;
+}
+
+/** Titles (“Chat”, “# reports”) of these conversations. */
 export async function roomTitles(db: Db, ids: readonly string[]): Promise<Map<string, string>> {
   if (!ids.length) return new Map();
   const rows = await db
     .select()
     .from(conversations)
     .where(inArray(conversations.id, [...new Set(ids)]));
-  return new Map(rows.map((c) => [c.id, conversationLabel(c)]));
+  return new Map(rows.map((c) => [c.id, automationRoomLabel(c)]));
 }

@@ -190,6 +190,13 @@ export const AgentAutomationDetail = AgentAutomationSummary.extend({
 });
 export type AgentAutomationDetail = z.infer<typeof AgentAutomationDetail>;
 
+/** A channel an automation can post in (its `conversationId`): one of the Whombat's channels that isn't archived. */
+export const AgentChannel = z.object({
+  conversationId: ConversationId,
+  name: z.string(),
+});
+export type AgentChannel = z.infer<typeof AgentChannel>;
+
 /**
  * A tracker connection a tracker trigger or step names. Agents never use one themselves, so `automation_read` is where
  * they learn its id (docs/decisions/automation-chat.md AT-21).
@@ -796,7 +803,7 @@ export const MCP_TOOLS = {
     name: 'automation_read',
     title: 'Read automations',
     description:
-      'The person’s automations and how to write one for draft_automation. Without automationId: each one’s id, name, whether it is on, what it does and its last run, this Whombat’s tracker connections (the connectionId a tracker trigger names), connected mailboxes (mailConnections, the connectionId a mail trigger names), the people Find My connections know (findMyPeople, the connectionId, person and name a findmy trigger names), Home Assistant and UniFi Protect connections (homeConnections, for home_state and protect triggers), servers with a UPS (upsServers, each with a ready-made powerCut automation), and the guide. With automationId: that one, with its live definition, the plan waiting for a yes and its keys, to change it.',
+      'The person’s automations and how to write one for draft_automation. Without automationId: each one’s id, name, whether it is on, what it does and its last run, this Whombat’s tracker connections (the connectionId a tracker trigger names), connected mailboxes (mailConnections, the connectionId a mail trigger names), the people Find My connections know (findMyPeople, the connectionId, person and name a findmy trigger names), Home Assistant and UniFi Protect connections (homeConnections, for home_state and protect triggers), servers with a UPS (upsServers, each with a ready-made powerCut automation), the channels it can post in (channels, the conversationId when the person wants it in a channel), and the guide. With automationId: that one, with its live definition, the plan waiting for a yes and its keys, to change it.',
     input: z.object({ automationId: AutomationId.optional() }),
     output: z.object({
       automations: z.array(AgentAutomationSummary).optional(),
@@ -806,6 +813,7 @@ export const MCP_TOOLS = {
       findMyPeople: z.array(AgentFindMyPerson).max(500).optional(),
       homeConnections: z.array(AgentHomeConnection).max(50).optional(),
       upsServers: z.array(AgentUpsServer).max(20).optional(),
+      channels: z.array(AgentChannel).max(200).optional(),
       guide: z.string().optional(),
     }),
     requiredKey: null,
