@@ -240,6 +240,15 @@ function keepInTurn(ctx: ToolContext, conversationId: string, threadRootId: stri
   if (reads !== true) throw forbidden(reads);
 }
 
+/**
+ * A member who may only ask hears what the owner decides where they asked: a capped turn's card and action stay in its
+ * own conversation.
+ */
+function keepCappedHere(ctx: ToolContext, conversationId: string): void {
+  if (ctx.dispatch.capped && conversationId !== ctx.dispatch.conversationId)
+    throw forbidden('This turn asks where it was asked: use its own conversation.');
+}
+
 /** A plan of the burrow the turn may read (BP-C35, OP-S71). */
 async function planForAgent(ctx: ToolContext, planId: string) {
   const plan = await loadPlan(ctx.services.db, planId);
@@ -509,6 +518,7 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
 
   request_approval: async (ctx, input) => {
     if (input.conversationId) keepInTurn(ctx, input.conversationId);
+    keepCappedHere(ctx, input.conversationId);
     if (await asksNetworkForGit(ctx, input)) throw conflict(NO_NETWORK_FOR_GIT);
     return run(ctx, requestApproval, { ...input, dispatchId: ctx.dispatch.id }, (r) => ({
       approvalId: r.approvalId,
@@ -519,6 +529,7 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
 
   perform_action: async (ctx, input) => {
     keepInTurn(ctx, input.conversationId);
+    keepCappedHere(ctx, input.conversationId);
     return run(ctx, performAction, input, (r) => ({ result: r.result }));
   },
 

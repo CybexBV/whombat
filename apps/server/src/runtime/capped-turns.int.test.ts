@@ -528,6 +528,29 @@ describe('a capped turn’s browser and replies', () => {
     });
     expect(own.isError).not.toBe(true);
   });
+
+  it('asks and acts only in its own conversation', async () => {
+    const turn = await turnFor(await post(ask, '@Dusty tidy the canvas'));
+    const auth = { agentId: IDS.dusty, burrowId: t.burrowId, dispatchId: turn.id };
+    const action = { type: 'custom', params: { name: 'Tidy the canvas', keyId: 'canvas.write', data: {} } };
+    const approval = (conversationId: string) =>
+      callTool(t.services, auth, 'request_approval', {
+        conversationId,
+        action,
+        whatHappens: ['The canvas is tidied'],
+        explainer: 'Noor asked for it.',
+        summary: 'Tidy the canvas.',
+      });
+    const act = (conversationId: string) =>
+      callTool(t.services, auth, 'perform_action', { conversationId, action, reason: 'Noor asked for it.' });
+    for (const res of [await approval(IDS.dmDusty), await act(IDS.dmDusty)]) {
+      expect(res.isError).toBe(true);
+      expect(JSON.stringify(res.content)).toContain('own conversation');
+    }
+    expect((await approval(channelId)).isError).not.toBe(true);
+    // Here it goes on to the action itself (which has nothing to run for this one).
+    expect(JSON.stringify((await act(channelId)).content)).not.toContain('own conversation');
+  });
 });
 
 describe('a capped turn’s commands', () => {
