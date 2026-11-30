@@ -368,6 +368,12 @@ type clock struct {
 	t  time.Time
 }
 
+// newClock starts at the real time: the runner turns its own clock's deadline into
+// a context deadline, which the real clock ends, so a fixed date would expire.
+func newClock() *clock {
+	return &clock{t: time.Now().UTC()}
+}
+
 func (c *clock) now() time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -413,7 +419,7 @@ func (k *task) run(t *testing.T, f *fakeDocker) *TaskResult {
 	if err := WriteSpec(k.dir, &k.spec); err != nil {
 		t.Fatal(err)
 	}
-	c := &clock{t: time.Date(2026, 11, 29, 3, 0, 0, 0, time.UTC)}
+	c := newClock()
 	r := &Runner{Dir: k.dir, Docker: f, Now: c.now, Poll: time.Millisecond, Settle: 5 * time.Second,
 		HealthWait: 20 * time.Second, Stat: fakeStat}
 	if err := r.Run(k.ctx); err != nil {
@@ -1114,7 +1120,7 @@ func TestResumeWaitsForDocker(t *testing.T) {
 	if err := WriteSpec(k.dir, &k.spec); err != nil {
 		t.Fatal(err)
 	}
-	c := &clock{t: time.Date(2026, 11, 29, 3, 0, 0, 0, time.UTC)}
+	c := newClock()
 	r := &Runner{Dir: k.dir, Docker: f, Now: c.now, Poll: time.Millisecond, DockerWait: 10 * time.Second, Stat: fakeStat}
 	if err := r.Run(context.Background()); !errors.Is(err, ErrDockerDown) {
 		t.Fatalf("err %v", err)
