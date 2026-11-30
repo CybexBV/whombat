@@ -63,8 +63,8 @@ export interface ApprovalCardProps {
   edit?: AskCardEdit | null;
   /**
    * A member looks at it in a channel (members-channels.md): only the owner answers, so the card says “Neo asked
-   * Mara” at its top and “Waiting for Mara” where its answers go, with no buttons (a member's session can't open its
-   * details either).
+   * Mara” at its top and “Waiting for Mara” where its answers go, with no buttons and no command (a member's session
+   * can't open its details either).
    */
   waitingFor?: { asked: string; line: string } | null;
 }
@@ -114,8 +114,9 @@ export function ApprovalCard({
         {waitingFor.line}
       </p>
     ) : null;
-  // A command the agent runs (agent-computer.md AC-41, AC-42; AP-623): the exact command, and how far a yes goes.
-  const command = approval.action.type === 'run_command' ? view.content : null;
+  // A command the agent runs (agent-computer.md AC-41, AC-42; AP-623): the exact command, and how far a yes goes. A
+  // member never gets the command (the server sends “…” in its place), so their card leaves the block out.
+  const command = approval.action.type === 'run_command' && !waitingFor ? view.content : null;
   // A connected service's call (CX-21, AP-763): the tool and its arguments, for the people who decide it.
   const call = connectionCallView(approval);
   // A risk row's “Always allow Banjo to …” (RA-06, AP-680) and a Servers call's “Don’t ask again on The Titan”

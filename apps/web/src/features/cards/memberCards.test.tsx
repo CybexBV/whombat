@@ -5,14 +5,16 @@
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
 import { render, screen } from '@testing-library/react';
 import type {
+  Approval,
   DeviceSkillCard as DeviceSkillCardData,
   LookPlanCard as LookPlanCardData,
   TaskCard as TaskCardData,
 } from '@whombat/core';
-import { run as fixtureRun, PRINCIPALS } from '@whombat/fixtures';
+import { deployApproval, run as fixtureRun, PRINCIPALS, SEED_NOW, SEED_TIME_ZONE } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 import { Providers } from '../../app/providers';
 import { fixtureServices } from '../../test/renderApp';
+import { ApprovalCard } from './ApprovalCard';
 import { planAllMarkers, runLineDone } from './cardStates';
 import { DeviceSkillCard, initialChoices } from './DeviceSkillCard';
 import { LookPlanCardContainer } from './LookPlanCard';
@@ -24,6 +26,34 @@ import { RunLiveCard } from './RunLiveCard';
 import { TaskCard } from './TaskCard';
 
 const principals = principalLookup(PRINCIPALS);
+
+describe('a member’s command card', () => {
+  const command = (text: string): Approval => ({
+    ...deployApproval(),
+    keyId: 'deploy.production',
+    action: {
+      type: 'run_command',
+      params: { command: text, category: 'deploy_production', target: 'web-1', reason: null },
+    },
+  });
+
+  it('leaves out the command block the owner sees', () => {
+    const names = () => ({ name: 'Hazel', shortName: 'Hazel' });
+    const props = { names, now: SEED_NOW, timeZone: SEED_TIME_ZONE };
+    const { container, rerender } = render(<ApprovalCard approval={command('make deploy')} {...props} />);
+    expect(container.querySelector('pre')?.textContent).toContain('make deploy');
+    // The server sends a member “…” in the command's place.
+    rerender(
+      <ApprovalCard
+        approval={command('…')}
+        {...props}
+        waitingFor={{ asked: 'Hazel asked Mara', line: 'Waiting for Mara' }}
+      />,
+    );
+    expect(container.querySelector('pre')).toBeNull();
+    expect(screen.getByText('Waiting for Mara')).toBeTruthy();
+  });
+});
 
 describe('a member’s plan card', () => {
   it('shows the steps without Open plan, its canvas, its work or Go ahead', () => {
