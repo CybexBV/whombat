@@ -130,4 +130,6 @@ export interface TurnRunner {
   run(start: DiggerTurnStart, ctx: TurnContext): Promise<TurnResult>;
   /** Drops a session's warm and on-disk state when `session.forget` arrives; returns whether anything existed. */
   forgetSession?(sessionId: string): Promise<boolean> | boolean;
+  /** Stops any background work (reviews, between-turn compression) when the engine shuts down. */
+  close?(): Promise<void> | void;
 }

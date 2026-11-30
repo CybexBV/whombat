@@ -534,5 +534,70 @@ describe('Digger full end-to-end (runner → DiggerProvider → pod → DiggerTu
     // Side effect ran ONCE across crash + retry, and attempt 2 never called the model!
     expect(mcpServer.crashSideEffects).toBe(1);
     expect(existsSync(stateFile)).toBe(false);
+
+    // 6. Parity tools in the pod: todo_list, skill_manage, delegate_task (with child usage rollup) + policy gating.
+    api.queue.push(makeDiggerDispatch('dsp_e2e_parity_tools'));
+    await vi.waitFor(() => expect(outcomes.get('dsp_e2e_parity_tools')?.length).toBe(1), {
+      timeout: 20_000,
+      interval: 15,
+    });
+    const parityTurn = outcomes.get('dsp_e2e_parity_tools')?.[0];
+    expect(parityTurn?.outcome).toBe('done');
+    expect(fallbackMcp.posts.at(-1)?.text).toContain('Parity tools ran cleanly in pod');
+    expect(existsSync(join(hermesRoot, 'skills', 'pod-backup-check', 'SKILL.md'))).toBe(true);
+    const parityComplete = api.completed.get('dsp_e2e_parity_tools')?.[0];
+    expect(parityComplete?.usage).toMatchObject({
+      inputTokens: 600 + 700 + 250,
+      outputTokens: 60 + 40 + 30,
+    });
+
+    // 7. In-turn compaction through the pod on that resumed session: preserves tool pairs & active todos + counts compaction tokens.
+    const paritySessionId = parityTurn?.providerSessionId ?? '';
+    expect(isDiggerSessionId(paritySessionId)).toBe(true);
+    api.queue.push(makeDiggerDispatch('dsp_e2e_compaction', { providerSessionId: paritySessionId }));
+    await vi.waitFor(() => expect(outcomes.get('dsp_e2e_compaction')?.length).toBe(1), {
+      timeout: 20_000,
+      interval: 15,
+    });
+    expect(outcomes.get('dsp_e2e_compaction')?.[0]?.outcome).toBe('done');
+    expect(fallbackMcp.posts.at(-1)?.text).toContain('Pod compaction kept tool pairs and todos');
+    const compactComplete = api.completed.get('dsp_e2e_compaction')?.[0];
+    expect(compactComplete?.usage).toMatchObject({
+      inputTokens: 2400 + 500 + 200,
+      outputTokens: 40 + 30 + 40,
+    });
+
+    // 8. Post-answer review runs AFTER `answered` without delaying turn completion, then writes memory once released.
+    if (existsSync(stateFile)) rmSync(stateFile, { force: true });
+    const releaseFile = join(hermesRoot, '.e2e-release-review');
+    if (existsSync(releaseFile)) rmSync(releaseFile, { force: true });
+    api.queue.push(makeDiggerDispatch('dsp_e2e_review'));
+    // Must complete BEFORE `.e2e-release-review` exists (proving review never delays the answer)!
+    await vi.waitFor(() => expect(outcomes.get('dsp_e2e_review')?.length).toBe(1), {
+      timeout: 20_000,
+      interval: 15,
+    });
+    expect(outcomes.get('dsp_e2e_review')?.[0]?.outcome).toBe('done');
+    expect(fallbackMcp.posts.at(-1)?.text).toContain('Answered before review ran');
+    await vi.waitFor(() => expect(existsSync(stateFile)).toBe(true), { timeout: 10_000, interval: 15 });
+    writeFileSync(releaseFile, 'go\n', 'utf8');
+    await vi.waitFor(
+      () => {
+        const memPath = join(hermesRoot, 'memories', 'MEMORY.md');
+        expect(existsSync(memPath)).toBe(true);
+        expect(readFileSync(memPath, 'utf8')).toContain('Pod review memory saved.');
+      },
+      { timeout: 10_000, interval: 15 },
+    );
+
+    // 9. Unconfigured/unsupported route fails closed through the pod with a plain-English refusal.
+    api.queue.push(makeDiggerDispatch('dsp_e2e_bad_route'));
+    await vi.waitFor(() => expect(outcomes.get('dsp_e2e_bad_route')?.length).toBe(1), {
+      timeout: 20_000,
+      interval: 15,
+    });
+    const badRouteOutcome = outcomes.get('dsp_e2e_bad_route')?.[0];
+    expect(badRouteOutcome?.outcome).toBe('failed');
+    expect(badRouteOutcome?.error ?? '').toMatch(/AI|signed in/i);
   }, 45_000);
 });

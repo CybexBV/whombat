@@ -8,13 +8,17 @@ other turn. Reasons and rules: [digger.md](../decisions/digger.md), [plan](../di
 
 ## The switch, the boundary and thread engines
 
-- **Developer setting**: one burrow setting, `diggerNewChats` (boolean, default `false`), starts new owner private Chat
-  threads on Digger. There is no engine picker in the web or phone apps. Turning the setting off stops new Digger
-  claims while keeping existing Digger chats readable and deletable.
-- **Pilot boundary**: Digger runs only the owner's own turns in their private Chat on the Claude routes (both the
-  owner's own plan and the AI gateway / Fusebox form). Runs, automations, channels with members, outsiders' turns,
-  Feedback assessments, Looks ahead, update notes and every other provider route stay on Hermes. The server enforces
-  this boundary at claim time and refuses any out-of-scope dispatch for Digger.
+- **Developer settings**: `diggerNewChats` (boolean, default `false`) starts new owner private Chat threads on Digger
+  under the pilot boundary, while `diggerAllTurns` (boolean, default `false`) widens Digger to every explicitly
+  allowlisted turn kind (channels, runs, automations, assessments, Looks ahead, update notes, outsiders' turns and all
+  parity routes). There is no engine picker in the web or phone apps. Turning the settings off stops new Digger claims
+  while keeping existing Digger chats readable and deletable.
+- **Pilot boundary & outsider isolation**: under `diggerNewChats` alone (`stage: 'pilot'`), Digger runs only the
+  owner's private Chat turns on Claude routes. Under `diggerAllTurns` (`stage: 'parity'`), outsiders' turns never enter
+  the person's pod: `DiggerProvider` launches an ephemeral Digger inside the turn's task sandbox with only
+  `profiles/_feedback` mounted, and `DiggerTurnRunner` resolves each turn through `resolveTurnProfile` /
+  `createTurnStores` (`packages/digger/src/profile.ts`), failing closed if an outsider turn points at the owner's
+  profile and turning off memory, user profile, owner skills, session search, post-answer review and Vault.
 - **Engine per thread**: `AgentEngine` (`hermes` | `digger`, default `hermes`, in
   `packages/core/src/domain/engine.ts`) is stored per thread and carried on dispatches (`Dispatch.engine`) apart from
   the model provider. Runners advertise the engines they handle (`ClaimBody.engines`), and the server claims by both
@@ -44,9 +48,12 @@ other turn. Reasons and rules: [digger.md](../decisions/digger.md), [plan](../di
   pod socket with Zod-checked, data-only JSON lines defined in `@whombat/core` (Hermes keeps ACP). `TurnInput` itself
   never crosses the socket:
   - Runner → Digger: `turn.start` (prompt, attachments, model, effort, policy, persona text, Brave search key, disabled
-    skills, route), `turn.steer`, `turn.cancel`, `turn.ask_answer`, `session.forget`.
+    skills, browser access, outside/assessment flags, disabled toolsets, route), `turn.steer`, `turn.cancel`,
+    `turn.ask_answer`, `session.forget`.
   - Digger → runner: `turn.event` (the runner's existing `TurnEvent` kinds), `turn.ask` (a keyed ask to the person),
     `turn.steered`, `turn.done`, `session.forgotten`.
+  - Routes cross the socket as credential homes, 0600 key-file paths or attempt-bound gateway references, never raw API
+    keys.
 - **Attempt-bound routing**: each pod connection to Digger binds to one dispatch attempt. The commands, logins and
   gateway credential the pod routes for that turn bind to that attempt and are revoked when it closes.
 - **Packaging**: `packages/digger` is listed in `runtimeOnly` in `appliance/nix/lib/sources.nix` and bundled into the
@@ -68,27 +75,49 @@ other turn. Reasons and rules: [digger.md](../decisions/digger.md), [plan](../di
   admission relay (`packages/digger/src/claude/admission-transforms.ts`) stabilizes only the raw wire body emitted by
   `claude -p` and honours `oneShot`. `packages/digger/src/usage/` owns all token/cost accumulation
   (`TurnUsageAccumulator`) and model failure mapping (`mapModelFailure`, `mapModelErrorInfo`).
-- **Tools**: `DiggerTurnRunner` builds a per-turn `ToolRegistry` (`createTurnRegistry`) and adapts its tools to the loop
-  over `executeToolCall` (`packages/digger/src/tool-adapter.ts`):
-  - Whombat's MCP tools (`connectTurnMcp` / `mcpToolsFromClient`) and any turn-scoped Vault MCP servers, with
-    credentials and the served tool list bound to each turn, reused within a turn, closed in `finally` and never shared
-    between turns;
-  - commands (`Bash`) through the existing command launcher and guard (`packages/commands`,
-    `apps/runner/src/commands/`), routed by `attemptRef`;
+- **Tools**: `DiggerTurnRunner` assembles each turn's toolset in `packages/digger/src/turn-tools.ts`, filters it
+  through a per-turn `ToolRegistry` (`createTurnRegistry`) and adapts it to the loop over `executeToolCall`
+  (`packages/digger/src/tool-adapter.ts`, forwarding multimodal image blocks and delegated child usage):
+  - Whombat's MCP tools (`connectTurnMcp` / `mcpToolsFromClient`) and (on non-outsider turns) turn-scoped Vault MCP
+    servers, with credentials and served tool lists bound to each turn, closed in `finally` and never shared between
+    turns;
+  - commands (`Bash`) and programmatic tool calling (`execute_code`, when a commands launcher is present) through the
+    existing command launcher and guard (`packages/commands`, `apps/runner/src/commands/`), routed by `attemptRef`;
   - built-in file tools (`Read`, `Write`, `Edit`, `Glob`, `Grep`) respecting profile and credential path guards;
-  - `memory`, `skills_list` and `skill_view` adapted to `DiggerTool`;
-  - fail-closed tool policy, keyed asks (`createTurnAsker` bridged to `turn.ask` / `turn.ask_answer`), and write
-    recording bridged to `WriteRecordStore`.
-- **Extension seams**: `DiggerTurnRunner` exposes three seams for upcoming parity modules without changing the loop or
-  protocol: `resolveTransport` (`transport.ts`) for additional model routes, `extraTools` (`turn-runner.ts`) for extra
-  turn tools (browser, web search, todo, session search, delegation), and `beforeModelCall` (`loop/runner.ts`) for
-  in-turn context compression before each model call.
-- **Memory and skills**: Digger reads `SOUL.md` (falling back to `turn.start`'s persona) and reads/writes `MEMORY.md`
-  and `USER.md` in the person's profile in Hermes's format, keeping a frozen memory snapshot per warm session so writes
-  never bust the prompt cache, taking Hermes's locks (`MEMORY.md.lock` and `USER.md.lock` via util-linux `flock`) and
-  scanning for injected instructions on both write and read. Skills are read-only from the profile's
-  `skills/<name>/SKILL.md` layout (honouring `disabledSkills`), plus Whombat's four own skills (`settings`, `council`,
-  `delegate`, `connection-pages`).
+  - browser tools (`browser_*`) via a per-turn `BrowserSession` (`packages/digger/src/browser/`) over direct CDP when
+    `turn.start.browser` is granted, with URL safety, secret redaction, Vault login fill and immediate abort on Stop;
+  - Brave web search (`web_search`) when `turn.start.braveApiKey` is valid and the turn is not an outsider or
+    assessment turn;
+  - `vision_analyze`, `todo_list` (persisted per session and re-injected after compaction), `session_search` (reading
+    both Digger JSONL logs and Hermes `state.db` read-only, off for outsiders), and `delegate_task` (isolated child
+    loops at max depth 1 sharing the parent policy, write store, Stop signal and usage totals);
+  - `memory`, `skills_list`, `skill_view` and `skill_manage` (off for outsiders and assessments), all gated by
+    `disabledToolsets`, `outside`/`assessment` flags, sandbox posture and the fail-closed tool policy;
+  - keyed asks (`createTurnAsker` bridged to `turn.ask` / `turn.ask_answer`), policy refusals on unadvertised tool
+    calls, and write recording bridged to `WriteRecordStore`.
+- **Attachments**: `packages/digger/src/attachments/` converts `turn.start` and `turn.steer` attachments into
+  provider-neutral blocks (sniffed and bounded images, fenced text excerpts, native PDF document blocks on Claude routes
+  with text-extraction fallback on other routes, and honest file references) and feeds native image paths into
+  `vision_analyze` deduplication.
+- **Context compression**: `packages/digger/src/turn-compression.ts` wires `compactIfNeeded` into the loop's
+  `beforeModelCall` seam to summarize older history when context nears the model's window without splitting tool
+  call/result pairs, preserves active `todo_list` items in the compaction summary, writes an append-only compaction
+  checkpoint to the session log, counts summary tokens in turn usage, and cancels cleanly on Stop. Between turns,
+  `BackgroundCompressor` compacts idle sessions at a lower threshold with optimistic revision commits and aborts
+  immediately whenever a live turn starts on that session.
+- **Post-answer review**: `DiggerTurnRunner` runs `createPostTurnReviewer` (`packages/digger/src/review/`) after the
+  loop emits `final` and `answered` without delaying the answer. `beginTurn` cancels any running review for the same
+  session, `forgetSession` and engine `close` stop active reviews, and review usage is logged and recorded as session
+  auxiliary usage (`aux_usage`).
+- **Memory and skills**: Digger reads `SOUL.md` (falling back to `turn.start`'s persona) and reads/writes
+  `memories/MEMORY.md` and `memories/USER.md` in the person's profile in Hermes's format, keeping a frozen memory
+  snapshot per warm session so writes never bust the prompt cache, taking Hermes's locks (`MEMORY.md.lock` and
+  `USER.md.lock` via util-linux `flock`) and scanning for injected instructions on both write and read. Skills read from
+  the profile's `skills/<name>/SKILL.md` layout (honouring `disabledSkills`) plus Whombat's four own skills
+  (`settings`, `council`, `delegate`, `connection-pages`), and `SkillManager` handles atomic, scanned, `flock`-locked
+  skill updates in `<profile>/skills/` while keeping built-in and Whombat skills read-only.
+- **Extension seams**: `DiggerTurnRunner` keeps `resolveTransport`, `extraTools`, `beforeModelCall` and test driver
+  overrides so unit and pod tests exercise turns deterministically without external APIs.
 
 ## Sessions, crash safety and deletion
 
@@ -108,24 +137,33 @@ other turn. Reasons and rules: [digger.md](../decisions/digger.md), [plan](../di
   `session.forget` to `DiggerTurnRunner.forgetSession` → `SessionStore.forget`, dropping the warm copy and memory
   snapshot, deleting `<id>.jsonl` and ignoring late appends for forgotten ids.
 
-## The Claude model client and development stand-in
+## Model routes and development stand-in
 
-- **DirectSDK port**: `packages/digger/src/claude/` and `packages/digger/src/model/` implement Digger's TypeScript port
-  of Nous's DirectSDK model client scoped to Linux, driving the unmodified Claude Code binary from the signed client
-  channel shared with Hermes. It handles request admission, tool-call history replay and clean process-tree
-  cancellation on Stop.
-- **Both Claude forms**:
-  - **Owner's own plan** (`claude auth login`, [claude-directsdk.md](../decisions/claude-directsdk.md)): keeps Claude
-    Code's own caller name (`sdk-cli`) and reporting on, and checks an extra-usage guard against a cached reading
-    refreshed at most every 15 minutes, failing closed when billing state is unknown or extra usage would apply.
-  - **AI gateway (Fusebox)** ([claude-native-gateway.md](../decisions/claude-native-gateway.md)): uses a private empty
-    config directory with quiet traffic, no extra-usage check, and no automatic fallback to another provider inside a
-    Digger thread.
-- **Development box and tests**: with `diggerNewChats` on, `pnpm dev` runs Digger turns on the machine's local Claude
-  Code sign-in when present, or falls back to an in-process scripted fake model transport
-  (`packages/digger/src/scripted.ts`) when not signed in (double-gated against `NODE_ENV=production` and live runners so
-  live boxes never use it). Digger's Claude client tests run in the signed clients job so a Claude Code release that
-  breaks Digger is caught before shipping.
+- **Route chooser**: `packages/digger/src/transport.ts` converts `turn.start.route` via `turnRouteDataFromDiggerRoute`
+  and selects the concrete transport through `chooseRouteTransport` (`packages/digger/src/routes/gateway/chooser.ts`)
+  for every provider route Hermes supports, enforcing the `pilot` vs `parity` stage boundary and failing closed with a
+  plain-English refusal on any route it cannot run:
+  - **Claude DirectSDK** (`packages/digger/src/claude/` and `packages/digger/src/model/`): TypeScript port of Nous's
+    DirectSDK model client scoped to Linux, driving the unmodified Claude Code binary from the signed client channel
+    shared with Hermes, with request admission, tool-call replay and process-tree cancellation on Stop:
+    - **Owner's own plan** (`claude auth login`, [claude-directsdk.md](../decisions/claude-directsdk.md)): keeps Claude
+      Code's own caller name (`sdk-cli`) and reporting on, and checks an extra-usage guard against a cached reading
+      refreshed at most every 15 minutes, failing closed when billing state is unknown or extra usage would apply.
+    - **AI gateway (Fusebox)** ([claude-native-gateway.md](../decisions/claude-native-gateway.md)): uses a private empty
+      config directory with quiet traffic and no extra-usage check.
+  - **ChatGPT subscription** (`packages/digger/src/routes/chatgpt/`): calls `chatgpt.com/backend-api/codex` using the
+    profile's `auth.json` and serializing single-use OAuth refresh-token rotation under `<profile>/auth.lock` beside
+    Hermes.
+  - **AI gateway (ChatGPT form)** (`packages/digger/src/routes/gateway/`): sends Responses API requests through the
+    burrow's loopback relay (`/ai-gateway/codex/v1`) authenticated by the turn's attempt reference.
+  - **Anthropic and OpenAI API keys** (`packages/digger/src/routes/anthropic/`, `packages/digger/src/routes/openai/`):
+    read keys per request from their 0600 key files inside the credential home, never from raw wire fields.
+  - **Local / custom OpenAI-compatible models** (`packages/digger/src/routes/chat-completions/`): call Chat Completions
+    over `fetch` using the turn's base URL and optional 0600 `local-model.key` file.
+- **Development box and tests**: with `diggerNewChats` on, `pnpm dev` runs Digger turns on the machine's local sign-in
+  when present, or falls back to an in-process scripted fake model transport (`packages/digger/src/scripted.ts`) when
+  explicitly enabled outside production (double-gated against `NODE_ENV=production` and live runners). Digger's Claude
+  client tests run in the signed clients job so a Claude Code release that breaks Digger is caught before shipping.
 
 ## Timing, yardstick and parity
 

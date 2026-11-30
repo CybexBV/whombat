@@ -79,8 +79,8 @@ export interface SessionSearchToolOptions {
   diggerReader?: DiggerSessionReader | null;
   /** Explicit path to Hermes's read-only SQLite store (defaults to `<profileDir>/state.db`). */
   hermesDbPath?: string | null;
-  /** Current session id (excluded from discovery unless messages were compacted out of live context). */
-  currentSessionId?: string | null;
+  /** Current session id or getter (excluded from discovery unless messages were compacted out of live context). */
+  currentSessionId?: string | null | (() => string | null);
   /** True when the turn belongs to an outsider: strictly refuses searching the person's sessions. */
   outside?: boolean;
   /** SQLite busy timeout in ms for read-only Hermes queries (default 250 ms). */
@@ -476,7 +476,11 @@ export function createSessionSearchTool(options: SessionSearchToolOptions = {}):
 
       const { diggerReader, hermesReader } = resolveStores(ctx.hermesHome ?? ctx.env?.HERMES_HOME);
       const nowMs = (options.now ?? ctx.now ?? (() => new Date()))().getTime();
-      const currentSessionId = options.currentSessionId ?? ctx.turnSession ?? null;
+      const resolvedCurrent =
+        typeof options.currentSessionId === 'function'
+          ? options.currentSessionId()
+          : options.currentSessionId;
+      const currentSessionId = resolvedCurrent ?? ctx.turnSession ?? null;
 
       const rawSessionId = typeof args.session_id === 'string' ? args.session_id.trim() : '';
       const rawQuery = typeof args.query === 'string' ? args.query.trim() : '';

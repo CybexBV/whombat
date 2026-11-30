@@ -33,8 +33,10 @@ export {
 } from './server.js';
 export { DIGGER_SKELETON_REPLY, SkeletonTurnRunner, type SkeletonTurnRunnerOptions } from './skeleton.js';
 export {
+  type AdaptBrowserToolOptions,
   type AdaptRegistryOptions,
   type AdaptSimpleToolOptions,
+  adaptBrowserTool,
   adaptRegistryToLoopTools,
   adaptSimpleTool,
   createWriteRecorderBridge,
@@ -44,9 +46,17 @@ export {
 export {
   chooseModelTransport,
   DEFAULT_DIGGER_MODEL,
+  routeSupportsNativeVision,
   type TransportChooser,
   type TransportChooserContext,
 } from './transport.js';
+export {
+  createCompactionBeforeModelCall,
+  injectActiveTodosIntoCompactedMessages,
+  scheduleSessionBackgroundCompression,
+  summaryUsageToTurnUsage,
+  type TurnCompressionOptions,
+} from './turn-compression.js';
 export {
   DiggerTurnRunner,
   type DiggerTurnRunnerOptions,
@@ -54,3 +64,4 @@ export {
   type ExtraToolsContext,
   type ExtraToolsProvider,
 } from './turn-runner.js';
+export { type BuildTurnToolsParams, type BuiltTurnTools, buildTurnTools } from './turn-tools.js';

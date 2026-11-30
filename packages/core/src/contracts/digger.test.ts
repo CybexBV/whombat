@@ -95,7 +95,22 @@ describe('digger wire protocol', () => {
     const chatgptStart: DiggerClientMessage = {
       ...sampleTurnStart(),
       outside: true,
+      assessment: true,
       profileDir: '/var/lib/whombat/hermes/profiles/_feedback',
+      browser: {
+        cdpUrl: 'http://127.0.0.1:47103',
+        sites: ['example.com'],
+        logins: [
+          {
+            entryId: 'vlt_1',
+            name: 'Example login',
+            origin: 'https://example.com',
+            username: 'alice',
+            otp: true,
+          },
+        ],
+      },
+      disabledToolsets: ['file', 'terminal', 'memory', 'skills'],
       route: {
         kind: 'chatgpt',
         stage: 'parity',

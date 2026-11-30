@@ -27,13 +27,24 @@ import {
   parseDiggerServerLine,
 } from '@whombat/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { encodePng } from './attachments/index.js';
+import type { BrowserDriver, NavigateOptions } from './browser/index.js';
 import { planModelRequestCache } from './context/index.js';
 import { attachLineReader, writeDiggerMessage } from './framing.js';
-import { FakeModelTransport, fakeTextReply, fakeToolCallReply, type ModelEvent } from './model/index.js';
+import {
+  FakeModelTransport,
+  fakeTextReply,
+  fakeToolCallReply,
+  type ModelEvent,
+  type ModelRequest,
+  type ModelTransport,
+} from './model/index.js';
+import type { ReviewUsageReport } from './review/index.js';
 import type { DiggerAskReply, DiggerAskRequest, TurnContext } from './runner.js';
 import { WarmSessionStore } from './runner.js';
 import { DiggerServer } from './server.js';
 import { makeToolResult } from './tools/output.js';
+import { TODO_INJECTION_HEADER } from './tools/todo.js';
 import type { DiggerTool } from './tools/types.js';
 import { chooseModelTransport } from './transport.js';
 import { DiggerTurnRunner } from './turn-runner.js';
@@ -48,7 +59,11 @@ async function readJsonBody(req: IncomingMessage): Promise<unknown> {
 
 async function startFakeMcpServer(
   tools: Tool[],
-  onCall: (name: string, args: Record<string, unknown>, token: string) => CallToolResult,
+  onCall: (
+    name: string,
+    args: Record<string, unknown>,
+    token: string,
+  ) => CallToolResult | Promise<CallToolResult>,
 ) {
   const calls: { name: string; args: Record<string, unknown>; token: string }[] = [];
   const httpServer: HttpServer = createServer(async (req, res) => {
@@ -86,7 +101,11 @@ async function startFakeMcpServer(
   return {
     url: `http://127.0.0.1:${port}/mcp`,
     calls,
-    close: () => new Promise<void>((resolve) => httpServer.close(() => resolve())),
+    close: () =>
+      new Promise<void>((resolve) => {
+        httpServer.closeAllConnections?.();
+        httpServer.close(() => resolve());
+      }),
   };
 }
 
@@ -161,9 +180,31 @@ function makeTurnContext(
     steered,
     asks,
     controller,
-    sendSteer: (id: string, prompt: string, dispatchId = 'dsp_turn_1') => {
-      for (const l of listeners) l({ type: 'turn.steer', dispatchId, id, prompt });
+    sendSteer: (
+      id: string,
+      prompt: string,
+      dispatchId = 'dsp_turn_1',
+      attachments?: DiggerTurnSteer['attachments'],
+    ) => {
+      for (const l of listeners)
+        l({ type: 'turn.steer', dispatchId, id, prompt, ...(attachments ? { attachments } : {}) });
     },
+  };
+}
+
+function emitFakeResponse(
+  req: ModelRequest,
+  response: ReturnType<typeof fakeTextReply> | ReturnType<typeof fakeToolCallReply>,
+): AsyncIterable<ModelEvent> {
+  return new FakeModelTransport([response]).stream(req);
+}
+
+const fakePublicDns = async () => ['93.184.216.34'];
+
+function makeAllowAllPolicy(): DiggerTurnStart['policy'] {
+  return {
+    default: 'block',
+    rules: [{ tools: ['*'], action: 'allow' }],
   };
 }
 
@@ -528,5 +569,1271 @@ describe('DiggerTurnRunner integration', () => {
         allowScriptedFake: true,
       }),
     ).rejects.toMatchObject({ code: 'logged_out', retryable: false });
+  });
+
+  it('chooses every parity route transport via turnRouteDataFromDiggerRoute + chooseRouteTransport and enforces pilot & unknown refusals', async () => {
+    const keyFile = join(root, 'api-key');
+    await writeFile(keyFile, 'sk-test-key-0001\n', { mode: 0o600 });
+    const baseStart = makeStart(workspaceDir, 'http://127.0.0.1:9');
+
+    const cases: Array<{ route: DiggerTurnStart['route']; expectedName: string }> = [
+      {
+        route: { kind: 'api_key', stage: 'parity', provider: 'claude', apiKeyFile: keyFile },
+        expectedName: 'anthropic-api',
+      },
+      {
+        route: { kind: 'api_key', stage: 'parity', provider: 'codex', apiKeyFile: keyFile },
+        expectedName: 'openai-responses',
+      },
+      {
+        route: {
+          kind: 'api_key',
+          stage: 'parity',
+          provider: 'codex',
+          apiKeyFile: keyFile,
+          baseUrl: 'https://openrouter.example.com/api/v1',
+        },
+        expectedName: 'chat-completions',
+      },
+      {
+        route: {
+          kind: 'own_plan',
+          stage: 'parity',
+          provider: 'claude',
+          credentialHome: root,
+          authMode: 'api_key',
+        },
+        expectedName: 'anthropic-api',
+      },
+      {
+        route: { kind: 'chatgpt', stage: 'parity', profileDir },
+        expectedName: 'chatgpt-subscription-codex',
+      },
+      {
+        route: {
+          kind: 'gateway',
+          stage: 'parity',
+          provider: 'codex',
+          name: 'Fusebox',
+          baseUrl: 'http://127.0.0.1:47104/ai-gateway/codex/v1',
+          home: join(root, 'gw-codex'),
+          credentialRef: 'att_ref_codex',
+        },
+        expectedName: 'whombat-chatgpt-gateway',
+      },
+      {
+        route: {
+          kind: 'local',
+          stage: 'parity',
+          baseUrl: 'http://10.100.0.20:11434/v1',
+          model: 'qwen2.5-coder:32b',
+        },
+        expectedName: 'chat-completions',
+      },
+    ];
+
+    for (const c of cases) {
+      const transport = await chooseModelTransport({
+        route: c.route,
+        start: { ...baseStart, route: c.route },
+        profileDir,
+        env: {},
+        allowScriptedFake: false,
+      });
+      expect(transport.name).toBe(c.expectedName);
+      await transport.close?.();
+    }
+
+    // Pilot boundary rejects non-Claude routes plainly (omitted stage defaults to 'pilot').
+    const pilotChatgpt: DiggerTurnStart['route'] = { kind: 'chatgpt', profileDir };
+    await expect(
+      chooseModelTransport({
+        route: pilotChatgpt,
+        start: { ...baseStart, route: pilotChatgpt },
+        profileDir,
+        env: {},
+        allowScriptedFake: false,
+      }),
+    ).rejects.toMatchObject({ code: 'request_rejected', retryable: false });
+
+    // Unsupported route fails closed in DiggerTurnRunner with a plain-English refusal.
+    const runner = new DiggerTurnRunner({ profileDir, allowScriptedFake: false });
+    const turn = makeTurnContext();
+    const badRoute = { kind: 'mystery_route' } as unknown as DiggerTurnStart['route'];
+    const res = await runner.run(
+      makeStart(workspaceDir, 'http://127.0.0.1:9', { route: badRoute }),
+      turn.ctx,
+    );
+    expect(res.stopReason).toBe('error');
+    const errEv = turn.events.find((e) => e.type === 'error');
+    expect(errEv).toMatchObject({ type: 'error', retryable: false });
+    expect(errEv?.type === 'error' ? errEv.message : '').toMatch(/not supported|isn’t supported/i);
+    await runner.close();
+  });
+
+  it('wires browser, web_search, attachments (prompt & steer), vision, todo, session_search, execute_code, delegate_task, and skill_manage', async () => {
+    let gateReached!: () => void;
+    const gateReachedP = new Promise<void>((r) => {
+      gateReached = r;
+    });
+    let releaseSteerGate!: () => void;
+    const steerGate = new Promise<void>((r) => {
+      releaseSteerGate = r;
+    });
+
+    const mcp = await startFakeMcpServer(
+      [
+        {
+          name: 'wait_gate',
+          description: 'Pauses briefly so a steer with an attachment can be injected.',
+          inputSchema: { type: 'object', properties: {} },
+        },
+      ],
+      async (name) => {
+        if (name === 'wait_gate') {
+          gateReached();
+          await steerGate;
+        }
+        return { content: [{ type: 'text', text: 'gate ok' }] };
+      },
+    );
+
+    const tinyPng = encodePng({ width: 2, height: 2, channels: 4, data: Buffer.alloc(16, 180) });
+    const promptImgPath = join(root, 'prompt-photo.png');
+    const steerNotePath = join(root, 'steer-note.txt');
+    const workspaceImgPath = join(workspaceDir, 'diagram.png');
+    const workspaceFilePath = join(workspaceDir, 'data.txt');
+    await writeFile(promptImgPath, tinyPng);
+    await writeFile(steerNotePath, 'extra-steer-clue-42\n');
+    await writeFile(workspaceImgPath, tinyPng);
+    await writeFile(workspaceFilePath, 'secret-value-from-file\n');
+
+    // Create a prior Digger session on disk so `session_search` finds it.
+    const runnerHelper = new DiggerTurnRunner({ profileDir });
+    const oldSession = await runnerHelper.sessionStore.create('digger:prior-session-1');
+    await oldSession.append({ role: 'user', content: 'Remember the juniper-lantern deployment steps.' });
+    await oldSession.append({ role: 'assistant', content: 'Saved juniper-lantern steps.' });
+    await runnerHelper.close();
+
+    // Fake BrowserDriver returning deterministic snapshot & screenshot PNG.
+    let browserClosed = 0;
+    const navigatedUrls: string[] = [];
+    const fakeDriver: BrowserDriver = {
+      async navigate(url, opts: NavigateOptions) {
+        if (opts.checkRedirectUrl) {
+          const blocked = await opts.checkRedirectUrl(url);
+          if (blocked) return { url, title: '', blockedReason: blocked };
+        }
+        navigatedUrls.push(url);
+        return { url, title: 'Example Status' };
+      },
+      async snapshot() {
+        return { snapshot: 'link "Details" [ref=e1]', elementCount: 1 };
+      },
+      async getText() {
+        return 'All systems nominal.';
+      },
+      async click() {},
+      async type() {},
+      async press() {},
+      async scroll() {},
+      async back() {
+        return { url: 'https://example.com' };
+      },
+      async currentUrl() {
+        return 'https://example.com';
+      },
+      async console() {
+        return { consoleMessages: [], jsErrors: [] };
+      },
+      async evaluate() {
+        return { ok: true, value: 'ok' };
+      },
+      async screenshot() {
+        return { data: tinyPng, mediaType: 'image/png' };
+      },
+      close() {
+        browserClosed += 1;
+      },
+    };
+
+    // Fake Brave Search fetch returning deterministic hits.
+    const searchUrls: string[] = [];
+    const fakeBraveFetch: typeof fetch = async (input) => {
+      searchUrls.push(String(input));
+      return new Response(
+        JSON.stringify({
+          web: {
+            results: [
+              { title: 'Example Docs', url: 'https://example.com/docs', description: 'Helpful guide.' },
+            ],
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    };
+
+    // Tiny fake commands launcher script that forwards `bash -c <cmd>` straight to `/bin/sh -c` for `execute_code`.
+    const fakeLauncherScript = join(root, 'fake-launcher.mjs');
+    await writeFile(
+      fakeLauncherScript,
+      [
+        "import { spawn } from 'node:child_process';",
+        'const args = process.argv.slice(2);',
+        "const child = spawn(args[0], args.slice(1), { stdio: 'inherit' });",
+        "child.on('exit', (code, sig) => process.exit(code ?? (sig ? 128 : 1)));",
+      ].join('\n'),
+    );
+
+    const allParityPolicy: DiggerTurnStart['policy'] = {
+      default: 'block',
+      rules: [
+        { tools: ['mcp__whombat__*'], action: 'allow' },
+        { tools: ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'execute_code'], action: 'allow' },
+        {
+          tools: [
+            'memory',
+            'skills_list',
+            'skill_view',
+            'skill_manage',
+            'todo_list',
+            'session_search',
+            'vision_analyze',
+            'delegate_task',
+            'web_search',
+            'browser_*',
+          ],
+          action: 'allow',
+        },
+        { tools: ['*'], action: 'block', message: 'Blocked by policy.' },
+      ],
+    };
+
+    const requests: ModelRequest[] = [];
+    let mainStep = 0;
+    let childCalls = 0;
+
+    // Smart fake transport handling both parent steps and the delegated child loop.
+    const smartTransport: ModelTransport = {
+      name: 'fake-parity-transport',
+      async *stream(req: ModelRequest): AsyncIterable<ModelEvent> {
+        requests.push(req);
+        const sysText =
+          typeof req.system === 'string' ? req.system : (req.system ?? []).map((b) => b.text).join('\n');
+        // Delegated child has its own system prompt mentioning isolated subagent/task goal without parent's SOUL.
+        if (!sysText.includes('Dusty')) {
+          childCalls += 1;
+          yield* emitFakeResponse(
+            req,
+            fakeTextReply('Child summary: verified everything.', {
+              usage: { inputTokens: 300, uncachedInputTokens: 300, outputTokens: 45, costUsd: 0.002 },
+            }),
+          );
+          return;
+        }
+
+        mainStep += 1;
+        if (mainStep === 1) {
+          yield* emitFakeResponse(
+            req,
+            fakeToolCallReply(
+              [
+                { id: 'tc_browse', name: 'browser_navigate', input: { url: 'https://example.com' } },
+                { id: 'tc_bvis', name: 'browser_vision', input: { question: 'Describe header' } },
+                { id: 'tc_search', name: 'web_search', input: { query: 'whombat docs', limit: 2 } },
+                {
+                  id: 'tc_vis',
+                  name: 'vision_analyze',
+                  input: { image_url: workspaceImgPath, question: 'Inspect diagram' },
+                },
+                {
+                  id: 'tc_todo',
+                  name: 'todo_list',
+                  input: { todos: [{ id: '1', content: 'Finish audit', status: 'in_progress' }] },
+                },
+                { id: 'tc_sess', name: 'session_search', input: { query: 'juniper-lantern' } },
+                {
+                  id: 'tc_skill',
+                  name: 'skill_manage',
+                  input: {
+                    operations: [
+                      {
+                        action: 'create',
+                        name: 'garden-care',
+                        content:
+                          '---\nname: garden-care\ndescription: Use when checking garden sensors. Reads status cleanly.\n---\n\nAlways check moisture first.\n',
+                      },
+                    ],
+                  },
+                },
+                {
+                  id: 'tc_exec',
+                  name: 'execute_code',
+                  input: {
+                    code: `from hermes_tools import read_file\nres = read_file(${JSON.stringify(workspaceFilePath)})\nprint("GOT:" + res["content"].strip())`,
+                  },
+                },
+                {
+                  id: 'tc_del',
+                  name: 'delegate_task',
+                  input: { tasks: [{ goal: 'Check sub-task health' }] },
+                },
+                { id: 'tc_gate', name: 'mcp__whombat__wait_gate', input: {} },
+              ],
+              { usage: { inputTokens: 1000, uncachedInputTokens: 1000, outputTokens: 120, costUsd: 0.01 } },
+            ),
+          );
+          return;
+        }
+
+        yield* emitFakeResponse(
+          req,
+          fakeTextReply('All parity tools succeeded.', {
+            usage: { inputTokens: 1500, uncachedInputTokens: 1500, outputTokens: 50, costUsd: 0.005 },
+          }),
+        );
+      },
+    };
+
+    const runner = new DiggerTurnRunner({
+      profileDir,
+      resolveTransport: () => smartTransport,
+      browserDriver: fakeDriver,
+      browserResolveHost: fakePublicDns,
+      webSearch: { fetchImpl: fakeBraveFetch },
+      executeCodeLauncher: { node: process.execPath, script: fakeLauncherScript },
+      compression: { enabled: false, backgroundEnabled: false },
+      review: { enabled: false },
+    });
+
+    try {
+      const turn = makeTurnContext();
+      const start = makeStart(workspaceDir, mcp.url, {
+        policy: allParityPolicy,
+        network: true,
+        braveApiKey: 'brave_test_key_123',
+        browser: { cdpUrl: 'http://127.0.0.1:47105', sites: ['example.com'] },
+        attachments: [
+          {
+            id: 'att_img_1',
+            name: 'prompt-photo.png',
+            mediaType: 'image/png',
+            size: tinyPng.length,
+            kind: 'image',
+            path: promptImgPath,
+          },
+        ],
+      });
+
+      const runPromise = runner.run(start, turn.ctx);
+      // Wait for wait_gate event (fail immediately if the turn ended early before reaching wait_gate).
+      await Promise.race([
+        gateReachedP,
+        runPromise.then((early) => {
+          throw new Error(
+            `Turn ended before wait_gate: ${JSON.stringify(early)} events=${JSON.stringify(turn.events)}`,
+          );
+        }),
+      ]);
+      turn.sendSteer('steer_with_att', 'Check the attached clue too.', start.dispatchId, [
+        {
+          id: 'att_steer_1',
+          name: 'steer-note.txt',
+          mediaType: 'text/plain',
+          size: 20,
+          kind: 'text',
+          path: steerNotePath,
+        },
+      ]);
+      releaseSteerGate();
+
+      const res = await runPromise;
+      expect(res).toEqual({ stopReason: 'end_turn' });
+      expect(browserClosed).toBe(1);
+      expect(navigatedUrls).toEqual(['https://example.com']);
+      expect(searchUrls.length).toBe(1);
+      expect(childCalls).toBe(1);
+
+      // Verify advertised tool list on request 1 included every parity tool.
+      const advertisedNames = new Set((requests[0]?.tools ?? []).map((t) => t.name));
+      for (const expectedTool of [
+        'browser_navigate',
+        'browser_vision',
+        'web_search',
+        'vision_analyze',
+        'todo_list',
+        'session_search',
+        'skill_manage',
+        'execute_code',
+        'delegate_task',
+      ]) {
+        expect(advertisedNames.has(expectedTool), `expected tool ${expectedTool}`).toBe(true);
+      }
+
+      // Verify prompt image attachment reached the model as a ModelImageBlock.
+      const firstUser = requests[0]?.messages[0];
+      expect(Array.isArray(firstUser?.content)).toBe(true);
+      expect(Array.isArray(firstUser?.content) && firstUser.content.some((b) => b.type === 'image')).toBe(
+        true,
+      );
+
+      // Verify step 2 received multimodal image results from browser_vision & vision_analyze,
+      // tool outputs from execute_code / session_search / skill_manage / delegate_task, and steer attachment!
+      const allMainReqs = requests.filter((r) =>
+        (typeof r.system === 'string' ? r.system : (r.system ?? []).map((b) => b.text).join('\n')).includes(
+          'Dusty',
+        ),
+      );
+      const lastMainReq = allMainReqs[allMainReqs.length - 1];
+      expect(lastMainReq).toBeDefined();
+      const toolMsgs = (lastMainReq?.messages ?? []).filter((m) => m.role === 'tool');
+      const byId = new Map(toolMsgs.map((m) => [m.toolCallId, m]));
+
+      // Multimodal image blocks preserved for both browser_vision and vision_analyze!
+      expect(Array.isArray(byId.get('tc_bvis')?.content)).toBe(true);
+      expect(Array.isArray(byId.get('tc_vis')?.content)).toBe(true);
+      expect(String(byId.get('tc_search')?.content)).toContain('Example Docs');
+      expect(String(byId.get('tc_sess')?.content)).toContain('juniper-lantern');
+      expect(String(byId.get('tc_skill')?.content)).toContain('"success":true');
+      expect(String(byId.get('tc_exec')?.content)).toContain('1|secret-value-from-file');
+      expect(String(byId.get('tc_del')?.content)).toContain('Child summary: verified everything.');
+
+      // Steer attachment text reached the model!
+      const steerMsgText = (lastMainReq?.messages ?? [])
+        .filter((m) => m.role === 'user')
+        .map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content)))
+        .join('\n');
+      expect(steerMsgText).toContain('extra-steer-clue-42');
+      expect(turn.steered).toContain('steer_with_att');
+
+      // Delegated child usage (300 in, 45 out, $0.002) rolled into parent final.usage!
+      const finalEvents = turn.events.filter((e) => e.type === 'final');
+      const finalEv = finalEvents[finalEvents.length - 1];
+      expect(finalEv?.type === 'final' ? finalEv.usage : undefined).toMatchObject({
+        inputTokens: 1000 + (allMainReqs.length - 1) * 1500 + 300,
+        outputTokens: 120 + (allMainReqs.length - 1) * 50 + 45,
+        largestCallInputTokens: 1500,
+      });
+
+      // Skill created on disk under <profile>/skills/garden-care/SKILL.md.
+      expect(existsSync(join(profileDir, 'skills', 'garden-care', 'SKILL.md'))).toBe(true);
+
+      // Cold resume hydrates todo_list from disk!
+      const sessEv = turn.events.find((e) => e.type === 'session');
+      const sessionId = sessEv?.type === 'session' ? sessEv.sessionId : '';
+      const coldFake = new FakeModelTransport([
+        fakeToolCallReply([{ id: 'tc_read_todo', name: 'todo_list', input: {} }]),
+        fakeTextReply('Todos hydrated.'),
+      ]);
+      const coldRunner = new DiggerTurnRunner({
+        profileDir,
+        resolveTransport: () => coldFake,
+        compression: { enabled: false, backgroundEnabled: false },
+        review: { enabled: false },
+      });
+      const coldTurn = makeTurnContext();
+      await coldRunner.run(
+        makeStart(workspaceDir, mcp.url, {
+          dispatchId: 'dsp_cold_todo',
+          resumeSessionId: sessionId,
+          policy: allParityPolicy,
+        }),
+        coldTurn.ctx,
+      );
+      const readTodoMsg = coldFake.requests[1]?.request.messages.find(
+        (m) => m.role === 'tool' && m.toolCallId === 'tc_read_todo',
+      );
+      expect(String(readTodoMsg?.content)).toContain('Finish audit');
+      await coldRunner.close();
+    } finally {
+      releaseSteerGate();
+      await runner.close();
+      await mcp.close();
+    }
+  });
+
+  it('omits policy-denied, outside-forbidden, and assessment-disabled tools and refuses calls fail-closed', async () => {
+    const mcp = await startFakeMcpServer([], () => ({ content: [{ type: 'text', text: 'ok' }] }));
+    try {
+      // 1. Policy denies parity tools -> absent from req.tools AND refused fail-closed if invoked anyway.
+      const denyFake = new FakeModelTransport([
+        fakeToolCallReply([{ id: 'tc_denied', name: 'delegate_task', input: { tasks: [{ goal: 'hi' }] } }]),
+        fakeTextReply('Understood, blocked.'),
+      ]);
+      const runner = new DiggerTurnRunner({
+        profileDir,
+        resolveTransport: () => denyFake,
+        compression: { enabled: false, backgroundEnabled: false },
+        review: { enabled: false },
+      });
+      const t1 = makeTurnContext();
+      await runner.run(
+        makeStart(workspaceDir, mcp.url, {
+          braveApiKey: 'brave_key_1',
+          browser: { cdpUrl: 'http://127.0.0.1:47105', sites: null },
+          policy: {
+            default: 'block',
+            rules: [
+              { tools: ['Read'], action: 'allow' },
+              { tools: ['*'], action: 'block', message: 'Denied by test policy.' },
+            ],
+          },
+        }),
+        t1.ctx,
+      );
+      const tools1 = (denyFake.requests[0]?.request.tools ?? []).map((t) => t.name);
+      expect(tools1).toEqual(['Read']);
+      expect(t1.events.some((e) => e.type === 'permission' && e.tool === 'delegate_task' && !e.allowed)).toBe(
+        true,
+      );
+
+      // 2a. Outsider turn pointed at the owner's profile fails closed without calling the model.
+      await mkdir(join(profileDir, 'memories'), { recursive: true });
+      await writeFile(join(profileDir, 'memories', 'MEMORY.md'), 'Owner private secret memory.\n');
+      const refusedFake = new FakeModelTransport([fakeTextReply('Should never run.')]);
+      const refusedRunner = new DiggerTurnRunner({
+        profileDir,
+        resolveTransport: () => refusedFake,
+        compression: { enabled: false, backgroundEnabled: false },
+        review: { enabled: false },
+      });
+      const tRefused = makeTurnContext();
+      const refusedRes = await refusedRunner.run(
+        makeStart(workspaceDir, mcp.url, {
+          dispatchId: 'dsp_outside_refused',
+          outside: true,
+          profileDir,
+          policy: makeAllowAllPolicy(),
+        }),
+        tRefused.ctx,
+      );
+      expect(refusedRes.stopReason).toBe('error');
+      expect(tRefused.events).toContainEqual(
+        expect.objectContaining({ type: 'error', retryable: false, code: 'outsider_profile_refused' }),
+      );
+      expect(refusedFake.requests).toHaveLength(0);
+      await refusedRunner.close();
+
+      // 2b. Outsider turn in profiles/_feedback omits memory, owner skills, session_search, web_search,
+      //     browser_keep_site, browser_vault, and keeps its session files strictly inside _feedback.
+      const outsideProfileDir = join(root, 'profiles', '_feedback');
+      await mkdir(outsideProfileDir, { recursive: true, mode: 0o700 });
+      const outsideFake = new FakeModelTransport([fakeTextReply('Outside reply.')]);
+      const outsideRunner = new DiggerTurnRunner({
+        profileDir,
+        resolveTransport: () => outsideFake,
+        compression: { enabled: false, backgroundEnabled: false },
+        review: { enabled: false },
+      });
+      const ownerSessionsBefore = await outsideRunner.sessionStore.listIds();
+      const t2 = makeTurnContext();
+      await outsideRunner.run(
+        makeStart(workspaceDir, mcp.url, {
+          dispatchId: 'dsp_outside',
+          outside: true,
+          profileDir: outsideProfileDir,
+          braveApiKey: 'brave_key_1',
+          browser: { cdpUrl: 'http://127.0.0.1:47105', sites: ['example.com'] },
+          policy: makeAllowAllPolicy(),
+        }),
+        t2.ctx,
+      );
+      const outsideTools = new Set((outsideFake.requests[0]?.request.tools ?? []).map((t) => t.name));
+      expect(outsideTools.has('memory')).toBe(false);
+      expect(outsideTools.has('skills_list')).toBe(false);
+      expect(outsideTools.has('skill_view')).toBe(false);
+      expect(outsideTools.has('skill_manage')).toBe(false);
+      expect(outsideTools.has('session_search')).toBe(false);
+      expect(outsideTools.has('web_search')).toBe(false);
+      expect(outsideTools.has('browser_keep_site')).toBe(false);
+      expect(outsideTools.has('browser_vault')).toBe(false);
+      expect(outsideTools.has('browser_navigate')).toBe(true);
+      const outsideSys = JSON.stringify(outsideFake.requests[0]?.request.system ?? '');
+      expect(outsideSys).not.toContain('Owner private secret memory');
+      expect(await outsideRunner.sessionStore.listIds()).toEqual(ownerSessionsBefore);
+
+      // 3. Feedback assessment with disabledToolsets keeps only MCP + browser (no file/terminal/memory/delegate/etc.).
+      const assessFake = new FakeModelTransport([fakeTextReply('Assessment complete.')]);
+      const assessRunner = new DiggerTurnRunner({
+        profileDir,
+        resolveTransport: () => assessFake,
+        compression: { enabled: false, backgroundEnabled: false },
+        review: { enabled: false },
+      });
+      const t3 = makeTurnContext();
+      await assessRunner.run(
+        makeStart(workspaceDir, mcp.url, {
+          dispatchId: 'dsp_assessment',
+          outside: true,
+          profileDir: outsideProfileDir,
+          assessment: true,
+          disabledToolsets: [
+            'file',
+            'terminal',
+            'memory',
+            'skills',
+            'vision',
+            'todo',
+            'session_search',
+            'code_execution',
+            'delegation',
+            'web',
+            'search',
+          ],
+          browser: { cdpUrl: 'http://127.0.0.1:47105', sites: ['example.com'] },
+          policy: makeAllowAllPolicy(),
+        }),
+        t3.ctx,
+      );
+      const assessTools = new Set((assessFake.requests[0]?.request.tools ?? []).map((t) => t.name));
+      expect(assessTools.has('browser_navigate')).toBe(true);
+      expect(assessTools.has('browser_keep_site')).toBe(false);
+      expect(assessTools.has('Read')).toBe(false);
+      expect(assessTools.has('Bash')).toBe(false);
+      expect(assessTools.has('memory')).toBe(false);
+      expect(assessTools.has('todo_list')).toBe(false);
+      expect(assessTools.has('delegate_task')).toBe(false);
+
+      await runner.close();
+      await outsideRunner.close();
+      await assessRunner.close();
+    } finally {
+      await mcp.close();
+    }
+  });
+
+  it('compacts context near the window keeping tool call/result pairs, active todos, usage, and cold-resume state', async () => {
+    const mcp = await startFakeMcpServer(
+      [{ name: 'big_read', description: 'Returns a large log chunk.', inputSchema: { type: 'object' } }],
+      () => ({ content: [{ type: 'text', text: 'LOG-LINE '.repeat(400) }] }),
+    );
+    try {
+      const seenRequests: ModelRequest[] = [];
+      let summaryCalls = 0;
+      let mainCalls = 0;
+
+      const transport: ModelTransport = {
+        name: 'fake-compaction',
+        async *stream(req: ModelRequest): AsyncIterable<ModelEvent> {
+          seenRequests.push(req);
+          if (req.cache?.oneShot) {
+            summaryCalls += 1;
+            yield* emitFakeResponse(
+              req,
+              fakeTextReply('## Goal\nKeep logs compact.\n## Progress\nChecked logs.', {
+                usage: { inputTokens: 450, uncachedInputTokens: 450, outputTokens: 80, costUsd: 0.001 },
+              }),
+            );
+            return;
+          }
+          mainCalls += 1;
+          if (mainCalls === 1) {
+            yield* emitFakeResponse(
+              req,
+              fakeToolCallReply(
+                [
+                  {
+                    id: 'tc_t1',
+                    name: 'todo_list',
+                    input: { todos: [{ id: '1', content: 'Deploy patch cleanly', status: 'in_progress' }] },
+                  },
+                  { id: 'tc_big1', name: 'mcp__whombat__big_read', input: {} },
+                ],
+                { usage: { inputTokens: 800, uncachedInputTokens: 800, outputTokens: 50 } },
+              ),
+            );
+            return;
+          }
+          if (mainCalls === 2) {
+            yield* emitFakeResponse(
+              req,
+              fakeToolCallReply([{ id: 'tc_big2', name: 'mcp__whombat__big_read', input: {} }], {
+                usage: { inputTokens: 2500, uncachedInputTokens: 2500, outputTokens: 50 },
+              }),
+            );
+            return;
+          }
+          yield* emitFakeResponse(
+            req,
+            fakeTextReply('Compaction completed cleanly.', {
+              usage: { inputTokens: 600, uncachedInputTokens: 600, outputTokens: 30 },
+            }),
+          );
+        },
+      };
+
+      const runner = new DiggerTurnRunner({
+        profileDir,
+        resolveTransport: () => transport,
+        compression: {
+          enabled: true,
+          contextWindow: 3000,
+          reserveTokens: 400,
+          keepRecentTokens: 600,
+          backgroundEnabled: false,
+        },
+        review: { enabled: false },
+      });
+
+      const turn = makeTurnContext();
+      const res = await runner.run(
+        makeStart(workspaceDir, mcp.url, {
+          policy: {
+            default: 'block',
+            rules: [
+              { tools: ['mcp__whombat__*', 'todo_list'], action: 'allow' },
+              { tools: ['*'], action: 'block' },
+            ],
+          },
+        }),
+        turn.ctx,
+      );
+      expect(res).toEqual({ stopReason: 'end_turn' });
+      expect(summaryCalls).toBe(1);
+
+      // Final main request after compaction contains the summary + preserved active todo list,
+      // AND every tool_result still has a matching assistant tool_use before it!
+      const finalMainReq = seenRequests[seenRequests.length - 1];
+      expect(finalMainReq).toBeDefined();
+      const msgs = finalMainReq?.messages ?? [];
+      const summaryText = msgs
+        .filter((m) => m.role === 'user')
+        .map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content)))
+        .join('\n');
+      expect(summaryText).toContain('[CONTEXT COMPACTION — REFERENCE ONLY]');
+      expect(summaryText).toContain(TODO_INJECTION_HEADER);
+      expect(summaryText).toContain('Deploy patch cleanly');
+
+      // Invariant: never split a tool call from its matching tool result.
+      const seenCallIds = new Set<string>();
+      for (const m of msgs) {
+        if (m.role === 'assistant' && m.toolCalls) {
+          for (const tc of m.toolCalls) seenCallIds.add(tc.id);
+        }
+        if (m.role === 'tool') {
+          expect(seenCallIds.has(m.toolCallId)).toBe(true);
+        }
+      }
+
+      // Compaction summary usage (450 in, 80 out) is counted in final.usage!
+      const finalEv = turn.events.find((e) => e.type === 'final');
+      expect(finalEv?.type === 'final' ? finalEv.usage : undefined).toMatchObject({
+        inputTokens: 800 + 2500 + 600 + 450,
+        outputTokens: 50 + 50 + 30 + 80,
+      });
+
+      // Cold resume from disk loads the compacted session history!
+      const sessEv = turn.events.find((e) => e.type === 'session');
+      const sessionId = sessEv?.type === 'session' ? sessEv.sessionId : '';
+      runner.sessionStore.evictWarm(sessionId);
+      const reloaded = await runner.sessionStore.resume(sessionId);
+      expect(reloaded).not.toBeNull();
+      expect(
+        reloaded?.messages.some(
+          (m) =>
+            m.role === 'user' &&
+            typeof m.content === 'string' &&
+            m.content.includes('[CONTEXT COMPACTION — REFERENCE ONLY]'),
+        ),
+      ).toBe(true);
+      await runner.close();
+    } finally {
+      await mcp.close();
+    }
+  });
+
+  it('runs post-answer review asynchronously without delaying the answer, reports review usage, and cancels on next turn/forget/close', async () => {
+    const mcp = await startFakeMcpServer([], () => ({ content: [{ type: 'text', text: 'ok' }] }));
+    try {
+      let reviewStarted!: () => void;
+      const reviewStartedP = new Promise<void>((r) => {
+        reviewStarted = r;
+      });
+      let releaseReview!: () => void;
+      const reviewGate = new Promise<void>((r) => {
+        releaseReview = r;
+      });
+      let reviewCallIndex = 0;
+
+      const gatedTransport: ModelTransport = {
+        name: 'fake-review-gated',
+        async *stream(req: ModelRequest): AsyncIterable<ModelEvent> {
+          const allText = JSON.stringify(req.messages);
+          const isReview = allText.includes('Review the conversation above and consider saving to memory');
+          if (!isReview) {
+            yield* emitFakeResponse(
+              req,
+              fakeTextReply('Fast answer to the person.', {
+                usage: { inputTokens: 100, uncachedInputTokens: 100, outputTokens: 20 },
+              }),
+            );
+            return;
+          }
+          reviewCallIndex += 1;
+          reviewStarted();
+          await new Promise<void>((resolve) => {
+            if (req.signal?.aborted) return resolve();
+            const onAbort = () => resolve();
+            req.signal?.addEventListener('abort', onAbort, { once: true });
+            void reviewGate.then(() => {
+              req.signal?.removeEventListener('abort', onAbort);
+              resolve();
+            });
+          });
+          if (req.signal?.aborted) {
+            yield { type: 'error', error: { message: 'Cancelled.', code: 'cancelled', retryable: false } };
+            return;
+          }
+          if (reviewCallIndex === 1) {
+            yield* emitFakeResponse(
+              req,
+              fakeToolCallReply(
+                [
+                  {
+                    id: 'tc_rev_mem',
+                    name: 'memory',
+                    input: { action: 'add', target: 'memory', content: 'Prefer plain answers.' },
+                  },
+                ],
+                { usage: { inputTokens: 220, uncachedInputTokens: 220, outputTokens: 35 } },
+              ),
+            );
+            return;
+          }
+          yield* emitFakeResponse(
+            req,
+            fakeTextReply('Saved memory.', {
+              usage: { inputTokens: 260, uncachedInputTokens: 260, outputTokens: 15 },
+            }),
+          );
+        },
+      };
+
+      const reviewUsageReports: ReviewUsageReport[] = [];
+      const runner = new DiggerTurnRunner({
+        profileDir,
+        resolveTransport: () => gatedTransport,
+        compression: { enabled: false, backgroundEnabled: false },
+        review: { enabled: true, memoryNudgeInterval: 1, skillNudgeInterval: 0, cancelGraceMs: 500 },
+        onReviewUsage: (report) => {
+          reviewUsageReports.push(report);
+        },
+      });
+
+      const t1 = makeTurnContext();
+      // `run()` MUST return immediately while `reviewGate` is still blocked!
+      const res1 = await runner.run(
+        makeStart(workspaceDir, mcp.url, {
+          dispatchId: 'dsp_rev_1',
+          prompt: 'Remember that I like plain answers.',
+        }),
+        t1.ctx,
+      );
+      expect(res1).toEqual({ stopReason: 'end_turn' });
+      expect(t1.events.some((e) => e.type === 'answered')).toBe(true);
+
+      await reviewStartedP;
+      const sessEv = t1.events.find((e) => e.type === 'session');
+      const sessionId = sessEv?.type === 'session' ? sessEv.sessionId : '';
+      expect(runner.reviewer.isReviewRunning(sessionId)).toBe(true);
+
+      // Unblock review and verify memory saved + usage reported + aux_usage persisted!
+      releaseReview();
+      await runner.reviewer.waitForIdle(5_000);
+      expect(reviewUsageReports).toHaveLength(1);
+      expect(reviewUsageReports[0]?.usage.inputTokens).toBe(480);
+      expect(await readFile(join(profileDir, 'memories', 'MEMORY.md'), 'utf8')).toContain(
+        'Prefer plain answers.',
+      );
+      const rawSessionLog = await readFile(runner.sessionStore.pathFor(sessionId), 'utf8');
+      expect(rawSessionLog).toContain('"type":"aux_usage"');
+      expect(rawSessionLog).toContain('"task":"background_review"');
+
+      // Second turn: start a new blocked review, then verify next turn's `beginTurn` cancels it cleanly!
+      let review2Aborted = false;
+      let review2Started!: () => void;
+      const review2StartedP = new Promise<void>((r) => {
+        review2Started = r;
+      });
+      const blockingReviewTransport: ModelTransport = {
+        name: 'fake-review-cancel',
+        async *stream(req: ModelRequest): AsyncIterable<ModelEvent> {
+          const isReview = JSON.stringify(req.messages).includes(
+            'Review the conversation above and consider saving to memory',
+          );
+          if (!isReview) {
+            yield* emitFakeResponse(req, fakeTextReply('Second turn answer.'));
+            return;
+          }
+          review2Started();
+          await new Promise<void>((resolve) => {
+            if (req.signal?.aborted) {
+              review2Aborted = true;
+              return resolve();
+            }
+            req.signal?.addEventListener(
+              'abort',
+              () => {
+                review2Aborted = true;
+                resolve();
+              },
+              { once: true },
+            );
+          });
+          yield { type: 'error', error: { message: 'Cancelled.', code: 'cancelled', retryable: false } };
+        },
+      };
+
+      const runner2 = new DiggerTurnRunner({
+        profileDir,
+        resolveTransport: () => blockingReviewTransport,
+        compression: { enabled: false, backgroundEnabled: false },
+        review: { enabled: true, memoryNudgeInterval: 1, skillNudgeInterval: 0, cancelGraceMs: 500 },
+      });
+      const t2 = makeTurnContext();
+      await runner2.run(
+        makeStart(workspaceDir, mcp.url, { dispatchId: 'dsp_rev_2', resumeSessionId: sessionId }),
+        t2.ctx,
+      );
+      await review2StartedP;
+      expect(runner2.reviewer.isReviewRunning(sessionId)).toBe(true);
+
+      // Starting turn 3 on the same session cancels review 2 before calling the model!
+      const t3 = makeTurnContext();
+      await runner2.run(
+        makeStart(workspaceDir, mcp.url, { dispatchId: 'dsp_rev_3', resumeSessionId: sessionId }),
+        t3.ctx,
+      );
+      expect(review2Aborted).toBe(true);
+
+      // Engine close() cancels any newly started review cleanly!
+      await runner2.close();
+      expect(runner2.reviewer.activeCount).toBe(0);
+      await runner.close();
+    } finally {
+      await mcp.close();
+    }
+  });
+
+  it('Stop cancels in-flight browser calls and in-flight compaction cleanly without starting review', async () => {
+    const mcp = await startFakeMcpServer([], () => ({ content: [{ type: 'text', text: 'ok' }] }));
+    try {
+      // 1. Stop cancels an in-flight browser_navigate call and closes BrowserSession.
+      let navStarted!: () => void;
+      const navStartedP = new Promise<void>((r) => {
+        navStarted = r;
+      });
+      let navAborted = false;
+      let driverClosed = 0;
+
+      const slowDriver: BrowserDriver = {
+        async navigate(url, opts) {
+          navStarted();
+          await new Promise<void>((resolve) => {
+            if (opts.signal.aborted) {
+              navAborted = true;
+              return resolve();
+            }
+            opts.signal.addEventListener(
+              'abort',
+              () => {
+                navAborted = true;
+                resolve();
+              },
+              { once: true },
+            );
+          });
+          return { url, title: '' };
+        },
+        async snapshot() {
+          return { snapshot: '', elementCount: 0 };
+        },
+        async getText() {
+          return '';
+        },
+        async click() {},
+        async type() {},
+        async press() {},
+        async scroll() {},
+        async back() {
+          return { url: '' };
+        },
+        async currentUrl() {
+          return '';
+        },
+        async console() {
+          return { consoleMessages: [], jsErrors: [] };
+        },
+        async evaluate() {
+          return { ok: true };
+        },
+        async screenshot() {
+          return { data: Buffer.alloc(0), mediaType: 'image/png' };
+        },
+        close() {
+          driverClosed += 1;
+        },
+      };
+
+      const browseFake = new FakeModelTransport([
+        fakeToolCallReply([
+          { id: 'tc_slow_nav', name: 'browser_navigate', input: { url: 'https://example.com' } },
+        ]),
+        fakeTextReply('Should never run after Stop.'),
+      ]);
+      const runner1 = new DiggerTurnRunner({
+        profileDir,
+        resolveTransport: () => browseFake,
+        browserDriver: slowDriver,
+        browserResolveHost: fakePublicDns,
+        compression: { enabled: false, backgroundEnabled: false },
+        review: { enabled: true, memoryNudgeInterval: 1 },
+      });
+
+      const t1 = makeTurnContext();
+      const run1 = runner1.run(
+        makeStart(workspaceDir, mcp.url, {
+          dispatchId: 'dsp_stop_browser',
+          browser: { cdpUrl: 'http://127.0.0.1:47105', sites: ['example.com'] },
+          policy: makeAllowAllPolicy(),
+        }),
+        t1.ctx,
+      );
+      await navStartedP;
+      t1.controller.abort('user pressed stop');
+      const res1 = await run1;
+      expect(res1.stopReason).toBe('cancelled');
+      expect(navAborted).toBe(true);
+      expect(driverClosed).toBe(1);
+      expect(runner1.reviewer.activeCount).toBe(0);
+      await runner1.close();
+
+      // 2. Stop cancels an in-flight compaction summary call cleanly.
+      let compactStarted!: () => void;
+      const compactStartedP = new Promise<void>((r) => {
+        compactStarted = r;
+      });
+      let compactAborted = false;
+
+      const slowCompactTransport: ModelTransport = {
+        name: 'fake-slow-compact',
+        async *stream(req: ModelRequest): AsyncIterable<ModelEvent> {
+          if (req.cache?.oneShot) {
+            compactStarted();
+            await new Promise<void>((resolve) => {
+              if (req.signal?.aborted) {
+                compactAborted = true;
+                return resolve();
+              }
+              req.signal?.addEventListener(
+                'abort',
+                () => {
+                  compactAborted = true;
+                  resolve();
+                },
+                { once: true },
+              );
+            });
+            yield { type: 'error', error: { message: 'Cancelled.', code: 'cancelled', retryable: false } };
+            return;
+          }
+          yield* emitFakeResponse(req, fakeTextReply('Should not be reached.'));
+        },
+      };
+
+      const runner2 = new DiggerTurnRunner({
+        profileDir,
+        resolveTransport: () => slowCompactTransport,
+        compression: {
+          enabled: true,
+          contextWindow: 800,
+          reserveTokens: 200,
+          keepRecentTokens: 100,
+          backgroundEnabled: false,
+        },
+        review: { enabled: false },
+      });
+      // Seed a session with enough history so compaction fires on the very first call of the resumed turn.
+      const seeded = await runner2.sessionStore.create('digger:stop-compact-sess');
+      for (let i = 0; i < 6; i += 1) {
+        await seeded.append({ role: 'user', content: `History prompt ${i} ${'word '.repeat(80)}` });
+        await seeded.append({ role: 'assistant', content: `History answer ${i} ${'reply '.repeat(80)}` });
+      }
+
+      const t2 = makeTurnContext();
+      const run2 = runner2.run(
+        makeStart(workspaceDir, mcp.url, {
+          dispatchId: 'dsp_stop_compact',
+          resumeSessionId: seeded.id,
+        }),
+        t2.ctx,
+      );
+      await compactStartedP;
+      t2.controller.abort('user pressed stop');
+      const res2 = await run2;
+      expect(res2.stopReason).toBe('cancelled');
+      expect(compactAborted).toBe(true);
+      await runner2.close();
+    } finally {
+      await mcp.close();
+    }
+  });
+
+  it('runs BackgroundCompressor between turns without delaying the answer and aborts it if the next turn begins', async () => {
+    const mcp = await startFakeMcpServer([], () => ({ content: [{ type: 'text', text: 'ok' }] }));
+    try {
+      let bgStarted!: () => void;
+      const bgStartedP = new Promise<void>((r) => {
+        bgStarted = r;
+      });
+      let releaseBg!: () => void;
+      const bgGate = new Promise<void>((r) => {
+        releaseBg = r;
+      });
+      const bgResults: string[] = [];
+
+      const transport: ModelTransport = {
+        name: 'fake-bg-compress',
+        async *stream(req: ModelRequest): AsyncIterable<ModelEvent> {
+          if (req.cache?.oneShot) {
+            bgStarted();
+            await new Promise<void>((resolve) => {
+              if (req.signal?.aborted) return resolve();
+              const onAbort = () => resolve();
+              req.signal?.addEventListener('abort', onAbort, { once: true });
+              void bgGate.then(() => {
+                req.signal?.removeEventListener('abort', onAbort);
+                resolve();
+              });
+            });
+            if (req.signal?.aborted) {
+              yield { type: 'error', error: { message: 'Cancelled.', code: 'cancelled', retryable: false } };
+              return;
+            }
+            yield* emitFakeResponse(
+              req,
+              fakeTextReply('## Goal\nIdle summary.\n## Progress\nDone.', {
+                usage: { inputTokens: 320, uncachedInputTokens: 320, outputTokens: 40 },
+              }),
+            );
+            return;
+          }
+          yield* emitFakeResponse(req, fakeTextReply('Turn finished promptly.'));
+        },
+      };
+
+      const runner = new DiggerTurnRunner({
+        profileDir,
+        resolveTransport: () => transport,
+        compression: {
+          enabled: false,
+          backgroundEnabled: true,
+          contextWindow: 1200,
+          backgroundThresholdRatio: 0.4,
+          reserveTokens: 100,
+          keepRecentTokens: 150,
+          onBackgroundResult: (r) => {
+            bgResults.push(r.status);
+          },
+        },
+        review: { enabled: false },
+      });
+
+      const seeded = await runner.sessionStore.create('digger:bg-compress-sess');
+      for (let i = 0; i < 6; i += 1) {
+        await seeded.append({ role: 'user', content: `Background turn ${i} ${'alpha '.repeat(60)}` });
+        await seeded.append({ role: 'assistant', content: `Background reply ${i} ${'beta '.repeat(60)}` });
+      }
+
+      const turn = makeTurnContext();
+      // Must return immediately while bgGate is still blocked!
+      const res = await runner.run(
+        makeStart(workspaceDir, mcp.url, { dispatchId: 'dsp_bg_1', resumeSessionId: seeded.id }),
+        turn.ctx,
+      );
+      expect(res).toEqual({ stopReason: 'end_turn' });
+      await bgStartedP;
+      expect(runner.backgroundCompressor.isRunning(seeded.id)).toBe(true);
+
+      releaseBg();
+      await runner.backgroundCompressor.waitForIdle(seeded.id);
+      expect(bgResults).toContain('compacted');
+      const compacted = await runner.sessionStore.resume(seeded.id);
+      expect(
+        compacted?.messages.some(
+          (m) =>
+            m.role === 'user' &&
+            typeof m.content === 'string' &&
+            m.content.includes('[CONTEXT COMPACTION — REFERENCE ONLY]'),
+        ),
+      ).toBe(true);
+
+      // Start a second background pass on a fresh session and verify the next turn aborts it cleanly.
+      let bg2Aborted = false;
+      let bg2Started!: () => void;
+      const bg2StartedP = new Promise<void>((r) => {
+        bg2Started = r;
+      });
+      const abortableBgTransport: ModelTransport = {
+        name: 'fake-bg-abort',
+        async *stream(req: ModelRequest): AsyncIterable<ModelEvent> {
+          if (req.cache?.oneShot) {
+            bg2Started();
+            await new Promise<void>((resolve) => {
+              if (req.signal?.aborted) {
+                bg2Aborted = true;
+                return resolve();
+              }
+              req.signal?.addEventListener(
+                'abort',
+                () => {
+                  bg2Aborted = true;
+                  resolve();
+                },
+                { once: true },
+              );
+            });
+            yield { type: 'error', error: { message: 'Cancelled.', code: 'cancelled', retryable: false } };
+            return;
+          }
+          yield* emitFakeResponse(req, fakeTextReply('Next turn answer.'));
+        },
+      };
+      const runner2 = new DiggerTurnRunner({
+        profileDir,
+        resolveTransport: () => abortableBgTransport,
+        compression: {
+          enabled: false,
+          backgroundEnabled: true,
+          contextWindow: 1200,
+          backgroundThresholdRatio: 0.4,
+          reserveTokens: 100,
+          keepRecentTokens: 150,
+        },
+        review: { enabled: false },
+      });
+      const seeded2 = await runner2.sessionStore.create('digger:bg-abort-sess');
+      for (let i = 0; i < 6; i += 1) {
+        await seeded2.append({ role: 'user', content: `Abort turn ${i} ${'alpha '.repeat(60)}` });
+        await seeded2.append({ role: 'assistant', content: `Abort reply ${i} ${'beta '.repeat(60)}` });
+      }
+      await runner2.run(
+        makeStart(workspaceDir, mcp.url, { dispatchId: 'dsp_bg_2a', resumeSessionId: seeded2.id }),
+        makeTurnContext().ctx,
+      );
+      await bg2StartedP;
+      expect(runner2.backgroundCompressor.isRunning(seeded2.id)).toBe(true);
+
+      // Next turn on the same session immediately aborts the in-flight background pass before running!
+      await runner2.run(
+        makeStart(workspaceDir, mcp.url, { dispatchId: 'dsp_bg_2b', resumeSessionId: seeded2.id }),
+        makeTurnContext().ctx,
+      );
+      expect(bg2Aborted).toBe(true);
+      await runner2.close();
+      await runner.close();
+    } finally {
+      await mcp.close();
+    }
   });
 });

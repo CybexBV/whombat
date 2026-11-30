@@ -141,6 +141,13 @@ export class DiggerServer {
       for (const queued of this.#queue.splice(0)) this.#cancelTurn(queued, 'shutdown');
       for (const active of [...this.#active]) this.#cancelTurn(active, 'shutdown');
       await Promise.allSettled([...this.#activeDone]);
+      if (this.#runner.close) {
+        try {
+          await this.#runner.close();
+        } catch (err) {
+          this.#log(`runner close failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
       for (const client of [...this.#clients]) {
         client.closed = true;
         client.socket.destroy();

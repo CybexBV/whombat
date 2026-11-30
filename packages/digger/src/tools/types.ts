@@ -2,6 +2,7 @@
  * Core interfaces for Digger's tool layer: what the agent loop calls, what every tool receives in its context,
  * and the plain data shape the model client sends with each request.
  */
+import type { DiggerTurnUsage } from '../usage/usage.js';
 
 export type Sandbox = 'read-only' | 'workspace-write';
 
@@ -168,6 +169,8 @@ export interface ToolResult {
   paths?: string[];
   /** Permission event produced when policy refused the call or asked the person. */
   permission?: PermissionEvent;
+  /** Optional nested model usage (for example from `delegate_task`) folded into the parent turn total. */
+  usage?: DiggerTurnUsage;
 }
 
 /** One incoming tool call from the model. */

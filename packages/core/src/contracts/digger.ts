@@ -51,6 +51,9 @@ export const DIGGER_ENV_MAX = 64;
 export const DIGGER_ENV_KEY_MAX = 128;
 export const DIGGER_ENV_VALUE_MAX = 2048;
 export const DIGGER_PATHS_MAX = 256;
+export const DIGGER_DISABLED_TOOLSETS_MAX = 64;
+export const DIGGER_BROWSER_SITES_MAX = 256;
+export const DIGGER_BROWSER_LOGINS_MAX = 128;
 
 const TokenCount = z.number().int().min(0).max(1_000_000_000);
 
@@ -120,6 +123,22 @@ export const DiggerVaultMcpServer = z.object({
   tools: z.array(z.string().min(1).max(DIGGER_TOOL_NAME_MAX)).max(256),
 });
 export type DiggerVaultMcpServer = z.infer<typeof DiggerVaultMcpServer>;
+
+export const DiggerBrowserLogin = z.object({
+  entryId: z.string().min(1).max(DIGGER_ID_MAX),
+  name: z.string().min(1).max(200),
+  origin: z.string().min(1).max(DIGGER_URL_MAX),
+  username: z.string().max(512),
+  otp: z.boolean(),
+});
+export type DiggerBrowserLogin = z.infer<typeof DiggerBrowserLogin>;
+
+export const DiggerBrowserAccess = z.object({
+  cdpUrl: z.string().min(1).max(DIGGER_URL_MAX),
+  sites: z.array(z.string().min(1).max(512)).max(DIGGER_BROWSER_SITES_MAX).nullable(),
+  logins: z.array(DiggerBrowserLogin).max(DIGGER_BROWSER_LOGINS_MAX).optional(),
+});
+export type DiggerBrowserAccess = z.infer<typeof DiggerBrowserAccess>;
 
 export const DiggerPolicyAction = z.enum(['allow', 'approve', 'block']);
 export type DiggerPolicyAction = z.infer<typeof DiggerPolicyAction>;
@@ -349,7 +368,11 @@ export const DiggerTurnStart = z.object({
   persona: DiggerPersona,
   replyLanguage: z.string().min(1).max(32).nullable().optional(),
   braveApiKey: z.string().min(1).max(DIGGER_TOKEN_MAX).nullable().optional(),
+  /** Optional browser relay and Vault login descriptors for this turn (absent/null: browser tools off). */
+  browser: DiggerBrowserAccess.nullable().optional(),
   disabledSkills: z.array(z.string().min(1).max(200)).max(DIGGER_SKILLS_MAX),
+  /** Toolsets turned off for this turn (for example Feedback assessments keeping only MCP + optional browser). */
+  disabledToolsets: z.array(z.string().min(1).max(64)).max(DIGGER_DISABLED_TOOLSETS_MAX).optional(),
   route: DiggerRoute,
   /**
    * True when outsiders' input started this turn (Feedback assessments, tracker customer reports, incoming mail).
@@ -357,6 +380,8 @@ export const DiggerTurnStart = z.object({
    * session and write records inside `profileDir` (never the owner's profile).
    */
   outside: z.boolean().optional(),
+  /** True for a Feedback assessment turn (keeps only MCP tools plus optional restricted browser). */
+  assessment: z.boolean().optional(),
   /**
    * Profile folder Digger uses for `digger/sessions/`, `digger/writes/` and `memories/`: the owner's profile for the
    * person's turns, or the outsiders' profile (`profiles/_feedback`) for outsiders' turns.

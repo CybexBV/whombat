@@ -170,16 +170,25 @@ export function formatAttachmentSize(bytes: number): string {
 
 /**
  * Returns default attachment capabilities for a `DiggerRoute`.
- * Both Claude forms (`own_plan` and `gateway`) support images and native PDF `document` blocks.
+ * Claude routes (own plan, Claude gateway, Anthropic API key) support images and native PDF
+ * `document` blocks; OpenAI/ChatGPT and local routes take images and extract PDFs to text.
  */
 export function capabilitiesForRoute(
   route?: DiggerRoute | null,
   overrides: Partial<AttachmentCapabilities> = {},
 ): AttachmentCapabilities {
-  const base: AttachmentCapabilities =
-    route?.kind === 'gateway' || route?.kind === 'own_plan' || route?.kind === 'none' || !route
-      ? { images: true, documents: true, embeddedText: true, routeLabel: 'Digger' }
-      : { images: true, documents: false, embeddedText: true, routeLabel: 'Digger' };
+  const supportsDocuments =
+    !route ||
+    route.kind === 'none' ||
+    (route.kind === 'gateway' && (route.provider ?? 'claude') === 'claude') ||
+    (route.kind === 'own_plan' && (route.provider ?? 'claude') === 'claude') ||
+    (route.kind === 'api_key' && route.provider === 'claude');
+  const base: AttachmentCapabilities = {
+    images: true,
+    documents: supportsDocuments,
+    embeddedText: true,
+    routeLabel: 'Digger',
+  };
   return { ...base, ...overrides };
 }
 
