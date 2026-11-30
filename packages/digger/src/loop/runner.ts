@@ -42,7 +42,7 @@ import {
   type QueuedMessage,
   type RunDiggerLoopOptions,
 } from './types.js';
-import { addModelUsage, createUsageAccumulator, snapshotUsage } from './usage.js';
+import { addModelUsage, addTurnUsage, createUsageAccumulator, snapshotUsage } from './usage.js';
 
 const MAX_MODEL_CALLS_ERROR_CODE = 'max_model_calls';
 
@@ -656,6 +656,11 @@ export async function runDiggerLoop(options: RunDiggerLoopOptions): Promise<Digg
           signal,
           emit,
         });
+
+        // Fold any nested model usage reported by tools (such as delegated children) into this turn.
+        for (const childUsage of batch.usages) {
+          addTurnUsage(usageAcc, childUsage);
+        }
 
         // Save results strictly in the order the model asked.
         await session.appendMany(batch.messages, { dispatchId });

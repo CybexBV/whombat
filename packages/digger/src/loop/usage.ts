@@ -44,6 +44,33 @@ export function addModelUsage(acc: UsageAccumulator, usage: ModelUsage): void {
   }
 }
 
+/** Folds cumulative usage from a nested sub-run (such as a delegated child) into the parent turn total. */
+export function addTurnUsage(acc: UsageAccumulator, usage: LoopTurnUsage): void {
+  const hasUsage =
+    usage.inputTokens > 0 ||
+    usage.outputTokens > 0 ||
+    (usage.cacheReadTokens ?? 0) > 0 ||
+    (usage.cacheWriteTokens ?? 0) > 0 ||
+    usage.largestCallInputTokens !== undefined;
+  if (hasUsage) {
+    acc.calls += 1;
+  }
+  acc.inputTokens += usage.inputTokens;
+  acc.outputTokens += usage.outputTokens;
+  acc.cacheReadTokens += usage.cacheReadTokens ?? 0;
+  acc.cacheWriteTokens += usage.cacheWriteTokens ?? 0;
+  if (
+    typeof usage.largestCallInputTokens === 'number' &&
+    usage.largestCallInputTokens > acc.largestCallInputTokens
+  ) {
+    acc.largestCallInputTokens = usage.largestCallInputTokens;
+  }
+  if (typeof usage.costUsd === 'number' && Number.isFinite(usage.costUsd) && usage.costUsd >= 0) {
+    acc.hasCost = true;
+    acc.costUsd += usage.costUsd;
+  }
+}
+
 /** Returns an immutable `LoopTurnUsage` snapshot suitable for `final` TurnEvents and loop results. */
 export function snapshotUsage(acc: UsageAccumulator): LoopTurnUsage {
   return {

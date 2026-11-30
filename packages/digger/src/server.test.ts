@@ -15,7 +15,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { attachLineReader, writeDiggerMessage } from './framing';
 import type { TurnContext, TurnResult, TurnRunner } from './runner';
-import { DIGGER_VERSION, DiggerServer } from './server';
+import { DEFAULT_MAX_CONCURRENT_TURNS, DIGGER_VERSION, DiggerServer, MAX_CONCURRENT_TURNS } from './server';
 import { DIGGER_SKELETON_REPLY } from './skeleton';
 
 const MAIN_TS = fileURLToPath(new URL('./main.ts', import.meta.url));
@@ -383,9 +383,13 @@ describe('DiggerServer over a unix socket', () => {
 
   it('starts via main.ts subprocess, prints ready, serves a turn and stops cleanly on SIGTERM', async () => {
     const socketPath = join(dir, 'main.sock');
-    const child = spawn(process.execPath, ['--import', 'tsx', MAIN_TS, '--socket', socketPath], {
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    const child = spawn(
+      process.execPath,
+      ['--import', 'tsx', MAIN_TS, '--socket', socketPath, '--max-turns', '2'],
+      {
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
     try {
       const readyLine = await new Promise<string>((resolve, reject) => {
         let buf = '';
@@ -416,5 +420,234 @@ describe('DiggerServer over a unix socket', () => {
     } finally {
       if (child.exitCode === null) child.kill('SIGKILL');
     }
+  });
+
+  it('defaults maxConcurrentTurns to 1 and clamps configured values to 1..4', async () => {
+    const def = await startServer();
+    expect(def.maxConcurrentTurns).toBe(DEFAULT_MAX_CONCURRENT_TURNS);
+    expect(def.maxConcurrentTurns).toBe(1);
+
+    const low = new DiggerServer({ socketPath: join(dir, 'low.sock'), maxConcurrentTurns: 0 });
+    expect(low.maxConcurrentTurns).toBe(1);
+
+    const high = new DiggerServer({ socketPath: join(dir, 'high.sock'), maxConcurrentTurns: 12 });
+    expect(high.maxConcurrentTurns).toBe(MAX_CONCURRENT_TURNS);
+    expect(high.maxConcurrentTurns).toBe(4);
+  });
+
+  it('runs turns of different sessions concurrently up to maxConcurrentTurns while holding same-session turns in order', async () => {
+    const order: string[] = [];
+    let activeNow = 0;
+    let maxActive = 0;
+
+    const gates = new Map<string, () => void>();
+    const started = new Map<string, () => void>();
+    const startedPromises = new Map<string, Promise<void>>();
+    for (const id of ['dsp_a1', 'dsp_a2', 'dsp_b1', 'dsp_c1']) {
+      startedPromises.set(
+        id,
+        new Promise<void>((r) => {
+          started.set(id, r);
+        }),
+      );
+    }
+
+    const runner: TurnRunner = {
+      async run(start: DiggerTurnStart, ctx: TurnContext): Promise<TurnResult> {
+        activeNow += 1;
+        maxActive = Math.max(maxActive, activeNow);
+        order.push(`start:${start.dispatchId}`);
+        ctx.emit({ type: 'session', sessionId: start.resumeSessionId ?? `digger:${start.dispatchId}` });
+        started.get(start.dispatchId)?.();
+        await new Promise<void>((resolve) => {
+          gates.set(start.dispatchId, resolve);
+          ctx.signal.addEventListener('abort', () => resolve(), { once: true });
+        });
+        order.push(`end:${start.dispatchId}`);
+        activeNow -= 1;
+        ctx.emit({ type: 'final', text: `done:${start.dispatchId}` });
+        return { stopReason: ctx.signal.aborted ? 'cancelled' : 'end_turn' };
+      },
+    };
+
+    const server = await startServer({ runner, maxConcurrentTurns: 2 });
+    expect(server.maxConcurrentTurns).toBe(2);
+
+    const cA1 = openClient(server.socketPath);
+    const cA2 = openClient(server.socketPath);
+    const cB1 = openClient(server.socketPath);
+    const cC1 = openClient(server.socketPath);
+    await Promise.all([cA1.handshake(), cA2.handshake(), cB1.handshake(), cC1.handshake()]);
+
+    // 1. Start session A.
+    cA1.send(makeStart({ dispatchId: 'dsp_a1', resumeSessionId: 'digger:sess-a' }));
+    await startedPromises.get('dsp_a1');
+    expect(server.activeCount).toBe(1);
+
+    // 2. Queue a second turn on the SAME session A, then a turn on DIFFERENT session B.
+    // Session B must not be blocked behind the queued same-session turn and runs concurrently with A1.
+    cA2.send(makeStart({ dispatchId: 'dsp_a2', resumeSessionId: 'digger:sess-a' }));
+    cB1.send(makeStart({ dispatchId: 'dsp_b1', resumeSessionId: 'digger:sess-b' }));
+    await startedPromises.get('dsp_b1');
+    expect(server.activeCount).toBe(2);
+    expect(maxActive).toBe(2);
+    expect(order).toEqual(['start:dsp_a1', 'start:dsp_b1']);
+
+    // 3. A third distinct session C arrives while at limit=2 and must wait for a free slot.
+    cC1.send(makeStart({ dispatchId: 'dsp_c1', resumeSessionId: 'digger:sess-c' }));
+    await new Promise((r) => setImmediate(r));
+    expect(server.activeCount).toBe(2);
+    expect(order).toEqual(['start:dsp_a1', 'start:dsp_b1']);
+
+    // 4. Release A1: session A is now free so A2 (queued earlier than C1) takes the slot while B1 still runs.
+    gates.get('dsp_a1')?.();
+    await cA1.waitFor((m) => m.some((x) => x.type === 'turn.done'));
+    await startedPromises.get('dsp_a2');
+    expect(server.activeCount).toBe(2);
+    expect(order.indexOf('end:dsp_a1')).toBeLessThan(order.indexOf('start:dsp_a2'));
+
+    // 5. Release B1: C1 takes the freed slot while A2 runs.
+    gates.get('dsp_b1')?.();
+    await cB1.waitFor((m) => m.some((x) => x.type === 'turn.done'));
+    await startedPromises.get('dsp_c1');
+    expect(server.activeCount).toBe(2);
+
+    // 6. Release remaining turns.
+    gates.get('dsp_a2')?.();
+    gates.get('dsp_c1')?.();
+    await Promise.all([
+      cA2.waitFor((m) => m.some((x) => x.type === 'turn.done')),
+      cC1.waitFor((m) => m.some((x) => x.type === 'turn.done')),
+    ]);
+    expect(server.activeCount).toBe(0);
+    expect(maxActive).toBe(2);
+  });
+
+  it('holds a turn resuming a freshly minted session until the first turn completes', async () => {
+    const order: string[] = [];
+    let releaseFirst!: () => void;
+    let firstEmittedSession!: () => void;
+    const sessionReady = new Promise<void>((r) => {
+      firstEmittedSession = r;
+    });
+
+    const runner: TurnRunner = {
+      async run(start: DiggerTurnStart, ctx: TurnContext): Promise<TurnResult> {
+        order.push(`start:${start.dispatchId}`);
+        ctx.emit({ type: 'session', sessionId: 'digger:minted-1' });
+        if (start.dispatchId === 'dsp_fresh') {
+          firstEmittedSession();
+          await new Promise<void>((r) => {
+            releaseFirst = r;
+          });
+        }
+        order.push(`end:${start.dispatchId}`);
+        ctx.emit({ type: 'final', text: `ok:${start.dispatchId}` });
+        return { stopReason: 'end_turn' };
+      },
+    };
+    const server = await startServer({ runner, maxConcurrentTurns: 4 });
+
+    const c1 = openClient(server.socketPath);
+    const c2 = openClient(server.socketPath);
+    await Promise.all([c1.handshake(), c2.handshake()]);
+
+    c1.send(makeStart({ dispatchId: 'dsp_fresh', resumeSessionId: null }));
+    await sessionReady;
+
+    c2.send(makeStart({ dispatchId: 'dsp_followup', resumeSessionId: 'digger:minted-1' }));
+    await new Promise((r) => setImmediate(r));
+    expect(server.activeCount).toBe(1);
+    expect(order).toEqual(['start:dsp_fresh']);
+
+    releaseFirst();
+    await Promise.all([
+      c1.waitFor((m) => m.some((x) => x.type === 'turn.done')),
+      c2.waitFor((m) => m.some((x) => x.type === 'turn.done')),
+    ]);
+    expect(order).toEqual(['start:dsp_fresh', 'end:dsp_fresh', 'start:dsp_followup', 'end:dsp_followup']);
+  });
+
+  it('cancelling one concurrent turn leaves the other running and frees its slot', async () => {
+    const started = new Map<string, () => void>();
+    const startedPromises = new Map<string, Promise<void>>();
+    const gates = new Map<string, () => void>();
+    const abortedIds: string[] = [];
+
+    for (const id of ['dsp_cancel_me', 'dsp_keep_me', 'dsp_waiting']) {
+      startedPromises.set(
+        id,
+        new Promise<void>((r) => {
+          started.set(id, r);
+        }),
+      );
+    }
+
+    const runner: TurnRunner = {
+      async run(start: DiggerTurnStart, ctx: TurnContext): Promise<TurnResult> {
+        ctx.emit({ type: 'session', sessionId: start.resumeSessionId ?? `digger:${start.dispatchId}` });
+        started.get(start.dispatchId)?.();
+        const cancelled = await new Promise<boolean>((resolve) => {
+          gates.set(start.dispatchId, () => resolve(false));
+          ctx.signal.addEventListener(
+            'abort',
+            () => {
+              abortedIds.push(start.dispatchId);
+              resolve(true);
+            },
+            { once: true },
+          );
+        });
+        if (cancelled) return { stopReason: 'cancelled' };
+        ctx.emit({ type: 'final', text: `finished:${start.dispatchId}` });
+        return { stopReason: 'end_turn' };
+      },
+    };
+    const server = await startServer({ runner, maxConcurrentTurns: 2 });
+
+    const c1 = openClient(server.socketPath);
+    const c2 = openClient(server.socketPath);
+    const c3 = openClient(server.socketPath);
+    await Promise.all([c1.handshake(), c2.handshake(), c3.handshake()]);
+
+    c1.send(makeStart({ dispatchId: 'dsp_cancel_me', resumeSessionId: 'digger:s1' }));
+    c2.send(makeStart({ dispatchId: 'dsp_keep_me', resumeSessionId: 'digger:s2' }));
+    await Promise.all([startedPromises.get('dsp_cancel_me'), startedPromises.get('dsp_keep_me')]);
+
+    c3.send(makeStart({ dispatchId: 'dsp_waiting', resumeSessionId: 'digger:s3' }));
+    await new Promise((r) => setImmediate(r));
+    expect(server.activeCount).toBe(2);
+
+    // Cancel turn 1; turn 2 stays running and turn 3 takes turn 1's slot.
+    c1.send({ type: 'turn.cancel', dispatchId: 'dsp_cancel_me', reason: 'user stopped' });
+    await c1.waitFor((m) => m.some((x) => x.type === 'turn.done'));
+    expect(c1.received.at(-1)).toEqual({
+      type: 'turn.done',
+      dispatchId: 'dsp_cancel_me',
+      stopReason: 'cancelled',
+    });
+
+    await startedPromises.get('dsp_waiting');
+    expect(server.activeCount).toBe(2);
+    expect(abortedIds).toEqual(['dsp_cancel_me']);
+
+    // Finish turns 2 and 3 normally.
+    gates.get('dsp_keep_me')?.();
+    gates.get('dsp_waiting')?.();
+    await Promise.all([
+      c2.waitFor((m) => m.some((x) => x.type === 'turn.done')),
+      c3.waitFor((m) => m.some((x) => x.type === 'turn.done')),
+    ]);
+    expect(c2.received.at(-1)).toEqual({
+      type: 'turn.done',
+      dispatchId: 'dsp_keep_me',
+      stopReason: 'end_turn',
+    });
+    expect(c3.received.at(-1)).toEqual({
+      type: 'turn.done',
+      dispatchId: 'dsp_waiting',
+      stopReason: 'end_turn',
+    });
+    expect(abortedIds).toEqual(['dsp_cancel_me']);
   });
 });

@@ -935,4 +935,76 @@ describe('PodManager', () => {
     conn2.close();
     await turn2.release();
   });
+
+  it('runs multiple Digger turns concurrently when diggerCap is raised, up to 4, while keeping one turn per thread', async () => {
+    // Default pilot cap is 1; values above 4 or above pod cap are clamped cleanly.
+    expect(manager({ cap: 4 }).diggerCap).toBe(1);
+    expect(manager({ cap: 4, diggerCap: 10 }).diggerCap).toBe(4);
+    expect(manager({ cap: 2, diggerCap: 4 }).diggerCap).toBe(2);
+
+    const pods = manager({ cap: 4, diggerCap: 2, digger: () => resolveDiggerPodConfig(process.env) });
+    expect(pods.diggerCap).toBe(2);
+
+    // Two distinct threads admit concurrently.
+    const d1 = await pods.admit(shape(root), routes('d1'), undefined, {
+      threads: ['c/t1'],
+      engine: 'digger',
+    });
+    const d2 = await pods.admit(shape(root), routes('d2'), undefined, {
+      threads: ['c/t2'],
+      engine: 'digger',
+    });
+    expect(d2.waited).toBe(false);
+
+    // Both open independent Digger connections simultaneously on the same warm Digger process.
+    mkdirSync(join(root, 'workspaces', 'repo'), { recursive: true });
+    const [conn1, conn2] = await Promise.all([
+      d1.connect(join(root, 'workspaces', 'repo')),
+      d2.connect(join(root, 'workspaces', 'repo')),
+    ]);
+    expect(conn1.attemptRef).not.toBe(conn2.attemptRef);
+    const [ready1, ready2] = await Promise.all([
+      diggerHandshake(conn1.socket),
+      diggerHandshake(conn2.socket),
+    ]);
+    expect(ready1).toMatchObject({ type: 'ready', v: DIGGER_PROTOCOL_VERSION });
+    expect(ready2).toMatchObject({ type: 'ready', v: DIGGER_PROTOCOL_VERSION });
+
+    // A third Digger turn on another thread waits behind diggerCap=2.
+    let thirdAdmitted = false;
+    const waitingThird = pods
+      .admit(shape(root), routes('d3'), undefined, { threads: ['c/t3'], engine: 'digger' })
+      .then((t) => {
+        thirdAdmitted = true;
+        return t;
+      });
+    // A second turn on thread c/t2 also waits.
+    let sameThreadAdmitted = false;
+    const waitingSame = pods
+      .admit(shape(root), routes('d2b'), undefined, { threads: ['c/t2'], engine: 'digger' })
+      .then((t) => {
+        sameThreadAdmitted = true;
+        return t;
+      });
+    await new Promise((r) => setImmediate(r));
+    expect(thirdAdmitted).toBe(false);
+    expect(sameThreadAdmitted).toBe(false);
+
+    // Closing/releasing d1 admits d3 while d2 keeps running (same-thread d2b still waits!).
+    conn1.close();
+    await d1.release();
+    const d3 = await waitingThird;
+    expect(thirdAdmitted).toBe(true);
+    expect(sameThreadAdmitted).toBe(false);
+    expect(conn2.socket.destroyed).toBe(false);
+
+    // Releasing d2 admits d2b now that thread c/t2 is free.
+    conn2.close();
+    await d2.release();
+    const d2b = await waitingSame;
+    expect(sameThreadAdmitted).toBe(true);
+
+    await d3.release();
+    await d2b.release();
+  });
 });

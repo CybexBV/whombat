@@ -15,5 +15,11 @@ export {
   type WarmSession,
   WarmSessionStore,
 } from './runner.js';
-export { DIGGER_VERSION, DiggerServer, type DiggerServerOptions } from './server.js';
+export {
+  DEFAULT_MAX_CONCURRENT_TURNS,
+  DIGGER_VERSION,
+  DiggerServer,
+  type DiggerServerOptions,
+  MAX_CONCURRENT_TURNS,
+} from './server.js';
 export { DIGGER_SKELETON_REPLY, SkeletonTurnRunner, type SkeletonTurnRunnerOptions } from './skeleton.js';

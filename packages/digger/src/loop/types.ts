@@ -131,6 +131,8 @@ export interface LoopToolResult {
   outcome?: LoopToolOutcome;
   /** Hint to end the tool loop after the current batch (honored when every result in the batch sets it). */
   terminate?: boolean;
+  /** Optional nested model usage (for example from a delegated child run) folded into the parent turn total. */
+  usage?: LoopTurnUsage;
 }
 
 /** Minimal tool contract consumed by Digger's agent loop. */
