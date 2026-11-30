@@ -5,7 +5,8 @@
 // before the promotion (every Beta installer, and a promotion slower than an install) finds its release only in the
 // development channel, while the image's default channel is production. It used to look there only, fail, and try
 // again for ever, so it never started. Now its own channel is asked first and then the other: a release only
-// Development lists makes the box follow Development, the channel its installer came from.
+// Development lists moves the box to Development while the update helper checks the release there (seed-factory),
+// and the helper then puts it back on its default channel, so a new box follows Production unless its owner moves it.
 package factory
 
 import (
@@ -45,8 +46,8 @@ type Found struct {
 }
 
 // Find resolves the release id: in the box's channel (or its repository's top level without channels), else in each
-// other channel in the order a person reads them. A release found elsewhere makes the box follow that channel, so its
-// update helper verifies it there and its updates come from there. The box's own channel is looked at again after the
+// other channel in the order a person reads them. A release found elsewhere makes the box follow that channel for now,
+// so its update helper verifies it there. The box's own channel is looked at again after the
 // move, so the manager's mirror ends with the view the box now reads.
 func (f Finder) Find(ctx context.Context, id string) (*Found, error) {
 	repo, err := f.TUF.Refresh(ctx)

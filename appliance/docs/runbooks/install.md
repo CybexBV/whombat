@@ -292,8 +292,8 @@ The console is graphical too (CG-06…CG-09); the same screens exist as text on 
 graphical console keeps failing), with the same words.
 
 1. The Whombat boots from its disk, creates its Secure Boot keys and its identity, and looks up the release it was
-   installed with in the update repository (needs the network). It follows the channel that lists it: a Beta
-   installer's box follows Beta, a Production one Production (MG-182). The console says “Starting Whombat…” meanwhile.
+   installed with in the update repository (needs the network), in Beta when Production doesn't list it yet, and then
+   follows Production, whichever channel listed it; its owner can move it to Beta in Settings (MG-182, MG-197). The console says “Starting Whombat…” meanwhile.
    When that can't finish, it says “Whombat can’t start yet” and why (no channel lists its release, or the update
    server is out of reach); it tries again by itself, and a restart tries at once (NX-526). There is no recovery key
    to write down (PI-19).
