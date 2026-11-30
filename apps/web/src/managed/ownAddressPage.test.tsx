@@ -134,6 +134,51 @@ describe('an unclaimed box at its own address', () => {
     expect(screen.queryByRole('heading', { name: 'Nothing lives here' })).toBeNull();
   });
 
+  it('finishes Google and Microsoft sign-ins that come back to its address', async () => {
+    const user = userEvent.setup();
+    const world = await ownBoxPage(
+      `/c/${FAKE_OWN_CLAIM_LINK}#name=Mara+Visser&email=mara%40burrowhq.example&from=link`,
+    );
+    await user.type(
+      await screen.findByLabelText(COMMUNITY_TEXT.claim.letters),
+      world.faults.ownLetters() as string,
+    );
+    await user.click(screen.getByRole('button', { name: COMMUNITY_TEXT.claim.next }));
+    await user.click(await screen.findByRole('button', { name: T.passkey.make }, { timeout: 5_000 }));
+    await vi.waitFor(() => expect(window.location.pathname).toBe('/connect-ai'), { timeout: 5_000 });
+    cleanup();
+    // Google sends the browser back to `<name>.whombat.app/connect/google` with its code, state and `iss`.
+    window.history.replaceState(
+      null,
+      '',
+      '/connect/google?state=oas_google&iss=https%3A%2F%2Faccounts.google.com&code=4%2F0google-code&scope=email',
+    );
+    render(<BoxRoot env={{ ...world.box(), secure: () => true } as unknown as BoxEnvironment} />);
+    expect(window.location.search).toBe('');
+    await vi.waitFor(
+      () =>
+        expect(world.faults.googleFinishes('dev_4WNBX8QA')).toEqual([
+          { code: '4/0google-code', state: 'oas_google', error: null },
+        ]),
+      { timeout: 5_000 },
+    );
+    expect(window.location.pathname).not.toBe('/connect/google');
+    expect(screen.queryByRole('heading', { name: 'Nothing lives here' })).toBeNull();
+    cleanup();
+    // Microsoft comes back to `<name>.whombat.app/connect/microsoft` the same way.
+    window.history.replaceState(null, '', '/connect/microsoft?code=ms-code&state=oas_ms');
+    render(<BoxRoot env={{ ...world.box(), secure: () => true } as unknown as BoxEnvironment} />);
+    expect(window.location.search).toBe('');
+    await vi.waitFor(() => expect(window.location.search).toContain('connected=microsoft'), {
+      timeout: 5_000,
+    });
+    expect(window.location.pathname).toBe('/settings');
+    expect(world.faults.microsoftFinishes('dev_4WNBX8QA')).toEqual([
+      { code: 'ms-code', state: 'oas_ms', error: null },
+    ]);
+    expect(screen.queryByRole('heading', { name: 'Nothing lives here' })).toBeNull();
+  });
+
   it('from the link page without a name: the claim asks for the name beside the letters', async () => {
     await ownBoxPage(`/c/${FAKE_OWN_CLAIM_LINK}#email=mara%40burrowhq.example&from=link`);
     expect(await screen.findByRole('heading', { name: T.claim.title })).toBeTruthy();

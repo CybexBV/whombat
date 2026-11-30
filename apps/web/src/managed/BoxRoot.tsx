@@ -154,12 +154,11 @@ function setupWay(): SetupWay {
 }
 
 /**
- * A service's sign-in that came back to this page (`/connect/<service>?code=…&state=…`): a box at its own address is
- * where the service sends the browser back to. Google and Microsoft come back to the hosted app, never here.
+ * A sign-in that came back to this page (`/connect/google`, `/connect/microsoft` or `/connect/<service>`):
+ * a box at its own address is where the provider sends the browser back to.
  */
 function connectReturnOnThisPage(): GoogleReturn | null {
-  const back = readGoogleReturn(window.location);
-  return back?.provider === 'connection' ? back : null;
+  return readGoogleReturn(window.location);
 }
 
 /** Leaves the claim link's page once it is spent (the secret changes after a claim). */

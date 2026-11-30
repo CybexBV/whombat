@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 30 November 2026
 
+- Connecting Google or Microsoft from your Whombat’s own address now finishes signing in instead of landing on Not
+  found.
 - Connecting Google now uses Google’s Personal mode by default: three steps in about two minutes, with no
   unverified-app warning and no 7-day sign-out. If you only want personal Gmail, you can also connect with a Google
   app password under Email (IMAP), with full Gmail search, threads, labels and archiving.
