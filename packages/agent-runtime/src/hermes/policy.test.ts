@@ -239,7 +239,7 @@ describe('a turn a member who may only ask started (Whombat members-channels.md)
     });
   });
 
-  it('changes no file, runs no code or helper of its own, and leaves the Vault’s servers alone; reading stays', () => {
+  it('changes no file or process, runs no code or helper of its own, and leaves the Vault’s servers alone; reading stays', () => {
     const policy = hermesPolicy(asked(true));
     for (const tool of [
       'write_file',
@@ -249,6 +249,7 @@ describe('a turn a member who may only ask started (Whombat members-channels.md)
       'MultiEdit',
       'NotebookEdit',
       'execute_code',
+      'process_manage',
       'delegate_task',
       'Agent',
       'Task',

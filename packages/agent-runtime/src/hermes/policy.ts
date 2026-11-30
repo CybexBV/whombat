@@ -193,6 +193,12 @@ const FILE_CHANGE_TOOLS = [
   'execute_code',
 ];
 
+/**
+ * Hermes's process tool: it writes to, submits to and kills the background processes of its sessions, the owner's
+ * among them in a pod.
+ */
+const PROCESS_TOOLS = ['process_manage'];
+
 /** The person's Vault MCP servers, as Claude Code and Hermes name them, and a pod session's own. */
 const VAULT_MCP_PATTERNS = ['mcp__vault_*', 'mcp__editor_vault_*'];
 
@@ -312,15 +318,15 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
       ]
     : [];
   const capped = cappedTurn(ctx);
-  // A capped turn changes nothing itself: the owner's memory and skills, files, the model's own code, helpers (which
-  // would run under this policy but past the turn) and the Vault's servers stay as they are. Reading stays. It has no
-  // browser either: the agent's browser is signed in as the owner on the sites it keeps.
+  // A capped turn changes nothing itself: the owner's memory and skills, files, the model's own code, running processes,
+  // helpers (which would run under this policy but past the turn) and the Vault's servers stay as they are. Reading
+  // stays. It has no browser either: the agent's browser is signed in as the owner on the sites it keeps.
   const cappedRules: HermesPolicyRule[] = capped
     ? [
         { tools: ['browser_*'], action: 'block', message: CAPPED_BROWSER_REFUSED },
         { tools: MEMORY_WRITE_TOOLS, action: 'block', message: CAPPED_MEMORY_REFUSED },
         {
-          tools: [...FILE_CHANGE_TOOLS, ...HELPER_TOOLS, ...VAULT_MCP_PATTERNS],
+          tools: [...FILE_CHANGE_TOOLS, ...PROCESS_TOOLS, ...HELPER_TOOLS, ...VAULT_MCP_PATTERNS],
           action: 'block',
           message: CAPPED_CHANGE_REFUSED,
         },
