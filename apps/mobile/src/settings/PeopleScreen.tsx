@@ -6,8 +6,9 @@
  * sheet with their devices and when they were last seen, and for the owner their role, channels, what they may do and
  * Remove with a confirmation; for an admin only their channels. Role and channels show only for a box that knows them.
  */
-import { accessChoices, channelLabel, membersErrorText, membersWords } from '@whombat/client';
+import { accessChoices, channelLabel, membersErrorText, membersWords, sortChannels } from '@whombat/client';
 import {
+  useChannelPeople,
   useChannels,
   useInviteMember,
   useMembers,
@@ -31,18 +32,27 @@ import { useEffect, useState } from 'react';
 import { Alert, Share, View } from 'react-native';
 import { PersonAvatar } from '../avatars/Avatars';
 import { useBurrowBase } from '../data/BurrowProvider';
-import { channelCheckRows, inviteAccessOptions, inviteInput, withMemberPicked } from '../data/channelAccess';
+import {
+  channelCheckRows,
+  channelPeopleCount,
+  inviteAccessOptions,
+  inviteInput,
+  withMemberPicked,
+} from '../data/channelAccess';
 import { joinName } from '../data/invite';
-import { useChannelAccess, useRole } from '../data/role';
+import { useChannelAccess, useManagesChannels, useRole } from '../data/role';
 import { showToast } from '../data/toast';
 import { useTheAgentHere } from '../data/useAgent';
 import { useI18n, useMobileT } from '../i18n';
 import { LinkPanel } from '../managed/CommunityLinks';
 import { ErrorLine, Field, Note } from '../managed/ui';
+import { useAppNavigation } from '../navigation/hooks';
+import { ChannelSettingsSheet, NewChannelSheet } from '../screens/ChannelSheets';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { AccessGroup, AccessRow, HashMark } from '../ui/accessRows';
 import { copyToClipboard } from '../ui/clipboard';
+import { Plus } from '../ui/icons';
 import { PlaceCard, PlaceRow, PlaceSection } from '../ui/place';
 import { Button, ErrorState, Loading, SectionLabel } from '../ui/primitives';
 import { RadioCards } from '../ui/radioCards';
@@ -135,6 +145,7 @@ export function PeopleScreen() {
           <Note text={t('people.none')} />
         )}
       </PlaceSection>
+      <ChannelsSection />
       <InviteSheet
         visible={inviting}
         onClose={() => setInviting(false)}
@@ -154,6 +165,67 @@ export function PeopleScreen() {
 }
 
 type T = ReturnType<typeof useMobileT>['t'];
+
+/**
+ * The channels, for the owner and admins: each opens its settings, and New channel makes one and opens it in Chat.
+ * Making a channel lives here rather than beside Chat's title, next to who may see what.
+ */
+function ChannelsSection() {
+  const { t } = useMobileT();
+  const { rawLocale } = useI18n();
+  const { slug } = useBurrowBase();
+  const navigation = useAppNavigation();
+  const manages = useManagesChannels();
+  const read = useChannels(manages ? slug : null);
+  const all = read.data?.channels ?? null;
+  const people = useChannelPeople(all ? slug : null).data?.people;
+  const [making, setMaking] = useState(false);
+  const [settingUpId, setSettingUp] = useState<string | null>(null);
+  if (!manages || !all) return null;
+  const channels = sortChannels(all.filter((c) => !c.archived));
+  const settingUp = all.find((c) => c.id === settingUpId) ?? null;
+  const peopleLine = (c: Channel) => {
+    const count = channelPeopleCount(c, people);
+    return count > 0 ? t('channel.people', { count }) : null;
+  };
+  return (
+    <PlaceSection title={membersWords(rawLocale).channels}>
+      <PlaceCard>
+        {channels.map((c, n) => (
+          <PlaceRow
+            key={c.id}
+            first={n === 0}
+            mark={<HashMark />}
+            title={c.name}
+            line={peopleLine(c)}
+            label={`${channelLabel(c.name, rawLocale)}. ${t('channel.settings')}`}
+            onPress={() => setSettingUp(c.id)}
+          />
+        ))}
+        <PlaceRow
+          first={channels.length === 0}
+          icon={Plus}
+          title={t('rooms.newChannel')}
+          onPress={() => setMaking(true)}
+        />
+      </PlaceCard>
+      <NewChannelSheet
+        visible={making}
+        first={channels.length === 0}
+        onClose={() => setMaking(false)}
+        onMade={(made) => {
+          setMaking(false);
+          navigation.navigate('Tabs', { screen: 'ChatRoom', params: { room: made.id } });
+        }}
+      />
+      <ChannelSettingsSheet
+        channel={settingUp}
+        onClose={() => setSettingUp(null)}
+        onArchived={() => setSettingUp(null)}
+      />
+    </PlaceSection>
+  );
+}
 
 /** When a member was last seen (“Last seen 2 hours ago”), or that they weren't yet. */
 function seenLine(m: Member, now: Date, timeZone: string, locale: string | null | undefined, t: T): string {

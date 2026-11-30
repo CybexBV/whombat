@@ -50,6 +50,18 @@ export function Screen({ children, style }: { children: ReactNode; style?: Style
   );
 }
 
+/**
+ * How far something at the top of a `Screen` may reach up under the status bar: the inset Screen leaves there, or 0
+ * when a strip sits in between or the status bar is above the page anyway. A page that slides over another
+ * (`ui/slideOver.tsx`) reaches up so the whole screen moves, as a pushed one does.
+ */
+export function useScreenReach(): number {
+  const insets = useSafeAreaInsets();
+  const strip = useContext(ScreenStripContext);
+  const above = useContext(StripAboveContext);
+  return above || strip ? 0 : insets.top;
+}
+
 /** Where a tab's title starts from the screen's edge: the mock's `Inbox` large title, 22. */
 export const LARGE_TITLE_LEFT = 22;
 
