@@ -164,6 +164,15 @@ export async function memberMayReceive(
   return liveChannel(services, member.burrowId, conversationId);
 }
 
+/** The conversation a run was asked in: what its own topic's frames (its log lines) are about. */
+async function runConversation(services: Services, runId: string): Promise<string | null> {
+  const [row] = await services.db
+    .select({ conversationId: runs.conversationId })
+    .from(runs)
+    .where(eq(runs.id, runId));
+  return row?.conversationId ?? null;
+}
+
 /** The conversation an event outside a `conv:` topic is about, when it names one. */
 function eventConversation(event: RealtimeEvent): string | null {
   switch (event.type) {
@@ -216,7 +225,12 @@ export async function aboutChannel(
   if (event.type === 'channels.changed' || event.type === 'channel.settled') return true;
   if (event.type === 'conversation.updated') return event.conversation.kind === 'channel';
   const parsed = parseTopic(topic);
-  const conversationId = parsed?.kind === 'conv' ? parsed.id : eventConversation(event);
+  const conversationId =
+    parsed?.kind === 'conv'
+      ? parsed.id
+      : parsed?.kind === 'run'
+        ? await runConversation(services, parsed.id)
+        : eventConversation(event);
   if (!conversationId) return false;
   const [row] = await services.db
     .select({ kind: conversations.kind })

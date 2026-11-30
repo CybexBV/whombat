@@ -49,7 +49,8 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   `channels.changed` on their `me` topic. `channels.list` gives each viewer their own unread threads and mentions
   (archived channels only with `archived=true`); an app before session minor 24 gets none, the other lists
   (`chats.list`, the conversations) never carry a channel, and such an app reads no channel or message in one
-  (`messages.list`, `.get`, `.thread`, `conversations.get`: `not_found`) and finds none in search. `channels.people`
+  (`messages.list`, `.get`, `.thread`, `conversations.get`: `not_found`), no run asked in one (`runs.list`, `.get`,
+  `.log`, the run's frames) and finds none in search. `channels.people`
   names the owner, every member (one the owner removed too, marked `removed`, so old messages keep a name) and the
   agent; a member's `channels.threads` leaves out a repository's picture. Everyone reads, marks unread and settles
   threads with their own markers (`chats/read-thread.ts` `readsThreads`; a read sends the badge to the reader alone

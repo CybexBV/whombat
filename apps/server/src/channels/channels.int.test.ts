@@ -4,16 +4,25 @@
  * and settles their threads, and hears about mentions of them and replies in threads they wrote in. Needs Postgres:
  * the thread lists, unread counts and settling are SQL over the messages, markers and dispatches.
  */
-import { type Approval, api, type MemberAccess, newId, type RealtimeEvent, topics } from '@whombat/core';
+import {
+  type AnyEndpoint,
+  type Approval,
+  api,
+  type MemberAccess,
+  newId,
+  type RealtimeEvent,
+  topics,
+} from '@whombat/core';
 import { and, eq, inArray } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { sendMessage } from '../commands/messages';
-import { approvals, dispatches, events, messages, notifications, principals } from '../db/schema/index';
+import { approvals, dispatches, events, messages, notifications, principals, runs } from '../db/schema/index';
 import { onBehalfOf } from '../mcp/tools';
 import { personUnreadCounts } from '../read/conversations';
 import { loadMessageRow, loadMessages } from '../read/messages';
 import { aboutChannel } from '../realtime/hub';
 import type { HandlerContext } from '../routes/define';
+import { workRoutes } from '../routes/work';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { sessionFor } from '../test/tokens';
@@ -187,6 +196,41 @@ describe('making and changing channels', () => {
     expect(await aboutChannel(t.services, burrowTopic, { type: 'approval.updated', approval: chat })).toBe(
       false,
     );
+  });
+
+  it('lists, reads and sends an app from before channels no run asked in one', async () => {
+    const id = await newChannel('older-runs');
+    const runId = newId('run');
+    await t.services.db.insert(runs).values({
+      id: runId,
+      burrowId: t.burrowId,
+      number: 7101,
+      agentId: IDS.dusty,
+      title: 'tidy the notes',
+      branch: 'feat/older-runs',
+      status: 'live',
+      askedById: work,
+      conversationId: id,
+      startedAt: new Date(),
+    });
+    const handle = (endpoint: AnyEndpoint, protocolMinor?: number) =>
+      workRoutes
+        .find((d) => d.endpoint === endpoint)
+        ?.handler({
+          services: t.services,
+          access: { burrow: { id: t.burrowId }, principal: { id: IDS.mara, kind: 'person' } },
+          params: { number: 7101 },
+          query: { limit: 200 },
+          protocolMinor,
+        } as unknown as HandlerContext<typeof api.runs.list>);
+    const listed = async (minor?: number) =>
+      ((await handle(api.runs.list, minor)) as { runs: { id: string }[] }).runs.map((r) => r.id);
+    expect(await listed()).toContain(runId);
+    expect(await listed(23)).not.toContain(runId);
+    await expect(handle(api.runs.get, 23)).rejects.toMatchObject({ code: 'not_found' });
+    await expect(handle(api.runs.log, 23)).rejects.toMatchObject({ code: 'not_found' });
+    const line = { type: 'run.log', runId, line: { seq: 1, at: new Date().toISOString(), text: 'x' } };
+    expect(await aboutChannel(t.services, topics.run(runId), line as unknown as RealtimeEvent)).toBe(true);
   });
 });
 
