@@ -121,7 +121,8 @@ export type RootStackParamList = {
    * connections-redesign-android.md AP-1170), and one catalog connection (`title` shows while it loads).
    */
   Connections: undefined;
-  AddConnection: undefined;
+  /** `found`: opens at On your network (the assistant's link after a scan, AP-3804, AP-10123). */
+  AddConnection: { found?: string } | undefined;
   /** `thingId`: the page it was opened from (a device's), for What Whombat watches (quiet-notices-mobile.md AP-4865). */
   Connection: { connectionId: string; title: string; back?: string; thingId?: string };
   /* Connecting from the phone (phone-connect.md PC-01…PC-11, AP-2900…) ------------------------------------------- */

@@ -7,7 +7,9 @@
  * address filled in and identified at once) and, with `connections.hide_found`, Hide (for the whole burrow); the hidden
  * ones after the others behind “Show 2 hidden”, with Unhide. Opening asks for the scan (a recent one is reused, else one
  * starts) and follows it every 1.5 s while it looks; Scan again starts over; Look in another network adds one. A refusal
- * (an older server) leaves the section out. The web's words and rules (`@whombat/client/connections`).
+ * (an older server) leaves the section out. The web's words and rules (`@whombat/client/connections`). Two views of one
+ * scan (`useFoundScan`, held by the screen): the full section under the On your network chip (`FoundOnNetwork`), and
+ * one steady line of chips under All (`FoundStrip`, connections-add-steady.md AP-10123).
  */
 
 import { ApiError, InvalidRequestError } from '@whombat/client';
@@ -27,7 +29,7 @@ import { useConnectionWrite } from '@whombat/client/react';
 import { api, type ConnectionDiscovery, type DiscoverConnectionsBody } from '@whombat/core/contracts';
 import { formatAgo } from '@whombat/core/text';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { ActivityIndicator, ScrollView, View } from 'react-native';
 import { useViewContext } from '../../data/BurrowProvider';
 import { connectionLogo } from '../../data/connections';
 import { mobileTranslator, useI18n } from '../../i18n';
@@ -35,7 +37,8 @@ import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { ConnectionLogo } from '../../ui/ConnectionLogo';
 import { FormField } from '../../ui/formField';
-import { Button, Section } from '../../ui/primitives';
+import { Button, Section, SectionLabel } from '../../ui/primitives';
+import { Touchable } from '../../ui/Touchable';
 import { Busy, Note, PLAIN_INPUT, TextLink } from './parts';
 
 export function foundText(locale?: string | null) {
@@ -55,13 +58,15 @@ export function foundText(locale?: string | null) {
     hide: tr.t('screens2.found.hide'),
     unhide: tr.t('screens2.found.unhide'),
     writeLike: tr.t('screens2.found.writeLike'),
+    chip: tr.t('screens2.found.chip'),
+    seeAll: tr.t('screens2.found.seeAll'),
   };
 }
 
 type AskResult = { ok: true } | { ok: false; invalid: string | null };
 
 /** The scan, asked for on opening and followed every 1.5 s while it looks; an older answer never replaces a newer one. */
-function useFoundScan(burrow: string | null) {
+export function useFoundScan(burrow: string | null) {
   const { rawLocale } = useI18n();
   const foundTextHere = foundText(rawLocale);
   const discover = useConnectionWrite(api.connections.discover, burrow ?? '');
@@ -118,11 +123,156 @@ function useFoundScan(burrow: string | null) {
   return { scan, refused: refused || !burrow, trouble, pending: discover.isPending, ask, begin, accept };
 }
 
+export type FoundScan = ReturnType<typeof useFoundScan>;
+
+/** How many found services are new (not connected, not hidden): the On your network chip's count. */
+export function foundCount(found: FoundScan): number {
+  return found.scan ? foundList(found.scan).rows.length : 0;
+}
+
+/** The search box's words, each found in the name. */
+function namedBy(query: string) {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return (row: FoundRow) => words.every((w) => row.name.toLowerCase().includes(w));
+}
+
+/**
+ * Add a connection's line under All (connections-add-steady.md AP-10123): ON YOUR NETWORK, then one line of the same
+ * height whatever it says — the scan's progress, then a chip for each new one (Connect {Name} or Add a server with the
+ * address filled in) in a row that scrolls sideways with See all, or why there are none — so the list under it stays
+ * put while the scan looks. The search box narrows the chips by name; while it matches none the line steps aside.
+ */
+export function FoundStrip({
+  found,
+  query,
+  onConnect,
+  onSeeAll,
+}: {
+  found: FoundScan;
+  query: string;
+  onConnect: (row: FoundRow) => void;
+  onSeeAll: () => void;
+}) {
+  const { rawLocale } = useI18n();
+  const foundTextHere = foundText(rawLocale);
+  const theme = useTheme();
+  if (found.refused) return null;
+  const { scan, trouble } = found;
+  const list = scan ? foundList(scan, rawLocale) : null;
+  const searching = query.trim() !== '';
+  const rows = (list?.rows ?? []).filter(namedBy(query));
+  if (searching && rows.length === 0) return null;
+  const looking = !trouble && (!scan || scan.state === 'scanning');
+  const status =
+    trouble ??
+    (!scan
+      ? foundTextHere.looking
+      : scan.state === 'scanning'
+        ? discoveryProgressText(scan, rawLocale)
+        : scan.state === 'idle'
+          ? foundTextHere.idle
+          : ((list && foundEmptyText(list, rawLocale)) ?? ''));
+  return (
+    <View style={{ paddingHorizontal: 16, paddingBottom: 14 }}>
+      <SectionLabel>{foundTextHere.title}</SectionLabel>
+      <View
+        style={{
+          height: 56,
+          flexDirection: 'row',
+          alignItems: 'center',
+          borderWidth: 1,
+          borderStyle: 'dashed',
+          borderColor: theme.colors.line2,
+          borderRadius: 20,
+          overflow: 'hidden',
+        }}
+      >
+        {rows.length === 0 ? (
+          <View
+            accessible
+            accessibilityLiveRegion="polite"
+            accessibilityLabel={status}
+            style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16 }}
+          >
+            {looking ? <ActivityIndicator size="small" color={theme.colors.brand} /> : null}
+            <Text size={13.5} color={theme.colors.mut} numberOfLines={1} style={{ flex: 1 }}>
+              {status}
+            </Text>
+          </View>
+        ) : (
+          <>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              style={{ flex: 1 }}
+              contentContainerStyle={{ alignItems: 'center', gap: 6, paddingHorizontal: 10 }}
+            >
+              {rows.map((row) => (
+                <Touchable
+                  key={row.key}
+                  onPress={() => onConnect(row)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${row.action === 'server' ? foundTextHere.addServer : foundTextHere.connect}: ${row.name}`}
+                  accessibilityHint={row.where}
+                  feedback="wash"
+                  ringRadius={999}
+                  hitSlop={{ top: 5, bottom: 5 }}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 7,
+                    height: 36,
+                    maxWidth: 200,
+                    paddingLeft: 5,
+                    paddingRight: 12,
+                    borderRadius: 999,
+                    borderWidth: 1,
+                    borderColor: theme.colors.line2,
+                    backgroundColor: theme.colors.sf,
+                  }}
+                >
+                  <ConnectionLogo logo={connectionLogo(row.catalogId, row.name)} size={24} />
+                  <Text size={14} weight={500} numberOfLines={1} style={{ flexShrink: 1 }}>
+                    {row.name}
+                  </Text>
+                </Touchable>
+              ))}
+            </ScrollView>
+            <Touchable
+              onPress={onSeeAll}
+              accessibilityRole="button"
+              accessibilityLabel={foundTextHere.seeAll}
+              feedback="fade"
+              ringRadius={8}
+              style={{
+                height: 44,
+                justifyContent: 'center',
+                paddingLeft: 8,
+                paddingRight: 14,
+                borderLeftWidth: 1,
+                borderLeftColor: theme.colors.line,
+              }}
+            >
+              <Text size={14} weight={600} color={theme.colors.ink2}>
+                {`${foundTextHere.seeAll} ›`}
+              </Text>
+            </Touchable>
+          </>
+        )}
+      </View>
+    </View>
+  );
+}
+
 export function FoundOnNetwork({
+  found,
   burrow,
   query,
   onConnect,
 }: {
+  /** The screen's scan (`useFoundScan`), shared with the chip's count and the line under All. */
+  found: FoundScan;
   /** Null: this Whombat can't scan (the runtime has no `connections.discover`). */
   burrow: string | null;
   /** What the search box says: the rows are narrowed to the names it matches. */
@@ -134,7 +284,6 @@ export function FoundOnNetwork({
 
   const theme = useTheme();
   const { now, timeZone } = useViewContext();
-  const found = useFoundScan(burrow);
   const hideFound = useConnectionWrite(api.connections.hideFound, burrow ?? '');
   const [hideTrouble, setHideTrouble] = useState<string | null>(null);
   const [showHidden, setShowHidden] = useState(false);
@@ -187,8 +336,7 @@ export function FoundOnNetwork({
 
   if (found.refused) return null;
   const searching = query.trim() !== '';
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const named = (row: FoundRow) => words.every((w) => row.name.toLowerCase().includes(w));
+  const named = namedBy(query);
   const scanning = scan?.state === 'scanning';
   const open = showHidden && hiddenCount > 0;
   const all = list ? (open ? [...list.rows, ...list.hidden] : list.rows) : [];

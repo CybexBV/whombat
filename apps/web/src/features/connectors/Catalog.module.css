@@ -702,11 +702,90 @@
   align-items: center;
   gap: 2px;
   padding: 7px 8px;
+  border: 0;
   border-radius: var(--radius-button);
+  background: none;
   color: var(--ink2);
+  font-family: inherit;
   font-size: 13.5px;
   font-weight: 600;
   text-decoration: none;
+  cursor: pointer;
+}
+
+.stripChipName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stripStatus {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  color: var(--mut);
+  font-size: 13.5px;
+}
+
+.stripStatusText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/*
+ * Add a connection's line under All (connections-add-steady.md AP-10120): the same height whatever it says, its chips
+ * in one row that scrolls sideways, so the catalog under it never moves while the scan looks or finds more.
+ */
+.strip[data-steady] {
+  container-type: inline-size;
+  height: 56px;
+  box-sizing: border-box;
+  padding-block: 0;
+  padding-right: 8px;
+}
+
+.strip[data-steady] .stripChips {
+  flex-wrap: nowrap;
+  align-self: stretch;
+  overflow-x: auto;
+  /* Room for the chips' focus rings inside the row that scrolls. */
+  padding: 0 4px;
+  scrollbar-width: none;
+  mask-image: linear-gradient(to right, black calc(100% - 20px), transparent);
+}
+
+.strip[data-steady] .stripChips::-webkit-scrollbar {
+  display: none;
+}
+
+.strip[data-steady] .stripChips > li {
+  flex: none;
+}
+
+.strip[data-steady] .stripChip {
+  max-width: 220px;
+}
+
+/* At phone width the chips get the line's room; the title stays for screen readers. */
+@container (max-width: 480px) {
+  .strip[data-steady] .stripTitle {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .strip[data-steady] .stripChip {
+    max-width: 160px;
+  }
 }
 
 .stripAll:hover {

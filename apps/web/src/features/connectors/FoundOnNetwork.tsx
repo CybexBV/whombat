@@ -5,8 +5,9 @@
  * words (the entry's `tagline`, Whombat desk-found.md DF-08, AP-3802), address — with
  * Connect (the connect page with the address filled in and identified at once), or — for a computer that answers SSH
  * and for Proxmox VE, its Backup Server and Unraid — Add as a server, filled in (Whombat connect-in-chat.md). A service
- * the viewer has connected already, or a server added already, is left out (CS-52). Two views of one scan (`useFoundScan`): the full section at the top of Add a connection
- * (`FoundOnNetwork`), and the overview's one-line strip of chips with “See all” (`FoundStrip`). In the section, with
+ * the viewer has connected already, or a server added already, is left out (CS-52). Two views of one scan
+ * (`useFoundScan`): the full section, Add a connection's On your network (`FoundOnNetwork`), and a one-line strip of
+ * chips with “See all” on the overview and on Add a connection's All (`FoundStrip`). In the section, with
  * `connections.hide_found` each row has Hide (CS-53: for the whole burrow, kept across scans); the hidden ones are listed
  * after the others, muted and with Unhide, once the footer's “Show 2 hidden” is pressed. Opening either asks for the
  * scan (a recent one is reused, else one starts) and follows it every 1.5 s while it looks (“Looking at 312 of 1 016
@@ -154,61 +155,104 @@ export function foundCount(found: FoundScan): number {
 }
 
 /**
- * The overview's strip (AP-1161): “On your network”, a chip for each of the first four new ones (its connect page with
- * the address filled in), “+2 more”, and “See all” to Add a connection, where the section is. Nothing while it looks
- * the first time, when nothing new turned up, or when the viewer can't scan: the overview stays about what you have.
+ * One line of what the scan found (AP-1161, AP-10120…AP-10123): “On your network”, a chip for each new one (its connect
+ * page with the address filled in), and See all. The overview shows it only once something new turned up: the first
+ * four, “+2 more”, and See all to Add a connection at On your network. Add a connection's All (`onSeeAll`) shows it
+ * from the first moment at one height whatever it says (the scan's progress, then the chips in a row that scrolls
+ * sideways, or why there are none), so the catalog under it stays put while the scan looks; See all switches to the
+ * full section. The search box narrows the chips by name; while it matches none the line steps aside.
  */
-export function FoundStrip({ found }: { found: FoundScan }) {
+export function FoundStrip({
+  found,
+  query = '',
+  onSeeAll,
+}: {
+  found: FoundScan;
+  query?: string;
+  onSeeAll?: () => void;
+}) {
   const { t } = useWebI18n();
-  if (found.refused || !found.scan) return null;
-  const rows = foundList(found.scan).rows;
-  if (rows.length === 0) return null;
-  const more = rows.length - STRIP_CHIPS;
+  const titleId = useId();
+  if (found.refused) return null;
+  const steady = onSeeAll !== undefined;
+  const { scan, trouble } = found;
+  const list = scan ? foundList(scan) : null;
+  const searching = query.trim() !== '';
+  const rows = (list?.rows ?? []).filter((row) => !searching || matchesWords(row.name, query));
+  if (rows.length === 0 && (!steady || searching)) return null;
+  const shown = steady ? rows : rows.slice(0, STRIP_CHIPS);
+  const more = rows.length - shown.length;
+  const looking = !trouble && (!scan || scan.state === 'scanning');
+  const status =
+    trouble ??
+    (!scan
+      ? t('found.looking')
+      : scan.state === 'scanning'
+        ? discoveryProgressText(scan)
+        : scan.state === 'idle'
+          ? t('connections.notScanned')
+          : list && foundEmptyText(list));
   return (
-    <section className={k.strip} aria-labelledby="connections-found-strip">
-      <h2 id="connections-found-strip" className={k.stripTitle}>
+    <section className={k.strip} data-steady={steady ? '' : undefined} aria-labelledby={titleId}>
+      <h2 id={titleId} className={k.stripTitle}>
         {t('connections.onYourNetwork')}
       </h2>
-      <ul className={k.stripChips} aria-label={t('found.label')}>
-        {rows.slice(0, STRIP_CHIPS).map((row) => (
-          <li key={row.key} data-found={row.catalogId}>
-            {row.action === 'server' && row.serverAddress ? (
-              <Link
-                to="/servers"
-                search={foundServerSearch(row.serverAddress) as never}
-                className={k.stripChip}
-                aria-label={t('found.addServerLabel', { name: row.name, address: row.serverAddress })}
-                title={row.tagline ? `${row.tagline} · ${row.serverAddress}` : row.serverAddress}
-              >
-                <ProviderLogo provider={row.catalogId} size={20} />
-                {row.name}
-              </Link>
-            ) : (
-              <Link
-                to="/settings"
-                search={foundSearch(row.catalogId, row.url)}
-                className={k.stripChip}
-                aria-label={`Connect ${row.name} at ${row.url}`}
-                title={row.tagline ? `${row.tagline} · ${row.url}` : row.url}
-              >
-                <ProviderLogo provider={row.catalogId} size={20} />
-                {row.name}
-              </Link>
-            )}
-          </li>
-        ))}
-        {more > 0 && <li className={k.stripMore}>{t('found.more', { n: more })}</li>}
-      </ul>
-      <Link to="/connections" search={{ connection: 'add' } as never} className={k.stripAll}>
-        {t('found.seeAll')}
-        <Icon icon={ChevronRight} size={14} />
-      </Link>
+      {rows.length === 0 ? (
+        <p className={k.stripStatus} role="status" title={status ?? undefined}>
+          {looking && <span className={k.spinner} aria-hidden="true" />}
+          <span className={k.stripStatusText}>{status}</span>
+        </p>
+      ) : (
+        <ul className={k.stripChips} aria-label={t('found.label')}>
+          {shown.map((row) => (
+            <li key={row.key} data-found={row.catalogId}>
+              {row.action === 'server' && row.serverAddress ? (
+                <Link
+                  to="/servers"
+                  search={foundServerSearch(row.serverAddress) as never}
+                  className={k.stripChip}
+                  aria-label={t('found.addServerLabel', { name: row.name, address: row.serverAddress })}
+                  title={row.tagline ? `${row.tagline} · ${row.serverAddress}` : row.serverAddress}
+                >
+                  <ProviderLogo provider={row.catalogId} size={20} />
+                  <span className={k.stripChipName}>{row.name}</span>
+                </Link>
+              ) : (
+                <Link
+                  to="/settings"
+                  search={foundSearch(row.catalogId, row.url)}
+                  className={k.stripChip}
+                  aria-label={`Connect ${row.name} at ${row.url}`}
+                  title={row.tagline ? `${row.tagline} · ${row.url}` : row.url}
+                >
+                  <ProviderLogo provider={row.catalogId} size={20} />
+                  <span className={k.stripChipName}>{row.name}</span>
+                </Link>
+              )}
+            </li>
+          ))}
+          {more > 0 && <li className={k.stripMore}>{t('found.more', { n: more })}</li>}
+        </ul>
+      )}
+      {steady ? (
+        rows.length > 0 && (
+          <button type="button" className={k.stripAll} onClick={onSeeAll}>
+            {t('found.seeAll')}
+            <Icon icon={ChevronRight} size={14} />
+          </button>
+        )
+      ) : (
+        <Link to="/connections" search={{ connection: 'add', found: 1 } as never} className={k.stripAll}>
+          {t('found.seeAll')}
+          <Icon icon={ChevronRight} size={14} />
+        </Link>
+      )}
     </section>
   );
 }
 
 /**
- * The full section at the top of Add a connection (AP-1162): Scan again, Look in another network, the rows with Hide
+ * The full section, Add a connection's On your network (AP-1162, AP-10121): Scan again, Look in another network, the rows with Hide
  * and Connect, the hidden ones behind the footer's toggle. `query` narrows the rows to the names it matches; while it
  * matches none the section steps aside.
  */

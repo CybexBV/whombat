@@ -6,10 +6,13 @@
  * when you have a connection of it or “Set up” when it must be set up first, ›. A row opens the entry's Connect
  * {Name}, or an account's own screen (phone-connect.md PC-01, PC-02, AP-2902): before, it opened the web page, which the
  * managed app caught and turned back into Settings → Connections. The footer offers the Custom entries: “Not in the
- * list? Connect any MCP server or any HTTP API.” Found on your network comes first (PC-08, AP-2913).
+ * list? Connect any MCP server or any HTTP API.” What the network scan found (PC-08, AP-2913) is one steady line of chips
+ * at the top of All and the full section under its own chip, “On your network 3” after All (connections-add-steady.md
+ * AP-10123), which the assistant's `found=1` link opens with.
  */
 
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import type { FoundRow } from '@whombat/client/connections';
 import { useMemo, useState } from 'react';
 import { RefreshControl, ScrollView, TextInput, View } from 'react-native';
 import { useBurrow } from '../data/BurrowProvider';
@@ -40,11 +43,11 @@ import { StatusPill } from '../ui/StatusPill';
 import { useBottomRoom } from '../ui/screenBottom';
 import { Touchable } from '../ui/Touchable';
 import { hitSlopFor } from '../ui/touchTarget';
-import { FoundOnNetwork } from './connect/FoundOnNetwork';
+import { FoundOnNetwork, FoundStrip, foundCount, foundText, useFoundScan } from './connect/FoundOnNetwork';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'AddConnection'>;
 
-export function AddConnectionScreen({ navigation }: Props) {
+export function AddConnectionScreen({ navigation, route }: Props) {
   const { rawLocale } = useI18n();
   const addConnectionTextHere = addConnectionText(rawLocale);
   const connectionsTextHere = connectionsText(rawLocale);
@@ -65,14 +68,37 @@ export function AddConnectionScreen({ navigation }: Props) {
         : navigation.navigate('ConnectAccount', { page: opens.page, back: addConnectionTextHere.title });
   };
   const [q, setQ] = useState('');
-  const [picked, setPicked] = useState<AddCategory>('all');
+  const found = useFoundScan(slug);
+  const opensAtNetwork = ['1', 'true'].includes(String(route.params?.found ?? ''));
+  const [picked, setPicked] = useState<AddCategory | 'network'>(opensAtNetwork ? 'network' : 'all');
   const chips = useMemo(() => addConnectionChips(offered, rawLocale), [offered, rawLocale]);
-  // A chip whose category went (its entries turned off since) falls back to All.
-  const category = chips.some((c) => c.value === picked) ? picked : 'all';
+  // A chip whose category went (its entries turned off since) falls back to All, and so does On your network where
+  // this Whombat can't scan.
+  const network = !found.refused;
+  const category =
+    picked === 'network'
+      ? network
+        ? 'network'
+        : 'all'
+      : chips.some((c) => c.value === picked)
+        ? picked
+        : 'all';
+  const listCategory = category === 'network' ? 'all' : category;
   const groups = useMemo(
-    () => addConnectionGroups(offered, category, q, rawLocale),
-    [offered, category, q, rawLocale],
+    () => addConnectionGroups(offered, listCategory, q, rawLocale),
+    [offered, listCategory, q, rawLocale],
   );
+  const networkCount = foundCount(found);
+  const foundTextHere = foundText(rawLocale);
+  // A server to add (connect-in-chat.md): Add a server with its address filled in.
+  const connectFound = (row: FoundRow) =>
+    row.action === 'server' && row.serverAddress
+      ? navigation.navigate('AddServer', { address: row.serverAddress, back: addConnectionTextHere.title })
+      : navigation.navigate('Connect', {
+          catalogId: row.catalogId,
+          url: row.url,
+          back: addConnectionTextHere.title,
+        });
   const footer = addConnectionFooter(offered);
   const goBack = () => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Connections'));
   const placeholder = addSearchPlaceholder(offered.length, rawLocale);
@@ -163,34 +189,42 @@ export function AddConnectionScreen({ navigation }: Props) {
             paddingBottom: 14 + bottomRoom,
           }}
         >
-          {chips.map((c) => (
-            <Chip
-              key={c.value}
-              label={c.label}
-              active={category === c.value}
-              onPress={() => setPicked(c.value)}
-            />
-          ))}
+          {chips.flatMap((c) => {
+            const chip = (
+              <Chip
+                key={c.value}
+                label={c.label}
+                active={category === c.value}
+                onPress={() => setPicked(c.value)}
+              />
+            );
+            return c.value === 'all' && network
+              ? [
+                  chip,
+                  <Chip
+                    key="network"
+                    label={foundTextHere.chip}
+                    count={networkCount > 0 ? networkCount : undefined}
+                    active={category === 'network'}
+                    onPress={() => setPicked('network')}
+                  />,
+                ]
+              : [chip];
+          })}
         </ScrollView>
 
-        <FoundOnNetwork
-          burrow={slug}
-          query={q}
-          onConnect={(row) =>
-            // A server to add (connect-in-chat.md): Add a server with its address filled in.
-            row.action === 'server' && row.serverAddress
-              ? navigation.navigate('AddServer', {
-                  address: row.serverAddress,
-                  back: addConnectionTextHere.title,
-                })
-              : navigation.navigate('Connect', {
-                  catalogId: row.catalogId,
-                  url: row.url,
-                  back: addConnectionTextHere.title,
-                })
-          }
-        />
-        {!ready ? (
+        {category === 'network' ? (
+          <FoundOnNetwork found={found} burrow={slug} query={q} onConnect={connectFound} />
+        ) : null}
+        {category === 'all' ? (
+          <FoundStrip
+            found={found}
+            query={q}
+            onConnect={connectFound}
+            onSeeAll={() => setPicked('network')}
+          />
+        ) : null}
+        {category === 'network' ? null : !ready ? (
           <SkeletonRows count={6} avatarSize={40} lines={2} label={addConnectionTextHere.loading} />
         ) : groups.length === 0 ? (
           q.trim() ? (
@@ -207,7 +241,7 @@ export function AddConnectionScreen({ navigation }: Props) {
             </Section>
           ))
         )}
-        {ready ? (
+        {ready && category !== 'network' ? (
           <AddFooter mcp={open(footer.mcp?.opens ?? null)} api={open(footer.api?.opens ?? null)} />
         ) : null}
       </ScrollView>

@@ -352,7 +352,9 @@ const FILES: Record<string, number> = {
   'src/screens/ConnectAccountScreen.tsx': 1,
   'src/screens/connect/AppSetup.tsx': 0,
   'src/screens/connect/Imap.tsx': 0,
-  'src/screens/connect/FoundOnNetwork.tsx': 0,
+  // The found line under Add a connection's All (connections-add-steady.md AP-10123): a chip (36dp, slop to 46) and See all
+  // (44dp).
+  'src/screens/connect/FoundOnNetwork.tsx': 2,
   'src/screens/connect/ConnectionChanges.tsx': 0,
 };
 

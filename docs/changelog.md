@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 30 November 2026
 
+- Add a connection no longer jumps while Whombat looks around your network: what it finds sits in one line at the
+  top, and See all shows the full list.
 - Connecting Google or Microsoft from your Whombat’s own address now finishes signing in instead of landing on Not
   found.
 - Connecting Google now uses Google’s Personal mode by default: three steps in about two minutes, with no

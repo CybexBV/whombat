@@ -335,7 +335,7 @@ describe('Settings → Connections’ pages open the phone’s own screens (phon
     ],
     ['/settings?tab=connections&connection=add', 'whombat://settings/connections/add'],
     // The assistant's link after the first scan (DF-05, AP-3804): Add a connection, Found on your network at its top.
-    ['/settings?tab=connections&found=1', 'whombat://settings/connections/add'],
+    ['/settings?tab=connections&found=1', 'whombat://settings/connections/add?found=1'],
     ['/settings?tab=connections&found=1&connection=github', 'whombat://settings/connections/account/github'],
     ['/settings?tab=connections&connection=google', 'whombat://settings/connections/account/google'],
     ['/settings?tab=connections&connection=microsoft', 'whombat://settings/connections/account/microsoft'],

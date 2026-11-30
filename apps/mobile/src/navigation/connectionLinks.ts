@@ -3,7 +3,7 @@
  * `/settings?tab=connections&connection=…` opens the phone's own screens, never a web page the managed app would catch
  * itself (its App Link brought every such page straight back to Settings → Connections). Read as the web reads them
  * (`validateSettingsSearch`, AP-758, AP-846): `connection=add` Add a connection, and so does `found=1` (the
- * assistant's link after the first scan, Whombat desk-found.md DF-05; AP-3804: Found on your network is at its top); a
+ * assistant's link after the first scan, Whombat desk-found.md DF-05; AP-3804, AP-10123: it opens at On your network); a
  * connectable entry's id its Connect {Name} (`&url=` filled in, `&connect_error=` said once); with `&id=con_…` (or a
  * sign-in's return, `connected=<entry>&connection=con_…`) that connection's page; Google, Microsoft 365, Email (IMAP),
  * GitHub and Website feedback their own screens; anything else the list. Pure.
@@ -71,7 +71,7 @@ export function connectionsScreenUrl(search: string): string {
   // A sign-in's return names the entry as `connected=` beside the connection's id (CX-D04).
   const open = page ?? (connectionId && connectableEntry(connected) ? connected : undefined);
   const found = ['1', 'true'].includes(values(search, 'found')[0] ?? '');
-  if (open === 'add' || (!open && found)) return `${BASE}settings/connections/add`;
+  if (open === 'add' || (!open && found)) return `${BASE}settings/connections/add${found ? '?found=1' : ''}`;
   if (isAccountPage(open)) return `${BASE}settings/connections/account/${open}${query({ error })}`;
   // Google's own return names no page: its error belongs on Google's screen (CN-04).
   if (!open && error && (connected === undefined || connected === 'google'))
