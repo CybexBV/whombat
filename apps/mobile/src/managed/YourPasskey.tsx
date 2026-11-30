@@ -9,6 +9,7 @@ import { createClient, myRoleIn } from '@whombat/client';
 import {
   type ApplianceSummary,
   ago,
+  type ControlApi,
   isPersonalPasskey,
   type KnownAppliance,
   linkPersonalPasskey,
@@ -21,6 +22,7 @@ import {
   personalPasskeyNoneHere,
   personalPasskeyOutcomeWords,
   personalPasskeyWords,
+  publishPersonalPasskeyList,
   setUpPersonalPasskeyHere,
 } from '@whombat/client/managed';
 import {
@@ -166,6 +168,8 @@ function useLinkEverywhere(input: {
   owner: boolean;
   /** Your passkey is linked here, so the phone may offer the rest. */
   linkedHere: boolean;
+  /** Control, which takes the newer list from the phone too (a Whombat that can't carry it: no Link, an older one). */
+  control?: Pick<ControlApi, 'personalPasskeyPut'>;
 }) {
   const { rawLocale } = useI18n();
   const { whombats, session, appliance, name, endpoint, owner, linkedHere } = input;
@@ -237,6 +241,7 @@ function useLinkEverywhere(input: {
         onPrompt: (step) => setPrompt(promptText(step, rawLocale)),
       });
       PERSONAL_LIST.put(linked.list, linked.outcomes);
+      if (input.control) void publishPersonalPasskeyList(input.control, linked.list);
       setSaid(personalPasskeyOutcomeWords(linked.outcomes, rawLocale));
       setEpoch((n) => n + 1);
     } catch (error) {
@@ -307,6 +312,7 @@ export function YourPasskeyRows({
     endpoint: devicePeerId,
     owner,
     linkedHere: mine.length > 0,
+    ...(managed.control && { control: managed.control }),
   });
   const remove = (id: string) =>
     Alert.alert(C.remove, W.settings.removeConfirm, [
