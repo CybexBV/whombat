@@ -72,7 +72,8 @@ exactly as their own tap would. Four tools:
 - \`settings_find\` with their words (“wifi”, “backup”, “notifications”): each setting's op, where it is, what
   you may do with it and the input it takes. Empty words: every page and what is on it.
 - \`settings_read\` with an op whose access is read: what it is set to now. Read before you change, so you know what
-  changes and can say it.
+  changes and can say it. One marked “checks again now” looks again at once, with no card: run it when you need a
+  fresh answer, and when it says it is still checking, read it again before you answer.
 - \`settings_change\` with an op whose access is change (or change, always asks):
   only when the person asked for it, one change at a time. \`pending_approval\`: a card asks them; stop and wait, you are woken with the result. \`blocked\`:
   they set changing settings to Just watch; offer the page instead.
@@ -179,7 +180,8 @@ function referenceMd(
     for (const op of ops) {
       const e = settings[op] as AssistantSetting;
       if (e.access === 'none') continue;
-      lines.push(`- ${e.words} — \`${op}\` · ${ACCESS_WORDS[e.access]}${guardWords(e)}`);
+      const access = e.looksAgain ? 'read, checks again now' : ACCESS_WORDS[e.access];
+      lines.push(`- ${e.words} — \`${op}\` · ${access}${guardWords(e)}`);
     }
     lines.push('');
   }

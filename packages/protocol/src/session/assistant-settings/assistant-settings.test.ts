@@ -78,9 +78,25 @@ describe('the assistant settings map', () => {
   it('reads only what doesn’t change and changes only what does', () => {
     for (const op of allowlist.ops) {
       const spec = allowlist.get(op);
-      const { access } = table[op] ?? { access: 'none' };
-      if (access === 'read') expect(spec?.mutating, `${op} is a read`).toBe(false);
+      const { access, looksAgain } = table[op] ?? { access: 'none' };
+      if (access === 'read' && !looksAgain) expect(spec?.mutating, `${op} is a read`).toBe(false);
       if (access === 'change' || access === 'ask') expect(spec?.mutating, `${op} changes`).toBe(true);
+    }
+  });
+
+  it('runs as a read only a check that is safe to run again and keeps nothing secret', () => {
+    const checks = Object.entries(table).filter(([, e]) => e.looksAgain);
+    expect(checks.length).toBeGreaterThan(0);
+    for (const [op, e] of checks) {
+      const spec = allowlist.get(op);
+      expect(e.access, op).toBe('read');
+      expect(e.guard, op).toBeUndefined();
+      expect([spec?.mutating, spec?.destructive, spec?.secret, spec?.retry], op).toEqual([
+        true,
+        false,
+        false,
+        'receipt',
+      ]);
     }
   });
 

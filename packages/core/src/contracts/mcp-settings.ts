@@ -5,7 +5,7 @@
  * is the runtime's settings map (`@whombat/protocol` `ASSISTANT_SETTINGS`).
  *
  * - `settings_find`: where a setting is, what the assistant may do with it, and the input its operation takes.
- * - `settings_read`: reads one (a read operation).
+ * - `settings_read`: reads one (a read operation), or runs a check that only looks again (“Check again”).
  * - `settings_change`: changes one. The `settings.change` key decides (Go ahead · Ask me first · Just watch); a
  *   destructive change, and one that could cut the person off, always asks on a card.
  * - `settings_open`: a card in the thread whose button opens the page, for what the person does themselves.
@@ -157,7 +157,7 @@ export const SETTINGS_MCP_TOOLS = {
     name: 'settings_read',
     title: 'Read a setting',
     description:
-      'Read one of Whombat’s settings or the state behind it (how the box connects, whether it is backed up, how it notifies), as the person sees it in Settings.',
+      'Read one of Whombat’s settings or the state behind it (how the box connects, whether it is backed up, how it notifies), as the person sees it in Settings. A check (“Check again”) looks again now, without asking.',
     input: SettingsReadInput,
     output: SettingsReadOutput,
     requiredKey: null,

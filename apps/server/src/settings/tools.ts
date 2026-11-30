@@ -258,17 +258,29 @@ export async function settingsReadTool(ctx: ToolContext, input: ReadIn): Promise
   if (e.access === 'never')
     return failed('never', SETTINGS_TOOL_TEXT.never(whereOf(e, who.agent, who.locale).where));
   if (e.access !== 'read') return failed('wrong_tool', SETTINGS_TOOL_TEXT.notARead(input.op));
+  const answer = await readAsPerson(ctx, who, spec, input.input);
+  return answer.status === 'failed' ? answer : { ...answer, status: 'ok' };
+}
+
+/** A read, or a check that only looks again, run as the person: no card and no key, as their own page reads it. */
+async function readAsPerson(
+  ctx: ToolContext,
+  who: NonNullable<Awaited<ReturnType<typeof personOf>>>,
+  spec: OperationSpec,
+  input: Record<string, unknown> | undefined,
+) {
   const dispatcher = sessionDispatcherOf(ctx.services);
   if (!dispatcher) return failed('unavailable', SETTINGS_TOOL_TEXT.unavailable);
   const answer = await dispatcher.runForAssistant(
     who.account,
     ctx.agentId,
-    input.op,
-    withBurrow(spec, input.input, who.slug),
+    spec.op,
+    withBurrow(spec, input, who.slug),
   );
   if (answer.type === 'error') return refusalOf(answer);
-  if (answer.type === 'redacted') return { status: 'ok', op: input.op, value: null, truncated: false };
-  return { status: 'ok', op: input.op, ...clipValue(answer.output) };
+  if (answer.type === 'redacted')
+    return { status: 'read' as const, op: spec.op, value: null, truncated: false };
+  return { status: 'read' as const, op: spec.op, ...clipValue(answer.output) };
 }
 
 /* settings_change -------------------------------------------------------------------------------------------- */
@@ -281,6 +293,11 @@ export async function settingsChangeTool(ctx: ToolContext, input: ChangeIn): Pro
   if (e.access === 'none' || !spec) return failed('unknown', SETTINGS_TOOL_TEXT.unknown(input.op));
   const place = whereOf(e, who.agent, who.locale);
   if (e.access === 'never') return failed('never', SETTINGS_TOOL_TEXT.never(place.where));
+  // A check asked for as a change (an older skill said so): it only looks again, so it runs as a read does.
+  if (e.looksAgain) {
+    const answer = await readAsPerson(ctx, who, spec, input.input);
+    return answer.status === 'failed' ? answer : { ...answer, status: 'done' };
+  }
   if (e.access === 'read') return failed('wrong_tool', SETTINGS_TOOL_TEXT.notAChange(input.op));
   const full = withBurrow(spec, input.input, who.slug);
   // A guarded part of the input (a connection's address or access) stays the person's though the rest is a change.

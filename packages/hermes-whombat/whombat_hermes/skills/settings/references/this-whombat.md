@@ -7,10 +7,8 @@ How the box is doing, what needs you there, and what the assistant keeps running
 - Read how this Whombat is doing — `appliance.status` · read
 - Read this Whombat’s name and time zone — `burrows.get` · read
 - Rename this Whombat, set its time zone or link previews — `burrows.update` · change
-- Read whether the assistant can reply — `host.agents` · read
 - Read whether services can run on the box — `host.info` · read
 - Read how busy the box is — `host.metrics` · read
-- Check again whether the assistant can reply — `host.recheckAgents` · change
 
 ## Settings → Network and access (`appliance.network`)
 

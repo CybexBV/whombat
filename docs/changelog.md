@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 30 November 2026
 
+- Your assistant no longer asks for your OK just to check something again, like whether Claude and ChatGPT are
+  ready: it checks straight away and tells you what it found.
 - In the phone app, the name of your Whombat sits at the top of every tab. Tap it to switch to another Whombat. A red
   number on it says something waits on another Whombat, and tapping that Whombat’s notification opens it there.
   Feedback moved from beside Chat’s title into ☰.

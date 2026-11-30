@@ -1,6 +1,6 @@
 import type { OperationName } from '../operations.js';
 import type { AssistantSetting } from './types.js';
-import { ask, change, guarded, NONE, never, read } from './types.js';
+import { ask, change, check, guarded, NONE, never, read } from './types.js';
 
 /** The person's own places: profile, devices, notifications, the assistant, memory, skills, connections, Vault, GitHub. */
 export const PEOPLE_SETTINGS = {
@@ -29,7 +29,7 @@ export const PEOPLE_SETTINGS = {
   // Connections: sign-in flows and secrets stay with the person; tool tiers widen what the assistant may do, so they ask.
   'connections.allowNetwork': never('advanced.network', 'Add a network to the home network list'),
   'connections.catalog': read('connections', 'Read which services can be connected'),
-  'connections.check': change('connections', 'Check a connection again'),
+  'connections.check': check('connections', 'Check a connection again'),
   'connections.create': never('connections', 'Connect a service with a token'),
   'connections.disconnect': ask('connections', 'Remove a connection and its tools'),
   'connections.discover': change('overview', 'Look for services on the home network'),
@@ -230,7 +230,7 @@ export const PEOPLE_SETTINGS = {
   'spend.week': read('advanced.spend', 'Read what the assistant did this week'),
 
   'usage.list': read('agent.ai', 'Read how much of your Claude and ChatGPT plans is used'),
-  'usage.refresh': change('agent.ai', 'Check how much of a Claude or ChatGPT plan is used now'),
+  'usage.refresh': check('agent.ai', 'Check how much of a Claude or ChatGPT plan is used now'),
 
   // The Vault stays the person's: its entries, secrets, keys and servers.
   'vault.addSshServer': never('vault', 'Add a server to a Vault key'),

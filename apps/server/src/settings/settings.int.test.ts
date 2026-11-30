@@ -1,7 +1,7 @@
 /**
  * The assistant's settings tools end to end (docs/decisions/assistant-settings.md) on a managed runtime: find and read
- * through the session dispatcher as the person, a change at Ask me first that a card asks and the person's yes runs
- * once, as them; Go ahead at once, a change that always asks, one that stays the person's, and Just watch. Postgres
+ * through the session dispatcher as the person, a check that looks again without a card, a change at Ask me first that
+ * a card asks and the person's yes runs once, as them; Go ahead at once, a change that always asks, one that stays the person's, and Just watch. Postgres
  * because a change is a keyed command, a signed event and an approval through the commit pipeline.
  */
 import { and, eq } from 'drizzle-orm';
@@ -15,6 +15,7 @@ import { useManagedRuntime } from '../test/managed';
 import { addPersonalAgent, type PersonalSetup } from '../test/personal';
 import { waitFor } from '../test/runner';
 import { accountOf } from '../test/tokens';
+import { changeSetting } from './command';
 import { settingsChangeTool, settingsFindTool, settingsOpenTool, settingsReadTool } from './tools';
 
 const m = useManagedRuntime({ seed: true });
@@ -105,6 +106,52 @@ describe('the assistant’s settings tools', () => {
     await waitFor(async () => ((await title()) === 'Head gardener' ? true : null), 15_000, 'the change');
   });
 
+  it('checks again at once at Ask me first, with no card', async () => {
+    const before = await m.t.services.db.select({ id: approvals.id }).from(approvals);
+    const read = await settingsReadTool(ctx(), { op: 'host.recheckAgents', input: {} });
+    expect(read).toMatchObject({ status: 'ok', op: 'host.recheckAgents' });
+    // Asked for as a change, as an older skill says, it runs all the same.
+    const changed = await settingsChangeTool(ctx(), { op: 'host.recheckAgents', input: {} });
+    expect(changed).toMatchObject({ status: 'done', op: 'host.recheckAgents' });
+    expect(await m.t.services.db.select({ id: approvals.id }).from(approvals)).toHaveLength(before.length);
+  });
+
+  it('runs a check said yes to on a card from before checks stopped asking', async () => {
+    const [burrow] = await m.t.services.db.select().from(burrows).where(eq(burrows.id, TEST_BURROW_ID));
+    const asked = await m.t.services.pipeline.commit(
+      changeSetting,
+      {
+        op: 'host.recheckAgents',
+        input: { params: { burrow: burrow?.slug } },
+        conversationId: mine.dmId,
+      },
+      { burrowId: TEST_BURROW_ID, actorId: mine.agentId },
+    );
+    expect(asked.status).toBe('pending_approval');
+    const [approval] = await m.t.services.db
+      .select()
+      .from(approvals)
+      .where(eq(approvals.id, asked.status === 'pending_approval' ? asked.approvalId : ''));
+    const res = await m.t.services.pipeline.commit(
+      decideApproval,
+      { number: approval?.number as number, decision: 'approve' },
+      { burrowId: TEST_BURROW_ID, actorId: IDS.mara },
+    );
+    expect(res.status).toBe('ok');
+    // The yes ran it once, as for any change it asked about, instead of ending in “isn’t a setting to change”.
+    await waitFor(
+      async () => {
+        const ran = await m.t.services.db
+          .select({ payload: events.payload })
+          .from(events)
+          .where(and(eq(events.type, 'setting.changed'), eq(events.actorId, mine.agentId)));
+        return ran.some((e) => JSON.stringify(e.payload).includes('host.recheckAgents')) ? true : null;
+      },
+      15_000,
+      'the check',
+    );
+  });
+
   it('goes ahead at once at Go ahead, signing that it did', async () => {
     await setTier('can');
     const out = await settingsChangeTool(ctx(), {
@@ -181,5 +228,8 @@ describe('the assistant’s settings tools', () => {
     const out = await settingsChangeTool(ctx(), { op: 'me.updateProfile', input: { body: { title: 'x' } } });
     expect(out).toMatchObject({ status: 'blocked' });
     expect(out.status === 'blocked' && out.where).toContain('Profile');
+    // Looking again changes nothing the person set: it isn't held back.
+    const again = await settingsReadTool(ctx(), { op: 'host.recheckAgents', input: {} });
+    expect(again).toMatchObject({ status: 'ok', op: 'host.recheckAgents' });
   });
 });

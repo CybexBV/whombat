@@ -13,10 +13,12 @@ Your Claude and ChatGPT sign-ins, the model and effort, web search, and a link t
 
 - Read which AI answers in Chat and which models are ready — `chats.runtime` · read
 - Choose which AI answers in a chat thread — `chats.setThreadRuntime` · change, always asks
+- Read whether Claude and ChatGPT are ready to answer — `host.agents` · read
+- Check again whether Claude and ChatGPT are ready — `host.recheckAgents` · read, checks again now
 - See your Claude and ChatGPT sign-ins — `signins.list` · theirs: send them there
 - Sign out of Claude or ChatGPT — `signins.logout` · theirs: send them there
 - Read how much of your Claude and ChatGPT plans is used — `usage.list` · read
-- Check how much of a Claude or ChatGPT plan is used now — `usage.refresh` · change
+- Check how much of a Claude or ChatGPT plan is used now — `usage.refresh` · read, checks again now
 
 ## Settings → (your name) → Memory (`agent.memory`)
 

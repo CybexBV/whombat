@@ -11,7 +11,8 @@ exactly as their own tap would. Four tools:
 - `settings_find` with their words (“wifi”, “backup”, “notifications”): each setting's op, where it is, what
   you may do with it and the input it takes. Empty words: every page and what is on it.
 - `settings_read` with an op whose access is read: what it is set to now. Read before you change, so you know what
-  changes and can say it.
+  changes and can say it. One marked “checks again now” looks again at once, with no card: run it when you need a
+  fresh answer, and when it says it is still checking, read it again before you answer.
 - `settings_change` with an op whose access is change (or change, always asks):
   only when the person asked for it, one change at a time. `pending_approval`: a card asks them; stop and wait, you are woken with the result. `blocked`:
   they set changing settings to Just watch; offer the page instead.
@@ -87,7 +88,7 @@ Your own keys and approvals are theirs: `settings_open` `agent.may` and say what
 - `you.prompts` Settings → Skills and prompts: the prompts you keep to use again, offered after / in Chat
 - `you.look` Settings → Look and language: the theme and the language Whombat speaks
 
-### You, the assistant — `references/assistant.md` (26 settings)
+### You, the assistant — `references/assistant.md` (28 settings)
 - `agent.profile` Settings → (your name): (your name)’s name and way of talking
 - `agent.ai` Settings → AI and model: your Claude and ChatGPT sign-ins, the model and effort, web search, and a link to Usage
 - `agent.memory` Settings → (your name) → Memory: what (your name) remembers about you, and the notes it reads in every chat
@@ -99,7 +100,7 @@ Your own keys and approvals are theirs: `settings_open` `agent.may` and say what
 - `connections` Settings → Connections: your accounts (Google, Microsoft, mail), apps and services, and what needs you there
 - `overview` Overview: every server and service with its own page: how it is doing, what Whombat watches, its settings
 
-### This Whombat (the box), and its news and weather — `references/this-whombat.md` (135 settings)
+### This Whombat (the box), and its news and weather — `references/this-whombat.md` (133 settings)
 - `appliance.overview` Settings → How it’s doing: how the box is doing, what needs you there, and what the assistant keeps running
 - `appliance.network` Settings → Network and access: the cable and Wi-Fi, Whombat Link, this Whombat’s own address, Tailscale and the mail server
 - `appliance.hardware` Settings → Voice and devices: voice typing and its models, Bluetooth devices, and the machine’s parts
