@@ -8,13 +8,17 @@ other turn. Reasons and rules: [digger.md](../decisions/digger.md), [plan](../di
 
 ## The switch, the boundary and thread engines
 
-- **Developer setting**: one burrow setting, `diggerNewChats` (boolean, default `false`), starts new owner private Chat
-  threads on Digger. There is no engine picker in the web or phone apps. Turning the setting off stops new Digger
-  claims while keeping existing Digger chats readable and deletable.
-- **Pilot boundary**: Digger runs only the owner's own turns in their private Chat on the Claude routes (both the
-  owner's own plan and the AI gateway / Fusebox form). Runs, automations, channels with members, outsiders' turns,
-  Feedback assessments, Looks ahead, update notes and every other provider route stay on Hermes. The server enforces
-  this boundary at claim time and refuses any out-of-scope dispatch for Digger.
+- **Developer settings**: `diggerNewChats` (boolean, default `false`) starts new owner private Chat threads on Digger
+  under the pilot boundary, while `diggerAllTurns` (boolean, default `false`) widens Digger to every explicitly
+  allowlisted turn kind (channels, runs, automations, assessments, Looks ahead, update notes, outsiders' turns and all
+  parity routes). There is no engine picker in the web or phone apps. Turning the settings off stops new Digger claims
+  while keeping existing Digger chats readable and deletable.
+- **Pilot boundary & outsider isolation**: under `diggerNewChats` alone (`stage: 'pilot'`), Digger runs only the
+  owner's private Chat turns on Claude routes. Under `diggerAllTurns` (`stage: 'parity'`), outsiders' turns never enter
+  the person's pod: `DiggerProvider` launches an ephemeral Digger inside the turn's task sandbox with only
+  `profiles/_feedback` mounted, and `DiggerTurnRunner` resolves each turn through `resolveTurnProfile` /
+  `createTurnStores` (`packages/digger/src/profile.ts`), failing closed if an outsider turn points at the owner's
+  profile and turning off memory, user profile, owner skills, session search, post-answer review and Vault.
 - **Engine per thread**: `AgentEngine` (`hermes` | `digger`, default `hermes`, in
   `packages/core/src/domain/engine.ts`) is stored per thread and carried on dispatches (`Dispatch.engine`) apart from
   the model provider. Runners advertise the engines they handle (`ClaimBody.engines`), and the server claims by both
@@ -135,9 +139,10 @@ other turn. Reasons and rules: [digger.md](../decisions/digger.md), [plan](../di
 
 ## Model routes and development stand-in
 
-- **Route chooser**: `packages/digger/src/transport.ts` maps `turn.start.route` through `chooseRouteTransport`
-  (`packages/digger/src/routes/`) for every provider route Hermes supports and fails closed with a plain-English refusal
-  on any route it cannot run:
+- **Route chooser**: `packages/digger/src/transport.ts` converts `turn.start.route` via `turnRouteDataFromDiggerRoute`
+  and selects the concrete transport through `chooseRouteTransport` (`packages/digger/src/routes/gateway/chooser.ts`)
+  for every provider route Hermes supports, enforcing the `pilot` vs `parity` stage boundary and failing closed with a
+  plain-English refusal on any route it cannot run:
   - **Claude DirectSDK** (`packages/digger/src/claude/` and `packages/digger/src/model/`): TypeScript port of Nous's
     DirectSDK model client scoped to Linux, driving the unmodified Claude Code binary from the signed client channel
     shared with Hermes, with request admission, tool-call replay and process-tree cancellation on Stop:

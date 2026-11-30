@@ -571,20 +571,24 @@ describe('DiggerTurnRunner integration', () => {
     ).rejects.toMatchObject({ code: 'logged_out', retryable: false });
   });
 
-  it('chooses every parity route transport via chooseRouteTransport and refuses unsupported routes plainly', async () => {
+  it('chooses every parity route transport via turnRouteDataFromDiggerRoute + chooseRouteTransport and enforces pilot & unknown refusals', async () => {
     const keyFile = join(root, 'api-key');
     await writeFile(keyFile, 'sk-test-key-0001\n', { mode: 0o600 });
     const baseStart = makeStart(workspaceDir, 'http://127.0.0.1:9');
 
     const cases: Array<{ route: DiggerTurnStart['route']; expectedName: string }> = [
-      { route: { kind: 'api_key', provider: 'claude', apiKeyFile: keyFile }, expectedName: 'anthropic-api' },
       {
-        route: { kind: 'api_key', provider: 'codex', apiKeyFile: keyFile },
+        route: { kind: 'api_key', stage: 'parity', provider: 'claude', apiKeyFile: keyFile },
+        expectedName: 'anthropic-api',
+      },
+      {
+        route: { kind: 'api_key', stage: 'parity', provider: 'codex', apiKeyFile: keyFile },
         expectedName: 'openai-responses',
       },
       {
         route: {
           kind: 'api_key',
+          stage: 'parity',
           provider: 'codex',
           apiKeyFile: keyFile,
           baseUrl: 'https://openrouter.example.com/api/v1',
@@ -592,16 +596,23 @@ describe('DiggerTurnRunner integration', () => {
         expectedName: 'chat-completions',
       },
       {
-        route: { kind: 'own_plan', provider: 'claude', credentialHome: root, authMode: 'api_key' },
+        route: {
+          kind: 'own_plan',
+          stage: 'parity',
+          provider: 'claude',
+          credentialHome: root,
+          authMode: 'api_key',
+        },
         expectedName: 'anthropic-api',
       },
       {
-        route: { kind: 'chatgpt', profileDir },
+        route: { kind: 'chatgpt', stage: 'parity', profileDir },
         expectedName: 'chatgpt-subscription-codex',
       },
       {
         route: {
           kind: 'gateway',
+          stage: 'parity',
           provider: 'codex',
           name: 'Fusebox',
           baseUrl: 'http://127.0.0.1:47104/ai-gateway/codex/v1',
@@ -611,7 +622,12 @@ describe('DiggerTurnRunner integration', () => {
         expectedName: 'whombat-chatgpt-gateway',
       },
       {
-        route: { kind: 'local', baseUrl: 'http://10.100.0.20:11434/v1' },
+        route: {
+          kind: 'local',
+          stage: 'parity',
+          baseUrl: 'http://10.100.0.20:11434/v1',
+          model: 'qwen2.5-coder:32b',
+        },
         expectedName: 'chat-completions',
       },
     ];
@@ -628,11 +644,26 @@ describe('DiggerTurnRunner integration', () => {
       await transport.close?.();
     }
 
+    // Pilot boundary rejects non-Claude routes plainly (omitted stage defaults to 'pilot').
+    const pilotChatgpt: DiggerTurnStart['route'] = { kind: 'chatgpt', profileDir };
+    await expect(
+      chooseModelTransport({
+        route: pilotChatgpt,
+        start: { ...baseStart, route: pilotChatgpt },
+        profileDir,
+        env: {},
+        allowScriptedFake: false,
+      }),
+    ).rejects.toMatchObject({ code: 'request_rejected', retryable: false });
+
     // Unsupported route fails closed in DiggerTurnRunner with a plain-English refusal.
     const runner = new DiggerTurnRunner({ profileDir, allowScriptedFake: false });
     const turn = makeTurnContext();
     const badRoute = { kind: 'mystery_route' } as unknown as DiggerTurnStart['route'];
-    const res = await runner.run(makeStart(workspaceDir, 'http://127.0.0.1:9', { route: badRoute }), turn.ctx);
+    const res = await runner.run(
+      makeStart(workspaceDir, 'http://127.0.0.1:9', { route: badRoute }),
+      turn.ctx,
+    );
     expect(res.stopReason).toBe('error');
     const errEv = turn.events.find((e) => e.type === 'error');
     expect(errEv).toMatchObject({ type: 'error', retryable: false });
@@ -733,7 +764,9 @@ describe('DiggerTurnRunner integration', () => {
       return new Response(
         JSON.stringify({
           web: {
-            results: [{ title: 'Example Docs', url: 'https://example.com/docs', description: 'Helpful guide.' }],
+            results: [
+              { title: 'Example Docs', url: 'https://example.com/docs', description: 'Helpful guide.' },
+            ],
           },
         }),
         { status: 200, headers: { 'content-type': 'application/json' } },
@@ -786,9 +819,7 @@ describe('DiggerTurnRunner integration', () => {
       async *stream(req: ModelRequest): AsyncIterable<ModelEvent> {
         requests.push(req);
         const sysText =
-          typeof req.system === 'string'
-            ? req.system
-            : (req.system ?? []).map((b) => b.text).join('\n');
+          typeof req.system === 'string' ? req.system : (req.system ?? []).map((b) => b.text).join('\n');
         // Delegated child has its own system prompt mentioning isolated subagent/task goal without parent's SOUL.
         if (!sysText.includes('Dusty')) {
           childCalls += 1;
@@ -942,9 +973,9 @@ describe('DiggerTurnRunner integration', () => {
       // Verify prompt image attachment reached the model as a ModelImageBlock.
       const firstUser = requests[0]?.messages[0];
       expect(Array.isArray(firstUser?.content)).toBe(true);
-      expect(
-        Array.isArray(firstUser?.content) && firstUser.content.some((b) => b.type === 'image'),
-      ).toBe(true);
+      expect(Array.isArray(firstUser?.content) && firstUser.content.some((b) => b.type === 'image')).toBe(
+        true,
+      );
 
       // Verify step 2 received multimodal image results from browser_vision & vision_analyze,
       // tool outputs from execute_code / session_search / skill_manage / delegate_task, and steer attachment!
@@ -1056,9 +1087,37 @@ describe('DiggerTurnRunner integration', () => {
         true,
       );
 
-      // 2. Outsider turn omits memory, skill_manage, session_search, web_search, browser_keep_site, browser_vault.
+      // 2a. Outsider turn pointed at the owner's profile fails closed without calling the model.
       await mkdir(join(profileDir, 'memories'), { recursive: true });
       await writeFile(join(profileDir, 'memories', 'MEMORY.md'), 'Owner private secret memory.\n');
+      const refusedFake = new FakeModelTransport([fakeTextReply('Should never run.')]);
+      const refusedRunner = new DiggerTurnRunner({
+        profileDir,
+        resolveTransport: () => refusedFake,
+        compression: { enabled: false, backgroundEnabled: false },
+        review: { enabled: false },
+      });
+      const tRefused = makeTurnContext();
+      const refusedRes = await refusedRunner.run(
+        makeStart(workspaceDir, mcp.url, {
+          dispatchId: 'dsp_outside_refused',
+          outside: true,
+          profileDir,
+          policy: makeAllowAllPolicy(),
+        }),
+        tRefused.ctx,
+      );
+      expect(refusedRes.stopReason).toBe('error');
+      expect(tRefused.events).toContainEqual(
+        expect.objectContaining({ type: 'error', retryable: false, code: 'outsider_profile_refused' }),
+      );
+      expect(refusedFake.requests).toHaveLength(0);
+      await refusedRunner.close();
+
+      // 2b. Outsider turn in profiles/_feedback omits memory, owner skills, session_search, web_search,
+      //     browser_keep_site, browser_vault, and keeps its session files strictly inside _feedback.
+      const outsideProfileDir = join(root, 'profiles', '_feedback');
+      await mkdir(outsideProfileDir, { recursive: true, mode: 0o700 });
       const outsideFake = new FakeModelTransport([fakeTextReply('Outside reply.')]);
       const outsideRunner = new DiggerTurnRunner({
         profileDir,
@@ -1066,11 +1125,13 @@ describe('DiggerTurnRunner integration', () => {
         compression: { enabled: false, backgroundEnabled: false },
         review: { enabled: false },
       });
+      const ownerSessionsBefore = await outsideRunner.sessionStore.listIds();
       const t2 = makeTurnContext();
       await outsideRunner.run(
         makeStart(workspaceDir, mcp.url, {
           dispatchId: 'dsp_outside',
           outside: true,
+          profileDir: outsideProfileDir,
           braveApiKey: 'brave_key_1',
           browser: { cdpUrl: 'http://127.0.0.1:47105', sites: ['example.com'] },
           policy: makeAllowAllPolicy(),
@@ -1079,6 +1140,8 @@ describe('DiggerTurnRunner integration', () => {
       );
       const outsideTools = new Set((outsideFake.requests[0]?.request.tools ?? []).map((t) => t.name));
       expect(outsideTools.has('memory')).toBe(false);
+      expect(outsideTools.has('skills_list')).toBe(false);
+      expect(outsideTools.has('skill_view')).toBe(false);
       expect(outsideTools.has('skill_manage')).toBe(false);
       expect(outsideTools.has('session_search')).toBe(false);
       expect(outsideTools.has('web_search')).toBe(false);
@@ -1087,6 +1150,7 @@ describe('DiggerTurnRunner integration', () => {
       expect(outsideTools.has('browser_navigate')).toBe(true);
       const outsideSys = JSON.stringify(outsideFake.requests[0]?.request.system ?? '');
       expect(outsideSys).not.toContain('Owner private secret memory');
+      expect(await outsideRunner.sessionStore.listIds()).toEqual(ownerSessionsBefore);
 
       // 3. Feedback assessment with disabledToolsets keeps only MCP + browser (no file/terminal/memory/delegate/etc.).
       const assessFake = new FakeModelTransport([fakeTextReply('Assessment complete.')]);
@@ -1101,6 +1165,7 @@ describe('DiggerTurnRunner integration', () => {
         makeStart(workspaceDir, mcp.url, {
           dispatchId: 'dsp_assessment',
           outside: true,
+          profileDir: outsideProfileDir,
           assessment: true,
           disabledToolsets: [
             'file',
@@ -1511,7 +1576,9 @@ describe('DiggerTurnRunner integration', () => {
       };
 
       const browseFake = new FakeModelTransport([
-        fakeToolCallReply([{ id: 'tc_slow_nav', name: 'browser_navigate', input: { url: 'https://example.com' } }]),
+        fakeToolCallReply([
+          { id: 'tc_slow_nav', name: 'browser_navigate', input: { url: 'https://example.com' } },
+        ]),
         fakeTextReply('Should never run after Stop.'),
       ]);
       const runner1 = new DiggerTurnRunner({
@@ -1577,7 +1644,13 @@ describe('DiggerTurnRunner integration', () => {
       const runner2 = new DiggerTurnRunner({
         profileDir,
         resolveTransport: () => slowCompactTransport,
-        compression: { enabled: true, contextWindow: 800, reserveTokens: 200, keepRecentTokens: 100, backgroundEnabled: false },
+        compression: {
+          enabled: true,
+          contextWindow: 800,
+          reserveTokens: 200,
+          keepRecentTokens: 100,
+          backgroundEnabled: false,
+        },
         review: { enabled: false },
       });
       // Seed a session with enough history so compaction fires on the very first call of the resumed turn.

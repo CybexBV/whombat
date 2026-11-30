@@ -185,9 +185,7 @@ function makeScenarioTransport(
       name: 'e2e-parity-tools',
       async *stream(req: ModelRequest): AsyncIterable<ModelEvent> {
         const sysText =
-          typeof req.system === 'string'
-            ? req.system
-            : (req.system ?? []).map((b) => b.text).join('\n');
+          typeof req.system === 'string' ? req.system : (req.system ?? []).map((b) => b.text).join('\n');
         // Delegated child call (isolated system prompt without parent SOUL).
         if (!sysText.includes('Dusty') && !sysText.includes('Whombat')) {
           yield* emitReply(
@@ -376,7 +374,8 @@ async function main(): Promise<void> {
     sessionStore,
     writeStore,
     allowScriptedFake: true,
-    resolveTransport: ({ start }) => makeScenarioTransport(start.dispatchId, start.cwd, profileDir, stateFile),
+    resolveTransport: ({ start }) =>
+      makeScenarioTransport(start.dispatchId, start.cwd, profileDir, stateFile),
     compression: { enabled: false, backgroundEnabled: false },
     review: { enabled: false },
     log,
@@ -396,7 +395,8 @@ async function main(): Promise<void> {
     profileDir,
     sessionStore,
     writeStore,
-    resolveTransport: ({ start }) => makeScenarioTransport(start.dispatchId, start.cwd, profileDir, stateFile),
+    resolveTransport: ({ start }) =>
+      makeScenarioTransport(start.dispatchId, start.cwd, profileDir, stateFile),
     compression: {
       enabled: true,
       contextWindow: 2600,
@@ -412,7 +412,8 @@ async function main(): Promise<void> {
     profileDir,
     sessionStore,
     writeStore,
-    resolveTransport: ({ start }) => makeScenarioTransport(start.dispatchId, start.cwd, profileDir, stateFile),
+    resolveTransport: ({ start }) =>
+      makeScenarioTransport(start.dispatchId, start.cwd, profileDir, stateFile),
     compression: { enabled: false, backgroundEnabled: false },
     review: { enabled: true, memoryNudgeInterval: 1, skillNudgeInterval: 0, cancelGraceMs: 500 },
     log,

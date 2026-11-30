@@ -233,9 +233,7 @@ export function buildTurnTools(params: BuildTurnToolsParams): BuiltTurnTools {
 
   // 8. Programmatic tool calling (`execute_code`) — only where a commands launcher is available.
   const launcher =
-    params.executeCodeLauncher !== undefined
-      ? params.executeCodeLauncher
-      : resolveCommandLauncher(turnEnv);
+    params.executeCodeLauncher !== undefined ? params.executeCodeLauncher : resolveCommandLauncher(turnEnv);
   if (!disabled('code_execution') && launcher) {
     wiredTools.push(
       createExecuteCodeTool({

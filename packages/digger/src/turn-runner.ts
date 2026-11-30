@@ -10,13 +10,15 @@
  * with in-turn context compaction and Stop cancellation, and starts non-blocking post-answer review
  * and between-turn background compression after `answered`.
  */
-import { dirname, join } from 'node:path';
-import type { AgentEffort, DiggerRoute, DiggerTurnEvent, DiggerTurnStart } from '@whombat/core';
+import { dirname, join, resolve, sep } from 'node:path';
 import {
-  buildSteerUserMessage,
-  buildTurnUserMessage,
-  capabilitiesForRoute,
-} from './attachments/index.js';
+  type AgentEffort,
+  type DiggerRoute,
+  type DiggerTurnEvent,
+  type DiggerTurnStart,
+  HERMES_HOME_PROFILES,
+} from '@whombat/core';
+import { buildSteerUserMessage, buildTurnUserMessage, capabilitiesForRoute } from './attachments/index.js';
 import type { BrowserDriver, BrowserTurnAccess, HostResolver } from './browser/index.js';
 import { BackgroundCompressor } from './compress/index.js';
 import { buildSystemPrompt, loadSoulMd } from './context/index.js';
@@ -36,6 +38,13 @@ import {
   ModelTransportError,
 } from './model/types.js';
 import {
+  createTurnStores,
+  OutsiderProfileError,
+  type ResolvedTurnProfile,
+  resolveTurnProfile,
+  type TurnProfileOptions,
+} from './profile.js';
+import {
   createPostTurnReviewer,
   type PostTurnReviewer,
   type ReviewCoordinatorOptions,
@@ -43,12 +52,7 @@ import {
 } from './review/index.js';
 import type { TurnContext, TurnResult, TurnRunner } from './runner.js';
 import { SessionStore } from './session/index.js';
-import {
-  defaultWhombatSkillsDir,
-  renderSkillsIndex,
-  SkillCatalog,
-  SkillManager,
-} from './skills/index.js';
+import { defaultWhombatSkillsDir, renderSkillsIndex, SkillCatalog, SkillManager } from './skills/index.js';
 import { adaptRegistryToLoopTools, createWriteRecorderBridge } from './tool-adapter.js';
 import {
   type CommandLauncher,
@@ -168,17 +172,18 @@ function toWireEvent(event: LoopTurnEvent): DiggerTurnEvent | null {
   return event;
 }
 
+const OUTSIDE_PROFILE_SUFFIX = `${sep}profiles${sep}${HERMES_HOME_PROFILES.outside}`;
+
 function forbiddenPathsForRoute(route: DiggerRoute): string[] {
   switch (route.kind) {
     case 'own_plan':
-      return [
-        route.credentialHome,
-        ...(route.apiKeyFile ? [route.apiKeyFile, dirname(route.apiKeyFile)] : []),
-      ];
+      return [route.credentialHome];
     case 'gateway':
       return [route.home];
     case 'api_key':
       return [route.apiKeyFile, dirname(route.apiKeyFile)];
+    case 'chatgpt':
+      return [join(route.profileDir, 'auth.json'), join(route.profileDir, 'auth.lock')];
     case 'local':
       return route.apiKeyFile ? [route.apiKeyFile] : [];
     default:
@@ -334,50 +339,62 @@ export class DiggerTurnRunner implements TurnRunner {
     return hadMemory || hadTodos || hadWarm || hadDisk;
   }
 
-  async #memoryStoreFor(resumeSessionId: string | null | undefined): Promise<{
+  async #memoryStoreFor(
+    resumeSessionId: string | null | undefined,
+    profileDir: string,
+    useWarmCache: boolean,
+  ): Promise<{
     store: MemoryStore;
     bindToSession: (sessionId: string) => void;
   }> {
-    if (resumeSessionId) {
+    if (useWarmCache && resumeSessionId) {
       const existing = this.#sessionMemories.get(resumeSessionId);
       if (existing) {
         existing.resetConsolidationFailures();
         return { store: existing, bindToSession: () => {} };
       }
     }
-    const store = new MemoryStore({ profileDir: this.#profileDir });
+    const store = new MemoryStore({ profileDir });
     await store.loadFromDisk();
     return {
       store,
       bindToSession: (sessionId) => {
-        if (!this.#sessionMemories.has(sessionId)) {
+        if (useWarmCache && !this.#sessionMemories.has(sessionId)) {
           this.#sessionMemories.set(sessionId, store);
         }
       },
     };
   }
 
-  async #todoStoreFor(resumeSessionId: string | null | undefined): Promise<{
+  async #todoStoreFor(
+    resumeSessionId: string | null | undefined,
+    sessionStore: SessionStore,
+    useWarmCache: boolean,
+  ): Promise<{
     store: TodoStore;
     bindToSession: (sessionId: string) => void;
   }> {
     if (resumeSessionId) {
-      const existing = this.#sessionTodos.get(resumeSessionId);
-      if (existing) {
-        return { store: existing, bindToSession: () => {} };
+      if (useWarmCache) {
+        const existing = this.#sessionTodos.get(resumeSessionId);
+        if (existing) {
+          return { store: existing, bindToSession: () => {} };
+        }
       }
       const store = new TodoStore();
-      const resumed = await this.#sessionStore.resume(resumeSessionId).catch(() => null);
+      const resumed = await sessionStore.resume(resumeSessionId).catch(() => null);
       if (resumed) {
         const historyForTodos =
           resumed.entries.length > 0 ? resumed.entries.map((e) => e.message) : resumed.messages;
         store.hydrateFromMessages(historyForTodos);
-        this.#sessionTodos.set(resumed.id, store);
+        if (useWarmCache) {
+          this.#sessionTodos.set(resumed.id, store);
+        }
       }
       return {
         store,
         bindToSession: (sessionId) => {
-          if (!this.#sessionTodos.has(sessionId)) {
+          if (useWarmCache && !this.#sessionTodos.has(sessionId)) {
             this.#sessionTodos.set(sessionId, store);
           }
         },
@@ -387,7 +404,7 @@ export class DiggerTurnRunner implements TurnRunner {
     return {
       store,
       bindToSession: (sessionId) => {
-        if (!this.#sessionTodos.has(sessionId)) {
+        if (useWarmCache && !this.#sessionTodos.has(sessionId)) {
           this.#sessionTodos.set(sessionId, store);
         }
       },
@@ -399,12 +416,47 @@ export class DiggerTurnRunner implements TurnRunner {
       return { stopReason: 'cancelled' };
     }
 
-    const turnEnv: NodeJS.ProcessEnv = {
+    // 0. Resolve per-turn profile and enforce outsider isolation (fail closed if an outsider turn targets the owner).
+    const defaultProfileAbs = resolve(this.#profileDir);
+    const ownerProfileDir = defaultProfileAbs.endsWith(OUTSIDE_PROFILE_SUFFIX)
+      ? undefined
+      : defaultProfileAbs;
+    const baseTurnEnv: NodeJS.ProcessEnv = {
       ...this.#baseEnv,
       ...(start.env ?? {}),
-      HERMES_HOME: this.#profileDir,
     };
-    const model = start.model?.trim() || DEFAULT_DIGGER_MODEL;
+    const profileOptions: TurnProfileOptions = {
+      defaultProfileDir: defaultProfileAbs,
+      ...(ownerProfileDir ? { ownerProfileDir } : {}),
+      env: baseTurnEnv,
+    };
+    let resolvedProfile: ResolvedTurnProfile;
+    try {
+      resolvedProfile = resolveTurnProfile(start, profileOptions);
+    } catch (err) {
+      const message =
+        err instanceof OutsiderProfileError
+          ? err.message
+          : `Could not resolve this turn’s profile: ${err instanceof Error ? err.message : String(err)}`;
+      ctx.emit({ type: 'error', message, retryable: false, code: 'outsider_profile_refused' });
+      return { stopReason: 'error', error: message };
+    }
+
+    const turnProfileDir = resolvedProfile.profileDir;
+    const sameProfile = turnProfileDir === defaultProfileAbs;
+    const outside = resolvedProfile.outside;
+    const isolatedStores = sameProfile ? null : createTurnStores(start, profileOptions);
+    const turnSessionStore = isolatedStores?.sessions ?? this.#sessionStore;
+    const turnWriteStore = isolatedStores?.writes ?? this.#writeStore;
+
+    const turnEnv: NodeJS.ProcessEnv = {
+      ...baseTurnEnv,
+      HERMES_HOME: turnProfileDir,
+    };
+    const model =
+      start.model?.trim() ||
+      (start.route.kind === 'local' ? start.route.model.trim() : '') ||
+      DEFAULT_DIGGER_MODEL;
 
     // 1. Choose the model transport for this turn's route (all parity routes, custom seam, or dev scripted fake).
     let transport: ModelTransport;
@@ -413,7 +465,7 @@ export class DiggerTurnRunner implements TurnRunner {
         {
           route: start.route,
           start,
-          profileDir: this.#profileDir,
+          profileDir: turnProfileDir,
           env: turnEnv,
           allowScriptedFake: this.#allowScriptedFake,
           ...(this.#routeFetch ? { fetch: this.#routeFetch } : {}),
@@ -476,11 +528,11 @@ export class DiggerTurnRunner implements TurnRunner {
       }
     };
 
-    // Track sessions whose background review & compression locks this turn holds.
+    // Track sessions whose background review & compression locks this turn holds (owner profile only).
     const acquiredSessions = new Set<string>();
     const bgTurnReleased = new Set<string>();
     const acquireSessionTurn = async (sessionId: string) => {
-      if (!sessionId || acquiredSessions.has(sessionId)) return;
+      if (!sameProfile || outside || !sessionId || acquiredSessions.has(sessionId)) return;
       acquiredSessions.add(sessionId);
       await Promise.all([
         this.#reviewer.beginTurn(sessionId, start.dispatchId),
@@ -505,7 +557,6 @@ export class DiggerTurnRunner implements TurnRunner {
       if (ctx.signal.aborted) return { stopReason: 'cancelled' };
 
       // 3. Connect per-turn MCP client(s): Whombat's `/mcp` and (for non-outsider turns) Vault MCP servers.
-      const outside = Boolean(start.outside);
       const assessment = Boolean(start.assessment);
       const disabledToolsets = new Set(
         (start.disabledToolsets ?? []).map((t) => t.trim().toLowerCase()).filter(Boolean),
@@ -585,36 +636,40 @@ export class DiggerTurnRunner implements TurnRunner {
         capabilities: attachmentCapabilities,
         ...(this.#attachmentAllowedRoots ? { allowedRoots: this.#attachmentAllowedRoots } : {}),
       };
-      const skillsDisabled = disabledToolsets.has('skills');
+      const skillsDisabled = !resolvedProfile.skillsEnabled || disabledToolsets.has('skills');
       const skillCatalog = skillsDisabled
         ? null
         : new SkillCatalog({
             whombatSkillsDir: this.#whombatSkillsDir,
-            profileSkillsDir: join(this.#profileDir, 'skills'),
+            profileSkillsDir: join(turnProfileDir, 'skills'),
             disabledSkills: start.disabledSkills,
           });
       const skillManager =
-        outside || assessment || skillsDisabled
+        !resolvedProfile.skillsEnabled || outside || assessment || skillsDisabled
           ? null
           : new SkillManager({
-              profileSkillsDir: join(this.#profileDir, 'skills'),
+              profileSkillsDir: join(turnProfileDir, 'skills'),
               whombatSkillsDir: this.#whombatSkillsDir,
               disabledSkills: start.disabledSkills,
               origin: 'foreground',
             });
 
-      const memoryDisabled = outside || assessment || disabledToolsets.has('memory');
+      const memoryDisabled = !resolvedProfile.memoryEnabled || assessment || disabledToolsets.has('memory');
       const todoDisabled = disabledToolsets.has('todo');
 
       const [diskSoul, memoryHandle, todoHandle, skillEntries, builtUserMessage, resumedBeforeTurn] =
         await Promise.all([
-          loadSoulMd(this.#profileDir).catch(() => null),
-          memoryDisabled ? Promise.resolve(null) : this.#memoryStoreFor(start.resumeSessionId),
-          todoDisabled ? Promise.resolve(null) : this.#todoStoreFor(start.resumeSessionId),
+          outside ? Promise.resolve(null) : loadSoulMd(turnProfileDir).catch(() => null),
+          memoryDisabled
+            ? Promise.resolve(null)
+            : this.#memoryStoreFor(start.resumeSessionId, turnProfileDir, sameProfile),
+          todoDisabled
+            ? Promise.resolve(null)
+            : this.#todoStoreFor(start.resumeSessionId, turnSessionStore, sameProfile && !outside),
           skillCatalog ? skillCatalog.list().catch(() => []) : Promise.resolve([]),
           buildTurnUserMessage(start, attachmentOpts),
           start.resumeSessionId
-            ? this.#sessionStore.resume(start.resumeSessionId).catch(() => null)
+            ? turnSessionStore.resume(start.resumeSessionId).catch(() => null)
             : Promise.resolve(null),
         ]);
 
@@ -632,7 +687,7 @@ export class DiggerTurnRunner implements TurnRunner {
       if (this.#extraTools) {
         const provided = await this.#extraTools({
           start,
-          profileDir: this.#profileDir,
+          profileDir: turnProfileDir,
           env: turnEnv,
           signal: ctx.signal,
         });
@@ -650,11 +705,11 @@ export class DiggerTurnRunner implements TurnRunner {
       const effort = toModelEffort(start.effort);
       const builtTools = buildTurnTools({
         start,
-        profileDir: this.#profileDir,
+        profileDir: turnProfileDir,
         turnEnv,
         signal: ctx.signal,
         transport,
-        writeStore: this.#writeStore,
+        writeStore: turnWriteStore,
         model,
         ...(effort ? { effort } : {}),
         memoryStore,
@@ -733,11 +788,14 @@ export class DiggerTurnRunner implements TurnRunner {
         };
       });
 
-      const recordWrite = createWriteRecorderBridge(this.#writeStore);
+      const recordWrite = createWriteRecorderBridge(turnWriteStore);
       const commandsHome = turnEnv.WHOMBAT_COMMANDS_HOME?.trim() || undefined;
       const allowedRoots = [start.cwd, ...(commandsHome ? [commandsHome] : [])];
-      const readOnlyRoots = [join(this.#profileDir, 'skills'), this.#whombatSkillsDir];
-      const forbiddenPaths = forbiddenPathsForRoute(start.route);
+      const readOnlyRoots = outside ? [] : [join(turnProfileDir, 'skills'), this.#whombatSkillsDir];
+      const forbiddenPaths = [
+        ...forbiddenPathsForRoute(start.route),
+        ...(outside && ownerProfileDir ? [ownerProfileDir] : []),
+      ];
 
       const onPermissionEvent = (event: PermissionEvent): void => {
         // `DiggerProvider` already emits a `permission` event when answering `turn.ask` over the wire;
@@ -759,7 +817,7 @@ export class DiggerTurnRunner implements TurnRunner {
           allowedRoots,
           readOnlyRoots,
           forbiddenPaths,
-          hermesHome: this.#profileDir,
+          hermesHome: turnProfileDir,
           ...(commandsHome ? { commandsHome } : {}),
           env: turnEnv,
           onEvent: onPermissionEvent,
@@ -833,8 +891,8 @@ export class DiggerTurnRunner implements TurnRunner {
 
       const loopResult = await runDiggerLoop({
         transport,
-        sessionStore: this.#sessionStore,
-        writeStore: this.#writeStore,
+        sessionStore: turnSessionStore,
+        writeStore: turnWriteStore,
         dispatchId: start.dispatchId,
         attempt: start.attempt,
         ...(start.resumeSessionId ? { resumeSessionId: start.resumeSessionId } : {}),
@@ -882,14 +940,16 @@ export class DiggerTurnRunner implements TurnRunner {
         },
       });
 
-      // 10. Post-answer review & between-turn background compression (non-blocking: never delays the answer).
+      // 10. Post-answer review & between-turn background compression (owner profile only; never delays the answer).
       if (
+        sameProfile &&
+        !outside &&
         loopResult.status === 'done' &&
         !ctx.signal.aborted &&
         !this.#engineAbort.signal.aborted &&
         activeSessionId
       ) {
-        const finishedSession = await this.#sessionStore.resume(activeSessionId).catch(() => null);
+        const finishedSession = await turnSessionStore.resume(activeSessionId).catch(() => null);
         const sessionMessages = finishedSession?.messages ?? [];
 
         const scheduledReview = this.#reviewer({
@@ -907,7 +967,7 @@ export class DiggerTurnRunner implements TurnRunner {
           skillManager,
           policy: registry.policy,
           outside,
-          skipBackgroundReview: outside || assessment || Boolean(start.replyOnly),
+          skipBackgroundReview: !resolvedProfile.reviewEnabled || assessment || Boolean(start.replyOnly),
           cwd: start.cwd,
           ...(commandsHome ? { commandsHome } : {}),
           ...(effort ? { effort } : {}),
@@ -926,7 +986,7 @@ export class DiggerTurnRunner implements TurnRunner {
         if ((this.#compressionOptions?.backgroundEnabled ?? true) && !this.#engineAbort.signal.aborted) {
           void scheduleSessionBackgroundCompression({
             compressor: this.#backgroundCompressor,
-            sessionStore: this.#sessionStore,
+            sessionStore: turnSessionStore,
             sessionId: activeSessionId,
             dispatchId: start.dispatchId,
             transport,

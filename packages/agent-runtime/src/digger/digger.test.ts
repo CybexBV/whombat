@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { connect } from 'node:net';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { type AddressInfo, connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DIGGER_SESSION_PREFIX, type DiggerTurnStart, isDiggerSessionId } from '@whombat/core';
@@ -144,10 +145,16 @@ describe('DiggerProvider against DiggerServer in-process', () => {
     });
 
     expect(provider.capabilities()).toMatchObject({
+      images: true,
+      documents: true,
       sessionResume: true,
       cancel: true,
       usage: true,
       steering: true,
+    });
+    expect(new DiggerProvider({ kind: 'codex', root: join(dir, 'hermes') }).capabilities()).toMatchObject({
+      images: true,
+      documents: false,
     });
 
     const ctx = makeCtx();
@@ -589,10 +596,15 @@ describe('DiggerProvider against DiggerServer in-process', () => {
     // and uses the dispatch token directly for task-sandbox gateway requests.
     const start = await provider.buildTurnStart(inp, 'digger-att-outside');
     expect(start.outside).toBe(true);
+    expect(start.assessment).toBe(true);
     expect(start.profileDir).toBe(outsideProfile);
     expect(start.braveApiKey).toBeNull();
     expect(start.vaultMcpServers).toBeUndefined();
     expect(start.disabledSkills).toEqual([]);
+    expect(start.browser).toEqual({ cdpUrl: 'http://127.0.0.1:47103', sites: ['example.com'] });
+    expect(start.disabledToolsets).toContain('file');
+    expect(start.disabledToolsets).toContain('memory');
+    expect(start.disabledToolsets).not.toContain('browser');
     expect(start.policy.review).toBe(false);
     expect(start.route).toMatchObject({
       kind: 'gateway',
@@ -629,59 +641,142 @@ describe('DiggerProvider against DiggerServer in-process', () => {
     writeFileSync(ownerMemory, 'owner private memory\n');
     writeFileSync(ownerSession, JSON.stringify({ id: 'owner-sess', secret: 'owner-only' }));
 
-    // Stub ChatGPT lend helper that writes a lent auth.json into the target `_feedback` profile.
-    const lendScript = join(dir, 'fake-lend.mjs');
-    writeFileSync(
-      lendScript,
-      `
-import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-const args = process.argv.slice(2);
-const toIdx = args.indexOf('--to');
-const to = toIdx >= 0 ? args[toIdx + 1] : null;
-if (to) writeFileSync(join(to, 'auth.json'), JSON.stringify({ access_token: 'lent-only' }));
-process.stdout.write(JSON.stringify({ ok: true, expiresAt: '2026-12-01T00:00:00Z' }) + '\\n');
-`,
+    // Valid unexpired JWT payload (year 2099) used as the lent ChatGPT access token.
+    const jwtHeader = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
+    const jwtPayload = Buffer.from(JSON.stringify({ exp: 4_070_908_800, sub: 'outside-user' })).toString(
+      'base64url',
     );
+    const lentJwt = `${jwtHeader}.${jwtPayload}.sig`;
 
-    const provider = new DiggerProvider({
-      kind: 'codex',
-      root,
-      hermesBin: process.execPath,
-      chatgptSteps: { command: [process.execPath, lendScript] },
-    });
+    const codexRequests: Array<{ auth: string | undefined; body: string }> = [];
+    const readBody = (req: IncomingMessage): Promise<string> =>
+      new Promise((resolve, reject) => {
+        const chunks: Buffer[] = [];
+        req.on('data', (c: Buffer) => chunks.push(c));
+        req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+        req.on('error', reject);
+      });
 
-    const outsideCtx = makeCtx();
-    outsideCtx.outside = true;
-    outsideCtx.diggerStage = 'parity';
-    outsideCtx.dispatch.trigger = 'automation';
-
-    const events = await collect(
-      provider.runTurn(
-        makeInput(dir, {
-          context: outsideCtx,
-          credential: {
-            workflow: 'NA',
-            provider: 'codex',
-            home: join(dir, 'cred-codex'),
-            authMode: 'chatgpt',
-            env: {},
+    const httpServer = createServer(async (req: IncomingMessage, res: ServerResponse) => {
+      const bodyText = await readBody(req);
+      if (req.url === '/mcp') {
+        const msg = bodyText ? (JSON.parse(bodyText) as { id?: unknown; method?: string }) : {};
+        if (msg.method === 'notifications/initialized') {
+          res.writeHead(202).end();
+          return;
+        }
+        const result =
+          msg.method === 'initialize'
+            ? {
+                protocolVersion: '2025-03-26',
+                capabilities: { tools: {} },
+                serverInfo: { name: 'fake-mcp', version: '0.0.1' },
+              }
+            : msg.method === 'tools/list'
+              ? { tools: [] }
+              : {};
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id ?? null, result }));
+        return;
+      }
+      if (req.url === '/backend-api/codex/responses') {
+        codexRequests.push({ auth: req.headers.authorization, body: bodyText });
+        const sse = [
+          { type: 'response.output_text.delta', output_index: 0, delta: 'Outside turn handled.' },
+          {
+            type: 'response.completed',
+            response: {
+              id: 'resp_outside_1',
+              status: 'completed',
+              output: [],
+              usage: { input_tokens: 40, output_tokens: 6 },
+            },
           },
-        }),
-        new AbortController().signal,
-      ),
-    );
-
-    expect(events.find((e) => e.type === 'error')).toBeUndefined();
-    expect(events.find((e) => e.type === 'final')).toMatchObject({ text: DIGGER_SKELETON_REPLY });
-    // Ephemeral socket and lent ChatGPT login were cleaned up after the turn.
-    expect(existsSync(join(outsideProfile, '.dg.sock'))).toBe(false);
-    expect(existsSync(join(outsideProfile, 'auth.json'))).toBe(false);
-    // Owner's memory and sessions remain completely untouched.
-    expect(readFileSync(ownerMemory, 'utf8')).toBe('owner private memory\n');
-    expect(JSON.parse(readFileSync(ownerSession, 'utf8'))).toEqual({
-      id: 'owner-sess',
-      secret: 'owner-only',
+        ]
+          .map((ev) => `event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`)
+          .join('');
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.end(sse);
+        return;
+      }
+      res.writeHead(404).end();
     });
+
+    await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
+    const { port } = httpServer.address() as AddressInfo;
+    const localBaseUrl = `http://127.0.0.1:${port}`;
+
+    try {
+      // Stub ChatGPT lend helper matching codex_auth.py's stdin protocol and pool-entry auth.json format.
+      const lendScript = join(dir, 'fake-lend.mjs');
+      writeFileSync(
+        lendScript,
+        `
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+const input = JSON.parse(readFileSync(0, 'utf8') || '{}');
+if (input.to) {
+  writeFileSync(
+    join(input.to, 'auth.json'),
+    JSON.stringify({
+      credential_pool: {
+        'openai-codex': [{ access_token: ${JSON.stringify(lentJwt)}, base_url: ${JSON.stringify(`${localBaseUrl}/backend-api/codex`)} }],
+      },
+    }),
+    { mode: 0o600 },
+  );
+}
+process.stdout.write(JSON.stringify({ ok: true, expiresAt: '2099-01-01T00:00:00Z' }) + '\\n');
+`,
+      );
+
+      const provider = new DiggerProvider({
+        kind: 'codex',
+        root,
+        hermesBin: process.execPath,
+        chatgptSteps: { command: [process.execPath, lendScript] },
+      });
+
+      const outsideCtx = makeCtx();
+      outsideCtx.outside = true;
+      outsideCtx.diggerStage = 'parity';
+      outsideCtx.dispatch.trigger = 'automation';
+
+      const events = await collect(
+        provider.runTurn(
+          makeInput(dir, {
+            context: outsideCtx,
+            model: 'gpt-5.3-codex',
+            mcp: { url: `${localBaseUrl}/mcp`, token: 'tok_dispatch_1' },
+            credential: {
+              workflow: 'NA',
+              provider: 'codex',
+              home: join(dir, 'cred-codex'),
+              authMode: 'chatgpt',
+              env: {},
+            },
+          }),
+          new AbortController().signal,
+        ),
+      );
+
+      expect(events.find((e) => e.type === 'error')).toBeUndefined();
+      expect(events.find((e) => e.type === 'final')).toMatchObject({ text: 'Outside turn handled.' });
+      expect(codexRequests).toHaveLength(1);
+      expect(codexRequests[0]?.auth).toBe(`Bearer ${lentJwt}`);
+      expect(codexRequests[0]?.body).not.toContain('owner private memory');
+      // Ephemeral socket and lent ChatGPT login were cleaned up after the turn.
+      expect(existsSync(join(outsideProfile, '.dg.sock'))).toBe(false);
+      expect(existsSync(join(outsideProfile, 'auth.json'))).toBe(false);
+      // Owner's memory and sessions remain completely untouched.
+      expect(readFileSync(ownerMemory, 'utf8')).toBe('owner private memory\n');
+      expect(JSON.parse(readFileSync(ownerSession, 'utf8'))).toEqual({
+        id: 'owner-sess',
+        secret: 'owner-only',
+      });
+    } finally {
+      httpServer.closeAllConnections?.();
+      await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+    }
   }, 20_000);
 });

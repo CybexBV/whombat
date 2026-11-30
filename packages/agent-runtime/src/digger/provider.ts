@@ -16,6 +16,7 @@ import {
   DIGGER_ENV_MAX,
   DIGGER_ENV_VALUE_MAX,
   DIGGER_PROTOCOL_VERSION,
+  type DiggerBrowserAccess,
   type DiggerRoute,
   type DiggerRouteStage,
   type DiggerServerMessage,
@@ -34,11 +35,13 @@ import type {
   SandboxNeeds,
   ToolAsk,
   ToolAskAnswer,
+  TurnBrowserAccess,
   TurnEvent,
   TurnInput,
   TurnSteer,
 } from '../contract';
 import { HERMES_PROFILE_BUSY } from '../failures';
+import { HERMES_TOOLSETS } from '../hermes/assessment';
 import { clearHermesLogins } from '../hermes/config';
 import { HERMES_MCP_BRIDGE, personPodNeeds } from '../hermes/pod-needs';
 import { cappedTurn, hermesPolicy } from '../hermes/policy';
@@ -150,6 +153,28 @@ function boundedTurnEnv(raw: Record<string, string> | undefined): Record<string,
   return count > 0 ? out : undefined;
 }
 
+function diggerBrowserOf(
+  browser: TurnBrowserAccess | undefined,
+  includeLogins: boolean,
+): DiggerBrowserAccess | undefined {
+  if (!browser) return undefined;
+  const logins =
+    includeLogins && browser.logins?.length
+      ? browser.logins.map((l) => ({
+          entryId: l.entryId,
+          name: l.name,
+          origin: l.origin,
+          username: l.username,
+          otp: l.otp,
+        }))
+      : undefined;
+  return {
+    cdpUrl: browser.cdpUrl,
+    sites: browser.sites ? [...browser.sites] : null,
+    ...(logins ? { logins } : {}),
+  };
+}
+
 function diggerRouteOf(
   kind: ProviderKind,
   input: TurnInput,
@@ -259,8 +284,8 @@ export class DiggerProvider implements AgentProvider {
 
   capabilities(): ProviderCapabilities {
     return {
-      images: false,
-      documents: false,
+      images: true,
+      documents: this.kind === 'claude',
       sessionResume: true,
       cancel: true,
       usage: true,
@@ -397,6 +422,10 @@ export class DiggerProvider implements AgentProvider {
     const disabled = outside
       ? []
       : await disabledSkills(hermesSkillsDir(profile)).catch(() => [] as string[]);
+    const browser = diggerBrowserOf(input.browser, !outside || assessment);
+    const disabledToolsets = assessment
+      ? HERMES_TOOLSETS.filter((t) => !(Boolean(browser) && t === 'browser'))
+      : undefined;
     const env = boundedTurnEnv(input.host?.env);
     const useAttemptRef = Boolean(input.pod || this.#options.connect);
     return {
@@ -407,6 +436,7 @@ export class DiggerProvider implements AgentProvider {
       ...(input.freshIfSessionGone !== undefined ? { freshIfSessionGone: input.freshIfSessionGone } : {}),
       ...(input.replyOnly !== undefined ? { replyOnly: input.replyOnly } : {}),
       ...(outside ? { outside: true } : {}),
+      ...(assessment ? { assessment: true } : {}),
       profileDir: profile,
       prompt: input.prompt,
       attachments: (input.attachments ?? []).map((a) => ({
@@ -433,7 +463,9 @@ export class DiggerProvider implements AgentProvider {
       },
       replyLanguage: replyLanguageOf(ctx),
       braveApiKey: turnSearchKey(input, { outside, pod: Boolean(input.pod) }),
+      ...(browser ? { browser } : {}),
       disabledSkills: disabled,
+      ...(disabledToolsets ? { disabledToolsets } : {}),
       route: diggerRouteOf(this.kind, input, profile, attemptRef, useAttemptRef),
       attemptRef,
       ...(env ? { env } : {}),
