@@ -38,8 +38,10 @@ import {
   messages,
   principals,
   reactions,
+  searchDocuments,
 } from '../../db/schema/index';
 import { insertPerson, insertSystemPrincipal, uniqueHandle } from '../../domain/members';
+import { forgetStaleContext } from '../../domain/message-edits';
 import { indexCanvas, indexMessage } from '../../domain/search-index';
 import { lockBlob } from '../../files/service';
 import { blobKey } from '../../files/store';
@@ -391,19 +393,30 @@ async function message(run: RestoreRun, r: BackupMessageRecord): Promise<RecordO
  * A message an earlier restore made from an approval card's record but whose words it kept (releases before they went
  * with the card): restoring the file again takes them out as a new restore would. Only while the message is still
  * exactly as that restore left it (no card, the record's own text), so nothing anyone wrote since is touched; the
- * burrow's own message (restoring where it came from) still has its card and stays.
+ * burrow's own message (restoring where it came from) still has its card and stays. A preview counts it as changed. As
+ * after an edit, its search entry goes with the old words in the same transaction (indexed again after the commit, so
+ * a failed index leaves it unfound rather than found by them) and the assistant's sessions that read them are forgotten.
  */
 async function approvalWordsDropped(run: RestoreRun, r: BackupMessageRecord, id: string): Promise<boolean> {
-  if (run.dry || run.isStandIn(id) || id === r.id || r.card?.kind !== 'approval' || r.deleted) return false;
-  const [here] = await run.tx
-    .select({ text: messages.text, card: messages.card, deletedAt: messages.deletedAt })
+  if (run.isStandIn(id) || id === r.id || r.card?.kind !== 'approval' || r.deleted) return false;
+  const [here] = await run.db
+    .select({
+      text: messages.text,
+      card: messages.card,
+      deletedAt: messages.deletedAt,
+      conversationId: messages.conversationId,
+      createdAt: messages.createdAt,
+    })
     .from(messages)
     .where(and(eq(messages.id, id), eq(messages.burrowId, run.burrow.id)));
   if (!here || here.card !== null || here.deletedAt !== null || here.text !== r.text) return false;
+  if (run.dry) return true;
   await run.tx
     .update(messages)
     .set({ text: tServer(await burrowLocale(run.services), 'chat.restoredApproval'), previews: null })
     .where(eq(messages.id, id));
+  await run.tx.delete(searchDocuments).where(eq(searchDocuments.id, id));
+  await forgetStaleContext(run.ctx, { conversationId: here.conversationId, createdAt: here.createdAt });
   const db = run.services.db;
   run.ctx.after(async () => indexMessage(db, id));
   return true;

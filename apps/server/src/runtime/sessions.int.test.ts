@@ -142,6 +142,18 @@ describe('a Chat thread’s Hermes session', () => {
       .from(dispatches)
       .where(eq(dispatches.id, second.dispatch.id));
     expect(requeued).toMatchObject({ state: 'queued', providerSessionId: null });
+    // The session it left goes: it read the new message, and the first turn naming it began before that message, so
+    // an edit of it would no longer find the session to forget it.
+    const [before] = await t.services.db
+      .select()
+      .from(dispatches)
+      .where(eq(dispatches.id, first.dispatch.id));
+    expect(before?.providerSessionId).toBeNull();
+    const drops = await t.services.db
+      .select()
+      .from(hermesSessionDrops)
+      .where(eq(hermesSessionDrops.sessionId, 'local-backups'));
+    expect(drops).toHaveLength(1);
     await t.services.db
       .update(dispatches)
       .set({ notBefore: null })
@@ -485,43 +497,48 @@ describe('a channel thread several people ask in (members-channels.md)', () => {
     expect(next.dispatch.providerSessionId).toBeNull();
     await complete(next, { outcome: 'done' });
 
-    // His first turn still names the session (an edited message still finds it, the owner may carry it on), and counts
-    // as having seen everything, so no member's turn carries it on.
+    // The session is forgotten: his first turn no longer names it, and it is deleted from the home.
     const [kept] = await t.services.db.select().from(dispatches).where(eq(dispatches.id, first.dispatch.id));
-    expect(kept).toMatchObject({ providerSessionId: 'hermes:moved-otto', hiddenChannels: null });
+    expect(kept?.providerSessionId).toBeNull();
+    expect(await dropped('moved-otto')).toBe(true);
   });
 
-  it('a turn that goes on in another session, or on another route, leaves the one it named to the owner', async () => {
-    const hiddenOf = async (id: string) => {
+  /** Whether a session was forgotten (recorded for deletion from its home). */
+  async function dropped(session: string): Promise<boolean> {
+    const rows = await t.services.db
+      .select()
+      .from(hermesSessionDrops)
+      .where(eq(hermesSessionDrops.sessionId, session));
+    return rows.length > 0;
+  }
+
+  it('a turn that goes on in another session, or on another route, forgets the one it named', async () => {
+    const sessionOf = async (id: string) => {
       const [row] = await t.services.db.select().from(dispatches).where(eq(dispatches.id, id));
-      return row;
+      return row?.providerSessionId;
     };
     const root = await say(otto, lobby, '@Dusty start a list.');
     const first = await claim();
     await complete(first, { outcome: 'done', providerSessionId: 'hermes:otto-list' });
-    expect((await hiddenOf(first.dispatch.id))?.hiddenChannels).not.toBeNull();
 
-    // His next turn carries the session on, and the runner reports it went on in a new one.
+    // His next turn carries the session on, and the runner reports it went on in a new one (the old one was gone).
     await say(otto, lobby, '@Dusty add milk.', root);
     const second = await claim();
     expect(second.dispatch.providerSessionId).toBe('hermes:otto-list');
     await beat(second, 'hermes:otto-list-2');
-    expect(await hiddenOf(first.dispatch.id)).toMatchObject({
-      providerSessionId: 'hermes:otto-list',
-      hiddenChannels: null,
-    });
+    expect(await sessionOf(first.dispatch.id)).toBeNull();
+    expect(await sessionOf(second.dispatch.id)).toBe('hermes:otto-list-2');
+    expect(await dropped('otto-list')).toBe(true);
     await complete(second, { outcome: 'done' });
 
-    // The next one carries on the new session, then starts on another route: the new session is left the same way.
+    // The next one carries on the new session, then starts on another route: the new session is forgotten the same way.
     await say(otto, lobby, '@Dusty add bread.', root);
     const third = await claim();
     expect(third.dispatch.providerSessionId).toBe('hermes:otto-list-2');
     await recordGatewayRoute(t.services, third.dispatch.id, null, { fresh: true });
-    expect(await hiddenOf(second.dispatch.id)).toMatchObject({
-      providerSessionId: 'hermes:otto-list-2',
-      hiddenChannels: null,
-    });
-    expect((await hiddenOf(third.dispatch.id))?.providerSessionId).toBeNull();
+    expect(await sessionOf(second.dispatch.id)).toBeNull();
+    expect(await sessionOf(third.dispatch.id)).toBeNull();
+    expect(await dropped('otto-list-2')).toBe(true);
     await complete(third, { outcome: 'done' });
   });
 

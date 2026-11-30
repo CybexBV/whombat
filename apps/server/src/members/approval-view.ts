@@ -17,6 +17,8 @@
  * path shows more than another. The assistant's activity rows reach a member worded anew from the kind of work and how
  * it went (exit code, failure, the key it needed), never from what it worked on: the stored title and detail quote the
  * command line, path, query, address or a tool's failure words, and the object and what came back are left out too.
+ * Work handed over to T3 Code reaches them with each step in its plain words, without the command line beside it or
+ * T3 Code's question.
  */
 import {
   type Activity,
@@ -205,14 +207,17 @@ export interface MemberActivityFacts {
  * number and state stay: they are what the member's card shows too. `facts`: null when the row can't be found.
  */
 export function activityForMember(activity: Activity, facts: MemberActivityFacts | null): Activity {
+  // The stored facts are the row's latest: a frame of it still running or waiting (one sent again to catch up) says
+  // nothing of how it ended.
+  const ended = activity.status !== 'running' && activity.status !== 'waiting' ? facts : null;
   const copy = activityCopy({
     kind: activity.kind,
     tool: activity.tool,
     status: activity.status,
     object: null,
-    exitCode: facts?.exitCode ?? null,
-    failure: facts?.failure ?? null,
-    keyNeeded: facts?.keyNeeded ?? null,
+    exitCode: ended?.exitCode ?? null,
+    failure: ended?.failure ?? null,
+    keyNeeded: ended?.keyNeeded ?? null,
   });
   const link = activity.link;
   const approvalDetail =
@@ -244,6 +249,18 @@ export function eventForMember(
   // line, path or query it worked on, nor what came back: a command waiting for the owner's yes is among them.
   if (event.type === 'activity.updated')
     return { ...event, activity: activityForMember(event.activity, activity ?? null) };
+  // Work handed over to T3 Code says the same: each step in its own plain words, never the command line beside them,
+  // nor T3 Code's question (only the owner answers it).
+  if (event.type === 'conversation.handoffs')
+    return {
+      ...event,
+      handoffs: event.handoffs.map((h) => ({
+        ...h,
+        steps: h.steps.map((step) => ({ ...step, detail: null })),
+        asks: null,
+        ...(h.question !== undefined ? { question: null } : {}),
+      })),
+    };
   return event;
 }
 

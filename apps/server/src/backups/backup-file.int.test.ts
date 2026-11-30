@@ -596,7 +596,17 @@ describe('restoring it', () => {
     await indexMessage(db, id);
     const [indexed] = await db.select().from(searchDocuments).where(eq(searchDocuments.id, id));
     expect(indexed?.text).toContain(SECRET);
-    const again = await restoreMessages();
+    // A preview counts it as a change, then the restore makes it.
+    const staged = await uploadFile(target.slug, maraCookie, fileBytes);
+    const inspected = await call(
+      'POST',
+      url(api.backups.inspect.path, { burrow: target.slug, stagedBackupId: staged.id }),
+      maraCookie,
+      { password: PASSWORD },
+    );
+    const preview = inspected.body as unknown as BackupRestorePreview;
+    expect(preview.categories.find((c) => c.id === 'messages')?.different).toBe(1);
+    const again = await restore(target.slug, staged.id, ['messages']);
     expect(again.summary?.categories.find((c) => c.id === 'messages')).toMatchObject({
       added: 0,
       updated: 1,
