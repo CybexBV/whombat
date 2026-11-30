@@ -1,11 +1,12 @@
 /**
- * Where an automation's run posts (docs/decisions/chat-channel.md CHT-09, chat-channel-server.md CHT-S…; one-agent.md
- * OA-04, OA-15): the person talks with the agent in their Chat and their Feedback room, so a run whose room is
- * anything else (a channel, a task chat) posts in its publisher's rooms instead — the Feedback room
- * when its recipe assesses reports or issues (`recipe.job === 'assess'`; made when missing), else their Chat. Decided
- * when the run is made (`createRun`), so published versions stay as they are and every step, notice and later run about
- * the same item read one room. A burrow without its agent and a run already in one of the publisher's rooms keep the
- * room they were given.
+ * Where an automation's run posts (docs/decisions/members-channels.md, chat-channel.md; one-agent.md): the person
+ * talks with the agent in their Chat, their Feedback room and the channels they share with the people on the Whombat.
+ * A run whose room is one of the publisher's rooms or a channel that isn't archived posts there, so the people in a
+ * channel see the whole run; anything else (an archived or gone channel, a task chat) posts in the publisher's rooms
+ * instead — the Feedback room when its recipe assesses reports or issues (`recipe.job === 'assess'`; made when
+ * missing), else their Chat. Decided when the run is made (`createRun`), so published versions stay as they are and
+ * every step, notice and later run about the same item read one room. A burrow without its agent keeps the room it was
+ * given.
  */
 import { type AutomationDefinition, recipeOf } from '@whombat/core';
 import { chatRoomOf } from '../chats/rooms';
@@ -14,7 +15,7 @@ import type { TxSession } from '../commit/types';
 import { ensurePersonalDm } from '../domain/personal-dm';
 import { ensureFeedbackRoom } from '../feedback/chat';
 import { iso } from '../lib/time';
-import { loadConversationRow } from '../read/conversations';
+import { type ConversationRow, loadConversationRow } from '../read/conversations';
 import { loadAgentRow, loadPrincipalRow, toActor } from '../read/principals';
 
 /** Whether a run of this definition posts in the Feedback room rather than Chat: its recipe assesses. */
@@ -22,8 +23,16 @@ export function postsInFeedback(definition: AutomationDefinition): boolean {
   return recipeOf(definition)?.job === 'assess';
 }
 
+/** Whether a run may post in this room as a channel: one of this burrow's channels that isn't archived. */
+export function openChannelOf(
+  room: Pick<ConversationRow, 'kind' | 'burrowId' | 'chatArchivedAt'> | null | undefined,
+  burrowId: string,
+): boolean {
+  return room?.kind === 'channel' && room.burrowId === burrowId && room.chatArchivedAt === null;
+}
+
 /**
- * The room a new run posts in: `conversationId` when it is one of the publisher's rooms, else the publisher's Feedback
+ * The room a new run posts in: `conversationId` when it is one of the publisher's rooms or an open channel, else the publisher's Feedback
  * room or Chat (see the module comment). In the caller's transaction;
  * a Feedback room made here is signed by the publisher (`chat.started`), as their own save would.
  */
@@ -38,6 +47,7 @@ export async function runRoomOf(
   if (!agent) return args.conversationId;
   const room = await loadConversationRow(tx, args.conversationId);
   if (room && room.dmPersonId === publisher.id && chatRoomOf(room)) return room.id;
+  if (openChannelOf(room, session.burrowId)) return args.conversationId;
   const burrow = await loadBurrowRow(tx, session.burrowId);
   if (!burrow) return args.conversationId;
   const now = session.now ?? session.services.clock();

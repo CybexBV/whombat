@@ -81,7 +81,7 @@ export interface AutomationWorld {
   messagesBy(authorId: string): Promise<(typeof messages.$inferSelect)[]>;
   /**
    * The messages of a run's own thread, its root first, oldest first: a run posts in its publisher's Chat or Feedback
-   * room (automations/rooms.ts), so its thread is there, not under the message that triggered it. `authorId` keeps one
+   * room or an open channel (automations/rooms.ts), so its thread is there, not under the message that triggered it. `authorId` keeps one
    * author's.
    */
   runThread(runId: string, authorId?: string): Promise<(typeof messages.$inferSelect)[]>;

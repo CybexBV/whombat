@@ -81,6 +81,7 @@ import { unlandedFixOf } from '../trackers/unlanded';
 import { updateNoteContextOf } from '../update-notes/turn';
 import { vaultContextFor } from '../vault/context';
 import { webSearchDispatch } from '../web-search/store';
+import { askedByMember } from './asker';
 import { contextThreadCandidates, contextWindowCandidates } from './context-selection';
 import { notifyContextOf } from './job-notify';
 import { forOutsiders, forPersonTurn, hasOutsidersMessages } from './outsiders-view';
@@ -499,10 +500,10 @@ export async function buildDispatchContext(
       : null,
     // A turn the agent scheduled for itself: its prompt, when, runs and next run.
     outside ? null : side(async () => scheduleContextOf(db, row)),
-    // A finished report run in this thread whose fix did not land yet (person turns only).
+    // A finished report run in this thread whose fix did not land yet (the owner's turns only: carrying it on is theirs).
     outside || row.trigger === 'automation' || !row.threadRootId
       ? null
-      : side(async () => unlandedFixOf(db, row)),
+      : side(async () => ((await askedByMember(db, row)) ? null : unlandedFixOf(db, row))),
   ]);
   // What a background job of the agent said, from its post (resourceful-agents.md RA-31).
   const notify = outside ? null : notifyContextOf(row, trigger);

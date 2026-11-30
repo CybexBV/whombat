@@ -118,6 +118,9 @@ export async function eventFacts(tx: Db, event: EventRow): Promise<EventFacts | 
   if (isFeedbackPrincipal(actor)) return null;
   const who = actor.shortName ?? actor.name;
   if (event.type === 'message.posted' || event.type === 'message.reacted') {
+    // A member's message or reaction in a channel starts no automation: a run works as the owner, and a member wakes
+    // the assistant only by the channel's own rules, as their own turn.
+    if (actor.kind === 'person' && actor.memberAccess !== null) return null;
     const messageId = typeof payload.messageId === 'string' ? payload.messageId : null;
     if (!messageId) return null;
     const [m] = await tx.select().from(messages).where(eq(messages.id, messageId));

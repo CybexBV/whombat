@@ -18,6 +18,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { BurrowAccess } from '../auth/request';
 import { createAutomation, deleteAutomation } from '../automations/commands';
 import { activeRunCount, loadRunRow } from '../automations/store';
+import { waitingThreads } from '../chats/thread-state';
 import { loadBurrowRow } from '../commit/pipeline';
 import { dispatches, events, featureRequests, messages, vaultNetworks } from '../db/schema/index';
 import { callTool } from '../mcp/server';
@@ -242,6 +243,15 @@ describe('a feature request put to the person (TA-44, TA-45)', () => {
     expect(items.map((i) => i.item.title)).toContain('Feature request: Export devices to CSV · 7 of 10');
     expect(items[0]?.item.actions[0]?.href).toContain(message.threadRootId as string);
     expect(await activeRunCount(w.services.db, id)).toBe(0);
+    // Its thread waits for the person: nobody settles it by hand while the card waits (in a channel neither).
+    const room = {
+      burrowId: w.burrowId,
+      conversationId: message.conversationId,
+      agentId: IDS.dusty,
+      personId: IDS.mara,
+    };
+    const root = message.threadRootId as string;
+    expect(await waitingThreads(w.services.db, room, [root], w.now(), { questions: false })).toContain(root);
     // No customer words in the signed event.
     const [signed] = await w.services.db
       .select()
@@ -264,6 +274,9 @@ describe('a feature request put to the person (TA-44, TA-45)', () => {
     ).toBe(true);
     expect((await cardOf(requestId)).request?.state).toBe('decided');
     expect(await featureRequestItems(w.services.db, w.burrowId)).toEqual([]);
+    expect(await waitingThreads(w.services.db, room, [root], w.now(), { questions: false })).not.toContain(
+      root,
+    );
     // Answered once only.
     await expect(decide(requestId, 'decline')).rejects.toThrow(/isn’t waiting/);
 

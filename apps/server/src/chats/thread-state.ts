@@ -148,7 +148,7 @@ export async function endedJobs(
 
 /**
  * The threads that wait for the person: a pending approval whose card is in it (a yes or no, a key the agent asked for,
- * a Vault entry it wants to use), a question of the agent's in it that the person hasn't answered in the thread since
+ * a Vault entry it wants to use), a customer's feature request still waiting for their decision, a question of the agent's in it that the person hasn't answered in the thread since
  * (the same rule as Home's Needs you: a week unanswered, it waits no more, and a settled thread waits for nothing),
  * or a guide card still open there. With `questions: false` the agent's questions don't count: only what the person
  * must answer before the thread may settle by their hand.
@@ -183,6 +183,11 @@ export async function waitingThreads(
      where a.burrow_id = ${room.burrowId} and a.state = 'pending' and m.conversation_id = ${room.conversationId}
        and ${among(sql`coalesce(m.thread_root_id, m.id)`, rootIds)}
     ${questions}
+    union
+    select coalesce(f.thread_root_id, f.id)
+      from feature_requests r join messages f on f.id = r.message_id
+     where r.burrow_id = ${room.burrowId} and r.state = 'waiting' and f.conversation_id = ${room.conversationId}
+       and ${among(sql`coalesce(f.thread_root_id, f.id)`, rootIds)}
     union
     select coalesce(g.thread_root_id, g.id)
       from messages g

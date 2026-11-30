@@ -66,6 +66,7 @@ import {
 } from '../looks-ahead/turn';
 import { loadPrincipalRow, type PrincipalRow } from '../read/principals';
 import { withToolActivity } from '../runtime/activity-mcp';
+import { askedByMember } from '../runtime/asker';
 import { type DispatchRow, dispatchCheckout } from '../runtime/context';
 import { dispatchScopeOf, runInDispatchScope } from '../runtime/dispatch-scope';
 import { outsidersTurn } from '../runtime/person';
@@ -268,6 +269,10 @@ function turnFacts(services: Services, agentId: string, dispatchId: string | und
     unavailableActions: async () =>
       OPTIONAL_EXECUTOR_ACTION_TYPES.filter((t) => !services.approvals.hasExecutor(t)),
     automationStep: once(async () => automationStepTurn(await dispatch())),
+    memberAsked: once(async () => {
+      const row = await dispatch();
+      return !!row && (await askedByMember(db, row));
+    }),
     council: once(async () => {
       const agentRow = await agent();
       return !!agentRow && !!(await councilConnection(db, agentRow.burrowId));

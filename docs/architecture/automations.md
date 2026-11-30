@@ -15,12 +15,12 @@ published automation details read their definition and publisher from one versio
 - **Made by talking to the agent** (`automations/plans.ts`): in the person's Chat the agent proposes an automation, or a
   change to one, with `draft_automation` (a recipe or a definition; `automation_read` lists the person's automations, the
   tracker connections, connected mailboxes, Home Assistant and Protect connections a trigger can name, the servers with
-  a UPS, and how to write one). Whombat checks it, keeps it as the automation's draft and posts it in the turn's thread as an
+  a UPS, the channels that aren't archived, and how to write one). Whombat checks it, keeps it as the automation's draft and posts it in the turn's thread as an
   `automation_plan` card (`automation_plans`, one waiting per automation; a newer plan replaces it). The card's sections
   are written from the definition by core's `planSections`, and a change lists what differs from the live version.
   Turning a plan on publishes exactly its definition with the keys its steps need (`definitionGrants`); Not now sets it
-  aside and deletes an automation that was never on. An automation's own step and a turn for nobody can't propose or
-  read automations, and a step can't schedule: it finishes its work in its own turn, waiting for T3 Code. The apps have no editor: the Automations page lists automations and the agent's schedules, with
+  aside and deletes an automation that was never on. An automation's own step, a turn for nobody and a turn a member asked for
+  in a channel can't propose, read or carry on automations, and a step can't schedule: it finishes its work in its own turn, waiting for T3 Code. The apps have no editor: the Automations page lists automations and the agent's schedules, with
   On/Off, Run now or Try it, Delete and “Talk about it” (the latest plan's thread); its field suggests ideas from what is
   connected (`automationIdeas`: mail, a server, Home Assistant…). On the phone a row opens the automation's own page,
   which says what happens step by step from the definition (core's `automationFlow`, in the plan card's words) and
@@ -237,6 +237,13 @@ published automation details read their definition and publisher from one versio
   their agents' Hermes sessions, stops the runs still working on it (turns, waiting cards and approvals, a line in
   their thread) and stops following its fixes, so the customer hears nothing more. The rest of the run's thread in Chat
   and of its step outputs, approvals already answered, T3 Code threads and pull requests keep what they said.
+- **Where a run posts** (`automations/rooms.ts`, decided when the run is made): in its room when that is the
+  publisher's Chat or Feedback room or a channel that isn't archived; anything else (an archived or gone channel, a
+  task chat) falls back to the publisher's Feedback room for a recipe that assesses, else their Chat. Each run starts a
+  thread there and a later run about the same item continues it, so in a channel everyone on the Whombat sees the whole
+  run as channel messages; members see its cards without buttons, and only the owner answers its approvals. A member's
+  message or reaction starts no automation, and a member's turn in a run's thread is never served the tools that change,
+  read or carry on an automation.
 - **Telling**: a run tells the person as it posts, like any message in its room; a failed run, an approval and a
   review always notify. A saved definition's `tell` is accepted and ignored
   ([brief-removed.md](../decisions/brief-removed.md)).

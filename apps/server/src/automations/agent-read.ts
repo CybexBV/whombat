@@ -6,6 +6,7 @@
 import {
   type AgentAutomationDetail,
   type AgentAutomationSummary,
+  type AgentChannel,
   type AgentFindMyPerson,
   type AgentHomeConnection,
   type AgentMailConnection,
@@ -20,6 +21,7 @@ import {
   powerCutDefinition,
 } from '@whombat/core';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { channelRows } from '../channels/view';
 import type { Db } from '../db/client';
 import { automationPlans, automations, catalogConnections } from '../db/schema/index';
 import { HOSTS_API, seg } from '../hosts/client';
@@ -33,6 +35,7 @@ import { burrowLocale } from '../i18n/locale';
 import { forbidden } from '../lib/errors';
 import { personMailConnections } from '../mail-triggers/index';
 import type { ToolContext } from '../mcp/tools';
+import { askedByMember } from '../runtime/asker';
 import { outsidersTurn } from '../runtime/person';
 import { TRACKER_CATALOG_ID } from '../trackers/connection';
 import {
@@ -84,6 +87,11 @@ async function trackerConnectionsOf(db: Db, burrowId: string): Promise<AgentTrac
     address: r.baseUrl,
     working: r.status === 'active',
   }));
+}
+
+/** The channels an automation can post in (its `conversationId`): the ones that aren't archived, by name. */
+async function channelsOf(db: Db, burrowId: string): Promise<AgentChannel[]> {
+  return (await channelRows(db, burrowId, false)).map((r) => ({ conversationId: r.id, name: r.title }));
 }
 
 /** The person's connected mailboxes, for a mail trigger's `connectionId`. */
@@ -209,6 +217,8 @@ export async function automationsForAgent(
   if (turn.trigger === 'automation' || turn.trigger === 'feedback' || outsidersTurn(turn))
     throw forbidden(AUTOMATION_PLAN_NOT_HERE);
   const db = ctx.services.db;
+  // A member's turn in a channel: automations are the owner's to read and change.
+  if (await askedByMember(db, turn)) throw forbidden(AUTOMATION_PLAN_NOT_HERE);
   if (input.automationId) {
     const row = await loadAutomationRow(db, ctx.burrowId, input.automationId);
     const automation = await toAutomation(db, row);
@@ -240,6 +250,7 @@ export async function automationsForAgent(
     findMyPeople: await findMyPeopleOf(ctx),
     homeConnections: await homeConnectionsOf(db, ctx.burrowId),
     upsServers: await upsServersOf(ctx),
+    channels: await channelsOf(db, ctx.burrowId),
     guide: await guideNow(ctx),
   };
 }

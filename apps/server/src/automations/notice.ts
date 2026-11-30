@@ -7,6 +7,7 @@ import { webOrigin } from '../commands/burrows';
 import type { ApplyContext } from '../commit/types';
 import { postMessage } from '../domain/messages';
 import { loadConversationRow } from '../read/conversations';
+import { shortName } from '../read/principals';
 import { publisherCheck } from './authority';
 import { outsidersRun } from './runs';
 import { startsRunThread } from './steps/thread';
@@ -52,17 +53,17 @@ export async function postRunNotice(
   // Said like a colleague would: what happened to which automation, Whombat's own reason in a sentence or two, and the
   // run's page behind a link for whoever wants the steps (no run number, no bare address).
   const reason = error ? ` ${clipWords(error.replace(/\s+/g, ' ').trim(), 240)}` : '';
+  // In a channel everyone reads it and the owner hears only what mentions them: it names and mentions the publisher.
+  const owner = conversation.kind === 'channel' ? `@${shortName(who.publisher)}` : null;
   const head =
     status === 'needs_review'
-      ? `“${name}” is waiting for you to check a step.`
-      : status === 'cancelled'
-        ? `“${name}” was stopped.`
-        : `“${name}” didn’t finish.`;
+      ? `“${name}” is waiting for ${owner ?? 'you'} to check a step.`
+      : `${owner ? `${owner} ` : ''}“${name}” ${status === 'cancelled' ? 'was stopped' : 'didn’t finish'}.`;
   const posted = await postMessage(ctx, {
     conversation,
     text: `${head}${reason} [See what happened](${automationRunUrl(ctx, run.number)})`,
     threadRootId: run.threadRootId,
-    mentions: [],
+    mentions: owner ? [who.publisher.id] : [],
     dispatch: false,
     outsidersRun: outsidersRun(run.trigger),
   });

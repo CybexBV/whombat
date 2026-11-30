@@ -16,7 +16,6 @@ import {
   buildRecipe,
   buildTemplate,
   clampTier,
-  conversationLabel,
   DispatchId,
   decide,
   definitionHash,
@@ -72,6 +71,7 @@ import { mailConnectionRow } from '../mail-triggers/index';
 import { inBurrow, loadConversationRow } from '../read/conversations';
 import { engineActor, loadPrincipalRow, toActor } from '../read/principals';
 import { publishDispatch } from '../runtime/activity';
+import { askedByMember } from '../runtime/asker';
 import { outsidersTurn } from '../runtime/person';
 import type { Services } from '../services';
 import { trackerConnectionRow } from '../trackers/connection';
@@ -98,6 +98,7 @@ import {
   scheduleNext,
 } from './store';
 import { type AgainMark, resetOutput, resetStepsFrom } from './tries';
+import { archivedRoomText, automationRoomLabel, definitionConversations, roomProblems } from './visibility';
 import { hasWebhookTrigger, NO_WEBHOOK_TRIGGER_TEXT, refuseWebhookTrigger } from './webhook-trigger';
 
 /**
@@ -150,16 +151,6 @@ export async function ensureCursor(tx: Tx, burrowId: string, now: Date, automati
     });
 }
 
-/** Every conversation a definition names (triggers, steps, its own room). */
-export function definitionConversations(def: AutomationDefinition): string[] {
-  const ids = new Set<string>([def.conversationId]);
-  for (const t of def.triggers) if ('conversationId' in t) ids.add(t.conversationId);
-  for (const s of def.steps)
-    if ((s.kind === 'dispatch_agent' || s.kind === 'post_message') && s.conversation !== 'run')
-      ids.add(s.conversation);
-  return [...ids];
-}
-
 /**
  * What only the server can check about a definition: the rooms, agents and approvers it names exist in this burrow
  * (every room of it is the person's), and callback URLs are allowed.
@@ -206,9 +197,7 @@ export async function referenceCheck(
         );
     }
   }
-  for (const id of definitionConversations(def))
-    if (!(await inBurrow(ctx.tx, ctx.burrow.id, id)))
-      problems.push(`There is no conversation ${id} on this Whombat.`);
+  problems.push(...(await roomProblems(ctx.tx, ctx.burrow.id, def)));
   // The agent runs every step for the automation's person (one-agent.md OA-15): a step names no agent of its own.
   if (def.steps.some((s) => s.kind === 'dispatch_agent') && !(await automationAgent(ctx.tx, ctx.burrow.id)))
     problems.push('This Whombat has no agent to ask.');
@@ -216,8 +205,8 @@ export async function referenceCheck(
     if (s.kind === 'request_approval')
       for (const id of s.approverIds) {
         const [p] = await ctx.tx.select().from(principals).where(eq(principals.id, id));
-        if (!p || p.burrowId !== ctx.burrow.id || p.kind !== 'person')
-          problems.push(`Step “${s.id}”: approvers must be people on this Whombat.`);
+        if (!p || p.burrowId !== ctx.burrow.id || p.kind !== 'person' || p.memberAccess !== null)
+          problems.push(`Step “${s.id}”: only the owner of this Whombat can approve.`);
       }
     if (
       (s.kind === 'tracker_update' || s.kind === 'tracker_reply' || s.kind === 'tracker_decision') &&
@@ -425,7 +414,8 @@ export async function recipeFile(
   }
   const room = await loadConversationRow(tx, input.conversationId);
   if (!room || room.burrowId !== ctx.burrow.id) throw badRequest('Pick a chat on this Whombat.');
-  const label = conversationLabel(room);
+  if (archivedRoomText(room)) throw badRequest(archivedRoomText(room) ?? '');
+  const label = automationRoomLabel(room);
   // A tracker recipe's connection (report-trackers.md TA-17): one of the burrow's tracker connections, working, read by
   // a driver installed here, whose words the recipe keeps.
   let connection: string | undefined;
@@ -1542,6 +1532,9 @@ export const continueAutomationRun = defineCommand({
     if (!dispatch || dispatch.agentId !== ctx.actor.id) throw notFound('Turn');
     if (dispatch.trigger === 'automation' || outsidersTurn(dispatch) || !dispatch.threadRootId)
       throw forbidden('Only a person’s turn in the report’s thread can continue an unlanded run.');
+    // In a channel a member may reply in the run's thread: carrying the run on stays the owner's.
+    if (await askedByMember(tx, dispatch))
+      throw forbidden('Only the owner can have a report run carried on.');
     const [run] = await tx
       .select()
       .from(automationRuns)

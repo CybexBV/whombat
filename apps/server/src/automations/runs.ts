@@ -52,8 +52,8 @@ export async function createRun(session: TxSession & { now?: Date }, args: NewRu
     .from(automationRuns)
     .where(eq(automationRuns.burrowId, args.automation.burrowId));
   const id = newId('automationRun');
-  // The room its steps post in (chat-channel.md CHT-09): in the assistant shell the publisher's Chat or Feedback room
-  // when their shell doesn't show the given one; a thread there continues only if it is in that room.
+  // The room its steps post in (`runRoomOf`): the given one when it is the publisher's Chat or Feedback room or an open
+  // channel, else one of the publisher's rooms; a thread there continues only if it is in that room.
   const { conversationId, threadRootId } = await placeOf(session, args);
   const person = await runPersonOf(tx, { burrowId: args.automation.burrowId, trigger: args.trigger });
   const deadlineAt = previousReleaseStops(args)

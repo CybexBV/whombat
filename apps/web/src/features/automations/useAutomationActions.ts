@@ -15,7 +15,7 @@ import { useToast } from '../../components/Toast';
 import { liveT } from '../../i18n/live';
 import { newestSample, PLAN_TOASTS, sampleBody } from '../cards/automationPlan';
 import { draftKey, writeDraft } from '../messaging/drafts';
-import { automationPaths } from './hooks';
+import { automationPaths, automationThreadHref, useAutomationChannels } from './hooks';
 
 /** What a refusal says: the server's words, or that a person must approve first. */
 export function refusalText(res: Exclude<CommitResult<unknown>, { status: 'ok' }>): string {
@@ -166,11 +166,14 @@ export function useStartRun(burrow: string) {
  */
 export function useTalk(burrow: string) {
   const rooms = useChatRooms(burrow);
+  const channels = useAutomationChannels(burrow);
   const navigate = useNavigateHref();
+  // A plan talked about in a channel opens there; anything else in Chat or Feedback.
   const hrefOf = useCallback(
     (talk: AutomationTalk) =>
+      automationThreadHref([], channels, talk.conversationId, talk.threadRootId) ??
       chatThreadHref(rooms.feedback?.id === talk.conversationId ? 'feedback' : 'chat', talk.threadRootId),
-    [rooms.feedback?.id],
+    [rooms.feedback?.id, channels],
   );
   const go = useCallback((talk: AutomationTalk) => navigate(hrefOf(talk)), [hrefOf, navigate]);
   const open = useCallback(
