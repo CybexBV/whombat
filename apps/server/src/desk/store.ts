@@ -64,19 +64,51 @@ export async function loadWhombatName(db: Db | Tx): Promise<string | null> {
 }
 
 /**
- * The Whombat's own name as the box knows it: the one the person's app last gave (control's), else the name it was
- * given at its first start (its burrow's, which onboarding sets); null before either. What the box tells control and
- * writes next to its backups, so a bring back can say “Home” rather than a device id.
+ * A name as the screen's top bar keeps it: one line, spaces run together, at most 40 characters (a longer one ends in
+ * “…”); null when nothing is left.
  */
-export async function loadOwnName(db: Db | Tx): Promise<string | null> {
-  const given = await loadWhombatName(db);
-  if (given?.trim()) return given.trim();
+export function deskNameOf(name: string): string | null {
+  const flat = Array.from(
+    name
+      .replace(/[\s\p{Z}]+/gu, ' ')
+      .replace(/[\p{Cc}\p{Cf}\p{Cs}]/gu, '')
+      .trim(),
+  );
+  const cut = flat.length > 40 ? `${flat.slice(0, 39).join('').trimEnd()}…` : flat.join('');
+  return DeskWhombatName.safeParse(cut).success ? cut : null;
+}
+
+async function firstBurrowName(db: Db | Tx): Promise<string | null> {
   const [burrow] = await db
     .select({ name: burrows.name })
     .from(burrows)
     .orderBy(asc(burrows.createdAt), asc(burrows.id))
     .limit(1);
-  return burrow?.name?.trim() || null;
+  return burrow?.name ?? null;
+}
+
+/**
+ * Whether the box's name was given in its own Settings (a rename there keeps the burrow's name as the screen's): an app's
+ * copy of its account's name doesn't replace that one.
+ */
+export async function namedInSettings(db: Db | Tx): Promise<boolean> {
+  const given = await loadWhombatName(db);
+  if (!given) return false;
+  const own = await firstBurrowName(db);
+  return own !== null && deskNameOf(own) === given;
+}
+
+/**
+ * The Whombat's own name as the box knows it: the one the person's app last gave (control's), else the name it was
+ * given at its first start (its burrow's, which onboarding sets); null before either. What the box tells control and
+ * writes next to its backups, so a bring back can say “Home” rather than a device id.
+ */
+export async function loadOwnName(db: Db | Tx): Promise<string | null> {
+  const given = (await loadWhombatName(db))?.trim() || null;
+  const own = (await firstBurrowName(db))?.trim() || null;
+  // Named in its own Settings: the whole name, not the screen's shorter copy of it.
+  if (given && own && deskNameOf(own) === given) return own;
+  return given ?? own;
 }
 
 async function chooseScreen(tx: Tx, on: boolean, now: Date): Promise<void> {
@@ -380,7 +412,10 @@ export const setDeskName = defineCommand({
     if (!(await hasAccount(tx, await accountOf(tx, ctx.actor.id))))
       throw forbidden('Only you can name the screen’s Whombat.');
     const name = input.name.trim();
-    if ((await loadWhombatName(tx)) === name) return { name, changed: false };
+    const kept = await loadWhombatName(tx);
+    if (kept === name) return { name, changed: false };
+    // Renamed in its own Settings: the box keeps that name, whatever an app last read in its account.
+    if (kept && (await namedInSettings(tx))) return { name: kept, changed: false };
     await tx
       .insert(deskDisplay)
       .values({ id: DESK_ID, screenOn: null, whombatName: name, updatedAt: ctx.now })

@@ -647,7 +647,8 @@ appliance CG-350…CG-399 (`console-gui.md`), app AP-5830…AP-5879 (`docs/app/d
   (*Updating*; *When it matters* by default shows it only then).
 - **DK-119 The Whombat's name on the left.** The top bar's name is the Whombat's (“Home”), not the org's. The box
   doesn't know it — control's directory has it — so the app gives it (`desk.setName`) whenever it knows a different
-  one: when Settings → Screen or This Whombat opens, and after Rename. Until then the org's name. *Why:* John's choice.
+  one: when Settings → Screen or This Whombat opens, and after Rename. Until then the org's name. A name given in the
+  box's own Settings wins over the app's copy (settings-pages.md STP-09). *Why:* John's choice.
 - **DK-120 Welcome back.** When someone comes back after at least 30 minutes away (the camera sees a face, or the first
   touch), the screen starts with “Welcome back.”, how long, and up to five lines of what happened: a question waiting
   (first, with *Answer*), what the assistant finished, what went down, came back or got worse. Off in Settings, it

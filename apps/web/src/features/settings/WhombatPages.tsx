@@ -74,6 +74,7 @@ import { whombatPartPage } from './SettingsList';
 import styles from './SettingsScreen.module.css';
 import tw from './ThisWhombat.module.css';
 import { useWhombatVersions } from './version';
+import { WhombatNameSection } from './WhombatNameSection';
 
 const T = THIS_WHOMBAT_TEXT;
 
@@ -464,6 +465,8 @@ export function HelpPage({ burrow }: { burrow: string }) {
   return (
     <PartBody>
       {managed ? <ApplianceSections appliance={appliance} /> : null}
+      {/* The Whombat's own name, with Rename. */}
+      {managed ? <WhombatNameSection burrow={burrow} /> : null}
       {/* Letting Whombat support in for a while: a Whombat Link feature. */}
       {managed ? <LinkedRemoteHelp community={community} /> : null}
       {/* Telling the Whombat Team about a problem or an idea, where that is open. */}
