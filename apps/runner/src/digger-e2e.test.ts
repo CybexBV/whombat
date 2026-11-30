@@ -257,7 +257,8 @@ describe('Digger full end-to-end (runner → DiggerProvider → pod → DiggerTu
 
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'wb-digger-e2e-'));
-    mkdirSync(join(root, 'hermes'), { recursive: true });
+    // Hermes refuses a home other users can open; the test machine's umask may be 022.
+    mkdirSync(join(root, 'hermes'), { recursive: true, mode: 0o700 });
     mkdirSync(join(root, 'workspaces'), { recursive: true });
     mkdirSync(join(root, 'whombat'), { recursive: true });
     mkdirSync(join(root, 'agent-home'), { recursive: true });
