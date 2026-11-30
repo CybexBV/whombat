@@ -12,6 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.30.0",
     "@whombat/core": "workspace:*",
     "zod": "^4.6.5"
   },
