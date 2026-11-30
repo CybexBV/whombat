@@ -65,6 +65,7 @@ import { localModelDispatch } from '../local-model/check';
 import { localModelKeyOf } from '../local-model/store';
 import { lookContextOf } from '../looks/research';
 import { aheadContextOf } from '../looks-ahead/turn';
+import { messageForMember, turnReadsAsMember } from '../members/approval-view';
 import { agentNotesText } from '../memory/notes';
 import { loadConversationRow } from '../read/conversations';
 import { hydrateMessageCandidates, loadMessage, type MessageCandidate } from '../read/messages';
@@ -318,12 +319,15 @@ export async function buildDispatchContext(
     ...window,
     ...(thread ? [thread.root, ...thread.replies] : []),
   ];
-  const projected = outside
+  const forTurn = outside
     ? await forOutsiders(db, shown, {
         files: await outsidersFileIds(db, row),
         reportRootId: assessing ? row.threadRootId : null,
       })
     : await forPersonTurn(db, shown);
+  // A member's turn reads approval cards as the member's card, so its answer can't repeat what they would run.
+  const projected =
+    !outside && (await turnReadsAsMember(db, row)) ? forTurn.map((m) => messageForMember(m)) : forTurn;
   let at = 0;
   if (trigger) trigger = projected[at++] as Message;
   window = projected.slice(at, at + window.length);
