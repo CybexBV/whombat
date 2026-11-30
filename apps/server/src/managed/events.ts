@@ -24,6 +24,7 @@ import { and, asc, eq, gt, inArray, lte, max } from 'drizzle-orm';
 import { knowsChannels } from '../channels/view';
 import { canvases, conversations, principals, runs, sessionEvents } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
+import { eventForMember } from '../members/approval-view';
 import { isMemberRow } from '../members/session';
 import { loadPrincipalRow, type PrincipalRow } from '../read/principals';
 import type { BusFrame } from '../realtime/bus';
@@ -274,7 +275,9 @@ export class SessionEventLog {
       (await aboutChannel(this.services, row.topic, row.event))
     )
       return;
-    const event = await fillFrame(this.services.db, row.event, viewer);
+    const filled = await fillFrame(this.services.db, row.event, viewer);
+    // A member sees an approval card's state, not what it would run.
+    const event = isMemberRow(t.principal) ? eventForMember(filled) : filled;
     // Enrichment can wait on a read while the replay overflows or the subscription closes.
     if (sub.closed || !sub.topics.has(row.topic)) return;
     sub.subscriber.send({

@@ -52,14 +52,16 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   (`messages.list`, `.get`, `.thread`, `conversations.get`: `not_found`) and finds none in search. `channels.people`
   names the owner, every member (one the owner removed too, marked `removed`, so old messages keep a name) and the
   agent; a member's `channels.threads` leaves out a repository's picture. Everyone reads, marks unread and settles
-  threads with their own markers (`chats/read-thread.ts` `readsThreads`; a read sends the badge to the reader alone); a
-  settle sends `channel.settled` on the channel's topic, and the settle round covers channels by the owner's
-  preferences. A message in a channel notifies the people it mentions and those who wrote in its thread, members
-  included, each with their own badge (`personUnreadCounts`); an archived channel notifies and counts for the owner
-  alone. A member's own bell isn't kept, so `conversations.setNotify` isn't on their session. A connection approval's
-  arguments are filled in for the owner and the agent that asked only. A member never gets a Chat of their own or the
-  welcome. A backup file is schema 7 only when it holds a channel or a member, else 6, as before them. A channel's
-  thread links as a Chat link. [members-channels.md](../decisions/members-channels.md)
+  threads with their own markers (`chats/read-thread.ts` `readsThreads`; a read sends the badge to the reader alone
+  and reads their notifications of that thread on all their devices); a settle sends `channel.settled` on the
+  channel's topic, and the settle round covers channels by the owner's preferences. A message in a channel notifies
+  the people it mentions and those who wrote in its thread, members included, each with their own badge
+  (`personUnreadCounts`); an archived channel notifies and counts for the owner alone. A member's own bell isn't kept,
+  so `conversations.setNotify` isn't on their session. A connection approval's arguments are filled in for the owner
+  and the agent that asked only; a member sees an approval card's state, never its command or how its run went
+  (`members/approval-view.ts`, on reads and live frames). A member never gets a Chat of their own or the welcome. A
+  backup file is schema 7 only when it holds a channel or a member (its directory counts), else 6, as before them. A
+  channel's thread links as a Chat link. [members-channels.md](../decisions/members-channels.md)
 - **Search** (`read/search.ts`): Postgres full-text search over `search_documents` (English stems and the words as
   written), kept in sync by the pipeline and paged by a keyset cursor. What the asker may open is part of the query
   and every row is re-checked: the person sees every room, the agent every room but the branch rooms of switched-off

@@ -4,13 +4,14 @@
  * and settles their threads, and hears about mentions of them and replies in threads they wrote in. Needs Postgres:
  * the thread lists, unread counts and settling are SQL over the messages, markers and dispatches.
  */
-import { type Approval, api, type MemberAccess, type RealtimeEvent, topics } from '@whombat/core';
+import { type Approval, api, type MemberAccess, newId, type RealtimeEvent, topics } from '@whombat/core';
 import { and, eq, inArray } from 'drizzle-orm';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { sendMessage } from '../commands/messages';
-import { dispatches, events, notifications, principals } from '../db/schema/index';
+import { approvals, dispatches, events, messages, notifications, principals } from '../db/schema/index';
 import { onBehalfOf } from '../mcp/tools';
 import { personUnreadCounts } from '../read/conversations';
+import { loadMessageRow, loadMessages } from '../read/messages';
 import { aboutChannel } from '../realtime/hub';
 import type { HandlerContext } from '../routes/define';
 import { IDS } from '../seed/test-world';
@@ -334,6 +335,52 @@ describe('reading a channel’s thread', () => {
     } finally {
       t.services.push.control = async () => {};
     }
+  });
+});
+
+describe('a command card in a channel', () => {
+  it('shows a member where it stands, never the command or how its run went wrong', async () => {
+    const id = await newChannel('commands');
+    const messageId = await post(IDS.dusty, id, 'I need a person to say yes first.');
+    const [seed] = await t.services.db.select().from(approvals).where(eq(approvals.id, 'apr_staging-482'));
+    if (!seed) throw new Error('seed');
+    const approvalId = newId('approval');
+    await t.services.db.insert(approvals).values({
+      ...seed,
+      id: approvalId,
+      number: 7001,
+      conversationId: id,
+      messageId,
+      eventId: null,
+      actionHash: 'a'.repeat(64),
+      action: {
+        type: 'run_command',
+        params: { command: 'ssh web-1 ./deploy.sh', category: 'deploy', target: 'web-1', reason: 'Ship it' },
+      },
+      execution: { ...seed.execution, state: 'failed', error: 'permission denied on web-1' },
+    });
+    await t.services.db
+      .update(messages)
+      .set({ card: { kind: 'approval', approvalId } })
+      .where(eq(messages.id, messageId));
+    const row = await loadMessageRow(t.services.db, messageId);
+    if (!row) throw new Error('row');
+    const cardOf = async (viewer: string) => {
+      const [m] = await loadMessages(t.services.db, [row], viewer);
+      return m?.card?.kind === 'approval' ? m.card.approval : null;
+    };
+    const owner = await cardOf(IDS.mara);
+    expect(owner?.action).toMatchObject({ params: { command: 'ssh web-1 ./deploy.sh', reason: 'Ship it' } });
+    expect(owner?.execution.error).toBe('permission denied on web-1');
+    const member = await cardOf(ask);
+    expect(member).toMatchObject({
+      id: approvalId,
+      state: seed.state,
+      execution: { state: 'failed', error: null },
+    });
+    expect(JSON.stringify(member)).not.toContain('deploy.sh');
+    expect(JSON.stringify(member)).not.toContain('Ship it');
+    expect(member?.actionHash).toBeUndefined();
   });
 });
 
