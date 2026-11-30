@@ -20,6 +20,7 @@ import { allowedQuietly, osMajor, type PushFacts, pushFacts, pushStart } from '.
 import { phoneNotifications } from '../push/phoneNotifications';
 import { pushPrompt } from '../push/promptStore';
 import { devRelayToken } from '../push/registration';
+import { pushAddress } from '../push/useElsewhere';
 import { PUSH_RELAY } from './config';
 import type { ManagedPush } from './context';
 import { type NativePush, type PushAsk, registerBoxPush, registerManagedPush, savedPushState } from './push';
@@ -64,12 +65,17 @@ export const expoNativePush: NativePush = {
     return never ? 'undetermined' : 'denied';
   },
   async token() {
+    // The address also tells which Whombat a notification came from (`useElsewhere`).
+    const learnt = (address: string) => {
+      pushAddress.set(address);
+      return address;
+    };
     try {
-      return String((await Notifications.getDevicePushTokenAsync()).data);
+      return learnt(String((await Notifications.getDevicePushTokenAsync()).data));
     } catch (error) {
       // Test builds without Firebase: control's FCM stand-in delivers this token's pushes with adb
       // (`scripts/push.mjs fcm`). Never in a shipped build (the variable isn't set there).
-      if (PUSH_RELAY) return devRelayToken(Device.osBuildId ?? Device.modelName ?? 'device');
+      if (PUSH_RELAY) return learnt(devRelayToken(Device.osBuildId ?? Device.modelName ?? 'device'));
       throw error;
     }
   },

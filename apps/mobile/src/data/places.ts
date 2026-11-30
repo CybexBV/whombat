@@ -1,6 +1,7 @@
 /**
  * Places (docs/decisions/phone-shell-final.md, servers-connections-places.md): the one list of where the app goes —
- * Chat, Inbox, Servers, Connections, Automations, Files, Vault, Settings. Chat, the Inbox, Automations and Settings are
+ * Chat, Feedback, Inbox, Servers, Connections, Automations, Files, Vault, Settings. Feedback shows once its room exists
+ * (it was a button beside Chat's title). Chat, the Inbox, Automations and Settings are
  * the bar's tabs; Servers and Connections are list screens (each a list beside the picked page from the two-page width)
  * and where servers and connections live; Files and Vault are pages pushed over the tabs. Search is the magnifier at
  * the top of each tab and Usage a page of Settings, so neither is listed. Servers shows once there is a server or the
@@ -30,6 +31,7 @@ import { type PhoneGlyph, phoneThingGlyph } from './thingLook';
 
 export type PlaceId =
   | 'chat'
+  | 'feedback'
   | 'inbox'
   | 'servers'
   | 'connections'
@@ -41,6 +43,7 @@ export type PlaceId =
 /** Every place, in the order Places shows them. */
 export const PLACES: readonly PlaceId[] = [
   'chat',
+  'feedback',
   'inbox',
   'servers',
   'connections',
@@ -55,6 +58,7 @@ export function placeWords(locale?: string): Record<PlaceId, string> {
   const { t } = mobileTranslator(locale);
   return {
     chat: t('places.chat'),
+    feedback: t('places.feedback'),
     inbox: t('places.inbox'),
     servers: t('places.servers'),
     connections: t('places.connections'),
@@ -95,7 +99,7 @@ export type PlaceRoute =
   | { kind: 'tab'; tab: Tab }
   | {
       kind: 'page';
-      name: 'ServersPlace' | 'ConnectionsPlace' | 'Files' | 'Vault';
+      name: 'ServersPlace' | 'ConnectionsPlace' | 'Feedback' | 'Files' | 'Vault';
       params: { back: string };
     };
 
@@ -117,6 +121,7 @@ export function listPlaceOfScreen(name: string | undefined): ThingPlace | null {
 const PLACE_PAGES = {
   servers: PLACE_SCREENS.servers,
   connections: PLACE_SCREENS.connections,
+  feedback: 'Feedback',
   files: 'Files',
   vault: 'Vault',
 } as const satisfies Partial<Record<PlaceId, string>>;
@@ -133,6 +138,8 @@ export function placeOfScreen(name: string | undefined): PlaceId | null {
   switch (name) {
     case 'ChatRoom':
       return 'chat';
+    case 'Feedback':
+      return 'feedback';
     case 'NeedsYou':
       return 'inbox';
     case 'Automations':
@@ -215,7 +222,7 @@ export function placeLabel(place: PlaceId, count: number, broken = false, locale
   const name = placeWords(locale)[place];
   const { t } = mobileTranslator(locale);
   if (count <= 0) return name;
-  if (place === 'chat') return `${name}, ${t('places.unread', { count })}`;
+  if (place === 'chat' || place === 'feedback') return `${name}, ${t('places.unread', { count })}`;
   if (place === 'inbox') {
     const need = t('places.needs', { count });
     return broken ? `${name}, ${need}, ${t('places.broken')}` : `${name}, ${need}`;
@@ -294,8 +301,10 @@ export function placeLists(input: {
 }
 
 /** The places the sheet lists: every place, Servers only when there is a server or the hosts service runs. */
-export function sheetPlaces(shown: Record<ThingPlace, boolean>): PlaceId[] {
-  return PLACES.filter((p) => (p === 'servers' || p === 'connections' ? shown[p] : true));
+export function sheetPlaces(shown: Record<ThingPlace, boolean> & { feedback?: boolean }): PlaceId[] {
+  return PLACES.filter((p) =>
+    p === 'servers' || p === 'connections' ? shown[p] : p === 'feedback' ? !!shown.feedback : true,
+  );
 }
 
 /** With two pages, the right page while nothing from the list is open there. */

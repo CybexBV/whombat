@@ -29,6 +29,8 @@ export interface PushTaps {
   /** The tap waiting since before the burrow app was up (once). */
   take(): PushTap | null;
   subscribe(listener: (tap: PushTap) => void): () => void;
+  /** Keep a tap for the next burrow app (another Whombat opening for it), listeners or not. */
+  hold(tap: PushTap): void;
 }
 
 /** Taps arrive before or after the app is ready for them: held until someone listens, then handed over. */
@@ -39,6 +41,9 @@ export function createPushTaps(): PushTaps & { push(tap: PushTap): void } {
     push(tap) {
       if (listeners.size) for (const l of [...listeners]) l(tap);
       else pending = tap;
+    },
+    hold(tap) {
+      pending = tap;
     },
     take() {
       const t = pending;

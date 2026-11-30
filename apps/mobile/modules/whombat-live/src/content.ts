@@ -40,7 +40,8 @@ export interface ActiveActivity {
 /**
  * A notification in the shade the app may cancel once it is read (MN-04): `tag` goes back to `cancel`. A self-hosted
  * inbox push carries its `burrow`, `notificationId` and `path`; a managed push its opaque `ref` (resolved through the
- * session). `postedAt` is epoch ms (the phone's clock).
+ * session) and, from a control that adds it, `from`: which Whombat sent it, as this phone's code for it
+ * (`pushFromCode`). `postedAt` is epoch ms (the phone's clock).
  */
 export interface ShadeNotification {
   tag: string;
@@ -50,6 +51,7 @@ export interface ShadeNotification {
   notificationId?: string;
   path?: string;
   ref?: string;
+  from?: string;
 }
 
 /**

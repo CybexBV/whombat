@@ -45,10 +45,12 @@ import { noteRoute } from '../errors/nativeErrorNotes';
 import { useI18n } from '../i18n';
 import { useBurrowSwitch, useManaged } from '../managed/context';
 import { managedCopy } from '../managed/copy';
+import { expoNativePush } from '../managed/usePush';
 import { knownPushRefs } from '../push/knownRefs';
 import { PushAskSheet } from '../push/PushAskSheet';
 import { NotificationShadeBridge } from '../push/ShadeBridge';
 import { initialNotificationUrl, onNotificationTap } from '../push/taps';
+import { codeFor, ElsewhereBridge, pushAddress } from '../push/useElsewhere';
 import { ChatRoomScreen } from '../screens/ChatRoomScreen';
 import { HostTasksBridge } from '../screens/HostTasksBridge';
 import { useTheme } from '../theme/theme';
@@ -392,14 +394,37 @@ function usePushTaps(navRef: typeof navigationRef) {
       homeTab,
     ],
   );
-  // Taps from the managed root: one that opened the app (before this appliance's session was up), then each new one.
+  // A push another of the person's Whombats sent opens that Whombat, and the tap waits for it there. One whose
+  // Whombat isn't in the list (or a push without a code) opens here, as before.
+  const whombats = managed?.whombats;
+  const current = managed?.applianceId;
   const taps = managed?.taps;
+  const elsewhere = useCallback(
+    async (tap: PushTap): Promise<boolean> => {
+      if (!tap.from || !whombats || !current || !taps) return false;
+      // A tap that started the app can come before notifications registered: the address is the phone's token.
+      const address = pushAddress.get() ?? (await expoNativePush.token().catch(() => null));
+      const here = codeFor(address, current);
+      if (!here || tap.from === here) return false;
+      const list = await whombats.list().catch(() => []);
+      const other = list.find((a) => a.device !== current && codeFor(address, a.device) === tap.from);
+      if (!other) return false;
+      taps.hold(tap);
+      whombats.open(other);
+      return true;
+    },
+    [whombats, current, taps],
+  );
+  // Taps from the managed root: one that opened the app (before this appliance's session was up), then each new one.
   useEffect(() => {
     if (!taps) return;
+    const open = async (tap: PushTap) => {
+      if (!(await elsewhere(tap))) await resolve(tap);
+    };
     const pending = taps.take();
-    if (pending) void resolve(pending).catch(() => {});
-    return taps.subscribe((tap) => void resolve(tap).catch(() => {}));
-  }, [taps, resolve]);
+    if (pending) void open(pending).catch(() => {});
+    return taps.subscribe((tap) => void open(tap).catch(() => {}));
+  }, [taps, resolve, elsewhere]);
 }
 
 /**
@@ -517,6 +542,7 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
           <ConnectReturnBridge />
           <ShareIntentBridge />
           <NotificationShadeBridge />
+          <ElsewhereBridge />
           <HostTasksBridge />
           {/* A thread settled or opened again on another device, by itself or by a new message (chat-settle.md AP-6158). */}
           <ChatSettledBridge />

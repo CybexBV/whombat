@@ -53,6 +53,7 @@ object LiveNotifications {
   private const val EXTRA_NOTIFICATION = "com.whombat.live.notification"
   private const val EXTRA_PATH = "com.whombat.live.path"
   private const val EXTRA_REF = "com.whombat.live.ref"
+  private const val EXTRA_FROM = "com.whombat.live.from"
   /** Activities shown lately (key → epoch ms), so the app doesn't bring back one that timed out or was swiped away. */
   private const val RECENT_PREFS = "com.whombat.live.recent"
   private const val RECENT_MS = 24 * 60 * 60 * 1000L
@@ -151,6 +152,7 @@ object LiveNotifications {
           extras.getString(EXTRA_NOTIFICATION)?.let { put("notificationId", it) }
           extras.getString(EXTRA_PATH)?.let { put("path", it) }
           extras.getString(EXTRA_REF)?.let { put("ref", it) }
+          extras.getString(EXTRA_FROM)?.let { put("from", it) }
         }
       }
   }
@@ -236,12 +238,14 @@ object LiveNotifications {
     "generic" to R.string.whombat_push_generic,
   )
 
-  fun pushTapUrl(kind: String, ref: String): String =
+  /** `from`: which Whombat sent the push, so a tap opens that one. */
+  fun pushTapUrl(kind: String, ref: String, from: String? = null): String =
     Uri.Builder()
       .scheme(LiveDisplay.SCHEME)
       .authority("push")
       .appendQueryParameter("kind", kind)
       .appendQueryParameter("ref", ref)
+      .apply { if (from != null) appendQueryParameter("from", from) }
       .build()
       .toString()
 
@@ -283,8 +287,14 @@ object LiveNotifications {
       .setPublicVersion(lockScreen)
       .setOnlyAlertOnce(true)
       .setAutoCancel(true)
-      .setContentIntent(openIntent(context, pushTapUrl(kind, push.ref)))
-      .addExtras(Bundle().apply { putString(EXTRA_KIND, kind); putString(EXTRA_REF, push.ref) })
+      .setContentIntent(openIntent(context, pushTapUrl(kind, push.ref, push.from)))
+      .addExtras(
+        Bundle().apply {
+          putString(EXTRA_KIND, kind)
+          putString(EXTRA_REF, push.ref)
+          if (push.from != null) putString(EXTRA_FROM, push.from)
+        },
+      )
     if (push.body != null) builder.setStyle(NotificationCompat.BigTextStyle().bigText(push.body))
     context.getSystemService(NotificationManager::class.java)
       ?.notify(GENERIC_TAG + push.tag, INBOX_ID, builder.build())

@@ -18,6 +18,18 @@ describe('iOS push payloads', () => {
     expect(managedPush(p)).toEqual({ kind: 'mention', ref: REF });
   });
 
+  it('keeps which Whombat sent it, on the push and in the shade', () => {
+    const from = 'gzrQKpY9BK36_PB_nhZoqV';
+    expect(managedPush(pushPayload(remote({ w: { kind: 'message', ref: REF, from } })))).toEqual({
+      kind: 'message',
+      ref: REF,
+      from,
+    });
+    expect(
+      shadeEntry({ date: 1, request: remote({ w: { kind: 'message', ref: REF, from } }, 't') })?.from,
+    ).toBe(from);
+  });
+
   it('falls back to content.data for a local notification', () => {
     const p = pushPayload({ content: { data: { path: '/c/general' } }, trigger: null });
     expect(p).toEqual({ path: '/c/general' });

@@ -30,6 +30,7 @@ describe('Places (phone-shell-final.md)', () => {
   it('lists the places, Servers and Connections right after the Inbox; no Search, Usage or Overview', () => {
     expect(PLACES.map((p) => placeWords()[p])).toEqual([
       'Chat',
+      'Feedback',
       'Inbox',
       'Servers',
       'Connections',
@@ -82,6 +83,21 @@ describe('Places (phone-shell-final.md)', () => {
     expect(listPlaceOfScreen('ServersPlace')).toBe('servers');
     expect(listPlaceOfScreen('ConnectionsPlace')).toBe('connections');
     expect(listPlaceOfScreen('Connections')).toBeNull();
+  });
+
+  it('opens Feedback as a page from Places, only once its room exists', () => {
+    expect(placeRoute('feedback', 'Inbox')).toEqual({
+      kind: 'page',
+      name: 'Feedback',
+      params: { back: 'Inbox' },
+    });
+    expect(placeOfScreen('Feedback')).toBe('feedback');
+    expect(sheetPlaces({ servers: false, connections: true })).not.toContain('feedback');
+    expect(sheetPlaces({ servers: false, connections: true, feedback: true }).slice(0, 3)).toEqual([
+      'chat',
+      'feedback',
+      'inbox',
+    ]);
   });
 
   it('shows Servers in the sheet only when it holds something', () => {

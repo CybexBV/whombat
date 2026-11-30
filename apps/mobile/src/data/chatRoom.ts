@@ -52,8 +52,8 @@ export function roomStage(
 }
 
 /**
- * The Chat tab's badge (AP-2452): what is unread in Chat and in Feedback, which is reached from Chat's header (its own
- * badge says how much of it is Feedback's).
+ * The Chat tab's badge (AP-2452): what is unread in Chat and in Feedback, which is one of Places (its row there says
+ * how much of it is Feedback's).
  */
 export function chatTabCount(rooms: ChatRooms): number {
   return (rooms.chat?.unread ?? 0) + (rooms.feedback?.unread ?? 0);

@@ -33,6 +33,27 @@ null) and the menu and the list fell back to the id.
 
 AP-3089 kept.
 
+## The Whombat in the phone's top row (AP-10070…AP-10079)
+
+John, 2026-11-30: “In the mobile apps I see a button at the top of the screen, at least in the Dutch version. I want
+it removed. And I want an option in the top bar to switch between the appliances, and it must show whether there is a
+notification for that appliance, so it is clear you have to switch.” The button was Feedback beside Chat's title. I
+showed a mockup (the name at the top of every tab, a red count, the sheet with each Whombat's count); John: “Klopt”,
+and to show the name with one Whombat too, since it invites making more.
+
+| ID | Decision | Why |
+|---|---|---|
+| AP-10070 | **The open Whombat sits in every tab's top row** (`ui/whombatButton.tsx`, in `TabTop` between what the tab keeps beside its title and Search): its first letter in a round `btn` mark, its name (14/600, at most 112 pt) and a chevron on an `sf2` pill, a 44 pt (48 dp) target. Below a 360 pt page or above 1.3× text the mark stands alone. It shows with one Whombat too. Not in the demo world, nor on a community box (no organization's list, as Settings). | One tap to switch from anywhere; a lone Whombat's name says where you are and that there can be more. |
+| AP-10071 | **A tap opens the switcher's sheet** (`WhombatsSheet`, AP-3084), its rows now with the letter mark. Settings → Switch Whombat stays. | The sheet already lists, opens and claims as the web's menu does. |
+| AP-10072 | **A red count on the button says what waits elsewhere**: the notifications in the phone's shade that the person's other Whombats sent (`push/elsewhere.ts`). In the sheet such a Whombat says “2 new”, or “Waiting for your approval” when one is an approval, with its count in a red pill. Read again when a push comes, when the app comes to the front, after the shade check removed what was read, and every 20 s while open (a swipe in the shade tells the app nothing). | The shade is the one place on the phone that knows what another Whombat sent; a count from it needs no session to the other boxes. |
+| AP-10073 | **Control marks every push with `from`, this phone's code for the Whombat that sent it** (whombat-cloud CL-294): HMAC-SHA256 keyed with the phone's push address over `whombat push from\n<device id>`, 22 base64url characters (`pushFromCode`, `@whombat/client/managed`). The app learns its address when it registers and makes the code for each Whombat; Android keeps it on the notification (`from` extra, the shade, the tap's URL), iOS reads it from `w.from`. A push without a code, or one read before the phone knows its address, counts as the open Whombat's, as before. | Apple and Google never see a device's id (control's rule for the collapse id); keyed with the phone's own address the code differs per phone. |
+| AP-10074 | **The shade check only looks at the open Whombat's notifications.** | Another Whombat's refs mean nothing to the open one: `push.resolve` answered “not found” and the check removed them as gone. |
+| AP-10075 | **Tapping another Whombat's notification opens that Whombat, and the tap opens its item there** (`usePushTaps`: the tap is held for the next Whombat's app, `PushTaps.hold`). One whose Whombat isn't in the list opens on the open one, as before. | “Tap the notification” should lead to what it is about. |
+| AP-10076 | **Feedback leaves Chat's title for Places** (`PlaceId` `feedback`, after Chat, once the room exists, with its own unread count; a page with “‹ …” naming where it was opened). Chat's row in Places counts Chat alone; the Chat tab's badge still counts both. Search lists Feedback only when it exists. | The button John asked to remove was the only way to Feedback; Places is where the other places are. |
+| AP-10077 | **No contract change**: `from` is in control's provider payloads and the app's reading of them, which are their own. The Android module changes, so the phone app is a new build. | |
+
+AP-10078, AP-10079 kept.
+
 ## whombat-app 0.104.0
 
 Checks: `pnpm check`; `e2e-managed/switcher.spec.ts` against the fake world (one Whombat: no button; two: the menu,
