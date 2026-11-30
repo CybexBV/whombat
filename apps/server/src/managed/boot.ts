@@ -27,7 +27,6 @@ import { registerBoxBackupSource } from '../home/box-backup';
 import { registerLooksAheadSource } from '../looks-ahead/inbox';
 import type { Services } from '../services';
 import { useShares } from '../shares/publish';
-import { useUpdateChannel } from './update-channel';
 import { startShareRound } from '../shares/round';
 import { teamReportsLeftLink, useTeamReports } from '../team-reports/control';
 import { startTeamReportsFollow, teamReportsLinkChanged } from '../team-reports/follow';
@@ -62,6 +61,7 @@ import { SessionEndpoint } from './session/endpoint';
 import { secureResponder } from './session/secure';
 import { tellThePerson } from './tell-person';
 import { bestWayPage } from './trust';
+import { useUpdateChannel } from './update-channel';
 import { registerUpdateOwnerSource } from './update-inbox';
 
 /**

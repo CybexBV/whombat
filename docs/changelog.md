@@ -5,6 +5,11 @@ them once they have been tried on Beta.
 
 ## 30 November 2026
 
+- People you invite see only what a request for your OK is about and whether it was answered, never the command or
+  message it would send.
+- With your own update hours set, an update no longer starts installing just after they end, and Update now only
+  shows when pressing it really installs the update sooner.
+- Setting up your backups with your passkey no longer sits on “Saving…” for minutes after Whombat Link took it.
 - Digger answers about a third of a second sooner: it keeps Claude ready between your messages.
 - Use Digger works: it no longer says Claude isn’t installed when it is.
 - On Beta you can try Digger, Whombat’s own quicker way to run your assistant: switch on Use Digger in Settings → AI
@@ -23,10 +28,12 @@ them once they have been tried on Beta.
   channels, each with how many threads have something new, an @ when someone named you, and a dot while your
   assistant is working there.
 - A channel can be for everyone or only for the people you pick. Choose the channels when you invite someone, or
-  switch people on and off in the channel’s settings; someone you switch off no longer sees it.
-- You can make someone an admin: they see every channel, make channels and invite people. Your own chat and settings
-  stay yours.
-- Your assistant doesn’t tell anyone what was said in a channel they can’t see.
+  switch people on and off in the channel’s settings; someone you switch off no longer sees it. Right after your
+  Whombat updates from an older release, channels for only some people wait for its next update.
+- You can make someone an admin: they see every channel, make channels and invite people, and see the invitations
+  they sent. Your own chat and settings stay yours.
+- Your assistant doesn’t tell anyone what was said in a channel they can’t see, not even from its earlier
+  conversations.
 - When an automation asks your OK to fix something, its card now says what will change, and a customer's report is
   named by that change instead of the customer's own title. Automations you already have get the new card by
   themselves.

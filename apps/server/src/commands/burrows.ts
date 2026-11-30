@@ -49,7 +49,6 @@ import { replaceAvatar } from '../files/avatars';
 import { gatewayConnectionOf, gatewayName, isGatewayCatalogId, switchesOf } from '../gateway/store';
 import { ApiError, conflict, notFound } from '../lib/errors';
 import { iso } from '../lib/time';
-import { betaOnlyAllowed, updateChannelOf } from '../managed/update-channel';
 import {
   KEY_ORIGIN_TEXT,
   keyFor,
@@ -57,6 +56,7 @@ import {
   localModelKeyOf,
   sealLocalModelKey,
 } from '../local-model/store';
+import { betaOnlyAllowed, updateChannelOf } from '../managed/update-channel';
 import { agentRuntimeOf, loadPrincipalRow, toActor } from '../read/principals';
 import { burrowView } from '../read/views';
 import type { Services } from '../services';
