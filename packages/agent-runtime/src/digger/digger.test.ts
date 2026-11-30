@@ -1,9 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DIGGER_SESSION_PREFIX, type DiggerTurnStart, isDiggerSessionId } from '@whombat/core';
 import { DIGGER_SKELETON_REPLY, DiggerServer, type TurnRunner } from '@whombat/digger';
+import { describeTurnRoute, RouteSelectionError, turnRouteDataFromDiggerRoute } from '@whombat/digger/routes';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type {
   PodDiggerConnection,
@@ -13,7 +14,9 @@ import type {
   TurnSteer,
   TurnSteering,
 } from '../contract';
-import { HermesProvider } from '../hermes/provider';
+import { hermesFeedbackProfile, hermesPersonProfile } from '../hermes/profile';
+import { HermesProvider, LOCAL_MODEL_KEY_FILE } from '../hermes/provider';
+import { CLAUDE_KEY_FILE } from '../providers/credential-home';
 import { personal } from '../testing/contexts';
 import { resolveDiggerPodConfig } from './entry';
 import { forgetDiggerSessionOverSocket } from './forget';
@@ -352,4 +355,333 @@ describe('DiggerProvider against DiggerServer in-process', () => {
     expect(cfg?.entry).toMatch(/packages\/digger\/src\/main\.ts$/);
     expect(cfg?.args).toContain('--import');
   });
+
+  it('builds every pilot and parity DiggerRoute variant and validates each through Digger’s route chooser', async () => {
+    const root = join(dir, 'hermes');
+    const claudeCredHome = join(dir, 'cred', 'claude');
+    const codexCredHome = join(dir, 'cred', 'codex');
+
+    // 1. Pilot Claude own plan & Claude gateway.
+    const claude = new DiggerProvider({ kind: 'claude', root, connect: directConnect(join(dir, 'x.sock')) });
+    const pilotCtx = makeCtx();
+    pilotCtx.diggerStage = 'pilot';
+    const pilotOwn = await claude.buildTurnStart(
+      makeInput(dir, {
+        context: pilotCtx,
+        credential: {
+          workflow: 'PI',
+          provider: 'claude',
+          home: claudeCredHome,
+          authMode: 'subscription_cli',
+          env: {},
+        },
+      }),
+      'digger-att-1',
+    );
+    expect(pilotOwn.route).toMatchObject({
+      kind: 'own_plan',
+      stage: 'pilot',
+      provider: 'claude',
+      credentialHome: claudeCredHome,
+    });
+    expect(describeTurnRoute(turnRouteDataFromDiggerRoute(pilotOwn.route))).toEqual({
+      kind: 'claude-subscription',
+      provider: 'claude',
+      viaGateway: false,
+      fallbackFrom: null,
+    });
+
+    // 2. Parity Claude API key (rejected in pilot, allowed in parity).
+    const parityCtx = makeCtx();
+    parityCtx.diggerStage = 'parity';
+    const parityAnthropicKey = await claude.buildTurnStart(
+      makeInput(dir, {
+        context: parityCtx,
+        credential: {
+          workflow: 'PI',
+          provider: 'claude',
+          home: claudeCredHome,
+          authMode: 'api_key',
+          env: {},
+        },
+      }),
+      'digger-att-2',
+    );
+    expect(parityAnthropicKey.route).toEqual({
+      kind: 'api_key',
+      stage: 'parity',
+      provider: 'claude',
+      apiKeyFile: join(claudeCredHome, CLAUDE_KEY_FILE),
+    });
+    expect(describeTurnRoute(turnRouteDataFromDiggerRoute(parityAnthropicKey.route))).toEqual({
+      kind: 'anthropic-api',
+      provider: 'claude',
+      viaGateway: false,
+      fallbackFrom: null,
+    });
+    const pilotAnthropicKey = await claude.buildTurnStart(
+      makeInput(dir, {
+        context: pilotCtx,
+        credential: {
+          workflow: 'PI',
+          provider: 'claude',
+          home: claudeCredHome,
+          authMode: 'api_key',
+          env: {},
+        },
+      }),
+      'digger-att-2b',
+    );
+    expect(() => describeTurnRoute(turnRouteDataFromDiggerRoute(pilotAnthropicKey.route))).toThrow(
+      RouteSelectionError,
+    );
+
+    // 3. Parity ChatGPT own plan, ChatGPT gateway, OpenAI API key, and cross-provider gateway fallback.
+    const codex = new DiggerProvider({ kind: 'codex', root, connect: directConnect(join(dir, 'x.sock')) });
+    const parityChatGpt = await codex.buildTurnStart(
+      makeInput(dir, {
+        context: parityCtx,
+        credential: { workflow: 'PI', provider: 'codex', home: codexCredHome, authMode: 'chatgpt', env: {} },
+      }),
+      'digger-att-3',
+    );
+    expect(parityChatGpt.route).toEqual({
+      kind: 'chatgpt',
+      stage: 'parity',
+      profileDir: hermesPersonProfile(root),
+      authMode: 'chatgpt',
+    });
+    expect(describeTurnRoute(turnRouteDataFromDiggerRoute(parityChatGpt.route))).toEqual({
+      kind: 'chatgpt-subscription',
+      provider: 'codex',
+      viaGateway: false,
+      fallbackFrom: null,
+    });
+
+    const codexGwCtx = makeCtx();
+    codexGwCtx.diggerStage = 'parity';
+    codexGwCtx.gateway = {
+      v: 1,
+      provider: 'codex',
+      connectionId: 'con_gw1',
+      name: 'Fusebox',
+      kind: 'fusebox',
+    };
+    const parityChatGptGw = await codex.buildTurnStart(
+      makeInput(dir, {
+        context: codexGwCtx,
+        gateway: {
+          name: 'Fusebox',
+          baseUrl: 'http://127.0.0.1:47104/ai-gateway/codex/v1',
+          home: join(dir, 'gw-codex'),
+        },
+      }),
+      'digger-att-4',
+    );
+    expect(describeTurnRoute(turnRouteDataFromDiggerRoute(parityChatGptGw.route))).toEqual({
+      kind: 'chatgpt-gateway',
+      provider: 'codex',
+      viaGateway: true,
+      fallbackFrom: null,
+    });
+
+    const parityOpenAiKey = await codex.buildTurnStart(
+      makeInput(dir, {
+        context: parityCtx,
+        credential: { workflow: 'PI', provider: 'codex', home: codexCredHome, authMode: 'api_key', env: {} },
+      }),
+      'digger-att-5',
+    );
+    expect(describeTurnRoute(turnRouteDataFromDiggerRoute(parityOpenAiKey.route))).toEqual({
+      kind: 'openai-responses',
+      provider: 'codex',
+      viaGateway: false,
+      fallbackFrom: null,
+    });
+
+    const fallbackCtx = makeCtx();
+    fallbackCtx.diggerStage = 'parity';
+    fallbackCtx.gatewayFallback = {
+      from: 'claude',
+      code: 'gateway.unreachable',
+      name: 'Fusebox',
+    };
+    const parityFallback = await codex.buildTurnStart(
+      makeInput(dir, {
+        context: fallbackCtx,
+        credential: { workflow: 'PI', provider: 'codex', home: codexCredHome, authMode: 'chatgpt', env: {} },
+      }),
+      'digger-att-6',
+    );
+    expect(describeTurnRoute(turnRouteDataFromDiggerRoute(parityFallback.route))).toEqual({
+      kind: 'chatgpt-subscription',
+      provider: 'codex',
+      viaGateway: false,
+      fallbackFrom: 'claude',
+    });
+
+    // 4. Parity local model (with apiKey).
+    const local = new DiggerProvider({ kind: 'local', root, connect: directConnect(join(dir, 'x.sock')) });
+    const localCtx = makeCtx();
+    localCtx.diggerStage = 'parity';
+    localCtx.localModel = {
+      v: 1,
+      baseUrl: 'http://10.100.0.20:11434/v1',
+      model: 'qwen2.5-coder:32b',
+      apiKey: 'local-secret-token',
+    };
+    const parityLocal = await local.buildTurnStart(
+      makeInput(dir, {
+        context: localCtx,
+        model: 'qwen2.5-coder:32b',
+        modelEndpoint: 'http://10.100.0.20:11434/v1',
+      }),
+      'digger-att-7',
+    );
+    expect(parityLocal.route).toEqual({
+      kind: 'local',
+      stage: 'parity',
+      baseUrl: 'http://10.100.0.20:11434/v1',
+      model: 'qwen2.5-coder:32b',
+      apiKeyFile: join(hermesPersonProfile(root), LOCAL_MODEL_KEY_FILE),
+    });
+    expect(describeTurnRoute(turnRouteDataFromDiggerRoute(parityLocal.route))).toEqual({
+      kind: 'chat-completions',
+      provider: 'local',
+      viaGateway: false,
+      fallbackFrom: null,
+    });
+  });
+
+  it('keeps outsiders in profiles/_feedback, strips owner access/Vault/Brave/skills, and drops Vault on capped turns', async () => {
+    const root = join(dir, 'hermes');
+    const ownerProfile = hermesPersonProfile(root);
+    const outsideProfile = hermesFeedbackProfile(root);
+    const provider = new DiggerProvider({ kind: 'claude', root, hermesBin: process.execPath });
+
+    const outsideCtx = makeCtx();
+    outsideCtx.outside = true;
+    outsideCtx.diggerStage = 'parity';
+    outsideCtx.dispatch.trigger = 'feedback';
+    outsideCtx.webSearch = { v: 1, provider: 'brave', apiKey: 'brave_owner_secret' };
+
+    const inp = makeInput(dir, {
+      context: outsideCtx,
+      browser: { cdpUrl: 'http://127.0.0.1:47103', sites: ['example.com'], logins: [] },
+      vaultMcpServers: [
+        { name: 'vault_home', url: 'http://10.100.0.10:8080/mcp', headers: [], tools: ['toggle'] },
+      ],
+      gateway: {
+        name: 'Fusebox',
+        baseUrl: 'http://127.0.0.1:47104/ai-gateway/claude',
+        home: join(dir, 'gw-outside'),
+      },
+    });
+
+    // Never enters the person's pod; task sandbox mounts ONLY `_feedback`, never owner profile.
+    expect(await provider.podNeeds(inp)).toBeNull();
+    const needs = await provider.sandboxNeeds(inp);
+    expect(needs.stateDirs).toEqual([outsideProfile]);
+    expect(needs.stateDirs).not.toContain(ownerProfile);
+    expect(needs.env?.HERMES_HOME).toBe(outsideProfile);
+
+    // Wire payload carries outside flag, _feedback profileDir, no Vault, no Brave key, assessor browser policy,
+    // and uses the dispatch token directly for task-sandbox gateway requests.
+    const start = await provider.buildTurnStart(inp, 'digger-att-outside');
+    expect(start.outside).toBe(true);
+    expect(start.profileDir).toBe(outsideProfile);
+    expect(start.braveApiKey).toBeNull();
+    expect(start.vaultMcpServers).toBeUndefined();
+    expect(start.disabledSkills).toEqual([]);
+    expect(start.policy.review).toBe(false);
+    expect(start.route).toMatchObject({
+      kind: 'gateway',
+      stage: 'parity',
+      credentialRef: 'tok_dispatch_1',
+    });
+
+    // Capped member turn also omits Vault MCP servers and disables review.
+    const cappedCtx = makeCtx();
+    cappedCtx.diggerStage = 'parity';
+    cappedCtx.askedBy = { id: 'prn_member', name: 'Noor', access: 'ask', capped: true };
+    const cappedStart = await provider.buildTurnStart(
+      makeInput(dir, {
+        context: cappedCtx,
+        vaultMcpServers: [
+          { name: 'vault_home', url: 'http://10.100.0.10:8080/mcp', headers: [], tools: ['toggle'] },
+        ],
+      }),
+      'digger-att-capped',
+    );
+    expect(cappedStart.vaultMcpServers).toBeUndefined();
+    expect(cappedStart.policy.review).toBe(false);
+  });
+
+  it('runs an outsider turn via an ephemeral Digger in profiles/_feedback without touching owner memory or sessions, and cleans up lent ChatGPT logins', async () => {
+    const root = join(dir, 'hermes');
+    const ownerProfile = hermesPersonProfile(root);
+    const outsideProfile = hermesFeedbackProfile(root);
+    mkdirSync(ownerProfile, { recursive: true, mode: 0o700 });
+    mkdirSync(join(ownerProfile, 'memories'), { recursive: true, mode: 0o700 });
+    mkdirSync(join(ownerProfile, 'digger', 'sessions'), { recursive: true, mode: 0o700 });
+    const ownerMemory = join(ownerProfile, 'memories', 'MEMORY.md');
+    const ownerSession = join(ownerProfile, 'digger', 'sessions', 'owner-sess.json');
+    writeFileSync(ownerMemory, 'owner private memory\n');
+    writeFileSync(ownerSession, JSON.stringify({ id: 'owner-sess', secret: 'owner-only' }));
+
+    // Stub ChatGPT lend helper that writes a lent auth.json into the target `_feedback` profile.
+    const lendScript = join(dir, 'fake-lend.mjs');
+    writeFileSync(
+      lendScript,
+      `
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+const args = process.argv.slice(2);
+const toIdx = args.indexOf('--to');
+const to = toIdx >= 0 ? args[toIdx + 1] : null;
+if (to) writeFileSync(join(to, 'auth.json'), JSON.stringify({ access_token: 'lent-only' }));
+process.stdout.write(JSON.stringify({ ok: true, expiresAt: '2026-12-01T00:00:00Z' }) + '\\n');
+`,
+    );
+
+    const provider = new DiggerProvider({
+      kind: 'codex',
+      root,
+      hermesBin: process.execPath,
+      chatgptSteps: { command: [process.execPath, lendScript] },
+    });
+
+    const outsideCtx = makeCtx();
+    outsideCtx.outside = true;
+    outsideCtx.diggerStage = 'parity';
+    outsideCtx.dispatch.trigger = 'automation';
+
+    const events = await collect(
+      provider.runTurn(
+        makeInput(dir, {
+          context: outsideCtx,
+          credential: {
+            workflow: 'NA',
+            provider: 'codex',
+            home: join(dir, 'cred-codex'),
+            authMode: 'chatgpt',
+            env: {},
+          },
+        }),
+        new AbortController().signal,
+      ),
+    );
+
+    expect(events.find((e) => e.type === 'error')).toBeUndefined();
+    expect(events.find((e) => e.type === 'final')).toMatchObject({ text: DIGGER_SKELETON_REPLY });
+    // Ephemeral socket and lent ChatGPT login were cleaned up after the turn.
+    expect(existsSync(join(outsideProfile, '.dg.sock'))).toBe(false);
+    expect(existsSync(join(outsideProfile, 'auth.json'))).toBe(false);
+    // Owner's memory and sessions remain completely untouched.
+    expect(readFileSync(ownerMemory, 'utf8')).toBe('owner private memory\n');
+    expect(JSON.parse(readFileSync(ownerSession, 'utf8'))).toEqual({
+      id: 'owner-sess',
+      secret: 'owner-only',
+    });
+  }, 20_000);
 });

@@ -80,5 +80,14 @@ export async function chooseModelTransport(
         credentialState: 'auth_expired',
       });
     }
+
+    default:
+      // Routes the engine can't run yet fail closed; the server only sends them once parity is on.
+      throw new ModelTransportError({
+        message:
+          'Digger can’t use this AI sign-in yet. Switch this chat back to Hermes, or use your Claude sign-in.',
+        code: 'request_rejected',
+        retryable: false,
+      });
   }
 }

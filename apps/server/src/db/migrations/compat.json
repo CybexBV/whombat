@@ -339,6 +339,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Digger pilot server state (docs/digger/plan.md): a new table chat_thread_engines (per-thread engine apart from model choice, cascading with messages and burrows), a defaulted boolean burrows.digger_new_chats (default false), a defaulted text dispatches.engine (default 'hermes'), and a nullable text[] hermes_session_drops.dispatch_ids. The release before it reads and writes past them and continues every thread on Hermes."
+    },
+    "0055_digger_all_turns": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Digger parity boundary switch (docs/digger/plan.md): a defaulted boolean burrows.digger_all_turns (default false). Older releases read and write past it and keep their existing pilot or Hermes behavior."
     }
   }
 }

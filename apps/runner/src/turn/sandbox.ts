@@ -357,6 +357,15 @@ export async function openSandbox(
   if (session.mcpUrl) input.mcp = { ...input.mcp, url: session.mcpUrl };
 }
 
+/** Digger may use its development fake model only beside the scripted Hermes, never in production. */
+function scriptedDiggerAllowed(deps: TurnScope['deps']): boolean {
+  return (
+    process.env.NODE_ENV !== 'production' &&
+    (deps.host?.env?.NODE_ENV ?? process.env.NODE_ENV) !== 'production' &&
+    deps.registry.hermesScripted?.() === true
+  );
+}
+
 /**
  * gh through Whombat in a person's pod (AGH-02): the turn's service in its folder of the pod's commands, which every
  * command of the turn sees at `/run/whombat/gh.sock`; the same service fetches from GitHub for the agent's git
@@ -448,10 +457,7 @@ async function admitToPod(
   const { managed, input, step } = plan;
   const pods = deps.pods;
   if (!pods) throw new Error('no pods here');
-  const allowScriptedDigger =
-    process.env.NODE_ENV !== 'production' &&
-    (deps.host?.env?.NODE_ENV ?? process.env.NODE_ENV) !== 'production' &&
-    deps.registry.hermesScripted?.() === true;
+  const allowScriptedDigger = scriptedDiggerAllowed(deps);
   const shape: PodShape = {
     profile: needs.profile,
     bin: needs.bin,

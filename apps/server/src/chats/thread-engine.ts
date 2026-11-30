@@ -1,11 +1,11 @@
 /**
  * Per-thread agent engine storage (`chat_thread_engines`), kept apart from model choice (`chat_thread_runtimes`).
  *
- * A thread keeps the engine it started with: no row means Hermes. When the burrow's `diggerNewChats` switch is on,
- * new private Chat threads started by the owner record `digger` on their root message; deleting that root message
- * cascades the row away.
+ * A thread keeps the engine it started with: no row means Hermes. While `diggerAllTurns` is on, every new top-level
+ * thread in any room records `digger` on its root message. Otherwise, while `diggerNewChats` is on, new private Chat
+ * threads started by the owner record `digger`. Deleting the root message cascades the row away.
  */
-import { type AgentEngine, DEFAULT_AGENT_ENGINE, diggerNewChatsOn } from '@whombat/core';
+import { type AgentEngine, DEFAULT_AGENT_ENGINE, diggerAllTurnsOn, diggerNewChatsOn } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import type { ApplyContext } from '../commit/types';
 import type { Db, Tx } from '../db/client';
@@ -51,14 +51,27 @@ export async function recordThreadEngine(
 }
 
 /**
- * Records `digger` for a new top-level thread opened by the owner in their own private Chat while `diggerNewChats`
- * is on. All other rooms, members and system/agent-opened threads keep the default (`hermes`).
+ * Records `digger` for a new top-level thread:
+ * - While `diggerAllTurns` is on, every new thread in any room (private Chat, channels with members, etc.) starts on
+ *   Digger.
+ * - Otherwise, while `diggerNewChats` is on, only a new private Chat thread opened by the owner starts on Digger.
+ * - When both switches are off, no row is written (default `hermes`).
  */
 export async function recordNewChatThreadEngine(
   ctx: Pick<ApplyContext, 'tx' | 'actor' | 'burrow' | 'now'>,
   conversation: Pick<ConversationRow, 'id' | 'kind' | 'taskKey' | 'dmAgentId' | 'dmPersonId'>,
   rootId: string,
 ): Promise<void> {
+  if (diggerAllTurnsOn(ctx.burrow)) {
+    await recordThreadEngine(ctx.tx, {
+      rootId,
+      burrowId: ctx.burrow.id,
+      conversationId: conversation.id,
+      engine: 'digger',
+      now: ctx.now,
+    });
+    return;
+  }
   if (!diggerNewChatsOn(ctx.burrow)) return;
   if (ctx.actor.kind !== 'person') return;
   if (chatRoomOf(conversation) !== 'chat') return;

@@ -56,6 +56,8 @@ export function toBurrow(row: BurrowRow, aiGateway: BurrowAiGateway | null = nul
     place: placeOfBurrow(row),
     // Developer switch: new private Chat threads start on Digger (default false).
     diggerNewChats: row.diggerNewChats === true,
+    // Developer switch: every turn Digger can run starts on Digger (default false).
+    diggerAllTurns: row.diggerAllTurns === true,
   };
 }
 

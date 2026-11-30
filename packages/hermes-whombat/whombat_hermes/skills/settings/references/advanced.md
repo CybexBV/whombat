@@ -7,6 +7,7 @@ The AI programs, the AI gateway and a custom AI model (an OpenAI-compatible serv
 - Remove the custom AI model — `burrows.clearLocalModel` · change, always asks
 - Turn off web search — `burrows.clearWebSearch` · change, always asks
 - Send the AI through the AI gateway, or stop — `burrows.setAiGateway` · change, always asks
+- Run every turn Digger can run on Digger, or stop — `burrows.setDiggerAllTurns` · change
 - Start new private chats on Digger, or stop — `burrows.setDiggerNewChats` · change
 - Set a custom AI model (https service or network server; may need a key) — `burrows.setLocalModel` · theirs: send them there
 - Turn on web search with a Brave Search key — `burrows.setWebSearch` · theirs: send them there
