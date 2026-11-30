@@ -78,6 +78,7 @@ import {
   ClaudeSparePool,
   computeSpareKey,
   hashSubscriptionCredentials,
+  hasSubscriptionSpareExpiryMargin,
   isClaudeSpareEnabled,
   prepareClaudeSpawnArgs,
   type SpareSpawnSpec,
@@ -506,9 +507,17 @@ export class ClaudeModelTransport implements ModelTransport {
       const cwd = this.#options.workdir ?? stableWorkdir(this.#options.tmpRoot);
       const realSubConfigDir = this.#options.mode === 'subscription' ? configDirForEnv(env) : null;
       const telemetry = this.#options.mode === 'gateway' ? false : (this.#options.telemetry ?? true);
-      const canUseSpare = !(this.#options.mode === 'subscription' && Boolean(env[OAUTH_TOKEN_ENV]));
-      if (!canUseSpare) {
+      const hasOAuthEnvToken = this.#options.mode === 'subscription' && Boolean(env[OAUTH_TOKEN_ENV]);
+      const canUseSpare = !hasOAuthEnvToken;
+      if (hasOAuthEnvToken) {
         await this.#sparePool?.discard('oauth_env_token');
+      }
+      const hasExpiryMargin =
+        !this.#sparePool ||
+        this.#options.mode !== 'subscription' ||
+        hasSubscriptionSpareExpiryMargin(realSubConfigDir, this.#sparePool.now());
+      if (canUseSpare && !hasExpiryMargin) {
+        await this.#sparePool?.discard('token_near_expiry');
       }
 
       const spareSpec: SpareSpawnSpec = {
@@ -543,9 +552,11 @@ export class ClaudeModelTransport implements ModelTransport {
         usedSpare: false,
       };
 
-      // Claim a matching credential-free spare only after extra-usage admission has succeeded.
+      // Claim a matching credential-free spare only after extra-usage admission and expiry margin succeed.
       let pendingClaimed: ClaimedSpare | null =
-        canUseSpare && this.#sparePool ? await this.#sparePool.take(spareKey, localAbort.signal) : null;
+        canUseSpare && hasExpiryMargin && this.#sparePool
+          ? await this.#sparePool.take(spareKey, localAbort.signal)
+          : null;
       if (localAbort.signal.aborted) {
         if (pendingClaimed) {
           child = pendingClaimed.child;
@@ -605,10 +616,10 @@ export class ClaudeModelTransport implements ModelTransport {
           spawnErrorPromise = claimed.spawnErrorPromise;
 
           // Bind credentials and per-call relay settings right at use.
-          if (this.#options.mode === 'subscription') {
-            claimed.bindSubscriptionConfig(realSubConfigDir);
-          }
           try {
+            if (this.#options.mode === 'subscription') {
+              claimed.bindSubscriptionConfig(realSubConfigDir);
+            }
             relay.bind({
               timeoutMs,
               queried,
@@ -1297,11 +1308,16 @@ export class ClaudeModelTransport implements ModelTransport {
 
       // Warm at most one credential-free spare for the next matching call on this Claude route.
       if (canUseSpare && this.#sparePool && !localAbort.signal.aborted && !oneShot && !refused) {
-        const postCallSpec: SpareSpawnSpec =
-          this.#options.mode === 'subscription'
-            ? { ...spareSpec, credentialDigest: hashSubscriptionCredentials(realSubConfigDir) }
-            : spareSpec;
-        void this.#sparePool.warm(postCallSpec);
+        const canWarm =
+          this.#options.mode !== 'subscription' ||
+          hasSubscriptionSpareExpiryMargin(realSubConfigDir, this.#sparePool.now());
+        if (canWarm) {
+          const postCallSpec: SpareSpawnSpec =
+            this.#options.mode === 'subscription'
+              ? { ...spareSpec, credentialDigest: hashSubscriptionCredentials(realSubConfigDir) }
+              : spareSpec;
+          void this.#sparePool.warm(postCallSpec);
+        }
       }
 
       yield {
