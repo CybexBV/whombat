@@ -128,6 +128,15 @@ describe('a capped turn', () => {
     expect(owners.agent.keys.can.map((k) => k.id)).toContain('canvas.write');
   });
 
+  it('stays capped for the runner when who asked can’t be read', async () => {
+    const turn = await turnFor(await post(ask, '@Dusty one more look'));
+    await t.services.db.update(dispatches).set({ askedById: 'prn_gone' }).where(eq(dispatches.id, turn.id));
+    const ctx = DispatchContext.parse(
+      await buildDispatchContext(t.services, { ...turn, askedById: 'prn_gone' }),
+    );
+    expect(ctx.askedBy).toMatchObject({ capped: true, access: 'ask' });
+  });
+
   it('keeps what it queues capped', async () => {
     const turn = await turnFor(await post(ask, '@Dusty start on it'));
     const queued = await runInDispatchScope(dispatchScopeOf(turn), () =>

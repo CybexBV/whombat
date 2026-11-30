@@ -929,10 +929,15 @@ async function askedByContext(
   principalRows: readonly PrincipalRow[],
   person: PrincipalRow | null,
 ): Promise<DispatchContextType['askedBy']> {
-  if (!row.askedById) return row.capped ? { id: '', name: 'A member', access: 'ask', capped: true } : null;
+  // A capped turn stays capped on the runner even when who asked can't be read: the cap never depends on the asker.
+  const cappedFallback = row.capped
+    ? { id: '', name: 'A member', access: 'ask' as const, capped: true }
+    : null;
+  if (!row.askedById) return cappedFallback;
   const asker =
     principalRows.find((p) => p.id === row.askedById) ?? (await loadPrincipalRow(db, row.askedById));
-  if (!asker || (asker.id === person?.id && !row.capped)) return null;
+  if (!asker) return cappedFallback;
+  if (asker.id === person?.id && !row.capped) return null;
   const owner = asker.id === person?.id;
   return {
     id: asker.id,
