@@ -7,6 +7,7 @@
  * no way to buy (LNK-44).
  */
 
+import { useQueryClient } from '@tanstack/react-query';
 import {
   addressRowView,
   channelErrorText,
@@ -222,6 +223,7 @@ export function ReachCard({
 export function ChannelRow({ session }: { session: ApplianceSession }) {
   const { rawLocale } = useI18n();
   const channelTextHere = channelText(rawLocale);
+  const qc = useQueryClient();
   const [channel, setChannel] = useState<UpdatesChannelOutput | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -244,6 +246,7 @@ export function ChannelRow({ session }: { session: ApplianceSession }) {
       .then(
         (c) => {
           setChannel(c);
+          qc.setQueryData(['whombat', 'updates.channel'], c);
           showNotice(channelTextHere.switched(c.channel));
         },
         (e) => Alert.alert(channelTextHere.title, channelErrorText(e, rawLocale)),
