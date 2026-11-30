@@ -42,6 +42,7 @@ import { vaultCopy } from '@whombat/core/vault';
 import { clearChatWords } from '../../features/chats/clearWords';
 import { currentLocale, webTranslator } from '../../i18n/provider';
 import { appPlaceWords, PLACES_WORDS, SETTLE_WORDS } from '../../i18n/shared';
+import type { ChannelsSidebarSection } from './channelsSidebar';
 import { INBOX_PATH, type ShellLocation } from './location';
 
 export type AssistantNavId =
@@ -99,6 +100,10 @@ export interface AssistantSidebarModel {
   thingsKnown: boolean;
   chats: ChatRow[];
   me: Pick<Person, 'id' | 'name' | 'initials' | 'tone' | 'title' | 'avatarUrl'>;
+  /** CHANNELS under the places (`channelsSidebar`); absent or null: none (an older Whombat). */
+  channels?: ChannelsSidebarSection | null;
+  /** A member's sidebar (members-channels.md): no places, and the account menu without the owner's parts. */
+  member?: boolean;
 }
 
 export interface AssistantServersSection {

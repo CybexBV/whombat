@@ -81,10 +81,16 @@ export const APPLIANCE_EVENT_TYPES = [
   // The owner's own mail server (1.1, CT-1308; `MailAuditPayload`): set or replaced, removed. Never the password.
   'mail.set',
   'mail.removed',
-  // Written until 3.0 (CT-1505): invites, owners and owner-assisted re-enrolment went. Kept so a signed appliance log
-  // that has them stays readable (CT-1247's rule); nothing writes them.
+  // Members of a shared Whombat (minor 24; Whombat members-channels.md), ids and access only: the owner's invitation
+  // made or withdrawn, someone joining by one, their access changed, their removal with every device of theirs.
+  // Written until 3.0 (CT-1505) for the burrow invites of then too; a signed log that has those stays readable.
   'invite.created',
   'invite.revoked',
+  'member.joined',
+  'member.access_set',
+  'member.removed',
+  // Written until 3.0 (CT-1505): owners and owner-assisted re-enrolment went. Kept so a signed appliance log that has
+  // them stays readable (CT-1247's rule); nothing writes them.
   'owner.granted',
   'owner.revoked',
   'reenroll.created',

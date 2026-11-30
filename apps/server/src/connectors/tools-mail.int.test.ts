@@ -7,6 +7,7 @@ import { agentDefaultGrants, CONNECTOR_TOOL_NAMES, MAIL_SEND_BODY_CAP, newId } f
 import { and, eq, gt } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { issueDispatchToken } from '../auth/agent-tokens';
+import { createChannel } from '../channels/commands';
 import { decideApproval } from '../commands/approvals';
 import { sendMessage } from '../commands/messages';
 import { approvals, dispatches, events, grants, messages } from '../db/schema/index';
@@ -503,6 +504,58 @@ describe('mail', () => {
       'Declined Dusty’s request to send an email',
     );
     expectNoContent(rows, ['tom@', 'Secret']);
+  });
+
+  it('a declined send leaves no draft Whombat made for its card; a draft of the agent’s own stays', async () => {
+    const maraMcp = await asMara();
+    const drafts = () => fake.stateFor(FAKE_ACCESS_TOKEN).drafts.map((d) => d.subject);
+    const asked = await maraMcp.call('mail_send', {
+      to: ['tom@example.com'],
+      subject: 'Made here',
+      body: 'x',
+    });
+    expect(drafts()).toContain('Made here');
+    const made = await approvalRow(asked.body.approvalId as string);
+    await t.commit(IDS.mara, decideApproval, { number: made.number, decision: 'decline' });
+    await t.services.background.settle();
+    expect(drafts()).not.toContain('Made here');
+
+    const drafted = await maraMcp.call('mail_draft', { to: ['tom@example.com'], subject: 'Own', body: 'y' });
+    const own = await maraMcp.call('mail_send', { draftId: drafted.body.draftId });
+    const kept = await approvalRow(own.body.approvalId as string);
+    await t.commit(IDS.mara, decideApproval, { number: kept.number, decision: 'decline' });
+    await t.services.background.settle();
+    expect(drafts()).toContain('Own');
+  });
+
+  it('asks in the channel thread a turn there was asked in, its words naming nobody', async () => {
+    const made = await t.commit(IDS.mara, createChannel, { name: 'mail-desk' });
+    if (made.status !== 'ok') throw new Error('no channel');
+    const channelId = made.result.conversationId;
+    const root = await t.commit(IDS.mara, sendMessage, { conversationId: channelId, text: 'Mail Tom' });
+    if (root.status !== 'ok') throw new Error('not posted');
+    const { token } = await agentTokenFor(t.services, t.burrowId, maraChat.agentId, channelId, {
+      messageId: root.result.id as string,
+      threadRootId: root.result.id as string,
+    });
+    const mcp = await mcpClient(t.baseUrl, token);
+    clients.push(mcp);
+    const asked = await mcp.call('mail_send', { to: ['tom@example.com'], subject: 'Channel', body: 'z' });
+    expect(asked.body.status).toBe('pending_approval');
+    const approval = await approvalRow(asked.body.approvalId as string);
+    expect(approval.conversationId).toBe(channelId);
+    const [card] = await t.services.db
+      .select()
+      .from(messages)
+      .where(eq(messages.id, approval.messageId as string));
+    expect(card).toMatchObject({ conversationId: channelId, threadRootId: root.result.id });
+    expect(card?.text).not.toContain('tom@');
+    await t.commit(IDS.mara, decideApproval, { number: approval.number, decision: 'decline' });
+    const said = await t.services.db
+      .select({ text: messages.text })
+      .from(messages)
+      .where(eq(messages.conversationId, channelId));
+    for (const m of said) expect(m.text).not.toContain('tom@');
   });
 
   it('follows the keys: blocked without the key, a read set to ask is refused, a write set to ask waits', async () => {

@@ -39,10 +39,19 @@ import { loadEventRow, rowToSignedEvent } from '../audit/events';
 import type { ApplyContext } from '../commit/types';
 import { defineCommand } from '../commit/types';
 import type { Db } from '../db/client';
-import { approvals, githubDeploys, prChecks, principals, prReviewers, runs } from '../db/schema/index';
+import {
+  approvals,
+  conversations,
+  githubDeploys,
+  prChecks,
+  principals,
+  prReviewers,
+  runs,
+} from '../db/schema/index';
 import { clearDecidedApproval } from '../domain/notify';
 import { followPlanWork } from '../domain/plan-follow';
 import { indexApproval } from '../domain/search-index';
+import { askedFrom } from '../domain/wake';
 import { publishApprovalChanged } from '../home/notify';
 import { ApiError, conflict, notFound } from '../lib/errors';
 import { iso } from '../lib/time';
@@ -201,6 +210,20 @@ export async function syncPlanSteps(ctx: ApplyContext, approval: Approval): Prom
 export function publishApproval(ctx: ApplyContext, approval: Approval, eventId: string | null): void {
   ctx.publish(topics.burrow(ctx.burrow.id), { type: 'approval.updated', approval }, { eventId });
   ctx.beforeCommit(() => refreshApprovalActivity(ctx, approval.id, ctx.now));
+  // Members see a channel's card only in its thread and never hear of approvals: the channel's messages and threads
+  // read again on their devices, so “Waiting for …” goes once the owner answered.
+  ctx.beforeCommit(async () => {
+    const [conv] = await ctx.tx
+      .select({ kind: conversations.kind })
+      .from(conversations)
+      .where(eq(conversations.id, approval.conversationId));
+    if (conv?.kind !== 'channel') return;
+    ctx.publish(
+      topics.conversation(approval.conversationId),
+      { type: 'channel.settled', conversationId: approval.conversationId, rootId: null, settled: null },
+      { eventId },
+    );
+  });
   const services = ctx.services;
   const burrowSlug = ctx.burrow.slug;
   // Push delivery doesn't hold the response; one approval's updates go in order (server-efficiency.md SV-02).
@@ -707,11 +730,14 @@ export class ApprovalEngine {
       let ranCommand = false;
       let logError: string | null | undefined;
       // What the approved request does — the messages it posts, the agents they wake — is for the person it was made
-      // for, whoever approved it (SUB-28).
+      // for, whoever approved it (SUB-28), and as capped as the turn that asked: a yes to one change opens nothing else.
+      const asked = await askedFrom(this.services.db, { approvalId: approval.id });
       const scope: DispatchScope = {
         dispatchId: null,
         agentId: approval.requesterId,
         onBehalfOfAccountId: row?.onBehalfOfAccountId ?? null,
+        capped: asked.capped,
+        askedById: asked.askedById,
       };
       try {
         if (row?.command && !pipeline.has(row.command.name)) {

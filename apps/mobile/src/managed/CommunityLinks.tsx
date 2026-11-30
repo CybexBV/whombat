@@ -18,7 +18,7 @@ import { useManagedOrThrow } from './context';
 import { Note } from './ui';
 
 /** The QR code on its light plate, the link beneath in mono (selectable), then the actions. */
-function LinkPanel({
+export function LinkPanel({
   link,
   label,
   note,

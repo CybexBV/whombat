@@ -10,8 +10,15 @@
  */
 
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { chatWords, SETTLED_PAGE, settleWords, threadIconFields, threadRows } from '@whombat/client';
-import { useChatRooms, useChatThreads } from '@whombat/client/react';
+import {
+  channelLabel,
+  chatWords,
+  SETTLED_PAGE,
+  settleWords,
+  threadIconFields,
+  threadRows,
+} from '@whombat/client';
+import { useChannels, useChannelThreads, useChatRooms, useChatThreads } from '@whombat/client/react';
 import type { ChatThread, ConversationLink } from '@whombat/core';
 import { useMemo, useState } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
@@ -21,6 +28,7 @@ import { copiedText, messageLinkPath } from '../data/messageActions';
 import { type NativeMenuSpec, parseSettledPick, settledThreadMenu } from '../data/nativeMenu';
 import { chatPreferencesOf, settleCopy, settledRowLine, settledShelf } from '../data/threadSettle';
 import { useAgentWords } from '../data/useAgent';
+import { useChannelSettle } from '../data/useChannelSettle';
 import { useSettleThread } from '../data/useThreadSettle';
 import { useWebUrl } from '../data/useWebUrl';
 import { useI18n, useMobileT } from '../i18n';
@@ -58,14 +66,32 @@ export function SettledScreen({ route, navigation }: Props) {
   const bottomRoom = useBottomRoom();
   const theme = useTheme();
   const room = route.params?.room ?? 'chat';
+  // A channel's settled threads (members-channels.md): the same shelf, settled for everyone.
+  const channelId = route.params?.channel ?? null;
   const { slug, people, timeZone, bootstrap, mode } = useBurrow();
   const now = useNow();
   const words = useAgentWords();
-  const rooms = useChatRooms(slug);
+  const rooms = useChatRooms(channelId ? null : slug);
   const conversationId = rooms[room]?.id ?? null;
   // Live on the room's conversation: a thread settled on another device comes in at the top.
-  const shelf = useChatThreads(slug, room, { state: 'settled', limit: SETTLED_PAGE, conversationId });
-  const settle = useSettleThread();
+  const chatShelf = useChatThreads(slug, room, {
+    state: 'settled',
+    limit: SETTLED_PAGE,
+    conversationId,
+    enabled: !channelId,
+  });
+  const channelShelf = useChannelThreads(slug, channelId, { state: 'settled', limit: SETTLED_PAGE });
+  const channel = useChannels(channelId ? slug : null).data?.channels.find((c) => c.id === channelId) ?? null;
+  // A channel's thread is a Chat thread without a room: its rows are made the same way.
+  const channelThreads = useMemo(
+    () => channelShelf.threads.map((t) => ({ ...t, room: 'chat' }) as unknown as ChatThread),
+    [channelShelf.threads],
+  );
+  const shelf = channelId ? { ...channelShelf, threads: channelThreads } : chatShelf;
+  const settleChat = useSettleThread();
+  const settleChannel = useChannelSettle(slug, channelId);
+  const settle = (target: { rootId: string; room: typeof room }, settled: boolean) =>
+    channelId ? settleChannel(target.rootId, settled) : settleChat(target, settled);
   const quietDays = chatPreferencesOf(bootstrap.preferences).settleQuietDays;
 
   const rows = useMemo((): ListRow[] => {
@@ -84,7 +110,11 @@ export function SettledScreen({ route, navigation }: Props) {
     });
   }, [shelf.threads, now, timeZone, people, words, quietDays, rawLocale]);
 
-  const back = room === 'chat' ? chatWordsHere.chat : chatWordsHere.feedback;
+  const back = channelId
+    ? channelLabel(channel?.name ?? '', rawLocale)
+    : room === 'chat'
+      ? chatWordsHere.chat
+      : chatWordsHere.feedback;
   const goBack = () =>
     navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Tabs', { screen: 'ChatRoom' });
   const openThread = (rootId: string) =>
@@ -100,7 +130,7 @@ export function SettledScreen({ route, navigation }: Props) {
   const where: ConversationLink = room === 'feedback' ? { type: 'dm', room: 'feedback' } : { type: 'dm' };
   const linkOf = (t: ChatThread) =>
     webUrl(messageLinkPath({ id: t.rootId, threadRootId: null }, where, slug));
-  const menu = settledThreadMenu(mode !== 'fixtures' && webUrl('/') !== null, rawLocale);
+  const menu = settledThreadMenu(!channelId && mode !== 'fixtures' && webUrl('/') !== null, rawLocale);
   const pick = (t: ChatThread, id: string) => {
     switch (parseSettledPick(id)) {
       case 'open_again':

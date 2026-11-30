@@ -506,6 +506,16 @@ const TABLE = {
   'chats.markUnread': RECEIPT,
   // For apps from before one Chat: answers the thread as it is, changing nothing (Whombat one-chat.md).
   'chats.place': RECEIPT,
+  // Channels (minor 24; Whombat members-channels.md): as Chat's threads. Archiving is `update` and brings back with it.
+  'channels.list': READ,
+  'channels.create': RECEIPT,
+  'channels.update': RECEIPT,
+  'channels.people': READ,
+  'channels.threads': READ,
+  'channels.unread': READ,
+  'channels.readThread': RECEIPT,
+  'channels.markUnread': RECEIPT,
+  'channels.settle': RECEIPT,
   // Shared links (Whombat share-links.md): making one puts a copy at control, outside the receipt.
   'shares.preview': RECEIPT,
   'shares.list': READ,
@@ -690,6 +700,15 @@ const TABLE = {
   // 1.1 (CT-1305): device links carry their secret (never resent); accepting one lets a device in.
   'enroll.link.create': NEVER,
   'enroll.link.accept': NEVER,
+  // Members (minor 24): an invitation carries its secret, as a device link does; accepting one lets a new person in. A
+  // withdrawn invitation is replaced by a new one, a removal signs every device of the member out.
+  'enroll.invite.check': READ,
+  'enroll.invite.accept': NEVER,
+  'members.list': READ,
+  'members.invite': NEVER,
+  'members.withdrawInvite': RECEIPT,
+  'members.setAccess': RECEIPT,
+  'members.remove': DESTRUCTIVE,
   // Passkeys (0.50, CT-281). Never: its receipt moves from the device to the passkey's account, as `recovery.enroll`.
   'enroll.passkey': NEVER,
   // Ephemeral: its nonce lives on the connection.

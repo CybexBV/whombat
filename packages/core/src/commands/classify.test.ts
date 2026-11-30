@@ -536,8 +536,18 @@ describe('command categories (AC-41)', () => {
   });
 
   it('normalise commands for allowances (AC-42)', () => {
-    expect(normaliseCommand('  fly   deploy\n --app  x\t')).toBe('fly deploy --app x');
+    expect(normaliseCommand('  fly   deploy\t --app  x\t')).toBe('fly deploy --app x');
     expect(normaliseCommand('git push origin main')).toBe('git push origin main');
     expect(normaliseCommand('rm -rf "a b"')).not.toBe(normaliseCommand('rm -rf a b'));
+  });
+
+  it('keep quoted text, escapes, line breaks and here-documents as written when normalising', () => {
+    expect(normaliseCommand('echo  "a  b"   \'c   d\'')).toBe('echo "a  b" \'c   d\'');
+    expect(normaliseCommand('echo "a  b"')).not.toBe(normaliseCommand('echo "a b"'));
+    expect(normaliseCommand('echo "say \\"x  y\\""')).toBe('echo "say \\"x  y\\""');
+    expect(normaliseCommand('touch a\\  b')).not.toBe(normaliseCommand('touch a\\ b'));
+    expect(normaliseCommand('echo hi \n\n  rm -rf x')).toBe('echo hi\nrm -rf x');
+    expect(normaliseCommand('echo hi\nrm -rf x')).not.toBe(normaliseCommand('echo hi rm -rf x'));
+    expect(normaliseCommand('cat <<EOF\na  b\nEOF\n')).toBe('cat <<EOF\na  b\nEOF');
   });
 });

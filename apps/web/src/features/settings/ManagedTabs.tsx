@@ -80,7 +80,6 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Input } from '../../components/Input';
 import { Modal, ModalClose, ModalDescription, ModalTitle } from '../../components/Modal';
-import { QrCode } from '../../components/QrCode';
 import { SectionLabel } from '../../components/SectionLabel';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { StatusDot } from '../../components/StatusDot';
@@ -111,6 +110,7 @@ import { BackupOverview, useBackupOptionsShown } from './BackupOverview';
 import { BackupPlacesSection, CurrentPlaceRow } from './BackupPlaces';
 import { BoxPasskeysSection } from './BoxPasskeysSection';
 import dv from './Devices.module.css';
+import { LinkQr } from './LinkQr';
 import { BackupActions } from './ManagedAccounts';
 import styles from './SettingsScreen.module.css';
 import tw from './ThisWhombat.module.css';
@@ -121,8 +121,10 @@ export { MANAGED_TEXT };
  * A managed Whombat's `appliance.status` for This Whombat's parts (one ask for all of them; nothing elsewhere), with
  * `reload` for after a change.
  */
-export function useApplianceStatus() {
-  const { session, managed } = useAppServices();
+export function useApplianceStatus(enabled = true) {
+  const { session, managed: box } = useAppServices();
+  // A member's session has no box status (members-channels.md): nothing is asked for them.
+  const managed = enabled ? box : null;
   const [status, setStatus] = useState<ApplianceStatus | null>(null);
   const [error, setError] = useState(false);
   const load = useCallback(() => {
@@ -799,18 +801,20 @@ export function ManagedPolicy({ status }: { status: ApplianceStatus }) {
   );
 }
 
-/** Sign-in and security: DEVICES (one list, Add a device), PASSKEYS and REMOVED DEVICES. */
+/** Sign-in and security: DEVICES (one list, Add a device), PASSKEYS and REMOVED DEVICES; a member's only DEVICES. */
 export function ManagedDevices({
   status,
   onChanged,
+  member = false,
 }: {
   status: ApplianceStatus | null;
   /** The box's state changed here (a passkey became the backups' key): read it again. */
   onChanged?: () => void;
+  member?: boolean;
 }) {
   return (
     <>
-      <DevicesTab bringBack={status?.backup.bringBack ?? null} onChanged={onChanged} />
+      <DevicesTab bringBack={status?.backup.bringBack ?? null} onChanged={onChanged} member={member} />
       {status && (status.revocationsPending > 0 || status.revocationsApplied > 0) && (
         <Section label={MANAGED_TEXT.revocations}>
           {status.revocationsPending > 0 && (
@@ -1039,18 +1043,21 @@ export function DiagnosticsSection() {
 export function DevicesTab({
   bringBack = null,
   onChanged,
+  member = false,
 }: {
   /** Where bringing this Whombat back stands, for PASSKEYS' “Passkey set”. */
   bringBack?: BackupBringBack | null;
   onChanged?: () => void;
+  member?: boolean;
 } = {}) {
   const { session, managed } = useAppServices();
   // A community box adds a device with a QR code it makes; there's no hosted app to link to (CT-1305, AP-5424). So does
-  // a box with its own address: it may take no code pairing (own-address.md), and its links carry the address.
+  // a box with its own address: it may take no code pairing (own-address.md), and its links carry the address. A
+  // member's session may make such a link and nothing else of the owner's (no passkeys, address or code pairing).
   const community = useCommunity();
   const [own, setOwn] = useState<OwnAddressSummary | null>(null);
   const hasOwnAddress = own !== null;
-  const linkFirst = community || hasOwnAddress;
+  const linkFirst = member || community || hasOwnAddress;
   const [list, setList] = useState<EndpointSummary[] | null>(null);
   /** Devices a passkey let in during the last day (PK-09): said on their row. */
   const [byPasskey, setByPasskey] = useState<ReadonlySet<string>>(new Set());
@@ -1064,7 +1071,7 @@ export function DevicesTab({
   const codeId = useId();
   useEffect(() => {
     let live = true;
-    if (!session) return;
+    if (!session || member) return;
     readOwnAddress(session).then(
       (a) => live && setOwn(a),
       () => {},
@@ -1072,7 +1079,7 @@ export function DevicesTab({
     return () => {
       live = false;
     };
-  }, [session]);
+  }, [session, member]);
   const codeInput = useRef<HTMLInputElement>(null);
   // “Have a code already?”: the field takes the typing at once (Add a computer starts with its steps instead).
   useEffect(() => {
@@ -1083,6 +1090,7 @@ export function DevicesTab({
     sessionOps.endpointsList(session).then(
       (r) => {
         setList(r.endpoints);
+        if (member) return;
         sessionOps.passkeysList(session).then(
           (p) => setByPasskey(new Set(passkeyEnrolledDevices(r.endpoints, p.passkeys).keys())),
           () => {},
@@ -1090,7 +1098,7 @@ export function DevicesTab({
       },
       (e) => setError(e ?? new Error('failed')),
     );
-  }, [session]);
+  }, [session, member]);
   useEffect(load, [load]);
 
   // Which device shows this code: its name, kind and fingerprint, to compare before letting it in.
@@ -1206,20 +1214,22 @@ export function DevicesTab({
           <div className={styles.rowMain}>
             <span className={styles.rowTitle}>{linkFirst ? LINK_TEXT.device.section : T.addDevice}</span>
             <span className={styles.rowMeta}>{linkFirst ? LINK_TEXT.device.meta : T.addDeviceMeta}</span>
-            <span className={styles.rowMeta}>
-              <Button
-                variant="link"
-                className={dv.codeLink}
-                aria-expanded={adding === 'code'}
-                onClick={() => {
-                  setAdding(adding === 'code' ? null : 'code');
-                  setAsking(null);
-                  setNote(null);
-                }}
-              >
-                {T.enterCode}
-              </Button>
-            </span>
+            {member ? null : (
+              <span className={styles.rowMeta}>
+                <Button
+                  variant="link"
+                  className={dv.codeLink}
+                  aria-expanded={adding === 'code'}
+                  onClick={() => {
+                    setAdding(adding === 'code' ? null : 'code');
+                    setAsking(null);
+                    setNote(null);
+                  }}
+                >
+                  {T.enterCode}
+                </Button>
+              </span>
+            )}
           </div>
           {linkFirst ? (
             <Button
@@ -1326,7 +1336,7 @@ export function DevicesTab({
         )}
       </Section>
       {/* On the box's own pages, a box with its own address has passkeys of its own (own-address.md). */}
-      {own && managed?.page ? (
+      {member ? null : own && managed?.page ? (
         <BoxPasskeysSection own={own} {...(onChanged && { onChanged })} />
       ) : (
         <PasskeysSection bringBack={bringBack} onChanged={onChanged} />
@@ -1683,15 +1693,6 @@ function DeviceLinkPanel({ onDone }: { onDone: () => void }) {
         </span>
       </div>
     </div>
-  );
-}
-
-/** A link the box made as a QR code on its light plate (AP-5422, AP-5424). */
-export function LinkQr({ link, label }: { link: string; label: string }) {
-  return (
-    <span className={tw.qrPlate} data-local-link={link}>
-      <QrCode value={link} size={184} label={label} />
-    </span>
   );
 }
 

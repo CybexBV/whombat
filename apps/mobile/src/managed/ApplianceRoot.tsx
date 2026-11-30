@@ -66,8 +66,11 @@ import type { Sha256 } from '../../modules/whombat-crypto';
 import { WhombatLive } from '../../modules/whombat-live';
 import { BurrowProvider } from '../data/BurrowProvider';
 import { pickBurrow } from '../data/config';
+import { MemberBurrow } from '../data/MemberBurrow';
+import { roleOfMe } from '../data/memberApp';
 import { OutboxProvider, useOutboxWaiting } from '../data/OutboxProvider';
 import { createQueryPersister, QUERY_CACHE_NAME, type QueryPersister } from '../data/queryPersist';
+import { RoleContext, type RoleView } from '../data/role';
 import { deviceBox } from '../data/secureBoxNative';
 import { wipeShares } from '../data/shareInbox';
 import { SYNC_LOG_NAME, type SyncEntry, syncLog, watchReads } from '../data/syncLog';
@@ -110,6 +113,7 @@ import { managedCopy } from './copy';
 import { type EndpointKey, type ManagedEnvironment, phoneClient, phoneLabel } from './env';
 import { expoFileApi } from './expoFiles';
 import { clearResourceFiles } from './files';
+import { type RoleGate, withMemberGate } from './memberGate';
 import { checkedNativeSha256 } from './nativeCrypto';
 import { PASSKEY_NUDGE, PASSKEYS } from './passkeyEnv';
 import { clearBoxPush } from './push';
@@ -144,6 +148,8 @@ interface Setup {
   freshness: Freshness;
   /** Messages wait in the outbox: the connection is kept in the background to send them (AP-925). */
   holds: { outbox: boolean };
+  /** A member's phone asks for nothing of the owner's (members-channels.md): set once `me.get` says who. */
+  gate: RoleGate;
 }
 
 /** The storage scope of a Whombat's data on the device: the account isn't known before the session opens. */
@@ -170,7 +176,7 @@ function createSetup(input: {
 }): Setup {
   // What the last Whombat sent doesn't count for this one (AP-266).
   leftOut.reset();
-  const raw = createSecureSession({
+  const secure = createSecureSession({
     connector: input.env.connector({
       orgId: input.orgId,
       device: input.appliance.device,
@@ -187,6 +193,8 @@ function createSetup(input: {
     // Downloads and uploads hash every byte: the phone's own SHA-256 when it matches the pure-JS one.
     ...nativeHash(),
   });
+  // An op a member's session doesn't resolve isn't sent for a member, and waits until `me.get` said who the viewer is.
+  const { session: raw, gate } = withMemberGate(secure);
   const realtime = createSessionRealtime(raw, { onListenerError: noteListenerError });
   // Back in the foreground or online again, a read is refetched only when it may have missed a change: while the live
   // updates kept up or resumed where they left off, realtime kept it current. One that failed is asked again on coming
@@ -244,6 +252,7 @@ function createSetup(input: {
     storageScope,
     freshness,
     holds: { outbox: false },
+    gate,
   };
 }
 
@@ -669,7 +678,7 @@ function Shell({
           connected={state.status === 'open'}
         >
           <OutboxHold holds={setup.holds} />
-          <ManagedBurrow orgName={props.orgName}>
+          <ManagedBurrow orgName={props.orgName} gate={setup.gate}>
             <AccountThemeProvider>
               <RootNavigator persistScope={setup.storageScope} />
             </AccountThemeProvider>
@@ -693,7 +702,15 @@ function OutboxHold({ holds }: { holds: Setup['holds'] }) {
  * The burrow of this account on the appliance (its first membership, or the one a link opened, AP-366), then its
  * bootstrap. Another burrow is another app underneath (keyed), so its screens start afresh.
  */
-function ManagedBurrow({ orgName, children }: { orgName: string | null; children: ReactNode }) {
+function ManagedBurrow({
+  orgName,
+  gate,
+  children,
+}: {
+  orgName: string | null;
+  gate: RoleGate;
+  children: ReactNode;
+}) {
   const { t: tMobile } = useMobileT();
   const me = useMe({});
   const [wanted, setWanted] = useState<string | null>(null);
@@ -722,32 +739,56 @@ function ManagedBurrow({ orgName, children }: { orgName: string | null; children
         )}
       </Screen>
     );
+  // Who the viewer is there (members-channels.md): a member's app is Chat with the channels and their Settings.
+  const role = roleOfMe(me.data, membership?.burrowSlug);
+  gate.set(role.role);
   if (!membership) return <FirstBurrow suggestedName={orgName} onCreated={() => void me.refetch()} />;
+  const renderState = ({ error, retry }: { error: Error | null; retry: () => void }) => (
+    <Screen>
+      {error ? (
+        <ErrorState text={tMobile('managed.your-whombat-didnt-load-try-again-in-a')} onRetry={retry} />
+      ) : (
+        <StartHold>
+          <Loading />
+        </StartHold>
+      )}
+    </Screen>
+  );
   return (
     <BurrowSwitchContext.Provider value={switchTo}>
-      <BurrowProvider
-        key={membership.burrowSlug}
-        slug={membership.burrowSlug}
-        mode="managed"
-        clock={REAL_CLOCK}
-        renderState={({ error, retry }) => (
-          <Screen>
-            {error ? (
-              <ErrorState text={tMobile('managed.your-whombat-didnt-load-try-again-in-a')} onRetry={retry} />
-            ) : (
-              <StartHold>
-                <Loading />
-              </StartHold>
-            )}
-          </Screen>
+      <RoleProvider role={role.role} access={role.access}>
+        {role.role === 'member' ? (
+          <MemberBurrow
+            key={membership.burrowSlug}
+            me={me.data}
+            membership={membership}
+            clock={REAL_CLOCK}
+            renderState={renderState}
+          >
+            {children}
+          </MemberBurrow>
+        ) : (
+          <BurrowProvider
+            key={membership.burrowSlug}
+            slug={membership.burrowSlug}
+            mode="managed"
+            clock={REAL_CLOCK}
+            renderState={renderState}
+          >
+            <LiveActivityBridge />
+            <StatusWidgetBridge />
+            {children}
+          </BurrowProvider>
         )}
-      >
-        <LiveActivityBridge />
-        <StatusWidgetBridge />
-        {children}
-      </BurrowProvider>
+      </RoleProvider>
     </BurrowSwitchContext.Provider>
   );
+}
+
+/** The viewer's role for the screens, the same object while it stays. */
+function RoleProvider({ role, access, children }: RoleView & { children: ReactNode }) {
+  const value = useMemo<RoleView>(() => ({ role, access }), [role, access]);
+  return <RoleContext.Provider value={value}>{children}</RoleContext.Provider>;
 }
 
 /**

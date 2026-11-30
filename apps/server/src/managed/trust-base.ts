@@ -1,7 +1,8 @@
 /** What every part of the trust service shares: its state, principals, the appliance state row and the client floor. */
 
+import { isMemberAccountEmail } from '@whombat/core/domain';
 import type { ClaimMethod } from '@whombat/protocol/claim';
-import type { DirectRoute } from '@whombat/protocol/session';
+import { type DirectRoute, MEMBERS_MINOR } from '@whombat/protocol/session';
 import { ClientFloor } from '@whombat/release';
 import { and, asc, eq } from 'drizzle-orm';
 import { readingBack } from '../commit/scope';
@@ -17,6 +18,7 @@ import {
 } from '../db/schema/index';
 import { dbWrite, dbWriteNow } from '../db/writes';
 import { ApiError, forbidden } from '../lib/errors';
+import { isMemberRow, memberSessionOf } from '../members/session';
 import type { Services } from '../services';
 import { appendApplianceEvent, localId } from './audit';
 import { BoxPasskeyService } from './box-passkeys';
@@ -32,7 +34,9 @@ import {
   type AccountRow,
   type EndpointRow,
   type Identity,
+  isMemberSession,
   isScreenEndpoint,
+  type MemberSession,
   type PasskeyRelyingParty,
   type SessionPrincipal,
   VERDICT_WAIT_MS,
@@ -152,6 +156,9 @@ export abstract class TrustBase {
     if (endpoint.revokedAt) return { ...none, revoked: true };
     const [account] = await this.db.select().from(accounts).where(eq(accounts.id, endpoint.accountId));
     if (!account) return { ...none, revoked: true };
+    // A removed member's devices were revoked with the removal; one that somehow wasn't is refused all the same.
+    const member = isScreenEndpoint(endpoint) ? null : await memberSessionOf(this.db, account.id);
+    if (member === 'removed') return { ...none, revoked: true };
     this.markSeen(endpoint.id, this.now(), client?.build);
     return {
       peerId,
@@ -161,6 +168,7 @@ export abstract class TrustBase {
       // that forgot to check the channel still refuses it.
       account: isScreenEndpoint(endpoint) ? null : account,
       authzGeneration: account.authzGeneration,
+      member,
       revoked: false,
     };
   }
@@ -203,7 +211,10 @@ export abstract class TrustBase {
    */
   async recheck(
     principal: SessionPrincipal,
-  ): Promise<{ ok: true } | { ok: false; reason: 'revoked' | 'authz_changed'; generation: number }> {
+  ): Promise<
+    | { ok: true; member?: MemberSession }
+    | { ok: false; reason: 'revoked' | 'authz_changed'; generation: number }
+  > {
     // Every enrolled endpoint, a screen's (which has no account on its session) too.
     if (!principal.endpoint) return { ok: true };
     const [row] = await this.db
@@ -214,21 +225,40 @@ export abstract class TrustBase {
     if (!row || row.revokedAt) return { ok: false, reason: 'revoked', generation: row?.gen ?? 0 };
     if (row.gen !== principal.authzGeneration)
       return { ok: false, reason: 'authz_changed', generation: row.gen };
+    // A member's access is read again (the owner may have changed it since the last request), and a removal ends the
+    // session even before its revocation reached it.
+    if (isMemberSession(principal)) {
+      const member = await memberSessionOf(this.db, principal.endpoint.accountId);
+      if (member === null || member === 'removed')
+        return { ok: false, reason: 'revoked', generation: row.gen };
+      return { ok: true, member };
+    }
     return { ok: true };
   }
 
   /** The account as the protocol's `PrincipalSummary` names it (CT-16): the account and its burrow principals. */
-  async principalSummary(account: AccountRow) {
+  async principalSummary(account: AccountRow, protocolMinor?: number) {
     const rows = await this.db
-      .select({ burrowId: principals.burrowId, principalId: principals.id })
+      .select({
+        burrowId: principals.burrowId,
+        principalId: principals.id,
+        memberAccess: principals.memberAccess,
+      })
       .from(principals)
       .where(and(eq(principals.accountId, account.id), eq(principals.kind, 'person')))
       .orderBy(asc(principals.createdAt))
       .limit(256);
+    // Whether it is the owner or a member: only an app that knows members reads it.
+    const roles = protocolMinor === undefined || protocolMinor >= MEMBERS_MINOR;
     return {
       accountId: account.id,
-      name: (account.name || account.email).slice(0, 120),
-      principals: rows,
+      // A member's made-up address is never shown, not even as a name.
+      name: (account.name || (isMemberAccountEmail(account.email) ? 'Member' : account.email)).slice(0, 120),
+      principals: rows.map((r) => ({
+        burrowId: r.burrowId,
+        principalId: r.principalId,
+        ...(roles ? { role: isMemberRow(r) ? ('member' as const) : ('owner' as const) } : {}),
+      })),
     };
   }
 

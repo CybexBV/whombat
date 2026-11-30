@@ -23,6 +23,7 @@ import { enqueueInSession } from '../domain/dispatch';
 import { postMessage, unreadKey } from '../domain/messages';
 import { dropSvgCopies } from '../domain/svg-copies';
 import { attachScheduleCard, joinRepeatedPost, postingTurn, waitingScheduleCard } from '../domain/turn-post';
+import { askedFrom, personWake } from '../domain/wake';
 import { claimAttachments, linkAttachments, svgFileTexts } from '../files/commands';
 import { assertQuestionWaits } from '../home/question-answer';
 import { badRequest, forbidden, notFound } from '../lib/errors';
@@ -171,6 +172,18 @@ export const requestMore = defineCommand({
       throw badRequest('There is no more detail to this message.');
     const author = await loadPrincipalRow(tx, row.authorId);
     if (author?.kind !== 'agent') throw badRequest('There is no more detail to this message.');
+    // Asking for more wakes the assistant: in a channel only someone who may ask it does, as their own turn.
+    const conversation = await loadConversationRow(tx, row.conversationId);
+    if (!conversation) throw notFound('Message');
+    const asker = await personWake(tx, ctx.burrow.id, conversation, ctx.actor.id);
+    if (!asker) throw forbidden('Only people who may ask the assistant can ask it for more detail.');
+    // The detail carries on the turn that wrote the short reply: capped when that one was, whoever asks for more. It is
+    // the turn of the person who asks for it, so a member removed since doesn't cancel the owner's request.
+    const origin = await askedFrom(tx, { messageId: row.id });
+    const asked = {
+      askedById: asker.askedById ?? origin.askedById,
+      capped: asker.capped || origin.capped,
+    };
     const load = async () => {
       const [message] = await loadMessages(tx, [(await loadMessageRow(tx, row.id)) ?? row], ctx.actor.id);
       if (!message) throw notFound('Message');
@@ -212,6 +225,7 @@ export const requestMore = defineCommand({
       threadRootId: row.threadRootId,
       requests: [{ agentId: author.id, trigger: 'expand' }],
       at,
+      ...asked,
     });
     return message;
   },

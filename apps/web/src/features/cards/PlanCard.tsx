@@ -26,6 +26,8 @@ export interface PlanCardProps {
   goingAhead?: string | null;
   /** The assistant's name (the name helper's), for “Neo is working”. */
   assistant?: string;
+  /** “Open plan canvas” beside Open plan; off where the canvas can't be opened. */
+  canvas?: boolean;
 }
 
 /** A step's mark by shape: done ✓, the step the card names →, blocked !, cancelled –, the rest ·. */
@@ -53,9 +55,10 @@ export function PlanCard({
   onGoAhead,
   goingAhead,
   assistant = 'Your assistant',
+  canvas: withCanvas = true,
 }: PlanCardProps) {
   const { t } = useWebI18n();
-  const canvasHref = planCanvasHref(p);
+  const canvasHref = withCanvas ? planCanvasHref(p) : null;
   const frame = planFrame(p, assistant);
   const focus = planFocus(p);
   const gate = focus?.kind === 'gate' && onGoAhead && stepGoesAhead(focus.step) ? focus.step : null;

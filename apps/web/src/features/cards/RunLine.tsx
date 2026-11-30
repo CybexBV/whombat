@@ -31,6 +31,8 @@ export interface RunLineProps {
   onToggle?: () => void;
   /** Under the line: the opened card. */
   children?: ReactNode;
+  /** The viewer is a member: no Watch run or Open run, and `PR #3` stays plain words; both open the owner's pages. */
+  member?: boolean;
 }
 
 /** `PR #3` (a link to its branch room when there is one) and `+12 −8`, in the run card's diff font. */
@@ -83,6 +85,7 @@ export function RunLine({
   expanded = false,
   onToggle,
   children,
+  member = false,
 }: RunLineProps) {
   const { t } = useWebI18n();
   const { lead, detail, tone } = runLineText(r);
@@ -105,7 +108,7 @@ export function RunLine({
           <span className={styles.lead}>{lead}</span>
           {detail && <span className={styles.detail}> · {detail}</span>}
         </span>
-        {chips && <RunChipList chips={chips} prHref={prHref} onNavigate={onNavigate} />}
+        {chips && <RunChipList chips={chips} prHref={member ? null : prHref} onNavigate={onNavigate} />}
         {toggle && (
           <Button
             variant="link"
@@ -130,9 +133,11 @@ export function RunLine({
             {t('common.tryAgain')}
           </Button>
         )}
-        <CardLink className={styles.link} href={runHref(r)} onNavigate={onNavigate}>
-          {link}
-        </CardLink>
+        {!member && (
+          <CardLink className={styles.link} href={runHref(r)} onNavigate={onNavigate}>
+            {link}
+          </CardLink>
+        )}
         {onToggle && <ExpandCard expanded={expanded} onToggle={onToggle} />}
       </div>
       {live && (

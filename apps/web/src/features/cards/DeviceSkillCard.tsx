@@ -65,6 +65,8 @@ export interface DeviceSkillCardProps {
   choices: Record<string, DeviceActionChoice>;
   onChoice: (key: string, choice: DeviceActionChoice) => void;
   busy?: boolean;
+  /** The viewer is a member: the choices show, but only the owner switches it on or declines. */
+  member?: boolean;
   onSwitchOn: () => void;
   onDecline: () => void;
 }
@@ -80,6 +82,7 @@ export function DeviceSkillCard({
   choices,
   onChoice,
   busy = false,
+  member = false,
   onSwitchOn,
   onDecline,
 }: DeviceSkillCardProps) {
@@ -88,7 +91,7 @@ export function DeviceSkillCard({
   const [editing, setEditing] = useState<string | null>(null);
   const titleId = useId();
   const proposed = card.status === 'proposed';
-  const decidable = proposed && !busy;
+  const decidable = proposed && !busy && !member;
   return (
     <section className={styles.card} aria-labelledby={titleId} data-device-skill={card.proposalId}>
       <div className={styles.top}>
@@ -191,7 +194,7 @@ export function DeviceSkillCard({
         >
           {showing ? DEVICE_CARD_COPY.hideSkill : DEVICE_CARD_COPY.showSkill}
         </button>
-        {proposed && (
+        {proposed && !member && (
           <button
             type="button"
             className={cx(styles.btn, styles.primary)}

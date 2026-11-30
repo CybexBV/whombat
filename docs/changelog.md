@@ -3,6 +3,13 @@
 New things and fixes you can notice, newest first. Every Whombat on Beta gets them within the hour; Production gets
 them once they have been tried on Beta.
 
+## 30 November 2026
+
+- Invite people to your Whombat: under Settings → People you make a link for a colleague or someone at home, and
+  choose what they may do with your assistant: only chat, ask questions, or give it work. When someone who may only
+  ask wants something changed, it waits for your yes. Together you talk in channels you make, each with its threads,
+  and your own Chat stays yours, shown as Private.
+
 ## 29 November 2026
 
 - Choose when your Whombat updates itself: under Settings → This Whombat → About → Updates, When to update is Any

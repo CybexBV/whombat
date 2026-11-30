@@ -44,6 +44,7 @@ export * from './jobResult';
 export * from './keptSites';
 export * from './localModel';
 export * from './looksAhead';
+export * from './members';
 export * from './memory';
 export * from './mermaid';
 export * from './modelEffort';

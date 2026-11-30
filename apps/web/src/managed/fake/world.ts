@@ -137,6 +137,7 @@ import {
   type FakeBackupOptions,
   type FakeBackupPatch,
 } from '../../app/backupOptionsFixtures';
+import { createChannelsFixtures } from '../../app/channelsFixtures';
 import { type DeskFixtureKind, deskFixtureKind, deskSeed } from '../../app/deskFixtures';
 import { createFilesWorld, type MessageLike } from '../../app/filesFixtures';
 import { createWebFixtureFetch, FIXTURE_BASE_URL, powerSeeded } from '../../app/fixtureFetch';
@@ -581,6 +582,8 @@ interface FakeLink {
 
 interface WorldState {
   signedIn: boolean;
+  /** The invitations Settings → People made, so their link still opens `/join` after a reload (another browser). */
+  memberInvites?: { secret: string; name: string; expiresAt: string }[];
   /** Servers turned on by the e2e suite (`servers(true)`). */
   servers?: boolean;
   /** A new cloud account has no organization until it names one (control `POST /v1/orgs`). */
@@ -1231,6 +1234,23 @@ export async function createFakeWorld(): Promise<FakeWorld> {
     backupWorld,
     ...(state.servers ? { hosts: true } : {}),
   });
+  /** Settings → People and the `/join` page (members-channels.md): the owner's invitations, kept for the page's life. */
+  const peopleWorld = createChannelsFixtures('owner');
+  /** `enroll.invite.check`: the people world's answer, or one for an invitation made before a reload. */
+  const inviteCheck = (secret: string) => {
+    const kept = state.memberInvites?.find((i) => i.secret === secret);
+    if (!kept) return peopleWorld.call('enroll.invite.check', { secret });
+    const box = Object.values(state.appliances).find((x) => x.claimedBy);
+    return {
+      status: 200,
+      body: {
+        whombatName: box?.name ?? 'Whombat',
+        ownerName: LOCAL.name,
+        name: kept.name,
+        expiresAt: kept.expiresAt,
+      },
+    };
+  };
   /** Consoles over the session (contracts 0.80.1): a tiny shell behind each `hosts.createConsole` token. */
   const consolesWorld = createFakeConsoles();
   const attachments = new Map<
@@ -2207,6 +2227,57 @@ export async function createFakeWorld(): Promise<FakeWorld> {
             applied: false,
           };
           l.used = true;
+          save();
+          return json(200, enrolled(a, me));
+        }
+        /* Invitations (members-channels.md): Settings → People's, and the `/join` page's check and join. */
+        case 'members.list':
+        case 'members.withdrawInvite':
+        case 'members.setAccess':
+        case 'members.remove': {
+          const answer = peopleWorld.call(op, input);
+          return answer ? json(answer.status, answer.body) : err(404, 'unknown_op', `No operation ${op}.`);
+        }
+        case 'enroll.invite.check': {
+          const answer = inviteCheck(String(input.secret ?? ''));
+          return json(answer?.status ?? 404, answer?.body ?? {});
+        }
+        case 'members.invite': {
+          const answer = peopleWorld.call(op, input);
+          if (answer?.status !== 200)
+            return answer ? json(answer.status, answer.body) : err(500, 'failed', '');
+          const body = answer.body as { invite: { name: string; expiresAt: string }; secret: string };
+          state.memberInvites = [
+            ...(state.memberInvites ?? []),
+            { secret: body.secret, name: body.invite.name, expiresAt: body.invite.expiresAt },
+          ];
+          save();
+          // The link to this box's own page, as a device link is.
+          const link = localLinkFor({
+            kind: 'invite',
+            appliance: peers[device] as string,
+            secret: body.secret,
+            routes: communityRoutes(),
+          });
+          lastLocalLink = link;
+          return json(200, { ...body, link });
+        }
+        case 'enroll.invite.accept': {
+          const check = inviteCheck(String(input.secret ?? ''));
+          if (check?.status !== 200) return json(check?.status ?? 403, check?.body ?? {});
+          state.memberInvites = (state.memberInvites ?? []).filter((i) => i.secret !== input.secret);
+          if (a.endpoints[me] && !a.endpoints[me]?.revokedAt)
+            return err(409, 'endpoint_enrolled', 'This endpoint key is already enrolled.');
+          const endpoint = input.endpoint as { label: string; platform: 'web' | 'android' | 'ios' };
+          // The fake has one person: the new member's device lands in the app as the fake's account does.
+          a.endpoints[me] = {
+            accountId: LOCAL.id,
+            label: endpoint.label,
+            platform: endpoint.platform,
+            createdAt: now,
+            revokedAt: null,
+            applied: false,
+          };
           save();
           return json(200, enrolled(a, me));
         }

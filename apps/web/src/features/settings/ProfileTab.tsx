@@ -1,10 +1,17 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { avatarErrorText, quietChoiceOf, settleNote, settleQuietChoices } from '@whombat/client';
+import {
+  avatarErrorText,
+  membersErrorText,
+  quietChoiceOf,
+  settleNote,
+  settleQuietChoices,
+} from '@whombat/client';
 import { queryKeys } from '@whombat/client/query';
 import {
   useApiMutation,
   useBootstrap,
   useChatPreferences,
+  useMyRole,
   useSaveChatPreferences,
   useTheAgent,
 } from '@whombat/client/react';
@@ -33,10 +40,12 @@ import { useDeveloperTools } from './useDeveloperTools';
  * key Sign-in and security's.
  */
 export function ProfileTab({ burrow }: { burrow: string }) {
+  // When Chat's threads settle is the owner's (their Chat); a member has their profile only (members-channels.md).
+  const member = useMyRole(burrow).role === 'member';
   return (
     <>
       <ProfileSection burrow={burrow} />
-      <ChatSection burrow={burrow} />
+      {member ? null : <ChatSection burrow={burrow} />}
     </>
   );
 }
@@ -159,9 +168,16 @@ function ProfileSection({ burrow }: { burrow: string }) {
       return;
     }
     setError(null);
-    const result = await updateProfile.mutateAsync({
-      body: { name: parsedName.data, title: parsedTitle.data },
-    });
+    let result: Awaited<ReturnType<typeof updateProfile.mutateAsync>>;
+    try {
+      result = await updateProfile.mutateAsync({
+        body: { name: parsedName.data, title: parsedTitle.data },
+      });
+    } catch (err) {
+      // A refused name (a member taking the owner's or the assistant's) is said under the field.
+      setError(membersErrorText(err, currentLocale()));
+      return;
+    }
     if (result.status === 'ok') {
       refreshProfile();
       toast.show(t('profile.saved'));

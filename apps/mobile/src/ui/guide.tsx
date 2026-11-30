@@ -52,6 +52,7 @@ import {
   missingFields,
   toggleOption,
 } from '../data/guides';
+import { useIsOwner } from '../data/role';
 import { mobileTranslator, useI18n, useMobileT } from '../i18n';
 import { holdPhoneConnect } from '../managed/connectReturn';
 import { useManaged } from '../managed/context';
@@ -133,6 +134,9 @@ export function GuideCardView({ card, onAct, web }: GuideCardViewProps) {
   const theme = useTheme();
   const { rawLocale } = useI18n();
   const view = guideView(card, rawLocale);
+  // A guide is the owner's to answer: a member sees it locked, as an answered one.
+  const owner = useIsOwner();
+  const locked = view.locked || !owner;
   const ask = vaultAskOf(card);
   // One act at a time: the card locks at once (optimistically), this covers the moment before.
   const [sending, setSending] = useState(false);
@@ -150,7 +154,7 @@ export function GuideCardView({ card, onAct, web }: GuideCardViewProps) {
       // biome-ignore lint/suspicious/noArrayIndexKey: a card's blocks are positional and never reorder
       key={`${block.type}-${i}`}
       block={block}
-      locked={view.locked}
+      locked={locked}
       chosen={view.chosen}
       act={act}
       busy={sending}

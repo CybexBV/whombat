@@ -18,6 +18,7 @@ const METHODS = [
   'mailDraft',
   'mailGetDraft',
   'mailSendDraft',
+  'mailDeleteDraft',
   'mailOrganize',
   'mailTrash',
   'calendarEvents',

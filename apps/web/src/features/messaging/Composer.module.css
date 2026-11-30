@@ -497,3 +497,10 @@
 .groupAfter {
   margin-top: 8px;
 }
+
+/* A channel's `@` list: a face and the name. */
+.mentionName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

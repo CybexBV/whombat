@@ -19,6 +19,8 @@ export interface RunCardProps {
   onRetry?: () => void;
   /** The retry was sent and hasn't answered yet. */
   retrying?: boolean;
+  /** The viewer is a member: the run page and its branch room are the owner's, so the card links to neither. */
+  member?: boolean;
 }
 
 /**
@@ -34,9 +36,10 @@ export function RunCard({
   branchHref: givenBranchHref,
   onRetry,
   retrying = false,
+  member = false,
 }: RunCardProps) {
   const { t } = useWebI18n();
-  const branchHref = givenBranchHref === undefined ? runBranchHref(r) : givenBranchHref;
+  const branchHref = member ? null : givenBranchHref === undefined ? runBranchHref(r) : givenBranchHref;
   const retry = runControls(r.status).retry && onRetry !== undefined;
   const passing = r.tests !== null && r.tests.total > 0 && r.tests.passed >= r.tests.total;
   const progress = Math.max(0, Math.min(100, r.progress));
@@ -69,9 +72,11 @@ export function RunCard({
       }
       actions={
         <>
-          <CardLink href={runHref(r)} onNavigate={onNavigate} className={cx(f.button, f.main)}>
-            {t('cards.watchRun')}
-          </CardLink>
+          {!member && (
+            <CardLink href={runHref(r)} onNavigate={onNavigate} className={cx(f.button, f.main)}>
+              {t('cards.watchRun')}
+            </CardLink>
+          )}
           {branchHref && (
             <CardLink href={branchHref} onNavigate={onNavigate} className={cx(f.button, f.other)}>
               {t('cards.branchRoom')}

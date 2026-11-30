@@ -168,6 +168,16 @@ describe('run_command action (AC-41)', () => {
     expect(view.canApprove).toBe(true);
   });
 
+  it('offers only a yes for once on a command that can only be allowed once', () => {
+    const view = approvalView(
+      { ...runCommand(), scope: 'once' },
+      { names, viewer: MARA, now: NOW, timeZone: TZ },
+    );
+    expect(view.scopeChoices).toBeNull();
+    expect(view.cta).toBe('Allow once');
+    expect(view.canApprove).toBe(true);
+  });
+
   it('says why the agent runs it, under the title; a web or browser call’s reason is no why', () => {
     const ctx = { names, viewer: MARA, now: NOW, timeZone: TZ };
     expect(approvalView(runCommand(), ctx).why).toBe('Deploy the new pricing page');

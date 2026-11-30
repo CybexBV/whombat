@@ -15,13 +15,13 @@
  * to need the person, is done or failed (`useJobToasts`).
  */
 
-import { StackActions } from '@react-navigation/native';
+import { type RouteProp, StackActions, useRoute } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
 import { figurePoseAt } from '@whombat/avatars/figures';
-import { chatWords } from '@whombat/client';
+import { channelLabel, chatWords } from '@whombat/client';
 import { queryKeys } from '@whombat/client/query';
-import { useChatRooms, useHandoffs } from '@whombat/client/react';
-import type { ChatRoom } from '@whombat/core';
+import { useChannelPeople, useChannels, useChatRooms, useHandoffs } from '@whombat/client/react';
+import type { Channel, ChatRoom } from '@whombat/core';
 import { type ReactNode, useContext, useEffect, useMemo, useState } from 'react';
 import { Platform, useWindowDimensions, View } from 'react-native';
 import { WhombatAvatar } from '../avatars/Avatars';
@@ -29,11 +29,15 @@ import { DustyFigure } from '../avatars/DustyFigure';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { chatCopy } from '../data/chatRoom';
 import { fitHeaderButtons, HEADER_GAP, type HeaderButtonSpec } from '../data/headerFit';
+import { ownerNameOf } from '../data/memberApp';
 import type { NativeMenuSpec } from '../data/nativeMenu';
+import { useRole } from '../data/role';
+import { channelHint, type RoomEntry, roomEntries, shownRoom, showsRooms } from '../data/rooms';
 import { useAgentWords, useTheAgentHere } from '../data/useAgent';
 import { useI18n, useMobileT } from '../i18n';
 import { useAppNavigation } from '../navigation/hooks';
 import { ListToggleContext, RestingPageContext, useBeside, usePaneRole } from '../navigation/panes';
+import type { TabParamList } from '../navigation/routes';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import {
@@ -51,24 +55,56 @@ import { CountBadge } from '../ui/ListRow';
 import { hasNativeMenu, MenuSheet, NativeMenu } from '../ui/nativeMenu';
 import { SHELL_TARGET } from '../ui/places';
 import { ErrorState, QuietText, SkeletonRows } from '../ui/primitives';
+import { RoomStrip } from '../ui/roomStrip';
 import { usePageFrame } from '../ui/screenShape';
 import { Touchable } from '../ui/Touchable';
 import { TabTop } from '../ui/topRow';
+import { ChannelSettingsSheet, NewChannelSheet } from './ChannelSheets';
 import { ChatInbox } from './ChatInbox';
 import { ChatView } from './ChatView';
 
-/** The Chat tab; Files is one of Places (phone-shell-final.md), what needs the person the Inbox tab's alone. */
+/**
+ * The Chat tab; Files is one of Places (phone-shell-final.md), what needs the person the Inbox tab's alone. On a
+ * Whombat that takes members (members-channels.md) the rooms run under the title: the owner's own Chat as
+ * Private first, then the channels, then New channel for the owner; a member has only the channels. A channel opens in
+ * the same room body as Chat, with its topic and how many people are on the Whombat under the rooms, and for the owner a
+ * button to its settings.
+ */
 export function ChatRoomScreen() {
   const { t: tMobile } = useMobileT();
   const { rawLocale } = useI18n();
   const chatWordsHere = chatWords(rawLocale);
   const navigation = useAppNavigation();
   const { slug } = useBurrowBase();
-  const rooms = useChatRooms(slug);
-  const feedback = rooms.feedback;
+  const role = useRole();
+  const owner = role.role === 'owner';
+  const rooms = useChatRooms(owner ? slug : null);
+  const channelsRead = useChannels(slug);
+  const channels = channelsRead.data?.channels ?? null;
+  const people = useChannelPeople(channels ? slug : null).data?.people;
+  const entries = useMemo(
+    () =>
+      roomEntries({ role: role.role, privateUnread: rooms.chat?.unread ?? 0, channels, locale: rawLocale }),
+    [role.role, rooms.chat?.unread, channels, rawLocale],
+  );
+  const [chosen, setChosen] = useState<string | null>(null);
+  // A link to a channel (a push, a notification, a search hit) shows it; the room chosen by hand after it stays.
+  const route = useRoute<RouteProp<TabParamList, 'ChatRoom'>>();
+  const asked = route.params?.room;
+  useEffect(() => {
+    if (!asked) return;
+    setChosen(asked);
+    navigation.setParams({ room: undefined } as never);
+  }, [asked, navigation]);
+  const shown = shownRoom(entries, chosen);
+  const channel = shown?.kind === 'channel' ? shown.channel : null;
+  const [making, setMaking] = useState(false);
+  const [settingUp, setSettingUp] = useState<Channel | null>(null);
+  const feedback = owner && !channel ? rooms.feedback : null;
   const page = usePageFrame();
   const { fontScale } = useWindowDimensions();
   const [moreOpen, setMoreOpen] = useState(false);
+  const title = channel ? channelLabel(channel.name, rawLocale) : chatWordsHere.chat;
   // Feedback (its unread count) stands beside the title while it fits; on a narrow page or with large text it goes
   // into ⋯. Settled is at the end of the list's filters.
   const buttons: HeaderButtonSpec[] = feedback
@@ -76,7 +112,7 @@ export function ChatRoomScreen() {
     : [];
   // The title keeps its room beside Places and Search, which take more of the row than the header's old padding.
   const icons = 2 * SHELL_TARGET + 18 - (LARGE_TITLE_LEFT + 10);
-  const fit = fitHeaderButtons(page.right - page.left - icons, chatWordsHere.chat, buttons, fontScale);
+  const fit = fitHeaderButtons(page.right - page.left - icons, title, buttons, fontScale);
   const open = (id: string) => {
     if (id === 'feedback') navigation.navigate('Feedback');
   };
@@ -86,10 +122,14 @@ export function ChatRoomScreen() {
     more: null,
     sections: [fit.more.map((b) => ({ id: b.id, title: b.label }))],
   };
+  const pick = (room: RoomEntry) => {
+    if (room.kind === 'new') setMaking(true);
+    else setChosen(room.key);
+  };
   return (
     <Screen>
       <TabTop
-        title={chatWordsHere.chat}
+        title={title}
         lined={false}
         right={
           <>
@@ -104,6 +144,12 @@ export function ChatRoomScreen() {
             {fit.more.length ? (
               <HeaderMore menu={menu} onPick={open} onOpen={() => setMoreOpen(true)} />
             ) : null}
+            {channel && owner ? (
+              <ChannelSettingsButton
+                label={tMobile('channel.settings')}
+                onPress={() => setSettingUp(channel)}
+              />
+            ) : null}
           </>
         }
       />
@@ -114,14 +160,148 @@ export function ChatRoomScreen() {
         onClose={() => setMoreOpen(false)}
         onPick={open}
       />
-      <RoomBody
-        room="chat"
-        conversationId={rooms.chat?.id ?? null}
-        known={rooms.known}
-        failed={!!rooms.error}
-        back={chatWordsHere.chat}
-      />
+      {showsRooms(entries) ? <RoomStrip rooms={entries} shown={shown?.key ?? null} onPick={pick} /> : null}
+      {channel ? (
+        <ChannelHead
+          channel={channel}
+          people={people?.filter((p) => p.kind === 'person' && !p.removed).length ?? 0}
+        />
+      ) : null}
+      {channel ? (
+        <ChannelBody key={channel.id} channel={channel} />
+      ) : owner ? (
+        <RoomBody
+          room="chat"
+          conversationId={rooms.chat?.id ?? null}
+          known={rooms.known}
+          failed={!!rooms.error}
+          back={chatWordsHere.chat}
+        />
+      ) : channelsRead.error ? (
+        <ErrorState text={tMobile('rooms.failed')} onRetry={() => void channelsRead.refetch()} />
+      ) : !channels ? (
+        <SkeletonRows count={6} lines={2} label={tMobile('screens.loading-the-threads')} />
+      ) : (
+        <RoomEmpty
+          avatar={<WhombatAvatar size={44} silhouette />}
+          text={tMobile('rooms.noChannels', { owner: ownerNameOf(people) ?? '…' })}
+        />
+      )}
+      {owner ? (
+        <NewChannelSheet
+          visible={making}
+          first={!channels?.length}
+          onClose={() => setMaking(false)}
+          onMade={(made) => {
+            setMaking(false);
+            setChosen(made.id);
+          }}
+        />
+      ) : null}
+      {owner ? (
+        <ChannelSettingsSheet
+          channel={settingUp}
+          onClose={() => setSettingUp(null)}
+          onArchived={() => {
+            setSettingUp(null);
+            setChosen(null);
+          }}
+        />
+      ) : null}
     </Screen>
+  );
+}
+
+/**
+ * Under the rooms in a channel: its topic (two lines at most) and how many people are on the Whombat, quiet, with the
+ * hairline the list's filters would draw.
+ */
+function ChannelHead({ channel, people }: { channel: Channel; people: number }) {
+  const { t: tMobile } = useMobileT();
+  const theme = useTheme();
+  const count = people > 0 ? tMobile('channel.people', { count: people }) : null;
+  if (!channel.topic && !count) return null;
+  return (
+    <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: LARGE_TITLE_LEFT, paddingBottom: 6 }}>
+      {channel.topic ? (
+        <Text size={13} lh={1.4} color={theme.colors.ink2} numberOfLines={2} style={{ flex: 1, minWidth: 0 }}>
+          {channel.topic}
+        </Text>
+      ) : (
+        <View style={{ flex: 1 }} />
+      )}
+      {count ? (
+        <Text size={12} mono color={theme.colors.mut} style={{ paddingTop: 1 }}>
+          {count}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+/** A channel's open threads, as Chat's: its New thread opens the channel's new thread page. */
+function ChannelBody({ channel }: { channel: Channel }) {
+  const { t: tMobile } = useMobileT();
+  const { rawLocale } = useI18n();
+  const chatWordsHere = chatWords(rawLocale);
+  const navigation = useAppNavigation();
+  const words = useAgentWords();
+  const back = channelLabel(channel.name, rawLocale);
+  const threaded = useMemo(
+    () => ({
+      onThreadStarted: (rootId: string) => navigation.navigate('Thread', { messageId: rootId, back }),
+    }),
+    [navigation, back],
+  );
+  const newChat = useMemo(
+    () => ({
+      label: chatWordsHere.newThread,
+      selected: false,
+      onPress: () => navigation.navigate('NewChat', { channel: channel.id }),
+    }),
+    [chatWordsHere.newThread, navigation, channel.id],
+  );
+  return (
+    <ChatView
+      conversationId={channel.id}
+      authors
+      placeholder={tMobile('channel.placeholder', { name: channel.name })}
+      backLabel={back}
+      threaded={threaded}
+      channel
+      inbox={
+        <ChatInbox
+          room="chat"
+          conversationId={channel.id}
+          channel
+          back={back}
+          welcome={
+            <RoomEmpty
+              avatar={<WhombatAvatar size={44} label={words.Name} />}
+              text={tMobile('channel.empty')}
+            />
+          }
+          newChat={newChat}
+        />
+      }
+    />
+  );
+}
+
+/** A channel's settings, the owner's: a 44dp ⋯ beside the title. */
+function ChannelSettingsButton({ label, onPress }: { label: string; onPress: () => void }) {
+  const theme = useTheme();
+  return (
+    <Touchable
+      onPress={onPress}
+      feedback="wash"
+      ringRadius={22}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }}
+    >
+      <Ellipsis size={20} color={theme.colors.ink2} strokeWidth={1.75} />
+    </Touchable>
   );
 }
 
@@ -253,8 +433,61 @@ function newChatTitle(room: ChatRoom, locale?: string | null): string {
 }
 
 /** The new chat as a page of its own: what a list's New chat button opens (`whombat` route `NewChat`). */
-export function NewChatScreen({ route }: { route: { params?: { room?: ChatRoom } } }) {
+export function NewChatScreen({ route }: { route: { params?: { room?: ChatRoom; channel?: string } } }) {
+  const channel = route.params?.channel;
+  if (channel) return <ChannelNewThreadPage conversationId={channel} />;
   return <NewChatPage room={route.params?.room === 'feedback' ? 'feedback' : 'chat'} pushed />;
+}
+
+/**
+ * A channel's new thread (members-channels.md): the channel's box alone, with the cursor in it, the hint of
+ * when the assistant answers under it and `@` listing the people; what is sent opens as its thread in its place.
+ */
+function ChannelNewThreadPage({ conversationId }: { conversationId: string }) {
+  const { t: tMobile } = useMobileT();
+  const { rawLocale } = useI18n();
+  const chatWordsHere = chatWords(rawLocale);
+  const navigation = useAppNavigation();
+  const { slug } = useBurrowBase();
+  const role = useRole();
+  const agent = useTheAgentHere();
+  const channel = useChannels(slug).data?.channels.find((c) => c.id === conversationId) ?? null;
+  const back = channel ? channelLabel(channel.name, rawLocale) : chatWordsHere.chat;
+  const threaded = useMemo(
+    () => ({
+      onThreadStarted: (rootId: string) =>
+        navigation.dispatch(StackActions.replace('Thread', { messageId: rootId, back })),
+    }),
+    [navigation, back],
+  );
+  const goBack = () =>
+    navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Tabs', { screen: 'ChatRoom' });
+  return (
+    <Screen>
+      <ChatHeader onBack={goBack} backLabel={back} title={chatWordsHere.newThread} subtitle={back} />
+      <ChatView
+        conversationId={conversationId}
+        authors
+        placeholder={channel ? tMobile('channel.placeholder', { name: channel.name }) : chatWordsHere.reply}
+        backLabel={back}
+        threaded={threaded}
+        channel
+        fresh
+        focusKey={1}
+        composerNote={
+          channel
+            ? channelHint(
+                { listens: channel.assistantListens, access: role.access, assistant: agent?.name ?? '' },
+                rawLocale,
+              )
+            : null
+        }
+        renderEmpty={() => (
+          <RoomEmpty avatar={<WhombatAvatar size={44} silhouette />} text={tMobile('channel.empty')} />
+        )}
+      />
+    </Screen>
+  );
 }
 
 /**

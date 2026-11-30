@@ -28,6 +28,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react
 import { BackHandler } from 'react-native';
 import { WhombatLive } from '../../modules/whombat-live';
 import { DustyMoment } from '../avatars/DustyMoment';
+import { isInviteLink } from '../data/invite';
 import { useI18n } from '../i18n';
 import { clearDepartingStatusWidget, switchActiveAppliance } from '../live/statusWidget';
 import { UpdateRow } from '../settings/UpdateCard';
@@ -48,6 +49,7 @@ import {
 import { APP_BUILD } from './config';
 import type { createLinkBus, createPushTaps } from './context';
 import { type EndpointKey, type ManagedEnvironment, PHONE_PLATFORM, phoneClient, phoneLabel } from './env';
+import { InviteJoinScreen } from './InviteJoin';
 import { LocalClaim } from './LocalClaim';
 import { QrScanner } from './QrScanner';
 import { ScreenSignInSteps } from './ScreenSignInScreens';
@@ -385,6 +387,17 @@ function LinkJoinFlow({
       >
         <Button label={P.tryAgain} size="lg" onPress={retry} />
       </Frame>
+    );
+  // An invitation lets this phone in as a member of the owner's Whombat; a device link adds it to an account.
+  if (isInviteLink(link))
+    return (
+      <InviteJoinScreen
+        session={session}
+        secret={link.secret}
+        back={P.join.back}
+        onBack={onBack}
+        onJoined={onJoined}
+      />
     );
   return <DeviceJoinScreen session={session} link={link} onBack={onBack} onJoined={onJoined} />;
 }

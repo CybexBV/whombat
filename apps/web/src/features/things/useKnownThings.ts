@@ -8,11 +8,12 @@ import { useCallback, useMemo } from 'react';
  * a server or a connection. It reads what the sidebar and the Inbox already read (Home's things, the fleet's servers),
  * the same queries, so a card adds no request and many cards in a thread share them.
  */
-export function useThingCard(burrow: string): (id: string | null | undefined) => ThingCard | null {
-  const { data } = useHomeOverview({ params: { burrow } });
-  const status = useHostsStatus({ params: { burrow } }, { retry: false });
+export function useThingCard(burrow: string | null): (id: string | null | undefined) => ThingCard | null {
+  // Null asks for nothing (a member's card: the owner's things aren't theirs to read) and knows no thing.
+  const { data } = useHomeOverview(burrow ? { params: { burrow } } : null);
+  const status = useHostsStatus(burrow ? { params: { burrow } } : null, { retry: false });
   const present = status.data?.present === true;
-  const fleet = useHostsFleet(present ? { params: { burrow }, query: {} } : null, { retry: 1 });
+  const fleet = useHostsFleet(present && burrow ? { params: { burrow }, query: {} } : null, { retry: 1 });
   const servers = fleet.data?.servers;
   const known = useMemo<KnownThings>(() => ({ things: data?.things, servers }), [data?.things, servers]);
   return useCallback((id) => thingCardFor(id, known), [known]);

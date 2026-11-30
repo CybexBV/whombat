@@ -49,7 +49,19 @@ phone's approval screen (core `approvalCardFacts`, web `AskCard`;
 [approval-card.md](../decisions/approval-card.md)). Chat's head leads to everything the assistant did (`/done`). The web's sidebar is Chat · Inbox · Servers · Connections · Automations · Files · Vault (`assistantSidebarModel.ts`; Feedback opens from Chat's head, Search is ⌘K / Ctrl K, Settings is ⌘, / Ctrl , and in the account menu; Usage isn't offered). Servers (`/servers`) and Connections (`/connected`) are places with the worst mark of what they hold: a list in Chat's column beside the picked server's or connection's page (`/things/<id>`), alone below 1240 px with “‹ Servers” on the page; Add a server and Point them here open over the Servers list (`/servers?add=1`, `?repoint=1`) and the Overview's old addresses (`/connections` without a page, `/dashboard`, `/things/servers`) open one of the two lists; its rows from `@whombat/client` `home/placeLists.ts` (web `features/things/places/`; the phone's `PlaceScreen`, side by side from 840 points; [servers-connections-places.md](../decisions/servers-connections-places.md)). Then the person, whose row opens the account menu (their profile, Light · Dark · Auto, Settings, Get the phone app, Report a problem or idea, Sign out, and the version with whether an update is ready; [account-menu.md](../app/decisions/account-menu.md)). Browser notifications come on by themselves on a page load where the browser already allows them and this browser isn't registered; where it never asked, the Chat asks once, and Settings → Notifications has the switch (`push/useWebPush.ts`, `push/pushChoice.ts`); below 1024 px it is the Places drawer under a 56px bar with Places at the left and what needs you at the right. Search (`/search`) groups the Whombat's chat results with the things, settings and places it matches in the page (`features/search/searchCatalog.ts`). The phone's tabs are Chat · Inbox ·
 Automations · Settings; a tab's screen has one top row: Places' ☰ at the left, the tab's title, and Search's magnifier at
 the right ([chat-inbox-phone.md](../app/decisions/chat-inbox-phone.md), [one-chat.md](../decisions/one-chat.md), [automations-tab.md](../app/decisions/automations-tab.md),
-[sidebar-tabs.md](../decisions/sidebar-tabs.md), [final-shell-web.md](../decisions/final-shell-web.md)). What a
+[sidebar-tabs.md](../decisions/sidebar-tabs.md), [final-shell-web.md](../decisions/final-shell-web.md)). On a Whombat
+with channels the web's sidebar has CHANNELS under the places (`app/shell/channelsSidebar.ts`): the owner's Private,
+each `# name` with its count, New channel; a channel is a room at `/channels/<id>`, Chat's inbox under the channel's
+head (`features/channels/`), whose composer addresses nobody and lists who is there on `@`; on both apps a `chat`
+link to a channel's id opens that channel at its thread (`chatLinkTarget`). A member's web app is
+`BurrowShell`'s `MemberShell` (the channels and `MEMBER_SETTINGS_PAGES` only), its session answers
+`conversations.bootstrap` from `me.get` and `channels.people` (`withMemberBootstrap`), an invitation opens `/join` on
+the box (`managed/InviteJoin.tsx`), and the owner's Settings → People is `settings/PeoplePage.tsx`. The phone's Chat tab has a row of rooms under its title: the owner's Private, the channels, New channel
+(`ui/roomStrip.tsx`, `data/rooms.ts`); a channel opens in Chat's own room body. A member's phone reads `me.get`, makes
+its bootstrap from `me.get` and `channels.people` (`data/MemberBurrow.tsx`), shows only Chat with the channels and its
+own Settings, and its session answers the owner's ops itself (`managed/memberGate.ts`); an invitation link opens where
+a device link does (`managed/InviteJoin.tsx`); the owner's Settings → People is `settings/PeopleScreen.tsx`
+([members-channels.md](../app/decisions/members-channels.md)). What a
 server's or connection's row says is shared by web and phone (`@whombat/client` `hosts/overview.ts`,
 `home/overview.ts`). A chart Whombat pins from a chat (`pin_widget`) goes on the page of what it reads, or the page it
 names. The web's Inbox is `/inbox`; a push or a link about an item (`/needs-you?item=`, which

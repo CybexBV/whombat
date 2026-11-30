@@ -55,8 +55,11 @@ const FILES: Record<string, number> = {
   // + a report's row (report-rows.md RR-02): its 44dp Details. − the `@` list's rows and the “To Banjo” chip's × (one
   // agent, AP-4982). + Stop on the thinking line and “Load earlier replies” under a thread's root, both 44dp (MX-09).
   // + the 44dp link under a message whose card moved down the thread (card-moves.md CM-07).
-  // + the folded line of a card as it was and its “Newest” link, 44dp each (card-moves.md CM-10).
-  'src/ui/chat.tsx': 25,
+  // + the folded line of a card as it was and its “Newest” link, 44dp each (card-moves.md CM-10). − the live run card,
+  // in ui/liveRunCard.tsx.
+  'src/ui/chat.tsx': 23,
+  // The live run card's “Watch ›” and its open control, 44dp each.
+  'src/ui/liveRunCard.tsx': 2,
   // The 56dp round New chat button over Chat's and Feedback's lists (chat-inbox-phone.md AP-9380).
   'src/ui/newChatButton.tsx': 1,
   'src/ui/guide.tsx': 5,
@@ -228,8 +231,17 @@ const FILES: Record<string, number> = {
   'src/screens/NewChatSheet.tsx': 0,
   'src/screens/ChatScreen.tsx': 0,
   // Chat (chat-channel.md AP-2461): the 44dp Feedback beside its title; Settled's 44dp “Show more” and its rows (44dp
-  // min, chat-settle.md AP-6252); Chat's 44dp ⋯ on a narrow page. A room's back is the header's back button.
-  'src/screens/ChatRoomScreen.tsx': 2,
+  // min, chat-settle.md AP-6252); Chat's 44dp ⋯ on a narrow page; a channel's 44dp ⋯ to its settings (the owner's). A
+  // room's back is the header's back button.
+  'src/screens/ChatRoomScreen.tsx': 3,
+  // The Chat tab's rooms (app members-channels.md): each room a 44dp chip; the names after `@` in a channel, 44dp rows.
+  'src/ui/roomStrip.tsx': 1,
+  'src/ui/mentionSuggestions.tsx': 1,
+  // Settings → People, a member's Settings, joining by an invitation and the channel sheets: rows, fields and buttons.
+  'src/settings/PeopleScreen.tsx': 0,
+  'src/settings/MemberSettingsScreen.tsx': 0,
+  'src/managed/InviteJoin.tsx': 0,
+  'src/screens/ChannelSheets.tsx': 0,
   // Chat as an inbox (chat-inbox-phone.md): the filter chips (30dp, padded to 44), the 44dp “Settled ›” beside them and a
   // thread's row (64dp min).
   'src/screens/ChatInbox.tsx': 3,

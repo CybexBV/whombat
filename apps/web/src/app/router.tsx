@@ -9,6 +9,8 @@
  *   /                               → /chat (chat-channel.md AP-2401)
  *   /chat  /feedback                Chat and the Feedback room (AP-2401) ?thread=<msgId> (beside it) ?settled=1 (the
  *                                   settled threads, AP-6252)
+ *   /channels  /channels/:id        the channels (members-channels.md): the first one, a channel's threads ?thread=
+ *                                   ?settled=1 as Chat's; a member opens only these and /settings
  *   /code                           → /chat, the query kept: the old address of software work, which is Chat's now
  *   /servers  /connected            Servers and Connections, a list beside the page picked (servers-connections-places.md);
  *                                   /servers?add=1 Add a server (and its sign-in fields), ?repoint=1 Point them here
@@ -82,7 +84,17 @@ import {
   useNavigate,
   useRouter,
 } from '@tanstack/react-router';
-import { chatRedirectPath, chatRoomsOf, splitBurrowPath, workPath } from '@whombat/client';
+import {
+  chatLinkPath,
+  chatLinkTarget,
+  chatLinkUnknown,
+  chatRoomsOf,
+  myRoleIn,
+  sortChannels,
+  splitBurrowPath,
+  workPath,
+} from '@whombat/client';
+import { api } from '@whombat/core/contracts';
 import type { ReactNode } from 'react';
 import { validateFeedbackIntegrationSearch, validateFeedbackNewSearch } from '../features/feedback/search';
 import {
@@ -216,6 +228,10 @@ const ProtectedScreen = lazyRouteComponent(
   'ProtectedScreen',
 );
 const ChatRoomScreen = lazyRouteComponent(() => import('../features/chats/ChatRoomScreen'), 'ChatRoomScreen');
+const ChannelRoomScreen = lazyRouteComponent(
+  () => import('../features/channels/ChannelRoomScreen'),
+  'ChannelRoomScreen',
+);
 const ThingScreen = lazyRouteComponent(() => import('../features/things/ThingScreen'), 'ThingScreen');
 const PlaceScreen = lazyRouteComponent(() => import('../features/things/places/ThingPlace'), 'PlaceScreen');
 const ExposureScreen = lazyRouteComponent(
@@ -432,8 +448,13 @@ const burrowRoute = createRoute({
     if (!burrow) throw redirect({ to: '/onboarding' });
     // The one opened is remembered, so the next open can ask its reads at once (AP-4404).
     if (burrow !== burrowMemory.get()) burrowMemory.set(burrow);
+    // A member has the channels and their own settings only (members-channels.md): any other address opens the
+    // channels, so no screen asks for what their session doesn't have.
+    const member = myRoleIn(session, burrow).role === 'member';
+    if (member && !memberPath(location.pathname))
+      throw redirect({ href: `/channels${location.searchStr}`, replace: true });
     warmBurrow(context.services, burrow, location.pathname);
-    return { burrow };
+    return { burrow, member };
   },
   loader: ({ context }) => loadBootstrap(context, context.burrow),
   pendingComponent: ShellPending,
@@ -462,6 +483,57 @@ const oldFormRoute = createRoute({
     });
   },
   component: () => null,
+});
+
+/**
+ * The addresses a member may open (members-channels.md): the channels, their own settings, the legal pages, and a chat
+ * address, which a link to a channel names and which opens the channels.
+ */
+function memberPath(pathname: string): boolean {
+  return (
+    pathname === '/channels' ||
+    pathname.startsWith('/channels/') ||
+    pathname.startsWith('/chats/') ||
+    pathname === '/settings' ||
+    pathname === '/settings/whats-new'
+  );
+}
+
+/**
+ * `/channels`: the first channel by name (members-channels.md), the member's home; with none, the empty page that says
+ * so. The owner without channels goes to Chat.
+ */
+const channelsRoute = createRoute({
+  getParentRoute: () => burrowRoute,
+  path: 'channels',
+  beforeLoad: async ({ context, location }) => {
+    const { services } = context;
+    const list = await services.queryClient
+      .ensureQueryData({
+        ...services.queries.endpoint(api.channels.list, { params: { burrow: context.burrow }, query: {} }),
+        retry: false,
+      })
+      .catch(() => null);
+    const first = sortChannels(list?.channels ?? []).find((c) => !c.archived);
+    if (first) throw redirect({ href: `/channels/${first.id}${location.searchStr}`, replace: true });
+    if (!context.member) throw redirect({ href: `/chat${location.searchStr}`, replace: true });
+  },
+  component: withScreens([ChannelRoomScreen], function ChannelsRoute() {
+    const burrow = useOpenBurrow();
+    return <ChannelRoomScreen burrow={burrow} channelId={null} />;
+  }),
+});
+
+/** A channel (members-channels.md): its threads as Chat's, every message there shared with everyone. */
+const channelRoute = createRoute({
+  getParentRoute: () => burrowRoute,
+  path: 'channels/$id',
+  validateSearch: validateRoomSearch,
+  component: withScreens([ChannelRoomScreen], function ChannelRoute() {
+    const burrow = useOpenBurrow();
+    const { id } = channelRoute.useParams();
+    return <ChannelRoomScreen key={id} burrow={burrow} channelId={id} />;
+  }),
 });
 
 /** `/`: Chat (Whombat chat-channel.md CHT-21; AP-2401), what opens first. A burrow-wide `?approval=` stays. */
@@ -578,26 +650,42 @@ const feedbackRoomRoute = createRoute({
 });
 
 /**
- * An old chat address (`/chats`, `/chats/<id>`, `/chats/new`; CHT-21, AP-2403): the Feedback room's id to `/feedback`,
- * anything else to `/chat`, a `?thread=` with it.
+ * A chat address (`/chats`, `/chats/<id>`, `/chats/new`; CHT-21, AP-2403), what every `chat` link names: a channel's id
+ * opens that channel at its thread and message, the Feedback room's id `/feedback`, anything else `/chat`; a member
+ * only ever lands in the channels. A `?thread=` and a `#msg_…` stay with it.
  */
 async function chatsRedirect(
-  context: RouterContext & { burrow: string },
+  context: RouterContext & { burrow: string; member: boolean },
   id: string | null,
   thread: unknown,
+  hash: string,
 ): Promise<void> {
   await loadBootstrap(context, context.burrow);
   const { services } = context;
-  const list = id
-    ? await services.queryClient
-        .ensureQueryData(services.queries.chats.list({ params: { burrow: context.burrow }, query: {} }))
-        .catch(() => null)
-    : null;
+  const params = { params: { burrow: context.burrow }, query: {} };
+  const channelsQuery = { ...services.queries.endpoint(api.channels.list, params), retry: false };
+  let channels = id ? await services.queryClient.ensureQueryData(channelsQuery).catch(() => null) : null;
+  // A member's session has no `chats.list`: the owner's rooms aren't theirs to open.
+  const list =
+    id && !context.member
+      ? await services.queryClient.ensureQueryData(services.queries.chats.list(params)).catch(() => null)
+      : null;
   const rooms = chatRoomsOf(list?.chats);
-  throw redirect({
-    href: chatRedirectPath(rooms, id, typeof thread === 'string' && thread ? thread : null),
-    replace: true,
+  // A channel made a moment ago (a push for it) isn't in a list read just before: read it again, even if still fresh.
+  if (chatLinkUnknown({ rooms, channels: channels?.channels, id }))
+    channels = await services.queryClient
+      .fetchQuery({ ...channelsQuery, staleTime: 0 })
+      .catch(() => channels);
+  const message = hash.replace(/^#/, '');
+  const target = chatLinkTarget({
+    rooms,
+    channels: channels?.channels ?? null,
+    member: context.member,
+    id,
+    thread: typeof thread === 'string' && thread ? thread : null,
+    message: message.startsWith('msg_') ? message : null,
   });
+  throw redirect({ href: chatLinkPath(target), replace: true });
 }
 
 const validateInboxSearch = (raw: Record<string, unknown>): { item?: string } =>
@@ -663,7 +751,7 @@ const protectedRoute = createRoute({
 const chatsRoute = createRoute({
   getParentRoute: () => burrowRoute,
   path: 'chats',
-  beforeLoad: ({ context }) => chatsRedirect(context, null, null),
+  beforeLoad: ({ context }) => chatsRedirect(context, null, null, ''),
   component: () => null,
 });
 
@@ -679,8 +767,8 @@ const chatRoute = createRoute({
     stringify: (p) => ({ id: p.id }),
   },
   validateSearch: validateConversationSearch,
-  beforeLoad: ({ context, params, search }) =>
-    chatsRedirect(context, params.id === 'new' ? null : params.id, search.thread),
+  beforeLoad: ({ context, params, search, location }) =>
+    chatsRedirect(context, params.id === 'new' ? null : params.id, search.thread, location.hash),
   component: () => null,
 });
 
@@ -1183,6 +1271,8 @@ export const routeTree = rootRoute.addChildren([
   useAsScreenRoute,
   burrowRoute.addChildren([
     burrowIndexRoute,
+    channelsRoute,
+    channelRoute,
     connectionsRoute,
     serversRoute,
     internetRoute,

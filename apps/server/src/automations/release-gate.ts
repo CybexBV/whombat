@@ -63,6 +63,12 @@ export const DIRECT_SCHEMA = '0047_direct_automations';
  */
 export const CARE_STEPS_SCHEMA = '0048_restore_tests';
 
+/**
+ * The first schema of a release that knows members: the release before it takes every device enrolled on the box for
+ * the owner's, so a member would be let in as the owner.
+ */
+export const MEMBERS_SCHEMA = '0051_members_channels';
+
 type Json = unknown;
 
 const kindOf = (value: Json): unknown =>
@@ -209,6 +215,10 @@ export const schemaKnowsThings = (schema: string | null): boolean =>
 export const schemaKnowsDirect = (schema: string | null): boolean =>
   schema !== null && schema >= DIRECT_SCHEMA;
 
+/** Whether a recorded schema is `MEMBERS_SCHEMA` or later. */
+export const schemaKnowsMembers = (schema: string | null): boolean =>
+  schema !== null && schema >= MEMBERS_SCHEMA;
+
 /** Whether a recorded schema is `CARE_STEPS_SCHEMA` or later. */
 export const schemaKnowsCareSteps = (schema: string | null): boolean =>
   schema !== null && schema >= CARE_STEPS_SCHEMA;
@@ -229,6 +239,8 @@ export class NewerAutomationsGate {
   readonly #knowsDirect = new Set<string>();
   /** Releases found there with a schema that knows a care plan's app updates and restore tests. */
   readonly #knowsCareSteps = new Set<string>();
+  /** Releases found there with a schema that knows members. */
+  readonly #knowsMembers = new Set<string>();
 
   constructor(
     private readonly config: Pick<Config, 'NODE_ENV' | 'WHOMBAT_RELEASE_ID'>,
@@ -285,6 +297,15 @@ export class NewerAutomationsGate {
    */
   async careStepsReady(): Promise<boolean> {
     return this.#schemaReady(schemaKnowsCareSteps, this.#knowsCareSteps);
+  }
+
+  /**
+   * Whether people may be invited and join (the members' gate, beside the automations' ones): only while the release
+   * the box would go back to after a failed update knows members (`MEMBERS_SCHEMA`), so no member ever exists on a
+   * database a release that would let them in as the owner may run on again.
+   */
+  async membersReady(): Promise<boolean> {
+    return this.#schemaReady(schemaKnowsMembers, this.#knowsMembers);
   }
 
   async #schemaReady(knows: (schema: string | null) => boolean, found: Set<string>): Promise<boolean> {

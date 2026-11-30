@@ -26,6 +26,7 @@ import { saveGoogleApp } from '../connectors/app';
 import { accounts, assistantStates, connections, messages, principals } from '../db/schema/index';
 import { enqueueDispatches } from '../domain/dispatch';
 import { postMessage } from '../domain/messages';
+import { askedFrom } from '../domain/wake';
 import { ApiError } from '../lib/errors';
 import { iso } from '../lib/time';
 import { loadConversationRow } from '../read/conversations';
@@ -686,7 +687,11 @@ export class GuideService {
       at: ctx.now,
     };
     ctx.after(async () => {
-      await enqueueDispatches(services, wakeArgs);
+      // As whoever asked for the turn that posted the card: their standing is read again when it is claimed.
+      await enqueueDispatches(services, {
+        ...wakeArgs,
+        ...(await askedFrom(services.db, { messageId: marker.id })),
+      });
     });
   }
 

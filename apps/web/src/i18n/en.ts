@@ -5,6 +5,7 @@
  */
 import type { MessageCatalog } from '@whombat/core/i18n';
 import { EN_ACTIONS } from './en-actions';
+import { EN_MEMBERS } from './en-members';
 import { EN_SERVERS } from './en-servers';
 import { EN_VAULT } from './en-vault';
 
@@ -3098,6 +3099,7 @@ export const EN = {
   'search.type.AUTOMATION': 'AUTOMATION',
   // @end
   ...EN_SERVERS,
+  ...EN_MEMBERS,
   ...EN_VAULT,
   ...EN_ACTIONS,
 } as const satisfies MessageCatalog;

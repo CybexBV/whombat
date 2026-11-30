@@ -27,6 +27,7 @@ import {
   type CommandTracker,
   createCommandTracker,
   createSessionRealtime,
+  withMemberBootstrap,
 } from '@whombat/client/session';
 import { type VoiceApi, voiceApi } from '@whombat/client/voice';
 import { VOICE_QUERY_KEY } from '@whombat/client/voice/react';
@@ -37,6 +38,36 @@ import type { WebFixtureOptions } from './fixtureFetch';
 import { type FixtureMode, fixtureMode } from './fixtureMode';
 import type { OpenTiming } from './openTiming';
 import { type BurrowMemory, createBurrowMemory } from './routing/currentBurrow';
+
+/**
+ * The burrows this browser's viewer is a member of (members-channels.md), so a member's first ask for the bootstrap is
+ * made here at once; a browser that can't keep it asks the box first.
+ */
+const MEMBER_KEY = 'whombat:member-of';
+const memberMemory = {
+  has(burrow: string): boolean {
+    try {
+      return (globalThis.localStorage?.getItem(MEMBER_KEY) ?? '').split(' ').includes(burrow);
+    } catch {
+      return false;
+    }
+  },
+  set(burrow: string, member: boolean): void {
+    try {
+      const known = new Set((globalThis.localStorage?.getItem(MEMBER_KEY) ?? '').split(' ').filter(Boolean));
+      if (member) known.add(burrow);
+      else known.delete(burrow);
+      globalThis.localStorage?.setItem(MEMBER_KEY, [...known].join(' '));
+    } catch {
+      // Nothing kept: the next load asks the box first.
+    }
+  },
+};
+
+/** Whether this browser knows its viewer is a member of this burrow (their first reads are theirs only). */
+export function isRememberedMember(burrow: string): boolean {
+  return memberMemory.has(burrow);
+}
 
 export interface AppServices {
   /** The current opening's local measurements; absent for fixtures and isolated screens. */
@@ -205,7 +236,11 @@ export function createAppServices(options: CreateServicesOptions = {}): AppServi
   const voiceHere = fixtures ? fixtures.voice(fixtureOptions) : null;
   voiceHere?.onChange(() => void queryClient.invalidateQueries({ queryKey: VOICE_QUERY_KEY }));
   const client = createClient({
-    session: options.session ?? (fixtures as NonNullable<typeof fixtures>).session(fixtureOptions, voiceHere),
+    // A member's session has no bootstrap of its own: the client makes theirs (members-channels.md).
+    session: withMemberBootstrap(
+      options.session ?? (fixtures as NonNullable<typeof fixtures>).session(fixtureOptions, voiceHere),
+      { remembered: memberMemory },
+    ),
     validateResponses: import.meta.env.DEV,
   });
   const session = client.session;

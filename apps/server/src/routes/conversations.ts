@@ -1,4 +1,5 @@
 import { api, uploadContentUrl } from '@whombat/core';
+import { knowsChannels } from '../channels/view';
 import { updateConversation } from '../commands/conversations';
 import { deleteMessage, editMessage, pinMessage, pinnedMessages } from '../commands/message-edits';
 import { markRead, reactToMessage, requestMore, sendMessage } from '../commands/messages';
@@ -6,6 +7,7 @@ import { discardUpload, reserveUpload } from '../files/commands';
 import { toAttachment } from '../files/service';
 import { forbidden, notFound } from '../lib/errors';
 import { notificationCapabilities } from '../mail/digest';
+import { loadConversationRow } from '../read/conversations';
 import { loadMessages } from '../read/messages';
 import {
   bootstrap,
@@ -33,6 +35,26 @@ async function messageFor(
   return message;
 }
 
+/**
+ * An app from before channels never reads one: its contracts don't know the kind, and the owner's own rooms are all it
+ * shows. A channel, or a message in one, answers it “not found” as an id that doesn't exist does.
+ */
+function hideChannelFrom(protocolMinor: number | undefined, row: { kind: string }, what: string): void {
+  if (row.kind === 'channel' && !knowsChannels(protocolMinor)) throw notFound(what);
+}
+
+/** The same for a message (or a thread's root): the conversation it is in. */
+async function hideChannelMessageFrom(
+  services: Services,
+  protocolMinor: number | undefined,
+  message: { conversationId: string },
+  what: string,
+): Promise<void> {
+  if (knowsChannels(protocolMinor)) return;
+  const row = await loadConversationRow(services.db, message.conversationId);
+  if (row) hideChannelFrom(protocolMinor, row, what);
+}
+
 export const conversationRoutes = [
   route(api.conversations.bootstrap, async ({ access, auth, services }) => {
     if (access.principal.kind !== 'person') throw forbidden('Bootstrap is for people.');
@@ -47,8 +69,9 @@ export const conversationRoutes = [
     conversations: await listConversations(services.db, access.burrow.id, access.principal.id, query.kind),
   })),
 
-  route(api.conversations.get, async ({ access, params, services }) => {
+  route(api.conversations.get, async ({ access, params, services, protocolMinor }) => {
     const row = await readableConversation(services.db, access.burrow.id, params.conversationId);
+    hideChannelFrom(protocolMinor, row, 'Conversation');
     return conversationDetail(services.db, access.principal.id, row);
   }),
 
@@ -61,15 +84,17 @@ export const conversationRoutes = [
     return conversationDetail(ctx.services.db, ctx.access.principal.id, row);
   }),
 
-  route(api.conversations.pins, async ({ access, params, services }) => {
+  route(api.conversations.pins, async ({ access, params, services, protocolMinor }) => {
     const row = await readableConversation(services.db, access.burrow.id, params.conversationId);
+    hideChannelFrom(protocolMinor, row, 'Conversation');
     const pinned = await pinnedMessages(services.db, row);
     return { messages: await loadMessages(services.db, pinned, access.principal.id) };
   }),
 
   // What the agent handed to T3 Code from here (t3code.md T3-24): whoever reads the conversation sees it.
-  route(api.conversations.handoffs, async ({ access, params, services }) => {
+  route(api.conversations.handoffs, async ({ access, params, services, protocolMinor }) => {
     const row = await readableConversation(services.db, access.burrow.id, params.conversationId);
+    hideChannelFrom(protocolMinor, row, 'Conversation');
     return {
       conversationId: row.id,
       handoffs: await conversationHandoffs(services.db, access.burrow.id, row.id, services.clock()),
@@ -126,8 +151,9 @@ export const conversationRoutes = [
     commitAs(ctx, markRead, { conversationId: ctx.params.conversationId, messageId: ctx.body.messageId }),
   ),
 
-  route(api.messages.list, async ({ access, params, query, services }) => {
+  route(api.messages.list, async ({ access, params, query, services, protocolMinor }) => {
     const row = await readableConversation(services.db, access.burrow.id, params.conversationId);
+    hideChannelFrom(protocolMinor, row, 'Conversation');
     return messagePage(services.db, access.principal.id, params.conversationId, {
       ...(query.before ? { before: query.before } : {}),
       limit: query.limit,
@@ -147,16 +173,18 @@ export const conversationRoutes = [
     return { message, dispatches: posted.dispatches };
   }),
 
-  route(api.messages.get, async ({ access, params, services }) => {
+  route(api.messages.get, async ({ access, params, services, protocolMinor }) => {
     const row = await readableMessage(services.db, access.burrow.id, params.messageId);
+    await hideChannelMessageFrom(services, protocolMinor, row, 'Message');
     const [message] = await loadMessages(services.db, [row], access.principal.id);
     if (!message) throw notFound('Message');
     return { message };
   }),
 
   // Paged with `limit` (and `before`), whole without it as for older clients (review-features.md RF-03).
-  route(api.messages.thread, async ({ access, params, query, services }) => {
-    await readableMessage(services.db, access.burrow.id, params.messageId);
+  route(api.messages.thread, async ({ access, params, query, services, protocolMinor }) => {
+    const row = await readableMessage(services.db, access.burrow.id, params.messageId);
+    await hideChannelMessageFrom(services, protocolMinor, row, 'Message');
     return threadView(services.db, access.principal.id, params.messageId, query);
   }),
 

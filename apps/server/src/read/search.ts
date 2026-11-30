@@ -42,7 +42,14 @@ import {
 import { z } from 'zod';
 import type { BurrowRow } from '../commit/types';
 import type { Db } from '../db/client';
-import { approvals, messages, principals, searchAnswers, searchDocuments } from '../db/schema/index';
+import {
+  approvals,
+  conversations,
+  messages,
+  principals,
+  searchAnswers,
+  searchDocuments,
+} from '../db/schema/index';
 import { UNSEARCHABLE_PROVENANCE } from '../domain/search-index';
 import { hiddenConversationIds } from '../github/visibility';
 import { tServer } from '../i18n/catalog';
@@ -460,6 +467,7 @@ async function searchScope(
     before?: string;
     authorId?: string;
     types?: readonly SearchResultType[];
+    withoutChannels?: boolean;
   },
   tsq: string | null,
   zone: string,
@@ -497,6 +505,12 @@ async function searchScope(
 
   const rooms = new Set(await burrowConversationIds(db, burrow.id));
   const visible = await visibleConversations(db, viewer, rooms);
+  if (input.withoutChannels)
+    for (const r of await db
+      .select({ id: conversations.id })
+      .from(conversations)
+      .where(and(eq(conversations.burrowId, burrow.id), eq(conversations.kind, 'channel'))))
+      visible.delete(r.id);
   // With `in` the gate is one question, answered here: whether that conversation is visible. Kept out of the query,
   // the planner estimates the room's size right (an index for a small room, a parallel scan to count a big one).
   if (input.in) {
@@ -750,6 +764,8 @@ export interface SearchInput {
   timeZone?: string;
   /** The viewer's preferred language tag (controls stopword filtering and date labels). */
   locale?: string;
+  /** Leave channels out: an app from before channels doesn't know the kind (set by the server, never a client filter). */
+  withoutChannels?: boolean;
   /** Rows this request may read (default `SEARCH_SCAN_BUDGET`; tests set less). */
   scanBudget?: number;
   /** Leave the chip counts out (all zero): readers that only want results (SRP-09). */

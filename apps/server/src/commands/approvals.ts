@@ -38,13 +38,17 @@ import { NO_ACTION_HASH, publishApproval, syncPlanSteps } from '../approvals/eng
 import { refuseUnavailable } from '../approvals/executors';
 import { approvalRun, approvalThread } from '../approvals/wake';
 import { isAutomationPrincipal } from '../automations/principal';
+import { isChannel } from '../chats/rooms';
 import type { ApplyContext } from '../commit/types';
 import { defineCommand } from '../commit/types';
+import { deleteDeclinedDraft } from '../connectors/executors';
 import { approvals, dispatches, events, principals, runs } from '../db/schema/index';
 import { linkOfConversation } from '../domain/links';
 import { postMessage } from '../domain/messages';
+import { ownerOnlyError } from '../domain/people-on-whombat';
 import { followPlanWork } from '../domain/plan-follow';
-import { wakeQuietly } from '../domain/wake';
+import { isThePerson } from '../domain/the-person';
+import { askedFrom, wakeQuietly } from '../domain/wake';
 import { actorManagesServers, setServerAsksIn } from '../hosts/asks';
 import { serverAsksOf } from '../hosts/asks-store';
 import { ONLY_YOU_CHANGE_SERVERS_TEXT } from '../hosts/person';
@@ -81,6 +85,10 @@ async function requesterName(ctx: ApplyContext, approval: Approval): Promise<str
 }
 
 async function loadForDecision(ctx: ApplyContext, number: number) {
+  // Only the owner answers a card: a member's session has no approval ops, and a person
+  // who isn't the owner is refused here too.
+  if (ctx.actor.kind === 'person' && !(await isThePerson(ctx.tx, ctx.burrow.id, ctx.actor.id)))
+    throw ownerOnlyError('Only the owner of this Whombat answers these.');
   const row = await approvalByNumber(ctx.tx, ctx.burrow.id, number);
   if (!row) throw notFound('Request');
   return toApproval(row);
@@ -155,7 +163,10 @@ export const decideApproval = defineCommand({
       throw new ApiError('validation_failed', 'This is allowed once or always: its scope is once or agent.', {
         fields: { scope: ['This is allowed once or always: its scope is once or agent.'] },
       });
-    const scope = scoped && input.decision === 'approve' ? (input.scope ?? 'once') : null;
+    // A command that can only be allowed once (a capped turn's card) is allowed once, whatever an older app offered.
+    const onlyOnce = command !== null && approval.scope === 'once';
+    const scope =
+      scoped && input.decision === 'approve' ? (onlyOnce ? 'once' : (input.scope ?? 'once')) : null;
     // Stop asking on a server is the person's (SA-05), whoever asked.
     if (askServer && scope === 'agent' && !actorManagesServers(ctx.actor))
       throw forbidden(ONLY_YOU_CHANGE_SERVERS_TEXT);
@@ -244,11 +255,16 @@ export const decideApproval = defineCommand({
       );
       const others = othersIds.map((id) => byId.get(id)).filter((p) => !!p);
       const at = (p: { name: string }) => `@${p.name.split(/\s+/)[0]}`;
-      // A key request's title already quotes the key (“Give Dusty “Browse the web””): say it plainly.
+      // A key request's title already quotes the key (“Give Dusty “Browse the web””): say it plainly. In a channel a
+      // card about the owner's own mail, calendar or files is named by its kind only, as members see it.
+      const subject =
+        isPersonalAction(approval.action) && isChannel(conversation)
+          ? describeActionForLog(approval.action).replace(/^./, (c) => c.toUpperCase())
+          : approval.title;
       const declined =
         approval.action.type === 'grant_key'
           ? `I didn’t give you “${KEY_CATALOG[approval.action.params.keyId].label}”.`
-          : `I declined “${approval.title}”.`;
+          : `I declined “${subject}”.`;
       const text = [
         `${requesterRow ? `${at(requesterRow)}, ` : ''}${declined}`,
         input.note?.trim() ?? '',
@@ -258,6 +274,8 @@ export const decideApproval = defineCommand({
         .join(' ');
       const [request] = await tx.select().from(approvals).where(eq(approvals.id, approval.id));
       const runId = request ? await approvalRun(tx, request) : null;
+      // The turn the no wakes carries on the one that asked: capped, for the member who asked, when that one was.
+      const origin = await askedFrom(tx, { approvalId: approval.id });
       const posted = await postMessage(ctx, {
         conversation,
         text,
@@ -266,6 +284,7 @@ export const decideApproval = defineCommand({
           (id) => id !== ctx.actor.id,
         ),
         dispatchTrigger: 'approval_declined',
+        wakeAs: origin,
         ...(runId ? { dispatch: false } : {}),
       });
       if (runId) {
@@ -281,6 +300,7 @@ export const decideApproval = defineCommand({
             own: true,
             messageId: posted.id,
             runId,
+            asked: origin,
           });
       }
     }
@@ -288,6 +308,9 @@ export const decideApproval = defineCommand({
     const services = ctx.services;
     // A runner waiting on the command hears it at once (`runner.authorizeWait`).
     if (command) ctx.after(async () => approvalChanged(services, approval.id));
+    // The person's no doesn't wait for the mailbox.
+    if (input.decision === 'decline')
+      ctx.background('declined draft', () => deleteDeclinedDraft(next.approval, services));
     ctx.after(() => services.approvals.reevaluate(approval.burrowId, { approvalIds: [approval.id] }));
     return { approvalId: approval.id, eventId: event.id };
   },
@@ -409,7 +432,7 @@ async function alwaysAllowRowBack(ctx: ApplyContext, approval: Approval, row: Ke
     .limit(1);
   const before = decided?.payload.rowBefore;
   if (before !== 'ask' && before !== 'cannot') return;
-  if (keyRowTier(await loadGrants(ctx.tx, agent.id), row) !== 'can') return;
+  if (keyRowTier(await loadGrants(ctx.tx, agent.id, { asStored: true }), row) !== 'can') return;
   await setAgentKeyRow(ctx, agent, row, before, { approvalId: approval.id, scope: 'undo' });
 }
 
@@ -513,7 +536,7 @@ async function askForKey(
   if (!agent) throw badRequest('Only agents ask for keys.');
   const problem = keyRequestProblem(
     { id: agent.id, name: agent.name },
-    await loadGrants(ctx.tx, agent.id),
+    await loadGrants(ctx.tx, agent.id, { asStored: true }),
     keyId,
   );
   if (problem) throw badRequest(problem);

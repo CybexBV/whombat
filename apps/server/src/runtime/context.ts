@@ -67,6 +67,7 @@ import {
   loadPrincipalRow,
   loadPrincipalRows,
   type PrincipalRow,
+  shortName,
   toAgent,
 } from '../read/principals';
 import { searchResults } from '../read/search';
@@ -180,7 +181,8 @@ export async function buildDispatchContext(
       side(() => loadPrincipalRow(db, row.agentId)),
       side(() => loadPrincipalRows(db, row.burrowId)),
       side(() => loadBurrowRow(db, row.burrowId)),
-      side(() => loadGrants(db, row.agentId)),
+      // A capped turn's keys at Go ahead are Ask me first, but those that only look (members-channels.md).
+      side(() => loadGrants(db, row.agentId, { capped: row.capped })),
       side(() => loadConversationRow(db, row.conversationId)),
       // Who the turn is for: the person, or nobody in an outsiders' turn.
       side(() => dispatchPerson(db, row)),
@@ -411,6 +413,7 @@ export async function buildDispatchContext(
     topic,
     link,
     onBehalfOf,
+    askedBy,
     attachments,
     files,
     notes,
@@ -459,6 +462,8 @@ export async function buildDispatchContext(
       ? ({ type: 'chat', id: conversation.id } as const)
       : side(async () => linkOfConversation(db, conversation)),
     outside ? null : side(async () => onBehalfOfContext(db, person, principals)),
+    // Who asked for a turn in a channel, and what they may do with the assistant.
+    outside ? null : side(async () => askedByContext(db, row, principalRows, person)),
     side(async () =>
       dispatchAttachments(db, row, WINDOW_SIZE, [
         ...(trigger ? [trigger] : []),
@@ -563,6 +568,7 @@ export async function buildDispatchContext(
     // An outsiders' turn (one-person.md OP-17): the runner gives it a profile of its own, without the person's things.
     outside,
     onBehalfOf,
+    ...(askedBy ? { askedBy } : {}),
     attachments,
     files,
     // The thread's Hermes session (HE-40).
@@ -912,6 +918,35 @@ async function connectionsPart(
  * The person and the accounts of theirs the turn may use (one-person.md OP-S51): their active connections, with their
  * address and services. Addresses only; tokens never leave the server. Null for an outsiders' turn.
  */
+/**
+ * Who asked for the turn (`dispatches.asked_by_id`): a member, by name with their access; the owner only when the turn
+ * is capped by what it carries on (a capped turn's follow-up). Null for the owner's own turns, which the prompt names as
+ * the person already.
+ */
+async function askedByContext(
+  db: Services['db'],
+  row: DispatchRow,
+  principalRows: readonly PrincipalRow[],
+  person: PrincipalRow | null,
+): Promise<DispatchContextType['askedBy']> {
+  // A capped turn stays capped on the runner even when who asked can't be read: the cap never depends on the asker.
+  const cappedFallback = row.capped
+    ? { id: '', name: 'A member', access: 'ask' as const, capped: true }
+    : null;
+  if (!row.askedById) return cappedFallback;
+  const asker =
+    principalRows.find((p) => p.id === row.askedById) ?? (await loadPrincipalRow(db, row.askedById));
+  if (!asker) return cappedFallback;
+  if (asker.id === person?.id && !row.capped) return null;
+  const owner = asker.id === person?.id;
+  return {
+    id: asker.id,
+    name: shortName(asker),
+    access: owner ? null : (asker.memberAccess ?? null),
+    capped: row.capped,
+  };
+}
+
 async function onBehalfOfContext(
   db: Services['db'],
   person: PrincipalRow | null,
@@ -979,15 +1014,22 @@ async function burrowFacts(
  * The provider session to resume a run on (after a pause): the latest session of earlier dispatches that
  * worked on it — run-control dispatches for the run, or the turn that started it (`runs.dispatch_id`). Never one a turn
  * still runs in: the run's turn may be claimed while the turn
- * that started it is at work (health-run-start.md HRS-03). Null: none.
+ * that started it is at work (health-run-start.md HRS-03), nor one of a turn capped otherwise than this one (`capped`):
+ * a session keeps what it began with. Null: none.
  */
 export async function previousSessionForRun(
   services: Services,
   runId: string,
   exceptId: string,
+  capped: boolean,
 ): Promise<{ providerSessionId: string } | null> {
   const rows = await services.db
-    .select({ id: dispatches.id, state: dispatches.state, session: dispatches.providerSessionId })
+    .select({
+      id: dispatches.id,
+      state: dispatches.state,
+      session: dispatches.providerSessionId,
+      capped: dispatches.capped,
+    })
     .from(dispatches)
     .where(
       or(
@@ -997,7 +1039,8 @@ export async function previousSessionForRun(
     )
     .orderBy(desc(dispatches.createdAt));
   const found = rows.find(
-    (r) => r.id !== exceptId && r.session && r.state !== 'claimed' && r.state !== 'running',
+    (r) =>
+      r.id !== exceptId && r.session && r.state !== 'claimed' && r.state !== 'running' && r.capped === capped,
   );
   return found?.session ? { providerSessionId: found.session } : null;
 }

@@ -35,6 +35,18 @@ The phones and computers signed in, your passkeys, and signing in a phone.
 - Save a recovery kit — `recovery.kit.register` · theirs: send them there
 - Make a new recovery kit — `recovery.kit.rotate` · theirs: send them there
 
+## Settings → People (`you.people`)
+
+Who is on this Whombat, what each may do with (your name), invitations, and the channels.
+
+- Make a channel — `channels.create` · theirs: send them there
+- Rename, set up or archive a channel — `channels.update` · theirs: send them there
+- Invite someone to this Whombat — `members.invite` · theirs: send them there
+- See who is on this Whombat — `members.list` · theirs: send them there
+- Remove someone from this Whombat — `members.remove` · theirs: send them there
+- Change what someone may do with the assistant — `members.setAccess` · theirs: send them there
+- Withdraw an invitation — `members.withdrawInvite` · theirs: send them there
+
 ## Settings → Skills and prompts (`you.prompts`)
 
 The prompts you keep to use again, offered after / in Chat.

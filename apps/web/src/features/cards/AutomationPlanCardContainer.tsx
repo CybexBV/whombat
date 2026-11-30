@@ -31,6 +31,8 @@ export interface AutomationPlanCardContainerProps {
   anchorId?: string;
   expanded: boolean;
   onToggle: () => void;
+  /** The viewer is a member: only the owner turns an automation on, tries it or says not now. */
+  member?: boolean;
 }
 
 /**
@@ -53,6 +55,7 @@ function PlanCardLive({
   anchorId,
   expanded,
   onToggle,
+  member = false,
 }: AutomationPlanCardContainerProps & { plan: AutomationPlanView }) {
   const qc = useQueryClient();
   const toast = useToast();
@@ -66,7 +69,7 @@ function PlanCardLive({
   const waiting = plan.state === 'waiting';
   // Try it's sample, asked only while the plan waits and something like an issue starts it.
   const samples = useAutomationSamples(
-    waiting && plan.tryIt === 'sample' ? { params: { burrow, id: plan.automationId } } : null,
+    waiting && !member && plan.tryIt === 'sample' ? { params: { burrow, id: plan.automationId } } : null,
     { retry: false },
   );
   const sample = newestSample(samples.data?.samples);
@@ -154,11 +157,16 @@ function PlanCardLive({
     <AutomationPlanCard
       plan={plan}
       agentName={words.name}
-      tryLabel={waiting ? tryItLabel(plan.tryIt, sample) : null}
+      tryLabel={waiting && !member ? tryItLabel(plan.tryIt, sample) : null}
       busy={busy ?? (start.busy ? 'try' : null)}
-      onAccept={onAccept}
-      onDecline={onDecline}
-      onTry={() => void start.tryIt(plan.automationId, plan.tryIt, plan.tryIt === 'sample' ? sample : null)}
+      {...(member
+        ? {}
+        : {
+            onAccept,
+            onDecline,
+            onTry: () =>
+              void start.tryIt(plan.automationId, plan.tryIt, plan.tryIt === 'sample' ? sample : null),
+          })}
     />
   );
   if (waiting) return card;

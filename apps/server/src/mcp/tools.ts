@@ -46,7 +46,7 @@ import { createCanvas } from '../commands/content';
 import { sendMessage } from '../commands/messages';
 import { createPlan, createPlanCanvas, updatePlanByAgent } from '../commands/plans';
 import { mergePr, reviewPr } from '../commands/prs';
-import type { CommandDef, CommitOptions, CommitResult } from '../commit/types';
+import type { CommandDef, CommitOptions, CommitResult, OnBehalfOf } from '../commit/types';
 import { connectionAddTool } from '../connections/ask';
 import { connectionLookTool } from '../connections/look';
 import { CONNECTION_TOOL_HANDLERS } from '../connections/tools';
@@ -95,7 +95,7 @@ import { checkoutBlocker, startRunRefusalText } from '../runtime/checkout-access
 import { completionEvidence } from '../runtime/completion-evidence';
 import { type DispatchRow, dispatchCheckout } from '../runtime/context';
 import { forOutsiders, forPersonTurn } from '../runtime/outsiders-view';
-import { outsidersTurn } from '../runtime/person';
+import { dispatchPerson, outsidersTurn } from '../runtime/person';
 import { scheduleTool } from '../schedules/tool';
 import type { Services } from '../services';
 import { SETTINGS_TOOL_HANDLERS } from '../settings/tools';
@@ -116,8 +116,11 @@ export interface ToolContext {
   agentId: string;
   burrowId: string;
   dispatch: DispatchRow;
-  /** "Mara in #billing-v2": who the dispatch's work is for (ON BEHALF OF in the log). */
-  onBehalfOf: { text?: string; principalId?: string };
+  /**
+   * "Mara in #billing-v2": who asked, and the person whose standing the work has (`principalId`). A member's turn is the
+   * owner's, so `principalId` is the owner's and `askedById` names the member.
+   */
+  onBehalfOf: OnBehalfOf;
 }
 
 type Input<N extends McpToolName> = z.output<(typeof MCP_TOOLS)[N]['input']>;
@@ -235,6 +238,15 @@ export function withinTurn(
 function keepInTurn(ctx: ToolContext, conversationId: string, threadRootId: string | null = null): void {
   const reads = withinTurn(ctx, conversationId, threadRootId);
   if (reads !== true) throw forbidden(reads);
+}
+
+/**
+ * A member who may only ask hears what the owner decides where they asked: a capped turn's card and action stay in its
+ * own conversation.
+ */
+function keepCappedHere(ctx: ToolContext, conversationId: string): void {
+  if (ctx.dispatch.capped && conversationId !== ctx.dispatch.conversationId)
+    throw forbidden('This turn asks where it was asked: use its own conversation.');
 }
 
 /** A plan of the burrow the turn may read (BP-C35, OP-S71). */
@@ -361,6 +373,13 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
       );
     if (!root || root.burrowId !== ctx.burrowId) throw notFound('Message');
     keepInTurn(ctx, root.conversationId, root.threadRootId ?? root.id);
+    // A member who may only ask hears the answer where they asked: the turn writes in its own thread and nowhere else.
+    if (
+      ctx.dispatch.capped &&
+      (root.conversationId !== ctx.dispatch.conversationId ||
+        (root.threadRootId ?? root.id) !== (ctx.dispatch.threadRootId ?? ctx.dispatch.messageId))
+    )
+      throw forbidden('This turn answers where it was asked: reply in its own thread.');
     // It can't upload, so a file it names could only be one it didn't make here.
     if (input.attachmentIds?.length && outsidersTurn(ctx.dispatch))
       throw forbidden('This work came from outside: reply in words, without files.');
@@ -499,6 +518,7 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
 
   request_approval: async (ctx, input) => {
     if (input.conversationId) keepInTurn(ctx, input.conversationId);
+    keepCappedHere(ctx, input.conversationId);
     if (await asksNetworkForGit(ctx, input)) throw conflict(NO_NETWORK_FOR_GIT);
     return run(ctx, requestApproval, { ...input, dispatchId: ctx.dispatch.id }, (r) => ({
       approvalId: r.approvalId,
@@ -509,6 +529,7 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
 
   perform_action: async (ctx, input) => {
     keepInTurn(ctx, input.conversationId);
+    keepCappedHere(ctx, input.conversationId);
     return run(ctx, performAction, input, (r) => ({ result: r.result }));
   },
 
@@ -795,11 +816,11 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
   },
 };
 
-/** ON BEHALF OF for everything a dispatch does: whoever asked, and where ("Mara in #billing-v2"). */
-export async function onBehalfOf(
-  services: Services,
-  dispatch: DispatchRow,
-): Promise<{ text?: string; principalId?: string }> {
+/**
+ * ON BEHALF OF for everything a dispatch does: whoever asked, and where ("Mara in #billing-v2"). A member's ask is still
+ * the owner's turn: it uses the owner's connections and standing, and only the words and `askedById` name the member.
+ */
+export async function onBehalfOf(services: Services, dispatch: DispatchRow): Promise<OnBehalfOf> {
   const db = services.db;
   let principalId: string | null = null;
   let conversationId = dispatch.conversationId;
@@ -833,7 +854,12 @@ export async function onBehalfOf(
       : conversation.taskKey
         ? (conversation.chatTitle ?? conversationLabel(conversation))
         : 'Chat';
-  return { text: where ? `${shortName(who)} in ${where}` : shortName(who), principalId: who.id };
+  const text = where ? `${shortName(who)} in ${where}` : shortName(who);
+  if (who.memberAccess !== null) {
+    const person = await dispatchPerson(db, dispatch);
+    if (person && person.id !== who.id) return { text, principalId: person.id, askedById: who.id };
+  }
+  return { text, principalId: who.id };
 }
 
 export function isToolName(name: string): name is McpToolName {

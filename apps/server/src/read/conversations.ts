@@ -5,6 +5,7 @@ import { unreadThreadCounts } from '../chats/unread';
 import { chatOf } from '../chats/view';
 import type { Db } from '../db/client';
 import { conversations, readStates, repos } from '../db/schema/index';
+import { peopleOnWhombat } from '../domain/people-on-whombat';
 import { thePerson } from '../domain/the-person';
 import { iso, isoOrNull } from '../lib/time';
 
@@ -94,6 +95,14 @@ export async function unreadCounts(
   for (const id of conversationIds) out.set(id, { unread: 0, mentions: 0 });
   if (conversationIds.length === 0) return out;
   const ids = [...new Set(conversationIds)];
+  const channelIds = new Set(
+    (
+      await db
+        .select({ id: conversations.id })
+        .from(conversations)
+        .where(and(inArray(conversations.id, ids), eq(conversations.kind, 'channel')))
+    ).map((r) => r.id),
+  );
   const rows = await db.execute<{ conversation_id: string; unread: number; mentions: number }>(sql`
     select c.id as conversation_id, x.unread, x.mentions
       from unnest(array[${sql.join(
@@ -114,13 +123,19 @@ export async function unreadCounts(
   // The person's Chat and Feedback rooms count their threads with something new instead: every answer there is a reply
   // in a thread (docs/decisions/thread-unread.md).
   const threads = await unreadThreadCounts(db, viewerId, ids);
-  for (const [id, n] of threads) out.set(id, { unread: n, mentions: out.get(id)?.mentions ?? 0 });
+  for (const [id, n] of threads) {
+    // A channel's mentions are its new messages naming the viewer, in threads too: every message there is in one.
+    const channel = channelIds.has(id);
+    out.set(id, { unread: n.threads, mentions: channel ? n.mentions : (out.get(id)?.mentions ?? 0) });
+  }
   return out;
 }
 
 /**
- * The person's `unreadCounts` of one conversation, for their badge: empty when the person wrote the message
- * (`exceptId`) or the burrow has no person yet. Only the person reads; the agent and Whombat's signers keep no badges.
+ * The `unreadCounts` of one conversation for everyone who reads it, for their badges: the person, and in a channel that
+ * isn't archived every member on the Whombat too (an archived one is the owner's alone); never the one who wrote the
+ * message (`exceptId`). Empty while the burrow has no person. Only people read; the agent and Whombat's signers keep no
+ * badges.
  */
 export async function personUnreadCounts(
   db: Db,
@@ -128,10 +143,21 @@ export async function personUnreadCounts(
   conversationId: string,
   exceptId: string | null,
 ): Promise<Map<string, UnreadCounts>> {
-  const person = await thePerson(db, burrowId);
-  if (!person || person.id === exceptId) return new Map();
-  const counts = await unreadCounts(db, person.id, [conversationId]);
-  return new Map([[person.id, counts.get(conversationId) ?? { unread: 0, mentions: 0 }]]);
+  const [row] = await db
+    .select({ kind: conversations.kind, archivedAt: conversations.chatArchivedAt })
+    .from(conversations)
+    .where(eq(conversations.id, conversationId));
+  const readers =
+    row?.kind === 'channel' && !row.archivedAt
+      ? await peopleOnWhombat(db, burrowId)
+      : [await thePerson(db, burrowId)].filter((p) => p !== null);
+  const out = new Map<string, UnreadCounts>();
+  for (const person of readers) {
+    if (person.id === exceptId) continue;
+    const counts = await unreadCounts(db, person.id, [conversationId]);
+    out.set(person.id, counts.get(conversationId) ?? { unread: 0, mentions: 0 });
+  }
+  return out;
 }
 
 export async function lastReadMessageId(

@@ -1,5 +1,6 @@
 /** The caller's own account (`me.*`): who they are, their burrows, preferences, name, title and photo. */
 import { api, DEFAULT_PREFERENCES } from '@whombat/core';
+import { MEMBERS_MINOR } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
 import { memberships, toAccount } from '../auth/service';
 import { updatePreferences } from '../commands/account';
@@ -9,11 +10,16 @@ import { unauthorized } from '../lib/errors';
 import { route } from './define';
 
 export const meRoutes = [
-  route(api.me.get, async ({ auth, services }) => {
+  route(api.me.get, async ({ auth, services, protocolMinor }) => {
     if (!auth.account) throw unauthorized();
     return {
       account: toAccount(auth.account),
-      memberships: await memberships(services, auth.account.id),
+      // Who is the owner and what a member may do, for an app that knows members.
+      memberships: await memberships(
+        services,
+        auth.account.id,
+        protocolMinor === undefined || protocolMinor >= MEMBERS_MINOR,
+      ),
       preferences: { ...DEFAULT_PREFERENCES, ...auth.account.preferences },
     };
   }),

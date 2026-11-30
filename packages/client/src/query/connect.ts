@@ -104,6 +104,9 @@ export const TOPIC_ENDPOINTS: Record<TopicKind, readonly string[]> = {
     'chats.threads',
     'chats.list',
     'conversations.pins',
+    // A channel's messages move its threads and its row; `channel.settled` travels on its `conv` too.
+    'channels.threads',
+    'channels.list',
   ],
   run: ['runs.get', 'runs.log', 'activity.list', 'work.overview'],
   canvas: ['canvases.get', 'canvases.list'],
@@ -136,6 +139,9 @@ export const TOPIC_ENDPOINTS: Record<TopicKind, readonly string[]> = {
     'chats.threads',
     'chats.unread',
     'chats.runtime',
+    // `channels.changed` and a channel's `conversation.unread` travel on `me` (Whombat members-channels.md).
+    'channels.list',
+    'channels.unread',
   ],
   // The burrow's server events (contracts 0.80, CT-339): `hosts.server`, `hosts.guest`, `hosts.alert`, `hosts.task`,
   // `hosts.enrollment`, `hosts.resync`.

@@ -419,11 +419,16 @@ export function ScreensPage({
  * answers `desk.screens` (screens of widgets: a tablet can be one). While the screen is still being asked, an address
  * that opens it keeps it.
  */
-export function useScreenPart(burrow: string, asked: boolean): { shown: boolean; screens: boolean } {
+export function useScreenPart(
+  burrow: string,
+  asked: boolean,
+  /** False: ask nothing (a member, whose session has no screens). */
+  enabled = true,
+): { shown: boolean; screens: boolean } {
   const { desk: service } = useAppServices();
   const here = useDeskHere(burrow);
-  const desk = useDesk(here.api);
-  const screens = useDeskScreens(here.api);
+  const desk = useDesk(here.api, enabled);
+  const screens = useDeskScreens(here.api, enabled);
   // No desk to ask is an answer; a desk not asked yet (the bootstrap still on its way) isn't.
   const known =
     service === null ||

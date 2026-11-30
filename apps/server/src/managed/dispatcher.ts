@@ -27,6 +27,8 @@ import {
   BackupScope,
   createOperationAllowlist,
   EPHEMERAL_MAX_PER_MINUTE,
+  MEMBERS_MINOR,
+  memberSessionOp,
   type OperationAllowlist,
   type OperationSpec,
   RETRYABLE_ERROR_CODES,
@@ -47,6 +49,7 @@ import type { DeskService } from '../desk/service';
 import { hostAnswerFor, needsHostMonitoring } from '../hosts/older-apps';
 import { errorForLog, sqlState } from '../lib/db-errors';
 import { ApiError, UnknownOutcomeError, unauthorized, validationError } from '../lib/errors';
+import { MEMBERS_SESSION_HANDLERS } from '../members/ops';
 import { OutcomeReply, Raw, type RouteDef } from '../routes/define';
 import { ROUTES } from '../routes/index';
 import type { Services } from '../services';
@@ -94,6 +97,7 @@ import { LINK_SESSION_HANDLERS } from './link/ops';
 import type { PushTokens } from './link/push-tokens';
 import type { LinkService } from './link/service';
 import { LOCAL_SESSION_HANDLERS } from './local-ops';
+import { guardMemberOp, memberPushTarget } from './member-guard';
 import type { ManagedExplanation } from './ops';
 import { ownAddressFor } from './own-address/older-apps';
 import { OWN_ADDRESS_SESSION_HANDLERS } from './own-address/ops';
@@ -113,7 +117,7 @@ import {
 } from './receipts';
 import { REMOTE_HELP_SESSION_HANDLERS, type RemoteHelpService } from './remote-help';
 import { SessionOpError } from './session-error';
-import { assistantPrincipal, isScreenSession, type SessionPrincipal } from './trust';
+import { assistantPrincipal, isMemberSession, isScreenSession, type SessionPrincipal } from './trust';
 import type { TrustService } from './trust-service';
 import { UPDATE_ASK_SESSION_HANDLERS } from './update-ask';
 import { UPDATE_CHECK_SESSION_HANDLERS } from './update-check';
@@ -191,10 +195,14 @@ type SessionHandler = (ctx: SessionOpContext, input: any) => Promise<unknown>;
 
 const identityOf = (p: SessionPrincipal) => ({ peerId: p.peerId, publicKey: p.publicKey });
 
-/** What the allowlist asks of a session: enrolled, and whether it is a screen's (only the `screen` channel). */
+/**
+ * What the allowlist asks of a session: enrolled, whether it is a screen's (only the `screen` channel), and whether it
+ * is a member's (only the member ops).
+ */
 const sessionOf = (p: SessionPrincipal) => ({
   enrolled: p.endpoint !== null || p.assistant !== undefined,
   screen: isScreenSession(p),
+  member: isMemberSession(p),
 });
 
 /**
@@ -277,9 +285,11 @@ export const SESSION_HANDLERS: Readonly<Record<string, SessionHandler>> = {
   'endpoints.rename': (c, i) => c.trust.endpointsRename(c.principal, i),
   'push.handles.set': (c, i) => c.trust.setPushHandle(c.principal, i.handle),
   'push.handles.clear': (c) => c.trust.setPushHandle(c.principal, null),
-  'push.resolve': (c, i) => {
+  'push.resolve': async (c, i) => {
     if (!c.principal.account) throw new ApiError('unauthorized', 'Enroll this device first.');
-    return resolvePushRef(c.services, c.principal.account.id, i.ref);
+    const target = await resolvePushRef(c.services, c.principal.account.id, i.ref);
+    // A member's tap opens only something in a channel.
+    return isMemberSession(c.principal) ? memberPushTarget(c.services, c.principal.member, target) : target;
   },
   // Whombat has no licence any more; older apps still ask, so these ops stay in the protocol and answer “none”.
   'licence.status': async () => ({ licence: null }),
@@ -389,6 +399,12 @@ export const SCREEN_READS_PER_MINUTE: Readonly<Record<string, number>> = {
 function checkChannel(spec: OperationSpec, principal: SessionPrincipal): void {
   if (isScreenSession(principal) !== (spec.channel === 'screen'))
     throw new SessionOpError('unknown_op', `No operation ${spec.op}.`);
+  // A member's session: only the member ops, and only from an app that knows members.
+  if (isMemberSession(principal)) {
+    if (!memberSessionOp(spec.op)) throw new SessionOpError('unknown_op', `No operation ${spec.op}.`);
+    if ((principal.protocolMinor ?? 0) < MEMBERS_MINOR)
+      throw new SessionOpError('unavailable', 'Update the Whombat app, then try again.');
+  }
 }
 
 /** The appliance's allowlist: the protocol's minus what this appliance also excludes. */
@@ -763,9 +779,9 @@ export class SessionDispatcher {
     if (!resolved.ok) return resolved.answer;
     const spec = resolved.spec;
     if (ENROLL_EPHEMERAL.has(spec.op)) {
-      // Ephemeral (no receipt, never resent), but an enrollment request: the unenrolled budget applies, and it
-      // records an attempt (MR-26) or shows a code on the screen, so not while the runtime drains.
-      if (!principal.endpoint && !this.limiter.take(principal.peerId))
+      // Ephemeral (no receipt, never resent), but an enrollment request: the enrollment budget applies, enrolled or
+      // not, and it records an attempt (MR-26) or shows a code on the screen, so not while the runtime drains.
+      if (!this.limiter.take(principal.peerId))
         return errorOf('rate_limited', 'Too many requests. Wait a minute.');
       if (!(await this.services.maintenance.opened()))
         return errorOf('unavailable', 'The appliance is getting ready for an update. Try again in a moment.');
@@ -778,7 +794,12 @@ export class SessionDispatcher {
         return errorOf('rate_limited', 'Too many requests. Wait a minute.');
       return this.run(spec, principal, request.input, control.session);
     }
-    if (!principal.endpoint && !principal.assistant && !this.limiter.take(principal.peerId))
+    // The enrollment budget: every request of a device that isn't enrolled, and every enrollment request of one that
+    // is, so an enrolled device can't make codes, pairings or tries without end either.
+    if (
+      (spec.channel === 'enroll' || (!principal.endpoint && !principal.assistant)) &&
+      !this.limiter.take(principal.peerId)
+    )
       return errorOf('rate_limited', 'Too many requests. Wait a minute.');
     // Both carry `details.code: use_export_stream` (MR-08, MD-14), as an answer too large for a message does: the
     // one code a client falls back on.
@@ -980,6 +1001,7 @@ export class SessionDispatcher {
     session: SessionScope | null = null,
   ): Promise<unknown> {
     checkChannel(spec, principal);
+    if (isMemberSession(principal)) await guardMemberOp(this.services, principal.member, spec, input);
     // A screen's reads, as a request or an export stream alike.
     if (this.screenLimiters.get(spec.op)?.take(principal.peerId) === false)
       throw new SessionOpError('rate_limited', 'Too many requests. Wait a minute.');
@@ -1003,7 +1025,8 @@ export class SessionDispatcher {
       (LOCAL_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
       (OWN_ADDRESS_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
       (LINK_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
-      (BOX_PASSKEY_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op];
+      (BOX_PASSKEY_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
+      (MEMBERS_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op];
     if (!handler) throw new ApiError('not_implemented', `${spec.op} isn’t available on this appliance yet.`);
     // A page the box serves can't run a passkey ceremony (direct-connection.md DC-11): say so rather than fail later.
     // A community box's passkeys work only on its Tailscale page while that has HTTPS (HE-S230).
@@ -1046,6 +1069,7 @@ export class SessionDispatcher {
     input: { params: unknown; query?: unknown; body?: unknown },
   ): Promise<{ body: unknown; raw: Raw | null }> {
     checkChannel(spec, principal);
+    if (isMemberSession(principal)) await guardMemberOp(this.services, principal.member, spec, input);
     const ep = spec.endpoint;
     const def = ep ? this.routes.get(ep.id) : undefined;
     if (!ep || !def)

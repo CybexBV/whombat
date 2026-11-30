@@ -32,7 +32,8 @@ import { type AccountPage, connectionsScreenUrl, legacyConnectionsTabUrl } from 
  * `ConnectionsPlace` the Connections place.
  */
 export type TabParamList = {
-  ChatRoom: undefined;
+  /** `room`: the channel to show (a link to it); otherwise the room shown last, else the first. */
+  ChatRoom: { room?: string } | undefined;
   NeedsYou: undefined;
   Automations: undefined;
   Settings: undefined;
@@ -248,6 +249,8 @@ export type RootStackParamList = {
   SettingsNotifications: undefined;
   SettingsLook: undefined;
   SettingsSecurity: { at?: 'passkeys' } | undefined;
+  /** Settings → People, the owner's (members-channels.md): invitations and members. */
+  SettingsPeople: undefined;
   SettingsAi: undefined;
   SettingsMay: undefined;
   SettingsSkills: undefined;
@@ -287,16 +290,20 @@ export type RootStackParamList = {
   /* One Whombat (one-whombat-mobile.md AP-1357, AP-1363) ------------------------------------------------------------ */
   /**
    * A task chat with the viewer's Whombat (ONE-06); `title` shows while it loads. In the Chat shell its address opens the
-   * Chat or Feedback room it now is, and an older task chat as before (chat-channel.md AP-2457).
+   * Chat or Feedback room it now is, and an older task chat as before (chat-channel.md AP-2457). `thread` a reply's
+   * thread, which opens over its room.
    */
-  Chat: { conversationId: string; title?: string; back?: string } & Anchored;
+  Chat: { conversationId: string; title?: string; back?: string; thread?: string } & Anchored;
   /* Chat (Whombat chat-channel.md CHT-22; chat-channel.md AP-2450…) ------------------------------------------------- */
   /** The Feedback room, from Chat's header (CHT-03): `whombat://feedback`. */
   Feedback: undefined;
-  /** A room's new chat, from its list's New chat button: Chat's by default, `room: 'feedback'` the Feedback room's. */
-  NewChat: { room?: 'chat' | 'feedback' } | undefined;
-  /** A room's settled threads, the latest first: Chat's by default, `room: 'feedback'` the Feedback room's. */
-  Settled: { room?: 'chat' | 'feedback' } | undefined;
+  /**
+   * A room's new chat, from its list's New chat button: Chat's by default, `room: 'feedback'` the Feedback room's,
+   * `channel` a channel's new thread (its conversation, members-channels.md).
+   */
+  NewChat: { room?: 'chat' | 'feedback'; channel?: string } | undefined;
+  /** A room's settled threads, the latest first: Chat's by default, `room: 'feedback'` Feedback's, `channel` a channel's. */
+  Settled: { room?: 'chat' | 'feedback'; channel?: string } | undefined;
   /** Everything I did (home-redesign-mobile.md AP-2261): every change the assistant made, `whombat://done`. */
   /** `back`: the page it was opened from, else the page under it (`backWordUnder`). */
   Done: { back?: string } | undefined;
@@ -470,7 +477,17 @@ export function routeForLink(
       return conversationRoute(link, sidebar);
     case 'message':
       // A reply opens its thread; a top-level message its conversation (in Chat, its own thread). Both open at the
-      // message (MX-03): a mention push, an inbox row, a search result or a copied link lands on it.
+      // message (MX-03): a mention push, an inbox row, a search result or a copied link lands on it. A reply in a
+      // channel or a task chat goes through its chat's address, so its room is the one under the thread.
+      if (link.threadRootId && link.in.type === 'chat')
+        return {
+          name: 'Chat',
+          params: {
+            conversationId: link.in.id,
+            thread: link.threadRootId,
+            ...(link.messageId !== link.threadRootId ? anchorParam(link.messageId) : {}),
+          },
+        };
       return link.threadRootId
         ? {
             name: 'Thread',
@@ -579,6 +596,7 @@ export const LINKING_SCREENS = {
   SettingsNotifications: 'settings/notifications',
   SettingsLook: 'settings/look',
   SettingsSecurity: 'settings/security',
+  SettingsPeople: 'settings/people',
   SettingsAi: 'settings/ai',
   SettingsMay: 'settings/may',
   SettingsSkills: 'settings/skills',

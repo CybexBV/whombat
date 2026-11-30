@@ -106,6 +106,24 @@ async function conversation(run: RestoreRun, r: BackupConversationRecord): Promi
     run.remember(r.id, id, 'conversation');
     return 'detail';
   }
+  if (r.kind === 'channel') {
+    // A channel needs nothing else here: everyone on the Whombat sees it. One of the same name here was matched to it
+    // already (by kind and slug), so its messages joined that one.
+    const id = newId('conversation');
+    await run.tx.insert(conversations).values({
+      id,
+      burrowId: run.burrow.id,
+      kind: 'channel',
+      slug: r.slug,
+      title: r.title,
+      topic: r.topic,
+      assistantListens: r.assistantListens,
+      chatArchivedAt: r.chatArchivedAt ? new Date(r.chatArchivedAt) : null,
+      createdAt: new Date(r.createdAt),
+    });
+    run.remember(r.id, id, 'conversation');
+    return 'detail';
+  }
   // A branch room: its repository's, when that is here.
   const repo = r.repo ? await run.resolve(r.repo) : null;
   if (!repo || run.isStandIn(repo)) return 'detail';
@@ -161,6 +179,16 @@ async function authorHere(run: RestoreRun, sourceId: string): Promise<string | n
       handle: await uniqueHandle(run.tx, run.burrow.id, entry.handle),
       createdAt: now,
     });
+    // A member comes back removed: their devices are never in a file, so the owner invites them again, and what they
+    // could do is kept for when they are.
+    if (entry.member)
+      await run.tx
+        .update(principals)
+        .set({
+          memberAccess: entry.member.access,
+          memberRemovedAt: entry.member.removedAt ? new Date(entry.member.removedAt) : now,
+        })
+        .where(eq(principals.id, id));
   } else if (entry.type === 'agent') {
     // The file's agent is this Whombat's one agent (one-agent.md OA-01).
     const agent = await loadAgentRow(run.tx, run.burrow.id);

@@ -19,7 +19,10 @@ import { dispatches, runLog, runSteps, runs } from '../db/schema/index';
 import { enqueueDispatches, enqueueInSession } from '../domain/dispatch';
 import { postMessage } from '../domain/messages';
 import { type NotificationDraft, notify } from '../domain/notify';
+import { thePerson } from '../domain/the-person';
+import { askedFrom } from '../domain/wake';
 import { ApiError, forbidden } from '../lib/errors';
+import { isMemberRow } from '../members/session';
 import { loadConversationRow } from '../read/conversations';
 import { loadPrincipalRow } from '../read/principals';
 import { cardThread } from '../runtime/dispatch-scope';
@@ -202,6 +205,9 @@ export const stallRun = defineCommand({
         at,
         runId: row.id,
         onBehalfOfAccountId: turn.onBehalfOfAccountId,
+        // Who asked for the run's last turn (the run's own start is carried on by itself), so their standing is read
+        // again when this one is claimed.
+        ...(await askedFrom(tx, { dispatchId: turn.id })),
       });
       return { action: 'woken' };
     }
@@ -217,8 +223,10 @@ export const stallRun = defineCommand({
       payload: { runId: row.id, woken: false },
     });
     await publishRun(ctx, row.id, event.id);
-    // Whoever asked for the run, when that is a person (an agent's handoff reports back its own way).
-    const asker = await loadPrincipalRow(tx, row.askedById);
+    // Whoever asked for the run, when that is a person (an agent's handoff reports back its own way). The run is the
+    // owner's even when a member asked for it, and only the owner can see it and act on it.
+    const asked = await loadPrincipalRow(tx, row.askedById);
+    const asker = asked && isMemberRow(asked) ? await thePerson(tx, ctx.burrow.id) : asked;
     const conversation = await loadConversationRow(tx, row.conversationId);
     if (asker?.kind === 'person' && conversation) {
       const draft: NotificationDraft = {

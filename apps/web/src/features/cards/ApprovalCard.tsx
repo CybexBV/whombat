@@ -61,6 +61,12 @@ export interface ApprovalCardProps {
   busy?: boolean;
   /** The assistant's draft report: Edit beside the answers opens the form with it. */
   edit?: AskCardEdit | null;
+  /**
+   * A member looks at it in a channel (members-channels.md): only the owner answers, so the card says “Neo asked
+   * Mara” at its top and “Waiting for Mara” where its answers go, with no buttons and no command (a member's session
+   * can't open its details either).
+   */
+  waitingFor?: { asked: string; line: string } | null;
 }
 
 /**
@@ -94,15 +100,23 @@ export function ApprovalCard({
   unknown = null,
   busy = false,
   edit = null,
+  waitingFor = null,
 }: ApprovalCardProps) {
   const view: ApprovalView = useMemo(
     () => approvalView(approval, { names, viewer, now, timeZone }),
     [approval, names, viewer, now, timeZone],
   );
   const pending = approval.state === 'pending';
-  const showActions = pending || view.canUndo;
-  // A command the agent runs (agent-computer.md AC-41, AC-42; AP-623): the exact command, and how far a yes goes.
-  const command = approval.action.type === 'run_command' ? view.content : null;
+  const showActions = !waitingFor && (pending || view.canUndo);
+  const waitLine =
+    waitingFor && pending ? (
+      <p className={approvalStyles.message} data-approval-waiting="">
+        {waitingFor.line}
+      </p>
+    ) : null;
+  // A command the agent runs (agent-computer.md AC-41, AC-42; AP-623): the exact command, and how far a yes goes. A
+  // member never gets the command (the server sends “…” in its place), so their card leaves the block out.
+  const command = approval.action.type === 'run_command' && !waitingFor ? view.content : null;
   // A connected service's call (CX-21, AP-763): the tool and its arguments, for the people who decide it.
   const call = connectionCallView(approval);
   // A risk row's “Always allow Banjo to …” (RA-06, AP-680) and a Servers call's “Don’t ask again on The Titan”
@@ -125,7 +139,7 @@ export function ApprovalCard({
     const facts = approvalCardFacts(approval, view, { timeZone, tonight: later?.at ?? null });
     return (
       <AskCard
-        facts={facts}
+        facts={waitingFor ? { ...facts, status: waitingFor.asked } : facts}
         actionNote={view.actionNote}
         why={view.why}
         pending={pending}
@@ -137,10 +151,12 @@ export function ApprovalCard({
           ...(c.key === 'later' && later ? { title: later.label } : {}),
         }))}
         edit={edit}
-        answered={answer ? <AnswerState answer={answer} /> : null}
-        unknown={pending ? unknown : null}
+        answered={answer ? <AnswerState answer={answer} /> : waitLine}
+        unknown={pending && !waitingFor ? unknown : null}
         details={
-          <AskDetails approval={approval} view={view} busy={busy} onLasting={() => onChoose?.('agent')} />
+          waitingFor ? null : (
+            <AskDetails approval={approval} view={view} busy={busy} onLasting={() => onChoose?.('agent')} />
+          )
         }
         data={{
           'data-card': 'approval',
@@ -195,6 +211,7 @@ export function ApprovalCard({
         </ul>
       )}
       <p className={approvalStyles.message}>{view.message}</p>
+      {waitLine}
       {showActions && choices && pending ? (
         <div className={cx(approvalStyles.actions, approvalStyles.choices)} data-answers="">
           {view.canApprove &&

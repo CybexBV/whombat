@@ -107,9 +107,19 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * reads it) and `backup.adopt`'s `from` (Whombat offsite-copy.md); What's protected and restore tests (`protected.get`,
  * `restoreTests.*`, a guest's `restoreTest`; Whombat backup-trust.md); minor 23 is the owner's “When to update”:
  * `appliance.update.window`, the update status's `window` and `waiting.until`, and `appliance.update.install` for an
- * update waiting for the window (Whombat update-window.md).
+ * update waiting for the window (Whombat update-window.md); minor 24 is members and channels: `channels.*`,
+ * `members.*`, `enroll.invite.check` and `enroll.invite.accept`, the `invite` link (`/join`) and `enrolled_via`
+ * `invite`, the conversation kind `channel`, the `channels.changed` and `channel.settled` events and a membership's
+ * `role` and `access`, which a box sends only to a session at minor 24 or later (an older app gets no channel and no
+ * member session; Whombat members-channels.md).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 23 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 24 };
+
+/**
+ * Session protocol minor (major 5) with members and channels (Whombat members-channels.md): a box sends a channel, a
+ * member's role and its frames only to a session at this minor or later, and lets a member in only on one.
+ */
+export const MEMBERS_MINOR = 24;
 
 /**
  * Session protocol minor (major 5) with the owner's “When to update” (`appliance.update.window`): an app offers the

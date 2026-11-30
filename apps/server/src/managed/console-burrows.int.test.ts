@@ -8,8 +8,11 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ConsoleState, consoleStateValid } from '@whombat/control-contracts/local';
+import { eq } from 'drizzle-orm';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { createBurrow, updateBurrow } from '../commands/burrows';
+import { accounts } from '../db/schema/index';
+import { notifyLocaleChanged } from '../i18n/locale';
 import { TEST_APP_URL } from '../test/harness';
 import { useManagedRuntime } from '../test/managed';
 import { testIdentity } from './testing';
@@ -98,6 +101,29 @@ describe('the claimed console names the burrows', () => {
       url: URL,
       burrows: { first: 'Dusty Burrow[2J', more: 0 },
     });
+  });
+
+  it('shows the owner’s language, never a member’s', async () => {
+    await m.t.services.db
+      .update(accounts)
+      .set({ preferences: { theme: 'system', timeZone: null, locale: 'nl-NL' } })
+      .where(eq(accounts.id, accountId));
+    notifyLocaleChanged(m.t.services, accountId, 'nl-NL');
+    await vi.waitFor(() => expect(readConsole().locale).toBe('nl-NL'), { timeout: 5_000 });
+
+    const member = 'acc_console_member';
+    await m.t.services.db.insert(accounts).values({
+      id: member,
+      email: `${member}@member.whombat.invalid`,
+      name: 'Inès',
+      preferences: { theme: 'system', timeZone: null, locale: 'en-GB' },
+    });
+    const told = vi.spyOn(m.runtime.trust.ceremony, 'setLocale');
+    notifyLocaleChanged(m.t.services, member, 'en-GB');
+    await vi.waitFor(() => expect(told).toHaveBeenCalled(), { timeout: 5_000 });
+    expect(told.mock.calls.map(([locale]) => locale)).toEqual(['nl-NL']);
+    expect(readConsole().locale).toBe('nl-NL');
+    told.mockRestore();
   });
 
   it('the names never reach the manager', () => {

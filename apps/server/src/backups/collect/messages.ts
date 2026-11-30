@@ -72,6 +72,7 @@ export async function collectMessages(scope: CollectScope, out: CategoryOut, all
         chatTitle: c.chatTitle ? c.chatTitle.slice(0, 200) : null,
         chatSubject,
         chatArchivedAt: c.chatArchivedAt ? iso(c.chatArchivedAt) : null,
+        assistantListens: c.kind === 'channel' ? (c.assistantListens ?? null) : null,
         createdAt: iso(c.createdAt),
       }),
     );

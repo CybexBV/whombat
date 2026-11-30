@@ -134,6 +134,14 @@ export const APP_ERROR_CODES = {
   link_invalid: 'The link’s secret doesn’t match a live device link (`forbidden`).',
   link_expired: 'The device link’s five minutes are over: make a new one (`expired`).',
   link_used: 'The device link was used already, or a newer one replaced it (`conflict`).',
+  // Members and their invitations (minor 24; Whombat members-channels.md).
+  invite_invalid: 'The invitation’s secret doesn’t match one this Whombat made (`forbidden`).',
+  invite_used: 'The invitation was used already, or the owner withdrew it (`conflict`).',
+  invite_expired: 'The invitation’s seven days are over: the owner makes a new one (`expired`).',
+  members_full: 'The Whombat has its 20 members (`MEMBERS_MAX`): the owner removes one first (`conflict`).',
+  owner_only: 'Only the Whombat’s owner does this: a member’s session never does (`not_allowed`).',
+  members_later:
+    'Members and channels come with this Whombat’s next update: invitations and new channels wait until then (`conflict`).',
   recovery_key_missing: 'The appliance has no recovery key.',
   recovery_statement_expired: 'The recovery statement is outside the time window.',
   recovery_statement_used: 'The recovery statement was already used.',

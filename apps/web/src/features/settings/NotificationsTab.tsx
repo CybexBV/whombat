@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { createLink } from '@tanstack/react-router';
 import { dndSetText, quietHoursText, toggleDay, weekdayLabels } from '@whombat/client';
 import { queryKeys } from '@whombat/client/query';
-import { useBootstrap, useTheAgent } from '@whombat/client/react';
+import { useBootstrap, useMyRole, useTheAgent } from '@whombat/client/react';
 import {
   ClockTime,
   type DndPreset,
@@ -77,7 +77,9 @@ export function NotificationsTab({ burrow }: { burrow: string }) {
     i18n,
   );
   const { session } = useAppServices();
-  const { reach, setMail } = useReach(session);
+  // Mail through Whombat Link is the owner's (a member's session doesn't ask it).
+  const member = useMyRole(burrow).role === 'member';
+  const { reach, setMail } = useReach(member ? null : session);
   const qc = useQueryClient();
   const link = reach?.link;
 

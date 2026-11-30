@@ -9,6 +9,7 @@ import {
   type BackupNote,
   type BackupNoteCode,
   backupRecordCount,
+  backupSchemaVersionFor,
   encodeBackupLine,
   parseBackupRecord,
 } from '@whombat/core';
@@ -87,6 +88,7 @@ export class CategoryOut {
       const parsed = parseBackupRecord(this.id, value);
       if (!parsed.ok) throw new Error(`backup ${this.id}.${value.type}: ${parsed.problem}`);
     }
+    if (value.type === 'conversation' && value.kind === 'channel') this.out.channels = true;
     const line = encodeBackupLine(value);
     await this.spool.write(line);
     this.bytes += line.length;
@@ -132,11 +134,25 @@ export class CollectOut {
   readonly notes = new Map<string, BackupNote>();
   /** The hosts service's own backup (`servers/hub.tar.gz`, BF-13), spooled encrypted: it holds its authority's key. */
   hostsBackup: { spool: Spool; size: number; sha256: string } | null = null;
+  /** Whether a channel went into a category's records. */
+  channels = false;
 
   constructor(
     readonly services: Services,
     readonly tick: () => void,
   ) {}
+
+  /**
+   * The schema version the file is written as: the newest only when it holds a channel or a member, so a file without
+   * them stays readable by the release before them. A channel counts in the directory too: a backup of files alone
+   * names the channel its files are in there, with no channel record of its own.
+   */
+  schemaVersion(): number {
+    const entries = [...this.directory.values()];
+    const members = entries.some((e) => e.type === 'person' && e.member !== null);
+    const channels = this.channels || entries.some((e) => e.type === 'conversation' && e.kind === 'channel');
+    return backupSchemaVersionFor({ channels, members });
+  }
 }
 
 /**
@@ -346,6 +362,10 @@ export function principalEntry(r: PrincipalRow): BackupDirectoryEntry {
       email: (r.email ?? `${r.handle}@example.com`).toLowerCase(),
       name: r.name.slice(0, 200),
       handle: r.handle,
+      // A member keeps what they could do; their devices never travel, so a restore brings them back removed.
+      member: r.memberAccess
+        ? { access: r.memberAccess, removedAt: r.memberRemovedAt ? r.memberRemovedAt.toISOString() : null }
+        : null,
     };
   if (r.system)
     return { type: 'system', id: r.id, system: r.system, name: r.name.slice(0, 200), handle: r.handle };

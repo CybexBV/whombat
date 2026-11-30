@@ -1,5 +1,6 @@
 import { api } from '@whombat/core';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, notInArray, sql } from 'drizzle-orm';
+import { knowsChannels } from '../channels/view';
 import { decideApproval, undoDecision } from '../commands/approvals';
 import {
   addPlanStep,
@@ -13,9 +14,10 @@ import {
 import { mergePr } from '../commands/prs';
 import { retryRun } from '../commands/run-recovery';
 import { pauseRun, resumeRun, takeOverRun } from '../commands/runs';
-import { canvases, plans, pullRequests, repos, runs } from '../db/schema/index';
+import { canvases, conversations, plans, pullRequests, repos, runs } from '../db/schema/index';
 import { prFileView } from '../github/pr-file';
 import { notFound } from '../lib/errors';
+import { loadConversationRow } from '../read/conversations';
 import { type PrincipalRow, principalByHandle } from '../read/principals';
 import {
   approvalByNumber,
@@ -85,9 +87,20 @@ export const workRoutes = [
     return prDetail(ctx.services.db, ctx.access.principal, row);
   }),
 
-  route(api.runs.list, async ({ access, query, services }) => {
+  route(api.runs.list, async ({ access, query, services, protocolMinor }) => {
     const where = [eq(runs.burrowId, access.burrow.id)];
     if (query.status) where.push(eq(runs.status, query.status));
+    // An app from before channels lists no run asked in one, as it reads no channel.
+    if (!knowsChannels(protocolMinor))
+      where.push(
+        notInArray(
+          runs.conversationId,
+          services.db
+            .select({ id: conversations.id })
+            .from(conversations)
+            .where(and(eq(conversations.burrowId, access.burrow.id), eq(conversations.kind, 'channel'))),
+        ),
+      );
     if (query.agent) {
       const agent = await principalByHandle(services.db, access.burrow.id, query.agent);
       if (!agent) return { runs: [] };
@@ -102,19 +115,21 @@ export const workRoutes = [
     return { runs: await loadRuns(services.db, rows) };
   }),
 
-  route(api.runs.get, async ({ access, params, services }) => {
+  route(api.runs.get, async ({ access, params, services, protocolMinor }) => {
     const row = readableRun(
       access.principal,
       await runByNumber(services.db, access.burrow.id, params.number),
     );
+    await hideChannelRunFrom(services, protocolMinor, row);
     return runDetail(services.db, access.principal, row);
   }),
 
-  route(api.runs.log, async ({ access, params, query, services }) => {
+  route(api.runs.log, async ({ access, params, query, services, protocolMinor }) => {
     const row = readableRun(
       access.principal,
       await runByNumber(services.db, access.burrow.id, params.number),
     );
+    await hideChannelRunFrom(services, protocolMinor, row);
     const lines = await runLogLines(services.db, row.id, { after: query.after, limit: query.limit + 1 });
     return { lines: lines.slice(0, query.limit), hasMore: lines.length > query.limit };
   }),
@@ -274,6 +289,17 @@ export const workRoutes = [
     return { plan: await visiblePlan(ctx.services, ctx.access, ctx.params.planId), canvas };
   }),
 ];
+
+/** An app from before channels reads no run asked in one: “not found”, as for a run that doesn't exist. */
+async function hideChannelRunFrom(
+  services: Services,
+  protocolMinor: number | undefined,
+  run: { conversationId: string },
+): Promise<void> {
+  if (knowsChannels(protocolMinor)) return;
+  const conversation = await loadConversationRow(services.db, run.conversationId);
+  if (conversation?.kind === 'channel') throw notFound('Run');
+}
 
 /** The burrow's plan; the same 404 as for a missing one otherwise (WS-10). */
 async function visiblePlan(

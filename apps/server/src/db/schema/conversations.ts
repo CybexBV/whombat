@@ -1,9 +1,10 @@
 /**
- * Conversations (a person's rooms with the agent and pull requests' branch rooms; one-agent.md OA-04), read state,
- * messages, reactions and the link-preview cache (attachments: ./attachments). Nobody is a member of a conversation:
- * every one is the person's with the agent.
+ * Conversations (a person's rooms with the agent, pull requests' branch rooms and the channels everyone on the Whombat
+ * shares; one-agent.md OA-04, members-channels.md), read state, messages, reactions and the link-preview cache
+ * (attachments: ./attachments). Nobody is a member of a conversation: a room is its person's, a channel everyone's.
  */
 import type {
+  AssistantListens,
   ChatRuntime,
   ConversationAction,
   ConversationKind,
@@ -77,6 +78,12 @@ export const conversations = pgTable(
     roomClearedAt: ts('room_cleared_at'),
     /** The person's notification level here: null = the kind's default (`defaultNotifyLevel`). */
     notify: text('notify').$type<NotifyLevel>(),
+    /**
+     * A channel's “answers everything here” (Whombat members-channels.md): `all` wakes the assistant on every message
+     * of someone who may wake it; null means `mentions`. A channel keeps its name in `title`, its topic in `topic` and
+     * its archive in `chat_archived_at`.
+     */
+    assistantListens: text('assistant_listens').$type<AssistantListens>(),
   },
   (t) => [
     uniqueIndex('conversations_slug_idx').on(t.burrowId, t.kind, t.slug).where(sql`${t.taskKey} IS NULL`),

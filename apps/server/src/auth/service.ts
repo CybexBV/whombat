@@ -21,18 +21,32 @@ export function toAccount(row: AccountRow): Account {
   };
 }
 
-/** The burrows an account is the person of. */
-export async function memberships(services: Services, accountId: string): Promise<Membership[]> {
+/**
+ * The burrows an account is on, as the owner or a member. `withRole`: whether its app reads who is the owner and what a
+ * member may do (session minor 24; an older app is never sent them).
+ */
+export async function memberships(
+  services: Services,
+  accountId: string,
+  withRole = true,
+): Promise<Membership[]> {
   const rows = await services.db
     .select({ principal: principals, burrow: burrows })
     .from(principals)
     .innerJoin(burrows, eq(burrows.id, principals.burrowId))
     .where(and(eq(principals.accountId, accountId), eq(principals.kind, 'person')))
     .orderBy(asc(burrows.createdAt));
-  return rows.map(({ principal, burrow }) => ({
-    burrowId: burrow.id,
-    burrowSlug: burrow.slug,
-    burrowName: burrow.name,
-    principalId: principal.id,
-  }));
+  return rows
+    .filter(({ principal }) => !principal.memberRemovedAt)
+    .map(({ principal, burrow }) => ({
+      burrowId: burrow.id,
+      burrowSlug: burrow.slug,
+      burrowName: burrow.name,
+      principalId: principal.id,
+      ...(withRole
+        ? principal.memberAccess
+          ? { role: 'member' as const, access: principal.memberAccess }
+          : { role: 'owner' as const }
+        : {}),
+    }));
 }

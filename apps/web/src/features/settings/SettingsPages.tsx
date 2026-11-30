@@ -22,7 +22,7 @@ import {
   settingsUsageWords,
   THEME_CHOICES,
 } from '@whombat/client';
-import { useBootstrap, useTheAgent } from '@whombat/client/react';
+import { useBootstrap, useMyRole, useTheAgent } from '@whombat/client/react';
 import { type ReactNode, useId, useMemo } from 'react';
 import { useAppServices } from '../../app/providers';
 import { useTheme } from '../../app/theme';
@@ -53,6 +53,7 @@ import { ManagedDevices, useApplianceStatus } from './ManagedTabs';
 import { NewsWeatherTab } from './NewsWeatherTab';
 import { NotificationsTab } from './NotificationsTab';
 import { DetailCard, DetailRow, MoreOptions } from './PageParts';
+import { PeoplePage } from './PeoplePage';
 import { ProfileTab, SigningKeyRow } from './ProfileTab';
 import l from './SettingsLayout.module.css';
 import styles from './SettingsScreen.module.css';
@@ -95,6 +96,7 @@ export function SettingsPageBody(props: SettingsPageBodyProps): ReactNode {
   const detailWords = useMemo(() => settingsDetailWords(words.name, tag), [words.name, tag]);
   const pageWords = useMemo(() => settingsPageWords(words.name, tag), [words.name, tag]);
   const hash = useLocation({ select: (loc) => loc.hash.replace(/^#/, '') });
+  const member = useMyRole(burrow).role === 'member';
   const row = (d: SettingsDetail) =>
     details.includes(d) ? (
       <DetailRow key={d} page={page} part={d} title={detailWords[d].title} line={detailWords[d].line} />
@@ -116,15 +118,24 @@ export function SettingsPageBody(props: SettingsPageBodyProps): ReactNode {
     case 'look':
       return <LookPage burrow={burrow} />;
     case 'security':
+      // A member's: only their own phones and computers and adding another one; the rest is the owner's.
+      if (member)
+        return (
+          <PartBody>
+            <Devices member />
+          </PartBody>
+        );
       return (
         <PartBody>
-          <Devices />
+          <Devices member={false} />
           <DetailCard label={detailWords.phone.title}>{row('phone')}</DetailCard>
           <MoreOptions>
             <DetailCard label={detailWords.audit.title}>{row('audit')}</DetailCard>
           </MoreOptions>
         </PartBody>
       );
+    case 'people':
+      return <PeoplePage burrow={burrow} />;
     case 'assistant':
       return (
         <PartBody>
@@ -236,11 +247,12 @@ function DetailBody({ burrow, detail, label }: { burrow: string; detail: Setting
 }
 
 /** Your phones and computers and your passkeys: a box's, read with its state. */
-function Devices() {
+function Devices({ member }: { member: boolean }) {
   const { managed } = useAppServices();
-  const appliance = useApplianceStatus();
+  // A member's devices without the box's status (theirs to see is only their own list).
+  const appliance = useApplianceStatus(!member);
   if (!managed) return null;
-  return <ManagedDevices status={appliance.status} onChanged={appliance.reload} />;
+  return <ManagedDevices status={appliance.status} onChanged={appliance.reload} member={member} />;
 }
 
 /**

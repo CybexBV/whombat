@@ -191,14 +191,10 @@ describe('operation safety (CT-194)', () => {
   it('classifies the agent’s services and commands (0.36, CT-225; 3.0, CT-1537)', () => {
     expect(OPERATION_SAFETY['services.list']).toEqual({ destructive: false, retry: 'safe' });
     expect(OPERATION_SAFETY['services.stop']).toEqual({ destructive: true, retry: 'receipt' });
-    for (const op of [
-      'computers.get',
-      'members.list',
-      'admins.grant',
-      'enroll.invite.create',
-      'presence.set',
-    ])
+    for (const op of ['computers.get', 'admins.grant', 'enroll.invite.create', 'presence.set'])
       expect(op in OPERATION_SAFETY, op).toBe(false);
+    // Members came back with the owner's invitations (minor 24), never admins.
+    expect(OPERATION_SAFETY['members.list'].retry).toBe('safe');
     expect(OPERATION_SAFETY['agent.commandAllowances'].retry).toBe('safe');
     expect(OPERATION_SAFETY['agent.removeCommandAllowance'].destructive).toBe(true);
     expect(OPERATION_SAFETY['vault.setKeyEnvName']).toEqual({ destructive: false, retry: 'receipt' });

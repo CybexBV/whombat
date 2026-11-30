@@ -290,6 +290,22 @@ export const RealtimeEvent = z.discriminatedUnion('type', [
     conversationId: ConversationId,
     handoffs: z.array(Handoff).max(HANDOFFS_MAX),
   }),
+  /**
+   * A channel was made, renamed, archived or brought back, or its settings changed, or someone joined or was removed
+   * (session minor 24; Whombat members-channels.md). Topic `me` of everyone on the Whombat: the client reads
+   * `channels.list` and `channels.people` again.
+   */
+  ev('channels.changed', { conversationId: ConversationId }),
+  /**
+   * A channel's thread settled or opened again, for everyone (session minor 24), by a person, by itself or by a new
+   * message in it: `chat.settled` for a channel. `rootId` null: several threads changed at once, or a card in one did
+   * (its approval was answered), so the channel's messages and threads are read again. Topic `conv` of the channel.
+   */
+  ev('channel.settled', {
+    conversationId: ConversationId,
+    rootId: MessageId.nullable(),
+    settled: ThreadSettle.nullable(),
+  }),
 ]);
 export type RealtimeEvent = z.infer<typeof RealtimeEvent>;
 export type RealtimeEventType = RealtimeEvent['type'];
@@ -349,6 +365,8 @@ export const REALTIME_EVENT_TOPICS: Record<RealtimeEventType, readonly TopicKind
   'voice.changed': ['me'],
   'services.changed': ['burrow'],
   'conversation.handoffs': ['conv'],
+  'channels.changed': ['me'],
+  'channel.settled': ['conv'],
 };
 
 /** How long a typing / thinking indicator lives without a refresh. */

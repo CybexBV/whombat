@@ -10,6 +10,7 @@ import { backupEndpoints } from './backups.js';
 import { burrowEndpoints, onboardingEndpoints, repoEndpoints } from './burrows.js';
 import { canvasEndpoints } from './canvas.js';
 import { changeWindowEndpoints } from './care.js';
+import { channelEndpoints } from './channels.js';
 import { clientEndpoints } from './clients.js';
 import { connectionCatalogEndpoints, connectorAppEndpoints } from './connections.js';
 import { connectionEndpoints, connectorEndpoints } from './connectors.js';
@@ -71,6 +72,7 @@ import {
 } from './work.js';
 
 export * from './agent.js';
+export * from './asked-by.js';
 export * from './attachments.js';
 export * from './audit.js';
 export * from './automations.js';
@@ -78,6 +80,7 @@ export * from './backups.js';
 export * from './burrows.js';
 export * from './canvas.js';
 export * from './care.js';
+export * from './channels.js';
 export * from './clients.js';
 export * from './connections.js';
 export * from './connectors.js';
@@ -222,6 +225,7 @@ export interface Api {
   changes: typeof changeEndpoints;
   widgets: typeof widgetEndpoints;
   chats: typeof chatEndpoints;
+  channels: typeof channelEndpoints;
   deviceSkills: typeof deviceSkillEndpoints;
   things: typeof thingEndpoints;
   hosts: typeof hostsEndpoints;
@@ -350,6 +354,8 @@ export const api: Api = {
   widgets: widgetEndpoints,
   /** Task chats with the caller's Whombat (ONE-06). */
   chats: chatEndpoints,
+  /** Channels everyone on the Whombat shares, threaded like Chat (Whombat members-channels.md, session minor 24). */
+  channels: channelEndpoints,
   /** The owner's decision on a proposed device skill (ONE-18). */
   deviceSkills: deviceSkillEndpoints,
   /** A connection's or device's own page and its actions (0.88, CT-390; connection-pages.md CP-01…). */

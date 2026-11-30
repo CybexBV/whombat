@@ -222,3 +222,84 @@ describe('the turn’s tool policy from the agent’s keys (HE-44)', () => {
     });
   });
 });
+
+describe('a turn a member who may only ask started (Whombat members-channels.md)', () => {
+  const asked = (capped: boolean) => {
+    const b = turn({});
+    return DispatchContext.parse({ ...b, askedBy: { id: 'prn_noor', name: 'Noor', access: 'ask', capped } });
+  };
+
+  it('keeps the owner’s memory and skills as they are, with no review after the answer', () => {
+    const policy = hermesPolicy(asked(true));
+    expect(policy.review).toBe(false);
+    for (const tool of ['memory', 'skill_manage'])
+      expect(decide(policy, tool)).toMatchObject({ action: 'block' });
+    expect(decide(policy, 'write_file', '$HERMES_HOME/skills/notes/SKILL.md')).toMatchObject({
+      action: 'block',
+    });
+  });
+
+  it('changes no file or process, runs no code or helper of its own, and leaves the Vault’s servers alone; reading stays', () => {
+    const policy = hermesPolicy(asked(true));
+    for (const tool of [
+      'write_file',
+      'patch',
+      'Write',
+      'Edit',
+      'MultiEdit',
+      'NotebookEdit',
+      'execute_code',
+      'process_manage',
+      'delegate_task',
+      'Agent',
+      'Task',
+      'mcp__vault_github__create_issue',
+      'mcp__editor_vault_github_0123abcd__create_issue',
+    ])
+      expect(decide(policy, tool, '/work/repo/file.ts'), tool).toMatchObject({ action: 'block' });
+    for (const tool of [
+      'read_file',
+      'search_files',
+      'Read',
+      'Grep',
+      'Glob',
+      'terminal',
+      'mcp__whombat__search',
+    ])
+      expect(decide(policy, tool, '/work/repo/file.ts'), tool).toMatchObject({ action: 'allow' });
+  });
+
+  it('has no browser, even in a pod whose browser is there for the owner', () => {
+    const b = turn({ can: ['browser.use'] });
+    const browsing = (capped: boolean) =>
+      hermesPolicy(
+        DispatchContext.parse({ ...b, askedBy: { id: 'prn_noor', name: 'Noor', access: 'ask', capped } }),
+        { pod: { browser: true, vault: [] } },
+      );
+    for (const tool of ['browser_navigate', 'browser_snapshot', 'browser_keep_site'])
+      expect(decide(browsing(true), tool), tool).toMatchObject({ action: 'block' });
+    expect(decide(browsing(false), 'browser_navigate')).toMatchObject({ action: 'allow' });
+  });
+
+  it('recovers a missing answer without the review after it', () => {
+    expect(hermesPolicy(asked(true), { replyOnly: true }).review).toBe(false);
+    expect(hermesPolicy(asked(false), { replyOnly: true }).review).not.toBe(false);
+  });
+
+  it('blocks the Vault’s servers in a pod too, before their own rules', () => {
+    const policy = hermesPolicy(asked(true), {
+      pod: { browser: true, vault: [{ name: 'vault_github', tools: ['create_issue'] }] },
+    });
+    expect(decide(policy, 'mcp__editor_vault_github_0123abcd__create_issue')).toMatchObject({
+      action: 'block',
+    });
+  });
+
+  it('leaves an uncapped member’s turn as the owner’s', () => {
+    const policy = hermesPolicy(asked(false));
+    expect(policy.review).not.toBe(false);
+    expect(decide(policy, 'memory')).toMatchObject({ action: 'allow' });
+    expect(decide(policy, 'write_file', '/work/repo/file.ts')).toMatchObject({ action: 'allow' });
+    expect(decide(policy, 'mcp__vault_github__create_issue')).toMatchObject({ action: 'allow' });
+  });
+});

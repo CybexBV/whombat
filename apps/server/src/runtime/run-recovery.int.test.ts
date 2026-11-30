@@ -27,10 +27,11 @@ import { createRunnerApi, type ProviderRegistry, Runner, testPolicy } from '@who
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { wakeForApproval } from '../approvals/wake';
+import { addTestMember } from '../channels/testing';
 import { finishRun, startRun } from '../commands/agent-runs';
 import { decideApproval, requestApproval } from '../commands/approvals';
 import { sendMessage } from '../commands/messages';
-import { retryRun, stalledText } from '../commands/run-recovery';
+import { retryRun, stalledText, stallRun } from '../commands/run-recovery';
 import {
   approvals,
   dispatches,
@@ -299,6 +300,55 @@ describe('a run left live with nothing to wait on (RC-11)', () => {
     // The agent moving the run clears it.
     await t.commit(IDS.dusty, finishRun, { run: number, outcome: 'failed', summary: 'Left it.' });
     expect((await runRow(runId))?.attention).toBeNull();
+  });
+});
+
+describe('a stalled run a member asked for', () => {
+  it('needs the owner, not the member', async () => {
+    const tess = await addTestMember(t, 'Tess', 'work', IDS.mara);
+    const runId = newId('run');
+    const turn = newId('dispatch');
+    const now = new Date();
+    await t.services.db.insert(runs).values({
+      id: runId,
+      burrowId: t.burrowId,
+      number: 9001,
+      agentId: IDS.dusty,
+      title: 'tidy the notes',
+      branch: 'feat/tidy-notes',
+      status: 'live',
+      askedById: tess,
+      conversationId: IDS.billing,
+      startedAt: now,
+      // Woken once already: this time the run needs a person.
+      stalledAt: now,
+    });
+    await t.services.db.insert(dispatches).values({
+      id: turn,
+      burrowId: t.burrowId,
+      agentId: IDS.dusty,
+      trigger: 'run_control',
+      mode: 'run',
+      conversationId: IDS.billing,
+      runId,
+      state: 'done',
+      createdAt: now,
+    });
+    const stalled = await t.commit(IDS.dusty, stallRun, { runId, dispatchId: turn });
+    expect(stalled).toMatchObject({ status: 'ok', result: { action: 'attention' } });
+    const told = async (principalId: string) =>
+      (
+        await t.services.db
+          .select({ key: notifications.dedupKey })
+          .from(notifications)
+          .where(and(eq(notifications.principalId, principalId), eq(notifications.kind, 'needs_you')))
+      ).filter((n) => n.key?.startsWith(`run-stalled:${runId}:`));
+    await waitFor(
+      async () => ((await told(IDS.mara)).length ? true : null),
+      10_000,
+      'the owner’s needs-you row',
+    );
+    expect(await told(tess)).toHaveLength(0);
   });
 });
 

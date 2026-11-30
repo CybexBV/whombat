@@ -36,6 +36,7 @@ import { findMyWatchCards } from '../hosts/findmy-watch-cards';
 import { thingWatchCards } from '../incidents/thing-watch-cards';
 import { iso, isoOrNull } from '../lib/time';
 import { lookPlanCards } from '../looks/research';
+import { messageForMember, readsAsMember } from '../members/approval-view';
 import { scheduleCardsFor } from '../schedules/store';
 import { featureRequestCards } from '../trackers/feature-views';
 import { groupRows } from './group';
@@ -384,7 +385,10 @@ export async function loadMessages(
     ...(row.asks && !row.outsidersRun && !row.provenance && !row.deletedAt ? { asks: true } : {}),
   }));
   // A `connection_call` approval card carries its arguments for its deciders only (connections-catalog.md CX-21).
-  return withMessageConnectionDetail(db, loaded, viewerId);
+  const shown = await withMessageConnectionDetail(db, loaded, viewerId);
+  // A member sees an approval card's state, not what it would run.
+  const approvalCards = shown.some((m) => m.card?.kind === 'approval' || m.earlierCard?.kind === 'approval');
+  return approvalCards && (await readsAsMember(db, viewerId)) ? shown.map(messageForMember) : shown;
 }
 
 /** `Message.subject` of a thread's first message (CT-440), when it has one. */

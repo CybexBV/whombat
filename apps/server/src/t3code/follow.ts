@@ -28,7 +28,21 @@ import {
   T3_THREADS_MAX,
   T3ThreadUpdate,
 } from '@whombat/core';
-import { and, asc, count, eq, inArray, isNotNull, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  notInArray,
+  or,
+  sql,
+} from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import { readsRoom } from '../chats/rooms';
@@ -44,7 +58,7 @@ import {
 } from '../db/schema/index';
 import { SUBAGENT_MARK, subagentRules } from '../delegate/briefs';
 import { agentBriefOf } from '../domain/agent-brief';
-import { wakeQuietly } from '../domain/wake';
+import { type Asked, askedFrom, wakeQuietly } from '../domain/wake';
 import { forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
 import { loadMessageRow } from '../read/messages';
@@ -90,6 +104,8 @@ export const followT3Thread = defineCommand({
       merge: z.boolean().optional(),
       /** A turn on a customer's report hands it work: the thread is that report's, where its turns work. */
       report: z.boolean().optional(),
+      /** The turn that hands it work: its asker and cap are the watch's wakes'. */
+      originDispatchId: Id.nullable().optional(),
     }),
     z.object({
       how: z.literal('seen'),
@@ -148,6 +164,7 @@ export const followT3Thread = defineCommand({
       agentId: ctx.actor.id,
       personId: input.personId,
       wakes: input.wakes,
+      originDispatchId: input.originDispatchId ?? null,
       state: 'watching' as const,
       armedAt: ctx.now,
       // New work: what the person saw of the last run is read again.
@@ -178,6 +195,7 @@ export const followT3Thread = defineCommand({
           // The person who still waits for it keeps their wake: the report's turn waits for the thread itself.
           personId: sql`case when ${personWaits} then ${t3Watches.personId} else ${input.personId}::text end`,
           wakes: sql`case when ${personWaits} then true else ${input.wakes}::boolean end`,
+          originDispatchId: sql`case when ${personWaits} then ${t3Watches.originDispatchId} else ${input.originDispatchId ?? null}::text end`,
         }
       : {
           reportConversationId: sql`case when ${staysReports} then ${conversation.id}::text else null end`,
@@ -251,6 +269,9 @@ async function wakeFor(ctx: ApplyContext, row: T3WatchRow): Promise<string | nul
   const person = personRow?.accountId ?? null;
   const room = await loadConversationRow(ctx.tx, row.conversationId);
   if (!person || !room || !readsRoom(room, personRow ?? null)) return null;
+  // The turn that handed the work over says who asked and whether it was capped, so a thread a member who may only ask
+  // started wakes a capped turn for them.
+  const asked = await originAsked(ctx.tx, row);
   const queued = await ctx.tx
     .select({ id: dispatches.id })
     .from(dispatches)
@@ -262,6 +283,8 @@ async function wakeFor(ctx: ApplyContext, row: T3WatchRow): Promise<string | nul
         eq(dispatches.trigger, 't3_thread'),
         inThread(row),
         eq(dispatches.onBehalfOfAccountId, person),
+        eq(dispatches.capped, asked.capped),
+        asked.askedById ? eq(dispatches.askedById, asked.askedById) : isNull(dispatches.askedById),
       ),
     )
     .orderBy(asc(dispatches.createdAt));
@@ -280,8 +303,32 @@ async function wakeFor(ctx: ApplyContext, row: T3WatchRow): Promise<string | nul
     trigger: 't3_thread',
     coalesce: false,
     own: true,
+    asked,
   });
   return woken?.dispatchId ?? null;
+}
+
+/**
+ * Who asked for the turn that handed the thread work, capped or not. A watch that doesn't name it (armed before members,
+ * or by a council or a delegation) goes by the agent's latest turn in its place up to then.
+ */
+async function originAsked(tx: ApplyContext['tx'], row: T3WatchRow): Promise<Asked> {
+  if (row.originDispatchId) return askedFrom(tx, { dispatchId: row.originDispatchId });
+  const [last] = await tx
+    .select({ id: dispatches.id })
+    .from(dispatches)
+    .where(
+      and(
+        eq(dispatches.agentId, row.agentId),
+        eq(dispatches.conversationId, row.conversationId),
+        inThread(row),
+        ne(dispatches.trigger, 't3_thread'),
+        lte(dispatches.createdAt, row.armedAt),
+      ),
+    )
+    .orderBy(desc(dispatches.createdAt))
+    .limit(1);
+  return askedFrom(tx, { dispatchId: last?.id ?? null });
 }
 
 export interface T3Moved {
@@ -611,6 +658,7 @@ export async function followT3Call(
           threadRootId: call.dispatch.threadRootId ?? null,
           personId: call.personId,
           wakes: handsOver(call.dispatch),
+          originDispatchId: call.dispatch.id,
           ...(call.reportTurn ? { report: true } : {}),
           ...((await mergeAsked(services.db, call)) ? { merge: true } : {}),
         },

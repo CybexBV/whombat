@@ -214,6 +214,8 @@ export interface ThreadViewProps {
   replyPlaceholder?: string;
   /** Who `@Name` can mean in the reply box, for its case (AP-607). */
   mentionables?: readonly Principal[];
+  /** Who the reply box's `@` list offers (a channel's thread); absent: no list. */
+  mentionList?: readonly Principal[] | null;
   viewerId?: string;
   /**
    * A chat with the assistant (Chat, Feedback, a task chat): the viewer's own messages show their face but no name, as in
@@ -345,6 +347,7 @@ export function ThreadView({
   target = null,
   typingAction,
   mentionables = NO_PRINCIPALS,
+  mentionList = null,
   viewerId,
   plainOwn = false,
   headExtra,
@@ -786,6 +789,7 @@ export function ThreadView({
           onValueChange={onDraftChange}
           onSubmit={onSend}
           mentionables={mentionables}
+          mentionList={mentionList}
           viewerId={viewerId}
           onPickFiles={onPickFiles}
           attachments={attachments}

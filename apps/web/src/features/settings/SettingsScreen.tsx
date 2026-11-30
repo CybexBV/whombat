@@ -9,7 +9,14 @@ import {
   settingsPagesHere,
   settingsPageWords,
 } from '@whombat/client';
-import { placeNewsShown, useHostInfo, useSessionProtocol, useTheAgent } from '@whombat/client/react';
+import {
+  placeNewsShown,
+  useHostInfo,
+  useMyRole,
+  useSessionProtocol,
+  useTheAgent,
+} from '@whombat/client/react';
+import { MEMBERS_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useAppServices } from '../../app/providers';
 import { cx } from '../../components/cx';
@@ -98,18 +105,23 @@ function useAnchorScroll(place: string) {
 export function useSettingsHere(burrow: string, asked: SettingsPageId | null) {
   const { managed } = useAppServices();
   const protocol = useSessionProtocol();
-  const screens = useScreenPart(burrow, asked === 'screens');
-  const host = useHostInfo({ params: { burrow } });
+  // A member has their own pages only; the owner has People on a Whombat with members.
+  const role = useMyRole(burrow);
+  const member = role.role === 'member';
+  const people = role.known && !member && managed !== null && protocolAtLeast(protocol, MEMBERS_MINOR);
+  const screens = useScreenPart(burrow, asked === 'screens', !member);
+  const host = useHostInfo(member ? null : { params: { burrow } });
   const news = placeNewsShown(protocol);
   const looksAhead = hasLooksAhead(protocol);
   const services = host.data ? !!host.data.services : undefined;
   return useMemo(
     () => ({
-      pages: settingsPagesHere({ managed: managed !== null, news, screens: screens.shown }),
-      details: (page: SettingsPageId) => settingsDetailsHere(page, { looksAhead, services }),
+      pages: settingsPagesHere({ managed: managed !== null, news, screens: screens.shown, people, member }),
+      details: (page: SettingsPageId) => settingsDetailsHere(page, { looksAhead, services, member }),
       screens: screens.screens,
+      member,
     }),
-    [managed, news, screens.shown, screens.screens, looksAhead, services],
+    [managed, news, screens.shown, screens.screens, looksAhead, services, people, member],
   );
 }
 
@@ -144,7 +156,9 @@ export function SettingsScreen({
   if (usage) return <UsageScreen burrow={burrow} />;
   return (
     <div className={l.split} data-screen="settings" data-settings-page={shown ?? 'list'}>
-      {phone && shown ? null : <SettingsList burrow={burrow} pages={here.pages} current={shown} />}
+      {phone && shown ? null : (
+        <SettingsList burrow={burrow} pages={here.pages} current={shown} member={here.member} />
+      )}
       {shown ? (
         <PagePane burrow={burrow} page={shown} detail={detail} phone={phone}>
           <SettingsPageBody
@@ -185,7 +199,8 @@ function PagePane({
 }) {
   const { tag } = useWebI18n();
   const { words } = useTheAgent(burrow);
-  const pages = useMemo(() => settingsPageWords(words.name, tag), [words.name, tag]);
+  const member = useMyRole(burrow).role === 'member';
+  const pages = useMemo(() => settingsPageWords(words.name, tag, member), [words.name, tag, member]);
   const details = useMemo(() => settingsDetailWords(words.name, tag), [words.name, tag]);
   const list = useLocaleWords(settingsListWords);
   const titleId = useId();

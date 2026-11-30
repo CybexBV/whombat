@@ -17,7 +17,7 @@
  */
 
 import { ThingParam, Topic } from '@whombat/core/contracts';
-import { JsonValue, ThingImageRef } from '@whombat/core/domain';
+import { JsonValue, PersonRole, ThingImageRef } from '@whombat/core/domain';
 import {
   AccountId,
   AttachmentId,
@@ -103,8 +103,15 @@ export const Hello = z.object({
 export type Hello = z.infer<typeof Hello>;
 
 /** Who the session acts as. `null` for an unenrolled endpoint (enrollment channel only). */
-/** One burrow membership of the account: its principal in that burrow. */
-export const BurrowPrincipal = z.object({ burrowId: BurrowId, principalId: PrincipalId });
+/**
+ * One burrow membership of the account: its principal in that burrow. `role` (minor 24): the owner, or a member the
+ * owner invited, whose session resolves only `MEMBER_SESSION_OPS`; absent from an older box, which has only its owner.
+ */
+export const BurrowPrincipal = z.object({
+  burrowId: BurrowId,
+  principalId: PrincipalId,
+  role: PersonRole.optional(),
+});
 export type BurrowPrincipal = z.infer<typeof BurrowPrincipal>;
 
 /**

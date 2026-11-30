@@ -247,6 +247,22 @@ import {
   HostMailTestOutput,
 } from './mail.js';
 import {
+  EnrollInviteAcceptInput,
+  EnrollInviteCheckInput,
+  EnrollInviteCheckOutput,
+  MembersInviteInput,
+  MembersInviteOutput,
+  MembersListInput,
+  MembersListOutput,
+  MembersRemoveInput,
+  MembersRemoveOutput,
+  MembersSetAccessInput,
+  MembersSetAccessOutput,
+  MembersWithdrawInviteInput,
+  MembersWithdrawInviteOutput,
+  memberSessionOp,
+} from './members.js';
+import {
   HostCableChangeOutput,
   HostCableSetInput,
   HostNetworkInput,
@@ -634,6 +650,24 @@ const SESSION_SPECS = [
   // Adding a device of your own by a link or QR code (1.1, CT-1305; Whombat HE-60): both carry the one-time secret.
   session('enroll.link.create', EnrollLinkCreateInput, EnrollLinkCreateOutput, 'app', true, false, true),
   session('enroll.link.accept', EnrollLinkAcceptInput, EnrolledOutput, 'enroll', true, false, true),
+  // Members of a shared Whombat (minor 24; Whombat members-channels.md): checking an invitation is ephemeral (nothing
+  // changes), accepting one lets a new person in like a device link; both carry its one-time secret, and so does the
+  // owner's new invitation.
+  session(
+    'enroll.invite.check',
+    EnrollInviteCheckInput,
+    EnrollInviteCheckOutput,
+    'enroll',
+    false,
+    true,
+    true,
+  ),
+  session('enroll.invite.accept', EnrollInviteAcceptInput, EnrolledOutput, 'enroll', true, false, true),
+  session('members.list', MembersListInput, MembersListOutput, 'app', false),
+  session('members.invite', MembersInviteInput, MembersInviteOutput, 'app', true, false, true),
+  session('members.withdrawInvite', MembersWithdrawInviteInput, MembersWithdrawInviteOutput, 'app'),
+  session('members.setAccess', MembersSetAccessInput, MembersSetAccessOutput, 'app'),
+  session('members.remove', MembersRemoveInput, MembersRemoveOutput, 'app'),
   // Passkeys that open the Whombat (0.50, CT-281): the Whombat verifies them itself. `begin` is ephemeral (session
   // state only, like `enroll.claim.begin`).
   session('enroll.passkey', EnrollPasskeyInput, EnrolledOutput, 'enroll'),
@@ -902,7 +936,8 @@ export type OperationName = ApiOpName | SessionOpName;
 /**
  * Session-native operations (MA-04, MA-10): enrollment, recovery, endpoints, push handle, status, licence, the
  * desk screen (0.100), the box's hardware and network (0.102), its Bluetooth (0.109), remote help (0.120), Tailscale
- * (1.0), the claim on the box's own page, device links and the person's mail server (1.1).
+ * (1.0), the claim on the box's own page, device links and the person's mail server (1.1), members and their
+ * invitations (minor 24).
  */
 export const SESSION_OPERATIONS: ReadonlyMap<string, OperationSpec> = new Map(
   SESSION_SPECS.map((s) => [s.op, s] as const),
@@ -941,11 +976,11 @@ export class OperationAllowlist {
   /**
    * Resolves a request's `op` for a session: `unknown_op` when not allowlisted, `enrollment_required` when an
    * unenrolled endpoint asks for an `app` operation. A screen's endpoint (`screen`) resolves only `screen` operations,
-   * and nobody else does.
+   * and nobody else does. A member's session (`member`, minor 24) resolves only `MEMBER_SESSION_OPS`.
    */
   resolve(
     op: string,
-    session: { enrolled: boolean; screen?: boolean },
+    session: { enrolled: boolean; screen?: boolean; member?: boolean },
   ): { ok: true; spec: OperationSpec } | { ok: false; code: 'unknown_op' | 'enrollment_required' } {
     const spec = this.specs.get(op);
     if (!spec) return { ok: false, code: 'unknown_op' };
@@ -953,6 +988,9 @@ export class OperationAllowlist {
     if (session.screen === true)
       return spec.channel === 'screen' ? { ok: true, spec } : { ok: false, code: 'unknown_op' };
     if (spec.channel === 'screen') return { ok: false, code: 'unknown_op' };
+    // A member's session is deny by default: what isn't on its list doesn't exist for it, so the owner's rooms,
+    // settings and approvals can't be reached by an op someone forgot to guard.
+    if (session.member === true && !memberSessionOp(op)) return { ok: false, code: 'unknown_op' };
     if (!session.enrolled && spec.channel !== 'enroll') return { ok: false, code: 'enrollment_required' };
     return { ok: true, spec };
   }

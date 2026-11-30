@@ -12,7 +12,9 @@
  * (docs/decisions/steering.md).
  *
  * Each dispatch records the person it is for (`onBehalfOfAccountId`, CT-69): the person (one-person.md OP-01), or nobody for
- * an outsiders' turn (OP-17, `runtime/person.ts`).
+ * an outsiders' turn (OP-17, `runtime/person.ts`). In a channel it also records who asked (`askedById`) and whether
+ * that person may only ask (`capped`, members-channels.md): a capped and an uncapped request never share a turn, nor
+ * two people's, and what a capped turn queues (a follow-up, a run's turn) stays capped.
  * */
 import {
   conversationLabel,
@@ -65,6 +67,25 @@ export interface EnqueueArgs {
   planStep?: { planId: string; stepId: string; agentId: string };
   /** A `schedule` turn: the agent's schedule it runs (`dispatches.schedule_id`, resourceful-agents.md RA-30). */
   scheduleId?: string;
+  /** The person whose message asked for the turn in a channel (`dispatches.asked_by_id`); absent: as the scope says. */
+  askedById?: string | null;
+  /** Every change the turn makes waits for the owner's yes (`dispatches.capped`); a capped scope's work stays capped. */
+  capped?: boolean;
+}
+
+/**
+ * Whether new work is capped and who asked for it: as the caller says, or carried on from the turn it is queued in (a
+ * capped turn's follow-up stays capped) and from the turn that started the run it carries on.
+ */
+export function askedOf(
+  args: Pick<EnqueueArgs, 'askedById' | 'capped'>,
+  origin: { capped: boolean; askedById: string | null } | null = null,
+): { askedById: string | null; capped: boolean } {
+  const scope = currentDispatchScope();
+  return {
+    askedById: args.askedById ?? scope?.askedById ?? origin?.askedById ?? null,
+    capped: (args.capped ?? false) || (scope?.capped ?? false) || (origin?.capped ?? false),
+  };
 }
 
 /**
@@ -158,7 +179,13 @@ function startThinking(services: Services, args: EnqueueArgs, queued: readonly Q
 /** The turn that started a run, with the plan step it was asked to do. */
 async function originOfRun(tx: Tx, runId: string) {
   const [row] = await tx
-    .select({ agentId: dispatches.agentId, planId: dispatches.planId, planStepId: dispatches.planStepId })
+    .select({
+      agentId: dispatches.agentId,
+      planId: dispatches.planId,
+      planStepId: dispatches.planStepId,
+      capped: dispatches.capped,
+      askedById: dispatches.askedById,
+    })
     .from(runs)
     .innerJoin(dispatches, eq(dispatches.id, runs.dispatchId))
     .where(eq(runs.id, runId));
@@ -201,6 +228,7 @@ async function queueIn(session: TxSession, args: EnqueueArgs): Promise<QueuedDis
   const person = await personBehind(tx, args);
   // Run control carries on the turn that started the run: its plan step (budgets, projection) goes with it.
   const runOrigin = args.runId ? await originOfRun(tx, args.runId) : null;
+  const asked = askedOf(args, runOrigin);
   for (const req of args.requests) {
     if (seen.has(req.agentId)) continue;
     seen.add(req.agentId);
@@ -224,6 +252,10 @@ async function queueIn(session: TxSession, args: EnqueueArgs): Promise<QueuedDis
               isNull(dispatches.requeuedFor),
               // Only the same person's requests share a turn, whatever the source (SUB-29).
               person ? eq(dispatches.onBehalfOfAccountId, person) : isNull(dispatches.onBehalfOfAccountId),
+              // A request whose changes all wait for the owner never joins one whose don't, nor the other way round, and
+              // one person's request never rides in a turn somebody else asked for.
+              eq(dispatches.capped, asked.capped),
+              asked.askedById ? eq(dispatches.askedById, asked.askedById) : isNull(dispatches.askedById),
               // A turn carries at most one plan step (WS-04): another step gets its own turn.
               step && step.agentId === req.agentId
                 ? or(isNull(dispatches.planStepId), eq(dispatches.planStepId, step.stepId))
@@ -278,6 +310,8 @@ async function queueIn(session: TxSession, args: EnqueueArgs): Promise<QueuedDis
         state: 'queued',
         search: args.search ?? null,
         onBehalfOfAccountId: person,
+        askedById: asked.askedById,
+        capped: asked.capped,
         ...(linked ? { planId: linked.planId, planStepId: linked.stepId } : {}),
         ...(args.scheduleId && req.trigger === 'schedule' ? { scheduleId: args.scheduleId } : {}),
         createdAt: args.at,

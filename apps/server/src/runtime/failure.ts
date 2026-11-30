@@ -40,12 +40,15 @@ import {
 } from '@whombat/core';
 import { and, desc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { isChannel } from '../chats/rooms';
 import { dispatchRuntimeFor, isBackgroundDispatch } from '../chats/thread-runtime';
 import { reopenRun } from '../commands/run-recovery';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Db, Tx } from '../db/client';
 import { type DispatchFailure, dispatches, messages, runs } from '../db/schema/index';
 import { postMessage } from '../domain/messages';
+import { standingCaps, standingIn, standingWakes } from '../domain/people-on-whombat';
+import { type Asked, askedFrom } from '../domain/wake';
 import { gatewayConnectionOf, gatewayName } from '../gateway/store';
 import { ApiError, forbidden, notFound } from '../lib/errors';
 import { iso } from '../lib/time';
@@ -244,6 +247,19 @@ export function carriesOnText(reason: string): string {
 }
 
 /**
+ * Who asks for a turn tried again, read now: the failed turn's asker and cap (and the approval it carried on after),
+ * capped when that person may now only ask. Null when they can't ask the assistant any more (removed, or only talking):
+ * nothing is tried again for them.
+ */
+async function retryAsked(tx: Tx, row: DispatchRow): Promise<Asked | null> {
+  const asked = await askedFrom(tx, { dispatchId: row.id, approvalId: row.approvalId });
+  if (!asked.askedById) return asked;
+  const standing = await standingIn(tx, row.burrowId, asked.askedById);
+  if (!standingWakes(standing)) return null;
+  return { askedById: asked.askedById, capped: asked.capped || standingCaps(standing) };
+}
+
+/**
  * Queues a turn that failed on a usage limit again for a minute after the reset (RA-32), once: not a turn that was
  * itself queued again, not a turn its owner retries (an assessment, an automation step, a search answer),
  * not for a retired agent, an account without a person here, a conversation the agent left or an archived channel. Returns the new
@@ -263,6 +279,9 @@ async function requeueAfterLimit(
     return null;
   const conversation = await loadConversationRow(ctx.tx, row.conversationId);
   if (!conversation || conversation.burrowId !== row.burrowId) return null;
+  if (isChannel(conversation) && conversation.chatArchivedAt) return null;
+  const asked = await retryAsked(ctx.tx, row);
+  if (!asked) return null;
   const notBefore = new Date(Math.max(resetsAt.getTime(), ctx.now.getTime()) + REQUEUE_AFTER_RESET_MS);
   const id = newId('dispatch');
   const [inserted] = await ctx.tx
@@ -286,6 +305,8 @@ async function requeueAfterLimit(
       retryOfId: row.id,
       requeuedFor: 'usage_limit',
       notBefore,
+      askedById: asked.askedById,
+      capped: asked.capped,
       // Re-resolve the thread's choice or background model setting as a new turn would take it.
       runtime: await dispatchRuntimeFor(ctx.tx, {
         agent,
@@ -397,10 +418,17 @@ export const retryDispatch = defineCommand({
     if (agent?.kind !== 'agent')
       throw new ApiError('conflict', 'Your assistant isn’t in this conversation any more.');
     // An archived channel wakes nobody (docs/decisions/essentials-conversations.md EC-11).
+    const conversation = await loadConversationRow(tx, row.conversationId);
+    if (conversation && isChannel(conversation) && conversation.chatArchivedAt)
+      throw new ApiError('conflict', 'This channel is archived.');
+    // Tried again for the person who asked, capped as they are now; not for someone who can't ask any more.
+    const asked = await retryAsked(tx, row);
+    if (!asked)
+      throw new ApiError('conflict', 'The person who asked for this can’t ask the assistant any more.');
     const id =
       row.runId && row.mode === 'run'
-        ? await retryRunTurn(ctx, row, agent)
-        : await queueRetry(ctx, row, agent);
+        ? await retryRunTurn(ctx, row, agent, asked)
+        : await queueRetry(ctx, row, agent, asked);
     const retriedAt = iso(ctx.now);
     const failure: DispatchFailure = { ...row.failure, retriedAt, retryDispatchId: id };
     const [updated] = await tx
@@ -428,7 +456,12 @@ export const retryDispatch = defineCommand({
  * rather than a reply that would have to start a new run. A run tried again meanwhile (its own Try again): its turn is
  * the retry, nothing more is queued. A run that finished or was taken over: a reply, as before (EA-09).
  */
-async function retryRunTurn(ctx: ApplyContext, row: DispatchRow, agent: PrincipalRow): Promise<string> {
+async function retryRunTurn(
+  ctx: ApplyContext,
+  row: DispatchRow,
+  agent: PrincipalRow,
+  asked: Asked,
+): Promise<string> {
   const [run] = await ctx.tx
     .select()
     .from(runs)
@@ -436,7 +469,7 @@ async function retryRunTurn(ctx: ApplyContext, row: DispatchRow, agent: Principa
     .for('update');
   if (run?.status === 'failed') {
     await reopenRun(ctx, run);
-    return queueRetry(ctx, row, agent, run.id);
+    return queueRetry(ctx, row, agent, asked, run.id);
   }
   if (run?.status === 'live') {
     const [turn] = await ctx.tx
@@ -445,9 +478,9 @@ async function retryRunTurn(ctx: ApplyContext, row: DispatchRow, agent: Principa
       .where(and(eq(dispatches.runId, run.id), inArray(dispatches.state, ['queued', 'claimed', 'running'])))
       .orderBy(desc(dispatches.createdAt))
       .limit(1);
-    return turn?.id ?? queueRetry(ctx, row, agent, run.id);
+    return turn?.id ?? queueRetry(ctx, row, agent, asked, run.id);
   }
-  return queueRetry(ctx, row, agent);
+  return queueRetry(ctx, row, agent, asked);
 }
 
 /**
@@ -458,6 +491,7 @@ async function queueRetry(
   ctx: ApplyContext,
   row: DispatchRow,
   agent: PrincipalRow,
+  asked: Asked,
   runId: string | null = null,
 ): Promise<string> {
   const id = newId('dispatch');
@@ -483,6 +517,8 @@ async function queueRetry(
       // A scheduled turn tried again still carries its schedule (resourceful-agents.md RA-30).
       scheduleId: row.scheduleId,
       retryOfId: row.id,
+      askedById: asked.askedById,
+      capped: asked.capped,
       // Re-resolve the thread's choice or background model setting by the kind of turn it tries again.
       runtime: await dispatchRuntimeFor(ctx.tx, {
         agent,

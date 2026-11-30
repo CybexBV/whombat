@@ -27,6 +27,7 @@ import type { Db, Tx } from '../db/client';
 import { accounts } from '../db/schema/index';
 import { enqueueDispatches } from '../domain/dispatch';
 import { turnPerson } from '../domain/turn-person';
+import { askedFrom } from '../domain/wake';
 import { badRequest, forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
 import { loadMessageRow } from '../read/messages';
@@ -154,7 +155,10 @@ async function runEffect(
       // answer wakes the turn in the card's own room and thread (connect-in-chat.md, vault-simplify.md VLT-41).
       const services = ctx.services;
       const inChat = message.conversationId === place.dm.id;
+      // A card a capped turn posted wakes a capped turn again, for the member who asked.
+      const asked = await askedFrom(ctx.tx, { messageId: message.id });
       const args = {
+        ...asked,
         burrowId: place.burrow.id,
         causedById: place.person.id,
         conversationId: message.conversationId,

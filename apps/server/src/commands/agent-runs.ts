@@ -38,6 +38,7 @@ import {
 import { enqueueDispatches } from '../domain/dispatch';
 import { postMessage } from '../domain/messages';
 import { indexRun } from '../domain/search-index';
+import { askedFrom } from '../domain/wake';
 import { ApiError, badRequest, conflict, forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
 import { loadPrincipalRow } from '../read/principals';
@@ -291,6 +292,8 @@ export const startRun = defineCommand({
       const burrowId = ctx.burrow.id;
       const agentId = ctx.actor.id;
       const at = ctx.now;
+      // Who asked for the turn that asked for the run, so their standing is read again when its turn is claimed.
+      const asked = await askedFrom(tx, { approvalId: ctx.approvalId, dispatchId: input.dispatchId ?? null });
       ctx.after(async () => {
         await enqueueDispatches(services, {
           burrowId,
@@ -302,6 +305,7 @@ export const startRun = defineCommand({
           requests: [{ agentId, trigger: 'run_control', mode: 'run' }],
           at,
           runId: id,
+          ...asked,
         });
       });
     }

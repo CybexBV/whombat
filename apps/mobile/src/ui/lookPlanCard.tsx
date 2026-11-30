@@ -35,8 +35,8 @@ export function LookPlanCard({
   variant: 'page' | 'thread';
   /** The look's colour while it waits (`bad` for a thing that is down or in trouble). */
   tone?: 'warn' | 'bad';
-  /** Change something: the thread, to reply. */
-  onChange: () => void;
+  /** Change something: the thread, to reply; none for a member, whose reply goes in the channel they are in. */
+  onChange?: () => void;
 }) {
   const { rawLocale } = useI18n();
   const theme = useTheme();
@@ -119,7 +119,7 @@ export function LookPlanCard({
           </View>
         ))}
       </View>
-      {view.goAhead || view.change ? (
+      {(view.goAhead && research) || (view.change && onChange) ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 2 }}>
           {view.goAhead && research ? (
             <Button
@@ -130,7 +130,7 @@ export function LookPlanCard({
               style={{ flexGrow: 1 }}
             />
           ) : null}
-          {view.change ? (
+          {view.change && onChange ? (
             <Button
               label={view.change}
               variant="quiet"

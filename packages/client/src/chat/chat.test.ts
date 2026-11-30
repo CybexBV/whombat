@@ -7,6 +7,9 @@ import { message, t } from '../test/fixtures';
 import {
   CHAT_SHELL_PATHS,
   CHAT_WORDS,
+  chatLinkPath,
+  chatLinkTarget,
+  chatLinkUnknown,
   chatRedirectPath,
   chatRoomsOf,
   parseChatShellLink,
@@ -73,6 +76,54 @@ describe('the rooms (app chat-channel.md AP-2400)', () => {
     expect(chatRedirectPath(rooms, 'cnv_old')).toBe('/chat');
     expect(chatRedirectPath(rooms, null)).toBe('/chat');
     expect(chatRedirectPath(rooms, 'cnv_fb', 'msg_r')).toBe('/feedback?thread=msg_r');
+  });
+
+  it('opens a chat link to a channel in that channel, at its thread and message', () => {
+    const rooms = chatRoomsOf([
+      summary('cnv_fb', { room: 'feedback' }),
+      summary('cnv_chat', { default: true }),
+    ]);
+    const channels = [{ id: 'cnv_general' }, { id: 'cnv_shop' }];
+    const open = (o: { id: string | null; thread?: string; message?: string; member?: boolean }) =>
+      chatLinkPath(chatLinkTarget({ rooms, channels, member: o.member ?? false, ...o }));
+    // The owner and a member land in the channel, its thread and the reply in it.
+    expect(open({ id: 'cnv_shop' })).toBe('/channels/cnv_shop');
+    expect(open({ id: 'cnv_shop', thread: 'msg_root' })).toBe('/channels/cnv_shop?thread=msg_root');
+    expect(open({ id: 'cnv_shop', thread: 'msg_root', message: 'msg_reply', member: true })).toBe(
+      '/channels/cnv_shop?thread=msg_root#msg_reply',
+    );
+    // A first message is its own thread there.
+    expect(open({ id: 'cnv_general', message: 'msg_root' })).toBe('/channels/cnv_general?thread=msg_root');
+    // A member never lands in the owner's rooms.
+    expect(open({ id: 'cnv_chat', member: true })).toBe('/channels');
+    expect(open({ id: null, member: true })).toBe('/channels');
+    // The owner's own rooms as before.
+    expect(open({ id: 'cnv_fb' })).toBe('/feedback');
+    expect(open({ id: 'cnv_chat', thread: 'msg_r', message: 'msg_x' })).toBe('/chat?thread=msg_r#msg_x');
+    expect(open({ id: 'cnv_old' })).toBe('/chat');
+    // Channels not known (an older Whombat, a list that didn't answer): the rooms.
+    expect(chatLinkPath(chatLinkTarget({ rooms, channels: null, member: false, id: 'cnv_shop' }))).toBe(
+      '/chat',
+    );
+  });
+
+  it('reads the channels again for a chat link to an id it doesn’t know', () => {
+    const rooms = chatRoomsOf([
+      summary('cnv_fb', { room: 'feedback' }),
+      summary('cnv_chat', { default: true }),
+    ]);
+    const channels = [{ id: 'cnv_general' }];
+    const unknown = (id: string | null, list: readonly { id: string }[] | null = channels) =>
+      chatLinkUnknown({ rooms, channels: list, id });
+    expect(unknown('cnv_new')).toBe(true);
+    expect(unknown('cnv_general')).toBe(false);
+    expect(unknown('cnv_chat')).toBe(false);
+    expect(unknown('cnv_fb')).toBe(false);
+    expect(unknown(null)).toBe(false);
+    // Without channels (an older Whombat) there is nothing to read again.
+    expect(unknown('cnv_new', null)).toBe(false);
+    // A member has no rooms of the owner's: any id not among the channels is read again.
+    expect(chatLinkUnknown({ rooms: chatRoomsOf(undefined), channels, id: 'cnv_chat' })).toBe(true);
   });
 
   it('reads the Chat shell’s links', () => {

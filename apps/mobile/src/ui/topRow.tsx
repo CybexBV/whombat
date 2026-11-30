@@ -7,6 +7,7 @@
 import { type ReactNode, useContext } from 'react';
 import { View } from 'react-native';
 import { placeOfScreen } from '../data/places';
+import { useIsOwner } from '../data/role';
 import { tabWords } from '../data/shell';
 import { useI18n, useMobileT } from '../i18n';
 import { useAppNavigation } from '../navigation/hooks';
@@ -33,7 +34,10 @@ export function TabTop({
 }) {
   const theme = useTheme();
   const navigation = useAppNavigation();
-  const tab = useContext(TabRootContext);
+  // Places and Search are the owner's: a member has only Chat's channels and their Settings (members-channels.md).
+  const owner = useIsOwner();
+  const tabRoot = useContext(TabRootContext);
+  const tab = owner ? tabRoot : null;
   const { rawLocale } = useI18n();
   const { t } = useMobileT();
   const here = tab ? tabWords(rawLocale)[tab] : title;

@@ -22,6 +22,7 @@ import {
   type ClientMessage,
   decodeClientMessage,
   encodeSessionMessage,
+  MEMBERS_MINOR,
   negotiateCapabilities,
   negotiateVersion,
   RETRYABLE_ERROR_CODES,
@@ -48,7 +49,7 @@ import {
   type StreamContext,
 } from '../resources';
 import type { ManagedRuntime } from '../runtime';
-import { isScreenSession, type SessionPrincipal } from '../trust';
+import { isMemberSession, isScreenSession, type SessionPrincipal } from '../trust';
 import { CollabBudget } from './collab-decoder';
 import type { SessionWay } from './registry';
 import { SendBudget, SessionStream } from './streams';
@@ -352,6 +353,7 @@ export class SessionConnection {
       await this.close('endpoint_revoked');
       return false;
     }
+    if (await this.refuseOlderMember(identity, version.minor)) return false;
     // Capacity per class (MR-28): unenrolled keys never take the enrolled endpoints' places, those that came directly
     // never take the relay's (DC-06), and those at the box's own address never take the local network's.
     if (
@@ -390,7 +392,9 @@ export class SessionConnection {
       );
       this.lifeTimer.unref?.();
     }
-    const summary = identity.account ? await this.runtime.trust.principalSummary(identity.account) : null;
+    const summary = identity.account
+      ? await this.runtime.trust.principalSummary(identity.account, version.minor)
+      : null;
     await this.send({
       t: 'welcome',
       version,
@@ -439,6 +443,28 @@ export class SessionConnection {
     return { via: 'door', peer, claimLink: shown };
   }
 
+  /**
+   * A member's device on an app from before members: it knows no channel and no member session, so it is told to update,
+   * in the words an older app reads as just that, and closed. Checked at the hello and again when a session that came in
+   * unenrolled becomes a member's (it joined by an invitation on this very connection).
+   */
+  private async refuseOlderMember(identity: SessionPrincipal, minor: number): Promise<boolean> {
+    if (!isMemberSession(identity) || minor >= MEMBERS_MINOR) return false;
+    await this.send(
+      this.errorMessage(undefined, {
+        code: 'unsupported_version',
+        message: 'Update the Whombat app to use this Whombat.',
+        details: {
+          supported: { min: SESSION_PROTOCOL.major, max: SESSION_PROTOCOL.major },
+          appliance: SESSION_PROTOCOL,
+          code: 'client_below_security_floor',
+        },
+      }),
+    ).catch(() => {});
+    await this.close('protocol_error');
+    return true;
+  }
+
   /** An unenrolled session's request: it stays open another `UNENROLLED_IDLE_MS`. */
   private touchUnenrolled(): void {
     if (this.idleTimer) clearTimeout(this.idleTimer);
@@ -463,6 +489,7 @@ export class SessionConnection {
     // that became a screen reconnects to be one (`enroll.display.status` says so).
     const again = await this.runtime.trust.identify(this.principal.peerId, this.principal.publicKey);
     if (again.endpoint && !again.revoked && !isScreenSession(again)) {
+      if (await this.refuseOlderMember(again, this.minor)) return;
       this.principal = { ...again, protocolMinor: this.minor };
       this.clearUnenrolledTimers();
       this.runtime.sessions.promote(this);
@@ -589,6 +616,7 @@ export class SessionConnection {
       }
       if (again.endpoint && !isScreenSession(again)) {
         // Enrolled on this session (claim, invite, recovery) or by an approval: now an enrolled session.
+        if (await this.refuseOlderMember(again, this.minor)) return null;
         this.principal = { ...again, protocolMinor: this.minor };
         this.clearUnenrolledTimers();
         this.runtime.sessions.promote(this);
@@ -604,6 +632,8 @@ export class SessionConnection {
       await this.close(check.reason === 'revoked' ? 'endpoint_revoked' : 'authz_changed', check.generation);
       return null;
     }
+    // A member's access as it is now: the owner may have changed it since the last request.
+    if (check.member && this.principal) this.principal = { ...this.principal, member: check.member };
     return this.principal;
   }
 
@@ -783,6 +813,7 @@ export class SessionConnection {
       {
         accountId: principal.account.id,
         generation: principal.authzGeneration,
+        protocolMinor: this.minor,
         send: (e) => {
           if (reg.dropped !== null || !current()) return;
           if (e.ephemeral || e.cursor === null) {
@@ -921,6 +952,12 @@ export class SessionConnection {
         await refuse('A screen opens no streams.', { code: 'not_allowed' });
         return;
       }
+      // A member opens only a file of a channel (or a face), an upload into a channel and a read of theirs too long for
+      // one message: never a file export, a canvas, a console, a backup file or a voice recording.
+      if (isMemberSession(principal) && !memberStream(msg.spec)) {
+        await refuse('That isn’t available here.', { code: 'not_allowed' });
+        return;
+      }
       const ctx: StreamContext = {
         services: this.runtime.services,
         principal,
@@ -971,4 +1008,14 @@ export class SessionConnection {
     const error = stream.receive(frame);
     if (error !== null) void stream.reset(error);
   }
+}
+
+/**
+ * The streams a member's session may open: an attachment's download, an upload into a reservation of theirs and an
+ * export of one of their reads (`openExport` lets only those through, checked as their requests are).
+ */
+export function memberStream(spec: Extract<ClientMessage, { t: 'open' }>['spec']): boolean {
+  if (spec.kind === 'download') return spec.resource.type === 'attachment';
+  if (spec.kind === 'upload') return spec.target.type === 'attachment';
+  return spec.kind === 'export';
 }

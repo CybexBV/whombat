@@ -1,0 +1,157 @@
+/**
+ * Members of a shared Whombat (session minor 24; Whombat members-channels.md): the owner's invitations, the people they
+ * let in, and what a member's session may ask for at all. Session-native ops like `enrollment.ts`'s; the appliance
+ * dispatches them like `api.*` operations (see `operations.ts`).
+ *
+ * An invitation is a one-time link on the box's own page (`LocalLinkKind` `invite`, `/join#s=…&p=…`), good for
+ * `INVITE_TTL_DAYS` and used once:
+ *
+ * 1. The owner, in Settings → People: `members.invite {name, access}` → `{invite, link, secret}` (a `secret` op: shown
+ *    once, never in a receipt). Refused with `members_full` at `MEMBERS_MAX` members (unused invitations count), and
+ *    with `link_unavailable` while the box has no direct way to put in a link.
+ * 2. On the invited person's device, which pins the PeerId from the link and connects on one of its ways (enrollment
+ *    channel): `enroll.invite.check {secret}` → who invites them to which Whombat, to show before they say their name.
+ * 3. `enroll.invite.accept {secret, name, endpoint}` → `EnrolledOutput`: a new account and a member with the
+ *    invitation's access, and this device (`via: 'invite'`). The invitation is used up in the same commit.
+ *
+ * Refusals of both: `invite_invalid`, `invite_used` (used or withdrawn), `invite_expired`, and the unenrolled budget
+ * (`rate_limited`, failed attempts count). The secret is a bearer secret: whoever opens the link first joins.
+ */
+import { MEMBERS_MAX, Member, MemberAccess, MemberInvite, PersonName, Timestamp } from '@whombat/core/domain';
+import { InviteId, PrincipalId } from '@whombat/core/ids';
+import { z } from 'zod';
+import { NewEndpoint } from './enrollment.js';
+import { LocalLink, LocalLinkSecret } from './local-links.js';
+import type { OperationName } from './operations.js';
+
+/** An invitation's one-time secret, carried in the link's fragment; the box keeps only its hash. */
+export const InviteSecret = LocalLinkSecret;
+export type InviteSecret = z.infer<typeof InviteSecret>;
+
+/* Joining by an invitation (enrollment channel) ------------------------------------------------------------- */
+
+export const EnrollInviteCheckInput = z.strictObject({ secret: InviteSecret });
+/** What the invited person sees before they join: the Whombat, who invites them, and the name the owner gave them. */
+export const EnrollInviteCheckOutput = z.object({
+  whombatName: z.string().min(1).max(120),
+  ownerName: z.string().min(1).max(120),
+  /** The name the owner gave the invitation: offered as theirs, which they may change. */
+  name: z.string().min(1).max(80),
+  expiresAt: Timestamp,
+});
+export type EnrollInviteCheckOutput = z.infer<typeof EnrollInviteCheckOutput>;
+
+/** Join: the name they go by on this Whombat, and this device. Answered like `enroll.link.accept` (`EnrolledOutput`). */
+export const EnrollInviteAcceptInput = z.strictObject({
+  secret: InviteSecret,
+  name: PersonName,
+  endpoint: NewEndpoint,
+});
+export type EnrollInviteAcceptInput = z.infer<typeof EnrollInviteAcceptInput>;
+
+/* Settings → People (the owner's) ---------------------------------------------------------------------------- */
+
+export const MembersListInput = z.strictObject({});
+/** The members (not the removed ones), newest last; the invitations not used, withdrawn or expired; the most there may be. */
+export const MembersListOutput = z.object({
+  members: z.array(Member).max(MEMBERS_MAX),
+  invites: z.array(MemberInvite).max(MEMBERS_MAX),
+  max: z.number().int().positive(),
+});
+export type MembersListOutput = z.infer<typeof MembersListOutput>;
+
+export const MembersInviteInput = z.strictObject({ name: PersonName, access: MemberAccess });
+export type MembersInviteInput = z.input<typeof MembersInviteInput>;
+/** The invitation, its link to share (`parseLocalLink` kind `invite`; show it as a QR code) and its secret. */
+export const MembersInviteOutput = z.object({ invite: MemberInvite, link: LocalLink, secret: InviteSecret });
+export type MembersInviteOutput = z.infer<typeof MembersInviteOutput>;
+
+export const MembersWithdrawInviteInput = z.strictObject({ inviteId: InviteId });
+export const MembersWithdrawInviteOutput = z.object({ ok: z.literal(true) });
+
+/** What a member may do with the assistant from now on; it holds from their next turn. */
+export const MembersSetAccessInput = z.strictObject({ principalId: PrincipalId, access: MemberAccess });
+export const MembersSetAccessOutput = z.object({ member: Member });
+export type MembersSetAccessOutput = z.infer<typeof MembersSetAccessOutput>;
+
+/** Remove a member: every device of theirs is signed out in the same commit; their messages stay with their name. */
+export const MembersRemoveInput = z.strictObject({ principalId: PrincipalId });
+export const MembersRemoveOutput = z.object({
+  removed: z.literal(true),
+  /** How many of their devices were signed out. */
+  devices: z.number().int().nonnegative(),
+});
+export type MembersRemoveOutput = z.infer<typeof MembersRemoveOutput>;
+
+/* What a member's session resolves ---------------------------------------------------------------------------- */
+
+/**
+ * Every op a member's session may ask for; anything else is `unknown_op` to it, as if it didn't exist
+ * (`OperationAllowlist.resolve` with `member: true`), the enrollment channel's ops too. A list that names every op can't
+ * widen by accident when an op is added. Each op here is checked again on its input on the box: the conversation,
+ * message, thread or file it names must be a channel's.
+ *
+ * - The channels and their threads, read markers and settling: `channels.*` but making, renaming and archiving one,
+ *   which only the owner does.
+ * - Messages, reactions and files in them: `messages.*` but pinning, a job's answers and Stop; `uploads.*`.
+ * - Their own profile, photo, language and theme: `me.*`.
+ * - Their own devices and pushes: `devices.*` that register a device, `endpoints.*`, a device link for one more device
+ *   of theirs (`enroll.link.create`), the push handle and token.
+ * - Of the enrollment channel only `enroll.invite.accept`: a device whose answer to joining was lost asks again and is
+ *   told it is in. Their next device joins by a device link; pairing, claiming and the screen's codes are the owner's.
+ * - Plumbing every app asks for that holds nothing of the owner's: `health.get` (alive, the version), `devices.vapidKey`
+ *   (the box's public Web Push key) and `devices.reportErrors` (a phone's own crash notes, into the box's log only).
+ *
+ * Left out on purpose: `conversations.bootstrap` (the owner's rooms, roster and settings; a member's app reads
+ * `channels.list`, `channels.people` and `me.get` instead), `appliance.status` and `licence.status` (the owner's
+ * backups, recovery and updates), every approval op (only the owner answers a card), and `notifications.*` (the owner's
+ * Inbox; a member hears through pushes).
+ */
+export const MEMBER_SESSION_OPS = [
+  'channels.list',
+  'channels.people',
+  'channels.threads',
+  'channels.unread',
+  'channels.readThread',
+  'channels.markUnread',
+  'channels.settle',
+  'messages.list',
+  'messages.thread',
+  'messages.get',
+  'messages.send',
+  'messages.edit',
+  'messages.delete',
+  'messages.react',
+  'messages.more',
+  'uploads.create',
+  'uploads.discard',
+  'me.get',
+  'me.getPreferences',
+  'me.updatePreferences',
+  'me.updateProfile',
+  'me.setAvatar',
+  'devices.register',
+  'devices.update',
+  'devices.remove',
+  'endpoints.list',
+  'endpoints.rename',
+  'endpoints.revoke',
+  'enroll.link.create',
+  'enroll.invite.accept',
+  'push.handles.set',
+  'push.handles.clear',
+  'push.token.set',
+  'push.token.clear',
+  'push.resolve',
+  'health.get',
+  'devices.vapidKey',
+  'devices.reportErrors',
+] as const satisfies readonly OperationName[];
+export type MemberSessionOp = (typeof MEMBER_SESSION_OPS)[number];
+
+const MEMBER_OPS: ReadonlySet<string> = new Set(MEMBER_SESSION_OPS);
+
+/** Whether a member's session may ask for this op. */
+export function memberSessionOp(op: string): boolean {
+  return MEMBER_OPS.has(op);
+}

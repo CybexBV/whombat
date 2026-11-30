@@ -238,8 +238,13 @@ function nameOf(ctx: Pick<DispatchContext, 'principals'>, id: string): string {
   return p.kind === 'person' ? shortNameOf(p) : p.name;
 }
 
-/** The room: a person's Chat with the agent by their name (chat-channel.md CHT-02), any other by its label. */
+/**
+ * The room: a person's Chat with the agent by their name (chat-channel.md CHT-02), a channel as everyone on the Whombat
+ * reads it (members-channels.md), any other by its label.
+ */
 function where(ctx: Pick<DispatchContext, 'conversation' | 'onBehalfOf'>): string {
+  if (ctx.conversation.kind === 'channel')
+    return `the channel #${ctx.conversation.title}, which everyone on this Whombat reads`;
   if (ctx.conversation.kind !== 'dm') return conversationLabel(ctx.conversation);
   return ctx.onBehalfOf ? `${shortNameOf(ctx.onBehalfOf.person)}’s Chat with you` : 'a Chat with you';
 }
@@ -499,6 +504,31 @@ export function languageLines(
   ];
 }
 
+/**
+ * Who asked for a turn in a channel (members-channels.md): a member by name, and when they may only ask, that the turn
+ * may look at everything but every change it would make goes to the owner as a card first, and that it changes no file
+ * and runs no command of its own. The turn is still the owner's: their accounts, memory and keys.
+ */
+export function askedByLines(ctx: Pick<DispatchContext, 'askedBy' | 'onBehalfOf'>): string[] {
+  const asked = ctx.askedBy;
+  if (!asked) return [];
+  const owner = ctx.onBehalfOf ? shortNameOf(ctx.onBehalfOf.person) : 'the owner';
+  const who = asked.id === ctx.onBehalfOf?.person.id ? owner : asked.name;
+  const lines =
+    asked.access === null
+      ? []
+      : [
+          `${who} asked for this turn: a member ${owner} invited to this Whombat. You still work as ${owner}’s assistant, with ${owner}’s accounts and keys.`,
+        ];
+  if (asked.capped)
+    lines.push(
+      `${who} may only ask: look, read and search with your tools as usual, but every change you would make goes to ${owner} as a card to approve first. In this turn you change no files, run only commands ${owner} approves, and save nothing to your memory or skills. Tell ${who} plainly when something waits for ${owner}.`,
+    );
+  else if (asked.access === 'work')
+    lines.push(`${who} may give you work: do it for them as you would for ${owner}.`);
+  return lines;
+}
+
 /** The preface's lines: now, the person's accounts (or that the turn is apart), where it is and what is connected. */
 export function prefaceLines(ctx: DispatchContext, options: TurnPromptOptions = {}): string[] {
   const c = ctx.conversation;
@@ -506,6 +536,7 @@ export function prefaceLines(ctx: DispatchContext, options: TurnPromptOptions = 
     nowLine(ctx),
     ...languageLines(ctx),
     ...(ctx.onBehalfOf && !isOutsideTurn(ctx) ? personalLines(ctx.onBehalfOf) : []),
+    ...(isOutsideTurn(ctx) ? [] : askedByLines(ctx)),
     // Their own turn may start a watch on their mail (looks-ahead.md).
     ...aheadWatchLines(ctx),
     ...outsideLines(ctx),

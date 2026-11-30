@@ -17,6 +17,11 @@
  * - A Feedback assessment that may look at the reported website gets the browser's looking tools only (FB-28).
  * - Anything else is blocked: a Hermes tool no key covers (cron, kanban, messaging, connectors, the desktop)
  *   is Whombat's to do, or nobody's.
+ * - A capped turn (a member who may only ask, Whombat members-channels.md) looks and reads but changes nothing itself: no
+ *   file writes or code of its own (`write_file`, `patch`, Claude Code's editors, `execute_code`), no memory or skill
+ *   writes, no helpers, no Vault MCP servers, no browser (`browser_*`: it holds the owner's sign-ins), and no
+ *   post-answer review (`review: false`, also when a missing answer is recovered); its keys already ask
+ *   (`DispatchContext.agent.keys`) and its commands are the runner's to refuse or ask about.
  *
  * Pure; the file is JSON (`hermesPolicyJson`).
  */
@@ -159,6 +164,49 @@ const HELPER_TOOLS = ['delegate_task', 'Agent', 'Task'];
 export const ASSESSOR_BROWSER_REFUSED =
   'While assessing a report the browser only looks: open, read, click, scroll and go back.';
 
+/**
+ * What the agent reads when a capped turn tries to write to the owner's memory or skills: the member's request is
+ * answered, nothing of it is kept.
+ */
+export const CAPPED_MEMORY_REFUSED =
+  'Someone who may only ask started this turn, so nothing is saved to memory or skills now. Answer them without it.';
+
+/** What the agent reads when a capped turn tries to change a file, run code of its own, use a helper or the Vault. */
+export const CAPPED_CHANGE_REFUSED =
+  'Someone who may only ask started this turn, so you only look and read now: files, code, helpers and the Vault stay as they are. Answer them, and say what the owner would have to do.';
+
+/** What the agent reads when a capped turn calls a browser tool: the browser holds the owner's sign-ins. */
+export const CAPPED_BROWSER_REFUSED =
+  'Someone who may only ask started this turn, so there’s no browser now. Look with your reading tools instead.';
+
+/** Hermes's tools that change the profile's memory or skills. */
+const MEMORY_WRITE_TOOLS = ['memory', 'skill_manage'];
+
+/** The tools that change files or run the model's own code: Hermes's and Claude Code's. */
+const FILE_CHANGE_TOOLS = [
+  'write_file',
+  'patch',
+  'Write',
+  'Edit',
+  'MultiEdit',
+  'NotebookEdit',
+  'execute_code',
+];
+
+/**
+ * Hermes's process tool: it writes to, submits to and kills the background processes of its sessions, the owner's
+ * among them in a pod.
+ */
+const PROCESS_TOOLS = ['process_manage'];
+
+/** The person's Vault MCP servers, as Claude Code and Hermes name them, and a pod session's own. */
+const VAULT_MCP_PATTERNS = ['mcp__vault_*', 'mcp__editor_vault_*'];
+
+/** Whether the turn was asked by a member who may only ask: its changes wait for the owner, its memory stays shut. */
+export function cappedTurn(ctx: Pick<DispatchContext, 'askedBy'>): boolean {
+  return ctx.askedBy?.capped === true;
+}
+
 /** What the agent reads when a key is off for a tool. */
 export function keyOffText(keyId: ToolKeyId): string {
   return `“${KEY_CATALOG[keyId].label}” is off for you, so this didn’t run.`;
@@ -241,7 +289,7 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
   if (options.replyOnly)
     return {
       default: 'block',
-      ...(quietTurn(ctx.dispatch.trigger) ? { review: false } : {}),
+      ...(quietTurn(ctx.dispatch.trigger) || cappedTurn(ctx) ? { review: false } : {}),
       rules: [
         {
           tools: ['*'],
@@ -269,6 +317,21 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
         { tools: [...KEYED_TOOLS['browser.use']], action: 'allow' },
       ]
     : [];
+  const capped = cappedTurn(ctx);
+  // A capped turn changes nothing itself: the owner's memory and skills, files, the model's own code, running processes,
+  // helpers (which would run under this policy but past the turn) and the Vault's servers stay as they are. Reading
+  // stays. It has no browser either: the agent's browser is signed in as the owner on the sites it keeps.
+  const cappedRules: HermesPolicyRule[] = capped
+    ? [
+        { tools: ['browser_*'], action: 'block', message: CAPPED_BROWSER_REFUSED },
+        { tools: MEMORY_WRITE_TOOLS, action: 'block', message: CAPPED_MEMORY_REFUSED },
+        {
+          tools: [...FILE_CHANGE_TOOLS, ...PROCESS_TOOLS, ...HELPER_TOOLS, ...VAULT_MCP_PATTERNS],
+          action: 'block',
+          message: CAPPED_CHANGE_REFUSED,
+        },
+      ]
+    : [];
   const pod = options.pod;
   const podRules: HermesPolicyRule[] = pod
     ? [
@@ -287,8 +350,10 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
       ]
     : [];
   return {
+    ...(capped ? { review: false } : {}),
     rules: [
       { tools: ['browser_exec'], action: 'block', message: BROWSER_EXEC_REFUSED },
+      ...cappedRules,
       ...podRules,
       { tools: [...WHOMBAT_TOOL_PATTERNS], action: 'allow' },
       // The skills are the agent's to read and change (Hermes's tools; Claude Code's read), but not Whombat's

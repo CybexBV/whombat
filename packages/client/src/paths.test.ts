@@ -120,6 +120,8 @@ describe('burrow-less paths (AP-360…)', () => {
       // Code's old address, still a screen (Whombat one-chat.md).
       'code',
       'feedback',
+      // The channels of a shared Whombat (Whombat members-channels.md).
+      'channels',
       // Connections (connections-page.md AP-2501), and the Dashboard's old address.
       'connections',
       'dashboard',

@@ -73,6 +73,20 @@ async function runAsOwner(
   }
 }
 
+/**
+ * A declined email that Whombat drafted only for its card leaves no draft behind in the person's mailbox. A draft the
+ * agent made itself, or the person's own, stays. Never fails the no: a draft that can't be deleted is only logged.
+ */
+export async function deleteDeclinedDraft(approval: Approval, services: Services): Promise<void> {
+  if (approval.action.type !== 'mail_send' || !approval.action.params.draftMadeForCard) return;
+  const { draftId } = approval.action.params;
+  const done = await runAsOwner(approval, services, 'mail', async (g, token) => {
+    await g.mailDeleteDraft(token, draftId);
+    return undefined;
+  });
+  if (!done.ok) services.log.warn({ approvalId: approval.id }, 'a declined email’s draft was not deleted');
+}
+
 const sameSet = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && [...a].sort().join('\n') === [...b].sort().join('\n');
 

@@ -4,12 +4,13 @@
  * (a handoff, a follow-up) — know whose work it is. `enqueueDispatches` carries the scope's person over to them: an
  * agent chain stays the person's, and one an outsiders' turn starts stays apart (one-person.md OP-17). An approved
  * request (a deferred command, a pack tool call) runs in a scope for the person recorded on its approval (SUB-28).
- * Outside a scope an agent's act is the person's.
+ * Outside a scope an agent's act is the person's. A turn a member who may only ask started is capped
+ * (members-channels.md): the scope carries it, so every key decision made inside asks the owner first.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { desc, eq } from 'drizzle-orm';
 import type { Db } from '../db/client';
-import { dispatches, messages, runs } from '../db/schema/index';
+import { conversations, dispatches, messages, runs } from '../db/schema/index';
 
 export interface DispatchScope {
   /** Null: not a turn, an approved request running for the person it was made for (SUB-28). */
@@ -17,6 +18,13 @@ export interface DispatchScope {
   agentId: string;
   /** The person the dispatch is for (`dispatches.on_behalf_of_account_id`); null: an outsiders' turn. */
   onBehalfOfAccountId: string | null;
+  /**
+   * Asked by a member who may only ask (`dispatches.capped`, members-channels.md): every key the agent holds at Go
+   * ahead counts as Ask me first while it acts here (`loadGrants`), and what it queues stays capped. Absent: false.
+   */
+  capped?: boolean;
+  /** Who asked for the turn in a channel (`dispatches.asked_by_id`): what it queues was asked by them too. */
+  askedById?: string | null;
 }
 
 const storage = new AsyncLocalStorage<DispatchScope>();
@@ -30,8 +38,21 @@ export function dispatchScopeOf(row: {
   id: string;
   agentId: string;
   onBehalfOfAccountId?: string | null;
+  capped?: boolean | null;
+  askedById?: string | null;
 }): DispatchScope {
-  return { dispatchId: row.id, agentId: row.agentId, onBehalfOfAccountId: row.onBehalfOfAccountId ?? null };
+  return {
+    dispatchId: row.id,
+    agentId: row.agentId,
+    onBehalfOfAccountId: row.onBehalfOfAccountId ?? null,
+    capped: row.capped ?? false,
+    askedById: row.askedById ?? null,
+  };
+}
+
+/** Whether the agent acts in a capped turn now: its keys at Go ahead count as Ask me first. */
+export function cappedNow(): boolean {
+  return currentDispatchScope()?.capped ?? false;
 }
 
 /** The dispatch the current async context acts in, if any. */
@@ -61,6 +82,21 @@ export async function turnThread(
     .where(eq(dispatches.id, dispatchId));
   if (turn?.agentId !== args.agentId || turn.conversationId !== args.conversationId) return null;
   return turn.threadRootId;
+}
+
+/**
+ * The channel the agent's current turn works in, or null (members-channels.md): a card its turn asks for without
+ * saying where goes into that channel's thread, where the member who asked sees it, not into the owner's Chat.
+ */
+export async function turnChannel(tx: Pick<Db, 'select'>, agentId: string): Promise<string | null> {
+  const scope = currentDispatchScope();
+  if (!scope?.dispatchId || scope.agentId !== agentId) return null;
+  const [turn] = await tx
+    .select({ conversationId: dispatches.conversationId, kind: conversations.kind })
+    .from(dispatches)
+    .innerJoin(conversations, eq(conversations.id, dispatches.conversationId))
+    .where(eq(dispatches.id, scope.dispatchId));
+  return turn?.kind === 'channel' ? turn.conversationId : null;
 }
 
 /**

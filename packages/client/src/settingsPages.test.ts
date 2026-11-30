@@ -14,7 +14,7 @@ import {
 describe('Settings as one list of pages', () => {
   it('puts every page under one heading, in order', () => {
     expect(SETTINGS_PAGE_LIST.map((p) => p.heading)).toEqual([
-      ...Array(4).fill('you'),
+      ...Array(5).fill('you'),
       ...Array(4).fill('assistant'),
       ...Array(2).fill('connected'),
       ...Array(8).fill('whombat'),
@@ -38,12 +38,13 @@ describe('Settings as one list of pages', () => {
   });
 
   it('leaves out what a Whombat doesn’t have', () => {
-    const all = settingsPagesHere({ managed: true, news: true, screens: true });
+    const all = settingsPagesHere({ managed: true, news: true, screens: true, people: true });
     expect(all).toEqual([...SETTINGS_PAGE_IDS]);
     const fewer = settingsPagesHere({ managed: false, news: false, screens: false });
     expect(fewer).not.toContain('links');
     expect(fewer).not.toContain('news');
     expect(fewer).not.toContain('screens');
+    expect(fewer).not.toContain('people');
     expect(settingsDetailsHere('assistant', { looksAhead: false })).toEqual(['memory', 'council']);
     expect(settingsDetailsHere('status', { services: false })).toEqual([]);
   });

@@ -17,6 +17,7 @@ import { GITHUB_SIGNIN_WORDS } from './github';
 import { HOST_MANAGED_AREAS } from './hostManaged';
 import { HOST_OPTION_WORDS } from './hostOptions';
 import { ACCOUNTS_WORDS, MANAGED_STATUS_WORDS } from './managedStatus';
+import { MEMBERS_WORDS } from './members';
 import { ONE_PASSKEY_WORDS } from './onePasskey';
 import { OWN_NAME_WORDS } from './ownName';
 import { PASSKEY_SETUP_WORDS } from './passkeySetup';
@@ -43,6 +44,7 @@ const AREAS = [
   ONE_PASSKEY_WORDS,
   OWN_NAME_WORDS,
   EXPOSURE_PAGE_WORDS,
+  MEMBERS_WORDS,
   GITHUB_SIGNIN_WORDS,
   HOST_OPTION_WORDS,
   VAULT_ROW_WORDS,

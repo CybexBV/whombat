@@ -11,6 +11,7 @@ import { backupTrustRoutes } from '../backup-trust/routes';
 import { backupRoutes } from '../backups/routes';
 import { keptSiteRoutes } from '../browser/kept-site-routes';
 import { careRoutes } from '../care/routes';
+import { channelRoutes } from '../channels/routes';
 import { clientRoutes } from '../clients/routes';
 import { connectionCatalogRoutes } from '../connections/routes';
 import { councilRoutes } from '../council/routes';
@@ -114,6 +115,8 @@ export const ROUTES: RouteDef[] = [
   ...delegationRoutes,
   // One Whombat: task chats, Home, Watch, changes and widgets (one-whombat-assistant.md).
   ...oneWhombatRoutes,
+  // Channels everyone on the Whombat shares (docs/decisions/members-channels.md).
+  ...channelRoutes,
   ...careRoutes,
   ...backupTrustRoutes,
   ...looksAheadRoutes,

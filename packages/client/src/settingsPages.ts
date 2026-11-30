@@ -1,12 +1,13 @@
 /**
  * Settings as one list of pages, sorted by what people come looking for (docs/decisions/settings-pages.md): four
- * headings — **You**, the assistant by its name, **Connected** and **This Whombat** — over eighteen pages, each setting
- * on exactly one of them. The same list on the web and the phone. A page may open a detail page of its own (a row with
+ * headings — **You**, the assistant by its name, **Connected** and **This Whombat** — over nineteen pages (People only for the owner of a Whombat that takes members), each
+ * setting on exactly one of them. The same list on the web and the phone. A page may open a detail page of its own (a row with
  * a chevron: Memory, the Council, the audit log); there are no tabs inside a page and no Advanced page. Pure: the
  * pages, their words and search terms, which ones this Whombat has, and where every older Settings address lands.
  */
 import { agentWords } from './agentName';
-import { clientTranslator } from './i18n/catalog';
+import { clientTranslator, clientTree } from './i18n/catalog';
+import { MEMBERS_WORDS } from './i18n/messages/members';
 
 /** The list's headings, in order. */
 export type SettingsHeading = 'you' | 'assistant' | 'connected' | 'whombat';
@@ -21,6 +22,7 @@ export type SettingsPageId =
   | 'notifications'
   | 'look'
   | 'security'
+  | 'people'
   | 'assistant'
   | 'ai'
   | 'may'
@@ -42,6 +44,7 @@ export const SETTINGS_PAGE_LIST: readonly { id: SettingsPageId; heading: Setting
   { id: 'notifications', heading: 'you' },
   { id: 'look', heading: 'you' },
   { id: 'security', heading: 'you' },
+  { id: 'people', heading: 'you' },
   { id: 'assistant', heading: 'assistant' },
   { id: 'ai', heading: 'assistant' },
   { id: 'may', heading: 'assistant' },
@@ -106,16 +109,23 @@ export function settingsHeadingWords(agent: string, locale?: string | null): Rec
   };
 }
 
-/** Every page's words, the assistant by its name. */
+/**
+ * Every page's words, the assistant by its name. A member's own pages (`member`) say what they hold for a member: no
+ * finished threads, email or passkeys there.
+ */
 export function settingsPageWords(
   agent: string,
   locale?: string | null,
+  member = false,
 ): Record<SettingsPageId, SettingsPageWords> {
   const tr = clientTranslator(locale);
   const Name = agentWords(agent, locale).Name;
+  const memberLines: Partial<Record<SettingsPageId, string>> = member
+    ? clientTree(locale, MEMBERS_WORDS).memberLines
+    : {};
   const page = (id: SettingsPageId): SettingsPageWords => ({
     title: tr.t(`settings.page.${id}.title`, { Name }),
-    line: tr.t(`settings.page.${id}.line`, { Name }),
+    line: memberLines[id] ?? tr.t(`settings.page.${id}.line`, { Name }),
     terms: tr.t(`settings.page.${id}.terms`, { Name }),
   });
   return Object.fromEntries(SETTINGS_PAGE_IDS.map((id) => [id, page(id)])) as Record<
@@ -178,11 +188,31 @@ export interface SettingsPagesHere {
   news: boolean;
   /** The Whombat has a screen, or screens of widgets. */
   screens: boolean;
+  /**
+   * People (session minor 24; Whombat members-channels.md): the owner of a Whombat that takes members. Absent: not shown,
+   * as on an older Whombat.
+   */
+  people?: boolean;
+  /**
+   * The viewer is a member, not the owner: only their own pages — Profile, Notifications, Look and language, Sign-in and
+   * security.
+   */
+  member?: boolean;
 }
+
+/** A member's own pages: everything else on the list is the owner's. */
+export const MEMBER_SETTINGS_PAGES: readonly SettingsPageId[] = [
+  'profile',
+  'notifications',
+  'look',
+  'security',
+];
 
 /** The pages this Whombat shows, in order: Shared links only on a box, News and weather and Screens where they apply. */
 export function settingsPagesHere(here: SettingsPagesHere): SettingsPageId[] {
   return SETTINGS_PAGE_IDS.filter((id) => {
+    if (here.member) return MEMBER_SETTINGS_PAGES.includes(id);
+    if (id === 'people') return here.people === true;
     if (id === 'links') return here.managed;
     if (id === 'news') return here.news;
     if (id === 'screens') return here.screens;
@@ -190,11 +220,15 @@ export function settingsPagesHere(here: SettingsPagesHere): SettingsPageId[] {
   });
 }
 
-/** The details this Whombat shows on a page: Looks ahead where it answers it, Running where the host runs services. */
+/**
+ * The details this Whombat shows on a page: Looks ahead where it answers it, Running where the host runs services. A
+ * member has none: the Phone app's setup and the audit log are the owner's.
+ */
 export function settingsDetailsHere(
   page: SettingsPageId,
-  here: { looksAhead?: boolean; services?: boolean },
+  here: { looksAhead?: boolean; services?: boolean; member?: boolean },
 ): SettingsDetail[] {
+  if (here.member) return [];
   return settingsDetails(page).filter((d) => {
     if (d === 'ahead') return here.looksAhead !== false;
     if (d === 'running') return here.services !== false;
@@ -304,6 +338,9 @@ export function olderSettingsPlace(old: OlderSettingsAddress): SettingsPagePlace
           return keep('notifications');
         case 'devices':
           return keep('security');
+        // The assistant names Settings → People by this address (`you.people`).
+        case 'people':
+          return keep('people');
         case 'links':
           return keep('links');
         case 'prompts':

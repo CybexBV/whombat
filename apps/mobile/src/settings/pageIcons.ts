@@ -19,6 +19,7 @@ import {
   Smile,
   Sparkles,
   User,
+  Users,
   Wifi,
 } from '../ui/icons';
 
@@ -27,6 +28,7 @@ export const PAGE_ICONS: Record<SettingsPageId, LucideIcon> = {
   notifications: Bell,
   look: Contrast,
   security: ShieldCheck,
+  people: Users,
   assistant: Smile,
   ai: Sparkles,
   may: KeyRound,

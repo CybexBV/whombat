@@ -51,6 +51,7 @@ export * from './host.js';
 export * from './licence.js';
 export * from './local-links.js';
 export * from './mail.js';
+export * from './members.js';
 export * from './messages.js';
 export * from './network.js';
 export * from './operation-safety.js';

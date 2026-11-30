@@ -215,7 +215,7 @@ export const setAgentKeys = defineCommand({
   requiredKey: () => personChanges('change the agent’s keys'),
   async apply(_tx, ctx, input) {
     const agent = await theAgent(ctx);
-    const before = await loadGrants(ctx.tx, agent.id);
+    const before = await loadGrants(ctx.tx, agent.id, { asStored: true });
     const deduped = new Map<string, Grant>();
     for (const g of input.grants) {
       const grant: Grant = { agentId: agent.id, keyId: g.keyId, tier: g.tier };
@@ -273,7 +273,7 @@ export async function setAgentKeyRow(
   tier: Tier,
   extraPayload: Record<string, string> = {},
 ): Promise<{ before: Tier; events: { id: string; text: string }[] }> {
-  const before = await loadGrants(ctx.tx, agent.id);
+  const before = await loadGrants(ctx.tx, agent.id, { asStored: true });
   const was = keyRowTier(before, row);
   const after = clampGrants(
     withKeyRowTier(before, row, tier).map((g): Grant => ({ ...g, agentId: agent.id })),
@@ -321,7 +321,7 @@ export const grantRequestedKey = defineCommand({
     const { row, keyId } = found;
     const agent = await loadPrincipalRow(tx, row.requesterId);
     if (agent?.kind !== 'agent' || agent.burrowId !== ctx.burrow.id) throw notFound('Agent');
-    const before = await loadGrants(tx, agent.id);
+    const before = await loadGrants(tx, agent.id, { asStored: true });
     const label = KEY_CATALOG[keyId].label;
     const held = heldTier(agent.id, before, keyId);
     let result: { grants: Grant[]; events: { id: string; text: string }[] } = { grants: before, events: [] };

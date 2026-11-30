@@ -11,7 +11,7 @@ import type { SettingsPageId } from '@whombat/client';
 import { deskScreenLine, deskSectionShown } from '@whombat/client/desk';
 import { useDesk, useDeskScreens } from '@whombat/client/desk/react';
 import { updateReady, type WhombatOverview, whombatOverview } from '@whombat/client/managed';
-import { placeNewsShown, useSessionProtocol } from '@whombat/client/react';
+import { placeNewsShown, useChannels, useSessionProtocol } from '@whombat/client/react';
 import Constants from 'expo-constants';
 import { useMemo } from 'react';
 import { useBurrowBase } from '../data/BurrowProvider';
@@ -117,10 +117,15 @@ function useScreensLine(): string | null {
 
 /** The pages this phone shows here, in the list's order. */
 export function useSettingsPagesHere(): SettingsPageId[] {
-  const { mode } = useBurrowBase();
+  const { mode, slug } = useBurrowBase();
   const news = placeNewsShown(useSessionProtocol());
   const screens = useScreensLine() !== null;
-  return useMemo(() => phonePagesHere({ managed: mode === 'managed', news, screens }), [mode, news, screens]);
+  // People where the Whombat takes members: it answers its channels (members-channels.md).
+  const people = useChannels(mode === 'managed' ? slug : null).data !== undefined;
+  return useMemo(
+    () => phonePagesHere({ managed: mode === 'managed', news, screens, people }),
+    [mode, news, screens, people],
+  );
 }
 
 /**

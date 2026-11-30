@@ -2,22 +2,31 @@ import { Outlet, useRouterState } from '@tanstack/react-router';
 import { chatRoomsOf, needsYouBadge, needsYouStatusLevel, needsYouWorst } from '@whombat/client';
 import { useHostsStatus } from '@whombat/client/hosts/status';
 import { WHATS_NEW_PATH } from '@whombat/client/managed';
-import { useBootstrap, useChats, useHomeOverview, useTheAgent } from '@whombat/client/react';
+import {
+  useBootstrap,
+  useChannels,
+  useChats,
+  useHomeOverview,
+  useMyRole,
+  useTheAgent,
+} from '@whombat/client/react';
 import { topics } from '@whombat/core/contracts';
 import { lazy, Suspense, useCallback, useMemo } from 'react';
 import { useInboxSplit } from '../../features/chats/inboxNav';
 import { DeskUnlockNotice } from '../../features/desk/DeskUnlock';
 import { MessageFilesProvider } from '../../features/messaging/messageFiles';
-import { useOwnerLocaleSync } from '../../i18n/provider';
+import { useOwnerLocaleSync, useWebI18n } from '../../i18n/provider';
 import { LinkBanner } from '../../managed/LinkBanner';
 import { MovedBanner } from '../../managed/MovedBanner';
 import { PasskeyNotices } from '../../managed/PasskeyNotices';
 import { WhatsNewNotice } from '../../managed/WhatsNewNotice';
 import { useWebPushOnLoad } from '../../push/useWebPush';
 import { useOpenBurrow } from '../routing/openBurrow';
+import { isRememberedMember } from '../services';
 import { AgentsBlockedNotice } from './AgentsBlockedNotice';
 import { AssistantSidebar } from './AssistantSidebar';
 import { assistantConversationPaths, buildAssistantSidebarModel } from './assistantSidebarModel';
+import { channelsSidebar } from './channelsSidebar';
 import { DemoNotice } from './DemoNotice';
 import {
   useBurrowRealtime,
@@ -42,10 +51,19 @@ const HostTasks = lazy(() =>
 
 /**
  * Layout of every burrow route: sidebar (live from the bootstrap + realtime), the screen, the
- * right pane and the modals, plus the burrow's socket, the per-user theme and global shortcuts.
+ * right pane and the modals, plus the burrow's socket, the per-user theme and global shortcuts. A member of the
+ * Whombat gets the member's shell (members-channels.md): the channels and their own settings, nothing that asks
+ * for the owner's things.
  */
 export function BurrowShell() {
   const burrow = useOpenBurrow();
+  const role = useMyRole(burrow);
+  const member = role.known ? role.role === 'member' : isRememberedMember(burrow);
+  return member ? <MemberShell burrow={burrow} /> : <OwnerShell burrow={burrow} />;
+}
+
+function OwnerShell({ burrow }: { burrow: string }) {
+  const { t, tag } = useWebI18n();
   const {
     data: bootstrap,
     error: bootstrapError,
@@ -88,6 +106,21 @@ export function BurrowShell() {
   // Servers in the menu and its Add a server (servers-connections-places.md): whether the hosts service runs here.
   const { data: hostsStatus } = useHostsStatus({ params: { burrow } }, { retry: false });
   const hosts = useMemo(() => (hostsStatus ? { present: hostsStatus.present } : undefined), [hostsStatus]);
+  // CHANNELS under the places (members-channels.md): Private first, then each channel; none on an older Whombat.
+  const { data: channelList } = useChannels(burrow);
+  const channels = useMemo(
+    () =>
+      channelsSidebar({
+        channels: channelList?.channels,
+        location,
+        owner: true,
+        privateUnread: rooms.chat?.unread ?? 0,
+        locale: tag,
+        unreadWords: (n) => `${n} ${t('sidebar.unread')}`,
+        newChannel: t('mc.channels.new'),
+      }),
+    [channelList?.channels, location, rooms.chat?.unread, tag, t],
+  );
   // The model follows the parts of the bootstrap it reads, so the sidebar isn't drawn again on every bootstrap change
   // (an unread count elsewhere, presence).
   const burrowInfo = bootstrap?.burrow;
@@ -113,6 +146,7 @@ export function BurrowShell() {
         : null,
     [burrowInfo, me, principals, location, things, needs, worst, broken, chats?.chats, hosts, rooms],
   );
+  const sidebarModel = useMemo(() => (model ? { ...model, channels } : null), [model, channels]);
   const paths = useMemo(() => (model ? assistantConversationPaths(model) : []), [model]);
 
   // The shell also listens to the burrow's servers (Whombat ONE-DW30, AP-1275): `hosts.alert`, `hosts.enrollment` and
@@ -137,7 +171,7 @@ export function BurrowShell() {
   useShellKeyboard({ burrow, location, href, pathname, pane, modal, conversationPaths: paths, origin });
   // On a wide screen Chat's and Feedback's thread sits beside their list instead of over it.
   const split = useInboxSplit();
-  const beside = split && pane?.kind === 'thread' && !!pane.room;
+  const beside = split && pane?.kind === 'thread' && (!!pane.room || !!pane.channel);
   useServiceWorkerRegistration();
   // Notifications come on by themselves where this browser already allows them.
   useWebPushOnLoad();
@@ -146,14 +180,14 @@ export function BurrowShell() {
   const signOut = useSignOut();
   const onSignOut = useCallback(() => void signOut(), [signOut]);
 
-  if (!model)
+  if (!sidebarModel)
     return bootstrapError ? <ShellError onRetry={() => void refetchBootstrap()} /> : <ShellPending />;
 
   return (
     // Save to Files on messages' files, in the conversation and its thread pane alike (AP-834).
     <MessageFilesProvider burrow={burrow}>
       <ShellLayout
-        sidebar={<AssistantSidebar model={model} onSignOut={onSignOut} />}
+        sidebar={<AssistantSidebar model={sidebarModel} onSignOut={onSignOut} />}
         pane={
           <Suspense fallback={null}>
             <PaneHost burrow={burrow} pane={pane} origin={origin} beside={beside} />
@@ -192,6 +226,110 @@ export function BurrowShell() {
         }
       >
         {/* Another burrow is another world: its screens start afresh (AP-361). */}
+        <Outlet key={burrow} />
+      </ShellLayout>
+    </MessageFilesProvider>
+  );
+}
+
+/**
+ * A member's shell (members-channels.md): the sidebar with the channels only and the account menu without
+ * the owner's parts; the channel's thread and Settled beside it; no Inbox count, no banners about the box, no modals.
+ * It reads only what a member's session may: the bootstrap made from `me.get` and the people, and the channels.
+ */
+function MemberShell({ burrow }: { burrow: string }) {
+  const { t, tag } = useWebI18n();
+  const { data: bootstrap, error: bootstrapError, refetch } = useBootstrap({ params: { burrow } });
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const href = useRouterState({ select: (s) => s.location.href });
+  const search = useRouterState({ select: (s) => s.location.search });
+  const location = useMemo(
+    () => parseShellLocation(pathname, search as Record<string, unknown>),
+    [pathname, search],
+  );
+  const pane = paneFor(location, search as Record<string, unknown>);
+  const { data: channelList } = useChannels(burrow);
+  const channels = useMemo(
+    () =>
+      channelsSidebar({
+        channels: channelList?.channels ?? (channelList === undefined ? undefined : []),
+        location,
+        owner: false,
+        locale: tag,
+        unreadWords: (n) => `${n} ${t('sidebar.unread')}`,
+        newChannel: t('mc.channels.new'),
+      }),
+    [channelList, location, tag, t],
+  );
+  const burrowInfo = bootstrap?.burrow;
+  const me = bootstrap?.me;
+  const model = useMemo(
+    () =>
+      burrowInfo && me
+        ? {
+            burrowName: burrowInfo.name,
+            burrowSlug: burrowInfo.slug,
+            ask: null,
+            nav: [],
+            roomPaths: [],
+            feedback: false,
+            servers: null,
+            things: [],
+            thingsKnown: true,
+            chats: [],
+            me: {
+              id: me.id,
+              name: me.name,
+              initials: me.initials,
+              tone: me.tone,
+              title: me.title,
+              ...(me.avatarUrl && { avatarUrl: me.avatarUrl }),
+            },
+            channels,
+            member: true,
+          }
+        : null,
+    [burrowInfo, me, channels],
+  );
+  const paths = useMemo(() => (channels?.rows ?? []).map((r) => r.href), [channels]);
+  useBurrowRealtime(burrow, bootstrap?.realtime.topics);
+  useShellThemeSync(burrow, bootstrap?.preferences.theme);
+  useOwnerLocaleSync(bootstrap ? (bootstrap.preferences.locale ?? null) : undefined);
+  useShellKeyboard({
+    burrow,
+    location,
+    href,
+    pathname,
+    pane,
+    modal: null,
+    conversationPaths: paths,
+    origin: null,
+  });
+  const split = useInboxSplit();
+  const beside = split && pane?.kind === 'thread' && !!pane.channel;
+  useServiceWorkerRegistration();
+  useWebPushOnLoad();
+  const signOut = useSignOut();
+  const onSignOut = useCallback(() => void signOut(), [signOut]);
+
+  if (!model) return bootstrapError ? <ShellError onRetry={() => void refetch()} /> : <ShellPending />;
+
+  return (
+    <MessageFilesProvider burrow={burrow}>
+      <ShellLayout
+        sidebar={<AssistantSidebar model={model} onSignOut={onSignOut} />}
+        pane={
+          <Suspense fallback={null}>
+            <PaneHost burrow={burrow} pane={pane} origin={null} beside={beside} />
+          </Suspense>
+        }
+        paneFocus={pane?.kind === 'thread' && pane.focus && !beside}
+        paneBeside={beside}
+        navKey={href}
+        barEnd={null}
+        modals={null}
+        notice={<DemoNotice />}
+      >
         <Outlet key={burrow} />
       </ShellLayout>
     </MessageFilesProvider>

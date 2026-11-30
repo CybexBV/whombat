@@ -9,7 +9,6 @@ import { mkdir, open, rename, rm } from 'node:fs/promises';
 import {
   BACKUP_FILE_MAX_BYTES,
   BACKUP_FORMAT,
-  BACKUP_SCHEMA_VERSION,
   type BackupCategoryId,
   type BackupFileManifest,
   type BackupProgress,
@@ -139,7 +138,8 @@ export async function makeBackupFile(services: Services, job: MakeJob): Promise<
 
     const manifest: BackupFileManifest = {
       format: BACKUP_FORMAT,
-      schemaVersion: BACKUP_SCHEMA_VERSION,
+      // 7 only with a channel or a member in it, so the release before them reads the rest.
+      schemaVersion: all.schemaVersion(),
       createdAt: iso(createdAt),
       timeZone: job.burrow.timeZone || 'UTC',
       whombatVersion: (buildInfo().version || '0.0.0').slice(0, 64),

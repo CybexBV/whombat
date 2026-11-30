@@ -31,6 +31,7 @@ import {
   featureCardHints,
   featureRequestCardView,
 } from '../data/featureRequest';
+import { useIsOwner } from '../data/role';
 import { useI18n } from '../i18n';
 import { errorText, outcomeText, showNotice } from '../screens/feedback';
 import { Text } from '../theme/Text';
@@ -75,6 +76,9 @@ export function FeatureRequestCardView({
   // What the server answered, until it re-sends the card (which then shows as its line).
   const [answered, setAnswered] = useState<CardView | null>(null);
   const shown = view.waiting ? (answered ?? view) : view;
+  // Only the owner answers a request: a member sees it and how it stands.
+  const owner = useIsOwner();
+  const asks = shown.waiting && owner;
   const W = featureRequestWordsHere;
 
   const send = (choice: FeatureDecisionChoice, text?: string) => {
@@ -259,7 +263,7 @@ export function FeatureRequestCardView({
         </View>
       ) : null}
 
-      {shown.waiting && form ? (
+      {asks && form ? (
         // Decline's reason or the question, in place of the buttons; kept clear of the keyboard in a thread (the list
         // measures it, so Android mustn't flatten it away).
         <View ref={formRef} collapsable={false} style={{ marginTop: 12, gap: 10 }}>
@@ -299,7 +303,7 @@ export function FeatureRequestCardView({
         </View>
       ) : null}
 
-      {shown.waiting && !form ? (
+      {asks && !form ? (
         <View style={{ marginTop: 12, gap: 8 }}>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             <Button
@@ -342,7 +346,7 @@ export function FeatureRequestCardView({
         </View>
       ) : null}
 
-      {shown.waiting ? (
+      {asks ? (
         <Text size={13.5} lh={1.4} color={theme.colors.mut} style={{ marginTop: 10 }}>
           {W.askAgent(shown.agent)}
         </Text>

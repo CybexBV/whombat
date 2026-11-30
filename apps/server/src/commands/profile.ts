@@ -22,18 +22,32 @@ import {
 import { and, asc, eq, gt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { toAccount } from '../auth/service';
-import { defineCommand } from '../commit/types';
+import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Tx } from '../db/client';
 import { type AccountAvatar, accounts, principals, uploadReservations } from '../db/schema/index';
+import { refuseTakenName } from '../domain/members';
+import { publishPeopleChanged } from '../domain/people-on-whombat';
 import { ensureChatWithAgent } from '../domain/the-agent';
 import { AVATAR_CHANGES_PER_HOUR, AVATAR_REFUSALS, checkAvatar, replaceAvatar } from '../files/avatars';
 import { UPLOAD_RATE_LOCK_CLASS } from '../files/commands';
 import { lockBlob } from '../files/service';
 import { blobKey, type StagedFile } from '../files/store';
 import { ApiError, conflict, forbidden, notFound } from '../lib/errors';
-import { loadPrincipalRow, toPerson } from '../read/principals';
+import { loadPrincipalRow, type PrincipalRow, toPerson } from '../read/principals';
 import type { Services } from '../services';
 import { burrowWhere } from './burrows';
+
+/**
+ * `person.updated` for everyone who follows the burrow (the owner's devices), and for a member also on their own `me:`
+ * topic: a member's session follows only that one, and their own name and photo are theirs to see change. The other
+ * members see the name and photo in the people of the channels, so they read those again.
+ */
+async function publishPerson(ctx: ApplyContext, row: PrincipalRow, eventId: string): Promise<void> {
+  const event = { type: 'person.updated' as const, person: toPerson(row) };
+  ctx.publish(topics.burrow(ctx.burrow.id), event, { eventId });
+  if (row.memberAccess) ctx.publish(topics.me(row.id), event, { eventId });
+  await publishPeopleChanged(ctx, ctx.burrow.id);
+}
 
 /** The actor's own person row in this burrow. No key: the person changes their own name. */
 export const updateMemberProfile = defineCommand({
@@ -46,6 +60,7 @@ export const updateMemberProfile = defineCommand({
     const set: Partial<typeof principals.$inferInsert> = {};
     const texts: string[] = [];
     if (input.name !== undefined && input.name !== row.name) {
+      if (row.memberAccess) await refuseTakenName(tx, ctx.burrow.id, input.name);
       set.name = input.name;
       set.initials = initialsOf(input.name);
       set.shortName = null;
@@ -58,7 +73,7 @@ export const updateMemberProfile = defineCommand({
     if (texts.length === 0) return { principalId: row.id, changed: false };
     const [updated] = await tx.update(principals).set(set).where(eq(principals.id, row.id)).returning();
     if (!updated) throw notFound('Person');
-    // Someone who just named themselves has their Chat with the agent (IN-26).
+    // The owner who just named themselves has their Chat with the agent (IN-26); a member has none (it never makes one).
     if (set.name) await ensureChatWithAgent(ctx, updated);
     const event = await ctx.emit({
       type: 'member.updated',
@@ -68,13 +83,7 @@ export const updateMemberProfile = defineCommand({
       aboutId: row.id,
       payload: { principalId: row.id, name: set.name ?? null, title: input.title ?? null },
     });
-    ctx.publish(
-      topics.burrow(ctx.burrow.id),
-      { type: 'person.updated', person: toPerson(updated) },
-      {
-        eventId: event.id,
-      },
-    );
+    await publishPerson(ctx, updated, event.id);
     return { principalId: row.id, changed: true };
   },
 });
@@ -127,11 +136,7 @@ export const setMemberAvatar = defineCommand({
         previousAttachmentId: changed.previous?.id ?? null,
       },
     });
-    ctx.publish(
-      topics.burrow(ctx.burrow.id),
-      { type: 'person.updated', person: toPerson(updated) },
-      { eventId: event.id },
-    );
+    await publishPerson(ctx, updated, event.id);
     return { principalId: row.id, changed: true };
   },
 });
@@ -248,6 +253,17 @@ export async function updateProfile(
   accountId: string,
   body: UpdateProfileBody,
 ): Promise<ProfileResponse> {
+  const persons = () =>
+    services.db
+      .select()
+      .from(principals)
+      .where(and(eq(principals.accountId, accountId), eq(principals.kind, 'person')))
+      .orderBy(asc(principals.createdAt));
+  // A member's name taken by the owner or the assistant is refused before the account keeps it.
+  if (body.name !== undefined)
+    for (const person of await persons())
+      if (person.memberAccess && body.name !== person.name)
+        await refuseTakenName(services.db, person.burrowId, body.name);
   const account = await services.pipeline.transactAccount(async (tx) => {
     const [row] = await tx
       .update(accounts)
@@ -260,12 +276,6 @@ export async function updateProfile(
     if (!row) throw notFound('Account');
     return row;
   });
-  const persons = () =>
-    services.db
-      .select()
-      .from(principals)
-      .where(and(eq(principals.accountId, accountId), eq(principals.kind, 'person')))
-      .orderBy(asc(principals.createdAt));
   for (const person of await persons()) {
     await services.pipeline.commit(updateMemberProfile, body, {
       burrowId: person.burrowId,

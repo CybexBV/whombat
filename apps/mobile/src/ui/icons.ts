@@ -172,6 +172,7 @@ export { default as Usb } from 'lucide-react-native/icons/usb';
 export { default as User } from 'lucide-react-native/icons/user';
 export { default as UserKey } from 'lucide-react-native/icons/user-key';
 export { default as UserPlus } from 'lucide-react-native/icons/user-plus';
+export { default as Users } from 'lucide-react-native/icons/users';
 export { default as Video } from 'lucide-react-native/icons/video';
 export { default as Volume2 } from 'lucide-react-native/icons/volume-2';
 export { default as Wifi } from 'lucide-react-native/icons/wifi';

@@ -64,6 +64,8 @@ interface ImportMetaEnv {
   readonly VITE_FIXTURE_CHAT_RUNTIME?: string;
   /** `1`: a Chat thread with server tasks running, done, with warnings and failed (task-feedback.md AP-4304). */
   readonly VITE_FIXTURE_TASKS?: string;
+  /** People and channels (`channelsFixtures.ts`): `owner` or `member`. */
+  readonly VITE_FIXTURE_CHANNELS?: string;
   /** `1`: Chat threads with the connect card and the Vault card, open and saved (connect-in-chat.md). */
   readonly VITE_FIXTURE_CONNECT?: string;
   /** `1`: pve-02's Chat thread has new answers from Neo (thread-unread.md). */

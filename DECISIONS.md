@@ -13,7 +13,8 @@ decision gets a row in the section it belongs to.
 
 | # | Decision |
 |---|---|
-| OP-01…OP-03 | A Whombat is one person's device: nobody else signs in, and outsiders only send things in. (`one-person.md`) |
+| OP-01…OP-03 | A Whombat has one owner; others sign in only as members the owner invited, and outsiders only send things in. (`one-person.md`, `members-channels.md`) |
+| MC-01…MC-33 | Invited members share channels (threaded rooms) with the owner; the assistant works for them by what the owner allows. (`members-channels.md`) |
 | OA-01…OA-07 | Exactly one agent, made with the Whombat and never hired or removed; it never wakes itself. (`one-agent.md`) |
 | OA-08, AV-01…AV-13 | The person chooses the agent's name and way of talking; the picture is always Dusty. (`one-agent.md`, `agent-voices.md`, `painted-dusty.md`) |
 | OP-17 | Outsiders' turns run apart in Hermes's `_feedback` profile and never reach the person's things. (`one-person.md`) |
@@ -185,7 +186,7 @@ decision gets a row in the section it belongs to.
 | PRL-01…PRL-12 | The person's prompts come after `/` in Chat; a repository prompt goes to a new T3 Code thread. (`prompts.md`) |
 | KS-01…KS-15 | The agent can keep one website signed in between its turns, only when it asks. (`kept-sites.md`) |
 | C-17 | **A person's name and title belong to the account** (`me.updateProfile`, a signed event). |
-| C-10 | Every conversation is the person's with the agent: no membership. (`membership.md`) |
+| C-10 | The owner's rooms are theirs with the agent; channels are every member's, with no membership per room. (`membership.md`, `members-channels.md`) |
 | B-01 | **The seed is the mock world at 11:22 on Wednesday 23 September 2026**, with one person (Mara) and Dusty; the scripted demo replays its storyline. (`one-person.md` OP-S01) |
 
 ## GitHub, connections, the Vault

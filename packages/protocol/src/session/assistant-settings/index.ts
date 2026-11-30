@@ -61,6 +61,7 @@ export const PEOPLE_ONLY_OPS: readonly (string | RegExp)[] = [
   'deviceSkills.decide',
   'deviceSkills.decline',
   /^enroll\./,
+  /^members\./,
   /^passkeys?\./,
   /^endpoints\./,
   /^recovery\./,

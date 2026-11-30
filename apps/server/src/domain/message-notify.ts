@@ -16,12 +16,13 @@ import {
   type Preferences,
   plainMessageText,
 } from '@whombat/core';
-import { eq, or } from 'drizzle-orm';
+import { eq, inArray, or } from 'drizzle-orm';
 import { accounts, messages, principals } from '../db/schema/index';
 import { deskReaderOf } from '../desk/talk-mark';
 import { isLookThread } from '../looks/threads';
 import { loadConversationRow } from '../read/conversations';
 import { loadMessageRow } from '../read/messages';
+import type { PrincipalRow } from '../read/principals';
 import type { Services } from '../services';
 import { linkOfMessage } from './links';
 import {
@@ -30,6 +31,7 @@ import {
   planMessageNotifications,
 } from './message-notify-rules';
 import { type NotificationDraft, notify } from './notify';
+import { liveMembers } from './people-on-whombat';
 import { threadPushGroup, withoutCodeBlocks } from './push-preview';
 import { thePerson } from './the-person';
 
@@ -55,8 +57,15 @@ export function messageDedupKey(messageId: string): string {
   return `msg:${messageId}`;
 }
 
-/** Who is in the message's thread: the root's author, every reply's author, and everyone mentioned in it. */
-async function threadPeople(services: Services, rootId: string): Promise<Set<string>> {
+/**
+ * Who is in the message's thread: the root's author, every reply's author, and everyone mentioned in it; in a channel
+ * only those who wrote in it (a mention once doesn't make every reply theirs).
+ */
+async function threadPeople(
+  services: Services,
+  rootId: string,
+  opts: { writersOnly?: boolean } = {},
+): Promise<Set<string>> {
   const rows = await services.db
     .select({ authorId: messages.authorId, mentions: messages.mentions })
     .from(messages)
@@ -64,9 +73,25 @@ async function threadPeople(services: Services, rootId: string): Promise<Set<str
   const out = new Set<string>();
   for (const r of rows) {
     out.add(r.authorId);
-    for (const m of r.mentions) out.add(m);
+    if (!opts.writersOnly) for (const m of r.mentions) out.add(m);
   }
   return out;
+}
+
+/** `Preferences.notifications.threadReplies` of each person's account. */
+async function threadRepliesOf(
+  services: Services,
+  people: readonly PrincipalRow[],
+): Promise<Map<string, boolean>> {
+  const ids = people.flatMap((p) => (p.accountId ? [p.accountId] : []));
+  const rows = ids.length
+    ? await services.db
+        .select({ id: accounts.id, preferences: accounts.preferences })
+        .from(accounts)
+        .where(inArray(accounts.id, ids))
+    : [];
+  const byAccount = new Map(rows.map((r) => [r.id, prefsOf(r.preferences).threadReplies]));
+  return new Map(people.map((p) => [p.id, (p.accountId ? byAccount.get(p.accountId) : undefined) ?? true]));
 }
 
 /**
@@ -100,7 +125,10 @@ export async function notifyForMessage(services: Services, input: NotifyForMessa
   const rootId = message.threadRootId;
   // A look's thread never pushes or lands in the inbox: the look itself tells the person (look-research.md LR-04).
   if (author.kind === 'agent' && rootId && (await isLookThread(db, rootId))) return;
-  const inThread = rootId ? await threadPeople(services, rootId) : new Set<string>();
+  const channel = conversation.kind === 'channel';
+  const inThread = rootId
+    ? await threadPeople(services, rootId, { writersOnly: channel })
+    : new Set<string>();
   const recipients: NotifyRecipient[] = [
     {
       id: person.id,
@@ -109,6 +137,20 @@ export async function notifyForMessage(services: Services, input: NotifyForMessa
       inThread: inThread.has(person.id),
     },
   ];
+  // In a channel every member on the Whombat hears about a mention of them and a reply in a thread they wrote in, on
+  // their own devices; the level there is the owner's, so theirs is the default. An archived channel is gone for them:
+  // nobody but the owner hears about it.
+  if (channel && !conversation.chatArchivedAt) {
+    const members = await liveMembers(db, conversation.burrowId);
+    const replies = await threadRepliesOf(services, members);
+    for (const m of members)
+      recipients.push({
+        id: m.id,
+        notify: null,
+        threadReplies: replies.get(m.id) ?? true,
+        inThread: inThread.has(m.id),
+      });
+  }
   const planned = planMessageNotifications(
     {
       kind: conversation.kind,
@@ -151,9 +193,14 @@ export async function notifyForMessage(services: Services, input: NotifyForMessa
     principalId: p.principalId,
     kind: p.kind,
     actorId: message.authorId,
-    // An agent's message in its DM reads “Direct” (as before); everything else names the conversation.
+    // An agent's message in its DM reads “Direct” (as before); a channel reads “#name”; everything else names the
+    // conversation.
     where:
-      conversation.kind === 'dm' && p.kind === 'agent_update' ? 'Direct' : conversationLabel(conversation),
+      conversation.kind === 'dm' && p.kind === 'agent_update'
+        ? 'Direct'
+        : channel
+          ? `#${conversation.title}`
+          : conversationLabel(conversation),
     ...(conversation.kind === 'dm' && p.kind === 'agent_update' ? { direct: true } : {}),
     text,
     previewText,

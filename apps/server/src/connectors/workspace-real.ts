@@ -819,6 +819,10 @@ export class RealGoogleWorkspace implements GoogleWorkspace {
     return { messageId: sent.id, threadId: sent.threadId };
   }
 
+  async mailDeleteDraft(accessToken: string, draftId: string): Promise<void> {
+    await this.send(accessToken, 'DELETE', `${GMAIL_API}/drafts/${encodeURIComponent(draftId)}`);
+  }
+
   async mailOrganize(accessToken: string, input: MailOrganizeInput): Promise<{ updated: number }> {
     const labels = await this.labels(accessToken);
     const find = (name: string) => {

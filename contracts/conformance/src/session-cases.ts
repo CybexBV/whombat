@@ -169,6 +169,9 @@ export const SECRET_OPS = [
   'desk.setPin',
   'devices.register',
   'devices.update',
+  // Joining by an invitation carries its one-time secret, and so does the owner's new invitation (minor 24).
+  'enroll.invite.accept',
+  'enroll.invite.check',
   // Device links carry their one-time secret (1.1, CT-1305).
   'enroll.link.accept',
   'enroll.link.create',
@@ -184,6 +187,7 @@ export const SECRET_OPS = [
   // A Mac's password for its screen, on its way to the Mac (Whombat macos-servers.md).
   'hosts.screen',
   'hosts.startInstall',
+  'members.invite',
   'recovery.kit.register',
   'recovery.kit.rotate',
   // Remote help's answer holds a prod box's help code (0.120, CT-933).

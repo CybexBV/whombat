@@ -39,6 +39,7 @@ import {
 import type { BackupBringBack } from '@whombat/protocol/session';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, type LayoutChangeEvent, ScrollView, Share, Switch, View } from 'react-native';
+import { useIsOwner } from '../data/role';
 import { mobileTranslator, useI18n } from '../i18n';
 import { useAppNavigation } from '../navigation/hooks';
 import type { RootStackParamList } from '../navigation/routes';
@@ -104,12 +105,15 @@ export function DevicesScreen() {
 
   const bottomRoom = useBottomRoom();
   const { session, community } = useManagedOrThrow();
+  // A member's page is their own devices and a link for another one: passkeys, letting a device in by its code, the
+  // box's status and the audit log are the owner's.
+  const owner = useIsOwner();
   const place = useScrollToSection(route.params?.at);
   useEffect(() => {
     if (route.params?.at) (navigation.setParams as (params: object) => void)({ at: undefined });
   }, [route.params?.at, navigation]);
   // REMOVED DEVICES (AP-1247): how many removals the Whombat still has to tell, from its status; left out unread.
-  const { status, reload: reloadStatus } = useApplianceStatus({ follow: false });
+  const { status, reload: reloadStatus } = useApplianceStatus({ follow: false, enabled: owner });
   const [list, setList] = useState<EndpointSummary[] | null>(null);
   /** Devices a passkey let in during the last day (PK-09): said on their row. */
   const [byPasskey, setByPasskey] = useState<ReadonlySet<string>>(new Set());
@@ -123,6 +127,7 @@ export function DevicesScreen() {
     sessionOps.endpointsList(session).then(
       (r) => {
         setList(r.endpoints);
+        if (!owner) return;
         sessionOps.passkeysList(session).then(
           (p) => setByPasskey(new Set(passkeyEnrolledDevices(r.endpoints, p.passkeys).keys())),
           () => {},
@@ -130,7 +135,7 @@ export function DevicesScreen() {
       },
       (e) => setError(e ?? new Error('failed')),
     );
-  }, [session]);
+  }, [session, owner]);
   useEffect(load, [load]);
 
   // Which device shows this code: its name, kind and fingerprint, to compare before letting it in.
@@ -275,15 +280,16 @@ export function DevicesScreen() {
             </Card>
           ) : null}
           {/* A community box's passkeys work only on its secure Tailscale page, not through control (HE-60, AP-5470). */}
-          {community ? null : (
+          {community || !owner ? null : (
             <View onLayout={place.section('passkeys')}>
               <PasskeysCard bringBack={status?.backup.bringBack ?? null} onChanged={reloadStatus} />
             </View>
           )}
           <Card label={managedTextHere.add}>
-            {/* A community box makes its own five-minute QR code (AP-5474); otherwise the hosted app's link. */}
-            {community ? <DeviceLinkCard /> : <AddDeviceLink />}
-            {asking ? (
+            {/* A community box makes its own five-minute QR code (AP-5474), as a member's does for their own; otherwise
+                the hosted app's link. */}
+            {community || !owner ? <DeviceLinkCard /> : <AddDeviceLink />}
+            {!owner ? null : asking ? (
               <View style={{ padding: 16, gap: 12 }}>
                 <Note text={managedTextHere.askedBy} />
                 <Row
@@ -348,17 +354,19 @@ export function DevicesScreen() {
             </Card>
           ) : null}
           {/* Who did what on this Whombat, and the keys it signs with. */}
-          <MoreOptions>
-            <Card>
-              <LinkRow
-                first
-                title={audit.title}
-                body={audit.line}
-                label={`${audit.title}. ${audit.line}`}
-                onPress={() => navigation.navigate('AuditLog')}
-              />
-            </Card>
-          </MoreOptions>
+          {owner ? (
+            <MoreOptions>
+              <Card>
+                <LinkRow
+                  first
+                  title={audit.title}
+                  body={audit.line}
+                  label={`${audit.title}. ${audit.line}`}
+                  onPress={() => navigation.navigate('AuditLog')}
+                />
+              </Card>
+            </MoreOptions>
+          ) : null}
         </View>
       </ScrollView>
     </Screen>

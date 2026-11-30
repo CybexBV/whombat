@@ -20,6 +20,8 @@ export interface RunLiveCardProps {
   /** The control that opens the full run card in place. */
   expanded?: boolean;
   onToggle?: () => void;
+  /** The viewer is a member: no Watch run, and `PR #3` stays plain words; both open the owner's pages. */
+  member?: boolean;
 }
 
 /**
@@ -27,7 +29,14 @@ export interface RunLiveCardProps {
  * bar, `Now: …` and how long it has run (ticking), the `PR #3` and `+12 −8` chips, Watch run, and the control that
  * opens the full card. It becomes the full card by itself when it needs a person, and a line once it is done.
  */
-export function RunLiveCard({ run: r, onNavigate, prHref, expanded = false, onToggle }: RunLiveCardProps) {
+export function RunLiveCard({
+  run: r,
+  onNavigate,
+  prHref,
+  expanded = false,
+  onToggle,
+  member = false,
+}: RunLiveCardProps) {
   const { t } = useWebI18n();
   const now = useNow(1000);
   const text = runLiveText(r, now);
@@ -62,10 +71,12 @@ export function RunLiveCard({ run: r, onNavigate, prHref, expanded = false, onTo
         <span className={live.now} title={text.now ?? undefined}>
           {text.now}
         </span>
-        <RunChipList chips={chips} prHref={prHref} onNavigate={onNavigate} />
-        <CardLink className={line.link} href={runHref(r)} onNavigate={onNavigate}>
-          {t('cards.watchRun')}
-        </CardLink>
+        <RunChipList chips={chips} prHref={member ? null : prHref} onNavigate={onNavigate} />
+        {!member && (
+          <CardLink className={line.link} href={runHref(r)} onNavigate={onNavigate}>
+            {t('cards.watchRun')}
+          </CardLink>
+        )}
         {onToggle && <ExpandCard expanded={expanded} onToggle={onToggle} />}
       </div>
     </section>

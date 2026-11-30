@@ -18,9 +18,9 @@ import {
   type StoredCard,
   topics,
 } from '@whombat/core';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { ranOnForPost } from '../chats/ran-on';
-import { threadedRoom } from '../chats/rooms';
+import { isChannel, threadedRoom } from '../chats/rooms';
 import { threadOpenedByMessage } from '../chats/settle';
 import { moveThreadReadMark } from '../chats/unread';
 import { settleAgentStatus } from '../commands/agent-status';
@@ -30,6 +30,7 @@ import { conversations, messages, principals } from '../db/schema/index';
 import { badRequest, conflict, notFound } from '../lib/errors';
 import { type ConversationRow, personUnreadCounts } from '../read/conversations';
 import { loadMessageRow, loadMessages, type MessageRow } from '../read/messages';
+import { loadAgentRow } from '../read/principals';
 import { currentDispatchScope } from '../runtime/dispatch-scope';
 import type { Services } from '../services';
 import { type DispatchRequest, enqueueInSession } from './dispatch';
@@ -37,6 +38,7 @@ import { linkOfMessage } from './links';
 import { unlinkLocalPaths } from './local-links';
 import { notifyForMessage } from './message-notify';
 import { indexMessage } from './search-index';
+import { type Asked, joinAsked, NOT_ASKED, personWake } from './wake';
 
 export interface PostMessageArgs {
   conversation: ConversationRow;
@@ -98,6 +100,11 @@ export interface PostMessageArgs {
   planStep?: { planId: string; stepId: string; agentId: string };
   /** The message is the result of a job handed to T3 Code (`Message.jobResult`): its text is T3 Code's report. */
   jobResult?: JobResult | null;
+  /**
+   * What the turns this message queues carry on (`askedFrom`): a no to a capped turn's card wakes the agent capped, for
+   * the member who asked. Joined with what the author's own standing gives.
+   */
+  wakeAs?: Asked;
 }
 
 export interface PostedMessage {
@@ -114,7 +121,7 @@ export interface PostedMessage {
 /**
  * Principals of a burrow a message can mention: its person rows and its agent (one-agent.md OA-07: a mention is a
  * name, nothing is routed by it). System principals (GitHub, automations, Whombat Feedback) are never mentioned:
- * `@Feedback` stays text (FB-F3-10).
+ * `@Feedback` stays text (FB-F3-10). A member who was removed is no longer one.
  */
 export async function mentionTargets(
   ctx: Pick<ApplyContext, 'tx'>,
@@ -128,7 +135,14 @@ export async function mentionTargets(
       shortName: principals.shortName,
     })
     .from(principals)
-    .where(and(eq(principals.burrowId, burrowId), inArray(principals.kind, ['person', 'agent'])));
+    .where(
+      and(
+        eq(principals.burrowId, burrowId),
+        inArray(principals.kind, ['person', 'agent']),
+        // A removed member can't be asked anything any more; their name in older messages stays as written.
+        isNull(principals.memberRemovedAt),
+      ),
+    );
   return rows.map((r) => ({
     id: r.id,
     kind: r.kind === 'person' ? ('person' as const) : ('agent' as const),
@@ -324,6 +338,22 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
     const agentIds = new Set(
       targets.filter((t) => t.kind === 'agent' && mentions.includes(t.id)).map((t) => t.id),
     );
+    // In a channel only people on the Whombat whose access lets them wake the assistant do (`personWake`), and when it
+    // answers there: a mention, a reply right after its own message, or every message. Who asked goes with the turn,
+    // and a turn for a member who may only ask is capped.
+    let asked: Asked = NOT_ASKED;
+    let silent = false;
+    if (isChannel(conv) && authorKind === 'person') {
+      const wake = await personWake(tx, burrow.id, conv, actor.id);
+      agentIds.clear();
+      if (wake) {
+        const agent = await loadAgentRow(tx, burrow.id);
+        if (agent && (await channelWakes(ctx, conv, agent.id, { id, rootId, mentions })))
+          agentIds.add(agent.id);
+        asked = wake;
+      } else silent = true;
+    }
+    if (args.wakeAs) asked = joinAsked(asked, args.wakeAs);
     for (const agentId of agentIds) requests.push({ agentId, trigger: trigger ?? 'mention' });
     if (
       conv.kind === 'dm' &&
@@ -336,7 +366,9 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
     // A run that waits on this person here (resourceful-agents.md RA-DS62): their message — naming its agent or no
     // agent — answers it, and wakes its agent on the run (its checkout and tools) instead of in a chat turn.
     const onRuns = new Set<string>();
-    if (authorKind === 'person' && !trigger) {
+    // A message that may wake nothing in a channel (a member who may only talk) answers no run either.
+    const answersRuns = !silent;
+    if (authorKind === 'person' && !trigger && answersRuns) {
       const waiting = await runsAwaitingAnswer(tx, {
         burrowId: burrow.id,
         conversationId: conv.id,
@@ -362,6 +394,7 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
           at: createdAt,
           runId: run.id,
           ...behalf,
+          ...asked,
         });
         posted.dispatches.push(...woken.map((q) => ({ dispatchId: q.dispatchId, agentId: q.agentId })));
       }
@@ -378,6 +411,7 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
       requests: requests.filter((r) => !onRuns.has(r.agentId)),
       at: createdAt,
       ...behalf,
+      ...asked,
       ...(args.planStep ? { planStep: args.planStep } : {}),
     });
     posted.dispatches.push(...queued.map((q) => ({ dispatchId: q.dispatchId, agentId: q.agentId })));
@@ -409,6 +443,34 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
       notifyForMessage(services, { burrow: burrowRef, messageId: id, notifyMentions, notifyDmPerson }),
     );
   return posted;
+}
+
+/**
+ * Whether a person's message in a channel is for the assistant: it names it, it replies in a thread whose previous
+ * message is the assistant's, or the channel's “answers everything here” is on.
+ */
+async function channelWakes(
+  ctx: Pick<ApplyContext, 'tx'>,
+  conv: ConversationRow,
+  agentId: string,
+  message: { id: string; rootId: string | null; mentions: readonly string[] },
+): Promise<boolean> {
+  if (message.mentions.includes(agentId)) return true;
+  if (conv.assistantListens === 'all') return true;
+  if (!message.rootId) return false;
+  const [previous] = await ctx.tx
+    .select({ authorId: messages.authorId })
+    .from(messages)
+    .where(
+      and(
+        or(eq(messages.id, message.rootId), eq(messages.threadRootId, message.rootId)),
+        ne(messages.id, message.id),
+        isNull(messages.deletedAt),
+      ),
+    )
+    .orderBy(desc(messages.ord))
+    .limit(1);
+  return previous?.authorId === agentId;
 }
 
 /** The background key of a room's unread badges: computed one after another (SV-02). */

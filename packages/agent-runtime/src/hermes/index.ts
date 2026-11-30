@@ -8,6 +8,7 @@ export {
   type HermesHomeManifest,
   hermesArchiveIncludes,
 } from './home-archive';
+export { hermesPolicy } from './policy';
 export {
   clearLentLogin,
   HERMES_FEEDBACK_PROFILE,

@@ -11,8 +11,11 @@
  * the pair in its restore map. A reference the target can't resolve is dropped with a note. Never in a record:
  * signing keys, sealed blobs, device ids, sessions, provider sessions, run history, usage, caches (BF-05).
  *
- * **One person (3.0, CT-1512; Whombat one-person.md OP-01).** Everything in the file is the person's: there are no other
- * people's things to leave out, no people to invite and no roles.
+ * **One owner (3.0, CT-1512; Whombat one-person.md OP-01).** Everything in the file is the owner's. Members (minor 24;
+ * Whombat members-channels.md) are named in the directory with what they could do, so their messages keep their name;
+ * their devices never are (BF-05), so a member comes back removed and the owner invites them again. Invitations are
+ * never in a file: only a secret's hash is kept and the link names this box's address, so one restored elsewhere could
+ * never be opened, and on this box the rows are still there.
  *
  * **Secrets.** Sign-ins are written unsealed (the file is encrypted, BF-06): `secret`, `token`, `refreshToken`,
  * `clientSecret` fields. A restore seals them again under the target's master key, with the new rows' AADs.
@@ -42,6 +45,7 @@ import { DeviceActionChoice } from '../domain/devices.js';
 import { FeedbackAssessmentMode, FeedbackIntake } from '../domain/feedback.js';
 import { HostAsksFirst } from '../domain/hosts.js';
 import { LOCAL_MODEL_KEY_MAX, LOCAL_MODEL_LABEL_MAX, LOCAL_MODEL_URL_MAX } from '../domain/local-model.js';
+import { AssistantListens, MemberAccess } from '../domain/members.js';
 import { AGENT_NOTES_MAX } from '../domain/memory.js';
 import { AttachmentKind, MessageProvenance } from '../domain/message.js';
 import { AgentEffort, ModelId } from '../domain/models.js';
@@ -99,9 +103,20 @@ import { BackupFileError } from './errors.js';
  * unreadable (HE-27). 6 since 3.0 (CT-1512; Whombat one-person.md OP-11): one person — the `people` category is
  * `settings` (no `person` or `invite` records), no roles, owners, `left` people or the agent's credential source, a
  * `hermes_home` per home (`home` for `person`), and the skills are the profile's `skills/`; an older reader refuses the file. An older
- * file doesn't restore here (its `people` category is unknown, HE-27).
+ * file doesn't restore here (its `people` category is unknown, HE-27). 7 since session minor 24 (Whombat
+ * members-channels.md): channels (a `conversation` of kind `channel`, with `assistantListens`) and members (a `person`
+ * entry's `member`); an older reader refuses the file rather than drop every channel's messages. A file that holds
+ * neither is written as 6 (`backupSchemaVersionFor`): the release before them, and every box still on it, reads it as
+ * it always did, and nothing in it is lost on the way.
  */
-export const BACKUP_SCHEMA_VERSION = 6;
+export const BACKUP_SCHEMA_VERSION = 7;
+/** The schema version before members and channels, what a file without either is still written as. */
+export const BACKUP_SCHEMA_BEFORE_MEMBERS = 6;
+
+/** The schema version a new file is written as: 7 only when it holds a channel or a member, else 6. */
+export function backupSchemaVersionFor(holds: { channels: boolean; members: boolean }): number {
+  return holds.channels || holds.members ? BACKUP_SCHEMA_VERSION : BACKUP_SCHEMA_BEFORE_MEMBERS;
+}
 /** Longest line of a `.jsonl` entry, bytes (a message with a big card, an automation definition). */
 export const BACKUP_RECORD_MAX_BYTES = 4 * 1024 * 1024;
 
@@ -148,6 +163,13 @@ const chatFields = {
 export const BackupBlobRef = z.object({ sha256: Sha256Hex, size: Count });
 export type BackupBlobRef = z.infer<typeof BackupBlobRef>;
 
+/** A member as a backup names them (schema 7): what they may do with the assistant, and whether they were removed. */
+export const BackupMember = z.object({
+  access: MemberAccess,
+  removedAt: Timestamp.nullable().default(null),
+});
+export type BackupMember = z.infer<typeof BackupMember>;
+
 /* Directory (`directory.jsonl`, always written) --------------------------------------------------------------- */
 
 /**
@@ -165,6 +187,8 @@ export const BackupDirectoryEntry = z.discriminatedUnion('type', [
     email: Email,
     name: Name,
     handle: Handle,
+    /** A member the owner invited (schema 7): what they could do and when they were removed; null: the owner. */
+    member: BackupMember.nullable().default(null),
   }),
   /** The agent: there is one, so it matches the target's own. */
   rec('agent', { id: PrincipalId, handle: Handle, name: Name }),
@@ -756,6 +780,8 @@ export const BackupConversationRecord = rec('conversation', {
   archived: z.boolean().default(false),
   /** 0.117 (CT-904): a task chat or the Feedback room, as it was (BF-19). */
   ...chatFields,
+  /** A channel's “answers everything here” (schema 7); null: `mentions`, and every other conversation. */
+  assistantListens: AssistantListens.nullable().default(null),
   createdAt: Timestamp,
 });
 export type BackupConversationRecord = z.infer<typeof BackupConversationRecord>;

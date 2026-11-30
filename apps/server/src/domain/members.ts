@@ -8,11 +8,13 @@ import {
   newId,
   topics,
 } from '@whombat/core';
-import { and, eq, like, or, sql } from 'drizzle-orm';
+import { and, eq, isNull, like, or, sql } from 'drizzle-orm';
 import type { TxSession } from '../commit/types';
-import type { Tx } from '../db/client';
+import type { Db, Tx } from '../db/client';
 import { principals } from '../db/schema/index';
+import { ApiError } from '../lib/errors';
 import { loadConversation } from '../read/conversations';
+import { thePerson } from './the-person';
 
 /** The longest handle (core's handle pattern). */
 const HANDLE_MAX = 32;
@@ -46,6 +48,23 @@ export async function uniqueHandle(tx: Tx, burrowId: string, base: string): Prom
       .where(and(eq(principals.burrowId, burrowId), eq(principals.handle, candidate)));
     if (!held) return candidate;
   }
+}
+
+/**
+ * Refuses a member's name that is the owner's or the assistant's (trimmed, any case): the member's messages would read
+ * as theirs.
+ */
+export async function refuseTakenName(tx: Db | Tx, burrowId: string, name: string): Promise<void> {
+  const wanted = name.trim().toLowerCase();
+  const owner = await thePerson(tx, burrowId);
+  const agents = await tx
+    .select({ name: principals.name })
+    .from(principals)
+    .where(and(eq(principals.burrowId, burrowId), eq(principals.kind, 'agent'), isNull(principals.system)));
+  if ([owner?.name, ...agents.map((a) => a.name)].some((n) => n?.trim().toLowerCase() === wanted))
+    throw new ApiError('conflict', 'Someone here has that name already. Pick another one.', {
+      details: { code: 'name_taken' },
+    });
 }
 
 /** Next position in a burrow (people in join order). */

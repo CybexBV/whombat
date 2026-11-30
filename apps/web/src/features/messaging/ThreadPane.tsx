@@ -11,9 +11,13 @@ import {
   threadWorkLine,
 } from '@whombat/client';
 import {
+  useChannelThreads,
+  useChannelUnread,
   useChatThreads,
   useConversation,
   useHandoffs,
+  useMyRole,
+  useSettleChannelThread,
   useSubscription,
   useTheAgent,
   useThreadUnread,
@@ -23,6 +27,7 @@ import {
   canAskForMore,
   isDeletedMessage,
   type Message,
+  memberWakesAssistant,
   replySuggestions,
   shortNameOf,
   suggestionMessage,
@@ -40,6 +45,7 @@ import { useWebI18n } from '../../i18n/provider';
 import { CHAT_WORDS, INBOX_WORDS, SETTLE_WORDS } from '../../i18n/shared';
 import { MessageCard } from '../cards';
 import { CardLookContext } from '../cards/cardLook';
+import { useChannelPeopleHere } from '../channels/useChannelPeopleHere';
 import { inboxNextAfter, useInboxSplit } from '../chats/inboxNav';
 import { RanOnMarkedProvider } from '../chats/runtime/RanOn';
 import { useThreadRuntimeTool } from '../chats/runtime/useChatRuntimeTool';
@@ -55,6 +61,7 @@ import { HandoffLines } from './Handoff';
 import { JobDetails } from './JobView';
 import { MessageEditor } from './MessageParts';
 import { MoreDetail } from './MoreDetail';
+import { channelMentionables } from './mentionList';
 import { useMessageUrl } from './messageLink';
 import { foldMessages } from './model';
 import { usePendingDeletes } from './pendingDeletes';
@@ -65,7 +72,7 @@ import { type ThreadBack, ThreadView } from './ThreadView';
 import viewStyles from './ThreadView.module.css';
 import { useMessageActions } from './useMessageActions';
 import { useReadOpenThread } from './useReadOpenThread';
-import { useBurrowContext, useNow, useSend, useTypingLines } from './useRoom';
+import { useNow, useSend, useTypingLines } from './useRoom';
 import { useSkillCommands } from './useSkillCommands';
 import { PAGE_WORDS, useThreadPages } from './useThreadPages';
 import { useUploads } from './useUploads';
@@ -93,6 +100,23 @@ export interface ThreadPaneProps {
   replyPlaceholder?: string;
   /** A room thread's one way out (“← Chat”, “← Inbox”): its head is then the room thread's (`ThreadView` `back`). */
   back?: ThreadBack | null;
+  /**
+   * A thread of a channel (members-channels.md): read, marked unread and settled through the channel's ops, nobody
+   * addressed without a mention, everyone's name and face on their messages, and the `@` list in the reply box.
+   */
+  channel?: ChannelHere | null;
+}
+
+/** The channel a thread is in, as its pane needs it. */
+export interface ChannelHere {
+  /** The channel's conversation. */
+  id: string;
+  /** When the assistant answers there: when mentioned, or every message. */
+  listens: 'mentions' | 'all';
+  /** The line under the reply box (“Mention @Dusty to ask it something.”); null for none. */
+  hint?: string | null;
+  /** A member looks: what waits there waits for the owner, so it isn't “Waiting for you” (its card says for whom). */
+  member?: boolean;
 }
 
 /**
@@ -110,18 +134,25 @@ export function ThreadPane({
   header,
   replyPlaceholder,
   back = null,
+  channel = null,
 }: ThreadPaneProps) {
   const { t, tag } = useWebI18n();
+  const inChannel = !!channel;
   // A long thread opens at its newest replies, with “Load earlier replies” above them (WX-11).
   const pages = useThreadPages(burrow, threadId);
   const { data, error, refetch } = pages;
-  const { lookup, principals, me, timeZone } = useBurrowContext(burrow);
+  const { lookup, principals, me, timeZone, people: channelPeople } = useChannelPeopleHere(burrow, inChannel);
+  // “More detail” wakes the assistant: a member who may only talk can't ask it.
+  const mayAskMore = memberWakesAssistant(useMyRole(burrow).access);
   const conversationId = data?.conversationId;
   useSubscription(conversationId ? topics.conversation(conversationId) : null);
   const { lines: typing } = useTypingLines(conversationId, threadId, lookup);
   // Stop after “Neo is thinking” in the thread too (WX-10).
   const typingAction = useTypingStop(burrow, conversationId, lookup, me);
-  const { data: room } = useConversation(conversationId ? { params: { burrow, conversationId } } : null);
+  // A channel's details come from its list; `conversations.get` isn't a member's to ask.
+  const { data: room } = useConversation(
+    conversationId && !inChannel ? { params: { burrow, conversationId } } : null,
+  );
   // In the person's own rooms (Chat, Feedback) the agent is addressed without a mention (OA-07).
   const { agent, words } = useTheAgent(burrow);
   const ownRoom = room?.conversation.kind === 'dm';
@@ -138,7 +169,7 @@ export function ThreadPane({
   });
   // The person's prompts after `/` and “Save as prompt” in a thread of their Chat (prompts-web.md): a prompt used here
   // is a reply in the thread.
-  const promptsHere = chatRoom === 'chat' && ownRoom;
+  const promptsHere = chatRoom === 'chat' && ownRoom && !inChannel;
   const offer = useComposerPrompts({
     burrow,
     conversationId: promptsHere ? conversationId : null,
@@ -157,6 +188,10 @@ export function ThreadPane({
   const mentionTargets = useMemo(() => composerMentionTargets(principals, me?.id), [principals, me?.id]);
   // Who `@Name` can mean, for its case (AP-607): the active people and the agent.
   const mentionables = useMemo(() => principals.filter((p) => p.kind !== 'system'), [principals]);
+  const channelMentions = useMemo(
+    () => (inChannel ? channelMentionables(principals, channelPeople) : null),
+    [inChannel, principals, channelPeople],
+  );
   // “Make a plan” from a reply's menu (AP-87): the plan remembers the reply and its card goes into this thread.
   const [planFrom, setPlanFrom] = useState<CreatePlanSource | null>(null);
   const [planOpen, setPlanOpen] = useState(false);
@@ -183,13 +218,18 @@ export function ThreadPane({
       if (m.id === threadId) onClose();
     },
     extraItems: (m) => [
-      {
-        label: t('messages.makePlan'),
-        onSelect: () => {
-          setPlanFrom({ messageId: m.id, text: m.text });
-          setPlanOpen(true);
-        },
-      },
+      // Plans are the owner's rooms' (a channel's people can't open one).
+      ...(inChannel
+        ? []
+        : [
+            {
+              label: t('messages.makePlan'),
+              onSelect: () => {
+                setPlanFrom({ messageId: m.id, text: m.text });
+                setPlanOpen(true);
+              },
+            },
+          ]),
       ...[saveAsPrompt.item(m)].filter((item) => item !== null),
       ...(shareable && !isDeletedMessage(m)
         ? [
@@ -212,7 +252,7 @@ export function ThreadPane({
     [data, pages.replies, hidden],
   );
   // What the agent handed to T3 Code from this thread, at its end until its answer came (t3code-handoff.md AP-6613).
-  const allHandoffs = useHandoffs(burrow, conversationId);
+  const allHandoffs = useHandoffs(burrow, conversationId, !inChannel);
   const lastAt = messages.at(-1)?.createdAt ?? null;
   const handoffs = useMemo(
     // An ended job stays listed for days with its receipt (job-view.md); its line here goes after half an hour, and at
@@ -244,10 +284,14 @@ export function ThreadPane({
   const jobAtEnd = !!jobHandoff && !jobAfter;
   // How much was new when it opened, before it reads itself: the “New” line goes above the first of those messages,
   // decided once, as the thread first shows (replies after that are read where they appear).
-  const unreadCounts = useThreadUnread(burrow, chatRoom ?? 'chat', !!chatRoom);
+  const chatUnread = useThreadUnread(burrow, chatRoom ?? 'chat', !!chatRoom && !inChannel);
+  const channelUnread = useChannelUnread(burrow, channel?.id, inChannel);
+  const unreadCounts = inChannel ? channelUnread : chatUnread;
+  // A thread of a room or a channel: the room's head, settling, unread marks.
+  const threaded = !!chatRoom || inChannel;
   const [newFrom, setNewFrom] = useState<string | null | undefined>(undefined);
   if (newFrom === undefined && data)
-    setNewFrom(chatRoom ? firstNew(messages, unreadCounts.get(threadId) ?? 0, me?.id) : null);
+    setNewFrom(threaded ? firstNew(messages, unreadCounts.get(threadId) ?? 0, me?.id) : null);
   // Read while it is open (thread-unread.md): its dot in the room goes, and the badge with it.
   useReadOpenThread({
     burrow,
@@ -255,36 +299,52 @@ export function ThreadPane({
     conversationId,
     rootId: threadId,
     newestId: messages.at(-1)?.id,
+    channel: channel?.id ?? null,
   });
   // Settling a Chat or Feedback thread (chat-settle.md AP-6150, AP-6154): Settle in the head while it may (the open
   // threads say whether the assistant works on it or it waits), and a settled one's line, Open again and the hint.
-  const open = useChatThreads(burrow, chatRoom ?? 'chat', { state: 'open', enabled: !!chatRoom });
-  const { settle, openAgain } = useSettle(burrow);
-  const marks = useThreadMarks(burrow);
+  const chatOpen = useChatThreads(burrow, chatRoom ?? 'chat', {
+    state: 'open',
+    enabled: !!chatRoom && !inChannel,
+  });
+  const channelOpen = useChannelThreads(burrow, channel?.id, { state: 'open', enabled: inChannel });
+  const open = inChannel ? channelOpen : chatOpen;
+  const chatSettle = useSettle(burrow);
+  const channelSettle = useSettleChannelThread(burrow);
+  const settle = (rootId: string) =>
+    channel
+      ? channelSettle.mutate({ conversationId: channel.id, rootId, settled: true })
+      : chatRoom && chatSettle.settle(chatRoom, rootId);
+  const openAgain = (rootId: string) =>
+    channel
+      ? channelSettle.mutate({ conversationId: channel.id, rootId, settled: false })
+      : chatRoom && chatSettle.openAgain(chatRoom, rootId);
+  const marks = useThreadMarks(burrow, { channel: inChannel });
   const split = useInboxSplit();
   // Mark as unread needs a message from someone else in it (the server leaves it as it is otherwise).
-  const markable = !!chatRoom && messages.some((m) => m.authorId !== me?.id && !isDeletedMessage(m));
+  const markable = threaded && messages.some((m) => m.authorId !== me?.id && !isDeletedMessage(m));
   const now = useNow(60_000);
-  const settled = chatRoom ? (data?.root.settled ?? null) : null;
-  const listed = open.threads.find((t) => t.rootId === threadId);
+  const settled = threaded ? (data?.root.settled ?? null) : null;
+  const found = (open.threads as readonly ListedThread[]).find((t) => t.rootId === threadId);
+  const listed = found && channel?.member ? { ...found, waiting: false } : found;
   const settleable =
-    !!chatRoom &&
+    threaded &&
     !!data &&
     !settled &&
     !isDeletedMessage(data.root) &&
     !open.isLoading &&
-    (listed ? canSettle(listed) : true) &&
+    (found ? canSettle(found) : true) &&
     // Not while T3 Code still works on what the agent handed it from here (t3code-handoff.md AP-6615).
     !handoffs.some((h) => h.state !== 'ended');
   // Where the thread stands, from its flags, after the number of replies in its head (“3 replies · Waiting for you”).
-  const stage = chatRoom
+  const stage = threaded
     ? threadStage({
         ...listed,
         handedOver: !!listed?.handedOver || handoffs.some((h) => h.state !== 'ended'),
         settled,
       })
     : null;
-  const workLine = chatRoom ? threadWorkLine(listed ?? {}, handoffs, now.valueOf(), tag) : null;
+  const workLine = threaded ? threadWorkLine(listed ?? {}, handoffs, now.valueOf(), tag) : null;
   // What answers in a Chat thread (chat-runtime.md CR-01, CR-02; AP-2682, AP-2690): its button in the reply box.
   const replies = useMemo(() => messages.slice(1), [messages]);
   const runtimeTool = useThreadRuntimeTool(burrow, threadId, replies, chatRoom === 'chat');
@@ -336,7 +396,7 @@ export function ThreadPane({
         />
       )}
       {/* A Chat thread's cards as in a chat with the assistant (“Tonight at 03:00”, AP-1280, AP-2409). */}
-      <CardLookContext.Provider value={chatRoom ? 'chat' : 'room'}>
+      <CardLookContext.Provider value={chatRoom && !inChannel ? 'chat' : 'room'}>
         <RanOnMarkedProvider burrow={burrow} enabled={chatRoom === 'chat'}>
           <ThreadView
             burrow={burrow}
@@ -368,7 +428,7 @@ export function ThreadPane({
                   : null
                 : undefined
             }
-            repliesLine={!!chatRoom}
+            repliesLine={threaded}
             stageWord={
               // What goes on from it says more than “Handed over”: the same line as its row's; a list waiting for
               // Hand over has only that line to say.
@@ -389,7 +449,7 @@ export function ThreadPane({
                     <Icon icon={Share} size={16} />
                   </IconButton>
                 )}
-                {chatRoom && markable && conversationId ? (
+                {threaded && markable && conversationId ? (
                   <IconButton
                     label={INBOX_WORDS.markUnread}
                     onClick={() => {
@@ -402,14 +462,15 @@ export function ThreadPane({
                     <Icon icon={Mail} size={16} />
                   </IconButton>
                 ) : null}
-                {chatRoom && settleable ? (
+                {settleable ? (
                   <button
                     type="button"
                     className={viewStyles.settleButton}
                     onClick={() => {
                       // Beside the list the next thread opens, as archiving mail does; otherwise back to the room.
-                      const next = split ? inboxNextAfter(chatRoom, threadId) : null;
-                      settle(chatRoom, threadId);
+                      const next =
+                        split && chatRoom && !inChannel ? inboxNextAfter(chatRoom, threadId) : null;
+                      settle(threadId);
                       if (next) void updateSearch((s) => ({ ...s, thread: next, focus: undefined }));
                       else onClose();
                     }}
@@ -422,24 +483,20 @@ export function ThreadPane({
               </>
             }
             stateLine={
-              chatRoom && settled ? (
+              threaded && settled ? (
                 <div className={viewStyles.settledLine} data-settled-line="">
                   <Icon icon={CircleCheck} size={15} />
                   <span className={viewStyles.settledWhen}>{settledLine(settled.at, now, timeZone)}</span>
-                  <button
-                    type="button"
-                    className={viewStyles.openAgain}
-                    onClick={() => openAgain(chatRoom, threadId)}
-                  >
+                  <button type="button" className={viewStyles.openAgain} onClick={() => openAgain(threadId)}>
                     {SETTLE_WORDS.openAgain}
                   </button>
                 </div>
               ) : null
             }
-            replyHint={settled ? SETTLE_WORDS.replyOpens : null}
+            replyHint={settled ? SETTLE_WORDS.replyOpens : (channel?.hint ?? null)}
             focusCard={focusCard}
             newFrom={newFrom ?? null}
-            rootCard={!!chatRoom}
+            rootCard={threaded}
             back={back}
             replyPlaceholder={replyPlaceholder ?? (chatRoom ? CHAT_WORDS.replyTo(words.name) : undefined)}
             messages={messages}
@@ -451,8 +508,8 @@ export function ThreadPane({
             layout={focus ? 'focus' : 'pane'}
             onFocusChange={onFocusChange}
             // A Chat or Feedback thread is always full width: no collapse, its back link goes to the room (AP-2415).
-            collapsible={!chatRoom}
-            splitHref={chatRoom ? here({ thread: undefined, focus: undefined }) : here({ focus: undefined })}
+            collapsible={!threaded}
+            splitHref={threaded ? here({ thread: undefined, focus: undefined }) : here({ focus: undefined })}
             renderCard={(m, inside) =>
               m.card ? (
                 <MessageCard
@@ -469,7 +526,9 @@ export function ThreadPane({
             }
             renderAfter={(m) => (
               <>
-                {canAskForMore(m, lookup(m.authorId), me) && <MoreDetail burrow={burrow} messageId={m.id} />}
+                {mayAskMore && canAskForMore(m, lookup(m.authorId), me) && (
+                  <MoreDetail burrow={burrow} messageId={m.id} />
+                )}
                 {quick && m.id === quick.messageId && (
                   <QuickReplies suggestions={quick.suggestions} onPick={pick} disabled={sender.sending} />
                 )}
@@ -511,7 +570,7 @@ export function ThreadPane({
               setDraft(value);
               if (sender.notice) sender.clearNotice();
               if (offer.notice) offer.clearNotice();
-              if (!skillsAsked && value.startsWith('/')) setSkillsAsked(true);
+              if (!skillsAsked && !inChannel && value.startsWith('/')) setSkillsAsked(true);
             }}
             onSend={(text) => void send(text)}
             onPickFiles={conversationId ? uploads.pick : null}
@@ -521,8 +580,10 @@ export function ThreadPane({
             skills={skills}
             prompts={offer.prompts}
             mentionables={mentionables}
+            mentionList={channelMentions}
             viewerId={me?.id}
-            plainOwn={ownRoom || !!chatRoom}
+            // A channel's messages all show who wrote them, the viewer's own too.
+            plainOwn={!inChannel && (ownRoom || !!chatRoom)}
             runtimeTool={runtimeTool}
             notice={sender.notice ?? offer.notice}
             onNavigate={(href) => navigateHref(href)}
@@ -539,6 +600,11 @@ export function ThreadPane({
     </>
   );
 }
+
+/** What the pane reads from a listed thread of a room or a channel (where it stands). */
+type ListedThread = Parameters<typeof canSettle>[0] & { rootId: string } & Parameters<
+    typeof threadWorkLine
+  >[0];
 
 /**
  * The first of the last `count` messages someone else wrote (not deleted, not still on its way): where the “New” line

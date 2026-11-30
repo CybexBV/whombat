@@ -5,6 +5,7 @@
  */
 import {
   CHAT_THREAD_TEXT_MAX,
+  type ChannelThread,
   type ChatRoom,
   type ChatSubject,
   type ChatThread,
@@ -110,16 +111,32 @@ export function threadOfMessage(m: Message, room: ChatRoom): ChatThread {
   };
 }
 
-/** Which threads a cached list holds: its room and, when asked by subject, only those about it. */
-export interface ThreadListScope {
-  room: ChatRoom;
+/** A channel's thread from its first message (a new top-level message there): a Chat thread without its room. */
+export function channelThreadOfMessage(m: Message): ChannelThread {
+  const { room: _room, ...thread } = threadOfMessage(m, 'chat');
+  return thread;
+}
+
+/**
+ * A row of any threads list: a Chat or Feedback thread (`ChatThread`) or a channel's (`ChannelThread`), which is the
+ * same without its room. The list helpers below work on both.
+ */
+export type ListedThread = ChannelThread;
+
+/** Which threads a cached list holds besides its room: when asked by subject, only those about it; open or settled. */
+export interface ThreadListFilter {
   subjectKind?: string | null;
   subjectId?: string | null;
   /** `chats.threads`' `state` (contracts 3.8, CHS-10): only open threads, or only settled ones; absent: all. */
   state?: 'open' | 'settled' | null;
 }
 
-function about(scope: ThreadListScope, subject: ChatSubject | null | undefined): boolean {
+/** Which threads a cached list of a room holds: its room and, when asked by subject, only those about it. */
+export interface ThreadListScope extends ThreadListFilter {
+  room: ChatRoom;
+}
+
+function about(scope: ThreadListFilter, subject: ChatSubject | null | undefined): boolean {
   if (!scope.subjectKind && !scope.subjectId) return true;
   return (
     !!subject &&
@@ -148,9 +165,53 @@ export function threadPagesWithMessage(
   agent: (principalId: string) => boolean = () => false,
   complete = false,
 ): ChatThread[][] | null {
-  if (scope.state === 'settled' && m.threadRootId) return pages as ChatThread[][];
+  return pagesWithMessage(
+    pages,
+    m,
+    scope,
+    room !== null && room === scope.room,
+    () => threadOfMessage(m, room as ChatRoom),
+    agent,
+    complete,
+  );
+}
+
+/**
+ * A channel's threads list with a message in it, as `threadPagesWithMessage` does for a room: `channelId` is the
+ * list's channel, so a message of another conversation only moves a thread already listed (none is).
+ */
+export function channelThreadPagesWithMessage(
+  pages: readonly (readonly ChannelThread[])[],
+  m: Message,
+  channelId: string,
+  filter: ThreadListFilter,
+  agent: (principalId: string) => boolean = () => false,
+  complete = false,
+): ChannelThread[][] | null {
+  return pagesWithMessage(
+    pages,
+    m,
+    filter,
+    m.conversationId === channelId,
+    () => channelThreadOfMessage(m),
+    agent,
+    complete,
+  );
+}
+
+/** `threadPagesWithMessage` for any list: `belongs` says the message's conversation is the list's, `make` its row. */
+function pagesWithMessage<T extends ListedThread>(
+  pages: readonly (readonly T[])[],
+  m: Message,
+  scope: ThreadListFilter,
+  belongs: boolean,
+  make: () => T,
+  agent: (principalId: string) => boolean,
+  complete: boolean,
+): T[][] | null {
+  if (scope.state === 'settled' && m.threadRootId) return pages as T[][];
   const rootId = m.threadRootId ?? m.id;
-  let found: ChatThread | undefined;
+  let found: T | undefined;
   for (const page of pages) {
     found = page.find((t) => t.rootId === rootId);
     if (found) break;
@@ -158,32 +219,30 @@ export function threadPagesWithMessage(
   if (!m.threadRootId) {
     if (found) {
       const text = rootText(m);
-      if (found.text === text) return pages as ChatThread[][];
+      if (found.text === text) return pages as T[][];
       return pages.map((page) =>
         page.some((t) => t.rootId === rootId)
           ? page.map((t) => (t.rootId === rootId ? { ...t, text } : t))
-          : (page as ChatThread[]),
+          : (page as T[]),
       );
     }
     // A settled root isn't a new thread: settling sends its first message again, after it left the open list.
-    if (scope.state === 'settled' || m.settled || room !== scope.room || !about(scope, m.subject))
-      return pages as ChatThread[][];
-    return placedByActivity(pages, threadOfMessage(m, room), complete);
+    if (scope.state === 'settled' || m.settled || !belongs || !about(scope, m.subject)) return pages as T[][];
+    return placedByActivity(pages, make(), complete);
   }
   // A subject's list only holds threads about it: one it doesn't have is about something else.
-  if (!found)
-    return room === scope.room && !scope.subjectKind && !scope.subjectId ? null : (pages as ChatThread[][]);
-  if (Date.parse(m.createdAt) <= Date.parse(found.lastAt)) return pages as ChatThread[][];
+  if (!found) return belongs && !scope.subjectKind && !scope.subjectId ? null : (pages as T[][]);
+  if (Date.parse(m.createdAt) <= Date.parse(found.lastAt)) return pages as T[][];
   // The row's second line follows the newest reply with words or files (chat-inbox.md CIB-03).
   const last = lastOfMessage(m);
-  const bumped: ChatThread = {
+  const bumped: T = {
     ...found,
     replyCount: found.replyCount + 1,
     lastAt: m.createdAt,
     working: agent(m.authorId) ? false : found.working,
     ...(last ? { last } : {}),
   };
-  const next = threadPagesWithout(pages, found.rootId) as ChatThread[][];
+  const next = threadPagesWithout(pages, found.rootId) as T[][];
   next[0] = [bumped, ...(next[0] ?? [])];
   return next;
 }
@@ -192,39 +251,39 @@ export function threadPagesWithMessage(
  * The pages with a thread put before the first loaded row with no newer activity (newest first, so a new question goes
  * first); past the last loaded row only when nothing is older or nothing is loaded. Unchanged pages keep their arrays.
  */
-function placedByActivity(
-  pages: readonly (readonly ChatThread[])[],
-  t: ChatThread,
+function placedByActivity<T extends ListedThread>(
+  pages: readonly (readonly T[])[],
+  t: T,
   complete: boolean,
-): ChatThread[][] {
+): T[][] {
   const at = Date.parse(t.lastAt);
   for (let i = 0; i < pages.length; i++) {
-    const page = pages[i] as readonly ChatThread[];
+    const page = pages[i] as readonly T[];
     const j = page.findIndex((x) => Date.parse(x.lastAt) <= at);
     if (j < 0) continue;
-    const next = [...pages] as ChatThread[][];
+    const next = [...pages] as T[][];
     next[i] = [...page.slice(0, j), t, ...page.slice(j)];
     return next;
   }
   const loaded = pages.some((p) => p.length > 0);
-  if (loaded && !complete) return pages as ChatThread[][];
-  const next = pages.length ? ([...pages] as ChatThread[][]) : [[]];
+  if (loaded && !complete) return pages as T[][];
+  const next = pages.length ? ([...pages] as T[][]) : [[]];
   const last = next.length - 1;
   next[last] = [...(next[last] ?? []), t];
   return next;
 }
 
 /** A list's pages without a thread whose first message is gone (`message.deleted` of a root). */
-export function threadPagesWithout(
-  pages: readonly (readonly ChatThread[])[],
+export function threadPagesWithout<T extends ListedThread>(
+  pages: readonly (readonly T[])[],
   rootId: string,
-): ChatThread[][] | null {
-  let next: ChatThread[][] | null = null;
+): T[][] | null {
+  let next: T[][] | null = null;
   for (let i = 0; i < pages.length; i++) {
-    const page = pages[i] as readonly ChatThread[];
+    const page = pages[i] as readonly T[];
     if (!page.some((t) => t.rootId === rootId)) continue;
     // Unchanged pages keep their arrays so the query cache can skip comparing their rows.
-    next ??= [...pages] as ChatThread[][];
+    next ??= [...pages] as T[][];
     next[i] = page.filter((t) => t.rootId !== rootId);
   }
   return next;

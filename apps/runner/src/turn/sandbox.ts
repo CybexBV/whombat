@@ -143,7 +143,9 @@ async function turnCommands(
       ),
       readOnlyInside: task.readOnlyInside ?? [],
       ...(plan.keys ? { keys: plan.keys } : {}),
-      wantsKeys: person,
+      // A member who may only ask: the owner's keys stay out of the turn, and its commands only ask.
+      wantsKeys: person && ctx.askedBy?.capped !== true,
+      ...(ctx.askedBy?.capped === true ? { capped: true } : {}),
       ...extra,
     },
   );

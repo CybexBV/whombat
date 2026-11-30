@@ -88,6 +88,7 @@ export function setCommandDeliveryGraceForTests(ms: number): void {
 }
 
 export type CommandPassRow = typeof commandPasses.$inferSelect;
+type DispatchRow = typeof dispatches.$inferSelect;
 
 /* Classification and openings -------------------------------------------------------------------------------- */
 
@@ -180,6 +181,37 @@ function runAction(input: z.output<typeof AuthorizeInput>): Extract<ApprovalActi
   };
 }
 
+/**
+ * Which waiting card a turn's command may share (in a query joined to the pass's turn): a capped turn only its own, so
+ * the owner's yes reaches only the command they saw; any other turn one of an uncapped turn in its own thread.
+ */
+function sharedCardOf(dispatch: Pick<DispatchRow, 'id' | 'capped' | 'conversationId' | 'threadRootId'>) {
+  if (dispatch.capped) return eq(commandPasses.dispatchId, dispatch.id);
+  return and(
+    eq(commandPasses.conversationId, dispatch.conversationId),
+    dispatch.threadRootId
+      ? eq(commandPasses.threadRootId, dispatch.threadRootId)
+      : isNull(commandPasses.threadRootId),
+    eq(dispatches.capped, false),
+  );
+}
+
+/** Whether a turn may wait on this pass's card: one it asked for itself, or one `sharedCardOf` lets it share. */
+export async function passServesTurn(
+  db: Db | Tx,
+  pass: CommandPassRow,
+  dispatch: Pick<DispatchRow, 'id' | 'agentId' | 'burrowId' | 'capped' | 'conversationId' | 'threadRootId'>,
+): Promise<boolean> {
+  if (pass.agentId !== dispatch.agentId || pass.burrowId !== dispatch.burrowId) return false;
+  if (pass.dispatchId === dispatch.id) return true;
+  const [shared] = await db
+    .select({ id: commandPasses.approvalId })
+    .from(commandPasses)
+    .innerJoin(dispatches, eq(dispatches.id, commandPasses.dispatchId))
+    .where(and(eq(commandPasses.approvalId, pass.approvalId), sharedCardOf(dispatch)));
+  return !!shared;
+}
+
 /** The asking dispatch, the agent's own and still going. */
 async function askingDispatch(ctx: ApplyContext, dispatchId: string) {
   const [dispatch] = await ctx.tx
@@ -198,6 +230,9 @@ async function standingYes(
   match: { keyId: KeyId; command: string; target: string },
 ): Promise<{ scope: CommandScope; approvalId: string | null } | null> {
   const { tx } = ctx;
+  // A turn a member who may only ask started asks every time: no standing yes, no pass of another task or thread.
+  // Only the yes to this very request counts (its runner waited, or a late yes woke this turn to run it again).
+  if (dispatch.capped) return ownYes(ctx, dispatch, match);
   const [allowance] = await tx
     .select({ id: commandAllowances.id })
     .from(commandAllowances)
@@ -246,10 +281,13 @@ async function standingYes(
     .select({ approvalId: commandPasses.approvalId })
     .from(commandPasses)
     .innerJoin(approvals, eq(approvals.id, commandPasses.approvalId))
+    .innerJoin(dispatches, eq(dispatches.id, commandPasses.dispatchId))
     .where(
       and(
         same,
         eq(commandPasses.scope, 'once'),
+        // The owner said yes to a capped turn's command for that turn alone: no other turn spends it.
+        eq(dispatches.capped, false),
         isNull(commandPasses.usedAt),
         gte(commandPasses.createdAt, new Date(ctx.now.getTime() - ONCE_PASS_MS)),
         or(eq(commandPasses.dispatchId, dispatch.id), eq(approvals.conversationId, dispatch.conversationId)),
@@ -258,11 +296,48 @@ async function standingYes(
     .orderBy(asc(commandPasses.createdAt))
     .limit(1);
   if (!once) return null;
-  await tx
+  return (await spendOnce(ctx, once.approvalId)) ? { scope: 'once', approvalId: once.approvalId } : null;
+}
+
+/** Spends an unused `once` pass for one command: false when another took it first. */
+async function spendOnce(ctx: ApplyContext, approvalId: string): Promise<boolean> {
+  const [spent] = await ctx.tx
     .update(commandPasses)
     .set({ usedAt: ctx.now })
-    .where(and(eq(commandPasses.approvalId, once.approvalId), isNull(commandPasses.usedAt)));
-  return { scope: 'once', approvalId: once.approvalId };
+    .where(and(eq(commandPasses.approvalId, approvalId), isNull(commandPasses.usedAt)))
+    .returning({ approvalId: commandPasses.approvalId });
+  return !!spent;
+}
+
+/** The unused `once` yes to this same command that this turn asked for, or that woke it: spent now. */
+async function ownYes(
+  ctx: ApplyContext,
+  dispatch: typeof dispatches.$inferSelect,
+  match: { keyId: KeyId; command: string; target: string },
+): Promise<{ scope: CommandScope; approvalId: string | null } | null> {
+  const { tx } = ctx;
+  const [own] = await tx
+    .select({ approvalId: commandPasses.approvalId })
+    .from(commandPasses)
+    .innerJoin(approvals, eq(approvals.id, commandPasses.approvalId))
+    .where(
+      and(
+        eq(commandPasses.agentId, ctx.actor.id),
+        eq(commandPasses.keyId, match.keyId),
+        eq(commandPasses.command, match.command),
+        eq(commandPasses.target, match.target),
+        eq(approvals.state, 'approved'),
+        isNull(commandPasses.usedAt),
+        gte(commandPasses.createdAt, new Date(ctx.now.getTime() - ONCE_PASS_MS)),
+        dispatch.approvalId
+          ? or(eq(commandPasses.dispatchId, dispatch.id), eq(commandPasses.approvalId, dispatch.approvalId))
+          : eq(commandPasses.dispatchId, dispatch.id),
+      ),
+    )
+    .orderBy(asc(commandPasses.createdAt))
+    .limit(1);
+  if (!own) return null;
+  return (await spendOnce(ctx, own.approvalId)) ? { scope: 'once', approvalId: own.approvalId } : null;
 }
 
 /**
@@ -301,14 +376,15 @@ export const authorizeCommand = defineCommand({
       .select({ approvalId: commandPasses.approvalId })
       .from(commandPasses)
       .innerJoin(approvals, eq(approvals.id, commandPasses.approvalId))
+      .innerJoin(dispatches, eq(dispatches.id, commandPasses.dispatchId))
       .where(
         and(
           eq(commandPasses.agentId, ctx.actor.id),
           eq(commandPasses.keyId, keyId),
           eq(commandPasses.command, match.command),
           eq(commandPasses.target, match.target),
-          eq(commandPasses.conversationId, dispatch.conversationId),
           eq(approvals.state, 'pending'),
+          sharedCardOf(dispatch),
         ),
       )
       .limit(1);
@@ -333,7 +409,9 @@ export const authorizeCommand = defineCommand({
       question: '',
       target: '',
       whatHappens: [],
-      explainer: `${agent} holds “${label}”, a key that only turns when a person approves. If you allow it, the command runs on your Whombat — once, for the rest of this task, or always.`,
+      explainer: dispatch.capped
+        ? `${agent} holds “${label}”, a key that only turns when a person approves. If you allow it, the command runs on your Whombat once.`
+        : `${agent} holds “${label}”, a key that only turns when a person approves. If you allow it, the command runs on your Whombat — once, for the rest of this task, or always.`,
       summary: '',
       conditions: [],
       involvedIds: [],
@@ -344,6 +422,8 @@ export const authorizeCommand = defineCommand({
       where: input.target ? `${input.target} · ${label}` : label,
       command: null,
       onBehalfOfAccountId: dispatch.onBehalfOfAccountId ?? null,
+      // Someone who may only ask started the turn: the owner's yes lets this one command run once.
+      ...(dispatch.capped ? { onlyOnce: true } : {}),
     });
     await tx.insert(commandPasses).values({
       approvalId: approval.id,
@@ -429,7 +509,12 @@ export const allowCommand = defineCommand({
       throw forbidden('That approval does not cover this.');
     const pass = await commandPassOf(tx, approval.id);
     if (!pass) throw notFound('Command');
-    const scope = approval.scope ?? 'once';
+    // A yes to a capped turn's command lets that one command run once: nothing more for its task, nor always.
+    const [asking] = await tx
+      .select({ capped: dispatches.capped })
+      .from(dispatches)
+      .where(eq(dispatches.id, pass.dispatchId));
+    const scope = asking?.capped ? 'once' : (approval.scope ?? 'once');
     await tx.update(commandPasses).set({ scope }).where(eq(commandPasses.approvalId, pass.approvalId));
     if (scope === 'agent') {
       const [added] = await tx

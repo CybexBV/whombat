@@ -7,7 +7,7 @@
  * `useViewContext()`; `now` moves in 15-second steps from one shared timer (`lib/now`).
  */
 
-import { useBootstrap, useSubscription } from '@whombat/client/react';
+import { useBootstrap, useChannelPeople, useSubscription } from '@whombat/client/react';
 import type { Bootstrap, Decider } from '@whombat/core';
 import {
   createContext,
@@ -22,6 +22,7 @@ import { useI18n } from '../i18n';
 import { createNowStore, type NowStore } from '../lib/now';
 import { deviceTimeZone, resolveTimeZone } from '../lib/time';
 import type { AppMode } from './config';
+import { withChannelPeople } from './memberApp';
 import { type People, peopleFrom, type ViewContext, viewerOf } from './people';
 
 export interface BurrowContextValue {
@@ -53,16 +54,40 @@ export interface BurrowProviderProps {
   clock: () => Date;
   /** Shown while the bootstrap loads or after it failed. */
   renderState: (state: { error: Error | null; retry: () => void }) => ReactNode;
+  /**
+   * A member's (members-channels.md): their session can't ask for the bootstrap, so it is made from `me.get` and
+   * the channels' people (`memberBootstrap`), cached and given here; undefined while those load.
+   */
+  member?: { bootstrap: Bootstrap | undefined; error: Error | null; retry: () => void } | null;
   children: ReactNode;
 }
 
-export function BurrowProvider({ slug, mode, clock, renderState, children }: BurrowProviderProps) {
-  const query = useBootstrap({ params: { burrow: slug } });
-  const bootstrap = query.data;
+export function BurrowProvider({
+  slug,
+  mode,
+  clock,
+  renderState,
+  member = null,
+  children,
+}: BurrowProviderProps) {
+  // A member's is the cached one `MemberBurrow` keeps: never asked for, but changed by the live updates as the owner's.
+  const query = useBootstrap({ params: { burrow: slug } }, member ? { enabled: false } : undefined);
+  const bootstrap = member ? (member.bootstrap ? (query.data ?? member.bootstrap) : undefined) : query.data;
   useSubscription(bootstrap?.realtime.topics);
+  // The members of the channels (shared-whombat rooms): their messages have their name and face. A Whombat from
+  // before members doesn't answer it, and then nobody is added.
+  const channelPeople = useChannelPeople(member ? null : slug).data?.people;
 
   // Each from its own part of the bootstrap (the cache keeps unchanged parts the same objects), AP-900.
-  const principals = bootstrap?.principals;
+  const ownPrincipals = bootstrap?.principals;
+  const burrowId = bootstrap?.burrow.id;
+  const principals = useMemo(
+    () =>
+      ownPrincipals && burrowId
+        ? withChannelPeople(ownPrincipals, channelPeople, burrowId, new Date(0).toISOString())
+        : undefined,
+    [ownPrincipals, channelPeople, burrowId],
+  );
   const { rawLocale } = useI18n();
   const people = useMemo(
     () => (principals ? peopleFrom(principals, rawLocale) : null),
@@ -91,7 +116,15 @@ export function BurrowProvider({ slug, mode, clock, renderState, children }: Bur
   const now = useMemo(() => createNowStore(clock), [clock]);
 
   if (!base || !bootstrap)
-    return <>{renderState({ error: query.error, retry: () => void query.refetch() })}</>;
+    return (
+      <>
+        {renderState(
+          member
+            ? { error: member.error, retry: member.retry }
+            : { error: query.error, retry: () => void query.refetch() },
+        )}
+      </>
+    );
   return (
     <NowContext.Provider value={now}>
       <BaseContext.Provider value={base}>

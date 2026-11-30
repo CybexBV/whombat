@@ -20,7 +20,7 @@ import {
   subscribeReplyFold,
   wordsUnderCard,
 } from '@whombat/client';
-import type { Message, Principal, Receipt } from '@whombat/core';
+import { type Message, memberWakesAssistant, type Principal, type Receipt } from '@whombat/core';
 import {
   Children,
   memo,
@@ -48,6 +48,7 @@ import {
   unreadMarkerText,
 } from '../data/messages';
 import type { NativeMenuSpec } from '../data/nativeMenu';
+import { useIsOwner, useOwnerName, useRole } from '../data/role';
 import { loadEarlierReplies, type MovedCardLink, THREAD_PAGE_SIZE } from '../data/threadPages';
 import { settleCopy } from '../data/threadSettle';
 import type { MessageFileActions } from '../data/useFiles';
@@ -65,7 +66,6 @@ import {
   DigestCardView,
   EarlierCardView,
   HideCardButton,
-  LiveRunCardView,
   LoadEarlierRow,
   MessageBody,
   MovedCardLinkView,
@@ -85,6 +85,7 @@ import { Check, Ellipsis, Undo2 } from '../ui/icons';
 import { CHAT_GUTTER, CHAT_ROW_GAP } from '../ui/insets';
 import { RowIdContext } from '../ui/inView';
 import { JobResultMessage } from '../ui/jobResult';
+import { LiveRunCardView } from '../ui/liveRunCard';
 import { LookPlanCard } from '../ui/lookPlanCard';
 import {
   EditedMark,
@@ -275,6 +276,13 @@ export const MessageRow = memo(function MessageRow({
   const theme = useTheme();
   const { timeZone } = useBurrowBase();
   const { rawLocale } = useI18n();
+  // Only the owner answers an approval, opens a run, a plan, a server or the deploys, tries a run or a turn again,
+  // gives a thing's plan its Go ahead or cancels a watch: a member sees what happened and who it waits for, and no
+  // buttons.
+  const owner = useIsOwner();
+  const ownerName = useOwnerName();
+  // “More detail” wakes the assistant: a member who may only talk can't ask it.
+  const mayAskMore = memberWakesAssistant(useRole().access);
   const findMyWatchWordsHere = findMyWatchWords(rawLocale);
   const settleCopyHere = useMemo(() => settleCopy(rawLocale), [rawLocale]);
   // “just now” for its first minute, then its time: the row follows the clock only until then.
@@ -337,7 +345,7 @@ export const MessageRow = memo(function MessageRow({
   // The run card (AP-705), as the web's: Watch run, Branch room once its pull request has one, Try again on a failed run.
   const runCardProps = (card: CardSummary) => {
     const run = card.run;
-    if (!run) return {};
+    if (!run || !owner) return {};
     return {
       actions: [
         { label: tMobile('screens2.message.watchRun'), onPress: () => on.openRun(run.runNumber) },
@@ -383,7 +391,7 @@ export const MessageRow = memo(function MessageRow({
     return {
       actions: [
         ...(url ? [{ label: tMobile('screens2.message.openSite'), onPress: () => on.openUrl(url) }] : []),
-        { label: tMobile('screens2.message.deploys'), onPress: on.openDeploys },
+        ...(owner ? [{ label: tMobile('screens2.message.deploys'), onPress: on.openDeploys }] : []),
       ],
     };
   };
@@ -391,7 +399,7 @@ export const MessageRow = memo(function MessageRow({
   // A server task (task-feedback.md AP-4305): its server's page, under the full words its line opens.
   const taskCardProps = (card: CardSummary) => {
     const task = card.task;
-    if (!task) return {};
+    if (!task || !owner) return {};
     return {
       actions: [
         {
@@ -405,7 +413,7 @@ export const MessageRow = memo(function MessageRow({
   // A running watch has a 44dp Cancel button.
   const watchCardProps = (card: CardSummary) => {
     const watch = card.thingWatch ?? card.findMyWatch;
-    if (!watch) return {};
+    if (!watch || !owner) return {};
     return {
       buttons: [
         {
@@ -423,15 +431,20 @@ export const MessageRow = memo(function MessageRow({
   const fullCard = (card: CardSummary, collapse?: () => void) => (
     <CardSummaryView
       card={card}
+      {...(!owner && card.approvalNumber !== null && card.approvalDoor?.waiting
+        ? { note: tMobile('approval.waitingFor', { owner: ownerName ?? '…' }) }
+        : {})}
       onPress={
         card.approvalNumber !== null
-          ? () => on.openApproval(card.approvalNumber ?? 0)
-          : card.run
+          ? owner
+            ? () => on.openApproval(card.approvalNumber ?? 0)
+            : undefined
+          : card.run && owner
             ? () => on.openRun(card.run?.runNumber ?? 0)
             : undefined
       }
       action={
-        card.planId
+        card.planId && owner
           ? {
               label: tMobile('screens2.message.openPlan'),
               onPress: () => on.openPlan(card.planId ?? ''),
@@ -445,7 +458,7 @@ export const MessageRow = memo(function MessageRow({
       {...watchCardProps(card)}
       {...(collapse ? { collapse } : {})}
       door={
-        card.approvalDoor?.waiting && card.approvalNumber !== null
+        owner && card.approvalDoor?.waiting && card.approvalNumber !== null
           ? {
               label: tMobile('screens2.message.reviewAnswer'),
               onPress: () => on.openApproval(card.approvalNumber ?? 0),
@@ -477,11 +490,15 @@ export const MessageRow = memo(function MessageRow({
       shown = (
         <RunLineView
           line={card.runLine}
-          onPress={() => on.openRun(card.runLine?.runNumber ?? 0)}
-          onRetry={() => {
-            const line = card.runLine;
-            if (line) on.tryRunAgain(line.runNumber, line.agentName);
-          }}
+          onPress={owner ? () => on.openRun(card.runLine?.runNumber ?? 0) : undefined}
+          onRetry={
+            owner
+              ? () => {
+                  const line = card.runLine;
+                  if (line) on.tryRunAgain(line.runNumber, line.agentName);
+                }
+              : undefined
+          }
           retrying={runRetrying}
         />
       );
@@ -494,7 +511,7 @@ export const MessageRow = memo(function MessageRow({
           task={task}
           clock={env.clock}
           mark={env.serverMark(task.serverId)}
-          onOpenServer={() => on.openServer(task.serverId, task.server)}
+          onOpenServer={owner ? () => on.openServer(task.serverId, task.server) : undefined}
         />
       );
     } else if (item.display === 'live' && card.runSettled) {
@@ -503,7 +520,7 @@ export const MessageRow = memo(function MessageRow({
         <LiveRunCardView
           run={run}
           clock={env.clock}
-          onWatch={() => on.openRun(run.runNumber)}
+          onWatch={owner ? () => on.openRun(run.runNumber) : undefined}
           onOpen={collapse}
         />
       );
@@ -513,7 +530,7 @@ export const MessageRow = memo(function MessageRow({
         <SettledLineView
           line={run.line}
           chips={run.chips}
-          link={{ label: run.link, onPress: () => on.openRun(run.runNumber) }}
+          link={owner ? { label: run.link, onPress: () => on.openRun(run.runNumber) } : null}
           onOpen={collapse}
         />
       );
@@ -627,11 +644,16 @@ export const MessageRow = memo(function MessageRow({
         ) : (
           <LookPlanCard
             view={item.lookPlan.view}
-            research={item.lookPlan.research}
+            research={owner ? item.lookPlan.research : null}
             variant="thread"
-            onChange={() => {
-              if (item.lookPlan?.thread) openHref(item.lookPlan.thread);
-            }}
+            // The plan's thread is in the owner's Chat: a member replies in the channel they are in.
+            {...(owner
+              ? {
+                  onChange: () => {
+                    if (item.lookPlan?.thread) openHref(item.lookPlan.thread);
+                  },
+                }
+              : {})}
           />
         )
       ) : null}
@@ -643,7 +665,7 @@ export const MessageRow = memo(function MessageRow({
           busy={retryBusy}
           problem={retryProblem?.text ?? null}
           onRetry={
-            failed.canRetry && !retryProblem?.final
+            owner && failed.canRetry && !retryProblem?.final
               ? () => on.retryTurn(failed.dispatchId, failed.agentName)
               : null
           }
@@ -651,7 +673,7 @@ export const MessageRow = memo(function MessageRow({
         />
       ) : null}
       {settledCard()}
-      {offersMore ? (
+      {offersMore && mayAskMore ? (
         <QuickReplies
           suggestions={[tMobile('screens2.message.moreDetail')]}
           onPick={() => on.askMore(id)}

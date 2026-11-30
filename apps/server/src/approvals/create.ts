@@ -25,7 +25,7 @@ import {
 } from '@whombat/core';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { applyContext, toJsonObject } from '../commit/pipeline';
-import type { ApplyContext, BurrowRow, KeyRequirement, TxSession } from '../commit/types';
+import type { ApplyContext, BurrowRow, KeyRequirement, OnBehalfOf, TxSession } from '../commit/types';
 import {
   approvals,
   conversations,
@@ -45,7 +45,7 @@ import { badRequest, conflict, notFound } from '../lib/errors';
 import { type ConversationRow, loadConversationRow } from '../read/conversations';
 import { type ActorInfo, loadPrincipalRow, nameInfo } from '../read/principals';
 import { toApproval } from '../read/work';
-import { currentDispatchScope, turnThread } from '../runtime/dispatch-scope';
+import { currentDispatchScope, turnChannel, turnThread } from '../runtime/dispatch-scope';
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -91,6 +91,8 @@ export interface NewApproval {
   onBehalfOfAccountId?: string | null;
   /** The card is posted by a run outsiders' input started (`messages.outsiders_run`). */
   outsidersRun?: boolean;
+  /** A command that can only be allowed once (a capped turn's): its card offers no wider yes. */
+  onlyOnce?: boolean;
 }
 
 /**
@@ -257,6 +259,7 @@ export async function createApproval(
     actionHash: hash,
     actionBinding: a.binding ?? null,
     onBehalfOfAccountId: forAccountId,
+    ...(a.onlyOnce ? { scope: 'once' as const } : {}),
     createdAt: ctx.now,
   });
 
@@ -380,7 +383,7 @@ export async function createAskApproval(
     requirement: KeyRequirement;
     command: DeferredCommand;
     at: string;
-    onBehalfOf: { text?: string; principalId?: string };
+    onBehalfOf: OnBehalfOf;
   },
 ): Promise<{ approval: Approval; eventId: string }> {
   const { burrow, actor, decision, requirement } = args;
@@ -395,12 +398,16 @@ export async function createAskApproval(
     onBehalfOf: args.onBehalfOf,
   });
   // The card goes where the command says (an agent's input for perform_action / start_run): any conversation of this
-  // burrow, all of them the person's. Without one it goes to the Chat of the person the work is for (one-agent.md
-  // OA-04: there are no channels).
+  // burrow. Without one, a turn in a channel asks in its thread there, where the member who asked sees the card;
+  // anything else goes to the Chat of the person the work is for.
   let conversation: ConversationRow | undefined;
   if (requirement.conversationId) {
     conversation = await loadConversationRow(session.tx, requirement.conversationId);
     if (!conversation || conversation.burrowId !== burrow.id) throw notFound('Conversation');
+  }
+  if (!conversation && actor.kind === 'agent') {
+    const channelId = await turnChannel(session.tx, actor.id);
+    if (channelId) conversation = await loadConversationRow(session.tx, channelId);
   }
   if (!conversation && args.onBehalfOf.principalId) {
     const [chat] = await session.tx

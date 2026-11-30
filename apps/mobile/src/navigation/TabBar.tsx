@@ -18,7 +18,7 @@ import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { useQuery } from '@tanstack/react-query';
 import { chatRoomsOf } from '@whombat/client';
 import { useWhombat } from '@whombat/client/react';
-import { api, type ChatsListResponse, type HomeOverview } from '@whombat/core';
+import { api, type ChannelsListResponse, type ChatsListResponse, type HomeOverview } from '@whombat/core';
 import * as Notifications from 'expo-notifications';
 import { useEffect, useMemo } from 'react';
 import { Keyboard, ScrollView, useWindowDimensions, View } from 'react-native';
@@ -26,7 +26,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { chatTabCount } from '../data/chatRoom';
 import { badgeText, tabBadgeLabel } from '../data/inbox';
+import { tabsFor } from '../data/memberApp';
 import { needsYouTabBadge } from '../data/needsYou';
+import { useRole } from '../data/role';
+import { chatTabTotal } from '../data/rooms';
 import type { ScreenShape } from '../data/screenShape';
 import { tabWords } from '../data/shell';
 import { useI18n } from '../i18n';
@@ -52,10 +55,21 @@ const TAB_SPECS: readonly TabSpec[] = [
   { name: 'Settings', icon: SettingsIcon },
 ];
 
+/** The tabs the viewer has, with their icons: a member's Chat and Settings (members-channels.md). */
+function useTabSpecs(): readonly TabSpec[] {
+  const { role } = useRole();
+  return useMemo(() => {
+    const tabs: readonly string[] = tabsFor(role);
+    return TAB_SPECS.filter((t) => tabs.includes(t.name));
+  }, [role]);
+}
+
 /** What the Needs you badge needs of Home's overview: the bar draws again only when it changes. */
 const needsYouBadgeOf = (overview: HomeOverview) => needsYouTabBadge(overview);
 /** What the Chat badge needs of the chats list. */
 const chatCountOf = (list: ChatsListResponse) => chatTabCount(chatRoomsOf(list.chats));
+/** What the Chat badge needs of the channels: their own list, the one Chat's rooms read. */
+const channelsOf = (list: ChannelsListResponse) => list.channels;
 
 /**
  * The badges: the same reads as Needs you and Chat (one fetch each, live by `home.changed` and the rooms' messages); iOS's
@@ -69,18 +83,37 @@ export function useBadges(): Partial<Record<keyof TabParamList, TabBadge>> {
 
   const { slug } = useBurrowBase();
   const { queries } = useWhombat();
+  // A member's Chat counts the channels only; the Inbox and Settings' dot are the owner's (members-channels.md).
+  const owner = useRole().role === 'owner';
   const params = { params: { burrow: slug } };
   const needs =
-    useQuery({ ...queries.endpoint(api.home.overview, params), retry: false, select: needsYouBadgeOf })
-      .data ?? NO_NEEDS;
-  const chatCount =
-    useQuery({ ...queries.endpoint(api.chats.list, params), retry: false, select: chatCountOf }).data ?? 0;
+    useQuery({
+      ...queries.endpoint(api.home.overview, params),
+      retry: false,
+      select: needsYouBadgeOf,
+      enabled: owner,
+    }).data ?? NO_NEEDS;
+  const ownChats =
+    useQuery({
+      ...queries.endpoint(api.chats.list, params),
+      retry: false,
+      select: chatCountOf,
+      enabled: owner,
+    }).data ?? 0;
+  const channels =
+    useQuery({
+      ...queries.endpoint(api.channels.list, { params: { burrow: slug }, query: {} }),
+      retry: false,
+      select: channelsOf,
+    }).data ?? null;
+  const chatCount = chatTabTotal(owner ? 'owner' : 'member', ownChats, channels);
   // The one count (needs-you-list.md NYL-04): amber, red only when something that needs the person isn't working.
   const needsYou = needs.count;
   useEffect(() => {
     Notifications.setBadgeCountAsync(needsYou).catch(() => {});
   }, [needsYou]);
-  const settings = useSettingsTabDot();
+  const settingsDot = useSettingsTabDot();
+  const settings = owner ? settingsDot : null;
   const tone = needs.tone;
   return useMemo(
     () => ({
@@ -175,6 +208,7 @@ export function SideBar({
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const badges = useBadges();
+  const specs = useTabSpecs();
   return (
     <View
       style={{
@@ -201,7 +235,7 @@ export function SideBar({
       >
         {/* The tab list holds the tabs itself, so TalkBack counts them (“Tab 2 of 5”). */}
         <View accessibilityRole="tablist" style={{ gap: 6 }}>
-          {TAB_SPECS.map((tab) => {
+          {specs.map((tab) => {
             const selected = tab.name === active;
             const color = selected ? theme.colors.ink : theme.colors.mut;
             const Icon = tab.icon;
@@ -262,7 +296,8 @@ function Bar({
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const fit = tabBarFit(width, TAB_SPECS.length);
+  const specs = useTabSpecs();
+  const fit = tabBarFit(width, specs.length);
   const active = state.routes[state.index]?.name;
   return (
     <View
@@ -278,7 +313,7 @@ function Bar({
         backgroundColor: theme.colors.bg,
       }}
     >
-      {TAB_SPECS.map((tab) => {
+      {specs.map((tab) => {
         const selected = tab.name === active;
         const color = selected ? theme.colors.ink : theme.colors.mut;
         const Icon = tab.icon;

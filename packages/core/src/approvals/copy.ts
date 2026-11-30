@@ -8,7 +8,6 @@
  * "Deploy feat/invoice-pdf to staging?", "staging · billing-api".
  */
 
-import { normaliseCommand } from '../commands/commands.js';
 import type { Approval, ApprovalAction } from '../domain/approval.js';
 import { serviceLabel } from '../domain/connectors.js';
 import { type CoreTranslator, coreTranslator } from '../i18n/catalog.js';
@@ -207,7 +206,9 @@ function runsOf(
     }
     // The exact command, on one line; the card shows it in full (`ApprovalView.content`).
     case 'run_command':
-      return tr.t('approval.copy.runs.command', { command: normaliseCommand(action.params.command) });
+      return tr.t('approval.copy.runs.command', {
+        command: action.params.command.replace(/\s+/g, ' ').trim(),
+      });
     // The server's own words for the call (CT-347): “Restart web on pve-02 once, then say how it went …”.
     case 'connection_call':
       return action.params.words

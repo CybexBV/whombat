@@ -28,7 +28,12 @@ import type { ApplyContext } from '../commit/types';
 import type { Db, Tx } from '../db/client';
 import { dispatches, principals } from '../db/schema/index';
 import { type CacheJudgement, judgeCache, type StoredUsage } from '../domain/cache-result';
-import { homeOf, kickHermesHousekeeping, recordForgottenSessions } from '../hermes-home/housekeeping';
+import {
+  homeOf,
+  kickHermesHousekeeping,
+  recordForgottenSessions,
+  sessionForgotten,
+} from '../hermes-home/housekeeping';
 import type { DispatchRow } from './context';
 import { turnProviderSql } from './turn-runtime';
 
@@ -55,12 +60,16 @@ export function usesSessions(
   );
 }
 
-/** The same thread (or the conversation's top level) and the same person's profile. */
+/**
+ * The same thread (or the conversation's top level), the same person's profile, and capped alike: a session a turn of
+ * a member who may only ask ran in is never resumed by one that may change things, nor the other way round.
+ */
 function sameScope(
-  d: Pick<DispatchRow, 'agentId' | 'conversationId' | 'threadRootId' | 'onBehalfOfAccountId'>,
+  d: Pick<DispatchRow, 'agentId' | 'conversationId' | 'threadRootId' | 'onBehalfOfAccountId' | 'capped'>,
 ) {
   return and(
     eq(dispatches.agentId, d.agentId),
+    eq(dispatches.capped, d.capped),
     eq(dispatches.conversationId, d.conversationId),
     d.threadRootId ? eq(dispatches.threadRootId, d.threadRootId) : isNull(dispatches.threadRootId),
     d.onBehalfOfAccountId
@@ -325,4 +334,18 @@ export async function dropSessions(
     );
   await recordForgottenSessions(ctx.tx, sessions, ctx.now);
   kickHermesHousekeeping(ctx);
+}
+
+/**
+ * What a beat or the completion says about the turn's session (HE-18). A session the server forgot meanwhile (an edited
+ * message, a deleted thread) isn't named again: no later turn resumes it (hermes-native.md HN-K02).
+ */
+export async function sessionReport(
+  tx: Tx,
+  row: Pick<DispatchRow, 'onBehalfOfAccountId'>,
+  body: { providerSessionId?: string | undefined },
+) {
+  if (!body.providerSessionId) return {};
+  if (await sessionForgotten(tx, homeOf(row.onBehalfOfAccountId), body.providerSessionId)) return {};
+  return { providerSessionId: body.providerSessionId };
 }

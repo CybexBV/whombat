@@ -140,6 +140,13 @@ const k = {
   chatThreadsPaged: infiniteEndpointKey(api.chats.threads, { params: B }),
   chatThreadsOpen: infiniteEndpointKey(api.chats.threads, { params: B, query: { state: 'open' } }),
   chatThreadsSettled: infiniteEndpointKey(api.chats.threads, { params: B, query: { state: 'settled' } }),
+  channels: endpointKey(api.channels.list, { params: B }),
+  channelThreads: infiniteEndpointKey(api.channels.threads, { params: { ...B, conversationId: 'cnv_chan' } }),
+  channelThreadsOpen: infiniteEndpointKey(api.channels.threads, {
+    params: { ...B, conversationId: 'cnv_chan' },
+    query: { state: 'open' },
+  }),
+  channelMessages: endpointKey(api.messages.list, { params: { ...B, conversationId: 'cnv_chan' } }),
   backupFile: endpointKey(api.backups.get, { params: { ...B, backupFileId: 'bkf_aaaaaaaaaaaa' } }),
   otherBackupFile: endpointKey(api.backups.get, { params: { ...B, backupFileId: 'bkf_bbbbbbbbbbbb' } }),
   backupRestore: endpointKey(api.backups.getRestore, { params: { ...B, restoreId: 'bkr_aaaaaaaaaaaa' } }),
@@ -1083,6 +1090,58 @@ const cases: Case[] = [
     },
   },
   {
+    type: 'channels.changed',
+    name: 'the channels list reads again when a channel is made, renamed or archived',
+    seed: (qc) => {
+      qc.setQueryData(k.channels, { channels: [] });
+    },
+    events: [[{ type: 'channels.changed', conversationId: 'cnv_chan' }, 1]],
+    check: (qc) => {
+      expect(qc.getQueryState(k.channels)?.isInvalidated).toBe(true);
+    },
+  },
+  {
+    type: 'channel.settled',
+    name: 'a settled channel thread folds its first message and leaves the open list, counted once',
+    seed: (qc) => {
+      qc.setQueryData(k.channelMessages, {
+        messages: [message('msg_1', { conversationId: 'cnv_chan' })],
+        before: null,
+        hasMore: false,
+      });
+      const row = { conversationId: 'cnv_chan', rootId: 'msg_1', lastAt: t(0), settled: null };
+      for (const key of [k.channelThreads, k.channelThreadsOpen])
+        qc.setQueryData(key, {
+          pages: [{ threads: [row], next: null, settledCount: 0 }],
+          pageParams: [undefined],
+        } as never);
+    },
+    events: [
+      [{ type: 'channel.settled', conversationId: 'cnv_chan', rootId: 'msg_1', settled: null }, 1],
+      [
+        {
+          type: 'channel.settled',
+          conversationId: 'cnv_chan',
+          rootId: 'msg_1',
+          settled: { at: t(2), how: 'person' },
+        },
+        2,
+      ],
+    ],
+    check: (qc) => {
+      const settled = { at: t(2), how: 'person' };
+      expect(qc.getQueryData<{ messages: Message[] }>(k.channelMessages)?.messages[0]?.settled).toEqual(
+        settled,
+      );
+      type Paged = { pages: { threads: { rootId: string; settled: unknown }[]; settledCount?: number }[] };
+      const all = qc.getQueryData<Paged>(k.channelThreads)?.pages[0];
+      const open = qc.getQueryData<Paged>(k.channelThreadsOpen)?.pages[0];
+      expect(all?.threads.map((x) => x.settled)).toEqual([settled]);
+      expect(open?.threads).toEqual([]);
+      expect([all?.settledCount, open?.settledCount]).toEqual([1, 1]);
+    },
+  },
+  {
     type: 'hosts.resync',
     name: 'every servers read refetches after a resync (CT-339)',
     seed: (qc) => {
@@ -1849,6 +1908,21 @@ describe('applyRealtimeEvent', () => {
     applyRealtimeEvent(qc, { type: 'vault.updated', entryId: null }, { at: t(2) });
     for (const key of [k.vault, k.vaultHa, k.vaultGrafana, k.vaultNetworks, kept])
       expect(qc.getQueryState(key)?.isInvalidated).toBe(true);
+  });
+
+  it('person.updated about the viewer reads who they are again (what a member may do); about someone else, not', () => {
+    const qc = new QueryClient();
+    qc.setQueryData(k.me, {
+      account: { id: 'acc_mara', email: 'mara@burrowhq.example', name: 'Mara', title: '', createdAt: t(0) },
+      memberships: [
+        { burrowId: BURROW_ID, burrowSlug: BURROW, burrowName: 'Burrow HQ', principalId: 'prn_mara' },
+      ],
+      preferences: { theme: 'system', timeZone: null },
+    });
+    applyRealtimeEvent(qc, { type: 'person.updated', person: person('noor') }, { at: t(1) });
+    expect(qc.getQueryState(k.me)?.isInvalidated).toBe(false);
+    applyRealtimeEvent(qc, { type: 'person.updated', person: person('mara') }, { at: t(2) });
+    expect(qc.getQueryState(k.me)?.isInvalidated).toBe(true);
   });
 
   it('widget.updated leaves the overview alone when it doesn’t show that widget', () => {

@@ -49,6 +49,7 @@ import { makeThumbnail } from '../files/thumbnails';
 import { openConsoleStream } from '../hosts/console';
 import { ApiError, badRequest, conflict, notFound, unauthorized } from '../lib/errors';
 import { pageSetPreview } from '../pages/cover';
+import { liveChannel } from '../realtime/hub';
 import type { Services } from '../services';
 import { imageViewer, thingPicture } from '../things/image-route';
 import { DictationError, voiceTypingFor } from '../voice/service';
@@ -57,7 +58,7 @@ import { STREAM_RESET } from './ports';
 import { remoteHelpTranscript } from './remote-help';
 import { BoundedCollabDecoder, CollabBudget } from './session/collab-decoder';
 import { type SessionStream, StreamReset } from './session/streams';
-import type { SessionPrincipal } from './trust';
+import { isMemberSession, type SessionPrincipal } from './trust';
 
 /** What the connection needs to answer an `open`. */
 export interface OpenedStream {
@@ -92,6 +93,9 @@ async function access(
   }
 }
 
+/** Exports, canvases and consoles are the owner's: a member's session never opens one. */
+const memberRefused = () => new ApiError('not_allowed', 'That isn’t available here.');
+
 /** Streams bytes from an async source, then `stream_done{size, sha256}` and END. */
 async function pump(
   ctx: StreamContext,
@@ -117,6 +121,8 @@ export async function openDownload(
 ): Promise<OpenedStream> {
   const { services, principal } = ctx;
   const resource = spec.resource;
+  // A member downloads only files (the connection refuses anything else first): never a backup or a thing's picture.
+  if (isMemberSession(principal) && resource.type !== 'attachment') throw notFound('File');
   if (resource.type === 'backup-file') return openBackupDownload(ctx, spec, resource);
   if (resource.type === 'thing-image') return openThingImage(ctx, spec, resource);
   const { principal: person } = await access(services, principal, resource.burrow);
@@ -289,6 +295,9 @@ export async function openExport(
   const resolved = dispatcher.resolve(ctx.principal, spec.op);
   if (!resolved.ok) throw new ApiError('not_allowed', `${spec.op} can’t be exported.`);
   const op = resolved.spec;
+  // A member reads a long channel thread this way when it outgrows one message: only their own reads, which run
+  // through the same channel checks as their requests (`runApi`).
+  if (isMemberSession(ctx.principal) && (op.source !== 'api' || op.mutating)) throw memberRefused();
   const diagnostics = op.op === 'diagnostics.download';
   const sessionRead =
     op.source === 'session' && (SESSION_EXPORT_OPS.has(op.op) || SESSION_EXPORT_READS.has(op.op));
@@ -412,6 +421,8 @@ export class SessionUploads {
     const { services, principal } = ctx;
     const target = spec.target;
     const { principal: person, burrow } = await access(services, principal, target.burrow);
+    // A member's upload is always a file for a channel (the connection refuses anything else before it gets here).
+    if (isMemberSession(principal) && target.type !== 'attachment') throw notFound('Upload');
     // A backup file to restore (docs/decisions/backup-file.md BF-10): its bytes go straight into the staged upload; its
     // sha256 may be left out (the box hashes the whole file once it is here, backup-options.md CT-1695).
     if (target.type === 'backup-file')
@@ -425,6 +436,12 @@ export class SessionUploads {
     if (!sha256) throw badRequest('An attachment’s upload names the whole file’s sha256.');
     const [row] = await services.db.select().from(attachments).where(eq(attachments.id, target.attachmentId));
     if (!row || row.burrowId !== person.burrowId || row.uploadedById !== person.id) throw notFound('Upload');
+    // A member uploads only into a channel that is still there for them.
+    if (
+      isMemberSession(principal) &&
+      !(row.conversationId && (await liveChannel(services, person.burrowId, row.conversationId)))
+    )
+      throw notFound('Upload');
     if (row.state !== 'reserved') throw conflict('That file is already uploaded.');
     if (row.size !== spec.size) throw badRequest('The file’s size doesn’t match what was reserved.');
     return {
@@ -903,6 +920,7 @@ export async function openConsole(
   ctx: StreamContext,
   spec: Extract<StreamSpec, { kind: 'console' }>,
 ): Promise<OpenedStream> {
+  if (isMemberSession(ctx.principal)) throw memberRefused();
   const { principal: person, burrow } = await access(ctx.services, ctx.principal, spec.burrow);
   return openConsoleStream(ctx, spec, person, burrow.id);
 }
@@ -920,6 +938,7 @@ export async function openCollab(
 ): Promise<OpenedStream> {
   const { services, principal, stream } = ctx;
   if (!principal.account) throw unauthorized();
+  if (isMemberSession(principal)) throw memberRefused();
   const { principal: person, burrow } = await access(services, principal, spec.burrow);
   const [canvas] = await services.db
     .select()

@@ -94,6 +94,10 @@ const CLIENT_EN = {
   'settings.page.security.line': 'Your phones, passkeys, add a phone',
   'settings.page.security.terms':
     'devices phone app qr code passkeys computers sign in signing key fingerprint audit log often used',
+  'settings.page.people.title': 'People',
+  'settings.page.people.line': 'Invite people, what they may do with {Name}',
+  'settings.page.people.terms':
+    'people members invite invitation colleagues family team channels access remove',
   'settings.page.assistant.title': '{Name}',
   'settings.page.assistant.line': 'Name and way of talking, memory, council',
   'settings.page.assistant.terms':
@@ -1433,6 +1437,10 @@ const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
   'settings.page.security.line': 'Je telefoons, passkeys, telefoon toevoegen',
   'settings.page.security.terms':
     'apparaten telefoonapp qr-code passkeys computers inloggen ondertekeningssleutel vingerafdruk logboek vaak gebruikt',
+  'settings.page.people.title': 'Mensen',
+  'settings.page.people.line': 'Mensen uitnodigen, wat ze met {Name} mogen doen',
+  'settings.page.people.terms':
+    'mensen leden uitnodigen uitnodiging collega’s familie team kanalen toegang weghalen',
   'settings.page.assistant.title': '{Name}',
   'settings.page.assistant.line': 'Naam en manier van praten, geheugen, raad',
   'settings.page.assistant.terms':

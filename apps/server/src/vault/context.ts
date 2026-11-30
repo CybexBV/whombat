@@ -42,7 +42,7 @@ type DispatchBits = Pick<
   | 'runId'
   | 'conversationId'
   | 'threadRootId'
->;
+> & { capped?: boolean | null };
 
 /**
  * A dispatch that never uses the Vault: a search answer, a Feedback assessment or a Looks ahead check (looks-ahead.md).
@@ -57,12 +57,17 @@ export function vaultless(d: Pick<DispatchBits, 'trigger' | 'mode' | 'search'>):
   );
 }
 
-/** Whether a turn may use the person's Vault: theirs (`dispatchPerson`), not one of `vaultless`'s (OP-17, OP-S60). */
+/**
+ * Whether a turn may use the person's Vault: theirs (`dispatchPerson`), not one of `vaultless`'s (OP-17, OP-S60), and
+ * not one a member who may only ask started (`capped`): the owner's keys, servers and logins stay out of it.
+ */
 export async function vaultTurn(
   db: Db | Tx,
-  d: Pick<DispatchBits, 'burrowId' | 'trigger' | 'mode' | 'search' | 'onBehalfOfAccountId'>,
+  d: Pick<DispatchBits, 'burrowId' | 'trigger' | 'mode' | 'search' | 'onBehalfOfAccountId'> & {
+    capped?: boolean | null;
+  },
 ): Promise<boolean> {
-  return !vaultless(d) && (await dispatchPerson(db, d)) !== null;
+  return !vaultless(d) && d.capped !== true && (await dispatchPerson(db, d)) !== null;
 }
 
 interface HeldEntry {
@@ -255,6 +260,6 @@ export async function vaultToolList(
   const [dispatch] = await db.select().from(dispatches).where(eq(dispatches.id, dispatchId));
   if (!dispatch || dispatch.agentId !== agentId) return [];
   // In the person's turn the agent saves what it is sent and adds servers to their SSH key (vault-self-serve.md VS-12).
-  if (vaultless(dispatch)) return [];
+  if (vaultless(dispatch) || dispatch.capped) return [];
   return (await ownAssistantTurn(db, agentId, dispatch)) ? servedVaultTools(VAULT_SELF_SERVE_TOOL_NAMES) : [];
 }

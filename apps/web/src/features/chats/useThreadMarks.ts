@@ -1,5 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useMarkThreadUnread, useReadThread, useWhombat } from '@whombat/client/react';
+import {
+  useMarkChannelThreadUnread,
+  useMarkThreadUnread,
+  useReadChannelThread,
+  useReadThread,
+  useWhombat,
+} from '@whombat/client/react';
 import { api } from '@whombat/core';
 import { useCallback } from 'react';
 import { useToast } from '../../components/Toast';
@@ -16,14 +22,18 @@ export interface ThreadMark {
  * Mark as unread and Mark as read on a thread of Chat or Feedback (Whombat chat-inbox.md CIB-06). Unread says so in a
  * toast, as mail does, since the thread may leave the screen; read is quiet. A row knows only its thread's first
  * message, so reading it asks the thread's newest page for its newest message first (the same query the thread opens
- * with, so opening it next costs nothing).
+ * with, so opening it next costs nothing). With `channel`, a channel's thread (its own ops, members-channels.md).
  */
-export function useThreadMarks(burrow: string) {
+export function useThreadMarks(burrow: string, options: { channel?: boolean } = {}) {
   const toast = useToast();
   const qc = useQueryClient();
   const { queries } = useWhombat();
-  const markUnread = useMarkThreadUnread(burrow);
-  const read = useReadThread(burrow);
+  const chatUnread = useMarkThreadUnread(burrow);
+  const channelUnread = useMarkChannelThreadUnread(burrow);
+  const chatRead = useReadThread(burrow);
+  const channelRead = useReadChannelThread(burrow);
+  const markUnread = options.channel ? channelUnread : chatUnread;
+  const read = options.channel ? channelRead : chatRead;
   const unread = useCallback(
     (v: ThreadMark) => {
       markUnread(v);

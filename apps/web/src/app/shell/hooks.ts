@@ -123,7 +123,8 @@ export function useShellKeyboard(options: ShellKeyboardOptions) {
           else if (s.pane?.kind === 'plan' || s.pane?.kind === 'plans')
             void updateSearch((prev) => ({ ...prev, plan: undefined, step: undefined, plans: undefined }));
           else if (s.pane?.kind === 'pins') void updateSearch((prev) => ({ ...prev, pins: undefined }));
-          else if (s.pane?.kind === 'settled') void updateSearch((prev) => ({ ...prev, settled: undefined }));
+          else if (s.pane?.kind === 'settled' || s.pane?.kind === 'channelSettled')
+            void updateSearch((prev) => ({ ...prev, settled: undefined }));
           return;
         case 'closeSearch': {
           const back = lastOutsideSearch.current;
@@ -152,7 +153,7 @@ export function useShellKeyboard(options: ShellKeyboardOptions) {
         dialogInDom: document.querySelector('[role="dialog"], [role="alertdialog"]') !== null,
         paneOpen: s.pane !== null,
         // A room's thread has no split view to go back to: Esc closes it (AP-2415).
-        threadFocus: s.pane?.kind === 'thread' && s.pane.focus && !s.pane.room,
+        threadFocus: s.pane?.kind === 'thread' && s.pane.focus && !s.pane.room && !s.pane.channel,
         searchOpen: s.location.kind === 'search',
       });
       if (!action) return;
