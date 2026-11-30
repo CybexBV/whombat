@@ -109,6 +109,14 @@ type Control struct {
 	TeamRefuse   string
 	TeamRefuseAs string
 
+	// passkey.record.* (4.19): PasskeyCalls records "<op> <body>" for each op control took. PasskeyList is the answer
+	// to a fetch (null when empty) and PasskeyRevision to a put (1 when zero). PasskeyRefuse answers every passkey op
+	// with that refusal code instead (invalid: 400, others 409), the code in details.code like control.
+	PasskeyCalls    []string
+	PasskeyList     string
+	PasskeyRevision int64
+	PasskeyRefuse   string
+
 	// The own address (4.3): address.register keeps one label per device (Addresses), under Zone (default
 	// dev.whombat.app); a label in Taken is answered 409 label_taken; AddressHost, when set, is answered as the host
 	// whatever the label (a control that disagrees with the box). AddressCalls counts the registrations control saw.
@@ -569,6 +577,8 @@ func (c *Control) serve(w http.ResponseWriter, r *http.Request) {
 	case device.DeviceOpNameTeamReportsList, device.DeviceOpNameTeamReportsGet, device.DeviceOpNameTeamReportsCreate,
 		device.DeviceOpNameTeamReportsReply, device.DeviceOpNameTeamReportsAct:
 		c.teamReports(w, env)
+	case device.DeviceOpNamePasskeyRecordPut, device.DeviceOpNamePasskeyRecordGet:
+		c.passkeyRecord(w, env)
 	case device.DeviceOpNameAddressRegister:
 		c.addressRegister(w, env)
 	case device.DeviceOpNameAddressCheck:
@@ -781,6 +791,34 @@ func (c *Control) teamReports(w http.ResponseWriter, env *device.DeviceRequestEn
 		// base64url of {}
 		_, _ = w.Write([]byte(`{"report":"e30"}`))
 	}
+}
+
+// passkeyRecord answers the personal passkey ops as control would, without checking the list or the touch: the
+// manager forwards them unread, so only the shapes matter here.
+func (c *Control) passkeyRecord(w http.ResponseWriter, env *device.DeviceRequestEnvelope) {
+	if code := c.PasskeyRefuse; code != "" {
+		status := http.StatusConflict
+		if code == "invalid" {
+			status = http.StatusBadRequest
+		}
+		w.WriteHeader(status)
+		_, _ = fmt.Fprintf(w, `{"error":{"code":"refused","message":"Refused.","details":{"code":%q}}}`, code)
+		return
+	}
+	c.PasskeyCalls = append(c.PasskeyCalls, string(env.Op)+" "+string(env.Body))
+	if env.Op == device.DeviceOpNamePasskeyRecordPut {
+		rev := c.PasskeyRevision
+		if rev == 0 {
+			rev = 1
+		}
+		_ = json.NewEncoder(w).Encode(device.PasskeyRecordPutResponse{Revision: rev})
+		return
+	}
+	if c.PasskeyList == "" {
+		_, _ = w.Write([]byte(`{"list":null}`))
+		return
+	}
+	_ = json.NewEncoder(w).Encode(device.PasskeyRecordGetResponse{List: &c.PasskeyList})
 }
 
 // addressRegister is control's address.register (control CL-165): one label per device, never reused.

@@ -201,6 +201,10 @@ func (s *Server) Handler() http.Handler {
 	for path, route := range teamReportRoutes {
 		mux.HandleFunc("POST "+path, s.onlyN(rt, route.requestMax, s.share(route)))
 	}
+	// Your passkey's list (passkey.go): carried to control and fetched back, forwarded unread while Link runs.
+	for path, route := range passkeyRoutes {
+		mux.HandleFunc("POST "+path, s.onlyN(rt, route.requestMax, s.share(route)))
+	}
 	// The own address (ownaddress.go, MG-166): the runtime's only.
 	mux.HandleFunc("POST "+local.ManagerPathLinkState, s.onlyN(rt, linkBodyMax, s.linkState))
 	mux.HandleFunc("POST "+local.ManagerPathLinkOn, s.onlyN(rt, linkBodyMax, s.linkOn))
