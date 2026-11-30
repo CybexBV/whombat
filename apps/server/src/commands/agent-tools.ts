@@ -20,6 +20,7 @@ import {
   MCP_TOOLS,
   MessageMore,
   newId,
+  SearchResultType,
   shortSha,
   topics,
 } from '@whombat/core';
@@ -529,12 +530,16 @@ export { editCanvas } from '../collab/commands';
  */
 /** What `search` with `mine: true` finds of an agent's own (RA-26): its messages and threads, and its runs. */
 const MINE_TYPES = ['MESSAGE', 'THREAD', 'RUN'] as const;
+const NOT_DECISIONS = SearchResultType.options.filter((type) => type !== 'DECISION');
 
 export const agentSearch = defineCommand({
   name: 'agent_search',
   // The channels the member who asked for the turn doesn't see are left out (set by the server from the turn, never by
-  // the agent).
-  schema: MCP_TOOLS.search.input.extend({ hiddenChannelIds: z.array(z.string()).max(10_000).optional() }),
+  // the agent). In a member's turn no approval is found (`withoutDecisions`): its document holds the card in full.
+  schema: MCP_TOOLS.search.input.extend({
+    hiddenChannelIds: z.array(z.string()).max(10_000).optional(),
+    withoutDecisions: z.boolean().optional(),
+  }),
   async apply(tx, ctx, input) {
     const viewer = await loadPrincipalRow(tx, ctx.actor.id);
     if (!viewer) throw notFound('Principal');
@@ -548,6 +553,7 @@ export const agentSearch = defineCommand({
         limit: input.limit,
         // `mine` (resourceful-agents.md RA-26): only its own earlier messages and runs.
         ...(input.mine ? { authorId: viewer.id, types: MINE_TYPES } : {}),
+        ...(input.withoutDecisions && !input.mine ? { types: NOT_DECISIONS } : {}),
         ...(input.hiddenChannelIds?.length ? { hiddenChannelIds: input.hiddenChannelIds } : {}),
         log: ctx.services.log,
       },

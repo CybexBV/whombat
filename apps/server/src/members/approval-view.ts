@@ -6,17 +6,22 @@
  * - every card keeps its title, question and target, its conditions and its state, and leaves out what happens, the
  *   summary and the explainer (they spell out the exact command, message or change, partly in the requester's own
  *   words), how its run went wrong, where its result is and a connection call's arguments;
- * - a command card leaves out the command and the agent's note about it;
+ * - a command card leaves out the command and the agent's note about it, a connection call the server's own words for it
+ *   (a Servers command is in them) and the server it names: it reads “Use <tool> on <connection>”;
  * - a card about the owner's own mail, calendar or files says only what kind of change it is (no recipient, subject,
  *   file or message);
  * - a message to someone outside leaves out its words, a refund its reason, any other action the data it carries.
- * Applied to reads and to live frames alike, so neither path shows more than the other.
+ * The message the card sits on says the same in the requester's words (“I need your yes before I run …”), so a member's
+ * copy of it says only that the owner's yes is needed, for the member's card's title.
+ * Applied to reads, live frames, notifications, thread rows and the assistant's reads in a member's turn alike, so no
+ * path shows more than another.
  */
 import {
   type Approval,
   type ApprovalAction,
   actionCopy,
   actionKey,
+  approvalCopy,
   describeActionForLog,
   isPersonalAction,
   KEY_CATALOG,
@@ -24,9 +29,11 @@ import {
   type MessageCard,
   type RealtimeEvent,
 } from '@whombat/core';
+import { safeLocaleOrNull } from '@whombat/core/i18n';
 import { eq } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
-import { principals } from '../db/schema/index';
+import { accounts, principals } from '../db/schema/index';
+import { tServer } from '../i18n/catalog';
 
 /** Stands in for a command a member may not read (the contract wants some text there). */
 export const MEMBER_HIDDEN_COMMAND = '…';
@@ -56,13 +63,18 @@ function actionForMember(action: ApprovalAction): ApprovalAction {
       const data: Record<string, string> = typeof automationId === 'string' ? { automationId } : {};
       return { type: 'custom', params: { name: action.params.name, keyId: action.params.keyId, data } };
     }
-    // Named by what they are about only: a connection call's arguments stay with the deferred call.
+    // Named by what they are about only.
     case 'deploy':
     case 'push_shared_branch':
     case 'merge_pr':
     case 'grant_key':
-    case 'connection_call':
       return action;
+    // Which connection and tool only: the server's words for the call quote its input (a Servers command), and the
+    // arguments stay with the deferred call.
+    case 'connection_call': {
+      const { connectionId, handle, tool, toolHash } = action.params;
+      return { type: 'connection_call', params: { connectionId, handle, tool, toolHash } };
+    }
     // The owner's mail, calendar and files: only what kind of change it is (`personalCopy` words the card).
     case 'mail_send':
     case 'calendar_invite':
@@ -97,8 +109,9 @@ function memberCopy(approval: Approval): MemberCopy {
   const personal = personalCopy(approval);
   if (personal) return personal;
   const action = actionForMember(approval.action);
-  // A command card's words come from the action without its command, whatever the stored copy says.
-  if (action.type === 'run_command') {
+  // A command or connection card's words come from the action without its command or the call's words, whatever the
+  // stored copy says.
+  if (action.type === 'run_command' || action.type === 'connection_call') {
     const { title, question, target } = actionCopy(action);
     return { action, title, question, target };
   }
@@ -146,29 +159,70 @@ function cardForMember<C extends MessageCard | null | undefined>(card: C): C {
   return card?.kind === 'approval' ? ({ ...card, approval: approvalForMember(card.approval) } as C) : card;
 }
 
-export function messageForMember(message: Message): Message {
-  const hasCard = message.card?.kind === 'approval' || message.earlierCard?.kind === 'approval';
-  if (!hasCard) return message;
+/**
+ * What a member reads in place of the words an approval card was posted with (“I need your yes before I run …” names
+ * the command): that the owner's yes is needed, for what the member's card is called, in the reader's language.
+ */
+export function memberCardText(approval: Approval, locale?: string | null): string {
+  const title = approvalCopy(approvalForMember(approval), undefined, locale).title.replace(/[\s.?!…]+$/u, '');
+  return tServer(locale, 'chat.memberApproval', { title });
+}
+
+/** A message as a member reads it: a card it carries, and the words it was posted with, as the member's card says. */
+export function messageForMember(message: Message, locale?: string | null): Message {
+  const approval =
+    message.card?.kind === 'approval'
+      ? message.card.approval
+      : message.earlierCard?.kind === 'approval'
+        ? message.earlierCard.approval
+        : null;
+  if (!approval) return message;
   return {
     ...message,
+    text: message.deletedAt ? message.text : memberCardText(approval, locale),
+    more: null,
     card: cardForMember(message.card),
     ...(message.earlierCard !== undefined ? { earlierCard: cardForMember(message.earlierCard) } : {}),
   };
 }
 
-export function eventForMember(event: RealtimeEvent): RealtimeEvent {
+export function eventForMember(event: RealtimeEvent, locale?: string | null): RealtimeEvent {
   if (event.type === 'message.created' || event.type === 'message.updated')
-    return { ...event, message: messageForMember(event.message) };
+    return { ...event, message: messageForMember(event.message, locale) };
   if (event.type === 'approval.updated') return { ...event, approval: approvalForMember(event.approval) };
   return event;
 }
 
-/** Whether a reader is a member the owner invited (removed or not); null and anyone else read in full. */
-export async function readsAsMember(db: Db | Tx, viewerId: string | null): Promise<boolean> {
-  if (!viewerId) return false;
+/**
+ * A member the owner invited reading (removed or not), with the language the words standing in for a card are said in;
+ * null for the owner, the assistant and nobody, who read in full.
+ */
+export async function memberReader(
+  db: Db | Tx,
+  viewerId: string | null,
+): Promise<{ locale: string | null } | null> {
+  if (!viewerId) return null;
+  const [row] = await db
+    .select({ access: principals.memberAccess, preferences: accounts.preferences })
+    .from(principals)
+    .leftJoin(accounts, eq(accounts.id, principals.accountId))
+    .where(eq(principals.id, viewerId));
+  if (row?.access == null) return null;
+  return { locale: safeLocaleOrNull((row.preferences as { locale?: unknown } | null)?.locale) };
+}
+
+/**
+ * Whether the assistant reads as a member in this turn: one a member asked for, or a capped one that can't tell who
+ * asked. What it reads there could end up in its answer to them, so it reads cards as they would.
+ */
+export async function turnReadsAsMember(
+  db: Db | Tx,
+  turn: { askedById: string | null; capped: boolean },
+): Promise<boolean> {
+  if (!turn.askedById) return turn.capped;
   const [row] = await db
     .select({ access: principals.memberAccess })
     .from(principals)
-    .where(eq(principals.id, viewerId));
-  return row?.access != null;
+    .where(eq(principals.id, turn.askedById));
+  return row ? row.access != null : turn.capped;
 }
