@@ -1,8 +1,9 @@
 /**
- * Settings → Profile's first row on the phone: your avatar, name and email, and your photo (contracts CT-265,
- * docs/decisions/person-avatars.md PA-06) — the avatar itself and “Change photo” open the library with a square crop,
- * “Remove photo” goes back to the initials. Account-wide, like the web's (`me.setAvatar`); only on a Whombat with
- * `people.avatars`, never in the demo world (it has no account). What happened is said under the buttons and announced.
+ * Settings → Profile's first row on the phone: your avatar, name and email (a member's made-up one never shows), and
+ * your photo (contracts CT-265, docs/decisions/person-avatars.md PA-06) — the avatar itself and “Change photo” open the
+ * library with a square crop, “Remove photo” goes back to the initials. Account-wide, like the web's (`me.setAvatar`);
+ * only on a Whombat with `people.avatars`, never in the demo world (it has no account). What happened is said under the
+ * buttons and announced.
  */
 
 import { useQueryClient } from '@tanstack/react-query';
@@ -19,6 +20,7 @@ import { useTheme } from '../theme/theme';
 import { Button } from '../ui/primitives';
 import { Touchable } from '../ui/Touchable';
 import { pickPhoto } from './photo';
+import { profileLine } from './profileLine';
 
 export function ProfileRow({ me, demo }: { me: Person; demo: boolean }) {
   const theme = useTheme();
@@ -53,6 +55,7 @@ export function ProfileRow({ me, demo }: { me: Person; demo: boolean }) {
     }
   };
 
+  const line = profileLine(me, demo);
   // Decorative: the name is right beside it.
   const avatar = <PersonAvatar person={me} size={44} />;
   return (
@@ -78,9 +81,11 @@ export function ProfileRow({ me, demo }: { me: Person; demo: boolean }) {
           <Text size={19} weight={700} tracking={-0.01}>
             {me.name}
           </Text>
-          <Text size={12} mono color={theme.colors.mut} numberOfLines={1}>
-            {demo ? `${me.title ?? me.email} · demo` : me.email}
-          </Text>
+          {line ? (
+            <Text size={12} mono color={theme.colors.mut} numberOfLines={1}>
+              {line}
+            </Text>
+          ) : null}
         </View>
       </View>
       {photos ? (
