@@ -598,10 +598,18 @@ export class PersonalPasskeyService {
       this.services.log.info('your passkey: a link was refused before its touch was checked');
       throw passkeyInvalid();
     }
+    // Only the caller's own live row lends its counter. A removed one is taken over below, so whoever kept it (a member
+    // who forged the id with a counter near its end, say) can't make the real holder's touch look like a replay.
     const [known] = await this.db
       .select({ counter: appliancePasskeys.counter })
       .from(appliancePasskeys)
-      .where(eq(appliancePasskeys.id, record.credentialId));
+      .where(
+        and(
+          eq(appliancePasskeys.id, record.credentialId),
+          eq(appliancePasskeys.accountId, account.id),
+          isNull(appliancePasskeys.removedAt),
+        ),
+      );
     let info: Awaited<ReturnType<typeof verifyAuthenticationResponse>>['authenticationInfo'];
     try {
       const verified = await verifyAuthenticationResponse({

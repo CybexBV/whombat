@@ -621,6 +621,8 @@ describe('members', () => {
   it('may link a forged passkey under someone else’s id, only until they are removed', async () => {
     const forged = owned();
     (forged.auth as { credentialId: Uint8Array }).credentialId = squatted.auth.credentialId;
+    // Its counter at the very end, so a real touch later would look like a replay against it.
+    forged.auth.counter = 0xfffffffe;
     const t = await linkTouch(noorClient, noor.peerId, forged);
     expect(
       await noorClient.request('personalPasskey.link', {
@@ -631,6 +633,7 @@ describe('members', () => {
         name: 'Not theirs',
       }),
     ).toMatchObject({ t: 'result', output: { id: squatted.auth.id } });
+    expect((await rowOf(squatted.auth.id))?.counter).toBe(0xffffffff);
   });
 
   it('go with a removed member: their passkey signs nobody in any more', async () => {
@@ -650,7 +653,9 @@ describe('members', () => {
     expect(codeOf(await join(noorKey))).toBe('passkey_invalid');
   });
 
-  it('give the passkey a removed member forged back to its owner', async () => {
+  it('give the passkey a removed member forged back to its owner, whatever counter the forged one had', async () => {
+    // The real passkey counts its touches, far below the forged one's counter.
+    squatted.auth.counter = 11;
     const t = await linkTouch(owner, mara.peerId, squatted);
     expect(
       await owner.request('personalPasskey.link', {
@@ -665,6 +670,9 @@ describe('members', () => {
       accountId: mara.accountId,
       ownerHandle: squatted.owner.userHandle,
       removedAt: null,
+      counter: 12,
     });
+    // And it signs her in from then on.
+    expect(await join(squatted)).toMatchObject({ t: 'result', output: { accountId: mara.accountId } });
   });
 });
