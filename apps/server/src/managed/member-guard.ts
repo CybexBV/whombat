@@ -3,7 +3,7 @@
  * which ops exist for a member at all (`MEMBER_SESSION_OPS`); this looks at each one's input: the conversation, message,
  * thread or file it names must be a channel's that isn't archived (a member never sees an archived channel), a change
  * to a message only to their own, an upload only theirs in a channel. Ops about the member's own account (profile,
- * preferences, devices, pushes) are scoped to it by their handlers already. An op without a rule here is refused, so a
+ * preferences, devices, pushes, passkeys) are scoped to it by their handlers already. An op without a rule here is refused, so a
  * new member op can't run unchecked.
  *
  * Anything that isn't a channel's answers “not found”, as for an id that doesn't exist: a member can't probe for the
@@ -188,6 +188,14 @@ export const MEMBER_GUARD_RULES: Readonly<Record<MemberSessionOp, Rule>> = {
   'health.get': ownAccount,
   'devices.vapidKey': ownAccount,
   'devices.reportErrors': ownAccount,
+  // Their own passkeys: each handler works on the caller's account only (made, linked, listed and removed as theirs),
+  // and a member's passkey arms no backup and is never declared to control.
+  'personalPasskey.begin': ownAccount,
+  'personalPasskey.register': ownAccount,
+  'personalPasskey.record': ownAccount,
+  'personalPasskey.link': ownAccount,
+  'passkeys.list': ownAccount,
+  'passkey.remove': ownAccount,
 };
 
 /**

@@ -55,6 +55,11 @@ export class SoftwareAuthenticator {
     return b64u(this.credentialId);
   }
 
+  /** The COSE public key its registration attests, base64url (what an owner-signed list names). */
+  get publicKey(): string {
+    return b64u(this.cose);
+  }
+
   private flags(o: { uv?: boolean; at?: boolean }): number {
     let f = FLAG.UP;
     if (o.uv !== false) f |= FLAG.UV;

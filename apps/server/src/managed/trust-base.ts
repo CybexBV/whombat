@@ -27,6 +27,7 @@ import { DisplayRequests } from './display-requests';
 import { registeredAtControl } from './link/origin';
 import type { OwnAddressService } from './own-address/state';
 import { PasskeyService } from './passkeys';
+import { PersonalPasskeyService } from './personal-passkeys';
 import type { ManagerPort } from './ports';
 import type { ControlPush } from './push';
 import { DbScreenSignInStore, ScreenSignInService } from './screen-signin';
@@ -73,6 +74,8 @@ export abstract class TrustBase {
   readonly passkeys: PasskeyService;
   /** Passkeys for the box's own host (own-address.md). */
   readonly boxPasskeys: BoxPasskeyService;
+  /** Your passkey, under the own-address zone, for every Whombat you're in (one-passkey.md). */
+  readonly personalPasskeys: PersonalPasskeyService;
   /** Sign in at the box: six letters on its screen let a device in (signin-at-box BX-02…BX-07). */
   readonly screen: ScreenSignInService;
   /** Devices waiting to become a screen, with the letters they show (desk-display.md DK-146): memory only. */
@@ -121,6 +124,7 @@ export abstract class TrustBase {
     const service = this as unknown as TrustService;
     this.passkeys = new PasskeyService(services, service);
     this.boxPasskeys = new BoxPasskeyService(services, service, manager);
+    this.personalPasskeys = new PersonalPasskeyService(services, service, manager);
     this.screen = new ScreenSignInService(new DbScreenSignInStore(services, service), this.ceremony, {
       appliancePeerId,
       clock: () => services.clock(),

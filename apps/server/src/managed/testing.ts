@@ -34,6 +34,8 @@ import {
   RuntimeLinkMailSetRequest,
   type RuntimeLinkWhombatsResponse,
   RuntimeMailSendRequest,
+  RuntimePasskeyRecordGetRequest,
+  RuntimePasskeyRecordPutRequest,
   RuntimeShareDeleteRequest,
   RuntimeSharePutRequest,
   RuntimeShareViewsRequest,
@@ -653,6 +655,46 @@ export class FakeManager implements ManagerPort {
   async mailSend(request: z.input<typeof RuntimeMailSendRequest>): Promise<void> {
     this.mailKnown(MANAGER_PATHS.mailSend);
     this.mails.push(RuntimeMailSendRequest.parse(request));
+  }
+  /**
+   * Your passkey's lists as control keeps them (4.19): by credential id, the newest revision, put and read only while
+   * Link runs (404 otherwise, as the manager). Control's own checks of a touch are left out: a read answers the list of
+   * the touch's credential. `passkeyRecordFail` answers with that error instead; `passkeyRecordPuts` keeps every put.
+   */
+  passkeyLists = new Map<string, { list: string; revision: number }>();
+  passkeyRecordPuts: { list: unknown; byPerson: boolean }[] = [];
+  passkeyRecordFail: ManagerCallError | null = null;
+  private passkeyRecordKnown(path: string): void {
+    const state = this.link?.link.state;
+    if (!this.link || !(state === 'starting' || state === 'on' || state === 'grace'))
+      throw new ManagerCallError(path, 404, 'unavailable', 'Whombat Link isn’t on');
+    if (this.passkeyRecordFail) throw this.passkeyRecordFail;
+  }
+  async passkeyRecordPut(request: z.input<typeof RuntimePasskeyRecordPutRequest>) {
+    this.passkeyRecordKnown(MANAGER_PATHS.passkeyRecordPut);
+    const body = RuntimePasskeyRecordPutRequest.parse(request);
+    const list = JSON.parse(Buffer.from(body.list, 'base64url').toString('utf8')) as {
+      record: { credentialId: string; revision: number };
+    };
+    this.passkeyRecordPuts.push({ list, byPerson: body.byPerson });
+    const had = this.passkeyLists.get(list.record.credentialId);
+    if (had && had.revision > list.record.revision)
+      throw new ManagerCallError(
+        MANAGER_PATHS.passkeyRecordPut,
+        502,
+        'control_refused',
+        'refused stale: control has a newer list',
+      );
+    this.passkeyLists.set(list.record.credentialId, { list: body.list, revision: list.record.revision });
+    return { revision: list.record.revision };
+  }
+  async passkeyRecordGet(request: z.input<typeof RuntimePasskeyRecordGetRequest>) {
+    this.passkeyRecordKnown(MANAGER_PATHS.passkeyRecordGet);
+    const body = RuntimePasskeyRecordGetRequest.parse(request);
+    const touch = JSON.parse(Buffer.from(body.touch, 'base64url').toString('utf8')) as {
+      credentialId: string;
+    };
+    return { list: this.passkeyLists.get(touch.credentialId)?.list ?? null };
   }
   /** The update channel the helper keeps (4.4); null answers 404 `update.channel_unavailable`. */
   channel: { channel: 'production' | 'development'; staysOn?: string } | null = null;

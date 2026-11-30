@@ -75,7 +75,7 @@ import {
 import { boxBackupOf, boxBackupStatus } from './box-backup';
 import type { SessionOpContext } from './dispatcher';
 import { dropUnsupported, ManagerCallError, type ManagerPort, managerUnreachable } from './ports';
-import { requireEnrolled } from './trust';
+import { isMemberSession, requireEnrolled } from './trust';
 
 type Material = z.output<typeof BackupRecoveryMaterial>;
 
@@ -701,6 +701,11 @@ type Handler = (c: SessionOpContext, input: any) => Promise<unknown>;
 export const BACKUP_KEY_HANDLERS: Readonly<Record<string, Handler>> = {
   'backup.passkeyKey.set': async (c, input: z.output<typeof BackupPasskeyKeySetInput>) => {
     const { account, endpoint } = requireEnrolled(c.principal);
+    // The backups are the owner's: a member's passkey never opens them (one-passkey.md).
+    if (isMemberSession(c.principal))
+      throw new ApiError('forbidden', 'Only the owner’s passkeys keep this Whombat’s backup key.', {
+        details: { code: 'backup_passkey_unknown' },
+      });
     const world = worldOf(c);
     const key = fromBase64url(input.key);
     if (!key || key.length !== KIT_KEY_BYTES)

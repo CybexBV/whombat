@@ -102,6 +102,7 @@ import type { ManagedExplanation } from './ops';
 import { ownAddressFor } from './own-address/older-apps';
 import { OWN_ADDRESS_SESSION_HANDLERS } from './own-address/ops';
 import type { OwnAddressService } from './own-address/state';
+import { PERSONAL_PASSKEY_SESSION_HANDLERS } from './personal-passkeys';
 import { feedbackIntakeGuard, managedPolicy, managedRefusal, passkeysUnavailableHere } from './policy';
 import type { ManagerPort } from './ports';
 import { RunnerBridgeError } from './providers/bridge';
@@ -1026,6 +1027,7 @@ export class SessionDispatcher {
       (OWN_ADDRESS_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
       (LINK_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
       (BOX_PASSKEY_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
+      (PERSONAL_PASSKEY_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
       (MEMBERS_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op];
     if (!handler) throw new ApiError('not_implemented', `${spec.op} isn’t available on this appliance yet.`);
     // A page the box serves can't run a passkey ceremony (direct-connection.md DC-11): say so rather than fail later.

@@ -32,11 +32,13 @@ import type { Tx } from '../db/client';
 import { accounts, appliancePasskeys, applianceState } from '../db/schema/index';
 import type { EndpointPlatform } from '../db/schema/managed';
 import { ApiError, notFound } from '../lib/errors';
+import { memberSessionOf } from '../members/session';
 import type { Services } from '../services';
 import { appendApplianceEvent } from './audit';
 import { removeBackupKeysOf, removeBackupKeysOfAccount } from './backup-key-store';
 import type { SessionScope } from './claim';
 import { loadConsoleBurrows } from './console-burrows';
+import { isPersonalPasskey, PersonalPasskeyRefused } from './personal-passkeys';
 import { COMMUNITY_TEXT } from './policy';
 import { SECURITY_NOTICES } from './security-push';
 import { type Identity, requireEnrolled, type SessionPrincipal } from './trust';
@@ -294,10 +296,13 @@ export class PasskeyService {
 
   /**
    * An account a passkey may still enroll devices into (PK-05 “exists and isn't disabled”, PK-D05): the person's, the
-   * account that claimed the box (one-person.md OP-S02). The screen sign-in asks the same (signin-at-box BX-S06).
+   * account that claimed the box (one-person.md OP-S02), or a member's the owner hasn't removed (their own passkeys,
+   * one-passkey.md). The screen sign-in asks the same for the person's account (signin-at-box BX-S06).
    */
   async accountActive(tx: Tx | Services['db'], accountId: string): Promise<boolean> {
-    return accountId === (await this.trust.personAccountId(tx));
+    if (accountId === (await this.trust.personAccountId(tx))) return true;
+    const member = await memberSessionOf(tx, accountId);
+    return member !== null && member !== 'removed';
   }
 
   /**
@@ -322,8 +327,11 @@ export class PasskeyService {
     const { response } = input;
     let verified: { row: PasskeyRow; newCounter: number; synced: boolean };
     try {
-      verified = await this.verifyAssertion(response, () =>
-        passkeyEnrollChallengeBase64url({ nonce: input.nonce, endpoint: identity.peerId }),
+      // Your passkey too (one-passkey.md): the apps let a device in at every Whombat it opens with one touch.
+      verified = await this.verifyAssertion(
+        response,
+        () => passkeyEnrollChallengeBase64url({ nonce: input.nonce, endpoint: identity.peerId }),
+        { personal: true },
       );
     } catch (err) {
       if (!(err instanceof PasskeyRefused)) throw err;
@@ -369,14 +377,26 @@ export class PasskeyService {
   /**
    * Every PK-05 check before the write; any failure is a `PasskeyRefused` (one answer, counted). `challenge` is what the
    * ceremony was for (enrollment: the session's PeerId, PK-03; a step-up: the exact choice, remote-help-server.md
-   * RH-S04), made inside the check so a malformed input is a refusal too.
+   * RH-S04), made inside the check so a malformed input is a refusal too. With `personal`, your passkey is checked
+   * against its own RP ID and this box's origins (the apps' sign-in); a step-up in the apps takes only hosted ones.
    */
-  private async verifyAssertion(response: WebAuthnAuthenticationResponse, challenge: () => string) {
+  private async verifyAssertion(
+    response: WebAuthnAuthenticationResponse,
+    challenge: () => string,
+    options: { personal?: boolean } = {},
+  ): Promise<{ row: PasskeyRow; newCounter: number; synced: boolean }> {
     if (response.id !== response.rawId) throw new PasskeyRefused('id and rawId differ');
     const handle = response.response.userHandle;
     if (!handle) throw new PasskeyRefused('no user handle');
     const [row] = await this.db.select().from(appliancePasskeys).where(eq(appliancePasskeys.id, response.id));
     if (!row || row.removedAt) throw new PasskeyRefused('unknown or removed credential');
+    if (options.personal && isPersonalPasskey(row))
+      try {
+        return await this.trust.personalPasskeys.verifyAssertion(row, response, challenge);
+      } catch (err) {
+        if (err instanceof PersonalPasskeyRefused) throw new PasskeyRefused(`your passkey: ${err.message}`);
+        throw err;
+      }
     // A box passkey is checked against the box's own RP only (`boxPasskey.*`, own-address.md).
     if (row.rpId) throw new PasskeyRefused('a box passkey');
     if (

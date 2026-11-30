@@ -75,7 +75,7 @@ page it served (the claim link on its screen at its address, the letters on its 
 code pairing is off, the hosted app's page doesn't open it, and the person links it to their account with a code
 (`account.link`). Box passkeys (`managed/box-passkeys.ts`) have the host a session arrived at as RP ID (the current
 host in the apps), are made only at the current host (`address_moved` at the leaving one) and are declared to control as
-a full set. The certificate watch judges every served host; Cloudflare's two certificates for `*.whombat.app`
+a full set with the person's own passkeys (below; never a member's). The certificate watch judges every served host; Cloudflare's two certificates for `*.whombat.app`
 (`OWN_ADDRESS_ZONE_CERTIFICATES`) are known, not foreign, within their dates.
 
 - **Enrolment** (`managed/trust.ts`, the service in `managed/trust-*.ts`): a session's endpoint key is enrolled to one
@@ -102,8 +102,21 @@ a full set. The certificate watch judges every served host; Cloudflare's two cer
   hour of codes) and the runtime reads the manager every second while Link starts
   ([whombat-link.md](../decisions/whombat-link.md) LNK-59…LNK-77, LNK-79…LNK-84, LNK-88, LNK-89, [own-address.md](../decisions/own-address.md)
   OWA-34…OWA-37, OWA-39). Other ways in: six letters on the box's own screen (`managed/screen-signin.ts`), pairing from another of the person's
-  devices, a device link, a passkey the box verifies itself (`managed/passkeys.ts`) or the recovery kit. A passkey
-  uses an owner public key in its authenticator user handle and signs the list of Whombats it opens. Control stores
+  devices, a device link, a passkey the box verifies itself (`managed/passkeys.ts`) or the recovery kit. Your passkey
+  (`managed/personal-passkeys.ts`, [one-passkey.md](../decisions/one-passkey.md)) has the own-address zone
+  `whombat.app` as RP ID and the owner handle as user handle, so one credential opens every Whombat its owner-signed
+  list names. Its row here belongs to the account that made it on this box (`personalPasskey.register`: the begin's
+  nonce, this box and the device in the challenge, a list signed by the handle that names the credential, its attested
+  key and this box) or linked it (`personalPasskey.link`: one touch whose challenge lists every Whombat with its
+  session's nonce; another account's live credential is refused, a removed one becomes the caller's). A touch counts
+  only with that RP ID, user verification, a counter that moves, an account that is the person's or a live member's,
+  and an origin of this box's own addresses or the apps' (`personalPasskeyOrigins`): a join on the box's page
+  (`boxPasskey.enroll`, whose begin names `personalRpId`), a sign-in from the apps (`enroll.passkey`), and remote
+  help's step-up on the page, which asks for it before the address's box passkeys. The list stays on the row
+  (`owner_record`) and goes to control through the manager (`passkey.record.put`) until control took its revision
+  (`owner_record_acked`), tried again with doubling waits while control is away and at every start and Link change; a
+  revision control refuses isn't sent again. `personalPasskey.record` fetches control's list for a touch whose
+  challenge names this session's nonce (`unavailable` without Link). A passkey in its authenticator user handle and signs the list of Whombats it opens. Control stores
   that list and the owner seed encrypted with the passkey PRF; the client verifies it before pinning any identity.
   An enrolled session explicitly links the credential on each additional box with a fresh assertion bound to the box
   and session. Each box verifies enrollment itself. Removing it on one box leaves the shared cloud credential and
@@ -140,7 +153,8 @@ a full set. The certificate watch judges every served host; Cloudflare's two cer
   doesn't know members (`NewerAutomationsGate.membersReady`, `runtime_releases` from `0051_members_channels`): that
   release takes every enrolled device for the owner's, so no member exists on a database it may run on again. The owner lists members and
   open invitations (`members.list`), withdraws an invitation, changes a member's access (`members.setAccess`, held from
-  the member's next request) or removes them (`members.remove`): every device of theirs is revoked in that commit
+  the member's next request) or removes them (`members.remove`): their passkeys are removed and every device of theirs
+  is revoked in that commit
   (their sessions close as for any revocation; last-device protection is the owner's), their push registrations go,
   they are marked removed and their messages keep their name; their old keys stay refused. Each change is a signed
   appliance event with ids and the access only (`invite.created`, `invite.revoked`, `member.joined`,
@@ -160,7 +174,9 @@ a full set. The certificate watch judges every served host; Cloudflare's two cer
   (live or replayed): a channel's own events, and on `me:` what is about a channel and about their own account (their
   `person.updated`, their notifications; `realtime/hub.ts` `memberMayReceive`). `me.get` and the welcome name each
   membership's `role` (and a member's `access`) for an app at minor 24 or later. An owner's app below minor 24 gets no
-  event about a channel (`aboutChannel`, by the subscriber's `protocolMinor`).
+  event about a channel (`aboutChannel`, by the subscriber's `protocolMinor`). A member makes, links, lists and removes
+  passkeys of their own (`personalPasskey.*`, `passkeys.list`, `passkey.remove`, each on their own account only); they
+  let the member's devices in, never arm the backups and are never declared to control.
 - **The enrollment budget** (20 a minute per device key) holds for every request of a device that isn't enrolled and
   for every enrollment-channel request of one that is.
 - **Requests** go through an allowlisted dispatcher (`managed/dispatcher.ts`) into the handlers in-process (the
