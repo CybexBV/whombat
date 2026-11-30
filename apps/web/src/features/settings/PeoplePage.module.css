@@ -86,6 +86,22 @@
   line-height: 1.45;
 }
 
+.hint {
+  margin: 0;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+/* A member's row holds their role, what they may do, their channels and Remove: on a narrow page they wrap under the
+   name rather than squeeze it. */
+.memberRow {
+  flex-wrap: wrap;
+}
+
+.memberRow > :nth-child(2) {
+  min-width: 160px;
+}
+
 .note {
   margin: 0;
   color: var(--ink2);

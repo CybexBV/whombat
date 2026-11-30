@@ -16,6 +16,7 @@ import { useInboxSplit } from '../../features/chats/inboxNav';
 import { DeskUnlockNotice } from '../../features/desk/DeskUnlock';
 import { MessageFilesProvider } from '../../features/messaging/messageFiles';
 import { useOwnerLocaleSync, useWebI18n } from '../../i18n/provider';
+import { appPlaceWords } from '../../i18n/shared';
 import { LinkBanner } from '../../managed/LinkBanner';
 import { MovedBanner } from '../../managed/MovedBanner';
 import { PasskeyNotices } from '../../managed/PasskeyNotices';
@@ -25,8 +26,12 @@ import { useOpenBurrow } from '../routing/openBurrow';
 import { isRememberedMember } from '../services';
 import { AgentsBlockedNotice } from './AgentsBlockedNotice';
 import { AssistantSidebar } from './AssistantSidebar';
-import { assistantConversationPaths, buildAssistantSidebarModel } from './assistantSidebarModel';
-import { channelsSidebar } from './channelsSidebar';
+import {
+  type AssistantNavRow,
+  assistantConversationPaths,
+  buildAssistantSidebarModel,
+} from './assistantSidebarModel';
+import { type ChannelsSidebarSection, channelsSidebar } from './channelsSidebar';
 import { DemoNotice } from './DemoNotice';
 import {
   useBurrowRealtime,
@@ -37,7 +42,7 @@ import {
   useSignOut,
 } from './hooks';
 import { ModalHost, PaneHost } from './hosts';
-import { parseShellLocation } from './location';
+import { parseShellLocation, type ShellLocation } from './location';
 import { NeedsYouBarLink } from './NeedsYouBarLink';
 import { ShellError, ShellLayout, ShellPending } from './ShellLayout';
 import { modalFor, paneFor } from './shellState';
@@ -106,23 +111,25 @@ function OwnerShell({ burrow }: { burrow: string }) {
   // Servers in the menu and its Add a server (servers-connections-places.md): whether the hosts service runs here.
   const { data: hostsStatus } = useHostsStatus({ params: { burrow } }, { retry: false });
   const hosts = useMemo(() => (hostsStatus ? { present: hostsStatus.present } : undefined), [hostsStatus]);
-  // CHANNELS under the places (members-channels.md): Private first, then each channel; none on an older Whombat.
+  // The rooms under Chat (members-channels.md): Private first, then each channel; none on an older Whombat.
   const { data: channelList } = useChannels(burrow);
+  const assistant = useTheAgent(burrow).words.name;
   const channels = useMemo(
     () =>
       channelsSidebar({
         channels: channelList?.channels,
         location,
-        owner: true,
+        viewer: 'owner',
         // Chat's count as its place row had it: Feedback opens from Chat's head, so its new replies count here too.
         privateUnread:
           (rooms.chat?.unread ?? 0) +
           (location.kind === 'room' && location.room === 'feedback' ? 0 : (rooms.feedback?.unread ?? 0)),
         locale: tag,
+        assistant,
         unreadWords: (n) => `${n} ${t('sidebar.unread')}`,
         newChannel: t('mc.channels.new'),
       }),
-    [channelList?.channels, location, rooms.chat?.unread, rooms.feedback?.unread, tag, t],
+    [channelList?.channels, location, rooms.chat?.unread, rooms.feedback?.unread, tag, t, assistant],
   );
   // The model follows the parts of the bootstrap it reads, so the sidebar isn't drawn again on every bootstrap change
   // (an unread count elsewhere, presence).
@@ -149,20 +156,8 @@ function OwnerShell({ burrow }: { burrow: string }) {
         : null,
     [burrowInfo, me, principals, location, things, needs, worst, broken, chats?.chats, hosts, rooms],
   );
-  // Once there is a channel, Chat lives under CHANNELS as Private (with Chat's own menu): no second row for it.
-  const sidebarModel = useMemo(
-    () =>
-      model
-        ? {
-            ...model,
-            channels,
-            nav: channels?.rows.some((r) => r.kind === 'private')
-              ? model.nav.filter((r) => r.id !== 'chat')
-              : model.nav,
-          }
-        : null,
-    [model, channels],
-  );
+  // Chat keeps its row; its rooms hang under it.
+  const sidebarModel = useMemo(() => (model ? { ...model, channels } : null), [model, channels]);
   const paths = useMemo(() => (model ? assistantConversationPaths(model) : []), [model]);
 
   // The shell also listens to the burrow's servers (Whombat ONE-DW30, AP-1275): `hosts.alert`, `hosts.enrollment` and
@@ -264,19 +259,25 @@ function MemberShell({ burrow }: { burrow: string }) {
     [pathname, search],
   );
   const pane = paneFor(location, search as Record<string, unknown>);
+  // An admin is a member with the admin's parts: every channel, New channel (Whombat members-channels.md).
+  const role = useMyRole(burrow);
+  const viewer = role.role === 'member' && role.admin ? 'admin' : 'member';
+  const assistant = useTheAgent(burrow).words.name;
   const { data: channelList } = useChannels(burrow);
   const channels = useMemo(
     () =>
       channelsSidebar({
         channels: channelList?.channels ?? (channelList === undefined ? undefined : []),
         location,
-        owner: false,
+        viewer,
         locale: tag,
+        assistant,
         unreadWords: (n) => `${n} ${t('sidebar.unread')}`,
         newChannel: t('mc.channels.new'),
       }),
-    [channelList, location, tag, t],
+    [channelList, location, viewer, tag, t, assistant],
   );
+  const chatRow = useMemo(() => memberChatRow(location, channels), [location, channels]);
   const burrowInfo = bootstrap?.burrow;
   const me = bootstrap?.me;
   const model = useMemo(
@@ -286,7 +287,7 @@ function MemberShell({ burrow }: { burrow: string }) {
             burrowName: burrowInfo.name,
             burrowSlug: burrowInfo.slug,
             ask: null,
-            nav: [],
+            nav: [chatRow],
             roomPaths: [],
             servers: null,
             things: [],
@@ -304,7 +305,7 @@ function MemberShell({ burrow }: { burrow: string }) {
             member: true,
           }
         : null,
-    [burrowInfo, me, channels],
+    [burrowInfo, me, channels, chatRow],
   );
   const paths = useMemo(() => (channels?.rows ?? []).map((r) => r.href), [channels]);
   useBurrowRealtime(burrow, bootstrap?.realtime.topics);
@@ -355,4 +356,24 @@ function MemberShell({ burrow }: { burrow: string }) {
       </ShellLayout>
     </MessageFilesProvider>
   );
+}
+
+/**
+ * A member's Chat row: the channels hang under it, so it opens them (`/channels`). It is the selected place only while
+ * no room under it is.
+ */
+function memberChatRow(location: ShellLocation, channels: ChannelsSidebarSection | null): AssistantNavRow {
+  const label = appPlaceWords('').chat.label;
+  const roomOpen = channels?.rows.some((r) => r.selected) ?? false;
+  return {
+    id: 'chat',
+    label,
+    href: '/channels',
+    selected: location.kind === 'channel' && !roomOpen,
+    badge: null,
+    badgeTone: null,
+    unread: null,
+    mark: null,
+    ariaLabel: label,
+  };
 }

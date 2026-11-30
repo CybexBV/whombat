@@ -1,7 +1,7 @@
 import type { ChannelPerson, MeResponse } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { describe, expect, it } from 'vitest';
-import { channelPrincipals, memberBootstrap, withChannelPeople } from './members';
+import { channelAudience, channelPrincipals, memberBootstrap, withChannelPeople } from './members';
 import { withMemberBootstrap } from './session/member-bootstrap';
 import type { ApplianceSession, OperationResponse } from './session/types';
 import {
@@ -166,6 +166,15 @@ describe('Settings for people', () => {
     ).toEqual([...MEMBER_SETTINGS_PAGES]);
   });
 
+  it('gives an admin People besides their own pages, and a plain member never', () => {
+    const here = { managed: true, news: true, screens: true, people: true, member: true };
+    const pages = settingsPagesHere({ ...here, admin: true });
+    expect(pages).toContain('people');
+    expect(pages.filter((p) => p !== 'people')).toEqual([...MEMBER_SETTINGS_PAGES]);
+    expect(settingsPagesHere({ ...here, admin: false })).not.toContain('people');
+    expect(settingsPagesHere({ ...here, admin: true, people: false })).not.toContain('people');
+  });
+
   it('gives a member’s Sign-in and security no owner’s details, and their pages their own lines', () => {
     expect(settingsDetailsHere('security', {})).toEqual(['phone', 'audit']);
     expect(settingsDetailsHere('security', { member: true })).toEqual([]);
@@ -177,5 +186,26 @@ describe('Settings for people', () => {
         expect(member[id].line).not.toBe(owner[id].line);
       }
     }
+  });
+});
+
+describe('who sees a channel', () => {
+  const admin: ChannelPerson = { ...(people[1] as ChannelPerson), id: 'prn_ines', name: 'Inès', admin: true };
+  const gone: ChannelPerson = { ...(people[1] as ChannelPerson), id: 'prn_old', removed: true };
+  const all = [...people, admin, gone];
+
+  it('is everyone for a channel open to all, without the assistant or removed people', () => {
+    const ids = channelAudience({ visibility: 'everyone', memberIds: [] }, all).map((p) => p.id);
+    expect(ids).toEqual(['prn_mara', 'prn_sam', 'prn_ines']);
+  });
+
+  it('is the owner, the admins and the members picked for a picked channel', () => {
+    expect(channelAudience({ visibility: 'picked', memberIds: [] }, all).map((p) => p.id)).toEqual([
+      'prn_mara',
+      'prn_ines',
+    ]);
+    expect(
+      channelAudience({ visibility: 'picked', memberIds: ['prn_sam', 'prn_old'] }, all).map((p) => p.id),
+    ).toEqual(['prn_mara', 'prn_sam', 'prn_ines']);
   });
 });

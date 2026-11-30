@@ -362,8 +362,8 @@ export interface WebFixtureOptions {
   protected?: ProtectedFixtureKind;
   /**
    * People and channels (`channelsFixtures.ts`, Whombat members-channels.md): `owner` — Mara's Whombat shared with Sam and
-   * Inès, `# general` and `# launch`, Settings → People; `member` — the same seen by Sam, whose session resolves only the
-   * members' ops. Default: `VITE_FIXTURE_CHANNELS` or the visual suite's `whombat:fixture-channels`; off (null), neither
+   * Inès, its channels (one only for Sam), Settings → People; `member` — the same seen by Sam, whose session resolves only
+   * the members' ops; `admin` — seen by Inès, an admin, whose session also resolves the admin's. Default: `VITE_FIXTURE_CHANNELS` or the visual suite's `whombat:fixture-channels`; off (null), neither
    * `channels.*` nor `members.*` answers, as on a Whombat from before.
    */
   channels?: ChannelsFixtureKind | null;
@@ -1100,7 +1100,7 @@ export function createWebFixtureFetch(options: WebFixtureOptions = {}): typeof f
       const req = input instanceof Request ? input : new Request(input, init);
       const url = new URL(req.url, FIXTURE_BASE_URL);
       if (signedIn && req.method === 'GET' && url.pathname.replace(/^\/api\/v1/, '') === '/me') {
-        if (channelsKind === 'member') return json(memberMe(preferences));
+        if (channelsKind !== 'owner') return json(memberMe(preferences, channelsKind));
         const res = await inner(req);
         const me = (await res.json()) as { memberships: Membership[] };
         return json({ ...me, memberships: me.memberships.map((m) => ({ ...m, role: 'owner' })) });

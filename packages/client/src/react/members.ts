@@ -6,11 +6,12 @@
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MemberAccess, MemberRole } from '@whombat/core';
+import { CHANNEL_ACCESS_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { useMemo } from 'react';
 import { type MyRole, myRoleIn } from '../members';
 import { QUERY_ROOT } from '../query/keys';
 import { sessionOps } from '../session/managed-ops';
-import { useWhombat } from './context';
+import { useSessionProtocol, useWhombat } from './context';
 import { useMe } from './queries';
 
 /** Where `members.list` is kept: an endpoint-shaped key, so `queryKeys.scope('members.list')` finds it. */
@@ -110,4 +111,12 @@ export function useRemoveMember() {
 export function useMyRole(burrow: string | null | undefined): MyRole & { known: boolean } {
   const { data } = useMe(burrow ? {} : null);
   return useMemo(() => ({ ...myRoleIn(data, burrow ?? ''), known: data !== undefined }), [data, burrow]);
+}
+
+/**
+ * Whether the Whombat knows who sees which channel and admins (session minor 26): only then do the apps offer roles,
+ * picking people and channels, and send `role`, `channelIds`, `visibility` or `memberIds`. False while unknown.
+ */
+export function useChannelAccess(): boolean {
+  return protocolAtLeast(useSessionProtocol(), CHANNEL_ACCESS_MINOR);
 }

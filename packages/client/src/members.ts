@@ -17,6 +17,7 @@ import {
   memberAccountEmail,
   type PersonRole,
   type Principal,
+  seesChannel,
 } from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
 import type { InboxRow } from './chat/inbox';
@@ -107,6 +108,25 @@ type MembersErrorCode = (typeof ERROR_CODES)[number];
  */
 export function presentPeople<P extends Pick<ChannelPerson, 'removed'>>(people: readonly P[]): P[] {
   return people.filter((p) => !p.removed);
+}
+
+/**
+ * The people who see a channel (minor 26), as its head's faces and count say: the owner, the admins and, for a channel
+ * open to everyone, every member, else the members picked. Removed people and the assistant are left out. Only for
+ * drawing: the box decides who sees what.
+ */
+export function channelAudience<P extends Pick<ChannelPerson, 'id' | 'kind' | 'role' | 'admin' | 'removed'>>(
+  channel: Pick<Channel, 'visibility' | 'memberIds'>,
+  people: readonly P[],
+): P[] {
+  return presentPeople(people).filter(
+    (p) =>
+      p.kind === 'person' &&
+      seesChannel(channel, {
+        principalId: p.id,
+        role: p.role === 'owner' ? 'owner' : p.admin ? 'admin' : 'member',
+      }),
+  );
 }
 
 /**

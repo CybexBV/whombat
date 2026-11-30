@@ -98,7 +98,7 @@ export interface AssistantSidebarModel {
   thingsKnown: boolean;
   chats: ChatRow[];
   me: Pick<Person, 'id' | 'name' | 'initials' | 'tone' | 'title' | 'avatarUrl'>;
-  /** CHANNELS under the places (`channelsSidebar`); absent or null: none (an older Whombat). */
+  /** The rooms under Chat (`channelsSidebar`); absent or null: none (an older Whombat). */
   channels?: ChannelsSidebarSection | null;
   /** A member's sidebar (members-channels.md): no places, and the account menu without the owner's parts. */
   member?: boolean;
@@ -272,7 +272,7 @@ export function navMenu(
   switch (row.id) {
     case 'chat':
       return [
-        // The owner makes channels here as well as under CHANNELS: where they look for what Chat can do.
+        // The owner makes channels here as well as under Chat: where they look for what Chat can do.
         ...(model.channels?.create
           ? [{ id: 'new-channel' as const, label: model.channels.create, href: null }]
           : []),

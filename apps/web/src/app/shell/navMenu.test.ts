@@ -14,7 +14,7 @@ describe('navMenu', () => {
   });
 
   it('makes a new channel first for an owner whose Whombat has channels', () => {
-    const channels = { heading: 'CHANNELS', rows: [], create: 'New channel' };
+    const channels = { rows: [], create: 'New channel', total: null, nested: true };
     const entries = navMenu(row('chat', '/chat'), { ...owner, channels });
     expect(ids(entries)).toEqual(['new-channel', 'settled', 'clear', 'settle-finished']);
     expect(entries[0]).toMatchObject({ label: 'New channel', href: null });

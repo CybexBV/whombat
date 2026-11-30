@@ -1,17 +1,26 @@
 /**
- * The owner's two channel dialogs (docs/app/decisions/members-channels.md): New channel (a name, an optional topic; the
- * first one is offered as “general”) and Channel settings (rename, the topic, “{assistant} answers everything here”
- * and Archive). Only the owner sees them; the server refuses anyone else anyway.
+ * The two channel dialogs of the owner and admins (docs/app/decisions/members-channels.md): New channel (a name, an
+ * optional topic, the first one offered as “general”, and who sees it) and Channel settings (rename, the topic, who
+ * sees it with a switch per person, “{assistant} answers everything here” and Archive). Who sees it shows only on a
+ * Whombat that knows it; an older one gets neither the choice nor the fields. The server refuses anyone else anyway.
  */
-import { firstChannelName, membersErrorText } from '@whombat/client';
-import { useCreateChannel, useTheAgent, useUpdateChannel } from '@whombat/client/react';
+import { accessChoices, firstChannelName, membersErrorText, membersWords } from '@whombat/client';
+import {
+  useBootstrap,
+  useChannelAccess,
+  useChannelPeople,
+  useCreateChannel,
+  useTheAgent,
+  useUpdateChannel,
+} from '@whombat/client/react';
 import { CHANNEL_NAME_MAX, CHANNEL_TOPIC_MAX, type Channel } from '@whombat/core';
-import { type FormEvent, type Ref, useEffect, useId, useRef, useState } from 'react';
+import { type FormEvent, type Ref, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
 import { Input } from '../../components/Input';
 import { Modal, ModalClose, ModalDescription, ModalTitle } from '../../components/Modal';
 import { ToggleRow } from '../../components/Toggle';
 import { useWebI18n } from '../../i18n/provider';
+import { ChannelPeopleSwitches, ChoiceCards } from './AccessParts';
 import styles from './ChannelDialogs.module.css';
 
 /** Why a channel change didn't go through, in the person's words. */
@@ -79,6 +88,81 @@ function NameAndTopic({
   );
 }
 
+/** Who sees a channel: Everyone or People you pick, then the people with their switches. */
+function WhoSees({
+  burrow,
+  channelName,
+  visibility,
+  onVisibility,
+  picked,
+  onPicked,
+  disabled,
+  keepEveryone = false,
+}: {
+  burrow: string;
+  channelName: string;
+  visibility: Channel['visibility'];
+  onVisibility: (v: Channel['visibility']) => void;
+  picked: ReadonlySet<string>;
+  onPicked: (next: ReadonlySet<string>) => void;
+  disabled: boolean;
+  /** An existing channel moving to picked starts with every member on, so nobody loses it until switched off. */
+  keepEveryone?: boolean;
+}) {
+  const { t, tag } = useWebI18n();
+  const w = membersWords(tag);
+  const { words } = useTheAgent(burrow);
+  const { data } = useChannelPeople(burrow);
+  const { data: bootstrap } = useBootstrap({ params: { burrow } });
+  const choices = useMemo(() => accessChoices(words.name, tag), [words.name, tag]);
+  return (
+    <>
+      <ChoiceCards
+        label={t('mc.channels.whoSees')}
+        name="visibility"
+        value={visibility}
+        onChange={(v) => {
+          if (keepEveryone && v === 'picked' && visibility === 'everyone' && picked.size === 0)
+            onPicked(
+              new Set(
+                (data?.people ?? [])
+                  .filter((p) => p.role === 'member' && !p.admin && !p.removed)
+                  .map((p) => p.id),
+              ),
+            );
+          onVisibility(v);
+        }}
+        disabled={disabled}
+        options={(['everyone', 'picked'] as const).map((v) => ({
+          value: v,
+          label: w.visibility[v].label,
+          hint: w.visibility[v].hint,
+        }))}
+      />
+      <ChannelPeopleSwitches
+        channelName={channelName}
+        visibility={visibility}
+        picked={picked}
+        people={data?.people ?? []}
+        meId={bootstrap?.me.id}
+        accessLabel={(a) => choices.find((c) => c.access === a)?.label ?? a}
+        disabled={disabled}
+        onToggle={(id, on) => {
+          const next = new Set(picked);
+          if (on) next.add(id);
+          else next.delete(id);
+          onPicked(next);
+        }}
+      />
+    </>
+  );
+}
+
+/** Whether two lists of members hold the same people, in any order. */
+function samePeople(a: ReadonlySet<string>, b: readonly string[]): boolean {
+  return a.size === b.length && b.every((id) => a.has(id));
+}
+
 export interface NewChannelDialogProps {
   burrow: string;
   open: boolean;
@@ -88,12 +172,15 @@ export interface NewChannelDialogProps {
   onCreated: (channel: Channel) => void;
 }
 
-/** New channel: a name (the first offered as “general”), an optional topic, Make channel. */
+/** New channel: a name (the first offered as “general”), an optional topic, who sees it, Make channel. */
 export function NewChannelDialog({ burrow, open, onOpenChange, first, onCreated }: NewChannelDialogProps) {
   const { t, tag } = useWebI18n();
   const create = useCreateChannel(burrow);
+  const access = useChannelAccess();
   const [name, setName] = useState('');
   const [topic, setTopic] = useState('');
+  const [visibility, setVisibility] = useState<Channel['visibility']>('everyone');
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   // A fresh dialog each time it opens, with the name ready to type over.
@@ -101,6 +188,8 @@ export function NewChannelDialog({ burrow, open, onOpenChange, first, onCreated 
     if (!open) return;
     setName(first ? firstChannelName(tag) : '');
     setTopic('');
+    setVisibility('everyone');
+    setPicked(new Set());
     setError(null);
     const timer = window.setTimeout(() => nameRef.current?.select(), 30);
     return () => window.clearTimeout(timer);
@@ -116,6 +205,8 @@ export function NewChannelDialog({ burrow, open, onOpenChange, first, onCreated 
       const result = await create.mutateAsync({
         name: trimmed,
         ...(topic.trim() ? { topic: topic.trim() } : {}),
+        // An older Whombat would drop these and open the channel to everyone: sent only where they hold.
+        ...(access && visibility === 'picked' ? { visibility, memberIds: [...picked] } : {}),
       });
       if (result.status === 'ok') {
         onCreated(result.data.channel);
@@ -132,9 +223,22 @@ export function NewChannelDialog({ burrow, open, onOpenChange, first, onCreated 
       <form className={styles.form} onSubmit={submit} noValidate data-new-channel="">
         <div className={styles.heading}>
           <ModalTitle className={styles.title}>{t('mc.channels.new')}</ModalTitle>
-          <ModalDescription className={styles.description}>{t('mc.channels.newLine')}</ModalDescription>
+          <ModalDescription className={styles.description}>
+            {access && visibility === 'picked' ? t('mc.channels.newLinePicked') : t('mc.channels.newLine')}
+          </ModalDescription>
         </div>
         <NameAndTopic name={name} topic={topic} onName={setName} onTopic={setTopic} nameRef={nameRef} />
+        {access ? (
+          <WhoSees
+            burrow={burrow}
+            channelName={trimmed}
+            visibility={visibility}
+            onVisibility={setVisibility}
+            picked={picked}
+            onPicked={setPicked}
+            disabled={create.isPending}
+          />
+        ) : null}
         {error ? (
           <p className={styles.error} role="alert">
             {error}
@@ -168,9 +272,12 @@ export function ChannelSettingsDialog({ burrow, channel, onClose, onArchived }: 
   const { t, tag } = useWebI18n();
   const { words } = useTheAgent(burrow);
   const update = useUpdateChannel(burrow);
+  const access = useChannelAccess();
   const [name, setName] = useState('');
   const [topic, setTopic] = useState('');
   const [all, setAll] = useState(false);
+  const [visibility, setVisibility] = useState<Channel['visibility']>('everyone');
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const id = channel?.id ?? null;
   // biome-ignore lint/correctness/useExhaustiveDependencies: filled again only when another channel's dialog opens
@@ -179,6 +286,8 @@ export function ChannelSettingsDialog({ burrow, channel, onClose, onArchived }: 
     setName(channel.name);
     setTopic(channel.topic ?? '');
     setAll(channel.assistantListens === 'all');
+    setVisibility(channel.visibility);
+    setPicked(new Set(channel.memberIds));
     setError(null);
   }, [id]);
 
@@ -200,11 +309,15 @@ export function ChannelSettingsDialog({ burrow, channel, onClose, onArchived }: 
     event.preventDefault();
     if (!channel || !trimmed || update.isPending) return;
     const listens: Channel['assistantListens'] = all ? 'all' : 'mentions';
+    const memberIds = visibility === 'picked' ? [...picked] : [];
+    const seenChanged =
+      access && (visibility !== channel.visibility || !samePeople(new Set(memberIds), channel.memberIds));
     const body = {
       conversationId: channel.id,
       ...(trimmed !== channel.name ? { name: trimmed } : {}),
       ...(topic.trim() !== (channel.topic ?? '') ? { topic: topic.trim() } : {}),
       ...(listens !== channel.assistantListens ? { assistantListens: listens } : {}),
+      ...(seenChanged ? { visibility, memberIds } : {}),
     } as const;
     if (Object.keys(body).length === 1) {
       onClose();
@@ -221,6 +334,18 @@ export function ChannelSettingsDialog({ burrow, channel, onClose, onArchived }: 
             <ModalTitle className={styles.title}>{t('mc.channels.settings')}</ModalTitle>
           </div>
           <NameAndTopic name={name} topic={topic} onName={setName} onTopic={setTopic} />
+          {access ? (
+            <WhoSees
+              burrow={burrow}
+              channelName={channel.name}
+              visibility={visibility}
+              onVisibility={setVisibility}
+              picked={picked}
+              onPicked={setPicked}
+              disabled={update.isPending}
+              keepEveryone
+            />
+          ) : null}
           <ToggleRow
             label={t('mc.channels.listensAll', { assistant: words.name })}
             hint={t('mc.channels.listensAllHint', { assistant: words.name })}

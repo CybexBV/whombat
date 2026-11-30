@@ -99,7 +99,9 @@ function fixtureSession(options: WebFixtureOptions, voice: FakeVoice | null = nu
     account:
       channelsKind === 'member'
         ? { id: 'acc_sam-rivera', name: 'Sam Rivera' }
-        : { id: 'acc_mara', name: 'Mara Okafor' },
+        : channelsKind === 'admin'
+          ? { id: 'acc_ines-laurent', name: 'Inès Laurent' }
+          : { id: 'acc_mara', name: 'Mara Okafor' },
   }).session;
 }
 
