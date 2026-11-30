@@ -413,12 +413,31 @@ describe('a member’s session', () => {
       code: 'stream_refused',
       details: { code: 'not_found' },
     });
+    // A read too long for one message comes through an export stream, with the same channel checks.
     const exported = await noor.c.open({
       kind: 'export',
       op: 'messages.list',
       input: { params: { burrow: 'burrow-hq', conversationId: channelId }, query: {} },
     } as never);
-    expect(exported.answer).toMatchObject({ t: 'error', details: { code: 'not_allowed' } });
+    expect(exported.answer).toMatchObject({ t: 'opened', meta: { kind: 'export' } });
+    const read = JSON.parse(new TextDecoder().decode((await noor.c.readStream(exported.stream)).bytes));
+    expect(read.messages.length).toBeGreaterThan(0);
+    const owners = await noor.c.open({
+      kind: 'export',
+      op: 'messages.list',
+      input: { params: { burrow: 'burrow-hq', conversationId: IDS.dmDusty }, query: {} },
+    } as never);
+    expect(owners.answer).toMatchObject({
+      t: 'error',
+      code: 'stream_refused',
+      details: { code: 'not_found' },
+    });
+    const ownerOnly = await noor.c.open({
+      kind: 'export',
+      op: 'audit.export',
+      input: { params: { burrow: 'burrow-hq' } },
+    } as never);
+    expect(ownerOnly.answer).toMatchObject({ t: 'error', code: 'stream_refused' });
   });
 
   it('an access the owner changes holds from the next request', async () => {

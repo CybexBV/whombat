@@ -952,8 +952,8 @@ export class SessionConnection {
         await refuse('A screen opens no streams.', { code: 'not_allowed' });
         return;
       }
-      // A member opens only a file of a channel (or a face) and an upload into a channel: never an export, a canvas, a
-      // console, a backup file or a voice recording.
+      // A member opens only a file of a channel (or a face), an upload into a channel and a read of theirs too long for
+      // one message: never a file export, a canvas, a console, a backup file or a voice recording.
       if (isMemberSession(principal) && !memberStream(msg.spec)) {
         await refuse('That isn’t available here.', { code: 'not_allowed' });
         return;
@@ -1010,9 +1010,12 @@ export class SessionConnection {
   }
 }
 
-/** The streams a member's session may open: an attachment's download and an upload into a reservation of theirs. */
+/**
+ * The streams a member's session may open: an attachment's download, an upload into a reservation of theirs and an
+ * export of one of their reads (`openExport` lets only those through, checked as their requests are).
+ */
 export function memberStream(spec: Extract<ClientMessage, { t: 'open' }>['spec']): boolean {
   if (spec.kind === 'download') return spec.resource.type === 'attachment';
   if (spec.kind === 'upload') return spec.target.type === 'attachment';
-  return false;
+  return spec.kind === 'export';
 }

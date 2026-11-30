@@ -154,7 +154,8 @@ a full set. The certificate watch judges every served host; Cloudflare's two cer
   refused. A member's app below session minor 24 is told to update and closed, at the hello and when a session that
   joined on its own connection becomes a member's. Streams: only downloads of files on
   channels' messages, their own unsent uploads and people's photos (`files/access.ts`), and uploads into their own
-  reservations in a channel; exports, canvases, consoles, backup files and voice recordings are refused. Realtime: only
+  reservations in a channel, and an export of one of their own reads (a channel's thread too long for one message, checked
+  as their requests are); other exports, canvases, consoles, backup files and voice recordings are refused. Realtime: only
   their own `me:` topic and the `conv:` topics of live channels, and every event is checked again as it is delivered
   (live or replayed): a channel's own events, and on `me:` what is about a channel and about their own account (their
   `person.updated`, their notifications; `realtime/hub.ts` `memberMayReceive`). `me.get` and the welcome name each

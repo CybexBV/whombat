@@ -292,10 +292,12 @@ export async function openExport(
   dispatcher: SessionDispatcher,
   spec: Extract<StreamSpec, { kind: 'export' }>,
 ): Promise<OpenedStream> {
-  if (isMemberSession(ctx.principal)) throw memberRefused();
   const resolved = dispatcher.resolve(ctx.principal, spec.op);
   if (!resolved.ok) throw new ApiError('not_allowed', `${spec.op} can’t be exported.`);
   const op = resolved.spec;
+  // A member reads a long channel thread this way when it outgrows one message: only their own reads, which run
+  // through the same channel checks as their requests (`runApi`).
+  if (isMemberSession(ctx.principal) && (op.source !== 'api' || op.mutating)) throw memberRefused();
   const diagnostics = op.op === 'diagnostics.download';
   const sessionRead =
     op.source === 'session' && (SESSION_EXPORT_OPS.has(op.op) || SESSION_EXPORT_READS.has(op.op));
