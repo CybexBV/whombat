@@ -26,6 +26,7 @@ export * from './council';
 export * from './councilSetups';
 export * from './delegation';
 export * from './delegationAi';
+export * from './digger';
 export * from './featureRequest';
 export * from './files';
 export * from './gateway';

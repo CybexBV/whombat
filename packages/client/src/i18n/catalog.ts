@@ -105,7 +105,7 @@ const CLIENT_EN = {
   'settings.page.ai.title': 'AI and model',
   'settings.page.ai.line': 'Sign-in, model and effort, web search',
   'settings.page.ai.terms':
-    'ai sign-in claude chatgpt model effort ai programs gateway custom model web search brave usage cost spend advanced',
+    'ai sign-in claude chatgpt model effort ai programs gateway custom model web search brave usage cost spend advanced digger',
   'settings.page.may.title': 'What {Name} may do',
   'settings.page.may.line': 'Permissions, keys, your home network',
   'settings.page.may.terms':
@@ -1448,7 +1448,7 @@ const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
   'settings.page.ai.title': 'AI en model',
   'settings.page.ai.line': 'Inloggen, model en inspanning, zoeken op internet',
   'settings.page.ai.terms':
-    'ai inloggen claude chatgpt model inspanning ai-programma’s gateway eigen model zoeken brave gebruik kosten geavanceerd',
+    'ai inloggen claude chatgpt model inspanning ai-programma’s gateway eigen model zoeken brave gebruik kosten geavanceerd digger',
   'settings.page.may.title': 'Wat {Name} mag doen',
   'settings.page.may.line': 'Rechten, sleutels, je thuisnetwerk',
   'settings.page.may.terms':

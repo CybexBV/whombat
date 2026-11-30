@@ -123,8 +123,8 @@ export const BOX_SETTINGS = {
     'Let the assistant’s commands reach your local network, or not',
   ),
   'burrows.setAiGateway': ask('advanced.ai', 'Send the AI through the AI gateway, or stop'),
-  'burrows.setDiggerAllTurns': change('advanced.ai', 'Run every turn Digger can run on Digger, or stop'),
-  'burrows.setDiggerNewChats': change('advanced.ai', 'Start new private chats on Digger, or stop'),
+  'burrows.setDiggerAllTurns': change('advanced.ai', 'Use Digger to run the assistant, or switch back'),
+  'burrows.setDiggerNewChats': change('advanced.ai', 'Use Digger for new private chats only, or switch off'),
   'burrows.setLocalModel': never(
     'advanced.ai',
     'Set a custom AI model (https service or network server; may need a key)',

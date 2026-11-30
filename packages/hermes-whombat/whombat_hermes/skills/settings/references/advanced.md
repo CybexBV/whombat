@@ -2,13 +2,13 @@
 
 ## Settings → AI and model → AI on this Whombat (`advanced.ai`)
 
-The AI programs, the AI gateway and a custom AI model (an OpenAI-compatible service over https like OpenRouter or Google Gemini, or a model server on your network).
+The AI programs, Digger (on Beta), the AI gateway and a custom AI model (an OpenAI-compatible service over https like OpenRouter or Google Gemini, or a model server on your network).
 
 - Remove the custom AI model — `burrows.clearLocalModel` · change, always asks
 - Turn off web search — `burrows.clearWebSearch` · change, always asks
 - Send the AI through the AI gateway, or stop — `burrows.setAiGateway` · change, always asks
-- Run every turn Digger can run on Digger, or stop — `burrows.setDiggerAllTurns` · change
-- Start new private chats on Digger, or stop — `burrows.setDiggerNewChats` · change
+- Use Digger to run the assistant, or switch back — `burrows.setDiggerAllTurns` · change
+- Use Digger for new private chats only, or switch off — `burrows.setDiggerNewChats` · change
 - Set a custom AI model (https service or network server; may need a key) — `burrows.setLocalModel` · theirs: send them there
 - Turn on web search with a Brave Search key — `burrows.setWebSearch` · theirs: send them there
 - Test the custom AI model — `burrows.testLocalModel` · theirs: send them there
