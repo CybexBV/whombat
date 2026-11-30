@@ -150,10 +150,12 @@ export function WhatsNewNoticeView({ notice }: { notice: WhatsNewNoticeState }) 
           {whatsNewTextHere.notice}
         </Text>
         <View style={{ flex: 1 }} />
-        <Text size={14} weight={500} lh={1.3} color={theme.colors.brand} numberOfLines={1}>
-          {whatsNewTextHere.link}
-        </Text>
-        <ChevronRight size={16} color={theme.colors.brand} strokeWidth={1.75} />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+          <Text size={14} weight={500} lh={1.3} color={theme.colors.brand} numberOfLines={1}>
+            {whatsNewTextHere.link}
+          </Text>
+          <ChevronRight size={16} color={theme.colors.brand} strokeWidth={1.75} />
+        </View>
       </Pressable>
       <Pressable
         accessibilityRole="button"

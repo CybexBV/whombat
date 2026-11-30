@@ -85,6 +85,7 @@ export function UpdateProgressRow({ follow }: { follow: UpdateFollow }) {
       <View
         accessible={false}
         importantForAccessibility="no-hide-descendants"
+        accessibilityElementsHidden
         style={{ flexDirection: 'row', gap: 6 }}
       >
         {view.steps.map((s) => (
