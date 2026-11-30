@@ -225,7 +225,7 @@ by the implementer (feedback-decide-yourself). Not in the mocks (B-05): Settings
   The overview's chips keep the name only; their tooltip says “{tagline} · {address}”.
 - **AP-3803 Android's found rows** show the same tagline on a line of its own between the name and the address (13, ink2,
   one line), cheap because `FoundRow` carries it.
-- **AP-3804 Android opens `found=1`** as Add a connection (`settings/connections/add`), where Found on your network is
+- **AP-3804 Superseded in part by connections-add-steady.md AP-10123 (it opens at the On your network chip).** **Android opens `found=1`** as Add a connection (`settings/connections/add`), where Found on your network is
   at the top under the search field; another page in the link wins, as on the web.
 - **AP-3805 A refused session sign-in keeps the server's words.** Since 0.97 a token sign-in may be a password
   Whombat signs in with for a session (Pi-hole, Nginx Proxy Manager; now Synology and QNAP). The server's `check_failed`

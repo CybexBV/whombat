@@ -159,7 +159,9 @@ describe('the assistant’s card opens the phone’s screen (AP-1704)', () => {
     expect(guideAppUrl('/settings?tab=connections&connection=imap')).toBe(
       'whombat://settings/connections/account/imap',
     );
-    expect(guideAppUrl('/settings?tab=connections&found=1')).toBe('whombat://settings/connections/add');
+    expect(guideAppUrl('/settings?tab=connections&found=1')).toBe(
+      'whombat://settings/connections/add?found=1',
+    );
     // Other account pages keep opening the web.
     expect(guideAppUrl('/settings?tab=connections&connection=google')).toBeNull();
   });

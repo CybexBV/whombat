@@ -5,8 +5,10 @@ import { catalogEntry } from '@whombat/core/domain';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fixtureServices, renderApp } from '../../test/renderApp';
 
-/** Add a connection, where the full section is (connections-redesign.md AP-1162), on the Connections page. */
+/** Add a connection under All, where the scan's one line is (connections-add-steady.md AP-10120). */
 const ADD = '/connections?connection=add';
+/** Add a connection at On your network, where the full section is (AP-3801, AP-10121). */
+const NETWORK = '/connections?connection=add&found=1';
 
 /**
  * The fixture scan (catalogFixtures.ts) runs for three polls, then finds Proxmox VE, Home Assistant (the burrow's own
@@ -17,6 +19,13 @@ async function scanned() {
   await vi.advanceTimersByTimeAsync(DISCOVERY_POLL_MS * 4);
   await within(found).findByText(/^Looked in /);
   return found;
+}
+
+/** The strip's chips (and “+2 more”), by what each found. */
+function chips(strip: HTMLElement): string[] {
+  return within(strip)
+    .queryAllByRole('listitem')
+    .map((li) => li.dataset.found ?? li.textContent ?? '');
 }
 
 function listed(found: HTMLElement): string[] {
@@ -38,7 +47,7 @@ describe('found on your network: connected ones left out, hide one (Whombat CS-5
 
   it('lists what isn’t connected, hides one for the burrow and shows it again', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    renderApp(ADD, fixtureServices({ connectors: 'connected' }));
+    renderApp(NETWORK, fixtureServices({ connectors: 'connected' }));
     const found = await scanned();
     expect(listed(found)).toEqual(['proxmox', 'portainer', 'grafana', 'synology', 'qnap', 'server']);
     expect(within(found).queryByText('Connected')).toBeNull();
@@ -88,7 +97,7 @@ describe('found on your network: connected ones left out, hide one (Whombat CS-5
 
   it('says so when everything it found is connected or hidden, and keeps the toggle', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    renderApp(ADD, fixtureServices({ connectors: 'connected' }));
+    renderApp(NETWORK, fixtureServices({ connectors: 'connected' }));
     const found = await scanned();
     for (const [name, url] of [
       ['Proxmox VE', 'https://192.168.1.10:8006'],
@@ -116,7 +125,7 @@ describe('found on your network on the overview and Add a connection (AP-1161, A
     vi.useRealTimers();
   });
 
-  it('names what is new in a strip of chips; a chip opens its connect page, See all opens Add a connection', async () => {
+  it('names what is new in a strip of chips; a chip opens its connect page, See all opens On your network', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     // The overview: Settings → Connections.
     const app = renderApp('/settings?tab=connections', fixtureServices({ connectors: 'connected' }));
@@ -126,16 +135,17 @@ describe('found on your network on the overview and Add a connection (AP-1161, A
     await vi.advanceTimersByTimeAsync(DISCOVERY_POLL_MS * 4);
     const strip = await screen.findByRole('region', { name: 'On your network' });
     // Four chips, then how many more (AP-1161).
-    expect(
-      within(strip)
-        .getAllByRole('listitem')
-        .map((li) => li.dataset.found ?? li.textContent),
-    ).toEqual(['proxmox', 'portainer', 'grafana', 'synology', '+2 more']);
+    expect(chips(strip)).toEqual(['proxmox', 'portainer', 'grafana', 'synology', '+2 more']);
     // No Hide, no scanning controls: those are on Add a connection.
     expect(within(strip).queryByRole('button')).toBeNull();
 
+    await user.click(within(strip).getByRole('link', { name: 'See all' }));
+    await waitFor(() => expect(app.location()).toBe(NETWORK));
+    const found = await scanned();
+    expect(listed(found)).toEqual(['proxmox', 'portainer', 'grafana', 'synology', 'qnap', 'server']);
+
     await user.click(
-      within(strip).getByRole('link', { name: 'Connect Portainer at https://192.168.1.30:9443' }),
+      within(found).getByRole('link', { name: 'Connect Portainer at https://192.168.1.30:9443' }),
     );
     await waitFor(() =>
       expect(app.location()).toBe('/connections?connection=portainer&url=https%3A%2F%2F192.168.1.30%3A9443'),
@@ -143,11 +153,33 @@ describe('found on your network on the overview and Add a connection (AP-1161, A
     // A new connection's page goes back to Add a connection (AP-1165).
     await user.click(await screen.findByRole('link', { name: '← Add a connection' }));
     await waitFor(() => expect(app.location()).toBe(ADD));
-    const found = await scanned();
-    expect(listed(found)).toEqual(['proxmox', 'portainer', 'grafana', 'synology', 'qnap', 'server']);
-    expect(screen.getByRole('button', { name: 'On your network 6' }).getAttribute('aria-pressed')).toBe(
-      'false',
+  });
+
+  it('keeps one line on top of All from the start, and See all switches to the full section', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderApp(ADD, fixtureServices({ connectors: 'connected' }));
+    // There while it looks, saying so, above the tiles; the full section waits behind its chip.
+    const strip = await screen.findByRole('region', { name: 'On your network' });
+    expect(within(strip).getByRole('status')).toBeTruthy();
+    const notion = screen.getByRole('link', { name: 'Connect Notion' });
+    expect(strip.compareDocumentPosition(notion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'ON YOUR NETWORK' })).toBeNull();
+
+    // What it found, all of it in the one row, and the tiles where they were.
+    await vi.advanceTimersByTimeAsync(DISCOVERY_POLL_MS * 4);
+    await waitFor(() =>
+      expect(chips(strip)).toEqual(['proxmox', 'portainer', 'grafana', 'synology', 'qnap', 'server']),
     );
+    expect(screen.getByRole('link', { name: 'Connect Notion' })).toBe(notion);
+    expect(screen.queryByRole('region', { name: 'ON YOUR NETWORK' })).toBeNull();
+
+    await user.click(within(strip).getByRole('button', { name: 'See all' }));
+    const chip = screen.getByRole('button', { name: 'On your network 6' });
+    expect(chip.getAttribute('aria-pressed')).toBe('true');
+    expect(document.activeElement).toBe(chip);
+    const found = await screen.findByRole('region', { name: 'ON YOUR NETWORK' });
+    expect(listed(found)).toEqual(['proxmox', 'portainer', 'grafana', 'synology', 'qnap', 'server']);
+    expect(screen.queryByRole('link', { name: 'Connect Notion' })).toBeNull();
   });
 
   it('opens Add a connection at On your network from the assistant’s link (DF-05, AP-3801)', async () => {
@@ -167,16 +199,27 @@ describe('found on your network on the overview and Add a connection (AP-1161, A
     expect(screen.getByRole('link', { name: 'Connect Notion' })).toBeTruthy();
   });
 
-  it('narrows the section with the search box, and steps aside when nothing found matches', async () => {
+  it('narrows the line and the section with the search box, and steps aside when nothing found matches', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderApp(ADD, fixtureServices({ connectors: 'connected' }));
-    const found = await scanned();
+    const strip = await screen.findByRole('region', { name: 'On your network' });
+    await vi.advanceTimersByTimeAsync(DISCOVERY_POLL_MS * 4);
+    await waitFor(() => expect(chips(strip)).toHaveLength(6));
     const search = screen.getByRole('searchbox', { name: 'Search connections' });
+    await user.type(search, 'graf');
+    expect(chips(strip)).toEqual(['grafana']);
+    await user.clear(search);
+    await user.type(search, 'notion');
+    expect(screen.queryByRole('region', { name: 'On your network' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Connect Notion' })).toBeTruthy();
+
+    await user.clear(search);
+    await user.click(screen.getByRole('button', { name: 'On your network 6' }));
+    const found = await screen.findByRole('region', { name: 'ON YOUR NETWORK' });
     await user.type(search, 'graf');
     expect(listed(found)).toEqual(['grafana']);
     await user.clear(search);
     await user.type(search, 'notion');
     expect(screen.queryByRole('region', { name: 'ON YOUR NETWORK' })).toBeNull();
-    expect(screen.getByRole('link', { name: 'Connect Notion' })).toBeTruthy();
   });
 });

@@ -27,7 +27,8 @@ import {
 } from '@whombat/core/domain';
 import { ACCOUNT_PAGES_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { ChevronRight, MessageSquareText, Plus, Search, Server } from 'lucide-react';
-import { type ReactNode, useId, useState } from 'react';
+import { type ReactNode, useId, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { ConnectionPage } from '../../app/routing/search';
 import { ButtonLink } from '../../components/Button';
 import { Chip } from '../../components/Chip';
@@ -601,9 +602,10 @@ function RowLink({
 }
 
 /**
- * Add a connection's body (AP-1162…AP-1164): the search box, the chips, On your network (the full section), the
- * tiles by category, and “Not in the list?”. Also the overview's own body while nothing is connected (AP-1166).
- * `initial` is the chip it opens with (On your network for `&found=1`, AP-3801); where the viewer can't scan, All.
+ * Add a connection's body (AP-1162…AP-1164, AP-10120…AP-10122): the search box, the chips, and under All one steady
+ * line of what the scan found, the tiles by category and “Not in the list?”; under On your network the full section.
+ * Also the overview's own body while nothing is connected (AP-1166). `initial` is the chip it opens with (On your
+ * network for `&found=1`, AP-3801); where the viewer can't scan, All.
  */
 function AddConnection({
   burrow,
@@ -635,6 +637,12 @@ function AddConnection({
   );
   const groups = groupByCategory(matching);
   const nothing = picked !== 'network' && groups.length === 0;
+  const networkChip = useRef<HTMLButtonElement>(null);
+  // See all's button goes with the switch: the focus moves to the chip that is now picked.
+  const seeAll = () => {
+    flushSync(() => setShow('network'));
+    networkChip.current?.focus();
+  };
   return (
     <div className={c.add}>
       <label className={c.addSearch} htmlFor={searchId}>
@@ -660,6 +668,7 @@ function AddConnection({
         </Chip>
         {network && (
           <Chip
+            ref={networkChip}
             active={picked === 'network'}
             count={networkCount > 0 ? networkCount : undefined}
             onClick={() => setShow('network')}
@@ -673,9 +682,8 @@ function AddConnection({
           </Chip>
         ))}
       </fieldset>
-      {network && (picked === 'all' || picked === 'network') && (
-        <FoundOnNetwork found={found} query={query} />
-      )}
+      {network && picked === 'all' && <FoundStrip found={found} query={query} onSeeAll={seeAll} />}
+      {network && picked === 'network' && <FoundOnNetwork found={found} query={query} />}
       {picked !== 'network' &&
         (nothing ? (
           <div className={settings.card}>
