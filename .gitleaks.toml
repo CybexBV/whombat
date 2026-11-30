@@ -80,6 +80,7 @@ paths = [
   '''^packages/core/src/vault/ssh\.test\.ts$''',
   '''^packages/core/src/vault/ssh\.ts$''',
   '''^packages/core/src/vault/totp\.test\.ts$''',
+  '''^packages/digger/src/browser/redaction\.test\.ts$''',
   '''^packages/fixtures/src/community\.ts$''',
   '''^packages/hermes-whombat/tests/test_directsdk\.py$''',
   '''^packages/protocol/src/bytes\.test\.ts$''',
