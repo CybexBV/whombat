@@ -30,9 +30,10 @@ import type { ChatSubject } from '@whombat/core';
 import { useCallback, useMemo, useState } from 'react';
 import { Platform, View } from 'react-native';
 import { useBurrowBase, useNow } from '../data/BurrowProvider';
+import { channelTakenAway } from '../data/channelAccess';
 import { jobParts, threadJob } from '../data/job';
 import { conversationLoadError, threadHeader } from '../data/messages';
-import { useRole } from '../data/role';
+import { useManagesChannels, useRole } from '../data/role';
 import { channelHint } from '../data/rooms';
 import { threadQuery } from '../data/threadPages';
 import { settleCopy, settledWhen, settleOffer } from '../data/threadSettle';
@@ -76,7 +77,10 @@ export function ThreadScreen({ route, navigation }: Props) {
   const rooms = useChatRooms(owner ? slug : null);
   const conversationId = query.data?.conversationId ?? null;
   // A thread of a channel (members-channels.md): shared, settled and read as the channel's.
-  const channel = useChannels(slug).data?.channels.find((c) => c.id === conversationId) ?? null;
+  const channels = useChannels(slug).data?.channels;
+  const channel = channels?.find((c) => c.id === conversationId) ?? null;
+  // A member taken out of the channel loses it at once, also while one of its threads is open here.
+  const takenAway = channelTakenAway({ manages: useManagesChannels(), channels, conversationId });
   const room = channel ? null : roomOfConversation(rooms, query.data?.conversationId);
   // Whether it can settle now: the room's threads (the list Chat already reads) say whether the agent works on it or it
   // waits for the person; a turn going on in it now says the first.
@@ -145,6 +149,14 @@ export function ThreadScreen({ route, navigation }: Props) {
     settle({ rootId: messageId, room }, true);
     goBack();
   };
+
+  if (takenAway)
+    return (
+      <Screen>
+        <ChatHeader onBack={goBack} backLabel={back} title={header.title} />
+        <ErrorState text={tMobile('channel.gone')} />
+      </Screen>
+    );
 
   if (!query.data) {
     const failure = query.error ? conversationLoadError(query.error, rawLocale) : null;

@@ -21,15 +21,24 @@ const channel = (id: string, name: string, o: Partial<Channel> = {}): Channel =>
 
 describe('members on the client', () => {
   it('reads the viewer’s role; no role is the owner, a member without access asks', () => {
-    expect(myRoleIn({ memberships: [membership({})] }, 'home')).toEqual({ role: 'owner', access: null });
+    expect(myRoleIn({ memberships: [membership({})] }, 'home')).toEqual({
+      role: 'owner',
+      access: null,
+      admin: false,
+    });
     expect(myRoleIn({ memberships: [membership({ role: 'member', access: 'talk' })] }, 'bur_home')).toEqual({
       role: 'member',
       access: 'talk',
+      admin: false,
     });
     expect(myRoleIn({ memberships: [membership({ role: 'member' })] }, 'home')).toEqual({
       role: 'member',
       access: 'ask',
+      admin: false,
     });
+    expect(
+      myRoleIn({ memberships: [membership({ role: 'member', access: 'ask', admin: true })] }, 'home').admin,
+    ).toBe(true);
     expect(myRoleIn(undefined, 'home').role).toBe('owner');
   });
 

@@ -41,13 +41,22 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   the requested limit plus one; an unpaged thread reads every reply. Cursor timestamps retain database precision.
   Read models group ordered message reactions and work children by parent once per read, with maps for plan
   references, preserving each query's child order without repeatedly scanning the whole result.
-- **Channels** (`apps/server/src/channels/`): rooms everyone on the Whombat shares (`conversations.kind = 'channel'`),
+- **Channels** (`apps/server/src/channels/`): rooms people on the Whombat share (`conversations.kind = 'channel'`),
   threaded like Chat and using its thread machinery (`chats/read.ts` `listThreadsIn`, `chats/unread.ts`,
-  `chats/settle.ts`). Only the owner makes, renames, sets the topic of, sets whether the assistant answers every
-  message in, and archives a channel (`channels.create`, `channels.update`; a member gets `owner_only`); each change is
-  a signed event with ids only (`channel.created`, `channel.updated`) and everyone on the Whombat hears
-  `channels.changed` on their `me` topic. `channels.list` gives each viewer their own unread threads and mentions
-  (archived channels only with `archived=true`); an app before session minor 24 gets none, the other lists
+  `chats/settle.ts`). A channel is open to everyone (`channel_visibility` null) or to the members picked
+  (`picked`, one `channel_members` row each, from `0055_channel_access`). One rule says who sees one
+  (`channels/access.ts`): the owner and admins see every channel, archived ones too; a member sees the ones open to
+  everyone and the ones they were picked for, never an archived one; any other channel answers `not_found`. The
+  channels list, a channel's routes, the member guard, live frames, file reads, notifications, badges and the
+  assistant's reads all ask it. The owner or an admin makes, renames, sets the topic of, sets whether the assistant
+  answers every message in, sets who sees, and archives a channel (`channels.create`, `channels.update` with
+  `visibility` and `memberIds`; a member gets `owner_only`, and only live members who aren't admins can be picked).
+  Opening a channel to everyone clears its picked members. Each change is a signed event with ids only
+  (`channel.created`, `channel.updated`), and everyone who saw the channel before or sees it after hears
+  `channels.changed` on their `me` topic. `channels.list` gives each viewer the channels they see, each with its own
+  unread threads, mentions, `visibility`, `memberIds` and `working` (a turn of the assistant queued or running in
+  one of its threads; `channels/working.ts` follows `dispatch.updated` and tells the channel's people when that flips).
+  Archived channels come only with `archived=true`, and only to the owner and admins. An app before session minor 24 gets none, the other lists
   (`chats.list`, the conversations) never carry a channel, and such an app reads no channel or message in one
   (`messages.list`, `.get`, `.thread`, `conversations.get`: `not_found`), no run asked in one (`runs.list`, `.get`,
   `.log`, the run's frames) and finds none in search. `channels.people`
@@ -56,12 +65,16 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   threads with their own markers (`chats/read-thread.ts` `readsThreads`; a read sends the badge to the reader alone
   and reads their notifications of that thread on all their devices); a settle sends `channel.settled` on the
   channel's topic, and the settle round covers channels by the owner's preferences. A message in a channel notifies
-  the people it mentions and those who wrote in its thread, members included, each with their own badge
-  (`personUnreadCounts`); an archived channel notifies and counts for the owner alone. A member's own bell isn't kept,
+  the people it mentions and those who wrote in its thread, among those who see the channel, each with their own badge
+  (`personUnreadCounts`); an archived channel notifies and counts for the owner and admins alone. A turn a member asked
+  for leaves the channels that member doesn't see out of what the assistant reads and finds (`mcp/tools.ts`
+  `hiddenFromAsker`, `read_conversation`, `search`), and its prompt says so. A member's own bell isn't kept,
   so `conversations.setNotify` isn't on their session. A connection approval's arguments are filled in for the owner
   and the agent that asked only; a member sees an approval card's state, never its command or how its run went
   (`members/approval-view.ts`, on reads and live frames). A member never gets a Chat of their own or the welcome. A
-  backup file is schema 7 only when it holds a channel or a member (its directory counts), else 6, as before them. A
+  backup file keeps who sees each channel and who is an admin; it is schema 8 when it holds a picked channel or an
+  admin, 7 when it holds a channel or a member (its directory counts), else 6, so an older reader never opens a picked
+  channel to everyone. A
   channel's thread links as a Chat link. [members-channels.md](../decisions/members-channels.md)
 - **Search** (`read/search.ts`): Postgres full-text search over `search_documents` (English stems and the words as
   written), kept in sync by the pipeline and paged by a keyset cursor. What the asker may open is part of the query

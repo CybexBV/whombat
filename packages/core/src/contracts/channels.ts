@@ -1,13 +1,22 @@
 /**
- * Channels (session minor 24; Whombat members-channels.md): rooms the owner makes that everyone on the Whombat shares,
- * threaded like Chat. Everyone lists them and their threads, reads and settles threads and keeps their own read markers;
- * only the owner makes, renames, archives and sets one up. Messages in a channel go through `messages.*` as in any
+ * Channels (session minor 24; Whombat members-channels.md): rooms the owner or an admin makes, threaded like Chat, open
+ * to everyone on the Whombat or (minor 26) only to the members picked. Everyone lists the channels they see and their
+ * threads, reads and settles threads and keeps their own read markers; only the owner and admins make, rename, archive
+ * and set one up. Messages in a channel go through `messages.*` as in any
  * conversation. Session ops too (`channels.*`), and on a member's session among the few it resolves.
  */
 import { z } from 'zod';
 import { CHAT_THREADS_LIMIT_MAX, ChatThread } from '../domain/conversation.js';
-import { AssistantListens, Channel, ChannelName, ChannelPerson, ChannelTopic } from '../domain/members.js';
-import { ConversationId, MessageId } from '../ids.js';
+import {
+  AssistantListens,
+  Channel,
+  ChannelName,
+  ChannelPerson,
+  ChannelTopic,
+  ChannelVisibility,
+  MEMBERS_MAX,
+} from '../domain/members.js';
+import { ConversationId, MessageId, PrincipalId } from '../ids.js';
 import { BurrowParam, endpoint, QueryBool } from './endpoint.js';
 import {
   ChatThreadsQuery,
@@ -29,19 +38,39 @@ export type ChannelsListQuery = z.input<typeof ChannelsListQuery>;
 export const ChannelsListResponse = z.object({ channels: z.array(Channel) });
 export type ChannelsListResponse = z.infer<typeof ChannelsListResponse>;
 
-/** A new channel (the owner only): its name and, if given, its topic. */
-export const CreateChannelBody = z.object({ name: ChannelName, topic: ChannelTopic.optional() });
+/**
+ * The members a `picked` channel shows to (minor 26): the whole list, replacing the one before. Admins and the owner
+ * see every channel, so they aren't listed; a removed member or an id that isn't a member of this Whombat is refused.
+ */
+export const ChannelMemberIds = z.array(PrincipalId).max(MEMBERS_MAX);
+
+/**
+ * A new channel (the owner or an admin): its name and, if given, its topic; from minor 26 who sees it (`everyone` when
+ * left out) and, for `picked`, which members. An app sends `visibility` and `memberIds` only to a box at minor 26 or
+ * later: an older one would drop them and open the channel to everyone.
+ */
+export const CreateChannelBody = z.object({
+  name: ChannelName,
+  topic: ChannelTopic.optional(),
+  visibility: ChannelVisibility.optional(),
+  memberIds: ChannelMemberIds.optional(),
+});
 export type CreateChannelBody = z.input<typeof CreateChannelBody>;
 export const ChannelResponse = z.object({ channel: Channel });
 export type ChannelResponse = z.infer<typeof ChannelResponse>;
 
-/** A channel's name, topic, when the assistant answers there and whether it is archived (the owner only). */
+/**
+ * A channel's name, topic, when the assistant answers there, whether it is archived and (minor 26) who sees it (the
+ * owner or an admin). `memberIds` replaces the picked members; a member taken out stops seeing it at once.
+ */
 export const UpdateChannelBody = z
   .object({
     name: ChannelName.optional(),
     topic: ChannelTopic.optional(),
     assistantListens: AssistantListens.optional(),
     archived: z.boolean().optional(),
+    visibility: ChannelVisibility.optional(),
+    memberIds: ChannelMemberIds.optional(),
   })
   .refine((b) => Object.values(b).some((v) => v !== undefined), 'Change at least one thing.');
 export type UpdateChannelBody = z.input<typeof UpdateChannelBody>;
@@ -85,7 +114,7 @@ export const channelEndpoints = {
     id: 'channels.create',
     method: 'POST',
     path: '/burrows/:burrow/channels',
-    summary: 'Make a channel everyone on the Whombat sees (the owner only).',
+    summary: 'Make a channel, for everyone on the Whombat or for the members picked (the owner or an admin).',
     params: B,
     body: CreateChannelBody,
     response: ChannelResponse,
@@ -96,7 +125,7 @@ export const channelEndpoints = {
     method: 'PATCH',
     path: '/burrows/:burrow/channels/:conversationId',
     summary:
-      'Rename a channel, change its topic, whether the assistant answers every message there, or archive it or bring it back (the owner only).',
+      'Rename a channel, change its topic, whether the assistant answers every message there or who sees it, or archive it or bring it back (the owner or an admin).',
     params: ChannelParams,
     body: UpdateChannelBody,
     response: ChannelResponse,

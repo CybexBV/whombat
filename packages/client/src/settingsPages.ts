@@ -198,6 +198,11 @@ export interface SettingsPagesHere {
    * security.
    */
   member?: boolean;
+  /**
+   * The member is an admin (minor 26): People too, where they invite members and pick their channels. Counts only with
+   * `member` and `people`.
+   */
+  admin?: boolean;
 }
 
 /** A member's own pages: everything else on the list is the owner's. */
@@ -211,7 +216,8 @@ export const MEMBER_SETTINGS_PAGES: readonly SettingsPageId[] = [
 /** The pages this Whombat shows, in order: Shared links only on a box, News and weather and Screens where they apply. */
 export function settingsPagesHere(here: SettingsPagesHere): SettingsPageId[] {
   return SETTINGS_PAGE_IDS.filter((id) => {
-    if (here.member) return MEMBER_SETTINGS_PAGES.includes(id);
+    if (here.member)
+      return MEMBER_SETTINGS_PAGES.includes(id) || (id === 'people' && !!here.admin && !!here.people);
     if (id === 'people') return here.people === true;
     if (id === 'links') return here.managed;
     if (id === 'news') return here.news;

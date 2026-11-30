@@ -9,6 +9,7 @@ import type {
   AgentStatus,
   KeyScope,
   MemberAccess,
+  MemberRole,
   PrincipalKind,
   Tier,
 } from '@whombat/core';
@@ -72,8 +73,13 @@ export const principals = pgTable(
     memberAccess: text('member_access').$type<MemberAccess>(),
     /** When the owner removed the member: their devices were signed out then, and their messages keep their name. */
     memberRemovedAt: ts('member_removed_at'),
-    /** Who invited the member: the owner. */
+    /** Who invited the member: the owner or an admin. */
     invitedById: text('invited_by_id'),
+    /**
+     * A member's role: `admin` sees every channel, makes channels and invites members; null is a plain member (and the
+     * owner, whose role comes from being the burrow's person).
+     */
+    memberRole: text('member_role').$type<MemberRole>(),
 
     // The agent
     /**
@@ -130,6 +136,10 @@ export const memberInvites = pgTable(
     /** The member it let in. */
     usedByPrincipalId: text('used_by_principal_id'),
     withdrawnAt: ts('withdrawn_at'),
+    /** The role the person gets on joining; null is a plain member. */
+    role: text('role').$type<MemberRole>(),
+    /** The `picked` channels the person sees once they join (those that still exist then); null is none. */
+    channelIds: jsonb('channel_ids').$type<string[]>(),
   },
   (t) => [index('member_invites_burrow_idx').on(t.burrowId)],
 );

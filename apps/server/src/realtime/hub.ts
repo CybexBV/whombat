@@ -6,12 +6,13 @@
  * devices of people on the Whombat get this far. For the owner, `burrow:` and `me:` topics are the caller's own; a
  * `conv:`, `run:` or `canvas:` topic needs its conversation, run or canvas to be one of the caller's burrow, re-checked
  * on every subscribe: every conversation is the owner's. A member the owner invited follows only their own `me:` topic
- * and the `conv:` topics of channels that aren't archived (docs/decisions/members-channels.md), and only the events of
- * them that are about channels or their own account (`memberMayReceive`, checked again for each event as it is
- * delivered). An owner's app from before channels gets nothing about one (`aboutChannel`).
+ * and the `conv:` topics of the channels they see (docs/decisions/members-channels.md, `channels/access.ts`), and only
+ * the events of them that are about channels or their own account (`memberMayReceive`, checked again for each event as
+ * it is delivered, so a member taken out of a channel stops hearing it at once). An owner's app from before channels gets nothing about one (`aboutChannel`).
  */
 import { parseTopic, type RealtimeEvent } from '@whombat/core';
 import { eq } from 'drizzle-orm';
+import { memberSeesChannel } from '../channels/access';
 import { canvases, conversations, runs } from '../db/schema/index';
 import { isMemberRow } from '../members/session';
 import { inBurrow } from '../read/conversations';
@@ -42,7 +43,7 @@ export async function authorizeTopic(
   if (isMemberRow(who)) {
     if (parsed.kind === 'me') return parsed.id === who.id ? { ok: true } : { ok: false, reason: 'not_you' };
     if (parsed.kind === 'conv')
-      return (await liveChannel(services, conn.burrowId, parsed.id))
+      return (await liveChannel(services, { id: who.id, burrowId: conn.burrowId }, parsed.id))
         ? { ok: true }
         : { ok: false, reason: 'not_a_channel' };
     return { ok: false, reason: 'member' };
@@ -75,21 +76,13 @@ export async function authorizeTopic(
   }
 }
 
-/** Whether a conversation is a channel of the burrow that isn't archived: what a member may see. */
+/** Whether a conversation is a channel of the member's burrow they see now. */
 export async function liveChannel(
   services: Services,
-  burrowId: string,
+  member: { id: string; burrowId: string },
   conversationId: string,
 ): Promise<boolean> {
-  const [row] = await services.db
-    .select({
-      burrowId: conversations.burrowId,
-      kind: conversations.kind,
-      archived: conversations.chatArchivedAt,
-    })
-    .from(conversations)
-    .where(eq(conversations.id, conversationId));
-  return !!row && row.burrowId === burrowId && row.kind === 'channel' && row.archived === null;
+  return memberSeesChannel(services.db, member, conversationId);
 }
 
 /** The events a member's `conv:` topic of a channel carries to them. */
@@ -149,11 +142,13 @@ export async function memberMayReceive(
   const parsed = parseTopic(topic);
   if (!parsed) return false;
   if (parsed.kind === 'conv')
-    return MEMBER_CONV_EVENTS.has(event.type) && (await liveChannel(services, member.burrowId, parsed.id));
+    return MEMBER_CONV_EVENTS.has(event.type) && (await liveChannel(services, member, parsed.id));
   if (parsed.kind !== 'me' || parsed.id !== member.id) return false;
   if (aboutOwnAccount(event, member.id)) return true;
   const conversationId = meEventConversation(event);
   if (!conversationId) return false;
+  // A channel that changed reaches them by its id even when they no longer see it: their app reads the list again and
+  // drops it.
   if (event.type === 'channels.changed') {
     const [row] = await services.db
       .select({ burrowId: conversations.burrowId, kind: conversations.kind })
@@ -161,7 +156,7 @@ export async function memberMayReceive(
       .where(eq(conversations.id, conversationId));
     return !!row && row.burrowId === member.burrowId && row.kind === 'channel';
   }
-  return liveChannel(services, member.burrowId, conversationId);
+  return liveChannel(services, member, conversationId);
 }
 
 /** The conversation a run was asked in: what its own topic's frames (its log lines) are about. */

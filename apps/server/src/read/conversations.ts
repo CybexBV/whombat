@@ -1,11 +1,11 @@
 import { type Conversation, type ConversationSummary, conversationLink, notifyLevelOf } from '@whombat/core';
 import { and, eq, inArray, sql } from 'drizzle-orm';
+import { channelAudience } from '../channels/access';
 import { roomByKey } from '../chats/rooms';
 import { unreadThreadCounts } from '../chats/unread';
 import { chatOf } from '../chats/view';
 import type { Db } from '../db/client';
 import { conversations, readStates, repos } from '../db/schema/index';
-import { peopleOnWhombat } from '../domain/people-on-whombat';
 import { thePerson } from '../domain/the-person';
 import { iso, isoOrNull } from '../lib/time';
 
@@ -132,10 +132,10 @@ export async function unreadCounts(
 }
 
 /**
- * The `unreadCounts` of one conversation for everyone who reads it, for their badges: the person, and in a channel that
- * isn't archived every member on the Whombat too (an archived one is the owner's alone); never the one who wrote the
- * message (`exceptId`). Empty while the burrow has no person. Only people read; the agent and Whombat's signers keep no
- * badges.
+ * The `unreadCounts` of one conversation for everyone who reads it, for their badges: the person, and in a channel
+ * everyone who sees it (`channelAudience`: the owner, admins and the members it is open to; nobody else is sent a
+ * badge of it); never the one who wrote the message (`exceptId`). Empty while the burrow has no person. Only people
+ * read; the agent and Whombat's signers keep no badges.
  */
 export async function personUnreadCounts(
   db: Db,
@@ -143,13 +143,10 @@ export async function personUnreadCounts(
   conversationId: string,
   exceptId: string | null,
 ): Promise<Map<string, UnreadCounts>> {
-  const [row] = await db
-    .select({ kind: conversations.kind, archivedAt: conversations.chatArchivedAt })
-    .from(conversations)
-    .where(eq(conversations.id, conversationId));
+  const row = await loadConversationRow(db, conversationId);
   const readers =
-    row?.kind === 'channel' && !row.archivedAt
-      ? await peopleOnWhombat(db, burrowId)
+    row?.kind === 'channel'
+      ? await channelAudience(db, row)
       : [await thePerson(db, burrowId)].filter((p) => p !== null);
   const out = new Map<string, UnreadCounts>();
   for (const person of readers) {

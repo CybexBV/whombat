@@ -1,16 +1,23 @@
 /**
  * The second check on every op a member's session runs (docs/decisions/members-channels.md). The allowlist decides first
- * which ops exist for a member at all (`MEMBER_SESSION_OPS`); this looks at each one's input: the conversation, message,
- * thread or file it names must be a channel's that isn't archived (a member never sees an archived channel), a change
- * to a message only to their own, an upload only theirs in a channel. Ops about the member's own account (profile,
+ * which ops exist for a member at all (`MEMBER_SESSION_OPS`, and for an admin `ADMIN_SESSION_OPS` too); this looks at
+ * each one's input: the conversation, message, thread or file it names must be a channel's the member sees
+ * (`channels/access.ts`: never an archived one for a member, every one for an admin), a change to a message only to
+ * their own, an upload only theirs in a channel. Ops about the member's own account (profile,
  * preferences, devices, pushes, passkeys) are scoped to it by their handlers already. An op without a rule here is refused, so a
  * new member op can't run unchecked.
  *
  * Anything that isn't a channel's answers “not found”, as for an id that doesn't exist: a member can't probe for the
  * owner's rooms.
  */
-import { type MemberSessionOp, memberSessionOp } from '@whombat/protocol/session';
+import {
+  ADMIN_SESSION_OPS,
+  type AdminSessionOp,
+  type MemberSessionOp,
+  memberSessionOp,
+} from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
+import { seesChannel } from '../channels/access';
 import { attachments, conversations, messages } from '../db/schema/index';
 import { ApiError, notFound } from '../lib/errors';
 import type { Services } from '../services';
@@ -30,7 +37,7 @@ class Guard {
     readonly member: MemberSession,
   ) {}
 
-  /** The conversation, when it is a live channel of the member's Whombat; else “not found”. */
+  /** The conversation, when it is a channel of the member's Whombat they see; else “not found”. */
   async channel(conversationId: unknown): Promise<{ id: string }> {
     const id = str(conversationId);
     if (!id) throw notFound('Channel');
@@ -39,16 +46,21 @@ class Guard {
         id: conversations.id,
         burrowId: conversations.burrowId,
         kind: conversations.kind,
-        archived: conversations.chatArchivedAt,
+        chatArchivedAt: conversations.chatArchivedAt,
+        channelVisibility: conversations.channelVisibility,
       })
       .from(conversations)
       .where(eq(conversations.id, id));
-    if (!row || row.burrowId !== this.member.burrowId || row.kind !== 'channel' || row.archived)
-      throw notFound('Channel');
+    if (!row || row.burrowId !== this.member.burrowId) throw notFound('Channel');
+    const viewer = {
+      principalId: this.member.principalId,
+      role: this.member.admin ? ('admin' as const) : ('member' as const),
+    };
+    if (!(await seesChannel(this.services.db, viewer, row))) throw notFound('Channel');
     return { id: row.id };
   }
 
-  /** The message, when it is in a live channel (and in `conversationId` when given); else “not found”. */
+  /** The message, when it is in a channel the member sees (and in `conversationId` when given); else “not found”. */
   async message(messageId: unknown, conversationId?: string): Promise<{ id: string; authorId: string }> {
     const id = str(messageId);
     if (!id) throw notFound('Message');
@@ -66,14 +78,14 @@ class Guard {
     return { id: row.id, authorId: row.authorId };
   }
 
-  /** The member's own message in a live channel. */
+  /** The member's own message in a channel they see. */
   async ownMessage(messageId: unknown): Promise<void> {
     const row = await this.message(messageId);
     if (row.authorId !== this.member.principalId)
       throw new ApiError('forbidden', 'You can change only your own messages.');
   }
 
-  /** A file the member uploaded for a live channel and hasn't sent yet (in `conversationId` when given). */
+  /** A file the member uploaded for a channel they see and hasn't sent yet (in `conversationId` when given). */
   async ownUpload(attachmentId: unknown, conversationId?: string): Promise<void> {
     const id = str(attachmentId);
     if (!id) throw notFound('Upload');
@@ -127,11 +139,12 @@ const onChannelMessage: Rule = async (g, i) => {
  * build; `guardMemberOp` refuses one all the same.
  */
 export const MEMBER_GUARD_RULES: Readonly<Record<MemberSessionOp, Rule>> = {
-  // The channels list: only the live ones (an archived channel is the owner's to look back on).
-  'channels.list': async (_g, i) => {
+  // The channels list: the ones the member sees that aren't archived (an archived channel is the owner's and the
+  // admins' to look back on).
+  'channels.list': async (g, i) => {
     const archived = fields(i.query).archived;
-    if (archived === true || archived === 'true')
-      throw new ApiError('not_allowed', 'Only the owner sees archived channels.');
+    if ((archived === true || archived === 'true') && !g.member.admin)
+      throw new ApiError('not_allowed', 'Only the owner and admins see archived channels.');
   },
   // Everyone a channel's messages can come from: names and faces only.
   'channels.people': ownAccount,
@@ -199,8 +212,26 @@ export const MEMBER_GUARD_RULES: Readonly<Record<MemberSessionOp, Rule>> = {
 };
 
 /**
- * Checks one op a member's session runs, with its parsed input; throws the refusal. Anything not on the member list, or
- * without a rule, is refused, the enrollment channel's ops too.
+ * Each admin op's rule, besides the member's. Who may do what of these is the handlers' to decide again (the commands
+ * and the members service refuse a plain member and what only the owner does), so these check what the input names.
+ */
+export const ADMIN_GUARD_RULES: Readonly<Record<AdminSessionOp, Rule>> = {
+  // A new channel names nothing yet; who it shows to is checked by the command.
+  'channels.create': ownAccount,
+  // Every channel, archived ones too: an admin sees them all.
+  'channels.update': inChannel,
+  // The people of the admin's own Whombat: the members service reads them for the caller's burrow only.
+  'members.list': ownAccount,
+  'members.invite': ownAccount,
+  'members.withdrawInvite': ownAccount,
+  'members.setChannels': ownAccount,
+};
+
+const ADMIN_OPS: ReadonlySet<string> = new Set(ADMIN_SESSION_OPS);
+
+/**
+ * Checks one op a member's session runs, with its parsed input; throws the refusal. Anything not on the member list (or
+ * for an admin the admin list), or without a rule, is refused, the enrollment channel's ops too.
  */
 export async function guardMemberOp(
   services: Services,
@@ -208,7 +239,11 @@ export async function guardMemberOp(
   spec: { op: string; channel: string },
   input: unknown,
 ): Promise<void> {
-  const rule = memberSessionOp(spec.op) ? MEMBER_GUARD_RULES[spec.op as MemberSessionOp] : undefined;
+  const rule = memberSessionOp(spec.op)
+    ? MEMBER_GUARD_RULES[spec.op as MemberSessionOp]
+    : member.admin && ADMIN_OPS.has(spec.op)
+      ? ADMIN_GUARD_RULES[spec.op as AdminSessionOp]
+      : undefined;
   if (!rule) throw new ApiError('not_found', `No operation ${spec.op}.`);
   await rule(new Guard(services, member), fields(input) as Input);
 }

@@ -570,29 +570,25 @@ a.whombatAction {
   }
 }
 
-/* CHANNELS (members-channels.md; the mock's channel list): the heading in 10.5px mono, then Private with its lock and
-   each `# name` with its unread pill, then New channel for the owner. 14.5px rows, 600 when selected or new. */
-.channels {
-  padding-top: 18px;
-}
-
-.channelsHeading {
-  margin: 0;
-  padding: 0 10px 6px;
-  color: var(--mut);
-  font: 500 10.5px var(--font-mono);
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+/* The rooms under Chat (members-channels.md; the approved mock's “Your sidebar”): one step in, lined up with Chat's
+   label, on a quiet rail. Private with its lock, each `# name` with its signs, New channel for the owner and admins.
+   14.5px rows, 600 when selected or new. */
+.rooms {
+  display: flex;
+  flex-direction: column;
+  margin: 2px 0 6px 21px;
+  padding-left: 10px;
+  border-left: 1px solid var(--line2);
 }
 
 .channelRow,
 .channelRow:hover {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   width: 100%;
-  min-height: 36px;
-  padding: 7px 10px;
+  min-height: 34px;
+  padding: 6px 10px;
   border: 0;
   border-radius: var(--radius-button);
   background: transparent;
@@ -627,7 +623,7 @@ a.whombatAction {
 .channelGlyph {
   display: inline-grid;
   flex: none;
-  width: 18px;
+  width: 16px;
   place-items: center;
   color: var(--mut);
   font: 500 14px var(--font-mono);
@@ -641,8 +637,46 @@ a.whombatAction {
   text-overflow: ellipsis;
 }
 
-.channelRow .unread {
+/* A channel only the people picked see: a small lock after its name, for the owner and admins. */
+.channelLock {
+  display: inline-flex;
+  flex: none;
+  color: var(--mut);
+}
+
+/* The signs at the row's end: the dot while the assistant works there, then `@n` or the count. */
+.channelTail {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
   margin-left: auto;
+}
+
+/* Someone named the viewer there: the count's pill in the brand colour. */
+.mention {
+  background: var(--brand);
+}
+
+.working {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ok);
+  animation: working 1.6s ease-in-out infinite;
+}
+
+@keyframes working {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .working {
+    animation: none;
+  }
 }
 
 .channelAdd {

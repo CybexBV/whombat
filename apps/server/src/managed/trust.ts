@@ -88,11 +88,16 @@ export interface SessionPrincipal {
   member?: MemberSession | null;
 }
 
-/** Who a member's session is: read at the hello and again before each request, so a changed access holds at once. */
+/**
+ * Who a member's session is: read at the hello and again before each request, so a changed access or role holds at
+ * once.
+ */
 export interface MemberSession {
   principalId: string;
   burrowId: string;
   access: MemberAccess;
+  /** An admin: sees every channel, and the session also resolves the admin's ops (from an app that knows them). */
+  admin: boolean;
 }
 
 /** A session of someone the owner invited. */

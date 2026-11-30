@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import type { BackupMessagesLine } from '@whombat/core';
 import { and, asc, eq, gt, inArray, isNull, or } from 'drizzle-orm';
+import { channelMemberIds } from '../../channels/access';
 import {
   attachments,
   canvasComments,
@@ -48,11 +49,18 @@ export async function collectMessages(scope: CollectScope, out: CategoryOut, all
     return names.get(id) as string;
   };
 
+  // The members each picked channel shows to: kept with it, and named in the directory.
+  const picked = await channelMemberIds(
+    db,
+    convs.filter((c) => c.kind === 'channel' && c.channelVisibility === 'picked').map((c) => c.id),
+  );
+
   // Messages whose files stay out because Files isn't in the file (BF-19, BF-S12: said in the restore preview).
   let withoutFiles = 0;
   for (const c of convs) {
     const chatSubject = subjectOf(c.chatSubjectKind, c.chatSubjectId, c.chatSubjectName);
-    out.ref(c.id, c.repoId, c.dmPersonId, subjectRef(chatSubject));
+    const memberIds = picked.get(c.id) ?? [];
+    out.ref(c.id, c.repoId, c.dmPersonId, subjectRef(chatSubject), ...memberIds);
     await out.record(
       rec({
         type: 'conversation',
@@ -73,6 +81,10 @@ export async function collectMessages(scope: CollectScope, out: CategoryOut, all
         chatSubject,
         chatArchivedAt: c.chatArchivedAt ? iso(c.chatArchivedAt) : null,
         assistantListens: c.kind === 'channel' ? (c.assistantListens ?? null) : null,
+        // Who sees a channel. A release before it drops these fields, so a file with a picked channel is written as a
+        // newer schema it refuses (`CollectOut.schemaVersion`).
+        visibility: c.kind === 'channel' && c.channelVisibility === 'picked' ? 'picked' : 'everyone',
+        memberIds,
         createdAt: iso(c.createdAt),
       }),
     );

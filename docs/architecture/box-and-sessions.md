@@ -140,40 +140,50 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   only the `screen` channel (its own state, lock and pictures), follow no topics and open no streams but its pictures;
   it is none of the person's devices, and removing it revokes its key and deletes its screen in one commit.
 - **Members** (`members/`, [members-channels.md](../decisions/members-channels.md)): the owner invites someone in
-  Settings → People (`members.invite`, the owner only: anyone else gets `owner_only`). The box makes a one-time secret
+  Settings → People (`members.invite`, the owner or an admin: anyone else gets `owner_only`). An invitation carries
+  the role (`member` or `admin`, `principals.member_role`) and the picked channels the person will see
+  (`member_invites.channel_ids`); an admin invites members at `talk` or `ask` only. The box makes a one-time secret
   (192 bits, only its sha256 kept in `member_invites`) and a link on its own page (`LocalLinkKind` `invite`, `/join`,
   like a device link; `link_unavailable` while the box has no address), good for seven days and used once. Members and
   open invitations together are at most twenty (`members_full`). The invited device asks `enroll.invite.check` (the
   Whombat's name, the owner's, the name given and the expiry) and joins with `enroll.invite.accept`: one commit makes a
   new account with a made-up address (`<account id>@member.whombat.invalid`), the person in the burrow with its own
-  signing keys, the invitation's access and inviter, after the others, and enrolls the device (`via: 'invite'`); the
+  signing keys, the invitation's access, role and inviter, after the others, lets them in to the invitation's channels
+  that are still picked, and enrolls the device (`via: 'invite'`); the
   owner's app hears `principal.created`. A wrong, used, withdrawn or expired invitation is refused (`invite_invalid`,
   `invite_used`, `invite_expired`) and counts toward ten failed tries per device an hour; it is judged under the members'
   lock. Inviting and joining wait (`members_later`) while the release the box would go back to after a failed update
   doesn't know members (`NewerAutomationsGate.membersReady`, `runtime_releases` from `0051_members_channels`): that
-  release takes every enrolled device for the owner's, so no member exists on a database it may run on again. The owner lists members and
-  open invitations (`members.list`), withdraws an invitation, changes a member's access (`members.setAccess`, held from
+  release takes every enrolled device for the owner's, so no member exists on a database it may run on again. The
+  owner and admins list members (each with their role and picked channels) and open invitations (`members.list`),
+  withdraw an invitation (an admin only their own) and set which picked channels a member who isn't an admin sees
+  (`members.setChannels`, held at once, a signed `channel.updated` per channel changed and `channels.changed` to the
+  member). Only the owner makes someone an admin or a member again (`members.setRole`: an admin sees every channel,
+  so their picked rows go; held from their next request), changes a member's access (`members.setAccess`, held from
   the member's next request) or removes them (`members.remove`): their passkeys are removed and every device of theirs
   is revoked in that commit
   (their sessions close as for any revocation; last-device protection is the owner's), their push registrations go,
   they are marked removed and their messages keep their name; their old keys stay refused. Each change is a signed
-  appliance event with ids and the access only (`invite.created`, `invite.revoked`, `member.joined`,
-  `member.access_set`, `member.removed`).
+  appliance event with ids, the access and the role only (`invite.created`, `invite.revoked`, `member.joined`,
+  `member.access_set`, which a role change uses too, `member.removed`).
   A member's session (`SessionPrincipal.member`, read at the hello and again before every request) is deny by
   default: the allowlist resolves only `MEMBER_SESSION_OPS` (of the enrollment channel only `enroll.invite.accept`,
   asked again after a lost answer; their next device joins by `enroll.link.create`), the dispatcher refuses anything
   else again, and `managed/member-guard.ts` checks each op's input: the conversation, message, thread root or
-  upload it names must be a channel's that isn't archived, an edit or delete only the member's own message, a file sent
+  upload it names must be a channel's the member sees (`channels/access.ts`), an edit or delete only the member's own message, a file sent
   only their own upload for that channel, a push opened only when it is about a channel; an op without a rule is
+  refused. An admin's session (`MemberSession.admin`, read again before every request, from an app at session minor
+  26) resolves the admin ops too: `channels.create` and `.update`, `members.list`, `.invite`, `.withdrawInvite` and
+  `.setChannels` (`ADMIN_GUARD_RULES`); `members.setRole`, `.setAccess`, `.remove` and the owner's other ops stay
   refused. A member's app below session minor 24 is told to update and closed, at the hello and when a session that
   joined on its own connection becomes a member's. Streams: only downloads of files on
   channels' messages, their own unsent uploads and people's photos (`files/access.ts`), and uploads into their own
   reservations in a channel, and an export of one of their own reads (a channel's thread too long for one message, checked
   as their requests are); other exports, canvases, consoles, backup files and voice recordings are refused. Realtime: only
-  their own `me:` topic and the `conv:` topics of live channels, and every event is checked again as it is delivered
+  their own `me:` topic and the `conv:` topics of the channels they see, and every event is checked again as it is delivered
   (live or replayed): a channel's own events, and on `me:` what is about a channel and about their own account (their
   `person.updated`, their notifications; `realtime/hub.ts` `memberMayReceive`). `me.get` and the welcome name each
-  membership's `role` (and a member's `access`) for an app at minor 24 or later. An owner's app below minor 24 gets no
+  membership's `role` (and a member's `access`, and `admin` for an admin) for an app at minor 24 or later. An owner's app below minor 24 gets no
   event about a channel (`aboutChannel`, by the subscriber's `protocolMinor`). A member makes, links, lists and removes
   passkeys of their own (`personalPasskey.*`, `passkeys.list`, `passkey.remove`, each on their own account only); they
   let the member's devices in, never arm the backups and are never declared to control.

@@ -26,12 +26,12 @@ import {
 } from '@whombat/core';
 import { and, asc, eq, inArray, isNotNull, isNull, notInArray, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { channelViewer, seesChannel } from '../channels/access';
 import { settleAgentStatus } from '../commands/agent-status';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Db, Tx } from '../db/client';
 import { accounts, conversations, messages, principals } from '../db/schema/index';
 import { publishUnread, unreadKey } from '../domain/messages';
-import { standingIn } from '../domain/people-on-whombat';
 import { thePerson } from '../domain/the-person';
 import { publishHomeChanged } from '../home/notify';
 import { conflict, forbidden, notFound } from '../lib/errors';
@@ -267,12 +267,15 @@ async function agentName(db: Db, agentId: string): Promise<string | null> {
 
 /**
  * Whether the caller may settle threads of a conversation: the person of their own Chat or Feedback room, anyone on the
- * Whombat in a channel that isn't archived (they settle it for everyone).
+ * Whombat who sees a channel that isn't archived (they settle it for everyone).
  */
 async function maySettle(ctx: ApplyContext, conv: ConversationRow): Promise<boolean> {
   if (conv.burrowId !== ctx.burrow.id) return false;
-  if (isChannel(conv))
-    return !conv.chatArchivedAt && (await standingIn(ctx.tx, ctx.burrow.id, ctx.actor.id)) !== null;
+  if (isChannel(conv)) {
+    if (conv.chatArchivedAt) return false;
+    const viewer = await channelViewer(ctx.tx, ctx.burrow.id, ctx.actor.id);
+    return viewer !== null && (await seesChannel(ctx.tx, viewer, conv));
+  }
   return conv.dmPersonId === ctx.actor.id;
 }
 

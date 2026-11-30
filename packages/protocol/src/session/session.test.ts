@@ -26,6 +26,7 @@ import {
   APP_UPDATES_MINOR,
   AUTOMATIONS_WITHOUT_AI_MINOR,
   BACKGROUND_MODEL_MINOR,
+  CHANNEL_ACCESS_MINOR,
   DISK_USAGE_MINOR,
   EXPOSURE_MINOR,
   FIND_MY_MINOR,
@@ -108,7 +109,8 @@ describe('session codec', () => {
 
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: PERSONAL_PASSKEY_MINOR });
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: CHANNEL_ACCESS_MINOR });
+    expect(CHANNEL_ACCESS_MINOR).toBe(26);
     expect(PERSONAL_PASSKEY_MINOR).toBe(25);
     expect(MEMBERS_MINOR).toBe(24);
     expect(AUTOMATIONS_WITHOUT_AI_MINOR).toBe(22);

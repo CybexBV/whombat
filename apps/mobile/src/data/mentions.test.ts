@@ -30,7 +30,7 @@ describe('mentionQuery', () => {
 
 describe('mentionSuggestions', () => {
   it('lists who matches, the viewer left out, the assistant first among equals', () => {
-    expect(mentionSuggestions(PEOPLE, '', 'prn_mara').map(mentionName)).toEqual(['Dusty', 'Sam']);
+    expect(mentionSuggestions(PEOPLE, '', 'prn_mara').map(mentionName)).toEqual(['Dusty', 'Noor', 'Sam']);
     expect(mentionSuggestions(PEOPLE, 'sa', null).map((p) => p.id)).toEqual(['prn_sam']);
     expect(mentionSuggestions(PEOPLE, 'riv', null).map((p) => p.id)).toEqual(['prn_sam']);
     expect(mentionSuggestions(PEOPLE, 'zz', null)).toEqual([]);

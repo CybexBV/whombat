@@ -5,6 +5,13 @@ them once they have been tried on Beta.
 
 ## 30 November 2026
 
+- Chat stays in the menu when you have channels: your channels sit under it, each with how many threads have
+  something new, an @ when someone named you, and a dot while your assistant is working there.
+- A channel can be for everyone or only for the people you pick. Choose the channels when you invite someone, or
+  switch people on and off in the channel’s settings; someone you switch off no longer sees it.
+- You can make someone an admin: they see every channel, make channels and invite people. Your own chat and settings
+  stay yours.
+- Your assistant doesn’t tell anyone what was said in a channel they can’t see.
 - When an automation asks your OK to fix something, its card now says what will change, and a customer's report is
   named by that change instead of the customer's own title. Automations you already have get the new card by
   themselves.

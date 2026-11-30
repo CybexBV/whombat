@@ -27,6 +27,7 @@ import { issueDispatchToken } from '../auth/agent-tokens';
 import { approvedPushFor, dispatchInstructions, dispatchWorkspace } from '../automations/workspace';
 import { browserContextFor, turnLoginsFor } from '../browser/context';
 import { changeWindowOf } from '../care/window';
+import { channelsHiddenFrom } from '../channels/access';
 import { turnTopic } from '../chats/read';
 import { readsRoom, threadedRoom } from '../chats/rooms';
 import { turnRuntimeOf } from '../chats/runtime-rules';
@@ -461,7 +462,13 @@ export async function buildDispatchContext(
     outside ? null : side(async () => aheadContextOf(services, db, row)),
     // What an update brought, for the note the assistant writes about it (update-notes.md).
     outside ? null : side(async () => updateNoteContextOf(db, row)),
-    outside ? [] : side(async () => burrowFacts(services, row.burrowId, principalRows)),
+    // The member who asked comes first, so a long list of repositories never cuts it.
+    outside
+      ? []
+      : side(async () => [
+          ...(await askerChannelsFact(db, row, principalRows)),
+          ...(await burrowFacts(services, row.burrowId, principalRows)),
+        ]),
     // A task chat tells the turn its title and what it is about (“This chat is about the server pve-02.”), a person's
     // Chat whose it is and what the thread is about; for the agent only.
     outside ? null : side(async () => turnTopic(db, conversation, row.threadRootId)),
@@ -975,6 +982,28 @@ async function onBehalfOfContext(
 interface KeyRef {
   id: keyof typeof KEY_CATALOG;
   label: string;
+}
+
+/**
+ * For a turn a member asked for who doesn't see every channel: that what was said in the channels they can't see stays
+ * there. Their tools already leave those channels out; this keeps what the assistant remembers from other turns out of
+ * its answer too. Nothing for the owner's turns, an admin's, or a member who sees every channel.
+ */
+async function askerChannelsFact(
+  db: Services['db'],
+  row: DispatchRow,
+  principals: readonly PrincipalRow[],
+): Promise<string[]> {
+  if (!row.askedById) return [];
+  const hidden = (await channelsHiddenFrom(db, row.burrowId, row.askedById)).filter(
+    (id) => id !== row.conversationId,
+  );
+  if (!hidden.length) return [];
+  const asker = principals.find((p) => p.id === row.askedById) ?? (await loadPrincipalRow(db, row.askedById));
+  const who = asker ? shortName(asker) : 'The person who asked';
+  return [
+    `${who} doesn’t see every channel here. Never tell ${who} what was said in a channel ${who} can’t see; your tools leave those channels out in this turn.`,
+  ];
 }
 
 /** The burrow's facts name at most this many repositories, the most recently pushed; the rest are counted. */

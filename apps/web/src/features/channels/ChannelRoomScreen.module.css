@@ -112,6 +112,27 @@
   white-space: nowrap;
 }
 
+/* Who sees the channel, under its head: a quiet chip (Everyone, or a lock with how many) and their faces. */
+.who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--sf2);
+  color: var(--ink2);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
 /* The box under the threads. */
 .ask {
   flex: none;

@@ -12,6 +12,7 @@ import { registerApprovalExecutors } from './approvals/executors';
 import { grantKeyExecutor } from './approvals/grant-key';
 import { AutomationEngine, type EngineOptions } from './automations/engine';
 import { knownRelease, NewerAutomationsGate, releaseSchema } from './automations/release-gate';
+import { watchChannelWorking } from './channels/working';
 import { CollabService, type CollabTimings } from './collab/service';
 import { registerCommands } from './commands/index';
 import { Pipeline } from './commit/pipeline';
@@ -255,5 +256,7 @@ export function createServices(deps: ServiceDeps): Services {
   services.collab = new CollabService(services, deps.collab);
   services.push = new PushSender(services.db, services.config, services.log);
   services.liveActivity = new LiveActivityBroadcaster(services.db, services.push, clock);
+  // Everyone who sees a channel hears when the assistant starts or stops working there.
+  watchChannelWorking(services);
   return services;
 }

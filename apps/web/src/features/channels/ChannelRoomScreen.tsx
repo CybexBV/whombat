@@ -1,5 +1,6 @@
 import { useRouterState } from '@tanstack/react-router';
 import {
+  channelAudience,
   channelLabel,
   chatWords,
   type InboxFilter,
@@ -7,12 +8,14 @@ import {
   inboxFiltered,
   inboxRows,
   memberInboxRows,
+  membersWords,
   nextRootAfter,
   presentPeople,
   type InboxRow as Row,
   sortChannels,
 } from '@whombat/client';
 import {
+  useChannelAccess,
   useChannelPeople,
   useChannels,
   useChannelThreads,
@@ -22,7 +25,7 @@ import {
   useTheAgent,
 } from '@whombat/client/react';
 import { type Channel, type ChannelPerson, type ChatThread, shortNameOf } from '@whombat/core';
-import { Check, ChevronRight, Hash, Plus, Settings, SquarePen } from 'lucide-react';
+import { Check, ChevronRight, Hash, Lock, Plus, Settings, SquarePen, Users } from 'lucide-react';
 import { type MouseEvent, type UIEvent, useCallback, useMemo, useState } from 'react';
 import { useNavigateHref, useSearchUpdate } from '../../app/routing/navigation';
 import type { RoomSearch } from '../../app/routing/search';
@@ -87,6 +90,8 @@ export function ChannelRoomScreen({ burrow, channelId }: { burrow: string; chann
   const { t, tag } = useWebI18n();
   const role = useMyRole(burrow);
   const owner = role.known && role.role === 'owner';
+  // The owner and admins make channels and set them up; a member only reads and writes in them.
+  const manage = owner || (role.known && role.admin);
   const list = useChannels(burrow);
   const channels = useMemo(() => sortChannels(list.data?.channels ?? []), [list.data]);
   const channel = channelId ? (channels.find((c) => c.id === channelId) ?? null) : null;
@@ -96,7 +101,7 @@ export function ChannelRoomScreen({ burrow, channelId }: { burrow: string; chann
   const navigateHref = useNavigateHref();
   const [newOpen, setNewOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const newDialog = owner ? (
+  const newDialog = manage ? (
     <NewChannelDialog
       burrow={burrow}
       open={newOpen}
@@ -130,7 +135,7 @@ export function ChannelRoomScreen({ burrow, channelId }: { burrow: string; chann
             {owner ? t('mc.channels.noneOwner') : t('mc.channels.noneMember', { owner: ownerName })}
           </p>
         ) : null}
-        {owner ? (
+        {manage ? (
           <Button
             variant="primary"
             size="lg"
@@ -154,12 +159,13 @@ export function ChannelRoomScreen({ burrow, channelId }: { burrow: string; chann
         channel={channel}
         people={people}
         owner={owner}
+        manage={manage}
         access={role.role === 'member' ? role.access : null}
         assistant={words.name}
         locale={tag}
         onSettings={() => setSettingsOpen(true)}
       />
-      {owner ? (
+      {manage ? (
         <ChannelSettingsDialog
           burrow={burrow}
           channel={settingsOpen ? channel : null}
@@ -180,6 +186,7 @@ function ChannelRoom({
   channel,
   people,
   owner,
+  manage,
   access,
   assistant,
   locale,
@@ -189,6 +196,8 @@ function ChannelRoom({
   channel: Channel;
   people: readonly ChannelPerson[];
   owner: boolean;
+  /** The owner or an admin: the channel's settings and its people. */
+  manage: boolean;
   access: 'talk' | 'ask' | 'work' | null;
   assistant: string;
   locale: string | undefined;
@@ -209,6 +218,9 @@ function ChannelRoom({
   const name = channelLabel(channel.name, locale);
   // Removed members keep their name on what they wrote, but aren't among the people here any more.
   const present = useMemo(() => presentPeople(people), [people]);
+  // Who sees it, on a Whombat that says so: its head's faces and how many.
+  const knowsAccess = useChannelAccess();
+  const audience = useMemo(() => channelAudience(channel, people), [channel, people]);
   const ownerName = ownerOf(people)?.shortName ?? '';
 
   const rows = useMemo(() => {
@@ -332,39 +344,50 @@ function ChannelRoom({
       )}
       <div className={cx(chatStyles.list, styles.list)}>
         <div className={styles.top}>
-          <header className={styles.head} data-channel-head="">
-            <div className={styles.headMain}>
-              <h1 className={styles.title}>
-                <span className={styles.hash} aria-hidden="true">
-                  #
-                </span>
-                <span className={styles.srOnly}># </span>
-                {channel.name}
-              </h1>
-              {channel.topic ? <span className={styles.topic}>{channel.topic}</span> : null}
-            </div>
-            {/* biome-ignore lint/a11y/useSemanticElements: a labelled group of faces, not a form's fieldset */}
-            <div className={styles.faces} role="group" aria-label={t('mc.channels.people')}>
-              {faces.map((p) => (
-                <span key={p.id} className={styles.face} title={p.name}>
-                  <PrincipalAvatar principal={lookup(p.id)} size={28} labelled />
-                </span>
-              ))}
-              <span className={styles.count}>{t('mc.channels.inRoom', { n: present.length })}</span>
-            </div>
-            {owner ? (
-              <button
-                type="button"
-                className={styles.headButton}
-                onClick={onSettings}
-                aria-label={t('mc.channels.settings')}
-                title={t('mc.channels.settings')}
-                data-channel-settings-button=""
-              >
-                <Icon icon={Settings} size={16} />
-              </button>
-            ) : null}
-          </header>
+          {knowsAccess ? (
+            <AccessHead
+              channel={channel}
+              audience={audience}
+              lookup={lookup}
+              manage={manage}
+              locale={locale}
+              onSettings={onSettings}
+            />
+          ) : (
+            <header className={styles.head} data-channel-head="">
+              <div className={styles.headMain}>
+                <h1 className={styles.title}>
+                  <span className={styles.hash} aria-hidden="true">
+                    #
+                  </span>
+                  <span className={styles.srOnly}># </span>
+                  {channel.name}
+                </h1>
+                {channel.topic ? <span className={styles.topic}>{channel.topic}</span> : null}
+              </div>
+              {/* biome-ignore lint/a11y/useSemanticElements: a labelled group of faces, not a form's fieldset */}
+              <div className={styles.faces} role="group" aria-label={t('mc.channels.people')}>
+                {faces.map((p) => (
+                  <span key={p.id} className={styles.face} title={p.name}>
+                    <PrincipalAvatar principal={lookup(p.id)} size={28} labelled />
+                  </span>
+                ))}
+                <span className={styles.count}>{t('mc.channels.inRoom', { n: present.length })}</span>
+              </div>
+              {manage ? (
+                <button
+                  type="button"
+                  className={styles.headButton}
+                  onClick={onSettings}
+                  aria-label={t('mc.channels.settings')}
+                  title={t('mc.channels.settings')}
+                  data-channel-settings-button=""
+                >
+                  <Icon icon={Settings} size={16} />
+                </button>
+              ) : null}
+            </header>
+          )}
           <div className={chatStyles.filterRow}>
             {/* biome-ignore lint/a11y/useSemanticElements: a group of toggle buttons, as a segmented control */}
             <div className={chatStyles.filters} role="group" aria-label={INBOX_WORDS.show}>
@@ -482,5 +505,79 @@ function ChannelRoom({
         </div>
       ) : null}
     </section>
+  );
+}
+
+/**
+ * A channel's head on a Whombat that says who sees it: `# name` and its topic, the People button for the owner and
+ * admins (it opens the channel's settings), and under it who sees it: Everyone, or a lock with how many, and their
+ * faces.
+ */
+function AccessHead({
+  channel,
+  audience,
+  lookup,
+  manage,
+  locale,
+  onSettings,
+}: {
+  channel: Channel;
+  audience: readonly ChannelPerson[];
+  lookup: ReturnType<typeof useChannelPeopleHere>['lookup'];
+  manage: boolean;
+  locale: string | undefined;
+  onSettings: () => void;
+}) {
+  const { t } = useWebI18n();
+  const w = membersWords(locale);
+  const everyone = channel.visibility === 'everyone';
+  const n = audience.length;
+  // The owner and admins picked these people; a member reads how many are in the room.
+  const who = everyone
+    ? w.visibility.everyone.label
+    : manage
+      ? w.pickedCount(n, { count: n })
+      : t('mc.channels.inRoom', { n });
+  return (
+    <>
+      <header className={styles.head} data-channel-head="">
+        <div className={styles.headMain}>
+          <h1 className={styles.title}>
+            <span className={styles.hash} aria-hidden="true">
+              #
+            </span>
+            <span className={styles.srOnly}># </span>
+            {channel.name}
+          </h1>
+          {channel.topic ? <span className={styles.topic}>{channel.topic}</span> : null}
+        </div>
+        {manage ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            iconStart={<Icon icon={Users} size={16} />}
+            onClick={onSettings}
+            aria-label={t('mc.channels.whoSeesOf', { name: channel.name })}
+            data-channel-settings-button=""
+          >
+            {t('mc.channels.peopleButton')}
+          </Button>
+        ) : null}
+      </header>
+      <div className={styles.who} data-channel-who={channel.visibility}>
+        <span className={styles.chip}>
+          <Icon icon={everyone ? Users : Lock} size={14} />
+          {who}
+        </span>
+        {/* biome-ignore lint/a11y/useSemanticElements: a labelled group of faces, not a form's fieldset */}
+        <div className={styles.faces} role="group" aria-label={t('mc.channels.people')}>
+          {audience.slice(0, FACES).map((p) => (
+            <span key={p.id} className={styles.face} title={p.name}>
+              <PrincipalAvatar principal={lookup(p.id)} size={28} labelled />
+            </span>
+          ))}
+        </div>
+      </div>
+    </>
   );
 }

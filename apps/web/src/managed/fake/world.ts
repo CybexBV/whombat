@@ -143,10 +143,14 @@ import {
   type FakeBackupOptions,
   type FakeBackupPatch,
 } from '../../app/backupOptionsFixtures';
-import { createChannelsFixtures } from '../../app/channelsFixtures';
 import { type DeskFixtureKind, deskFixtureKind, deskSeed } from '../../app/deskFixtures';
 import { createFilesWorld, type MessageLike } from '../../app/filesFixtures';
-import { createWebFixtureFetch, FIXTURE_BASE_URL, powerSeeded } from '../../app/fixtureFetch';
+import {
+  channelsFixturesFor,
+  createWebFixtureFetch,
+  FIXTURE_BASE_URL,
+  powerSeeded,
+} from '../../app/fixtureFetch';
 import { hostMetricsFixture, hostPowerFixture } from '../../app/hostFixtures';
 import { machineFixtureKind } from '../../app/machineFixtures';
 import { ownRoute } from '../boxEnv';
@@ -1240,14 +1244,18 @@ export async function createFakeWorld(): Promise<FakeWorld> {
   /** Backup files (AP-1205): shared with the fixture layer, which answers `backups.*`; the streams carry the bytes. */
   const backupWorld = createBackupWorld({ seed: backupsSeeded(undefined) });
   // Servers (the hosts fixtures, AP-1340) on when the build asks (VITE_FIXTURE_HOSTS) or the e2e suite turned them on.
-  const fixtures = createWebFixtureFetch({
+  const fixtureOptions = {
     signedIn: true,
     filesWorld,
     backupWorld,
     ...(state.servers ? { hosts: true } : {}),
-  });
-  /** Settings → People and the `/join` page (members-channels.md): the owner's invitations, kept for the page's life. */
-  const peopleWorld = createChannelsFixtures('owner');
+  };
+  const fixtures = createWebFixtureFetch(fixtureOptions);
+  /**
+   * Settings → People and the `/join` page (members-channels.md): the owner's invitations, kept for the page's life.
+   * The same world as the channels the fixtures serve, so a member's channels and a channel's people agree.
+   */
+  const peopleWorld = channelsFixturesFor(fixtureOptions, 'owner');
   /** `enroll.invite.check`: the people world's answer, or one for an invitation made before a reload. */
   const inviteCheck = (secret: string) => {
     const kept = state.memberInvites?.find((i) => i.secret === secret);
@@ -2354,6 +2362,8 @@ export async function createFakeWorld(): Promise<FakeWorld> {
         case 'members.list':
         case 'members.withdrawInvite':
         case 'members.setAccess':
+        case 'members.setRole':
+        case 'members.setChannels':
         case 'members.remove': {
           const answer = peopleWorld.call(op, input);
           return answer ? json(answer.status, answer.body) : err(404, 'unknown_op', `No operation ${op}.`);

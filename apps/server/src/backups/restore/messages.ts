@@ -22,7 +22,7 @@ import {
   type JsonObject,
   newId,
 } from '@whombat/core';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { FEEDBACK_ROOM_KEY, FEEDBACK_ROOM_TITLE } from '../../chats/rooms';
 import { offeredModelRuntime } from '../../commands/agents';
 import {
@@ -30,6 +30,7 @@ import {
   attachments,
   canvasComments,
   canvases,
+  channelMembers,
   chatThreadRuntimes,
   conversations,
   messages,
@@ -107,9 +108,11 @@ async function conversation(run: RestoreRun, r: BackupConversationRecord): Promi
     return 'detail';
   }
   if (r.kind === 'channel') {
-    // A channel needs nothing else here: everyone on the Whombat sees it. One of the same name here was matched to it
-    // already (by kind and slug), so its messages joined that one.
+    // A channel comes back with who sees it: open to everyone (every file from before says so), or to the members it
+    // was picked for, as they are here (one who comes back removed sees nothing until invited again). One of the same
+    // name here was matched to it already (by kind and slug), so its messages joined that one and it keeps its own.
     const id = newId('conversation');
+    const picked = r.visibility === 'picked';
     await run.tx.insert(conversations).values({
       id,
       burrowId: run.burrow.id,
@@ -119,9 +122,35 @@ async function conversation(run: RestoreRun, r: BackupConversationRecord): Promi
       topic: r.topic,
       assistantListens: r.assistantListens,
       chatArchivedAt: r.chatArchivedAt ? new Date(r.chatArchivedAt) : null,
+      channelVisibility: picked ? 'picked' : null,
       createdAt: new Date(r.createdAt),
     });
     run.remember(r.id, id, 'conversation');
+    if (picked) {
+      const members = new Set<string>();
+      for (const sourceId of r.memberIds) {
+        const here = await authorHere(run, sourceId);
+        if (here && !run.isStandIn(here)) members.add(here);
+      }
+      const rows = members.size
+        ? await run.tx
+            .select({ id: principals.id, access: principals.memberAccess, role: principals.memberRole })
+            .from(principals)
+            .where(and(inArray(principals.id, [...members]), eq(principals.burrowId, run.burrow.id)))
+        : [];
+      // Only members who aren't admins have a row: the owner and admins see every channel.
+      const rowsToAdd = rows.filter((p) => p.access && p.role !== 'admin');
+      if (rowsToAdd.length)
+        await run.tx.insert(channelMembers).values(
+          rowsToAdd.map((p) => ({
+            conversationId: id,
+            principalId: p.id,
+            burrowId: run.burrow.id,
+            addedAt: run.ctx.now,
+            addedById: null,
+          })),
+        );
+    }
     return 'detail';
   }
   // A branch room: its repository's, when that is here.
@@ -187,6 +216,7 @@ async function authorHere(run: RestoreRun, sourceId: string): Promise<string | n
         .set({
           memberAccess: entry.member.access,
           memberRemovedAt: entry.member.removedAt ? new Date(entry.member.removedAt) : now,
+          memberRole: entry.member.role === 'admin' ? 'admin' : null,
         })
         .where(eq(principals.id, id));
   } else if (entry.type === 'agent') {

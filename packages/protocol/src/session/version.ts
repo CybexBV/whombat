@@ -113,9 +113,11 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * `role` and `access`, which a box sends only to a session at minor 24 or later (an older app gets no channel and no
  * member session; Whombat members-channels.md); minor 25 is your passkey: `personalPasskey.begin`, `.register`,
  * `.record` and `.link`, `boxPasskey.enroll.begin`'s `personalRpId`, and the passkey ops a member may use (Whombat
- * one-passkey.md).
+ * one-passkey.md); minor 26 is who sees which channel: a channel's `visibility`, `memberIds` and `working`, the bodies'
+ * `visibility` and `memberIds`, admins (`admin` on a membership and a channel's person, a member's and an invitation's
+ * `role` and `channelIds`, `members.setRole`, `members.setChannels`, `ADMIN_SESSION_OPS`) (Whombat members-channels.md).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 25 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 26 };
 
 /**
  * Session protocol minor (major 5) with members and channels (Whombat members-channels.md): a box sends a channel, a
@@ -124,6 +126,11 @@ export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 25 };
 export const MEMBERS_MINOR = 24;
 /** Your passkey (Whombat one-passkey.md): `personalPasskey.*`, `personalRpId`, and the member's passkey ops. */
 export const PERSONAL_PASSKEY_MINOR = 25;
+/**
+ * Who sees which channel and admins (Whombat members-channels.md): an app offers picking people, admins and the new
+ * ops only for a box at this minor or later, which also sends a channel's `working`.
+ */
+export const CHANNEL_ACCESS_MINOR = 26;
 
 /**
  * Session protocol minor (major 5) with the owner's “When to update” (`appliance.update.window`): an app offers the

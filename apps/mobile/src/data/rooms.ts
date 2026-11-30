@@ -1,10 +1,11 @@
 /**
  * The Chat tab's rooms on the phone (Whombat members-channels.md; app members-channels.md): the owner's own
- * Chat as “Private” first, then the channels by name, then New channel for the owner; a member sees only the channels.
- * Which room shows, the Chat tab's count and what a room's row says to a screen reader. Pure.
+ * Chat as “Private” first, then the channels by name, then New channel for the owner and admins; a member sees only the
+ * channels they were given. Which room shows, the Chat tab's count and what a room's row says to a screen reader. Pure.
  */
 import { channelLabel, channelsUnread, membersWords, sortChannels } from '@whombat/client';
 import type { Channel } from '@whombat/core';
+import { interpolate } from '@whombat/core/i18n';
 import { mobileTranslator } from '../i18n/translate';
 
 /** The owner's Chat in the list of rooms. */
@@ -13,12 +14,25 @@ export const PRIVATE_ROOM = 'private';
 export const NEW_CHANNEL = 'new';
 
 export type RoomEntry =
-  | { kind: 'private'; key: typeof PRIVATE_ROOM; label: string; unread: number; mentions: 0 }
-  | { kind: 'channel'; key: string; channel: Channel; label: string; unread: number; mentions: number }
-  | { kind: 'new'; key: typeof NEW_CHANNEL; label: string; unread: 0; mentions: 0 };
+  | { kind: 'private'; key: typeof PRIVATE_ROOM; label: string; unread: number; mentions: 0; working: false }
+  | {
+      kind: 'channel';
+      key: string;
+      channel: Channel;
+      label: string;
+      unread: number;
+      mentions: number;
+      /** The assistant has a turn going in one of its threads. */
+      working: boolean;
+      /** Only the people picked see it: shown to the owner and admins, who choose them. */
+      locked: boolean;
+    }
+  | { kind: 'new'; key: typeof NEW_CHANNEL; label: string; unread: 0; mentions: 0; working: false };
 
 export interface RoomListInput {
   role: 'owner' | 'member';
+  /** A member the owner made an admin: makes channels and sees which ones are picked. */
+  admin?: boolean;
   /** What is unread in the owner's Chat. */
   privateUnread: number;
   /** The channels (`channels.list`); null while unknown or on a Whombat from before channels. */
@@ -28,12 +42,13 @@ export interface RoomListInput {
 
 /**
  * The rooms in their order: Private (the owner only), the channels that aren't archived by name, and New channel (the
- * owner only, once the Whombat answered its channels: an older one has none to make).
+ * owner and admins, once the Whombat answered its channels: an older one has none to make).
  */
 export function roomEntries(input: RoomListInput): RoomEntry[] {
-  const { role, privateUnread, channels, locale } = input;
+  const { role, admin = false, privateUnread, channels, locale } = input;
   const words = membersWords(locale);
   const owner = role === 'owner';
+  const manages = owner || admin;
   const rooms: RoomEntry[] = [];
   if (owner)
     rooms.push({
@@ -42,6 +57,7 @@ export function roomEntries(input: RoomListInput): RoomEntry[] {
       label: words.private,
       unread: privateUnread,
       mentions: 0,
+      working: false,
     });
   for (const channel of sortChannels((channels ?? []).filter((c) => !c.archived)))
     rooms.push({
@@ -51,14 +67,17 @@ export function roomEntries(input: RoomListInput): RoomEntry[] {
       label: channelLabel(channel.name, locale),
       unread: channel.unread,
       mentions: channel.mentions,
+      working: channel.working,
+      locked: manages && channel.visibility === 'picked',
     });
-  if (owner && channels !== null)
+  if (manages && channels !== null)
     rooms.push({
       kind: 'new',
       key: NEW_CHANNEL,
       label: mobileTranslator(locale).t('rooms.newChannel'),
       unread: 0,
       mentions: 0,
+      working: false,
     });
   return rooms;
 }
@@ -87,12 +106,23 @@ export function chatTabTotal(
   return role === 'owner' ? chatCount + inChannels : inChannels;
 }
 
-/** What a screen reader hears for a room's chip: its name, then what is new or that the viewer was mentioned. */
-export function roomLabel(room: RoomEntry, locale?: string | null): string {
+/**
+ * What a screen reader hears for a room's chip: its name, then what is new or how often the viewer was mentioned, that
+ * the assistant works there, and that only the people picked see it.
+ */
+export function roomLabel(room: RoomEntry, locale?: string | null, assistant = ''): string {
   const { t } = mobileTranslator(locale);
-  if (room.mentions > 0) return t('rooms.mentioned', { label: room.label });
-  if (room.unread > 0) return t('rooms.unread', { label: room.label, count: room.unread });
-  return room.label;
+  const words = membersWords(locale);
+  const head =
+    room.mentions > 0
+      ? `${room.label}, ${words.mentioned(room.mentions)}`
+      : room.unread > 0
+        ? t('rooms.unread', { label: room.label, count: room.unread })
+        : room.label;
+  const parts = [head];
+  if (room.working) parts.push(interpolate(words.working, { assistant }));
+  if (room.kind === 'channel' && room.locked) parts.push(words.onlyPicked);
+  return parts.join(', ');
 }
 
 /**

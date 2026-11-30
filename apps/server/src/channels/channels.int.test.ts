@@ -127,8 +127,11 @@ describe('making and changing channels', () => {
     await ok(call(IDS.mara, 'PATCH', `/channels/${id}`, { archived: true }));
     const open = await ok<{ channels: { id: string }[] }>(call(ask, 'GET', '/channels'));
     expect(open.channels.map((c) => c.id)).not.toContain(id);
+    // An archived channel is the owner's and the admins' to look back on.
     const archived = await ok<{ channels: { id: string }[] }>(call(ask, 'GET', '/channels?archived=true'));
-    expect(archived.channels.map((c) => c.id)).toContain(id);
+    expect(archived.channels.map((c) => c.id)).not.toContain(id);
+    const owners = await ok<{ channels: { id: string }[] }>(call(IDS.mara, 'GET', '/channels?archived=true'));
+    expect(owners.channels.map((c) => c.id)).toContain(id);
   });
 
   it('makes no channel while the release the box would go back to doesn’t know members', async () => {
