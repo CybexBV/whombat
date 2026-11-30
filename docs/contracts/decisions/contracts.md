@@ -12516,3 +12516,28 @@ answer there (Whombat team-reports.md). A minor: new device ops, manager paths a
   out of receipts and logs. Their bodies take an optional `requestId` (`TeamRequestId`) the app keeps for every try of
   one send; an answer with a whole report says how many of its oldest messages it left out (`earlier`), so it fits one
   CONTROL message. People only; the assistant reaches none of them.
+
+## CT-1805…CT-1809 Your passkey under whombat.app — contracts 4.19.0 (2026-11-30)
+
+One passkey of the person's own opens every Whombat they own or joined (Whombat one-passkey.md OPK-01 … OPK-14). A
+minor: new session operations, device ops, manager paths and control endpoints; nothing taken away.
+
+- **CT-1805** `@whombat/protocol/session` `personal-passkey.ts`: the RP ID (`PERSONAL_PASSKEY_RP_ID`, the own-address
+  zone), the origins a box accepts (`personalPasskeyOrigins`: its own addresses and `PERSONAL_PASSKEY_APP_ORIGINS`),
+  the challenges of a new passkey (`personalPasskeyRegisterChallenge`: box nonce, box PeerId, device PeerId) and of one
+  touch that links several Whombats (`personalPasskeyLinkChallenge`: sorted (Whombat, nonce) pairs and the device's
+  PeerId), the list (`PersonalPasskeyList`: the owner-signed record and its places) and the zone's three association
+  files as constants.
+- **CT-1806** The session, minor 25 (`PERSONAL_PASSKEY_MINOR`): `personalPasskey.begin`, `.register`, `.record`,
+  `.link`; `boxPasskey.enroll.begin` names `personalRpId`. Members may use them and `passkeys.list`/`passkey.remove`
+  for their own passkeys (`MEMBER_SESSION_OPS`). All four are never resent and never the assistant's.
+- **CT-1807** Device ops `passkey.record.put` (`{list, byPerson}` → `{revision}`) and `passkey.record.get`
+  (`{touch}` → `{list | null}`): the list and the touch as base64url JSON (`PasskeyListPayload`,
+  `PasskeyTouchPayload`, at most `PASSKEY_PAYLOAD_MAX_BYTES` = 40 KiB), so the cross-language schemas stay ASCII and
+  the manager forwards them unread. Refusals in control's `details.code`: `stale`, `invalid`, `no_account`.
+- **CT-1808** Manager paths `/v1/link/passkey-record` and `/v1/link/passkey-record/get`
+  (`MANAGER_PATHS.passkeyRecordPut`, `.passkeyRecordGet`): the device ops' bodies and answers exactly. An older manager
+  answers 404.
+- **CT-1809** Control: `auth.personalPasskeyOptions`, `auth.personalPasskeyVerify` (a phone's sign-in: the list, its
+  places and a session when the list belongs to an account) and `auth.personalPasskeyPut` (a newer revision, no
+  session); `Passkey.rpId` optional.
