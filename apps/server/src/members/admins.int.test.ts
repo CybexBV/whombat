@@ -8,6 +8,8 @@
 import { newId, topics } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { CHANNEL_ACCESS_SCHEMA, NewerAutomationsGate } from '../automations/release-gate';
+import { PICKED_CHANNELS_LATER_TEXT } from '../channels/commands';
 import { conversations, memberInvites, principals } from '../db/schema/index';
 import { TEST_WAYS, type TestSessionClient, testIdentity } from '../managed/testing';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
@@ -219,5 +221,91 @@ describe('an admin', () => {
       await owner.request('members.setRole', { principalId: ada.principalId, role: 'admin' }),
     ).toMatchObject({ t: 'result', output: { member: { role: 'admin' } } });
     expect(await ada.c.request('members.list', {})).toMatchObject({ t: 'result' });
+  });
+});
+
+describe('while the release the box would go back to doesn’t know who sees which channel', () => {
+  /** A gate as on a box updated from a release with `schema`: production, with a release to go back to. */
+  const gateFor = (schema: string) => {
+    const gate = new NewerAutomationsGate(
+      { NODE_ENV: 'production', WHOMBAT_RELEASE_ID: 'rel-now' },
+      async () => true,
+      async () => schema,
+    );
+    gate.follow(() => ({
+      state: 'Healthy',
+      current: 'rel-now',
+      candidate: null,
+      lastCheckedAt: null,
+      deferredReason: null,
+      failure: null,
+      lastUpdate: { release: 'rel-now', from: 'rel-before', at: new Date().toISOString() },
+    }));
+    return gate;
+  };
+  const params = { burrow: 'burrow-hq' };
+  const later = { t: 'error', code: 'conflict', details: { code: 'members_later' } };
+  let pia: Person;
+
+  beforeAll(async () => {
+    pia = await joined(owner, 'Pia');
+  });
+
+  it('nobody makes a channel for only some people, so going back never opens one to everyone', async () => {
+    const opened = m.t.services.newerAutomations;
+    // A box updated from the release before who sees which channel (0052 runs in Production).
+    m.t.services.newerAutomations = gateFor('0052_t3_watch_repo');
+    try {
+      const picked = await owner.request('channels.create', {
+        params,
+        body: { name: 'pay', visibility: 'picked', memberIds: [pia.principalId] },
+      });
+      expect(picked).toMatchObject(later);
+      expect((picked as unknown as { message: string }).message).toBe(PICKED_CHANNELS_LATER_TEXT);
+      // A channel for everyone is made as ever, and renamed; narrowing it waits.
+      const made = (await owner.request('channels.create', {
+        params,
+        body: { name: 'lobby' },
+      })) as unknown as Ok;
+      const lobby = (made.output.channel as { id: string }).id;
+      const at = { ...params, conversationId: lobby };
+      expect(await owner.request('channels.update', { params: at, body: { name: 'hall' } })).toMatchObject({
+        t: 'result',
+      });
+      expect(
+        await owner.request('channels.update', {
+          params: at,
+          body: { visibility: 'picked', memberIds: [pia.principalId] },
+        }),
+      ).toMatchObject(later);
+      expect(
+        await owner.request('channels.update', {
+          params: { ...params, conversationId: board },
+          body: { memberIds: [pia.principalId] },
+        }),
+      ).toMatchObject(later);
+      expect(
+        await owner.request('members.setChannels', { principalId: pia.principalId, channelIds: [board] }),
+      ).toMatchObject(later);
+      expect(
+        await owner.request('members.invite', { name: 'Quin', access: 'ask', channelIds: [board] }),
+      ).toMatchObject(later);
+      // An invitation without such a channel goes out as ever.
+      const plain = (await owner.request('members.invite', { name: 'Quin', access: 'ask' })) as unknown as Ok;
+      expect(plain).toMatchObject({ t: 'result' });
+      await owner.request('members.withdrawInvite', { inviteId: (plain.output.invite as { id: string }).id });
+      expect(await channelIds(pia.c)).not.toContain(board);
+
+      // The next release, whose way back knows who sees which channel, lets the owner pick.
+      m.t.services.newerAutomations = gateFor(CHANNEL_ACCESS_SCHEMA);
+      expect(
+        await owner.request('channels.update', {
+          params: at,
+          body: { visibility: 'picked', memberIds: [pia.principalId] },
+        }),
+      ).toMatchObject({ t: 'result', output: { channel: { visibility: 'picked' } } });
+    } finally {
+      m.t.services.newerAutomations = opened;
+    }
   });
 });

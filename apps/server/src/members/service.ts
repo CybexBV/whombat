@@ -20,6 +20,8 @@
  * - Inviting and joining wait while the release the box would go back to after a failed update doesn't know members
  *   (`NewerAutomationsGate.membersReady`): that release takes every enrolled device for the owner's, so a member must
  *   never exist on a database it may run on again. The schema's floors stay where they are, so going back still works.
+ *   Setting a member's channels and an invitation naming a channel for only some people wait likewise while that
+ *   release doesn't know who sees which channel (`channelAccessReady`): it shows every channel to everyone.
  */
 import { randomBytes } from 'node:crypto';
 import { conversationLabel, initialsOf, newId, toneFor, topics } from '@whombat/core';
@@ -38,7 +40,11 @@ import { and, asc, count, eq, gt, inArray, isNotNull, isNull, max, ne, sql } fro
 import { approvalChanged } from '../agent-commands/waiters';
 import { publishApproval, syncPlanSteps } from '../approvals/engine';
 import { channelAudience } from '../channels/access';
-import { CHANNEL_UPDATED_EVENT, publishChannelsChanged } from '../channels/commands';
+import {
+  CHANNEL_UPDATED_EVENT,
+  publishChannelsChanged,
+  refusePickedChannelsLater,
+} from '../channels/commands';
 import { applyContext, loadBurrowRow } from '../commit/pipeline';
 import type { ApplyContext } from '../commit/types';
 import type { Tx } from '../db/client';
@@ -311,10 +317,11 @@ export class MembersService {
     const role: MemberRole = input.role ?? 'member';
     if (admin && (role !== 'member' || !ADMIN_INVITE_ACCESS.includes(input.access))) throw ownerOnly();
     if (!(await this.services.newerAutomations.membersReady())) throw membersLater();
-    const channelIds =
-      role === 'admin'
-        ? []
-        : (await namedChannels(this.services.db, person.burrowId, input.channelIds ?? [])).map((c) => c.id);
+    const named =
+      role === 'admin' ? [] : await namedChannels(this.services.db, person.burrowId, input.channelIds ?? []);
+    // Joining would put them in channels for only some people, which wait for the next update like making one.
+    if (named.some((c) => c.channelVisibility === 'picked')) await refusePickedChannelsLater(this.services);
+    const channelIds = named.map((c) => c.id);
     const now = this.now();
     const secret = randomBytes(24).toString('base64url');
     const link = this.trust.localLink('invite', secret);
@@ -509,6 +516,7 @@ export class MembersService {
    */
   async setChannels(viewer: SessionPrincipal, input: { principalId: string; channelIds: string[] }) {
     const { person } = await requireManager(this.services, viewer);
+    await refusePickedChannelsLater(this.services);
     const now = this.now();
     const updated = await this.services.pipeline.transact(person.burrowId, async (session) => {
       const tx = session.tx;

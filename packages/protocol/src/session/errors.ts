@@ -141,7 +141,7 @@ export const APP_ERROR_CODES = {
   members_full: 'The Whombat has its 20 members (`MEMBERS_MAX`): the owner removes one first (`conflict`).',
   owner_only: 'Only the Whombat’s owner does this: a member’s session never does (`not_allowed`).',
   members_later:
-    'Members and channels come with this Whombat’s next update: invitations and new channels wait until then (`conflict`).',
+    'Members and channels come with this Whombat’s next update: invitations and new channels wait until then, as do channels for only some people and who sees one (`conflict`).',
   recovery_key_missing: 'The appliance has no recovery key.',
   recovery_statement_expired: 'The recovery statement is outside the time window.',
   recovery_statement_used: 'The recovery statement was already used.',
