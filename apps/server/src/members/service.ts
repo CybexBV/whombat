@@ -246,7 +246,7 @@ export class MembersService {
   /* Settings → People --------------------------------------------------------------------------- */
 
   async list(viewer: SessionPrincipal) {
-    const { person } = await requireManager(this.services, viewer);
+    const { person, admin } = await requireManager(this.services, viewer);
     const now = this.now();
     const db = this.services.db;
     const rows = await db
@@ -297,6 +297,8 @@ export class MembersService {
           isNull(memberInvites.usedAt),
           isNull(memberInvites.withdrawnAt),
           gt(memberInvites.expiresAt, now),
+          // An admin withdraws only the invitations they made, so the apps' Withdraw is offered on those alone.
+          admin ? eq(memberInvites.createdById, person.id) : undefined,
         ),
       )
       .orderBy(asc(memberInvites.createdAt))

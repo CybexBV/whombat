@@ -163,11 +163,18 @@ describe('an admin', () => {
       });
     const owners = (await owner.request('members.invite', { name: 'Max', access: 'ask' })) as unknown as Ok;
     const ownersId = (owners.output.invite as { id: string }).id;
+    // Their list holds only the invitations they may withdraw; the owner's lists every one.
+    const listedBy = async (who: TestSessionClient) =>
+      (((await who.request('members.list', {})) as unknown as Ok).output.invites as { id: string }[]).map(
+        (i) => i.id,
+      );
+    const minesId = (mine.output.invite as { id: string }).id;
+    expect(await listedBy(ada.c)).toEqual([minesId]);
+    expect(await listedBy(owner)).toEqual(expect.arrayContaining([minesId, ownersId]));
     expect(await ada.c.request('members.withdrawInvite', { inviteId: ownersId })).toMatchObject({
       t: 'error',
       details: { code: 'owner_only' },
     });
-    const minesId = (mine.output.invite as { id: string }).id;
     expect(await ada.c.request('members.withdrawInvite', { inviteId: minesId })).toMatchObject({
       t: 'result',
     });
