@@ -88,6 +88,8 @@ export const AssistantSidebar = memo(function AssistantSidebar({ model, onSignOu
   const navigate = useNavigateHref();
   const clear = useClearChat(model.burrowSlug);
   const settleFinished = useSettleFinishedThreads(model.burrowSlug);
+  // New channel's dialog: opened from the CHANNELS row and from Chat's right-click menu.
+  const [newChannel, setNewChannel] = useState(false);
   const onMenu = (row: AssistantNavRow) => {
     const entries = navMenu(row, model, uiLocale);
     // Nothing to offer: no menu, and the sidebar holds back the browser's (AP-4501).
@@ -103,10 +105,10 @@ export const AssistantSidebar = memo(function AssistantSidebar({ model, onSignOu
             ...(e.danger && { danger: true, separated: true }),
             ...(e.separated && !e.danger && { separated: true }),
             onSelect: () => {
-              const room = e.id.endsWith('feedback') ? 'feedback' : 'chat';
               if (e.href) navigate(e.href);
-              else if (e.id.startsWith('settle-finished')) settleFinished(room);
-              else clear.ask(room);
+              else if (e.id === 'new-channel') setNewChannel(true);
+              else if (e.id === 'settle-finished') settleFinished('chat');
+              else clear.ask('chat');
             },
           }),
         ),
@@ -174,6 +176,8 @@ export const AssistantSidebar = memo(function AssistantSidebar({ model, onSignOu
             ids={ids}
             burrow={model.burrowSlug}
             section={model.channels}
+            open={newChannel}
+            onOpenChange={setNewChannel}
             onCreated={(id) => navigate(`/channels/${id}`)}
           />
         ) : null}
@@ -230,14 +234,17 @@ function ChannelsSection({
   ids,
   burrow,
   section,
+  open,
+  onOpenChange: setOpen,
   onCreated,
 }: {
   ids: string;
   burrow: string;
   section: NonNullable<AssistantSidebarModel['channels']>;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   onCreated: (id: string) => void;
 }) {
-  const [open, setOpen] = useState(false);
   const firstChannel = !section.rows.some((r) => r.kind === 'channel');
   return (
     <section aria-labelledby={`${ids}-channels`} className={styles.channels} data-channels="">

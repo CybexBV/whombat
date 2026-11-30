@@ -8,22 +8,22 @@ const member = { servers: { addHref: null, rows: [] } };
 const ids = (entries: ReturnType<typeof navMenu>) => entries.map((e) => e.id);
 
 describe('navMenu', () => {
-  it('opens Chat’s and Feedback’s Settled, clears them, and settles their finished threads after that', () => {
+  it('opens Chat’s Settled, clears it, and settles its finished threads after that; no Feedback entries', () => {
     expect(ids(navMenu(row('chat', '/chat'), owner))).toEqual(['settled', 'clear', 'settle-finished']);
     expect(navMenu(row('chat', '/chat'), owner)[1]).toMatchObject({ label: 'Clear chats', danger: true });
-    // With a Feedback room, its entries follow Chat's below a line (Feedback has no row of its own).
-    const both = navMenu(row('chat', '/chat'), { ...owner, feedback: true });
-    expect(ids(both)).toEqual([
-      'settled',
-      'clear',
-      'settle-finished',
-      'feedback',
-      'feedback-settled',
-      'clear-feedback',
-      'settle-finished-feedback',
-    ]);
-    expect(both.slice(3).map((e) => e.href)).toEqual(['/feedback', '/feedback?settled=1', null, null]);
-    expect(both[3]?.separated).toBe(true);
+  });
+
+  it('makes a new channel first for an owner whose Whombat has channels', () => {
+    const channels = { heading: 'CHANNELS', rows: [], create: 'New channel' };
+    const entries = navMenu(row('chat', '/chat'), { ...owner, channels });
+    expect(ids(entries)).toEqual(['new-channel', 'settled', 'clear', 'settle-finished']);
+    expect(entries[0]).toMatchObject({ label: 'New channel', href: null });
+    expect(entries[1]?.separated).toBe(true);
+    // A member (no New channel) and an older Whombat (no channels) don't get it.
+    expect(
+      ids(navMenu(row('chat', '/chat'), { ...member, channels: { ...channels, create: null } })),
+    ).not.toContain('new-channel');
+    expect(ids(navMenu(row('chat', '/chat'), { ...owner, channels: null }))).not.toContain('new-channel');
   });
 
   it('adds a server from Servers and a connection from Connections (servers-connections-places.md)', () => {

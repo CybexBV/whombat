@@ -90,8 +90,6 @@ export interface AssistantSidebarModel {
   nav: AssistantNavRow[];
   /** The rooms' addresses in order (Chat, then Feedback once it exists): Alt+↑/↓ steps through them. */
   roomPaths: string[];
-  /** There is a Feedback room: Chat's right-click menu has its entries too. */
-  feedback: boolean;
   /** Servers: null while there is nothing to show (no server, no hosts service). */
   servers: AssistantServersSection | null;
   /** Connections: everything listed but the servers. */
@@ -204,7 +202,6 @@ export function buildAssistantSidebarModel(
     ask: rooms ? null : agentWords(agent, currentLocale()).ask,
     nav,
     roomPaths: rooms ? ['/chat', ...(rooms.feedback ? ['/feedback'] : [])] : [],
-    feedback: !!rooms?.feedback,
     servers,
     things: connections,
     thingsKnown: input.things !== undefined,
@@ -243,10 +240,7 @@ export interface NavMenuEntry {
     | 'settled'
     | 'clear'
     | 'settle-finished'
-    | 'feedback'
-    | 'feedback-settled'
-    | 'clear-feedback'
-    | 'settle-finished-feedback'
+    | 'new-channel'
     | 'add-server'
     | 'add-connection'
     | 'new-automation'
@@ -256,21 +250,21 @@ export interface NavMenuEntry {
   href: string | null;
   /** In the bad tone, below a line (Clear, like Clear all messages). */
   danger?: boolean;
-  /** Below a line (Feedback's entries under Chat's). */
+  /** Below a line (Chat's own entries under New channel). */
   separated?: boolean;
 }
 
 /**
- * A place's right-click menu (John, 2026-10-21; chat-clear.md AP-4500, AP-4501): Chat opens its Settled, clears and
- * settles its finished threads (chat-settle.md AP-6155), and, with a Feedback room, does the same for Feedback below a
- * line (Feedback has no row of its own); Overview adds a server or a connection, Servers a server, Connections a
+ * A place's right-click menu (John, 2026-10-21; chat-clear.md AP-4500, AP-4501): Chat makes a new channel for the
+ * owner of a Whombat that has channels, then opens its Settled, clears and settles its finished threads
+ * (chat-settle.md AP-6155); Feedback opens from Chat's head, not from here; Overview adds a server or a connection, Servers a server, Connections a
  * connection (servers-connections-places.md), Automations starts
  * a new one, the Vault adds to it. The other places have nothing a menu would add, so they have none and keep the
  * browser's own.
  */
 export function navMenu(
   row: Pick<AssistantNavRow, 'id' | 'href'>,
-  model: Pick<AssistantSidebarModel, 'servers'> & Partial<Pick<AssistantSidebarModel, 'feedback'>>,
+  model: Pick<AssistantSidebarModel, 'servers'> & Partial<Pick<AssistantSidebarModel, 'channels'>>,
   locale?: string | null,
 ): NavMenuEntry[] {
   const { t } = webTranslator(locale);
@@ -278,36 +272,19 @@ export function navMenu(
   switch (row.id) {
     case 'chat':
       return [
-        { id: 'settled', label: SETTLE_WORDS.settled, href: '/chat?settled=1' },
+        // The owner makes channels here as well as under CHANNELS: where they look for what Chat can do.
+        ...(model.channels?.create
+          ? [{ id: 'new-channel' as const, label: model.channels.create, href: null }]
+          : []),
+        {
+          id: 'settled',
+          label: SETTLE_WORDS.settled,
+          href: '/chat?settled=1',
+          separated: !!model.channels?.create,
+        },
         { id: 'clear', label: clearChatWords('chat').menu, href: null, danger: true },
         // After Clear chats (chat-settle.md AP-6155): tidies the room's finished threads at once.
         { id: 'settle-finished', label: SETTLE_WORDS.settleFinished, href: null },
-        ...(model.feedback
-          ? [
-              {
-                id: 'feedback' as const,
-                label: SETTLE_WORDS.openFeedback,
-                href: '/feedback',
-                separated: true,
-              },
-              {
-                id: 'feedback-settled' as const,
-                label: SETTLE_WORDS.feedbackSettled,
-                href: '/feedback?settled=1',
-              },
-              {
-                id: 'clear-feedback' as const,
-                label: clearChatWords('feedback').menu,
-                href: null,
-                danger: true,
-              },
-              {
-                id: 'settle-finished-feedback' as const,
-                label: SETTLE_WORDS.settleFinishedFeedback,
-                href: null,
-              },
-            ]
-          : []),
       ];
     // Servers adds a server, Connections a connection.
     case 'servers':
