@@ -200,9 +200,10 @@ export interface PasskeyPlatform {
   ): Promise<PasskeyAssertionJSON>;
   /**
    * Tells the browser or phone that this passkey opens nothing any more, so it stops offering it (WebAuthn's
-   * `signalUnknownCredential`). Resolves quietly where the platform can't; never shows anything.
+   * `signalUnknownCredential`). Resolves quietly where the platform can't; never shows anything. `rpId` when the passkey
+   * isn't under the page's or the app's own: your passkey's (`whombat.app`).
    */
-  forget?(credentialId: string): Promise<void>;
+  forget?(credentialId: string, rpId?: string): Promise<void>;
   /**
    * Tells it which passkeys for `userId` (base64url) still work; it hides the others (`signalAllAcceptedCredentials`).
    * Resolves quietly where the platform can't.

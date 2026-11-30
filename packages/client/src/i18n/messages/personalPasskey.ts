@@ -58,7 +58,9 @@ export const PERSONAL_PASSKEY_WORDS = treeCatalogs(
       pending: 'Not reached yet: {names}. Bring them online and try again.',
     },
     errors: {
-      noList: 'Couldn’t find which Whombats your passkey opens. Try again in a moment.',
+      noList: 'That passkey doesn’t open any Whombat we can find. Try again and pick another one.',
+      noListHere:
+        'That passkey doesn’t open any Whombat we can find. Make a new one here, or try again with another.',
       unsupported:
         'This browser or password manager can’t finish this with your passkey. Try another browser or your phone.',
       offline: 'Couldn’t reach your Whombat. Check your connection and try again.',
@@ -120,7 +122,9 @@ export const PERSONAL_PASSKEY_WORDS = treeCatalogs(
       pending: 'Nog niet bereikt: {names}. Zet ze online en probeer het opnieuw.',
     },
     errors: {
-      noList: 'Kon niet vinden welke Whombats je passkey opent. Probeer het zo opnieuw.',
+      noList: 'Die passkey opent geen Whombat die we kunnen vinden. Probeer het opnieuw en kies een andere.',
+      noListHere:
+        'Die passkey opent geen Whombat die we kunnen vinden. Maak hier een nieuwe, of probeer het opnieuw met een andere.',
       unsupported:
         'Deze browser of wachtwoordbeheerder kan dit niet afmaken met je passkey. Probeer een andere browser of je telefoon.',
       offline: 'Kon je Whombat niet bereiken. Controleer je verbinding en probeer het opnieuw.',

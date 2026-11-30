@@ -268,9 +268,10 @@ export function webPasskeys(): PasskeyPlatform {
       }
     },
     prf: webPrf,
-    // WebAuthn's Signal API (Chrome 132 and later, Safari 26): the page's host is the RP ID, as for every passkey here.
-    async forget(credentialId) {
-      await signals()?.signalUnknownCredential?.({ rpId: window.location.hostname, credentialId });
+    // WebAuthn's Signal API (Chrome 132 and later, Safari 26): the page's host is the RP ID, as for every passkey here
+    // but your passkey, which is under the zone (`whombat.app`).
+    async forget(credentialId, rpId) {
+      await signals()?.signalUnknownCredential?.({ rpId: rpId ?? window.location.hostname, credentialId });
     },
     async keepOnly(userId, credentialIds) {
       await signals()?.signalAllAcceptedCredentials?.({

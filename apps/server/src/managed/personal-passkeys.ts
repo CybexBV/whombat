@@ -362,7 +362,13 @@ export class PersonalPasskeyService {
     const { account, endpoint } = requireEnrolled(viewer);
     const begin = this.beginOf(session, input.nonce, account.id, endpoint.id, true);
     const origins = this.origins();
-    if (!begin || !origins.length) throw passkeyInvalid();
+    if (!begin || !origins.length) {
+      this.services.log.info(
+        { reason: begin ? 'no own address' : 'no begin of this session' },
+        'your passkey: a new one was refused',
+      );
+      throw passkeyInvalid();
+    }
     let info: Awaited<ReturnType<typeof verifyRegistrationResponse>>['registrationInfo'];
     try {
       const verified = await verifyRegistrationResponse({
@@ -404,8 +410,17 @@ export class PersonalPasskeyService {
     const now = this.now();
     const row = await this.services.pipeline.transactAccount(async (tx) => {
       await this.trust.passkeys.lockForNew(tx, account.id);
-      if (backupEligible && (await this.deviceBoundOnly(tx))) throw passkeyNotAllowed();
-      if ((await this.liveIds(account.id, tx)).length >= PASSKEYS_PER_ACCOUNT_MAX) throw passkeyLimit();
+      if (backupEligible && (await this.deviceBoundOnly(tx))) {
+        this.services.log.info(
+          { reason: 'synced, device-bound only' },
+          'your passkey: a new one was refused',
+        );
+        throw passkeyNotAllowed();
+      }
+      if ((await this.liveIds(account.id, tx)).length >= PASSKEYS_PER_ACCOUNT_MAX) {
+        this.services.log.info({ reason: 'limit' }, 'your passkey: a new one was refused');
+        throw passkeyLimit();
+      }
       const [inserted] = await tx
         .insert(appliancePasskeys)
         .values({
