@@ -1,11 +1,14 @@
 /**
- * Digger pilot claim rule, boundary enforcement, fallback to Hermes and unrunnable checks.
+ * Digger claim rule (pilot and parity boundaries), route enforcement, fallback to Hermes and unrunnable checks.
  *
- * The server decides `Dispatch.engine` at claim time. Digger runs only for the owner's own turns in their private
- * Chat (mode `reply`, provider `claude` on their own plan or the AI gateway) while `burrows.digger_new_chats` is on
- * and the thread started on Digger. Everything else — runs, automations, schedules, channels with members, outsiders'
- * turns, assessments, Looks ahead, update notes, search answers, other providers and non-plan Anthropic auth modes —
- * runs on Hermes even inside a Digger thread.
+ * The server decides `Dispatch.engine` at claim time using explicit allowlists (anything unnamed stays on Hermes):
+ * - Under `burrows.digger_new_chats` alone (pilot): only the owner's own turns in their private Chat (mode `reply`,
+ *   provider `claude` on their own plan or the AI gateway, trigger in `DIGGER_PILOT_TRIGGERS`) on a thread that
+ *   started on Digger.
+ * - Under `burrows.digger_all_turns` (parity): new threads of every kind (private Chat, channels with members) that
+ *   started on Digger, plus runs, automations, schedules, Feedback assessments, Looks ahead, update notes, search
+ *   answers and Looks, on every provider (`claude`, `codex`, `local`) and route (own plan, AI gateway with
+ *   cross-provider fallback, API keys, local models). Existing Hermes threads stay on Hermes.
  *
  * When a Digger thread moves to a route Digger lacks, the setting is turned off, or no connected runner runs Digger,
  * the turn falls back to Hermes on a fresh Hermes session with the full conversation window.
@@ -16,14 +19,16 @@ import {
   type ChatRoom,
   type ChatRuntime,
   DEFAULT_AGENT_ENGINE,
+  type DiggerRouteStage,
   type DispatchMode,
   type DispatchTrigger,
   type GatewayDispatchContext,
+  type GatewayFallbackContext,
   type GatewayRefusalCode,
   type RunnerStatus,
   type UnrunnableCause,
 } from '@whombat/core';
-import { and, eq, isNotNull, isNull, lte, or } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, lte, or } from 'drizzle-orm';
 import { chatRoomOf } from '../chats/rooms';
 import { clientJustInstalled } from '../clients/service';
 import type { Db, Tx } from '../db/client';
@@ -59,6 +64,34 @@ export const DIGGER_PILOT_TRIGGERS: ReadonlySet<DispatchTrigger> = new Set([
   'look_fix',
 ]);
 
+/**
+ * Non-conversational / standalone triggers that run on Digger whenever `diggerAllTurns` is on, regardless of whether
+ * a thread root was recorded on Digger: runs, automations, schedules, Feedback assessments, Looks ahead, update notes,
+ * search answers and Looks.
+ */
+export const DIGGER_PARITY_STANDALONE_TRIGGERS: ReadonlySet<DispatchTrigger> = new Set([
+  'run_control',
+  'automation',
+  'schedule',
+  'feedback',
+  'ahead',
+  'update_note',
+  'search',
+  'look',
+]);
+
+/** Explicit trigger allowlist for `diggerAllTurns` (anything not named stays on Hermes). */
+export const DIGGER_PARITY_TRIGGERS: ReadonlySet<DispatchTrigger> = new Set([
+  ...DIGGER_PILOT_TRIGGERS,
+  ...DIGGER_PARITY_STANDALONE_TRIGGERS,
+]);
+
+/** Explicit mode allowlist for `diggerAllTurns`. */
+export const DIGGER_PARITY_MODES: ReadonlySet<DispatchMode> = new Set(['reply', 'run', 'answer']);
+
+/** Explicit provider allowlist for `diggerAllTurns`. */
+export const DIGGER_PARITY_PROVIDERS: ReadonlySet<AgentProvider> = new Set(['claude', 'codex', 'local']);
+
 /** Claude own-plan sign-in modes supported by the Digger pilot (API key and cloud modes stay on Hermes). */
 const DIGGER_CLAUDE_AUTH_MODES: ReadonlySet<string> = new Set(['subscription_cli', 'subscription_sdk']);
 
@@ -78,6 +111,8 @@ export function claudeAuthModeAllowedForDigger(authMode: string | null | undefin
 
 export interface DiggerEligibilityInput {
   diggerNewChats: boolean;
+  /** Parity switch (`burrows.digger_all_turns`): when true, widens Digger beyond the pilot boundary. */
+  diggerAllTurns?: boolean;
   threadEngine: AgentEngine;
   mode: DispatchMode;
   trigger: DispatchTrigger;
@@ -95,8 +130,32 @@ export interface DiggerEligibilityInput {
   claudeRouteAllowed: boolean;
 }
 
-/** Pure pilot-boundary check: true only when every requirement for a Digger turn holds. */
+/**
+ * Whether a parity turn runs on Digger regardless of a thread's starting engine: runs, automations, schedules,
+ * Feedback assessments, Looks ahead, update notes, search answers and Looks.
+ */
+export function isParityStandaloneTurn(
+  input: Pick<DiggerEligibilityInput, 'mode' | 'trigger' | 'runId' | 'search' | 'scheduleId'>,
+): boolean {
+  return (
+    input.mode === 'run' ||
+    input.mode === 'answer' ||
+    input.runId !== null ||
+    (input.search !== null && input.search !== undefined) ||
+    input.scheduleId !== null ||
+    DIGGER_PARITY_STANDALONE_TRIGGERS.has(input.trigger)
+  );
+}
+
+/** Pure boundary check: true only when every requirement for the active Digger stage (parity or pilot) holds. */
 export function diggerEligible(input: DiggerEligibilityInput): boolean {
+  if (input.diggerAllTurns) {
+    if (!DIGGER_PARITY_MODES.has(input.mode)) return false;
+    if (!DIGGER_PARITY_TRIGGERS.has(input.trigger)) return false;
+    if (!DIGGER_PARITY_PROVIDERS.has(input.provider)) return false;
+    if (isParityStandaloneTurn(input)) return true;
+    return input.threadEngine === 'digger';
+  }
   if (!input.diggerNewChats) return false;
   if (input.threadEngine !== 'digger') return false;
   if (input.mode !== 'reply') return false;
@@ -156,7 +215,7 @@ export function unrunnableEngineCause(input: {
   const { runners, provider, eligible, hermesProblem, clientInstalling } = input;
   const canRunOnHermes = runners.some((r) => r.providers.includes(provider) && r.engines.includes('hermes'));
   const canRunOnDigger =
-    eligible && runners.some((r) => r.providers.includes('claude') && r.engines.includes('digger'));
+    eligible && runners.some((r) => r.providers.includes(provider) && r.engines.includes('digger'));
   if (canRunOnHermes || canRunOnDigger) return null;
   if (runners.length === 0) return { kind: 'no_runner' };
   const anyHermesEngine = runners.some((r) => r.engines.includes('hermes'));
@@ -170,7 +229,7 @@ export function unrunnableEngineCause(input: {
 
 /** SQL filter applied only for a Digger-only runner so queued Hermes turns cannot starve its claim window. */
 export function diggerCandidateSql() {
-  return and(
+  const pilot = and(
     eq(dispatches.mode, 'reply'),
     isNull(dispatches.runId),
     isNull(dispatches.search),
@@ -181,6 +240,22 @@ export function diggerCandidateSql() {
     eq(burrows.diggerNewChats, true),
     eq(chatThreadEngines.engine, 'digger'),
   );
+  const parity = and(
+    eq(burrows.diggerAllTurns, true),
+    inArray(dispatches.mode, [...DIGGER_PARITY_MODES]),
+    inArray(dispatches.trigger, [...DIGGER_PARITY_TRIGGERS]),
+    inArray(turnProviderSql, [...DIGGER_PARITY_PROVIDERS]),
+    or(
+      eq(dispatches.mode, 'run'),
+      eq(dispatches.mode, 'answer'),
+      isNotNull(dispatches.runId),
+      isNotNull(dispatches.search),
+      isNotNull(dispatches.scheduleId),
+      inArray(dispatches.trigger, [...DIGGER_PARITY_STANDALONE_TRIGGERS]),
+      eq(chatThreadEngines.engine, 'digger'),
+    ),
+  );
+  return or(pilot, parity);
 }
 
 /** Whether any burrow currently has `diggerNewChats` enabled (avoids extra sign-in lookups when off everywhere). */
@@ -188,7 +263,7 @@ export async function anyBurrowDiggerOn(db: Db): Promise<boolean> {
   const [row] = await db
     .select({ id: burrows.id })
     .from(burrows)
-    .where(eq(burrows.diggerNewChats, true))
+    .where(and(eq(burrows.diggerNewChats, true), eq(burrows.diggerAllTurns, false)))
     .limit(1);
   return !!row;
 }
@@ -212,11 +287,33 @@ export async function candidateDiggerEligible(
     capped: boolean;
     provider: AgentProvider;
     diggerNewChats: boolean;
+    diggerAllTurns?: boolean;
     threadEngine: AgentEngine;
     claudeOwnAuthMode: string | null | undefined;
   },
 ): Promise<boolean> {
-  // Fast exit before extra DB reads when any cheap column already rules Digger out.
+  if (args.diggerAllTurns) {
+    return diggerEligible({
+      diggerNewChats: args.diggerNewChats,
+      diggerAllTurns: true,
+      threadEngine: args.threadEngine,
+      mode: args.d.mode,
+      trigger: args.d.trigger,
+      runId: args.d.runId,
+      search: args.d.search,
+      scheduleId: args.d.scheduleId,
+      capped: args.capped,
+      provider: args.provider,
+      onBehalfOfAccountId: args.d.onBehalfOfAccountId,
+      askedById: args.d.askedById,
+      conversationRoom: null,
+      conversationDmPersonId: null,
+      ownerPrincipalId: null,
+      ownerAccountId: null,
+      claudeRouteAllowed: true,
+    });
+  }
+  // Fast exit before extra DB reads when any cheap column already rules pilot Digger out.
   if (
     !args.diggerNewChats ||
     args.threadEngine !== 'digger' ||
@@ -248,6 +345,7 @@ export async function candidateDiggerEligible(
     (await switchedGateway(db, args.d.burrowId, 'claude')) !== null;
   return diggerEligible({
     diggerNewChats: args.diggerNewChats,
+    diggerAllTurns: false,
     threadEngine: args.threadEngine,
     mode: args.d.mode,
     trigger: args.d.trigger,
@@ -267,14 +365,21 @@ export async function candidateDiggerEligible(
 }
 
 export type ClaimRouteOutcome =
-  | { kind: 'ok'; gateway: GatewayDispatchContext | null }
+  | {
+      kind: 'ok';
+      gateway: GatewayDispatchContext | null;
+      gatewayFallback: GatewayFallbackContext | null;
+      diggerStage?: DiggerRouteStage;
+    }
   | { kind: 'refused'; code: GatewayRefusalCode; text: string };
 
 /**
- * Resolves the AI gateway route for a claimed dispatch and enforces Digger's route boundary:
- * - A Digger turn on the AI gateway never falls back to another provider (`codex`).
- * - If a Digger turn resolves to an own Claude sign-in with an unsupported auth mode (e.g. `api_key`), it falls back
- *   to Hermes on a fresh session when the claiming runner supports Hermes, or refuses if the runner is Digger-only.
+ * Resolves the AI gateway route for a claimed dispatch and enforces Digger's active route boundary:
+ * - In pilot mode (`diggerAllTurns` off): a Digger turn never falls back from the gateway to another provider
+ *   (`codex`), and an own Claude sign-in with an unsupported auth mode (e.g. `api_key`) downgrades to Hermes on a
+ *   fresh session when the claiming runner supports Hermes, or refuses if the runner is Digger-only.
+ * - In parity mode (`diggerAllTurns` on): every provider and route is allowed, including the AI gateway's
+ *   cross-provider fallback onto the person's own subscription as the server decides it, with `diggerStage: 'parity'`.
  */
 export async function resolveClaimRouteAndEngine(
   services: Services,
@@ -282,13 +387,24 @@ export async function resolveClaimRouteAndEngine(
   providers: readonly AgentProvider[],
   claimingEngines: readonly AgentEngine[],
 ): Promise<ClaimRouteOutcome> {
-  // Restrict gateway fallback to Claude for Digger dispatches so a Digger thread never falls back to another provider.
-  const claimable = row.engine === 'digger' ? providers.filter((p) => p === 'claude') : providers;
+  let parity = false;
+  if (row.engine === 'digger') {
+    const [burrow] = await services.db
+      .select({ diggerAllTurns: burrows.diggerAllTurns })
+      .from(burrows)
+      .where(eq(burrows.id, row.burrowId));
+    parity = burrow?.diggerAllTurns === true;
+  }
+  // In pilot mode, restrict gateway fallback to Claude so a pilot Digger thread never falls back to another provider.
+  const claimable = row.engine === 'digger' && !parity ? providers.filter((p) => p === 'claude') : providers;
   const route: GatewayRoute = await gatewayRoute(services, services.db, row, claimable);
   if (route.kind === 'refused') return route;
 
   const gateway = route.kind === 'gateway' ? route.context : null;
   const fallback = route.kind === 'fallback' ? route : null;
+  const gatewayFallback: GatewayFallbackContext | null = fallback
+    ? { from: fallback.from, code: fallback.code, name: fallback.name }
+    : null;
   if (fallback)
     services.log.info(
       { dispatchId: row.id, from: fallback.from, to: fallback.provider, code: fallback.code },
@@ -296,7 +412,7 @@ export async function resolveClaimRouteAndEngine(
     );
 
   let downgradedToHermes = false;
-  if (row.engine === 'digger' && route.kind !== 'gateway') {
+  if (row.engine === 'digger' && !parity && route.kind !== 'gateway') {
     const signIns = await ownSignIns(services);
     const nonClaude = fallback !== null && fallback.provider !== 'claude';
     const unsupportedAuth = !claudeAuthModeAllowedForDigger(signIns.claude?.authMode);
@@ -338,7 +454,12 @@ export async function resolveClaimRouteAndEngine(
     row.gatewayProvider = gateway?.provider ?? null;
   }
 
-  return { kind: 'ok', gateway };
+  return {
+    kind: 'ok',
+    gateway,
+    gatewayFallback,
+    ...(row.engine === 'digger' ? { diggerStage: parity ? ('parity' as const) : ('pilot' as const) } : {}),
+  };
 }
 
 /** Finds queued dispatches past `cutoff` that no connected runner can execute, with the cause for each. */
@@ -360,6 +481,7 @@ export async function findUnrunnableDispatches(
       d: dispatches,
       provider: turnProviderSql,
       diggerNewChats: burrows.diggerNewChats,
+      diggerAllTurns: burrows.diggerAllTurns,
       threadEngine: chatThreadEngines.engine,
     })
     .from(dispatches)
@@ -382,6 +504,7 @@ export async function findUnrunnableDispatches(
       capped: row.d.capped,
       provider,
       diggerNewChats: row.diggerNewChats,
+      diggerAllTurns: row.diggerAllTurns,
       threadEngine: row.threadEngine ?? DEFAULT_AGENT_ENGINE,
       claudeOwnAuthMode,
     });

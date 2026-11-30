@@ -303,3 +303,84 @@ describe('a turn a member who may only ask started (Whombat members-channels.md)
     expect(decide(policy, 'mcp__vault_github__create_issue')).toMatchObject({ action: 'allow' });
   });
 });
+
+describe('turns started by outside input (outsider isolation)', () => {
+  it('keeps Feedback assessments read-only to Whombat tools and optional assessor browser only, with no review', () => {
+    const report = turn({ can: ['web.browse', 'browser.use'] }, { feedback: true });
+    const policy = hermesPolicy(report);
+    expect(policy.review).toBe(false);
+    expect(decide(policy, 'mcp__whombat__submit_assessment')).toMatchObject({ action: 'allow' });
+    expect(decide(policy, 'mcp__editor_whombat_abcdef01__feedback_similar_reports')).toMatchObject({
+      action: 'allow',
+    });
+    for (const tool of [
+      'memory',
+      'session_search',
+      'skills_list',
+      'skill_view',
+      'skill_manage',
+      'terminal',
+      'read_file',
+      'write_file',
+      'Bash',
+      'Read',
+      'Write',
+      'delegate_task',
+      'mcp__vault_github__create_issue',
+      'mcp__editor_vault_github_0123abcd__create_issue',
+      'browser_navigate',
+      'browser_exec',
+      'web_search',
+    ]) {
+      expect(decide(policy, tool, '/work/repo/README.md'), tool).toMatchObject({ action: 'block' });
+    }
+    const looking = hermesPolicy(report, { assessorBrowser: { logins: false } });
+    expect(looking.review).toBe(false);
+    expect(decide(looking, 'browser_navigate')).toMatchObject({ action: 'allow' });
+    expect(decide(looking, 'browser_exec')).toMatchObject({ action: 'block' });
+    expect(decide(looking, 'memory')).toMatchObject({ action: 'block' });
+    expect(decide(looking, 'terminal')).toMatchObject({ action: 'block' });
+  });
+
+  it('blocks personal memory, sessions, skills, Vault, owner browser and owner profile paths on non-assessment outside turns', () => {
+    const b = turn({ can: ['browser.use'] });
+    const outsideCtx = DispatchContext.parse({
+      ...b,
+      outside: true,
+      dispatch: { ...b.dispatch, trigger: 'automation' },
+    });
+    const policy = hermesPolicy(outsideCtx, { privateDirs: ['/var/lib/whombat/hermes'] });
+    expect(policy.review).toBe(false);
+    for (const tool of [
+      'memory',
+      'session_search',
+      'skills_list',
+      'skill_view',
+      'skill_manage',
+      'mcp__vault_github__create_issue',
+      'mcp__editor_vault_github_0123abcd__create_issue',
+      'browser_navigate',
+      'browser_keep_site',
+      'browser_exec',
+    ]) {
+      expect(decide(policy, tool), tool).toMatchObject({ action: 'block' });
+    }
+    // No skill exemption and no access to either $HERMES_HOME or owner profile path.
+    for (const tool of ['read_file', 'write_file', 'Read', 'Edit']) {
+      expect(decide(policy, tool, '$HERMES_HOME/skills/deploy/SKILL.md'), tool).toMatchObject({
+        action: 'block',
+      });
+      expect(decide(policy, tool, '/var/lib/whombat/hermes/memories/MEMORY.md'), tool).toMatchObject({
+        action: 'block',
+      });
+      expect(decide(policy, tool, '/var/lib/whombat/hermes/digger/sessions/s1.json'), tool).toMatchObject({
+        action: 'block',
+      });
+    }
+    // Whombat tools and working in the outsider task checkout stay allowed.
+    expect(decide(policy, 'mcp__whombat__post_message')).toMatchObject({ action: 'allow' });
+    expect(decide(policy, 'terminal')).toMatchObject({ action: 'allow' });
+    expect(decide(policy, 'read_file', '/work/repo/README.md')).toMatchObject({ action: 'allow' });
+    expect(hermesPolicy(outsideCtx, { replyOnly: true }).review).toBe(false);
+  });
+});

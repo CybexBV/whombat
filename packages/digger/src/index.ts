@@ -7,6 +7,14 @@ export { attachLineReader, type LineReaderHandlers, writeDiggerMessage } from '.
 export * from './gate/index.js';
 export * from './model/index.js';
 export {
+  createTurnStores,
+  OutsiderProfileError,
+  type ResolvedTurnProfile,
+  resolveTurnProfile,
+  type TurnProfileOptions,
+  type TurnProfileStores,
+} from './profile.js';
+export {
   type DiggerAskReply,
   type DiggerAskRequest,
   type TurnContext,

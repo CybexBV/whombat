@@ -9,6 +9,11 @@ export const AGENT_ENGINES = ['hermes', 'digger'] as const;
 export const AgentEngine = z.enum(AGENT_ENGINES);
 export type AgentEngine = z.infer<typeof AgentEngine>;
 
+/** Whether a Digger turn runs under the pilot boundary (Claude own plan/gateway only) or parity (all providers/routes). */
+export const DIGGER_ROUTE_STAGES = ['pilot', 'parity'] as const;
+export const DiggerRouteStage = z.enum(DIGGER_ROUTE_STAGES);
+export type DiggerRouteStage = z.infer<typeof DiggerRouteStage>;
+
 /** What a thread, a dispatch or a runner that names no engine means: Hermes, as before Digger existed. */
 export const DEFAULT_AGENT_ENGINE: AgentEngine = 'hermes';
 

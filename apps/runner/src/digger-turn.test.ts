@@ -7,10 +7,11 @@
  *   returning Hermes's scripted reply and a `hermes:...` session id.
  * - Session planning and preflight keep `digger:` and `hermes:` sessions strictly separated by engine.
  */
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  hermesFeedbackProfile,
   isHermesSessionId,
   resolveDiggerPodConfig,
   type SandboxSession,
@@ -93,7 +94,7 @@ describe('Runner end-to-end with Digger and scripted Hermes', () => {
 
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'wb-digger-runner-'));
-    mkdirSync(join(root, 'hermes'), { recursive: true });
+    mkdirSync(join(root, 'hermes'), { recursive: true, mode: 0o700 });
     mkdirSync(join(root, 'workspaces'), { recursive: true });
     mkdirSync(join(root, 'whombat'), { recursive: true });
     mkdirSync(join(root, 'agent-home'), { recursive: true });
@@ -289,4 +290,136 @@ describe('Runner end-to-end with Digger and scripted Hermes', () => {
     expect(built.input.resumeSessionId).toBeUndefined();
     expect(s3.id).toBeUndefined();
   });
+
+  it('keeps an outsider Digger turn out of the person pod and owner profile, and runs mode:run turns in the pod', async () => {
+    const hermesBin = await scriptedHermesLauncher(join(root, 'bin'), { thinkMs: 0 });
+    const hermesRoot = join(root, 'hermes');
+    const outsideProfile = hermesFeedbackProfile(hermesRoot);
+    mkdirSync(join(hermesRoot, 'memories'), { recursive: true });
+    mkdirSync(join(hermesRoot, 'digger', 'sessions'), { recursive: true });
+    const ownerMemory = join(hermesRoot, 'memories', 'MEMORY.md');
+    const ownerUser = join(hermesRoot, 'memories', 'USER.md');
+    const ownerSession = join(hermesRoot, 'digger', 'sessions', 'owner-only.json');
+    writeFileSync(ownerMemory, 'owner secret memory\n');
+    writeFileSync(ownerUser, 'owner private profile\n');
+    writeFileSync(ownerSession, JSON.stringify({ id: 'owner-only', messages: ['private'] }));
+
+    const registry = await createRegistry({
+      hermes: { bin: hermesBin, root: hermesRoot, settleMs: 0 },
+      cliCheck: async () => ({ ok: true, version: '2.1.0 (Claude Code)' }),
+      listModels: async () => [
+        { id: 'claude-sonnet-4-6', label: 'Sonnet', description: null, efforts: [], isDefault: true },
+      ],
+    });
+
+    const tasks: SandboxTask[] = [];
+    const baseSandbox = unwalledSandbox();
+    const sandboxes = {
+      ...baseSandbox,
+      async open(task: SandboxTask): Promise<SandboxSession> {
+        tasks.push(task);
+        return baseSandbox.open(task);
+      },
+    };
+    pods = new PodManager({
+      sandboxes,
+      hermes: () => ({ gateway: null, acp: ['acp'] }),
+      digger: () => resolveDiggerPodConfig(process.env),
+      stateDir: join(root, 'pods'),
+      hermesRoot,
+      roots: () => [join(root, 'workspaces')],
+      serverUrl: 'http://127.0.0.1:9',
+      log: () => {},
+      lingerMs: 0,
+    });
+
+    const api = new QueueApi();
+    const mcp = new RecordingMcp();
+    const personRunCtx: DispatchContext = {
+      ...testContext({
+        dispatch: {
+          ...testContext().dispatch,
+          id: 'dsp_run_1',
+          mode: 'run',
+          trigger: 'run_control',
+          runId: 'run_digger_1',
+          engine: 'digger',
+        },
+        diggerStage: 'parity',
+        agent: { ...testContext().agent, runtime: { provider: 'claude' } },
+      }),
+      credential: null,
+    };
+    const outsideCtx: DispatchContext = {
+      ...testContext({
+        dispatch: {
+          ...testContext().dispatch,
+          id: 'dsp_outside_1',
+          mode: 'reply',
+          trigger: 'automation',
+          engine: 'digger',
+        },
+        outside: true,
+        diggerStage: 'parity',
+        agent: { ...testContext().agent, runtime: { provider: 'claude' } },
+      }),
+      credential: null,
+    };
+
+    const outcomes = new Map<string, TurnOutcome>();
+    runner = new Runner({
+      api,
+      registry,
+      serverUrl: 'http://127.0.0.1:9',
+      workspacesRoot: join(root, 'workspaces'),
+      host: {
+        home: root,
+        whombatHome: join(root, 'whombat'),
+        agentHome: join(root, 'agent-home'),
+        env: process.env,
+      },
+      managed: { ...testPolicy(), sandbox: sandboxes },
+      pods,
+      connectMcp: async () => mcp,
+      waitMs: 50,
+      heartbeatMs: 60_000,
+      progressMs: 60_000,
+      onTurn: (id, outcome) => {
+        outcomes.set(id, outcome);
+      },
+    });
+    runner.start();
+
+    // 1. A mode:'run' Digger turn runs inside the person's pod and records a digger:<uuid> session id.
+    api.queue.push(personRunCtx);
+    await vi.waitFor(() => expect(outcomes.has('dsp_run_1')).toBe(true), { timeout: 20_000, interval: 10 });
+    const runOutcome = outcomes.get('dsp_run_1');
+    expect(runOutcome?.outcome).toBe('done');
+    expect(isDiggerSessionId(runOutcome?.providerSessionId)).toBe(true);
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0]?.stateDirs).toContain(hermesRoot);
+
+    // 2. An outsider Digger turn opens a separate task sandbox with ONLY `_feedback`, never entering the person's pod.
+    api.queue.push(outsideCtx);
+    await vi.waitFor(() => expect(outcomes.has('dsp_outside_1')).toBe(true), {
+      timeout: 20_000,
+      interval: 10,
+    });
+    const outsideOutcome = outcomes.get('dsp_outside_1');
+    expect(outsideOutcome?.outcome).toBe('done');
+    expect(isDiggerSessionId(outsideOutcome?.providerSessionId)).toBe(true);
+    expect(tasks).toHaveLength(2);
+    const outsideTask = tasks[1];
+    expect(outsideTask?.stateDirs).toEqual([outsideProfile]);
+    expect(outsideTask?.stateDirs).not.toContain(hermesRoot);
+    expect(outsideTask?.env?.HERMES_HOME).toBe(outsideProfile);
+
+    // 3. Owner's memory and sessions remain untouched.
+    expect(readFileSync(ownerMemory, 'utf8')).toBe('owner secret memory\n');
+    expect(readFileSync(ownerUser, 'utf8')).toBe('owner private profile\n');
+    expect(JSON.parse(readFileSync(ownerSession, 'utf8'))).toEqual({
+      id: 'owner-only',
+      messages: ['private'],
+    });
+  }, 30_000);
 });

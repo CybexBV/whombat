@@ -3,6 +3,7 @@ export {
   type ChosenRouteDescriptor,
   type ChosenRouteKind,
   chooseRouteTransport,
+  type DiggerRouteAdapterOptions,
   type DiggerRouteStage,
   describeTurnRoute,
   RouteSelectionError,
@@ -12,6 +13,7 @@ export {
   type TurnRouteAuthMode,
   type TurnRouteData,
   type TurnRouteProvider,
+  turnRouteDataFromDiggerRoute,
 } from './chooser.js';
 export {
   CHATGPT_GATEWAY_PATH,

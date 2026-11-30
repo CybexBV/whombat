@@ -231,6 +231,10 @@ export async function createRegistry(options: RegistryOptions = {}): Promise<Pro
         (['claude', 'codex', 'local'] as const).map((kind) => [
           kind,
           new DiggerProvider({
+            ...(options.hermes?.node !== undefined ? { node: options.hermes.node } : {}),
+            ...(options.hermes?.chatgptSteps !== undefined
+              ? { chatgptSteps: options.hermes.chatgptSteps }
+              : {}),
             ...diggerOptions,
             kind,
             env,

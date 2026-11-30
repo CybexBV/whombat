@@ -29,6 +29,7 @@ import type { DispatchContext } from '@whombat/core/contracts';
 import { AHEAD_TOOL_NAMES, quietTurn, UPDATE_NOTE_TOOL_NAMES } from '@whombat/core/domain';
 import { KEY_CATALOG, type KeyId } from '@whombat/core/keys';
 import type { ToolAsk } from '../contract';
+import { isOutsideTurn } from '../outside';
 import { toolKeyAccess } from '../persona/access';
 import { ASSESSOR_BROWSER_BLOCKED } from './assessment';
 import { SKILLS_STATE_DIR } from './skills';
@@ -82,6 +83,21 @@ export type ToolKeyId = keyof typeof KEYED_TOOLS;
  * for the keys on in this turn (`HermesPolicyOptions.pod`), never as a whole.
  */
 export const WHOMBAT_TOOL_PATTERNS = ['mcp__whombat__*', 'mcp__editor_whombat_*', 'mcp__vault_*'];
+
+/** Whombat's own MCP tools without Vault MCP servers (used for outsider turns and Feedback assessments). */
+const WHOMBAT_ONLY_TOOL_PATTERNS = ['mcp__whombat__*', 'mcp__editor_whombat_*'];
+
+/** Personal memory, session search and skill tools kept off limits in turns started by outside input. */
+const OUTSIDE_MEMORY_TOOLS = ['memory', 'session_search', 'skills_list', 'skill_view', 'skill_manage'];
+
+export const FEEDBACK_ASSESSMENT_REFUSED =
+  'While assessing a report you only use Whombat’s report tools and the assessor browser when allowed.';
+
+export const OUTSIDE_MEMORY_REFUSED =
+  'This turn started from outside input, so personal memory, sessions, skills and the Vault are off limits.';
+
+export const OUTSIDE_BROWSER_REFUSED =
+  'This turn started from outside input, so the person’s browser isn’t available here.';
 
 /**
  * A tool of a session's own MCP server as Hermes names it (`gateway/session_local_mcp.py`): `mcp__editor_<server>_<8 hex
@@ -286,10 +302,11 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
       ],
     };
   }
+  const outside = isOutsideTurn(ctx);
   if (options.replyOnly)
     return {
       default: 'block',
-      ...(quietTurn(ctx.dispatch.trigger) || cappedTurn(ctx) ? { review: false } : {}),
+      ...(quietTurn(ctx.dispatch.trigger) || cappedTurn(ctx) || outside ? { review: false } : {}),
       rules: [
         {
           tools: ['*'],
@@ -299,13 +316,6 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
         },
       ],
     };
-  const keyed: HermesPolicyRule[] = (Object.keys(KEYED_TOOLS) as ToolKeyId[]).map((key) => {
-    const tools = [...KEYED_TOOLS[key]];
-    const access = toolKeyAccess(ctx, key);
-    if (access === 'allow') return { tools, action: 'allow' };
-    if (access === 'ask') return { tools, action: 'approve', key };
-    return { tools, action: 'block', message: keyOffText(key) };
-  });
   const look = options.assessorBrowser;
   const assessor: HermesPolicyRule[] = look
     ? [
@@ -317,6 +327,27 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
         { tools: [...KEYED_TOOLS['browser.use']], action: 'allow' },
       ]
     : [];
+  // A Feedback assessment is read-only and isolated: only Whombat's report tools and, when allowed, the read-only
+  // assessor browser run; memory, sessions, skills, Vault, commands, files and web tools are all blocked.
+  if (ctx.dispatch.trigger === 'feedback') {
+    return {
+      default: 'block',
+      review: false,
+      rules: [
+        { tools: ['browser_exec'], action: 'block', message: BROWSER_EXEC_REFUSED },
+        { tools: [...WHOMBAT_ONLY_TOOL_PATTERNS], action: 'allow' },
+        ...assessor,
+        { tools: ['*'], action: 'block', message: FEEDBACK_ASSESSMENT_REFUSED },
+      ],
+    };
+  }
+  const keyed: HermesPolicyRule[] = (Object.keys(KEYED_TOOLS) as ToolKeyId[]).map((key) => {
+    const tools = [...KEYED_TOOLS[key]];
+    const access = toolKeyAccess(ctx, key);
+    if (access === 'allow') return { tools, action: 'allow' };
+    if (access === 'ask') return { tools, action: 'approve', key };
+    return { tools, action: 'block', message: keyOffText(key) };
+  });
   const capped = cappedTurn(ctx);
   // A capped turn changes nothing itself: the owner's memory and skills, files, the model's own code, running processes,
   // helpers (which would run under this policy but past the turn) and the Vault's servers stay as they are. Reading
@@ -330,6 +361,19 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
           action: 'block',
           message: CAPPED_CHANGE_REFUSED,
         },
+      ]
+    : [];
+  // Turns started from outside input stay out of personal memory, sessions, skills, Vault servers and the owner's browser.
+  const outsideRules: HermesPolicyRule[] = outside
+    ? [
+        {
+          tools: [...OUTSIDE_MEMORY_TOOLS, ...VAULT_MCP_PATTERNS],
+          action: 'block',
+          message: OUTSIDE_MEMORY_REFUSED,
+        },
+        ...(look
+          ? []
+          : [{ tools: ['browser_*'], action: 'block' as const, message: OUTSIDE_BROWSER_REFUSED }]),
       ]
     : [];
   const pod = options.pod;
@@ -349,23 +393,30 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
         ...(pod.browser ? [] : [{ tools: ['browser_*'], action: 'block' as const, message: NO_BROWSER }]),
       ]
     : [];
+  const whombatPatterns = outside ? WHOMBAT_ONLY_TOOL_PATTERNS : WHOMBAT_TOOL_PATTERNS;
+  const skillPathRules: HermesPolicyRule[] = outside
+    ? []
+    : [
+        {
+          tools: [...FILE_TOOLS, ...HERMES_FILE_TOOLS],
+          paths: [`$HERMES_HOME/skills/${SKILLS_STATE_DIR}`],
+          action: 'block',
+          message: PROFILE_REFUSED,
+        },
+        { tools: [...HERMES_FILE_TOOLS, ...READ_TOOLS], paths: ['$HERMES_HOME/skills'], action: 'allow' },
+      ];
   return {
-    ...(capped ? { review: false } : {}),
+    ...(capped || outside ? { review: false } : {}),
     rules: [
       { tools: ['browser_exec'], action: 'block', message: BROWSER_EXEC_REFUSED },
+      ...outsideRules,
       ...cappedRules,
       ...podRules,
-      { tools: [...WHOMBAT_TOOL_PATTERNS], action: 'allow' },
+      { tools: [...whombatPatterns], action: 'allow' },
       // The skills are the agent's to read and change (Hermes's tools; Claude Code's read), but not Whombat's
       // bookkeeping among them; the rest of the profile is Whombat's. An `allow` with paths holds only when every path
-      // of the call is inside.
-      {
-        tools: [...FILE_TOOLS, ...HERMES_FILE_TOOLS],
-        paths: [`$HERMES_HOME/skills/${SKILLS_STATE_DIR}`],
-        action: 'block',
-        message: PROFILE_REFUSED,
-      },
-      { tools: [...HERMES_FILE_TOOLS, ...READ_TOOLS], paths: ['$HERMES_HOME/skills'], action: 'allow' },
+      // of the call is inside. Outside turns have no skill access at all.
+      ...skillPathRules,
       {
         tools: [...FILE_TOOLS, ...HERMES_FILE_TOOLS],
         paths: ['$HERMES_HOME', ...(options.privateDirs ?? [])],

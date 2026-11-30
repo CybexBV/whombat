@@ -4,7 +4,7 @@
  * hermes-skills.md HSK-02…HSK-10, one-person.md OP-08, OP-17).
  */
 import { describe, expect, it } from 'vitest';
-import { Burrow, diggerNewChatsOn } from '../domain/burrow.js';
+import { Burrow, diggerAllTurnsOn, diggerNewChatsOn } from '../domain/burrow.js';
 import { MEMORY_ENTRY_SEPARATOR, MEMORY_FILE_LIMITS } from '../domain/memory.js';
 import { burrowEndpoints } from './burrows.js';
 import * as hermesHome from './hermes-home.js';
@@ -252,14 +252,22 @@ describe('the Hermes-home service', () => {
     ).toBe(false);
   });
 
-  it('parses the burrow diggerNewChats switch (default off)', () => {
+  it('parses the burrow diggerNewChats and diggerAllTurns switches (default off)', () => {
     expect(diggerNewChatsOn(undefined)).toBe(false);
     expect(diggerNewChatsOn(null)).toBe(false);
     expect(diggerNewChatsOn({})).toBe(false);
     expect(diggerNewChatsOn({ diggerNewChats: false })).toBe(false);
     expect(diggerNewChatsOn({ diggerNewChats: true })).toBe(true);
+    expect(diggerAllTurnsOn(undefined)).toBe(false);
+    expect(diggerAllTurnsOn(null)).toBe(false);
+    expect(diggerAllTurnsOn({})).toBe(false);
+    expect(diggerAllTurnsOn({ diggerAllTurns: false })).toBe(false);
+    expect(diggerAllTurnsOn({ diggerAllTurns: true })).toBe(true);
     expect(burrowEndpoints.setDiggerNewChats.body.parse({ diggerNewChats: true })).toEqual({
       diggerNewChats: true,
+    });
+    expect(burrowEndpoints.setDiggerAllTurns.body.parse({ diggerAllTurns: true })).toEqual({
+      diggerAllTurns: true,
     });
     expect(
       Burrow.parse({
@@ -269,7 +277,8 @@ describe('the Hermes-home service', () => {
         timeZone: 'UTC',
         createdAt: '2026-11-30T10:00:00.000Z',
         diggerNewChats: true,
-      }).diggerNewChats,
-    ).toBe(true);
+        diggerAllTurns: true,
+      }),
+    ).toMatchObject({ diggerNewChats: true, diggerAllTurns: true });
   });
 });
