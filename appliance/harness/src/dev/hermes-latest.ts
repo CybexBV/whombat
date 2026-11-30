@@ -324,7 +324,9 @@ async function main(): Promise<number> {
     // Claude's model client: the DirectSDK this Hermes release's own plugin catalog names, unchanged.
     await sh('python3', [DIRECTSDK_VENDOR, '--hermes', tag], wt);
     const directsdk = plan.readDirectsdk(readFileSync(join(wt, DIRECTSDK_UPSTREAM), 'utf8'));
-    say(`DirectSDK ${directsdk.version} (${directsdk.commit.slice(0, 10)}), as Hermes ${tag}'s catalog names it`);
+    say(
+      `DirectSDK ${directsdk.version} (${directsdk.commit.slice(0, 10)}), as Hermes ${tag}'s catalog names it`,
+    );
     await sh('nix', ['flake', 'update', 'hermes', ...Object.keys(plan.UV2NIX_INPUTS)], join(wt, FOLDER), {
       env: NIX,
     });
@@ -332,8 +334,7 @@ async function main(): Promise<number> {
       (await commitAll(
         wt,
         `hermes: Hermes Agent ${version} with DirectSDK ${directsdk.version}, tested by the latest-tested Hermes job`,
-      )) ??
-      base;
+      )) ?? base;
 
     // 3. The tests, on the appliance's flake of that worktree.
     const flake = `git+file://${wt}?dir=${FOLDER}`;

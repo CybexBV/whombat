@@ -124,7 +124,9 @@ describe('shipping it', () => {
       commit: 'a'.repeat(40),
       hermesTag: 'v0.23.5',
     });
-    expect(() => plan.readDirectsdk(JSON.stringify({ ...upstream, hermes: undefined }))).toThrow(/Hermes tag/);
+    expect(() => plan.readDirectsdk(JSON.stringify({ ...upstream, hermes: undefined }))).toThrow(
+      /Hermes tag/,
+    );
   });
 
   it('takes a main that moved only outside what the test covered', () => {
