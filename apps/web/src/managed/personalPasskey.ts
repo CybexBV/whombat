@@ -6,8 +6,8 @@
 import {
   createPersonalPasskeyListStore,
   type PersonalPasskeyStep,
-  personalPasskeyNoneHere,
   personalPasskeyProblem,
+  personalSetupAfter,
   setUpPersonalPasskeyHere,
 } from '@whombat/client/managed';
 import type { ApplianceSession } from '@whombat/client/session';
@@ -71,8 +71,9 @@ const PROMPTS: Record<PersonalPasskeyStep, () => string> = {
 };
 
 /**
- * Sets your passkey up on this Whombat: the person's own passkey first (linked with one touch); a dismissed prompt or
- * none to pick turns the action into “Make my passkey”. `armBackups` for the Whombat's own person (never a member).
+ * Sets your passkey up on this Whombat: the person's own passkey first (linked with one touch); a dismissed prompt,
+ * none to pick or one that opens no Whombat turns the action into “Make my passkey”. `armBackups` for the Whombat's own
+ * person (never a member).
  */
 export function usePersonalPasskeySetup(input: {
   session: ApplianceSession | null;
@@ -108,9 +109,11 @@ export function usePersonalPasskeySetup(input: {
       onDone?.(done.way);
       return true;
     } catch (error) {
-      // No passkey picked: making one is the way on, and nothing went wrong.
-      if (way === 'link' && personalPasskeyNoneHere(error)) setWay('make');
-      else setProblem(personalPasskeyProblem(error, currentLocale()));
+      // No passkey picked, or one that opens nothing: making one is the way on.
+      const locale = currentLocale();
+      const next = personalSetupAfter(error, way, (e) => personalPasskeyProblem(e, locale), locale);
+      setWay(next.way);
+      setProblem(next.problem);
       return false;
     } finally {
       setBusy(false);

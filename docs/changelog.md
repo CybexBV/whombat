@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 30 November 2026
 
+- If your passkey can’t be found on any Whombat, Use your passkey here too now offers to make a new one instead of
+  asking you to try again. A passkey whose setup stopped halfway is taken off your device again.
 - With Whombat Link, a new update reaches your Whombat within minutes of its release instead of within the hour.
 - On your Claude plan, your assistant stops at the plan's limit and never runs up paid extra usage. It picks up
   again when the plan resets.

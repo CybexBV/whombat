@@ -95,9 +95,10 @@ export function phonePasskeys(
         throw phonePasskeyFailure(error);
       }
     },
-    // The RP ID is the hosted UI's host, the one this app is tied to.
-    async forget(credentialId) {
-      if (rpId) await native.forget({ rpId, credentialId });
+    // The RP ID is the hosted UI's host, the one this app is tied to, unless the passkey is under another (your passkey's).
+    async forget(credentialId, own) {
+      const under = own ?? rpId;
+      if (under) await native.forget({ rpId: under, credentialId });
     },
     async keepOnly(userId, credentialIds) {
       if (rpId) await native.keepOnly({ rpId, userId, allAcceptedCredentialIds: [...credentialIds] });

@@ -19,9 +19,9 @@ import {
   passkeyCopy,
   passkeyErrorText,
   passkeyMeta,
-  personalPasskeyNoneHere,
   personalPasskeyOutcomeWords,
   personalPasskeyWords,
+  personalSetupAfter,
   publishPersonalPasskeyList,
   setUpPersonalPasskeyHere,
 } from '@whombat/client/managed';
@@ -81,7 +81,8 @@ export interface PhonePersonalSetup {
 
 /**
  * Sets your passkey up on the open Whombat: the person's own passkey first, linked with one touch; none picked
- * (or the sheet dismissed: iOS can't tell them apart) turns the action into “Make my passkey”. `armBackups` only for the
+ * (or the sheet dismissed: iOS can't tell them apart), or one that opens no Whombat, turns the action into “Make my
+ * passkey”. `armBackups` only for the
  * Whombat's own person: the same touch gives it its backup key (a member's session refuses it anyway).
  */
 export function usePhonePersonalSetup(input: {
@@ -120,9 +121,10 @@ export function usePhonePersonalSetup(input: {
       done.current?.(made.way);
       return true;
     } catch (error) {
-      // No passkey picked: making one is the way on, and nothing went wrong.
-      if (way === 'link' && personalPasskeyNoneHere(error)) setWay('make');
-      else setProblem(phonePersonalProblem(error, rawLocale));
+      // No passkey picked, or one that opens nothing: making one is the way on.
+      const next = personalSetupAfter(error, way, (e) => phonePersonalProblem(e, rawLocale), rawLocale);
+      setWay(next.way);
+      setProblem(next.problem);
       return false;
     } finally {
       setBusy(false);

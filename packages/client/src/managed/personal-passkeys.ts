@@ -147,6 +147,23 @@ export function personalPasskeyNoneHere(error: unknown): boolean {
   );
 }
 
+/**
+ * Where a setup screen goes after a try (`way` the one tried) failed: to making one when the person has no passkey of
+ * theirs to use here, either none picked (nothing went wrong, nothing said) or one that opens no Whombat we can find (a
+ * passkey whose making stopped halfway, say: it can never open anything); else the same way with `problemOf`'s words.
+ */
+export function personalSetupAfter(
+  error: unknown,
+  way: 'link' | 'make',
+  problemOf: (error: unknown) => string | null,
+  locale?: string | null,
+): { way: 'link' | 'make'; problem: string | null } {
+  if (way === 'link' && personalPasskeyNoneHere(error)) return { way: 'make', problem: null };
+  if (way === 'link' && error instanceof PersonalPasskeyListMissing)
+    return { way: 'make', problem: clientTree(locale, PERSONAL_PASSKEY_WORDS).errors.noListHere };
+  return { way, problem: problemOf(error) };
+}
+
 /* Small helpers ------------------------------------------------------------------------------------------------ */
 
 /** `fn` over `items`, at most `limit` at once, in order of the items; `fn` never throws. */
@@ -288,10 +305,12 @@ export interface PersonalPasskeyMade {
  * Whombat, and the box keeps it. Ask for an existing one first (`linkPersonalPasskey`): make one only when the person
  * has none. With `armBackups` (the Whombat's own person) the same PRF gives the Whombat its backup key.
  * `PasskeyCancelled` when dismissed; `PasskeyError('unsupported')` when the passkey gives no PRF (nothing is kept).
+ * A passkey made but kept by no Whombat (no PRF, the second touch dismissed, the box refused it) is forgotten on the
+ * device at once: it could never open anything, and offered later it would only hide the person's real one.
  */
 export async function makePersonalPasskey(input: {
   session: ApplianceSession;
-  platform: Pick<PasskeyPlatform, 'create' | 'prf'>;
+  platform: Pick<PasskeyPlatform, 'create' | 'prf' | 'forget'>;
   /** The Whombat's PeerId as this device pinned it. */
   appliance: string;
   /** This device's key's PeerId (the session's). */
@@ -304,11 +323,14 @@ export async function makePersonalPasskey(input: {
   const begin = await sessionOps.personalPasskeyBegin(input.session);
   const owner = newPasskeyOwner();
   let prf: Uint8Array | null = null;
+  let made: string | null = null;
+  let sent = false;
   try {
     const options = personalPasskeyCreationOptions(begin, { ...input, userHandle: owner.userHandle });
     input.onPrompt?.('create');
     const raw = await input.platform.create(options);
     const response = canonicalRegistration(raw);
+    made = response.id || null;
     const publicKey = credentialPublicKeyOf(response);
     if (!response.id || !publicKey) throw new PasskeyError('unsupported');
     prf = prfOutputOf(raw);
@@ -331,6 +353,7 @@ export async function makePersonalPasskey(input: {
       owner.seed,
     );
     const places = [{ appliance: input.appliance, host: begin.host }];
+    sent = true;
     const passkey = await sessionOps.personalPasskeyRegister(input.session, {
       nonce: begin.nonce,
       response,
@@ -338,14 +361,33 @@ export async function makePersonalPasskey(input: {
       name: passkeyName(input.name),
       places,
     });
+    made = null;
     const backups = input.armBackups
       ? await armHere(input.session, passkey.id, prf, input.appliance)
       : 'skipped';
     return { passkey, list: { record, places }, backups };
+  } catch (error) {
+    // Only when the box surely didn't keep it: a lost answer may have been kept, and forgetting that would cost the
+    // person a passkey that works.
+    if (made && (!sent || refusedForGood(error))) {
+      try {
+        await input.platform.forget?.(made, PERSONAL_PASSKEY_RP_ID);
+      } catch {
+        // The device keeps offering it; a later link says it opens nothing and offers a new one.
+      }
+    }
+    throw error;
   } finally {
     owner.seed.fill(0);
     prf?.fill(0);
   }
+}
+
+/** The box refused a new passkey (it kept nothing): its own answer, not a lost connection. */
+function refusedForGood(error: unknown): boolean {
+  if (!(error instanceof OperationError)) return false;
+  const code = passkeyErrorOf(error);
+  return code === 'invalid' || code === 'not_allowed' || code === 'limit';
 }
 
 /* Linking it (OPK-05) ---------------------------------------------------------------------------------------- */
@@ -588,7 +630,7 @@ export async function linkPersonalPasskey(input: {
  */
 export async function setUpPersonalPasskeyHere(input: {
   session: ApplianceSession;
-  platform: Pick<PasskeyPlatform, 'create' | 'get' | 'prf'>;
+  platform: Pick<PasskeyPlatform, 'create' | 'get' | 'prf' | 'forget'>;
   appliance: string;
   endpoint: string;
   name: string;

@@ -30,6 +30,8 @@ import {
   personalPasskeyNoneHere,
   personalPasskeyOutcomeWords,
   personalPasskeyProblem,
+  personalPasskeyWords,
+  personalSetupAfter,
   preparePersonalSignIn,
   setUpPersonalPasskeyHere,
   signInWithPersonalPasskey,
@@ -189,12 +191,14 @@ function authenticator(
     handle?: string;
     cancelGet?: number;
     refused?: boolean;
+    prfCancel?: boolean;
   } = {},
 ) {
   const seen = {
     create: [] as Record<string, unknown>[],
     get: [] as Record<string, unknown>[],
     prf: [] as { rpId?: string }[],
+    forgot: [] as { id: string; rpId?: string }[],
   };
   let cancels = options.cancelGet ?? 0;
   const platform: PasskeyPlatform = {
@@ -236,11 +240,15 @@ function authenticator(
     },
     async prf(input) {
       seen.prf.push({ ...(input.rpId && { rpId: input.rpId }) });
+      if (options.prfCancel) throw new PasskeyCancelled();
       return {
         credentialId: input.credentialIds[0] as string,
         output: new Uint8Array(PRF),
         ...(options.handle && { userHandle: options.handle }),
       };
+    },
+    async forget(id, rpId) {
+      seen.forgot.push({ id, ...(rpId && { rpId }) });
     },
   };
   return { platform, seen };
@@ -396,13 +404,59 @@ describe('making your passkey', () => {
     expect(made.backups).toBe('skipped');
   });
 
-  it('keeps nothing when the passkey can’t give the PRF', async () => {
+  it('keeps nothing when the passkey can’t give the PRF, and the device forgets the one it saved', async () => {
     const box = whombat(HOME, 'home.whombat.app');
-    const { platform } = authenticator({ refused: true });
+    const { platform, seen } = authenticator({ refused: true });
     await expect(
       makePersonalPasskey({ session: box.session, platform, appliance: HOME, endpoint: ME, name: 'x' }),
     ).rejects.toMatchObject({ code: 'unsupported' });
     expect(box.of('personalPasskey.register')).toHaveLength(0);
+    expect(seen.forgot).toEqual([{ id: CRED, rpId: 'whombat.app' }]);
+  });
+
+  it('forgets a new passkey when the second touch is dismissed or the box refuses it', async () => {
+    const dismissed = authenticator({ prfAtCreate: false, prfCancel: true });
+    await expect(
+      makePersonalPasskey({
+        session: whombat(HOME, 'home.whombat.app').session,
+        platform: dismissed.platform,
+        appliance: HOME,
+        endpoint: ME,
+        name: 'x',
+      }),
+    ).rejects.toBeInstanceOf(PasskeyCancelled);
+    expect(dismissed.seen.forgot).toEqual([{ id: CRED, rpId: 'whombat.app' }]);
+
+    const refusing = whombat(HOME, 'home.whombat.app', {
+      'personalPasskey.register': () => ({
+        status: 403,
+        body: { error: { code: 'forbidden', message: 'no', details: { code: 'passkey_invalid' } } },
+      }),
+    });
+    const refused = authenticator({ prfAtCreate: true });
+    await expect(
+      makePersonalPasskey({
+        session: refusing.session,
+        platform: refused.platform,
+        appliance: HOME,
+        endpoint: ME,
+        name: 'x',
+      }),
+    ).rejects.toBeInstanceOf(OperationError);
+    expect(refused.seen.forgot).toEqual([{ id: CRED, rpId: 'whombat.app' }]);
+  });
+
+  it('keeps a new passkey when the box’s answer was lost: the box may have kept it', async () => {
+    const lost = whombat(HOME, 'home.whombat.app', {
+      'personalPasskey.register': () => {
+        throw new NotDeliveredError('personalPasskey.register', 'r');
+      },
+    });
+    const { platform, seen } = authenticator({ prfAtCreate: true });
+    await expect(
+      makePersonalPasskey({ session: lost.session, platform, appliance: HOME, endpoint: ME, name: 'x' }),
+    ).rejects.toBeInstanceOf(NotDeliveredError);
+    expect(seen.forgot).toEqual([]);
   });
 });
 
@@ -595,8 +649,29 @@ describe('linking your passkey', () => {
       name: 'Chrome',
     });
     await expect(failed).rejects.toBeInstanceOf(PersonalPasskeyListMissing);
-    await failed.catch((e) => expect(personalPasskeyProblem(e)).toMatch(/Whombats your passkey opens/));
+    await failed.catch((e) => expect(personalPasskeyProblem(e)).toBe(personalPasskeyWords().errors.noList));
     expect(cabin.of('personalPasskey.link')).toHaveLength(0);
+  });
+
+  it('offers to make one here when the passkey picked opens no Whombat, or none was picked', () => {
+    const problemOf = (e: unknown) => personalPasskeyProblem(e);
+    expect(personalSetupAfter(new PersonalPasskeyListMissing(), 'link', problemOf)).toEqual({
+      way: 'make',
+      problem: personalPasskeyWords().errors.noListHere,
+    });
+    expect(personalSetupAfter(new PasskeyCancelled(), 'link', problemOf)).toEqual({
+      way: 'make',
+      problem: null,
+    });
+    expect(personalSetupAfter(new PasskeyError('unsupported'), 'link', problemOf)).toEqual({
+      way: 'link',
+      problem: personalPasskeyWords().errors.unsupported,
+    });
+    // Making one already: a dismissed prompt stays there and says nothing.
+    expect(personalSetupAfter(new PasskeyCancelled(), 'make', problemOf)).toEqual({
+      way: 'make',
+      problem: null,
+    });
   });
 
   it('links nothing when the prompt was dismissed; setup then offers to make one', async () => {
