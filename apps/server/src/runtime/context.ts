@@ -63,7 +63,7 @@ import { localModelDispatch } from '../local-model/check';
 import { localModelKeyOf } from '../local-model/store';
 import { lookContextOf } from '../looks/research';
 import { aheadContextOf } from '../looks-ahead/turn';
-import { messageForMember, turnReadsAsMember } from '../members/approval-view';
+import { approvalForMember, messageForMember, turnReadsAsMember } from '../members/approval-view';
 import { agentNotesText } from '../memory/notes';
 import { loadConversationRow } from '../read/conversations';
 import { hydrateMessageCandidates, loadMessage, type MessageCandidate } from '../read/messages';
@@ -364,7 +364,13 @@ export async function buildDispatchContext(
     // What the approved call returned, for the agent to tell in its own words.
     const grantedResult =
       grantedApproval && row.approvalId ? await grantedResultOf(db, services.custody, row.approvalId) : null;
-    return { grantedApproval, grantedResult };
+    // A member who asked reads the approval as their card, so the agent can't quote what it ran (a Servers call's
+    // command) in the shared thread. The checkout a push needs comes from it in full (`turnWorkspace`).
+    const grantedShown =
+      grantedApproval && (await turnReadsAsMember(db, row))
+        ? approvalForMember(grantedApproval)
+        : grantedApproval;
+    return { grantedApproval, grantedShown, grantedResult };
   });
   // Coding work: an assessment's read-only checkout (or none), else `turnWorkspace`; the agent's gh goes through
   // Whombat: its repositories and the one a command names by default.
@@ -411,7 +417,7 @@ export async function buildDispatchContext(
 
   const [
     { run, stalledRun },
-    { grantedApproval, grantedResult },
+    { grantedShown, grantedResult },
     { workspace, gh },
     { browser, logins },
     feedbackHandoff,
@@ -620,7 +626,7 @@ export async function buildDispatchContext(
     ...(feedbackHandoff ? { feedbackHandoff } : {}),
     ...tracker,
     ...(unlandedFix ? { unlandedFix } : {}),
-    ...(grantedApproval ? { grantedApproval } : {}),
+    ...(grantedShown ? { grantedApproval: grantedShown } : {}),
     ...(grantedResult ? { grantedResult } : {}),
     ...(retry ? { retry } : {}),
     ...(notify ? { notify } : {}),
