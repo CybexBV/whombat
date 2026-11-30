@@ -3,6 +3,14 @@
 New things and fixes you can notice, newest first. Every Whombat on Beta gets them within the hour; Production gets
 them once they have been tried on Beta.
 
+## 1 December 2026
+
+- When someone you invited asks your assistant in a channel, it starts fresh from that thread instead of carrying on
+  your own conversation there, and it never repeats to them a command you said yes to.
+- People you invite no longer see the commands your assistant runs while it works in a channel, only what it is doing.
+- A restored backup no longer shows what a request for your OK would have run: its message says such a request was
+  there.
+
 ## 30 November 2026
 
 - People you invite see only what a request for your OK is about and whether it was answered, never the command or
