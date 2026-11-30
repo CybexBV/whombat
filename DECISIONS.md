@@ -97,7 +97,8 @@ decision gets a row in the section it belongs to.
 | UNO-01…UNO-10 | After an update the assistant tells the person in the Inbox what it brought. (`update-notes.md`) |
 | WN-01…WN-18 | Weather and local news: the Whombat's place, MET Norway's forecast and news sites the person chooses. (`weather-news.md`) | `docs/decisions/weather-news.md` |
 | UWN-01…UWN-12 | When to update: the owner's hours for the box's own updates, kept and enforced by its manager. (`update-window.md`) | `docs/decisions/update-window.md` |
-| CFU-01…CFU-05 | Check for updates looks for a newer release now; by itself the box still looks hourly. (`check-for-updates.md`) | `docs/decisions/check-for-updates.md` |
+| CFU-01…CFU-05 | Check for updates looks for a newer release now; by itself the box looks hourly, and sooner when Link nudges it. (`check-for-updates.md`) | `docs/decisions/check-for-updates.md` |
+| LUN-01…LUN-07 | A Link box sends its channel with its check-in, and control nudges it to read a newer release at once. (`link-update-nudge.md`) | `docs/decisions/link-update-nudge.md` |
 | HE-50, HE-51 | **The direct connection**: the same Noise session over the local network or Tailscale; the box serves its own page there, only over HTTPS (DC-20). (`direct-connection.md`) |
 | TN-01…TN-07 | The agent reaches everything on the person's tailnet. (`tailnet-reach.md`) |
 | OS-01…OS-08 | Opening the app stays bounded and starts on intent. (`open-speed.md`, `docs/app/decisions/open-speed.md`) |

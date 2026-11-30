@@ -28,6 +28,11 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   manager looks for a newer release once an hour by itself; `appliance.update.check` has it look now (the manager's
   `/v1/update/check`, also `whombat-manager check`), which offers what it finds as its hourly look does. A check within
   30 s of the last answers that one.
+- **Nudged through Link** ([link-update-nudge.md](../decisions/link-update-nudge.md)): a Link box's manager sends its
+  channel, its release, the newest release its channel listed and when it last read it with every `support.heartbeat`
+  (`appliance/manager/internal/daemon/heartbeat_updates.go`). When control sees a newer release in that channel it
+  answers `checkUpdates`, and the manager reads its channel at once, as at its hourly look; a read in the last two
+  minutes isn't repeated. The admin panel shows the channel and the check-in from the same heartbeat.
 
 ## Backups
 
