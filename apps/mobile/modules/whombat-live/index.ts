@@ -169,9 +169,12 @@ export const WhombatLive = {
     });
   },
 
-  /** Android: a managed Whombat's content-free push arrived (it is shown natively). */
-  onGenericPush(listener: (push: { kind: string; ref: string }) => void): () => void {
-    return on('onGenericPush', (e) => e.kind && e.ref && listener({ kind: e.kind, ref: e.ref }));
+  /** Android: a managed Whombat's content-free push arrived (it is shown natively); `from` names its Whombat. */
+  onGenericPush(listener: (push: { kind: string; ref: string; from?: string }) => void): () => void {
+    return on(
+      'onGenericPush',
+      (e) => e.kind && e.ref && listener({ kind: e.kind, ref: e.ref, ...(e.from ? { from: e.from } : {}) }),
+    );
   },
 
   /** Android: a notification FCM showed was tapped while the app ran in the background. */

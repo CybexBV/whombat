@@ -32,7 +32,7 @@ object WhombatPush {
       } else {
         LiveNotifications.showGeneric(context, push)
       }
-      WhombatLiveModule.emitGenericPush(context, push.kind, push.ref)
+      WhombatLiveModule.emitGenericPush(context, push.kind, push.ref, push.from)
       return true
     }
     return try {
@@ -93,7 +93,8 @@ private fun hidesPreview(value: Any?): Boolean = value == false || value == "fal
  * A managed Whombat's push as control sends it (CT-286, control CL-120; every value a string): `kind` (generic, a
  * `PushKind`), the opaque `ref` a tap resolves, and when present the preview `title` / `body` (plain one-line text,
  * ≤ 80 / ≤ 160 code points), the `tag` (notifications with the same tag replace each other; absent = the ref) and
- * `clear` ("1": remove the notification with that tag, show nothing).
+ * `clear` ("1": remove the notification with that tag, show nothing), and `from`: which Whombat sent it, as this phone's
+ * code for it (control's `pushFrom`; absent from an older control).
  */
 data class ManagedPush(
   val kind: String,
@@ -102,6 +103,7 @@ data class ManagedPush(
   val body: String?,
   val tag: String,
   val clear: Boolean,
+  val from: String? = null,
 ) {
   companion object {
     /** Null when the data is not a managed push (no `kind` or `ref`). */
@@ -116,6 +118,7 @@ data class ManagedPush(
         body = if (hidden) null else data["body"]?.ifBlank { null },
         tag = data["tag"]?.ifEmpty { null } ?: ref,
         clear = data["clear"] == "1" || data["clear"] == "true",
+        from = data["from"]?.ifBlank { null },
       )
     }
   }

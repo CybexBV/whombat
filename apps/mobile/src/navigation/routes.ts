@@ -295,8 +295,8 @@ export type RootStackParamList = {
    */
   Chat: { conversationId: string; title?: string; back?: string; thread?: string } & Anchored;
   /* Chat (Whombat chat-channel.md CHT-22; chat-channel.md AP-2450…) ------------------------------------------------- */
-  /** The Feedback room, from Chat's header (CHT-03): `whombat://feedback`. */
-  Feedback: undefined;
+  /** The Feedback room, from Places (CHT-03): `whombat://feedback`. `back` names where it was opened from. */
+  Feedback: { back?: string } | undefined;
   /**
    * A room's new chat, from its list's New chat button: Chat's by default, `room: 'feedback'` the Feedback room's,
    * `channel` a channel's new thread (its conversation, members-channels.md).
@@ -1280,6 +1280,8 @@ export function notificationUrl(input: {
 export interface PushTap {
   kind: string;
   ref: string;
+  /** Which Whombat sent it, as this phone's code for it (`pushFromCode`); absent from an older control. */
+  from?: string;
 }
 
 /**
@@ -1293,7 +1295,8 @@ export function pushTapFallback(kind: string): 'whombat' | 'inbox' {
 }
 
 export function pushTapUrl(tap: PushTap): string {
-  return `${APP_SCHEME}://push?kind=${encodeURIComponent(tap.kind)}&ref=${encodeURIComponent(tap.ref)}`;
+  const from = tap.from ? `&from=${encodeURIComponent(tap.from)}` : '';
+  return `${APP_SCHEME}://push?kind=${encodeURIComponent(tap.kind)}&ref=${encodeURIComponent(tap.ref)}${from}`;
 }
 
 export function parsePushTapUrl(url: string | null | undefined): PushTap | null {
@@ -1308,18 +1311,20 @@ export function parsePushTapUrl(url: string | null | undefined): PushTap | null 
   const ref = params.get('ref');
   // The ref is opaque, 22–43 base64url characters (CT-32); anything else is not ours.
   if (!kind || !/^[a-z]{1,20}$/.test(kind) || !ref || !/^[A-Za-z0-9_-]{22,43}$/.test(ref)) return null;
-  return { kind, ref };
+  // Which Whombat sent it: 22 base64url characters; anything else is left out and the tap opens on the open Whombat.
+  const from = params.get('from');
+  return { kind, ref, ...(from && /^[A-Za-z0-9_-]{22}$/.test(from) ? { from } : {}) };
 }
 
 /** iOS: the URL for a tapped push's data, or null when it is not a Whombat push. */
 export function urlFromPushData(data: unknown): string | null {
   if (!data || typeof data !== 'object') return null;
-  // A managed Whombat's APNs push carries `w: {kind, ref}` (control's generic alert).
+  // A managed Whombat's APNs push carries `w: {kind, ref, from}` (control's generic alert).
   const w = (data as { w?: unknown }).w;
   if (w && typeof w === 'object') {
-    const { kind, ref } = w as Record<string, unknown>;
+    const { kind, ref, from } = w as Record<string, unknown>;
     if (typeof kind === 'string' && typeof ref === 'string') {
-      const url = pushTapUrl({ kind, ref });
+      const url = pushTapUrl({ kind, ref, ...(typeof from === 'string' && from ? { from } : {}) });
       return parsePushTapUrl(url) ? url : null;
     }
   }

@@ -30,6 +30,14 @@ class WhombatPushTest {
     assertEquals("Private body", allowed.body)
   }
 
+  @Test
+  fun managedPushKeepsWhichWhombatSentIt() {
+    val data = mapOf("kind" to "message", "ref" to "opaque")
+    assertEquals("gzrQKpY9BK36_PB_nhZoqV", ManagedPush.from(data + ("from" to "gzrQKpY9BK36_PB_nhZoqV"))?.from)
+    assertNull(ManagedPush.from(data)?.from)
+    assertNull(ManagedPush.from(data + ("from" to ""))?.from)
+  }
+
   private fun assertHiddenPreview(genericBody: String) {
     val payload = JSONObject().put("kind", "mention").put("title", "Private title").put("body", "Private body")
     val strings = mapOf(R.string.whombat_notification_title to "Whombat", R.string.whombat_push_mention to genericBody)

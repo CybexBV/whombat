@@ -24,6 +24,7 @@ import { dotColor } from '../managed/ui';
 import { useUpdateCheck } from '../managed/useAppUpdate';
 import { useAppNavigation } from '../navigation/hooks';
 import { useBeside } from '../navigation/panes';
+import { useElsewhere } from '../push/useElsewhere';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { textMetrics } from '../theme/type';
@@ -49,6 +50,7 @@ export function SettingsScreen() {
   const navigation = useAppNavigation();
   const { bootstrap } = useBurrow();
   const managed = useManaged();
+  const elsewhere = useElsewhere(managed?.applianceId ?? null);
   const beside = useBeside();
   const agent = useTheAgentHere();
   const agentName = agent?.name ?? '';
@@ -283,6 +285,7 @@ export function SettingsScreen() {
           visible={switching}
           current={managed.applianceId}
           whombats={managed.whombats}
+          waiting={elsewhere.of}
           onAll={() => managed.switchAppliance()}
           onClose={() => setSwitching(false)}
         />

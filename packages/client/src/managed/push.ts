@@ -10,7 +10,10 @@
  * session is open, and a session can be open while pushes are off or denied. Pure: the control API, the session
  * and the store are injected (unit-tested with fakes).
  */
+import { hmac } from '@noble/hashes/hmac.js';
+import { sha256 } from '@noble/hashes/sha2.js';
 import type { LinkRef } from '@whombat/core/domain';
+import { base64urlEncode } from '@whombat/protocol';
 import { clientTranslator } from '../i18n/catalog';
 import { OperationError, sessionOps } from '../session/managed-ops';
 import type { ApplianceSession } from '../session/types';
@@ -222,4 +225,16 @@ export function pushTarget(kind: PushKind, burrow: string, items: readonly Inbox
             : unread[0];
   if (!found) return { to: 'inbox' };
   return { to: 'item', item: { id: found.id, burrow, link: found.link, approvalId: found.approvalId } };
+}
+
+/**
+ * Which Whombat a notification came from, as control marks it (`from`): a keyed hash of the Whombat's id with this
+ * install's push address (its FCM/APNs token or Web Push endpoint) as the key. The phone works it out for each of its
+ * Whombats to count what waits on the others and to open the right one on a tap; Apple and Google see only a code
+ * that differs per phone and that they can't turn back into a Whombat without already knowing its id. Control makes
+ * the same code (whombat-cloud `control/src/push/service.ts` `pushFrom`); the test vector holds both to it.
+ */
+export function pushFromCode(address: string, device: string): string {
+  const encode = (text: string) => new TextEncoder().encode(text);
+  return base64urlEncode(hmac(sha256, encode(address), encode(`whombat push from\n${device}`))).slice(0, 22);
 }

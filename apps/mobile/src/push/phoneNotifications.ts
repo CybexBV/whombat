@@ -14,8 +14,8 @@ import { isWhombatPush, managedPush, pushPayload, shadeEntry } from './iosPayloa
 
 const ios = Platform.OS === 'ios';
 
-/** A Whombat push reached the running app: a managed Whombat's kind and ref, when it had them. */
-export type PushArrived = { kind?: string; ref?: string };
+/** A Whombat push reached the running app: a managed Whombat's kind, ref and sender, when it had them. */
+export type PushArrived = { kind?: string; ref?: string; from?: string };
 
 async function iosShade(): Promise<ShadeNotification[]> {
   const shown = await Notifications.getPresentedNotificationsAsync();

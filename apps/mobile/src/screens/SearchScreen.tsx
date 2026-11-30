@@ -96,9 +96,10 @@ export function SearchScreen({ navigation, route }: Props) {
         settings,
         assistant: words.Name,
         servers,
+        feedback: !!rooms.feedback,
         locale: rawLocale,
       }),
-    [threads, overview.data?.things, settings, words.Name, servers, rawLocale],
+    [threads, overview.data?.things, settings, words.Name, servers, rooms.feedback, rawLocale],
   );
   const loading = !rooms.known || chat.isLoading || feedback.isLoading || overview.isLoading;
   const failed =

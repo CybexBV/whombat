@@ -1,7 +1,8 @@
 /**
  * A tab's top row (app chat-inbox-phone.md): one row of 52 under the status bar with Places as its ☰ at the left, the
- * tab's title (24/700), what the tab keeps beside its title, and Search as its magnifier at the right. Both icons are
- * 44pt targets (48dp on Android) with the words they had as their names. Pages pushed over the tabs have no such row:
+ * tab's title (24/700), what the tab keeps beside its title, the open Whombat (`WhombatButton`, which switches to another
+ * and counts what waits there) and Search as its magnifier at the right. The icons are 44pt targets (48dp on Android)
+ * with the words they had as their names. Pages pushed over the tabs have no such row:
  * ‹ Back comes first, with Places at the right where the page has room.
  */
 import { type ReactNode, useContext } from 'react';
@@ -17,6 +18,7 @@ import { TabRootContext } from './headers';
 import { Search } from './icons';
 import { PlacesButton, SHELL_TARGET } from './places';
 import { Touchable } from './Touchable';
+import { WhombatButton } from './whombatButton';
 
 /** The row's height: the mockup's 52, never under the target. */
 export const TAB_TOP_HEIGHT = Math.max(52, SHELL_TARGET);
@@ -66,6 +68,7 @@ export function TabTop({
         {title}
       </Text>
       {right}
+      <WhombatButton />
       {tab ? (
         <Touchable
           onPress={() => navigation.navigate('Search', { back: here })}

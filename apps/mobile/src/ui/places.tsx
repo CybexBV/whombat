@@ -1,7 +1,7 @@
 /**
  * Places (docs/decisions/phone-shell-final.md, servers-connections-places.md): the button that opens it and the sheet —
- * the platform's own sheet, with Close first, the places in their order (`data/places.ts`) with Chat's and the Inbox's
- * counts; Servers (once there is a server or the hosts service) and Connections right after the Inbox, each with the
+ * the platform's own sheet, with Close first, the places in their order (`data/places.ts`) with Chat's, Feedback's and
+ * the Inbox's counts; Servers (once there is a server or the hosts service) and Connections right after the Inbox, each with the
  * worst status mark of what it holds (the red ring for something not working, the amber dot for a look) and its name
  * saying so. It scrolls at large text rather than shrinking a row. Choosing a place closes the sheet and, once it is
  * down, opens the place; closing it puts a screen reader back on the button that opened it.
@@ -10,6 +10,7 @@
 import { StackActions } from '@react-navigation/native';
 import { placeSpoken, type StatusLevel } from '@whombat/client';
 import { useHostsFleet, useHostsStatus } from '@whombat/client/hosts/react';
+import { useChatRooms } from '@whombat/client/react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, ScrollView, View } from 'react-native';
 import { useBurrowBase } from '../data/BurrowProvider';
@@ -39,6 +40,7 @@ import {
   type LucideIcon,
   Menu,
   MessageCircle,
+  MessageSquare,
   Plug,
   Server,
   Settings as SettingsIcon,
@@ -56,6 +58,7 @@ export const SHELL_TARGET = Platform.OS === 'ios' ? 44 : 48;
 /** Each place's icon: the tab bar's for the tabs. */
 export const PLACE_ICONS: Record<PlaceId, LucideIcon> = {
   chat: MessageCircle,
+  feedback: MessageSquare,
   inbox: Inbox,
   servers: Server,
   connections: Plug,
@@ -164,6 +167,9 @@ function PlacesSheet({
   const theme = useTheme();
   const navigation = useAppNavigation();
   const badges = useBadges();
+  const { slug } = useBurrowBase();
+  // Places is the owner's, as are the rooms: Feedback is one of them once it exists.
+  const rooms = useChatRooms(slug);
   const role = usePaneRole();
   const after = useAfterSheet();
   // The rows (and the reads behind Servers' and Connections' marks) only while the sheet is up or going down; drawn
@@ -206,8 +212,11 @@ function PlacesSheet({
       }
     });
   };
+  const feedbackUnread = rooms.feedback?.unread ?? 0;
   const counts: Partial<Record<PlaceId, { count: number; tone: 'ink' | 'warn' | 'bad' }>> = {
-    chat: { count: badges.ChatRoom?.count ?? 0, tone: 'ink' },
+    // The Chat tab's badge counts Feedback too; here each says its own.
+    chat: { count: Math.max(0, (badges.ChatRoom?.count ?? 0) - feedbackUnread), tone: 'ink' },
+    feedback: { count: feedbackUnread, tone: 'ink' },
     inbox: {
       count: badges.NeedsYou?.count ?? 0,
       tone: badges.NeedsYou?.tone === 'bad' ? 'bad' : badges.NeedsYou?.tone === 'warn' ? 'warn' : 'ink',
@@ -249,7 +258,9 @@ function PlacesSheet({
         style={{ flexShrink: 1 }}
         contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 8 }}
       >
-        {visible || mounted ? <SheetRows current={current} counts={counts} onOpen={openPlace} /> : null}
+        {visible || mounted ? (
+          <SheetRows current={current} counts={counts} feedback={!!rooms.feedback} onOpen={openPlace} />
+        ) : null}
       </ScrollView>
     </Sheet>
   );
@@ -259,10 +270,13 @@ function PlacesSheet({
 function SheetRows({
   current,
   counts,
+  feedback,
   onOpen,
 }: {
   current: PlaceId | null;
   counts: Partial<Record<PlaceId, { count: number; tone: 'ink' | 'warn' | 'bad' }>>;
+  /** Whether the Feedback room exists. */
+  feedback: boolean;
   onOpen: (place: PlaceId) => void;
 }) {
   const theme = useTheme();
@@ -271,7 +285,7 @@ function SheetRows({
   const lists = usePlaceLists();
   return (
     <>
-      {sheetPlaces(lists.shown).map((place) => {
+      {sheetPlaces({ ...lists.shown, feedback }).map((place) => {
         const badge = counts[place];
         const count = badge?.count ?? 0;
         const Icon = PLACE_ICONS[place];

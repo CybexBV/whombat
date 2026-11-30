@@ -132,16 +132,22 @@ class WhombatLiveModule : Module() {
       if (!extras.containsKey("google.message_id")) return null
       val kind = extras.getString("kind") ?: return null
       val ref = extras.getString("ref") ?: return null
+      val from = extras.getString("from")?.ifBlank { null }
       extras.keySet().toList().forEach { intent.removeExtra(it) }
-      return LiveNotifications.pushTapUrl(kind, ref)
+      return LiveNotifications.pushTapUrl(kind, ref, from)
     }
 
     /** A managed push arrived (shown natively): remember when, and tell the app if it runs. */
-    fun emitGenericPush(context: Context, kind: String, ref: String) {
+    fun emitGenericPush(context: Context, kind: String, ref: String, from: String? = null) {
       context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
         .putLong(GENERIC_AT_KEY, System.currentTimeMillis()).apply()
       val module = current?.get() ?: return
-      runCatching { module.sendEvent("onGenericPush", mapOf("kind" to kind, "ref" to ref)) }
+      val event = buildMap {
+        put("kind", kind)
+        put("ref", ref)
+        if (from != null) put("from", from)
+      }
+      runCatching { module.sendEvent("onGenericPush", event) }
     }
 
     @Volatile private var current: WeakReference<WhombatLiveModule>? = null

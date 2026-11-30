@@ -26,12 +26,15 @@ export function pushPayload(
   return data && typeof data === 'object' ? (data as Record<string, unknown>) : null;
 }
 
-/** A managed Whombat's push: its kind and opaque ref, or null. */
-export function managedPush(payload: Record<string, unknown> | null): { kind: string; ref: string } | null {
+/** A managed Whombat's push: its kind, opaque ref and, when control names it, which Whombat sent it; or null. */
+export function managedPush(
+  payload: Record<string, unknown> | null,
+): { kind: string; ref: string; from?: string } | null {
   const w = payload?.w;
   if (!w || typeof w !== 'object') return null;
-  const { kind, ref } = w as Record<string, unknown>;
-  return typeof kind === 'string' && kind && typeof ref === 'string' && ref ? { kind, ref } : null;
+  const { kind, ref, from } = w as Record<string, unknown>;
+  if (typeof kind !== 'string' || !kind || typeof ref !== 'string' || !ref) return null;
+  return { kind, ref, ...(typeof from === 'string' && from ? { from } : {}) };
 }
 
 /** A Whombat alert of either kind (anything else on the phone is left alone). */
@@ -54,7 +57,7 @@ export function shadeEntry(n: { date: number; request: PushRequestLike }): Shade
   const tag = n.request.identifier;
   const postedAt = epochMs(n.date);
   const managed = managedPush(payload);
-  if (managed) return { tag, postedAt, kind: managed.kind, ref: managed.ref };
+  if (managed) return { tag, postedAt, ...managed };
   const notificationId = payload?.notificationId;
   if (typeof notificationId !== 'string' || !notificationId) return null;
   const { burrow, path } = payload as Record<string, unknown>;

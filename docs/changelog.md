@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 30 November 2026
 
+- In the phone app, the name of your Whombat sits at the top of every tab. Tap it to switch to another Whombat. A red
+  number on it says something waits on another Whombat, and tapping that Whombat’s notification opens it there.
+  Feedback moved from beside Chat’s title into ☰.
 - Once you make a channel, your chats with your assistant move under Channels as Private, at the top, with the same
   menu. Chat no longer shows twice in the side bar.
 - A new Whombat gets its updates from Production, whichever installer you used. Before, many new Whombats were on

@@ -5,7 +5,9 @@
  * cache doesn't hold) rather than each path: a moment after a change it asks Android what is in the shade, resolves a
  * managed push's ref once through the session, and cancels what `readInShade` says was read. Also on coming back to
  * the foreground and when a push reaches the running app. Android's shade comes from the native module (without it,
- * in tests, it does nothing), iOS's from its notification center (`phoneNotifications`).
+ * in tests, it does nothing), iOS's from its notification center (`phoneNotifications`). Only the open Whombat's
+ * notifications are looked at: another Whombat's refs mean nothing to this one, and they wait for the person to switch
+ * (`elsewhere.ts`).
  */
 import { useQueryClient } from '@tanstack/react-query';
 import { resolvePushRef } from '@whombat/client/managed';
@@ -17,9 +19,11 @@ import { AppState } from 'react-native';
 import { WhombatLive } from '../../modules/whombat-live';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { useManaged } from '../managed/context';
+import { sentHere } from './elsewhere';
 import { knownPushRefs } from './knownRefs';
 import { phoneNotifications } from './phoneNotifications';
 import { inboxRows, noteRead, readInShade, refsToResolve } from './shade';
+import { codeFor, pushAddress, readShadeAgain } from './useElsewhere';
 
 /** Changes closer together than this are looked at once. */
 const SETTLE_MS = 400;
@@ -43,9 +47,10 @@ export function NotificationShadeBridge() {
       }
       running = true;
       try {
-        const shade = await phoneNotifications.shade();
-        if (!shade.length) return;
         const { slug: burrow, qc: cache, managed: m } = latest.current;
+        const here = m ? codeFor(pushAddress.get(), m.applianceId) : null;
+        const shade = (await phoneNotifications.shade()).filter((n) => sentHere(n, here));
+        if (!shade.length) return;
         const session = m && m.connection.status === 'open' ? m.session : null;
         if (session) {
           for (const ref of refsToResolve(shade, knownPushRefs)) {
@@ -65,6 +70,7 @@ export function NotificationShadeBridge() {
           targets: knownPushRefs,
         });
         await phoneNotifications.cancel(tags);
+        if (tags.length) void readShadeAgain();
       } catch {
         // The shade stays as it is; the next change looks again.
       } finally {
