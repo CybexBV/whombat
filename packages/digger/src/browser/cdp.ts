@@ -1,0 +1,817 @@
+/**
+ * Direct Chrome DevTools Protocol (CDP) `CdpBrowserDriver` for Digger's browser tools.
+ *
+ * Talks straight to Chromium over the runner's CDP relay (`http://127.0.0.1:47105` in a pod) using
+ * Node's built-in `http` and `net` modules (no external binary, no per-task daemon, no HTTP_PROXY
+ * interference on loopback). Every tool — navigation, accessibility snapshots, click, type, press,
+ * scroll, back, text extraction, console/eval, screenshots, and Vault login fills — shares one
+ * pinned CDP WebSocket connection and cancels immediately on Stop (`AbortSignal`).
+ */
+import { type CdpAxNode, formatAxTree, parseKeyChord } from './ax-tree.js';
+import { CDP_CONNECT_TIMEOUT_MS, CdpCancelledError, CdpClient } from './cdp-client.js';
+import type {
+  BrowserDriver,
+  ConsoleMessage,
+  ConsoleResult,
+  DriverCallOptions,
+  EvalResult,
+  JsError,
+  NavigateOptions,
+  NavigateResult,
+  ScreenshotResult,
+  SnapshotResult,
+} from './types.js';
+import { normalizeOrigin } from './url-safety.js';
+
+export type { CdpAxNode, FormattedSnapshot, KeyChord } from './ax-tree.js';
+export { formatAxTree, parseKeyChord } from './ax-tree.js';
+export type { CdpEvent } from './cdp-client.js';
+export { CdpCancelledError, CdpClient } from './cdp-client.js';
+
+const MAX_CONSOLE_MESSAGES = 200;
+const MAX_JS_ERRORS = 100;
+const CONNECT_TIMEOUT_MS = CDP_CONNECT_TIMEOUT_MS;
+
+/* CdpBrowserDriver ------------------------------------------------------------------------------------------------ */
+
+interface TargetInfo {
+  readonly targetId?: string;
+  readonly type?: string;
+  readonly url?: string;
+}
+
+function normalizeRefKey(ref: string): string {
+  const trimmed = ref.trim();
+  return trimmed.startsWith('@') ? trimmed.slice(1) : trimmed;
+}
+
+function formatRemoteObject(arg: Record<string, unknown>): string {
+  if (typeof arg.value === 'string') return arg.value;
+  if (arg.value !== undefined) return String(arg.value);
+  if (typeof arg.description === 'string') return arg.description;
+  if (typeof arg.type === 'string') return `[${arg.type}]`;
+  return '';
+}
+
+export class CdpBrowserDriver implements BrowserDriver {
+  readonly #cdpUrl: string;
+  #client: CdpClient | null = null;
+  #targetId: string | null = null;
+  #sessionId: string | null = null;
+  #connecting: Promise<void> | null = null;
+  #closed = false;
+  #refs = new Map<string, number>();
+  readonly #consoleMessages: ConsoleMessage[] = [];
+  readonly #jsErrors: JsError[] = [];
+  #detachEvents: (() => void) | null = null;
+
+  constructor(cdpUrl: string) {
+    this.#cdpUrl = cdpUrl;
+  }
+
+  currentPagePin(): string | null {
+    if (this.#closed || !this.#client || this.#client.closed || !this.#targetId || !this.#sessionId) {
+      return null;
+    }
+    return `${this.#targetId}:${this.#sessionId}`;
+  }
+
+  async #ensureConnected(options: DriverCallOptions): Promise<{ client: CdpClient; sessionId: string }> {
+    if (this.#closed) throw new Error('The browser session is closed.');
+    if (options.signal.aborted) throw new CdpCancelledError();
+    if (this.#client && !this.#client.closed && this.#sessionId) {
+      return { client: this.#client, sessionId: this.#sessionId };
+    }
+    if (!this.#connecting) {
+      this.#connecting = this.#connect(options).finally(() => {
+        this.#connecting = null;
+      });
+    }
+    await this.#connecting;
+    if (!this.#client || this.#client.closed || !this.#sessionId) {
+      throw new Error('Could not attach to a browser page.');
+    }
+    return { client: this.#client, sessionId: this.#sessionId };
+  }
+
+  async #connect(options: DriverCallOptions): Promise<void> {
+    const client = await CdpClient.open(
+      this.#cdpUrl,
+      options.signal,
+      Math.max(options.timeoutMs, CONNECT_TIMEOUT_MS),
+    );
+    if (this.#closed) {
+      client.close();
+      throw new Error('The browser session is closed.');
+    }
+    try {
+      const { targetInfos = [] } = await client.send<{ targetInfos?: TargetInfo[] }>(
+        'Target.getTargets',
+        {},
+        undefined,
+        options,
+      );
+      const pages = targetInfos.filter(
+        (t): t is TargetInfo & { targetId: string } =>
+          t.type === 'page' &&
+          typeof t.targetId === 'string' &&
+          !String(t.url ?? '').startsWith('devtools://') &&
+          !String(t.url ?? '').startsWith('chrome-extension://'),
+      );
+      let targetId = pages.find((p) => !p.url || p.url === 'about:blank')?.targetId;
+      if (!targetId) {
+        try {
+          const created = await client.send<{ targetId?: string }>(
+            'Target.createTarget',
+            { url: 'about:blank' },
+            undefined,
+            options,
+          );
+          targetId = created.targetId;
+        } catch {
+          targetId = pages[0]?.targetId;
+        }
+      }
+      if (!targetId) throw new Error('No browser page target is available.');
+      this.#client = client;
+      this.#attachEventListeners(client);
+      await this.#attachToTarget(client, targetId, options);
+    } catch (err) {
+      client.close();
+      if (this.#client === client) this.#client = null;
+      throw err;
+    }
+  }
+
+  #attachEventListeners(client: CdpClient): void {
+    this.#detachEvents?.();
+    this.#detachEvents = client.on((event) => {
+      if (event.method === 'Target.detachedFromTarget' && event.params.sessionId === this.#sessionId) {
+        this.#sessionId = null;
+        this.#targetId = null;
+        this.#refs.clear();
+        return;
+      }
+      if (event.sessionId !== this.#sessionId) return;
+      if (event.method === 'Runtime.consoleAPICalled') {
+        const type = typeof event.params.type === 'string' ? event.params.type : 'log';
+        const args = Array.isArray(event.params.args) ? event.params.args : [];
+        const text = args
+          .map((a) =>
+            a && typeof a === 'object' ? formatRemoteObject(a as Record<string, unknown>) : String(a),
+          )
+          .join(' ');
+        this.#consoleMessages.push({ type, text });
+        if (this.#consoleMessages.length > MAX_CONSOLE_MESSAGES) this.#consoleMessages.shift();
+      } else if (event.method === 'Runtime.exceptionThrown') {
+        const details =
+          event.params.exceptionDetails && typeof event.params.exceptionDetails === 'object'
+            ? (event.params.exceptionDetails as Record<string, unknown>)
+            : {};
+        const excObj =
+          details.exception && typeof details.exception === 'object'
+            ? (details.exception as Record<string, unknown>)
+            : null;
+        const message =
+          (excObj && typeof excObj.description === 'string' && excObj.description) ||
+          (typeof details.text === 'string' && details.text) ||
+          'Uncaught exception';
+        this.#jsErrors.push({ message });
+        if (this.#jsErrors.length > MAX_JS_ERRORS) this.#jsErrors.shift();
+      } else if (event.method === 'Page.javascriptDialogOpening' && this.#sessionId) {
+        const msg = typeof event.params.message === 'string' ? event.params.message : '';
+        const type = typeof event.params.type === 'string' ? event.params.type : 'dialog';
+        this.#consoleMessages.push({ type: 'dialog', text: `Auto-dismissed ${type}: ${msg}` });
+        if (this.#consoleMessages.length > MAX_CONSOLE_MESSAGES) this.#consoleMessages.shift();
+        void client.send('Page.handleJavaScriptDialog', { accept: false }, this.#sessionId).catch(() => {});
+      }
+    });
+  }
+
+  async #attachToTarget(client: CdpClient, targetId: string, options: DriverCallOptions): Promise<void> {
+    if (this.#sessionId && this.#targetId !== targetId) {
+      await client.send('Target.detachFromTarget', { sessionId: this.#sessionId }).catch(() => {});
+    }
+    const { sessionId } = await client.send<{ sessionId?: string }>(
+      'Target.attachToTarget',
+      { targetId, flatten: true },
+      undefined,
+      options,
+    );
+    if (!sessionId) throw new Error('Could not attach to browser tab.');
+    this.#targetId = targetId;
+    this.#sessionId = sessionId;
+    this.#refs.clear();
+    await Promise.all([
+      client.send('Page.enable', {}, sessionId, options),
+      client.send('Runtime.enable', {}, sessionId, options),
+      client.send('DOM.enable', {}, sessionId, options),
+      client.send('Accessibility.enable', {}, sessionId, options),
+    ]);
+  }
+
+  async navigate(url: string, options: NavigateOptions): Promise<NavigateResult> {
+    const { client, sessionId } = await this.#ensureConnected(options);
+    const redirectChain: string[] = [];
+    let blockedRedirectUrl: string | null = null;
+    let blockedReason: string | null = null;
+    let fetchEnabled = false;
+    let unsubFetch: (() => void) | null = null;
+    let unsubNav: (() => void) | null = null;
+
+    try {
+      // Intercept HTTP redirects at the Document fetch layer so blocked targets are refused before
+      // Chromium sends a request to them.
+      if (options.checkRedirectUrl && url !== 'about:blank') {
+        const check = options.checkRedirectUrl;
+        unsubFetch = client.on((event) => {
+          if (event.sessionId !== sessionId || event.method !== 'Fetch.requestPaused') return;
+          const requestId = typeof event.params.requestId === 'string' ? event.params.requestId : '';
+          const reqObj =
+            event.params.request && typeof event.params.request === 'object'
+              ? (event.params.request as Record<string, unknown>)
+              : {};
+          const reqUrl = typeof reqObj.url === 'string' ? reqObj.url : '';
+          if (!requestId) return;
+          if (reqUrl && reqUrl !== url) redirectChain.push(reqUrl);
+          void check(reqUrl)
+            .then((refusal) => {
+              if (refusal) {
+                blockedRedirectUrl = reqUrl;
+                blockedReason = refusal;
+                return client.send(
+                  'Fetch.failRequest',
+                  { requestId, errorReason: 'BlockedByClient' },
+                  sessionId,
+                );
+              }
+              return client.send('Fetch.continueRequest', { requestId }, sessionId);
+            })
+            .catch(() => {
+              blockedRedirectUrl = reqUrl;
+              blockedReason = 'Could not verify the redirect address.';
+              void client
+                .send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }, sessionId)
+                .catch(() => {});
+            });
+        });
+        await client.send(
+          'Fetch.enable',
+          { patterns: [{ resourceType: 'Document', requestStage: 'Request' }] },
+          sessionId,
+          options,
+        );
+        fetchEnabled = true;
+      }
+
+      let loadResolve: (() => void) | null = null;
+      let loaded = false;
+      let navFrameId: string | null = null;
+      const loadDone = new Promise<void>((resolve) => {
+        loadResolve = resolve;
+      });
+      const markLoaded = () => {
+        if (loaded) return;
+        loaded = true;
+        loadResolve?.();
+      };
+      unsubNav = client.on((event) => {
+        if (event.sessionId !== sessionId) return;
+        if (event.method === 'Page.loadEventFired') {
+          markLoaded();
+        } else if (
+          event.method === 'Page.frameStoppedLoading' &&
+          (!navFrameId || event.params.frameId === navFrameId)
+        ) {
+          markLoaded();
+        }
+      });
+
+      const nav = await client.send<{ frameId?: string; loaderId?: string; errorText?: string }>(
+        'Page.navigate',
+        { url },
+        sessionId,
+        options,
+      );
+      navFrameId = nav.frameId ?? null;
+
+      if (blockedRedirectUrl) {
+        this.#refs.clear();
+        return {
+          url: blockedRedirectUrl,
+          title: '',
+          redirectChain,
+          ...(blockedReason ? { blockedReason } : {}),
+        };
+      }
+      if (nav.errorText && nav.errorText !== 'net::ERR_ABORTED') {
+        throw new Error(`Navigation failed: ${nav.errorText}`);
+      }
+      // Wait for load only when Chromium actually started a new document load (not same-document hash nav).
+      if (nav.loaderId && url !== 'about:blank' && !loaded) {
+        await waitWithAbortAndTimeout(loadDone, options.signal, options.timeoutMs);
+      }
+
+      this.#refs.clear();
+      if (blockedRedirectUrl) {
+        return {
+          url: blockedRedirectUrl,
+          title: '',
+          redirectChain,
+          ...(blockedReason ? { blockedReason } : {}),
+        };
+      }
+
+      const info = await this.evaluate('JSON.stringify({ url: location.href, title: document.title })', {
+        signal: options.signal,
+        timeoutMs: Math.min(options.timeoutMs, 10_000),
+      });
+      let finalUrl = url;
+      let title = '';
+      if (info.ok && typeof info.value === 'string') {
+        try {
+          const parsed = JSON.parse(info.value) as { url?: unknown; title?: unknown };
+          if (typeof parsed.url === 'string' && parsed.url) finalUrl = parsed.url;
+          if (typeof parsed.title === 'string') title = parsed.title;
+        } catch {
+          // Keep defaults if page serialization failed.
+        }
+      }
+      return { url: finalUrl, title, ...(redirectChain.length ? { redirectChain } : {}) };
+    } finally {
+      unsubNav?.();
+      unsubFetch?.();
+      if (fetchEnabled && !client.closed) {
+        await client.send('Fetch.disable', {}, sessionId).catch(() => {});
+      }
+    }
+  }
+
+  async snapshot(options: DriverCallOptions & { readonly full: boolean }): Promise<SnapshotResult> {
+    const { client, sessionId } = await this.#ensureConnected(options);
+    const { nodes = [] } = await client.send<{ nodes?: CdpAxNode[] }>(
+      'Accessibility.getFullAXTree',
+      {},
+      sessionId,
+      options,
+    );
+    const formatted = formatAxTree(nodes, options.full);
+    this.#refs = formatted.refs;
+    return { snapshot: formatted.snapshot, elementCount: formatted.elementCount };
+  }
+
+  #lookupRef(ref: string): number {
+    const key = normalizeRefKey(ref);
+    const backendNodeId = this.#refs.get(key);
+    if (backendNodeId === undefined) {
+      throw new Error(`Element not found: @${key}. Take a fresh browser_snapshot first.`);
+    }
+    return backendNodeId;
+  }
+
+  async getText(options: DriverCallOptions & { readonly ref?: string }): Promise<string> {
+    const { client, sessionId } = await this.#ensureConnected(options);
+    if (options.ref) {
+      const backendNodeId = this.#lookupRef(options.ref);
+      const { object } = await client.send<{ object?: { objectId?: string } }>(
+        'DOM.resolveNode',
+        { backendNodeId },
+        sessionId,
+        options,
+      );
+      const objectId = object?.objectId;
+      if (!objectId) throw new Error(`Element not found: @${normalizeRefKey(options.ref)}`);
+      const res = await client.send<{ result?: { value?: unknown } }>(
+        'Runtime.callFunctionOn',
+        {
+          objectId,
+          functionDeclaration: 'function() { return String(this.innerText ?? this.textContent ?? ""); }',
+          returnByValue: true,
+        },
+        sessionId,
+        options,
+      );
+      return typeof res.result?.value === 'string' ? res.result.value : '';
+    }
+    const evaluated = await this.evaluate(
+      'document.body ? String(document.body.innerText || document.body.textContent || "") : ""',
+      options,
+    );
+    if (!evaluated.ok) throw new Error(evaluated.error || 'Could not read page text.');
+    return typeof evaluated.value === 'string' ? evaluated.value : '';
+  }
+
+  async click(ref: string, options: DriverCallOptions): Promise<void> {
+    const { client, sessionId } = await this.#ensureConnected(options);
+    const backendNodeId = this.#lookupRef(ref);
+    await client.send('DOM.scrollIntoViewIfNeeded', { backendNodeId }, sessionId, options).catch(() => {});
+
+    let point: { x: number; y: number } | null = null;
+    try {
+      const { quads = [] } = await client.send<{ quads?: number[][] }>(
+        'DOM.getContentQuads',
+        { backendNodeId },
+        sessionId,
+        options,
+      );
+      const quad = quads[0];
+      if (quad && quad.length >= 8) {
+        const x = ((quad[0] as number) + (quad[2] as number) + (quad[4] as number) + (quad[6] as number)) / 4;
+        const y = ((quad[1] as number) + (quad[3] as number) + (quad[5] as number) + (quad[7] as number)) / 4;
+        if (Number.isFinite(x) && Number.isFinite(y)) point = { x, y };
+      }
+    } catch {
+      // Fall back to DOM click if box quads are unavailable (e.g. shadow DOM / inline SVG).
+    }
+
+    if (point) {
+      await client.send(
+        'Input.dispatchMouseEvent',
+        { type: 'mouseMoved', x: point.x, y: point.y },
+        sessionId,
+        options,
+      );
+      await client.send(
+        'Input.dispatchMouseEvent',
+        { type: 'mousePressed', x: point.x, y: point.y, button: 'left', clickCount: 1 },
+        sessionId,
+        options,
+      );
+      await client.send(
+        'Input.dispatchMouseEvent',
+        { type: 'mouseReleased', x: point.x, y: point.y, button: 'left', clickCount: 1 },
+        sessionId,
+        options,
+      );
+      return;
+    }
+
+    const { object } = await client.send<{ object?: { objectId?: string } }>(
+      'DOM.resolveNode',
+      { backendNodeId },
+      sessionId,
+      options,
+    );
+    if (!object?.objectId) throw new Error(`Element not found: @${normalizeRefKey(ref)}`);
+    await client.send(
+      'Runtime.callFunctionOn',
+      {
+        objectId: object.objectId,
+        functionDeclaration: 'function() { this.click(); }',
+        returnByValue: true,
+      },
+      sessionId,
+      options,
+    );
+  }
+
+  async type(ref: string, text: string, options: DriverCallOptions): Promise<void> {
+    const { client, sessionId } = await this.#ensureConnected(options);
+    const backendNodeId = this.#lookupRef(ref);
+    await client.send('DOM.scrollIntoViewIfNeeded', { backendNodeId }, sessionId, options).catch(() => {});
+    const { object } = await client.send<{ object?: { objectId?: string } }>(
+      'DOM.resolveNode',
+      { backendNodeId },
+      sessionId,
+      options,
+    );
+    if (!object?.objectId) throw new Error(`Element not found: @${normalizeRefKey(ref)}`);
+
+    // Focus and clear the field first so `Input.insertText` replaces existing text cleanly.
+    await client.send(
+      'Runtime.callFunctionOn',
+      {
+        objectId: object.objectId,
+        functionDeclaration: `function() {
+          this.focus();
+          if (this.tagName === 'INPUT' || this.tagName === 'TEXTAREA') {
+            const proto = this.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+            const desc = Object.getOwnPropertyDescriptor(proto, 'value');
+            if (desc && desc.set) desc.set.call(this, ''); else this.value = '';
+            this.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, data: '', inputType: 'deleteContentBackward' }));
+          } else if (this.isContentEditable) {
+            this.textContent = '';
+          }
+        }`,
+        returnByValue: true,
+      },
+      sessionId,
+      options,
+    );
+
+    if (text.length > 0) {
+      await client.send('Input.insertText', { text }, sessionId, options);
+    }
+    await client
+      .send(
+        'Runtime.callFunctionOn',
+        {
+          objectId: object.objectId,
+          functionDeclaration:
+            "function() { this.dispatchEvent(new Event('change', { bubbles: true, composed: true })); }",
+          returnByValue: true,
+        },
+        sessionId,
+        options,
+      )
+      .catch(() => {});
+  }
+
+  async press(key: string, options: DriverCallOptions): Promise<void> {
+    const { client, sessionId } = await this.#ensureConnected(options);
+    const chord = parseKeyChord(key);
+    await client.send(
+      'Input.dispatchKeyEvent',
+      {
+        type: 'rawKeyDown',
+        modifiers: chord.modifiers,
+        key: chord.key,
+        code: chord.code,
+        windowsVirtualKeyCode: chord.windowsVirtualKeyCode,
+        nativeVirtualKeyCode: chord.windowsVirtualKeyCode,
+      },
+      sessionId,
+      options,
+    );
+    if (chord.text) {
+      await client.send(
+        'Input.dispatchKeyEvent',
+        {
+          type: 'char',
+          modifiers: chord.modifiers,
+          text: chord.text,
+          unmodifiedText: chord.text,
+          key: chord.key,
+          code: chord.code,
+          windowsVirtualKeyCode: chord.windowsVirtualKeyCode,
+        },
+        sessionId,
+        options,
+      );
+    }
+    await client.send(
+      'Input.dispatchKeyEvent',
+      {
+        type: 'keyUp',
+        modifiers: chord.modifiers,
+        key: chord.key,
+        code: chord.code,
+        windowsVirtualKeyCode: chord.windowsVirtualKeyCode,
+        nativeVirtualKeyCode: chord.windowsVirtualKeyCode,
+      },
+      sessionId,
+      options,
+    );
+  }
+
+  async scroll(direction: 'up' | 'down', pixels: number, options: DriverCallOptions): Promise<void> {
+    const delta = direction === 'down' ? Math.abs(pixels) : -Math.abs(pixels);
+    const res = await this.evaluate(`window.scrollBy(0, ${delta}); true`, options);
+    if (!res.ok) throw new Error(res.error || 'The page didn’t scroll.');
+  }
+
+  async back(options: NavigateOptions): Promise<{ readonly url: string; readonly blockedReason?: string }> {
+    const { client, sessionId } = await this.#ensureConnected(options);
+    const history = await client.send<{
+      currentIndex?: number;
+      entries?: { id: number; url?: string }[];
+    }>('Page.getNavigationHistory', {}, sessionId, options);
+    const idx = history.currentIndex ?? 0;
+    const entries = history.entries ?? [];
+    if (idx <= 0 || !entries[idx - 1]) {
+      throw new Error('There is no previous page to go back to.');
+    }
+    const prev = entries[idx - 1] as { id: number; url?: string };
+    if (options.checkRedirectUrl && prev.url && prev.url !== 'about:blank') {
+      const refusal = await options.checkRedirectUrl(prev.url);
+      if (refusal) {
+        return { url: prev.url, blockedReason: refusal };
+      }
+    }
+
+    let loaded = false;
+    let loadResolve: (() => void) | null = null;
+    const loadDone = new Promise<void>((resolve) => {
+      loadResolve = resolve;
+    });
+    const unsub = client.on((event) => {
+      if (event.sessionId !== sessionId) return;
+      if (event.method === 'Page.loadEventFired' || event.method === 'Page.frameStoppedLoading') {
+        if (!loaded) {
+          loaded = true;
+          loadResolve?.();
+        }
+      }
+    });
+    try {
+      await client.send('Page.navigateToHistoryEntry', { entryId: prev.id }, sessionId, options);
+      if (!loaded) {
+        await waitWithAbortAndTimeout(loadDone, options.signal, Math.min(options.timeoutMs, 15_000)).catch(
+          () => {},
+        );
+      }
+    } finally {
+      unsub();
+    }
+    this.#refs.clear();
+    const url = await this.currentUrl(options).catch(() => prev.url ?? '');
+    return { url };
+  }
+
+  async currentUrl(options: DriverCallOptions): Promise<string> {
+    const res = await this.evaluate('window.location.href', options);
+    return res.ok && typeof res.value === 'string' ? res.value : '';
+  }
+
+  async console(options: DriverCallOptions & { readonly clear: boolean }): Promise<ConsoleResult> {
+    await this.#ensureConnected(options);
+    const consoleMessages = [...this.#consoleMessages];
+    const jsErrors = [...this.#jsErrors];
+    if (options.clear) {
+      this.#consoleMessages.length = 0;
+      this.#jsErrors.length = 0;
+    }
+    return { consoleMessages, jsErrors };
+  }
+
+  async evaluate(
+    expression: string,
+    options: DriverCallOptions & { readonly secret?: boolean },
+  ): Promise<EvalResult> {
+    const { client, sessionId } = await this.#ensureConnected(options);
+    try {
+      const res = await client.send<{
+        result?: { value?: unknown; description?: string };
+        exceptionDetails?: { text?: string; exception?: { description?: string } };
+      }>(
+        'Runtime.evaluate',
+        {
+          expression,
+          returnByValue: true,
+          // Never await a page-controlled promise on secret-bearing vault scripts.
+          awaitPromise: !options.secret,
+        },
+        sessionId,
+        options,
+      );
+      if (res.exceptionDetails) {
+        if (options.secret) {
+          return { ok: false, error: 'The browser could not run the vault script.' };
+        }
+        const msg =
+          res.exceptionDetails.exception?.description ||
+          res.exceptionDetails.text ||
+          'JavaScript evaluation failed.';
+        return { ok: false, error: msg };
+      }
+      return { ok: true, value: res.result?.value };
+    } catch (err) {
+      if (err instanceof CdpCancelledError) throw err;
+      if (options.secret) {
+        return { ok: false, error: 'The browser could not run the vault script.' };
+      }
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  async screenshot(options: DriverCallOptions): Promise<ScreenshotResult> {
+    const { client, sessionId } = await this.#ensureConnected(options);
+    const { data } = await client.send<{ data?: string }>(
+      'Page.captureScreenshot',
+      { format: 'png' },
+      sessionId,
+      options,
+    );
+    if (typeof data !== 'string' || !data) {
+      throw new Error('No screenshot data returned by the browser.');
+    }
+    return { data: Buffer.from(data, 'base64'), mediaType: 'image/png' };
+  }
+
+  async insertText(text: string, options: DriverCallOptions): Promise<void> {
+    const { client, sessionId } = await this.#ensureConnected(options);
+    await client.send('Input.insertText', { text }, sessionId, options);
+  }
+
+  async focusOrigin(
+    origin: string,
+    probeJs: string | undefined,
+    options: DriverCallOptions,
+  ): Promise<string | null> {
+    const { client } = await this.#ensureConnected(options);
+    // Check currently attached tab first.
+    const current = normalizeOrigin(await this.currentUrl(options).catch(() => ''));
+    if (current && (!origin || current === origin)) {
+      if (!probeJs) return current;
+      const probed = await this.evaluate(probeJs, options);
+      if (probed.ok && probed.value === true) return current;
+    }
+
+    // Scan other open page targets (e.g. popup login window or tab opened before this turn).
+    const { targetInfos = [] } = await client.send<{ targetInfos?: TargetInfo[] }>(
+      'Target.getTargets',
+      {},
+      undefined,
+      options,
+    );
+    const candidates = targetInfos.filter((t): t is TargetInfo & { targetId: string; url: string } => {
+      if (t.type !== 'page' || typeof t.targetId !== 'string' || typeof t.url !== 'string') return false;
+      const candidateOrigin = normalizeOrigin(t.url);
+      if (!candidateOrigin) return false;
+      return !origin || candidateOrigin === origin;
+    });
+
+    for (const candidate of candidates) {
+      const candidateOrigin = normalizeOrigin(candidate.url);
+      if (!candidateOrigin) continue;
+      if (candidate.targetId === this.#targetId) {
+        if (!probeJs) return candidateOrigin;
+        continue;
+      }
+      if (probeJs) {
+        let probeSessionId: string | undefined;
+        try {
+          const attached = await client.send<{ sessionId?: string }>(
+            'Target.attachToTarget',
+            { targetId: candidate.targetId, flatten: true },
+            undefined,
+            options,
+          );
+          probeSessionId = attached.sessionId;
+          if (!probeSessionId) continue;
+          const res = await client.send<{ result?: { value?: unknown } }>(
+            'Runtime.evaluate',
+            { expression: probeJs, returnByValue: true, awaitPromise: false },
+            probeSessionId,
+            options,
+          );
+          if (res.result?.value !== true) continue;
+        } catch {
+          continue;
+        } finally {
+          if (probeSessionId) {
+            await client.send('Target.detachFromTarget', { sessionId: probeSessionId }).catch(() => {});
+          }
+        }
+      }
+      await this.#attachToTarget(client, candidate.targetId, options);
+      return candidateOrigin;
+    }
+    return current && (!origin || current === origin) ? current : null;
+  }
+
+  close(): void {
+    if (this.#closed) return;
+    this.#closed = true;
+    this.#detachEvents?.();
+    this.#detachEvents = null;
+    this.#refs.clear();
+    this.#consoleMessages.length = 0;
+    this.#jsErrors.length = 0;
+    const client = this.#client;
+    const sessionId = this.#sessionId;
+    this.#client = null;
+    this.#sessionId = null;
+    this.#targetId = null;
+    if (client && !client.closed) {
+      if (sessionId) {
+        void client.send('Target.detachFromTarget', { sessionId }).catch(() => {});
+      }
+      client.close();
+    }
+  }
+}
+
+function waitWithAbortAndTimeout(
+  promise: Promise<void>,
+  signal: AbortSignal,
+  timeoutMs: number,
+): Promise<void> {
+  if (signal.aborted) return Promise.reject(new CdpCancelledError());
+  return new Promise<void>((resolve, reject) => {
+    const cleanup = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+    };
+    const onAbort = () => {
+      cleanup();
+      reject(new CdpCancelledError());
+    };
+    const timer = setTimeout(() => {
+      cleanup();
+      resolve();
+    }, timeoutMs);
+    timer.unref?.();
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      () => {
+        cleanup();
+        resolve();
+      },
+      (err: unknown) => {
+        cleanup();
+        reject(err);
+      },
+    );
+  });
+}

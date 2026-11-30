@@ -15,11 +15,11 @@
  * Every minute on the housekeeping tick, and at once after a commit that adds work (`kickHermesHousekeeping`).
  */
 import type { HermesHome } from '@whombat/core';
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { TxSession } from '../commit/types';
 import type { Db, Tx } from '../db/client';
 import { dispatches, hermesSessionDrops } from '../db/schema/index';
-import { HERMES_SESSION, type HermesSession } from '../runtime/sessions';
+import { type HermesSession, providerSessionIdOfDropKey, sessionDropKey } from '../runtime/sessions';
 import type { Services } from '../services';
 import { SessionPrune } from './prune';
 import { type HermesHomeExecutor, hermesHome } from './service';
@@ -37,22 +37,18 @@ const LIVE = ['claimed', 'running'] as const;
 export const homeOf = (onBehalfOfAccountId: string | null): HermesHome =>
   onBehalfOfAccountId ? 'person' : 'outside';
 
-/** Whether the server forgot this session (`hermes:<id>` in `home`): a turn report doesn't name it. */
+/** Whether the server forgot this session (`hermes:<id>` or `digger:<id>` in `home`): a turn report doesn't name it. */
 export async function sessionForgotten(
   tx: Db,
   home: HermesHome,
   providerSessionId: string,
 ): Promise<boolean> {
-  if (!providerSessionId.startsWith(HERMES_SESSION)) return false;
+  const key = sessionDropKey(providerSessionId);
+  if (!key) return false;
   const [row] = await tx
     .select({ at: hermesSessionDrops.droppedAt })
     .from(hermesSessionDrops)
-    .where(
-      and(
-        eq(hermesSessionDrops.home, home),
-        eq(hermesSessionDrops.sessionId, providerSessionId.slice(HERMES_SESSION.length)),
-      ),
-    )
+    .where(and(eq(hermesSessionDrops.home, home), eq(hermesSessionDrops.sessionId, key)))
     .limit(1);
   return !!row;
 }
@@ -63,9 +59,20 @@ export async function recordForgottenSessions(
   sessions: readonly HermesSession[],
   at: Date,
 ): Promise<void> {
-  const rows = [...new Map(sessions.map((s) => [`${s.home}/${s.session}`, s])).values()].map((s) => ({
-    home: s.home,
-    sessionId: s.session,
+  const byKey = new Map<string, { home: HermesHome; sessionId: string; dispatchIds: Set<string> }>();
+  for (const s of sessions) {
+    const mapKey = `${s.home}/${s.session}`;
+    let entry = byKey.get(mapKey);
+    if (!entry) {
+      entry = { home: s.home, sessionId: s.session, dispatchIds: new Set() };
+      byKey.set(mapKey, entry);
+    }
+    for (const id of s.dispatchIds ?? []) entry.dispatchIds.add(id);
+  }
+  const rows = [...byKey.values()].map((entry) => ({
+    home: entry.home,
+    sessionId: entry.sessionId,
+    dispatchIds: entry.dispatchIds.size > 0 ? [...entry.dispatchIds] : null,
     droppedAt: at,
     handedAt: null,
   }));
@@ -75,7 +82,15 @@ export async function recordForgottenSessions(
       .values(rows.slice(i, i + 1_000))
       .onConflictDoUpdate({
         target: [hermesSessionDrops.home, hermesSessionDrops.sessionId],
-        set: { droppedAt: at, handedAt: null },
+        set: {
+          droppedAt: at,
+          handedAt: null,
+          dispatchIds: sql`case
+            when excluded.dispatch_ids is null then ${hermesSessionDrops.dispatchIds}
+            when ${hermesSessionDrops.dispatchIds} is null then excluded.dispatch_ids
+            else array(select distinct x from unnest(${hermesSessionDrops.dispatchIds} || excluded.dispatch_ids) as x)
+          end`,
+        },
       });
 }
 
@@ -185,17 +200,25 @@ export class HermesHousekeeping {
   async #handOver(exec: HermesHomeExecutor): Promise<void> {
     const db = this.services.db;
     const rows = await db
-      .select({ home: hermesSessionDrops.home, sessionId: hermesSessionDrops.sessionId })
+      .select({
+        home: hermesSessionDrops.home,
+        sessionId: hermesSessionDrops.sessionId,
+        dispatchIds: hermesSessionDrops.dispatchIds,
+      })
       .from(hermesSessionDrops)
       .where(isNull(hermesSessionDrops.handedAt))
       .orderBy(asc(hermesSessionDrops.droppedAt))
       .limit(ROUND_SESSIONS);
-    const byHome = new Map<HermesHome, string[]>();
-    for (const r of rows) byHome.set(r.home, [...(byHome.get(r.home) ?? []), r.sessionId]);
-    for (const [home, ids] of byHome) {
-      for (let i = 0; i < ids.length; i += DELETE_BATCH) {
-        const batch = ids.slice(i, i + DELETE_BATCH);
-        const named = batch.map((id) => `${HERMES_SESSION}${id}`);
+    const byHome = new Map<HermesHome, { sessionId: string; dispatchIds: string[] | null }[]>();
+    for (const r of rows)
+      byHome.set(r.home, [
+        ...(byHome.get(r.home) ?? []),
+        { sessionId: r.sessionId, dispatchIds: r.dispatchIds },
+      ]);
+    for (const [home, items] of byHome) {
+      for (let i = 0; i < items.length; i += DELETE_BATCH) {
+        const batch = items.slice(i, i + DELETE_BATCH);
+        const named = batch.map((item) => providerSessionIdOfDropKey(item.sessionId));
         const live = new Set(
           (
             await db
@@ -204,10 +227,18 @@ export class HermesHousekeeping {
               .where(and(inArray(dispatches.state, [...LIVE]), inArray(dispatches.providerSessionId, named)))
           ).map((r) => r.session),
         );
-        const ready = batch.filter((id) => !live.has(`${HERMES_SESSION}${id}`));
+        const ready = batch.filter((item) => !live.has(providerSessionIdOfDropKey(item.sessionId)));
         if (ready.length === 0) continue;
+        const dispatchesMap: Record<string, string[]> = {};
+        for (const item of ready) {
+          if (item.dispatchIds?.length) dispatchesMap[item.sessionId] = item.dispatchIds.slice(0, 1_000);
+        }
         try {
-          await exec.call('sessions.delete', { home, sessions: ready });
+          await exec.call('sessions.delete', {
+            home,
+            sessions: ready.map((item) => item.sessionId),
+            ...(Object.keys(dispatchesMap).length > 0 ? { dispatches: dispatchesMap } : {}),
+          });
         } catch (err) {
           // Not taken (the runner went, a busy or broken step): this home's next round.
           this.services.log.warn(
@@ -224,7 +255,10 @@ export class HermesHousekeeping {
             .where(
               and(
                 eq(hermesSessionDrops.home, home),
-                inArray(hermesSessionDrops.sessionId, ready),
+                inArray(
+                  hermesSessionDrops.sessionId,
+                  ready.map((item) => item.sessionId),
+                ),
                 isNull(hermesSessionDrops.handedAt),
               ),
             ),

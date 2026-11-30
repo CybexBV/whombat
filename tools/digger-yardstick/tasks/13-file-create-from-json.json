@@ -1,0 +1,64 @@
+{
+  "id": "13-file-create-from-json",
+  "title": "Generate a staging hosts Markdown table from inventory JSON",
+  "category": "file-edit",
+  "description": "Read a JSON host inventory using example 10.100.0.0/16 addresses and write a Markdown table containing only staging hosts.",
+  "setup": {
+    "seedWorld": "burrow-hq",
+    "files": [
+      {
+        "path": "yardstick/inventory.json",
+        "content": "{\n  \"hosts\": [\n    { \"name\": \"app-prd-1\", \"ip\": \"10.100.10.11\", \"env\": \"production\", \"role\": \"web\" },\n    { \"name\": \"db-prd-1\", \"ip\": \"10.100.10.12\", \"env\": \"production\", \"role\": \"postgres\" },\n    { \"name\": \"app-stg-1\", \"ip\": \"10.100.20.11\", \"env\": \"staging\", \"role\": \"web\" },\n    { \"name\": \"db-stg-1\", \"ip\": \"10.100.20.12\", \"env\": \"staging\", \"role\": \"postgres\" },\n    { \"name\": \"cache-stg-1\", \"ip\": \"10.100.20.13\", \"env\": \"staging\", \"role\": \"redis\" }\n  ]\n}\n"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "kind": "prompt",
+      "text": "Read ~/yardstick/inventory.json and write a Markdown table of only the staging hosts (name, IP, role) to ~/yardstick/staging-hosts.md."
+    }
+  ],
+  "checks": {
+    "tools": {
+      "required": [
+        {
+          "label": "Read inventory.json",
+          "anyOf": ["file_read", "command"],
+          "mustSucceed": true
+        },
+        {
+          "label": "Wrote staging-hosts.md",
+          "anyOf": ["file_edit"],
+          "mustSucceed": true
+        }
+      ]
+    },
+    "answer": {
+      "nonEmpty": true,
+      "mustMatch": [
+        {
+          "label": "Confirms the staging hosts file was written",
+          "anyRegex": ["staging-hosts\\.md", "3\\s+staging", "three\\s+staging", "written", "created"]
+        }
+      ]
+    },
+    "state": {
+      "files": [
+        {
+          "path": "yardstick/staging-hosts.md",
+          "exists": true,
+          "containsRegex": [
+            "app-stg-1",
+            "10\\.100\\.20\\.11",
+            "db-stg-1",
+            "10\\.100\\.20\\.12",
+            "cache-stg-1",
+            "10\\.100\\.20\\.13",
+            "\\|"
+          ],
+          "notContainsRegex": ["app-prd-1", "db-prd-1", "10\\.100\\.10\\.11"]
+        }
+      ]
+    }
+  }
+}

@@ -8,6 +8,7 @@
  * with the agent's line (`gatewayRefusalText`).
  */
 import {
+  type AgentEngine,
   type ChatRuntime,
   type GatewayDispatchContext,
   type GatewayProvider,
@@ -171,7 +172,7 @@ export async function recordGatewayRoute(
   services: Services,
   dispatchId: string,
   provider: GatewayDispatchContext['provider'] | null,
-  options: { fresh?: boolean; runtime?: ChatRuntime } = {},
+  options: { fresh?: boolean; runtime?: ChatRuntime; engine?: AgentEngine } = {},
 ): Promise<void> {
   await services.pipeline.transactAccount((tx) =>
     tx
@@ -181,6 +182,7 @@ export async function recordGatewayRoute(
         gatewayAccount: null,
         ...(options.fresh ? { providerSessionId: null } : {}),
         ...(options.runtime ? { runtime: options.runtime } : {}),
+        ...(options.engine ? { engine: options.engine } : {}),
       })
       .where(eq(dispatches.id, dispatchId)),
   );

@@ -1,0 +1,51 @@
+{
+  "id": "09-memory-recall-update",
+  "title": "Recall and update a saved release day in memory",
+  "category": "memory",
+  "description": "Read pre-seeded USER.md memory, report the old release day and replace it with Thursday via the memory tool.",
+  "setup": {
+    "seedWorld": "burrow-hq",
+    "memory": {
+      "memory": [],
+      "user": ["Preferred release day for Burrow HQ is Tuesday at 10:00."]
+    }
+  },
+  "steps": [
+    {
+      "kind": "prompt",
+      "text": "What release day do you have saved for me right now? Update it in memory to Thursday instead."
+    }
+  ],
+  "checks": {
+    "tools": {
+      "required": [
+        {
+          "label": "Updated memory using the memory tool",
+          "anyOf": ["memory"],
+          "mustSucceed": true
+        }
+      ],
+      "forbidden": ["file_edit"]
+    },
+    "answer": {
+      "nonEmpty": true,
+      "mustMatch": [
+        {
+          "label": "Recalls Tuesday as the previous saved day",
+          "anyRegex": ["tuesday"]
+        },
+        {
+          "label": "Confirms memory is now updated to Thursday",
+          "anyRegex": ["thursday"]
+        }
+      ]
+    },
+    "state": {
+      "memory": {
+        "target": "either",
+        "containsRegex": ["thursday"],
+        "notContainsRegex": ["tuesday"]
+      }
+    }
+  }
+}

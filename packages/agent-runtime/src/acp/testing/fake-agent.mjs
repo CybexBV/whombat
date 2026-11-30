@@ -291,7 +291,29 @@ async function runPrompt(id, params) {
     // review-dies: Hermes dies while the review runs, after the answer went back (the marker stays behind).
     if (flags.has('review-dies')) setTimeout(() => process.exit(3), 100);
   }
-  send({ id, result: { stopReason: 'end_turn' } });
+  if (flags.has('timing') && process.env.HERMES_HOME) {
+    const file =
+      process.env.WHOMBAT_POD === '1'
+        ? join(process.env.HERMES_HOME, 'whombat-turns', sid, 'timing.jsonl')
+        : join(process.env.HERMES_HOME, 'whombat-timing.jsonl');
+    mkdirSync(join(file, '..'), { recursive: true, mode: 0o700 });
+    const t0 = Date.now();
+    writeFileSync(
+      file,
+      `${JSON.stringify({ phase: 'first_model_request', atMs: t0 })}\n${JSON.stringify({ phase: 'model_response', atMs: t0 + 12 })}\n`,
+      { mode: 0o600 },
+    );
+  }
+  const usage = flags.has('cached-usage')
+    ? {
+        inputTokens: 200,
+        outputTokens: 50,
+        totalTokens: 1250,
+        cachedReadTokens: 1000,
+        cachedWriteTokens: 100,
+      }
+    : undefined;
+  send({ id, result: { stopReason: 'end_turn', ...(usage ? { usage } : {}) } });
 }
 
 async function handle(msg) {

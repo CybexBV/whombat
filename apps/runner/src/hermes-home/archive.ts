@@ -55,8 +55,8 @@ type Manifest = HermesHomeManifest;
 export const HOME_ENTRIES: readonly string[] = HERMES_HOME_ENTRIES;
 /** Entries that are one thing: kept or replaced together (a session store and its write-ahead log). */
 const GROUPS: readonly (readonly string[])[] = [['state.db', 'state.db-wal', 'state.db-shm']];
-/** Directories whose children are filled one by one (`fill`). */
-const FILL_INTO: ReadonlySet<string> = new Set(['memories', 'sessions', 'scripted-hermes']);
+/** Directories whose files are filled one by one (`fill`), including nested folders such as `digger/`. */
+const FILL_INTO: ReadonlySet<string> = new Set(['memories', 'sessions', 'scripted-hermes', 'digger']);
 
 /** The directory a ref's archive is made from and put back into. */
 function rootOf(ctx: HermesHomeContext, home: HermesHomeRef): string {
@@ -418,10 +418,28 @@ async function fillSkills(from: string, to: string): Promise<number> {
   return kept;
 }
 
+/** Merges a directory tree file by file (`fill`): existing files stay, missing files or subtrees move in. */
+async function fillTree(from: string, to: string): Promise<number> {
+  if (!(await exists(to))) {
+    await moveIn(from, to);
+    return 0;
+  }
+  if (!(await lstat(to)).isDirectory()) return 1;
+  let kept = 0;
+  for (const child of await readdir(from)) {
+    const src = join(from, child);
+    const dst = join(to, child);
+    if ((await lstat(src)).isDirectory()) kept += await fillTree(src, dst);
+    else if (await exists(dst)) kept++;
+    else await moveIn(src, dst);
+  }
+  return kept;
+}
+
 /**
  * Puts the unpacked archive in place: `replace` removes the home's own entries (every `HOME_ENTRIES` of a profile, or
  * the whole skills folder's content) and moves the archive's in; `fill` moves in only what is missing — a group as one,
- * the children of `FILL_INTO` one by one, the skills skill by skill. How many top-level things were kept.
+ * the files of `FILL_INTO` one by one, the skills skill by skill. How many entries were kept.
  */
 async function place(
   unpacked: string,
@@ -458,10 +476,7 @@ async function place(
     const src = join(unpacked, name);
     const dst = join(root, name);
     if (FILL_INTO.has(name) && (await stat(src)).isDirectory()) {
-      for (const child of await readdir(src)) {
-        if (await exists(join(dst, child))) kept++;
-        else await moveIn(join(src, child), join(dst, child));
-      }
+      kept += await fillTree(src, dst);
     } else if (await exists(dst)) kept++;
     else await moveIn(src, dst);
   }

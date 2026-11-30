@@ -223,6 +223,42 @@ describe('the assistant’s settings tools', () => {
     expect(out.status).toBe('pending_approval');
   });
 
+  it('finds, reads and switches diggerNewChats on and off at Go ahead', async () => {
+    const found = await settingsFindTool(ctx(), { query: 'digger' });
+    expect(found.status).toBe('ok');
+    const hit =
+      found.status === 'ok' ? found.settings.find((s) => s.op === 'burrows.setDiggerNewChats') : null;
+    expect(hit).toMatchObject({ access: 'change', page: 'advanced.ai' });
+    expect(hit?.input).toBeTruthy();
+
+    const before = await settingsReadTool(ctx(), { op: 'burrows.get', input: {} });
+    expect(before).toMatchObject({
+      status: 'ok',
+      op: 'burrows.get',
+      value: { burrow: { diggerNewChats: false } },
+    });
+
+    const on = await settingsChangeTool(ctx(), {
+      op: 'burrows.setDiggerNewChats',
+      input: { body: { diggerNewChats: true } },
+    });
+    expect(on).toMatchObject({
+      status: 'done',
+      op: 'burrows.setDiggerNewChats',
+      value: { burrow: { diggerNewChats: true } },
+    });
+
+    const off = await settingsChangeTool(ctx(), {
+      op: 'burrows.setDiggerNewChats',
+      input: { body: { diggerNewChats: false } },
+    });
+    expect(off).toMatchObject({
+      status: 'done',
+      op: 'burrows.setDiggerNewChats',
+      value: { burrow: { diggerNewChats: false } },
+    });
+  });
+
   it('is refused at Just watch, with where to go', async () => {
     await setTier('cannot');
     const out = await settingsChangeTool(ctx(), { op: 'me.updateProfile', input: { body: { title: 'x' } } });

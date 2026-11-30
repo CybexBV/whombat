@@ -12,6 +12,9 @@ them once they have been tried on Beta.
 - You can make someone an admin: they see every channel, make channels and invite people. Your own chat and settings
   stay yours.
 - Your assistant doesn’t tell anyone what was said in a channel they can’t see.
+- When an automation asks your OK to fix something, its card now says what will change, and a customer's report is
+  named by that change instead of the customer's own title. Automations you already have get the new card by
+  themselves.
 - On a Whombat you installed yourself, Use its screen now shows the code on its screen instead of saying it has
   none. It’s the way in at a new address before you have a passkey there.
 - Add a connection no longer jumps while Whombat looks around your network: what it finds sits in one line at the

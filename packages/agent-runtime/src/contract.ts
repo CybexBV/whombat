@@ -5,6 +5,7 @@
  * stream is for progress, the final reply text and failures.
  */
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
+import type { Duplex } from 'node:stream';
 import type { AgentEffort, FastSkippedReason, ProviderModel } from '@whombat/core';
 import type { DispatchContext } from '@whombat/core/contracts';
 import type { Confinement } from './access';
@@ -308,9 +309,28 @@ export interface ToolEventIds {
   parentId?: string;
 }
 
+/**
+ * Standard phase names carried by `{ type: 'timing'; phase: string; atMs: number }` events so
+ * Hermes and Digger report the same milestones to the runner's turn timer.
+ */
+export const TIMING_PHASES = {
+  /** Session opened or resumed inside the engine. */
+  ready: 'ready',
+  /** First model request of the turn leaves the engine. */
+  firstModelRequest: 'first_model_request',
+  /** A model request leaves the engine (first or subsequent calls in the turn). */
+  modelRequest: 'model_request',
+  /** A model response finished returning to the engine. */
+  modelResponse: 'model_response',
+  /** The turn waited behind another turn's per-pod setup lock before starting. */
+  waitedSetup: 'waited_setup',
+} as const;
+
 export type TurnEvent =
   /** Provider session id, so a paused run can resume on the same session. */
   | { type: 'session'; sessionId: string }
+  /** Engine-reported phase timestamp (epoch ms), for phases the runner cannot observe directly. */
+  | { type: 'timing'; phase: string; atMs: number }
   /** Still working: keeps "{name} is thinking" alive. */
   | { type: 'thinking' }
   | { type: 'text_delta'; text: string }
@@ -370,7 +390,9 @@ export type TurnEvent =
        * `rate_limit`, …), Codex's `codexErrorInfo` (`badRequest`, `other`, …). Read with the message (`modelRefused`).
        */
       code?: string;
-    };
+    }
+  /** Engine-reported phase timestamp for turn latency measurements. */
+  | { type: 'timing'; phase: string; atMs: number };
 
 /**
  * What a turn's model calls used, as the provider bills them (docs/decisions/prompt-efficiency.md PE-04). Every call
@@ -416,12 +438,24 @@ export const BASIC_CAPABILITIES: ProviderCapabilities = Object.freeze({
  * What a provider adds to its turn's managed task sandbox besides what the runner gives every turn (a Hermes profile,
  * the CLI Hermes starts, the MCP bridge): hermes-engine.md HE-S18.
  */
+/** One JSON-lines connection to Digger in the person's pod, bound to a single dispatch attempt and revoked on close. */
+export interface PodDiggerConnection {
+  /** Connected JSON-lines socket to Digger inside the pod. */
+  readonly socket: Duplex;
+  /** Per-attempt routing reference for commands, logins and gateway requests; revoked when closed. */
+  readonly attemptRef: string;
+  /** Closes the socket and revokes the per-attempt bindings immediately. */
+  close(): void;
+}
+
 /** A turn's place in its person's pod (hermes-native.md HN-W01…HN-W04; the runner's `PodManager`). */
 export interface TurnPod {
   /** Whombat's MCP endpoint as Hermes reaches it inside the pod (each session's bridge gets the turn's token). */
   readonly mcpUrl: string | undefined;
   /** The pod's spare `hermes acp`, the session's folder `cwd` made as an empty placeholder there (HN-W02, HN-W03). */
   spawnAcp(cwd: string): ChildProcessWithoutNullStreams;
+  /** Opens a per-attempt JSON-lines connection to Digger in the pod, revoking its bindings when closed. */
+  connect?(cwd: string, signal?: AbortSignal): Promise<PodDiggerConnection>;
   /** The Hermes session the turn runs in: its commands, logins, browser and model requests reach this turn (HN-W04). */
   bind(session: string): void;
 }

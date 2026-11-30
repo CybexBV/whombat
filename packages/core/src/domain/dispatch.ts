@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { BurrowId, ConversationId, DispatchId, MessageId, PrincipalId, RunId, RunnerId } from '../ids.js';
 import { redactSecrets } from '../skills/secrets.js';
 import { Timestamp } from './common.js';
+import { AgentEngine } from './engine.js';
 
 /** Why an agent was woken up. */
 export const DispatchTrigger = z.enum([
@@ -250,8 +251,10 @@ export const Dispatch = z.object({
   /** Run being resumed or controlled (`run_control`). */
   runId: RunId.nullable(),
   state: DispatchState,
-  /** The Hermes session to resume (`hermes:<id>`, Whombat hermes-engine.md HE-S26). */
+  /** The engine's session to resume: Hermes's (`hermes:<id>`, Whombat hermes-engine.md HE-S26) or Digger's (`digger:<id>`). */
   providerSessionId: z.string().max(200).nullable(),
+  /** The engine the turn runs on (docs/digger/plan.md); absent from servers before Digger, which means Hermes. */
+  engine: AgentEngine.optional(),
   runnerId: RunnerId.nullable(),
   /**
    * Claims so far. With `runnerId` it names the lease a runner holds: the runner sends both back on

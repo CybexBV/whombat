@@ -1,10 +1,11 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { verifySums } from '@whombat/cli/release';
-import { ReleaseManifest } from '@whombat/core';
+import { DIGGER_PROTOCOL_VERSION, ReleaseManifest } from '@whombat/core';
 import * as esbuild from 'esbuild';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { PDF_WORKER_ROLE } from '../../../apps/server/src/connectors/pdf-worker';
@@ -69,7 +70,7 @@ describe('the release bundles load (MR-72, MR-76)', () => {
   // initialiser ran) fails every start. Each entry point must get as far as its own configuration check.
   it('server, runner and CLI get past their imports', async () => {
     const build = { version: '0.0.0', gitSha: 'test', buildTime: new Date(0).toISOString() };
-    for (const app of ['server', 'runner', 'cli', 'agent-net'] as const)
+    for (const app of ['server', 'runner', 'cli', 'agent-net', 'digger'] as const)
       await esbuild.build({
         ...bundleOptions(ENTRIES[app], join(dir, 'app', `${app}.mjs`), build),
         logLevel: 'error',
@@ -88,6 +89,10 @@ describe('the release bundles load (MR-72, MR-76)', () => {
     // The commands' network daemon (one-person.md OP-S106): a socket that isn't a full path stops it at once.
     const agentNet = run('agent-net', [], { WHOMBAT_AGENT_NET_SOCKET: 'relative.sock' });
     expect(agentNet.stderr).toMatch(/WHOMBAT_AGENT_NET_SOCKET/);
+    // Digger engine bundle: loads standalone and requires --socket.
+    const digger = run('digger', [], {});
+    expect(digger.status).toBe(2);
+    expect(digger.stderr).toMatch(/--socket/);
     // `bin/whombat --help` through the bundle's launcher: the appliance's Nix build checks for this line.
     mkdirSync(join(dir, 'bin'));
     writeFileSync(join(dir, 'bin', 'whombat'), launcher('whombat', LAUNCHERS.whombat));
@@ -111,6 +116,8 @@ describe('the release bundles load (MR-72, MR-76)', () => {
     expect([...siblings]).toContain('shim.mjs');
     // A person's pod's payload (hermes-native.md HN-W01): the runner starts it with Node inside the pod.
     expect([...siblings]).toContain('pod-init.mjs');
+    // Digger engine bundle, started inside the pod beside pod-init.mjs.
+    expect([...siblings]).toContain('digger.mjs');
     // The agent's commands (one-person.md OP-07): the launcher, the holder, a task sandbox's init, the helpers.
     for (const name of [
       'whombat-command.mjs',
@@ -204,4 +211,49 @@ describe('the 1Password worker in the release (onepassword-sync.md)', () => {
       result: { loaded: true },
     });
   }, 120_000);
+});
+
+describe('Digger in the release bundle', () => {
+  it('starts standalone from app/digger.mjs with no node_modules and answers hello with ready', async () => {
+    const build = { version: '0.0.0', gitSha: 'test', buildTime: new Date(0).toISOString() };
+    const out = join(dir, 'app', 'digger.mjs');
+    await esbuild.build({ ...bundleOptions(ENTRIES.digger, out, build), logLevel: 'error' });
+    const sock = join(dir, 'dg.sock');
+    const child = spawn(process.execPath, [out, '--socket', sock], {
+      cwd: dir,
+      env: { PATH: process.env.PATH ?? '/usr/bin:/bin' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    try {
+      const readyLine = await new Promise<string>((resolve, reject) => {
+        let buf = '';
+        child.stdout.on('data', (chunk: Buffer) => {
+          buf += chunk.toString('utf8');
+          const nl = buf.indexOf('\n');
+          if (nl >= 0) resolve(buf.slice(0, nl));
+        });
+        child.once('exit', (code) => reject(new Error(`digger exited early (${code})`)));
+      });
+      expect(JSON.parse(readyLine)).toMatchObject({ ready: true, socket: sock });
+
+      const reply = await new Promise<string>((resolve, reject) => {
+        const client = connect(sock);
+        let buf = '';
+        client.on('data', (chunk: Buffer) => {
+          buf += chunk.toString('utf8');
+          const nl = buf.indexOf('\n');
+          if (nl >= 0) {
+            client.destroy();
+            resolve(buf.slice(0, nl));
+          }
+        });
+        client.on('error', reject);
+        client.write(`${JSON.stringify({ type: 'hello', v: DIGGER_PROTOCOL_VERSION })}\n`);
+      });
+      expect(JSON.parse(reply)).toMatchObject({ type: 'ready', v: DIGGER_PROTOCOL_VERSION });
+    } finally {
+      child.kill('SIGTERM');
+      await new Promise<void>((resolve) => child.once('exit', () => resolve()));
+    }
+  }, 60_000);
 });

@@ -22,6 +22,7 @@ import { and, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { ranOnForPost } from '../chats/ran-on';
 import { isChannel, threadedRoom } from '../chats/rooms';
 import { threadOpenedByMessage } from '../chats/settle';
+import { recordNewChatThreadEngine } from '../chats/thread-engine';
 import { moveThreadReadMark } from '../chats/unread';
 import { settleAgentStatus } from '../commands/agent-status';
 import { answerRun, runsAwaitingAnswer } from '../commands/run-answers';
@@ -265,6 +266,7 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
         lastMessageAt: sql`greatest(coalesce(${conversations.lastMessageAt}, ${createdAt.toISOString()}::timestamptz), ${createdAt.toISOString()}::timestamptz)`,
       })
       .where(eq(conversations.id, conv.id));
+    await recordNewChatThreadEngine(ctx, conv, id);
   }
 
   const link = await linkOfMessage(tx, conv, id, rootId);

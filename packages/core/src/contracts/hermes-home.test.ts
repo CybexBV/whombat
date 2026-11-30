@@ -4,7 +4,9 @@
  * hermes-skills.md HSK-02…HSK-10, one-person.md OP-08, OP-17).
  */
 import { describe, expect, it } from 'vitest';
+import { Burrow, diggerNewChatsOn } from '../domain/burrow.js';
 import { MEMORY_ENTRY_SEPARATOR, MEMORY_FILE_LIMITS } from '../domain/memory.js';
+import { burrowEndpoints } from './burrows.js';
 import * as hermesHome from './hermes-home.js';
 import {
   HERMES_HOME_METHODS,
@@ -13,10 +15,12 @@ import {
   HERMES_MEMORY_DELIMITER,
   HERMES_MEMORY_LIMITS,
   HERMES_SESSIONS_LIST_MAX,
+  HermesDispatchId,
   HermesHomeAnswer,
   HermesHomeErrorCode,
   HermesHomeRef,
   HermesHomeRequest,
+  HermesSessionId,
   HermesSessionListing,
   HermesSkillPath,
   HermesSkillSummary,
@@ -216,5 +220,56 @@ describe('the Hermes-home service', () => {
   it('agrees with the memory people see on Hermes’s separator and limits', () => {
     expect(HERMES_MEMORY_DELIMITER).toBe(MEMORY_ENTRY_SEPARATOR);
     expect(HERMES_MEMORY_LIMITS).toEqual(MEMORY_FILE_LIMITS);
+  });
+
+  it('accepts digger session ids and optional dispatch ids in sessions.delete', () => {
+    expect(HermesSessionId.safeParse('digger:sess-1').success).toBe(true);
+    expect(HermesSessionId.safeParse('digger:2026_11.30').success).toBe(true);
+    expect(HermesSessionId.safeParse('digger:').success).toBe(false);
+    expect(HermesSessionId.safeParse('digger:../escape').success).toBe(false);
+    expect(HermesSessionId.safeParse('digger:a/b').success).toBe(false);
+    expect(HermesDispatchId.safeParse('dsp_abc123').success).toBe(true);
+    expect(HermesDispatchId.safeParse('../bad').success).toBe(false);
+
+    const step = HERMES_HOME_METHODS['sessions.delete'];
+    expect(
+      step.params.parse({
+        home: 'person',
+        sessions: ['local-1', 'digger:s-1'],
+        dispatches: { 'digger:s-1': ['dsp_1', 'dsp_2'] },
+      }),
+    ).toEqual({
+      home: 'person',
+      sessions: ['local-1', 'digger:s-1'],
+      dispatches: { 'digger:s-1': ['dsp_1', 'dsp_2'] },
+    });
+    expect(
+      step.params.safeParse({
+        home: 'person',
+        sessions: ['digger:s-1'],
+        dispatches: { 'digger:s-1': ['../bad'] },
+      }).success,
+    ).toBe(false);
+  });
+
+  it('parses the burrow diggerNewChats switch (default off)', () => {
+    expect(diggerNewChatsOn(undefined)).toBe(false);
+    expect(diggerNewChatsOn(null)).toBe(false);
+    expect(diggerNewChatsOn({})).toBe(false);
+    expect(diggerNewChatsOn({ diggerNewChats: false })).toBe(false);
+    expect(diggerNewChatsOn({ diggerNewChats: true })).toBe(true);
+    expect(burrowEndpoints.setDiggerNewChats.body.parse({ diggerNewChats: true })).toEqual({
+      diggerNewChats: true,
+    });
+    expect(
+      Burrow.parse({
+        id: 'bur_1',
+        name: 'Test',
+        slug: 'test',
+        timeZone: 'UTC',
+        createdAt: '2026-11-30T10:00:00.000Z',
+        diggerNewChats: true,
+      }).diggerNewChats,
+    ).toBe(true);
   });
 });

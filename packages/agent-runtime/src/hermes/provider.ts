@@ -43,7 +43,6 @@
 import { constants } from 'node:fs';
 import { access, lstat, mkdir, readdir, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type {
   LoadSessionResponse,
   McpServer,
@@ -54,7 +53,7 @@ import type {
 } from '@agentclientprotocol/sdk';
 import { MCP_SERVER_NAME } from '@whombat/core/contracts';
 import { agentEnv } from '../access';
-import { commandInstall, resolveCommand } from '../access/managed/sandbox';
+import { commandInstall } from '../access/managed/sandbox';
 import type { AcpNegotiated } from '../acp/capabilities';
 import { ACP_PROTOCOL_VERSION, negotiatedFrom } from '../acp/capabilities';
 import {
@@ -73,21 +72,22 @@ import {
   permissionResponse,
 } from '../acp/permissions';
 import { acpPromptContent } from '../acp/prompt';
-import type {
-  AgentProvider,
-  Availability,
-  PodNeeds,
-  ProviderCapabilities,
-  SandboxNeeds,
-  ToolAsk,
-  ToolAskAnswer,
-  ToolCategory,
-  TurnEvent,
-  TurnInput,
-  TurnPod,
-  TurnSteer,
-  TurnUsage,
-  TurnVaultMcpServer,
+import {
+  type AgentProvider,
+  type Availability,
+  type PodNeeds,
+  type ProviderCapabilities,
+  type SandboxNeeds,
+  TIMING_PHASES,
+  type ToolAsk,
+  type ToolAskAnswer,
+  type ToolCategory,
+  type TurnEvent,
+  type TurnInput,
+  type TurnPod,
+  type TurnSteer,
+  type TurnUsage,
+  type TurnVaultMcpServer,
 } from '../contract';
 import { HERMES_PROFILE_BUSY } from '../failures';
 import type { ProviderKind } from '../index';
@@ -110,6 +110,7 @@ import {
   writeSessionFiles,
 } from './config';
 import type { HermesLoopSource } from './own-loop';
+import { HERMES_MCP_BRIDGE, personPodNeeds } from './pod-needs';
 import { ASK_ANSWERS_DIR, hermesPolicy, pluginApproval } from './policy';
 import {
   clearLentLogin,
@@ -126,13 +127,13 @@ import {
 } from './profile';
 import { type HermesRoute, sessionFit } from './route';
 import { disabledSkills, hermesSkillsDir } from './skills';
+import { HermesTimingReader, hermesTimingPath } from './timing';
 import { vaultMcpConfig, vaultMcpEnv } from './vault-mcp';
 
 export const HERMES_LABEL = 'Hermes';
 /** How Whombat stores a Hermes session id (`providerSessionId`): never mistaken for a Claude or Codex one. */
 export const HERMES_SESSION_PREFIX = 'hermes:';
-/** The bridge Hermes starts for Whombat's MCP tools (`node mcp-bridge.mjs <url>`). */
-export const HERMES_MCP_BRIDGE = fileURLToPath(new URL('./mcp-bridge.mjs', import.meta.url));
+export { HERMES_MCP_BRIDGE };
 
 export function isHermesSessionId(id: string | null | undefined): id is string {
   return (
@@ -300,11 +301,17 @@ const SILENCE_REFUSED = '⚠️ The model returned only a silence marker';
 function addUsage(a: TurnUsage | undefined, b: TurnUsage | undefined): TurnUsage | undefined {
   if (!a) return b;
   if (!b) return a;
-  const cost = (a.costUsd ?? 0) + (b.costUsd ?? 0);
+  const sum = (key: 'cacheReadTokens' | 'cacheWriteTokens' | 'costUsd') =>
+    a[key] === undefined && b[key] === undefined ? {} : { [key]: (a[key] ?? 0) + (b[key] ?? 0) };
   return {
     inputTokens: a.inputTokens + b.inputTokens,
     outputTokens: a.outputTokens + b.outputTokens,
-    ...(a.costUsd !== undefined || b.costUsd !== undefined ? { costUsd: cost } : {}),
+    ...sum('cacheReadTokens'),
+    ...sum('cacheWriteTokens'),
+    ...sum('costUsd'),
+    ...(a.largestCallInputTokens !== undefined || b.largestCallInputTokens !== undefined
+      ? { largestCallInputTokens: Math.max(a.largestCallInputTokens ?? 0, b.largestCallInputTokens ?? 0) }
+      : {}),
   };
 }
 
@@ -314,10 +321,12 @@ const podSetups = new Map<string, Promise<void>>();
 /**
  * One session at a time is set up per pod (hermes-native.md HN-W09): a new session takes its route, effort and fast
  * replies from the `config.yaml` written just before it, so no other turn of the person may write it meanwhile. Resolves
- * with the release.
+ * with the release handle and whether this turn waited behind another turn's setup.
  */
-async function podSetup(profile: string): Promise<() => void> {
-  const before = podSetups.get(profile) ?? Promise.resolve();
+async function podSetup(profile: string): Promise<{ release: () => void; waited: boolean }> {
+  const existing = podSetups.get(profile);
+  const waited = existing !== undefined;
+  const before = existing ?? Promise.resolve();
   let release!: () => void;
   const mine = new Promise<void>((r) => {
     release = r;
@@ -326,11 +335,14 @@ async function podSetup(profile: string): Promise<() => void> {
   podSetups.set(profile, queued);
   await before;
   let released = false;
-  return () => {
-    if (released) return;
-    released = true;
-    release();
-    if (podSetups.get(profile) === queued) podSetups.delete(profile);
+  return {
+    waited,
+    release: () => {
+      if (released) return;
+      released = true;
+      release();
+      if (podSetups.get(profile) === queued) podSetups.delete(profile);
+    },
   };
 }
 
@@ -535,28 +547,7 @@ export class HermesProvider implements AgentProvider {
    * sandbox of its own in their profile (HN-W14, OP-17): null.
    */
   async podNeeds(input: TurnInput): Promise<PodNeeds | null> {
-    if (isOutsideTurn(input.context)) return null;
-    const profile = this.profileOf(input);
-    await prepareHermesProfile(this.root(), profile);
-    const env = this.#env();
-    const bin = realCommand(this.bin(), env);
-    // Claude Code for DirectSDK, whichever provider this turn's is: the pod serves the person's Claude sessions too.
-    const claude = resolveCommand(providerExecutable('claude', env), env.PATH)
-      ? realCommand(providerExecutable('claude', env), env)
-      : null;
-    return {
-      profile,
-      bin,
-      installs: [...(claude ? commandInstall(claude, env.PATH) : []), ...hermesInstalls(bin)],
-      readable: [dirname(HERMES_MCP_BRIDGE)],
-      denied: this.#privateDirs(profile),
-      path: [dirname(bin)],
-      env: {
-        HERMES_HOME: profile,
-        ...(claude ? { CLAUDE_SUBSCRIPTION_DIRECTSDK_COMMAND: claude } : {}),
-      },
-      credentialEnv: { ...(input.credential?.env ?? {}) },
-    };
+    return personPodNeeds({ root: this.root(), bin: this.bin(), env: this.#env() }, input);
   }
 
   /** Whombat's MCP server for a session: the stdio bridge to the dispatch's MCP endpoint, its token in its env. */
@@ -768,6 +759,10 @@ export class HermesProvider implements AgentProvider {
     const deliveredIds = new Set<string>();
     /** Asks waiting for a person (HE-44): given up when the turn stops or ends. */
     const asking = new Set<AbortController>();
+    const timing = new HermesTimingReader();
+    const flushTiming = () => {
+      for (const ev of timing.drainSync()) events.push(ev);
+    };
 
     const finish = (event?: TurnEvent) => {
       if (finished) return;
@@ -781,6 +776,7 @@ export class HermesProvider implements AgentProvider {
       for (const a of asking) a.abort();
       if (idle) clearTimeout(idle);
       for (const t of timers) clearTimeout(t);
+      flushTiming();
       if (event) events.push(event);
       events.close();
       if (event?.type === 'error') void opened?.close();
@@ -946,7 +942,12 @@ export class HermesProvider implements AgentProvider {
     let setupDone: (() => void) | null = null;
     const drive = async () => {
       const assessment = input.context.dispatch.trigger === 'feedback';
-      if (pod) setupDone = await podSetup(profile);
+      if (pod) {
+        const setup = await podSetup(profile);
+        setupDone = setup.release;
+        if (setup.waited && !finished)
+          events.push({ type: 'timing', phase: TIMING_PHASES.waitedSetup, atMs: Date.now() });
+      }
       const local = input.context.localModel;
       if (loop?.kind === 'local' && loop.keyFile && local?.apiKey)
         await writeFile(loop.keyFile, `${local.apiKey}\n`, { mode: 0o600 });
@@ -1142,6 +1143,7 @@ export class HermesProvider implements AgentProvider {
         livePrompt = p;
         return p;
       };
+      await timing.reset(hermesTimingPath(profile, sid, Boolean(pod)));
       replaying = false;
       const first = track(promptOnce(input.prompt));
       input.steering?.open(take);
@@ -1167,6 +1169,7 @@ export class HermesProvider implements AgentProvider {
         const leftover = steers.find((x) => !x.delivered);
         const batch = leftover ? [] : held.splice(0);
         if (!leftover && !batch.length) break;
+        flushTiming();
         events.push({ type: 'final', text: mapper.text, ...(usage ? { usage } : {}) });
         mapper.restart();
         if (leftover) {
@@ -1195,6 +1198,7 @@ export class HermesProvider implements AgentProvider {
         return;
       }
       // The answer goes out now; Hermes's memory and skill review still runs (HE-S20, HN-08).
+      flushTiming();
       events.push({ type: 'final', text: mapper.text, ...(usage ? { usage } : {}) });
       input.steering?.close();
       answeredOut = true;

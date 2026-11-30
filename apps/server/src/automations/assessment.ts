@@ -10,6 +10,7 @@
 import {
   AutomationAssessment,
   type AutomationStep,
+  assessmentChange,
   assessmentLine,
   assessmentMarkdown,
   assessmentOffer,
@@ -34,8 +35,8 @@ export const NOT_AN_ASSESSMENT =
 /**
  * An assessment as a step keeps it (`steps.<id>.assessment`): the report with the words the server adds — its `line`
  * (“Bug · high importance · sure · small fix”), a tracker fix's pull request `prTitle` (TA-51), the approval card's
- * `offer` and `question` (“Fix #12: …” and “Fix this bug?”, “Suggested change for #12: …” and “Make this change?”,
- * AR-52) and a comment's `heading` and `detailsBlock` (`assessmentMarkdown`, AR-37), so a recipe's comment reads
+ * `offer`, `question` and `change` (“Fix #12: …”, “Fix this bug?” and the fix plan) and a comment's `heading`
+ * and `detailsBlock` (`assessmentMarkdown`, AR-37), so a recipe's comment reads
  * `{{steps.ask.assessment.heading}}{{steps.ask.reply}}{{…detailsBlock}}`.
  */
 export function assessmentWithWords(a: AutomationAssessment): JsonObject {
@@ -44,6 +45,7 @@ export function assessmentWithWords(a: AutomationAssessment): JsonObject {
     line: assessmentLine(a),
     offer: assessmentOffer(a),
     question: assessmentQuestion(a),
+    change: assessmentChange(a),
     prTitle: assessmentPrTitle(a),
     ...assessmentMarkdown(a),
   };
@@ -58,6 +60,7 @@ export function reportedAssessment(kept: unknown): AutomationAssessment {
     line: _line,
     offer: _offer,
     question: _question,
+    change: _change,
     prTitle: _prTitle,
     heading: _heading,
     detailsBlock: _detailsBlock,
@@ -74,6 +77,7 @@ export function assessmentReported(kept: unknown): boolean {
     line: _line,
     offer: _offer,
     question: _question,
+    change: _change,
     prTitle: _prTitle,
     heading: _heading,
     detailsBlock: _detailsBlock,

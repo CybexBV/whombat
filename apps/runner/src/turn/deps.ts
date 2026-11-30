@@ -31,6 +31,10 @@ export interface TurnDeps {
   loginAskPollMs?: number;
   /** Time allowed to recover a missing answer on its existing session (default 45 seconds). */
   replyRecoveryMs?: number;
+  /** Clock for turn timing (default `Date.now`; tests inject a fake clock). */
+  now?: () => number;
+  /** Pod cgroup memory sampling interval in ms (default 200). */
+  memorySampleMs?: number;
   connectMcp?: (target: McpTarget) => Promise<WhombatMcp>;
   /**
    * The execution policy (MA-10, `managed.ts`): every live turn runs in its task sandbox, on its credential owner's

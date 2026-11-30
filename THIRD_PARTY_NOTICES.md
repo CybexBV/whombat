@@ -58,6 +58,67 @@ test keeps an unchanged copy (`contracts/conformance/src/eff_short_wordlist_2_0.
 Creative Commons Attribution 4.0 International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/
 ```
 
+### pi-ai message and provider transforms (`packages/digger/src/routes/`)
+
+Digger’s message normalization, Anthropic Messages conversion, OpenAI Responses conversion and stream handling, and
+Chat Completions conversion (`packages/digger/src/routes/shared/transforms.ts`, `anthropic/convert.ts`,
+`openai/responses-shared.ts`, `chat-completions/convert.ts`) adapt transforms from `@earendil-works/pi-ai`
+(<https://github.com/earendil-works/pi>, `packages/ai`), licensed as follows:
+
+```text
+MIT License
+
+Copyright (c) 2026 Earendil Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### @openclaw/ai SSE framing and Chat Completions helpers (`packages/digger/src/routes/`)
+
+Digger’s byte-bounded Server-Sent Events parser and Chat Completions message helpers
+(`packages/digger/src/routes/shared/sse.ts`, `chat-completions/convert.ts`) adapt code from `@openclaw/ai`
+(<https://github.com/openclaw/openclaw>, `packages/ai`), licensed as follows:
+
+```text
+MIT License
+
+Copyright (c) 2026 OpenClaw Foundation
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ### Patches to dependencies (`patches/`)
 
 Changes to these packages, applied by pnpm at install (`pnpm-workspace.yaml`, `patchedDependencies`); the packages
@@ -347,13 +408,13 @@ Every licence below allows distributing Whombat under AGPL-3.0-only (`pnpm notic
 
 | Licence | Packages | Next to the AGPL |
 |---|---|---|
-| MIT | 754 | permissive |
+| MIT | 758 | permissive |
 | ISC | 64 | permissive |
+| Apache-2.0 | 26 | compatible with GPL-3.0 and the AGPL; attribution and NOTICE files required |
 | BSD-3-Clause | 25 | permissive |
-| Apache-2.0 | 23 | compatible with GPL-3.0 and the AGPL; attribution and NOTICE files required |
 | BSD-2-Clause | 11 | permissive |
+| Unlicense | 7 | permissive |
 | BlueOak-1.0.0 | 6 | permissive |
-| Unlicense | 6 | permissive |
 | MPL-2.0 | 3 | file-level copyleft: changes to those files stay MPL-2.0; combining them with the AGPL is allowed (MPL-2.0 section 3.3; none is marked “Incompatible With Secondary Licenses”) |
 | 0BSD | 2 | permissive |
 | OFL-1.1 | 2 | fonts, used as fonts and never relicensed |
@@ -374,6 +435,7 @@ Corrected from the package's own files:
 | @1password/sdk-core | 0.5.0 | MIT |  |
 | @agentclientprotocol/sdk | 1.5.0 | Apache-2.0 | <https://github.com/agentclientprotocol/typescript-sdk#readme> |
 | @antfu/install-pkg | 2.1.0 | MIT | <https://github.com/antfu-collective/install-pkg#readme> |
+| @anthropic-ai/sdk | 1.14.0 | Apache-2.0 | <https://github.com/anthropics/anthropic-sdk-typescript#readme> |
 | @babel/code-frame | 7.29.7 | MIT | <https://babel.dev/docs/en/next/babel-code-frame> |
 | @babel/compat-data | 7.29.7 | MIT | <https://github.com/babel/babel#readme> |
 | @babel/core | 7.29.7 | MIT | <https://babel.dev/docs/en/next/babel-core> |
@@ -527,6 +589,7 @@ Corrected from the package's own files:
 | @noble/curves | 2.4.0 | MIT | <https://paulmillr.com/noble/> |
 | @noble/hashes | 2.4.0 | MIT | <https://paulmillr.com/noble/> |
 | @novnc/novnc | 1.7.0 | MPL-2.0 | <https://github.com/novnc/noVNC> |
+| @opentelemetry/api | 1.10.0 | Apache-2.0 | <https://github.com/open-telemetry/opentelemetry-js/tree/main/api> |
 | @peculiar/asn1-android | 2.10.0 | MIT | <https://github.com/PeculiarVentures/asn1-schema/tree/master/packages/android#readme> |
 | @peculiar/asn1-asym-key | 2.10.0 | MIT | <https://github.com/PeculiarVentures/asn1-schema/tree/master/packages/asym-key#readme> |
 | @peculiar/asn1-cms | 2.10.0 | MIT | <https://github.com/PeculiarVentures/asn1-schema/tree/master/packages/cms#readme> |
@@ -587,6 +650,7 @@ Corrected from the package's own files:
 | @simplewebauthn/server | 14.0.3 | MIT | <https://github.com/MasterKale/SimpleWebAuthn/tree/master/packages/server#readme> |
 | @sinclair/typebox | 0.27.12 | MIT | <https://github.com/sinclairzx81/sinclair-typebox#readme> |
 | @sindresorhus/fnv1a | 3.1.0 | MIT | <https://github.com/sindresorhus/fnv1a#readme> |
+| @stablelib/base64 | 1.0.1 | MIT | <https://github.com/StableLib/stablelib/tree/master/packages/base64> |
 | @tanstack/history | 1.162.4 | MIT | <https://tanstack.com/router> |
 | @tanstack/query-core | 5.103.2 | MIT | <https://tanstack.com/query> |
 | @tanstack/react-query | 5.103.2 | MIT | <https://tanstack.com/query> |
@@ -865,6 +929,7 @@ Corrected from the package's own files:
 | fast-equals | 5.4.3 | MIT | <https://github.com/planttheidea/fast-equals#readme> |
 | fast-json-stringify | 7.0.1 | MIT | <https://github.com/fastify/fast-json-stringify#readme> |
 | fast-querystring | 1.1.2 | MIT | <https://github.com/anonrig/fast-querystring#readme> |
+| fast-sha256 | 1.3.0 | Unlicense | <https://github.com/dchest/fast-sha256-js#readme> |
 | fast-uri | 3.1.8, 4.2.1 | BSD-3-Clause | <https://github.com/fastify/fast-uri> |
 | fastdom | 1.0.12 | MIT | <https://github.com/wilsonpage/fastdom> |
 | fastify | 5.12.5 | MIT | <https://fastify.dev/> |
@@ -950,6 +1015,7 @@ Corrected from the package's own files:
 | jsc-safe-url | 0.2.4 | 0BSD | <https://github.com/robhogan/jsc-safe-url#readme> |
 | jsesc | 3.1.0 | MIT | <https://mths.be/jsesc> |
 | json-schema-ref-resolver | 3.0.0 | MIT | <https://github.com/fastify/json-schema-ref-resolver#readme> |
+| json-schema-to-ts | 3.1.1 | MIT | <https://github.com/ThomasAribart/json-schema-to-ts#readme> |
 | json-schema-traverse | 1.0.0 | MIT | <https://github.com/epoberezkin/json-schema-traverse#readme> |
 | json-schema-typed | 8.0.2 | BSD-2-Clause | <https://github.com/RemyRylan/json-schema-typed/tree/main/dist/node> |
 | json5 | 2.2.3 | MIT | <http://json5.org/> |
@@ -1039,6 +1105,7 @@ Corrected from the package's own files:
 | once | 1.4.0 | ISC | <https://github.com/isaacs/once#readme> |
 | onetime | 2.0.1 | MIT | <https://github.com/sindresorhus/onetime#readme> |
 | open | 7.4.2 | MIT | <https://github.com/sindresorhus/open#readme> |
+| openai | 7.65.0 | Apache-2.0 | <https://github.com/openai/openai-node#readme> |
 | ora | 3.4.0 | MIT | <https://github.com/sindresorhus/ora#readme> |
 | orderedmap | 2.1.1 | MIT | <https://github.com/marijnh/orderedmap#readme> |
 | p-defer | 4.0.1 | MIT | <https://github.com/sindresorhus/p-defer#readme> |
@@ -1184,6 +1251,7 @@ Corrected from the package's own files:
 | stackframe | 1.3.4 | MIT | <https://www.stacktracejs.com> |
 | stacktrace-parser | 0.1.11 | MIT | <https://github.com/errwischt/stacktrace-parser> |
 | standard-navigation | 0.0.8 | MIT | <https://github.com/react-navigation/standard-navigation#readme> |
+| standardwebhooks | 1.3.0 | MIT | <https://github.com/standard-webhooks/standard-webhooks/tree/main/libraries/javascript> |
 | statuses | 1.5.0, 2.0.2 | MIT | <https://github.com/jshttp/statuses#readme> |
 | stream-buffers | 2.2.0 | Unlicense | <https://github.com/samcday/node-stream-buffer#readme> |
 | strictdom | 1.0.1 | MIT | <https://github.com/wilsonpage/strictdom> |
@@ -1210,6 +1278,7 @@ Corrected from the package's own files:
 | toad-cache | 3.7.4 | MIT | <https://github.com/kibertoad/toad-cache> |
 | toidentifier | 1.0.1 | MIT | <https://github.com/component/toidentifier#readme> |
 | toqr | 0.1.1 | MIT | <https://github.com/kitten/toqr#readme> |
+| ts-algebra | 2.0.0 | MIT | <https://github.com/ThomasAribart/ts-algebra#readme> |
 | ts-dedent | 2.3.0 | MIT | <https://github.com/tamino-martinius/node-ts-dedent#readme> |
 | tslib | 1.14.1, 2.8.1 | 0BSD | <https://www.typescriptlang.org/> |
 | tsx | 4.23.15 | MIT | <https://tsx.hirok.io> |

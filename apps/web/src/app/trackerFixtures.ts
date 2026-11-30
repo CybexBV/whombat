@@ -16,8 +16,10 @@ import type {
   TrackerWords,
 } from '@whombat/core';
 import {
+  assessmentChange,
   assessmentLine,
   assessmentOffer,
+  assessmentPrTitle,
   assessmentQuestion,
   customerSignature,
   signedReply,
@@ -262,8 +264,8 @@ export function sampleReport(sample: AutomationReportSample): TrackerItemView {
 }
 
 /**
- * An assessment as an agent step's output carries it: the fields, its `line`, and (0.71) the card's `question` and
- * `offer` the server adds.
+ * An assessment as an agent step's output carries it: the fields, its `line`, and the card's `question`, `offer`,
+ * `change` and `prTitle` the server adds.
  */
 function assessed(a: AutomationAssessmentInput) {
   const full = {
@@ -286,6 +288,8 @@ function assessed(a: AutomationAssessmentInput) {
     line: assessmentLine(full),
     question: assessmentQuestion(full),
     offer: assessmentOffer(full),
+    change: assessmentChange(full),
+    prTitle: assessmentPrTitle(full),
   };
 }
 
@@ -345,6 +349,8 @@ export const ASSESSMENT_17 = assessed({
     'A device’s Diagnostics start with the oldest event and give each a few lines, so the latest problem is a long scroll away.',
   fixPlan:
     'Show Diagnostics newest first, one compact line per event with its details on click, in console/devices/Diagnostics.tsx, with tests.',
+  // i18n-ignore: demo data, the agent's own English title for its change
+  title: 'Show Diagnostics newest first',
   reply: REPLY_17_TEXT,
   language: 'en',
   details:

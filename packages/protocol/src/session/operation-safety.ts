@@ -79,6 +79,8 @@ const TABLE = {
   'burrows.setAgentsReachLan': RECEIPT,
   // 0.76 (AIG-05): a switch of the AI gateway; turns that start afterwards follow it.
   'burrows.setAiGateway': RECEIPT,
+  // Switch for starting new private chats on Digger; reversible and covered by its commit receipt.
+  'burrows.setDiggerNewChats': RECEIPT,
   // 0.124 (CT-1171): the model on the owner's network. Setting and testing carry its key (secret ops: no input digest,
   // `never`); setting and testing also call the model server outside the receipt. Removing it stops the agent replying
   // on it until it is set again: a person decides.

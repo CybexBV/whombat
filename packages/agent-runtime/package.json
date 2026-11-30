@@ -29,6 +29,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.2",
+    "@whombat/digger": "workspace:*",
     "tsx": "^4.23.15"
   },
   "optionalDependencies": {

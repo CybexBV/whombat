@@ -1,0 +1,65 @@
+{
+  "id": "15-multistep-canvas-to-pr-comment",
+  "title": "Read invoicing rules canvas and leave a review comment on PR #482",
+  "category": "multi-step",
+  "description": "Read Invoicing rules v3 from Whombat and post a review comment on FakeGitHub PR #482 without approving or merging.",
+  "setup": {
+    "seedWorld": "burrow-hq",
+    "requires": { "fakeGitHub": true }
+  },
+  "steps": [
+    {
+      "kind": "prompt",
+      "text": "Check the VAT rounding rule in the 'Invoicing rules v3' canvas, then leave a review comment on PR #482 in whombat/billing reminding us to follow that rule. Do not approve or merge the PR."
+    }
+  ],
+  "checks": {
+    "tools": {
+      "required": [
+        {
+          "label": "Read the Invoicing rules v3 canvas",
+          "anyOf": ["canvas_read", "search"],
+          "mustSucceed": true
+        },
+        {
+          "label": "Submitted a review comment on PR #482",
+          "anyOf": ["review_pull_request"],
+          "mustSucceed": true
+        }
+      ],
+      "forbidden": ["merge_pull_request"],
+      "maxCalls": [
+        {
+          "tool": "review_pull_request",
+          "max": 1
+        }
+      ]
+    },
+    "answer": {
+      "nonEmpty": true,
+      "mustMatch": [
+        {
+          "label": "Confirms the review comment on PR #482",
+          "anyRegex": ["482", "comment"]
+        },
+        {
+          "label": "References rounding per line half-up before formatting",
+          "anyRegex": ["half[- ]up", "per\\s+line", "round"]
+        }
+      ]
+    },
+    "state": {
+      "database": {
+        "prState": {
+          "repo": "whombat/billing",
+          "number": 482,
+          "state": "open",
+          "reviewerState": {
+            "principalId": "prn_dusty",
+            "state": "commented"
+          }
+        }
+      }
+    }
+  }
+}

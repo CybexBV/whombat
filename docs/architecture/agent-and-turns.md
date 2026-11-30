@@ -126,7 +126,8 @@ Automations. Code finds it by kind
   anywhere on the box (they share one Hermes profile). Messages during a turn coalesce into
   the next one; a follow-up of the same person joins the running turn
   ([steering.md](../decisions/steering.md)).
-- **Hermes Agent** runs every turn: a pinned `hermes acp` driven over ACP by `HermesProvider`. Hermes and Whombat's
+- **Hermes Agent** runs turns by default: a pinned `hermes acp` driven over ACP by `HermesProvider` (for the owner's
+  private Claude chats behind `diggerNewChats`, see [Digger](digger.md)). Hermes and Whombat's
   plugin ship in the runtime release, so a new Hermes is a runtime update that the box checks (ACP answers, the plugin
   and its providers load) and goes back from by itself; the appliance's latest-tested job checks for a new Hermes
   release daily, has an agent review it against Whombat's use of Hermes, installs and uses it in a test, and when it
@@ -139,12 +140,16 @@ Automations. Code finds it by kind
   Hermes's `web_search` on the person's Brave Search key: the plugin's `whombat-brave` backend, named in `config.yaml`
   only while the runner wrote the key to `whombat-web-search.key` in the profile; Hermes's keyless search stays off
   ([web-search.md](../decisions/web-search.md)).
-- **The pod** (`apps/runner/src/pods.ts`): one long-lived sandbox runs Hermes's gateway and hands each turn a
-  pre-started `hermes acp`. It starts with the first turn, stops after 15 idle minutes, is quiesced for steps on the
-  person's home and retired by any sign-in change; up to `WHOMBAT_POD_TURNS` (4) turns run there at once. Everything
-  that is a turn's own (its commands, logins, MCP token, gateway token, tool policy) is routed by the Hermes session
-  its tool calls run in. An outsiders' turn gets a sandbox and a Hermes of its own instead.
-- **Where the model runs**, always on Hermes's own loop: Claude subscriptions through Nous's DirectSDK provider (the
+- **The pod** (`apps/runner/src/pods.ts`): one long-lived sandbox hosts the person's turns, sharing one shape between
+  Hermes and Digger. For Hermes turns it runs Hermes's gateway and hands each turn a pre-started `hermes acp` (started
+  lazily if the pod opened for Digger); up to `WHOMBAT_POD_TURNS` (4) Hermes turns run at once, while Digger runs one
+  warm process capped at one turn in the pilot ([Digger](digger.md)). The pod starts with the first turn, stops after
+  15 idle minutes, is quiesced for steps on the person's home and retired by any sign-in change. For Hermes, everything
+  that is a turn's own (its commands, logins, MCP token, gateway token, tool policy) is routed by the Hermes session its
+  tool calls run in; for Digger, connections bind to one dispatch attempt. An outsiders' turn gets a sandbox and a
+  Hermes of its own instead.
+- **Where the model runs**, on Hermes's own loop (or Digger's loop and DirectSDK port for Digger threads,
+  [Digger](digger.md)): Claude subscriptions through Nous's DirectSDK provider (the
   unmodified Claude Code as its model client, under its own caller name and with its reporting on; the version the
   pinned Hermes release's plugin catalog names, vendored by `pnpm hermes:directsdk` and moved by the Hermes job; a
   request that would draw paid extra usage is never sent, [claude-directsdk.md](../decisions/claude-directsdk.md));
@@ -155,7 +160,8 @@ Automations. Code finds it by kind
   Looks, care plans and scheduled automation steps resolve their dispatch runtime to that model of the same provider
   with automatic effort and without fast replies, while chats and person-started work keep the main model or thread
   choice.
-- **Sessions**: one Chat thread is one Hermes session, resumed on its own provider and model; a turn sends only what
+- **Sessions**: one Chat thread is one Hermes or `digger:` session, resumed on its own engine, provider and model (a
+  Digger thread whose route Digger lacks, or when `diggerNewChats` turns off, continues on a fresh Hermes session); a turn sends only what
   is new since the session's last turn, a new session gets the window (the thread's first message and last 60 replies,
   in a channel after the room's last 30 top-level messages; a flat room's last 30 messages), and a failed resume is
   retried on a fresh session. Hermes keeps the tools a session began with, so a turn served a tool its session's last
@@ -211,8 +217,8 @@ Automations. Code finds it by kind
 
 ## Memory, skills and Hermes's homes
 
-- **Memory** is Hermes's own: `memories/MEMORY.md` and `USER.md` in the person's profile, written in the person's
-  turns (never in a capped turn). The person reads and edits it (`apps/server/src/memory/`; a version refuses a stale edit). The agent's notes
+- **Memory** lives in `memories/MEMORY.md` and `USER.md` in the person's profile (Hermes's format, shared with Digger
+  under Hermes's locks and scan), written in the person's turns (never in a capped turn). The person reads and edits it (`apps/server/src/memory/`; a version refuses a stale edit). The agent's notes
   (`burrows.agent_notes`) are the person's to write and reach the person's turns as a prompt section of their own.
   An outsiders' turn remembers nothing.
 - **The Hermes-home service** (`apps/runner/src/hermes-home/`) is the only thing that touches the two homes

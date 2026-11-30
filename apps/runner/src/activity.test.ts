@@ -565,9 +565,10 @@ describe('ActivityRecorder', () => {
     });
   });
 
-  it('subagent calls are rows of their own; thinking and text never are', () => {
+  it('subagent calls are rows of their own; thinking, text and timing never are', () => {
     const r = recorder();
     expect(r.observe({ type: 'thinking' })).toBe(false);
+    expect(r.observe({ type: 'timing', phase: 'first_model_request', atMs: 12345 })).toBe(false);
     expect(r.observe({ type: 'text_delta', text: 'I think the key is sk-abcdefghijklmnopqrs' })).toBe(false);
     r.observe({
       type: 'tool_call',

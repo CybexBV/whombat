@@ -33,6 +33,9 @@ import { mailRecipeName, mailTriggerProblems, mailWhenText } from './mail.js';
 import { describeSchedule } from './schedule.js';
 import { trackerItemKind, triggerSummary } from './validate.js';
 
+// The words the server adds to an assessment, for cards and pull requests, live beside it.
+export * from './assessment-words.js';
+
 export type RecipeWhenKind = RecipeWhen['kind'];
 
 export interface RecipeJobInfo {
@@ -393,12 +396,15 @@ function normalized(recipe: AutomationRecipe): AutomationRecipe {
  * `review-rounds`: the T3 Code fix and review steps before a fix got one review.
  * `before-same-fault`: the fix step before it looked for the same fault elsewhere in the code.
  * `review-every-finding`: the T3 Code fix and review steps before a review's findings were marked blocking or later.
+ * `card-without-the-change`: the fix's approval card before it named the change (a tracker report's by its title, not
+ * the customer's) and said what changes.
  */
 export const EARLIER_RECIPE_WORDS = [
   'fix-in-a-new-thread',
   'review-rounds',
   'before-same-fault',
   'review-every-finding',
+  'card-without-the-change',
 ] as const;
 export type EarlierRecipeWords = (typeof EARLIER_RECIPE_WORDS)[number];
 
@@ -1187,41 +1193,6 @@ export function unassessed(): AutomationAssessment {
   };
 }
 
-/** How long a pull request title made from an assessment is at most. */
-export const ASSESSMENT_PR_TITLE_MAX = 72;
-
-/**
- * A tracker fix's pull request title after “Fix Acme Desk dev #12: ” (TA-51): the agent's `title`, else its `summary`
- * cut at a word, without an ending period. The server adds it to a step's `assessment` output as `prTitle`.
- */
-export function assessmentPrTitle(a: Pick<AutomationAssessment, 'title' | 'summary'>): string {
-  const own = a.title.trim().replace(/[.\s]+$/, '');
-  if (own)
-    return own.length <= ASSESSMENT_PR_TITLE_MAX ? own : `${own.slice(0, ASSESSMENT_PR_TITLE_MAX - 1)}…`;
-  const first = (a.summary.split(/(?<=[.!?])\s/)[0] ?? a.summary).trim().replace(/[.\s]+$/, '');
-  if (first.length <= ASSESSMENT_PR_TITLE_MAX) return first;
-  const cut = first.slice(0, ASSESSMENT_PR_TITLE_MAX - 1);
-  const word = cut.lastIndexOf(' ');
-  return `${(word > 30 ? cut.slice(0, word) : cut).replace(/[,;:\s]+$/, '')}…`;
-}
-
-/**
- * What the approval card of a recipe that fixes asks (0.71, CT-327, AR-52): “Fix this bug?” for a bug, “Make this
- * change?” for anything else its agent recommends. The server adds it to a step's `assessment` output as `question`.
- */
-export function assessmentQuestion(a: Pick<AutomationAssessment, 'kind'>): string {
-  return a.kind === 'bug' ? 'Fix this bug?' : 'Make this change?';
-}
-
-/**
- * How the approval card's title starts (0.71, CT-327, AR-52): “Fix” for a bug (“Fix #12: Totals round twice”),
- * “Suggested change for” otherwise (“Suggested change for #12: …”). The server adds it to a step's `assessment` output
- * as `offer`.
- */
-export function assessmentOffer(a: Pick<AutomationAssessment, 'kind'>): string {
-  return a.kind === 'bug' ? 'Fix' : 'Suggested change for';
-}
-
 /** What a recipe fixes: GitHub issues, or (0.69) tracker reports (`trigger.item`). */
 function fixedItem(recipe: AutomationRecipe): 'issue' | 'report' {
   return recipe.when.kind === 'tracker' ? 'report' : 'issue';
@@ -1320,8 +1291,8 @@ function fixSteps(
   // unpushed. The words with up to three reviews, pushing only on approval of the last commit, are `review-rounds`.
   // A reviewer at its highest effort always finds something, so today's reviewer marks each finding Blocking or Later
   // and only blocking ones hold a fix up; the later ones are written down for the pull request. The words where every
-  // finding held it up are `review-every-finding`.
-  const marked = words === 'today';
+  // finding held it up are `review-every-finding`. `card-without-the-change` differs from today only in the card.
+  const marked = words === 'today' || words === 'card-without-the-change';
   const oneReview = marked || words === 'review-every-finding' || words === 'before-same-fault';
   const maxRounds = oneReview ? (recipe.t3Review?.maxRounds ?? 1) : 1;
   const afterReview = marked
@@ -1371,7 +1342,16 @@ function fixSteps(
     : marked
       ? ' End with one line for the customer, in their language: “For the customer (fixed): …”, or “For the customer (partly fixed): …” if part is still open — one or two sentences on what changes for them and what they must do, as it is once live (“has a Download button”, not “will get”), no file names, code or links.'
       : ' End your reply with one line for the customer, in the language they wrote in: “For the customer (fixed): …”, or “For the customer (partly fixed): …” when part of what they reported is still open — one or two sentences on what changes for them and anything they must do, said as it is once the change reaches them (“The Diagnostics section has a Download button”, not “will get”), with no file names, code or links.';
-  const offer = `{{steps.ask.assessment.offer}} ${item}: {{trigger.title}}`;
+  // The card says what a yes is for: a tracker report's change by its own title (the customer's words name the
+  // problem, in their language and cut short), and first of all what changes, then what the agent found.
+  const namesTheChange = words === 'today';
+  const offer = `{{steps.ask.assessment.offer}} ${item}: ${tracker && namesTheChange ? '{{steps.ask.assessment.prTitle}}' : '{{trigger.title}}'}`;
+  const asks = namesTheChange
+    ? [
+        '{{steps.ask.assessment.question}} The change: {{steps.ask.assessment.change}}',
+        '{{steps.ask.assessment.line}}. {{steps.ask.assessment.summary}}',
+      ]
+    : ['{{steps.ask.assessment.question}} {{steps.ask.assessment.summary}}'];
   // A feature request the person decided on (3.12, TA-45): only what they approved to build is built, with no second
   // card; anything else the agent recommends keeps its card.
   const decides = decidesFeatures(recipe);
@@ -1410,7 +1390,7 @@ function fixSteps(
       title: offer,
       // Short paragraphs: the server shows each as one item of at most 280 characters (AR-34).
       details: [
-        '{{steps.ask.assessment.question}} {{steps.ask.assessment.summary}}',
+        ...asks,
         `If you say yes, ${t3 ? 'T3 Code' : 'the agent'} works on ${branch} in ${repo}: for a bug, a failing test first; for another change, tests that cover it.`,
         tracker
           ? merge

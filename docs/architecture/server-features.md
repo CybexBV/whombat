@@ -44,7 +44,7 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
 - **Channels** (`apps/server/src/channels/`): rooms people on the Whombat share (`conversations.kind = 'channel'`),
   threaded like Chat and using its thread machinery (`chats/read.ts` `listThreadsIn`, `chats/unread.ts`,
   `chats/settle.ts`). A channel is open to everyone (`channel_visibility` null) or to the members picked
-  (`picked`, one `channel_members` row each, from `0054_channel_access`). One rule says who sees one
+  (`picked`, one `channel_members` row each, from `0055_channel_access`). One rule says who sees one
   (`channels/access.ts`): the owner and admins see every channel, archived ones too; a member sees the ones open to
   everyone and the ones they were picked for, never an archived one; any other channel answers `not_found`. The
   channels list, a channel's routes, the member guard, live frames, file reads, notifications, badges and the

@@ -92,6 +92,10 @@ export { RepoFullName };
 export const SetAgentsReachLanBody = z.object({ agentsReachLan: z.boolean() });
 export type SetAgentsReachLanBody = z.input<typeof SetAgentsReachLanBody>;
 
+/** Developer switch: new private chats start on Digger (docs/digger/plan.md). */
+export const SetDiggerNewChatsBody = z.object({ diggerNewChats: z.boolean() });
+export type SetDiggerNewChatsBody = z.input<typeof SetDiggerNewChatsBody>;
+
 /**
  * “Send Claude Code through Fusebox” and “Send ChatGPT through Fusebox” (0.76, CT-332; Whombat ai-gateway.md AIG-05):
  * the switches to change, at least one; the other keeps its state.
@@ -181,6 +185,16 @@ export const burrowEndpoints = {
       '“The agent may reach your local network” on or off (key burrow.manage): the agent’s commands and the Vault reach every private address from their next command (off: the home network list only). Signs `burrow.agents_lan_changed` (Keys).',
     params: B,
     body: SetAgentsReachLanBody,
+    response: z.object({ burrow: Burrow, eventId: EventId.nullable() }),
+  }),
+  setDiggerNewChats: endpoint({
+    id: 'burrows.setDiggerNewChats',
+    method: 'PUT',
+    path: '/burrows/:burrow/digger-new-chats',
+    summary:
+      'Turn “new private chats start on Digger” on or off (key burrow.manage): new private chats of the owner start on Digger while on; turning it off stops new Digger claims while existing Digger chats stay readable and deletable. Signs `burrow.digger_new_chats_changed` (System).',
+    params: B,
+    body: SetDiggerNewChatsBody,
     response: z.object({ burrow: Burrow, eventId: EventId.nullable() }),
   }),
   setAiGateway: endpoint({

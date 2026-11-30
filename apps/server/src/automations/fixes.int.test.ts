@@ -310,6 +310,7 @@ describe('report_assessment', () => {
       line: 'Bug · high importance · sure · small fix',
       offer: 'Fix',
       question: 'Fix this bug?',
+      change: 'Round once, in totals.ts.',
       prTitle: 'Totals are rounded twice',
       heading: '**Bug · high importance · sure · small fix**\n\n',
       detailsBlock: '',
@@ -329,10 +330,12 @@ describe('report_assessment', () => {
     expect(asked.title).toBe(`Fix #${n}: Totals are off by a cent`);
     // It asks in the case's words (AR-52, AR-D04).
     expect(asked.question).toBe('Fix this bug?');
-    expect(asked.summary).toContain('Fix this bug? Totals are rounded twice.');
-    // WHAT HAPPENS: the agent's summary (the card asks its question once), then what a yes does, each whole (AR-34, AR-52).
-    expect(asked.whatHappens[0]).toBe('Totals are rounded twice.');
-    expect(asked.whatHappens.slice(1).join(' ')).toMatch(
+    expect(asked.summary).toContain('Fix this bug? The change: Round once, in totals.ts.');
+    // WHAT HAPPENS: the change (the card asks its question once), what the agent found, then what a yes does, each
+    // whole (AR-34, AR-52).
+    expect(asked.whatHappens[0]).toBe('The change: Round once, in totals.ts.');
+    expect(asked.whatHappens[1]).toContain('Totals are rounded twice.');
+    expect(asked.whatHappens.slice(2).join(' ')).toMatch(
       new RegExp(
         `^If you say yes, .*feat/issue-${n} in ${REPO}.*Nothing is merged: that stays with a person\\.$`,
       ),
@@ -891,7 +894,8 @@ describe('offering what the agent suggests (AR-51…AR-54)', () => {
       title: `Fix #${low.n}: The footer link is grey on grey`,
       question: 'Fix this bug?',
     });
-    expect(fixCard.whatHappens[0]).toBe('The footer link is hard to see.');
+    expect(fixCard.whatHappens[0]).toBe('The change: Round once, in totals.ts.');
+    expect(fixCard.whatHappens[1]).toContain('The footer link is hard to see.');
     expect((await loadRunRow(w.services.db, run.id)).threadRootId).toBeTruthy();
     // A yes runs the chain: the developer on the issue's branch, the review, the pull request.
     run = await decide(run, 'approve', 'approve');
@@ -929,6 +933,9 @@ describe('offering what the agent suggests (AR-51…AR-54)', () => {
       question: 'Make this change?',
     });
     expect(changeCard.whatHappens[0]).toBe(
+      'The change: Sort the diagnostics by date, newest first, and tighten the rows.',
+    );
+    expect(changeCard.whatHappens[1]).toContain(
       'A compact list with the newest diagnostics first would be easier to read.',
     );
     for (const item of changeCard.whatHappens) {
