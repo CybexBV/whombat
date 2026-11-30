@@ -90,7 +90,7 @@ export const AssistantSidebar = memo(function AssistantSidebar({ model, onSignOu
   const settleFinished = useSettleFinishedThreads(model.burrowSlug);
   // New channel's dialog: opened from the CHANNELS row and from Chat's right-click menu.
   const [newChannel, setNewChannel] = useState(false);
-  const onMenu = (row: AssistantNavRow) => {
+  const onMenu = (row: Pick<AssistantNavRow, 'id' | 'href' | 'label'>) => {
     const entries = navMenu(row, model, uiLocale);
     // Nothing to offer: no menu, and the sidebar holds back the browser's (AP-4501).
     if (!entries.length) return undefined;
@@ -178,6 +178,9 @@ export const AssistantSidebar = memo(function AssistantSidebar({ model, onSignOu
             section={model.channels}
             open={newChannel}
             onOpenChange={setNewChannel}
+            // Private is Chat: it has Chat's right-click menu.
+            privateMenu={onMenu({ id: 'chat', href: '/chat', label: model.channels.rows[0]?.label ?? '' })}
+            menuOpen={menu.openKey === 'nav:chat'}
             onCreated={(id) => navigate(`/channels/${id}`)}
           />
         ) : null}
@@ -236,6 +239,8 @@ function ChannelsSection({
   section,
   open,
   onOpenChange: setOpen,
+  privateMenu,
+  menuOpen,
   onCreated,
 }: {
   ids: string;
@@ -243,6 +248,8 @@ function ChannelsSection({
   section: NonNullable<AssistantSidebarModel['channels']>;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  privateMenu: ((event: MouseEvent<HTMLAnchorElement>) => void) | undefined;
+  menuOpen: boolean;
   onCreated: (id: string) => void;
 }) {
   const firstChannel = !section.rows.some((r) => r.kind === 'channel');
@@ -259,10 +266,12 @@ function ChannelsSection({
             styles.channelRow,
             r.selected && styles.channelOn,
             r.unread !== null && styles.channelNew,
+            r.kind === 'private' && menuOpen && styles.menuOpen,
           )}
           aria-current={r.selected ? 'page' : undefined}
           aria-label={r.ariaLabel}
           data-channel={r.id}
+          onContextMenu={r.kind === 'private' ? privateMenu : undefined}
         >
           <span className={styles.channelGlyph} aria-hidden="true">
             {r.kind === 'private' ? <Icon icon={Lock} size={14} /> : '#'}

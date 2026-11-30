@@ -4,12 +4,14 @@ import {
   inboxCounts,
   inboxFiltered,
   inboxRows,
+  membersWords,
   nextRootAfter,
   type InboxRow as Row,
   rowStep,
   sameRowStatus,
 } from '@whombat/client';
 import {
+  useChannels,
   useChatRooms,
   useChatThreads,
   useHandoffs,
@@ -388,7 +390,10 @@ export function ChatRoomScreen({ burrow, room }: ChatRoomScreenProps) {
   );
   const drop = useFileDrop(dropFiles);
 
-  const title = CHAT_WORDS[room];
+  // Once there is a channel, Chat is the owner's Private room among them, and says so.
+  const { data: channelList } = useChannels(burrow);
+  const inChannels = room === 'chat' && !!channelList?.channels.some((c) => !c.archived);
+  const title = inChannels ? membersWords(uiLocale).private : CHAT_WORDS[room];
   if (!rooms.known)
     return rooms.error ? (
       <RoomStatus screen={room} title={title} message={t('chats.couldntOpen')} />

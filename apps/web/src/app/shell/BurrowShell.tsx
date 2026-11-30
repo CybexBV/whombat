@@ -114,12 +114,15 @@ function OwnerShell({ burrow }: { burrow: string }) {
         channels: channelList?.channels,
         location,
         owner: true,
-        privateUnread: rooms.chat?.unread ?? 0,
+        // Chat's count as its place row had it: Feedback opens from Chat's head, so its new replies count here too.
+        privateUnread:
+          (rooms.chat?.unread ?? 0) +
+          (location.kind === 'room' && location.room === 'feedback' ? 0 : (rooms.feedback?.unread ?? 0)),
         locale: tag,
         unreadWords: (n) => `${n} ${t('sidebar.unread')}`,
         newChannel: t('mc.channels.new'),
       }),
-    [channelList?.channels, location, rooms.chat?.unread, tag, t],
+    [channelList?.channels, location, rooms.chat?.unread, rooms.feedback?.unread, tag, t],
   );
   // The model follows the parts of the bootstrap it reads, so the sidebar isn't drawn again on every bootstrap change
   // (an unread count elsewhere, presence).
@@ -146,7 +149,20 @@ function OwnerShell({ burrow }: { burrow: string }) {
         : null,
     [burrowInfo, me, principals, location, things, needs, worst, broken, chats?.chats, hosts, rooms],
   );
-  const sidebarModel = useMemo(() => (model ? { ...model, channels } : null), [model, channels]);
+  // Once there is a channel, Chat lives under CHANNELS as Private (with Chat's own menu): no second row for it.
+  const sidebarModel = useMemo(
+    () =>
+      model
+        ? {
+            ...model,
+            channels,
+            nav: channels?.rows.some((r) => r.kind === 'private')
+              ? model.nav.filter((r) => r.id !== 'chat')
+              : model.nav,
+          }
+        : null,
+    [model, channels],
+  );
   const paths = useMemo(() => (model ? assistantConversationPaths(model) : []), [model]);
 
   // The shell also listens to the burrow's servers (Whombat ONE-DW30, AP-1275): `hosts.alert`, `hosts.enrollment` and
