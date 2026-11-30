@@ -158,10 +158,16 @@ type Control struct {
 	StatusOwnNames []bool
 	BeforeOwnNames bool
 	// support.heartbeat and push.register/unregister: what control took.
-	Heartbeats  []device.SupportReport
-	HeartbeatS  int64
-	PushTokens  []protocol.NativePushToken
-	PushDropped []string
+	Heartbeats []device.SupportReport
+	HeartbeatS int64
+	// HeartbeatUpdates are the heartbeats' updates (nil for one without); CheckUpdates answers a heartbeat with
+	// updates `checkUpdates: true`; BeforeHeartbeatUpdates refuses one with updates as a control before contracts 4.19
+	// does (400 validation_failed, bad_body).
+	HeartbeatUpdates       []*device.HeartbeatUpdates
+	CheckUpdates           bool
+	BeforeHeartbeatUpdates bool
+	PushTokens             []protocol.NativePushToken
+	PushDropped            []string
 	// Whombats: what link.whombats answers (nil: none); WhombatsCalls counts the asks.
 	Whombats      []device.LinkWhombat
 	WhombatsCalls int
@@ -476,12 +482,22 @@ func (c *Control) serve(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+		if req.Updates != nil && c.BeforeHeartbeatUpdates {
+			badBody(w)
+			return
+		}
 		c.Heartbeats = append(c.Heartbeats, req.Support)
+		c.HeartbeatUpdates = append(c.HeartbeatUpdates, req.Updates)
 		next := c.HeartbeatS
 		if next == 0 {
 			next = 300
 		}
-		_ = json.NewEncoder(w).Encode(device.SupportHeartbeatResponse{Ok: true, NextS: next})
+		resp := device.SupportHeartbeatResponse{Ok: true, NextS: next}
+		if c.CheckUpdates && req.Updates != nil {
+			yes := true
+			resp.CheckUpdates = &yes
+		}
+		_ = json.NewEncoder(w).Encode(resp)
 	case device.DeviceOpNamePushRegister:
 		req, err := device.ParsePushRegisterRequest(env.Body)
 		if err != nil {
