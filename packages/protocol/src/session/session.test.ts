@@ -110,6 +110,7 @@ describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
     expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: PERSONAL_PASSKEY_MINOR });
     expect(PERSONAL_PASSKEY_MINOR).toBe(25);
+    expect(MEMBERS_MINOR).toBe(24);
     expect(AUTOMATIONS_WITHOUT_AI_MINOR).toBe(22);
     expect(PROTECTED_MINOR).toBe(22);
     expect(T3_REVIEW_MORE_ROUNDS_MINOR).toBe(20);

@@ -1,7 +1,7 @@
 /** Hand-written schema conformance cases: a valid base value per schema and targeted mutations. */
 
 /** `output`: what a valid value parses to when it differs from `value` (unknown members stripped, CT-14). */
-type Case = { schema: string; name: string; valid: boolean; value: unknown; output?: unknown };
+export type Case = { schema: string; name: string; valid: boolean; value: unknown; output?: unknown };
 
 const now = 1_790_000_000;
 /** The 2026-09-28 production failure as a structured detail (CT-137). */
@@ -20,7 +20,7 @@ const without = (v: Record<string, unknown>, key: string) => {
   return rest;
 };
 
-function cases(
+export function cases(
   schema: string,
   base: Record<string, unknown>,
   variants: ([string, unknown, boolean] | [string, unknown, boolean, unknown])[],
@@ -1056,7 +1056,7 @@ const localLinkStarting = {
 const pushToken = { platform: 'apns', token: 'f'.repeat(64), appId: 'com.whombat.mobile' };
 const supportOff = { state: 'off', untilS: null, connected: 0, helpCode: false, hostKey: null };
 
-export const SCHEMA_CASES: Case[] = [
+export const BASE_SCHEMA_CASES: Case[] = [
   ...cases('RelayHello', hello, [
     ['bulk with session', set(hello, { class: 'bulk', session: 'ses_12345678' }), true],
     ['version 2', set(hello, { v: 2 }), false],
@@ -4972,18 +4972,6 @@ export const SCHEMA_CASES: Case[] = [
     [],
   ),
   ...cases('RuntimeMailSendResponse', { ok: true }, []),
-  ...cases('RuntimePasskeyRecordPutRequest', { list: 'eyJyZWNvcmQiOnt9fQ', byPerson: true }, [
-    ['a list not in base64url', { list: 'not base64url!', byPerson: true }, false],
-    ['without byPerson', { list: 'eyJyZWNvcmQiOnt9fQ' }, false],
-  ]),
-  ...cases('RuntimePasskeyRecordPutResponse', { revision: 2 }, [['revision 0', { revision: 0 }, false]]),
-  ...cases('RuntimePasskeyRecordGetRequest', { touch: 'eyJjcmVkZW50aWFsSWQiOiJhIn0' }, [
-    ['an empty touch', { touch: '' }, false],
-  ]),
-  ...cases('RuntimePasskeyRecordGetResponse', { list: null }, [
-    ['a list', { list: 'eyJyZWNvcmQiOnt9fQ' }, true],
-    ['no list member', {}, false],
-  ]),
   ...cases(
     'ConsoleState',
     {

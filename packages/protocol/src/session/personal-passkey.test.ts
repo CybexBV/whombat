@@ -49,7 +49,10 @@ describe('your passkey (one-passkey.md)', () => {
     expect(personalPasskeyLinkChallengeBase64url({ items, endpoint: peer('f') })).not.toBe(one);
     expect(
       personalPasskeyLinkChallengeBase64url({
-        items: [items[0]!, { appliance: peer('a'), nonce: nonce('3') }],
+        items: [
+          { appliance: peer('b'), nonce: nonce('2') },
+          { appliance: peer('a'), nonce: nonce('3') },
+        ],
         endpoint,
       }),
     ).not.toBe(one);
